@@ -1,0 +1,8 @@
+dist
+node_modules
+.vite
+pnpm-lock.yaml
+_bak
+需求文档.md
+202602251451Research.md
+202602251502Plan.md
