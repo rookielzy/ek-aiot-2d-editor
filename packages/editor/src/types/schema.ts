@@ -8,6 +8,28 @@ export type MaterialCategory = (typeof MaterialCategory)[keyof typeof MaterialCa
 
 export type MaterialRenderType = "image" | "svg" | "rect" | "circle";
 
+export const CanvasSizeMode = {
+  FIT: "fit",
+  FIXED: "fixed",
+} as const;
+
+export type CanvasSizeMode = (typeof CanvasSizeMode)[keyof typeof CanvasSizeMode];
+
+export interface CanvasGridConfig {
+  enabled: boolean;
+  size: number;
+  color: string;
+  opacity: number;
+  strokeWidth: number;
+}
+
+export interface CanvasConfig {
+  sizeMode: CanvasSizeMode;
+  fixedSize: { width: number; height: number };
+  backgroundColor: string;
+  grid: CanvasGridConfig;
+}
+
 export interface MaterialItem {
   type: string;
   name: string;
@@ -66,4 +88,13 @@ export interface NodeInstance {
     };
     dataBindings: DataBindingItem[];
   };
+}
+
+export const EditorSchemaVersion = 1 as const;
+export type EditorSchemaVersion = typeof EditorSchemaVersion;
+
+export interface EditorDocument {
+  schemaVersion: EditorSchemaVersion;
+  canvas: CanvasConfig;
+  nodes: NodeInstance[];
 }
