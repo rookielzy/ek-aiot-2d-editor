@@ -3,7 +3,7 @@ import { storeToRefs } from "pinia";
 import { onBeforeUnmount, onMounted, ref, watch, type WatchStopHandle } from "vue";
 
 import { useEditorStore } from "../stores/editor.store";
-import { CanvasSizeMode, type CanvasConfig } from "../types/schema";
+import type { CanvasConfig } from "../types/schema";
 import { createStage, type StageHandle } from "./createStage";
 
 const store = useEditorStore();
@@ -16,7 +16,7 @@ let stopWatch: WatchStopHandle | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let resizeRaf = 0;
 
-function scheduleFitResize(): void {
+function scheduleResize(): void {
   if (resizeRaf) return;
 
   resizeRaf = requestAnimationFrame(() => {
@@ -30,17 +30,17 @@ function scheduleFitResize(): void {
   });
 }
 
-function enableFitObserver(): void {
+function enableResizeObserver(): void {
   if (resizeObserver) return;
   const container = containerRef.value;
   if (!container) return;
 
-  resizeObserver = new ResizeObserver(() => scheduleFitResize());
+  resizeObserver = new ResizeObserver(() => scheduleResize());
   resizeObserver.observe(container);
-  scheduleFitResize();
+  scheduleResize();
 }
 
-function disableFitObserver(): void {
+function disableResizeObserver(): void {
   resizeObserver?.disconnect();
   resizeObserver = null;
 
@@ -48,19 +48,8 @@ function disableFitObserver(): void {
   resizeRaf = 0;
 }
 
-function applySizeMode(next: CanvasConfig): void {
-  if (!stageHandle) return;
-
-  if (next.sizeMode === CanvasSizeMode.FIT) {
-    enableFitObserver();
-    return;
-  }
-
-  disableFitObserver();
-  stageHandle.setSize({
-    width: next.fixedSize.width,
-    height: next.fixedSize.height,
-  });
+function applyCanvasConfig(next: CanvasConfig): void {
+  stageHandle?.setCanvasConfig(next);
 }
 
 onMounted(() => {
@@ -68,15 +57,13 @@ onMounted(() => {
   if (!container) return;
   stageHandle = createStage(container);
 
-  stageHandle.setCanvasConfig(canvas.value);
-  applySizeMode(canvas.value);
+  applyCanvasConfig(canvas.value);
+  enableResizeObserver();
 
   stopWatch = watch(
     canvas,
     (next) => {
-      if (!stageHandle) return;
-      stageHandle.setCanvasConfig(next);
-      applySizeMode(next);
+      applyCanvasConfig(next);
     },
     { deep: true },
   );
@@ -85,12 +72,12 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopWatch?.();
   stopWatch = null;
-  disableFitObserver();
+  disableResizeObserver();
   stageHandle?.destroy();
   stageHandle = null;
 });
 </script>
 
 <template>
-  <div ref="containerRef" class="h-full w-full overflow-auto bg-white" />
+  <div ref="containerRef" class="h-full w-full overflow-hidden bg-white" />
 </template>
