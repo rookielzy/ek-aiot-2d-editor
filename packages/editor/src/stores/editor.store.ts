@@ -26,20 +26,24 @@ function clampFloat(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-function createDemoNode(): NodeInstance {
+function createDemoNode(params: { index: number }): NodeInstance {
   const id = crypto.randomUUID();
+  const type = params.index % 2 === 0 ? "rect" : "circle";
+  const size = type === "circle" ? 120 : 160;
+  const x = 120 + params.index * 24;
+  const y = 120 + params.index * 24;
 
   return {
     id,
-    type: "rect",
+    type,
     name: "Demo",
     visual: {
-      x: 120,
-      y: 120,
-      width: 160,
-      height: 96,
+      x,
+      y,
+      width: size,
+      height: type === "circle" ? size : 96,
       rotation: 0,
-      zIndex: 0,
+      zIndex: params.index,
       scaleX: 1,
       scaleY: 1,
       opacity: 1,
@@ -76,7 +80,26 @@ export const useEditorStore = defineStore("editor", {
   }),
   actions: {
     addDemoNode(): void {
-      this.nodes.push(createDemoNode());
+      this.nodes.push(createDemoNode({ index: this.nodes.length }));
+    },
+    setSelectedNodeIds(ids: string[]): void {
+      const existingIds = new Set<string>();
+      for (const node of this.nodes) existingIds.add(node.id);
+
+      const seen = new Set<string>();
+      const next: string[] = [];
+      for (const id of ids) {
+        if (seen.has(id)) continue;
+        if (!existingIds.has(id)) continue;
+        seen.add(id);
+        next.push(id);
+      }
+
+      this.selectedNodeIds = next;
+    },
+    clearSelection(): void {
+      if (this.selectedNodeIds.length === 0) return;
+      this.selectedNodeIds = [];
     },
     setCanvasSizeMode(mode: CanvasSizeModeType): void {
       this.canvas = { ...this.canvas, sizeMode: mode };

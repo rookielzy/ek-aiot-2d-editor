@@ -7,11 +7,13 @@ import type { CanvasConfig } from "../types/schema";
 import { createStage, type StageHandle } from "./createStage";
 
 const store = useEditorStore();
-const { canvas } = storeToRefs(store);
+const { canvas, nodes, selectedNodeIds } = storeToRefs(store);
 
 const containerRef = ref<HTMLDivElement | null>(null);
 let stageHandle: StageHandle | null = null;
-let stopWatch: WatchStopHandle | null = null;
+let stopCanvasWatch: WatchStopHandle | null = null;
+let stopNodesWatch: WatchStopHandle | null = null;
+let stopSelectionWatch: WatchStopHandle | null = null;
 
 let resizeObserver: ResizeObserver | null = null;
 let resizeRaf = 0;
@@ -55,23 +57,43 @@ function applyCanvasConfig(next: CanvasConfig): void {
 onMounted(() => {
   const container = containerRef.value;
   if (!container) return;
-  stageHandle = createStage(container);
+  stageHandle = createStage(container, {
+    onSelectionChange: (ids) => store.setSelectedNodeIds(ids),
+  });
 
+  stageHandle.setNodes(nodes.value);
+  stageHandle.setSelection(selectedNodeIds.value);
   applyCanvasConfig(canvas.value);
   enableResizeObserver();
 
-  stopWatch = watch(
+  stopCanvasWatch = watch(
     canvas,
     (next) => {
       applyCanvasConfig(next);
     },
     { deep: true },
   );
+
+  stopNodesWatch = watch(
+    nodes,
+    (next) => {
+      stageHandle?.setNodes(next);
+    },
+    { deep: true },
+  );
+
+  stopSelectionWatch = watch(selectedNodeIds, (next) => {
+    stageHandle?.setSelection(next);
+  });
 });
 
 onBeforeUnmount(() => {
-  stopWatch?.();
-  stopWatch = null;
+  stopCanvasWatch?.();
+  stopCanvasWatch = null;
+  stopNodesWatch?.();
+  stopNodesWatch = null;
+  stopSelectionWatch?.();
+  stopSelectionWatch = null;
   disableResizeObserver();
   stageHandle?.destroy();
   stageHandle = null;
