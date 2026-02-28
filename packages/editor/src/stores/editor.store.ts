@@ -29,6 +29,16 @@ function clampFloat(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+function isTextNodeType(type: string): boolean {
+  return type === "text_single" || type === "text_multi";
+}
+
+function getDefaultTextContent(materialType: string, fallback: string): string {
+  if (materialType === "text_single") return fallback;
+  if (materialType === "text_multi") return "多行文本\n双击编辑";
+  return fallback;
+}
+
 function createDemoDataBindings(params: { type: string }): DataBindingItem[] {
   const yOffset = params.type === "circle" ? -18 : -20;
   return [
@@ -118,7 +128,7 @@ function createNodeFromMaterial(params: {
   return {
     id: crypto.randomUUID(),
     type: params.material.type,
-    name: params.material.name,
+    name: getDefaultTextContent(params.material.type, params.material.name),
     visual: {
       x: params.dropWorld.x - width / 2,
       y: params.dropWorld.y - height / 2,
@@ -198,6 +208,19 @@ export const useEditorStore = defineStore("editor", {
     clearSelection(): void {
       if (this.selectedNodeIds.length === 0) return;
       this.selectedNodeIds = [];
+    },
+    patchNodeText(params: { id: string; text: string }): void {
+      const index = this.nodes.findIndex((node) => node.id === params.id);
+      if (index < 0) return;
+
+      const node = this.nodes[index];
+      if (!node || !isTextNodeType(node.type)) return;
+
+      const nextText = params.text;
+      if (nextText === node.name) return;
+
+      const nextNode: NodeInstance = { ...node, name: nextText };
+      this.nodes.splice(index, 1, nextNode);
     },
     patchNodesVisual(patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>): void {
       if (patches.length === 0) return;

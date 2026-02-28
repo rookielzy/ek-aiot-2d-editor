@@ -22,4 +22,18 @@ export const materials: MaterialItem[] = [
     thumbnail: "",
     defaultVisual: { width: 140, height: 140, renderType: "polygon" },
   },
+  {
+    type: "text_single",
+    name: "单行文本",
+    category: MaterialCategory.BASIC_SHAPE,
+    thumbnail: "",
+    defaultVisual: { width: 200, height: 48, renderType: "text" },
+  },
+  {
+    type: "text_multi",
+    name: "多行文本",
+    category: MaterialCategory.BASIC_SHAPE,
+    thumbnail: "",
+    defaultVisual: { width: 260, height: 120, renderType: "text" },
+  },
 ];

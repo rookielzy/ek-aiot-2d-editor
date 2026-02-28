@@ -91,6 +91,7 @@ onMounted(() => {
   stageHandle = createStage(container, {
     onSelectionChange: (ids) => store.setSelectedNodeIds(ids),
     onNodesVisualPatch: (patches) => store.patchNodesVisual(patches),
+    onNodeTextPatch: (payload) => store.patchNodeText(payload),
   });
 
   stageHandle.setNodes(nodes.value);

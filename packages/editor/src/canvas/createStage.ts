@@ -16,6 +16,7 @@ export interface StageSize {
 export interface CreateStageOptions {
   onSelectionChange?: (selectedNodeIds: string[]) => void;
   onNodesVisualPatch?: (patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>) => void;
+  onNodeTextPatch?: (payload: { id: string; text: string }) => void;
 }
 
 export interface StageHandle {
@@ -80,6 +81,11 @@ const MIN_ZOOM_SCALE = 0.1;
 const MAX_ZOOM_SCALE = 5;
 const ZOOM_SCALE_BY = 1.05;
 const DEFAULT_POLYGON_SIDES = 6;
+const SINGLE_LINE_TEXT_TYPE = "text_single";
+const MULTI_LINE_TEXT_TYPE = "text_multi";
+const DEFAULT_TEXT_FONT_SIZE = 22;
+const DEFAULT_TEXT_FILL = "#0f172a";
+const MIN_TEXT_BOX_SIZE = 24;
 
 function clampInt(value: number, min: number): number {
   return Math.max(min, Math.trunc(value));
@@ -168,6 +174,26 @@ function buildRegularPolygonPoints(width: number, height: number, sides: number)
   return points;
 }
 
+function isTextNodeType(type: string): boolean {
+  return type === SINGLE_LINE_TEXT_TYPE || type === MULTI_LINE_TEXT_TYPE;
+}
+
+function isSingleLineTextType(type: string): boolean {
+  return type === SINGLE_LINE_TEXT_TYPE;
+}
+
+function normalizeTextForNodeType(type: string, text: string): string {
+  if (!isSingleLineTextType(type)) return text;
+  return text.replace(/\r?\n/g, " ");
+}
+
+function getTextContentFromNode(node: NodeInstance): string {
+  const fallback = node.type === MULTI_LINE_TEXT_TYPE ? "多行文本\n双击编辑" : "单行文本";
+  const text = typeof node.name === "string" ? node.name : fallback;
+  if (text.length === 0) return fallback;
+  return normalizeTextForNodeType(node.type, text);
+}
+
 function formatBindingPreviewText(binding: DataBindingItem): string {
   const prefix = binding.format.prefix ?? `${binding.propertyName}: `;
   const unit = binding.format.unit ? ` ${binding.format.unit}` : "";
@@ -190,6 +216,28 @@ function createBindingTextNode(binding: DataBindingItem): Konva.Text {
     fontFamily: relativeVisual.fontFamily || "Arial",
     align: relativeVisual.align,
     visible: relativeVisual.visible,
+    listening: true,
+  });
+}
+
+function createEditableTextNode(params: { node: NodeInstance; width: number; height: number }): Konva.Text {
+  const text = getTextContentFromNode(params.node);
+  const singleLine = isSingleLineTextType(params.node.type);
+  const fontSize = Math.max(10, Math.min(params.height * 0.7, DEFAULT_TEXT_FONT_SIZE));
+
+  return new Konva.Text({
+    x: 0,
+    y: 0,
+    width: params.width,
+    height: params.height,
+    text,
+    fill: DEFAULT_TEXT_FILL,
+    fontSize,
+    lineHeight: 1.2,
+    wrap: singleLine ? "none" : "word",
+    ellipsis: false,
+    align: "left",
+    verticalAlign: "top",
     listening: true,
   });
 }
@@ -333,9 +381,162 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
 
   const content = stage.getContent();
 
+  interface ActiveTextEdit {
+    nodeId: string;
+    nodeType: string;
+    textNode: Konva.Text;
+    textarea: HTMLTextAreaElement;
+    initialText: string;
+    teardown: () => void;
+  }
+
+  let activeTextEdit: ActiveTextEdit | null = null;
+
+  function updateTextEditorPosition(edit: ActiveTextEdit): void {
+    const stageRect = content.getBoundingClientRect();
+    const box = edit.textNode.getClientRect({ skipStroke: true });
+    const width = Math.max(MIN_TEXT_BOX_SIZE, box.width);
+    const height = Math.max(MIN_TEXT_BOX_SIZE, box.height);
+    const scale = edit.textNode.getAbsoluteScale();
+    const fontSize = Math.max(10, edit.textNode.fontSize() * Math.abs(scale.y));
+
+    edit.textarea.style.left = `${stageRect.left + box.x}px`;
+    edit.textarea.style.top = `${stageRect.top + box.y}px`;
+    edit.textarea.style.width = `${width}px`;
+    edit.textarea.style.height = `${height}px`;
+    edit.textarea.style.fontSize = `${fontSize}px`;
+  }
+
+  function finishTextEdit(params: { commit: boolean }): void {
+    if (!activeTextEdit) return;
+    const edit = activeTextEdit;
+    activeTextEdit = null;
+
+    const nextText = normalizeTextForNodeType(edit.nodeType, edit.textarea.value);
+    const shouldCommit = params.commit && nextText !== edit.initialText;
+
+    edit.teardown();
+    edit.textNode.visible(true);
+
+    if (shouldCommit) {
+      options.onNodeTextPatch?.({ id: edit.nodeId, text: nextText });
+      edit.textNode.text(nextText);
+    } else {
+      edit.textNode.text(edit.initialText);
+    }
+
+    worldLayer.batchDraw();
+    uiLayer.batchDraw();
+    updateCursor();
+  }
+
+  function startTextEdit(nodeId: string): void {
+    const render = nodeIdToRender.get(nodeId);
+    const model = nodeIdToNode.get(nodeId);
+    if (!render || !model || !isTextNodeType(model.type)) return;
+    if (!(render.primaryShape instanceof Konva.Text)) return;
+
+    finishTextEdit({ commit: false });
+
+    const textNode = render.primaryShape;
+    const textarea = document.createElement("textarea");
+    textarea.value = getTextContentFromNode(model);
+    textarea.wrap = "off";
+    textarea.spellcheck = false;
+    textarea.autocapitalize = "off";
+    textarea.autocomplete = "off";
+    textarea.style.position = "fixed";
+    textarea.style.margin = "0";
+    textarea.style.padding = "0";
+    textarea.style.border = "1px solid #2563eb";
+    textarea.style.borderRadius = "4px";
+    textarea.style.outline = "none";
+    textarea.style.resize = "none";
+    textarea.style.overflow = "hidden";
+    textarea.style.background = "#ffffff";
+    const textFill = textNode.fill();
+    textarea.style.color = typeof textFill === "string" ? textFill : DEFAULT_TEXT_FILL;
+    textarea.style.fontFamily = textNode.fontFamily() || "Arial";
+    textarea.style.lineHeight = String(textNode.lineHeight());
+    textarea.style.textAlign = textNode.align();
+    textarea.style.whiteSpace = isSingleLineTextType(model.type) ? "pre" : "pre-wrap";
+    textarea.style.zIndex = "9999";
+
+    if (isSingleLineTextType(model.type)) {
+      textarea.rows = 1;
+    }
+
+    const onWindowScrollOrResize = (): void => {
+      if (!activeTextEdit) return;
+      if (activeTextEdit.nodeId !== nodeId) return;
+      updateTextEditorPosition(activeTextEdit);
+    };
+
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        finishTextEdit({ commit: false });
+        return;
+      }
+
+      if (isSingleLineTextType(model.type) && event.key === "Enter") {
+        event.preventDefault();
+        finishTextEdit({ commit: true });
+        return;
+      }
+
+      if (!isSingleLineTextType(model.type) && event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        finishTextEdit({ commit: true });
+      }
+    };
+
+    const onBlur = (): void => {
+      finishTextEdit({ commit: true });
+    };
+
+    const teardown = (): void => {
+      textarea.removeEventListener("keydown", onKeyDown);
+      textarea.removeEventListener("blur", onBlur);
+      window.removeEventListener("resize", onWindowScrollOrResize);
+      window.removeEventListener("scroll", onWindowScrollOrResize, true);
+      textarea.remove();
+    };
+
+    textNode.visible(false);
+    document.body.append(textarea);
+
+    const edit: ActiveTextEdit = {
+      nodeId,
+      nodeType: model.type,
+      textNode,
+      textarea,
+      initialText: textNode.text(),
+      teardown,
+    };
+
+    activeTextEdit = edit;
+    updateTextEditorPosition(edit);
+
+    textarea.addEventListener("keydown", onKeyDown);
+    textarea.addEventListener("blur", onBlur);
+    window.addEventListener("resize", onWindowScrollOrResize);
+    window.addEventListener("scroll", onWindowScrollOrResize, true);
+
+    textarea.focus();
+    textarea.select();
+    worldLayer.batchDraw();
+    updateCursor();
+  }
+
   function updateCursor(): void {
     if (!isMouseOver) {
       content.style.cursor = "default";
+      return;
+    }
+
+    if (activeTextEdit) {
+      content.style.cursor = "text";
       return;
     }
 
@@ -460,6 +661,15 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       return { group, primaryShape: circle };
     }
 
+    if (isTextNodeType(node.type)) {
+      const text = createEditableTextNode({ node, width, height });
+      group.add(text);
+      for (const binding of node.businessData.dataBindings) {
+        group.add(createBindingTextNode(binding));
+      }
+      return { group, primaryShape: text };
+    }
+
     if (node.type === "polygon") {
       const polygon = new Konva.Line({
         x: 0,
@@ -480,6 +690,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
   }
 
   function setNodes(nodes: NodeInstance[]): void {
+    if (activeTextEdit) finishTextEdit({ commit: false });
     detachTransformer();
     nodesGroup.destroyChildren();
     nodeIdToRender.clear();
@@ -577,6 +788,38 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
         {
           id,
           patch: { x, y, width: diameter, height: diameter, rotation, scaleX: 1, scaleY: 1 },
+        },
+      ]);
+
+      transformer.forceUpdate();
+      worldLayer.batchDraw();
+      uiLayer.batchDraw();
+      return;
+    }
+
+    if (isTextNodeType(model.type)) {
+      const shape = render.primaryShape;
+      if (!(shape instanceof Konva.Text)) return;
+
+      const scaleX = group.scaleX();
+      const scaleY = group.scaleY();
+      if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY)) return;
+
+      const width = Math.max(MIN_NODE_SIZE, model.visual.width * Math.abs(scaleX));
+      const height = Math.max(MIN_NODE_SIZE, model.visual.height * Math.abs(scaleY));
+      const x = group.x();
+      const y = group.y();
+      const rotation = group.rotation();
+
+      group.scaleX(1);
+      group.scaleY(1);
+      shape.width(width);
+      shape.height(height);
+
+      options.onNodesVisualPatch?.([
+        {
+          id,
+          patch: { x, y, width, height, rotation, scaleX: 1, scaleY: 1 },
         },
       ]);
 
@@ -740,6 +983,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
   }
 
   function onMouseDown(event: MouseEvent): void {
+    if (activeTextEdit) return;
     if (panning) return;
 
     const shouldStartPan =
@@ -965,6 +1209,29 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
     resetSelectionGesture();
   }
 
+  function onDoubleClick(event: MouseEvent): void {
+    if (panning) return;
+    if (event.button !== 0) return;
+    if (activeTextEdit) return;
+
+    stage.setPointersPositions(event);
+    const pointer = stage.getPointerPosition();
+    if (!pointer) return;
+
+    const hit = stage.getIntersection(pointer);
+    if (isTransformerHit(hit)) return;
+
+    const nodeId = resolveNodeIdFromHit(hit);
+    if (!nodeId) return;
+
+    const model = nodeIdToNode.get(nodeId);
+    if (!model || !isTextNodeType(model.type)) return;
+
+    if (event.cancelable) event.preventDefault();
+    requestSelectionChange([nodeId]);
+    startTextEdit(nodeId);
+  }
+
   function onSelectionMouseMove(event: MouseEvent): void {
     if (!selectionPointerStart || !selectionOnEmpty) return;
     if (panning) return;
@@ -994,6 +1261,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
   }
 
   function onWheel(event: WheelEvent): void {
+    if (activeTextEdit) return;
     if (event.ctrlKey) return;
     if (event.cancelable) event.preventDefault();
 
@@ -1035,6 +1303,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
   content.addEventListener("mousemove", onMouseMove);
   content.addEventListener("mousemove", onSelectionMouseMove);
   content.addEventListener("mouseup", onMouseUp);
+  content.addEventListener("dblclick", onDoubleClick);
   content.addEventListener("wheel", onWheel, { passive: false });
 
   window.addEventListener("keydown", onKeyDown);
@@ -1090,8 +1359,10 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       content.removeEventListener("mousemove", onMouseMove);
       content.removeEventListener("mousemove", onSelectionMouseMove);
       content.removeEventListener("mouseup", onMouseUp);
+      content.removeEventListener("dblclick", onDoubleClick);
       content.removeEventListener("wheel", onWheel);
 
+      finishTextEdit({ commit: false });
       stage.destroy();
     },
   };
