@@ -2,6 +2,7 @@
 import { storeToRefs } from "pinia";
 import { onBeforeUnmount, onMounted, ref, watch, type WatchStopHandle } from "vue";
 
+import { getMaterialDragPayload } from "../materials/dnd";
 import { useEditorStore } from "../stores/editor.store";
 import type { CanvasConfig } from "../types/schema";
 import { createStage, type StageHandle } from "./createStage";
@@ -54,6 +55,36 @@ function applyCanvasConfig(next: CanvasConfig): void {
   stageHandle?.setCanvasConfig(next);
 }
 
+function onCanvasDragOver(event: DragEvent): void {
+  event.preventDefault();
+  const dataTransfer = event.dataTransfer;
+  if (!dataTransfer) return;
+  dataTransfer.dropEffect = "copy";
+}
+
+function onCanvasDrop(event: DragEvent): void {
+  event.preventDefault();
+  const dataTransfer = event.dataTransfer;
+  if (!dataTransfer || !stageHandle) return;
+
+  const payload = getMaterialDragPayload(dataTransfer);
+  if (!payload) return;
+
+  const worldPoint = stageHandle.clientToWorldPoint({
+    x: event.clientX,
+    y: event.clientY,
+  });
+  if (!worldPoint) return;
+
+  const nodeId = store.addNodeFromMaterial({
+    materialType: payload.materialType,
+    dropWorld: worldPoint,
+  });
+  if (!nodeId) return;
+
+  store.setSelectedNodeIds([nodeId]);
+}
+
 onMounted(() => {
   const container = containerRef.value;
   if (!container) return;
@@ -102,5 +133,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="containerRef" class="h-full w-full overflow-hidden bg-white" />
+  <div
+    ref="containerRef"
+    class="h-full w-full overflow-hidden bg-white"
+    @dragover="onCanvasDragOver"
+    @drop="onCanvasDrop"
+  />
 </template>

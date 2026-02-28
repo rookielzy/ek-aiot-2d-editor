@@ -15,4 +15,11 @@ export const materials: MaterialItem[] = [
     thumbnail: "",
     defaultVisual: { width: 120, height: 120, renderType: "circle" },
   },
+  {
+    type: "polygon",
+    name: "多边形",
+    category: MaterialCategory.BASIC_SHAPE,
+    thumbnail: "",
+    defaultVisual: { width: 140, height: 140, renderType: "polygon" },
+  },
 ];

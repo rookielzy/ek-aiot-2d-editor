@@ -6,7 +6,7 @@ export const MaterialCategory = {
 
 export type MaterialCategory = (typeof MaterialCategory)[keyof typeof MaterialCategory];
 
-export type MaterialRenderType = "image" | "svg" | "rect" | "circle";
+export type MaterialRenderType = "image" | "svg" | "rect" | "circle" | "polygon";
 
 export const CanvasSizeMode = {
   FIT: "fit",

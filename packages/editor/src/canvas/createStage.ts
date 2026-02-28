@@ -24,6 +24,7 @@ export interface StageHandle {
   setCanvasConfig: (canvas: CanvasConfig) => void;
   setNodes: (nodes: NodeInstance[]) => void;
   setSelection: (selectedNodeIds: string[]) => void;
+  clientToWorldPoint: (client: { x: number; y: number }) => { x: number; y: number } | null;
   destroy: () => void;
 }
 
@@ -78,6 +79,7 @@ function createGridShape(getSize: () => StageSize): {
 const MIN_ZOOM_SCALE = 0.1;
 const MAX_ZOOM_SCALE = 5;
 const ZOOM_SCALE_BY = 1.05;
+const DEFAULT_POLYGON_SIDES = 6;
 
 function clampInt(value: number, min: number): number {
   return Math.max(min, Math.trunc(value));
@@ -148,6 +150,22 @@ function rectsIntersect(a: Rect, b: Rect): boolean {
 interface NodeRenderRef {
   group: Konva.Group;
   primaryShape: Konva.Shape;
+}
+
+function buildRegularPolygonPoints(width: number, height: number, sides: number): number[] {
+  const safeSides = Math.max(3, Math.trunc(sides));
+  const radius = Math.min(width, height) / 2;
+  const centerX = width / 2;
+  const centerY = height / 2;
+  const points: number[] = [];
+
+  for (let index = 0; index < safeSides; index += 1) {
+    const angle = -Math.PI / 2 + (index * Math.PI * 2) / safeSides;
+    points.push(centerX + radius * Math.cos(angle));
+    points.push(centerY + radius * Math.sin(angle));
+  }
+
+  return points;
 }
 
 function formatBindingPreviewText(binding: DataBindingItem): string {
@@ -379,7 +397,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       return;
     }
 
-    transformer.keepRatio(model.type === "circle");
+    transformer.keepRatio(model.type === "circle" || model.type === "polygon");
     transformer.nodes([render.group]);
     transformer.visible(true);
     transformer.forceUpdate();
@@ -440,6 +458,22 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
         group.add(createBindingTextNode(binding));
       }
       return { group, primaryShape: circle };
+    }
+
+    if (node.type === "polygon") {
+      const polygon = new Konva.Line({
+        x: 0,
+        y: 0,
+        points: buildRegularPolygonPoints(width, height, DEFAULT_POLYGON_SIDES),
+        closed: true,
+        fill: "#f59e0b",
+        lineJoin: "round",
+      });
+      group.add(polygon);
+      for (const binding of node.businessData.dataBindings) {
+        group.add(createBindingTextNode(binding));
+      }
+      return { group, primaryShape: polygon };
     }
 
     return null;
@@ -549,6 +583,37 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       transformer.forceUpdate();
       worldLayer.batchDraw();
       uiLayer.batchDraw();
+      return;
+    }
+
+    if (model.type === "polygon") {
+      const shape = render.primaryShape;
+      if (!(shape instanceof Konva.Line)) return;
+
+      const scaleX = group.scaleX();
+      const scaleY = group.scaleY();
+      if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY)) return;
+
+      const width = Math.max(MIN_NODE_SIZE, model.visual.width * Math.abs(scaleX));
+      const height = Math.max(MIN_NODE_SIZE, model.visual.height * Math.abs(scaleY));
+      const x = group.x();
+      const y = group.y();
+      const rotation = group.rotation();
+
+      group.scaleX(1);
+      group.scaleY(1);
+      shape.points(buildRegularPolygonPoints(width, height, DEFAULT_POLYGON_SIDES));
+
+      options.onNodesVisualPatch?.([
+        {
+          id,
+          patch: { x, y, width, height, rotation, scaleX: 1, scaleY: 1 },
+        },
+      ]);
+
+      transformer.forceUpdate();
+      worldLayer.batchDraw();
+      uiLayer.batchDraw();
     }
   });
 
@@ -558,6 +623,22 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       x: (point.x - worldGroup.x()) / scale,
       y: (point.y - worldGroup.y()) / scale,
     };
+  }
+
+  function clientToWorldPoint(client: { x: number; y: number }): { x: number; y: number } | null {
+    if (!Number.isFinite(client.x) || !Number.isFinite(client.y)) return null;
+    const rect = content.getBoundingClientRect();
+    const viewportPoint = {
+      x: client.x - rect.left,
+      y: client.y - rect.top,
+    };
+
+    if (viewportPoint.x < 0 || viewportPoint.y < 0) return null;
+    if (viewportPoint.x > stageSize.width || viewportPoint.y > stageSize.height) return null;
+
+    const worldPoint = viewportToWorld(viewportPoint);
+    if (!Number.isFinite(worldPoint.x) || !Number.isFinite(worldPoint.y)) return null;
+    return worldPoint;
   }
 
   function clampWorldGroupPosition(): void {
@@ -996,6 +1077,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
     setCanvasConfig,
     setNodes,
     setSelection,
+    clientToWorldPoint,
     destroy: () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);

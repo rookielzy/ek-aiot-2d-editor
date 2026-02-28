@@ -2,8 +2,9 @@
 import { computed } from "vue";
 
 import CanvasHost from "../canvas/CanvasHost.vue";
+import { setMaterialDragPayload } from "../materials/dnd";
 import { useEditorStore } from "../stores/editor.store";
-import { CanvasSizeMode } from "../types/schema";
+import { CanvasSizeMode, type MaterialItem } from "../types/schema";
 
 const store = useEditorStore();
 const nodesCount = computed(() => store.nodes.length);
@@ -54,6 +55,12 @@ function onGridStrokeWidthInput(event: Event): void {
   const strokeWidth = Number((event.target as HTMLInputElement).value);
   store.setGridStrokeWidth(strokeWidth);
 }
+
+function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
+  const dataTransfer = event.dataTransfer;
+  if (!dataTransfer) return;
+  setMaterialDragPayload({ dataTransfer, materialType: material.type });
+}
 </script>
 
 <template>
@@ -79,7 +86,9 @@ function onGridStrokeWidthInput(event: Event): void {
           <div
             v-for="m in store.materials"
             :key="m.type"
-            class="rounded border px-2 py-1 text-xs text-slate-700"
+            class="cursor-grab rounded border px-2 py-1 text-xs text-slate-700 active:cursor-grabbing"
+            draggable="true"
+            @dragstart="onMaterialDragStart(m, $event)"
           >
             {{ m.name }}
           </div>

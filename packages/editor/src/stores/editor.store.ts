@@ -103,6 +103,41 @@ function createDemoNode(params: { index: number }): NodeInstance {
   };
 }
 
+function createNodeFromMaterial(params: {
+  material: MaterialItem;
+  dropWorld: { x: number; y: number };
+  zIndex: number;
+}): NodeInstance {
+  const width = Number.isFinite(params.material.defaultVisual.width)
+    ? Math.max(MIN_NODE_SIZE, params.material.defaultVisual.width)
+    : MIN_NODE_SIZE;
+  const height = Number.isFinite(params.material.defaultVisual.height)
+    ? Math.max(MIN_NODE_SIZE, params.material.defaultVisual.height)
+    : MIN_NODE_SIZE;
+
+  return {
+    id: crypto.randomUUID(),
+    type: params.material.type,
+    name: params.material.name,
+    visual: {
+      x: params.dropWorld.x - width / 2,
+      y: params.dropWorld.y - height / 2,
+      width,
+      height,
+      rotation: 0,
+      zIndex: params.zIndex,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+    },
+    businessData: {
+      deviceInfo: { isBound: false },
+      dataBindings: [],
+    },
+  };
+}
+
 function createDefaultCanvas(): CanvasConfig {
   return {
     sizeMode: CanvasSizeMode.FIT,
@@ -126,6 +161,22 @@ export const useEditorStore = defineStore("editor", {
     selectedNodeIds: [],
   }),
   actions: {
+    addNodeFromMaterial(params: { materialType: string; dropWorld: { x: number; y: number } }): string | null {
+      if (!Number.isFinite(params.dropWorld.x) || !Number.isFinite(params.dropWorld.y)) return null;
+
+      const material = this.materials.find((item) => item.type === params.materialType);
+      if (!material) return null;
+
+      const maxZIndex = this.nodes.reduce((currentMax, node) => Math.max(currentMax, node.visual.zIndex), -1);
+      const node = createNodeFromMaterial({
+        material,
+        dropWorld: params.dropWorld,
+        zIndex: maxZIndex + 1,
+      });
+
+      this.nodes.push(node);
+      return node.id;
+    },
     addDemoNode(): void {
       this.nodes.push(createDemoNode({ index: this.nodes.length }));
     },
