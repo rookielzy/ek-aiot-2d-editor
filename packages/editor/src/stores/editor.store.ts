@@ -6,6 +6,7 @@ import {
   EditorSchemaVersion,
   type CanvasConfig,
   type CanvasSizeMode as CanvasSizeModeType,
+  type DataBindingItem,
   type EditorDocument,
   type MaterialItem,
   type NodeInstance,
@@ -26,6 +27,50 @@ function clampInt(value: number, min: number, max: number): number {
 
 function clampFloat(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
+}
+
+function createDemoDataBindings(params: { type: string }): DataBindingItem[] {
+  const yOffset = params.type === "circle" ? -18 : -20;
+  return [
+    {
+      id: crypto.randomUUID(),
+      propertyId: "temp_in",
+      propertyName: "Temp In",
+      relativeVisual: {
+        x: -18,
+        y: yOffset,
+        fontSize: 13,
+        fill: "#dc2626",
+        fontFamily: "Arial",
+        align: "left",
+        visible: true,
+      },
+      format: {
+        unit: "C",
+        precision: 1,
+        prefix: "In: ",
+      },
+    },
+    {
+      id: crypto.randomUUID(),
+      propertyId: "temp_out",
+      propertyName: "Temp Out",
+      relativeVisual: {
+        x: 72,
+        y: yOffset,
+        fontSize: 13,
+        fill: "#2563eb",
+        fontFamily: "Arial",
+        align: "left",
+        visible: true,
+      },
+      format: {
+        unit: "C",
+        precision: 1,
+        prefix: "Out: ",
+      },
+    },
+  ];
 }
 
 function createDemoNode(params: { index: number }): NodeInstance {
@@ -53,7 +98,7 @@ function createDemoNode(params: { index: number }): NodeInstance {
     },
     businessData: {
       deviceInfo: { isBound: false },
-      dataBindings: [],
+      dataBindings: createDemoDataBindings({ type }),
     },
   };
 }

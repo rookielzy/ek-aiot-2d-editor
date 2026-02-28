@@ -1,6 +1,12 @@
 import Konva from "konva";
 
-import { CanvasSizeMode, type CanvasConfig, type CanvasGridConfig, type NodeInstance } from "../types/schema";
+import {
+  CanvasSizeMode,
+  type CanvasConfig,
+  type CanvasGridConfig,
+  type DataBindingItem,
+  type NodeInstance,
+} from "../types/schema";
 
 export interface StageSize {
   width: number;
@@ -139,6 +145,37 @@ function rectsIntersect(a: Rect, b: Rect): boolean {
   return a.x <= b.x + b.width && a.x + a.width >= b.x && a.y <= b.y + b.height && a.y + a.height >= b.y;
 }
 
+interface NodeRenderRef {
+  group: Konva.Group;
+  primaryShape: Konva.Shape;
+}
+
+function formatBindingPreviewText(binding: DataBindingItem): string {
+  const prefix = binding.format.prefix ?? `${binding.propertyName}: `;
+  const unit = binding.format.unit ? ` ${binding.format.unit}` : "";
+  const suffix = binding.format.suffix ?? "";
+  return `${prefix}--${unit}${suffix}`;
+}
+
+function createBindingTextNode(binding: DataBindingItem): Konva.Text {
+  const relativeVisual = binding.relativeVisual;
+  const x = Number.isFinite(relativeVisual.x) ? relativeVisual.x : 0;
+  const y = Number.isFinite(relativeVisual.y) ? relativeVisual.y : 0;
+  const fontSize = Number.isFinite(relativeVisual.fontSize) ? Math.max(8, relativeVisual.fontSize) : 12;
+
+  return new Konva.Text({
+    x,
+    y,
+    text: formatBindingPreviewText(binding),
+    fontSize,
+    fill: relativeVisual.fill || "#0f172a",
+    fontFamily: relativeVisual.fontFamily || "Arial",
+    align: relativeVisual.align,
+    visible: relativeVisual.visible,
+    listening: true,
+  });
+}
+
 export function createStage(container: HTMLDivElement, options: CreateStageOptions = {}): StageHandle {
   let stageSize: StageSize = {
     width: Math.max(container.clientWidth, 1),
@@ -234,6 +271,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
   const transformer = new Konva.Transformer({
     rotateEnabled: true,
     resizeEnabled: true,
+    flipEnabled: false,
     keepRatio: false,
     borderStroke: "#2563eb",
     borderStrokeWidth: 1,
@@ -258,7 +296,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
 
   let selectedNodeIds: string[] = [];
 
-  const nodeIdToShape = new Map<string, Konva.Shape>();
+  const nodeIdToRender = new Map<string, NodeRenderRef>();
   const nodeIdToNode = new Map<string, NodeInstance>();
 
   let selectionPointerStart: { x: number; y: number } | null = null;
@@ -303,7 +341,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
 
   function applySelection(nextSelectedNodeIds: string[]): void {
     const set = new Set(nextSelectedNodeIds);
-    for (const [id, shape] of nodeIdToShape) {
+    for (const [id, render] of nodeIdToRender) {
+      const shape = render.primaryShape;
       const selected = set.has(id);
       shape.strokeEnabled(selected);
       if (selected) {
@@ -333,15 +372,15 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       detachTransformer();
       return;
     }
-    const shape = nodeIdToShape.get(id);
+    const render = nodeIdToRender.get(id);
     const model = nodeIdToNode.get(id);
-    if (!shape || !model) {
+    if (!render || !model) {
       detachTransformer();
       return;
     }
 
     transformer.keepRatio(model.type === "circle");
-    transformer.nodes([shape]);
+    transformer.nodes([render.group]);
     transformer.visible(true);
     transformer.forceUpdate();
     uiLayer.batchDraw();
@@ -358,39 +397,49 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
     setSelection(nextSelectedNodeIds);
   }
 
-  function createShapeForNode(node: NodeInstance): Konva.Shape | null {
+  function createNodeRenderForNode(node: NodeInstance): NodeRenderRef | null {
     const width = node.visual.width;
     const height = node.visual.height;
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
 
+    const group = new Konva.Group({
+      x: node.visual.x,
+      y: node.visual.y,
+      rotation: node.visual.rotation,
+      scaleX: node.visual.scaleX,
+      scaleY: node.visual.scaleY,
+      opacity: node.visual.opacity,
+      visible: node.visual.visible,
+    });
+
     if (node.type === "rect") {
-      return new Konva.Rect({
-        x: node.visual.x,
-        y: node.visual.y,
+      const rect = new Konva.Rect({
+        x: 0,
+        y: 0,
         width,
         height,
-        rotation: node.visual.rotation,
-        scaleX: node.visual.scaleX,
-        scaleY: node.visual.scaleY,
-        opacity: node.visual.opacity,
-        visible: node.visual.visible,
         fill: "#0ea5e9",
       });
+      group.add(rect);
+      for (const binding of node.businessData.dataBindings) {
+        group.add(createBindingTextNode(binding));
+      }
+      return { group, primaryShape: rect };
     }
 
     if (node.type === "circle") {
       const radius = Math.min(width, height) / 2;
-      return new Konva.Circle({
-        x: node.visual.x + width / 2,
-        y: node.visual.y + height / 2,
+      const circle = new Konva.Circle({
+        x: width / 2,
+        y: height / 2,
         radius,
-        rotation: node.visual.rotation,
-        scaleX: node.visual.scaleX,
-        scaleY: node.visual.scaleY,
-        opacity: node.visual.opacity,
-        visible: node.visual.visible,
         fill: "#22c55e",
       });
+      group.add(circle);
+      for (const binding of node.businessData.dataBindings) {
+        group.add(createBindingTextNode(binding));
+      }
+      return { group, primaryShape: circle };
     }
 
     return null;
@@ -399,7 +448,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
   function setNodes(nodes: NodeInstance[]): void {
     detachTransformer();
     nodesGroup.destroyChildren();
-    nodeIdToShape.clear();
+    nodeIdToRender.clear();
     nodeIdToNode.clear();
 
     const withIndex = nodes.map((node, index) => ({ node, index }));
@@ -410,11 +459,11 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
     });
 
     for (const { node } of withIndex) {
-      const shape = createShapeForNode(node);
-      if (!shape) continue;
-      shape.id(node.id);
-      nodesGroup.add(shape);
-      nodeIdToShape.set(node.id, shape);
+      const render = createNodeRenderForNode(node);
+      if (!render) continue;
+      render.group.id(node.id);
+      nodesGroup.add(render.group);
+      nodeIdToRender.set(node.id, render);
       nodeIdToNode.set(node.id, node);
     }
 
@@ -429,28 +478,35 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
 
     const node = nodes[0];
     if (!node) return;
+    if (!(node instanceof Konva.Group)) return;
+
     const id = node.id();
     if (!id) return;
 
+    const render = nodeIdToRender.get(id);
     const model = nodeIdToNode.get(id);
-    if (!model) return;
+    if (!render || !model) return;
+
+    const group = render.group;
 
     if (model.type === "rect") {
-      const rect = node as Konva.Rect;
-      const scaleX = rect.scaleX();
-      const scaleY = rect.scaleY();
+      const shape = render.primaryShape;
+      if (!(shape instanceof Konva.Rect)) return;
+
+      const scaleX = group.scaleX();
+      const scaleY = group.scaleY();
       if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY)) return;
 
-      const width = Math.max(MIN_NODE_SIZE, rect.width() * scaleX);
-      const height = Math.max(MIN_NODE_SIZE, rect.height() * scaleY);
-      const x = rect.x();
-      const y = rect.y();
-      const rotation = rect.rotation();
+      const width = Math.max(MIN_NODE_SIZE, shape.width() * Math.abs(scaleX));
+      const height = Math.max(MIN_NODE_SIZE, shape.height() * Math.abs(scaleY));
+      const x = group.x();
+      const y = group.y();
+      const rotation = group.rotation();
 
-      rect.scaleX(1);
-      rect.scaleY(1);
-      rect.width(width);
-      rect.height(height);
+      group.scaleX(1);
+      group.scaleY(1);
+      shape.width(width);
+      shape.height(height);
 
       options.onNodesVisualPatch?.([
         {
@@ -460,24 +516,28 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       ]);
 
       transformer.forceUpdate();
+      worldLayer.batchDraw();
       uiLayer.batchDraw();
       return;
     }
 
     if (model.type === "circle") {
-      const circle = node as Konva.Circle;
-      const scale = circle.scaleX();
+      const shape = render.primaryShape;
+      if (!(shape instanceof Konva.Circle)) return;
+
+      const scale = group.scaleX();
       if (!Number.isFinite(scale)) return;
 
-      const radius = Math.max(MIN_NODE_SIZE / 2, circle.radius() * scale);
+      const radius = Math.max(MIN_NODE_SIZE / 2, shape.radius() * Math.abs(scale));
       const diameter = radius * 2;
-      const x = circle.x() - diameter / 2;
-      const y = circle.y() - diameter / 2;
-      const rotation = circle.rotation();
+      const x = group.x();
+      const y = group.y();
+      const rotation = group.rotation();
 
-      circle.scaleX(1);
-      circle.scaleY(1);
-      circle.radius(radius);
+      group.scaleX(1);
+      group.scaleY(1);
+      shape.radius(radius);
+      shape.position({ x: diameter / 2, y: diameter / 2 });
 
       options.onNodesVisualPatch?.([
         {
@@ -487,6 +547,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       ]);
 
       transformer.forceUpdate();
+      worldLayer.batchDraw();
       uiLayer.batchDraw();
     }
   });
@@ -548,6 +609,16 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       node = node.getParent();
     }
     return false;
+  }
+
+  function resolveNodeIdFromHit(hit: Konva.Node | null): string | null {
+    let node: Konva.Node | null = hit;
+    while (node) {
+      const id = node.id();
+      if (id && nodeIdToRender.has(id)) return id;
+      node = node.getParent();
+    }
+    return null;
   }
 
   function onKeyDown(event: KeyboardEvent): void {
@@ -624,8 +695,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
     selectionPointerStart = { x: pointer.x, y: pointer.y };
     selectionPointerLatest = selectionPointerStart;
 
-    const hitId = hit?.id();
-    selectionHitNodeId = hitId && nodeIdToShape.has(hitId) ? hitId : null;
+    const hitId = resolveNodeIdFromHit(hit);
+    selectionHitNodeId = hitId;
     selectionOnEmpty = selectionHitNodeId === null;
 
     if (selectionHitNodeId) {
@@ -708,10 +779,11 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
     const deltaWorldY = deltaViewportY / scale;
 
     for (const id of nodeDragTargetIds) {
-      const shape = nodeIdToShape.get(id);
-      if (!shape) continue;
-      shape.x(shape.x() + deltaWorldX);
-      shape.y(shape.y() + deltaWorldY);
+      const render = nodeIdToRender.get(id);
+      if (!render) continue;
+      const group = render.group;
+      group.x(group.x() + deltaWorldX);
+      group.y(group.y() + deltaWorldY);
     }
 
     if (nodeDragTargetIds.length === 1 && transformer.visible()) {
@@ -734,24 +806,13 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
 
       const patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }> = [];
       for (const id of nodeDragTargetIds) {
-        const shape = nodeIdToShape.get(id);
-        const model = nodeIdToNode.get(id);
-        if (!shape || !model) continue;
+        const render = nodeIdToRender.get(id);
+        if (!render) continue;
 
-        if (model.type === "rect") {
-          const x = shape.x();
-          const y = shape.y();
-          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-          patches.push({ id, patch: { x, y } });
-          continue;
-        }
-
-        if (model.type === "circle") {
-          const x = shape.x() - model.visual.width / 2;
-          const y = shape.y() - model.visual.height / 2;
-          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-          patches.push({ id, patch: { x, y } });
-        }
+        const x = render.group.x();
+        const y = render.group.y();
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        patches.push({ id, patch: { x, y } });
       }
 
       if (patches.length > 0) options.onNodesVisualPatch?.(patches);
@@ -787,8 +848,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
         const worldRect = normalizeRect(worldA, worldB);
 
         const hitIds: string[] = [];
-        for (const [id, shape] of nodeIdToShape) {
-          const box = shape.getClientRect({ relativeTo: worldGroup });
+        for (const [id, render] of nodeIdToRender) {
+          const box = render.group.getClientRect({ relativeTo: worldGroup });
           if (rectsIntersect(box, worldRect)) hitIds.push(id);
         }
 
