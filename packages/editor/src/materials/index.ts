@@ -3,6 +3,8 @@ import { MaterialCategory, type MaterialItem } from "../types/schema";
 const chillerPng = new URL("./assets/hvac/chiller.png", import.meta.url).href;
 const pumpPng = new URL("./assets/hvac/pump.png", import.meta.url).href;
 const towerPng = new URL("./assets/hvac/tower.png", import.meta.url).href;
+const thermoHygrometerSvg = new URL("./assets/meters/thermo-hygrometer.svg", import.meta.url).href;
+const electricityMeterSvg = new URL("./assets/meters/electricity-meter.svg", import.meta.url).href;
 
 export const materials: MaterialItem[] = [
   {
@@ -60,5 +62,19 @@ export const materials: MaterialItem[] = [
     category: MaterialCategory.HVAC,
     thumbnail: towerPng,
     defaultVisual: { width: 150, height: 150, renderType: "image", src: towerPng },
+  },
+  {
+    type: "thermo_hygrometer",
+    name: "温湿度计",
+    category: MaterialCategory.SENSOR,
+    thumbnail: thermoHygrometerSvg,
+    defaultVisual: { width: 87, height: 150, renderType: "svg", src: thermoHygrometerSvg },
+  },
+  {
+    type: "electricity_meter",
+    name: "电表",
+    category: MaterialCategory.SENSOR,
+    thumbnail: electricityMeterSvg,
+    defaultVisual: { width: 117, height: 150, renderType: "svg", src: electricityMeterSvg },
   },
 ];
