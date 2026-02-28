@@ -5,6 +5,8 @@ import {
   type CanvasConfig,
   type CanvasGridConfig,
   type DataBindingItem,
+  type MaterialItem,
+  type MaterialRenderType,
   type NodeInstance,
 } from "../types/schema";
 
@@ -17,6 +19,7 @@ export interface CreateStageOptions {
   onSelectionChange?: (selectedNodeIds: string[]) => void;
   onNodesVisualPatch?: (patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>) => void;
   onNodeTextPatch?: (payload: { id: string; text: string }) => void;
+  resolveMaterialByType?: (type: string) => MaterialItem | null;
 }
 
 export interface StageHandle {
@@ -156,6 +159,8 @@ function rectsIntersect(a: Rect, b: Rect): boolean {
 interface NodeRenderRef {
   group: Konva.Group;
   primaryShape: Konva.Shape;
+  imageShape?: Konva.Image;
+  placeholderShape?: Konva.Rect;
 }
 
 function buildRegularPolygonPoints(width: number, height: number, sides: number): number[] {
@@ -381,6 +386,36 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
 
   const content = stage.getContent();
 
+  const imagePromiseCache = new Map<string, Promise<HTMLImageElement>>();
+  const imageElementCache = new Map<string, HTMLImageElement>();
+  let stageDestroyed = false;
+
+  function loadHtmlImage(src: string): Promise<HTMLImageElement> {
+    const cached = imageElementCache.get(src);
+    if (cached) return Promise.resolve(cached);
+
+    const existingPromise = imagePromiseCache.get(src);
+    if (existingPromise) return existingPromise;
+
+    const promise = new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.decoding = "async";
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        imageElementCache.set(src, img);
+        resolve(img);
+      };
+      img.onerror = () => {
+        imagePromiseCache.delete(src);
+        reject(new Error(`Failed to load image: ${src}`));
+      };
+      img.src = src;
+    });
+
+    imagePromiseCache.set(src, promise);
+    return promise;
+  }
+
   interface ActiveTextEdit {
     nodeId: string;
     nodeType: string;
@@ -580,6 +615,32 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
     uiLayer.batchDraw();
   }
 
+  function resolveMaterialForNodeType(nodeType: string): MaterialItem | null {
+    return options.resolveMaterialByType?.(nodeType) ?? null;
+  }
+
+  function resolveRenderTypeForNodeType(nodeType: string): MaterialRenderType | null {
+    const material = resolveMaterialForNodeType(nodeType);
+    if (material) return material.defaultVisual.renderType;
+
+    if (nodeType === "rect") return "rect";
+    if (nodeType === "circle") return "circle";
+    if (nodeType === "polygon") return "polygon";
+    if (isTextNodeType(nodeType)) return "text";
+    return null;
+  }
+
+  function resolveSrcForNodeType(nodeType: string): string | null {
+    const material = resolveMaterialForNodeType(nodeType);
+    const src = material?.defaultVisual.src;
+    if (typeof src !== "string" || src.length === 0) return null;
+    return src;
+  }
+
+  function shouldKeepRatioForRenderType(renderType: MaterialRenderType | null): boolean {
+    return renderType === "circle" || renderType === "polygon" || renderType === "image" || renderType === "svg";
+  }
+
   function applyTransformerForSelection(): void {
     if (selectedNodeIds.length !== 1) {
       detachTransformer();
@@ -598,7 +659,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       return;
     }
 
-    transformer.keepRatio(model.type === "circle" || model.type === "polygon");
+    const renderType = resolveRenderTypeForNodeType(model.type);
+    transformer.keepRatio(shouldKeepRatioForRenderType(renderType));
     transformer.nodes([render.group]);
     transformer.visible(true);
     transformer.forceUpdate();
@@ -630,6 +692,55 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       opacity: node.visual.opacity,
       visible: node.visual.visible,
     });
+
+    const renderType = resolveRenderTypeForNodeType(node.type);
+    if (renderType === "image" || renderType === "svg") {
+      const placeholder = new Konva.Rect({
+        x: 0,
+        y: 0,
+        width,
+        height,
+        fill: "#f1f5f9",
+      });
+      const image = new Konva.Image({
+        x: 0,
+        y: 0,
+        width,
+        height,
+        image: new Image(),
+        listening: false,
+      });
+      group.add(image);
+      group.add(placeholder);
+
+      const src = resolveSrcForNodeType(node.type);
+      if (src) {
+        const cached = imageElementCache.get(src);
+        if (cached) {
+          image.image(cached);
+          placeholder.fill("rgba(0,0,0,0)");
+        } else {
+          void loadHtmlImage(src)
+            .then((img) => {
+              if (stageDestroyed) return;
+              if (!image.getParent()) return;
+              image.image(img);
+              if (placeholder.getParent()) placeholder.fill("rgba(0,0,0,0)");
+              worldLayer.batchDraw();
+            })
+            .catch(() => {
+              if (stageDestroyed) return;
+              if (!image.getParent()) return;
+              worldLayer.batchDraw();
+            });
+        }
+      }
+
+      for (const binding of node.businessData.dataBindings) {
+        group.add(createBindingTextNode(binding));
+      }
+      return { group, primaryShape: placeholder, imageShape: image, placeholderShape: placeholder };
+    }
 
     if (node.type === "rect") {
       const rect = new Konva.Rect({
@@ -733,8 +844,9 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
     if (!render || !model) return;
 
     const group = render.group;
+    const renderType = resolveRenderTypeForNodeType(model.type);
 
-    if (model.type === "rect") {
+    if (renderType === "rect") {
       const shape = render.primaryShape;
       if (!(shape instanceof Konva.Rect)) return;
 
@@ -766,7 +878,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       return;
     }
 
-    if (model.type === "circle") {
+    if (renderType === "circle") {
       const shape = render.primaryShape;
       if (!(shape instanceof Konva.Circle)) return;
 
@@ -797,7 +909,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       return;
     }
 
-    if (isTextNodeType(model.type)) {
+    if (renderType === "text") {
       const shape = render.primaryShape;
       if (!(shape instanceof Konva.Text)) return;
 
@@ -829,7 +941,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       return;
     }
 
-    if (model.type === "polygon") {
+    if (renderType === "polygon") {
       const shape = render.primaryShape;
       if (!(shape instanceof Konva.Line)) return;
 
@@ -846,6 +958,43 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       group.scaleX(1);
       group.scaleY(1);
       shape.points(buildRegularPolygonPoints(width, height, DEFAULT_POLYGON_SIDES));
+
+      options.onNodesVisualPatch?.([
+        {
+          id,
+          patch: { x, y, width, height, rotation, scaleX: 1, scaleY: 1 },
+        },
+      ]);
+
+      transformer.forceUpdate();
+      worldLayer.batchDraw();
+      uiLayer.batchDraw();
+      return;
+    }
+
+    if (renderType === "image" || renderType === "svg") {
+      const placeholder = render.placeholderShape;
+      const image = render.imageShape;
+      if (!placeholder || !image) return;
+      if (!(placeholder instanceof Konva.Rect)) return;
+      if (!(image instanceof Konva.Image)) return;
+
+      const scaleX = group.scaleX();
+      const scaleY = group.scaleY();
+      if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY)) return;
+
+      const width = Math.max(MIN_NODE_SIZE, placeholder.width() * Math.abs(scaleX));
+      const height = Math.max(MIN_NODE_SIZE, placeholder.height() * Math.abs(scaleY));
+      const x = group.x();
+      const y = group.y();
+      const rotation = group.rotation();
+
+      group.scaleX(1);
+      group.scaleY(1);
+      placeholder.width(width);
+      placeholder.height(height);
+      image.width(width);
+      image.height(height);
 
       options.onNodesVisualPatch?.([
         {
@@ -1348,6 +1497,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
     setSelection,
     clientToWorldPoint,
     destroy: () => {
+      stageDestroyed = true;
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("mouseup", onMouseUp);

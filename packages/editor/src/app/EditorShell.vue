@@ -90,7 +90,18 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
             draggable="true"
             @dragstart="onMaterialDragStart(m, $event)"
           >
-            {{ m.name }}
+            <div class="flex items-center gap-2">
+              <img
+                v-if="m.thumbnail"
+                :src="m.thumbnail"
+                :alt="m.name"
+                class="h-6 w-6 shrink-0 rounded object-contain"
+                draggable="false"
+              />
+              <div class="min-w-0 flex-1 truncate">
+                {{ m.name }}
+              </div>
+            </div>
           </div>
         </div>
       </aside>

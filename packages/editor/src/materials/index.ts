@@ -1,5 +1,9 @@
 import { MaterialCategory, type MaterialItem } from "../types/schema";
 
+const chillerPng = new URL("./assets/hvac/chiller.png", import.meta.url).href;
+const pumpPng = new URL("./assets/hvac/pump.png", import.meta.url).href;
+const towerPng = new URL("./assets/hvac/tower.png", import.meta.url).href;
+
 export const materials: MaterialItem[] = [
   {
     type: "rect",
@@ -35,5 +39,26 @@ export const materials: MaterialItem[] = [
     category: MaterialCategory.BASIC_SHAPE,
     thumbnail: "",
     defaultVisual: { width: 260, height: 120, renderType: "text" },
+  },
+  {
+    type: "chiller",
+    name: "主机",
+    category: MaterialCategory.HVAC,
+    thumbnail: chillerPng,
+    defaultVisual: { width: 150, height: 151, renderType: "image", src: chillerPng },
+  },
+  {
+    type: "pump",
+    name: "水泵",
+    category: MaterialCategory.HVAC,
+    thumbnail: pumpPng,
+    defaultVisual: { width: 150, height: 150, renderType: "image", src: pumpPng },
+  },
+  {
+    type: "cooling_tower",
+    name: "冷却塔",
+    category: MaterialCategory.HVAC,
+    thumbnail: towerPng,
+    defaultVisual: { width: 150, height: 150, renderType: "image", src: towerPng },
   },
 ];

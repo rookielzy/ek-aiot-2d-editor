@@ -89,6 +89,7 @@ onMounted(() => {
   const container = containerRef.value;
   if (!container) return;
   stageHandle = createStage(container, {
+    resolveMaterialByType: (type) => store.materials.find((m) => m.type === type) ?? null,
     onSelectionChange: (ids) => store.setSelectedNodeIds(ids),
     onNodesVisualPatch: (patches) => store.patchNodesVisual(patches),
     onNodeTextPatch: (payload) => store.patchNodeText(payload),
