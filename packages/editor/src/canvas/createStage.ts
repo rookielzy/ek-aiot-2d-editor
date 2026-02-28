@@ -9,6 +9,7 @@ export interface StageSize {
 
 export interface CreateStageOptions {
   onSelectionChange?: (selectedNodeIds: string[]) => void;
+  onNodesVisualPatch?: (patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>) => void;
 }
 
 export interface StageHandle {
@@ -167,7 +168,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
 
   const gridLayer = new Konva.Layer({ listening: false });
   const worldLayer = new Konva.Layer();
-  const uiLayer = new Konva.Layer({ listening: false });
+  const uiLayer = new Konva.Layer();
   stage.add(gridLayer);
   stage.add(worldLayer);
   stage.add(uiLayer);
@@ -213,6 +214,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
 
   worldLayer.add(worldGroup);
 
+  const MIN_NODE_SIZE = 8;
+
   const selectionRect = new Konva.Rect({
     x: 0,
     y: 0,
@@ -228,6 +231,24 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
   });
   uiLayer.add(selectionRect);
 
+  const transformer = new Konva.Transformer({
+    rotateEnabled: true,
+    resizeEnabled: true,
+    keepRatio: false,
+    borderStroke: "#2563eb",
+    borderStrokeWidth: 1,
+    anchorFill: "#ffffff",
+    anchorStroke: "#2563eb",
+    anchorSize: 10,
+    boundBoxFunc: (_oldBox, newBox) => {
+      const width = Math.max(MIN_NODE_SIZE, newBox.width);
+      const height = Math.max(MIN_NODE_SIZE, newBox.height);
+      return { ...newBox, width, height };
+    },
+  });
+  transformer.visible(false);
+  uiLayer.add(transformer);
+
   let isMouseOver = false;
   let spacePressed = false;
   let panning = false;
@@ -238,6 +259,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
   let selectedNodeIds: string[] = [];
 
   const nodeIdToShape = new Map<string, Konva.Shape>();
+  const nodeIdToNode = new Map<string, NodeInstance>();
 
   let selectionPointerStart: { x: number; y: number } | null = null;
   let selectionPointerLatest: { x: number; y: number } | null = null;
@@ -246,6 +268,12 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
   let selectionHitNodeId: string | null = null;
   let selectionBaseIds: string[] = [];
   let selectionBaseSet = new Set<string>();
+
+  let nodeDragPointerStart: { x: number; y: number } | null = null;
+  let nodeDragPointerLatest: { x: number; y: number } | null = null;
+  let nodeDragActive = false;
+  let nodeDragHitNodeId: string | null = null;
+  let nodeDragTargetIds: string[] = [];
 
   const content = stage.getContent();
 
@@ -287,9 +315,42 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
     worldLayer.batchDraw();
   }
 
+  function detachTransformer(): void {
+    if (transformer.nodes().length === 0 && !transformer.visible()) return;
+    transformer.nodes([]);
+    transformer.visible(false);
+    uiLayer.batchDraw();
+  }
+
+  function applyTransformerForSelection(): void {
+    if (selectedNodeIds.length !== 1) {
+      detachTransformer();
+      return;
+    }
+
+    const id = selectedNodeIds[0];
+    if (!id) {
+      detachTransformer();
+      return;
+    }
+    const shape = nodeIdToShape.get(id);
+    const model = nodeIdToNode.get(id);
+    if (!shape || !model) {
+      detachTransformer();
+      return;
+    }
+
+    transformer.keepRatio(model.type === "circle");
+    transformer.nodes([shape]);
+    transformer.visible(true);
+    transformer.forceUpdate();
+    uiLayer.batchDraw();
+  }
+
   function setSelection(nextSelectedNodeIds: string[]): void {
     selectedNodeIds = [...nextSelectedNodeIds];
     applySelection(selectedNodeIds);
+    applyTransformerForSelection();
   }
 
   function requestSelectionChange(nextSelectedNodeIds: string[]): void {
@@ -336,8 +397,10 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
   }
 
   function setNodes(nodes: NodeInstance[]): void {
+    detachTransformer();
     nodesGroup.destroyChildren();
     nodeIdToShape.clear();
+    nodeIdToNode.clear();
 
     const withIndex = nodes.map((node, index) => ({ node, index }));
     withIndex.sort((a, b) => {
@@ -352,11 +415,81 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       shape.id(node.id);
       nodesGroup.add(shape);
       nodeIdToShape.set(node.id, shape);
+      nodeIdToNode.set(node.id, node);
     }
 
     applySelection(selectedNodeIds);
+    applyTransformerForSelection();
     worldLayer.batchDraw();
   }
+
+  transformer.on("transformend", () => {
+    const nodes = transformer.nodes();
+    if (nodes.length !== 1) return;
+
+    const node = nodes[0];
+    if (!node) return;
+    const id = node.id();
+    if (!id) return;
+
+    const model = nodeIdToNode.get(id);
+    if (!model) return;
+
+    if (model.type === "rect") {
+      const rect = node as Konva.Rect;
+      const scaleX = rect.scaleX();
+      const scaleY = rect.scaleY();
+      if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY)) return;
+
+      const width = Math.max(MIN_NODE_SIZE, rect.width() * scaleX);
+      const height = Math.max(MIN_NODE_SIZE, rect.height() * scaleY);
+      const x = rect.x();
+      const y = rect.y();
+      const rotation = rect.rotation();
+
+      rect.scaleX(1);
+      rect.scaleY(1);
+      rect.width(width);
+      rect.height(height);
+
+      options.onNodesVisualPatch?.([
+        {
+          id,
+          patch: { x, y, width, height, rotation, scaleX: 1, scaleY: 1 },
+        },
+      ]);
+
+      transformer.forceUpdate();
+      uiLayer.batchDraw();
+      return;
+    }
+
+    if (model.type === "circle") {
+      const circle = node as Konva.Circle;
+      const scale = circle.scaleX();
+      if (!Number.isFinite(scale)) return;
+
+      const radius = Math.max(MIN_NODE_SIZE / 2, circle.radius() * scale);
+      const diameter = radius * 2;
+      const x = circle.x() - diameter / 2;
+      const y = circle.y() - diameter / 2;
+      const rotation = circle.rotation();
+
+      circle.scaleX(1);
+      circle.scaleY(1);
+      circle.radius(radius);
+
+      options.onNodesVisualPatch?.([
+        {
+          id,
+          patch: { x, y, width: diameter, height: diameter, rotation, scaleX: 1, scaleY: 1 },
+        },
+      ]);
+
+      transformer.forceUpdate();
+      uiLayer.batchDraw();
+    }
+  });
 
   function viewportToWorld(point: { x: number; y: number }): { x: number; y: number } {
     const scale = worldGroup.scaleX();
@@ -398,6 +531,23 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       selectionRect.visible(false);
       uiLayer.batchDraw();
     }
+  }
+
+  function resetNodeDragGesture(): void {
+    nodeDragPointerStart = null;
+    nodeDragPointerLatest = null;
+    nodeDragActive = false;
+    nodeDragHitNodeId = null;
+    nodeDragTargetIds = [];
+  }
+
+  function isTransformerHit(hit: Konva.Node | null): boolean {
+    let node: Konva.Node | null = hit;
+    while (node) {
+      if (node === transformer) return true;
+      node = node.getParent();
+    }
+    return false;
   }
 
   function onKeyDown(event: KeyboardEvent): void {
@@ -460,19 +610,30 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
     if (spacePressed) return;
 
     resetSelectionGesture();
-    if (event.cancelable) event.preventDefault();
+    resetNodeDragGesture();
 
     stage.setPointersPositions(event);
     const pointer = stage.getPointerPosition();
     if (!pointer) return;
 
+    const hit = stage.getIntersection(pointer);
+    if (isTransformerHit(hit)) return;
+
+    if (event.cancelable) event.preventDefault();
+
     selectionPointerStart = { x: pointer.x, y: pointer.y };
     selectionPointerLatest = selectionPointerStart;
 
-    const hit = stage.getIntersection(pointer);
     const hitId = hit?.id();
     selectionHitNodeId = hitId && nodeIdToShape.has(hitId) ? hitId : null;
     selectionOnEmpty = selectionHitNodeId === null;
+
+    if (selectionHitNodeId) {
+      nodeDragPointerStart = { x: pointer.x, y: pointer.y };
+      nodeDragPointerLatest = nodeDragPointerStart;
+      nodeDragHitNodeId = selectionHitNodeId;
+      nodeDragActive = false;
+    }
 
     if (selectionOnEmpty) {
       selectionBaseIds = event.shiftKey ? [...selectedNodeIds] : [];
@@ -485,29 +646,80 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
   }
 
   function onMouseMove(event: MouseEvent): void {
-    if (!panning || !lastPointerPosition) return;
+    if (panning && lastPointerPosition) {
+      if (event.cancelable) event.preventDefault();
+
+      stage.setPointersPositions(event);
+      const pointer = stage.getPointerPosition();
+      if (!pointer) return;
+
+      const deltaX = pointer.x - lastPointerPosition.x;
+      const deltaY = pointer.y - lastPointerPosition.y;
+      lastPointerPosition = { x: pointer.x, y: pointer.y };
+
+      const current = worldGroup.position();
+      const rawNext = { x: current.x + deltaX, y: current.y + deltaY };
+
+      const next = clampWorldPosition({
+        viewport: stageSize,
+        world: worldSize,
+        scale: worldGroup.scaleX(),
+        position: rawNext,
+      });
+
+      worldGroup.position(next);
+      worldLayer.batchDraw();
+      return;
+    }
+
+    if (!nodeDragPointerStart || !nodeDragPointerLatest || !nodeDragHitNodeId) return;
     if (event.cancelable) event.preventDefault();
 
     stage.setPointersPositions(event);
     const pointer = stage.getPointerPosition();
     if (!pointer) return;
 
-    const deltaX = pointer.x - lastPointerPosition.x;
-    const deltaY = pointer.y - lastPointerPosition.y;
-    lastPointerPosition = { x: pointer.x, y: pointer.y };
+    const deltaViewportX = pointer.x - nodeDragPointerLatest.x;
+    const deltaViewportY = pointer.y - nodeDragPointerLatest.y;
+    nodeDragPointerLatest = { x: pointer.x, y: pointer.y };
 
-    const current = worldGroup.position();
-    const rawNext = { x: current.x + deltaX, y: current.y + deltaY };
+    const movedX = pointer.x - nodeDragPointerStart.x;
+    const movedY = pointer.y - nodeDragPointerStart.y;
+    const movedDistance = Math.hypot(movedX, movedY);
 
-    const next = clampWorldPosition({
-      viewport: stageSize,
-      world: worldSize,
-      scale: worldGroup.scaleX(),
-      position: rawNext,
-    });
+    if (!nodeDragActive) {
+      if (movedDistance < DRAG_THRESHOLD) return;
+      nodeDragActive = true;
 
-    worldGroup.position(next);
+      if (selectedNodeIds.includes(nodeDragHitNodeId)) {
+        nodeDragTargetIds = [...selectedNodeIds];
+      } else {
+        nodeDragTargetIds = [nodeDragHitNodeId];
+        requestSelectionChange([nodeDragHitNodeId]);
+      }
+    }
+
+    if (nodeDragTargetIds.length === 0) return;
+
+    const scale = worldGroup.scaleX();
+    if (!Number.isFinite(scale) || scale === 0) return;
+
+    const deltaWorldX = deltaViewportX / scale;
+    const deltaWorldY = deltaViewportY / scale;
+
+    for (const id of nodeDragTargetIds) {
+      const shape = nodeIdToShape.get(id);
+      if (!shape) continue;
+      shape.x(shape.x() + deltaWorldX);
+      shape.y(shape.y() + deltaWorldY);
+    }
+
+    if (nodeDragTargetIds.length === 1 && transformer.visible()) {
+      transformer.forceUpdate();
+    }
+
     worldLayer.batchDraw();
+    uiLayer.batchDraw();
   }
 
   function onMouseUp(event: MouseEvent): void {
@@ -516,6 +728,40 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       stopPanning();
       return;
     }
+
+    if (nodeDragActive) {
+      if (event.cancelable) event.preventDefault();
+
+      const patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }> = [];
+      for (const id of nodeDragTargetIds) {
+        const shape = nodeIdToShape.get(id);
+        const model = nodeIdToNode.get(id);
+        if (!shape || !model) continue;
+
+        if (model.type === "rect") {
+          const x = shape.x();
+          const y = shape.y();
+          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+          patches.push({ id, patch: { x, y } });
+          continue;
+        }
+
+        if (model.type === "circle") {
+          const x = shape.x() - model.visual.width / 2;
+          const y = shape.y() - model.visual.height / 2;
+          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+          patches.push({ id, patch: { x, y } });
+        }
+      }
+
+      if (patches.length > 0) options.onNodesVisualPatch?.(patches);
+
+      resetNodeDragGesture();
+      resetSelectionGesture();
+      return;
+    }
+
+    resetNodeDragGesture();
 
     if (!selectionPointerStart) return;
 

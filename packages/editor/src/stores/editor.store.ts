@@ -18,6 +18,8 @@ export interface EditorState {
   selectedNodeIds: string[];
 }
 
+const MIN_NODE_SIZE = 8;
+
 function clampInt(value: number, min: number, max: number): number {
   return Math.min(Math.max(Math.trunc(value), min), max);
 }
@@ -100,6 +102,77 @@ export const useEditorStore = defineStore("editor", {
     clearSelection(): void {
       if (this.selectedNodeIds.length === 0) return;
       this.selectedNodeIds = [];
+    },
+    patchNodesVisual(patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>): void {
+      if (patches.length === 0) return;
+
+      const merged = new Map<string, Partial<NodeInstance["visual"]>>();
+      for (const item of patches) {
+        const existing = merged.get(item.id);
+        merged.set(item.id, existing ? { ...existing, ...item.patch } : item.patch);
+      }
+      if (merged.size === 0) return;
+
+      let changed = false;
+      const nextNodes = this.nodes.map((node) => {
+        const patch = merged.get(node.id);
+        if (!patch) return node;
+
+        const nextVisual = { ...node.visual };
+        let visualChanged = false;
+
+        if (typeof patch.x === "number" && Number.isFinite(patch.x) && patch.x !== nextVisual.x) {
+          nextVisual.x = patch.x;
+          visualChanged = true;
+        }
+
+        if (typeof patch.y === "number" && Number.isFinite(patch.y) && patch.y !== nextVisual.y) {
+          nextVisual.y = patch.y;
+          visualChanged = true;
+        }
+
+        if (typeof patch.width === "number" && Number.isFinite(patch.width)) {
+          const nextWidth = Math.max(MIN_NODE_SIZE, patch.width);
+          if (nextWidth !== nextVisual.width) {
+            nextVisual.width = nextWidth;
+            visualChanged = true;
+          }
+        }
+
+        if (typeof patch.height === "number" && Number.isFinite(patch.height)) {
+          const nextHeight = Math.max(MIN_NODE_SIZE, patch.height);
+          if (nextHeight !== nextVisual.height) {
+            nextVisual.height = nextHeight;
+            visualChanged = true;
+          }
+        }
+
+        if (
+          typeof patch.rotation === "number" &&
+          Number.isFinite(patch.rotation) &&
+          patch.rotation !== nextVisual.rotation
+        ) {
+          nextVisual.rotation = patch.rotation;
+          visualChanged = true;
+        }
+
+        if (typeof patch.scaleX === "number" && nextVisual.scaleX !== 1) {
+          nextVisual.scaleX = 1;
+          visualChanged = true;
+        }
+
+        if (typeof patch.scaleY === "number" && nextVisual.scaleY !== 1) {
+          nextVisual.scaleY = 1;
+          visualChanged = true;
+        }
+
+        if (!visualChanged) return node;
+        changed = true;
+        return { ...node, visual: nextVisual };
+      });
+
+      if (!changed) return;
+      this.nodes = nextNodes;
     },
     setCanvasSizeMode(mode: CanvasSizeModeType): void {
       this.canvas = { ...this.canvas, sizeMode: mode };
