@@ -79,6 +79,9 @@ export interface NodeInstance {
     scaleY: number;
     opacity: number;
     visible: boolean;
+    fill: string;
+    stroke: string;
+    strokeWidth: number;
   };
   businessData: {
     deviceInfo: {

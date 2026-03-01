@@ -20,6 +20,14 @@ export interface EditorState {
 }
 
 const MIN_NODE_SIZE = 8;
+const MAX_STROKE_WIDTH = 16;
+const DEFAULT_STROKE_COLOR = "#000000";
+const DEFAULT_STROKE_WIDTH = 0;
+const DEFAULT_UNKNOWN_FILL = "#000000";
+const DEFAULT_RECT_FILL = "#0ea5e9";
+const DEFAULT_CIRCLE_FILL = "#22c55e";
+const DEFAULT_POLYGON_FILL = "#f59e0b";
+const DEFAULT_TEXT_FILL = "#0f172a";
 
 function clampInt(value: number, min: number, max: number): number {
   return Math.min(Math.max(Math.trunc(value), min), max);
@@ -37,6 +45,32 @@ function getDefaultTextContent(materialType: string, fallback: string): string {
   if (materialType === "text_single") return fallback;
   if (materialType === "text_multi") return "多行文本\n双击编辑";
   return fallback;
+}
+
+function getDefaultVisualStyleForType(type: string): { fill: string; stroke: string; strokeWidth: number } {
+  if (type === "rect") return { fill: DEFAULT_RECT_FILL, stroke: DEFAULT_STROKE_COLOR, strokeWidth: DEFAULT_STROKE_WIDTH };
+  if (type === "circle")
+    return { fill: DEFAULT_CIRCLE_FILL, stroke: DEFAULT_STROKE_COLOR, strokeWidth: DEFAULT_STROKE_WIDTH };
+  if (type === "polygon")
+    return { fill: DEFAULT_POLYGON_FILL, stroke: DEFAULT_STROKE_COLOR, strokeWidth: DEFAULT_STROKE_WIDTH };
+  if (isTextNodeType(type)) return { fill: DEFAULT_TEXT_FILL, stroke: DEFAULT_STROKE_COLOR, strokeWidth: 0 };
+  return { fill: DEFAULT_UNKNOWN_FILL, stroke: DEFAULT_STROKE_COLOR, strokeWidth: 0 };
+}
+
+function normalizeVisualStyleForNode(params: {
+  type: string;
+  visual: NodeInstance["visual"];
+}): Pick<NodeInstance["visual"], "fill" | "stroke" | "strokeWidth" | "opacity"> {
+  const fallback = getDefaultVisualStyleForType(params.type);
+
+  const opacity = Number.isFinite(params.visual.opacity) ? clampFloat(params.visual.opacity, 0, 1) : 1;
+  const fill = params.visual.fill ? params.visual.fill : fallback.fill;
+  const stroke = params.visual.stroke ? params.visual.stroke : fallback.stroke;
+  const strokeWidth = Number.isFinite(params.visual.strokeWidth)
+    ? clampFloat(params.visual.strokeWidth, 0, MAX_STROKE_WIDTH)
+    : fallback.strokeWidth;
+
+  return { opacity, fill, stroke, strokeWidth };
 }
 
 function createDemoDataBindings(params: { type: string }): DataBindingItem[] {
@@ -89,6 +123,7 @@ function createDemoNode(params: { index: number }): NodeInstance {
   const size = type === "circle" ? 120 : 160;
   const x = 120 + params.index * 24;
   const y = 120 + params.index * 24;
+  const style = getDefaultVisualStyleForType(type);
 
   return {
     id,
@@ -105,6 +140,9 @@ function createDemoNode(params: { index: number }): NodeInstance {
       scaleY: 1,
       opacity: 1,
       visible: true,
+      fill: style.fill,
+      stroke: style.stroke,
+      strokeWidth: style.strokeWidth,
     },
     businessData: {
       deviceInfo: { isBound: false },
@@ -124,6 +162,7 @@ function createNodeFromMaterial(params: {
   const height = Number.isFinite(params.material.defaultVisual.height)
     ? Math.max(MIN_NODE_SIZE, params.material.defaultVisual.height)
     : MIN_NODE_SIZE;
+  const style = getDefaultVisualStyleForType(params.material.type);
 
   return {
     id: crypto.randomUUID(),
@@ -140,6 +179,9 @@ function createNodeFromMaterial(params: {
       scaleY: 1,
       opacity: 1,
       visible: true,
+      fill: style.fill,
+      stroke: style.stroke,
+      strokeWidth: style.strokeWidth,
     },
     businessData: {
       deviceInfo: { isBound: false },
@@ -275,6 +317,32 @@ export const useEditorStore = defineStore("editor", {
           visualChanged = true;
         }
 
+        if (typeof patch.opacity === "number" && Number.isFinite(patch.opacity)) {
+          const nextOpacity = clampFloat(patch.opacity, 0, 1);
+          if (nextOpacity !== nextVisual.opacity) {
+            nextVisual.opacity = nextOpacity;
+            visualChanged = true;
+          }
+        }
+
+        if (typeof patch.fill === "string" && patch.fill.length > 0 && patch.fill !== nextVisual.fill) {
+          nextVisual.fill = patch.fill;
+          visualChanged = true;
+        }
+
+        if (typeof patch.stroke === "string" && patch.stroke.length > 0 && patch.stroke !== nextVisual.stroke) {
+          nextVisual.stroke = patch.stroke;
+          visualChanged = true;
+        }
+
+        if (typeof patch.strokeWidth === "number" && Number.isFinite(patch.strokeWidth)) {
+          const nextStrokeWidth = clampFloat(patch.strokeWidth, 0, MAX_STROKE_WIDTH);
+          if (nextStrokeWidth !== nextVisual.strokeWidth) {
+            nextVisual.strokeWidth = nextStrokeWidth;
+            visualChanged = true;
+          }
+        }
+
         if (typeof patch.scaleX === "number" && nextVisual.scaleX !== 1) {
           nextVisual.scaleX = 1;
           visualChanged = true;
@@ -335,7 +403,11 @@ export const useEditorStore = defineStore("editor", {
     },
     applyDocument(doc: EditorDocument): void {
       this.canvas = structuredClone(doc.canvas);
-      this.nodes = structuredClone(doc.nodes);
+      const rawNodes = structuredClone(doc.nodes);
+      this.nodes = rawNodes.map((node) => {
+        const style = normalizeVisualStyleForNode({ type: node.type, visual: node.visual });
+        return { ...node, visual: { ...node.visual, ...style } };
+      });
       this.selectedNodeIds = [];
     },
   },

@@ -4,10 +4,56 @@ import { computed } from "vue";
 import CanvasHost from "../canvas/CanvasHost.vue";
 import { setMaterialDragPayload } from "../materials/dnd";
 import { useEditorStore } from "../stores/editor.store";
-import { CanvasSizeMode, type MaterialItem } from "../types/schema";
+import { CanvasSizeMode, type MaterialItem, type MaterialRenderType, type NodeInstance } from "../types/schema";
 
 const store = useEditorStore();
 const nodesCount = computed(() => store.nodes.length);
+const selectedNode = computed(() => {
+  if (store.selectedNodeIds.length !== 1) return null;
+  const id = store.selectedNodeIds[0];
+  return store.nodes.find((node) => node.id === id) ?? null;
+});
+
+function resolveRenderTypeForNodeType(type: string): MaterialRenderType | null {
+  const material = store.materials.find((m) => m.type === type);
+  if (material) return material.defaultVisual.renderType;
+
+  if (type === "rect") return "rect";
+  if (type === "circle") return "circle";
+  if (type === "polygon") return "polygon";
+  if (type === "text_single" || type === "text_multi") return "text";
+  return null;
+}
+
+const selectedRenderType = computed(() => {
+  const node = selectedNode.value;
+  if (!node) return null;
+  return resolveRenderTypeForNodeType(node.type);
+});
+
+const canEditFill = computed(() => {
+  const renderType = selectedRenderType.value;
+  return renderType === "rect" || renderType === "circle" || renderType === "polygon" || renderType === "text";
+});
+
+const canEditStroke = computed(() => {
+  const renderType = selectedRenderType.value;
+  return renderType === "rect" || renderType === "circle" || renderType === "polygon";
+});
+
+const borderEnabled = computed(() => {
+  const node = selectedNode.value;
+  if (!node) return false;
+  return node.visual.strokeWidth > 0;
+});
+
+const DEFAULT_BORDER_WIDTH = 2;
+
+function patchSelectedVisual(patch: Partial<NodeInstance["visual"]>): void {
+  const node = selectedNode.value;
+  if (!node) return;
+  store.patchNodesVisual([{ id: node.id, patch }]);
+}
 
 function onAddDemoNode(): void {
   store.addDemoNode();
@@ -60,6 +106,32 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
   const dataTransfer = event.dataTransfer;
   if (!dataTransfer) return;
   setMaterialDragPayload({ dataTransfer, materialType: material.type });
+}
+
+function onFillChange(event: Event): void {
+  const node = selectedNode.value;
+  if (!node) return;
+  const fill = (event.target as HTMLInputElement).value;
+  patchSelectedVisual({ fill });
+}
+
+function onStrokeChange(event: Event): void {
+  const node = selectedNode.value;
+  if (!node) return;
+  const stroke = (event.target as HTMLInputElement).value;
+  const patch: Partial<NodeInstance["visual"]> = { stroke };
+  if (node.visual.strokeWidth <= 0) patch.strokeWidth = DEFAULT_BORDER_WIDTH;
+  patchSelectedVisual(patch);
+}
+
+function onBorderEnabledChange(event: Event): void {
+  const enabled = (event.target as HTMLInputElement).checked;
+  patchSelectedVisual({ strokeWidth: enabled ? DEFAULT_BORDER_WIDTH : 0 });
+}
+
+function onOpacityInput(event: Event): void {
+  const opacity = Number((event.target as HTMLInputElement).value);
+  patchSelectedVisual({ opacity });
 }
 </script>
 
@@ -217,7 +289,57 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
         </div>
 
         <div class="mt-6 text-xs font-semibold text-slate-700">属性</div>
-        <div class="mt-2 text-xs text-slate-500">占位</div>
+        <div class="mt-2 space-y-3 text-xs text-slate-700">
+          <template v-if="store.selectedNodeIds.length === 0">
+            <div class="text-xs text-slate-500">请选择一个图元</div>
+          </template>
+          <template v-else-if="store.selectedNodeIds.length !== 1">
+            <div class="text-xs text-slate-500">多选暂不支持外观编辑</div>
+          </template>
+          <template v-else-if="selectedNode">
+            <div class="text-xs font-semibold text-slate-700">外观</div>
+
+            <label v-if="canEditFill" class="block">
+              <div class="text-slate-600">填充</div>
+              <input
+                class="mt-1 h-8 w-full rounded border px-2 py-1"
+                type="color"
+                :value="selectedNode.visual.fill"
+                @input="onFillChange"
+              />
+            </label>
+
+            <div v-if="canEditStroke" class="rounded border p-2">
+              <label class="flex items-center justify-between">
+                <div class="text-slate-600">边框</div>
+                <input type="checkbox" :checked="borderEnabled" @change="onBorderEnabledChange" />
+              </label>
+
+              <label class="mt-2 block">
+                <div class="text-slate-600">边框色</div>
+                <input
+                  class="mt-1 h-8 w-full rounded border px-2 py-1"
+                  type="color"
+                  :value="selectedNode.visual.stroke"
+                  @input="onStrokeChange"
+                />
+              </label>
+            </div>
+
+            <label class="block">
+              <div class="text-slate-600">透明度</div>
+              <input
+                class="mt-1 w-full rounded border px-2 py-1"
+                type="number"
+                min="0"
+                max="1"
+                step="0.05"
+                :value="selectedNode.visual.opacity"
+                @input="onOpacityInput"
+              />
+            </label>
+          </template>
+        </div>
       </aside>
     </div>
   </div>

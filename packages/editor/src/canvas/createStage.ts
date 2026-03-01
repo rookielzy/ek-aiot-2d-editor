@@ -159,6 +159,7 @@ function rectsIntersect(a: Rect, b: Rect): boolean {
 interface NodeRenderRef {
   group: Konva.Group;
   primaryShape: Konva.Shape;
+  selectionOutline: Konva.Rect;
   imageShape?: Konva.Image;
   placeholderShape?: Konva.Rect;
 }
@@ -236,7 +237,7 @@ function createEditableTextNode(params: { node: NodeInstance; width: number; hei
     width: params.width,
     height: params.height,
     text,
-    fill: DEFAULT_TEXT_FILL,
+    fill: params.node.visual.fill || DEFAULT_TEXT_FILL,
     fontSize,
     lineHeight: 1.2,
     wrap: singleLine ? "none" : "word",
@@ -596,14 +597,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
   function applySelection(nextSelectedNodeIds: string[]): void {
     const set = new Set(nextSelectedNodeIds);
     for (const [id, render] of nodeIdToRender) {
-      const shape = render.primaryShape;
       const selected = set.has(id);
-      shape.strokeEnabled(selected);
-      if (selected) {
-        shape.stroke("#2563eb");
-        shape.strokeWidth(2);
-        shape.strokeScaleEnabled(false);
-      }
+      render.selectionOutline.visible(selected);
     }
     worldLayer.batchDraw();
   }
@@ -693,6 +688,20 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       visible: node.visual.visible,
     });
 
+    const selectionOutline = new Konva.Rect({
+      x: 0,
+      y: 0,
+      width,
+      height,
+      fillEnabled: false,
+      listening: false,
+      visible: false,
+      stroke: "#2563eb",
+      strokeWidth: 1,
+      dash: [6, 4],
+      strokeScaleEnabled: false,
+    });
+
     const renderType = resolveRenderTypeForNodeType(node.type);
     if (renderType === "image" || renderType === "svg") {
       const placeholder = new Konva.Rect({
@@ -712,6 +721,7 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       });
       group.add(image);
       group.add(placeholder);
+      group.add(selectionOutline);
 
       const src = resolveSrcForNodeType(node.type);
       if (src) {
@@ -736,10 +746,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
         }
       }
 
-      for (const binding of node.businessData.dataBindings) {
-        group.add(createBindingTextNode(binding));
-      }
-      return { group, primaryShape: placeholder, imageShape: image, placeholderShape: placeholder };
+      for (const binding of node.businessData.dataBindings) group.add(createBindingTextNode(binding));
+      return { group, primaryShape: placeholder, selectionOutline, imageShape: image, placeholderShape: placeholder };
     }
 
     if (node.type === "rect") {
@@ -748,13 +756,15 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
         y: 0,
         width,
         height,
-        fill: "#0ea5e9",
+        fill: node.visual.fill,
+        stroke: node.visual.stroke,
+        strokeWidth: node.visual.strokeWidth,
+        strokeScaleEnabled: false,
       });
       group.add(rect);
-      for (const binding of node.businessData.dataBindings) {
-        group.add(createBindingTextNode(binding));
-      }
-      return { group, primaryShape: rect };
+      group.add(selectionOutline);
+      for (const binding of node.businessData.dataBindings) group.add(createBindingTextNode(binding));
+      return { group, primaryShape: rect, selectionOutline };
     }
 
     if (node.type === "circle") {
@@ -763,22 +773,23 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
         x: width / 2,
         y: height / 2,
         radius,
-        fill: "#22c55e",
+        fill: node.visual.fill,
+        stroke: node.visual.stroke,
+        strokeWidth: node.visual.strokeWidth,
+        strokeScaleEnabled: false,
       });
       group.add(circle);
-      for (const binding of node.businessData.dataBindings) {
-        group.add(createBindingTextNode(binding));
-      }
-      return { group, primaryShape: circle };
+      group.add(selectionOutline);
+      for (const binding of node.businessData.dataBindings) group.add(createBindingTextNode(binding));
+      return { group, primaryShape: circle, selectionOutline };
     }
 
     if (isTextNodeType(node.type)) {
       const text = createEditableTextNode({ node, width, height });
       group.add(text);
-      for (const binding of node.businessData.dataBindings) {
-        group.add(createBindingTextNode(binding));
-      }
-      return { group, primaryShape: text };
+      group.add(selectionOutline);
+      for (const binding of node.businessData.dataBindings) group.add(createBindingTextNode(binding));
+      return { group, primaryShape: text, selectionOutline };
     }
 
     if (node.type === "polygon") {
@@ -787,14 +798,16 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
         y: 0,
         points: buildRegularPolygonPoints(width, height, DEFAULT_POLYGON_SIDES),
         closed: true,
-        fill: "#f59e0b",
+        fill: node.visual.fill,
+        stroke: node.visual.stroke,
+        strokeWidth: node.visual.strokeWidth,
+        strokeScaleEnabled: false,
         lineJoin: "round",
       });
       group.add(polygon);
-      for (const binding of node.businessData.dataBindings) {
-        group.add(createBindingTextNode(binding));
-      }
-      return { group, primaryShape: polygon };
+      group.add(selectionOutline);
+      for (const binding of node.businessData.dataBindings) group.add(createBindingTextNode(binding));
+      return { group, primaryShape: polygon, selectionOutline };
     }
 
     return null;
@@ -864,6 +877,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       group.scaleY(1);
       shape.width(width);
       shape.height(height);
+      render.selectionOutline.width(width);
+      render.selectionOutline.height(height);
 
       options.onNodesVisualPatch?.([
         {
@@ -895,6 +910,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       group.scaleY(1);
       shape.radius(radius);
       shape.position({ x: diameter / 2, y: diameter / 2 });
+      render.selectionOutline.width(diameter);
+      render.selectionOutline.height(diameter);
 
       options.onNodesVisualPatch?.([
         {
@@ -927,6 +944,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       group.scaleY(1);
       shape.width(width);
       shape.height(height);
+      render.selectionOutline.width(width);
+      render.selectionOutline.height(height);
 
       options.onNodesVisualPatch?.([
         {
@@ -958,6 +977,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       group.scaleX(1);
       group.scaleY(1);
       shape.points(buildRegularPolygonPoints(width, height, DEFAULT_POLYGON_SIDES));
+      render.selectionOutline.width(width);
+      render.selectionOutline.height(height);
 
       options.onNodesVisualPatch?.([
         {
@@ -995,6 +1016,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       placeholder.height(height);
       image.width(width);
       image.height(height);
+      render.selectionOutline.width(width);
+      render.selectionOutline.height(height);
 
       options.onNodesVisualPatch?.([
         {
