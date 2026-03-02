@@ -248,6 +248,100 @@ watch(selectedNode, (next) => {
   syncGeometryDraftFromNode(next);
 });
 
+type DeviceField = "deviceId" | "deviceName";
+
+const deviceDraft = reactive<Record<DeviceField, string>>({
+  deviceId: "",
+  deviceName: "",
+});
+
+const deviceEditingField = ref<DeviceField | null>(null);
+
+function clearDeviceDraft(): void {
+  deviceDraft.deviceId = "";
+  deviceDraft.deviceName = "";
+}
+
+function syncDeviceDraftFromNode(node: NodeInstance): void {
+  deviceDraft.deviceId = node.businessData.deviceInfo.deviceId ?? "";
+  deviceDraft.deviceName = node.businessData.deviceInfo.deviceName ?? "";
+}
+
+function commitDeviceInfo(): void {
+  const node = selectedNode.value;
+  if (!node) return;
+
+  store.patchNodeDeviceInfo({
+    id: node.id,
+    deviceId: deviceDraft.deviceId,
+    deviceName: deviceDraft.deviceName,
+  });
+
+  const nextNode = store.nodes.find((item) => item.id === node.id);
+  if (nextNode) syncDeviceDraftFromNode(nextNode);
+}
+
+function onDeviceFocus(field: DeviceField): void {
+  deviceEditingField.value = field;
+}
+
+function onDeviceDraftInput(field: DeviceField, raw: string): void {
+  deviceDraft[field] = raw;
+}
+
+function onDeviceBlur(): void {
+  deviceEditingField.value = null;
+  commitDeviceInfo();
+}
+
+function onDeviceKeydown(_field: DeviceField, event: KeyboardEvent): void {
+  if (event.key === "Enter") {
+    if (event.cancelable) event.preventDefault();
+    const target = event.target;
+    if (target instanceof HTMLInputElement) target.blur();
+    return;
+  }
+
+  if (event.key === "Escape") {
+    if (event.cancelable) event.preventDefault();
+    const node = selectedNode.value;
+    if (node) syncDeviceDraftFromNode(node);
+    else clearDeviceDraft();
+  }
+}
+
+watch(
+  () => store.selectedNodeIds,
+  (ids) => {
+    deviceEditingField.value = null;
+    if (ids.length !== 1) {
+      clearDeviceDraft();
+      return;
+    }
+
+    const id = ids[0];
+    if (!id) {
+      clearDeviceDraft();
+      return;
+    }
+
+    const node = store.nodes.find((item) => item.id === id);
+    if (!node) {
+      clearDeviceDraft();
+      return;
+    }
+
+    syncDeviceDraftFromNode(node);
+  },
+  { immediate: true },
+);
+
+watch(selectedNode, (next) => {
+  if (!next) return;
+  if (deviceEditingField.value !== null) return;
+  syncDeviceDraftFromNode(next);
+});
+
 function onAddDemoNode(): void {
   store.addDemoNode();
 }
@@ -601,6 +695,59 @@ function onOpacityInput(event: Event): void {
                 @keydown="onGeometryKeydown('rotation', $event)"
               />
             </label>
+
+            <div class="pt-4 text-xs font-semibold text-slate-700">业务属性</div>
+
+            <div class="rounded border p-2">
+              <div class="flex items-center justify-between">
+                <div class="text-slate-600">设备绑定</div>
+                <div
+                  class="text-[11px] font-medium"
+                  :class="
+                    selectedNode.businessData.deviceInfo.isBound
+                      ? 'text-emerald-600'
+                      : 'text-slate-500'
+                  "
+                >
+                  {{ selectedNode.businessData.deviceInfo.isBound ? "已绑定" : "未绑定" }}
+                </div>
+              </div>
+
+              <div class="mt-2 space-y-2">
+                <label class="block">
+                  <div class="text-slate-600">设备 ID</div>
+                  <input
+                    class="mt-1 w-full rounded border px-2 py-1"
+                    type="text"
+                    placeholder="如 TOWER_01"
+                    :value="deviceDraft.deviceId"
+                    @focus="onDeviceFocus('deviceId')"
+                    @input="
+                      onDeviceDraftInput('deviceId', ($event.target as HTMLInputElement).value)
+                    "
+                    @blur="onDeviceBlur"
+                    @keydown="onDeviceKeydown('deviceId', $event)"
+                  />
+                  <div class="mt-1 text-[11px] text-slate-500">用于数据订阅唯一标识</div>
+                </label>
+
+                <label class="block">
+                  <div class="text-slate-600">设备名称</div>
+                  <input
+                    class="mt-1 w-full rounded border px-2 py-1"
+                    type="text"
+                    placeholder="如 1号冷却塔"
+                    :value="deviceDraft.deviceName"
+                    @focus="onDeviceFocus('deviceName')"
+                    @input="
+                      onDeviceDraftInput('deviceName', ($event.target as HTMLInputElement).value)
+                    "
+                    @blur="onDeviceBlur"
+                    @keydown="onDeviceKeydown('deviceName', $event)"
+                  />
+                </label>
+              </div>
+            </div>
           </template>
         </div>
       </aside>

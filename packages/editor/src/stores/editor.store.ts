@@ -93,6 +93,30 @@ function normalizeVisualStyleForNode(params: {
   return { opacity, fill, stroke, strokeWidth };
 }
 
+function normalizeDeviceInfo(
+  deviceInfo: NodeInstance["businessData"]["deviceInfo"] | null | undefined,
+): NodeInstance["businessData"]["deviceInfo"] {
+  const raw = deviceInfo ?? { isBound: false };
+  const deviceId = typeof raw.deviceId === "string" ? raw.deviceId.trim() : "";
+  const deviceName = typeof raw.deviceName === "string" ? raw.deviceName.trim() : "";
+
+  if (deviceId.length === 0) return { isBound: false };
+
+  return {
+    isBound: true,
+    deviceId,
+    deviceName: deviceName.length > 0 ? deviceName : undefined,
+  };
+}
+
+function normalizeBusinessData(
+  businessData: NodeInstance["businessData"] | null | undefined,
+): NodeInstance["businessData"] {
+  const deviceInfo = normalizeDeviceInfo(businessData?.deviceInfo);
+  const dataBindings = Array.isArray(businessData?.dataBindings) ? businessData.dataBindings : [];
+  return { deviceInfo, dataBindings };
+}
+
 function createDemoDataBindings(params: { type: string }): DataBindingItem[] {
   const yOffset = params.type === "circle" ? -18 : -20;
   return [
@@ -290,6 +314,33 @@ export const useEditorStore = defineStore("editor", {
       const nextNode: NodeInstance = { ...node, name: nextText };
       this.nodes.splice(index, 1, nextNode);
     },
+    patchNodeDeviceInfo(params: { id: string; deviceId: string; deviceName: string }): void {
+      const index = this.nodes.findIndex((node) => node.id === params.id);
+      if (index < 0) return;
+
+      const node = this.nodes[index];
+      if (!node) return;
+
+      const nextDeviceInfo = normalizeDeviceInfo({
+        isBound: true,
+        deviceId: params.deviceId,
+        deviceName: params.deviceName,
+      });
+
+      const prev = node.businessData.deviceInfo;
+      if (
+        prev.isBound === nextDeviceInfo.isBound &&
+        prev.deviceId === nextDeviceInfo.deviceId &&
+        prev.deviceName === nextDeviceInfo.deviceName
+      )
+        return;
+
+      const nextNode: NodeInstance = {
+        ...node,
+        businessData: { ...node.businessData, deviceInfo: nextDeviceInfo },
+      };
+      this.nodes.splice(index, 1, nextNode);
+    },
     patchNodesVisual(patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>): void {
       if (patches.length === 0) return;
 
@@ -440,7 +491,8 @@ export const useEditorStore = defineStore("editor", {
       const rawNodes = structuredClone(doc.nodes);
       this.nodes = rawNodes.map((node) => {
         const style = normalizeVisualStyleForNode({ type: node.type, visual: node.visual });
-        return { ...node, visual: { ...node.visual, ...style } };
+        const businessData = normalizeBusinessData(node.businessData);
+        return { ...node, visual: { ...node.visual, ...style }, businessData };
       });
       this.selectedNodeIds = [];
     },
