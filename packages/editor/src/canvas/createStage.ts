@@ -17,7 +17,9 @@ export interface StageSize {
 
 export interface CreateStageOptions {
   onSelectionChange?: (selectedNodeIds: string[]) => void;
-  onNodesVisualPatch?: (patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>) => void;
+  onNodesVisualPatch?: (
+    patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,
+  ) => void;
   onNodeTextPatch?: (payload: { id: string; text: string }) => void;
   resolveMaterialByType?: (type: string) => MaterialItem | null;
 }
@@ -153,7 +155,9 @@ function normalizeRect(a: { x: number; y: number }, b: { x: number; y: number })
 }
 
 function rectsIntersect(a: Rect, b: Rect): boolean {
-  return a.x <= b.x + b.width && a.x + a.width >= b.x && a.y <= b.y + b.height && a.y + a.height >= b.y;
+  return (
+    a.x <= b.x + b.width && a.x + a.width >= b.x && a.y <= b.y + b.height && a.y + a.height >= b.y
+  );
 }
 
 interface NodeRenderRef {
@@ -211,7 +215,9 @@ function createBindingTextNode(binding: DataBindingItem): Konva.Text {
   const relativeVisual = binding.relativeVisual;
   const x = Number.isFinite(relativeVisual.x) ? relativeVisual.x : 0;
   const y = Number.isFinite(relativeVisual.y) ? relativeVisual.y : 0;
-  const fontSize = Number.isFinite(relativeVisual.fontSize) ? Math.max(8, relativeVisual.fontSize) : 12;
+  const fontSize = Number.isFinite(relativeVisual.fontSize)
+    ? Math.max(8, relativeVisual.fontSize)
+    : 12;
 
   return new Konva.Text({
     x,
@@ -226,7 +232,11 @@ function createBindingTextNode(binding: DataBindingItem): Konva.Text {
   });
 }
 
-function createEditableTextNode(params: { node: NodeInstance; width: number; height: number }): Konva.Text {
+function createEditableTextNode(params: {
+  node: NodeInstance;
+  width: number;
+  height: number;
+}): Konva.Text {
   const text = getTextContentFromNode(params.node);
   const singleLine = isSingleLineTextType(params.node.type);
   const fontSize = Math.max(10, Math.min(params.height * 0.7, DEFAULT_TEXT_FONT_SIZE));
@@ -248,7 +258,10 @@ function createEditableTextNode(params: { node: NodeInstance; width: number; hei
   });
 }
 
-export function createStage(container: HTMLDivElement, options: CreateStageOptions = {}): StageHandle {
+export function createStage(
+  container: HTMLDivElement,
+  options: CreateStageOptions = {},
+): StageHandle {
   let stageSize: StageSize = {
     width: Math.max(container.clientWidth, 1),
     height: Math.max(container.clientHeight, 1),
@@ -521,7 +534,11 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
         return;
       }
 
-      if (!isSingleLineTextType(model.type) && event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      if (
+        !isSingleLineTextType(model.type) &&
+        event.key === "Enter" &&
+        (event.metaKey || event.ctrlKey)
+      ) {
         event.preventDefault();
         finishTextEdit({ commit: true });
       }
@@ -633,7 +650,12 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
   }
 
   function shouldKeepRatioForRenderType(renderType: MaterialRenderType | null): boolean {
-    return renderType === "circle" || renderType === "polygon" || renderType === "image" || renderType === "svg";
+    return (
+      renderType === "circle" ||
+      renderType === "polygon" ||
+      renderType === "image" ||
+      renderType === "svg"
+    );
   }
 
   function applyTransformerForSelection(): void {
@@ -676,7 +698,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
   function createNodeRenderForNode(node: NodeInstance): NodeRenderRef | null {
     const width = node.visual.width;
     const height = node.visual.height;
-    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0)
+      return null;
 
     const group = new Konva.Group({
       x: node.visual.x,
@@ -746,8 +769,15 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
         }
       }
 
-      for (const binding of node.businessData.dataBindings) group.add(createBindingTextNode(binding));
-      return { group, primaryShape: placeholder, selectionOutline, imageShape: image, placeholderShape: placeholder };
+      for (const binding of node.businessData.dataBindings)
+        group.add(createBindingTextNode(binding));
+      return {
+        group,
+        primaryShape: placeholder,
+        selectionOutline,
+        imageShape: image,
+        placeholderShape: placeholder,
+      };
     }
 
     if (node.type === "rect") {
@@ -763,7 +793,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       });
       group.add(rect);
       group.add(selectionOutline);
-      for (const binding of node.businessData.dataBindings) group.add(createBindingTextNode(binding));
+      for (const binding of node.businessData.dataBindings)
+        group.add(createBindingTextNode(binding));
       return { group, primaryShape: rect, selectionOutline };
     }
 
@@ -780,7 +811,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       });
       group.add(circle);
       group.add(selectionOutline);
-      for (const binding of node.businessData.dataBindings) group.add(createBindingTextNode(binding));
+      for (const binding of node.businessData.dataBindings)
+        group.add(createBindingTextNode(binding));
       return { group, primaryShape: circle, selectionOutline };
     }
 
@@ -788,7 +820,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       const text = createEditableTextNode({ node, width, height });
       group.add(text);
       group.add(selectionOutline);
-      for (const binding of node.businessData.dataBindings) group.add(createBindingTextNode(binding));
+      for (const binding of node.businessData.dataBindings)
+        group.add(createBindingTextNode(binding));
       return { group, primaryShape: text, selectionOutline };
     }
 
@@ -806,7 +839,8 @@ export function createStage(container: HTMLDivElement, options: CreateStageOptio
       });
       group.add(polygon);
       group.add(selectionOutline);
-      for (const binding of node.businessData.dataBindings) group.add(createBindingTextNode(binding));
+      for (const binding of node.businessData.dataBindings)
+        group.add(createBindingTextNode(binding));
       return { group, primaryShape: polygon, selectionOutline };
     }
 

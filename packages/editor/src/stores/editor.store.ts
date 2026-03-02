@@ -47,13 +47,31 @@ function getDefaultTextContent(materialType: string, fallback: string): string {
   return fallback;
 }
 
-function getDefaultVisualStyleForType(type: string): { fill: string; stroke: string; strokeWidth: number } {
-  if (type === "rect") return { fill: DEFAULT_RECT_FILL, stroke: DEFAULT_STROKE_COLOR, strokeWidth: DEFAULT_STROKE_WIDTH };
+function getDefaultVisualStyleForType(type: string): {
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+} {
+  if (type === "rect")
+    return {
+      fill: DEFAULT_RECT_FILL,
+      stroke: DEFAULT_STROKE_COLOR,
+      strokeWidth: DEFAULT_STROKE_WIDTH,
+    };
   if (type === "circle")
-    return { fill: DEFAULT_CIRCLE_FILL, stroke: DEFAULT_STROKE_COLOR, strokeWidth: DEFAULT_STROKE_WIDTH };
+    return {
+      fill: DEFAULT_CIRCLE_FILL,
+      stroke: DEFAULT_STROKE_COLOR,
+      strokeWidth: DEFAULT_STROKE_WIDTH,
+    };
   if (type === "polygon")
-    return { fill: DEFAULT_POLYGON_FILL, stroke: DEFAULT_STROKE_COLOR, strokeWidth: DEFAULT_STROKE_WIDTH };
-  if (isTextNodeType(type)) return { fill: DEFAULT_TEXT_FILL, stroke: DEFAULT_STROKE_COLOR, strokeWidth: 0 };
+    return {
+      fill: DEFAULT_POLYGON_FILL,
+      stroke: DEFAULT_STROKE_COLOR,
+      strokeWidth: DEFAULT_STROKE_WIDTH,
+    };
+  if (isTextNodeType(type))
+    return { fill: DEFAULT_TEXT_FILL, stroke: DEFAULT_STROKE_COLOR, strokeWidth: 0 };
   return { fill: DEFAULT_UNKNOWN_FILL, stroke: DEFAULT_STROKE_COLOR, strokeWidth: 0 };
 }
 
@@ -63,7 +81,9 @@ function normalizeVisualStyleForNode(params: {
 }): Pick<NodeInstance["visual"], "fill" | "stroke" | "strokeWidth" | "opacity"> {
   const fallback = getDefaultVisualStyleForType(params.type);
 
-  const opacity = Number.isFinite(params.visual.opacity) ? clampFloat(params.visual.opacity, 0, 1) : 1;
+  const opacity = Number.isFinite(params.visual.opacity)
+    ? clampFloat(params.visual.opacity, 0, 1)
+    : 1;
   const fill = params.visual.fill ? params.visual.fill : fallback.fill;
   const stroke = params.visual.stroke ? params.visual.stroke : fallback.stroke;
   const strokeWidth = Number.isFinite(params.visual.strokeWidth)
@@ -213,13 +233,19 @@ export const useEditorStore = defineStore("editor", {
     selectedNodeIds: [],
   }),
   actions: {
-    addNodeFromMaterial(params: { materialType: string; dropWorld: { x: number; y: number } }): string | null {
+    addNodeFromMaterial(params: {
+      materialType: string;
+      dropWorld: { x: number; y: number };
+    }): string | null {
       if (!Number.isFinite(params.dropWorld.x) || !Number.isFinite(params.dropWorld.y)) return null;
 
       const material = this.materials.find((item) => item.type === params.materialType);
       if (!material) return null;
 
-      const maxZIndex = this.nodes.reduce((currentMax, node) => Math.max(currentMax, node.visual.zIndex), -1);
+      const maxZIndex = this.nodes.reduce(
+        (currentMax, node) => Math.max(currentMax, node.visual.zIndex),
+        -1,
+      );
       const node = createNodeFromMaterial({
         material,
         dropWorld: params.dropWorld,
@@ -325,12 +351,20 @@ export const useEditorStore = defineStore("editor", {
           }
         }
 
-        if (typeof patch.fill === "string" && patch.fill.length > 0 && patch.fill !== nextVisual.fill) {
+        if (
+          typeof patch.fill === "string" &&
+          patch.fill.length > 0 &&
+          patch.fill !== nextVisual.fill
+        ) {
           nextVisual.fill = patch.fill;
           visualChanged = true;
         }
 
-        if (typeof patch.stroke === "string" && patch.stroke.length > 0 && patch.stroke !== nextVisual.stroke) {
+        if (
+          typeof patch.stroke === "string" &&
+          patch.stroke.length > 0 &&
+          patch.stroke !== nextVisual.stroke
+        ) {
           nextVisual.stroke = patch.stroke;
           visualChanged = true;
         }

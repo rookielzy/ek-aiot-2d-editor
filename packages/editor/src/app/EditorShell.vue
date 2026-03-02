@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 
 import CanvasHost from "../canvas/CanvasHost.vue";
 import { setMaterialDragPayload } from "../materials/dnd";
 import { useEditorStore } from "../stores/editor.store";
-import { CanvasSizeMode, type MaterialItem, type MaterialRenderType, type NodeInstance } from "../types/schema";
+import {
+  CanvasSizeMode,
+  type MaterialItem,
+  type MaterialRenderType,
+  type NodeInstance,
+} from "../types/schema";
 
 const store = useEditorStore();
 const nodesCount = computed(() => store.nodes.length);
@@ -33,7 +38,12 @@ const selectedRenderType = computed(() => {
 
 const canEditFill = computed(() => {
   const renderType = selectedRenderType.value;
-  return renderType === "rect" || renderType === "circle" || renderType === "polygon" || renderType === "text";
+  return (
+    renderType === "rect" ||
+    renderType === "circle" ||
+    renderType === "polygon" ||
+    renderType === "text"
+  );
 });
 
 const canEditStroke = computed(() => {
@@ -54,6 +64,189 @@ function patchSelectedVisual(patch: Partial<NodeInstance["visual"]>): void {
   if (!node) return;
   store.patchNodesVisual([{ id: node.id, patch }]);
 }
+
+type GeometryField = "x" | "y" | "width" | "height" | "rotation";
+
+const geometryDraft = reactive<Record<GeometryField, string>>({
+  x: "",
+  y: "",
+  width: "",
+  height: "",
+  rotation: "",
+});
+
+const geometryEditingField = ref<GeometryField | null>(null);
+
+function clearGeometryDraft(): void {
+  geometryDraft.x = "";
+  geometryDraft.y = "";
+  geometryDraft.width = "";
+  geometryDraft.height = "";
+  geometryDraft.rotation = "";
+}
+
+function parseFiniteNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value)) return null;
+  return value;
+}
+
+function formatNumberForInput(value: number): string {
+  if (!Number.isFinite(value)) return "";
+  return String(value);
+}
+
+function syncGeometryDraftFromNode(node: NodeInstance): void {
+  geometryDraft.x = formatNumberForInput(node.visual.x);
+  geometryDraft.y = formatNumberForInput(node.visual.y);
+  geometryDraft.width = formatNumberForInput(node.visual.width);
+  geometryDraft.height = formatNumberForInput(node.visual.height);
+  geometryDraft.rotation = formatNumberForInput(node.visual.rotation);
+}
+
+function shouldKeepRatioForRenderType(renderType: MaterialRenderType | null): boolean {
+  return (
+    renderType === "circle" ||
+    renderType === "polygon" ||
+    renderType === "image" ||
+    renderType === "svg"
+  );
+}
+
+function resolveAspectRatio(node: NodeInstance, renderType: MaterialRenderType | null): number {
+  if (renderType === "circle" || renderType === "polygon") return 1;
+
+  const width = node.visual.width;
+  const height = node.visual.height;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width === 0) return 1;
+
+  const ratio = height / width;
+  if (!Number.isFinite(ratio) || ratio <= 0) return 1;
+  return ratio;
+}
+
+const geometryKeepRatio = computed(() => shouldKeepRatioForRenderType(selectedRenderType.value));
+
+function onGeometryFocus(field: GeometryField): void {
+  geometryEditingField.value = field;
+}
+
+function onGeometryDraftInput(field: GeometryField, raw: string): void {
+  geometryDraft[field] = raw;
+
+  const node = selectedNode.value;
+  if (!node) return;
+
+  if (field !== "width" && field !== "height") return;
+  const renderType = selectedRenderType.value;
+  if (!shouldKeepRatioForRenderType(renderType)) return;
+
+  const value = parseFiniteNumber(raw);
+  if (value === null) return;
+
+  const ratio = resolveAspectRatio(node, renderType);
+  if (field === "width") {
+    geometryDraft.height = formatNumberForInput(value * ratio);
+  } else {
+    geometryDraft.width = formatNumberForInput(value / ratio);
+  }
+}
+
+function commitGeometryField(field: GeometryField): void {
+  const node = selectedNode.value;
+  if (!node) return;
+
+  const patch: Partial<NodeInstance["visual"]> = {};
+
+  if (field === "x" || field === "y" || field === "rotation") {
+    const value = parseFiniteNumber(geometryDraft[field]);
+    if (value === null) {
+      syncGeometryDraftFromNode(node);
+      return;
+    }
+
+    patch[field] = value;
+  }
+
+  if (field === "width" || field === "height") {
+    const value = parseFiniteNumber(geometryDraft[field]);
+    if (value === null) {
+      syncGeometryDraftFromNode(node);
+      return;
+    }
+
+    const renderType = selectedRenderType.value;
+    if (shouldKeepRatioForRenderType(renderType)) {
+      const ratio = resolveAspectRatio(node, renderType);
+      if (field === "width") {
+        patch.width = value;
+        patch.height = value * ratio;
+      } else {
+        patch.height = value;
+        patch.width = value / ratio;
+      }
+    } else {
+      patch[field] = value;
+    }
+  }
+
+  patchSelectedVisual(patch);
+}
+
+function onGeometryBlur(field: GeometryField): void {
+  geometryEditingField.value = null;
+  commitGeometryField(field);
+}
+
+function onGeometryKeydown(_field: GeometryField, event: KeyboardEvent): void {
+  if (event.key === "Enter") {
+    if (event.cancelable) event.preventDefault();
+    const target = event.target;
+    if (target instanceof HTMLInputElement) target.blur();
+    return;
+  }
+
+  if (event.key === "Escape") {
+    if (event.cancelable) event.preventDefault();
+    const node = selectedNode.value;
+    if (node) syncGeometryDraftFromNode(node);
+    else clearGeometryDraft();
+  }
+}
+
+watch(
+  () => store.selectedNodeIds,
+  (ids) => {
+    geometryEditingField.value = null;
+    if (ids.length !== 1) {
+      clearGeometryDraft();
+      return;
+    }
+
+    const id = ids[0];
+    if (!id) {
+      clearGeometryDraft();
+      return;
+    }
+
+    const node = store.nodes.find((item) => item.id === id);
+    if (!node) {
+      clearGeometryDraft();
+      return;
+    }
+
+    syncGeometryDraftFromNode(node);
+  },
+  { immediate: true },
+);
+
+watch(selectedNode, (next) => {
+  if (!next) return;
+  if (geometryEditingField.value !== null) return;
+  syncGeometryDraftFromNode(next);
+});
 
 function onAddDemoNode(): void {
   store.addDemoNode();
@@ -294,7 +487,7 @@ function onOpacityInput(event: Event): void {
             <div class="text-xs text-slate-500">请选择一个图元</div>
           </template>
           <template v-else-if="store.selectedNodeIds.length !== 1">
-            <div class="text-xs text-slate-500">多选暂不支持外观编辑</div>
+            <div class="text-xs text-slate-500">多选暂不支持编辑</div>
           </template>
           <template v-else-if="selectedNode">
             <div class="text-xs font-semibold text-slate-700">外观</div>
@@ -336,6 +529,76 @@ function onOpacityInput(event: Event): void {
                 step="0.05"
                 :value="selectedNode.visual.opacity"
                 @input="onOpacityInput"
+              />
+            </label>
+
+            <div class="pt-2 text-xs font-semibold text-slate-700">几何</div>
+
+            <div v-if="geometryKeepRatio" class="text-xs text-slate-500">保持比例：锁定</div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <label class="block">
+                <div class="text-slate-600">X</div>
+                <input
+                  class="mt-1 w-full rounded border px-2 py-1"
+                  type="number"
+                  :value="geometryDraft.x"
+                  @focus="onGeometryFocus('x')"
+                  @input="onGeometryDraftInput('x', ($event.target as HTMLInputElement).value)"
+                  @blur="onGeometryBlur('x')"
+                  @keydown="onGeometryKeydown('x', $event)"
+                />
+              </label>
+              <label class="block">
+                <div class="text-slate-600">Y</div>
+                <input
+                  class="mt-1 w-full rounded border px-2 py-1"
+                  type="number"
+                  :value="geometryDraft.y"
+                  @focus="onGeometryFocus('y')"
+                  @input="onGeometryDraftInput('y', ($event.target as HTMLInputElement).value)"
+                  @blur="onGeometryBlur('y')"
+                  @keydown="onGeometryKeydown('y', $event)"
+                />
+              </label>
+              <label class="block">
+                <div class="text-slate-600">W</div>
+                <input
+                  class="mt-1 w-full rounded border px-2 py-1"
+                  type="number"
+                  min="8"
+                  :value="geometryDraft.width"
+                  @focus="onGeometryFocus('width')"
+                  @input="onGeometryDraftInput('width', ($event.target as HTMLInputElement).value)"
+                  @blur="onGeometryBlur('width')"
+                  @keydown="onGeometryKeydown('width', $event)"
+                />
+              </label>
+              <label class="block">
+                <div class="text-slate-600">H</div>
+                <input
+                  class="mt-1 w-full rounded border px-2 py-1"
+                  type="number"
+                  min="8"
+                  :value="geometryDraft.height"
+                  @focus="onGeometryFocus('height')"
+                  @input="onGeometryDraftInput('height', ($event.target as HTMLInputElement).value)"
+                  @blur="onGeometryBlur('height')"
+                  @keydown="onGeometryKeydown('height', $event)"
+                />
+              </label>
+            </div>
+
+            <label class="block">
+              <div class="text-slate-600">角度</div>
+              <input
+                class="mt-1 w-full rounded border px-2 py-1"
+                type="number"
+                :value="geometryDraft.rotation"
+                @focus="onGeometryFocus('rotation')"
+                @input="onGeometryDraftInput('rotation', ($event.target as HTMLInputElement).value)"
+                @blur="onGeometryBlur('rotation')"
+                @keydown="onGeometryKeydown('rotation', $event)"
               />
             </label>
           </template>
