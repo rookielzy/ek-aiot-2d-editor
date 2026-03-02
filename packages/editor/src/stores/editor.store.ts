@@ -109,12 +109,131 @@ function normalizeDeviceInfo(
   };
 }
 
+const DEFAULT_BINDING_FONT_SIZE = 13;
+const MIN_BINDING_FONT_SIZE = 8;
+const MAX_BINDING_PRECISION = 6;
+const DEFAULT_BINDING_FILL = "#0f172a";
+const DEFAULT_BINDING_FONT_FAMILY = "Arial";
+
+function isHexColor(value: string): boolean {
+  return /^#[0-9a-fA-F]{6}$/.test(value);
+}
+
+function normalizeDataBindingItem(
+  binding: DataBindingItem | null | undefined,
+): DataBindingItem {
+  const raw =
+    binding && typeof binding === "object" ? (binding as Partial<DataBindingItem>) : {};
+  const rawRelative =
+    raw.relativeVisual && typeof raw.relativeVisual === "object"
+      ? (raw.relativeVisual as Partial<DataBindingItem["relativeVisual"]>)
+      : {};
+  const rawFormat =
+    raw.format && typeof raw.format === "object"
+      ? (raw.format as Partial<DataBindingItem["format"]>)
+      : {};
+
+  const id = typeof raw.id === "string" && raw.id.length > 0 ? raw.id : crypto.randomUUID();
+  const propertyId = typeof raw.propertyId === "string" ? raw.propertyId.trim() : "";
+  const propertyName = typeof raw.propertyName === "string" ? raw.propertyName.trim() : "";
+
+  const x =
+    typeof rawRelative.x === "number" && Number.isFinite(rawRelative.x) ? rawRelative.x : 0;
+  const y =
+    typeof rawRelative.y === "number" && Number.isFinite(rawRelative.y) ? rawRelative.y : 0;
+  const fontSize =
+    typeof rawRelative.fontSize === "number" && Number.isFinite(rawRelative.fontSize)
+      ? Math.max(MIN_BINDING_FONT_SIZE, rawRelative.fontSize)
+      : DEFAULT_BINDING_FONT_SIZE;
+  const fill =
+    typeof rawRelative.fill === "string" && isHexColor(rawRelative.fill)
+      ? rawRelative.fill
+      : DEFAULT_BINDING_FILL;
+  const fontFamily =
+    typeof rawRelative.fontFamily === "string" && rawRelative.fontFamily.trim().length > 0
+      ? rawRelative.fontFamily.trim()
+      : DEFAULT_BINDING_FONT_FAMILY;
+  const align =
+    rawRelative.align === "left" || rawRelative.align === "center" || rawRelative.align === "right"
+      ? rawRelative.align
+      : "left";
+  const visible = typeof rawRelative.visible === "boolean" ? rawRelative.visible : true;
+
+  const unit = typeof rawFormat.unit === "string" ? rawFormat.unit.trim() : "";
+  const precisionRaw =
+    typeof rawFormat.precision === "number" && Number.isFinite(rawFormat.precision)
+      ? Math.trunc(rawFormat.precision)
+      : 0;
+  const precision = clampInt(precisionRaw, 0, MAX_BINDING_PRECISION);
+  const prefixRaw = typeof rawFormat.prefix === "string" ? rawFormat.prefix.trim() : "";
+  const suffixRaw = typeof rawFormat.suffix === "string" ? rawFormat.suffix.trim() : "";
+
+  return {
+    id,
+    propertyId,
+    propertyName,
+    relativeVisual: { x, y, fontSize, fill, fontFamily, align, visible },
+    format: {
+      unit,
+      precision,
+      prefix: prefixRaw.length > 0 ? prefixRaw : undefined,
+      suffix: suffixRaw.length > 0 ? suffixRaw : undefined,
+    },
+  };
+}
+
 function normalizeBusinessData(
   businessData: NodeInstance["businessData"] | null | undefined,
 ): NodeInstance["businessData"] {
   const deviceInfo = normalizeDeviceInfo(businessData?.deviceInfo);
-  const dataBindings = Array.isArray(businessData?.dataBindings) ? businessData.dataBindings : [];
+  const rawBindings = Array.isArray(businessData?.dataBindings) ? businessData.dataBindings : [];
+  const dataBindings: DataBindingItem[] = [];
+  for (const binding of rawBindings) dataBindings.push(normalizeDataBindingItem(binding));
   return { deviceInfo, dataBindings };
+}
+
+function createDefaultDataBindingItem(): DataBindingItem {
+  return normalizeDataBindingItem({
+    id: crypto.randomUUID(),
+    propertyId: "",
+    propertyName: "新测点",
+    relativeVisual: {
+      x: 0,
+      y: -20,
+      fontSize: DEFAULT_BINDING_FONT_SIZE,
+      fill: DEFAULT_BINDING_FILL,
+      fontFamily: DEFAULT_BINDING_FONT_FAMILY,
+      align: "left",
+      visible: true,
+    },
+    format: {
+      unit: "",
+      precision: 1,
+      prefix: undefined,
+      suffix: undefined,
+    },
+  });
+}
+
+function areDataBindingItemsEqual(a: DataBindingItem, b: DataBindingItem): boolean {
+  if (a.id !== b.id) return false;
+  if (a.propertyId !== b.propertyId) return false;
+  if (a.propertyName !== b.propertyName) return false;
+
+  if (a.relativeVisual.x !== b.relativeVisual.x) return false;
+  if (a.relativeVisual.y !== b.relativeVisual.y) return false;
+  if (a.relativeVisual.fontSize !== b.relativeVisual.fontSize) return false;
+  if (a.relativeVisual.fill !== b.relativeVisual.fill) return false;
+  if (a.relativeVisual.fontFamily !== b.relativeVisual.fontFamily) return false;
+  if (a.relativeVisual.align !== b.relativeVisual.align) return false;
+  if (a.relativeVisual.visible !== b.relativeVisual.visible) return false;
+
+  if (a.format.unit !== b.format.unit) return false;
+  if (a.format.precision !== b.format.precision) return false;
+  if (a.format.prefix !== b.format.prefix) return false;
+  if (a.format.suffix !== b.format.suffix) return false;
+
+  return true;
 }
 
 function createDemoDataBindings(params: { type: string }): DataBindingItem[] {
@@ -338,6 +457,67 @@ export const useEditorStore = defineStore("editor", {
       const nextNode: NodeInstance = {
         ...node,
         businessData: { ...node.businessData, deviceInfo: nextDeviceInfo },
+      };
+      this.nodes.splice(index, 1, nextNode);
+    },
+    addNodeDataBinding(params: { nodeId: string }): string | null {
+      const index = this.nodes.findIndex((node) => node.id === params.nodeId);
+      if (index < 0) return null;
+
+      const node = this.nodes[index];
+      if (!node) return null;
+
+      const nextBinding = createDefaultDataBindingItem();
+      const nextBindings = [...node.businessData.dataBindings, nextBinding];
+
+      const nextNode: NodeInstance = {
+        ...node,
+        businessData: { ...node.businessData, dataBindings: nextBindings },
+      };
+      this.nodes.splice(index, 1, nextNode);
+      return nextBinding.id;
+    },
+    patchNodeDataBinding(params: { nodeId: string; binding: DataBindingItem }): void {
+      const nodeIndex = this.nodes.findIndex((node) => node.id === params.nodeId);
+      if (nodeIndex < 0) return;
+
+      const node = this.nodes[nodeIndex];
+      if (!node) return;
+
+      const bindingId = params.binding.id;
+      const bindingIndex = node.businessData.dataBindings.findIndex((binding) => binding.id === bindingId);
+      if (bindingIndex < 0) return;
+
+      const prevBinding = node.businessData.dataBindings[bindingIndex];
+      if (!prevBinding) return;
+
+      const nextBinding = normalizeDataBindingItem(params.binding);
+      if (areDataBindingItemsEqual(prevBinding, nextBinding)) return;
+
+      const nextBindings = [...node.businessData.dataBindings];
+      nextBindings.splice(bindingIndex, 1, nextBinding);
+
+      const nextNode: NodeInstance = {
+        ...node,
+        businessData: { ...node.businessData, dataBindings: nextBindings },
+      };
+      this.nodes.splice(nodeIndex, 1, nextNode);
+    },
+    removeNodeDataBinding(params: { nodeId: string; bindingId: string }): void {
+      const index = this.nodes.findIndex((node) => node.id === params.nodeId);
+      if (index < 0) return;
+
+      const node = this.nodes[index];
+      if (!node) return;
+
+      const nextBindings = node.businessData.dataBindings.filter(
+        (binding) => binding.id !== params.bindingId,
+      );
+      if (nextBindings.length === node.businessData.dataBindings.length) return;
+
+      const nextNode: NodeInstance = {
+        ...node,
+        businessData: { ...node.businessData, dataBindings: nextBindings },
       };
       this.nodes.splice(index, 1, nextNode);
     },

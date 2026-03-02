@@ -6,6 +6,7 @@ import { setMaterialDragPayload } from "../materials/dnd";
 import { useEditorStore } from "../stores/editor.store";
 import {
   CanvasSizeMode,
+  type DataBindingItem,
   type MaterialItem,
   type MaterialRenderType,
   type NodeInstance,
@@ -340,6 +341,253 @@ watch(selectedNode, (next) => {
   if (!next) return;
   if (deviceEditingField.value !== null) return;
   syncDeviceDraftFromNode(next);
+});
+
+type BindingAlign = DataBindingItem["relativeVisual"]["align"];
+
+interface DataBindingDraft {
+  propertyId: string;
+  propertyName: string;
+  x: string;
+  y: string;
+  fontSize: string;
+  fill: string;
+  fontFamily: string;
+  align: BindingAlign;
+  visible: boolean;
+  unit: string;
+  precision: string;
+  prefix: string;
+  suffix: string;
+}
+
+type DataBindingDraftField =
+  | "propertyId"
+  | "propertyName"
+  | "x"
+  | "y"
+  | "fontSize"
+  | "fill"
+  | "fontFamily"
+  | "unit"
+  | "precision"
+  | "prefix"
+  | "suffix";
+
+const bindingDraftById = reactive<Record<string, DataBindingDraft>>({});
+const editingBindingKey = ref<string | null>(null);
+
+const dataBindingsEnabled = computed(() => {
+  const node = selectedNode.value;
+  return Boolean(node && node.businessData.deviceInfo.isBound);
+});
+
+function clearBindingDrafts(): void {
+  for (const key of Object.keys(bindingDraftById)) delete bindingDraftById[key];
+}
+
+function createBindingDraft(binding: DataBindingItem): DataBindingDraft {
+  return {
+    propertyId: binding.propertyId,
+    propertyName: binding.propertyName,
+    x: formatNumberForInput(binding.relativeVisual.x),
+    y: formatNumberForInput(binding.relativeVisual.y),
+    fontSize: formatNumberForInput(binding.relativeVisual.fontSize),
+    fill: binding.relativeVisual.fill,
+    fontFamily: binding.relativeVisual.fontFamily,
+    align: binding.relativeVisual.align,
+    visible: binding.relativeVisual.visible,
+    unit: binding.format.unit,
+    precision: formatNumberForInput(binding.format.precision),
+    prefix: binding.format.prefix ?? "",
+    suffix: binding.format.suffix ?? "",
+  };
+}
+
+function syncBindingDraftsFromNode(node: NodeInstance): void {
+  const nextIds = new Set<string>();
+  for (const binding of node.businessData.dataBindings) {
+    nextIds.add(binding.id);
+    bindingDraftById[binding.id] = createBindingDraft(binding);
+  }
+
+  for (const existingId of Object.keys(bindingDraftById)) {
+    if (nextIds.has(existingId)) continue;
+    delete bindingDraftById[existingId];
+  }
+}
+
+function rollbackBindingDraft(bindingId: string): void {
+  const node = selectedNode.value;
+  if (!node) return;
+  const binding = node.businessData.dataBindings.find((item) => item.id === bindingId);
+  if (!binding) return;
+  bindingDraftById[bindingId] = createBindingDraft(binding);
+}
+
+function onBindingFocus(bindingId: string, field: string): void {
+  editingBindingKey.value = `${bindingId}:${field}`;
+}
+
+function onBindingDraftInput(bindingId: string, field: DataBindingDraftField, raw: string): void {
+  const draft = bindingDraftById[bindingId];
+  if (!draft) return;
+  draft[field] = raw;
+}
+
+function onBindingAlignChange(bindingId: string, event: Event): void {
+  const draft = bindingDraftById[bindingId];
+  if (!draft) return;
+
+  const value = (event.target as HTMLSelectElement).value;
+  if (value === "left" || value === "center" || value === "right") draft.align = value;
+  else draft.align = "left";
+}
+
+function onBindingVisibleChange(bindingId: string, event: Event): void {
+  const draft = bindingDraftById[bindingId];
+  if (!draft) return;
+  draft.visible = (event.target as HTMLInputElement).checked;
+}
+
+function buildBindingFromDraft(params: {
+  id: string;
+  draft: DataBindingDraft;
+  prev: DataBindingItem;
+}): DataBindingItem {
+  const propertyId = params.draft.propertyId.trim();
+  const propertyName = params.draft.propertyName.trim();
+
+  const x = parseFiniteNumber(params.draft.x) ?? params.prev.relativeVisual.x;
+  const y = parseFiniteNumber(params.draft.y) ?? params.prev.relativeVisual.y;
+  const fontSize = parseFiniteNumber(params.draft.fontSize) ?? params.prev.relativeVisual.fontSize;
+
+  const fill = params.draft.fill.trim().length > 0 ? params.draft.fill.trim() : params.prev.relativeVisual.fill;
+  const fontFamily =
+    params.draft.fontFamily.trim().length > 0
+      ? params.draft.fontFamily.trim()
+      : params.prev.relativeVisual.fontFamily;
+
+  const unit = params.draft.unit.trim();
+  const precisionRaw = parseFiniteNumber(params.draft.precision);
+  const precision = precisionRaw === null ? params.prev.format.precision : Math.trunc(precisionRaw);
+
+  const prefixRaw = params.draft.prefix.trim();
+  const suffixRaw = params.draft.suffix.trim();
+
+  return {
+    id: params.id,
+    propertyId,
+    propertyName,
+    relativeVisual: {
+      x,
+      y,
+      fontSize,
+      fill,
+      fontFamily,
+      align: params.draft.align,
+      visible: params.draft.visible,
+    },
+    format: {
+      unit,
+      precision,
+      prefix: prefixRaw.length > 0 ? prefixRaw : undefined,
+      suffix: suffixRaw.length > 0 ? suffixRaw : undefined,
+    },
+  };
+}
+
+function commitBinding(bindingId: string): void {
+  const node = selectedNode.value;
+  if (!node) return;
+  if (!node.businessData.deviceInfo.isBound) return;
+
+  const prev = node.businessData.dataBindings.find((item) => item.id === bindingId);
+  if (!prev) return;
+
+  const draft = bindingDraftById[bindingId];
+  if (!draft) return;
+
+  const nextBinding = buildBindingFromDraft({ id: bindingId, draft, prev });
+  store.patchNodeDataBinding({ nodeId: node.id, binding: nextBinding });
+
+  const nextNode = store.nodes.find((item) => item.id === node.id);
+  if (nextNode) syncBindingDraftsFromNode(nextNode);
+}
+
+function onBindingBlur(bindingId: string): void {
+  editingBindingKey.value = null;
+  commitBinding(bindingId);
+}
+
+function onBindingKeydown(bindingId: string, event: KeyboardEvent): void {
+  if (event.key === "Enter") {
+    if (event.cancelable) event.preventDefault();
+    const target = event.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) target.blur();
+    return;
+  }
+
+  if (event.key === "Escape") {
+    if (event.cancelable) event.preventDefault();
+    rollbackBindingDraft(bindingId);
+  }
+}
+
+function onAddDataBinding(): void {
+  const node = selectedNode.value;
+  if (!node) return;
+  if (!node.businessData.deviceInfo.isBound) return;
+
+  const bindingId = store.addNodeDataBinding({ nodeId: node.id });
+  if (!bindingId) return;
+
+  const nextNode = store.nodes.find((item) => item.id === node.id);
+  if (nextNode) syncBindingDraftsFromNode(nextNode);
+}
+
+function onRemoveDataBinding(bindingId: string): void {
+  const node = selectedNode.value;
+  if (!node) return;
+  if (!node.businessData.deviceInfo.isBound) return;
+
+  store.removeNodeDataBinding({ nodeId: node.id, bindingId });
+  const nextNode = store.nodes.find((item) => item.id === node.id);
+  if (nextNode) syncBindingDraftsFromNode(nextNode);
+
+  if (editingBindingKey.value?.startsWith(`${bindingId}:`)) editingBindingKey.value = null;
+}
+
+watch(
+  () => store.selectedNodeIds,
+  (ids) => {
+    editingBindingKey.value = null;
+    if (ids.length !== 1) {
+      clearBindingDrafts();
+      return;
+    }
+
+    const id = ids[0];
+    if (!id) {
+      clearBindingDrafts();
+      return;
+    }
+
+    const node = store.nodes.find((item) => item.id === id);
+    if (!node) {
+      clearBindingDrafts();
+      return;
+    }
+
+    syncBindingDraftsFromNode(node);
+  },
+  { immediate: true },
+);
+
+watch(selectedNode, (next) => {
+  if (!next) return;
+  if (editingBindingKey.value !== null) return;
+  syncBindingDraftsFromNode(next);
 });
 
 function onAddDemoNode(): void {
@@ -746,6 +994,274 @@ function onOpacityInput(event: Event): void {
                     @keydown="onDeviceKeydown('deviceName', $event)"
                   />
                 </label>
+              </div>
+            </div>
+
+            <div class="mt-3 rounded border p-2" :class="!dataBindingsEnabled ? 'opacity-60' : ''">
+              <div class="flex items-center justify-between">
+                <div class="text-slate-600">动态测点挂载</div>
+                <button
+                  type="button"
+                  class="rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white disabled:bg-slate-300"
+                  :disabled="!dataBindingsEnabled"
+                  @click="onAddDataBinding"
+                >
+                  新增测点
+                </button>
+              </div>
+
+              <div v-if="!dataBindingsEnabled" class="mt-1 text-[11px] text-slate-500">
+                请先绑定设备后再配置测点
+              </div>
+
+              <div class="mt-2 space-y-2">
+                <div
+                  v-if="selectedNode.businessData.dataBindings.length === 0"
+                  class="text-[11px] text-slate-500"
+                >
+                  暂无测点
+                </div>
+
+                <div
+                  v-for="binding in selectedNode.businessData.dataBindings"
+                  :key="binding.id"
+                  class="rounded border p-2"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-700">
+                      {{ binding.propertyName || binding.propertyId || "测点" }}
+                    </div>
+                    <button
+                      type="button"
+                      class="text-[11px] font-medium text-rose-600 hover:text-rose-700 disabled:text-slate-400"
+                      :disabled="!dataBindingsEnabled"
+                      @click="onRemoveDataBinding(binding.id)"
+                    >
+                      删除
+                    </button>
+                  </div>
+
+                  <div class="mt-2 grid grid-cols-2 gap-2">
+                    <label class="block">
+                      <div class="text-slate-600">测点标识</div>
+                      <input
+                        class="mt-1 w-full rounded border px-2 py-1"
+                        type="text"
+                        :disabled="!dataBindingsEnabled"
+                        :value="bindingDraftById[binding.id]?.propertyId ?? binding.propertyId"
+                        @focus="onBindingFocus(binding.id, 'propertyId')"
+                        @input="
+                          onBindingDraftInput(
+                            binding.id,
+                            'propertyId',
+                            ($event.target as HTMLInputElement).value,
+                          )
+                        "
+                        @blur="onBindingBlur(binding.id)"
+                        @keydown="onBindingKeydown(binding.id, $event)"
+                      />
+                    </label>
+                    <label class="block">
+                      <div class="text-slate-600">测点名称</div>
+                      <input
+                        class="mt-1 w-full rounded border px-2 py-1"
+                        type="text"
+                        :disabled="!dataBindingsEnabled"
+                        :value="bindingDraftById[binding.id]?.propertyName ?? binding.propertyName"
+                        @focus="onBindingFocus(binding.id, 'propertyName')"
+                        @input="
+                          onBindingDraftInput(
+                            binding.id,
+                            'propertyName',
+                            ($event.target as HTMLInputElement).value,
+                          )
+                        "
+                        @blur="onBindingBlur(binding.id)"
+                        @keydown="onBindingKeydown(binding.id, $event)"
+                      />
+                    </label>
+                  </div>
+
+                  <div class="mt-2 grid grid-cols-2 gap-2">
+                    <label class="block">
+                      <div class="text-slate-600">X</div>
+                      <input
+                        class="mt-1 w-full rounded border px-2 py-1"
+                        type="number"
+                        :disabled="!dataBindingsEnabled"
+                        :value="bindingDraftById[binding.id]?.x ?? formatNumberForInput(binding.relativeVisual.x)"
+                        @focus="onBindingFocus(binding.id, 'x')"
+                        @input="onBindingDraftInput(binding.id, 'x', ($event.target as HTMLInputElement).value)"
+                        @blur="onBindingBlur(binding.id)"
+                        @keydown="onBindingKeydown(binding.id, $event)"
+                      />
+                    </label>
+                    <label class="block">
+                      <div class="text-slate-600">Y</div>
+                      <input
+                        class="mt-1 w-full rounded border px-2 py-1"
+                        type="number"
+                        :disabled="!dataBindingsEnabled"
+                        :value="bindingDraftById[binding.id]?.y ?? formatNumberForInput(binding.relativeVisual.y)"
+                        @focus="onBindingFocus(binding.id, 'y')"
+                        @input="onBindingDraftInput(binding.id, 'y', ($event.target as HTMLInputElement).value)"
+                        @blur="onBindingBlur(binding.id)"
+                        @keydown="onBindingKeydown(binding.id, $event)"
+                      />
+                    </label>
+                    <label class="block">
+                      <div class="text-slate-600">字号</div>
+                      <input
+                        class="mt-1 w-full rounded border px-2 py-1"
+                        type="number"
+                        min="8"
+                        step="1"
+                        :disabled="!dataBindingsEnabled"
+                        :value="bindingDraftById[binding.id]?.fontSize ?? formatNumberForInput(binding.relativeVisual.fontSize)"
+                        @focus="onBindingFocus(binding.id, 'fontSize')"
+                        @input="
+                          onBindingDraftInput(
+                            binding.id,
+                            'fontSize',
+                            ($event.target as HTMLInputElement).value,
+                          )
+                        "
+                        @blur="onBindingBlur(binding.id)"
+                        @keydown="onBindingKeydown(binding.id, $event)"
+                      />
+                    </label>
+                    <label class="block">
+                      <div class="text-slate-600">对齐</div>
+                      <select
+                        class="mt-1 w-full rounded border px-2 py-1"
+                        :disabled="!dataBindingsEnabled"
+                        :value="bindingDraftById[binding.id]?.align ?? binding.relativeVisual.align"
+                        @focus="onBindingFocus(binding.id, 'align')"
+                        @change="onBindingAlignChange(binding.id, $event)"
+                        @blur="onBindingBlur(binding.id)"
+                        @keydown="onBindingKeydown(binding.id, $event)"
+                      >
+                        <option value="left">左</option>
+                        <option value="center">中</option>
+                        <option value="right">右</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div class="mt-2 grid grid-cols-2 gap-2">
+                    <label class="block">
+                      <div class="text-slate-600">颜色</div>
+                      <input
+                        class="mt-1 h-8 w-full rounded border px-2 py-1"
+                        type="color"
+                        :disabled="!dataBindingsEnabled"
+                        :value="bindingDraftById[binding.id]?.fill ?? binding.relativeVisual.fill"
+                        @focus="onBindingFocus(binding.id, 'fill')"
+                        @input="onBindingDraftInput(binding.id, 'fill', ($event.target as HTMLInputElement).value)"
+                        @blur="onBindingBlur(binding.id)"
+                        @keydown="onBindingKeydown(binding.id, $event)"
+                      />
+                    </label>
+                    <label class="flex items-center justify-between rounded border p-2">
+                      <div class="text-slate-600">显示</div>
+                      <input
+                        type="checkbox"
+                        :disabled="!dataBindingsEnabled"
+                        :checked="bindingDraftById[binding.id]?.visible ?? binding.relativeVisual.visible"
+                        @focus="onBindingFocus(binding.id, 'visible')"
+                        @change="onBindingVisibleChange(binding.id, $event)"
+                        @blur="onBindingBlur(binding.id)"
+                        @keydown="onBindingKeydown(binding.id, $event)"
+                      />
+                    </label>
+                  </div>
+
+                  <label class="mt-2 block">
+                    <div class="text-slate-600">字体</div>
+                    <input
+                      class="mt-1 w-full rounded border px-2 py-1"
+                      type="text"
+                      :disabled="!dataBindingsEnabled"
+                      :value="bindingDraftById[binding.id]?.fontFamily ?? binding.relativeVisual.fontFamily"
+                      @focus="onBindingFocus(binding.id, 'fontFamily')"
+                      @input="
+                        onBindingDraftInput(
+                          binding.id,
+                          'fontFamily',
+                          ($event.target as HTMLInputElement).value,
+                        )
+                      "
+                      @blur="onBindingBlur(binding.id)"
+                      @keydown="onBindingKeydown(binding.id, $event)"
+                    />
+                  </label>
+
+                  <div class="mt-2 grid grid-cols-2 gap-2">
+                    <label class="block">
+                      <div class="text-slate-600">单位</div>
+                      <input
+                        class="mt-1 w-full rounded border px-2 py-1"
+                        type="text"
+                        :disabled="!dataBindingsEnabled"
+                        :value="bindingDraftById[binding.id]?.unit ?? binding.format.unit"
+                        @focus="onBindingFocus(binding.id, 'unit')"
+                        @input="onBindingDraftInput(binding.id, 'unit', ($event.target as HTMLInputElement).value)"
+                        @blur="onBindingBlur(binding.id)"
+                        @keydown="onBindingKeydown(binding.id, $event)"
+                      />
+                    </label>
+                    <label class="block">
+                      <div class="text-slate-600">精度</div>
+                      <input
+                        class="mt-1 w-full rounded border px-2 py-1"
+                        type="number"
+                        min="0"
+                        step="1"
+                        :disabled="!dataBindingsEnabled"
+                        :value="bindingDraftById[binding.id]?.precision ?? formatNumberForInput(binding.format.precision)"
+                        @focus="onBindingFocus(binding.id, 'precision')"
+                        @input="
+                          onBindingDraftInput(
+                            binding.id,
+                            'precision',
+                            ($event.target as HTMLInputElement).value,
+                          )
+                        "
+                        @blur="onBindingBlur(binding.id)"
+                        @keydown="onBindingKeydown(binding.id, $event)"
+                      />
+                    </label>
+                  </div>
+
+                  <div class="mt-2 grid grid-cols-2 gap-2">
+                    <label class="block">
+                      <div class="text-slate-600">前缀</div>
+                      <input
+                        class="mt-1 w-full rounded border px-2 py-1"
+                        type="text"
+                        :disabled="!dataBindingsEnabled"
+                        :value="bindingDraftById[binding.id]?.prefix ?? (binding.format.prefix ?? '')"
+                        @focus="onBindingFocus(binding.id, 'prefix')"
+                        @input="onBindingDraftInput(binding.id, 'prefix', ($event.target as HTMLInputElement).value)"
+                        @blur="onBindingBlur(binding.id)"
+                        @keydown="onBindingKeydown(binding.id, $event)"
+                      />
+                    </label>
+                    <label class="block">
+                      <div class="text-slate-600">后缀</div>
+                      <input
+                        class="mt-1 w-full rounded border px-2 py-1"
+                        type="text"
+                        :disabled="!dataBindingsEnabled"
+                        :value="bindingDraftById[binding.id]?.suffix ?? (binding.format.suffix ?? '')"
+                        @focus="onBindingFocus(binding.id, 'suffix')"
+                        @input="onBindingDraftInput(binding.id, 'suffix', ($event.target as HTMLInputElement).value)"
+                        @blur="onBindingBlur(binding.id)"
+                        @keydown="onBindingKeydown(binding.id, $event)"
+                      />
+                    </label>
+                  </div>
+                </div>
               </div>
             </div>
           </template>
