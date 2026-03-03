@@ -24,6 +24,10 @@ export interface CreateStageOptions {
   resolveMaterialByType?: (type: string) => MaterialItem | null;
 }
 
+export interface ExportPngOptions {
+  pixelRatio: number;
+}
+
 export interface StageHandle {
   stage: Konva.Stage;
   setSize: (size: StageSize) => void;
@@ -31,6 +35,7 @@ export interface StageHandle {
   setNodes: (nodes: NodeInstance[]) => void;
   setSelection: (selectedNodeIds: string[]) => void;
   clientToWorldPoint: (client: { x: number; y: number }) => { x: number; y: number } | null;
+  exportPng: (options: ExportPngOptions) => Promise<Blob>;
   destroy: () => void;
 }
 
@@ -91,6 +96,7 @@ const MULTI_LINE_TEXT_TYPE = "text_multi";
 const DEFAULT_TEXT_FONT_SIZE = 22;
 const DEFAULT_TEXT_FILL = "#0f172a";
 const MIN_TEXT_BOX_SIZE = 24;
+const MAX_EXPORT_CANVAS_SIZE = 16384;
 
 function clampInt(value: number, min: number): number {
   return Math.max(min, Math.trunc(value));
@@ -98,6 +104,14 @@ function clampInt(value: number, min: number): number {
 
 function clampZoomScale(value: number): number {
   return Math.min(MAX_ZOOM_SCALE, Math.max(MIN_ZOOM_SCALE, value));
+}
+
+function clampExportPixelRatio(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  const ratio = Math.trunc(value);
+  if (ratio <= 1) return 1;
+  if (ratio === 2) return 2;
+  return 3;
 }
 
 function getWorldSize(canvas: CanvasConfig, viewport: StageSize): StageSize {
@@ -1544,6 +1558,118 @@ export function createStage(
     worldLayer.batchDraw();
   }
 
+  function toPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error("无法生成图片（可能跨域资源导致画布被污染）"));
+      }, "image/png");
+    });
+  }
+
+  async function exportPng(params: ExportPngOptions): Promise<Blob> {
+    const pixelRatio = clampExportPixelRatio(params.pixelRatio);
+
+    const exportWidth = Math.trunc(worldSize.width);
+    const exportHeight = Math.trunc(worldSize.height);
+
+    if (!Number.isFinite(exportWidth) || !Number.isFinite(exportHeight)) {
+      throw new Error("画布尺寸非法");
+    }
+
+    if (exportWidth <= 0 || exportHeight <= 0) {
+      throw new Error("画布尺寸非法");
+    }
+
+    if (
+      exportWidth * pixelRatio > MAX_EXPORT_CANVAS_SIZE ||
+      exportHeight * pixelRatio > MAX_EXPORT_CANVAS_SIZE
+    ) {
+      throw new Error("画布过大或倍率过高");
+    }
+
+    const prevAutoDrawEnabled = Konva.autoDrawEnabled;
+    const prevStageSize = { ...stageSize };
+    const prevWorldPosition = { ...worldGroup.position() };
+    const prevWorldScale = { x: worldGroup.scaleX(), y: worldGroup.scaleY() };
+    const prevWorldBoundsVisible = worldBoundsRect.visible();
+    const prevSelectionRectVisible = selectionRect.visible();
+
+    const onNodeTextPatch = options.onNodeTextPatch;
+    let pendingTextPatch: { id: string; text: string } | null = null;
+
+    try {
+      Konva.autoDrawEnabled = false;
+
+      if (activeTextEdit) {
+        const edit = activeTextEdit;
+        const nextText = normalizeTextForNodeType(edit.nodeType, edit.textarea.value);
+        if (nextText !== edit.initialText) pendingTextPatch = { id: edit.nodeId, text: nextText };
+
+        options.onNodeTextPatch = undefined;
+        try {
+          finishTextEdit({ commit: true });
+        } finally {
+          options.onNodeTextPatch = onNodeTextPatch;
+        }
+      }
+
+      worldBoundsRect.visible(false);
+      selectionRect.visible(false);
+      transformer.nodes([]);
+      transformer.visible(false);
+      for (const [, render] of nodeIdToRender) render.selectionOutline.visible(false);
+
+      stageSize = { width: exportWidth, height: exportHeight };
+      background.size(stageSize);
+
+      worldGroup.position({ x: 0, y: 0 });
+      worldGroup.scale({ x: 1, y: 1 });
+
+      const canvas = stage.toCanvas({
+        x: 0,
+        y: 0,
+        width: exportWidth,
+        height: exportHeight,
+        pixelRatio,
+      });
+
+      return await toPngBlob(canvas);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "SecurityError") {
+        throw new Error("图片包含跨域资源，需配置 CORS");
+      }
+
+      if (error instanceof Error) {
+        const message = error.message.toLowerCase();
+        if (message.includes("tainted") || message.includes("security")) {
+          throw new Error("图片包含跨域资源，需配置 CORS");
+        }
+
+        throw error;
+      }
+
+      throw new Error("导出失败");
+    } finally {
+      Konva.autoDrawEnabled = prevAutoDrawEnabled;
+
+      worldGroup.position(prevWorldPosition);
+      worldGroup.scale(prevWorldScale);
+
+      stageSize = prevStageSize;
+      background.size(stageSize);
+
+      worldBoundsRect.visible(prevWorldBoundsVisible);
+      selectionRect.visible(prevSelectionRectVisible);
+      applySelection(selectedNodeIds);
+      applyTransformerForSelection();
+
+      stage.batchDraw();
+
+      if (pendingTextPatch && onNodeTextPatch) onNodeTextPatch(pendingTextPatch);
+    }
+  }
+
   stage.batchDraw();
 
   return {
@@ -1553,6 +1679,7 @@ export function createStage(
     setNodes,
     setSelection,
     clientToWorldPoint,
+    exportPng,
     destroy: () => {
       stageDestroyed = true;
       window.removeEventListener("keydown", onKeyDown);

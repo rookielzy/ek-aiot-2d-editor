@@ -7,6 +7,10 @@ import { useEditorStore } from "../stores/editor.store";
 import type { CanvasConfig } from "../types/schema";
 import { createStage, type StageHandle } from "./createStage";
 
+const emit = defineEmits<{
+  (e: "ready", handle: StageHandle): void;
+}>();
+
 const store = useEditorStore();
 const { canvas, nodes, selectedNodeIds } = storeToRefs(store);
 
@@ -94,6 +98,7 @@ onMounted(() => {
     onNodesVisualPatch: (patches) => store.patchNodesVisual(patches),
     onNodeTextPatch: (payload) => store.patchNodeText(payload),
   });
+  emit("ready", stageHandle);
 
   stageHandle.setNodes(nodes.value);
   stageHandle.setSelection(selectedNodeIds.value);

@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from "vue";
 
 import CanvasHost from "../canvas/CanvasHost.vue";
+import type { StageHandle } from "../canvas/createStage";
 import { setMaterialDragPayload } from "../materials/dnd";
 import { useEditorStore } from "../stores/editor.store";
 import {
@@ -15,6 +16,14 @@ import { parseEditorDocumentJson } from "../utils/editorDocumentCodec";
 
 const store = useEditorStore();
 const nodesCount = computed(() => store.nodes.length);
+const stageHandle = ref<StageHandle | null>(null);
+const pngPixelRatio = ref<number>(2);
+const exportingPng = ref(false);
+
+function onCanvasReady(handle: StageHandle): void {
+  stageHandle.value = handle;
+}
+
 const selectedNode = computed(() => {
   if (store.selectedNodeIds.length !== 1) return null;
   const id = store.selectedNodeIds[0];
@@ -624,9 +633,23 @@ function downloadJson(filename: string, content: string): void {
   URL.revokeObjectURL(url);
 }
 
+function downloadBlob(filename: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 function buildExportFilename(): string {
   const timestamp = new Date().toISOString().replace(/[:]/g, "-");
   return `ek-aiot-2d-editor.schema1.${timestamp}.json`;
+}
+
+function buildPngFilename(): string {
+  const timestamp = new Date().toISOString().replace(/[:]/g, "-");
+  return `ek-aiot-2d-editor.${timestamp}.png`;
 }
 
 function onExportJson(): void {
@@ -635,6 +658,32 @@ function onExportJson(): void {
   const json = JSON.stringify(doc, null, 2);
   downloadJson(buildExportFilename(), json);
   setIoMessage({ kind: "success", text: "已导出 JSON" });
+}
+
+function onPngPixelRatioChange(event: Event): void {
+  const value = Number((event.target as HTMLSelectElement).value);
+  if (value === 1 || value === 2 || value === 3) pngPixelRatio.value = value;
+}
+
+async function onExportPng(): Promise<void> {
+  clearIoMessage();
+  const handle = stageHandle.value;
+  if (!handle) {
+    setIoMessage({ kind: "error", text: "画布未就绪" });
+    return;
+  }
+
+  exportingPng.value = true;
+  try {
+    const blob = await handle.exportPng({ pixelRatio: pngPixelRatio.value });
+    downloadBlob(buildPngFilename(), blob);
+    setIoMessage({ kind: "success", text: "已导出 PNG" });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "导出失败";
+    setIoMessage({ kind: "error", text: truncateMessage(`导出失败：${message}`) });
+  } finally {
+    exportingPng.value = false;
+  }
 }
 
 function onImportJsonClick(): void {
@@ -775,6 +824,24 @@ function onOpacityInput(event: Event): void {
         >
           导出 JSON
         </button>
+        <select
+          class="rounded border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          :value="pngPixelRatio"
+          :disabled="exportingPng"
+          @change="onPngPixelRatioChange"
+        >
+          <option :value="1">PNG x1</option>
+          <option :value="2">PNG x2</option>
+          <option :value="3">PNG x3</option>
+        </select>
+        <button
+          type="button"
+          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          :disabled="exportingPng"
+          @click="onExportPng"
+        >
+          导出 PNG
+        </button>
         <button
           type="button"
           class="rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
@@ -821,7 +888,7 @@ function onOpacityInput(event: Event): void {
       </aside>
 
       <main class="min-w-0 flex-1">
-        <CanvasHost class="h-full w-full" />
+        <CanvasHost class="h-full w-full" @ready="onCanvasReady" />
       </main>
 
       <aside class="w-72 shrink-0 overflow-auto border-l bg-white p-3">
