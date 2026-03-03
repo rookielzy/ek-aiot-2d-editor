@@ -1,0 +1,362 @@
+import { CanvasSizeMode, EditorSchemaVersion } from "../types/schema";
+import type { CanvasConfig, DataBindingItem, EditorDocument, NodeInstance } from "../types/schema";
+
+type JsonPrimitive = string | number | boolean | null;
+type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
+type JsonObject = { [key: string]: JsonValue };
+
+export type ParseEditorDocumentResult =
+  | { ok: true; value: EditorDocument }
+  | { ok: false; error: string };
+
+function pathKey(path: string, key: string): string {
+  return path.length > 0 ? `${path}.${key}` : key;
+}
+
+function pathIndex(path: string, index: number): string {
+  return `${path}[${index}]`;
+}
+
+function fail(message: string): never {
+  throw new Error(message);
+}
+
+function missingField(path: string): never {
+  fail(`Missing field: ${path}`);
+}
+
+function invalidType(path: string, expected: string): never {
+  fail(`Invalid type: ${path} (expected ${expected})`);
+}
+
+function invalidValue(path: string, expected: string): never {
+  fail(`Invalid value: ${path} (expected ${expected})`);
+}
+
+function outOfRange(path: string, range: string): never {
+  fail(`Out of range: ${path} (${range})`);
+}
+
+function isJsonObject(value: JsonValue): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function getField(obj: JsonObject, key: string): JsonValue | undefined {
+  if (!Object.prototype.hasOwnProperty.call(obj, key)) return undefined;
+  return obj[key];
+}
+
+function requireField(obj: JsonObject, key: string, path: string): JsonValue {
+  const value = getField(obj, key);
+  if (value === undefined) missingField(pathKey(path, key));
+  return value;
+}
+
+function requireObject(value: JsonValue, path: string): JsonObject {
+  if (!isJsonObject(value)) invalidType(path, "object");
+  return value;
+}
+
+function requireArray(value: JsonValue, path: string): JsonValue[] {
+  if (!Array.isArray(value)) invalidType(path, "array");
+  return value;
+}
+
+function requireString(value: JsonValue, path: string): string {
+  if (typeof value !== "string") invalidType(path, "string");
+  return value;
+}
+
+function requireBoolean(value: JsonValue, path: string): boolean {
+  if (typeof value !== "boolean") invalidType(path, "boolean");
+  return value;
+}
+
+function requireFiniteNumber(value: JsonValue, path: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) invalidType(path, "number");
+  return value;
+}
+
+function requireIntInRange(value: JsonValue, path: string, min: number, max: number): number {
+  const numberValue = requireFiniteNumber(value, path);
+  if (!Number.isInteger(numberValue)) invalidType(path, "integer");
+  if (numberValue < min || numberValue > max) outOfRange(path, `${min}..${max}`);
+  return numberValue;
+}
+
+function requireNumberInRange(value: JsonValue, path: string, min: number, max: number): number {
+  const numberValue = requireFiniteNumber(value, path);
+  if (numberValue < min || numberValue > max) outOfRange(path, `${min}..${max}`);
+  return numberValue;
+}
+
+function requireCanvasSizeMode(value: JsonValue, path: string): CanvasConfig["sizeMode"] {
+  const raw = requireString(value, path);
+  if (raw === CanvasSizeMode.FIT || raw === CanvasSizeMode.FIXED) return raw;
+  invalidValue(path, `"${CanvasSizeMode.FIT}"|"${CanvasSizeMode.FIXED}"`);
+}
+
+function requireBindingAlign(value: JsonValue, path: string): DataBindingItem["relativeVisual"]["align"] {
+  const raw = requireString(value, path);
+  if (raw === "left" || raw === "center" || raw === "right") return raw;
+  invalidValue(path, `"left"|"center"|"right"`);
+}
+
+function parseCanvas(value: JsonValue, path: string): CanvasConfig {
+  const obj = requireObject(value, path);
+
+  const sizeModePath = pathKey(path, "sizeMode");
+  const sizeMode = requireCanvasSizeMode(requireField(obj, "sizeMode", path), sizeModePath);
+
+  const fixedSizePath = pathKey(path, "fixedSize");
+  const fixedSizeObj = requireObject(requireField(obj, "fixedSize", path), fixedSizePath);
+
+  const fixedWidthPath = pathKey(fixedSizePath, "width");
+  const fixedHeightPath = pathKey(fixedSizePath, "height");
+  const fixedWidth = requireIntInRange(requireField(fixedSizeObj, "width", fixedSizePath), fixedWidthPath, 1, 16384);
+  const fixedHeight = requireIntInRange(requireField(fixedSizeObj, "height", fixedSizePath), fixedHeightPath, 1, 16384);
+
+  const backgroundColorPath = pathKey(path, "backgroundColor");
+  const backgroundColor = requireString(requireField(obj, "backgroundColor", path), backgroundColorPath);
+
+  const gridPath = pathKey(path, "grid");
+  const gridObj = requireObject(requireField(obj, "grid", path), gridPath);
+
+  const gridEnabledPath = pathKey(gridPath, "enabled");
+  const gridSizePath = pathKey(gridPath, "size");
+  const gridColorPath = pathKey(gridPath, "color");
+  const gridOpacityPath = pathKey(gridPath, "opacity");
+  const gridStrokeWidthPath = pathKey(gridPath, "strokeWidth");
+
+  const gridEnabled = requireBoolean(requireField(gridObj, "enabled", gridPath), gridEnabledPath);
+  const gridSize = requireIntInRange(requireField(gridObj, "size", gridPath), gridSizePath, 4, 512);
+  const gridColor = requireString(requireField(gridObj, "color", gridPath), gridColorPath);
+  const gridOpacity = requireNumberInRange(requireField(gridObj, "opacity", gridPath), gridOpacityPath, 0, 1);
+  const gridStrokeWidth = requireIntInRange(
+    requireField(gridObj, "strokeWidth", gridPath),
+    gridStrokeWidthPath,
+    1,
+    8,
+  );
+
+  return {
+    sizeMode,
+    fixedSize: { width: fixedWidth, height: fixedHeight },
+    backgroundColor,
+    grid: {
+      enabled: gridEnabled,
+      size: gridSize,
+      color: gridColor,
+      opacity: gridOpacity,
+      strokeWidth: gridStrokeWidth,
+    },
+  };
+}
+
+function parseDataBindingItem(value: JsonValue, path: string): DataBindingItem {
+  const obj = requireObject(value, path);
+
+  const idPath = pathKey(path, "id");
+  const propertyIdPath = pathKey(path, "propertyId");
+  const propertyNamePath = pathKey(path, "propertyName");
+
+  const id = requireString(requireField(obj, "id", path), idPath);
+  const propertyId = requireString(requireField(obj, "propertyId", path), propertyIdPath);
+  const propertyName = requireString(requireField(obj, "propertyName", path), propertyNamePath);
+
+  const relativeVisualPath = pathKey(path, "relativeVisual");
+  const relativeObj = requireObject(requireField(obj, "relativeVisual", path), relativeVisualPath);
+
+  const relativeXPath = pathKey(relativeVisualPath, "x");
+  const relativeYPath = pathKey(relativeVisualPath, "y");
+  const relativeFontSizePath = pathKey(relativeVisualPath, "fontSize");
+  const relativeFillPath = pathKey(relativeVisualPath, "fill");
+  const relativeFontFamilyPath = pathKey(relativeVisualPath, "fontFamily");
+  const relativeAlignPath = pathKey(relativeVisualPath, "align");
+  const relativeVisiblePath = pathKey(relativeVisualPath, "visible");
+
+  const x = requireFiniteNumber(requireField(relativeObj, "x", relativeVisualPath), relativeXPath);
+  const y = requireFiniteNumber(requireField(relativeObj, "y", relativeVisualPath), relativeYPath);
+  const fontSize = requireFiniteNumber(requireField(relativeObj, "fontSize", relativeVisualPath), relativeFontSizePath);
+  if (fontSize < 1) outOfRange(relativeFontSizePath, ">= 1");
+
+  const fill = requireString(requireField(relativeObj, "fill", relativeVisualPath), relativeFillPath);
+  const fontFamily = requireString(requireField(relativeObj, "fontFamily", relativeVisualPath), relativeFontFamilyPath);
+  const align = requireBindingAlign(requireField(relativeObj, "align", relativeVisualPath), relativeAlignPath);
+  const visible = requireBoolean(requireField(relativeObj, "visible", relativeVisualPath), relativeVisiblePath);
+
+  const formatPath = pathKey(path, "format");
+  const formatObj = requireObject(requireField(obj, "format", path), formatPath);
+
+  const unitPath = pathKey(formatPath, "unit");
+  const precisionPath = pathKey(formatPath, "precision");
+  const prefixPath = pathKey(formatPath, "prefix");
+  const suffixPath = pathKey(formatPath, "suffix");
+
+  const unit = requireString(requireField(formatObj, "unit", formatPath), unitPath);
+  const precision = requireIntInRange(requireField(formatObj, "precision", formatPath), precisionPath, 0, 6);
+
+  const prefixRaw = getField(formatObj, "prefix");
+  const suffixRaw = getField(formatObj, "suffix");
+  const prefix = prefixRaw === undefined ? undefined : requireString(prefixRaw, prefixPath);
+  const suffix = suffixRaw === undefined ? undefined : requireString(suffixRaw, suffixPath);
+
+  return {
+    id,
+    propertyId,
+    propertyName,
+    relativeVisual: {
+      x,
+      y,
+      fontSize,
+      fill,
+      fontFamily,
+      align,
+      visible,
+    },
+    format: {
+      unit,
+      precision,
+      prefix,
+      suffix,
+    },
+  };
+}
+
+function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
+  const obj = requireObject(value, path);
+
+  const idPath = pathKey(path, "id");
+  const typePath = pathKey(path, "type");
+  const namePath = pathKey(path, "name");
+
+  const id = requireString(requireField(obj, "id", path), idPath);
+  const type = requireString(requireField(obj, "type", path), typePath);
+  const name = requireString(requireField(obj, "name", path), namePath);
+
+  const visualPath = pathKey(path, "visual");
+  const visualObj = requireObject(requireField(obj, "visual", path), visualPath);
+
+  const xPath = pathKey(visualPath, "x");
+  const yPath = pathKey(visualPath, "y");
+  const widthPath = pathKey(visualPath, "width");
+  const heightPath = pathKey(visualPath, "height");
+  const rotationPath = pathKey(visualPath, "rotation");
+  const zIndexPath = pathKey(visualPath, "zIndex");
+  const scaleXPath = pathKey(visualPath, "scaleX");
+  const scaleYPath = pathKey(visualPath, "scaleY");
+  const opacityPath = pathKey(visualPath, "opacity");
+  const visiblePath = pathKey(visualPath, "visible");
+  const fillPath = pathKey(visualPath, "fill");
+  const strokePath = pathKey(visualPath, "stroke");
+  const strokeWidthPath = pathKey(visualPath, "strokeWidth");
+
+  const x = requireFiniteNumber(requireField(visualObj, "x", visualPath), xPath);
+  const y = requireFiniteNumber(requireField(visualObj, "y", visualPath), yPath);
+  const width = requireFiniteNumber(requireField(visualObj, "width", visualPath), widthPath);
+  const height = requireFiniteNumber(requireField(visualObj, "height", visualPath), heightPath);
+  if (width <= 0) outOfRange(widthPath, "> 0");
+  if (height <= 0) outOfRange(heightPath, "> 0");
+
+  const rotation = requireFiniteNumber(requireField(visualObj, "rotation", visualPath), rotationPath);
+  const zIndex = requireFiniteNumber(requireField(visualObj, "zIndex", visualPath), zIndexPath);
+  const scaleX = requireFiniteNumber(requireField(visualObj, "scaleX", visualPath), scaleXPath);
+  const scaleY = requireFiniteNumber(requireField(visualObj, "scaleY", visualPath), scaleYPath);
+  const opacity = requireNumberInRange(requireField(visualObj, "opacity", visualPath), opacityPath, 0, 1);
+  const visible = requireBoolean(requireField(visualObj, "visible", visualPath), visiblePath);
+  const fill = requireString(requireField(visualObj, "fill", visualPath), fillPath);
+  const stroke = requireString(requireField(visualObj, "stroke", visualPath), strokePath);
+  const strokeWidth = requireFiniteNumber(requireField(visualObj, "strokeWidth", visualPath), strokeWidthPath);
+  if (strokeWidth < 0) outOfRange(strokeWidthPath, ">= 0");
+
+  const businessDataValue = getField(obj, "businessData");
+  const businessDataPath = pathKey(path, "businessData");
+
+  let deviceInfo: NodeInstance["businessData"]["deviceInfo"] = { isBound: false };
+  let dataBindings: DataBindingItem[] = [];
+
+  if (businessDataValue !== undefined) {
+    const businessDataObj = requireObject(businessDataValue, businessDataPath);
+
+    const deviceInfoValue = getField(businessDataObj, "deviceInfo");
+    const deviceInfoPath = pathKey(businessDataPath, "deviceInfo");
+    if (deviceInfoValue !== undefined) {
+      const deviceInfoObj = requireObject(deviceInfoValue, deviceInfoPath);
+      const isBoundValue = getField(deviceInfoObj, "isBound");
+      const isBoundPath = pathKey(deviceInfoPath, "isBound");
+      const isBound = isBoundValue === undefined ? false : requireBoolean(isBoundValue, isBoundPath);
+
+      const deviceIdValue = getField(deviceInfoObj, "deviceId");
+      const deviceNameValue = getField(deviceInfoObj, "deviceName");
+      const deviceId = deviceIdValue === undefined ? undefined : requireString(deviceIdValue, pathKey(deviceInfoPath, "deviceId"));
+      const deviceName =
+        deviceNameValue === undefined ? undefined : requireString(deviceNameValue, pathKey(deviceInfoPath, "deviceName"));
+
+      deviceInfo = { isBound, deviceId, deviceName };
+    }
+
+    const dataBindingsValue = getField(businessDataObj, "dataBindings");
+    const dataBindingsPath = pathKey(businessDataPath, "dataBindings");
+    if (dataBindingsValue !== undefined) {
+      const bindingsArray = requireArray(dataBindingsValue, dataBindingsPath);
+      dataBindings = bindingsArray.map((binding, index) =>
+        parseDataBindingItem(binding, pathIndex(dataBindingsPath, index)),
+      );
+    }
+  }
+
+  return {
+    id,
+    type,
+    name,
+    visual: {
+      x,
+      y,
+      width,
+      height,
+      rotation,
+      zIndex,
+      scaleX,
+      scaleY,
+      opacity,
+      visible,
+      fill,
+      stroke,
+      strokeWidth,
+    },
+    businessData: {
+      deviceInfo,
+      dataBindings,
+    },
+  };
+}
+
+export function parseEditorDocumentJson(text: string): ParseEditorDocumentResult {
+  try {
+    const trimmed = text.replace(/^\uFEFF/, "").trim();
+    const root = JSON.parse(trimmed) as JsonValue;
+    if (!isJsonObject(root)) invalidType("(root)", "object");
+
+    const schemaVersionValue = requireField(root, "schemaVersion", "");
+    const schemaVersion = requireFiniteNumber(schemaVersionValue, "schemaVersion");
+    if (schemaVersion !== EditorSchemaVersion) fail(`Unsupported schemaVersion: ${schemaVersion}`);
+
+    const canvas = parseCanvas(requireField(root, "canvas", ""), "canvas");
+    const nodesValue = requireField(root, "nodes", "");
+    const nodesArray = requireArray(nodesValue, "nodes");
+    const nodes = nodesArray.map((node, index) => parseNodeInstance(node, pathIndex("nodes", index)));
+
+    return {
+      ok: true,
+      value: {
+        schemaVersion: EditorSchemaVersion,
+        canvas,
+        nodes,
+      },
+    };
+  } catch (error) {
+    if (error instanceof Error) return { ok: false, error: error.message };
+    return { ok: false, error: "Invalid document" };
+  }
+}
+

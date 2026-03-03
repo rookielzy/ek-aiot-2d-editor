@@ -11,6 +11,7 @@ import {
   type MaterialRenderType,
   type NodeInstance,
 } from "../types/schema";
+import { parseEditorDocumentJson } from "../utils/editorDocumentCodec";
 
 const store = useEditorStore();
 const nodesCount = computed(() => store.nodes.length);
@@ -594,6 +595,83 @@ function onAddDemoNode(): void {
   store.addDemoNode();
 }
 
+type IoMessage = { kind: "success" | "error"; text: string };
+
+const ioMessage = ref<IoMessage | null>(null);
+const importInputRef = ref<HTMLInputElement | null>(null);
+
+function setIoMessage(message: IoMessage): void {
+  ioMessage.value = message;
+}
+
+function clearIoMessage(): void {
+  ioMessage.value = null;
+}
+
+function truncateMessage(text: string): string {
+  const limit = 160;
+  if (text.length <= limit) return text;
+  return `${text.slice(0, limit - 1)}…`;
+}
+
+function downloadJson(filename: string, content: string): void {
+  const blob = new Blob([content], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function buildExportFilename(): string {
+  const timestamp = new Date().toISOString().replace(/[:]/g, "-");
+  return `ek-aiot-2d-editor.schema1.${timestamp}.json`;
+}
+
+function onExportJson(): void {
+  clearIoMessage();
+  const doc = store.exportDocument();
+  const json = JSON.stringify(doc, null, 2);
+  downloadJson(buildExportFilename(), json);
+  setIoMessage({ kind: "success", text: "已导出 JSON" });
+}
+
+function onImportJsonClick(): void {
+  clearIoMessage();
+  importInputRef.value?.click();
+}
+
+async function onImportFileChange(event: Event): Promise<void> {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement)) return;
+  const file = target.files?.[0] ?? null;
+  target.value = "";
+
+  if (!file) return;
+
+  let text = "";
+  try {
+    text = await file.text();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "无法读取文件";
+    setIoMessage({ kind: "error", text: truncateMessage(`导入失败：${message}`) });
+    return;
+  }
+
+  const parsed = parseEditorDocumentJson(text);
+  if (!parsed.ok) {
+    setIoMessage({ kind: "error", text: truncateMessage(`导入失败：${parsed.error}`) });
+    return;
+  }
+
+  const ok = window.confirm("导入会覆盖当前画布与节点，是否继续？");
+  if (!ok) return;
+
+  store.applyDocument(parsed.value);
+  setIoMessage({ kind: "success", text: "导入成功" });
+}
+
 function onCanvasSizeModeChange(event: Event): void {
   const value = (event.target as HTMLSelectElement).value;
   if (value === CanvasSizeMode.FIT) store.setCanvasSizeMode(CanvasSizeMode.FIT);
@@ -676,6 +754,27 @@ function onOpacityInput(event: Event): void {
       <div class="text-sm font-semibold text-slate-900">2D Editor</div>
       <div class="flex items-center gap-2">
         <div class="text-xs text-slate-500">Nodes: {{ nodesCount }}</div>
+        <input
+          ref="importInputRef"
+          class="hidden"
+          type="file"
+          accept=".json,application/json"
+          @change="onImportFileChange"
+        />
+        <button
+          type="button"
+          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
+          @click="onImportJsonClick"
+        >
+          导入 JSON
+        </button>
+        <button
+          type="button"
+          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
+          @click="onExportJson"
+        >
+          导出 JSON
+        </button>
         <button
           type="button"
           class="rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
@@ -683,6 +782,14 @@ function onOpacityInput(event: Event): void {
         >
           Add demo node
         </button>
+        <div
+          v-if="ioMessage"
+          class="ml-2 max-w-80 truncate text-[11px] font-medium"
+          :class="ioMessage.kind === 'error' ? 'text-rose-600' : 'text-emerald-600'"
+          :title="ioMessage.text"
+        >
+          {{ ioMessage.text }}
+        </div>
       </div>
     </header>
 

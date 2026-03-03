@@ -1,4 +1,5 @@
 import { defineStore } from "pinia";
+import { toRaw } from "vue";
 
 import { materials } from "../materials";
 import {
@@ -660,10 +661,12 @@ export const useEditorStore = defineStore("editor", {
       this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, strokeWidth: nextStrokeWidth } };
     },
     exportDocument(): EditorDocument {
+      const canvas = toRaw(this.canvas);
+      const nodes = toRaw(this.nodes);
       return structuredClone({
         schemaVersion: EditorSchemaVersion,
-        canvas: this.canvas,
-        nodes: this.nodes,
+        canvas,
+        nodes,
       });
     },
     applyDocument(doc: EditorDocument): void {
