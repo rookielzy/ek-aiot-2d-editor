@@ -1,0 +1,56 @@
+# ek-aiot-2d-editor 文档
+
+> 2D 编辑器（Vue 3 + Pinia + Konva）。拖拽入画 → 属性编辑（含设备绑定/测点挂载）→ JSON 导入导出 → PNG 导出。
+
+## 导航
+
+- 项目结构：`./project-structure.md`
+- 技术架构：`./architecture.md`
+- 数据 Schema：`./schema.md`
+- 集成指南：`./integration.md`
+- 交互与快捷键：`./interactions.md`
+- FAQ：`./faq.md`
+- 维护指南（可选）：`./contributing.md`
+- 设计决策（可选）：`./decisions.md`
+
+## 快速开始（本仓库）
+
+```bash
+nvm use
+corepack enable
+pnpm i
+pnpm dev
+```
+
+如遇 `Ignored build scripts: esbuild`：
+
+```bash
+pnpm approve-builds
+```
+
+质量检查：
+
+```bash
+pnpm lint
+pnpm format:check
+pnpm typecheck
+```
+
+## 能力概览（当前实现）
+
+- 画布：自适应/固定尺寸、背景色、网格、缩放（wheel）、漫游（Space 或右键拖拽）
+- 节点：物料拖拽入画、单选/多选/框选、拖拽移动、缩放/旋转（Transformer）、层级（zIndex）
+- 文本：单行/多行文本节点；双击编辑（overlay textarea）
+- 业务：设备绑定（deviceId/deviceName）、动态测点挂载（相对坐标随动、样式与格式规则）
+- 数据：导入/导出 JSON（`schemaVersion=1` 强校验）、导出 PNG（倍率 x1/x2/x3）
+- 效率：撤销/重做、复制/粘贴/删除、全局快捷键
+
+## 关键约束（必读）
+
+- Pinia store 只存可序列化 JSON；禁止存 Konva 实例（Konva 仅存在于 canvas engine）
+- 编辑器 UI 使用 Tailwind class；本包不产出 CSS，样式由使用方生成（见 `./integration.md`）
+- `@ek-aiot/2d-editor`：ESM only；`vue/pinia/konva` 为 peerDependencies
+
+## 需求来源
+
+- 原始需求：`../prd/RPDV1.0.md`

@@ -1,0 +1,73 @@
+# 交互说明与快捷键
+
+## 画布
+
+- 缩放（Zoom）：鼠标滚轮（wheel）
+  - 仅在 `ctrlKey=false` 时触发（避免与浏览器缩放冲突）
+- 漫游（Pan）：
+  - 按住 `Space` + 左键拖拽
+  - 或右键拖拽（同时禁用默认右键菜单）
+
+## 选择
+
+- 单击：单选
+- Shift + 单击：多选 toggle（加入/移出）
+- 空白处拖拽：框选
+- Shift + 框选：在“基集合”上增量合并
+
+说明：
+
+- 右侧属性面板当前只支持“单选编辑”；多选会提示“暂不支持编辑”
+
+## 节点编辑
+
+- 拖拽移动：拖动节点
+- 变换（缩放/旋转）：单选时出现 Transformer
+  - 变换结束会回写 `width/height`，并将 `scaleX/scaleY` 规整回 1（避免叠加缩放）
+
+## 文本节点
+
+- 双击文本节点进入编辑（overlay textarea）
+- 提交/回滚：
+  - 单行文本：Enter 提交；ESC 回滚
+  - 多行文本：Ctrl/⌘ + Enter 提交；ESC 回滚
+  - blur：提交
+
+## 业务属性
+
+### 设备绑定
+
+- 填写 `deviceId/deviceName`
+- 规则：`deviceId` 为空视为“未绑定”（导出 JSON 会归一化）
+
+### 动态测点挂载
+
+- 只有“已绑定设备”时才允许新增/编辑测点
+- 每个测点配置：
+  - 标识（propertyId/propertyName）
+  - 相对坐标与样式（x/y/fontSize/fill/fontFamily/align/visible）
+  - 格式规则（unit/precision/prefix/suffix）
+
+## 顶栏功能
+
+- 撤销/重做
+- 复制/粘贴/删除
+- 导入 JSON（会二次确认覆盖）
+- 导出 JSON
+- 导出 PNG（倍率 x1/x2/x3）
+
+## 全局快捷键
+
+来源：`packages/editor/src/app/composables/useGlobalHotkeys.ts`
+
+- Delete：删除
+- Ctrl/⌘ + C：复制
+- Ctrl/⌘ + V：粘贴
+- Ctrl/⌘ + Z：撤销
+- Ctrl + Y：重做
+- Ctrl + Shift + Z：重做
+- ⇧⌘Z：重做
+
+说明：
+
+- 当焦点在输入框/文本域/可编辑区域时，快捷键不会触发编辑器动作

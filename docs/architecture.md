@@ -1,0 +1,170 @@
+# 技术架构说明
+
+## TL;DR
+
+- Store（Pinia）：唯一权威状态；只存可序列化 JSON
+- Canvas Engine（Konva）：只管渲染与交互临时态；通过 callback 回流 patch 到 store
+- `CanvasHost`：桥接层；watch store → 推送到 stage；stage → 回调 patch 给 store
+
+## 分层与职责
+
+- UI（Vue）：`packages/editor/src/app/**`
+  - 布局装配：`packages/editor/src/app/EditorShell.vue`
+  - 面板组件：`packages/editor/src/app/components/**`
+  - 草稿/快捷键：`packages/editor/src/app/composables/**`
+- Store（Pinia）：`packages/editor/src/stores/**`
+  - 主 store：`packages/editor/src/stores/editor.store.ts`
+  - 领域模块：`packages/editor/src/stores/editor/**`
+- Canvas Engine（Konva）：`packages/editor/src/canvas/**`
+  - 桥接：`packages/editor/src/canvas/CanvasHost.vue`
+  - stage 装配：`packages/editor/src/canvas/createStage.ts`
+  - 子模块：`packages/editor/src/canvas/stage/**`
+- Codec（导入 JSON 强校验）：`packages/editor/src/utils/editorDocumentCodec.ts`
+- Materials（物料定义与 DnD 协议）：`packages/editor/src/materials/**`
+
+## 数据流（单向数据 + patch 回流）
+
+```mermaid
+flowchart LR
+  UI[Vue UI 组件与表单] -->|actions| Store[Pinia: editor.store]
+  Store -->|watch: canvas, nodes, selection| Host[CanvasHost]
+  Host -->|setCanvasConfig, setNodes, setSelection| Stage[Konva StageHandle]
+  Stage -->|callbacks: selection, nodesVisual, textPatch| Store
+  UI -->|import, export JSON| Store
+  UI -->|export PNG| Stage
+```
+
+要点：
+
+- Store：唯一“权威状态”（JSON）
+- Stage：Konva 实例 + 手势状态 + 文本编辑 overlay（不可序列化）
+- 回流只用 patch（例如 `{id, {x,y,width,height,...}}`），不回传 Konva 实例
+
+## Canvas Engine（Konva）内部结构
+
+### Stage / Layer / Group
+
+```mermaid
+flowchart TB
+  Stage[Konva.Stage]
+  Stage --> GridLayer[gridLayer]
+  Stage --> WorldLayer[worldLayer]
+  Stage --> UiLayer[uiLayer]
+
+  GridLayer --> Background[background rect]
+  GridLayer --> Grid[grid shape]
+
+  WorldLayer --> WorldGroup[worldGroup]
+  WorldGroup --> Bounds[worldBoundsRect]
+  WorldGroup --> Nodes[nodesGroup]
+
+  UiLayer --> SelectRect[selectionRect]
+  UiLayer --> Transformer[transformer]
+```
+
+落点：
+
+- stage 装配：`packages/editor/src/canvas/createStage.ts`
+- 网格：`packages/editor/src/canvas/stage/grid.ts`
+
+### Node 渲染：`Konva.Group` + 相对测点随动
+
+- 每个节点一个 `Konva.Group`
+  - group 的 `x/y/rotation/opacity/visible` 来自 `node.visual`
+  - 主图元（rect/circle/polygon/text/image/svg）作为 group 子节点
+  - 每个 `dataBindings` 生成一个 `Konva.Text`，用 `relativeVisual.x/y` 放在 group 内部坐标系
+- 关键收益：主节点移动/变换时，测点文本天然随动（相对坐标挂载）
+
+落点：
+
+- 渲染器：`packages/editor/src/canvas/stage/nodeRenderer.ts`
+- Schema：`packages/editor/src/types/schema.ts`
+
+## 交互机制（按能力）
+
+### 选择 / 多选 / 框选
+
+- 单击：单选
+- Shift 单击：多选 toggle
+- 空白拖拽：框选
+- Shift 框选：在基集合上增量合并
+
+落点：`packages/editor/src/canvas/createStage.ts`
+
+### 拖拽移动（patch 回流）
+
+- drag 达到阈值后开始移动（按当前缩放换算 world delta）
+- mouseup 收集 `x/y` patch，调用 `onNodesVisualPatch`
+
+落点：`packages/editor/src/canvas/createStage.ts`
+
+### Transformer：缩放/旋转（回写 width/height，清 scale）
+
+- 单选 attach transformer；多选 detach
+- `transformend`：
+  - 计算新的 width/height
+  - 将 group 的 `scaleX/scaleY` 清回 1（避免叠加缩放）
+  - 回流 patch 到 store
+
+落点：`packages/editor/src/canvas/stage/transformerController.ts`
+
+### Zoom / Pan（worldGroup）
+
+- wheel 缩放：以鼠标点为中心；scale clamp
+- Pan：Space + 左键拖拽，或右键拖拽
+- `clampWorldPosition`：防止 world 完全移出视口
+
+落点：
+
+- 手势：`packages/editor/src/canvas/createStage.ts`
+- 数学/夹取：`packages/editor/src/canvas/stage/math.ts`
+
+### 文本编辑（overlay textarea）
+
+- 双击文本节点：创建 `textarea`（fixed 定位覆盖在文本上）
+- 单行：Enter 提交；多行：Ctrl/⌘+Enter 提交；ESC 回滚；blur 提交
+
+落点：`packages/editor/src/canvas/stage/textEditOverlay.ts`
+
+### PNG 导出（导出 worldSize，状态恢复）
+
+- 导出目标：worldSize（不是当前 viewport）
+- 导出前：
+  - 结束文本编辑（commit，但延迟回灌 store）
+  - 隐藏辅助 UI（selectionRect/transformer/selection outlines/bounds）
+  - stage size 临时切换为 worldSize；worldGroup 临时归零/归一
+- 导出后：try/finally 恢复现场；必要时回灌 pending text patch
+- 跨域：若包含跨域图片，可能触发 tainted canvas（提示配置 CORS）
+
+落点：`packages/editor/src/canvas/stage/exportPng.ts`
+
+## Store（Pinia）关键机制
+
+### 只存 JSON（硬约束）
+
+- 不保存 Konva 实例
+- 导入/导出只针对 `EditorDocument`（不含 selection/history/clipboard）
+
+落点：
+
+- store：`packages/editor/src/stores/editor.store.ts`
+- Schema：`packages/editor/src/types/schema.ts`
+
+### Undo/Redo（快照）
+
+- `history.past` / `history.future` 存 `EditorDocument` 快照
+- checkpoint 支持 merge window（减少高频输入产生的历史噪音）
+
+落点：`packages/editor/src/stores/editor.store.ts`
+
+## 已知取舍（写清现状，避免踩坑）
+
+- `CanvasHost` 对 `nodes` 使用 deep watch；每次变更调用 `stage.setNodes(next)`
+- `stage.setNodes()` 当前策略是“全量重建 Konva 节点树”
+  - 好处：实现简单、状态一致
+  - 代价：高频输入/大量节点时可能卡顿；文本编辑 overlay 可能被 finish
+
+落点：
+
+- `packages/editor/src/canvas/CanvasHost.vue`
+- `packages/editor/src/canvas/createStage.ts`

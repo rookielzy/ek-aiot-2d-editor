@@ -1,0 +1,55 @@
+# 设计决策记录（Decision Log）
+
+> 目的：记录“当前为什么这样做”，避免后续迭代遗忘背景。
+
+## D1：Store 只存 JSON；Konva 实例不入 Store
+
+- 结论：Pinia store 只保存可序列化状态；Konva 实例只存在于 canvas engine
+- 动机：
+  - 导入/导出 JSON 闭环（可持久化、可版本化）
+  - 避免不可序列化对象污染状态（Konva 节点、DOM 引用）
+- 落点：
+  - store：`packages/editor/src/stores/editor.store.ts`
+  - Schema：`packages/editor/src/types/schema.ts`
+
+## D2：Canvas Engine 通过 patch callback 回流状态
+
+- 结论：Stage 不直接改 store；通过 `onNodesVisualPatch/onSelectionChange/onNodeTextPatch` 回流
+- 动机：
+  - 保持单向数据流：store 为唯一真相
+  - 降低 UI 与 Konva 细节耦合
+- 落点：
+  - 桥接：`packages/editor/src/canvas/CanvasHost.vue`
+  - stage：`packages/editor/src/canvas/createStage.ts`
+
+## D3：节点更新策略：`setNodes()` 全量重建
+
+- 结论：每次 nodes 变化，stage 全量重建 Konva 节点树
+- 动机：
+  - 实现简单；不需要维护复杂增量 diff
+  - 状态一致性更容易保证
+- 代价：
+  - 高频输入/大量节点时可能卡顿
+  - 文本编辑 overlay 可能被 finish
+- 落点：
+  - `packages/editor/src/canvas/CanvasHost.vue`
+  - `packages/editor/src/canvas/createStage.ts`
+
+## D4：包形态：ESM only + peerDependencies
+
+- 结论：`@ek-aiot/2d-editor` 以 ESM 发布；`vue/pinia/konva` 由使用方提供
+- 动机：
+  - 避免重复打包与版本冲突
+  - 让上层工程控制依赖版本
+- 落点：`packages/editor/package.json`、`packages/editor/vite.config.ts`
+
+## D5：样式策略：依赖 Tailwind（由使用方生成 CSS）
+
+- 结论：编辑器组件内部使用 Tailwind class；包不内置 CSS 产物
+- 动机：
+  - UI 开发效率与一致性
+- 代价：
+  - 使用方必须配置 Tailwind 扫描编辑器组件（否则无样式）
+- 落点：
+  - 编辑器组件：`packages/editor/src/app/**`
+  - playground 示例：`apps/playground/src/styles/tailwind.css`

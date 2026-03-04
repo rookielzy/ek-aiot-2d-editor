@@ -1,0 +1,168 @@
+# 数据结构与 JSON Schema
+
+> 源码类型：`packages/editor/src/types/schema.ts`  
+> 导入校验：`packages/editor/src/utils/editorDocumentCodec.ts`
+
+## Schema 版本
+
+- 当前：`EditorSchemaVersion = 1`
+- 导入时：`parseEditorDocumentJson()` 会强校验 `schemaVersion`，不匹配则报错
+
+## 顶层文档：`EditorDocument`
+
+字段：
+
+- `schemaVersion: 1`
+- `canvas: CanvasConfig`
+- `nodes: NodeInstance[]`
+
+刻意不包含（导出不污染编辑器临时态）：
+
+- selection
+- history（undo/redo）
+- clipboard
+
+## 画布：`CanvasConfig`
+
+- `sizeMode`：`"fit"`（自适应）或 `"fixed"`（固定）
+- `fixedSize`：`{ width, height }`（仅 `sizeMode="fixed"` 时生效）
+- `backgroundColor`：背景色
+- `grid`：
+  - `enabled`
+  - `size`
+  - `color`
+  - `opacity`
+  - `strokeWidth`
+
+## 节点：`NodeInstance`
+
+基础字段：
+
+- `id`：UUID
+- `type`：节点类型（与 `materials/index.ts` 中 `MaterialItem.type` 对齐）
+- `name`：
+  - 文本节点：作为文本内容（可双击编辑）
+  - 其它节点：作为实例名（当前主要用于展示/默认值）
+
+### `visual`（几何 + 外观）
+
+- 位置与尺寸：`x/y/width/height`
+- 旋转：`rotation`
+- 层级：`zIndex`
+- 缩放：`scaleX/scaleY`
+  - 当前策略：变换结束会把缩放折算回 `width/height`，并回写 `scaleX=1`、`scaleY=1`
+- 可见性：`opacity/visible`
+- 外观：`fill/stroke/strokeWidth`
+
+### `businessData`（业务绑定）
+
+#### `deviceInfo`
+
+- `isBound: boolean`
+- `deviceId?: string`
+- `deviceName?: string`
+
+当前 normalize 规则（写入 store 前会规整）：
+
+- `deviceId` 为空 → `isBound=false`
+- `deviceName` 为空 → 置为 `undefined`
+
+#### `dataBindings: DataBindingItem[]`
+
+用于挂载动态测点（文本随主节点联动）。
+
+## 测点：`DataBindingItem`
+
+- `id`：UUID
+- `propertyId`：测点标识（可为空字符串）
+- `propertyName`：测点名称
+
+### `relativeVisual`（相对坐标与样式）
+
+- `x/y`：相对父节点 group 的偏移
+- `fontSize/fill/fontFamily`
+- `align`：`"left" | "center" | "right"`
+- `visible`
+
+### `format`（展示规则）
+
+- `unit: string`
+- `precision: number`
+- `prefix?: string`
+- `suffix?: string`
+
+## 导入校验（`parseEditorDocumentJson` 摘要）
+
+特点：
+
+- 错误信息带路径（例如 `nodes[3].visual.width`）
+- 关键范围校验（当前实现）：
+  - `canvas.fixedSize.width/height`：`1..16384`
+  - `canvas.grid.size`：`4..512`
+  - `canvas.grid.opacity`：`0..1`
+  - `canvas.grid.strokeWidth`：`1..8`
+  - `binding.format.precision`：`0..6`
+
+## 示例 JSON（最小可用）
+
+> 下面示例字段与当前 `schema.ts` 对齐；你也可以先用编辑器“导出 JSON”拿到真实样例再对照。
+
+```json
+{
+  "schemaVersion": 1,
+  "canvas": {
+    "sizeMode": "fit",
+    "fixedSize": { "width": 1920, "height": 1080 },
+    "backgroundColor": "#ffffff",
+    "grid": {
+      "enabled": true,
+      "size": 24,
+      "color": "#e2e8f0",
+      "opacity": 1,
+      "strokeWidth": 1
+    }
+  },
+  "nodes": [
+    {
+      "id": "node-uuid-1",
+      "type": "cooling_tower",
+      "name": "1号冷却塔",
+      "visual": {
+        "x": 500,
+        "y": 300,
+        "width": 150,
+        "height": 150,
+        "rotation": 0,
+        "zIndex": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "opacity": 1,
+        "visible": true,
+        "fill": "#0ea5e9",
+        "stroke": "#000000",
+        "strokeWidth": 0
+      },
+      "businessData": {
+        "deviceInfo": { "isBound": true, "deviceId": "TOWER_01", "deviceName": "1号冷却塔" },
+        "dataBindings": [
+          {
+            "id": "binding-uuid-1",
+            "propertyId": "temp_in",
+            "propertyName": "进水温度",
+            "relativeVisual": {
+              "x": -20,
+              "y": -30,
+              "fontSize": 13,
+              "fill": "#dc2626",
+              "fontFamily": "Arial",
+              "align": "left",
+              "visible": true
+            },
+            "format": { "unit": "°C", "precision": 1, "prefix": "进水:" }
+          }
+        ]
+      }
+    }
+  ]
+}
+```
