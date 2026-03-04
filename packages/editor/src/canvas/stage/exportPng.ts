@@ -1,0 +1,145 @@
+import Konva from "konva";
+
+import type { NodeRenderRef, StageSize } from "./types";
+import type { TextEditOverlayHandle } from "./textEditOverlay";
+
+export interface PngExporterHandle {
+  exportPng: (options: { pixelRatio: number }) => Promise<Blob>;
+}
+
+const MAX_EXPORT_CANVAS_SIZE = 16384;
+
+function clampExportPixelRatio(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  const ratio = Math.trunc(value);
+  if (ratio <= 1) return 1;
+  if (ratio === 2) return 2;
+  return 3;
+}
+
+function toPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error("无法生成图片（可能跨域资源导致画布被污染）"));
+    }, "image/png");
+  });
+}
+
+export function createPngExporter(params: {
+  stage: Konva.Stage;
+  background: Konva.Rect;
+  worldGroup: Konva.Group;
+  worldBoundsRect: Konva.Rect;
+  selectionRect: Konva.Rect;
+  transformer: Konva.Transformer;
+  nodeIdToRender: Map<string, NodeRenderRef>;
+  getStageSize: () => StageSize;
+  setStageSize: (size: StageSize) => void;
+  getWorldSize: () => StageSize;
+  getSelectedNodeIds: () => string[];
+  applySelection: (ids: string[]) => void;
+  applyTransformerForSelection: () => void;
+  textEditOverlay: TextEditOverlayHandle;
+  onNodeTextPatch?: (payload: { id: string; text: string }) => void;
+}): PngExporterHandle {
+  async function exportPng(options: { pixelRatio: number }): Promise<Blob> {
+    const pixelRatio = clampExportPixelRatio(options.pixelRatio);
+
+    const worldSize = params.getWorldSize();
+    const exportWidth = Math.trunc(worldSize.width);
+    const exportHeight = Math.trunc(worldSize.height);
+
+    if (!Number.isFinite(exportWidth) || !Number.isFinite(exportHeight)) {
+      throw new Error("画布尺寸非法");
+    }
+
+    if (exportWidth <= 0 || exportHeight <= 0) {
+      throw new Error("画布尺寸非法");
+    }
+
+    if (
+      exportWidth * pixelRatio > MAX_EXPORT_CANVAS_SIZE ||
+      exportHeight * pixelRatio > MAX_EXPORT_CANVAS_SIZE
+    ) {
+      throw new Error("画布过大或倍率过高");
+    }
+
+    const prevAutoDrawEnabled = Konva.autoDrawEnabled;
+    const prevStageSize = { ...params.getStageSize() };
+    const prevWorldPosition = { ...params.worldGroup.position() };
+    const prevWorldScale = { x: params.worldGroup.scaleX(), y: params.worldGroup.scaleY() };
+    const prevWorldBoundsVisible = params.worldBoundsRect.visible();
+    const prevSelectionRectVisible = params.selectionRect.visible();
+    const prevSelectedNodeIds = [...params.getSelectedNodeIds()];
+
+    let pendingTextPatch: { id: string; text: string } | null = null;
+
+    try {
+      Konva.autoDrawEnabled = false;
+
+      if (params.textEditOverlay.isActive()) {
+        pendingTextPatch = params.textEditOverlay.finish({
+          commit: true,
+          emitPatch: false,
+        }).pendingPatch;
+      }
+
+      params.worldBoundsRect.visible(false);
+      params.selectionRect.visible(false);
+      params.transformer.nodes([]);
+      params.transformer.visible(false);
+      for (const [, render] of params.nodeIdToRender) render.selectionOutline.visible(false);
+
+      params.setStageSize({ width: exportWidth, height: exportHeight });
+      params.background.size({ width: exportWidth, height: exportHeight });
+
+      params.worldGroup.position({ x: 0, y: 0 });
+      params.worldGroup.scale({ x: 1, y: 1 });
+
+      const canvas = params.stage.toCanvas({
+        x: 0,
+        y: 0,
+        width: exportWidth,
+        height: exportHeight,
+        pixelRatio,
+      });
+
+      return await toPngBlob(canvas);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "SecurityError") {
+        throw new Error("图片包含跨域资源，需配置 CORS");
+      }
+
+      if (error instanceof Error) {
+        const message = error.message.toLowerCase();
+        if (message.includes("tainted") || message.includes("security")) {
+          throw new Error("图片包含跨域资源，需配置 CORS");
+        }
+
+        throw error;
+      }
+
+      throw new Error("导出失败");
+    } finally {
+      Konva.autoDrawEnabled = prevAutoDrawEnabled;
+
+      params.worldGroup.position(prevWorldPosition);
+      params.worldGroup.scale(prevWorldScale);
+
+      params.setStageSize(prevStageSize);
+      params.background.size(prevStageSize);
+
+      params.worldBoundsRect.visible(prevWorldBoundsVisible);
+      params.selectionRect.visible(prevSelectionRectVisible);
+      params.applySelection(prevSelectedNodeIds);
+      params.applyTransformerForSelection();
+
+      params.stage.batchDraw();
+
+      if (pendingTextPatch && params.onNodeTextPatch) params.onNodeTextPatch(pendingTextPatch);
+    }
+  }
+
+  return { exportPng };
+}

@@ -1,0 +1,152 @@
+<script setup lang="ts">
+import { useEditorStore } from "../../../stores/editor.store";
+import { CanvasSizeMode } from "../../../types/schema";
+
+const store = useEditorStore();
+
+function onCanvasSizeModeChange(event: Event): void {
+  const value = (event.target as HTMLSelectElement).value;
+  if (value === CanvasSizeMode.FIT) store.setCanvasSizeMode(CanvasSizeMode.FIT);
+  if (value === CanvasSizeMode.FIXED) store.setCanvasSizeMode(CanvasSizeMode.FIXED);
+}
+
+function onFixedWidthInput(event: Event): void {
+  const width = Number((event.target as HTMLInputElement).value);
+  store.setCanvasFixedSize(width, store.canvas.fixedSize.height);
+}
+
+function onFixedHeightInput(event: Event): void {
+  const height = Number((event.target as HTMLInputElement).value);
+  store.setCanvasFixedSize(store.canvas.fixedSize.width, height);
+}
+
+function onBackgroundColorChange(event: Event): void {
+  store.setCanvasBackgroundColor((event.target as HTMLInputElement).value);
+}
+
+function onGridEnabledChange(event: Event): void {
+  store.setGridEnabled((event.target as HTMLInputElement).checked);
+}
+
+function onGridSizeInput(event: Event): void {
+  const size = Number((event.target as HTMLInputElement).value);
+  store.setGridSize(size);
+}
+
+function onGridColorChange(event: Event): void {
+  store.setGridColor((event.target as HTMLInputElement).value);
+}
+
+function onGridOpacityInput(event: Event): void {
+  const opacity = Number((event.target as HTMLInputElement).value);
+  store.setGridOpacity(opacity);
+}
+
+function onGridStrokeWidthInput(event: Event): void {
+  const strokeWidth = Number((event.target as HTMLInputElement).value);
+  store.setGridStrokeWidth(strokeWidth);
+}
+</script>
+
+<template>
+  <div class="text-xs font-semibold text-slate-700">画布设置</div>
+
+  <div class="mt-2 space-y-3 text-xs text-slate-700">
+    <label class="block">
+      <div class="text-slate-600">尺寸模式</div>
+      <select
+        class="mt-1 w-full rounded border px-2 py-1"
+        :value="store.canvas.sizeMode"
+        @change="onCanvasSizeModeChange"
+      >
+        <option :value="CanvasSizeMode.FIT">自适应</option>
+        <option :value="CanvasSizeMode.FIXED">固定</option>
+      </select>
+    </label>
+
+    <div v-if="store.canvas.sizeMode === CanvasSizeMode.FIXED" class="grid grid-cols-2 gap-2">
+      <label class="block">
+        <div class="text-slate-600">宽</div>
+        <input
+          class="mt-1 w-full rounded border px-2 py-1"
+          type="number"
+          min="1"
+          :value="store.canvas.fixedSize.width"
+          @input="onFixedWidthInput"
+        />
+      </label>
+      <label class="block">
+        <div class="text-slate-600">高</div>
+        <input
+          class="mt-1 w-full rounded border px-2 py-1"
+          type="number"
+          min="1"
+          :value="store.canvas.fixedSize.height"
+          @input="onFixedHeightInput"
+        />
+      </label>
+    </div>
+
+    <label class="block">
+      <div class="text-slate-600">背景色</div>
+      <input
+        class="mt-1 h-8 w-full rounded border px-2 py-1"
+        type="color"
+        :value="store.canvas.backgroundColor"
+        @input="onBackgroundColorChange"
+      />
+    </label>
+
+    <div class="rounded border p-2">
+      <label class="flex items-center justify-between">
+        <div class="text-slate-600">网格</div>
+        <input type="checkbox" :checked="store.canvas.grid.enabled" @change="onGridEnabledChange" />
+      </label>
+
+      <div class="mt-2 grid grid-cols-2 gap-2">
+        <label class="block">
+          <div class="text-slate-600">间距</div>
+          <input
+            class="mt-1 w-full rounded border px-2 py-1"
+            type="number"
+            min="4"
+            :value="store.canvas.grid.size"
+            @input="onGridSizeInput"
+          />
+        </label>
+        <label class="block">
+          <div class="text-slate-600">颜色</div>
+          <input
+            class="mt-1 h-8 w-full rounded border px-2 py-1"
+            type="color"
+            :value="store.canvas.grid.color"
+            @input="onGridColorChange"
+          />
+        </label>
+        <label class="block">
+          <div class="text-slate-600">透明度</div>
+          <input
+            class="mt-1 w-full rounded border px-2 py-1"
+            type="number"
+            min="0"
+            max="1"
+            step="0.05"
+            :value="store.canvas.grid.opacity"
+            @input="onGridOpacityInput"
+          />
+        </label>
+        <label class="block">
+          <div class="text-slate-600">线宽</div>
+          <input
+            class="mt-1 w-full rounded border px-2 py-1"
+            type="number"
+            min="1"
+            step="1"
+            :value="store.canvas.grid.strokeWidth"
+            @input="onGridStrokeWidthInput"
+          />
+        </label>
+      </div>
+    </div>
+  </div>
+</template>

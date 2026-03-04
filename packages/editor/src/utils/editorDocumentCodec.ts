@@ -96,7 +96,10 @@ function requireCanvasSizeMode(value: JsonValue, path: string): CanvasConfig["si
   invalidValue(path, `"${CanvasSizeMode.FIT}"|"${CanvasSizeMode.FIXED}"`);
 }
 
-function requireBindingAlign(value: JsonValue, path: string): DataBindingItem["relativeVisual"]["align"] {
+function requireBindingAlign(
+  value: JsonValue,
+  path: string,
+): DataBindingItem["relativeVisual"]["align"] {
   const raw = requireString(value, path);
   if (raw === "left" || raw === "center" || raw === "right") return raw;
   invalidValue(path, `"left"|"center"|"right"`);
@@ -113,11 +116,24 @@ function parseCanvas(value: JsonValue, path: string): CanvasConfig {
 
   const fixedWidthPath = pathKey(fixedSizePath, "width");
   const fixedHeightPath = pathKey(fixedSizePath, "height");
-  const fixedWidth = requireIntInRange(requireField(fixedSizeObj, "width", fixedSizePath), fixedWidthPath, 1, 16384);
-  const fixedHeight = requireIntInRange(requireField(fixedSizeObj, "height", fixedSizePath), fixedHeightPath, 1, 16384);
+  const fixedWidth = requireIntInRange(
+    requireField(fixedSizeObj, "width", fixedSizePath),
+    fixedWidthPath,
+    1,
+    16384,
+  );
+  const fixedHeight = requireIntInRange(
+    requireField(fixedSizeObj, "height", fixedSizePath),
+    fixedHeightPath,
+    1,
+    16384,
+  );
 
   const backgroundColorPath = pathKey(path, "backgroundColor");
-  const backgroundColor = requireString(requireField(obj, "backgroundColor", path), backgroundColorPath);
+  const backgroundColor = requireString(
+    requireField(obj, "backgroundColor", path),
+    backgroundColorPath,
+  );
 
   const gridPath = pathKey(path, "grid");
   const gridObj = requireObject(requireField(obj, "grid", path), gridPath);
@@ -131,7 +147,12 @@ function parseCanvas(value: JsonValue, path: string): CanvasConfig {
   const gridEnabled = requireBoolean(requireField(gridObj, "enabled", gridPath), gridEnabledPath);
   const gridSize = requireIntInRange(requireField(gridObj, "size", gridPath), gridSizePath, 4, 512);
   const gridColor = requireString(requireField(gridObj, "color", gridPath), gridColorPath);
-  const gridOpacity = requireNumberInRange(requireField(gridObj, "opacity", gridPath), gridOpacityPath, 0, 1);
+  const gridOpacity = requireNumberInRange(
+    requireField(gridObj, "opacity", gridPath),
+    gridOpacityPath,
+    0,
+    1,
+  );
   const gridStrokeWidth = requireIntInRange(
     requireField(gridObj, "strokeWidth", gridPath),
     gridStrokeWidthPath,
@@ -177,13 +198,28 @@ function parseDataBindingItem(value: JsonValue, path: string): DataBindingItem {
 
   const x = requireFiniteNumber(requireField(relativeObj, "x", relativeVisualPath), relativeXPath);
   const y = requireFiniteNumber(requireField(relativeObj, "y", relativeVisualPath), relativeYPath);
-  const fontSize = requireFiniteNumber(requireField(relativeObj, "fontSize", relativeVisualPath), relativeFontSizePath);
+  const fontSize = requireFiniteNumber(
+    requireField(relativeObj, "fontSize", relativeVisualPath),
+    relativeFontSizePath,
+  );
   if (fontSize < 1) outOfRange(relativeFontSizePath, ">= 1");
 
-  const fill = requireString(requireField(relativeObj, "fill", relativeVisualPath), relativeFillPath);
-  const fontFamily = requireString(requireField(relativeObj, "fontFamily", relativeVisualPath), relativeFontFamilyPath);
-  const align = requireBindingAlign(requireField(relativeObj, "align", relativeVisualPath), relativeAlignPath);
-  const visible = requireBoolean(requireField(relativeObj, "visible", relativeVisualPath), relativeVisiblePath);
+  const fill = requireString(
+    requireField(relativeObj, "fill", relativeVisualPath),
+    relativeFillPath,
+  );
+  const fontFamily = requireString(
+    requireField(relativeObj, "fontFamily", relativeVisualPath),
+    relativeFontFamilyPath,
+  );
+  const align = requireBindingAlign(
+    requireField(relativeObj, "align", relativeVisualPath),
+    relativeAlignPath,
+  );
+  const visible = requireBoolean(
+    requireField(relativeObj, "visible", relativeVisualPath),
+    relativeVisiblePath,
+  );
 
   const formatPath = pathKey(path, "format");
   const formatObj = requireObject(requireField(obj, "format", path), formatPath);
@@ -194,7 +230,12 @@ function parseDataBindingItem(value: JsonValue, path: string): DataBindingItem {
   const suffixPath = pathKey(formatPath, "suffix");
 
   const unit = requireString(requireField(formatObj, "unit", formatPath), unitPath);
-  const precision = requireIntInRange(requireField(formatObj, "precision", formatPath), precisionPath, 0, 6);
+  const precision = requireIntInRange(
+    requireField(formatObj, "precision", formatPath),
+    precisionPath,
+    0,
+    6,
+  );
 
   const prefixRaw = getField(formatObj, "prefix");
   const suffixRaw = getField(formatObj, "suffix");
@@ -258,15 +299,26 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
   if (width <= 0) outOfRange(widthPath, "> 0");
   if (height <= 0) outOfRange(heightPath, "> 0");
 
-  const rotation = requireFiniteNumber(requireField(visualObj, "rotation", visualPath), rotationPath);
+  const rotation = requireFiniteNumber(
+    requireField(visualObj, "rotation", visualPath),
+    rotationPath,
+  );
   const zIndex = requireFiniteNumber(requireField(visualObj, "zIndex", visualPath), zIndexPath);
   const scaleX = requireFiniteNumber(requireField(visualObj, "scaleX", visualPath), scaleXPath);
   const scaleY = requireFiniteNumber(requireField(visualObj, "scaleY", visualPath), scaleYPath);
-  const opacity = requireNumberInRange(requireField(visualObj, "opacity", visualPath), opacityPath, 0, 1);
+  const opacity = requireNumberInRange(
+    requireField(visualObj, "opacity", visualPath),
+    opacityPath,
+    0,
+    1,
+  );
   const visible = requireBoolean(requireField(visualObj, "visible", visualPath), visiblePath);
   const fill = requireString(requireField(visualObj, "fill", visualPath), fillPath);
   const stroke = requireString(requireField(visualObj, "stroke", visualPath), strokePath);
-  const strokeWidth = requireFiniteNumber(requireField(visualObj, "strokeWidth", visualPath), strokeWidthPath);
+  const strokeWidth = requireFiniteNumber(
+    requireField(visualObj, "strokeWidth", visualPath),
+    strokeWidthPath,
+  );
   if (strokeWidth < 0) outOfRange(strokeWidthPath, ">= 0");
 
   const businessDataValue = getField(obj, "businessData");
@@ -284,13 +336,19 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
       const deviceInfoObj = requireObject(deviceInfoValue, deviceInfoPath);
       const isBoundValue = getField(deviceInfoObj, "isBound");
       const isBoundPath = pathKey(deviceInfoPath, "isBound");
-      const isBound = isBoundValue === undefined ? false : requireBoolean(isBoundValue, isBoundPath);
+      const isBound =
+        isBoundValue === undefined ? false : requireBoolean(isBoundValue, isBoundPath);
 
       const deviceIdValue = getField(deviceInfoObj, "deviceId");
       const deviceNameValue = getField(deviceInfoObj, "deviceName");
-      const deviceId = deviceIdValue === undefined ? undefined : requireString(deviceIdValue, pathKey(deviceInfoPath, "deviceId"));
+      const deviceId =
+        deviceIdValue === undefined
+          ? undefined
+          : requireString(deviceIdValue, pathKey(deviceInfoPath, "deviceId"));
       const deviceName =
-        deviceNameValue === undefined ? undefined : requireString(deviceNameValue, pathKey(deviceInfoPath, "deviceName"));
+        deviceNameValue === undefined
+          ? undefined
+          : requireString(deviceNameValue, pathKey(deviceInfoPath, "deviceName"));
 
       deviceInfo = { isBound, deviceId, deviceName };
     }
@@ -344,7 +402,9 @@ export function parseEditorDocumentJson(text: string): ParseEditorDocumentResult
     const canvas = parseCanvas(requireField(root, "canvas", ""), "canvas");
     const nodesValue = requireField(root, "nodes", "");
     const nodesArray = requireArray(nodesValue, "nodes");
-    const nodes = nodesArray.map((node, index) => parseNodeInstance(node, pathIndex("nodes", index)));
+    const nodes = nodesArray.map((node, index) =>
+      parseNodeInstance(node, pathIndex("nodes", index)),
+    );
 
     return {
       ok: true,
@@ -359,4 +419,3 @@ export function parseEditorDocumentJson(text: string): ParseEditorDocumentResult
     return { ok: false, error: "Invalid document" };
   }
 }
-

@@ -3,7 +3,6 @@ import { toRaw } from "vue";
 
 import { materials } from "../materials";
 import {
-  CanvasSizeMode,
   EditorSchemaVersion,
   type CanvasConfig,
   type CanvasSizeMode as CanvasSizeModeType,
@@ -12,6 +11,32 @@ import {
   type MaterialItem,
   type NodeInstance,
 } from "../types/schema";
+import { isTextNodeType } from "../utils/nodeTypes";
+import { MIN_NODE_SIZE } from "../utils/render";
+
+import { cloneCanvasConfig, cloneNodeInstance } from "./editor/clone";
+import { clampFloat, clampInt } from "./editor/clamp";
+import {
+  HISTORY_MAX,
+  MAX_STROKE_WIDTH,
+  MERGE_WINDOW_MS,
+  PASTE_OFFSET_STEP,
+} from "./editor/constants";
+import { areDataBindingItemsEqual } from "./editor/equality";
+import {
+  createDefaultCanvas,
+  createDefaultClipboard,
+  createDefaultDataBindingItem,
+  createDefaultHistory,
+  createDemoNode,
+  createNodeFromMaterial,
+} from "./editor/factories";
+import {
+  normalizeBusinessData,
+  normalizeDataBindingItem,
+  normalizeDeviceInfo,
+  normalizeVisualStyleForNode,
+} from "./editor/normalize";
 
 export interface EditorState {
   materials: MaterialItem[];
@@ -32,454 +57,6 @@ export interface EditorHistoryState {
 export interface EditorClipboardState {
   nodes: NodeInstance[];
   pasteCount: number;
-}
-
-const MIN_NODE_SIZE = 8;
-const MAX_STROKE_WIDTH = 16;
-const DEFAULT_STROKE_COLOR = "#000000";
-const DEFAULT_STROKE_WIDTH = 0;
-const DEFAULT_UNKNOWN_FILL = "#000000";
-const DEFAULT_RECT_FILL = "#0ea5e9";
-const DEFAULT_CIRCLE_FILL = "#22c55e";
-const DEFAULT_POLYGON_FILL = "#f59e0b";
-const DEFAULT_TEXT_FILL = "#0f172a";
-const HISTORY_MAX = 50;
-const MERGE_WINDOW_MS = 800;
-const PASTE_OFFSET_STEP = 24;
-
-function clampInt(value: number, min: number, max: number): number {
-  return Math.min(Math.max(Math.trunc(value), min), max);
-}
-
-function clampFloat(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
-}
-
-function isTextNodeType(type: string): boolean {
-  return type === "text_single" || type === "text_multi";
-}
-
-function getDefaultTextContent(materialType: string, fallback: string): string {
-  if (materialType === "text_single") return fallback;
-  if (materialType === "text_multi") return "多行文本\n双击编辑";
-  return fallback;
-}
-
-function getDefaultVisualStyleForType(type: string): {
-  fill: string;
-  stroke: string;
-  strokeWidth: number;
-} {
-  if (type === "rect")
-    return {
-      fill: DEFAULT_RECT_FILL,
-      stroke: DEFAULT_STROKE_COLOR,
-      strokeWidth: DEFAULT_STROKE_WIDTH,
-    };
-  if (type === "circle")
-    return {
-      fill: DEFAULT_CIRCLE_FILL,
-      stroke: DEFAULT_STROKE_COLOR,
-      strokeWidth: DEFAULT_STROKE_WIDTH,
-    };
-  if (type === "polygon")
-    return {
-      fill: DEFAULT_POLYGON_FILL,
-      stroke: DEFAULT_STROKE_COLOR,
-      strokeWidth: DEFAULT_STROKE_WIDTH,
-    };
-  if (isTextNodeType(type))
-    return { fill: DEFAULT_TEXT_FILL, stroke: DEFAULT_STROKE_COLOR, strokeWidth: 0 };
-  return { fill: DEFAULT_UNKNOWN_FILL, stroke: DEFAULT_STROKE_COLOR, strokeWidth: 0 };
-}
-
-function normalizeVisualStyleForNode(params: {
-  type: string;
-  visual: NodeInstance["visual"];
-}): Pick<NodeInstance["visual"], "fill" | "stroke" | "strokeWidth" | "opacity"> {
-  const fallback = getDefaultVisualStyleForType(params.type);
-
-  const opacity = Number.isFinite(params.visual.opacity)
-    ? clampFloat(params.visual.opacity, 0, 1)
-    : 1;
-  const fill = params.visual.fill ? params.visual.fill : fallback.fill;
-  const stroke = params.visual.stroke ? params.visual.stroke : fallback.stroke;
-  const strokeWidth = Number.isFinite(params.visual.strokeWidth)
-    ? clampFloat(params.visual.strokeWidth, 0, MAX_STROKE_WIDTH)
-    : fallback.strokeWidth;
-
-  return { opacity, fill, stroke, strokeWidth };
-}
-
-function normalizeDeviceInfo(
-  deviceInfo: NodeInstance["businessData"]["deviceInfo"] | null | undefined,
-): NodeInstance["businessData"]["deviceInfo"] {
-  const raw = deviceInfo ?? { isBound: false };
-  const deviceId = typeof raw.deviceId === "string" ? raw.deviceId.trim() : "";
-  const deviceName = typeof raw.deviceName === "string" ? raw.deviceName.trim() : "";
-
-  if (deviceId.length === 0) return { isBound: false };
-
-  return {
-    isBound: true,
-    deviceId,
-    deviceName: deviceName.length > 0 ? deviceName : undefined,
-  };
-}
-
-const DEFAULT_BINDING_FONT_SIZE = 13;
-const MIN_BINDING_FONT_SIZE = 8;
-const MAX_BINDING_PRECISION = 6;
-const DEFAULT_BINDING_FILL = "#0f172a";
-const DEFAULT_BINDING_FONT_FAMILY = "Arial";
-
-function isHexColor(value: string): boolean {
-  return /^#[0-9a-fA-F]{6}$/.test(value);
-}
-
-function normalizeDataBindingItem(
-  binding: DataBindingItem | null | undefined,
-): DataBindingItem {
-  const raw =
-    binding && typeof binding === "object" ? (binding as Partial<DataBindingItem>) : {};
-  const rawRelative =
-    raw.relativeVisual && typeof raw.relativeVisual === "object"
-      ? (raw.relativeVisual as Partial<DataBindingItem["relativeVisual"]>)
-      : {};
-  const rawFormat =
-    raw.format && typeof raw.format === "object"
-      ? (raw.format as Partial<DataBindingItem["format"]>)
-      : {};
-
-  const id = typeof raw.id === "string" && raw.id.length > 0 ? raw.id : crypto.randomUUID();
-  const propertyId = typeof raw.propertyId === "string" ? raw.propertyId.trim() : "";
-  const propertyName = typeof raw.propertyName === "string" ? raw.propertyName.trim() : "";
-
-  const x =
-    typeof rawRelative.x === "number" && Number.isFinite(rawRelative.x) ? rawRelative.x : 0;
-  const y =
-    typeof rawRelative.y === "number" && Number.isFinite(rawRelative.y) ? rawRelative.y : 0;
-  const fontSize =
-    typeof rawRelative.fontSize === "number" && Number.isFinite(rawRelative.fontSize)
-      ? Math.max(MIN_BINDING_FONT_SIZE, rawRelative.fontSize)
-      : DEFAULT_BINDING_FONT_SIZE;
-  const fill =
-    typeof rawRelative.fill === "string" && isHexColor(rawRelative.fill)
-      ? rawRelative.fill
-      : DEFAULT_BINDING_FILL;
-  const fontFamily =
-    typeof rawRelative.fontFamily === "string" && rawRelative.fontFamily.trim().length > 0
-      ? rawRelative.fontFamily.trim()
-      : DEFAULT_BINDING_FONT_FAMILY;
-  const align =
-    rawRelative.align === "left" || rawRelative.align === "center" || rawRelative.align === "right"
-      ? rawRelative.align
-      : "left";
-  const visible = typeof rawRelative.visible === "boolean" ? rawRelative.visible : true;
-
-  const unit = typeof rawFormat.unit === "string" ? rawFormat.unit.trim() : "";
-  const precisionRaw =
-    typeof rawFormat.precision === "number" && Number.isFinite(rawFormat.precision)
-      ? Math.trunc(rawFormat.precision)
-      : 0;
-  const precision = clampInt(precisionRaw, 0, MAX_BINDING_PRECISION);
-  const prefixRaw = typeof rawFormat.prefix === "string" ? rawFormat.prefix.trim() : "";
-  const suffixRaw = typeof rawFormat.suffix === "string" ? rawFormat.suffix.trim() : "";
-
-  return {
-    id,
-    propertyId,
-    propertyName,
-    relativeVisual: { x, y, fontSize, fill, fontFamily, align, visible },
-    format: {
-      unit,
-      precision,
-      prefix: prefixRaw.length > 0 ? prefixRaw : undefined,
-      suffix: suffixRaw.length > 0 ? suffixRaw : undefined,
-    },
-  };
-}
-
-function normalizeBusinessData(
-  businessData: NodeInstance["businessData"] | null | undefined,
-): NodeInstance["businessData"] {
-  const deviceInfo = normalizeDeviceInfo(businessData?.deviceInfo);
-  const rawBindings = Array.isArray(businessData?.dataBindings) ? businessData.dataBindings : [];
-  const dataBindings: DataBindingItem[] = [];
-  for (const binding of rawBindings) dataBindings.push(normalizeDataBindingItem(binding));
-  return { deviceInfo, dataBindings };
-}
-
-function createDefaultDataBindingItem(): DataBindingItem {
-  return normalizeDataBindingItem({
-    id: crypto.randomUUID(),
-    propertyId: "",
-    propertyName: "新测点",
-    relativeVisual: {
-      x: 0,
-      y: -20,
-      fontSize: DEFAULT_BINDING_FONT_SIZE,
-      fill: DEFAULT_BINDING_FILL,
-      fontFamily: DEFAULT_BINDING_FONT_FAMILY,
-      align: "left",
-      visible: true,
-    },
-    format: {
-      unit: "",
-      precision: 1,
-      prefix: undefined,
-      suffix: undefined,
-    },
-  });
-}
-
-function areDataBindingItemsEqual(a: DataBindingItem, b: DataBindingItem): boolean {
-  if (a.id !== b.id) return false;
-  if (a.propertyId !== b.propertyId) return false;
-  if (a.propertyName !== b.propertyName) return false;
-
-  if (a.relativeVisual.x !== b.relativeVisual.x) return false;
-  if (a.relativeVisual.y !== b.relativeVisual.y) return false;
-  if (a.relativeVisual.fontSize !== b.relativeVisual.fontSize) return false;
-  if (a.relativeVisual.fill !== b.relativeVisual.fill) return false;
-  if (a.relativeVisual.fontFamily !== b.relativeVisual.fontFamily) return false;
-  if (a.relativeVisual.align !== b.relativeVisual.align) return false;
-  if (a.relativeVisual.visible !== b.relativeVisual.visible) return false;
-
-  if (a.format.unit !== b.format.unit) return false;
-  if (a.format.precision !== b.format.precision) return false;
-  if (a.format.prefix !== b.format.prefix) return false;
-  if (a.format.suffix !== b.format.suffix) return false;
-
-  return true;
-}
-
-function createDemoDataBindings(params: { type: string }): DataBindingItem[] {
-  const yOffset = params.type === "circle" ? -18 : -20;
-  return [
-    {
-      id: crypto.randomUUID(),
-      propertyId: "temp_in",
-      propertyName: "Temp In",
-      relativeVisual: {
-        x: -18,
-        y: yOffset,
-        fontSize: 13,
-        fill: "#dc2626",
-        fontFamily: "Arial",
-        align: "left",
-        visible: true,
-      },
-      format: {
-        unit: "C",
-        precision: 1,
-        prefix: "In: ",
-      },
-    },
-    {
-      id: crypto.randomUUID(),
-      propertyId: "temp_out",
-      propertyName: "Temp Out",
-      relativeVisual: {
-        x: 72,
-        y: yOffset,
-        fontSize: 13,
-        fill: "#2563eb",
-        fontFamily: "Arial",
-        align: "left",
-        visible: true,
-      },
-      format: {
-        unit: "C",
-        precision: 1,
-        prefix: "Out: ",
-      },
-    },
-  ];
-}
-
-function createDemoNode(params: { index: number }): NodeInstance {
-  const id = crypto.randomUUID();
-  const type = params.index % 2 === 0 ? "rect" : "circle";
-  const size = type === "circle" ? 120 : 160;
-  const x = 120 + params.index * 24;
-  const y = 120 + params.index * 24;
-  const style = getDefaultVisualStyleForType(type);
-
-  return {
-    id,
-    type,
-    name: "Demo",
-    visual: {
-      x,
-      y,
-      width: size,
-      height: type === "circle" ? size : 96,
-      rotation: 0,
-      zIndex: params.index,
-      scaleX: 1,
-      scaleY: 1,
-      opacity: 1,
-      visible: true,
-      fill: style.fill,
-      stroke: style.stroke,
-      strokeWidth: style.strokeWidth,
-    },
-    businessData: {
-      deviceInfo: { isBound: false },
-      dataBindings: createDemoDataBindings({ type }),
-    },
-  };
-}
-
-function createNodeFromMaterial(params: {
-  material: MaterialItem;
-  dropWorld: { x: number; y: number };
-  zIndex: number;
-}): NodeInstance {
-  const width = Number.isFinite(params.material.defaultVisual.width)
-    ? Math.max(MIN_NODE_SIZE, params.material.defaultVisual.width)
-    : MIN_NODE_SIZE;
-  const height = Number.isFinite(params.material.defaultVisual.height)
-    ? Math.max(MIN_NODE_SIZE, params.material.defaultVisual.height)
-    : MIN_NODE_SIZE;
-  const style = getDefaultVisualStyleForType(params.material.type);
-
-  return {
-    id: crypto.randomUUID(),
-    type: params.material.type,
-    name: getDefaultTextContent(params.material.type, params.material.name),
-    visual: {
-      x: params.dropWorld.x - width / 2,
-      y: params.dropWorld.y - height / 2,
-      width,
-      height,
-      rotation: 0,
-      zIndex: params.zIndex,
-      scaleX: 1,
-      scaleY: 1,
-      opacity: 1,
-      visible: true,
-      fill: style.fill,
-      stroke: style.stroke,
-      strokeWidth: style.strokeWidth,
-    },
-    businessData: {
-      deviceInfo: { isBound: false },
-      dataBindings: [],
-    },
-  };
-}
-
-function createDefaultCanvas(): CanvasConfig {
-  return {
-    sizeMode: CanvasSizeMode.FIT,
-    fixedSize: { width: 1920, height: 1080 },
-    backgroundColor: "#ffffff",
-    grid: {
-      enabled: true,
-      size: 24,
-      color: "#e2e8f0",
-      opacity: 1,
-      strokeWidth: 1,
-    },
-  };
-}
-
-function createDefaultHistory(): EditorHistoryState {
-  return { past: [], future: [], lastMergeKey: null, lastRecordedAt: 0 };
-}
-
-function createDefaultClipboard(): EditorClipboardState {
-  return { nodes: [], pasteCount: 0 };
-}
-
-function cloneCanvasConfig(canvas: CanvasConfig): CanvasConfig {
-  const rawCanvas = toRaw(canvas);
-  const rawFixed = toRaw(rawCanvas.fixedSize);
-  const rawGrid = toRaw(rawCanvas.grid);
-
-  return {
-    sizeMode: rawCanvas.sizeMode,
-    fixedSize: { width: rawFixed.width, height: rawFixed.height },
-    backgroundColor: rawCanvas.backgroundColor,
-    grid: {
-      enabled: rawGrid.enabled,
-      size: rawGrid.size,
-      color: rawGrid.color,
-      opacity: rawGrid.opacity,
-      strokeWidth: rawGrid.strokeWidth,
-    },
-  };
-}
-
-function cloneDataBindingFormat(format: DataBindingItem["format"]): DataBindingItem["format"] {
-  const raw = toRaw(format);
-  const next: DataBindingItem["format"] = { unit: raw.unit, precision: raw.precision };
-  if (typeof raw.prefix === "string") next.prefix = raw.prefix;
-  if (typeof raw.suffix === "string") next.suffix = raw.suffix;
-  return next;
-}
-
-function cloneDataBindingItem(binding: DataBindingItem): DataBindingItem {
-  const raw = toRaw(binding);
-  const relative = toRaw(raw.relativeVisual);
-  return {
-    id: raw.id,
-    propertyId: raw.propertyId,
-    propertyName: raw.propertyName,
-    relativeVisual: {
-      x: relative.x,
-      y: relative.y,
-      fontSize: relative.fontSize,
-      fill: relative.fill,
-      fontFamily: relative.fontFamily,
-      align: relative.align,
-      visible: relative.visible,
-    },
-    format: cloneDataBindingFormat(raw.format),
-  };
-}
-
-function cloneDeviceInfo(
-  deviceInfo: NodeInstance["businessData"]["deviceInfo"],
-): NodeInstance["businessData"]["deviceInfo"] {
-  const raw = toRaw(deviceInfo);
-  const next: NodeInstance["businessData"]["deviceInfo"] = { isBound: raw.isBound };
-  if (typeof raw.deviceId === "string") next.deviceId = raw.deviceId;
-  if (typeof raw.deviceName === "string") next.deviceName = raw.deviceName;
-  return next;
-}
-
-function cloneNodeInstance(node: NodeInstance): NodeInstance {
-  const raw = toRaw(node);
-  const visual = toRaw(raw.visual);
-  const business = toRaw(raw.businessData);
-
-  return {
-    id: raw.id,
-    type: raw.type,
-    name: raw.name,
-    visual: {
-      x: visual.x,
-      y: visual.y,
-      width: visual.width,
-      height: visual.height,
-      rotation: visual.rotation,
-      zIndex: visual.zIndex,
-      scaleX: visual.scaleX,
-      scaleY: visual.scaleY,
-      opacity: visual.opacity,
-      visible: visual.visible,
-      fill: visual.fill,
-      stroke: visual.stroke,
-      strokeWidth: visual.strokeWidth,
-    },
-    businessData: {
-      deviceInfo: cloneDeviceInfo(business.deviceInfo),
-      dataBindings: toRaw(business.dataBindings).map((binding) => cloneDataBindingItem(binding)),
-    },
-  };
 }
 
 export const useEditorStore = defineStore("editor", {
@@ -740,7 +317,9 @@ export const useEditorStore = defineStore("editor", {
       if (!node) return;
 
       const bindingId = params.binding.id;
-      const bindingIndex = node.businessData.dataBindings.findIndex((binding) => binding.id === bindingId);
+      const bindingIndex = node.businessData.dataBindings.findIndex(
+        (binding) => binding.id === bindingId,
+      );
       if (bindingIndex < 0) return;
 
       const prevBinding = node.businessData.dataBindings[bindingIndex];
@@ -893,10 +472,7 @@ export const useEditorStore = defineStore("editor", {
       if (!Number.isFinite(width) || !Number.isFinite(height)) return;
       const nextWidth = clampInt(width, 1, 16384);
       const nextHeight = clampInt(height, 1, 16384);
-      if (
-        nextWidth === this.canvas.fixedSize.width &&
-        nextHeight === this.canvas.fixedSize.height
-      )
+      if (nextWidth === this.canvas.fixedSize.width && nextHeight === this.canvas.fixedSize.height)
         return;
       this.captureHistoryCheckpoint({ mergeKey: "canvas" });
       this.canvas = { ...this.canvas, fixedSize: { width: nextWidth, height: nextHeight } };

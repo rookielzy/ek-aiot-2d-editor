@@ -1,0 +1,91 @@
+import { toRaw } from "vue";
+
+import type { CanvasConfig, DataBindingItem, NodeInstance } from "../../types/schema";
+
+export function cloneCanvasConfig(canvas: CanvasConfig): CanvasConfig {
+  const rawCanvas = toRaw(canvas);
+  const rawFixed = toRaw(rawCanvas.fixedSize);
+  const rawGrid = toRaw(rawCanvas.grid);
+
+  return {
+    sizeMode: rawCanvas.sizeMode,
+    fixedSize: { width: rawFixed.width, height: rawFixed.height },
+    backgroundColor: rawCanvas.backgroundColor,
+    grid: {
+      enabled: rawGrid.enabled,
+      size: rawGrid.size,
+      color: rawGrid.color,
+      opacity: rawGrid.opacity,
+      strokeWidth: rawGrid.strokeWidth,
+    },
+  };
+}
+
+function cloneDataBindingFormat(format: DataBindingItem["format"]): DataBindingItem["format"] {
+  const raw = toRaw(format);
+  const next: DataBindingItem["format"] = { unit: raw.unit, precision: raw.precision };
+  if (typeof raw.prefix === "string") next.prefix = raw.prefix;
+  if (typeof raw.suffix === "string") next.suffix = raw.suffix;
+  return next;
+}
+
+function cloneDataBindingItem(binding: DataBindingItem): DataBindingItem {
+  const raw = toRaw(binding);
+  const relative = toRaw(raw.relativeVisual);
+  return {
+    id: raw.id,
+    propertyId: raw.propertyId,
+    propertyName: raw.propertyName,
+    relativeVisual: {
+      x: relative.x,
+      y: relative.y,
+      fontSize: relative.fontSize,
+      fill: relative.fill,
+      fontFamily: relative.fontFamily,
+      align: relative.align,
+      visible: relative.visible,
+    },
+    format: cloneDataBindingFormat(raw.format),
+  };
+}
+
+function cloneDeviceInfo(
+  deviceInfo: NodeInstance["businessData"]["deviceInfo"],
+): NodeInstance["businessData"]["deviceInfo"] {
+  const raw = toRaw(deviceInfo);
+  const next: NodeInstance["businessData"]["deviceInfo"] = { isBound: raw.isBound };
+  if (typeof raw.deviceId === "string") next.deviceId = raw.deviceId;
+  if (typeof raw.deviceName === "string") next.deviceName = raw.deviceName;
+  return next;
+}
+
+export function cloneNodeInstance(node: NodeInstance): NodeInstance {
+  const raw = toRaw(node);
+  const visual = toRaw(raw.visual);
+  const business = toRaw(raw.businessData);
+
+  return {
+    id: raw.id,
+    type: raw.type,
+    name: raw.name,
+    visual: {
+      x: visual.x,
+      y: visual.y,
+      width: visual.width,
+      height: visual.height,
+      rotation: visual.rotation,
+      zIndex: visual.zIndex,
+      scaleX: visual.scaleX,
+      scaleY: visual.scaleY,
+      opacity: visual.opacity,
+      visible: visual.visible,
+      fill: visual.fill,
+      stroke: visual.stroke,
+      strokeWidth: visual.strokeWidth,
+    },
+    businessData: {
+      deviceInfo: cloneDeviceInfo(business.deviceInfo),
+      dataBindings: toRaw(business.dataBindings).map((binding) => cloneDataBindingItem(binding)),
+    },
+  };
+}

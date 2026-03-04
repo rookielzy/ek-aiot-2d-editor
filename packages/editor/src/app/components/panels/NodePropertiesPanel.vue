@@ -1,0 +1,47 @@
+<script setup lang="ts">
+import { computed } from "vue";
+
+import { useEditorStore } from "../../../stores/editor.store";
+import type { MaterialRenderType } from "../../../types/schema";
+import { fallbackRenderTypeForNodeType } from "../../../utils/render";
+import NodeAppearancePanel from "./node/NodeAppearancePanel.vue";
+import NodeBusinessPanel from "./node/NodeBusinessPanel.vue";
+import NodeGeometryPanel from "./node/NodeGeometryPanel.vue";
+
+const store = useEditorStore();
+
+const selectedNode = computed(() => {
+  if (store.selectedNodeIds.length !== 1) return null;
+  const id = store.selectedNodeIds[0];
+  return store.nodes.find((node) => node.id === id) ?? null;
+});
+
+function resolveRenderTypeForNodeType(type: string): MaterialRenderType | null {
+  const material = store.materials.find((m) => m.type === type);
+  if (material) return material.defaultVisual.renderType;
+  return fallbackRenderTypeForNodeType(type);
+}
+
+const selectedRenderType = computed(() => {
+  const node = selectedNode.value;
+  if (!node) return null;
+  return resolveRenderTypeForNodeType(node.type);
+});
+</script>
+
+<template>
+  <div class="mt-6 text-xs font-semibold text-slate-700">属性</div>
+  <div class="mt-2 space-y-3 text-xs text-slate-700">
+    <template v-if="store.selectedNodeIds.length === 0">
+      <div class="text-xs text-slate-500">请选择一个图元</div>
+    </template>
+    <template v-else-if="store.selectedNodeIds.length !== 1">
+      <div class="text-xs text-slate-500">多选暂不支持编辑</div>
+    </template>
+    <template v-else-if="selectedNode">
+      <NodeAppearancePanel :node="selectedNode" :render-type="selectedRenderType" />
+      <NodeGeometryPanel :node="selectedNode" :render-type="selectedRenderType" />
+      <NodeBusinessPanel :node="selectedNode" />
+    </template>
+  </div>
+</template>
