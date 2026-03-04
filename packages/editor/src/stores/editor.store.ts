@@ -18,6 +18,20 @@ export interface EditorState {
   canvas: CanvasConfig;
   nodes: NodeInstance[];
   selectedNodeIds: string[];
+  history: EditorHistoryState;
+  clipboard: EditorClipboardState;
+}
+
+export interface EditorHistoryState {
+  past: EditorDocument[];
+  future: EditorDocument[];
+  lastMergeKey: string | null;
+  lastRecordedAt: number;
+}
+
+export interface EditorClipboardState {
+  nodes: NodeInstance[];
+  pasteCount: number;
 }
 
 const MIN_NODE_SIZE = 8;
@@ -29,6 +43,9 @@ const DEFAULT_RECT_FILL = "#0ea5e9";
 const DEFAULT_CIRCLE_FILL = "#22c55e";
 const DEFAULT_POLYGON_FILL = "#f59e0b";
 const DEFAULT_TEXT_FILL = "#0f172a";
+const HISTORY_MAX = 50;
+const MERGE_WINDOW_MS = 800;
+const PASTE_OFFSET_STEP = 24;
 
 function clampInt(value: number, min: number, max: number): number {
   return Math.min(Math.max(Math.trunc(value), min), max);
@@ -369,14 +386,168 @@ function createDefaultCanvas(): CanvasConfig {
   };
 }
 
+function createDefaultHistory(): EditorHistoryState {
+  return { past: [], future: [], lastMergeKey: null, lastRecordedAt: 0 };
+}
+
+function createDefaultClipboard(): EditorClipboardState {
+  return { nodes: [], pasteCount: 0 };
+}
+
+function cloneCanvasConfig(canvas: CanvasConfig): CanvasConfig {
+  const rawCanvas = toRaw(canvas);
+  const rawFixed = toRaw(rawCanvas.fixedSize);
+  const rawGrid = toRaw(rawCanvas.grid);
+
+  return {
+    sizeMode: rawCanvas.sizeMode,
+    fixedSize: { width: rawFixed.width, height: rawFixed.height },
+    backgroundColor: rawCanvas.backgroundColor,
+    grid: {
+      enabled: rawGrid.enabled,
+      size: rawGrid.size,
+      color: rawGrid.color,
+      opacity: rawGrid.opacity,
+      strokeWidth: rawGrid.strokeWidth,
+    },
+  };
+}
+
+function cloneDataBindingFormat(format: DataBindingItem["format"]): DataBindingItem["format"] {
+  const raw = toRaw(format);
+  const next: DataBindingItem["format"] = { unit: raw.unit, precision: raw.precision };
+  if (typeof raw.prefix === "string") next.prefix = raw.prefix;
+  if (typeof raw.suffix === "string") next.suffix = raw.suffix;
+  return next;
+}
+
+function cloneDataBindingItem(binding: DataBindingItem): DataBindingItem {
+  const raw = toRaw(binding);
+  const relative = toRaw(raw.relativeVisual);
+  return {
+    id: raw.id,
+    propertyId: raw.propertyId,
+    propertyName: raw.propertyName,
+    relativeVisual: {
+      x: relative.x,
+      y: relative.y,
+      fontSize: relative.fontSize,
+      fill: relative.fill,
+      fontFamily: relative.fontFamily,
+      align: relative.align,
+      visible: relative.visible,
+    },
+    format: cloneDataBindingFormat(raw.format),
+  };
+}
+
+function cloneDeviceInfo(
+  deviceInfo: NodeInstance["businessData"]["deviceInfo"],
+): NodeInstance["businessData"]["deviceInfo"] {
+  const raw = toRaw(deviceInfo);
+  const next: NodeInstance["businessData"]["deviceInfo"] = { isBound: raw.isBound };
+  if (typeof raw.deviceId === "string") next.deviceId = raw.deviceId;
+  if (typeof raw.deviceName === "string") next.deviceName = raw.deviceName;
+  return next;
+}
+
+function cloneNodeInstance(node: NodeInstance): NodeInstance {
+  const raw = toRaw(node);
+  const visual = toRaw(raw.visual);
+  const business = toRaw(raw.businessData);
+
+  return {
+    id: raw.id,
+    type: raw.type,
+    name: raw.name,
+    visual: {
+      x: visual.x,
+      y: visual.y,
+      width: visual.width,
+      height: visual.height,
+      rotation: visual.rotation,
+      zIndex: visual.zIndex,
+      scaleX: visual.scaleX,
+      scaleY: visual.scaleY,
+      opacity: visual.opacity,
+      visible: visual.visible,
+      fill: visual.fill,
+      stroke: visual.stroke,
+      strokeWidth: visual.strokeWidth,
+    },
+    businessData: {
+      deviceInfo: cloneDeviceInfo(business.deviceInfo),
+      dataBindings: toRaw(business.dataBindings).map((binding) => cloneDataBindingItem(binding)),
+    },
+  };
+}
+
 export const useEditorStore = defineStore("editor", {
   state: (): EditorState => ({
     materials,
     canvas: createDefaultCanvas(),
     nodes: [],
     selectedNodeIds: [],
+    history: createDefaultHistory(),
+    clipboard: createDefaultClipboard(),
   }),
+  getters: {
+    canUndo: (state) => state.history.past.length > 0,
+    canRedo: (state) => state.history.future.length > 0,
+    canPaste: (state) => state.clipboard.nodes.length > 0,
+  },
   actions: {
+    resetHistoryMergeMeta(): void {
+      this.history.lastMergeKey = null;
+      this.history.lastRecordedAt = 0;
+    },
+    captureHistoryCheckpoint(params: { mergeKey: string | null }): void {
+      const mergeKey =
+        typeof params.mergeKey === "string" && params.mergeKey.length > 0 ? params.mergeKey : null;
+      const now = Date.now();
+      const shouldMerge =
+        mergeKey !== null &&
+        mergeKey === this.history.lastMergeKey &&
+        now - this.history.lastRecordedAt <= MERGE_WINDOW_MS;
+
+      if (!shouldMerge) {
+        this.history.past.push(this.exportDocument());
+        if (this.history.past.length > HISTORY_MAX) this.history.past.shift();
+        this.history.lastMergeKey = mergeKey;
+      }
+
+      this.history.lastRecordedAt = now;
+      this.history.future = [];
+    },
+    checkpointHistory(params: { mergeKey?: string | null } = {}): void {
+      const mergeKey =
+        typeof params.mergeKey === "string" && params.mergeKey.length > 0 ? params.mergeKey : null;
+      this.captureHistoryCheckpoint({ mergeKey });
+    },
+    clearHistory(): void {
+      this.history = createDefaultHistory();
+    },
+    undo(): void {
+      if (this.history.past.length === 0) return;
+      const prev = this.history.past.pop();
+      if (!prev) return;
+
+      const current = this.exportDocument();
+      this.history.future.push(current);
+      this.applyDocument(prev);
+      this.resetHistoryMergeMeta();
+    },
+    redo(): void {
+      if (this.history.future.length === 0) return;
+      const next = this.history.future.pop();
+      if (!next) return;
+
+      const current = this.exportDocument();
+      this.history.past.push(current);
+      if (this.history.past.length > HISTORY_MAX) this.history.past.shift();
+      this.applyDocument(next);
+      this.resetHistoryMergeMeta();
+    },
     addNodeFromMaterial(params: {
       materialType: string;
       dropWorld: { x: number; y: number };
@@ -396,10 +567,12 @@ export const useEditorStore = defineStore("editor", {
         zIndex: maxZIndex + 1,
       });
 
+      this.captureHistoryCheckpoint({ mergeKey: null });
       this.nodes.push(node);
       return node.id;
     },
     addDemoNode(): void {
+      this.captureHistoryCheckpoint({ mergeKey: null });
       this.nodes.push(createDemoNode({ index: this.nodes.length }));
     },
     setSelectedNodeIds(ids: string[]): void {
@@ -421,6 +594,84 @@ export const useEditorStore = defineStore("editor", {
       if (this.selectedNodeIds.length === 0) return;
       this.selectedNodeIds = [];
     },
+    copySelectedNodes(): void {
+      if (this.selectedNodeIds.length === 0) return;
+
+      const selectedIds = new Set(this.selectedNodeIds);
+      const picked = this.nodes
+        .map((node, index) => ({ node, index }))
+        .filter((item) => selectedIds.has(item.node.id))
+        .sort((a, b) => {
+          const zA = Number.isFinite(a.node.visual.zIndex) ? a.node.visual.zIndex : 0;
+          const zB = Number.isFinite(b.node.visual.zIndex) ? b.node.visual.zIndex : 0;
+          const zDiff = zA - zB;
+          if (zDiff !== 0) return zDiff;
+          return a.index - b.index;
+        })
+        .map((item) => cloneNodeInstance(item.node));
+
+      if (picked.length === 0) return;
+
+      this.clipboard.nodes = picked;
+      this.clipboard.pasteCount = 0;
+    },
+    pasteClipboard(): string[] {
+      if (this.clipboard.nodes.length === 0) return [];
+
+      const delta = PASTE_OFFSET_STEP * (this.clipboard.pasteCount + 1);
+      const maxZIndex = this.nodes.reduce(
+        (currentMax, node) => Math.max(currentMax, node.visual.zIndex),
+        -1,
+      );
+
+      const nextNodes: NodeInstance[] = [];
+      const nextIds: string[] = [];
+
+      for (const sourceNode of this.clipboard.nodes) {
+        const cloned = cloneNodeInstance(sourceNode);
+        const id = crypto.randomUUID();
+        nextIds.push(id);
+
+        const nextBindings: DataBindingItem[] = cloned.businessData.dataBindings.map((binding) => ({
+          ...binding,
+          id: crypto.randomUUID(),
+        }));
+
+        nextNodes.push({
+          ...cloned,
+          id,
+          visual: {
+            ...cloned.visual,
+            x: cloned.visual.x + delta,
+            y: cloned.visual.y + delta,
+            zIndex: maxZIndex + nextNodes.length + 1,
+          },
+          businessData: {
+            ...cloned.businessData,
+            dataBindings: nextBindings,
+          },
+        });
+      }
+
+      if (nextNodes.length === 0) return [];
+
+      this.checkpointHistory();
+      this.nodes.push(...nextNodes);
+      this.setSelectedNodeIds(nextIds);
+      this.clipboard.pasteCount += 1;
+      return nextIds;
+    },
+    deleteSelectedNodes(): void {
+      if (this.selectedNodeIds.length === 0) return;
+
+      const selectedIds = new Set(this.selectedNodeIds);
+      const nextNodes = this.nodes.filter((node) => !selectedIds.has(node.id));
+      if (nextNodes.length === this.nodes.length) return;
+
+      this.checkpointHistory();
+      this.nodes = nextNodes;
+      this.clearSelection();
+    },
     patchNodeText(params: { id: string; text: string }): void {
       const index = this.nodes.findIndex((node) => node.id === params.id);
       if (index < 0) return;
@@ -431,6 +682,7 @@ export const useEditorStore = defineStore("editor", {
       const nextText = params.text;
       if (nextText === node.name) return;
 
+      this.captureHistoryCheckpoint({ mergeKey: null });
       const nextNode: NodeInstance = { ...node, name: nextText };
       this.nodes.splice(index, 1, nextNode);
     },
@@ -455,6 +707,7 @@ export const useEditorStore = defineStore("editor", {
       )
         return;
 
+      this.captureHistoryCheckpoint({ mergeKey: null });
       const nextNode: NodeInstance = {
         ...node,
         businessData: { ...node.businessData, deviceInfo: nextDeviceInfo },
@@ -471,6 +724,7 @@ export const useEditorStore = defineStore("editor", {
       const nextBinding = createDefaultDataBindingItem();
       const nextBindings = [...node.businessData.dataBindings, nextBinding];
 
+      this.captureHistoryCheckpoint({ mergeKey: null });
       const nextNode: NodeInstance = {
         ...node,
         businessData: { ...node.businessData, dataBindings: nextBindings },
@@ -498,6 +752,7 @@ export const useEditorStore = defineStore("editor", {
       const nextBindings = [...node.businessData.dataBindings];
       nextBindings.splice(bindingIndex, 1, nextBinding);
 
+      this.captureHistoryCheckpoint({ mergeKey: null });
       const nextNode: NodeInstance = {
         ...node,
         businessData: { ...node.businessData, dataBindings: nextBindings },
@@ -516,6 +771,7 @@ export const useEditorStore = defineStore("editor", {
       );
       if (nextBindings.length === node.businessData.dataBindings.length) return;
 
+      this.captureHistoryCheckpoint({ mergeKey: null });
       const nextNode: NodeInstance = {
         ...node,
         businessData: { ...node.businessData, dataBindings: nextBindings },
@@ -625,57 +881,77 @@ export const useEditorStore = defineStore("editor", {
       });
 
       if (!changed) return;
+      this.captureHistoryCheckpoint({ mergeKey: "nodesVisual" });
       this.nodes = nextNodes;
     },
     setCanvasSizeMode(mode: CanvasSizeModeType): void {
+      if (mode === this.canvas.sizeMode) return;
+      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
       this.canvas = { ...this.canvas, sizeMode: mode };
     },
     setCanvasFixedSize(width: number, height: number): void {
       if (!Number.isFinite(width) || !Number.isFinite(height)) return;
       const nextWidth = clampInt(width, 1, 16384);
       const nextHeight = clampInt(height, 1, 16384);
+      if (
+        nextWidth === this.canvas.fixedSize.width &&
+        nextHeight === this.canvas.fixedSize.height
+      )
+        return;
+      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
       this.canvas = { ...this.canvas, fixedSize: { width: nextWidth, height: nextHeight } };
     },
     setCanvasBackgroundColor(color: string): void {
+      if (color === this.canvas.backgroundColor) return;
+      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
       this.canvas = { ...this.canvas, backgroundColor: color };
     },
     setGridEnabled(enabled: boolean): void {
+      if (enabled === this.canvas.grid.enabled) return;
+      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
       this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, enabled } };
     },
     setGridSize(size: number): void {
       if (!Number.isFinite(size)) return;
       const nextSize = clampInt(size, 4, 512);
+      if (nextSize === this.canvas.grid.size) return;
+      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
       this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, size: nextSize } };
     },
     setGridColor(color: string): void {
+      if (color === this.canvas.grid.color) return;
+      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
       this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, color } };
     },
     setGridOpacity(opacity: number): void {
       if (!Number.isFinite(opacity)) return;
       const nextOpacity = clampFloat(opacity, 0, 1);
+      if (nextOpacity === this.canvas.grid.opacity) return;
+      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
       this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, opacity: nextOpacity } };
     },
     setGridStrokeWidth(strokeWidth: number): void {
       if (!Number.isFinite(strokeWidth)) return;
       const nextStrokeWidth = clampInt(strokeWidth, 1, 8);
+      if (nextStrokeWidth === this.canvas.grid.strokeWidth) return;
+      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
       this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, strokeWidth: nextStrokeWidth } };
     },
     exportDocument(): EditorDocument {
-      const canvas = toRaw(this.canvas);
-      const nodes = toRaw(this.nodes);
-      return structuredClone({
+      return {
         schemaVersion: EditorSchemaVersion,
-        canvas,
-        nodes,
-      });
+        canvas: cloneCanvasConfig(this.canvas),
+        nodes: toRaw(this.nodes).map((node) => cloneNodeInstance(node)),
+      };
     },
     applyDocument(doc: EditorDocument): void {
-      this.canvas = structuredClone(doc.canvas);
-      const rawNodes = structuredClone(doc.nodes);
-      this.nodes = rawNodes.map((node) => {
-        const style = normalizeVisualStyleForNode({ type: node.type, visual: node.visual });
-        const businessData = normalizeBusinessData(node.businessData);
-        return { ...node, visual: { ...node.visual, ...style }, businessData };
+      const rawDoc = toRaw(doc);
+      this.canvas = cloneCanvasConfig(rawDoc.canvas);
+      this.nodes = toRaw(rawDoc.nodes).map((node) => {
+        const cloned = cloneNodeInstance(node);
+        const style = normalizeVisualStyleForNode({ type: cloned.type, visual: cloned.visual });
+        const businessData = normalizeBusinessData(cloned.businessData);
+        return { ...cloned, visual: { ...cloned.visual, ...style }, businessData };
       });
       this.selectedNodeIds = [];
     },

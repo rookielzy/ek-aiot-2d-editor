@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 
 import CanvasHost from "../canvas/CanvasHost.vue";
 import type { StageHandle } from "../canvas/createStage";
@@ -617,6 +617,80 @@ function clearIoMessage(): void {
   ioMessage.value = null;
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tagName = target.tagName;
+  if (tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT") return true;
+  return target.isContentEditable;
+}
+
+function hasTextSelection(): boolean {
+  const selection = window.getSelection();
+  if (!selection) return false;
+  return selection.toString().trim().length > 0;
+}
+
+function onGlobalKeyDown(event: KeyboardEvent): void {
+  if (isEditableTarget(event.target)) return;
+
+  const key = event.key.toLowerCase();
+
+  if (key === "delete") {
+    if (store.selectedNodeIds.length === 0) return;
+    if (event.cancelable) event.preventDefault();
+    store.deleteSelectedNodes();
+    return;
+  }
+
+  const modifierPressed = event.metaKey || event.ctrlKey;
+
+  if (modifierPressed && key === "c") {
+    if (hasTextSelection()) return;
+    if (store.selectedNodeIds.length === 0) return;
+    if (event.cancelable) event.preventDefault();
+    store.copySelectedNodes();
+    return;
+  }
+
+  if (modifierPressed && key === "v") {
+    if (!store.canPaste) return;
+    if (event.cancelable) event.preventDefault();
+    store.pasteClipboard();
+    return;
+  }
+
+  if (event.metaKey) {
+    if (key === "z" && !event.shiftKey) {
+      if (!store.canUndo) return;
+      if (event.cancelable) event.preventDefault();
+      store.undo();
+      return;
+    }
+
+    if (key === "z" && event.shiftKey) {
+      if (!store.canRedo) return;
+      if (event.cancelable) event.preventDefault();
+      store.redo();
+    }
+    return;
+  }
+
+  if (!event.ctrlKey) return;
+
+  if (key === "z" && !event.shiftKey) {
+    if (!store.canUndo) return;
+    if (event.cancelable) event.preventDefault();
+    store.undo();
+    return;
+  }
+
+  const redoHit = key === "y" || (key === "z" && event.shiftKey);
+  if (!redoHit) return;
+  if (!store.canRedo) return;
+  if (event.cancelable) event.preventDefault();
+  store.redo();
+}
+
 function truncateMessage(text: string): string {
   const limit = 160;
   if (text.length <= limit) return text;
@@ -717,6 +791,7 @@ async function onImportFileChange(event: Event): Promise<void> {
   const ok = window.confirm("导入会覆盖当前画布与节点，是否继续？");
   if (!ok) return;
 
+  store.checkpointHistory();
   store.applyDocument(parsed.value);
   setIoMessage({ kind: "success", text: "导入成功" });
 }
@@ -795,6 +870,14 @@ function onOpacityInput(event: Event): void {
   const opacity = Number((event.target as HTMLInputElement).value);
   patchSelectedVisual({ opacity });
 }
+
+onMounted(() => {
+  window.addEventListener("keydown", onGlobalKeyDown);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onGlobalKeyDown);
+});
 </script>
 
 <template>
@@ -810,6 +893,51 @@ function onOpacityInput(event: Event): void {
           accept=".json,application/json"
           @change="onImportFileChange"
         />
+        <button
+          type="button"
+          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          :disabled="!store.canUndo"
+          title="撤销 (Ctrl/⌘+Z)"
+          @click="store.undo()"
+        >
+          撤销
+        </button>
+        <button
+          type="button"
+          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          :disabled="!store.canRedo"
+          title="重做 (Ctrl+Y / Ctrl+Shift+Z / ⇧⌘Z)"
+          @click="store.redo()"
+        >
+          重做
+        </button>
+        <button
+          type="button"
+          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          :disabled="store.selectedNodeIds.length === 0"
+          title="复制 (Ctrl/⌘+C)"
+          @click="store.copySelectedNodes()"
+        >
+          复制
+        </button>
+        <button
+          type="button"
+          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          :disabled="!store.canPaste"
+          title="粘贴 (Ctrl/⌘+V)"
+          @click="store.pasteClipboard()"
+        >
+          粘贴
+        </button>
+        <button
+          type="button"
+          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          :disabled="store.selectedNodeIds.length === 0"
+          title="删除 (Delete)"
+          @click="store.deleteSelectedNodes()"
+        >
+          删除
+        </button>
         <button
           type="button"
           class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
