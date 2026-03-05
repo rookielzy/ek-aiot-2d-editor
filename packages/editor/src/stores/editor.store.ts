@@ -31,6 +31,7 @@ import {
   createDemoNode,
   createNodeFromMaterial,
 } from "./editor/factories";
+import { buildAlignPatches, type AlignKind } from "./editor/geometryOps";
 import {
   normalizeBusinessData,
   normalizeDataBindingItem,
@@ -170,6 +171,18 @@ export const useEditorStore = defineStore("editor", {
     clearSelection(): void {
       if (this.selectedNodeIds.length === 0) return;
       this.selectedNodeIds = [];
+    },
+    alignSelectedNodes(params: { kind: AlignKind }): void {
+      if (this.selectedNodeIds.length < 2) return;
+
+      const selectedIds = new Set(this.selectedNodeIds);
+      const selectedNodes = this.nodes.filter((node) => selectedIds.has(node.id));
+      if (selectedNodes.length < 2) return;
+
+      const patches = buildAlignPatches({ nodes: selectedNodes, kind: params.kind });
+      if (patches.length === 0) return;
+
+      this.patchNodesVisual(patches);
     },
     copySelectedNodes(): void {
       if (this.selectedNodeIds.length === 0) return;

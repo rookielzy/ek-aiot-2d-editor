@@ -1,0 +1,75 @@
+<script setup lang="ts">
+import { computed } from "vue";
+
+import { useEditorStore } from "../../../stores/editor.store";
+import type { AlignKind } from "../../../stores/editor/geometryOps";
+
+const store = useEditorStore();
+
+const canAlign = computed(() => store.selectedNodeIds.length >= 2);
+
+function align(kind: AlignKind): void {
+  if (!canAlign.value) return;
+  store.alignSelectedNodes({ kind });
+}
+</script>
+
+<template>
+  <div class="text-xs font-semibold text-slate-700">多选</div>
+  <div class="text-xs text-slate-500">已选 {{ store.selectedNodeIds.length }} 个图元</div>
+
+  <div class="pt-2 text-xs font-semibold text-slate-700">对齐</div>
+
+  <div class="grid grid-cols-3 gap-2">
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!canAlign"
+      @click="align('left')"
+    >
+      左
+    </button>
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!canAlign"
+      @click="align('hcenter')"
+    >
+      水平中
+    </button>
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!canAlign"
+      @click="align('right')"
+    >
+      右
+    </button>
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!canAlign"
+      @click="align('top')"
+    >
+      上
+    </button>
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!canAlign"
+      @click="align('vcenter')"
+    >
+      垂直中
+    </button>
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!canAlign"
+      @click="align('bottom')"
+    >
+      下
+    </button>
+  </div>
+
+  <div class="pt-2 text-[11px] text-slate-500">旋转节点按未旋转框对齐</div>
+</template>
