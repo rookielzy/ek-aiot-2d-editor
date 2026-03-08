@@ -1,25 +1,33 @@
 import type { NodeInstance } from "../../types/schema";
 
 export type AlignKind = "left" | "right" | "top" | "bottom" | "hcenter" | "vcenter";
+export type DistributeKind = "hspace" | "vspace";
 
-type AlignPatch = { id: string; patch: Partial<NodeInstance["visual"]> };
+type GeometryPatch = { id: string; patch: Partial<NodeInstance["visual"]> };
+type IndexedNode = { node: NodeInstance; sortIndex: number };
 
 function isFinitePositive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
 }
 
+function isGeometryNodeValid(node: NodeInstance): boolean {
+  const visual = node.visual;
+  return (
+    typeof node.id === "string" &&
+    node.id.length > 0 &&
+    Number.isFinite(visual.x) &&
+    Number.isFinite(visual.y) &&
+    isFinitePositive(visual.width) &&
+    isFinitePositive(visual.height)
+  );
+}
+
 function getAlignableNodes(nodes: NodeInstance[]): NodeInstance[] {
-  return nodes.filter((node) => {
-    const visual = node.visual;
-    return (
-      typeof node.id === "string" &&
-      node.id.length > 0 &&
-      Number.isFinite(visual.x) &&
-      Number.isFinite(visual.y) &&
-      isFinitePositive(visual.width) &&
-      isFinitePositive(visual.height)
-    );
-  });
+  return nodes.filter((node) => isGeometryNodeValid(node));
+}
+
+function getDistributableItems(items: Array<{ node: NodeInstance; sortIndex: number }>): IndexedNode[] {
+  return items.filter((item) => isGeometryNodeValid(item.node));
 }
 
 function bboxOf(nodes: NodeInstance[]): {
@@ -53,16 +61,88 @@ function bboxOf(nodes: NodeInstance[]): {
   return { minX, minY, maxX, maxY, centerX, centerY };
 }
 
+function compareHorizontal(a: IndexedNode, b: IndexedNode): number {
+  const xDiff = a.node.visual.x - b.node.visual.x;
+  if (xDiff !== 0) return xDiff;
+
+  const yDiff = a.node.visual.y - b.node.visual.y;
+  if (yDiff !== 0) return yDiff;
+
+  return a.sortIndex - b.sortIndex;
+}
+
+function compareVertical(a: IndexedNode, b: IndexedNode): number {
+  const yDiff = a.node.visual.y - b.node.visual.y;
+  if (yDiff !== 0) return yDiff;
+
+  const xDiff = a.node.visual.x - b.node.visual.x;
+  if (xDiff !== 0) return xDiff;
+
+  return a.sortIndex - b.sortIndex;
+}
+
+function buildHorizontalDistributePatches(items: IndexedNode[]): GeometryPatch[] {
+  const first = items[0];
+  if (!first) return [];
+
+  const last = items[items.length - 1];
+  if (!last) return [];
+
+  const span = last.node.visual.x + last.node.visual.width - first.node.visual.x;
+  const occupied = items.reduce((sum, item) => sum + item.node.visual.width, 0);
+  const gap = (span - occupied) / (items.length - 1);
+
+  const patches: GeometryPatch[] = [];
+  let cursor = first.node.visual.x + first.node.visual.width + gap;
+
+  for (let index = 1; index < items.length; index += 1) {
+    const item = items[index];
+    if (!item) continue;
+
+    const x = cursor;
+    if (item.node.visual.x !== x) patches.push({ id: item.node.id, patch: { x } });
+    cursor = x + item.node.visual.width + gap;
+  }
+
+  return patches;
+}
+
+function buildVerticalDistributePatches(items: IndexedNode[]): GeometryPatch[] {
+  const first = items[0];
+  if (!first) return [];
+
+  const last = items[items.length - 1];
+  if (!last) return [];
+
+  const span = last.node.visual.y + last.node.visual.height - first.node.visual.y;
+  const occupied = items.reduce((sum, item) => sum + item.node.visual.height, 0);
+  const gap = (span - occupied) / (items.length - 1);
+
+  const patches: GeometryPatch[] = [];
+  let cursor = first.node.visual.y + first.node.visual.height + gap;
+
+  for (let index = 1; index < items.length; index += 1) {
+    const item = items[index];
+    if (!item) continue;
+
+    const y = cursor;
+    if (item.node.visual.y !== y) patches.push({ id: item.node.id, patch: { y } });
+    cursor = y + item.node.visual.height + gap;
+  }
+
+  return patches;
+}
+
 export function buildAlignPatches(params: {
   nodes: NodeInstance[];
   kind: AlignKind;
-}): AlignPatch[] {
+}): GeometryPatch[] {
   const nodes = getAlignableNodes(params.nodes);
   if (nodes.length < 2) return [];
 
   const box = bboxOf(nodes);
 
-  const patches: AlignPatch[] = [];
+  const patches: GeometryPatch[] = [];
   for (const node of nodes) {
     const visual = node.visual;
 
@@ -99,4 +179,20 @@ export function buildAlignPatches(params: {
   }
 
   return patches;
+}
+
+export function buildDistributePatches(params: {
+  items: Array<{ node: NodeInstance; sortIndex: number }>;
+  kind: DistributeKind;
+}): GeometryPatch[] {
+  const items = getDistributableItems(params.items);
+  if (items.length < 3) return [];
+
+  const sorted = [...items].sort(
+    params.kind === "hspace" ? compareHorizontal : compareVertical,
+  );
+
+  return params.kind === "hspace"
+    ? buildHorizontalDistributePatches(sorted)
+    : buildVerticalDistributePatches(sorted);
 }

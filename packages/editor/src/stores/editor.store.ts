@@ -31,7 +31,12 @@ import {
   createDemoNode,
   createNodeFromMaterial,
 } from "./editor/factories";
-import { buildAlignPatches, type AlignKind } from "./editor/geometryOps";
+import {
+  buildAlignPatches,
+  buildDistributePatches,
+  type AlignKind,
+  type DistributeKind,
+} from "./editor/geometryOps";
 import {
   normalizeBusinessData,
   normalizeDataBindingItem,
@@ -180,6 +185,23 @@ export const useEditorStore = defineStore("editor", {
       if (selectedNodes.length < 2) return;
 
       const patches = buildAlignPatches({ nodes: selectedNodes, kind: params.kind });
+      if (patches.length === 0) return;
+
+      this.patchNodesVisual(patches);
+    },
+    distributeSelectedNodes(params: { kind: DistributeKind }): void {
+      if (this.selectedNodeIds.length < 3) return;
+
+      const selectedIds = new Set(this.selectedNodeIds);
+      const selectedItems = this.nodes
+        .map((node, sortIndex) => ({ node, sortIndex }))
+        .filter((item) => selectedIds.has(item.node.id));
+      if (selectedItems.length < 3) return;
+
+      const patches = buildDistributePatches({
+        items: selectedItems,
+        kind: params.kind,
+      });
       if (patches.length === 0) return;
 
       this.patchNodesVisual(patches);

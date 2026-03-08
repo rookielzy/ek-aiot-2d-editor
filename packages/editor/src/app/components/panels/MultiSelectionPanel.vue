@@ -2,15 +2,21 @@
 import { computed } from "vue";
 
 import { useEditorStore } from "../../../stores/editor.store";
-import type { AlignKind } from "../../../stores/editor/geometryOps";
+import type { AlignKind, DistributeKind } from "../../../stores/editor/geometryOps";
 
 const store = useEditorStore();
 
 const canAlign = computed(() => store.selectedNodeIds.length >= 2);
+const canDistribute = computed(() => store.selectedNodeIds.length >= 3);
 
 function align(kind: AlignKind): void {
   if (!canAlign.value) return;
   store.alignSelectedNodes({ kind });
+}
+
+function distribute(kind: DistributeKind): void {
+  if (!canDistribute.value) return;
+  store.distributeSelectedNodes({ kind });
 }
 </script>
 
@@ -71,5 +77,27 @@ function align(kind: AlignKind): void {
     </button>
   </div>
 
+  <div class="pt-2 text-xs font-semibold text-slate-700">分布</div>
+
+  <div class="grid grid-cols-2 gap-2">
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!canDistribute"
+      @click="distribute('hspace')"
+    >
+      水平间距
+    </button>
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!canDistribute"
+      @click="distribute('vspace')"
+    >
+      垂直间距
+    </button>
+  </div>
+
+  <div class="pt-2 text-[11px] text-slate-500">至少 3 个图元；按未旋转框等间距分布</div>
   <div class="pt-2 text-[11px] text-slate-500">旋转节点按未旋转框对齐</div>
 </template>
