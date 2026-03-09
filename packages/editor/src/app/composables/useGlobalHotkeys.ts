@@ -24,6 +24,14 @@ export function useGlobalHotkeys(): void {
       return;
     }
 
+    const plainHotkey = !event.metaKey && !event.ctrlKey && !event.altKey;
+    if (plainHotkey && key === "h") {
+      if (store.selectedNodeIds.length < 2) return;
+      if (event.cancelable) event.preventDefault();
+      store.setSelectedNodesVisible(event.shiftKey);
+      return;
+    }
+
     const modifierPressed = event.metaKey || event.ctrlKey;
 
     if (modifierPressed && key === "c") {

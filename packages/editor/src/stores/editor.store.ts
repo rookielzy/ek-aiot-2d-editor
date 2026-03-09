@@ -246,6 +246,20 @@ export const useEditorStore = defineStore("editor", {
 
       this.patchNodesVisual(patches);
     },
+    setSelectedNodesVisible(visible: boolean): void {
+      if (this.selectedNodeIds.length < 2) return;
+
+      const selectedIds = new Set(this.selectedNodeIds);
+      const patches = this.nodes
+        .filter((node) => selectedIds.has(node.id) && node.visual.visible !== visible)
+        .map((node) => ({
+          id: node.id,
+          patch: { visible },
+        }));
+
+      if (patches.length === 0) return;
+      this.patchNodesVisual(patches);
+    },
     applyLayerPatches(patches: LayerPatch[]): void {
       if (patches.length === 0) return;
 

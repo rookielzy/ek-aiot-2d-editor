@@ -9,6 +9,17 @@ const store = useEditorStore();
 const canAlign = computed(() => store.selectedNodeIds.length >= 2);
 const canDistribute = computed(() => store.selectedNodeIds.length >= 3);
 const canMatchSize = computed(() => store.selectedNodeIds.length >= 2);
+const selectedNodes = computed(() => {
+  const selectedIds = new Set(store.selectedNodeIds);
+  return store.nodes.filter((node) => selectedIds.has(node.id));
+});
+const canBatchVisibility = computed(() => selectedNodes.value.length >= 2);
+const allSelectedVisible = computed(
+  () => canBatchVisibility.value && selectedNodes.value.every((node) => node.visual.visible),
+);
+const allSelectedHidden = computed(
+  () => canBatchVisibility.value && selectedNodes.value.every((node) => !node.visual.visible),
+);
 
 function align(kind: AlignKind): void {
   if (!canAlign.value) return;
@@ -39,6 +50,16 @@ function bringForward(): void {
 
 function bringToFront(): void {
   store.bringSelectedToFront();
+}
+
+function showSelected(): void {
+  if (!canBatchVisibility.value) return;
+  store.setSelectedNodesVisible(true);
+}
+
+function hideSelected(): void {
+  if (!canBatchVisibility.value) return;
+  store.setSelectedNodesVisible(false);
 }
 </script>
 
@@ -182,6 +203,27 @@ function bringToFront(): void {
     </button>
   </div>
 
+  <div class="pt-2 text-xs font-semibold text-slate-700">可见性</div>
+
+  <div class="grid grid-cols-2 gap-2">
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!canBatchVisibility || allSelectedVisible"
+      @click="showSelected"
+    >
+      显示
+    </button>
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!canBatchVisibility || allSelectedHidden"
+      @click="hideSelected"
+    >
+      隐藏
+    </button>
+  </div>
+
   <div class="pt-2 text-[11px] text-slate-500">至少 3 个图元；按未旋转框等间距分布</div>
   <div class="pt-2 text-[11px] text-slate-500">至少 2 个图元；等宽/等高取集合最大尺寸</div>
   <div class="pt-2 text-[11px] text-slate-500">
@@ -193,5 +235,8 @@ function bringToFront(): void {
   </div>
   <div class="pt-2 text-[11px] text-slate-500">
     上移/下移：按相邻交换移动一步；连续选中块整体移动一步
+  </div>
+  <div class="pt-2 text-[11px] text-slate-500">
+    批量显隐：隐藏后保留选中，可用“显示”或 Shift+H 恢复
   </div>
 </template>
