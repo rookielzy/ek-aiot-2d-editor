@@ -12,7 +12,11 @@ import {
   type NodeInstance,
 } from "../types/schema";
 import { isTextNodeType } from "../utils/nodeTypes";
-import { MIN_NODE_SIZE } from "../utils/render";
+import {
+  fallbackRenderTypeForNodeType,
+  MIN_NODE_SIZE,
+  shouldKeepRatioForRenderType,
+} from "../utils/render";
 
 import { cloneCanvasConfig, cloneNodeInstance } from "./editor/clone";
 import { clampFloat, clampInt } from "./editor/clamp";
@@ -34,8 +38,10 @@ import {
 import {
   buildAlignPatches,
   buildDistributePatches,
+  buildMatchSizePatches,
   type AlignKind,
   type DistributeKind,
+  type MatchSizeKind,
 } from "./editor/geometryOps";
 import {
   normalizeBusinessData,
@@ -199,6 +205,33 @@ export const useEditorStore = defineStore("editor", {
       if (selectedItems.length < 3) return;
 
       const patches = buildDistributePatches({
+        items: selectedItems,
+        kind: params.kind,
+      });
+      if (patches.length === 0) return;
+
+      this.patchNodesVisual(patches);
+    },
+    matchSelectedSizes(params: { kind: MatchSizeKind }): void {
+      if (this.selectedNodeIds.length < 2) return;
+
+      const selectedIds = new Set(this.selectedNodeIds);
+      const selectedItems = this.nodes
+        .filter((node) => selectedIds.has(node.id))
+        .map((node) => {
+          const material = this.materials.find((item) => item.type === node.type);
+          const renderType = material
+            ? material.defaultVisual.renderType
+            : fallbackRenderTypeForNodeType(node.type);
+
+          return {
+            node,
+            keepRatio: shouldKeepRatioForRenderType(renderType),
+          };
+        });
+      if (selectedItems.length < 2) return;
+
+      const patches = buildMatchSizePatches({
         items: selectedItems,
         kind: params.kind,
       });

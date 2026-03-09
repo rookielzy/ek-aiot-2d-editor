@@ -2,12 +2,13 @@
 import { computed } from "vue";
 
 import { useEditorStore } from "../../../stores/editor.store";
-import type { AlignKind, DistributeKind } from "../../../stores/editor/geometryOps";
+import type { AlignKind, DistributeKind, MatchSizeKind } from "../../../stores/editor/geometryOps";
 
 const store = useEditorStore();
 
 const canAlign = computed(() => store.selectedNodeIds.length >= 2);
 const canDistribute = computed(() => store.selectedNodeIds.length >= 3);
+const canMatchSize = computed(() => store.selectedNodeIds.length >= 2);
 
 function align(kind: AlignKind): void {
   if (!canAlign.value) return;
@@ -17,6 +18,11 @@ function align(kind: AlignKind): void {
 function distribute(kind: DistributeKind): void {
   if (!canDistribute.value) return;
   store.distributeSelectedNodes({ kind });
+}
+
+function matchSize(kind: MatchSizeKind): void {
+  if (!canMatchSize.value) return;
+  store.matchSelectedSizes({ kind });
 }
 </script>
 
@@ -98,6 +104,39 @@ function distribute(kind: DistributeKind): void {
     </button>
   </div>
 
+  <div class="pt-2 text-xs font-semibold text-slate-700">尺寸</div>
+
+  <div class="grid grid-cols-3 gap-2">
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!canMatchSize"
+      @click="matchSize('width')"
+    >
+      等宽
+    </button>
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!canMatchSize"
+      @click="matchSize('height')"
+    >
+      等高
+    </button>
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!canMatchSize"
+      @click="matchSize('both')"
+    >
+      等宽高
+    </button>
+  </div>
+
   <div class="pt-2 text-[11px] text-slate-500">至少 3 个图元；按未旋转框等间距分布</div>
+  <div class="pt-2 text-[11px] text-slate-500">至少 2 个图元；等宽/等高取集合最大尺寸</div>
+  <div class="pt-2 text-[11px] text-slate-500">
+    图片/多边形等图元：等宽/等高保持比例；等宽高直接匹配尺寸
+  </div>
   <div class="pt-2 text-[11px] text-slate-500">旋转节点按未旋转框对齐</div>
 </template>

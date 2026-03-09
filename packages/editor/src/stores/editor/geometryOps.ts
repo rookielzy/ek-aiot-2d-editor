@@ -2,9 +2,11 @@ import type { NodeInstance } from "../../types/schema";
 
 export type AlignKind = "left" | "right" | "top" | "bottom" | "hcenter" | "vcenter";
 export type DistributeKind = "hspace" | "vspace";
+export type MatchSizeKind = "width" | "height" | "both";
 
 type GeometryPatch = { id: string; patch: Partial<NodeInstance["visual"]> };
 type IndexedNode = { node: NodeInstance; sortIndex: number };
+type MatchSizeItem = { node: NodeInstance; keepRatio: boolean };
 
 function isFinitePositive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
@@ -26,7 +28,13 @@ function getAlignableNodes(nodes: NodeInstance[]): NodeInstance[] {
   return nodes.filter((node) => isGeometryNodeValid(node));
 }
 
-function getDistributableItems(items: Array<{ node: NodeInstance; sortIndex: number }>): IndexedNode[] {
+function getDistributableItems(
+  items: Array<{ node: NodeInstance; sortIndex: number }>,
+): IndexedNode[] {
+  return items.filter((item) => isGeometryNodeValid(item.node));
+}
+
+function getMatchableItems(items: MatchSizeItem[]): MatchSizeItem[] {
   return items.filter((item) => isGeometryNodeValid(item.node));
 }
 
@@ -133,6 +141,113 @@ function buildVerticalDistributePatches(items: IndexedNode[]): GeometryPatch[] {
   return patches;
 }
 
+function resolveTargetSizes(items: MatchSizeItem[]): {
+  targetWidth: number;
+  targetHeight: number;
+} {
+  const first = items[0];
+  if (!first) throw new Error("resolveTargetSizes requires at least 1 item");
+
+  let targetWidth = first.node.visual.width;
+  let targetHeight = first.node.visual.height;
+
+  for (const item of items.slice(1)) {
+    targetWidth = Math.max(targetWidth, item.node.visual.width);
+    targetHeight = Math.max(targetHeight, item.node.visual.height);
+  }
+
+  return { targetWidth, targetHeight };
+}
+
+function resolveAspectRatio(node: NodeInstance): number {
+  const width = node.visual.width;
+  const height = node.visual.height;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return 1;
+  }
+
+  const ratio = height / width;
+  if (!Number.isFinite(ratio) || ratio <= 0) return 1;
+  return ratio;
+}
+
+function buildMatchWidthPatches(items: MatchSizeItem[], targetWidth: number): GeometryPatch[] {
+  const patches: GeometryPatch[] = [];
+
+  for (const item of items) {
+    const patch: Partial<NodeInstance["visual"]> = {};
+
+    if (item.node.visual.width !== targetWidth) {
+      patch.width = targetWidth;
+    }
+
+    if (item.keepRatio) {
+      const nextHeight = targetWidth * resolveAspectRatio(item.node);
+      if (item.node.visual.height !== nextHeight) {
+        patch.height = nextHeight;
+      }
+    }
+
+    if (patch.width !== undefined || patch.height !== undefined) {
+      patches.push({ id: item.node.id, patch });
+    }
+  }
+
+  return patches;
+}
+
+function buildMatchHeightPatches(items: MatchSizeItem[], targetHeight: number): GeometryPatch[] {
+  const patches: GeometryPatch[] = [];
+
+  for (const item of items) {
+    const patch: Partial<NodeInstance["visual"]> = {};
+
+    if (item.node.visual.height !== targetHeight) {
+      patch.height = targetHeight;
+    }
+
+    if (item.keepRatio) {
+      const ratio = resolveAspectRatio(item.node);
+      const nextWidth = targetHeight / ratio;
+      if (item.node.visual.width !== nextWidth) {
+        patch.width = nextWidth;
+      }
+    }
+
+    if (patch.width !== undefined || patch.height !== undefined) {
+      patches.push({ id: item.node.id, patch });
+    }
+  }
+
+  return patches;
+}
+
+function buildMatchBothPatches(
+  items: MatchSizeItem[],
+  targetWidth: number,
+  targetHeight: number,
+): GeometryPatch[] {
+  const patches: GeometryPatch[] = [];
+
+  for (const item of items) {
+    const patch: Partial<NodeInstance["visual"]> = {};
+
+    if (item.node.visual.width !== targetWidth) {
+      patch.width = targetWidth;
+    }
+
+    if (item.node.visual.height !== targetHeight) {
+      patch.height = targetHeight;
+    }
+
+    if (patch.width !== undefined || patch.height !== undefined) {
+      patches.push({ id: item.node.id, patch });
+    }
+  }
+
+  return patches;
+}
+
 export function buildAlignPatches(params: {
   nodes: NodeInstance[];
   kind: AlignKind;
@@ -188,11 +303,29 @@ export function buildDistributePatches(params: {
   const items = getDistributableItems(params.items);
   if (items.length < 3) return [];
 
-  const sorted = [...items].sort(
-    params.kind === "hspace" ? compareHorizontal : compareVertical,
-  );
+  const sorted = [...items].sort(params.kind === "hspace" ? compareHorizontal : compareVertical);
 
   return params.kind === "hspace"
     ? buildHorizontalDistributePatches(sorted)
     : buildVerticalDistributePatches(sorted);
+}
+
+export function buildMatchSizePatches(params: {
+  items: Array<{ node: NodeInstance; keepRatio: boolean }>;
+  kind: MatchSizeKind;
+}): GeometryPatch[] {
+  const items = getMatchableItems(params.items);
+  if (items.length < 2) return [];
+
+  const { targetWidth, targetHeight } = resolveTargetSizes(items);
+
+  if (params.kind === "width") {
+    return buildMatchWidthPatches(items, targetWidth);
+  }
+
+  if (params.kind === "height") {
+    return buildMatchHeightPatches(items, targetHeight);
+  }
+
+  return buildMatchBothPatches(items, targetWidth, targetHeight);
 }
