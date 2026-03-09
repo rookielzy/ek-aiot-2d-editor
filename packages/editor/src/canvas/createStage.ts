@@ -285,6 +285,11 @@ export function createStage(
       return;
     }
 
+    if (!model.visual.visible) {
+      detachTransformer();
+      return;
+    }
+
     const renderType = resolveRenderTypeForNodeType(model.type);
     transformer.keepRatio(shouldKeepRatioForRenderType(renderType));
     transformer.nodes([render.group]);

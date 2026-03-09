@@ -51,6 +51,11 @@ function onBorderEnabledChange(event: Event): void {
   patchVisual({ strokeWidth: enabled ? DEFAULT_BORDER_WIDTH : 0 });
 }
 
+function onVisibleChange(event: Event): void {
+  const visible = (event.target as HTMLInputElement).checked;
+  patchVisual({ visible });
+}
+
 function onOpacityInput(event: Event): void {
   const opacity = Number((event.target as HTMLInputElement).value);
   patchVisual({ opacity });
@@ -86,6 +91,11 @@ function onOpacityInput(event: Event): void {
       />
     </label>
   </div>
+
+  <label class="flex items-center justify-between rounded border p-2">
+    <div class="text-slate-600">显示</div>
+    <input type="checkbox" :checked="node.visual.visible" @change="onVisibleChange" />
+  </label>
 
   <label class="block">
     <div class="text-slate-600">透明度</div>

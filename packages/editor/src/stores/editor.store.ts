@@ -549,6 +549,11 @@ export const useEditorStore = defineStore("editor", {
           }
         }
 
+        if (typeof patch.visible === "boolean" && patch.visible !== nextVisual.visible) {
+          nextVisual.visible = patch.visible;
+          visualChanged = true;
+        }
+
         if (
           typeof patch.fill === "string" &&
           patch.fill.length > 0 &&
