@@ -43,6 +43,7 @@ import {
   type DistributeKind,
   type MatchSizeKind,
 } from "./editor/geometryOps";
+import { buildLayerReorderPatches, type LayerReorderKind } from "./editor/layerOps";
 import {
   normalizeBusinessData,
   normalizeDataBindingItem,
@@ -238,6 +239,43 @@ export const useEditorStore = defineStore("editor", {
       if (patches.length === 0) return;
 
       this.patchNodesVisual(patches);
+    },
+    applyLayerReorder(kind: LayerReorderKind): void {
+      if (this.selectedNodeIds.length === 0) return;
+
+      const patches = buildLayerReorderPatches({
+        nodes: this.nodes,
+        selectedNodeIds: this.selectedNodeIds,
+        kind,
+      });
+      if (patches.length === 0) return;
+
+      const nextZIndexById = new Map<string, number>();
+      for (const patch of patches) nextZIndexById.set(patch.id, patch.zIndex);
+
+      let changed = false;
+      const nextNodes = this.nodes.map((node) => {
+        const nextZIndex = nextZIndexById.get(node.id);
+        if (nextZIndex === undefined || node.visual.zIndex === nextZIndex) return node;
+        changed = true;
+        return {
+          ...node,
+          visual: {
+            ...node.visual,
+            zIndex: nextZIndex,
+          },
+        };
+      });
+
+      if (!changed) return;
+      this.captureHistoryCheckpoint({ mergeKey: null });
+      this.nodes = nextNodes;
+    },
+    bringSelectedToFront(): void {
+      this.applyLayerReorder("front");
+    },
+    sendSelectedToBack(): void {
+      this.applyLayerReorder("back");
     },
     copySelectedNodes(): void {
       if (this.selectedNodeIds.length === 0) return;

@@ -16,6 +16,14 @@ function patchVisual(patch: Partial<NodeInstance["visual"]>): void {
   store.patchNodesVisual([{ id: props.node.id, patch }]);
 }
 
+function sendToBack(): void {
+  store.sendSelectedToBack();
+}
+
+function bringToFront(): void {
+  store.bringSelectedToFront();
+}
+
 const nodeRef = computed(() => props.node);
 const renderTypeRef = computed(() => props.renderType);
 
@@ -96,4 +104,25 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
       @keydown="onKeydown('rotation', $event)"
     />
   </label>
+
+  <div class="pt-2 text-xs font-semibold text-slate-700">图层</div>
+
+  <div class="grid grid-cols-2 gap-2">
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      @click="sendToBack"
+    >
+      置底
+    </button>
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      @click="bringToFront"
+    >
+      置顶
+    </button>
+  </div>
+
+  <div class="pt-2 text-[11px] text-slate-500">按当前渲染顺序处理层级</div>
 </template>

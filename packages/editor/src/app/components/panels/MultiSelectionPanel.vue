@@ -24,6 +24,14 @@ function matchSize(kind: MatchSizeKind): void {
   if (!canMatchSize.value) return;
   store.matchSelectedSizes({ kind });
 }
+
+function sendToBack(): void {
+  store.sendSelectedToBack();
+}
+
+function bringToFront(): void {
+  store.bringSelectedToFront();
+}
 </script>
 
 <template>
@@ -133,10 +141,30 @@ function matchSize(kind: MatchSizeKind): void {
     </button>
   </div>
 
+  <div class="pt-2 text-xs font-semibold text-slate-700">图层</div>
+
+  <div class="grid grid-cols-2 gap-2">
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      @click="sendToBack"
+    >
+      置底
+    </button>
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      @click="bringToFront"
+    >
+      置顶
+    </button>
+  </div>
+
   <div class="pt-2 text-[11px] text-slate-500">至少 3 个图元；按未旋转框等间距分布</div>
   <div class="pt-2 text-[11px] text-slate-500">至少 2 个图元；等宽/等高取集合最大尺寸</div>
   <div class="pt-2 text-[11px] text-slate-500">
     图片/多边形等图元：等宽/等高保持比例；等宽高直接匹配尺寸
   </div>
   <div class="pt-2 text-[11px] text-slate-500">旋转节点按未旋转框对齐</div>
+  <div class="pt-2 text-[11px] text-slate-500">多选图层：按当前渲染顺序保留选中集合内部顺序</div>
 </template>
