@@ -6,8 +6,13 @@ import { parseEditorDocumentJson } from "../../utils/editorDocumentCodec";
 import { downloadBlob, downloadJson } from "../utils/download";
 import { buildExportFilename, buildPngFilename } from "../utils/filename";
 
+const ZOOM_STEP_MULTIPLIER = 1.05;
+
 const props = defineProps<{
   getPngBlob: (pixelRatio: number) => Promise<Blob>;
+  zoomBy: (multiplier: number) => void;
+  resetView: () => void;
+  fitToWorld: () => void;
 }>();
 
 const store = useEditorStore();
@@ -102,6 +107,14 @@ async function onExportPng(): Promise<void> {
 function onAddDemoNode(): void {
   store.addDemoNode();
 }
+
+function onZoomIn(): void {
+  props.zoomBy(ZOOM_STEP_MULTIPLIER);
+}
+
+function onZoomOut(): void {
+  props.zoomBy(1 / ZOOM_STEP_MULTIPLIER);
+}
 </script>
 
 <template>
@@ -160,6 +173,38 @@ function onAddDemoNode(): void {
         @click="store.deleteSelectedNodes()"
       >
         删除
+      </button>
+      <button
+        type="button"
+        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
+        title="放大"
+        @click="onZoomIn"
+      >
+        放大
+      </button>
+      <button
+        type="button"
+        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
+        title="缩小"
+        @click="onZoomOut"
+      >
+        缩小
+      </button>
+      <button
+        type="button"
+        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
+        title="重置视角"
+        @click="props.resetView()"
+      >
+        重置视角
+      </button>
+      <button
+        type="button"
+        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
+        title="适配画布"
+        @click="props.fitToWorld()"
+      >
+        适配画布
       </button>
       <button
         type="button"

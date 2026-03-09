@@ -46,6 +46,9 @@ export interface StageHandle {
   setNodes: (nodes: NodeInstance[]) => void;
   setSelection: (selectedNodeIds: string[]) => void;
   clientToWorldPoint: (client: { x: number; y: number }) => { x: number; y: number } | null;
+  zoomBy: (multiplier: number) => void;
+  resetView: () => void;
+  fitToWorld: () => void;
   exportPng: (options: ExportPngOptions) => Promise<Blob>;
   destroy: () => void;
 }
@@ -398,16 +401,95 @@ export function createStage(
     return worldPoint;
   }
 
-  function clampWorldGroupPosition(): void {
-    const scale = worldGroup.scaleX();
-    const next = clampWorldPosition({
+  function resolveViewTransform(params: {
+    scale: number;
+    position: { x: number; y: number };
+  }): { scale: number; position: { x: number; y: number } } | null {
+    if (!Number.isFinite(params.scale) || params.scale <= 0) return null;
+    if (!Number.isFinite(params.position.x) || !Number.isFinite(params.position.y)) return null;
+
+    const nextScale = clampZoomScale(params.scale);
+    const nextPosition = clampWorldPosition({
       viewport: stageSize,
       world: worldSize,
-      scale,
-      position: worldGroup.position(),
+      scale: nextScale,
+      position: params.position,
     });
 
-    worldGroup.position(next);
+    return { scale: nextScale, position: nextPosition };
+  }
+
+  function applyViewTransform(params: { scale: number; position: { x: number; y: number } }): void {
+    const next = resolveViewTransform(params);
+    if (!next) return;
+
+    worldGroup.scale({ x: next.scale, y: next.scale });
+    worldGroup.position(next.position);
+    worldLayer.batchDraw();
+  }
+
+  function zoomAroundViewportPoint(params: {
+    anchor: { x: number; y: number };
+    multiplier: number;
+  }): void {
+    const { anchor, multiplier } = params;
+    if (!Number.isFinite(multiplier) || multiplier <= 0) return;
+    if (!Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return;
+
+    const oldScale = worldGroup.scaleX();
+    if (!Number.isFinite(oldScale) || oldScale <= 0) return;
+
+    const nextScale = clampZoomScale(oldScale * multiplier);
+    if (nextScale === oldScale) return;
+
+    const worldPoint = {
+      x: (anchor.x - worldGroup.x()) / oldScale,
+      y: (anchor.y - worldGroup.y()) / oldScale,
+    };
+
+    const rawNextPos = {
+      x: anchor.x - worldPoint.x * nextScale,
+      y: anchor.y - worldPoint.y * nextScale,
+    };
+
+    applyViewTransform({ scale: nextScale, position: rawNextPos });
+  }
+
+  function clampWorldGroupPosition(): void {
+    const next = resolveViewTransform({
+      scale: worldGroup.scaleX(),
+      position: worldGroup.position(),
+    });
+    if (!next) return;
+
+    worldGroup.scale({ x: next.scale, y: next.scale });
+    worldGroup.position(next.position);
+  }
+
+  function zoomBy(multiplier: number): void {
+    zoomAroundViewportPoint({
+      anchor: { x: stageSize.width / 2, y: stageSize.height / 2 },
+      multiplier,
+    });
+  }
+
+  function resetView(): void {
+    applyViewTransform({
+      scale: 1,
+      position: { x: 0, y: 0 },
+    });
+  }
+
+  function fitToWorld(): void {
+    if (worldSize.width <= 0 || worldSize.height <= 0) return;
+
+    const targetScale = Math.min(stageSize.width / worldSize.width, stageSize.height / worldSize.height);
+    if (!Number.isFinite(targetScale) || targetScale <= 0) return;
+
+    applyViewTransform({
+      scale: targetScale,
+      position: { x: 0, y: 0 },
+    });
   }
 
   function stopPanning(): void {
@@ -783,31 +865,10 @@ export function createStage(
     const pointer = stage.getPointerPosition();
     if (!pointer) return;
 
-    const oldScale = worldGroup.scaleX();
-    const scaleMultiplier = event.deltaY < 0 ? ZOOM_SCALE_BY : 1 / ZOOM_SCALE_BY;
-    const nextScale = clampZoomScale(oldScale * scaleMultiplier);
-    if (nextScale === oldScale) return;
-
-    const mousePointTo = {
-      x: (pointer.x - worldGroup.x()) / oldScale,
-      y: (pointer.y - worldGroup.y()) / oldScale,
-    };
-
-    const rawNextPos = {
-      x: pointer.x - mousePointTo.x * nextScale,
-      y: pointer.y - mousePointTo.y * nextScale,
-    };
-
-    const nextPos = clampWorldPosition({
-      viewport: stageSize,
-      world: worldSize,
-      scale: nextScale,
-      position: rawNextPos,
+    zoomAroundViewportPoint({
+      anchor: pointer,
+      multiplier: event.deltaY < 0 ? ZOOM_SCALE_BY : 1 / ZOOM_SCALE_BY,
     });
-
-    worldGroup.scale({ x: nextScale, y: nextScale });
-    worldGroup.position(nextPos);
-    worldLayer.batchDraw();
   }
 
   content.addEventListener("mouseenter", onMouseEnter);
@@ -881,6 +942,9 @@ export function createStage(
     setNodes,
     setSelection,
     clientToWorldPoint,
+    zoomBy,
+    resetView,
+    fitToWorld,
     exportPng: pngExporter.exportPng,
     destroy: () => {
       stageDestroyed = true;

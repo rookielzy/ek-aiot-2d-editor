@@ -21,12 +21,29 @@ async function getPngBlob(pixelRatio: number): Promise<Blob> {
   return await handle.exportPng({ pixelRatio });
 }
 
+function zoomBy(multiplier: number): void {
+  stageHandle.value?.zoomBy(multiplier);
+}
+
+function resetView(): void {
+  stageHandle.value?.resetView();
+}
+
+function fitToWorld(): void {
+  stageHandle.value?.fitToWorld();
+}
+
 useGlobalHotkeys();
 </script>
 
 <template>
   <div class="flex h-full w-full flex-col">
-    <EditorToolbar :get-png-blob="getPngBlob" />
+    <EditorToolbar
+      :get-png-blob="getPngBlob"
+      :zoom-by="zoomBy"
+      :reset-view="resetView"
+      :fit-to-world="fitToWorld"
+    />
 
     <div class="flex min-h-0 flex-1 overflow-hidden bg-slate-50">
       <MaterialPanel />
