@@ -20,6 +20,14 @@ function sendToBack(): void {
   store.sendSelectedToBack();
 }
 
+function sendBackward(): void {
+  store.sendSelectedBackward();
+}
+
+function bringForward(): void {
+  store.bringSelectedForward();
+}
+
 function bringToFront(): void {
   store.bringSelectedToFront();
 }
@@ -118,11 +126,26 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
     <button
       type="button"
       class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      @click="sendBackward"
+    >
+      下移
+    </button>
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      @click="bringForward"
+    >
+      上移
+    </button>
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
       @click="bringToFront"
     >
       置顶
     </button>
   </div>
 
-  <div class="pt-2 text-[11px] text-slate-500">按当前渲染顺序处理层级</div>
+  <div class="pt-2 text-[11px] text-slate-500">置顶/置底按当前渲染顺序处理层级</div>
+  <div class="pt-2 text-[11px] text-slate-500">上移/下移：按当前渲染顺序相邻交换</div>
 </template>

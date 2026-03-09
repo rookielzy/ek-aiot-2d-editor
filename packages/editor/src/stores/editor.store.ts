@@ -43,7 +43,13 @@ import {
   type DistributeKind,
   type MatchSizeKind,
 } from "./editor/geometryOps";
-import { buildLayerReorderPatches, type LayerReorderKind } from "./editor/layerOps";
+import {
+  buildLayerReorderPatches,
+  buildLayerStepMovePatches,
+  type LayerPatch,
+  type LayerReorderKind,
+  type LayerStepMoveKind,
+} from "./editor/layerOps";
 import {
   normalizeBusinessData,
   normalizeDataBindingItem,
@@ -240,14 +246,7 @@ export const useEditorStore = defineStore("editor", {
 
       this.patchNodesVisual(patches);
     },
-    applyLayerReorder(kind: LayerReorderKind): void {
-      if (this.selectedNodeIds.length === 0) return;
-
-      const patches = buildLayerReorderPatches({
-        nodes: this.nodes,
-        selectedNodeIds: this.selectedNodeIds,
-        kind,
-      });
+    applyLayerPatches(patches: LayerPatch[]): void {
       if (patches.length === 0) return;
 
       const nextZIndexById = new Map<string, number>();
@@ -271,11 +270,37 @@ export const useEditorStore = defineStore("editor", {
       this.captureHistoryCheckpoint({ mergeKey: null });
       this.nodes = nextNodes;
     },
+    applyLayerReorder(kind: LayerReorderKind): void {
+      if (this.selectedNodeIds.length === 0) return;
+
+      const patches = buildLayerReorderPatches({
+        nodes: this.nodes,
+        selectedNodeIds: this.selectedNodeIds,
+        kind,
+      });
+      this.applyLayerPatches(patches);
+    },
+    applyLayerStepMove(kind: LayerStepMoveKind): void {
+      if (this.selectedNodeIds.length === 0) return;
+
+      const patches = buildLayerStepMovePatches({
+        nodes: this.nodes,
+        selectedNodeIds: this.selectedNodeIds,
+        kind,
+      });
+      this.applyLayerPatches(patches);
+    },
     bringSelectedToFront(): void {
       this.applyLayerReorder("front");
     },
     sendSelectedToBack(): void {
       this.applyLayerReorder("back");
+    },
+    bringSelectedForward(): void {
+      this.applyLayerStepMove("forward");
+    },
+    sendSelectedBackward(): void {
+      this.applyLayerStepMove("backward");
     },
     copySelectedNodes(): void {
       if (this.selectedNodeIds.length === 0) return;

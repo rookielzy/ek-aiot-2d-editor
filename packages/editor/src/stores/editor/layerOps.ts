@@ -1,6 +1,7 @@
 import type { NodeInstance } from "../../types/schema";
 
 export type LayerReorderKind = "front" | "back";
+export type LayerStepMoveKind = "forward" | "backward";
 
 export interface LayerOrderedItem {
   id: string;
@@ -33,6 +34,41 @@ function buildNextOrderedIds(params: {
 
   if (params.kind === "front") return [...unselected, ...selected];
   return [...selected, ...unselected];
+}
+
+function buildStepMovedOrderedIds(params: {
+  orderedItems: LayerOrderedItem[];
+  selectedIdSet: Set<string>;
+  kind: LayerStepMoveKind;
+}): string[] {
+  const orderedIds = params.orderedItems.map((item) => item.id);
+  if (orderedIds.length < 2) return orderedIds;
+
+  if (params.kind === "forward") {
+    for (let index = orderedIds.length - 2; index >= 0; index -= 1) {
+      const currentId = orderedIds[index];
+      const nextId = orderedIds[index + 1];
+      if (!currentId || !nextId) continue;
+      if (!params.selectedIdSet.has(currentId)) continue;
+      if (params.selectedIdSet.has(nextId)) continue;
+      orderedIds[index] = nextId;
+      orderedIds[index + 1] = currentId;
+    }
+
+    return orderedIds;
+  }
+
+  for (let index = 1; index < orderedIds.length; index += 1) {
+    const previousId = orderedIds[index - 1];
+    const currentId = orderedIds[index];
+    if (!previousId || !currentId) continue;
+    if (!params.selectedIdSet.has(currentId)) continue;
+    if (params.selectedIdSet.has(previousId)) continue;
+    orderedIds[index - 1] = currentId;
+    orderedIds[index] = previousId;
+  }
+
+  return orderedIds;
 }
 
 function buildNormalizedLayerPatches(params: {
@@ -72,11 +108,10 @@ export function getLayerOrderedItems(nodes: NodeInstance[]): LayerOrderedItem[] 
     });
 }
 
-export function buildLayerReorderPatches(params: {
+function resolveEffectiveSelectedIds(params: {
   nodes: NodeInstance[];
   selectedNodeIds: string[];
-  kind: LayerReorderKind;
-}): LayerPatch[] {
+}): string[] {
   if (params.nodes.length === 0) return [];
   if (params.selectedNodeIds.length === 0) return [];
 
@@ -92,10 +127,46 @@ export function buildLayerReorderPatches(params: {
     selectedIds.push(id);
   }
 
+  return selectedIds;
+}
+
+export function buildLayerReorderPatches(params: {
+  nodes: NodeInstance[];
+  selectedNodeIds: string[];
+  kind: LayerReorderKind;
+}): LayerPatch[] {
+  if (params.nodes.length === 0) return [];
+  if (params.selectedNodeIds.length === 0) return [];
+
+  const selectedIds = resolveEffectiveSelectedIds(params);
   if (selectedIds.length === 0) return [];
 
   const orderedItems = getLayerOrderedItems(params.nodes);
   const orderedIds = buildNextOrderedIds({
+    orderedItems,
+    selectedIdSet: new Set(selectedIds),
+    kind: params.kind,
+  });
+
+  return buildNormalizedLayerPatches({
+    nodes: params.nodes,
+    orderedIds,
+  });
+}
+
+export function buildLayerStepMovePatches(params: {
+  nodes: NodeInstance[];
+  selectedNodeIds: string[];
+  kind: LayerStepMoveKind;
+}): LayerPatch[] {
+  if (params.nodes.length === 0) return [];
+  if (params.selectedNodeIds.length === 0) return [];
+
+  const selectedIds = resolveEffectiveSelectedIds(params);
+  if (selectedIds.length === 0) return [];
+
+  const orderedItems = getLayerOrderedItems(params.nodes);
+  const orderedIds = buildStepMovedOrderedIds({
     orderedItems,
     selectedIdSet: new Set(selectedIds),
     kind: params.kind,

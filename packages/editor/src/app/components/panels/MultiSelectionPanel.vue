@@ -29,6 +29,14 @@ function sendToBack(): void {
   store.sendSelectedToBack();
 }
 
+function sendBackward(): void {
+  store.sendSelectedBackward();
+}
+
+function bringForward(): void {
+  store.bringSelectedForward();
+}
+
 function bringToFront(): void {
   store.bringSelectedToFront();
 }
@@ -154,6 +162,20 @@ function bringToFront(): void {
     <button
       type="button"
       class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      @click="sendBackward"
+    >
+      下移
+    </button>
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      @click="bringForward"
+    >
+      上移
+    </button>
+    <button
+      type="button"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
       @click="bringToFront"
     >
       置顶
@@ -166,5 +188,10 @@ function bringToFront(): void {
     图片/多边形等图元：等宽/等高保持比例；等宽高直接匹配尺寸
   </div>
   <div class="pt-2 text-[11px] text-slate-500">旋转节点按未旋转框对齐</div>
-  <div class="pt-2 text-[11px] text-slate-500">多选图层：按当前渲染顺序保留选中集合内部顺序</div>
+  <div class="pt-2 text-[11px] text-slate-500">
+    多选图层：置顶/置底按当前渲染顺序保留选中集合内部顺序
+  </div>
+  <div class="pt-2 text-[11px] text-slate-500">
+    上移/下移：按相邻交换移动一步；连续选中块整体移动一步
+  </div>
 </template>
