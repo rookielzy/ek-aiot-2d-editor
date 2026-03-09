@@ -3,10 +3,36 @@ import { onBeforeUnmount, onMounted } from "vue";
 import { useEditorStore } from "../../stores/editor.store";
 import { isEditableTarget } from "../../utils/dom";
 
+const NUDGE_STEP = 2;
+const NUDGE_FINE_STEP = 0.5;
+const NUDGE_ACCELERATED_MULTIPLIER = 10;
+
 function hasTextSelection(): boolean {
   const selection = window.getSelection();
   if (!selection) return false;
   return selection.toString().trim().length > 0;
+}
+
+function resolveNudgeDistance(event: KeyboardEvent): number {
+  const base = event.altKey ? NUDGE_FINE_STEP : NUDGE_STEP;
+  return event.shiftKey ? base * NUDGE_ACCELERATED_MULTIPLIER : base;
+}
+
+function resolveNudgeDelta(event: KeyboardEvent): { dx: number; dy: number } | null {
+  const distance = resolveNudgeDistance(event);
+
+  switch (event.key.toLowerCase()) {
+    case "arrowup":
+      return { dx: 0, dy: -distance };
+    case "arrowdown":
+      return { dx: 0, dy: distance };
+    case "arrowleft":
+      return { dx: -distance, dy: 0 };
+    case "arrowright":
+      return { dx: distance, dy: 0 };
+    default:
+      return null;
+  }
 }
 
 export function useGlobalHotkeys(): void {
@@ -16,6 +42,14 @@ export function useGlobalHotkeys(): void {
     if (isEditableTarget(event.target)) return;
 
     const key = event.key.toLowerCase();
+
+    const nudgeDelta = !event.metaKey && !event.ctrlKey ? resolveNudgeDelta(event) : null;
+    if (nudgeDelta) {
+      if (event.cancelable) event.preventDefault();
+      if (store.selectedNodeIds.length === 0) return;
+      store.nudgeSelectedNodes(nudgeDelta);
+      return;
+    }
 
     if (key === "delete") {
       if (store.selectedNodeIds.length === 0) return;

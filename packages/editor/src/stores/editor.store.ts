@@ -260,6 +260,26 @@ export const useEditorStore = defineStore("editor", {
       if (patches.length === 0) return;
       this.patchNodesVisual(patches);
     },
+    nudgeSelectedNodes(params: { dx: number; dy: number }): void {
+      const { dx, dy } = params;
+      if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+      if (dx === 0 && dy === 0) return;
+      if (this.selectedNodeIds.length === 0) return;
+
+      const selectedIds = new Set(this.selectedNodeIds);
+      const patches = this.nodes
+        .filter((node) => selectedIds.has(node.id))
+        .map((node) => ({
+          id: node.id,
+          patch: {
+            x: node.visual.x + dx,
+            y: node.visual.y + dy,
+          },
+        }));
+
+      if (patches.length === 0) return;
+      this.patchNodesVisual(patches);
+    },
     applyLayerPatches(patches: LayerPatch[]): void {
       if (patches.length === 0) return;
 

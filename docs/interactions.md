@@ -74,6 +74,10 @@
 来源：`packages/editor/src/app/composables/useGlobalHotkeys.ts`
 
 - Delete：删除
+- ↑ / ↓ / ← / →：微移当前选中节点（2px）
+- Alt + ↑ / ↓ / ← / →：细粒度微移（0.5px）
+- Shift + ↑ / ↓ / ← / →：加速微移（20px）
+- Shift + Alt + ↑ / ↓ / ← / →：组合微移（5px）
 - H：多选隐藏
 - Shift + H：多选显示
 - Ctrl/⌘ + C：复制
@@ -86,4 +90,5 @@
 说明：
 
 - 当焦点在输入框/文本域/可编辑区域时，快捷键不会触发编辑器动作
+- 方向键微移支持单选与多选；`Ctrl/Meta + Arrow` 不触发编辑器微移
 - `H / Shift+H` 仅对多选生效；单选不触发批量显隐
