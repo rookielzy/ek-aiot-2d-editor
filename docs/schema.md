@@ -71,6 +71,11 @@
 
 用于挂载动态测点（文本随主节点联动）。
 
+说明：
+
+- 运行态真实值 `bindingValues` 不属于 `EditorDocument`
+- 它由宿主在 `display` 模式通过 `bindingKey = deviceId:propertyId` 注入
+
 ## 测点：`DataBindingItem`
 
 - `id`：UUID

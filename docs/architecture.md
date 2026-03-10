@@ -5,7 +5,7 @@
 - Store（Pinia）：唯一权威状态；只存可序列化 JSON
 - Canvas Engine（Konva）：只管渲染与交互临时态；通过 callback 回流 patch 到 store
 - `CanvasHost`：桥接层；watch store → 推送到 stage；stage → 回调 patch 给 store
-- `mode / layout / hotkeys`：宿主运行态配置；不进 store，不进 `EditorDocument`
+- `mode / layout / hotkeys / bindingValues`：宿主运行态输入；不进 store，不进 `EditorDocument`
 
 ## 分层与职责
 
@@ -27,9 +27,14 @@
 
 ```mermaid
 flowchart LR
+  Shell[EditorShell]
+  Runtime[宿主 bindingValues]
   UI[Vue UI 组件与表单] -->|actions| Store[Pinia: editor.store]
   Store -->|watch: canvas, nodes, selection| Host[CanvasHost]
   Host -->|setCanvasConfig, setNodes, setSelection| Stage[Konva StageHandle]
+  Runtime --> Shell
+  Shell --> Host
+  Host -->|setBindingValues| Stage
   Stage -->|callbacks: selection, nodesVisual, textPatch| Host
   Host -->|edit mode only| Store
   UI -->|import, export JSON| Store
@@ -40,10 +45,11 @@ flowchart LR
 
 - Store：唯一“权威状态”（JSON）
 - Stage：Konva 实例 + 手势状态 + 文本编辑 overlay（不可序列化）
+- `bindingValues`：宿主 runtime-only 输入；不进 store，不进 `EditorDocument`
 - 回流只用 patch（例如 `{id, {x,y,width,height,...}}`），不回传 Konva 实例
 - readonly 的 root-cause 修复点不在 store，而在 `CanvasHost/createStage` 的回流总闸
 
-## 模式层（`mode / layout / hotkeys`）
+## 模式层（`mode / layout / hotkeys / bindingValues`）
 
 ### `EditorShell`
 
@@ -52,18 +58,20 @@ flowchart LR
 - `mode="edit|preview|display"`
 - `layout="full|canvas-only"`
 - `hotkeys`
+- `bindingValues`
 
 职责：
 
 - 解析默认布局：`display` 未显式传 `layout` 时默认 `canvas-only`
 - 将 readonly 语义向 `Toolbar / MaterialPanel / RightSidebar / CanvasHost` 传递
+- 将 `bindingValues` 作为 runtime-only 输入透传到 `CanvasHost`
 - 保持默认 `<EditorShell />` 行为与旧版本一致（`edit + full + hotkeys=true`）
 
 ### 为什么不进 store
 
 原因：
 
-- 这是宿主运行态配置，不是文档内容
+- 这是宿主运行态输入，不是文档内容
 - 不能污染导出 JSON
 - 同一份 `EditorDocument` 可以在不同宿主场景下以不同 mode 打开
 
@@ -100,6 +108,7 @@ flowchart TB
   - group 的 `x/y/rotation/opacity/visible` 来自 `node.visual`
   - 主图元（rect/circle/polygon/text/image/svg）作为 group 子节点
   - 每个 `dataBindings` 生成一个 `Konva.Text`，用 `relativeVisual.x/y` 放在 group 内部坐标系
+- `display` 下，绑定文本按 `bindingValues[deviceId:propertyId]` 局部刷新，不重建整棵节点树
 - 关键收益：主节点移动/变换时，测点文本天然随动（相对坐标挂载）
 
 落点：
@@ -118,6 +127,7 @@ flowchart TB
 2. **Stage 视觉收口**
    - `preview`：允许展示 store 当前 selection，但不允许新的 selection 回流
    - `display`：向 stage 强制传空 selection，隐藏 selection UI
+   - `bindingValues`：直接下发给 stage，局部刷新绑定文本，不写 store
 
 这层是 `preview/display` “不写 store”的主守卫。
 
@@ -179,6 +189,7 @@ flowchart TB
 - `edit`：双击文本节点创建 `textarea`（fixed 定位覆盖在文本上）
 - 单行：Enter 提交；多行：Ctrl/⌘+Enter 提交；ESC 回滚；blur 提交
 - `preview/display`：不进入文本编辑；mode 切换时强制 finish 且不提交
+- 绑定文本不是 overlay 编辑对象；它在 `display` 下由 runtime values 驱动
 
 落点：`packages/editor/src/canvas/stage/textEditOverlay.ts`
 
@@ -219,6 +230,7 @@ flowchart TB
 - `stage.setNodes()` 当前策略是“全量重建 Konva 节点树”
   - 好处：实现简单、状态一致
   - 代价：高频输入/大量节点时可能卡顿；文本编辑 overlay 可能被 finish
+- `bindingValues` 不走 `setNodes()`；走 `StageHandle.setBindingValues()` 局部刷新绑定文本
 - `preview` 不支持本地独立 selection；只展示 store 现有 selection
 - `display` 默认 `canvas-only`；若宿主显式传 `layout="full"`，右侧面板仍是只读展示
 

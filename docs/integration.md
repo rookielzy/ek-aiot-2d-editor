@@ -4,7 +4,7 @@
 
 - 一个 Vue 组件：`EditorShell`
 - 一套可序列化的数据结构：`EditorDocument`（JSON 可导入导出）
-- 一组运行态配置：`mode / layout / hotkeys`
+- 一组运行态输入：`mode / layout / hotkeys / bindingValues`
 - 一个 Pinia store：`useEditorStore()`（编辑器状态与 actions）
 
 对外导出见：`packages/editor/src/index.ts`
@@ -77,6 +77,14 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - 仅对 `edit` 生效
 - `preview/display` 下不会触发写型全局快捷键
 
+### 4.4 `bindingValues`
+
+- 类型：`Record<string, string | number | boolean | null>`
+- key：`deviceId:propertyId`
+- 仅 `display` 消费真实值
+- `edit/preview` 仍显示预览文本 `--`
+- `bindingValues` 属于宿主运行态输入；不进 store，不进 `EditorDocument`
+
 ## 5. 常见用法
 
 ### 5.1 只读预览
@@ -102,17 +110,27 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 ### 5.3 运行态展示
 
 ```vue
+<script setup lang="ts">
+import { EditorShell, type BindingValues } from "@ek-aiot/2d-editor";
+
+const bindingValues: BindingValues = {
+  "CHILLER_01:temp_in": 12.3,
+  "CHILLER_01:temp_out": 7.1,
+};
+</script>
+
 <template>
   <div class="h-screen w-screen">
-    <EditorShell mode="display" />
+    <EditorShell mode="display" :binding-values="bindingValues" />
   </div>
 </template>
 ```
 
 说明：
 
-- 当前 `display` 仍显示绑定项预览文本（`--`）
-- 运行时值注入 `bindingValues` 属于后续 M3 能力，不在本轮 API 范围内
+- `bindingValues` 的 key 固定为 `deviceId:propertyId`
+- 缺失 key / `null` / 空串 / 非法 number 会回退显示 `--`
+- `display` 显示真实值；`edit/preview` 仍显示预览文本 `--`
 
 ## 6. Tailwind（强提醒）
 

@@ -12,6 +12,7 @@ import {
   type EditorMode as EditorModeValue,
   type SnappingConfig,
 } from "../types/interaction";
+import type { BindingValues } from "../types/runtime";
 import { isEditableTarget } from "../utils/dom";
 import { isTextNodeType } from "../utils/nodeTypes";
 import {
@@ -25,6 +26,7 @@ import { clampWorldPosition, getWorldSize, normalizeRect, rectsIntersect } from 
 import { createGridShape } from "./stage/grid";
 import { createPngExporter } from "./stage/exportPng";
 import { createImageCache } from "./stage/imageCache";
+import { formatBindingRuntimeText } from "./stage/bindingText";
 import { createNodeRenderer } from "./stage/nodeRenderer";
 import { resolveSnapOffset, type SnapReferenceRect, type SnapResult } from "./stage/snapping";
 import { createTextEditOverlay } from "./stage/textEditOverlay";
@@ -54,6 +56,7 @@ export interface StageHandle {
   setSnappingConfig: (config: SnappingConfig) => void;
   setNodes: (nodes: NodeInstance[]) => void;
   setSelection: (selectedNodeIds: string[]) => void;
+  setBindingValues: (bindingValues: BindingValues) => void;
   clientToWorldPoint: (client: { x: number; y: number }) => { x: number; y: number } | null;
   zoomBy: (multiplier: number) => void;
   resetView: () => void;
@@ -164,6 +167,7 @@ export function createStage(
 
   let worldSize: StageSize = getWorldSize(canvasConfig, stageSize);
   let mode: EditorModeValue = options.mode ?? EditorMode.EDIT;
+  let bindingValues: BindingValues = {};
 
   const stage = new Konva.Stage({
     container,
@@ -455,6 +459,32 @@ export function createStage(
     requestUiDraw: () => uiLayer.batchDraw(),
   });
 
+  function refreshBindingTexts(): void {
+    for (const [nodeId, render] of nodeIdToRender) {
+      const node = nodeIdToNode.get(nodeId);
+      if (!node) continue;
+
+      const deviceId = node.businessData.deviceInfo.deviceId;
+      for (const bindingRef of render.bindingTextRefs) {
+        bindingRef.textShape.text(
+          formatBindingRuntimeText({
+            mode,
+            deviceId,
+            binding: bindingRef.binding,
+            bindingValues,
+          }),
+        );
+      }
+    }
+
+    worldLayer.batchDraw();
+  }
+
+  function setBindingValues(nextBindingValues: BindingValues): void {
+    bindingValues = nextBindingValues;
+    refreshBindingTexts();
+  }
+
   function setNodes(nodes: NodeInstance[]): void {
     textEditOverlay.finish({ commit: false });
     hideSnapGuides();
@@ -481,6 +511,7 @@ export function createStage(
 
     applySelection(selectedNodeIds);
     applyTransformerForSelection();
+    refreshBindingTexts();
     worldLayer.batchDraw();
   }
 
@@ -1174,6 +1205,7 @@ export function createStage(
 
     applySelection(mode === EditorMode.DISPLAY ? [] : selectedNodeIds);
     applyTransformerForSelection();
+    refreshBindingTexts();
     worldLayer.batchDraw();
     uiLayer.batchDraw();
     updateCursor();
@@ -1244,6 +1276,7 @@ export function createStage(
     setSnappingConfig,
     setNodes,
     setSelection,
+    setBindingValues,
     clientToWorldPoint,
     zoomBy,
     resetView,

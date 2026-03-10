@@ -1,5 +1,7 @@
 import type Konva from "konva";
 
+import type { DataBindingItem } from "../../types/schema";
+
 export interface StageSize {
   width: number;
   height: number;
@@ -12,10 +14,16 @@ export interface Rect {
   height: number;
 }
 
+export interface BindingTextRenderRef {
+  binding: DataBindingItem;
+  textShape: Konva.Text;
+}
+
 export interface NodeRenderRef {
   group: Konva.Group;
   primaryShape: Konva.Shape;
   selectionOutline: Konva.Rect;
+  bindingTextRefs: BindingTextRenderRef[];
   imageShape?: Konva.Image;
   placeholderShape?: Konva.Rect;
 }

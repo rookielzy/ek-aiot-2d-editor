@@ -5,11 +5,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, type WatchStopHandle 
 import { getMaterialDragPayload } from "../materials/dnd";
 import { useEditorStore } from "../stores/editor.store";
 import { EditorMode, type EditorMode as EditorModeValue } from "../types/interaction";
+import type { BindingValues } from "../types/runtime";
 import type { CanvasConfig } from "../types/schema";
 import { createStage, type StageHandle } from "./createStage";
 
 const props = defineProps<{
   mode: EditorModeValue;
+  bindingValues: BindingValues;
 }>();
 
 const emit = defineEmits<{
@@ -27,6 +29,7 @@ let stopCanvasWatch: WatchStopHandle | null = null;
 let stopNodesWatch: WatchStopHandle | null = null;
 let stopSelectionWatch: WatchStopHandle | null = null;
 let stopSnappingWatch: WatchStopHandle | null = null;
+let stopBindingValuesWatch: WatchStopHandle | null = null;
 
 let resizeObserver: ResizeObserver | null = null;
 let resizeRaf = 0;
@@ -125,6 +128,7 @@ onMounted(() => {
   emit("ready", stageHandle);
 
   stageHandle.setNodes(nodes.value);
+  stageHandle.setBindingValues(props.bindingValues);
   applyCanvasConfig(canvas.value);
   stageHandle.setSnappingConfig(snapping.value);
   stageHandle.setSelection(resolveStageSelection(selectedNodeIds.value));
@@ -162,6 +166,14 @@ onMounted(() => {
     },
     { deep: true },
   );
+
+  stopBindingValuesWatch = watch(
+    () => props.bindingValues,
+    (next) => {
+      stageHandle?.setBindingValues(next);
+    },
+    { deep: true },
+  );
 });
 
 onBeforeUnmount(() => {
@@ -173,6 +185,8 @@ onBeforeUnmount(() => {
   stopSelectionWatch = null;
   stopSnappingWatch?.();
   stopSnappingWatch = null;
+  stopBindingValuesWatch?.();
+  stopBindingValuesWatch = null;
   disableResizeObserver();
   stageHandle?.destroy();
   stageHandle = null;

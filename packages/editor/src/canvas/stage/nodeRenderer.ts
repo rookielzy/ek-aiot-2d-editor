@@ -7,8 +7,9 @@ import {
   normalizeTextForNodeType,
 } from "../../utils/nodeTypes";
 
+import { formatBindingPreviewText } from "./bindingText";
 import { buildRegularPolygonPoints } from "./math";
-import type { NodeRenderRef } from "./types";
+import type { BindingTextRenderRef, NodeRenderRef } from "./types";
 
 export interface NodeRendererHandle {
   createNodeRenderForNode: (node: NodeInstance) => NodeRenderRef | null;
@@ -33,13 +34,6 @@ export function createNodeRenderer(params: {
     return normalizeTextForNodeType(node.type, text);
   }
 
-  function formatBindingPreviewText(binding: DataBindingItem): string {
-    const prefix = binding.format.prefix ?? `${binding.propertyName}: `;
-    const unit = binding.format.unit ? ` ${binding.format.unit}` : "";
-    const suffix = binding.format.suffix ?? "";
-    return `${prefix}--${unit}${suffix}`;
-  }
-
   function createBindingTextNode(binding: DataBindingItem): Konva.Text {
     const relativeVisual = binding.relativeVisual;
     const x = Number.isFinite(relativeVisual.x) ? relativeVisual.x : 0;
@@ -59,6 +53,21 @@ export function createNodeRenderer(params: {
       visible: relativeVisual.visible,
       listening: true,
     });
+  }
+
+  function appendBindingTextNodes(params: {
+    group: Konva.Group;
+    bindings: DataBindingItem[];
+  }): BindingTextRenderRef[] {
+    const bindingTextRefs: BindingTextRenderRef[] = [];
+
+    for (const binding of params.bindings) {
+      const textShape = createBindingTextNode(binding);
+      bindingTextRefs.push({ binding, textShape });
+      params.group.add(textShape);
+    }
+
+    return bindingTextRefs;
   }
 
   function createEditableTextNode(node: NodeInstance, width: number, height: number): Konva.Text {
@@ -113,6 +122,11 @@ export function createNodeRenderer(params: {
       strokeScaleEnabled: false,
     });
 
+    const bindingTextRefs = appendBindingTextNodes({
+      group,
+      bindings: node.businessData.dataBindings,
+    });
+
     const renderType = params.resolveRenderTypeForNodeType(node.type);
     if (renderType === "image" || renderType === "svg") {
       const placeholder = new Konva.Rect({
@@ -158,12 +172,11 @@ export function createNodeRenderer(params: {
         }
       }
 
-      for (const binding of node.businessData.dataBindings)
-        group.add(createBindingTextNode(binding));
       return {
         group,
         primaryShape: placeholder,
         selectionOutline,
+        bindingTextRefs,
         imageShape: image,
         placeholderShape: placeholder,
       };
@@ -182,9 +195,7 @@ export function createNodeRenderer(params: {
       });
       group.add(rect);
       group.add(selectionOutline);
-      for (const binding of node.businessData.dataBindings)
-        group.add(createBindingTextNode(binding));
-      return { group, primaryShape: rect, selectionOutline };
+      return { group, primaryShape: rect, selectionOutline, bindingTextRefs };
     }
 
     if (node.type === "circle") {
@@ -200,18 +211,14 @@ export function createNodeRenderer(params: {
       });
       group.add(circle);
       group.add(selectionOutline);
-      for (const binding of node.businessData.dataBindings)
-        group.add(createBindingTextNode(binding));
-      return { group, primaryShape: circle, selectionOutline };
+      return { group, primaryShape: circle, selectionOutline, bindingTextRefs };
     }
 
     if (isTextNodeType(node.type)) {
       const text = createEditableTextNode(node, width, height);
       group.add(text);
       group.add(selectionOutline);
-      for (const binding of node.businessData.dataBindings)
-        group.add(createBindingTextNode(binding));
-      return { group, primaryShape: text, selectionOutline };
+      return { group, primaryShape: text, selectionOutline, bindingTextRefs };
     }
 
     if (node.type === "polygon") {
@@ -228,9 +235,7 @@ export function createNodeRenderer(params: {
       });
       group.add(polygon);
       group.add(selectionOutline);
-      for (const binding of node.businessData.dataBindings)
-        group.add(createBindingTextNode(binding));
-      return { group, primaryShape: polygon, selectionOutline };
+      return { group, primaryShape: polygon, selectionOutline, bindingTextRefs };
     }
 
     return null;

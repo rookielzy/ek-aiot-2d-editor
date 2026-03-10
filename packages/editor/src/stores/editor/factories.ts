@@ -95,6 +95,7 @@ export function createDemoNode(params: { index: number }): NodeInstance {
   const size = type === "circle" ? 120 : 160;
   const x = 120 + params.index * 24;
   const y = 120 + params.index * 24;
+  const demoIndex = params.index + 1;
   const style = getDefaultVisualStyleForType(type);
 
   return {
@@ -117,7 +118,11 @@ export function createDemoNode(params: { index: number }): NodeInstance {
       strokeWidth: style.strokeWidth,
     },
     businessData: {
-      deviceInfo: { isBound: false },
+      deviceInfo: {
+        isBound: true,
+        deviceId: `DEMO_${demoIndex}`,
+        deviceName: `Demo ${demoIndex}`,
+      },
       dataBindings: createDemoDataBindings({ type }),
     },
   };

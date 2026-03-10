@@ -1,6 +1,6 @@
 # @ek-aiot/2d-editor
 
-2D 编辑器组件库（Vue 3 + Pinia + Konva）。支持拖拽入画、属性编辑、设备绑定与测点挂载、JSON 导入导出、PNG 导出，以及 `edit / preview / display` 三态。
+2D 编辑器组件库（Vue 3 + Pinia + Konva）。支持拖拽入画、属性编辑、设备绑定与测点挂载、`bindingValues` 运行时值渲染、JSON 导入导出、PNG 导出，以及 `edit / preview / display` 三态。
 
 完整文档：`../../docs/README.md`
 
@@ -52,9 +52,25 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 说明：
 
 - `mode="preview"`：只读预览；保留 pan/zoom/export PNG
-- `mode="display"`：运行态只读；默认 `canvas-only`
+- `mode="display"`：运行态只读；默认 `canvas-only`；可通过 `bindingValues` 显示真实值
 - `layout="canvas-only"`：隐藏左右面板
 - `hotkeys`：仅对 `edit` 生效
+
+```vue
+<script setup lang="ts">
+import { EditorShell, type BindingValues } from "@ek-aiot/2d-editor";
+
+const bindingValues: BindingValues = {
+  "CHILLER_01:temp_in": 12.3,
+};
+</script>
+
+<template>
+  <div class="h-screen w-screen">
+    <EditorShell mode="display" :binding-values="bindingValues" />
+  </div>
+</template>
+```
 
 ## Tailwind（必读）
 

@@ -9,6 +9,7 @@
 | 拖拽移动        | ✅                | ❌        | ❌                              |
 | Transformer     | ✅                | ❌        | ❌                              |
 | 文本双击编辑    | ✅                | ❌        | ❌                              |
+| 绑定值显示      | 预览文本 `--`     | 预览文本 `--` | 真实值（来自 `bindingValues`） |
 | 右侧属性编辑    | ✅                | 只读      | 只读（显式 `layout="full"` 时） |
 | 全局快捷键      | 受 `hotkeys` 控制 | ❌        | ❌                              |
 | Pan / Zoom      | ✅                | ✅        | ✅                              |
@@ -19,6 +20,7 @@
 - `preview/display` 不产生 store 写入
 - `display` 默认 `canvas-only`
 - `display` 不显示 selection UI
+- `bindingValues` 仅 `display` 消费真实值；`edit/preview` 仍显示预览文本 `--`
 
 ## 画布
 
@@ -97,6 +99,7 @@
   - 标识（propertyId/propertyName）
   - 相对坐标与样式（x/y/fontSize/fill/fontFamily/align/visible）
   - 格式规则（unit/precision/prefix/suffix）
+- `display + bindingValues`：按 `deviceId:propertyId` 查值并渲染真实文本
 - `preview/display` 下只读展示，不可增删改
 
 ## 顶栏功能

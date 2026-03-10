@@ -9,6 +9,7 @@ import {
   type EditorLayout as EditorLayoutValue,
   type EditorMode as EditorModeValue,
 } from "../types/interaction";
+import type { BindingValues } from "../types/runtime";
 
 import EditorToolbar from "./components/EditorToolbar.vue";
 import MaterialPanel from "./components/MaterialPanel.vue";
@@ -20,11 +21,13 @@ const props = withDefaults(
     mode?: EditorModeValue;
     layout?: EditorLayoutValue | null;
     hotkeys?: boolean;
+    bindingValues?: BindingValues;
   }>(),
   {
     mode: EditorMode.EDIT,
     layout: null,
     hotkeys: true,
+    bindingValues: () => ({}),
   },
 );
 
@@ -65,14 +68,24 @@ useGlobalHotkeys({
 
 <template>
   <div class="flex h-full w-full flex-col">
-    <EditorToolbar :mode="props.mode" :get-png-blob="getPngBlob" :zoom-by="zoomBy" :reset-view="resetView"
-      :fit-to-world="fitToWorld" />
+    <EditorToolbar
+      :mode="props.mode"
+      :get-png-blob="getPngBlob"
+      :zoom-by="zoomBy"
+      :reset-view="resetView"
+      :fit-to-world="fitToWorld"
+    />
 
     <div class="flex min-h-0 flex-1 overflow-hidden bg-slate-50">
       <MaterialPanel v-if="resolvedLayout === EditorLayout.FULL" :editable="editable" />
 
       <main class="min-w-0 flex-1">
-        <CanvasHost class="h-full w-full" :mode="props.mode" @ready="onCanvasReady" />
+        <CanvasHost
+          class="h-full w-full"
+          :mode="props.mode"
+          :binding-values="props.bindingValues"
+          @ready="onCanvasReady"
+        />
       </main>
 
       <RightSidebar v-if="resolvedLayout === EditorLayout.FULL" :editable="editable" />
