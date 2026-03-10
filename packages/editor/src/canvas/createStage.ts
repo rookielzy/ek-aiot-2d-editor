@@ -22,7 +22,7 @@ import { createGridShape } from "./stage/grid";
 import { createPngExporter } from "./stage/exportPng";
 import { createImageCache } from "./stage/imageCache";
 import { createNodeRenderer } from "./stage/nodeRenderer";
-import { resolveSnapOffset, type SnapReferenceRect } from "./stage/snapping";
+import { resolveSnapOffset, type SnapReferenceRect, type SnapResult } from "./stage/snapping";
 import { createTextEditOverlay } from "./stage/textEditOverlay";
 import { attachTransformerHandlers } from "./stage/transformerController";
 
@@ -227,6 +227,26 @@ export function createStage(
   });
   uiLayer.add(selectionRect);
 
+  const verticalGuideLine = new Konva.Line({
+    points: [0, 0, 0, 0],
+    visible: false,
+    listening: false,
+    stroke: "#2563eb",
+    strokeWidth: 1,
+    opacity: 0.9,
+  });
+  uiLayer.add(verticalGuideLine);
+
+  const horizontalGuideLine = new Konva.Line({
+    points: [0, 0, 0, 0],
+    visible: false,
+    listening: false,
+    stroke: "#2563eb",
+    strokeWidth: 1,
+    opacity: 0.9,
+  });
+  uiLayer.add(horizontalGuideLine);
+
   const transformer = new Konva.Transformer({
     rotateEnabled: true,
     resizeEnabled: true,
@@ -420,6 +440,7 @@ export function createStage(
 
   function setNodes(nodes: NodeInstance[]): void {
     textEditOverlay.finish({ commit: false });
+    hideSnapGuides();
     detachTransformer();
     nodesGroup.destroyChildren();
     nodeIdToRender.clear();
@@ -464,6 +485,56 @@ export function createStage(
       x: (point.x - worldGroup.x()) / scale,
       y: (point.y - worldGroup.y()) / scale,
     };
+  }
+
+  function worldToViewportX(worldX: number): number {
+    return worldGroup.x() + worldX * worldGroup.scaleX();
+  }
+
+  function worldToViewportY(worldY: number): number {
+    return worldGroup.y() + worldY * worldGroup.scaleY();
+  }
+
+  function hideSnapGuides(): void {
+    let changed = false;
+
+    if (verticalGuideLine.visible()) {
+      verticalGuideLine.visible(false);
+      changed = true;
+    }
+
+    if (horizontalGuideLine.visible()) {
+      horizontalGuideLine.visible(false);
+      changed = true;
+    }
+
+    if (changed) uiLayer.batchDraw();
+  }
+
+  function renderSnapGuides(snap: SnapResult): void {
+    let changed = false;
+
+    if (snap.matchX) {
+      const x = worldToViewportX(snap.matchX.guide);
+      verticalGuideLine.points([x, 0, x, stageSize.height]);
+      verticalGuideLine.visible(true);
+      changed = true;
+    } else if (verticalGuideLine.visible()) {
+      verticalGuideLine.visible(false);
+      changed = true;
+    }
+
+    if (snap.matchY) {
+      const y = worldToViewportY(snap.matchY.guide);
+      horizontalGuideLine.points([0, y, stageSize.width, y]);
+      horizontalGuideLine.visible(true);
+      changed = true;
+    } else if (horizontalGuideLine.visible()) {
+      horizontalGuideLine.visible(false);
+      changed = true;
+    }
+
+    if (changed) uiLayer.batchDraw();
   }
 
   function clientToWorldPoint(client: { x: number; y: number }): { x: number; y: number } | null {
@@ -608,6 +679,7 @@ export function createStage(
     nodeDragHitNodeId = null;
     nodeDragTargetIds = [];
     nodeDragSession = null;
+    hideSnapGuides();
   }
 
   function getPrimaryShapeRect(render: NodeRenderRef): Rect | null {
@@ -866,7 +938,7 @@ export function createStage(
           gridSize: canvasConfig.grid.enabled ? canvasConfig.grid.size : null,
           thresholdWorld,
         })
-      : { dx: 0, dy: 0 };
+      : { dx: 0, dy: 0, matchX: null, matchY: null };
 
     const nextDx = rawDx + snap.dx;
     const nextDy = rawDy + snap.dy;
@@ -888,8 +960,11 @@ export function createStage(
       transformer.forceUpdate();
     }
 
+    if (snappingConfig.enabled) renderSnapGuides(snap);
+    else hideSnapGuides();
+
     worldLayer.batchDraw();
-    uiLayer.batchDraw();
+    if (!snappingConfig.enabled) uiLayer.batchDraw();
   }
 
   function onMouseUp(event: MouseEvent): void {
@@ -1101,6 +1176,8 @@ export function createStage(
     worldGroup,
     worldBoundsRect,
     selectionRect,
+    verticalGuideLine,
+    horizontalGuideLine,
     transformer,
     nodeIdToRender,
     getStageSize: () => stageSize,
@@ -1145,6 +1222,7 @@ export function createStage(
       content.removeEventListener("dblclick", onDoubleClick);
       content.removeEventListener("wheel", onWheel);
 
+      hideSnapGuides();
       textEditOverlay.finish({ commit: false });
       stage.destroy();
     },

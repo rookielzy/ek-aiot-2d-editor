@@ -32,6 +32,8 @@ export function createPngExporter(params: {
   worldGroup: Konva.Group;
   worldBoundsRect: Konva.Rect;
   selectionRect: Konva.Rect;
+  verticalGuideLine: Konva.Line;
+  horizontalGuideLine: Konva.Line;
   transformer: Konva.Transformer;
   nodeIdToRender: Map<string, NodeRenderRef>;
   getStageSize: () => StageSize;
@@ -71,6 +73,8 @@ export function createPngExporter(params: {
     const prevWorldScale = { x: params.worldGroup.scaleX(), y: params.worldGroup.scaleY() };
     const prevWorldBoundsVisible = params.worldBoundsRect.visible();
     const prevSelectionRectVisible = params.selectionRect.visible();
+    const prevVerticalGuideVisible = params.verticalGuideLine.visible();
+    const prevHorizontalGuideVisible = params.horizontalGuideLine.visible();
     const prevSelectedNodeIds = [...params.getSelectedNodeIds()];
 
     let pendingTextPatch: { id: string; text: string } | null = null;
@@ -87,6 +91,8 @@ export function createPngExporter(params: {
 
       params.worldBoundsRect.visible(false);
       params.selectionRect.visible(false);
+      params.verticalGuideLine.visible(false);
+      params.horizontalGuideLine.visible(false);
       params.transformer.nodes([]);
       params.transformer.visible(false);
       for (const [, render] of params.nodeIdToRender) render.selectionOutline.visible(false);
@@ -132,6 +138,8 @@ export function createPngExporter(params: {
 
       params.worldBoundsRect.visible(prevWorldBoundsVisible);
       params.selectionRect.visible(prevSelectionRectVisible);
+      params.verticalGuideLine.visible(prevVerticalGuideVisible);
+      params.horizontalGuideLine.visible(prevHorizontalGuideVisible);
       params.applySelection(prevSelectedNodeIds);
       params.applyTransformerForSelection();
 

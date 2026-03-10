@@ -5,20 +5,25 @@ export interface SnapReferenceRect {
   rect: Rect;
 }
 
-export interface SnapOffsetResult {
+export interface SnapAxisMatch {
+  orientation: "vertical" | "horizontal";
+  source: "node" | "grid";
+  edge: number;
+  guide: number;
+  diff: number;
+}
+
+export interface SnapResult {
   dx: number;
   dy: number;
+  matchX: SnapAxisMatch | null;
+  matchY: SnapAxisMatch | null;
 }
 
 type SnapSource = "node" | "grid";
 type AxisOrientation = "vertical" | "horizontal";
 
-interface AxisCandidate {
-  edge: number;
-  guide: number;
-  diff: number;
-  source: SnapSource;
-}
+type AxisCandidate = SnapAxisMatch;
 
 function isValidRect(rect: Rect): boolean {
   return (
@@ -59,17 +64,22 @@ function selectBetterCandidate(current: AxisCandidate | null, next: AxisCandidat
   return current;
 }
 
-function buildGridCandidate(edge: number, gridSize: number): AxisCandidate | null {
-  if (!Number.isFinite(edge)) return null;
-  if (!Number.isFinite(gridSize) || gridSize <= 0) return null;
+function buildGridCandidate(params: {
+  edge: number;
+  gridSize: number;
+  orientation: AxisOrientation;
+}): AxisCandidate | null {
+  if (!Number.isFinite(params.edge)) return null;
+  if (!Number.isFinite(params.gridSize) || params.gridSize <= 0) return null;
 
-  const guide = Math.round(edge / gridSize) * gridSize;
+  const guide = Math.round(params.edge / params.gridSize) * params.gridSize;
   if (!Number.isFinite(guide)) return null;
 
   return {
-    edge,
+    orientation: params.orientation,
+    edge: params.edge,
     guide,
-    diff: Math.abs(guide - edge),
+    diff: Math.abs(guide - params.edge),
     source: "grid",
   };
 }
@@ -99,6 +109,7 @@ function resolveAxisSnap(params: {
         const diff = Math.abs(guide - edge);
         if (diff > params.thresholdWorld) continue;
         best = selectBetterCandidate(best, {
+          orientation: params.orientation,
           edge,
           guide,
           diff,
@@ -108,7 +119,11 @@ function resolveAxisSnap(params: {
     }
 
     if (params.gridSize !== null) {
-      const gridCandidate = buildGridCandidate(edge, params.gridSize);
+      const gridCandidate = buildGridCandidate({
+        edge,
+        gridSize: params.gridSize,
+        orientation: params.orientation,
+      });
       if (gridCandidate && gridCandidate.diff <= params.thresholdWorld) {
         best = selectBetterCandidate(best, gridCandidate);
       }
@@ -123,9 +138,11 @@ export function resolveSnapOffset(params: {
   referenceRects: SnapReferenceRect[];
   gridSize: number | null;
   thresholdWorld: number;
-}): SnapOffsetResult {
-  if (!isValidRect(params.dragRect)) return { dx: 0, dy: 0 };
-  if (!Number.isFinite(params.thresholdWorld) || params.thresholdWorld < 0) return { dx: 0, dy: 0 };
+}): SnapResult {
+  if (!isValidRect(params.dragRect)) return { dx: 0, dy: 0, matchX: null, matchY: null };
+  if (!Number.isFinite(params.thresholdWorld) || params.thresholdWorld < 0) {
+    return { dx: 0, dy: 0, matchX: null, matchY: null };
+  }
 
   const matchX = resolveAxisSnap({
     dragRect: params.dragRect,
@@ -146,5 +163,7 @@ export function resolveSnapOffset(params: {
   return {
     dx: matchX ? matchX.guide - matchX.edge : 0,
     dy: matchY ? matchY.guide - matchY.edge : 0,
+    matchX,
+    matchY,
   };
 }

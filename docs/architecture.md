@@ -96,7 +96,7 @@ flowchart TB
 - drag 达到阈值后开始移动（按当前缩放换算 world delta）
 - 若启用吸附：
   - 基于 drag session 起点做累计位移计算（不是上一帧增量叠加）
-  - 通过 `packages/editor/src/canvas/stage/snapping.ts` 计算网格 / 对象吸附修正量
+  - 通过 `packages/editor/src/canvas/stage/snapping.ts` 计算网格 / 对象吸附修正量与命中 guide
   - 对象边界取 primary shape 的视觉 bbox；不含业务测点文本
 - mouseup 收集 `x/y` patch，调用 `onNodesVisualPatch`
 
@@ -104,8 +104,9 @@ flowchart TB
 
 补充：
 
+- `createStage.ts` 在 `uiLayer` 上渲染临时 guides；拖拽结束隐藏
 - snapping config 为 runtime-only state；不进入 `EditorDocument`
-- 本轮只做吸附，不做 guides 可视辅助线
+- 导出 PNG 时会临时隐藏 guides，避免导出交互辅助 UI
 
 ### Transformer：缩放/旋转（回写 width/height，清 scale）
 
