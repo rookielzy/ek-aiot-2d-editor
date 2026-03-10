@@ -7,6 +7,7 @@ import type { MaterialRenderType, NodeInstance } from "../../../../types/schema"
 const props = defineProps<{
   node: NodeInstance;
   renderType: MaterialRenderType | null;
+  editable: boolean;
 }>();
 
 const store = useEditorStore();
@@ -31,6 +32,7 @@ const borderEnabled = computed(() => props.node.visual.strokeWidth > 0);
 const DEFAULT_BORDER_WIDTH = 2;
 
 function patchVisual(patch: Partial<NodeInstance["visual"]>): void {
+  if (!props.editable) return;
   store.patchNodesVisual([{ id: props.node.id, patch }]);
 }
 
@@ -70,6 +72,7 @@ function onOpacityInput(event: Event): void {
     <input
       class="mt-1 h-8 w-full rounded border px-2 py-1"
       type="color"
+      :disabled="!editable"
       :value="node.visual.fill"
       @input="onFillChange"
     />
@@ -78,7 +81,12 @@ function onOpacityInput(event: Event): void {
   <div v-if="canEditStroke" class="rounded border p-2">
     <label class="flex items-center justify-between">
       <div class="text-slate-600">边框</div>
-      <input type="checkbox" :checked="borderEnabled" @change="onBorderEnabledChange" />
+      <input
+        type="checkbox"
+        :disabled="!editable"
+        :checked="borderEnabled"
+        @change="onBorderEnabledChange"
+      />
     </label>
 
     <label class="mt-2 block">
@@ -86,6 +94,7 @@ function onOpacityInput(event: Event): void {
       <input
         class="mt-1 h-8 w-full rounded border px-2 py-1"
         type="color"
+        :disabled="!editable"
         :value="node.visual.stroke"
         @input="onStrokeChange"
       />
@@ -94,7 +103,12 @@ function onOpacityInput(event: Event): void {
 
   <label class="flex items-center justify-between rounded border p-2">
     <div class="text-slate-600">显示</div>
-    <input type="checkbox" :checked="node.visual.visible" @change="onVisibleChange" />
+    <input
+      type="checkbox"
+      :disabled="!editable"
+      :checked="node.visual.visible"
+      @change="onVisibleChange"
+    />
   </label>
 
   <label class="block">
@@ -105,6 +119,7 @@ function onOpacityInput(event: Event): void {
       min="0"
       max="1"
       step="0.05"
+      :disabled="!editable"
       :value="node.visual.opacity"
       @input="onOpacityInput"
     />

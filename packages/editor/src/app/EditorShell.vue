@@ -1,15 +1,40 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 
 import CanvasHost from "../canvas/CanvasHost.vue";
 import type { StageHandle } from "../canvas/createStage";
+import {
+  EditorLayout,
+  EditorMode,
+  type EditorLayout as EditorLayoutValue,
+  type EditorMode as EditorModeValue,
+} from "../types/interaction";
 
 import EditorToolbar from "./components/EditorToolbar.vue";
 import MaterialPanel from "./components/MaterialPanel.vue";
 import RightSidebar from "./components/RightSidebar.vue";
 import { useGlobalHotkeys } from "./composables/useGlobalHotkeys";
 
+const props = withDefaults(
+  defineProps<{
+    mode?: EditorModeValue;
+    layout?: EditorLayoutValue | null;
+    hotkeys?: boolean;
+  }>(),
+  {
+    mode: EditorMode.EDIT,
+    layout: null,
+    hotkeys: true,
+  },
+);
+
 const stageHandle = ref<StageHandle | null>(null);
+
+const resolvedLayout = computed<EditorLayoutValue>(() => {
+  if (props.layout) return props.layout;
+  return props.mode === EditorMode.DISPLAY ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL;
+});
+const editable = computed(() => props.mode === EditorMode.EDIT);
 
 function onCanvasReady(handle: StageHandle): void {
   stageHandle.value = handle;
@@ -33,26 +58,24 @@ function fitToWorld(): void {
   stageHandle.value?.fitToWorld();
 }
 
-useGlobalHotkeys();
+useGlobalHotkeys({
+  enabled: () => editable.value && props.hotkeys,
+});
 </script>
 
 <template>
   <div class="flex h-full w-full flex-col">
-    <EditorToolbar
-      :get-png-blob="getPngBlob"
-      :zoom-by="zoomBy"
-      :reset-view="resetView"
-      :fit-to-world="fitToWorld"
-    />
+    <EditorToolbar :mode="props.mode" :get-png-blob="getPngBlob" :zoom-by="zoomBy" :reset-view="resetView"
+      :fit-to-world="fitToWorld" />
 
     <div class="flex min-h-0 flex-1 overflow-hidden bg-slate-50">
-      <MaterialPanel />
+      <MaterialPanel v-if="resolvedLayout === EditorLayout.FULL" :editable="editable" />
 
       <main class="min-w-0 flex-1">
-        <CanvasHost class="h-full w-full" @ready="onCanvasReady" />
+        <CanvasHost class="h-full w-full" :mode="props.mode" @ready="onCanvasReady" />
       </main>
 
-      <RightSidebar />
+      <RightSidebar v-if="resolvedLayout === EditorLayout.FULL" :editable="editable" />
     </div>
   </div>
 </template>

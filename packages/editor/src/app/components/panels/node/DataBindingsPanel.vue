@@ -8,12 +8,15 @@ import { useDataBindingDrafts } from "../../../composables/useDataBindingDrafts"
 
 const props = defineProps<{
   node: NodeInstance;
+  editable: boolean;
 }>();
 
 const store = useEditorStore();
 
 const nodeRef = computed(() => props.node);
-const enabled = computed(() => Boolean(props.node.businessData.deviceInfo.isBound));
+const enabled = computed(
+  () => props.editable && Boolean(props.node.businessData.deviceInfo.isBound),
+);
 
 const {
   draftById,
@@ -50,7 +53,12 @@ const {
       </button>
     </div>
 
-    <div v-if="!enabled" class="mt-1 text-[11px] text-slate-500">请先绑定设备后再配置测点</div>
+    <div v-if="!props.node.businessData.deviceInfo.isBound" class="mt-1 text-[11px] text-slate-500">
+      请先绑定设备后再配置测点
+    </div>
+    <div v-else-if="!props.editable" class="mt-1 text-[11px] text-slate-500">
+      当前模式只读，不能修改测点配置
+    </div>
 
     <div class="mt-2 space-y-2">
       <div v-if="node.businessData.dataBindings.length === 0" class="text-[11px] text-slate-500">

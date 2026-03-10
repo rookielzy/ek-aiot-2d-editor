@@ -6,6 +6,7 @@ type DeviceField = "deviceId" | "deviceName";
 
 export function useDeviceDraft(params: {
   node: ComputedRef<NodeInstance | null>;
+  editable: ComputedRef<boolean>;
   commit: (payload: { deviceId: string; deviceName: string }) => NodeInstance | null;
 }) {
   const draft = reactive<Record<DeviceField, string>>({
@@ -43,6 +44,12 @@ export function useDeviceDraft(params: {
 
   function onBlur(): void {
     editingField.value = null;
+    const node = params.node.value;
+    if (!node) return;
+    if (!params.editable.value) {
+      syncDraftFromNode(node);
+      return;
+    }
     commitNow();
   }
 
@@ -86,6 +93,14 @@ export function useDeviceDraft(params: {
     if (!next) return;
     if (editingField.value !== null) return;
     syncDraftFromNode(next);
+  });
+
+  watch(params.editable, (editable) => {
+    if (editable) return;
+    editingField.value = null;
+    const node = params.node.value;
+    if (node) syncDraftFromNode(node);
+    else clearDraft();
   });
 
   return { draft, onFocus, onInput, onBlur, onKeydown };

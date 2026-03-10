@@ -8,36 +8,44 @@ import { useGeometryDraft } from "../../../composables/useGeometryDraft";
 const props = defineProps<{
   node: NodeInstance;
   renderType: MaterialRenderType | null;
+  editable: boolean;
 }>();
 
 const store = useEditorStore();
 
 function patchVisual(patch: Partial<NodeInstance["visual"]>): void {
+  if (!props.editable) return;
   store.patchNodesVisual([{ id: props.node.id, patch }]);
 }
 
 function sendToBack(): void {
+  if (!props.editable) return;
   store.sendSelectedToBack();
 }
 
 function sendBackward(): void {
+  if (!props.editable) return;
   store.sendSelectedBackward();
 }
 
 function bringForward(): void {
+  if (!props.editable) return;
   store.bringSelectedForward();
 }
 
 function bringToFront(): void {
+  if (!props.editable) return;
   store.bringSelectedToFront();
 }
 
 const nodeRef = computed(() => props.node);
 const renderTypeRef = computed(() => props.renderType);
+const editableRef = computed(() => props.editable);
 
 const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDraft({
   node: nodeRef,
   renderType: renderTypeRef,
+  editable: editableRef,
   patchVisual,
 });
 </script>
@@ -53,6 +61,7 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
       <input
         class="mt-1 w-full rounded border px-2 py-1"
         type="number"
+        :disabled="!editable"
         :value="draft.x"
         @focus="onFocus('x')"
         @input="onInput('x', ($event.target as HTMLInputElement).value)"
@@ -65,6 +74,7 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
       <input
         class="mt-1 w-full rounded border px-2 py-1"
         type="number"
+        :disabled="!editable"
         :value="draft.y"
         @focus="onFocus('y')"
         @input="onInput('y', ($event.target as HTMLInputElement).value)"
@@ -78,6 +88,7 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
         class="mt-1 w-full rounded border px-2 py-1"
         type="number"
         min="8"
+        :disabled="!editable"
         :value="draft.width"
         @focus="onFocus('width')"
         @input="onInput('width', ($event.target as HTMLInputElement).value)"
@@ -91,6 +102,7 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
         class="mt-1 w-full rounded border px-2 py-1"
         type="number"
         min="8"
+        :disabled="!editable"
         :value="draft.height"
         @focus="onFocus('height')"
         @input="onInput('height', ($event.target as HTMLInputElement).value)"
@@ -105,6 +117,7 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
     <input
       class="mt-1 w-full rounded border px-2 py-1"
       type="number"
+      :disabled="!editable"
       :value="draft.rotation"
       @focus="onFocus('rotation')"
       @input="onInput('rotation', ($event.target as HTMLInputElement).value)"
@@ -118,28 +131,32 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
   <div class="grid grid-cols-2 gap-2">
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!editable"
       @click="sendToBack"
     >
       置底
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!editable"
       @click="sendBackward"
     >
       下移
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!editable"
       @click="bringForward"
     >
       上移
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!editable"
       @click="bringToFront"
     >
       置顶

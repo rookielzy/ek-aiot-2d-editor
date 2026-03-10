@@ -5,6 +5,7 @@
 - Store（Pinia）：唯一权威状态；只存可序列化 JSON
 - Canvas Engine（Konva）：只管渲染与交互临时态；通过 callback 回流 patch 到 store
 - `CanvasHost`：桥接层；watch store → 推送到 stage；stage → 回调 patch 给 store
+- `mode / layout / hotkeys`：宿主运行态配置；不进 store，不进 `EditorDocument`
 
 ## 分层与职责
 
@@ -29,7 +30,8 @@ flowchart LR
   UI[Vue UI 组件与表单] -->|actions| Store[Pinia: editor.store]
   Store -->|watch: canvas, nodes, selection| Host[CanvasHost]
   Host -->|setCanvasConfig, setNodes, setSelection| Stage[Konva StageHandle]
-  Stage -->|callbacks: selection, nodesVisual, textPatch| Store
+  Stage -->|callbacks: selection, nodesVisual, textPatch| Host
+  Host -->|edit mode only| Store
   UI -->|import, export JSON| Store
   UI -->|export PNG| Stage
 ```
@@ -39,6 +41,31 @@ flowchart LR
 - Store：唯一“权威状态”（JSON）
 - Stage：Konva 实例 + 手势状态 + 文本编辑 overlay（不可序列化）
 - 回流只用 patch（例如 `{id, {x,y,width,height,...}}`），不回传 Konva 实例
+- readonly 的 root-cause 修复点不在 store，而在 `CanvasHost/createStage` 的回流总闸
+
+## 模式层（`mode / layout / hotkeys`）
+
+### `EditorShell`
+
+`packages/editor/src/app/EditorShell.vue` 是宿主入口：
+
+- `mode="edit|preview|display"`
+- `layout="full|canvas-only"`
+- `hotkeys`
+
+职责：
+
+- 解析默认布局：`display` 未显式传 `layout` 时默认 `canvas-only`
+- 将 readonly 语义向 `Toolbar / MaterialPanel / RightSidebar / CanvasHost` 传递
+- 保持默认 `<EditorShell />` 行为与旧版本一致（`edit + full + hotkeys=true`）
+
+### 为什么不进 store
+
+原因：
+
+- 这是宿主运行态配置，不是文档内容
+- 不能污染导出 JSON
+- 同一份 `EditorDocument` 可以在不同宿主场景下以不同 mode 打开
 
 ## Canvas Engine（Konva）内部结构
 
@@ -80,14 +107,27 @@ flowchart TB
 - 渲染器：`packages/editor/src/canvas/stage/nodeRenderer.ts`
 - Schema：`packages/editor/src/types/schema.ts`
 
+## 只读总闸：`CanvasHost`
+
+`packages/editor/src/canvas/CanvasHost.vue` 在只读模式承担两个动作：
+
+1. **显式写入口断开**
+   - 禁 `drop`
+   - 禁 stage callback 回写 store
+
+2. **Stage 视觉收口**
+   - `preview`：允许展示 store 当前 selection，但不允许新的 selection 回流
+   - `display`：向 stage 强制传空 selection，隐藏 selection UI
+
+这层是 `preview/display` “不写 store”的主守卫。
+
 ## 交互机制（按能力）
 
 ### 选择 / 多选 / 框选
 
-- 单击：单选
-- Shift 单击：多选 toggle
-- 空白拖拽：框选
-- Shift 框选：在基集合上增量合并
+- `edit`：单击 / Shift 单击 / 框选 / Shift 框选
+- `preview`：不接收新的 selection 回流
+- `display`：不显示 selection UI
 
 落点：`packages/editor/src/canvas/createStage.ts`
 
@@ -99,6 +139,7 @@ flowchart TB
   - 通过 `packages/editor/src/canvas/stage/snapping.ts` 计算网格 / 对象吸附修正量与命中 guide
   - 对象边界取 primary shape 的视觉 bbox；不含业务测点文本
 - mouseup 收集 `x/y` patch，调用 `onNodesVisualPatch`
+- `preview/display`：不进入拖拽落盘链路
 
 落点：`packages/editor/src/canvas/createStage.ts`
 
@@ -115,6 +156,7 @@ flowchart TB
   - 计算新的 width/height
   - 将 group 的 `scaleX/scaleY` 清回 1（避免叠加缩放）
   - 回流 patch 到 store
+- `preview/display`：不 attach transformer
 
 落点：`packages/editor/src/canvas/stage/transformerController.ts`
 
@@ -124,6 +166,7 @@ flowchart TB
 - Pan：Space + 左键拖拽，或右键拖拽
 - `clampWorldPosition`：防止 world 完全移出视口
 - grid 视觉层按 world transform 重算可见网格线；保证可见网格与网格吸附语义一致
+- 三种 mode 都保留这条链路
 
 落点：
 
@@ -133,8 +176,9 @@ flowchart TB
 
 ### 文本编辑（overlay textarea）
 
-- 双击文本节点：创建 `textarea`（fixed 定位覆盖在文本上）
+- `edit`：双击文本节点创建 `textarea`（fixed 定位覆盖在文本上）
 - 单行：Enter 提交；多行：Ctrl/⌘+Enter 提交；ESC 回滚；blur 提交
+- `preview/display`：不进入文本编辑；mode 切换时强制 finish 且不提交
 
 落点：`packages/editor/src/canvas/stage/textEditOverlay.ts`
 
@@ -175,6 +219,8 @@ flowchart TB
 - `stage.setNodes()` 当前策略是“全量重建 Konva 节点树”
   - 好处：实现简单、状态一致
   - 代价：高频输入/大量节点时可能卡顿；文本编辑 overlay 可能被 finish
+- `preview` 不支持本地独立 selection；只展示 store 现有 selection
+- `display` 默认 `canvas-only`；若宿主显式传 `layout="full"`，右侧面板仍是只读展示
 
 落点：
 

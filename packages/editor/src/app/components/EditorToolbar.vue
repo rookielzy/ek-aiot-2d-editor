@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 
+import { EditorMode, type EditorMode as EditorModeValue } from "../../types/interaction";
 import { useEditorStore } from "../../stores/editor.store";
 import { parseEditorDocumentJson } from "../../utils/editorDocumentCodec";
 import { downloadBlob, downloadJson } from "../utils/download";
@@ -9,6 +10,7 @@ import { buildExportFilename, buildPngFilename } from "../utils/filename";
 const ZOOM_STEP_MULTIPLIER = 1.05;
 
 const props = defineProps<{
+  mode: EditorModeValue;
   getPngBlob: (pixelRatio: number) => Promise<Blob>;
   zoomBy: (multiplier: number) => void;
   resetView: () => void;
@@ -17,6 +19,7 @@ const props = defineProps<{
 
 const store = useEditorStore();
 const nodesCount = computed(() => store.nodes.length);
+const readonlyMode = computed(() => props.mode !== EditorMode.EDIT);
 
 const pngPixelRatio = ref<number>(2);
 const exportingPng = ref(false);
@@ -123,57 +126,60 @@ function onZoomOut(): void {
     <div class="flex items-center gap-2">
       <div class="text-xs text-slate-500">Nodes: {{ nodesCount }}</div>
       <input
+        v-if="!readonlyMode"
         ref="importInputRef"
         class="hidden"
         type="file"
         accept=".json,application/json"
         @change="onImportFileChange"
       />
-      <button
-        type="button"
-        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
-        :disabled="!store.canUndo"
-        title="撤销 (Ctrl/⌘+Z)"
-        @click="store.undo()"
-      >
-        撤销
-      </button>
-      <button
-        type="button"
-        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
-        :disabled="!store.canRedo"
-        title="重做 (Ctrl+Y / Ctrl+Shift+Z / ⇧⌘Z)"
-        @click="store.redo()"
-      >
-        重做
-      </button>
-      <button
-        type="button"
-        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
-        :disabled="store.selectedNodeIds.length === 0"
-        title="复制 (Ctrl/⌘+C)"
-        @click="store.copySelectedNodes()"
-      >
-        复制
-      </button>
-      <button
-        type="button"
-        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
-        :disabled="!store.canPaste"
-        title="粘贴 (Ctrl/⌘+V)"
-        @click="store.pasteClipboard()"
-      >
-        粘贴
-      </button>
-      <button
-        type="button"
-        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
-        :disabled="store.selectedNodeIds.length === 0"
-        title="删除 (Delete)"
-        @click="store.deleteSelectedNodes()"
-      >
-        删除
-      </button>
+      <template v-if="!readonlyMode">
+        <button
+          type="button"
+          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          :disabled="!store.canUndo"
+          title="撤销 (Ctrl/⌘+Z)"
+          @click="store.undo()"
+        >
+          撤销
+        </button>
+        <button
+          type="button"
+          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          :disabled="!store.canRedo"
+          title="重做 (Ctrl+Y / Ctrl+Shift+Z / ⇧⌘Z)"
+          @click="store.redo()"
+        >
+          重做
+        </button>
+        <button
+          type="button"
+          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          :disabled="store.selectedNodeIds.length === 0"
+          title="复制 (Ctrl/⌘+C)"
+          @click="store.copySelectedNodes()"
+        >
+          复制
+        </button>
+        <button
+          type="button"
+          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          :disabled="!store.canPaste"
+          title="粘贴 (Ctrl/⌘+V)"
+          @click="store.pasteClipboard()"
+        >
+          粘贴
+        </button>
+        <button
+          type="button"
+          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          :disabled="store.selectedNodeIds.length === 0"
+          title="删除 (Delete)"
+          @click="store.deleteSelectedNodes()"
+        >
+          删除
+        </button>
+      </template>
       <button
         type="button"
         class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
@@ -206,20 +212,22 @@ function onZoomOut(): void {
       >
         适配画布
       </button>
-      <button
-        type="button"
-        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
-        @click="onImportJsonClick"
-      >
-        导入 JSON
-      </button>
-      <button
-        type="button"
-        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
-        @click="onExportJson"
-      >
-        导出 JSON
-      </button>
+      <template v-if="!readonlyMode">
+        <button
+          type="button"
+          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
+          @click="onImportJsonClick"
+        >
+          导入 JSON
+        </button>
+        <button
+          type="button"
+          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
+          @click="onExportJson"
+        >
+          导出 JSON
+        </button>
+      </template>
       <select
         class="rounded border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
         :value="pngPixelRatio"
@@ -239,6 +247,7 @@ function onZoomOut(): void {
         导出 PNG
       </button>
       <button
+        v-if="!readonlyMode"
         type="button"
         class="rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
         @click="onAddDemoNode"

@@ -1,5 +1,25 @@
 # 交互说明与快捷键
 
+## 模式差异
+
+| 能力            | `edit`            | `preview` | `display`                       |
+| --------------- | ----------------- | --------- | ------------------------------- |
+| 物料拖拽入画    | ✅                | ❌        | ❌                              |
+| 点击/框选改选中 | ✅                | ❌        | ❌                              |
+| 拖拽移动        | ✅                | ❌        | ❌                              |
+| Transformer     | ✅                | ❌        | ❌                              |
+| 文本双击编辑    | ✅                | ❌        | ❌                              |
+| 右侧属性编辑    | ✅                | 只读      | 只读（显式 `layout="full"` 时） |
+| 全局快捷键      | 受 `hotkeys` 控制 | ❌        | ❌                              |
+| Pan / Zoom      | ✅                | ✅        | ✅                              |
+| 导出 PNG        | ✅                | ✅        | ✅                              |
+
+补充：
+
+- `preview/display` 不产生 store 写入
+- `display` 默认 `canvas-only`
+- `display` 不显示 selection UI
+
 ## 画布
 
 - 缩放（Zoom）：鼠标滚轮（wheel）
@@ -14,6 +34,8 @@
 
 ## 选择
 
+仅 `edit` 支持新的选择交互：
+
 - 单击：单选
 - Shift + 单击：多选 toggle（加入/移出）
 - 空白处拖拽：框选
@@ -24,18 +46,12 @@
 - 右侧属性面板：
   - 单选：常规属性编辑；外观面板支持“显示”开关；几何面板支持“置底/下移/上移/置顶”
   - 多选：支持“对齐”（左/右/上/下/水平中/垂直中）、“分布”（水平间距/垂直间距）、“等宽高”（等宽/等高/等宽高）、“图层”（置底/下移/上移/置顶）、“可见性”（显示/隐藏）
-- 分布：至少 3 个图元；按未旋转框做等间距分布
-- 等宽/等高：至少 2 个图元；取集合最大尺寸统一
-- 等宽高：至少 2 个图元；同时统一 `width/height`
-- 多选图层：
-  - `置顶/置底`：按当前渲染顺序保留选中集合内部顺序
-  - `上移/下移`：按当前排序序列做相邻交换；连续选中块整体移动一步
-- 多选显隐：
-  - `显示`：将选中集合统一设为 `visual.visible=true`
-  - `隐藏`：将选中集合统一设为 `visual.visible=false`
-  - 批量隐藏后保留 selection；可通过右侧“显示”或 `Shift+H` 恢复
+- `preview`：仍可展示 store 当前已有的选中对象信息，但不会因画布点击而改写 selection
+- `display`：不显示 selection outline / transformer
 
 ## 节点编辑
+
+仅 `edit` 支持：
 
 - 拖拽移动：拖动节点
   - 可选吸附：默认关闭；在右侧“画布设置 -> 吸附”开启
@@ -58,11 +74,13 @@
 
 ## 文本节点
 
-- 双击文本节点进入编辑（overlay textarea）
-- 提交/回滚：
-  - 单行文本：Enter 提交；ESC 回滚
-  - 多行文本：Ctrl/⌘ + Enter 提交；ESC 回滚
-  - blur：提交
+仅 `edit` 支持双击编辑（overlay textarea）：
+
+- 单行文本：Enter 提交；ESC 回滚
+- 多行文本：Ctrl/⌘ + Enter 提交；ESC 回滚
+- blur：提交
+
+`preview/display` 下不进入文本编辑。
 
 ## 业务属性
 
@@ -70,6 +88,7 @@
 
 - 填写 `deviceId/deviceName`
 - 规则：`deviceId` 为空视为“未绑定”（导出 JSON 会归一化）
+- `preview/display` 下只读展示，不可修改
 
 ### 动态测点挂载
 
@@ -78,8 +97,11 @@
   - 标识（propertyId/propertyName）
   - 相对坐标与样式（x/y/fontSize/fill/fontFamily/align/visible）
   - 格式规则（unit/precision/prefix/suffix）
+- `preview/display` 下只读展示，不可增删改
 
 ## 顶栏功能
+
+`edit`：
 
 - 撤销/重做
 - 复制/粘贴/删除
@@ -88,9 +110,15 @@
 - 导出 JSON
 - 导出 PNG（倍率 x1/x2/x3）
 
+`preview/display`：
+
+- 仅保留：放大/缩小/重置视角/适配画布/导出 PNG
+
 ## 全局快捷键
 
 来源：`packages/editor/src/app/composables/useGlobalHotkeys.ts`
+
+仅 `edit && hotkeys=true` 生效：
 
 - Delete：删除
 - ↑ / ↓ / ← / →：微移当前选中节点（2px）
@@ -111,3 +139,4 @@
 - 当焦点在输入框/文本域/可编辑区域时，快捷键不会触发编辑器动作
 - 方向键微移支持单选与多选；`Ctrl/Meta + Arrow` 不触发编辑器微移
 - `H / Shift+H` 仅对多选生效；单选不触发批量显隐
+- `preview/display` 下全局写型快捷键不生效；但 `Space` + 拖拽的 pan 仍可用

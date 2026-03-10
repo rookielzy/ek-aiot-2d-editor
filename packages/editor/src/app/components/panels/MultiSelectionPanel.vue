@@ -4,16 +4,20 @@ import { computed } from "vue";
 import { useEditorStore } from "../../../stores/editor.store";
 import type { AlignKind, DistributeKind, MatchSizeKind } from "../../../stores/editor/geometryOps";
 
+const props = defineProps<{
+  editable: boolean;
+}>();
+
 const store = useEditorStore();
 
-const canAlign = computed(() => store.selectedNodeIds.length >= 2);
-const canDistribute = computed(() => store.selectedNodeIds.length >= 3);
-const canMatchSize = computed(() => store.selectedNodeIds.length >= 2);
+const canAlign = computed(() => props.editable && store.selectedNodeIds.length >= 2);
+const canDistribute = computed(() => props.editable && store.selectedNodeIds.length >= 3);
+const canMatchSize = computed(() => props.editable && store.selectedNodeIds.length >= 2);
 const selectedNodes = computed(() => {
   const selectedIds = new Set(store.selectedNodeIds);
   return store.nodes.filter((node) => selectedIds.has(node.id));
 });
-const canBatchVisibility = computed(() => selectedNodes.value.length >= 2);
+const canBatchVisibility = computed(() => props.editable && selectedNodes.value.length >= 2);
 const allSelectedVisible = computed(
   () => canBatchVisibility.value && selectedNodes.value.every((node) => node.visual.visible),
 );
@@ -37,18 +41,22 @@ function matchSize(kind: MatchSizeKind): void {
 }
 
 function sendToBack(): void {
+  if (!props.editable) return;
   store.sendSelectedToBack();
 }
 
 function sendBackward(): void {
+  if (!props.editable) return;
   store.sendSelectedBackward();
 }
 
 function bringForward(): void {
+  if (!props.editable) return;
   store.bringSelectedForward();
 }
 
 function bringToFront(): void {
+  if (!props.editable) return;
   store.bringSelectedToFront();
 }
 
@@ -175,28 +183,32 @@ function hideSelected(): void {
   <div class="grid grid-cols-2 gap-2">
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!props.editable"
       @click="sendToBack"
     >
       置底
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!props.editable"
       @click="sendBackward"
     >
       下移
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!props.editable"
       @click="bringForward"
     >
       上移
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50"
+      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :disabled="!props.editable"
       @click="bringToFront"
     >
       置顶

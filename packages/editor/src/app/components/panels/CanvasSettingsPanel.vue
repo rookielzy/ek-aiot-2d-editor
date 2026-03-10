@@ -2,6 +2,10 @@
 import { useEditorStore } from "../../../stores/editor.store";
 import { CanvasSizeMode } from "../../../types/schema";
 
+defineProps<{
+  editable: boolean;
+}>();
+
 const store = useEditorStore();
 
 function onCanvasSizeModeChange(event: Event): void {
@@ -60,12 +64,13 @@ function onSnappingThresholdInput(event: Event): void {
 <template>
   <div class="text-xs font-semibold text-slate-700">画布设置</div>
 
-  <div class="mt-2 space-y-3 text-xs text-slate-700">
+  <div class="mt-2 space-y-3 text-xs text-slate-700" :class="!editable ? 'opacity-60' : ''">
     <label class="block">
       <div class="text-slate-600">尺寸模式</div>
       <select
         class="mt-1 w-full rounded border px-2 py-1"
         :value="store.canvas.sizeMode"
+        :disabled="!editable"
         @change="onCanvasSizeModeChange"
       >
         <option :value="CanvasSizeMode.FIT">自适应</option>
@@ -80,6 +85,7 @@ function onSnappingThresholdInput(event: Event): void {
           class="mt-1 w-full rounded border px-2 py-1"
           type="number"
           min="1"
+          :disabled="!editable"
           :value="store.canvas.fixedSize.width"
           @input="onFixedWidthInput"
         />
@@ -90,6 +96,7 @@ function onSnappingThresholdInput(event: Event): void {
           class="mt-1 w-full rounded border px-2 py-1"
           type="number"
           min="1"
+          :disabled="!editable"
           :value="store.canvas.fixedSize.height"
           @input="onFixedHeightInput"
         />
@@ -101,6 +108,7 @@ function onSnappingThresholdInput(event: Event): void {
       <input
         class="mt-1 h-8 w-full rounded border px-2 py-1"
         type="color"
+        :disabled="!editable"
         :value="store.canvas.backgroundColor"
         @input="onBackgroundColorChange"
       />
@@ -109,7 +117,12 @@ function onSnappingThresholdInput(event: Event): void {
     <div class="rounded border p-2">
       <label class="flex items-center justify-between">
         <div class="text-slate-600">网格</div>
-        <input type="checkbox" :checked="store.canvas.grid.enabled" @change="onGridEnabledChange" />
+        <input
+          type="checkbox"
+          :disabled="!editable"
+          :checked="store.canvas.grid.enabled"
+          @change="onGridEnabledChange"
+        />
       </label>
 
       <div class="mt-2 grid grid-cols-2 gap-2">
@@ -119,6 +132,7 @@ function onSnappingThresholdInput(event: Event): void {
             class="mt-1 w-full rounded border px-2 py-1"
             type="number"
             min="4"
+            :disabled="!editable"
             :value="store.canvas.grid.size"
             @input="onGridSizeInput"
           />
@@ -128,6 +142,7 @@ function onSnappingThresholdInput(event: Event): void {
           <input
             class="mt-1 h-8 w-full rounded border px-2 py-1"
             type="color"
+            :disabled="!editable"
             :value="store.canvas.grid.color"
             @input="onGridColorChange"
           />
@@ -140,6 +155,7 @@ function onSnappingThresholdInput(event: Event): void {
             min="0"
             max="1"
             step="0.05"
+            :disabled="!editable"
             :value="store.canvas.grid.opacity"
             @input="onGridOpacityInput"
           />
@@ -151,6 +167,7 @@ function onSnappingThresholdInput(event: Event): void {
             type="number"
             min="1"
             step="1"
+            :disabled="!editable"
             :value="store.canvas.grid.strokeWidth"
             @input="onGridStrokeWidthInput"
           />
@@ -163,6 +180,7 @@ function onSnappingThresholdInput(event: Event): void {
         <div class="text-slate-600">吸附</div>
         <input
           type="checkbox"
+          :disabled="!editable"
           :checked="store.snapping.enabled"
           @change="onSnappingEnabledChange"
         />
@@ -175,6 +193,7 @@ function onSnappingThresholdInput(event: Event): void {
           type="number"
           min="1"
           max="32"
+          :disabled="!editable"
           :value="store.snapping.thresholdPx"
           @input="onSnappingThresholdInput"
         />

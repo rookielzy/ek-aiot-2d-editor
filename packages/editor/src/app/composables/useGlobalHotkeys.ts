@@ -35,10 +35,11 @@ function resolveNudgeDelta(event: KeyboardEvent): { dx: number; dy: number } | n
   }
 }
 
-export function useGlobalHotkeys(): void {
+export function useGlobalHotkeys(params: { enabled?: () => boolean } = {}): void {
   const store = useEditorStore();
 
   function onGlobalKeyDown(event: KeyboardEvent): void {
+    if (params.enabled && !params.enabled()) return;
     if (isEditableTarget(event.target)) return;
 
     const key = event.key.toLowerCase();

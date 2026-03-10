@@ -4,6 +4,7 @@
 
 - 一个 Vue 组件：`EditorShell`
 - 一套可序列化的数据结构：`EditorDocument`（JSON 可导入导出）
+- 一组运行态配置：`mode / layout / hotkeys`
 - 一个 Pinia store：`useEditorStore()`（编辑器状态与 actions）
 
 对外导出见：`packages/editor/src/index.ts`
@@ -51,11 +52,73 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 </script>
 ```
 
-## 4. Tailwind（强提醒）
+## 4. `EditorShell` props
+
+### 4.1 `mode`
+
+- `edit`：默认；完整编辑态
+- `preview`：只读预览；不写 store；保留 pan/zoom/export PNG
+- `display`：运行态只读；默认 `canvas-only`；不显示 selection UI；保留 pan/zoom/export PNG
+
+### 4.2 `layout`
+
+- `full`：顶部工具栏 + 左物料 + 中央画布 + 右侧面板
+- `canvas-only`：仅保留顶部工具栏与中央画布
+
+说明：
+
+- 默认：`edit -> full`
+- 默认：`display -> canvas-only`
+- 你也可以显式传 `layout="full"` 覆盖 display 默认值
+
+### 4.3 `hotkeys`
+
+- 默认：`true`
+- 仅对 `edit` 生效
+- `preview/display` 下不会触发写型全局快捷键
+
+## 5. 常见用法
+
+### 5.1 只读预览
+
+```vue
+<template>
+  <div class="h-screen w-screen">
+    <EditorShell mode="preview" />
+  </div>
+</template>
+```
+
+### 5.2 只保留画布的预览
+
+```vue
+<template>
+  <div class="h-screen w-screen">
+    <EditorShell mode="preview" layout="canvas-only" :hotkeys="false" />
+  </div>
+</template>
+```
+
+### 5.3 运行态展示
+
+```vue
+<template>
+  <div class="h-screen w-screen">
+    <EditorShell mode="display" />
+  </div>
+</template>
+```
+
+说明：
+
+- 当前 `display` 仍显示绑定项预览文本（`--`）
+- 运行时值注入 `bindingValues` 属于后续 M3 能力，不在本轮 API 范围内
+
+## 6. Tailwind（强提醒）
 
 编辑器 UI 使用 Tailwind class；本包不产出 CSS。你需要让 Tailwind 扫描编辑器组件，生成对应样式。
 
-### 4.1 本仓库（workspace 源码联调）
+### 6.1 本仓库（workspace 源码联调）
 
 参考：`apps/playground/src/styles/tailwind.css`
 
@@ -64,7 +127,7 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 @import "tailwindcss";
 ```
 
-### 4.2 外部项目（从 node_modules 扫描）
+### 6.2 外部项目（从 node_modules 扫描）
 
 按你的 Tailwind 版本选择一种方式：
 
@@ -89,7 +152,7 @@ export default {
 
 > 注意：不同工程的路径/构建产物后缀可能不同；原则是“把编辑器组件里出现的 class 字符串扫描进去”。
 
-## 5. 多实例与状态隔离（现状说明）
+## 7. 多实例与状态隔离（现状说明）
 
 - store id 固定：`defineStore("editor", ...)`
 - 在同一个 Vue app + 同一个 Pinia 实例中：
@@ -97,6 +160,6 @@ export default {
 - 如需隔离：
   - 典型方式是拆成多个 Vue app（各自 `createPinia()`），或后续改造为 store factory（当前未提供）
 
-## 6. SSR/同构提示
+## 8. SSR/同构提示
 
 Konva 依赖 DOM；若在 SSR 框架中使用，需要确保编辑器只在 client 端渲染（例如 client-only 包装）。

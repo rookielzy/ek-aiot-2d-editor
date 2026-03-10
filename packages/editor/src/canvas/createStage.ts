@@ -7,7 +7,11 @@ import {
   type MaterialRenderType,
   type NodeInstance,
 } from "../types/schema";
-import type { SnappingConfig } from "../types/interaction";
+import {
+  EditorMode,
+  type EditorMode as EditorModeValue,
+  type SnappingConfig,
+} from "../types/interaction";
 import { isEditableTarget } from "../utils/dom";
 import { isTextNodeType } from "../utils/nodeTypes";
 import {
@@ -29,6 +33,7 @@ import { attachTransformerHandlers } from "./stage/transformerController";
 export type { StageSize } from "./stage/types";
 
 export interface CreateStageOptions {
+  mode?: EditorModeValue;
   onSelectionChange?: (selectedNodeIds: string[]) => void;
   onNodesVisualPatch?: (
     patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,
@@ -43,6 +48,7 @@ export interface ExportPngOptions {
 
 export interface StageHandle {
   stage: Konva.Stage;
+  setMode: (mode: EditorModeValue) => void;
   setSize: (size: StageSize) => void;
   setCanvasConfig: (canvas: CanvasConfig) => void;
   setSnappingConfig: (config: SnappingConfig) => void;
@@ -157,6 +163,7 @@ export function createStage(
   };
 
   let worldSize: StageSize = getWorldSize(canvasConfig, stageSize);
+  let mode: EditorModeValue = options.mode ?? EditorMode.EDIT;
 
   const stage = new Konva.Stage({
     container,
@@ -301,6 +308,10 @@ export function createStage(
   grid.setWorldSize(worldSize);
   grid.setViewTransform({ scale: worldGroup.scaleX(), position: worldGroup.position() });
 
+  function isEditMode(): boolean {
+    return mode === EditorMode.EDIT;
+  }
+
   function updateCursor(): void {
     if (!isMouseOver) {
       content.style.cursor = "default";
@@ -372,6 +383,11 @@ export function createStage(
   }
 
   function applyTransformerForSelection(): void {
+    if (!isEditMode()) {
+      detachTransformer();
+      return;
+    }
+
     if (selectedNodeIds.length !== 1) {
       detachTransformer();
       return;
@@ -409,6 +425,7 @@ export function createStage(
   }
 
   function requestSelectionChange(nextSelectedNodeIds: string[]): void {
+    if (!isEditMode()) return;
     options.onSelectionChange?.(nextSelectedNodeIds);
     setSelection(nextSelectedNodeIds);
   }
@@ -818,6 +835,7 @@ export function createStage(
 
     if (event.button !== 0) return;
     if (spacePressed) return;
+    if (!isEditMode()) return;
 
     resetSelectionGesture();
     resetNodeDragGesture();
@@ -884,6 +902,7 @@ export function createStage(
       return;
     }
 
+    if (!isEditMode()) return;
     if (!nodeDragPointerStart || !nodeDragPointerLatest || !nodeDragHitNodeId) return;
     if (event.cancelable) event.preventDefault();
 
@@ -974,6 +993,12 @@ export function createStage(
       return;
     }
 
+    if (!isEditMode()) {
+      resetNodeDragGesture();
+      resetSelectionGesture();
+      return;
+    }
+
     if (nodeDragActive) {
       if (event.cancelable) event.preventDefault();
 
@@ -1058,6 +1083,7 @@ export function createStage(
   }
 
   function onDoubleClick(event: MouseEvent): void {
+    if (!isEditMode()) return;
     if (panning) return;
     if (event.button !== 0) return;
     if (textEditOverlay.isActive()) return;
@@ -1137,6 +1163,22 @@ export function createStage(
   window.addEventListener("keyup", onKeyUp);
   window.addEventListener("mouseup", onMouseUp);
 
+  function setMode(nextMode: EditorModeValue): void {
+    if (nextMode === mode) return;
+    mode = nextMode;
+
+    textEditOverlay.finish({ commit: false });
+    resetNodeDragGesture();
+    resetSelectionGesture();
+    detachTransformer();
+
+    applySelection(mode === EditorMode.DISPLAY ? [] : selectedNodeIds);
+    applyTransformerForSelection();
+    worldLayer.batchDraw();
+    uiLayer.batchDraw();
+    updateCursor();
+  }
+
   function setSize(size: StageSize): void {
     stageSize = {
       width: Math.max(size.width, 1),
@@ -1196,6 +1238,7 @@ export function createStage(
 
   return {
     stage,
+    setMode,
     setSize,
     setCanvasConfig,
     setSnappingConfig,

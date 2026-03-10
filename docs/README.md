@@ -1,6 +1,6 @@
 # ek-aiot-2d-editor 文档
 
-> 2D 编辑器（Vue 3 + Pinia + Konva）。拖拽入画 → 属性编辑（含设备绑定/测点挂载）→ JSON 导入导出 → PNG 导出。
+> 2D 编辑器（Vue 3 + Pinia + Konva）。拖拽入画 → 属性编辑（含设备绑定/测点挂载）→ JSON 导入导出 → PNG 导出；同一套组件支持 `edit / preview / display` 三态。
 
 ## 导航
 
@@ -44,13 +44,21 @@ pnpm typecheck
 - 业务：设备绑定（deviceId/deviceName）、动态测点挂载（相对坐标随动、样式与格式规则）
 - 数据：导入/导出 JSON（`schemaVersion=1` 强校验）、导出 PNG（倍率 x1/x2/x3）
 - 效率：撤销/重做、复制/粘贴/删除、全局快捷键、方向键微移、视角辅助、拖拽吸附与辅助线
+- 宿主集成：`mode="edit|preview|display"`、`layout="full|canvas-only"`、`hotkeys` 开关
+
+## 只读模式概览
+
+- `edit`：完整编辑态；保留当前全部编辑能力
+- `preview`：只读预览；不写 store；保留 pan/zoom/export PNG；`full` 布局下右侧属性只读展示
+- `display`：运行态只读；默认 `canvas-only`；不显示 selection UI；保留 pan/zoom/export PNG
 
 ## 关键约束（必读）
 
 - Pinia store 只存可序列化 JSON；禁止存 Konva 实例（Konva 仅存在于 canvas engine）
+- `mode/layout/hotkeys` 为宿主运行态配置；不进入 `EditorDocument`
 - 编辑器 UI 使用 Tailwind class；本包不产出 CSS，样式由使用方生成（见 `./integration.md`）
 - `@ek-aiot/2d-editor`：ESM only；`vue/pinia/konva` 为 peerDependencies
 
 ## 需求来源
 
-- 原始需求：`../prd/RPDV1.0.md`
+- 当前 PRD：`../prd/PRDV2.0.md`

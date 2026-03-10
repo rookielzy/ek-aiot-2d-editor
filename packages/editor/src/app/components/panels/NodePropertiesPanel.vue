@@ -9,6 +9,10 @@ import NodeAppearancePanel from "./node/NodeAppearancePanel.vue";
 import NodeBusinessPanel from "./node/NodeBusinessPanel.vue";
 import NodeGeometryPanel from "./node/NodeGeometryPanel.vue";
 
+const props = defineProps<{
+  editable: boolean;
+}>();
+
 const store = useEditorStore();
 
 const selectedNode = computed(() => {
@@ -37,12 +41,20 @@ const selectedRenderType = computed(() => {
       <div class="text-xs text-slate-500">请选择一个图元</div>
     </template>
     <template v-else-if="store.selectedNodeIds.length >= 2">
-      <MultiSelectionPanel />
+      <MultiSelectionPanel :editable="props.editable" />
     </template>
     <template v-else-if="selectedNode">
-      <NodeAppearancePanel :node="selectedNode" :render-type="selectedRenderType" />
-      <NodeGeometryPanel :node="selectedNode" :render-type="selectedRenderType" />
-      <NodeBusinessPanel :node="selectedNode" />
+      <NodeAppearancePanel
+        :node="selectedNode"
+        :render-type="selectedRenderType"
+        :editable="props.editable"
+      />
+      <NodeGeometryPanel
+        :node="selectedNode"
+        :render-type="selectedRenderType"
+        :editable="props.editable"
+      />
+      <NodeBusinessPanel :node="selectedNode" :editable="props.editable" />
     </template>
   </div>
 </template>

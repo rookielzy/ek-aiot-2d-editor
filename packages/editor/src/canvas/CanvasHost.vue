@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { onBeforeUnmount, onMounted, ref, watch, type WatchStopHandle } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch, type WatchStopHandle } from "vue";
 
 import { getMaterialDragPayload } from "../materials/dnd";
 import { useEditorStore } from "../stores/editor.store";
+import { EditorMode, type EditorMode as EditorModeValue } from "../types/interaction";
 import type { CanvasConfig } from "../types/schema";
 import { createStage, type StageHandle } from "./createStage";
+
+const props = defineProps<{
+  mode: EditorModeValue;
+}>();
 
 const emit = defineEmits<{
   (e: "ready", handle: StageHandle): void;
@@ -13,6 +18,8 @@ const emit = defineEmits<{
 
 const store = useEditorStore();
 const { canvas, nodes, selectedNodeIds, snapping } = storeToRefs(store);
+
+const editable = computed(() => props.mode === EditorMode.EDIT);
 
 const containerRef = ref<HTMLDivElement | null>(null);
 let stageHandle: StageHandle | null = null;
@@ -23,6 +30,10 @@ let stopSnappingWatch: WatchStopHandle | null = null;
 
 let resizeObserver: ResizeObserver | null = null;
 let resizeRaf = 0;
+
+function resolveStageSelection(ids: string[]): string[] {
+  return props.mode === EditorMode.DISPLAY ? [] : ids;
+}
 
 function scheduleResize(): void {
   if (resizeRaf) return;
@@ -61,6 +72,7 @@ function applyCanvasConfig(next: CanvasConfig): void {
 }
 
 function onCanvasDragOver(event: DragEvent): void {
+  if (!editable.value) return;
   event.preventDefault();
   const dataTransfer = event.dataTransfer;
   if (!dataTransfer) return;
@@ -68,6 +80,7 @@ function onCanvasDragOver(event: DragEvent): void {
 }
 
 function onCanvasDrop(event: DragEvent): void {
+  if (!editable.value) return;
   event.preventDefault();
   const dataTransfer = event.dataTransfer;
   if (!dataTransfer || !stageHandle) return;
@@ -94,17 +107,27 @@ onMounted(() => {
   const container = containerRef.value;
   if (!container) return;
   stageHandle = createStage(container, {
+    mode: props.mode,
     resolveMaterialByType: (type) => store.materials.find((m) => m.type === type) ?? null,
-    onSelectionChange: (ids) => store.setSelectedNodeIds(ids),
-    onNodesVisualPatch: (patches) => store.patchNodesVisual(patches),
-    onNodeTextPatch: (payload) => store.patchNodeText(payload),
+    onSelectionChange: (ids) => {
+      if (!editable.value) return;
+      store.setSelectedNodeIds(ids);
+    },
+    onNodesVisualPatch: (patches) => {
+      if (!editable.value) return;
+      store.patchNodesVisual(patches);
+    },
+    onNodeTextPatch: (payload) => {
+      if (!editable.value) return;
+      store.patchNodeText(payload);
+    },
   });
   emit("ready", stageHandle);
 
   stageHandle.setNodes(nodes.value);
-  stageHandle.setSelection(selectedNodeIds.value);
   applyCanvasConfig(canvas.value);
   stageHandle.setSnappingConfig(snapping.value);
+  stageHandle.setSelection(resolveStageSelection(selectedNodeIds.value));
   enableResizeObserver();
 
   stopCanvasWatch = watch(
@@ -123,9 +146,14 @@ onMounted(() => {
     { deep: true },
   );
 
-  stopSelectionWatch = watch(selectedNodeIds, (next) => {
-    stageHandle?.setSelection(next);
-  });
+  stopSelectionWatch = watch(
+    [selectedNodeIds, () => props.mode],
+    ([nextSelectedNodeIds, nextMode]) => {
+      stageHandle?.setMode(nextMode);
+      stageHandle?.setSelection(nextMode === EditorMode.DISPLAY ? [] : nextSelectedNodeIds);
+    },
+    { immediate: false },
+  );
 
   stopSnappingWatch = watch(
     snapping,

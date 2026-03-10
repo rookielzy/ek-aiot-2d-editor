@@ -3,6 +3,10 @@ import { setMaterialDragPayload } from "../../materials/dnd";
 import { useEditorStore } from "../../stores/editor.store";
 import type { MaterialItem } from "../../types/schema";
 
+defineProps<{
+  editable: boolean;
+}>();
+
 const store = useEditorStore();
 
 function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
@@ -19,9 +23,10 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
       <div
         v-for="m in store.materials"
         :key="m.type"
-        class="cursor-grab rounded border px-2 py-1 text-xs text-slate-700 active:cursor-grabbing"
-        draggable="true"
-        @dragstart="onMaterialDragStart(m, $event)"
+        class="rounded border px-2 py-1 text-xs text-slate-700"
+        :class="editable ? 'cursor-grab active:cursor-grabbing' : 'cursor-not-allowed opacity-60'"
+        :draggable="editable"
+        @dragstart="editable ? onMaterialDragStart(m, $event) : undefined"
       >
         <div class="flex items-center gap-2">
           <img

@@ -251,6 +251,14 @@ export function useDataBindingDrafts(params: {
     syncDraftsFromNode(next);
   });
 
+  watch(params.enabled, (enabled) => {
+    if (enabled) return;
+    editingKey.value = null;
+    const node = params.node.value;
+    if (node) syncDraftsFromNode(node);
+    else clearDrafts();
+  });
+
   return {
     draftById,
     editingKey,

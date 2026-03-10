@@ -21,6 +21,7 @@ function resolveAspectRatio(node: NodeInstance, renderType: MaterialRenderType |
 export function useGeometryDraft(params: {
   node: ComputedRef<NodeInstance | null>;
   renderType: ComputedRef<MaterialRenderType | null>;
+  editable: ComputedRef<boolean>;
   patchVisual: (patch: Partial<NodeInstance["visual"]>) => void;
 }) {
   const draft = reactive<Record<GeometryField, string>>({
@@ -117,6 +118,12 @@ export function useGeometryDraft(params: {
 
   function onBlur(field: GeometryField): void {
     editingField.value = null;
+    const node = params.node.value;
+    if (!node) return;
+    if (!params.editable.value) {
+      syncDraftFromNode(node);
+      return;
+    }
     commitField(field);
   }
 
@@ -160,6 +167,14 @@ export function useGeometryDraft(params: {
     if (!next) return;
     if (editingField.value !== null) return;
     syncDraftFromNode(next);
+  });
+
+  watch(params.editable, (editable) => {
+    if (editable) return;
+    editingField.value = null;
+    const node = params.node.value;
+    if (node) syncDraftFromNode(node);
+    else clearDraft();
   });
 
   return { draft, keepRatio, onFocus, onInput, onBlur, onKeydown };

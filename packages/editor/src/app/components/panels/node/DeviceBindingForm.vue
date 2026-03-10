@@ -7,13 +7,16 @@ import { useDeviceDraft } from "../../../composables/useDeviceDraft";
 
 const props = defineProps<{
   node: NodeInstance;
+  editable: boolean;
 }>();
 
 const store = useEditorStore();
 const nodeRef = computed(() => props.node);
+const editableRef = computed(() => props.editable);
 
 const { draft, onFocus, onInput, onBlur, onKeydown } = useDeviceDraft({
   node: nodeRef,
+  editable: editableRef,
   commit: ({ deviceId, deviceName }) => {
     store.patchNodeDeviceInfo({ id: props.node.id, deviceId, deviceName });
     return store.nodes.find((item) => item.id === props.node.id) ?? null;
@@ -22,7 +25,7 @@ const { draft, onFocus, onInput, onBlur, onKeydown } = useDeviceDraft({
 </script>
 
 <template>
-  <div class="rounded border p-2">
+  <div class="rounded border p-2" :class="!editable ? 'opacity-60' : ''">
     <div class="flex items-center justify-between">
       <div class="text-slate-600">设备绑定</div>
       <div
@@ -40,6 +43,7 @@ const { draft, onFocus, onInput, onBlur, onKeydown } = useDeviceDraft({
           class="mt-1 w-full rounded border px-2 py-1"
           type="text"
           placeholder="如 TOWER_01"
+          :disabled="!editable"
           :value="draft.deviceId"
           @focus="onFocus('deviceId')"
           @input="onInput('deviceId', ($event.target as HTMLInputElement).value)"
@@ -55,6 +59,7 @@ const { draft, onFocus, onInput, onBlur, onKeydown } = useDeviceDraft({
           class="mt-1 w-full rounded border px-2 py-1"
           type="text"
           placeholder="如 1号冷却塔"
+          :disabled="!editable"
           :value="draft.deviceName"
           @focus="onFocus('deviceName')"
           @input="onInput('deviceName', ($event.target as HTMLInputElement).value)"
