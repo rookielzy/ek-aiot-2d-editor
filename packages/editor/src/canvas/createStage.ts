@@ -7,6 +7,7 @@ import {
   type MaterialRenderType,
   type NodeInstance,
 } from "../types/schema";
+import type { SnappingConfig } from "../types/interaction";
 import { isEditableTarget } from "../utils/dom";
 import { isTextNodeType } from "../utils/nodeTypes";
 import {
@@ -15,12 +16,13 @@ import {
   shouldKeepRatioForRenderType,
 } from "../utils/render";
 
-import type { NodeRenderRef, StageSize } from "./stage/types";
+import type { NodeRenderRef, Rect, StageSize } from "./stage/types";
 import { clampWorldPosition, getWorldSize, normalizeRect, rectsIntersect } from "./stage/math";
 import { createGridShape } from "./stage/grid";
 import { createPngExporter } from "./stage/exportPng";
 import { createImageCache } from "./stage/imageCache";
 import { createNodeRenderer } from "./stage/nodeRenderer";
+import { resolveSnapOffset, type SnapReferenceRect } from "./stage/snapping";
 import { createTextEditOverlay } from "./stage/textEditOverlay";
 import { attachTransformerHandlers } from "./stage/transformerController";
 
@@ -43,6 +45,7 @@ export interface StageHandle {
   stage: Konva.Stage;
   setSize: (size: StageSize) => void;
   setCanvasConfig: (canvas: CanvasConfig) => void;
+  setSnappingConfig: (config: SnappingConfig) => void;
   setNodes: (nodes: NodeInstance[]) => void;
   setSelection: (selectedNodeIds: string[]) => void;
   clientToWorldPoint: (client: { x: number; y: number }) => { x: number; y: number } | null;
@@ -60,9 +63,71 @@ const DEFAULT_POLYGON_SIDES = 6;
 const DEFAULT_TEXT_FONT_SIZE = 22;
 const DEFAULT_TEXT_FILL = "#0f172a";
 const MIN_TEXT_BOX_SIZE = 24;
+const DEFAULT_SNAPPING_THRESHOLD_PX = 6;
+
+interface DragStartPosition {
+  x: number;
+  y: number;
+}
+
+interface DragSession {
+  startPointer: { x: number; y: number };
+  targetIds: string[];
+  startPositionsById: Map<string, DragStartPosition>;
+  startRectsById: Map<string, Rect>;
+  combinedStartRect: Rect;
+  referenceRects: SnapReferenceRect[];
+}
 
 function clampZoomScale(value: number): number {
   return Math.min(MAX_ZOOM_SCALE, Math.max(MIN_ZOOM_SCALE, value));
+}
+
+function normalizeSnappingConfig(config: SnappingConfig): SnappingConfig {
+  const nextThresholdPx = Number.isFinite(config.thresholdPx)
+    ? Math.min(Math.max(Math.trunc(config.thresholdPx), 1), 32)
+    : DEFAULT_SNAPPING_THRESHOLD_PX;
+
+  return {
+    enabled: config.enabled === true,
+    thresholdPx: nextThresholdPx,
+  };
+}
+
+function isValidRect(rect: Rect | null): rect is Rect {
+  return (
+    rect !== null &&
+    Number.isFinite(rect.x) &&
+    Number.isFinite(rect.y) &&
+    Number.isFinite(rect.width) &&
+    Number.isFinite(rect.height) &&
+    rect.width >= 0 &&
+    rect.height >= 0
+  );
+}
+
+function unionRects(rects: Rect[]): Rect | null {
+  const first = rects[0];
+  if (!first) return null;
+
+  let minX = first.x;
+  let minY = first.y;
+  let maxX = first.x + first.width;
+  let maxY = first.y + first.height;
+
+  for (const rect of rects.slice(1)) {
+    minX = Math.min(minX, rect.x);
+    minY = Math.min(minY, rect.y);
+    maxX = Math.max(maxX, rect.x + rect.width);
+    maxY = Math.max(maxY, rect.y + rect.height);
+  }
+
+  return {
+    x: minX,
+    y: minY,
+    width: maxX - minX,
+    height: maxY - minY,
+  };
 }
 
 export function createStage(
@@ -85,6 +150,10 @@ export function createStage(
       opacity: 1,
       strokeWidth: 1,
     },
+  };
+  let snappingConfig: SnappingConfig = {
+    enabled: false,
+    thresholdPx: DEFAULT_SNAPPING_THRESHOLD_PX,
   };
 
   let worldSize: StageSize = getWorldSize(canvasConfig, stageSize);
@@ -202,11 +271,15 @@ export function createStage(
   let nodeDragActive = false;
   let nodeDragHitNodeId: string | null = null;
   let nodeDragTargetIds: string[] = [];
+  let nodeDragSession: DragSession | null = null;
 
   const content = stage.getContent();
 
   const imageCache = createImageCache();
   let stageDestroyed = false;
+
+  grid.setWorldSize(worldSize);
+  grid.setViewTransform({ scale: worldGroup.scaleX(), position: worldGroup.position() });
 
   function updateCursor(): void {
     if (!isMouseOver) {
@@ -235,6 +308,14 @@ export function createStage(
   function applyWorldSize(nextWorldSize: StageSize): void {
     worldSize = nextWorldSize;
     worldBoundsRect.size(worldSize);
+    grid.setWorldSize(worldSize);
+  }
+
+  function syncGridViewTransform(): void {
+    grid.setViewTransform({
+      scale: worldGroup.scaleX(),
+      position: worldGroup.position(),
+    });
   }
 
   function applySelection(nextSelectedNodeIds: string[]): void {
@@ -425,6 +506,8 @@ export function createStage(
 
     worldGroup.scale({ x: next.scale, y: next.scale });
     worldGroup.position(next.position);
+    syncGridViewTransform();
+    gridLayer.batchDraw();
     worldLayer.batchDraw();
   }
 
@@ -464,6 +547,7 @@ export function createStage(
 
     worldGroup.scale({ x: next.scale, y: next.scale });
     worldGroup.position(next.position);
+    syncGridViewTransform();
   }
 
   function zoomBy(multiplier: number): void {
@@ -483,7 +567,10 @@ export function createStage(
   function fitToWorld(): void {
     if (worldSize.width <= 0 || worldSize.height <= 0) return;
 
-    const targetScale = Math.min(stageSize.width / worldSize.width, stageSize.height / worldSize.height);
+    const targetScale = Math.min(
+      stageSize.width / worldSize.width,
+      stageSize.height / worldSize.height,
+    );
     if (!Number.isFinite(targetScale) || targetScale <= 0) return;
 
     applyViewTransform({
@@ -520,6 +607,65 @@ export function createStage(
     nodeDragActive = false;
     nodeDragHitNodeId = null;
     nodeDragTargetIds = [];
+    nodeDragSession = null;
+  }
+
+  function getPrimaryShapeRect(render: NodeRenderRef): Rect | null {
+    const rect = render.primaryShape.getClientRect({ relativeTo: worldGroup });
+    return isValidRect(rect) ? rect : null;
+  }
+
+  function createDragSession(
+    startPointer: { x: number; y: number },
+    targetIds: string[],
+  ): DragSession | null {
+    const startPositionsById = new Map<string, DragStartPosition>();
+    const startRectsById = new Map<string, Rect>();
+    const referenceRects: SnapReferenceRect[] = [];
+    const visibleTargetRects: Rect[] = [];
+    const targetIdSet = new Set(targetIds);
+
+    for (const id of targetIds) {
+      const render = nodeIdToRender.get(id);
+      if (!render) continue;
+
+      const x = render.group.x();
+      const y = render.group.y();
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        startPositionsById.set(id, { x, y });
+      }
+
+      const model = nodeIdToNode.get(id);
+      if (!model || !model.visual.visible) continue;
+
+      const rect = getPrimaryShapeRect(render);
+      if (!rect) continue;
+      startRectsById.set(id, rect);
+      visibleTargetRects.push(rect);
+    }
+
+    const combinedStartRect = unionRects(visibleTargetRects);
+    if (!combinedStartRect) return null;
+
+    for (const [id, render] of nodeIdToRender) {
+      if (targetIdSet.has(id)) continue;
+
+      const model = nodeIdToNode.get(id);
+      if (!model || !model.visual.visible) continue;
+
+      const rect = getPrimaryShapeRect(render);
+      if (!rect) continue;
+      referenceRects.push({ id, rect });
+    }
+
+    return {
+      startPointer,
+      targetIds,
+      startPositionsById,
+      startRectsById,
+      combinedStartRect,
+      referenceRects,
+    };
   }
 
   function isTransformerHit(hit: Konva.Node | null): boolean {
@@ -660,6 +806,8 @@ export function createStage(
       });
 
       worldGroup.position(next);
+      syncGridViewTransform();
+      gridLayer.batchDraw();
       worldLayer.batchDraw();
       return;
     }
@@ -671,8 +819,6 @@ export function createStage(
     const pointer = stage.getPointerPosition();
     if (!pointer) return;
 
-    const deltaViewportX = pointer.x - nodeDragPointerLatest.x;
-    const deltaViewportY = pointer.y - nodeDragPointerLatest.y;
     nodeDragPointerLatest = { x: pointer.x, y: pointer.y };
 
     const movedX = pointer.x - nodeDragPointerStart.x;
@@ -689,22 +835,53 @@ export function createStage(
         nodeDragTargetIds = [nodeDragHitNodeId];
         requestSelectionChange([nodeDragHitNodeId]);
       }
+
+      nodeDragSession = createDragSession(
+        { x: nodeDragPointerStart.x, y: nodeDragPointerStart.y },
+        nodeDragTargetIds,
+      );
     }
 
     if (nodeDragTargetIds.length === 0) return;
+    if (!nodeDragSession) return;
 
     const scale = worldGroup.scaleX();
     if (!Number.isFinite(scale) || scale === 0) return;
 
-    const deltaWorldX = deltaViewportX / scale;
-    const deltaWorldY = deltaViewportY / scale;
+    const rawDx = (pointer.x - nodeDragSession.startPointer.x) / scale;
+    const rawDy = (pointer.y - nodeDragSession.startPointer.y) / scale;
+
+    const dragRect: Rect = {
+      x: nodeDragSession.combinedStartRect.x + rawDx,
+      y: nodeDragSession.combinedStartRect.y + rawDy,
+      width: nodeDragSession.combinedStartRect.width,
+      height: nodeDragSession.combinedStartRect.height,
+    };
+
+    const thresholdWorld = snappingConfig.thresholdPx / scale;
+    const snap = snappingConfig.enabled
+      ? resolveSnapOffset({
+          dragRect,
+          referenceRects: nodeDragSession.referenceRects,
+          gridSize: canvasConfig.grid.enabled ? canvasConfig.grid.size : null,
+          thresholdWorld,
+        })
+      : { dx: 0, dy: 0 };
+
+    const nextDx = rawDx + snap.dx;
+    const nextDy = rawDy + snap.dy;
 
     for (const id of nodeDragTargetIds) {
       const render = nodeIdToRender.get(id);
       if (!render) continue;
-      const group = render.group;
-      group.x(group.x() + deltaWorldX);
-      group.y(group.y() + deltaWorldY);
+
+      const startPosition = nodeDragSession.startPositionsById.get(id);
+      if (!startPosition) continue;
+
+      render.group.position({
+        x: startPosition.x + nextDx,
+        y: startPosition.y + nextDy,
+      });
     }
 
     if (nodeDragTargetIds.length === 1 && transformer.visible()) {
@@ -899,6 +1076,7 @@ export function createStage(
     }
 
     clampWorldGroupPosition();
+    gridLayer.batchDraw();
     stage.batchDraw();
   }
 
@@ -911,6 +1089,10 @@ export function createStage(
     clampWorldGroupPosition();
     gridLayer.batchDraw();
     worldLayer.batchDraw();
+  }
+
+  function setSnappingConfig(config: SnappingConfig): void {
+    snappingConfig = normalizeSnappingConfig(config);
   }
 
   const pngExporter = createPngExporter({
@@ -939,6 +1121,7 @@ export function createStage(
     stage,
     setSize,
     setCanvasConfig,
+    setSnappingConfig,
     setNodes,
     setSelection,
     clientToWorldPoint,

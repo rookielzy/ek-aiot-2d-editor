@@ -5,6 +5,7 @@ import {
   type MaterialItem,
   type NodeInstance,
 } from "../../types/schema";
+import type { SnappingConfig } from "../../types/interaction";
 import { MULTI_LINE_TEXT_TYPE, SINGLE_LINE_TEXT_TYPE } from "../../utils/nodeTypes";
 import { MIN_NODE_SIZE } from "../../utils/render";
 
@@ -173,6 +174,13 @@ export function createDefaultCanvas(): CanvasConfig {
       opacity: 1,
       strokeWidth: 1,
     },
+  };
+}
+
+export function createDefaultSnappingConfig(): SnappingConfig {
+  return {
+    enabled: false,
+    thresholdPx: 6,
   };
 }
 

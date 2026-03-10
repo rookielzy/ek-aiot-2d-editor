@@ -12,13 +12,14 @@ const emit = defineEmits<{
 }>();
 
 const store = useEditorStore();
-const { canvas, nodes, selectedNodeIds } = storeToRefs(store);
+const { canvas, nodes, selectedNodeIds, snapping } = storeToRefs(store);
 
 const containerRef = ref<HTMLDivElement | null>(null);
 let stageHandle: StageHandle | null = null;
 let stopCanvasWatch: WatchStopHandle | null = null;
 let stopNodesWatch: WatchStopHandle | null = null;
 let stopSelectionWatch: WatchStopHandle | null = null;
+let stopSnappingWatch: WatchStopHandle | null = null;
 
 let resizeObserver: ResizeObserver | null = null;
 let resizeRaf = 0;
@@ -103,6 +104,7 @@ onMounted(() => {
   stageHandle.setNodes(nodes.value);
   stageHandle.setSelection(selectedNodeIds.value);
   applyCanvasConfig(canvas.value);
+  stageHandle.setSnappingConfig(snapping.value);
   enableResizeObserver();
 
   stopCanvasWatch = watch(
@@ -124,6 +126,14 @@ onMounted(() => {
   stopSelectionWatch = watch(selectedNodeIds, (next) => {
     stageHandle?.setSelection(next);
   });
+
+  stopSnappingWatch = watch(
+    snapping,
+    (next) => {
+      stageHandle?.setSnappingConfig(next);
+    },
+    { deep: true },
+  );
 });
 
 onBeforeUnmount(() => {
@@ -133,6 +143,8 @@ onBeforeUnmount(() => {
   stopNodesWatch = null;
   stopSelectionWatch?.();
   stopSelectionWatch = null;
+  stopSnappingWatch?.();
+  stopSnappingWatch = null;
   disableResizeObserver();
   stageHandle?.destroy();
   stageHandle = null;

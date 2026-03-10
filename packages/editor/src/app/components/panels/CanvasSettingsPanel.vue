@@ -46,6 +46,15 @@ function onGridStrokeWidthInput(event: Event): void {
   const strokeWidth = Number((event.target as HTMLInputElement).value);
   store.setGridStrokeWidth(strokeWidth);
 }
+
+function onSnappingEnabledChange(event: Event): void {
+  store.setSnappingEnabled((event.target as HTMLInputElement).checked);
+}
+
+function onSnappingThresholdInput(event: Event): void {
+  const threshold = Number((event.target as HTMLInputElement).value);
+  store.setSnappingThresholdPx(threshold);
+}
 </script>
 
 <template>
@@ -147,6 +156,33 @@ function onGridStrokeWidthInput(event: Event): void {
           />
         </label>
       </div>
+    </div>
+
+    <div class="rounded border p-2">
+      <label class="flex items-center justify-between">
+        <div class="text-slate-600">吸附</div>
+        <input
+          type="checkbox"
+          :checked="store.snapping.enabled"
+          @change="onSnappingEnabledChange"
+        />
+      </label>
+
+      <label class="mt-2 block">
+        <div class="text-slate-600">阈值（px）</div>
+        <input
+          class="mt-1 w-full rounded border px-2 py-1"
+          type="number"
+          min="1"
+          max="32"
+          :value="store.snapping.thresholdPx"
+          @input="onSnappingThresholdInput"
+        />
+      </label>
+
+      <div class="pt-2 text-[11px] text-slate-500">仅拖拽节点时生效；默认关闭</div>
+      <div class="pt-1 text-[11px] text-slate-500">网格吸附依赖“网格”已开启；对象吸附始终可用</div>
+      <div class="pt-1 text-[11px] text-slate-500">业务测点文本不参与吸附边界</div>
     </div>
   </div>
 </template>

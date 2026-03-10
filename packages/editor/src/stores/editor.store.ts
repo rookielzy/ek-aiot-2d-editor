@@ -11,6 +11,7 @@ import {
   type MaterialItem,
   type NodeInstance,
 } from "../types/schema";
+import type { SnappingConfig } from "../types/interaction";
 import { isTextNodeType } from "../utils/nodeTypes";
 import {
   fallbackRenderTypeForNodeType,
@@ -34,6 +35,7 @@ import {
   createDefaultHistory,
   createDemoNode,
   createNodeFromMaterial,
+  createDefaultSnappingConfig,
 } from "./editor/factories";
 import {
   buildAlignPatches,
@@ -62,6 +64,7 @@ export interface EditorState {
   canvas: CanvasConfig;
   nodes: NodeInstance[];
   selectedNodeIds: string[];
+  snapping: SnappingConfig;
   history: EditorHistoryState;
   clipboard: EditorClipboardState;
 }
@@ -84,6 +87,7 @@ export const useEditorStore = defineStore("editor", {
     canvas: createDefaultCanvas(),
     nodes: [],
     selectedNodeIds: [],
+    snapping: createDefaultSnappingConfig(),
     history: createDefaultHistory(),
     clipboard: createDefaultClipboard(),
   }),
@@ -682,6 +686,16 @@ export const useEditorStore = defineStore("editor", {
       if (nextStrokeWidth === this.canvas.grid.strokeWidth) return;
       this.captureHistoryCheckpoint({ mergeKey: "canvas" });
       this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, strokeWidth: nextStrokeWidth } };
+    },
+    setSnappingEnabled(enabled: boolean): void {
+      if (enabled === this.snapping.enabled) return;
+      this.snapping = { ...this.snapping, enabled };
+    },
+    setSnappingThresholdPx(thresholdPx: number): void {
+      if (!Number.isFinite(thresholdPx)) return;
+      const nextThresholdPx = clampInt(thresholdPx, 1, 32);
+      if (nextThresholdPx === this.snapping.thresholdPx) return;
+      this.snapping = { ...this.snapping, thresholdPx: nextThresholdPx };
     },
     exportDocument(): EditorDocument {
       return {

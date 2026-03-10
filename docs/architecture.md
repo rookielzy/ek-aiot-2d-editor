@@ -94,9 +94,18 @@ flowchart TB
 ### 拖拽移动（patch 回流）
 
 - drag 达到阈值后开始移动（按当前缩放换算 world delta）
+- 若启用吸附：
+  - 基于 drag session 起点做累计位移计算（不是上一帧增量叠加）
+  - 通过 `packages/editor/src/canvas/stage/snapping.ts` 计算网格 / 对象吸附修正量
+  - 对象边界取 primary shape 的视觉 bbox；不含业务测点文本
 - mouseup 收集 `x/y` patch，调用 `onNodesVisualPatch`
 
 落点：`packages/editor/src/canvas/createStage.ts`
+
+补充：
+
+- snapping config 为 runtime-only state；不进入 `EditorDocument`
+- 本轮只做吸附，不做 guides 可视辅助线
 
 ### Transformer：缩放/旋转（回写 width/height，清 scale）
 
@@ -113,11 +122,13 @@ flowchart TB
 - wheel 缩放：以鼠标点为中心；scale clamp
 - Pan：Space + 左键拖拽，或右键拖拽
 - `clampWorldPosition`：防止 world 完全移出视口
+- grid 视觉层按 world transform 重算可见网格线；保证可见网格与网格吸附语义一致
 
 落点：
 
 - 手势：`packages/editor/src/canvas/createStage.ts`
 - 数学/夹取：`packages/editor/src/canvas/stage/math.ts`
+- snapping 计算：`packages/editor/src/canvas/stage/snapping.ts`
 
 ### 文本编辑（overlay textarea）
 
