@@ -5,7 +5,7 @@
 - Store（Pinia）：唯一权威状态；只存可序列化 JSON
 - Canvas Engine（Konva）：只管渲染与交互临时态；通过 callback 回流 patch 到 store
 - `CanvasHost`：桥接层；watch store → 推送到 stage；stage → 回调 patch 给 store
-- `mode / layout / hotkeys / bindingValues`：宿主运行态输入；不进 store，不进 `EditorDocument`
+- `mode / layout / hotkeys / bindingValues / storeId`：宿主运行态输入；不进 `EditorDocument`
 
 ## 分层与职责
 
@@ -27,12 +27,13 @@
 
 ```mermaid
 flowchart LR
-  Shell[EditorShell]
-  Runtime[宿主 bindingValues]
-  UI[Vue UI 组件与表单] -->|actions| Store[Pinia: editor.store]
-  Store -->|watch: canvas, nodes, selection| Host[CanvasHost]
-  Host -->|setCanvasConfig, setNodes, setSelection| Stage[Konva StageHandle]
+  Shell["EditorShell"]
+  Runtime["宿主 bindingValues"]
+  UI["Vue UI 组件与表单"] -->|actions| Store["Pinia: scoped editor store"]
+  Store -->|watch: canvas, nodes, selection| Host["CanvasHost"]
+  Host -->|setCanvasConfig, setNodes, setSelection| Stage["Konva StageHandle"]
   Runtime --> Shell
+  Shell -->|storeId -> createEditorStore| Store
   Shell --> Host
   Host -->|setBindingValues| Stage
   Stage -->|callbacks: selection, nodesVisual, textPatch| Host
@@ -43,13 +44,14 @@ flowchart LR
 
 要点：
 
-- Store：唯一“权威状态”（JSON）
+- Store：唯一“权威状态”（JSON）；可按 `storeId` 解析为 scoped instance
 - Stage：Konva 实例 + 手势状态 + 文本编辑 overlay（不可序列化）
 - `bindingValues`：宿主 runtime-only 输入；不进 store，不进 `EditorDocument`
+- `storeId`：宿主 runtime-only 输入；仅决定当前 `EditorShell` 绑定哪一个 editor store instance
 - 回流只用 patch（例如 `{id, {x,y,width,height,...}}`），不回传 Konva 实例
 - readonly 的 root-cause 修复点不在 store，而在 `CanvasHost/createStage` 的回流总闸
 
-## 模式层（`mode / layout / hotkeys / bindingValues`）
+## 模式层（`mode / layout / hotkeys / bindingValues / storeId`）
 
 ### `EditorShell`
 
@@ -59,10 +61,12 @@ flowchart LR
 - `layout="full|canvas-only"`
 - `hotkeys`
 - `bindingValues`
+- `storeId`
 
 职责：
 
 - 解析默认布局：`display` 未显式传 `layout` 时默认 `canvas-only`
+- 解析当前实例 store：`createEditorStore(storeId)`；并通过内部 context 下发到子树
 - 将 readonly 语义向 `Toolbar / MaterialPanel / RightSidebar / CanvasHost` 传递
 - 将 `bindingValues` 作为 runtime-only 输入透传到 `CanvasHost`
 - 保持默认 `<EditorShell />` 行为与旧版本一致（`edit + full + hotkeys=true`）
@@ -74,6 +78,20 @@ flowchart LR
 - 这是宿主运行态输入，不是文档内容
 - 不能污染导出 JSON
 - 同一份 `EditorDocument` 可以在不同宿主场景下以不同 mode 打开
+
+### scoped store 解析
+
+- 默认：`<EditorShell />` -> 绑定默认 store id `editor`
+- 多实例：`<EditorShell store-id="editor-a" />`、`<EditorShell store-id="editor-b" />`
+- `EditorShell` 根部负责：
+  - 解析 `createEditorStore(storeId)()`
+  - `provide` 当前实例 store
+  - 子组件统一通过 `useEditorScopedStore()` 读取当前实例 store
+
+收益：
+
+- 同一 Vue app + 同一 Pinia 下，多个 `EditorShell` 可隔离 `nodes / selection / history / clipboard / canvas / snapping`
+- 默认 `useEditorStore()` 旧路径继续保留
 
 ## Canvas Engine（Konva）内部结构
 

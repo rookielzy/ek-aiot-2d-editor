@@ -16,9 +16,13 @@ const mode = ref<EditorModeType>(EditorMode.EDIT);
 const hotkeys = ref(true);
 const layoutSelect = ref<LayoutControlValue>("auto");
 const bindingValuesEnabled = ref(true);
+const multiInstance = ref(false);
 const tempInInput = ref("12.3");
 const tempOutInput = ref("7.1");
 const emptyBindingValues: BindingValues = {};
+const mainStoreId = "playground-main";
+const leftStoreId = "playground-a";
+const rightStoreId = "playground-b";
 
 function parseDemoBindingValue(rawValue: string): BindingRuntimeValue {
   const trimmed = rawValue.trim();
@@ -77,6 +81,12 @@ const behaviorHints = computed<string[]>(() => {
     hints.push("bindingValues=false；display 下仍回退 `--`");
   }
 
+  if (multiInstance.value) {
+    hints.push(`multi-instance=true；左右实例使用 \`${leftStoreId}\` / \`${rightStoreId}\` 独立 store`);
+  } else {
+    hints.push(`single-instance=true；当前实例 store-id = \`${mainStoreId}\``);
+  }
+
   return hints;
 });
 </script>
@@ -124,6 +134,13 @@ const behaviorHints = computed<string[]>(() => {
               <input v-model="bindingValuesEnabled" class="h-4 w-4" type="checkbox" />
               <span>bindingValues</span>
             </label>
+
+            <label
+              class="flex min-h-11 items-center gap-3 rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700"
+            >
+              <input v-model="multiInstance" class="h-4 w-4" type="checkbox" />
+              <span>multi-instance</span>
+            </label>
           </div>
 
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:max-w-md">
@@ -156,6 +173,9 @@ const behaviorHints = computed<string[]>(() => {
           </div>
           <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
             输入支持：数字 / true / false / null / 任意文本
+          </div>
+          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+            `multi-instance=true` 时渲染 `playground-a / playground-b`
           </div>
         </div>
 
@@ -202,15 +222,48 @@ const behaviorHints = computed<string[]>(() => {
     </section>
 
     <main class="min-h-0 flex-1 p-3 sm:p-4">
-      <div
-        class="h-full min-h-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
-      >
+      <div v-if="!multiInstance" class="h-full min-h-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <EditorShell
           :mode="mode"
           :layout="layout"
           :hotkeys="hotkeys"
           :binding-values="bindingValues"
+          :store-id="mainStoreId"
         />
+      </div>
+
+      <div v-else class="grid h-full min-h-0 gap-3 xl:grid-cols-2">
+        <section class="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div class="border-b border-slate-200 px-3 py-2 text-xs font-medium text-slate-700">
+            实例 A · store-id = {{ leftStoreId }}
+          </div>
+          <div class="min-h-0 flex-1">
+            <EditorShell
+              class="h-full w-full"
+              :mode="mode"
+              :layout="layout"
+              :hotkeys="hotkeys"
+              :binding-values="bindingValues"
+              :store-id="leftStoreId"
+            />
+          </div>
+        </section>
+
+        <section class="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div class="border-b border-slate-200 px-3 py-2 text-xs font-medium text-slate-700">
+            实例 B · store-id = {{ rightStoreId }}
+          </div>
+          <div class="min-h-0 flex-1">
+            <EditorShell
+              class="h-full w-full"
+              :mode="mode"
+              :layout="layout"
+              :hotkeys="hotkeys"
+              :binding-values="bindingValues"
+              :store-id="rightStoreId"
+            />
+          </div>
+        </section>
       </div>
     </main>
   </div>

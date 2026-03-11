@@ -3,7 +3,7 @@ import { storeToRefs } from "pinia";
 import { computed, onBeforeUnmount, onMounted, ref, watch, type WatchStopHandle } from "vue";
 
 import { getMaterialDragPayload } from "../materials/dnd";
-import { useEditorStore } from "../stores/editor.store";
+import { useEditorScopedStore } from "../stores/editorStoreContext";
 import { EditorMode, type EditorMode as EditorModeValue } from "../types/interaction";
 import type { BindingValues } from "../types/runtime";
 import type { CanvasConfig } from "../types/schema";
@@ -18,7 +18,7 @@ const emit = defineEmits<{
   (e: "ready", handle: StageHandle): void;
 }>();
 
-const store = useEditorStore();
+const store = useEditorScopedStore();
 const { canvas, nodes, selectedNodeIds, snapping } = storeToRefs(store);
 
 const editable = computed(() => props.mode === EditorMode.EDIT);

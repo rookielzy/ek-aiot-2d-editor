@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { useEditorStore } from "../../../../stores/editor.store";
+import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance } from "../../../../types/schema";
 import { useDeviceDraft } from "../../../composables/useDeviceDraft";
 
@@ -10,7 +10,7 @@ const props = defineProps<{
   editable: boolean;
 }>();
 
-const store = useEditorStore();
+const store = useEditorScopedStore();
 const nodeRef = computed(() => props.node);
 const editableRef = computed(() => props.editable);
 

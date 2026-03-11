@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { setMaterialDragPayload } from "../../materials/dnd";
-import { useEditorStore } from "../../stores/editor.store";
+import { useEditorScopedStore } from "../../stores/editorStoreContext";
 import type { MaterialItem } from "../../types/schema";
 
 defineProps<{
   editable: boolean;
 }>();
 
-const store = useEditorStore();
+const store = useEditorScopedStore();
 
 function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
   const dataTransfer = event.dataTransfer;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { useEditorStore } from "../../../../stores/editor.store";
+import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { MaterialRenderType, NodeInstance } from "../../../../types/schema";
 
 const props = defineProps<{
@@ -10,7 +10,7 @@ const props = defineProps<{
   editable: boolean;
 }>();
 
-const store = useEditorStore();
+const store = useEditorScopedStore();
 
 const canEditFill = computed(() => {
   const renderType = props.renderType;

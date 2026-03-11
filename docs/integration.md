@@ -4,8 +4,9 @@
 
 - 一个 Vue 组件：`EditorShell`
 - 一套可序列化的数据结构：`EditorDocument`（JSON 可导入导出）
-- 一组运行态输入：`mode / layout / hotkeys / bindingValues`
-- 一个 Pinia store：`useEditorStore()`（编辑器状态与 actions）
+- 一组运行态输入：`mode / layout / hotkeys / bindingValues / storeId`
+- 一个默认 Pinia store：`useEditorStore()`（默认 id = `editor`）
+- 一个 store factory：`createEditorStore(storeId)`（多实例隔离）
 
 对外导出见：`packages/editor/src/index.ts`
 
@@ -85,6 +86,19 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - `edit/preview` 仍显示预览文本 `--`
 - `bindingValues` 属于宿主运行态输入；不进 store，不进 `EditorDocument`
 
+### 4.5 `storeId`
+
+- 类型：`string | null | undefined`
+- 默认：`null`（内部回退到默认 store id `editor`）
+- 用途：决定当前 `EditorShell` 绑定哪一个 editor store instance
+- 适用场景：同一 Vue app + 同一 Pinia 下挂多个编辑器实例
+
+说明：
+
+- `storeId` 只影响 store scope，不影响导出 JSON 内容
+- `storeId` 应视为实例 identity；初始化后建议保持稳定
+- 若要切换到另一个 `storeId`，建议通过 `:key` remount `EditorShell`
+
 ## 5. 常见用法
 
 ### 5.1 只读预览
@@ -132,6 +146,40 @@ const bindingValues: BindingValues = {
 - 缺失 key / `null` / 空串 / 非法 number 会回退显示 `--`
 - `display` 显示真实值；`edit/preview` 仍显示预览文本 `--`
 
+### 5.4 同页多实例
+
+```vue
+<template>
+  <div class="grid h-screen w-screen gap-4 xl:grid-cols-2">
+    <EditorShell store-id="editor-a" />
+    <EditorShell store-id="editor-b" />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { EditorShell } from "@ek-aiot/2d-editor";
+</script>
+```
+
+说明：
+
+- `editor-a` 与 `editor-b` 各自拥有独立 `nodes / selection / history / clipboard / canvas / snapping`
+- 不传 `store-id` 时，默认仍绑定 `editor`
+
+### 5.5 外部直接访问某个实例 store
+
+```ts
+import { createEditorStore } from "@ek-aiot/2d-editor";
+
+const useEditorAStore = createEditorStore("editor-a");
+const useEditorBStore = createEditorStore("editor-b");
+```
+
+说明：
+
+- 宿主若同时使用 `<EditorShell store-id="editor-a" />`，两边会绑定到同一实例 store
+- 不需要额外创建私有 Pinia；仍使用宿主 app 已注入的 Pinia
+
 ## 6. Tailwind（强提醒）
 
 编辑器 UI 使用 Tailwind class；本包不产出 CSS。你需要让 Tailwind 扫描编辑器组件，生成对应样式。
@@ -170,13 +218,17 @@ export default {
 
 > 注意：不同工程的路径/构建产物后缀可能不同；原则是“把编辑器组件里出现的 class 字符串扫描进去”。
 
-## 7. 多实例与状态隔离（现状说明）
+## 7. 多实例与状态隔离
 
-- store id 固定：`defineStore("editor", ...)`
-- 在同一个 Vue app + 同一个 Pinia 实例中：
-  - 多个 `EditorShell` 默认共享同一份 store（状态会互相影响）
-- 如需隔离：
-  - 典型方式是拆成多个 Vue app（各自 `createPinia()`），或后续改造为 store factory（当前未提供）
+- 默认行为：
+  - `<EditorShell />` 与 `useEditorStore()` 仍绑定默认 store id `editor`
+  - 所以同页多个**未传** `store-id` 的 `EditorShell`，仍会共享默认 store
+- 隔离方式：
+  - 给每个 `EditorShell` 传唯一 `store-id`
+  - 宿主若要外部访问对应实例 store，使用同一个 `createEditorStore(storeId)`
+- 当前范围：
+  - 已解决 store 级状态隔离
+  - 多实例下更细粒度的“只命中当前聚焦实例”的 hotkeys/focus 管理，不在本轮范围
 
 ## 8. SSR/同构提示
 

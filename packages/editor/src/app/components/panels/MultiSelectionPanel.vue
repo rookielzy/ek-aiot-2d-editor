@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { useEditorStore } from "../../../stores/editor.store";
+import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import type { AlignKind, DistributeKind, MatchSizeKind } from "../../../stores/editor/geometryOps";
 
 const props = defineProps<{
   editable: boolean;
 }>();
 
-const store = useEditorStore();
+const store = useEditorScopedStore();
 
 const canAlign = computed(() => props.editable && store.selectedNodeIds.length >= 2);
 const canDistribute = computed(() => props.editable && store.selectedNodeIds.length >= 3);

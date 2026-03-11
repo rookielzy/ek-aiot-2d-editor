@@ -81,22 +81,31 @@ export interface EditorClipboardState {
   pasteCount: number;
 }
 
-export const useEditorStore = defineStore("editor", {
-  state: (): EditorState => ({
-    materials,
-    canvas: createDefaultCanvas(),
-    nodes: [],
-    selectedNodeIds: [],
-    snapping: createDefaultSnappingConfig(),
-    history: createDefaultHistory(),
-    clipboard: createDefaultClipboard(),
-  }),
-  getters: {
-    canUndo: (state) => state.history.past.length > 0,
-    canRedo: (state) => state.history.future.length > 0,
-    canPaste: (state) => state.clipboard.nodes.length > 0,
-  },
-  actions: {
+export const DEFAULT_EDITOR_STORE_ID = "editor";
+
+function normalizeEditorStoreId(storeId?: string | null): string {
+  if (typeof storeId !== "string") return DEFAULT_EDITOR_STORE_ID;
+  const trimmedStoreId = storeId.trim();
+  return trimmedStoreId.length > 0 ? trimmedStoreId : DEFAULT_EDITOR_STORE_ID;
+}
+
+function createEditorStoreDefinition(storeId: string) {
+  return defineStore(storeId, {
+    state: (): EditorState => ({
+      materials,
+      canvas: createDefaultCanvas(),
+      nodes: [],
+      selectedNodeIds: [],
+      snapping: createDefaultSnappingConfig(),
+      history: createDefaultHistory(),
+      clipboard: createDefaultClipboard(),
+    }),
+    getters: {
+      canUndo: (state) => state.history.past.length > 0,
+      canRedo: (state) => state.history.future.length > 0,
+      canPaste: (state) => state.clipboard.nodes.length > 0,
+    },
+    actions: {
     resetHistoryMergeMeta(): void {
       this.history.lastMergeKey = null;
       this.history.lastRecordedAt = 0;
@@ -691,29 +700,47 @@ export const useEditorStore = defineStore("editor", {
       if (enabled === this.snapping.enabled) return;
       this.snapping = { ...this.snapping, enabled };
     },
-    setSnappingThresholdPx(thresholdPx: number): void {
-      if (!Number.isFinite(thresholdPx)) return;
-      const nextThresholdPx = clampInt(thresholdPx, 1, 32);
-      if (nextThresholdPx === this.snapping.thresholdPx) return;
-      this.snapping = { ...this.snapping, thresholdPx: nextThresholdPx };
+      setSnappingThresholdPx(thresholdPx: number): void {
+        if (!Number.isFinite(thresholdPx)) return;
+        const nextThresholdPx = clampInt(thresholdPx, 1, 32);
+        if (nextThresholdPx === this.snapping.thresholdPx) return;
+        this.snapping = { ...this.snapping, thresholdPx: nextThresholdPx };
+      },
+      exportDocument(): EditorDocument {
+        return {
+          schemaVersion: EditorSchemaVersion,
+          canvas: cloneCanvasConfig(this.canvas),
+          nodes: toRaw(this.nodes).map((node) => cloneNodeInstance(node)),
+        };
+      },
+      applyDocument(doc: EditorDocument): void {
+        const rawDoc = toRaw(doc);
+        this.canvas = cloneCanvasConfig(rawDoc.canvas);
+        this.nodes = toRaw(rawDoc.nodes).map((node) => {
+          const cloned = cloneNodeInstance(node);
+          const style = normalizeVisualStyleForNode({ type: cloned.type, visual: cloned.visual });
+          const businessData = normalizeBusinessData(cloned.businessData);
+          return { ...cloned, visual: { ...cloned.visual, ...style }, businessData };
+        });
+        this.selectedNodeIds = [];
+      },
     },
-    exportDocument(): EditorDocument {
-      return {
-        schemaVersion: EditorSchemaVersion,
-        canvas: cloneCanvasConfig(this.canvas),
-        nodes: toRaw(this.nodes).map((node) => cloneNodeInstance(node)),
-      };
-    },
-    applyDocument(doc: EditorDocument): void {
-      const rawDoc = toRaw(doc);
-      this.canvas = cloneCanvasConfig(rawDoc.canvas);
-      this.nodes = toRaw(rawDoc.nodes).map((node) => {
-        const cloned = cloneNodeInstance(node);
-        const style = normalizeVisualStyleForNode({ type: cloned.type, visual: cloned.visual });
-        const businessData = normalizeBusinessData(cloned.businessData);
-        return { ...cloned, visual: { ...cloned.visual, ...style }, businessData };
-      });
-      this.selectedNodeIds = [];
-    },
-  },
-});
+  });
+}
+
+export type EditorStoreDefinition = ReturnType<typeof createEditorStoreDefinition>;
+export type EditorStore = ReturnType<EditorStoreDefinition>;
+
+const editorStoreDefinitionCache = new Map<string, EditorStoreDefinition>();
+
+export function createEditorStore(storeId?: string | null): EditorStoreDefinition {
+  const resolvedStoreId = normalizeEditorStoreId(storeId);
+  const cachedStoreDefinition = editorStoreDefinitionCache.get(resolvedStoreId);
+  if (cachedStoreDefinition) return cachedStoreDefinition;
+
+  const storeDefinition = createEditorStoreDefinition(resolvedStoreId);
+  editorStoreDefinitionCache.set(resolvedStoreId, storeDefinition);
+  return storeDefinition;
+}
+
+export const useEditorStore = createEditorStore(DEFAULT_EDITOR_STORE_ID);

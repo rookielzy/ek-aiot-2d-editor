@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { useEditorStore } from "../../../stores/editor.store";
+import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import type { MaterialRenderType } from "../../../types/schema";
 import { fallbackRenderTypeForNodeType } from "../../../utils/render";
 import MultiSelectionPanel from "./MultiSelectionPanel.vue";
@@ -13,7 +13,7 @@ const props = defineProps<{
   editable: boolean;
 }>();
 
-const store = useEditorStore();
+const store = useEditorScopedStore();
 
 const selectedNode = computed(() => {
   if (store.selectedNodeIds.length !== 1) return null;

@@ -3,6 +3,8 @@ import { computed, ref } from "vue";
 
 import CanvasHost from "../canvas/CanvasHost.vue";
 import type { StageHandle } from "../canvas/createStage";
+import { createEditorStore } from "../stores/editor.store";
+import { provideEditorStore } from "../stores/editorStoreContext";
 import {
   EditorLayout,
   EditorMode,
@@ -22,16 +24,21 @@ const props = withDefaults(
     layout?: EditorLayoutValue | null;
     hotkeys?: boolean;
     bindingValues?: BindingValues;
+    storeId?: string | null;
   }>(),
   {
     mode: EditorMode.EDIT,
     layout: null,
     hotkeys: true,
     bindingValues: () => ({}),
+    storeId: null,
   },
 );
 
 const stageHandle = ref<StageHandle | null>(null);
+const store = createEditorStore(props.storeId)();
+
+provideEditorStore(store);
 
 const resolvedLayout = computed<EditorLayoutValue>(() => {
   if (props.layout) return props.layout;
@@ -62,6 +69,7 @@ function fitToWorld(): void {
 }
 
 useGlobalHotkeys({
+  store,
   enabled: () => editable.value && props.hotkeys,
 });
 </script>

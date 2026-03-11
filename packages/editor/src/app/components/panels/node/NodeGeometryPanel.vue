@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { useEditorStore } from "../../../../stores/editor.store";
+import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { MaterialRenderType, NodeInstance } from "../../../../types/schema";
 import { useGeometryDraft } from "../../../composables/useGeometryDraft";
 
@@ -11,7 +11,7 @@ const props = defineProps<{
   editable: boolean;
 }>();
 
-const store = useEditorStore();
+const store = useEditorScopedStore();
 
 function patchVisual(patch: Partial<NodeInstance["visual"]>): void {
   if (!props.editable) return;

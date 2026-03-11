@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { useEditorStore } from "../../../../stores/editor.store";
+import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { DataBindingItem, NodeInstance } from "../../../../types/schema";
 import DataBindingCard from "./DataBindingCard.vue";
 import { useDataBindingDrafts } from "../../../composables/useDataBindingDrafts";
@@ -11,7 +11,7 @@ const props = defineProps<{
   editable: boolean;
 }>();
 
-const store = useEditorStore();
+const store = useEditorScopedStore();
 
 const nodeRef = computed(() => props.node);
 const enabled = computed(

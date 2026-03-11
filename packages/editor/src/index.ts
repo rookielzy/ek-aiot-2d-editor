@@ -1,4 +1,9 @@
 export { default as EditorShell } from "./app/EditorShell.vue";
+export {
+  createEditorStore,
+  DEFAULT_EDITOR_STORE_ID,
+  useEditorStore,
+} from "./stores/editor.store";
 
 export { EditorLayout, EditorMode } from "./types/interaction";
 export { CanvasSizeMode, EditorSchemaVersion, MaterialCategory } from "./types/schema";
@@ -19,4 +24,4 @@ export type {
   NodeInstance,
 } from "./types/schema";
 
-export { useEditorStore } from "./stores/editor.store";
+export type { EditorStore, EditorStoreDefinition } from "./stores/editor.store";

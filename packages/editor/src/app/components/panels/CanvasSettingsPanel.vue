@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { useEditorStore } from "../../../stores/editor.store";
+import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import { CanvasSizeMode } from "../../../types/schema";
 
 defineProps<{
   editable: boolean;
 }>();
 
-const store = useEditorStore();
+const store = useEditorScopedStore();
 
 function onCanvasSizeModeChange(event: Event): void {
   const value = (event.target as HTMLSelectElement).value;

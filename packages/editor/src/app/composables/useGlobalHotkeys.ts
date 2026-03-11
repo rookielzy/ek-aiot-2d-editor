@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted } from "vue";
 
-import { useEditorStore } from "../../stores/editor.store";
+import type { EditorStore } from "../../stores/editor.store";
 import { isEditableTarget } from "../../utils/dom";
 
 const NUDGE_STEP = 2;
@@ -35,8 +35,11 @@ function resolveNudgeDelta(event: KeyboardEvent): { dx: number; dy: number } | n
   }
 }
 
-export function useGlobalHotkeys(params: { enabled?: () => boolean } = {}): void {
-  const store = useEditorStore();
+export function useGlobalHotkeys(params: {
+  store: EditorStore;
+  enabled?: () => boolean;
+}): void {
+  const { store } = params;
 
   function onGlobalKeyDown(event: KeyboardEvent): void {
     if (params.enabled && !params.enabled()) return;

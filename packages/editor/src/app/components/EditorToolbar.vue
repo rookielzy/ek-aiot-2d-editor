@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 
+import { useEditorScopedStore } from "../../stores/editorStoreContext";
 import { EditorMode, type EditorMode as EditorModeValue } from "../../types/interaction";
-import { useEditorStore } from "../../stores/editor.store";
 import { parseEditorDocumentJson } from "../../utils/editorDocumentCodec";
 import { downloadBlob, downloadJson } from "../utils/download";
 import { buildExportFilename, buildPngFilename } from "../utils/filename";
@@ -17,7 +17,7 @@ const props = defineProps<{
   fitToWorld: () => void;
 }>();
 
-const store = useEditorStore();
+const store = useEditorScopedStore();
 const nodesCount = computed(() => store.nodes.length);
 const readonlyMode = computed(() => props.mode !== EditorMode.EDIT);
 
