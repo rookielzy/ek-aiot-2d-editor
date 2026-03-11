@@ -22,18 +22,24 @@
   - 桥接：`packages/editor/src/canvas/CanvasHost.vue`
   - stage：`packages/editor/src/canvas/createStage.ts`
 
-## D3：节点更新策略：`setNodes()` 全量重建
+## D3：节点更新策略：`setNodes()` 默认增量 reconcile，必要时全量兜底
 
-- 结论：每次 nodes 变化，stage 全量重建 Konva 节点树
+- 结论：每次 nodes 变化，stage 默认按 `node.id` 做 `create / destroy / update / reorder`
 - 动机：
-  - 实现简单；不需要维护复杂增量 diff
-  - 状态一致性更容易保证
-- 代价：
-  - 高频输入/大量节点时可能卡顿
-  - 文本编辑 overlay 可能被 finish
+  - 保持 `CanvasHost -> setNodes(next)` 外部契约不变
+  - 减少 Konva 节点对象 churn
+  - 避免无关节点更新打断文本 overlay
+- 取舍：
+  - `createStage.ts` 内部复杂度上升
+  - 仍保留 internal full rebuild 兜底路径，处理不可安全复用的节点结构变化
+- 仍会 finish overlay 的场景：
+  - `mode` 切换
+  - 导出 PNG
+  - 当前编辑节点被删除 / 不可复用 / 不再可见
 - 落点：
   - `packages/editor/src/canvas/CanvasHost.vue`
   - `packages/editor/src/canvas/createStage.ts`
+  - `packages/editor/src/canvas/stage/textEditOverlay.ts`
 
 ## D4：包形态：ESM only + peerDependencies
 

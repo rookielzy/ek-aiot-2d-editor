@@ -15,6 +15,7 @@ export interface Rect {
 }
 
 export interface BindingTextRenderRef {
+  bindingId: string;
   binding: DataBindingItem;
   textShape: Konva.Text;
 }

@@ -22,7 +22,13 @@ import {
 } from "../utils/render";
 
 import type { NodeRenderRef, Rect, StageSize } from "./stage/types";
-import { clampWorldPosition, getWorldSize, normalizeRect, rectsIntersect } from "./stage/math";
+import {
+  buildRegularPolygonPoints,
+  clampWorldPosition,
+  getWorldSize,
+  normalizeRect,
+  rectsIntersect,
+} from "./stage/math";
 import { createGridShape } from "./stage/grid";
 import { createPngExporter } from "./stage/exportPng";
 import { createImageCache } from "./stage/imageCache";
@@ -86,6 +92,21 @@ interface DragSession {
   startRectsById: Map<string, Rect>;
   combinedStartRect: Rect;
   referenceRects: SnapReferenceRect[];
+}
+
+interface OrderedNodeItem {
+  node: NodeInstance;
+  index: number;
+}
+
+function buildOrderedNodeItems(nodes: NodeInstance[]): OrderedNodeItem[] {
+  const withIndex = nodes.map((node, index) => ({ node, index }));
+  withIndex.sort((a, b) => {
+    const diff = a.node.visual.zIndex - b.node.visual.zIndex;
+    if (diff !== 0) return diff;
+    return a.index - b.index;
+  });
+  return withIndex;
 }
 
 function clampZoomScale(value: number): number {
@@ -459,6 +480,224 @@ export function createStage(
     requestUiDraw: () => uiLayer.batchDraw(),
   });
 
+  function createRenderForNode(node: NodeInstance): NodeRenderRef | null {
+    const render = nodeRenderer.createNodeRenderForNode(node);
+    if (!render) return null;
+    render.group.id(node.id);
+    return render;
+  }
+
+  function mountNodeRender(node: NodeInstance, index: number): void {
+    const render = createRenderForNode(node);
+    if (!render) return;
+    nodesGroup.add(render.group);
+    render.group.zIndex(index);
+    nodeIdToRender.set(node.id, render);
+    nodeIdToNode.set(node.id, node);
+  }
+
+  function destroyNodeRender(nodeId: string): void {
+    if (textEditOverlay.getActiveNodeId() === nodeId) {
+      textEditOverlay.finish({ commit: false });
+    }
+
+    const render = nodeIdToRender.get(nodeId);
+    render?.group.destroy();
+    nodeIdToRender.delete(nodeId);
+    nodeIdToNode.delete(nodeId);
+  }
+
+  function recreateNodeRender(node: NodeInstance, index: number): void {
+    destroyNodeRender(node.id);
+    mountNodeRender(node, index);
+  }
+
+  function rebuildAllNodes(nodes: NodeInstance[]): void {
+    textEditOverlay.finish({ commit: false });
+    detachTransformer();
+    nodesGroup.destroyChildren();
+    nodeIdToRender.clear();
+    nodeIdToNode.clear();
+
+    const orderedItems = buildOrderedNodeItems(nodes);
+    for (const [index, { node }] of orderedItems.entries()) {
+      mountNodeRender(node, index);
+    }
+  }
+
+  function updateSelectionOutline(render: NodeRenderRef, node: NodeInstance): void {
+    render.selectionOutline.size({
+      width: node.visual.width,
+      height: node.visual.height,
+    });
+  }
+
+  function updateGroupVisual(render: NodeRenderRef, node: NodeInstance): void {
+    render.group.position({ x: node.visual.x, y: node.visual.y });
+    render.group.rotation(node.visual.rotation);
+    render.group.scale({ x: node.visual.scaleX, y: node.visual.scaleY });
+    render.group.opacity(node.visual.opacity);
+    render.group.visible(node.visual.visible);
+  }
+
+  function updateRectNodeRender(render: NodeRenderRef, node: NodeInstance): boolean {
+    if (!(render.primaryShape instanceof Konva.Rect)) return false;
+
+    render.primaryShape.width(node.visual.width);
+    render.primaryShape.height(node.visual.height);
+    render.primaryShape.fill(node.visual.fill);
+    render.primaryShape.stroke(node.visual.stroke);
+    render.primaryShape.strokeWidth(node.visual.strokeWidth);
+    return true;
+  }
+
+  function updateCircleNodeRender(render: NodeRenderRef, node: NodeInstance): boolean {
+    if (!(render.primaryShape instanceof Konva.Circle)) return false;
+
+    const radius = Math.min(node.visual.width, node.visual.height) / 2;
+    render.primaryShape.radius(radius);
+    render.primaryShape.position({
+      x: node.visual.width / 2,
+      y: node.visual.height / 2,
+    });
+    render.primaryShape.fill(node.visual.fill);
+    render.primaryShape.stroke(node.visual.stroke);
+    render.primaryShape.strokeWidth(node.visual.strokeWidth);
+    return true;
+  }
+
+  function updateTextNodeRender(render: NodeRenderRef, node: NodeInstance): boolean {
+    if (!(render.primaryShape instanceof Konva.Text)) return false;
+
+    render.primaryShape.width(node.visual.width);
+    render.primaryShape.height(node.visual.height);
+    render.primaryShape.fill(node.visual.fill || DEFAULT_TEXT_FILL);
+    render.primaryShape.fontSize(
+      Math.max(10, Math.min(node.visual.height * 0.7, DEFAULT_TEXT_FONT_SIZE)),
+    );
+
+    if (textEditOverlay.getActiveNodeId() !== node.id) {
+      render.primaryShape.text(nodeRenderer.getTextContentFromNode(node));
+    }
+
+    return true;
+  }
+
+  function updatePolygonNodeRender(render: NodeRenderRef, node: NodeInstance): boolean {
+    if (!(render.primaryShape instanceof Konva.Line)) return false;
+
+    render.primaryShape.points(
+      buildRegularPolygonPoints(node.visual.width, node.visual.height, DEFAULT_POLYGON_SIDES),
+    );
+    render.primaryShape.fill(node.visual.fill);
+    render.primaryShape.stroke(node.visual.stroke);
+    render.primaryShape.strokeWidth(node.visual.strokeWidth);
+    return true;
+  }
+
+  function updateImageNodeRender(render: NodeRenderRef, node: NodeInstance): boolean {
+    const placeholder = render.placeholderShape;
+    const image = render.imageShape;
+    if (!placeholder || !image) return false;
+    if (!(placeholder instanceof Konva.Rect)) return false;
+    if (!(image instanceof Konva.Image)) return false;
+
+    placeholder.width(node.visual.width);
+    placeholder.height(node.visual.height);
+    image.width(node.visual.width);
+    image.height(node.visual.height);
+    return true;
+  }
+
+  function updatePrimaryShape(render: NodeRenderRef, node: NodeInstance): boolean {
+    const renderType = resolveRenderTypeForNodeType(node.type);
+    if (renderType === "rect") return updateRectNodeRender(render, node);
+    if (renderType === "circle") return updateCircleNodeRender(render, node);
+    if (renderType === "text") return updateTextNodeRender(render, node);
+    if (renderType === "polygon") return updatePolygonNodeRender(render, node);
+    if (renderType === "image" || renderType === "svg") return updateImageNodeRender(render, node);
+    return false;
+  }
+
+  function updateBindingTextRefs(render: NodeRenderRef, node: NodeInstance): boolean {
+    if (render.bindingTextRefs.length !== node.businessData.dataBindings.length) return false;
+
+    const bindingById = new Map(
+      node.businessData.dataBindings.map((binding) => [binding.id, binding]),
+    );
+    if (bindingById.size !== render.bindingTextRefs.length) return false;
+
+    for (const bindingRef of render.bindingTextRefs) {
+      const binding = bindingById.get(bindingRef.bindingId);
+      if (!binding) return false;
+
+      bindingRef.binding = binding;
+      bindingRef.textShape.position({
+        x: Number.isFinite(binding.relativeVisual.x) ? binding.relativeVisual.x : 0,
+        y: Number.isFinite(binding.relativeVisual.y) ? binding.relativeVisual.y : 0,
+      });
+      bindingRef.textShape.fontSize(
+        Number.isFinite(binding.relativeVisual.fontSize)
+          ? Math.max(8, binding.relativeVisual.fontSize)
+          : 12,
+      );
+      bindingRef.textShape.fill(binding.relativeVisual.fill || DEFAULT_TEXT_FILL);
+      bindingRef.textShape.fontFamily(binding.relativeVisual.fontFamily || "Arial");
+      bindingRef.textShape.align(binding.relativeVisual.align);
+      bindingRef.textShape.visible(binding.relativeVisual.visible);
+    }
+
+    return true;
+  }
+
+  function shouldRecreateNodeRender(prev: NodeInstance, next: NodeInstance): boolean {
+    if (prev.type !== next.type) return true;
+
+    const prevRenderType = resolveRenderTypeForNodeType(prev.type);
+    const nextRenderType = resolveRenderTypeForNodeType(next.type);
+    if (prevRenderType !== nextRenderType) return true;
+
+    const prevBindings = prev.businessData.dataBindings;
+    const nextBindings = next.businessData.dataBindings;
+    if (prevBindings.length !== nextBindings.length) return true;
+
+    for (const [index, prevBinding] of prevBindings.entries()) {
+      const nextBinding = nextBindings[index];
+      if (!nextBinding || prevBinding.id !== nextBinding.id) return true;
+    }
+
+    return false;
+  }
+
+  function reconcileActiveTextEdit(): void {
+    const activeNodeId = textEditOverlay.getActiveNodeId();
+    if (!activeNodeId) return;
+
+    const node = nodeIdToNode.get(activeNodeId);
+    const render = nodeIdToRender.get(activeNodeId);
+    if (!node || !render) {
+      textEditOverlay.finish({ commit: false });
+      return;
+    }
+
+    if (!isTextNodeType(node.type)) {
+      textEditOverlay.finish({ commit: false });
+      return;
+    }
+
+    if (!(render.primaryShape instanceof Konva.Text)) {
+      textEditOverlay.finish({ commit: false });
+      return;
+    }
+
+    if (!node.visual.visible) {
+      textEditOverlay.finish({ commit: false });
+      return;
+    }
+
+    textEditOverlay.refreshPosition();
+  }
+
   function refreshBindingTexts(): void {
     for (const [nodeId, render] of nodeIdToRender) {
       const node = nodeIdToNode.get(nodeId);
@@ -485,30 +724,87 @@ export function createStage(
     refreshBindingTexts();
   }
 
-  function setNodes(nodes: NodeInstance[]): void {
-    textEditOverlay.finish({ commit: false });
-    hideSnapGuides();
-    detachTransformer();
-    nodesGroup.destroyChildren();
-    nodeIdToRender.clear();
-    nodeIdToNode.clear();
+  function reconcileRemovedNodes(nextNodeById: Map<string, NodeInstance>): void {
+    const nodeIds = [...nodeIdToNode.keys()];
+    for (const nodeId of nodeIds) {
+      if (nextNodeById.has(nodeId)) continue;
+      destroyNodeRender(nodeId);
+    }
+  }
 
-    const withIndex = nodes.map((node, index) => ({ node, index }));
-    withIndex.sort((a, b) => {
-      const diff = a.node.visual.zIndex - b.node.visual.zIndex;
-      if (diff !== 0) return diff;
-      return a.index - b.index;
-    });
+  function reconcileCreatedNodes(
+    prevNodeById: Map<string, NodeInstance>,
+    nextOrderedItems: OrderedNodeItem[],
+  ): void {
+    for (const [index, { node }] of nextOrderedItems.entries()) {
+      if (prevNodeById.has(node.id)) continue;
+      mountNodeRender(node, index);
+    }
+  }
 
-    for (const { node } of withIndex) {
-      const render = nodeRenderer.createNodeRenderForNode(node);
-      if (!render) continue;
-      render.group.id(node.id);
-      nodesGroup.add(render.group);
-      nodeIdToRender.set(node.id, render);
+  function reconcileUpdatedNodes(
+    prevNodeById: Map<string, NodeInstance>,
+    nextOrderedItems: OrderedNodeItem[],
+  ): void {
+    for (const [index, { node }] of nextOrderedItems.entries()) {
+      const prevNode = prevNodeById.get(node.id);
+      if (!prevNode) continue;
+
+      const render = nodeIdToRender.get(node.id);
+      if (!render) {
+        mountNodeRender(node, index);
+        continue;
+      }
+
+      if (shouldRecreateNodeRender(prevNode, node)) {
+        recreateNodeRender(node, index);
+        continue;
+      }
+
+      updateGroupVisual(render, node);
+      updateSelectionOutline(render, node);
+      const updatedPrimaryShape = updatePrimaryShape(render, node);
+      const updatedBindings = updateBindingTextRefs(render, node);
+      if (!updatedPrimaryShape || !updatedBindings) {
+        recreateNodeRender(node, index);
+        continue;
+      }
+
       nodeIdToNode.set(node.id, node);
     }
+  }
 
+  function reconcileNodeOrder(nextOrderedItems: OrderedNodeItem[]): void {
+    for (const [index, { node }] of nextOrderedItems.entries()) {
+      const render = nodeIdToRender.get(node.id);
+      if (!render) continue;
+      if (render.group.zIndex() === index) continue;
+      render.group.zIndex(index);
+    }
+  }
+
+  function setNodes(nodes: NodeInstance[]): void {
+    hideSnapGuides();
+
+    if (nodeIdToRender.size === 0 && nodeIdToNode.size === 0) {
+      rebuildAllNodes(nodes);
+      applySelection(selectedNodeIds);
+      applyTransformerForSelection();
+      reconcileActiveTextEdit();
+      refreshBindingTexts();
+      worldLayer.batchDraw();
+      return;
+    }
+
+    const prevNodeById = new Map(nodeIdToNode);
+    const nextOrderedItems = buildOrderedNodeItems(nodes);
+    const nextNodeById = new Map(nextOrderedItems.map(({ node }) => [node.id, node]));
+
+    reconcileRemovedNodes(nextNodeById);
+    reconcileCreatedNodes(prevNodeById, nextOrderedItems);
+    reconcileUpdatedNodes(prevNodeById, nextOrderedItems);
+    reconcileNodeOrder(nextOrderedItems);
+    reconcileActiveTextEdit();
     applySelection(selectedNodeIds);
     applyTransformerForSelection();
     refreshBindingTexts();

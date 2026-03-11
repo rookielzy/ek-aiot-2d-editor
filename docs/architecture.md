@@ -244,11 +244,13 @@ flowchart TB
 
 ## 已知取舍（写清现状，避免踩坑）
 
-- `CanvasHost` 对 `nodes` 使用 deep watch；每次变更调用 `stage.setNodes(next)`
-- `stage.setNodes()` 当前策略是“全量重建 Konva 节点树”
-  - 好处：实现简单、状态一致
-  - 代价：高频输入/大量节点时可能卡顿；文本编辑 overlay 可能被 finish
+- `CanvasHost` 对 `nodes` 使用 deep watch；每次变更仍调用 `stage.setNodes(next)`
+- `stage.setNodes()` 当前默认策略是“按 node id 增量 reconcile”
+  - 覆盖：`create / destroy / update / reorder`
+  - 目标：减少 Konva 节点重建；避免无关节点更新打断文本 overlay
+  - 兜底：必要时仍允许退回内部 full rebuild
 - `bindingValues` 不走 `setNodes()`；走 `StageHandle.setBindingValues()` 局部刷新绑定文本
+- 文本 overlay 只在必要场景 finish：`mode` 切换、导出 PNG、当前编辑节点被删除 / 不可复用 / 不再可见
 - `preview` 不支持本地独立 selection；只展示 store 现有 selection
 - `display` 默认 `canvas-only`；若宿主显式传 `layout="full"`，右侧面板仍是只读展示
 

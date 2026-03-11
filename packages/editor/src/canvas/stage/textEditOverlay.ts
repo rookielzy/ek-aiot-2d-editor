@@ -11,6 +11,8 @@ import type { ActiveTextEdit, NodeRenderRef } from "./types";
 
 export interface TextEditOverlayHandle {
   isActive: () => boolean;
+  getActiveNodeId: () => string | null;
+  refreshPosition: () => void;
   start: (nodeId: string) => void;
   finish: (params: { commit: boolean; emitPatch?: boolean }) => {
     pendingPatch: { id: string; text: string } | null;
@@ -33,6 +35,15 @@ export function createTextEditOverlay(params: {
 
   function isActive(): boolean {
     return activeTextEdit !== null;
+  }
+
+  function getActiveNodeId(): string | null {
+    return activeTextEdit?.nodeId ?? null;
+  }
+
+  function refreshPosition(): void {
+    if (!activeTextEdit) return;
+    updateTextEditorPosition(activeTextEdit);
   }
 
   function updateTextEditorPosition(edit: ActiveTextEdit): void {
@@ -181,5 +192,5 @@ export function createTextEditOverlay(params: {
     params.updateCursor();
   }
 
-  return { isActive, start, finish };
+  return { isActive, getActiveNodeId, refreshPosition, start, finish };
 }

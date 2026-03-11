@@ -63,7 +63,7 @@ export function createNodeRenderer(params: {
 
     for (const binding of params.bindings) {
       const textShape = createBindingTextNode(binding);
-      bindingTextRefs.push({ binding, textShape });
+      bindingTextRefs.push({ bindingId: binding.id, binding, textShape });
       params.group.add(textShape);
     }
 

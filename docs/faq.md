@@ -57,11 +57,13 @@ pnpm approve-builds
 
 ## 5) 编辑文本时被打断
 
-现状：
+当前语义：
 
-- 节点更新会触发 stage 全量重建；文本 overlay 会被 finish
+- 普通节点更新默认走增量 reconcile；无关节点变化不会再主动打断文本 overlay
+- 仍会结束文本编辑的场景：`mode` 切换、导出 PNG、当前编辑节点被删除 / 不可复用 / 不再可见
 
 相关落点：
 
 - `packages/editor/src/canvas/CanvasHost.vue`（deep watch → `setNodes`）
-- `packages/editor/src/canvas/createStage.ts`（`setNodes()` 会 `textEditOverlay.finish({ commit: false })`）
+- `packages/editor/src/canvas/createStage.ts`（增量 reconcile + 必要时 `textEditOverlay.finish(...)`）
+- `packages/editor/src/canvas/stage/exportPng.ts`（导出时 finish + 延迟回灌 patch）
