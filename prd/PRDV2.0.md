@@ -53,32 +53,32 @@
 
 ## 3. 核心需求层级列表（Hierarchical Feature List）
 
-| L1 领域（Domain）   | L2 模块（Module）  | L3 功能（Feature）     | L4 子功能（Sub-feature）             | 功能描述（Description）                            | 备注（Notes）                             |
-| ------------------- | ------------------ | ---------------------- | ------------------------------------ | -------------------------------------------------- | ----------------------------------------- |
-| 1. 编辑效率（M1）   | 1.1 多选几何       | 1.1.1 对齐             | 左/右/上/下/水平中/垂直中            | ≥2 节点批量修改 `visual.x/y/width/height` 实现对齐 | rotation≠0：按未旋转框（v2 定案）         |
-|                     |                    | 1.1.2 分布             | 水平间距/垂直间距                    | ≥3 节点按 x/y 排序做等距分布                       | 排序 tie-break 需确定；仅改 x/y           |
-|                     |                    | 1.1.3 等宽高           | 等宽/等高/等宽高                     | 批量匹配尺寸（width/height）                       | 不做多选 transformer                      |
-|                     | 1.2 图层（zIndex） | 1.2.1 置顶/置底        | 置顶/置底                            | 单选/多选调整渲染层级                              | 需要确定“归一化策略”保证确定性            |
-|                     |                    | 1.2.2 上移/下移        | 上移/下移                            | 单选/多选在排序序列中交换层级                      | 建议 swap + 重算连续 zIndex               |
-|                     | 1.3 可见性         | 1.3.1 visible          | 单选 toggle                          | 控制 `visual.visible`                              | 导出 JSON 可还原                          |
-|                     |                    | 1.3.2 批量显隐         | show/hide                            | 多选批量隐藏/显示                                  | 可选热键：H / Shift+H                     |
-|                     | 1.4 键盘微移       | 1.4.1 nudge            | 方向键                               | 方向键移动选中节点                                 | Shift 加速；Alt 细粒度（可选）            |
-|                     | 1.5 视角辅助       | 1.5.1 视角按钮         | 放大/缩小/reset/fit                  | Toolbar 提供按钮；复用现有 clamp 逻辑              | fitToWorld 需 worldSize/viewport 计算     |
-| 1.1 吸附（M1.1）    | 1.6 吸附与辅助线   | 1.6.1 吸附             | 网格/边缘/中心                       | 拖拽中计算 dx/dy，吸附到网格或其它节点参考线       | 默认关闭；阈值/网格参数化                 |
-|                     |                    | 1.6.2 辅助线           | guides 显示                          | 拖拽中展示参考线；结束隐藏                         | 只在拖拽中生效                            |
-| 2. 嵌入只读（M2）   | 2.1 模式与布局     | 2.1.1 mode             | edit/preview/display                 | 同一套组件支持编辑、只读预览与运行态展示           | preview/display：不允许产生 store 写入    |
-|                     |                    | 2.1.2 layout           | full/canvas-only                     | 宿主可隐藏左右面板，仅保留画布                     | 嵌入式常用                                |
-|                     | 2.2 交互开关       | 2.2.1 热键开关         | hotkeys boolean                      | 宿主可禁用全局快捷键                               | 避免与宿主冲突                            |
-|                     | 2.3 只读行为       | 2.3.1 禁编辑           | 禁 DnD/Transformer/文本双击/属性编辑 | preview 只读渲染，保留 pan/zoom + 导出 PNG         | Toolbar 仅保留必要按钮                    |
-|                     |                    | 2.3.2 display（运行态） | 禁编辑 UI/只读渲染                   | display：默认 `canvas-only`；禁 selection 回流；保留 pan/zoom/export PNG | 承接 M3 的值注入                          |
-| 2.x（可选）         | 2.4 Viewer（可选） | 2.4.1 只读 Viewer      | 无 store 依赖                        | 宿主只展示时可更轻                                 | 需评估 CanvasHost 与 store 解耦成本       |
-| 3. 运行时展示（M3） | 3.1 值注入         | 3.1.1 bindingValues    | push values map（方案 A）            | 外部注入 `{bindingKey -> value}` 更新文本          | bindingKey：`deviceId:propertyId`（定案） |
-|                     | 3.2 文本渲染       | 3.2.1 格式化           | unit/precision/prefix/suffix         | 复用 binding.format 渲染 display text              | null/空值默认显示 `--`（与 v1 预览一致）  |
-|                     |                    | 3.2.2 高频刷新         | batch update                         | 高更新频率下更新稳定、无明显卡顿                   | ≤300 节点；values 更新间隔 ≤ 1s           |
-|                     | 3.3 模式差异       | 3.3.1 edit vs display  | 展示真实值                           | 编辑态显示配置预览；展示态显示真实值               | display 为第三态；独立于 preview          |
-| 4. 基础建设（M4）   | 4.1 多实例隔离     | 4.1.1 store factory    | create per instance                  | 同页多个编辑器互不串状态                           | 兼容旧用法                                |
-|                     | 4.2 nodes 增量更新 | 4.2.1 diff update      | create/destroy/update                | 替代全量 `setNodes` 重建                           | 目标：文本 overlay 稳定、减少卡顿         |
-|                     | 4.3 性能与稳定     | 4.3.1 性能基准         | node count / update rate             | 给出最低可用性能指标                               | ≤300 节点；values 更新间隔 ≤ 1s           |
+| L1 领域（Domain）   | L2 模块（Module）              | L3 功能（Feature）      | L4 子功能（Sub-feature）             | 功能描述（Description）                                                  | 备注（Notes）                             |
+| ------------------- | ------------------------------ | ----------------------- | ------------------------------------ | ------------------------------------------------------------------------ | ----------------------------------------- |
+| 1. 编辑效率（M1）   | 1.1 多选几何                   | 1.1.1 对齐              | 左/右/上/下/水平中/垂直中            | ≥2 节点批量修改 `visual.x/y/width/height` 实现对齐                       | rotation≠0：按未旋转框（v2 定案）         |
+|                     |                                | 1.1.2 分布              | 水平间距/垂直间距                    | ≥3 节点按 x/y 排序做等距分布                                             | 排序 tie-break 需确定；仅改 x/y           |
+|                     |                                | 1.1.3 等宽高            | 等宽/等高/等宽高                     | 批量匹配尺寸（width/height）                                             | 不做多选 transformer                      |
+|                     | 1.2 图层（zIndex）             | 1.2.1 置顶/置底         | 置顶/置底                            | 单选/多选调整渲染层级                                                    | 需要确定“归一化策略”保证确定性            |
+|                     |                                | 1.2.2 上移/下移         | 上移/下移                            | 单选/多选在排序序列中交换层级                                            | 建议 swap + 重算连续 zIndex               |
+|                     | 1.3 可见性                     | 1.3.1 visible           | 单选 toggle                          | 控制 `visual.visible`                                                    | 导出 JSON 可还原                          |
+|                     |                                | 1.3.2 批量显隐          | show/hide                            | 多选批量隐藏/显示                                                        | 可选热键：H / Shift+H                     |
+|                     | 1.4 键盘微移                   | 1.4.1 nudge             | 方向键                               | 方向键移动选中节点                                                       | Shift 加速；Alt 细粒度（可选）            |
+|                     | 1.5 视角辅助                   | 1.5.1 视角按钮          | 放大/缩小/reset/fit                  | Toolbar 提供按钮；复用现有 clamp 逻辑                                    | fitToWorld 需 worldSize/viewport 计算     |
+| 1.1 吸附（M1.1）    | 1.6 吸附与辅助线               | 1.6.1 吸附              | 网格/边缘/中心                       | 拖拽中计算 dx/dy，吸附到网格或其它节点参考线                             | 默认关闭；阈值/网格参数化                 |
+|                     |                                | 1.6.2 辅助线            | guides 显示                          | 拖拽中展示参考线；结束隐藏                                               | 只在拖拽中生效                            |
+| 2. 嵌入只读（M2）   | 2.1 模式与布局                 | 2.1.1 mode              | edit/preview/display                 | 同一套组件支持编辑、只读预览与运行态展示                                 | preview/display：不允许产生 store 写入    |
+|                     |                                | 2.1.2 layout            | full/canvas-only                     | 宿主可隐藏左右面板，仅保留画布                                           | 嵌入式常用                                |
+|                     | 2.2 交互开关                   | 2.2.1 热键开关          | hotkeys boolean                      | 宿主可禁用全局快捷键                                                     | 避免与宿主冲突                            |
+|                     | 2.3 只读行为                   | 2.3.1 禁编辑            | 禁 DnD/Transformer/文本双击/属性编辑 | preview 只读渲染，保留 pan/zoom + 导出 PNG                               | Toolbar 仅保留必要按钮                    |
+|                     |                                | 2.3.2 display（运行态） | 禁编辑 UI/只读渲染                   | display：默认 `canvas-only`；禁 selection 回流；保留 pan/zoom/export PNG | 承接 M3 的值注入                          |
+| 2.x（可选）         | 2.4 Viewer（可选）             | 2.4.1 只读 Viewer       | 无 store 依赖                        | 宿主只展示时可更轻                                                       | 需评估 CanvasHost 与 store 解耦成本       |
+| 3. 运行时展示（M3） | 3.1 值注入                     | 3.1.1 bindingValues     | push values map（方案 A）            | 外部注入 `{bindingKey -> value}` 更新文本                                | bindingKey：`deviceId:propertyId`（定案） |
+|                     | 3.2 文本渲染                   | 3.2.1 格式化            | unit/precision/prefix/suffix         | 复用 binding.format 渲染 display text                                    | null/空值默认显示 `--`（与 v1 预览一致）  |
+|                     |                                | 3.2.2 高频刷新          | batch update                         | 高更新频率下更新稳定、无明显卡顿                                         | ≤300 节点；values 更新间隔 ≤ 1s           |
+|                     | 3.3 模式差异                   | 3.3.1 edit vs display   | 展示真实值                           | 编辑态显示配置预览；展示态显示真实值                                     | display 为第三态；独立于 preview          |
+| 4. 基础建设（M4）   | 4.1 多实例隔离                 | 4.1.1 store factory     | create per instance                  | 同页多个编辑器互不串状态                                                 | 兼容旧用法                                |
+|                     | 4.2 nodes 增量更新             | 4.2.1 diff update       | create/destroy/update                | 替代全量 `setNodes` 重建                                                 | 目标：文本 overlay 稳定、减少卡顿         |
+|                     | 4.3 性能与稳定【暂不考虑实现】 | 4.3.1 性能基准          | node count / update rate             | 给出最低可用性能指标                                                     | ≤300 节点；values 更新间隔 ≤ 1s           |
 
 ## 4. 功能优先级评估（Priority Table）
 
