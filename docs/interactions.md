@@ -51,6 +51,17 @@
 - `preview`：仍可展示 store 当前已有的选中对象信息，但不会因画布点击而改写 selection
 - `display`：不显示 selection outline / transformer
 
+## 管道绘制（draw-pipe）
+
+仅 `edit` 支持：
+
+- click-click 追加点位，形成正交折线管道（草稿预览不写 store）
+- 完成：`Enter` / 双击
+- 取消：`ESC`
+- 完成/取消后自动回到选择态
+
+同页多实例：按键只作用于最近交互的画布实例。
+
 ## 节点编辑
 
 仅 `edit` 支持：

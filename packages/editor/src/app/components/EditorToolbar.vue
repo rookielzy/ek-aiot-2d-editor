@@ -164,6 +164,12 @@ function onZoomOut(): void {
         >
           管道
         </button>
+        <div
+          v-if="store.activeTool === EditorTool.DRAW_PIPE"
+          class="rounded bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600"
+        >
+          Enter 完成 / 双击完成 / Esc 取消
+        </div>
         <button
           type="button"
           class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"

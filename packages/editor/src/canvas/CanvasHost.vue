@@ -131,6 +131,10 @@ onMounted(() => {
       if (!id) return;
       store.setSelectedNodeIds([id]);
     },
+    onToolRequest: (nextTool) => {
+      if (!editable.value) return;
+      store.setActiveTool(nextTool);
+    },
   });
   emit("ready", stageHandle);
 

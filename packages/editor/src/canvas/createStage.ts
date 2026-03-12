@@ -51,6 +51,7 @@ export interface CreateStageOptions {
   ) => void;
   onNodeTextPatch?: (payload: { id: string; text: string }) => void;
   onPipeDrawCommit?: (payload: { pointsWorld: PipePoint[] }) => void;
+  onToolRequest?: (tool: EditorToolValue) => void;
   resolveMaterialByType?: (type: string) => MaterialItem | null;
 }
 
@@ -84,6 +85,14 @@ const DEFAULT_TEXT_FONT_SIZE = 22;
 const DEFAULT_TEXT_FILL = "#0f172a";
 const MIN_TEXT_BOX_SIZE = 24;
 const DEFAULT_SNAPPING_THRESHOLD_PX = 6;
+
+let stageSeq = 0;
+let activeStageId = 0;
+
+function nextStageId(): number {
+  stageSeq += 1;
+  return stageSeq;
+}
 
 interface DragStartPosition {
   x: number;
@@ -169,6 +178,8 @@ export function createStage(
   container: HTMLDivElement,
   options: CreateStageOptions = {},
 ): StageHandle {
+  const stageId = nextStageId();
+
   let stageSize: StageSize = {
     width: Math.max(container.clientWidth, 1),
     height: Math.max(container.clientHeight, 1),
@@ -1083,6 +1094,34 @@ export function createStage(
     worldLayer.batchDraw();
   }
 
+  function requestToolChange(nextTool: EditorToolValue): void {
+    if (!isEditMode()) return;
+    options.onToolRequest?.(nextTool);
+    setTool(nextTool);
+  }
+
+  function finishPipeDraw(): void {
+    if (!isEditMode()) return;
+    if (tool !== EditorTool.DRAW_PIPE) return;
+
+    const pointsWorld = pipeDraftPointsWorld;
+    clearPipeDraft();
+
+    if (pointsWorld.length >= 2) {
+      options.onPipeDrawCommit?.({ pointsWorld });
+    }
+
+    requestToolChange(EditorTool.SELECT);
+  }
+
+  function cancelPipeDraw(): void {
+    if (!isEditMode()) return;
+    if (tool !== EditorTool.DRAW_PIPE) return;
+
+    clearPipeDraft();
+    requestToolChange(EditorTool.SELECT);
+  }
+
   function projectOrthogonal(last: PipePoint, raw: PipePoint): PipePoint {
     const dx = raw.x - last.x;
     const dy = raw.y - last.y;
@@ -1194,15 +1233,32 @@ export function createStage(
   }
 
   function onKeyDown(event: KeyboardEvent): void {
-    if (event.code !== "Space") return;
     if (isEditableTarget(event.target)) return;
 
-    if (!spacePressed) {
-      spacePressed = true;
-      updateCursor();
+    if (event.code === "Space") {
+      if (!spacePressed) {
+        spacePressed = true;
+        updateCursor();
+      }
+
+      if (isMouseOver && event.cancelable) event.preventDefault();
+      return;
     }
 
-    if (isMouseOver && event.cancelable) event.preventDefault();
+    if (!isEditMode()) return;
+    if (tool !== EditorTool.DRAW_PIPE) return;
+    if (activeStageId !== stageId) return;
+
+    if (event.key === "Escape") {
+      if (event.cancelable) event.preventDefault();
+      cancelPipeDraw();
+      return;
+    }
+
+    if (event.key === "Enter") {
+      if (event.cancelable) event.preventDefault();
+      finishPipeDraw();
+    }
   }
 
   function onKeyUp(event: KeyboardEvent): void {
@@ -1221,6 +1277,7 @@ export function createStage(
 
   function onMouseEnter(): void {
     isMouseOver = true;
+    activeStageId = stageId;
     updateCursor();
   }
 
@@ -1233,6 +1290,8 @@ export function createStage(
   function onMouseDown(event: MouseEvent): void {
     if (textEditOverlay.isActive()) return;
     if (panning) return;
+
+    activeStageId = stageId;
 
     const shouldStartPan =
       event.button === 2 || (event.button === 0 && spacePressed && !isEditableTarget(event.target));
@@ -1565,10 +1624,15 @@ export function createStage(
 
   function onDoubleClick(event: MouseEvent): void {
     if (!isEditMode()) return;
-    if (tool === EditorTool.DRAW_PIPE) return;
     if (panning) return;
     if (event.button !== 0) return;
     if (textEditOverlay.isActive()) return;
+
+    if (tool === EditorTool.DRAW_PIPE) {
+      if (event.cancelable) event.preventDefault();
+      finishPipeDraw();
+      return;
+    }
 
     stage.setPointersPositions(event);
     const pointer = stage.getPointerPosition();
@@ -1760,6 +1824,7 @@ export function createStage(
     exportPng: pngExporter.exportPng,
     destroy: () => {
       stageDestroyed = true;
+      if (activeStageId === stageId) activeStageId = 0;
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("mouseup", onMouseUp);
