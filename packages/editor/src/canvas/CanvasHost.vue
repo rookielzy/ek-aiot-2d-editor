@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, type WatchStopHandle 
 
 import { getMaterialDragPayload } from "../materials/dnd";
 import { useEditorScopedStore } from "../stores/editorStoreContext";
-import { EditorMode, type EditorMode as EditorModeValue } from "../types/interaction";
+import { EditorMode, EditorTool, type EditorMode as EditorModeValue } from "../types/interaction";
 import type { BindingValues } from "../types/runtime";
 import type { CanvasConfig } from "../types/schema";
 import { createStage, type StageHandle } from "./createStage";
@@ -19,7 +19,7 @@ const emit = defineEmits<{
 }>();
 
 const store = useEditorScopedStore();
-const { canvas, nodes, selectedNodeIds, snapping } = storeToRefs(store);
+const { canvas, nodes, selectedNodeIds, snapping, activeTool } = storeToRefs(store);
 
 const editable = computed(() => props.mode === EditorMode.EDIT);
 
@@ -29,6 +29,7 @@ let stopCanvasWatch: WatchStopHandle | null = null;
 let stopNodesWatch: WatchStopHandle | null = null;
 let stopSelectionWatch: WatchStopHandle | null = null;
 let stopSnappingWatch: WatchStopHandle | null = null;
+let stopToolWatch: WatchStopHandle | null = null;
 let stopBindingValuesWatch: WatchStopHandle | null = null;
 
 let resizeObserver: ResizeObserver | null = null;
@@ -131,6 +132,7 @@ onMounted(() => {
   stageHandle.setBindingValues(props.bindingValues);
   applyCanvasConfig(canvas.value);
   stageHandle.setSnappingConfig(snapping.value);
+  stageHandle.setTool(props.mode === EditorMode.EDIT ? activeTool.value : EditorTool.SELECT);
   stageHandle.setSelection(resolveStageSelection(selectedNodeIds.value));
   enableResizeObserver();
 
@@ -167,6 +169,18 @@ onMounted(() => {
     { deep: true },
   );
 
+  stopToolWatch = watch(
+    [() => props.mode, activeTool],
+    ([nextMode, nextTool]) => {
+      if (nextMode !== EditorMode.EDIT) {
+        stageHandle?.setTool(EditorTool.SELECT);
+        return;
+      }
+      stageHandle?.setTool(nextTool);
+    },
+    { immediate: false },
+  );
+
   stopBindingValuesWatch = watch(
     () => props.bindingValues,
     (next) => {
@@ -185,6 +199,8 @@ onBeforeUnmount(() => {
   stopSelectionWatch = null;
   stopSnappingWatch?.();
   stopSnappingWatch = null;
+  stopToolWatch?.();
+  stopToolWatch = null;
   stopBindingValuesWatch?.();
   stopBindingValuesWatch = null;
   disableResizeObserver();

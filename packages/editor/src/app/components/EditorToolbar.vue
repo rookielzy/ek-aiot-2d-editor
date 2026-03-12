@@ -2,7 +2,11 @@
 import { computed, ref } from "vue";
 
 import { useEditorScopedStore } from "../../stores/editorStoreContext";
-import { EditorMode, type EditorMode as EditorModeValue } from "../../types/interaction";
+import {
+  EditorMode,
+  EditorTool,
+  type EditorMode as EditorModeValue,
+} from "../../types/interaction";
 import { parseEditorDocumentJson } from "../../utils/editorDocumentCodec";
 import { downloadBlob, downloadJson } from "../utils/download";
 import { buildExportFilename, buildPngFilename } from "../utils/filename";
@@ -134,6 +138,32 @@ function onZoomOut(): void {
         @change="onImportFileChange"
       />
       <template v-if="!readonlyMode">
+        <button
+          type="button"
+          class="rounded border px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
+          :class="
+            store.activeTool === EditorTool.SELECT
+              ? 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
+              : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-50'
+          "
+          title="选择"
+          @click="store.setActiveTool(EditorTool.SELECT)"
+        >
+          选择
+        </button>
+        <button
+          type="button"
+          class="rounded border px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
+          :class="
+            store.activeTool === EditorTool.DRAW_PIPE
+              ? 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
+              : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-50'
+          "
+          title="管道（绘制）"
+          @click="store.setActiveTool(EditorTool.DRAW_PIPE)"
+        >
+          管道
+        </button>
         <button
           type="button"
           class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"

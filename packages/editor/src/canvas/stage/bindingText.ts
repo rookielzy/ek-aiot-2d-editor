@@ -2,10 +2,7 @@ import { EditorMode, type EditorMode as EditorModeValue } from "../../types/inte
 import type { DataBindingItem } from "../../types/schema";
 import type { BindingRuntimeValue, BindingValues } from "../../types/runtime";
 
-export function buildBindingKey(params: {
-  deviceId?: string;
-  propertyId: string;
-}): string | null {
+export function buildBindingKey(params: { deviceId?: string; propertyId: string }): string | null {
   const deviceId = typeof params.deviceId === "string" ? params.deviceId.trim() : "";
   const propertyId = params.propertyId.trim();
   if (deviceId.length === 0 || propertyId.length === 0) return null;

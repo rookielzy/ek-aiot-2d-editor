@@ -6,6 +6,14 @@ export const EditorMode = {
 
 export type EditorMode = (typeof EditorMode)[keyof typeof EditorMode];
 
+export const EditorTool = {
+  SELECT: "select",
+  DRAW_PIPE: "draw-pipe",
+  EDIT_PIPE: "edit-pipe",
+} as const;
+
+export type EditorTool = (typeof EditorTool)[keyof typeof EditorTool];
+
 export const EditorLayout = {
   FULL: "full",
   CANVAS_ONLY: "canvas-only",

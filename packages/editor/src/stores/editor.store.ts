@@ -11,7 +11,11 @@ import {
   type MaterialItem,
   type NodeInstance,
 } from "../types/schema";
-import type { SnappingConfig } from "../types/interaction";
+import {
+  EditorTool,
+  type EditorTool as EditorToolValue,
+  type SnappingConfig,
+} from "../types/interaction";
 import { isTextNodeType } from "../utils/nodeTypes";
 import {
   fallbackRenderTypeForNodeType,
@@ -64,6 +68,7 @@ export interface EditorState {
   canvas: CanvasConfig;
   nodes: NodeInstance[];
   selectedNodeIds: string[];
+  activeTool: EditorToolValue;
   snapping: SnappingConfig;
   history: EditorHistoryState;
   clipboard: EditorClipboardState;
@@ -96,6 +101,7 @@ function createEditorStoreDefinition(storeId: string) {
       canvas: createDefaultCanvas(),
       nodes: [],
       selectedNodeIds: [],
+      activeTool: EditorTool.SELECT,
       snapping: createDefaultSnappingConfig(),
       history: createDefaultHistory(),
       clipboard: createDefaultClipboard(),
@@ -106,600 +112,620 @@ function createEditorStoreDefinition(storeId: string) {
       canPaste: (state) => state.clipboard.nodes.length > 0,
     },
     actions: {
-    resetHistoryMergeMeta(): void {
-      this.history.lastMergeKey = null;
-      this.history.lastRecordedAt = 0;
-    },
-    captureHistoryCheckpoint(params: { mergeKey: string | null }): void {
-      const mergeKey =
-        typeof params.mergeKey === "string" && params.mergeKey.length > 0 ? params.mergeKey : null;
-      const now = Date.now();
-      const shouldMerge =
-        mergeKey !== null &&
-        mergeKey === this.history.lastMergeKey &&
-        now - this.history.lastRecordedAt <= MERGE_WINDOW_MS;
+      resetHistoryMergeMeta(): void {
+        this.history.lastMergeKey = null;
+        this.history.lastRecordedAt = 0;
+      },
+      captureHistoryCheckpoint(params: { mergeKey: string | null }): void {
+        const mergeKey =
+          typeof params.mergeKey === "string" && params.mergeKey.length > 0
+            ? params.mergeKey
+            : null;
+        const now = Date.now();
+        const shouldMerge =
+          mergeKey !== null &&
+          mergeKey === this.history.lastMergeKey &&
+          now - this.history.lastRecordedAt <= MERGE_WINDOW_MS;
 
-      if (!shouldMerge) {
-        this.history.past.push(this.exportDocument());
+        if (!shouldMerge) {
+          this.history.past.push(this.exportDocument());
+          if (this.history.past.length > HISTORY_MAX) this.history.past.shift();
+          this.history.lastMergeKey = mergeKey;
+        }
+
+        this.history.lastRecordedAt = now;
+        this.history.future = [];
+      },
+      checkpointHistory(params: { mergeKey?: string | null } = {}): void {
+        const mergeKey =
+          typeof params.mergeKey === "string" && params.mergeKey.length > 0
+            ? params.mergeKey
+            : null;
+        this.captureHistoryCheckpoint({ mergeKey });
+      },
+      clearHistory(): void {
+        this.history = createDefaultHistory();
+      },
+      undo(): void {
+        if (this.history.past.length === 0) return;
+        const prev = this.history.past.pop();
+        if (!prev) return;
+
+        const current = this.exportDocument();
+        this.history.future.push(current);
+        this.applyDocument(prev);
+        this.resetHistoryMergeMeta();
+      },
+      redo(): void {
+        if (this.history.future.length === 0) return;
+        const next = this.history.future.pop();
+        if (!next) return;
+
+        const current = this.exportDocument();
+        this.history.past.push(current);
         if (this.history.past.length > HISTORY_MAX) this.history.past.shift();
-        this.history.lastMergeKey = mergeKey;
-      }
+        this.applyDocument(next);
+        this.resetHistoryMergeMeta();
+      },
+      addNodeFromMaterial(params: {
+        materialType: string;
+        dropWorld: { x: number; y: number };
+      }): string | null {
+        if (!Number.isFinite(params.dropWorld.x) || !Number.isFinite(params.dropWorld.y))
+          return null;
 
-      this.history.lastRecordedAt = now;
-      this.history.future = [];
-    },
-    checkpointHistory(params: { mergeKey?: string | null } = {}): void {
-      const mergeKey =
-        typeof params.mergeKey === "string" && params.mergeKey.length > 0 ? params.mergeKey : null;
-      this.captureHistoryCheckpoint({ mergeKey });
-    },
-    clearHistory(): void {
-      this.history = createDefaultHistory();
-    },
-    undo(): void {
-      if (this.history.past.length === 0) return;
-      const prev = this.history.past.pop();
-      if (!prev) return;
+        const material = this.materials.find((item) => item.type === params.materialType);
+        if (!material) return null;
 
-      const current = this.exportDocument();
-      this.history.future.push(current);
-      this.applyDocument(prev);
-      this.resetHistoryMergeMeta();
-    },
-    redo(): void {
-      if (this.history.future.length === 0) return;
-      const next = this.history.future.pop();
-      if (!next) return;
+        const maxZIndex = this.nodes.reduce(
+          (currentMax, node) => Math.max(currentMax, node.visual.zIndex),
+          -1,
+        );
+        const node = createNodeFromMaterial({
+          material,
+          dropWorld: params.dropWorld,
+          zIndex: maxZIndex + 1,
+        });
 
-      const current = this.exportDocument();
-      this.history.past.push(current);
-      if (this.history.past.length > HISTORY_MAX) this.history.past.shift();
-      this.applyDocument(next);
-      this.resetHistoryMergeMeta();
-    },
-    addNodeFromMaterial(params: {
-      materialType: string;
-      dropWorld: { x: number; y: number };
-    }): string | null {
-      if (!Number.isFinite(params.dropWorld.x) || !Number.isFinite(params.dropWorld.y)) return null;
+        this.captureHistoryCheckpoint({ mergeKey: null });
+        this.nodes.push(node);
+        return node.id;
+      },
+      addDemoNode(): void {
+        this.captureHistoryCheckpoint({ mergeKey: null });
+        this.nodes.push(createDemoNode({ index: this.nodes.length }));
+      },
+      setSelectedNodeIds(ids: string[]): void {
+        const existingIds = new Set<string>();
+        for (const node of this.nodes) existingIds.add(node.id);
 
-      const material = this.materials.find((item) => item.type === params.materialType);
-      if (!material) return null;
+        const seen = new Set<string>();
+        const next: string[] = [];
+        for (const id of ids) {
+          if (seen.has(id)) continue;
+          if (!existingIds.has(id)) continue;
+          seen.add(id);
+          next.push(id);
+        }
 
-      const maxZIndex = this.nodes.reduce(
-        (currentMax, node) => Math.max(currentMax, node.visual.zIndex),
-        -1,
-      );
-      const node = createNodeFromMaterial({
-        material,
-        dropWorld: params.dropWorld,
-        zIndex: maxZIndex + 1,
-      });
+        this.selectedNodeIds = next;
+      },
+      clearSelection(): void {
+        if (this.selectedNodeIds.length === 0) return;
+        this.selectedNodeIds = [];
+      },
+      setActiveTool(tool: EditorToolValue): void {
+        if (tool === this.activeTool) return;
+        this.activeTool = tool;
+        if (tool === EditorTool.DRAW_PIPE) this.selectedNodeIds = [];
+      },
+      alignSelectedNodes(params: { kind: AlignKind }): void {
+        if (this.selectedNodeIds.length < 2) return;
 
-      this.captureHistoryCheckpoint({ mergeKey: null });
-      this.nodes.push(node);
-      return node.id;
-    },
-    addDemoNode(): void {
-      this.captureHistoryCheckpoint({ mergeKey: null });
-      this.nodes.push(createDemoNode({ index: this.nodes.length }));
-    },
-    setSelectedNodeIds(ids: string[]): void {
-      const existingIds = new Set<string>();
-      for (const node of this.nodes) existingIds.add(node.id);
+        const selectedIds = new Set(this.selectedNodeIds);
+        const selectedNodes = this.nodes.filter((node) => selectedIds.has(node.id));
+        if (selectedNodes.length < 2) return;
 
-      const seen = new Set<string>();
-      const next: string[] = [];
-      for (const id of ids) {
-        if (seen.has(id)) continue;
-        if (!existingIds.has(id)) continue;
-        seen.add(id);
-        next.push(id);
-      }
+        const patches = buildAlignPatches({ nodes: selectedNodes, kind: params.kind });
+        if (patches.length === 0) return;
 
-      this.selectedNodeIds = next;
-    },
-    clearSelection(): void {
-      if (this.selectedNodeIds.length === 0) return;
-      this.selectedNodeIds = [];
-    },
-    alignSelectedNodes(params: { kind: AlignKind }): void {
-      if (this.selectedNodeIds.length < 2) return;
+        this.patchNodesVisual(patches);
+      },
+      distributeSelectedNodes(params: { kind: DistributeKind }): void {
+        if (this.selectedNodeIds.length < 3) return;
 
-      const selectedIds = new Set(this.selectedNodeIds);
-      const selectedNodes = this.nodes.filter((node) => selectedIds.has(node.id));
-      if (selectedNodes.length < 2) return;
+        const selectedIds = new Set(this.selectedNodeIds);
+        const selectedItems = this.nodes
+          .map((node, sortIndex) => ({ node, sortIndex }))
+          .filter((item) => selectedIds.has(item.node.id));
+        if (selectedItems.length < 3) return;
 
-      const patches = buildAlignPatches({ nodes: selectedNodes, kind: params.kind });
-      if (patches.length === 0) return;
+        const patches = buildDistributePatches({
+          items: selectedItems,
+          kind: params.kind,
+        });
+        if (patches.length === 0) return;
 
-      this.patchNodesVisual(patches);
-    },
-    distributeSelectedNodes(params: { kind: DistributeKind }): void {
-      if (this.selectedNodeIds.length < 3) return;
+        this.patchNodesVisual(patches);
+      },
+      matchSelectedSizes(params: { kind: MatchSizeKind }): void {
+        if (this.selectedNodeIds.length < 2) return;
 
-      const selectedIds = new Set(this.selectedNodeIds);
-      const selectedItems = this.nodes
-        .map((node, sortIndex) => ({ node, sortIndex }))
-        .filter((item) => selectedIds.has(item.node.id));
-      if (selectedItems.length < 3) return;
+        const selectedIds = new Set(this.selectedNodeIds);
+        const selectedItems = this.nodes
+          .filter((node) => selectedIds.has(node.id))
+          .map((node) => {
+            const material = this.materials.find((item) => item.type === node.type);
+            const renderType = material
+              ? material.defaultVisual.renderType
+              : fallbackRenderTypeForNodeType(node.type);
 
-      const patches = buildDistributePatches({
-        items: selectedItems,
-        kind: params.kind,
-      });
-      if (patches.length === 0) return;
+            return {
+              node,
+              keepRatio: shouldKeepRatioForRenderType(renderType),
+            };
+          });
+        if (selectedItems.length < 2) return;
 
-      this.patchNodesVisual(patches);
-    },
-    matchSelectedSizes(params: { kind: MatchSizeKind }): void {
-      if (this.selectedNodeIds.length < 2) return;
+        const patches = buildMatchSizePatches({
+          items: selectedItems,
+          kind: params.kind,
+        });
+        if (patches.length === 0) return;
 
-      const selectedIds = new Set(this.selectedNodeIds);
-      const selectedItems = this.nodes
-        .filter((node) => selectedIds.has(node.id))
-        .map((node) => {
-          const material = this.materials.find((item) => item.type === node.type);
-          const renderType = material
-            ? material.defaultVisual.renderType
-            : fallbackRenderTypeForNodeType(node.type);
+        this.patchNodesVisual(patches);
+      },
+      setSelectedNodesVisible(visible: boolean): void {
+        if (this.selectedNodeIds.length < 2) return;
 
+        const selectedIds = new Set(this.selectedNodeIds);
+        const patches = this.nodes
+          .filter((node) => selectedIds.has(node.id) && node.visual.visible !== visible)
+          .map((node) => ({
+            id: node.id,
+            patch: { visible },
+          }));
+
+        if (patches.length === 0) return;
+        this.patchNodesVisual(patches);
+      },
+      nudgeSelectedNodes(params: { dx: number; dy: number }): void {
+        const { dx, dy } = params;
+        if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+        if (dx === 0 && dy === 0) return;
+        if (this.selectedNodeIds.length === 0) return;
+
+        const selectedIds = new Set(this.selectedNodeIds);
+        const patches = this.nodes
+          .filter((node) => selectedIds.has(node.id))
+          .map((node) => ({
+            id: node.id,
+            patch: {
+              x: node.visual.x + dx,
+              y: node.visual.y + dy,
+            },
+          }));
+
+        if (patches.length === 0) return;
+        this.patchNodesVisual(patches);
+      },
+      applyLayerPatches(patches: LayerPatch[]): void {
+        if (patches.length === 0) return;
+
+        const nextZIndexById = new Map<string, number>();
+        for (const patch of patches) nextZIndexById.set(patch.id, patch.zIndex);
+
+        let changed = false;
+        const nextNodes = this.nodes.map((node) => {
+          const nextZIndex = nextZIndexById.get(node.id);
+          if (nextZIndex === undefined || node.visual.zIndex === nextZIndex) return node;
+          changed = true;
           return {
-            node,
-            keepRatio: shouldKeepRatioForRenderType(renderType),
+            ...node,
+            visual: {
+              ...node.visual,
+              zIndex: nextZIndex,
+            },
           };
         });
-      if (selectedItems.length < 2) return;
 
-      const patches = buildMatchSizePatches({
-        items: selectedItems,
-        kind: params.kind,
-      });
-      if (patches.length === 0) return;
+        if (!changed) return;
+        this.captureHistoryCheckpoint({ mergeKey: null });
+        this.nodes = nextNodes;
+      },
+      applyLayerReorder(kind: LayerReorderKind): void {
+        if (this.selectedNodeIds.length === 0) return;
 
-      this.patchNodesVisual(patches);
-    },
-    setSelectedNodesVisible(visible: boolean): void {
-      if (this.selectedNodeIds.length < 2) return;
-
-      const selectedIds = new Set(this.selectedNodeIds);
-      const patches = this.nodes
-        .filter((node) => selectedIds.has(node.id) && node.visual.visible !== visible)
-        .map((node) => ({
-          id: node.id,
-          patch: { visible },
-        }));
-
-      if (patches.length === 0) return;
-      this.patchNodesVisual(patches);
-    },
-    nudgeSelectedNodes(params: { dx: number; dy: number }): void {
-      const { dx, dy } = params;
-      if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-      if (dx === 0 && dy === 0) return;
-      if (this.selectedNodeIds.length === 0) return;
-
-      const selectedIds = new Set(this.selectedNodeIds);
-      const patches = this.nodes
-        .filter((node) => selectedIds.has(node.id))
-        .map((node) => ({
-          id: node.id,
-          patch: {
-            x: node.visual.x + dx,
-            y: node.visual.y + dy,
-          },
-        }));
-
-      if (patches.length === 0) return;
-      this.patchNodesVisual(patches);
-    },
-    applyLayerPatches(patches: LayerPatch[]): void {
-      if (patches.length === 0) return;
-
-      const nextZIndexById = new Map<string, number>();
-      for (const patch of patches) nextZIndexById.set(patch.id, patch.zIndex);
-
-      let changed = false;
-      const nextNodes = this.nodes.map((node) => {
-        const nextZIndex = nextZIndexById.get(node.id);
-        if (nextZIndex === undefined || node.visual.zIndex === nextZIndex) return node;
-        changed = true;
-        return {
-          ...node,
-          visual: {
-            ...node.visual,
-            zIndex: nextZIndex,
-          },
-        };
-      });
-
-      if (!changed) return;
-      this.captureHistoryCheckpoint({ mergeKey: null });
-      this.nodes = nextNodes;
-    },
-    applyLayerReorder(kind: LayerReorderKind): void {
-      if (this.selectedNodeIds.length === 0) return;
-
-      const patches = buildLayerReorderPatches({
-        nodes: this.nodes,
-        selectedNodeIds: this.selectedNodeIds,
-        kind,
-      });
-      this.applyLayerPatches(patches);
-    },
-    applyLayerStepMove(kind: LayerStepMoveKind): void {
-      if (this.selectedNodeIds.length === 0) return;
-
-      const patches = buildLayerStepMovePatches({
-        nodes: this.nodes,
-        selectedNodeIds: this.selectedNodeIds,
-        kind,
-      });
-      this.applyLayerPatches(patches);
-    },
-    bringSelectedToFront(): void {
-      this.applyLayerReorder("front");
-    },
-    sendSelectedToBack(): void {
-      this.applyLayerReorder("back");
-    },
-    bringSelectedForward(): void {
-      this.applyLayerStepMove("forward");
-    },
-    sendSelectedBackward(): void {
-      this.applyLayerStepMove("backward");
-    },
-    copySelectedNodes(): void {
-      if (this.selectedNodeIds.length === 0) return;
-
-      const selectedIds = new Set(this.selectedNodeIds);
-      const picked = this.nodes
-        .map((node, index) => ({ node, index }))
-        .filter((item) => selectedIds.has(item.node.id))
-        .sort((a, b) => {
-          const zA = Number.isFinite(a.node.visual.zIndex) ? a.node.visual.zIndex : 0;
-          const zB = Number.isFinite(b.node.visual.zIndex) ? b.node.visual.zIndex : 0;
-          const zDiff = zA - zB;
-          if (zDiff !== 0) return zDiff;
-          return a.index - b.index;
-        })
-        .map((item) => cloneNodeInstance(item.node));
-
-      if (picked.length === 0) return;
-
-      this.clipboard.nodes = picked;
-      this.clipboard.pasteCount = 0;
-    },
-    pasteClipboard(): string[] {
-      if (this.clipboard.nodes.length === 0) return [];
-
-      const delta = PASTE_OFFSET_STEP * (this.clipboard.pasteCount + 1);
-      const maxZIndex = this.nodes.reduce(
-        (currentMax, node) => Math.max(currentMax, node.visual.zIndex),
-        -1,
-      );
-
-      const nextNodes: NodeInstance[] = [];
-      const nextIds: string[] = [];
-
-      for (const sourceNode of this.clipboard.nodes) {
-        const cloned = cloneNodeInstance(sourceNode);
-        const id = crypto.randomUUID();
-        nextIds.push(id);
-
-        const nextBindings: DataBindingItem[] = cloned.businessData.dataBindings.map((binding) => ({
-          ...binding,
-          id: crypto.randomUUID(),
-        }));
-
-        nextNodes.push({
-          ...cloned,
-          id,
-          visual: {
-            ...cloned.visual,
-            x: cloned.visual.x + delta,
-            y: cloned.visual.y + delta,
-            zIndex: maxZIndex + nextNodes.length + 1,
-          },
-          businessData: {
-            ...cloned.businessData,
-            dataBindings: nextBindings,
-          },
+        const patches = buildLayerReorderPatches({
+          nodes: this.nodes,
+          selectedNodeIds: this.selectedNodeIds,
+          kind,
         });
-      }
+        this.applyLayerPatches(patches);
+      },
+      applyLayerStepMove(kind: LayerStepMoveKind): void {
+        if (this.selectedNodeIds.length === 0) return;
 
-      if (nextNodes.length === 0) return [];
+        const patches = buildLayerStepMovePatches({
+          nodes: this.nodes,
+          selectedNodeIds: this.selectedNodeIds,
+          kind,
+        });
+        this.applyLayerPatches(patches);
+      },
+      bringSelectedToFront(): void {
+        this.applyLayerReorder("front");
+      },
+      sendSelectedToBack(): void {
+        this.applyLayerReorder("back");
+      },
+      bringSelectedForward(): void {
+        this.applyLayerStepMove("forward");
+      },
+      sendSelectedBackward(): void {
+        this.applyLayerStepMove("backward");
+      },
+      copySelectedNodes(): void {
+        if (this.selectedNodeIds.length === 0) return;
 
-      this.checkpointHistory();
-      this.nodes.push(...nextNodes);
-      this.setSelectedNodeIds(nextIds);
-      this.clipboard.pasteCount += 1;
-      return nextIds;
-    },
-    deleteSelectedNodes(): void {
-      if (this.selectedNodeIds.length === 0) return;
+        const selectedIds = new Set(this.selectedNodeIds);
+        const picked = this.nodes
+          .map((node, index) => ({ node, index }))
+          .filter((item) => selectedIds.has(item.node.id))
+          .sort((a, b) => {
+            const zA = Number.isFinite(a.node.visual.zIndex) ? a.node.visual.zIndex : 0;
+            const zB = Number.isFinite(b.node.visual.zIndex) ? b.node.visual.zIndex : 0;
+            const zDiff = zA - zB;
+            if (zDiff !== 0) return zDiff;
+            return a.index - b.index;
+          })
+          .map((item) => cloneNodeInstance(item.node));
 
-      const selectedIds = new Set(this.selectedNodeIds);
-      const nextNodes = this.nodes.filter((node) => !selectedIds.has(node.id));
-      if (nextNodes.length === this.nodes.length) return;
+        if (picked.length === 0) return;
 
-      this.checkpointHistory();
-      this.nodes = nextNodes;
-      this.clearSelection();
-    },
-    patchNodeText(params: { id: string; text: string }): void {
-      const index = this.nodes.findIndex((node) => node.id === params.id);
-      if (index < 0) return;
+        this.clipboard.nodes = picked;
+        this.clipboard.pasteCount = 0;
+      },
+      pasteClipboard(): string[] {
+        if (this.clipboard.nodes.length === 0) return [];
 
-      const node = this.nodes[index];
-      if (!node || !isTextNodeType(node.type)) return;
+        const delta = PASTE_OFFSET_STEP * (this.clipboard.pasteCount + 1);
+        const maxZIndex = this.nodes.reduce(
+          (currentMax, node) => Math.max(currentMax, node.visual.zIndex),
+          -1,
+        );
 
-      const nextText = params.text;
-      if (nextText === node.name) return;
+        const nextNodes: NodeInstance[] = [];
+        const nextIds: string[] = [];
 
-      this.captureHistoryCheckpoint({ mergeKey: null });
-      const nextNode: NodeInstance = { ...node, name: nextText };
-      this.nodes.splice(index, 1, nextNode);
-    },
-    patchNodeDeviceInfo(params: { id: string; deviceId: string; deviceName: string }): void {
-      const index = this.nodes.findIndex((node) => node.id === params.id);
-      if (index < 0) return;
+        for (const sourceNode of this.clipboard.nodes) {
+          const cloned = cloneNodeInstance(sourceNode);
+          const id = crypto.randomUUID();
+          nextIds.push(id);
 
-      const node = this.nodes[index];
-      if (!node) return;
+          const nextBindings: DataBindingItem[] = cloned.businessData.dataBindings.map(
+            (binding) => ({
+              ...binding,
+              id: crypto.randomUUID(),
+            }),
+          );
 
-      const nextDeviceInfo = normalizeDeviceInfo({
-        isBound: true,
-        deviceId: params.deviceId,
-        deviceName: params.deviceName,
-      });
-
-      const prev = node.businessData.deviceInfo;
-      if (
-        prev.isBound === nextDeviceInfo.isBound &&
-        prev.deviceId === nextDeviceInfo.deviceId &&
-        prev.deviceName === nextDeviceInfo.deviceName
-      )
-        return;
-
-      this.captureHistoryCheckpoint({ mergeKey: null });
-      const nextNode: NodeInstance = {
-        ...node,
-        businessData: { ...node.businessData, deviceInfo: nextDeviceInfo },
-      };
-      this.nodes.splice(index, 1, nextNode);
-    },
-    addNodeDataBinding(params: { nodeId: string }): string | null {
-      const index = this.nodes.findIndex((node) => node.id === params.nodeId);
-      if (index < 0) return null;
-
-      const node = this.nodes[index];
-      if (!node) return null;
-
-      const nextBinding = createDefaultDataBindingItem();
-      const nextBindings = [...node.businessData.dataBindings, nextBinding];
-
-      this.captureHistoryCheckpoint({ mergeKey: null });
-      const nextNode: NodeInstance = {
-        ...node,
-        businessData: { ...node.businessData, dataBindings: nextBindings },
-      };
-      this.nodes.splice(index, 1, nextNode);
-      return nextBinding.id;
-    },
-    patchNodeDataBinding(params: { nodeId: string; binding: DataBindingItem }): void {
-      const nodeIndex = this.nodes.findIndex((node) => node.id === params.nodeId);
-      if (nodeIndex < 0) return;
-
-      const node = this.nodes[nodeIndex];
-      if (!node) return;
-
-      const bindingId = params.binding.id;
-      const bindingIndex = node.businessData.dataBindings.findIndex(
-        (binding) => binding.id === bindingId,
-      );
-      if (bindingIndex < 0) return;
-
-      const prevBinding = node.businessData.dataBindings[bindingIndex];
-      if (!prevBinding) return;
-
-      const nextBinding = normalizeDataBindingItem(params.binding);
-      if (areDataBindingItemsEqual(prevBinding, nextBinding)) return;
-
-      const nextBindings = [...node.businessData.dataBindings];
-      nextBindings.splice(bindingIndex, 1, nextBinding);
-
-      this.captureHistoryCheckpoint({ mergeKey: null });
-      const nextNode: NodeInstance = {
-        ...node,
-        businessData: { ...node.businessData, dataBindings: nextBindings },
-      };
-      this.nodes.splice(nodeIndex, 1, nextNode);
-    },
-    removeNodeDataBinding(params: { nodeId: string; bindingId: string }): void {
-      const index = this.nodes.findIndex((node) => node.id === params.nodeId);
-      if (index < 0) return;
-
-      const node = this.nodes[index];
-      if (!node) return;
-
-      const nextBindings = node.businessData.dataBindings.filter(
-        (binding) => binding.id !== params.bindingId,
-      );
-      if (nextBindings.length === node.businessData.dataBindings.length) return;
-
-      this.captureHistoryCheckpoint({ mergeKey: null });
-      const nextNode: NodeInstance = {
-        ...node,
-        businessData: { ...node.businessData, dataBindings: nextBindings },
-      };
-      this.nodes.splice(index, 1, nextNode);
-    },
-    patchNodesVisual(patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>): void {
-      if (patches.length === 0) return;
-
-      const merged = new Map<string, Partial<NodeInstance["visual"]>>();
-      for (const item of patches) {
-        const existing = merged.get(item.id);
-        merged.set(item.id, existing ? { ...existing, ...item.patch } : item.patch);
-      }
-      if (merged.size === 0) return;
-
-      let changed = false;
-      const nextNodes = this.nodes.map((node) => {
-        const patch = merged.get(node.id);
-        if (!patch) return node;
-
-        const nextVisual = { ...node.visual };
-        let visualChanged = false;
-
-        if (typeof patch.x === "number" && Number.isFinite(patch.x) && patch.x !== nextVisual.x) {
-          nextVisual.x = patch.x;
-          visualChanged = true;
+          nextNodes.push({
+            ...cloned,
+            id,
+            visual: {
+              ...cloned.visual,
+              x: cloned.visual.x + delta,
+              y: cloned.visual.y + delta,
+              zIndex: maxZIndex + nextNodes.length + 1,
+            },
+            businessData: {
+              ...cloned.businessData,
+              dataBindings: nextBindings,
+            },
+          });
         }
 
-        if (typeof patch.y === "number" && Number.isFinite(patch.y) && patch.y !== nextVisual.y) {
-          nextVisual.y = patch.y;
-          visualChanged = true;
-        }
+        if (nextNodes.length === 0) return [];
 
-        if (typeof patch.width === "number" && Number.isFinite(patch.width)) {
-          const nextWidth = Math.max(MIN_NODE_SIZE, patch.width);
-          if (nextWidth !== nextVisual.width) {
-            nextVisual.width = nextWidth;
-            visualChanged = true;
-          }
-        }
+        this.checkpointHistory();
+        this.nodes.push(...nextNodes);
+        this.setSelectedNodeIds(nextIds);
+        this.clipboard.pasteCount += 1;
+        return nextIds;
+      },
+      deleteSelectedNodes(): void {
+        if (this.selectedNodeIds.length === 0) return;
 
-        if (typeof patch.height === "number" && Number.isFinite(patch.height)) {
-          const nextHeight = Math.max(MIN_NODE_SIZE, patch.height);
-          if (nextHeight !== nextVisual.height) {
-            nextVisual.height = nextHeight;
-            visualChanged = true;
-          }
-        }
+        const selectedIds = new Set(this.selectedNodeIds);
+        const nextNodes = this.nodes.filter((node) => !selectedIds.has(node.id));
+        if (nextNodes.length === this.nodes.length) return;
 
+        this.checkpointHistory();
+        this.nodes = nextNodes;
+        this.clearSelection();
+      },
+      patchNodeText(params: { id: string; text: string }): void {
+        const index = this.nodes.findIndex((node) => node.id === params.id);
+        if (index < 0) return;
+
+        const node = this.nodes[index];
+        if (!node || !isTextNodeType(node.type)) return;
+
+        const nextText = params.text;
+        if (nextText === node.name) return;
+
+        this.captureHistoryCheckpoint({ mergeKey: null });
+        const nextNode: NodeInstance = { ...node, name: nextText };
+        this.nodes.splice(index, 1, nextNode);
+      },
+      patchNodeDeviceInfo(params: { id: string; deviceId: string; deviceName: string }): void {
+        const index = this.nodes.findIndex((node) => node.id === params.id);
+        if (index < 0) return;
+
+        const node = this.nodes[index];
+        if (!node) return;
+
+        const nextDeviceInfo = normalizeDeviceInfo({
+          isBound: true,
+          deviceId: params.deviceId,
+          deviceName: params.deviceName,
+        });
+
+        const prev = node.businessData.deviceInfo;
         if (
-          typeof patch.rotation === "number" &&
-          Number.isFinite(patch.rotation) &&
-          patch.rotation !== nextVisual.rotation
-        ) {
-          nextVisual.rotation = patch.rotation;
-          visualChanged = true;
-        }
+          prev.isBound === nextDeviceInfo.isBound &&
+          prev.deviceId === nextDeviceInfo.deviceId &&
+          prev.deviceName === nextDeviceInfo.deviceName
+        )
+          return;
 
-        if (typeof patch.opacity === "number" && Number.isFinite(patch.opacity)) {
-          const nextOpacity = clampFloat(patch.opacity, 0, 1);
-          if (nextOpacity !== nextVisual.opacity) {
-            nextVisual.opacity = nextOpacity;
+        this.captureHistoryCheckpoint({ mergeKey: null });
+        const nextNode: NodeInstance = {
+          ...node,
+          businessData: { ...node.businessData, deviceInfo: nextDeviceInfo },
+        };
+        this.nodes.splice(index, 1, nextNode);
+      },
+      addNodeDataBinding(params: { nodeId: string }): string | null {
+        const index = this.nodes.findIndex((node) => node.id === params.nodeId);
+        if (index < 0) return null;
+
+        const node = this.nodes[index];
+        if (!node) return null;
+
+        const nextBinding = createDefaultDataBindingItem();
+        const nextBindings = [...node.businessData.dataBindings, nextBinding];
+
+        this.captureHistoryCheckpoint({ mergeKey: null });
+        const nextNode: NodeInstance = {
+          ...node,
+          businessData: { ...node.businessData, dataBindings: nextBindings },
+        };
+        this.nodes.splice(index, 1, nextNode);
+        return nextBinding.id;
+      },
+      patchNodeDataBinding(params: { nodeId: string; binding: DataBindingItem }): void {
+        const nodeIndex = this.nodes.findIndex((node) => node.id === params.nodeId);
+        if (nodeIndex < 0) return;
+
+        const node = this.nodes[nodeIndex];
+        if (!node) return;
+
+        const bindingId = params.binding.id;
+        const bindingIndex = node.businessData.dataBindings.findIndex(
+          (binding) => binding.id === bindingId,
+        );
+        if (bindingIndex < 0) return;
+
+        const prevBinding = node.businessData.dataBindings[bindingIndex];
+        if (!prevBinding) return;
+
+        const nextBinding = normalizeDataBindingItem(params.binding);
+        if (areDataBindingItemsEqual(prevBinding, nextBinding)) return;
+
+        const nextBindings = [...node.businessData.dataBindings];
+        nextBindings.splice(bindingIndex, 1, nextBinding);
+
+        this.captureHistoryCheckpoint({ mergeKey: null });
+        const nextNode: NodeInstance = {
+          ...node,
+          businessData: { ...node.businessData, dataBindings: nextBindings },
+        };
+        this.nodes.splice(nodeIndex, 1, nextNode);
+      },
+      removeNodeDataBinding(params: { nodeId: string; bindingId: string }): void {
+        const index = this.nodes.findIndex((node) => node.id === params.nodeId);
+        if (index < 0) return;
+
+        const node = this.nodes[index];
+        if (!node) return;
+
+        const nextBindings = node.businessData.dataBindings.filter(
+          (binding) => binding.id !== params.bindingId,
+        );
+        if (nextBindings.length === node.businessData.dataBindings.length) return;
+
+        this.captureHistoryCheckpoint({ mergeKey: null });
+        const nextNode: NodeInstance = {
+          ...node,
+          businessData: { ...node.businessData, dataBindings: nextBindings },
+        };
+        this.nodes.splice(index, 1, nextNode);
+      },
+      patchNodesVisual(
+        patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,
+      ): void {
+        if (patches.length === 0) return;
+
+        const merged = new Map<string, Partial<NodeInstance["visual"]>>();
+        for (const item of patches) {
+          const existing = merged.get(item.id);
+          merged.set(item.id, existing ? { ...existing, ...item.patch } : item.patch);
+        }
+        if (merged.size === 0) return;
+
+        let changed = false;
+        const nextNodes = this.nodes.map((node) => {
+          const patch = merged.get(node.id);
+          if (!patch) return node;
+
+          const nextVisual = { ...node.visual };
+          let visualChanged = false;
+
+          if (typeof patch.x === "number" && Number.isFinite(patch.x) && patch.x !== nextVisual.x) {
+            nextVisual.x = patch.x;
             visualChanged = true;
           }
-        }
 
-        if (typeof patch.visible === "boolean" && patch.visible !== nextVisual.visible) {
-          nextVisual.visible = patch.visible;
-          visualChanged = true;
-        }
-
-        if (
-          typeof patch.fill === "string" &&
-          patch.fill.length > 0 &&
-          patch.fill !== nextVisual.fill
-        ) {
-          nextVisual.fill = patch.fill;
-          visualChanged = true;
-        }
-
-        if (
-          typeof patch.stroke === "string" &&
-          patch.stroke.length > 0 &&
-          patch.stroke !== nextVisual.stroke
-        ) {
-          nextVisual.stroke = patch.stroke;
-          visualChanged = true;
-        }
-
-        if (typeof patch.strokeWidth === "number" && Number.isFinite(patch.strokeWidth)) {
-          const nextStrokeWidth = clampFloat(patch.strokeWidth, 0, MAX_STROKE_WIDTH);
-          if (nextStrokeWidth !== nextVisual.strokeWidth) {
-            nextVisual.strokeWidth = nextStrokeWidth;
+          if (typeof patch.y === "number" && Number.isFinite(patch.y) && patch.y !== nextVisual.y) {
+            nextVisual.y = patch.y;
             visualChanged = true;
           }
-        }
 
-        if (typeof patch.scaleX === "number" && nextVisual.scaleX !== 1) {
-          nextVisual.scaleX = 1;
-          visualChanged = true;
-        }
+          if (typeof patch.width === "number" && Number.isFinite(patch.width)) {
+            const nextWidth = Math.max(MIN_NODE_SIZE, patch.width);
+            if (nextWidth !== nextVisual.width) {
+              nextVisual.width = nextWidth;
+              visualChanged = true;
+            }
+          }
 
-        if (typeof patch.scaleY === "number" && nextVisual.scaleY !== 1) {
-          nextVisual.scaleY = 1;
-          visualChanged = true;
-        }
+          if (typeof patch.height === "number" && Number.isFinite(patch.height)) {
+            const nextHeight = Math.max(MIN_NODE_SIZE, patch.height);
+            if (nextHeight !== nextVisual.height) {
+              nextVisual.height = nextHeight;
+              visualChanged = true;
+            }
+          }
 
-        if (!visualChanged) return node;
-        changed = true;
-        return { ...node, visual: nextVisual };
-      });
+          if (
+            typeof patch.rotation === "number" &&
+            Number.isFinite(patch.rotation) &&
+            patch.rotation !== nextVisual.rotation
+          ) {
+            nextVisual.rotation = patch.rotation;
+            visualChanged = true;
+          }
 
-      if (!changed) return;
-      this.captureHistoryCheckpoint({ mergeKey: "nodesVisual" });
-      this.nodes = nextNodes;
-    },
-    setCanvasSizeMode(mode: CanvasSizeModeType): void {
-      if (mode === this.canvas.sizeMode) return;
-      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
-      this.canvas = { ...this.canvas, sizeMode: mode };
-    },
-    setCanvasFixedSize(width: number, height: number): void {
-      if (!Number.isFinite(width) || !Number.isFinite(height)) return;
-      const nextWidth = clampInt(width, 1, 16384);
-      const nextHeight = clampInt(height, 1, 16384);
-      if (nextWidth === this.canvas.fixedSize.width && nextHeight === this.canvas.fixedSize.height)
-        return;
-      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
-      this.canvas = { ...this.canvas, fixedSize: { width: nextWidth, height: nextHeight } };
-    },
-    setCanvasBackgroundColor(color: string): void {
-      if (color === this.canvas.backgroundColor) return;
-      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
-      this.canvas = { ...this.canvas, backgroundColor: color };
-    },
-    setGridEnabled(enabled: boolean): void {
-      if (enabled === this.canvas.grid.enabled) return;
-      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
-      this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, enabled } };
-    },
-    setGridSize(size: number): void {
-      if (!Number.isFinite(size)) return;
-      const nextSize = clampInt(size, 4, 512);
-      if (nextSize === this.canvas.grid.size) return;
-      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
-      this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, size: nextSize } };
-    },
-    setGridColor(color: string): void {
-      if (color === this.canvas.grid.color) return;
-      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
-      this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, color } };
-    },
-    setGridOpacity(opacity: number): void {
-      if (!Number.isFinite(opacity)) return;
-      const nextOpacity = clampFloat(opacity, 0, 1);
-      if (nextOpacity === this.canvas.grid.opacity) return;
-      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
-      this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, opacity: nextOpacity } };
-    },
-    setGridStrokeWidth(strokeWidth: number): void {
-      if (!Number.isFinite(strokeWidth)) return;
-      const nextStrokeWidth = clampInt(strokeWidth, 1, 8);
-      if (nextStrokeWidth === this.canvas.grid.strokeWidth) return;
-      this.captureHistoryCheckpoint({ mergeKey: "canvas" });
-      this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, strokeWidth: nextStrokeWidth } };
-    },
-    setSnappingEnabled(enabled: boolean): void {
-      if (enabled === this.snapping.enabled) return;
-      this.snapping = { ...this.snapping, enabled };
-    },
+          if (typeof patch.opacity === "number" && Number.isFinite(patch.opacity)) {
+            const nextOpacity = clampFloat(patch.opacity, 0, 1);
+            if (nextOpacity !== nextVisual.opacity) {
+              nextVisual.opacity = nextOpacity;
+              visualChanged = true;
+            }
+          }
+
+          if (typeof patch.visible === "boolean" && patch.visible !== nextVisual.visible) {
+            nextVisual.visible = patch.visible;
+            visualChanged = true;
+          }
+
+          if (
+            typeof patch.fill === "string" &&
+            patch.fill.length > 0 &&
+            patch.fill !== nextVisual.fill
+          ) {
+            nextVisual.fill = patch.fill;
+            visualChanged = true;
+          }
+
+          if (
+            typeof patch.stroke === "string" &&
+            patch.stroke.length > 0 &&
+            patch.stroke !== nextVisual.stroke
+          ) {
+            nextVisual.stroke = patch.stroke;
+            visualChanged = true;
+          }
+
+          if (typeof patch.strokeWidth === "number" && Number.isFinite(patch.strokeWidth)) {
+            const nextStrokeWidth = clampFloat(patch.strokeWidth, 0, MAX_STROKE_WIDTH);
+            if (nextStrokeWidth !== nextVisual.strokeWidth) {
+              nextVisual.strokeWidth = nextStrokeWidth;
+              visualChanged = true;
+            }
+          }
+
+          if (typeof patch.scaleX === "number" && nextVisual.scaleX !== 1) {
+            nextVisual.scaleX = 1;
+            visualChanged = true;
+          }
+
+          if (typeof patch.scaleY === "number" && nextVisual.scaleY !== 1) {
+            nextVisual.scaleY = 1;
+            visualChanged = true;
+          }
+
+          if (!visualChanged) return node;
+          changed = true;
+          return { ...node, visual: nextVisual };
+        });
+
+        if (!changed) return;
+        this.captureHistoryCheckpoint({ mergeKey: "nodesVisual" });
+        this.nodes = nextNodes;
+      },
+      setCanvasSizeMode(mode: CanvasSizeModeType): void {
+        if (mode === this.canvas.sizeMode) return;
+        this.captureHistoryCheckpoint({ mergeKey: "canvas" });
+        this.canvas = { ...this.canvas, sizeMode: mode };
+      },
+      setCanvasFixedSize(width: number, height: number): void {
+        if (!Number.isFinite(width) || !Number.isFinite(height)) return;
+        const nextWidth = clampInt(width, 1, 16384);
+        const nextHeight = clampInt(height, 1, 16384);
+        if (
+          nextWidth === this.canvas.fixedSize.width &&
+          nextHeight === this.canvas.fixedSize.height
+        )
+          return;
+        this.captureHistoryCheckpoint({ mergeKey: "canvas" });
+        this.canvas = { ...this.canvas, fixedSize: { width: nextWidth, height: nextHeight } };
+      },
+      setCanvasBackgroundColor(color: string): void {
+        if (color === this.canvas.backgroundColor) return;
+        this.captureHistoryCheckpoint({ mergeKey: "canvas" });
+        this.canvas = { ...this.canvas, backgroundColor: color };
+      },
+      setGridEnabled(enabled: boolean): void {
+        if (enabled === this.canvas.grid.enabled) return;
+        this.captureHistoryCheckpoint({ mergeKey: "canvas" });
+        this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, enabled } };
+      },
+      setGridSize(size: number): void {
+        if (!Number.isFinite(size)) return;
+        const nextSize = clampInt(size, 4, 512);
+        if (nextSize === this.canvas.grid.size) return;
+        this.captureHistoryCheckpoint({ mergeKey: "canvas" });
+        this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, size: nextSize } };
+      },
+      setGridColor(color: string): void {
+        if (color === this.canvas.grid.color) return;
+        this.captureHistoryCheckpoint({ mergeKey: "canvas" });
+        this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, color } };
+      },
+      setGridOpacity(opacity: number): void {
+        if (!Number.isFinite(opacity)) return;
+        const nextOpacity = clampFloat(opacity, 0, 1);
+        if (nextOpacity === this.canvas.grid.opacity) return;
+        this.captureHistoryCheckpoint({ mergeKey: "canvas" });
+        this.canvas = { ...this.canvas, grid: { ...this.canvas.grid, opacity: nextOpacity } };
+      },
+      setGridStrokeWidth(strokeWidth: number): void {
+        if (!Number.isFinite(strokeWidth)) return;
+        const nextStrokeWidth = clampInt(strokeWidth, 1, 8);
+        if (nextStrokeWidth === this.canvas.grid.strokeWidth) return;
+        this.captureHistoryCheckpoint({ mergeKey: "canvas" });
+        this.canvas = {
+          ...this.canvas,
+          grid: { ...this.canvas.grid, strokeWidth: nextStrokeWidth },
+        };
+      },
+      setSnappingEnabled(enabled: boolean): void {
+        if (enabled === this.snapping.enabled) return;
+        this.snapping = { ...this.snapping, enabled };
+      },
       setSnappingThresholdPx(thresholdPx: number): void {
         if (!Number.isFinite(thresholdPx)) return;
         const nextThresholdPx = clampInt(thresholdPx, 1, 32);

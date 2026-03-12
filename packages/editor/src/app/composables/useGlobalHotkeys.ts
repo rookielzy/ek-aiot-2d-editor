@@ -35,10 +35,7 @@ function resolveNudgeDelta(event: KeyboardEvent): { dx: number; dy: number } | n
   }
 }
 
-export function useGlobalHotkeys(params: {
-  store: EditorStore;
-  enabled?: () => boolean;
-}): void {
+export function useGlobalHotkeys(params: { store: EditorStore; enabled?: () => boolean }): void {
   const { store } = params;
 
   function onGlobalKeyDown(event: KeyboardEvent): void {

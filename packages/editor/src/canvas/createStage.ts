@@ -9,7 +9,9 @@ import {
 } from "../types/schema";
 import {
   EditorMode,
+  EditorTool,
   type EditorMode as EditorModeValue,
+  type EditorTool as EditorToolValue,
   type SnappingConfig,
 } from "../types/interaction";
 import type { BindingValues } from "../types/runtime";
@@ -57,6 +59,7 @@ export interface ExportPngOptions {
 export interface StageHandle {
   stage: Konva.Stage;
   setMode: (mode: EditorModeValue) => void;
+  setTool: (tool: EditorToolValue) => void;
   setSize: (size: StageSize) => void;
   setCanvasConfig: (canvas: CanvasConfig) => void;
   setSnappingConfig: (config: SnappingConfig) => void;
@@ -188,6 +191,7 @@ export function createStage(
 
   let worldSize: StageSize = getWorldSize(canvasConfig, stageSize);
   let mode: EditorModeValue = options.mode ?? EditorMode.EDIT;
+  let tool: EditorToolValue = EditorTool.SELECT;
   let bindingValues: BindingValues = {};
 
   const stage = new Konva.Stage({
@@ -358,6 +362,11 @@ export function createStage(
       return;
     }
 
+    if (isEditMode() && tool === EditorTool.DRAW_PIPE) {
+      content.style.cursor = "crosshair";
+      return;
+    }
+
     content.style.cursor = "default";
   }
 
@@ -451,6 +460,7 @@ export function createStage(
 
   function requestSelectionChange(nextSelectedNodeIds: string[]): void {
     if (!isEditMode()) return;
+    if (tool === EditorTool.DRAW_PIPE) return;
     options.onSelectionChange?.(nextSelectedNodeIds);
     setSelection(nextSelectedNodeIds);
   }
@@ -1164,6 +1174,13 @@ export function createStage(
     if (spacePressed) return;
     if (!isEditMode()) return;
 
+    if (tool === EditorTool.DRAW_PIPE) {
+      resetSelectionGesture();
+      resetNodeDragGesture();
+      if (event.cancelable) event.preventDefault();
+      return;
+    }
+
     resetSelectionGesture();
     resetNodeDragGesture();
 
@@ -1230,6 +1247,7 @@ export function createStage(
     }
 
     if (!isEditMode()) return;
+    if (tool === EditorTool.DRAW_PIPE) return;
     if (!nodeDragPointerStart || !nodeDragPointerLatest || !nodeDragHitNodeId) return;
     if (event.cancelable) event.preventDefault();
 
@@ -1326,6 +1344,12 @@ export function createStage(
       return;
     }
 
+    if (tool === EditorTool.DRAW_PIPE) {
+      resetNodeDragGesture();
+      resetSelectionGesture();
+      return;
+    }
+
     if (nodeDragActive) {
       if (event.cancelable) event.preventDefault();
 
@@ -1411,6 +1435,7 @@ export function createStage(
 
   function onDoubleClick(event: MouseEvent): void {
     if (!isEditMode()) return;
+    if (tool === EditorTool.DRAW_PIPE) return;
     if (panning) return;
     if (event.button !== 0) return;
     if (textEditOverlay.isActive()) return;
@@ -1507,6 +1532,19 @@ export function createStage(
     updateCursor();
   }
 
+  function setTool(nextTool: EditorToolValue): void {
+    if (nextTool === tool) return;
+    tool = nextTool;
+
+    resetNodeDragGesture();
+    resetSelectionGesture();
+
+    if (tool === EditorTool.DRAW_PIPE) detachTransformer();
+    else applyTransformerForSelection();
+
+    updateCursor();
+  }
+
   function setSize(size: StageSize): void {
     stageSize = {
       width: Math.max(size.width, 1),
@@ -1567,6 +1605,7 @@ export function createStage(
   return {
     stage,
     setMode,
+    setTool,
     setSize,
     setCanvasConfig,
     setSnappingConfig,

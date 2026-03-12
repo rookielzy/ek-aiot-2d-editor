@@ -82,7 +82,9 @@ const behaviorHints = computed<string[]>(() => {
   }
 
   if (multiInstance.value) {
-    hints.push(`multi-instance=true；左右实例使用 \`${leftStoreId}\` / \`${rightStoreId}\` 独立 store`);
+    hints.push(
+      `multi-instance=true；左右实例使用 \`${leftStoreId}\` / \`${rightStoreId}\` 独立 store`,
+    );
   } else {
     hints.push(`single-instance=true；当前实例 store-id = \`${mainStoreId}\``);
   }
@@ -200,7 +202,9 @@ const behaviorHints = computed<string[]>(() => {
 
           <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
             <div class="font-medium text-slate-800">bindingValues</div>
-            <div class="mt-1 break-all">{{ bindingValuesEnabled ? JSON.stringify(bindingValues) : '{}' }}</div>
+            <div class="mt-1 break-all">
+              {{ bindingValuesEnabled ? JSON.stringify(bindingValues) : "{}" }}
+            </div>
           </div>
 
           <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
@@ -222,7 +226,10 @@ const behaviorHints = computed<string[]>(() => {
     </section>
 
     <main class="min-h-0 flex-1 p-3 sm:p-4">
-      <div v-if="!multiInstance" class="h-full min-h-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div
+        v-if="!multiInstance"
+        class="h-full min-h-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+      >
         <EditorShell
           :mode="mode"
           :layout="layout"
@@ -233,7 +240,9 @@ const behaviorHints = computed<string[]>(() => {
       </div>
 
       <div v-else class="grid h-full min-h-0 gap-3 xl:grid-cols-2">
-        <section class="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <section
+          class="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+        >
           <div class="border-b border-slate-200 px-3 py-2 text-xs font-medium text-slate-700">
             实例 A · store-id = {{ leftStoreId }}
           </div>
@@ -249,7 +258,9 @@ const behaviorHints = computed<string[]>(() => {
           </div>
         </section>
 
-        <section class="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <section
+          class="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+        >
           <div class="border-b border-slate-200 px-3 py-2 text-xs font-medium text-slate-700">
             实例 B · store-id = {{ rightStoreId }}
           </div>
