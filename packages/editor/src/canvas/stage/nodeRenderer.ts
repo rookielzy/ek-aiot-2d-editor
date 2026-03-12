@@ -128,6 +128,32 @@ export function createNodeRenderer(params: {
     });
 
     const renderType = params.resolveRenderTypeForNodeType(node.type);
+    if (renderType === "pipe_path") {
+      const geometry = node.geometryData;
+      if (!geometry || geometry.kind !== "pipe_path") return null;
+
+      const points: number[] = [];
+      for (const point of geometry.points) points.push(point.x, point.y);
+
+      const strokeWidth = node.visual.strokeWidth;
+
+      const line = new Konva.Line({
+        x: 0,
+        y: 0,
+        points,
+        stroke: node.visual.stroke,
+        strokeWidth,
+        lineJoin: "round",
+        lineCap: "round",
+        dash: geometry.dashed ? [12, 12] : [],
+        listening: true,
+        hitStrokeWidth: Math.max(16, strokeWidth),
+      });
+
+      group.add(line);
+      group.add(selectionOutline);
+      return { group, primaryShape: line, selectionOutline, bindingTextRefs };
+    }
     if (renderType === "image" || renderType === "svg") {
       const placeholder = new Konva.Rect({
         x: 0,

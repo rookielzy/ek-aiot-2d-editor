@@ -63,6 +63,7 @@ export function cloneNodeInstance(node: NodeInstance): NodeInstance {
   const raw = toRaw(node);
   const visual = toRaw(raw.visual);
   const business = toRaw(raw.businessData);
+  const geometry = raw.geometryData ? toRaw(raw.geometryData) : undefined;
 
   return {
     id: raw.id,
@@ -83,6 +84,17 @@ export function cloneNodeInstance(node: NodeInstance): NodeInstance {
       stroke: visual.stroke,
       strokeWidth: visual.strokeWidth,
     },
+    geometryData:
+      geometry && geometry.kind === "pipe_path"
+        ? {
+            kind: "pipe_path",
+            points: toRaw(geometry.points).map((point) => ({ x: point.x, y: point.y })),
+            cornerRadius: geometry.cornerRadius,
+            dashed: geometry.dashed,
+            arrowStart: geometry.arrowStart,
+            arrowEnd: geometry.arrowEnd,
+          }
+        : undefined,
     businessData: {
       deviceInfo: cloneDeviceInfo(business.deviceInfo),
       dataBindings: toRaw(business.dataBindings).map((binding) => cloneDataBindingItem(binding)),

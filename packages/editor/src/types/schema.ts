@@ -6,7 +6,28 @@ export const MaterialCategory = {
 
 export type MaterialCategory = (typeof MaterialCategory)[keyof typeof MaterialCategory];
 
-export type MaterialRenderType = "image" | "svg" | "rect" | "circle" | "polygon" | "text";
+export type MaterialRenderType =
+  | "image"
+  | "svg"
+  | "rect"
+  | "circle"
+  | "polygon"
+  | "text"
+  | "pipe_path";
+
+export interface PipePoint {
+  x: number;
+  y: number;
+}
+
+export interface PipeGeometryData {
+  kind: "pipe_path";
+  points: PipePoint[];
+  cornerRadius: number;
+  dashed: boolean;
+  arrowStart: boolean;
+  arrowEnd: boolean;
+}
 
 export const CanvasSizeMode = {
   FIT: "fit",
@@ -83,6 +104,7 @@ export interface NodeInstance {
     stroke: string;
     strokeWidth: number;
   };
+  geometryData?: PipeGeometryData;
   businessData: {
     deviceInfo: {
       isBound: boolean;

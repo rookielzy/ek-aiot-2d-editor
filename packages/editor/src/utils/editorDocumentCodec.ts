@@ -275,6 +275,71 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
   const type = requireString(requireField(obj, "type", path), typePath);
   const name = requireString(requireField(obj, "name", path), namePath);
 
+  const geometryDataValue = getField(obj, "geometryData");
+  const geometryDataPath = pathKey(path, "geometryData");
+  let geometryData: NodeInstance["geometryData"] = undefined;
+
+  if (geometryDataValue !== undefined) {
+    if (type !== "pipe_path") invalidValue(geometryDataPath, `only allowed for type="pipe_path"`);
+
+    const geometryObj = requireObject(geometryDataValue, geometryDataPath);
+    const kindPath = pathKey(geometryDataPath, "kind");
+    const kind = requireString(requireField(geometryObj, "kind", geometryDataPath), kindPath);
+    if (kind !== "pipe_path") invalidValue(kindPath, `"pipe_path"`);
+
+    const pointsPath = pathKey(geometryDataPath, "points");
+    const pointsArray = requireArray(
+      requireField(geometryObj, "points", geometryDataPath),
+      pointsPath,
+    );
+    if (pointsArray.length < 2) outOfRange(pointsPath, "length >= 2");
+
+    const points = pointsArray.map((pointValue, index) => {
+      const pointPath = pathIndex(pointsPath, index);
+      const pointObj = requireObject(pointValue, pointPath);
+
+      const xPath = pathKey(pointPath, "x");
+      const yPath = pathKey(pointPath, "y");
+
+      const x = requireFiniteNumber(requireField(pointObj, "x", pointPath), xPath);
+      const y = requireFiniteNumber(requireField(pointObj, "y", pointPath), yPath);
+      return { x, y };
+    });
+
+    const cornerRadiusPath = pathKey(geometryDataPath, "cornerRadius");
+    const cornerRadiusValue = getField(geometryObj, "cornerRadius");
+    const cornerRadius =
+      cornerRadiusValue === undefined
+        ? 0
+        : requireFiniteNumber(cornerRadiusValue, cornerRadiusPath);
+    if (cornerRadius < 0) outOfRange(cornerRadiusPath, ">= 0");
+
+    const dashedPath = pathKey(geometryDataPath, "dashed");
+    const dashedValue = getField(geometryObj, "dashed");
+    const dashed = dashedValue === undefined ? false : requireBoolean(dashedValue, dashedPath);
+
+    const arrowStartPath = pathKey(geometryDataPath, "arrowStart");
+    const arrowStartValue = getField(geometryObj, "arrowStart");
+    const arrowStart =
+      arrowStartValue === undefined ? false : requireBoolean(arrowStartValue, arrowStartPath);
+
+    const arrowEndPath = pathKey(geometryDataPath, "arrowEnd");
+    const arrowEndValue = getField(geometryObj, "arrowEnd");
+    const arrowEnd =
+      arrowEndValue === undefined ? false : requireBoolean(arrowEndValue, arrowEndPath);
+
+    geometryData = {
+      kind: "pipe_path",
+      points,
+      cornerRadius,
+      dashed,
+      arrowStart,
+      arrowEnd,
+    };
+  } else if (type === "pipe_path") {
+    missingField(geometryDataPath);
+  }
+
   const visualPath = pathKey(path, "visual");
   const visualObj = requireObject(requireField(obj, "visual", path), visualPath);
 
@@ -382,6 +447,7 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
       stroke,
       strokeWidth,
     },
+    geometryData,
     businessData: {
       deviceInfo,
       dataBindings,

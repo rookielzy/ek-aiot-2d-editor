@@ -7,6 +7,7 @@ export function fallbackRenderTypeForNodeType(type: string): MaterialRenderType 
   if (type === "circle") return "circle";
   if (type === "polygon") return "polygon";
   if (type === "text_single" || type === "text_multi") return "text";
+  if (type === "pipe_path") return "pipe_path";
   return null;
 }
 

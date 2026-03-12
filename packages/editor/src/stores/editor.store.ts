@@ -10,6 +10,7 @@ import {
   type EditorDocument,
   type MaterialItem,
   type NodeInstance,
+  type PipePoint,
 } from "../types/schema";
 import {
   EditorTool,
@@ -41,6 +42,7 @@ import {
   createNodeFromMaterial,
   createDefaultSnappingConfig,
 } from "./editor/factories";
+import { normalizePipeWorldPoints } from "./editor/pipe";
 import {
   buildAlignPatches,
   buildDistributePatches,
@@ -194,6 +196,51 @@ function createEditorStoreDefinition(storeId: string) {
       addDemoNode(): void {
         this.captureHistoryCheckpoint({ mergeKey: null });
         this.nodes.push(createDemoNode({ index: this.nodes.length }));
+      },
+      addPipeFromWorldPoints(params: { points: PipePoint[] }): string | null {
+        const normalized = normalizePipeWorldPoints(params.points);
+        if (!normalized) return null;
+
+        const maxZIndex = this.nodes.reduce(
+          (currentMax, node) => Math.max(currentMax, node.visual.zIndex),
+          -1,
+        );
+        const node: NodeInstance = {
+          id: crypto.randomUUID(),
+          type: "pipe_path",
+          name: "管道",
+          visual: {
+            x: normalized.visual.x,
+            y: normalized.visual.y,
+            width: normalized.visual.width,
+            height: normalized.visual.height,
+            rotation: 0,
+            zIndex: maxZIndex + 1,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1,
+            visible: true,
+            fill: "#000000",
+            stroke: "#0f172a",
+            strokeWidth: 4,
+          },
+          geometryData: {
+            kind: "pipe_path",
+            points: normalized.localPoints,
+            cornerRadius: 0,
+            dashed: false,
+            arrowStart: false,
+            arrowEnd: false,
+          },
+          businessData: {
+            deviceInfo: { isBound: false },
+            dataBindings: [],
+          },
+        };
+
+        this.captureHistoryCheckpoint({ mergeKey: null });
+        this.nodes.push(node);
+        return node.id;
       },
       setSelectedNodeIds(ids: string[]): void {
         const existingIds = new Set<string>();
@@ -570,6 +617,7 @@ function createEditorStoreDefinition(storeId: string) {
           const patch = merged.get(node.id);
           if (!patch) return node;
 
+          const isPipe = node.type === "pipe_path" || node.geometryData?.kind === "pipe_path";
           const nextVisual = { ...node.visual };
           let visualChanged = false;
 
@@ -583,7 +631,7 @@ function createEditorStoreDefinition(storeId: string) {
             visualChanged = true;
           }
 
-          if (typeof patch.width === "number" && Number.isFinite(patch.width)) {
+          if (!isPipe && typeof patch.width === "number" && Number.isFinite(patch.width)) {
             const nextWidth = Math.max(MIN_NODE_SIZE, patch.width);
             if (nextWidth !== nextVisual.width) {
               nextVisual.width = nextWidth;
@@ -591,7 +639,7 @@ function createEditorStoreDefinition(storeId: string) {
             }
           }
 
-          if (typeof patch.height === "number" && Number.isFinite(patch.height)) {
+          if (!isPipe && typeof patch.height === "number" && Number.isFinite(patch.height)) {
             const nextHeight = Math.max(MIN_NODE_SIZE, patch.height);
             if (nextHeight !== nextVisual.height) {
               nextVisual.height = nextHeight;
@@ -600,6 +648,7 @@ function createEditorStoreDefinition(storeId: string) {
           }
 
           if (
+            !isPipe &&
             typeof patch.rotation === "number" &&
             Number.isFinite(patch.rotation) &&
             patch.rotation !== nextVisual.rotation
@@ -647,12 +696,12 @@ function createEditorStoreDefinition(storeId: string) {
             }
           }
 
-          if (typeof patch.scaleX === "number" && nextVisual.scaleX !== 1) {
+          if (!isPipe && typeof patch.scaleX === "number" && nextVisual.scaleX !== 1) {
             nextVisual.scaleX = 1;
             visualChanged = true;
           }
 
-          if (typeof patch.scaleY === "number" && nextVisual.scaleY !== 1) {
+          if (!isPipe && typeof patch.scaleY === "number" && nextVisual.scaleY !== 1) {
             nextVisual.scaleY = 1;
             visualChanged = true;
           }

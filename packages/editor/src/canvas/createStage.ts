@@ -6,6 +6,7 @@ import {
   type MaterialItem,
   type MaterialRenderType,
   type NodeInstance,
+  type PipePoint,
 } from "../types/schema";
 import {
   EditorMode,
@@ -49,6 +50,7 @@ export interface CreateStageOptions {
     patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,
   ) => void;
   onNodeTextPatch?: (payload: { id: string; text: string }) => void;
+  onPipeDrawCommit?: (payload: { pointsWorld: PipePoint[] }) => void;
   resolveMaterialByType?: (type: string) => MaterialItem | null;
 }
 
@@ -246,6 +248,21 @@ export function createStage(
   const nodesGroup = new Konva.Group();
   worldGroup.add(nodesGroup);
 
+  const pipeDraftLine = new Konva.Line({
+    x: 0,
+    y: 0,
+    points: [],
+    stroke: "#2563eb",
+    strokeWidth: 2,
+    lineJoin: "round",
+    lineCap: "round",
+    dash: [8, 6],
+    opacity: 0.9,
+    visible: false,
+    listening: false,
+  });
+  worldGroup.add(pipeDraftLine);
+
   worldLayer.add(worldGroup);
 
   const selectionRect = new Konva.Rect({
@@ -310,6 +327,7 @@ export function createStage(
   const DRAG_THRESHOLD = 3;
 
   let selectedNodeIds: string[] = [];
+  let pipeDraftPointsWorld: PipePoint[] = [];
 
   const nodeIdToRender = new Map<string, NodeRenderRef>();
   const nodeIdToNode = new Map<string, NodeInstance>();
@@ -445,6 +463,10 @@ export function createStage(
     }
 
     const renderType = resolveRenderTypeForNodeType(model.type);
+    if (renderType === "pipe_path") {
+      detachTransformer();
+      return;
+    }
     transformer.keepRatio(shouldKeepRatioForRenderType(renderType));
     transformer.nodes([render.group]);
     transformer.visible(true);
@@ -619,6 +641,23 @@ export function createStage(
     return true;
   }
 
+  function updatePipeNodeRender(render: NodeRenderRef, node: NodeInstance): boolean {
+    if (!(render.primaryShape instanceof Konva.Line)) return false;
+
+    const geometry = node.geometryData;
+    if (!geometry || geometry.kind !== "pipe_path") return false;
+
+    const points: number[] = [];
+    for (const point of geometry.points) points.push(point.x, point.y);
+
+    render.primaryShape.points(points);
+    render.primaryShape.stroke(node.visual.stroke);
+    render.primaryShape.strokeWidth(node.visual.strokeWidth);
+    render.primaryShape.dash(geometry.dashed ? [12, 12] : []);
+    render.primaryShape.hitStrokeWidth(Math.max(16, node.visual.strokeWidth));
+    return true;
+  }
+
   function updatePrimaryShape(render: NodeRenderRef, node: NodeInstance): boolean {
     const renderType = resolveRenderTypeForNodeType(node.type);
     if (renderType === "rect") return updateRectNodeRender(render, node);
@@ -626,6 +665,7 @@ export function createStage(
     if (renderType === "text") return updateTextNodeRender(render, node);
     if (renderType === "polygon") return updatePolygonNodeRender(render, node);
     if (renderType === "image" || renderType === "svg") return updateImageNodeRender(render, node);
+    if (renderType === "pipe_path") return updatePipeNodeRender(render, node);
     return false;
   }
 
@@ -1036,6 +1076,46 @@ export function createStage(
     hideSnapGuides();
   }
 
+  function clearPipeDraft(): void {
+    pipeDraftPointsWorld = [];
+    pipeDraftLine.points([]);
+    pipeDraftLine.visible(false);
+    worldLayer.batchDraw();
+  }
+
+  function projectOrthogonal(last: PipePoint, raw: PipePoint): PipePoint {
+    const dx = raw.x - last.x;
+    const dy = raw.y - last.y;
+    return Math.abs(dx) >= Math.abs(dy) ? { x: raw.x, y: last.y } : { x: last.x, y: raw.y };
+  }
+
+  function renderPipeDraft(previewPoint: PipePoint | null): void {
+    if (pipeDraftPointsWorld.length === 0) {
+      if (!pipeDraftLine.visible() && pipeDraftLine.points().length === 0) return;
+      pipeDraftLine.points([]);
+      pipeDraftLine.visible(false);
+      worldLayer.batchDraw();
+      return;
+    }
+
+    const points: PipePoint[] = previewPoint
+      ? [...pipeDraftPointsWorld, previewPoint]
+      : pipeDraftPointsWorld;
+
+    if (points.length < 2) {
+      pipeDraftLine.points([]);
+      pipeDraftLine.visible(false);
+      worldLayer.batchDraw();
+      return;
+    }
+
+    const flat: number[] = [];
+    for (const point of points) flat.push(point.x, point.y);
+    pipeDraftLine.points(flat);
+    pipeDraftLine.visible(true);
+    worldLayer.batchDraw();
+  }
+
   function getPrimaryShapeRect(render: NodeRenderRef): Rect | null {
     const rect = render.primaryShape.getClientRect({ relativeTo: worldGroup });
     return isValidRect(rect) ? rect : null;
@@ -1177,7 +1257,34 @@ export function createStage(
     if (tool === EditorTool.DRAW_PIPE) {
       resetSelectionGesture();
       resetNodeDragGesture();
+      stage.setPointersPositions(event);
+      const pointer = stage.getPointerPosition();
+      if (!pointer) return;
+
       if (event.cancelable) event.preventDefault();
+
+      const world = viewportToWorld(pointer);
+      if (!Number.isFinite(world.x) || !Number.isFinite(world.y)) return;
+
+      const rawPoint: PipePoint = { x: world.x, y: world.y };
+
+      if (pipeDraftPointsWorld.length === 0) {
+        pipeDraftPointsWorld.push(rawPoint);
+        renderPipeDraft(null);
+        return;
+      }
+
+      const last =
+        pipeDraftPointsWorld.length > 0
+          ? pipeDraftPointsWorld[pipeDraftPointsWorld.length - 1]
+          : undefined;
+      if (!last) return;
+
+      const nextPoint = projectOrthogonal(last, rawPoint);
+      if (nextPoint.x === last.x && nextPoint.y === last.y) return;
+
+      pipeDraftPointsWorld.push(nextPoint);
+      renderPipeDraft(null);
       return;
     }
 
@@ -1247,7 +1354,30 @@ export function createStage(
     }
 
     if (!isEditMode()) return;
-    if (tool === EditorTool.DRAW_PIPE) return;
+
+    if (tool === EditorTool.DRAW_PIPE) {
+      if (pipeDraftPointsWorld.length === 0) return;
+      if (event.cancelable) event.preventDefault();
+
+      stage.setPointersPositions(event);
+      const pointer = stage.getPointerPosition();
+      if (!pointer) return;
+
+      const world = viewportToWorld(pointer);
+      if (!Number.isFinite(world.x) || !Number.isFinite(world.y)) return;
+
+      const last =
+        pipeDraftPointsWorld.length > 0
+          ? pipeDraftPointsWorld[pipeDraftPointsWorld.length - 1]
+          : undefined;
+      if (!last) return;
+
+      const rawPoint: PipePoint = { x: world.x, y: world.y };
+      const preview = projectOrthogonal(last, rawPoint);
+      renderPipeDraft(preview.x === last.x && preview.y === last.y ? null : preview);
+      return;
+    }
+
     if (!nodeDragPointerStart || !nodeDragPointerLatest || !nodeDragHitNodeId) return;
     if (event.cancelable) event.preventDefault();
 
@@ -1517,12 +1647,14 @@ export function createStage(
 
   function setMode(nextMode: EditorModeValue): void {
     if (nextMode === mode) return;
+    const prevMode = mode;
     mode = nextMode;
 
     textEditOverlay.finish({ commit: false });
     resetNodeDragGesture();
     resetSelectionGesture();
     detachTransformer();
+    if (prevMode === EditorMode.EDIT && nextMode !== EditorMode.EDIT) clearPipeDraft();
 
     applySelection(mode === EditorMode.DISPLAY ? [] : selectedNodeIds);
     applyTransformerForSelection();
@@ -1534,8 +1666,17 @@ export function createStage(
 
   function setTool(nextTool: EditorToolValue): void {
     if (nextTool === tool) return;
-    tool = nextTool;
+    const prevTool = tool;
+    const leavingDrawPipe = prevTool === EditorTool.DRAW_PIPE && nextTool !== EditorTool.DRAW_PIPE;
+    const enteringDrawPipe = prevTool !== EditorTool.DRAW_PIPE && nextTool === EditorTool.DRAW_PIPE;
 
+    if (isEditMode() && leavingDrawPipe && pipeDraftPointsWorld.length >= 2) {
+      options.onPipeDrawCommit?.({ pointsWorld: pipeDraftPointsWorld });
+    }
+
+    if (leavingDrawPipe || enteringDrawPipe) clearPipeDraft();
+
+    tool = nextTool;
     resetNodeDragGesture();
     resetSelectionGesture();
 

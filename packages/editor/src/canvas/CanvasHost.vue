@@ -125,6 +125,12 @@ onMounted(() => {
       if (!editable.value) return;
       store.patchNodeText(payload);
     },
+    onPipeDrawCommit: ({ pointsWorld }) => {
+      if (!editable.value) return;
+      const id = store.addPipeFromWorldPoints({ points: pointsWorld });
+      if (!id) return;
+      store.setSelectedNodeIds([id]);
+    },
   });
   emit("ready", stageHandle);
 

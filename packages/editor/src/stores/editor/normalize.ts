@@ -41,6 +41,12 @@ export function getDefaultVisualStyleForType(type: string): {
       stroke: DEFAULT_STROKE_COLOR,
       strokeWidth: DEFAULT_STROKE_WIDTH,
     };
+  if (type === "pipe_path")
+    return {
+      fill: DEFAULT_UNKNOWN_FILL,
+      stroke: DEFAULT_STROKE_COLOR,
+      strokeWidth: 4,
+    };
   if (isTextNodeType(type))
     return { fill: DEFAULT_TEXT_FILL, stroke: DEFAULT_STROKE_COLOR, strokeWidth: 0 };
   return { fill: DEFAULT_UNKNOWN_FILL, stroke: DEFAULT_STROKE_COLOR, strokeWidth: 0 };
