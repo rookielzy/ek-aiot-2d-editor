@@ -43,8 +43,12 @@ import { createTextEditOverlay } from "./stage/textEditOverlay";
 import { attachTransformerHandlers } from "./stage/transformerController";
 import {
   applyCornerDrag,
+  canRemoveDoglegAtSegment,
   getSegmentKind,
+  getNearestOrthogonalSegment,
+  insertDoglegAtSegment,
   isOrthogonalCorner,
+  removeDoglegAtSegment,
   type SegmentKind,
 } from "./stage/pipeVertexEdit";
 
@@ -1994,6 +1998,85 @@ export function createStage(
     if (tool === EditorTool.DRAW_PIPE) {
       if (event.cancelable) event.preventDefault();
       finishPipeDraw();
+      return;
+    }
+
+    if (tool === EditorTool.EDIT_PIPE) {
+      if (!options.onPipeEditCommit) return;
+      if (selectedNodeIds.length !== 1) return;
+
+      stage.setPointersPositions(event);
+      const pointer = stage.getPointerPosition();
+      if (!pointer) return;
+
+      const hit = stage.getIntersection(pointer);
+      if (isTransformerHit(hit)) return;
+
+      const nodeId = resolveNodeIdFromHit(hit);
+      if (!nodeId) return;
+      if (selectedNodeIds[0] !== nodeId) return;
+
+      const node = nodeIdToNode.get(nodeId);
+      if (!node || node.type !== "pipe_path") return;
+
+      const pointsWorld = computePipePointsWorld(node);
+      if (!pointsWorld) return;
+
+      const pointerWorld = viewportToWorld(pointer);
+      if (!Number.isFinite(pointerWorld.x) || !Number.isFinite(pointerWorld.y)) return;
+
+      const scale = worldGroup.scaleX();
+      if (!Number.isFinite(scale) || scale <= 0) return;
+
+      const segment = getNearestOrthogonalSegment({
+        points: pointsWorld,
+        pointer: { x: pointerWorld.x, y: pointerWorld.y },
+        thresholdWorld: 10 / scale,
+      });
+      if (!segment) return;
+
+      let nextPointsWorld: PipePoint[] | null = null;
+
+      if (canRemoveDoglegAtSegment({ points: pointsWorld, segmentIndex: segment.index })) {
+        nextPointsWorld = removeDoglegAtSegment({
+          points: pointsWorld,
+          segmentIndex: segment.index,
+        });
+      } else {
+        const grid = canvasConfig.grid;
+        const baseOffset =
+          grid.enabled && Number.isFinite(grid.size) && grid.size > 0 ? grid.size : 24;
+
+        const a = pointsWorld[segment.index];
+        if (!a) return;
+
+        const deltaPerp =
+          segment.kind === "h"
+            ? pointerWorld.y >= a.y
+              ? baseOffset
+              : -baseOffset
+            : pointerWorld.x >= a.x
+              ? baseOffset
+              : -baseOffset;
+
+        nextPointsWorld = insertDoglegAtSegment({
+          points: pointsWorld,
+          segmentIndex: segment.index,
+          deltaPerp,
+        });
+      }
+
+      if (!nextPointsWorld) return;
+
+      if (event.cancelable) event.preventDefault();
+
+      const applied = applyPipeVertexPreviewFromWorldPoints({
+        nodeId,
+        pointsWorld: nextPointsWorld,
+      });
+      if (!applied) return;
+
+      options.onPipeEditCommit({ id: nodeId, pointsWorld: nextPointsWorld });
       return;
     }
 

@@ -187,7 +187,7 @@ function onZoomOut(): void {
           v-if="store.activeTool === EditorTool.EDIT_PIPE"
           class="rounded bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600"
         >
-          拖拽拐点编辑 / Esc 回到选择
+          拖拽拐点编辑 / 双击线段插入或删除中间点 / Esc 回到选择
         </div>
         <button
           type="button"

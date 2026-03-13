@@ -2,10 +2,78 @@ import type { PipePoint } from "../../types/schema";
 
 export type SegmentKind = "h" | "v";
 
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function distancePointToSegmentSq(params: {
+  pointer: PipePoint;
+  a: PipePoint;
+  b: PipePoint;
+  kind: SegmentKind;
+}): number {
+  const { pointer, a, b, kind } = params;
+  if (kind === "h") {
+    const minX = Math.min(a.x, b.x);
+    const maxX = Math.max(a.x, b.x);
+    const cx = clampNumber(pointer.x, minX, maxX);
+    const dx = pointer.x - cx;
+    const dy = pointer.y - a.y;
+    return dx * dx + dy * dy;
+  }
+
+  const minY = Math.min(a.y, b.y);
+  const maxY = Math.max(a.y, b.y);
+  const cy = clampNumber(pointer.y, minY, maxY);
+  const dx = pointer.x - a.x;
+  const dy = pointer.y - cy;
+  return dx * dx + dy * dy;
+}
+
 export function getSegmentKind(a: PipePoint, b: PipePoint): SegmentKind | null {
   if (a.x === b.x && a.y !== b.y) return "v";
   if (a.y === b.y && a.x !== b.x) return "h";
   return null;
+}
+
+export function getNearestOrthogonalSegment(params: {
+  points: PipePoint[];
+  pointer: PipePoint;
+  thresholdWorld: number;
+}): { index: number; kind: SegmentKind } | null {
+  const thresholdWorld = Number.isFinite(params.thresholdWorld) ? params.thresholdWorld : 0;
+  if (thresholdWorld <= 0) return null;
+
+  const pointer = params.pointer;
+  if (!Number.isFinite(pointer.x) || !Number.isFinite(pointer.y)) return null;
+
+  const points = params.points;
+  if (points.length < 2) return null;
+
+  const thresholdSq = thresholdWorld * thresholdWorld;
+
+  let bestIndex = -1;
+  let bestKind: SegmentKind | null = null;
+  let bestDistanceSq = thresholdSq;
+
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (!a || !b) continue;
+
+    const kind = getSegmentKind(a, b);
+    if (!kind) continue;
+
+    const distanceSq = distancePointToSegmentSq({ pointer, a, b, kind });
+    if (distanceSq > bestDistanceSq) continue;
+
+    bestIndex = i;
+    bestKind = kind;
+    bestDistanceSq = distanceSq;
+  }
+
+  if (bestIndex < 0 || !bestKind) return null;
+  return { index: bestIndex, kind: bestKind };
 }
 
 export function isOrthogonalCorner(points: PipePoint[], index: number): boolean {
@@ -20,6 +88,85 @@ export function isOrthogonalCorner(points: PipePoint[], index: number): boolean 
   const prevSeg = getSegmentKind(prev, cur);
   const nextSeg = getSegmentKind(cur, next);
   return prevSeg !== null && nextSeg !== null && prevSeg !== nextSeg;
+}
+
+export function insertDoglegAtSegment(params: {
+  points: PipePoint[];
+  segmentIndex: number;
+  deltaPerp: number;
+}): PipePoint[] | null {
+  const segmentIndex = params.segmentIndex;
+  if (!Number.isFinite(segmentIndex)) return null;
+  const i = Math.trunc(segmentIndex);
+  if (i < 0 || i >= params.points.length - 1) return null;
+
+  const deltaPerp = Number.isFinite(params.deltaPerp) ? params.deltaPerp : 0;
+  if (deltaPerp === 0) return null;
+
+  const points = params.points;
+  const a = points[i];
+  const b = points[i + 1];
+  if (!a || !b) return null;
+
+  const kind = getSegmentKind(a, b);
+  if (!kind) return null;
+
+  const insertedA: PipePoint =
+    kind === "h" ? { x: a.x, y: a.y + deltaPerp } : { x: a.x + deltaPerp, y: a.y };
+  const insertedB: PipePoint =
+    kind === "h" ? { x: b.x, y: b.y + deltaPerp } : { x: b.x + deltaPerp, y: b.y };
+
+  const next: PipePoint[] = [];
+  for (let index = 0; index <= i; index += 1) {
+    const point = points[index];
+    if (!point) continue;
+    next.push({ x: point.x, y: point.y });
+  }
+  next.push(insertedA, insertedB);
+  for (let index = i + 1; index < points.length; index += 1) {
+    const point = points[index];
+    if (!point) continue;
+    next.push({ x: point.x, y: point.y });
+  }
+
+  return next.length >= 2 ? next : null;
+}
+
+export function canRemoveDoglegAtSegment(params: {
+  points: PipePoint[];
+  segmentIndex: number;
+}): boolean {
+  const segmentIndex = params.segmentIndex;
+  if (!Number.isFinite(segmentIndex)) return false;
+  const i = Math.trunc(segmentIndex);
+  if (i <= 0) return false;
+  if (i + 2 >= params.points.length) return false;
+
+  const before = params.points[i - 1];
+  const after = params.points[i + 2];
+  if (!before || !after) return false;
+
+  return before.x === after.x || before.y === after.y;
+}
+
+export function removeDoglegAtSegment(params: {
+  points: PipePoint[];
+  segmentIndex: number;
+}): PipePoint[] | null {
+  const segmentIndex = params.segmentIndex;
+  if (!Number.isFinite(segmentIndex)) return null;
+  const i = Math.trunc(segmentIndex);
+  if (!canRemoveDoglegAtSegment({ points: params.points, segmentIndex: i })) return null;
+
+  const next: PipePoint[] = [];
+  for (let index = 0; index < params.points.length; index += 1) {
+    if (index === i || index === i + 1) continue;
+    const point = params.points[index];
+    if (!point) continue;
+    next.push({ x: point.x, y: point.y });
+  }
+
+  return next.length >= 2 ? next : null;
 }
 
 export function applyCornerDrag(params: {

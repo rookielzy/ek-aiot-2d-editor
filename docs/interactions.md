@@ -69,6 +69,8 @@
 - 进入方式：Toolbar「编辑」（`edit-pipe`）
 - 单选 pipe：出现拐点 handles（白底蓝边圆点；仅拐点，不含端点）
 - 拖拽拐点：保持正交，联动相邻点；mouseup 提交（写入 store，undo/redo 可回滚）
+- 双击线段：插入中间点（生成 dogleg；保持正交；可 undo/redo）
+- 双击可收口的中间段：删除中间点并收口回直线（points -2；可 undo/redo）
 - `Esc`：取消当前拖拽并退出 edit-pipe，回到选择态
 - 导出 PNG：不包含 handles
 
