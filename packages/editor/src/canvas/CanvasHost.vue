@@ -131,6 +131,10 @@ onMounted(() => {
       if (!id) return;
       store.setSelectedNodeIds([id]);
     },
+    onPipeEditCommit: ({ id, pointsWorld }) => {
+      if (!editable.value) return;
+      store.patchPipeFromWorldPoints({ id, pointsWorld });
+    },
     onToolRequest: (nextTool) => {
       if (!editable.value) return;
       store.setActiveTool(nextTool);

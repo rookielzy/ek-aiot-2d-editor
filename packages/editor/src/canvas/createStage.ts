@@ -23,6 +23,7 @@ import {
   fallbackRenderTypeForNodeType,
   shouldKeepRatioForRenderType,
 } from "../utils/render";
+import { normalizePipeWorldPoints } from "../stores/editor/pipe";
 
 import type { NodeRenderRef, Rect, StageSize } from "./stage/types";
 import {
@@ -40,6 +41,12 @@ import { createNodeRenderer } from "./stage/nodeRenderer";
 import { resolveSnapOffset, type SnapReferenceRect, type SnapResult } from "./stage/snapping";
 import { createTextEditOverlay } from "./stage/textEditOverlay";
 import { attachTransformerHandlers } from "./stage/transformerController";
+import {
+  applyCornerDrag,
+  getSegmentKind,
+  isOrthogonalCorner,
+  type SegmentKind,
+} from "./stage/pipeVertexEdit";
 
 export type { StageSize } from "./stage/types";
 
@@ -51,6 +58,7 @@ export interface CreateStageOptions {
   ) => void;
   onNodeTextPatch?: (payload: { id: string; text: string }) => void;
   onPipeDrawCommit?: (payload: { pointsWorld: PipePoint[] }) => void;
+  onPipeEditCommit?: (payload: { id: string; pointsWorld: PipePoint[] }) => void;
   onToolRequest?: (tool: EditorToolValue) => void;
   resolveMaterialByType?: (type: string) => MaterialItem | null;
 }
@@ -106,6 +114,16 @@ interface DragSession {
   startRectsById: Map<string, Rect>;
   combinedStartRect: Rect;
   referenceRects: SnapReferenceRect[];
+}
+
+interface PipeVertexDragState {
+  nodeId: string;
+  pointIndex: number;
+  startPointerWorld: PipePoint;
+  pointerWorldLatest: PipePoint;
+  startPointsWorld: PipePoint[];
+  prevSeg: SegmentKind;
+  nextSeg: SegmentKind;
 }
 
 interface OrderedNodeItem {
@@ -339,6 +357,12 @@ export function createStage(
 
   let selectedNodeIds: string[] = [];
   let pipeDraftPointsWorld: PipePoint[] = [];
+  const PIPE_VERTEX_HANDLE_RADIUS = 6;
+
+  let pipeVertexHandleNodeId: string | null = null;
+  const pipeVertexHandles: Konva.Circle[] = [];
+  const pipeVertexHandlePointIndices: number[] = [];
+  let pipeVertexDrag: PipeVertexDragState | null = null;
 
   const nodeIdToRender = new Map<string, NodeRenderRef>();
   const nodeIdToNode = new Map<string, NodeInstance>();
@@ -489,6 +513,7 @@ export function createStage(
     selectedNodeIds = [...nextSelectedNodeIds];
     applySelection(selectedNodeIds);
     applyTransformerForSelection();
+    syncPipeVertexHandles();
   }
 
   function requestSelectionChange(nextSelectedNodeIds: string[]): void {
@@ -846,11 +871,13 @@ export function createStage(
 
   function setNodes(nodes: NodeInstance[]): void {
     hideSnapGuides();
+    if (pipeVertexDrag) pipeVertexDrag = null;
 
     if (nodeIdToRender.size === 0 && nodeIdToNode.size === 0) {
       rebuildAllNodes(nodes);
       applySelection(selectedNodeIds);
       applyTransformerForSelection();
+      syncPipeVertexHandles();
       reconcileActiveTextEdit();
       refreshBindingTexts();
       worldLayer.batchDraw();
@@ -868,6 +895,7 @@ export function createStage(
     reconcileActiveTextEdit();
     applySelection(selectedNodeIds);
     applyTransformerForSelection();
+    syncPipeVertexHandles();
     refreshBindingTexts();
     worldLayer.batchDraw();
   }
@@ -982,6 +1010,7 @@ export function createStage(
 
     worldGroup.scale({ x: next.scale, y: next.scale });
     worldGroup.position(next.position);
+    applyPipeVertexHandleScale();
     syncGridViewTransform();
     gridLayer.batchDraw();
     worldLayer.batchDraw();
@@ -1023,6 +1052,7 @@ export function createStage(
 
     worldGroup.scale({ x: next.scale, y: next.scale });
     worldGroup.position(next.position);
+    applyPipeVertexHandleScale();
     syncGridViewTransform();
   }
 
@@ -1085,6 +1115,216 @@ export function createStage(
     nodeDragTargetIds = [];
     nodeDragSession = null;
     hideSnapGuides();
+  }
+
+  function applyPipeVertexHandleScale(): void {
+    const scale = worldGroup.scaleX();
+    if (!Number.isFinite(scale) || scale <= 0) return;
+    const inv = 1 / scale;
+    for (const handle of pipeVertexHandles) handle.scale({ x: inv, y: inv });
+  }
+
+  function clearPipeVertexHandles(): void {
+    for (const handle of pipeVertexHandles) handle.destroy();
+    pipeVertexHandles.length = 0;
+    pipeVertexHandlePointIndices.length = 0;
+    pipeVertexHandleNodeId = null;
+  }
+
+  function computePipePointsWorld(node: NodeInstance): PipePoint[] | null {
+    const geometry = node.geometryData;
+    if (!geometry || geometry.kind !== "pipe_path") return null;
+
+    const originX = node.visual.x;
+    const originY = node.visual.y;
+    if (!Number.isFinite(originX) || !Number.isFinite(originY)) return null;
+
+    const pointsWorld: PipePoint[] = [];
+    for (const point of geometry.points) {
+      const x = originX + point.x;
+      const y = originY + point.y;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+      pointsWorld.push({ x, y });
+    }
+    return pointsWorld;
+  }
+
+  function resolvePipeVertexHandleHit(
+    hit: Konva.Node | null,
+  ): { nodeId: string; pointIndex: number } | null {
+    if (!hit) return null;
+
+    let node: Konva.Node | null = hit;
+    while (node) {
+      if (node instanceof Konva.Circle) {
+        const handleIndex = pipeVertexHandles.indexOf(node);
+        if (handleIndex >= 0) {
+          const nodeId = pipeVertexHandleNodeId;
+          if (!nodeId) return null;
+          const pointIndex = pipeVertexHandlePointIndices[handleIndex];
+          if (typeof pointIndex !== "number") return null;
+          return { nodeId, pointIndex };
+        }
+      }
+      node = node.getParent();
+    }
+
+    return null;
+  }
+
+  function syncPipeVertexHandlePositions(pointsWorld: PipePoint[]): void {
+    for (const [index, handle] of pipeVertexHandles.entries()) {
+      const pointIndex = pipeVertexHandlePointIndices[index];
+      if (typeof pointIndex !== "number") continue;
+      const point = pointsWorld[pointIndex];
+      if (!point) continue;
+      handle.position(point);
+    }
+    applyPipeVertexHandleScale();
+  }
+
+  function syncPipeVertexHandles(): void {
+    const enabled = isEditMode() && tool === EditorTool.EDIT_PIPE && selectedNodeIds.length === 1;
+
+    if (!enabled) {
+      if (pipeVertexHandles.length > 0) {
+        clearPipeVertexHandles();
+        worldLayer.batchDraw();
+      }
+      return;
+    }
+
+    const selectedId = selectedNodeIds[0];
+    if (!selectedId) return;
+
+    const node = nodeIdToNode.get(selectedId);
+    if (!node || node.type !== "pipe_path") {
+      if (pipeVertexHandles.length > 0) {
+        clearPipeVertexHandles();
+        worldLayer.batchDraw();
+      }
+      return;
+    }
+
+    const geometry = node.geometryData;
+    if (!node.visual.visible || !geometry || geometry.kind !== "pipe_path") {
+      if (pipeVertexHandles.length > 0) {
+        clearPipeVertexHandles();
+        worldLayer.batchDraw();
+      }
+      return;
+    }
+
+    const pointsWorld = computePipePointsWorld(node);
+    if (!pointsWorld || pointsWorld.length < 3) {
+      if (pipeVertexHandles.length > 0) {
+        clearPipeVertexHandles();
+        worldLayer.batchDraw();
+      }
+      return;
+    }
+
+    const cornerIndices: number[] = [];
+    for (let i = 1; i < pointsWorld.length - 1; i += 1) {
+      if (isOrthogonalCorner(pointsWorld, i)) cornerIndices.push(i);
+    }
+
+    if (cornerIndices.length === 0) {
+      if (pipeVertexHandles.length > 0) {
+        clearPipeVertexHandles();
+        worldLayer.batchDraw();
+      }
+      return;
+    }
+
+    const shouldRebuild =
+      pipeVertexHandleNodeId !== selectedId ||
+      pipeVertexHandles.length !== cornerIndices.length ||
+      !cornerIndices.every((index, i) => pipeVertexHandlePointIndices[i] === index);
+
+    if (shouldRebuild) {
+      clearPipeVertexHandles();
+      pipeVertexHandleNodeId = selectedId;
+
+      for (const pointIndex of cornerIndices) {
+        const point = pointsWorld[pointIndex];
+        if (!point) continue;
+
+        const handle = new Konva.Circle({
+          x: point.x,
+          y: point.y,
+          radius: PIPE_VERTEX_HANDLE_RADIUS,
+          fill: "#ffffff",
+          stroke: "#2563eb",
+          strokeWidth: 2,
+          listening: true,
+        });
+
+        pipeVertexHandles.push(handle);
+        pipeVertexHandlePointIndices.push(pointIndex);
+        worldGroup.add(handle);
+      }
+    } else {
+      pipeVertexHandleNodeId = selectedId;
+    }
+
+    syncPipeVertexHandlePositions(pointsWorld);
+    worldLayer.batchDraw();
+  }
+
+  function resetPipeVertexDrag(params: { revert: boolean }): void {
+    if (!pipeVertexDrag) return;
+
+    const nodeId = pipeVertexDrag.nodeId;
+    pipeVertexDrag = null;
+
+    if (params.revert) {
+      const node = nodeIdToNode.get(nodeId);
+      const render = nodeIdToRender.get(nodeId);
+      if (node && render) {
+        updateGroupVisual(render, node);
+        updateSelectionOutline(render, node);
+        updatePrimaryShape(render, node);
+      }
+    }
+
+    syncPipeVertexHandles();
+  }
+
+  function applyPipeVertexPreviewFromWorldPoints(params: {
+    nodeId: string;
+    pointsWorld: PipePoint[];
+  }): boolean {
+    const node = nodeIdToNode.get(params.nodeId);
+    const render = nodeIdToRender.get(params.nodeId);
+    if (!node || !render) return false;
+    if (node.type !== "pipe_path") return false;
+    if (!(render.primaryShape instanceof Konva.Line)) return false;
+
+    const normalized = normalizePipeWorldPoints(params.pointsWorld);
+    if (!normalized) return false;
+
+    render.group.position({ x: normalized.visual.x, y: normalized.visual.y });
+    render.selectionOutline.size({
+      width: normalized.visual.width,
+      height: normalized.visual.height,
+    });
+
+    const localPoints: PipePoint[] = [];
+    for (const point of params.pointsWorld) {
+      localPoints.push({
+        x: point.x - normalized.visual.x,
+        y: point.y - normalized.visual.y,
+      });
+    }
+
+    const flat: number[] = [];
+    for (const point of localPoints) flat.push(point.x, point.y);
+    render.primaryShape.points(flat);
+
+    syncPipeVertexHandlePositions(params.pointsWorld);
+    worldLayer.batchDraw();
+    return true;
   }
 
   function clearPipeDraft(): void {
@@ -1246,18 +1486,27 @@ export function createStage(
     }
 
     if (!isEditMode()) return;
-    if (tool !== EditorTool.DRAW_PIPE) return;
     if (activeStageId !== stageId) return;
 
-    if (event.key === "Escape") {
-      if (event.cancelable) event.preventDefault();
-      cancelPipeDraw();
+    if (tool === EditorTool.DRAW_PIPE) {
+      if (event.key === "Escape") {
+        if (event.cancelable) event.preventDefault();
+        cancelPipeDraw();
+        return;
+      }
+
+      if (event.key === "Enter") {
+        if (event.cancelable) event.preventDefault();
+        finishPipeDraw();
+      }
       return;
     }
 
-    if (event.key === "Enter") {
+    if (tool === EditorTool.EDIT_PIPE) {
+      if (event.key !== "Escape") return;
       if (event.cancelable) event.preventDefault();
-      finishPipeDraw();
+      resetPipeVertexDrag({ revert: true });
+      requestToolChange(EditorTool.SELECT);
     }
   }
 
@@ -1357,6 +1606,41 @@ export function createStage(
     const hit = stage.getIntersection(pointer);
     if (isTransformerHit(hit)) return;
 
+    if (tool === EditorTool.EDIT_PIPE) {
+      const handleHit = resolvePipeVertexHandleHit(hit);
+      if (handleHit) {
+        const world = viewportToWorld(pointer);
+        if (!Number.isFinite(world.x) || !Number.isFinite(world.y)) return;
+
+        const node = nodeIdToNode.get(handleHit.nodeId);
+        const pointsWorld = node ? computePipePointsWorld(node) : null;
+        if (!pointsWorld) return;
+
+        const pointIndex = handleHit.pointIndex;
+        const prev = pointsWorld[pointIndex - 1];
+        const cur = pointsWorld[pointIndex];
+        const next = pointsWorld[pointIndex + 1];
+        if (!prev || !cur || !next) return;
+
+        const prevSeg = getSegmentKind(prev, cur);
+        const nextSeg = getSegmentKind(cur, next);
+        if (!prevSeg || !nextSeg || prevSeg === nextSeg) return;
+
+        if (event.cancelable) event.preventDefault();
+
+        pipeVertexDrag = {
+          nodeId: handleHit.nodeId,
+          pointIndex,
+          startPointerWorld: { x: world.x, y: world.y },
+          pointerWorldLatest: { x: world.x, y: world.y },
+          startPointsWorld: pointsWorld,
+          prevSeg,
+          nextSeg,
+        };
+        return;
+      }
+    }
+
     if (event.cancelable) event.preventDefault();
 
     selectionPointerStart = { x: pointer.x, y: pointer.y };
@@ -1434,6 +1718,36 @@ export function createStage(
       const rawPoint: PipePoint = { x: world.x, y: world.y };
       const preview = projectOrthogonal(last, rawPoint);
       renderPipeDraft(preview.x === last.x && preview.y === last.y ? null : preview);
+      return;
+    }
+
+    if (pipeVertexDrag) {
+      if (event.cancelable) event.preventDefault();
+      stage.setPointersPositions(event);
+      const pointer = stage.getPointerPosition();
+      if (!pointer) return;
+
+      const world = viewportToWorld(pointer);
+      if (!Number.isFinite(world.x) || !Number.isFinite(world.y)) return;
+
+      pipeVertexDrag.pointerWorldLatest = { x: world.x, y: world.y };
+
+      const dx = world.x - pipeVertexDrag.startPointerWorld.x;
+      const dy = world.y - pipeVertexDrag.startPointerWorld.y;
+
+      const nextPointsWorld = applyCornerDrag({
+        points: pipeVertexDrag.startPointsWorld,
+        index: pipeVertexDrag.pointIndex,
+        dx,
+        dy,
+        prevSeg: pipeVertexDrag.prevSeg,
+        nextSeg: pipeVertexDrag.nextSeg,
+      });
+
+      applyPipeVertexPreviewFromWorldPoints({
+        nodeId: pipeVertexDrag.nodeId,
+        pointsWorld: nextPointsWorld,
+      });
       return;
     }
 
@@ -1534,6 +1848,55 @@ export function createStage(
     }
 
     if (tool === EditorTool.DRAW_PIPE) {
+      resetNodeDragGesture();
+      resetSelectionGesture();
+      return;
+    }
+
+    if (pipeVertexDrag) {
+      if (event.cancelable) event.preventDefault();
+
+      stage.setPointersPositions(event);
+      const pointer = stage.getPointerPosition();
+      if (pointer) {
+        const world = viewportToWorld(pointer);
+        if (Number.isFinite(world.x) && Number.isFinite(world.y)) {
+          pipeVertexDrag.pointerWorldLatest = { x: world.x, y: world.y };
+        }
+      }
+
+      const dx = pipeVertexDrag.pointerWorldLatest.x - pipeVertexDrag.startPointerWorld.x;
+      const dy = pipeVertexDrag.pointerWorldLatest.y - pipeVertexDrag.startPointerWorld.y;
+
+      const nextPointsWorld = applyCornerDrag({
+        points: pipeVertexDrag.startPointsWorld,
+        index: pipeVertexDrag.pointIndex,
+        dx,
+        dy,
+        prevSeg: pipeVertexDrag.prevSeg,
+        nextSeg: pipeVertexDrag.nextSeg,
+      });
+
+      const nodeId = pipeVertexDrag.nodeId;
+      if (!options.onPipeEditCommit) {
+        resetPipeVertexDrag({ revert: true });
+        return;
+      }
+
+      const applied = applyPipeVertexPreviewFromWorldPoints({
+        nodeId,
+        pointsWorld: nextPointsWorld,
+      });
+      if (!applied) {
+        resetPipeVertexDrag({ revert: true });
+        resetNodeDragGesture();
+        resetSelectionGesture();
+        return;
+      }
+
+      pipeVertexDrag = null;
+      options.onPipeEditCommit({ id: nodeId, pointsWorld: nextPointsWorld });
+
       resetNodeDragGesture();
       resetSelectionGesture();
       return;
@@ -1719,9 +2082,11 @@ export function createStage(
     resetSelectionGesture();
     detachTransformer();
     if (prevMode === EditorMode.EDIT && nextMode !== EditorMode.EDIT) clearPipeDraft();
+    resetPipeVertexDrag({ revert: true });
 
     applySelection(mode === EditorMode.DISPLAY ? [] : selectedNodeIds);
     applyTransformerForSelection();
+    syncPipeVertexHandles();
     refreshBindingTexts();
     worldLayer.batchDraw();
     uiLayer.batchDraw();
@@ -1739,6 +2104,7 @@ export function createStage(
     }
 
     if (leavingDrawPipe || enteringDrawPipe) clearPipeDraft();
+    resetPipeVertexDrag({ revert: true });
 
     tool = nextTool;
     resetNodeDragGesture();
@@ -1747,6 +2113,7 @@ export function createStage(
     if (tool === EditorTool.DRAW_PIPE) detachTransformer();
     else applyTransformerForSelection();
 
+    syncPipeVertexHandles();
     updateCursor();
   }
 
@@ -1805,6 +2172,24 @@ export function createStage(
     onNodeTextPatch: options.onNodeTextPatch,
   });
 
+  async function exportPng(options: ExportPngOptions): Promise<Blob> {
+    if (pipeVertexHandles.length === 0) return pngExporter.exportPng(options);
+
+    const handles = [...pipeVertexHandles];
+    const prevVisibilities = handles.map((handle) => handle.visible());
+    for (const handle of handles) handle.visible(false);
+
+    try {
+      return await pngExporter.exportPng(options);
+    } finally {
+      for (const [index, handle] of handles.entries()) {
+        const visible = prevVisibilities[index];
+        if (typeof visible === "boolean") handle.visible(visible);
+      }
+      stage.batchDraw();
+    }
+  }
+
   stage.batchDraw();
 
   return {
@@ -1821,7 +2206,7 @@ export function createStage(
     zoomBy,
     resetView,
     fitToWorld,
-    exportPng: pngExporter.exportPng,
+    exportPng,
     destroy: () => {
       stageDestroyed = true;
       if (activeStageId === stageId) activeStageId = 0;

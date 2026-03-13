@@ -62,6 +62,16 @@
 
 同页多实例：按键只作用于最近交互的画布实例。
 
+## 管道编辑（edit-pipe）
+
+仅 `edit` 支持：
+
+- 进入方式：Toolbar「编辑」（`edit-pipe`）
+- 单选 pipe：出现拐点 handles（白底蓝边圆点；仅拐点，不含端点）
+- 拖拽拐点：保持正交，联动相邻点；mouseup 提交（写入 store，undo/redo 可回滚）
+- `Esc`：取消当前拖拽并退出 edit-pipe，回到选择态
+- 导出 PNG：不包含 handles
+
 ## 节点编辑
 
 仅 `edit` 支持：

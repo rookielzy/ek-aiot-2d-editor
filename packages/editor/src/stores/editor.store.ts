@@ -242,6 +242,55 @@ function createEditorStoreDefinition(storeId: string) {
         this.nodes.push(node);
         return node.id;
       },
+      patchPipeFromWorldPoints(params: { id: string; pointsWorld: PipePoint[] }): void {
+        const index = this.nodes.findIndex((node) => node.id === params.id);
+        if (index < 0) return;
+
+        const node = this.nodes[index];
+        if (!node) return;
+        if (node.type !== "pipe_path") return;
+
+        const geometry = node.geometryData;
+        if (!geometry || geometry.kind !== "pipe_path") return;
+
+        const normalized = normalizePipeWorldPoints(params.pointsWorld);
+        if (!normalized) return;
+
+        const nextGeometryPoints = normalized.localPoints;
+
+        let geometryChanged = geometry.points.length !== nextGeometryPoints.length;
+        if (!geometryChanged) {
+          for (const [i, prevPoint] of geometry.points.entries()) {
+            const nextPoint = nextGeometryPoints[i];
+            if (!nextPoint) {
+              geometryChanged = true;
+              break;
+            }
+            if (prevPoint.x !== nextPoint.x || prevPoint.y !== nextPoint.y) {
+              geometryChanged = true;
+              break;
+            }
+          }
+        }
+
+        const prevVisual = node.visual;
+        const nextVisualBase = normalized.visual;
+        const visualChanged =
+          prevVisual.x !== nextVisualBase.x ||
+          prevVisual.y !== nextVisualBase.y ||
+          prevVisual.width !== nextVisualBase.width ||
+          prevVisual.height !== nextVisualBase.height;
+
+        if (!geometryChanged && !visualChanged) return;
+
+        this.captureHistoryCheckpoint({ mergeKey: null });
+        const nextNode: NodeInstance = {
+          ...node,
+          visual: { ...node.visual, ...normalized.visual },
+          geometryData: { ...geometry, points: nextGeometryPoints },
+        };
+        this.nodes.splice(index, 1, nextNode);
+      },
       setSelectedNodeIds(ids: string[]): void {
         const existingIds = new Set<string>();
         for (const node of this.nodes) existingIds.add(node.id);

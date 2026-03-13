@@ -164,11 +164,30 @@ function onZoomOut(): void {
         >
           管道
         </button>
+        <button
+          type="button"
+          class="rounded border px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
+          :class="
+            store.activeTool === EditorTool.EDIT_PIPE
+              ? 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
+              : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-50'
+          "
+          title="管道（编辑）"
+          @click="store.setActiveTool(EditorTool.EDIT_PIPE)"
+        >
+          编辑
+        </button>
         <div
           v-if="store.activeTool === EditorTool.DRAW_PIPE"
           class="rounded bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600"
         >
           Enter 完成 / 双击完成 / Esc 取消
+        </div>
+        <div
+          v-if="store.activeTool === EditorTool.EDIT_PIPE"
+          class="rounded bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600"
+        >
+          拖拽拐点编辑 / Esc 回到选择
         </div>
         <button
           type="button"
