@@ -136,6 +136,7 @@ export function createNodeRenderer(params: {
       for (const point of geometry.points) points.push(point.x, point.y);
 
       const strokeWidth = node.visual.strokeWidth;
+      const rounded = geometry.cornerRadius === 0;
 
       const line = new Konva.Line({
         x: 0,
@@ -143,8 +144,8 @@ export function createNodeRenderer(params: {
         points,
         stroke: node.visual.stroke,
         strokeWidth,
-        lineJoin: "round",
-        lineCap: "round",
+        lineJoin: rounded ? "round" : "miter",
+        lineCap: rounded ? "round" : "butt",
         dash: geometry.dashed ? [12, 12] : [],
         listening: true,
         hitStrokeWidth: Math.max(16, strokeWidth),

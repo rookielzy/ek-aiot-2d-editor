@@ -10,6 +10,7 @@ import {
   type EditorDocument,
   type MaterialItem,
   type NodeInstance,
+  type PipeGeometryData,
   type PipePoint,
 } from "../types/schema";
 import {
@@ -289,6 +290,43 @@ function createEditorStoreDefinition(storeId: string) {
           visual: { ...node.visual, ...normalized.visual },
           geometryData: { ...geometry, points: nextGeometryPoints },
         };
+        this.nodes.splice(index, 1, nextNode);
+      },
+      patchPipeGeometryStyle(params: {
+        id: string;
+        patch: Partial<Pick<PipeGeometryData, "dashed" | "cornerRadius">>;
+      }): void {
+        const index = this.nodes.findIndex((node) => node.id === params.id);
+        if (index < 0) return;
+
+        const node = this.nodes[index];
+        if (!node || node.type !== "pipe_path") return;
+
+        const geometry = node.geometryData;
+        if (!geometry || geometry.kind !== "pipe_path") return;
+
+        const patch = params.patch;
+        const nextGeometry: PipeGeometryData = { ...geometry };
+
+        let changed = false;
+
+        if (typeof patch.dashed === "boolean" && patch.dashed !== nextGeometry.dashed) {
+          nextGeometry.dashed = patch.dashed;
+          changed = true;
+        }
+
+        if (typeof patch.cornerRadius === "number" && Number.isFinite(patch.cornerRadius)) {
+          const nextCornerRadius = patch.cornerRadius <= 0 ? 0 : 1;
+          if (nextCornerRadius !== nextGeometry.cornerRadius) {
+            nextGeometry.cornerRadius = nextCornerRadius;
+            changed = true;
+          }
+        }
+
+        if (!changed) return;
+
+        this.captureHistoryCheckpoint({ mergeKey: null });
+        const nextNode: NodeInstance = { ...node, geometryData: nextGeometry };
         this.nodes.splice(index, 1, nextNode);
       },
       setSelectedNodeIds(ids: string[]): void {

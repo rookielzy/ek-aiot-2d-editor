@@ -8,6 +8,7 @@ import MultiSelectionPanel from "./MultiSelectionPanel.vue";
 import NodeAppearancePanel from "./node/NodeAppearancePanel.vue";
 import NodeBusinessPanel from "./node/NodeBusinessPanel.vue";
 import NodeGeometryPanel from "./node/NodeGeometryPanel.vue";
+import PipeStylePanel from "./node/PipeStylePanel.vue";
 
 const props = defineProps<{
   editable: boolean;
@@ -44,6 +45,11 @@ const selectedRenderType = computed(() => {
       <MultiSelectionPanel :editable="props.editable" />
     </template>
     <template v-else-if="selectedNode">
+      <PipeStylePanel
+        v-if="selectedRenderType === 'pipe_path'"
+        :node="selectedNode"
+        :editable="props.editable"
+      />
       <NodeAppearancePanel
         :node="selectedNode"
         :render-type="selectedRenderType"
@@ -54,7 +60,11 @@ const selectedRenderType = computed(() => {
         :render-type="selectedRenderType"
         :editable="props.editable"
       />
-      <NodeBusinessPanel :node="selectedNode" :editable="props.editable" />
+      <NodeBusinessPanel
+        v-if="selectedRenderType !== 'pipe_path'"
+        :node="selectedNode"
+        :editable="props.editable"
+      />
     </template>
   </div>
 </template>

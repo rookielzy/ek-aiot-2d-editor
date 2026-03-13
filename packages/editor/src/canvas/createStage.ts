@@ -690,10 +690,13 @@ export function createStage(
     const points: number[] = [];
     for (const point of geometry.points) points.push(point.x, point.y);
 
+    const rounded = geometry.cornerRadius === 0;
     render.primaryShape.points(points);
     render.primaryShape.stroke(node.visual.stroke);
     render.primaryShape.strokeWidth(node.visual.strokeWidth);
     render.primaryShape.dash(geometry.dashed ? [12, 12] : []);
+    render.primaryShape.lineJoin(rounded ? "round" : "miter");
+    render.primaryShape.lineCap(rounded ? "round" : "butt");
     render.primaryShape.hitStrokeWidth(Math.max(16, node.visual.strokeWidth));
     return true;
   }
