@@ -99,6 +99,8 @@ const DEFAULT_TEXT_FILL = "#0f172a";
 const MIN_TEXT_BOX_SIZE = 24;
 const DEFAULT_SNAPPING_THRESHOLD_PX = 6;
 
+const EMPTY_SNAP: SnapResult = { dx: 0, dy: 0, matchX: null, matchY: null };
+
 let stageSeq = 0;
 let activeStageId = 0;
 
@@ -985,6 +987,48 @@ export function createStage(
     if (changed) uiLayer.batchDraw();
   }
 
+  function syncSnapGuides(snap: SnapResult): void {
+    if (snap.matchX || snap.matchY) renderSnapGuides(snap);
+    else hideSnapGuides();
+  }
+
+  function resolveGridSnapParams(): { gridSize: number; thresholdWorld: number } | null {
+    if (!snappingConfig.enabled) return null;
+
+    const grid = canvasConfig.grid;
+    if (!grid.enabled) return null;
+    if (!Number.isFinite(grid.size) || grid.size <= 0) return null;
+
+    const scale = worldGroup.scaleX();
+    if (!Number.isFinite(scale) || scale <= 0) return null;
+
+    const thresholdWorld = snappingConfig.thresholdPx / scale;
+    if (!Number.isFinite(thresholdWorld) || thresholdWorld <= 0) return null;
+
+    return { gridSize: grid.size, thresholdWorld };
+  }
+
+  function resolveGridSnap(point: PipePoint): { point: PipePoint; snap: SnapResult } {
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return { point, snap: EMPTY_SNAP };
+
+    const params = resolveGridSnapParams();
+    if (!params) return { point, snap: EMPTY_SNAP };
+
+    const snap = resolveSnapOffset({
+      dragRect: { x: point.x, y: point.y, width: 0, height: 0 },
+      referenceRects: [],
+      gridSize: params.gridSize,
+      thresholdWorld: params.thresholdWorld,
+    });
+
+    return { point: { x: point.x + snap.dx, y: point.y + snap.dy }, snap };
+  }
+
+  function toAxisSnap(params: { snap: SnapResult; axis: "x" | "y" }): SnapResult {
+    if (params.axis === "x") return { ...params.snap, dy: 0, matchY: null };
+    return { ...params.snap, dx: 0, matchX: null };
+  }
+
   function clientToWorldPoint(client: { x: number; y: number }): { x: number; y: number } | null {
     if (!Number.isFinite(client.x) || !Number.isFinite(client.y)) return null;
     const rect = content.getBoundingClientRect();
@@ -1292,6 +1336,7 @@ export function createStage(
 
     const nodeId = pipeVertexDrag.nodeId;
     pipeVertexDrag = null;
+    hideSnapGuides();
 
     if (params.revert) {
       const node = nodeIdToNode.get(nodeId);
@@ -1304,6 +1349,37 @@ export function createStage(
     }
 
     syncPipeVertexHandles();
+  }
+
+  function applyGridSnapToCorner(params: {
+    pointsWorld: PipePoint[];
+    pointIndex: number;
+    prevSeg: SegmentKind;
+    nextSeg: SegmentKind;
+  }): { pointsWorld: PipePoint[]; snap: SnapResult } {
+    const target = params.pointsWorld[params.pointIndex];
+    if (!target) return { pointsWorld: params.pointsWorld, snap: EMPTY_SNAP };
+
+    const resolved = resolveGridSnap(target);
+    const snap = resolved.snap;
+    if (!snap.matchX && !snap.matchY) return { pointsWorld: params.pointsWorld, snap: EMPTY_SNAP };
+
+    target.x = resolved.point.x;
+    target.y = resolved.point.y;
+
+    const prev = params.pointsWorld[params.pointIndex - 1];
+    if (prev) {
+      if (params.prevSeg === "h") prev.y = target.y;
+      else prev.x = target.x;
+    }
+
+    const next = params.pointsWorld[params.pointIndex + 1];
+    if (next) {
+      if (params.nextSeg === "h") next.y = target.y;
+      else next.x = target.x;
+    }
+
+    return { pointsWorld: params.pointsWorld, snap };
   }
 
   function applyPipeVertexPreviewFromWorldPoints(params: {
@@ -1346,6 +1422,7 @@ export function createStage(
     pipeDraftPointsWorld = [];
     pipeDraftLine.points([]);
     pipeDraftLine.visible(false);
+    hideSnapGuides();
     worldLayer.batchDraw();
   }
 
@@ -1592,7 +1669,9 @@ export function createStage(
       const rawPoint: PipePoint = { x: world.x, y: world.y };
 
       if (pipeDraftPointsWorld.length === 0) {
-        pipeDraftPointsWorld.push(rawPoint);
+        const resolved = resolveGridSnap(rawPoint);
+        pipeDraftPointsWorld.push(resolved.point);
+        syncSnapGuides(resolved.snap);
         renderPipeDraft(null);
         return;
       }
@@ -1604,9 +1683,24 @@ export function createStage(
       if (!last) return;
 
       const nextPoint = projectOrthogonal(last, rawPoint);
-      if (nextPoint.x === last.x && nextPoint.y === last.y) return;
+      if (nextPoint.x === last.x && nextPoint.y === last.y) {
+        hideSnapGuides();
+        return;
+      }
 
-      pipeDraftPointsWorld.push(nextPoint);
+      const resolved = resolveGridSnap(nextPoint);
+      const horizontal = nextPoint.y === last.y;
+      const axisSnap = toAxisSnap({ snap: resolved.snap, axis: horizontal ? "x" : "y" });
+      const snappedPoint: PipePoint = horizontal
+        ? { x: nextPoint.x + axisSnap.dx, y: nextPoint.y }
+        : { x: nextPoint.x, y: nextPoint.y + axisSnap.dy };
+      if (snappedPoint.x === last.x && snappedPoint.y === last.y) {
+        hideSnapGuides();
+        return;
+      }
+
+      pipeDraftPointsWorld.push(snappedPoint);
+      syncSnapGuides(axisSnap);
       renderPipeDraft(null);
       return;
     }
@@ -1731,8 +1825,16 @@ export function createStage(
       if (!last) return;
 
       const rawPoint: PipePoint = { x: world.x, y: world.y };
-      const preview = projectOrthogonal(last, rawPoint);
-      renderPipeDraft(preview.x === last.x && preview.y === last.y ? null : preview);
+      const projected = projectOrthogonal(last, rawPoint);
+      const resolved = resolveGridSnap(projected);
+      const horizontal = projected.y === last.y;
+      const axisSnap = toAxisSnap({ snap: resolved.snap, axis: horizontal ? "x" : "y" });
+      const preview: PipePoint = horizontal
+        ? { x: projected.x + axisSnap.dx, y: projected.y }
+        : { x: projected.x, y: projected.y + axisSnap.dy };
+      const nextPreview = preview.x === last.x && preview.y === last.y ? null : preview;
+      syncSnapGuides(nextPreview ? axisSnap : EMPTY_SNAP);
+      renderPipeDraft(nextPreview);
       return;
     }
 
@@ -1759,9 +1861,16 @@ export function createStage(
         nextSeg: pipeVertexDrag.nextSeg,
       });
 
+      const snapped = applyGridSnapToCorner({
+        pointsWorld: nextPointsWorld,
+        pointIndex: pipeVertexDrag.pointIndex,
+        prevSeg: pipeVertexDrag.prevSeg,
+        nextSeg: pipeVertexDrag.nextSeg,
+      });
+      syncSnapGuides(snapped.snap);
       applyPipeVertexPreviewFromWorldPoints({
         nodeId: pipeVertexDrag.nodeId,
-        pointsWorld: nextPointsWorld,
+        pointsWorld: snapped.pointsWorld,
       });
       return;
     }
@@ -1891,6 +2000,12 @@ export function createStage(
         prevSeg: pipeVertexDrag.prevSeg,
         nextSeg: pipeVertexDrag.nextSeg,
       });
+      const snapped = applyGridSnapToCorner({
+        pointsWorld: nextPointsWorld,
+        pointIndex: pipeVertexDrag.pointIndex,
+        prevSeg: pipeVertexDrag.prevSeg,
+        nextSeg: pipeVertexDrag.nextSeg,
+      });
 
       const nodeId = pipeVertexDrag.nodeId;
       if (!options.onPipeEditCommit) {
@@ -1900,7 +2015,7 @@ export function createStage(
 
       const applied = applyPipeVertexPreviewFromWorldPoints({
         nodeId,
-        pointsWorld: nextPointsWorld,
+        pointsWorld: snapped.pointsWorld,
       });
       if (!applied) {
         resetPipeVertexDrag({ revert: true });
@@ -1910,7 +2025,7 @@ export function createStage(
       }
 
       pipeVertexDrag = null;
-      options.onPipeEditCommit({ id: nodeId, pointsWorld: nextPointsWorld });
+      options.onPipeEditCommit({ id: nodeId, pointsWorld: snapped.pointsWorld });
 
       resetNodeDragGesture();
       resetSelectionGesture();
@@ -2242,6 +2357,7 @@ export function createStage(
 
   function setSnappingConfig(config: SnappingConfig): void {
     snappingConfig = normalizeSnappingConfig(config);
+    if (!snappingConfig.enabled) hideSnapGuides();
   }
 
   const pngExporter = createPngExporter({

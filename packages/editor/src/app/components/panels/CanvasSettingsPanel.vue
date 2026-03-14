@@ -199,8 +199,12 @@ function onSnappingThresholdInput(event: Event): void {
         />
       </label>
 
-      <div class="pt-2 text-[11px] text-slate-500">仅拖拽节点时生效；默认关闭</div>
-      <div class="pt-1 text-[11px] text-slate-500">网格吸附依赖“网格”已开启；对象吸附始终可用</div>
+      <div class="pt-2 text-[11px] text-slate-500">
+        拖拽节点 / 绘制管道点位 / 拖拽管道拐点时生效；默认关闭
+      </div>
+      <div class="pt-1 text-[11px] text-slate-500">
+        网格吸附依赖“网格”已开启；对象吸附仍仅作用于拖拽节点
+      </div>
       <div class="pt-1 text-[11px] text-slate-500">业务测点文本不参与吸附边界</div>
     </div>
   </div>
