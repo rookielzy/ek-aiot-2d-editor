@@ -43,6 +43,9 @@
 - `name`：
   - 文本节点：作为文本内容（可双击编辑）
   - 其它节点：作为实例名（当前主要用于展示/默认值）
+- `geometryData?`：
+  - 仅当 `type="pipe_path"` 时允许
+  - 当 `type="pipe_path"` 时必填（否则导入报错）
 
 ### `visual`（几何 + 外观）
 
@@ -53,6 +56,27 @@
   - 当前策略：变换结束会把缩放折算回 `width/height`，并回写 `scaleX=1`、`scaleY=1`
 - 可见性：`opacity/visible`
 - 外观：`fill/stroke/strokeWidth`
+
+### `geometryData`（仅 `pipe_path`）
+
+用于描述管道的折线路径与样式开关。
+
+- `kind`：固定为 `"pipe_path"`
+- `points: PipePoint[]`：local points（相对该 node 的 local 坐标）
+  - `points.length >= 2`
+  - world 坐标：`worldX = visual.x + point.x`、`worldY = visual.y + point.y`
+- `cornerRadius: number`：圆角开关
+  - 当前实现只做 join/cap 形态切换：`0` 表示圆角、`>0` 表示直角（不做真实弯头半径）
+- `dashed: boolean`：是否虚线
+- `arrowStart: boolean`：起点箭头（可与 `arrowEnd` 同时开启）
+- `arrowEnd: boolean`：终点箭头
+
+导入默认值（字段缺失时）：
+
+- `cornerRadius -> 0`
+- `dashed -> false`
+- `arrowStart -> false`
+- `arrowEnd -> false`
 
 ### `businessData`（业务绑定）
 
@@ -167,6 +191,39 @@
           }
         ]
       }
+    },
+    {
+      "id": "pipe-uuid-1",
+      "type": "pipe_path",
+      "name": "管道",
+      "visual": {
+        "x": 300,
+        "y": 200,
+        "width": 220,
+        "height": 120,
+        "rotation": 0,
+        "zIndex": 1,
+        "scaleX": 1,
+        "scaleY": 1,
+        "opacity": 1,
+        "visible": true,
+        "fill": "#000000",
+        "stroke": "#0f172a",
+        "strokeWidth": 4
+      },
+      "geometryData": {
+        "kind": "pipe_path",
+        "points": [
+          { "x": 0, "y": 0 },
+          { "x": 220, "y": 0 },
+          { "x": 220, "y": 120 }
+        ],
+        "cornerRadius": 0,
+        "dashed": false,
+        "arrowStart": true,
+        "arrowEnd": true
+      },
+      "businessData": { "deviceInfo": { "isBound": false }, "dataBindings": [] }
     }
   ]
 }

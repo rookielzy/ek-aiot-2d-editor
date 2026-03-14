@@ -32,6 +32,7 @@ import {
   getWorldSize,
   normalizeRect,
   rectsIntersect,
+  resolvePipeArrowSize,
 } from "./stage/math";
 import { createGridShape } from "./stage/grid";
 import { createPngExporter } from "./stage/exportPng";
@@ -682,7 +683,7 @@ export function createStage(
   }
 
   function updatePipeNodeRender(render: NodeRenderRef, node: NodeInstance): boolean {
-    if (!(render.primaryShape instanceof Konva.Line)) return false;
+    if (!(render.primaryShape instanceof Konva.Arrow)) return false;
 
     const geometry = node.geometryData;
     if (!geometry || geometry.kind !== "pipe_path") return false;
@@ -691,13 +692,20 @@ export function createStage(
     for (const point of geometry.points) points.push(point.x, point.y);
 
     const rounded = geometry.cornerRadius === 0;
+    const strokeWidth = node.visual.strokeWidth;
+    const arrowSize = resolvePipeArrowSize(strokeWidth);
     render.primaryShape.points(points);
     render.primaryShape.stroke(node.visual.stroke);
-    render.primaryShape.strokeWidth(node.visual.strokeWidth);
+    render.primaryShape.fill(node.visual.stroke);
+    render.primaryShape.strokeWidth(strokeWidth);
     render.primaryShape.dash(geometry.dashed ? [12, 12] : []);
     render.primaryShape.lineJoin(rounded ? "round" : "miter");
     render.primaryShape.lineCap(rounded ? "round" : "butt");
-    render.primaryShape.hitStrokeWidth(Math.max(16, node.visual.strokeWidth));
+    render.primaryShape.pointerAtBeginning(geometry.arrowStart);
+    render.primaryShape.pointerAtEnding(geometry.arrowEnd);
+    render.primaryShape.pointerLength(arrowSize.pointerLength);
+    render.primaryShape.pointerWidth(arrowSize.pointerWidth);
+    render.primaryShape.hitStrokeWidth(Math.max(16, strokeWidth));
     return true;
   }
 

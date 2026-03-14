@@ -66,3 +66,15 @@ export function buildRegularPolygonPoints(width: number, height: number, sides: 
 
   return points;
 }
+
+export function resolvePipeArrowSize(strokeWidth: number): {
+  pointerLength: number;
+  pointerWidth: number;
+} {
+  const w = Number.isFinite(strokeWidth) ? strokeWidth : 0;
+  if (w <= 0) return { pointerLength: 0, pointerWidth: 0 };
+
+  const pointerWidth = Math.max(8, Math.min(64, w * 2.5));
+  const pointerLength = Math.max(10, Math.min(80, w * 3));
+  return { pointerLength, pointerWidth };
+}

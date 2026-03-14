@@ -294,7 +294,9 @@ function createEditorStoreDefinition(storeId: string) {
       },
       patchPipeGeometryStyle(params: {
         id: string;
-        patch: Partial<Pick<PipeGeometryData, "dashed" | "cornerRadius">>;
+        patch: Partial<
+          Pick<PipeGeometryData, "dashed" | "cornerRadius" | "arrowStart" | "arrowEnd">
+        >;
       }): void {
         const index = this.nodes.findIndex((node) => node.id === params.id);
         if (index < 0) return;
@@ -321,6 +323,16 @@ function createEditorStoreDefinition(storeId: string) {
             nextGeometry.cornerRadius = nextCornerRadius;
             changed = true;
           }
+        }
+
+        if (typeof patch.arrowStart === "boolean" && patch.arrowStart !== nextGeometry.arrowStart) {
+          nextGeometry.arrowStart = patch.arrowStart;
+          changed = true;
+        }
+
+        if (typeof patch.arrowEnd === "boolean" && patch.arrowEnd !== nextGeometry.arrowEnd) {
+          nextGeometry.arrowEnd = patch.arrowEnd;
+          changed = true;
         }
 
         if (!changed) return;

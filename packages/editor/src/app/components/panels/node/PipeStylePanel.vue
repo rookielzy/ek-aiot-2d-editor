@@ -23,6 +23,8 @@ const rounded = computed(() => {
   if (!geometry) return true;
   return geometry.cornerRadius === 0;
 });
+const arrowStart = computed(() => pipeGeometry.value?.arrowStart ?? false);
+const arrowEnd = computed(() => pipeGeometry.value?.arrowEnd ?? false);
 
 function patchStroke(event: Event): void {
   if (!props.editable) return;
@@ -50,6 +52,20 @@ function patchRounded(event: Event): void {
   if (!pipeGeometry.value) return;
   const on = (event.target as HTMLInputElement).checked;
   store.patchPipeGeometryStyle({ id: props.node.id, patch: { cornerRadius: on ? 0 : 1 } });
+}
+
+function patchArrowStart(event: Event): void {
+  if (!props.editable) return;
+  if (!pipeGeometry.value) return;
+  const arrowStart = (event.target as HTMLInputElement).checked;
+  store.patchPipeGeometryStyle({ id: props.node.id, patch: { arrowStart } });
+}
+
+function patchArrowEnd(event: Event): void {
+  if (!props.editable) return;
+  if (!pipeGeometry.value) return;
+  const arrowEnd = (event.target as HTMLInputElement).checked;
+  store.patchPipeGeometryStyle({ id: props.node.id, patch: { arrowEnd } });
 }
 </script>
 
@@ -98,6 +114,26 @@ function patchRounded(event: Event): void {
       :disabled="!editable || !pipeGeometry"
       :checked="rounded"
       @change="patchRounded"
+    />
+  </label>
+
+  <label class="flex items-center justify-between rounded border p-2">
+    <div class="text-slate-600">起点箭头</div>
+    <input
+      type="checkbox"
+      :disabled="!editable || !pipeGeometry"
+      :checked="arrowStart"
+      @change="patchArrowStart"
+    />
+  </label>
+
+  <label class="flex items-center justify-between rounded border p-2">
+    <div class="text-slate-600">终点箭头</div>
+    <input
+      type="checkbox"
+      :disabled="!editable || !pipeGeometry"
+      :checked="arrowEnd"
+      @change="patchArrowEnd"
     />
   </label>
 </template>

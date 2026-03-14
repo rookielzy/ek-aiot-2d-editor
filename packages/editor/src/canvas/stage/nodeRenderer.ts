@@ -8,7 +8,7 @@ import {
 } from "../../utils/nodeTypes";
 
 import { formatBindingPreviewText } from "./bindingText";
-import { buildRegularPolygonPoints } from "./math";
+import { buildRegularPolygonPoints, resolvePipeArrowSize } from "./math";
 import type { BindingTextRenderRef, NodeRenderRef } from "./types";
 
 export interface NodeRendererHandle {
@@ -137,16 +137,22 @@ export function createNodeRenderer(params: {
 
       const strokeWidth = node.visual.strokeWidth;
       const rounded = geometry.cornerRadius === 0;
+      const arrowSize = resolvePipeArrowSize(strokeWidth);
 
-      const line = new Konva.Line({
+      const line = new Konva.Arrow({
         x: 0,
         y: 0,
         points,
         stroke: node.visual.stroke,
+        fill: node.visual.stroke,
         strokeWidth,
         lineJoin: rounded ? "round" : "miter",
         lineCap: rounded ? "round" : "butt",
         dash: geometry.dashed ? [12, 12] : [],
+        pointerAtBeginning: geometry.arrowStart,
+        pointerAtEnding: geometry.arrowEnd,
+        pointerLength: arrowSize.pointerLength,
+        pointerWidth: arrowSize.pointerWidth,
         listening: true,
         hitStrokeWidth: Math.max(16, strokeWidth),
       });

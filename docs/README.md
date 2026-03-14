@@ -40,6 +40,7 @@ pnpm typecheck
 
 - 画布：自适应/固定尺寸、背景色、网格、缩放（wheel）、视角按钮（放大/缩小/重置/适配）、漫游（Space 或右键拖拽）
 - 节点：物料拖拽入画、单选/多选/框选、拖拽移动、拖拽吸附与辅助线（默认关闭；网格/边缘/中心）、缩放/旋转（Transformer）、层级（zIndex）
+- 管道：正交绘制、拐点编辑、样式（颜色/线宽/虚线/圆角/起点箭头/终点箭头）
 - 文本：单行/多行文本节点；双击编辑（overlay textarea）
 - 业务：设备绑定（deviceId/deviceName）、动态测点挂载（相对坐标随动、样式与格式规则）、`display + bindingValues` 运行时值渲染
 - 数据：导入/导出 JSON（`schemaVersion=1` 强校验）、导出 PNG（倍率 x1/x2/x3）
@@ -62,4 +63,4 @@ pnpm typecheck
 
 ## 需求来源
 
-- 当前 PRD：`../prd/PRDV2.0.md`
+- 当前 PRD：`../prd/PRDV3.0.md`
