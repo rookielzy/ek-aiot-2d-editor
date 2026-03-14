@@ -203,7 +203,7 @@ function onSnappingThresholdInput(event: Event): void {
         拖拽节点 / 绘制管道点位 / 拖拽管道拐点时生效；默认关闭
       </div>
       <div class="pt-1 text-[11px] text-slate-500">
-        网格吸附依赖“网格”已开启；对象吸附仍仅作用于拖拽节点
+        网格吸附依赖“网格”已开启；对象吸附支持节点 bbox 边/中线（管道点位不吸附管道）
       </div>
       <div class="pt-1 text-[11px] text-slate-500">业务测点文本不参与吸附边界</div>
     </div>

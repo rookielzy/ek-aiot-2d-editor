@@ -131,6 +131,7 @@ interface PipeVertexDragState {
   startPointsWorld: PipePoint[];
   prevSeg: SegmentKind;
   nextSeg: SegmentKind;
+  referenceRects: SnapReferenceRect[];
 }
 
 interface OrderedNodeItem {
@@ -364,6 +365,8 @@ export function createStage(
 
   let selectedNodeIds: string[] = [];
   let pipeDraftPointsWorld: PipePoint[] = [];
+  let pipeDraftReferenceRects: SnapReferenceRect[] = [];
+  let pipeDraftReferenceDirty = true;
   const PIPE_VERTEX_HANDLE_RADIUS = 6;
 
   let pipeVertexHandleNodeId: string | null = null;
@@ -889,6 +892,7 @@ export function createStage(
   function setNodes(nodes: NodeInstance[]): void {
     hideSnapGuides();
     if (pipeVertexDrag) pipeVertexDrag = null;
+    if (tool === EditorTool.DRAW_PIPE) pipeDraftReferenceDirty = true;
 
     if (nodeIdToRender.size === 0 && nodeIdToNode.size === 0) {
       rebuildAllNodes(nodes);
@@ -992,12 +996,8 @@ export function createStage(
     else hideSnapGuides();
   }
 
-  function resolveGridSnapParams(): { gridSize: number; thresholdWorld: number } | null {
+  function resolvePointSnapParams(): { gridSize: number | null; thresholdWorld: number } | null {
     if (!snappingConfig.enabled) return null;
-
-    const grid = canvasConfig.grid;
-    if (!grid.enabled) return null;
-    if (!Number.isFinite(grid.size) || grid.size <= 0) return null;
 
     const scale = worldGroup.scaleX();
     if (!Number.isFinite(scale) || scale <= 0) return null;
@@ -1005,20 +1005,27 @@ export function createStage(
     const thresholdWorld = snappingConfig.thresholdPx / scale;
     if (!Number.isFinite(thresholdWorld) || thresholdWorld <= 0) return null;
 
-    return { gridSize: grid.size, thresholdWorld };
+    const grid = canvasConfig.grid;
+    const gridSize = grid.enabled && Number.isFinite(grid.size) && grid.size > 0 ? grid.size : null;
+
+    return { gridSize, thresholdWorld };
   }
 
-  function resolveGridSnap(point: PipePoint): { point: PipePoint; snap: SnapResult } {
+  function resolvePointSnap(params: { point: PipePoint; referenceRects: SnapReferenceRect[] }): {
+    point: PipePoint;
+    snap: SnapResult;
+  } {
+    const point = params.point;
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return { point, snap: EMPTY_SNAP };
 
-    const params = resolveGridSnapParams();
-    if (!params) return { point, snap: EMPTY_SNAP };
+    const snapParams = resolvePointSnapParams();
+    if (!snapParams) return { point, snap: EMPTY_SNAP };
 
     const snap = resolveSnapOffset({
       dragRect: { x: point.x, y: point.y, width: 0, height: 0 },
-      referenceRects: [],
-      gridSize: params.gridSize,
-      thresholdWorld: params.thresholdWorld,
+      referenceRects: params.referenceRects,
+      gridSize: snapParams.gridSize,
+      thresholdWorld: snapParams.thresholdWorld,
     });
 
     return { point: { x: point.x + snap.dx, y: point.y + snap.dy }, snap };
@@ -1027,6 +1034,34 @@ export function createStage(
   function toAxisSnap(params: { snap: SnapResult; axis: "x" | "y" }): SnapResult {
     if (params.axis === "x") return { ...params.snap, dy: 0, matchY: null };
     return { ...params.snap, dx: 0, matchX: null };
+  }
+
+  function buildPipeAnchorReferenceRects(params?: {
+    excludeNodeIds?: Set<string>;
+  }): SnapReferenceRect[] {
+    const exclude = params?.excludeNodeIds ?? new Set<string>();
+    const refs: SnapReferenceRect[] = [];
+
+    for (const [id, render] of nodeIdToRender) {
+      if (exclude.has(id)) continue;
+
+      const model = nodeIdToNode.get(id);
+      if (!model || !model.visual.visible) continue;
+      if (model.type === "pipe_path") continue;
+
+      const rect = getPrimaryShapeRect(render);
+      if (!rect) continue;
+      refs.push({ id, rect });
+    }
+
+    return refs;
+  }
+
+  function ensurePipeDraftReferences(): SnapReferenceRect[] {
+    if (!pipeDraftReferenceDirty) return pipeDraftReferenceRects;
+    pipeDraftReferenceRects = buildPipeAnchorReferenceRects();
+    pipeDraftReferenceDirty = false;
+    return pipeDraftReferenceRects;
   }
 
   function clientToWorldPoint(client: { x: number; y: number }): { x: number; y: number } | null {
@@ -1351,16 +1386,17 @@ export function createStage(
     syncPipeVertexHandles();
   }
 
-  function applyGridSnapToCorner(params: {
+  function applySnapToCorner(params: {
     pointsWorld: PipePoint[];
     pointIndex: number;
     prevSeg: SegmentKind;
     nextSeg: SegmentKind;
+    referenceRects: SnapReferenceRect[];
   }): { pointsWorld: PipePoint[]; snap: SnapResult } {
     const target = params.pointsWorld[params.pointIndex];
     if (!target) return { pointsWorld: params.pointsWorld, snap: EMPTY_SNAP };
 
-    const resolved = resolveGridSnap(target);
+    const resolved = resolvePointSnap({ point: target, referenceRects: params.referenceRects });
     const snap = resolved.snap;
     if (!snap.matchX && !snap.matchY) return { pointsWorld: params.pointsWorld, snap: EMPTY_SNAP };
 
@@ -1420,6 +1456,8 @@ export function createStage(
 
   function clearPipeDraft(): void {
     pipeDraftPointsWorld = [];
+    pipeDraftReferenceRects = [];
+    pipeDraftReferenceDirty = true;
     pipeDraftLine.points([]);
     pipeDraftLine.visible(false);
     hideSnapGuides();
@@ -1667,9 +1705,10 @@ export function createStage(
       if (!Number.isFinite(world.x) || !Number.isFinite(world.y)) return;
 
       const rawPoint: PipePoint = { x: world.x, y: world.y };
+      const referenceRects = snappingConfig.enabled ? ensurePipeDraftReferences() : [];
 
       if (pipeDraftPointsWorld.length === 0) {
-        const resolved = resolveGridSnap(rawPoint);
+        const resolved = resolvePointSnap({ point: rawPoint, referenceRects });
         pipeDraftPointsWorld.push(resolved.point);
         syncSnapGuides(resolved.snap);
         renderPipeDraft(null);
@@ -1688,7 +1727,7 @@ export function createStage(
         return;
       }
 
-      const resolved = resolveGridSnap(nextPoint);
+      const resolved = resolvePointSnap({ point: nextPoint, referenceRects });
       const horizontal = nextPoint.y === last.y;
       const axisSnap = toAxisSnap({ snap: resolved.snap, axis: horizontal ? "x" : "y" });
       const snappedPoint: PipePoint = horizontal
@@ -1737,6 +1776,10 @@ export function createStage(
 
         if (event.cancelable) event.preventDefault();
 
+        const referenceRects = snappingConfig.enabled
+          ? buildPipeAnchorReferenceRects({ excludeNodeIds: new Set([handleHit.nodeId]) })
+          : [];
+
         pipeVertexDrag = {
           nodeId: handleHit.nodeId,
           pointIndex,
@@ -1745,6 +1788,7 @@ export function createStage(
           startPointsWorld: pointsWorld,
           prevSeg,
           nextSeg,
+          referenceRects,
         };
         return;
       }
@@ -1826,7 +1870,8 @@ export function createStage(
 
       const rawPoint: PipePoint = { x: world.x, y: world.y };
       const projected = projectOrthogonal(last, rawPoint);
-      const resolved = resolveGridSnap(projected);
+      const referenceRects = snappingConfig.enabled ? ensurePipeDraftReferences() : [];
+      const resolved = resolvePointSnap({ point: projected, referenceRects });
       const horizontal = projected.y === last.y;
       const axisSnap = toAxisSnap({ snap: resolved.snap, axis: horizontal ? "x" : "y" });
       const preview: PipePoint = horizontal
@@ -1861,11 +1906,12 @@ export function createStage(
         nextSeg: pipeVertexDrag.nextSeg,
       });
 
-      const snapped = applyGridSnapToCorner({
+      const snapped = applySnapToCorner({
         pointsWorld: nextPointsWorld,
         pointIndex: pipeVertexDrag.pointIndex,
         prevSeg: pipeVertexDrag.prevSeg,
         nextSeg: pipeVertexDrag.nextSeg,
+        referenceRects: pipeVertexDrag.referenceRects,
       });
       syncSnapGuides(snapped.snap);
       applyPipeVertexPreviewFromWorldPoints({
@@ -2000,11 +2046,12 @@ export function createStage(
         prevSeg: pipeVertexDrag.prevSeg,
         nextSeg: pipeVertexDrag.nextSeg,
       });
-      const snapped = applyGridSnapToCorner({
+      const snapped = applySnapToCorner({
         pointsWorld: nextPointsWorld,
         pointIndex: pipeVertexDrag.pointIndex,
         prevSeg: pipeVertexDrag.prevSeg,
         nextSeg: pipeVertexDrag.nextSeg,
+        referenceRects: pipeVertexDrag.referenceRects,
       });
 
       const nodeId = pipeVertexDrag.nodeId;
