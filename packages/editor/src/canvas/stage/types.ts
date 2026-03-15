@@ -27,6 +27,8 @@ export interface NodeRenderRef {
   bindingTextRefs: BindingTextRenderRef[];
   imageShape?: Konva.Image;
   placeholderShape?: Konva.Rect;
+  statusFillRect?: Konva.Rect;
+  statusStrokeRect?: Konva.Rect;
   flowOverlay?: Konva.Line;
 }
 

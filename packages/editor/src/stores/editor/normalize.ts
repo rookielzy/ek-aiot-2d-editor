@@ -1,4 +1,4 @@
-import type { DataBindingItem, NodeInstance } from "../../types/schema";
+import type { DataBindingItem, NodeInstance, RuntimeVisualRule } from "../../types/schema";
 import { isTextNodeType } from "../../utils/nodeTypes";
 
 import { clampFloat, clampInt } from "./clamp";
@@ -158,4 +158,58 @@ export function normalizeBusinessData(
   const dataBindings: DataBindingItem[] = [];
   for (const binding of rawBindings) dataBindings.push(normalizeDataBindingItem(binding));
   return { deviceInfo, dataBindings };
+}
+
+function normalizeRuntimeVisualRule(rule: RuntimeVisualRule): RuntimeVisualRule {
+  const propertyId = rule.propertyId.trim();
+
+  if (rule.mode === "boolean") {
+    return {
+      ...rule,
+      propertyId,
+      cases: rule.cases.filter((item) => typeof item.when === "boolean" && isHexColor(item.value)),
+    };
+  }
+
+  if (rule.mode === "enum") {
+    const cases: typeof rule.cases = [];
+    for (const item of rule.cases) {
+      if (!isHexColor(item.value)) continue;
+      const when = item.when;
+      if (typeof when === "string") {
+        const trimmed = when.trim();
+        cases.push({ when: trimmed, value: item.value });
+        continue;
+      }
+      if (typeof when === "number") {
+        if (!Number.isFinite(when)) continue;
+        cases.push({ when, value: item.value });
+        continue;
+      }
+      cases.push({ when, value: item.value });
+    }
+
+    return { ...rule, propertyId, cases };
+  }
+
+  const cases: typeof rule.cases = [];
+  for (const item of rule.cases) {
+    if (!isHexColor(item.value)) continue;
+    const minRaw = item.when.min;
+    const maxRaw = item.when.max;
+    const min = typeof minRaw === "number" && Number.isFinite(minRaw) ? minRaw : undefined;
+    const max = typeof maxRaw === "number" && Number.isFinite(maxRaw) ? maxRaw : undefined;
+    cases.push({ when: { min, max }, value: item.value });
+  }
+
+  return { ...rule, propertyId, cases };
+}
+
+export function normalizeRuntimeStyle(
+  runtimeStyle: NodeInstance["runtimeStyle"] | null | undefined,
+): NodeInstance["runtimeStyle"] {
+  const rawRules = Array.isArray(runtimeStyle?.visualRules) ? runtimeStyle.visualRules : [];
+  const visualRules: RuntimeVisualRule[] = [];
+  for (const rule of rawRules) visualRules.push(normalizeRuntimeVisualRule(rule));
+  return visualRules.length > 0 ? { visualRules } : undefined;
 }

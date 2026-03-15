@@ -12,6 +12,7 @@ import {
   type NodeInstance,
   type PipeGeometryData,
   type PipePoint,
+  type RuntimeVisualRule,
 } from "../types/schema";
 import {
   EditorTool,
@@ -63,6 +64,7 @@ import {
   normalizeBusinessData,
   normalizeDataBindingItem,
   normalizeDeviceInfo,
+  normalizeRuntimeStyle,
   normalizeVisualStyleForNode,
 } from "./editor/normalize";
 
@@ -741,6 +743,131 @@ function createEditorStoreDefinition(storeId: string) {
         };
         this.nodes.splice(index, 1, nextNode);
       },
+      addNodeVisualRule(params: {
+        nodeId: string;
+        target: RuntimeVisualRule["target"];
+      }): string | null {
+        const index = this.nodes.findIndex((node) => node.id === params.nodeId);
+        if (index < 0) return null;
+
+        const node = this.nodes[index];
+        if (!node) return null;
+
+        const existingRules = node.runtimeStyle?.visualRules ?? [];
+        const existing = existingRules.find((rule) => rule.target === params.target) ?? null;
+        if (existing) return existing.id;
+
+        const nextRule: RuntimeVisualRule = {
+          id: crypto.randomUUID(),
+          propertyId: "",
+          target: params.target,
+          mode: "enum",
+          cases: [],
+        };
+
+        this.captureHistoryCheckpoint({ mergeKey: null });
+        const nextRules = [...existingRules, nextRule];
+        const nextNode: NodeInstance = {
+          ...node,
+          runtimeStyle: { visualRules: nextRules },
+        };
+        this.nodes.splice(index, 1, nextNode);
+        return nextRule.id;
+      },
+      patchNodeVisualRule(params: { nodeId: string; rule: RuntimeVisualRule }): void {
+        const index = this.nodes.findIndex((node) => node.id === params.nodeId);
+        if (index < 0) return;
+
+        const node = this.nodes[index];
+        if (!node) return;
+
+        const existingRules = node.runtimeStyle?.visualRules ?? [];
+        const ruleIndex = existingRules.findIndex((rule) => rule.id === params.rule.id);
+        if (ruleIndex < 0) return;
+
+        const prevRule = existingRules[ruleIndex];
+        if (!prevRule) return;
+
+        const normalized = normalizeRuntimeStyle({
+          visualRules: [params.rule],
+        })?.visualRules?.[0];
+        if (!normalized) return;
+
+        const nextRule = normalized;
+        const unchanged =
+          nextRule.id === prevRule.id &&
+          nextRule.propertyId === prevRule.propertyId &&
+          nextRule.target === prevRule.target &&
+          nextRule.mode === prevRule.mode &&
+          (() => {
+            if (nextRule.mode === "boolean") {
+              if (prevRule.mode !== "boolean") return false;
+              if (nextRule.cases.length !== prevRule.cases.length) return false;
+              for (const [i, item] of nextRule.cases.entries()) {
+                const other = prevRule.cases[i];
+                if (!other) return false;
+                if (item.when !== other.when) return false;
+                if (item.value !== other.value) return false;
+              }
+              return true;
+            }
+
+            if (nextRule.mode === "enum") {
+              if (prevRule.mode !== "enum") return false;
+              if (nextRule.cases.length !== prevRule.cases.length) return false;
+              for (const [i, item] of nextRule.cases.entries()) {
+                const other = prevRule.cases[i];
+                if (!other) return false;
+                if (item.when !== other.when) return false;
+                if (item.value !== other.value) return false;
+              }
+              return true;
+            }
+
+            if (prevRule.mode !== "threshold") return false;
+            if (nextRule.cases.length !== prevRule.cases.length) return false;
+            for (const [i, item] of nextRule.cases.entries()) {
+              const other = prevRule.cases[i];
+              if (!other) return false;
+              if (item.when.min !== other.when.min) return false;
+              if (item.when.max !== other.when.max) return false;
+              if (item.value !== other.value) return false;
+            }
+            return true;
+          })();
+
+        if (unchanged) return;
+
+        this.captureHistoryCheckpoint({ mergeKey: null });
+        const nextRules = [...existingRules];
+        nextRules.splice(ruleIndex, 1, nextRule);
+
+        const nextNode: NodeInstance = {
+          ...node,
+          runtimeStyle: nextRules.length > 0 ? { visualRules: nextRules } : undefined,
+        };
+        this.nodes.splice(index, 1, nextNode);
+      },
+      removeNodeVisualRule(params: { nodeId: string; ruleId: string }): void {
+        const index = this.nodes.findIndex((node) => node.id === params.nodeId);
+        if (index < 0) return;
+
+        const node = this.nodes[index];
+        if (!node) return;
+
+        const existingRules = node.runtimeStyle?.visualRules ?? [];
+        if (existingRules.length === 0) return;
+
+        const nextRules = existingRules.filter((rule) => rule.id !== params.ruleId);
+        if (nextRules.length === existingRules.length) return;
+
+        this.captureHistoryCheckpoint({ mergeKey: null });
+        const nextNode: NodeInstance = {
+          ...node,
+          runtimeStyle: nextRules.length > 0 ? { visualRules: nextRules } : undefined,
+        };
+        this.nodes.splice(index, 1, nextNode);
+      },
       addNodeDataBinding(params: { nodeId: string }): string | null {
         const index = this.nodes.findIndex((node) => node.id === params.nodeId);
         if (index < 0) return null;
@@ -1002,7 +1129,8 @@ function createEditorStoreDefinition(storeId: string) {
           const cloned = cloneNodeInstance(node);
           const style = normalizeVisualStyleForNode({ type: cloned.type, visual: cloned.visual });
           const businessData = normalizeBusinessData(cloned.businessData);
-          return { ...cloned, visual: { ...cloned.visual, ...style }, businessData };
+          const runtimeStyle = normalizeRuntimeStyle(cloned.runtimeStyle);
+          return { ...cloned, visual: { ...cloned.visual, ...style }, businessData, runtimeStyle };
         });
         this.selectedNodeIds = [];
       },

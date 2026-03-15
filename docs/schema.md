@@ -98,6 +98,50 @@
 - `flowEnabled -> false`
 - `flowSpeedMode -> fixed`
 
+### `runtimeStyle?`（运行态视觉规则配置；导入/导出可复现）
+
+用于描述“运行态视觉（M3）”的配置项（规则本身会进 JSON），但**运行态值不进入文档**：
+
+- 运行态值由宿主通过 `bindingValues` 注入（见 `docs/integration.md#4.4 bindingValues`）
+- 规则仅在 `mode="display"` 时生效；离开 `display` 会回退到静态 `visual.fill/stroke`
+
+#### `runtimeStyle.visualRules?: RuntimeVisualRule[]`（2.2.1 颜色映射：fill / stroke）
+
+字段：
+
+- `id: string`：规则 id
+- `propertyId: string`：测点标识（会 trim）
+  - 为空串时等价于“未配置”，不会命中任何 `bindingValues`
+- `target: "fill" | "stroke"`：影响目标
+- `mode: "boolean" | "enum" | "threshold"`：匹配模式
+- `cases: Array<{ when, value }>`：匹配列表（按数组顺序，**首命中即返回**）
+
+约束：
+
+- 颜色格式：`value` 只允许 `#RRGGBB`
+- 匹配顺序：同一 target 若存在多条 rule，按 `visualRules` 数组顺序依次尝试，首命中返回
+- 非法值策略：缺失/`null`/`undefined`/`NaN`/非预期类型时不命中，回退静态样式
+
+`mode` 语义：
+
+- boolean：
+  - `when: boolean`
+  - `bindingValues[bindingKey]` 必须是 boolean 才会参与匹配
+- enum：
+  - `when: string | number | boolean`（严格相等，不做类型互转）
+  - runtime value 为 number 时必须是 finite number
+  - `when` 为 string 时会 trim；空串视为不命中
+- threshold：
+  - `when: { min?: number; max?: number }`
+  - runtime value 必须是 finite number
+  - 判定为闭区间：`min <= value <= max`（min/max 任一缺失则按单边区间处理）
+  - `min/max` 都缺失 或 `min>max` 时该 case 不命中
+
+渲染说明（`image/svg`）：
+
+- fill：以“背景高亮（半透明）”呈现
+- stroke：以“状态描边（矩形边框）”呈现
+
 ### `businessData`（业务绑定）
 
 #### `deviceInfo`
@@ -190,6 +234,30 @@
         "fill": "#0ea5e9",
         "stroke": "#000000",
         "strokeWidth": 0
+      },
+      "runtimeStyle": {
+        "visualRules": [
+          {
+            "id": "rule-uuid-1",
+            "propertyId": "run_state",
+            "target": "fill",
+            "mode": "enum",
+            "cases": [
+              { "when": "running", "value": "#22c55e" },
+              { "when": "stopped", "value": "#ef4444" }
+            ]
+          },
+          {
+            "id": "rule-uuid-2",
+            "propertyId": "alarm_level",
+            "target": "stroke",
+            "mode": "threshold",
+            "cases": [
+              { "when": { "min": 1 }, "value": "#f59e0b" },
+              { "when": { "min": 2 }, "value": "#ef4444" }
+            ]
+          }
+        ]
       },
       "businessData": {
         "deviceInfo": { "isBound": true, "deviceId": "TOWER_01", "deviceName": "1号冷却塔" },

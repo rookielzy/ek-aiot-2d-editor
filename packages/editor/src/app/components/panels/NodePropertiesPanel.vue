@@ -63,6 +63,7 @@ const selectedRenderType = computed(() => {
       <NodeBusinessPanel
         v-if="selectedRenderType !== 'pipe_path'"
         :node="selectedNode"
+        :render-type="selectedRenderType"
         :editable="props.editable"
       />
     </template>

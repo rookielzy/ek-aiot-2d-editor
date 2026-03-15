@@ -1,6 +1,11 @@
 import { toRaw } from "vue";
 
-import type { CanvasConfig, DataBindingItem, NodeInstance } from "../../types/schema";
+import type {
+  CanvasConfig,
+  DataBindingItem,
+  NodeInstance,
+  RuntimeVisualRule,
+} from "../../types/schema";
 
 export function cloneCanvasConfig(canvas: CanvasConfig): CanvasConfig {
   const rawCanvas = toRaw(canvas);
@@ -59,11 +64,47 @@ function cloneDeviceInfo(
   return next;
 }
 
+function cloneRuntimeVisualRule(rule: RuntimeVisualRule): RuntimeVisualRule {
+  const raw = toRaw(rule);
+
+  if (raw.mode === "boolean") {
+    return {
+      id: raw.id,
+      propertyId: raw.propertyId,
+      target: raw.target,
+      mode: "boolean",
+      cases: toRaw(raw.cases).map((item) => ({ when: item.when, value: item.value })),
+    };
+  }
+
+  if (raw.mode === "enum") {
+    return {
+      id: raw.id,
+      propertyId: raw.propertyId,
+      target: raw.target,
+      mode: "enum",
+      cases: toRaw(raw.cases).map((item) => ({ when: item.when, value: item.value })),
+    };
+  }
+
+  return {
+    id: raw.id,
+    propertyId: raw.propertyId,
+    target: raw.target,
+    mode: "threshold",
+    cases: toRaw(raw.cases).map((item) => ({
+      when: { min: item.when.min, max: item.when.max },
+      value: item.value,
+    })),
+  };
+}
+
 export function cloneNodeInstance(node: NodeInstance): NodeInstance {
   const raw = toRaw(node);
   const visual = toRaw(raw.visual);
   const business = toRaw(raw.businessData);
   const geometry = raw.geometryData ? toRaw(raw.geometryData) : undefined;
+  const runtimeStyle = raw.runtimeStyle ? toRaw(raw.runtimeStyle) : undefined;
 
   return {
     id: raw.id,
@@ -105,6 +146,10 @@ export function cloneNodeInstance(node: NodeInstance): NodeInstance {
             flowSpeed: geometry.flowSpeed,
             flowSpeedBindingKey: geometry.flowSpeedBindingKey,
           }
+        : undefined,
+    runtimeStyle:
+      runtimeStyle && Array.isArray(runtimeStyle.visualRules)
+        ? { visualRules: runtimeStyle.visualRules.map((rule) => cloneRuntimeVisualRule(rule)) }
         : undefined,
     businessData: {
       deviceInfo: cloneDeviceInfo(business.deviceInfo),

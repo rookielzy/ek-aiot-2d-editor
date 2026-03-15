@@ -86,6 +86,7 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - `edit/preview` 仍显示预览文本 `--`
 - 除了驱动测点文本，也可驱动管道方向控制（需 pipe 配置 `flowBindingKey/flowActiveValues/flowReverseValues`）
 - 也可驱动管道速度映射（需 pipe 配置 `flowSpeedMode/flowSpeed/flowSpeedBindingKey`；value 模式要求 value 为 finite number；单位 px/s）
+- 也可驱动节点颜色规则（需 node 配置 `runtimeStyle.visualRules`；仅 `display` 生效；key 同样是 `deviceId:propertyId`）
 - `bindingValues` 属于宿主运行态输入；不进 store，不进 `EditorDocument`
 
 ### 4.5 `storeId`

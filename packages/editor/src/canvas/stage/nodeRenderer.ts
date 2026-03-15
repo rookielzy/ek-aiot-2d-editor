@@ -181,6 +181,16 @@ export function createNodeRenderer(params: {
       return { group, primaryShape: line, selectionOutline, bindingTextRefs, flowOverlay };
     }
     if (renderType === "image" || renderType === "svg") {
+      const statusFillRect = new Konva.Rect({
+        x: 0,
+        y: 0,
+        width,
+        height,
+        fill: "#000000",
+        listening: false,
+        visible: false,
+        opacity: 0.18,
+      });
       const placeholder = new Konva.Rect({
         x: 0,
         y: 0,
@@ -196,8 +206,22 @@ export function createNodeRenderer(params: {
         image: new Image(),
         listening: false,
       });
+      const statusStrokeRect = new Konva.Rect({
+        x: 0,
+        y: 0,
+        width,
+        height,
+        fillEnabled: false,
+        stroke: "#000000",
+        strokeWidth: 4,
+        listening: false,
+        visible: false,
+        strokeScaleEnabled: false,
+      });
+      group.add(statusFillRect);
       group.add(image);
       group.add(placeholder);
+      group.add(statusStrokeRect);
       group.add(selectionOutline);
 
       const src = params.resolveSrcForNodeType(node.type);
@@ -231,6 +255,8 @@ export function createNodeRenderer(params: {
         bindingTextRefs,
         imageShape: image,
         placeholderShape: placeholder,
+        statusFillRect,
+        statusStrokeRect,
       };
     }
 

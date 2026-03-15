@@ -6,6 +6,7 @@ import type {
   NodeInstance,
   PipeFlowControlValue,
   PipeFlowSpeedMode,
+  RuntimeVisualRule,
 } from "../types/schema";
 
 type JsonPrimitive = string | number | boolean | null;
@@ -95,6 +96,108 @@ function requirePipeFlowSpeedMode(value: JsonValue, path: string): PipeFlowSpeed
   const raw = requireString(value, path);
   if (raw === "fixed" || raw === "value") return raw;
   invalidValue(path, '"fixed"|"value"');
+}
+
+function isHexColor(value: string): boolean {
+  return /^#[0-9a-fA-F]{6}$/.test(value);
+}
+
+function requireHexColor(value: JsonValue, path: string): string {
+  const raw = requireString(value, path);
+  if (isHexColor(raw)) return raw;
+  invalidValue(path, '"#RRGGBB"');
+}
+
+function requireRuntimeVisualRuleTarget(value: JsonValue, path: string): "fill" | "stroke" {
+  const raw = requireString(value, path);
+  if (raw === "fill" || raw === "stroke") return raw;
+  invalidValue(path, '"fill"|"stroke"');
+}
+
+function requireRuntimeVisualRuleMode(
+  value: JsonValue,
+  path: string,
+): "boolean" | "enum" | "threshold" {
+  const raw = requireString(value, path);
+  if (raw === "boolean" || raw === "enum" || raw === "threshold") return raw;
+  invalidValue(path, '"boolean"|"enum"|"threshold"');
+}
+
+function parseRuntimeVisualRule(value: JsonValue, path: string): RuntimeVisualRule {
+  const obj = requireObject(value, path);
+
+  const idPath = pathKey(path, "id");
+  const propertyIdPath = pathKey(path, "propertyId");
+  const targetPath = pathKey(path, "target");
+  const modePath = pathKey(path, "mode");
+  const casesPath = pathKey(path, "cases");
+
+  const id = requireString(requireField(obj, "id", path), idPath);
+  if (id.trim().length === 0) outOfRange(idPath, "non-empty string");
+
+  const propertyIdRaw = requireString(requireField(obj, "propertyId", path), propertyIdPath);
+  const propertyId = propertyIdRaw.trim();
+
+  const target = requireRuntimeVisualRuleTarget(requireField(obj, "target", path), targetPath);
+  const mode = requireRuntimeVisualRuleMode(requireField(obj, "mode", path), modePath);
+  const casesArray = requireArray(requireField(obj, "cases", path), casesPath);
+
+  if (mode === "boolean") {
+    const cases = casesArray.map((item, index) => {
+      const casePath = pathIndex(casesPath, index);
+      const caseObj = requireObject(item, casePath);
+      return {
+        when: requireBoolean(requireField(caseObj, "when", casePath), pathKey(casePath, "when")),
+        value: requireHexColor(
+          requireField(caseObj, "value", casePath),
+          pathKey(casePath, "value"),
+        ),
+      };
+    });
+    return { id, propertyId, target, mode: "boolean", cases };
+  }
+
+  if (mode === "enum") {
+    const cases = casesArray.map((item, index) => {
+      const casePath = pathIndex(casesPath, index);
+      const caseObj = requireObject(item, casePath);
+      return {
+        when: requirePipeFlowControlValue(
+          requireField(caseObj, "when", casePath),
+          pathKey(casePath, "when"),
+        ),
+        value: requireHexColor(
+          requireField(caseObj, "value", casePath),
+          pathKey(casePath, "value"),
+        ),
+      };
+    });
+    return { id, propertyId, target, mode: "enum", cases };
+  }
+
+  const cases = casesArray.map((item, index) => {
+    const casePath = pathIndex(casesPath, index);
+    const caseObj = requireObject(item, casePath);
+    const whenObj = requireObject(
+      requireField(caseObj, "when", casePath),
+      pathKey(casePath, "when"),
+    );
+    const minValue = getField(whenObj, "min");
+    const maxValue = getField(whenObj, "max");
+    const min =
+      minValue === undefined
+        ? undefined
+        : requireFiniteNumber(minValue, pathKey(pathKey(casePath, "when"), "min"));
+    const max =
+      maxValue === undefined
+        ? undefined
+        : requireFiniteNumber(maxValue, pathKey(pathKey(casePath, "when"), "max"));
+    return {
+      when: { min, max },
+      value: requireHexColor(requireField(caseObj, "value", casePath), pathKey(casePath, "value")),
+    };
+  });
+  return { id, propertyId, target, mode: "threshold", cases };
 }
 
 function parsePipeFlowValueList(
@@ -510,6 +613,22 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
     }
   }
 
+  const runtimeStyleValue = getField(obj, "runtimeStyle");
+  const runtimeStylePath = pathKey(path, "runtimeStyle");
+  let runtimeStyle: NodeInstance["runtimeStyle"] = undefined;
+  if (runtimeStyleValue !== undefined) {
+    const runtimeStyleObj = requireObject(runtimeStyleValue, runtimeStylePath);
+    const visualRulesValue = getField(runtimeStyleObj, "visualRules");
+    if (visualRulesValue !== undefined) {
+      const visualRulesPath = pathKey(runtimeStylePath, "visualRules");
+      const visualRulesArray = requireArray(visualRulesValue, visualRulesPath);
+      const visualRules = visualRulesArray.map((rule, index) =>
+        parseRuntimeVisualRule(rule, pathIndex(visualRulesPath, index)),
+      );
+      runtimeStyle = { visualRules };
+    }
+  }
+
   return {
     id,
     type,
@@ -530,6 +649,7 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
       strokeWidth,
     },
     geometryData,
+    runtimeStyle,
     businessData: {
       deviceInfo,
       dataBindings,

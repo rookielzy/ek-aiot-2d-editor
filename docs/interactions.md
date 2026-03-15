@@ -186,6 +186,33 @@
 - `display + bindingValues`：按 `deviceId:propertyId` 查值并渲染真实文本
 - `preview/display` 下只读展示，不可增删改
 
+### 节点颜色规则（2.2.1：颜色映射；display + bindingValues）
+
+单选非管道节点时，右侧面板出现「颜色映射（display）」：
+
+- 前置条件：需先完成“设备绑定”（否则禁用）
+- 目标：按规则覆盖节点 `fill / stroke`（仅 `display` 生效；不写 store）
+- key：`deviceId:propertyId`
+  - `deviceId` 来自节点设备绑定
+  - `propertyId` 来自颜色规则配置
+
+编辑态交互（仅 `edit` 可修改；`preview/display` 只读）：
+
+- fill/stroke：开关启用（同一节点同一 target 仅一条 rule）
+- mode：`boolean | enum | threshold`
+- cases：按数组顺序匹配；**首命中即返回**
+- 输入提交：`blur` / `Enter`；回滚：`ESC`
+
+运行态语义（仅 `display`）：
+
+- 未命中：回退静态 `node.visual.fill/stroke`
+- boolean：runtime value 必须为 boolean
+- enum：runtime value 支持 `string|number|boolean`（严格相等，不做类型互转；number 必须 finite）
+- threshold：runtime value 必须为 finite number；闭区间 `min <= value <= max`；min-only/max-only 均可
+- `image/svg`：
+  - fill：背景高亮（半透明）
+  - stroke：状态描边（矩形边框）
+
 ## 顶栏功能
 
 `edit`：

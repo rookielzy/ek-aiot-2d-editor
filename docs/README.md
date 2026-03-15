@@ -42,7 +42,7 @@ pnpm typecheck
 - 节点：物料拖拽入画、单选/多选/框选、拖拽移动、拖拽吸附与辅助线（默认关闭；网格/边缘/中心）、缩放/旋转（Transformer）、层级（zIndex）
 - 管道：正交绘制、拐点编辑、样式（颜色/线宽/虚线/圆角/起点箭头/终点箭头）、流向动画（display；方向控制/速度映射）
 - 文本：单行/多行文本节点；双击编辑（overlay textarea）
-- 业务：设备绑定（deviceId/deviceName）、动态测点挂载（相对坐标随动、样式与格式规则）、`display + bindingValues` 运行时值渲染
+- 业务：设备绑定（deviceId/deviceName）、动态测点挂载（相对坐标随动、样式与格式规则）、`display + bindingValues` 运行时值渲染、节点颜色规则（fill/stroke；display）
 - 数据：导入/导出 JSON（`schemaVersion=1` 强校验）、导出 PNG（倍率 x1/x2/x3）
 - 效率：撤销/重做、复制/粘贴/删除、全局快捷键、方向键微移、视角辅助、拖拽吸附与辅助线
 - 宿主集成：`mode="edit|preview|display"`、`layout="full|canvas-only"`、`hotkeys`、`bindingValues`、`storeId`

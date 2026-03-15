@@ -37,7 +37,7 @@ import {
 import { createGridShape } from "./stage/grid";
 import { createPngExporter } from "./stage/exportPng";
 import { createImageCache } from "./stage/imageCache";
-import { formatBindingRuntimeText } from "./stage/bindingText";
+import { buildBindingKey, formatBindingRuntimeText } from "./stage/bindingText";
 import { createNodeRenderer } from "./stage/nodeRenderer";
 import { resolveSnapOffset, type SnapReferenceRect, type SnapResult } from "./stage/snapping";
 import { createTextEditOverlay } from "./stage/textEditOverlay";
@@ -699,6 +699,18 @@ export function createStage(
     placeholder.height(node.visual.height);
     image.width(node.visual.width);
     image.height(node.visual.height);
+
+    const statusFillRect = render.statusFillRect;
+    if (statusFillRect instanceof Konva.Rect) {
+      statusFillRect.width(node.visual.width);
+      statusFillRect.height(node.visual.height);
+    }
+
+    const statusStrokeRect = render.statusStrokeRect;
+    if (statusStrokeRect instanceof Konva.Rect) {
+      statusStrokeRect.width(node.visual.width);
+      statusStrokeRect.height(node.visual.height);
+    }
     return true;
   }
 
@@ -830,6 +842,121 @@ export function createStage(
     textEditOverlay.refreshPosition();
   }
 
+  function isHexColor(value: string): boolean {
+    return /^#[0-9a-fA-F]{6}$/.test(value);
+  }
+
+  function resolveRuntimeVisualRuleColor(
+    node: NodeInstance,
+    target: "fill" | "stroke",
+  ): string | null {
+    const rules = node.runtimeStyle?.visualRules ?? [];
+    if (rules.length === 0) return null;
+
+    const deviceId = node.businessData.deviceInfo.deviceId;
+
+    for (const rule of rules) {
+      if (rule.target !== target) continue;
+      const bindingKey = buildBindingKey({ deviceId, propertyId: rule.propertyId });
+      if (!bindingKey) continue;
+
+      const value = bindingValues[bindingKey];
+
+      if (rule.mode === "boolean") {
+        if (typeof value !== "boolean") continue;
+        for (const item of rule.cases) {
+          if (item.when !== value) continue;
+          if (typeof item.value !== "string" || !isHexColor(item.value)) break;
+          return item.value;
+        }
+        continue;
+      }
+
+      if (rule.mode === "enum") {
+        if (value === null || value === undefined) continue;
+        if (typeof value === "number" && !Number.isFinite(value)) continue;
+        if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean")
+          continue;
+
+        for (const item of rule.cases) {
+          const when = item.when;
+          if (typeof when === "string" && when.trim().length === 0) continue;
+          if (when !== value) continue;
+          if (typeof item.value !== "string" || !isHexColor(item.value)) break;
+          return item.value;
+        }
+        continue;
+      }
+
+      if (typeof value !== "number" || !Number.isFinite(value)) continue;
+
+      for (const item of rule.cases) {
+        const minRaw = item.when.min;
+        const maxRaw = item.when.max;
+        const min = typeof minRaw === "number" && Number.isFinite(minRaw) ? minRaw : undefined;
+        const max = typeof maxRaw === "number" && Number.isFinite(maxRaw) ? maxRaw : undefined;
+        if (min === undefined && max === undefined) continue;
+        if (min !== undefined && max !== undefined && min > max) continue;
+        if (min !== undefined && value < min) continue;
+        if (max !== undefined && value > max) continue;
+        if (typeof item.value !== "string" || !isHexColor(item.value)) break;
+        return item.value;
+      }
+    }
+
+    return null;
+  }
+
+  function syncRuntimeNodeStyles(): void {
+    const display = mode === EditorMode.DISPLAY;
+    const STATUS_STROKE_WIDTH = 4;
+
+    for (const [nodeId, render] of nodeIdToRender) {
+      const node = nodeIdToNode.get(nodeId);
+      if (!node) continue;
+
+      const renderType = resolveRenderTypeForNodeType(node.type);
+      if (!renderType || renderType === "pipe_path") continue;
+
+      const fillOverride = display ? resolveRuntimeVisualRuleColor(node, "fill") : null;
+      const strokeOverride = display ? resolveRuntimeVisualRuleColor(node, "stroke") : null;
+
+      if (renderType === "image" || renderType === "svg") {
+        const statusFillRect = render.statusFillRect;
+        if (statusFillRect instanceof Konva.Rect) {
+          if (fillOverride) {
+            statusFillRect.fill(fillOverride);
+            statusFillRect.visible(true);
+          } else {
+            statusFillRect.visible(false);
+          }
+        }
+
+        const statusStrokeRect = render.statusStrokeRect;
+        if (statusStrokeRect instanceof Konva.Rect) {
+          if (strokeOverride) {
+            statusStrokeRect.stroke(strokeOverride);
+            statusStrokeRect.strokeWidth(Math.max(STATUS_STROKE_WIDTH, node.visual.strokeWidth));
+            statusStrokeRect.visible(true);
+          } else {
+            statusStrokeRect.visible(false);
+          }
+        }
+        continue;
+      }
+
+      if (!(render.primaryShape instanceof Konva.Shape)) continue;
+
+      const fillColor = fillOverride ?? node.visual.fill;
+      render.primaryShape.fill(fillColor);
+
+      if (renderType === "text") continue;
+
+      const strokeColor = strokeOverride ?? node.visual.stroke;
+      render.primaryShape.stroke(strokeColor);
+    }
+  }
+
   function refreshBindingTexts(): void {
     for (const [nodeId, render] of nodeIdToRender) {
       const node = nodeIdToNode.get(nodeId);
@@ -854,6 +981,7 @@ export function createStage(
   function setBindingValues(nextBindingValues: BindingValues): void {
     bindingValues = nextBindingValues;
     syncPipeFlowState();
+    syncRuntimeNodeStyles();
     refreshBindingTexts();
   }
 
@@ -1056,6 +1184,7 @@ export function createStage(
       reconcileActiveTextEdit();
       refreshBindingTexts();
       syncPipeFlowState();
+      syncRuntimeNodeStyles();
       worldLayer.batchDraw();
       return;
     }
@@ -1074,6 +1203,7 @@ export function createStage(
     syncPipeVertexHandles();
     refreshBindingTexts();
     syncPipeFlowState();
+    syncRuntimeNodeStyles();
     worldLayer.batchDraw();
   }
 
@@ -2500,6 +2630,7 @@ export function createStage(
     applyTransformerForSelection();
     syncPipeVertexHandles();
     syncPipeFlowState();
+    syncRuntimeNodeStyles();
     refreshBindingTexts();
     worldLayer.batchDraw();
     uiLayer.batchDraw();

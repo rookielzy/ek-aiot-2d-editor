@@ -29,6 +29,52 @@ export const PipeFlowSpeedMode = {
 
 export type PipeFlowSpeedMode = (typeof PipeFlowSpeedMode)[keyof typeof PipeFlowSpeedMode];
 
+export type HexColor = string;
+
+export const RuntimeVisualRuleTarget = {
+  FILL: "fill",
+  STROKE: "stroke",
+} as const;
+
+export type RuntimeVisualRuleTarget =
+  (typeof RuntimeVisualRuleTarget)[keyof typeof RuntimeVisualRuleTarget];
+
+export const RuntimeVisualRuleMode = {
+  BOOLEAN: "boolean",
+  ENUM: "enum",
+  THRESHOLD: "threshold",
+} as const;
+
+export type RuntimeVisualRuleMode =
+  (typeof RuntimeVisualRuleMode)[keyof typeof RuntimeVisualRuleMode];
+
+export type RuntimeVisualRule =
+  | {
+      id: string;
+      propertyId: string;
+      target: RuntimeVisualRuleTarget;
+      mode: "boolean";
+      cases: Array<{ when: boolean; value: HexColor }>;
+    }
+  | {
+      id: string;
+      propertyId: string;
+      target: RuntimeVisualRuleTarget;
+      mode: "enum";
+      cases: Array<{ when: PipeFlowControlValue; value: HexColor }>;
+    }
+  | {
+      id: string;
+      propertyId: string;
+      target: RuntimeVisualRuleTarget;
+      mode: "threshold";
+      cases: Array<{ when: { min?: number; max?: number }; value: HexColor }>;
+    };
+
+export interface NodeRuntimeStyle {
+  visualRules?: RuntimeVisualRule[];
+}
+
 export interface PipeGeometryData {
   kind: "pipe_path";
   points: PipePoint[];
@@ -121,6 +167,7 @@ export interface NodeInstance {
     strokeWidth: number;
   };
   geometryData?: PipeGeometryData;
+  runtimeStyle?: NodeRuntimeStyle;
   businessData: {
     deviceInfo: {
       isBound: boolean;
