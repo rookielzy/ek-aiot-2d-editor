@@ -5,6 +5,7 @@ import type {
   EditorDocument,
   NodeInstance,
   PipeFlowControlValue,
+  PipeFlowSpeedMode,
 } from "../types/schema";
 
 type JsonPrimitive = string | number | boolean | null;
@@ -88,6 +89,12 @@ function requirePipeFlowControlValue(value: JsonValue, path: string): PipeFlowCo
   if (typeof value === "boolean") return value;
   if (typeof value === "number" && Number.isFinite(value)) return value;
   invalidType(path, "string|number|boolean");
+}
+
+function requirePipeFlowSpeedMode(value: JsonValue, path: string): PipeFlowSpeedMode {
+  const raw = requireString(value, path);
+  if (raw === "fixed" || raw === "value") return raw;
+  invalidValue(path, '"fixed"|"value"');
 }
 
 function parsePipeFlowValueList(
@@ -376,6 +383,26 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
       geometryDataPath,
     );
 
+    const flowSpeedModePath = pathKey(geometryDataPath, "flowSpeedMode");
+    const flowSpeedModeValue = getField(geometryObj, "flowSpeedMode");
+    const flowSpeedMode =
+      flowSpeedModeValue === undefined
+        ? undefined
+        : requirePipeFlowSpeedMode(flowSpeedModeValue, flowSpeedModePath);
+
+    const flowSpeedPath = pathKey(geometryDataPath, "flowSpeed");
+    const flowSpeedValue = getField(geometryObj, "flowSpeed");
+    const flowSpeed =
+      flowSpeedValue === undefined ? undefined : requireFiniteNumber(flowSpeedValue, flowSpeedPath);
+    if (flowSpeed !== undefined && flowSpeed < 0) outOfRange(flowSpeedPath, ">= 0");
+
+    const flowSpeedBindingKeyPath = pathKey(geometryDataPath, "flowSpeedBindingKey");
+    const flowSpeedBindingKeyValue = getField(geometryObj, "flowSpeedBindingKey");
+    const flowSpeedBindingKey =
+      flowSpeedBindingKeyValue === undefined
+        ? undefined
+        : requireString(flowSpeedBindingKeyValue, flowSpeedBindingKeyPath);
+
     geometryData = {
       kind: "pipe_path",
       points,
@@ -387,6 +414,9 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
       flowBindingKey,
       flowActiveValues,
       flowReverseValues,
+      flowSpeedMode,
+      flowSpeed,
+      flowSpeedBindingKey,
     };
   } else if (type === "pipe_path") {
     missingField(geometryDataPath);

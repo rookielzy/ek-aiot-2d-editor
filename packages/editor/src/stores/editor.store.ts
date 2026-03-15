@@ -305,6 +305,9 @@ function createEditorStoreDefinition(storeId: string) {
             | "flowBindingKey"
             | "flowActiveValues"
             | "flowReverseValues"
+            | "flowSpeedMode"
+            | "flowSpeed"
+            | "flowSpeedBindingKey"
           >
         >;
       }): void {
@@ -408,6 +411,34 @@ function createEditorStoreDefinition(storeId: string) {
           const nextFlowReverseValues = normalizeFlowValues(patch.flowReverseValues);
           if (!areFlowValueListsEqual(nextFlowReverseValues, nextGeometry.flowReverseValues)) {
             nextGeometry.flowReverseValues = nextFlowReverseValues;
+            changed = true;
+          }
+        }
+
+        if ("flowSpeedMode" in patch) {
+          const nextFlowSpeedMode = patch.flowSpeedMode === "value" ? "value" : undefined;
+          if (nextFlowSpeedMode !== nextGeometry.flowSpeedMode) {
+            nextGeometry.flowSpeedMode = nextFlowSpeedMode;
+            changed = true;
+          }
+        }
+
+        if ("flowSpeed" in patch) {
+          const nextFlowSpeed =
+            typeof patch.flowSpeed === "number" && Number.isFinite(patch.flowSpeed)
+              ? clampFloat(patch.flowSpeed, 0, 2000)
+              : undefined;
+          if (nextFlowSpeed !== nextGeometry.flowSpeed) {
+            nextGeometry.flowSpeed = nextFlowSpeed;
+            changed = true;
+          }
+        }
+
+        if (typeof patch.flowSpeedBindingKey === "string") {
+          const trimmed = patch.flowSpeedBindingKey.trim();
+          const nextFlowSpeedBindingKey = trimmed.length > 0 ? trimmed : undefined;
+          if (nextFlowSpeedBindingKey !== nextGeometry.flowSpeedBindingKey) {
+            nextGeometry.flowSpeedBindingKey = nextFlowSpeedBindingKey;
             changed = true;
           }
         }

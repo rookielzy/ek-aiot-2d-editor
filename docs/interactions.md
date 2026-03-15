@@ -106,6 +106,35 @@
 - 未配置 `bindingKey`：默认 forward（兼容旧文档的 2.1.1 行为）
 - 匹配规则：严格相等（`string/number/boolean` 不互转）；缺失/`null`/未命中 → stop（overlay 可见但不动）
 
+## 管道速度映射（display + bindingValues）
+
+单选 `pipe_path` 时，右侧面板出现「速度映射」（仅 `edit` 可修改；`preview/display` 只读）：
+
+- `speedMode`：`fixed | value`
+- `speed / max`（单位：px/s）
+  - fixed：固定速度
+  - value：最大速度（max）
+- `speedBindingKey`：`deviceId:propertyId`（仅 `speedMode=value` 使用；用于从 `bindingValues` 取值）
+
+运行态语义（仅 `display`）：
+
+- 速度单位：px/s；全局 clamp `0..2000`
+- `speed` 缺失：默认 `120`
+- `speed<=0`：视为 stop（overlay 可见但不动；raf 可停）
+- fixed：
+  - `speed = clamp(speed || 120, 0..2000)`
+- value：
+  - `max = clamp(speed || 120, 0..2000)`
+  - 若 `speedBindingKey` 缺失/空串：`speed=0`（stop）
+  - 读取 `bindingValues[speedBindingKey]`：必须是 finite number，否则 `speed=0`
+  - `speed = clamp(value, 0..max)`
+
+组合规则（方向 + 速度）：
+
+- 方向（forward/reverse/stop）仍由「方向控制」决定
+- 若方向为 stop：即使 speed>0 也不动
+- 若方向为 forward/reverse 但 speed<=0：不动
+
 ## 节点编辑
 
 仅 `edit` 支持：

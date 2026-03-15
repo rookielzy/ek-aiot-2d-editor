@@ -101,7 +101,8 @@ const DEFAULT_SNAPPING_THRESHOLD_PX = 6;
 const PIPE_FLOW_OVERLAY_DASH = [14, 10];
 const PIPE_FLOW_OVERLAY_COLOR = "#22c55e";
 const PIPE_FLOW_OVERLAY_OPACITY = 0.9;
-const PIPE_FLOW_SPEED_PX_PER_S = 120;
+const PIPE_FLOW_DEFAULT_SPEED_PX_PER_S = 120;
+const PIPE_FLOW_SPEED_MAX_PX_PER_S = 2000;
 const PIPE_FLOW_MAX_DELTA_MS = 50;
 const PIPE_FLOW_OVERLAY_DASH_TOTAL = PIPE_FLOW_OVERLAY_DASH.reduce((sum, value) => sum + value, 0);
 
@@ -405,7 +406,8 @@ export function createStage(
   let flowRaf = 0;
   let flowLastTs = 0;
   type FlowDirection = -1 | 1;
-  const movingFlowOverlays = new Map<Konva.Line, FlowDirection>();
+  type FlowMovement = { direction: FlowDirection; speedPxPerS: number };
+  const movingFlowOverlays = new Map<Konva.Line, FlowMovement>();
 
   grid.setWorldSize(worldSize);
   grid.setViewTransform({ scale: worldGroup.scaleX(), position: worldGroup.position() });
@@ -877,9 +879,10 @@ export function createStage(
     const deltaMs = flowLastTs ? Math.min(ts - flowLastTs, PIPE_FLOW_MAX_DELTA_MS) : 16;
     flowLastTs = ts;
     const delta = deltaMs / 1000;
-    const offsetStep = PIPE_FLOW_SPEED_PX_PER_S * delta;
 
-    for (const [overlay, direction] of movingFlowOverlays) {
+    for (const [overlay, movement] of movingFlowOverlays) {
+      const offsetStep = movement.speedPxPerS * delta;
+      const direction = movement.direction;
       if (PIPE_FLOW_OVERLAY_DASH_TOTAL > 0) {
         let nextOffset = overlay.dashOffset() + direction * offsetStep;
         nextOffset %= PIPE_FLOW_OVERLAY_DASH_TOTAL;
@@ -921,6 +924,33 @@ export function createStage(
     return 0;
   }
 
+  function clampNumber(value: number, min: number, max: number): number {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function resolvePipeFlowSpeedPxPerS(node: NodeInstance): number {
+    const geometry = node.geometryData;
+    if (!geometry || geometry.kind !== "pipe_path") return 0;
+
+    const mode = geometry.flowSpeedMode === "value" ? "value" : "fixed";
+    const configured = geometry.flowSpeed;
+    const maxOrFixed =
+      typeof configured === "number" && Number.isFinite(configured)
+        ? configured
+        : PIPE_FLOW_DEFAULT_SPEED_PX_PER_S;
+    const cappedMaxOrFixed = clampNumber(maxOrFixed, 0, PIPE_FLOW_SPEED_MAX_PX_PER_S);
+
+    if (mode === "fixed") return cappedMaxOrFixed;
+
+    const key =
+      typeof geometry.flowSpeedBindingKey === "string" ? geometry.flowSpeedBindingKey.trim() : "";
+    if (key.length === 0) return 0;
+
+    const raw = bindingValues[key];
+    if (typeof raw !== "number" || !Number.isFinite(raw)) return 0;
+    return clampNumber(raw, 0, cappedMaxOrFixed);
+  }
+
   function syncPipeFlowState(): void {
     movingFlowOverlays.clear();
 
@@ -942,7 +972,11 @@ export function createStage(
       if (!active) continue;
 
       const direction = resolvePipeFlowDirection(node);
-      if (direction === -1 || direction === 1) movingFlowOverlays.set(overlay, direction);
+      if (direction !== -1 && direction !== 1) continue;
+
+      const speedPxPerS = resolvePipeFlowSpeedPxPerS(node);
+      if (speedPxPerS <= 0) continue;
+      movingFlowOverlays.set(overlay, { direction, speedPxPerS });
     }
 
     const shouldRun = mode === EditorMode.DISPLAY && movingFlowOverlays.size > 0;

@@ -27,20 +27,33 @@ const rounded = computed(() => {
 const arrowStart = computed(() => pipeGeometry.value?.arrowStart ?? false);
 const arrowEnd = computed(() => pipeGeometry.value?.arrowEnd ?? false);
 const flowEnabled = computed(() => pipeGeometry.value?.flowEnabled ?? false);
+const speedMode = computed(() =>
+  pipeGeometry.value?.flowSpeedMode === "value" ? "value" : "fixed",
+);
 const directionConfigEnabled = computed(
   () => Boolean(pipeGeometry.value) && flowEnabled.value && props.editable,
 );
 
 type FlowDraftField = "bindingKey" | "activeValues" | "reverseValues";
+type SpeedDraftField = "speed" | "speedBindingKey";
 
 const flowBindingKeyDraft = ref("");
 const flowActiveValuesDraft = ref("");
 const flowReverseValuesDraft = ref("");
 const flowEditingField = ref<FlowDraftField | null>(null);
 
+const flowSpeedDraft = ref("");
+const flowSpeedBindingKeyDraft = ref("");
+const speedEditingField = ref<SpeedDraftField | null>(null);
+
 function formatFlowValueList(values: PipeFlowControlValue[] | undefined): string {
   if (!values || values.length === 0) return "";
   return values.map((value) => String(value)).join(", ");
+}
+
+function formatFlowSpeed(value: number | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "";
+  return String(value);
 }
 
 function syncFlowDraftFromNode(): void {
@@ -55,6 +68,18 @@ function syncFlowDraftFromNode(): void {
   flowBindingKeyDraft.value = geometry.flowBindingKey ?? "";
   flowActiveValuesDraft.value = formatFlowValueList(geometry.flowActiveValues);
   flowReverseValuesDraft.value = formatFlowValueList(geometry.flowReverseValues);
+}
+
+function syncSpeedDraftFromNode(): void {
+  const geometry = pipeGeometry.value;
+  if (!geometry) {
+    flowSpeedDraft.value = "";
+    flowSpeedBindingKeyDraft.value = "";
+    return;
+  }
+
+  flowSpeedDraft.value = formatFlowSpeed(geometry.flowSpeed);
+  flowSpeedBindingKeyDraft.value = geometry.flowSpeedBindingKey ?? "";
 }
 
 function parseFlowValueList(raw: string): PipeFlowControlValue[] {
@@ -111,6 +136,41 @@ function commitFlowReverseValues(): void {
   });
 }
 
+function patchFlowSpeedMode(event: Event): void {
+  if (!directionConfigEnabled.value) return;
+  const raw = (event.target as HTMLSelectElement).value;
+  const flowSpeedMode = raw === "value" ? "value" : "fixed";
+  store.patchPipeGeometryStyle({
+    id: props.node.id,
+    patch: { flowSpeedMode },
+  });
+}
+
+function commitFlowSpeed(): void {
+  if (!directionConfigEnabled.value) return;
+  const trimmed = flowSpeedDraft.value.trim();
+  if (trimmed.length === 0) {
+    store.patchPipeGeometryStyle({ id: props.node.id, patch: { flowSpeed: undefined } });
+    return;
+  }
+
+  const value = parseFiniteNumber(trimmed);
+  if (value === null) {
+    syncSpeedDraftFromNode();
+    return;
+  }
+  store.patchPipeGeometryStyle({ id: props.node.id, patch: { flowSpeed: value } });
+}
+
+function commitFlowSpeedBindingKey(): void {
+  if (!directionConfigEnabled.value) return;
+  if (speedMode.value !== "value") return;
+  store.patchPipeGeometryStyle({
+    id: props.node.id,
+    patch: { flowSpeedBindingKey: flowSpeedBindingKeyDraft.value },
+  });
+}
+
 function onFlowFocus(field: FlowDraftField): void {
   flowEditingField.value = field;
 }
@@ -147,11 +207,47 @@ function onFlowKeydown(_field: FlowDraftField, event: KeyboardEvent): void {
   }
 }
 
+function onSpeedFocus(field: SpeedDraftField): void {
+  speedEditingField.value = field;
+}
+
+function onSpeedInput(field: SpeedDraftField, raw: string): void {
+  if (field === "speed") flowSpeedDraft.value = raw;
+  if (field === "speedBindingKey") flowSpeedBindingKeyDraft.value = raw;
+}
+
+function onSpeedBlur(field: SpeedDraftField): void {
+  speedEditingField.value = null;
+  if (!directionConfigEnabled.value) {
+    syncSpeedDraftFromNode();
+    return;
+  }
+
+  if (field === "speed") commitFlowSpeed();
+  if (field === "speedBindingKey") commitFlowSpeedBindingKey();
+}
+
+function onSpeedKeydown(_field: SpeedDraftField, event: KeyboardEvent): void {
+  if (event.key === "Enter") {
+    if (event.cancelable) event.preventDefault();
+    const target = event.target;
+    if (target instanceof HTMLInputElement) target.blur();
+    return;
+  }
+
+  if (event.key === "Escape") {
+    if (event.cancelable) event.preventDefault();
+    syncSpeedDraftFromNode();
+  }
+}
+
 watch(
   () => props.node.id,
   () => {
     flowEditingField.value = null;
+    speedEditingField.value = null;
     syncFlowDraftFromNode();
+    syncSpeedDraftFromNode();
   },
   { immediate: true },
 );
@@ -159,8 +255,9 @@ watch(
 watch(
   () => props.node,
   () => {
-    if (flowEditingField.value !== null) return;
+    if (flowEditingField.value !== null || speedEditingField.value !== null) return;
     syncFlowDraftFromNode();
+    syncSpeedDraftFromNode();
   },
 );
 
@@ -169,7 +266,9 @@ watch(
   (editable) => {
     if (editable) return;
     flowEditingField.value = null;
+    speedEditingField.value = null;
     syncFlowDraftFromNode();
+    syncSpeedDraftFromNode();
   },
 );
 
@@ -352,6 +451,66 @@ function patchFlowEnabled(event: Event): void {
         @blur="onFlowBlur('reverseValues')"
         @keydown="onFlowKeydown('reverseValues', $event)"
       />
+    </label>
+  </div>
+
+  <div class="mt-2 rounded border p-2" :class="!directionConfigEnabled ? 'opacity-60' : ''">
+    <div class="text-slate-600">速度映射</div>
+
+    <div v-if="!flowEnabled" class="mt-1 text-[11px] text-slate-500">先开启流向动画</div>
+    <div v-else class="mt-1 text-[11px] text-slate-500">
+      单位 px/s；speed&lt;=0 视为 stop；value 模式：clamp(0..max)，全局 clamp 0..2000
+    </div>
+
+    <label class="mt-2 block">
+      <div class="text-slate-600">speedMode</div>
+      <select
+        class="mt-1 w-full rounded border px-2 py-1"
+        :disabled="!directionConfigEnabled"
+        :value="speedMode"
+        @change="patchFlowSpeedMode"
+      >
+        <option value="fixed">fixed</option>
+        <option value="value">value</option>
+      </select>
+    </label>
+
+    <label class="mt-2 block">
+      <div class="text-slate-600">
+        {{ speedMode === "value" ? "max speed (px/s)" : "speed (px/s)" }}
+      </div>
+      <input
+        class="mt-1 w-full rounded border px-2 py-1"
+        type="number"
+        min="0"
+        max="2000"
+        step="1"
+        :disabled="!directionConfigEnabled"
+        :value="flowSpeedDraft"
+        @focus="onSpeedFocus('speed')"
+        @input="onSpeedInput('speed', ($event.target as HTMLInputElement).value)"
+        @blur="onSpeedBlur('speed')"
+        @keydown="onSpeedKeydown('speed', $event)"
+      />
+      <div class="mt-1 text-[11px] text-slate-500">留空：默认 120；0：stop</div>
+    </label>
+
+    <label class="mt-2 block">
+      <div class="text-slate-600">speed bindingKey</div>
+      <input
+        class="mt-1 w-full rounded border px-2 py-1"
+        type="text"
+        placeholder="如 CHILLER_01:flow_rate_speed"
+        :disabled="!directionConfigEnabled || speedMode !== 'value'"
+        :value="flowSpeedBindingKeyDraft"
+        @focus="onSpeedFocus('speedBindingKey')"
+        @input="onSpeedInput('speedBindingKey', ($event.target as HTMLInputElement).value)"
+        @blur="onSpeedBlur('speedBindingKey')"
+        @keydown="onSpeedKeydown('speedBindingKey', $event)"
+      />
+      <div v-if="speedMode !== 'value'" class="mt-1 text-[11px] text-slate-500">
+        仅 value 模式需要
+      </div>
     </label>
   </div>
 </template>

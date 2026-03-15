@@ -22,6 +22,13 @@ export interface PipePoint {
 
 export type PipeFlowControlValue = string | number | boolean;
 
+export const PipeFlowSpeedMode = {
+  FIXED: "fixed",
+  VALUE: "value",
+} as const;
+
+export type PipeFlowSpeedMode = (typeof PipeFlowSpeedMode)[keyof typeof PipeFlowSpeedMode];
+
 export interface PipeGeometryData {
   kind: "pipe_path";
   points: PipePoint[];
@@ -33,6 +40,9 @@ export interface PipeGeometryData {
   flowBindingKey?: string;
   flowActiveValues?: PipeFlowControlValue[];
   flowReverseValues?: PipeFlowControlValue[];
+  flowSpeedMode?: PipeFlowSpeedMode;
+  flowSpeed?: number;
+  flowSpeedBindingKey?: string;
 }
 
 export const CanvasSizeMode = {

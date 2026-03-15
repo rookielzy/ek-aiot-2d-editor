@@ -74,11 +74,20 @@
 - `flowBindingKey?: string`：方向控制绑定 key（格式：`deviceId:propertyId`）
 - `flowActiveValues?: Array<string | number | boolean>`：命中则 **forward**
 - `flowReverseValues?: Array<string | number | boolean>`：命中则 **reverse**（与 active 重叠时 reverse 优先）
+- `flowSpeedMode?: "fixed" | "value"`：速度映射模式（缺省视为 fixed）
+- `flowSpeed?: number`：速度配置（单位 px/s）
+  - fixed：表示固定速度
+  - value：表示最大速度（max）
+- `flowSpeedBindingKey?: string`：速度控制绑定 key（格式：`deviceId:propertyId`；仅 `flowSpeedMode="value"` 生效）
 
 说明：
 
 - `display` 下：若开启 `flowEnabled`，overlay 可见；未配置 `flowBindingKey` 时默认 forward（兼容旧文档）
 - 匹配规则：严格相等（`string/number/boolean` 不互转）；缺失/`null`/未命中 → stop（overlay 可见但不动）
+- 速度单位：px/s；全局 clamp `0..2000`
+  - 若 `flowSpeed` 缺失：默认 `120`
+  - `flowSpeedMode="value"`：读取 `bindingValues[flowSpeedBindingKey]`（需为 finite number），并 clamp 到 `0..max`
+  - 最终 `speed<=0` 视为 stop（overlay 可见但不动；不进入 moving set；raf 可停）
 
 导入默认值（字段缺失时）：
 
@@ -87,6 +96,7 @@
 - `arrowStart -> false`
 - `arrowEnd -> false`
 - `flowEnabled -> false`
+- `flowSpeedMode -> fixed`
 
 ### `businessData`（业务绑定）
 

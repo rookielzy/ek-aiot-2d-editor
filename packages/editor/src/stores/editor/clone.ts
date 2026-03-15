@@ -101,6 +101,9 @@ export function cloneNodeInstance(node: NodeInstance): NodeInstance {
             flowReverseValues: geometry.flowReverseValues
               ? [...geometry.flowReverseValues]
               : undefined,
+            flowSpeedMode: geometry.flowSpeedMode,
+            flowSpeed: geometry.flowSpeed,
+            flowSpeedBindingKey: geometry.flowSpeedBindingKey,
           }
         : undefined,
     businessData: {
