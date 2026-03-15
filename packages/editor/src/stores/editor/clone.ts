@@ -93,6 +93,7 @@ export function cloneNodeInstance(node: NodeInstance): NodeInstance {
             dashed: geometry.dashed,
             arrowStart: geometry.arrowStart,
             arrowEnd: geometry.arrowEnd,
+            flowEnabled: geometry.flowEnabled,
           }
         : undefined,
     businessData: {

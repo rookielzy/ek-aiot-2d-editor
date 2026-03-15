@@ -328,6 +328,11 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
     const arrowEnd =
       arrowEndValue === undefined ? false : requireBoolean(arrowEndValue, arrowEndPath);
 
+    const flowEnabledPath = pathKey(geometryDataPath, "flowEnabled");
+    const flowEnabledValue = getField(geometryObj, "flowEnabled");
+    const flowEnabled =
+      flowEnabledValue === undefined ? false : requireBoolean(flowEnabledValue, flowEnabledPath);
+
     geometryData = {
       kind: "pipe_path",
       points,
@@ -335,6 +340,7 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
       dashed,
       arrowStart,
       arrowEnd,
+      flowEnabled,
     };
   } else if (type === "pipe_path") {
     missingField(geometryDataPath);

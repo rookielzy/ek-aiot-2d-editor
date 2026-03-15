@@ -27,6 +27,7 @@ export interface PipeGeometryData {
   dashed: boolean;
   arrowStart: boolean;
   arrowEnd: boolean;
+  flowEnabled?: boolean;
 }
 
 export const CanvasSizeMode = {

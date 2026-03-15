@@ -26,6 +26,9 @@ export function createNodeRenderer(params: {
   defaultPolygonSides: number;
   defaultTextFontSize: number;
   defaultTextFill: string;
+  pipeFlowOverlayDash: number[];
+  pipeFlowOverlayColor: string;
+  pipeFlowOverlayOpacity: number;
 }): NodeRendererHandle {
   function getTextContentFromNode(node: NodeInstance): string {
     const fallback = isSingleLineTextType(node.type) ? "单行文本" : "多行文本\n双击编辑";
@@ -157,9 +160,25 @@ export function createNodeRenderer(params: {
         hitStrokeWidth: Math.max(16, strokeWidth),
       });
 
+      const flowOverlay = new Konva.Line({
+        x: 0,
+        y: 0,
+        points,
+        stroke: params.pipeFlowOverlayColor,
+        strokeWidth: Math.max(2, strokeWidth - 2),
+        dash: params.pipeFlowOverlayDash,
+        dashOffset: 0,
+        lineJoin: rounded ? "round" : "miter",
+        lineCap: rounded ? "round" : "butt",
+        visible: false,
+        listening: false,
+        opacity: params.pipeFlowOverlayOpacity,
+      });
+
       group.add(line);
+      group.add(flowOverlay);
       group.add(selectionOutline);
-      return { group, primaryShape: line, selectionOutline, bindingTextRefs };
+      return { group, primaryShape: line, selectionOutline, bindingTextRefs, flowOverlay };
     }
     if (renderType === "image" || renderType === "svg") {
       const placeholder = new Konva.Rect({

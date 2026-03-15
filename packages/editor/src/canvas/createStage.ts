@@ -98,6 +98,15 @@ const DEFAULT_TEXT_FONT_SIZE = 22;
 const DEFAULT_TEXT_FILL = "#0f172a";
 const MIN_TEXT_BOX_SIZE = 24;
 const DEFAULT_SNAPPING_THRESHOLD_PX = 6;
+const PIPE_FLOW_OVERLAY_DASH = [14, 10];
+const PIPE_FLOW_OVERLAY_COLOR = "#22c55e";
+const PIPE_FLOW_OVERLAY_OPACITY = 0.9;
+const PIPE_FLOW_SPEED_PX_PER_S = 120;
+const PIPE_FLOW_MAX_DELTA_MS = 50;
+const PIPE_FLOW_OVERLAY_DASH_TOTAL = PIPE_FLOW_OVERLAY_DASH.reduce(
+  (sum, value) => sum + value,
+  0,
+);
 
 const EMPTY_SNAP: SnapResult = { dx: 0, dy: 0, matchX: null, matchY: null };
 
@@ -396,6 +405,9 @@ export function createStage(
 
   const imageCache = createImageCache();
   let stageDestroyed = false;
+  let flowRaf = 0;
+  let flowLastTs = 0;
+  const activeFlowOverlays = new Set<Konva.Line>();
 
   grid.setWorldSize(worldSize);
   grid.setViewTransform({ scale: worldGroup.scaleX(), position: worldGroup.position() });
@@ -543,6 +555,9 @@ export function createStage(
     defaultPolygonSides: DEFAULT_POLYGON_SIDES,
     defaultTextFontSize: DEFAULT_TEXT_FONT_SIZE,
     defaultTextFill: DEFAULT_TEXT_FILL,
+    pipeFlowOverlayDash: PIPE_FLOW_OVERLAY_DASH,
+    pipeFlowOverlayColor: PIPE_FLOW_OVERLAY_COLOR,
+    pipeFlowOverlayOpacity: PIPE_FLOW_OVERLAY_OPACITY,
   });
 
   const textEditOverlay = createTextEditOverlay({
@@ -711,6 +726,17 @@ export function createStage(
     render.primaryShape.pointerLength(arrowSize.pointerLength);
     render.primaryShape.pointerWidth(arrowSize.pointerWidth);
     render.primaryShape.hitStrokeWidth(Math.max(16, strokeWidth));
+
+    const flowOverlay = render.flowOverlay;
+    if (flowOverlay instanceof Konva.Line) {
+      flowOverlay.points(points);
+      flowOverlay.stroke(PIPE_FLOW_OVERLAY_COLOR);
+      flowOverlay.opacity(PIPE_FLOW_OVERLAY_OPACITY);
+      flowOverlay.strokeWidth(Math.max(2, strokeWidth - 2));
+      flowOverlay.dash(PIPE_FLOW_OVERLAY_DASH);
+      flowOverlay.lineJoin(rounded ? "round" : "miter");
+      flowOverlay.lineCap(rounded ? "round" : "butt");
+    }
     return true;
   }
 
@@ -830,6 +856,72 @@ export function createStage(
     refreshBindingTexts();
   }
 
+  function startFlowLoop(): void {
+    if (flowRaf) return;
+    flowLastTs = 0;
+    flowRaf = requestAnimationFrame(tickFlow);
+  }
+
+  function stopFlowLoop(): void {
+    if (flowRaf) cancelAnimationFrame(flowRaf);
+    flowRaf = 0;
+    flowLastTs = 0;
+    activeFlowOverlays.clear();
+  }
+
+  function tickFlow(ts: number): void {
+    flowRaf = 0;
+    if (stageDestroyed) return;
+    if (mode !== EditorMode.DISPLAY) return;
+    if (activeFlowOverlays.size === 0) return;
+
+    const deltaMs = flowLastTs ? Math.min(ts - flowLastTs, PIPE_FLOW_MAX_DELTA_MS) : 16;
+    flowLastTs = ts;
+    const delta = deltaMs / 1000;
+    const offsetStep = PIPE_FLOW_SPEED_PX_PER_S * delta;
+
+    for (const overlay of activeFlowOverlays) {
+      if (PIPE_FLOW_OVERLAY_DASH_TOTAL > 0) {
+        let nextOffset = overlay.dashOffset() - offsetStep;
+        nextOffset %= PIPE_FLOW_OVERLAY_DASH_TOTAL;
+        if (nextOffset < 0) nextOffset += PIPE_FLOW_OVERLAY_DASH_TOTAL;
+        overlay.dashOffset(nextOffset);
+      } else {
+        overlay.dashOffset(overlay.dashOffset() - offsetStep);
+      }
+    }
+
+    worldLayer.batchDraw();
+    if (mode !== EditorMode.DISPLAY) return;
+    if (activeFlowOverlays.size === 0) return;
+    flowRaf = requestAnimationFrame(tickFlow);
+  }
+
+  function syncPipeFlowState(): void {
+    activeFlowOverlays.clear();
+
+    const shouldRun = mode === EditorMode.DISPLAY;
+    for (const [id, render] of nodeIdToRender) {
+      const overlay = render.flowOverlay;
+      if (!(overlay instanceof Konva.Line)) continue;
+
+      const node = nodeIdToNode.get(id);
+      if (!node || node.type !== "pipe_path") {
+        overlay.visible(false);
+        continue;
+      }
+
+      const geometry = node.geometryData;
+      const enabled = geometry?.kind === "pipe_path" && geometry.flowEnabled === true;
+      const active = shouldRun && enabled && node.visual.visible === true;
+      overlay.visible(active);
+      if (active) activeFlowOverlays.add(overlay);
+    }
+
+    if (!shouldRun || activeFlowOverlays.size === 0) stopFlowLoop();
+    else startFlowLoop();
+  }
+
   function reconcileRemovedNodes(nextNodeById: Map<string, NodeInstance>): void {
     const nodeIds = [...nodeIdToNode.keys()];
     for (const nodeId of nodeIds) {
@@ -901,6 +993,7 @@ export function createStage(
       syncPipeVertexHandles();
       reconcileActiveTextEdit();
       refreshBindingTexts();
+      syncPipeFlowState();
       worldLayer.batchDraw();
       return;
     }
@@ -918,6 +1011,7 @@ export function createStage(
     applyTransformerForSelection();
     syncPipeVertexHandles();
     refreshBindingTexts();
+    syncPipeFlowState();
     worldLayer.batchDraw();
   }
 
@@ -2343,6 +2437,7 @@ export function createStage(
     applySelection(mode === EditorMode.DISPLAY ? [] : selectedNodeIds);
     applyTransformerForSelection();
     syncPipeVertexHandles();
+    syncPipeFlowState();
     refreshBindingTexts();
     worldLayer.batchDraw();
     uiLayer.batchDraw();
@@ -2466,6 +2561,7 @@ export function createStage(
     exportPng,
     destroy: () => {
       stageDestroyed = true;
+      stopFlowLoop();
       if (activeStageId === stageId) activeStageId = 0;
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);

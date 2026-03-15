@@ -27,6 +27,7 @@ export interface NodeRenderRef {
   bindingTextRefs: BindingTextRenderRef[];
   imageShape?: Konva.Image;
   placeholderShape?: Konva.Rect;
+  flowOverlay?: Konva.Line;
 }
 
 export interface ActiveTextEdit {

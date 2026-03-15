@@ -25,6 +25,7 @@ const rounded = computed(() => {
 });
 const arrowStart = computed(() => pipeGeometry.value?.arrowStart ?? false);
 const arrowEnd = computed(() => pipeGeometry.value?.arrowEnd ?? false);
+const flowEnabled = computed(() => pipeGeometry.value?.flowEnabled ?? false);
 
 function patchStroke(event: Event): void {
   if (!props.editable) return;
@@ -66,6 +67,13 @@ function patchArrowEnd(event: Event): void {
   if (!pipeGeometry.value) return;
   const arrowEnd = (event.target as HTMLInputElement).checked;
   store.patchPipeGeometryStyle({ id: props.node.id, patch: { arrowEnd } });
+}
+
+function patchFlowEnabled(event: Event): void {
+  if (!props.editable) return;
+  if (!pipeGeometry.value) return;
+  const flowEnabled = (event.target as HTMLInputElement).checked;
+  store.patchPipeGeometryStyle({ id: props.node.id, patch: { flowEnabled } });
 }
 </script>
 
@@ -134,6 +142,16 @@ function patchArrowEnd(event: Event): void {
       :disabled="!editable || !pipeGeometry"
       :checked="arrowEnd"
       @change="patchArrowEnd"
+    />
+  </label>
+
+  <label class="flex items-center justify-between rounded border p-2">
+    <div class="text-slate-600">流向动画</div>
+    <input
+      type="checkbox"
+      :disabled="!editable || !pipeGeometry"
+      :checked="flowEnabled"
+      @change="patchFlowEnabled"
     />
   </label>
 </template>
