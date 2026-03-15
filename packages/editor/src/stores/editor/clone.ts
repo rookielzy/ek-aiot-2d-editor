@@ -94,6 +94,13 @@ export function cloneNodeInstance(node: NodeInstance): NodeInstance {
             arrowStart: geometry.arrowStart,
             arrowEnd: geometry.arrowEnd,
             flowEnabled: geometry.flowEnabled,
+            flowBindingKey: geometry.flowBindingKey,
+            flowActiveValues: geometry.flowActiveValues
+              ? [...geometry.flowActiveValues]
+              : undefined,
+            flowReverseValues: geometry.flowReverseValues
+              ? [...geometry.flowReverseValues]
+              : undefined,
           }
         : undefined,
     businessData: {

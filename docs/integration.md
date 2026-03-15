@@ -84,6 +84,7 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - key：`deviceId:propertyId`
 - 仅 `display` 消费真实值
 - `edit/preview` 仍显示预览文本 `--`
+- 除了驱动测点文本，也可驱动管道方向控制（需 pipe 配置 `flowBindingKey/flowActiveValues/flowReverseValues`）
 - `bindingValues` 属于宿主运行态输入；不进 store，不进 `EditorDocument`
 
 ### 4.5 `storeId`

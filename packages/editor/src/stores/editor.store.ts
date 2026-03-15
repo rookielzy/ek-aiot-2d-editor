@@ -295,7 +295,17 @@ function createEditorStoreDefinition(storeId: string) {
       patchPipeGeometryStyle(params: {
         id: string;
         patch: Partial<
-          Pick<PipeGeometryData, "dashed" | "cornerRadius" | "arrowStart" | "arrowEnd" | "flowEnabled">
+          Pick<
+            PipeGeometryData,
+            | "dashed"
+            | "cornerRadius"
+            | "arrowStart"
+            | "arrowEnd"
+            | "flowEnabled"
+            | "flowBindingKey"
+            | "flowActiveValues"
+            | "flowReverseValues"
+          >
         >;
       }): void {
         const index = this.nodes.findIndex((node) => node.id === params.id);
@@ -309,6 +319,40 @@ function createEditorStoreDefinition(storeId: string) {
 
         const patch = params.patch;
         const nextGeometry: PipeGeometryData = { ...geometry };
+
+        type FlowValueList = NonNullable<PipeGeometryData["flowActiveValues"]>;
+
+        function areFlowValueListsEqual(
+          left: FlowValueList | undefined,
+          right: FlowValueList | undefined,
+        ): boolean {
+          if (!left || left.length === 0) return !right || right.length === 0;
+          if (!right || right.length === 0) return false;
+          if (left.length !== right.length) return false;
+          for (const [index, value] of left.entries()) {
+            if (right[index] !== value) return false;
+          }
+          return true;
+        }
+
+        function normalizeFlowValues(values: FlowValueList): FlowValueList | undefined {
+          const next: Array<string | number | boolean> = [];
+          for (const value of values) {
+            if (typeof value === "number") {
+              if (!Number.isFinite(value)) continue;
+              next.push(value);
+              continue;
+            }
+            if (typeof value === "string") {
+              const trimmed = value.trim();
+              if (trimmed.length === 0) continue;
+              next.push(trimmed);
+              continue;
+            }
+            next.push(value);
+          }
+          return next.length > 0 ? next : undefined;
+        }
 
         let changed = false;
 
@@ -341,6 +385,31 @@ function createEditorStoreDefinition(storeId: string) {
         ) {
           nextGeometry.flowEnabled = patch.flowEnabled;
           changed = true;
+        }
+
+        if (typeof patch.flowBindingKey === "string") {
+          const trimmed = patch.flowBindingKey.trim();
+          const nextFlowBindingKey = trimmed.length > 0 ? trimmed : undefined;
+          if (nextFlowBindingKey !== nextGeometry.flowBindingKey) {
+            nextGeometry.flowBindingKey = nextFlowBindingKey;
+            changed = true;
+          }
+        }
+
+        if (patch.flowActiveValues !== undefined) {
+          const nextFlowActiveValues = normalizeFlowValues(patch.flowActiveValues);
+          if (!areFlowValueListsEqual(nextFlowActiveValues, nextGeometry.flowActiveValues)) {
+            nextGeometry.flowActiveValues = nextFlowActiveValues;
+            changed = true;
+          }
+        }
+
+        if (patch.flowReverseValues !== undefined) {
+          const nextFlowReverseValues = normalizeFlowValues(patch.flowReverseValues);
+          if (!areFlowValueListsEqual(nextFlowReverseValues, nextGeometry.flowReverseValues)) {
+            nextGeometry.flowReverseValues = nextFlowReverseValues;
+            changed = true;
+          }
         }
 
         if (!changed) return;

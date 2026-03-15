@@ -92,6 +92,20 @@
 - 箭头仅表达方向标识：不等于 semantic edge；也不会自动跟随 `display` 下的流向动画状态
 - `preview/display` 下样式面板为只读（不会写入 store）
 
+## 管道方向控制（display + bindingValues）
+
+单选 `pipe_path` 时，右侧面板出现「方向控制」（仅 `edit` 可修改；`preview/display` 只读）：
+
+- `bindingKey`：`deviceId:propertyId`（用于从 `bindingValues` 取值）
+- `forward values`：命中则 forward
+- `reverse values`：命中则 reverse（优先级高于 forward）
+
+运行态语义（仅 `display`）：
+
+- 需先开启「流向动画（flowEnabled）」才会渲染 overlay
+- 未配置 `bindingKey`：默认 forward（兼容旧文档的 2.1.1 行为）
+- 匹配规则：严格相等（`string/number/boolean` 不互转）；缺失/`null`/未命中 → stop（overlay 可见但不动）
+
 ## 节点编辑
 
 仅 `edit` 支持：

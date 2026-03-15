@@ -1,5 +1,11 @@
 import { CanvasSizeMode, EditorSchemaVersion } from "../types/schema";
-import type { CanvasConfig, DataBindingItem, EditorDocument, NodeInstance } from "../types/schema";
+import type {
+  CanvasConfig,
+  DataBindingItem,
+  EditorDocument,
+  NodeInstance,
+  PipeFlowControlValue,
+} from "../types/schema";
 
 type JsonPrimitive = string | number | boolean | null;
 type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
@@ -75,6 +81,25 @@ function requireBoolean(value: JsonValue, path: string): boolean {
 function requireFiniteNumber(value: JsonValue, path: string): number {
   if (typeof value !== "number" || !Number.isFinite(value)) invalidType(path, "number");
   return value;
+}
+
+function requirePipeFlowControlValue(value: JsonValue, path: string): PipeFlowControlValue {
+  if (typeof value === "string") return value;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  invalidType(path, "string|number|boolean");
+}
+
+function parsePipeFlowValueList(
+  obj: JsonObject,
+  key: "flowActiveValues" | "flowReverseValues",
+  path: string,
+): PipeFlowControlValue[] | undefined {
+  const values = getField(obj, key);
+  if (values === undefined) return undefined;
+  const arrayPath = pathKey(path, key);
+  const array = requireArray(values, arrayPath);
+  return array.map((item, index) => requirePipeFlowControlValue(item, pathIndex(arrayPath, index)));
 }
 
 function requireIntInRange(value: JsonValue, path: string, min: number, max: number): number {
@@ -333,6 +358,24 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
     const flowEnabled =
       flowEnabledValue === undefined ? false : requireBoolean(flowEnabledValue, flowEnabledPath);
 
+    const flowBindingKeyPath = pathKey(geometryDataPath, "flowBindingKey");
+    const flowBindingKeyValue = getField(geometryObj, "flowBindingKey");
+    const flowBindingKey =
+      flowBindingKeyValue === undefined
+        ? undefined
+        : requireString(flowBindingKeyValue, flowBindingKeyPath);
+
+    const flowActiveValues = parsePipeFlowValueList(
+      geometryObj,
+      "flowActiveValues",
+      geometryDataPath,
+    );
+    const flowReverseValues = parsePipeFlowValueList(
+      geometryObj,
+      "flowReverseValues",
+      geometryDataPath,
+    );
+
     geometryData = {
       kind: "pipe_path",
       points,
@@ -341,6 +384,9 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
       arrowStart,
       arrowEnd,
       flowEnabled,
+      flowBindingKey,
+      flowActiveValues,
+      flowReverseValues,
     };
   } else if (type === "pipe_path") {
     missingField(geometryDataPath);

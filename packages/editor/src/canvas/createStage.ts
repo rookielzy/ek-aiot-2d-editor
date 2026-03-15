@@ -15,7 +15,7 @@ import {
   type EditorTool as EditorToolValue,
   type SnappingConfig,
 } from "../types/interaction";
-import type { BindingValues } from "../types/runtime";
+import type { BindingRuntimeValue, BindingValues } from "../types/runtime";
 import { isEditableTarget } from "../utils/dom";
 import { isTextNodeType } from "../utils/nodeTypes";
 import {
@@ -103,10 +103,7 @@ const PIPE_FLOW_OVERLAY_COLOR = "#22c55e";
 const PIPE_FLOW_OVERLAY_OPACITY = 0.9;
 const PIPE_FLOW_SPEED_PX_PER_S = 120;
 const PIPE_FLOW_MAX_DELTA_MS = 50;
-const PIPE_FLOW_OVERLAY_DASH_TOTAL = PIPE_FLOW_OVERLAY_DASH.reduce(
-  (sum, value) => sum + value,
-  0,
-);
+const PIPE_FLOW_OVERLAY_DASH_TOTAL = PIPE_FLOW_OVERLAY_DASH.reduce((sum, value) => sum + value, 0);
 
 const EMPTY_SNAP: SnapResult = { dx: 0, dy: 0, matchX: null, matchY: null };
 
@@ -407,7 +404,8 @@ export function createStage(
   let stageDestroyed = false;
   let flowRaf = 0;
   let flowLastTs = 0;
-  const activeFlowOverlays = new Set<Konva.Line>();
+  type FlowDirection = -1 | 1;
+  const movingFlowOverlays = new Map<Konva.Line, FlowDirection>();
 
   grid.setWorldSize(worldSize);
   grid.setViewTransform({ scale: worldGroup.scaleX(), position: worldGroup.position() });
@@ -853,6 +851,7 @@ export function createStage(
 
   function setBindingValues(nextBindingValues: BindingValues): void {
     bindingValues = nextBindingValues;
+    syncPipeFlowState();
     refreshBindingTexts();
   }
 
@@ -866,41 +865,66 @@ export function createStage(
     if (flowRaf) cancelAnimationFrame(flowRaf);
     flowRaf = 0;
     flowLastTs = 0;
-    activeFlowOverlays.clear();
+    movingFlowOverlays.clear();
   }
 
   function tickFlow(ts: number): void {
     flowRaf = 0;
     if (stageDestroyed) return;
     if (mode !== EditorMode.DISPLAY) return;
-    if (activeFlowOverlays.size === 0) return;
+    if (movingFlowOverlays.size === 0) return;
 
     const deltaMs = flowLastTs ? Math.min(ts - flowLastTs, PIPE_FLOW_MAX_DELTA_MS) : 16;
     flowLastTs = ts;
     const delta = deltaMs / 1000;
     const offsetStep = PIPE_FLOW_SPEED_PX_PER_S * delta;
 
-    for (const overlay of activeFlowOverlays) {
+    for (const [overlay, direction] of movingFlowOverlays) {
       if (PIPE_FLOW_OVERLAY_DASH_TOTAL > 0) {
-        let nextOffset = overlay.dashOffset() - offsetStep;
+        let nextOffset = overlay.dashOffset() + direction * offsetStep;
         nextOffset %= PIPE_FLOW_OVERLAY_DASH_TOTAL;
         if (nextOffset < 0) nextOffset += PIPE_FLOW_OVERLAY_DASH_TOTAL;
         overlay.dashOffset(nextOffset);
       } else {
-        overlay.dashOffset(overlay.dashOffset() - offsetStep);
+        overlay.dashOffset(overlay.dashOffset() + direction * offsetStep);
       }
     }
 
     worldLayer.batchDraw();
     if (mode !== EditorMode.DISPLAY) return;
-    if (activeFlowOverlays.size === 0) return;
+    if (movingFlowOverlays.size === 0) return;
     flowRaf = requestAnimationFrame(tickFlow);
   }
 
-  function syncPipeFlowState(): void {
-    activeFlowOverlays.clear();
+  function isValueInList(
+    value: BindingRuntimeValue | undefined,
+    list: Array<string | number | boolean> | undefined,
+  ): boolean {
+    if (!list || list.length === 0) return false;
+    if (value === null || value === undefined) return false;
+    if (typeof value === "number" && !Number.isFinite(value)) return false;
+    if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean")
+      return false;
+    return list.some((item) => item === value);
+  }
 
-    const shouldRun = mode === EditorMode.DISPLAY;
+  function resolvePipeFlowDirection(node: NodeInstance): -1 | 0 | 1 {
+    const geometry = node.geometryData;
+    if (!geometry || geometry.kind !== "pipe_path") return 0;
+
+    const key = typeof geometry.flowBindingKey === "string" ? geometry.flowBindingKey.trim() : "";
+    if (key.length === 0) return -1;
+
+    const value = bindingValues[key];
+    if (isValueInList(value, geometry.flowReverseValues)) return 1;
+    if (isValueInList(value, geometry.flowActiveValues)) return -1;
+    return 0;
+  }
+
+  function syncPipeFlowState(): void {
+    movingFlowOverlays.clear();
+
+    const showOverlay = mode === EditorMode.DISPLAY;
     for (const [id, render] of nodeIdToRender) {
       const overlay = render.flowOverlay;
       if (!(overlay instanceof Konva.Line)) continue;
@@ -913,12 +937,16 @@ export function createStage(
 
       const geometry = node.geometryData;
       const enabled = geometry?.kind === "pipe_path" && geometry.flowEnabled === true;
-      const active = shouldRun && enabled && node.visual.visible === true;
+      const active = showOverlay && enabled && node.visual.visible === true;
       overlay.visible(active);
-      if (active) activeFlowOverlays.add(overlay);
+      if (!active) continue;
+
+      const direction = resolvePipeFlowDirection(node);
+      if (direction === -1 || direction === 1) movingFlowOverlays.set(overlay, direction);
     }
 
-    if (!shouldRun || activeFlowOverlays.size === 0) stopFlowLoop();
+    const shouldRun = mode === EditorMode.DISPLAY && movingFlowOverlays.size > 0;
+    if (!shouldRun) stopFlowLoop();
     else startFlowLoop();
   }
 

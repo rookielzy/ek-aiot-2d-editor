@@ -20,6 +20,8 @@ export interface PipePoint {
   y: number;
 }
 
+export type PipeFlowControlValue = string | number | boolean;
+
 export interface PipeGeometryData {
   kind: "pipe_path";
   points: PipePoint[];
@@ -28,6 +30,9 @@ export interface PipeGeometryData {
   arrowStart: boolean;
   arrowEnd: boolean;
   flowEnabled?: boolean;
+  flowBindingKey?: string;
+  flowActiveValues?: PipeFlowControlValue[];
+  flowReverseValues?: PipeFlowControlValue[];
 }
 
 export const CanvasSizeMode = {

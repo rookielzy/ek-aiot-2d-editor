@@ -70,6 +70,15 @@
 - `dashed: boolean`：是否虚线
 - `arrowStart: boolean`：起点箭头（可与 `arrowEnd` 同时开启）
 - `arrowEnd: boolean`：终点箭头
+- `flowEnabled: boolean`：是否开启流向动画渲染（仅 `display` 生效；`edit/preview` 不播放）
+- `flowBindingKey?: string`：方向控制绑定 key（格式：`deviceId:propertyId`）
+- `flowActiveValues?: Array<string | number | boolean>`：命中则 **forward**
+- `flowReverseValues?: Array<string | number | boolean>`：命中则 **reverse**（与 active 重叠时 reverse 优先）
+
+说明：
+
+- `display` 下：若开启 `flowEnabled`，overlay 可见；未配置 `flowBindingKey` 时默认 forward（兼容旧文档）
+- 匹配规则：严格相等（`string/number/boolean` 不互转）；缺失/`null`/未命中 → stop（overlay 可见但不动）
 
 导入默认值（字段缺失时）：
 
@@ -77,6 +86,7 @@
 - `dashed -> false`
 - `arrowStart -> false`
 - `arrowEnd -> false`
+- `flowEnabled -> false`
 
 ### `businessData`（业务绑定）
 
@@ -221,7 +231,11 @@
         "cornerRadius": 0,
         "dashed": false,
         "arrowStart": true,
-        "arrowEnd": true
+        "arrowEnd": true,
+        "flowEnabled": true,
+        "flowBindingKey": "TOWER_01:flow_state",
+        "flowActiveValues": [1, true, "forward"],
+        "flowReverseValues": [-1, "reverse"]
       },
       "businessData": { "deviceInfo": { "isBound": false }, "dataBindings": [] }
     }
