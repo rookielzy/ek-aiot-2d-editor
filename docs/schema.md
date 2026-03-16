@@ -7,6 +7,7 @@
 
 - 当前：`EditorSchemaVersion = 1`
 - 导入时：`parseEditorDocumentJson()` 会强校验 `schemaVersion`，不匹配则报错
+- v3.0 当前仍保持 `schemaVersion=1`；通过可选字段扩展承载新能力（不做 migration）
 
 ## 顶层文档：`EditorDocument`
 

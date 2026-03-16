@@ -19,7 +19,7 @@
 - 编辑闭环：单条多段管道可完成“创建 → 调整 → 吸附 → 配样式 → 导入导出 → PNG 导出”完整流程
 - 编辑效率：常见工艺连接可直接在编辑器内完成；无需再借助基础图元拼接伪装管线
 - 展示表达：`display` 下流向动画与节点状态规则渲染正确；流向/停滞/反向状态可一眼识别
-- 兼容性：现有 `schemaVersion=1` 文档可导入；新导出文档统一为新 schema 版本
+- 兼容性：现有 `schemaVersion=1` 文档可导入；导出文档保持 `schemaVersion=1`（通过可选字段扩展实现 v3 能力；不做 migration）
 - 嵌入稳定：不破现有 `mode / layout / hotkeys / bindingValues / storeId` 集成方式
 - 性能：中等规模画布（TBD：约 `300` 节点 + `50~100` 管道对象）下，`bindingValues` 更新间隔 ≤ `1s` 时无明显卡顿；最终口径以 playground 现场验证为准
 
@@ -88,7 +88,7 @@
 | 3. 配置与集成（M3/M4） | 3.1 Runtime 规则  | 3.1.1 规则绑定     | `deviceId:propertyId`                    | 管道与节点视觉规则继续复用现有 runtime key 体系     | 不新增第二套宿主输入协议           |
 |                        | 3.2 模式语义      | 3.2.1 模式差异     | edit / preview / display                 | `edit` 配置、`preview` 静态只读、`display` 播放动画 | 保持 `preview != display`          |
 |                        | 3.3 导出          | 3.3.1 PNG 当前帧   | export current frame                     | 导出当前时刻画面                                    | 明确不做 gif/video                 |
-| 4. 基础建设（M4）      | 4.1 Schema 升级   | 4.1.1 文档版本     | `schemaVersion=2`                        | 为管道与 runtime 规则新增配置字段                   | v1 文档需兼容导入                  |
+| 4. 基础建设（M4）      | 4.1 Schema 策略/口径收口 | 4.1.1 文档版本     | `schemaVersion=1`                        | 不升级版本号；以可选字段扩展承载管道与 runtime 规则 | 仍强校验 v1；不做 migration        |
 |                        | 4.2 Docs 对齐     | 4.2.1 文档更新     | schema / interaction / integration / faq | 同步更新 docs，避免实现/文档漂移                    | Must                               |
 
 ## 4. 功能优先级评估（Priority Table）
@@ -109,7 +109,7 @@
 | 节点颜色规则                        | MoSCoW | Must   | M    | runtime style evaluator             | M3     | 让节点状态表达从“文本”升级到“视觉”       |
 | 节点 opacity/visible 规则           | MoSCoW | Should | M    | runtime style evaluator             | M3     | 适合离线/停用等弱化语义                  |
 | blink 告警效果                      | MoSCoW | Could  | M    | animation loop                      | M3     | 有价值，但首版易带来干扰与性能风险       |
-| Schema v2 + 旧文档兼容导入          | MoSCoW | Must   | M    | codec / migration                   | M4     | 不做兼容会切断现有存量 JSON              |
+| Schema v1 扩字段（保持 `schemaVersion=1`） | MoSCoW | Must   | S    | codec 默认值/字段校验               | M4     | 避免 PRD/Docs/实现漂移                  |
 | docs / integration / faq 更新       | MoSCoW | Must   | S    | 产品定案                            | M4     | 避免后续集成方误用                       |
 
 ## 5. 核心数据模型草案（Schema Draft）
@@ -121,8 +121,8 @@
 ### 5.1 版本策略
 
 - 当前：`schemaVersion = 1`
-- 建议：PRDV3.0 升级到 `schemaVersion = 2`
-- 兼容策略：导入时接受 `1 | 2`；若是 `1`，先升级到 v2 内存模型；导出永远输出 v2
+- 本轮：保持 `schemaVersion = 1`（v3.0 能力以可选字段扩展承载；不做 migration）
+- 未来：若要升级到 `schemaVersion = 2`，需另起任务同步 codec/migration/docs（不在本轮范围）
 
 ### 5.2 关键类型草案
 
@@ -252,10 +252,10 @@ interface NodeInstance {
 - `edit / preview` 不误触发 runtime 动画写入或异常交互
 - PNG 导出可导出当前时刻画面，无 selection/guide/vertex handle 污染
 
-### M4（Schema v2 + 文档闭环）
+### M4（Schema 口径收口 + 文档闭环）
 
-- 现有 `schemaVersion=1` 文档可导入成功
-- 新导出统一为新 schema 版本
+- 现有 `schemaVersion=1` 文档可导入成功（缺失新字段时按默认值补齐）
+- 导出文档保持 `schemaVersion=1`（字段集与 `docs/schema.md` 对齐）
 - `docs/README.md`、`docs/schema.md`、`docs/interactions.md`、`docs/integration.md`、`docs/faq.md` 更新完成
 - FAQ 明确说明：pipe 非 semantic edge、preview 默认静态、PNG 只导出当前帧
 
