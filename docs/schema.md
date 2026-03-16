@@ -83,6 +83,7 @@
 说明：
 
 - `display` 下：若开启 `flowEnabled`，overlay 可见；未配置 `flowBindingKey` 时默认 forward（兼容旧文档）
+- `flowBindingKey/flowSpeedBindingKey` 直接作为 `bindingValues` 的 key 使用（仅 trim；不做结构化校验；不使用 pipe 自身 `deviceInfo` 拼 key）
 - 匹配规则：严格相等（`string/number/boolean` 不互转）；缺失/`null`/未命中 → stop（overlay 可见但不动）
 - 速度单位：px/s；全局 clamp `0..2000`
   - 若 `flowSpeed` 缺失：默认 `120`
@@ -112,6 +113,7 @@
 - `id: string`：规则 id
 - `propertyId: string`：测点标识（会 trim）
   - 为空串时等价于“未配置”，不会命中任何 `bindingValues`
+  - 绑定 key：`deviceId` 来自节点设备绑定；若节点未绑定设备（缺少 `deviceId`），则无法生成 `bindingKey`，规则不会命中任何 `bindingValues`
 - `target: "fill" | "stroke" | "opacity" | "visible" | "blink"`：影响目标
 - `mode: "boolean" | "enum" | "threshold"`：匹配模式
 - `cases: Array<{ when, value }>`：匹配列表（按数组顺序，**首命中即返回**）

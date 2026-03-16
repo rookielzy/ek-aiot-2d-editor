@@ -106,6 +106,8 @@
 - 未配置 `bindingKey`：默认 forward（兼容旧文档的 2.1.1 行为）
 - 匹配规则：严格相等（`string/number/boolean` 不互转）；缺失/`null`/未命中 → stop（overlay 可见但不动）
 
+> 说明：pipe 使用手填的 `bindingKey` 直接查询 `bindingValues`；不依赖设备绑定。
+
 ## 管道速度映射（display + bindingValues）
 
 单选 `pipe_path` 时，右侧面板出现「速度映射」（仅 `edit` 可修改；`preview/display` 只读）：
@@ -248,6 +250,8 @@
 - 前置条件：需先完成“设备绑定”（否则禁用）
 - 目标：按规则让节点闪烁（仅 `display` 生效；不写 store）
 - key：`deviceId:propertyId`
+  - `deviceId` 来自节点设备绑定
+  - `propertyId` 来自规则配置
 
 编辑态交互（仅 `edit` 可修改；`preview/display` 只读）：
 

@@ -116,6 +116,7 @@
 
 > 本节是 PRD 级别的数据结构草案；最终以实现期 `schema.ts` / codec 为准。  
 > 定案方向：继续保持 top-level `nodes[]`，但扩展 node 的 geometry/runtime 配置。
+> 注：当前实现（schema v1）中 pipe 的 flow 配置位于 `geometryData.*`，并以 `flowBindingKey/flowSpeedBindingKey` 直接查询 `bindingValues`；本节草案中的 `runtimeStyle.flow` 属于潜在 schema v2 演进方向，非本轮档 A 范围。
 
 ### 5.1 版本策略
 
@@ -263,7 +264,9 @@ interface NodeInstance {
 - v3.0 的管道按 **node-like object** 建模；不引入 top-level `edges[]`
 - v3.0 的动画采用 **状态驱动动画**；不做 timeline / keyframe 编辑器
 - `preview` 保持静态只读预览；runtime 动画默认只在 `display` 播放
-- 宿主 runtime 输入继续只用 `bindingValues`；key 规则延续 `deviceId:propertyId`
+- 规则绑定（3.1.1）：宿主仅提供 `bindingValues`；key 统一 `deviceId:propertyId`
+  - 节点：`deviceId` 来自设备绑定；规则仅存 `propertyId`，运行态用两者拼 key
+  - 管道：方向/速度绑定使用 `flowBindingKey/flowSpeedBindingKey`（手填完整 key；仅 trim；不做结构化校验）
 - PNG 导出当前帧；不做 gif/video
 
 ## 9. Open Questions / Assumptions / Out of Scope

@@ -84,6 +84,9 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - key：`deviceId:propertyId`
 - 仅 `display` 消费真实值
 - `edit/preview` 仍显示预览文本 `--`
+- 规则绑定（3.1.1）：全局只使用 `bindingValues`；key 统一 `deviceId:propertyId`
+  - 节点（测点文本 / 颜色规则 / 弱化规则 / blink）：`deviceId` 来自设备绑定；规则仅配置 `propertyId`
+  - 管道（流向/速度）：`flowBindingKey/flowSpeedBindingKey` 直接查询 `bindingValues`（手填完整 key；仅 trim；不做结构化校验）
 - 除了驱动测点文本，也可驱动管道方向控制（需 pipe 配置 `flowBindingKey/flowActiveValues/flowReverseValues`）
 - 也可驱动管道速度映射（需 pipe 配置 `flowSpeedMode/flowSpeed/flowSpeedBindingKey`；value 模式要求 value 为 finite number；单位 px/s）
 - 也可驱动节点颜色规则（需 node 配置 `runtimeStyle.visualRules`；仅 `display` 生效；key 同样是 `deviceId:propertyId`）
