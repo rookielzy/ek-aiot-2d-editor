@@ -91,3 +91,4 @@ pnpm approve-builds
 
 - blink 通过 opacity 闪烁：`finalOpacity = baseOpacity * (phaseOn ? 1 : dimFactor)`（固定周期 800ms）
 - PNG 导出是“当前帧”：可能导出到明/暗相位（正常）
+- PNG 导出不包含 selection/guide/transformer/vertex handles（预期行为）

@@ -61,6 +61,11 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - `preview`：只读预览；不写 store；保留 pan/zoom/export PNG
 - `display`：运行态只读；默认 `canvas-only`；不显示 selection UI；保留 pan/zoom/export PNG
 
+补充口径：
+
+- `preview`：静态只读；不消费 `bindingValues` 的真实值；不播放 runtime 动画
+- `display`：运行态只读；消费 `bindingValues`；播放 runtime 动画（如管道流向、节点 blink）
+
 ### 4.2 `layout`
 
 - `full`：顶部工具栏 + 左物料 + 中央画布 + 右侧面板
@@ -84,6 +89,7 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - key：`deviceId:propertyId`
 - 仅 `display` 消费真实值
 - `edit/preview` 仍显示预览文本 `--`
+- PNG 导出：导出当前帧（当前时刻画面）；不包含 selection/guide/transformer/vertex handles；不做 gif/video
 - 规则绑定（3.1.1）：全局只使用 `bindingValues`；key 统一 `deviceId:propertyId`
   - 节点（测点文本 / 颜色规则 / 弱化规则 / blink）：`deviceId` 来自设备绑定；规则仅配置 `propertyId`
   - 管道（流向/速度）：`flowBindingKey/flowSpeedBindingKey` 直接查询 `bindingValues`（手填完整 key；仅 trim；不做结构化校验）

@@ -21,6 +21,7 @@
 - `display` 默认 `canvas-only`
 - `display` 不显示 selection UI
 - `bindingValues` 仅 `display` 消费真实值；`edit/preview` 仍显示预览文本 `--`
+- PNG 导出为“当前帧”（当前时刻画面）；不包含 selection/guide/transformer/vertex handles；不做 gif/video
 
 ## 画布
 
