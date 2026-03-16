@@ -34,6 +34,8 @@ export type HexColor = string;
 export const RuntimeVisualRuleTarget = {
   FILL: "fill",
   STROKE: "stroke",
+  OPACITY: "opacity",
+  VISIBLE: "visible",
 } as const;
 
 export type RuntimeVisualRuleTarget =
@@ -48,27 +50,93 @@ export const RuntimeVisualRuleMode = {
 export type RuntimeVisualRuleMode =
   (typeof RuntimeVisualRuleMode)[keyof typeof RuntimeVisualRuleMode];
 
+type RuntimeEnumWhen = PipeFlowControlValue;
+type RuntimeThresholdWhen = { min?: number; max?: number };
+
 export type RuntimeVisualRule =
   | {
       id: string;
       propertyId: string;
-      target: RuntimeVisualRuleTarget;
+      target: "fill";
       mode: "boolean";
       cases: Array<{ when: boolean; value: HexColor }>;
     }
   | {
       id: string;
       propertyId: string;
-      target: RuntimeVisualRuleTarget;
+      target: "fill";
       mode: "enum";
-      cases: Array<{ when: PipeFlowControlValue; value: HexColor }>;
+      cases: Array<{ when: RuntimeEnumWhen; value: HexColor }>;
     }
   | {
       id: string;
       propertyId: string;
-      target: RuntimeVisualRuleTarget;
+      target: "fill";
       mode: "threshold";
-      cases: Array<{ when: { min?: number; max?: number }; value: HexColor }>;
+      cases: Array<{ when: RuntimeThresholdWhen; value: HexColor }>;
+    }
+  | {
+      id: string;
+      propertyId: string;
+      target: "stroke";
+      mode: "boolean";
+      cases: Array<{ when: boolean; value: HexColor }>;
+    }
+  | {
+      id: string;
+      propertyId: string;
+      target: "stroke";
+      mode: "enum";
+      cases: Array<{ when: RuntimeEnumWhen; value: HexColor }>;
+    }
+  | {
+      id: string;
+      propertyId: string;
+      target: "stroke";
+      mode: "threshold";
+      cases: Array<{ when: RuntimeThresholdWhen; value: HexColor }>;
+    }
+  | {
+      id: string;
+      propertyId: string;
+      target: "opacity";
+      mode: "boolean";
+      cases: Array<{ when: boolean; value: number }>;
+    }
+  | {
+      id: string;
+      propertyId: string;
+      target: "opacity";
+      mode: "enum";
+      cases: Array<{ when: RuntimeEnumWhen; value: number }>;
+    }
+  | {
+      id: string;
+      propertyId: string;
+      target: "opacity";
+      mode: "threshold";
+      cases: Array<{ when: RuntimeThresholdWhen; value: number }>;
+    }
+  | {
+      id: string;
+      propertyId: string;
+      target: "visible";
+      mode: "boolean";
+      cases: Array<{ when: boolean; value: boolean }>;
+    }
+  | {
+      id: string;
+      propertyId: string;
+      target: "visible";
+      mode: "enum";
+      cases: Array<{ when: RuntimeEnumWhen; value: boolean }>;
+    }
+  | {
+      id: string;
+      propertyId: string;
+      target: "visible";
+      mode: "threshold";
+      cases: Array<{ when: RuntimeThresholdWhen; value: boolean }>;
     };
 
 export interface NodeRuntimeStyle {

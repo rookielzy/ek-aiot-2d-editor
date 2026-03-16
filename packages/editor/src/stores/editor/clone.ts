@@ -67,11 +67,110 @@ function cloneDeviceInfo(
 function cloneRuntimeVisualRule(rule: RuntimeVisualRule): RuntimeVisualRule {
   const raw = toRaw(rule);
 
+  if (raw.target === "fill") {
+    if (raw.mode === "boolean") {
+      return {
+        id: raw.id,
+        propertyId: raw.propertyId,
+        target: "fill",
+        mode: "boolean",
+        cases: toRaw(raw.cases).map((item) => ({ when: item.when, value: item.value })),
+      };
+    }
+
+    if (raw.mode === "enum") {
+      return {
+        id: raw.id,
+        propertyId: raw.propertyId,
+        target: "fill",
+        mode: "enum",
+        cases: toRaw(raw.cases).map((item) => ({ when: item.when, value: item.value })),
+      };
+    }
+
+    return {
+      id: raw.id,
+      propertyId: raw.propertyId,
+      target: "fill",
+      mode: "threshold",
+      cases: toRaw(raw.cases).map((item) => ({
+        when: { min: item.when.min, max: item.when.max },
+        value: item.value,
+      })),
+    };
+  }
+
+  if (raw.target === "stroke") {
+    if (raw.mode === "boolean") {
+      return {
+        id: raw.id,
+        propertyId: raw.propertyId,
+        target: "stroke",
+        mode: "boolean",
+        cases: toRaw(raw.cases).map((item) => ({ when: item.when, value: item.value })),
+      };
+    }
+
+    if (raw.mode === "enum") {
+      return {
+        id: raw.id,
+        propertyId: raw.propertyId,
+        target: "stroke",
+        mode: "enum",
+        cases: toRaw(raw.cases).map((item) => ({ when: item.when, value: item.value })),
+      };
+    }
+
+    return {
+      id: raw.id,
+      propertyId: raw.propertyId,
+      target: "stroke",
+      mode: "threshold",
+      cases: toRaw(raw.cases).map((item) => ({
+        when: { min: item.when.min, max: item.when.max },
+        value: item.value,
+      })),
+    };
+  }
+
+  if (raw.target === "opacity") {
+    if (raw.mode === "boolean") {
+      return {
+        id: raw.id,
+        propertyId: raw.propertyId,
+        target: "opacity",
+        mode: "boolean",
+        cases: toRaw(raw.cases).map((item) => ({ when: item.when, value: item.value })),
+      };
+    }
+
+    if (raw.mode === "enum") {
+      return {
+        id: raw.id,
+        propertyId: raw.propertyId,
+        target: "opacity",
+        mode: "enum",
+        cases: toRaw(raw.cases).map((item) => ({ when: item.when, value: item.value })),
+      };
+    }
+
+    return {
+      id: raw.id,
+      propertyId: raw.propertyId,
+      target: "opacity",
+      mode: "threshold",
+      cases: toRaw(raw.cases).map((item) => ({
+        when: { min: item.when.min, max: item.when.max },
+        value: item.value,
+      })),
+    };
+  }
+
   if (raw.mode === "boolean") {
     return {
       id: raw.id,
       propertyId: raw.propertyId,
-      target: raw.target,
+      target: "visible",
       mode: "boolean",
       cases: toRaw(raw.cases).map((item) => ({ when: item.when, value: item.value })),
     };
@@ -81,7 +180,7 @@ function cloneRuntimeVisualRule(rule: RuntimeVisualRule): RuntimeVisualRule {
     return {
       id: raw.id,
       propertyId: raw.propertyId,
-      target: raw.target,
+      target: "visible",
       mode: "enum",
       cases: toRaw(raw.cases).map((item) => ({ when: item.when, value: item.value })),
     };
@@ -90,7 +189,7 @@ function cloneRuntimeVisualRule(rule: RuntimeVisualRule): RuntimeVisualRule {
   return {
     id: raw.id,
     propertyId: raw.propertyId,
-    target: raw.target,
+    target: "visible",
     mode: "threshold",
     cases: toRaw(raw.cases).map((item) => ({
       when: { min: item.when.min, max: item.when.max },

@@ -103,22 +103,24 @@
 用于描述“运行态视觉（M3）”的配置项（规则本身会进 JSON），但**运行态值不进入文档**：
 
 - 运行态值由宿主通过 `bindingValues` 注入（见 `docs/integration.md#4.4 bindingValues`）
-- 规则仅在 `mode="display"` 时生效；离开 `display` 会回退到静态 `visual.fill/stroke`
+- 规则仅在 `mode="display"` 时生效；离开 `display` 会回退到静态 `visual.fill/stroke/opacity/visible`
 
-#### `runtimeStyle.visualRules?: RuntimeVisualRule[]`（2.2.1 颜色映射：fill / stroke）
+#### `runtimeStyle.visualRules?: RuntimeVisualRule[]`（2.2.1/2.2.2：fill/stroke/opacity/visible）
 
 字段：
 
 - `id: string`：规则 id
 - `propertyId: string`：测点标识（会 trim）
   - 为空串时等价于“未配置”，不会命中任何 `bindingValues`
-- `target: "fill" | "stroke"`：影响目标
+- `target: "fill" | "stroke" | "opacity" | "visible"`：影响目标
 - `mode: "boolean" | "enum" | "threshold"`：匹配模式
 - `cases: Array<{ when, value }>`：匹配列表（按数组顺序，**首命中即返回**）
 
 约束：
 
-- 颜色格式：`value` 只允许 `#RRGGBB`
+- `target="fill|stroke"`：`value` 只允许 `#RRGGBB`
+- `target="opacity"`：`value` 为 `0..1` number（导入 JSON 时超界会报错）
+- `target="visible"`：`value` 为 boolean
 - 匹配顺序：同一 target 若存在多条 rule，按 `visualRules` 数组顺序依次尝试，首命中返回
 - 非法值策略：缺失/`null`/`undefined`/`NaN`/非预期类型时不命中，回退静态样式
 
@@ -141,6 +143,11 @@
 
 - fill：以“背景高亮（半透明）”呈现
 - stroke：以“状态描边（矩形边框）”呈现
+
+补充（弱化规则）：
+
+- opacity：命中时覆盖节点 `visual.opacity`（作用于整个节点 group）
+- visible：命中时覆盖节点 `visual.visible`（可在 display 显示“静态隐藏”的节点）
 
 ### `businessData`（业务绑定）
 

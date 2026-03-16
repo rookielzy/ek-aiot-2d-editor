@@ -67,3 +67,15 @@ pnpm approve-builds
 - `packages/editor/src/canvas/CanvasHost.vue`（deep watch → `setNodes`）
 - `packages/editor/src/canvas/createStage.ts`（增量 reconcile + 必要时 `textEditOverlay.finish(...)`）
 - `packages/editor/src/canvas/stage/exportPng.ts`（导出时 finish + 延迟回灌 patch）
+
+## 6) `display` 下节点变透明 / 被隐藏（或静态隐藏但又显示出来）
+
+原因：
+
+- 节点配置了运行态弱化规则：`runtimeStyle.visualRules`（target=`opacity/visible`）
+- `mode="display"` 下会消费宿主传入的 `bindingValues` 并应用规则（不写 store）
+
+说明：
+
+- `edit/preview` 不会应用运行态规则，会回退到静态 `visual.opacity/visible`
+- 弱化规则为 override 语义：命中即可覆盖静态值；因此也可能在 display 显示“静态隐藏”的节点

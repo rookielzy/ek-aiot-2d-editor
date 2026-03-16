@@ -757,13 +757,16 @@ function createEditorStoreDefinition(storeId: string) {
         const existing = existingRules.find((rule) => rule.target === params.target) ?? null;
         if (existing) return existing.id;
 
-        const nextRule: RuntimeVisualRule = {
-          id: crypto.randomUUID(),
-          propertyId: "",
-          target: params.target,
-          mode: "enum",
-          cases: [],
-        };
+        const id = crypto.randomUUID();
+        const target = params.target;
+
+        let nextRule: RuntimeVisualRule;
+        if (target === "fill") nextRule = { id, propertyId: "", target, mode: "enum", cases: [] };
+        else if (target === "stroke")
+          nextRule = { id, propertyId: "", target, mode: "enum", cases: [] };
+        else if (target === "opacity")
+          nextRule = { id, propertyId: "", target, mode: "enum", cases: [] };
+        else nextRule = { id, propertyId: "", target: "visible", mode: "enum", cases: [] };
 
         this.captureHistoryCheckpoint({ mergeKey: null });
         const nextRules = [...existingRules, nextRule];

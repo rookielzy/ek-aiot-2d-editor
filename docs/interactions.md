@@ -213,6 +213,34 @@
   - fill：背景高亮（半透明）
   - stroke：状态描边（矩形边框）
 
+### 节点弱化规则（2.2.2：opacity/visible；display + bindingValues）
+
+单选非管道节点时，右侧面板出现「弱化规则（display）」：
+
+- 前置条件：需先完成“设备绑定”（否则禁用）
+- 目标：按规则覆盖节点 `opacity / visible`（仅 `display` 生效；不写 store）
+- key：`deviceId:propertyId`
+  - `deviceId` 来自节点设备绑定
+  - `propertyId` 来自规则配置
+
+编辑态交互（仅 `edit` 可修改；`preview/display` 只读）：
+
+- opacity/visible：开关启用（同一节点同一 target 仅一条 rule）
+- mode：`boolean | enum | threshold`
+- cases：按数组顺序匹配；**首命中即返回**
+- 输入提交：`blur` / `Enter`；回滚：`ESC`
+
+运行态语义（仅 `display`）：
+
+- 未命中：回退静态 `node.visual.opacity/visible`
+- opacity：
+  - `value`：`0..1` number（override：命中即覆盖静态 opacity）
+  - 作用域：整个节点 group（含测点文本、状态高亮/描边等）
+- visible：
+  - `value`：boolean（override：命中即覆盖静态 visible）
+  - 可在 display 显示“静态隐藏”的节点
+- boolean/enum/threshold 的 runtime value 类型要求与颜色规则一致（非法值不命中）
+
 ## 顶栏功能
 
 `edit`：

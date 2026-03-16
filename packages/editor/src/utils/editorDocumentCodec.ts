@@ -108,10 +108,13 @@ function requireHexColor(value: JsonValue, path: string): string {
   invalidValue(path, '"#RRGGBB"');
 }
 
-function requireRuntimeVisualRuleTarget(value: JsonValue, path: string): "fill" | "stroke" {
+function requireRuntimeVisualRuleTarget(
+  value: JsonValue,
+  path: string,
+): RuntimeVisualRule["target"] {
   const raw = requireString(value, path);
-  if (raw === "fill" || raw === "stroke") return raw;
-  invalidValue(path, '"fill"|"stroke"');
+  if (raw === "fill" || raw === "stroke" || raw === "opacity" || raw === "visible") return raw;
+  invalidValue(path, '"fill"|"stroke"|"opacity"|"visible"');
 }
 
 function requireRuntimeVisualRuleMode(
@@ -141,6 +144,133 @@ function parseRuntimeVisualRule(value: JsonValue, path: string): RuntimeVisualRu
   const target = requireRuntimeVisualRuleTarget(requireField(obj, "target", path), targetPath);
   const mode = requireRuntimeVisualRuleMode(requireField(obj, "mode", path), modePath);
   const casesArray = requireArray(requireField(obj, "cases", path), casesPath);
+
+  if (target === "opacity") {
+    if (mode === "boolean") {
+      const cases = casesArray.map((item, index) => {
+        const casePath = pathIndex(casesPath, index);
+        const caseObj = requireObject(item, casePath);
+        return {
+          when: requireBoolean(requireField(caseObj, "when", casePath), pathKey(casePath, "when")),
+          value: requireNumberInRange(
+            requireField(caseObj, "value", casePath),
+            pathKey(casePath, "value"),
+            0,
+            1,
+          ),
+        };
+      });
+      return { id, propertyId, target, mode: "boolean", cases };
+    }
+
+    if (mode === "enum") {
+      const cases = casesArray.map((item, index) => {
+        const casePath = pathIndex(casesPath, index);
+        const caseObj = requireObject(item, casePath);
+        return {
+          when: requirePipeFlowControlValue(
+            requireField(caseObj, "when", casePath),
+            pathKey(casePath, "when"),
+          ),
+          value: requireNumberInRange(
+            requireField(caseObj, "value", casePath),
+            pathKey(casePath, "value"),
+            0,
+            1,
+          ),
+        };
+      });
+      return { id, propertyId, target, mode: "enum", cases };
+    }
+
+    const cases = casesArray.map((item, index) => {
+      const casePath = pathIndex(casesPath, index);
+      const caseObj = requireObject(item, casePath);
+      const whenObj = requireObject(
+        requireField(caseObj, "when", casePath),
+        pathKey(casePath, "when"),
+      );
+      const minValue = getField(whenObj, "min");
+      const maxValue = getField(whenObj, "max");
+      const min =
+        minValue === undefined
+          ? undefined
+          : requireFiniteNumber(minValue, pathKey(pathKey(casePath, "when"), "min"));
+      const max =
+        maxValue === undefined
+          ? undefined
+          : requireFiniteNumber(maxValue, pathKey(pathKey(casePath, "when"), "max"));
+      return {
+        when: { min, max },
+        value: requireNumberInRange(
+          requireField(caseObj, "value", casePath),
+          pathKey(casePath, "value"),
+          0,
+          1,
+        ),
+      };
+    });
+    return { id, propertyId, target, mode: "threshold", cases };
+  }
+
+  if (target === "visible") {
+    if (mode === "boolean") {
+      const cases = casesArray.map((item, index) => {
+        const casePath = pathIndex(casesPath, index);
+        const caseObj = requireObject(item, casePath);
+        return {
+          when: requireBoolean(requireField(caseObj, "when", casePath), pathKey(casePath, "when")),
+          value: requireBoolean(
+            requireField(caseObj, "value", casePath),
+            pathKey(casePath, "value"),
+          ),
+        };
+      });
+      return { id, propertyId, target, mode: "boolean", cases };
+    }
+
+    if (mode === "enum") {
+      const cases = casesArray.map((item, index) => {
+        const casePath = pathIndex(casesPath, index);
+        const caseObj = requireObject(item, casePath);
+        return {
+          when: requirePipeFlowControlValue(
+            requireField(caseObj, "when", casePath),
+            pathKey(casePath, "when"),
+          ),
+          value: requireBoolean(
+            requireField(caseObj, "value", casePath),
+            pathKey(casePath, "value"),
+          ),
+        };
+      });
+      return { id, propertyId, target, mode: "enum", cases };
+    }
+
+    const cases = casesArray.map((item, index) => {
+      const casePath = pathIndex(casesPath, index);
+      const caseObj = requireObject(item, casePath);
+      const whenObj = requireObject(
+        requireField(caseObj, "when", casePath),
+        pathKey(casePath, "when"),
+      );
+      const minValue = getField(whenObj, "min");
+      const maxValue = getField(whenObj, "max");
+      const min =
+        minValue === undefined
+          ? undefined
+          : requireFiniteNumber(minValue, pathKey(pathKey(casePath, "when"), "min"));
+      const max =
+        maxValue === undefined
+          ? undefined
+          : requireFiniteNumber(maxValue, pathKey(pathKey(casePath, "when"), "max"));
+      return {
+        when: { min, max },
+        value: requireBoolean(requireField(caseObj, "value", casePath), pathKey(casePath, "value")),
+      };
+    });
+    return { id, propertyId, target, mode: "threshold", cases };
+  }
 
   if (mode === "boolean") {
     const cases = casesArray.map((item, index) => {

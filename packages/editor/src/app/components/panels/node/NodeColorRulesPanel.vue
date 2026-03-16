@@ -6,7 +6,8 @@ import type { MaterialRenderType, NodeInstance, RuntimeVisualRule } from "../../
 import { parseFiniteNumber } from "../../../../utils/numberInput";
 
 type RuleMode = RuntimeVisualRule["mode"];
-type RuleTarget = RuntimeVisualRule["target"];
+type RuleTarget = "fill" | "stroke";
+type Rule = Extract<RuntimeVisualRule, { target: RuleTarget }>;
 
 const props = defineProps<{
   node: NodeInstance;
@@ -19,9 +20,9 @@ const store = useEditorScopedStore();
 const deviceBound = computed(() => Boolean(props.node.businessData.deviceInfo.isBound));
 const enabled = computed(() => props.editable && deviceBound.value);
 
-function resolveRule(target: RuleTarget): RuntimeVisualRule | null {
+function resolveRule(target: RuleTarget): Rule | null {
   const rules = props.node.runtimeStyle?.visualRules ?? [];
-  return rules.find((rule) => rule.target === target) ?? null;
+  return rules.find((rule): rule is Rule => rule.target === target) ?? null;
 }
 
 function parseEnumWhen(raw: string): string | number | boolean {
@@ -48,7 +49,7 @@ function buildRuleFromDraft(params: {
   booleanFalse: string;
   enumCases: Array<{ when: string; value: string }>;
   thresholdCases: Array<{ min: string; max: string; value: string }>;
-}): RuntimeVisualRule {
+}): Rule {
   const propertyId = params.propertyId;
 
   if (params.mode === "boolean") {
@@ -99,7 +100,7 @@ function useRuleDraft(target: RuleTarget) {
     thresholdCases: [] as Array<{ min: string; max: string; value: string }>,
   });
 
-  function syncFromRule(rule: RuntimeVisualRule | null): void {
+  function syncFromRule(rule: Rule | null): void {
     if (!rule) {
       draft.propertyId = "";
       draft.mode = "enum";
@@ -162,7 +163,8 @@ function useRuleDraft(target: RuleTarget) {
     const nextNode = store.nodes.find((item) => item.id === props.node.id) ?? null;
     if (!nextNode) return;
     const nextRule =
-      nextNode.runtimeStyle?.visualRules?.find((item) => item.target === target) ?? null;
+      nextNode.runtimeStyle?.visualRules?.find((item): item is Rule => item.target === target) ??
+      null;
     syncFromRule(nextRule);
   }
 
@@ -177,7 +179,8 @@ function useRuleDraft(target: RuleTarget) {
     }
     const nextNode = store.nodes.find((item) => item.id === props.node.id) ?? null;
     const nextRule =
-      nextNode?.runtimeStyle?.visualRules?.find((item) => item.target === target) ?? null;
+      nextNode?.runtimeStyle?.visualRules?.find((item): item is Rule => item.target === target) ??
+      null;
     syncFromRule(nextRule);
   }
 

@@ -163,6 +163,92 @@ export function normalizeBusinessData(
 function normalizeRuntimeVisualRule(rule: RuntimeVisualRule): RuntimeVisualRule {
   const propertyId = rule.propertyId.trim();
 
+  if (rule.target === "opacity") {
+    if (rule.mode === "boolean") {
+      const cases: typeof rule.cases = [];
+      for (const item of rule.cases) {
+        if (typeof item.when !== "boolean") continue;
+        if (typeof item.value !== "number" || !Number.isFinite(item.value)) continue;
+        cases.push({ when: item.when, value: clampFloat(item.value, 0, 1) });
+      }
+      return { ...rule, propertyId, cases };
+    }
+
+    if (rule.mode === "enum") {
+      const cases: typeof rule.cases = [];
+      for (const item of rule.cases) {
+        if (typeof item.value !== "number" || !Number.isFinite(item.value)) continue;
+        const value = clampFloat(item.value, 0, 1);
+        const when = item.when;
+        if (typeof when === "string") {
+          cases.push({ when: when.trim(), value });
+          continue;
+        }
+        if (typeof when === "number") {
+          if (!Number.isFinite(when)) continue;
+          cases.push({ when, value });
+          continue;
+        }
+        cases.push({ when, value });
+      }
+      return { ...rule, propertyId, cases };
+    }
+
+    const cases: typeof rule.cases = [];
+    for (const item of rule.cases) {
+      if (typeof item.value !== "number" || !Number.isFinite(item.value)) continue;
+      const value = clampFloat(item.value, 0, 1);
+      const minRaw = item.when.min;
+      const maxRaw = item.when.max;
+      const min = typeof minRaw === "number" && Number.isFinite(minRaw) ? minRaw : undefined;
+      const max = typeof maxRaw === "number" && Number.isFinite(maxRaw) ? maxRaw : undefined;
+      cases.push({ when: { min, max }, value });
+    }
+    return { ...rule, propertyId, cases };
+  }
+
+  if (rule.target === "visible") {
+    if (rule.mode === "boolean") {
+      const cases: typeof rule.cases = [];
+      for (const item of rule.cases) {
+        if (typeof item.when !== "boolean") continue;
+        if (typeof item.value !== "boolean") continue;
+        cases.push({ when: item.when, value: item.value });
+      }
+      return { ...rule, propertyId, cases };
+    }
+
+    if (rule.mode === "enum") {
+      const cases: typeof rule.cases = [];
+      for (const item of rule.cases) {
+        if (typeof item.value !== "boolean") continue;
+        const when = item.when;
+        if (typeof when === "string") {
+          cases.push({ when: when.trim(), value: item.value });
+          continue;
+        }
+        if (typeof when === "number") {
+          if (!Number.isFinite(when)) continue;
+          cases.push({ when, value: item.value });
+          continue;
+        }
+        cases.push({ when, value: item.value });
+      }
+      return { ...rule, propertyId, cases };
+    }
+
+    const cases: typeof rule.cases = [];
+    for (const item of rule.cases) {
+      if (typeof item.value !== "boolean") continue;
+      const minRaw = item.when.min;
+      const maxRaw = item.when.max;
+      const min = typeof minRaw === "number" && Number.isFinite(minRaw) ? minRaw : undefined;
+      const max = typeof maxRaw === "number" && Number.isFinite(maxRaw) ? maxRaw : undefined;
+      cases.push({ when: { min, max }, value: item.value });
+    }
+    return { ...rule, propertyId, cases };
+  }
+
   if (rule.mode === "boolean") {
     return {
       ...rule,
