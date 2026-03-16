@@ -166,6 +166,39 @@ function cloneRuntimeVisualRule(rule: RuntimeVisualRule): RuntimeVisualRule {
     };
   }
 
+  if (raw.target === "blink") {
+    if (raw.mode === "boolean") {
+      return {
+        id: raw.id,
+        propertyId: raw.propertyId,
+        target: "blink",
+        mode: "boolean",
+        cases: toRaw(raw.cases).map((item) => ({ when: item.when, value: item.value })),
+      };
+    }
+
+    if (raw.mode === "enum") {
+      return {
+        id: raw.id,
+        propertyId: raw.propertyId,
+        target: "blink",
+        mode: "enum",
+        cases: toRaw(raw.cases).map((item) => ({ when: item.when, value: item.value })),
+      };
+    }
+
+    return {
+      id: raw.id,
+      propertyId: raw.propertyId,
+      target: "blink",
+      mode: "threshold",
+      cases: toRaw(raw.cases).map((item) => ({
+        when: { min: item.when.min, max: item.when.max },
+        value: item.value,
+      })),
+    };
+  }
+
   if (raw.mode === "boolean") {
     return {
       id: raw.id,

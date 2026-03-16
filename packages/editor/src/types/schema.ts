@@ -36,6 +36,7 @@ export const RuntimeVisualRuleTarget = {
   STROKE: "stroke",
   OPACITY: "opacity",
   VISIBLE: "visible",
+  BLINK: "blink",
 } as const;
 
 export type RuntimeVisualRuleTarget =
@@ -114,6 +115,27 @@ export type RuntimeVisualRule =
       id: string;
       propertyId: string;
       target: "opacity";
+      mode: "threshold";
+      cases: Array<{ when: RuntimeThresholdWhen; value: number }>;
+    }
+  | {
+      id: string;
+      propertyId: string;
+      target: "blink";
+      mode: "boolean";
+      cases: Array<{ when: boolean; value: number }>;
+    }
+  | {
+      id: string;
+      propertyId: string;
+      target: "blink";
+      mode: "enum";
+      cases: Array<{ when: RuntimeEnumWhen; value: number }>;
+    }
+  | {
+      id: string;
+      propertyId: string;
+      target: "blink";
       mode: "threshold";
       cases: Array<{ when: RuntimeThresholdWhen; value: number }>;
     }

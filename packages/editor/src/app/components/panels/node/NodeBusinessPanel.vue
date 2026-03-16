@@ -3,6 +3,7 @@ import type { MaterialRenderType, NodeInstance } from "../../../../types/schema"
 
 import DataBindingsPanel from "./DataBindingsPanel.vue";
 import DeviceBindingForm from "./DeviceBindingForm.vue";
+import NodeBlinkRulesPanel from "./NodeBlinkRulesPanel.vue";
 import NodeColorRulesPanel from "./NodeColorRulesPanel.vue";
 import NodeWeakeningRulesPanel from "./NodeWeakeningRulesPanel.vue";
 
@@ -18,5 +19,6 @@ defineProps<{
   <DeviceBindingForm :node="node" :editable="editable" />
   <NodeColorRulesPanel :node="node" :render-type="renderType" :editable="editable" />
   <NodeWeakeningRulesPanel :node="node" :editable="editable" />
+  <NodeBlinkRulesPanel :node="node" :editable="editable" />
   <DataBindingsPanel :node="node" :editable="editable" />
 </template>

@@ -79,3 +79,15 @@ pnpm approve-builds
 
 - `edit/preview` 不会应用运行态规则，会回退到静态 `visual.opacity/visible`
 - 弱化规则为 override 语义：命中即可覆盖静态值；因此也可能在 display 显示“静态隐藏”的节点
+
+## 7) `display` 下节点闪烁（blink）
+
+原因：
+
+- 节点配置了运行态 blink 规则：`runtimeStyle.visualRules`（target=`blink`；value=dimFactor）
+- `mode="display"` 下会消费宿主传入的 `bindingValues` 并应用 blink（不写 store）
+
+说明：
+
+- blink 通过 opacity 闪烁：`finalOpacity = baseOpacity * (phaseOn ? 1 : dimFactor)`（固定周期 800ms）
+- PNG 导出是“当前帧”：可能导出到明/暗相位（正常）

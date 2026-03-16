@@ -105,6 +105,8 @@ const PIPE_FLOW_DEFAULT_SPEED_PX_PER_S = 120;
 const PIPE_FLOW_SPEED_MAX_PX_PER_S = 2000;
 const PIPE_FLOW_MAX_DELTA_MS = 50;
 const PIPE_FLOW_OVERLAY_DASH_TOTAL = PIPE_FLOW_OVERLAY_DASH.reduce((sum, value) => sum + value, 0);
+const NODE_BLINK_PERIOD_MS = 800;
+const NODE_BLINK_HALF_PERIOD_MS = NODE_BLINK_PERIOD_MS / 2;
 
 const EMPTY_SNAP: SnapResult = { dx: 0, dy: 0, matchX: null, matchY: null };
 
@@ -408,6 +410,11 @@ export function createStage(
   type FlowDirection = -1 | 1;
   type FlowMovement = { direction: FlowDirection; speedPxPerS: number };
   const movingFlowOverlays = new Map<Konva.Line, FlowMovement>();
+
+  let blinkInterval = 0;
+  let blinkPhaseOn = true;
+  type BlinkState = { baseOpacity: number; dimFactor: number };
+  const blinkingGroups = new Map<Konva.Group, BlinkState>();
 
   grid.setWorldSize(worldSize);
   grid.setViewTransform({ scale: worldGroup.scaleX(), position: worldGroup.position() });
@@ -965,6 +972,64 @@ export function createStage(
     return null;
   }
 
+  function resolveRuntimeVisualRuleBlinkDimFactor(node: NodeInstance): number | null {
+    const rules = node.runtimeStyle?.visualRules ?? [];
+    if (rules.length === 0) return null;
+
+    const deviceId = node.businessData.deviceInfo.deviceId;
+
+    for (const rule of rules) {
+      if (rule.target !== "blink") continue;
+      const bindingKey = buildBindingKey({ deviceId, propertyId: rule.propertyId });
+      if (!bindingKey) continue;
+
+      const value = bindingValues[bindingKey];
+
+      if (rule.mode === "boolean") {
+        if (typeof value !== "boolean") continue;
+        for (const item of rule.cases) {
+          if (item.when !== value) continue;
+          if (typeof item.value !== "number" || !Number.isFinite(item.value)) break;
+          return Math.min(1, Math.max(0, item.value));
+        }
+        continue;
+      }
+
+      if (rule.mode === "enum") {
+        if (value === null || value === undefined) continue;
+        if (typeof value === "number" && !Number.isFinite(value)) continue;
+        if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean")
+          continue;
+
+        for (const item of rule.cases) {
+          const when = item.when;
+          if (typeof when === "string" && when.trim().length === 0) continue;
+          if (when !== value) continue;
+          if (typeof item.value !== "number" || !Number.isFinite(item.value)) break;
+          return Math.min(1, Math.max(0, item.value));
+        }
+        continue;
+      }
+
+      if (typeof value !== "number" || !Number.isFinite(value)) continue;
+
+      for (const item of rule.cases) {
+        const minRaw = item.when.min;
+        const maxRaw = item.when.max;
+        const min = typeof minRaw === "number" && Number.isFinite(minRaw) ? minRaw : undefined;
+        const max = typeof maxRaw === "number" && Number.isFinite(maxRaw) ? maxRaw : undefined;
+        if (min === undefined && max === undefined) continue;
+        if (min !== undefined && max !== undefined && min > max) continue;
+        if (min !== undefined && value < min) continue;
+        if (max !== undefined && value > max) continue;
+        if (typeof item.value !== "number" || !Number.isFinite(item.value)) break;
+        return Math.min(1, Math.max(0, item.value));
+      }
+    }
+
+    return null;
+  }
+
   function resolveRuntimeVisualRuleVisible(node: NodeInstance): boolean | null {
     const rules = node.runtimeStyle?.visualRules ?? [];
     if (rules.length === 0) return null;
@@ -1026,6 +1091,7 @@ export function createStage(
   function syncRuntimeNodeStyles(): void {
     const display = mode === EditorMode.DISPLAY;
     const STATUS_STROKE_WIDTH = 4;
+    blinkingGroups.clear();
 
     for (const [nodeId, render] of nodeIdToRender) {
       const node = nodeIdToNode.get(nodeId);
@@ -1036,8 +1102,20 @@ export function createStage(
 
       const visibleOverride = display ? resolveRuntimeVisualRuleVisible(node) : null;
       const opacityOverride = display ? resolveRuntimeVisualRuleOpacity(node) : null;
-      render.group.visible(visibleOverride ?? node.visual.visible);
-      render.group.opacity(opacityOverride ?? node.visual.opacity);
+      const visibleBase = visibleOverride ?? node.visual.visible;
+      const opacityBase = opacityOverride ?? node.visual.opacity;
+
+      let opacityFinal = opacityBase;
+      if (display && visibleBase) {
+        const dimFactor = resolveRuntimeVisualRuleBlinkDimFactor(node);
+        if (dimFactor !== null && dimFactor < 1) {
+          blinkingGroups.set(render.group, { baseOpacity: opacityBase, dimFactor });
+          opacityFinal = opacityBase * (blinkPhaseOn ? 1 : dimFactor);
+        }
+      }
+
+      render.group.visible(visibleBase);
+      render.group.opacity(opacityFinal);
 
       const fillOverride = display ? resolveRuntimeVisualRuleColor(node, "fill") : null;
       const strokeOverride = display ? resolveRuntimeVisualRuleColor(node, "stroke") : null;
@@ -1076,6 +1154,8 @@ export function createStage(
       const strokeColor = strokeOverride ?? node.visual.stroke;
       render.primaryShape.stroke(strokeColor);
     }
+
+    syncBlinkLoop();
   }
 
   function refreshBindingTexts(): void {
@@ -1104,6 +1184,42 @@ export function createStage(
     syncPipeFlowState();
     syncRuntimeNodeStyles();
     refreshBindingTexts();
+  }
+
+  function startBlinkLoop(): void {
+    if (blinkInterval) return;
+    blinkInterval = window.setInterval(tickBlink, NODE_BLINK_HALF_PERIOD_MS);
+  }
+
+  function stopBlinkLoop(): void {
+    if (blinkInterval) window.clearInterval(blinkInterval);
+    blinkInterval = 0;
+    blinkPhaseOn = true;
+  }
+
+  function syncBlinkLoop(): void {
+    const shouldRun = mode === EditorMode.DISPLAY && blinkingGroups.size > 0;
+    if (!shouldRun) stopBlinkLoop();
+    else startBlinkLoop();
+  }
+
+  function tickBlink(): void {
+    if (stageDestroyed) return;
+    if (mode !== EditorMode.DISPLAY) {
+      stopBlinkLoop();
+      return;
+    }
+    if (blinkingGroups.size === 0) {
+      stopBlinkLoop();
+      return;
+    }
+
+    blinkPhaseOn = !blinkPhaseOn;
+    for (const [group, state] of blinkingGroups) {
+      group.opacity(state.baseOpacity * (blinkPhaseOn ? 1 : state.dimFactor));
+    }
+
+    if (movingFlowOverlays.size === 0) worldLayer.batchDraw();
   }
 
   function startFlowLoop(): void {
@@ -2876,6 +2992,7 @@ export function createStage(
     destroy: () => {
       stageDestroyed = true;
       stopFlowLoop();
+      stopBlinkLoop();
       if (activeStageId === stageId) activeStageId = 0;
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);

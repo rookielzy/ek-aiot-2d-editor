@@ -766,6 +766,8 @@ function createEditorStoreDefinition(storeId: string) {
           nextRule = { id, propertyId: "", target, mode: "enum", cases: [] };
         else if (target === "opacity")
           nextRule = { id, propertyId: "", target, mode: "enum", cases: [] };
+        else if (target === "blink")
+          nextRule = { id, propertyId: "", target, mode: "enum", cases: [] };
         else nextRule = { id, propertyId: "", target: "visible", mode: "enum", cases: [] };
 
         this.captureHistoryCheckpoint({ mergeKey: null });

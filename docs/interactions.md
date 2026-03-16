@@ -241,6 +241,28 @@
   - 可在 display 显示“静态隐藏”的节点
 - boolean/enum/threshold 的 runtime value 类型要求与颜色规则一致（非法值不命中）
 
+### 节点告警效果（2.2.3：blink；display + bindingValues）
+
+单选非管道节点时，右侧面板出现「告警效果（blink / display）」：
+
+- 前置条件：需先完成“设备绑定”（否则禁用）
+- 目标：按规则让节点闪烁（仅 `display` 生效；不写 store）
+- key：`deviceId:propertyId`
+
+编辑态交互（仅 `edit` 可修改；`preview/display` 只读）：
+
+- blink：开关启用（同一节点同一 target 仅一条 rule）
+- mode：`boolean | enum | threshold`
+- cases：按数组顺序匹配；**首命中即返回**
+- 输入提交：`blur` / `Enter`；回滚：`ESC`
+
+运行态语义（仅 `display`）：
+
+- 未命中：不 blink（保持静态/弱化规则后的 opacity）
+- `value`：`0..1` number（dimFactor；暗相倍率；导入 JSON 时超界报错）
+- baseOpacity：`runtime opacity override ?? node.visual.opacity`
+- finalOpacity：`baseOpacity * (phaseOn ? 1 : dimFactor)`（固定周期 800ms）
+
 ## 顶栏功能
 
 `edit`：

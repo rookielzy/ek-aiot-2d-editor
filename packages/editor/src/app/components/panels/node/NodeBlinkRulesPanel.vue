@@ -1,0 +1,515 @@
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from "vue";
+
+import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
+import type { NodeInstance, RuntimeVisualRule } from "../../../../types/schema";
+import { parseFiniteNumber } from "../../../../utils/numberInput";
+
+type RuleMode = RuntimeVisualRule["mode"];
+type BlinkRule = Extract<RuntimeVisualRule, { target: "blink" }>;
+
+const props = defineProps<{
+  node: NodeInstance;
+  editable: boolean;
+}>();
+
+const store = useEditorScopedStore();
+
+const deviceBound = computed(() => Boolean(props.node.businessData.deviceInfo.isBound));
+const enabled = computed(() => props.editable && deviceBound.value);
+
+function resolveBlinkRule(): BlinkRule | null {
+  const rules = props.node.runtimeStyle?.visualRules ?? [];
+  return rules.find((rule): rule is BlinkRule => rule.target === "blink") ?? null;
+}
+
+function parseEnumWhen(raw: string): string | number | boolean {
+  const trimmed = raw.trim();
+  const lowered = trimmed.toLowerCase();
+  if (lowered === "true") return true;
+  if (lowered === "false") return false;
+  const numberValue = parseFiniteNumber(trimmed);
+  if (numberValue !== null) return numberValue;
+  return trimmed;
+}
+
+function parseThresholdBound(raw: string): number | undefined {
+  const value = parseFiniteNumber(raw);
+  return value === null ? undefined : value;
+}
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+function parseDimFactor(raw: string, fallback: number): number {
+  const value = parseFiniteNumber(raw);
+  if (value === null) return fallback;
+  return clamp01(value);
+}
+
+function buildRuleFromDraft(params: {
+  id: string;
+  propertyId: string;
+  mode: RuleMode;
+  booleanTrue: string;
+  booleanFalse: string;
+  enumCases: Array<{ when: string; value: string }>;
+  thresholdCases: Array<{ min: string; max: string; value: string }>;
+}): BlinkRule {
+  const propertyId = params.propertyId;
+
+  if (params.mode === "boolean") {
+    return {
+      id: params.id,
+      propertyId,
+      target: "blink",
+      mode: "boolean",
+      cases: [
+        { when: true, value: parseDimFactor(params.booleanTrue, 0.2) },
+        { when: false, value: parseDimFactor(params.booleanFalse, 1) },
+      ],
+    };
+  }
+
+  if (params.mode === "threshold") {
+    return {
+      id: params.id,
+      propertyId,
+      target: "blink",
+      mode: "threshold",
+      cases: params.thresholdCases.map((item) => ({
+        when: { min: parseThresholdBound(item.min), max: parseThresholdBound(item.max) },
+        value: parseDimFactor(item.value, 1),
+      })),
+    };
+  }
+
+  return {
+    id: params.id,
+    propertyId,
+    target: "blink",
+    mode: "enum",
+    cases: params.enumCases.map((item) => ({
+      when: parseEnumWhen(item.when),
+      value: parseDimFactor(item.value, 1),
+    })),
+  };
+}
+
+const editingKey = ref<string | null>(null);
+const ruleRef = computed(() => resolveBlinkRule());
+
+const draft = reactive({
+  propertyId: "",
+  mode: "enum" as RuleMode,
+  booleanTrue: "0.2",
+  booleanFalse: "1",
+  enumCases: [] as Array<{ when: string; value: string }>,
+  thresholdCases: [] as Array<{ min: string; max: string; value: string }>,
+});
+
+function syncFromRule(rule: BlinkRule | null): void {
+  if (!rule) {
+    draft.propertyId = "";
+    draft.mode = "enum";
+    draft.enumCases = [];
+    draft.thresholdCases = [];
+    return;
+  }
+
+  draft.propertyId = rule.propertyId;
+  draft.mode = rule.mode;
+
+  if (rule.mode === "boolean") {
+    const trueCase = rule.cases.find((item) => item.when === true);
+    const falseCase = rule.cases.find((item) => item.when === false);
+    draft.booleanTrue = String(trueCase?.value ?? 0.2);
+    draft.booleanFalse = String(falseCase?.value ?? 1);
+    return;
+  }
+
+  if (rule.mode === "enum") {
+    draft.enumCases = rule.cases.map((item) => ({
+      when: String(item.when),
+      value: String(item.value),
+    }));
+    return;
+  }
+
+  draft.thresholdCases = rule.cases.map((item) => ({
+    min:
+      typeof item.when.min === "number" && Number.isFinite(item.when.min)
+        ? String(item.when.min)
+        : "",
+    max:
+      typeof item.when.max === "number" && Number.isFinite(item.when.max)
+        ? String(item.when.max)
+        : "",
+    value: String(item.value),
+  }));
+}
+
+function commit(): void {
+  const rule = ruleRef.value;
+  if (!rule) return;
+  if (!enabled.value) return;
+
+  store.patchNodeVisualRule({
+    nodeId: props.node.id,
+    rule: buildRuleFromDraft({
+      id: rule.id,
+      propertyId: draft.propertyId,
+      mode: draft.mode,
+      booleanTrue: draft.booleanTrue,
+      booleanFalse: draft.booleanFalse,
+      enumCases: draft.enumCases,
+      thresholdCases: draft.thresholdCases,
+    }),
+  });
+
+  const nextNode = store.nodes.find((item) => item.id === props.node.id) ?? null;
+  const nextRule =
+    nextNode?.runtimeStyle?.visualRules?.find(
+      (item): item is BlinkRule => item.target === "blink",
+    ) ?? null;
+  syncFromRule(nextRule);
+}
+
+function onToggleEnabled(event: Event): void {
+  if (!enabled.value) return;
+  const checked = (event.target as HTMLInputElement).checked;
+  const rule = ruleRef.value;
+  if (checked) {
+    store.addNodeVisualRule({ nodeId: props.node.id, target: "blink" });
+  } else if (rule) {
+    store.removeNodeVisualRule({ nodeId: props.node.id, ruleId: rule.id });
+  }
+  const nextNode = store.nodes.find((item) => item.id === props.node.id) ?? null;
+  const nextRule =
+    nextNode?.runtimeStyle?.visualRules?.find(
+      (item): item is BlinkRule => item.target === "blink",
+    ) ?? null;
+  syncFromRule(nextRule);
+}
+
+function onFocus(key: string): void {
+  editingKey.value = `blink:${key}`;
+}
+
+function onBlur(): void {
+  editingKey.value = null;
+  if (!enabled.value) {
+    syncFromRule(ruleRef.value);
+    return;
+  }
+  commit();
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === "Enter") {
+    if (event.cancelable) event.preventDefault();
+    const el = event.target;
+    if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) el.blur();
+    return;
+  }
+
+  if (event.key === "Escape") {
+    if (event.cancelable) event.preventDefault();
+    syncFromRule(ruleRef.value);
+  }
+}
+
+function setMode(event: Event): void {
+  draft.mode = (event.target as HTMLSelectElement).value as RuleMode;
+  if (!enabled.value) {
+    syncFromRule(ruleRef.value);
+    return;
+  }
+  commit();
+}
+
+function addEnumCase(): void {
+  if (!enabled.value) return;
+  if (draft.mode !== "enum") return;
+  draft.enumCases = [...draft.enumCases, { when: "", value: "0.2" }];
+  commit();
+}
+
+function removeEnumCase(index: number): void {
+  if (!enabled.value) return;
+  if (draft.mode !== "enum") return;
+  const next = [...draft.enumCases];
+  next.splice(index, 1);
+  draft.enumCases = next;
+  commit();
+}
+
+function addThresholdCase(): void {
+  if (!enabled.value) return;
+  if (draft.mode !== "threshold") return;
+  draft.thresholdCases = [...draft.thresholdCases, { min: "", max: "", value: "0.2" }];
+  commit();
+}
+
+function removeThresholdCase(index: number): void {
+  if (!enabled.value) return;
+  if (draft.mode !== "threshold") return;
+  const next = [...draft.thresholdCases];
+  next.splice(index, 1);
+  draft.thresholdCases = next;
+  commit();
+}
+
+watch(
+  () => ruleRef.value?.id ?? null,
+  () => {
+    editingKey.value = null;
+    syncFromRule(ruleRef.value);
+  },
+  { immediate: true },
+);
+
+watch(
+  () => props.node,
+  () => {
+    if (editingKey.value !== null) return;
+    syncFromRule(ruleRef.value);
+  },
+);
+
+watch(enabled, (next) => {
+  if (next) return;
+  editingKey.value = null;
+  syncFromRule(ruleRef.value);
+});
+</script>
+
+<template>
+  <div class="mt-3 rounded border p-2" :class="!enabled ? 'opacity-60' : ''">
+    <div class="flex items-center justify-between">
+      <div class="text-slate-600">告警效果（blink / display）</div>
+      <div class="text-[11px] text-slate-500">key: deviceId:propertyId</div>
+    </div>
+
+    <div v-if="!deviceBound" class="mt-1 text-[11px] text-slate-500">
+      请先绑定设备后再配置 blink
+    </div>
+    <div v-else-if="!props.editable" class="mt-1 text-[11px] text-slate-500">
+      当前模式只读，不能修改规则
+    </div>
+
+    <div class="mt-2 rounded border p-2">
+      <div class="flex items-center justify-between">
+        <div class="text-slate-600">blink</div>
+        <input
+          type="checkbox"
+          :disabled="!enabled"
+          :checked="Boolean(ruleRef)"
+          @change="onToggleEnabled"
+        />
+      </div>
+
+      <div v-if="ruleRef" class="mt-2 space-y-2">
+        <label class="block">
+          <div class="text-slate-600">propertyId</div>
+          <input
+            class="mt-1 w-full rounded border px-2 py-1"
+            :class="draft.propertyId.trim().length === 0 ? 'border-amber-400' : ''"
+            type="text"
+            placeholder="如 alarm_state"
+            :disabled="!enabled"
+            :value="draft.propertyId"
+            @focus="onFocus('propertyId')"
+            @input="draft.propertyId = ($event.target as HTMLInputElement).value"
+            @blur="onBlur"
+            @keydown="onKeydown($event)"
+          />
+          <div v-if="draft.propertyId.trim().length === 0" class="mt-1 text-[11px] text-amber-700">
+            propertyId 为空则不会命中 bindingValues
+          </div>
+        </label>
+
+        <label class="block">
+          <div class="text-slate-600">mode</div>
+          <select
+            class="mt-1 h-8 w-full rounded border px-2"
+            :disabled="!enabled"
+            :value="draft.mode"
+            @change="setMode"
+          >
+            <option value="boolean">boolean</option>
+            <option value="enum">enum</option>
+            <option value="threshold">threshold</option>
+          </select>
+        </label>
+
+        <div v-if="draft.mode === 'boolean'" class="grid grid-cols-2 gap-2">
+          <label class="block">
+            <div class="text-slate-600">true dim</div>
+            <input
+              class="mt-1 h-8 w-full rounded border px-2 py-1"
+              type="number"
+              min="0"
+              max="1"
+              step="0.05"
+              :disabled="!enabled"
+              :value="draft.booleanTrue"
+              @focus="onFocus('booleanTrue')"
+              @input="draft.booleanTrue = ($event.target as HTMLInputElement).value"
+              @blur="onBlur"
+              @keydown="onKeydown($event)"
+            />
+          </label>
+          <label class="block">
+            <div class="text-slate-600">false dim</div>
+            <input
+              class="mt-1 h-8 w-full rounded border px-2 py-1"
+              type="number"
+              min="0"
+              max="1"
+              step="0.05"
+              :disabled="!enabled"
+              :value="draft.booleanFalse"
+              @focus="onFocus('booleanFalse')"
+              @input="draft.booleanFalse = ($event.target as HTMLInputElement).value"
+              @blur="onBlur"
+              @keydown="onKeydown($event)"
+            />
+          </label>
+        </div>
+
+        <div v-else-if="draft.mode === 'enum'">
+          <div class="flex items-center justify-between">
+            <div class="text-slate-600">cases</div>
+            <button
+              type="button"
+              class="rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white disabled:bg-slate-300"
+              :disabled="!enabled"
+              @click="addEnumCase"
+            >
+              新增
+            </button>
+          </div>
+
+          <div class="mt-2 space-y-2">
+            <div
+              v-for="(item, index) in draft.enumCases"
+              :key="index"
+              class="grid grid-cols-[1fr_96px_40px] items-center gap-2"
+            >
+              <input
+                class="h-8 w-full rounded border px-2 py-1"
+                type="text"
+                placeholder="when（如 1 / true / alarm）"
+                :disabled="!enabled"
+                :value="item.when"
+                @focus="onFocus(`enum:${index}:when`)"
+                @input="item.when = ($event.target as HTMLInputElement).value"
+                @blur="onBlur"
+                @keydown="onKeydown($event)"
+              />
+              <input
+                class="h-8 w-full rounded border px-2 py-1"
+                type="number"
+                min="0"
+                max="1"
+                step="0.05"
+                :disabled="!enabled"
+                :value="item.value"
+                @focus="onFocus(`enum:${index}:value`)"
+                @input="item.value = ($event.target as HTMLInputElement).value"
+                @blur="onBlur"
+                @keydown="onKeydown($event)"
+              />
+              <button
+                type="button"
+                class="rounded border px-2 py-1 text-[11px] text-slate-700 disabled:opacity-60"
+                :disabled="!enabled"
+                @click="removeEnumCase(index)"
+              >
+                删
+              </button>
+            </div>
+
+            <div v-if="draft.enumCases.length === 0" class="text-[11px] text-slate-500">
+              暂无 cases
+            </div>
+          </div>
+        </div>
+
+        <div v-else>
+          <div class="flex items-center justify-between">
+            <div class="text-slate-600">cases</div>
+            <button
+              type="button"
+              class="rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white disabled:bg-slate-300"
+              :disabled="!enabled"
+              @click="addThresholdCase"
+            >
+              新增
+            </button>
+          </div>
+
+          <div class="mt-2 space-y-2">
+            <div
+              v-for="(item, index) in draft.thresholdCases"
+              :key="index"
+              class="grid grid-cols-[1fr_1fr_96px_40px] items-center gap-2"
+            >
+              <input
+                class="h-8 w-full rounded border px-2 py-1"
+                type="number"
+                placeholder="min"
+                :disabled="!enabled"
+                :value="item.min"
+                @focus="onFocus(`thr:${index}:min`)"
+                @input="item.min = ($event.target as HTMLInputElement).value"
+                @blur="onBlur"
+                @keydown="onKeydown($event)"
+              />
+              <input
+                class="h-8 w-full rounded border px-2 py-1"
+                type="number"
+                placeholder="max"
+                :disabled="!enabled"
+                :value="item.max"
+                @focus="onFocus(`thr:${index}:max`)"
+                @input="item.max = ($event.target as HTMLInputElement).value"
+                @blur="onBlur"
+                @keydown="onKeydown($event)"
+              />
+              <input
+                class="h-8 w-full rounded border px-2 py-1"
+                type="number"
+                min="0"
+                max="1"
+                step="0.05"
+                :disabled="!enabled"
+                :value="item.value"
+                @focus="onFocus(`thr:${index}:value`)"
+                @input="item.value = ($event.target as HTMLInputElement).value"
+                @blur="onBlur"
+                @keydown="onKeydown($event)"
+              />
+              <button
+                type="button"
+                class="rounded border px-2 py-1 text-[11px] text-slate-700 disabled:opacity-60"
+                :disabled="!enabled"
+                @click="removeThresholdCase(index)"
+              >
+                删
+              </button>
+            </div>
+
+            <div v-if="draft.thresholdCases.length === 0" class="text-[11px] text-slate-500">
+              暂无 cases
+            </div>
+          </div>
+        </div>
+
+        <div class="text-[11px] text-slate-500">value: dimFactor（暗相倍率，0..1）</div>
+      </div>
+    </div>
+  </div>
+</template>

@@ -163,7 +163,7 @@ export function normalizeBusinessData(
 function normalizeRuntimeVisualRule(rule: RuntimeVisualRule): RuntimeVisualRule {
   const propertyId = rule.propertyId.trim();
 
-  if (rule.target === "opacity") {
+  if (rule.target === "opacity" || rule.target === "blink") {
     if (rule.mode === "boolean") {
       const cases: typeof rule.cases = [];
       for (const item of rule.cases) {

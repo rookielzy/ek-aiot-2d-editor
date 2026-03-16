@@ -113,8 +113,15 @@ function requireRuntimeVisualRuleTarget(
   path: string,
 ): RuntimeVisualRule["target"] {
   const raw = requireString(value, path);
-  if (raw === "fill" || raw === "stroke" || raw === "opacity" || raw === "visible") return raw;
-  invalidValue(path, '"fill"|"stroke"|"opacity"|"visible"');
+  if (
+    raw === "fill" ||
+    raw === "stroke" ||
+    raw === "opacity" ||
+    raw === "visible" ||
+    raw === "blink"
+  )
+    return raw;
+  invalidValue(path, '"fill"|"stroke"|"opacity"|"visible"|"blink"');
 }
 
 function requireRuntimeVisualRuleMode(
@@ -145,7 +152,7 @@ function parseRuntimeVisualRule(value: JsonValue, path: string): RuntimeVisualRu
   const mode = requireRuntimeVisualRuleMode(requireField(obj, "mode", path), modePath);
   const casesArray = requireArray(requireField(obj, "cases", path), casesPath);
 
-  if (target === "opacity") {
+  if (target === "opacity" || target === "blink") {
     if (mode === "boolean") {
       const cases = casesArray.map((item, index) => {
         const casePath = pathIndex(casesPath, index);
