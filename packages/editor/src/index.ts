@@ -18,3 +18,10 @@ export type {
 } from "./types/schema";
 
 export type { EditorStore, EditorStoreDefinition } from "./stores/editor.store";
+
+export {
+  BINDING_VALUES_PROTOCOL_V1,
+  parseBindingValuesServerMessageV1,
+  reduceBindingValuesByServerMessageV1,
+} from "./runtime/protocolV1";
+export type { BindingValuesProtocolVersionV1, BindingValuesServerMessageV1 } from "./runtime/protocolV1";
