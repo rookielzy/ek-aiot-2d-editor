@@ -72,7 +72,10 @@ function requireFiniteNumber(value: JsonValue, path: string): number {
   return value;
 }
 
-function requireOptionalFiniteNumber(value: JsonValue | undefined, path: string): number | undefined {
+function requireOptionalFiniteNumber(
+  value: JsonValue | undefined,
+  path: string,
+): number | undefined {
   if (value === undefined) return undefined;
   return requireFiniteNumber(value, path);
 }
@@ -88,7 +91,10 @@ function requireBindingRuntimeValue(value: JsonValue, path: string): BindingRunt
   invalidType(path, "string|finite number|boolean|null");
 }
 
-function parseBindingValuesMap(value: JsonValue, path: string): Record<string, BindingRuntimeValue> {
+function parseBindingValuesMap(
+  value: JsonValue,
+  path: string,
+): Record<string, BindingRuntimeValue> {
   const obj = requireObject(value, path);
   const values: Record<string, BindingRuntimeValue> = {};
   for (const key of Object.keys(obj)) {
@@ -125,14 +131,21 @@ function parseBindingValuesServerMessageV1FromJson(value: JsonValue): BindingVal
     const codeRaw = getField(root, "code");
     const code = codeRaw === undefined ? undefined : requireString(codeRaw, "code");
 
-    if (ts === undefined) return code === undefined ? { v: 1, kind: "error", message } : { v: 1, kind: "error", message, code };
-    return code === undefined ? { v: 1, kind: "error", ts, message } : { v: 1, kind: "error", ts, message, code };
+    if (ts === undefined)
+      return code === undefined
+        ? { v: 1, kind: "error", message }
+        : { v: 1, kind: "error", message, code };
+    return code === undefined
+      ? { v: 1, kind: "error", ts, message }
+      : { v: 1, kind: "error", ts, message, code };
   }
 
   invalidValue("kind", '"snapshot"|"patch"|"error"');
 }
 
-export function parseBindingValuesServerMessageV1(text: string): ParseBindingValuesServerMessageV1Result {
+export function parseBindingValuesServerMessageV1(
+  text: string,
+): ParseBindingValuesServerMessageV1Result {
   try {
     const trimmed = text.replace(/^\uFEFF/, "").trim();
     const root = JSON.parse(trimmed) as JsonValue;

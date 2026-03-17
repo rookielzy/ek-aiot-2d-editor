@@ -24,4 +24,10 @@ export {
   parseBindingValuesServerMessageV1,
   reduceBindingValuesByServerMessageV1,
 } from "./runtime/protocolV1";
-export type { BindingValuesProtocolVersionV1, BindingValuesServerMessageV1 } from "./runtime/protocolV1";
+export type {
+  BindingValuesProtocolVersionV1,
+  BindingValuesServerMessageV1,
+} from "./runtime/protocolV1";
+
+export { stringifyBindingValuesClientMessageV1 } from "./runtime/protocolV1Client";
+export type { BindingValuesClientMessageV1 } from "./runtime/protocolV1Client";
