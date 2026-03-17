@@ -76,6 +76,65 @@ export function getNearestOrthogonalSegment(params: {
   return { index: bestIndex, kind: bestKind };
 }
 
+export function getNearestPolylineSegment(params: {
+  points: PipePoint[];
+  pointer: PipePoint;
+  thresholdWorld: number;
+}): { index: number; projected: PipePoint } | null {
+  const thresholdWorld = Number.isFinite(params.thresholdWorld) ? params.thresholdWorld : 0;
+  if (thresholdWorld <= 0) return null;
+
+  const pointer = params.pointer;
+  if (!Number.isFinite(pointer.x) || !Number.isFinite(pointer.y)) return null;
+
+  const points = params.points;
+  if (points.length < 2) return null;
+
+  const thresholdSq = thresholdWorld * thresholdWorld;
+
+  let bestIndex = -1;
+  let bestDistanceSq = thresholdSq;
+  let bestProjected: PipePoint | null = null;
+
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (!a || !b) continue;
+    if (
+      !Number.isFinite(a.x) ||
+      !Number.isFinite(a.y) ||
+      !Number.isFinite(b.x) ||
+      !Number.isFinite(b.y)
+    ) {
+      continue;
+    }
+
+    const abX = b.x - a.x;
+    const abY = b.y - a.y;
+    const lenSq = abX * abX + abY * abY;
+    if (lenSq === 0) continue;
+
+    const apX = pointer.x - a.x;
+    const apY = pointer.y - a.y;
+    const t = clampNumber((apX * abX + apY * abY) / lenSq, 0, 1);
+
+    const projectedX = a.x + abX * t;
+    const projectedY = a.y + abY * t;
+
+    const dx = pointer.x - projectedX;
+    const dy = pointer.y - projectedY;
+    const distanceSq = dx * dx + dy * dy;
+    if (distanceSq > bestDistanceSq) continue;
+
+    bestIndex = i;
+    bestDistanceSq = distanceSq;
+    bestProjected = { x: projectedX, y: projectedY };
+  }
+
+  if (bestIndex < 0 || !bestProjected) return null;
+  return { index: bestIndex, projected: bestProjected };
+}
+
 export function isOrthogonalCorner(points: PipePoint[], index: number): boolean {
   if (index <= 0) return false;
   if (index >= points.length - 1) return false;
