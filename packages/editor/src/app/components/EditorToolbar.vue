@@ -181,7 +181,7 @@ function onZoomOut(): void {
           v-if="store.activeTool === EditorTool.DRAW_PIPE"
           class="rounded bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600"
         >
-          Enter 完成 / 双击完成 / Esc 取消
+          Enter/双击完成 / Esc 取消 / Shift：自由折线
         </div>
         <div
           v-if="store.activeTool === EditorTool.EDIT_PIPE"

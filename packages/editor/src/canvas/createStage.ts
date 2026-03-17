@@ -372,8 +372,11 @@ export function createStage(
 
   const DRAG_THRESHOLD = 3;
 
+  type PipeDraftConstraint = "orthogonal" | "free";
+
   let selectedNodeIds: string[] = [];
   let pipeDraftPointsWorld: PipePoint[] = [];
+  let pipeDraftPointerWorldLatest: PipePoint | null = null;
   let pipeDraftReferenceRects: SnapReferenceRect[] = [];
   let pipeDraftReferenceDirty = true;
   const PIPE_VERTEX_HANDLE_RADIUS = 6;
@@ -1979,6 +1982,7 @@ export function createStage(
 
   function clearPipeDraft(): void {
     pipeDraftPointsWorld = [];
+    pipeDraftPointerWorldLatest = null;
     pipeDraftReferenceRects = [];
     pipeDraftReferenceDirty = true;
     pipeDraftLine.points([]);
@@ -2019,6 +2023,61 @@ export function createStage(
     const dx = raw.x - last.x;
     const dy = raw.y - last.y;
     return Math.abs(dx) >= Math.abs(dy) ? { x: raw.x, y: last.y } : { x: last.x, y: raw.y };
+  }
+
+  function resolvePipeDraftNextPoint(params: {
+    last: PipePoint;
+    raw: PipePoint;
+    constraint: PipeDraftConstraint;
+    referenceRects: SnapReferenceRect[];
+  }): { point: PipePoint; snap: SnapResult } | null {
+    const base =
+      params.constraint === "orthogonal"
+        ? projectOrthogonal(params.last, params.raw)
+        : { x: params.raw.x, y: params.raw.y };
+
+    if (base.x === params.last.x && base.y === params.last.y) return null;
+
+    const resolved = resolvePointSnap({ point: base, referenceRects: params.referenceRects });
+    if (params.constraint === "free") return { point: resolved.point, snap: resolved.snap };
+
+    const horizontal = base.y === params.last.y;
+    const axisSnap = toAxisSnap({ snap: resolved.snap, axis: horizontal ? "x" : "y" });
+    const point: PipePoint = horizontal
+      ? { x: base.x + axisSnap.dx, y: base.y }
+      : { x: base.x, y: base.y + axisSnap.dy };
+
+    if (point.x === params.last.x && point.y === params.last.y) return null;
+    return { point, snap: axisSnap };
+  }
+
+  function syncPipeDraftPreviewFromLatestPointer(params: { shiftKey: boolean }): void {
+    if (tool !== EditorTool.DRAW_PIPE) return;
+    if (pipeDraftPointsWorld.length === 0) return;
+
+    const raw = pipeDraftPointerWorldLatest;
+    if (!raw) return;
+
+    const last = pipeDraftPointsWorld[pipeDraftPointsWorld.length - 1];
+    if (!last) return;
+
+    const referenceRects = snappingConfig.enabled ? ensurePipeDraftReferences() : [];
+    const constraint: PipeDraftConstraint = params.shiftKey ? "free" : "orthogonal";
+    const next = resolvePipeDraftNextPoint({
+      last,
+      raw,
+      constraint,
+      referenceRects,
+    });
+
+    if (!next) {
+      syncSnapGuides(EMPTY_SNAP);
+      renderPipeDraft(null);
+      return;
+    }
+
+    syncSnapGuides(next.snap);
+    renderPipeDraft(next.point);
   }
 
   function renderPipeDraft(previewPoint: PipePoint | null): void {
@@ -2151,6 +2210,11 @@ export function createStage(
       if (event.key === "Enter") {
         if (event.cancelable) event.preventDefault();
         finishPipeDraw();
+        return;
+      }
+
+      if (event.key === "Shift") {
+        syncPipeDraftPreviewFromLatestPointer({ shiftKey: true });
       }
       return;
     }
@@ -2164,13 +2228,20 @@ export function createStage(
   }
 
   function onKeyUp(event: KeyboardEvent): void {
-    if (event.code !== "Space") return;
-    if (!spacePressed) return;
+    if (event.code === "Space") {
+      if (!spacePressed) return;
+      spacePressed = false;
+      stopPanning();
+      if (isMouseOver && event.cancelable) event.preventDefault();
+      return;
+    }
 
-    spacePressed = false;
-    stopPanning();
-
-    if (isMouseOver && event.cancelable) event.preventDefault();
+    if (event.key !== "Shift") return;
+    if (isEditableTarget(event.target)) return;
+    if (!isEditMode()) return;
+    if (activeStageId !== stageId) return;
+    if (tool !== EditorTool.DRAW_PIPE) return;
+    syncPipeDraftPreviewFromLatestPointer({ shiftKey: false });
   }
 
   function onContextMenu(event: MouseEvent): void {
@@ -2228,6 +2299,8 @@ export function createStage(
       if (!Number.isFinite(world.x) || !Number.isFinite(world.y)) return;
 
       const rawPoint: PipePoint = { x: world.x, y: world.y };
+      pipeDraftPointerWorldLatest = rawPoint;
+      const constraint: PipeDraftConstraint = event.shiftKey ? "free" : "orthogonal";
       const referenceRects = snappingConfig.enabled ? ensurePipeDraftReferences() : [];
 
       if (pipeDraftPointsWorld.length === 0) {
@@ -2244,25 +2317,19 @@ export function createStage(
           : undefined;
       if (!last) return;
 
-      const nextPoint = projectOrthogonal(last, rawPoint);
-      if (nextPoint.x === last.x && nextPoint.y === last.y) {
+      const next = resolvePipeDraftNextPoint({
+        last,
+        raw: rawPoint,
+        constraint,
+        referenceRects,
+      });
+      if (!next) {
         hideSnapGuides();
         return;
       }
 
-      const resolved = resolvePointSnap({ point: nextPoint, referenceRects });
-      const horizontal = nextPoint.y === last.y;
-      const axisSnap = toAxisSnap({ snap: resolved.snap, axis: horizontal ? "x" : "y" });
-      const snappedPoint: PipePoint = horizontal
-        ? { x: nextPoint.x + axisSnap.dx, y: nextPoint.y }
-        : { x: nextPoint.x, y: nextPoint.y + axisSnap.dy };
-      if (snappedPoint.x === last.x && snappedPoint.y === last.y) {
-        hideSnapGuides();
-        return;
-      }
-
-      pipeDraftPointsWorld.push(snappedPoint);
-      syncSnapGuides(axisSnap);
+      pipeDraftPointsWorld.push(next.point);
+      syncSnapGuides(next.snap);
       renderPipeDraft(null);
       return;
     }
@@ -2392,17 +2459,24 @@ export function createStage(
       if (!last) return;
 
       const rawPoint: PipePoint = { x: world.x, y: world.y };
-      const projected = projectOrthogonal(last, rawPoint);
+      pipeDraftPointerWorldLatest = rawPoint;
+      const constraint: PipeDraftConstraint = event.shiftKey ? "free" : "orthogonal";
       const referenceRects = snappingConfig.enabled ? ensurePipeDraftReferences() : [];
-      const resolved = resolvePointSnap({ point: projected, referenceRects });
-      const horizontal = projected.y === last.y;
-      const axisSnap = toAxisSnap({ snap: resolved.snap, axis: horizontal ? "x" : "y" });
-      const preview: PipePoint = horizontal
-        ? { x: projected.x + axisSnap.dx, y: projected.y }
-        : { x: projected.x, y: projected.y + axisSnap.dy };
-      const nextPreview = preview.x === last.x && preview.y === last.y ? null : preview;
-      syncSnapGuides(nextPreview ? axisSnap : EMPTY_SNAP);
-      renderPipeDraft(nextPreview);
+      const next = resolvePipeDraftNextPoint({
+        last,
+        raw: rawPoint,
+        constraint,
+        referenceRects,
+      });
+
+      if (!next) {
+        syncSnapGuides(EMPTY_SNAP);
+        renderPipeDraft(null);
+        return;
+      }
+
+      syncSnapGuides(next.snap);
+      renderPipeDraft(next.point);
       return;
     }
 
