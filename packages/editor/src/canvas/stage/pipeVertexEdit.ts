@@ -90,6 +90,19 @@ export function isOrthogonalCorner(points: PipePoint[], index: number): boolean 
   return prevSeg !== null && nextSeg !== null && prevSeg !== nextSeg;
 }
 
+export function isOrthogonalPolyline(points: PipePoint[]): boolean {
+  if (points.length < 2) return false;
+
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (!a || !b) return false;
+    if (!getSegmentKind(a, b)) return false;
+  }
+
+  return true;
+}
+
 export function insertDoglegAtSegment(params: {
   points: PipePoint[];
   segmentIndex: number;

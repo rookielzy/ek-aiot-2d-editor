@@ -49,6 +49,7 @@ import {
   getNearestOrthogonalSegment,
   insertDoglegAtSegment,
   isOrthogonalCorner,
+  isOrthogonalPolyline,
   removeDoglegAtSegment,
   type SegmentKind,
 } from "./stage/pipeVertexEdit";
@@ -132,16 +133,27 @@ interface DragSession {
   referenceRects: SnapReferenceRect[];
 }
 
-interface PipeVertexDragState {
-  nodeId: string;
-  pointIndex: number;
-  startPointerWorld: PipePoint;
-  pointerWorldLatest: PipePoint;
-  startPointsWorld: PipePoint[];
-  prevSeg: SegmentKind;
-  nextSeg: SegmentKind;
-  referenceRects: SnapReferenceRect[];
-}
+type PipeVertexDragState =
+  | {
+      kind: "orthogonal-corner";
+      nodeId: string;
+      pointIndex: number;
+      startPointerWorld: PipePoint;
+      pointerWorldLatest: PipePoint;
+      startPointsWorld: PipePoint[];
+      prevSeg: SegmentKind;
+      nextSeg: SegmentKind;
+      referenceRects: SnapReferenceRect[];
+    }
+  | {
+      kind: "polyline-point";
+      nodeId: string;
+      pointIndex: number;
+      startPointerWorld: PipePoint;
+      pointerWorldLatest: PipePoint;
+      startPointsWorld: PipePoint[];
+      referenceRects: SnapReferenceRect[];
+    };
 
 interface OrderedNodeItem {
   node: NodeInstance;
@@ -1836,7 +1848,7 @@ export function createStage(
     }
 
     const pointsWorld = computePipePointsWorld(node);
-    if (!pointsWorld || pointsWorld.length < 3) {
+    if (!pointsWorld || pointsWorld.length < 2) {
       if (pipeVertexHandles.length > 0) {
         clearPipeVertexHandles();
         worldLayer.batchDraw();
@@ -1844,12 +1856,18 @@ export function createStage(
       return;
     }
 
-    const cornerIndices: number[] = [];
-    for (let i = 1; i < pointsWorld.length - 1; i += 1) {
-      if (isOrthogonalCorner(pointsWorld, i)) cornerIndices.push(i);
+    const isOrthogonal = isOrthogonalPolyline(pointsWorld);
+
+    const handleIndices: number[] = [];
+    if (isOrthogonal) {
+      for (let i = 1; i < pointsWorld.length - 1; i += 1) {
+        if (isOrthogonalCorner(pointsWorld, i)) handleIndices.push(i);
+      }
+    } else {
+      for (let i = 0; i < pointsWorld.length; i += 1) handleIndices.push(i);
     }
 
-    if (cornerIndices.length === 0) {
+    if (handleIndices.length === 0) {
       if (pipeVertexHandles.length > 0) {
         clearPipeVertexHandles();
         worldLayer.batchDraw();
@@ -1859,14 +1877,14 @@ export function createStage(
 
     const shouldRebuild =
       pipeVertexHandleNodeId !== selectedId ||
-      pipeVertexHandles.length !== cornerIndices.length ||
-      !cornerIndices.every((index, i) => pipeVertexHandlePointIndices[i] === index);
+      pipeVertexHandles.length !== handleIndices.length ||
+      !handleIndices.every((index, i) => pipeVertexHandlePointIndices[i] === index);
 
     if (shouldRebuild) {
       clearPipeVertexHandles();
       pipeVertexHandleNodeId = selectedId;
 
-      for (const pointIndex of cornerIndices) {
+      for (const pointIndex of handleIndices) {
         const point = pointsWorld[pointIndex];
         if (!point) continue;
 
@@ -1942,6 +1960,25 @@ export function createStage(
     }
 
     return { pointsWorld: params.pointsWorld, snap };
+  }
+
+  function applyPolylinePointDrag(params: {
+    startPointsWorld: PipePoint[];
+    pointIndex: number;
+    dx: number;
+    dy: number;
+    referenceRects: SnapReferenceRect[];
+  }): { pointsWorld: PipePoint[]; snap: SnapResult } {
+    const next: PipePoint[] = params.startPointsWorld.map((point) => ({ x: point.x, y: point.y }));
+
+    const target = next[params.pointIndex];
+    if (!target) return { pointsWorld: next, snap: EMPTY_SNAP };
+
+    const raw: PipePoint = { x: target.x + params.dx, y: target.y + params.dy };
+    const resolved = resolvePointSnap({ point: raw, referenceRects: params.referenceRects });
+    target.x = resolved.point.x;
+    target.y = resolved.point.y;
+    return { pointsWorld: next, snap: resolved.snap };
   }
 
   function applyPipeVertexPreviewFromWorldPoints(params: {
@@ -2355,29 +2392,47 @@ export function createStage(
         if (!pointsWorld) return;
 
         const pointIndex = handleHit.pointIndex;
-        const prev = pointsWorld[pointIndex - 1];
         const cur = pointsWorld[pointIndex];
-        const next = pointsWorld[pointIndex + 1];
-        if (!prev || !cur || !next) return;
-
-        const prevSeg = getSegmentKind(prev, cur);
-        const nextSeg = getSegmentKind(cur, next);
-        if (!prevSeg || !nextSeg || prevSeg === nextSeg) return;
-
-        if (event.cancelable) event.preventDefault();
+        if (!cur) return;
 
         const referenceRects = snappingConfig.enabled
           ? buildPipeAnchorReferenceRects({ excludeNodeIds: new Set([handleHit.nodeId]) })
           : [];
 
+        if (isOrthogonalPolyline(pointsWorld)) {
+          const prev = pointsWorld[pointIndex - 1];
+          const next = pointsWorld[pointIndex + 1];
+          if (!prev || !next) return;
+
+          const prevSeg = getSegmentKind(prev, cur);
+          const nextSeg = getSegmentKind(cur, next);
+          if (!prevSeg || !nextSeg || prevSeg === nextSeg) return;
+
+          if (event.cancelable) event.preventDefault();
+
+          pipeVertexDrag = {
+            kind: "orthogonal-corner",
+            nodeId: handleHit.nodeId,
+            pointIndex,
+            startPointerWorld: { x: world.x, y: world.y },
+            pointerWorldLatest: { x: world.x, y: world.y },
+            startPointsWorld: pointsWorld,
+            prevSeg,
+            nextSeg,
+            referenceRects,
+          };
+          return;
+        }
+
+        if (event.cancelable) event.preventDefault();
+
         pipeVertexDrag = {
+          kind: "polyline-point",
           nodeId: handleHit.nodeId,
           pointIndex,
           startPointerWorld: { x: world.x, y: world.y },
           pointerWorldLatest: { x: world.x, y: world.y },
           startPointsWorld: pointsWorld,
-          prevSeg,
-          nextSeg,
           referenceRects,
         };
         return;
@@ -2493,6 +2548,22 @@ export function createStage(
 
       const dx = world.x - pipeVertexDrag.startPointerWorld.x;
       const dy = world.y - pipeVertexDrag.startPointerWorld.y;
+
+      if (pipeVertexDrag.kind === "polyline-point") {
+        const dragged = applyPolylinePointDrag({
+          startPointsWorld: pipeVertexDrag.startPointsWorld,
+          pointIndex: pipeVertexDrag.pointIndex,
+          dx,
+          dy,
+          referenceRects: pipeVertexDrag.referenceRects,
+        });
+        syncSnapGuides(dragged.snap);
+        applyPipeVertexPreviewFromWorldPoints({
+          nodeId: pipeVertexDrag.nodeId,
+          pointsWorld: dragged.pointsWorld,
+        });
+        return;
+      }
 
       const nextPointsWorld = applyCornerDrag({
         points: pipeVertexDrag.startPointsWorld,
@@ -2635,21 +2706,33 @@ export function createStage(
       const dx = pipeVertexDrag.pointerWorldLatest.x - pipeVertexDrag.startPointerWorld.x;
       const dy = pipeVertexDrag.pointerWorldLatest.y - pipeVertexDrag.startPointerWorld.y;
 
-      const nextPointsWorld = applyCornerDrag({
-        points: pipeVertexDrag.startPointsWorld,
-        index: pipeVertexDrag.pointIndex,
-        dx,
-        dy,
-        prevSeg: pipeVertexDrag.prevSeg,
-        nextSeg: pipeVertexDrag.nextSeg,
-      });
-      const snapped = applySnapToCorner({
-        pointsWorld: nextPointsWorld,
-        pointIndex: pipeVertexDrag.pointIndex,
-        prevSeg: pipeVertexDrag.prevSeg,
-        nextSeg: pipeVertexDrag.nextSeg,
-        referenceRects: pipeVertexDrag.referenceRects,
-      });
+      let nextPointsWorld: PipePoint[] = [];
+
+      if (pipeVertexDrag.kind === "polyline-point") {
+        nextPointsWorld = applyPolylinePointDrag({
+          startPointsWorld: pipeVertexDrag.startPointsWorld,
+          pointIndex: pipeVertexDrag.pointIndex,
+          dx,
+          dy,
+          referenceRects: pipeVertexDrag.referenceRects,
+        }).pointsWorld;
+      } else {
+        const nextPointsWorldFromCorner = applyCornerDrag({
+          points: pipeVertexDrag.startPointsWorld,
+          index: pipeVertexDrag.pointIndex,
+          dx,
+          dy,
+          prevSeg: pipeVertexDrag.prevSeg,
+          nextSeg: pipeVertexDrag.nextSeg,
+        });
+        nextPointsWorld = applySnapToCorner({
+          pointsWorld: nextPointsWorldFromCorner,
+          pointIndex: pipeVertexDrag.pointIndex,
+          prevSeg: pipeVertexDrag.prevSeg,
+          nextSeg: pipeVertexDrag.nextSeg,
+          referenceRects: pipeVertexDrag.referenceRects,
+        }).pointsWorld;
+      }
 
       const nodeId = pipeVertexDrag.nodeId;
       if (!options.onPipeEditCommit) {
@@ -2659,7 +2742,7 @@ export function createStage(
 
       const applied = applyPipeVertexPreviewFromWorldPoints({
         nodeId,
-        pointsWorld: snapped.pointsWorld,
+        pointsWorld: nextPointsWorld,
       });
       if (!applied) {
         resetPipeVertexDrag({ revert: true });
@@ -2669,7 +2752,7 @@ export function createStage(
       }
 
       pipeVertexDrag = null;
-      options.onPipeEditCommit({ id: nodeId, pointsWorld: snapped.pointsWorld });
+      options.onPipeEditCommit({ id: nodeId, pointsWorld: nextPointsWorld });
 
       resetNodeDragGesture();
       resetSelectionGesture();
