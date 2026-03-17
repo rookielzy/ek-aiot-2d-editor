@@ -31,3 +31,10 @@ export type {
 
 export { stringifyBindingValuesClientMessageV1 } from "./runtime/protocolV1Client";
 export type { BindingValuesClientMessageV1 } from "./runtime/protocolV1Client";
+
+export { createHttpPollingBindingValuesConnector } from "./runtime/connectors/httpPolling";
+export type {
+  BindingValuesConnector,
+  HttpPollingBindingValuesConnectorOptions,
+  HttpPollingConnectorError,
+} from "./runtime/connectors/httpPolling";
