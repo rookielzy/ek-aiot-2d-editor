@@ -38,3 +38,9 @@ export type {
   HttpPollingBindingValuesConnectorOptions,
   HttpPollingConnectorError,
 } from "./runtime/connectors/httpPolling";
+
+export { createWebSocketBindingValuesConnector } from "./runtime/connectors/webSocket";
+export type {
+  WebSocketBindingValuesConnectorOptions,
+  WebSocketConnectorError,
+} from "./runtime/connectors/webSocket";
