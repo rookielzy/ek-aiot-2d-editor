@@ -56,11 +56,10 @@
 
 仅 `edit` 支持：
 
-- click-click 追加点位；默认正交；按住 `Shift` 临时切到自由折线（同一条 pipe 可混合段；草稿预览不写 store）
+- click-click 追加点位；默认正交；按住 `Shift` 临时切到自由折线；同一条 pipe 可混合正交段与斜线段（草稿预览不写 store）
 - 吸附开启时：正交 = 轴向吸附；自由 = x/y 双轴吸附（网格 + 节点 bbox 边/中线）
-- 完成：`Enter` / 双击
-- 取消：`ESC`
-- 完成/取消后自动回到选择态
+- 完成：`Enter` / 双击；完成后自动回到选择态
+- 取消：`Esc`；取消后自动回到选择态
 
 同页多实例：按键只作用于最近交互的画布实例。
 
@@ -69,10 +68,14 @@
 仅 `edit` 支持：
 
 - 进入方式：Toolbar「编辑」（`edit-pipe`）
-- 单选 pipe：出现拐点 handles（白底蓝边圆点；仅拐点，不含端点）
-- 拖拽拐点：保持正交，联动相邻点；mouseup 提交（写入 store，undo/redo 可回滚）
-- 双击线段：插入中间点（生成 dogleg；保持正交；可 undo/redo）
-- 双击可收口的中间段：删除中间点并收口回直线（points -2；可 undo/redo）
+- 单选正交 pipe：出现 corner handles（白底蓝边圆点；仅拐点，不含端点）
+- 单选自由折线（polyline）pipe：出现全点 handles（含端点；端点可拖拽）
+- 拖拽正交 pipe 的 corner：默认保持正交，联动相邻点；按住 `Shift` 临时切到自由拖拽；mouseup 提交（写入 store，undo/redo 可回滚）
+- 拖拽自由折线（polyline）pipe 的 handle：自由拖拽对应点位；mouseup 提交（写入 store，undo/redo 可回滚）
+- 双击正交 pipe 线段：插入中间点（生成 dogleg；保持正交；可 undo/redo）
+- 双击正交 pipe 可收口的中间段：删除中间点并收口回直线（points -2；可 undo/redo）
+- 双击自由折线（polyline）pipe 线段：在最近线段投影点插入顶点（可 undo/redo）
+- 双击自由折线（polyline）pipe 的 handle：删除该点（含端点；至少保留 2 个点；可 undo/redo）
 - `Esc`：取消当前拖拽并退出 edit-pipe，回到选择态
 - 导出 PNG：不包含 handles
 

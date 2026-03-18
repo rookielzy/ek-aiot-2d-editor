@@ -181,13 +181,13 @@ function onZoomOut(): void {
           v-if="store.activeTool === EditorTool.DRAW_PIPE"
           class="rounded bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600"
         >
-          Enter/双击完成 / Esc 取消 / Shift：自由折线
+          Enter/双击完成 / Esc 取消 / Shift：临时自由
         </div>
         <div
           v-if="store.activeTool === EditorTool.EDIT_PIPE"
           class="rounded bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600"
         >
-          拖拽拐点编辑 / 双击线段插入或删除中间点 / Esc 回到选择
+          正交默认 / Shift 临时自由 / 双击线段插点 / 双击点删点 / Esc 回到选择
         </div>
         <button
           type="button"
