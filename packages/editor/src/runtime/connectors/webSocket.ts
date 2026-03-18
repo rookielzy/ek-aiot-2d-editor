@@ -138,8 +138,12 @@ export function createWebSocketBindingValuesConnector(
   }
 
   function resolveCloseMessage(event: CloseEvent): string {
-    const reason = event.reason && event.reason.trim().length > 0 ? `, reason="${event.reason}"` : "";
-    return resolveNonEmptyString(`WebSocket closed: code=${event.code}${reason}`, "WebSocket closed");
+    const reason =
+      event.reason && event.reason.trim().length > 0 ? `, reason="${event.reason}"` : "";
+    return resolveNonEmptyString(
+      `WebSocket closed: code=${event.code}${reason}`,
+      "WebSocket closed",
+    );
   }
 
   function scheduleReconnect(targetRunId: number): void {
@@ -152,10 +156,13 @@ export function createWebSocketBindingValuesConnector(
     );
     reconnectAttempt += 1;
 
-    reconnectTimer = setTimeout(() => {
-      reconnectTimer = null;
-      connect(targetRunId);
-    }, Math.max(0, delay));
+    reconnectTimer = setTimeout(
+      () => {
+        reconnectTimer = null;
+        connect(targetRunId);
+      },
+      Math.max(0, delay),
+    );
   }
 
   function sendClientMessage(

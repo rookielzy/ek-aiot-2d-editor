@@ -44,3 +44,5 @@ export type {
   WebSocketBindingValuesConnectorOptions,
   WebSocketConnectorError,
 } from "./runtime/connectors/webSocket";
+
+export { collectRequiredBindingKeys } from "./runtime/requiredBindingKeys";
