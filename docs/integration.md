@@ -90,7 +90,7 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - 仅 `display` 消费真实值
 - `edit/preview` 仍显示预览文本 `--`
 - PNG 导出：导出当前帧（当前时刻画面）；不包含 selection/guide/transformer/vertex handles；不做 gif/video
-- 规则绑定（3.1.1）：全局只使用 `bindingValues`；key 统一 `deviceId:propertyId`
+- 规则绑定（runtime）：全局只使用 `bindingValues`；key 统一 `deviceId:propertyId`
   - 节点（测点文本 / 颜色规则 / 弱化规则 / blink）：`deviceId` 来自设备绑定；规则仅配置 `propertyId`
   - 管道（流向/速度）：`flowBindingKey/flowSpeedBindingKey` 直接查询 `bindingValues`（手填完整 key；仅 trim；不做结构化校验）
 - 除了驱动测点文本，也可驱动管道方向控制（需 pipe 配置 `flowBindingKey/flowActiveValues/flowReverseValues`）
@@ -99,6 +99,8 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - 也可驱动节点弱化规则（需 node 配置 `runtimeStyle.visualRules`；target=`opacity/visible`；仅 `display` 生效；key 同样是 `deviceId:propertyId`）
 - 也可驱动节点告警闪烁（需 node 配置 `runtimeStyle.visualRules`；target=`blink`；value=dimFactor；仅 `display` 生效；key 同样是 `deviceId:propertyId`）
 - `bindingValues` 属于宿主运行态输入；不进 store，不进 `EditorDocument`
+- 标准 HTTP / WebSocket 接入、payload shape、错误语义，见 `./data-protocol.md`
+- 本节只说明 `EditorShell` 如何消费 `bindingValues`
 
 ### 4.5 `storeId`
 
@@ -247,3 +249,205 @@ export default {
 ## 8. SSR/同构提示
 
 Konva 依赖 DOM；若在 SSR 框架中使用，需要确保编辑器只在 client 端渲染（例如 client-only 包装）。
+
+## 9. Runtime 数据接入（connector）
+
+这一层由宿主负责：
+
+- `EditorShell` 不联网
+- connector 负责建立连接、接收消息、合并为 `bindingValues`
+- 宿主把最新 `bindingValues` 传给 `<EditorShell mode="display" />`
+
+推荐链路：
+
+1. 宿主加载 `EditorDocument`
+2. 宿主调用 `collectRequiredBindingKeys(doc)`
+3. 宿主创建 HTTP polling 或 WebSocket connector
+4. connector 在 `onUpdate(values)` 中回写宿主状态
+5. 宿主把该状态传给 `EditorShell`
+
+### 9.1 HTTP 轮询示例
+
+```vue
+<script setup lang="ts">
+import {
+  EditorShell,
+  collectRequiredBindingKeys,
+  createHttpPollingBindingValuesConnector,
+  type BindingValues,
+  type EditorDocument,
+} from "@ek-aiot/2d-editor";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+
+const doc = ref<EditorDocument | null>(null);
+const bindingValues = ref<BindingValues>({});
+
+const requiredKeys = computed(() => {
+  return doc.value ? collectRequiredBindingKeys(doc.value) : [];
+});
+
+const connector = createHttpPollingBindingValuesConnector({
+  url: "/api/runtime/bindings",
+  onUpdate(values) {
+    bindingValues.value = values;
+  },
+  onError(error) {
+    console.error("[binding-values:http]", error);
+  },
+});
+
+watch(
+  requiredKeys,
+  (keys) => {
+    connector.setKeys(keys);
+  },
+  { immediate: true },
+);
+
+onMounted(() => {
+  connector.start();
+});
+
+onBeforeUnmount(() => {
+  connector.stop();
+});
+</script>
+
+<template>
+  <div class="h-screen w-screen">
+    <EditorShell mode="display" :binding-values="bindingValues" />
+  </div>
+</template>
+```
+
+说明：
+
+- `doc.value` 代表宿主当前持有的 display 文档
+- 若文档切换，重新计算 `requiredKeys` 即可
+- 服务端最好在首次连接成功后先返回一帧 `snapshot`
+
+### 9.2 WebSocket 示例
+
+```ts
+import {
+  collectRequiredBindingKeys,
+  createWebSocketBindingValuesConnector,
+  type BindingValues,
+  type EditorDocument,
+} from "@ek-aiot/2d-editor";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+
+const doc = ref<EditorDocument | null>(null);
+const bindingValues = ref<BindingValues>({});
+
+const requiredKeys = computed(() => {
+  return doc.value ? collectRequiredBindingKeys(doc.value) : [];
+});
+
+const connector = createWebSocketBindingValuesConnector({
+  url: () => "wss://example.com/runtime",
+  onUpdate(values) {
+    bindingValues.value = values;
+  },
+  onError(error) {
+    console.error("[binding-values:ws]", error);
+  },
+});
+
+watch(
+  requiredKeys,
+  (keys) => {
+    connector.setKeys(keys);
+  },
+  { immediate: true },
+);
+
+onMounted(() => {
+  connector.start();
+});
+
+onBeforeUnmount(() => {
+  connector.stop();
+});
+```
+
+说明：
+
+- connector 建连成功后会自动对当前 keys 发送 `subscribe`
+- `setKeys(nextKeys)` 会触发 `unsubscribe(prev) -> subscribe(next)`
+- 若服务端支持重连恢复，仍建议在重连成功后补一帧 `snapshot`
+
+### 9.3 非标准后端：`parseMessage` 适配
+
+若你的后端返回的不是 v1 标准 message，可在 connector 上自定义 `parseMessage(text)`。
+
+```ts
+import {
+  createHttpPollingBindingValuesConnector,
+  type BindingRuntimeValue,
+  type BindingValues,
+} from "@ek-aiot/2d-editor";
+import { ref } from "vue";
+
+interface LegacyPayload {
+  success: boolean;
+  data: Record<string, BindingRuntimeValue>;
+}
+
+const bindingValues = ref<BindingValues>({});
+
+const connector = createHttpPollingBindingValuesConnector({
+  url: "/api/legacy-runtime",
+  parseMessage(text) {
+    const payload = JSON.parse(text) as LegacyPayload;
+
+    if (!payload.success) {
+      return {
+        v: 1,
+        kind: "error",
+        code: "LEGACY_FAILURE",
+        message: "Legacy backend returned failure",
+      };
+    }
+
+    return {
+      v: 1,
+      kind: "snapshot",
+      values: payload.data,
+    };
+  },
+  onUpdate(values) {
+    bindingValues.value = values;
+  },
+});
+```
+
+适用场景：
+
+- 后端已经有既有 JSON shape，短期内不方便改成 v1 标准
+- 宿主希望在 connector 层统一适配，而不是在业务层手动转换
+
+### 9.4 生命周期与多实例建议
+
+- 一份 display 文档，推荐配一套独立 connector
+- 若同页有多个 `store-id`，推荐每个实例各自维护自己的 connector 与 `bindingValues`
+- `preview/edit` 不消费 runtime 值；connector 一般只在 `display` 场景启用
+- 组件卸载时记得 `stop()`
+- 文档切换、导入新 JSON、display 文档结构变化后，重新计算 `collectRequiredBindingKeys(doc)`
+
+### 9.5 低层 helper
+
+如果你不使用官方 connector，也可以直接复用低层 helper：
+
+```ts
+import {
+  parseBindingValuesServerMessageV1,
+  reduceBindingValuesByServerMessageV1,
+  stringifyBindingValuesClientMessageV1,
+} from "@ek-aiot/2d-editor";
+```
+
+适用场景：
+
+- 你已经有自研网络层
+- 你只想复用协议解析、归约与 WS 订阅消息生成逻辑

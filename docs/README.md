@@ -7,6 +7,7 @@
 - 项目结构：`./project-structure.md`
 - 技术架构：`./architecture.md`
 - 数据 Schema：`./schema.md`
+- Runtime 数据协议：`./data-protocol.md`
 - 集成指南：`./integration.md`
 - 交互与快捷键：`./interactions.md`
 - FAQ：`./faq.md`
@@ -63,4 +64,4 @@ pnpm typecheck
 
 ## 需求来源
 
-- 当前 PRD：`../prd/PRDV3.0.md`
+- 当前 PRD：`../prd/PRDV4.0.md`
