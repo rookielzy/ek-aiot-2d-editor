@@ -10,6 +10,7 @@ import {
 import { parseEditorDocumentJson } from "../../utils/editorDocumentCodec";
 import { downloadBlob, downloadJson } from "../utils/download";
 import { buildExportFilename, buildPngFilename } from "../utils/filename";
+import { useEditorUiRuntime } from "../editorUiRuntimeContext";
 
 const ZOOM_STEP_MULTIPLIER = 1.05;
 
@@ -22,8 +23,12 @@ const props = defineProps<{
 }>();
 
 const store = useEditorScopedStore();
+const uiRuntime = useEditorUiRuntime();
 const nodesCount = computed(() => store.nodes.length);
 const readonlyMode = computed(() => props.mode !== EditorMode.EDIT);
+const shellMessages = computed(() => uiRuntime.messages.shell);
+const toolbarMessages = computed(() => uiRuntime.messages.toolbar);
+const feedbackMessages = computed(() => uiRuntime.messages.feedback);
 
 const pngPixelRatio = ref<number>(2);
 const exportingPng = ref(false);
@@ -52,7 +57,7 @@ function onExportJson(): void {
   const doc = store.exportDocument();
   const json = JSON.stringify(doc, null, 2);
   downloadJson(buildExportFilename(), json);
-  setIoMessage({ kind: "success", text: "已导出 JSON" });
+  setIoMessage({ kind: "success", text: feedbackMessages.value.exportJsonSuccess });
 }
 
 function onImportJsonClick(): void {
@@ -72,23 +77,30 @@ async function onImportFileChange(event: Event): Promise<void> {
   try {
     text = await file.text();
   } catch (error) {
-    const message = error instanceof Error ? error.message : "无法读取文件";
-    setIoMessage({ kind: "error", text: truncateMessage(`导入失败：${message}`) });
+    const message =
+      error instanceof Error ? error.message : feedbackMessages.value.readFileFailedFallback;
+    setIoMessage({
+      kind: "error",
+      text: truncateMessage(`${feedbackMessages.value.importFailedPrefix}: ${message}`),
+    });
     return;
   }
 
   const parsed = parseEditorDocumentJson(text);
   if (!parsed.ok) {
-    setIoMessage({ kind: "error", text: truncateMessage(`导入失败：${parsed.error}`) });
+    setIoMessage({
+      kind: "error",
+      text: truncateMessage(`${feedbackMessages.value.importFailedPrefix}: ${parsed.error}`),
+    });
     return;
   }
 
-  const ok = window.confirm("导入会覆盖当前画布与节点，是否继续？");
+  const ok = window.confirm(feedbackMessages.value.importOverwriteConfirm);
   if (!ok) return;
 
   store.checkpointHistory();
   store.applyDocument(parsed.value);
-  setIoMessage({ kind: "success", text: "导入成功" });
+  setIoMessage({ kind: "success", text: feedbackMessages.value.importSuccess });
 }
 
 function onPngPixelRatioChange(event: Event): void {
@@ -102,10 +114,14 @@ async function onExportPng(): Promise<void> {
   try {
     const blob = await props.getPngBlob(pngPixelRatio.value);
     downloadBlob(buildPngFilename(), blob);
-    setIoMessage({ kind: "success", text: "已导出 PNG" });
+    setIoMessage({ kind: "success", text: feedbackMessages.value.exportPngSuccess });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "导出失败";
-    setIoMessage({ kind: "error", text: truncateMessage(`导出失败：${message}`) });
+    const message =
+      error instanceof Error ? error.message : feedbackMessages.value.exportPngFailedFallback;
+    setIoMessage({
+      kind: "error",
+      text: truncateMessage(`${feedbackMessages.value.exportPngFailedFallback}: ${message}`),
+    });
   } finally {
     exportingPng.value = false;
   }
@@ -125,10 +141,16 @@ function onZoomOut(): void {
 </script>
 
 <template>
-  <header class="flex h-12 items-center justify-between border-b bg-white px-3">
-    <div class="text-sm font-semibold text-slate-900">2D Editor</div>
+  <header
+    class="flex h-12 items-center justify-between border-b border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3"
+  >
+    <div class="text-sm font-semibold text-[var(--ek-text-primary)]">
+      {{ shellMessages.brand }}
+    </div>
     <div class="flex items-center gap-2">
-      <div class="text-xs text-slate-500">Nodes: {{ nodesCount }}</div>
+      <div class="text-xs text-[var(--ek-text-muted)]">
+        {{ shellMessages.nodesCount }}: {{ nodesCount }}
+      </div>
       <input
         v-if="!readonlyMode"
         ref="importInputRef"
@@ -143,148 +165,148 @@ function onZoomOut(): void {
           class="rounded border px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
           :class="
             store.activeTool === EditorTool.SELECT
-              ? 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
-              : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-50'
+              ? 'border-[var(--ek-accent)] bg-[var(--ek-accent)] text-white hover:bg-[var(--ek-accent-hover)]'
+              : 'border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]'
           "
-          title="选择"
+          :title="toolbarMessages.select"
           @click="store.setActiveTool(EditorTool.SELECT)"
         >
-          选择
+          {{ toolbarMessages.select }}
         </button>
         <button
           type="button"
           class="rounded border px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
           :class="
             store.activeTool === EditorTool.DRAW_PIPE
-              ? 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
-              : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-50'
+              ? 'border-[var(--ek-accent)] bg-[var(--ek-accent)] text-white hover:bg-[var(--ek-accent-hover)]'
+              : 'border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]'
           "
-          title="管道（绘制）"
+          :title="toolbarMessages.pipeDraw"
           @click="store.setActiveTool(EditorTool.DRAW_PIPE)"
         >
-          管道
+          {{ toolbarMessages.pipeDraw }}
         </button>
         <button
           type="button"
           class="rounded border px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
           :class="
             store.activeTool === EditorTool.EDIT_PIPE
-              ? 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
-              : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-50'
+              ? 'border-[var(--ek-accent)] bg-[var(--ek-accent)] text-white hover:bg-[var(--ek-accent-hover)]'
+              : 'border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]'
           "
-          title="管道（编辑）"
+          :title="toolbarMessages.pipeEdit"
           @click="store.setActiveTool(EditorTool.EDIT_PIPE)"
         >
-          编辑
+          {{ toolbarMessages.pipeEdit }}
         </button>
         <div
           v-if="store.activeTool === EditorTool.DRAW_PIPE"
-          class="rounded bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600"
+          class="rounded bg-[var(--ek-accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--ek-text-muted)]"
         >
           Enter/双击完成 / Esc 取消 / Shift：临时自由
         </div>
         <div
           v-if="store.activeTool === EditorTool.EDIT_PIPE"
-          class="rounded bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600"
+          class="rounded bg-[var(--ek-accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--ek-text-muted)]"
         >
           正交默认 / Shift 临时自由 / 双击线段插点 / 双击点删点 / Esc 回到选择
         </div>
         <button
           type="button"
-          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
           :disabled="!store.canUndo"
-          title="撤销 (Ctrl/⌘+Z)"
+          :title="toolbarMessages.undo"
           @click="store.undo()"
         >
-          撤销
+          {{ toolbarMessages.undo }}
         </button>
         <button
           type="button"
-          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
           :disabled="!store.canRedo"
-          title="重做 (Ctrl+Y / Ctrl+Shift+Z / ⇧⌘Z)"
+          :title="toolbarMessages.redo"
           @click="store.redo()"
         >
-          重做
+          {{ toolbarMessages.redo }}
         </button>
         <button
           type="button"
-          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
           :disabled="store.selectedNodeIds.length === 0"
-          title="复制 (Ctrl/⌘+C)"
+          :title="toolbarMessages.copy"
           @click="store.copySelectedNodes()"
         >
-          复制
+          {{ toolbarMessages.copy }}
         </button>
         <button
           type="button"
-          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
           :disabled="!store.canPaste"
-          title="粘贴 (Ctrl/⌘+V)"
+          :title="toolbarMessages.paste"
           @click="store.pasteClipboard()"
         >
-          粘贴
+          {{ toolbarMessages.paste }}
         </button>
         <button
           type="button"
-          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
           :disabled="store.selectedNodeIds.length === 0"
-          title="删除 (Delete)"
+          :title="toolbarMessages.delete"
           @click="store.deleteSelectedNodes()"
         >
-          删除
+          {{ toolbarMessages.delete }}
         </button>
       </template>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
-        title="放大"
+        class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]"
+        :title="toolbarMessages.zoomIn"
         @click="onZoomIn"
       >
-        放大
+        {{ toolbarMessages.zoomIn }}
       </button>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
-        title="缩小"
+        class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]"
+        :title="toolbarMessages.zoomOut"
         @click="onZoomOut"
       >
-        缩小
+        {{ toolbarMessages.zoomOut }}
       </button>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
-        title="重置视角"
+        class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]"
+        :title="toolbarMessages.resetView"
         @click="props.resetView()"
       >
-        重置视角
+        {{ toolbarMessages.resetView }}
       </button>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
-        title="适配画布"
+        class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]"
+        :title="toolbarMessages.fitToWorld"
         @click="props.fitToWorld()"
       >
-        适配画布
+        {{ toolbarMessages.fitToWorld }}
       </button>
       <template v-if="!readonlyMode">
         <button
           type="button"
-          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
+          class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]"
           @click="onImportJsonClick"
         >
-          导入 JSON
+          {{ toolbarMessages.importJson }}
         </button>
         <button
           type="button"
-          class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50"
+          class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]"
           @click="onExportJson"
         >
-          导出 JSON
+          {{ toolbarMessages.exportJson }}
         </button>
       </template>
       <select
-        class="rounded border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+        class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-2 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
         :value="pngPixelRatio"
         :disabled="exportingPng"
         @change="onPngPixelRatioChange"
@@ -295,16 +317,16 @@ function onZoomOut(): void {
       </select>
       <button
         type="button"
-        class="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+        class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
         :disabled="exportingPng"
         @click="onExportPng"
       >
-        导出 PNG
+        {{ toolbarMessages.exportPng }}
       </button>
       <button
         v-if="!readonlyMode"
         type="button"
-        class="rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+        class="rounded bg-[var(--ek-accent)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--ek-accent-hover)]"
         @click="onAddDemoNode"
       >
         Add demo node
@@ -312,7 +334,7 @@ function onZoomOut(): void {
       <div
         v-if="ioMessage"
         class="ml-2 max-w-80 truncate text-[11px] font-medium"
-        :class="ioMessage.kind === 'error' ? 'text-rose-600' : 'text-emerald-600'"
+        :class="ioMessage.kind === 'error' ? 'text-[var(--ek-danger)]' : 'text-[var(--ek-success)]'"
         :title="ioMessage.text"
       >
         {{ ioMessage.text }}

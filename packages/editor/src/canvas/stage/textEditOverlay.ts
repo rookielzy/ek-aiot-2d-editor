@@ -7,12 +7,13 @@ import {
   normalizeTextForNodeType,
 } from "../../utils/nodeTypes";
 
-import type { ActiveTextEdit, NodeRenderRef } from "./types";
+import type { ActiveTextEdit, NodeRenderRef, StageUiTheme } from "./types";
 
 export interface TextEditOverlayHandle {
   isActive: () => boolean;
   getActiveNodeId: () => string | null;
   refreshPosition: () => void;
+  refreshTheme: () => void;
   start: (nodeId: string) => void;
   finish: (params: { commit: boolean; emitPatch?: boolean }) => {
     pendingPatch: { id: string; text: string } | null;
@@ -26,6 +27,7 @@ export function createTextEditOverlay(params: {
   getNodeRender: (nodeId: string) => NodeRenderRef | undefined;
   getNodeModel: (nodeId: string) => NodeInstance | undefined;
   getTextContent: (node: NodeInstance) => string;
+  getUiTheme: () => StageUiTheme;
   onNodeTextPatch?: (payload: { id: string; text: string }) => void;
   updateCursor: () => void;
   requestWorldDraw: () => void;
@@ -44,6 +46,19 @@ export function createTextEditOverlay(params: {
   function refreshPosition(): void {
     if (!activeTextEdit) return;
     updateTextEditorPosition(activeTextEdit);
+  }
+
+  function applyTextareaTheme(edit: ActiveTextEdit): void {
+    const theme = params.getUiTheme();
+    const textFill = edit.textNode.fill();
+    edit.textarea.style.border = `1px solid ${theme.accent}`;
+    edit.textarea.style.background = theme.overlaySurface;
+    edit.textarea.style.color = typeof textFill === "string" ? textFill : params.defaultTextFill;
+  }
+
+  function refreshTheme(): void {
+    if (!activeTextEdit) return;
+    applyTextareaTheme(activeTextEdit);
   }
 
   function updateTextEditorPosition(edit: ActiveTextEdit): void {
@@ -107,14 +122,10 @@ export function createTextEditOverlay(params: {
     textarea.style.position = "fixed";
     textarea.style.margin = "0";
     textarea.style.padding = "0";
-    textarea.style.border = "1px solid #2563eb";
     textarea.style.borderRadius = "4px";
     textarea.style.outline = "none";
     textarea.style.resize = "none";
     textarea.style.overflow = "hidden";
-    textarea.style.background = "#ffffff";
-    const textFill = textNode.fill();
-    textarea.style.color = typeof textFill === "string" ? textFill : params.defaultTextFill;
     textarea.style.fontFamily = textNode.fontFamily() || "Arial";
     textarea.style.lineHeight = String(textNode.lineHeight());
     textarea.style.textAlign = textNode.align();
@@ -179,6 +190,7 @@ export function createTextEditOverlay(params: {
     };
 
     activeTextEdit = edit;
+    applyTextareaTheme(edit);
     updateTextEditorPosition(edit);
 
     textarea.addEventListener("keydown", onKeyDown);
@@ -192,5 +204,5 @@ export function createTextEditOverlay(params: {
     params.updateCursor();
   }
 
-  return { isActive, getActiveNodeId, refreshPosition, start, finish };
+  return { isActive, getActiveNodeId, refreshPosition, refreshTheme, start, finish };
 }

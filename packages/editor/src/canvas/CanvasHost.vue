@@ -2,6 +2,7 @@
 import { storeToRefs } from "pinia";
 import { computed, onBeforeUnmount, onMounted, ref, watch, type WatchStopHandle } from "vue";
 
+import { useEditorUiRuntime } from "../app/editorUiRuntimeContext";
 import { getMaterialDragPayload } from "../materials/dnd";
 import { useEditorScopedStore } from "../stores/editorStoreContext";
 import { EditorMode, EditorTool, type EditorMode as EditorModeValue } from "../types/interaction";
@@ -19,9 +20,15 @@ const emit = defineEmits<{
 }>();
 
 const store = useEditorScopedStore();
+const uiRuntime = useEditorUiRuntime();
 const { canvas, nodes, selectedNodeIds, snapping, activeTool } = storeToRefs(store);
 
 const editable = computed(() => props.mode === EditorMode.EDIT);
+const stageUiTheme = computed(() => uiRuntime.themeTokens.canvas);
+const stageUiMessages = computed(() => ({
+  textSingleFallback: uiRuntime.messages.defaults.textSingleFallback,
+  textMultiFallback: uiRuntime.messages.defaults.textMultiFallback,
+}));
 
 const containerRef = ref<HTMLDivElement | null>(null);
 let stageHandle: StageHandle | null = null;
@@ -31,6 +38,8 @@ let stopSelectionWatch: WatchStopHandle | null = null;
 let stopSnappingWatch: WatchStopHandle | null = null;
 let stopToolWatch: WatchStopHandle | null = null;
 let stopBindingValuesWatch: WatchStopHandle | null = null;
+let stopUiThemeWatch: WatchStopHandle | null = null;
+let stopUiMessagesWatch: WatchStopHandle | null = null;
 
 let resizeObserver: ResizeObserver | null = null;
 let resizeRaf = 0;
@@ -112,6 +121,8 @@ onMounted(() => {
   if (!container) return;
   stageHandle = createStage(container, {
     mode: props.mode,
+    uiTheme: stageUiTheme.value,
+    uiMessages: stageUiMessages.value,
     resolveMaterialByType: (type) => store.materials.find((m) => m.type === type) ?? null,
     onSelectionChange: (ids) => {
       if (!editable.value) return;
@@ -202,6 +213,22 @@ onMounted(() => {
     },
     { deep: true },
   );
+
+  stopUiThemeWatch = watch(
+    stageUiTheme,
+    (next) => {
+      stageHandle?.setUiTheme(next);
+    },
+    { deep: true },
+  );
+
+  stopUiMessagesWatch = watch(
+    stageUiMessages,
+    (next) => {
+      stageHandle?.setUiMessages(next);
+    },
+    { deep: true },
+  );
 });
 
 onBeforeUnmount(() => {
@@ -217,6 +244,10 @@ onBeforeUnmount(() => {
   stopToolWatch = null;
   stopBindingValuesWatch?.();
   stopBindingValuesWatch = null;
+  stopUiThemeWatch?.();
+  stopUiThemeWatch = null;
+  stopUiMessagesWatch?.();
+  stopUiMessagesWatch = null;
   disableResizeObserver();
   stageHandle?.destroy();
   stageHandle = null;
@@ -226,7 +257,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     ref="containerRef"
-    class="h-full w-full overflow-hidden bg-white"
+    class="h-full w-full overflow-hidden"
     @dragover="onCanvasDragOver"
     @drop="onCanvasDrop"
   />

@@ -7,6 +7,21 @@ export interface StageSize {
   height: number;
 }
 
+export interface StageUiTheme {
+  accent: string;
+  accentSoftFill: string;
+  borderMuted: string;
+  overlaySurface: string;
+  overlayText: string;
+  placeholderFill: string;
+  worldBoundsStroke: string;
+}
+
+export interface StageUiMessages {
+  textSingleFallback: string;
+  textMultiFallback: string;
+}
+
 export interface Rect {
   x: number;
   y: number;

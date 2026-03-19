@@ -1,5 +1,6 @@
 import { inject, provide, type InjectionKey } from "vue";
 
+import type { EditorCssVars, EditorUiThemeTokens } from "./resolveEditorUiTheme";
 import type {
   EditorLocale,
   EditorMessages,
@@ -12,6 +13,8 @@ export interface EditorUiRuntime {
   resolvedTheme: ResolvedEditorTheme;
   locale: EditorLocale;
   messages: EditorMessages;
+  themeTokens: EditorUiThemeTokens;
+  cssVars: EditorCssVars;
 }
 
 const editorUiRuntimeKey: InjectionKey<EditorUiRuntime> = Symbol("EditorUiRuntime");

@@ -25,7 +25,7 @@ import {
 } from "../utils/render";
 import { normalizePipeWorldPoints } from "../stores/editor/pipe";
 
-import type { NodeRenderRef, Rect, StageSize } from "./stage/types";
+import type { NodeRenderRef, Rect, StageSize, StageUiMessages, StageUiTheme } from "./stage/types";
 import {
   buildRegularPolygonPoints,
   clampWorldPosition,
@@ -59,6 +59,8 @@ export type { StageSize } from "./stage/types";
 
 export interface CreateStageOptions {
   mode?: EditorModeValue;
+  uiTheme?: StageUiTheme;
+  uiMessages?: StageUiMessages;
   onSelectionChange?: (selectedNodeIds: string[]) => void;
   onNodesVisualPatch?: (
     patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,
@@ -84,6 +86,8 @@ export interface StageHandle {
   setNodes: (nodes: NodeInstance[]) => void;
   setSelection: (selectedNodeIds: string[]) => void;
   setBindingValues: (bindingValues: BindingValues) => void;
+  setUiTheme: (theme: StageUiTheme) => void;
+  setUiMessages: (messages: StageUiMessages) => void;
   clientToWorldPoint: (client: { x: number; y: number }) => { x: number; y: number } | null;
   zoomBy: (multiplier: number) => void;
   resetView: () => void;
@@ -111,6 +115,22 @@ const NODE_BLINK_PERIOD_MS = 800;
 const NODE_BLINK_HALF_PERIOD_MS = NODE_BLINK_PERIOD_MS / 2;
 
 const EMPTY_SNAP: SnapResult = { dx: 0, dy: 0, matchX: null, matchY: null };
+const TRANSPARENT_FILL = "rgba(0,0,0,0)";
+
+const DEFAULT_STAGE_UI_THEME: StageUiTheme = {
+  accent: "#2563eb",
+  accentSoftFill: "rgba(37, 99, 235, 0.12)",
+  borderMuted: "#94a3b8",
+  overlaySurface: "#ffffff",
+  overlayText: "#0f172a",
+  placeholderFill: "#f1f5f9",
+  worldBoundsStroke: "#94a3b8",
+};
+
+const DEFAULT_STAGE_UI_MESSAGES: StageUiMessages = {
+  textSingleFallback: "单行文本",
+  textMultiFallback: "多行文本\n双击编辑",
+};
 
 let stageSeq = 0;
 let activeStageId = 0;
@@ -254,6 +274,8 @@ export function createStage(
   let mode: EditorModeValue = options.mode ?? EditorMode.EDIT;
   let tool: EditorToolValue = EditorTool.SELECT;
   let bindingValues: BindingValues = {};
+  let stageUiTheme: StageUiTheme = options.uiTheme ?? DEFAULT_STAGE_UI_THEME;
+  let stageUiMessages: StageUiMessages = options.uiMessages ?? DEFAULT_STAGE_UI_MESSAGES;
 
   const stage = new Konva.Stage({
     container,
@@ -295,7 +317,7 @@ export function createStage(
     height: worldSize.height,
     listening: false,
     fillEnabled: false,
-    stroke: "#94a3b8",
+    stroke: stageUiTheme.worldBoundsStroke,
     strokeWidth: 1,
     strokeScaleEnabled: false,
     dash: [6, 4],
@@ -311,7 +333,7 @@ export function createStage(
     x: 0,
     y: 0,
     points: [],
-    stroke: "#2563eb",
+    stroke: stageUiTheme.accent,
     strokeWidth: 2,
     lineJoin: "round",
     lineCap: "round",
@@ -331,11 +353,11 @@ export function createStage(
     height: 0,
     listening: false,
     visible: false,
-    stroke: "#2563eb",
+    stroke: stageUiTheme.accent,
     strokeWidth: 1,
     strokeScaleEnabled: false,
     dash: [6, 4],
-    fill: "rgba(37, 99, 235, 0.12)",
+    fill: stageUiTheme.accentSoftFill,
   });
   uiLayer.add(selectionRect);
 
@@ -343,7 +365,7 @@ export function createStage(
     points: [0, 0, 0, 0],
     visible: false,
     listening: false,
-    stroke: "#2563eb",
+    stroke: stageUiTheme.accent,
     strokeWidth: 1,
     opacity: 0.9,
   });
@@ -353,7 +375,7 @@ export function createStage(
     points: [0, 0, 0, 0],
     visible: false,
     listening: false,
-    stroke: "#2563eb",
+    stroke: stageUiTheme.accent,
     strokeWidth: 1,
     opacity: 0.9,
   });
@@ -364,10 +386,10 @@ export function createStage(
     resizeEnabled: true,
     flipEnabled: false,
     keepRatio: false,
-    borderStroke: "#2563eb",
+    borderStroke: stageUiTheme.accent,
     borderStrokeWidth: 1,
-    anchorFill: "#ffffff",
-    anchorStroke: "#2563eb",
+    anchorFill: stageUiTheme.overlaySurface,
+    anchorStroke: stageUiTheme.accent,
     anchorSize: 10,
     boundBoxFunc: (_oldBox, newBox) => {
       const width = Math.max(MIN_NODE_SIZE, newBox.width);
@@ -578,6 +600,8 @@ export function createStage(
     defaultPolygonSides: DEFAULT_POLYGON_SIDES,
     defaultTextFontSize: DEFAULT_TEXT_FONT_SIZE,
     defaultTextFill: DEFAULT_TEXT_FILL,
+    getUiTheme: () => stageUiTheme,
+    getUiMessages: () => stageUiMessages,
     pipeFlowOverlayDash: PIPE_FLOW_OVERLAY_DASH,
     pipeFlowOverlayColor: PIPE_FLOW_OVERLAY_COLOR,
     pipeFlowOverlayOpacity: PIPE_FLOW_OVERLAY_OPACITY,
@@ -590,11 +614,77 @@ export function createStage(
     getNodeRender: (nodeId) => nodeIdToRender.get(nodeId),
     getNodeModel: (nodeId) => nodeIdToNode.get(nodeId),
     getTextContent: nodeRenderer.getTextContentFromNode,
+    getUiTheme: () => stageUiTheme,
     onNodeTextPatch: options.onNodeTextPatch,
     updateCursor,
     requestWorldDraw: () => worldLayer.batchDraw(),
     requestUiDraw: () => uiLayer.batchDraw(),
   });
+
+  function refreshTextNodeFallbacks(): void {
+    const activeNodeId = textEditOverlay.getActiveNodeId();
+    let changed = false;
+
+    for (const [nodeId, render] of nodeIdToRender) {
+      if (nodeId === activeNodeId) continue;
+      if (!(render.primaryShape instanceof Konva.Text)) continue;
+
+      const node = nodeIdToNode.get(nodeId);
+      if (!node) continue;
+
+      render.primaryShape.text(nodeRenderer.getTextContentFromNode(node));
+      changed = true;
+    }
+
+    if (changed) worldLayer.batchDraw();
+  }
+
+  function applyPipeVertexHandleTheme(): void {
+    for (const handle of pipeVertexHandles) {
+      handle.fill(stageUiTheme.overlaySurface);
+      handle.stroke(stageUiTheme.accent);
+    }
+  }
+
+  function applyUiTheme(): void {
+    worldBoundsRect.stroke(stageUiTheme.worldBoundsStroke);
+    pipeDraftLine.stroke(stageUiTheme.accent);
+    selectionRect.stroke(stageUiTheme.accent);
+    selectionRect.fill(stageUiTheme.accentSoftFill);
+    verticalGuideLine.stroke(stageUiTheme.accent);
+    horizontalGuideLine.stroke(stageUiTheme.accent);
+    transformer.borderStroke(stageUiTheme.accent);
+    transformer.anchorFill(stageUiTheme.overlaySurface);
+    transformer.anchorStroke(stageUiTheme.accent);
+
+    for (const render of nodeIdToRender.values()) {
+      render.selectionOutline.stroke(stageUiTheme.accent);
+
+      const placeholder = render.placeholderShape;
+      if (
+        placeholder instanceof Konva.Rect &&
+        placeholder.fillEnabled() &&
+        placeholder.fill() !== TRANSPARENT_FILL
+      ) {
+        placeholder.fill(stageUiTheme.placeholderFill);
+      }
+
+      const statusFillRect = render.statusFillRect;
+      if (statusFillRect instanceof Konva.Rect && !statusFillRect.visible()) {
+        statusFillRect.fill(stageUiTheme.overlayText);
+      }
+
+      const statusStrokeRect = render.statusStrokeRect;
+      if (statusStrokeRect instanceof Konva.Rect && !statusStrokeRect.visible()) {
+        statusStrokeRect.stroke(stageUiTheme.overlayText);
+      }
+    }
+
+    applyPipeVertexHandleTheme();
+    textEditOverlay.refreshTheme();
+    worldLayer.batchDraw();
+    uiLayer.batchDraw();
+  }
 
   function createRenderForNode(node: NodeInstance): NodeRenderRef | null {
     const render = nodeRenderer.createNodeRenderForNode(node);
@@ -1200,6 +1290,27 @@ export function createStage(
     syncPipeFlowState();
     syncRuntimeNodeStyles();
     refreshBindingTexts();
+  }
+
+  function setUiTheme(nextTheme: StageUiTheme): void {
+    stageUiTheme = {
+      accent: nextTheme.accent,
+      accentSoftFill: nextTheme.accentSoftFill,
+      borderMuted: nextTheme.borderMuted,
+      overlaySurface: nextTheme.overlaySurface,
+      overlayText: nextTheme.overlayText,
+      placeholderFill: nextTheme.placeholderFill,
+      worldBoundsStroke: nextTheme.worldBoundsStroke,
+    };
+    applyUiTheme();
+  }
+
+  function setUiMessages(nextMessages: StageUiMessages): void {
+    stageUiMessages = {
+      textSingleFallback: nextMessages.textSingleFallback,
+      textMultiFallback: nextMessages.textMultiFallback,
+    };
+    refreshTextNodeFallbacks();
   }
 
   function startBlinkLoop(): void {
@@ -1893,8 +2004,8 @@ export function createStage(
           x: point.x,
           y: point.y,
           radius: PIPE_VERTEX_HANDLE_RADIUS,
-          fill: "#ffffff",
-          stroke: "#2563eb",
+          fill: stageUiTheme.overlaySurface,
+          stroke: stageUiTheme.accent,
           strokeWidth: 2,
           listening: true,
         });
@@ -3224,6 +3335,7 @@ export function createStage(
     }
   }
 
+  applyUiTheme();
   stage.batchDraw();
 
   return {
@@ -3236,6 +3348,8 @@ export function createStage(
     setNodes,
     setSelection,
     setBindingValues,
+    setUiTheme,
+    setUiMessages,
     clientToWorldPoint,
     zoomBy,
     resetView,

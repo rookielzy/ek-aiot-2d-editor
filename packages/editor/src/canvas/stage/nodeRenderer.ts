@@ -9,7 +9,7 @@ import {
 
 import { formatBindingPreviewText } from "./bindingText";
 import { buildRegularPolygonPoints, resolvePipeArrowSize } from "./math";
-import type { BindingTextRenderRef, NodeRenderRef } from "./types";
+import type { BindingTextRenderRef, NodeRenderRef, StageUiMessages, StageUiTheme } from "./types";
 
 export interface NodeRendererHandle {
   createNodeRenderForNode: (node: NodeInstance) => NodeRenderRef | null;
@@ -26,12 +26,17 @@ export function createNodeRenderer(params: {
   defaultPolygonSides: number;
   defaultTextFontSize: number;
   defaultTextFill: string;
+  getUiTheme: () => StageUiTheme;
+  getUiMessages: () => StageUiMessages;
   pipeFlowOverlayDash: number[];
   pipeFlowOverlayColor: string;
   pipeFlowOverlayOpacity: number;
 }): NodeRendererHandle {
   function getTextContentFromNode(node: NodeInstance): string {
-    const fallback = isSingleLineTextType(node.type) ? "单行文本" : "多行文本\n双击编辑";
+    const uiMessages = params.getUiMessages();
+    const fallback = isSingleLineTextType(node.type)
+      ? uiMessages.textSingleFallback
+      : uiMessages.textMultiFallback;
     const text = typeof node.name === "string" ? node.name : fallback;
     if (text.length === 0) return fallback;
     return normalizeTextForNodeType(node.type, text);
@@ -111,6 +116,8 @@ export function createNodeRenderer(params: {
       visible: node.visual.visible,
     });
 
+    const uiTheme = params.getUiTheme();
+
     const selectionOutline = new Konva.Rect({
       x: 0,
       y: 0,
@@ -119,7 +126,7 @@ export function createNodeRenderer(params: {
       fillEnabled: false,
       listening: false,
       visible: false,
-      stroke: "#2563eb",
+      stroke: uiTheme.accent,
       strokeWidth: 1,
       dash: [6, 4],
       strokeScaleEnabled: false,
@@ -186,7 +193,7 @@ export function createNodeRenderer(params: {
         y: 0,
         width,
         height,
-        fill: "#000000",
+        fill: uiTheme.overlayText,
         listening: false,
         visible: false,
         opacity: 0.18,
@@ -196,7 +203,7 @@ export function createNodeRenderer(params: {
         y: 0,
         width,
         height,
-        fill: "#f1f5f9",
+        fill: uiTheme.placeholderFill,
       });
       const image = new Konva.Image({
         x: 0,
@@ -212,7 +219,7 @@ export function createNodeRenderer(params: {
         width,
         height,
         fillEnabled: false,
-        stroke: "#000000",
+        stroke: uiTheme.overlayText,
         strokeWidth: 4,
         listening: false,
         visible: false,

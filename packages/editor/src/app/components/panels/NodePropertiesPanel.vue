@@ -4,6 +4,7 @@ import { computed } from "vue";
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import type { MaterialRenderType } from "../../../types/schema";
 import { fallbackRenderTypeForNodeType } from "../../../utils/render";
+import { useEditorUiRuntime } from "../../editorUiRuntimeContext";
 import MultiSelectionPanel from "./MultiSelectionPanel.vue";
 import NodeAppearancePanel from "./node/NodeAppearancePanel.vue";
 import NodeBusinessPanel from "./node/NodeBusinessPanel.vue";
@@ -15,6 +16,8 @@ const props = defineProps<{
 }>();
 
 const store = useEditorScopedStore();
+const uiRuntime = useEditorUiRuntime();
+const sidebarMessages = computed(() => uiRuntime.messages.sidebar);
 
 const selectedNode = computed(() => {
   if (store.selectedNodeIds.length !== 1) return null;
@@ -36,10 +39,12 @@ const selectedRenderType = computed(() => {
 </script>
 
 <template>
-  <div class="mt-6 text-xs font-semibold text-slate-700">属性</div>
-  <div class="mt-2 space-y-3 text-xs text-slate-700">
+  <div class="mt-6 text-xs font-semibold text-[var(--ek-text-primary)]">
+    {{ sidebarMessages.title }}
+  </div>
+  <div class="mt-2 space-y-3 text-xs text-[var(--ek-text-primary)]">
     <template v-if="store.selectedNodeIds.length === 0">
-      <div class="text-xs text-slate-500">请选择一个图元</div>
+      <div class="text-xs text-[var(--ek-text-muted)]">{{ sidebarMessages.emptySelection }}</div>
     </template>
     <template v-else-if="store.selectedNodeIds.length >= 2">
       <MultiSelectionPanel :editable="props.editable" />

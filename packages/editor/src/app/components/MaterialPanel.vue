@@ -1,13 +1,18 @@
 <script setup lang="ts">
+import { computed } from "vue";
+
 import { setMaterialDragPayload } from "../../materials/dnd";
 import { useEditorScopedStore } from "../../stores/editorStoreContext";
 import type { MaterialItem } from "../../types/schema";
+import { useEditorUiRuntime } from "../editorUiRuntimeContext";
 
 defineProps<{
   editable: boolean;
 }>();
 
 const store = useEditorScopedStore();
+const uiRuntime = useEditorUiRuntime();
+const panelTitle = computed(() => uiRuntime.messages.materials.title);
 
 function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
   const dataTransfer = event.dataTransfer;
@@ -17,13 +22,13 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
 </script>
 
 <template>
-  <aside class="w-60 shrink-0 border-r bg-white p-3">
-    <div class="text-xs font-semibold text-slate-700">物料</div>
+  <aside class="w-60 shrink-0 border-r border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] p-3">
+    <div class="text-xs font-semibold text-[var(--ek-text-primary)]">{{ panelTitle }}</div>
     <div class="mt-2 space-y-1">
       <div
         v-for="m in store.materials"
         :key="m.type"
-        class="rounded border px-2 py-1 text-xs text-slate-700"
+        class="rounded border border-[var(--ek-panel-border)] px-2 py-1 text-xs text-[var(--ek-text-primary)]"
         :class="editable ? 'cursor-grab active:cursor-grabbing' : 'cursor-not-allowed opacity-60'"
         :draggable="editable"
         @dragstart="editable ? onMaterialDragStart(m, $event) : undefined"
