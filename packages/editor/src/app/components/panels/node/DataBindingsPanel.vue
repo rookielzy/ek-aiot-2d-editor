@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
+import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { DataBindingItem, NodeInstance } from "../../../../types/schema";
 import DataBindingCard from "./DataBindingCard.vue";
@@ -40,12 +41,12 @@ const {
 </script>
 
 <template>
-  <div class="mt-3 rounded border p-2" :class="!enabled ? 'opacity-60' : ''">
+  <div :class="['mt-3', ui.card, !enabled ? 'opacity-60' : '']">
     <div class="flex items-center justify-between">
-      <div class="text-slate-600">动态测点挂载</div>
+      <div :class="ui.fieldLabel">动态测点挂载</div>
       <button
         type="button"
-        class="rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white disabled:bg-slate-300"
+        :class="ui.buttonPrimary"
         :disabled="!enabled"
         @click="onAdd"
       >
@@ -53,15 +54,19 @@ const {
       </button>
     </div>
 
-    <div v-if="!props.node.businessData.deviceInfo.isBound" class="mt-1 text-[11px] text-slate-500">
+    <div
+      v-if="!props.node.businessData.deviceInfo.isBound"
+      class="mt-1"
+      :class="ui.helperText"
+    >
       请先绑定设备后再配置测点
     </div>
-    <div v-else-if="!props.editable" class="mt-1 text-[11px] text-slate-500">
+    <div v-else-if="!props.editable" class="mt-1" :class="ui.helperText">
       当前模式只读，不能修改测点配置
     </div>
 
     <div class="mt-2 space-y-2">
-      <div v-if="node.businessData.dataBindings.length === 0" class="text-[11px] text-slate-500">
+      <div v-if="node.businessData.dataBindings.length === 0" :class="ui.helperText">
         暂无测点
       </div>
 

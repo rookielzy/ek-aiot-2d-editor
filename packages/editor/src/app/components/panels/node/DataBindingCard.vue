@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import type { DataBindingItem } from "../../../../types/schema";
 import { formatNumberForInput } from "../../../../utils/numberInput";
 import type {
@@ -21,14 +22,14 @@ defineProps<{
 </script>
 
 <template>
-  <div class="rounded border p-2">
+  <div :class="ui.card">
     <div class="flex items-center justify-between gap-2">
-      <div class="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-700">
+      <div class="min-w-0 flex-1 truncate text-[11px] font-medium text-[var(--ek-text-primary)]">
         {{ binding.propertyName || binding.propertyId || "测点" }}
       </div>
       <button
         type="button"
-        class="text-[11px] font-medium text-rose-600 hover:text-rose-700 disabled:text-slate-400"
+        :class="ui.buttonDangerText"
         :disabled="!enabled"
         @click="onRemove(binding.id)"
       >
@@ -38,9 +39,9 @@ defineProps<{
 
     <div class="mt-2 grid grid-cols-2 gap-2">
       <label class="block">
-        <div class="text-slate-600">测点标识</div>
+        <div :class="ui.fieldLabel">测点标识</div>
         <input
-          class="mt-1 w-full rounded border px-2 py-1"
+          :class="ui.input"
           type="text"
           :disabled="!enabled"
           :value="draft?.propertyId ?? binding.propertyId"
@@ -51,9 +52,9 @@ defineProps<{
         />
       </label>
       <label class="block">
-        <div class="text-slate-600">测点名称</div>
+        <div :class="ui.fieldLabel">测点名称</div>
         <input
-          class="mt-1 w-full rounded border px-2 py-1"
+          :class="ui.input"
           type="text"
           :disabled="!enabled"
           :value="draft?.propertyName ?? binding.propertyName"
@@ -67,9 +68,9 @@ defineProps<{
 
     <div class="mt-2 grid grid-cols-2 gap-2">
       <label class="block">
-        <div class="text-slate-600">X</div>
+        <div :class="ui.fieldLabel">X</div>
         <input
-          class="mt-1 w-full rounded border px-2 py-1"
+          :class="ui.input"
           type="number"
           :disabled="!enabled"
           :value="draft?.x ?? formatNumberForInput(binding.relativeVisual.x)"
@@ -80,9 +81,9 @@ defineProps<{
         />
       </label>
       <label class="block">
-        <div class="text-slate-600">Y</div>
+        <div :class="ui.fieldLabel">Y</div>
         <input
-          class="mt-1 w-full rounded border px-2 py-1"
+          :class="ui.input"
           type="number"
           :disabled="!enabled"
           :value="draft?.y ?? formatNumberForInput(binding.relativeVisual.y)"
@@ -93,9 +94,9 @@ defineProps<{
         />
       </label>
       <label class="block">
-        <div class="text-slate-600">字号</div>
+        <div :class="ui.fieldLabel">字号</div>
         <input
-          class="mt-1 w-full rounded border px-2 py-1"
+          :class="ui.input"
           type="number"
           min="8"
           step="1"
@@ -108,9 +109,9 @@ defineProps<{
         />
       </label>
       <label class="block">
-        <div class="text-slate-600">对齐</div>
+        <div :class="ui.fieldLabel">对齐</div>
         <select
-          class="mt-1 w-full rounded border px-2 py-1"
+          :class="ui.select"
           :disabled="!enabled"
           :value="draft?.align ?? binding.relativeVisual.align"
           @focus="onFocus(binding.id, 'align')"
@@ -127,9 +128,9 @@ defineProps<{
 
     <div class="mt-2 grid grid-cols-2 gap-2">
       <label class="block">
-        <div class="text-slate-600">颜色</div>
+        <div :class="ui.fieldLabel">颜色</div>
         <input
-          class="mt-1 h-8 w-full rounded border px-2 py-1"
+          :class="ui.inputCompact"
           type="color"
           :disabled="!enabled"
           :value="draft?.fill ?? binding.relativeVisual.fill"
@@ -139,8 +140,8 @@ defineProps<{
           @keydown="onKeydown(binding.id, $event)"
         />
       </label>
-      <label class="flex items-center justify-between rounded border p-2">
-        <div class="text-slate-600">显示</div>
+      <label :class="ui.rowCard">
+        <div :class="ui.fieldLabel">显示</div>
         <input
           type="checkbox"
           :disabled="!enabled"
@@ -154,9 +155,9 @@ defineProps<{
     </div>
 
     <label class="mt-2 block">
-      <div class="text-slate-600">字体</div>
+      <div :class="ui.fieldLabel">字体</div>
       <input
-        class="mt-1 w-full rounded border px-2 py-1"
+        :class="ui.input"
         type="text"
         :disabled="!enabled"
         :value="draft?.fontFamily ?? binding.relativeVisual.fontFamily"
@@ -169,9 +170,9 @@ defineProps<{
 
     <div class="mt-2 grid grid-cols-2 gap-2">
       <label class="block">
-        <div class="text-slate-600">单位</div>
+        <div :class="ui.fieldLabel">单位</div>
         <input
-          class="mt-1 w-full rounded border px-2 py-1"
+          :class="ui.input"
           type="text"
           :disabled="!enabled"
           :value="draft?.unit ?? binding.format.unit"
@@ -182,9 +183,9 @@ defineProps<{
         />
       </label>
       <label class="block">
-        <div class="text-slate-600">精度</div>
+        <div :class="ui.fieldLabel">精度</div>
         <input
-          class="mt-1 w-full rounded border px-2 py-1"
+          :class="ui.input"
           type="number"
           min="0"
           step="1"
@@ -200,9 +201,9 @@ defineProps<{
 
     <div class="mt-2 grid grid-cols-2 gap-2">
       <label class="block">
-        <div class="text-slate-600">前缀</div>
+        <div :class="ui.fieldLabel">前缀</div>
         <input
-          class="mt-1 w-full rounded border px-2 py-1"
+          :class="ui.input"
           type="text"
           :disabled="!enabled"
           :value="draft?.prefix ?? binding.format.prefix ?? ''"
@@ -213,9 +214,9 @@ defineProps<{
         />
       </label>
       <label class="block">
-        <div class="text-slate-600">后缀</div>
+        <div :class="ui.fieldLabel">后缀</div>
         <input
-          class="mt-1 w-full rounded border px-2 py-1"
+          :class="ui.input"
           type="text"
           :disabled="!enabled"
           :value="draft?.suffix ?? binding.format.suffix ?? ''"

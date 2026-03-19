@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import type { MaterialRenderType, NodeInstance } from "../../../../types/schema";
 
 import DataBindingsPanel from "./DataBindingsPanel.vue";
@@ -15,7 +16,7 @@ defineProps<{
 </script>
 
 <template>
-  <div class="pt-4 text-xs font-semibold text-slate-700">业务属性</div>
+  <div class="pt-4" :class="ui.sectionTitle">业务属性</div>
   <DeviceBindingForm :node="node" :editable="editable" />
   <NodeColorRulesPanel :node="node" :render-type="renderType" :editable="editable" />
   <NodeWeakeningRulesPanel :node="node" :editable="editable" />

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 
+import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance, RuntimeVisualRule } from "../../../../types/schema";
 import { parseFiniteNumber } from "../../../../utils/numberInput";
@@ -569,23 +570,23 @@ const visible = useVisibleDraft();
 </script>
 
 <template>
-  <div class="mt-3 rounded border p-2" :class="!enabled ? 'opacity-60' : ''">
+  <div :class="['mt-3', ui.card, !enabled ? 'opacity-60' : '']">
     <div class="flex items-center justify-between">
-      <div class="text-slate-600">弱化规则（display）</div>
-      <div class="text-[11px] text-slate-500">key: deviceId:propertyId</div>
+      <div :class="ui.fieldLabel">弱化规则（display）</div>
+      <div :class="ui.helperText">key: deviceId:propertyId</div>
     </div>
 
-    <div v-if="!deviceBound" class="mt-1 text-[11px] text-slate-500">
+    <div v-if="!deviceBound" class="mt-1" :class="ui.helperText">
       请先绑定设备后再配置弱化规则
     </div>
-    <div v-else-if="!props.editable" class="mt-1 text-[11px] text-slate-500">
+    <div v-else-if="!props.editable" class="mt-1" :class="ui.helperText">
       当前模式只读，不能修改规则
     </div>
 
     <div class="mt-2 space-y-2">
-      <div class="rounded border p-2">
-        <div class="flex items-center justify-between">
-          <div class="text-slate-600">透明度（opacity）</div>
+      <div :class="ui.card">
+        <div :class="ui.rowCard">
+          <div :class="ui.fieldLabel">透明度（opacity）</div>
           <input
             type="checkbox"
             :disabled="!enabled"
@@ -596,10 +597,9 @@ const visible = useVisibleDraft();
 
         <div v-if="opacity.ruleRef.value" class="mt-2 space-y-2">
           <label class="block">
-            <div class="text-slate-600">propertyId</div>
+            <div :class="ui.fieldLabel">propertyId</div>
             <input
-              class="mt-1 w-full rounded border px-2 py-1"
-              :class="opacity.draft.propertyId.trim().length === 0 ? 'border-amber-400' : ''"
+              :class="[ui.input, opacity.draft.propertyId.trim().length === 0 ? ui.warningBorder : '']"
               type="text"
               placeholder="如 offline_state"
               :disabled="!enabled"
@@ -611,16 +611,17 @@ const visible = useVisibleDraft();
             />
             <div
               v-if="opacity.draft.propertyId.trim().length === 0"
-              class="mt-1 text-[11px] text-amber-700"
+              class="mt-1"
+              :class="ui.warningText"
             >
               propertyId 为空则不会命中 bindingValues
             </div>
           </label>
 
           <label class="block">
-            <div class="text-slate-600">mode</div>
+            <div :class="ui.fieldLabel">mode</div>
             <select
-              class="mt-1 h-8 w-full rounded border px-2"
+              :class="ui.selectCompact"
               :disabled="!enabled"
               :value="opacity.draft.mode"
               @change="opacity.setMode"
@@ -633,9 +634,9 @@ const visible = useVisibleDraft();
 
           <div v-if="opacity.draft.mode === 'boolean'" class="grid grid-cols-2 gap-2">
             <label class="block">
-              <div class="text-slate-600">true</div>
+              <div :class="ui.fieldLabel">true</div>
               <input
-                class="mt-1 h-8 w-full rounded border px-2 py-1"
+                :class="ui.inputCompact"
                 type="number"
                 min="0"
                 max="1"
@@ -649,9 +650,9 @@ const visible = useVisibleDraft();
               />
             </label>
             <label class="block">
-              <div class="text-slate-600">false</div>
+              <div :class="ui.fieldLabel">false</div>
               <input
-                class="mt-1 h-8 w-full rounded border px-2 py-1"
+                :class="ui.inputCompact"
                 type="number"
                 min="0"
                 max="1"
@@ -668,10 +669,10 @@ const visible = useVisibleDraft();
 
           <div v-else-if="opacity.draft.mode === 'enum'">
             <div class="flex items-center justify-between">
-              <div class="text-slate-600">cases</div>
+              <div :class="ui.fieldLabel">cases</div>
               <button
                 type="button"
-                class="rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white disabled:bg-slate-300"
+                :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="opacity.addEnumCase"
               >
@@ -686,7 +687,7 @@ const visible = useVisibleDraft();
                 class="grid grid-cols-[1fr_96px_40px] items-center gap-2"
               >
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="text"
                   placeholder="when（如 1 / true / offline）"
                   :disabled="!enabled"
@@ -697,7 +698,7 @@ const visible = useVisibleDraft();
                   @keydown="opacity.onKeydown($event)"
                 />
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="number"
                   min="0"
                   max="1"
@@ -711,7 +712,7 @@ const visible = useVisibleDraft();
                 />
                 <button
                   type="button"
-                  class="rounded border px-2 py-1 text-[11px] text-slate-700 disabled:opacity-60"
+                  :class="ui.buttonSecondaryCompact"
                   :disabled="!enabled"
                   @click="opacity.removeEnumCase(index)"
                 >
@@ -719,7 +720,7 @@ const visible = useVisibleDraft();
                 </button>
               </div>
 
-              <div v-if="opacity.draft.enumCases.length === 0" class="text-[11px] text-slate-500">
+              <div v-if="opacity.draft.enumCases.length === 0" :class="ui.helperText">
                 暂无 cases
               </div>
             </div>
@@ -727,10 +728,10 @@ const visible = useVisibleDraft();
 
           <div v-else>
             <div class="flex items-center justify-between">
-              <div class="text-slate-600">cases</div>
+              <div :class="ui.fieldLabel">cases</div>
               <button
                 type="button"
-                class="rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white disabled:bg-slate-300"
+                :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="opacity.addThresholdCase"
               >
@@ -745,7 +746,7 @@ const visible = useVisibleDraft();
                 class="grid grid-cols-[1fr_1fr_96px_40px] items-center gap-2"
               >
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="number"
                   placeholder="min"
                   :disabled="!enabled"
@@ -756,7 +757,7 @@ const visible = useVisibleDraft();
                   @keydown="opacity.onKeydown($event)"
                 />
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="number"
                   placeholder="max"
                   :disabled="!enabled"
@@ -767,7 +768,7 @@ const visible = useVisibleDraft();
                   @keydown="opacity.onKeydown($event)"
                 />
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="number"
                   min="0"
                   max="1"
@@ -781,7 +782,7 @@ const visible = useVisibleDraft();
                 />
                 <button
                   type="button"
-                  class="rounded border px-2 py-1 text-[11px] text-slate-700 disabled:opacity-60"
+                  :class="ui.buttonSecondaryCompact"
                   :disabled="!enabled"
                   @click="opacity.removeThresholdCase(index)"
                 >
@@ -791,7 +792,7 @@ const visible = useVisibleDraft();
 
               <div
                 v-if="opacity.draft.thresholdCases.length === 0"
-                class="text-[11px] text-slate-500"
+                :class="ui.helperText"
               >
                 暂无 cases
               </div>
@@ -800,9 +801,9 @@ const visible = useVisibleDraft();
         </div>
       </div>
 
-      <div class="rounded border p-2">
-        <div class="flex items-center justify-between">
-          <div class="text-slate-600">显示（visible）</div>
+      <div :class="ui.card">
+        <div :class="ui.rowCard">
+          <div :class="ui.fieldLabel">显示（visible）</div>
           <input
             type="checkbox"
             :disabled="!enabled"
@@ -813,10 +814,9 @@ const visible = useVisibleDraft();
 
         <div v-if="visible.ruleRef.value" class="mt-2 space-y-2">
           <label class="block">
-            <div class="text-slate-600">propertyId</div>
+            <div :class="ui.fieldLabel">propertyId</div>
             <input
-              class="mt-1 w-full rounded border px-2 py-1"
-              :class="visible.draft.propertyId.trim().length === 0 ? 'border-amber-400' : ''"
+              :class="[ui.input, visible.draft.propertyId.trim().length === 0 ? ui.warningBorder : '']"
               type="text"
               placeholder="如 offline_state"
               :disabled="!enabled"
@@ -828,16 +828,17 @@ const visible = useVisibleDraft();
             />
             <div
               v-if="visible.draft.propertyId.trim().length === 0"
-              class="mt-1 text-[11px] text-amber-700"
+              class="mt-1"
+              :class="ui.warningText"
             >
               propertyId 为空则不会命中 bindingValues
             </div>
           </label>
 
           <label class="block">
-            <div class="text-slate-600">mode</div>
+            <div :class="ui.fieldLabel">mode</div>
             <select
-              class="mt-1 h-8 w-full rounded border px-2"
+              :class="ui.selectCompact"
               :disabled="!enabled"
               :value="visible.draft.mode"
               @change="visible.setMode"
@@ -850,9 +851,9 @@ const visible = useVisibleDraft();
 
           <div v-if="visible.draft.mode === 'boolean'" class="grid grid-cols-2 gap-2">
             <label class="block">
-              <div class="text-slate-600">true</div>
+              <div :class="ui.fieldLabel">true</div>
               <select
-                class="mt-1 h-8 w-full rounded border px-2"
+                :class="ui.selectCompact"
                 :disabled="!enabled"
                 :value="visible.draft.booleanTrue"
                 @focus="visible.onFocus('booleanTrue')"
@@ -869,9 +870,9 @@ const visible = useVisibleDraft();
               </select>
             </label>
             <label class="block">
-              <div class="text-slate-600">false</div>
+              <div :class="ui.fieldLabel">false</div>
               <select
-                class="mt-1 h-8 w-full rounded border px-2"
+                :class="ui.selectCompact"
                 :disabled="!enabled"
                 :value="visible.draft.booleanFalse"
                 @focus="visible.onFocus('booleanFalse')"
@@ -891,10 +892,10 @@ const visible = useVisibleDraft();
 
           <div v-else-if="visible.draft.mode === 'enum'">
             <div class="flex items-center justify-between">
-              <div class="text-slate-600">cases</div>
+              <div :class="ui.fieldLabel">cases</div>
               <button
                 type="button"
-                class="rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white disabled:bg-slate-300"
+                :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="visible.addEnumCase"
               >
@@ -909,7 +910,7 @@ const visible = useVisibleDraft();
                 class="grid grid-cols-[1fr_96px_40px] items-center gap-2"
               >
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="text"
                   placeholder="when（如 2 / false / offline）"
                   :disabled="!enabled"
@@ -920,7 +921,7 @@ const visible = useVisibleDraft();
                   @keydown="visible.onKeydown($event)"
                 />
                 <select
-                  class="h-8 w-full rounded border px-2"
+                  :class="ui.selectCompactInline"
                   :disabled="!enabled"
                   :value="item.value"
                   @focus="visible.onFocus(`enum:${index}:value`)"
@@ -935,7 +936,7 @@ const visible = useVisibleDraft();
                 </select>
                 <button
                   type="button"
-                  class="rounded border px-2 py-1 text-[11px] text-slate-700 disabled:opacity-60"
+                  :class="ui.buttonSecondaryCompact"
                   :disabled="!enabled"
                   @click="visible.removeEnumCase(index)"
                 >
@@ -943,7 +944,7 @@ const visible = useVisibleDraft();
                 </button>
               </div>
 
-              <div v-if="visible.draft.enumCases.length === 0" class="text-[11px] text-slate-500">
+              <div v-if="visible.draft.enumCases.length === 0" :class="ui.helperText">
                 暂无 cases
               </div>
             </div>
@@ -951,10 +952,10 @@ const visible = useVisibleDraft();
 
           <div v-else>
             <div class="flex items-center justify-between">
-              <div class="text-slate-600">cases</div>
+              <div :class="ui.fieldLabel">cases</div>
               <button
                 type="button"
-                class="rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white disabled:bg-slate-300"
+                :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="visible.addThresholdCase"
               >
@@ -969,7 +970,7 @@ const visible = useVisibleDraft();
                 class="grid grid-cols-[1fr_1fr_96px_40px] items-center gap-2"
               >
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="number"
                   placeholder="min"
                   :disabled="!enabled"
@@ -980,7 +981,7 @@ const visible = useVisibleDraft();
                   @keydown="visible.onKeydown($event)"
                 />
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="number"
                   placeholder="max"
                   :disabled="!enabled"
@@ -991,7 +992,7 @@ const visible = useVisibleDraft();
                   @keydown="visible.onKeydown($event)"
                 />
                 <select
-                  class="h-8 w-full rounded border px-2"
+                  :class="ui.selectCompactInline"
                   :disabled="!enabled"
                   :value="item.value"
                   @focus="visible.onFocus(`thr:${index}:value`)"
@@ -1006,7 +1007,7 @@ const visible = useVisibleDraft();
                 </select>
                 <button
                   type="button"
-                  class="rounded border px-2 py-1 text-[11px] text-slate-700 disabled:opacity-60"
+                  :class="ui.buttonSecondaryCompact"
                   :disabled="!enabled"
                   @click="visible.removeThresholdCase(index)"
                 >
@@ -1016,7 +1017,7 @@ const visible = useVisibleDraft();
 
               <div
                 v-if="visible.draft.thresholdCases.length === 0"
-                class="text-[11px] text-slate-500"
+                :class="ui.helperText"
               >
                 暂无 cases
               </div>

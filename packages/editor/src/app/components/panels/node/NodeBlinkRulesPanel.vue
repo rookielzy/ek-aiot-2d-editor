@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 
+import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance, RuntimeVisualRule } from "../../../../types/schema";
 import { parseFiniteNumber } from "../../../../utils/numberInput";
@@ -286,22 +287,22 @@ watch(enabled, (next) => {
 </script>
 
 <template>
-  <div class="mt-3 rounded border p-2" :class="!enabled ? 'opacity-60' : ''">
+  <div :class="['mt-3', ui.card, !enabled ? 'opacity-60' : '']">
     <div class="flex items-center justify-between">
-      <div class="text-slate-600">告警效果（blink / display）</div>
-      <div class="text-[11px] text-slate-500">key: deviceId:propertyId</div>
+      <div :class="ui.fieldLabel">告警效果（blink / display）</div>
+      <div :class="ui.helperText">key: deviceId:propertyId</div>
     </div>
 
-    <div v-if="!deviceBound" class="mt-1 text-[11px] text-slate-500">
+    <div v-if="!deviceBound" class="mt-1" :class="ui.helperText">
       请先绑定设备后再配置 blink
     </div>
-    <div v-else-if="!props.editable" class="mt-1 text-[11px] text-slate-500">
+    <div v-else-if="!props.editable" class="mt-1" :class="ui.helperText">
       当前模式只读，不能修改规则
     </div>
 
-    <div class="mt-2 rounded border p-2">
-      <div class="flex items-center justify-between">
-        <div class="text-slate-600">blink</div>
+    <div :class="['mt-2', ui.card]">
+      <div :class="ui.rowCard">
+        <div :class="ui.fieldLabel">blink</div>
         <input
           type="checkbox"
           :disabled="!enabled"
@@ -312,10 +313,9 @@ watch(enabled, (next) => {
 
       <div v-if="ruleRef" class="mt-2 space-y-2">
         <label class="block">
-          <div class="text-slate-600">propertyId</div>
+          <div :class="ui.fieldLabel">propertyId</div>
           <input
-            class="mt-1 w-full rounded border px-2 py-1"
-            :class="draft.propertyId.trim().length === 0 ? 'border-amber-400' : ''"
+            :class="[ui.input, draft.propertyId.trim().length === 0 ? ui.warningBorder : '']"
             type="text"
             placeholder="如 alarm_state"
             :disabled="!enabled"
@@ -325,15 +325,15 @@ watch(enabled, (next) => {
             @blur="onBlur"
             @keydown="onKeydown($event)"
           />
-          <div v-if="draft.propertyId.trim().length === 0" class="mt-1 text-[11px] text-amber-700">
+          <div v-if="draft.propertyId.trim().length === 0" class="mt-1" :class="ui.warningText">
             propertyId 为空则不会命中 bindingValues
           </div>
         </label>
 
         <label class="block">
-          <div class="text-slate-600">mode</div>
+          <div :class="ui.fieldLabel">mode</div>
           <select
-            class="mt-1 h-8 w-full rounded border px-2"
+            :class="ui.selectCompact"
             :disabled="!enabled"
             :value="draft.mode"
             @change="setMode"
@@ -346,9 +346,9 @@ watch(enabled, (next) => {
 
         <div v-if="draft.mode === 'boolean'" class="grid grid-cols-2 gap-2">
           <label class="block">
-            <div class="text-slate-600">true dim</div>
+            <div :class="ui.fieldLabel">true dim</div>
             <input
-              class="mt-1 h-8 w-full rounded border px-2 py-1"
+              :class="ui.inputCompact"
               type="number"
               min="0"
               max="1"
@@ -362,9 +362,9 @@ watch(enabled, (next) => {
             />
           </label>
           <label class="block">
-            <div class="text-slate-600">false dim</div>
+            <div :class="ui.fieldLabel">false dim</div>
             <input
-              class="mt-1 h-8 w-full rounded border px-2 py-1"
+              :class="ui.inputCompact"
               type="number"
               min="0"
               max="1"
@@ -381,10 +381,10 @@ watch(enabled, (next) => {
 
         <div v-else-if="draft.mode === 'enum'">
           <div class="flex items-center justify-between">
-            <div class="text-slate-600">cases</div>
+            <div :class="ui.fieldLabel">cases</div>
             <button
               type="button"
-              class="rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white disabled:bg-slate-300"
+              :class="ui.buttonPrimary"
               :disabled="!enabled"
               @click="addEnumCase"
             >
@@ -399,7 +399,7 @@ watch(enabled, (next) => {
               class="grid grid-cols-[1fr_96px_40px] items-center gap-2"
             >
               <input
-                class="h-8 w-full rounded border px-2 py-1"
+                :class="ui.inputCompactInline"
                 type="text"
                 placeholder="when（如 1 / true / alarm）"
                 :disabled="!enabled"
@@ -410,7 +410,7 @@ watch(enabled, (next) => {
                 @keydown="onKeydown($event)"
               />
               <input
-                class="h-8 w-full rounded border px-2 py-1"
+                :class="ui.inputCompactInline"
                 type="number"
                 min="0"
                 max="1"
@@ -424,7 +424,7 @@ watch(enabled, (next) => {
               />
               <button
                 type="button"
-                class="rounded border px-2 py-1 text-[11px] text-slate-700 disabled:opacity-60"
+                :class="ui.buttonSecondaryCompact"
                 :disabled="!enabled"
                 @click="removeEnumCase(index)"
               >
@@ -432,7 +432,7 @@ watch(enabled, (next) => {
               </button>
             </div>
 
-            <div v-if="draft.enumCases.length === 0" class="text-[11px] text-slate-500">
+            <div v-if="draft.enumCases.length === 0" :class="ui.helperText">
               暂无 cases
             </div>
           </div>
@@ -440,10 +440,10 @@ watch(enabled, (next) => {
 
         <div v-else>
           <div class="flex items-center justify-between">
-            <div class="text-slate-600">cases</div>
+            <div :class="ui.fieldLabel">cases</div>
             <button
               type="button"
-              class="rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white disabled:bg-slate-300"
+              :class="ui.buttonPrimary"
               :disabled="!enabled"
               @click="addThresholdCase"
             >
@@ -458,7 +458,7 @@ watch(enabled, (next) => {
               class="grid grid-cols-[1fr_1fr_96px_40px] items-center gap-2"
             >
               <input
-                class="h-8 w-full rounded border px-2 py-1"
+                :class="ui.inputCompactInline"
                 type="number"
                 placeholder="min"
                 :disabled="!enabled"
@@ -469,7 +469,7 @@ watch(enabled, (next) => {
                 @keydown="onKeydown($event)"
               />
               <input
-                class="h-8 w-full rounded border px-2 py-1"
+                :class="ui.inputCompactInline"
                 type="number"
                 placeholder="max"
                 :disabled="!enabled"
@@ -480,7 +480,7 @@ watch(enabled, (next) => {
                 @keydown="onKeydown($event)"
               />
               <input
-                class="h-8 w-full rounded border px-2 py-1"
+                :class="ui.inputCompactInline"
                 type="number"
                 min="0"
                 max="1"
@@ -494,7 +494,7 @@ watch(enabled, (next) => {
               />
               <button
                 type="button"
-                class="rounded border px-2 py-1 text-[11px] text-slate-700 disabled:opacity-60"
+                :class="ui.buttonSecondaryCompact"
                 :disabled="!enabled"
                 @click="removeThresholdCase(index)"
               >
@@ -502,13 +502,13 @@ watch(enabled, (next) => {
               </button>
             </div>
 
-            <div v-if="draft.thresholdCases.length === 0" class="text-[11px] text-slate-500">
+            <div v-if="draft.thresholdCases.length === 0" :class="ui.helperText">
               暂无 cases
             </div>
           </div>
         </div>
 
-        <div class="text-[11px] text-slate-500">value: dimFactor（暗相倍率，0..1）</div>
+        <div :class="ui.helperText">value: dimFactor（暗相倍率，0..1）</div>
       </div>
     </div>
   </div>

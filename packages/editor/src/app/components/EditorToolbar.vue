@@ -10,6 +10,7 @@ import {
 import { parseEditorDocumentJson } from "../../utils/editorDocumentCodec";
 import { downloadBlob, downloadJson } from "../utils/download";
 import { buildExportFilename, buildPngFilename } from "../utils/filename";
+import { editorUiClassNames as ui } from "../editorUiClassNames";
 import { useEditorUiRuntime } from "../editorUiRuntimeContext";
 
 const ZOOM_STEP_MULTIPLIER = 1.05;
@@ -37,6 +38,10 @@ type IoMessage = { kind: "success" | "error"; text: string };
 
 const ioMessage = ref<IoMessage | null>(null);
 const importInputRef = ref<HTMLInputElement | null>(null);
+const toolbarToolButtonActiveClass =
+  "rounded border border-[var(--ek-accent)] bg-[var(--ek-accent)] px-3 py-1.5 text-xs font-medium text-[var(--ek-accent-text)] hover:bg-[var(--ek-accent-hover)] disabled:cursor-not-allowed disabled:opacity-60";
+const toolbarHintClass =
+  "rounded bg-[var(--ek-accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--ek-text-muted)]";
 
 function setIoMessage(message: IoMessage): void {
   ioMessage.value = message;
@@ -162,11 +167,10 @@ function onZoomOut(): void {
       <template v-if="!readonlyMode">
         <button
           type="button"
-          class="rounded border px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
           :class="
             store.activeTool === EditorTool.SELECT
-              ? 'border-[var(--ek-accent)] bg-[var(--ek-accent)] text-white hover:bg-[var(--ek-accent-hover)]'
-              : 'border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]'
+              ? toolbarToolButtonActiveClass
+              : ui.buttonSecondaryToolbar
           "
           :title="toolbarMessages.select"
           @click="store.setActiveTool(EditorTool.SELECT)"
@@ -175,11 +179,10 @@ function onZoomOut(): void {
         </button>
         <button
           type="button"
-          class="rounded border px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
           :class="
             store.activeTool === EditorTool.DRAW_PIPE
-              ? 'border-[var(--ek-accent)] bg-[var(--ek-accent)] text-white hover:bg-[var(--ek-accent-hover)]'
-              : 'border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]'
+              ? toolbarToolButtonActiveClass
+              : ui.buttonSecondaryToolbar
           "
           :title="toolbarMessages.pipeDraw"
           @click="store.setActiveTool(EditorTool.DRAW_PIPE)"
@@ -188,11 +191,10 @@ function onZoomOut(): void {
         </button>
         <button
           type="button"
-          class="rounded border px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
           :class="
             store.activeTool === EditorTool.EDIT_PIPE
-              ? 'border-[var(--ek-accent)] bg-[var(--ek-accent)] text-white hover:bg-[var(--ek-accent-hover)]'
-              : 'border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]'
+              ? toolbarToolButtonActiveClass
+              : ui.buttonSecondaryToolbar
           "
           :title="toolbarMessages.pipeEdit"
           @click="store.setActiveTool(EditorTool.EDIT_PIPE)"
@@ -201,19 +203,19 @@ function onZoomOut(): void {
         </button>
         <div
           v-if="store.activeTool === EditorTool.DRAW_PIPE"
-          class="rounded bg-[var(--ek-accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--ek-text-muted)]"
+          :class="toolbarHintClass"
         >
           Enter/双击完成 / Esc 取消 / Shift：临时自由
         </div>
         <div
           v-if="store.activeTool === EditorTool.EDIT_PIPE"
-          class="rounded bg-[var(--ek-accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--ek-text-muted)]"
+          :class="toolbarHintClass"
         >
           正交默认 / Shift 临时自由 / 双击线段插点 / 双击点删点 / Esc 回到选择
         </div>
         <button
           type="button"
-          class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
+          :class="ui.buttonSecondaryToolbar"
           :disabled="!store.canUndo"
           :title="toolbarMessages.undo"
           @click="store.undo()"
@@ -222,7 +224,7 @@ function onZoomOut(): void {
         </button>
         <button
           type="button"
-          class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
+          :class="ui.buttonSecondaryToolbar"
           :disabled="!store.canRedo"
           :title="toolbarMessages.redo"
           @click="store.redo()"
@@ -231,7 +233,7 @@ function onZoomOut(): void {
         </button>
         <button
           type="button"
-          class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
+          :class="ui.buttonSecondaryToolbar"
           :disabled="store.selectedNodeIds.length === 0"
           :title="toolbarMessages.copy"
           @click="store.copySelectedNodes()"
@@ -240,7 +242,7 @@ function onZoomOut(): void {
         </button>
         <button
           type="button"
-          class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
+          :class="ui.buttonSecondaryToolbar"
           :disabled="!store.canPaste"
           :title="toolbarMessages.paste"
           @click="store.pasteClipboard()"
@@ -249,7 +251,7 @@ function onZoomOut(): void {
         </button>
         <button
           type="button"
-          class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
+          :class="ui.buttonSecondaryToolbar"
           :disabled="store.selectedNodeIds.length === 0"
           :title="toolbarMessages.delete"
           @click="store.deleteSelectedNodes()"
@@ -259,7 +261,7 @@ function onZoomOut(): void {
       </template>
       <button
         type="button"
-        class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]"
+        :class="ui.buttonSecondaryToolbar"
         :title="toolbarMessages.zoomIn"
         @click="onZoomIn"
       >
@@ -267,7 +269,7 @@ function onZoomOut(): void {
       </button>
       <button
         type="button"
-        class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]"
+        :class="ui.buttonSecondaryToolbar"
         :title="toolbarMessages.zoomOut"
         @click="onZoomOut"
       >
@@ -275,7 +277,7 @@ function onZoomOut(): void {
       </button>
       <button
         type="button"
-        class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]"
+        :class="ui.buttonSecondaryToolbar"
         :title="toolbarMessages.resetView"
         @click="props.resetView()"
       >
@@ -283,7 +285,7 @@ function onZoomOut(): void {
       </button>
       <button
         type="button"
-        class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]"
+        :class="ui.buttonSecondaryToolbar"
         :title="toolbarMessages.fitToWorld"
         @click="props.fitToWorld()"
       >
@@ -292,21 +294,21 @@ function onZoomOut(): void {
       <template v-if="!readonlyMode">
         <button
           type="button"
-          class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]"
+          :class="ui.buttonSecondaryToolbar"
           @click="onImportJsonClick"
         >
           {{ toolbarMessages.importJson }}
         </button>
         <button
           type="button"
-          class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)]"
+          :class="ui.buttonSecondaryToolbar"
           @click="onExportJson"
         >
           {{ toolbarMessages.exportJson }}
         </button>
       </template>
       <select
-        class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-2 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
+        :class="ui.buttonSecondaryToolbar"
         :value="pngPixelRatio"
         :disabled="exportingPng"
         @change="onPngPixelRatioChange"
@@ -317,7 +319,7 @@ function onZoomOut(): void {
       </select>
       <button
         type="button"
-        class="rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
+        :class="ui.buttonSecondaryToolbar"
         :disabled="exportingPng"
         @click="onExportPng"
       >
@@ -326,7 +328,7 @@ function onZoomOut(): void {
       <button
         v-if="!readonlyMode"
         type="button"
-        class="rounded bg-[var(--ek-accent)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--ek-accent-hover)]"
+        :class="ui.buttonPrimaryToolbar"
         @click="onAddDemoNode"
       >
         Add demo node

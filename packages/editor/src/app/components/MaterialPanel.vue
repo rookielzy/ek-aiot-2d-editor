@@ -4,6 +4,7 @@ import { computed } from "vue";
 import { setMaterialDragPayload } from "../../materials/dnd";
 import { useEditorScopedStore } from "../../stores/editorStoreContext";
 import type { MaterialItem } from "../../types/schema";
+import { editorUiClassNames as ui } from "../editorUiClassNames";
 import { useEditorUiRuntime } from "../editorUiRuntimeContext";
 
 defineProps<{
@@ -23,13 +24,16 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
 
 <template>
   <aside class="w-60 shrink-0 border-r border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] p-3">
-    <div class="text-xs font-semibold text-[var(--ek-text-primary)]">{{ panelTitle }}</div>
+    <div :class="ui.sectionTitle">{{ panelTitle }}</div>
     <div class="mt-2 space-y-1">
       <div
         v-for="m in store.materials"
         :key="m.type"
-        class="rounded border border-[var(--ek-panel-border)] px-2 py-1 text-xs text-[var(--ek-text-primary)]"
-        :class="editable ? 'cursor-grab active:cursor-grabbing' : 'cursor-not-allowed opacity-60'"
+        :class="[
+          ui.card,
+          'text-xs text-[var(--ek-text-primary)]',
+          editable ? 'cursor-grab active:cursor-grabbing' : 'cursor-not-allowed opacity-60',
+        ]"
         :draggable="editable"
         @dragstart="editable ? onMaterialDragStart(m, $event) : undefined"
       >

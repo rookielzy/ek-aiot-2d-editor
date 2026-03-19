@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
+import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { MaterialRenderType, NodeInstance } from "../../../../types/schema";
 
@@ -65,12 +66,12 @@ function onOpacityInput(event: Event): void {
 </script>
 
 <template>
-  <div class="text-xs font-semibold text-slate-700">外观</div>
+  <div :class="ui.sectionTitle">外观</div>
 
   <label v-if="canEditFill" class="block">
-    <div class="text-slate-600">填充</div>
+    <div :class="ui.fieldLabel">填充</div>
     <input
-      class="mt-1 h-8 w-full rounded border px-2 py-1"
+      :class="ui.inputCompact"
       type="color"
       :disabled="!editable"
       :value="node.visual.fill"
@@ -78,9 +79,9 @@ function onOpacityInput(event: Event): void {
     />
   </label>
 
-  <div v-if="canEditStroke" class="rounded border p-2">
-    <label class="flex items-center justify-between">
-      <div class="text-slate-600">边框</div>
+  <div v-if="canEditStroke" :class="ui.card">
+    <label :class="ui.rowCard">
+      <div :class="ui.fieldLabel">边框</div>
       <input
         type="checkbox"
         :disabled="!editable"
@@ -90,9 +91,9 @@ function onOpacityInput(event: Event): void {
     </label>
 
     <label class="mt-2 block">
-      <div class="text-slate-600">边框色</div>
+      <div :class="ui.fieldLabel">边框色</div>
       <input
-        class="mt-1 h-8 w-full rounded border px-2 py-1"
+        :class="ui.inputCompact"
         type="color"
         :disabled="!editable"
         :value="node.visual.stroke"
@@ -101,8 +102,8 @@ function onOpacityInput(event: Event): void {
     </label>
   </div>
 
-  <label class="flex items-center justify-between rounded border p-2">
-    <div class="text-slate-600">显示</div>
+  <label :class="ui.rowCard">
+    <div :class="ui.fieldLabel">显示</div>
     <input
       type="checkbox"
       :disabled="!editable"
@@ -112,9 +113,9 @@ function onOpacityInput(event: Event): void {
   </label>
 
   <label class="block">
-    <div class="text-slate-600">透明度</div>
+    <div :class="ui.fieldLabel">透明度</div>
     <input
-      class="mt-1 w-full rounded border px-2 py-1"
+      :class="ui.input"
       type="number"
       min="0"
       max="1"

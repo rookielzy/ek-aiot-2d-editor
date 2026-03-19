@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
+import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { MaterialRenderType, NodeInstance } from "../../../../types/schema";
 import { useGeometryDraft } from "../../../composables/useGeometryDraft";
@@ -51,15 +52,15 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
 </script>
 
 <template>
-  <div class="pt-2 text-xs font-semibold text-slate-700">几何</div>
+  <div class="pt-2" :class="ui.sectionTitle">几何</div>
 
-  <div v-if="keepRatio" class="text-xs text-slate-500">保持比例：锁定</div>
+  <div v-if="keepRatio" class="text-xs" :class="ui.statusMuted">保持比例：锁定</div>
 
   <div class="grid grid-cols-2 gap-2">
     <label class="block">
-      <div class="text-slate-600">X</div>
+      <div :class="ui.fieldLabel">X</div>
       <input
-        class="mt-1 w-full rounded border px-2 py-1"
+        :class="ui.input"
         type="number"
         :disabled="!editable"
         :value="draft.x"
@@ -70,9 +71,9 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
       />
     </label>
     <label class="block">
-      <div class="text-slate-600">Y</div>
+      <div :class="ui.fieldLabel">Y</div>
       <input
-        class="mt-1 w-full rounded border px-2 py-1"
+        :class="ui.input"
         type="number"
         :disabled="!editable"
         :value="draft.y"
@@ -83,9 +84,9 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
       />
     </label>
     <label class="block">
-      <div class="text-slate-600">W</div>
+      <div :class="ui.fieldLabel">W</div>
       <input
-        class="mt-1 w-full rounded border px-2 py-1"
+        :class="ui.input"
         type="number"
         min="8"
         :disabled="!editable"
@@ -97,9 +98,9 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
       />
     </label>
     <label class="block">
-      <div class="text-slate-600">H</div>
+      <div :class="ui.fieldLabel">H</div>
       <input
-        class="mt-1 w-full rounded border px-2 py-1"
+        :class="ui.input"
         type="number"
         min="8"
         :disabled="!editable"
@@ -113,9 +114,9 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
   </div>
 
   <label class="block">
-    <div class="text-slate-600">角度</div>
+    <div :class="ui.fieldLabel">角度</div>
     <input
-      class="mt-1 w-full rounded border px-2 py-1"
+      :class="ui.input"
       type="number"
       :disabled="!editable"
       :value="draft.rotation"
@@ -126,12 +127,12 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
     />
   </label>
 
-  <div class="pt-2 text-xs font-semibold text-slate-700">图层</div>
+  <div class="pt-2" :class="ui.sectionTitle">图层</div>
 
   <div class="grid grid-cols-2 gap-2">
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!editable"
       @click="sendToBack"
     >
@@ -139,7 +140,7 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!editable"
       @click="sendBackward"
     >
@@ -147,7 +148,7 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!editable"
       @click="bringForward"
     >
@@ -155,7 +156,7 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!editable"
       @click="bringToFront"
     >
@@ -163,6 +164,6 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
     </button>
   </div>
 
-  <div class="pt-2 text-[11px] text-slate-500">置顶/置底按当前渲染顺序处理层级</div>
-  <div class="pt-2 text-[11px] text-slate-500">上移/下移：按当前渲染顺序相邻交换</div>
+  <div class="pt-2" :class="ui.helperText">置顶/置底按当前渲染顺序处理层级</div>
+  <div class="pt-2" :class="ui.helperText">上移/下移：按当前渲染顺序相邻交换</div>
 </template>

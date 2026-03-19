@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
+import { editorUiClassNames as ui } from "../../editorUiClassNames";
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import type { AlignKind, DistributeKind, MatchSizeKind } from "../../../stores/editor/geometryOps";
 
@@ -72,15 +73,15 @@ function hideSelected(): void {
 </script>
 
 <template>
-  <div class="text-xs font-semibold text-slate-700">多选</div>
-  <div class="text-xs text-slate-500">已选 {{ store.selectedNodeIds.length }} 个图元</div>
+  <div :class="ui.sectionTitle">多选</div>
+  <div class="text-xs" :class="ui.statusMuted">已选 {{ store.selectedNodeIds.length }} 个图元</div>
 
-  <div class="pt-2 text-xs font-semibold text-slate-700">对齐</div>
+  <div class="pt-2" :class="ui.sectionTitle">对齐</div>
 
   <div class="grid grid-cols-3 gap-2">
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!canAlign"
       @click="align('left')"
     >
@@ -88,7 +89,7 @@ function hideSelected(): void {
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!canAlign"
       @click="align('hcenter')"
     >
@@ -96,7 +97,7 @@ function hideSelected(): void {
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!canAlign"
       @click="align('right')"
     >
@@ -104,7 +105,7 @@ function hideSelected(): void {
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!canAlign"
       @click="align('top')"
     >
@@ -112,7 +113,7 @@ function hideSelected(): void {
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!canAlign"
       @click="align('vcenter')"
     >
@@ -120,7 +121,7 @@ function hideSelected(): void {
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!canAlign"
       @click="align('bottom')"
     >
@@ -128,12 +129,12 @@ function hideSelected(): void {
     </button>
   </div>
 
-  <div class="pt-2 text-xs font-semibold text-slate-700">分布</div>
+  <div class="pt-2" :class="ui.sectionTitle">分布</div>
 
   <div class="grid grid-cols-2 gap-2">
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!canDistribute"
       @click="distribute('hspace')"
     >
@@ -141,7 +142,7 @@ function hideSelected(): void {
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!canDistribute"
       @click="distribute('vspace')"
     >
@@ -149,12 +150,12 @@ function hideSelected(): void {
     </button>
   </div>
 
-  <div class="pt-2 text-xs font-semibold text-slate-700">尺寸</div>
+  <div class="pt-2" :class="ui.sectionTitle">尺寸</div>
 
   <div class="grid grid-cols-3 gap-2">
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!canMatchSize"
       @click="matchSize('width')"
     >
@@ -162,7 +163,7 @@ function hideSelected(): void {
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!canMatchSize"
       @click="matchSize('height')"
     >
@@ -170,7 +171,7 @@ function hideSelected(): void {
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!canMatchSize"
       @click="matchSize('both')"
     >
@@ -178,12 +179,12 @@ function hideSelected(): void {
     </button>
   </div>
 
-  <div class="pt-2 text-xs font-semibold text-slate-700">图层</div>
+  <div class="pt-2" :class="ui.sectionTitle">图层</div>
 
   <div class="grid grid-cols-2 gap-2">
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!props.editable"
       @click="sendToBack"
     >
@@ -191,7 +192,7 @@ function hideSelected(): void {
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!props.editable"
       @click="sendBackward"
     >
@@ -199,7 +200,7 @@ function hideSelected(): void {
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!props.editable"
       @click="bringForward"
     >
@@ -207,7 +208,7 @@ function hideSelected(): void {
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!props.editable"
       @click="bringToFront"
     >
@@ -215,12 +216,12 @@ function hideSelected(): void {
     </button>
   </div>
 
-  <div class="pt-2 text-xs font-semibold text-slate-700">可见性</div>
+  <div class="pt-2" :class="ui.sectionTitle">可见性</div>
 
   <div class="grid grid-cols-2 gap-2">
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!canBatchVisibility || allSelectedVisible"
       @click="showSelected"
     >
@@ -228,7 +229,7 @@ function hideSelected(): void {
     </button>
     <button
       type="button"
-      class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+      :class="ui.buttonSecondary"
       :disabled="!canBatchVisibility || allSelectedHidden"
       @click="hideSelected"
     >
@@ -236,19 +237,19 @@ function hideSelected(): void {
     </button>
   </div>
 
-  <div class="pt-2 text-[11px] text-slate-500">至少 3 个图元；按未旋转框等间距分布</div>
-  <div class="pt-2 text-[11px] text-slate-500">至少 2 个图元；等宽/等高取集合最大尺寸</div>
-  <div class="pt-2 text-[11px] text-slate-500">
+  <div class="pt-2" :class="ui.helperText">至少 3 个图元；按未旋转框等间距分布</div>
+  <div class="pt-2" :class="ui.helperText">至少 2 个图元；等宽/等高取集合最大尺寸</div>
+  <div class="pt-2" :class="ui.helperText">
     图片/多边形等图元：等宽/等高保持比例；等宽高直接匹配尺寸
   </div>
-  <div class="pt-2 text-[11px] text-slate-500">旋转节点按未旋转框对齐</div>
-  <div class="pt-2 text-[11px] text-slate-500">
+  <div class="pt-2" :class="ui.helperText">旋转节点按未旋转框对齐</div>
+  <div class="pt-2" :class="ui.helperText">
     多选图层：置顶/置底按当前渲染顺序保留选中集合内部顺序
   </div>
-  <div class="pt-2 text-[11px] text-slate-500">
+  <div class="pt-2" :class="ui.helperText">
     上移/下移：按相邻交换移动一步；连续选中块整体移动一步
   </div>
-  <div class="pt-2 text-[11px] text-slate-500">
+  <div class="pt-2" :class="ui.helperText">
     批量显隐：隐藏后保留选中，可用“显示”或 Shift+H 恢复
   </div>
 </template>

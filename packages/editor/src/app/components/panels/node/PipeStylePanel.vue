@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
+import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance, PipeFlowControlValue } from "../../../../types/schema";
 import { parseFiniteNumber } from "../../../../utils/numberInput";
@@ -323,12 +324,12 @@ function patchFlowEnabled(event: Event): void {
 </script>
 
 <template>
-  <div class="text-xs font-semibold text-slate-700">管道样式</div>
+  <div :class="ui.sectionTitle">管道样式</div>
 
   <label class="block">
-    <div class="text-slate-600">颜色</div>
+    <div :class="ui.fieldLabel">颜色</div>
     <input
-      class="mt-1 h-8 w-full rounded border px-2 py-1"
+      :class="ui.inputCompact"
       type="color"
       :disabled="!editable"
       :value="node.visual.stroke"
@@ -337,9 +338,9 @@ function patchFlowEnabled(event: Event): void {
   </label>
 
   <label class="block">
-    <div class="text-slate-600">线宽</div>
+    <div :class="ui.fieldLabel">线宽</div>
     <input
-      class="mt-1 w-full rounded border px-2 py-1"
+      :class="ui.input"
       type="number"
       min="1"
       max="16"
@@ -350,8 +351,8 @@ function patchFlowEnabled(event: Event): void {
     />
   </label>
 
-  <label class="flex items-center justify-between rounded border p-2">
-    <div class="text-slate-600">虚线</div>
+  <label :class="ui.rowCard">
+    <div :class="ui.fieldLabel">虚线</div>
     <input
       type="checkbox"
       :disabled="!editable || !pipeGeometry"
@@ -360,8 +361,8 @@ function patchFlowEnabled(event: Event): void {
     />
   </label>
 
-  <label class="flex items-center justify-between rounded border p-2">
-    <div class="text-slate-600">圆角</div>
+  <label :class="ui.rowCard">
+    <div :class="ui.fieldLabel">圆角</div>
     <input
       type="checkbox"
       :disabled="!editable || !pipeGeometry"
@@ -370,8 +371,8 @@ function patchFlowEnabled(event: Event): void {
     />
   </label>
 
-  <label class="flex items-center justify-between rounded border p-2">
-    <div class="text-slate-600">起点箭头</div>
+  <label :class="ui.rowCard">
+    <div :class="ui.fieldLabel">起点箭头</div>
     <input
       type="checkbox"
       :disabled="!editable || !pipeGeometry"
@@ -380,8 +381,8 @@ function patchFlowEnabled(event: Event): void {
     />
   </label>
 
-  <label class="flex items-center justify-between rounded border p-2">
-    <div class="text-slate-600">终点箭头</div>
+  <label :class="ui.rowCard">
+    <div :class="ui.fieldLabel">终点箭头</div>
     <input
       type="checkbox"
       :disabled="!editable || !pipeGeometry"
@@ -390,8 +391,8 @@ function patchFlowEnabled(event: Event): void {
     />
   </label>
 
-  <label class="flex items-center justify-between rounded border p-2">
-    <div class="text-slate-600">流向动画</div>
+  <label :class="ui.rowCard">
+    <div :class="ui.fieldLabel">流向动画</div>
     <input
       type="checkbox"
       :disabled="!editable || !pipeGeometry"
@@ -400,18 +401,18 @@ function patchFlowEnabled(event: Event): void {
     />
   </label>
 
-  <div class="rounded border p-2" :class="!directionConfigEnabled ? 'opacity-60' : ''">
-    <div class="text-slate-600">方向控制</div>
+  <div :class="[ui.card, !directionConfigEnabled ? 'opacity-60' : '']">
+    <div :class="ui.fieldLabel">方向控制</div>
 
-    <div v-if="!flowEnabled" class="mt-1 text-[11px] text-slate-500">先开启流向动画</div>
-    <div v-else class="mt-1 text-[11px] text-slate-500">
+    <div v-if="!flowEnabled" class="mt-1" :class="ui.helperText">先开启流向动画</div>
+    <div v-else class="mt-1" :class="ui.helperText">
       匹配规则：严格相等；reverse 优先；未配置 bindingKey 默认 forward
     </div>
 
     <label class="mt-2 block">
-      <div class="text-slate-600">bindingKey</div>
+      <div :class="ui.fieldLabel">bindingKey</div>
       <input
-        class="mt-1 w-full rounded border px-2 py-1"
+        :class="ui.input"
         type="text"
         placeholder="如 CHILLER_01:flow_state"
         :disabled="!directionConfigEnabled"
@@ -424,9 +425,9 @@ function patchFlowEnabled(event: Event): void {
     </label>
 
     <label class="mt-2 block">
-      <div class="text-slate-600">forward values</div>
+      <div :class="ui.fieldLabel">forward values</div>
       <input
-        class="mt-1 w-full rounded border px-2 py-1"
+        :class="ui.input"
         type="text"
         placeholder="如 1,true,forward"
         :disabled="!directionConfigEnabled"
@@ -439,9 +440,9 @@ function patchFlowEnabled(event: Event): void {
     </label>
 
     <label class="mt-2 block">
-      <div class="text-slate-600">reverse values</div>
+      <div :class="ui.fieldLabel">reverse values</div>
       <input
-        class="mt-1 w-full rounded border px-2 py-1"
+        :class="ui.input"
         type="text"
         placeholder="如 -1,reverse"
         :disabled="!directionConfigEnabled"
@@ -454,18 +455,18 @@ function patchFlowEnabled(event: Event): void {
     </label>
   </div>
 
-  <div class="mt-2 rounded border p-2" :class="!directionConfigEnabled ? 'opacity-60' : ''">
-    <div class="text-slate-600">速度映射</div>
+  <div :class="['mt-2', ui.card, !directionConfigEnabled ? 'opacity-60' : '']">
+    <div :class="ui.fieldLabel">速度映射</div>
 
-    <div v-if="!flowEnabled" class="mt-1 text-[11px] text-slate-500">先开启流向动画</div>
-    <div v-else class="mt-1 text-[11px] text-slate-500">
+    <div v-if="!flowEnabled" class="mt-1" :class="ui.helperText">先开启流向动画</div>
+    <div v-else class="mt-1" :class="ui.helperText">
       单位 px/s；speed&lt;=0 视为 stop；value 模式：clamp(0..max)，全局 clamp 0..2000
     </div>
 
     <label class="mt-2 block">
-      <div class="text-slate-600">speedMode</div>
+      <div :class="ui.fieldLabel">speedMode</div>
       <select
-        class="mt-1 w-full rounded border px-2 py-1"
+        :class="ui.select"
         :disabled="!directionConfigEnabled"
         :value="speedMode"
         @change="patchFlowSpeedMode"
@@ -476,11 +477,11 @@ function patchFlowEnabled(event: Event): void {
     </label>
 
     <label class="mt-2 block">
-      <div class="text-slate-600">
+      <div :class="ui.fieldLabel">
         {{ speedMode === "value" ? "max speed (px/s)" : "speed (px/s)" }}
       </div>
       <input
-        class="mt-1 w-full rounded border px-2 py-1"
+        :class="ui.input"
         type="number"
         min="0"
         max="2000"
@@ -492,13 +493,13 @@ function patchFlowEnabled(event: Event): void {
         @blur="onSpeedBlur('speed')"
         @keydown="onSpeedKeydown('speed', $event)"
       />
-      <div class="mt-1 text-[11px] text-slate-500">留空：默认 120；0：stop</div>
+      <div class="mt-1" :class="ui.helperText">留空：默认 120；0：stop</div>
     </label>
 
     <label class="mt-2 block">
-      <div class="text-slate-600">speed bindingKey</div>
+      <div :class="ui.fieldLabel">speed bindingKey</div>
       <input
-        class="mt-1 w-full rounded border px-2 py-1"
+        :class="ui.input"
         type="text"
         placeholder="如 CHILLER_01:flow_rate_speed"
         :disabled="!directionConfigEnabled || speedMode !== 'value'"
@@ -508,7 +509,7 @@ function patchFlowEnabled(event: Event): void {
         @blur="onSpeedBlur('speedBindingKey')"
         @keydown="onSpeedKeydown('speedBindingKey', $event)"
       />
-      <div v-if="speedMode !== 'value'" class="mt-1 text-[11px] text-slate-500">
+      <div v-if="speedMode !== 'value'" class="mt-1" :class="ui.helperText">
         仅 value 模式需要
       </div>
     </label>

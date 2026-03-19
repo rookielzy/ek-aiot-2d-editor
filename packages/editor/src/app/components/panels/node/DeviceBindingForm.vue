@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
+import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance } from "../../../../types/schema";
 import { useDeviceDraft } from "../../../composables/useDeviceDraft";
@@ -25,12 +26,12 @@ const { draft, onFocus, onInput, onBlur, onKeydown } = useDeviceDraft({
 </script>
 
 <template>
-  <div class="rounded border p-2" :class="!editable ? 'opacity-60' : ''">
+  <div :class="[ui.card, !editable ? 'opacity-60' : '']">
     <div class="flex items-center justify-between">
-      <div class="text-slate-600">设备绑定</div>
+      <div :class="ui.fieldLabel">设备绑定</div>
       <div
         class="text-[11px] font-medium"
-        :class="node.businessData.deviceInfo.isBound ? 'text-emerald-600' : 'text-slate-500'"
+        :class="node.businessData.deviceInfo.isBound ? ui.statusSuccess : ui.statusMuted"
       >
         {{ node.businessData.deviceInfo.isBound ? "已绑定" : "未绑定" }}
       </div>
@@ -38,9 +39,9 @@ const { draft, onFocus, onInput, onBlur, onKeydown } = useDeviceDraft({
 
     <div class="mt-2 space-y-2">
       <label class="block">
-        <div class="text-slate-600">设备 ID</div>
+        <div :class="ui.fieldLabel">设备 ID</div>
         <input
-          class="mt-1 w-full rounded border px-2 py-1"
+          :class="ui.input"
           type="text"
           placeholder="如 TOWER_01"
           :disabled="!editable"
@@ -50,13 +51,13 @@ const { draft, onFocus, onInput, onBlur, onKeydown } = useDeviceDraft({
           @blur="onBlur"
           @keydown="onKeydown('deviceId', $event)"
         />
-        <div class="mt-1 text-[11px] text-slate-500">用于数据订阅唯一标识</div>
+        <div class="mt-1" :class="ui.helperText">用于数据订阅唯一标识</div>
       </label>
 
       <label class="block">
-        <div class="text-slate-600">设备名称</div>
+        <div :class="ui.fieldLabel">设备名称</div>
         <input
-          class="mt-1 w-full rounded border px-2 py-1"
+          :class="ui.input"
           type="text"
           placeholder="如 1号冷却塔"
           :disabled="!editable"

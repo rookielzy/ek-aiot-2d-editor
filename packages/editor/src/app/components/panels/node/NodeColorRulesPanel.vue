@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 
+import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { MaterialRenderType, NodeInstance, RuntimeVisualRule } from "../../../../types/schema";
 import { parseFiniteNumber } from "../../../../utils/numberInput";
@@ -297,23 +298,23 @@ const showStroke = computed(() => props.renderType !== "text");
 </script>
 
 <template>
-  <div class="mt-3 rounded border p-2" :class="!enabled ? 'opacity-60' : ''">
+  <div :class="['mt-3', ui.card, !enabled ? 'opacity-60' : '']">
     <div class="flex items-center justify-between">
-      <div class="text-slate-600">颜色映射（display）</div>
-      <div class="text-[11px] text-slate-500">key: deviceId:propertyId</div>
+      <div :class="ui.fieldLabel">颜色映射（display）</div>
+      <div :class="ui.helperText">key: deviceId:propertyId</div>
     </div>
 
-    <div v-if="!deviceBound" class="mt-1 text-[11px] text-slate-500">
+    <div v-if="!deviceBound" class="mt-1" :class="ui.helperText">
       请先绑定设备后再配置颜色规则
     </div>
-    <div v-else-if="!props.editable" class="mt-1 text-[11px] text-slate-500">
+    <div v-else-if="!props.editable" class="mt-1" :class="ui.helperText">
       当前模式只读，不能修改规则
     </div>
 
     <div class="mt-2 space-y-2">
-      <div class="rounded border p-2">
-        <div class="flex items-center justify-between">
-          <div class="text-slate-600">填充（fill）</div>
+      <div :class="ui.card">
+        <div :class="ui.rowCard">
+          <div :class="ui.fieldLabel">填充（fill）</div>
           <input
             type="checkbox"
             :disabled="!enabled"
@@ -324,10 +325,9 @@ const showStroke = computed(() => props.renderType !== "text");
 
         <div v-if="fill.ruleRef.value" class="mt-2 space-y-2">
           <label class="block">
-            <div class="text-slate-600">propertyId</div>
+            <div :class="ui.fieldLabel">propertyId</div>
             <input
-              class="mt-1 w-full rounded border px-2 py-1"
-              :class="fill.draft.propertyId.trim().length === 0 ? 'border-amber-400' : ''"
+              :class="[ui.input, fill.draft.propertyId.trim().length === 0 ? ui.warningBorder : '']"
               type="text"
               placeholder="如 run_state"
               :disabled="!enabled"
@@ -339,16 +339,17 @@ const showStroke = computed(() => props.renderType !== "text");
             />
             <div
               v-if="fill.draft.propertyId.trim().length === 0"
-              class="mt-1 text-[11px] text-amber-700"
+              class="mt-1"
+              :class="ui.warningText"
             >
               propertyId 为空则不会命中 bindingValues
             </div>
           </label>
 
           <label class="block">
-            <div class="text-slate-600">mode</div>
+            <div :class="ui.fieldLabel">mode</div>
             <select
-              class="mt-1 h-8 w-full rounded border px-2"
+              :class="ui.selectCompact"
               :disabled="!enabled"
               :value="fill.draft.mode"
               @change="fill.setMode"
@@ -361,9 +362,9 @@ const showStroke = computed(() => props.renderType !== "text");
 
           <div v-if="fill.draft.mode === 'boolean'" class="grid grid-cols-2 gap-2">
             <label class="block">
-              <div class="text-slate-600">true</div>
+              <div :class="ui.fieldLabel">true</div>
               <input
-                class="mt-1 h-8 w-full rounded border px-2 py-1"
+                :class="ui.inputCompact"
                 type="color"
                 :disabled="!enabled"
                 :value="fill.draft.booleanTrue"
@@ -373,9 +374,9 @@ const showStroke = computed(() => props.renderType !== "text");
               />
             </label>
             <label class="block">
-              <div class="text-slate-600">false</div>
+              <div :class="ui.fieldLabel">false</div>
               <input
-                class="mt-1 h-8 w-full rounded border px-2 py-1"
+                :class="ui.inputCompact"
                 type="color"
                 :disabled="!enabled"
                 :value="fill.draft.booleanFalse"
@@ -388,10 +389,10 @@ const showStroke = computed(() => props.renderType !== "text");
 
           <div v-else-if="fill.draft.mode === 'enum'">
             <div class="flex items-center justify-between">
-              <div class="text-slate-600">cases</div>
+              <div :class="ui.fieldLabel">cases</div>
               <button
                 type="button"
-                class="rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white disabled:bg-slate-300"
+                :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="fill.addEnumCase"
               >
@@ -406,7 +407,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 class="grid grid-cols-[1fr_72px_40px] items-center gap-2"
               >
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="text"
                   placeholder="when（如 1 / true / running）"
                   :disabled="!enabled"
@@ -417,7 +418,7 @@ const showStroke = computed(() => props.renderType !== "text");
                   @keydown="fill.onKeydown($event)"
                 />
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="color"
                   :disabled="!enabled"
                   :value="item.value"
@@ -427,7 +428,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 />
                 <button
                   type="button"
-                  class="rounded border px-2 py-1 text-[11px] text-slate-700 disabled:opacity-60"
+                  :class="ui.buttonSecondaryCompact"
                   :disabled="!enabled"
                   @click="fill.removeEnumCase(index)"
                 >
@@ -435,7 +436,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 </button>
               </div>
 
-              <div v-if="fill.draft.enumCases.length === 0" class="text-[11px] text-slate-500">
+              <div v-if="fill.draft.enumCases.length === 0" :class="ui.helperText">
                 暂无 cases
               </div>
             </div>
@@ -443,10 +444,10 @@ const showStroke = computed(() => props.renderType !== "text");
 
           <div v-else>
             <div class="flex items-center justify-between">
-              <div class="text-slate-600">cases</div>
+              <div :class="ui.fieldLabel">cases</div>
               <button
                 type="button"
-                class="rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white disabled:bg-slate-300"
+                :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="fill.addThresholdCase"
               >
@@ -461,7 +462,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 class="grid grid-cols-[1fr_1fr_72px_40px] items-center gap-2"
               >
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="number"
                   placeholder="min"
                   :disabled="!enabled"
@@ -472,7 +473,7 @@ const showStroke = computed(() => props.renderType !== "text");
                   @keydown="fill.onKeydown($event)"
                 />
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="number"
                   placeholder="max"
                   :disabled="!enabled"
@@ -483,7 +484,7 @@ const showStroke = computed(() => props.renderType !== "text");
                   @keydown="fill.onKeydown($event)"
                 />
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="color"
                   :disabled="!enabled"
                   :value="item.value"
@@ -493,7 +494,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 />
                 <button
                   type="button"
-                  class="rounded border px-2 py-1 text-[11px] text-slate-700 disabled:opacity-60"
+                  :class="ui.buttonSecondaryCompact"
                   :disabled="!enabled"
                   @click="fill.removeThresholdCase(index)"
                 >
@@ -501,7 +502,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 </button>
               </div>
 
-              <div v-if="fill.draft.thresholdCases.length === 0" class="text-[11px] text-slate-500">
+              <div v-if="fill.draft.thresholdCases.length === 0" :class="ui.helperText">
                 暂无 cases
               </div>
             </div>
@@ -509,9 +510,9 @@ const showStroke = computed(() => props.renderType !== "text");
         </div>
       </div>
 
-      <div v-if="showStroke" class="rounded border p-2">
-        <div class="flex items-center justify-between">
-          <div class="text-slate-600">描边（stroke）</div>
+      <div v-if="showStroke" :class="ui.card">
+        <div :class="ui.rowCard">
+          <div :class="ui.fieldLabel">描边（stroke）</div>
           <input
             type="checkbox"
             :disabled="!enabled"
@@ -522,10 +523,9 @@ const showStroke = computed(() => props.renderType !== "text");
 
         <div v-if="stroke.ruleRef.value" class="mt-2 space-y-2">
           <label class="block">
-            <div class="text-slate-600">propertyId</div>
+            <div :class="ui.fieldLabel">propertyId</div>
             <input
-              class="mt-1 w-full rounded border px-2 py-1"
-              :class="stroke.draft.propertyId.trim().length === 0 ? 'border-amber-400' : ''"
+              :class="[ui.input, stroke.draft.propertyId.trim().length === 0 ? ui.warningBorder : '']"
               type="text"
               placeholder="如 alarm_level"
               :disabled="!enabled"
@@ -537,16 +537,17 @@ const showStroke = computed(() => props.renderType !== "text");
             />
             <div
               v-if="stroke.draft.propertyId.trim().length === 0"
-              class="mt-1 text-[11px] text-amber-700"
+              class="mt-1"
+              :class="ui.warningText"
             >
               propertyId 为空则不会命中 bindingValues
             </div>
           </label>
 
           <label class="block">
-            <div class="text-slate-600">mode</div>
+            <div :class="ui.fieldLabel">mode</div>
             <select
-              class="mt-1 h-8 w-full rounded border px-2"
+              :class="ui.selectCompact"
               :disabled="!enabled"
               :value="stroke.draft.mode"
               @change="stroke.setMode"
@@ -559,9 +560,9 @@ const showStroke = computed(() => props.renderType !== "text");
 
           <div v-if="stroke.draft.mode === 'boolean'" class="grid grid-cols-2 gap-2">
             <label class="block">
-              <div class="text-slate-600">true</div>
+              <div :class="ui.fieldLabel">true</div>
               <input
-                class="mt-1 h-8 w-full rounded border px-2 py-1"
+                :class="ui.inputCompact"
                 type="color"
                 :disabled="!enabled"
                 :value="stroke.draft.booleanTrue"
@@ -571,9 +572,9 @@ const showStroke = computed(() => props.renderType !== "text");
               />
             </label>
             <label class="block">
-              <div class="text-slate-600">false</div>
+              <div :class="ui.fieldLabel">false</div>
               <input
-                class="mt-1 h-8 w-full rounded border px-2 py-1"
+                :class="ui.inputCompact"
                 type="color"
                 :disabled="!enabled"
                 :value="stroke.draft.booleanFalse"
@@ -586,10 +587,10 @@ const showStroke = computed(() => props.renderType !== "text");
 
           <div v-else-if="stroke.draft.mode === 'enum'">
             <div class="flex items-center justify-between">
-              <div class="text-slate-600">cases</div>
+              <div :class="ui.fieldLabel">cases</div>
               <button
                 type="button"
-                class="rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white disabled:bg-slate-300"
+                :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="stroke.addEnumCase"
               >
@@ -604,7 +605,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 class="grid grid-cols-[1fr_72px_40px] items-center gap-2"
               >
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="text"
                   placeholder="when（如 2 / false / warning）"
                   :disabled="!enabled"
@@ -615,7 +616,7 @@ const showStroke = computed(() => props.renderType !== "text");
                   @keydown="stroke.onKeydown($event)"
                 />
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="color"
                   :disabled="!enabled"
                   :value="item.value"
@@ -625,7 +626,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 />
                 <button
                   type="button"
-                  class="rounded border px-2 py-1 text-[11px] text-slate-700 disabled:opacity-60"
+                  :class="ui.buttonSecondaryCompact"
                   :disabled="!enabled"
                   @click="stroke.removeEnumCase(index)"
                 >
@@ -633,7 +634,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 </button>
               </div>
 
-              <div v-if="stroke.draft.enumCases.length === 0" class="text-[11px] text-slate-500">
+              <div v-if="stroke.draft.enumCases.length === 0" :class="ui.helperText">
                 暂无 cases
               </div>
             </div>
@@ -641,10 +642,10 @@ const showStroke = computed(() => props.renderType !== "text");
 
           <div v-else>
             <div class="flex items-center justify-between">
-              <div class="text-slate-600">cases</div>
+              <div :class="ui.fieldLabel">cases</div>
               <button
                 type="button"
-                class="rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white disabled:bg-slate-300"
+                :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="stroke.addThresholdCase"
               >
@@ -659,7 +660,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 class="grid grid-cols-[1fr_1fr_72px_40px] items-center gap-2"
               >
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="number"
                   placeholder="min"
                   :disabled="!enabled"
@@ -670,7 +671,7 @@ const showStroke = computed(() => props.renderType !== "text");
                   @keydown="stroke.onKeydown($event)"
                 />
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="number"
                   placeholder="max"
                   :disabled="!enabled"
@@ -681,7 +682,7 @@ const showStroke = computed(() => props.renderType !== "text");
                   @keydown="stroke.onKeydown($event)"
                 />
                 <input
-                  class="h-8 w-full rounded border px-2 py-1"
+                  :class="ui.inputCompactInline"
                   type="color"
                   :disabled="!enabled"
                   :value="item.value"
@@ -691,7 +692,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 />
                 <button
                   type="button"
-                  class="rounded border px-2 py-1 text-[11px] text-slate-700 disabled:opacity-60"
+                  :class="ui.buttonSecondaryCompact"
                   :disabled="!enabled"
                   @click="stroke.removeThresholdCase(index)"
                 >
@@ -701,7 +702,7 @@ const showStroke = computed(() => props.renderType !== "text");
 
               <div
                 v-if="stroke.draft.thresholdCases.length === 0"
-                class="text-[11px] text-slate-500"
+                :class="ui.helperText"
               >
                 暂无 cases
               </div>

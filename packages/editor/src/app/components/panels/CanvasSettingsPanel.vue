@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { editorUiClassNames as ui } from "../../editorUiClassNames";
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import { CanvasSizeMode } from "../../../types/schema";
 
@@ -62,13 +63,16 @@ function onSnappingThresholdInput(event: Event): void {
 </script>
 
 <template>
-  <div class="text-xs font-semibold text-slate-700">画布设置</div>
+  <div :class="ui.sectionTitle">画布设置</div>
 
-  <div class="mt-2 space-y-3 text-xs text-slate-700" :class="!editable ? 'opacity-60' : ''">
+  <div
+    class="mt-2 space-y-3 text-xs text-[var(--ek-text-primary)]"
+    :class="!editable ? 'opacity-60' : ''"
+  >
     <label class="block">
-      <div class="text-slate-600">尺寸模式</div>
+      <div :class="ui.fieldLabel">尺寸模式</div>
       <select
-        class="mt-1 w-full rounded border px-2 py-1"
+        :class="ui.select"
         :value="store.canvas.sizeMode"
         :disabled="!editable"
         @change="onCanvasSizeModeChange"
@@ -80,9 +84,9 @@ function onSnappingThresholdInput(event: Event): void {
 
     <div v-if="store.canvas.sizeMode === CanvasSizeMode.FIXED" class="grid grid-cols-2 gap-2">
       <label class="block">
-        <div class="text-slate-600">宽</div>
+        <div :class="ui.fieldLabel">宽</div>
         <input
-          class="mt-1 w-full rounded border px-2 py-1"
+          :class="ui.input"
           type="number"
           min="1"
           :disabled="!editable"
@@ -91,9 +95,9 @@ function onSnappingThresholdInput(event: Event): void {
         />
       </label>
       <label class="block">
-        <div class="text-slate-600">高</div>
+        <div :class="ui.fieldLabel">高</div>
         <input
-          class="mt-1 w-full rounded border px-2 py-1"
+          :class="ui.input"
           type="number"
           min="1"
           :disabled="!editable"
@@ -104,9 +108,9 @@ function onSnappingThresholdInput(event: Event): void {
     </div>
 
     <label class="block">
-      <div class="text-slate-600">背景色</div>
+      <div :class="ui.fieldLabel">背景色</div>
       <input
-        class="mt-1 h-8 w-full rounded border px-2 py-1"
+        :class="ui.inputCompact"
         type="color"
         :disabled="!editable"
         :value="store.canvas.backgroundColor"
@@ -114,9 +118,9 @@ function onSnappingThresholdInput(event: Event): void {
       />
     </label>
 
-    <div class="rounded border p-2">
-      <label class="flex items-center justify-between">
-        <div class="text-slate-600">网格</div>
+    <div :class="ui.card">
+      <label :class="ui.rowCard">
+        <div :class="ui.fieldLabel">网格</div>
         <input
           type="checkbox"
           :disabled="!editable"
@@ -127,9 +131,9 @@ function onSnappingThresholdInput(event: Event): void {
 
       <div class="mt-2 grid grid-cols-2 gap-2">
         <label class="block">
-          <div class="text-slate-600">间距</div>
+          <div :class="ui.fieldLabel">间距</div>
           <input
-            class="mt-1 w-full rounded border px-2 py-1"
+            :class="ui.input"
             type="number"
             min="4"
             :disabled="!editable"
@@ -138,9 +142,9 @@ function onSnappingThresholdInput(event: Event): void {
           />
         </label>
         <label class="block">
-          <div class="text-slate-600">颜色</div>
+          <div :class="ui.fieldLabel">颜色</div>
           <input
-            class="mt-1 h-8 w-full rounded border px-2 py-1"
+            :class="ui.inputCompact"
             type="color"
             :disabled="!editable"
             :value="store.canvas.grid.color"
@@ -148,9 +152,9 @@ function onSnappingThresholdInput(event: Event): void {
           />
         </label>
         <label class="block">
-          <div class="text-slate-600">透明度</div>
+          <div :class="ui.fieldLabel">透明度</div>
           <input
-            class="mt-1 w-full rounded border px-2 py-1"
+            :class="ui.input"
             type="number"
             min="0"
             max="1"
@@ -161,9 +165,9 @@ function onSnappingThresholdInput(event: Event): void {
           />
         </label>
         <label class="block">
-          <div class="text-slate-600">线宽</div>
+          <div :class="ui.fieldLabel">线宽</div>
           <input
-            class="mt-1 w-full rounded border px-2 py-1"
+            :class="ui.input"
             type="number"
             min="1"
             step="1"
@@ -175,9 +179,9 @@ function onSnappingThresholdInput(event: Event): void {
       </div>
     </div>
 
-    <div class="rounded border p-2">
-      <label class="flex items-center justify-between">
-        <div class="text-slate-600">吸附</div>
+    <div :class="ui.card">
+      <label :class="ui.rowCard">
+        <div :class="ui.fieldLabel">吸附</div>
         <input
           type="checkbox"
           :disabled="!editable"
@@ -187,9 +191,9 @@ function onSnappingThresholdInput(event: Event): void {
       </label>
 
       <label class="mt-2 block">
-        <div class="text-slate-600">阈值（px）</div>
+        <div :class="ui.fieldLabel">阈值（px）</div>
         <input
-          class="mt-1 w-full rounded border px-2 py-1"
+          :class="ui.input"
           type="number"
           min="1"
           max="32"
@@ -199,13 +203,13 @@ function onSnappingThresholdInput(event: Event): void {
         />
       </label>
 
-      <div class="pt-2 text-[11px] text-slate-500">
+      <div class="pt-2" :class="ui.helperText">
         拖拽节点 / 绘制管道点位 / 拖拽管道拐点时生效；默认关闭
       </div>
-      <div class="pt-1 text-[11px] text-slate-500">
+      <div class="pt-1" :class="ui.helperText">
         网格吸附依赖“网格”已开启；对象吸附支持节点 bbox 边/中线（管道点位不吸附管道）
       </div>
-      <div class="pt-1 text-[11px] text-slate-500">业务测点文本不参与吸附边界</div>
+      <div class="pt-1" :class="ui.helperText">业务测点文本不参与吸附边界</div>
     </div>
   </div>
 </template>
