@@ -1,7 +1,8 @@
 import { defineStore } from "pinia";
 import { toRaw } from "vue";
 
-import { materials } from "../materials";
+import { createBuiltinMaterials } from "../materials";
+import { cloneMaterials } from "../materials/resolve";
 import {
   EditorSchemaVersion,
   type CanvasConfig,
@@ -102,7 +103,7 @@ function normalizeEditorStoreId(storeId?: string | null): string {
 function createEditorStoreDefinition(storeId: string) {
   return defineStore(storeId, {
     state: (): EditorState => ({
-      materials,
+      materials: createBuiltinMaterials(),
       canvas: createDefaultCanvas(),
       nodes: [],
       selectedNodeIds: [],
@@ -117,6 +118,9 @@ function createEditorStoreDefinition(storeId: string) {
       canPaste: (state) => state.clipboard.nodes.length > 0,
     },
     actions: {
+      setMaterials(nextMaterials: MaterialItem[]): void {
+        this.materials = cloneMaterials(nextMaterials);
+      },
       resetHistoryMergeMeta(): void {
         this.history.lastMergeKey = null;
         this.history.lastRecordedAt = 0;

@@ -5,7 +5,7 @@
 - Store（Pinia）：唯一权威状态；只存可序列化 JSON
 - Canvas Engine（Konva）：只管渲染与交互临时态；通过 callback 回流 patch 到 store
 - `CanvasHost`：桥接层；watch store → 推送到 stage；stage → 回调 patch 给 store
-- `mode / layout / hotkeys / bindingValues / storeId`：宿主运行态输入；不进 `EditorDocument`
+- `mode / layout / hotkeys / bindingValues / storeId / theme / locale / messages / materials / materialMergeStrategy`：宿主运行态输入；不进 `EditorDocument`
 
 ## 分层与职责
 
@@ -29,11 +29,18 @@
 flowchart LR
   Shell["EditorShell"]
   Runtime["宿主 bindingValues"]
+  RuntimeUi["宿主 theme / locale / messages / materials"]
+  UiRuntime["UI runtime context"]
   UI["Vue UI 组件与表单"] -->|actions| Store["Pinia: scoped editor store"]
   Store -->|watch: canvas, nodes, selection| Host["CanvasHost"]
   Host -->|setCanvasConfig, setNodes, setSelection| Stage["Konva StageHandle"]
   Runtime --> Shell
+  RuntimeUi --> Shell
   Shell -->|storeId -> createEditorStore| Store
+  Shell -->|resolved theme / locale / messages| UiRuntime
+  UiRuntime --> UI
+  UiRuntime --> Host
+  Shell -->|resolved materials -> store.materials| Store
   Shell --> Host
   Host -->|setBindingValues| Stage
   Stage -->|callbacks: selection, nodesVisual, textPatch| Host
@@ -48,10 +55,12 @@ flowchart LR
 - Stage：Konva 实例 + 手势状态 + 文本编辑 overlay（不可序列化）
 - `bindingValues`：宿主 runtime-only 输入；不进 store，不进 `EditorDocument`
 - `storeId`：宿主 runtime-only 输入；仅决定当前 `EditorShell` 绑定哪一个 editor store instance
+- `theme / locale / messages`：宿主 runtime-only 输入；由 `EditorShell` 解析后通过 UI runtime context 下发
+- `materials / materialMergeStrategy`：宿主 runtime-only 输入；解析结果同步到 `store.materials` 工作副本
 - 回流只用 patch（例如 `{id, {x,y,width,height,...}}`），不回传 Konva 实例
 - readonly 的 root-cause 修复点不在 store，而在 `CanvasHost/createStage` 的回流总闸
 
-## 模式层（`mode / layout / hotkeys / bindingValues / storeId`）
+## 模式层（`mode / layout / hotkeys / bindingValues / storeId / theme / locale / messages / materials / materialMergeStrategy`）
 
 ### `EditorShell`
 
@@ -62,6 +71,11 @@ flowchart LR
 - `hotkeys`
 - `bindingValues`
 - `storeId`
+- `theme="light|dark|system"`
+- `locale="zh-CN|en-US"`
+- `messages`
+- `materials`
+- `materialMergeStrategy="append|replace"`
 
 职责：
 
@@ -69,6 +83,8 @@ flowchart LR
 - 解析当前实例 store：`createEditorStore(storeId)`；并通过内部 context 下发到子树
 - 将 readonly 语义向 `Toolbar / MaterialPanel / RightSidebar / CanvasHost` 传递
 - 将 `bindingValues` 作为 runtime-only 输入透传到 `CanvasHost`
+- 将 `theme / locale / messages` 解析后通过 UI runtime context 下发
+- 将 `materials + materialMergeStrategy` 解析后同步到 `store.materials` 工作副本
 - 保持默认 `<EditorShell />` 行为与旧版本一致（`edit + full + hotkeys=true`）
 
 ### 为什么不进 store
@@ -78,6 +94,28 @@ flowchart LR
 - 这是宿主运行态输入，不是文档内容
 - 不能污染导出 JSON
 - 同一份 `EditorDocument` 可以在不同宿主场景下以不同 mode 打开
+
+例外口径：
+
+- `materials` 的输入仍是 runtime-only
+- 但解析结果会同步到 `store.materials` 作为运行期工作副本
+- 这样可以最小改动延续现有 `MaterialPanel / CanvasHost / NodePropertiesPanel / addNodeFromMaterial` 查找链路
+
+### UI runtime context
+
+`EditorShell` 在 V5.0 / 1.1.1 新增一层 UI runtime context：
+
+- 内容：
+  - `themeMode`
+  - `resolvedTheme`
+  - `locale`
+  - `messages`
+- 用途：
+  - 为后续 theme / i18n 组件消费提供统一入口
+  - 避免把 `theme / locale / messages` 下沉进 store
+- 当前阶段：
+  - 已建立 runtime contract
+  - 壳层组件与 stage 的全量消费替换仍在后续里程碑进行
 
 ### scoped store 解析
 
@@ -92,6 +130,7 @@ flowchart LR
 
 - 同一 Vue app + 同一 Pinia 下，多个 `EditorShell` 可隔离 `nodes / selection / history / clipboard / canvas / snapping`
 - 默认 `useEditorStore()` 旧路径继续保留
+- 同一 `storeId` 下，`store.materials` 也会共享；若需切换整套 runtime materials，建议 remount
 
 ## Canvas Engine（Konva）内部结构
 

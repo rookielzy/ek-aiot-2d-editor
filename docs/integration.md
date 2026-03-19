@@ -4,7 +4,7 @@
 
 - 一个 Vue 组件：`EditorShell`
 - 一套可序列化的数据结构：`EditorDocument`（JSON 可导入导出）
-- 一组运行态输入：`mode / layout / hotkeys / bindingValues / storeId`
+- 一组运行态输入：`mode / layout / hotkeys / bindingValues / storeId / theme / locale / messages / materials / materialMergeStrategy`
 - 一个默认 Pinia store：`useEditorStore()`（默认 id = `editor`）
 - 一个 store factory：`createEditorStore(storeId)`（多实例隔离）
 
@@ -114,6 +114,84 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - `storeId` 只影响 store scope，不影响导出 JSON 内容
 - `storeId` 应视为实例 identity；初始化后建议保持稳定
 - 若要切换到另一个 `storeId`，建议通过 `:key` remount `EditorShell`
+
+### 4.6 `theme`
+
+- 类型：`"light" | "dark" | "system"`
+- 默认：`"system"`
+- 语义：宿主运行态主题输入；不进 store，不进 `EditorDocument`
+
+当前阶段口径：
+
+- `EditorShell` 会解析 `theme`
+- `system` 在浏览器环境下按 `prefers-color-scheme` 静态解析为 `light | dark`
+- 非浏览器环境或无法解析时回退 `light`
+- 解析结果会作为 UI runtime context 的一部分下发
+- 本阶段只建立 runtime contract；壳层样式与 canvas 交互辅助 UI 的主题消费在后续 V5 里程碑逐步接入
+
+### 4.7 `locale`
+
+- 类型：`"zh-CN" | "en-US"`
+- 默认：`"zh-CN"`
+- 语义：宿主运行态语言输入；不进 store，不进 `EditorDocument`
+
+当前阶段口径：
+
+- `EditorShell` 会按 `locale` 解析内置消息包
+- 解析结果会作为 UI runtime context 的一部分下发
+- 本阶段先冻结 runtime contract；现有 UI 组件的文案消费会在后续 V5 里程碑逐步替换
+
+### 4.8 `messages`
+
+- 类型：`DeepPartial<EditorMessages>`
+- 默认：`{}`
+- 语义：对当前 `locale` 的内置消息包做局部覆写；不要求宿主传完整语言包
+- 边界：属于宿主运行态输入；不进 store，不进 `EditorDocument`
+
+当前阶段口径：
+
+- `EditorShell` 会将内置消息包与 `messages` 做 deep partial merge
+- merge 后的结果会作为 UI runtime context 的一部分下发
+- 本阶段先建立 message schema 与 resolve 能力；并不要求所有现有组件已经完成消费切换
+
+### 4.9 `materials`
+
+- 类型：`MaterialItem[]`
+- 默认：`[]`
+- 语义：宿主在运行态扩展或替换内置物料；不进 `EditorDocument`
+
+解析口径：
+
+- `materials` 输入来源是 runtime-only
+- 解析后的结果会同步到 `store.materials`，作为当前实例运行期工作副本
+- 这样可以复用现有 `MaterialPanel / addNodeFromMaterial / CanvasHost / NodePropertiesPanel` 查找链路
+
+说明：
+
+- `store.materials` 仍不属于导出 JSON 内容
+- 同一 `storeId` 下，多个 `EditorShell` 会共享同一个 `store.materials` 工作副本
+- 若要切换整套 materials，建议 remount `EditorShell` 或改用新的 `storeId`
+
+### 4.10 `materialMergeStrategy`
+
+- 类型：`"append" | "replace"`
+- 默认：`"append"`
+
+语义：
+
+- `append`
+  - 基于内置物料集
+  - 同 `type` 宿主物料覆盖内置物料
+  - 新 `type` 追加到末尾
+- `replace`
+  - 严格使用宿主传入物料
+  - 不隐式补 built-in fallback
+
+宿主责任边界：
+
+- `replace` 下，宿主需要对当前文档会用到的 `type` 负责
+- 若文档中的某些 `type` 不在宿主物料集中，相关节点可能出现 renderType / src 解析退化
+- 这属于 `replace` 的预期严格语义，不会自动回退到内置物料
 
 ## 5. 常见用法
 

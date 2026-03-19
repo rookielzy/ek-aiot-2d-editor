@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 
+import { resolveEditorMessages } from "../i18n/messages";
+import { createBuiltinMaterials } from "../materials";
+import { resolveEditorMaterials } from "../materials/resolve";
 import CanvasHost from "../canvas/CanvasHost.vue";
 import type { StageHandle } from "../canvas/createStage";
 import { createEditorStore } from "../stores/editor.store";
@@ -12,11 +15,24 @@ import {
   type EditorMode as EditorModeValue,
 } from "../types/interaction";
 import type { BindingValues } from "../types/runtime";
+import {
+  EditorLocale,
+  EditorThemeMode,
+  MaterialMergeStrategy,
+  type DeepPartial,
+  type EditorLocale as EditorLocaleValue,
+  type EditorMessages,
+  type EditorThemeMode as EditorThemeModeValue,
+  type MaterialMergeStrategy as MaterialMergeStrategyValue,
+} from "../types/ui";
+import type { MaterialItem } from "../types/schema";
 
 import EditorToolbar from "./components/EditorToolbar.vue";
 import MaterialPanel from "./components/MaterialPanel.vue";
 import RightSidebar from "./components/RightSidebar.vue";
 import { useGlobalHotkeys } from "./composables/useGlobalHotkeys";
+import { provideEditorUiRuntime } from "./editorUiRuntimeContext";
+import { resolveEditorTheme } from "./resolveEditorTheme";
 
 const props = withDefaults(
   defineProps<{
@@ -25,6 +41,11 @@ const props = withDefaults(
     hotkeys?: boolean;
     bindingValues?: BindingValues;
     storeId?: string | null;
+    theme?: EditorThemeModeValue;
+    locale?: EditorLocaleValue;
+    messages?: DeepPartial<EditorMessages>;
+    materials?: MaterialItem[];
+    materialMergeStrategy?: MaterialMergeStrategyValue;
   }>(),
   {
     mode: EditorMode.EDIT,
@@ -32,11 +53,17 @@ const props = withDefaults(
     hotkeys: true,
     bindingValues: () => ({}),
     storeId: null,
+    theme: EditorThemeMode.SYSTEM,
+    locale: EditorLocale.ZH_CN,
+    messages: () => ({}),
+    materials: () => [],
+    materialMergeStrategy: MaterialMergeStrategy.APPEND,
   },
 );
 
 const stageHandle = ref<StageHandle | null>(null);
 const store = createEditorStore(props.storeId)();
+const builtinMaterials = createBuiltinMaterials();
 
 provideEditorStore(store);
 
@@ -45,6 +72,38 @@ const resolvedLayout = computed<EditorLayoutValue>(() => {
   return props.mode === EditorMode.DISPLAY ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL;
 });
 const editable = computed(() => props.mode === EditorMode.EDIT);
+const resolvedTheme = computed(() => resolveEditorTheme(props.theme));
+const resolvedMessages = computed(() => resolveEditorMessages(props.locale, props.messages));
+const resolvedMaterials = computed(() =>
+  resolveEditorMaterials({
+    builtinMaterials,
+    runtimeMaterials: props.materials,
+    strategy: props.materialMergeStrategy,
+  }),
+);
+
+provideEditorUiRuntime({
+  get themeMode() {
+    return props.theme;
+  },
+  get resolvedTheme() {
+    return resolvedTheme.value;
+  },
+  get locale() {
+    return props.locale;
+  },
+  get messages() {
+    return resolvedMessages.value;
+  },
+});
+
+watch(
+  resolvedMaterials,
+  (nextMaterials) => {
+    store.setMaterials(nextMaterials);
+  },
+  { immediate: true },
+);
 
 function onCanvasReady(handle: StageHandle): void {
   stageHandle.value = handle;
@@ -52,7 +111,7 @@ function onCanvasReady(handle: StageHandle): void {
 
 async function getPngBlob(pixelRatio: number): Promise<Blob> {
   const handle = stageHandle.value;
-  if (!handle) throw new Error("画布未就绪");
+  if (!handle) throw new Error(resolvedMessages.value.feedback.canvasNotReady);
   return await handle.exportPng({ pixelRatio });
 }
 
@@ -75,7 +134,11 @@ useGlobalHotkeys({
 </script>
 
 <template>
-  <div class="flex h-full w-full flex-col">
+  <div
+    class="flex h-full w-full flex-col"
+    :data-ek-theme="resolvedTheme"
+    :data-ek-locale="props.locale"
+  >
     <EditorToolbar
       :mode="props.mode"
       :get-png-blob="getPngBlob"

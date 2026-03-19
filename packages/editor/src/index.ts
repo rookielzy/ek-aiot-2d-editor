@@ -3,6 +3,7 @@ export { createEditorStore, DEFAULT_EDITOR_STORE_ID, useEditorStore } from "./st
 
 export { EditorLayout, EditorMode } from "./types/interaction";
 export { CanvasSizeMode, EditorSchemaVersion, MaterialCategory } from "./types/schema";
+export { EditorLocale, EditorThemeMode, MaterialMergeStrategy } from "./types/ui";
 export type {
   EditorLayout as EditorLayoutType,
   EditorMode as EditorModeType,
@@ -16,6 +17,14 @@ export type {
   MaterialItem,
   NodeInstance,
 } from "./types/schema";
+export type {
+  DeepPartial,
+  EditorLocale as EditorLocaleType,
+  EditorMessages,
+  EditorThemeMode as EditorThemeModeType,
+  MaterialMergeStrategy as MaterialMergeStrategyType,
+  ResolvedEditorTheme,
+} from "./types/ui";
 
 export type { EditorStore, EditorStoreDefinition } from "./stores/editor.store";
 
