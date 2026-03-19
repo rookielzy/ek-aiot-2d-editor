@@ -25,9 +25,10 @@ const { canvas, nodes, selectedNodeIds, snapping, activeTool } = storeToRefs(sto
 
 const editable = computed(() => props.mode === EditorMode.EDIT);
 const stageUiTheme = computed(() => uiRuntime.themeTokens.canvas);
+const defaultMessages = computed(() => uiRuntime.messages.defaults);
 const stageUiMessages = computed(() => ({
-  textSingleFallback: uiRuntime.messages.defaults.textSingleFallback,
-  textMultiFallback: uiRuntime.messages.defaults.textMultiFallback,
+  textSingleFallback: defaultMessages.value.textSingleFallback,
+  textMultiFallback: defaultMessages.value.textMultiFallback,
   exportPng: {
     blobFailed: uiRuntime.messages.feedback.exportPngBlobFailed,
     invalidCanvasSize: uiRuntime.messages.feedback.exportPngInvalidCanvasSize,
@@ -117,6 +118,7 @@ function onCanvasDrop(event: DragEvent): void {
   const nodeId = store.addNodeFromMaterial({
     materialType: payload.materialType,
     dropWorld: worldPoint,
+    textMultiFallback: defaultMessages.value.textMultiFallback,
   });
   if (!nodeId) return;
 
@@ -145,7 +147,10 @@ onMounted(() => {
     },
     onPipeDrawCommit: ({ pointsWorld }) => {
       if (!editable.value) return;
-      const id = store.addPipeFromWorldPoints({ points: pointsWorld });
+      const id = store.addPipeFromWorldPoints({
+        points: pointsWorld,
+        name: defaultMessages.value.pipeName,
+      });
       if (!id) return;
       store.setSelectedNodeIds([id]);
     },

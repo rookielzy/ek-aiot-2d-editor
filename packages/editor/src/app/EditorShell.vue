@@ -64,7 +64,6 @@ const props = withDefaults(
 
 const stageHandle = ref<StageHandle | null>(null);
 const store = createEditorStore(props.storeId)();
-const builtinMaterials = createBuiltinMaterials();
 
 provideEditorStore(store);
 
@@ -77,9 +76,10 @@ const resolvedTheme = useResolvedEditorTheme(() => props.theme);
 const resolvedMessages = computed(() => resolveEditorMessages(props.locale, props.messages));
 const resolvedThemeTokens = computed(() => resolveEditorUiThemeTokens(resolvedTheme.value));
 const resolvedCssVars = computed(() => toEditorCssVars(resolvedThemeTokens.value));
+const builtinMaterials = computed(() => createBuiltinMaterials(resolvedMessages.value.materials));
 const resolvedMaterials = computed(() =>
   resolveEditorMaterials({
-    builtinMaterials,
+    builtinMaterials: builtinMaterials.value,
     runtimeMaterials: props.materials,
     strategy: props.materialMergeStrategy,
   }),

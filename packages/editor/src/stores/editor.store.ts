@@ -3,6 +3,7 @@ import { toRaw } from "vue";
 
 import { createBuiltinMaterials } from "../materials";
 import { cloneMaterials } from "../materials/resolve";
+import { ZH_CN_MESSAGES } from "../i18n/messages";
 import {
   EditorSchemaVersion,
   type CanvasConfig,
@@ -179,6 +180,7 @@ function createEditorStoreDefinition(storeId: string) {
       addNodeFromMaterial(params: {
         materialType: string;
         dropWorld: { x: number; y: number };
+        textMultiFallback?: string;
       }): string | null {
         if (!Number.isFinite(params.dropWorld.x) || !Number.isFinite(params.dropWorld.y))
           return null;
@@ -194,6 +196,7 @@ function createEditorStoreDefinition(storeId: string) {
           material,
           dropWorld: params.dropWorld,
           zIndex: maxZIndex + 1,
+          textMultiFallback: params.textMultiFallback,
         });
 
         this.captureHistoryCheckpoint({ mergeKey: null });
@@ -204,7 +207,7 @@ function createEditorStoreDefinition(storeId: string) {
         this.captureHistoryCheckpoint({ mergeKey: null });
         this.nodes.push(createDemoNode({ index: this.nodes.length }));
       },
-      addPipeFromWorldPoints(params: { points: PipePoint[] }): string | null {
+      addPipeFromWorldPoints(params: { points: PipePoint[]; name?: string }): string | null {
         const normalized = normalizePipeWorldPoints(params.points);
         if (!normalized) return null;
 
@@ -215,7 +218,7 @@ function createEditorStoreDefinition(storeId: string) {
         const node: NodeInstance = {
           id: crypto.randomUUID(),
           type: "pipe_path",
-          name: "管道",
+          name: params.name ?? ZH_CN_MESSAGES.defaults.pipeName,
           visual: {
             x: normalized.visual.x,
             y: normalized.visual.y,
@@ -877,14 +880,16 @@ function createEditorStoreDefinition(storeId: string) {
         };
         this.nodes.splice(index, 1, nextNode);
       },
-      addNodeDataBinding(params: { nodeId: string }): string | null {
+      addNodeDataBinding(params: { nodeId: string; propertyName?: string }): string | null {
         const index = this.nodes.findIndex((node) => node.id === params.nodeId);
         if (index < 0) return null;
 
         const node = this.nodes[index];
         if (!node) return null;
 
-        const nextBinding = createDefaultDataBindingItem();
+        const nextBinding = createDefaultDataBindingItem({
+          propertyName: params.propertyName,
+        });
         const nextBindings = [...node.businessData.dataBindings, nextBinding];
 
         this.captureHistoryCheckpoint({ mergeKey: null });

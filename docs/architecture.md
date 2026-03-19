@@ -119,6 +119,7 @@ flowchart LR
 - 当前阶段：
   - 已建立 runtime contract，并由 `EditorShell` 在运行时下发
   - `CanvasHost` 会消费 `themeTokens.canvas` 与默认文本 fallback
+  - `EditorShell` 也会用 resolved messages 派生 builtin material labels
   - 更大范围的 panel theme 化与全量文案替换仍在后续里程碑进行
 
 ### scoped store 解析
@@ -135,6 +136,7 @@ flowchart LR
 - 同一 Vue app + 同一 Pinia 下，多个 `EditorShell` 可隔离 `nodes / selection / history / clipboard / canvas / snapping`
 - 默认 `useEditorStore()` 旧路径继续保留
 - 同一 `storeId` 下，`store.materials` 也会共享；若需切换整套 runtime materials，建议 remount
+- 若同一应用里需要不同 locale 的 builtin material labels，建议分离 `storeId` 或直接 remount
 
 ## Canvas Engine（Konva）内部结构
 

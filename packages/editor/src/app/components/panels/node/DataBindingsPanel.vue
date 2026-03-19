@@ -21,6 +21,7 @@ const enabled = computed(
   () => props.editable && Boolean(props.node.businessData.deviceInfo.isBound),
 );
 const dataBindingsMessages = computed(() => uiRuntime.messages.dataBindings);
+const defaultMessages = computed(() => uiRuntime.messages.defaults);
 
 const {
   draftById,
@@ -35,7 +36,11 @@ const {
 } = useDataBindingDrafts({
   node: nodeRef,
   enabled,
-  addBinding: () => store.addNodeDataBinding({ nodeId: props.node.id }),
+  addBinding: () =>
+    store.addNodeDataBinding({
+      nodeId: props.node.id,
+      propertyName: defaultMessages.value.newBindingName,
+    }),
   removeBinding: (bindingId) => store.removeNodeDataBinding({ nodeId: props.node.id, bindingId }),
   patchBinding: (binding: DataBindingItem) =>
     store.patchNodeDataBinding({ nodeId: props.node.id, binding }),

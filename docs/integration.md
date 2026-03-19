@@ -159,13 +159,13 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - 解析结果会作为 UI runtime context 的一部分下发
 - 当前已接上的消费点包括：
   - toolbar 主按钮与工具提示
-  - material panel 标题
+  - material panel 标题与内置物料名
   - sidebar 标题与空态
   - canvas settings / multi selection / node panels / rule panels
+  - 新管道 / 新测点 / 新文本默认值
   - canvas 文本 fallback
   - import overwrite confirm / success / error wrapper
   - export PNG success / error wrapper / failure detail
-- 默认命名与内置物料名国际化仍在后续 V5 里程碑
 
 ### 4.8 `messages`
 
@@ -180,12 +180,11 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - merge 后的结果会作为 UI runtime context 的一部分下发
 - 当前可局部覆写的消费面包括：
   - toolbar
-  - material panel / sidebar
+  - material panel / 内置物料名 / sidebar
   - canvas settings / multi selection / node panels / pipe style / rule panels
-  - canvas 文本 fallback
+  - 默认命名与 canvas 文本 fallback
   - import/export feedback
 - import codec 校验错误仍保持原始 message 透传；UI 层只加本地化前缀 / wrapper
-- 默认命名与内置物料名国际化仍在后续 V5 里程碑
 
 ### 4.9 `materials`
 
@@ -196,14 +195,16 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 解析口径：
 
 - `materials` 输入来源是 runtime-only
+- builtin materials 会随当前 `locale` 与 `messages.materials.*` 解析名称
 - 解析后的结果会同步到 `store.materials`，作为当前实例运行期工作副本
 - 这样可以复用现有 `MaterialPanel / addNodeFromMaterial / CanvasHost / NodePropertiesPanel` 查找链路
 
 说明：
 
 - `store.materials` 仍不属于导出 JSON 内容
+- builtin material 的显示名与基于内置物料创建的默认节点名称，会跟随当前 shell 的解析结果
 - 同一 `storeId` 下，多个 `EditorShell` 会共享同一个 `store.materials` 工作副本
-- 若要切换整套 materials，建议 remount `EditorShell` 或改用新的 `storeId`
+- 若要切换整套 materials，或同一应用里需要不同 locale 的 builtin material labels，建议 remount `EditorShell` 或改用新的 `storeId`
 
 ### 4.10 `materialMergeStrategy`
 

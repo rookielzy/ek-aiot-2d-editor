@@ -57,6 +57,16 @@ export interface EditorMessages {
   };
   materials: {
     title: string;
+    rect: string;
+    circle: string;
+    polygon: string;
+    textSingle: string;
+    textMulti: string;
+    chiller: string;
+    pump: string;
+    coolingTower: string;
+    thermoHygrometer: string;
+    electricityMeter: string;
   };
   sidebar: {
     title: string;

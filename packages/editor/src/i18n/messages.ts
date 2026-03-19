@@ -31,6 +31,16 @@ export const ZH_CN_MESSAGES: EditorMessages = {
   },
   materials: {
     title: "物料",
+    rect: "矩形",
+    circle: "圆形",
+    polygon: "多边形",
+    textSingle: "单行文本",
+    textMulti: "多行文本",
+    chiller: "主机",
+    pump: "水泵",
+    coolingTower: "冷却塔",
+    thermoHygrometer: "温湿度计",
+    electricityMeter: "电表",
   },
   sidebar: {
     title: "属性",
@@ -275,6 +285,16 @@ export const EN_US_MESSAGES: EditorMessages = {
   },
   materials: {
     title: "Materials",
+    rect: "Rectangle",
+    circle: "Circle",
+    polygon: "Polygon",
+    textSingle: "Single-line Text",
+    textMulti: "Multiline Text",
+    chiller: "Chiller",
+    pump: "Pump",
+    coolingTower: "Cooling Tower",
+    thermoHygrometer: "Thermo-hygrometer",
+    electricityMeter: "Electricity Meter",
   },
   sidebar: {
     title: "Properties",
@@ -482,7 +502,8 @@ export const EN_US_MESSAGES: EditorMessages = {
     exportJsonSuccess: "JSON exported",
     exportPngSuccess: "PNG exported",
     exportPngFailedFallback: "Export failed",
-    exportPngBlobFailed: "Unable to generate PNG (the canvas may be tainted by cross-origin resources)",
+    exportPngBlobFailed:
+      "Unable to generate PNG (the canvas may be tainted by cross-origin resources)",
     exportPngInvalidCanvasSize: "Invalid canvas size",
     exportPngCanvasTooLarge: "Canvas is too large or the pixel ratio is too high",
     exportPngCorsRequired: "The image contains cross-origin resources; configure CORS",

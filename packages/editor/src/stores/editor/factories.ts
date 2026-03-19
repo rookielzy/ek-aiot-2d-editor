@@ -1,3 +1,4 @@
+import { ZH_CN_MESSAGES } from "../../i18n/messages";
 import {
   CanvasSizeMode,
   type CanvasConfig,
@@ -16,17 +17,25 @@ import {
 } from "./constants";
 import { getDefaultVisualStyleForType, normalizeDataBindingItem } from "./normalize";
 
-function getDefaultTextContent(materialType: string, fallback: string): string {
-  if (materialType === SINGLE_LINE_TEXT_TYPE) return fallback;
-  if (materialType === MULTI_LINE_TEXT_TYPE) return "多行文本\n双击编辑";
-  return fallback;
+function getDefaultTextContent(params: {
+  materialType: string;
+  fallback: string;
+  textMultiFallback: string;
+}): string {
+  if (params.materialType === SINGLE_LINE_TEXT_TYPE) return params.fallback;
+  if (params.materialType === MULTI_LINE_TEXT_TYPE) return params.textMultiFallback;
+  return params.fallback;
 }
 
-export function createDefaultDataBindingItem(): DataBindingItem {
+export function createDefaultDataBindingItem(
+  params: {
+    propertyName?: string;
+  } = {},
+): DataBindingItem {
   return normalizeDataBindingItem({
     id: crypto.randomUUID(),
     propertyId: "",
-    propertyName: "新测点",
+    propertyName: params.propertyName ?? ZH_CN_MESSAGES.defaults.newBindingName,
     relativeVisual: {
       x: 0,
       y: -20,
@@ -132,6 +141,7 @@ export function createNodeFromMaterial(params: {
   material: MaterialItem;
   dropWorld: { x: number; y: number };
   zIndex: number;
+  textMultiFallback?: string;
 }): NodeInstance {
   const width = Number.isFinite(params.material.defaultVisual.width)
     ? Math.max(MIN_NODE_SIZE, params.material.defaultVisual.width)
@@ -140,11 +150,16 @@ export function createNodeFromMaterial(params: {
     ? Math.max(MIN_NODE_SIZE, params.material.defaultVisual.height)
     : MIN_NODE_SIZE;
   const style = getDefaultVisualStyleForType(params.material.type);
+  const textMultiFallback = params.textMultiFallback ?? ZH_CN_MESSAGES.defaults.textMultiFallback;
 
   return {
     id: crypto.randomUUID(),
     type: params.material.type,
-    name: getDefaultTextContent(params.material.type, params.material.name),
+    name: getDefaultTextContent({
+      materialType: params.material.type,
+      fallback: params.material.name,
+      textMultiFallback,
+    }),
     visual: {
       x: params.dropWorld.x - width / 2,
       y: params.dropWorld.y - height / 2,
