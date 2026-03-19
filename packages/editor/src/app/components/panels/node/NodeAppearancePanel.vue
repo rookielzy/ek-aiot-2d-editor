@@ -2,6 +2,7 @@
 import { computed } from "vue";
 
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
+import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { MaterialRenderType, NodeInstance } from "../../../../types/schema";
 
@@ -12,6 +13,8 @@ const props = defineProps<{
 }>();
 
 const store = useEditorScopedStore();
+const uiRuntime = useEditorUiRuntime();
+const nodeAppearanceMessages = computed(() => uiRuntime.messages.nodeAppearance);
 
 const canEditFill = computed(() => {
   const renderType = props.renderType;
@@ -66,10 +69,10 @@ function onOpacityInput(event: Event): void {
 </script>
 
 <template>
-  <div :class="ui.sectionTitle">外观</div>
+  <div :class="ui.sectionTitle">{{ nodeAppearanceMessages.title }}</div>
 
   <label v-if="canEditFill" class="block">
-    <div :class="ui.fieldLabel">填充</div>
+    <div :class="ui.fieldLabel">{{ nodeAppearanceMessages.fill }}</div>
     <input
       :class="ui.inputCompact"
       type="color"
@@ -81,7 +84,7 @@ function onOpacityInput(event: Event): void {
 
   <div v-if="canEditStroke" :class="ui.card">
     <label :class="ui.rowCard">
-      <div :class="ui.fieldLabel">边框</div>
+      <div :class="ui.fieldLabel">{{ nodeAppearanceMessages.border }}</div>
       <input
         type="checkbox"
         :disabled="!editable"
@@ -91,7 +94,7 @@ function onOpacityInput(event: Event): void {
     </label>
 
     <label class="mt-2 block">
-      <div :class="ui.fieldLabel">边框色</div>
+      <div :class="ui.fieldLabel">{{ nodeAppearanceMessages.borderColor }}</div>
       <input
         :class="ui.inputCompact"
         type="color"
@@ -103,7 +106,7 @@ function onOpacityInput(event: Event): void {
   </div>
 
   <label :class="ui.rowCard">
-    <div :class="ui.fieldLabel">显示</div>
+    <div :class="ui.fieldLabel">{{ nodeAppearanceMessages.visible }}</div>
     <input
       type="checkbox"
       :disabled="!editable"
@@ -113,7 +116,7 @@ function onOpacityInput(event: Event): void {
   </label>
 
   <label class="block">
-    <div :class="ui.fieldLabel">透明度</div>
+    <div :class="ui.fieldLabel">{{ nodeAppearanceMessages.opacity }}</div>
     <input
       :class="ui.input"
       type="number"

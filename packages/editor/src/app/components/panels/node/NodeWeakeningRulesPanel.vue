@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from "vue";
 
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
+import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance, RuntimeVisualRule } from "../../../../types/schema";
 import { parseFiniteNumber } from "../../../../utils/numberInput";
@@ -16,6 +17,9 @@ const props = defineProps<{
 }>();
 
 const store = useEditorScopedStore();
+const uiRuntime = useEditorUiRuntime();
+const ruleCommonMessages = computed(() => uiRuntime.messages.ruleCommon);
+const weakeningRulesMessages = computed(() => uiRuntime.messages.weakeningRules);
 
 const deviceBound = computed(() => Boolean(props.node.businessData.deviceInfo.isBound));
 const enabled = computed(() => props.editable && deviceBound.value);
@@ -572,21 +576,21 @@ const visible = useVisibleDraft();
 <template>
   <div :class="['mt-3', ui.card, !enabled ? 'opacity-60' : '']">
     <div class="flex items-center justify-between">
-      <div :class="ui.fieldLabel">弱化规则（display）</div>
-      <div :class="ui.helperText">key: deviceId:propertyId</div>
+      <div :class="ui.fieldLabel">{{ weakeningRulesMessages.title }}</div>
+      <div :class="ui.helperText">{{ ruleCommonMessages.keyHint }}</div>
     </div>
 
     <div v-if="!deviceBound" class="mt-1" :class="ui.helperText">
-      请先绑定设备后再配置弱化规则
+      {{ weakeningRulesMessages.bindDeviceFirst }}
     </div>
     <div v-else-if="!props.editable" class="mt-1" :class="ui.helperText">
-      当前模式只读，不能修改规则
+      {{ ruleCommonMessages.readonly }}
     </div>
 
     <div class="mt-2 space-y-2">
       <div :class="ui.card">
         <div :class="ui.rowCard">
-          <div :class="ui.fieldLabel">透明度（opacity）</div>
+          <div :class="ui.fieldLabel">{{ weakeningRulesMessages.opacity }}</div>
           <input
             type="checkbox"
             :disabled="!enabled"
@@ -597,11 +601,14 @@ const visible = useVisibleDraft();
 
         <div v-if="opacity.ruleRef.value" class="mt-2 space-y-2">
           <label class="block">
-            <div :class="ui.fieldLabel">propertyId</div>
+            <div :class="ui.fieldLabel">{{ ruleCommonMessages.propertyId }}</div>
             <input
-              :class="[ui.input, opacity.draft.propertyId.trim().length === 0 ? ui.warningBorder : '']"
+              :class="[
+                ui.input,
+                opacity.draft.propertyId.trim().length === 0 ? ui.warningBorder : '',
+              ]"
               type="text"
-              placeholder="如 offline_state"
+              :placeholder="weakeningRulesMessages.propertyIdPlaceholder"
               :disabled="!enabled"
               :value="opacity.draft.propertyId"
               @focus="opacity.onFocus('propertyId')"
@@ -614,27 +621,27 @@ const visible = useVisibleDraft();
               class="mt-1"
               :class="ui.warningText"
             >
-              propertyId 为空则不会命中 bindingValues
+              {{ ruleCommonMessages.propertyIdEmptyWarning }}
             </div>
           </label>
 
           <label class="block">
-            <div :class="ui.fieldLabel">mode</div>
+            <div :class="ui.fieldLabel">{{ ruleCommonMessages.mode }}</div>
             <select
               :class="ui.selectCompact"
               :disabled="!enabled"
               :value="opacity.draft.mode"
               @change="opacity.setMode"
             >
-              <option value="boolean">boolean</option>
-              <option value="enum">enum</option>
-              <option value="threshold">threshold</option>
+              <option value="boolean">{{ ruleCommonMessages.modeBoolean }}</option>
+              <option value="enum">{{ ruleCommonMessages.modeEnum }}</option>
+              <option value="threshold">{{ ruleCommonMessages.modeThreshold }}</option>
             </select>
           </label>
 
           <div v-if="opacity.draft.mode === 'boolean'" class="grid grid-cols-2 gap-2">
             <label class="block">
-              <div :class="ui.fieldLabel">true</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.trueLabel }}</div>
               <input
                 :class="ui.inputCompact"
                 type="number"
@@ -650,7 +657,7 @@ const visible = useVisibleDraft();
               />
             </label>
             <label class="block">
-              <div :class="ui.fieldLabel">false</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.falseLabel }}</div>
               <input
                 :class="ui.inputCompact"
                 type="number"
@@ -669,14 +676,14 @@ const visible = useVisibleDraft();
 
           <div v-else-if="opacity.draft.mode === 'enum'">
             <div class="flex items-center justify-between">
-              <div :class="ui.fieldLabel">cases</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <button
                 type="button"
                 :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="opacity.addEnumCase"
               >
-                新增
+                {{ ruleCommonMessages.add }}
               </button>
             </div>
 
@@ -689,7 +696,7 @@ const visible = useVisibleDraft();
                 <input
                   :class="ui.inputCompactInline"
                   type="text"
-                  placeholder="when（如 1 / true / offline）"
+                  :placeholder="weakeningRulesMessages.opacityWhenPlaceholder"
                   :disabled="!enabled"
                   :value="item.when"
                   @focus="opacity.onFocus(`enum:${index}:when`)"
@@ -716,26 +723,26 @@ const visible = useVisibleDraft();
                   :disabled="!enabled"
                   @click="opacity.removeEnumCase(index)"
                 >
-                  删
+                  {{ ruleCommonMessages.removeShort }}
                 </button>
               </div>
 
               <div v-if="opacity.draft.enumCases.length === 0" :class="ui.helperText">
-                暂无 cases
+                {{ ruleCommonMessages.emptyCases }}
               </div>
             </div>
           </div>
 
           <div v-else>
             <div class="flex items-center justify-between">
-              <div :class="ui.fieldLabel">cases</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <button
                 type="button"
                 :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="opacity.addThresholdCase"
               >
-                新增
+                {{ ruleCommonMessages.add }}
               </button>
             </div>
 
@@ -748,7 +755,7 @@ const visible = useVisibleDraft();
                 <input
                   :class="ui.inputCompactInline"
                   type="number"
-                  placeholder="min"
+                  :placeholder="ruleCommonMessages.minPlaceholder"
                   :disabled="!enabled"
                   :value="item.min"
                   @focus="opacity.onFocus(`thr:${index}:min`)"
@@ -759,7 +766,7 @@ const visible = useVisibleDraft();
                 <input
                   :class="ui.inputCompactInline"
                   type="number"
-                  placeholder="max"
+                  :placeholder="ruleCommonMessages.maxPlaceholder"
                   :disabled="!enabled"
                   :value="item.max"
                   @focus="opacity.onFocus(`thr:${index}:max`)"
@@ -786,15 +793,12 @@ const visible = useVisibleDraft();
                   :disabled="!enabled"
                   @click="opacity.removeThresholdCase(index)"
                 >
-                  删
+                  {{ ruleCommonMessages.removeShort }}
                 </button>
               </div>
 
-              <div
-                v-if="opacity.draft.thresholdCases.length === 0"
-                :class="ui.helperText"
-              >
-                暂无 cases
+              <div v-if="opacity.draft.thresholdCases.length === 0" :class="ui.helperText">
+                {{ ruleCommonMessages.emptyCases }}
               </div>
             </div>
           </div>
@@ -803,7 +807,7 @@ const visible = useVisibleDraft();
 
       <div :class="ui.card">
         <div :class="ui.rowCard">
-          <div :class="ui.fieldLabel">显示（visible）</div>
+          <div :class="ui.fieldLabel">{{ weakeningRulesMessages.visible }}</div>
           <input
             type="checkbox"
             :disabled="!enabled"
@@ -814,11 +818,14 @@ const visible = useVisibleDraft();
 
         <div v-if="visible.ruleRef.value" class="mt-2 space-y-2">
           <label class="block">
-            <div :class="ui.fieldLabel">propertyId</div>
+            <div :class="ui.fieldLabel">{{ ruleCommonMessages.propertyId }}</div>
             <input
-              :class="[ui.input, visible.draft.propertyId.trim().length === 0 ? ui.warningBorder : '']"
+              :class="[
+                ui.input,
+                visible.draft.propertyId.trim().length === 0 ? ui.warningBorder : '',
+              ]"
               type="text"
-              placeholder="如 offline_state"
+              :placeholder="weakeningRulesMessages.propertyIdPlaceholder"
               :disabled="!enabled"
               :value="visible.draft.propertyId"
               @focus="visible.onFocus('propertyId')"
@@ -831,27 +838,27 @@ const visible = useVisibleDraft();
               class="mt-1"
               :class="ui.warningText"
             >
-              propertyId 为空则不会命中 bindingValues
+              {{ ruleCommonMessages.propertyIdEmptyWarning }}
             </div>
           </label>
 
           <label class="block">
-            <div :class="ui.fieldLabel">mode</div>
+            <div :class="ui.fieldLabel">{{ ruleCommonMessages.mode }}</div>
             <select
               :class="ui.selectCompact"
               :disabled="!enabled"
               :value="visible.draft.mode"
               @change="visible.setMode"
             >
-              <option value="boolean">boolean</option>
-              <option value="enum">enum</option>
-              <option value="threshold">threshold</option>
+              <option value="boolean">{{ ruleCommonMessages.modeBoolean }}</option>
+              <option value="enum">{{ ruleCommonMessages.modeEnum }}</option>
+              <option value="threshold">{{ ruleCommonMessages.modeThreshold }}</option>
             </select>
           </label>
 
           <div v-if="visible.draft.mode === 'boolean'" class="grid grid-cols-2 gap-2">
             <label class="block">
-              <div :class="ui.fieldLabel">true</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.trueLabel }}</div>
               <select
                 :class="ui.selectCompact"
                 :disabled="!enabled"
@@ -865,12 +872,12 @@ const visible = useVisibleDraft();
                 @blur="visible.onBlur"
                 @keydown="visible.onKeydown($event)"
               >
-                <option value="show">show</option>
-                <option value="hide">hide</option>
+                <option value="show">{{ ruleCommonMessages.show }}</option>
+                <option value="hide">{{ ruleCommonMessages.hide }}</option>
               </select>
             </label>
             <label class="block">
-              <div :class="ui.fieldLabel">false</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.falseLabel }}</div>
               <select
                 :class="ui.selectCompact"
                 :disabled="!enabled"
@@ -884,22 +891,22 @@ const visible = useVisibleDraft();
                 @blur="visible.onBlur"
                 @keydown="visible.onKeydown($event)"
               >
-                <option value="show">show</option>
-                <option value="hide">hide</option>
+                <option value="show">{{ ruleCommonMessages.show }}</option>
+                <option value="hide">{{ ruleCommonMessages.hide }}</option>
               </select>
             </label>
           </div>
 
           <div v-else-if="visible.draft.mode === 'enum'">
             <div class="flex items-center justify-between">
-              <div :class="ui.fieldLabel">cases</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <button
                 type="button"
                 :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="visible.addEnumCase"
               >
-                新增
+                {{ ruleCommonMessages.add }}
               </button>
             </div>
 
@@ -912,7 +919,7 @@ const visible = useVisibleDraft();
                 <input
                   :class="ui.inputCompactInline"
                   type="text"
-                  placeholder="when（如 2 / false / offline）"
+                  :placeholder="weakeningRulesMessages.visibleWhenPlaceholder"
                   :disabled="!enabled"
                   :value="item.when"
                   @focus="visible.onFocus(`enum:${index}:when`)"
@@ -931,8 +938,8 @@ const visible = useVisibleDraft();
                   @blur="visible.onBlur"
                   @keydown="visible.onKeydown($event)"
                 >
-                  <option value="show">show</option>
-                  <option value="hide">hide</option>
+                  <option value="show">{{ ruleCommonMessages.show }}</option>
+                  <option value="hide">{{ ruleCommonMessages.hide }}</option>
                 </select>
                 <button
                   type="button"
@@ -940,26 +947,26 @@ const visible = useVisibleDraft();
                   :disabled="!enabled"
                   @click="visible.removeEnumCase(index)"
                 >
-                  删
+                  {{ ruleCommonMessages.removeShort }}
                 </button>
               </div>
 
               <div v-if="visible.draft.enumCases.length === 0" :class="ui.helperText">
-                暂无 cases
+                {{ ruleCommonMessages.emptyCases }}
               </div>
             </div>
           </div>
 
           <div v-else>
             <div class="flex items-center justify-between">
-              <div :class="ui.fieldLabel">cases</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <button
                 type="button"
                 :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="visible.addThresholdCase"
               >
-                新增
+                {{ ruleCommonMessages.add }}
               </button>
             </div>
 
@@ -972,7 +979,7 @@ const visible = useVisibleDraft();
                 <input
                   :class="ui.inputCompactInline"
                   type="number"
-                  placeholder="min"
+                  :placeholder="ruleCommonMessages.minPlaceholder"
                   :disabled="!enabled"
                   :value="item.min"
                   @focus="visible.onFocus(`thr:${index}:min`)"
@@ -983,7 +990,7 @@ const visible = useVisibleDraft();
                 <input
                   :class="ui.inputCompactInline"
                   type="number"
-                  placeholder="max"
+                  :placeholder="ruleCommonMessages.maxPlaceholder"
                   :disabled="!enabled"
                   :value="item.max"
                   @focus="visible.onFocus(`thr:${index}:max`)"
@@ -1002,8 +1009,8 @@ const visible = useVisibleDraft();
                   @blur="visible.onBlur"
                   @keydown="visible.onKeydown($event)"
                 >
-                  <option value="show">show</option>
-                  <option value="hide">hide</option>
+                  <option value="show">{{ ruleCommonMessages.show }}</option>
+                  <option value="hide">{{ ruleCommonMessages.hide }}</option>
                 </select>
                 <button
                   type="button"
@@ -1011,15 +1018,12 @@ const visible = useVisibleDraft();
                   :disabled="!enabled"
                   @click="visible.removeThresholdCase(index)"
                 >
-                  删
+                  {{ ruleCommonMessages.removeShort }}
                 </button>
               </div>
 
-              <div
-                v-if="visible.draft.thresholdCases.length === 0"
-                :class="ui.helperText"
-              >
-                暂无 cases
+              <div v-if="visible.draft.thresholdCases.length === 0" :class="ui.helperText">
+                {{ ruleCommonMessages.emptyCases }}
               </div>
             </div>
           </div>

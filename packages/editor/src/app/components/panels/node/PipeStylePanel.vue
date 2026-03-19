@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
+import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance, PipeFlowControlValue } from "../../../../types/schema";
 import { parseFiniteNumber } from "../../../../utils/numberInput";
@@ -12,6 +13,8 @@ const props = defineProps<{
 }>();
 
 const store = useEditorScopedStore();
+const uiRuntime = useEditorUiRuntime();
+const pipeStyleMessages = computed(() => uiRuntime.messages.pipeStyle);
 
 const pipeGeometry = computed(() => {
   const geometry = props.node.geometryData;
@@ -324,10 +327,10 @@ function patchFlowEnabled(event: Event): void {
 </script>
 
 <template>
-  <div :class="ui.sectionTitle">管道样式</div>
+  <div :class="ui.sectionTitle">{{ pipeStyleMessages.title }}</div>
 
   <label class="block">
-    <div :class="ui.fieldLabel">颜色</div>
+    <div :class="ui.fieldLabel">{{ pipeStyleMessages.color }}</div>
     <input
       :class="ui.inputCompact"
       type="color"
@@ -338,7 +341,7 @@ function patchFlowEnabled(event: Event): void {
   </label>
 
   <label class="block">
-    <div :class="ui.fieldLabel">线宽</div>
+    <div :class="ui.fieldLabel">{{ pipeStyleMessages.strokeWidth }}</div>
     <input
       :class="ui.input"
       type="number"
@@ -352,7 +355,7 @@ function patchFlowEnabled(event: Event): void {
   </label>
 
   <label :class="ui.rowCard">
-    <div :class="ui.fieldLabel">虚线</div>
+    <div :class="ui.fieldLabel">{{ pipeStyleMessages.dashed }}</div>
     <input
       type="checkbox"
       :disabled="!editable || !pipeGeometry"
@@ -362,7 +365,7 @@ function patchFlowEnabled(event: Event): void {
   </label>
 
   <label :class="ui.rowCard">
-    <div :class="ui.fieldLabel">圆角</div>
+    <div :class="ui.fieldLabel">{{ pipeStyleMessages.rounded }}</div>
     <input
       type="checkbox"
       :disabled="!editable || !pipeGeometry"
@@ -372,7 +375,7 @@ function patchFlowEnabled(event: Event): void {
   </label>
 
   <label :class="ui.rowCard">
-    <div :class="ui.fieldLabel">起点箭头</div>
+    <div :class="ui.fieldLabel">{{ pipeStyleMessages.arrowStart }}</div>
     <input
       type="checkbox"
       :disabled="!editable || !pipeGeometry"
@@ -382,7 +385,7 @@ function patchFlowEnabled(event: Event): void {
   </label>
 
   <label :class="ui.rowCard">
-    <div :class="ui.fieldLabel">终点箭头</div>
+    <div :class="ui.fieldLabel">{{ pipeStyleMessages.arrowEnd }}</div>
     <input
       type="checkbox"
       :disabled="!editable || !pipeGeometry"
@@ -392,7 +395,7 @@ function patchFlowEnabled(event: Event): void {
   </label>
 
   <label :class="ui.rowCard">
-    <div :class="ui.fieldLabel">流向动画</div>
+    <div :class="ui.fieldLabel">{{ pipeStyleMessages.flowEnabled }}</div>
     <input
       type="checkbox"
       :disabled="!editable || !pipeGeometry"
@@ -402,19 +405,21 @@ function patchFlowEnabled(event: Event): void {
   </label>
 
   <div :class="[ui.card, !directionConfigEnabled ? 'opacity-60' : '']">
-    <div :class="ui.fieldLabel">方向控制</div>
+    <div :class="ui.fieldLabel">{{ pipeStyleMessages.directionControl }}</div>
 
-    <div v-if="!flowEnabled" class="mt-1" :class="ui.helperText">先开启流向动画</div>
+    <div v-if="!flowEnabled" class="mt-1" :class="ui.helperText">
+      {{ pipeStyleMessages.enableFlowHint }}
+    </div>
     <div v-else class="mt-1" :class="ui.helperText">
-      匹配规则：严格相等；reverse 优先；未配置 bindingKey 默认 forward
+      {{ pipeStyleMessages.directionHint }}
     </div>
 
     <label class="mt-2 block">
-      <div :class="ui.fieldLabel">bindingKey</div>
+      <div :class="ui.fieldLabel">{{ pipeStyleMessages.bindingKey }}</div>
       <input
         :class="ui.input"
         type="text"
-        placeholder="如 CHILLER_01:flow_state"
+        :placeholder="pipeStyleMessages.bindingKeyPlaceholder"
         :disabled="!directionConfigEnabled"
         :value="flowBindingKeyDraft"
         @focus="onFlowFocus('bindingKey')"
@@ -425,11 +430,11 @@ function patchFlowEnabled(event: Event): void {
     </label>
 
     <label class="mt-2 block">
-      <div :class="ui.fieldLabel">forward values</div>
+      <div :class="ui.fieldLabel">{{ pipeStyleMessages.forwardValues }}</div>
       <input
         :class="ui.input"
         type="text"
-        placeholder="如 1,true,forward"
+        :placeholder="pipeStyleMessages.forwardValuesPlaceholder"
         :disabled="!directionConfigEnabled"
         :value="flowActiveValuesDraft"
         @focus="onFlowFocus('activeValues')"
@@ -440,11 +445,11 @@ function patchFlowEnabled(event: Event): void {
     </label>
 
     <label class="mt-2 block">
-      <div :class="ui.fieldLabel">reverse values</div>
+      <div :class="ui.fieldLabel">{{ pipeStyleMessages.reverseValues }}</div>
       <input
         :class="ui.input"
         type="text"
-        placeholder="如 -1,reverse"
+        :placeholder="pipeStyleMessages.reverseValuesPlaceholder"
         :disabled="!directionConfigEnabled"
         :value="flowReverseValuesDraft"
         @focus="onFlowFocus('reverseValues')"
@@ -456,29 +461,31 @@ function patchFlowEnabled(event: Event): void {
   </div>
 
   <div :class="['mt-2', ui.card, !directionConfigEnabled ? 'opacity-60' : '']">
-    <div :class="ui.fieldLabel">速度映射</div>
+    <div :class="ui.fieldLabel">{{ pipeStyleMessages.speedMapping }}</div>
 
-    <div v-if="!flowEnabled" class="mt-1" :class="ui.helperText">先开启流向动画</div>
+    <div v-if="!flowEnabled" class="mt-1" :class="ui.helperText">
+      {{ pipeStyleMessages.enableFlowHint }}
+    </div>
     <div v-else class="mt-1" :class="ui.helperText">
-      单位 px/s；speed&lt;=0 视为 stop；value 模式：clamp(0..max)，全局 clamp 0..2000
+      {{ pipeStyleMessages.speedHint }}
     </div>
 
     <label class="mt-2 block">
-      <div :class="ui.fieldLabel">speedMode</div>
+      <div :class="ui.fieldLabel">{{ pipeStyleMessages.speedMode }}</div>
       <select
         :class="ui.select"
         :disabled="!directionConfigEnabled"
         :value="speedMode"
         @change="patchFlowSpeedMode"
       >
-        <option value="fixed">fixed</option>
-        <option value="value">value</option>
+        <option value="fixed">{{ pipeStyleMessages.speedModeFixed }}</option>
+        <option value="value">{{ pipeStyleMessages.speedModeValue }}</option>
       </select>
     </label>
 
     <label class="mt-2 block">
       <div :class="ui.fieldLabel">
-        {{ speedMode === "value" ? "max speed (px/s)" : "speed (px/s)" }}
+        {{ speedMode === "value" ? pipeStyleMessages.maxSpeedLabel : pipeStyleMessages.speedLabel }}
       </div>
       <input
         :class="ui.input"
@@ -493,15 +500,15 @@ function patchFlowEnabled(event: Event): void {
         @blur="onSpeedBlur('speed')"
         @keydown="onSpeedKeydown('speed', $event)"
       />
-      <div class="mt-1" :class="ui.helperText">留空：默认 120；0：stop</div>
+      <div class="mt-1" :class="ui.helperText">{{ pipeStyleMessages.speedValueHint }}</div>
     </label>
 
     <label class="mt-2 block">
-      <div :class="ui.fieldLabel">speed bindingKey</div>
+      <div :class="ui.fieldLabel">{{ pipeStyleMessages.speedBindingKey }}</div>
       <input
         :class="ui.input"
         type="text"
-        placeholder="如 CHILLER_01:flow_rate_speed"
+        :placeholder="pipeStyleMessages.speedBindingKeyPlaceholder"
         :disabled="!directionConfigEnabled || speedMode !== 'value'"
         :value="flowSpeedBindingKeyDraft"
         @focus="onSpeedFocus('speedBindingKey')"
@@ -510,7 +517,7 @@ function patchFlowEnabled(event: Event): void {
         @keydown="onSpeedKeydown('speedBindingKey', $event)"
       />
       <div v-if="speedMode !== 'value'" class="mt-1" :class="ui.helperText">
-        仅 value 模式需要
+        {{ pipeStyleMessages.speedBindingKeyHint }}
       </div>
     </label>
   </div>

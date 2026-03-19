@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { computed } from "vue";
+
 import { editorUiClassNames as ui } from "../../editorUiClassNames";
+import { useEditorUiRuntime } from "../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import { CanvasSizeMode } from "../../../types/schema";
 
@@ -8,6 +11,8 @@ defineProps<{
 }>();
 
 const store = useEditorScopedStore();
+const uiRuntime = useEditorUiRuntime();
+const canvasSettingsMessages = computed(() => uiRuntime.messages.canvasSettings);
 
 function onCanvasSizeModeChange(event: Event): void {
   const value = (event.target as HTMLSelectElement).value;
@@ -63,28 +68,28 @@ function onSnappingThresholdInput(event: Event): void {
 </script>
 
 <template>
-  <div :class="ui.sectionTitle">画布设置</div>
+  <div :class="ui.sectionTitle">{{ canvasSettingsMessages.title }}</div>
 
   <div
     class="mt-2 space-y-3 text-xs text-[var(--ek-text-primary)]"
     :class="!editable ? 'opacity-60' : ''"
   >
     <label class="block">
-      <div :class="ui.fieldLabel">尺寸模式</div>
+      <div :class="ui.fieldLabel">{{ canvasSettingsMessages.sizeMode }}</div>
       <select
         :class="ui.select"
         :value="store.canvas.sizeMode"
         :disabled="!editable"
         @change="onCanvasSizeModeChange"
       >
-        <option :value="CanvasSizeMode.FIT">自适应</option>
-        <option :value="CanvasSizeMode.FIXED">固定</option>
+        <option :value="CanvasSizeMode.FIT">{{ canvasSettingsMessages.fit }}</option>
+        <option :value="CanvasSizeMode.FIXED">{{ canvasSettingsMessages.fixed }}</option>
       </select>
     </label>
 
     <div v-if="store.canvas.sizeMode === CanvasSizeMode.FIXED" class="grid grid-cols-2 gap-2">
       <label class="block">
-        <div :class="ui.fieldLabel">宽</div>
+        <div :class="ui.fieldLabel">{{ canvasSettingsMessages.width }}</div>
         <input
           :class="ui.input"
           type="number"
@@ -95,7 +100,7 @@ function onSnappingThresholdInput(event: Event): void {
         />
       </label>
       <label class="block">
-        <div :class="ui.fieldLabel">高</div>
+        <div :class="ui.fieldLabel">{{ canvasSettingsMessages.height }}</div>
         <input
           :class="ui.input"
           type="number"
@@ -108,7 +113,7 @@ function onSnappingThresholdInput(event: Event): void {
     </div>
 
     <label class="block">
-      <div :class="ui.fieldLabel">背景色</div>
+      <div :class="ui.fieldLabel">{{ canvasSettingsMessages.backgroundColor }}</div>
       <input
         :class="ui.inputCompact"
         type="color"
@@ -120,7 +125,7 @@ function onSnappingThresholdInput(event: Event): void {
 
     <div :class="ui.card">
       <label :class="ui.rowCard">
-        <div :class="ui.fieldLabel">网格</div>
+        <div :class="ui.fieldLabel">{{ canvasSettingsMessages.grid }}</div>
         <input
           type="checkbox"
           :disabled="!editable"
@@ -131,7 +136,7 @@ function onSnappingThresholdInput(event: Event): void {
 
       <div class="mt-2 grid grid-cols-2 gap-2">
         <label class="block">
-          <div :class="ui.fieldLabel">间距</div>
+          <div :class="ui.fieldLabel">{{ canvasSettingsMessages.spacing }}</div>
           <input
             :class="ui.input"
             type="number"
@@ -142,7 +147,7 @@ function onSnappingThresholdInput(event: Event): void {
           />
         </label>
         <label class="block">
-          <div :class="ui.fieldLabel">颜色</div>
+          <div :class="ui.fieldLabel">{{ canvasSettingsMessages.color }}</div>
           <input
             :class="ui.inputCompact"
             type="color"
@@ -152,7 +157,7 @@ function onSnappingThresholdInput(event: Event): void {
           />
         </label>
         <label class="block">
-          <div :class="ui.fieldLabel">透明度</div>
+          <div :class="ui.fieldLabel">{{ canvasSettingsMessages.opacity }}</div>
           <input
             :class="ui.input"
             type="number"
@@ -165,7 +170,7 @@ function onSnappingThresholdInput(event: Event): void {
           />
         </label>
         <label class="block">
-          <div :class="ui.fieldLabel">线宽</div>
+          <div :class="ui.fieldLabel">{{ canvasSettingsMessages.strokeWidth }}</div>
           <input
             :class="ui.input"
             type="number"
@@ -181,7 +186,7 @@ function onSnappingThresholdInput(event: Event): void {
 
     <div :class="ui.card">
       <label :class="ui.rowCard">
-        <div :class="ui.fieldLabel">吸附</div>
+        <div :class="ui.fieldLabel">{{ canvasSettingsMessages.snapping }}</div>
         <input
           type="checkbox"
           :disabled="!editable"
@@ -191,7 +196,7 @@ function onSnappingThresholdInput(event: Event): void {
       </label>
 
       <label class="mt-2 block">
-        <div :class="ui.fieldLabel">阈值（px）</div>
+        <div :class="ui.fieldLabel">{{ canvasSettingsMessages.snappingThresholdPx }}</div>
         <input
           :class="ui.input"
           type="number"
@@ -204,12 +209,14 @@ function onSnappingThresholdInput(event: Event): void {
       </label>
 
       <div class="pt-2" :class="ui.helperText">
-        拖拽节点 / 绘制管道点位 / 拖拽管道拐点时生效；默认关闭
+        {{ canvasSettingsMessages.snappingHintPrimary }}
       </div>
       <div class="pt-1" :class="ui.helperText">
-        网格吸附依赖“网格”已开启；对象吸附支持节点 bbox 边/中线（管道点位不吸附管道）
+        {{ canvasSettingsMessages.snappingHintGrid }}
       </div>
-      <div class="pt-1" :class="ui.helperText">业务测点文本不参与吸附边界</div>
+      <div class="pt-1" :class="ui.helperText">
+        {{ canvasSettingsMessages.snappingHintBindings }}
+      </div>
     </div>
   </div>
 </template>

@@ -2,6 +2,7 @@
 import { computed } from "vue";
 
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
+import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { MaterialRenderType, NodeInstance } from "../../../../types/schema";
 import { useGeometryDraft } from "../../../composables/useGeometryDraft";
@@ -13,6 +14,8 @@ const props = defineProps<{
 }>();
 
 const store = useEditorScopedStore();
+const uiRuntime = useEditorUiRuntime();
+const nodeGeometryMessages = computed(() => uiRuntime.messages.nodeGeometry);
 
 function patchVisual(patch: Partial<NodeInstance["visual"]>): void {
   if (!props.editable) return;
@@ -52,9 +55,11 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
 </script>
 
 <template>
-  <div class="pt-2" :class="ui.sectionTitle">几何</div>
+  <div class="pt-2" :class="ui.sectionTitle">{{ nodeGeometryMessages.title }}</div>
 
-  <div v-if="keepRatio" class="text-xs" :class="ui.statusMuted">保持比例：锁定</div>
+  <div v-if="keepRatio" class="text-xs" :class="ui.statusMuted">
+    {{ nodeGeometryMessages.keepRatioLocked }}
+  </div>
 
   <div class="grid grid-cols-2 gap-2">
     <label class="block">
@@ -114,7 +119,7 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
   </div>
 
   <label class="block">
-    <div :class="ui.fieldLabel">角度</div>
+    <div :class="ui.fieldLabel">{{ nodeGeometryMessages.angle }}</div>
     <input
       :class="ui.input"
       type="number"
@@ -127,43 +132,23 @@ const { draft, keepRatio, onFocus, onInput, onBlur, onKeydown } = useGeometryDra
     />
   </label>
 
-  <div class="pt-2" :class="ui.sectionTitle">图层</div>
+  <div class="pt-2" :class="ui.sectionTitle">{{ nodeGeometryMessages.layer }}</div>
 
   <div class="grid grid-cols-2 gap-2">
-    <button
-      type="button"
-      :class="ui.buttonSecondary"
-      :disabled="!editable"
-      @click="sendToBack"
-    >
-      置底
+    <button type="button" :class="ui.buttonSecondary" :disabled="!editable" @click="sendToBack">
+      {{ nodeGeometryMessages.sendToBack }}
     </button>
-    <button
-      type="button"
-      :class="ui.buttonSecondary"
-      :disabled="!editable"
-      @click="sendBackward"
-    >
-      下移
+    <button type="button" :class="ui.buttonSecondary" :disabled="!editable" @click="sendBackward">
+      {{ nodeGeometryMessages.sendBackward }}
     </button>
-    <button
-      type="button"
-      :class="ui.buttonSecondary"
-      :disabled="!editable"
-      @click="bringForward"
-    >
-      上移
+    <button type="button" :class="ui.buttonSecondary" :disabled="!editable" @click="bringForward">
+      {{ nodeGeometryMessages.bringForward }}
     </button>
-    <button
-      type="button"
-      :class="ui.buttonSecondary"
-      :disabled="!editable"
-      @click="bringToFront"
-    >
-      置顶
+    <button type="button" :class="ui.buttonSecondary" :disabled="!editable" @click="bringToFront">
+      {{ nodeGeometryMessages.bringToFront }}
     </button>
   </div>
 
-  <div class="pt-2" :class="ui.helperText">置顶/置底按当前渲染顺序处理层级</div>
-  <div class="pt-2" :class="ui.helperText">上移/下移：按当前渲染顺序相邻交换</div>
+  <div class="pt-2" :class="ui.helperText">{{ nodeGeometryMessages.helperLayerOrder }}</div>
+  <div class="pt-2" :class="ui.helperText">{{ nodeGeometryMessages.helperLayerStep }}</div>
 </template>

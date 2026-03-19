@@ -201,17 +201,11 @@ function onZoomOut(): void {
         >
           {{ toolbarMessages.pipeEdit }}
         </button>
-        <div
-          v-if="store.activeTool === EditorTool.DRAW_PIPE"
-          :class="toolbarHintClass"
-        >
-          Enter/双击完成 / Esc 取消 / Shift：临时自由
+        <div v-if="store.activeTool === EditorTool.DRAW_PIPE" :class="toolbarHintClass">
+          {{ toolbarMessages.drawPipeHint }}
         </div>
-        <div
-          v-if="store.activeTool === EditorTool.EDIT_PIPE"
-          :class="toolbarHintClass"
-        >
-          正交默认 / Shift 临时自由 / 双击线段插点 / 双击点删点 / Esc 回到选择
+        <div v-if="store.activeTool === EditorTool.EDIT_PIPE" :class="toolbarHintClass">
+          {{ toolbarMessages.editPipeHint }}
         </div>
         <button
           type="button"
@@ -292,18 +286,10 @@ function onZoomOut(): void {
         {{ toolbarMessages.fitToWorld }}
       </button>
       <template v-if="!readonlyMode">
-        <button
-          type="button"
-          :class="ui.buttonSecondaryToolbar"
-          @click="onImportJsonClick"
-        >
+        <button type="button" :class="ui.buttonSecondaryToolbar" @click="onImportJsonClick">
           {{ toolbarMessages.importJson }}
         </button>
-        <button
-          type="button"
-          :class="ui.buttonSecondaryToolbar"
-          @click="onExportJson"
-        >
+        <button type="button" :class="ui.buttonSecondaryToolbar" @click="onExportJson">
           {{ toolbarMessages.exportJson }}
         </button>
       </template>

@@ -2,6 +2,7 @@
 import { computed } from "vue";
 
 import { editorUiClassNames as ui } from "../../editorUiClassNames";
+import { useEditorUiRuntime } from "../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import type { AlignKind, DistributeKind, MatchSizeKind } from "../../../stores/editor/geometryOps";
 
@@ -10,6 +11,8 @@ const props = defineProps<{
 }>();
 
 const store = useEditorScopedStore();
+const uiRuntime = useEditorUiRuntime();
+const multiSelectionMessages = computed(() => uiRuntime.messages.multiSelection);
 
 const canAlign = computed(() => props.editable && store.selectedNodeIds.length >= 2);
 const canDistribute = computed(() => props.editable && store.selectedNodeIds.length >= 3);
@@ -24,6 +27,12 @@ const allSelectedVisible = computed(
 );
 const allSelectedHidden = computed(
   () => canBatchVisibility.value && selectedNodes.value.every((node) => !node.visual.visible),
+);
+const selectedCountText = computed(() =>
+  multiSelectionMessages.value.selectedCount.replace(
+    "{count}",
+    String(store.selectedNodeIds.length),
+  ),
 );
 
 function align(kind: AlignKind): void {
@@ -73,19 +82,14 @@ function hideSelected(): void {
 </script>
 
 <template>
-  <div :class="ui.sectionTitle">多选</div>
-  <div class="text-xs" :class="ui.statusMuted">已选 {{ store.selectedNodeIds.length }} 个图元</div>
+  <div :class="ui.sectionTitle">{{ multiSelectionMessages.title }}</div>
+  <div class="text-xs" :class="ui.statusMuted">{{ selectedCountText }}</div>
 
-  <div class="pt-2" :class="ui.sectionTitle">对齐</div>
+  <div class="pt-2" :class="ui.sectionTitle">{{ multiSelectionMessages.align }}</div>
 
   <div class="grid grid-cols-3 gap-2">
-    <button
-      type="button"
-      :class="ui.buttonSecondary"
-      :disabled="!canAlign"
-      @click="align('left')"
-    >
-      左
+    <button type="button" :class="ui.buttonSecondary" :disabled="!canAlign" @click="align('left')">
+      {{ multiSelectionMessages.alignLeft }}
     </button>
     <button
       type="button"
@@ -93,23 +97,13 @@ function hideSelected(): void {
       :disabled="!canAlign"
       @click="align('hcenter')"
     >
-      水平中
+      {{ multiSelectionMessages.alignHCenter }}
     </button>
-    <button
-      type="button"
-      :class="ui.buttonSecondary"
-      :disabled="!canAlign"
-      @click="align('right')"
-    >
-      右
+    <button type="button" :class="ui.buttonSecondary" :disabled="!canAlign" @click="align('right')">
+      {{ multiSelectionMessages.alignRight }}
     </button>
-    <button
-      type="button"
-      :class="ui.buttonSecondary"
-      :disabled="!canAlign"
-      @click="align('top')"
-    >
-      上
+    <button type="button" :class="ui.buttonSecondary" :disabled="!canAlign" @click="align('top')">
+      {{ multiSelectionMessages.alignTop }}
     </button>
     <button
       type="button"
@@ -117,7 +111,7 @@ function hideSelected(): void {
       :disabled="!canAlign"
       @click="align('vcenter')"
     >
-      垂直中
+      {{ multiSelectionMessages.alignVCenter }}
     </button>
     <button
       type="button"
@@ -125,11 +119,11 @@ function hideSelected(): void {
       :disabled="!canAlign"
       @click="align('bottom')"
     >
-      下
+      {{ multiSelectionMessages.alignBottom }}
     </button>
   </div>
 
-  <div class="pt-2" :class="ui.sectionTitle">分布</div>
+  <div class="pt-2" :class="ui.sectionTitle">{{ multiSelectionMessages.distribute }}</div>
 
   <div class="grid grid-cols-2 gap-2">
     <button
@@ -138,7 +132,7 @@ function hideSelected(): void {
       :disabled="!canDistribute"
       @click="distribute('hspace')"
     >
-      水平间距
+      {{ multiSelectionMessages.distributeHSpace }}
     </button>
     <button
       type="button"
@@ -146,11 +140,11 @@ function hideSelected(): void {
       :disabled="!canDistribute"
       @click="distribute('vspace')"
     >
-      垂直间距
+      {{ multiSelectionMessages.distributeVSpace }}
     </button>
   </div>
 
-  <div class="pt-2" :class="ui.sectionTitle">尺寸</div>
+  <div class="pt-2" :class="ui.sectionTitle">{{ multiSelectionMessages.size }}</div>
 
   <div class="grid grid-cols-3 gap-2">
     <button
@@ -159,7 +153,7 @@ function hideSelected(): void {
       :disabled="!canMatchSize"
       @click="matchSize('width')"
     >
-      等宽
+      {{ multiSelectionMessages.matchWidth }}
     </button>
     <button
       type="button"
@@ -167,7 +161,7 @@ function hideSelected(): void {
       :disabled="!canMatchSize"
       @click="matchSize('height')"
     >
-      等高
+      {{ multiSelectionMessages.matchHeight }}
     </button>
     <button
       type="button"
@@ -175,11 +169,11 @@ function hideSelected(): void {
       :disabled="!canMatchSize"
       @click="matchSize('both')"
     >
-      等宽高
+      {{ multiSelectionMessages.matchBoth }}
     </button>
   </div>
 
-  <div class="pt-2" :class="ui.sectionTitle">图层</div>
+  <div class="pt-2" :class="ui.sectionTitle">{{ multiSelectionMessages.layer }}</div>
 
   <div class="grid grid-cols-2 gap-2">
     <button
@@ -188,7 +182,7 @@ function hideSelected(): void {
       :disabled="!props.editable"
       @click="sendToBack"
     >
-      置底
+      {{ multiSelectionMessages.sendToBack }}
     </button>
     <button
       type="button"
@@ -196,7 +190,7 @@ function hideSelected(): void {
       :disabled="!props.editable"
       @click="sendBackward"
     >
-      下移
+      {{ multiSelectionMessages.sendBackward }}
     </button>
     <button
       type="button"
@@ -204,7 +198,7 @@ function hideSelected(): void {
       :disabled="!props.editable"
       @click="bringForward"
     >
-      上移
+      {{ multiSelectionMessages.bringForward }}
     </button>
     <button
       type="button"
@@ -212,11 +206,11 @@ function hideSelected(): void {
       :disabled="!props.editable"
       @click="bringToFront"
     >
-      置顶
+      {{ multiSelectionMessages.bringToFront }}
     </button>
   </div>
 
-  <div class="pt-2" :class="ui.sectionTitle">可见性</div>
+  <div class="pt-2" :class="ui.sectionTitle">{{ multiSelectionMessages.visibility }}</div>
 
   <div class="grid grid-cols-2 gap-2">
     <button
@@ -225,7 +219,7 @@ function hideSelected(): void {
       :disabled="!canBatchVisibility || allSelectedVisible"
       @click="showSelected"
     >
-      显示
+      {{ multiSelectionMessages.show }}
     </button>
     <button
       type="button"
@@ -233,23 +227,23 @@ function hideSelected(): void {
       :disabled="!canBatchVisibility || allSelectedHidden"
       @click="hideSelected"
     >
-      隐藏
+      {{ multiSelectionMessages.hide }}
     </button>
   </div>
 
-  <div class="pt-2" :class="ui.helperText">至少 3 个图元；按未旋转框等间距分布</div>
-  <div class="pt-2" :class="ui.helperText">至少 2 个图元；等宽/等高取集合最大尺寸</div>
+  <div class="pt-2" :class="ui.helperText">{{ multiSelectionMessages.helperDistribute }}</div>
+  <div class="pt-2" :class="ui.helperText">{{ multiSelectionMessages.helperMatchSize }}</div>
   <div class="pt-2" :class="ui.helperText">
-    图片/多边形等图元：等宽/等高保持比例；等宽高直接匹配尺寸
+    {{ multiSelectionMessages.helperAspectRatio }}
   </div>
-  <div class="pt-2" :class="ui.helperText">旋转节点按未旋转框对齐</div>
+  <div class="pt-2" :class="ui.helperText">{{ multiSelectionMessages.helperRotated }}</div>
   <div class="pt-2" :class="ui.helperText">
-    多选图层：置顶/置底按当前渲染顺序保留选中集合内部顺序
-  </div>
-  <div class="pt-2" :class="ui.helperText">
-    上移/下移：按相邻交换移动一步；连续选中块整体移动一步
+    {{ multiSelectionMessages.helperLayerOrder }}
   </div>
   <div class="pt-2" :class="ui.helperText">
-    批量显隐：隐藏后保留选中，可用“显示”或 Shift+H 恢复
+    {{ multiSelectionMessages.helperLayerStep }}
+  </div>
+  <div class="pt-2" :class="ui.helperText">
+    {{ multiSelectionMessages.helperVisibility }}
   </div>
 </template>

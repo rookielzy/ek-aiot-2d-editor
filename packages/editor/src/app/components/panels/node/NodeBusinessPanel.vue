@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { computed } from "vue";
+
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
+import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import type { MaterialRenderType, NodeInstance } from "../../../../types/schema";
 
 import DataBindingsPanel from "./DataBindingsPanel.vue";
@@ -13,10 +16,13 @@ defineProps<{
   renderType: MaterialRenderType | null;
   editable: boolean;
 }>();
+
+const uiRuntime = useEditorUiRuntime();
+const nodeBusinessMessages = computed(() => uiRuntime.messages.nodeBusiness);
 </script>
 
 <template>
-  <div class="pt-4" :class="ui.sectionTitle">业务属性</div>
+  <div class="pt-4" :class="ui.sectionTitle">{{ nodeBusinessMessages.title }}</div>
   <DeviceBindingForm :node="node" :editable="editable" />
   <NodeColorRulesPanel :node="node" :render-type="renderType" :editable="editable" />
   <NodeWeakeningRulesPanel :node="node" :editable="editable" />

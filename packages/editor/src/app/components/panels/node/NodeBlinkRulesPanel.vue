@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from "vue";
 
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
+import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance, RuntimeVisualRule } from "../../../../types/schema";
 import { parseFiniteNumber } from "../../../../utils/numberInput";
@@ -15,6 +16,9 @@ const props = defineProps<{
 }>();
 
 const store = useEditorScopedStore();
+const uiRuntime = useEditorUiRuntime();
+const blinkRulesMessages = computed(() => uiRuntime.messages.blinkRules);
+const ruleCommonMessages = computed(() => uiRuntime.messages.ruleCommon);
 
 const deviceBound = computed(() => Boolean(props.node.businessData.deviceInfo.isBound));
 const enabled = computed(() => props.editable && deviceBound.value);
@@ -289,20 +293,20 @@ watch(enabled, (next) => {
 <template>
   <div :class="['mt-3', ui.card, !enabled ? 'opacity-60' : '']">
     <div class="flex items-center justify-between">
-      <div :class="ui.fieldLabel">告警效果（blink / display）</div>
-      <div :class="ui.helperText">key: deviceId:propertyId</div>
+      <div :class="ui.fieldLabel">{{ blinkRulesMessages.title }}</div>
+      <div :class="ui.helperText">{{ ruleCommonMessages.keyHint }}</div>
     </div>
 
     <div v-if="!deviceBound" class="mt-1" :class="ui.helperText">
-      请先绑定设备后再配置 blink
+      {{ blinkRulesMessages.bindDeviceFirst }}
     </div>
     <div v-else-if="!props.editable" class="mt-1" :class="ui.helperText">
-      当前模式只读，不能修改规则
+      {{ ruleCommonMessages.readonly }}
     </div>
 
     <div :class="['mt-2', ui.card]">
       <div :class="ui.rowCard">
-        <div :class="ui.fieldLabel">blink</div>
+        <div :class="ui.fieldLabel">{{ blinkRulesMessages.blink }}</div>
         <input
           type="checkbox"
           :disabled="!enabled"
@@ -313,11 +317,11 @@ watch(enabled, (next) => {
 
       <div v-if="ruleRef" class="mt-2 space-y-2">
         <label class="block">
-          <div :class="ui.fieldLabel">propertyId</div>
+          <div :class="ui.fieldLabel">{{ ruleCommonMessages.propertyId }}</div>
           <input
             :class="[ui.input, draft.propertyId.trim().length === 0 ? ui.warningBorder : '']"
             type="text"
-            placeholder="如 alarm_state"
+            :placeholder="blinkRulesMessages.propertyIdPlaceholder"
             :disabled="!enabled"
             :value="draft.propertyId"
             @focus="onFocus('propertyId')"
@@ -326,27 +330,27 @@ watch(enabled, (next) => {
             @keydown="onKeydown($event)"
           />
           <div v-if="draft.propertyId.trim().length === 0" class="mt-1" :class="ui.warningText">
-            propertyId 为空则不会命中 bindingValues
+            {{ ruleCommonMessages.propertyIdEmptyWarning }}
           </div>
         </label>
 
         <label class="block">
-          <div :class="ui.fieldLabel">mode</div>
+          <div :class="ui.fieldLabel">{{ ruleCommonMessages.mode }}</div>
           <select
             :class="ui.selectCompact"
             :disabled="!enabled"
             :value="draft.mode"
             @change="setMode"
           >
-            <option value="boolean">boolean</option>
-            <option value="enum">enum</option>
-            <option value="threshold">threshold</option>
+            <option value="boolean">{{ ruleCommonMessages.modeBoolean }}</option>
+            <option value="enum">{{ ruleCommonMessages.modeEnum }}</option>
+            <option value="threshold">{{ ruleCommonMessages.modeThreshold }}</option>
           </select>
         </label>
 
         <div v-if="draft.mode === 'boolean'" class="grid grid-cols-2 gap-2">
           <label class="block">
-            <div :class="ui.fieldLabel">true dim</div>
+            <div :class="ui.fieldLabel">{{ blinkRulesMessages.trueDim }}</div>
             <input
               :class="ui.inputCompact"
               type="number"
@@ -362,7 +366,7 @@ watch(enabled, (next) => {
             />
           </label>
           <label class="block">
-            <div :class="ui.fieldLabel">false dim</div>
+            <div :class="ui.fieldLabel">{{ blinkRulesMessages.falseDim }}</div>
             <input
               :class="ui.inputCompact"
               type="number"
@@ -381,14 +385,14 @@ watch(enabled, (next) => {
 
         <div v-else-if="draft.mode === 'enum'">
           <div class="flex items-center justify-between">
-            <div :class="ui.fieldLabel">cases</div>
+            <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
             <button
               type="button"
               :class="ui.buttonPrimary"
               :disabled="!enabled"
               @click="addEnumCase"
             >
-              新增
+              {{ ruleCommonMessages.add }}
             </button>
           </div>
 
@@ -401,7 +405,7 @@ watch(enabled, (next) => {
               <input
                 :class="ui.inputCompactInline"
                 type="text"
-                placeholder="when（如 1 / true / alarm）"
+                :placeholder="blinkRulesMessages.whenPlaceholder"
                 :disabled="!enabled"
                 :value="item.when"
                 @focus="onFocus(`enum:${index}:when`)"
@@ -428,26 +432,26 @@ watch(enabled, (next) => {
                 :disabled="!enabled"
                 @click="removeEnumCase(index)"
               >
-                删
+                {{ ruleCommonMessages.removeShort }}
               </button>
             </div>
 
             <div v-if="draft.enumCases.length === 0" :class="ui.helperText">
-              暂无 cases
+              {{ ruleCommonMessages.emptyCases }}
             </div>
           </div>
         </div>
 
         <div v-else>
           <div class="flex items-center justify-between">
-            <div :class="ui.fieldLabel">cases</div>
+            <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
             <button
               type="button"
               :class="ui.buttonPrimary"
               :disabled="!enabled"
               @click="addThresholdCase"
             >
-              新增
+              {{ ruleCommonMessages.add }}
             </button>
           </div>
 
@@ -460,7 +464,7 @@ watch(enabled, (next) => {
               <input
                 :class="ui.inputCompactInline"
                 type="number"
-                placeholder="min"
+                :placeholder="ruleCommonMessages.minPlaceholder"
                 :disabled="!enabled"
                 :value="item.min"
                 @focus="onFocus(`thr:${index}:min`)"
@@ -471,7 +475,7 @@ watch(enabled, (next) => {
               <input
                 :class="ui.inputCompactInline"
                 type="number"
-                placeholder="max"
+                :placeholder="ruleCommonMessages.maxPlaceholder"
                 :disabled="!enabled"
                 :value="item.max"
                 @focus="onFocus(`thr:${index}:max`)"
@@ -498,17 +502,17 @@ watch(enabled, (next) => {
                 :disabled="!enabled"
                 @click="removeThresholdCase(index)"
               >
-                删
+                {{ ruleCommonMessages.removeShort }}
               </button>
             </div>
 
             <div v-if="draft.thresholdCases.length === 0" :class="ui.helperText">
-              暂无 cases
+              {{ ruleCommonMessages.emptyCases }}
             </div>
           </div>
         </div>
 
-        <div :class="ui.helperText">value: dimFactor（暗相倍率，0..1）</div>
+        <div :class="ui.helperText">{{ blinkRulesMessages.valueHelper }}</div>
       </div>
     </div>
   </div>

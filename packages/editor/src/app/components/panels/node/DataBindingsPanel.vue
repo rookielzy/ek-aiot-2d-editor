@@ -2,6 +2,7 @@
 import { computed } from "vue";
 
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
+import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { DataBindingItem, NodeInstance } from "../../../../types/schema";
 import DataBindingCard from "./DataBindingCard.vue";
@@ -13,11 +14,13 @@ const props = defineProps<{
 }>();
 
 const store = useEditorScopedStore();
+const uiRuntime = useEditorUiRuntime();
 
 const nodeRef = computed(() => props.node);
 const enabled = computed(
   () => props.editable && Boolean(props.node.businessData.deviceInfo.isBound),
 );
+const dataBindingsMessages = computed(() => uiRuntime.messages.dataBindings);
 
 const {
   draftById,
@@ -43,31 +46,22 @@ const {
 <template>
   <div :class="['mt-3', ui.card, !enabled ? 'opacity-60' : '']">
     <div class="flex items-center justify-between">
-      <div :class="ui.fieldLabel">动态测点挂载</div>
-      <button
-        type="button"
-        :class="ui.buttonPrimary"
-        :disabled="!enabled"
-        @click="onAdd"
-      >
-        新增测点
+      <div :class="ui.fieldLabel">{{ dataBindingsMessages.title }}</div>
+      <button type="button" :class="ui.buttonPrimary" :disabled="!enabled" @click="onAdd">
+        {{ dataBindingsMessages.add }}
       </button>
     </div>
 
-    <div
-      v-if="!props.node.businessData.deviceInfo.isBound"
-      class="mt-1"
-      :class="ui.helperText"
-    >
-      请先绑定设备后再配置测点
+    <div v-if="!props.node.businessData.deviceInfo.isBound" class="mt-1" :class="ui.helperText">
+      {{ dataBindingsMessages.bindDeviceFirst }}
     </div>
     <div v-else-if="!props.editable" class="mt-1" :class="ui.helperText">
-      当前模式只读，不能修改测点配置
+      {{ dataBindingsMessages.readonly }}
     </div>
 
     <div class="mt-2 space-y-2">
       <div v-if="node.businessData.dataBindings.length === 0" :class="ui.helperText">
-        暂无测点
+        {{ dataBindingsMessages.empty }}
       </div>
 
       <DataBindingCard

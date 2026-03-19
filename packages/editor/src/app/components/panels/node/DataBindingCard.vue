@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { computed } from "vue";
+
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
+import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import type { DataBindingItem } from "../../../../types/schema";
 import { formatNumberForInput } from "../../../../utils/numberInput";
 import type {
@@ -19,13 +22,16 @@ defineProps<{
   onBlur: (bindingId: string) => void;
   onKeydown: (bindingId: string, event: KeyboardEvent) => void;
 }>();
+
+const uiRuntime = useEditorUiRuntime();
+const dataBindingCardMessages = computed(() => uiRuntime.messages.dataBindingCard);
 </script>
 
 <template>
   <div :class="ui.card">
     <div class="flex items-center justify-between gap-2">
       <div class="min-w-0 flex-1 truncate text-[11px] font-medium text-[var(--ek-text-primary)]">
-        {{ binding.propertyName || binding.propertyId || "测点" }}
+        {{ binding.propertyName || binding.propertyId || dataBindingCardMessages.fallbackTitle }}
       </div>
       <button
         type="button"
@@ -33,13 +39,13 @@ defineProps<{
         :disabled="!enabled"
         @click="onRemove(binding.id)"
       >
-        删除
+        {{ dataBindingCardMessages.remove }}
       </button>
     </div>
 
     <div class="mt-2 grid grid-cols-2 gap-2">
       <label class="block">
-        <div :class="ui.fieldLabel">测点标识</div>
+        <div :class="ui.fieldLabel">{{ dataBindingCardMessages.propertyId }}</div>
         <input
           :class="ui.input"
           type="text"
@@ -52,7 +58,7 @@ defineProps<{
         />
       </label>
       <label class="block">
-        <div :class="ui.fieldLabel">测点名称</div>
+        <div :class="ui.fieldLabel">{{ dataBindingCardMessages.propertyName }}</div>
         <input
           :class="ui.input"
           type="text"
@@ -94,7 +100,7 @@ defineProps<{
         />
       </label>
       <label class="block">
-        <div :class="ui.fieldLabel">字号</div>
+        <div :class="ui.fieldLabel">{{ dataBindingCardMessages.fontSize }}</div>
         <input
           :class="ui.input"
           type="number"
@@ -109,7 +115,7 @@ defineProps<{
         />
       </label>
       <label class="block">
-        <div :class="ui.fieldLabel">对齐</div>
+        <div :class="ui.fieldLabel">{{ dataBindingCardMessages.align }}</div>
         <select
           :class="ui.select"
           :disabled="!enabled"
@@ -119,16 +125,16 @@ defineProps<{
           @blur="onBlur(binding.id)"
           @keydown="onKeydown(binding.id, $event)"
         >
-          <option value="left">左</option>
-          <option value="center">中</option>
-          <option value="right">右</option>
+          <option value="left">{{ dataBindingCardMessages.alignLeft }}</option>
+          <option value="center">{{ dataBindingCardMessages.alignCenter }}</option>
+          <option value="right">{{ dataBindingCardMessages.alignRight }}</option>
         </select>
       </label>
     </div>
 
     <div class="mt-2 grid grid-cols-2 gap-2">
       <label class="block">
-        <div :class="ui.fieldLabel">颜色</div>
+        <div :class="ui.fieldLabel">{{ dataBindingCardMessages.color }}</div>
         <input
           :class="ui.inputCompact"
           type="color"
@@ -141,7 +147,7 @@ defineProps<{
         />
       </label>
       <label :class="ui.rowCard">
-        <div :class="ui.fieldLabel">显示</div>
+        <div :class="ui.fieldLabel">{{ dataBindingCardMessages.visible }}</div>
         <input
           type="checkbox"
           :disabled="!enabled"
@@ -155,7 +161,7 @@ defineProps<{
     </div>
 
     <label class="mt-2 block">
-      <div :class="ui.fieldLabel">字体</div>
+      <div :class="ui.fieldLabel">{{ dataBindingCardMessages.fontFamily }}</div>
       <input
         :class="ui.input"
         type="text"
@@ -170,7 +176,7 @@ defineProps<{
 
     <div class="mt-2 grid grid-cols-2 gap-2">
       <label class="block">
-        <div :class="ui.fieldLabel">单位</div>
+        <div :class="ui.fieldLabel">{{ dataBindingCardMessages.unit }}</div>
         <input
           :class="ui.input"
           type="text"
@@ -183,7 +189,7 @@ defineProps<{
         />
       </label>
       <label class="block">
-        <div :class="ui.fieldLabel">精度</div>
+        <div :class="ui.fieldLabel">{{ dataBindingCardMessages.precision }}</div>
         <input
           :class="ui.input"
           type="number"
@@ -201,7 +207,7 @@ defineProps<{
 
     <div class="mt-2 grid grid-cols-2 gap-2">
       <label class="block">
-        <div :class="ui.fieldLabel">前缀</div>
+        <div :class="ui.fieldLabel">{{ dataBindingCardMessages.prefix }}</div>
         <input
           :class="ui.input"
           type="text"
@@ -214,7 +220,7 @@ defineProps<{
         />
       </label>
       <label class="block">
-        <div :class="ui.fieldLabel">后缀</div>
+        <div :class="ui.fieldLabel">{{ dataBindingCardMessages.suffix }}</div>
         <input
           :class="ui.input"
           type="text"

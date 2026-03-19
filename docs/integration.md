@@ -158,9 +158,12 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - `EditorShell` 会按 `locale` 解析内置消息包
 - 解析结果会作为 UI runtime context 的一部分下发
 - 当前已接上的消费点包括：
-  - toolbar / material panel / sidebar 主文案
+  - toolbar 主按钮与工具提示
+  - material panel 标题
+  - sidebar 标题与空态
+  - canvas settings / multi selection / node panels / rule panels
   - canvas 文本 fallback
-- 更大范围的 panel 文案与默认命名国际化仍在后续 V5 里程碑
+- 默认命名与内置物料名国际化仍在后续 V5 里程碑
 
 ### 4.8 `messages`
 
@@ -173,10 +176,12 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 
 - `EditorShell` 会将内置消息包与 `messages` 做 deep partial merge
 - merge 后的结果会作为 UI runtime context 的一部分下发
-- 当前消费面仍以最小链路为准：
-  - toolbar / material panel / sidebar 主文案
+- 当前可局部覆写的消费面包括：
+  - toolbar
+  - material panel / sidebar
+  - canvas settings / multi selection / node panels / pipe style / rule panels
   - canvas 文本 fallback
-- 更大范围的 panel 文案与默认命名国际化仍在后续 V5 里程碑
+- 默认命名与内置物料名国际化仍在后续 V5 里程碑
 
 ### 4.9 `materials`
 

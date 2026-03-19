@@ -2,6 +2,7 @@
 import { computed } from "vue";
 
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
+import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance } from "../../../../types/schema";
 import { useDeviceDraft } from "../../../composables/useDeviceDraft";
@@ -12,8 +13,10 @@ const props = defineProps<{
 }>();
 
 const store = useEditorScopedStore();
+const uiRuntime = useEditorUiRuntime();
 const nodeRef = computed(() => props.node);
 const editableRef = computed(() => props.editable);
+const deviceBindingMessages = computed(() => uiRuntime.messages.deviceBinding);
 
 const { draft, onFocus, onInput, onBlur, onKeydown } = useDeviceDraft({
   node: nodeRef,
@@ -28,22 +31,26 @@ const { draft, onFocus, onInput, onBlur, onKeydown } = useDeviceDraft({
 <template>
   <div :class="[ui.card, !editable ? 'opacity-60' : '']">
     <div class="flex items-center justify-between">
-      <div :class="ui.fieldLabel">设备绑定</div>
+      <div :class="ui.fieldLabel">{{ deviceBindingMessages.title }}</div>
       <div
         class="text-[11px] font-medium"
         :class="node.businessData.deviceInfo.isBound ? ui.statusSuccess : ui.statusMuted"
       >
-        {{ node.businessData.deviceInfo.isBound ? "已绑定" : "未绑定" }}
+        {{
+          node.businessData.deviceInfo.isBound
+            ? deviceBindingMessages.bound
+            : deviceBindingMessages.unbound
+        }}
       </div>
     </div>
 
     <div class="mt-2 space-y-2">
       <label class="block">
-        <div :class="ui.fieldLabel">设备 ID</div>
+        <div :class="ui.fieldLabel">{{ deviceBindingMessages.deviceId }}</div>
         <input
           :class="ui.input"
           type="text"
-          placeholder="如 TOWER_01"
+          :placeholder="deviceBindingMessages.deviceIdPlaceholder"
           :disabled="!editable"
           :value="draft.deviceId"
           @focus="onFocus('deviceId')"
@@ -51,15 +58,15 @@ const { draft, onFocus, onInput, onBlur, onKeydown } = useDeviceDraft({
           @blur="onBlur"
           @keydown="onKeydown('deviceId', $event)"
         />
-        <div class="mt-1" :class="ui.helperText">用于数据订阅唯一标识</div>
+        <div class="mt-1" :class="ui.helperText">{{ deviceBindingMessages.deviceIdHelper }}</div>
       </label>
 
       <label class="block">
-        <div :class="ui.fieldLabel">设备名称</div>
+        <div :class="ui.fieldLabel">{{ deviceBindingMessages.deviceName }}</div>
         <input
           :class="ui.input"
           type="text"
-          placeholder="如 1号冷却塔"
+          :placeholder="deviceBindingMessages.deviceNamePlaceholder"
           :disabled="!editable"
           :value="draft.deviceName"
           @focus="onFocus('deviceName')"

@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from "vue";
 
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
+import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { MaterialRenderType, NodeInstance, RuntimeVisualRule } from "../../../../types/schema";
 import { parseFiniteNumber } from "../../../../utils/numberInput";
@@ -17,6 +18,9 @@ const props = defineProps<{
 }>();
 
 const store = useEditorScopedStore();
+const uiRuntime = useEditorUiRuntime();
+const colorRulesMessages = computed(() => uiRuntime.messages.colorRules);
+const ruleCommonMessages = computed(() => uiRuntime.messages.ruleCommon);
 
 const deviceBound = computed(() => Boolean(props.node.businessData.deviceInfo.isBound));
 const enabled = computed(() => props.editable && deviceBound.value);
@@ -300,21 +304,21 @@ const showStroke = computed(() => props.renderType !== "text");
 <template>
   <div :class="['mt-3', ui.card, !enabled ? 'opacity-60' : '']">
     <div class="flex items-center justify-between">
-      <div :class="ui.fieldLabel">颜色映射（display）</div>
-      <div :class="ui.helperText">key: deviceId:propertyId</div>
+      <div :class="ui.fieldLabel">{{ colorRulesMessages.title }}</div>
+      <div :class="ui.helperText">{{ ruleCommonMessages.keyHint }}</div>
     </div>
 
     <div v-if="!deviceBound" class="mt-1" :class="ui.helperText">
-      请先绑定设备后再配置颜色规则
+      {{ colorRulesMessages.bindDeviceFirst }}
     </div>
     <div v-else-if="!props.editable" class="mt-1" :class="ui.helperText">
-      当前模式只读，不能修改规则
+      {{ ruleCommonMessages.readonly }}
     </div>
 
     <div class="mt-2 space-y-2">
       <div :class="ui.card">
         <div :class="ui.rowCard">
-          <div :class="ui.fieldLabel">填充（fill）</div>
+          <div :class="ui.fieldLabel">{{ colorRulesMessages.fill }}</div>
           <input
             type="checkbox"
             :disabled="!enabled"
@@ -325,11 +329,11 @@ const showStroke = computed(() => props.renderType !== "text");
 
         <div v-if="fill.ruleRef.value" class="mt-2 space-y-2">
           <label class="block">
-            <div :class="ui.fieldLabel">propertyId</div>
+            <div :class="ui.fieldLabel">{{ ruleCommonMessages.propertyId }}</div>
             <input
               :class="[ui.input, fill.draft.propertyId.trim().length === 0 ? ui.warningBorder : '']"
               type="text"
-              placeholder="如 run_state"
+              :placeholder="colorRulesMessages.propertyIdPlaceholder"
               :disabled="!enabled"
               :value="fill.draft.propertyId"
               @focus="fill.onFocus('propertyId')"
@@ -342,27 +346,27 @@ const showStroke = computed(() => props.renderType !== "text");
               class="mt-1"
               :class="ui.warningText"
             >
-              propertyId 为空则不会命中 bindingValues
+              {{ ruleCommonMessages.propertyIdEmptyWarning }}
             </div>
           </label>
 
           <label class="block">
-            <div :class="ui.fieldLabel">mode</div>
+            <div :class="ui.fieldLabel">{{ ruleCommonMessages.mode }}</div>
             <select
               :class="ui.selectCompact"
               :disabled="!enabled"
               :value="fill.draft.mode"
               @change="fill.setMode"
             >
-              <option value="boolean">boolean</option>
-              <option value="enum">enum</option>
-              <option value="threshold">threshold</option>
+              <option value="boolean">{{ ruleCommonMessages.modeBoolean }}</option>
+              <option value="enum">{{ ruleCommonMessages.modeEnum }}</option>
+              <option value="threshold">{{ ruleCommonMessages.modeThreshold }}</option>
             </select>
           </label>
 
           <div v-if="fill.draft.mode === 'boolean'" class="grid grid-cols-2 gap-2">
             <label class="block">
-              <div :class="ui.fieldLabel">true</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.trueLabel }}</div>
               <input
                 :class="ui.inputCompact"
                 type="color"
@@ -374,7 +378,7 @@ const showStroke = computed(() => props.renderType !== "text");
               />
             </label>
             <label class="block">
-              <div :class="ui.fieldLabel">false</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.falseLabel }}</div>
               <input
                 :class="ui.inputCompact"
                 type="color"
@@ -389,14 +393,14 @@ const showStroke = computed(() => props.renderType !== "text");
 
           <div v-else-if="fill.draft.mode === 'enum'">
             <div class="flex items-center justify-between">
-              <div :class="ui.fieldLabel">cases</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <button
                 type="button"
                 :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="fill.addEnumCase"
               >
-                新增
+                {{ ruleCommonMessages.add }}
               </button>
             </div>
 
@@ -409,7 +413,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 <input
                   :class="ui.inputCompactInline"
                   type="text"
-                  placeholder="when（如 1 / true / running）"
+                  :placeholder="colorRulesMessages.fillWhenPlaceholder"
                   :disabled="!enabled"
                   :value="item.when"
                   @focus="fill.onFocus(`enum:${index}:when`)"
@@ -432,26 +436,26 @@ const showStroke = computed(() => props.renderType !== "text");
                   :disabled="!enabled"
                   @click="fill.removeEnumCase(index)"
                 >
-                  删
+                  {{ ruleCommonMessages.removeShort }}
                 </button>
               </div>
 
               <div v-if="fill.draft.enumCases.length === 0" :class="ui.helperText">
-                暂无 cases
+                {{ ruleCommonMessages.emptyCases }}
               </div>
             </div>
           </div>
 
           <div v-else>
             <div class="flex items-center justify-between">
-              <div :class="ui.fieldLabel">cases</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <button
                 type="button"
                 :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="fill.addThresholdCase"
               >
-                新增
+                {{ ruleCommonMessages.add }}
               </button>
             </div>
 
@@ -464,7 +468,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 <input
                   :class="ui.inputCompactInline"
                   type="number"
-                  placeholder="min"
+                  :placeholder="ruleCommonMessages.minPlaceholder"
                   :disabled="!enabled"
                   :value="item.min"
                   @focus="fill.onFocus(`thr:${index}:min`)"
@@ -475,7 +479,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 <input
                   :class="ui.inputCompactInline"
                   type="number"
-                  placeholder="max"
+                  :placeholder="ruleCommonMessages.maxPlaceholder"
                   :disabled="!enabled"
                   :value="item.max"
                   @focus="fill.onFocus(`thr:${index}:max`)"
@@ -498,12 +502,12 @@ const showStroke = computed(() => props.renderType !== "text");
                   :disabled="!enabled"
                   @click="fill.removeThresholdCase(index)"
                 >
-                  删
+                  {{ ruleCommonMessages.removeShort }}
                 </button>
               </div>
 
               <div v-if="fill.draft.thresholdCases.length === 0" :class="ui.helperText">
-                暂无 cases
+                {{ ruleCommonMessages.emptyCases }}
               </div>
             </div>
           </div>
@@ -512,7 +516,7 @@ const showStroke = computed(() => props.renderType !== "text");
 
       <div v-if="showStroke" :class="ui.card">
         <div :class="ui.rowCard">
-          <div :class="ui.fieldLabel">描边（stroke）</div>
+          <div :class="ui.fieldLabel">{{ colorRulesMessages.stroke }}</div>
           <input
             type="checkbox"
             :disabled="!enabled"
@@ -523,11 +527,14 @@ const showStroke = computed(() => props.renderType !== "text");
 
         <div v-if="stroke.ruleRef.value" class="mt-2 space-y-2">
           <label class="block">
-            <div :class="ui.fieldLabel">propertyId</div>
+            <div :class="ui.fieldLabel">{{ ruleCommonMessages.propertyId }}</div>
             <input
-              :class="[ui.input, stroke.draft.propertyId.trim().length === 0 ? ui.warningBorder : '']"
+              :class="[
+                ui.input,
+                stroke.draft.propertyId.trim().length === 0 ? ui.warningBorder : '',
+              ]"
               type="text"
-              placeholder="如 alarm_level"
+              :placeholder="colorRulesMessages.propertyIdPlaceholder"
               :disabled="!enabled"
               :value="stroke.draft.propertyId"
               @focus="stroke.onFocus('propertyId')"
@@ -540,27 +547,27 @@ const showStroke = computed(() => props.renderType !== "text");
               class="mt-1"
               :class="ui.warningText"
             >
-              propertyId 为空则不会命中 bindingValues
+              {{ ruleCommonMessages.propertyIdEmptyWarning }}
             </div>
           </label>
 
           <label class="block">
-            <div :class="ui.fieldLabel">mode</div>
+            <div :class="ui.fieldLabel">{{ ruleCommonMessages.mode }}</div>
             <select
               :class="ui.selectCompact"
               :disabled="!enabled"
               :value="stroke.draft.mode"
               @change="stroke.setMode"
             >
-              <option value="boolean">boolean</option>
-              <option value="enum">enum</option>
-              <option value="threshold">threshold</option>
+              <option value="boolean">{{ ruleCommonMessages.modeBoolean }}</option>
+              <option value="enum">{{ ruleCommonMessages.modeEnum }}</option>
+              <option value="threshold">{{ ruleCommonMessages.modeThreshold }}</option>
             </select>
           </label>
 
           <div v-if="stroke.draft.mode === 'boolean'" class="grid grid-cols-2 gap-2">
             <label class="block">
-              <div :class="ui.fieldLabel">true</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.trueLabel }}</div>
               <input
                 :class="ui.inputCompact"
                 type="color"
@@ -572,7 +579,7 @@ const showStroke = computed(() => props.renderType !== "text");
               />
             </label>
             <label class="block">
-              <div :class="ui.fieldLabel">false</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.falseLabel }}</div>
               <input
                 :class="ui.inputCompact"
                 type="color"
@@ -587,14 +594,14 @@ const showStroke = computed(() => props.renderType !== "text");
 
           <div v-else-if="stroke.draft.mode === 'enum'">
             <div class="flex items-center justify-between">
-              <div :class="ui.fieldLabel">cases</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <button
                 type="button"
                 :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="stroke.addEnumCase"
               >
-                新增
+                {{ ruleCommonMessages.add }}
               </button>
             </div>
 
@@ -607,7 +614,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 <input
                   :class="ui.inputCompactInline"
                   type="text"
-                  placeholder="when（如 2 / false / warning）"
+                  :placeholder="colorRulesMessages.strokeWhenPlaceholder"
                   :disabled="!enabled"
                   :value="item.when"
                   @focus="stroke.onFocus(`enum:${index}:when`)"
@@ -630,26 +637,26 @@ const showStroke = computed(() => props.renderType !== "text");
                   :disabled="!enabled"
                   @click="stroke.removeEnumCase(index)"
                 >
-                  删
+                  {{ ruleCommonMessages.removeShort }}
                 </button>
               </div>
 
               <div v-if="stroke.draft.enumCases.length === 0" :class="ui.helperText">
-                暂无 cases
+                {{ ruleCommonMessages.emptyCases }}
               </div>
             </div>
           </div>
 
           <div v-else>
             <div class="flex items-center justify-between">
-              <div :class="ui.fieldLabel">cases</div>
+              <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <button
                 type="button"
                 :class="ui.buttonPrimary"
                 :disabled="!enabled"
                 @click="stroke.addThresholdCase"
               >
-                新增
+                {{ ruleCommonMessages.add }}
               </button>
             </div>
 
@@ -662,7 +669,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 <input
                   :class="ui.inputCompactInline"
                   type="number"
-                  placeholder="min"
+                  :placeholder="ruleCommonMessages.minPlaceholder"
                   :disabled="!enabled"
                   :value="item.min"
                   @focus="stroke.onFocus(`thr:${index}:min`)"
@@ -673,7 +680,7 @@ const showStroke = computed(() => props.renderType !== "text");
                 <input
                   :class="ui.inputCompactInline"
                   type="number"
-                  placeholder="max"
+                  :placeholder="ruleCommonMessages.maxPlaceholder"
                   :disabled="!enabled"
                   :value="item.max"
                   @focus="stroke.onFocus(`thr:${index}:max`)"
@@ -696,15 +703,12 @@ const showStroke = computed(() => props.renderType !== "text");
                   :disabled="!enabled"
                   @click="stroke.removeThresholdCase(index)"
                 >
-                  删
+                  {{ ruleCommonMessages.removeShort }}
                 </button>
               </div>
 
-              <div
-                v-if="stroke.draft.thresholdCases.length === 0"
-                :class="ui.helperText"
-              >
-                暂无 cases
+              <div v-if="stroke.draft.thresholdCases.length === 0" :class="ui.helperText">
+                {{ ruleCommonMessages.emptyCases }}
               </div>
             </div>
           </div>
