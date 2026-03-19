@@ -50,10 +50,10 @@ export function createTextEditOverlay(params: {
 
   function applyTextareaTheme(edit: ActiveTextEdit): void {
     const theme = params.getUiTheme();
-    const textFill = edit.textNode.fill();
     edit.textarea.style.border = `1px solid ${theme.accent}`;
     edit.textarea.style.background = theme.overlaySurface;
-    edit.textarea.style.color = typeof textFill === "string" ? textFill : params.defaultTextFill;
+    edit.textarea.style.color = theme.overlayText;
+    edit.textarea.style.caretColor = theme.accent;
   }
 
   function refreshTheme(): void {
