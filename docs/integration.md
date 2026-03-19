@@ -124,10 +124,11 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 当前阶段口径：
 
 - `EditorShell` 会解析 `theme`
-- `system` 在浏览器环境下按 `prefers-color-scheme` 静态解析为 `light | dark`
+- `theme="system"` 时，在浏览器环境下会读取并监听 `prefers-color-scheme`
+- 编辑器挂载后，系统亮暗切换会驱动 editor chrome 与 canvas 交互辅助 UI 跟随更新
 - 非浏览器环境或无法解析时回退 `light`
 - 解析结果会作为 UI runtime context 的一部分下发
-- 本阶段只建立 runtime contract；壳层样式与 canvas 交互辅助 UI 的主题消费在后续 V5 里程碑逐步接入
+- `theme` 仍属于宿主 runtime-only 输入；不进 store，不进 `EditorDocument`
 
 ### 4.7 `locale`
 

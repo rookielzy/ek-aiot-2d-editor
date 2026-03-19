@@ -37,7 +37,7 @@ flowchart LR
   Runtime --> Shell
   RuntimeUi --> Shell
   Shell -->|storeId -> createEditorStore| Store
-  Shell -->|resolved theme / locale / messages| UiRuntime
+  Shell -->|resolved theme / themeTokens / locale / messages / cssVars| UiRuntime
   UiRuntime --> UI
   UiRuntime --> Host
   Shell -->|resolved materials -> store.materials| Store
@@ -84,6 +84,7 @@ flowchart LR
 - 将 readonly 语义向 `Toolbar / MaterialPanel / RightSidebar / CanvasHost` 传递
 - 将 `bindingValues` 作为 runtime-only 输入透传到 `CanvasHost`
 - 将 `theme / locale / messages` 解析后通过 UI runtime context 下发
+- `theme="system"` 时，在浏览器环境下监听 `prefers-color-scheme`，动态解析为 `light | dark`
 - 将 `materials + materialMergeStrategy` 解析后同步到 `store.materials` 工作副本
 - 保持默认 `<EditorShell />` 行为与旧版本一致（`edit + full + hotkeys=true`）
 
@@ -110,12 +111,15 @@ flowchart LR
   - `resolvedTheme`
   - `locale`
   - `messages`
+  - `themeTokens`
+  - `cssVars`
 - 用途：
-  - 为后续 theme / i18n 组件消费提供统一入口
+  - 为 app chrome、CanvasHost 与 stage helper UI 提供统一 theme / i18n 入口
   - 避免把 `theme / locale / messages` 下沉进 store
 - 当前阶段：
-  - 已建立 runtime contract
-  - 壳层组件与 stage 的全量消费替换仍在后续里程碑进行
+  - 已建立 runtime contract，并由 `EditorShell` 在运行时下发
+  - `CanvasHost` 会消费 `themeTokens.canvas` 与默认文本 fallback
+  - 更大范围的 panel theme 化与全量文案替换仍在后续里程碑进行
 
 ### scoped store 解析
 
