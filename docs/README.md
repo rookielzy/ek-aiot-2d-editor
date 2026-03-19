@@ -64,4 +64,4 @@ pnpm typecheck
 
 ## 需求来源
 
-- 当前 PRD：`../prd/PRDV4.0.md`
+- 当前 PRD：`../prd/PRDV5.0.md`

@@ -8,7 +8,7 @@ import {
 export const ZH_CN_MESSAGES: EditorMessages = {
   shell: {
     brand: "2D Editor",
-    nodesCount: "Nodes",
+    nodesCount: "图元",
   },
   toolbar: {
     select: "选择",

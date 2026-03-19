@@ -157,7 +157,10 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 
 - `EditorShell` 会按 `locale` 解析内置消息包
 - 解析结果会作为 UI runtime context 的一部分下发
-- 本阶段先冻结 runtime contract；现有 UI 组件的文案消费会在后续 V5 里程碑逐步替换
+- 当前已接上的消费点包括：
+  - toolbar / material panel / sidebar 主文案
+  - canvas 文本 fallback
+- 更大范围的 panel 文案与默认命名国际化仍在后续 V5 里程碑
 
 ### 4.8 `messages`
 
@@ -170,7 +173,10 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 
 - `EditorShell` 会将内置消息包与 `messages` 做 deep partial merge
 - merge 后的结果会作为 UI runtime context 的一部分下发
-- 本阶段先建立 message schema 与 resolve 能力；并不要求所有现有组件已经完成消费切换
+- 当前消费面仍以最小链路为准：
+  - toolbar / material panel / sidebar 主文案
+  - canvas 文本 fallback
+- 更大范围的 panel 文案与默认命名国际化仍在后续 V5 里程碑
 
 ### 4.9 `materials`
 
