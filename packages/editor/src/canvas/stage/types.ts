@@ -20,6 +20,13 @@ export interface StageUiTheme {
 export interface StageUiMessages {
   textSingleFallback: string;
   textMultiFallback: string;
+  exportPng: {
+    blobFailed: string;
+    invalidCanvasSize: string;
+    canvasTooLarge: string;
+    corsRequired: string;
+    unknownDetail: string;
+  };
 }
 
 export interface Rect {

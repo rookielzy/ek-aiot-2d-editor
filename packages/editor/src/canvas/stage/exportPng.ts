@@ -1,6 +1,6 @@
 import Konva from "konva";
 
-import type { NodeRenderRef, StageSize } from "./types";
+import type { NodeRenderRef, StageSize, StageUiMessages } from "./types";
 import type { TextEditOverlayHandle } from "./textEditOverlay";
 
 export interface PngExporterHandle {
@@ -17,11 +17,11 @@ function clampExportPixelRatio(value: number): number {
   return 3;
 }
 
-function toPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+function toPngBlob(canvas: HTMLCanvasElement, failedMessage: string): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
-      else reject(new Error("无法生成图片（可能跨域资源导致画布被污染）"));
+      else reject(new Error(failedMessage));
     }, "image/png");
   });
 }
@@ -42,29 +42,31 @@ export function createPngExporter(params: {
   getSelectedNodeIds: () => string[];
   applySelection: (ids: string[]) => void;
   applyTransformerForSelection: () => void;
+  getUiMessages: () => StageUiMessages;
   textEditOverlay: TextEditOverlayHandle;
   onNodeTextPatch?: (payload: { id: string; text: string }) => void;
 }): PngExporterHandle {
   async function exportPng(options: { pixelRatio: number }): Promise<Blob> {
     const pixelRatio = clampExportPixelRatio(options.pixelRatio);
+    const messages = params.getUiMessages().exportPng;
 
     const worldSize = params.getWorldSize();
     const exportWidth = Math.trunc(worldSize.width);
     const exportHeight = Math.trunc(worldSize.height);
 
     if (!Number.isFinite(exportWidth) || !Number.isFinite(exportHeight)) {
-      throw new Error("画布尺寸非法");
+      throw new Error(messages.invalidCanvasSize);
     }
 
     if (exportWidth <= 0 || exportHeight <= 0) {
-      throw new Error("画布尺寸非法");
+      throw new Error(messages.invalidCanvasSize);
     }
 
     if (
       exportWidth * pixelRatio > MAX_EXPORT_CANVAS_SIZE ||
       exportHeight * pixelRatio > MAX_EXPORT_CANVAS_SIZE
     ) {
-      throw new Error("画布过大或倍率过高");
+      throw new Error(messages.canvasTooLarge);
     }
 
     const prevAutoDrawEnabled = Konva.autoDrawEnabled;
@@ -111,22 +113,22 @@ export function createPngExporter(params: {
         pixelRatio,
       });
 
-      return await toPngBlob(canvas);
+      return await toPngBlob(canvas, messages.blobFailed);
     } catch (error) {
       if (error instanceof DOMException && error.name === "SecurityError") {
-        throw new Error("图片包含跨域资源，需配置 CORS");
+        throw new Error(messages.corsRequired);
       }
 
       if (error instanceof Error) {
         const message = error.message.toLowerCase();
         if (message.includes("tainted") || message.includes("security")) {
-          throw new Error("图片包含跨域资源，需配置 CORS");
+          throw new Error(messages.corsRequired);
         }
 
         throw error;
       }
 
-      throw new Error("导出失败");
+      throw new Error(messages.unknownDetail);
     } finally {
       Konva.autoDrawEnabled = prevAutoDrawEnabled;
 

@@ -257,6 +257,11 @@ export interface EditorMessages {
     exportJsonSuccess: string;
     exportPngSuccess: string;
     exportPngFailedFallback: string;
+    exportPngBlobFailed: string;
+    exportPngInvalidCanvasSize: string;
+    exportPngCanvasTooLarge: string;
+    exportPngCorsRequired: string;
+    exportPngUnknownDetail: string;
     readFileFailedFallback: string;
     canvasNotReady: string;
   };

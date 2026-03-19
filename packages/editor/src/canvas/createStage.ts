@@ -130,6 +130,13 @@ const DEFAULT_STAGE_UI_THEME: StageUiTheme = {
 const DEFAULT_STAGE_UI_MESSAGES: StageUiMessages = {
   textSingleFallback: "单行文本",
   textMultiFallback: "多行文本\n双击编辑",
+  exportPng: {
+    blobFailed: "无法生成图片（可能跨域资源导致画布被污染）",
+    invalidCanvasSize: "画布尺寸非法",
+    canvasTooLarge: "画布过大或倍率过高",
+    corsRequired: "图片包含跨域资源，需配置 CORS",
+    unknownDetail: "发生未知导出错误",
+  },
 };
 
 let stageSeq = 0;
@@ -1315,6 +1322,13 @@ export function createStage(
     stageUiMessages = {
       textSingleFallback: nextMessages.textSingleFallback,
       textMultiFallback: nextMessages.textMultiFallback,
+      exportPng: {
+        blobFailed: nextMessages.exportPng.blobFailed,
+        invalidCanvasSize: nextMessages.exportPng.invalidCanvasSize,
+        canvasTooLarge: nextMessages.exportPng.canvasTooLarge,
+        corsRequired: nextMessages.exportPng.corsRequired,
+        unknownDetail: nextMessages.exportPng.unknownDetail,
+      },
     };
     refreshTextNodeFallbacks();
   }
@@ -3319,6 +3333,7 @@ export function createStage(
     getSelectedNodeIds: () => selectedNodeIds,
     applySelection,
     applyTransformerForSelection,
+    getUiMessages: () => stageUiMessages,
     textEditOverlay,
     onNodeTextPatch: options.onNodeTextPatch,
   });

@@ -28,6 +28,13 @@ const stageUiTheme = computed(() => uiRuntime.themeTokens.canvas);
 const stageUiMessages = computed(() => ({
   textSingleFallback: uiRuntime.messages.defaults.textSingleFallback,
   textMultiFallback: uiRuntime.messages.defaults.textMultiFallback,
+  exportPng: {
+    blobFailed: uiRuntime.messages.feedback.exportPngBlobFailed,
+    invalidCanvasSize: uiRuntime.messages.feedback.exportPngInvalidCanvasSize,
+    canvasTooLarge: uiRuntime.messages.feedback.exportPngCanvasTooLarge,
+    corsRequired: uiRuntime.messages.feedback.exportPngCorsRequired,
+    unknownDetail: uiRuntime.messages.feedback.exportPngUnknownDetail,
+  },
 }));
 
 const containerRef = ref<HTMLDivElement | null>(null);

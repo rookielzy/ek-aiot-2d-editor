@@ -15,6 +15,11 @@
 - 确保图片资源同源，或为图片服务器配置 CORS（例如返回 `Access-Control-Allow-Origin`）
 - 若你无法控制图片源：只能替换为可 CORS 的资源或走同源代理
 
+补充：
+
+- 导出失败提示的展示语言会跟随 `locale / messages`
+- 但根因仍然是跨域资源 / tainted canvas / CORS 配置问题
+
 代码落点：
 
 - 图片加载：`packages/editor/src/canvas/stage/imageCache.ts`（`crossOrigin="anonymous"`）

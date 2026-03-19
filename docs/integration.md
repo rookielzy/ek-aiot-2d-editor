@@ -163,6 +163,8 @@ import { EditorShell } from "@ek-aiot/2d-editor";
   - sidebar 标题与空态
   - canvas settings / multi selection / node panels / rule panels
   - canvas 文本 fallback
+  - import overwrite confirm / success / error wrapper
+  - export PNG success / error wrapper / failure detail
 - 默认命名与内置物料名国际化仍在后续 V5 里程碑
 
 ### 4.8 `messages`
@@ -181,6 +183,8 @@ import { EditorShell } from "@ek-aiot/2d-editor";
   - material panel / sidebar
   - canvas settings / multi selection / node panels / pipe style / rule panels
   - canvas 文本 fallback
+  - import/export feedback
+- import codec 校验错误仍保持原始 message 透传；UI 层只加本地化前缀 / wrapper
 - 默认命名与内置物料名国际化仍在后续 V5 里程碑
 
 ### 4.9 `materials`

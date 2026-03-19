@@ -122,7 +122,7 @@ async function onExportPng(): Promise<void> {
     setIoMessage({ kind: "success", text: feedbackMessages.value.exportPngSuccess });
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : feedbackMessages.value.exportPngFailedFallback;
+      error instanceof Error ? error.message : feedbackMessages.value.exportPngUnknownDetail;
     setIoMessage({
       kind: "error",
       text: truncateMessage(`${feedbackMessages.value.exportPngFailedFallback}: ${message}`),
