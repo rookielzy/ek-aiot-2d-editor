@@ -646,7 +646,7 @@ export function createStage(
     }
   }
 
-  function applyUiTheme(): void {
+  function applyThemeToStageHelpers(): void {
     worldBoundsRect.stroke(stageUiTheme.worldBoundsStroke);
     pipeDraftLine.stroke(stageUiTheme.accent);
     selectionRect.stroke(stageUiTheme.accent);
@@ -656,7 +656,10 @@ export function createStage(
     transformer.borderStroke(stageUiTheme.accent);
     transformer.anchorFill(stageUiTheme.overlaySurface);
     transformer.anchorStroke(stageUiTheme.accent);
+    applyPipeVertexHandleTheme();
+  }
 
+  function applyThemeToNodeHelperArtifacts(): void {
     for (const render of nodeIdToRender.values()) {
       render.selectionOutline.stroke(stageUiTheme.accent);
 
@@ -679,8 +682,11 @@ export function createStage(
         statusStrokeRect.stroke(stageUiTheme.overlayText);
       }
     }
+  }
 
-    applyPipeVertexHandleTheme();
+  function applyUiTheme(): void {
+    applyThemeToStageHelpers();
+    applyThemeToNodeHelperArtifacts();
     textEditOverlay.refreshTheme();
     worldLayer.batchDraw();
     uiLayer.batchDraw();

@@ -130,6 +130,23 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - 解析结果会作为 UI runtime context 的一部分下发
 - `theme` 仍属于宿主 runtime-only 输入；不进 store，不进 `EditorDocument`
 
+影响范围：
+
+- editor chrome
+- canvas 交互辅助 UI（如 selection / guide / transformer / textarea overlay / placeholder）
+
+不会自动覆盖：
+
+- `canvas.backgroundColor`
+- `node.visual.fill/stroke`
+- `pipe` 静态样式
+- `runtimeStyle.visualRules` 命中的业务色
+
+说明：
+
+- 主题切换后，图纸内容仍以当前 `EditorDocument` 与运行态业务规则为准
+- 若你希望图纸背景或节点静态颜色跟随宿主主题变化，需要由宿主显式改文档数据，而不是依赖 `theme` 自动映射
+
 ### 4.7 `locale`
 
 - 类型：`"zh-CN" | "en-US"`

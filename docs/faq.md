@@ -30,7 +30,23 @@
 
 - 让你的 Tailwind 扫描编辑器组件并生成样式（见 `docs/integration.md`）
 
-## 3) 导入 JSON 失败：Unsupported schemaVersion / Missing field / Out of range
+## 3) 切换 dark theme 后，图纸背景 / 节点颜色为什么没有一起变暗
+
+原因：
+
+- `theme` 只影响 editor chrome 与 canvas 交互辅助 UI
+- 图纸内容仍以 `EditorDocument` 和运行态业务规则为准
+
+说明：
+
+- 不会因为切换 `light / dark / system` 自动覆盖：
+  - `canvas.backgroundColor`
+  - `node.visual.fill/stroke`
+  - `pipe` 静态样式
+  - `runtimeStyle.visualRules` 命中的业务色
+- 若你希望图纸内容跟随宿主主题变化，需要由宿主显式修改文档数据
+
+## 4) 导入 JSON 失败：Unsupported schemaVersion / Missing field / Out of range
 
 原因：
 
@@ -43,7 +59,7 @@
 
 代码落点：`packages/editor/src/utils/editorDocumentCodec.ts`
 
-## 4) `Ignored build scripts: esbuild`
+## 5) `Ignored build scripts: esbuild`
 
 原因：
 
@@ -55,7 +71,7 @@
 pnpm approve-builds
 ```
 
-## 5) 编辑文本时被打断
+## 6) 编辑文本时被打断
 
 当前语义：
 
@@ -68,7 +84,7 @@ pnpm approve-builds
 - `packages/editor/src/canvas/createStage.ts`（增量 reconcile + 必要时 `textEditOverlay.finish(...)`）
 - `packages/editor/src/canvas/stage/exportPng.ts`（导出时 finish + 延迟回灌 patch）
 
-## 6) `display` 下节点变透明 / 被隐藏（或静态隐藏但又显示出来）
+## 7) `display` 下节点变透明 / 被隐藏（或静态隐藏但又显示出来）
 
 原因：
 
@@ -80,7 +96,7 @@ pnpm approve-builds
 - `edit/preview` 不会应用运行态规则，会回退到静态 `visual.opacity/visible`
 - 弱化规则为 override 语义：命中即可覆盖静态值；因此也可能在 display 显示“静态隐藏”的节点
 
-## 7) `display` 下节点闪烁（blink）
+## 8) `display` 下节点闪烁（blink）
 
 原因：
 
