@@ -203,6 +203,7 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 
 - `store.materials` 仍不属于导出 JSON 内容
 - builtin material 的显示名与基于内置物料创建的默认节点名称，会跟随当前 shell 的解析结果
+- 当前实例的 resolved materials 发生变化时，左侧物料面板、新拖拽入画节点、右侧 renderType 判断，以及 Canvas 上已存在节点的 material-dependent 渲染都会刷新到最新定义
 - 同一 `storeId` 下，多个 `EditorShell` 会共享同一个 `store.materials` 工作副本
 - 若要切换整套 materials，或同一应用里需要不同 locale 的 builtin material labels，建议 remount `EditorShell` 或改用新的 `storeId`
 

@@ -88,6 +88,7 @@ export interface StageHandle {
   setBindingValues: (bindingValues: BindingValues) => void;
   setUiTheme: (theme: StageUiTheme) => void;
   setUiMessages: (messages: StageUiMessages) => void;
+  refreshMaterialDependentNodes: () => void;
   clientToWorldPoint: (client: { x: number; y: number }) => { x: number; y: number } | null;
   zoomBy: (multiplier: number) => void;
   resetView: () => void;
@@ -428,6 +429,7 @@ export function createStage(
   const pipeVertexHandlePointIndices: number[] = [];
   let pipeVertexDrag: PipeVertexDragState | null = null;
 
+  let nodesState: NodeInstance[] = [];
   const nodeIdToRender = new Map<string, NodeRenderRef>();
   const nodeIdToNode = new Map<string, NodeInstance>();
 
@@ -1555,21 +1557,30 @@ export function createStage(
     }
   }
 
-  function setNodes(nodes: NodeInstance[]): void {
+  function prepareNodeTreeRefresh(): void {
     hideSnapGuides();
     if (pipeVertexDrag) pipeVertexDrag = null;
     if (tool === EditorTool.DRAW_PIPE) pipeDraftReferenceDirty = true;
+  }
+
+  function finishNodeTreeRefresh(): void {
+    reconcileActiveTextEdit();
+    applySelection(selectedNodeIds);
+    applyTransformerForSelection();
+    syncPipeVertexHandles();
+    refreshBindingTexts();
+    syncPipeFlowState();
+    syncRuntimeNodeStyles();
+    worldLayer.batchDraw();
+  }
+
+  function setNodes(nodes: NodeInstance[]): void {
+    nodesState = [...nodes];
+    prepareNodeTreeRefresh();
 
     if (nodeIdToRender.size === 0 && nodeIdToNode.size === 0) {
       rebuildAllNodes(nodes);
-      applySelection(selectedNodeIds);
-      applyTransformerForSelection();
-      syncPipeVertexHandles();
-      reconcileActiveTextEdit();
-      refreshBindingTexts();
-      syncPipeFlowState();
-      syncRuntimeNodeStyles();
-      worldLayer.batchDraw();
+      finishNodeTreeRefresh();
       return;
     }
 
@@ -1581,14 +1592,15 @@ export function createStage(
     reconcileCreatedNodes(prevNodeById, nextOrderedItems);
     reconcileUpdatedNodes(prevNodeById, nextOrderedItems);
     reconcileNodeOrder(nextOrderedItems);
-    reconcileActiveTextEdit();
-    applySelection(selectedNodeIds);
-    applyTransformerForSelection();
-    syncPipeVertexHandles();
-    refreshBindingTexts();
-    syncPipeFlowState();
-    syncRuntimeNodeStyles();
-    worldLayer.batchDraw();
+    finishNodeTreeRefresh();
+  }
+
+  function refreshMaterialDependentNodes(): void {
+    if (stageDestroyed) return;
+
+    prepareNodeTreeRefresh();
+    rebuildAllNodes(nodesState);
+    finishNodeTreeRefresh();
   }
 
   attachTransformerHandlers({
@@ -3371,6 +3383,7 @@ export function createStage(
     setBindingValues,
     setUiTheme,
     setUiMessages,
+    refreshMaterialDependentNodes,
     clientToWorldPoint,
     zoomBy,
     resetView,

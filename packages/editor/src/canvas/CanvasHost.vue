@@ -21,7 +21,7 @@ const emit = defineEmits<{
 
 const store = useEditorScopedStore();
 const uiRuntime = useEditorUiRuntime();
-const { canvas, nodes, selectedNodeIds, snapping, activeTool } = storeToRefs(store);
+const { canvas, nodes, selectedNodeIds, snapping, activeTool, materials } = storeToRefs(store);
 
 const editable = computed(() => props.mode === EditorMode.EDIT);
 const stageUiTheme = computed(() => uiRuntime.themeTokens.canvas);
@@ -48,6 +48,7 @@ let stopToolWatch: WatchStopHandle | null = null;
 let stopBindingValuesWatch: WatchStopHandle | null = null;
 let stopUiThemeWatch: WatchStopHandle | null = null;
 let stopUiMessagesWatch: WatchStopHandle | null = null;
+let stopMaterialsWatch: WatchStopHandle | null = null;
 
 let resizeObserver: ResizeObserver | null = null;
 let resizeRaf = 0;
@@ -241,6 +242,14 @@ onMounted(() => {
     },
     { deep: true },
   );
+
+  stopMaterialsWatch = watch(
+    materials,
+    () => {
+      stageHandle?.refreshMaterialDependentNodes();
+    },
+    { deep: true, immediate: false },
+  );
 });
 
 onBeforeUnmount(() => {
@@ -260,6 +269,8 @@ onBeforeUnmount(() => {
   stopUiThemeWatch = null;
   stopUiMessagesWatch?.();
   stopUiMessagesWatch = null;
+  stopMaterialsWatch?.();
+  stopMaterialsWatch = null;
   disableResizeObserver();
   stageHandle?.destroy();
   stageHandle = null;
