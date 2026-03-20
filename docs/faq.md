@@ -113,3 +113,22 @@ pnpm approve-builds
 - blink 通过 opacity 闪烁：`finalOpacity = baseOpacity * (phaseOn ? 1 : dimFactor)`（固定周期 800ms）
 - PNG 导出是“当前帧”：可能导出到明/暗相位（正常）
 - PNG 导出不包含 selection/guide/transformer/vertex handles（预期行为）
+
+## 9) `replace` 下为什么节点变成“物料缺失”告警占位
+
+原因：
+
+- 宿主传了 `materialMergeStrategy="replace"`
+- 当前 runtime `materials` 没有覆盖文档里该节点的 `type`
+- 该节点又不属于编辑器内建 renderer 可直接处理的基础类型
+
+说明：
+
+- `replace` 是严格语义：不会偷偷回退到内置物料
+- 基础类型（如 `rect / circle / polygon / text_single / text_multi / pipe_path`）因为有 intrinsic fallback，可能继续显示
+- 依赖 material 解析的自定义 `image/svg` 类型，在缺失定义时会显示 warning placeholder，并在右侧属性区提示缺失 material
+
+解决：
+
+- 在宿主 `materials` 中补齐该 `type`
+- 或切回 `materialMergeStrategy="append"`

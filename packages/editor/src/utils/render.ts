@@ -11,6 +11,10 @@ export function fallbackRenderTypeForNodeType(type: string): MaterialRenderType 
   return null;
 }
 
+export function requiresMaterialDefinition(type: string): boolean {
+  return fallbackRenderTypeForNodeType(type) === null;
+}
+
 export function shouldKeepRatioForRenderType(renderType: MaterialRenderType | null): boolean {
   return (
     renderType === "circle" ||

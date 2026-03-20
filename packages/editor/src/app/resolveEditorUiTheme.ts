@@ -41,6 +41,7 @@ const LIGHT_THEME_TOKENS: EditorUiThemeTokens = {
     overlaySurface: "#ffffff",
     overlayText: "#0f172a",
     placeholderFill: "#f1f5f9",
+    warning: "#d97706",
     worldBoundsStroke: "#94a3b8",
   },
 };
@@ -66,6 +67,7 @@ const DARK_THEME_TOKENS: EditorUiThemeTokens = {
     overlaySurface: "#0f172a",
     overlayText: "#e2e8f0",
     placeholderFill: "#1e293b",
+    warning: "#fbbf24",
     worldBoundsStroke: "#64748b",
   },
 };
@@ -78,6 +80,7 @@ function cloneCanvasTheme(theme: StageUiTheme): StageUiTheme {
     overlaySurface: theme.overlaySurface,
     overlayText: theme.overlayText,
     placeholderFill: theme.placeholderFill,
+    warning: theme.warning,
     worldBoundsStroke: theme.worldBoundsStroke,
   };
 }

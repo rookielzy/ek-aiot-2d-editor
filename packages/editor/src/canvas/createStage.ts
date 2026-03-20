@@ -125,12 +125,17 @@ const DEFAULT_STAGE_UI_THEME: StageUiTheme = {
   overlaySurface: "#ffffff",
   overlayText: "#0f172a",
   placeholderFill: "#f1f5f9",
+  warning: "#d97706",
   worldBoundsStroke: "#94a3b8",
 };
 
 const DEFAULT_STAGE_UI_MESSAGES: StageUiMessages = {
   textSingleFallback: "单行文本",
   textMultiFallback: "多行文本\n双击编辑",
+  materialWarning: {
+    title: "物料缺失",
+    typePrefix: "type",
+  },
   exportPng: {
     blobFailed: "无法生成图片（可能跨域资源导致画布被污染）",
     invalidCanvasSize: "画布尺寸非法",
@@ -648,6 +653,25 @@ export function createStage(
     if (changed) worldLayer.batchDraw();
   }
 
+  function refreshMissingMaterialWarnings(): void {
+    let changed = false;
+
+    for (const [nodeId, render] of nodeIdToRender) {
+      const warningText = render.materialWarningText;
+      if (!(warningText instanceof Konva.Text)) continue;
+
+      const node = nodeIdToNode.get(nodeId);
+      if (!node) continue;
+
+      warningText.text(
+        `${stageUiMessages.materialWarning.title}\n${stageUiMessages.materialWarning.typePrefix}: ${node.type}`,
+      );
+      changed = true;
+    }
+
+    if (changed) worldLayer.batchDraw();
+  }
+
   function applyPipeVertexHandleTheme(): void {
     for (const handle of pipeVertexHandles) {
       handle.fill(stageUiTheme.overlaySurface);
@@ -679,6 +703,17 @@ export function createStage(
         placeholder.fill() !== TRANSPARENT_FILL
       ) {
         placeholder.fill(stageUiTheme.placeholderFill);
+      }
+
+      const materialWarningFrame = render.materialWarningFrame;
+      if (materialWarningFrame instanceof Konva.Rect) {
+        materialWarningFrame.fill(stageUiTheme.placeholderFill);
+        materialWarningFrame.stroke(stageUiTheme.warning);
+      }
+
+      const materialWarningText = render.materialWarningText;
+      if (materialWarningText instanceof Konva.Text) {
+        materialWarningText.fill(stageUiTheme.warning);
       }
 
       const statusFillRect = render.statusFillRect;
@@ -842,6 +877,27 @@ export function createStage(
     return true;
   }
 
+  function updateMissingMaterialNodeRender(render: NodeRenderRef, node: NodeInstance): boolean {
+    const frame = render.materialWarningFrame;
+    const text = render.materialWarningText;
+    if (!(frame instanceof Konva.Rect)) return false;
+    if (!(text instanceof Konva.Text)) return false;
+
+    frame.width(node.visual.width);
+    frame.height(node.visual.height);
+    frame.fill(stageUiTheme.placeholderFill);
+    frame.stroke(stageUiTheme.warning);
+
+    text.width(Math.max(node.visual.width - 16, 1));
+    text.height(Math.max(node.visual.height - 16, 1));
+    text.fill(stageUiTheme.warning);
+    text.fontSize(Math.max(12, Math.min(node.visual.height * 0.18, 18)));
+    text.text(
+      `${stageUiMessages.materialWarning.title}\n${stageUiMessages.materialWarning.typePrefix}: ${node.type}`,
+    );
+    return true;
+  }
+
   function updatePipeNodeRender(render: NodeRenderRef, node: NodeInstance): boolean {
     if (!(render.primaryShape instanceof Konva.Arrow)) return false;
 
@@ -882,6 +938,7 @@ export function createStage(
 
   function updatePrimaryShape(render: NodeRenderRef, node: NodeInstance): boolean {
     const renderType = resolveRenderTypeForNodeType(node.type);
+    if (renderType === null) return updateMissingMaterialNodeRender(render, node);
     if (renderType === "rect") return updateRectNodeRender(render, node);
     if (renderType === "circle") return updateCircleNodeRender(render, node);
     if (renderType === "text") return updateTextNodeRender(render, node);
@@ -1315,6 +1372,7 @@ export function createStage(
       overlaySurface: nextTheme.overlaySurface,
       overlayText: nextTheme.overlayText,
       placeholderFill: nextTheme.placeholderFill,
+      warning: nextTheme.warning,
       worldBoundsStroke: nextTheme.worldBoundsStroke,
     };
     applyUiTheme();
@@ -1324,6 +1382,10 @@ export function createStage(
     stageUiMessages = {
       textSingleFallback: nextMessages.textSingleFallback,
       textMultiFallback: nextMessages.textMultiFallback,
+      materialWarning: {
+        title: nextMessages.materialWarning.title,
+        typePrefix: nextMessages.materialWarning.typePrefix,
+      },
       exportPng: {
         blobFailed: nextMessages.exportPng.blobFailed,
         invalidCanvasSize: nextMessages.exportPng.invalidCanvasSize,
@@ -1333,6 +1395,7 @@ export function createStage(
       },
     };
     refreshTextNodeFallbacks();
+    refreshMissingMaterialWarnings();
   }
 
   function startBlinkLoop(): void {

@@ -225,7 +225,9 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 宿主责任边界：
 
 - `replace` 下，宿主需要对当前文档会用到的 `type` 负责
-- 若文档中的某些 `type` 不在宿主物料集中，相关节点可能出现 renderType / src 解析退化
+- `replace` 不会把内置物料重新并回 runtime materials
+- 若某个节点 `type` 仍有编辑器内建 renderer（如 `rect / circle / polygon / text_single / text_multi / pipe_path`），即使 runtime materials 中缺少该记录，节点仍可能继续显示
+- 若某个节点 `type` 需要依赖 material 才能解析（典型如 custom `image/svg`），而当前 runtime materials 未覆盖该 `type`，Canvas 会显示 warning placeholder，右侧属性区也会提示缺失 material
 - 这属于 `replace` 的预期严格语义，不会自动回退到内置物料
 
 ## 5. 常见用法

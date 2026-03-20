@@ -3,26 +3,65 @@ import {
   EditorLayout,
   EditorMode,
   EditorShell,
+  MaterialCategory,
+  MaterialMergeStrategy,
   type BindingRuntimeValue,
   type BindingValues,
   type EditorLayoutType,
+  type MaterialItem,
+  type MaterialMergeStrategyType,
   type EditorModeType,
 } from "@ek-aiot/2d-editor";
 import { computed, ref } from "vue";
 
 type LayoutControlValue = "auto" | EditorLayoutType;
+type MaterialsPreset = "builtin-only" | "brand-complete" | "brand-missing";
 
 const mode = ref<EditorModeType>(EditorMode.EDIT);
 const hotkeys = ref(true);
 const layoutSelect = ref<LayoutControlValue>("auto");
 const bindingValuesEnabled = ref(true);
 const multiInstance = ref(false);
+const materialStrategy = ref<MaterialMergeStrategyType>(MaterialMergeStrategy.APPEND);
+const materialsPreset = ref<MaterialsPreset>("builtin-only");
 const tempInInput = ref("12.3");
 const tempOutInput = ref("7.1");
 const emptyBindingValues: BindingValues = {};
 const mainStoreId = "playground-main";
 const leftStoreId = "playground-a";
 const rightStoreId = "playground-b";
+
+function createSvgDataUri(svg: string): string {
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+const brandPumpSvg = createSvgDataUri(`
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120">
+    <rect width="160" height="120" rx="20" fill="#f8fafc"/>
+    <rect x="22" y="34" width="76" height="52" rx="14" fill="#0f172a"/>
+    <circle cx="60" cy="60" r="18" fill="#f97316"/>
+    <circle cx="60" cy="60" r="8" fill="#fff7ed"/>
+    <rect x="98" y="46" width="34" height="28" rx="10" fill="#f97316"/>
+    <rect x="128" y="52" width="20" height="16" rx="7" fill="#0f172a"/>
+    <path d="M12 60h20M148 60h-12" stroke="#0f172a" stroke-width="10" stroke-linecap="round"/>
+    <path d="M42 26c14-10 36-10 50 0" fill="none" stroke="#38bdf8" stroke-width="8" stroke-linecap="round"/>
+  </svg>
+`);
+
+const brandCompleteMaterials: MaterialItem[] = [
+  {
+    type: "brand_pump",
+    name: "Brand Pump",
+    category: MaterialCategory.HVAC,
+    thumbnail: brandPumpSvg,
+    defaultVisual: {
+      width: 160,
+      height: 120,
+      renderType: "svg",
+      src: brandPumpSvg,
+    },
+  },
+];
 
 function parseDemoBindingValue(rawValue: string): BindingRuntimeValue {
   const trimmed = rawValue.trim();
@@ -43,6 +82,11 @@ const bindingValues = computed<BindingValues>(() => {
     "DEMO_1:temp_in": parseDemoBindingValue(tempInInput.value),
     "DEMO_1:temp_out": parseDemoBindingValue(tempOutInput.value),
   };
+});
+
+const runtimeMaterials = computed<MaterialItem[]>(() => {
+  if (materialsPreset.value === "brand-complete") return brandCompleteMaterials;
+  return [];
 });
 
 const layout = computed<EditorLayoutType | null>(() => {
@@ -89,6 +133,22 @@ const behaviorHints = computed<string[]>(() => {
     hints.push(`single-instance=true；当前实例 store-id = \`${mainStoreId}\``);
   }
 
+  hints.push(
+    materialStrategy.value === MaterialMergeStrategy.REPLACE
+      ? "materials=replace；左侧物料与节点渲染仅使用宿主 runtime materials"
+      : "materials=append；内置物料保留，宿主 runtime materials 追加/覆盖",
+  );
+
+  if (materialsPreset.value === "builtin-only") {
+    hints.push("materialsPreset=builtin-only；runtime materials 为空");
+  } else if (materialsPreset.value === "brand-complete") {
+    hints.push("materialsPreset=brand-complete；提供 `brand_pump` 自定义 svg 物料");
+    hints.push("演示步骤：切到 replace，拖入 `Brand Pump`，再把 preset 改成 brand-missing");
+  } else {
+    hints.push("materialsPreset=brand-missing；runtime materials 为空，用于复现 missing material warning");
+    hints.push("若画布已有 `brand_pump` 节点，此时应出现 Canvas 告警占位与右侧 warning");
+  }
+
   return hints;
 });
 </script>
@@ -98,7 +158,7 @@ const behaviorHints = computed<string[]>(() => {
     <section class="border-b border-slate-200 bg-white px-3 py-3 sm:px-4">
       <div class="flex flex-col gap-3">
         <div class="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <label class="block text-xs font-medium text-slate-700">
               <div class="mb-1">mode</div>
               <select
@@ -120,6 +180,29 @@ const behaviorHints = computed<string[]>(() => {
                 <option value="auto">auto</option>
                 <option :value="EditorLayout.FULL">full</option>
                 <option :value="EditorLayout.CANVAS_ONLY">canvas-only</option>
+              </select>
+            </label>
+
+            <label class="block text-xs font-medium text-slate-700">
+              <div class="mb-1">materialMergeStrategy</div>
+              <select
+                v-model="materialStrategy"
+                class="min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              >
+                <option :value="MaterialMergeStrategy.APPEND">append</option>
+                <option :value="MaterialMergeStrategy.REPLACE">replace</option>
+              </select>
+            </label>
+
+            <label class="block text-xs font-medium text-slate-700">
+              <div class="mb-1">materialsPreset</div>
+              <select
+                v-model="materialsPreset"
+                class="min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              >
+                <option value="builtin-only">builtin-only</option>
+                <option value="brand-complete">brand-complete</option>
+                <option value="brand-missing">brand-missing</option>
               </select>
             </label>
 
@@ -179,6 +262,12 @@ const behaviorHints = computed<string[]>(() => {
           <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
             `multi-instance=true` 时渲染 `playground-a / playground-b`
           </div>
+          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+            `replace + brand-complete`：先拖入 `Brand Pump`
+          </div>
+          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+            `replace + brand-missing`：已有 `brand_pump` 节点应显示 missing material warning
+          </div>
         </div>
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -209,7 +298,23 @@ const behaviorHints = computed<string[]>(() => {
 
           <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
             <div class="font-medium text-slate-800">演示提示</div>
-            <div class="mt-1">先 `Add demo node`，再切 `display` 看实时值。</div>
+            <div class="mt-1">
+              运行态值演示：先 `Add demo node`，再切 `display` 看实时值。
+            </div>
+            <div class="mt-1">
+              replace 演示：先 `replace + brand-complete` 拖入 `Brand Pump`，再切
+              `brand-missing` 看告警占位。
+            </div>
+          </div>
+
+          <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
+            <div class="font-medium text-slate-800">runtime materials</div>
+            <div class="mt-1">strategy: {{ materialStrategy }}</div>
+            <div class="mt-1">preset: {{ materialsPreset }}</div>
+            <div class="mt-1 break-all">
+              count: {{ runtimeMaterials.length }} / types:
+              {{ runtimeMaterials.map((item) => item.type).join(", ") || "(empty)" }}
+            </div>
           </div>
         </div>
 
@@ -235,6 +340,8 @@ const behaviorHints = computed<string[]>(() => {
           :layout="layout"
           :hotkeys="hotkeys"
           :binding-values="bindingValues"
+          :materials="runtimeMaterials"
+          :material-merge-strategy="materialStrategy"
           :store-id="mainStoreId"
         />
       </div>
@@ -253,6 +360,8 @@ const behaviorHints = computed<string[]>(() => {
               :layout="layout"
               :hotkeys="hotkeys"
               :binding-values="bindingValues"
+              :materials="runtimeMaterials"
+              :material-merge-strategy="materialStrategy"
               :store-id="leftStoreId"
             />
           </div>
@@ -271,6 +380,8 @@ const behaviorHints = computed<string[]>(() => {
               :layout="layout"
               :hotkeys="hotkeys"
               :binding-values="bindingValues"
+              :materials="runtimeMaterials"
+              :material-merge-strategy="materialStrategy"
               :store-id="rightStoreId"
             />
           </div>

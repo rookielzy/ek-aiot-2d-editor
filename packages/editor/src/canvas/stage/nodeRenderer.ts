@@ -32,6 +32,11 @@ export function createNodeRenderer(params: {
   pipeFlowOverlayColor: string;
   pipeFlowOverlayOpacity: number;
 }): NodeRendererHandle {
+  function getMissingMaterialWarningText(nodeType: string): string {
+    const uiMessages = params.getUiMessages();
+    return `${uiMessages.materialWarning.title}\n${uiMessages.materialWarning.typePrefix}: ${nodeType}`;
+  }
+
   function getTextContentFromNode(node: NodeInstance): string {
     const uiMessages = params.getUiMessages();
     const fallback = isSingleLineTextType(node.type)
@@ -138,6 +143,45 @@ export function createNodeRenderer(params: {
     });
 
     const renderType = params.resolveRenderTypeForNodeType(node.type);
+    if (renderType === null) {
+      const warningFrame = new Konva.Rect({
+        x: 0,
+        y: 0,
+        width,
+        height,
+        fill: uiTheme.placeholderFill,
+        stroke: uiTheme.warning,
+        strokeWidth: 2,
+        dash: [8, 6],
+        cornerRadius: 6,
+        strokeScaleEnabled: false,
+        listening: true,
+      });
+      const warningText = new Konva.Text({
+        x: 8,
+        y: 8,
+        width: Math.max(width - 16, 1),
+        height: Math.max(height - 16, 1),
+        text: getMissingMaterialWarningText(node.type),
+        fill: uiTheme.warning,
+        fontSize: Math.max(12, Math.min(height * 0.18, 18)),
+        lineHeight: 1.2,
+        wrap: "word",
+        listening: false,
+      });
+      group.add(warningFrame);
+      group.add(warningText);
+      group.add(selectionOutline);
+      return {
+        group,
+        primaryShape: warningFrame,
+        selectionOutline,
+        bindingTextRefs,
+        materialWarningFrame: warningFrame,
+        materialWarningText: warningText,
+      };
+    }
+
     if (renderType === "pipe_path") {
       const geometry = node.geometryData;
       if (!geometry || geometry.kind !== "pipe_path") return null;

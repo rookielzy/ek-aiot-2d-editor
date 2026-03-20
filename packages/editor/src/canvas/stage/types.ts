@@ -14,12 +14,17 @@ export interface StageUiTheme {
   overlaySurface: string;
   overlayText: string;
   placeholderFill: string;
+  warning: string;
   worldBoundsStroke: string;
 }
 
 export interface StageUiMessages {
   textSingleFallback: string;
   textMultiFallback: string;
+  materialWarning: {
+    title: string;
+    typePrefix: string;
+  };
   exportPng: {
     blobFailed: string;
     invalidCanvasSize: string;
@@ -51,6 +56,8 @@ export interface NodeRenderRef {
   placeholderShape?: Konva.Rect;
   statusFillRect?: Konva.Rect;
   statusStrokeRect?: Konva.Rect;
+  materialWarningFrame?: Konva.Rect;
+  materialWarningText?: Konva.Text;
   flowOverlay?: Konva.Line;
 }
 

@@ -71,6 +71,10 @@ export interface EditorMessages {
   sidebar: {
     title: string;
     emptySelection: string;
+    missingMaterialTitle: string;
+    missingMaterialBody: string;
+    missingMaterialHint: string;
+    missingMaterialTypePrefix: string;
   };
   canvasSettings: {
     title: string;

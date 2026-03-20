@@ -45,6 +45,10 @@ export const ZH_CN_MESSAGES: EditorMessages = {
   sidebar: {
     title: "属性",
     emptySelection: "请选择一个图元",
+    missingMaterialTitle: "物料缺失",
+    missingMaterialBody: "当前节点未在运行时物料集中解析到定义，画布将显示告警占位。",
+    missingMaterialHint: "请在宿主 materials 中补齐该 type，或切回 append。",
+    missingMaterialTypePrefix: "type",
   },
   canvasSettings: {
     title: "画布设置",
@@ -299,6 +303,11 @@ export const EN_US_MESSAGES: EditorMessages = {
   sidebar: {
     title: "Properties",
     emptySelection: "Select a node",
+    missingMaterialTitle: "Missing Material",
+    missingMaterialBody:
+      "The current node type is not resolved from runtime materials. A warning placeholder will be shown on canvas.",
+    missingMaterialHint: "Add this type to host materials or switch back to append.",
+    missingMaterialTypePrefix: "type",
   },
   canvasSettings: {
     title: "Canvas Settings",

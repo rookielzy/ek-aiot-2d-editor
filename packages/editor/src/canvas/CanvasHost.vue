@@ -26,9 +26,14 @@ const { canvas, nodes, selectedNodeIds, snapping, activeTool, materials } = stor
 const editable = computed(() => props.mode === EditorMode.EDIT);
 const stageUiTheme = computed(() => uiRuntime.themeTokens.canvas);
 const defaultMessages = computed(() => uiRuntime.messages.defaults);
+const sidebarMessages = computed(() => uiRuntime.messages.sidebar);
 const stageUiMessages = computed(() => ({
   textSingleFallback: defaultMessages.value.textSingleFallback,
   textMultiFallback: defaultMessages.value.textMultiFallback,
+  materialWarning: {
+    title: sidebarMessages.value.missingMaterialTitle,
+    typePrefix: sidebarMessages.value.missingMaterialTypePrefix,
+  },
   exportPng: {
     blobFailed: uiRuntime.messages.feedback.exportPngBlobFailed,
     invalidCanvasSize: uiRuntime.messages.feedback.exportPngInvalidCanvasSize,
