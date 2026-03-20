@@ -2,16 +2,20 @@
 import {
   createEditorStore,
   EditorLayout,
+  EditorLocale,
   EditorMode,
   EditorShell,
+  EditorThemeMode,
   MaterialCategory,
   MaterialMergeStrategy,
   type BindingRuntimeValue,
   type BindingValues,
   type EditorLayoutType,
+  type EditorLocaleType,
   type MaterialItem,
   type MaterialMergeStrategyType,
   type EditorModeType,
+  type EditorThemeModeType,
 } from "@ek-aiot/2d-editor";
 import { computed, ref } from "vue";
 
@@ -19,6 +23,8 @@ type LayoutControlValue = "auto" | EditorLayoutType;
 type MaterialsPreset = "builtin-only" | "brand-complete" | "brand-missing";
 
 const mode = ref<EditorModeType>(EditorMode.EDIT);
+const theme = ref<EditorThemeModeType>(EditorThemeMode.SYSTEM);
+const locale = ref<EditorLocaleType>(EditorLocale.ZH_CN);
 const hotkeys = ref(true);
 const layoutSelect = ref<LayoutControlValue>("auto");
 const bindingValuesEnabled = ref(true);
@@ -135,7 +141,23 @@ const behaviorHints = computed<string[]>(() => {
       : "当前结构：toolbar + material + canvas + sidebar",
   );
 
+  hints.push(
+    theme.value === EditorThemeMode.SYSTEM
+      ? "theme=system；EditorShell 将跟随浏览器 prefers-color-scheme"
+      : `theme=${theme.value}；只影响 editor chrome 与 canvas 辅助 UI`,
+  );
+
+  hints.push(
+    locale.value === EditorLocale.ZH_CN
+      ? "locale=zh-CN；toolbar、sidebar、builtin materials 名称与默认命名使用中文"
+      : "locale=en-US；toolbar、sidebar、builtin materials 名称与默认命名使用英文",
+  );
+
   hints.push(hotkeys.value ? "hotkeys=true；仅 edit 生效" : "hotkeys=false；写型全局快捷键关闭");
+
+  if (resolvedLayoutPreview.value === EditorLayout.CANVAS_ONLY) {
+    hints.push("想更明显观察 locale 效果，建议切回 full 查看 toolbar、物料区与右侧栏文案");
+  }
 
   if (bindingValuesEnabled.value) {
     hints.push("bindingValues=true；通过上方 demo 按钮创建首个节点后，display 下会吃 `DEMO_1:*` 实时值");
@@ -177,7 +199,7 @@ const behaviorHints = computed<string[]>(() => {
     <section class="border-b border-slate-200 bg-white px-3 py-3 sm:px-4">
       <div class="flex flex-col gap-3">
         <div class="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <label class="block text-xs font-medium text-slate-700">
               <div class="mb-1">mode</div>
               <select
@@ -210,6 +232,29 @@ const behaviorHints = computed<string[]>(() => {
               >
                 <option :value="MaterialMergeStrategy.APPEND">append</option>
                 <option :value="MaterialMergeStrategy.REPLACE">replace</option>
+              </select>
+            </label>
+
+            <label class="block text-xs font-medium text-slate-700">
+              <div class="mb-1">theme</div>
+              <select
+                v-model="theme"
+                class="min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              >
+                <option :value="EditorThemeMode.SYSTEM">system</option>
+                <option :value="EditorThemeMode.LIGHT">light</option>
+                <option :value="EditorThemeMode.DARK">dark</option>
+              </select>
+            </label>
+
+            <label class="block text-xs font-medium text-slate-700">
+              <div class="mb-1">locale</div>
+              <select
+                v-model="locale"
+                class="min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              >
+                <option :value="EditorLocale.ZH_CN">zh-CN</option>
+                <option :value="EditorLocale.EN_US">en-US</option>
               </select>
             </label>
 
@@ -247,7 +292,7 @@ const behaviorHints = computed<string[]>(() => {
             </label>
           </div>
 
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:max-w-md">
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
             <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
               <span class="font-medium text-slate-800">resolvedLayout：</span>
               <span>{{ resolvedLayoutPreview }}</span>
@@ -255,6 +300,14 @@ const behaviorHints = computed<string[]>(() => {
             <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
               <span class="font-medium text-slate-800">layout prop：</span>
               <span>{{ layout ?? "null(auto)" }}</span>
+            </div>
+            <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
+              <span class="font-medium text-slate-800">theme：</span>
+              <span>{{ theme }}</span>
+            </div>
+            <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
+              <span class="font-medium text-slate-800">locale：</span>
+              <span>{{ locale }}</span>
             </div>
           </div>
         </div>
@@ -271,6 +324,15 @@ const behaviorHints = computed<string[]>(() => {
           </div>
           <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
             `hotkeys` 仅 `edit` 生效
+          </div>
+          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+            `theme` 仅影响 editor chrome / canvas 辅助 UI；不自动改图纸颜色
+          </div>
+          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+            `locale` 会影响 toolbar / sidebar / builtin materials / 默认命名
+          </div>
+          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+            `system` 主题由浏览器 `prefers-color-scheme` 决定
           </div>
           <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
             通过 playground 的 demo 按钮创建首个节点后，首个 key = `DEMO_1:temp_in/out`
@@ -353,6 +415,12 @@ const behaviorHints = computed<string[]>(() => {
           <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
             <div class="font-medium text-slate-800">演示提示</div>
             <div class="mt-1">
+              主题演示：切 `light / dark / system`，观察 editor chrome 与 canvas 辅助 UI。
+            </div>
+            <div class="mt-1">
+              语言演示：切 `zh-CN / en-US`，观察 toolbar、sidebar 与 builtin materials 名称。
+            </div>
+            <div class="mt-1">
               运行态值演示：先用 playground demo 按钮创建节点，再切 `display` 看实时值。
             </div>
             <div class="mt-1">
@@ -397,6 +465,8 @@ const behaviorHints = computed<string[]>(() => {
           :layout="layout"
           :hotkeys="hotkeys"
           :binding-values="bindingValues"
+          :theme="theme"
+          :locale="locale"
           :materials="runtimeMaterials"
           :material-merge-strategy="materialStrategy"
           :store-id="mainStoreId"
@@ -417,6 +487,8 @@ const behaviorHints = computed<string[]>(() => {
               :layout="layout"
               :hotkeys="hotkeys"
               :binding-values="bindingValues"
+              :theme="theme"
+              :locale="locale"
               :materials="runtimeMaterials"
               :material-merge-strategy="materialStrategy"
               :store-id="leftStoreId"
@@ -437,6 +509,8 @@ const behaviorHints = computed<string[]>(() => {
               :layout="layout"
               :hotkeys="hotkeys"
               :binding-values="bindingValues"
+              :theme="theme"
+              :locale="locale"
               :materials="runtimeMaterials"
               :material-merge-strategy="materialStrategy"
               :store-id="rightStoreId"
