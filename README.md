@@ -2,7 +2,19 @@
 
 2D 编辑器（Vue 3 + Pinia + Konva）。拖拽入画 → 属性编辑（含设备绑定/测点挂载）→ JSON 导入导出 → PNG 导出。
 
-文档入口：`docs/README.md`
+完整文档与集成说明：`docs/README.md`
+
+## 运行时能力
+
+- `EditorShell` 当前支持：
+  - `mode / layout / hotkeys / bindingValues / storeId`
+  - `theme / locale / messages / materials / materialMergeStrategy`
+- V5 产品通用化能力：
+  - `theme`：`light | dark | system`
+  - `locale`：`zh-CN | en-US`
+  - `messages`：局部文案覆写
+  - `materials`：宿主物料注入
+  - `materialMergeStrategy`：`append | replace`
 
 Monorepo（`pnpm workspace`）：
 
@@ -42,4 +54,5 @@ pnpm build
 
 - `packages/editor`：`vue/pinia/konva` 均为 `peerDependencies`
 - Pinia store：只存可序列化 JSON；禁止存 Konva 实例
+- `mode / layout / hotkeys / bindingValues / storeId / theme / locale / messages / materials / materialMergeStrategy` 都是宿主运行态输入；不进入 `EditorDocument`
 - 编辑器 UI 使用 Tailwind class；本包不产出 CSS，样式由使用方生成（见 `docs/integration.md`）

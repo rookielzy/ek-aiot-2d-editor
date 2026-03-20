@@ -46,7 +46,7 @@ pnpm typecheck
 - 业务：设备绑定（deviceId/deviceName）、动态测点挂载（相对坐标随动、样式与格式规则）、`display + bindingValues` 运行时值渲染、节点颜色规则（fill/stroke；display）、节点弱化规则（opacity/visible；display）、节点告警闪烁（blink；display）
 - 数据：导入/导出 JSON（`schemaVersion=1` 强校验）、导出 PNG（倍率 x1/x2/x3）
 - 效率：撤销/重做、复制/粘贴/删除、全局快捷键、方向键微移、视角辅助、拖拽吸附与辅助线
-- 宿主集成：`mode="edit|preview|display"`、`layout="full|canvas-only"`、`hotkeys`、`bindingValues`、`storeId`
+- 宿主集成：`mode="edit|preview|display"`、`layout="full|canvas-only"`、`hotkeys`、`bindingValues`、`storeId`、`theme="light|dark|system"`、`locale="zh-CN|en-US"`、`messages`、`materials`、`materialMergeStrategy="append|replace"`
 - 多实例：同一 Pinia 下可通过 `storeId` 隔离多个 `EditorShell` 状态
 
 ## 只读模式概览
@@ -58,7 +58,8 @@ pnpm typecheck
 ## 关键约束（必读）
 
 - Pinia store 只存可序列化 JSON；禁止存 Konva 实例（Konva 仅存在于 canvas engine）
-- `mode/layout/hotkeys/bindingValues/storeId` 为宿主运行态输入；不进入 `EditorDocument`
+- `mode/layout/hotkeys/bindingValues/storeId/theme/locale/messages/materials/materialMergeStrategy` 为宿主运行态输入；不进入 `EditorDocument`
+- `materials` 输入本身是 runtime-only；解析结果会同步到 `store.materials` 作为运行期工作副本
 - 编辑器 UI 使用 Tailwind class；本包不产出 CSS，样式由使用方生成（见 `./integration.md`）
 - `@ek-aiot/2d-editor`：ESM only；`vue/pinia/konva` 为 peerDependencies
 

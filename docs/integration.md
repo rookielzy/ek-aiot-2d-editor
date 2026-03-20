@@ -121,7 +121,7 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - 默认：`"system"`
 - 语义：宿主运行态主题输入；不进 store，不进 `EditorDocument`
 
-当前阶段口径：
+当前口径：
 
 - `EditorShell` 会解析 `theme`
 - `theme="system"` 时，在浏览器环境下会读取并监听 `prefers-color-scheme`
@@ -153,7 +153,7 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - 默认：`"zh-CN"`
 - 语义：宿主运行态语言输入；不进 store，不进 `EditorDocument`
 
-当前阶段口径：
+当前口径：
 
 - `EditorShell` 会按 `locale` 解析内置消息包
 - 解析结果会作为 UI runtime context 的一部分下发
@@ -174,7 +174,7 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - 语义：对当前 `locale` 的内置消息包做局部覆写；不要求宿主传完整语言包
 - 边界：属于宿主运行态输入；不进 store，不进 `EditorDocument`
 
-当前阶段口径：
+当前口径：
 
 - `EditorShell` 会将内置消息包与 `messages` 做 deep partial merge
 - merge 后的结果会作为 UI runtime context 的一部分下发
@@ -185,6 +185,24 @@ import { EditorShell } from "@ek-aiot/2d-editor";
   - 默认命名与 canvas 文本 fallback
   - import/export feedback
 - import codec 校验错误仍保持原始 message 透传；UI 层只加本地化前缀 / wrapper
+
+最短示例：
+
+```ts
+import type { DeepPartial, EditorMessages } from "@ek-aiot/2d-editor";
+
+const messages = {
+  shell: {
+    brand: "Energy Editor",
+  },
+  feedback: {
+    importSuccess: "Diagram imported",
+  },
+} satisfies DeepPartial<EditorMessages>;
+```
+
+- 不需要复制整份 `zh-CN` 或 `en-US` 消息包
+- 未覆写字段仍回退到当前 `locale` 的内置消息包
 
 ### 4.9 `materials`
 
@@ -229,6 +247,64 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - 若某个节点 `type` 仍有编辑器内建 renderer（如 `rect / circle / polygon / text_single / text_multi / pipe_path`），即使 runtime materials 中缺少该记录，节点仍可能继续显示
 - 若某个节点 `type` 需要依赖 material 才能解析（典型如 custom `image/svg`），而当前 runtime materials 未覆盖该 `type`，Canvas 会显示 warning placeholder，右侧属性区也会提示缺失 material
 - 这属于 `replace` 的预期严格语义，不会自动回退到内置物料
+
+### 4.11 组合使用示例
+
+下面这段示例把 V5 新增 runtime props 串在一起：
+
+```vue
+<script setup lang="ts">
+import {
+  EditorLocale,
+  EditorShell,
+  EditorThemeMode,
+  MaterialCategory,
+  MaterialMergeStrategy,
+  type DeepPartial,
+  type EditorMessages,
+  type MaterialItem,
+} from "@ek-aiot/2d-editor";
+
+const messages = {
+  shell: { brand: "Energy Editor" },
+  materials: { title: "Asset Library" },
+} satisfies DeepPartial<EditorMessages>;
+
+const brandMaterials: MaterialItem[] = [
+  {
+    type: "brand_pump",
+    name: "Brand Pump",
+    category: MaterialCategory.HVAC,
+    thumbnail: "/assets/brand-pump.svg",
+    defaultVisual: {
+      width: 160,
+      height: 120,
+      renderType: "svg",
+      src: "/assets/brand-pump.svg",
+    },
+  },
+];
+</script>
+
+<template>
+  <div class="h-screen w-screen">
+    <EditorShell
+      store-id="energy-editor"
+      :theme="EditorThemeMode.SYSTEM"
+      :locale="EditorLocale.EN_US"
+      :messages="messages"
+      :materials="brandMaterials"
+      :material-merge-strategy="MaterialMergeStrategy.APPEND"
+    />
+  </div>
+</template>
+```
+
+推荐理解方式：
+
+- `theme / locale / messages`：控制 editor chrome、默认文案、内置物料名与提示反馈
+- `materials / materialMergeStrategy`：控制当前实例的运行期物料集合
+- 这两组都属于 runtime-only 输入；若宿主要切整套 runtime 组合，建议把 `storeId` 策略想清楚，必要时 remount `EditorShell`
 
 ## 5. 常见用法
 

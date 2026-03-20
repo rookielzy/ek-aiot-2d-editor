@@ -132,3 +132,41 @@ pnpm approve-builds
 
 - 在宿主 `materials` 中补齐该 `type`
 - 或切回 `materialMergeStrategy="append"`
+
+## 10) 切 `locale` 后，旧图纸里的名字 / 文本为什么没有自动变成英文
+
+原因：
+
+- `locale` 只影响 editor UI chrome、默认命名、内置物料名、提示反馈
+- 历史文档中的用户内容仍以 `EditorDocument` 为准
+
+说明：
+
+- 不会自动翻译：
+  - `node.name`
+  - 文本节点正文
+  - `deviceName`
+  - `propertyName`
+- 这属于 runtime-only locale 边界，不是国际化失效
+- 若你需要这些内容切换语言，需要由宿主自己维护多语言文档或转换逻辑
+
+## 11) `messages` 是否必须传完整语言包
+
+不需要。
+
+- `messages` 是 `DeepPartial<EditorMessages>`
+- 编辑器会基于当前 `locale` 的内置消息包做 deep partial merge
+- 你只需要传要改的字段，例如品牌词、panel 标题、反馈文案
+
+## 12) 同一 `storeId` 下为什么切 `materials` / `locale` 会互相影响
+
+原因：
+
+- `materials` 的解析结果会同步到同一实例 store 的 `store.materials`
+- 同一 `storeId` 下，多个 `EditorShell` 会共享同一份运行期工作副本
+- builtin material labels 又会跟随当前 shell 的 `locale / messages.materials.*` 派生
+
+建议：
+
+- 若同一应用里需要不同的一整套 runtime materials，使用不同 `storeId`
+- 若同一应用里需要不同 locale 的 builtin material labels，使用不同 `storeId` 或在切换时 remount `EditorShell`

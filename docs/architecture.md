@@ -29,7 +29,7 @@
 flowchart LR
   Shell["EditorShell"]
   Runtime["宿主 bindingValues"]
-  RuntimeUi["宿主 theme / locale / messages / materials"]
+  RuntimeUi["宿主 theme / locale / messages / materials / materialMergeStrategy"]
   UiRuntime["UI runtime context"]
   UI["Vue UI 组件与表单"] -->|actions| Store["Pinia: scoped editor store"]
   Store -->|watch: canvas, nodes, selection| Host["CanvasHost"]
@@ -116,11 +116,11 @@ flowchart LR
 - 用途：
   - 为 app chrome、CanvasHost 与 stage helper UI 提供统一 theme / i18n 入口
   - 避免把 `theme / locale / messages` 下沉进 store
-- 当前阶段：
-  - 已建立 runtime contract，并由 `EditorShell` 在运行时下发
-  - `CanvasHost` 会消费 `themeTokens.canvas` 与默认文本 fallback
-  - `EditorShell` 也会用 resolved messages 派生 builtin material labels
-  - 更大范围的 panel theme 化与全量文案替换仍在后续里程碑进行
+- 当前落点：
+  - `EditorToolbar`、`MaterialPanel`、`RightSidebar` 及其 panel / form / rule editor 已消费 runtime theme / messages
+  - `CanvasHost` 与 stage helper UI 会消费 `themeTokens.canvas`、默认文本 fallback、warning / export 文案
+  - `EditorShell` 会用 resolved messages 派生 builtin material labels
+  - 也就是说，theme / locale / messages 已覆盖 editor chrome、panel 表单、默认命名、内置物料名，以及 stage helper 文案
 
 ### scoped store 解析
 
@@ -135,7 +135,7 @@ flowchart LR
 
 - 同一 Vue app + 同一 Pinia 下，多个 `EditorShell` 可隔离 `nodes / selection / history / clipboard / canvas / snapping`
 - 默认 `useEditorStore()` 旧路径继续保留
-- 同一 `storeId` 下，`store.materials` 也会共享；若需切换整套 runtime materials，建议 remount
+- 同一 `storeId` 下，`store.materials` 也会共享；这是为兼容 `MaterialPanel / CanvasHost / NodePropertiesPanel / addNodeFromMaterial` 查找链路而保留的运行期工作副本设计，若需切换整套 runtime materials，建议 remount
 - 若同一应用里需要不同 locale 的 builtin material labels，建议分离 `storeId` 或直接 remount
 
 ## Canvas Engine（Konva）内部结构
