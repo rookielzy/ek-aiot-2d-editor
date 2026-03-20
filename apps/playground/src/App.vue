@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  createEditorStore,
   EditorLayout,
   EditorMode,
   EditorShell,
@@ -30,6 +31,11 @@ const emptyBindingValues: BindingValues = {};
 const mainStoreId = "playground-main";
 const leftStoreId = "playground-a";
 const rightStoreId = "playground-b";
+const playgroundActionButtonClass =
+  "min-h-11 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 transition hover:border-slate-400 hover:bg-slate-50";
+const mainEditorStore = createEditorStore(mainStoreId)();
+const leftEditorStore = createEditorStore(leftStoreId)();
+const rightEditorStore = createEditorStore(rightStoreId)();
 
 function createSvgDataUri(svg: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
@@ -73,6 +79,18 @@ function parseDemoBindingValue(rawValue: string): BindingRuntimeValue {
   if (trimmed.length > 0 && Number.isFinite(numberValue)) return numberValue;
 
   return rawValue;
+}
+
+function addDemoNodeToMainStore(): void {
+  mainEditorStore.addDemoNode();
+}
+
+function addDemoNodeToLeftStore(): void {
+  leftEditorStore.addDemoNode();
+}
+
+function addDemoNodeToRightStore(): void {
+  rightEditorStore.addDemoNode();
 }
 
 const bindingValues = computed<BindingValues>(() => {
@@ -120,7 +138,7 @@ const behaviorHints = computed<string[]>(() => {
   hints.push(hotkeys.value ? "hotkeys=true；仅 edit 生效" : "hotkeys=false；写型全局快捷键关闭");
 
   if (bindingValuesEnabled.value) {
-    hints.push("bindingValues=true；display 下首个 demo 节点吃 `DEMO_1:*` 实时值");
+    hints.push("bindingValues=true；通过上方 demo 按钮创建首个节点后，display 下会吃 `DEMO_1:*` 实时值");
   } else {
     hints.push("bindingValues=false；display 下仍回退 `--`");
   }
@@ -129,6 +147,7 @@ const behaviorHints = computed<string[]>(() => {
     hints.push(
       `multi-instance=true；左右实例使用 \`${leftStoreId}\` / \`${rightStoreId}\` 独立 store`,
     );
+    hints.push("multi-instance=true；`Add demo node A / B` 只会写入对应实例的 store");
   } else {
     hints.push(`single-instance=true；当前实例 store-id = \`${mainStoreId}\``);
   }
@@ -254,7 +273,7 @@ const behaviorHints = computed<string[]>(() => {
             `hotkeys` 仅 `edit` 生效
           </div>
           <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
-            Add demo node 后，首个 key = `DEMO_1:temp_in/out`
+            通过 playground 的 demo 按钮创建首个节点后，首个 key = `DEMO_1:temp_in/out`
           </div>
           <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
             输入支持：数字 / true / false / null / 任意文本
@@ -267,6 +286,41 @@ const behaviorHints = computed<string[]>(() => {
           </div>
           <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
             `replace + brand-missing`：已有 `brand_pump` 节点应显示 missing material warning
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            v-if="!multiInstance"
+            type="button"
+            :class="playgroundActionButtonClass"
+            @click="addDemoNodeToMainStore"
+          >
+            Add demo node
+          </button>
+          <template v-else>
+            <button
+              type="button"
+              :class="playgroundActionButtonClass"
+              @click="addDemoNodeToLeftStore"
+            >
+              Add demo node A
+            </button>
+            <button
+              type="button"
+              :class="playgroundActionButtonClass"
+              @click="addDemoNodeToRightStore"
+            >
+              Add demo node B
+            </button>
+          </template>
+          <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
+            <template v-if="multiInstance">
+              当前 demo 控制目标：`{{ leftStoreId }}` / `{{ rightStoreId }}`
+            </template>
+            <template v-else>
+              当前 demo 控制目标：`{{ mainStoreId }}`
+            </template>
           </div>
         </div>
 
@@ -299,11 +353,14 @@ const behaviorHints = computed<string[]>(() => {
           <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
             <div class="font-medium text-slate-800">演示提示</div>
             <div class="mt-1">
-              运行态值演示：先 `Add demo node`，再切 `display` 看实时值。
+              运行态值演示：先用 playground demo 按钮创建节点，再切 `display` 看实时值。
             </div>
             <div class="mt-1">
               replace 演示：先 `replace + brand-complete` 拖入 `Brand Pump`，再切
               `brand-missing` 看告警占位。
+            </div>
+            <div v-if="multiInstance" class="mt-1">
+              多实例时，`Add demo node A / B` 只会影响对应实例的 store。
             </div>
           </div>
 

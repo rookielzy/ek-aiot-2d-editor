@@ -132,10 +132,6 @@ async function onExportPng(): Promise<void> {
   }
 }
 
-function onAddDemoNode(): void {
-  store.addDemoNode();
-}
-
 function onZoomIn(): void {
   props.zoomBy(ZOOM_STEP_MULTIPLIER);
 }
@@ -310,14 +306,6 @@ function onZoomOut(): void {
         @click="onExportPng"
       >
         {{ toolbarMessages.exportPng }}
-      </button>
-      <button
-        v-if="!readonlyMode"
-        type="button"
-        :class="ui.buttonPrimaryToolbar"
-        @click="onAddDemoNode"
-      >
-        Add demo node
       </button>
       <div
         v-if="ioMessage"
