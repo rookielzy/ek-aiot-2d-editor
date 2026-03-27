@@ -1,0 +1,57 @@
+import type Konva from "konva";
+
+import type {
+  CanvasConfig,
+  MaterialItem,
+  NodeInstance,
+  PipePoint,
+} from "../../../types/schema";
+import type {
+  EditorMode as EditorModeValue,
+  EditorTool as EditorToolValue,
+  SnappingConfig,
+} from "../../../types/interaction";
+import type { BindingValues } from "../../../types/runtime";
+
+import type { StageSize, StageUiMessages, StageUiTheme } from "../types";
+
+export interface CreateStageOptions {
+  mode?: EditorModeValue;
+  uiTheme?: StageUiTheme;
+  uiMessages?: StageUiMessages;
+  onSelectionChange?: (selectedNodeIds: string[]) => void;
+  onNodesVisualPatch?: (
+    patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,
+  ) => void;
+  onNodeTextPatch?: (payload: { id: string; text: string }) => void;
+  onPipeDrawCommit?: (payload: { pointsWorld: PipePoint[] }) => void;
+  onPipeEditCommit?: (payload: { id: string; pointsWorld: PipePoint[] }) => void;
+  onToolRequest?: (tool: EditorToolValue) => void;
+  resolveMaterialByType?: (type: string) => MaterialItem | null;
+}
+
+export interface ExportPngOptions {
+  pixelRatio: number;
+}
+
+export interface StageHandle {
+  stage: Konva.Stage;
+  setMode: (mode: EditorModeValue) => void;
+  setTool: (tool: EditorToolValue) => void;
+  setSize: (size: StageSize) => void;
+  setCanvasConfig: (canvas: CanvasConfig) => void;
+  setSnappingConfig: (config: SnappingConfig) => void;
+  setNodes: (nodes: NodeInstance[]) => void;
+  setSelection: (selectedNodeIds: string[]) => void;
+  setBindingValues: (bindingValues: BindingValues) => void;
+  setUiTheme: (theme: StageUiTheme) => void;
+  setUiMessages: (messages: StageUiMessages) => void;
+  refreshMaterialDependentNodes: () => void;
+  clientToWorldPoint: (client: { x: number; y: number }) => { x: number; y: number } | null;
+  zoomBy: (multiplier: number) => void;
+  resetView: () => void;
+  fitToWorld: () => void;
+  exportPng: (options: ExportPngOptions) => Promise<Blob>;
+  destroy: () => void;
+}
+
