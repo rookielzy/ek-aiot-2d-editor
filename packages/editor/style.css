@@ -1,0 +1,11 @@
+@config "./tailwind.config.js";
+@source "./src/**/*.{ts,tsx,vue}";
+
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+.ek-editor {
+  height: 100%;
+  width: 100%;
+}

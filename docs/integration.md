@@ -387,20 +387,27 @@ const useEditorBStore = createEditorStore("editor-b");
 - 宿主若同时使用 `<EditorShell store-id="editor-a" />`，两边会绑定到同一实例 store
 - 不需要额外创建私有 Pinia；仍使用宿主 app 已注入的 Pinia
 
-## 6. Tailwind（强提醒）
+## 6. 样式（Tailwind / 非 Tailwind）
 
-编辑器 UI 使用 Tailwind class；本包不产出 CSS。你需要让 Tailwind 扫描编辑器组件，生成对应样式。
+编辑器 UI 使用 Tailwind class。
 
-### 6.1 本仓库（workspace 源码联调）
+你有两种选择：
 
-参考：`apps/playground/src/styles/tailwind.css`
+### 6.1 外部项目（不使用 Tailwind）：直接引入预构建 CSS（推荐）
 
-```css
-@source "../../packages/editor/src/**/*.{ts,tsx,vue}";
-@import "tailwindcss";
+在入口引入：
+
+```ts
+import "@ek-aiot/2d-editor/style.css";
 ```
 
-### 6.2 外部项目（从 node_modules 扫描）
+说明：
+
+- 适合 Vue CLI / 传统工程等“没有 Tailwind”但希望直接获得正确样式的场景
+- 无需配置 Tailwind 扫描
+- 该 CSS 已做 `.ek-editor` 作用域隔离，尽量避免影响宿主全局样式
+
+### 6.2 外部项目（已使用 Tailwind）：扫描生成 CSS（可选）
 
 按你的 Tailwind 版本选择一种方式：
 
@@ -424,6 +431,15 @@ export default {
 ```
 
 > 注意：不同工程的路径/构建产物后缀可能不同；原则是“把编辑器组件里出现的 class 字符串扫描进去”。
+
+### 6.3 本仓库（workspace 源码联调）：扫描源码（playground 参考）
+
+参考：`apps/playground/src/styles/tailwind.css`
+
+```css
+@source "../../packages/editor/src/**/*.{ts,tsx,vue}";
+@import "tailwindcss";
+```
 
 ## 7. 多实例与状态隔离
 

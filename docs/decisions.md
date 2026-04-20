@@ -51,11 +51,11 @@
 
 ## D5：样式策略：依赖 Tailwind（由使用方生成 CSS）
 
-- 结论：编辑器组件内部使用 Tailwind class；包不内置 CSS 产物
+- 结论：编辑器组件内部使用 Tailwind class；默认不自动注入 CSS；同时提供预构建 CSS（`@ek-aiot/2d-editor/style.css`）供未使用 Tailwind 的项目直接引入
 - 动机：
   - UI 开发效率与一致性
 - 代价：
-  - 使用方必须配置 Tailwind 扫描编辑器组件（否则无样式）
+  - 若使用方不引入预构建 CSS，且也未配置 Tailwind 扫描，则会出现“无样式”
 - 落点：
   - 编辑器组件：`packages/editor/src/app/**`
   - playground 示例：`apps/playground/src/styles/tailwind.css`

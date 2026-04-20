@@ -144,32 +144,34 @@ useGlobalHotkeys({
 
 <template>
   <div
-    class="flex h-full w-full flex-col bg-[var(--ek-shell-bg)] text-[var(--ek-text-primary)]"
-    :style="resolvedCssVars"
+    class="ek-editor"
+    :style="[resolvedCssVars, { height: '100%', width: '100%' }]"
     :data-ek-theme="resolvedTheme"
     :data-ek-locale="props.locale"
   >
-    <EditorToolbar
-      :mode="props.mode"
-      :get-png-blob="getPngBlob"
-      :zoom-by="zoomBy"
-      :reset-view="resetView"
-      :fit-to-world="fitToWorld"
-    />
+    <div class="flex h-full w-full flex-col bg-[var(--ek-shell-bg)] text-[var(--ek-text-primary)]">
+      <EditorToolbar
+        :mode="props.mode"
+        :get-png-blob="getPngBlob"
+        :zoom-by="zoomBy"
+        :reset-view="resetView"
+        :fit-to-world="fitToWorld"
+      />
 
-    <div class="flex min-h-0 flex-1 overflow-hidden">
-      <MaterialPanel v-if="resolvedLayout === EditorLayout.FULL" :editable="editable" />
+      <div class="flex min-h-0 flex-1 overflow-hidden">
+        <MaterialPanel v-if="resolvedLayout === EditorLayout.FULL" :editable="editable" />
 
-      <main class="min-w-0 flex-1">
-        <CanvasHost
-          class="h-full w-full"
-          :mode="props.mode"
-          :binding-values="props.bindingValues"
-          @ready="onCanvasReady"
-        />
-      </main>
+        <main class="min-w-0 flex-1">
+          <CanvasHost
+            class="h-full w-full"
+            :mode="props.mode"
+            :binding-values="props.bindingValues"
+            @ready="onCanvasReady"
+          />
+        </main>
 
-      <RightSidebar v-if="resolvedLayout === EditorLayout.FULL" :editable="editable" />
+        <RightSidebar v-if="resolvedLayout === EditorLayout.FULL" :editable="editable" />
+      </div>
     </div>
   </div>
 </template>

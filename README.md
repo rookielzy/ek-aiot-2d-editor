@@ -55,4 +55,4 @@ pnpm build
 - `packages/editor`：`vue/pinia/konva` 均为 `peerDependencies`
 - Pinia store：只存可序列化 JSON；禁止存 Konva 实例
 - `mode / layout / hotkeys / bindingValues / storeId / theme / locale / messages / materials / materialMergeStrategy` 都是宿主运行态输入；不进入 `EditorDocument`
-- 编辑器 UI 使用 Tailwind class；本包不产出 CSS，样式由使用方生成（见 `docs/integration.md`）
+- 编辑器 UI 使用 Tailwind class；你可以选择：引入预构建样式 `@ek-aiot/2d-editor/style.css`，或使用 Tailwind 扫描生成样式（见 `docs/integration.md`）

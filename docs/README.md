@@ -60,7 +60,7 @@ pnpm typecheck
 - Pinia store 只存可序列化 JSON；禁止存 Konva 实例（Konva 仅存在于 canvas engine）
 - `mode/layout/hotkeys/bindingValues/storeId/theme/locale/messages/materials/materialMergeStrategy` 为宿主运行态输入；不进入 `EditorDocument`
 - `materials` 输入本身是 runtime-only；解析结果会同步到 `store.materials` 作为运行期工作副本
-- 编辑器 UI 使用 Tailwind class；本包不产出 CSS，样式由使用方生成（见 `./integration.md`）
+- 编辑器 UI 使用 Tailwind class；你可以选择：引入预构建样式 `@ek-aiot/2d-editor/style.css`，或使用 Tailwind 扫描生成样式（见 `./integration.md`）
 - `@ek-aiot/2d-editor`：ESM only；`vue/pinia/konva` 为 peerDependencies
 
 ## 需求来源

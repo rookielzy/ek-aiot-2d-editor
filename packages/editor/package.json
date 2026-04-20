@@ -1,10 +1,11 @@
 {
   "name": "@ek-aiot/2d-editor",
-  "version": "0.0.0",
+  "version": "0.1.1",
   "type": "module",
   "files": [
     "dist"
   ],
+  "style": "./dist/style.css",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -12,10 +13,16 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./style.css": "./dist/style.css"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
-    "build": "vite build && vue-tsc -p tsconfig.build.json",
+    "build": "vite build && vue-tsc -p tsconfig.build.json && pnpm build:style",
+    "build:style": "node ./scripts/build-style.mjs",
+    "prepack": "pnpm build",
     "typecheck": "vue-tsc -b"
   },
   "peerDependencies": {
@@ -24,11 +31,15 @@
     "vue": "^3.5.25"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "^4.2.1",
     "@types/node": "^24.10.1",
     "@vitejs/plugin-vue": "^6.0.2",
     "@vue/tsconfig": "^0.8.1",
     "konva": "^10.2.0",
     "pinia": "^3.0.4",
+    "postcss-nesting": "^13.0.1",
+    "postcss": "^8.5.6",
+    "tailwindcss": "^4.2.1",
     "typescript": "~5.9.3",
     "vite": "^7.3.1",
     "vue": "^3.5.25",

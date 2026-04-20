@@ -72,8 +72,24 @@ const bindingValues: BindingValues = {
 </template>
 ```
 
-## Tailwind（必读）
+## 样式（Tailwind / 非 Tailwind）
 
-编辑器 UI 使用 Tailwind class；本包不产出 CSS。你需要让 Tailwind 扫描编辑器组件生成样式。
+编辑器 UI 使用 Tailwind class。
+
+你有两种选择：
+
+1. **你的项目没有 Tailwind（推荐直接引入预构建样式）**
+
+在入口引入：
+
+```ts
+import "@ek-aiot/2d-editor/style.css";
+```
+
+说明：该 CSS 已做 `.ek-editor` 作用域隔离，尽量避免影响宿主全局样式。
+
+2. **你的项目已使用 Tailwind（继续走扫描生成 CSS）**
+
+让 Tailwind 扫描编辑器组件生成样式（从 `node_modules` 扫描 `dist/**/*.js`）。
 
 详见：`../../docs/integration.md`
