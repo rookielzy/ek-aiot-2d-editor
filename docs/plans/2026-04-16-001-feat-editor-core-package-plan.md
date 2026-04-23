@@ -338,7 +338,7 @@ flowchart LR
   - 验证命令：`pnpm --filter @ek-aiot/2d-editor-core test`、`pnpm --filter @ek-aiot/2d-editor-core typecheck`、`pnpm --filter @ek-aiot/2d-editor-core build`、`pnpm lint`、`pnpm typecheck`。
   - Deferred 清单：clipboard/hotkeys 相关动作与全局监听仍保留在 Unit 6 实现。
 
-- [ ] **Unit 6: Headless H2（内部 clipboard + 全局快捷键，语义与 Vue 一致）**
+- [x] **Unit 6: Headless H2（内部 clipboard + 全局快捷键，语义与 Vue 一致）**
 
 **Goal:** 在 headless 层补齐内部 clipboard（copy/paste/delete）与全局快捷键处理，做到与当前 Vue 行为一致，并提供 enable 开关。
 
@@ -375,6 +375,16 @@ flowchart LR
 
 **Verification:**
 - Vue playground 与 React 集成场景下快捷键语义一致；宿主可禁用快捷键以避免与页面其它快捷键冲突。
+- 2026-04-23 验收记录：
+  - 已交付 H2 模块：`packages/editor-core/src/headless/{selectors,clipboard,hotkeys}.ts`。
+  - 已补齐 H2 动作：`copySelectedNodes`、`pasteClipboard`、`deleteSelectedNodes`、`nudgeSelectedNodes`、`setSelectedNodesVisible`。
+  - 已补齐 hotkeys 生命周期控制：`createWindowHotkeysController`（`start/stop/isActive`）与 `enabled` 动态短路语义。
+  - 已完成 H2 导出：`packages/editor-core/src/headless/index.ts` 与 `packages/editor-core/src/index.ts` 暴露 clipboard/hotkeys/selectors 公共 API。
+  - 已采用 Vue 薄封装：`packages/editor/src/app/composables/useGlobalHotkeys.ts` 转发至 core hotkey resolver；测试态通过 `packages/editor/vitest.config.ts` alias 直连 core 源码，避免依赖 dist 预构建时序。
+  - 新增测试：
+    - core: `headless-capability-selectors`、`clipboard-copy-paste`、`clipboard-delete-selected`、`hotkeys-resolver`、`hotkeys-guard-rules`、`hotkeys-window-lifecycle`、`hotkeys-single-instance-assumption`、`headless-h2-public-api`
+    - editor: `useGlobalHotkeys-thin-wrapper`
+  - 验证命令：`pnpm --filter @ek-aiot/2d-editor-core test`、`pnpm --filter @ek-aiot/2d-editor test`、`pnpm --filter @ek-aiot/2d-editor-core typecheck`、`pnpm --filter @ek-aiot/2d-editor typecheck`、`pnpm --filter @ek-aiot/2d-editor-core build`、`pnpm --filter @ek-aiot/2d-editor build`、`pnpm lint`、`pnpm typecheck`、`pnpm build`。
 
 ## System-Wide Impact
 

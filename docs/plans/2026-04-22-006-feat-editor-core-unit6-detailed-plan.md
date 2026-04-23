@@ -117,7 +117,7 @@ flowchart LR
 
 ## Implementation Units
 
-- [ ] **Unit 6.1: H2 状态扩展与能力选择器**
+- [x] **Unit 6.1: H2 状态扩展与能力选择器**
 
 **Goal:** 为 clipboard/hotkeys 增加所需状态字段与能力判定（canPaste/canUndo/canRedo 等）入口。
 
@@ -147,7 +147,7 @@ flowchart LR
 **Verification:**
 - H2 所需能力判断可统一复用，不依赖 UI 层 getter。
 
-- [ ] **Unit 6.2: Clipboard 动作迁移（copy/paste/delete）**
+- [x] **Unit 6.2: Clipboard 动作迁移（copy/paste/delete）**
 
 **Goal:** 在 headless 层落地内部剪贴板动作，行为对齐现有 Vue store。
 
@@ -184,7 +184,7 @@ flowchart LR
 **Verification:**
 - clipboard 语义与现有编辑器保持一致，且完全脱离 Pinia/Vue。
 
-- [ ] **Unit 6.3: Hotkey 行为解释器（纯逻辑）**
+- [x] **Unit 6.3: Hotkey 行为解释器（纯逻辑）**
 
 **Goal:** 实现与现有快捷键一致的键位解释器，输出可执行动作而非直接耦合 DOM 生命周期。
 
@@ -222,7 +222,7 @@ flowchart LR
 **Verification:**
 - 快捷键解释逻辑可纯单测验证，且行为契约与现有实现一致。
 
-- [ ] **Unit 6.4: Window 监听适配层与生命周期控制**
+- [x] **Unit 6.4: Window 监听适配层与生命周期控制**
 
 **Goal:** 提供 window 全局监听的可控适配层，支持 start/stop 或 enabled 控制并确保 teardown 完整。
 
@@ -258,7 +258,7 @@ flowchart LR
 **Verification:**
 - 全局监听具备可控启停与完整清理能力，满足页面级副作用管理要求。
 
-- [ ] **Unit 6.5: 公共导出、Vue 薄封装复用与计划回写**
+- [x] **Unit 6.5: 公共导出、Vue 薄封装复用与计划回写**
 
 **Goal:** 将 H2 API 纳入 core 顶层导出，并可选让 editor composable 转发到 core hotkeys 实现，收敛双份逻辑。
 
@@ -271,7 +271,7 @@ flowchart LR
 - Modify: `packages/editor-core/src/index.ts`
 - Optional: `packages/editor/src/app/composables/useGlobalHotkeys.ts`
 - Test: `packages/editor-core/src/headless/__tests__/headless-h2-public-api.test.ts`
-- Test: `packages/editor/src/app/__tests__/useGlobalHotkeys-thin-wrapper.test.ts`
+- Test: `packages/editor/src/__tests__/useGlobalHotkeys-thin-wrapper.test.ts`
 - Modify: `docs/plans/2026-04-16-001-feat-editor-core-package-plan.md`
 
 **Approach:**
@@ -291,6 +291,21 @@ flowchart LR
 
 **Verification:**
 - H2 能力可被 React/Vue 一致复用；总计划状态与实际实现路径一致。
+- 2026-04-23 验收记录：
+  - 已新增 `packages/editor-core/src/headless/{selectors,clipboard,hotkeys}.ts`，并在 `nodesVisual.ts` 补齐 `nudgeSelectedNodes/setSelectedNodesVisible`。
+  - 已完成 H2 顶层导出收敛：`packages/editor-core/src/headless/index.ts` 与 `packages/editor-core/src/index.ts` 暴露 clipboard/hotkeys/selectors API 与类型。
+  - 已采用 Vue 薄封装路径：`packages/editor/src/app/composables/useGlobalHotkeys.ts` 改为复用 core `resolveHeadlessHotkey` 解释器，仅保留 store action 转发。
+  - 新增测试覆盖：
+    - `headless-capability-selectors.test.ts`
+    - `clipboard-copy-paste.test.ts`
+    - `clipboard-delete-selected.test.ts`
+    - `hotkeys-resolver.test.ts`
+    - `hotkeys-guard-rules.test.ts`
+    - `hotkeys-window-lifecycle.test.ts`
+    - `hotkeys-single-instance-assumption.test.ts`
+    - `headless-h2-public-api.test.ts`
+    - `packages/editor/src/__tests__/useGlobalHotkeys-thin-wrapper.test.ts`
+  - 验证命令：`pnpm --filter @ek-aiot/2d-editor-core test`、`pnpm --filter @ek-aiot/2d-editor test`、`pnpm --filter @ek-aiot/2d-editor-core typecheck`、`pnpm --filter @ek-aiot/2d-editor typecheck`、`pnpm --filter @ek-aiot/2d-editor-core build`、`pnpm --filter @ek-aiot/2d-editor build`、`pnpm lint`、`pnpm typecheck`、`pnpm build`。
 
 ## System-Wide Impact
 

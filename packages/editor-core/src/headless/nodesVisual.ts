@@ -11,6 +11,42 @@ function clampFloat(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+export function setSelectedNodesVisible(state: HeadlessState, visible: boolean): void {
+  if (state.selectedNodeIds.length < 2) return;
+
+  const selectedIds = new Set(state.selectedNodeIds);
+  const patches = state.nodes
+    .filter((node) => selectedIds.has(node.id) && node.visual.visible !== visible)
+    .map((node) => ({
+      id: node.id,
+      patch: { visible },
+    }));
+
+  if (patches.length === 0) return;
+  patchNodesVisual(state, patches);
+}
+
+export function nudgeSelectedNodes(state: HeadlessState, params: { dx: number; dy: number }): void {
+  const { dx, dy } = params;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+  if (dx === 0 && dy === 0) return;
+  if (state.selectedNodeIds.length === 0) return;
+
+  const selectedIds = new Set(state.selectedNodeIds);
+  const patches = state.nodes
+    .filter((node) => selectedIds.has(node.id))
+    .map((node) => ({
+      id: node.id,
+      patch: {
+        x: node.visual.x + dx,
+        y: node.visual.y + dy,
+      },
+    }));
+
+  if (patches.length === 0) return;
+  patchNodesVisual(state, patches);
+}
+
 export function patchNodesVisual(
   state: HeadlessState,
   patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,

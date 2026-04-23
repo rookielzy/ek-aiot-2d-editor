@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+
+import type { NodeInstance } from "../../types/schema";
+import {
+  selectCanPaste,
+  selectCanRedo,
+  selectCanUndo,
+  selectHeadlessCapabilities,
+} from "../selectors";
+import { createHeadlessState } from "../state";
+
+function buildNode(id: string): NodeInstance {
+  return {
+    id,
+    type: "rect",
+    name: `node-${id}`,
+    visual: {
+      x: 0,
+      y: 0,
+      width: 120,
+      height: 80,
+      rotation: 0,
+      zIndex: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#0ea5e9",
+      stroke: "#000000",
+      strokeWidth: 0,
+    },
+    businessData: {
+      deviceInfo: { isBound: false },
+      dataBindings: [],
+    },
+  };
+}
+
+describe("headless capability selectors", () => {
+  it("默认 state 下能力判定为不可 undo/redo/paste", () => {
+    const state = createHeadlessState();
+
+    expect(selectCanUndo(state)).toBe(false);
+    expect(selectCanRedo(state)).toBe(false);
+    expect(selectCanPaste(state)).toBe(false);
+    expect(selectHeadlessCapabilities(state)).toEqual({
+      canUndo: false,
+      canRedo: false,
+      canPaste: false,
+      hasSelection: false,
+      hasMultiSelection: false,
+      selectedCount: 0,
+    });
+  });
+
+  it("状态变化后 capability selectors 可立即反映，pasteCount 不影响 canPaste", () => {
+    const state = createHeadlessState({
+      initialState: {
+        nodes: [buildNode("n-1"), buildNode("n-2")],
+      },
+    });
+
+    state.history.past.push({
+      schemaVersion: 1,
+      canvas: state.canvas,
+      nodes: state.nodes,
+    });
+    state.history.future.push({
+      schemaVersion: 1,
+      canvas: state.canvas,
+      nodes: state.nodes,
+    });
+    state.clipboard.nodes = [buildNode("clip-1")];
+    state.clipboard.pasteCount = 3;
+    state.selectedNodeIds = ["n-1", "n-2"];
+
+    expect(selectCanUndo(state)).toBe(true);
+    expect(selectCanRedo(state)).toBe(true);
+    expect(selectCanPaste(state)).toBe(true);
+    expect(selectHeadlessCapabilities(state)).toEqual({
+      canUndo: true,
+      canRedo: true,
+      canPaste: true,
+      hasSelection: true,
+      hasMultiSelection: true,
+      selectedCount: 2,
+    });
+  });
+
+  it("异常结构可安全回退到默认判定", () => {
+    const malformedState = {
+      history: { past: "not-array", future: { length: 1 } },
+      clipboard: { nodes: null },
+      selectedNodeIds: "oops",
+    };
+
+    expect(selectCanUndo(malformedState)).toBe(false);
+    expect(selectCanRedo(malformedState)).toBe(false);
+    expect(selectCanPaste(malformedState)).toBe(false);
+    expect(selectHeadlessCapabilities(malformedState)).toEqual({
+      canUndo: false,
+      canRedo: false,
+      canPaste: false,
+      hasSelection: false,
+      hasMultiSelection: false,
+      selectedCount: 0,
+    });
+  });
+});
