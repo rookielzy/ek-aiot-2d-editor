@@ -133,12 +133,12 @@ flowchart LR
   Stage["Konva StageHandle（createStage）"]
   Runtime["bindingValues connectors（http/ws）"]
 
-  ReactUI -->|dispatch/actions| Headless
-  Headless -->|state subscribe| Bridge
-  Bridge -->|setNodes/setSelection/...| Stage
-  Stage -->|callbacks| Bridge
-  Runtime -->|onUpdate(values)| ReactUI
-  Runtime -->|onUpdate(values)| Bridge
+  ReactUI -->|"dispatch/actions"| Headless
+  Headless -->|"state subscribe"| Bridge
+  Bridge -->|"setNodes/setSelection/..."| Stage
+  Stage -->|"callbacks"| Bridge
+  Runtime -->|"onUpdate(values)"| ReactUI
+  Runtime -->|"onUpdate(values)"| Bridge
 ```
 
 ## Implementation Units
