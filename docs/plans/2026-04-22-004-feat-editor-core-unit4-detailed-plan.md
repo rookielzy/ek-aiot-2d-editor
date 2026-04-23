@@ -1,7 +1,7 @@
 ---
 title: "feat: Unit 4 细化——React 集成文档与仓库文档同步"
 type: feat
-status: active
+status: completed
 date: 2026-04-22
 origin: docs/plans/2026-04-16-001-feat-editor-core-package-plan.md
 ---
@@ -92,7 +92,7 @@ Unit 4 目标是交付“最短可跑 + 边界清晰 + 与实际 exports 对齐�
 
 ## Implementation Units
 
-- [ ] **Unit 4.1: 新增 React 集成主文档（最短可跑 + 能力映射）**
+- [x] **Unit 4.1: 新增 React 集成主文档（最短可跑 + 能力映射）**
 
 **Goal:** 交付 `docs/integration-react.md`，覆盖从安装到最小可编辑画布的完整接入路径。
 
@@ -127,7 +127,7 @@ Unit 4 目标是交付“最短可跑 + 边界清晰 + 与实际 exports 对齐�
 **Verification:**
 - 文档步骤完整且可执行；关键术语与 core 实际 API 一致。
 
-- [ ] **Unit 4.2: 文档示例片段源文件与类型一致性校验**
+- [x] **Unit 4.2: 文档示例片段源文件与类型一致性校验**
 
 **Goal:** 为 React 文档代码片段建立“可检查源”，避免文档示例长期失真。
 
@@ -141,6 +141,7 @@ Unit 4 目标是交付“最短可跑 + 边界清晰 + 与实际 exports 对齐�
 - Create: `docs/examples/react-core/runtime-connectors.ts`
 - Create: `docs/examples/react-core/tsconfig.json`
 - Create: `docs/examples/react-core/snippets.typecheck.ts`
+- Create: `docs/examples/react-core/react-shim.d.ts`
 
 **Approach:**
 - 将 `docs/integration-react.md` 中关键片段落地为独立示例源文件，文档引用这些片段而非手写重复版本。
@@ -159,7 +160,7 @@ Unit 4 目标是交付“最短可跑 + 边界清晰 + 与实际 exports 对齐�
 **Verification:**
 - 文档片段具备“可编译验证”的单一事实来源，降低漂移风险。
 
-- [ ] **Unit 4.3: 仓库文档导航与架构分层同步**
+- [x] **Unit 4.3: 仓库文档导航与架构分层同步**
 
 **Goal:** 更新仓库文档入口，使读者能快速理解 core 与 editor 的分工，以及各自文档入口。
 
@@ -190,7 +191,7 @@ Unit 4 目标是交付“最短可跑 + 边界清晰 + 与实际 exports 对齐�
 **Verification:**
 - 新读者可在 1 次跳转内找到对应栈的集成文档，且不混淆 core/editor 职责。
 
-- [ ] **Unit 4.4: CRA/Webpack 5 文档可执行性验收与计划回写**
+- [x] **Unit 4.4: CRA/Webpack 5 文档可执行性验收与计划回写**
 
 **Goal:** 用最小可执行验收清单确认文档可落地，并同步总计划 Unit 4 状态。
 
@@ -242,6 +243,12 @@ Unit 4 目标是交付“最短可跑 + 边界清晰 + 与实际 exports 对齐�
 
 - Unit 4 完成后，需要回写总计划 Unit 4 状态，并保持 `docs/README.md` 导航与实际文件一致。
 - 若后续引入 `apps/react-playground`，应将其作为独立任务并在本计划的 Deferred 区域升级为正式后续项。
+- 2026-04-23 验收记录：
+  - React 集成主文档已新增：`docs/integration-react.md`。
+  - 文档片段源码已落地并可类型检查：`docs/examples/react-core/*`。
+  - 导航与架构文档已同步：`docs/README.md`、`docs/project-structure.md`、`docs/architecture.md`、`docs/integration.md`。
+  - 验证命令：`pnpm exec tsc -p docs/examples/react-core/tsconfig.json --noEmit`、`pnpm lint`、`pnpm typecheck`、`pnpm exec prettier --check`（本单元改动文件集合）。
+  - 说明：仓库全量 `pnpm format:check` 仍受历史 Prettier 差异文件影响，本单元以改动文件级格式检查作为验收口径。
 
 ## Sources & References
 

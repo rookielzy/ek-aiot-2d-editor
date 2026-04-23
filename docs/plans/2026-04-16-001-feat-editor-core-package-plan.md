@@ -264,7 +264,7 @@ flowchart LR
 - 2026-04-23 验收记录：`packages/editor/src/canvas/createStage.ts`、`runtime/*`、`types/{schema,interaction,runtime}.ts`、`utils/*` 已切换为 core 薄封装 re-export；`packages/editor/package.json` 已新增 `@ek-aiot/2d-editor-core` dependency 且 `vite.config.ts` external 覆盖 core。
 - 2026-04-23 验证命令：`pnpm --filter @ek-aiot/2d-editor test`、`pnpm --filter playground test`、`pnpm typecheck`、`pnpm build`、`pnpm lint` 通过。
 
-- [ ] **Unit 4: React（CRA/Webpack 5）集成文档与 repo 文档更新**
+- [x] **Unit 4: React（CRA/Webpack 5）集成文档与 repo 文档更新**
 
 **Goal:** 提供 React 使用 `@ek-aiot/2d-editor-core` 的最短可跑示例与集成约束说明，并更新仓库文档导航与结构说明。
 
@@ -288,6 +288,9 @@ flowchart LR
 
 **Verification:**
 - 文档与实际 exports 对齐（示例代码不引用不存在的导出）；docs 导航可找到新增文档。
+- 2026-04-23 验收记录：`docs/integration-react.md` 已新增；`docs/examples/react-core/{canvas-host-like.tsx,stage-bridge.ts,runtime-connectors.ts,snippets.typecheck.ts,react-shim.d.ts}` 已作为文档片段源落地。
+- 2026-04-23 验证命令：`pnpm exec tsc -p docs/examples/react-core/tsconfig.json --noEmit`、`pnpm lint`、`pnpm typecheck` 通过；`pnpm exec prettier --check`（本单元改动文件集合）通过。
+- 说明：仓库当前存在历史 `prettier --check` 差异文件，`pnpm format:check` 全量检查未作为本单元通过性判定。
 
 - [ ] **Unit 5: Headless H1（state + history + stage callbacks 落库）**
 

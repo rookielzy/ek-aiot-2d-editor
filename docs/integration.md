@@ -10,6 +10,8 @@
 
 对外导出见：`packages/editor/src/index.ts`
 
+> React 场景请使用 `@ek-aiot/2d-editor-core`，并参考 `./integration-react.md`。
+
 ## 2. 环境与依赖
 
 ### 2.1 ESM only

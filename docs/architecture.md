@@ -2,13 +2,37 @@
 
 ## TL;DR
 
+- `@ek-aiot/2d-editor-core`：stage/types/runtime/utils 能力源（框架无关）
 - Store（Pinia）：唯一权威状态；只存可序列化 JSON
 - Canvas Engine（Konva）：只管渲染与交互临时态；通过 callback 回流 patch 到 store
 - `CanvasHost`：桥接层；watch store → 推送到 stage；stage → 回调 patch 给 store
 - `mode / layout / hotkeys / bindingValues / storeId / theme / locale / messages / materials / materialMergeStrategy`：宿主运行态输入；不进 `EditorDocument`
 
+## core 与 editor 分层
+
+`@ek-aiot/2d-editor-core` 是统一能力源，`@ek-aiot/2d-editor` 负责 Vue/Pinia 壳层与对外 UI 组装。
+
+```mermaid
+flowchart LR
+  HostVue["Vue Host"]
+  HostReact["React Host"]
+  Editor["`@ek-aiot/2d-editor`\n(UI + store)"]
+  Core["`@ek-aiot/2d-editor-core`\n(stage + types + runtime + utils)"]
+
+  HostVue --> Editor
+  Editor --> Core
+  HostReact --> Core
+```
+
+当前 editor 包内的 `createStage/runtime/types/utils` 已迁移为薄封装 re-export，能力实现来源收敛到 core；因此 React 与 Vue 共享同一套底层行为语义。
+
 ## 分层与职责
 
+- Core（框架无关）：`packages/editor-core/src/**`
+  - stage：`packages/editor-core/src/createStage.ts` + `packages/editor-core/src/stage/**`
+  - runtime：`packages/editor-core/src/runtime/**`
+  - types：`packages/editor-core/src/types/**`
+  - utils：`packages/editor-core/src/utils/**`
 - UI（Vue）：`packages/editor/src/app/**`
   - 布局装配：`packages/editor/src/app/EditorShell.vue`
   - 面板组件：`packages/editor/src/app/components/**`

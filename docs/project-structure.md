@@ -9,8 +9,10 @@
 ├─ apps/
 │  └─ playground/          # 开发/演示应用（本地联调）
 ├─ packages/
-│  └─ editor/              # 发布包：@ek-aiot/2d-editor（ESM only）
+│  ├─ editor/              # 发布包：@ek-aiot/2d-editor（Vue 壳层，ESM only）
+│  └─ editor-core/         # 发布包：@ek-aiot/2d-editor-core（引擎层，ESM only）
 ├─ docs/                   # 项目文档（本目录）
+│  └─ examples/react-core/ # React 文档片段源（可类型检查）
 ├─ research/               # 过程文档：深读/调研记录
 ├─ plans/                  # 过程文档：方案/计划
 ├─ README.md               # 仓库入口（命令 + 关键约束 + docs 指针）
@@ -31,6 +33,18 @@
 - 依赖策略：
   - `vue/pinia/konva` 为 peerDependencies（不打进包）
 
+### `packages/editor-core`（发布包）
+
+- 包名：`@ek-aiot/2d-editor-core`
+- 入口：
+  - 对外 export：`packages/editor-core/src/index.ts`
+  - stage 入口：`packages/editor-core/src/createStage.ts`
+- 构建产物：`packages/editor-core/dist/`
+  - `index.js`（ESM）
+  - `index.d.ts`（类型声明）
+- 依赖策略：
+  - `konva` 为 peerDependency（不引入 Vue/Pinia）
+
 ### `apps/playground`（演示/联调）
 
 - 目的：本地开发与验证编辑器能力
@@ -43,6 +57,7 @@
 ## 关键代码入口（定位用）
 
 - 对外 API：
+  - `packages/editor-core/src/index.ts`（core exports：stage/types/runtime/utils）
   - `packages/editor/src/index.ts`
 - UI：
   - `packages/editor/src/app/EditorShell.vue`（布局装配：Toolbar/Material/Canvas/Sidebar）
@@ -56,6 +71,8 @@
   - `packages/editor/src/canvas/createStage.ts`（stage 装配 + 交互 orchestrate）
   - `packages/editor/src/canvas/stage/*`（grid/render/export/text overlay/transformer 等模块）
 - 数据：
+  - `packages/editor-core/src/types/schema.ts`（core Schema）
+  - `packages/editor-core/src/utils/editorDocumentCodec.ts`（core JSON 强校验 parse）
   - `packages/editor/src/types/schema.ts`（Schema：EditorDocument/NodeInstance/DataBindingItem）
   - `packages/editor/src/utils/editorDocumentCodec.ts`（导入 JSON 强校验）
 - 物料：

@@ -1,6 +1,6 @@
 # ek-aiot-2d-editor 文档
 
-> 2D 编辑器（Vue 3 + Pinia + Konva）。拖拽入画 → 属性编辑（含设备绑定/测点挂载）→ JSON 导入导出 → PNG 导出；同一套组件支持 `edit / preview / display` 三态。
+> 2D 编辑器能力栈：`@ek-aiot/2d-editor`（Vue 壳层）+ `@ek-aiot/2d-editor-core`（框架无关引擎层）。
 
 ## 导航
 
@@ -8,7 +8,8 @@
 - 技术架构：`./architecture.md`
 - 数据 Schema：`./schema.md`
 - Runtime 数据协议：`./data-protocol.md`
-- 集成指南：`./integration.md`
+- 集成指南（Vue / `@ek-aiot/2d-editor`）：`./integration.md`
+- 集成指南（React / `@ek-aiot/2d-editor-core`）：`./integration-react.md`
 - 交互与快捷键：`./interactions.md`
 - FAQ：`./faq.md`
 - 维护指南（可选）：`./contributing.md`
@@ -62,6 +63,7 @@ pnpm typecheck
 - `materials` 输入本身是 runtime-only；解析结果会同步到 `store.materials` 作为运行期工作副本
 - 编辑器 UI 使用 Tailwind class；你可以选择：引入预构建样式 `@ek-aiot/2d-editor/style.css`，或使用 Tailwind 扫描生成样式（见 `./integration.md`）
 - `@ek-aiot/2d-editor`：ESM only；`vue/pinia/konva` 为 peerDependencies
+- `@ek-aiot/2d-editor-core`：ESM only；`konva` 为 peerDependency；不包含 Vue/Pinia/UI 壳层
 
 ## 需求来源
 
