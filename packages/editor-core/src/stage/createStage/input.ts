@@ -1,0 +1,499 @@
+import Konva from "konva";
+
+import type { NodeInstance, PipePoint } from "../../types/schema";
+import {
+  EditorMode,
+  EditorTool,
+  type EditorMode as EditorModeValue,
+  type EditorTool as EditorToolValue,
+  type SnappingConfig,
+} from "../../types/interaction";
+import { isEditableTarget } from "../../utils/dom";
+import { isTextNodeType } from "../../utils/nodeTypes";
+
+import type { NodeRenderRef, StageSize } from "../types";
+import { normalizeRect } from "../math";
+import type { TextEditOverlayHandle } from "../textEditOverlay";
+
+import type { PipeDraftHandle } from "./pipeDraft";
+import type { PipeEditHandle } from "./pipeEdit";
+import type { SnapGuidesHandle } from "./snapGuides";
+import { createPointerMoveHandlers, type InputPointerState } from "./inputPointerMove";
+import type { ViewTransformHandle } from "./viewTransform";
+
+export interface InputHandle {
+  updateCursor: () => void;
+  resetSelectionGesture: () => void;
+  resetNodeDragGesture: () => void;
+  destroy: () => void;
+}
+
+function preventDefault(event: { cancelable: boolean; preventDefault: () => void }): void {
+  if (event.cancelable) event.preventDefault();
+}
+
+export function createInput(params: {
+  stageId: number;
+  activateStage: () => void;
+  isActiveStage: () => boolean;
+
+  stage: Konva.Stage;
+  content: HTMLDivElement;
+  worldGroup: Konva.Group;
+  gridLayer: Konva.Layer;
+  worldLayer: Konva.Layer;
+  uiLayer: Konva.Layer;
+  transformer: Konva.Transformer;
+  selectionRect: Konva.Rect;
+
+  viewTransform: ViewTransformHandle;
+  getStageSize: () => StageSize;
+  getWorldSize: () => StageSize;
+
+  nodeIdToRender: Map<string, NodeRenderRef>;
+  nodeIdToNode: Map<string, NodeInstance>;
+
+  getMode: () => EditorModeValue;
+  getTool: () => EditorToolValue;
+  getSelectedNodeIds: () => string[];
+  getCanvasConfig: () => { grid: { enabled: boolean; size: number } };
+  getSnappingConfig: () => SnappingConfig;
+
+  snapGuides: SnapGuidesHandle;
+  pipeDraft: PipeDraftHandle;
+  pipeEdit: PipeEditHandle | null;
+  textEditOverlay: TextEditOverlayHandle;
+
+  requestSelectionChange: (selectedNodeIds: string[]) => void;
+  requestToolChange: (tool: EditorToolValue) => void;
+  onNodesVisualPatch?: (
+    patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,
+  ) => void;
+
+  dragThreshold: number;
+  zoomScaleBy: number;
+}): InputHandle {
+  let isMouseOver = false;
+  let spacePressed = false;
+  let selectionDragActive = false;
+  const state: InputPointerState = {
+    panning: false, lastPointerPosition: null,
+    selectionPointerStart: null, selectionPointerLatest: null,
+    selectionOnEmpty: false, selectionHitNodeId: null,
+    selectionBaseIds: [], selectionBaseSet: new Set<string>(),
+    nodeDragPointerStart: null, nodeDragPointerLatest: null,
+    nodeDragActive: false, nodeDragHitNodeId: null,
+    nodeDragTargetIds: [], nodeDragSession: null,
+  };
+
+  function isEditMode(): boolean {
+    return params.getMode() === EditorMode.EDIT;
+  }
+
+  function updateCursor(): void {
+    if (!isMouseOver) {
+      params.content.style.cursor = "default";
+      return;
+    }
+
+    if (params.textEditOverlay.isActive()) {
+      params.content.style.cursor = "text";
+      return;
+    }
+
+    if (state.panning) {
+      params.content.style.cursor = "grabbing";
+      return;
+    }
+
+    if (spacePressed) {
+      params.content.style.cursor = "grab";
+      return;
+    }
+
+    if (isEditMode() && params.getTool() === EditorTool.DRAW_PIPE) {
+      params.content.style.cursor = "crosshair";
+      return;
+    }
+
+    params.content.style.cursor = "default";
+  }
+
+  function stopPanning(): void {
+    if (!state.panning) return;
+    state.panning = false;
+    state.lastPointerPosition = null;
+    updateCursor();
+  }
+
+  function resetSelectionGesture(): void {
+    state.selectionPointerStart = null;
+    state.selectionPointerLatest = null;
+    state.selectionOnEmpty = false;
+    selectionDragActive = false;
+    state.selectionHitNodeId = null;
+    state.selectionBaseIds = [];
+    state.selectionBaseSet = new Set<string>();
+
+    if (params.selectionRect.visible()) {
+      params.selectionRect.visible(false);
+      params.uiLayer.batchDraw();
+    }
+  }
+
+  function resetNodeDragGesture(): void {
+    state.nodeDragPointerStart = null;
+    state.nodeDragPointerLatest = null;
+    state.nodeDragActive = false;
+    state.nodeDragHitNodeId = null;
+    state.nodeDragTargetIds = [];
+    state.nodeDragSession = null;
+    params.snapGuides.hide();
+  }
+
+  function isTransformerHit(hit: Konva.Node | null): boolean {
+    let node: Konva.Node | null = hit;
+    while (node) {
+      if (node === params.transformer) return true;
+      node = node.getParent();
+    }
+    return false;
+  }
+
+  function resolveNodeIdFromHit(hit: Konva.Node | null): string | null {
+    let node: Konva.Node | null = hit;
+    while (node) {
+      const id = node.id();
+      if (id && params.nodeIdToRender.has(id)) return id;
+      node = node.getParent();
+    }
+    return null;
+  }
+
+  function onKeyDown(event: KeyboardEvent): void {
+    if (isEditableTarget(event.target)) return;
+
+    if (event.code === "Space") {
+      if (!spacePressed) {
+        spacePressed = true;
+        updateCursor();
+      }
+      if (isMouseOver) preventDefault(event);
+      return;
+    }
+
+    if (!isEditMode()) return;
+    if (!params.isActiveStage()) return;
+
+    const tool = params.getTool();
+
+    if (tool === EditorTool.DRAW_PIPE) {
+      if (event.key === "Escape") {
+        preventDefault(event);
+        params.pipeDraft.cancel();
+        return;
+      }
+      if (event.key === "Enter") {
+        preventDefault(event);
+        params.pipeDraft.finish();
+        return;
+      }
+      if (event.key === "Shift") {
+        params.pipeDraft.syncPreviewFromLatestPointer({ shiftKey: true });
+      }
+      return;
+    }
+
+    if (tool === EditorTool.EDIT_PIPE) {
+      if (event.key === "Escape") {
+        preventDefault(event);
+        params.pipeEdit?.cancelDrag({ revert: true });
+        params.requestToolChange(EditorTool.SELECT);
+        return;
+      }
+      if (event.key === "Shift") {
+        params.pipeEdit?.refreshDragPreviewFromLatestPointer({ shiftKey: true });
+      }
+    }
+  }
+
+  function onKeyUp(event: KeyboardEvent): void {
+    if (event.code === "Space") {
+      if (!spacePressed) return;
+      spacePressed = false;
+      stopPanning();
+      if (isMouseOver) preventDefault(event);
+      return;
+    }
+
+    if (event.key !== "Shift") return;
+    if (isEditableTarget(event.target)) return;
+    if (!isEditMode()) return;
+    if (!params.isActiveStage()) return;
+
+    const tool = params.getTool();
+    if (tool === EditorTool.DRAW_PIPE) {
+      params.pipeDraft.syncPreviewFromLatestPointer({ shiftKey: false });
+      return;
+    }
+
+    if (tool === EditorTool.EDIT_PIPE) {
+      params.pipeEdit?.refreshDragPreviewFromLatestPointer({ shiftKey: false });
+    }
+  }
+
+  function onContextMenu(event: MouseEvent): void {
+    preventDefault(event);
+  }
+
+  function onMouseEnter(): void {
+    isMouseOver = true;
+    params.activateStage();
+    updateCursor();
+  }
+
+  function onMouseLeave(): void {
+    isMouseOver = false;
+    stopPanning();
+    updateCursor();
+  }
+
+  function setPointerPositions(event: MouseEvent | WheelEvent): { x: number; y: number } | null {
+    params.stage.setPointersPositions(event);
+    return params.stage.getPointerPosition();
+  }
+
+  function viewportPointerToWorld(pointer: { x: number; y: number }): PipePoint | null {
+    const world = params.viewTransform.viewportToWorld(pointer);
+    if (!Number.isFinite(world.x) || !Number.isFinite(world.y)) return null;
+    return { x: world.x, y: world.y };
+  }
+
+  function onMouseDown(event: MouseEvent): void {
+    if (params.textEditOverlay.isActive()) return;
+    if (state.panning) return;
+
+    params.activateStage();
+
+    const shouldStartPan =
+      event.button === 2 || (event.button === 0 && spacePressed && !isEditableTarget(event.target));
+    if (shouldStartPan) {
+      preventDefault(event);
+
+      const pointer = setPointerPositions(event);
+      if (!pointer) return;
+
+      state.panning = true;
+      state.lastPointerPosition = { x: pointer.x, y: pointer.y };
+      updateCursor();
+      return;
+    }
+
+    if (event.button !== 0) return;
+    if (spacePressed) return;
+    if (!isEditMode()) return;
+
+    const tool = params.getTool();
+    if (tool === EditorTool.DRAW_PIPE) {
+      resetSelectionGesture();
+      resetNodeDragGesture();
+      const pointer = setPointerPositions(event);
+      if (!pointer) return;
+
+      preventDefault(event);
+
+      const pointerWorld = viewportPointerToWorld(pointer);
+      if (!pointerWorld) return;
+      params.pipeDraft.onPointerDownWorld({ point: pointerWorld, shiftKey: event.shiftKey });
+      return;
+    }
+
+    resetSelectionGesture();
+    resetNodeDragGesture();
+
+    const pointer = setPointerPositions(event);
+    if (!pointer) return;
+
+    const hit = params.stage.getIntersection(pointer);
+    if (isTransformerHit(hit)) return;
+
+    if (tool === EditorTool.EDIT_PIPE) {
+      const pointerWorld = viewportPointerToWorld(pointer);
+      if (!pointerWorld) return;
+
+      const started = params.pipeEdit?.startDragFromHit({ hit, pointerWorld });
+      if (started) {
+        preventDefault(event);
+        return;
+      }
+    }
+
+    preventDefault(event);
+
+    state.selectionPointerStart = { x: pointer.x, y: pointer.y };
+    state.selectionPointerLatest = state.selectionPointerStart;
+
+    state.selectionHitNodeId = resolveNodeIdFromHit(hit);
+    state.selectionOnEmpty = state.selectionHitNodeId === null;
+
+    if (state.selectionHitNodeId) {
+      state.nodeDragPointerStart = { x: pointer.x, y: pointer.y };
+      state.nodeDragPointerLatest = state.nodeDragPointerStart;
+      state.nodeDragHitNodeId = state.selectionHitNodeId;
+      state.nodeDragActive = false;
+    }
+
+    if (state.selectionOnEmpty) {
+      state.selectionBaseIds = event.shiftKey ? [...params.getSelectedNodeIds()] : [];
+      state.selectionBaseSet = new Set(state.selectionBaseIds);
+      if (!event.shiftKey) params.requestSelectionChange([]);
+    }
+  }
+
+  const { onMouseMove, onMouseUp } = createPointerMoveHandlers({
+    stage: params.stage,
+    worldGroup: params.worldGroup,
+    gridLayer: params.gridLayer,
+    worldLayer: params.worldLayer,
+    uiLayer: params.uiLayer,
+    transformer: params.transformer,
+    viewTransform: params.viewTransform,
+    nodeIdToRender: params.nodeIdToRender,
+    nodeIdToNode: params.nodeIdToNode,
+    getStageSize: params.getStageSize,
+    getWorldSize: params.getWorldSize,
+    getTool: params.getTool,
+    getSelectedNodeIds: params.getSelectedNodeIds,
+    getCanvasConfig: params.getCanvasConfig,
+    getSnappingConfig: params.getSnappingConfig,
+    isEditMode,
+    snapGuides: params.snapGuides,
+    pipeDraft: params.pipeDraft,
+    pipeEdit: params.pipeEdit,
+    requestSelectionChange: params.requestSelectionChange,
+    onNodesVisualPatch: params.onNodesVisualPatch,
+    dragThreshold: params.dragThreshold,
+    state,
+    preventDefault,
+    setPointerPositions,
+    viewportPointerToWorld,
+    stopPanning,
+    resetSelectionGesture,
+    resetNodeDragGesture,
+  });
+
+  function onDoubleClick(event: MouseEvent): void {
+    if (!isEditMode()) return;
+    if (state.panning) return;
+    if (event.button !== 0) return;
+    if (params.textEditOverlay.isActive()) return;
+
+    const tool = params.getTool();
+    if (tool === EditorTool.DRAW_PIPE) {
+      preventDefault(event);
+      params.pipeDraft.finish();
+      return;
+    }
+
+    const pointer = setPointerPositions(event);
+    if (!pointer) return;
+
+    const hit = params.stage.getIntersection(pointer);
+    if (isTransformerHit(hit)) return;
+
+    if (tool === EditorTool.EDIT_PIPE) {
+      const pointerWorld = viewportPointerToWorld(pointer);
+      if (!pointerWorld) return;
+
+      const consumed =
+        params.pipeEdit?.onDoubleClickWorld({ hit, pointerWorld }) === true;
+      if (consumed) preventDefault(event);
+      return;
+    }
+
+    const nodeId = resolveNodeIdFromHit(hit);
+    if (!nodeId) return;
+
+    const model = params.nodeIdToNode.get(nodeId);
+    if (!model || !isTextNodeType(model.type)) return;
+
+    preventDefault(event);
+    params.requestSelectionChange([nodeId]);
+    params.textEditOverlay.start(nodeId);
+  }
+
+  function onSelectionMouseMove(event: MouseEvent): void {
+    if (!state.selectionPointerStart || !state.selectionOnEmpty) return;
+    if (state.panning) return;
+
+    preventDefault(event);
+    const pointer = setPointerPositions(event);
+    if (!pointer) return;
+
+    state.selectionPointerLatest = { x: pointer.x, y: pointer.y };
+
+    const latest = state.selectionPointerLatest;
+    if (!latest) return;
+
+    const movedX = latest.x - state.selectionPointerStart.x;
+    const movedY = latest.y - state.selectionPointerStart.y;
+    const movedDistance = Math.hypot(movedX, movedY);
+
+    if (!selectionDragActive && movedDistance < params.dragThreshold) return;
+    if (!selectionDragActive) {
+      selectionDragActive = true;
+      params.selectionRect.visible(true);
+    }
+
+    const rect = normalizeRect(state.selectionPointerStart, latest);
+    params.selectionRect.position({ x: rect.x, y: rect.y });
+    params.selectionRect.size({ width: rect.width, height: rect.height });
+    params.uiLayer.batchDraw();
+  }
+
+  function onWheel(event: WheelEvent): void {
+    if (params.textEditOverlay.isActive()) return;
+    if (event.ctrlKey) return;
+    preventDefault(event);
+    const pointer = setPointerPositions(event);
+    if (!pointer) return;
+
+    params.viewTransform.zoomAroundViewportPoint({
+      anchor: pointer,
+      multiplier: event.deltaY < 0 ? params.zoomScaleBy : 1 / params.zoomScaleBy,
+    });
+  }
+
+  params.content.addEventListener("mouseenter", onMouseEnter);
+  params.content.addEventListener("mouseleave", onMouseLeave);
+  params.content.addEventListener("contextmenu", onContextMenu);
+  params.content.addEventListener("mousedown", onMouseDown);
+  params.content.addEventListener("mousemove", onMouseMove);
+  params.content.addEventListener("mousemove", onSelectionMouseMove);
+  params.content.addEventListener("mouseup", onMouseUp);
+  params.content.addEventListener("dblclick", onDoubleClick);
+  params.content.addEventListener("wheel", onWheel, { passive: false });
+  window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keyup", onKeyUp);
+  window.addEventListener("mouseup", onMouseUp);
+  function destroy(): void {
+    window.removeEventListener("keydown", onKeyDown);
+    window.removeEventListener("keyup", onKeyUp);
+    window.removeEventListener("mouseup", onMouseUp);
+    params.content.removeEventListener("mouseenter", onMouseEnter);
+    params.content.removeEventListener("mouseleave", onMouseLeave);
+    params.content.removeEventListener("contextmenu", onContextMenu);
+    params.content.removeEventListener("mousedown", onMouseDown);
+    params.content.removeEventListener("mousemove", onMouseMove);
+    params.content.removeEventListener("mousemove", onSelectionMouseMove);
+    params.content.removeEventListener("mouseup", onMouseUp);
+    params.content.removeEventListener("dblclick", onDoubleClick);
+    params.content.removeEventListener("wheel", onWheel);
+  }
+  return {
+    updateCursor,
+    resetSelectionGesture,
+    resetNodeDragGesture,
+    destroy,
+  };
+}

@@ -1,7 +1,7 @@
 ---
 title: "feat: Unit 2 细化——core v0.1 代码落位与 exports 收敛"
 type: feat
-status: active
+status: completed
 date: 2026-04-22
 origin: docs/plans/2026-04-16-001-feat-editor-core-package-plan.md
 ---
@@ -191,7 +191,7 @@ flowchart LR
 
 ## Implementation Units
 
-- [ ] **Unit 2.1: 建立 Unit 2 测试与验收基线（core 包内最小测试入口）**
+- [x] **Unit 2.1: 建立 Unit 2 测试与验收基线（core 包内最小测试入口）**
 
 **Goal:** 为后续迁移建立可复用的验证入口，避免“迁移完再补测试”导致回归难定位。
 
@@ -221,7 +221,7 @@ flowchart LR
 **Verification:**
 - core 包具备稳定测试入口；后续 Unit 2.2~2.5 可直接挂载测试用例。
 
-- [ ] **Unit 2.2: 迁移 types + utils + codec（纯逻辑域）**
+- [x] **Unit 2.2: 迁移 types + utils + codec（纯逻辑域）**
 
 **Goal:** 在 core 包内落地 schema/interaction/runtime 类型及通用工具，形成 runtime 与 stage 的基础依赖层。
 
@@ -262,7 +262,7 @@ flowchart LR
 **Verification:**
 - types + utils 在 core 内可独立被 runtime/stage 引用，且测试覆盖关键分支通过。
 
-- [ ] **Unit 2.3: 迁移 runtime 协议与 connectors**
+- [x] **Unit 2.3: 迁移 runtime 协议与 connectors**
 
 **Goal:** 在 core 包内提供完整 `bindingValues` 协议能力（解析、归约、客户端消息、HTTP/WS connectors、required keys）。
 
@@ -301,7 +301,7 @@ flowchart LR
 **Verification:**
 - runtime API 在 core 内完整可用，且协议语义与现有 editor 实现一致。
 
-- [ ] **Unit 2.4: 迁移 stage 引擎与 createStage 公开契约**
+- [x] **Unit 2.4: 迁移 stage 引擎与 createStage 公开契约**
 
 **Goal:** 落地 core 的 `createStage/StageHandle` 与完整 stage 子模块，提供 React MVP 可用的画布引擎能力。
 
@@ -373,7 +373,7 @@ flowchart LR
 **Verification:**
 - stage 能力在 core 包中独立可用，且关键回调与错误语义与现有实现对齐。
 
-- [ ] **Unit 2.5: 收敛 core 对外 exports 与边界守卫**
+- [x] **Unit 2.5: 收敛 core 对外 exports 与边界守卫**
 
 **Goal:** 将 Unit 2 迁移产物收敛到稳定 `index.ts` 导出面，并显式守卫“禁止导出清单”。
 
@@ -427,6 +427,10 @@ flowchart LR
 
 - Unit 2 完成后，需要在总计划 `docs/plans/2026-04-16-001-feat-editor-core-package-plan.md` 勾选 Unit 2 并附导出矩阵快照。
 - `packages/editor-core/README.md` 应同步明确 “what is included / not included”，避免 React 接入方误以为包含 materials/dnd。
+- 2026-04-23 验收记录：
+  - `pnpm --filter @ek-aiot/2d-editor-core test` 通过（9 个测试文件，24 条用例）。
+  - `pnpm --filter @ek-aiot/2d-editor-core typecheck` 与 `pnpm --filter @ek-aiot/2d-editor-core build` 通过。
+  - `pnpm typecheck`、`pnpm build`、`pnpm lint` 在 workspace 级别通过。
 
 ## Sources & References
 

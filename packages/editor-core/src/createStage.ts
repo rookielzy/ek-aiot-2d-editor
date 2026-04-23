@@ -1,0 +1,500 @@
+import { CanvasSizeMode, type CanvasConfig, type NodeInstance } from "./types/schema";
+import { EditorMode, EditorTool, type SnappingConfig } from "./types/interaction";
+import type { BindingValues } from "./types/runtime";
+import { MIN_NODE_SIZE } from "./utils/render";
+import type { NodeRenderRef, StageSize } from "./stage/types";
+import { getWorldSize } from "./stage/math";
+import { createPngExporter } from "./stage/exportPng";
+import { createImageCache } from "./stage/imageCache";
+import { createNodeRenderer } from "./stage/nodeRenderer";
+import { createTextEditOverlay } from "./stage/textEditOverlay";
+import { attachTransformerHandlers } from "./stage/transformerController";
+
+import { normalizeSnappingConfig } from "./stage/createStage/helpers";
+import {
+  DEFAULT_POLYGON_SIDES,
+  DEFAULT_SNAPPING_THRESHOLD_PX,
+  DEFAULT_STAGE_UI_MESSAGES,
+  DEFAULT_STAGE_UI_THEME,
+  DEFAULT_TEXT_FILL,
+  DEFAULT_TEXT_FONT_SIZE,
+  MAX_ZOOM_SCALE,
+  MIN_TEXT_BOX_SIZE,
+  MIN_ZOOM_SCALE,
+  PIPE_FLOW_OVERLAY_COLOR,
+  PIPE_FLOW_OVERLAY_DASH,
+  PIPE_FLOW_OVERLAY_OPACITY,
+  TRANSPARENT_FILL,
+  ZOOM_SCALE_BY,
+} from "./stage/createStage/constants";
+import { createInput } from "./stage/createStage/input";
+import { createMaterialResolver } from "./stage/createStage/materialResolver";
+import { createModeTool } from "./stage/createStage/modeTool";
+import { createNodeRefresh } from "./stage/createStage/nodeRefresh";
+import { createNodeRenderUpdate } from "./stage/createStage/nodeRenderUpdate";
+import { createNodeTheme } from "./stage/createStage/nodeTheme";
+import { createNodeTree } from "./stage/createStage/nodeTree";
+import { createPipeAnchorReference } from "./stage/createStage/pipeAnchors";
+import { createPipeDraft } from "./stage/createStage/pipeDraft";
+import { createPipeEdit, type PipeEditHandle } from "./stage/createStage/pipeEdit";
+import { createPipeSnap } from "./stage/createStage/pipeSnap";
+import { createRuntimeDisplay } from "./stage/createStage/runtimeDisplay";
+import { createSelection } from "./stage/createStage/selection";
+import { createStageScene } from "./stage/createStage/scene";
+import { createSnapGuides } from "./stage/createStage/snapGuides";
+import { createStageUi } from "./stage/createStage/stageUi";
+import { createViewTransform } from "./stage/createStage/viewTransform";
+import type {
+  CreateStageOptions,
+  ExportPngOptions,
+  StageHandle,
+} from "./stage/createStage/publicTypes";
+
+export type { StageSize } from "./stage/types";
+export type { CreateStageOptions, ExportPngOptions, StageHandle } from "./stage/createStage/publicTypes";
+
+let stageSeq = 0;
+let activeStageId = 0;
+
+function nextStageId(): number {
+  stageSeq += 1;
+  return stageSeq;
+}
+
+export function createStage(
+  container: HTMLDivElement,
+  options: CreateStageOptions = {},
+): StageHandle {
+  const stageId = nextStageId();
+
+  let stageSize: StageSize = {
+    width: Math.max(container.clientWidth, 1),
+    height: Math.max(container.clientHeight, 1),
+  };
+
+  let canvasConfig: CanvasConfig = {
+    sizeMode: CanvasSizeMode.FIT,
+    fixedSize: { width: stageSize.width, height: stageSize.height },
+    backgroundColor: "#ffffff",
+    grid: {
+      enabled: true,
+      size: 24,
+      color: "#e2e8f0",
+      opacity: 1,
+      strokeWidth: 1,
+    },
+  };
+  let snappingConfig: SnappingConfig = {
+    enabled: false,
+    thresholdPx: DEFAULT_SNAPPING_THRESHOLD_PX,
+  };
+
+  let worldSize: StageSize = getWorldSize(canvasConfig, stageSize);
+
+  const modeTool = createModeTool({
+    initialMode: options.mode ?? EditorMode.EDIT,
+    initialTool: EditorTool.SELECT,
+    onToolRequest: options.onToolRequest,
+    onPipeDrawCommit: options.onPipeDrawCommit,
+  });
+
+  const initialTheme = options.uiTheme ?? DEFAULT_STAGE_UI_THEME;
+  const initialMessages = options.uiMessages ?? DEFAULT_STAGE_UI_MESSAGES;
+
+  const scene = createStageScene({
+    container,
+    stageSize,
+    worldSize,
+    getStageSize: () => stageSize,
+    uiTheme: initialTheme,
+    minNodeSize: MIN_NODE_SIZE,
+  });
+
+  const {
+    stage,
+    content,
+    gridLayer,
+    worldLayer,
+    uiLayer,
+    background,
+    grid,
+    worldGroup,
+    worldBoundsRect,
+    nodesGroup,
+    pipeDraftLine,
+    selectionRect,
+    verticalGuideLine,
+    horizontalGuideLine,
+    transformer,
+  } = scene;
+
+  const DRAG_THRESHOLD = 3;
+  const PIPE_VERTEX_HANDLE_RADIUS = 6;
+
+  let input: ReturnType<typeof createInput> | null = null;
+  let pipeEdit: PipeEditHandle | null = null;
+
+  const nodeIdToRender = new Map<string, NodeRenderRef>();
+  const nodeIdToNode = new Map<string, NodeInstance>();
+
+  const imageCache = createImageCache();
+  let stageDestroyed = false;
+
+  const viewTransform = createViewTransform({
+    stage,
+    content,
+    background,
+    grid,
+    gridLayer,
+    worldLayer,
+    worldGroup,
+    worldBoundsRect,
+    getStageSize: () => stageSize,
+    getWorldSize: () => worldSize,
+    minZoomScale: MIN_ZOOM_SCALE,
+    maxZoomScale: MAX_ZOOM_SCALE,
+    zoomScaleBy: ZOOM_SCALE_BY,
+    onScaleChange: () => pipeEdit?.applyHandleScale(),
+  });
+
+  const snapGuides = createSnapGuides({
+    uiLayer,
+    verticalGuideLine,
+    horizontalGuideLine,
+    getStageSize: () => stageSize,
+    worldToViewportX: viewTransform.worldToViewportX,
+    worldToViewportY: viewTransform.worldToViewportY,
+  });
+
+  const pipeSnap = createPipeSnap({
+    getSnappingConfig: () => snappingConfig,
+    getCanvasConfig: () => canvasConfig,
+    getWorldScale: () => worldGroup.scaleX(),
+  });
+
+  const ui = createStageUi({
+    initialTheme,
+    initialMessages,
+    worldBoundsRect,
+    pipeDraftLine,
+    selectionRect,
+    verticalGuideLine,
+    horizontalGuideLine,
+    transformer,
+  });
+
+  const material = createMaterialResolver({
+    resolveMaterialByType: options.resolveMaterialByType,
+  });
+
+  const selection = createSelection({
+    getMode: modeTool.getMode,
+    getTool: modeTool.getTool,
+    nodeIdToRender,
+    nodeIdToNode,
+    transformer,
+    uiLayer,
+    worldLayer,
+    resolveRenderTypeForNodeType: material.resolveRenderTypeForNodeType,
+    onSelectionChange: options.onSelectionChange,
+    syncPipeEditHandles: () => pipeEdit?.syncHandles(),
+  });
+
+  const nodeRenderer = createNodeRenderer({
+    resolveRenderTypeForNodeType: material.resolveRenderTypeForNodeType,
+    resolveSrcForNodeType: material.resolveSrcForNodeType,
+    getCachedImage: imageCache.getCachedImage,
+    loadHtmlImage: imageCache.loadHtmlImage,
+    isStageDestroyed: () => stageDestroyed,
+    requestWorldDraw: () => worldLayer.batchDraw(),
+    defaultPolygonSides: DEFAULT_POLYGON_SIDES,
+    defaultTextFontSize: DEFAULT_TEXT_FONT_SIZE,
+    defaultTextFill: DEFAULT_TEXT_FILL,
+    getUiTheme: ui.getUiTheme,
+    getUiMessages: ui.getUiMessages,
+    pipeFlowOverlayDash: PIPE_FLOW_OVERLAY_DASH,
+    pipeFlowOverlayColor: PIPE_FLOW_OVERLAY_COLOR,
+    pipeFlowOverlayOpacity: PIPE_FLOW_OVERLAY_OPACITY,
+  });
+
+  const textEditOverlay = createTextEditOverlay({
+    content,
+    minTextBoxSize: MIN_TEXT_BOX_SIZE,
+    defaultTextFill: DEFAULT_TEXT_FILL,
+    getNodeRender: (nodeId) => nodeIdToRender.get(nodeId),
+    getNodeModel: (nodeId) => nodeIdToNode.get(nodeId),
+    getTextContent: nodeRenderer.getTextContentFromNode,
+    getUiTheme: ui.getUiTheme,
+    onNodeTextPatch: options.onNodeTextPatch,
+    updateCursor: () => input?.updateCursor(),
+    requestWorldDraw: () => worldLayer.batchDraw(),
+    requestUiDraw: () => uiLayer.batchDraw(),
+  });
+
+  const nodeRenderUpdate = createNodeRenderUpdate({
+    resolveRenderTypeForNodeType: material.resolveRenderTypeForNodeType,
+    getTextContentFromNode: nodeRenderer.getTextContentFromNode,
+    getActiveTextEditNodeId: textEditOverlay.getActiveNodeId,
+    getUiTheme: ui.getUiTheme,
+    getUiMessages: ui.getUiMessages,
+    defaultPolygonSides: DEFAULT_POLYGON_SIDES,
+    defaultTextFontSize: DEFAULT_TEXT_FONT_SIZE,
+    defaultTextFill: DEFAULT_TEXT_FILL,
+    pipeFlowOverlayDash: PIPE_FLOW_OVERLAY_DASH,
+    pipeFlowOverlayColor: PIPE_FLOW_OVERLAY_COLOR,
+    pipeFlowOverlayOpacity: PIPE_FLOW_OVERLAY_OPACITY,
+  });
+
+  const nodeTheme = createNodeTheme({
+    nodeIdToRender,
+    nodeIdToNode,
+    getActiveTextEditNodeId: textEditOverlay.getActiveNodeId,
+    getTextContentFromNode: nodeRenderer.getTextContentFromNode,
+    getUiTheme: ui.getUiTheme,
+    getUiMessages: ui.getUiMessages,
+    transparentFill: TRANSPARENT_FILL,
+    worldLayer,
+  });
+
+  const nodeTree = createNodeTree({
+    nodesGroup,
+    nodeRenderer,
+    textEditOverlay,
+    nodeIdToRender,
+    nodeIdToNode,
+    detachTransformer: selection.detachTransformer,
+    renderUpdate: nodeRenderUpdate,
+  });
+
+  const runtimeDisplay = createRuntimeDisplay({
+    nodeIdToRender,
+    nodeIdToNode,
+    resolveRenderTypeForNodeType: material.resolveRenderTypeForNodeType,
+    worldLayer,
+    getMode: modeTool.getMode,
+    pipeFlowOverlayDash: PIPE_FLOW_OVERLAY_DASH,
+  });
+
+  const pipeAnchors = createPipeAnchorReference({
+    worldGroup,
+    nodeIdToRender,
+    nodeIdToNode,
+  });
+
+  const pipeDraft = createPipeDraft({
+    pipeDraftLine,
+    snapGuides,
+    pipeSnap,
+    getMode: modeTool.getMode,
+    getTool: modeTool.getTool,
+    getSnappingEnabled: () => snappingConfig.enabled,
+    buildPipeAnchorReferenceRects: () => pipeAnchors.buildPipeAnchorReferenceRects(),
+    requestWorldDraw: () => worldLayer.batchDraw(),
+    requestToolChange: modeTool.requestToolChange,
+    onCommit: (pointsWorld) => {
+      options.onPipeDrawCommit?.({ pointsWorld });
+    },
+  });
+
+  pipeEdit = createPipeEdit({
+    worldGroup,
+    worldLayer,
+    nodeIdToRender,
+    nodeIdToNode,
+    snapGuides,
+    pipeSnap,
+    renderUpdate: nodeRenderUpdate,
+    buildPipeAnchorReferenceRects: pipeAnchors.buildPipeAnchorReferenceRects,
+    getMode: modeTool.getMode,
+    getTool: modeTool.getTool,
+    getCanvasConfig: () => canvasConfig,
+    getSelectedNodeIds: selection.getSelectedNodeIds,
+    getSnappingEnabled: () => snappingConfig.enabled,
+    getUiTheme: ui.getUiTheme,
+    pipeVertexHandleRadius: PIPE_VERTEX_HANDLE_RADIUS,
+    onCommit: options.onPipeEditCommit,
+  });
+
+  input = createInput({
+    stageId,
+    activateStage: () => {
+      activeStageId = stageId;
+    },
+    isActiveStage: () => activeStageId === stageId,
+    stage,
+    content,
+    worldGroup,
+    gridLayer,
+    worldLayer,
+    uiLayer,
+    transformer,
+    selectionRect,
+    viewTransform,
+    getStageSize: () => stageSize,
+    getWorldSize: () => worldSize,
+    nodeIdToRender,
+    nodeIdToNode,
+    getMode: modeTool.getMode,
+    getTool: modeTool.getTool,
+    getSelectedNodeIds: selection.getSelectedNodeIds,
+    getCanvasConfig: () => canvasConfig,
+    getSnappingConfig: () => snappingConfig,
+    snapGuides,
+    pipeDraft,
+    pipeEdit,
+    textEditOverlay,
+    requestSelectionChange: selection.requestSelectionChange,
+    requestToolChange: modeTool.requestToolChange,
+    onNodesVisualPatch: options.onNodesVisualPatch,
+    dragThreshold: DRAG_THRESHOLD,
+    zoomScaleBy: ZOOM_SCALE_BY,
+  });
+
+  const nodeRefresh = createNodeRefresh({
+    getTool: modeTool.getTool,
+    isStageDestroyed: () => stageDestroyed,
+    nodeTree,
+    pipeDraft,
+    getPipeEdit: () => pipeEdit,
+    snapGuides,
+    selection,
+    runtimeDisplay,
+    requestWorldDraw: () => worldLayer.batchDraw(),
+  });
+
+  modeTool.attach({
+    selection,
+    pipeDraft,
+    getPipeEdit: () => pipeEdit,
+    runtimeDisplay,
+    worldLayerBatchDraw: () => worldLayer.batchDraw(),
+    uiLayerBatchDraw: () => uiLayer.batchDraw(),
+    textEditOverlay,
+    getInput: () => input,
+  });
+
+  ui.attach({
+    nodeTheme,
+    textEditOverlay,
+    worldLayer,
+    uiLayer,
+    getPipeEdit: () => pipeEdit,
+  });
+
+  function setBindingValues(nextBindingValues: BindingValues): void {
+    runtimeDisplay.setBindingValues(nextBindingValues);
+  }
+
+  attachTransformerHandlers({
+    transformer,
+    nodeIdToRender,
+    nodeIdToNode,
+    resolveRenderTypeForNodeType: material.resolveRenderTypeForNodeType,
+    minNodeSize: MIN_NODE_SIZE,
+    defaultPolygonSides: DEFAULT_POLYGON_SIDES,
+    onNodesVisualPatch: options.onNodesVisualPatch,
+    requestWorldDraw: () => worldLayer.batchDraw(),
+    requestUiDraw: () => uiLayer.batchDraw(),
+  });
+
+  function setSize(size: StageSize): void {
+    stageSize = viewTransform.setStageSize(size);
+
+    if (canvasConfig.sizeMode === CanvasSizeMode.FIT) {
+      worldSize = viewTransform.setWorldSize(getWorldSize(canvasConfig, stageSize));
+    }
+
+    viewTransform.clampWorldGroupPosition();
+    gridLayer.batchDraw();
+    stage.batchDraw();
+  }
+
+  function setCanvasConfig(canvas: CanvasConfig): void {
+    canvasConfig = canvas;
+    background.fill(canvas.backgroundColor);
+    grid.setGrid(canvas.grid);
+
+    worldSize = viewTransform.setWorldSize(getWorldSize(canvas, stageSize));
+    viewTransform.clampWorldGroupPosition();
+    gridLayer.batchDraw();
+    worldLayer.batchDraw();
+  }
+
+  function setSnappingConfig(config: SnappingConfig): void {
+    snappingConfig = normalizeSnappingConfig(config, DEFAULT_SNAPPING_THRESHOLD_PX);
+    if (!snappingConfig.enabled) snapGuides.hide();
+  }
+
+  const pngExporter = createPngExporter({
+    stage,
+    background,
+    worldGroup,
+    worldBoundsRect,
+    selectionRect,
+    verticalGuideLine,
+    horizontalGuideLine,
+    transformer,
+    nodeIdToRender,
+    getStageSize: () => stageSize,
+    setStageSize: (size) => {
+      stageSize = size;
+    },
+    getWorldSize: () => worldSize,
+    getSelectedNodeIds: selection.getSelectedNodeIds,
+    applySelection: selection.applySelection,
+    applyTransformerForSelection: selection.applyTransformerForSelection,
+    getUiMessages: ui.getUiMessages,
+    textEditOverlay,
+    onNodeTextPatch: options.onNodeTextPatch,
+  });
+
+  async function exportPng(options: ExportPngOptions): Promise<Blob> {
+    const handles = [...(pipeEdit?.getHandles() ?? [])];
+    if (handles.length === 0) return pngExporter.exportPng(options);
+
+    const prevVisibilities = handles.map((handle) => handle.visible());
+    for (const handle of handles) handle.visible(false);
+
+    try {
+      return await pngExporter.exportPng(options);
+    } finally {
+      for (const [index, handle] of handles.entries()) {
+        const visible = prevVisibilities[index];
+        if (typeof visible === "boolean") handle.visible(visible);
+      }
+      stage.batchDraw();
+    }
+  }
+
+  ui.applyUiTheme();
+  stage.batchDraw();
+
+  return {
+    stage,
+    setMode: modeTool.setMode,
+    setTool: modeTool.setTool,
+    setSize,
+    setCanvasConfig,
+    setSnappingConfig,
+    setNodes: nodeRefresh.setNodes,
+    setSelection: selection.setSelection,
+    setBindingValues,
+    setUiTheme: ui.setUiTheme,
+    setUiMessages: ui.setUiMessages,
+    refreshMaterialDependentNodes: nodeRefresh.refreshMaterialDependentNodes,
+    clientToWorldPoint: viewTransform.clientToWorldPoint,
+    zoomBy: viewTransform.zoomBy,
+    resetView: viewTransform.resetView,
+    fitToWorld: viewTransform.fitToWorld,
+    exportPng,
+    destroy: () => {
+      stageDestroyed = true;
+      runtimeDisplay.destroy();
+      if (activeStageId === stageId) activeStageId = 0;
+      input?.destroy();
+      snapGuides.hide();
+      textEditOverlay.finish({ commit: false });
+      stage.destroy();
+    },
+  };
+}

@@ -2,10 +2,42 @@
 
 `@ek-aiot/2d-editor-core` 是 2D 编辑器的框架无关能力层（browser-first，ESM-only）。
 
-当前处于 Unit 1 脚手架阶段：
+当前版本：`v0.1.x`
 
-- 已建立包入口与构建链路（`dist/index.js` + `dist/index.d.ts`）
-- 已固定 peer dependency：`konva`
-- 尚未在该阶段暴露 `createStage/types/runtime/utils` 具体 API（将由 Unit 2 补齐）
+## Included（公开导出）
+
+- `stage`
+  - `createStage`
+  - `StageHandle`、`CreateStageOptions`、`ExportPngOptions`
+  - `DEFAULT_STAGE_UI_THEME`、`DEFAULT_STAGE_UI_MESSAGES`
+- `types`
+  - `schema`：`CanvasConfig`、`NodeInstance`、`EditorDocument`、`MaterialCategory` 等
+  - `interaction`：`EditorMode`、`EditorTool`、`SnappingConfig` 等
+  - `runtime`：`BindingValues`、`BindingRuntimeValue`
+- `runtime`
+  - `protocolV1` 解析与归约
+  - `protocolV1Client` 序列化
+  - connectors：HTTP polling / WebSocket
+  - `collectRequiredBindingKeys`
+- `utils`
+  - `parseEditorDocumentJson`
+  - `nodeTypes` / `render` / `dom` 通用工具
+
+## Not Included（非目标边界）
+
+- `types/ui`
+- `materials` 内置资源与 dnd 协议
+- Vue/Pinia store 与 UI 壳层组件
+
+## Usage
+
+```ts
+import {
+  createStage,
+  DEFAULT_STAGE_UI_THEME,
+  parseEditorDocumentJson,
+  createWebSocketBindingValuesConnector,
+} from "@ek-aiot/2d-editor-core";
+```
 
 完整计划请查看：`../../docs/plans/2026-04-16-001-feat-editor-core-package-plan.md`

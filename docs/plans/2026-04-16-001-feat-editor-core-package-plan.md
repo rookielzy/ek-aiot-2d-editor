@@ -177,7 +177,7 @@ flowchart LR
 - monorepo 全量 build/typecheck/lint 通过，且 core 包 dist 产物可被 ESM import。
 - 2026-04-23 验收记录：`pnpm -r build` 与 `pnpm -r typecheck` 已通过；`packages/editor-core/dist/index.js` / `index.d.ts` 产物已生成；`package.json` 未引入 `vue/pinia`。
 
-- [ ] **Unit 2: core v0.1 代码落位与 exports 收敛**
+- [x] **Unit 2: core v0.1 代码落位与 exports 收敛**
 
 **Goal:** 将 stage/types/runtime/utils 按 R10 导出边界落到 `packages/editor-core/src/**`，并确保无 Vue/Pinia/materials 依赖。
 
@@ -221,6 +221,7 @@ flowchart LR
 
 **Verification:**
 - core 包 build/typecheck 通过；对外 exports 与 R10 对齐；无 `vue/pinia/materials` 依赖残留。
+- 2026-04-23 验收记录：`packages/editor-core/src/index.ts` 已收敛为 `stage/types/runtime/utils` 白名单导出；`pnpm --filter @ek-aiot/2d-editor-core test/typecheck/build` 通过；workspace 级 `pnpm typecheck`、`pnpm build`、`pnpm lint` 通过。
 
 - [ ] **Unit 3: editor 包对 core 的兼容迁移（避免双份实现漂移）**
 

@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+
+import * as core from "../index";
+
+describe("public api exports", () => {
+  it("暴露 core v0.1 约定的 stage/types/runtime/utils 能力", () => {
+    expect(core.createStage).toBeTypeOf("function");
+    expect(core.DEFAULT_STAGE_UI_THEME).toBeDefined();
+    expect(core.DEFAULT_STAGE_UI_MESSAGES).toBeDefined();
+
+    expect(core.CanvasSizeMode).toBeDefined();
+    expect(core.EditorMode).toBeDefined();
+    expect(core.EditorTool).toBeDefined();
+    expect(core.MaterialCategory).toBeDefined();
+
+    expect(core.parseEditorDocumentJson).toBeTypeOf("function");
+    expect(core.collectRequiredBindingKeys).toBeTypeOf("function");
+    expect(core.parseBindingValuesServerMessageV1).toBeTypeOf("function");
+    expect(core.stringifyBindingValuesClientMessageV1).toBeTypeOf("function");
+    expect(core.createHttpPollingBindingValuesConnector).toBeTypeOf("function");
+    expect(core.createWebSocketBindingValuesConnector).toBeTypeOf("function");
+  });
+
+  it("不暴露 UI/materials/dnd/store 相关符号", () => {
+    const forbidden = [
+      "EditorShell",
+      "createEditorStore",
+      "DEFAULT_EDITOR_STORE_ID",
+      "useEditorStore",
+      "EditorLocale",
+      "EditorThemeMode",
+      "MaterialMergeStrategy",
+      "resolveBuiltInMaterial",
+      "MATERIALS",
+      "createMaterialDndPayload",
+    ];
+
+    const api = core as Record<string, unknown>;
+    for (const key of forbidden) {
+      expect(api[key]).toBeUndefined();
+    }
+  });
+});
