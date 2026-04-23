@@ -1,7 +1,7 @@
 ---
 title: "feat: Unit 1 细化——editor-core 包脚手架落地"
 type: feat
-status: active
+status: completed
 date: 2026-04-22
 origin: docs/plans/2026-04-16-001-feat-editor-core-package-plan.md
 ---
@@ -94,7 +94,7 @@ origin: docs/plans/2026-04-16-001-feat-editor-core-package-plan.md
 
 ## Implementation Units
 
-- [ ] **Unit 1.1: 包元数据与依赖边界固化**
+- [x] **Unit 1.1: 包元数据与依赖边界固化**
 
 **Goal:** 明确 core 包的 npm 契约、脚本入口与依赖边界，保证其能被 workspace 正常识别并执行。
 
@@ -122,7 +122,7 @@ origin: docs/plans/2026-04-16-001-feat-editor-core-package-plan.md
 - 包元信息字段完整（name/type/main/module/types/exports/scripts）。
 - 依赖边界符合 core 定位（仅 `konva` 作为对外 peer 约束）。
 
-- [ ] **Unit 1.2: 构建与声明产物配置落地**
+- [x] **Unit 1.2: 构建与声明产物配置落地**
 
 **Goal:** 建立 core 包的 ESM 构建与 d.ts 产物链路，形成稳定 `dist/` 输出。
 
@@ -154,7 +154,7 @@ origin: docs/plans/2026-04-16-001-feat-editor-core-package-plan.md
 - `dist/` 产物结构与 package.json 的入口声明一致。
 - 构建失败场景具备可诊断性（路径错误、类型错误能够显性暴露）。
 
-- [ ] **Unit 1.3: 最小入口与文档占位**
+- [x] **Unit 1.3: 最小入口与文档占位**
 
 **Goal:** 提供可导入的最小 public entry 与 README 基线，避免“包能构建但使用方无入口说明”。
 
@@ -183,7 +183,7 @@ origin: docs/plans/2026-04-16-001-feat-editor-core-package-plan.md
 - 包入口可用且无虚假 API 暴露。
 - README 对当前阶段的能力边界描述清晰且可执行。
 
-- [ ] **Unit 1.4: Workspace 验收闸门与回归清单**
+- [x] **Unit 1.4: Workspace 验收闸门与回归清单**
 
 **Goal:** 在 Unit 1 交付时形成统一验收口径，确保新增包不会破坏现有 monorepo 开发流程。
 
@@ -231,6 +231,8 @@ origin: docs/plans/2026-04-16-001-feat-editor-core-package-plan.md
 
 - Unit 1 完成后，应在总计划中勾选对应项并附简短验收记录，确保后续 Unit 2 依赖关系清晰。
 - 若实现阶段决定引入发布防呆（如 `prepack`），需同步更新本计划的 Deferred 问题状态。
+- 2026-04-23 验收记录：`pnpm -r build` 与 `pnpm -r typecheck` 通过，`packages/editor-core/dist/` 生成 `index.js` 与 `index.d.ts`，且 `package.json` 无 `vue/pinia` 依赖项。
+- 2026-04-23 Deferred 收敛：Q3 采用 `0.1.0` 作为初始版本号；Q4 已在 `package.json` 增加 `prepack` 防呆脚本。
 
 ## Sources & References
 

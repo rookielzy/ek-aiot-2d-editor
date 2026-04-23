@@ -143,7 +143,7 @@ flowchart LR
 
 ## Implementation Units
 
-- [ ] **Unit 1: 新增 core 包脚手架（packages/editor-core）**
+- [x] **Unit 1: 新增 core 包脚手架（packages/editor-core）**
 
 **Goal:** 建立 `@ek-aiot/2d-editor-core` 的发布与构建骨架（ESM-only + d.ts 产物）。
 
@@ -175,6 +175,7 @@ flowchart LR
 
 **Verification:**
 - monorepo 全量 build/typecheck/lint 通过，且 core 包 dist 产物可被 ESM import。
+- 2026-04-23 验收记录：`pnpm -r build` 与 `pnpm -r typecheck` 已通过；`packages/editor-core/dist/index.js` / `index.d.ts` 产物已生成；`package.json` 未引入 `vue/pinia`。
 
 - [ ] **Unit 2: core v0.1 代码落位与 exports 收敛**
 
@@ -391,4 +392,3 @@ flowchart LR
   - `packages/editor/src/runtime/connectors/webSocket.ts`
   - `packages/editor/src/utils/editorDocumentCodec.ts`
   - `packages/editor/src/app/composables/useGlobalHotkeys.ts`
-

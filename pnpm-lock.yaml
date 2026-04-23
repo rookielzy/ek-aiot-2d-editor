@@ -121,6 +121,21 @@ importers:
         specifier: ^3.1.5
         version: 3.2.5(typescript@5.9.3)
 
+  packages/editor-core:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.1
+        version: 24.10.13
+      konva:
+        specifier: ^10.2.0
+        version: 10.2.0
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
+      vite:
+        specifier: ^7.3.1
+        version: 7.3.1(@types/node@24.10.13)(jiti@2.6.1)(lightningcss@1.32.0)
+
 packages:
 
   '@alloc/quick-lru@5.2.0':
