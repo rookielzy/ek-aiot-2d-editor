@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+
+import * as core from "@ek-aiot/2d-editor-core";
+
+import * as editorIndex from "../index";
+import * as protocolV1 from "../runtime/protocolV1";
+import * as protocolV1Client from "../runtime/protocolV1Client";
+import * as requiredBindingKeys from "../runtime/requiredBindingKeys";
+
+describe("editor index export parity", () => {
+  it("保留 editor 壳层导出并确保 runtime 导出与 core 单源一致", () => {
+    expect(editorIndex.EditorShell).toBeDefined();
+    expect(editorIndex.createEditorStore).toBeTypeOf("function");
+    expect(editorIndex.DEFAULT_EDITOR_STORE_ID).toBeDefined();
+    expect(editorIndex.EditorLocale).toBeDefined();
+    expect(editorIndex.EditorThemeMode).toBeDefined();
+    expect(editorIndex.MaterialMergeStrategy).toBeDefined();
+
+    expect(editorIndex.parseBindingValuesServerMessageV1).toBe(
+      protocolV1.parseBindingValuesServerMessageV1,
+    );
+    expect(editorIndex.reduceBindingValuesByServerMessageV1).toBe(
+      protocolV1.reduceBindingValuesByServerMessageV1,
+    );
+    expect(editorIndex.stringifyBindingValuesClientMessageV1).toBe(
+      protocolV1Client.stringifyBindingValuesClientMessageV1,
+    );
+    expect(editorIndex.collectRequiredBindingKeys).toBe(
+      requiredBindingKeys.collectRequiredBindingKeys,
+    );
+
+    expect(editorIndex.parseBindingValuesServerMessageV1).toBe(
+      core.parseBindingValuesServerMessageV1,
+    );
+    expect(editorIndex.reduceBindingValuesByServerMessageV1).toBe(
+      core.reduceBindingValuesByServerMessageV1,
+    );
+    expect(editorIndex.stringifyBindingValuesClientMessageV1).toBe(
+      core.stringifyBindingValuesClientMessageV1,
+    );
+    expect(editorIndex.collectRequiredBindingKeys).toBe(core.collectRequiredBindingKeys);
+  });
+});

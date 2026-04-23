@@ -13,6 +13,13 @@ pnpm add @ek-aiot/2d-editor
 pnpm add vue pinia konva
 ```
 
+## 包职责边界（editor vs core）
+
+- `@ek-aiot/2d-editor`：Vue 壳层（`EditorShell`、Pinia store、`types/ui`、主题/i18n）
+- `@ek-aiot/2d-editor-core`：引擎与协议能力（`createStage`、`types/runtime/schema/interaction`、runtime connectors、codec/utils）
+
+本包内部的 stage/types/runtime/utils 已收敛为对 core 的薄封装 re-export，用于保证 Vue 壳层与 core 能力源单一且行为一致。
+
 ## 使用
 
 ```ts

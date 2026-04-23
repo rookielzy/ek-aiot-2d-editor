@@ -66,6 +66,9 @@ importers:
       '@vue/tsconfig':
         specifier: ^0.8.1
         version: 0.8.1(typescript@5.9.3)(vue@3.5.29(typescript@5.9.3))
+      jsdom:
+        specifier: ^29.0.2
+        version: 29.0.2
       tailwindcss:
         specifier: ^4.2.1
         version: 4.2.1
@@ -75,11 +78,18 @@ importers:
       vite:
         specifier: ^7.3.1
         version: 7.3.1(@types/node@24.10.13)(jiti@2.6.1)(lightningcss@1.32.0)
+      vitest:
+        specifier: ^4.1.5
+        version: 4.1.5(@types/node@24.10.13)(jsdom@29.0.2)(vite@7.3.1(@types/node@24.10.13)(jiti@2.6.1)(lightningcss@1.32.0))
       vue-tsc:
         specifier: ^3.1.5
         version: 3.2.5(typescript@5.9.3)
 
   packages/editor:
+    dependencies:
+      '@ek-aiot/2d-editor-core':
+        specifier: workspace:*
+        version: link:../editor-core
     devDependencies:
       '@tailwindcss/postcss':
         specifier: ^4.2.1
@@ -93,6 +103,9 @@ importers:
       '@vue/tsconfig':
         specifier: ^0.8.1
         version: 0.8.1(typescript@5.9.3)(vue@3.5.29(typescript@5.9.3))
+      jsdom:
+        specifier: ^29.0.2
+        version: 29.0.2
       konva:
         specifier: ^10.2.0
         version: 10.2.0
@@ -114,6 +127,9 @@ importers:
       vite:
         specifier: ^7.3.1
         version: 7.3.1(@types/node@24.10.13)(jiti@2.6.1)(lightningcss@1.32.0)
+      vitest:
+        specifier: ^4.1.5
+        version: 4.1.5(@types/node@24.10.13)(jsdom@29.0.2)(vite@7.3.1(@types/node@24.10.13)(jiti@2.6.1)(lightningcss@1.32.0))
       vue:
         specifier: ^3.5.25
         version: 3.5.29(typescript@5.9.3)

@@ -24,6 +24,7 @@ export type {
   DataBindingItem,
   EditorDocument,
   EditorSchemaVersion as EditorSchemaVersionType,
+  HexColor,
   MaterialCategory as MaterialCategoryType,
   MaterialItem,
   MaterialRenderType,
@@ -39,7 +40,11 @@ export type {
 } from "./types/schema";
 
 export type { StageSize, StageUiMessages, StageUiTheme } from "./stage/types";
-export type { CreateStageOptions, ExportPngOptions, StageHandle } from "./stage/createStage/publicTypes";
+export type {
+  CreateStageOptions,
+  ExportPngOptions,
+  StageHandle,
+} from "./stage/createStage/publicTypes";
 
 export {
   BINDING_VALUES_PROTOCOL_V1,

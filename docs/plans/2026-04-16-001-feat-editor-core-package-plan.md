@@ -223,7 +223,7 @@ flowchart LR
 - core 包 build/typecheck 通过；对外 exports 与 R10 对齐；无 `vue/pinia/materials` 依赖残留。
 - 2026-04-23 验收记录：`packages/editor-core/src/index.ts` 已收敛为 `stage/types/runtime/utils` 白名单导出；`pnpm --filter @ek-aiot/2d-editor-core test/typecheck/build` 通过；workspace 级 `pnpm typecheck`、`pnpm build`、`pnpm lint` 通过。
 
-- [ ] **Unit 3: editor 包对 core 的兼容迁移（避免双份实现漂移）**
+- [x] **Unit 3: editor 包对 core 的兼容迁移（避免双份实现漂移）**
 
 **Goal:** 保持 `@ek-aiot/2d-editor` 对外 API 与 playground 行为不变，并逐步让 editor 包复用 core 的实现（至少 stage/types/runtime/utils）。
 
@@ -261,6 +261,8 @@ flowchart LR
 
 **Verification:**
 - monorepo build/typecheck/lint 通过；playground 冒烟通过；对外导出未破坏。
+- 2026-04-23 验收记录：`packages/editor/src/canvas/createStage.ts`、`runtime/*`、`types/{schema,interaction,runtime}.ts`、`utils/*` 已切换为 core 薄封装 re-export；`packages/editor/package.json` 已新增 `@ek-aiot/2d-editor-core` dependency 且 `vite.config.ts` external 覆盖 core。
+- 2026-04-23 验证命令：`pnpm --filter @ek-aiot/2d-editor test`、`pnpm --filter playground test`、`pnpm typecheck`、`pnpm build`、`pnpm lint` 通过。
 
 - [ ] **Unit 4: React（CRA/Webpack 5）集成文档与 repo 文档更新**
 

@@ -1,3 +1,1 @@
-export type BindingRuntimeValue = string | number | boolean | null;
-
-export type BindingValues = Record<string, BindingRuntimeValue>;
+export type { BindingRuntimeValue, BindingValues } from "@ek-aiot/2d-editor-core";

@@ -2,6 +2,8 @@ import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 
+const EXTERNAL_PACKAGES = ["vue", "pinia", "konva", "@ek-aiot/2d-editor-core"];
+
 export default defineConfig({
   plugins: [vue()],
   publicDir: false,
@@ -12,7 +14,10 @@ export default defineConfig({
       fileName: "index",
     },
     rollupOptions: {
-      external: ["vue", "pinia", "konva"],
+      external: (id) =>
+        EXTERNAL_PACKAGES.some(
+          (packageName) => id === packageName || id.startsWith(`${packageName}/`),
+        ),
     },
   },
 });

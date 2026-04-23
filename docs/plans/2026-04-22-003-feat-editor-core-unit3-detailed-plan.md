@@ -1,7 +1,7 @@
 ---
 title: "feat: Unit 3 细化——editor 包兼容迁移到 core"
 type: feat
-status: active
+status: completed
 date: 2026-04-22
 origin: docs/plans/2026-04-16-001-feat-editor-core-package-plan.md
 ---
@@ -104,7 +104,7 @@ flowchart LR
 
 ## Implementation Units
 
-- [ ] **Unit 3.1: 兼容迁移基线与验证入口**
+- [x] **Unit 3.1: 兼容迁移基线与验证入口**
 
 **Goal:** 在迁移前先建立“兼容性基线”，确保后续每步改造都可被验证，不靠人工记忆判断是否回归。
 
@@ -135,7 +135,7 @@ flowchart LR
 **Verification:**
 - 迁移前后同一套兼容测试可重复执行，且结果可对比。
 
-- [ ] **Unit 3.2: 包依赖与打包边界切换**
+- [x] **Unit 3.2: 包依赖与打包边界切换**
 
 **Goal:** 明确 editor -> core 的包依赖关系，并确保构建产物不把 core 再打进 editor。
 
@@ -165,7 +165,7 @@ flowchart LR
 **Verification:**
 - editor 包依赖图清晰：UI 壳层依赖 core，且构建层面未重复打包。
 
-- [ ] **Unit 3.3: 本地路径薄封装 re-export（createStage/runtime/types/utils）**
+- [x] **Unit 3.3: 本地路径薄封装 re-export（createStage/runtime/types/utils）**
 
 **Goal:** 将 editor 现有能力模块切换为“同路径 re-export core”，在不改业务层 import 的情况下完成能力源替换。
 
@@ -209,7 +209,7 @@ flowchart LR
 **Verification:**
 - editor 内部 import 路径基本不变，但底层实现已统一指向 core。
 
-- [ ] **Unit 3.4: 顶层 index 导出兼容收敛**
+- [x] **Unit 3.4: 顶层 index 导出兼容收敛**
 
 **Goal:** 保持 `@ek-aiot/2d-editor` 既有公共 API 不破坏，同时确保所有 core 相关导出都由 core 实现提供。
 
@@ -240,7 +240,7 @@ flowchart LR
 **Verification:**
 - 顶层 API 兼容稳定，且导出实现来源已收敛到“UI/store 在 editor，能力在 core”。
 
-- [ ] **Unit 3.5: Playground 回归验证与总计划状态回写**
+- [x] **Unit 3.5: Playground 回归验证与总计划状态回写**
 
 **Goal:** 用 playground 主链路确认兼容迁移无行为回退，并将 Unit 3 结果回写总计划。
 
@@ -292,6 +292,10 @@ flowchart LR
 
 - Unit 3 完成后，应在 `docs/plans/2026-04-16-001-feat-editor-core-package-plan.md` 勾选对应任务并记录验证结果。
 - 若 Unit 3 引入了测试脚本/依赖，需同步说明在 `packages/editor/README.md` 或仓库文档中，避免 CI/本地命令认知不一致。
+- 2026-04-23 验收记录：
+  - `pnpm --filter @ek-aiot/2d-editor test` 通过（5 个测试文件，5 条用例）。
+  - `pnpm --filter playground test` 通过（1 个 smoke 文件，1 条用例）。
+  - `pnpm typecheck`、`pnpm build`、`pnpm lint` 在 workspace 级别通过。
 
 ## Sources & References
 
