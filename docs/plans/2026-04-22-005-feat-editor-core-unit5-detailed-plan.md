@@ -1,7 +1,7 @@
 ---
 title: "feat: Unit 5 细化——Headless H1（state/history/stage callbacks）"
 type: feat
-status: active
+status: completed
 date: 2026-04-22
 origin: docs/plans/2026-04-16-001-feat-editor-core-package-plan.md
 ---
@@ -112,7 +112,7 @@ sequenceDiagram
 
 ## Implementation Units
 
-- [ ] **Unit 5.1: Headless 状态模型与初始化能力**
+- [x] **Unit 5.1: Headless 状态模型与初始化能力**
 
 **Goal:** 在 core 包内定义 H1 需要的可序列化状态模型、默认值与状态创建入口。
 
@@ -142,7 +142,7 @@ sequenceDiagram
 **Verification:**
 - headless 状态模型稳定可初始化，且不依赖任何框架运行时。
 
-- [ ] **Unit 5.2: Document 导入导出与纯 TS clone/normalize**
+- [x] **Unit 5.2: Document 导入导出与纯 TS clone/normalize**
 
 **Goal:** 把 document import/export 语义迁移到 headless，并去除 Vue `toRaw` 依赖。
 
@@ -176,7 +176,7 @@ sequenceDiagram
 **Verification:**
 - headless document 能独立工作且无 Vue 依赖残留。
 
-- [ ] **Unit 5.3: History 引擎（checkpoint/undo/redo）**
+- [x] **Unit 5.3: History 引擎（checkpoint/undo/redo）**
 
 **Goal:** 在 headless 内实现与当前编辑器一致的历史管理语义。
 
@@ -207,7 +207,7 @@ sequenceDiagram
 **Verification:**
 - history 行为与现有编辑器体验一致，且可在 headless 独立复用。
 
-- [ ] **Unit 5.4: Stage callbacks 对应动作模块（selection/nodesVisual/pipes/tool/text）**
+- [x] **Unit 5.4: Stage callbacks 对应动作模块（selection/nodesVisual/pipes/tool/text）**
 
 **Goal:** 交付 H1 闭环所需动作模块，使宿主可直接把 stage callbacks 映射到 headless 更新。
 
@@ -253,7 +253,7 @@ sequenceDiagram
 **Verification:**
 - 宿主可把 stage callbacks 直接映射到 headless 动作并保持业务闭环。
 
-- [ ] **Unit 5.5: Headless H1 公共导出与最小集成契约**
+- [x] **Unit 5.5: Headless H1 公共导出与最小集成契约**
 
 **Goal:** 将 H1 能力通过 core 顶层导出，并提供最小集成契约验证，支撑 React/Vue 双端接入。
 
@@ -309,6 +309,24 @@ sequenceDiagram
 
 - Unit 5 完成后需在总计划中勾选并注明“已覆盖的 headless 动作清单”与“仍 deferred 的动作清单”。
 - 若 H1 的公共 API 命名与总计划存在偏差，应在同一提交中更新相关计划文档，避免执行认知分叉。
+- 2026-04-23 验收记录：
+  - Headless H1 能力已落地：`state`、`document`、`history`、`selection`、`nodesVisual`、`pipes`，并通过 `packages/editor-core/src/headless/index.ts` + `packages/editor-core/src/index.ts` 对外导出。
+  - 已覆盖 stage callbacks 映射动作清单：`setSelectedNodeIds`、`setActiveTool`、`patchNodesVisual`、`patchNodeText`、`addPipeFromWorldPoints`、`patchPipeFromWorldPoints`。
+  - 已覆盖文档/历史契约：`exportHeadlessDocument`、`applyHeadlessDocument`、`captureHistoryCheckpoint`、`undoHistory`、`redoHistory`。
+  - 新增测试覆盖：
+    - `state-init.test.ts`
+    - `document-roundtrip.test.ts`
+    - `document-normalize.test.ts`
+    - `history-merge-window.test.ts`
+    - `history-undo-redo.test.ts`
+    - `selection-actions.test.ts`
+    - `nodes-visual-patch.test.ts`
+    - `pipe-commit-actions.test.ts`
+    - `tool-and-text-actions.test.ts`
+    - `headless-public-api.test.ts`
+    - `headless-stage-bridge-integration.test.ts`
+  - 验证命令：`pnpm --filter @ek-aiot/2d-editor-core test`、`pnpm --filter @ek-aiot/2d-editor-core typecheck`、`pnpm --filter @ek-aiot/2d-editor-core build`、`pnpm lint`、`pnpm typecheck`。
+  - Deferred（仍不在 H1 范围）：clipboard/hotkeys 动作与 window 级快捷键监听，保留到 Unit 6。
 
 ## Sources & References
 

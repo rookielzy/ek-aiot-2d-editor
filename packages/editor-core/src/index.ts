@@ -1,5 +1,29 @@
 export { createStage } from "./createStage";
 export { DEFAULT_STAGE_UI_MESSAGES, DEFAULT_STAGE_UI_THEME } from "./stage/createStage/constants";
+export {
+  addPipeFromWorldPoints,
+  applyHeadlessDocument,
+  captureHistoryCheckpoint,
+  checkpointHistory,
+  clearHistory,
+  clearSelection,
+  createDefaultCanvasConfig,
+  createDefaultClipboardState,
+  createDefaultHistoryState,
+  createDefaultSnappingConfig,
+  createHeadlessState,
+  exportHeadlessDocument,
+  patchNodeText,
+  patchNodesVisual,
+  patchPipeFromWorldPoints,
+  redoHistory,
+  resetHistoryMergeMeta,
+  setActiveTool,
+  setSelectedNodeIds,
+  undoHistory,
+  HISTORY_MAX,
+  MERGE_WINDOW_MS,
+} from "./headless";
 
 export { EditorLayout, EditorMode, EditorTool } from "./types/interaction";
 export {
@@ -18,6 +42,12 @@ export type {
   SnappingConfig,
 } from "./types/interaction";
 export type { BindingRuntimeValue, BindingValues } from "./types/runtime";
+export type {
+  CreateHeadlessStateOptions,
+  HeadlessClipboardState,
+  HeadlessHistoryState,
+  HeadlessState,
+} from "./headless";
 export type {
   CanvasConfig,
   CanvasGridConfig,

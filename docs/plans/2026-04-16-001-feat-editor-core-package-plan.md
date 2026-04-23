@@ -292,7 +292,7 @@ flowchart LR
 - 2026-04-23 验证命令：`pnpm exec tsc -p docs/examples/react-core/tsconfig.json --noEmit`、`pnpm lint`、`pnpm typecheck` 通过；`pnpm exec prettier --check`（本单元改动文件集合）通过。
 - 说明：仓库当前存在历史 `prettier --check` 差异文件，`pnpm format:check` 全量检查未作为本单元通过性判定。
 
-- [ ] **Unit 5: Headless H1（state + history + stage callbacks 落库）**
+- [x] **Unit 5: Headless H1（state + history + stage callbacks 落库）**
 
 **Goal:** 在 core 包内新增 headless 能力层的最小闭环：可序列化 state、导入导出（document）、history checkpoint/undo/redo、以及承接 stage callbacks 的 state 更新动作。
 
@@ -329,6 +329,14 @@ flowchart LR
 
 **Verification:**
 - headless API 可被 React 使用（不需要 Pinia/Vue）；现有 Vue store 后续可迁移到复用同一套逻辑。
+- 2026-04-23 验收记录：
+  - 已交付模块：`packages/editor-core/src/headless/{state,document,history,selection,nodesVisual,pipes,index}.ts`。
+  - 已覆盖动作：`setSelectedNodeIds`、`setActiveTool`、`patchNodesVisual`、`patchNodeText`、`addPipeFromWorldPoints`、`patchPipeFromWorldPoints`。
+  - 已覆盖文档/历史：`exportHeadlessDocument`、`applyHeadlessDocument`、`captureHistoryCheckpoint`、`undoHistory`、`redoHistory`。
+  - 已完成顶层导出：`packages/editor-core/src/index.ts` 暴露 Headless H1 公共 API。
+  - 回归测试：`packages/editor-core/src/headless/__tests__/*.test.ts`（11 个新增用例文件）全部通过。
+  - 验证命令：`pnpm --filter @ek-aiot/2d-editor-core test`、`pnpm --filter @ek-aiot/2d-editor-core typecheck`、`pnpm --filter @ek-aiot/2d-editor-core build`、`pnpm lint`、`pnpm typecheck`。
+  - Deferred 清单：clipboard/hotkeys 相关动作与全局监听仍保留在 Unit 6 实现。
 
 - [ ] **Unit 6: Headless H2（内部 clipboard + 全局快捷键，语义与 Vue 一致）**
 

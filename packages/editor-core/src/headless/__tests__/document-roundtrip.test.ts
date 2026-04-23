@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest";
+
+import { EditorSchemaVersion } from "../../types/schema";
+import type { EditorDocument } from "../../types/schema";
+import { applyHeadlessDocument, exportHeadlessDocument } from "../document";
+import { createHeadlessState } from "../state";
+
+function buildComplexDocument(): EditorDocument {
+  return {
+    schemaVersion: EditorSchemaVersion,
+    canvas: {
+      sizeMode: "fit",
+      fixedSize: { width: 1920, height: 1080 },
+      backgroundColor: "#ffffff",
+      grid: {
+        enabled: true,
+        size: 24,
+        color: "#e2e8f0",
+        opacity: 1,
+        strokeWidth: 1,
+      },
+    },
+    nodes: [
+      {
+        id: "text-1",
+        type: "text_single",
+        name: "温度",
+        visual: {
+          x: 120,
+          y: 64,
+          width: 220,
+          height: 48,
+          rotation: 0,
+          zIndex: 1,
+          scaleX: 1,
+          scaleY: 1,
+          opacity: 1,
+          visible: true,
+          fill: "#0f172a",
+          stroke: "#000000",
+          strokeWidth: 0,
+        },
+        runtimeStyle: {
+          visualRules: [
+            {
+              id: "rule-fill-1",
+              propertyId: "temp",
+              target: "fill",
+              mode: "threshold",
+              cases: [{ when: { min: 30 }, value: "#ef4444" }],
+            },
+          ],
+        },
+        businessData: {
+          deviceInfo: {
+            isBound: true,
+            deviceId: "device-1",
+            deviceName: "温湿度传感器",
+          },
+          dataBindings: [
+            {
+              id: "binding-1",
+              propertyId: "temp",
+              propertyName: "温度",
+              relativeVisual: {
+                x: 2,
+                y: -18,
+                fontSize: 13,
+                fill: "#111111",
+                fontFamily: "Arial",
+                align: "left",
+                visible: true,
+              },
+              format: {
+                unit: "℃",
+                precision: 1,
+                prefix: "T=",
+              },
+            },
+          ],
+        },
+      },
+      {
+        id: "pipe-1",
+        type: "pipe_path",
+        name: "主管道",
+        visual: {
+          x: 200,
+          y: 220,
+          width: 200,
+          height: 80,
+          rotation: 0,
+          zIndex: 2,
+          scaleX: 1,
+          scaleY: 1,
+          opacity: 1,
+          visible: true,
+          fill: "#000000",
+          stroke: "#0f172a",
+          strokeWidth: 4,
+        },
+        geometryData: {
+          kind: "pipe_path",
+          points: [
+            { x: 0, y: 40 },
+            { x: 80, y: 40 },
+            { x: 160, y: 0 },
+            { x: 200, y: 40 },
+          ],
+          cornerRadius: 1,
+          dashed: true,
+          arrowStart: false,
+          arrowEnd: true,
+          flowEnabled: true,
+          flowBindingKey: "flow_state",
+          flowActiveValues: [1, "ON", true],
+          flowReverseValues: [0, "OFF", false],
+          flowSpeedMode: "value",
+          flowSpeed: 480,
+          flowSpeedBindingKey: "flow_speed",
+        },
+        businessData: {
+          deviceInfo: {
+            isBound: false,
+          },
+          dataBindings: [],
+        },
+      },
+    ],
+  };
+}
+
+describe("headless document roundtrip", () => {
+  it("export -> apply -> export 后结构保持稳定", () => {
+    const seed = buildComplexDocument();
+
+    const stateA = createHeadlessState();
+    applyHeadlessDocument(stateA, seed);
+    const first = exportHeadlessDocument(stateA);
+
+    const stateB = createHeadlessState();
+    applyHeadlessDocument(stateB, first);
+    const second = exportHeadlessDocument(stateB);
+
+    expect(second).toEqual(first);
+    expect(second.schemaVersion).toBe(EditorSchemaVersion);
+    expect(second.nodes).toHaveLength(2);
+  });
+
+  it("apply 后清空 selection，并保留 canvas/nodes 更新", () => {
+    const seed = buildComplexDocument();
+    const state = createHeadlessState();
+    state.selectedNodeIds = ["text-1"];
+
+    applyHeadlessDocument(state, seed);
+
+    expect(state.selectedNodeIds).toEqual([]);
+    expect(state.canvas.fixedSize).toEqual({ width: 1920, height: 1080 });
+    expect(state.nodes.map((item) => item.id)).toEqual(["text-1", "pipe-1"]);
+  });
+});
