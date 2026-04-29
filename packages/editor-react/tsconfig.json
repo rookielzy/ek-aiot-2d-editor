@@ -6,6 +6,11 @@
     "types": ["node", "vite/client"],
     "skipLibCheck": true,
 
+    "baseUrl": ".",
+    "paths": {
+      "@ek-aiot/2d-editor-core": ["../editor-core/src/index.ts"]
+    },
+
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
