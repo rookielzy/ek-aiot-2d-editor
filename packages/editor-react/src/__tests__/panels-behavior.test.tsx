@@ -1,0 +1,382 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@ek-aiot/2d-editor-core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ek-aiot/2d-editor-core")>();
+  return {
+    ...actual,
+    createStage: vi.fn(),
+  };
+});
+
+import {
+  CanvasSizeMode,
+  EditorLayout,
+  EditorMode,
+  EditorSchemaVersion,
+  createDefaultCanvasConfig,
+  createStage,
+  type EditorDocument,
+  type MaterialItem,
+  type NodeInstance,
+  type StageHandle,
+} from "@ek-aiot/2d-editor-core";
+
+import { ReactEditorShell } from "../ReactEditorShell";
+import { CanvasSettingsPanel } from "../components/panels/CanvasSettingsPanel";
+import { NodePropertiesPanel } from "../components/panels/NodePropertiesPanel";
+import { createEditorController } from "../controller/editorController";
+import { EditorControllerProvider } from "../controller/editorControllerContext";
+import { DEFAULT_REACT_EDITOR_MESSAGES } from "../i18n/messages";
+import { createBuiltinMaterials } from "../materials";
+import { MaterialMergeStrategy } from "../materials/resolve";
+
+function createRectNode(id: string): NodeInstance {
+  return {
+    id,
+    type: "rect",
+    name: "Rect",
+    visual: {
+      x: 0,
+      y: 0,
+      width: 120,
+      height: 80,
+      rotation: 0,
+      zIndex: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#ffffff",
+      stroke: "#0f172a",
+      strokeWidth: 2,
+    },
+    businessData: {
+      deviceInfo: { isBound: false },
+      dataBindings: [],
+    },
+  };
+}
+
+function createPipeNode(id: string): NodeInstance {
+  return {
+    ...createRectNode(id),
+    type: "pipe_path",
+    name: "Pipe",
+    visual: { ...createRectNode(id).visual, strokeWidth: 4, stroke: "#0f766e" },
+    geometryData: {
+      kind: "pipe_path",
+      points: [
+        { x: 0, y: 0 },
+        { x: 120, y: 0 },
+      ],
+      cornerRadius: 1,
+      dashed: false,
+      arrowStart: false,
+      arrowEnd: false,
+      flowEnabled: false,
+    },
+  };
+}
+
+function createDoc(nodes: NodeInstance[] = []): EditorDocument {
+  return {
+    schemaVersion: EditorSchemaVersion,
+    canvas: createDefaultCanvasConfig(),
+    nodes,
+  };
+}
+
+function createHostMaterial(): MaterialItem {
+  return {
+    type: "host_rect",
+    name: "Host Rect",
+    category: "basic_shape",
+    thumbnail: "",
+    defaultVisual: { width: 100, height: 80, renderType: "rect" },
+  };
+}
+
+function createMockStageHandle(): StageHandle {
+  return {
+    stage: {} as StageHandle["stage"],
+    setMode: vi.fn(),
+    setTool: vi.fn(),
+    setSize: vi.fn(),
+    setCanvasConfig: vi.fn(),
+    setSnappingConfig: vi.fn(),
+    setNodes: vi.fn(),
+    setSelection: vi.fn(),
+    setBindingValues: vi.fn(),
+    setUiTheme: vi.fn(),
+    setUiMessages: vi.fn(),
+    refreshMaterialDependentNodes: vi.fn(),
+    clientToWorldPoint: vi.fn(() => ({ x: 0, y: 0 })),
+    zoomBy: vi.fn(),
+    resetView: vi.fn(),
+    fitToWorld: vi.fn(),
+    exportPng: vi.fn(async () => new Blob()),
+    destroy: vi.fn(),
+  };
+}
+
+async function render(ui: React.ReactNode): Promise<{ container: HTMLDivElement; root: Root }> {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(ui);
+  });
+  return { container, root };
+}
+
+function setNativeValue(input: HTMLInputElement | HTMLSelectElement, value: string): void {
+  const descriptor = Object.getOwnPropertyDescriptor(input.constructor.prototype, "value");
+  descriptor?.set?.call(input, value);
+}
+
+async function changeInput(
+  input: HTMLInputElement | HTMLSelectElement,
+  value: string,
+): Promise<void> {
+  await act(async () => {
+    setNativeValue(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+async function click(element: Element | null): Promise<void> {
+  if (!(element instanceof HTMLElement)) throw new Error("Missing element");
+  await act(async () => {
+    element.click();
+  });
+}
+
+beforeEach(() => {
+  document.body.innerHTML = "";
+  vi.mocked(createStage).mockReset();
+  vi.mocked(createStage).mockReturnValue(createMockStageHandle());
+});
+
+describe("React sidebar panels behavior", () => {
+  it("ReactEditorShell 默认布局遵循 edit full / display canvas-only，显式 full display 只读", async () => {
+    const edit = await render(<ReactEditorShell />);
+    expect(edit.container.textContent).toContain("物料");
+    expect(edit.container.textContent).toContain("画布设置");
+    expect(edit.container.querySelector(".ek-editor-react-canvas-host")).not.toBeNull();
+    await act(async () => edit.root.unmount());
+
+    const display = await render(<ReactEditorShell initialMode={EditorMode.DISPLAY} />);
+    expect(display.container.textContent).not.toContain("物料");
+    expect(display.container.textContent).not.toContain("画布设置");
+    await act(async () => display.root.unmount());
+
+    const forced = await render(
+      <ReactEditorShell initialMode={EditorMode.DISPLAY} layout={EditorLayout.FULL} />,
+    );
+    expect(forced.container.textContent).toContain("物料");
+    const firstInput = forced.container.querySelector(
+      ".ek-editor-react__right-sidebar input, .ek-editor-react__right-sidebar select",
+    );
+    if (!(firstInput instanceof HTMLInputElement || firstInput instanceof HTMLSelectElement)) {
+      throw new Error("Missing control");
+    }
+    expect(firstInput.disabled).toBe(true);
+    await act(async () => forced.root.unmount());
+  });
+
+  it("material resolver append/replace 会 clone runtime material 并写入 controller state", async () => {
+    const hostMaterial = createHostMaterial();
+    const controller = createEditorController();
+    const view = await render(
+      <ReactEditorShell
+        controller={controller}
+        materials={[hostMaterial]}
+        materialMergeStrategy={MaterialMergeStrategy.REPLACE}
+      />,
+    );
+
+    expect(controller.getSnapshot().materials.map((item) => item.type)).toEqual(["host_rect"]);
+    hostMaterial.name = "Mutated";
+    expect(controller.getSnapshot().materials[0]?.name).toBe("Host Rect");
+    await act(async () => view.root.unmount());
+  });
+
+  it("CanvasSettingsPanel 通过 controller actions 修改 canvas/snapping，readonly handler no-op", async () => {
+    const controller = createEditorController();
+    const { container, root } = await render(
+      <EditorControllerProvider controller={controller}>
+        <CanvasSettingsPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+
+    const sizeMode = container.querySelector("select");
+    if (!(sizeMode instanceof HTMLSelectElement)) throw new Error("Missing size mode select");
+    await changeInput(sizeMode, CanvasSizeMode.FIXED);
+    expect(controller.getSnapshot().headlessState.canvas.sizeMode).toBe(CanvasSizeMode.FIXED);
+
+    const widthInput = [...container.querySelectorAll("input")].find(
+      (input) => input.previousSibling?.textContent === "宽",
+    );
+    if (!(widthInput instanceof HTMLInputElement)) throw new Error("Missing width input");
+    await changeInput(widthInput, "1024");
+    expect(controller.getSnapshot().headlessState.canvas.fixedSize.width).toBe(1024);
+
+    const readonlySpy = vi.spyOn(controller.actions, "setGridEnabled");
+    await act(async () => {
+      root.render(
+        <EditorControllerProvider controller={controller}>
+          <CanvasSettingsPanel editable={false} messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+        </EditorControllerProvider>,
+      );
+    });
+    const gridCheckbox = [...container.querySelectorAll('input[type="checkbox"]')][0];
+    if (!(gridCheckbox instanceof HTMLInputElement)) throw new Error("Missing grid checkbox");
+    gridCheckbox.checked = !gridCheckbox.checked;
+    gridCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(readonlySpy).not.toHaveBeenCalled();
+
+    await act(async () => root.unmount());
+  });
+
+  it("NodePropertiesPanel 路由单选节点，外观和几何 draft 通过 controller 提交并支持 Escape 回滚", async () => {
+    const node = createRectNode("n1");
+    const controller = createEditorController({
+      initialDocument: createDoc([node]),
+      initialMaterials: createBuiltinMaterials(),
+      initialHeadlessState: { selectedNodeIds: ["n1"] },
+    });
+
+    const { container, root } = await render(
+      <EditorControllerProvider controller={controller}>
+        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+
+    expect(container.textContent).toContain("外观");
+    expect(container.textContent).toContain("几何");
+
+    const fillInput = container.querySelector('input[type="color"]');
+    if (!(fillInput instanceof HTMLInputElement)) throw new Error("Missing fill input");
+    await changeInput(fillInput, "#ff0000");
+    expect(controller.getSnapshot().singleSelectedNode?.visual.fill).toBe("#ff0000");
+
+    const xInput = [...container.querySelectorAll('input[type="number"]')].find(
+      (input) => input.previousSibling?.textContent === "X",
+    );
+    if (!(xInput instanceof HTMLInputElement)) throw new Error("Missing X input");
+    await act(async () => {
+      xInput.focus();
+      xInput.value = "bad";
+      xInput.dispatchEvent(new Event("input", { bubbles: true }));
+      xInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      xInput.blur();
+    });
+    expect(controller.getSnapshot().singleSelectedNode?.visual.x).toBe(0);
+
+    await act(async () => {
+      xInput.focus();
+    });
+    await changeInput(xInput, "42");
+    await act(async () => {
+      xInput.blur();
+    });
+    expect(controller.getSnapshot().singleSelectedNode?.visual.x).toBe(42);
+
+    await act(async () => root.unmount());
+  });
+
+  it("多选面板按有效选中数量启用动作，并执行 layer/visibility controller actions", async () => {
+    const controller = createEditorController({
+      initialDocument: createDoc([
+        createRectNode("n1"),
+        createRectNode("n2"),
+        createRectNode("n3"),
+      ]),
+      initialMaterials: createBuiltinMaterials(),
+      initialHeadlessState: { selectedNodeIds: ["n1", "n2", "n3"] },
+    });
+    const alignSpy = vi.spyOn(controller.actions, "alignSelectedNodes");
+    const distributeSpy = vi.spyOn(controller.actions, "distributeSelectedNodes");
+    const visibleSpy = vi.spyOn(controller.actions, "setSelectedNodesVisible");
+
+    const { container, root } = await render(
+      <EditorControllerProvider controller={controller}>
+        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+
+    await click(
+      [...container.querySelectorAll("button")].find((button) => button.textContent === "左") ??
+        null,
+    );
+    await click(
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "水平间距",
+      ) ?? null,
+    );
+    await click(
+      [...container.querySelectorAll("button")].find((button) => button.textContent === "隐藏") ??
+        null,
+    );
+
+    expect(alignSpy).toHaveBeenCalledWith({ kind: "left" });
+    expect(distributeSpy).toHaveBeenCalledWith({ kind: "hspace" });
+    expect(visibleSpy).toHaveBeenCalledWith(false);
+
+    await act(async () => root.unmount());
+  });
+
+  it("管道、设备绑定、数据绑定和运行态规则面板走 controller/core action path", async () => {
+    const rect = createRectNode("n1");
+    rect.businessData.deviceInfo = { isBound: true, deviceId: "D1", deviceName: "设备1" };
+    const pipe = createPipeNode("p1");
+    const controller = createEditorController({
+      initialDocument: createDoc([rect, pipe]),
+      initialMaterials: createBuiltinMaterials(),
+      initialHeadlessState: { selectedNodeIds: ["p1"] },
+    });
+
+    const { container, root } = await render(
+      <EditorControllerProvider controller={controller}>
+        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+
+    const flowCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find(
+      (input) => input.previousSibling?.textContent === "流向动画",
+    );
+    if (!(flowCheckbox instanceof HTMLInputElement)) throw new Error("Missing flow checkbox");
+    await click(flowCheckbox);
+    expect(controller.getSnapshot().singleSelectedNode?.geometryData?.flowEnabled).toBe(true);
+
+    await act(async () => {
+      controller.actions.setSelectedNodeIds(["n1"]);
+    });
+
+    expect(container.textContent).toContain("业务属性");
+    await click(
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "新增测点",
+      ) ?? null,
+    );
+    expect(controller.getSnapshot().singleSelectedNode?.businessData.dataBindings.length).toBe(1);
+
+    const fillRuleCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find(
+      (input) => input.previousSibling?.textContent === "填充",
+    );
+    if (!(fillRuleCheckbox instanceof HTMLInputElement)) {
+      throw new Error("Missing fill rule checkbox");
+    }
+    await click(fillRuleCheckbox);
+    expect(
+      controller
+        .getSnapshot()
+        .singleSelectedNode?.runtimeStyle?.visualRules?.some((rule) => rule.target === "fill"),
+    ).toBe(true);
+
+    await act(async () => root.unmount());
+  });
+});

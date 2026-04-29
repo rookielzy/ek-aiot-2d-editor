@@ -1,10 +1,8 @@
 # @ek-aiot/2d-editor-react
 
-React 壳层包。截止 **Unit 5**，本包已提供可订阅的 **editor controller + hooks**、`CanvasHost` stage
-bridge、顶部 toolbar、window hotkeys、JSON 导入导出和 PNG 导出入口，用于把
-`@ek-aiot/2d-editor-core` 的 headless state/actions 接入 React 渲染生命周期。
-
-注意：MaterialPanel、RightSidebar、属性表单和运行态绑定面板仍在后续单元。
+React 壳层包。截止 **Unit 6**，本包已提供可订阅的 **editor controller + hooks**、`CanvasHost` stage
+bridge、顶部 toolbar、window hotkeys、JSON/PNG 导入导出、MaterialPanel、RightSidebar 和节点属性面板，
+用于把 `@ek-aiot/2d-editor-core` 的 headless state/actions 接入 React 渲染生命周期。
 
 ## 安装与使用
 
@@ -23,6 +21,12 @@ export function App() {
 
 `ReactEditorShell` 会创建 controller/provider，渲染 toolbar + `CanvasHost`，并在内部持有 `StageHandle`
 ref。编辑动作走 controller action；zoom/reset/fit 和 PNG 导出走 stage handle。
+
+编辑模式默认渲染 full layout：左侧物料、中央画布、右侧属性。`display` 模式默认 canvas-only；如果宿主显式传入
+`layout={EditorLayout.FULL}`，侧栏只读展示，所有写入 handler 仍会 no-op。
+
+内置物料目录只包含基础形状/文本，不把资产写入 core 或导出文档。宿主可通过 `materials` 传入运行时物料，并通过
+`materialMergeStrategy="append" | "replace"` 控制合并方式。
 
 ### 2) controller + hooks（自定义 UI 的唯一读写入口）
 
@@ -57,7 +61,7 @@ export function App() {
 }
 ```
 
-## 当前能力（Unit 5）
+## 当前能力（Unit 6）
 
 - 提供包名/exports/peerDependencies/build/typecheck/test 的完整 scaffold
 - 提供可订阅的 `createEditorController`（snapshot + subscribe + actions）
@@ -65,6 +69,9 @@ export function App() {
 - 提供 `CanvasHost`，把 controller snapshot 同步到 core `StageHandle`
 - 提供 `ReactEditorShell`、`EditorToolbar` 和 `useEditorHotkeys`
 - Toolbar 覆盖工具切换、undo/redo、内部 clipboard、delete、JSON 导入导出、PNG 导出和视图控制
+- MaterialPanel 覆盖 React-local 基础物料、宿主物料合并和 material drag payload
+- RightSidebar 覆盖画布/snapping、节点外观/几何、图层、多选、管道样式、设备/数据绑定和运行态规则
+- draft 输入遵循 focus/input/blur/Enter/Escape 行为，并在选择或只读态变化时同步回 snapshot
 - 提供稳定的 CSS 出口：`@ek-aiot/2d-editor-react/style.css`
 
 ## 行为边界
@@ -72,13 +79,17 @@ export function App() {
 - Clipboard 是 headless 内部内存 clipboard，不对接系统 clipboard。
 - Hotkeys 默认在 `window` 上监听；`hotkeys={false}` 可关闭。
 - `display` / `preview` 等非 edit mode 会禁用编辑 toolbar 与编辑 hotkeys，但保留 zoom/reset/fit/PNG。
+- 面板写入只通过 controller actions 进入 core；React 组件不导入 Vue store、Pinia action 或 core 私有 mutator。
+- `editable=false` 时控件 disabled，事件 handler 同样 guard，避免测试或脚本触发写入。
 - JSON import 使用 core schema parser 校验，并在覆盖前调用 `window.confirm`。
 - PNG 导出错误会透传 core/stage `Error.message`，常见 CORS/画布尺寸错误由 core 生成。
 - `download`、`filename`、messages 等工具保持包内私有，不作为 public API。
 
-## 非目标（Unit 5）
+## 非目标（Unit 6）
 
-- 不包含 MaterialPanel、RightSidebar、属性表单、运行态绑定面板等完整侧栏交互
+- 不提供 React playground、浏览器截图/GIF 或发布文档，这些留给后续单元
+- 不把 material catalog、运行态状态或 UI messages 写入 `EditorDocument`
+- 不公开面板内部 draft hooks；自定义 UI 应继续通过 controller + hooks 读写
 - 不依赖 `vue` / `pinia`，也不依赖 `@ek-aiot/2d-editor`（Vue 壳层）
 
 ## 依赖边界

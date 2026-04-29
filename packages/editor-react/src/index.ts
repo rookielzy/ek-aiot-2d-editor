@@ -29,3 +29,12 @@ export {
   getMaterialDragPayload,
   setMaterialDragPayload,
 } from "./utils/materialDnd";
+
+export { builtinMaterials, createBuiltinMaterials } from "./materials";
+export {
+  MaterialMergeStrategy,
+  cloneMaterialItem,
+  cloneMaterials,
+  resolveReactEditorMaterials,
+} from "./materials/resolve";
+export type { MaterialMergeStrategy as MaterialMergeStrategyType } from "./materials/resolve";

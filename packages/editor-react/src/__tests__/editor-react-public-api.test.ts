@@ -1,6 +1,23 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import * as api from "../index";
+
+function collectSourceFiles(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const fullPath = `${dir}/${entry}`;
+    const stat = statSync(fullPath);
+    if (stat.isDirectory()) {
+      if (entry === "__tests__") continue;
+      files.push(...collectSourceFiles(fullPath));
+      continue;
+    }
+    if (fullPath.endsWith(".ts") || fullPath.endsWith(".tsx")) files.push(fullPath);
+  }
+  return files;
+}
 
 describe("editor-react public api", () => {
   it("暴露 React shell/toolbar/hotkeys/controller 入口，并保持 Vue/Pinia-free", () => {
@@ -18,6 +35,9 @@ describe("editor-react public api", () => {
     expect(record.setMaterialDragPayload).toBeTypeOf("function");
     expect(record.getMaterialDragPayload).toBeTypeOf("function");
     expect(record.MATERIAL_DND_MIME_TYPE).toBeTypeOf("string");
+    expect(record.createBuiltinMaterials).toBeTypeOf("function");
+    expect(record.resolveReactEditorMaterials).toBeTypeOf("function");
+    expect(record.MaterialMergeStrategy).toBeTypeOf("object");
 
     const forbidden = [
       "EditorShell",
@@ -25,9 +45,24 @@ describe("editor-react public api", () => {
       "useEditorStore",
       "DEFAULT_EDITOR_STORE_ID",
       "EditorControllerContext",
+      "useGeometryDraft",
+      "useRuntimeRuleDraft",
     ];
     for (const key of forbidden) {
       expect(record[key]).toBeUndefined();
     }
+  });
+
+  it("React package source 不导入 Vue、Pinia 或 Vue 壳层包", () => {
+    const srcDir = `${process.cwd()}/src`;
+    const files = collectSourceFiles(srcDir);
+    const forbiddenImportPattern = /from\s+["'](?:vue|pinia|@ek-aiot\/2d-editor)["']/;
+
+    const offenders = files.filter((file) => {
+      const text = readFileSync(file, "utf8");
+      return forbiddenImportPattern.test(text);
+    });
+
+    expect(offenders).toEqual([]);
   });
 });

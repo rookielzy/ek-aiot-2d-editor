@@ -1,6 +1,8 @@
 import {
   type BindingValues,
   type EditorDocument,
+  EditorLayout,
+  type EditorLayoutType,
   type EditorMode,
   type MaterialItem,
   type StageHandle,
@@ -12,6 +14,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CanvasHost, type CanvasHostProps } from "./CanvasHost";
 import { EditorToolbar } from "./components/EditorToolbar";
+import { MaterialPanel } from "./components/MaterialPanel";
+import { RightSidebar } from "./components/RightSidebar";
 import {
   createEditorController,
   type CreateEditorControllerOptions,
@@ -19,12 +23,21 @@ import {
   type EditorDocumentChangeMeta,
 } from "./controller/editorController";
 import { EditorControllerProvider } from "./controller/editorControllerContext";
+import { useEditorSnapshot } from "./hooks/useEditorController";
 import { useEditorHotkeys } from "./hooks/useEditorHotkeys";
 import {
   type DeepPartial,
   type ReactEditorMessages,
   resolveReactEditorMessages,
 } from "./i18n/messages";
+import { createBuiltinMaterials } from "./materials";
+import {
+  MaterialMergeStrategy,
+  resolveReactEditorMaterials,
+  type MaterialMergeStrategy as MaterialMergeStrategyValue,
+} from "./materials/resolve";
+
+const EMPTY_MATERIALS: readonly MaterialItem[] = [];
 
 export type ReactEditorShellProps = {
   className?: string;
@@ -38,8 +51,10 @@ export type ReactEditorShellProps = {
   initialBindingValues?: BindingValues;
   initialMaterials?: MaterialItem[];
   mode?: EditorMode;
+  layout?: EditorLayoutType;
   bindingValues?: BindingValues;
   materials?: MaterialItem[];
+  materialMergeStrategy?: MaterialMergeStrategyValue;
   hotkeys?: boolean;
   messages?: DeepPartial<ReactEditorMessages>;
   uiTheme?: StageUiTheme;
@@ -60,6 +75,7 @@ type ReactEditorShellContentProps = Pick<
   | "uiMessages"
   | "onStageHandleChange"
   | "children"
+  | "layout"
 > & {
   messages: ReactEditorMessages;
 };
@@ -75,7 +91,9 @@ function ReactEditorShellContent({
   uiMessages,
   onStageHandleChange,
   children,
+  layout,
 }: ReactEditorShellContentProps) {
+  const snapshot = useEditorSnapshot();
   const stageRef = useRef<StageHandle | null>(null);
 
   useEditorHotkeys({ enabled: hotkeys });
@@ -117,6 +135,11 @@ function ReactEditorShellContent({
   );
 
   const rootClassName = ["ek-editor-react", className].filter(Boolean).join(" ");
+  const resolvedLayout =
+    layout ?? (snapshot.mode === "display" ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL);
+  const editable = snapshot.mode === "edit";
+  const fullLayout = resolvedLayout === EditorLayout.FULL;
+
   return (
     <div className={rootClassName} style={style}>
       <div className="ek-editor-react__frame">
@@ -129,6 +152,7 @@ function ReactEditorShellContent({
         />
 
         <div className="ek-editor-react__body">
+          {fullLayout ? <MaterialPanel editable={editable} messages={messages} /> : null}
           {children ? <aside className="ek-editor-react__side-slot">{children}</aside> : null}
           <main className="ek-editor-react__canvas-panel">
             <CanvasHost
@@ -139,6 +163,7 @@ function ReactEditorShellContent({
               onStageHandleChange={setStageHandle}
             />
           </main>
+          {fullLayout ? <RightSidebar editable={editable} messages={messages} /> : null}
         </div>
       </div>
     </div>
@@ -149,19 +174,35 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
   const onDocumentChangeRef = useRef(props.onDocumentChange);
   onDocumentChangeRef.current = props.onDocumentChange;
 
+  const messages = useMemo(() => resolveReactEditorMessages(props.messages), [props.messages]);
+  const builtinMaterials = useMemo(
+    () => createBuiltinMaterials(messages.materials),
+    [messages.materials],
+  );
+  const materialMergeStrategy = props.materialMergeStrategy ?? MaterialMergeStrategy.APPEND;
+  const runtimeMaterials = props.materials ?? props.initialMaterials ?? EMPTY_MATERIALS;
+  const resolvedMaterials = useMemo(
+    () =>
+      resolveReactEditorMaterials({
+        builtinMaterials,
+        runtimeMaterials,
+        strategy: materialMergeStrategy,
+      }),
+    [builtinMaterials, runtimeMaterials, materialMergeStrategy],
+  );
+
   const [ownedController] = useState(() =>
     createEditorController({
       initialDocument: props.initialDocument,
       initialHeadlessState: props.initialHeadlessState,
       initialMode: props.mode ?? props.initialMode,
       initialBindingValues: props.bindingValues ?? props.initialBindingValues,
-      initialMaterials: props.materials ?? props.initialMaterials,
+      initialMaterials: resolvedMaterials,
       onDocumentChange: (doc, meta) => onDocumentChangeRef.current?.(doc, meta),
     }),
   );
 
   const controller = props.controller ?? ownedController;
-  const messages = useMemo(() => resolveReactEditorMessages(props.messages), [props.messages]);
 
   useEffect(() => {
     if (props.mode !== undefined) controller.setMode(props.mode);
@@ -172,8 +213,8 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
   }, [controller, props.bindingValues]);
 
   useEffect(() => {
-    if (props.materials !== undefined) controller.setMaterials(props.materials);
-  }, [controller, props.materials]);
+    controller.setMaterials(resolvedMaterials);
+  }, [controller, resolvedMaterials]);
 
   return (
     <EditorControllerProvider controller={controller}>
@@ -187,6 +228,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
         uiTheme={props.uiTheme}
         uiMessages={props.uiMessages}
         onStageHandleChange={props.onStageHandleChange}
+        layout={props.layout}
       >
         {props.children}
       </ReactEditorShellContent>

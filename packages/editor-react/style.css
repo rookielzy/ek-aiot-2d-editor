@@ -161,17 +161,258 @@
   overflow: hidden;
 }
 
+.ek-editor-react__material-panel,
+.ek-editor-react__right-sidebar,
 .ek-editor-react__side-slot {
   width: 100%;
-  max-height: 12rem;
   overflow: auto;
-  border-bottom: 1px solid var(--ek-react-panel-border);
   background: var(--ek-react-panel-bg);
+}
+
+.ek-editor-react__material-panel,
+.ek-editor-react__side-slot {
+  max-height: 12rem;
+  border-bottom: 1px solid var(--ek-react-panel-border);
+}
+
+.ek-editor-react__right-sidebar {
+  max-height: 18rem;
+  border-top: 1px solid var(--ek-react-panel-border);
+  padding: 0.75rem;
+  color: var(--ek-react-text-primary);
+  font-size: 0.75rem;
+}
+
+.ek-editor-react__material-panel {
+  padding: 0.75rem;
 }
 
 .ek-editor-react__canvas-panel {
   min-width: 0;
   flex: 1 1 auto;
+}
+
+.ek-editor-react__panel-section,
+.ek-editor-react__panel-stack {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.ek-editor-react__panel-section + .ek-editor-react__panel-section {
+  margin-top: 1.25rem;
+}
+
+.ek-editor-react__panel-stack--disabled,
+.ek-editor-react__panel-card--muted {
+  opacity: 0.6;
+}
+
+.ek-editor-react__panel-title,
+.ek-editor-react__field-label {
+  color: var(--ek-react-text-primary);
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.ek-editor-react__field-label {
+  color: var(--ek-react-text-muted);
+  font-size: 0.6875rem;
+  text-transform: none;
+}
+
+.ek-editor-react__helper-text,
+.ek-editor-react__status-success,
+.ek-editor-react__warning-text {
+  color: var(--ek-react-text-muted);
+  font-size: 0.6875rem;
+  line-height: 1.35;
+}
+
+.ek-editor-react__status-success {
+  color: var(--ek-react-success);
+  font-weight: 650;
+}
+
+.ek-editor-react__warning-text {
+  color: #b45309;
+  font-weight: 650;
+}
+
+.ek-editor-react__panel-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.5rem;
+  border: 1px solid var(--ek-react-panel-border);
+  border-radius: 0.375rem;
+  background: var(--ek-react-panel-bg);
+  padding: 0.625rem;
+}
+
+.ek-editor-react__field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.ek-editor-react__row-field,
+.ek-editor-react__split-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ek-editor-react__field-grid,
+.ek-editor-react__button-grid,
+.ek-editor-react__rule-case-grid {
+  display: grid;
+  min-width: 0;
+  gap: 0.5rem;
+}
+
+.ek-editor-react__field-grid--2,
+.ek-editor-react__button-grid--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ek-editor-react__button-grid--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ek-editor-react__rule-case-grid {
+  align-items: center;
+}
+
+.ek-editor-react__rule-case-grid--enum {
+  grid-template-columns: minmax(0, 1fr) 4.5rem 2.5rem;
+}
+
+.ek-editor-react__rule-case-grid--threshold {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 4.5rem 2.5rem;
+}
+
+.ek-editor-react__input,
+.ek-editor-react__select,
+.ek-editor-react__button {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--ek-react-panel-border);
+  border-radius: 0.375rem;
+  background: var(--ek-react-panel-bg);
+  color: var(--ek-react-text-primary);
+  font: inherit;
+  font-size: 0.75rem;
+}
+
+.ek-editor-react__input,
+.ek-editor-react__select {
+  min-height: 2rem;
+  padding: 0.3125rem 0.5rem;
+}
+
+.ek-editor-react__input--compact,
+.ek-editor-react__select--compact {
+  min-height: 1.875rem;
+}
+
+.ek-editor-react__input--compact-inline {
+  min-height: 1.75rem;
+  padding: 0.1875rem 0.375rem;
+}
+
+.ek-editor-react__input--warning {
+  border-color: #f59e0b;
+}
+
+.ek-editor-react__button {
+  min-height: 2rem;
+  cursor: pointer;
+  padding: 0.3125rem 0.5rem;
+  font-weight: 600;
+}
+
+.ek-editor-react__button--primary {
+  border-color: var(--ek-react-accent);
+  background: var(--ek-react-accent);
+  color: var(--ek-react-accent-text);
+}
+
+.ek-editor-react__button--danger {
+  border-color: transparent;
+  color: var(--ek-react-danger);
+}
+
+.ek-editor-react__button--compact {
+  min-height: 1.75rem;
+  padding: 0.1875rem 0.375rem;
+}
+
+.ek-editor-react__input:hover:not(:disabled),
+.ek-editor-react__select:hover:not(:disabled),
+.ek-editor-react__button:hover:not(:disabled) {
+  border-color: var(--ek-react-accent);
+}
+
+.ek-editor-react__input:disabled,
+.ek-editor-react__select:disabled,
+.ek-editor-react__button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ek-editor-react__material-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-top: 0.5rem;
+}
+
+.ek-editor-react__material-card {
+  display: flex;
+  min-height: 2.25rem;
+  min-width: 0;
+  cursor: grab;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid var(--ek-react-panel-border);
+  border-radius: 0.375rem;
+  background: var(--ek-react-panel-bg);
+  padding: 0.375rem 0.5rem;
+  color: var(--ek-react-text-primary);
+  font-size: 0.75rem;
+}
+
+.ek-editor-react__material-card[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.ek-editor-react__material-thumb {
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: 0 0 auto;
+  border-radius: 0.25rem;
+  object-fit: contain;
+}
+
+.ek-editor-react__material-name,
+.ek-editor-react__truncate-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ek-editor-react__truncate-title {
+  color: var(--ek-react-text-primary);
+  font-size: 0.6875rem;
+  font-weight: 650;
 }
 
 .ek-editor-react__hidden-input {
@@ -202,11 +443,29 @@
     flex-direction: row;
   }
 
+  .ek-editor-react__material-panel {
+    width: min(15rem, 24%);
+    min-width: 12rem;
+    max-height: none;
+    flex: 0 0 auto;
+    border-right: 1px solid var(--ek-react-panel-border);
+    border-bottom: 0;
+  }
+
   .ek-editor-react__side-slot {
     width: min(20rem, 40%);
     min-width: 12rem;
     max-height: none;
     border-right: 1px solid var(--ek-react-panel-border);
     border-bottom: 0;
+  }
+
+  .ek-editor-react__right-sidebar {
+    width: min(21rem, 32%);
+    min-width: 17rem;
+    max-height: none;
+    flex: 0 0 auto;
+    border-top: 0;
+    border-left: 1px solid var(--ek-react-panel-border);
   }
 }

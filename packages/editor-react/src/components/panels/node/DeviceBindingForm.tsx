@@ -1,0 +1,70 @@
+import type { NodeInstance } from "@ek-aiot/2d-editor-core";
+
+import { useEditorController } from "../../../hooks/useEditorController";
+import { useDeviceDraft, type DeviceField } from "../../../hooks/useDeviceDraft";
+import type { ReactEditorMessages } from "../../../i18n/messages";
+import { FieldLabel, HelperText, PanelCard } from "../panelShared";
+
+export type DeviceBindingFormProps = {
+  node: NodeInstance;
+  editable: boolean;
+  messages: ReactEditorMessages;
+};
+
+const DEVICE_FIELDS: Array<{ field: DeviceField; labelKey: "deviceId" | "deviceName" }> = [
+  { field: "deviceId", labelKey: "deviceId" },
+  { field: "deviceName", labelKey: "deviceName" },
+];
+
+export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFormProps) {
+  const controller = useEditorController();
+  const msg = messages.deviceBinding;
+  const draft = useDeviceDraft({
+    node,
+    editable,
+    commit: (payload) => {
+      if (!editable) return node;
+      controller.actions.patchNodeDeviceInfo({ id: node.id, ...payload });
+      return (
+        controller.getSnapshot().headlessState.nodes.find((item) => item.id === node.id) ?? null
+      );
+    },
+  });
+
+  return (
+    <PanelCard muted={!editable}>
+      <div className="ek-editor-react__split-row">
+        <FieldLabel>{msg.title}</FieldLabel>
+        <span
+          className={
+            node.businessData.deviceInfo.isBound
+              ? "ek-editor-react__status-success"
+              : "ek-editor-react__helper-text"
+          }
+        >
+          {node.businessData.deviceInfo.isBound ? msg.bound : msg.unbound}
+        </span>
+      </div>
+
+      {DEVICE_FIELDS.map((item) => (
+        <label key={item.field} className="ek-editor-react__field">
+          <FieldLabel>{msg[item.labelKey]}</FieldLabel>
+          <input
+            className="ek-editor-react__input"
+            type="text"
+            disabled={!editable}
+            placeholder={
+              item.field === "deviceId" ? msg.deviceIdPlaceholder : msg.deviceNamePlaceholder
+            }
+            value={draft.draft[item.field]}
+            onFocus={() => draft.onFocus(item.field)}
+            onChange={(event) => draft.onInput(item.field, event.currentTarget.value)}
+            onBlur={draft.onBlur}
+            onKeyDown={(event) => draft.onKeyDown(event, item.field)}
+          />
+          {item.field === "deviceId" ? <HelperText>{msg.deviceIdHelper}</HelperText> : null}
+        </label>
+      ))}
+    </PanelCard>
+  );
+}
