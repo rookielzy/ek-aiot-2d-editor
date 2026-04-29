@@ -6,6 +6,22 @@ export {
 } from "./state";
 export type { CreateHeadlessStateOptions, HeadlessClipboardState, HeadlessState } from "./state";
 
+export { setMaterials } from "./materials";
+export type { HeadlessMaterialsState } from "./materials";
+
+export {
+  setCanvasBackgroundColor,
+  setCanvasFixedSize,
+  setCanvasSizeMode,
+  setGridColor,
+  setGridEnabled,
+  setGridOpacity,
+  setGridSize,
+  setGridStrokeWidth,
+  setSnappingEnabled,
+  setSnappingThresholdPx,
+} from "./canvas";
+
 export {
   applyHeadlessDocument,
   cloneCanvasConfig,
@@ -43,10 +59,37 @@ export {
 } from "./nodesVisual";
 
 export {
+  addNodeFromMaterial,
+  createDefaultDataBindingItem,
+  createNodeFromMaterial,
+  patchNodeDeviceInfo,
+} from "./node";
+
+export { addNodeDataBinding, patchNodeDataBinding, removeNodeDataBinding } from "./dataBinding";
+
+export { addNodeVisualRule, patchNodeVisualRule, removeNodeVisualRule } from "./runtimeStyle";
+
+export type { AlignKind, DistributeKind, MatchSizeKind } from "./geometry";
+export { alignSelectedNodes, distributeSelectedNodes, matchSelectedSizes } from "./geometry";
+
+export type { LayerPatch, LayerReorderKind, LayerStepMoveKind } from "./layer";
+export {
+  applyLayerPatches,
+  applyLayerReorder,
+  applyLayerStepMove,
+  bringSelectedForward,
+  bringSelectedToFront,
+  sendSelectedBackward,
+  sendSelectedToBack,
+} from "./layer";
+
+export {
   addPipeFromWorldPoints,
   normalizePipeWorldPoints,
   patchPipeFromWorldPoints,
 } from "./pipes";
+
+export { patchPipeGeometryStyle } from "./pipeStyle";
 
 export {
   copySelectedNodes,

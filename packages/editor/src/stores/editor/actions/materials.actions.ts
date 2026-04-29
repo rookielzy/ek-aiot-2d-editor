@@ -1,7 +1,8 @@
-import { cloneMaterials } from "../../../materials/resolve";
 import type { MaterialItem } from "../../../types/schema";
 import type { EditorStore } from "../../editor.store";
 
+import { setMaterials as setCoreMaterials } from "@ek-aiot/2d-editor-core";
+
 export function setMaterials(this: EditorStore, nextMaterials: MaterialItem[]): void {
-  this.materials = cloneMaterials(nextMaterials);
+  setCoreMaterials(this, nextMaterials);
 }

@@ -1,72 +1,42 @@
 import type { EditorStore } from "../../editor.store";
 
 import {
-  buildLayerReorderPatches,
-  buildLayerStepMovePatches,
+  applyLayerPatches as applyLayerPatchesCore,
+  applyLayerReorder as applyLayerReorderCore,
+  applyLayerStepMove as applyLayerStepMoveCore,
+  bringSelectedForward as bringSelectedForwardCore,
+  bringSelectedToFront as bringSelectedToFrontCore,
+  sendSelectedBackward as sendSelectedBackwardCore,
+  sendSelectedToBack as sendSelectedToBackCore,
   type LayerPatch,
   type LayerReorderKind,
   type LayerStepMoveKind,
-} from "../layerOps";
+} from "@ek-aiot/2d-editor-core";
 
 export function applyLayerPatches(this: EditorStore, patches: LayerPatch[]): void {
-  if (patches.length === 0) return;
-
-  const nextZIndexById = new Map<string, number>();
-  for (const patch of patches) nextZIndexById.set(patch.id, patch.zIndex);
-
-  let changed = false;
-  const nextNodes = this.nodes.map((node) => {
-    const nextZIndex = nextZIndexById.get(node.id);
-    if (nextZIndex === undefined || node.visual.zIndex === nextZIndex) return node;
-    changed = true;
-    return {
-      ...node,
-      visual: {
-        ...node.visual,
-        zIndex: nextZIndex,
-      },
-    };
-  });
-
-  if (!changed) return;
-  this.captureHistoryCheckpoint({ mergeKey: null });
-  this.nodes = nextNodes;
+  applyLayerPatchesCore(this, patches);
 }
 
 export function applyLayerReorder(this: EditorStore, kind: LayerReorderKind): void {
-  if (this.selectedNodeIds.length === 0) return;
-
-  const patches = buildLayerReorderPatches({
-    nodes: this.nodes,
-    selectedNodeIds: this.selectedNodeIds,
-    kind,
-  });
-  this.applyLayerPatches(patches);
+  applyLayerReorderCore(this, kind);
 }
 
 export function applyLayerStepMove(this: EditorStore, kind: LayerStepMoveKind): void {
-  if (this.selectedNodeIds.length === 0) return;
-
-  const patches = buildLayerStepMovePatches({
-    nodes: this.nodes,
-    selectedNodeIds: this.selectedNodeIds,
-    kind,
-  });
-  this.applyLayerPatches(patches);
+  applyLayerStepMoveCore(this, kind);
 }
 
 export function bringSelectedToFront(this: EditorStore): void {
-  this.applyLayerReorder("front");
+  bringSelectedToFrontCore(this);
 }
 
 export function sendSelectedToBack(this: EditorStore): void {
-  this.applyLayerReorder("back");
+  sendSelectedToBackCore(this);
 }
 
 export function bringSelectedForward(this: EditorStore): void {
-  this.applyLayerStepMove("forward");
+  bringSelectedForwardCore(this);
 }
 
 export function sendSelectedBackward(this: EditorStore): void {
-  this.applyLayerStepMove("backward");
+  sendSelectedBackwardCore(this);
 }

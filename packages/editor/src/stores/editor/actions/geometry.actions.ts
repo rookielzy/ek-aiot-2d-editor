@@ -1,76 +1,30 @@
 import type { NodeInstance } from "../../../types/schema";
 import type { EditorStore } from "../../editor.store";
 
-import { fallbackRenderTypeForNodeType, MIN_NODE_SIZE, shouldKeepRatioForRenderType } from "../../../utils/render";
-
-import { clampFloat } from "../clamp";
-import { MAX_STROKE_WIDTH } from "../constants";
 import {
-  buildAlignPatches,
-  buildDistributePatches,
-  buildMatchSizePatches,
+  alignSelectedNodes as alignSelectedNodesCore,
+  distributeSelectedNodes as distributeSelectedNodesCore,
+  matchSelectedSizes as matchSelectedSizesCore,
   type AlignKind,
   type DistributeKind,
   type MatchSizeKind,
-} from "../geometryOps";
+} from "@ek-aiot/2d-editor-core";
+
+import { MIN_NODE_SIZE } from "../../../utils/render";
+
+import { clampFloat } from "../clamp";
+import { MAX_STROKE_WIDTH } from "../constants";
 
 export function alignSelectedNodes(this: EditorStore, params: { kind: AlignKind }): void {
-  if (this.selectedNodeIds.length < 2) return;
-
-  const selectedIds = new Set(this.selectedNodeIds);
-  const selectedNodes = this.nodes.filter((node) => selectedIds.has(node.id));
-  if (selectedNodes.length < 2) return;
-
-  const patches = buildAlignPatches({ nodes: selectedNodes, kind: params.kind });
-  if (patches.length === 0) return;
-
-  this.patchNodesVisual(patches);
+  alignSelectedNodesCore(this, params);
 }
 
 export function distributeSelectedNodes(this: EditorStore, params: { kind: DistributeKind }): void {
-  if (this.selectedNodeIds.length < 3) return;
-
-  const selectedIds = new Set(this.selectedNodeIds);
-  const selectedItems = this.nodes
-    .map((node, sortIndex) => ({ node, sortIndex }))
-    .filter((item) => selectedIds.has(item.node.id));
-  if (selectedItems.length < 3) return;
-
-  const patches = buildDistributePatches({
-    items: selectedItems,
-    kind: params.kind,
-  });
-  if (patches.length === 0) return;
-
-  this.patchNodesVisual(patches);
+  distributeSelectedNodesCore(this, params);
 }
 
 export function matchSelectedSizes(this: EditorStore, params: { kind: MatchSizeKind }): void {
-  if (this.selectedNodeIds.length < 2) return;
-
-  const selectedIds = new Set(this.selectedNodeIds);
-  const selectedItems = this.nodes
-    .filter((node) => selectedIds.has(node.id))
-    .map((node) => {
-      const material = this.materials.find((item) => item.type === node.type);
-      const renderType = material
-        ? material.defaultVisual.renderType
-        : fallbackRenderTypeForNodeType(node.type);
-
-      return {
-        node,
-        keepRatio: shouldKeepRatioForRenderType(renderType),
-      };
-    });
-  if (selectedItems.length < 2) return;
-
-  const patches = buildMatchSizePatches({
-    items: selectedItems,
-    kind: params.kind,
-  });
-  if (patches.length === 0) return;
-
-  this.patchNodesVisual(patches);
+  matchSelectedSizesCore(this, params);
 }
 
 export function setSelectedNodesVisible(this: EditorStore, visible: boolean): void {

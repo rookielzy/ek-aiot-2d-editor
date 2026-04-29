@@ -1,15 +1,21 @@
-import { EditorTool, type EditorTool as EditorToolValue, type SnappingConfig } from "../types/interaction";
+import {
+  EditorTool,
+  type EditorTool as EditorToolValue,
+  type SnappingConfig,
+} from "../types/interaction";
 import {
   CanvasSizeMode,
   EditorSchemaVersion,
   type CanvasConfig,
   type EditorDocument,
+  type MaterialItem,
   type NodeInstance,
 } from "../types/schema";
 
 import type { HeadlessDocumentWritableState } from "./document";
 import { applyHeadlessDocument, cloneCanvasConfig, cloneNodeInstance } from "./document";
 import { createDefaultHistoryState, type HeadlessHistoryState } from "./history";
+import { setMaterials } from "./materials";
 import { setSelectedNodeIds } from "./selection";
 
 export interface HeadlessClipboardState {
@@ -18,6 +24,7 @@ export interface HeadlessClipboardState {
 }
 
 export interface HeadlessState extends HeadlessDocumentWritableState {
+  materials: MaterialItem[];
   activeTool: EditorToolValue;
   snapping: SnappingConfig;
   history: HeadlessHistoryState;
@@ -27,7 +34,10 @@ export interface HeadlessState extends HeadlessDocumentWritableState {
 export interface CreateHeadlessStateOptions {
   initialDocument?: EditorDocument;
   initialState?: Partial<
-    Pick<HeadlessState, "canvas" | "nodes" | "selectedNodeIds" | "activeTool" | "snapping">
+    Pick<
+      HeadlessState,
+      "materials" | "canvas" | "nodes" | "selectedNodeIds" | "activeTool" | "snapping"
+    >
   >;
 }
 
@@ -97,6 +107,7 @@ function cloneInitialNodes(nodes: NodeInstance[] | undefined): NodeInstance[] {
 
 export function createHeadlessState(options: CreateHeadlessStateOptions = {}): HeadlessState {
   const state: HeadlessState = {
+    materials: [],
     canvas: createDefaultCanvasConfig(),
     nodes: [],
     selectedNodeIds: [],
@@ -105,6 +116,10 @@ export function createHeadlessState(options: CreateHeadlessStateOptions = {}): H
     history: createDefaultHistoryState(),
     clipboard: createDefaultClipboardState(),
   };
+
+  if (options.initialState?.materials) {
+    setMaterials(state, options.initialState.materials);
+  }
 
   if (options.initialState?.canvas) {
     state.canvas = cloneCanvasConfig(options.initialState.canvas);

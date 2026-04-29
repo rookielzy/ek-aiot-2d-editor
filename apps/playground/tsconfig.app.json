@@ -6,7 +6,9 @@
     "baseUrl": ".",
     "paths": {
       "@ek-aiot/2d-editor": ["../../packages/editor/src/index.ts"],
-      "@ek-aiot/2d-editor/*": ["../../packages/editor/src/*"]
+      "@ek-aiot/2d-editor/*": ["../../packages/editor/src/*"],
+      "@ek-aiot/2d-editor-core": ["../../packages/editor-core/src/index.ts"],
+      "@ek-aiot/2d-editor-core/*": ["../../packages/editor-core/src/*"]
     },
 
     /* Linting */
