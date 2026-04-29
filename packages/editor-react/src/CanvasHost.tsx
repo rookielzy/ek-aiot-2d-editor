@@ -143,7 +143,6 @@ export function CanvasHost(props: CanvasHostProps) {
       stage.destroy();
       stageRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

@@ -1,6 +1,9 @@
 export { ReactEditorShell } from "./ReactEditorShell";
 export type { ReactEditorShellProps } from "./ReactEditorShell";
 
+export { EditorToolbar } from "./components/EditorToolbar";
+export type { EditorToolbarProps, PngPixelRatio } from "./components/EditorToolbar";
+
 export { CanvasHost } from "./CanvasHost";
 export type { CanvasHostProps } from "./CanvasHost";
 
@@ -18,6 +21,8 @@ export { EditorControllerProvider } from "./controller/editorControllerContext";
 export type { EditorControllerProviderProps } from "./controller/editorControllerContext";
 
 export { useEditorController, useEditorSnapshot } from "./hooks/useEditorController";
+export { useEditorHotkeys } from "./hooks/useEditorHotkeys";
+export type { UseEditorHotkeysOptions } from "./hooks/useEditorHotkeys";
 
 export {
   MATERIAL_DND_MIME_TYPE,

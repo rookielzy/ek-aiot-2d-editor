@@ -1,0 +1,382 @@
+import { EditorMode, EditorTool, parseEditorDocumentJson } from "@ek-aiot/2d-editor-core";
+import { useRef, useState, type ChangeEvent } from "react";
+
+import { ApplyDocumentHistoryPolicy } from "../controller/editorController";
+import { useEditorController, useEditorSnapshot } from "../hooks/useEditorController";
+import type { ReactEditorMessages } from "../i18n/messages";
+import { DEFAULT_REACT_EDITOR_MESSAGES } from "../i18n/messages";
+import { downloadBlob, downloadJson } from "../utils/download";
+import { buildExportFilename, buildPngFilename } from "../utils/filename";
+
+const ZOOM_STEP_MULTIPLIER = 1.05;
+const FEEDBACK_LIMIT = 160;
+const PNG_PIXEL_RATIOS = [1, 2, 3] as const;
+
+export type PngPixelRatio = (typeof PNG_PIXEL_RATIOS)[number];
+
+type IoMessage = {
+  kind: "success" | "error";
+  text: string;
+};
+
+export type EditorToolbarProps = {
+  className?: string;
+  messages?: ReactEditorMessages;
+  getPngBlob: (pixelRatio: PngPixelRatio) => Promise<Blob>;
+  zoomBy: (multiplier: number) => void;
+  resetView: () => void;
+  fitToWorld: () => void;
+};
+
+function truncateMessage(text: string): string {
+  if (text.length <= FEEDBACK_LIMIT) return text;
+  return `${text.slice(0, FEEDBACK_LIMIT - 1)}…`;
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
+function confirmOverwrite(message: string): boolean {
+  if (typeof window === "undefined" || typeof window.confirm !== "function") return true;
+  return window.confirm(message);
+}
+
+function isPngPixelRatio(value: number): value is PngPixelRatio {
+  return value === 1 || value === 2 || value === 3;
+}
+
+export function EditorToolbar({
+  className,
+  messages = DEFAULT_REACT_EDITOR_MESSAGES,
+  getPngBlob,
+  zoomBy,
+  resetView,
+  fitToWorld,
+}: EditorToolbarProps) {
+  const controller = useEditorController();
+  const snapshot = useEditorSnapshot();
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [ioMessage, setIoMessage] = useState<IoMessage | null>(null);
+  const [pngPixelRatio, setPngPixelRatio] = useState<PngPixelRatio>(2);
+  const [exportingPng, setExportingPng] = useState(false);
+
+  const readonlyMode = snapshot.mode !== EditorMode.EDIT;
+  const selectedCount = snapshot.selectedNodeIds.length;
+  const activeTool = snapshot.headlessState.activeTool;
+
+  function clearIoMessage(): void {
+    setIoMessage(null);
+  }
+
+  function setErrorFeedback(prefix: string, error: unknown, fallback: string): void {
+    setIoMessage({
+      kind: "error",
+      text: truncateMessage(`${prefix}: ${getErrorMessage(error, fallback)}`),
+    });
+  }
+
+  function onExportJson(): void {
+    clearIoMessage();
+    const doc = controller.exportDocument();
+    const json = JSON.stringify(doc, null, 2);
+    downloadJson(buildExportFilename(), json);
+    setIoMessage({ kind: "success", text: messages.feedback.exportJsonSuccess });
+  }
+
+  function onImportJsonClick(): void {
+    clearIoMessage();
+    importInputRef.current?.click();
+  }
+
+  async function onImportFileChange(event: ChangeEvent<HTMLInputElement>): Promise<void> {
+    const file = event.currentTarget.files?.[0] ?? null;
+    event.currentTarget.value = "";
+    if (!file) return;
+
+    let text = "";
+    try {
+      text = await file.text();
+    } catch (error) {
+      setErrorFeedback(
+        messages.feedback.importFailedPrefix,
+        error,
+        messages.feedback.readFileFailedFallback,
+      );
+      return;
+    }
+
+    const parsed = parseEditorDocumentJson(text);
+    if (!parsed.ok) {
+      setIoMessage({
+        kind: "error",
+        text: truncateMessage(`${messages.feedback.importFailedPrefix}: ${parsed.error}`),
+      });
+      return;
+    }
+
+    if (!confirmOverwrite(messages.feedback.importOverwriteConfirm)) return;
+
+    try {
+      controller.applyDocument(parsed.value, {
+        source: "user",
+        historyPolicy: ApplyDocumentHistoryPolicy.CHECKPOINT,
+      });
+      setIoMessage({ kind: "success", text: messages.feedback.importSuccess });
+    } catch (error) {
+      setErrorFeedback(
+        messages.feedback.importFailedPrefix,
+        error,
+        messages.feedback.readFileFailedFallback,
+      );
+    }
+  }
+
+  function onPngPixelRatioChange(event: ChangeEvent<HTMLSelectElement>): void {
+    const value = Number(event.currentTarget.value);
+    if (isPngPixelRatio(value)) setPngPixelRatio(value);
+  }
+
+  async function onExportPng(): Promise<void> {
+    clearIoMessage();
+    setExportingPng(true);
+    try {
+      const blob = await getPngBlob(pngPixelRatio);
+      downloadBlob(buildPngFilename(), blob);
+      setIoMessage({ kind: "success", text: messages.feedback.exportPngSuccess });
+    } catch (error) {
+      setErrorFeedback(
+        messages.feedback.exportPngFailedFallback,
+        error,
+        messages.feedback.exportPngUnknownDetail,
+      );
+    } finally {
+      setExportingPng(false);
+    }
+  }
+
+  function onViewAction(action: () => void): void {
+    clearIoMessage();
+    try {
+      action();
+    } catch (error) {
+      setErrorFeedback(
+        messages.feedback.exportPngFailedFallback,
+        error,
+        messages.feedback.exportPngUnknownDetail,
+      );
+    }
+  }
+
+  function toolButtonClass(tool: EditorTool): string {
+    return [
+      "ek-editor-react__toolbar-button",
+      activeTool === tool ? "ek-editor-react__toolbar-button--active" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
+
+  const rootClassName = ["ek-editor-react__toolbar", className].filter(Boolean).join(" ");
+
+  return (
+    <header className={rootClassName}>
+      <div className="ek-editor-react__toolbar-brand">{messages.shell.brand}</div>
+
+      <div className="ek-editor-react__toolbar-controls">
+        <span className="ek-editor-react__toolbar-count">
+          {messages.shell.nodesCount}: {snapshot.headlessState.nodes.length}
+        </span>
+
+        {!readonlyMode ? (
+          <>
+            <input
+              ref={importInputRef}
+              className="ek-editor-react__hidden-input"
+              type="file"
+              accept=".json,application/json"
+              onChange={(event) => {
+                void onImportFileChange(event);
+              }}
+            />
+
+            <button
+              type="button"
+              className={toolButtonClass(EditorTool.SELECT)}
+              title={messages.toolbar.select}
+              aria-pressed={activeTool === EditorTool.SELECT}
+              onClick={() => controller.actions.setActiveTool(EditorTool.SELECT)}
+            >
+              {messages.toolbar.select}
+            </button>
+            <button
+              type="button"
+              className={toolButtonClass(EditorTool.DRAW_PIPE)}
+              title={messages.toolbar.pipeDraw}
+              aria-pressed={activeTool === EditorTool.DRAW_PIPE}
+              onClick={() => controller.actions.setActiveTool(EditorTool.DRAW_PIPE)}
+            >
+              {messages.toolbar.pipeDraw}
+            </button>
+            <button
+              type="button"
+              className={toolButtonClass(EditorTool.EDIT_PIPE)}
+              title={messages.toolbar.pipeEdit}
+              aria-pressed={activeTool === EditorTool.EDIT_PIPE}
+              onClick={() => controller.actions.setActiveTool(EditorTool.EDIT_PIPE)}
+            >
+              {messages.toolbar.pipeEdit}
+            </button>
+
+            {activeTool === EditorTool.DRAW_PIPE ? (
+              <span className="ek-editor-react__toolbar-hint">{messages.toolbar.drawPipeHint}</span>
+            ) : null}
+            {activeTool === EditorTool.EDIT_PIPE ? (
+              <span className="ek-editor-react__toolbar-hint">{messages.toolbar.editPipeHint}</span>
+            ) : null}
+
+            <button
+              type="button"
+              className="ek-editor-react__toolbar-button"
+              title={messages.toolbar.undo}
+              disabled={!snapshot.capabilities.canUndo}
+              onClick={() => controller.actions.undo()}
+            >
+              {messages.toolbar.undo}
+            </button>
+            <button
+              type="button"
+              className="ek-editor-react__toolbar-button"
+              title={messages.toolbar.redo}
+              disabled={!snapshot.capabilities.canRedo}
+              onClick={() => controller.actions.redo()}
+            >
+              {messages.toolbar.redo}
+            </button>
+            <button
+              type="button"
+              className="ek-editor-react__toolbar-button"
+              title={messages.toolbar.copy}
+              disabled={selectedCount === 0}
+              onClick={() => controller.actions.copySelectedNodes()}
+            >
+              {messages.toolbar.copy}
+            </button>
+            <button
+              type="button"
+              className="ek-editor-react__toolbar-button"
+              title={messages.toolbar.paste}
+              disabled={!snapshot.capabilities.canPaste}
+              onClick={() => controller.actions.pasteClipboard()}
+            >
+              {messages.toolbar.paste}
+            </button>
+            <button
+              type="button"
+              className="ek-editor-react__toolbar-button"
+              title={messages.toolbar.delete}
+              disabled={selectedCount === 0}
+              onClick={() => controller.actions.deleteSelectedNodes()}
+            >
+              {messages.toolbar.delete}
+            </button>
+          </>
+        ) : null}
+
+        <button
+          type="button"
+          className="ek-editor-react__toolbar-button"
+          title={messages.toolbar.zoomIn}
+          onClick={() => onViewAction(() => zoomBy(ZOOM_STEP_MULTIPLIER))}
+        >
+          {messages.toolbar.zoomIn}
+        </button>
+        <button
+          type="button"
+          className="ek-editor-react__toolbar-button"
+          title={messages.toolbar.zoomOut}
+          onClick={() => onViewAction(() => zoomBy(1 / ZOOM_STEP_MULTIPLIER))}
+        >
+          {messages.toolbar.zoomOut}
+        </button>
+        <button
+          type="button"
+          className="ek-editor-react__toolbar-button"
+          title={messages.toolbar.resetView}
+          onClick={() => onViewAction(resetView)}
+        >
+          {messages.toolbar.resetView}
+        </button>
+        <button
+          type="button"
+          className="ek-editor-react__toolbar-button"
+          title={messages.toolbar.fitToWorld}
+          onClick={() => onViewAction(fitToWorld)}
+        >
+          {messages.toolbar.fitToWorld}
+        </button>
+
+        {!readonlyMode ? (
+          <>
+            <button
+              type="button"
+              className="ek-editor-react__toolbar-button"
+              onClick={onImportJsonClick}
+            >
+              {messages.toolbar.importJson}
+            </button>
+            <button
+              type="button"
+              className="ek-editor-react__toolbar-button"
+              onClick={onExportJson}
+            >
+              {messages.toolbar.exportJson}
+            </button>
+          </>
+        ) : null}
+
+        <label className="ek-editor-react__toolbar-select-label">
+          <span className="ek-editor-react__sr-only">{messages.toolbar.pngRatio}</span>
+          <select
+            className="ek-editor-react__toolbar-select"
+            value={pngPixelRatio}
+            disabled={exportingPng}
+            onChange={onPngPixelRatioChange}
+            aria-label={messages.toolbar.pngRatio}
+          >
+            {PNG_PIXEL_RATIOS.map((ratio) => (
+              <option key={ratio} value={ratio}>
+                PNG x{ratio}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="ek-editor-react__toolbar-button"
+          disabled={exportingPng}
+          onClick={() => {
+            void onExportPng();
+          }}
+        >
+          {messages.toolbar.exportPng}
+        </button>
+
+        {ioMessage ? (
+          <span
+            className={[
+              "ek-editor-react__toolbar-feedback",
+              ioMessage.kind === "error"
+                ? "ek-editor-react__toolbar-feedback--error"
+                : "ek-editor-react__toolbar-feedback--success",
+            ].join(" ")}
+            title={ioMessage.text}
+          >
+            {ioMessage.text}
+          </span>
+        ) : null}
+      </div>
+    </header>
+  );
+}

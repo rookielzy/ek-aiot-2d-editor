@@ -7,6 +7,9 @@
     "emitDeclarationOnly": true,
     "noEmit": false,
     "outDir": "./dist",
+    "paths": {
+      "@ek-aiot/2d-editor-core": ["../editor-core/dist/index.d.ts"]
+    },
     "rootDir": "./src"
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.vue"],
