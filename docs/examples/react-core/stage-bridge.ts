@@ -1,3 +1,9 @@
+/**
+ * 这是一个 **core-only** 的桥接示例：把 Stage callbacks 映射为本地 React state patch。
+ *
+ * 该文件用于说明 `@ek-aiot/2d-editor-core` 的自定义集成方式。
+ * 如果你在使用 `@ek-aiot/2d-editor-react` 构建壳层，请改用其 controller/actions 驱动状态。
+ */
 import {
   CanvasSizeMode,
   EditorMode,

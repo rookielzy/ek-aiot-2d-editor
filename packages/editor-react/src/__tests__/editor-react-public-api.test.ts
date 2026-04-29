@@ -7,11 +7,15 @@ describe("editor-react public api", () => {
     const record = api as Record<string, unknown>;
 
     expect(record.ReactEditorShell).toBeTypeOf("function");
+    expect(record.CanvasHost).toBeTypeOf("function");
     expect(record.createEditorController).toBeTypeOf("function");
     expect(record.ApplyDocumentHistoryPolicy).toBeTypeOf("object");
     expect(record.EditorControllerProvider).toBeTypeOf("function");
     expect(record.useEditorController).toBeTypeOf("function");
     expect(record.useEditorSnapshot).toBeTypeOf("function");
+    expect(record.setMaterialDragPayload).toBeTypeOf("function");
+    expect(record.getMaterialDragPayload).toBeTypeOf("function");
+    expect(record.MATERIAL_DND_MIME_TYPE).toBeTypeOf("string");
 
     const forbidden = [
       "EditorShell",

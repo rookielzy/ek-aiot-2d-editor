@@ -1,3 +1,10 @@
+/**
+ * 这是一个 **core-only** 的 React 参考实现：用于在 React 中直接接入 `@ek-aiot/2d-editor-core`。
+ *
+ * 注意：
+ * - 该实现会在组件内部维护 `bridgeState`，不经过 `@ek-aiot/2d-editor-react` 的 controller。
+ * - 如果你在构建“React 壳层编辑器”，请优先使用 `@ek-aiot/2d-editor-react` 中的 controller + CanvasHost。
+ */
 import {
   DEFAULT_STAGE_UI_MESSAGES,
   DEFAULT_STAGE_UI_THEME,
