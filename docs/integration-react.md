@@ -1,38 +1,99 @@
-# React 集成指南（`@ek-aiot/2d-editor-core`）
+# React 集成指南（`@ek-aiot/2d-editor-react` / `@ek-aiot/2d-editor-core`）
 
-> 目标读者：在 React（CRA/Webpack 5 优先）中直接接入 core 引擎能力，不引入 Vue/Pinia 壳层。
+> 目标读者：在 React 项目中接入完整编辑器体验，或在高级场景中直接接入 core 引擎能力。
 
 ## 1. 包定位与边界
 
-| 包                        | 定位                            | 提供能力                                                                            | 不提供能力                                                       |
-| ------------------------- | ------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `@ek-aiot/2d-editor-core` | 框架无关引擎层（browser-first） | `createStage`、schema/runtime types、bindingValues protocol/connectors、codec/utils | Vue UI、Pinia store、内置 materials assets、dnd 协议、`types/ui` |
-| `@ek-aiot/2d-editor`      | Vue 壳层                        | `EditorShell`、Pinia store、现成面板与交互壳层                                      | React 壳层                                                       |
+| 包                         | 定位                            | 提供能力                                                                             | 不提供能力                                                       |
+| -------------------------- | ------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `@ek-aiot/2d-editor-core`  | 框架无关引擎层（browser-first） | `createStage`、schema/runtime types、bindingValues protocol/connectors、codec/utils  | Vue UI、Pinia store、内置 materials assets、dnd 协议、`types/ui` |
+| `@ek-aiot/2d-editor`       | Vue 壳层                        | `EditorShell`、Pinia store、现成面板与交互壳层                                       | React 壳层                                                       |
+| `@ek-aiot/2d-editor-react` | React 壳层                      | `ReactEditorShell`、controller/hooks、toolbar、MaterialPanel、RightSidebar、CSS 出口 | Vue/Pinia 壳层、自定义业务后端连接                               |
 
-如果你在 Vue 项目里直接使用组件，请走 `docs/integration.md`。如果你在 React 项目中自己维护状态和 UI，请走本页。
+如果你在 Vue 项目里直接使用组件，请走 `docs/integration.md`。如果你在 React 项目中需要完整编辑器 UX，优先使用 `@ek-aiot/2d-editor-react`。只有在你要自建 React UI/状态管理时，才直接使用 `@ek-aiot/2d-editor-core`。
 
 ## 2. 环境与安装
 
 ### 2.1 ESM-only
 
-`@ek-aiot/2d-editor-core` 是 ESM-only。Webpack 5 / CRA（react-scripts 5）可直接消费 ESM 包。
+`@ek-aiot/2d-editor-react` 和 `@ek-aiot/2d-editor-core` 都是 ESM-only。Webpack 5 / CRA（react-scripts 5）可直接消费 ESM 包。
 
 ### 2.2 依赖安装
 
-`konva` 是 peer dependency，必须由宿主安装。
+完整 React 壳层需要宿主安装 React、ReactDOM、Konva：
+
+```bash
+pnpm add @ek-aiot/2d-editor-react react react-dom konva
+```
+
+core-only advanced 接入只需要 core + Konva：
 
 ```bash
 pnpm add @ek-aiot/2d-editor-core konva
 ```
 
-## 3. 最短可跑：CanvasHost 等价结构
+## 3. 推荐路径：完整 ReactEditorShell
+
+```tsx
+import {
+  EditorLayout,
+  EditorMode,
+  type BindingValues,
+  type EditorDocument,
+  type MaterialItem,
+} from "@ek-aiot/2d-editor-core";
+import { ReactEditorShell } from "@ek-aiot/2d-editor-react";
+import "@ek-aiot/2d-editor-react/style.css";
+
+const doc: EditorDocument = {
+  schemaVersion: 1,
+  canvas: {
+    sizeMode: "fit",
+    fixedSize: { width: 1920, height: 1080 },
+    backgroundColor: "#ffffff",
+    grid: { enabled: true, size: 24, color: "#e2e8f0", opacity: 1, strokeWidth: 1 },
+  },
+  nodes: [],
+};
+
+const bindingValues: BindingValues = {};
+const materials: MaterialItem[] = [];
+
+export function ReactEditorPage() {
+  return (
+    <div style={{ width: "100vw", height: "100vh" }}>
+      <ReactEditorShell
+        initialDocument={doc}
+        mode={EditorMode.EDIT}
+        layout={EditorLayout.FULL}
+        hotkeys
+        bindingValues={bindingValues}
+        materials={materials}
+        materialMergeStrategy="append"
+      />
+    </div>
+  );
+}
+```
+
+`ReactEditorShell` 会渲染 toolbar、MaterialPanel、CanvasHost 和 RightSidebar。编辑态默认 `full` 布局；`display` 模式在 `layout` 未显式传入时默认解析为 `canvas-only`。
+
+本仓库可通过 React playground 验证完整壳层：
+
+```bash
+pnpm dev:react
+```
+
+该 playground 直接消费 workspace source 和 `packages/editor-react/style.css`，不需要先构建 `packages/editor-react/dist`。
+
+## 4. 高级路径：CanvasHost 等价结构
 
 本仓库提供了可类型检查的 React 参考片段，建议直接拷贝后按业务裁剪：
 
 - `docs/examples/react-core/canvas-host-like.tsx`
 - `docs/examples/react-core/stage-bridge.ts`
 
-### 3.1 页面最小接入示例
+### 4.1 页面最小接入示例
 
 ```tsx
 import { EditorMode, type BindingValues, type EditorDocument } from "@ek-aiot/2d-editor-core";
@@ -72,7 +133,7 @@ export function ReactCorePage(): JSX.Element {
 }
 ```
 
-### 3.2 这个 `CanvasHostLike` 做了什么
+### 4.2 这个 `CanvasHostLike` 做了什么
 
 `docs/examples/react-core/canvas-host-like.tsx` 已覆盖 React 宿主最关键桥接动作：
 
@@ -82,7 +143,7 @@ export function ReactCorePage(): JSX.Element {
 - React state 变化时调用 `setMode / setTool / setCanvasConfig / setNodes / setSelection / setBindingValues`
 - Stage callbacks（selection / visual patch / text patch / pipe draw / pipe edit / tool request）回流为 React state patch
 
-## 4. callbacks -> React state patch
+## 5. callbacks -> React state patch
 
 桥接逻辑在 `docs/examples/react-core/stage-bridge.ts`：
 
@@ -102,7 +163,7 @@ const stageCallbacks = createStageBridgeCallbacks({
 
 这部分建议保持纯函数风格，便于后续迁移到 headless（Unit 5/6）。
 
-## 5. Theme / Messages 覆写
+## 6. Theme / Messages 覆写
 
 core 提供默认值：
 
@@ -133,7 +194,7 @@ const uiMessages: StageUiMessages = {
 };
 ```
 
-## 6. Runtime connectors（可选）
+## 7. Runtime connectors（可选）
 
 当页面是 `display` 场景，需要把 runtime values 持续推到 `stage.setBindingValues`。可复用：
 
@@ -167,9 +228,16 @@ bridge.start();
 // 卸载时：bridge.stop()
 ```
 
-## 7. 宿主职责清单（React 侧）
+## 8. 宿主职责清单（React 侧）
 
-使用 core 时，以下能力由宿主负责：
+使用 `ReactEditorShell` 时，宿主主要负责：
+
+- 提供容器尺寸、初始文档、运行态 `bindingValues`
+- 传入宿主物料 `materials` 与 `materialMergeStrategy`
+- 选择 `mode/layout/hotkeys` 等运行态 props
+- 通过 `onDocumentChange` 持久化或同步文档变更
+
+直接使用 core 时，以下能力由宿主负责：
 
 - 状态管理：document/nodes/selection/tool/history
 - UI 壳层：工具栏、面板、属性表单、反馈提示
@@ -177,25 +245,25 @@ bridge.start();
 - 热键策略：是否启用、与页面其它热键冲突规避
 - 运行时连接：轮询/WS 生命周期与错误处理
 
-## 8. 常见问题
+## 9. 常见问题
 
-### 8.1 画布不显示（尺寸为 0）
+### 9.1 画布不显示（尺寸为 0）
 
 `createStage` 依赖容器尺寸。请确保容器有明确宽高，且 `ResizeObserver` 正在工作。
 
-### 8.2 切路由后内存持续增长
+### 9.2 切路由后内存持续增长
 
 常见原因是忘记在 unmount 时 `stage.destroy()`。参考 `canvas-host-like.tsx` 的 cleanup 逻辑。
 
-### 8.3 出现“物料缺失”占位框
+### 9.3 出现“物料缺失”占位框
 
 这是预期行为：core 不内置 materials assets。需要宿主提供 `resolveMaterialByType` 或只使用基础 shape 渲染。
 
-### 8.4 `exportPng` 报跨域污染
+### 9.4 `exportPng` 报跨域污染
 
 当节点使用了跨域图片且服务端未配置 CORS，会触发 tainted canvas。请为图片资源启用跨域可读策略。
 
-## 9. 文档片段一致性校验
+## 10. 文档片段一致性校验
 
 本页关键片段对应源码位于 `docs/examples/react-core/*`，可单独运行类型检查：
 
@@ -205,13 +273,30 @@ pnpm exec tsc -p docs/examples/react-core/tsconfig.json --noEmit
 
 建议在 core exports 变更后，优先跑这条命令，先发现文档示例漂移。
 
-## 10. 阶段边界与后续迁移
+## 11. 本地验证清单
 
-当前阶段（core v0.1）定位是引擎层复用，不包含 headless state/history/clipboard/hotkeys 统一实现。
+React shell 完整体验：
+
+```bash
+pnpm dev:react
+```
+
+手动冒烟建议：
+
+1. 首屏可见 toolbar、material panel、canvas、right sidebar。
+2. 拖入宿主物料，选择节点并修改外观/几何。
+3. 选择管道，修改样式和 flow 设置。
+4. 切换 `display + auto`，确认布局变成 `canvas-only`。
+5. 修改 runtime values，确认绑定文本、颜色规则、管道流动变化。
+6. 导入/导出 JSON，导出 PNG。
+
+## 12. 阶段边界与后续迁移
+
+当前 React 推荐路径已经是 `@ek-aiot/2d-editor-react` full shell。`docs/examples/react-core/*` 保留给自定义 React 壳层或只使用 core 的高级场景。
 
 后续阶段（Unit 5/6）会补齐 headless 能力。建议现在就把 React 宿主中的“bridge 纯函数”与“UI 壳层”分离，后续迁移成本最低。
 
-## 11. CRA/Webpack 5 验收清单
+## 13. CRA/Webpack 5 验收清单
 
 最小验收建议按以下顺序执行：
 

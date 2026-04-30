@@ -7,6 +7,9 @@
   },
   "scripts": {
     "dev": "pnpm -C apps/playground dev",
+    "dev:react": "pnpm -C apps/react-playground dev",
+    "build:react": "pnpm -C apps/react-playground build",
+    "test:react": "pnpm -C apps/react-playground test",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",

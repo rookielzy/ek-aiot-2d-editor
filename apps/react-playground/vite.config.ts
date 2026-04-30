@@ -1,0 +1,26 @@
+import { fileURLToPath, URL } from "node:url";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: {
+      "@ek-aiot/2d-editor-react/style.css": fileURLToPath(
+        new URL("../../packages/editor-react/style.css", import.meta.url),
+      ),
+      "@ek-aiot/2d-editor-react": fileURLToPath(
+        new URL("../../packages/editor-react/src/index.ts", import.meta.url),
+      ),
+      "@ek-aiot/2d-editor-core": fileURLToPath(
+        new URL("../../packages/editor-core/src/index.ts", import.meta.url),
+      ),
+    },
+    dedupe: ["react", "react-dom"],
+  },
+  server: {
+    fs: {
+      allow: [fileURLToPath(new URL("../../", import.meta.url))],
+    },
+  },
+});

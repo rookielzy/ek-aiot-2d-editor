@@ -7,9 +7,11 @@
 ```
 .
 ├─ apps/
-│  └─ playground/          # 开发/演示应用（本地联调）
+│  ├─ playground/          # Vue shell 开发/演示应用（默认 pnpm dev）
+│  └─ react-playground/    # React shell 开发/演示应用（pnpm dev:react）
 ├─ packages/
 │  ├─ editor/              # 发布包：@ek-aiot/2d-editor（Vue 壳层，ESM only）
+│  ├─ editor-react/        # 发布包：@ek-aiot/2d-editor-react（React 壳层，ESM only）
 │  └─ editor-core/         # 发布包：@ek-aiot/2d-editor-core（引擎层，ESM only）
 ├─ docs/                   # 项目文档（本目录）
 │  └─ examples/react-core/ # React 文档片段源（可类型检查）
@@ -45,7 +47,22 @@
 - 依赖策略：
   - `konva` 为 peerDependency（不引入 Vue/Pinia）
 
-### `apps/playground`（演示/联调）
+### `packages/editor-react`（发布包）
+
+- 包名：`@ek-aiot/2d-editor-react`
+- 入口：
+  - 对外 export：`packages/editor-react/src/index.ts`
+  - 主 UI 装配：`packages/editor-react/src/ReactEditorShell.tsx`
+  - 样式出口：`packages/editor-react/style.css`
+- 构建产物：`packages/editor-react/dist/`
+  - `index.js`（ESM）
+  - `index.d.ts`（类型声明）
+  - `style.css`
+- 依赖策略：
+  - `react/react-dom/konva` 为 peerDependencies
+  - `@ek-aiot/2d-editor-core` 为 dependency
+
+### `apps/playground`（Vue 演示/联调）
 
 - 目的：本地开发与验证编辑器能力
 - 入口：
@@ -54,13 +71,25 @@
 - Tailwind：
   - `apps/playground/src/styles/tailwind.css` 扫描 `packages/editor/src/**` 生成编辑器样式
 
+### `apps/react-playground`（React 演示/联调）
+
+- 目的：本地开发与验证 React 壳层能力
+- 入口：
+  - `apps/react-playground/src/App.tsx`：渲染 `<ReactEditorShell />`
+  - `apps/react-playground/src/main.tsx`：React root bootstrap
+- 样式：
+  - `apps/react-playground/src/style.css` 引入 `@ek-aiot/2d-editor-react/style.css`
+  - Vite alias 指向 `packages/editor-react/style.css`，不需要先构建 `dist`
+
 ## 关键代码入口（定位用）
 
 - 对外 API：
   - `packages/editor-core/src/index.ts`（core exports：stage/types/runtime/utils）
   - `packages/editor/src/index.ts`
+  - `packages/editor-react/src/index.ts`
 - UI：
   - `packages/editor/src/app/EditorShell.vue`（布局装配：Toolbar/Material/Canvas/Sidebar）
+  - `packages/editor-react/src/ReactEditorShell.tsx`（React 布局装配：Toolbar/Material/Canvas/Sidebar）
   - `packages/editor/src/app/components/*`（各面板/组件）
   - `packages/editor/src/app/composables/*`（草稿编辑、全局快捷键）
 - Store：
@@ -82,5 +111,6 @@
 ## 常用命令（根目录）
 
 - 开发：`pnpm dev`
+- React playground：`pnpm dev:react`
 - 构建：`pnpm build`
 - 质量：`pnpm lint`、`pnpm typecheck`、`pnpm format:check`

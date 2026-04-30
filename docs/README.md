@@ -1,6 +1,6 @@
 # ek-aiot-2d-editor 文档
 
-> 2D 编辑器能力栈：`@ek-aiot/2d-editor`（Vue 壳层）+ `@ek-aiot/2d-editor-core`（框架无关引擎层）。
+> 2D 编辑器能力栈：`@ek-aiot/2d-editor`（Vue 壳层）+ `@ek-aiot/2d-editor-react`（React 壳层）+ `@ek-aiot/2d-editor-core`（框架无关引擎层）。
 
 ## 导航
 
@@ -8,8 +8,8 @@
 - 技术架构：`./architecture.md`
 - 数据 Schema：`./schema.md`
 - Runtime 数据协议：`./data-protocol.md`
-- 集成指南（Vue / `@ek-aiot/2d-editor`）：`./integration.md`
-- 集成指南（React / `@ek-aiot/2d-editor-core`）：`./integration-react.md`
+- 集成指南（Vue full shell / `@ek-aiot/2d-editor`）：`./integration.md`
+- 集成指南（React full shell + core-only advanced / `@ek-aiot/2d-editor-react`）：`./integration-react.md`
 - 交互与快捷键：`./interactions.md`
 - FAQ：`./faq.md`
 - 维护指南（可选）：`./contributing.md`
@@ -23,6 +23,11 @@ corepack enable
 pnpm i
 pnpm dev
 ```
+
+本地 playground 分工：
+
+- `pnpm dev`：启动 Vue playground（`apps/playground`），验证 `@ek-aiot/2d-editor`
+- `pnpm dev:react`：启动 React playground（`apps/react-playground`），验证 `@ek-aiot/2d-editor-react`
 
 如遇 `Ignored build scripts: esbuild`：
 
@@ -47,7 +52,8 @@ pnpm typecheck
 - 业务：设备绑定（deviceId/deviceName）、动态测点挂载（相对坐标随动、样式与格式规则）、`display + bindingValues` 运行时值渲染、节点颜色规则（fill/stroke；display）、节点弱化规则（opacity/visible；display）、节点告警闪烁（blink；display）
 - 数据：导入/导出 JSON（`schemaVersion=1` 强校验）、导出 PNG（倍率 x1/x2/x3）
 - 效率：撤销/重做、复制/粘贴/删除、全局快捷键、方向键微移、视角辅助、拖拽吸附与辅助线
-- 宿主集成：`mode="edit|preview|display"`、`layout="full|canvas-only"`、`hotkeys`、`bindingValues`、`storeId`、`theme="light|dark|system"`、`locale="zh-CN|en-US"`、`messages`、`materials`、`materialMergeStrategy="append|replace"`
+- 宿主集成（Vue）：`mode="edit|preview|display"`、`layout="full|canvas-only"`、`hotkeys`、`bindingValues`、`storeId`、`theme="light|dark|system"`、`locale="zh-CN|en-US"`、`messages`、`materials`、`materialMergeStrategy="append|replace"`
+- 宿主集成（React）：`ReactEditorShell` 支持 `mode`、`layout`、`hotkeys`、`bindingValues`、`materials`、`materialMergeStrategy`、`controller`、`messages`、`uiTheme`、`uiMessages`
 - 多实例：同一 Pinia 下可通过 `storeId` 隔离多个 `EditorShell` 状态
 
 ## 只读模式概览
@@ -63,6 +69,7 @@ pnpm typecheck
 - `materials` 输入本身是 runtime-only；解析结果会同步到 `store.materials` 作为运行期工作副本
 - 编辑器 UI 使用 Tailwind class；你可以选择：引入预构建样式 `@ek-aiot/2d-editor/style.css`，或使用 Tailwind 扫描生成样式（见 `./integration.md`）
 - `@ek-aiot/2d-editor`：ESM only；`vue/pinia/konva` 为 peerDependencies
+- `@ek-aiot/2d-editor-react`：ESM only；`react/react-dom/konva` 为 peerDependencies；不依赖 Vue/Pinia/Vue shell
 - `@ek-aiot/2d-editor-core`：ESM only；`konva` 为 peerDependency；不包含 Vue/Pinia/UI 壳层
 
 ## 需求来源

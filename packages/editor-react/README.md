@@ -1,6 +1,6 @@
 # @ek-aiot/2d-editor-react
 
-React 壳层包。截止 **Unit 6**，本包已提供可订阅的 **editor controller + hooks**、`CanvasHost` stage
+React 壳层包。本包已提供可订阅的 **editor controller + hooks**、`CanvasHost` stage
 bridge、顶部 toolbar、window hotkeys、JSON/PNG 导入导出、MaterialPanel、RightSidebar 和节点属性面板，
 用于把 `@ek-aiot/2d-editor-core` 的 headless state/actions 接入 React 渲染生命周期。
 
@@ -27,6 +27,14 @@ ref。编辑动作走 controller action；zoom/reset/fit 和 PNG 导出走 stage
 
 内置物料目录只包含基础形状/文本，不把资产写入 core 或导出文档。宿主可通过 `materials` 传入运行时物料，并通过
 `materialMergeStrategy="append" | "replace"` 控制合并方式。
+
+本仓库内置 React playground，可直接验证完整壳层：
+
+```bash
+pnpm dev:react
+```
+
+`apps/react-playground` 直接消费 workspace source 和本包源 CSS，不需要先构建 `dist`。默认 `pnpm dev` 仍然启动 Vue playground。
 
 ### 2) controller + hooks（自定义 UI 的唯一读写入口）
 
@@ -61,7 +69,7 @@ export function App() {
 }
 ```
 
-## 当前能力（Unit 6）
+## 当前能力
 
 - 提供包名/exports/peerDependencies/build/typecheck/test 的完整 scaffold
 - 提供可订阅的 `createEditorController`（snapshot + subscribe + actions）
@@ -73,6 +81,7 @@ export function App() {
 - RightSidebar 覆盖画布/snapping、节点外观/几何、图层、多选、管道样式、设备/数据绑定和运行态规则
 - draft 输入遵循 focus/input/blur/Enter/Escape 行为，并在选择或只读态变化时同步回 snapshot
 - 提供稳定的 CSS 出口：`@ek-aiot/2d-editor-react/style.css`
+- 提供 `apps/react-playground` 作为本地浏览器验证面，覆盖 mode/layout/hotkeys/bindingValues/materials/materialMergeStrategy/sample reset
 
 ## 行为边界
 
@@ -85,9 +94,9 @@ export function App() {
 - PNG 导出错误会透传 core/stage `Error.message`，常见 CORS/画布尺寸错误由 core 生成。
 - `download`、`filename`、messages 等工具保持包内私有，不作为 public API。
 
-## 非目标（Unit 6）
+## 非目标
 
-- 不提供 React playground、浏览器截图/GIF 或发布文档，这些留给后续单元
+- 不提供浏览器截图/GIF 自动回归或发布流水线校验
 - 不把 material catalog、运行态状态或 UI messages 写入 `EditorDocument`
 - 不公开面板内部 draft hooks；自定义 UI 应继续通过 controller + hooks 读写
 - 不依赖 `vue` / `pinia`，也不依赖 `@ek-aiot/2d-editor`（Vue 壳层）
