@@ -5,9 +5,13 @@ import {
   type EditorLayoutType,
   type EditorMode,
   type MaterialItem,
+  collectRequiredBindingKeys,
   type StageHandle,
   type StageUiMessages,
   type StageUiTheme,
+  type RuntimeDatasetKeyConflict,
+  type RuntimeDatasetVariableValues,
+  type RuntimeHttpDatasetConnectorError,
 } from "@ek-aiot/2d-editor-core";
 import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -16,6 +20,7 @@ import { CanvasHost, type CanvasHostProps } from "./CanvasHost";
 import { EditorToolbar } from "./components/EditorToolbar";
 import { MaterialPanel } from "./components/MaterialPanel";
 import { RightSidebar } from "./components/RightSidebar";
+import { DataSourcesDrawer } from "./components/datasets/DataSourcesDrawer";
 import {
   createEditorController,
   type CreateEditorControllerOptions,
@@ -23,8 +28,9 @@ import {
   type EditorDocumentChangeMeta,
 } from "./controller/editorController";
 import { EditorControllerProvider } from "./controller/editorControllerContext";
-import { useEditorSnapshot } from "./hooks/useEditorController";
+import { useEditorController, useEditorSnapshot } from "./hooks/useEditorController";
 import { useEditorHotkeys } from "./hooks/useEditorHotkeys";
+import { useRuntimeDatasetPolling } from "./hooks/useRuntimeDatasetPolling";
 import {
   type DeepPartial,
   type ReactEditorMessages,
@@ -38,6 +44,18 @@ import {
 } from "./materials/resolve";
 
 const EMPTY_MATERIALS: readonly MaterialItem[] = [];
+const EMPTY_BINDING_VALUES: BindingValues = {};
+
+function areBindingValuesEqual(a: BindingValues, b: BindingValues): boolean {
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+    if (!Object.is(a[key], b[key])) return false;
+  }
+  return true;
+}
 
 export type ReactEditorShellProps = {
   className?: string;
@@ -49,6 +67,7 @@ export type ReactEditorShellProps = {
   initialHeadlessState?: CreateEditorControllerOptions["initialHeadlessState"];
   initialMode?: EditorMode;
   initialBindingValues?: BindingValues;
+  runtimeDatasetVariables?: RuntimeDatasetVariableValues;
   initialMaterials?: MaterialItem[];
   mode?: EditorMode;
   layout?: EditorLayoutType;
@@ -60,6 +79,8 @@ export type ReactEditorShellProps = {
   uiTheme?: StageUiTheme;
   uiMessages?: StageUiMessages;
   onDocumentChange?: (doc: EditorDocument, meta: EditorDocumentChangeMeta) => void;
+  onRuntimeDatasetError?: (error: RuntimeHttpDatasetConnectorError) => void;
+  onRuntimeDatasetConflict?: (conflicts: RuntimeDatasetKeyConflict[]) => void;
   onStageHandleChange?: CanvasHostProps["onStageHandleChange"];
   children?: ReactNode;
 };
@@ -76,8 +97,12 @@ type ReactEditorShellContentProps = Pick<
   | "onStageHandleChange"
   | "children"
   | "layout"
+  | "runtimeDatasetVariables"
+  | "onRuntimeDatasetError"
+  | "onRuntimeDatasetConflict"
 > & {
   messages: ReactEditorMessages;
+  baseBindingValues?: BindingValues;
 };
 
 function ReactEditorShellContent({
@@ -92,9 +117,20 @@ function ReactEditorShellContent({
   onStageHandleChange,
   children,
   layout,
+  runtimeDatasetVariables: runtimeDatasetVariablesProp,
+  onRuntimeDatasetError,
+  onRuntimeDatasetConflict,
+  baseBindingValues,
 }: ReactEditorShellContentProps) {
+  const controller = useEditorController();
   const snapshot = useEditorSnapshot();
   const stageRef = useRef<StageHandle | null>(null);
+  const previousRuntimeKeysRef = useRef<Set<string>>(new Set());
+  const runtimeAppliedRef = useRef(false);
+  const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
+  const [runtimeDatasetSessionVariables, setRuntimeDatasetSessionVariables] = useState<
+    Record<string, string>
+  >({});
 
   useEditorHotkeys({ enabled: hotkeys });
 
@@ -139,6 +175,60 @@ function ReactEditorShellContent({
     layout ?? (snapshot.mode === "display" ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL);
   const editable = snapshot.mode === "edit";
   const fullLayout = resolvedLayout === EditorLayout.FULL;
+  const runtimeDatasetVariables = useMemo<RuntimeDatasetVariableValues>(
+    () => ({
+      ...(runtimeDatasetVariablesProp ?? {}),
+      ...runtimeDatasetSessionVariables,
+    }),
+    [runtimeDatasetVariablesProp, runtimeDatasetSessionVariables],
+  );
+  const requiredBindingKeys = useMemo(
+    () => collectRequiredBindingKeys(controller.exportDocument()),
+    [controller, snapshot.revision],
+  );
+  const runtimeDatasetPolling = useRuntimeDatasetPolling({
+    enabled: snapshot.mode === "display",
+    datasets: snapshot.headlessState.runtimeDatasets,
+    requiredKeys: requiredBindingKeys,
+    variables: runtimeDatasetVariables,
+    onError: onRuntimeDatasetError,
+    onConflict: onRuntimeDatasetConflict,
+  });
+
+  useEffect(() => {
+    const runtimeValues = runtimeDatasetPolling.values;
+    const runtimeKeys = new Set(Object.keys(runtimeValues));
+    const hasRuntimeValues = runtimeKeys.size > 0;
+
+    if (baseBindingValues === undefined && !runtimeAppliedRef.current && !hasRuntimeValues) return;
+
+    const current = controller.getSnapshot().bindingValues;
+    const base =
+      baseBindingValues ??
+      Object.fromEntries(
+        Object.entries(current).filter(([key]) => !previousRuntimeKeysRef.current.has(key)),
+      );
+    const next = { ...base, ...runtimeValues };
+
+    previousRuntimeKeysRef.current = runtimeKeys;
+    runtimeAppliedRef.current = baseBindingValues !== undefined || hasRuntimeValues;
+
+    if (areBindingValuesEqual(current, next)) return;
+    controller.setBindingValues(next);
+  }, [controller, baseBindingValues, runtimeDatasetPolling.values]);
+
+  function openDataSources(): void {
+    if (!editable) return;
+    setDataSourcesOpen(true);
+  }
+
+  function closeDataSources(): void {
+    setDataSourcesOpen(false);
+  }
+
+  function setRuntimeDatasetSessionVariable(name: string, value: string): void {
+    setRuntimeDatasetSessionVariables((current) => ({ ...current, [name]: value }));
+  }
 
   return (
     <div className={rootClassName} style={style}>
@@ -149,6 +239,7 @@ function ReactEditorShellContent({
           zoomBy={zoomBy}
           resetView={resetView}
           fitToWorld={fitToWorld}
+          onOpenDataSources={openDataSources}
         />
 
         <div className="ek-editor-react__body">
@@ -165,6 +256,15 @@ function ReactEditorShellContent({
           </main>
           {fullLayout ? <RightSidebar editable={editable} messages={messages} /> : null}
         </div>
+
+        <DataSourcesDrawer
+          open={dataSourcesOpen && editable}
+          editable={editable}
+          variables={runtimeDatasetVariables}
+          messages={messages}
+          onSetVariable={setRuntimeDatasetSessionVariable}
+          onClose={closeDataSources}
+        />
       </div>
     </div>
   );
@@ -209,12 +309,14 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
   }, [controller, props.mode]);
 
   useEffect(() => {
-    if (props.bindingValues !== undefined) controller.setBindingValues(props.bindingValues);
-  }, [controller, props.bindingValues]);
-
-  useEffect(() => {
     controller.setMaterials(resolvedMaterials);
   }, [controller, resolvedMaterials]);
+
+  const baseBindingValues =
+    props.bindingValues ??
+    (props.controller === undefined || props.initialBindingValues !== undefined
+      ? (props.initialBindingValues ?? EMPTY_BINDING_VALUES)
+      : undefined);
 
   return (
     <EditorControllerProvider controller={controller}>
@@ -229,6 +331,10 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
         uiMessages={props.uiMessages}
         onStageHandleChange={props.onStageHandleChange}
         layout={props.layout}
+        runtimeDatasetVariables={props.runtimeDatasetVariables}
+        onRuntimeDatasetError={props.onRuntimeDatasetError}
+        onRuntimeDatasetConflict={props.onRuntimeDatasetConflict}
+        baseBindingValues={baseBindingValues}
       >
         {props.children}
       </ReactEditorShellContent>

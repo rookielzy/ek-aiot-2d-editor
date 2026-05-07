@@ -15,6 +15,7 @@ export interface ReactEditorMessages {
     select: string;
     pipeDraw: string;
     pipeEdit: string;
+    dataSources: string;
     undo: string;
     redo: string;
     copy: string;
@@ -30,6 +31,61 @@ export interface ReactEditorMessages {
     pngRatio: string;
     drawPipeHint: string;
     editPipeHint: string;
+  };
+  dataSources: {
+    title: string;
+    close: string;
+    add: string;
+    duplicate: string;
+    remove: string;
+    empty: string;
+    enabled: string;
+    disabled: string;
+    moveUp: string;
+    moveDown: string;
+    name: string;
+    request: string;
+    method: string;
+    url: string;
+    query: string;
+    headers: string;
+    key: string;
+    value: string;
+    addQuery: string;
+    addHeader: string;
+    removeEntry: string;
+    bodyJson: string;
+    includeRequiredKeys: string;
+    requiredKeysParamName: string;
+    intervalMs: string;
+    timeoutMs: string;
+    mapping: string;
+    mode: string;
+    modeV1: string;
+    modeObject: string;
+    modeArray: string;
+    objectPath: string;
+    arrayPath: string;
+    keyField: string;
+    valueField: string;
+    test: string;
+    testDataset: string;
+    clearResult: string;
+    sessionVariables: string;
+    variablePlaceholder: string;
+    requiredKeys: string;
+    noRequiredKeys: string;
+    rawResponse: string;
+    mappedValues: string;
+    mergedValues: string;
+    conflicts: string;
+    noConflicts: string;
+    requestUrl: string;
+    idle: string;
+    loading: string;
+    success: string;
+    error: string;
+    outputKeys: string;
   };
   feedback: {
     importFailedPrefix: string;
@@ -251,6 +307,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     select: "选择",
     pipeDraw: "管道",
     pipeEdit: "编辑",
+    dataSources: "数据源",
     undo: "撤销",
     redo: "重做",
     copy: "复制",
@@ -266,6 +323,61 @@ export const DEFAULT_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     pngRatio: "PNG 倍率",
     drawPipeHint: "Enter/双击完成 / Esc 取消 / Shift：临时自由",
     editPipeHint: "正交默认 / Shift 临时自由 / 双击线段插点 / 双击点删点 / Esc 回到选择",
+  },
+  dataSources: {
+    title: "HTTP 数据源",
+    close: "关闭",
+    add: "新增数据源",
+    duplicate: "复制",
+    remove: "删除",
+    empty: "暂无数据源",
+    enabled: "启用",
+    disabled: "停用",
+    moveUp: "上移",
+    moveDown: "下移",
+    name: "名称",
+    request: "请求",
+    method: "方法",
+    url: "URL",
+    query: "Query",
+    headers: "Headers",
+    key: "Key",
+    value: "Value",
+    addQuery: "新增 Query",
+    addHeader: "新增 Header",
+    removeEntry: "删",
+    bodyJson: "JSON Body",
+    includeRequiredKeys: "携带画布所需 keys",
+    requiredKeysParamName: "keys 参数名",
+    intervalMs: "轮询间隔（ms）",
+    timeoutMs: "超时（ms）",
+    mapping: "响应映射",
+    mode: "模式",
+    modeV1: "v1 协议",
+    modeObject: "对象映射",
+    modeArray: "数组映射",
+    objectPath: "对象路径",
+    arrayPath: "数组路径",
+    keyField: "键字段",
+    valueField: "值字段",
+    test: "测试",
+    testDataset: "测试当前",
+    clearResult: "清空结果",
+    sessionVariables: "会话变量",
+    variablePlaceholder: "变量值",
+    requiredKeys: "Required keys",
+    noRequiredKeys: "暂无 required keys",
+    rawResponse: "原始响应",
+    mappedValues: "映射值",
+    mergedValues: "合并预览",
+    conflicts: "Key 冲突",
+    noConflicts: "无冲突",
+    requestUrl: "请求 URL",
+    idle: "未测试",
+    loading: "请求中",
+    success: "成功",
+    error: "失败",
+    outputKeys: "输出 keys",
   },
   feedback: {
     importFailedPrefix: "导入失败",
@@ -492,6 +604,10 @@ export function resolveReactEditorMessages(
     toolbar: {
       ...DEFAULT_REACT_EDITOR_MESSAGES.toolbar,
       ...override.toolbar,
+    },
+    dataSources: {
+      ...DEFAULT_REACT_EDITOR_MESSAGES.dataSources,
+      ...override.dataSources,
     },
     feedback: {
       ...DEFAULT_REACT_EDITOR_MESSAGES.feedback,

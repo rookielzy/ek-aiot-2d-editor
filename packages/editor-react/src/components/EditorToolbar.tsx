@@ -26,6 +26,7 @@ export type EditorToolbarProps = {
   zoomBy: (multiplier: number) => void;
   resetView: () => void;
   fitToWorld: () => void;
+  onOpenDataSources?: () => void;
 };
 
 function truncateMessage(text: string): string {
@@ -53,6 +54,7 @@ export function EditorToolbar({
   zoomBy,
   resetView,
   fitToWorld,
+  onOpenDataSources,
 }: EditorToolbarProps) {
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
@@ -281,6 +283,16 @@ export function EditorToolbar({
             >
               {messages.toolbar.delete}
             </button>
+            {onOpenDataSources ? (
+              <button
+                type="button"
+                className="ek-editor-react__toolbar-button"
+                title={messages.toolbar.dataSources}
+                onClick={onOpenDataSources}
+              >
+                {messages.toolbar.dataSources}
+              </button>
+            ) : null}
           </>
         ) : null}
 
