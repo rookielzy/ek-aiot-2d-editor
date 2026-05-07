@@ -62,33 +62,20 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 `runtimeDatasets` 字段。测试请求时填写的 `${token}`、`${tenant}` 等变量真实值只存在于当前
 UI 会话，不会进入 Pinia document state 或导出 JSON。
 
-生产展示页仍由宿主显式创建 connector：
+Vue `EditorShell mode="display"` 会自动轮询当前 store 文档中的 enabled HTTP datasets。宿主只需通过
+`runtimeDatasetVariables` 注入 `${token}`、`${tenant}` 等真实变量值；这些变量不会进入导出 JSON。
 
-```ts
-import {
-  collectRequiredBindingKeys,
-  createRuntimeHttpDatasetConnector,
-  type EditorDocument,
-} from "@ek-aiot/2d-editor";
-
-function startRuntime(doc: EditorDocument) {
-  const connector = createRuntimeHttpDatasetConnector({
-    datasets: doc.runtimeDatasets ?? [],
-    variables: { token: "runtime-token" },
-    keys: collectRequiredBindingKeys(doc),
-    onUpdate(values) {
-      // pass values to <EditorShell mode="display" :binding-values="values" />
-    },
-  });
-  connector.start();
-  return connector;
-}
+```vue
+<EditorShell
+  mode="display"
+  :runtime-dataset-variables="{ tenant: 'acme', token: 'runtime-token' }"
+/>
 ```
 
 说明：
 
 - `mode="preview"`：只读预览；保留 pan/zoom/export PNG
-- `mode="display"`：运行态只读；默认 `canvas-only`；可通过 `bindingValues` 显示真实值
+- `mode="display"`：运行态只读；默认 `canvas-only`；可通过 `bindingValues` 或 HTTP datasets 显示真实值
 - `layout="canvas-only"`：隐藏左右面板
 - `hotkeys`：仅对 `edit` 生效
 

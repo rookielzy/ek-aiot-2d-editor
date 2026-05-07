@@ -14,6 +14,7 @@ import {
   type EditorLocaleType,
   type MaterialItem,
   type MaterialMergeStrategyType,
+  type RuntimeDatasetVariableValues,
   type EditorModeType,
   type EditorThemeModeType,
 } from "@ek-aiot/2d-editor";
@@ -165,6 +166,11 @@ const bindingValues = computed<BindingValues>(() => {
     "DEMO_1:temp_out": parseDemoBindingValue(tempOutInput.value),
   };
 });
+
+const runtimeDatasetVariables = computed<RuntimeDatasetVariableValues>(() => ({
+  tenant: "demo",
+  token: "demo-token",
+}));
 
 const runtimeMaterials = computed<MaterialItem[]>(() => {
   if (materialsPreset.value === "brand-complete") return brandCompleteMaterials;
@@ -533,6 +539,7 @@ const behaviorHints = computed<string[]>(() => {
           :layout="layout"
           :hotkeys="hotkeys"
           :binding-values="bindingValues"
+          :runtime-dataset-variables="runtimeDatasetVariables"
           :theme="theme"
           :locale="locale"
           :materials="runtimeMaterials"
@@ -555,6 +562,7 @@ const behaviorHints = computed<string[]>(() => {
               :layout="layout"
               :hotkeys="hotkeys"
               :binding-values="bindingValues"
+              :runtime-dataset-variables="runtimeDatasetVariables"
               :theme="theme"
               :locale="locale"
               :materials="runtimeMaterials"
@@ -577,6 +585,7 @@ const behaviorHints = computed<string[]>(() => {
               :layout="layout"
               :hotkeys="hotkeys"
               :binding-values="bindingValues"
+              :runtime-dataset-variables="runtimeDatasetVariables"
               :theme="theme"
               :locale="locale"
               :materials="runtimeMaterials"

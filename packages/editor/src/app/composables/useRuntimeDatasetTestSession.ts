@@ -69,9 +69,14 @@ function createIdleResult(): RuntimeDatasetTestResult {
 export function useRuntimeDatasetTestSession(params: {
   datasets: ComputedRef<readonly RuntimeHttpDataset[]>;
   requiredKeys: ComputedRef<readonly string[]>;
+  variables?: ComputedRef<RuntimeDatasetVariableValues>;
+  setVariable?: (name: string, value: string) => void;
   fetch?: RuntimeDatasetFetch;
 }) {
-  const variables = reactive<Record<string, string>>({});
+  const localVariables = reactive<Record<string, string>>({});
+  const variables = computed<RuntimeDatasetVariableValues>(
+    () => params.variables?.value ?? localVariables,
+  );
   const resultByDatasetId = reactive<Record<string, RuntimeDatasetTestResult>>({});
   const controllerByDatasetId = new Map<string, AbortController>();
 
@@ -129,14 +134,19 @@ export function useRuntimeDatasetTestSession(params: {
       controllerByDatasetId.delete(id);
     }
 
-    for (const name of Object.keys(variables)) {
+    if (params.variables) return;
+    for (const name of Object.keys(localVariables)) {
       if (placeholderNames.value.includes(name)) continue;
-      delete variables[name];
+      delete localVariables[name];
     }
   }
 
   function setVariable(name: string, value: string): void {
-    variables[name] = value;
+    if (params.setVariable) {
+      params.setVariable(name, value);
+      return;
+    }
+    localVariables[name] = value;
   }
 
   function clearResult(datasetId: string): void {
@@ -169,7 +179,7 @@ export function useRuntimeDatasetTestSession(params: {
 
     const request = buildRuntimeDatasetFetchRequest({
       dataset,
-      variables: variables as RuntimeDatasetVariableValues,
+      variables: variables.value,
       keys: params.requiredKeys.value,
       signal: controller.signal,
     });

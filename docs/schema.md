@@ -230,9 +230,11 @@ JSONPath filter、通配符或表达式。
 
 运行边界：
 
-- `EditorShell` 不会因为文档里有 `runtimeDatasets` 而自动联网
-- 生产运行时由宿主读取文档、注入变量、创建官方 helper，并把合并后的 `bindingValues` 传给
-  `EditorShell mode="display"`
+- Vue `EditorShell mode="display"` 会为当前 store 文档内 enabled `runtimeDatasets` 自动轮询
+- 宿主通过 `runtimeDatasetVariables` 注入 `${tenant}`、`${token}` 等真实变量值；这些值不进入
+  schema
+- React / framework-free core 场景由宿主读取文档、注入变量、创建官方 helper，并把合并后的
+  `bindingValues` 传给渲染层
 - 多个 enabled dataset 映射出相同 key 时，UI 会提示冲突；运行 helper 合并时按 dataset 顺序
   后者覆盖前者
 

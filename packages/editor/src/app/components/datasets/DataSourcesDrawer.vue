@@ -11,10 +11,13 @@ import DatasetList from "./DatasetList.vue";
 import DatasetMappingForm from "./DatasetMappingForm.vue";
 import DatasetRequestForm from "./DatasetRequestForm.vue";
 import DatasetTestPreview from "./DatasetTestPreview.vue";
+import type { RuntimeDatasetVariableValues } from "@ek-aiot/2d-editor-core";
 
 const props = defineProps<{
   open: boolean;
   editable: boolean;
+  variables: RuntimeDatasetVariableValues;
+  onSetVariable: (name: string, value: string) => void;
 }>();
 
 const emit = defineEmits<{
@@ -43,10 +46,13 @@ const drafts = useRuntimeDatasetDrafts({
 const testSession = useRuntimeDatasetTestSession({
   datasets,
   requiredKeys,
+  variables: computed(() => props.variables),
+  setVariable: props.onSetVariable,
 });
 
 const selectedDataset = computed(() => drafts.selectedDataset.value);
 const selectedDraft = computed(() => drafts.selectedDraft.value);
+const testVariables = computed(() => testSession.variables.value);
 const selectedResult = computed(() => {
   const id = drafts.selectedDatasetId.value;
   return id ? (testSession.resultByDatasetId[id] ?? null) : null;
@@ -212,7 +218,7 @@ watch(
 
               <DatasetTestPreview
                 :result="selectedResult"
-                :variables="testSession.variables"
+                :variables="testVariables"
                 :placeholder-names="selectedPlaceholders"
                 :required-keys="requiredKeys"
                 :merged-values="testSession.mergedValues.value"

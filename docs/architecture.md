@@ -6,7 +6,7 @@
 - Store（Pinia）：唯一权威状态；只存可序列化 JSON
 - Canvas Engine（Konva）：只管渲染与交互临时态；通过 callback 回流 patch 到 store
 - `CanvasHost`：桥接层；watch store → 推送到 stage；stage → 回调 patch 给 store
-- `mode / layout / hotkeys / bindingValues / storeId / theme / locale / messages / materials / materialMergeStrategy`：宿主运行态输入；不进 `EditorDocument`
+- `mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy`：宿主运行态输入；不进 `EditorDocument`
 - `runtimeDatasets`：文档级 HTTP 数据源定义；进 `EditorDocument`，但真实变量值和运行态
   `bindingValues` 不进文档
 
@@ -96,15 +96,17 @@ Vue 壳层在编辑态顶部工具栏提供“数据源”抽屉，用于配置 
 - Store / headless：保存 `runtimeDatasets` 定义，参与 export/import/history/undo/redo
 - Core runtime utilities：负责占位符解析、请求构造、响应映射、冲突检测、multi-dataset 合并
 - Vue drawer：负责表单草稿、测试请求、原始响应、映射值、冲突提示、会话变量输入
-- Production runtime：由宿主显式创建 `createRuntimeHttpDatasetConnector`
+- Vue display runtime：`EditorShell mode="display"` 自动创建 HTTP dataset connector 并轮询
+- React / framework-free runtime：由宿主显式创建 `createRuntimeHttpDatasetConnector`
 
 边界：
 
-- `EditorShell` 不会因为文档有 `runtimeDatasets` 自动联网
+- `EditorShell` 只在 `display` 模式下为 enabled `runtimeDatasets` 自动联网；切回
+  `edit/preview` 会停止轮询
 - `${token}` 等真实变量值只存在于当前测试会话或宿主 runtime，不会进入 `EditorDocument`
 - 数据源输出仍汇总成现有 `bindingValues`，key 继续使用 `deviceId:propertyId`
 
-## 模式层（`mode / layout / hotkeys / bindingValues / storeId / theme / locale / messages / materials / materialMergeStrategy`）
+## 模式层（`mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy`）
 
 ### `EditorShell`
 

@@ -7,13 +7,13 @@
 - 目标：统一 runtime 数据的 message shape、key 规范、错误语义与宿主接入方式
 - 适用范围：HTTP polling、WebSocket push、按需订阅 keys
 - 非目标：
-  - `EditorShell` 内置联网
+  - 在 edit/preview 模式建立运行态连接
   - 把 runtime 值写入 store 或导出 JSON
 
 系统边界：
 
-- `EditorShell` 只负责渲染与交互，不负责建立 HTTP / WebSocket 连接
-- connector 由宿主创建、启动、停止、更新订阅 keys
+- Vue `EditorShell mode="display"` 会为文档内 enabled HTTP datasets 自动建立 polling connector
+- 通用 HTTP polling / WebSocket connector 仍由宿主创建、启动、停止、更新订阅 keys
 - `bindingValues` 是宿主运行态输入；不进 store，不进 `EditorDocument`
 - `EditorDocument.runtimeDatasets` 可以保存作者配置的数据源定义；真实变量值与运行态
   `bindingValues` 仍然只在宿主运行期存在
@@ -234,6 +234,12 @@ metadata。它和上面的 HTTP polling connector 不同：
 - 支持自动携带 `collectRequiredBindingKeys(doc)` 返回的 keys
 - 支持 v1 协议响应，也支持 object / array 结构化映射
 - 支持多个 dataset 顺序合并，后面的 dataset 覆盖前面同名 key
+
+Vue `EditorShell mode="display"` 会自动读取当前 store 文档里的 enabled datasets 并轮询：
+
+```vue
+<EditorShell mode="display" :runtime-dataset-variables="{ tenant: 'demo', token: 'demo-token' }" />
+```
 
 官方 helper：
 

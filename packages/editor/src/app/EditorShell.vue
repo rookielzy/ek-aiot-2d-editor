@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 
 import { resolveEditorMessages } from "../i18n/messages";
 import { createBuiltinMaterials } from "../materials";
 import { resolveEditorMaterials } from "../materials/resolve";
 import CanvasHost from "../canvas/CanvasHost.vue";
+import { collectRequiredBindingKeys } from "../runtime/requiredBindingKeys";
 import type { StageHandle } from "../canvas/createStage";
 import { createEditorStore } from "../stores/editor.store";
 import { provideEditorStore } from "../stores/editorStoreContext";
@@ -32,9 +33,15 @@ import DataSourcesDrawer from "./components/datasets/DataSourcesDrawer.vue";
 import MaterialPanel from "./components/MaterialPanel.vue";
 import RightSidebar from "./components/RightSidebar.vue";
 import { useGlobalHotkeys } from "./composables/useGlobalHotkeys";
+import { useRuntimeDatasetPolling } from "./composables/useRuntimeDatasetPolling";
 import { useResolvedEditorTheme } from "./composables/useResolvedEditorTheme";
 import { provideEditorUiRuntime } from "./editorUiRuntimeContext";
 import { resolveEditorUiThemeTokens, toEditorCssVars } from "./resolveEditorUiTheme";
+import type {
+  RuntimeDatasetKeyConflict,
+  RuntimeDatasetVariableValues,
+  RuntimeHttpDatasetConnectorError,
+} from "@ek-aiot/2d-editor-core";
 
 const props = withDefaults(
   defineProps<{
@@ -42,6 +49,7 @@ const props = withDefaults(
     layout?: EditorLayoutValue | null;
     hotkeys?: boolean;
     bindingValues?: BindingValues;
+    runtimeDatasetVariables?: RuntimeDatasetVariableValues;
     storeId?: string | null;
     theme?: EditorThemeModeValue;
     locale?: EditorLocaleValue;
@@ -54,6 +62,7 @@ const props = withDefaults(
     layout: null,
     hotkeys: true,
     bindingValues: () => ({}),
+    runtimeDatasetVariables: () => ({}),
     storeId: null,
     theme: EditorThemeMode.SYSTEM,
     locale: EditorLocale.ZH_CN,
@@ -63,8 +72,14 @@ const props = withDefaults(
   },
 );
 
+const emit = defineEmits<{
+  (e: "runtime-dataset-error", error: RuntimeHttpDatasetConnectorError): void;
+  (e: "runtime-dataset-conflict", conflicts: RuntimeDatasetKeyConflict[]): void;
+}>();
+
 const stageHandle = ref<StageHandle | null>(null);
 const dataSourcesOpen = ref(false);
+const runtimeDatasetSessionVariables = reactive<Record<string, string>>({});
 const store = createEditorStore(props.storeId)();
 
 provideEditorStore(store);
@@ -79,6 +94,12 @@ const resolvedMessages = computed(() => resolveEditorMessages(props.locale, prop
 const resolvedThemeTokens = computed(() => resolveEditorUiThemeTokens(resolvedTheme.value));
 const resolvedCssVars = computed(() => toEditorCssVars(resolvedThemeTokens.value));
 const builtinMaterials = computed(() => createBuiltinMaterials(resolvedMessages.value.materials));
+const runtimeDatasets = computed(() => store.runtimeDatasets);
+const runtimeDatasetVariables = computed<RuntimeDatasetVariableValues>(() => ({
+  ...props.runtimeDatasetVariables,
+  ...runtimeDatasetSessionVariables,
+}));
+const requiredBindingKeys = computed(() => collectRequiredBindingKeys(store.exportDocument()));
 const resolvedMaterials = computed(() =>
   resolveEditorMaterials({
     builtinMaterials: builtinMaterials.value,
@@ -86,6 +107,22 @@ const resolvedMaterials = computed(() =>
     strategy: props.materialMergeStrategy,
   }),
 );
+const runtimeDatasetPolling = useRuntimeDatasetPolling({
+  enabled: computed(() => props.mode === EditorMode.DISPLAY),
+  datasets: runtimeDatasets,
+  requiredKeys: requiredBindingKeys,
+  variables: runtimeDatasetVariables,
+  onError: (error) => {
+    emit("runtime-dataset-error", error);
+  },
+  onConflict: (conflicts) => {
+    emit("runtime-dataset-conflict", conflicts);
+  },
+});
+const resolvedBindingValues = computed<BindingValues>(() => ({
+  ...props.bindingValues,
+  ...runtimeDatasetPolling.values.value,
+}));
 
 provideEditorUiRuntime({
   get themeMode() {
@@ -147,6 +184,10 @@ function closeDataSources(): void {
   dataSourcesOpen.value = false;
 }
 
+function setRuntimeDatasetSessionVariable(name: string, value: string): void {
+  runtimeDatasetSessionVariables[name] = value;
+}
+
 useGlobalHotkeys({
   store,
   enabled: () => editable.value && props.hotkeys,
@@ -177,7 +218,7 @@ useGlobalHotkeys({
           <CanvasHost
             class="h-full w-full"
             :mode="props.mode"
-            :binding-values="props.bindingValues"
+            :binding-values="resolvedBindingValues"
             @ready="onCanvasReady"
           />
         </main>
@@ -188,6 +229,8 @@ useGlobalHotkeys({
       <DataSourcesDrawer
         :open="dataSourcesOpen && editable"
         :editable="editable"
+        :variables="runtimeDatasetVariables"
+        :on-set-variable="setRuntimeDatasetSessionVariable"
         @close="closeDataSources"
       />
     </div>

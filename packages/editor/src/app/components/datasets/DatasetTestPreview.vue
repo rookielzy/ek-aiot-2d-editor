@@ -8,11 +8,14 @@ import type {
   RuntimeDatasetTestStatus,
 } from "../../composables/useRuntimeDatasetTestSession";
 import type { BindingValues } from "../../../types/runtime";
-import type { RuntimeDatasetKeyConflict } from "@ek-aiot/2d-editor-core";
+import type {
+  RuntimeDatasetKeyConflict,
+  RuntimeDatasetVariableValues,
+} from "@ek-aiot/2d-editor-core";
 
 const props = defineProps<{
   result: RuntimeDatasetTestResult | null;
-  variables: Record<string, string>;
+  variables: RuntimeDatasetVariableValues;
   placeholderNames: readonly string[];
   requiredKeys: readonly string[];
   mergedValues: BindingValues;

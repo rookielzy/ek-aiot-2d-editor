@@ -4,7 +4,7 @@
 
 - 一个 Vue 组件：`EditorShell`
 - 一套可序列化的数据结构：`EditorDocument`（JSON 可导入导出）
-- 一组运行态输入：`mode / layout / hotkeys / bindingValues / storeId / theme / locale / messages / materials / materialMergeStrategy`
+- 一组运行态输入：`mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy`
 - 一个默认 Pinia store：`useEditorStore()`（默认 id = `editor`）
 - 一个 store factory：`createEditorStore(storeId)`（多实例隔离）
 
@@ -102,69 +102,48 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - 也可驱动节点告警闪烁（需 node 配置 `runtimeStyle.visualRules`；target=`blink`；value=dimFactor；仅 `display` 生效；key 同样是 `deviceId:propertyId`）
 - `bindingValues` 属于宿主运行态输入；不进 store，不进 `EditorDocument`
 - 标准 HTTP / WebSocket 接入、payload shape、错误语义，见 `./data-protocol.md`
-- 本节只说明 `EditorShell` 如何消费 `bindingValues`
-- 若文档包含 `runtimeDatasets`，`EditorShell` 仍不会自动联网；生产运行时由宿主创建
-  `createRuntimeHttpDatasetConnector` 并把输出 values 传给 `bindingValues`
+- 若当前 store 文档包含 enabled `runtimeDatasets`，`EditorShell mode="display"` 会自动启动 HTTP
+  dataset 轮询；轮询输出会和外部 `bindingValues` 合并，dataset 输出优先
 
 #### 4.4.1 使用文档内 HTTP 数据源配置
 
 编辑态顶部工具栏的“数据源”会把 HTTP dataset 定义保存到 `EditorDocument.runtimeDatasets`。
 测试请求时填写的 `${token}`、`${tenant}` 等变量值只存在于当前 UI 会话，不会进入导出 JSON。
 
-生产展示页可以这样显式创建 helper：
+Vue `EditorShell` 在 display 模式下会自动轮询当前 store 中的 enabled datasets：
 
-```ts
-import {
-  collectRequiredBindingKeys,
-  createRuntimeHttpDatasetConnector,
-  type BindingValues,
-  type EditorDocument,
-  type RuntimeDatasetVariableValues,
-} from "@ek-aiot/2d-editor";
-import { onBeforeUnmount, ref, watch } from "vue";
+```vue
+<script setup lang="ts">
+import { EditorShell, type RuntimeDatasetVariableValues } from "@ek-aiot/2d-editor";
 
-const props = defineProps<{ document: EditorDocument }>();
-const bindingValues = ref<BindingValues>({});
-
-const variables: RuntimeDatasetVariableValues = {
+const runtimeDatasetVariables: RuntimeDatasetVariableValues = {
   tenant: "acme",
   token: window.sessionStorage.getItem("runtimeToken") ?? "",
 };
+</script>
 
-const connector = createRuntimeHttpDatasetConnector({
-  datasets: props.document.runtimeDatasets ?? [],
-  variables,
-  keys: collectRequiredBindingKeys(props.document),
-  onUpdate(values) {
-    bindingValues.value = values;
-  },
-  onError(error) {
-    console.error("[runtime:dataset]", error);
-  },
-});
-
-connector.start();
-
-watch(
-  () => props.document,
-  (doc) => {
-    connector.setDatasets(doc.runtimeDatasets ?? []);
-    connector.setKeys(collectRequiredBindingKeys(doc));
-  },
-);
-
-onBeforeUnmount(() => connector.stop());
+<template>
+  <EditorShell
+    mode="display"
+    :runtime-dataset-variables="runtimeDatasetVariables"
+    @runtime-dataset-error="(error) => console.error('[runtime:dataset]', error)"
+    @runtime-dataset-conflict="(conflicts) => console.warn('[runtime:dataset:conflict]', conflicts)"
+  />
+</template>
 ```
 
-```vue
-<EditorShell mode="display" :binding-values="bindingValues" />
-```
+也可以继续显式传 `bindingValues`，它会作为基础值；HTTP dataset 输出同 key 时会覆盖基础值。
 
 说明：
 
-- `variables` 的真实值由宿主注入；不要写回 `EditorDocument`
+- `runtimeDatasetVariables` 的真实值由宿主注入；不要写回 `EditorDocument`
+- 编辑态“数据源”测试面板填写的会话变量只存在于当前页面会话；它会覆盖同名
+  `runtimeDatasetVariables`，便于测试后直接切到 display 预览轮询效果
 - GET dataset 会把 required keys 放到 query；POST dataset 会把 required keys 放到 JSON body
-- 多 dataset 输出同 key 时，helper 按文档顺序合并，后者覆盖前者，并可通过 `onConflict` 上报
+- 多 dataset 输出同 key 时，运行时按文档顺序合并，后者覆盖前者，并通过
+  `runtime-dataset-conflict` 事件上报
+- React / framework-free core 场景仍使用 `createRuntimeHttpDatasetConnector` 手动接入，见
+  `./integration-react.md`
 
 ### 4.5 `storeId`
 

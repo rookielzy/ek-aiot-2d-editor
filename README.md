@@ -8,6 +8,7 @@
 
 - `EditorShell` 当前支持：
   - `mode / layout / hotkeys / bindingValues / storeId`
+  - `runtimeDatasetVariables`
   - `theme / locale / messages / materials / materialMergeStrategy`
 - V5 产品通用化能力：
   - `theme`：`light | dark | system`
@@ -73,5 +74,5 @@ pnpm build
 - `packages/editor-react`：`react/react-dom/konva` 均为 `peerDependencies`
 - `packages/editor-core`：`konva` 为 `peerDependencies`，不引入 Vue/Pinia/React UI
 - Pinia store：只存可序列化 JSON；禁止存 Konva 实例
-- `mode / layout / hotkeys / bindingValues / storeId / theme / locale / messages / materials / materialMergeStrategy` 都是宿主运行态输入；不进入 `EditorDocument`
+- `mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy` 都是宿主运行态输入；不进入 `EditorDocument`
 - 编辑器 UI 使用 Tailwind class；你可以选择：引入预构建样式 `@ek-aiot/2d-editor/style.css`，或使用 Tailwind 扫描生成样式（见 `docs/integration.md`）
