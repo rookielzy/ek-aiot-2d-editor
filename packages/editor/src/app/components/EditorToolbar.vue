@@ -23,6 +23,10 @@ const props = defineProps<{
   fitToWorld: () => void;
 }>();
 
+const emit = defineEmits<{
+  openDataSources: [];
+}>();
+
 const store = useEditorScopedStore();
 const uiRuntime = useEditorUiRuntime();
 const nodesCount = computed(() => store.nodes.length);
@@ -247,6 +251,14 @@ function onZoomOut(): void {
           @click="store.deleteSelectedNodes()"
         >
           {{ toolbarMessages.delete }}
+        </button>
+        <button
+          type="button"
+          :class="ui.buttonSecondaryToolbar"
+          :title="toolbarMessages.dataSources"
+          @click="emit('openDataSources')"
+        >
+          {{ toolbarMessages.dataSources }}
         </button>
       </template>
       <button

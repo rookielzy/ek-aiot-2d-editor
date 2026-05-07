@@ -1,4 +1,11 @@
-import type { DataBindingItem, NodeInstance, RuntimeVisualRule } from "../../types/schema";
+import type {
+  DataBindingItem,
+  NodeInstance,
+  RuntimeHttpDataset,
+  RuntimeHttpDatasetEntry,
+  RuntimeHttpDatasetMapping,
+  RuntimeVisualRule,
+} from "../../types/schema";
 import { isTextNodeType } from "../../utils/nodeTypes";
 
 import { clampFloat, clampInt } from "./clamp";
@@ -298,4 +305,55 @@ export function normalizeRuntimeStyle(
   const visualRules: RuntimeVisualRule[] = [];
   for (const rule of rawRules) visualRules.push(normalizeRuntimeVisualRule(rule));
   return visualRules.length > 0 ? { visualRules } : undefined;
+}
+
+function normalizeRuntimeHttpDatasetEntry(entry: RuntimeHttpDatasetEntry): RuntimeHttpDatasetEntry {
+  return {
+    id: entry.id,
+    key: entry.key.trim(),
+    value: entry.value,
+    enabled: entry.enabled,
+  };
+}
+
+function cloneRuntimeHttpDatasetMapping(
+  mapping: RuntimeHttpDatasetMapping,
+): RuntimeHttpDatasetMapping {
+  if (mapping.mode === "object") return { mode: "object", objectPath: mapping.objectPath };
+  if (mapping.mode === "array") {
+    return {
+      mode: "array",
+      arrayPath: mapping.arrayPath,
+      keyField: mapping.keyField,
+      valueField: mapping.valueField,
+    };
+  }
+  return { mode: "v1" };
+}
+
+export function normalizeRuntimeHttpDataset(dataset: RuntimeHttpDataset): RuntimeHttpDataset {
+  return {
+    id: dataset.id,
+    name: dataset.name.trim(),
+    enabled: dataset.enabled,
+    request: {
+      method: dataset.request.method,
+      url: dataset.request.url.trim(),
+      query: dataset.request.query.map((entry) => normalizeRuntimeHttpDatasetEntry(entry)),
+      headers: dataset.request.headers.map((entry) => normalizeRuntimeHttpDatasetEntry(entry)),
+      bodyJson: dataset.request.bodyJson,
+      includeRequiredKeys: dataset.request.includeRequiredKeys,
+      requiredKeysParamName: dataset.request.requiredKeysParamName.trim(),
+      intervalMs: dataset.request.intervalMs,
+      timeoutMs: dataset.request.timeoutMs,
+    },
+    mapping: cloneRuntimeHttpDatasetMapping(dataset.mapping),
+  };
+}
+
+export function normalizeRuntimeHttpDatasets(
+  datasets: readonly RuntimeHttpDataset[] | undefined,
+): RuntimeHttpDataset[] {
+  if (!Array.isArray(datasets)) return [];
+  return datasets.map((dataset) => normalizeRuntimeHttpDataset(dataset));
 }

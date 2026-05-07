@@ -5,7 +5,7 @@ import {
   createDefaultCanvasConfig,
   type EditorDocument,
 } from "@ek-aiot/2d-editor-core";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ApplyDocumentHistoryPolicy,
@@ -23,7 +23,21 @@ function createDoc(params: { backgroundColor: string }): EditorDocument {
   };
 }
 
+function mockRandomUUIDSequence(ids: string[]) {
+  type UUID = ReturnType<typeof crypto.randomUUID>;
+  let index = 0;
+  vi.spyOn(crypto, "randomUUID").mockImplementation((): UUID => {
+    const next = ids[index] ?? `uuid-${index}`;
+    index += 1;
+    return next as UUID;
+  });
+}
+
 describe("editor-react editor controller", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("可以在不挂载 React 的情况下创建 controller，并产出初始 snapshot", () => {
     const controller = createEditorController();
     const snapshot = controller.getSnapshot();
@@ -155,6 +169,69 @@ describe("editor-react editor controller", () => {
       kind: "action",
       action: "undoHistory",
     });
+  });
+
+  it("runtime dataset actions 会触发 document change，并随 document 导出", () => {
+    const records: Array<{
+      runtimeDatasets: EditorDocument["runtimeDatasets"];
+      meta: EditorDocumentChangeMeta;
+    }> = [];
+    const controller = createEditorController({
+      onDocumentChange: (doc, meta) => {
+        records.push({ runtimeDatasets: doc.runtimeDatasets, meta });
+      },
+    });
+
+    mockRandomUUIDSequence(["dataset-1", "dataset-copy"]);
+
+    const id = controller.actions.addRuntimeHttpDataset({ name: "  Runtime API  " });
+    expect(id).toBe("dataset-1");
+    expect(records[0]?.runtimeDatasets?.[0]?.name).toBe("Runtime API");
+
+    const dataset = controller.exportDocument().runtimeDatasets![0]!;
+    controller.actions.patchRuntimeHttpDataset({
+      dataset: {
+        ...dataset,
+        request: {
+          ...dataset.request,
+          url: " https://example.com/runtime ",
+          query: [{ id: "query-1", key: " site ", value: "${siteId}", enabled: true }],
+        },
+        mapping: { mode: "object", objectPath: "values" },
+      },
+    });
+    expect(controller.exportDocument().runtimeDatasets?.[0]).toMatchObject({
+      request: { url: "https://example.com/runtime" },
+      mapping: { mode: "object", objectPath: "values" },
+    });
+
+    const copyId = controller.actions.duplicateRuntimeHttpDataset({
+      datasetId: "dataset-1",
+      nameSuffix: " Copy",
+    });
+    expect(copyId).toBe("dataset-copy");
+
+    controller.actions.reorderRuntimeHttpDataset({ datasetId: "dataset-copy", toIndex: 0 });
+    controller.actions.setRuntimeHttpDatasetEnabled({ datasetId: "dataset-copy", enabled: false });
+    controller.actions.removeRuntimeHttpDataset({ datasetId: "dataset-1" });
+
+    const exported = controller.exportDocument();
+    expect(Object.keys(exported).sort()).toEqual([
+      "canvas",
+      "nodes",
+      "runtimeDatasets",
+      "schemaVersion",
+    ]);
+    expect(exported.runtimeDatasets?.map((item) => item.id)).toEqual(["dataset-copy"]);
+    expect(exported.runtimeDatasets?.[0]?.enabled).toBe(false);
+    expect(records.map((record) => record.meta.action)).toEqual([
+      "addRuntimeHttpDataset",
+      "patchRuntimeHttpDataset",
+      "duplicateRuntimeHttpDataset",
+      "reorderRuntimeHttpDataset",
+      "setRuntimeHttpDatasetEnabled",
+      "removeRuntimeHttpDataset",
+    ]);
   });
 
   it("setMode / setBindingValues 遵循 same-value no-notify 规则", () => {

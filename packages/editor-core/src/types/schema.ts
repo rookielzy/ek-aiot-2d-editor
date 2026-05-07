@@ -15,6 +15,65 @@ export type MaterialRenderType =
   | "text"
   | "pipe_path";
 
+export const RuntimeHttpDatasetMethod = {
+  GET: "GET",
+  POST: "POST",
+} as const;
+
+export type RuntimeHttpDatasetMethod =
+  (typeof RuntimeHttpDatasetMethod)[keyof typeof RuntimeHttpDatasetMethod];
+
+export const RuntimeHttpDatasetMappingMode = {
+  V1: "v1",
+  OBJECT: "object",
+  ARRAY: "array",
+} as const;
+
+export type RuntimeHttpDatasetMappingMode =
+  (typeof RuntimeHttpDatasetMappingMode)[keyof typeof RuntimeHttpDatasetMappingMode];
+
+export interface RuntimeHttpDatasetEntry {
+  id: string;
+  key: string;
+  value: string;
+  enabled: boolean;
+}
+
+export type RuntimeHttpDatasetMapping =
+  | {
+      mode: "v1";
+    }
+  | {
+      mode: "object";
+      objectPath: string;
+    }
+  | {
+      mode: "array";
+      arrayPath: string;
+      keyField: string;
+      valueField: string;
+    };
+
+export interface RuntimeHttpDatasetRequest {
+  method: RuntimeHttpDatasetMethod;
+  url: string;
+  query: RuntimeHttpDatasetEntry[];
+  headers: RuntimeHttpDatasetEntry[];
+  bodyJson?: string;
+  includeRequiredKeys: boolean;
+  requiredKeysParamName: string;
+  intervalMs: number;
+  timeoutMs: number;
+}
+
+export interface RuntimeHttpDataset {
+  id: string;
+  name: string;
+  enabled: boolean;
+  request: RuntimeHttpDatasetRequest;
+  mapping: RuntimeHttpDatasetMapping;
+}
+
 export interface PipePoint {
   x: number;
   y: number;
@@ -275,4 +334,5 @@ export interface EditorDocument {
   schemaVersion: EditorSchemaVersion;
   canvas: CanvasConfig;
   nodes: NodeInstance[];
+  runtimeDatasets?: RuntimeHttpDataset[];
 }

@@ -6,6 +6,7 @@ import {
   type EditorDocument,
   type MaterialItem,
   type NodeInstance,
+  type RuntimeHttpDataset,
 } from "../types/schema";
 import {
   EditorTool,
@@ -25,6 +26,7 @@ export interface EditorState {
   materials: MaterialItem[];
   canvas: CanvasConfig;
   nodes: NodeInstance[];
+  runtimeDatasets: RuntimeHttpDataset[];
   selectedNodeIds: string[];
   activeTool: EditorToolValue;
   snapping: SnappingConfig;
@@ -58,6 +60,7 @@ function createEditorStoreDefinition(storeId: string) {
       materials: createBuiltinMaterials(),
       canvas: createDefaultCanvas(),
       nodes: [],
+      runtimeDatasets: [],
       selectedNodeIds: [],
       activeTool: EditorTool.SELECT,
       snapping: createDefaultSnappingConfig(),

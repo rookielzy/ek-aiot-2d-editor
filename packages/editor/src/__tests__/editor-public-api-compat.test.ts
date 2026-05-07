@@ -20,6 +20,8 @@ describe("editor public api compatibility", () => {
     expect(editor.CanvasSizeMode).toBeDefined();
     expect(editor.EditorSchemaVersion).toBeDefined();
     expect(editor.MaterialCategory).toBeDefined();
+    expect(editor.RuntimeHttpDatasetMethod).toBeDefined();
+    expect(editor.RuntimeHttpDatasetMappingMode).toBeDefined();
 
     expect(editor.BINDING_VALUES_PROTOCOL_V1).toBe(1);
     expect(editor.parseBindingValuesServerMessageV1).toBeTypeOf("function");
@@ -28,5 +30,10 @@ describe("editor public api compatibility", () => {
     expect(editor.createHttpPollingBindingValuesConnector).toBeTypeOf("function");
     expect(editor.createWebSocketBindingValuesConnector).toBeTypeOf("function");
     expect(editor.collectRequiredBindingKeys).toBeTypeOf("function");
+    expect(editor.buildRuntimeDatasetFetchRequest).toBeTypeOf("function");
+    expect(editor.mapRuntimeDatasetResponse).toBeTypeOf("function");
+    expect(editor.findRuntimeDatasetKeyConflicts).toBeTypeOf("function");
+    expect(editor.mergeRuntimeDatasetBindingValues).toBeTypeOf("function");
+    expect(editor.createRuntimeHttpDatasetConnector).toBeTypeOf("function");
   });
 });

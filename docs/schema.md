@@ -16,12 +16,15 @@
 - `schemaVersion: 1`
 - `canvas: CanvasConfig`
 - `nodes: NodeInstance[]`
+- `runtimeDatasets?: RuntimeHttpDataset[]`
 
 刻意不包含（导出不污染编辑器临时态）：
 
 - selection
 - history（undo/redo）
 - clipboard
+- `bindingValues` 真实值
+- HTTP 数据源测试时填写的 token / tenant / cookie 等会话变量真实值
 
 ## 画布：`CanvasConfig`
 
@@ -182,6 +185,57 @@
 - 运行态真实值 `bindingValues` 不属于 `EditorDocument`
 - 它由宿主在 `display` 模式通过 `bindingKey = deviceId:propertyId` 注入
 
+## HTTP 数据源：`runtimeDatasets?`
+
+`runtimeDatasets` 是文档级可选字段，用于保存作者配置的 HTTP 数据源定义。它属于可序列化
+authoring metadata，会随 JSON 导入/导出；但数据源测试变量值、生产环境 token、以及运行态
+`bindingValues` 仍然不进入文档。
+
+字段：
+
+- `id: string`
+- `name: string`
+- `enabled: boolean`
+- `request: RuntimeHttpDatasetRequest`
+- `mapping: RuntimeHttpDatasetMapping`
+
+### `RuntimeHttpDatasetRequest`
+
+- `method: "GET" | "POST"`
+- `url: string`：支持 `${name}` 占位符
+- `query: RuntimeHttpDatasetEntry[]`
+- `headers: RuntimeHttpDatasetEntry[]`
+- `bodyJson?: string`：仅 POST 使用；必须是 JSON object 文本
+- `includeRequiredKeys: boolean`：是否自动携带 `collectRequiredBindingKeys(doc)` 的结果
+- `requiredKeysParamName: string`：默认 `"keys"`
+- `intervalMs: number`
+- `timeoutMs: number`
+
+`RuntimeHttpDatasetEntry`：
+
+- `id: string`
+- `key: string`
+- `value: string`：支持 `${name}` 占位符
+- `enabled: boolean`
+
+### `RuntimeHttpDatasetMapping`
+
+- `{ mode: "v1" }`：响应体使用 Runtime 数据协议 v1
+- `{ mode: "object", objectPath: string }`：读取对象路径，将对象字段转成 `bindingValues`
+- `{ mode: "array", arrayPath: string, keyField: string, valueField: string }`：读取数组路径，
+  每个元素按 key/value 字段转成 `bindingValues`
+
+结构化路径是受限的点号路径，例如 `data.values`、`items`、`value`。第一版不支持 JS、
+JSONPath filter、通配符或表达式。
+
+运行边界：
+
+- `EditorShell` 不会因为文档里有 `runtimeDatasets` 而自动联网
+- 生产运行时由宿主读取文档、注入变量、创建官方 helper，并把合并后的 `bindingValues` 传给
+  `EditorShell mode="display"`
+- 多个 enabled dataset 映射出相同 key 时，UI 会提示冲突；运行 helper 合并时按 dataset 顺序
+  后者覆盖前者
+
 ## 测点：`DataBindingItem`
 
 - `id`：UUID
@@ -213,6 +267,9 @@
   - `canvas.grid.opacity`：`0..1`
   - `canvas.grid.strokeWidth`：`1..8`
   - `binding.format.precision`：`0..6`
+  - `runtimeDatasets[].request.method`：`GET | POST`
+  - `runtimeDatasets[].request.intervalMs/timeoutMs`：正数
+  - `runtimeDatasets[].mapping.mode`：`v1 | object | array`
 
 ## 示例 JSON（最小可用）
 

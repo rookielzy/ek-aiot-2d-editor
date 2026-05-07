@@ -10,10 +10,16 @@ import {
   type EditorDocument,
   type MaterialItem,
   type NodeInstance,
+  type RuntimeHttpDataset,
 } from "../types/schema";
 
 import type { HeadlessDocumentWritableState } from "./document";
-import { applyHeadlessDocument, cloneCanvasConfig, cloneNodeInstance } from "./document";
+import {
+  applyHeadlessDocument,
+  cloneCanvasConfig,
+  cloneNodeInstance,
+  cloneRuntimeHttpDatasets,
+} from "./document";
 import { createDefaultHistoryState, type HeadlessHistoryState } from "./history";
 import { setMaterials } from "./materials";
 import { setSelectedNodeIds } from "./selection";
@@ -36,7 +42,13 @@ export interface CreateHeadlessStateOptions {
   initialState?: Partial<
     Pick<
       HeadlessState,
-      "materials" | "canvas" | "nodes" | "selectedNodeIds" | "activeTool" | "snapping"
+      | "materials"
+      | "canvas"
+      | "nodes"
+      | "runtimeDatasets"
+      | "selectedNodeIds"
+      | "activeTool"
+      | "snapping"
     >
   >;
 }
@@ -105,11 +117,18 @@ function cloneInitialNodes(nodes: NodeInstance[] | undefined): NodeInstance[] {
   return nodes.map((node) => cloneNodeInstance(node));
 }
 
+function cloneInitialRuntimeDatasets(
+  runtimeDatasets: RuntimeHttpDataset[] | undefined,
+): RuntimeHttpDataset[] {
+  return cloneRuntimeHttpDatasets(runtimeDatasets);
+}
+
 export function createHeadlessState(options: CreateHeadlessStateOptions = {}): HeadlessState {
   const state: HeadlessState = {
     materials: [],
     canvas: createDefaultCanvasConfig(),
     nodes: [],
+    runtimeDatasets: [],
     selectedNodeIds: [],
     activeTool: EditorTool.SELECT,
     snapping: createDefaultSnappingConfig(),
@@ -129,14 +148,23 @@ export function createHeadlessState(options: CreateHeadlessStateOptions = {}): H
     state.nodes = cloneInitialNodes(options.initialState.nodes);
   }
 
+  if (options.initialState?.runtimeDatasets) {
+    state.runtimeDatasets = cloneInitialRuntimeDatasets(options.initialState.runtimeDatasets);
+  }
+
   if (options.initialDocument) {
     applyHeadlessDocument(state, options.initialDocument);
-  } else if (options.initialState?.nodes || options.initialState?.canvas) {
+  } else if (
+    options.initialState?.nodes ||
+    options.initialState?.canvas ||
+    options.initialState?.runtimeDatasets
+  ) {
     // 通过 apply 统一归一化语义，确保与 document 导入行为一致。
     applyHeadlessDocument(state, {
       schemaVersion: EditorSchemaVersion,
       canvas: state.canvas,
       nodes: state.nodes,
+      runtimeDatasets: state.runtimeDatasets,
     });
   }
 

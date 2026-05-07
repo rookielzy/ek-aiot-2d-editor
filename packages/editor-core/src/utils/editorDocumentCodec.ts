@@ -1,4 +1,4 @@
-import { CanvasSizeMode, EditorSchemaVersion } from "../types/schema";
+import { CanvasSizeMode, EditorSchemaVersion, RuntimeHttpDatasetMethod } from "../types/schema";
 import type {
   CanvasConfig,
   DataBindingItem,
@@ -6,6 +6,9 @@ import type {
   NodeInstance,
   PipeFlowControlValue,
   PipeFlowSpeedMode,
+  RuntimeHttpDataset,
+  RuntimeHttpDatasetEntry,
+  RuntimeHttpDatasetMapping,
   RuntimeVisualRule,
 } from "../types/schema";
 
@@ -83,6 +86,18 @@ function requireBoolean(value: JsonValue, path: string): boolean {
 function requireFiniteNumber(value: JsonValue, path: string): number {
   if (typeof value !== "number" || !Number.isFinite(value)) invalidType(path, "number");
   return value;
+}
+
+function requirePositiveFiniteNumber(value: JsonValue, path: string): number {
+  const raw = requireFiniteNumber(value, path);
+  if (raw <= 0) outOfRange(path, "> 0");
+  return raw;
+}
+
+function requireRuntimeHttpDatasetMethod(value: JsonValue, path: string): RuntimeHttpDatasetMethod {
+  const raw = requireString(value, path);
+  if (raw === RuntimeHttpDatasetMethod.GET || raw === RuntimeHttpDatasetMethod.POST) return raw;
+  invalidValue(path, '"GET"|"POST"');
 }
 
 function requirePipeFlowControlValue(value: JsonValue, path: string): PipeFlowControlValue {
@@ -335,6 +350,116 @@ function parseRuntimeVisualRule(value: JsonValue, path: string): RuntimeVisualRu
     };
   });
   return { id, propertyId, target, mode: "threshold", cases };
+}
+
+function parseRuntimeHttpDatasetEntry(value: JsonValue, path: string): RuntimeHttpDatasetEntry {
+  const obj = requireObject(value, path);
+  const idPath = pathKey(path, "id");
+  const keyPath = pathKey(path, "key");
+  const valuePath = pathKey(path, "value");
+  const enabledPath = pathKey(path, "enabled");
+
+  const id = requireString(requireField(obj, "id", path), idPath);
+  if (id.trim().length === 0) outOfRange(idPath, "non-empty string");
+
+  return {
+    id,
+    key: requireString(requireField(obj, "key", path), keyPath),
+    value: requireString(requireField(obj, "value", path), valuePath),
+    enabled: requireBoolean(requireField(obj, "enabled", path), enabledPath),
+  };
+}
+
+function parseRuntimeHttpDatasetMapping(value: JsonValue, path: string): RuntimeHttpDatasetMapping {
+  const obj = requireObject(value, path);
+  const mode = requireString(requireField(obj, "mode", path), pathKey(path, "mode"));
+
+  if (mode === "v1") return { mode: "v1" };
+
+  if (mode === "object") {
+    return {
+      mode: "object",
+      objectPath: requireString(requireField(obj, "objectPath", path), pathKey(path, "objectPath")),
+    };
+  }
+
+  if (mode === "array") {
+    return {
+      mode: "array",
+      arrayPath: requireString(requireField(obj, "arrayPath", path), pathKey(path, "arrayPath")),
+      keyField: requireString(requireField(obj, "keyField", path), pathKey(path, "keyField")),
+      valueField: requireString(requireField(obj, "valueField", path), pathKey(path, "valueField")),
+    };
+  }
+
+  invalidValue(pathKey(path, "mode"), '"v1"|"object"|"array"');
+}
+
+function parseRuntimeHttpDataset(value: JsonValue, path: string): RuntimeHttpDataset {
+  const obj = requireObject(value, path);
+  const idPath = pathKey(path, "id");
+  const namePath = pathKey(path, "name");
+  const requestPath = pathKey(path, "request");
+  const requestObj = requireObject(requireField(obj, "request", path), requestPath);
+
+  const id = requireString(requireField(obj, "id", path), idPath);
+  if (id.trim().length === 0) outOfRange(idPath, "non-empty string");
+
+  const queryValue = requireField(requestObj, "query", requestPath);
+  const headersValue = requireField(requestObj, "headers", requestPath);
+  const bodyJsonValue = getField(requestObj, "bodyJson");
+  const bodyJson =
+    bodyJsonValue === undefined
+      ? undefined
+      : requireString(bodyJsonValue, pathKey(requestPath, "bodyJson"));
+
+  return {
+    id,
+    name: requireString(requireField(obj, "name", path), namePath),
+    enabled: requireBoolean(requireField(obj, "enabled", path), pathKey(path, "enabled")),
+    request: {
+      method: requireRuntimeHttpDatasetMethod(
+        requireField(requestObj, "method", requestPath),
+        pathKey(requestPath, "method"),
+      ),
+      url: requireString(requireField(requestObj, "url", requestPath), pathKey(requestPath, "url")),
+      query: requireArray(queryValue, pathKey(requestPath, "query")).map((entry, index) =>
+        parseRuntimeHttpDatasetEntry(entry, pathIndex(pathKey(requestPath, "query"), index)),
+      ),
+      headers: requireArray(headersValue, pathKey(requestPath, "headers")).map((entry, index) =>
+        parseRuntimeHttpDatasetEntry(entry, pathIndex(pathKey(requestPath, "headers"), index)),
+      ),
+      bodyJson,
+      includeRequiredKeys: requireBoolean(
+        requireField(requestObj, "includeRequiredKeys", requestPath),
+        pathKey(requestPath, "includeRequiredKeys"),
+      ),
+      requiredKeysParamName: requireString(
+        requireField(requestObj, "requiredKeysParamName", requestPath),
+        pathKey(requestPath, "requiredKeysParamName"),
+      ),
+      intervalMs: requirePositiveFiniteNumber(
+        requireField(requestObj, "intervalMs", requestPath),
+        pathKey(requestPath, "intervalMs"),
+      ),
+      timeoutMs: requirePositiveFiniteNumber(
+        requireField(requestObj, "timeoutMs", requestPath),
+        pathKey(requestPath, "timeoutMs"),
+      ),
+    },
+    mapping: parseRuntimeHttpDatasetMapping(
+      requireField(obj, "mapping", path),
+      pathKey(path, "mapping"),
+    ),
+  };
+}
+
+function parseRuntimeHttpDatasets(value: JsonValue | undefined): RuntimeHttpDataset[] | undefined {
+  if (value === undefined) return undefined;
+  const datasetsArray = requireArray(value, "runtimeDatasets");
+  return datasetsArray.map((dataset, index) =>
+    parseRuntimeHttpDataset(dataset, pathIndex("runtimeDatasets", index)),
+  );
 }
 
 function parsePipeFlowValueList(
@@ -810,14 +935,18 @@ export function parseEditorDocumentJson(text: string): ParseEditorDocumentResult
     const nodes = nodesArray.map((node, index) =>
       parseNodeInstance(node, pathIndex("nodes", index)),
     );
+    const runtimeDatasets = parseRuntimeHttpDatasets(getField(root, "runtimeDatasets"));
+
+    const document: EditorDocument = {
+      schemaVersion: EditorSchemaVersion,
+      canvas,
+      nodes,
+    };
+    if (runtimeDatasets && runtimeDatasets.length > 0) document.runtimeDatasets = runtimeDatasets;
 
     return {
       ok: true,
-      value: {
-        schemaVersion: EditorSchemaVersion,
-        canvas,
-        nodes,
-      },
+      value: document,
     };
   } catch (error) {
     if (error instanceof Error) return { ok: false, error: error.message };

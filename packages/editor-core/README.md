@@ -18,6 +18,7 @@
   - `protocolV1` 解析与归约
   - `protocolV1Client` 序列化
   - connectors：HTTP polling / WebSocket
+  - HTTP dataset utilities：request build、response mapping、conflict detection、dataset connector
   - `collectRequiredBindingKeys`
 - `utils`
   - `parseEditorDocumentJson`
@@ -36,6 +37,7 @@ import {
   createStage,
   DEFAULT_STAGE_UI_THEME,
   parseEditorDocumentJson,
+  createRuntimeHttpDatasetConnector,
   createWebSocketBindingValuesConnector,
 } from "@ek-aiot/2d-editor-core";
 ```

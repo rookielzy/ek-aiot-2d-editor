@@ -32,6 +32,9 @@ describe("editor-react public api", () => {
     expect(record.useEditorController).toBeTypeOf("function");
     expect(record.useEditorSnapshot).toBeTypeOf("function");
     expect(record.useEditorHotkeys).toBeTypeOf("function");
+    expect(record.createRuntimeHttpDatasetConnector).toBeTypeOf("function");
+    expect(record.RuntimeHttpDatasetMethod).toBeTypeOf("object");
+    expect(record.RuntimeHttpDatasetMappingMode).toBeTypeOf("object");
     expect(record.setMaterialDragPayload).toBeTypeOf("function");
     expect(record.getMaterialDragPayload).toBeTypeOf("function");
     expect(record.MATERIAL_DND_MIME_TYPE).toBeTypeOf("string");

@@ -204,6 +204,7 @@ const uiMessages: StageUiMessages = {
 
 - `createHttpRuntimeBindingBridge(...)`
 - `createWebSocketRuntimeBindingBridge(...)`
+- `createHttpDatasetRuntimeBindingBridge(...)`
 
 内部会根据 `collectRequiredBindingKeys(document)` 自动维护订阅 keys。
 
@@ -225,6 +226,32 @@ const bridge = createHttpRuntimeBindingBridge({
 
 bridge.start();
 // 文档切换时：bridge.setDocument(nextDoc)
+// 卸载时：bridge.stop()
+```
+
+如果文档由 Vue 编辑器的“数据源”抽屉配置了 `runtimeDatasets`，React 宿主也可以使用同一个
+core helper。真实变量值仍由宿主注入，不会从文档读取：
+
+```ts
+import { createHttpDatasetRuntimeBindingBridge } from "./runtime-connectors";
+
+const bridge = createHttpDatasetRuntimeBindingBridge({
+  initialDocument: doc,
+  variables: {
+    tenant: "acme",
+    token: authToken,
+  },
+  onUpdate(values) {
+    setBindingValues(values);
+  },
+  onError(error) {
+    console.error("[runtime:dataset]", error);
+  },
+});
+
+bridge.start();
+// 文档切换时：bridge.setDocument(nextDoc)
+// 变量刷新时：bridge.setVariables(nextVariables)
 // 卸载时：bridge.stop()
 ```
 

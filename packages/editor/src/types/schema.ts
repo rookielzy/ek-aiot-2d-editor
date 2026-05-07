@@ -5,6 +5,8 @@ export {
   PipeFlowSpeedMode,
   RuntimeVisualRuleMode,
   RuntimeVisualRuleTarget,
+  RuntimeHttpDatasetMappingMode,
+  RuntimeHttpDatasetMethod,
 } from "@ek-aiot/2d-editor-core";
 export type {
   CanvasConfig,
@@ -24,4 +26,10 @@ export type {
   RuntimeVisualRule,
   RuntimeVisualRuleMode as RuntimeVisualRuleModeType,
   RuntimeVisualRuleTarget as RuntimeVisualRuleTargetType,
+  RuntimeHttpDataset,
+  RuntimeHttpDatasetEntry,
+  RuntimeHttpDatasetMapping,
+  RuntimeHttpDatasetMappingMode as RuntimeHttpDatasetMappingModeType,
+  RuntimeHttpDatasetMethod as RuntimeHttpDatasetMethodType,
+  RuntimeHttpDatasetRequest,
 } from "@ek-aiot/2d-editor-core";

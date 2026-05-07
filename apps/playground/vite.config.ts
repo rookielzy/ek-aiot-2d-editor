@@ -10,10 +10,19 @@ export default defineConfig({
       "@ek-aiot/2d-editor": fileURLToPath(
         new URL("../../packages/editor/src/index.ts", import.meta.url),
       ),
+      "@ek-aiot/2d-editor-core": fileURLToPath(
+        new URL("../../packages/editor-core/src/index.ts", import.meta.url),
+      ),
     },
     dedupe: ["vue"],
   },
   server: {
+    proxy: {
+      "/api/runtime": {
+        target: "http://127.0.0.1:5177",
+        changeOrigin: true,
+      },
+    },
     fs: {
       allow: [fileURLToPath(new URL("../../", import.meta.url))],
     },

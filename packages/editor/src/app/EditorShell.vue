@@ -28,6 +28,7 @@ import {
 import type { MaterialItem } from "../types/schema";
 
 import EditorToolbar from "./components/EditorToolbar.vue";
+import DataSourcesDrawer from "./components/datasets/DataSourcesDrawer.vue";
 import MaterialPanel from "./components/MaterialPanel.vue";
 import RightSidebar from "./components/RightSidebar.vue";
 import { useGlobalHotkeys } from "./composables/useGlobalHotkeys";
@@ -63,6 +64,7 @@ const props = withDefaults(
 );
 
 const stageHandle = ref<StageHandle | null>(null);
+const dataSourcesOpen = ref(false);
 const store = createEditorStore(props.storeId)();
 
 provideEditorStore(store);
@@ -136,6 +138,15 @@ function fitToWorld(): void {
   stageHandle.value?.fitToWorld();
 }
 
+function openDataSources(): void {
+  if (!editable.value) return;
+  dataSourcesOpen.value = true;
+}
+
+function closeDataSources(): void {
+  dataSourcesOpen.value = false;
+}
+
 useGlobalHotkeys({
   store,
   enabled: () => editable.value && props.hotkeys,
@@ -156,6 +167,7 @@ useGlobalHotkeys({
         :zoom-by="zoomBy"
         :reset-view="resetView"
         :fit-to-world="fitToWorld"
+        @open-data-sources="openDataSources"
       />
 
       <div class="flex min-h-0 flex-1 overflow-hidden">
@@ -172,6 +184,12 @@ useGlobalHotkeys({
 
         <RightSidebar v-if="resolvedLayout === EditorLayout.FULL" :editable="editable" />
       </div>
+
+      <DataSourcesDrawer
+        :open="dataSourcesOpen && editable"
+        :editable="editable"
+        @close="closeDataSources"
+      />
     </div>
   </div>
 </template>

@@ -8,7 +8,6 @@
 - 适用范围：HTTP polling、WebSocket push、按需订阅 keys
 - 非目标：
   - `EditorShell` 内置联网
-  - 修改 `EditorDocument` schema
   - 把 runtime 值写入 store 或导出 JSON
 
 系统边界：
@@ -16,6 +15,8 @@
 - `EditorShell` 只负责渲染与交互，不负责建立 HTTP / WebSocket 连接
 - connector 由宿主创建、启动、停止、更新订阅 keys
 - `bindingValues` 是宿主运行态输入；不进 store，不进 `EditorDocument`
+- `EditorDocument.runtimeDatasets` 可以保存作者配置的数据源定义；真实变量值与运行态
+  `bindingValues` 仍然只在宿主运行期存在
 
 ## 2. 核心类型
 
@@ -195,6 +196,76 @@ HTTP connector 错误类型：
 - `http`
 - `parse`
 - `protocol`
+
+### 5.1 示例 HTTP 数据源服务
+
+仓库内提供了一个 Node.js 示例服务用于测试 HTTP polling 与编辑器内 HTTP dataset 配置：
+
+```bash
+pnpm dev:http-dataset-server
+```
+
+默认监听：`http://127.0.0.1:5177`
+
+常用接口：
+
+- `POST /api/runtime/:tenant`：返回 v1 protocol `snapshot`
+- `GET /api/runtime/:tenant?keys=DEMO_1:temp_in,DEMO_1:temp_out`：GET 版 v1 protocol
+- `GET /api/runtime/:tenant/object`：返回 `{ values }`，用于 object mapping
+- `GET /api/runtime/:tenant/array`：返回 `{ points: [{ key, value }] }`，用于 array mapping
+- `GET /api/runtime/:tenant/error`：返回 v1 protocol error
+
+playground 已将 `/api/runtime` 代理到该服务。点击 `Add HTTP dataset` 后，可在“数据源”的测试变量中填：
+
+```json
+{
+  "tenant": "demo",
+  "token": "demo-token"
+}
+```
+
+## 5.2 HTTP Dataset Config Contract
+
+HTTP dataset config 是编辑器内“数据源”抽屉写入 `EditorDocument.runtimeDatasets` 的 authoring
+metadata。它和上面的 HTTP polling connector 不同：
+
+- 支持 `GET` 与 `POST JSON`
+- 支持 URL / query / headers / JSON body 中的 `${name}` 占位符
+- 支持自动携带 `collectRequiredBindingKeys(doc)` 返回的 keys
+- 支持 v1 协议响应，也支持 object / array 结构化映射
+- 支持多个 dataset 顺序合并，后面的 dataset 覆盖前面同名 key
+
+官方 helper：
+
+```ts
+import {
+  collectRequiredBindingKeys,
+  createRuntimeHttpDatasetConnector,
+  type EditorDocument,
+  type RuntimeDatasetVariableValues,
+} from "@ek-aiot/2d-editor";
+
+function createRuntimeBridge(doc: EditorDocument, variables: RuntimeDatasetVariableValues) {
+  return createRuntimeHttpDatasetConnector({
+    datasets: doc.runtimeDatasets ?? [],
+    variables,
+    keys: collectRequiredBindingKeys(doc),
+    onUpdate(values) {
+      // setBindingValues(values)
+    },
+    onError(error) {
+      console.error("[runtime:dataset]", error);
+    },
+    onConflict(conflicts) {
+      console.warn("[runtime:dataset:conflict]", conflicts);
+    },
+  });
+}
+```
+
+占位符缺失属于 request build error；HTTP 非 2xx 属于 http error；响应 shape 不匹配属于
+mapping/protocol error。宿主应把真实 token、tenant、cookie proxy 参数等放在 `variables` 或
+后端代理中，不要把真实值写回 `runtimeDatasets`。
 
 ## 6. WebSocket Transport Contract
 

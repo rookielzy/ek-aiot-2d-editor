@@ -50,11 +50,12 @@ pnpm typecheck
 - 管道：正交/自由折线绘制、正交拐点编辑与自由折线顶点编辑、样式（颜色/线宽/虚线/圆角/起点箭头/终点箭头）、流向动画（display；方向控制/速度映射）
 - 文本：单行/多行文本节点；双击编辑（overlay textarea）
 - 业务：设备绑定（deviceId/deviceName）、动态测点挂载（相对坐标随动、样式与格式规则）、`display + bindingValues` 运行时值渲染、节点颜色规则（fill/stroke；display）、节点弱化规则（opacity/visible；display）、节点告警闪烁（blink；display）
-- 数据：导入/导出 JSON（`schemaVersion=1` 强校验）、导出 PNG（倍率 x1/x2/x3）
+- 数据：导入/导出 JSON（`schemaVersion=1` 强校验）、HTTP 数据源配置与测试预览、导出 PNG（倍率 x1/x2/x3）
 - 效率：撤销/重做、复制/粘贴/删除、全局快捷键、方向键微移、视角辅助、拖拽吸附与辅助线
 - 宿主集成（Vue）：`mode="edit|preview|display"`、`layout="full|canvas-only"`、`hotkeys`、`bindingValues`、`storeId`、`theme="light|dark|system"`、`locale="zh-CN|en-US"`、`messages`、`materials`、`materialMergeStrategy="append|replace"`
 - 宿主集成（React）：`ReactEditorShell` 支持 `mode`、`layout`、`hotkeys`、`bindingValues`、`materials`、`materialMergeStrategy`、`controller`、`messages`、`uiTheme`、`uiMessages`
 - 多实例：同一 Pinia 下可通过 `storeId` 隔离多个 `EditorShell` 状态
+- Runtime helper：可由宿主创建 HTTP dataset connector，读取文档内 `runtimeDatasets` 并输出合并后的 `bindingValues`
 
 ## 只读模式概览
 
@@ -66,6 +67,7 @@ pnpm typecheck
 
 - Pinia store 只存可序列化 JSON；禁止存 Konva 实例（Konva 仅存在于 canvas engine）
 - `mode/layout/hotkeys/bindingValues/storeId/theme/locale/messages/materials/materialMergeStrategy` 为宿主运行态输入；不进入 `EditorDocument`
+- `runtimeDatasets` 是文档级数据源定义，会进入 `EditorDocument`；真实 token/tenant 等变量值、测试结果和 `bindingValues` 不进入导出 JSON
 - `materials` 输入本身是 runtime-only；解析结果会同步到 `store.materials` 作为运行期工作副本
 - 编辑器 UI 使用 Tailwind class；你可以选择：引入预构建样式 `@ek-aiot/2d-editor/style.css`，或使用 Tailwind 扫描生成样式（见 `./integration.md`）
 - `@ek-aiot/2d-editor`：ESM only；`vue/pinia/konva` 为 peerDependencies

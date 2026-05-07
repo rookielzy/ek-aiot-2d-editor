@@ -19,6 +19,13 @@ describe("public api exports", () => {
     expect(core.stringifyBindingValuesClientMessageV1).toBeTypeOf("function");
     expect(core.createHttpPollingBindingValuesConnector).toBeTypeOf("function");
     expect(core.createWebSocketBindingValuesConnector).toBeTypeOf("function");
+    expect(core.RuntimeHttpDatasetMethod).toBeDefined();
+    expect(core.RuntimeHttpDatasetMappingMode).toBeDefined();
+    expect(core.buildRuntimeDatasetFetchRequest).toBeTypeOf("function");
+    expect(core.mapRuntimeDatasetResponse).toBeTypeOf("function");
+    expect(core.findRuntimeDatasetKeyConflicts).toBeTypeOf("function");
+    expect(core.mergeRuntimeDatasetBindingValues).toBeTypeOf("function");
+    expect(core.createRuntimeHttpDatasetConnector).toBeTypeOf("function");
   });
 
   it("不暴露 UI/materials/dnd/store 相关符号", () => {

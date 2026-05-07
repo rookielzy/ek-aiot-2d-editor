@@ -5,6 +5,7 @@ export {
   addNodeFromMaterial,
   addNodeDataBinding,
   addNodeVisualRule,
+  addRuntimeHttpDataset,
   alignSelectedNodes,
   applyLayerPatches,
   applyLayerReorder,
@@ -23,9 +24,11 @@ export {
   createDefaultSnappingConfig,
   createHeadlessState,
   createNodeFromMaterial,
+  createDefaultRuntimeHttpDataset,
   createWindowHotkeysController,
   copySelectedNodes,
   deleteSelectedNodes,
+  duplicateRuntimeHttpDataset,
   distributeSelectedNodes,
   dispatchHeadlessHotkey,
   executeHeadlessHotkeyAction,
@@ -40,10 +43,12 @@ export {
   patchNodesVisual,
   patchPipeGeometryStyle,
   patchPipeFromWorldPoints,
+  patchRuntimeHttpDataset,
   pasteClipboard,
   redoHistory,
   removeNodeDataBinding,
   removeNodeVisualRule,
+  removeRuntimeHttpDataset,
   resolveHeadlessHotkey,
   resolveHotkeyCapabilitiesFromState,
   resetHistoryMergeMeta,
@@ -64,10 +69,12 @@ export {
   setGridStrokeWidth,
   setMaterials,
   setActiveTool,
+  setRuntimeHttpDatasetEnabled,
   setSelectedNodesVisible,
   setSelectedNodeIds,
   setSnappingEnabled,
   setSnappingThresholdPx,
+  reorderRuntimeHttpDataset,
   undoHistory,
   HISTORY_MAX,
   MERGE_WINDOW_MS,
@@ -80,6 +87,8 @@ export {
   EditorSchemaVersion,
   MaterialCategory,
   PipeFlowSpeedMode,
+  RuntimeHttpDatasetMappingMode,
+  RuntimeHttpDatasetMethod,
   RuntimeVisualRuleMode,
   RuntimeVisualRuleTarget,
 } from "./types/schema";
@@ -131,6 +140,12 @@ export type {
   PipeGeometryData,
   PipePoint,
   RuntimeVisualRule,
+  RuntimeHttpDataset,
+  RuntimeHttpDatasetEntry,
+  RuntimeHttpDatasetMapping,
+  RuntimeHttpDatasetMappingMode as RuntimeHttpDatasetMappingModeType,
+  RuntimeHttpDatasetMethod as RuntimeHttpDatasetMethodType,
+  RuntimeHttpDatasetRequest,
   RuntimeVisualRuleMode as RuntimeVisualRuleModeType,
   RuntimeVisualRuleTarget as RuntimeVisualRuleTargetType,
 } from "./types/schema";
@@ -173,6 +188,48 @@ export type {
 } from "./runtime/connectors/webSocket";
 
 export { collectRequiredBindingKeys } from "./runtime/requiredBindingKeys";
+
+export {
+  extractRuntimeDatasetPlaceholders,
+  resolveRuntimeDatasetStringTemplate,
+} from "./runtime/datasets/placeholders";
+export type {
+  ResolveRuntimeDatasetTemplateResult,
+  RuntimeDatasetPlaceholderError,
+  RuntimeDatasetVariableValue,
+  RuntimeDatasetVariableValues,
+} from "./runtime/datasets/placeholders";
+
+export { buildRuntimeDatasetFetchRequest } from "./runtime/datasets/httpRequest";
+export type {
+  BuildRuntimeDatasetFetchRequestResult,
+  RuntimeDatasetFetchRequest,
+  RuntimeDatasetRequestBuildError,
+  RuntimeDatasetRequestBuildErrorKind,
+} from "./runtime/datasets/httpRequest";
+
+export { mapRuntimeDatasetResponse } from "./runtime/datasets/mapping";
+export type {
+  MapRuntimeDatasetResponseResult,
+  RuntimeDatasetMappingError,
+  RuntimeDatasetMappingErrorKind,
+} from "./runtime/datasets/mapping";
+
+export {
+  findRuntimeDatasetKeyConflicts,
+  mergeRuntimeDatasetBindingValues,
+} from "./runtime/datasets/conflicts";
+export type {
+  RuntimeDatasetKeyConflict,
+  RuntimeDatasetMappedValues,
+} from "./runtime/datasets/conflicts";
+
+export { createRuntimeHttpDatasetConnector } from "./runtime/datasets/httpDatasetConnector";
+export type {
+  RuntimeHttpDatasetConnector,
+  RuntimeHttpDatasetConnectorError,
+  RuntimeHttpDatasetConnectorOptions,
+} from "./runtime/datasets/httpDatasetConnector";
 
 export { parseEditorDocumentJson } from "./utils/editorDocumentCodec";
 export type { ParseEditorDocumentResult } from "./utils/editorDocumentCodec";

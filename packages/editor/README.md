@@ -1,6 +1,6 @@
 # @ek-aiot/2d-editor
 
-2D 编辑器组件库（Vue 3 + Pinia + Konva）。支持拖拽入画、属性编辑、设备绑定与测点挂载、`bindingValues` 运行时值渲染、JSON 导入导出、PNG 导出，以及 `edit / preview / display` 三态。
+2D 编辑器组件库（Vue 3 + Pinia + Konva）。支持拖拽入画、属性编辑、设备绑定与测点挂载、HTTP 数据源配置、`bindingValues` 运行时值渲染、JSON 导入导出、PNG 导出，以及 `edit / preview / display` 三态。
 
 完整文档：`../../docs/README.md`
 
@@ -54,6 +54,35 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 <script setup lang="ts">
 import { EditorShell } from "@ek-aiot/2d-editor";
 </script>
+```
+
+## HTTP 数据源配置
+
+编辑态顶部工具栏提供“数据源”入口，可配置多个 HTTP dataset 并保存到导出 JSON 的
+`runtimeDatasets` 字段。测试请求时填写的 `${token}`、`${tenant}` 等变量真实值只存在于当前
+UI 会话，不会进入 Pinia document state 或导出 JSON。
+
+生产展示页仍由宿主显式创建 connector：
+
+```ts
+import {
+  collectRequiredBindingKeys,
+  createRuntimeHttpDatasetConnector,
+  type EditorDocument,
+} from "@ek-aiot/2d-editor";
+
+function startRuntime(doc: EditorDocument) {
+  const connector = createRuntimeHttpDatasetConnector({
+    datasets: doc.runtimeDatasets ?? [],
+    variables: { token: "runtime-token" },
+    keys: collectRequiredBindingKeys(doc),
+    onUpdate(values) {
+      // pass values to <EditorShell mode="display" :binding-values="values" />
+    },
+  });
+  connector.start();
+  return connector;
+}
 ```
 
 说明：

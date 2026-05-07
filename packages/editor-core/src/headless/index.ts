@@ -26,10 +26,14 @@ export {
   applyHeadlessDocument,
   cloneCanvasConfig,
   cloneNodeInstance,
+  cloneRuntimeHttpDataset,
+  cloneRuntimeHttpDatasets,
   exportHeadlessDocument,
   normalizeBusinessData,
   normalizeDataBindingItem,
   normalizeDeviceInfo,
+  normalizeRuntimeHttpDataset,
+  normalizeRuntimeHttpDatasets,
   normalizeRuntimeStyle,
   normalizeVisualStyleForNode,
 } from "./document";
@@ -68,6 +72,16 @@ export {
 export { addNodeDataBinding, patchNodeDataBinding, removeNodeDataBinding } from "./dataBinding";
 
 export { addNodeVisualRule, patchNodeVisualRule, removeNodeVisualRule } from "./runtimeStyle";
+
+export {
+  addRuntimeHttpDataset,
+  createDefaultRuntimeHttpDataset,
+  duplicateRuntimeHttpDataset,
+  patchRuntimeHttpDataset,
+  removeRuntimeHttpDataset,
+  reorderRuntimeHttpDataset,
+  setRuntimeHttpDatasetEnabled,
+} from "./runtimeDatasets";
 
 export type { AlignKind, DistributeKind, MatchSizeKind } from "./geometry";
 export { alignSelectedNodes, distributeSelectedNodes, matchSelectedSizes } from "./geometry";

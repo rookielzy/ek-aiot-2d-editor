@@ -2,7 +2,13 @@ export { default as EditorShell } from "./app/EditorShell.vue";
 export { createEditorStore, DEFAULT_EDITOR_STORE_ID, useEditorStore } from "./stores/editor.store";
 
 export { EditorLayout, EditorMode } from "./types/interaction";
-export { CanvasSizeMode, EditorSchemaVersion, MaterialCategory } from "./types/schema";
+export {
+  CanvasSizeMode,
+  EditorSchemaVersion,
+  MaterialCategory,
+  RuntimeHttpDatasetMappingMode,
+  RuntimeHttpDatasetMethod,
+} from "./types/schema";
 export { EditorLocale, EditorThemeMode, MaterialMergeStrategy } from "./types/ui";
 export type {
   EditorLayout as EditorLayoutType,
@@ -16,6 +22,12 @@ export type {
   EditorDocument,
   MaterialItem,
   NodeInstance,
+  RuntimeHttpDataset,
+  RuntimeHttpDatasetEntry,
+  RuntimeHttpDatasetMapping,
+  RuntimeHttpDatasetMappingModeType,
+  RuntimeHttpDatasetMethodType,
+  RuntimeHttpDatasetRequest,
 } from "./types/schema";
 export type {
   DeepPartial,
@@ -55,3 +67,31 @@ export type {
 } from "./runtime/connectors/webSocket";
 
 export { collectRequiredBindingKeys } from "./runtime/requiredBindingKeys";
+
+export {
+  buildRuntimeDatasetFetchRequest,
+  createRuntimeHttpDatasetConnector,
+  extractRuntimeDatasetPlaceholders,
+  findRuntimeDatasetKeyConflicts,
+  mapRuntimeDatasetResponse,
+  mergeRuntimeDatasetBindingValues,
+  resolveRuntimeDatasetStringTemplate,
+} from "@ek-aiot/2d-editor-core";
+export type {
+  BuildRuntimeDatasetFetchRequestResult,
+  MapRuntimeDatasetResponseResult,
+  ResolveRuntimeDatasetTemplateResult,
+  RuntimeDatasetFetchRequest,
+  RuntimeDatasetKeyConflict,
+  RuntimeDatasetMappedValues,
+  RuntimeDatasetMappingError,
+  RuntimeDatasetMappingErrorKind,
+  RuntimeDatasetPlaceholderError,
+  RuntimeDatasetRequestBuildError,
+  RuntimeDatasetRequestBuildErrorKind,
+  RuntimeDatasetVariableValue,
+  RuntimeDatasetVariableValues,
+  RuntimeHttpDatasetConnector,
+  RuntimeHttpDatasetConnectorError,
+  RuntimeHttpDatasetConnectorOptions,
+} from "@ek-aiot/2d-editor-core";

@@ -83,6 +83,31 @@ function buildValidDocument(): Record<string, unknown> {
   };
 }
 
+function buildRuntimeDataset(): Record<string, unknown> {
+  return {
+    id: "dataset-1",
+    name: "Runtime API",
+    enabled: true,
+    request: {
+      method: "POST",
+      url: "https://example.com/runtime/${tenant}",
+      query: [{ id: "query-1", key: "site", value: "${siteId}", enabled: true }],
+      headers: [{ id: "header-1", key: "Authorization", value: "Bearer ${token}", enabled: true }],
+      bodyJson: '{"keys":"${keys}"}',
+      includeRequiredKeys: true,
+      requiredKeysParamName: "keys",
+      intervalMs: 5000,
+      timeoutMs: 3000,
+    },
+    mapping: {
+      mode: "array",
+      arrayPath: "data.items",
+      keyField: "key",
+      valueField: "value",
+    },
+  };
+}
+
 describe("parseEditorDocumentJson", () => {
   it("能解析合法文档并保留关键字段", () => {
     const input = JSON.stringify(buildValidDocument());
@@ -98,6 +123,38 @@ describe("parseEditorDocumentJson", () => {
     const node = result.value.nodes[0];
     expect(node?.runtimeStyle?.visualRules?.[0]?.target).toBe("fill");
     expect(node?.businessData.dataBindings[0]?.propertyId).toBe("temp");
+    expect(result.value.runtimeDatasets).toBeUndefined();
+  });
+
+  it("能解析 runtimeDatasets 并保留请求与映射配置", () => {
+    const doc = buildValidDocument();
+    doc.runtimeDatasets = [buildRuntimeDataset()];
+
+    const result = parseEditorDocumentJson(JSON.stringify(doc));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.value.runtimeDatasets).toHaveLength(1);
+    expect(result.value.runtimeDatasets?.[0]).toMatchObject({
+      id: "dataset-1",
+      name: "Runtime API",
+      enabled: true,
+      request: {
+        method: "POST",
+        url: "https://example.com/runtime/${tenant}",
+        includeRequiredKeys: true,
+        requiredKeysParamName: "keys",
+        intervalMs: 5000,
+        timeoutMs: 3000,
+      },
+      mapping: {
+        mode: "array",
+        arrayPath: "data.items",
+        keyField: "key",
+        valueField: "value",
+      },
+    });
+    expect(result.value.runtimeDatasets?.[0]?.request.headers[0]?.value).toBe("Bearer ${token}");
   });
 
   it("缺失必填字段时返回 Missing field 错误", () => {
@@ -120,5 +177,25 @@ describe("parseEditorDocumentJson", () => {
     if (result.ok) return;
 
     expect(result.error).toBe("Unsupported schemaVersion: 999");
+  });
+
+  it("非法 runtimeDatasets 配置返回可诊断错误", () => {
+    const invalid = buildValidDocument();
+    const dataset = buildRuntimeDataset();
+    invalid.runtimeDatasets = [
+      {
+        ...dataset,
+        request: {
+          ...(dataset.request as Record<string, unknown>),
+          method: "PUT",
+        },
+      },
+    ];
+
+    const result = parseEditorDocumentJson(JSON.stringify(invalid));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+
+    expect(result.error).toContain("runtimeDatasets[0].request.method");
   });
 });

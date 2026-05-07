@@ -7,6 +7,8 @@
 - Canvas Engine（Konva）：只管渲染与交互临时态；通过 callback 回流 patch 到 store
 - `CanvasHost`：桥接层；watch store → 推送到 stage；stage → 回调 patch 给 store
 - `mode / layout / hotkeys / bindingValues / storeId / theme / locale / messages / materials / materialMergeStrategy`：宿主运行态输入；不进 `EditorDocument`
+- `runtimeDatasets`：文档级 HTTP 数据源定义；进 `EditorDocument`，但真实变量值和运行态
+  `bindingValues` 不进文档
 
 ## core 与 editor 分层
 
@@ -70,6 +72,7 @@ flowchart LR
   Stage -->|callbacks: selection, nodesVisual, textPatch| Host
   Host -->|edit mode only| Store
   UI -->|import, export JSON| Store
+  UI -->|data source drawer| Store
   UI -->|export PNG| Stage
 ```
 
@@ -78,11 +81,28 @@ flowchart LR
 - Store：唯一“权威状态”（JSON）；可按 `storeId` 解析为 scoped instance
 - Stage：Konva 实例 + 手势状态 + 文本编辑 overlay（不可序列化）
 - `bindingValues`：宿主 runtime-only 输入；不进 store，不进 `EditorDocument`
+- `runtimeDatasets`：Pinia/headless document state；导入导出和历史快照会保存定义
+- HTTP dataset 会话变量：只在 Vue data source drawer / 宿主 helper 内存中存在，不进 store/history/export
 - `storeId`：宿主 runtime-only 输入；仅决定当前 `EditorShell` 绑定哪一个 editor store instance
 - `theme / locale / messages`：宿主 runtime-only 输入；由 `EditorShell` 解析后通过 UI runtime context 下发
 - `materials / materialMergeStrategy`：宿主 runtime-only 输入；解析结果同步到 `store.materials` 工作副本
 - 回流只用 patch（例如 `{id, {x,y,width,height,...}}`），不回传 Konva 实例
 - readonly 的 root-cause 修复点不在 store，而在 `CanvasHost/createStage` 的回流总闸
+
+## HTTP 数据源配置
+
+Vue 壳层在编辑态顶部工具栏提供“数据源”抽屉，用于配置 document-level HTTP dataset：
+
+- Store / headless：保存 `runtimeDatasets` 定义，参与 export/import/history/undo/redo
+- Core runtime utilities：负责占位符解析、请求构造、响应映射、冲突检测、multi-dataset 合并
+- Vue drawer：负责表单草稿、测试请求、原始响应、映射值、冲突提示、会话变量输入
+- Production runtime：由宿主显式创建 `createRuntimeHttpDatasetConnector`
+
+边界：
+
+- `EditorShell` 不会因为文档有 `runtimeDatasets` 自动联网
+- `${token}` 等真实变量值只存在于当前测试会话或宿主 runtime，不会进入 `EditorDocument`
+- 数据源输出仍汇总成现有 `bindingValues`，key 继续使用 `deviceId:propertyId`
 
 ## 模式层（`mode / layout / hotkeys / bindingValues / storeId / theme / locale / messages / materials / materialMergeStrategy`）
 

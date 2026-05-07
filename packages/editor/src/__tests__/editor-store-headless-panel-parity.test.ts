@@ -2,12 +2,14 @@ import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
+  EditorDocument,
   MaterialItem,
   NodeInstance,
   PipeGeometryData,
+  RuntimeHttpDataset,
   RuntimeVisualRule,
 } from "../types/schema";
-import { MaterialCategory } from "../types/schema";
+import { EditorSchemaVersion, MaterialCategory } from "../types/schema";
 import { createEditorStore } from "../stores/editor.store";
 
 function createTestEditorStore() {
@@ -95,6 +97,28 @@ function buildPipeGeometry(overrides: Partial<PipeGeometryData> = {}): PipeGeome
   };
 }
 
+function buildRuntimeDataset(overrides: Partial<RuntimeHttpDataset> = {}): RuntimeHttpDataset {
+  return {
+    id: overrides.id ?? "dataset-1",
+    name: overrides.name ?? " Runtime API ",
+    enabled: overrides.enabled ?? true,
+    request: overrides.request ?? {
+      method: "POST",
+      url: " https://example.com/runtime/${tenant} ",
+      query: [{ id: "query-1", key: " site ", value: "${siteId}", enabled: true }],
+      headers: [
+        { id: "header-1", key: " Authorization ", value: "Bearer ${token}", enabled: true },
+      ],
+      bodyJson: '{"scope":"demo"}',
+      includeRequiredKeys: true,
+      requiredKeysParamName: " keys ",
+      intervalMs: 5000,
+      timeoutMs: 3000,
+    },
+    mapping: overrides.mapping ?? { mode: "object", objectPath: "values" },
+  };
+}
+
 const PANEL_ACTION_INVENTORY = {
   canvasAndSnapping: [
     "setCanvasSizeMode",
@@ -117,6 +141,14 @@ const PANEL_ACTION_INVENTORY = {
     "addNodeVisualRule",
     "patchNodeVisualRule",
     "removeNodeVisualRule",
+  ],
+  runtimeDatasets: [
+    "addRuntimeHttpDataset",
+    "patchRuntimeHttpDataset",
+    "duplicateRuntimeHttpDataset",
+    "removeRuntimeHttpDataset",
+    "setRuntimeHttpDatasetEnabled",
+    "reorderRuntimeHttpDataset",
   ],
   geometryAndLayer: [
     "alignSelectedNodes",
@@ -158,6 +190,10 @@ describe("editor store headless panel parity (characterization)", () => {
     );
     expectActionNamesExist(
       store as unknown as Record<string, unknown>,
+      PANEL_ACTION_INVENTORY.runtimeDatasets,
+    );
+    expectActionNamesExist(
+      store as unknown as Record<string, unknown>,
       PANEL_ACTION_INVENTORY.geometryAndLayer,
     );
     expectActionNamesExist(
@@ -182,6 +218,108 @@ describe("editor store headless panel parity (characterization)", () => {
     store.setSnappingThresholdPx(Number.NaN);
     expect(store.snapping.thresholdPx).toBe(32);
     expect(store.history.past.length).toBe(1);
+  });
+
+  it("document import/export：runtimeDatasets 归一化、历史快照和旧文档兼容", () => {
+    const store = createTestEditorStore();
+    const doc: EditorDocument = {
+      schemaVersion: EditorSchemaVersion,
+      canvas: store.canvas,
+      nodes: [],
+      runtimeDatasets: [buildRuntimeDataset()],
+    };
+
+    store.applyDocument(doc);
+    expect(store.runtimeDatasets[0]).toMatchObject({
+      id: "dataset-1",
+      name: "Runtime API",
+      request: {
+        url: "https://example.com/runtime/${tenant}",
+        requiredKeysParamName: "keys",
+      },
+    });
+    expect(store.runtimeDatasets[0]?.request.query[0]?.key).toBe("site");
+    expect(store.runtimeDatasets[0]?.request.headers[0]?.value).toBe("Bearer ${token}");
+
+    const exported = store.exportDocument();
+    expect(exported.runtimeDatasets).toEqual(store.runtimeDatasets);
+
+    store.checkpointHistory();
+    store.runtimeDatasets = [buildRuntimeDataset({ id: "dataset-2", name: "Next API" })];
+    store.undo();
+    expect(store.runtimeDatasets.map((item) => item.id)).toEqual(["dataset-1"]);
+
+    store.applyDocument({
+      schemaVersion: EditorSchemaVersion,
+      canvas: store.canvas,
+      nodes: [],
+    });
+    expect(store.runtimeDatasets).toEqual([]);
+    expect("runtimeDatasets" in store.exportDocument()).toBe(false);
+  });
+
+  it("runtime dataset actions：add/patch/duplicate/reorder/enable/remove + history", () => {
+    const store = createTestEditorStore();
+
+    mockRandomUUIDSequence(["dataset-1"]);
+    const id = store.addRuntimeHttpDataset({ name: "  Runtime API  " });
+    expect(id).toBe("dataset-1");
+    expect(store.runtimeDatasets[0]).toMatchObject({
+      id: "dataset-1",
+      name: "Runtime API",
+      request: {
+        method: "POST",
+        bodyJson: "{}",
+        requiredKeysParamName: "keys",
+      },
+      mapping: { mode: "v1" },
+    });
+    expect(store.history.past.length).toBe(1);
+
+    store.patchRuntimeHttpDataset({
+      dataset: {
+        ...store.runtimeDatasets[0]!,
+        request: {
+          ...store.runtimeDatasets[0]!.request,
+          url: " https://example.com/runtime ",
+          query: [{ id: "query-1", key: " site ", value: "${siteId}", enabled: true }],
+        },
+        mapping: { mode: "array", arrayPath: "items", keyField: "key", valueField: "value" },
+      },
+    });
+    expect(store.runtimeDatasets[0]!.request.url).toBe("https://example.com/runtime");
+    expect(store.runtimeDatasets[0]!.request.query[0]!.key).toBe("site");
+    expect(store.runtimeDatasets[0]!.mapping).toEqual({
+      mode: "array",
+      arrayPath: "items",
+      keyField: "key",
+      valueField: "value",
+    });
+    expect(store.history.past.length).toBe(2);
+
+    mockRandomUUIDSequence(["dataset-copy"]);
+    const copied = store.duplicateRuntimeHttpDataset({
+      datasetId: "dataset-1",
+      nameSuffix: " Copy",
+    });
+    expect(copied).toBe("dataset-copy");
+    expect(store.runtimeDatasets.map((item) => item.id)).toEqual(["dataset-1", "dataset-copy"]);
+    expect(store.history.past.length).toBe(3);
+
+    store.reorderRuntimeHttpDataset({ datasetId: "dataset-copy", toIndex: 0 });
+    expect(store.runtimeDatasets.map((item) => item.id)).toEqual(["dataset-copy", "dataset-1"]);
+    expect(store.history.past.length).toBe(4);
+
+    store.setRuntimeHttpDatasetEnabled({ datasetId: "dataset-copy", enabled: false });
+    expect(store.runtimeDatasets[0]!.enabled).toBe(false);
+    expect(store.history.past.length).toBe(5);
+
+    store.removeRuntimeHttpDataset({ datasetId: "dataset-1" });
+    expect(store.runtimeDatasets.map((item) => item.id)).toEqual(["dataset-copy"]);
+    expect(store.history.past.length).toBe(6);
+
+    store.undo();
+    expect(store.runtimeDatasets.map((item) => item.id)).toEqual(["dataset-copy", "dataset-1"]);
   });
 
   it("materials/node creation：materials clone + addNodeFromMaterial centering/zIndex/history", () => {

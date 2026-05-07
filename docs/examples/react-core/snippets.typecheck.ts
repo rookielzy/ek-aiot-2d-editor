@@ -18,6 +18,7 @@ import {
   syncStageFromBridgeState,
 } from "./stage-bridge";
 import {
+  createHttpDatasetRuntimeBindingBridge,
   createHttpRuntimeBindingBridge,
   createWebSocketRuntimeBindingBridge,
 } from "./runtime-connectors";
@@ -137,6 +138,40 @@ const wsBridge = createWebSocketRuntimeBindingBridge({
 });
 
 wsBridge.stop();
+
+const datasetBridge = createHttpDatasetRuntimeBindingBridge({
+  initialDocument: {
+    ...exampleDocument,
+    runtimeDatasets: [
+      {
+        id: "dataset-1",
+        name: "Runtime API",
+        enabled: true,
+        request: {
+          method: "POST",
+          url: "https://example.com/runtime/${tenant}",
+          query: [],
+          headers: [
+            { id: "header-1", key: "Authorization", value: "Bearer ${token}", enabled: true },
+          ],
+          bodyJson: "{}",
+          includeRequiredKeys: true,
+          requiredKeysParamName: "keys",
+          intervalMs: 5000,
+          timeoutMs: 3000,
+        },
+        mapping: { mode: "v1" },
+      },
+    ],
+  },
+  variables: { tenant: "acme", token: "runtime-token" },
+  onUpdate(values) {
+    void values;
+  },
+});
+
+datasetBridge.setVariables({ tenant: "acme", token: "next-token" });
+datasetBridge.stop();
 
 const hostProps = {
   document: exampleDocument,

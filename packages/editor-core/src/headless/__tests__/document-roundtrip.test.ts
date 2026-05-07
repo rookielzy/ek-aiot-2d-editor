@@ -127,6 +127,30 @@ function buildComplexDocument(): EditorDocument {
         },
       },
     ],
+    runtimeDatasets: [
+      {
+        id: "dataset-1",
+        name: "Runtime API",
+        enabled: true,
+        request: {
+          method: "POST",
+          url: "https://example.com/runtime/${tenant}",
+          query: [{ id: "query-1", key: "site", value: "${siteId}", enabled: true }],
+          headers: [
+            { id: "header-1", key: "Authorization", value: "Bearer ${token}", enabled: true },
+          ],
+          bodyJson: '{"scope":"demo"}',
+          includeRequiredKeys: true,
+          requiredKeysParamName: "keys",
+          intervalMs: 5000,
+          timeoutMs: 3000,
+        },
+        mapping: {
+          mode: "object",
+          objectPath: "values",
+        },
+      },
+    ],
   };
 }
 
@@ -145,6 +169,7 @@ describe("headless document roundtrip", () => {
     expect(second).toEqual(first);
     expect(second.schemaVersion).toBe(EditorSchemaVersion);
     expect(second.nodes).toHaveLength(2);
+    expect(second.runtimeDatasets).toEqual(first.runtimeDatasets);
   });
 
   it("apply 后清空 selection，并保留 canvas/nodes 更新", () => {
@@ -157,5 +182,16 @@ describe("headless document roundtrip", () => {
     expect(state.selectedNodeIds).toEqual([]);
     expect(state.canvas.fixedSize).toEqual({ width: 1920, height: 1080 });
     expect(state.nodes.map((item) => item.id)).toEqual(["text-1", "pipe-1"]);
+    expect(state.runtimeDatasets.map((item) => item.id)).toEqual(["dataset-1"]);
+  });
+
+  it("无 runtimeDatasets 的旧文档导出时不增加空字段", () => {
+    const seed = buildComplexDocument();
+    delete seed.runtimeDatasets;
+
+    const state = createHeadlessState({ initialDocument: seed });
+    const doc = exportHeadlessDocument(state);
+
+    expect("runtimeDatasets" in doc).toBe(false);
   });
 });

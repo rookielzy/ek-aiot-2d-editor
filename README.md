@@ -23,6 +23,7 @@ Monorepo（`pnpm workspace`）：
 - `packages/editor-core`：发布包 `@ek-aiot/2d-editor-core`（框架无关引擎层，ESM only）
 - `apps/playground`：Vue shell 开发/演示应用（默认 `pnpm dev`）
 - `apps/react-playground`：React shell 开发/演示应用（显式 `pnpm dev:react`）
+- `apps/http-dataset-server`：HTTP 数据源测试/示例服务（显式 `pnpm dev:http-dataset-server`）
 
 ## 开发
 
@@ -30,6 +31,13 @@ Monorepo（`pnpm workspace`）：
 nvm use
 corepack enable
 pnpm i
+pnpm dev
+```
+
+HTTP 数据源联调：
+
+```bash
+pnpm dev:http-dataset-server
 pnpm dev
 ```
 

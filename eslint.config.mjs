@@ -14,6 +14,14 @@ export default [
   prettier,
 
   {
+    files: ["**/*.{js,mjs,cjs}"],
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "module",
+      globals: { ...globals.node },
+    },
+  },
+  {
     files: ["**/*.{ts,tsx,vue}"],
     languageOptions: {
       ecmaVersion: "latest",

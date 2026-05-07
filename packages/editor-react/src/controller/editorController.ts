@@ -17,11 +17,13 @@ import {
   type NodeInstance,
   type PipeGeometryData,
   type PipePoint,
+  type RuntimeHttpDataset,
   type RuntimeVisualRule,
   addNodeDataBinding,
   addNodeFromMaterial,
   addNodeVisualRule,
   addPipeFromWorldPoints,
+  addRuntimeHttpDataset,
   alignSelectedNodes,
   applyHeadlessDocument,
   applyLayerPatches,
@@ -36,6 +38,7 @@ import {
   createHeadlessState,
   deleteSelectedNodes,
   distributeSelectedNodes,
+  duplicateRuntimeHttpDataset,
   executeHeadlessHotkeyAction,
   exportHeadlessDocument,
   matchSelectedSizes,
@@ -48,12 +51,16 @@ import {
   patchNodesVisual,
   patchPipeFromWorldPoints,
   patchPipeGeometryStyle,
+  patchRuntimeHttpDataset,
   redoHistory,
   removeNodeDataBinding,
   removeNodeVisualRule,
+  removeRuntimeHttpDataset,
+  reorderRuntimeHttpDataset,
   selectHeadlessCapabilities,
   sendSelectedBackward,
   sendSelectedToBack,
+  setRuntimeHttpDatasetEnabled,
   setActiveTool,
   setCanvasBackgroundColor,
   setCanvasFixedSize,
@@ -174,6 +181,17 @@ export type EditorController = {
     }) => string | null;
     patchNodeVisualRule: (params: { nodeId: string; rule: RuntimeVisualRule }) => void;
     removeNodeVisualRule: (params: { nodeId: string; ruleId: string }) => void;
+
+    // runtime datasets
+    addRuntimeHttpDataset: (params?: { name?: string; fallbackName?: string }) => string;
+    patchRuntimeHttpDataset: (params: { dataset: RuntimeHttpDataset }) => void;
+    duplicateRuntimeHttpDataset: (params: {
+      datasetId: string;
+      nameSuffix?: string;
+    }) => string | null;
+    removeRuntimeHttpDataset: (params: { datasetId: string }) => void;
+    setRuntimeHttpDatasetEnabled: (params: { datasetId: string; enabled: boolean }) => void;
+    reorderRuntimeHttpDataset: (params: { datasetId: string; toIndex: number }) => void;
 
     // geometry
     alignSelectedNodes: (params: { kind: AlignKind }) => void;
@@ -538,6 +556,37 @@ export function createEditorController(
       runWriteIntent(() => removeNodeVisualRule(headlessState, params), {
         affectsDocument: true,
         meta: { kind: "action", source: "internal", action: "removeNodeVisualRule" },
+      }),
+
+    addRuntimeHttpDataset: (params) =>
+      runWriteIntent(() => addRuntimeHttpDataset(headlessState, params), {
+        affectsDocument: true,
+        meta: { kind: "action", source: "internal", action: "addRuntimeHttpDataset" },
+      }),
+    patchRuntimeHttpDataset: (params) =>
+      runWriteIntent(() => patchRuntimeHttpDataset(headlessState, params), {
+        affectsDocument: true,
+        meta: { kind: "action", source: "internal", action: "patchRuntimeHttpDataset" },
+      }),
+    duplicateRuntimeHttpDataset: (params) =>
+      runWriteIntent(() => duplicateRuntimeHttpDataset(headlessState, params), {
+        affectsDocument: true,
+        meta: { kind: "action", source: "internal", action: "duplicateRuntimeHttpDataset" },
+      }),
+    removeRuntimeHttpDataset: (params) =>
+      runWriteIntent(() => removeRuntimeHttpDataset(headlessState, params), {
+        affectsDocument: true,
+        meta: { kind: "action", source: "internal", action: "removeRuntimeHttpDataset" },
+      }),
+    setRuntimeHttpDatasetEnabled: (params) =>
+      runWriteIntent(() => setRuntimeHttpDatasetEnabled(headlessState, params), {
+        affectsDocument: true,
+        meta: { kind: "action", source: "internal", action: "setRuntimeHttpDatasetEnabled" },
+      }),
+    reorderRuntimeHttpDataset: (params) =>
+      runWriteIntent(() => reorderRuntimeHttpDataset(headlessState, params), {
+        affectsDocument: true,
+        meta: { kind: "action", source: "internal", action: "reorderRuntimeHttpDataset" },
       }),
 
     alignSelectedNodes: (params) =>

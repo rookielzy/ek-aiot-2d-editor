@@ -28,6 +28,11 @@ describe("editor index export parity", () => {
     expect(editorIndex.collectRequiredBindingKeys).toBe(
       requiredBindingKeys.collectRequiredBindingKeys,
     );
+    expect(editorIndex.createRuntimeHttpDatasetConnector).toBe(
+      core.createRuntimeHttpDatasetConnector,
+    );
+    expect(editorIndex.mapRuntimeDatasetResponse).toBe(core.mapRuntimeDatasetResponse);
+    expect(editorIndex.buildRuntimeDatasetFetchRequest).toBe(core.buildRuntimeDatasetFetchRequest);
 
     expect(editorIndex.parseBindingValuesServerMessageV1).toBe(
       core.parseBindingValuesServerMessageV1,
@@ -39,5 +44,8 @@ describe("editor index export parity", () => {
       core.stringifyBindingValuesClientMessageV1,
     );
     expect(editorIndex.collectRequiredBindingKeys).toBe(core.collectRequiredBindingKeys);
+    expect(editorIndex.createRuntimeHttpDatasetConnector).toBe(
+      core.createRuntimeHttpDatasetConnector,
+    );
   });
 });

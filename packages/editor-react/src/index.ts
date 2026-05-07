@@ -38,3 +38,37 @@ export {
   resolveReactEditorMaterials,
 } from "./materials/resolve";
 export type { MaterialMergeStrategy as MaterialMergeStrategyType } from "./materials/resolve";
+
+export {
+  RuntimeHttpDatasetMappingMode,
+  RuntimeHttpDatasetMethod,
+  buildRuntimeDatasetFetchRequest,
+  createRuntimeHttpDatasetConnector,
+  extractRuntimeDatasetPlaceholders,
+  findRuntimeDatasetKeyConflicts,
+  mapRuntimeDatasetResponse,
+  mergeRuntimeDatasetBindingValues,
+  resolveRuntimeDatasetStringTemplate,
+} from "@ek-aiot/2d-editor-core";
+export type {
+  BuildRuntimeDatasetFetchRequestResult,
+  MapRuntimeDatasetResponseResult,
+  ResolveRuntimeDatasetTemplateResult,
+  RuntimeDatasetFetchRequest,
+  RuntimeDatasetKeyConflict,
+  RuntimeDatasetMappedValues,
+  RuntimeDatasetMappingError,
+  RuntimeDatasetMappingErrorKind,
+  RuntimeDatasetPlaceholderError,
+  RuntimeDatasetRequestBuildError,
+  RuntimeDatasetRequestBuildErrorKind,
+  RuntimeDatasetVariableValue,
+  RuntimeDatasetVariableValues,
+  RuntimeHttpDataset,
+  RuntimeHttpDatasetConnector,
+  RuntimeHttpDatasetConnectorError,
+  RuntimeHttpDatasetConnectorOptions,
+  RuntimeHttpDatasetEntry,
+  RuntimeHttpDatasetMapping,
+  RuntimeHttpDatasetRequest,
+} from "@ek-aiot/2d-editor-core";

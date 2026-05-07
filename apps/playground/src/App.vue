@@ -91,6 +91,64 @@ function addDemoNodeToMainStore(): void {
   mainEditorStore.addDemoNode();
 }
 
+function addDemoDatasetToMainStore(): void {
+  const existing = mainEditorStore.runtimeDatasets.find(
+    (dataset) => dataset.name === "Playground Runtime API",
+  );
+  if (existing) {
+    mainEditorStore.patchRuntimeHttpDataset({
+      dataset: {
+        ...existing,
+        enabled: true,
+        request: {
+          ...existing.request,
+          method: "POST",
+          url: "/api/runtime/${tenant}",
+          headers: [
+            {
+              id: "header-token",
+              key: "Authorization",
+              value: "Bearer ${token}",
+              enabled: true,
+            },
+          ],
+          bodyJson: '{"scope":"playground"}',
+          includeRequiredKeys: true,
+          requiredKeysParamName: "keys",
+        },
+        mapping: { mode: "v1" },
+      },
+    });
+    return;
+  }
+
+  const id = mainEditorStore.addRuntimeHttpDataset({ name: "Playground Runtime API" });
+  const dataset = mainEditorStore.runtimeDatasets.find((item) => item.id === id);
+  if (!dataset) return;
+  mainEditorStore.patchRuntimeHttpDataset({
+    dataset: {
+      ...dataset,
+      request: {
+        ...dataset.request,
+        method: "POST",
+        url: "/api/runtime/${tenant}",
+        headers: [
+          {
+            id: "header-token",
+            key: "Authorization",
+            value: "Bearer ${token}",
+            enabled: true,
+          },
+        ],
+        bodyJson: '{"scope":"playground"}',
+        includeRequiredKeys: true,
+        requiredKeysParamName: "keys",
+      },
+      mapping: { mode: "v1" },
+    },
+  });
+}
+
 function addDemoNodeToLeftStore(): void {
   leftEditorStore.addDemoNode();
 }
@@ -160,7 +218,9 @@ const behaviorHints = computed<string[]>(() => {
   }
 
   if (bindingValuesEnabled.value) {
-    hints.push("bindingValues=true；通过上方 demo 按钮创建首个节点后，display 下会吃 `DEMO_1:*` 实时值");
+    hints.push(
+      "bindingValues=true；通过上方 demo 按钮创建首个节点后，display 下会吃 `DEMO_1:*` 实时值",
+    );
   } else {
     hints.push("bindingValues=false；display 下仍回退 `--`");
   }
@@ -186,7 +246,9 @@ const behaviorHints = computed<string[]>(() => {
     hints.push("materialsPreset=brand-complete；提供 `brand_pump` 自定义 svg 物料");
     hints.push("演示步骤：切到 replace，拖入 `Brand Pump`，再把 preset 改成 brand-missing");
   } else {
-    hints.push("materialsPreset=brand-missing；runtime materials 为空，用于复现 missing material warning");
+    hints.push(
+      "materialsPreset=brand-missing；runtime materials 为空，用于复现 missing material warning",
+    );
     hints.push("若画布已有 `brand_pump` 节点，此时应出现 Canvas 告警占位与右侧 warning");
   }
 
@@ -360,6 +422,14 @@ const behaviorHints = computed<string[]>(() => {
           >
             Add demo node
           </button>
+          <button
+            v-if="!multiInstance"
+            type="button"
+            :class="playgroundActionButtonClass"
+            @click="addDemoDatasetToMainStore"
+          >
+            Add HTTP dataset
+          </button>
           <template v-else>
             <button
               type="button"
@@ -380,9 +450,7 @@ const behaviorHints = computed<string[]>(() => {
             <template v-if="multiInstance">
               当前 demo 控制目标：`{{ leftStoreId }}` / `{{ rightStoreId }}`
             </template>
-            <template v-else>
-              当前 demo 控制目标：`{{ mainStoreId }}`
-            </template>
+            <template v-else> 当前 demo 控制目标：`{{ mainStoreId }}` </template>
           </div>
         </div>
 
@@ -424,8 +492,8 @@ const behaviorHints = computed<string[]>(() => {
               运行态值演示：先用 playground demo 按钮创建节点，再切 `display` 看实时值。
             </div>
             <div class="mt-1">
-              replace 演示：先 `replace + brand-complete` 拖入 `Brand Pump`，再切
-              `brand-missing` 看告警占位。
+              replace 演示：先 `replace + brand-complete` 拖入 `Brand Pump`，再切 `brand-missing`
+              看告警占位。
             </div>
             <div v-if="multiInstance" class="mt-1">
               多实例时，`Add demo node A / B` 只会影响对应实例的 store。

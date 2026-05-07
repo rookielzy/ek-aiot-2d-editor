@@ -4,6 +4,9 @@ import type {
   DataBindingItem,
   EditorDocument,
   NodeInstance,
+  RuntimeHttpDataset,
+  RuntimeHttpDatasetEntry,
+  RuntimeHttpDatasetMapping,
   RuntimeVisualRule,
 } from "../types/schema";
 import { isTextNodeType } from "../utils/nodeTypes";
@@ -25,6 +28,7 @@ const MAX_STROKE_WIDTH = 16;
 export interface HeadlessDocumentReadableState {
   canvas: CanvasConfig;
   nodes: NodeInstance[];
+  runtimeDatasets: RuntimeHttpDataset[];
 }
 
 export interface HeadlessDocumentWritableState extends HeadlessDocumentReadableState {
@@ -137,6 +141,102 @@ function cloneDeviceInfo(
   if (typeof deviceInfo.deviceName === "string") next.deviceName = deviceInfo.deviceName;
 
   return next;
+}
+
+function cloneRuntimeHttpDatasetEntry(entry: RuntimeHttpDatasetEntry): RuntimeHttpDatasetEntry {
+  return {
+    id: entry.id,
+    key: entry.key,
+    value: entry.value,
+    enabled: entry.enabled,
+  };
+}
+
+function cloneRuntimeHttpDatasetMapping(
+  mapping: RuntimeHttpDatasetMapping,
+): RuntimeHttpDatasetMapping {
+  if (mapping.mode === "object") {
+    return {
+      mode: "object",
+      objectPath: mapping.objectPath,
+    };
+  }
+
+  if (mapping.mode === "array") {
+    return {
+      mode: "array",
+      arrayPath: mapping.arrayPath,
+      keyField: mapping.keyField,
+      valueField: mapping.valueField,
+    };
+  }
+
+  return { mode: "v1" };
+}
+
+export function cloneRuntimeHttpDataset(dataset: RuntimeHttpDataset): RuntimeHttpDataset {
+  return {
+    id: dataset.id,
+    name: dataset.name,
+    enabled: dataset.enabled,
+    request: {
+      method: dataset.request.method,
+      url: dataset.request.url,
+      query: dataset.request.query.map((entry) => cloneRuntimeHttpDatasetEntry(entry)),
+      headers: dataset.request.headers.map((entry) => cloneRuntimeHttpDatasetEntry(entry)),
+      bodyJson: dataset.request.bodyJson,
+      includeRequiredKeys: dataset.request.includeRequiredKeys,
+      requiredKeysParamName: dataset.request.requiredKeysParamName,
+      intervalMs: dataset.request.intervalMs,
+      timeoutMs: dataset.request.timeoutMs,
+    },
+    mapping: cloneRuntimeHttpDatasetMapping(dataset.mapping),
+  };
+}
+
+function normalizeRuntimeHttpDatasetEntry(entry: RuntimeHttpDatasetEntry): RuntimeHttpDatasetEntry {
+  return {
+    id: entry.id,
+    key: entry.key.trim(),
+    value: entry.value,
+    enabled: entry.enabled,
+  };
+}
+
+export function normalizeRuntimeHttpDataset(dataset: RuntimeHttpDataset): RuntimeHttpDataset {
+  const url = dataset.request.url.trim();
+  const requiredKeysParamName = dataset.request.requiredKeysParamName.trim();
+  return {
+    id: dataset.id,
+    name: dataset.name.trim(),
+    enabled: dataset.enabled,
+    request: {
+      method: dataset.request.method,
+      url,
+      query: dataset.request.query.map((entry) => normalizeRuntimeHttpDatasetEntry(entry)),
+      headers: dataset.request.headers.map((entry) => normalizeRuntimeHttpDatasetEntry(entry)),
+      bodyJson: dataset.request.bodyJson,
+      includeRequiredKeys: dataset.request.includeRequiredKeys,
+      requiredKeysParamName,
+      intervalMs: dataset.request.intervalMs,
+      timeoutMs: dataset.request.timeoutMs,
+    },
+    mapping: cloneRuntimeHttpDatasetMapping(dataset.mapping),
+  };
+}
+
+export function cloneRuntimeHttpDatasets(
+  datasets: readonly RuntimeHttpDataset[] | undefined,
+): RuntimeHttpDataset[] {
+  if (!Array.isArray(datasets)) return [];
+  return datasets.map((dataset) => cloneRuntimeHttpDataset(dataset));
+}
+
+export function normalizeRuntimeHttpDatasets(
+  datasets: readonly RuntimeHttpDataset[] | undefined,
+): RuntimeHttpDataset[] {
+  if (!Array.isArray(datasets)) return [];
+  return datasets.map((dataset) => normalizeRuntimeHttpDataset(dataset));
 }
 
 function cloneRuntimeVisualRule(rule: RuntimeVisualRule): RuntimeVisualRule {
@@ -355,7 +455,9 @@ export function cloneNodeInstance(node: NodeInstance): NodeInstance {
             arrowEnd: geometry.arrowEnd,
             flowEnabled: geometry.flowEnabled,
             flowBindingKey: geometry.flowBindingKey,
-            flowActiveValues: geometry.flowActiveValues ? [...geometry.flowActiveValues] : undefined,
+            flowActiveValues: geometry.flowActiveValues
+              ? [...geometry.flowActiveValues]
+              : undefined,
             flowReverseValues: geometry.flowReverseValues
               ? [...geometry.flowReverseValues]
               : undefined,
@@ -643,11 +745,14 @@ function normalizeNodeForDocument(node: NodeInstance): NodeInstance {
 }
 
 export function exportHeadlessDocument(state: HeadlessDocumentReadableState): EditorDocument {
-  return {
+  const runtimeDatasets = cloneRuntimeHttpDatasets(state.runtimeDatasets);
+  const document: EditorDocument = {
     schemaVersion: EditorSchemaVersion,
     canvas: cloneCanvasConfig(state.canvas),
     nodes: state.nodes.map((node) => cloneNodeInstance(node)),
   };
+  if (runtimeDatasets.length > 0) document.runtimeDatasets = runtimeDatasets;
+  return document;
 }
 
 export function applyHeadlessDocument(
@@ -656,5 +761,6 @@ export function applyHeadlessDocument(
 ): void {
   state.canvas = cloneCanvasConfig(doc.canvas);
   state.nodes = doc.nodes.map((node) => normalizeNodeForDocument(node));
+  state.runtimeDatasets = normalizeRuntimeHttpDatasets(doc.runtimeDatasets);
   state.selectedNodeIds = [];
 }

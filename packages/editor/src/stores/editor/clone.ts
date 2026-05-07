@@ -4,6 +4,9 @@ import type {
   CanvasConfig,
   DataBindingItem,
   NodeInstance,
+  RuntimeHttpDataset,
+  RuntimeHttpDatasetEntry,
+  RuntimeHttpDatasetMapping,
   RuntimeVisualRule,
 } from "../../types/schema";
 
@@ -62,6 +65,61 @@ function cloneDeviceInfo(
   if (typeof raw.deviceId === "string") next.deviceId = raw.deviceId;
   if (typeof raw.deviceName === "string") next.deviceName = raw.deviceName;
   return next;
+}
+
+function cloneRuntimeHttpDatasetEntry(entry: RuntimeHttpDatasetEntry): RuntimeHttpDatasetEntry {
+  const raw = toRaw(entry);
+  return {
+    id: raw.id,
+    key: raw.key,
+    value: raw.value,
+    enabled: raw.enabled,
+  };
+}
+
+function cloneRuntimeHttpDatasetMapping(
+  mapping: RuntimeHttpDatasetMapping,
+): RuntimeHttpDatasetMapping {
+  const raw = toRaw(mapping);
+  if (raw.mode === "object") return { mode: "object", objectPath: raw.objectPath };
+  if (raw.mode === "array") {
+    return {
+      mode: "array",
+      arrayPath: raw.arrayPath,
+      keyField: raw.keyField,
+      valueField: raw.valueField,
+    };
+  }
+  return { mode: "v1" };
+}
+
+export function cloneRuntimeHttpDataset(dataset: RuntimeHttpDataset): RuntimeHttpDataset {
+  const raw = toRaw(dataset);
+  const request = toRaw(raw.request);
+  return {
+    id: raw.id,
+    name: raw.name,
+    enabled: raw.enabled,
+    request: {
+      method: request.method,
+      url: request.url,
+      query: toRaw(request.query).map((entry) => cloneRuntimeHttpDatasetEntry(entry)),
+      headers: toRaw(request.headers).map((entry) => cloneRuntimeHttpDatasetEntry(entry)),
+      bodyJson: request.bodyJson,
+      includeRequiredKeys: request.includeRequiredKeys,
+      requiredKeysParamName: request.requiredKeysParamName,
+      intervalMs: request.intervalMs,
+      timeoutMs: request.timeoutMs,
+    },
+    mapping: cloneRuntimeHttpDatasetMapping(raw.mapping),
+  };
+}
+
+export function cloneRuntimeHttpDatasets(
+  datasets: readonly RuntimeHttpDataset[] | undefined,
+): RuntimeHttpDataset[] {
+  if (!Array.isArray(datasets)) return [];
+  return toRaw(datasets).map((dataset) => cloneRuntimeHttpDataset(dataset));
 }
 
 function cloneRuntimeVisualRule(rule: RuntimeVisualRule): RuntimeVisualRule {
