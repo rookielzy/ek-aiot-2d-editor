@@ -18,7 +18,7 @@ import {
   type EditorModeType,
   type EditorThemeModeType,
 } from "@ek-aiot/2d-editor";
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
 type LayoutControlValue = "auto" | EditorLayoutType;
 type MaterialsPreset = "builtin-only" | "brand-complete" | "brand-missing";
@@ -30,6 +30,7 @@ const hotkeys = ref(true);
 const layoutSelect = ref<LayoutControlValue>("auto");
 const bindingValuesEnabled = ref(true);
 const multiInstance = ref(false);
+const controlsDrawerOpen = ref(false);
 const materialStrategy = ref<MaterialMergeStrategyType>(MaterialMergeStrategy.APPEND);
 const materialsPreset = ref<MaterialsPreset>("builtin-only");
 const tempInInput = ref("12.3");
@@ -40,9 +41,31 @@ const leftStoreId = "playground-a";
 const rightStoreId = "playground-b";
 const playgroundActionButtonClass =
   "min-h-11 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 transition hover:border-slate-400 hover:bg-slate-50";
+const playgroundInputClass =
+  "min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
 const mainEditorStore = createEditorStore(mainStoreId)();
 const leftEditorStore = createEditorStore(leftStoreId)();
 const rightEditorStore = createEditorStore(rightStoreId)();
+
+function openControlsDrawer(): void {
+  controlsDrawerOpen.value = true;
+}
+
+function closeControlsDrawer(): void {
+  controlsDrawerOpen.value = false;
+}
+
+function handleGlobalKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape") closeControlsDrawer();
+}
+
+onMounted(() => {
+  window.addEventListener("keydown", handleGlobalKeydown);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", handleGlobalKeydown);
+});
 
 function createSvgDataUri(svg: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
@@ -225,7 +248,7 @@ const behaviorHints = computed<string[]>(() => {
 
   if (bindingValuesEnabled.value) {
     hints.push(
-      "bindingValues=true；通过上方 demo 按钮创建首个节点后，display 下会吃 `DEMO_1:*` 实时值",
+      "bindingValues=true；通过抽屉里的 demo 按钮创建首个节点后，display 下会吃 `DEMO_1:*` 实时值",
     );
   } else {
     hints.push("bindingValues=false；display 下仍回退 `--`");
@@ -263,271 +286,308 @@ const behaviorHints = computed<string[]>(() => {
 </script>
 
 <template>
-  <div class="flex h-screen w-screen flex-col bg-slate-100">
-    <section class="border-b border-slate-200 bg-white px-3 py-3 sm:px-4">
-      <div class="flex flex-col gap-3">
-        <div class="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            <label class="block text-xs font-medium text-slate-700">
-              <div class="mb-1">mode</div>
-              <select
-                v-model="mode"
-                class="min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-              >
-                <option :value="EditorMode.EDIT">edit</option>
-                <option :value="EditorMode.PREVIEW">preview</option>
-                <option :value="EditorMode.DISPLAY">display</option>
-              </select>
-            </label>
+  <div class="relative flex h-screen w-screen flex-col bg-slate-100">
+    <button
+      v-if="!controlsDrawerOpen"
+      type="button"
+      class="fixed bottom-4 right-4 z-30 min-h-11 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-900 shadow-lg transition hover:border-slate-400 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+      aria-controls="playground-controls-drawer"
+      :aria-expanded="controlsDrawerOpen"
+      @click="openControlsDrawer"
+    >
+      Playground 控制
+    </button>
 
-            <label class="block text-xs font-medium text-slate-700">
-              <div class="mb-1">layout</div>
-              <select
-                v-model="layoutSelect"
-                class="min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-              >
-                <option value="auto">auto</option>
-                <option :value="EditorLayout.FULL">full</option>
-                <option :value="EditorLayout.CANVAS_ONLY">canvas-only</option>
-              </select>
-            </label>
+    <Transition
+      enter-active-class="transition-opacity duration-200"
+      enter-from-class="opacity-0"
+      enter-to-class="opacity-100"
+      leave-active-class="transition-opacity duration-150"
+      leave-from-class="opacity-100"
+      leave-to-class="opacity-0"
+    >
+      <div
+        v-if="controlsDrawerOpen"
+        class="fixed inset-0 z-40 bg-slate-950/35"
+        aria-hidden="true"
+        @click="closeControlsDrawer"
+      />
+    </Transition>
 
-            <label class="block text-xs font-medium text-slate-700">
-              <div class="mb-1">materialMergeStrategy</div>
-              <select
-                v-model="materialStrategy"
-                class="min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-              >
-                <option :value="MaterialMergeStrategy.APPEND">append</option>
-                <option :value="MaterialMergeStrategy.REPLACE">replace</option>
-              </select>
-            </label>
-
-            <label class="block text-xs font-medium text-slate-700">
-              <div class="mb-1">theme</div>
-              <select
-                v-model="theme"
-                class="min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-              >
-                <option :value="EditorThemeMode.SYSTEM">system</option>
-                <option :value="EditorThemeMode.LIGHT">light</option>
-                <option :value="EditorThemeMode.DARK">dark</option>
-              </select>
-            </label>
-
-            <label class="block text-xs font-medium text-slate-700">
-              <div class="mb-1">locale</div>
-              <select
-                v-model="locale"
-                class="min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-              >
-                <option :value="EditorLocale.ZH_CN">zh-CN</option>
-                <option :value="EditorLocale.EN_US">en-US</option>
-              </select>
-            </label>
-
-            <label class="block text-xs font-medium text-slate-700">
-              <div class="mb-1">materialsPreset</div>
-              <select
-                v-model="materialsPreset"
-                class="min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-              >
-                <option value="builtin-only">builtin-only</option>
-                <option value="brand-complete">brand-complete</option>
-                <option value="brand-missing">brand-missing</option>
-              </select>
-            </label>
-
-            <label
-              class="flex min-h-11 items-center gap-3 rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700"
-            >
-              <input v-model="hotkeys" class="h-4 w-4" type="checkbox" />
-              <span>hotkeys</span>
-            </label>
-
-            <label
-              class="flex min-h-11 items-center gap-3 rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700"
-            >
-              <input v-model="bindingValuesEnabled" class="h-4 w-4" type="checkbox" />
-              <span>bindingValues</span>
-            </label>
-
-            <label
-              class="flex min-h-11 items-center gap-3 rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700"
-            >
-              <input v-model="multiInstance" class="h-4 w-4" type="checkbox" />
-              <span>multi-instance</span>
-            </label>
+    <Transition
+      enter-active-class="transition duration-200 ease-out"
+      enter-from-class="translate-x-full"
+      enter-to-class="translate-x-0"
+      leave-active-class="transition duration-150 ease-in"
+      leave-from-class="translate-x-0"
+      leave-to-class="translate-x-full"
+    >
+      <aside
+        v-if="controlsDrawerOpen"
+        id="playground-controls-drawer"
+        class="fixed inset-y-0 right-0 z-50 flex w-full max-w-[calc(100vw-1rem)] flex-col border-l border-slate-200 bg-white shadow-2xl sm:max-w-[44rem]"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="playground-controls-title"
+      >
+        <header
+          class="flex items-start justify-between gap-4 border-b border-slate-200 px-4 py-4 sm:px-5"
+        >
+          <div>
+            <h2 id="playground-controls-title" class="text-sm font-semibold text-slate-950">
+              Playground 控制
+            </h2>
+            <p class="mt-1 text-xs text-slate-500">EditorShell props、演示数据与行为说明</p>
           </div>
-
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-            <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
-              <span class="font-medium text-slate-800">resolvedLayout：</span>
-              <span>{{ resolvedLayoutPreview }}</span>
-            </div>
-            <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
-              <span class="font-medium text-slate-800">layout prop：</span>
-              <span>{{ layout ?? "null(auto)" }}</span>
-            </div>
-            <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
-              <span class="font-medium text-slate-800">theme：</span>
-              <span>{{ theme }}</span>
-            </div>
-            <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
-              <span class="font-medium text-slate-800">locale：</span>
-              <span>{{ locale }}</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 gap-2 text-xs text-slate-600 lg:grid-cols-2">
-          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
-            `auto` = 不传 `layout`
-          </div>
-          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
-            `display + auto` 预期 = `canvas-only`
-          </div>
-          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
-            `canvas-only` 当前口径 = toolbar + canvas
-          </div>
-          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
-            `hotkeys` 仅 `edit` 生效
-          </div>
-          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
-            `theme` 仅影响 editor chrome / canvas 辅助 UI；不自动改图纸颜色
-          </div>
-          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
-            `locale` 会影响 toolbar / sidebar / builtin materials / 默认命名
-          </div>
-          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
-            `system` 主题由浏览器 `prefers-color-scheme` 决定
-          </div>
-          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
-            通过 playground 的 demo 按钮创建首个节点后，首个 key = `DEMO_1:temp_in/out`
-          </div>
-          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
-            输入支持：数字 / true / false / null / 任意文本
-          </div>
-          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
-            `multi-instance=true` 时渲染 `playground-a / playground-b`
-          </div>
-          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
-            `replace + brand-complete`：先拖入 `Brand Pump`
-          </div>
-          <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
-            `replace + brand-missing`：已有 `brand_pump` 节点应显示 missing material warning
-          </div>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
           <button
-            v-if="!multiInstance"
             type="button"
-            :class="playgroundActionButtonClass"
-            @click="addDemoNodeToMainStore"
+            class="min-h-10 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 transition hover:border-slate-400 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+            @click="closeControlsDrawer"
           >
-            Add demo node
+            关闭
           </button>
-          <button
-            v-if="!multiInstance"
-            type="button"
-            :class="playgroundActionButtonClass"
-            @click="addDemoDatasetToMainStore"
-          >
-            Add HTTP dataset
-          </button>
-          <template v-else>
-            <button
-              type="button"
-              :class="playgroundActionButtonClass"
-              @click="addDemoNodeToLeftStore"
-            >
-              Add demo node A
-            </button>
-            <button
-              type="button"
-              :class="playgroundActionButtonClass"
-              @click="addDemoNodeToRightStore"
-            >
-              Add demo node B
-            </button>
-          </template>
-          <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
-            <template v-if="multiInstance">
-              当前 demo 控制目标：`{{ leftStoreId }}` / `{{ rightStoreId }}`
-            </template>
-            <template v-else> 当前 demo 控制目标：`{{ mainStoreId }}` </template>
+        </header>
+
+        <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+          <div class="flex flex-col gap-5">
+            <div class="grid grid-cols-1 gap-4 border-b border-slate-200 pb-5">
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label class="block text-xs font-medium text-slate-700">
+                  <div class="mb-1">mode</div>
+                  <select v-model="mode" :class="playgroundInputClass">
+                    <option :value="EditorMode.EDIT">edit</option>
+                    <option :value="EditorMode.PREVIEW">preview</option>
+                    <option :value="EditorMode.DISPLAY">display</option>
+                  </select>
+                </label>
+
+                <label class="block text-xs font-medium text-slate-700">
+                  <div class="mb-1">layout</div>
+                  <select v-model="layoutSelect" :class="playgroundInputClass">
+                    <option value="auto">auto</option>
+                    <option :value="EditorLayout.FULL">full</option>
+                    <option :value="EditorLayout.CANVAS_ONLY">canvas-only</option>
+                  </select>
+                </label>
+
+                <label class="block text-xs font-medium text-slate-700">
+                  <div class="mb-1">materialMergeStrategy</div>
+                  <select v-model="materialStrategy" :class="playgroundInputClass">
+                    <option :value="MaterialMergeStrategy.APPEND">append</option>
+                    <option :value="MaterialMergeStrategy.REPLACE">replace</option>
+                  </select>
+                </label>
+
+                <label class="block text-xs font-medium text-slate-700">
+                  <div class="mb-1">theme</div>
+                  <select v-model="theme" :class="playgroundInputClass">
+                    <option :value="EditorThemeMode.SYSTEM">system</option>
+                    <option :value="EditorThemeMode.LIGHT">light</option>
+                    <option :value="EditorThemeMode.DARK">dark</option>
+                  </select>
+                </label>
+
+                <label class="block text-xs font-medium text-slate-700">
+                  <div class="mb-1">locale</div>
+                  <select v-model="locale" :class="playgroundInputClass">
+                    <option :value="EditorLocale.ZH_CN">zh-CN</option>
+                    <option :value="EditorLocale.EN_US">en-US</option>
+                  </select>
+                </label>
+
+                <label class="block text-xs font-medium text-slate-700">
+                  <div class="mb-1">materialsPreset</div>
+                  <select v-model="materialsPreset" :class="playgroundInputClass">
+                    <option value="builtin-only">builtin-only</option>
+                    <option value="brand-complete">brand-complete</option>
+                    <option value="brand-missing">brand-missing</option>
+                  </select>
+                </label>
+
+                <label
+                  class="flex min-h-11 items-center gap-3 rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700"
+                >
+                  <input v-model="hotkeys" class="h-4 w-4" type="checkbox" />
+                  <span>hotkeys</span>
+                </label>
+
+                <label
+                  class="flex min-h-11 items-center gap-3 rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700"
+                >
+                  <input v-model="bindingValuesEnabled" class="h-4 w-4" type="checkbox" />
+                  <span>bindingValues</span>
+                </label>
+
+                <label
+                  class="flex min-h-11 items-center gap-3 rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700"
+                >
+                  <input v-model="multiInstance" class="h-4 w-4" type="checkbox" />
+                  <span>multi-instance</span>
+                </label>
+              </div>
+
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                  <span class="font-medium text-slate-800">resolvedLayout：</span>
+                  <span>{{ resolvedLayoutPreview }}</span>
+                </div>
+                <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                  <span class="font-medium text-slate-800">layout prop：</span>
+                  <span>{{ layout ?? "null(auto)" }}</span>
+                </div>
+                <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                  <span class="font-medium text-slate-800">theme：</span>
+                  <span>{{ theme }}</span>
+                </div>
+                <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                  <span class="font-medium text-slate-800">locale：</span>
+                  <span>{{ locale }}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 gap-2 text-xs text-slate-600 lg:grid-cols-2">
+              <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+                `auto` = 不传 `layout`
+              </div>
+              <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+                `display + auto` 预期 = `canvas-only`
+              </div>
+              <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+                `canvas-only` 当前口径 = toolbar + canvas
+              </div>
+              <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+                `hotkeys` 仅 `edit` 生效
+              </div>
+              <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+                `theme` 仅影响 editor chrome / canvas 辅助 UI；不自动改图纸颜色
+              </div>
+              <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+                `locale` 会影响 toolbar / sidebar / builtin materials / 默认命名
+              </div>
+              <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+                `system` 主题由浏览器 `prefers-color-scheme` 决定
+              </div>
+              <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+                通过 playground 的 demo 按钮创建首个节点后，首个 key = `DEMO_1:temp_in/out`
+              </div>
+              <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+                输入支持：数字 / true / false / null / 任意文本
+              </div>
+              <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+                `multi-instance=true` 时渲染 `playground-a / playground-b`
+              </div>
+              <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+                `replace + brand-complete`：先拖入 `Brand Pump`
+              </div>
+              <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+                `replace + brand-missing`：已有 `brand_pump` 节点应显示 missing material warning
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                v-if="!multiInstance"
+                type="button"
+                :class="playgroundActionButtonClass"
+                @click="addDemoNodeToMainStore"
+              >
+                Add demo node
+              </button>
+              <button
+                v-if="!multiInstance"
+                type="button"
+                :class="playgroundActionButtonClass"
+                @click="addDemoDatasetToMainStore"
+              >
+                Add HTTP dataset
+              </button>
+              <template v-else>
+                <button
+                  type="button"
+                  :class="playgroundActionButtonClass"
+                  @click="addDemoNodeToLeftStore"
+                >
+                  Add demo node A
+                </button>
+                <button
+                  type="button"
+                  :class="playgroundActionButtonClass"
+                  @click="addDemoNodeToRightStore"
+                >
+                  Add demo node B
+                </button>
+              </template>
+              <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                <template v-if="multiInstance">
+                  当前 demo 控制目标：`{{ leftStoreId }}` / `{{ rightStoreId }}`
+                </template>
+                <template v-else> 当前 demo 控制目标：`{{ mainStoreId }}` </template>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label class="block text-xs font-medium text-slate-700">
+                <div class="mb-1">DEMO_1:temp_in</div>
+                <input v-model="tempInInput" :class="playgroundInputClass" type="text" />
+              </label>
+
+              <label class="block text-xs font-medium text-slate-700">
+                <div class="mb-1">DEMO_1:temp_out</div>
+                <input v-model="tempOutInput" :class="playgroundInputClass" type="text" />
+              </label>
+
+              <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                <div class="font-medium text-slate-800">bindingValues</div>
+                <div class="mt-1 break-all">
+                  {{ bindingValuesEnabled ? JSON.stringify(bindingValues) : "{}" }}
+                </div>
+              </div>
+
+              <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                <div class="font-medium text-slate-800">演示提示</div>
+                <div class="mt-1">
+                  主题演示：切 `light / dark / system`，观察 editor chrome 与 canvas 辅助 UI。
+                </div>
+                <div class="mt-1">
+                  语言演示：切 `zh-CN / en-US`，观察 toolbar、sidebar 与 builtin materials 名称。
+                </div>
+                <div class="mt-1">
+                  运行态值演示：先用 playground demo 按钮创建节点，再切 `display` 看实时值。
+                </div>
+                <div class="mt-1">
+                  replace 演示：先 `replace + brand-complete` 拖入 `Brand Pump`，再切
+                  `brand-missing` 看告警占位。
+                </div>
+                <div v-if="multiInstance" class="mt-1">
+                  多实例时，`Add demo node A / B` 只会影响对应实例的 store。
+                </div>
+              </div>
+
+              <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                <div class="font-medium text-slate-800">runtime materials</div>
+                <div class="mt-1">strategy: {{ materialStrategy }}</div>
+                <div class="mt-1">preset: {{ materialsPreset }}</div>
+                <div class="mt-1 break-all">
+                  count: {{ runtimeMaterials.length }} / types:
+                  {{ runtimeMaterials.map((item) => item.type).join(", ") || "(empty)" }}
+                </div>
+              </div>
+            </div>
+
+            <ul class="grid grid-cols-1 gap-2 text-xs text-slate-600 xl:grid-cols-2">
+              <li
+                v-for="hint in behaviorHints"
+                :key="hint"
+                class="rounded-md border border-slate-200 bg-slate-50 px-3 py-2"
+              >
+                {{ hint }}
+              </li>
+            </ul>
           </div>
         </div>
-
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <label class="block text-xs font-medium text-slate-700">
-            <div class="mb-1">DEMO_1:temp_in</div>
-            <input
-              v-model="tempInInput"
-              class="min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-              type="text"
-            />
-          </label>
-
-          <label class="block text-xs font-medium text-slate-700">
-            <div class="mb-1">DEMO_1:temp_out</div>
-            <input
-              v-model="tempOutInput"
-              class="min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-              type="text"
-            />
-          </label>
-
-          <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
-            <div class="font-medium text-slate-800">bindingValues</div>
-            <div class="mt-1 break-all">
-              {{ bindingValuesEnabled ? JSON.stringify(bindingValues) : "{}" }}
-            </div>
-          </div>
-
-          <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
-            <div class="font-medium text-slate-800">演示提示</div>
-            <div class="mt-1">
-              主题演示：切 `light / dark / system`，观察 editor chrome 与 canvas 辅助 UI。
-            </div>
-            <div class="mt-1">
-              语言演示：切 `zh-CN / en-US`，观察 toolbar、sidebar 与 builtin materials 名称。
-            </div>
-            <div class="mt-1">
-              运行态值演示：先用 playground demo 按钮创建节点，再切 `display` 看实时值。
-            </div>
-            <div class="mt-1">
-              replace 演示：先 `replace + brand-complete` 拖入 `Brand Pump`，再切 `brand-missing`
-              看告警占位。
-            </div>
-            <div v-if="multiInstance" class="mt-1">
-              多实例时，`Add demo node A / B` 只会影响对应实例的 store。
-            </div>
-          </div>
-
-          <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
-            <div class="font-medium text-slate-800">runtime materials</div>
-            <div class="mt-1">strategy: {{ materialStrategy }}</div>
-            <div class="mt-1">preset: {{ materialsPreset }}</div>
-            <div class="mt-1 break-all">
-              count: {{ runtimeMaterials.length }} / types:
-              {{ runtimeMaterials.map((item) => item.type).join(", ") || "(empty)" }}
-            </div>
-          </div>
-        </div>
-
-        <ul class="grid grid-cols-1 gap-2 text-xs text-slate-600 xl:grid-cols-2">
-          <li
-            v-for="hint in behaviorHints"
-            :key="hint"
-            class="rounded-md border border-slate-200 bg-slate-50 px-3 py-2"
-          >
-            {{ hint }}
-          </li>
-        </ul>
-      </div>
-    </section>
+      </aside>
+    </Transition>
 
     <main class="min-h-0 flex-1 p-3 sm:p-4">
       <div

@@ -42,21 +42,112 @@ select {
 }
 
 .react-playground {
+  position: relative;
   display: grid;
   width: 100%;
   height: 100%;
   min-width: 0;
   min-height: 0;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   background: #e8edf3;
+}
+
+.react-playground__drawer-button {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 30;
+  min-height: 2.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.375rem;
+  background: #ffffff;
+  box-shadow:
+    0 10px 15px -3px rgb(15 23 42 / 0.12),
+    0 4px 6px -4px rgb(15 23 42 / 0.12);
+  color: #111827;
+  cursor: pointer;
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 800;
+}
+
+.react-playground__drawer-button:hover,
+.react-playground__drawer-close:hover {
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+
+.react-playground__drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  border: 0;
+  background: rgb(2 6 23 / 0.35);
+  cursor: default;
+  padding: 0;
+  animation: react-playground-backdrop-in 160ms ease-out;
+}
+
+.react-playground__drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  width: 100%;
+  max-width: calc(100vw - 1rem);
+  min-width: 0;
+  flex-direction: column;
+  border-left: 1px solid #cbd5e1;
+  background: #ffffff;
+  box-shadow: -24px 0 48px rgb(15 23 42 / 0.2);
+  animation: react-playground-drawer-in 180ms ease-out;
+}
+
+.react-playground__drawer-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid #d1d8e2;
+  padding: 1rem;
+}
+
+.react-playground__drawer-header h2 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 0.9375rem;
+  font-weight: 800;
+}
+
+.react-playground__drawer-header p {
+  margin: 0.25rem 0 0;
+  color: #64748b;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.react-playground__drawer-close {
+  min-height: 2.5rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.375rem;
+  background: #ffffff;
+  color: #111827;
+  cursor: pointer;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 800;
 }
 
 .react-playground__controls {
   display: grid;
+  overflow-y: auto;
   min-width: 0;
+  min-height: 0;
   gap: 0.75rem;
-  border-bottom: 1px solid #c4ccd7;
-  background: #f8fafc;
+  flex: 1;
+  background: #ffffff;
   padding: 0.75rem;
 }
 
@@ -112,6 +203,8 @@ select {
 
 .react-playground__field select:focus,
 .react-playground__field input:focus,
+.react-playground__drawer-button:focus-visible,
+.react-playground__drawer-close:focus-visible,
 .react-playground__button:focus-visible {
   outline: 2px solid #0f766e;
   outline-offset: 2px;
@@ -172,6 +265,10 @@ select {
 }
 
 @media (min-width: 640px) {
+  .react-playground__drawer {
+    max-width: 44rem;
+  }
+
   .react-playground__control-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -188,15 +285,15 @@ select {
   }
 
   .react-playground__control-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .react-playground__runtime-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .react-playground__status-row {
-    grid-template-columns: minmax(9rem, 0.75fr) minmax(14rem, 1fr) minmax(0, 2fr) auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: center;
   }
 
@@ -206,5 +303,25 @@ select {
 
   .react-playground__editor {
     padding: 1rem;
+  }
+}
+
+@keyframes react-playground-drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes react-playground-backdrop-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
   }
 }

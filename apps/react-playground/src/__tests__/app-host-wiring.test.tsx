@@ -97,6 +97,10 @@ async function clickControl(container: HTMLElement, testId: string): Promise<voi
   });
 }
 
+async function openControlsDrawer(container: HTMLElement): Promise<void> {
+  await clickControl(container, "open-controls-drawer");
+}
+
 beforeEach(() => {
   capturedShellProps.length = 0;
 });
@@ -105,6 +109,9 @@ describe("react playground App host wiring", () => {
   it("mounts one ReactEditorShell with sample data and default edit/full controls", async () => {
     const { container, root } = await renderApp();
     const props = lastShellProps();
+
+    expect(getByTestId(container, "open-controls-drawer").textContent).toContain("Playground 控制");
+    await openControlsDrawer(container);
 
     expect(container.querySelectorAll('[data-testid="mock-react-shell"]')).toHaveLength(1);
     expect(props.initialDocument?.nodes.length).toBe(createSampleDocument().nodes.length);
@@ -124,6 +131,7 @@ describe("react playground App host wiring", () => {
 
   it("passes display mode to the shell and updates the resolved layout indicator", async () => {
     const { container, root } = await renderApp();
+    await openControlsDrawer(container);
 
     await changeControl(container, "mode-control", EditorMode.DISPLAY);
 
@@ -138,6 +146,7 @@ describe("react playground App host wiring", () => {
 
   it("toggles bindingValues between populated values and an empty object", async () => {
     const { container, root } = await renderApp();
+    await openControlsDrawer(container);
 
     await clickControl(container, "binding-toggle");
 
@@ -152,6 +161,7 @@ describe("react playground App host wiring", () => {
 
   it("passes selected host materials and merge strategy to the shell", async () => {
     const { container, root } = await renderApp();
+    await openControlsDrawer(container);
 
     await changeControl(container, "material-preset", "host-sensors");
     await changeControl(container, "material-strategy", "replace");
@@ -165,6 +175,7 @@ describe("react playground App host wiring", () => {
   it("disables hotkeys without unmounting the shell", async () => {
     const { container, root } = await renderApp();
     const initialRenderCount = capturedShellProps.length;
+    await openControlsDrawer(container);
 
     await clickControl(container, "hotkeys-toggle");
 
@@ -177,6 +188,7 @@ describe("react playground App host wiring", () => {
 
   it("resets document status to the known sample scenario without a page reload", async () => {
     const { container, root } = await renderApp();
+    await openControlsDrawer(container);
     const changedDoc = createSampleDocument();
     changedDoc.nodes.push({
       ...changedDoc.nodes[0]!,

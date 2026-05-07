@@ -12,7 +12,7 @@ import {
   type EditorLayoutType,
   type EditorModeType,
 } from "@ek-aiot/2d-editor-core";
-import { useCallback, useMemo, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
 
 import {
   DEMO_MATERIAL_PRESETS,
@@ -80,6 +80,7 @@ export function App() {
   const [documentStatus, setDocumentStatus] = useState<DocumentStatus>(() =>
     createInitialDocumentStatus(),
   );
+  const [controlsDrawerOpen, setControlsDrawerOpen] = useState(false);
 
   const initialDocument = useMemo(() => createSampleDocument(), [sampleVersion]);
   const runtimeMaterials = useMemo(() => createDemoMaterials(materialPreset), [materialPreset]);
@@ -109,6 +110,21 @@ export function App() {
     [],
   );
 
+  const closeControlsDrawer = useCallback(() => {
+    setControlsDrawerOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!controlsDrawerOpen) return;
+
+    function handleKeydown(event: KeyboardEvent): void {
+      if (event.key === "Escape") closeControlsDrawer();
+    }
+
+    window.addEventListener("keydown", handleKeydown);
+    return () => window.removeEventListener("keydown", handleKeydown);
+  }, [closeControlsDrawer, controlsDrawerOpen]);
+
   const resetSampleDocument = useCallback(() => {
     setSampleVersion((current) => current + 1);
     setDocumentStatus((current) => ({
@@ -120,123 +136,173 @@ export function App() {
 
   return (
     <main className="react-playground">
-      <section className="react-playground__controls" aria-label="React shell host controls">
-        <div className="react-playground__control-grid">
-          <label className="react-playground__field">
-            <span>mode</span>
-            <select
-              data-testid="mode-control"
-              value={mode}
-              onChange={(event) => setMode(event.currentTarget.value as EditorModeType)}
-            >
-              <option value={EditorMode.EDIT}>edit</option>
-              <option value={EditorMode.PREVIEW}>preview</option>
-              <option value={EditorMode.DISPLAY}>display</option>
-            </select>
-          </label>
+      {!controlsDrawerOpen ? (
+        <button
+          aria-controls="react-playground-controls-drawer"
+          aria-expanded={controlsDrawerOpen}
+          className="react-playground__drawer-button"
+          data-testid="open-controls-drawer"
+          type="button"
+          onClick={() => setControlsDrawerOpen(true)}
+        >
+          Playground 控制
+        </button>
+      ) : null}
 
-          <label className="react-playground__field">
-            <span>layout</span>
-            <select
-              data-testid="layout-control"
-              value={layoutControl}
-              onChange={(event) =>
-                setLayoutControl(event.currentTarget.value as LayoutControlValue)
-              }
-            >
-              <option value="auto">auto</option>
-              <option value={EditorLayout.FULL}>full</option>
-              <option value={EditorLayout.CANVAS_ONLY}>canvas-only</option>
-            </select>
-          </label>
+      {controlsDrawerOpen ? (
+        <button
+          aria-label="关闭 Playground 控制"
+          className="react-playground__drawer-backdrop"
+          data-testid="controls-drawer-backdrop"
+          type="button"
+          onClick={closeControlsDrawer}
+        />
+      ) : null}
 
-          <label className="react-playground__field">
-            <span>materialMergeStrategy</span>
-            <select
-              data-testid="material-strategy"
-              value={materialMergeStrategy}
-              onChange={(event) =>
-                setMaterialMergeStrategy(event.currentTarget.value as MaterialMergeStrategyType)
-              }
+      {controlsDrawerOpen ? (
+        <aside
+          aria-labelledby="react-playground-controls-title"
+          aria-modal="true"
+          className="react-playground__drawer"
+          id="react-playground-controls-drawer"
+          role="dialog"
+        >
+          <header className="react-playground__drawer-header">
+            <div>
+              <h2 id="react-playground-controls-title">Playground 控制</h2>
+              <p>ReactEditorShell props、运行态数据与示例状态</p>
+            </div>
+            <button
+              className="react-playground__drawer-close"
+              type="button"
+              onClick={closeControlsDrawer}
             >
-              <option value={MaterialMergeStrategy.APPEND}>append</option>
-              <option value={MaterialMergeStrategy.REPLACE}>replace</option>
-            </select>
-          </label>
+              关闭
+            </button>
+          </header>
 
-          <label className="react-playground__field">
-            <span>materials</span>
-            <select
-              data-testid="material-preset"
-              value={materialPreset}
-              onChange={(event) =>
-                setMaterialPreset(event.currentTarget.value as DemoMaterialPreset)
-              }
-            >
-              {DEMO_MATERIAL_PRESETS.map((preset) => (
-                <option key={preset} value={preset}>
-                  {preset}
-                </option>
+          <section className="react-playground__controls" aria-label="React shell host controls">
+            <div className="react-playground__control-grid">
+              <label className="react-playground__field">
+                <span>mode</span>
+                <select
+                  data-testid="mode-control"
+                  value={mode}
+                  onChange={(event) => setMode(event.currentTarget.value as EditorModeType)}
+                >
+                  <option value={EditorMode.EDIT}>edit</option>
+                  <option value={EditorMode.PREVIEW}>preview</option>
+                  <option value={EditorMode.DISPLAY}>display</option>
+                </select>
+              </label>
+
+              <label className="react-playground__field">
+                <span>layout</span>
+                <select
+                  data-testid="layout-control"
+                  value={layoutControl}
+                  onChange={(event) =>
+                    setLayoutControl(event.currentTarget.value as LayoutControlValue)
+                  }
+                >
+                  <option value="auto">auto</option>
+                  <option value={EditorLayout.FULL}>full</option>
+                  <option value={EditorLayout.CANVAS_ONLY}>canvas-only</option>
+                </select>
+              </label>
+
+              <label className="react-playground__field">
+                <span>materialMergeStrategy</span>
+                <select
+                  data-testid="material-strategy"
+                  value={materialMergeStrategy}
+                  onChange={(event) =>
+                    setMaterialMergeStrategy(event.currentTarget.value as MaterialMergeStrategyType)
+                  }
+                >
+                  <option value={MaterialMergeStrategy.APPEND}>append</option>
+                  <option value={MaterialMergeStrategy.REPLACE}>replace</option>
+                </select>
+              </label>
+
+              <label className="react-playground__field">
+                <span>materials</span>
+                <select
+                  data-testid="material-preset"
+                  value={materialPreset}
+                  onChange={(event) =>
+                    setMaterialPreset(event.currentTarget.value as DemoMaterialPreset)
+                  }
+                >
+                  {DEMO_MATERIAL_PRESETS.map((preset) => (
+                    <option key={preset} value={preset}>
+                      {preset}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="react-playground__toggle">
+                <input
+                  data-testid="hotkeys-toggle"
+                  type="checkbox"
+                  checked={hotkeys}
+                  onChange={(event) => setHotkeys(event.currentTarget.checked)}
+                />
+                <span>hotkeys</span>
+              </label>
+
+              <label className="react-playground__toggle">
+                <input
+                  data-testid="binding-toggle"
+                  type="checkbox"
+                  checked={bindingValuesEnabled}
+                  onChange={(event) => setBindingValuesEnabled(event.currentTarget.checked)}
+                />
+                <span>bindingValues</span>
+              </label>
+            </div>
+
+            <div className="react-playground__runtime-grid" aria-label="Runtime values">
+              {RUNTIME_BINDING_KEYS.map((key) => (
+                <label
+                  className="react-playground__field react-playground__field--runtime"
+                  key={key}
+                >
+                  <span>{key}</span>
+                  <input
+                    data-testid={`runtime-${key}`}
+                    type="text"
+                    value={runtimeInputs[key]}
+                    onChange={(event) => handleRuntimeInputChange(key, event)}
+                  />
+                </label>
               ))}
-            </select>
-          </label>
+            </div>
 
-          <label className="react-playground__toggle">
-            <input
-              data-testid="hotkeys-toggle"
-              type="checkbox"
-              checked={hotkeys}
-              onChange={(event) => setHotkeys(event.currentTarget.checked)}
-            />
-            <span>hotkeys</span>
-          </label>
-
-          <label className="react-playground__toggle">
-            <input
-              data-testid="binding-toggle"
-              type="checkbox"
-              checked={bindingValuesEnabled}
-              onChange={(event) => setBindingValuesEnabled(event.currentTarget.checked)}
-            />
-            <span>bindingValues</span>
-          </label>
-        </div>
-
-        <div className="react-playground__runtime-grid" aria-label="Runtime values">
-          {RUNTIME_BINDING_KEYS.map((key) => (
-            <label className="react-playground__field react-playground__field--runtime" key={key}>
-              <span>{key}</span>
-              <input
-                data-testid={`runtime-${key}`}
-                type="text"
-                value={runtimeInputs[key]}
-                onChange={(event) => handleRuntimeInputChange(key, event)}
-              />
-            </label>
-          ))}
-        </div>
-
-        <div className="react-playground__status-row">
-          <div className="react-playground__status" data-testid="resolved-layout">
-            resolvedLayout: {resolvedLayout}
-          </div>
-          <div className="react-playground__status" data-testid="document-status">
-            nodes: {documentStatus.nodeCount} / source: {documentStatus.source} / rev:{" "}
-            {documentStatus.revision}
-          </div>
-          <div className="react-playground__status react-playground__status--wide">
-            values: {formatBindingValues(bindingValues)}
-          </div>
-          <button
-            className="react-playground__button"
-            data-testid="reset-sample"
-            type="button"
-            onClick={resetSampleDocument}
-          >
-            Reset sample
-          </button>
-        </div>
-      </section>
+            <div className="react-playground__status-row">
+              <div className="react-playground__status" data-testid="resolved-layout">
+                resolvedLayout: {resolvedLayout}
+              </div>
+              <div className="react-playground__status" data-testid="document-status">
+                nodes: {documentStatus.nodeCount} / source: {documentStatus.source} / rev:{" "}
+                {documentStatus.revision}
+              </div>
+              <div className="react-playground__status react-playground__status--wide">
+                values: {formatBindingValues(bindingValues)}
+              </div>
+              <button
+                className="react-playground__button"
+                data-testid="reset-sample"
+                type="button"
+                onClick={resetSampleDocument}
+              >
+                Reset sample
+              </button>
+            </div>
+          </section>
+        </aside>
+      ) : null}
 
       <section className="react-playground__editor" aria-label="React editor playground">
         <ReactEditorShell
