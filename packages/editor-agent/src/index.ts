@@ -1,0 +1,42 @@
+export { buildEditorAgentContext } from "./context/buildEditorAgentContext";
+export { createEditorAgentTools } from "./tools/createEditorAgentTools";
+export { diffEditorDocuments } from "./validation/diffEditorDocuments";
+export { validateEditorDocumentForAgent } from "./validation/validateEditorDocumentForAgent";
+
+export type {
+  AgentBindingSummary,
+  AgentCanvasSummary,
+  AgentCapabilityMap,
+  AgentContextInput,
+  AgentContextSummary,
+  AgentDatasetMappedValuePreview,
+  AgentDatasetSummary,
+  AgentDeviceBindingSummary,
+  AgentDocumentDiffRecord,
+  AgentDocumentDiffResult,
+  AgentDocumentSummary,
+  AgentHostCatalogSummary,
+  AgentHostDeviceSummary,
+  AgentHostPropertySummary,
+  AgentIssue,
+  AgentIssueCategory,
+  AgentIssueSeverity,
+  AgentMaterialResolution,
+  AgentMode,
+  AgentNodeSummary,
+  AgentPipeFlowSummary,
+  AgentProposalSummary,
+  AgentRequiredBindingKeysSummary,
+  AgentRuntimeDatasetVariablesSummary,
+  AgentRuntimeRuleSummary,
+  AgentToolCatalog,
+  AgentToolDefinition,
+  AgentToolInputDescriptor,
+  AgentToolMode,
+  AgentToolRisk,
+  AgentValidationResult,
+  BuildEditorAgentContextOptions,
+  CreateEditorAgentToolsOptions,
+  DiffEditorDocumentsOptions,
+  ValidateEditorDocumentForAgentOptions,
+} from "./types";
