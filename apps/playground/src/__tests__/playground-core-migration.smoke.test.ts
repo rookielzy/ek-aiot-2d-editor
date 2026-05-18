@@ -4,7 +4,15 @@ import { describe, expect, it, vi } from "vitest";
 
 const mocked = vi.hoisted(() => {
   return {
-    storeMap: new Map<string, { addDemoNode: ReturnType<typeof vi.fn> }>(),
+    storeMap: new Map<
+      string,
+      {
+        addDemoNode: ReturnType<typeof vi.fn>;
+        exportDocument: ReturnType<typeof vi.fn>;
+        selectedNodeIds: string[];
+        runtimeDatasets: unknown[];
+      }
+    >(),
   };
 });
 
@@ -42,6 +50,18 @@ vi.mock("@ek-aiot/2d-editor", async () => {
 
       const store = {
         addDemoNode: vi.fn(),
+        exportDocument: vi.fn(() => ({
+          schemaVersion: 1,
+          canvas: {
+            sizeMode: "fixed",
+            fixedSize: { width: 1024, height: 768 },
+            backgroundColor: "#ffffff",
+            grid: { enabled: true, size: 20, color: "#e2e8f0", opacity: 0.5, strokeWidth: 1 },
+          },
+          nodes: [],
+        })),
+        selectedNodeIds: [],
+        runtimeDatasets: [],
       };
       mocked.storeMap.set(storeId, store);
       return store;
@@ -92,6 +112,9 @@ describe("playground core migration smoke", () => {
       expect(shells).toHaveLength(1);
       expect(shells[0]?.dataset.mode).toBe("edit");
       expect(shells[0]?.dataset.storeId).toBe("playground-main");
+
+      findButtonByText(root, "Playground 控制").click();
+      await nextTick();
 
       findButtonByText(root, "Add demo node").click();
       expect(mocked.storeMap.get("playground-main")?.addDemoNode).toHaveBeenCalledTimes(1);

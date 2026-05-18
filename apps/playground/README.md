@@ -33,3 +33,28 @@ playground 已把 `/api/runtime` 代理到 `http://127.0.0.1:5177`，并向
 
 - 该应用会渲染 `<EditorShell />`（见 `src/App.vue`）
 - Tailwind 已配置扫描 `packages/editor/src/**`（见 `src/styles/tailwind.css`）
+
+## Agent runtime
+
+playground 提供本地 dev-only `/api/agent` middleware，用于验证
+`@ek-aiot/2d-editor-agent` 工具目录和 AI SDK runtime adapter。它只生成 audit 结果和 pending
+proposal，不会直接 apply 到 live editor state。
+
+在 `apps/playground/.env.local` 中配置：
+
+```bash
+OPENAI_API_KEY=
+PLAYGROUND_AGENT_MODEL=
+OPENAI_BASE_URL=
+```
+
+`OPENAI_BASE_URL` 仅用于 OpenAI-compatible gateway。缺少 `OPENAI_API_KEY` 或
+`PLAYGROUND_AGENT_MODEL` 时，endpoint 会返回 `agent_not_configured`，playground 不会崩溃。
+
+安全边界：
+
+- AI SDK 和 provider SDK 只在 playground 的 Node/Vite server runtime 中使用。
+- 浏览器请求只发送 document snapshot、selected ids、mode、material summary、dataset placeholder
+  names 和 runtime variable names。
+- `runtimeDatasetVariables` 的当前值、provider key、cookie、authorization header resolved value 和
+  live `bindingValues` 不会进入 request、prompt 或 audit log。

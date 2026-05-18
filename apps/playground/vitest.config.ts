@@ -7,7 +7,7 @@ export default mergeConfig(
   defineConfig({
     test: {
       environment: "jsdom",
-      include: ["src/__tests__/**/*.test.ts"],
+      include: ["src/__tests__/**/*.test.ts", "src/agent/__tests__/**/*.test.ts"],
       setupFiles: ["src/__tests__/test-setup.ts"],
       passWithNoTests: true,
       clearMocks: true,

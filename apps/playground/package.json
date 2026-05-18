@@ -12,14 +12,18 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@ai-sdk/openai": "^3.0.64",
     "@ek-aiot/2d-editor": "workspace:*",
+    "@ek-aiot/2d-editor-agent": "workspace:*",
+    "ai": "^6.0.184",
     "konva": "^10.2.0",
     "pinia": "^3.0.4",
-    "vue": "^3.5.25"
+    "vue": "^3.5.25",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@types/node": "^24.10.1",
     "@tailwindcss/vite": "^4.2.1",
+    "@types/node": "^24.10.1",
     "@vitejs/plugin-vue": "^6.0.2",
     "@vue/tsconfig": "^0.8.1",
     "jsdom": "^29.0.2",

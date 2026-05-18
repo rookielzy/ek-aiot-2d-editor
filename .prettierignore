@@ -1,6 +1,7 @@
 dist
 node_modules
 .vite
+*.env*
 pnpm-lock.yaml
 _bak
 需求文档.md

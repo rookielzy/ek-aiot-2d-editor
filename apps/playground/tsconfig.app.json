@@ -8,7 +8,9 @@
       "@ek-aiot/2d-editor": ["../../packages/editor/src/index.ts"],
       "@ek-aiot/2d-editor/*": ["../../packages/editor/src/*"],
       "@ek-aiot/2d-editor-core": ["../../packages/editor-core/src/index.ts"],
-      "@ek-aiot/2d-editor-core/*": ["../../packages/editor-core/src/*"]
+      "@ek-aiot/2d-editor-core/*": ["../../packages/editor-core/src/*"],
+      "@ek-aiot/2d-editor-agent": ["../../packages/editor-agent/src/index.ts"],
+      "@ek-aiot/2d-editor-agent/*": ["../../packages/editor-agent/src/*"]
     },
 
     /* Linting */
@@ -19,5 +21,11 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.vue"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.vue"],
+  "exclude": [
+    "src/agent/server/**/*.ts",
+    "src/**/*.test.ts",
+    "src/__tests__/**",
+    "src/agent/__tests__/**"
+  ]
 }

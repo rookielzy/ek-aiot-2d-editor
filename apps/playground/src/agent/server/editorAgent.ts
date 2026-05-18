@@ -1,0 +1,333 @@
+import { generateText, stepCountIs, type LanguageModel, type ToolSet } from "ai";
+import { createEditorAgentTools } from "@ek-aiot/2d-editor-agent";
+import type { AgentIssue } from "@ek-aiot/2d-editor-agent";
+import type { MaterialItem } from "@ek-aiot/2d-editor";
+
+import type { AgentAuditRecord, PlaygroundAgentAuditLog } from "./auditLog";
+import { playgroundAgentAuditLog, redactSensitiveData } from "./auditLog";
+import { createAiSdkEditorTools } from "./editorAgentTools";
+import { resolvePlaygroundAgentModel, type ModelProviderConfigResult } from "./modelProvider";
+import {
+  createAgentErrorResponse,
+  isPlaygroundAgentRequest,
+  isRecord,
+  type PlaygroundAgentPendingProposal,
+  type PlaygroundAgentRequest,
+  type PlaygroundAgentRequestKind,
+  type PlaygroundAgentResponse,
+  type PlaygroundAgentToolCallTrace,
+} from "../types";
+
+export interface AgentGenerateTextInput {
+  model: LanguageModel;
+  tools: ToolSet;
+  activeTools: string[];
+  system: string;
+  prompt: string;
+  maxSteps: number;
+}
+
+export interface AgentGenerateTextResult {
+  text: string;
+  finishReason?: string;
+  stepCount?: number;
+  exceededMaxSteps?: boolean;
+  toolCalls?: readonly { toolName: string }[];
+  toolResults?: readonly { toolName: string; output: unknown }[];
+}
+
+export type AgentGenerateText = (input: AgentGenerateTextInput) => Promise<AgentGenerateTextResult>;
+
+export interface RunEditorAgentOptions {
+  model?: LanguageModel;
+  resolveModel?: () => ModelProviderConfigResult;
+  generate?: AgentGenerateText;
+  auditLog?: Pick<PlaygroundAgentAuditLog, "append">;
+  createProposalId?: () => string;
+  maxSteps?: number;
+  now?: () => number;
+}
+
+const DEFAULT_MAX_STEPS = 4;
+
+async function defaultGenerateText(
+  input: AgentGenerateTextInput,
+): Promise<AgentGenerateTextResult> {
+  const result = await generateText({
+    model: input.model,
+    tools: input.tools,
+    activeTools: input.activeTools,
+    system: input.system,
+    prompt: input.prompt,
+    stopWhen: stepCountIs(input.maxSteps),
+    maxRetries: 0,
+  });
+
+  return {
+    text: result.text,
+    finishReason: result.finishReason,
+    stepCount: result.steps.length,
+    exceededMaxSteps: result.steps.length >= input.maxSteps && result.finishReason === "tool-calls",
+    toolCalls: result.toolCalls.map((item) => ({ toolName: item.toolName })),
+    toolResults: result.toolResults.map((item) => ({
+      toolName: item.toolName,
+      output: item.output,
+    })),
+  };
+}
+
+function buildSystemPrompt(kind: PlaygroundAgentRequestKind): string {
+  const sharedPolicy = [
+    "You are the local playground agent runtime for an industrial 2D editor.",
+    "Never ask for or reveal provider keys, cookies, authorization headers, runtime values, or resolved dataset values.",
+    "Use only the provided editor tools. Do not invent live editor mutations.",
+    "If a write/apply operation is requested, stop with an approval-required explanation. Live apply is deferred.",
+  ];
+
+  if (kind === "audit") {
+    return [
+      ...sharedPolicy,
+      "Mode: audit. You may only read context, list nodes, collect required binding keys, and validate the document.",
+      "Return concise issues and summarize the tool findings.",
+    ].join("\n");
+  }
+
+  if (kind === "propose") {
+    return [
+      ...sharedPolicy,
+      "Mode: propose. You may produce candidate proposal metadata only.",
+      "Do not apply a proposal. A denied approval must not be retried as the same write.",
+    ].join("\n");
+  }
+
+  return [
+    ...sharedPolicy,
+    "Mode: approval response. Record the approval status and do not call model tools.",
+  ].join("\n");
+}
+
+function buildUserPrompt(request: PlaygroundAgentRequest): string {
+  const safePayload = {
+    kind: request.kind,
+    prompt: request.kind === "approval_response" ? undefined : request.prompt,
+    approval: request.kind === "approval_response" ? request.approval : undefined,
+    context: request.context,
+  };
+
+  return JSON.stringify(redactSensitiveData(safePayload));
+}
+
+function materialSummariesToMaterialItems(
+  request: PlaygroundAgentRequest,
+): readonly MaterialItem[] | undefined {
+  if (request.context.materials.length === 0) return undefined;
+
+  return request.context.materials.map((material) => ({
+    type: material.type,
+    name: material.name ?? material.type,
+    category: material.category ?? "basic_shape",
+    thumbnail: "",
+    defaultVisual: {
+      width: material.defaultSize?.width ?? 120,
+      height: material.defaultSize?.height ?? 80,
+      renderType: material.renderType ?? "rect",
+    },
+  }));
+}
+
+function createCatalog(request: PlaygroundAgentRequest) {
+  return createEditorAgentTools({
+    getDocument: () => request.context.document,
+    getSelectedNodeIds: () => request.context.selectedNodeIds,
+    getMode: () => request.context.mode,
+    getMaterials: () => materialSummariesToMaterialItems(request),
+    getRuntimeDatasetVariableNames: () => request.context.runtimeDatasetVariableNames,
+    allowReadEditorDocument: false,
+  });
+}
+
+function normalizeToolCalls(
+  traces: readonly PlaygroundAgentToolCallTrace[],
+  generated: AgentGenerateTextResult,
+): PlaygroundAgentToolCallTrace[] {
+  if (traces.length > 0) return [...traces];
+
+  const generatedCalls = new Map<string, PlaygroundAgentToolCallTrace>();
+  for (const call of generated.toolCalls ?? []) {
+    generatedCalls.set(call.toolName, { name: call.toolName, status: "ok" });
+  }
+  for (const result of generated.toolResults ?? []) {
+    generatedCalls.set(result.toolName, { name: result.toolName, status: "ok" });
+  }
+  return [...generatedCalls.values()];
+}
+
+function readIssuesFromOutput(output: unknown): AgentIssue[] {
+  if (!isRecord(output) || !isRecord(output.validation)) return [];
+  const issues = output.validation.issues;
+  return Array.isArray(issues) ? (issues as AgentIssue[]) : [];
+}
+
+function collectIssues(result: AgentGenerateTextResult): AgentIssue[] {
+  return (result.toolResults ?? []).flatMap((item) => readIssuesFromOutput(item.output));
+}
+
+function appendAudit(
+  auditLog: Pick<PlaygroundAgentAuditLog, "append">,
+  input: {
+    request: PlaygroundAgentRequest;
+    toolCalls?: readonly PlaygroundAgentToolCallTrace[];
+    proposal?: PlaygroundAgentPendingProposal;
+    finalStatus: "ok" | "error";
+    errorSummary?: string;
+  },
+): AgentAuditRecord {
+  return auditLog.append({
+    request: input.request,
+    toolCalls: input.toolCalls,
+    proposalId:
+      input.request.kind === "approval_response"
+        ? input.request.approval.proposalId
+        : input.proposal?.id,
+    approvalStatus:
+      input.request.kind === "approval_response" ? input.request.approval.status : undefined,
+    finalStatus: input.finalStatus,
+    errorSummary: input.errorSummary,
+  });
+}
+
+function resolveModel(options: RunEditorAgentOptions): ModelProviderConfigResult {
+  if (options.model) {
+    return { status: "configured", model: options.model, modelId: "injected" };
+  }
+  return options.resolveModel ? options.resolveModel() : resolvePlaygroundAgentModel();
+}
+
+function activeToolNamesFor(request: PlaygroundAgentRequest): string[] {
+  const catalog = createCatalog(request);
+  return catalog.tools
+    .filter((item) => {
+      if (request.kind === "audit") return item.mode === "read";
+      if (request.kind === "propose") return item.mode === "read" || item.mode === "proposal";
+      return false;
+    })
+    .map((item) => item.name);
+}
+
+export async function runEditorAgent(
+  rawRequest: unknown,
+  options: RunEditorAgentOptions = {},
+): Promise<PlaygroundAgentResponse> {
+  if (!isPlaygroundAgentRequest(rawRequest)) {
+    return createAgentErrorResponse(
+      "invalid_request",
+      "Agent request is malformed or missing required fields.",
+    );
+  }
+
+  const request = rawRequest;
+  const auditLog = options.auditLog ?? playgroundAgentAuditLog;
+
+  if (request.kind === "approval_response") {
+    const audit = appendAudit(auditLog, {
+      request,
+      toolCalls: [],
+      finalStatus: "ok",
+    });
+
+    return {
+      ok: true,
+      kind: request.kind,
+      answer:
+        request.approval.status === "denied"
+          ? "Approval denial recorded. The runtime will not retry the denied write."
+          : "Approval response recorded. Live apply is deferred in this unit.",
+      auditRecordId: audit.id,
+      issues: [],
+      toolCalls: [],
+    };
+  }
+
+  const modelResult = resolveModel(options);
+  if (modelResult.status === "not_configured") {
+    const audit = appendAudit(auditLog, {
+      request,
+      toolCalls: [],
+      finalStatus: "error",
+      errorSummary: modelResult.error.code,
+    });
+    return createAgentErrorResponse(modelResult.error.code, modelResult.error.message, audit.id);
+  }
+
+  const catalog = createCatalog(request);
+  const proposals: PlaygroundAgentPendingProposal[] = [];
+  const aiTools = createAiSdkEditorTools({
+    agentTools: catalog,
+    createProposalId: options.createProposalId,
+    now: options.now,
+    onProposal: (proposal) => proposals.push(proposal),
+  });
+  const maxSteps = options.maxSteps ?? DEFAULT_MAX_STEPS;
+  const generate = options.generate ?? defaultGenerateText;
+
+  try {
+    const generated = await generate({
+      model: modelResult.model,
+      tools: aiTools.tools,
+      activeTools: activeToolNamesFor(request),
+      system: buildSystemPrompt(request.kind),
+      prompt: buildUserPrompt(request),
+      maxSteps,
+    });
+    const toolCalls = normalizeToolCalls(aiTools.traces, generated);
+    const proposal = proposals[0] ?? aiTools.proposals[0];
+
+    if (generated.exceededMaxSteps) {
+      const audit = appendAudit(auditLog, {
+        request,
+        toolCalls,
+        proposal,
+        finalStatus: "error",
+        errorSummary: "tool_loop_exhausted",
+      });
+      return createAgentErrorResponse(
+        "tool_error",
+        "Agent tool loop stopped after the configured step limit.",
+        audit.id,
+      );
+    }
+
+    const issues = collectIssues(generated);
+    const audit = appendAudit(auditLog, {
+      request,
+      toolCalls,
+      proposal,
+      finalStatus: "ok",
+    });
+
+    return {
+      ok: true,
+      kind: request.kind,
+      answer: generated.text,
+      auditRecordId: audit.id,
+      issues,
+      ...(proposal ? { proposal } : {}),
+      toolCalls,
+    };
+  } catch (error) {
+    const summary = error instanceof Error ? error.message : "Unknown model error";
+    const audit = appendAudit(auditLog, {
+      request,
+      toolCalls: aiTools.traces,
+      finalStatus: "error",
+      errorSummary: summary,
+    });
+
+    return createAgentErrorResponse("model_error", "Agent model execution failed.", audit.id);
+  }
+}
+
+export const editorAgentInternals = {
+  buildSystemPrompt,
+  buildUserPrompt,
+};
