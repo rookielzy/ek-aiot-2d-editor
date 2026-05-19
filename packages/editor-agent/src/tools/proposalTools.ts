@@ -1,5 +1,5 @@
 import { diffEditorDocuments } from "../validation/diffEditorDocuments";
-import { readCandidateDocument } from "./diffTools";
+import { parseCandidateDocument } from "./diffTools";
 import type {
   AgentProposalSummary,
   AgentToolDefinition,
@@ -36,7 +36,8 @@ export function createProposalTools(
           {
             name: "candidateDocument",
             type: "object",
-            description: "Candidate EditorDocument value to summarize as a proposal.",
+            description:
+              "Complete candidate EditorDocument value to summarize as a proposal. This is not a patch: include full canvas and full node objects with visual and businessData fields.",
           },
           {
             name: "title",
@@ -51,15 +52,16 @@ export function createProposalTools(
         ],
       },
       execute: (input) => {
-        const candidateDocument = readCandidateDocument(input);
-        if (!candidateDocument) {
+        const parsed = parseCandidateDocument((input as Record<string, unknown>).candidateDocument);
+        if (!parsed.ok) {
           return {
             ok: false,
             code: "candidate-document-required",
-            message: "candidateDocument must be an EditorDocument-like object.",
+            message: parsed.message,
           };
         }
 
+        const candidateDocument = parsed.document;
         const proposal: AgentProposalSummary = {
           title: readString(input, "title"),
           rationale: readString(input, "rationale"),

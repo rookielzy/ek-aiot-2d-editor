@@ -597,7 +597,7 @@ const behaviorHints = computed<string[]>(() => {
                 <div>
                   <h3 class="text-xs font-semibold text-slate-900">Agent runtime</h3>
                   <p class="mt-1 text-xs text-slate-500">
-                    playground-only · /api/agent · proposal-only
+                    playground-only · /api/agent · approval-gated
                   </p>
                 </div>
                 <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">

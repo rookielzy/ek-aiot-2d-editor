@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { buildPlaygroundAgentRequest } from "../client/buildPlaygroundAgentRequest";
 import { handlePlaygroundAgentEndpoint } from "../server/agentEndpoint";
 import { resolvePlaygroundAgentModel } from "../server/modelProvider";
+import { createPlaygroundAgentRunOptions } from "../server/runOptions";
 import type { PlaygroundAgentResponse } from "../types";
-import { testAgentInput } from "./fixtures";
+import { createChangedTestDocument, testAgentInput } from "./fixtures";
 
 describe("model provider configuration", () => {
   it("returns a configured model from server-side env", () => {
@@ -17,6 +18,9 @@ describe("model provider configuration", () => {
 
     expect(result.status).toBe("configured");
     expect(result.status === "configured" && result.modelId).toBe("gpt-test");
+    expect(result.status === "configured" && (result.model as { provider?: string }).provider).toBe(
+      "openai.chat",
+    );
   });
 
   it("normalizes missing config without exposing env values", () => {
@@ -35,6 +39,21 @@ describe("model provider configuration", () => {
       },
     });
     expect(JSON.stringify(result)).not.toContain("sk-test-secret");
+  });
+
+  it("allows the dev server plugin to pass Vite-loaded server env", () => {
+    const runOptions = createPlaygroundAgentRunOptions({
+      OPENAI_API_KEY: "sk-test-secret",
+      PLAYGROUND_AGENT_MODEL: "gpt-test",
+    });
+
+    const result = runOptions.resolveModel?.();
+
+    expect(result?.status).toBe("configured");
+    expect(result?.status === "configured" && result.modelId).toBe("gpt-test");
+    expect(
+      result?.status === "configured" && (result.model as { provider?: string }).provider,
+    ).toBe("openai.chat");
   });
 });
 
@@ -150,6 +169,54 @@ describe("handlePlaygroundAgentEndpoint", () => {
         }) as unknown as PlaygroundAgentResponse,
     });
 
+    expect(JSON.stringify(result.body)).not.toContain("demo-token");
+  });
+
+  it("preserves applicable candidate document structure while redacting secret-like values", async () => {
+    const request = buildPlaygroundAgentRequest({
+      kind: "propose",
+      prompt: "调整背景色",
+      requestId: "request-candidate-redact",
+      ...testAgentInput,
+    });
+    const candidateDocument = createChangedTestDocument();
+    candidateDocument.runtimeDatasets[0].request.headers[0].value = "Bearer demo-token";
+
+    const result = await handlePlaygroundAgentEndpoint({
+      method: "POST",
+      bodyText: JSON.stringify(request),
+      runAgent: async () =>
+        ({
+          ok: true,
+          kind: "propose",
+          answer: "proposal",
+          auditRecordId: "audit-1",
+          issues: [],
+          toolCalls: [],
+          proposal: {
+            id: "proposal-1",
+            status: "pending",
+            risk: "medium",
+            baseDocumentHash: request.context.documentHash,
+            candidateDocument,
+            summary: {
+              diff: { records: [], summary: { total: 0 } },
+              requiresApproval: true,
+              canApplyLive: false,
+            },
+          },
+          token: "demo-token",
+        }) as unknown as PlaygroundAgentResponse,
+    });
+
+    if (!result.body.ok || !result.body.proposal?.candidateDocument) {
+      throw new Error("Expected candidate proposal response");
+    }
+
+    const candidate = result.body.proposal.candidateDocument;
+    expect(candidate.runtimeDatasets[0].request.query[0].key).toBe("site");
+    expect(candidate.runtimeDatasets[0].request.headers[0].key).toBe("Authorization");
+    expect(candidate.runtimeDatasets[0].request.headers[0].value).toBe("Bearer [redacted]");
     expect(JSON.stringify(result.body)).not.toContain("demo-token");
   });
 });

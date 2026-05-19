@@ -5,6 +5,7 @@ import { extractRuntimeDatasetPlaceholders } from "@ek-aiot/2d-editor-core";
 import { EditorMode, type EditorMode as EditorModeValue } from "../../types/interaction";
 import type { EditorDocument, MaterialItem } from "../../types/schema";
 import type { EditorStore } from "../../stores/editor.store";
+import { parseEditorDocumentJson } from "../../utils/editorDocumentCodec";
 import type {
   EditorAgentApprovalResponseRequest,
   EditorAgentContextInput,
@@ -68,7 +69,39 @@ export interface UseEditorAgentSessionOptions {
 }
 
 function cloneDocument(document: EditorDocument): EditorDocument {
-  return JSON.parse(JSON.stringify(document)) as EditorDocument;
+  const serialized = JSON.stringify(document);
+  const parsed = parseEditorDocumentJson(serialized);
+  if (!parsed.ok) throw new Error(parsed.error);
+  return parsed.value;
+}
+
+type ParsedEditorDocument = { ok: true; document: EditorDocument } | { ok: false; error: string };
+
+function parseEditorDocumentValue(value: unknown): ParsedEditorDocument {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { ok: false, error: "candidateDocument must be an EditorDocument object." };
+  }
+
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(value);
+  } catch {
+    return { ok: false, error: "candidateDocument must be JSON-serializable." };
+  }
+
+  if (typeof serialized !== "string") {
+    return { ok: false, error: "candidateDocument must be an EditorDocument object." };
+  }
+
+  const parsed = parseEditorDocumentJson(serialized);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  return { ok: true, document: parsed.value };
+}
+
+function normalizeProposalCandidate(proposal: EditorAgentProposal): EditorAgentProposal {
+  const parsed = parseEditorDocumentValue(proposal.candidateDocument);
+  if (!parsed.ok) return proposal;
+  return { ...proposal, candidateDocument: parsed.document };
 }
 
 function stableStringify(value: unknown): string {
@@ -193,17 +226,6 @@ function responseToError(response: EditorAgentResponse): EditorAgentError | null
   };
 }
 
-function isEditorDocumentLike(value: unknown): value is EditorDocument {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const record = value as Partial<EditorDocument>;
-  return (
-    typeof record.schemaVersion === "number" &&
-    Boolean(record.canvas) &&
-    typeof record.canvas === "object" &&
-    Array.isArray(record.nodes)
-  );
-}
-
 function hasDiff(proposal: EditorAgentSessionProposal): boolean {
   const diff = proposal.summary.diff;
   return diff.records.length > 0 || diff.summary.total > 0;
@@ -226,8 +248,9 @@ function evaluateProposalState(params: {
     };
   }
 
+  const candidate = parseEditorDocumentValue(proposal.candidateDocument);
   const malformed =
-    !isEditorDocumentLike(proposal.candidateDocument) ||
+    !candidate.ok ||
     (typeof proposal.baseDocumentHash === "string" &&
       proposal.baseDocumentHash.length > 0 &&
       proposal.baseDocumentHash !== proposal.baselineDocumentHash);
@@ -316,6 +339,7 @@ export function useEditorAgentSession(options: UseEditorAgentSessionOptions): Ed
     status.value = "loading";
     error.value = null;
     auditWarning.value = null;
+    if (kind === "propose") pendingProposal.value = null;
 
     try {
       const response = await runtime.run(request);
@@ -340,8 +364,9 @@ export function useEditorAgentSession(options: UseEditorAgentSessionOptions): Ed
       }
 
       if (kind === "propose" && response.proposal) {
+        const proposal = normalizeProposalCandidate(response.proposal);
         pendingProposal.value = {
-          ...response.proposal,
+          ...proposal,
           status: "pending",
           requestId: request.requestId,
           baselineDocument,
@@ -400,10 +425,13 @@ export function useEditorAgentSession(options: UseEditorAgentSessionOptions): Ed
       document: store.exportDocument(),
       mode: options.getMode(),
     });
-    if (!currentState.canApply || !isEditorDocumentLike(proposal.candidateDocument)) {
+    const candidate = parseEditorDocumentValue(proposal.candidateDocument);
+    if (!currentState.canApply || !candidate.ok) {
       error.value = {
         code: `proposal_${currentState.reason}`,
-        message: `Proposal cannot be applied: ${currentState.reason}.`,
+        message: candidate.ok
+          ? `Proposal cannot be applied: ${currentState.reason}.`
+          : `Proposal cannot be applied: ${candidate.error}.`,
         ...(proposal.auditRecordId ? { auditRecordId: proposal.auditRecordId } : {}),
       };
       options.onError?.(error.value);
@@ -416,7 +444,7 @@ export function useEditorAgentSession(options: UseEditorAgentSessionOptions): Ed
 
     try {
       store.checkpointHistory();
-      store.applyDocument(proposal.candidateDocument);
+      store.applyDocument(candidate.document);
       const documentHash = hashEditorAgentDocument(store.exportDocument());
 
       let approvalAuditRecordId: string | undefined;

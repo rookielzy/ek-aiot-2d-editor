@@ -44,5 +44,5 @@ export function resolvePlaygroundAgentModel(
     ...(baseURL ? { baseURL } : {}),
   });
 
-  return { status: "configured", model: provider(modelId), modelId };
+  return { status: "configured", model: provider.chat(modelId), modelId };
 }

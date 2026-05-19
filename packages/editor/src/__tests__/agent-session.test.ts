@@ -106,6 +106,34 @@ describe("useEditorAgentSession", () => {
     );
   });
 
+  it("新的 proposal 请求会清掉上一条待应用建议", async () => {
+    const document = buildDocument();
+    const candidate = buildDocument({ nodes: [buildNode({ id: "node-1", name: "Next" })] });
+    const runtime: EditorAgentRuntime = {
+      run: vi
+        .fn()
+        .mockResolvedValueOnce(
+          successResponse("propose", buildProposal({ candidateDocument: candidate })),
+        )
+        .mockResolvedValueOnce(successResponse("propose")),
+    };
+    const session = useEditorAgentSession({
+      getRuntime: () => runtime,
+      getMode: () => EditorMode.EDIT,
+      getDocument: () => document,
+      getSelectedNodeIds: () => [],
+      getMaterials: () => [],
+      getRequiredBindingKeys: () => [],
+      getRuntimeDatasetVariableNames: () => [],
+    });
+
+    await session.runProposal("first");
+    expect(session.pendingProposal.value?.id).toBe("proposal-1");
+
+    await session.runProposal("second");
+    expect(session.pendingProposal.value).toBeNull();
+  });
+
   it("rejectProposal 记录 denied 状态并只调用 runtime hook", async () => {
     const document = buildDocument();
     const candidate = buildDocument({ nodes: [buildNode({ id: "node-1", name: "Next" })] });

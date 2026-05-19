@@ -4,7 +4,11 @@ import type { AgentIssue } from "@ek-aiot/2d-editor-agent";
 import type { MaterialItem } from "@ek-aiot/2d-editor";
 
 import type { AgentAuditRecord, PlaygroundAgentAuditLog } from "./auditLog";
-import { playgroundAgentAuditLog, redactSensitiveData } from "./auditLog";
+import {
+  playgroundAgentAuditLog,
+  redactEditorDocumentForAgent,
+  redactSensitiveText,
+} from "./auditLog";
 import { createAiSdkEditorTools } from "./editorAgentTools";
 import { resolvePlaygroundAgentModel, type ModelProviderConfigResult } from "./modelProvider";
 import {
@@ -48,7 +52,7 @@ export interface RunEditorAgentOptions {
   now?: () => number;
 }
 
-const DEFAULT_MAX_STEPS = 4;
+const DEFAULT_MAX_STEPS = 32;
 
 async function defaultGenerateText(
   input: AgentGenerateTextInput,
@@ -95,7 +99,9 @@ function buildSystemPrompt(kind: PlaygroundAgentRequestKind): string {
   if (kind === "propose") {
     return [
       ...sharedPolicy,
-      "Mode: propose. You may produce candidate proposal metadata only.",
+      "Mode: propose. You may produce a candidate document proposal for preview and approval.",
+      "Use the proposal tool to return a candidate document with diff summary and rationale.",
+      "candidateDocument must be a complete EditorDocument, not a partial patch: include full canvas and full node visual/businessData fields.",
       "Do not apply a proposal. A denied approval must not be retried as the same write.",
     ].join("\n");
   }
@@ -109,12 +115,23 @@ function buildSystemPrompt(kind: PlaygroundAgentRequestKind): string {
 function buildUserPrompt(request: PlaygroundAgentRequest): string {
   const safePayload = {
     kind: request.kind,
-    prompt: request.kind === "approval_response" ? undefined : request.prompt,
-    approval: request.kind === "approval_response" ? request.approval : undefined,
-    context: request.context,
+    prompt: request.kind === "approval_response" ? undefined : redactSensitiveText(request.prompt),
+    approval:
+      request.kind === "approval_response"
+        ? {
+            ...request.approval,
+            ...(request.approval.reason
+              ? { reason: redactSensitiveText(request.approval.reason) }
+              : {}),
+          }
+        : undefined,
+    context: {
+      ...request.context,
+      document: redactEditorDocumentForAgent(request.context.document),
+    },
   };
 
-  return JSON.stringify(redactSensitiveData(safePayload));
+  return JSON.stringify(safePayload);
 }
 
 function materialSummariesToMaterialItems(
@@ -263,6 +280,7 @@ export async function runEditorAgent(
   const proposals: PlaygroundAgentPendingProposal[] = [];
   const aiTools = createAiSdkEditorTools({
     agentTools: catalog,
+    baseDocumentHash: request.context.documentHash,
     createProposalId: options.createProposalId,
     now: options.now,
     onProposal: (proposal) => proposals.push(proposal),
@@ -281,8 +299,30 @@ export async function runEditorAgent(
     });
     const toolCalls = normalizeToolCalls(aiTools.traces, generated);
     const proposal = proposals[0] ?? aiTools.proposals[0];
+    const issues = collectIssues(generated);
 
     if (generated.exceededMaxSteps) {
+      if (request.kind === "propose" && proposal) {
+        const audit = appendAudit(auditLog, {
+          request,
+          toolCalls,
+          proposal,
+          finalStatus: "ok",
+        });
+
+        return {
+          ok: true,
+          kind: request.kind,
+          answer:
+            generated.text ||
+            "Proposal captured before the tool step limit; review the generated change before applying.",
+          auditRecordId: audit.id,
+          issues,
+          proposal,
+          toolCalls,
+        };
+      }
+
       const audit = appendAudit(auditLog, {
         request,
         toolCalls,
@@ -297,7 +337,6 @@ export async function runEditorAgent(
       );
     }
 
-    const issues = collectIssues(generated);
     const audit = appendAudit(auditLog, {
       request,
       toolCalls,

@@ -67,13 +67,14 @@ describe("runEditorAgent", () => {
     });
   });
 
-  it("returns pending proposal metadata without mutating the live document", async () => {
+  it("returns an approval-gated candidate proposal without mutating the live document", async () => {
     const request = buildPlaygroundAgentRequest({
       kind: "propose",
       prompt: "调整背景色",
       requestId: "request-proposal",
       ...testAgentInput,
     });
+    const candidateDocument = createChangedTestDocument();
 
     const response = await runEditorAgent(request, {
       model: fakeModel,
@@ -81,7 +82,7 @@ describe("runEditorAgent", () => {
       createProposalId: () => "proposal-1",
       generate: async (input) => {
         const output = await getExecutableTool(input.tools, "describe_change_proposal").execute({
-          candidateDocument: createChangedTestDocument(),
+          candidateDocument,
           title: "Background change",
         });
         return {
@@ -96,12 +97,15 @@ describe("runEditorAgent", () => {
       proposal: {
         id: "proposal-1",
         status: "pending",
+        baseDocumentHash: request.context.documentHash,
+        candidateDocument,
         summary: {
           requiresApproval: true,
           canApplyLive: false,
         },
       },
     });
+    expect(response.ok && response.proposal?.candidateDocument).toEqual(candidateDocument);
     expect(testAgentInput.document.canvas.backgroundColor).toBe("#ffffff");
   });
 
@@ -194,6 +198,67 @@ describe("runEditorAgent", () => {
     });
   });
 
+  it("returns a captured proposal when the final tool step hits the configured limit", async () => {
+    const request = buildPlaygroundAgentRequest({
+      kind: "propose",
+      prompt: "在画布中间放置一台主机",
+      requestId: "request-proposal-limit",
+      ...testAgentInput,
+    });
+    const candidateDocument = createChangedTestDocument();
+
+    const response = await runEditorAgent(request, {
+      model: fakeModel,
+      auditLog: createAuditLog(),
+      createProposalId: () => "proposal-1",
+      maxSteps: 2,
+      generate: async (input) => {
+        const output = await getExecutableTool(input.tools, "describe_change_proposal").execute({
+          candidateDocument,
+          title: "Place host",
+        });
+        return {
+          text: "",
+          stepCount: 2,
+          exceededMaxSteps: true,
+          toolResults: [{ toolName: "describe_change_proposal", output }],
+        };
+      },
+    });
+
+    expect(response).toMatchObject({
+      ok: true,
+      kind: "propose",
+      auditRecordId: "audit-1",
+      proposal: {
+        id: "proposal-1",
+        status: "pending",
+        candidateDocument,
+      },
+    });
+  });
+
+  it("uses a wider default step budget for proposal repair loops", async () => {
+    let capturedMaxSteps = 0;
+    const request = buildPlaygroundAgentRequest({
+      kind: "propose",
+      prompt: "在画布中间放置一台主机",
+      requestId: "request-default-max-steps",
+      ...testAgentInput,
+    });
+
+    await runEditorAgent(request, {
+      model: fakeModel,
+      auditLog: createAuditLog(),
+      generate: async (input) => {
+        capturedMaxSteps = input.maxSteps;
+        return { text: "No proposal" };
+      },
+    });
+
+    expect(capturedMaxSteps).toBeGreaterThanOrEqual(8);
+  });
+
   it("does not interpolate runtime variable values into model prompts", async () => {
     let captured: AgentGenerateTextInput | null = null;
     const request = buildPlaygroundAgentRequest({
@@ -214,6 +279,9 @@ describe("runEditorAgent", () => {
 
     expect(captured?.prompt).toContain("${token}");
     expect(captured?.prompt).toContain("token");
+    expect(captured?.prompt).toContain('"key":"Authorization"');
+    expect(captured?.prompt).toContain('"key":"site"');
+    expect(captured?.prompt).not.toContain('"key":"[redacted]"');
     expect(captured?.prompt).not.toContain("demo-token");
   });
 });

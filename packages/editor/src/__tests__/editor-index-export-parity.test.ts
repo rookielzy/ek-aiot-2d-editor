@@ -28,6 +28,7 @@ describe("editor index export parity", () => {
     expect(editorIndex.collectRequiredBindingKeys).toBe(
       requiredBindingKeys.collectRequiredBindingKeys,
     );
+    expect(editorIndex.parseEditorDocumentJson).toBe(core.parseEditorDocumentJson);
     expect(editorIndex.createRuntimeHttpDatasetConnector).toBe(
       core.createRuntimeHttpDatasetConnector,
     );

@@ -1,5 +1,6 @@
 import { tool, type Tool, type ToolSet } from "ai";
 import { z } from "zod";
+import { parseEditorDocumentJson, type EditorDocument } from "@ek-aiot/2d-editor-core";
 import type {
   AgentProposalSummary,
   AgentToolCatalog,
@@ -13,6 +14,7 @@ import { redactSensitiveData } from "./auditLog";
 
 export interface CreateAiSdkEditorToolsOptions {
   agentTools: AgentToolCatalog;
+  baseDocumentHash?: string;
   createProposalId?: () => string;
   onProposal?: (proposal: PlaygroundAgentPendingProposal) => void;
   onToolCall?: (trace: PlaygroundAgentToolCallTrace) => void;
@@ -68,22 +70,68 @@ function readProposalSummary(output: unknown): AgentProposalSummary | undefined 
   return output.proposal as unknown as AgentProposalSummary;
 }
 
+type CandidateDocumentReadResult =
+  | { ok: true; document: EditorDocument }
+  | { ok: false; message: string };
+
+function readCandidateDocument(input: Record<string, unknown>): CandidateDocumentReadResult {
+  const candidate = input.candidateDocument;
+  if (!isRecord(candidate)) {
+    return { ok: false, message: "candidateDocument must be an EditorDocument object." };
+  }
+
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(candidate);
+  } catch {
+    return { ok: false, message: "candidateDocument must be JSON-serializable." };
+  }
+
+  if (typeof serialized !== "string") {
+    return { ok: false, message: "candidateDocument must be an EditorDocument object." };
+  }
+
+  const parsed = parseEditorDocumentJson(serialized);
+  if (!parsed.ok) {
+    return { ok: false, message: `candidateDocument is invalid: ${parsed.error}` };
+  }
+
+  return { ok: true, document: parsed.value };
+}
+
 function createPendingProposal(
   proposal: AgentProposalSummary,
   agentTool: AgentToolDefinition,
   createProposalId: () => string,
+  candidateDocument: EditorDocument,
+  baseDocumentHash?: string,
 ): PlaygroundAgentPendingProposal {
   return {
     id: createProposalId(),
     status: "pending",
     risk: agentTool.risk,
     summary: proposal,
+    ...(candidateDocument ? { candidateDocument } : {}),
+    ...(baseDocumentHash ? { baseDocumentHash } : {}),
+  };
+}
+
+function createModelVisibleProposal(
+  proposal: PlaygroundAgentPendingProposal,
+): Omit<PlaygroundAgentPendingProposal, "candidateDocument"> {
+  return {
+    id: proposal.id,
+    status: proposal.status,
+    risk: proposal.risk,
+    summary: proposal.summary,
+    ...(proposal.baseDocumentHash ? { baseDocumentHash: proposal.baseDocumentHash } : {}),
   };
 }
 
 function createAiSdkTool(
   agentTool: AgentToolDefinition,
   options: Required<Pick<CreateAiSdkEditorToolsOptions, "createProposalId" | "now">> & {
+    baseDocumentHash?: string;
     onProposal?: (proposal: PlaygroundAgentPendingProposal) => void;
     onToolCall?: (trace: PlaygroundAgentToolCallTrace) => void;
     proposals: PlaygroundAgentPendingProposal[];
@@ -120,9 +168,35 @@ function createAiSdkTool(
         const rawOutput = await agentTool.execute(parsedInput.data);
         const toolError = readToolError(rawOutput);
         const proposalSummary = readProposalSummary(rawOutput);
-        const pendingProposal = proposalSummary
-          ? createPendingProposal(proposalSummary, agentTool, options.createProposalId)
-          : undefined;
+        let pendingProposal: PlaygroundAgentPendingProposal | undefined;
+
+        if (proposalSummary) {
+          const candidateResult = readCandidateDocument(parsedInput.data);
+          if (!candidateResult.ok) {
+            const trace: PlaygroundAgentToolCallTrace = {
+              name: agentTool.name,
+              mode: agentTool.mode,
+              status: "error",
+              elapsedMs: Math.max(0, options.now() - startedAt),
+              errorSummary: candidateResult.message,
+            };
+            options.traces.push(trace);
+            options.onToolCall?.(trace);
+            return {
+              ok: false,
+              code: "candidate-document-invalid",
+              message: candidateResult.message,
+            };
+          }
+
+          pendingProposal = createPendingProposal(
+            proposalSummary,
+            agentTool,
+            options.createProposalId,
+            candidateResult.document,
+            options.baseDocumentHash,
+          );
+        }
 
         if (pendingProposal) {
           options.proposals.push(pendingProposal);
@@ -141,7 +215,10 @@ function createAiSdkTool(
         options.onToolCall?.(trace);
 
         const output = pendingProposal
-          ? { ...(rawOutput as Record<string, unknown>), proposal: pendingProposal }
+          ? {
+              ...(rawOutput as Record<string, unknown>),
+              proposal: createModelVisibleProposal(pendingProposal),
+            }
           : rawOutput;
 
         return redactSensitiveData(output);
@@ -180,6 +257,7 @@ export function createAiSdkEditorTools(
     createAiSdkTool(agentTool, {
       createProposalId,
       now,
+      baseDocumentHash: options.baseDocumentHash,
       proposals,
       traces,
       onProposal: options.onProposal,

@@ -50,13 +50,15 @@ describe("createAiSdkEditorTools", () => {
     const onProposal = vi.fn();
     const adapter = createAiSdkEditorTools({
       agentTools: createCatalog(),
+      baseDocumentHash: "hash-1",
       createProposalId: () => "proposal-1",
       onProposal,
       now: () => 20,
     });
+    const candidateDocument = createChangedTestDocument();
 
     const output = await getExecutableTool(adapter.tools, "describe_change_proposal").execute({
-      candidateDocument: createChangedTestDocument(),
+      candidateDocument,
       title: "Change background",
     });
 
@@ -66,6 +68,7 @@ describe("createAiSdkEditorTools", () => {
         id: "proposal-1",
         status: "pending",
         risk: "medium",
+        baseDocumentHash: "hash-1",
         summary: {
           requiresApproval: true,
           canApplyLive: false,
@@ -73,7 +76,110 @@ describe("createAiSdkEditorTools", () => {
       },
     });
     expect(adapter.proposals).toHaveLength(1);
+    expect(adapter.proposals[0]?.candidateDocument).toEqual(candidateDocument);
     expect(onProposal).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not wrap malformed candidate documents as applicable proposals", async () => {
+    const adapter = createAiSdkEditorTools({
+      agentTools: createCatalog(),
+      createProposalId: () => "proposal-1",
+      now: () => 25,
+    });
+    const candidateDocument = createChangedTestDocument() as unknown as Record<string, unknown>;
+    const firstNode = {
+      id: "host-1",
+      type: "brand_pump",
+      name: "Host",
+      businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    };
+    candidateDocument.nodes = [firstNode];
+
+    const output = await getExecutableTool(adapter.tools, "describe_change_proposal").execute({
+      candidateDocument,
+      title: "Place host",
+    });
+
+    expect(output).toMatchObject({
+      ok: false,
+      code: "candidate-document-required",
+    });
+    expect(String((output as Record<string, unknown>).message)).toContain("nodes[0].visual");
+    expect(adapter.proposals).toHaveLength(0);
+    expect(adapter.traces[0]).toMatchObject({
+      name: "describe_change_proposal",
+      status: "error",
+    });
+  });
+
+  it("rejects proposal summaries when the candidate input is not applicable", async () => {
+    const agentTools: AgentToolCatalog = {
+      tools: [
+        {
+          name: "describe_change_proposal",
+          mcpCompatibleName: "describe_change_proposal",
+          description: "test proposal tool",
+          mode: "proposal",
+          risk: "medium",
+          requiresApproval: false,
+          returnsSensitiveData: false,
+          input: {
+            kind: "object",
+            required: ["candidateDocument"],
+            fields: [
+              {
+                name: "candidateDocument",
+                type: "object",
+                description: "candidate",
+              },
+            ],
+          },
+          execute: () => ({
+            ok: true,
+            proposal: {
+              diff: {
+                records: [],
+                summary: {
+                  total: 1,
+                  highRiskCount: 0,
+                  destructiveCount: 0,
+                  truncated: false,
+                  omittedCount: 0,
+                },
+              },
+              requiresApproval: true,
+              canApplyLive: false,
+            },
+          }),
+        },
+      ],
+      getTool: (name) => agentTools.tools.find((item) => item.name === name),
+    };
+    const adapter = createAiSdkEditorTools({
+      agentTools,
+      createProposalId: () => "proposal-1",
+      now: () => 26,
+    });
+
+    const output = await getExecutableTool(adapter.tools, "describe_change_proposal").execute({
+      candidateDocument: {
+        schemaVersion: 1,
+        canvas: createChangedTestDocument().canvas,
+        nodes: [{ id: "host-1", type: "brand_pump", name: "Host" }],
+      },
+    });
+
+    expect(output).toMatchObject({
+      ok: false,
+      code: "candidate-document-invalid",
+    });
+    expect(String((output as Record<string, unknown>).message)).toContain("nodes[0].visual");
+    expect(adapter.proposals).toHaveLength(0);
+    expect(adapter.traces[0]).toMatchObject({
+      name: "describe_change_proposal",
+      status: "error",
+      errorSummary: expect.stringContaining("nodes[0].visual"),
+    });
   });
 
   it("records invalid tool input as a structured tool error", async () => {

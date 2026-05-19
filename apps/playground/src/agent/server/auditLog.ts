@@ -1,3 +1,4 @@
+import type { EditorDocument } from "@ek-aiot/2d-editor";
 import type {
   PlaygroundAgentApprovalStatus,
   PlaygroundAgentRequest,
@@ -45,10 +46,38 @@ function summarizePrompt(value: string | undefined): string | undefined {
   return `${normalized.slice(0, MAX_PROMPT_SUMMARY_LENGTH - 1)}…`;
 }
 
-function redactSensitiveText(value: string): string {
+export function redactSensitiveText(value: string): string {
   return value
     .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, "[redacted]")
     .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]");
+}
+
+function redactDocumentText(value: string): string {
+  return value
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, "[redacted]")
+    .replace(/\bBearer\s+(?!\$\{)[^\s,;]+/gi, "Bearer [redacted]");
+}
+
+function redactDocumentValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => redactDocumentValue(item));
+
+  if (isRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entryValue]) => [
+        key,
+        key !== "key" && SENSITIVE_KEY_PATTERN.test(key)
+          ? "[redacted]"
+          : redactDocumentValue(entryValue),
+      ]),
+    );
+  }
+
+  if (typeof value === "string") return redactDocumentText(value);
+  return value;
+}
+
+export function redactEditorDocumentForAgent(document: EditorDocument): EditorDocument {
+  return redactDocumentValue(document) as EditorDocument;
 }
 
 function isSensitiveValue(value: unknown, options: RedactionOptions): boolean {

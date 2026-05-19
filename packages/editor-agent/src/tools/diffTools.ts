@@ -1,4 +1,4 @@
-import type { EditorDocument } from "@ek-aiot/2d-editor-core";
+import { parseEditorDocumentJson, type EditorDocument } from "@ek-aiot/2d-editor-core";
 
 import { diffEditorDocuments } from "../validation/diffEditorDocuments";
 import type { AgentToolDefinition, CreateEditorAgentToolsOptions } from "../types";
@@ -7,10 +7,32 @@ function toRecord(input: object): Record<string, unknown> {
   return input as Record<string, unknown>;
 }
 
-function isEditorDocumentLike(value: unknown): value is EditorDocument {
-  if (!value || typeof value !== "object") return false;
-  const record = value as Partial<EditorDocument>;
-  return typeof record.schemaVersion === "number" && Array.isArray(record.nodes) && !!record.canvas;
+export type CandidateDocumentParseResult =
+  | { ok: true; document: EditorDocument }
+  | { ok: false; message: string };
+
+export function parseCandidateDocument(value: unknown): CandidateDocumentParseResult {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { ok: false, message: "candidateDocument must be an EditorDocument object." };
+  }
+
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(value);
+  } catch {
+    return { ok: false, message: "candidateDocument must be JSON-serializable." };
+  }
+
+  if (typeof serialized !== "string") {
+    return { ok: false, message: "candidateDocument must be an EditorDocument object." };
+  }
+
+  const parsed = parseEditorDocumentJson(serialized);
+  if (!parsed.ok) {
+    return { ok: false, message: `candidateDocument is invalid: ${parsed.error}` };
+  }
+
+  return { ok: true, document: parsed.value };
 }
 
 function readMaxRecords(input: object): number | undefined {
@@ -20,7 +42,8 @@ function readMaxRecords(input: object): number | undefined {
 
 export function readCandidateDocument(input: object): EditorDocument | undefined {
   const candidate = toRecord(input).candidateDocument;
-  return isEditorDocumentLike(candidate) ? candidate : undefined;
+  const parsed = parseCandidateDocument(candidate);
+  return parsed.ok ? parsed.document : undefined;
 }
 
 export function createDiffTools(
@@ -53,12 +76,12 @@ export function createDiffTools(
         ],
       },
       execute: (input) => {
-        const candidateDocument = readCandidateDocument(input);
-        if (!candidateDocument) {
+        const parsed = parseCandidateDocument(toRecord(input).candidateDocument);
+        if (!parsed.ok) {
           return {
             ok: false,
             code: "candidate-document-required",
-            message: "candidateDocument must be an EditorDocument-like object.",
+            message: parsed.message,
           };
         }
 
@@ -66,7 +89,7 @@ export function createDiffTools(
           ok: true,
           diff: diffEditorDocuments({
             currentDocument: options.getDocument(),
-            candidateDocument,
+            candidateDocument: parsed.document,
             maxRecords: readMaxRecords(input),
           }),
         };

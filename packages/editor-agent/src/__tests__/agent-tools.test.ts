@@ -151,6 +151,26 @@ describe("createEditorAgentTools", () => {
     expect(proposal.canApplyLive).toBe(false);
   });
 
+  it("proposal 工具拒绝缺少完整 node visual 的候选文档", async () => {
+    const current = createDocument();
+    const candidate = structuredClone(current) as unknown as Record<string, unknown>;
+    const firstNode = { ...(current.nodes[0] as unknown as Record<string, unknown>) };
+    delete firstNode.visual;
+    candidate.nodes = [firstNode];
+    const catalog = createEditorAgentTools({ getDocument: () => current });
+
+    const output = await execute(getRequiredTool(catalog, "describe_change_proposal"), {
+      candidateDocument: candidate,
+      title: "添加主机",
+    });
+
+    expect(output).toMatchObject({
+      ok: false,
+      code: "candidate-document-required",
+    });
+    expect(String(output.message)).toContain("nodes[0].visual");
+  });
+
   it("tool results 不输出 mapped runtime values", async () => {
     const catalog = createEditorAgentTools({
       getDocument: () => createDocument(),

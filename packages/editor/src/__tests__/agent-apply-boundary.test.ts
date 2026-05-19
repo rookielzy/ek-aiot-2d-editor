@@ -115,4 +115,41 @@ describe("agent proposal apply boundary", () => {
     expect(await readonlySession.applyProposal(store)).toBeNull();
     expect(readonlySession.error.value?.code).toBe("proposal_readonly");
   });
+
+  it("拒绝缺少完整 node visual 的 malformed proposal，避免 applyDocument 崩溃", async () => {
+    const store = createTestEditorStore();
+    const baseline = buildDocument({ nodes: [buildNode({ id: "node-1", name: "Pump" })] });
+    const hostNode = { ...buildNode({ id: "host-1", name: "主机" }) } as Record<string, unknown>;
+    delete hostNode.visual;
+    const malformedCandidate = {
+      ...baseline,
+      nodes: [...baseline.nodes, hostNode],
+    } as unknown as typeof baseline;
+    store.applyDocument(baseline);
+    store.clearHistory();
+
+    const runtime: EditorAgentRuntime = {
+      run: vi.fn(async () =>
+        successResponse("propose", buildProposal({ candidateDocument: malformedCandidate })),
+      ),
+    };
+    const session = useEditorAgentSession({
+      getRuntime: () => runtime,
+      getMode: () => EditorMode.EDIT,
+      getDocument: () => store.exportDocument(),
+      getSelectedNodeIds: () => [],
+      getMaterials: () => [],
+      getRequiredBindingKeys: () => [],
+      getRuntimeDatasetVariableNames: () => [],
+    });
+    const apply = vi.spyOn(store, "applyDocument");
+
+    await session.runProposal("在画布中间放置一台主机");
+
+    expect(session.proposalState.value.reason).toBe("malformed");
+    expect(await session.applyProposal(store)).toBeNull();
+    expect(apply).not.toHaveBeenCalled();
+    expect(session.error.value?.code).toBe("proposal_malformed");
+    expect(session.error.value?.message).toContain("nodes[1].visual");
+  });
 });

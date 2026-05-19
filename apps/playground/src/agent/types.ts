@@ -76,6 +76,8 @@ export interface PlaygroundAgentPendingProposal {
   status: "pending";
   risk: AgentToolRisk;
   summary: AgentProposalSummary;
+  candidateDocument?: EditorDocument;
+  baseDocumentHash?: string;
 }
 
 export interface PlaygroundAgentToolCallTrace {

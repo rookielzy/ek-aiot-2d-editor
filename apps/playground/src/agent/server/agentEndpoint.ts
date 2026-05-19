@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { redactSensitiveData } from "./auditLog";
+import { redactEditorDocumentForAgent, redactSensitiveData } from "./auditLog";
 import { runEditorAgent, type RunEditorAgentOptions } from "./editorAgent";
 import type { PlaygroundAgentResponse } from "../types";
 import { createAgentErrorResponse } from "../types";
@@ -19,13 +19,29 @@ export interface HandlePlaygroundAgentEndpointInput {
   maxBodyBytes?: number;
 }
 
+export interface SendPlaygroundAgentNodeResponseOptions {
+  runOptions?: RunEditorAgentOptions;
+  maxBodyBytes?: number;
+}
+
 const DEFAULT_MAX_BODY_BYTES = 256 * 1024;
+
+function redactAgentResponse(body: PlaygroundAgentResponse): PlaygroundAgentResponse {
+  const redacted = redactSensitiveData(body) as PlaygroundAgentResponse;
+  if (body.ok && redacted.ok && body.proposal?.candidateDocument && redacted.proposal) {
+    redacted.proposal = {
+      ...redacted.proposal,
+      candidateDocument: redactEditorDocumentForAgent(body.proposal.candidateDocument),
+    };
+  }
+  return redacted;
+}
 
 function jsonResult(status: number, body: PlaygroundAgentResponse): PlaygroundAgentEndpointResult {
   return {
     status,
     headers: { "content-type": "application/json; charset=utf-8" },
-    body: redactSensitiveData(body) as PlaygroundAgentResponse,
+    body: redactAgentResponse(body),
   };
 }
 
@@ -85,12 +101,15 @@ export function readNodeRequestBody(
 export async function sendPlaygroundAgentNodeResponse(
   request: IncomingMessage,
   response: ServerResponse,
+  options: SendPlaygroundAgentNodeResponseOptions = {},
 ): Promise<void> {
   try {
-    const bodyText = await readNodeRequestBody(request);
+    const bodyText = await readNodeRequestBody(request, options.maxBodyBytes);
     const result = await handlePlaygroundAgentEndpoint({
       method: request.method,
       bodyText,
+      runOptions: options.runOptions,
+      maxBodyBytes: options.maxBodyBytes,
     });
     response.statusCode = result.status;
     for (const [key, value] of Object.entries(result.headers)) {

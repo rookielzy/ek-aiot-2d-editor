@@ -94,6 +94,8 @@ export type {
 } from "./runtime/connectors/webSocket";
 
 export { collectRequiredBindingKeys } from "./runtime/requiredBindingKeys";
+export { parseEditorDocumentJson } from "./utils/editorDocumentCodec";
+export type { ParseEditorDocumentResult } from "@ek-aiot/2d-editor-core";
 
 export {
   buildRuntimeDatasetFetchRequest,

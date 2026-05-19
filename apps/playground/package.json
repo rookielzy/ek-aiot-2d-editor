@@ -15,6 +15,7 @@
     "@ai-sdk/openai": "^3.0.64",
     "@ek-aiot/2d-editor": "workspace:*",
     "@ek-aiot/2d-editor-agent": "workspace:*",
+    "@ek-aiot/2d-editor-core": "workspace:*",
     "ai": "^6.0.184",
     "konva": "^10.2.0",
     "pinia": "^3.0.4",
