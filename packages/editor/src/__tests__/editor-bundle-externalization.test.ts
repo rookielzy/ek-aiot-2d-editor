@@ -22,4 +22,25 @@ describe("editor bundle externalization", () => {
     expect(viteConfigText).toContain("pinia");
     expect(viteConfigText).toContain("konva");
   });
+
+  it("不声明 AI SDK、MCP SDK 或 provider SDK 依赖", () => {
+    const packageJson = JSON.parse(packageJsonText) as {
+      dependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const forbidden = [
+      "ai",
+      "@ai-sdk/openai",
+      "@ai-sdk/anthropic",
+      "@modelcontextprotocol/sdk",
+      "openai",
+      "@anthropic-ai/sdk",
+    ];
+
+    for (const name of forbidden) {
+      expect(packageJson.dependencies?.[name]).toBeUndefined();
+      expect(packageJson.peerDependencies?.[name]).toBeUndefined();
+    }
+  });
 });

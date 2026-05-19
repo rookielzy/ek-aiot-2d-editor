@@ -2,7 +2,7 @@
 
 2D 编辑器组件库（Vue 3 + Pinia + Konva）。支持拖拽入画、属性编辑、设备绑定与测点挂载、HTTP 数据源配置、`bindingValues` 运行时值渲染、JSON 导入导出、PNG 导出，以及 `edit / preview / display` 三态。
 
-完整文档：`../../docs/README.md`
+完整文档：`../../docs/README.md`。Agent 集成边界见：`../../docs/agent-integration.md`
 
 ## 安装
 
@@ -68,7 +68,7 @@ Vue `EditorShell mode="display"` 会自动轮询当前 store 文档中的 enable
 ```vue
 <EditorShell
   mode="display"
-  :runtime-dataset-variables="{ tenant: 'acme', token: 'runtime-token' }"
+  :runtime-dataset-variables="{ tenant: 'acme', token: '<host-value>' }"
 />
 ```
 
@@ -94,6 +94,42 @@ const bindingValues: BindingValues = {
   </div>
 </template>
 ```
+
+## Agent（可选）
+
+`EditorShell` 默认是 no Agent 模式。只有宿主显式传入 `agentRuntime` 时，Vue 壳层才显示 Agent 面板和
+toolbar 入口。
+
+```vue
+<script setup lang="ts">
+import { EditorShell, type EditorAgentRuntime } from "@ek-aiot/2d-editor";
+
+const agentRuntime: EditorAgentRuntime = {
+  async run(request) {
+    return fetch("/api/agent", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(request),
+    }).then((response) => response.json());
+  },
+};
+</script>
+
+<template>
+  <EditorShell mode="edit" :agent-runtime="agentRuntime" />
+</template>
+```
+
+边界：
+
+- 本包只依赖 model-free `@ek-aiot/2d-editor-agent` 类型和工具契约；不携带 AI SDK、MCP SDK 或 provider SDK。
+- 模型 provider、API key 和 runtime endpoint 由 host/playground/server runtime 负责。
+- Agent request 只包含 document、selected ids、mode、material summary、required binding keys、runtime dataset placeholder names 和 runtime dataset variable names。
+- `bindingValues` live values、runtime dataset variable values、dataset test values、Authorization/Cookie/provider secrets 不进入 request、prompt 或 audit log。
+- Agent proposal 确认前不修改 live editor state；确认后必须走 Pinia store apply boundary。
+- `preview` / `display` 可以 audit 和展示 proposal，但不能 apply proposal。
+
+完整说明和类型检查示例见 `../../docs/agent-integration.md` 与 `../../docs/examples/agent/README.md`。
 
 ## 样式（Tailwind / 非 Tailwind）
 

@@ -16,6 +16,7 @@
     "test:react": "pnpm -C apps/react-playground test",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
+    "typecheck:docs": "tsc -p docs/examples/agent/tsconfig.json --noEmit",
     "lint": "eslint .",
     "format": "prettier . --write",
     "format:check": "prettier . --check"

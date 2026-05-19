@@ -51,6 +51,11 @@ describe("MCP app package boundary", () => {
     expect(packageJson.dependencies?.["@modelcontextprotocol/sdk"]).toBeDefined();
     expect(packageJson.dependencies?.zod).toBeDefined();
     expect(packageJson.dependencies?.["@ek-aiot/2d-editor-agent"]).toBe("workspace:*");
+    expect(packageJson.dependencies?.ai).toBeUndefined();
+    expect(packageJson.dependencies?.["@ai-sdk/openai"]).toBeUndefined();
+    expect(packageJson.dependencies?.["@ai-sdk/anthropic"]).toBeUndefined();
+    expect(packageJson.dependencies?.openai).toBeUndefined();
+    expect(packageJson.dependencies?.["@anthropic-ai/sdk"]).toBeUndefined();
 
     const publishedPackages = [
       "packages/editor-core/package.json",

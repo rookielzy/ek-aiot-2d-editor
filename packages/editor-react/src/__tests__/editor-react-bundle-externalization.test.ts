@@ -35,6 +35,11 @@ describe("editor-react bundle externalization", () => {
     expect(packageJson.peerDependencies?.pinia).toBeUndefined();
     expect(packageJson.dependencies?.["@ek-aiot/2d-editor"]).toBeUndefined();
     expect(packageJson.dependencies?.ai).toBeUndefined();
+    expect(packageJson.dependencies?.["@modelcontextprotocol/sdk"]).toBeUndefined();
+    expect(packageJson.dependencies?.["@ai-sdk/openai"]).toBeUndefined();
+    expect(packageJson.dependencies?.["@ai-sdk/anthropic"]).toBeUndefined();
+    expect(packageJson.dependencies?.openai).toBeUndefined();
+    expect(packageJson.dependencies?.["@anthropic-ai/sdk"]).toBeUndefined();
   });
 
   it("Vite external 覆盖 React/ReactDOM/Konva/core/agent + Node builtins，且不包含 Vue/Pinia", () => {

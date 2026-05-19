@@ -5,6 +5,7 @@
 - 一个 Vue 组件：`EditorShell`
 - 一套可序列化的数据结构：`EditorDocument`（JSON 可导入导出）
 - 一组运行态输入：`mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy`
+- 一个可选 Agent runtime 入口：`agentRuntime`（host-injected；默认不启用）
 - 一个默认 Pinia store：`useEditorStore()`（默认 id = `editor`）
 - 一个 store factory：`createEditorStore(storeId)`（多实例隔离）
 
@@ -702,7 +703,44 @@ import {
 - 你已经有自研网络层
 - 你只想复用协议解析、归约与 WS 订阅消息生成逻辑
 
-## 10. 外部 MCP server（可选）
+## 10. Agent runtime（可选）
+
+Vue shell 默认是 no Agent 模式。只有宿主传入 `agentRuntime` 后，`EditorShell` 才显示 Agent 面板。
+
+```vue
+<script setup lang="ts">
+import { EditorShell, type EditorAgentRuntime } from "@ek-aiot/2d-editor";
+
+const agentRuntime: EditorAgentRuntime = {
+  async run(request) {
+    return fetch("/api/agent", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(request),
+    }).then((response) => response.json());
+  },
+};
+</script>
+
+<template>
+  <EditorShell mode="edit" :agent-runtime="agentRuntime" />
+</template>
+```
+
+安全上下文：
+
+- request 只包含 `EditorDocument`、selected ids、mode、material summary、required binding keys、runtime
+  dataset placeholder names 和 runtime dataset variable names
+- 不包含 `bindingValues` live values、runtime dataset variable values、dataset test values、provider secrets、
+  Authorization/Cookie/password/secret-like values
+- `agentRuntime` 是宿主注入的 adapter；`@ek-aiot/2d-editor` 不内置 AI SDK、MCP SDK 或 provider SDK
+- Agent 生成 candidate proposal；确认前不修改 live editor state
+- 确认 apply 走 Pinia store boundary；runtime 不能直接改 store
+- `preview` / `display` 可以 audit 和展示 proposal，但不能 apply proposal
+
+类型检查示例见 `./examples/agent/vue-host-runtime.ts`。完整模式矩阵见 `./agent-integration.md`。
+
+## 11. 外部 MCP server（可选）
 
 仓库内的 `apps/editor-mcp-server` 是一个独立的本地 MCP stdio 进程，用来让外部 Agent client 读取、校验、diff 和生成 `EditorDocument` 候选变更。它不是 `@ek-aiot/2d-editor` 的运行时依赖，也不需要模型 provider key。
 

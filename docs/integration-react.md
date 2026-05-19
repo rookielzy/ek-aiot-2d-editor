@@ -9,6 +9,7 @@
 | `@ek-aiot/2d-editor-core`  | 框架无关引擎层（browser-first） | `createStage`、schema/runtime types、bindingValues protocol/connectors、codec/utils  | Vue UI、Pinia store、内置 materials assets、dnd 协议、`types/ui` |
 | `@ek-aiot/2d-editor`       | Vue 壳层                        | `EditorShell`、Pinia store、现成面板与交互壳层                                       | React 壳层                                                       |
 | `@ek-aiot/2d-editor-react` | React 壳层                      | `ReactEditorShell`、controller/hooks、toolbar、MaterialPanel、RightSidebar、CSS 出口 | Vue/Pinia 壳层、自定义业务后端连接                               |
+| `@ek-aiot/2d-editor-agent` | Agent 工具核心                  | model-free context、validation、diff、proposal 契约                                  | AI SDK、MCP transport、live apply                                |
 
 如果你在 Vue 项目里直接使用组件，请走 `docs/integration.md`。如果你在 React 项目中需要完整编辑器 UX，优先使用 `@ek-aiot/2d-editor-react`。只有在你要自建 React UI/状态管理时，才直接使用 `@ek-aiot/2d-editor-core`。
 
@@ -317,7 +318,43 @@ pnpm dev:react
 5. 修改 runtime values，确认绑定文本、颜色规则、管道流动变化。
 6. 导入/导出 JSON，导出 PNG。
 
-## 12. 外部 MCP server（可选）
+## 12. Agent runtime（可选）
+
+React shell 默认是 no Agent 模式。只有宿主传入 `agentRuntime` 后，`ReactEditorShell` 才显示 Agent 面板。
+
+```tsx
+import { EditorMode } from "@ek-aiot/2d-editor-core";
+import { ReactEditorShell, type ReactEditorAgentRuntime } from "@ek-aiot/2d-editor-react";
+
+const agentRuntime: ReactEditorAgentRuntime = {
+  async run(request) {
+    return fetch("/api/agent", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(request),
+    }).then((response) => response.json());
+  },
+};
+
+export function ReactEditorPage() {
+  return <ReactEditorShell mode={EditorMode.EDIT} agentRuntime={agentRuntime} />;
+}
+```
+
+安全上下文：
+
+- request 只包含 `EditorDocument`、selected ids、mode、material summary、required binding keys、runtime
+  dataset variable names 和 agent context summary
+- 不包含 `bindingValues` live values、runtime dataset variable values、dataset test values、provider secrets、
+  Authorization/Cookie/password/secret-like values
+- `agentRuntime` 是宿主注入的 adapter；`@ek-aiot/2d-editor-react` 不内置 AI SDK、MCP SDK 或 provider SDK
+- Agent 生成 candidate proposal；确认前不修改 live editor state
+- 确认 apply 走 controller `applyDocument` boundary；runtime 不能直接改 controller state
+- `preview` / `display` 可以 audit 和展示 proposal，但不能 apply proposal
+
+类型检查示例见 `./examples/agent/react-host-runtime.tsx`。完整模式矩阵见 `./agent-integration.md`。
+
+## 13. 外部 MCP server（可选）
 
 React 宿主可以把已导出的 `EditorDocument` JSON 交给 `apps/editor-mcp-server` 做 out-of-process 检查、校验、diff 和候选变更提案。`@ek-aiot/2d-editor-react` 本身不依赖 MCP SDK，也不需要模型 provider key。
 
@@ -339,13 +376,13 @@ pnpm dev:mcp -- --allowed-root "$PWD"
 
 更多工具列表和 Inspector smoke 入口见 `apps/editor-mcp-server/README.md`。
 
-## 13. 阶段边界与后续迁移
+## 14. 阶段边界与后续迁移
 
 当前 React 推荐路径已经是 `@ek-aiot/2d-editor-react` full shell。`docs/examples/react-core/*` 保留给自定义 React 壳层或只使用 core 的高级场景。
 
 后续阶段（Unit 5/6）会补齐 headless 能力。建议现在就把 React 宿主中的“bridge 纯函数”与“UI 壳层”分离，后续迁移成本最低。
 
-## 14. CRA/Webpack 5 验收清单
+## 15. CRA/Webpack 5 验收清单
 
 最小验收建议按以下顺序执行：
 

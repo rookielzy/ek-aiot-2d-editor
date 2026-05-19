@@ -4,6 +4,8 @@
 
 文档入口：`../../docs/README.md`
 
+Agent 集成说明：`../../docs/agent-integration.md`
+
 ## 开发
 
 在仓库根目录执行：
@@ -23,6 +25,7 @@ pnpm dev
 - 该应用会渲染 `<ReactEditorShell />`（见 `src/App.tsx`）
 - Vite alias 直接指向 `packages/editor-react/src/index.ts`、`packages/editor-react/style.css` 和 `packages/editor-core/src/index.ts`
 - 该应用用于验证 React 壳层，不依赖 `vue`、`pinia` 或 `@ek-aiot/2d-editor`
+- Agent runtime 由 host 注入；React package 不携带 AI SDK、MCP SDK 或 provider key
 - 默认 `pnpm dev` 仍启动 Vue playground；React playground 需要显式使用 `pnpm dev:react`
 
 ## 手动冒烟清单

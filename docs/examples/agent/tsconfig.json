@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "baseUrl": ".",
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@ek-aiot/2d-editor": ["../../../packages/editor/src/index.ts"],
+      "@ek-aiot/2d-editor-agent": ["../../../packages/editor-agent/src/index.ts"],
+      "@ek-aiot/2d-editor-core": ["../../../packages/editor-core/src/index.ts"],
+      "@ek-aiot/2d-editor-react": ["../../../packages/editor-react/src/index.ts"]
+    }
+  },
+  "include": ["./*.ts", "./*.tsx", "./*.d.ts"]
+}

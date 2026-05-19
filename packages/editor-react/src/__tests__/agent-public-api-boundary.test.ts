@@ -47,6 +47,10 @@ describe("React Agent public API and dependency boundary", () => {
     expect(packageJson.dependencies?.["@ek-aiot/2d-editor-agent"]).toBe("workspace:*");
     expect(packageJson.dependencies?.ai).toBeUndefined();
     expect(packageJson.dependencies?.["@ai-sdk/openai"]).toBeUndefined();
+    expect(packageJson.dependencies?.["@ai-sdk/anthropic"]).toBeUndefined();
+    expect(packageJson.dependencies?.["@modelcontextprotocol/sdk"]).toBeUndefined();
+    expect(packageJson.dependencies?.openai).toBeUndefined();
+    expect(packageJson.dependencies?.["@anthropic-ai/sdk"]).toBeUndefined();
     expect(packageJson.peerDependencies?.vue).toBeUndefined();
     expect(packageJson.peerDependencies?.pinia).toBeUndefined();
     expect(viteConfigText).toContain("@ek-aiot/2d-editor-agent");

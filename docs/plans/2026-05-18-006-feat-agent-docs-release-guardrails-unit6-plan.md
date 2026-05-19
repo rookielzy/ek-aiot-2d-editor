@@ -1,7 +1,7 @@
 ---
 title: "feat: Detail agent documentation examples and release guardrails unit"
 type: feat
-status: active
+status: completed
 date: 2026-05-18
 origin: docs/plans/2026-05-17-001-feat-agent-native-editor-plan.md
 ---

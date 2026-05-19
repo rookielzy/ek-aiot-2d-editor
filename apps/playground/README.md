@@ -4,6 +4,8 @@
 
 文档入口：`../../docs/README.md`
 
+Agent 集成说明：`../../docs/agent-integration.md`
+
 ## 开发
 
 在仓库根目录执行：
@@ -25,7 +27,7 @@ playground 已把 `/api/runtime` 代理到 `http://127.0.0.1:5177`，并向
 ```json
 {
   "tenant": "demo",
-  "token": "demo-token"
+  "token": "<host-value>"
 }
 ```
 
@@ -54,7 +56,11 @@ OPENAI_BASE_URL=
 安全边界：
 
 - AI SDK 和 provider SDK 只在 playground 的 Node/Vite server runtime 中使用。
+- `OPENAI_API_KEY`、`PLAYGROUND_AGENT_MODEL`、`OPENAI_BASE_URL` 只从 dev server 环境读取，不作为
+  `EditorShell` prop 或浏览器环境变量传入。
 - 浏览器请求只发送 document snapshot、selected ids、mode、material summary、dataset placeholder
   names 和 runtime variable names。
 - `runtimeDatasetVariables` 的当前值、provider key、cookie、authorization header resolved value 和
   live `bindingValues` 不会进入 request、prompt 或 audit log。
+- 自动化测试和 docs examples 不需要真实 provider key。缺少 provider 配置时，endpoint 返回
+  `agent_not_configured`，editor 本体仍可启动。

@@ -64,7 +64,11 @@ describe("editor-agent package boundary", () => {
       "ai",
       "@ai-sdk/vue",
       "@ai-sdk/react",
+      "@ai-sdk/openai",
+      "@ai-sdk/anthropic",
       "@modelcontextprotocol/sdk",
+      "openai",
+      "@anthropic-ai/sdk",
     ];
 
     expect(packageJson.dependencies?.["@ek-aiot/2d-editor-core"]).toBe("workspace:*");

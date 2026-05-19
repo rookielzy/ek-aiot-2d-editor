@@ -4,6 +4,8 @@ Private workspace app that exposes `EditorDocument` inspection and proposal tool
 
 This server does not call models, does not need provider API keys, and does not embed Vue, React, Pinia or Konva UI runtimes. External MCP clients provide the model loop; this process provides local editor tools.
 
+Canonical Agent integration docs: `../../docs/agent-integration.md`
+
 ## Transport
 
 The MVP transport is local stdio:
@@ -49,6 +51,8 @@ Before writing, the server reloads the source file, compares the current hash to
 ## Privacy Boundary
 
 Tool inputs, tool outputs and logs must not expose runtime `bindingValues`, runtime dataset variable values, cookies, Authorization headers, API keys, passwords or secret-like token values. The MCP app delegates editor semantics to `@ek-aiot/2d-editor-agent` and applies adapter-level redaction to logs and structured errors.
+
+The server only sees explicit document targets. It does not read the current browser editor state and does not infer a hidden active document from Vue or React shells.
 
 ## Local Checks
 

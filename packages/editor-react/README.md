@@ -4,6 +4,8 @@ React 壳层包。本包已提供可订阅的 **editor controller + hooks**、`C
 bridge、顶部 toolbar、window hotkeys、JSON/PNG 导入导出、MaterialPanel、RightSidebar 和节点属性面板，
 用于把 `@ek-aiot/2d-editor-core` 的 headless state/actions 接入 React 渲染生命周期。
 
+完整 Agent 集成边界见：`../../docs/agent-integration.md`
+
 ## 安装与使用
 
 > 本包为 ESM-only library，依赖 Vite library build 产物。真正发布到 npm 前会在后续发布单元做 registry preflight。
@@ -100,8 +102,45 @@ export function App() {
 - 不把 material catalog、运行态状态或 UI messages 写入 `EditorDocument`
 - 不公开面板内部 draft hooks；自定义 UI 应继续通过 controller + hooks 读写
 - 不依赖 `vue` / `pinia`，也不依赖 `@ek-aiot/2d-editor`（Vue 壳层）
+- 不内置模型 provider、AI SDK runtime 或 MCP SDK
 
 ## 依赖边界
 
 - `react` / `react-dom` / `konva`：peerDependencies（由宿主应用提供）
 - `@ek-aiot/2d-editor-core`：dependency（随包安装）
+- `@ek-aiot/2d-editor-agent`：model-free dependency，用于 Agent 类型、summary、validation 和 proposal 契约
+- AI SDK、MCP SDK、provider SDK、Vue、Pinia 不属于本包依赖
+
+## Agent（可选）
+
+`ReactEditorShell` 默认是 no Agent 模式。只有宿主显式传入 `agentRuntime` 时，React 壳层才显示 Agent
+面板和 toolbar 入口。
+
+```tsx
+import { EditorMode } from "@ek-aiot/2d-editor-core";
+import { ReactEditorShell, type ReactEditorAgentRuntime } from "@ek-aiot/2d-editor-react";
+
+const agentRuntime: ReactEditorAgentRuntime = {
+  async run(request) {
+    return fetch("/api/agent", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(request),
+    }).then((response) => response.json());
+  },
+};
+
+export function App() {
+  return <ReactEditorShell mode={EditorMode.EDIT} agentRuntime={agentRuntime} />;
+}
+```
+
+边界：
+
+- 模型 provider、API key 和 runtime endpoint 由 host/server runtime 负责。
+- Agent request 只包含 document、selected ids、mode、material summary、required binding keys、runtime dataset variable names 和 agent context summary。
+- `bindingValues` live values、runtime dataset variable values、dataset test values、Authorization/Cookie/provider secrets 不进入 request、prompt 或 audit log。
+- Agent proposal 确认前不修改 live editor state；确认后必须走 controller `applyDocument` boundary。
+- `preview` / `display` 可以 audit 和展示 proposal，但不能 apply proposal。
+
+类型检查示例见 `../../docs/examples/agent/react-host-runtime.tsx`。

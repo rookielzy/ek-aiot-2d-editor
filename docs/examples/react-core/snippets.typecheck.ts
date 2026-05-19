@@ -164,13 +164,13 @@ const datasetBridge = createHttpDatasetRuntimeBindingBridge({
       },
     ],
   },
-  variables: { tenant: "acme", token: "runtime-token" },
+  variables: { tenant: "acme", token: "<host-value>" },
   onUpdate(values) {
     void values;
   },
 });
 
-datasetBridge.setVariables({ tenant: "acme", token: "next-token" });
+datasetBridge.setVariables({ tenant: "acme", token: "<next-host-value>" });
 datasetBridge.stop();
 
 const hostProps = {
