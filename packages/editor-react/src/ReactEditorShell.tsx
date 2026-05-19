@@ -13,6 +13,7 @@ import {
   type RuntimeDatasetVariableValues,
   type RuntimeHttpDatasetConnectorError,
 } from "@ek-aiot/2d-editor-core";
+import type { AgentAffectedRef } from "@ek-aiot/2d-editor-agent";
 import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -20,6 +21,7 @@ import { CanvasHost, type CanvasHostProps } from "./CanvasHost";
 import { EditorToolbar } from "./components/EditorToolbar";
 import { MaterialPanel } from "./components/MaterialPanel";
 import { RightSidebar } from "./components/RightSidebar";
+import { AgentPanel } from "./components/agent/AgentPanel";
 import { DataSourcesDrawer } from "./components/datasets/DataSourcesDrawer";
 import {
   createEditorController,
@@ -28,6 +30,7 @@ import {
   type EditorDocumentChangeMeta,
 } from "./controller/editorController";
 import { EditorControllerProvider } from "./controller/editorControllerContext";
+import { useEditorAgentSession } from "./hooks/useEditorAgentSession";
 import { useEditorController, useEditorSnapshot } from "./hooks/useEditorController";
 import { useEditorHotkeys } from "./hooks/useEditorHotkeys";
 import { useRuntimeDatasetPolling } from "./hooks/useRuntimeDatasetPolling";
@@ -42,6 +45,13 @@ import {
   resolveReactEditorMaterials,
   type MaterialMergeStrategy as MaterialMergeStrategyValue,
 } from "./materials/resolve";
+import type {
+  ReactEditorAgentAuditCompleteEvent,
+  ReactEditorAgentErrorEvent,
+  ReactEditorAgentProposalAppliedEvent,
+  ReactEditorAgentProposalDeniedEvent,
+  ReactEditorAgentRuntime,
+} from "./types/agent";
 
 const EMPTY_MATERIALS: readonly MaterialItem[] = [];
 const EMPTY_BINDING_VALUES: BindingValues = {};
@@ -81,6 +91,11 @@ export type ReactEditorShellProps = {
   onDocumentChange?: (doc: EditorDocument, meta: EditorDocumentChangeMeta) => void;
   onRuntimeDatasetError?: (error: RuntimeHttpDatasetConnectorError) => void;
   onRuntimeDatasetConflict?: (conflicts: RuntimeDatasetKeyConflict[]) => void;
+  agentRuntime?: ReactEditorAgentRuntime;
+  onAgentError?: (event: ReactEditorAgentErrorEvent) => void;
+  onAgentAuditComplete?: (event: ReactEditorAgentAuditCompleteEvent) => void;
+  onAgentProposalApplied?: (event: ReactEditorAgentProposalAppliedEvent) => void;
+  onAgentProposalDenied?: (event: ReactEditorAgentProposalDeniedEvent) => void;
   onStageHandleChange?: CanvasHostProps["onStageHandleChange"];
   children?: ReactNode;
 };
@@ -100,10 +115,95 @@ type ReactEditorShellContentProps = Pick<
   | "runtimeDatasetVariables"
   | "onRuntimeDatasetError"
   | "onRuntimeDatasetConflict"
+  | "agentRuntime"
+  | "onAgentError"
+  | "onAgentAuditComplete"
+  | "onAgentProposalApplied"
+  | "onAgentProposalDenied"
 > & {
   messages: ReactEditorMessages;
   baseBindingValues?: BindingValues;
 };
+
+type AgentPanelBridgeProps = {
+  open: boolean;
+  runtime: ReactEditorAgentRuntime;
+  messages: ReactEditorMessages;
+  runtimeDatasetVariableNames: readonly string[];
+  requiredBindingKeys: readonly string[];
+  onClose: () => void;
+  onError?: (event: ReactEditorAgentErrorEvent) => void;
+  onAuditComplete?: (event: ReactEditorAgentAuditCompleteEvent) => void;
+  onProposalApplied?: (event: ReactEditorAgentProposalAppliedEvent) => void;
+  onProposalDenied?: (event: ReactEditorAgentProposalDeniedEvent) => void;
+};
+
+function AgentPanelBridge({
+  open,
+  runtime,
+  messages,
+  runtimeDatasetVariableNames,
+  requiredBindingKeys,
+  onClose,
+  onError,
+  onAuditComplete,
+  onProposalApplied,
+  onProposalDenied,
+}: AgentPanelBridgeProps) {
+  const controller = useEditorController();
+  const snapshot = useEditorSnapshot();
+
+  const resolveAffectedLabel = useCallback(
+    (affected: AgentAffectedRef): string => {
+      if (affected.label) return affected.label;
+
+      if (affected.kind === "node" && affected.id) {
+        return (
+          controller.getSnapshot().headlessState.nodes.find((node) => node.id === affected.id)
+            ?.name ?? `${messages.agent.unknownNode}: ${affected.id}`
+        );
+      }
+
+      if (affected.kind === "dataset" && affected.id) {
+        return (
+          controller
+            .getSnapshot()
+            .headlessState.runtimeDatasets.find((dataset) => dataset.id === affected.id)?.name ??
+          affected.id
+        );
+      }
+
+      return affected.id ?? affected.parentId ?? affected.kind;
+    },
+    [controller, messages.agent.unknownNode, snapshot.revision],
+  );
+
+  const session = useEditorAgentSession({
+    runtime,
+    getDocument: () => controller.exportDocument(),
+    getSelectedNodeIds: () => controller.getSnapshot().selectedNodeIds,
+    getMaterials: () => controller.getSnapshot().materials,
+    getMode: () => controller.getSnapshot().mode,
+    getRuntimeDatasetVariableNames: () => runtimeDatasetVariableNames,
+    getRequiredBindingKeys: () => requiredBindingKeys,
+    applyDocument: (document, options) => controller.applyDocument(document, options),
+    onError,
+    onAuditComplete,
+    onProposalApplied,
+    onProposalDenied,
+  });
+
+  return (
+    <AgentPanel
+      open={open}
+      mode={snapshot.mode}
+      messages={messages}
+      session={session}
+      resolveAffectedLabel={resolveAffectedLabel}
+      onClose={onClose}
+    />
+  );
+}
 
 function ReactEditorShellContent({
   className,
@@ -120,6 +220,11 @@ function ReactEditorShellContent({
   runtimeDatasetVariables: runtimeDatasetVariablesProp,
   onRuntimeDatasetError,
   onRuntimeDatasetConflict,
+  agentRuntime,
+  onAgentError,
+  onAgentAuditComplete,
+  onAgentProposalApplied,
+  onAgentProposalDenied,
   baseBindingValues,
 }: ReactEditorShellContentProps) {
   const controller = useEditorController();
@@ -128,6 +233,7 @@ function ReactEditorShellContent({
   const previousRuntimeKeysRef = useRef<Set<string>>(new Set());
   const runtimeAppliedRef = useRef(false);
   const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
+  const [agentPanelOpen, setAgentPanelOpen] = useState(false);
   const [runtimeDatasetSessionVariables, setRuntimeDatasetSessionVariables] = useState<
     Record<string, string>
   >({});
@@ -226,6 +332,15 @@ function ReactEditorShellContent({
     setDataSourcesOpen(false);
   }
 
+  function openAgentPanel(): void {
+    if (!agentRuntime) return;
+    setAgentPanelOpen(true);
+  }
+
+  function closeAgentPanel(): void {
+    setAgentPanelOpen(false);
+  }
+
   function setRuntimeDatasetSessionVariable(name: string, value: string): void {
     setRuntimeDatasetSessionVariables((current) => ({ ...current, [name]: value }));
   }
@@ -240,6 +355,8 @@ function ReactEditorShellContent({
           resetView={resetView}
           fitToWorld={fitToWorld}
           onOpenDataSources={openDataSources}
+          agentEnabled={Boolean(agentRuntime)}
+          onOpenAgent={openAgentPanel}
         />
 
         <div className="ek-editor-react__body">
@@ -265,6 +382,20 @@ function ReactEditorShellContent({
           onSetVariable={setRuntimeDatasetSessionVariable}
           onClose={closeDataSources}
         />
+        {agentRuntime ? (
+          <AgentPanelBridge
+            open={agentPanelOpen}
+            runtime={agentRuntime}
+            messages={messages}
+            runtimeDatasetVariableNames={Object.keys(runtimeDatasetVariables)}
+            requiredBindingKeys={requiredBindingKeys}
+            onClose={closeAgentPanel}
+            onError={onAgentError}
+            onAuditComplete={onAgentAuditComplete}
+            onProposalApplied={onAgentProposalApplied}
+            onProposalDenied={onAgentProposalDenied}
+          />
+        ) : null}
       </div>
     </div>
   );
@@ -334,6 +465,11 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
         runtimeDatasetVariables={props.runtimeDatasetVariables}
         onRuntimeDatasetError={props.onRuntimeDatasetError}
         onRuntimeDatasetConflict={props.onRuntimeDatasetConflict}
+        agentRuntime={props.agentRuntime}
+        onAgentError={props.onAgentError}
+        onAgentAuditComplete={props.onAgentAuditComplete}
+        onAgentProposalApplied={props.onAgentProposalApplied}
+        onAgentProposalDenied={props.onAgentProposalDenied}
         baseBindingValues={baseBindingValues}
       >
         {props.children}

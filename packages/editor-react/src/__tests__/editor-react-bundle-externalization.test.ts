@@ -25,6 +25,7 @@ describe("editor-react bundle externalization", () => {
     expect(packageJson.publishConfig?.access).toBe("public");
 
     expect(packageJson.dependencies?.["@ek-aiot/2d-editor-core"]).toBeDefined();
+    expect(packageJson.dependencies?.["@ek-aiot/2d-editor-agent"]).toBeDefined();
 
     expect(packageJson.peerDependencies?.react).toBeDefined();
     expect(packageJson.peerDependencies?.["react-dom"]).toBeDefined();
@@ -33,13 +34,15 @@ describe("editor-react bundle externalization", () => {
     expect(packageJson.peerDependencies?.vue).toBeUndefined();
     expect(packageJson.peerDependencies?.pinia).toBeUndefined();
     expect(packageJson.dependencies?.["@ek-aiot/2d-editor"]).toBeUndefined();
+    expect(packageJson.dependencies?.ai).toBeUndefined();
   });
 
-  it("Vite external 覆盖 React/ReactDOM/Konva/core + Node builtins，且不包含 Vue/Pinia", () => {
+  it("Vite external 覆盖 React/ReactDOM/Konva/core/agent + Node builtins，且不包含 Vue/Pinia", () => {
     expect(viteConfigText).toContain("react");
     expect(viteConfigText).toContain("react-dom");
     expect(viteConfigText).toContain("konva");
     expect(viteConfigText).toContain("@ek-aiot/2d-editor-core");
+    expect(viteConfigText).toContain("@ek-aiot/2d-editor-agent");
 
     expect(viteConfigText).toContain("builtinModules");
 

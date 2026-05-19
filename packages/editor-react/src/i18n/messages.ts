@@ -29,8 +29,56 @@ export interface ReactEditorMessages {
     exportJson: string;
     exportPng: string;
     pngRatio: string;
+    agent: string;
     drawPipeHint: string;
     editPipeHint: string;
+  };
+  agent: {
+    title: string;
+    close: string;
+    subtitle: string;
+    promptLabel: string;
+    promptPlaceholder: string;
+    audit: string;
+    propose: string;
+    proposalReadonly: string;
+    loading: string;
+    emptyAudit: string;
+    noProposal: string;
+    issues: string;
+    affected: string;
+    auditId: string;
+    toolCalls: string;
+    error: string;
+    proposal: string;
+    summary: string;
+    rationale: string;
+    risk: string;
+    diff: string;
+    noDiff: string;
+    approve: string;
+    reject: string;
+    applied: string;
+    denied: string;
+    approvalWarning: string;
+    blocked: string;
+    unknownNode: string;
+    severityInfo: string;
+    severityWarning: string;
+    severityError: string;
+    statusOk: string;
+    statusWarning: string;
+    statusError: string;
+    categoryDocument: string;
+    categoryBinding: string;
+    categoryRuntimeRule: string;
+    categoryPipeFlow: string;
+    categoryRuntimeDataset: string;
+    categoryLayout: string;
+    categoryMaterial: string;
+    categorySecurity: string;
+    categoryDiff: string;
+    categoryUnknown: string;
   };
   dataSources: {
     title: string;
@@ -321,8 +369,56 @@ export const DEFAULT_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     exportJson: "导出 JSON",
     exportPng: "导出 PNG",
     pngRatio: "PNG 倍率",
+    agent: "Agent",
     drawPipeHint: "Enter/双击完成 / Esc 取消 / Shift：临时自由",
     editPipeHint: "正交默认 / Shift 临时自由 / 双击线段插点 / 双击点删点 / Esc 回到选择",
+  },
+  agent: {
+    title: "Agent 助手",
+    close: "关闭",
+    subtitle: "读取当前画布上下文，质检或生成待确认变更",
+    promptLabel: "变更请求",
+    promptPlaceholder: "描述希望 Agent 调整的内容",
+    audit: "运行质检",
+    propose: "生成变更",
+    proposalReadonly: "当前模式只读，不能生成可应用变更",
+    loading: "处理中",
+    emptyAudit: "暂无质检结果",
+    noProposal: "暂无待确认变更",
+    issues: "问题",
+    affected: "影响",
+    auditId: "Audit ID",
+    toolCalls: "工具调用",
+    error: "错误",
+    proposal: "候选变更",
+    summary: "摘要",
+    rationale: "理由",
+    risk: "风险",
+    diff: "差异",
+    noDiff: "候选文档没有变化",
+    approve: "应用变更",
+    reject: "拒绝",
+    applied: "已应用",
+    denied: "已拒绝",
+    approvalWarning: "回传审批结果失败",
+    blocked: "不可应用",
+    unknownNode: "未知节点",
+    severityInfo: "提示",
+    severityWarning: "警告",
+    severityError: "错误",
+    statusOk: "通过",
+    statusWarning: "警告",
+    statusError: "失败",
+    categoryDocument: "文档",
+    categoryBinding: "绑定",
+    categoryRuntimeRule: "运行态规则",
+    categoryPipeFlow: "管道流向",
+    categoryRuntimeDataset: "运行态数据源",
+    categoryLayout: "布局",
+    categoryMaterial: "物料",
+    categorySecurity: "安全",
+    categoryDiff: "差异",
+    categoryUnknown: "其他",
   },
   dataSources: {
     title: "HTTP 数据源",
@@ -604,6 +700,10 @@ export function resolveReactEditorMessages(
     toolbar: {
       ...DEFAULT_REACT_EDITOR_MESSAGES.toolbar,
       ...override.toolbar,
+    },
+    agent: {
+      ...DEFAULT_REACT_EDITOR_MESSAGES.agent,
+      ...override.agent,
     },
     dataSources: {
       ...DEFAULT_REACT_EDITOR_MESSAGES.dataSources,

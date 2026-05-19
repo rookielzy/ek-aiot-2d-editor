@@ -4,6 +4,7 @@ import {
   type BindingValues,
   type EditorDocument,
 } from "@ek-aiot/2d-editor-core";
+import type { ReactEditorAgentRuntime } from "@ek-aiot/2d-editor-react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +23,7 @@ type CapturedShellProps = {
   bindingValues?: BindingValues;
   materials?: Array<{ type: string }>;
   materialMergeStrategy?: string;
+  agentRuntime?: ReactEditorAgentRuntime;
   onDocumentChange?: (doc: EditorDocument, meta: ShellChangeMeta) => void;
 };
 
@@ -123,8 +125,33 @@ describe("react playground App host wiring", () => {
       "react_pump",
       "react_sensor",
     ]);
+    expect(props.agentRuntime).toBeDefined();
     expect(props.bindingValues?.["AHU-1:temp_in"]).toBe(22.4);
     expect(getByTestId(container, "resolved-layout").textContent).toContain(EditorLayout.FULL);
+
+    await act(async () => root.unmount());
+  });
+
+  it("passes a local demo Agent runtime so the shell renders the Agent entry", async () => {
+    const { root } = await renderApp();
+    const runtime = lastShellProps().agentRuntime;
+    if (!runtime) throw new Error("Missing agent runtime");
+
+    const audit = await runtime.run({
+      kind: "audit",
+      context: { document: createSampleDocument() },
+    } as Parameters<ReactEditorAgentRuntime["run"]>[0]);
+    expect(audit.kind).toBe("audit");
+
+    const proposal = await runtime.run({
+      kind: "proposal",
+      prompt: "把背景改暗",
+      context: { document: createSampleDocument() },
+    } as Parameters<ReactEditorAgentRuntime["run"]>[0]);
+    expect(proposal.kind).toBe("proposal");
+    if (proposal.kind === "proposal") {
+      expect(proposal.proposal.candidateDocument?.canvas.backgroundColor).toBe("#0f172a");
+    }
 
     await act(async () => root.unmount());
   });

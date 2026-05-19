@@ -50,6 +50,8 @@ describe("editor-react public api", () => {
       "EditorControllerContext",
       "useGeometryDraft",
       "useRuntimeRuleDraft",
+      "AgentPanel",
+      "AgentChangePreview",
     ];
     for (const key of forbidden) {
       expect(record[key]).toBeUndefined();

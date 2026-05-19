@@ -8,6 +8,7 @@
     "noEmit": false,
     "outDir": "./dist",
     "paths": {
+      "@ek-aiot/2d-editor-agent": ["../editor-agent/dist/index.d.ts"],
       "@ek-aiot/2d-editor-core": ["../editor-core/dist/index.d.ts"]
     },
     "rootDir": "./src",

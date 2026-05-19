@@ -4,6 +4,7 @@ export { diffEditorDocuments } from "./validation/diffEditorDocuments";
 export { validateEditorDocumentForAgent } from "./validation/validateEditorDocumentForAgent";
 
 export type {
+  AgentAffectedRef,
   AgentBindingSummary,
   AgentCanvasSummary,
   AgentCapabilityMap,
@@ -12,6 +13,7 @@ export type {
   AgentDatasetMappedValuePreview,
   AgentDatasetSummary,
   AgentDeviceBindingSummary,
+  AgentDocumentDiffKind,
   AgentDocumentDiffRecord,
   AgentDocumentDiffResult,
   AgentDocumentSummary,

@@ -450,6 +450,235 @@
   flex-direction: column;
 }
 
+.ek-editor-react__agent-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: flex;
+  justify-content: flex-end;
+  background: rgb(15 23 42 / 0.25);
+}
+
+.ek-editor-react__agent-drawer {
+  display: flex;
+  width: min(34rem, 100%);
+  height: 100%;
+  min-width: 0;
+  flex-direction: column;
+  border-left: 1px solid var(--ek-react-panel-border);
+  background: var(--ek-react-panel-bg);
+  color: var(--ek-react-text-primary);
+  box-shadow: 0 24px 64px rgb(15 23 42 / 0.22);
+}
+
+.ek-editor-react__agent-drawer-header,
+.ek-editor-react__agent-section-heading,
+.ek-editor-react__agent-preview-header,
+.ek-editor-react__agent-diff-title,
+.ek-editor-react__agent-actions,
+.ek-editor-react__agent-group-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ek-editor-react__agent-drawer-header {
+  min-height: 3rem;
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--ek-react-panel-border);
+  padding: 0.5rem 0.75rem;
+}
+
+.ek-editor-react__agent-title-group,
+.ek-editor-react__agent-drawer-body,
+.ek-editor-react__agent-preview,
+.ek-editor-react__agent-issue-list,
+.ek-editor-react__agent-issue-stack,
+.ek-editor-react__agent-diff-stack,
+.ek-editor-react__agent-diff-records {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.ek-editor-react__agent-title-group {
+  gap: 0.25rem;
+}
+
+.ek-editor-react__agent-drawer-body {
+  min-height: 0;
+  flex: 1 1 auto;
+  gap: 0.75rem;
+  overflow: auto;
+  padding: 0.75rem;
+}
+
+.ek-editor-react__agent-textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+
+.ek-editor-react__agent-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.ek-editor-react__agent-meta-grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.25rem 0.5rem;
+  color: var(--ek-react-text-muted);
+  font-size: 0.6875rem;
+}
+
+.ek-editor-react__agent-meta-grid > span:nth-child(2n) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ek-editor-react__agent-empty,
+.ek-editor-react__agent-muted {
+  color: var(--ek-react-text-muted);
+  font-size: 0.6875rem;
+  line-height: 1.35;
+}
+
+.ek-editor-react__agent-callout {
+  border: 1px solid var(--ek-react-panel-border);
+  border-radius: 0.375rem;
+  background: var(--ek-react-shell-bg);
+  padding: 0.5rem;
+  color: var(--ek-react-text-muted);
+  font-size: 0.6875rem;
+  line-height: 1.35;
+}
+
+.ek-editor-react__agent-callout--error {
+  border-color: rgb(220 38 38 / 0.28);
+  color: var(--ek-react-danger);
+}
+
+.ek-editor-react__agent-badge,
+.ek-editor-react__agent-chip {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.ek-editor-react__agent-badge {
+  flex: 0 0 auto;
+  background: var(--ek-react-accent-soft);
+  color: var(--ek-react-accent);
+  padding: 0.1875rem 0.45rem;
+}
+
+.ek-editor-react__agent-badge--info {
+  background: var(--ek-react-accent-soft);
+  color: var(--ek-react-accent);
+}
+
+.ek-editor-react__agent-badge--warning {
+  background: rgb(245 158 11 / 0.16);
+  color: var(--ek-react-warning);
+}
+
+.ek-editor-react__agent-badge--error {
+  background: rgb(220 38 38 / 0.12);
+  color: var(--ek-react-danger);
+}
+
+.ek-editor-react__agent-chip-row {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.ek-editor-react__agent-chip {
+  overflow: hidden;
+  border: 1px solid var(--ek-react-panel-border);
+  color: var(--ek-react-text-muted);
+  padding: 0.125rem 0.375rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ek-editor-react__agent-issue-list,
+.ek-editor-react__agent-issue-stack,
+.ek-editor-react__agent-diff-stack,
+.ek-editor-react__agent-diff-records,
+.ek-editor-react__agent-preview {
+  gap: 0.5rem;
+}
+
+.ek-editor-react__agent-issue-group,
+.ek-editor-react__agent-issue,
+.ek-editor-react__agent-diff-group,
+.ek-editor-react__agent-diff-record {
+  min-width: 0;
+  border: 1px solid var(--ek-react-panel-border);
+  border-radius: 0.375rem;
+  background: var(--ek-react-panel-bg);
+}
+
+.ek-editor-react__agent-issue-group,
+.ek-editor-react__agent-diff-group {
+  padding: 0.5rem;
+}
+
+.ek-editor-react__agent-issue,
+.ek-editor-react__agent-diff-record {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.5rem;
+}
+
+.ek-editor-react__agent-issue-title,
+.ek-editor-react__agent-preview-summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.ek-editor-react__agent-diff-group > summary {
+  cursor: pointer;
+  color: var(--ek-react-text-primary);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.ek-editor-react__agent-diff-records {
+  padding-top: 0.5rem;
+}
+
+.ek-editor-react__agent-diff-lines {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 1fr;
+  gap: 0.25rem;
+  color: var(--ek-react-text-muted);
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+  font-size: 0.6875rem;
+}
+
+.ek-editor-react__agent-diff-lines > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .ek-editor-react__dataset-list {
   display: flex;
   min-height: 0;
@@ -826,6 +1055,10 @@
     flex: 0 0 auto;
     border-right: 1px solid var(--ek-react-panel-border);
     border-bottom: 0;
+  }
+
+  .ek-editor-react__agent-diff-lines {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .ek-editor-react__dataset-name-row {

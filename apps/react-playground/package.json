@@ -12,6 +12,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@ek-aiot/2d-editor-agent": "workspace:*",
     "@ek-aiot/2d-editor-core": "workspace:*",
     "@ek-aiot/2d-editor-react": "workspace:*",
     "konva": "^10.2.0",
