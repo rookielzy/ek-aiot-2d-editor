@@ -11,11 +11,13 @@ describe("editor bundle externalization", () => {
     };
 
     expect(packageJson.dependencies?.["@ek-aiot/2d-editor-core"]).toBeDefined();
+    expect(packageJson.dependencies?.["@ek-aiot/2d-editor-agent"]).toBeDefined();
     expect(packageJson.peerDependencies?.vue).toBeDefined();
     expect(packageJson.peerDependencies?.pinia).toBeDefined();
     expect(packageJson.peerDependencies?.konva).toBeDefined();
 
     expect(viteConfigText).toContain("@ek-aiot/2d-editor-core");
+    expect(viteConfigText).toContain("@ek-aiot/2d-editor-agent");
     expect(viteConfigText).toContain("vue");
     expect(viteConfigText).toContain("pinia");
     expect(viteConfigText).toContain("konva");

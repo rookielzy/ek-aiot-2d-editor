@@ -10,6 +10,8 @@ import {
   MaterialMergeStrategy,
   type BindingRuntimeValue,
   type BindingValues,
+  type EditorAgentResponse,
+  type EditorAgentRuntime,
   type EditorLayoutType,
   type EditorLocaleType,
   type MaterialItem,
@@ -19,8 +21,10 @@ import {
   type EditorThemeModeType,
 } from "@ek-aiot/2d-editor";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { postPlaygroundAgentRequest } from "./agent/client/agentClient";
 import { buildPlaygroundAgentRequest } from "./agent/client/buildPlaygroundAgentRequest";
 import { usePlaygroundAgentSession } from "./agent/client/usePlaygroundAgentSession";
+import type { PlaygroundAgentRequest } from "./agent/types";
 
 type LayoutControlValue = "auto" | EditorLayoutType;
 type MaterialsPreset = "builtin-only" | "brand-complete" | "brand-missing";
@@ -50,6 +54,16 @@ const mainEditorStore = createEditorStore(mainStoreId)();
 const leftEditorStore = createEditorStore(leftStoreId)();
 const rightEditorStore = createEditorStore(rightStoreId)();
 const agentSession = usePlaygroundAgentSession();
+const editorShellAgentRuntime: EditorAgentRuntime = {
+  run: async (request) =>
+    (await postPlaygroundAgentRequest(
+      request as unknown as PlaygroundAgentRequest,
+    )) as EditorAgentResponse,
+  respondToApproval: async (request) =>
+    (await postPlaygroundAgentRequest(
+      request as unknown as PlaygroundAgentRequest,
+    )) as EditorAgentResponse,
+};
 
 function openControlsDrawer(): void {
   controlsDrawerOpen.value = true;
@@ -245,6 +259,9 @@ const resolvedLayoutPreview = computed<EditorLayoutType>(() => {
 
 const agentControlsDisabled = computed(
   () => multiInstance.value || agentSession.status.value === "loading",
+);
+const mainEditorAgentRuntime = computed<EditorAgentRuntime | null>(() =>
+  multiInstance.value ? null : editorShellAgentRuntime,
 );
 
 const agentIssues = computed(() => {
@@ -734,6 +751,7 @@ const behaviorHints = computed<string[]>(() => {
           :materials="runtimeMaterials"
           :material-merge-strategy="materialStrategy"
           :store-id="mainStoreId"
+          :agent-runtime="mainEditorAgentRuntime"
         />
       </div>
 

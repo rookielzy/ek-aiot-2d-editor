@@ -21,10 +21,13 @@ const props = defineProps<{
   zoomBy: (multiplier: number) => void;
   resetView: () => void;
   fitToWorld: () => void;
+  agentEnabled?: boolean;
+  agentPanelOpen?: boolean;
 }>();
 
 const emit = defineEmits<{
   openDataSources: [];
+  toggleAgent: [];
 }>();
 
 const store = useEditorScopedStore();
@@ -156,6 +159,16 @@ function onZoomOut(): void {
       <div class="text-xs text-[var(--ek-text-muted)]">
         {{ shellMessages.nodesCount }}: {{ nodesCount }}
       </div>
+      <button
+        v-if="props.agentEnabled"
+        type="button"
+        :class="props.agentPanelOpen ? ui.buttonPrimaryToolbar : ui.buttonSecondaryToolbar"
+        :title="toolbarMessages.agent"
+        :aria-pressed="props.agentPanelOpen ? 'true' : 'false'"
+        @click="emit('toggleAgent')"
+      >
+        {{ toolbarMessages.agent }}
+      </button>
       <input
         v-if="!readonlyMode"
         ref="importInputRef"

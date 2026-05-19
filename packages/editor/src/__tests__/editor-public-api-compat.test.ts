@@ -36,4 +36,12 @@ describe("editor public api compatibility", () => {
     expect(editor.mergeRuntimeDatasetBindingValues).toBeTypeOf("function");
     expect(editor.createRuntimeHttpDatasetConnector).toBeTypeOf("function");
   });
+
+  it("公开 Agent runtime 类型契约且不增加运行时导出", async () => {
+    const indexText = await import("../index.ts?raw").then((module) => module.default as string);
+
+    expect(indexText).toContain("EditorAgentRuntime");
+    expect(indexText).toContain("./types/agent");
+    expect(Object.prototype.hasOwnProperty.call(editor, "EditorAgentRuntime")).toBe(false);
+  });
 });

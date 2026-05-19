@@ -16,6 +16,13 @@ import {
   type EditorMode as EditorModeValue,
 } from "../types/interaction";
 import type { BindingValues } from "../types/runtime";
+import type {
+  EditorAgentError,
+  EditorAgentProposalAppliedEvent,
+  EditorAgentProposalDeniedEvent,
+  EditorAgentRuntime,
+  EditorAgentSuccessResponse,
+} from "../types/agent";
 import {
   EditorLocale,
   EditorThemeMode,
@@ -29,9 +36,11 @@ import {
 import type { MaterialItem } from "../types/schema";
 
 import EditorToolbar from "./components/EditorToolbar.vue";
+import AgentPanel from "./components/agent/AgentPanel.vue";
 import DataSourcesDrawer from "./components/datasets/DataSourcesDrawer.vue";
 import MaterialPanel from "./components/MaterialPanel.vue";
 import RightSidebar from "./components/RightSidebar.vue";
+import { useEditorAgentSession } from "./composables/useEditorAgentSession";
 import { useGlobalHotkeys } from "./composables/useGlobalHotkeys";
 import { useRuntimeDatasetPolling } from "./composables/useRuntimeDatasetPolling";
 import { useResolvedEditorTheme } from "./composables/useResolvedEditorTheme";
@@ -56,6 +65,7 @@ const props = withDefaults(
     messages?: DeepPartial<EditorMessages>;
     materials?: MaterialItem[];
     materialMergeStrategy?: MaterialMergeStrategyValue;
+    agentRuntime?: EditorAgentRuntime | null;
   }>(),
   {
     mode: EditorMode.EDIT,
@@ -69,16 +79,22 @@ const props = withDefaults(
     messages: () => ({}),
     materials: () => [],
     materialMergeStrategy: MaterialMergeStrategy.APPEND,
+    agentRuntime: null,
   },
 );
 
 const emit = defineEmits<{
   (e: "runtime-dataset-error", error: RuntimeHttpDatasetConnectorError): void;
   (e: "runtime-dataset-conflict", conflicts: RuntimeDatasetKeyConflict[]): void;
+  (e: "agent-error", error: EditorAgentError): void;
+  (e: "agent-audit-complete", response: EditorAgentSuccessResponse): void;
+  (e: "agent-proposal-applied", event: EditorAgentProposalAppliedEvent): void;
+  (e: "agent-proposal-denied", event: EditorAgentProposalDeniedEvent): void;
 }>();
 
 const stageHandle = ref<StageHandle | null>(null);
 const dataSourcesOpen = ref(false);
+const agentPanelOpen = ref(false);
 const runtimeDatasetSessionVariables = reactive<Record<string, string>>({});
 const store = createEditorStore(props.storeId)();
 
@@ -123,6 +139,24 @@ const resolvedBindingValues = computed<BindingValues>(() => ({
   ...props.bindingValues,
   ...runtimeDatasetPolling.values.value,
 }));
+const agentEnabled = computed(() => Boolean(props.agentRuntime));
+const nodeNamesById = computed<Record<string, string>>(() =>
+  Object.fromEntries(store.nodes.map((node) => [node.id, node.name])),
+);
+
+const agentSession = useEditorAgentSession({
+  getRuntime: () => props.agentRuntime,
+  getMode: () => props.mode,
+  getDocument: () => store.exportDocument(),
+  getSelectedNodeIds: () => [...store.selectedNodeIds],
+  getMaterials: () => resolvedMaterials.value,
+  getRequiredBindingKeys: () => requiredBindingKeys.value,
+  getRuntimeDatasetVariableNames: () => Object.keys(runtimeDatasetVariables.value),
+  onAuditComplete: (response) => emit("agent-audit-complete", response),
+  onError: (error) => emit("agent-error", error),
+  onProposalApplied: (event) => emit("agent-proposal-applied", event),
+  onProposalDenied: (event) => emit("agent-proposal-denied", event),
+});
 
 provideEditorUiRuntime({
   get themeMode() {
@@ -152,6 +186,10 @@ watch(
   },
   { immediate: true },
 );
+
+watch(agentEnabled, (enabled) => {
+  if (!enabled) agentPanelOpen.value = false;
+});
 
 function onCanvasReady(handle: StageHandle): void {
   stageHandle.value = handle;
@@ -184,6 +222,19 @@ function closeDataSources(): void {
   dataSourcesOpen.value = false;
 }
 
+function toggleAgentPanel(): void {
+  if (!agentEnabled.value) return;
+  agentPanelOpen.value = !agentPanelOpen.value;
+}
+
+function closeAgentPanel(): void {
+  agentPanelOpen.value = false;
+}
+
+async function applyAgentProposal(): Promise<void> {
+  await agentSession.applyProposal(store);
+}
+
 function setRuntimeDatasetSessionVariable(name: string, value: string): void {
   runtimeDatasetSessionVariables[name] = value;
 }
@@ -208,7 +259,10 @@ useGlobalHotkeys({
         :zoom-by="zoomBy"
         :reset-view="resetView"
         :fit-to-world="fitToWorld"
+        :agent-enabled="agentEnabled"
+        :agent-panel-open="agentPanelOpen"
         @open-data-sources="openDataSources"
+        @toggle-agent="toggleAgentPanel"
       />
 
       <div class="flex min-h-0 flex-1 overflow-hidden">
@@ -232,6 +286,15 @@ useGlobalHotkeys({
         :variables="runtimeDatasetVariables"
         :on-set-variable="setRuntimeDatasetSessionVariable"
         @close="closeDataSources"
+      />
+
+      <AgentPanel
+        :open="agentPanelOpen && agentEnabled"
+        :mode="props.mode"
+        :session="agentSession"
+        :node-names-by-id="nodeNamesById"
+        :on-apply-proposal="applyAgentProposal"
+        @close="closeAgentPanel"
       />
     </div>
   </div>
