@@ -317,13 +317,35 @@ pnpm dev:react
 5. 修改 runtime values，确认绑定文本、颜色规则、管道流动变化。
 6. 导入/导出 JSON，导出 PNG。
 
-## 12. 阶段边界与后续迁移
+## 12. 外部 MCP server（可选）
+
+React 宿主可以把已导出的 `EditorDocument` JSON 交给 `apps/editor-mcp-server` 做 out-of-process 检查、校验、diff 和候选变更提案。`@ek-aiot/2d-editor-react` 本身不依赖 MCP SDK，也不需要模型 provider key。
+
+使用边界：
+
+- MCP server 是本地 stdio 进程，不嵌入 React runtime
+- 工具调用必须显式传 `documentPath` 或 `sessionId`
+- allowed roots 限制本地文件访问范围
+- read/validate/diff/proposal 默认只返回结构化结果，不写源文件
+- write 默认禁用；启用后必须提供 baseline hash，并进行原子写入
+- stdio stdout 只用于 MCP protocol messages，日志必须走 stderr
+- 不要把 `bindingValues`、runtime dataset variable values、Authorization/Cookie/API key/password/secret-like values 写入文档或传给工具输出
+
+启动示例：
+
+```bash
+pnpm dev:mcp -- --allowed-root "$PWD"
+```
+
+更多工具列表和 Inspector smoke 入口见 `apps/editor-mcp-server/README.md`。
+
+## 13. 阶段边界与后续迁移
 
 当前 React 推荐路径已经是 `@ek-aiot/2d-editor-react` full shell。`docs/examples/react-core/*` 保留给自定义 React 壳层或只使用 core 的高级场景。
 
 后续阶段（Unit 5/6）会补齐 headless 能力。建议现在就把 React 宿主中的“bridge 纯函数”与“UI 壳层”分离，后续迁移成本最低。
 
-## 13. CRA/Webpack 5 验收清单
+## 14. CRA/Webpack 5 验收清单
 
 最小验收建议按以下顺序执行：
 

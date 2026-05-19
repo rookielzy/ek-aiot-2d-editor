@@ -701,3 +701,26 @@ import {
 
 - 你已经有自研网络层
 - 你只想复用协议解析、归约与 WS 订阅消息生成逻辑
+
+## 10. 外部 MCP server（可选）
+
+仓库内的 `apps/editor-mcp-server` 是一个独立的本地 MCP stdio 进程，用来让外部 Agent client 读取、校验、diff 和生成 `EditorDocument` 候选变更。它不是 `@ek-aiot/2d-editor` 的运行时依赖，也不需要模型 provider key。
+
+关键边界：
+
+- Vue package 不依赖 MCP SDK；MCP SDK 只存在于 `apps/editor-mcp-server`
+- MCP server 只处理导出的 `EditorDocument` JSON，不读取 Vue store 的隐藏当前文档
+- 工具调用必须显式传 `documentPath` 或 `sessionId`
+- `documentPath` 只能落在启动时配置的 allowed roots 内
+- read/validate/diff/proposal 默认不写源文件
+- write 默认禁用；启用后仍要求 baseline hash guard 和 allowed-root 检查
+- stdio stdout 只承载 MCP protocol messages；日志和诊断输出走 stderr
+- `bindingValues`、runtime dataset variable values、Authorization/Cookie/API key/password/secret-like values 不应出现在文档、tool output 或日志中
+
+本地调试入口：
+
+```bash
+pnpm dev:mcp -- --allowed-root "$PWD"
+```
+
+如果使用 MCP Inspector，把上面的命令作为 stdio server command 运行即可。完整说明见 `apps/editor-mcp-server/README.md`。
