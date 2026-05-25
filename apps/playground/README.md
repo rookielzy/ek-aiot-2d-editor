@@ -39,8 +39,14 @@ playground 已把 `/api/runtime` 代理到 `http://127.0.0.1:5177`，并向
 ## Agent runtime
 
 playground 提供本地 dev-only `/api/agent` middleware，用于验证
-`@ek-aiot/2d-editor-agent` 工具目录和 AI SDK runtime adapter。它只生成 audit 结果和 pending
-proposal，不会直接 apply 到 live editor state。
+`@ek-aiot/2d-editor-agent` 工具目录和 AI SDK runtime adapter。控制抽屉和注入给
+`EditorShell` 的 Vue `agentRuntime.stream()` 都使用 playground-private `/api/agent/stream` NDJSON
+endpoint 展示 `thinking`、文本 delta 和工具进度；最终事件仍携带与 `/api/agent` 一致的 response shape。
+它只生成 audit 结果和 pending proposal，不会直接 apply 到 live editor state。
+
+`/api/agent/stream` endpoint 本身仍是 playground-private；发布包只暴露模型无关的 Vue
+`EditorAgentRuntime.stream` 可选 callback 契约。旧 host 只实现 `run()` 时继续走非流式 JSON，
+React shell 仍是 Promise-based；approval response 继续走非流式 JSON helper。
 
 在 `apps/playground/.env.local` 中配置：
 
@@ -61,6 +67,8 @@ OPENAI_BASE_URL=
 - 浏览器请求只发送 document snapshot、selected ids、mode、material summary、dataset placeholder
   names 和 runtime variable names。
 - `runtimeDatasetVariables` 的当前值、provider key、cookie、authorization header resolved value 和
-  live `bindingValues` 不会进入 request、prompt 或 audit log。
+  live `bindingValues` 不会进入 request、prompt、audit log 或 stream event。
+- Stream event 在 endpoint 边界做与 JSON response 一致的 redaction；中间工具事件只包含工具名、状态和
+  错误摘要等 metadata，不发送 raw tool output。
 - 自动化测试和 docs examples 不需要真实 provider key。缺少 provider 配置时，endpoint 返回
   `agent_not_configured`，editor 本体仍可启动。

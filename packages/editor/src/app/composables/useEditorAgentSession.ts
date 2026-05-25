@@ -18,7 +18,9 @@ import type {
   EditorAgentResponse,
   EditorAgentRunStatus,
   EditorAgentRuntime,
+  EditorAgentStreamEvent,
   EditorAgentSuccessResponse,
+  EditorAgentToolCallTrace,
 } from "../../types/agent";
 
 export interface EditorAgentSessionProposal extends EditorAgentProposal {
@@ -42,6 +44,8 @@ export interface EditorAgentSession {
   applying: Ref<boolean>;
   latestAudit: Ref<EditorAgentSuccessResponse | null>;
   latestResponse: Ref<EditorAgentResponse | null>;
+  currentAnswer: ComputedRef<string>;
+  currentToolCalls: ComputedRef<readonly EditorAgentToolCallTrace[]>;
   pendingProposal: Ref<EditorAgentSessionProposal | null>;
   proposalState: ComputedRef<EditorAgentProposalState>;
   error: Ref<EditorAgentError | null>;
@@ -276,10 +280,27 @@ export function useEditorAgentSession(options: UseEditorAgentSessionOptions): Ed
   const applying = ref(false);
   const latestAudit = ref<EditorAgentSuccessResponse | null>(null);
   const latestResponse = ref<EditorAgentResponse | null>(null);
+  const streamedAnswer = ref("");
+  const streamedToolCalls = ref<EditorAgentToolCallTrace[]>([]);
   const pendingProposal = ref<EditorAgentSessionProposal | null>(null);
   const error = ref<EditorAgentError | null>(null);
   const auditWarning = ref<string | null>(null);
   let activeRequestSerial = 0;
+
+  const currentAnswer = computed(() => {
+    if (status.value === "thinking" || status.value === "streaming") return streamedAnswer.value;
+    return latestResponse.value?.ok ? (latestResponse.value.answer ?? "") : streamedAnswer.value;
+  });
+
+  const currentToolCalls = computed<readonly EditorAgentToolCallTrace[]>(() => {
+    if (status.value === "thinking" || status.value === "streaming") {
+      return streamedToolCalls.value;
+    }
+
+    return latestResponse.value?.ok
+      ? (latestResponse.value.toolCalls ?? [])
+      : streamedToolCalls.value;
+  });
 
   function buildRequest(kind: "audit" | "propose", prompt: string): EditorAgentRequest {
     const document = options.getDocument();
@@ -322,6 +343,60 @@ export function useEditorAgentSession(options: UseEditorAgentSessionOptions): Ed
     };
   }
 
+  function upsertStreamedToolCall(trace: EditorAgentToolCallTrace): void {
+    const index = streamedToolCalls.value.findIndex((item) => item.name === trace.name);
+    if (index < 0) {
+      streamedToolCalls.value = [...streamedToolCalls.value, trace];
+      return;
+    }
+
+    streamedToolCalls.value = streamedToolCalls.value.map((item, itemIndex) =>
+      itemIndex === index ? { ...item, ...trace } : item,
+    );
+  }
+
+  function handleStreamEvent(event: EditorAgentStreamEvent, requestSerial: number): void {
+    if (requestSerial !== activeRequestSerial) return;
+
+    if (event.type === "status") {
+      status.value = event.status;
+      return;
+    }
+
+    if (event.type === "text_delta") {
+      streamedAnswer.value += event.text;
+      status.value = "streaming";
+      return;
+    }
+
+    if (event.type === "tool_call") {
+      upsertStreamedToolCall({ name: event.toolName, status: "ok" });
+      return;
+    }
+
+    if (event.type === "tool_result") {
+      upsertStreamedToolCall({
+        name: event.toolName,
+        status: event.status,
+        ...(event.errorSummary ? { errorSummary: event.errorSummary } : {}),
+      });
+    }
+  }
+
+  async function runRuntimeRequest(
+    runtime: EditorAgentRuntime,
+    request: EditorAgentRequest,
+    requestSerial: number,
+  ): Promise<EditorAgentResponse> {
+    if (request.kind !== "approval_response" && runtime.stream) {
+      return await runtime.stream(request, {
+        onEvent: (event) => handleStreamEvent(event, requestSerial),
+      });
+    }
+
+    return await runtime.run(request);
+  }
+
   async function run(
     kind: "audit" | "propose",
     prompt: string,
@@ -336,13 +411,15 @@ export function useEditorAgentSession(options: UseEditorAgentSessionOptions): Ed
     const baselineDocumentHash = hashEditorAgentDocument(baselineDocument);
     const request = buildRequest(kind, trimmedPrompt);
 
-    status.value = "loading";
+    status.value = runtime.stream ? "thinking" : "loading";
     error.value = null;
     auditWarning.value = null;
+    streamedAnswer.value = "";
+    streamedToolCalls.value = [];
     if (kind === "propose") pendingProposal.value = null;
 
     try {
-      const response = await runtime.run(request);
+      const response = await runRuntimeRequest(runtime, request, requestSerial);
       if (requestSerial !== activeRequestSerial) return response;
 
       latestResponse.value = response;
@@ -501,6 +578,8 @@ export function useEditorAgentSession(options: UseEditorAgentSessionOptions): Ed
     applying.value = false;
     latestAudit.value = null;
     latestResponse.value = null;
+    streamedAnswer.value = "";
+    streamedToolCalls.value = [];
     pendingProposal.value = null;
     error.value = null;
     auditWarning.value = null;
@@ -511,6 +590,8 @@ export function useEditorAgentSession(options: UseEditorAgentSessionOptions): Ed
     applying,
     latestAudit,
     latestResponse,
+    currentAnswer,
+    currentToolCalls,
     pendingProposal,
     proposalState,
     error,

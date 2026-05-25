@@ -59,6 +59,16 @@ describe("Agent docs smoke and safety boundary", () => {
     expect(agentDoc).toContain("Action parity");
   });
 
+  it("documents playground-private streaming and the optional Vue runtime stream contract", () => {
+    expect(agentDoc).toContain("playground-private `/api/agent/stream`");
+    expect(agentDoc).toContain("Vue `EditorAgentRuntime.stream`");
+    expect(agentDoc).toContain("React shell 仍保持 Promise-based");
+    expect(agentDoc).toContain("`/api/agent` JSON endpoint 继续保留");
+    expect(playgroundReadme).toContain("playground-private `/api/agent/stream`");
+    expect(playgroundReadme).toContain("`EditorAgentRuntime.stream`");
+    expect(playgroundReadme).toContain("approval response 继续走非流式 JSON helper");
+  });
+
   it("states privacy boundaries for runtime values, provider secrets and audit logs", () => {
     const combined = [agentDoc, dataProtocol, playgroundReadme, editorReadme].join("\n");
 
@@ -66,6 +76,7 @@ describe("Agent docs smoke and safety boundary", () => {
     expect(combined).toContain("runtime dataset variable values");
     expect(combined).toContain("provider secrets");
     expect(combined).toContain("audit log");
+    expect(combined).toContain("stream event");
     expect(combined).toContain("runtime dataset variable names");
   });
 

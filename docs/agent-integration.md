@@ -14,18 +14,18 @@
 
 ## 2. 包与应用职责
 
-| 路径                     | 职责                                                                                  | 不负责                                            |
-| ------------------------ | ------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `packages/editor`        | Vue `EditorShell`、Pinia store、可选 `agentRuntime` UI 接入                           | AI SDK、MCP SDK、provider key、模型调用           |
-| `packages/editor-react`  | React `ReactEditorShell`、controller/hooks、可选 `agentRuntime` UI 接入               | Vue/Pinia、AI SDK、MCP SDK、provider key          |
-| `packages/editor-core`   | framework-free schema、runtime helpers、stage/headless 能力                           | UI shell、Agent runtime、MCP transport            |
-| `packages/editor-agent`  | model-free 文档摘要、校验、diff、工具目录和 proposal 描述                             | live apply、模型调用、Vue/React UI、MCP transport |
-| `apps/playground`        | 本地开发用 `/api/agent` runtime adapter 和 provider 配置                              | 发布包能力承诺、生产 provider 托管                |
-| `apps/editor-mcp-server` | out-of-process MCP stdio server，暴露 document read / validate / diff / proposal 工具 | 浏览器当前状态读取、默认写文件、模型调用          |
+| 路径                     | 职责                                                                                             | 不负责                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| `packages/editor`        | Vue `EditorShell`、Pinia store、可选 `agentRuntime` UI 接入                                      | AI SDK、MCP SDK、provider key、模型调用           |
+| `packages/editor-react`  | React `ReactEditorShell`、controller/hooks、可选 `agentRuntime` UI 接入                          | Vue/Pinia、AI SDK、MCP SDK、provider key          |
+| `packages/editor-core`   | framework-free schema、runtime helpers、stage/headless 能力                                      | UI shell、Agent runtime、MCP transport            |
+| `packages/editor-agent`  | model-free 文档摘要、校验、diff、工具目录和 proposal 描述                                        | live apply、模型调用、Vue/React UI、MCP transport |
+| `apps/playground`        | 本地开发用 `/api/agent` runtime adapter、playground-private `/api/agent/stream` 和 provider 配置 | 发布包能力承诺、生产 provider 托管                |
+| `apps/editor-mcp-server` | out-of-process MCP stdio server，暴露 document read / validate / diff / proposal 工具            | 浏览器当前状态读取、默认写文件、模型调用          |
 
 ## 3. 安全上下文边界
 
-Agent request 只能携带可审查的 authoring context 和结构化摘要。运行态真实值和 secret-like 值留在 host/runtime 层。
+Agent request、prompt、audit log 和 stream event 只能携带可审查的 authoring context 和结构化摘要。运行态真实值和 secret-like 值留在 host/runtime 层。
 
 | 数据或操作                                             | 可进入 Agent request / prompt / log / MCP output | 规则                                                 |
 | ------------------------------------------------------ | ------------------------------------------------ | ---------------------------------------------------- |
@@ -87,6 +87,12 @@ const agentRuntime: EditorAgentRuntime = {
 </template>
 ```
 
+`run()` 是兼容性基线；旧 host 只实现 `run()` 时，面板仍按完整响应更新。Vue `EditorAgentRuntime`
+也支持可选 `stream(request, options)`，仅用于 `audit` / `propose`。它返回同一个最终
+`EditorAgentResponse`，并可通过 `options.onEvent` 推送 `thinking`、`streaming`、`text_delta`、
+`tool_call`、`tool_result`、`final` 和 `error` 事件；内置 Agent 面板会用这些事件展示增量回答和工具进度。
+approval response 仍走 `respondToApproval()` 或 `run({ kind: "approval_response" })`，不要求流式。
+
 运行时 request 由 shell 收集 safe context：`document`、`selectedNodeIds`、`mode`、material summary、required binding keys、runtime dataset placeholder names 和 runtime dataset variable names。它不会传入 `bindingValues` 的当前值，也不会传入 runtime dataset variables 的真实值。
 
 类型检查示例见：
@@ -122,13 +128,18 @@ React apply 只走 controller boundary；React package 不导入 Vue/Pinia，也
 
 ## 7. Playground runtime
 
-`apps/playground` 提供本地开发用 `/api/agent` middleware，用来验证 `@ek-aiot/2d-editor-agent` 工具目录和 AI SDK runtime adapter。
+`apps/playground` 提供本地开发用 `/api/agent` middleware，用来验证 `@ek-aiot/2d-editor-agent` 工具目录和 AI SDK runtime adapter。playground 控制抽屉和 Vue `EditorShell` 注入的 runtime 都可以使用 playground-private `/api/agent/stream`，以 NDJSON 事件展示 `thinking`、文本 delta、工具进度和最终 response。
+
+`/api/agent/stream` 是 playground 的私有 endpoint；发布包只暴露模型无关的 Vue `EditorAgentRuntime.stream`
+可选 callback 契约，不内置 transport、AI SDK 或 provider。React shell 仍保持 Promise-based
+`ReactEditorAgentRuntime`。`/api/agent` JSON endpoint 继续保留，用于旧 runtime fallback 和 approval response。
 
 边界：
 
 - AI SDK 和 provider SDK 只存在于 playground 的 Node/Vite server runtime。
 - `OPENAI_API_KEY`、`PLAYGROUND_AGENT_MODEL`、`OPENAI_BASE_URL` 从 dev server 环境读取，不作为浏览器 prop。
 - 缺少 provider 配置时返回 `agent_not_configured`，不会影响 editor 启动。
+- Stream event 在 endpoint 边界做同等 redaction；中间工具事件只携带工具名、状态和错误摘要等 metadata，不携带 raw tool output。
 - 自动化测试和 docs examples 不需要真实 provider key，也不发起外部模型调用。
 
 ## 8. External MCP server
@@ -191,4 +202,4 @@ pnpm -C apps/editor-mcp-server test
 - `bindingValues`、runtime dataset variable values 和 dataset test response 不属于 prompt 上下文。
 - MCP server 是外部进程，不是浏览器内 React/Vue plugin。
 - Agent proposal 不是 live mutation；用户确认前只能 preview / deny。
-- provider key 不能出现在 package props、浏览器 env、`EditorDocument`、audit log 或 MCP tool output。
+- provider key 不能出现在 package props、浏览器 env、`EditorDocument`、audit log、stream event 或 MCP tool output。

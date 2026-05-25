@@ -106,6 +106,73 @@ describe("useEditorAgentSession", () => {
     );
   });
 
+  it("优先使用 runtime.stream 并暴露 thinking、streaming 和增量回答", async () => {
+    const document = buildDocument();
+    const finalResponse = successResponse("audit");
+    const runtime: EditorAgentRuntime = {
+      run: vi.fn(async () => successResponse("audit")),
+      stream: vi.fn(async (_request, options) => {
+        options?.onEvent?.({ type: "status", status: "thinking", message: "Thinking" });
+        options?.onEvent?.({ type: "text_delta", text: "检查" });
+        options?.onEvent?.({ type: "tool_call", toolName: "validate_editor_document" });
+        options?.onEvent?.({ type: "text_delta", text: "完成" });
+        return finalResponse;
+      }),
+    };
+    const session = useEditorAgentSession({
+      getRuntime: () => runtime,
+      getMode: () => EditorMode.EDIT,
+      getDocument: () => document,
+      getSelectedNodeIds: () => [],
+      getMaterials: () => [],
+      getRequiredBindingKeys: () => [],
+      getRuntimeDatasetVariableNames: () => [],
+    });
+
+    await session.runAudit("检查画布");
+
+    expect(runtime.stream).toHaveBeenCalledTimes(1);
+    expect(runtime.run).not.toHaveBeenCalled();
+    expect(session.status.value).toBe("success");
+    expect(session.currentAnswer.value).toBe("ok");
+    expect(session.currentToolCalls.value).toEqual([]);
+    expect(session.latestResponse.value).toEqual(finalResponse);
+  });
+
+  it("streaming 期间保留增量回答，直到 final response 提交", async () => {
+    const document = buildDocument();
+    const finalResponse = successResponse("audit");
+    const pending = deferred<typeof finalResponse>();
+    const runtime: EditorAgentRuntime = {
+      run: vi.fn(async () => successResponse("audit")),
+      stream: vi.fn(async (_request, options) => {
+        options?.onEvent?.({ type: "text_delta", text: "partial" });
+        return await pending.promise;
+      }),
+    };
+    const session = useEditorAgentSession({
+      getRuntime: () => runtime,
+      getMode: () => EditorMode.EDIT,
+      getDocument: () => document,
+      getSelectedNodeIds: () => [],
+      getMaterials: () => [],
+      getRequiredBindingKeys: () => [],
+      getRuntimeDatasetVariableNames: () => [],
+    });
+
+    const runPromise = session.runAudit("检查画布");
+    await Promise.resolve();
+
+    expect(session.status.value).toBe("streaming");
+    expect(session.currentAnswer.value).toBe("partial");
+
+    pending.resolve(finalResponse);
+    await runPromise;
+
+    expect(session.status.value).toBe("success");
+    expect(session.currentAnswer.value).toBe("ok");
+  });
+
   it("新的 proposal 请求会清掉上一条待应用建议", async () => {
     const document = buildDocument();
     const candidate = buildDocument({ nodes: [buildNode({ id: "node-1", name: "Next" })] });
@@ -132,6 +199,33 @@ describe("useEditorAgentSession", () => {
 
     await session.runProposal("second");
     expect(session.pendingProposal.value).toBeNull();
+  });
+
+  it("approval response 在 runtime.stream 存在时仍走非流式 run fallback", async () => {
+    const document = buildDocument();
+    const candidate = buildDocument({ nodes: [buildNode({ id: "node-1", name: "Next" })] });
+    const runtime: EditorAgentRuntime = {
+      run: vi.fn(async () => successResponse("approval_response")),
+      stream: vi.fn(async () =>
+        successResponse("propose", buildProposal({ candidateDocument: candidate })),
+      ),
+    };
+    const session = useEditorAgentSession({
+      getRuntime: () => runtime,
+      getMode: () => EditorMode.EDIT,
+      getDocument: () => document,
+      getSelectedNodeIds: () => [],
+      getMaterials: () => [],
+      getRequiredBindingKeys: () => [],
+      getRuntimeDatasetVariableNames: () => [],
+    });
+
+    await session.runProposal("change");
+    await session.rejectProposal("not now");
+
+    expect(runtime.stream).toHaveBeenCalledTimes(1);
+    expect(runtime.run).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(runtime.run).mock.calls[0]?.[0].kind).toBe("approval_response");
   });
 
   it("rejectProposal 记录 denied 状态并只调用 runtime hook", async () => {

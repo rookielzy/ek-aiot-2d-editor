@@ -41,6 +41,8 @@ describe("editor public api compatibility", () => {
     const indexText = await import("../index.ts?raw").then((module) => module.default as string);
 
     expect(indexText).toContain("EditorAgentRuntime");
+    expect(indexText).toContain("EditorAgentStreamEvent");
+    expect(indexText).toContain("EditorAgentStreamOptions");
     expect(indexText).toContain("./types/agent");
     expect(Object.prototype.hasOwnProperty.call(editor, "EditorAgentRuntime")).toBe(false);
   });

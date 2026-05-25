@@ -12,6 +12,7 @@ import {
   type BindingValues,
   type EditorAgentResponse,
   type EditorAgentRuntime,
+  type EditorAgentStreamEvent,
   type EditorLayoutType,
   type EditorLocaleType,
   type MaterialItem,
@@ -21,7 +22,10 @@ import {
   type EditorThemeModeType,
 } from "@ek-aiot/2d-editor";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { postPlaygroundAgentRequest } from "./agent/client/agentClient";
+import {
+  postPlaygroundAgentRequest,
+  streamPlaygroundAgentRequest,
+} from "./agent/client/agentClient";
 import { buildPlaygroundAgentRequest } from "./agent/client/buildPlaygroundAgentRequest";
 import { usePlaygroundAgentSession } from "./agent/client/usePlaygroundAgentSession";
 import type { PlaygroundAgentRequest } from "./agent/types";
@@ -59,6 +63,10 @@ const editorShellAgentRuntime: EditorAgentRuntime = {
     (await postPlaygroundAgentRequest(
       request as unknown as PlaygroundAgentRequest,
     )) as EditorAgentResponse,
+  stream: async (request, options) =>
+    (await streamPlaygroundAgentRequest(request as unknown as PlaygroundAgentRequest, {
+      onEvent: (event) => options?.onEvent?.(event as unknown as EditorAgentStreamEvent),
+    })) as EditorAgentResponse,
   respondToApproval: async (request) =>
     (await postPlaygroundAgentRequest(
       request as unknown as PlaygroundAgentRequest,
@@ -258,7 +266,11 @@ const resolvedLayoutPreview = computed<EditorLayoutType>(() => {
 });
 
 const agentControlsDisabled = computed(
-  () => multiInstance.value || agentSession.status.value === "loading",
+  () =>
+    multiInstance.value ||
+    agentSession.status.value === "loading" ||
+    agentSession.status.value === "thinking" ||
+    agentSession.status.value === "streaming",
 );
 const mainEditorAgentRuntime = computed<EditorAgentRuntime | null>(() =>
   multiInstance.value ? null : editorShellAgentRuntime,
@@ -271,8 +283,8 @@ const agentIssues = computed(() => {
 
 const agentToolNames = computed(() => {
   const response = agentSession.response.value;
-  if (!response?.ok) return "";
-  return response.toolCalls.map((item) => item.name).join(", ");
+  if (response?.ok) return response.toolCalls.map((item) => item.name).join(", ");
+  return agentSession.streamedToolNames.value.join(", ");
 });
 
 const behaviorHints = computed<string[]>(() => {
@@ -597,7 +609,7 @@ const behaviorHints = computed<string[]>(() => {
                 <div>
                   <h3 class="text-xs font-semibold text-slate-900">Agent runtime</h3>
                   <p class="mt-1 text-xs text-slate-500">
-                    playground-only · /api/agent · approval-gated
+                    playground-only · /api/agent/stream · approval-gated
                   </p>
                 </div>
                 <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
@@ -647,12 +659,17 @@ const behaviorHints = computed<string[]>(() => {
               </div>
 
               <div
-                v-if="agentSession.response.value?.ok"
+                v-if="
+                  agentSession.currentAnswer.value ||
+                  agentSession.response.value?.ok ||
+                  agentSession.status.value === 'thinking' ||
+                  agentSession.status.value === 'streaming'
+                "
                 class="grid grid-cols-1 gap-2 text-xs text-slate-600 sm:grid-cols-2"
               >
                 <div class="rounded-md bg-slate-100 px-3 py-2">
                   <div class="font-medium text-slate-800">answer</div>
-                  <div class="mt-1">{{ agentSession.response.value.answer || "(empty)" }}</div>
+                  <div class="mt-1">{{ agentSession.currentAnswer.value || "(empty)" }}</div>
                 </div>
                 <div class="rounded-md bg-slate-100 px-3 py-2">
                   <div class="font-medium text-slate-800">audit</div>

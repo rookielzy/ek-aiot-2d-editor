@@ -120,9 +120,12 @@ export interface EditorMessages {
     audit: string;
     propose: string;
     loading: string;
+    thinking: string;
+    streaming: string;
     idle: string;
     success: string;
     error: string;
+    answer: string;
     auditResults: string;
     issues: string;
     noIssues: string;

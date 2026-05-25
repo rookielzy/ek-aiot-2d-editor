@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { buildPlaygroundAgentRequest } from "../client/buildPlaygroundAgentRequest";
-import { handlePlaygroundAgentEndpoint } from "../server/agentEndpoint";
+import {
+  handlePlaygroundAgentEndpoint,
+  handlePlaygroundAgentStreamEndpoint,
+} from "../server/agentEndpoint";
+import type { PlaygroundAgentStreamEvent } from "../types";
 import { resolvePlaygroundAgentModel } from "../server/modelProvider";
 import { createPlaygroundAgentRunOptions } from "../server/runOptions";
 import type { PlaygroundAgentResponse } from "../types";
@@ -218,5 +222,121 @@ describe("handlePlaygroundAgentEndpoint", () => {
     expect(candidate.runtimeDatasets[0].request.headers[0].key).toBe("Authorization");
     expect(candidate.runtimeDatasets[0].request.headers[0].value).toBe("Bearer [redacted]");
     expect(JSON.stringify(result.body)).not.toContain("demo-token");
+  });
+});
+
+describe("handlePlaygroundAgentStreamEndpoint", () => {
+  it("routes POST /api/agent/stream requests to the injected stream runner", async () => {
+    const request = buildPlaygroundAgentRequest({
+      kind: "audit",
+      prompt: "检查画布",
+      requestId: "request-stream-endpoint",
+      ...testAgentInput,
+    });
+    const events: PlaygroundAgentStreamEvent[] = [
+      { type: "status", status: "thinking", message: "Thinking" },
+      { type: "text_delta", text: "ok" },
+      {
+        type: "final",
+        response: {
+          ok: true,
+          kind: "audit",
+          answer: "ok",
+          auditRecordId: "audit-1",
+          issues: [],
+          toolCalls: [],
+        },
+      },
+    ];
+    const runAgentStream = vi.fn(async function* () {
+      yield* events;
+    });
+
+    const result = await handlePlaygroundAgentStreamEndpoint({
+      method: "POST",
+      bodyText: JSON.stringify(request),
+      runAgentStream,
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.headers["content-type"]).toBe("application/x-ndjson; charset=utf-8");
+    expect(result.events).toEqual(events);
+    expect(runAgentStream).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects invalid stream requests without invoking the stream runner", async () => {
+    const runAgentStream = vi.fn();
+
+    const result = await handlePlaygroundAgentStreamEndpoint({
+      method: "GET",
+      bodyText: "",
+      runAgentStream,
+    });
+
+    expect(result.status).toBe(405);
+    expect(result.events).toEqual([
+      {
+        type: "error",
+        response: {
+          ok: false,
+          error: {
+            code: "method_not_allowed",
+            message: "Use POST for /api/agent/stream.",
+          },
+        },
+      },
+    ]);
+    expect(runAgentStream).not.toHaveBeenCalled();
+  });
+
+  it("redacts final stream proposal candidate documents before emission", async () => {
+    const request = buildPlaygroundAgentRequest({
+      kind: "propose",
+      prompt: "调整背景色",
+      requestId: "request-stream-redact",
+      ...testAgentInput,
+    });
+    const candidateDocument = createChangedTestDocument();
+    candidateDocument.runtimeDatasets[0].request.headers[0].value = "Bearer demo-token";
+
+    const result = await handlePlaygroundAgentStreamEndpoint({
+      method: "POST",
+      bodyText: JSON.stringify(request),
+      runAgentStream: async function* () {
+        yield {
+          type: "final",
+          response: {
+            ok: true,
+            kind: "propose",
+            answer: "proposal",
+            auditRecordId: "audit-1",
+            issues: [],
+            toolCalls: [],
+            proposal: {
+              id: "proposal-1",
+              status: "pending",
+              risk: "medium",
+              baseDocumentHash: request.context.documentHash,
+              candidateDocument,
+              summary: {
+                diff: { records: [], summary: { total: 0 } },
+                requiresApproval: true,
+                canApplyLive: false,
+              },
+            },
+          },
+        };
+      },
+    });
+
+    const finalEvent = result.events[0];
+    if (finalEvent?.type !== "final" || !finalEvent.response.proposal?.candidateDocument) {
+      throw new Error("Expected redacted final proposal event");
+    }
+
+    const candidate = finalEvent.response.proposal.candidateDocument;
+    expect(candidate.runtimeDatasets[0].request.headers[0].key).toBe("Authorization");
+    expect(candidate.runtimeDatasets[0].request.headers[0].value).toBe("Bearer [redacted]");
+    expect(JSON.stringify(result.events)).not.toContain("demo-token");
   });
 });

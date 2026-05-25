@@ -60,6 +60,8 @@ export type {
   EditorAgentRunRequest,
   EditorAgentRunStatus,
   EditorAgentRuntime,
+  EditorAgentStreamEvent,
+  EditorAgentStreamOptions,
   EditorAgentSuccessResponse,
   EditorAgentToolCallTrace,
   EditorAgentToolRisk,

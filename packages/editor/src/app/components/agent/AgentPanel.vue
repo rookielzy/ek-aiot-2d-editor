@@ -26,15 +26,17 @@ const messages = computed(() => uiRuntime.messages.agent);
 const prompt = ref("");
 
 const busy = computed(
-  () => props.session.status.value === "loading" || props.session.applying.value,
+  () =>
+    props.session.status.value === "loading" ||
+    props.session.status.value === "thinking" ||
+    props.session.status.value === "streaming" ||
+    props.session.applying.value,
 );
 const canRun = computed(() => prompt.value.trim().length > 0 && !busy.value);
 const canPropose = computed(() => canRun.value && props.mode === EditorMode.EDIT);
 const issues = computed(() => props.session.latestAudit.value?.issues ?? []);
-const toolCalls = computed<readonly EditorAgentToolCallTrace[]>(() =>
-  props.session.latestResponse.value?.ok
-    ? (props.session.latestResponse.value.toolCalls ?? [])
-    : [],
+const toolCalls = computed<readonly EditorAgentToolCallTrace[]>(
+  () => props.session.currentToolCalls.value,
 );
 const auditRecordId = computed(() => {
   const response = props.session.latestResponse.value;
@@ -43,6 +45,8 @@ const auditRecordId = computed(() => {
 
 function statusLabel(): string {
   if (props.session.status.value === "loading") return messages.value.loading;
+  if (props.session.status.value === "thinking") return messages.value.thinking;
+  if (props.session.status.value === "streaming") return messages.value.streaming;
   if (props.session.status.value === "success") return messages.value.success;
   if (props.session.status.value === "error") return messages.value.error;
   return messages.value.idle;
@@ -155,6 +159,20 @@ onBeforeUnmount(() => {
               </div>
               <div class="mt-1 text-[11px] text-[var(--ek-text-muted)]">
                 {{ session.auditWarning.value }}
+              </div>
+            </section>
+
+            <section
+              v-if="
+                session.currentAnswer.value ||
+                session.status.value === 'thinking' ||
+                session.status.value === 'streaming'
+              "
+              :class="ui.card"
+            >
+              <div :class="ui.sectionTitle">{{ messages.answer }}</div>
+              <div class="mt-2 whitespace-pre-wrap text-xs text-[var(--ek-text-secondary)]">
+                {{ session.currentAnswer.value || statusLabel() }}
               </div>
             </section>
 

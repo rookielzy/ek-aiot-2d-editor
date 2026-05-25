@@ -17,7 +17,13 @@ export type EditorAgentDocumentDiffRecord = AgentDocumentDiffRecord;
 export type EditorAgentProposalSummary = AgentProposalSummary;
 
 export type EditorAgentRequestKind = "audit" | "propose" | "approval_response";
-export type EditorAgentRunStatus = "idle" | "loading" | "success" | "error";
+export type EditorAgentRunStatus =
+  | "idle"
+  | "loading"
+  | "thinking"
+  | "streaming"
+  | "success"
+  | "error";
 export type EditorAgentProposalStatus = "pending" | "applied" | "denied";
 export type EditorAgentApprovalStatus = "approved" | "denied";
 
@@ -114,8 +120,45 @@ export interface EditorAgentErrorResponse {
 
 export type EditorAgentResponse = EditorAgentSuccessResponse | EditorAgentErrorResponse;
 
+export type EditorAgentStreamEvent =
+  | {
+      type: "status";
+      status: Extract<EditorAgentRunStatus, "thinking" | "streaming">;
+      message?: string;
+    }
+  | {
+      type: "text_delta";
+      text: string;
+    }
+  | {
+      type: "tool_call";
+      toolName: string;
+    }
+  | {
+      type: "tool_result";
+      toolName: string;
+      status: EditorAgentToolCallTrace["status"];
+      errorSummary?: string;
+    }
+  | {
+      type: "final";
+      response: EditorAgentSuccessResponse;
+    }
+  | {
+      type: "error";
+      response: EditorAgentErrorResponse;
+    };
+
+export interface EditorAgentStreamOptions {
+  onEvent?: (event: EditorAgentStreamEvent) => void;
+}
+
 export interface EditorAgentRuntime {
   run: (request: EditorAgentRequest) => Promise<EditorAgentResponse>;
+  stream?: (
+    request: EditorAgentRunRequest,
+    options?: EditorAgentStreamOptions,
+  ) => Promise<EditorAgentResponse>;
   respondToApproval?: (
     request: EditorAgentApprovalResponseRequest,
   ) => Promise<EditorAgentResponse | void>;

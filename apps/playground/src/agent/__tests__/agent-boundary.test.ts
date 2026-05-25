@@ -98,7 +98,12 @@ describe("playground agent browser/server boundary", () => {
   });
 
   it("does not import AI runtime or server modules from browser-safe files", () => {
-    const violations = readBrowserSafeFiles().flatMap(({ path, source }) => {
+    const browserSafeFiles = readBrowserSafeFiles();
+    expect(browserSafeFiles.map(({ path }) => relative(playgroundRoot, path))).toContain(
+      "src/agent/client/agentClient.ts",
+    );
+
+    const violations = browserSafeFiles.flatMap(({ path, source }) => {
       const messages: string[] = [];
       if (aiRuntimeImportPattern.test(source)) {
         messages.push(`${relative(playgroundRoot, path)} imports an AI runtime package`);

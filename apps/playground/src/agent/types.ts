@@ -8,7 +8,13 @@ import type { EditorDocument, EditorModeType, MaterialItem } from "@ek-aiot/2d-e
 
 export type PlaygroundAgentRequestKind = "audit" | "propose" | "approval_response";
 
-export type PlaygroundAgentRunStatus = "idle" | "loading" | "success" | "error";
+export type PlaygroundAgentRunStatus =
+  | "idle"
+  | "loading"
+  | "thinking"
+  | "streaming"
+  | "success"
+  | "error";
 
 export type PlaygroundAgentApprovalStatus = "approved" | "denied";
 
@@ -109,6 +115,35 @@ export interface PlaygroundAgentErrorResponse {
 }
 
 export type PlaygroundAgentResponse = PlaygroundAgentSuccessResponse | PlaygroundAgentErrorResponse;
+
+export type PlaygroundAgentStreamEvent =
+  | {
+      type: "status";
+      status: Extract<PlaygroundAgentRunStatus, "thinking" | "streaming">;
+      message: string;
+    }
+  | {
+      type: "text_delta";
+      text: string;
+    }
+  | {
+      type: "tool_call";
+      toolName: string;
+    }
+  | {
+      type: "tool_result";
+      toolName: string;
+      status: PlaygroundAgentToolCallTrace["status"];
+      errorSummary?: string;
+    }
+  | {
+      type: "final";
+      response: PlaygroundAgentSuccessResponse;
+    }
+  | {
+      type: "error";
+      response: PlaygroundAgentErrorResponse;
+    };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);

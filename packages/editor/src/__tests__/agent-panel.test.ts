@@ -36,6 +36,8 @@ function createSession(overrides: Partial<EditorAgentSession> = {}): EditorAgent
       issues: [],
       toolCalls: [{ name: "validate_document", status: "ok" }],
     }),
+    currentAnswer: computed(() => "ok"),
+    currentToolCalls: computed(() => [{ name: "validate_document", status: "ok" }]),
     pendingProposal: ref(null),
     proposalState: computed(() => ({
       stale: false,
@@ -130,6 +132,31 @@ describe("AgentPanel", () => {
       expect(document.body.textContent).toContain("audit-2");
       expect(document.body.textContent).toContain("审计记录失败");
       expect(document.body.textContent).toContain("approval hook failed");
+    } finally {
+      mounted.unmount();
+    }
+  });
+
+  it("展示流式状态和增量回答", () => {
+    const session = createSession({
+      status: ref("streaming"),
+      currentAnswer: computed(() => "正在检查画布"),
+      currentToolCalls: computed(() => [{ name: "list_editor_nodes", status: "ok" }]),
+      latestResponse: ref(null),
+    });
+    const mounted = mountWithEditorUi(AgentPanel, {
+      open: true,
+      mode: EditorMode.EDIT,
+      session,
+      nodeNamesById: {},
+      onApplyProposal: vi.fn(),
+      onClose: vi.fn(),
+    });
+
+    try {
+      expect(document.body.textContent).toContain("生成中");
+      expect(document.body.textContent).toContain("正在检查画布");
+      expect(document.body.textContent).toContain("list_editor_nodes");
     } finally {
       mounted.unmount();
     }

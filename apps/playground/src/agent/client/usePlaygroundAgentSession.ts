@@ -1,6 +1,9 @@
 import { computed, ref } from "vue";
 
-import { postPlaygroundAgentRequest, type PostPlaygroundAgentRequestOptions } from "./agentClient";
+import {
+  streamPlaygroundAgentRequest,
+  type StreamPlaygroundAgentRequestOptions,
+} from "./agentClient";
 import type {
   PlaygroundAgentPendingProposal,
   PlaygroundAgentRequest,
@@ -14,23 +17,62 @@ export interface PlaygroundAgentSession {
   latestProposal: Readonly<{ value: PlaygroundAgentPendingProposal | null }>;
   latestAuditRecordId: Readonly<{ value: string | null }>;
   errorMessage: Readonly<{ value: string | null }>;
+  currentAnswer: Readonly<{ value: string }>;
+  streamedToolNames: Readonly<{ value: string[] }>;
   run: (request: PlaygroundAgentRequest) => Promise<PlaygroundAgentResponse>;
   reset: () => void;
 }
 
 export function usePlaygroundAgentSession(
-  options: PostPlaygroundAgentRequestOptions = {},
+  options: StreamPlaygroundAgentRequestOptions = {},
 ): PlaygroundAgentSession {
   const status = ref<PlaygroundAgentRunStatus>("idle");
   const response = ref<PlaygroundAgentResponse | null>(null);
   const latestProposal = ref<PlaygroundAgentPendingProposal | null>(null);
   const latestAuditRecordId = ref<string | null>(null);
   const errorMessage = ref<string | null>(null);
+  const streamedAnswer = ref("");
+  const streamedToolNames = ref<string[]>([]);
+  let activeRunId = 0;
+
+  const currentAnswer = computed(() => {
+    if (status.value === "thinking" || status.value === "streaming") return streamedAnswer.value;
+    return response.value?.ok ? response.value.answer : streamedAnswer.value;
+  });
+
+  function addStreamedToolName(toolName: string): void {
+    if (streamedToolNames.value.includes(toolName)) return;
+    streamedToolNames.value = [...streamedToolNames.value, toolName];
+  }
 
   async function run(request: PlaygroundAgentRequest): Promise<PlaygroundAgentResponse> {
-    status.value = "loading";
+    const runId = activeRunId + 1;
+    activeRunId = runId;
+    status.value = "thinking";
     errorMessage.value = null;
-    const result = await postPlaygroundAgentRequest(request, options);
+    response.value = null;
+    streamedAnswer.value = "";
+    streamedToolNames.value = [];
+
+    const result = await streamPlaygroundAgentRequest(request, {
+      ...options,
+      onEvent: (event) => {
+        options.onEvent?.(event);
+        if (runId !== activeRunId) return;
+
+        if (event.type === "status") {
+          status.value = event.status;
+        } else if (event.type === "text_delta") {
+          streamedAnswer.value += event.text;
+          status.value = "streaming";
+        } else if (event.type === "tool_call" || event.type === "tool_result") {
+          addStreamedToolName(event.toolName);
+        }
+      },
+    });
+
+    if (runId !== activeRunId) return result;
+
     response.value = result;
 
     if (result.ok) {
@@ -52,6 +94,9 @@ export function usePlaygroundAgentSession(
     latestProposal.value = null;
     latestAuditRecordId.value = null;
     errorMessage.value = null;
+    streamedAnswer.value = "";
+    streamedToolNames.value = [];
+    activeRunId += 1;
   }
 
   return {
@@ -60,6 +105,8 @@ export function usePlaygroundAgentSession(
     latestProposal: computed(() => latestProposal.value),
     latestAuditRecordId: computed(() => latestAuditRecordId.value),
     errorMessage: computed(() => errorMessage.value),
+    currentAnswer,
+    streamedToolNames: computed(() => streamedToolNames.value),
     run,
     reset,
   };

@@ -1,14 +1,20 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { redactEditorDocumentForAgent, redactSensitiveData } from "./auditLog";
-import { runEditorAgent, type RunEditorAgentOptions } from "./editorAgent";
-import type { PlaygroundAgentResponse } from "../types";
+import { redactEditorDocumentForAgent, redactSensitiveData, redactSensitiveText } from "./auditLog";
+import { runEditorAgent, runEditorAgentStream, type RunEditorAgentOptions } from "./editorAgent";
+import type { PlaygroundAgentResponse, PlaygroundAgentStreamEvent } from "../types";
 import { createAgentErrorResponse } from "../types";
 
 export interface PlaygroundAgentEndpointResult {
   status: number;
   headers: Record<string, string>;
   body: PlaygroundAgentResponse;
+}
+
+export interface PlaygroundAgentStreamEndpointResult {
+  status: number;
+  headers: Record<string, string>;
+  events: PlaygroundAgentStreamEvent[];
 }
 
 export interface HandlePlaygroundAgentEndpointInput {
@@ -19,12 +25,25 @@ export interface HandlePlaygroundAgentEndpointInput {
   maxBodyBytes?: number;
 }
 
+export interface HandlePlaygroundAgentStreamEndpointInput {
+  method: string | undefined;
+  bodyText: string;
+  runAgentStream?: typeof runEditorAgentStream;
+  runOptions?: RunEditorAgentOptions;
+  maxBodyBytes?: number;
+}
+
 export interface SendPlaygroundAgentNodeResponseOptions {
   runOptions?: RunEditorAgentOptions;
   maxBodyBytes?: number;
 }
 
 const DEFAULT_MAX_BODY_BYTES = 256 * 1024;
+const STREAM_HEADERS = {
+  "content-type": "application/x-ndjson; charset=utf-8",
+  "cache-control": "no-cache",
+  "x-accel-buffering": "no",
+};
 
 function redactAgentResponse(body: PlaygroundAgentResponse): PlaygroundAgentResponse {
   const redacted = redactSensitiveData(body) as PlaygroundAgentResponse;
@@ -45,35 +64,121 @@ function jsonResult(status: number, body: PlaygroundAgentResponse): PlaygroundAg
   };
 }
 
-export async function handlePlaygroundAgentEndpoint(
-  input: HandlePlaygroundAgentEndpointInput,
-): Promise<PlaygroundAgentEndpointResult> {
+function streamResult(
+  status: number,
+  events: PlaygroundAgentStreamEvent[],
+): PlaygroundAgentStreamEndpointResult {
+  return {
+    status,
+    headers: STREAM_HEADERS,
+    events: events.map((event) => redactAgentStreamEvent(event)),
+  };
+}
+
+function streamErrorResult(
+  status: number,
+  body: PlaygroundAgentResponse,
+): PlaygroundAgentStreamEndpointResult {
+  return streamResult(status, [createStreamTerminalEvent(body)]);
+}
+
+function createStreamTerminalEvent(response: PlaygroundAgentResponse): PlaygroundAgentStreamEvent {
+  if (response.ok) return { type: "final", response };
+  return { type: "error", response };
+}
+
+function redactAgentStreamEvent(event: PlaygroundAgentStreamEvent): PlaygroundAgentStreamEvent {
+  if (event.type === "final") {
+    return createStreamTerminalEvent(redactAgentResponse(event.response));
+  }
+
+  if (event.type === "error") {
+    return createStreamTerminalEvent(redactAgentResponse(event.response));
+  }
+
+  const redacted = redactSensitiveData(event) as PlaygroundAgentStreamEvent;
+  if (redacted.type === "text_delta") {
+    return {
+      ...redacted,
+      text: redactSensitiveText(redacted.text),
+    };
+  }
+
+  if (redacted.type === "tool_result" && redacted.errorSummary) {
+    return {
+      ...redacted,
+      errorSummary: redactSensitiveText(redacted.errorSummary),
+    };
+  }
+
+  return redacted;
+}
+
+function serializeStreamEvent(event: PlaygroundAgentStreamEvent): string {
+  return `${JSON.stringify(redactAgentStreamEvent(event))}\n`;
+}
+
+function validateEndpointRequest(
+  input: {
+    method: string | undefined;
+    bodyText: string;
+    maxBodyBytes?: number;
+  },
+  path: "/api/agent" | "/api/agent/stream",
+): { ok: true; parsed: unknown } | { ok: false; status: number; body: PlaygroundAgentResponse } {
   if (input.method !== "POST") {
-    return jsonResult(
-      405,
-      createAgentErrorResponse("method_not_allowed", "Use POST for /api/agent."),
-    );
+    return {
+      ok: false,
+      status: 405,
+      body: createAgentErrorResponse("method_not_allowed", `Use POST for ${path}.`),
+    };
   }
 
   const maxBodyBytes = input.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   if (Buffer.byteLength(input.bodyText, "utf8") > maxBodyBytes) {
-    return jsonResult(
-      413,
-      createAgentErrorResponse("payload_too_large", "Agent request body is too large."),
-    );
+    return {
+      ok: false,
+      status: 413,
+      body: createAgentErrorResponse("payload_too_large", "Agent request body is too large."),
+    };
   }
 
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(input.bodyText);
+    return { ok: true, parsed: JSON.parse(input.bodyText) };
   } catch {
-    return jsonResult(400, createAgentErrorResponse("invalid_request", "Invalid JSON body."));
+    return {
+      ok: false,
+      status: 400,
+      body: createAgentErrorResponse("invalid_request", "Invalid JSON body."),
+    };
   }
+}
+
+export async function handlePlaygroundAgentEndpoint(
+  input: HandlePlaygroundAgentEndpointInput,
+): Promise<PlaygroundAgentEndpointResult> {
+  const validation = validateEndpointRequest(input, "/api/agent");
+  if (!validation.ok) return jsonResult(validation.status, validation.body);
 
   const runAgent = input.runAgent ?? runEditorAgent;
-  const response = await runAgent(parsed, input.runOptions);
+  const response = await runAgent(validation.parsed, input.runOptions);
   const status = response.ok ? 200 : response.error.code === "agent_not_configured" ? 503 : 400;
   return jsonResult(status, response);
+}
+
+export async function handlePlaygroundAgentStreamEndpoint(
+  input: HandlePlaygroundAgentStreamEndpointInput,
+): Promise<PlaygroundAgentStreamEndpointResult> {
+  const validation = validateEndpointRequest(input, "/api/agent/stream");
+  if (!validation.ok) return streamErrorResult(validation.status, validation.body);
+
+  const events: PlaygroundAgentStreamEvent[] = [];
+  const runAgentStream = input.runAgentStream ?? runEditorAgentStream;
+  for await (const event of runAgentStream(validation.parsed, input.runOptions)) {
+    events.push(event);
+  }
+
+  return streamResult(200, events);
 }
 
 export function readNodeRequestBody(
@@ -130,5 +235,51 @@ export async function sendPlaygroundAgentNodeResponse(
     response.statusCode = result.status;
     response.setHeader("content-type", result.headers["content-type"]);
     response.end(JSON.stringify(result.body));
+  }
+}
+
+export async function sendPlaygroundAgentStreamNodeResponse(
+  request: IncomingMessage,
+  response: ServerResponse,
+  options: SendPlaygroundAgentNodeResponseOptions = {},
+): Promise<void> {
+  try {
+    const bodyText = await readNodeRequestBody(request, options.maxBodyBytes);
+    const validation = validateEndpointRequest(
+      {
+        method: request.method,
+        bodyText,
+        maxBodyBytes: options.maxBodyBytes,
+      },
+      "/api/agent/stream",
+    );
+
+    response.statusCode = validation.ok ? 200 : validation.status;
+    for (const [key, value] of Object.entries(STREAM_HEADERS)) {
+      response.setHeader(key, value);
+    }
+
+    if (!validation.ok) {
+      response.end(serializeStreamEvent(createStreamTerminalEvent(validation.body)));
+      return;
+    }
+
+    for await (const event of runEditorAgentStream(validation.parsed, options.runOptions)) {
+      response.write(serializeStreamEvent(event));
+    }
+    response.end();
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "invalid_request";
+    const body = createAgentErrorResponse(
+      code === "payload_too_large" ? "payload_too_large" : "invalid_request",
+      code === "payload_too_large"
+        ? "Agent request body is too large."
+        : "Unable to read agent request body.",
+    );
+    response.statusCode = code === "payload_too_large" ? 413 : 400;
+    for (const [key, value] of Object.entries(STREAM_HEADERS)) {
+      response.setHeader(key, value);
+    }
+    response.end(serializeStreamEvent(createStreamTerminalEvent(body)));
   }
 }

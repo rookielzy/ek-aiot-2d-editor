@@ -1,4 +1,4 @@
-import { generateText, stepCountIs, type LanguageModel, type ToolSet } from "ai";
+import { generateText, streamText, stepCountIs, type LanguageModel, type ToolSet } from "ai";
 import { createEditorAgentTools } from "@ek-aiot/2d-editor-agent";
 import type { AgentIssue } from "@ek-aiot/2d-editor-agent";
 import type { MaterialItem } from "@ek-aiot/2d-editor";
@@ -19,6 +19,7 @@ import {
   type PlaygroundAgentRequest,
   type PlaygroundAgentRequestKind,
   type PlaygroundAgentResponse,
+  type PlaygroundAgentStreamEvent,
   type PlaygroundAgentToolCallTrace,
 } from "../types";
 
@@ -42,10 +43,35 @@ export interface AgentGenerateTextResult {
 
 export type AgentGenerateText = (input: AgentGenerateTextInput) => Promise<AgentGenerateTextResult>;
 
+export interface AgentStreamTextPart {
+  type: string;
+  text?: string;
+  toolName?: string;
+  output?: unknown;
+  finishReason?: string;
+  error?: unknown;
+}
+
+export interface AgentStreamTextResult {
+  fullStream: AsyncIterable<AgentStreamTextPart>;
+  text?: string | PromiseLike<string>;
+  finishReason?: string | PromiseLike<string | undefined>;
+  steps?: readonly unknown[] | PromiseLike<readonly unknown[]>;
+  toolCalls?: readonly { toolName: string }[] | PromiseLike<readonly { toolName: string }[]>;
+  toolResults?:
+    | readonly { toolName: string; output: unknown }[]
+    | PromiseLike<readonly { toolName: string; output: unknown }[]>;
+}
+
+export type AgentStreamText = (
+  input: AgentGenerateTextInput,
+) => AgentStreamTextResult | Promise<AgentStreamTextResult>;
+
 export interface RunEditorAgentOptions {
   model?: LanguageModel;
   resolveModel?: () => ModelProviderConfigResult;
   generate?: AgentGenerateText;
+  stream?: AgentStreamText;
   auditLog?: Pick<PlaygroundAgentAuditLog, "append">;
   createProposalId?: () => string;
   maxSteps?: number;
@@ -77,6 +103,29 @@ async function defaultGenerateText(
       toolName: item.toolName,
       output: item.output,
     })),
+  };
+}
+
+function defaultStreamText(input: AgentGenerateTextInput): AgentStreamTextResult {
+  const result = streamText({
+    model: input.model,
+    tools: input.tools,
+    activeTools: input.activeTools,
+    system: input.system,
+    prompt: input.prompt,
+    stopWhen: stepCountIs(input.maxSteps),
+    maxRetries: 0,
+  });
+
+  return {
+    fullStream: result.fullStream as AsyncIterable<AgentStreamTextPart>,
+    text: result.text,
+    finishReason: result.finishReason,
+    steps: result.steps,
+    toolCalls: result.toolCalls as PromiseLike<readonly { toolName: string }[]>,
+    toolResults: result.toolResults as PromiseLike<
+      readonly { toolName: string; output: unknown }[]
+    >,
   };
 }
 
@@ -231,6 +280,102 @@ function activeToolNamesFor(request: PlaygroundAgentRequest): string[] {
     .map((item) => item.name);
 }
 
+function toErrorSummary(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  return "Unknown model error";
+}
+
+async function resolveOptional<T>(value: T | PromiseLike<T> | undefined): Promise<T | undefined> {
+  if (value === undefined) return undefined;
+  return await value;
+}
+
+function readStreamToolName(part: AgentStreamTextPart): string | undefined {
+  return typeof part.toolName === "string" && part.toolName.length > 0 ? part.toolName : undefined;
+}
+
+function createTerminalStreamEvent(response: PlaygroundAgentResponse): PlaygroundAgentStreamEvent {
+  if (response.ok) return { type: "final", response };
+  return { type: "error", response };
+}
+
+async function streamGenerateText(
+  input: AgentGenerateTextInput,
+  stream: AgentStreamText,
+  emit: (event: PlaygroundAgentStreamEvent) => void,
+): Promise<AgentGenerateTextResult> {
+  const result = await stream(input);
+  const textParts: string[] = [];
+  const streamToolCalls: { toolName: string }[] = [];
+  const streamToolResults: { toolName: string; output: unknown }[] = [];
+  let streamFinishReason: string | undefined;
+
+  for await (const part of result.fullStream) {
+    if (part.type === "text-delta" && typeof part.text === "string") {
+      textParts.push(part.text);
+      emit({ type: "text_delta", text: part.text });
+      continue;
+    }
+
+    if (part.type === "tool-call") {
+      const toolName = readStreamToolName(part);
+      if (toolName) {
+        streamToolCalls.push({ toolName });
+        emit({ type: "tool_call", toolName });
+      }
+      continue;
+    }
+
+    if (part.type === "tool-result") {
+      const toolName = readStreamToolName(part);
+      if (toolName) {
+        streamToolResults.push({ toolName, output: part.output });
+        emit({ type: "tool_result", toolName, status: "ok" });
+      }
+      continue;
+    }
+
+    if (part.type === "tool-error") {
+      const toolName = readStreamToolName(part);
+      if (toolName) {
+        emit({
+          type: "tool_result",
+          toolName,
+          status: "error",
+          errorSummary: redactSensitiveText(toErrorSummary(part.error)),
+        });
+      }
+      continue;
+    }
+
+    if (part.type === "finish" && typeof part.finishReason === "string") {
+      streamFinishReason = part.finishReason;
+      continue;
+    }
+
+    if (part.type === "error") {
+      throw part.error instanceof Error ? part.error : new Error(toErrorSummary(part.error));
+    }
+  }
+
+  const text = (await resolveOptional(result.text)) ?? textParts.join("");
+  const finishReason = (await resolveOptional(result.finishReason)) ?? streamFinishReason;
+  const steps = await resolveOptional(result.steps);
+  const toolCalls = await resolveOptional(result.toolCalls);
+  const toolResults = await resolveOptional(result.toolResults);
+
+  return {
+    text,
+    finishReason,
+    stepCount: steps?.length,
+    exceededMaxSteps:
+      steps !== undefined && steps.length >= input.maxSteps && finishReason === "tool-calls",
+    toolCalls: toolCalls && toolCalls.length > 0 ? toolCalls : streamToolCalls,
+    toolResults: toolResults && toolResults.length > 0 ? toolResults : streamToolResults,
+  };
+}
+
 export async function runEditorAgent(
   rawRequest: unknown,
   options: RunEditorAgentOptions = {},
@@ -354,7 +499,7 @@ export async function runEditorAgent(
       toolCalls,
     };
   } catch (error) {
-    const summary = error instanceof Error ? error.message : "Unknown model error";
+    const summary = toErrorSummary(error);
     const audit = appendAudit(auditLog, {
       request,
       toolCalls: aiTools.traces,
@@ -364,6 +509,68 @@ export async function runEditorAgent(
 
     return createAgentErrorResponse("model_error", "Agent model execution failed.", audit.id);
   }
+}
+
+export async function* runEditorAgentStream(
+  rawRequest: unknown,
+  options: RunEditorAgentOptions = {},
+): AsyncGenerator<PlaygroundAgentStreamEvent> {
+  if (!isPlaygroundAgentRequest(rawRequest)) {
+    yield createTerminalStreamEvent(
+      createAgentErrorResponse(
+        "invalid_request",
+        "Agent request is malformed or missing required fields.",
+      ),
+    );
+    return;
+  }
+
+  yield { type: "status", status: "thinking", message: "Thinking" };
+
+  const queuedEvents: PlaygroundAgentStreamEvent[] = [];
+  let wake: (() => void) | undefined;
+  let done = false;
+
+  const wakeGenerator = (): void => {
+    wake?.();
+    wake = undefined;
+  };
+
+  const emit = (event: PlaygroundAgentStreamEvent): void => {
+    queuedEvents.push(event);
+    wakeGenerator();
+  };
+
+  const runner = runEditorAgent(rawRequest, {
+    ...options,
+    generate: (input) => streamGenerateText(input, options.stream ?? defaultStreamText, emit),
+  })
+    .then((response) => emit(createTerminalStreamEvent(response)))
+    .catch(() =>
+      emit(
+        createTerminalStreamEvent(
+          createAgentErrorResponse("model_error", "Agent model execution failed."),
+        ),
+      ),
+    )
+    .finally(() => {
+      done = true;
+      wakeGenerator();
+    });
+
+  while (!done || queuedEvents.length > 0) {
+    const event = queuedEvents.shift();
+    if (event) {
+      yield event;
+      continue;
+    }
+
+    await new Promise<void>((resolve) => {
+      wake = resolve;
+    });
+  }
+
+  await runner;
 }
 
 export const editorAgentInternals = {
