@@ -127,6 +127,10 @@ export type PlaygroundAgentStreamEvent =
       text: string;
     }
   | {
+      type: "reasoning_delta";
+      text: string;
+    }
+  | {
       type: "tool_call";
       toolName: string;
     }

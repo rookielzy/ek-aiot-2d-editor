@@ -65,7 +65,11 @@ const editorShellAgentRuntime: EditorAgentRuntime = {
     )) as EditorAgentResponse,
   stream: async (request, options) =>
     (await streamPlaygroundAgentRequest(request as unknown as PlaygroundAgentRequest, {
-      onEvent: (event) => options?.onEvent?.(event as unknown as EditorAgentStreamEvent),
+      onEvent: (event) => {
+        if (event.type !== "reasoning_delta") {
+          options?.onEvent?.(event as unknown as EditorAgentStreamEvent);
+        }
+      },
     })) as EditorAgentResponse,
   respondToApproval: async (request) =>
     (await postPlaygroundAgentRequest(
@@ -667,10 +671,20 @@ const behaviorHints = computed<string[]>(() => {
                 "
                 class="grid grid-cols-1 gap-2 text-xs text-slate-600 sm:grid-cols-2"
               >
-                <div class="rounded-md bg-slate-100 px-3 py-2">
+                <div class="rounded-md bg-slate-100 px-3 py-2" data-testid="agent-answer">
                   <div class="font-medium text-slate-800">answer</div>
                   <div class="mt-1">{{ agentSession.currentAnswer.value || "(empty)" }}</div>
                 </div>
+                <details
+                  v-if="agentSession.currentReasoning.value"
+                  class="rounded-md bg-slate-50 px-3 py-2"
+                  data-testid="agent-reasoning"
+                >
+                  <summary class="cursor-pointer font-medium text-slate-700">thinking</summary>
+                  <div class="mt-2 whitespace-pre-wrap text-slate-500">
+                    {{ agentSession.currentReasoning.value }}
+                  </div>
+                </details>
                 <div class="rounded-md bg-slate-100 px-3 py-2">
                   <div class="font-medium text-slate-800">audit</div>
                   <div class="mt-1">{{ agentSession.latestAuditRecordId.value ?? "(none)" }}</div>

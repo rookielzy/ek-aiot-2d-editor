@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildPlaygroundAgentRequest } from "../client/buildPlaygroundAgentRequest";
 import { PlaygroundAgentAuditLog } from "../server/auditLog";
 import { runEditorAgent, type AgentGenerateTextInput } from "../server/editorAgent";
+import type { ModelProviderConfigResult } from "../server/modelProvider";
 import { createChangedTestDocument, testAgentInput } from "./fixtures";
 
 type ExecutableTool = {
@@ -136,6 +137,81 @@ describe("runEditorAgent", () => {
       auditRecordId: "audit-1",
     });
     expect(generate).not.toHaveBeenCalled();
+  });
+
+  it.each(["audit", "propose"] as const)(
+    "fails before model execution when the configured model cannot use required tools for %s",
+    async (kind) => {
+      const generate = vi.fn();
+      const request = buildPlaygroundAgentRequest({
+        kind,
+        prompt: "检查工具能力",
+        requestId: `request-capability-${kind}`,
+        ...testAgentInput,
+      });
+      const auditLog = createAuditLog();
+
+      const response = await runEditorAgent(request, {
+        model: fakeModel,
+        modelCapabilities: {
+          provider: "deepseek",
+          modelId: "deepseek-reasoner",
+          supportsTools: false,
+          supportsReasoningStream: true,
+          reasoningMode: "deepseek",
+        },
+        auditLog,
+        generate,
+      });
+
+      expect(response).toEqual({
+        ok: false,
+        error: {
+          code: "agent_not_configured",
+          message: `Playground Agent model deepseek-reasoner does not support tool calling for ${kind} requests. Choose a tool-capable model or disable the tool-dependent action.`,
+        },
+        auditRecordId: "audit-1",
+      });
+      expect(generate).not.toHaveBeenCalled();
+      expect(auditLog.records[0]).toMatchObject({
+        finalStatus: "error",
+        errorSummary: "unsupported_model_capability",
+      });
+    },
+  );
+
+  it("defaults old injected configured results to a tool-capable profile", async () => {
+    const generate = vi.fn(async () => ({ text: "ok" }));
+    const request = buildPlaygroundAgentRequest({
+      kind: "audit",
+      prompt: "检查旧注入契约",
+      requestId: "request-old-provider-shape",
+      ...testAgentInput,
+    });
+
+    const response = await runEditorAgent(request, {
+      auditLog: createAuditLog(),
+      resolveModel: () =>
+        ({
+          status: "configured",
+          model: fakeModel,
+          modelId: "legacy-injected",
+        }) as ModelProviderConfigResult,
+      generate,
+    });
+
+    expect(response).toMatchObject({ ok: true, answer: "ok" });
+    expect(generate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capabilities: {
+          provider: "openai",
+          modelId: "legacy-injected",
+          supportsTools: true,
+          supportsReasoningStream: false,
+          reasoningMode: "none",
+        },
+      }),
+    );
   });
 
   it("records denied approvals and does not retry the denied write", async () => {

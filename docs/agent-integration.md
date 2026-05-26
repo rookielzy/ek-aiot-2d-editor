@@ -91,7 +91,9 @@ const agentRuntime: EditorAgentRuntime = {
 也支持可选 `stream(request, options)`，仅用于 `audit` / `propose`。它返回同一个最终
 `EditorAgentResponse`，并可通过 `options.onEvent` 推送 `thinking`、`streaming`、`text_delta`、
 `tool_call`、`tool_result`、`final` 和 `error` 事件；内置 Agent 面板会用这些事件展示增量回答和工具进度。
-approval response 仍走 `respondToApproval()` 或 `run({ kind: "approval_response" })`，不要求流式。
+playground 自己的 `/api/agent/stream` 还有私有 `reasoning_delta` 事件，用于本地控制抽屉展示 thinking；
+它不是发布包 `EditorAgentRuntime.stream` 的公共事件。reasoning 不能并入最终 `answer`。approval response 仍走
+`respondToApproval()` 或 `run({ kind: "approval_response" })`，不要求流式。
 
 运行时 request 由 shell 收集 safe context：`document`、`selectedNodeIds`、`mode`、material summary、required binding keys、runtime dataset placeholder names 和 runtime dataset variable names。它不会传入 `bindingValues` 的当前值，也不会传入 runtime dataset variables 的真实值。
 
@@ -137,10 +139,42 @@ React apply 只走 controller boundary；React package 不导入 Vue/Pinia，也
 边界：
 
 - AI SDK 和 provider SDK 只存在于 playground 的 Node/Vite server runtime。
-- `OPENAI_API_KEY`、`PLAYGROUND_AGENT_MODEL`、`OPENAI_BASE_URL` 从 dev server 环境读取，不作为浏览器 prop。
+- `OPENAI_API_KEY`、`DEEPSEEK_API_KEY`、`PLAYGROUND_AGENT_MODEL`、`OPENAI_BASE_URL`、`DEEPSEEK_BASE_URL` 从 dev server 环境读取，不作为浏览器 prop。
 - 缺少 provider 配置时返回 `agent_not_configured`，不会影响 editor 启动。
 - Stream event 在 endpoint 边界做同等 redaction；中间工具事件只携带工具名、状态和错误摘要等 metadata，不携带 raw tool output。
 - 自动化测试和 docs examples 不需要真实 provider key，也不发起外部模型调用。
+
+Provider profile:
+
+```bash
+# OpenAI-compatible default
+PLAYGROUND_AGENT_PROVIDER=openai
+OPENAI_API_KEY=
+PLAYGROUND_AGENT_MODEL=
+OPENAI_BASE_URL=
+
+# DeepSeek thinking profile
+PLAYGROUND_AGENT_PROVIDER=deepseek
+DEEPSEEK_API_KEY=
+PLAYGROUND_AGENT_MODEL=deepseek-v4-pro
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+```
+
+DeepSeek profile 使用 OpenAI-compatible adapter，默认 base URL 为 `https://api.deepseek.com`。DeepSeek
+reasoning 内容如果被当前 AI SDK adapter 暴露为 reasoning stream part，会经 `/api/agent/stream` 转为
+playground-private `reasoning_delta`，并在 playground 控制抽屉中折叠展示；最终 response 的 `answer` 仍只包含正文。
+当前 profile 会把 `deepseek-v4-flash` / `deepseek-v4-pro` 识别为 thinking-capable，并在 OpenAI-compatible
+adapter 调用中启用 DeepSeek thinking 参数。`deepseek-reasoner` 仅作为 legacy compatibility profile 保留。
+
+限制和排障：
+
+- `deepseek-reasoner` 被标记为不支持 Function Calling；当前 audit/propose 依赖 editor tools，
+  因此会在 provider 调用前返回 `agent_not_configured`，避免工具循环静默失效。需要 thinking + tools 时使用
+  `deepseek-v4-flash` 或 `deepseek-v4-pro`。
+- 没有 reasoning 展示时，先确认 provider/model 确实发出 reasoning stream part；否则 runtime 会按普通
+  text/tool stream 继续工作。
+- provider key 只能放在 dev server env；不要放进浏览器 env、editor props、document、audit log 或 stream
+  event。
 
 ## 8. External MCP server
 

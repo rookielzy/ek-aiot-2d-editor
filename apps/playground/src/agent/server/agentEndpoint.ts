@@ -28,6 +28,7 @@ export interface HandlePlaygroundAgentEndpointInput {
 export interface HandlePlaygroundAgentStreamEndpointInput {
   method: string | undefined;
   bodyText: string;
+  headers?: Record<string, string | string[] | undefined>;
   runAgentStream?: typeof runEditorAgentStream;
   runOptions?: RunEditorAgentOptions;
   maxBodyBytes?: number;
@@ -97,7 +98,7 @@ function redactAgentStreamEvent(event: PlaygroundAgentStreamEvent): PlaygroundAg
   }
 
   const redacted = redactSensitiveData(event) as PlaygroundAgentStreamEvent;
-  if (redacted.type === "text_delta") {
+  if (redacted.type === "text_delta" || redacted.type === "reasoning_delta") {
     return {
       ...redacted,
       text: redactSensitiveText(redacted.text),
@@ -112,6 +113,35 @@ function redactAgentStreamEvent(event: PlaygroundAgentStreamEvent): PlaygroundAg
   }
 
   return redacted;
+}
+
+function readHeaderValue(
+  headers: Record<string, string | string[] | undefined> | undefined,
+  key: string,
+): string | undefined {
+  if (!headers) return undefined;
+  const value = headers[key] ?? headers[key.toLowerCase()];
+  if (Array.isArray(value)) return value.join(",");
+  return value;
+}
+
+function supportsReasoningStreamEvents(
+  headers: Record<string, string | string[] | undefined> | undefined,
+): boolean {
+  const value = readHeaderValue(headers, "x-playground-agent-stream");
+  if (!value) return false;
+  return value
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .includes("reasoning_delta");
+}
+
+function filterAgentStreamEvent(
+  event: PlaygroundAgentStreamEvent,
+  options: { supportsReasoningDelta: boolean },
+): PlaygroundAgentStreamEvent | null {
+  if (event.type === "reasoning_delta" && !options.supportsReasoningDelta) return null;
+  return event;
 }
 
 function serializeStreamEvent(event: PlaygroundAgentStreamEvent): string {
@@ -174,8 +204,10 @@ export async function handlePlaygroundAgentStreamEndpoint(
 
   const events: PlaygroundAgentStreamEvent[] = [];
   const runAgentStream = input.runAgentStream ?? runEditorAgentStream;
+  const supportsReasoningDelta = supportsReasoningStreamEvents(input.headers);
   for await (const event of runAgentStream(validation.parsed, input.runOptions)) {
-    events.push(event);
+    const filteredEvent = filterAgentStreamEvent(event, { supportsReasoningDelta });
+    if (filteredEvent) events.push(filteredEvent);
   }
 
   return streamResult(200, events);
@@ -264,8 +296,10 @@ export async function sendPlaygroundAgentStreamNodeResponse(
       return;
     }
 
+    const supportsReasoningDelta = supportsReasoningStreamEvents(request.headers);
     for await (const event of runEditorAgentStream(validation.parsed, options.runOptions)) {
-      response.write(serializeStreamEvent(event));
+      const filteredEvent = filterAgentStreamEvent(event, { supportsReasoningDelta });
+      if (filteredEvent) response.write(serializeStreamEvent(filteredEvent));
     }
     response.end();
   } catch (error) {

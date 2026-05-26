@@ -171,6 +171,7 @@ describe("usePlaygroundAgentSession", () => {
 
     expect(session.status.value).toBe("success");
     expect(session.currentAnswer.value).toBe("ready");
+    expect(session.currentReasoning.value).toBe("");
     expect(session.latestProposal.value?.id).toBe("proposal-1");
     expect(session.latestAuditRecordId.value).toBe("audit-1");
   });
@@ -220,6 +221,52 @@ describe("usePlaygroundAgentSession", () => {
     expect(session.response.value?.ok && session.response.value.answer).toBe("Audit complete");
   });
 
+  it("accumulates reasoning deltas separately from streamed answer text", async () => {
+    const request = buildPlaygroundAgentRequest({
+      kind: "audit",
+      prompt: "检查画布",
+      requestId: "request-session-reasoning",
+      ...testAgentInput,
+    });
+    const controlled = createControlledStreamResponse();
+    const session = usePlaygroundAgentSession({
+      fetcher: async () => controlled.response,
+    });
+
+    const runPromise = session.run(request);
+    await Promise.resolve();
+
+    controlled.enqueue({ type: "reasoning_delta", text: "Thinking " });
+    controlled.enqueue({ type: "reasoning_delta", text: "through context" });
+    controlled.enqueue({ type: "text_delta", text: "Audit complete" });
+    await Promise.resolve();
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(session.currentReasoning.value).toBe("Thinking through context");
+    expect(session.currentAnswer.value).toBe("Audit complete");
+
+    controlled.enqueue({
+      type: "final",
+      response: {
+        ok: true,
+        kind: "audit",
+        answer: "Audit complete",
+        auditRecordId: "audit-1",
+        issues: [],
+        toolCalls: [],
+      },
+    });
+    controlled.close();
+
+    await runPromise;
+    expect(session.currentReasoning.value).toBe("Thinking through context");
+    expect(session.response.value?.ok && session.response.value.answer).toBe("Audit complete");
+
+    session.reset();
+    expect(session.currentReasoning.value).toBe("");
+  });
+
   it("does not let stale stream events overwrite a newer run", async () => {
     const request = buildPlaygroundAgentRequest({
       kind: "audit",
@@ -255,6 +302,7 @@ describe("usePlaygroundAgentSession", () => {
     second.close();
     await secondRun;
 
+    first.enqueue({ type: "reasoning_delta", text: "old reasoning" });
     first.enqueue({ type: "text_delta", text: "old" });
     first.enqueue({
       type: "final",
@@ -272,6 +320,7 @@ describe("usePlaygroundAgentSession", () => {
 
     expect(session.status.value).toBe("success");
     expect(session.currentAnswer.value).toBe("new");
+    expect(session.currentReasoning.value).toBe("");
     expect(session.latestAuditRecordId.value).toBe("audit-2");
   });
 
@@ -355,6 +404,59 @@ describe("usePlaygroundAgentSession", () => {
           ok: true,
           kind: "audit",
           answer: "final answer",
+          auditRecordId: "audit-1",
+          issues: [],
+          toolCalls: [],
+        },
+      });
+      controlled.close();
+    } finally {
+      app.unmount();
+    }
+  });
+
+  it("renders streamed reasoning text separately in App.vue", async () => {
+    const controlled = createControlledStreamResponse();
+    const fetcher = vi.fn(async () => controlled.response);
+    vi.stubGlobal("fetch", fetcher);
+
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const app = createApp(App);
+    app.use(createPinia());
+    app.mount(root);
+
+    try {
+      await nextTick();
+      findButtonByText(root, "Playground 控制").click();
+      await nextTick();
+      findButtonByText(root, "Audit canvas").click();
+      await nextTick();
+      await Promise.resolve();
+
+      controlled.enqueue({ type: "reasoning_delta", text: "reasoning only" });
+      controlled.enqueue({ type: "text_delta", text: "answer only" });
+      await Promise.resolve();
+      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await nextTick();
+
+      expect(root.textContent).toContain("thinking");
+      expect(root.textContent).toContain("reasoning only");
+      expect(root.textContent).toContain("answer only");
+      const details = root.querySelector('[data-testid="agent-reasoning"]');
+      expect(details?.textContent).toContain("thinking");
+      expect(details?.textContent).toContain("reasoning only");
+      const answerPanel = root.querySelector('[data-testid="agent-answer"]');
+      expect(answerPanel?.textContent).toContain("answer only");
+      expect(answerPanel?.textContent).not.toContain("reasoning only");
+
+      controlled.enqueue({
+        type: "final",
+        response: {
+          ok: true,
+          kind: "audit",
+          answer: "answer only",
           auditRecordId: "audit-1",
           issues: [],
           toolCalls: [],

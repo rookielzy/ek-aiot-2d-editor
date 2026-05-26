@@ -37,6 +37,7 @@ describe("streamPlaygroundAgentRequest", () => {
     });
     const events: PlaygroundAgentStreamEvent[] = [
       { type: "status", status: "thinking", message: "Thinking" },
+      { type: "reasoning_delta", text: "Checking plan" },
       { type: "text_delta", text: "Audit " },
       { type: "text_delta", text: "complete" },
       {
@@ -59,12 +60,16 @@ describe("streamPlaygroundAgentRequest", () => {
       onEvent: (event) => received.push(event),
     });
 
-    expect(response).toEqual(events[3].response);
+    expect(response).toEqual(events[4].response);
     expect(received).toEqual(events);
     expect(fetcher).toHaveBeenCalledWith(
       "/api/agent/stream",
       expect.objectContaining({
         method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-playground-agent-stream": "reasoning_delta",
+        },
         body: JSON.stringify(request),
       }),
     );
@@ -110,6 +115,28 @@ describe("streamPlaygroundAgentRequest", () => {
 
     const response = await streamPlaygroundAgentRequest(request, {
       fetcher: async () => createNdjsonResponse(["{bad json\n"]),
+    });
+
+    expect(response).toEqual({
+      ok: false,
+      error: {
+        code: "model_error",
+        message: "Agent stream returned malformed event data.",
+      },
+    });
+  });
+
+  it("rejects malformed reasoning_delta events", async () => {
+    const request = buildPlaygroundAgentRequest({
+      kind: "audit",
+      prompt: "检查画布",
+      requestId: "request-client-malformed-reasoning",
+      ...testAgentInput,
+    });
+
+    const response = await streamPlaygroundAgentRequest(request, {
+      fetcher: async () =>
+        createNdjsonResponse([`${JSON.stringify({ type: "reasoning_delta", text: 42 })}\n`]),
     });
 
     expect(response).toEqual({

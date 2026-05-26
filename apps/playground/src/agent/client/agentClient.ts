@@ -54,7 +54,7 @@ function isPlaygroundAgentStreamEvent(value: unknown): value is PlaygroundAgentS
     );
   }
 
-  if (value.type === "text_delta") {
+  if (value.type === "text_delta" || value.type === "reasoning_delta") {
     return typeof value.text === "string";
   }
 
@@ -196,7 +196,10 @@ export async function streamPlaygroundAgentRequest(
   try {
     const response = await fetcher(endpoint, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        "x-playground-agent-stream": "reasoning_delta",
+      },
       body: JSON.stringify(request),
     });
 

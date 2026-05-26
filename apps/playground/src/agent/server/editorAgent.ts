@@ -10,12 +10,18 @@ import {
   redactSensitiveText,
 } from "./auditLog";
 import { createAiSdkEditorTools } from "./editorAgentTools";
-import { resolvePlaygroundAgentModel, type ModelProviderConfigResult } from "./modelProvider";
+import {
+  createDefaultPlaygroundAgentModelCapabilities,
+  resolvePlaygroundAgentModel,
+  type ModelProviderConfigResult,
+  type PlaygroundAgentModelCapabilities,
+} from "./modelProvider";
 import {
   createAgentErrorResponse,
   isPlaygroundAgentRequest,
   isRecord,
   type PlaygroundAgentPendingProposal,
+  type PlaygroundAgentErrorResponse,
   type PlaygroundAgentRequest,
   type PlaygroundAgentRequestKind,
   type PlaygroundAgentResponse,
@@ -25,6 +31,7 @@ import {
 
 export interface AgentGenerateTextInput {
   model: LanguageModel;
+  capabilities: PlaygroundAgentModelCapabilities;
   tools: ToolSet;
   activeTools: string[];
   system: string;
@@ -46,6 +53,12 @@ export type AgentGenerateText = (input: AgentGenerateTextInput) => Promise<Agent
 export interface AgentStreamTextPart {
   type: string;
   text?: string;
+  delta?: string;
+  textDelta?: string;
+  reasoningText?: string;
+  reasoning?: string;
+  reasoning_content?: string;
+  rawValue?: unknown;
   toolName?: string;
   output?: unknown;
   finishReason?: string;
@@ -69,6 +82,7 @@ export type AgentStreamText = (
 
 export interface RunEditorAgentOptions {
   model?: LanguageModel;
+  modelCapabilities?: PlaygroundAgentModelCapabilities;
   resolveModel?: () => ModelProviderConfigResult;
   generate?: AgentGenerateText;
   stream?: AgentStreamText;
@@ -78,7 +92,14 @@ export interface RunEditorAgentOptions {
   now?: () => number;
 }
 
-const DEFAULT_MAX_STEPS = 32;
+const DEFAULT_MAX_STEPS = 320;
+const DEFAULT_INJECTED_MODEL_CAPABILITIES: PlaygroundAgentModelCapabilities = {
+  provider: "openai",
+  modelId: "injected",
+  supportsTools: true,
+  supportsReasoningStream: false,
+  reasoningMode: "none",
+};
 
 async function defaultGenerateText(
   input: AgentGenerateTextInput,
@@ -113,6 +134,7 @@ function defaultStreamText(input: AgentGenerateTextInput): AgentStreamTextResult
     activeTools: input.activeTools,
     system: input.system,
     prompt: input.prompt,
+    includeRawChunks: input.capabilities.supportsReasoningStream,
     stopWhen: stepCountIs(input.maxSteps),
     maxRetries: 0,
   });
@@ -264,9 +286,30 @@ function appendAudit(
 
 function resolveModel(options: RunEditorAgentOptions): ModelProviderConfigResult {
   if (options.model) {
-    return { status: "configured", model: options.model, modelId: "injected" };
+    return {
+      status: "configured",
+      model: options.model,
+      modelId: "injected",
+      capabilities: options.modelCapabilities ?? DEFAULT_INJECTED_MODEL_CAPABILITIES,
+    };
   }
-  return options.resolveModel ? options.resolveModel() : resolvePlaygroundAgentModel();
+
+  const result = options.resolveModel ? options.resolveModel() : resolvePlaygroundAgentModel();
+  if (result.status === "not_configured") return result;
+
+  return {
+    ...result,
+    capabilities:
+      result.capabilities ?? createDefaultPlaygroundAgentModelCapabilities(result.modelId),
+  };
+}
+
+function requireModelCapabilities(
+  modelResult: Extract<ModelProviderConfigResult, { status: "configured" }>,
+): PlaygroundAgentModelCapabilities {
+  return (
+    modelResult.capabilities ?? createDefaultPlaygroundAgentModelCapabilities(modelResult.modelId)
+  );
 }
 
 function activeToolNamesFor(request: PlaygroundAgentRequest): string[] {
@@ -295,6 +338,35 @@ function readStreamToolName(part: AgentStreamTextPart): string | undefined {
   return typeof part.toolName === "string" && part.toolName.length > 0 ? part.toolName : undefined;
 }
 
+function readReasoningText(part: AgentStreamTextPart): string | undefined {
+  if (part.type === "reasoning-delta" && typeof part.text === "string") return part.text;
+  if (part.type === "reasoning-delta" && typeof part.delta === "string") return part.delta;
+  if (part.type === "reasoning" && typeof part.textDelta === "string") return part.textDelta;
+  if (part.type === "reasoning" && typeof part.text === "string") return part.text;
+  if (part.type === "raw" && isRecord(part.rawValue)) {
+    return (
+      readRawDeepSeekReasoningText(part.rawValue) ??
+      readRawDeepSeekReasoningText(part.rawValue.rawValue)
+    );
+  }
+  if (typeof part.reasoningText === "string") return part.reasoningText;
+  if (typeof part.reasoning === "string") return part.reasoning;
+  if (typeof part.reasoning_content === "string") return part.reasoning_content;
+  return undefined;
+}
+
+function readRawDeepSeekReasoningText(rawValue: unknown): string | undefined {
+  if (!isRecord(rawValue) || rawValue.ek_aiot_reasoning !== true) return undefined;
+  if (typeof rawValue.ek_aiot_reasoning_content === "string") {
+    return rawValue.ek_aiot_reasoning_content;
+  }
+
+  const choices = Array.isArray(rawValue.choices) ? rawValue.choices : [];
+  const choice = choices[0];
+  if (!isRecord(choice) || !isRecord(choice.delta)) return undefined;
+  return typeof choice.delta.content === "string" ? choice.delta.content : undefined;
+}
+
 function createTerminalStreamEvent(response: PlaygroundAgentResponse): PlaygroundAgentStreamEvent {
   if (response.ok) return { type: "final", response };
   return { type: "error", response };
@@ -312,6 +384,12 @@ async function streamGenerateText(
   let streamFinishReason: string | undefined;
 
   for await (const part of result.fullStream) {
+    const reasoningText = readReasoningText(part);
+    if (reasoningText !== undefined) {
+      emit({ type: "reasoning_delta", text: reasoningText });
+      if (part.type !== "raw") continue;
+    }
+
     if (part.type === "text-delta" && typeof part.text === "string") {
       textParts.push(part.text);
       emit({ type: "text_delta", text: part.text });
@@ -349,6 +427,10 @@ async function streamGenerateText(
       continue;
     }
 
+    if (part.type === "raw") {
+      continue;
+    }
+
     if (part.type === "finish" && typeof part.finishReason === "string") {
       streamFinishReason = part.finishReason;
       continue;
@@ -374,6 +456,25 @@ async function streamGenerateText(
     toolCalls: toolCalls && toolCalls.length > 0 ? toolCalls : streamToolCalls,
     toolResults: toolResults && toolResults.length > 0 ? toolResults : streamToolResults,
   };
+}
+
+function createUnsupportedCapabilityResponse(
+  auditLog: Pick<PlaygroundAgentAuditLog, "append">,
+  request: PlaygroundAgentRequest,
+  capabilities: PlaygroundAgentModelCapabilities,
+): PlaygroundAgentErrorResponse {
+  const audit = appendAudit(auditLog, {
+    request,
+    toolCalls: [],
+    finalStatus: "error",
+    errorSummary: "unsupported_model_capability",
+  });
+
+  return createAgentErrorResponse(
+    "agent_not_configured",
+    `Playground Agent model ${capabilities.modelId} does not support tool calling for ${request.kind} requests. Choose a tool-capable model or disable the tool-dependent action.`,
+    audit.id,
+  );
 }
 
 export async function runEditorAgent(
@@ -422,6 +523,12 @@ export async function runEditorAgent(
   }
 
   const catalog = createCatalog(request);
+  const activeTools = activeToolNamesFor(request);
+  const capabilities = requireModelCapabilities(modelResult);
+  if (activeTools.length > 0 && !capabilities.supportsTools) {
+    return createUnsupportedCapabilityResponse(auditLog, request, capabilities);
+  }
+
   const proposals: PlaygroundAgentPendingProposal[] = [];
   const aiTools = createAiSdkEditorTools({
     agentTools: catalog,
@@ -436,8 +543,9 @@ export async function runEditorAgent(
   try {
     const generated = await generate({
       model: modelResult.model,
+      capabilities,
       tools: aiTools.tools,
-      activeTools: activeToolNamesFor(request),
+      activeTools,
       system: buildSystemPrompt(request.kind),
       prompt: buildUserPrompt(request),
       maxSteps,

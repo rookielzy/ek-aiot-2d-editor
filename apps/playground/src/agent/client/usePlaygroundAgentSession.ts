@@ -18,6 +18,7 @@ export interface PlaygroundAgentSession {
   latestAuditRecordId: Readonly<{ value: string | null }>;
   errorMessage: Readonly<{ value: string | null }>;
   currentAnswer: Readonly<{ value: string }>;
+  currentReasoning: Readonly<{ value: string }>;
   streamedToolNames: Readonly<{ value: string[] }>;
   run: (request: PlaygroundAgentRequest) => Promise<PlaygroundAgentResponse>;
   reset: () => void;
@@ -32,6 +33,7 @@ export function usePlaygroundAgentSession(
   const latestAuditRecordId = ref<string | null>(null);
   const errorMessage = ref<string | null>(null);
   const streamedAnswer = ref("");
+  const streamedReasoning = ref("");
   const streamedToolNames = ref<string[]>([]);
   let activeRunId = 0;
 
@@ -39,6 +41,8 @@ export function usePlaygroundAgentSession(
     if (status.value === "thinking" || status.value === "streaming") return streamedAnswer.value;
     return response.value?.ok ? response.value.answer : streamedAnswer.value;
   });
+
+  const currentReasoning = computed(() => streamedReasoning.value);
 
   function addStreamedToolName(toolName: string): void {
     if (streamedToolNames.value.includes(toolName)) return;
@@ -52,6 +56,7 @@ export function usePlaygroundAgentSession(
     errorMessage.value = null;
     response.value = null;
     streamedAnswer.value = "";
+    streamedReasoning.value = "";
     streamedToolNames.value = [];
 
     const result = await streamPlaygroundAgentRequest(request, {
@@ -65,6 +70,8 @@ export function usePlaygroundAgentSession(
         } else if (event.type === "text_delta") {
           streamedAnswer.value += event.text;
           status.value = "streaming";
+        } else if (event.type === "reasoning_delta") {
+          streamedReasoning.value += event.text;
         } else if (event.type === "tool_call" || event.type === "tool_result") {
           addStreamedToolName(event.toolName);
         }
@@ -95,6 +102,7 @@ export function usePlaygroundAgentSession(
     latestAuditRecordId.value = null;
     errorMessage.value = null;
     streamedAnswer.value = "";
+    streamedReasoning.value = "";
     streamedToolNames.value = [];
     activeRunId += 1;
   }
@@ -106,6 +114,7 @@ export function usePlaygroundAgentSession(
     latestAuditRecordId: computed(() => latestAuditRecordId.value),
     errorMessage: computed(() => errorMessage.value),
     currentAnswer,
+    currentReasoning,
     streamedToolNames: computed(() => streamedToolNames.value),
     run,
     reset,

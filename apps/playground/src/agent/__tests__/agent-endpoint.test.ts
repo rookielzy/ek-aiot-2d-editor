@@ -22,6 +22,13 @@ describe("model provider configuration", () => {
 
     expect(result.status).toBe("configured");
     expect(result.status === "configured" && result.modelId).toBe("gpt-test");
+    expect(result.status === "configured" && result.capabilities).toEqual({
+      provider: "openai",
+      modelId: "gpt-test",
+      supportsTools: true,
+      supportsReasoningStream: false,
+      reasoningMode: "none",
+    });
     expect(result.status === "configured" && (result.model as { provider?: string }).provider).toBe(
       "openai.chat",
     );
@@ -43,6 +50,92 @@ describe("model provider configuration", () => {
       },
     });
     expect(JSON.stringify(result)).not.toContain("sk-test-secret");
+  });
+
+  it("returns a configured DeepSeek model profile without exposing the provider key", () => {
+    const result = resolvePlaygroundAgentModel({
+      env: {
+        PLAYGROUND_AGENT_PROVIDER: "deepseek",
+        DEEPSEEK_API_KEY: "deepseek-secret",
+        PLAYGROUND_AGENT_MODEL: "deepseek-reasoner",
+      },
+    });
+
+    expect(result.status).toBe("configured");
+    expect(result.status === "configured" && result.modelId).toBe("deepseek-reasoner");
+    expect(result.status === "configured" && result.capabilities).toEqual({
+      provider: "deepseek",
+      modelId: "deepseek-reasoner",
+      supportsTools: false,
+      supportsReasoningStream: true,
+      reasoningMode: "deepseek",
+    });
+    expect(result.status === "configured" && (result.model as { provider?: string }).provider).toBe(
+      "deepseek.chat",
+    );
+    expect(JSON.stringify(result)).not.toContain("deepseek-secret");
+  });
+
+  it("marks current DeepSeek thinking models as reasoning-capable with tool support", () => {
+    for (const modelId of ["deepseek-v4-flash", "deepseek-v4-pro"]) {
+      const result = resolvePlaygroundAgentModel({
+        env: {
+          PLAYGROUND_AGENT_PROVIDER: "deepseek",
+          DEEPSEEK_API_KEY: "deepseek-secret",
+          PLAYGROUND_AGENT_MODEL: modelId,
+        },
+      });
+
+      expect(result.status).toBe("configured");
+      expect(result.status === "configured" && result.capabilities).toEqual({
+        provider: "deepseek",
+        modelId,
+        supportsTools: true,
+        supportsReasoningStream: true,
+        reasoningMode: "deepseek",
+      });
+    }
+  });
+
+  it("normalizes missing DeepSeek config without exposing env values", () => {
+    const result = resolvePlaygroundAgentModel({
+      env: {
+        PLAYGROUND_AGENT_PROVIDER: "deepseek",
+        DEEPSEEK_API_KEY: "deepseek-secret",
+      },
+    });
+
+    expect(result).toEqual({
+      status: "not_configured",
+      error: {
+        code: "agent_not_configured",
+        message:
+          "Playground Agent runtime is not configured. Set DEEPSEEK_API_KEY and PLAYGROUND_AGENT_MODEL in the dev server environment.",
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain("deepseek-secret");
+  });
+
+  it("rejects unknown provider profiles without exposing env values", () => {
+    const result = resolvePlaygroundAgentModel({
+      env: {
+        PLAYGROUND_AGENT_PROVIDER: "custom",
+        OPENAI_API_KEY: "sk-test-secret",
+        DEEPSEEK_API_KEY: "deepseek-secret",
+        PLAYGROUND_AGENT_MODEL: "gpt-test",
+      },
+    });
+
+    expect(result).toEqual({
+      status: "not_configured",
+      error: {
+        code: "agent_not_configured",
+        message:
+          "Playground Agent provider is not supported. Set PLAYGROUND_AGENT_PROVIDER to openai or deepseek.",
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain("sk-test-secret");
+    expect(JSON.stringify(result)).not.toContain("deepseek-secret");
   });
 
   it("allows the dev server plugin to pass Vite-loaded server env", () => {
@@ -235,6 +328,7 @@ describe("handlePlaygroundAgentStreamEndpoint", () => {
     });
     const events: PlaygroundAgentStreamEvent[] = [
       { type: "status", status: "thinking", message: "Thinking" },
+      { type: "reasoning_delta", text: "checking" },
       { type: "text_delta", text: "ok" },
       {
         type: "final",
@@ -255,6 +349,7 @@ describe("handlePlaygroundAgentStreamEndpoint", () => {
     const result = await handlePlaygroundAgentStreamEndpoint({
       method: "POST",
       bodyText: JSON.stringify(request),
+      headers: { "x-playground-agent-stream": "reasoning_delta" },
       runAgentStream,
     });
 
@@ -338,5 +433,73 @@ describe("handlePlaygroundAgentStreamEndpoint", () => {
     expect(candidate.runtimeDatasets[0].request.headers[0].key).toBe("Authorization");
     expect(candidate.runtimeDatasets[0].request.headers[0].value).toBe("Bearer [redacted]");
     expect(JSON.stringify(result.events)).not.toContain("demo-token");
+  });
+
+  it("redacts reasoning stream deltas before emission", async () => {
+    const request = buildPlaygroundAgentRequest({
+      kind: "audit",
+      prompt: "检查推理",
+      requestId: "request-reasoning-redact",
+      ...testAgentInput,
+    });
+
+    const result = await handlePlaygroundAgentStreamEndpoint({
+      method: "POST",
+      bodyText: JSON.stringify(request),
+      headers: { "x-playground-agent-stream": "reasoning_delta" },
+      runAgentStream: async function* () {
+        yield { type: "reasoning_delta", text: "token Bearer demo-token" };
+        yield {
+          type: "final",
+          response: {
+            ok: true,
+            kind: "audit",
+            answer: "ok",
+            auditRecordId: "audit-1",
+            issues: [],
+            toolCalls: [],
+          },
+        };
+      },
+    });
+
+    expect(result.events[0]).toEqual({
+      type: "reasoning_delta",
+      text: "token Bearer [redacted]",
+    });
+    expect(JSON.stringify(result.events)).not.toContain("demo-token");
+  });
+
+  it("drops reasoning deltas unless the stream client declares support", async () => {
+    const request = buildPlaygroundAgentRequest({
+      kind: "audit",
+      prompt: "检查推理",
+      requestId: "request-reasoning-opt-in",
+      ...testAgentInput,
+    });
+
+    const result = await handlePlaygroundAgentStreamEndpoint({
+      method: "POST",
+      bodyText: JSON.stringify(request),
+      runAgentStream: async function* () {
+        yield { type: "status", status: "thinking", message: "Thinking" };
+        yield { type: "reasoning_delta", text: "private reasoning" };
+        yield { type: "text_delta", text: "answer" };
+        yield {
+          type: "final",
+          response: {
+            ok: true,
+            kind: "audit",
+            answer: "answer",
+            auditRecordId: "audit-1",
+            issues: [],
+            toolCalls: [],
+          },
+        };
+      },
+    });
+
+    expect(result.events.map((event) => event.type)).toEqual(["status", "text_delta", "final"]);
+    expect(JSON.stringify(result.events)).not.toContain("private reasoning");
   });
 });

@@ -1,6 +1,8 @@
 # Agent examples
 
 这些示例用于类型检查文档中的 Agent 集成契约，不会调用外部模型服务，也不需要 provider key。
+provider key 只属于 host/server runtime，例如 playground 的 `OPENAI_API_KEY` 或 `DEEPSEEK_API_KEY`；
+不要把它们放进浏览器 env、editor props 或示例 request。
 
 运行：
 

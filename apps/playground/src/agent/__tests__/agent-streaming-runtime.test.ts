@@ -298,4 +298,205 @@ describe("runEditorAgentStream", () => {
     ]);
     expect(stream).not.toHaveBeenCalled();
   });
+
+  it("emits an unsupported capability stream error before provider execution", async () => {
+    const request = buildPlaygroundAgentRequest({
+      kind: "propose",
+      prompt: "检查工具能力",
+      requestId: "request-stream-capability",
+      ...testAgentInput,
+    });
+    const stream = vi.fn();
+
+    const events = await collectEvents(
+      runEditorAgentStream(request, {
+        model: fakeModel,
+        modelCapabilities: {
+          provider: "deepseek",
+          modelId: "deepseek-reasoner",
+          supportsTools: false,
+          supportsReasoningStream: true,
+          reasoningMode: "deepseek",
+        },
+        auditLog: createAuditLog(),
+        stream,
+      }),
+    );
+
+    expect(events).toEqual([
+      { type: "status", status: "thinking", message: "Thinking" },
+      {
+        type: "error",
+        response: {
+          ok: false,
+          error: {
+            code: "agent_not_configured",
+            message:
+              "Playground Agent model deepseek-reasoner does not support tool calling for propose requests. Choose a tool-capable model or disable the tool-dependent action.",
+          },
+          auditRecordId: "audit-1",
+        },
+      },
+    ]);
+    expect(stream).not.toHaveBeenCalled();
+  });
+
+  it("emits reasoning deltas without mixing them into the final answer", async () => {
+    const request = buildPlaygroundAgentRequest({
+      kind: "audit",
+      prompt: "检查推理",
+      requestId: "request-stream-reasoning",
+      ...testAgentInput,
+    });
+
+    const events = await collectEvents(
+      runEditorAgentStream(request, {
+        model: fakeModel,
+        auditLog: createAuditLog(),
+        stream: () =>
+          createStreamResult(
+            (async function* () {
+              yield { type: "reasoning-delta", text: "Thinking " };
+              yield { type: "reasoning-delta", text: "privately" };
+              yield { type: "text-delta", text: "Answer" };
+              yield { type: "finish", finishReason: "stop" };
+            })(),
+            {
+              text: Promise.resolve("Answer"),
+              finishReason: Promise.resolve("stop"),
+              steps: Promise.resolve([{ finishReason: "stop" }]),
+            },
+          ),
+      }),
+    );
+
+    expect(events.map((event) => event.type)).toEqual([
+      "status",
+      "reasoning_delta",
+      "reasoning_delta",
+      "text_delta",
+      "final",
+    ]);
+    expect(events[1]).toEqual({ type: "reasoning_delta", text: "Thinking " });
+    expect(events[2]).toEqual({ type: "reasoning_delta", text: "privately" });
+    expect(events.at(-1)).toMatchObject({
+      type: "final",
+      response: {
+        ok: true,
+        answer: "Answer",
+      },
+    });
+  });
+
+  it.each([
+    ["reasoning-delta text", { type: "reasoning-delta", text: "reasoning text" }],
+    ["reasoning-delta delta", { type: "reasoning-delta", delta: "reasoning delta" }],
+    ["reasoning textDelta", { type: "reasoning", textDelta: "reasoning textDelta" }],
+    ["reasoning text", { type: "reasoning", text: "reasoning block text" }],
+    ["reasoningText field", { type: "custom", reasoningText: "reasoningText field" }],
+    ["reasoning field", { type: "custom", reasoning: "reasoning field" }],
+    ["reasoning_content field", { type: "custom", reasoning_content: "reasoning_content field" }],
+  ])("emits %s as reasoning_delta", async (_name, reasoningPart) => {
+    const request = buildPlaygroundAgentRequest({
+      kind: "audit",
+      prompt: "检查推理",
+      requestId: "request-stream-reasoning-shapes",
+      ...testAgentInput,
+    });
+
+    const events = await collectEvents(
+      runEditorAgentStream(request, {
+        model: fakeModel,
+        auditLog: createAuditLog(),
+        stream: () =>
+          createStreamResult(
+            (async function* () {
+              yield reasoningPart;
+              yield { type: "text-delta", text: "Answer" };
+              yield { type: "finish", finishReason: "stop" };
+            })(),
+            {
+              text: Promise.resolve("Answer"),
+              finishReason: Promise.resolve("stop"),
+              steps: Promise.resolve([{ finishReason: "stop" }]),
+            },
+          ),
+      }),
+    );
+
+    const reasoningEvent = events.find((event) => event.type === "reasoning_delta");
+    expect(reasoningEvent).toEqual({
+      type: "reasoning_delta",
+      text:
+        typeof reasoningPart.text === "string"
+          ? reasoningPart.text
+          : typeof reasoningPart.delta === "string"
+            ? reasoningPart.delta
+            : typeof reasoningPart.textDelta === "string"
+              ? reasoningPart.textDelta
+              : typeof reasoningPart.reasoningText === "string"
+                ? reasoningPart.reasoningText
+                : typeof reasoningPart.reasoning === "string"
+                  ? reasoningPart.reasoning
+                  : reasoningPart.reasoning_content,
+    });
+    expect(events.at(-1)).toMatchObject({
+      type: "final",
+      response: {
+        ok: true,
+        answer: "Answer",
+      },
+    });
+  });
+
+  it("emits DeepSeek raw reasoning markers without mixing them into the final answer", async () => {
+    const request = buildPlaygroundAgentRequest({
+      kind: "audit",
+      prompt: "检查 DeepSeek raw 推理",
+      requestId: "request-stream-raw-reasoning",
+      ...testAgentInput,
+    });
+
+    const events = await collectEvents(
+      runEditorAgentStream(request, {
+        model: fakeModel,
+        auditLog: createAuditLog(),
+        stream: () =>
+          createStreamResult(
+            (async function* () {
+              yield {
+                type: "raw",
+                rawValue: {
+                  ek_aiot_reasoning: true,
+                  ek_aiot_reasoning_content: "raw thinking",
+                  choices: [{ delta: {} }],
+                },
+              };
+              yield { type: "text-delta", text: "Answer" };
+              yield { type: "finish", finishReason: "stop" };
+            })(),
+            {
+              text: Promise.resolve("Answer"),
+              finishReason: Promise.resolve("stop"),
+              steps: Promise.resolve([{ finishReason: "stop" }]),
+            },
+          ),
+      }),
+    );
+
+    expect(events.map((event) => event.type)).toEqual([
+      "status",
+      "reasoning_delta",
+      "text_delta",
+      "final",
+    ]);
+    expect(events[1]).toEqual({ type: "reasoning_delta", text: "raw thinking" });
+    expect(events.at(-1)).toMatchObject({
+      type: "final",
+      response: {
+        ok: true,
+        answer: "Answer",
+      },
+    });
+  });
 });

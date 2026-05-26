@@ -51,24 +51,42 @@ React shell 仍是 Promise-based；approval response 继续走非流式 JSON hel
 在 `apps/playground/.env.local` 中配置：
 
 ```bash
+PLAYGROUND_AGENT_PROVIDER=openai
 OPENAI_API_KEY=
 PLAYGROUND_AGENT_MODEL=
 OPENAI_BASE_URL=
 ```
 
-`OPENAI_BASE_URL` 仅用于 OpenAI-compatible gateway。缺少 `OPENAI_API_KEY` 或
-`PLAYGROUND_AGENT_MODEL` 时，endpoint 会返回 `agent_not_configured`，playground 不会崩溃。
+`PLAYGROUND_AGENT_PROVIDER` 默认是 `openai`。`OPENAI_BASE_URL` 仅用于 OpenAI-compatible gateway。
+缺少 `OPENAI_API_KEY` 或 `PLAYGROUND_AGENT_MODEL` 时，endpoint 会返回 `agent_not_configured`，
+playground 不会崩溃。
+
+DeepSeek profile 仍只在 dev server runtime 中读取 key：
+
+```bash
+PLAYGROUND_AGENT_PROVIDER=deepseek
+DEEPSEEK_API_KEY=
+PLAYGROUND_AGENT_MODEL=deepseek-v4-pro
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+```
+
+DeepSeek thinking/reasoning 内容会作为 playground-private `reasoning_delta` stream event 进入控制抽屉的折叠
+`thinking` 区域；最终 `answer` 仍只包含模型正文，不混入 reasoning。当前 profile 会把
+`deepseek-v4-flash` / `deepseek-v4-pro` 标记为 thinking-capable，并在 OpenAI-compatible adapter 调用中启用
+DeepSeek thinking 参数。旧 `deepseek-reasoner` 仍作为兼容 profile 保留，但会被标记为不支持 tool calling，
+因此 audit/propose 这类依赖 editor tools 的请求会在 provider 调用前返回 `agent_not_configured`。
 
 安全边界：
 
 - AI SDK 和 provider SDK 只在 playground 的 Node/Vite server runtime 中使用。
-- `OPENAI_API_KEY`、`PLAYGROUND_AGENT_MODEL`、`OPENAI_BASE_URL` 只从 dev server 环境读取，不作为
-  `EditorShell` prop 或浏览器环境变量传入。
+- `OPENAI_API_KEY`、`DEEPSEEK_API_KEY`、`PLAYGROUND_AGENT_MODEL`、`OPENAI_BASE_URL`、
+  `DEEPSEEK_BASE_URL` 只从 dev server 环境读取，不作为 `EditorShell` prop 或浏览器环境变量传入。
 - 浏览器请求只发送 document snapshot、selected ids、mode、material summary、dataset placeholder
   names 和 runtime variable names。
 - `runtimeDatasetVariables` 的当前值、provider key、cookie、authorization header resolved value 和
   live `bindingValues` 不会进入 request、prompt、audit log 或 stream event。
 - Stream event 在 endpoint 边界做与 JSON response 一致的 redaction；中间工具事件只包含工具名、状态和
-  错误摘要等 metadata，不发送 raw tool output。
+  错误摘要等 metadata，不发送 raw tool output。`reasoning_delta` 使用同一套敏感文本 redaction，且只有
+  声明支持该事件的 playground stream client 才会收到。
 - 自动化测试和 docs examples 不需要真实 provider key。缺少 provider 配置时，endpoint 返回
   `agent_not_configured`，editor 本体仍可启动。
