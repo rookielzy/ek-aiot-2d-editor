@@ -30,14 +30,33 @@ export interface ResolvePlaygroundAgentModelOptions {
   env?: NodeJS.ProcessEnv;
 }
 
+export interface PlaygroundAgentModelEnvSummary {
+  provider: PlaygroundAgentProviderId | "unsupported";
+  modelId?: string;
+  baseURL?: string;
+  debugDeepSeek: boolean;
+  hasProviderKey: boolean;
+}
+
 const DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com";
+const DEBUG_DEEPSEEK_ENV = "PLAYGROUND_AGENT_DEBUG_DEEPSEEK";
+export const DEEPSEEK_THINKING_HEADER = "x-playground-deepseek-thinking";
+
 function readEnvValue(env: NodeJS.ProcessEnv, key: string): string | undefined {
   const value = env[key];
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
-function readProviderId(env: NodeJS.ProcessEnv): PlaygroundAgentProviderId | undefined {
-  const provider = readEnvValue(env, "PLAYGROUND_AGENT_PROVIDER") ?? "openai";
+function inferProviderIdFromModel(modelId: string | undefined): PlaygroundAgentProviderId {
+  return modelId?.startsWith("deepseek-") ? "deepseek" : "openai";
+}
+
+function readProviderId(
+  env: NodeJS.ProcessEnv,
+  modelId?: string,
+): PlaygroundAgentProviderId | undefined {
+  const provider =
+    readEnvValue(env, "PLAYGROUND_AGENT_PROVIDER") ?? inferProviderIdFromModel(modelId);
   if (provider === "openai" || provider === "deepseek") return provider;
   return undefined;
 }
@@ -74,6 +93,11 @@ function maybeReadString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
+function readDeepSeekDebugEnabled(env: NodeJS.ProcessEnv): boolean {
+  const value = readEnvValue(env, DEBUG_DEEPSEEK_ENV);
+  return value === "1" || value === "true";
+}
+
 async function readRequestBody(init: RequestInit | undefined): Promise<unknown> {
   const body = init?.body;
   if (typeof body !== "string") return undefined;
@@ -85,17 +109,70 @@ async function readRequestBody(init: RequestInit | undefined): Promise<unknown> 
   }
 }
 
+function summarizeDeepSeekMessage(message: unknown): Record<string, unknown> {
+  if (!isRecord(message)) return { kind: typeof message };
+
+  return {
+    role: message.role,
+    hasContent: typeof message.content === "string" && message.content.length > 0,
+    contentLength: typeof message.content === "string" ? message.content.length : undefined,
+    toolCallCount: Array.isArray(message.tool_calls) ? message.tool_calls.length : 0,
+    toolCallIdCount: Array.isArray(message.tool_calls)
+      ? message.tool_calls.filter(
+          (toolCall) => isRecord(toolCall) && typeof toolCall.id === "string",
+        ).length
+      : 0,
+    hasReasoningContent:
+      typeof message.reasoning_content === "string" && message.reasoning_content.length > 0,
+    reasoningContentLength:
+      typeof message.reasoning_content === "string" ? message.reasoning_content.length : undefined,
+  };
+}
+
+function summarizeDeepSeekBody(body: unknown): Record<string, unknown> {
+  if (!isRecord(body)) return { bodyType: typeof body };
+
+  return {
+    model: body.model,
+    stream: body.stream,
+    thinking: body.thinking,
+    reasoningEffort: body.reasoning_effort,
+    toolChoice: body.tool_choice,
+    toolsCount: Array.isArray(body.tools) ? body.tools.length : 0,
+    messagesCount: Array.isArray(body.messages) ? body.messages.length : 0,
+    messages: Array.isArray(body.messages)
+      ? body.messages.map((message) => summarizeDeepSeekMessage(message))
+      : undefined,
+  };
+}
+
+function logDeepSeekDebug(enabled: boolean, event: string, payload: Record<string, unknown>): void {
+  if (!enabled) return;
+  console.info(`[playground-agent:deepseek] ${event}`, payload);
+}
+
 function createSseDataLine(value: unknown): string {
   return `data: ${JSON.stringify(value)}\n\n`;
 }
 
-function injectDeepSeekThinkingBody(body: unknown): unknown {
-  if (!isRecord(body) || isRecord(body.thinking)) return body;
+function requestUsesTools(body: Record<string, unknown>): boolean {
+  return Array.isArray(body.tools) && body.tools.length > 0;
+}
+
+function readHeader(init: RequestInit | undefined, key: string): string | undefined {
+  const headers = new Headers(init?.headers);
+  const value = headers.get(key);
+  return value === null ? undefined : value;
+}
+
+function injectDeepSeekThinkingBody(body: unknown, forcedType?: "enabled" | "disabled"): unknown {
+  if (!isRecord(body)) return body;
+  if (isRecord(body.thinking)) return body;
 
   return {
     ...body,
     thinking: {
-      type: "enabled",
+      type: forcedType ?? (requestUsesTools(body) ? "disabled" : "enabled"),
     },
   };
 }
@@ -164,15 +241,53 @@ function translateDeepSeekReasoningEvent(data: string): string[] {
   }
 }
 
-function createDeepSeekFetch(fetcher: typeof fetch = fetch): typeof fetch {
+function createDeepSeekFetch(
+  fetcher: typeof fetch = fetch,
+  options: { debug?: boolean } = {},
+): typeof fetch {
   return async (input, init) => {
-    const body = injectDeepSeekThinkingBody(await readRequestBody(init));
-    const response = await fetcher(input, {
+    const forcedThinkingType = readHeader(init, DEEPSEEK_THINKING_HEADER);
+    const body = injectDeepSeekThinkingBody(
+      await readRequestBody(init),
+      forcedThinkingType === "enabled" || forcedThinkingType === "disabled"
+        ? forcedThinkingType
+        : undefined,
+    );
+    const requestInit = {
       ...init,
       ...(body ? { body: JSON.stringify(body) } : {}),
+    };
+    const requestHeaders = new Headers(requestInit.headers);
+    requestHeaders.delete(DEEPSEEK_THINKING_HEADER);
+    logDeepSeekDebug(options.debug === true, "request", {
+      url: String(input),
+      bodyMutated: body !== undefined,
+      forcedThinkingType,
+      body: summarizeDeepSeekBody(body),
+    });
+
+    const response = await fetcher(input, {
+      ...requestInit,
+      headers: requestHeaders,
     });
 
     if (!response.body) return response;
+
+    if (options.debug === true && !response.ok) {
+      const responseBody = await response.clone().text();
+      logDeepSeekDebug(true, "error-response", {
+        status: response.status,
+        statusText: response.statusText,
+        contentType: response.headers.get("content-type"),
+        traceId: response.headers.get("x-ds-trace-id"),
+        body: responseBody,
+      });
+    }
+
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().includes("text/event-stream")) {
+      return response;
+    }
 
     let sseBuffer = "";
     const stream = response.body
@@ -219,12 +334,38 @@ function createDeepSeekFetch(fetcher: typeof fetch = fetch): typeof fetch {
   };
 }
 
+export function summarizePlaygroundAgentModelEnv(
+  env: NodeJS.ProcessEnv,
+): PlaygroundAgentModelEnvSummary {
+  const modelId = readEnvValue(env, "PLAYGROUND_AGENT_MODEL");
+  const providerId = readProviderId(env, modelId);
+  const provider = providerId ?? "unsupported";
+  const baseURL =
+    providerId === "deepseek"
+      ? (readEnvValue(env, "DEEPSEEK_BASE_URL") ?? DEFAULT_DEEPSEEK_BASE_URL)
+      : readEnvValue(env, "OPENAI_BASE_URL");
+  const apiKey =
+    providerId === "deepseek"
+      ? readEnvValue(env, "DEEPSEEK_API_KEY")
+      : providerId === "openai"
+        ? readEnvValue(env, "OPENAI_API_KEY")
+        : undefined;
+
+  return {
+    provider,
+    ...(modelId ? { modelId } : {}),
+    ...(baseURL ? { baseURL } : {}),
+    debugDeepSeek: readDeepSeekDebugEnabled(env),
+    hasProviderKey: apiKey !== undefined,
+  };
+}
+
 export function resolvePlaygroundAgentModel(
   options: ResolvePlaygroundAgentModelOptions = {},
 ): ModelProviderConfigResult {
   const env = options.env ?? process.env;
-  const providerId = readProviderId(env);
   const modelId = readEnvValue(env, "PLAYGROUND_AGENT_MODEL");
+  const providerId = readProviderId(env, modelId);
 
   if (!providerId) {
     return {
@@ -261,7 +402,9 @@ export function resolvePlaygroundAgentModel(
     apiKey,
     name: providerId,
     ...(baseURL ? { baseURL } : {}),
-    ...(providerId === "deepseek" ? { fetch: createDeepSeekFetch() } : {}),
+    ...(providerId === "deepseek"
+      ? { fetch: createDeepSeekFetch(fetch, { debug: readDeepSeekDebugEnabled(env) }) }
+      : {}),
   });
 
   return {

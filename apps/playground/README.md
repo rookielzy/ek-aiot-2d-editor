@@ -68,7 +68,12 @@ PLAYGROUND_AGENT_PROVIDER=deepseek
 DEEPSEEK_API_KEY=
 PLAYGROUND_AGENT_MODEL=deepseek-v4-pro
 DEEPSEEK_BASE_URL=https://api.deepseek.com
+# 可选：打印 DeepSeek 请求/错误摘要，不包含 key、完整 prompt 或 document。
+PLAYGROUND_AGENT_DEBUG_DEEPSEEK=1
 ```
+
+`PLAYGROUND_AGENT_PROVIDER` 可显式设为 `deepseek`；未设置时，`PLAYGROUND_AGENT_MODEL=deepseek-*`
+也会自动走 DeepSeek profile。
 
 DeepSeek thinking/reasoning 内容会作为 playground-private `reasoning_delta` stream event 进入控制抽屉的折叠
 `thinking` 区域；最终 `answer` 仍只包含模型正文，不混入 reasoning。当前 profile 会把

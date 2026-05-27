@@ -97,6 +97,27 @@ describe("model provider configuration", () => {
     }
   });
 
+  it("infers the DeepSeek provider from deepseek-prefixed model ids", () => {
+    const result = resolvePlaygroundAgentModel({
+      env: {
+        DEEPSEEK_API_KEY: "deepseek-secret",
+        PLAYGROUND_AGENT_MODEL: "deepseek-v4-pro",
+      },
+    });
+
+    expect(result.status).toBe("configured");
+    expect(result.status === "configured" && result.capabilities).toEqual({
+      provider: "deepseek",
+      modelId: "deepseek-v4-pro",
+      supportsTools: true,
+      supportsReasoningStream: true,
+      reasoningMode: "deepseek",
+    });
+    expect(result.status === "configured" && (result.model as { provider?: string }).provider).toBe(
+      "deepseek.chat",
+    );
+  });
+
   it("normalizes missing DeepSeek config without exposing env values", () => {
     const result = resolvePlaygroundAgentModel({
       env: {

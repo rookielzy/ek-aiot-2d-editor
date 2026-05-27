@@ -12,6 +12,7 @@ import {
 import { createAiSdkEditorTools } from "./editorAgentTools";
 import {
   createDefaultPlaygroundAgentModelCapabilities,
+  DEEPSEEK_THINKING_HEADER,
   resolvePlaygroundAgentModel,
   type ModelProviderConfigResult,
   type PlaygroundAgentModelCapabilities,
@@ -49,6 +50,14 @@ export interface AgentGenerateTextResult {
 }
 
 export type AgentGenerateText = (input: AgentGenerateTextInput) => Promise<AgentGenerateTextResult>;
+
+function createProviderHeaders(input: AgentGenerateTextInput): Record<string, string> | undefined {
+  if (input.capabilities.reasoningMode !== "deepseek") return undefined;
+
+  return {
+    [DEEPSEEK_THINKING_HEADER]: input.activeTools.length > 0 ? "disabled" : "enabled",
+  };
+}
 
 export interface AgentStreamTextPart {
   type: string;
@@ -110,6 +119,7 @@ async function defaultGenerateText(
     activeTools: input.activeTools,
     system: input.system,
     prompt: input.prompt,
+    headers: createProviderHeaders(input),
     stopWhen: stepCountIs(input.maxSteps),
     maxRetries: 0,
   });
@@ -134,6 +144,7 @@ function defaultStreamText(input: AgentGenerateTextInput): AgentStreamTextResult
     activeTools: input.activeTools,
     system: input.system,
     prompt: input.prompt,
+    headers: createProviderHeaders(input),
     includeRawChunks: input.capabilities.supportsReasoningStream,
     stopWhen: stepCountIs(input.maxSteps),
     maxRetries: 0,
@@ -327,6 +338,45 @@ function toErrorSummary(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === "string") return error;
   return "Unknown model error";
+}
+
+function agentDebugEnabled(): boolean {
+  const value = process.env.PLAYGROUND_AGENT_DEBUG_DEEPSEEK;
+  return value === "1" || value === "true";
+}
+
+function summarizeModelError(error: unknown): Record<string, unknown> {
+  if (!isRecord(error)) return { message: toErrorSummary(error) };
+
+  return {
+    name: error.name,
+    message: typeof error.message === "string" ? redactSensitiveText(error.message) : undefined,
+    statusCode: error.statusCode,
+    url: error.url,
+    traceId: isRecord(error.responseHeaders) ? error.responseHeaders["x-ds-trace-id"] : undefined,
+    responseBody:
+      typeof error.responseBody === "string" ? redactSensitiveText(error.responseBody) : undefined,
+    requestBody: isRecord(error.requestBodyValues)
+      ? {
+          model: error.requestBodyValues.model,
+          stream: error.requestBodyValues.stream,
+          toolsCount: Array.isArray(error.requestBodyValues.tools)
+            ? error.requestBodyValues.tools.length
+            : 0,
+          messagesCount: Array.isArray(error.requestBodyValues.messages)
+            ? error.requestBodyValues.messages.length
+            : 0,
+        }
+      : undefined,
+  };
+}
+
+function logAgentModelError(error: unknown, auditRecordId: string): void {
+  if (!agentDebugEnabled()) return;
+  console.error("[playground-agent:model-error]", {
+    auditRecordId,
+    error: summarizeModelError(error),
+  });
 }
 
 async function resolveOptional<T>(value: T | PromiseLike<T> | undefined): Promise<T | undefined> {
@@ -614,6 +664,7 @@ export async function runEditorAgent(
       finalStatus: "error",
       errorSummary: summary,
     });
+    logAgentModelError(error, audit.id);
 
     return createAgentErrorResponse("model_error", "Agent model execution failed.", audit.id);
   }

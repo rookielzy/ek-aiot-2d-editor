@@ -1,9 +1,14 @@
 import type { LanguageModel, ToolSet } from "ai";
+import { MockLanguageModelV3 } from "ai/test";
 import { describe, expect, it, vi } from "vitest";
 
 import { buildPlaygroundAgentRequest } from "../client/buildPlaygroundAgentRequest";
 import { PlaygroundAgentAuditLog } from "../server/auditLog";
-import { runEditorAgent, type AgentGenerateTextInput } from "../server/editorAgent";
+import {
+  runEditorAgent,
+  runEditorAgentStream,
+  type AgentGenerateTextInput,
+} from "../server/editorAgent";
 import type { ModelProviderConfigResult } from "../server/modelProvider";
 import { createChangedTestDocument, testAgentInput } from "./fixtures";
 
@@ -359,5 +364,98 @@ describe("runEditorAgent", () => {
     expect(captured?.prompt).toContain('"key":"site"');
     expect(captured?.prompt).not.toContain('"key":"[redacted]"');
     expect(captured?.prompt).not.toContain("demo-token");
+  });
+
+  it("passes the DeepSeek thinking override header for tool-backed runs", async () => {
+    const model = new MockLanguageModelV3({
+      provider: "deepseek.chat",
+      modelId: "deepseek-v4-pro",
+      doGenerate: {
+        content: [{ type: "text", text: "ok" }],
+        finishReason: { unified: "stop", raw: "stop" },
+        usage: {
+          inputTokens: { total: 1, noCache: 1, cacheRead: 0 },
+          outputTokens: { total: 1, text: 1, reasoning: 0 },
+        },
+        warnings: [],
+      },
+    });
+    const request = buildPlaygroundAgentRequest({
+      kind: "audit",
+      prompt: "检查 DeepSeek tools",
+      requestId: "request-deepseek-header",
+      ...testAgentInput,
+    });
+
+    await runEditorAgent(request, {
+      model,
+      modelCapabilities: {
+        provider: "deepseek",
+        modelId: "deepseek-v4-pro",
+        supportsTools: true,
+        supportsReasoningStream: true,
+        reasoningMode: "deepseek",
+      },
+      auditLog: createAuditLog(),
+    });
+
+    expect(model.doGenerateCalls[0]?.headers).toEqual(
+      expect.objectContaining({ "x-playground-deepseek-thinking": "disabled" }),
+    );
+  });
+
+  it("passes the DeepSeek thinking override header for streaming tool-backed runs", async () => {
+    const model = new MockLanguageModelV3({
+      provider: "deepseek.chat",
+      modelId: "deepseek-v4-pro",
+      doStream: {
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({ type: "stream-start", warnings: [] });
+            controller.enqueue({ type: "text-start", id: "0" });
+            controller.enqueue({ type: "text-delta", id: "0", delta: "ok" });
+            controller.enqueue({ type: "text-end", id: "0" });
+            controller.enqueue({
+              type: "finish",
+              finishReason: { unified: "stop", raw: "stop" },
+              usage: {
+                inputTokens: { total: 1, noCache: 1, cacheRead: 0 },
+                outputTokens: { total: 1, text: 1, reasoning: 0 },
+              },
+            });
+            controller.close();
+          },
+        }),
+      },
+    });
+    const request = buildPlaygroundAgentRequest({
+      kind: "audit",
+      prompt: "检查 DeepSeek tools",
+      requestId: "request-deepseek-header",
+      ...testAgentInput,
+    });
+
+    const events = [];
+    for await (const event of runEditorAgentStream(request, {
+      model,
+      modelCapabilities: {
+        provider: "deepseek",
+        modelId: "deepseek-v4-pro",
+        supportsTools: true,
+        supportsReasoningStream: true,
+        reasoningMode: "deepseek",
+      },
+      auditLog: createAuditLog(),
+    })) {
+      events.push(event);
+    }
+
+    expect(model.doStreamCalls[0]?.headers).toEqual(
+      expect.objectContaining({ "x-playground-deepseek-thinking": "disabled" }),
+    );
+    expect(events.at(-1)).toMatchObject({
+      type: "final",
+      response: { ok: true, answer: "ok" },
+    });
   });
 });

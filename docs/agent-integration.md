@@ -158,13 +158,15 @@ PLAYGROUND_AGENT_PROVIDER=deepseek
 DEEPSEEK_API_KEY=
 PLAYGROUND_AGENT_MODEL=deepseek-v4-pro
 DEEPSEEK_BASE_URL=https://api.deepseek.com
+PLAYGROUND_AGENT_DEBUG_DEEPSEEK=1 # optional redacted request/error diagnostics
 ```
 
 DeepSeek profile 使用 OpenAI-compatible adapter，默认 base URL 为 `https://api.deepseek.com`。DeepSeek
 reasoning 内容如果被当前 AI SDK adapter 暴露为 reasoning stream part，会经 `/api/agent/stream` 转为
 playground-private `reasoning_delta`，并在 playground 控制抽屉中折叠展示；最终 response 的 `answer` 仍只包含正文。
-当前 profile 会把 `deepseek-v4-flash` / `deepseek-v4-pro` 识别为 thinking-capable，并在 OpenAI-compatible
-adapter 调用中启用 DeepSeek thinking 参数。`deepseek-reasoner` 仅作为 legacy compatibility profile 保留。
+未显式设置 `PLAYGROUND_AGENT_PROVIDER` 时，`deepseek-*` 模型名会自动走 DeepSeek profile。当前 profile 会把
+`deepseek-v4-flash` / `deepseek-v4-pro` 识别为 thinking-capable，并在 OpenAI-compatible adapter 调用中启用
+DeepSeek thinking 参数。`deepseek-reasoner` 仅作为 legacy compatibility profile 保留。
 
 限制和排障：
 
