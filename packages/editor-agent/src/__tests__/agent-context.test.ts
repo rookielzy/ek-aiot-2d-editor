@@ -45,6 +45,39 @@ describe("buildEditorAgentContext", () => {
     expect(pipe?.dataBindings).toEqual([]);
   });
 
+  it("暴露可创建对象目录，并把管道标记为点位绘制能力", () => {
+    const context = buildEditorAgentContext({
+      document: createDocument(),
+      materials: [
+        {
+          type: "brand_pump",
+          name: "Brand Pump",
+          category: "hvac",
+          thumbnail: "large-thumbnail",
+          defaultVisual: { width: 160, height: 120, renderType: "svg", src: "large-asset" },
+        },
+      ],
+    });
+    const pipe = context.creationCatalog.items.find((item) => item.type === "pipe_path");
+    const material = context.creationCatalog.items.find((item) => item.type === "brand_pump");
+
+    expect(material).toMatchObject({
+      creationMode: "material_drag",
+      renderType: "svg",
+      defaultSize: { width: 160, height: 120 },
+    });
+    expect(pipe).toMatchObject({
+      creationMode: "point_path",
+      renderType: "pipe_path",
+      tools: ["draw-pipe", "edit-pipe"],
+      minPointCount: 2,
+      geometryKind: "pipe_path",
+    });
+    expect(pipe?.proposalHint).toContain("not created by material drag");
+    expect(JSON.stringify(context.creationCatalog)).not.toContain("large-thumbnail");
+    expect(JSON.stringify(context.creationCatalog)).not.toContain("large-asset");
+  });
+
   it("没有传入 materials 时内置图形为 built-in，自定义物料为 unknown", () => {
     const document = createDocument({
       nodes: [createNode(), createNode({ id: "node-pump", type: "pump", name: "水泵" })],

@@ -10,6 +10,8 @@ import type {
 import type { EditorModeType } from "./interaction";
 import type { EditorDocument, MaterialItem } from "./schema";
 
+export type EditorAgentCreationMode = "material_drag" | "point_path";
+
 export type EditorAgentIssue = AgentIssue;
 export type EditorAgentIssueSeverity = AgentIssueSeverity;
 export type EditorAgentToolRisk = AgentToolRisk;
@@ -38,11 +40,34 @@ export interface EditorAgentMaterialSummary {
   };
 }
 
+export interface EditorAgentCreationCatalogEntry {
+  type: string;
+  label: string;
+  creationMode: EditorAgentCreationMode;
+  renderType: MaterialItem["defaultVisual"]["renderType"];
+  category?: MaterialItem["category"];
+  defaultSize?: {
+    width: number;
+    height: number;
+  };
+  tools?: readonly string[];
+  minPointCount?: number;
+  requiredNodeFields?: readonly string[];
+  geometryKind?: "pipe_path";
+  proposalHint: string;
+}
+
+export interface EditorAgentCreationCatalogSummary {
+  total: number;
+  items: readonly EditorAgentCreationCatalogEntry[];
+}
+
 export interface EditorAgentContextInput {
   document: EditorDocument;
   selectedNodeIds: string[];
   mode: EditorModeType | "unknown";
   materials: EditorAgentMaterialSummary[];
+  creationCatalog: EditorAgentCreationCatalogSummary;
   requiredBindingKeys: string[];
   runtimeDatasetPlaceholders: string[];
   runtimeDatasetVariableNames: string[];

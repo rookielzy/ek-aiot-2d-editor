@@ -9,6 +9,7 @@ export function createAgentCapabilityMap(): AgentCapabilityMap {
     collectRequiredBindingKeys: true,
     diffDocuments: true,
     describeChangeProposal: true,
+    creationCatalog: true,
     liveApply: false,
     modelRuntime: false,
     mcpTransport: false,

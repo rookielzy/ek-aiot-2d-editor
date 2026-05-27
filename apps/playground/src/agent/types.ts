@@ -37,11 +37,34 @@ export interface PlaygroundAgentMaterialSummary {
   };
 }
 
+export interface PlaygroundAgentCreationCatalogEntry {
+  type: string;
+  label: string;
+  creationMode: "material_drag" | "point_path";
+  renderType: MaterialItem["defaultVisual"]["renderType"];
+  category?: MaterialItem["category"];
+  defaultSize?: {
+    width: number;
+    height: number;
+  };
+  tools?: readonly string[];
+  minPointCount?: number;
+  requiredNodeFields?: readonly string[];
+  geometryKind?: "pipe_path";
+  proposalHint: string;
+}
+
+export interface PlaygroundAgentCreationCatalogSummary {
+  total: number;
+  items: readonly PlaygroundAgentCreationCatalogEntry[];
+}
+
 export interface PlaygroundAgentContextInput {
   document: EditorDocument;
   selectedNodeIds: string[];
   mode: EditorModeType | "unknown";
   materials: PlaygroundAgentMaterialSummary[];
+  creationCatalog: PlaygroundAgentCreationCatalogSummary;
   runtimeDatasetPlaceholders: string[];
   runtimeDatasetVariableNames: string[];
   documentHash: string;
@@ -168,6 +191,9 @@ export function isPlaygroundAgentRequest(value: unknown): value is PlaygroundAge
   if (!isRecord(document.canvas)) return false;
   if (!Array.isArray(context.selectedNodeIds)) return false;
   if (!Array.isArray(context.materials)) return false;
+  if (!isRecord(context.creationCatalog) || !Array.isArray(context.creationCatalog.items)) {
+    return false;
+  }
   if (!Array.isArray(context.runtimeDatasetPlaceholders)) return false;
   if (!Array.isArray(context.runtimeDatasetVariableNames)) return false;
   if (typeof context.documentHash !== "string" || context.documentHash.length === 0) return false;

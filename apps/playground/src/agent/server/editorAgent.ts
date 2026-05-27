@@ -184,6 +184,8 @@ function buildSystemPrompt(kind: PlaygroundAgentRequestKind): string {
       "Mode: propose. You may produce a candidate document proposal for preview and approval.",
       "Use the proposal tool to return a candidate document with diff summary and rationale.",
       "candidateDocument must be a complete EditorDocument, not a partial patch: include full canvas and full node visual/businessData fields.",
+      "Use context.creationCatalog as the source of createable objects. Entries with creationMode=material_drag are normal material objects; pipe_path has creationMode=point_path and is not created by dragging a material.",
+      "When proposing a pipe_path node, include geometryData.kind=pipe_path and geometryData.points with at least two local points relative to visual.x/y; use the visual bounding box of the world points.",
       "Do not apply a proposal. A denied approval must not be retried as the same write.",
     ].join("\n");
   }

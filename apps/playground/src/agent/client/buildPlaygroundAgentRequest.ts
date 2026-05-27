@@ -9,6 +9,8 @@ import type {
 import type {
   PlaygroundAgentApprovalStatus,
   PlaygroundAgentContextInput,
+  PlaygroundAgentCreationCatalogEntry,
+  PlaygroundAgentCreationCatalogSummary,
   PlaygroundAgentMaterialSummary,
   PlaygroundAgentRequest,
 } from "../types";
@@ -83,6 +85,54 @@ function summarizeMaterials(
   }));
 }
 
+function summarizeMaterialCreationEntry(
+  material: MaterialItem,
+): PlaygroundAgentCreationCatalogEntry {
+  return {
+    type: material.type,
+    label: material.name,
+    creationMode: "material_drag",
+    renderType: material.defaultVisual.renderType,
+    category: material.category,
+    defaultSize: {
+      width: material.defaultVisual.width,
+      height: material.defaultVisual.height,
+    },
+    proposalHint:
+      "Create this object as a complete node using the material type and default visual size. In the UI it is normally created by dragging from the material panel.",
+  };
+}
+
+function createPipeCreationEntry(): PlaygroundAgentCreationCatalogEntry {
+  return {
+    type: "pipe_path",
+    label: "管道",
+    creationMode: "point_path",
+    renderType: "pipe_path",
+    category: "basic_shape",
+    tools: ["draw-pipe", "edit-pipe"],
+    minPointCount: 2,
+    requiredNodeFields: ["type", "visual", "geometryData", "businessData"],
+    geometryKind: "pipe_path",
+    proposalHint:
+      "Pipes are not created by material drag. To propose one, add a complete pipe_path node: visual is the world-space bounding box, geometryData.points are local points relative to visual.x/y, and geometryData.kind must be pipe_path.",
+  };
+}
+
+function buildCreationCatalog(
+  materials: readonly MaterialItem[] | undefined,
+): PlaygroundAgentCreationCatalogSummary {
+  const entries = new Map<string, PlaygroundAgentCreationCatalogEntry>();
+  for (const material of materials ?? []) {
+    entries.set(material.type, summarizeMaterialCreationEntry(material));
+  }
+  entries.set("pipe_path", createPipeCreationEntry());
+  const items = [...entries.values()].sort((left, right) =>
+    left.type.localeCompare(right.type, "en"),
+  );
+  return { total: items.length, items };
+}
+
 function collectDatasetTemplatePlaceholders(document: EditorDocument): string[] {
   const placeholders = new Set<string>();
 
@@ -112,6 +162,7 @@ function buildContext(input: BuildPlaygroundAgentInput): PlaygroundAgentContextI
     selectedNodeIds: [...(input.selectedNodeIds ?? [])],
     mode: input.mode ?? "unknown",
     materials: summarizeMaterials(input.materials),
+    creationCatalog: buildCreationCatalog(input.materials),
     runtimeDatasetPlaceholders: collectDatasetTemplatePlaceholders(input.document),
     runtimeDatasetVariableNames: variableNames,
     documentHash: hashString(stableStringify(input.document)),

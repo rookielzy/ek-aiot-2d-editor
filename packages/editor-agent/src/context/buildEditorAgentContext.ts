@@ -1,6 +1,7 @@
 import type { EditorDocument } from "@ek-aiot/2d-editor-core";
 
 import { createAgentCapabilityMap } from "./capabilityMap";
+import { buildCreationCatalog } from "./creationCatalog";
 import {
   summarizeDocument,
   summarizeKnownMaterialTypes,
@@ -71,6 +72,7 @@ export function buildEditorAgentContext(
       knownTypes: summarizeKnownMaterialTypes(options.materials),
       unresolvedTypes: summarizeUnresolvedMaterialTypes(nodes),
     },
+    creationCatalog: buildCreationCatalog(options.materials),
     hostCatalog: options.hostCatalog,
     capabilities: createAgentCapabilityMap(),
   };

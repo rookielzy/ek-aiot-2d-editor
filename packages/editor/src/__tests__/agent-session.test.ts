@@ -294,6 +294,20 @@ describe("useEditorAgentSession", () => {
         defaultSize: { width: 160, height: 120 },
       },
     ]);
+    expect(context.creationCatalog.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "brand_pump",
+          creationMode: "material_drag",
+        }),
+        expect.objectContaining({
+          type: "pipe_path",
+          creationMode: "point_path",
+          tools: ["draw-pipe", "edit-pipe"],
+          geometryKind: "pipe_path",
+        }),
+      ]),
+    );
     expect(context.requiredBindingKeys).toEqual(["a", "b"]);
     expect(JSON.stringify(context)).not.toContain("secret-src");
     expect(JSON.stringify(context)).not.toContain("secret-thumbnail");

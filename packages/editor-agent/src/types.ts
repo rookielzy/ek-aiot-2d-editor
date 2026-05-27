@@ -31,6 +31,8 @@ export type AgentToolRisk = "none" | "low" | "medium" | "high";
 
 export type AgentMaterialResolution = "known" | "missing" | "built-in" | "unknown";
 
+export type AgentCreationMode = "material_drag" | "point_path";
+
 export interface AgentAffectedRef {
   kind: "document" | "canvas" | "node" | "binding" | "runtimeRule" | "pipeFlow" | "dataset";
   id?: string;
@@ -78,6 +80,28 @@ export interface AgentDatasetMappedValuePreview {
   datasetId: string;
   datasetName?: string;
   keys: readonly string[];
+}
+
+export interface AgentCreationCatalogEntry {
+  type: string;
+  label: string;
+  creationMode: AgentCreationMode;
+  renderType: MaterialRenderType;
+  category?: MaterialItem["category"];
+  defaultSize?: {
+    width: number;
+    height: number;
+  };
+  tools?: readonly string[];
+  minPointCount?: number;
+  requiredNodeFields?: readonly string[];
+  geometryKind?: "pipe_path";
+  proposalHint: string;
+}
+
+export interface AgentCreationCatalogSummary {
+  total: number;
+  items: readonly AgentCreationCatalogEntry[];
 }
 
 export interface AgentContextInput {
@@ -213,6 +237,7 @@ export interface AgentCapabilityMap {
   collectRequiredBindingKeys: boolean;
   diffDocuments: boolean;
   describeChangeProposal: boolean;
+  creationCatalog: boolean;
   liveApply: false;
   modelRuntime: false;
   mcpTransport: false;
@@ -232,6 +257,7 @@ export interface AgentContextSummary {
     knownTypes: string[];
     unresolvedTypes: string[];
   };
+  creationCatalog: AgentCreationCatalogSummary;
   hostCatalog?: AgentHostCatalogSummary;
   capabilities: AgentCapabilityMap;
 }

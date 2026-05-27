@@ -26,6 +26,20 @@ describe("buildPlaygroundAgentRequest", () => {
         defaultSize: { width: 160, height: 120 },
       },
     ]);
+    expect(request.context.creationCatalog.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "brand_pump",
+          creationMode: "material_drag",
+        }),
+        expect.objectContaining({
+          type: "pipe_path",
+          creationMode: "point_path",
+          tools: ["draw-pipe", "edit-pipe"],
+          geometryKind: "pipe_path",
+        }),
+      ]),
+    );
     expect(request.context.documentHash).toMatch(/^[a-f0-9]{8}$/);
   });
 

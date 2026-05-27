@@ -2,12 +2,18 @@ import { computed, ref, type ComputedRef, type Ref } from "vue";
 
 import { extractRuntimeDatasetPlaceholders } from "@ek-aiot/2d-editor-core";
 
-import { EditorMode, type EditorMode as EditorModeValue } from "../../types/interaction";
+import {
+  EditorMode,
+  EditorTool,
+  type EditorMode as EditorModeValue,
+} from "../../types/interaction";
 import type { EditorDocument, MaterialItem } from "../../types/schema";
 import type { EditorStore } from "../../stores/editor.store";
 import { parseEditorDocumentJson } from "../../utils/editorDocumentCodec";
 import type {
   EditorAgentApprovalResponseRequest,
+  EditorAgentCreationCatalogEntry,
+  EditorAgentCreationCatalogSummary,
   EditorAgentContextInput,
   EditorAgentError,
   EditorAgentMaterialSummary,
@@ -154,6 +160,52 @@ function summarizeMaterials(materials: readonly MaterialItem[]): EditorAgentMate
   }));
 }
 
+function summarizeMaterialCreationEntry(material: MaterialItem): EditorAgentCreationCatalogEntry {
+  return {
+    type: material.type,
+    label: material.name,
+    creationMode: "material_drag",
+    renderType: material.defaultVisual.renderType,
+    category: material.category,
+    defaultSize: {
+      width: material.defaultVisual.width,
+      height: material.defaultVisual.height,
+    },
+    proposalHint:
+      "Create this object as a complete node using the material type and default visual size. In the UI it is normally created by dragging from the material panel.",
+  };
+}
+
+function createPipeCreationEntry(): EditorAgentCreationCatalogEntry {
+  return {
+    type: "pipe_path",
+    label: "管道",
+    creationMode: "point_path",
+    renderType: "pipe_path",
+    category: "basic_shape",
+    tools: [EditorTool.DRAW_PIPE, EditorTool.EDIT_PIPE],
+    minPointCount: 2,
+    requiredNodeFields: ["type", "visual", "geometryData", "businessData"],
+    geometryKind: "pipe_path",
+    proposalHint:
+      "Pipes are not created by material drag. To propose one, add a complete pipe_path node: visual is the world-space bounding box, geometryData.points are local points relative to visual.x/y, and geometryData.kind must be pipe_path.",
+  };
+}
+
+function buildCreationCatalog(
+  materials: readonly MaterialItem[],
+): EditorAgentCreationCatalogSummary {
+  const entries = new Map<string, EditorAgentCreationCatalogEntry>();
+  for (const material of materials) {
+    entries.set(material.type, summarizeMaterialCreationEntry(material));
+  }
+  entries.set("pipe_path", createPipeCreationEntry());
+  const items = [...entries.values()].sort((left, right) =>
+    left.type.localeCompare(right.type, "en"),
+  );
+  return { total: items.length, items };
+}
+
 function collectDatasetTemplatePlaceholders(document: EditorDocument): string[] {
   const placeholders = new Set<string>();
 
@@ -190,6 +242,7 @@ export function buildEditorAgentContext(input: {
     selectedNodeIds: [...input.selectedNodeIds],
     mode: input.mode ?? "unknown",
     materials: summarizeMaterials(input.materials),
+    creationCatalog: buildCreationCatalog(input.materials),
     requiredBindingKeys: uniqueSorted(input.requiredBindingKeys),
     runtimeDatasetPlaceholders: collectDatasetTemplatePlaceholders(document),
     runtimeDatasetVariableNames: uniqueSorted(input.runtimeDatasetVariableNames),
