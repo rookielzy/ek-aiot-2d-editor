@@ -31,7 +31,6 @@ vi.mock("@ek-aiot/2d-editor", async () => {
       materials: { type: Array, default: () => [] },
       materialMergeStrategy: { type: String, default: "append" },
       storeId: { type: String, required: true },
-      agentRuntime: { type: Object, default: null },
     },
     setup(props) {
       return () =>
@@ -40,7 +39,6 @@ vi.mock("@ek-aiot/2d-editor", async () => {
           "data-mode": props.mode,
           "data-layout": props.layout ?? "auto",
           "data-store-id": props.storeId,
-          "data-agent-enabled": props.agentRuntime ? "true" : "false",
         });
     },
   });
@@ -114,7 +112,6 @@ describe("playground core migration smoke", () => {
       expect(shells).toHaveLength(1);
       expect(shells[0]?.dataset.mode).toBe("edit");
       expect(shells[0]?.dataset.storeId).toBe("playground-main");
-      expect(shells[0]?.dataset.agentEnabled).toBe("true");
 
       findButtonByText(root, "Playground 控制").click();
       await nextTick();
@@ -139,7 +136,6 @@ describe("playground core migration smoke", () => {
       shells = getEditorShells(root);
       expect(shells).toHaveLength(2);
       expect(shells.map((node) => node.dataset.storeId)).toEqual(["playground-a", "playground-b"]);
-      expect(shells.map((node) => node.dataset.agentEnabled)).toEqual(["false", "false"]);
 
       findButtonByText(root, "Add demo node A").click();
       findButtonByText(root, "Add demo node B").click();

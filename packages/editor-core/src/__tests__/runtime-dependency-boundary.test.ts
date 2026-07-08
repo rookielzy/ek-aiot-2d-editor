@@ -26,13 +26,15 @@ function collectSourceFiles(dir: string): string[] {
   return files;
 }
 
-describe("core Agent dependency boundary", () => {
-  it("does not declare Agent, UI, AI, MCP or provider dependencies", () => {
+describe("core runtime dependency boundary", () => {
+  const removedAgentPackage = "@ek-aiot/2d-editor-" + "agent";
+
+  it("does not declare UI, AI, MCP or provider dependencies", () => {
     const packageJson = JSON.parse(
       readFileSync(path.join(packageRoot, "package.json"), "utf8"),
     ) as PackageJsonShape;
     const forbidden = [
-      "@ek-aiot/2d-editor-agent",
+      removedAgentPackage,
       "@ek-aiot/2d-editor",
       "@ek-aiot/2d-editor-react",
       "vue",

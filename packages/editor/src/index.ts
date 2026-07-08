@@ -37,38 +37,6 @@ export type {
   MaterialMergeStrategy as MaterialMergeStrategyType,
   ResolvedEditorTheme,
 } from "./types/ui";
-export type {
-  EditorAgentApprovalResponseRequest,
-  EditorAgentApprovalStatus,
-  EditorAgentAuditRequest,
-  EditorAgentCreationCatalogEntry,
-  EditorAgentCreationCatalogSummary,
-  EditorAgentCreationMode,
-  EditorAgentContextInput,
-  EditorAgentDocumentDiffRecord,
-  EditorAgentError,
-  EditorAgentErrorResponse,
-  EditorAgentIssue,
-  EditorAgentIssueSeverity,
-  EditorAgentMaterialSummary,
-  EditorAgentProposal,
-  EditorAgentProposalAppliedEvent,
-  EditorAgentProposalDeniedEvent,
-  EditorAgentProposalStatus,
-  EditorAgentProposalSummary,
-  EditorAgentProposeRequest,
-  EditorAgentRequest,
-  EditorAgentRequestKind,
-  EditorAgentResponse,
-  EditorAgentRunRequest,
-  EditorAgentRunStatus,
-  EditorAgentRuntime,
-  EditorAgentStreamEvent,
-  EditorAgentStreamOptions,
-  EditorAgentSuccessResponse,
-  EditorAgentToolCallTrace,
-  EditorAgentToolRisk,
-} from "./types/agent";
 
 export type { EditorStore, EditorStoreDefinition } from "./stores/editor.store";
 

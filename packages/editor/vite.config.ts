@@ -2,13 +2,7 @@ import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 
-const EXTERNAL_PACKAGES = [
-  "vue",
-  "pinia",
-  "konva",
-  "@ek-aiot/2d-editor-agent",
-  "@ek-aiot/2d-editor-core",
-];
+const EXTERNAL_PACKAGES = ["vue", "pinia", "konva", "@ek-aiot/2d-editor-core"];
 
 export default defineConfig({
   plugins: [vue()],

@@ -3,9 +3,7 @@ import {
   ReactEditorShell,
   type EditorDocumentChangeMeta,
   type MaterialMergeStrategyType,
-  type ReactEditorAgentRuntime,
 } from "@ek-aiot/2d-editor-react";
-import { diffEditorDocuments, validateEditorDocumentForAgent } from "@ek-aiot/2d-editor-agent";
 import {
   EditorLayout,
   EditorMode,
@@ -37,64 +35,6 @@ type DocumentStatus = {
   revision: number;
   source: string;
 };
-
-function cloneEditorDocument(doc: EditorDocument): EditorDocument {
-  return JSON.parse(JSON.stringify(doc)) as EditorDocument;
-}
-
-function createReactPlaygroundAgentRuntime(): ReactEditorAgentRuntime {
-  return {
-    async run(request) {
-      if (request.kind === "audit") {
-        const validation = validateEditorDocumentForAgent({
-          document: request.context.document,
-        });
-
-        return {
-          kind: "audit",
-          audit: {
-            id: "react-playground-audit",
-            status:
-              validation.counts.error > 0
-                ? "error"
-                : validation.counts.warning > 0
-                  ? "warning"
-                  : "ok",
-            summary: `发现 ${validation.issues.length} 个质检项`,
-            issues: validation.issues,
-            toolCalls: [{ name: "validateEditorDocumentForAgent", status: "success" }],
-          },
-        };
-      }
-
-      const candidateDocument = cloneEditorDocument(request.context.document);
-      const requestedLightTheme = /浅|亮|white|light/i.test(request.prompt ?? "");
-      const nextBackground = requestedLightTheme ? "#ffffff" : "#0f172a";
-      candidateDocument.canvas.backgroundColor =
-        candidateDocument.canvas.backgroundColor === nextBackground ? "#f8fafc" : nextBackground;
-      const diff = diffEditorDocuments({
-        currentDocument: request.context.document,
-        candidateDocument,
-      });
-
-      return {
-        kind: "proposal",
-        proposal: {
-          id: "react-playground-proposal",
-          summary: request.prompt?.trim() || "调整画布背景色",
-          rationale: "React playground demo runtime 仅生成本地候选文档，不调用模型服务。",
-          risk: diff.summary.highRiskCount > 0 ? "high" : "low",
-          affected: [{ kind: "canvas", label: "画布" }],
-          diff,
-          candidateDocument,
-        },
-      };
-    },
-    respondToApproval() {
-      return undefined;
-    },
-  };
-}
 
 function createInitialDocumentStatus(): DocumentStatus {
   return {
@@ -147,7 +87,6 @@ export function App() {
   const bindingValues = useMemo<BindingValues>(() => {
     return bindingValuesEnabled ? createRuntimeBindingValues(runtimeInputs) : {};
   }, [bindingValuesEnabled, runtimeInputs]);
-  const agentRuntime = useMemo(() => createReactPlaygroundAgentRuntime(), []);
 
   const layout = layoutControl === "auto" ? undefined : layoutControl;
   const resolvedLayout =
@@ -376,7 +315,6 @@ export function App() {
           bindingValues={bindingValues}
           materials={runtimeMaterials}
           materialMergeStrategy={materialMergeStrategy}
-          agentRuntime={agentRuntime}
           onDocumentChange={handleDocumentChange}
         />
       </section>

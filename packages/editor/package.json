@@ -28,7 +28,6 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@ek-aiot/2d-editor-agent": "workspace:*",
     "@ek-aiot/2d-editor-core": "workspace:*"
   },
   "peerDependencies": {

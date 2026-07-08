@@ -10,9 +10,6 @@ import {
   MaterialMergeStrategy,
   type BindingRuntimeValue,
   type BindingValues,
-  type EditorAgentResponse,
-  type EditorAgentRuntime,
-  type EditorAgentStreamEvent,
   type EditorLayoutType,
   type EditorLocaleType,
   type MaterialItem,
@@ -22,13 +19,6 @@ import {
   type EditorThemeModeType,
 } from "@ek-aiot/2d-editor";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import {
-  postPlaygroundAgentRequest,
-  streamPlaygroundAgentRequest,
-} from "./agent/client/agentClient";
-import { buildPlaygroundAgentRequest } from "./agent/client/buildPlaygroundAgentRequest";
-import { usePlaygroundAgentSession } from "./agent/client/usePlaygroundAgentSession";
-import type { PlaygroundAgentRequest } from "./agent/types";
 
 type LayoutControlValue = "auto" | EditorLayoutType;
 type MaterialsPreset = "builtin-only" | "brand-complete" | "brand-missing";
@@ -45,7 +35,6 @@ const materialStrategy = ref<MaterialMergeStrategyType>(MaterialMergeStrategy.AP
 const materialsPreset = ref<MaterialsPreset>("builtin-only");
 const tempInInput = ref("12.3");
 const tempOutInput = ref("7.1");
-const agentPrompt = ref("检查当前画布并指出需要人工复核的问题");
 const emptyBindingValues: BindingValues = {};
 const mainStoreId = "playground-main";
 const leftStoreId = "playground-a";
@@ -57,25 +46,6 @@ const playgroundInputClass =
 const mainEditorStore = createEditorStore(mainStoreId)();
 const leftEditorStore = createEditorStore(leftStoreId)();
 const rightEditorStore = createEditorStore(rightStoreId)();
-const agentSession = usePlaygroundAgentSession();
-const editorShellAgentRuntime: EditorAgentRuntime = {
-  run: async (request) =>
-    (await postPlaygroundAgentRequest(
-      request as unknown as PlaygroundAgentRequest,
-    )) as EditorAgentResponse,
-  stream: async (request, options) =>
-    (await streamPlaygroundAgentRequest(request as unknown as PlaygroundAgentRequest, {
-      onEvent: (event) => {
-        if (event.type !== "reasoning_delta") {
-          options?.onEvent?.(event as unknown as EditorAgentStreamEvent);
-        }
-      },
-    })) as EditorAgentResponse,
-  respondToApproval: async (request) =>
-    (await postPlaygroundAgentRequest(
-      request as unknown as PlaygroundAgentRequest,
-    )) as EditorAgentResponse,
-};
 
 function openControlsDrawer(): void {
   controlsDrawerOpen.value = true;
@@ -211,36 +181,6 @@ function addDemoNodeToRightStore(): void {
   rightEditorStore.addDemoNode();
 }
 
-function runAgentAudit(): void {
-  if (multiInstance.value) return;
-  void agentSession.run(
-    buildPlaygroundAgentRequest({
-      kind: "audit",
-      prompt: agentPrompt.value,
-      document: mainEditorStore.exportDocument(),
-      selectedNodeIds: mainEditorStore.selectedNodeIds,
-      mode: mode.value,
-      materials: runtimeMaterials.value,
-      runtimeDatasetVariables: runtimeDatasetVariables.value,
-    }),
-  );
-}
-
-function runAgentProposal(): void {
-  if (multiInstance.value) return;
-  void agentSession.run(
-    buildPlaygroundAgentRequest({
-      kind: "propose",
-      prompt: agentPrompt.value,
-      document: mainEditorStore.exportDocument(),
-      selectedNodeIds: mainEditorStore.selectedNodeIds,
-      mode: mode.value,
-      materials: runtimeMaterials.value,
-      runtimeDatasetVariables: runtimeDatasetVariables.value,
-    }),
-  );
-}
-
 const bindingValues = computed<BindingValues>(() => {
   if (!bindingValuesEnabled.value) return emptyBindingValues;
 
@@ -267,28 +207,6 @@ const layout = computed<EditorLayoutType | null>(() => {
 const resolvedLayoutPreview = computed<EditorLayoutType>(() => {
   if (layout.value) return layout.value;
   return mode.value === EditorMode.DISPLAY ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL;
-});
-
-const agentControlsDisabled = computed(
-  () =>
-    multiInstance.value ||
-    agentSession.status.value === "loading" ||
-    agentSession.status.value === "thinking" ||
-    agentSession.status.value === "streaming",
-);
-const mainEditorAgentRuntime = computed<EditorAgentRuntime | null>(() =>
-  multiInstance.value ? null : editorShellAgentRuntime,
-);
-
-const agentIssues = computed(() => {
-  const response = agentSession.response.value;
-  return response?.ok ? response.issues : [];
-});
-
-const agentToolNames = computed(() => {
-  const response = agentSession.response.value;
-  if (response?.ok) return response.toolCalls.map((item) => item.name).join(", ");
-  return agentSession.streamedToolNames.value.join(", ");
 });
 
 const behaviorHints = computed<string[]>(() => {
@@ -608,101 +526,6 @@ const behaviorHints = computed<string[]>(() => {
               </div>
             </div>
 
-            <section class="grid grid-cols-1 gap-3 border-y border-slate-200 py-5">
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 class="text-xs font-semibold text-slate-900">Agent runtime</h3>
-                  <p class="mt-1 text-xs text-slate-500">
-                    playground-only · /api/agent/stream · approval-gated
-                  </p>
-                </div>
-                <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
-                  status: {{ agentSession.status.value }}
-                </div>
-              </div>
-
-              <label class="block text-xs font-medium text-slate-700">
-                <div class="mb-1">prompt</div>
-                <textarea
-                  v-model="agentPrompt"
-                  :class="[playgroundInputClass, 'min-h-24 resize-y']"
-                  :disabled="multiInstance"
-                />
-              </label>
-
-              <div class="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  :class="playgroundActionButtonClass"
-                  :disabled="agentControlsDisabled"
-                  @click="runAgentAudit"
-                >
-                  Audit canvas
-                </button>
-                <button
-                  type="button"
-                  :class="playgroundActionButtonClass"
-                  :disabled="agentControlsDisabled"
-                  @click="runAgentProposal"
-                >
-                  Propose change
-                </button>
-                <div
-                  v-if="multiInstance"
-                  class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600"
-                >
-                  Agent runtime is scoped to the single main playground store in this unit.
-                </div>
-              </div>
-
-              <div
-                v-if="agentSession.errorMessage.value"
-                class="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
-              >
-                {{ agentSession.errorMessage.value }}
-              </div>
-
-              <div
-                v-if="
-                  agentSession.currentAnswer.value ||
-                  agentSession.response.value?.ok ||
-                  agentSession.status.value === 'thinking' ||
-                  agentSession.status.value === 'streaming'
-                "
-                class="grid grid-cols-1 gap-2 text-xs text-slate-600 sm:grid-cols-2"
-              >
-                <div class="rounded-md bg-slate-100 px-3 py-2" data-testid="agent-answer">
-                  <div class="font-medium text-slate-800">answer</div>
-                  <div class="mt-1">{{ agentSession.currentAnswer.value || "(empty)" }}</div>
-                </div>
-                <details
-                  v-if="agentSession.currentReasoning.value"
-                  class="rounded-md bg-slate-50 px-3 py-2"
-                  data-testid="agent-reasoning"
-                >
-                  <summary class="cursor-pointer font-medium text-slate-700">thinking</summary>
-                  <div class="mt-2 whitespace-pre-wrap text-slate-500">
-                    {{ agentSession.currentReasoning.value }}
-                  </div>
-                </details>
-                <div class="rounded-md bg-slate-100 px-3 py-2">
-                  <div class="font-medium text-slate-800">audit</div>
-                  <div class="mt-1">{{ agentSession.latestAuditRecordId.value ?? "(none)" }}</div>
-                  <div class="mt-1">tools: {{ agentToolNames || "(none)" }}</div>
-                </div>
-                <div class="rounded-md bg-slate-100 px-3 py-2">
-                  <div class="font-medium text-slate-800">issues</div>
-                  <div class="mt-1">{{ agentIssues.length }}</div>
-                </div>
-                <div class="rounded-md bg-slate-100 px-3 py-2">
-                  <div class="font-medium text-slate-800">proposal</div>
-                  <div class="mt-1">
-                    {{ agentSession.latestProposal.value?.id ?? "(none)" }}
-                  </div>
-                </div>
-              </div>
-            </section>
-
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label class="block text-xs font-medium text-slate-700">
                 <div class="mb-1">DEMO_1:temp_in</div>
@@ -782,7 +605,6 @@ const behaviorHints = computed<string[]>(() => {
           :materials="runtimeMaterials"
           :material-merge-strategy="materialStrategy"
           :store-id="mainStoreId"
-          :agent-runtime="mainEditorAgentRuntime"
         />
       </div>
 

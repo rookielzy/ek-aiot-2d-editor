@@ -16,6 +16,8 @@ type PackageJsonShape = {
 };
 
 describe("editor-react bundle externalization", () => {
+  const removedAgentPackage = "@ek-aiot/2d-editor-" + "agent";
+
   it("声明 core 依赖 + React/Konva peers，并保持 Vue/Pinia-free", () => {
     const packageJson = JSON.parse(packageJsonText) as PackageJsonShape;
 
@@ -25,7 +27,6 @@ describe("editor-react bundle externalization", () => {
     expect(packageJson.publishConfig?.access).toBe("public");
 
     expect(packageJson.dependencies?.["@ek-aiot/2d-editor-core"]).toBeDefined();
-    expect(packageJson.dependencies?.["@ek-aiot/2d-editor-agent"]).toBeDefined();
 
     expect(packageJson.peerDependencies?.react).toBeDefined();
     expect(packageJson.peerDependencies?.["react-dom"]).toBeDefined();
@@ -34,6 +35,7 @@ describe("editor-react bundle externalization", () => {
     expect(packageJson.peerDependencies?.vue).toBeUndefined();
     expect(packageJson.peerDependencies?.pinia).toBeUndefined();
     expect(packageJson.dependencies?.["@ek-aiot/2d-editor"]).toBeUndefined();
+    expect(packageJson.dependencies?.[removedAgentPackage]).toBeUndefined();
     expect(packageJson.dependencies?.ai).toBeUndefined();
     expect(packageJson.dependencies?.["@modelcontextprotocol/sdk"]).toBeUndefined();
     expect(packageJson.dependencies?.["@ai-sdk/openai"]).toBeUndefined();
@@ -42,17 +44,17 @@ describe("editor-react bundle externalization", () => {
     expect(packageJson.dependencies?.["@anthropic-ai/sdk"]).toBeUndefined();
   });
 
-  it("Vite external 覆盖 React/ReactDOM/Konva/core/agent + Node builtins，且不包含 Vue/Pinia", () => {
+  it("Vite external 覆盖 React/ReactDOM/Konva/core + Node builtins，且不包含 Vue/Pinia", () => {
     expect(viteConfigText).toContain("react");
     expect(viteConfigText).toContain("react-dom");
     expect(viteConfigText).toContain("konva");
     expect(viteConfigText).toContain("@ek-aiot/2d-editor-core");
-    expect(viteConfigText).toContain("@ek-aiot/2d-editor-agent");
 
     expect(viteConfigText).toContain("builtinModules");
 
     expect(viteConfigText).not.toContain("vue");
     expect(viteConfigText).not.toContain("pinia");
+    expect(viteConfigText).not.toContain(removedAgentPackage);
   });
 
   it("style.css export 有明确的 dist 产物策略", () => {

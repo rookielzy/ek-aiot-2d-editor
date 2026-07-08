@@ -23,27 +23,6 @@ export type { EditorControllerProviderProps } from "./controller/editorControlle
 export { useEditorController, useEditorSnapshot } from "./hooks/useEditorController";
 export { useEditorHotkeys } from "./hooks/useEditorHotkeys";
 export type { UseEditorHotkeysOptions } from "./hooks/useEditorHotkeys";
-export type {
-  ReactEditorAgentApprovalResponse,
-  ReactEditorAgentAuditCompleteEvent,
-  ReactEditorAgentAuditResult,
-  ReactEditorAgentCandidateValidation,
-  ReactEditorAgentErrorEvent,
-  ReactEditorAgentMaterialSummary,
-  ReactEditorAgentPendingProposal,
-  ReactEditorAgentProposal,
-  ReactEditorAgentProposalAppliedEvent,
-  ReactEditorAgentProposalApplyState,
-  ReactEditorAgentProposalDeniedEvent,
-  ReactEditorAgentProposalStatus,
-  ReactEditorAgentRequest,
-  ReactEditorAgentRequestContext,
-  ReactEditorAgentRequestKind,
-  ReactEditorAgentResponse,
-  ReactEditorAgentRuntime,
-  ReactEditorAgentStatus,
-  ReactEditorAgentToolCallSummary,
-} from "./types/agent";
 
 export {
   MATERIAL_DND_MIME_TYPE,

@@ -95,46 +95,6 @@ const bindingValues: BindingValues = {
 </template>
 ```
 
-## Agent（可选）
-
-`EditorShell` 默认是 no Agent 模式。只有宿主显式传入 `agentRuntime` 时，Vue 壳层才显示 Agent 面板和
-toolbar 入口。
-
-```vue
-<script setup lang="ts">
-import { EditorShell, type EditorAgentRuntime } from "@ek-aiot/2d-editor";
-
-const agentRuntime: EditorAgentRuntime = {
-  async run(request) {
-    return fetch("/api/agent", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(request),
-    }).then((response) => response.json());
-  },
-};
-</script>
-
-<template>
-  <EditorShell mode="edit" :agent-runtime="agentRuntime" />
-</template>
-```
-
-`run()` 是必需的完整响应 fallback。宿主也可以实现可选的 `stream(request, options)`，让内置 Agent
-面板在 `audit` / `propose` 期间展示 `thinking`、增量回答和工具进度；`stream()` 最终仍返回
-`EditorAgentResponse`。approval response 不要求流式，继续走 `respondToApproval()` 或 `run()`。
-
-边界：
-
-- 本包只依赖 model-free `@ek-aiot/2d-editor-agent` 类型和工具契约；不携带 AI SDK、MCP SDK 或 provider SDK。
-- 模型 provider、API key 和 runtime endpoint 由 host/playground/server runtime 负责。
-- Agent request 只包含 document、selected ids、mode、material summary、required binding keys、runtime dataset placeholder names 和 runtime dataset variable names。
-- `bindingValues` live values、runtime dataset variable values、dataset test values、Authorization/Cookie/provider secrets 不进入 request、prompt、audit log 或 stream event。
-- Agent proposal 确认前不修改 live editor state；确认后必须走 Pinia store apply boundary。
-- `preview` / `display` 可以 audit 和展示 proposal，但不能 apply proposal。
-
-完整说明和类型检查示例见 `../../docs/agent-integration.md` 与 `../../docs/examples/agent/README.md`。
-
 ## 样式（Tailwind / 非 Tailwind）
 
 编辑器 UI 使用 Tailwind class。

@@ -21,7 +21,6 @@ describe("react playground dependency boundary", () => {
     };
 
     expect(allDependencies["@ek-aiot/2d-editor-react"]).toBe("workspace:*");
-    expect(allDependencies["@ek-aiot/2d-editor-agent"]).toBe("workspace:*");
     expect(allDependencies["@ek-aiot/2d-editor-core"]).toBe("workspace:*");
     expect(allDependencies.react).toBeDefined();
     expect(allDependencies["react-dom"]).toBeDefined();
@@ -35,8 +34,6 @@ describe("react playground dependency boundary", () => {
     const config = await readFile(join(process.cwd(), "vite.config.ts"), "utf8");
 
     expect(config).toContain('"@ek-aiot/2d-editor-react/style.css"');
-    expect(config).toContain('"@ek-aiot/2d-editor-agent"');
-    expect(config).toContain("../../packages/editor-agent/src/index.ts");
     expect(config).toContain("../../packages/editor-react/style.css");
     expect(config).toContain("../../packages/editor-react/src/index.ts");
     expect(config).toContain("../../packages/editor-core/src/index.ts");

@@ -3,13 +3,7 @@ import { fileURLToPath, URL } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-const EXTERNAL_PACKAGES = [
-  "react",
-  "react-dom",
-  "konva",
-  "@ek-aiot/2d-editor-core",
-  "@ek-aiot/2d-editor-agent",
-];
+const EXTERNAL_PACKAGES = ["react", "react-dom", "konva", "@ek-aiot/2d-editor-core"];
 
 const EXTERNAL_IDS = new Set([
   ...builtinModules,

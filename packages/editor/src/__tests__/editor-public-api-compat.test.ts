@@ -37,13 +37,12 @@ describe("editor public api compatibility", () => {
     expect(editor.createRuntimeHttpDatasetConnector).toBeTypeOf("function");
   });
 
-  it("公开 Agent runtime 类型契约且不增加运行时导出", async () => {
+  it("不再公开旧智能体 runtime 类型契约", async () => {
     const indexText = await import("../index.ts?raw").then((module) => module.default as string);
+    const removedPrefix = "Editor" + "Agent";
 
-    expect(indexText).toContain("EditorAgentRuntime");
-    expect(indexText).toContain("EditorAgentStreamEvent");
-    expect(indexText).toContain("EditorAgentStreamOptions");
-    expect(indexText).toContain("./types/agent");
-    expect(Object.prototype.hasOwnProperty.call(editor, "EditorAgentRuntime")).toBe(false);
+    expect(indexText).not.toContain(removedPrefix);
+    expect(indexText).not.toContain("./types/agent");
+    expect(Object.prototype.hasOwnProperty.call(editor, `${removedPrefix}Runtime`)).toBe(false);
   });
 });

@@ -4,6 +4,8 @@ import packageJsonText from "../../package.json?raw";
 import viteConfigText from "../../vite.config.ts?raw";
 
 describe("editor bundle externalization", () => {
+  const removedAgentPackage = "@ek-aiot/2d-editor-" + "agent";
+
   it("声明 core 运行时依赖并在打包层 external", () => {
     const packageJson = JSON.parse(packageJsonText) as {
       dependencies?: Record<string, string>;
@@ -11,13 +13,11 @@ describe("editor bundle externalization", () => {
     };
 
     expect(packageJson.dependencies?.["@ek-aiot/2d-editor-core"]).toBeDefined();
-    expect(packageJson.dependencies?.["@ek-aiot/2d-editor-agent"]).toBeDefined();
     expect(packageJson.peerDependencies?.vue).toBeDefined();
     expect(packageJson.peerDependencies?.pinia).toBeDefined();
     expect(packageJson.peerDependencies?.konva).toBeDefined();
 
     expect(viteConfigText).toContain("@ek-aiot/2d-editor-core");
-    expect(viteConfigText).toContain("@ek-aiot/2d-editor-agent");
     expect(viteConfigText).toContain("vue");
     expect(viteConfigText).toContain("pinia");
     expect(viteConfigText).toContain("konva");
@@ -36,6 +36,7 @@ describe("editor bundle externalization", () => {
       "@modelcontextprotocol/sdk",
       "openai",
       "@anthropic-ai/sdk",
+      removedAgentPackage,
     ];
 
     for (const name of forbidden) {

@@ -8,15 +8,12 @@
   "scripts": {
     "dev": "pnpm -C apps/playground dev",
     "dev:http-dataset-server": "pnpm -C apps/http-dataset-server dev",
-    "dev:mcp": "pnpm -C apps/editor-mcp-server dev",
     "dev:react": "pnpm -C apps/react-playground dev",
     "build:react": "pnpm -C apps/react-playground build",
     "test:http-dataset-server": "pnpm -C apps/http-dataset-server test",
-    "test:mcp": "pnpm -C apps/editor-mcp-server test",
     "test:react": "pnpm -C apps/react-playground test",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
-    "typecheck:docs": "tsc -p docs/examples/agent/tsconfig.json --noEmit",
     "lint": "eslint .",
     "format": "prettier . --write",
     "format:check": "prettier . --check"

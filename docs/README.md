@@ -58,7 +58,6 @@ pnpm typecheck:docs
 - 效率：撤销/重做、复制/粘贴/删除、全局快捷键、方向键微移、视角辅助、拖拽吸附与辅助线
 - 宿主集成（Vue）：`mode="edit|preview|display"`、`layout="full|canvas-only"`、`hotkeys`、`bindingValues`、`runtimeDatasetVariables`、`storeId`、`theme="light|dark|system"`、`locale="zh-CN|en-US"`、`messages`、`materials`、`materialMergeStrategy="append|replace"`
 - 宿主集成（React）：`ReactEditorShell` 支持 `mode`、`layout`、`hotkeys`、`bindingValues`、`materials`、`materialMergeStrategy`、`controller`、`messages`、`uiTheme`、`uiMessages`
-- Agent：默认 no Agent；Vue/React shell 可由宿主注入 `agentRuntime`；external MCP server 作为独立本地进程提供 read/validate/diff/proposal 工具
 - 多实例：同一 Pinia 下可通过 `storeId` 隔离多个 `EditorShell` 状态
 - Runtime helper：Vue display 会自动轮询文档内 enabled HTTP datasets；React/core 可由宿主创建 HTTP dataset connector，输出合并后的 `bindingValues`
 
@@ -74,9 +73,6 @@ pnpm typecheck:docs
 - `mode/layout/hotkeys/bindingValues/runtimeDatasetVariables/storeId/theme/locale/messages/materials/materialMergeStrategy` 为宿主运行态输入；不进入 `EditorDocument`
 - `runtimeDatasets` 是文档级数据源定义，会进入 `EditorDocument`；真实 token/tenant 等变量值、测试结果和 `bindingValues` 不进入导出 JSON
 - `materials` 输入本身是 runtime-only；解析结果会同步到 `store.materials` 作为运行期工作副本
-- `@ek-aiot/2d-editor-agent` 是 model-free 工具核心；不会调用模型、不会 live apply，也不依赖 UI framework
-- `agentRuntime` 由 host 注入；AI SDK/provider SDK 不进入 Vue/React/core 发布包
-- MCP server 是 external stdio 进程；write 默认禁用，且必须使用显式 document target
 - 编辑器 UI 使用 Tailwind class；你可以选择：引入预构建样式 `@ek-aiot/2d-editor/style.css`，或使用 Tailwind 扫描生成样式（见 `./integration.md`）
 - `@ek-aiot/2d-editor`：ESM only；`vue/pinia/konva` 为 peerDependencies
 - `@ek-aiot/2d-editor-react`：ESM only；`react/react-dom/konva` 为 peerDependencies；不依赖 Vue/Pinia/Vue shell

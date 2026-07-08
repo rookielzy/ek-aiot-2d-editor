@@ -35,31 +35,8 @@ playground 已把 `/api/runtime` 代理到 `http://127.0.0.1:5177`，并向
 
 - 该应用会渲染 `<EditorShell />`（见 `src/App.vue`）
 - Tailwind 已配置扫描 `packages/editor/src/**`（见 `src/styles/tailwind.css`）
-
-## Agent runtime
-
-playground 提供本地 dev-only `/api/agent` middleware，用于验证
-`@ek-aiot/2d-editor-agent` 工具目录和 AI SDK runtime adapter。控制抽屉和注入给
-`EditorShell` 的 Vue `agentRuntime.stream()` 都使用 playground-private `/api/agent/stream` NDJSON
-endpoint 展示 `thinking`、文本 delta 和工具进度；最终事件仍携带与 `/api/agent` 一致的 response shape。
-它只生成 audit 结果和 pending proposal，不会直接 apply 到 live editor state。
-
-`/api/agent/stream` endpoint 本身仍是 playground-private；发布包只暴露模型无关的 Vue
-`EditorAgentRuntime.stream` 可选 callback 契约。旧 host 只实现 `run()` 时继续走非流式 JSON，
-React shell 仍是 Promise-based；approval response 继续走非流式 JSON helper。
-
-在 `apps/playground/.env.local` 中配置：
-
-```bash
-PLAYGROUND_AGENT_PROVIDER=openai
-OPENAI_API_KEY=
-PLAYGROUND_AGENT_MODEL=
-OPENAI_BASE_URL=
-```
-
-`PLAYGROUND_AGENT_PROVIDER` 默认是 `openai`。`OPENAI_BASE_URL` 仅用于 OpenAI-compatible gateway。
-缺少 `OPENAI_API_KEY` 或 `PLAYGROUND_AGENT_MODEL` 时，endpoint 会返回 `agent_not_configured`，
-playground 不会崩溃。
+  缺少 `OPENAI_API_KEY` 或 `PLAYGROUND_AGENT_MODEL` 时，endpoint 会返回 `agent_not_configured`，
+  playground 不会崩溃。
 
 DeepSeek profile 仍只在 dev server runtime 中读取 key：
 
