@@ -1,3 +1,4 @@
+import { createApp, defineComponent, h, nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -9,10 +10,16 @@ import {
   type AgentTimelineEvent,
 } from "@ek-aiot/2d-editor-core";
 
+import AgentDrawer from "../app/components/AgentDrawer.vue";
+import { provideEditorUiRuntime } from "../app/editorUiRuntimeContext";
+import { resolveEditorUiThemeTokens, toEditorCssVars } from "../app/resolveEditorUiTheme";
 import { useAgentReview } from "../app/composables/useAgentReview";
+import type { AgentReviewController } from "../app/composables/useAgentReview";
+import { resolveEditorMessages } from "../i18n/messages";
 import { createEditorStore } from "../stores/editor.store";
 import type { EditorDocument, MaterialItem, NodeInstance } from "../types/schema";
 import { CanvasSizeMode, EditorSchemaVersion, MaterialCategory } from "../types/schema";
+import { EditorLocale, EditorThemeMode } from "../types/ui";
 
 function createTestEditorStore() {
   setActivePinia(createPinia());
@@ -403,5 +410,197 @@ describe("useAgentReview", () => {
     expect(review.status.value).toBe("apply_failed");
     expect(store.nodes).toEqual([]);
     expect(store.history.past.length).toBe(0);
+  });
+});
+
+function findButton(label: string): HTMLButtonElement {
+  const buttons = [...document.body.querySelectorAll("button")];
+  const button = buttons.find((item) => item.textContent?.trim() === label);
+  expect(button).toBeDefined();
+  return button as HTMLButtonElement;
+}
+
+async function mountAgentDrawer(params: {
+  review: AgentReviewController;
+  editable?: boolean;
+  open?: boolean;
+  onClose?: () => void;
+}): Promise<{ unmount: () => void; onClose: ReturnType<typeof vi.fn> }> {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const onClose = vi.fn(params.onClose);
+  const messages = resolveEditorMessages(EditorLocale.EN_US, {});
+  const themeTokens = resolveEditorUiThemeTokens("light");
+  const app = createApp(
+    defineComponent({
+      setup() {
+        provideEditorUiRuntime({
+          themeMode: EditorThemeMode.LIGHT,
+          resolvedTheme: "light",
+          locale: EditorLocale.EN_US,
+          messages,
+          themeTokens,
+          cssVars: toEditorCssVars(themeTokens),
+        });
+        return () =>
+          h(AgentDrawer, {
+            open: params.open ?? true,
+            editable: params.editable ?? true,
+            review: params.review,
+            onClose,
+          });
+      },
+    }),
+  );
+
+  app.mount(container);
+  await nextTick();
+  await nextTick();
+  return {
+    unmount: () => app.unmount(),
+    onClose,
+  };
+}
+
+async function createDrawerReadyReview(params: {
+  unresolved?: boolean;
+  unsafe?: boolean;
+} = {}): Promise<AgentReviewController> {
+  const store = createTestEditorStore();
+  store.materials = [buildMaterial("pump", "Pump")];
+  store.applyDocument(buildDocument([buildNode("tank-1", "Tank")]));
+  const responseOverrides: Record<string, unknown> = {
+    timeline: [
+      buildTimeline(
+        params.unsafe ? "SECRET_PROMPT RAW_PROVIDER_RESPONSE reasoning" : "Proposal generated",
+      ),
+    ],
+    candidateIntents: [
+      {
+        kind: "create_material_node",
+        materialType: "pump",
+        position: { x: 220, y: 120 },
+        clientRef: "created:pump-1",
+      },
+      {
+        kind: "set_device_info",
+        nodeId: "created:pump-1",
+        deviceId: "pump-001",
+        deviceName: "Pump 001",
+      },
+      {
+        kind: "create_pipe",
+        points: [
+          { x: 140, y: 120 },
+          { x: 220, y: 120 },
+        ],
+        endpointNodeIds: { from: "tank-1", to: "created:pump-1" },
+      },
+    ],
+    unresolved: params.unresolved
+      ? [{ code: "needs_operator", safeSummary: "Operator must confirm the area" }]
+      : [],
+  };
+  if (params.unsafe) responseOverrides.rawProviderResponse = "provider raw payload";
+  const runtime = createRuntime(buildRuntimeResponse(responseOverrides));
+  const review = useAgentReview({
+    store,
+    runtime,
+    agentTarget: { kind: "rect", rect: { x: 0, y: 0, width: 500, height: 500 } },
+    contextBudgetPolicy: { maxExtraContextItems: params.unresolved ? 0 : 20 },
+    extraContext: params.unresolved
+      ? [{ kind: "note", label: "Area note", description: "Context that can be skipped" }]
+      : [],
+  });
+
+  review.prompt.value = params.unsafe ? "SECRET_PROMPT" : "Create pump station";
+  await review.run();
+  return review;
+}
+
+describe("AgentDrawer", () => {
+  it("渲染 proposal timeline、domain diff、unresolved 和 warnings 分区", async () => {
+    const review = await createDrawerReadyReview({ unresolved: true });
+    const mounted = await mountAgentDrawer({ review });
+    const bodyText = document.body.textContent ?? "";
+
+    expect(document.body.querySelector('[role="dialog"]')?.getAttribute("aria-modal")).toBe("true");
+    expect(document.activeElement?.tagName).toBe("TEXTAREA");
+    expect(bodyText).toContain("Proposal generated");
+    expect(bodyText).toContain("Created nodes");
+    expect(bodyText).toContain("Created pipes");
+    expect(bodyText).toContain("Device info");
+    expect(bodyText).toContain("Operator must confirm the area");
+    expect(bodyText).toContain("Skipped context");
+
+    mounted.unmount();
+  });
+
+  it("空 target 禁用 run，readonly 禁用 apply", async () => {
+    const store = createTestEditorStore();
+    const review = useAgentReview({ store, runtime: createRuntime(buildRuntimeResponse()) });
+    review.prompt.value = "No target";
+    const noTarget = await mountAgentDrawer({ review });
+
+    expect(findButton("Run").disabled).toBe(true);
+    expect(document.body.textContent).toContain("Select a target");
+    noTarget.unmount();
+
+    const ready = await createDrawerReadyReview();
+    const readonly = await mountAgentDrawer({ review: ready, editable: false });
+
+    expect(findButton("Apply").disabled).toBe(true);
+    expect(document.body.textContent).toContain("Current mode cannot apply changes");
+    readonly.unmount();
+  });
+
+  it("覆盖关键状态文案并通过 Escape 关闭", async () => {
+    const review = await createDrawerReadyReview();
+    const statuses: Array<[AgentReviewController["status"]["value"], string]> = [
+      ["not_configured", "Runtime not configured"],
+      ["agent_runtime_incompatible", "Runtime incompatible"],
+      ["provider_error", "Provider error"],
+      ["apply_failed", "Apply failed"],
+      ["stale", "Canvas changed"],
+      ["applied", "Applied"],
+      ["rejected", "Rejected"],
+    ];
+
+    for (const [status, label] of statuses) {
+      review.status.value = status;
+      const mounted = await mountAgentDrawer({ review });
+      expect(document.body.textContent).toContain(label);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+      expect(mounted.onClose).toHaveBeenCalledTimes(1);
+      mounted.unmount();
+    }
+  });
+
+  it("reject/apply buttons call the review controller", async () => {
+    const review = await createDrawerReadyReview();
+    const reject = vi.spyOn(review, "reject");
+    const confirm = vi.spyOn(review, "confirm");
+    const mounted = await mountAgentDrawer({ review });
+
+    findButton("Reject").click();
+    expect(reject).toHaveBeenCalledTimes(1);
+    review.status.value = "proposal_ready";
+    findButton("Apply").click();
+    expect(confirm).toHaveBeenCalledTimes(1);
+
+    mounted.unmount();
+  });
+
+  it("drawer DOM 不展示 raw prompt/provider response/reasoning", async () => {
+    const review = await createDrawerReadyReview({ unsafe: true });
+    const mounted = await mountAgentDrawer({ review });
+    const bodyText = document.body.textContent ?? "";
+
+    expect(bodyText).not.toContain("SECRET_PROMPT");
+    expect(bodyText).not.toContain("RAW_PROVIDER_RESPONSE");
+    expect(bodyText).not.toContain("reasoning");
+    expect(bodyText).not.toContain("provider raw payload");
+
+    mounted.unmount();
   });
 });

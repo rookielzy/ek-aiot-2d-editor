@@ -698,3 +698,5 @@ export function useAgentReview(params: UseAgentReviewOptions): {
     reject,
   };
 }
+
+export type AgentReviewController = ReturnType<typeof useAgentReview>;
