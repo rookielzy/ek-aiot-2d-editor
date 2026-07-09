@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>理解 Agent Action Surface U1 核心合同</title>
+    <link rel="stylesheet" href="../assets/teaching.css" />
+    <script defer src="../assets/quiz.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Lesson 0001</p>
+        <h1>理解 Agent Action Surface U1 核心合同</h1>
+        <p class="lead">
+          这次提交做的不是“让 AI 真正改画布”，而是先把 AI 和编辑器之间的公共合同固定下来： AI
+          只能看安全上下文，只能返回受限意图，runtime 只能回传安全摘要。
+        </p>
+      </header>
+
+      <section>
+        <h2>先抓住问题</h2>
+        <p>
+          父计划要求 Agent v1 不能直接写 <code>EditorDocument</code>、Konva、Pinia、React state 或
+          runtime 数据。它必须先提出一个可审查的 proposal。U1 的职责就是给后续 U2/U5
+          准备稳定的地基：哪些动作可以表达、哪些上下文可以给模型、runtime 返回什么格式。
+        </p>
+        <div class="note">
+          可以把 U1
+          理解为“海关和表格”：它不搬货，但规定了什么货能进出、要填什么字段、哪些字段必须打码。
+        </div>
+      </section>
+
+      <section>
+        <h2>这次提交新增了什么</h2>
+        <p>
+          上一个提交 <code>0afa4ee</code> 新增了 <code>packages/editor-core/src/agent/</code>
+          模块，并通过 root export 暴露 provider-neutral 的 Agent public contract。
+        </p>
+        <div class="grid">
+          <article class="card">
+            <h3>1. Canvas Intent IR</h3>
+            <p>
+              <code>types.ts</code> 定义 <code>CanvasIntent</code>。它允许创建材料节点、移动节点、
+              创建/重连管道、设置文本/名称/设备信息，以及用 <code>unresolved_request</code>
+              说明无法安全处理的请求。
+            </p>
+          </article>
+          <article class="card">
+            <h3>2. Safe Context</h3>
+            <p>
+              <code>context.ts</code> 用 document、materials、target 生成
+              <code>AgentCanvasContext</code>。它只包含安全摘要，不包含 runtime dataset 请求细节、
+              binding values、provider payload 或 Konva 实例。
+            </p>
+          </article>
+          <article class="card">
+            <h3>3. Scope/Material 边界</h3>
+            <p>
+              <code>scope.ts</code> 判断 writable/readonly/risky pipe；
+              <code>materials.ts</code> 只按 material
+              <code>type</code> 做确定性匹配，不做自然语言猜测。
+            </p>
+          </article>
+          <article class="card">
+            <h3>4. Runtime Protocol</h3>
+            <p>
+              <code>protocol.ts</code> 和 <code>runtime.ts</code> 定义 request/response、版本号、
+              compatibility check 和 <code>AgentRuntimeClient</code>，让未来 runtime package
+              直接复用。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <h2>主流程</h2>
+        <div class="flow">
+          <span>用户 prompt</span>
+          <span>目标范围 target</span>
+          <span>构建安全上下文</span>
+          <span>runtime 返回意图</span>
+          <span>U2 编译 proposal</span>
+        </div>
+        <p>
+          U1 只覆盖中间三步的合同。真正把 intent 编译成 proposal、做 stale check、执行 draft
+          apply，是 U2 之后的任务。
+        </p>
+      </section>
+
+      <section>
+        <h2>安全边界是重点</h2>
+        <ul class="list-tight">
+          <li>
+            默认脱敏：node name、device ID、device name、material
+            name/category、客户/站点/资产标识会被 mask。
+          </li>
+          <li>
+            预算裁剪：节点、管道、材料、extra context 和总字符数都会被限制，超出时产生 warning 和
+            skipped summary。
+          </li>
+          <li>
+            禁止原始载荷：timeline、unresolved、runtime error 不能夹带 raw prompt、source
+            text、provider response、reasoning。
+          </li>
+          <li>
+            依赖边界：core 继续禁止 import Vue、Pinia、React、AI SDK、MCP SDK、provider SDK、runtime
+            package。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>测试在证明什么</h2>
+        <p>
+          新增的五个 agent 测试文件基本就是这次任务的验收清单： context 测范围和 runtime
+          数据排除，redaction 测默认不泄漏，budget 测稳定裁剪， intent validation
+          测非法动作拒绝，protocol 测版本和 raw field 防线。
+        </p>
+        <p>
+          另外两个已有测试被扩展：public API 测 root export 是否有 Agent 合同，dependency boundary
+          测 core 没有偷偷引入 UI/provider/runtime 依赖。
+        </p>
+      </section>
+
+      <section>
+        <h2>快速自测</h2>
+        <div class="quiz" aria-label="Agent U1 quiz">
+          <div class="quiz-question" data-answer="a">
+            <p><strong>1. U1 的中心产物是什么？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">安全合同</button>
+              <button type="button" data-choice="b">真实调用</button>
+              <button type="button" data-choice="c">界面抽屉</button>
+              <button type="button" data-choice="d">删除能力</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+          <div class="quiz-question" data-answer="a">
+            <p><strong>2. 默认 safe context 会怎么处理设备 ID？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">稳定遮罩</button>
+              <button type="button" data-choice="b">原样发送</button>
+              <button type="button" data-choice="c">写入日志</button>
+              <button type="button" data-choice="d">推给模型</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+          <div class="quiz-question" data-answer="a">
+            <p><strong>3. runtime response/timeline 不能带什么？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">原始提示</button>
+              <button type="button" data-choice="b">安全摘要</button>
+              <button type="button" data-choice="c">版本号码</button>
+              <button type="button" data-choice="d">事件状态</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>下一步怎么读代码</h2>
+        <p>
+          先读 <code>types.ts</code>，理解 Agent 能表达的动作；再读 <code>context.ts</code>，
+          看安全上下文如何由 scope、materials、redaction、budget 拼出来；最后读
+          <code>agent-protocol.test.ts</code>，理解未来 runtime package 必须遵守的 wire contract。
+        </p>
+        <p>
+          如果有地方不清楚，直接问 agent：比如“为什么 pipe 是 risky_readonly？”或“为什么 material
+          只按 type 匹配？”。这类问题都能回到 U1 的安全边界来解释。
+        </p>
+      </section>
+
+      <section class="source-list">
+        <p><strong>主资料：</strong></p>
+        <p>
+          <a href="../docs/plans/2026-07-09-001-feat-agent-action-surface-u1-detailed-plan.md"
+            >U1 详细计划</a
+          >
+          · <a href="../packages/editor-core/src/agent/types.ts">types.ts</a> ·
+          <a href="../packages/editor-core/src/agent/context.ts">context.ts</a> ·
+          <a href="../packages/editor-core/src/agent/protocol.ts">protocol.ts</a> ·
+          <a href="../reference/agent-action-surface-u1-reference.html">速查表</a>
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

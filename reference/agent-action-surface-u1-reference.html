@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent Action Surface U1 速查表</title>
+    <link rel="stylesheet" href="../assets/teaching.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Reference</p>
+        <h1>Agent Action Surface U1 速查表</h1>
+        <p class="lead">这页压缩记录 U1 的公共合同：谁能看什么、谁能改什么、runtime 怎么通信。</p>
+      </header>
+
+      <section>
+        <h2>一句话</h2>
+        <p>
+          U1 在 <code>@ek-aiot/2d-editor-core</code> 中建立 provider-neutral 的 Agent
+          合同层。它不调用模型，不生成 proposal，不执行画布修改；它只定义安全输入输出边界。
+        </p>
+      </section>
+
+      <section>
+        <h2>核心模块</h2>
+        <div class="grid">
+          <article class="card">
+            <h3><code>types.ts</code></h3>
+            <p>
+              定义 <code>CanvasIntent</code> union 与 <code>validateCanvasIntentCandidate</code>。
+            </p>
+          </article>
+          <article class="card">
+            <h3><code>scope.ts</code></h3>
+            <p>把 selection/rect target 分类成 writable、readonly、risky pipe。</p>
+          </article>
+          <article class="card">
+            <h3><code>context.ts</code></h3>
+            <p>
+              把 document、materials、target 组合成脱敏、裁剪后的 <code>AgentCanvasContext</code>。
+            </p>
+          </article>
+          <article class="card">
+            <h3><code>protocol.ts</code></h3>
+            <p>定义 runtime request/response、版本常量与 compatibility guard。</p>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <h2>允许的 CanvasIntent</h2>
+        <ul class="list-tight">
+          <li><code>create_material_node</code>：按 material type 创建节点。</li>
+          <li><code>move_node</code>：移动已有节点。</li>
+          <li><code>create_pipe</code>：新增管道路径。</li>
+          <li><code>reconnect_pipe</code>：重连或改写管道路径。</li>
+          <li><code>set_node_text</code>：设置文本节点内容。</li>
+          <li><code>set_node_name</code>：设置节点名称。</li>
+          <li><code>set_device_info</code>：设置设备 ID/名称。</li>
+          <li><code>unresolved_request</code>：安全地说明无法应用的请求。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>明确拒绝</h2>
+        <ul class="list-tight">
+          <li>删除类 intent：<code>delete_node</code>、<code>delete_pipe</code>。</li>
+          <li>runtime 数据类 intent：dataset、binding values、runtime values。</li>
+          <li>绕过动作面的 intent：raw JSON patch、Konva mutation、Pinia/React state mutation。</li>
+          <li>
+            包含 <code>rawPrompt</code>、<code>sourceText</code>、<code>rawProviderResponse</code>
+            的 unresolved/error/timeline payload。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>安全上下文顺序</h2>
+        <div class="flow">
+          <span>Document + Target</span>
+          <span>Scope 分类</span>
+          <span>字段脱敏</span>
+          <span>预算裁剪</span>
+          <span>Safe Context</span>
+        </div>
+        <p>
+          关键顺序是先脱敏，再裁剪。这样即便后续因为预算或 warning 暴露 skipped
+          summary，也只暴露安全摘要。
+        </p>
+      </section>
+
+      <section>
+        <h2>测试矩阵</h2>
+        <ul class="list-tight">
+          <li><code>agent-context.test.ts</code>：scope、materials、runtime dataset 排除。</li>
+          <li>
+            <code>agent-context-redaction.test.ts</code>：默认 mask，显式 include，nested extra
+            context 跳过。
+          </li>
+          <li><code>agent-context-budget.test.ts</code>：稳定裁剪、warning、skipped summary。</li>
+          <li><code>agent-intent-validation.test.ts</code>：合法 v1 intent 与非法 intent。</li>
+          <li>
+            <code>agent-protocol.test.ts</code>：版本兼容、timeline sanitizer、unsafe raw field
+            检测。
+          </li>
+        </ul>
+      </section>
+
+      <section class="source-list">
+        <p>
+          相关课程：<a href="../lessons/0001-agent-action-surface-u1-core-contracts.html"
+            >U1 核心合同课</a
+          >
+        </p>
+      </section>
+    </main>
+  </body>
+</html>
