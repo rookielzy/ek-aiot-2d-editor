@@ -1,5 +1,7 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { buildAgentCanvasContext, compileAgentProposal } from "@ek-aiot/2d-editor-core";
+import type { AgentProposal } from "@ek-aiot/2d-editor-core";
 
 import type {
   EditorDocument,
@@ -117,6 +119,25 @@ function buildRuntimeDataset(overrides: Partial<RuntimeHttpDataset> = {}): Runti
     },
     mapping: overrides.mapping ?? { mode: "object", objectPath: "values" },
   };
+}
+
+function compileStoreAgentProposal(params: {
+  store: ReturnType<ReturnType<typeof createEditorStore>>;
+  target: Parameters<typeof buildAgentCanvasContext>[0]["target"];
+  candidateIntents: readonly unknown[];
+}): AgentProposal {
+  const document = params.store.exportDocument();
+  const context = buildAgentCanvasContext({
+    document,
+    materials: params.store.materials,
+    target: params.target,
+  });
+  return compileAgentProposal({
+    document,
+    materials: params.store.materials,
+    context,
+    candidateIntents: params.candidateIntents,
+  });
 }
 
 const PANEL_ACTION_INVENTORY = {
@@ -373,6 +394,73 @@ describe("editor store headless panel parity (characterization)", () => {
     });
     expect(textId).toBe("node-2");
     expect(store.nodes.find((n) => n.id === "node-2")?.name).toBe("Hello\nWorld");
+  });
+
+  it("agent proposal apply：成功时只产生一次 checkpoint，清空 selection，undo 回到应用前文档", () => {
+    const store = createTestEditorStore();
+    store.nodes = [buildNode({ id: "node-1", type: "rect", name: "旧名称" })];
+    store.selectedNodeIds = ["node-1"];
+
+    const proposal = compileStoreAgentProposal({
+      store,
+      target: { kind: "selection", nodeIds: ["node-1"] },
+      candidateIntents: [{ kind: "set_node_name", nodeId: "node-1", name: "新名称" }],
+    });
+    expect(proposal.validationIssues).toEqual([]);
+
+    store.selectedNodeIds = ["live-selection-changed"];
+    const result = store.applyAgentProposal({ proposal });
+
+    expect(result.ok).toBe(true);
+    expect(store.nodes[0]!.name).toBe("新名称");
+    expect(store.selectedNodeIds).toEqual([]);
+    expect(store.history.past.length).toBe(1);
+
+    store.undo();
+    expect(store.nodes[0]!.name).toBe("旧名称");
+  });
+
+  it("agent proposal apply：stale 与 apply_failed 不写 document，也不产生 history", () => {
+    const store = createTestEditorStore();
+    store.materials = [buildMaterial({ type: "pump", name: "泵" })];
+    store.nodes = [buildNode({ id: "node-1", type: "rect", name: "原始名称" })];
+
+    const staleProposal = compileStoreAgentProposal({
+      store,
+      target: { kind: "selection", nodeIds: ["node-1"] },
+      candidateIntents: [{ kind: "set_node_name", nodeId: "node-1", name: "不应应用" }],
+    });
+    store.nodes[0]!.visual.x = 140;
+
+    const staleResult = store.applyAgentProposal({ proposal: staleProposal });
+
+    expect(staleResult).toMatchObject({ ok: false, reason: "stale" });
+    expect(store.nodes[0]!.name).toBe("原始名称");
+    expect(store.history.past.length).toBe(0);
+
+    const createProposal = compileStoreAgentProposal({
+      store,
+      target: { kind: "rect", rect: { x: 0, y: 0, width: 500, height: 500 } },
+      candidateIntents: [
+        {
+          kind: "create_material_node",
+          materialType: "pump",
+          position: { x: 120, y: 120 },
+        },
+      ],
+    });
+    const tamperedProposal: AgentProposal = {
+      ...createProposal,
+      steps: createProposal.steps.map((step) =>
+        step.kind === "create_material_node" ? { ...step, materialType: "missing" } : step,
+      ),
+    };
+
+    const failedResult = store.applyAgentProposal({ proposal: tamperedProposal });
+
+    expect(failedResult).toMatchObject({ ok: false, reason: "apply_failed" });
+    expect(store.nodes.map((node) => node.id)).toEqual(["node-1"]);
+    expect(store.history.past.length).toBe(0);
   });
 
   it("node/device/bindings/runtime style：normalize + checkpoint/no-op semantics", () => {
