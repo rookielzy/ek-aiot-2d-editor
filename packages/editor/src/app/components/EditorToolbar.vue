@@ -21,10 +21,13 @@ const props = defineProps<{
   zoomBy: (multiplier: number) => void;
   resetView: () => void;
   fitToWorld: () => void;
+  agentEnabled?: boolean;
+  agentOpen?: boolean;
 }>();
 
 const emit = defineEmits<{
   openDataSources: [];
+  openAgent: [button: HTMLButtonElement];
 }>();
 
 const store = useEditorScopedStore();
@@ -143,16 +146,22 @@ function onZoomIn(): void {
 function onZoomOut(): void {
   props.zoomBy(1 / ZOOM_STEP_MULTIPLIER);
 }
+
+function onOpenAgent(event: MouseEvent): void {
+  if (!props.agentEnabled) return;
+  const button = event.currentTarget;
+  if (button instanceof HTMLButtonElement) emit("openAgent", button);
+}
 </script>
 
 <template>
   <header
-    class="flex h-12 items-center justify-between border-b border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3"
+    class="flex h-12 items-center gap-3 border-b border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3"
   >
-    <div class="text-sm font-semibold text-[var(--ek-text-primary)]">
+    <div class="shrink-0 text-sm font-semibold text-[var(--ek-text-primary)]">
       {{ shellMessages.brand }}
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex min-w-0 flex-1 items-center justify-end gap-2 overflow-x-auto [&>*]:shrink-0">
       <div class="text-xs text-[var(--ek-text-muted)]">
         {{ shellMessages.nodesCount }}: {{ nodesCount }}
       </div>
@@ -259,6 +268,15 @@ function onZoomOut(): void {
           @click="emit('openDataSources')"
         >
           {{ toolbarMessages.dataSources }}
+        </button>
+        <button
+          v-if="agentEnabled"
+          type="button"
+          :class="agentOpen ? toolbarToolButtonActiveClass : ui.buttonSecondaryToolbar"
+          :title="toolbarMessages.agent"
+          @click="onOpenAgent"
+        >
+          {{ toolbarMessages.agent }}
         </button>
       </template>
       <button

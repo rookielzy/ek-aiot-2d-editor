@@ -1,4 +1,4 @@
-import { createApp, defineComponent, h, nextTick } from "vue";
+import { createApp, defineComponent, h, nextTick, ref } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -10,6 +10,14 @@ import {
   type AgentTimelineEvent,
 } from "@ek-aiot/2d-editor-core";
 
+vi.mock("../canvas/CanvasHost.vue", () => ({
+  default: {
+    name: "CanvasHost",
+    template: '<div data-testid="canvas-host"></div>',
+  },
+}));
+
+import EditorShell from "../app/EditorShell.vue";
 import AgentDrawer from "../app/components/AgentDrawer.vue";
 import { provideEditorUiRuntime } from "../app/editorUiRuntimeContext";
 import { resolveEditorUiThemeTokens, toEditorCssVars } from "../app/resolveEditorUiTheme";
@@ -17,6 +25,7 @@ import { useAgentReview } from "../app/composables/useAgentReview";
 import type { AgentReviewController } from "../app/composables/useAgentReview";
 import { resolveEditorMessages } from "../i18n/messages";
 import { createEditorStore } from "../stores/editor.store";
+import { EditorMode } from "../types/interaction";
 import type { EditorDocument, MaterialItem, NodeInstance } from "../types/schema";
 import { CanvasSizeMode, EditorSchemaVersion, MaterialCategory } from "../types/schema";
 import { EditorLocale, EditorThemeMode } from "../types/ui";
@@ -420,6 +429,18 @@ function findButton(label: string): HTMLButtonElement {
   return button as HTMLButtonElement;
 }
 
+function queryButton(label: string): HTMLButtonElement | null {
+  const buttons = [...document.body.querySelectorAll("button")];
+  return (buttons.find((item) => item.textContent?.trim() === label) as HTMLButtonElement) ?? null;
+}
+
+async function flushAgentUi(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await nextTick();
+  await nextTick();
+}
+
 async function mountAgentDrawer(params: {
   review: AgentReviewController;
   editable?: boolean;
@@ -601,6 +622,150 @@ describe("AgentDrawer", () => {
     expect(bodyText).not.toContain("reasoning");
     expect(bodyText).not.toContain("provider raw payload");
 
+    mounted.unmount();
+  });
+});
+
+async function mountEditorShell(params: {
+  storeId: string;
+  runtime?: AgentRuntimeClient | null;
+  mode?: typeof EditorMode[keyof typeof EditorMode];
+  agentTarget?: Parameters<typeof useAgentReview>[0]["agentTarget"];
+  materials?: MaterialItem[];
+}): Promise<{ unmount: () => void }> {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const app = createApp(EditorShell, {
+    storeId: params.storeId,
+    locale: EditorLocale.EN_US,
+    mode: params.mode ?? EditorMode.EDIT,
+    agentRuntime: params.runtime ?? null,
+    agentTarget: params.agentTarget ?? null,
+    materials: params.materials ?? [],
+  });
+  app.use(pinia);
+  app.mount(container);
+  await nextTick();
+  await nextTick();
+  return { unmount: () => app.unmount() };
+}
+
+describe("EditorShell Agent wiring", () => {
+  it("未提供 runtime 或非 edit mode 时不渲染 Agent toolbar 入口", async () => {
+    const withoutRuntime = await mountEditorShell({ storeId: "shell-no-runtime" });
+    expect(queryButton("Agent")).toBeNull();
+    withoutRuntime.unmount();
+
+    const displayRuntime = createRuntime(buildRuntimeResponse());
+    const displayMode = await mountEditorShell({
+      storeId: "shell-display-runtime",
+      runtime: displayRuntime,
+      mode: EditorMode.DISPLAY,
+    });
+    expect(queryButton("Agent")).toBeNull();
+    displayMode.unmount();
+  });
+
+  it("edit mode + runtime 时点击 Agent 打开 drawer，关闭后焦点回到 toolbar button", async () => {
+    const mounted = await mountEditorShell({
+      storeId: "shell-open-agent",
+      runtime: createRuntime(buildRuntimeResponse()),
+    });
+
+    const agentButton = findButton("Agent");
+    agentButton.click();
+    await nextTick();
+    await nextTick();
+
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.activeElement?.tagName).toBe("TEXTAREA");
+
+    findButton("Close").click();
+    await nextTick();
+    await nextTick();
+
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(agentButton);
+    mounted.unmount();
+  });
+
+  it("runtime prop 变为 null 后关闭 drawer 并 reset review", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const runtimeRef = ref<AgentRuntimeClient | null>(createRuntime(buildRuntimeResponse()));
+    const app = createApp(
+      defineComponent({
+        setup() {
+          return () =>
+            h(EditorShell, {
+              storeId: "shell-runtime-null",
+              locale: EditorLocale.EN_US,
+              agentRuntime: runtimeRef.value,
+            });
+        },
+      }),
+    );
+    app.use(pinia);
+    app.mount(container);
+    await nextTick();
+
+    findButton("Agent").click();
+    await nextTick();
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+
+    runtimeRef.value = null;
+    await nextTick();
+    await nextTick();
+
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    app.unmount();
+  });
+
+  it("stub runtime proposal confirm 后通过 store 写入一次 history checkpoint", async () => {
+    const storeId = "shell-agent-apply";
+    const runtime = createRuntime(
+      buildRuntimeResponse({
+        candidateIntents: [
+          {
+            kind: "create_material_node",
+            materialType: "pump",
+            position: { x: 120, y: 120 },
+          },
+        ],
+      }),
+    );
+    const mounted = await mountEditorShell({
+      storeId,
+      runtime,
+      agentTarget: { kind: "rect", rect: { x: 0, y: 0, width: 500, height: 500 } },
+      materials: [buildMaterial("pump", "Pump")],
+    });
+    const store = createEditorStore(storeId)();
+
+    findButton("Agent").click();
+    await nextTick();
+    const textarea = document.body.querySelector("textarea");
+    expect(textarea).not.toBeNull();
+    if (!textarea) return;
+    textarea.value = "Create a pump";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    await nextTick();
+    const runButton = findButton("Run");
+    expect(runButton.disabled).toBe(false);
+    runButton.click();
+    await flushAgentUi();
+
+    const applyButton = findButton("Apply");
+    expect(applyButton.disabled).toBe(false);
+    applyButton.click();
+    await nextTick();
+
+    expect(store.nodes).toHaveLength(1);
+    expect(store.history.past.length).toBe(1);
     mounted.unmount();
   });
 });

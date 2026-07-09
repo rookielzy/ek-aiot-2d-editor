@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 
 import { resolveEditorMessages } from "../i18n/messages";
 import { createBuiltinMaterials } from "../materials";
@@ -29,9 +29,11 @@ import {
 import type { MaterialItem } from "../types/schema";
 
 import EditorToolbar from "./components/EditorToolbar.vue";
+import AgentDrawer from "./components/AgentDrawer.vue";
 import DataSourcesDrawer from "./components/datasets/DataSourcesDrawer.vue";
 import MaterialPanel from "./components/MaterialPanel.vue";
 import RightSidebar from "./components/RightSidebar.vue";
+import { useAgentReview } from "./composables/useAgentReview";
 import { useGlobalHotkeys } from "./composables/useGlobalHotkeys";
 import { useRuntimeDatasetPolling } from "./composables/useRuntimeDatasetPolling";
 import { useResolvedEditorTheme } from "./composables/useResolvedEditorTheme";
@@ -99,6 +101,8 @@ const emit = defineEmits<{
 
 const stageHandle = ref<StageHandle | null>(null);
 const dataSourcesOpen = ref(false);
+const agentOpen = ref(false);
+const agentButtonRef = ref<HTMLButtonElement | null>(null);
 const runtimeDatasetSessionVariables = reactive<Record<string, string>>({});
 const store = createEditorStore(props.storeId)();
 
@@ -109,6 +113,7 @@ const resolvedLayout = computed<EditorLayoutValue>(() => {
   return props.mode === EditorMode.DISPLAY ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL;
 });
 const editable = computed(() => props.mode === EditorMode.EDIT);
+const agentEnabled = computed(() => editable.value && props.agentRuntime !== null);
 const resolvedTheme = useResolvedEditorTheme(() => props.theme);
 const resolvedMessages = computed(() => resolveEditorMessages(props.locale, props.messages));
 const resolvedThemeTokens = computed(() => resolveEditorUiThemeTokens(resolvedTheme.value));
@@ -143,6 +148,18 @@ const resolvedBindingValues = computed<BindingValues>(() => ({
   ...props.bindingValues,
   ...runtimeDatasetPolling.values.value,
 }));
+const agentReview = useAgentReview({
+  store,
+  runtime: computed(() => props.agentRuntime),
+  locale: computed(() => props.locale),
+  editable,
+  agentTarget: computed(() => props.agentTarget),
+  contextRedactionPolicy: computed(() => props.agentContextRedactionPolicy),
+  contextBudgetPolicy: computed(() => props.agentContextBudgetPolicy),
+  safeSummaryBudgetPolicy: computed(() => props.agentSafeSummaryBudgetPolicy),
+  deviceInfoPolicy: computed(() => props.agentDeviceInfoPolicy),
+  extraContext: computed(() => props.agentExtraContext),
+});
 
 provideEditorUiRuntime({
   get themeMode() {
@@ -171,6 +188,15 @@ watch(
     store.setMaterials(nextMaterials);
   },
   { immediate: true },
+);
+
+watch(
+  () => props.agentRuntime,
+  (runtime) => {
+    if (runtime) return;
+    agentOpen.value = false;
+    agentReview.reset();
+  },
 );
 
 function onCanvasReady(handle: StageHandle): void {
@@ -204,6 +230,18 @@ function closeDataSources(): void {
   dataSourcesOpen.value = false;
 }
 
+function openAgent(button: HTMLButtonElement): void {
+  if (!agentEnabled.value) return;
+  agentButtonRef.value = button;
+  agentOpen.value = true;
+}
+
+async function closeAgent(): Promise<void> {
+  agentOpen.value = false;
+  await nextTick();
+  if (agentButtonRef.value?.isConnected) agentButtonRef.value.focus();
+}
+
 function setRuntimeDatasetSessionVariable(name: string, value: string): void {
   runtimeDatasetSessionVariables[name] = value;
 }
@@ -228,7 +266,10 @@ useGlobalHotkeys({
         :zoom-by="zoomBy"
         :reset-view="resetView"
         :fit-to-world="fitToWorld"
+        :agent-enabled="agentEnabled"
+        :agent-open="agentOpen"
         @open-data-sources="openDataSources"
+        @open-agent="openAgent"
       />
 
       <div class="flex min-h-0 flex-1 overflow-hidden">
@@ -252,6 +293,12 @@ useGlobalHotkeys({
         :variables="runtimeDatasetVariables"
         :on-set-variable="setRuntimeDatasetSessionVariable"
         @close="closeDataSources"
+      />
+      <AgentDrawer
+        :open="agentOpen && props.agentRuntime !== null"
+        :editable="editable"
+        :review="agentReview"
+        @close="closeAgent"
       />
     </div>
   </div>
