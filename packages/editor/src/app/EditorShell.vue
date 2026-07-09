@@ -38,6 +38,12 @@ import { useResolvedEditorTheme } from "./composables/useResolvedEditorTheme";
 import { provideEditorUiRuntime } from "./editorUiRuntimeContext";
 import { resolveEditorUiThemeTokens, toEditorCssVars } from "./resolveEditorUiTheme";
 import type {
+  AgentCanvasTarget,
+  AgentContextBudgetPolicy,
+  AgentContextRedactionPolicy,
+  AgentDeviceInfoValidationPolicy,
+  AgentRuntimeClient,
+  AgentSafeSummaryBudgetPolicy,
   RuntimeDatasetKeyConflict,
   RuntimeDatasetVariableValues,
   RuntimeHttpDatasetConnectorError,
@@ -56,6 +62,13 @@ const props = withDefaults(
     messages?: DeepPartial<EditorMessages>;
     materials?: MaterialItem[];
     materialMergeStrategy?: MaterialMergeStrategyValue;
+    agentRuntime?: AgentRuntimeClient | null;
+    agentTarget?: AgentCanvasTarget | null;
+    agentContextRedactionPolicy?: AgentContextRedactionPolicy;
+    agentContextBudgetPolicy?: Partial<AgentContextBudgetPolicy>;
+    agentSafeSummaryBudgetPolicy?: Partial<AgentSafeSummaryBudgetPolicy>;
+    agentDeviceInfoPolicy?: Partial<AgentDeviceInfoValidationPolicy>;
+    agentExtraContext?: readonly unknown[];
   }>(),
   {
     mode: EditorMode.EDIT,
@@ -69,6 +82,13 @@ const props = withDefaults(
     messages: () => ({}),
     materials: () => [],
     materialMergeStrategy: MaterialMergeStrategy.APPEND,
+    agentRuntime: null,
+    agentTarget: null,
+    agentContextRedactionPolicy: undefined,
+    agentContextBudgetPolicy: undefined,
+    agentSafeSummaryBudgetPolicy: undefined,
+    agentDeviceInfoPolicy: undefined,
+    agentExtraContext: () => [],
   },
 );
 

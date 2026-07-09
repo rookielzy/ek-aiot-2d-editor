@@ -1,6 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
 import * as editor from "../index";
+import type {
+  AgentCanvasTarget as CoreAgentCanvasTarget,
+  AgentContextBudgetPolicy as CoreAgentContextBudgetPolicy,
+  AgentContextRedactionPolicy as CoreAgentContextRedactionPolicy,
+  AgentDeviceInfoValidationPolicy as CoreAgentDeviceInfoValidationPolicy,
+  AgentRuntimeClient as CoreAgentRuntimeClient,
+  AgentSafeSummaryBudgetPolicy as CoreAgentSafeSummaryBudgetPolicy,
+} from "@ek-aiot/2d-editor-core";
+import type {
+  AgentCanvasTarget,
+  AgentContextBudgetPolicy,
+  AgentContextRedactionPolicy,
+  AgentDeviceInfoValidationPolicy,
+  AgentRuntimeClient,
+  AgentSafeSummaryBudgetPolicy,
+} from "../index";
 
 describe("editor public api compatibility", () => {
   it("保留既有壳层与 runtime/types 导出", () => {
@@ -44,5 +60,22 @@ describe("editor public api compatibility", () => {
     expect(indexText).not.toContain(removedPrefix);
     expect(indexText).not.toContain("./types/agent");
     expect(Object.prototype.hasOwnProperty.call(editor, `${removedPrefix}Runtime`)).toBe(false);
+  });
+
+  it("公开 provider-neutral Agent core 类型，不公开 runtime/provider adapter", async () => {
+    const indexText = await import("../index.ts?raw").then((module) => module.default as string);
+
+    expectTypeOf<AgentRuntimeClient>().toEqualTypeOf<CoreAgentRuntimeClient>();
+    expectTypeOf<AgentCanvasTarget>().toEqualTypeOf<CoreAgentCanvasTarget>();
+    expectTypeOf<AgentContextRedactionPolicy>().toEqualTypeOf<CoreAgentContextRedactionPolicy>();
+    expectTypeOf<AgentContextBudgetPolicy>().toEqualTypeOf<CoreAgentContextBudgetPolicy>();
+    expectTypeOf<AgentSafeSummaryBudgetPolicy>().toEqualTypeOf<CoreAgentSafeSummaryBudgetPolicy>();
+    expectTypeOf<AgentDeviceInfoValidationPolicy>().toEqualTypeOf<CoreAgentDeviceInfoValidationPolicy>();
+
+    expect(indexText).toContain("AgentRuntimeClient");
+    expect(indexText).toContain("AgentCanvasTarget");
+    expect(indexText).not.toContain("@ek-aiot/2d-editor-agent-runtime");
+    expect(indexText).not.toContain("DeepSeek");
+    expect(indexText).not.toContain("OpenAI");
   });
 });

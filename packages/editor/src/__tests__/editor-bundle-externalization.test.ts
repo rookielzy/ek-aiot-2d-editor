@@ -5,6 +5,7 @@ import viteConfigText from "../../vite.config.ts?raw";
 
 describe("editor bundle externalization", () => {
   const removedAgentPackage = "@ek-aiot/2d-editor-" + "agent";
+  const agentRuntimePackage = "@ek-aiot/2d-editor-" + "agent-runtime";
 
   it("声明 core 运行时依赖并在打包层 external", () => {
     const packageJson = JSON.parse(packageJsonText) as {
@@ -37,11 +38,13 @@ describe("editor bundle externalization", () => {
       "openai",
       "@anthropic-ai/sdk",
       removedAgentPackage,
+      agentRuntimePackage,
     ];
 
     for (const name of forbidden) {
       expect(packageJson.dependencies?.[name]).toBeUndefined();
       expect(packageJson.peerDependencies?.[name]).toBeUndefined();
+      expect(packageJson.devDependencies?.[name]).toBeUndefined();
     }
   });
 });
