@@ -91,6 +91,11 @@ const timelineStatuses = new Set<AgentTimelineStatus>([
 ]);
 
 const unresolvedTargetKinds = new Set(["node", "pipe", "material", "context", "prompt"]);
+const applyableReviewStatuses = new Set<AgentReviewStatus>([
+  "proposal_ready",
+  "partial_proposal",
+  "apply_failed",
+]);
 
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -165,7 +170,10 @@ function normalizeToolSummary(value: unknown): AgentTimelineToolSummary | null |
   return tool;
 }
 
-function normalizeTimelineEvent(value: unknown, index: number): AgentTimelineEvent | AgentValidationIssue {
+function normalizeTimelineEvent(
+  value: unknown,
+  index: number,
+): AgentTimelineEvent | AgentValidationIssue {
   if (!isRecord(value)) return malformedIssue(`timeline[${index}]`, "object");
   if (typeof value.id !== "string") return malformedIssue(`timeline[${index}].id`, "string");
   if (typeof value.phase !== "string" || !timelinePhases.has(value.phase as AgentTimelinePhase)) {
@@ -193,7 +201,10 @@ function normalizeTimelineEvent(value: unknown, index: number): AgentTimelineEve
   };
 }
 
-function normalizeRuntimeError(value: unknown, index: number): AgentRuntimeError | AgentValidationIssue {
+function normalizeRuntimeError(
+  value: unknown,
+  index: number,
+): AgentRuntimeError | AgentValidationIssue {
   if (!isRecord(value)) return malformedIssue(`errors[${index}]`, "object");
   if (typeof value.code !== "string") return malformedIssue(`errors[${index}].code`, "string");
   if (typeof value.safeSummary !== "string") {
@@ -209,7 +220,10 @@ function normalizeRuntimeError(value: unknown, index: number): AgentRuntimeError
   };
 }
 
-function normalizeUnresolved(value: unknown, index: number): AgentUnresolvedItem | AgentValidationIssue {
+function normalizeUnresolved(
+  value: unknown,
+  index: number,
+): AgentUnresolvedItem | AgentValidationIssue {
   if (!isRecord(value)) return malformedIssue(`unresolved[${index}]`, "object");
   if (typeof value.code !== "string") return malformedIssue(`unresolved[${index}].code`, "string");
   if (typeof value.safeSummary !== "string") {
@@ -256,7 +270,8 @@ function normalizeAgentRuntimeResponse(value: unknown): NormalizedRuntimeRespons
   if (!Array.isArray(value.unresolved)) {
     return { ok: false, issues: [malformedIssue("unresolved", "array")] };
   }
-  if (!Array.isArray(value.errors)) return { ok: false, issues: [malformedIssue("errors", "array")] };
+  if (!Array.isArray(value.errors))
+    return { ok: false, issues: [malformedIssue("errors", "array")] };
 
   const issues: AgentValidationIssue[] = [];
   const timeline: AgentTimelineEvent[] = [];
@@ -287,7 +302,8 @@ function normalizeAgentRuntimeResponse(value: unknown): NormalizedRuntimeRespons
     response: {
       agentRuntimeProtocolVersion:
         value.agentRuntimeProtocolVersion as AgentRuntimeProposeResponse["agentRuntimeProtocolVersion"],
-      canvasIntentIrVersion: value.canvasIntentIrVersion as AgentRuntimeProposeResponse["canvasIntentIrVersion"],
+      canvasIntentIrVersion:
+        value.canvasIntentIrVersion as AgentRuntimeProposeResponse["canvasIntentIrVersion"],
       timeline,
       candidateIntents: value.candidateIntents as AgentRuntimeProposeResponse["candidateIntents"],
       unresolved,
@@ -297,7 +313,18 @@ function normalizeAgentRuntimeResponse(value: unknown): NormalizedRuntimeRespons
 }
 
 function stripControlCharacters(value: string): string {
-  return value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ");
+  let out = "";
+  for (const char of value) {
+    const code = char.charCodeAt(0);
+    const control =
+      (code >= 0 && code <= 8) ||
+      code === 11 ||
+      code === 12 ||
+      (code >= 14 && code <= 31) ||
+      code === 127;
+    out += control ? " " : char;
+  }
+  return out;
 }
 
 function containsUnsafeVisibleText(value: string, rawPrompt: string): boolean {
@@ -441,6 +468,39 @@ function createProviderError(summary: string): AgentRuntimeError {
   };
 }
 
+function normalizeThrownRuntimeFailure(
+  error: unknown,
+  rawPrompt: string,
+): {
+  status: Extract<AgentReviewStatus, "not_configured" | "provider_error">;
+  errors: AgentRuntimeError[];
+  issues: AgentValidationIssue[];
+} {
+  if (isRecord(error) && error.code === "agent_not_configured") {
+    const fallback = "Agent runtime is not configured.";
+    const safeSummary = sanitizeVisibleAgentText({
+      value: typeof error.safeSummary === "string" ? error.safeSummary : fallback,
+      fallback,
+      path: "runtime.throw.safeSummary",
+      rawPrompt,
+      maxChars: 240,
+    });
+    return {
+      status: "not_configured",
+      errors: [{ code: "agent_not_configured", safeSummary: safeSummary.text }],
+      issues: safeSummary.issues,
+    };
+  }
+
+  return {
+    status: "provider_error",
+    errors: [
+      createProviderError("Agent runtime request failed. Check runtime configuration and retry."),
+    ],
+    issues: [],
+  };
+}
+
 export function useAgentReview(params: UseAgentReviewOptions): {
   prompt: Ref<string>;
   status: Ref<AgentReviewStatus>;
@@ -455,6 +515,7 @@ export function useAgentReview(params: UseAgentReviewOptions): {
   applySummary: Ref<AgentProposalApplySummary | null>;
   canRun: ComputedRef<boolean>;
   canApply: ComputedRef<boolean>;
+  setPrompt: (value: string) => void;
   reset: () => void;
   run: () => Promise<void>;
   confirm: () => ApplyAgentProposalResult | null;
@@ -495,10 +556,7 @@ export function useAgentReview(params: UseAgentReviewOptions): {
   const canApply = computed(
     () =>
       editable.value &&
-      status.value !== "running" &&
-      status.value !== "stale" &&
-      status.value !== "applied" &&
-      status.value !== "rejected" &&
+      applyableReviewStatuses.has(status.value) &&
       proposal.value !== null &&
       proposal.value.steps.length > 0,
   );
@@ -518,6 +576,10 @@ export function useAgentReview(params: UseAgentReviewOptions): {
     runId += 1;
     status.value = "idle";
     resetReviewState();
+  }
+
+  function setPrompt(value: string): void {
+    prompt.value = value;
   }
 
   async function run(): Promise<void> {
@@ -576,9 +638,7 @@ export function useAgentReview(params: UseAgentReviewOptions): {
       if (!normalized.ok) {
         status.value = "provider_error";
         validationIssues.value = normalized.issues;
-        runtimeErrors.value = [
-          createProviderError("Agent runtime returned a malformed response."),
-        ];
+        runtimeErrors.value = [createProviderError("Agent runtime returned a malformed response.")];
         return;
       }
 
@@ -635,23 +695,25 @@ export function useAgentReview(params: UseAgentReviewOptions): {
         unresolved.value.length > 0 ||
         warnings.value.length > 0 ||
         validationIssues.value.length > 0;
-      const notConfigured = runtimeErrors.value.some((error) => error.code === "agent_not_configured");
+      const notConfigured = runtimeErrors.value.some(
+        (error) => error.code === "agent_not_configured",
+      );
 
-      if (notConfigured && !hasReviewableContent) {
+      if (notConfigured) {
         status.value = "not_configured";
       } else if (hasRuntimeErrors && hasReviewableContent) {
         status.value = "partial_proposal";
       } else if (hasRuntimeErrors) {
-        status.value = notConfigured ? "not_configured" : "provider_error";
+        status.value = "provider_error";
       } else {
         status.value = "proposal_ready";
       }
-    } catch {
+    } catch (error) {
       if (runId !== nextRunId) return;
-      status.value = "provider_error";
-      runtimeErrors.value = [
-        createProviderError("Agent runtime request failed. Check runtime configuration and retry."),
-      ];
+      const failure = normalizeThrownRuntimeFailure(error, trimmedPrompt);
+      status.value = failure.status;
+      runtimeErrors.value = failure.errors;
+      validationIssues.value = failure.issues;
     }
   }
 
@@ -692,6 +754,7 @@ export function useAgentReview(params: UseAgentReviewOptions): {
     applySummary,
     canRun,
     canApply,
+    setPrompt,
     reset,
     run,
     confirm,

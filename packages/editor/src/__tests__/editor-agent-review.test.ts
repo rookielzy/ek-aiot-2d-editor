@@ -342,6 +342,59 @@ describe("useAgentReview", () => {
     expect(review.runtimeErrors.value[0]?.safeSummary).toBe("Provider key is missing");
   });
 
+  it("agent_not_configured 优先级高于 context warning", async () => {
+    const store = createTestEditorStore();
+    store.nodes = [buildNode("node-1")];
+    store.selectedNodeIds = ["node-1"];
+    const runtime = createRuntime(
+      buildRuntimeResponse({
+        candidateIntents: [{ kind: "set_node_name", nodeId: "node-1", name: "新名称" }],
+        errors: [{ code: "agent_not_configured", safeSummary: "Provider key is missing" }],
+      }),
+    );
+    const review = useAgentReview({
+      store,
+      runtime,
+      extraContext: [{ kind: "unsupported", nested: { value: "skip" } }],
+    });
+
+    review.prompt.value = "运行";
+    await review.run();
+
+    expect(review.status.value).toBe("not_configured");
+    expect(review.proposal.value?.steps).toHaveLength(1);
+    expect(review.canApply.value).toBe(false);
+    expect(review.warnings.value.some((issue) => issue.code === "unsupported_extra_context")).toBe(
+      true,
+    );
+  });
+
+  it("runtime typed throw 的 agent_not_configured 映射为 not_configured 且仍脱敏", async () => {
+    const store = createTestEditorStore();
+    store.nodes = [buildNode("node-1")];
+    store.selectedNodeIds = ["node-1"];
+    const runtime: AgentRuntimeClient = {
+      propose: vi.fn(async () => {
+        throw {
+          code: "agent_not_configured",
+          safeSummary: "SECRET_PROMPT api_key=secret",
+        };
+      }),
+    };
+    const review = useAgentReview({ store, runtime });
+
+    review.prompt.value = "SECRET_PROMPT";
+    await review.run();
+
+    expect(review.status.value).toBe("not_configured");
+    expect(review.runtimeErrors.value[0]?.code).toBe("agent_not_configured");
+    expect(review.runtimeErrors.value[0]?.safeSummary).not.toContain("SECRET_PROMPT");
+    expect(review.runtimeErrors.value[0]?.safeSummary).not.toContain("api_key");
+    expect(review.validationIssues.value.some((issue) => issue.code === "unsafe_raw_field")).toBe(
+      true,
+    );
+  });
+
   it("runtime throw 和 unsafe visible text 不泄漏 raw prompt/provider/reasoning", async () => {
     const store = createTestEditorStore();
     store.nodes = [buildNode("node-1")];
@@ -376,8 +429,9 @@ describe("useAgentReview", () => {
     expect(unsafeReview.timeline.value[0]?.safeSummary).not.toContain("SECRET_PROMPT");
     expect(unsafeReview.timeline.value[0]?.safeSummary).not.toContain("RAW_PROVIDER_RESPONSE");
     expect(unsafeReview.timeline.value[0]?.safeSummary).not.toContain("reasoning");
-    expect(unsafeReview.validationIssues.value.some((issue) => issue.code === "unsafe_raw_field"))
-      .toBe(true);
+    expect(
+      unsafeReview.validationIssues.value.some((issue) => issue.code === "unsafe_raw_field"),
+    ).toBe(true);
   });
 
   it("confirm apply_failed 保持 document/history 不变", async () => {
@@ -483,10 +537,12 @@ async function mountAgentDrawer(params: {
   };
 }
 
-async function createDrawerReadyReview(params: {
-  unresolved?: boolean;
-  unsafe?: boolean;
-} = {}): Promise<AgentReviewController> {
+async function createDrawerReadyReview(
+  params: {
+    unresolved?: boolean;
+    unsafe?: boolean;
+  } = {},
+): Promise<AgentReviewController> {
   const store = createTestEditorStore();
   store.materials = [buildMaterial("pump", "Pump")];
   store.applyDocument(buildDocument([buildNode("tank-1", "Tank")]));
@@ -629,7 +685,7 @@ describe("AgentDrawer", () => {
 async function mountEditorShell(params: {
   storeId: string;
   runtime?: AgentRuntimeClient | null;
-  mode?: typeof EditorMode[keyof typeof EditorMode];
+  mode?: (typeof EditorMode)[keyof typeof EditorMode];
   agentTarget?: Parameters<typeof useAgentReview>[0]["agentTarget"];
   materials?: MaterialItem[];
 }): Promise<{ unmount: () => void }> {

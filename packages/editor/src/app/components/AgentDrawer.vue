@@ -127,7 +127,7 @@ const runDisabled = computed(() => !props.editable || !props.review.canRun.value
 const applyDisabled = computed(() => !props.editable || !props.review.canApply.value);
 
 function onPromptInput(event: Event): void {
-  props.review.prompt.value = (event.target as HTMLTextAreaElement).value;
+  props.review.setPrompt((event.target as HTMLTextAreaElement).value);
 }
 
 function onClose(): void {
@@ -236,7 +236,7 @@ watch(
                 </div>
                 <details v-if="event.tool" class="mt-2 text-[11px] text-[var(--ek-text-muted)]">
                   <summary class="cursor-pointer font-medium">
-                    {{ messages.toolSummary }} · {{ event.tool.toolName }}
+                    {{ messages.toolSummary }} - {{ event.tool.toolName }}
                   </summary>
                   <div v-if="event.tool.inputSummary" class="mt-1">
                     {{ event.tool.inputSummary }}
@@ -270,7 +270,9 @@ watch(
                     v-if="item.before !== undefined || item.after !== undefined"
                     class="mt-1 truncate text-[11px] text-[var(--ek-text-muted)]"
                   >
-                    <span v-if="item.before !== undefined">{{ messages.before }}: {{ item.before }}</span>
+                    <span v-if="item.before !== undefined"
+                      >{{ messages.before }}: {{ item.before }}</span
+                    >
                     <span v-if="item.after !== undefined" class="ml-2">
                       {{ messages.after }}: {{ item.after }}
                     </span>
