@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent Action Surface U2 速查表</title>
+    <link rel="stylesheet" href="../assets/teaching.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Reference</p>
+        <h1>Agent Action Surface U2 速查表</h1>
+        <p class="lead">
+          这页压缩记录 U2 的实现：proposal compiler、domain diff、stale check 和 draft executor。
+        </p>
+      </header>
+
+      <section>
+        <h2>一句话</h2>
+        <p>
+          U2 在 <code>@ek-aiot/2d-editor-core</code> 中把 provider 候选意图编译为
+          <code>AgentProposal</code>，并保证用户确认前不改 document，确认 apply 时也只产出单个
+          <code>nextDocument</code>。
+        </p>
+      </section>
+
+      <section>
+        <h2>核心公共 API</h2>
+        <ul class="list-tight">
+          <li><code>compileAgentProposal(options)</code>：unknown intents 到 proposal。</li>
+          <li><code>buildAgentDomainDiff(params)</code>：steps/issues 到审核 UI 分组 diff。</li>
+          <li><code>createAgentProposalTargetSnapshot(params)</code>：生成 stale 基线输入。</li>
+          <li><code>createAgentTargetFingerprint(snapshot)</code>：稳定序列化并 hash。</li>
+          <li><code>checkAgentProposalStale(params)</code>：比较 expected/current fingerprint。</li>
+          <li>
+            <code>applyAgentProposalToDocument(options)</code>：在 headless draft 中执行 proposal。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Proposal Step</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>创建/移动</h3>
+            <p>
+              <code>create_material_node</code> 使用 material type 和 center
+              <code>dropWorld</code>；<code>move_node</code> 使用 visual top-left。
+            </p>
+          </article>
+          <article class="card">
+            <h3>管道</h3>
+            <p>
+              <code>create_pipe</code> 和 <code>reconnect_pipe</code> 使用 world points。selection
+              创建管道必须有 endpoint refs。
+            </p>
+          </article>
+          <article class="card">
+            <h3>文本/名称</h3>
+            <p>
+              <code>set_node_text</code> 只允许 text node；<code>set_node_name</code> 走
+              <code>patchNodeName</code> 并 trim。
+            </p>
+          </article>
+          <article class="card">
+            <h3>设备信息</h3>
+            <p>
+              <code>set_device_info</code> 先经
+              <code>validateAgentDeviceInfo</code> 检查非空、长度、字符集和重复 ID。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <h2>临时引用规则</h2>
+        <ul class="list-tight">
+          <li><code>clientRef</code> 只能出现在 <code>create_material_node</code>。</li>
+          <li>必须使用保留前缀 <code>created:</code>。</li>
+          <li>不能重复，不能和已有 node id 冲突。</li>
+          <li>后续 node ref 可以引用之前声明过的 <code>created:*</code>。</li>
+          <li>executor 用真实生成的 node id 替换 ref；ref 不写入 document。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Domain Diff 分组</h2>
+        <ul class="list-tight">
+          <li><code>createdNodes</code></li>
+          <li><code>movedNodes</code></li>
+          <li><code>createdPipes</code></li>
+          <li><code>reconnectedPipes</code></li>
+          <li><code>textChanges</code></li>
+          <li><code>nameChanges</code></li>
+          <li><code>deviceInfoChanges</code></li>
+          <li><code>unresolved</code></li>
+          <li><code>risks</code></li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>常见拒绝码</h2>
+        <ul class="list-tight">
+          <li><code>material_budget_omitted</code>：material 存在但没进入 safe context budget。</li>
+          <li><code>node_not_writable</code>：目标节点不在 writable scope。</li>
+          <li><code>node_type_not_text</code>：非 text node 收到 text 写入。</li>
+          <li>
+            <code>unknown_endpoint_relation</code>：selection pipe creation 缺 endpoint refs。
+          </li>
+          <li><code>pipe_points_required</code>：pipe points 退化为少于两个可执行点。</li>
+          <li><code>generated_node_ref_missing</code>：引用未声明的 <code>created:*</code>。</li>
+          <li>
+            <code>device_id_duplicate</code>：设备 ID 和已有 document 或同 proposal 内其他目标重复。
+          </li>
+          <li><code>intent_conflict</code>：同一目标属性被写入不同值。</li>
+          <li><code>proposal_stale</code>：apply 前 target fingerprint 变化。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Apply 结果</h2>
+        <ul class="list-tight">
+          <li>
+            <code>{ ok: true, nextDocument, summary }</code>：所有 steps 在 draft 中执行并自检通过。
+          </li>
+          <li>
+            <code>{ ok: false, reason: "stale", issues, stale }</code>：fingerprint 不匹配，无
+            <code>nextDocument</code>。
+          </li>
+          <li>
+            <code>{ ok: false, reason: "apply_failed", issues }</code>：draft action 没达到预期，无
+            partial document。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>读测试定位行为</h2>
+        <ul class="list-tight">
+          <li>编译规则：<code>agent-proposal-compiler.test.ts</code></li>
+          <li>stale 规则：<code>agent-proposal-stale.test.ts</code></li>
+          <li>draft 执行：<code>agent-proposal-apply.test.ts</code></li>
+          <li>IR 兼容：<code>agent-intent-validation.test.ts</code></li>
+          <li>headless 名称 action：<code>node-business-actions.test.ts</code></li>
+        </ul>
+      </section>
+
+      <section class="source-list">
+        <p>
+          相关课程：<a href="../lessons/0002-agent-action-surface-u2-proposal-compiler.html"
+            >U2 Proposal Compiler 课程</a
+          >
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

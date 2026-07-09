@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>理解 Agent Action Surface U2 Proposal Compiler</title>
+    <link rel="stylesheet" href="../assets/teaching.css" />
+    <script defer src="../assets/quiz.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Lesson 0002</p>
+        <h1>理解 Agent Action Surface U2 Proposal Compiler</h1>
+        <p class="lead">
+          U2 把 U1 的 <code>CanvasIntent</code> 候选输出，编译成用户可审查的
+          <code>AgentProposal</code>。它仍然不直接改 live editor，而是在确认后通过 headless draft
+          产出一个新的 <code>nextDocument</code>。
+        </p>
+      </header>
+
+      <section>
+        <h2>先抓住一句话</h2>
+        <p>
+          U2 是 Agent action surface 的最终本地信任边界：provider 只能给候选意图，core
+          负责把它们重新校验、排序、解释成 diff、绑定 stale 基线，并在 apply 时用 editor-owned
+          actions 重新执行。
+        </p>
+        <div class="note">
+          不要把 U2 理解成“AI 自动修改画布”。更准确的说法是：AI 提议，core 编译，用户审核，draft
+          执行，shell 最后决定如何提交 <code>nextDocument</code>。
+        </div>
+      </section>
+
+      <section>
+        <h2>完整数据流</h2>
+        <div class="flow">
+          <span>unknown intents</span>
+          <span>U1 shape validation</span>
+          <span>semantic compile</span>
+          <span>domain diff + fingerprint</span>
+          <span>draft apply</span>
+        </div>
+        <p>
+          入口是 <code>compileAgentProposal</code>。它接收 live <code>document</code>、
+          <code>materials</code>、U1 生成的 safe <code>context</code>，以及 runtime/provider 返回的
+          <code>unknown[]</code> candidate intents。输出是 <code>AgentProposal</code>，不是 document
+          patch。
+        </p>
+      </section>
+
+      <section>
+        <h2>U2 新增的核心模块</h2>
+        <div class="grid">
+          <article class="card">
+            <h3><code>proposal.ts</code></h3>
+            <p>
+              定义 <code>AgentProposal</code>、typed <code>AgentProposalStep</code> 和
+              <code>compileAgentProposal</code>。这里是语义校验的主战场。
+            </p>
+          </article>
+          <article class="card">
+            <h3><code>diff.ts</code></h3>
+            <p>
+              把 steps/issues/unresolved/warnings 转成产品能展示的分组
+              diff：新增节点、移动节点、管道、 文本、名称、设备信息和风险。
+            </p>
+          </article>
+          <article class="card">
+            <h3><code>fingerprint.ts</code></h3>
+            <p>
+              记录 proposal 生成时的 target snapshot，并在 apply 前重新计算
+              fingerprint，防止对过期画布应用。
+            </p>
+          </article>
+          <article class="card">
+            <h3><code>apply.ts</code></h3>
+            <p>
+              只在 headless draft 里调用已有 editor-owned actions。成功返回
+              <code>nextDocument</code>， stale 或执行失败都不返回 partial document。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <h2><code>clientRef</code> 解决了什么</h2>
+        <p>
+          U2 给 <code>create_material_node</code> 增加了可选 <code>clientRef</code>，要求使用
+          <code>created:</code> 前缀。后续 <code>set_node_name</code>、<code>set_device_info</code>
+          或 pipe endpoint 可以引用这个临时 ref。
+        </p>
+        <p>
+          这样 provider 能表达“新建水泵，然后给这个新水泵命名、绑定设备、连管”。真实 document id
+          仍由 executor 创建，<code>clientRef</code> 只存在于 proposal/apply 周期，不写入 document。
+        </p>
+      </section>
+
+      <section>
+        <h2>Compile 阶段拦截什么</h2>
+        <ul class="list-tight">
+          <li>
+            unknown candidate 先走 U1 <code>validateCanvasIntentCandidate</code>，非法 shape 进入
+            risks。
+          </li>
+          <li>
+            material 必须在 safe context catalog 里；预算省略的 material 进入
+            unresolved，不创建占位节点。
+          </li>
+          <li>node 必须在 writable scope，pipe 必须可写且不跨越 target boundary。</li>
+          <li><code>set_node_text</code> 只能作用于 text node。</li>
+          <li>selection target 创建 pipe 时必须提供 endpoint refs。</li>
+          <li>pipe points 去掉连续重复点后仍必须至少有两个可执行点。</li>
+          <li>设备 ID/名称先做 trim、长度、字符集和重复 ID 校验，再进入 headless action。</li>
+          <li>同一目标属性的冲突写入会变成 <code>intent_conflict</code>，不会让后写覆盖前写。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Domain Diff 为什么不是 JSON Diff</h2>
+        <p>
+          <code>AgentDomainDiff</code> 是为审核 UI 设计的业务
+          diff。它关心“新增了哪些设备、移动了哪些节点、
+          重连了哪些管道、哪些请求无法执行”，而不是把整个 document 做结构化对比。
+        </p>
+        <p>
+          这个选择让 U3/U4 的抽屉可以直接按分组展示 proposal，同时避免向用户暴露 raw provider
+          payload 或低层 document patch。
+        </p>
+      </section>
+
+      <section>
+        <h2>Fingerprint 保护的是哪条线</h2>
+        <p>
+          <code>createAgentProposalTargetSnapshot</code> 把 proposal 相关的 target、writable nodes、
+          readonly node ids、相关 pipe、schemaVersion 和 material summary 做成稳定输入，再由
+          <code>createAgentTargetFingerprint</code> 生成 hash。
+        </p>
+        <p>
+          apply 前 <code>checkAgentProposalStale</code> 会重新计算一次。hash 不一致时返回
+          <code>proposal_stale</code>，<code>applyAgentProposalToDocument</code> 返回
+          <code>{ ok: false, reason: "stale" }</code>，没有 <code>nextDocument</code>。
+        </p>
+        <div class="note">
+          细节：selection target 不把所有无关 pipe 都纳入 fingerprint。否则一个与 proposal
+          无关的管道变化， 会错误地让 proposal stale。
+        </div>
+      </section>
+
+      <section>
+        <h2>Apply 阶段为什么还要校验</h2>
+        <p>
+          compile 通过不等于可以盲信 apply。<code>applyAgentProposalToDocument</code> 会先 stale
+          check，然后在 <code>createHeadlessState</code> 创建的 draft 中执行每个 step，执行后再检查
+          draft 状态是否真的达到了预期。
+        </p>
+        <p>
+          例如创建节点后要确认 material type，移动后要确认 visual top-left，设置名称后要确认 trim
+          结果，创建或重连 pipe 后要确认 world points。任何一步失败都返回
+          <code>apply_failed</code>，并且不交出 partial <code>nextDocument</code>。
+        </p>
+      </section>
+
+      <section>
+        <h2>测试在证明什么</h2>
+        <ul class="list-tight">
+          <li>
+            <code>agent-proposal-compiler.test.ts</code> 覆盖 generated
+            refs、材料预算省略、scope、text node、pipe points、设备信息和冲突写入。
+          </li>
+          <li>
+            <code>agent-proposal-stale.test.ts</code> 覆盖 target node 变化、无关 pipe 不
+            stale、material defaults 变化会 stale。
+          </li>
+          <li>
+            <code>agent-proposal-apply.test.ts</code> 覆盖 draft apply、原 document 不变、stale 无
+            <code>nextDocument</code>、apply_failed 无 partial document。
+          </li>
+          <li>
+            <code>agent-intent-validation.test.ts</code> 证明 <code>clientRef</code> 是 v1 IR 的
+            optional additive extension。
+          </li>
+          <li>
+            <code>node-business-actions.test.ts</code> 证明 <code>patchNodeName</code> 的
+            trim、checkpoint、no-op 语义。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>快速自测</h2>
+        <div class="quiz" aria-label="Agent U2 quiz">
+          <div class="quiz-question" data-answer="a">
+            <p><strong>1. U2 的中心产物是什么？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">AgentProposal</button>
+              <button type="button" data-choice="b">JSON Patch</button>
+              <button type="button" data-choice="c">Konva Node</button>
+              <button type="button" data-choice="d">Pinia Store</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+          <div class="quiz-question" data-answer="c">
+            <p>
+              <strong>2. <code>created:pump-1</code> 最终会写进 document id 吗？</strong>
+            </p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">一定写入</button>
+              <button type="button" data-choice="b">按需写入</button>
+              <button type="button" data-choice="c">不会写入</button>
+              <button type="button" data-choice="d">覆盖旧 id</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+          <div class="quiz-question" data-answer="b">
+            <p><strong>3. apply 前 fingerprint 变了会怎样？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">继续应用</button>
+              <button type="button" data-choice="b">返回 stale</button>
+              <button type="button" data-choice="c">自动合并</button>
+              <button type="button" data-choice="d">写回 store</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>读代码顺序</h2>
+        <p>
+          先读 <code>proposal.ts</code> 的类型定义和 <code>compileAgentProposal</code>，抓住
+          candidate intent 如何变成 typed step。再读 <code>fingerprint.ts</code>，理解 stale
+          基线怎么缩窄。最后读 <code>apply.ts</code>，看每个 step 如何通过 headless action
+          执行并自检。
+        </p>
+      </section>
+
+      <section class="source-list">
+        <p><strong>主资料：</strong></p>
+        <p>
+          <a href="../docs/plans/2026-07-09-002-feat-agent-action-surface-u2-detailed-plan.md"
+            >U2 详细计划</a
+          >
+          · <a href="../packages/editor-core/src/agent/proposal.ts">proposal.ts</a> ·
+          <a href="../packages/editor-core/src/agent/fingerprint.ts">fingerprint.ts</a> ·
+          <a href="../packages/editor-core/src/agent/apply.ts">apply.ts</a> ·
+          <a href="../reference/agent-action-surface-u2-reference.html">速查表</a>
+        </p>
+      </section>
+    </main>
+  </body>
+</html>
