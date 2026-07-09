@@ -1,0 +1,1144 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI Agent 自动分析与画布修改 Ideation</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f7f8f5;
+        --paper: #ffffff;
+        --ink: #1d2529;
+        --muted: #647174;
+        --line: #dce2dc;
+        --line-strong: #b8c5bc;
+        --green: #1f7a5b;
+        --green-soft: #e3f2ea;
+        --blue: #286aa6;
+        --blue-soft: #e8f0f8;
+        --amber: #9a641e;
+        --amber-soft: #f7ecd8;
+        --red: #a43f35;
+        --red-soft: #fae7e3;
+        --slate-soft: #edf0ef;
+        --shadow: 0 18px 44px rgba(28, 37, 41, 0.08);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family:
+          Inter,
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          "Microsoft YaHei",
+          sans-serif;
+        line-height: 1.55;
+      }
+
+      a {
+        color: var(--blue);
+        text-decoration-thickness: 1px;
+        text-underline-offset: 3px;
+      }
+
+      code,
+      pre {
+        font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, ui-monospace, monospace;
+      }
+
+      .page {
+        width: min(1120px, calc(100vw - 32px));
+        margin: 0 auto;
+        padding: 36px 0 60px;
+      }
+
+      .hero {
+        display: grid;
+        gap: 22px;
+        padding: 30px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--paper);
+        box-shadow: var(--shadow);
+      }
+
+      .eyebrow {
+        margin: 0 0 8px;
+        color: var(--green);
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0;
+        text-transform: uppercase;
+      }
+
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+        line-height: 1.18;
+        letter-spacing: 0;
+      }
+
+      h1 {
+        max-width: 880px;
+        font-size: clamp(36px, 6vw, 68px);
+      }
+
+      h2 {
+        margin: 54px 0 18px;
+        font-size: clamp(26px, 4vw, 38px);
+      }
+
+      h3 {
+        font-size: 22px;
+      }
+
+      p {
+        margin: 0;
+      }
+
+      .lead {
+        max-width: 840px;
+        color: #314044;
+        font-size: 18px;
+      }
+
+      .meta {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .meta div {
+        min-width: 0;
+        padding: 12px 14px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #fbfcfb;
+      }
+
+      .meta span {
+        display: block;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .meta strong {
+        display: block;
+        overflow-wrap: anywhere;
+        font-size: 14px;
+      }
+
+      .recommendation {
+        display: grid;
+        grid-template-columns: 1.1fr 0.9fr;
+        gap: 18px;
+        align-items: stretch;
+      }
+
+      .panel,
+      .idea,
+      .note,
+      .source-card {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--paper);
+      }
+
+      .panel {
+        padding: 22px;
+      }
+
+      .callout {
+        border-color: #a9c7b6;
+        background: var(--green-soft);
+      }
+
+      .callout h2,
+      .callout h3 {
+        color: #174b39;
+      }
+
+      .grid {
+        display: grid;
+        gap: 14px;
+      }
+
+      .grid.two {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .grid.three {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .note {
+        padding: 18px;
+      }
+
+      .note strong {
+        display: block;
+        margin-bottom: 8px;
+      }
+
+      .note p {
+        color: var(--muted);
+      }
+
+      .axis {
+        display: grid;
+        grid-template-columns: 170px 1fr;
+        gap: 14px;
+        padding: 16px 0;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .axis:last-child {
+        border-bottom: 0;
+      }
+
+      .axis strong {
+        color: #253336;
+      }
+
+      .axis p {
+        color: var(--muted);
+      }
+
+      .flow {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .step {
+        min-height: 118px;
+        padding: 13px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--paper);
+      }
+
+      .step b {
+        display: flex;
+        width: 28px;
+        height: 28px;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 12px;
+        border-radius: 999px;
+        background: var(--slate-soft);
+        color: #304044;
+        font-size: 13px;
+      }
+
+      .step strong {
+        display: block;
+        margin-bottom: 6px;
+        font-size: 14px;
+      }
+
+      .step span {
+        display: block;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .ranked {
+        display: grid;
+        gap: 18px;
+      }
+
+      .idea {
+        overflow: hidden;
+      }
+
+      .idea-head {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 14px;
+        align-items: center;
+        padding: 18px 20px;
+        border-bottom: 1px solid var(--line);
+        background: #fbfcfb;
+      }
+
+      .rank {
+        display: inline-flex;
+        width: 42px;
+        height: 42px;
+        align-items: center;
+        justify-content: center;
+        border-radius: 8px;
+        background: #263437;
+        color: white;
+        font-weight: 800;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        min-height: 28px;
+        padding: 4px 9px;
+        border: 1px solid var(--line-strong);
+        border-radius: 999px;
+        background: white;
+        color: #354347;
+        font-size: 12px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+
+      .idea-body {
+        display: grid;
+        grid-template-columns: 1.1fr 0.9fr;
+        gap: 18px;
+        padding: 20px;
+      }
+
+      .idea-body p + p {
+        margin-top: 10px;
+      }
+
+      .mini {
+        display: grid;
+        gap: 10px;
+      }
+
+      .mini div {
+        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #fbfcfb;
+      }
+
+      .mini strong {
+        display: block;
+        margin-bottom: 5px;
+        color: #2b3a3d;
+        font-size: 13px;
+      }
+
+      .mini span {
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      pre {
+        overflow: auto;
+        margin: 14px 0 0;
+        padding: 14px;
+        border: 1px solid #cbd6d1;
+        border-radius: 8px;
+        background: #142123;
+        color: #e9f4ef;
+        font-size: 13px;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--paper);
+      }
+
+      th,
+      td {
+        padding: 13px 14px;
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        vertical-align: top;
+      }
+
+      th {
+        background: #eef3f0;
+        color: #2b3b3f;
+        font-size: 13px;
+      }
+
+      tr:last-child td {
+        border-bottom: 0;
+      }
+
+      td {
+        color: #405055;
+      }
+
+      .ok {
+        color: var(--green);
+        font-weight: 700;
+      }
+
+      .warn {
+        color: var(--amber);
+        font-weight: 700;
+      }
+
+      .danger {
+        color: var(--red);
+        font-weight: 700;
+      }
+
+      .sources {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+      }
+
+      .source-card {
+        padding: 16px;
+      }
+
+      .source-card strong {
+        display: block;
+        margin-bottom: 8px;
+      }
+
+      .source-card ul {
+        margin: 0;
+        padding-left: 20px;
+      }
+
+      .source-card li {
+        margin: 6px 0;
+      }
+
+      .footer {
+        margin-top: 42px;
+        padding-top: 18px;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      @media (max-width: 920px) {
+        .recommendation,
+        .grid.two,
+        .grid.three,
+        .idea-body,
+        .sources {
+          grid-template-columns: 1fr;
+        }
+
+        .flow {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .meta {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      @media (max-width: 560px) {
+        .page {
+          width: min(100vw - 20px, 1120px);
+          padding-top: 16px;
+        }
+
+        .hero,
+        .panel {
+          padding: 18px;
+        }
+
+        h1 {
+          font-size: 34px;
+        }
+
+        .meta,
+        .flow,
+        .axis,
+        .idea-head {
+          grid-template-columns: 1fr;
+        }
+
+        .badge {
+          width: fit-content;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <section class="hero">
+        <div>
+          <p class="eyebrow">Compound Ideation · 2026-07-08</p>
+          <h1>AI Agent 自动分析与画布修改</h1>
+        </div>
+        <p class="lead">
+          用户目标可以拆成四件事：自然语言或图片/图纸输入、可见的分析过程、明确的分析结果、最后通过定义好的工具修改画布。最重要的产品判断是：
+          <strong
+            >先设计 Agent 的画布动作边界与可审核提案，再选择 LangChain、LangGraph 或 DeepSeek
+            适配方式。</strong
+          >
+        </p>
+        <div class="meta">
+          <div>
+            <span>Repository</span>
+            <strong>ek-aiot-2d-editor</strong>
+          </div>
+          <div>
+            <span>Output</span>
+            <strong>Ideation artifact</strong>
+          </div>
+          <div>
+            <span>Mode</span>
+            <strong>Repo-grounded</strong>
+          </div>
+          <div>
+            <span>Top Recommendation</span>
+            <strong>Agent Action Surface first</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="recommendation" aria-label="recommendation">
+        <div class="panel callout">
+          <h2 style="margin-top: 0">首选方向</h2>
+          <p>
+            第一阶段不要做“一个能直接改 JSON 的聊天框”，而是做
+            <strong>Agent Action Surface + Canvas Intent IR</strong
+            >：模型只能生成受控的画布意图，意图再编译为 editor-core/headless
+            actions，经过验证、diff、审批后再应用到画布。
+          </p>
+          <pre>
+{
+  "kind": "add_material_node",
+  "materialId": "pump",
+  "position": { "x": 420, "y": 260 },
+  "businessData": {
+    "deviceInfo": { "deviceId": "P-101", "deviceName": "循环泵 P-101" }
+  }
+}</pre
+          >
+        </div>
+        <div class="grid">
+          <div class="note">
+            <strong>为什么不是先 LangGraph</strong>
+            <p>
+              LangGraph 适合有
+              checkpoint、human-in-the-loop、多轮修复的长流程；但在画布工具契约未稳定前，先上图编排会把真正的产品问题藏进框架里。
+            </p>
+          </div>
+          <div class="note">
+            <strong>为什么 DeepSeek 不应该写死</strong>
+            <p>
+              DeepSeek 可以作为 OpenAI-compatible 文本/工具调用 provider
+              适配；图片/图纸解析应走能力注册与视觉适配层，不能假设同一个模型承担全部输入形态。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <h2>Repo Grounding</h2>
+      <div class="grid three">
+        <div class="note">
+          <strong>当前架构边界清楚</strong>
+          <p>
+            <a href="https://github.com/rookielzy/ek-aiot-2d-editor/blob/main/docs/architecture.md"
+              >architecture.md</a
+            >
+            写明 Store/Headless 保存可序列化 JSON，Konva 只在 canvas engine
+            中负责渲染和交互临时态。这意味着 Agent 的写入点应是 headless/controller actions。
+          </p>
+        </div>
+        <div class="note">
+          <strong>历史 Agent 已被移除</strong>
+          <p>
+            最近提交
+            <a href="https://github.com/rookielzy/ek-aiot-2d-editor/commit/a3a54a4">a3a54a4</a>
+            移除了初版 Agent 实现，当前代码还保留了 bundle externalization guard，说明发布包不应内置
+            AI SDK、MCP SDK 或 provider SDK。
+          </p>
+        </div>
+        <div class="note">
+          <strong>业务数据边界已经存在</strong>
+          <p>
+            <a href="https://github.com/rookielzy/ek-aiot-2d-editor/blob/main/docs/data-protocol.md"
+              >data-protocol.md</a
+            >
+            和 runtime 设计已经区分 bindingValues、runtimeDatasets、变量值与文档定义。Agent
+            只能拿安全摘要，不能拿实时值、token 或测试响应。
+          </p>
+        </div>
+      </div>
+
+      <h2>问题轴</h2>
+      <section class="panel">
+        <div class="axis">
+          <strong>输入理解</strong>
+          <p>
+            自然语言、图片、图纸、截图、材料目录、当前画布摘要，统一归一成结构化 intent 或 scene
+            observations。
+          </p>
+        </div>
+        <div class="axis">
+          <strong>分析展示</strong>
+          <p>展示安全的分析阶段、证据、工具调用、校验结果、风险，不展示原始 chain-of-thought。</p>
+        </div>
+        <div class="axis">
+          <strong>动作边界</strong>
+          <p>
+            LLM 不碰 Konva、不碰 Pinia、不直接 patch JSON；只调用类型化工具，工具内部复用 headless
+            actions。
+          </p>
+        </div>
+        <div class="axis">
+          <strong>审批审计</strong>
+          <p>
+            所有画布写入先产生
+            proposal，可预览、可拒绝、可选择应用；运行日志要可重放且经过敏感信息脱敏。
+          </p>
+        </div>
+        <div class="axis">
+          <strong>编排模型</strong>
+          <p>
+            LangChain/LangGraph/MCP/DeepSeek 是可替换的
+            adapter；核心契约属于编辑器和宿主，不属于某个 LLM 框架。
+          </p>
+        </div>
+      </section>
+
+      <h2>推荐产品流</h2>
+      <section class="flow" aria-label="recommended-flow">
+        <div class="step">
+          <b>1</b>
+          <strong>用户输入</strong>
+          <span>文本、图片、图纸、选区上下文</span>
+        </div>
+        <div class="step">
+          <b>2</b>
+          <strong>安全上下文包</strong>
+          <span>画布摘要、材料、设备/属性目录</span>
+        </div>
+        <div class="step">
+          <b>3</b>
+          <strong>分析事件流</strong>
+          <span>阶段、工具、证据、置信度</span>
+        </div>
+        <div class="step">
+          <b>4</b>
+          <strong>Canvas Intent IR</strong>
+          <span>add/move/connect/bind/style</span>
+        </div>
+        <div class="step">
+          <b>5</b>
+          <strong>验证修复</strong>
+          <span>schema、几何、binding、风险</span>
+        </div>
+        <div class="step">
+          <b>6</b>
+          <strong>提案预览</strong>
+          <span>domain diff、问题、影响范围</span>
+        </div>
+        <div class="step">
+          <b>7</b>
+          <strong>应用到画布</strong>
+          <span>审批后调用 editor actions</span>
+        </div>
+      </section>
+
+      <h2>Ranked Ideas</h2>
+      <section class="ranked">
+        <article class="idea">
+          <div class="idea-head">
+            <span class="rank">1</span>
+            <h3>Agent Action Surface + Canvas Intent IR</h3>
+            <span class="badge">Confidence 90%</span>
+          </div>
+          <div class="idea-body">
+            <div>
+              <p>
+                把“Agent 修改画布”定义为一组编辑器原生工具，而不是让模型直接输出完整
+                <code>EditorDocument</code
+                >。工具应该覆盖读取上下文、列材料、提出意图、验证意图、预览 proposal、应用已审批
+                proposal。
+              </p>
+              <p>
+                这个方向最贴合当前代码结构：core/headless 已经有可复用 actions，Vue 和 React
+                都有自己的宿主壳层，Konva 不应成为 Agent 的写入接口。
+              </p>
+            </div>
+            <div class="mini">
+              <div>
+                <strong>首批工具</strong>
+                <span
+                  ><code>read_canvas_summary</code
+                  >、<code>list_materials</code>、<code>propose_canvas_intents</code>、<code>validate_canvas_intents</code>、<code>preview_change_proposal</code>、<code
+                    >apply_approved_proposal</code
+                  ></span
+                >
+              </div>
+              <div>
+                <strong>验收信号</strong>
+                <span
+                  >同一个自然语言请求，在 Vue playground 与 React playground 中生成同等
+                  proposal，并通过 headless actions 应用。</span
+                >
+              </div>
+              <div>
+                <strong>主要风险</strong>
+                <span
+                  >IR 太粗会表达不了业务语义，太细会退化成“每个 UI
+                  控件一个工具”。第一版应围绕高价值动作收敛。</span
+                >
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="idea">
+          <div class="idea-head">
+            <span class="rank">2</span>
+            <h3>Reference-to-Canvas Compiler</h3>
+            <span class="badge">Confidence 74%</span>
+          </div>
+          <div class="idea-body">
+            <div>
+              <p>
+                图片/图纸输入不要直接变成节点
+                JSON，而是先变成结构化观察结果：区域、设备、管线、标签、箭头、图例、缺失项、置信度。之后再映射到材料、节点、管道和绑定建议。
+              </p>
+              <p>
+                这样可以把“视觉识别不确定性”留在分析结果里，让用户看到哪些对象是高置信度、哪些需要确认，避免一张图纸直接污染画布。
+              </p>
+            </div>
+            <div class="mini">
+              <div>
+                <strong>输出中间层</strong>
+                <span
+                  ><code>reference_observation</code
+                  >：objects、relations、labels、confidence、unresolved_symbols。</span
+                >
+              </div>
+              <div>
+                <strong>模型策略</strong>
+                <span
+                  >DeepSeek 可继续作为文本/工具模型；视觉、OCR、CAD/vector 解析通过 adapter
+                  注入。</span
+                >
+              </div>
+              <div>
+                <strong>首个场景</strong>
+                <span>从简单设备流程草图识别 3-8 个设备和 2-6 条管线，生成可审批 proposal。</span>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="idea">
+          <div class="idea-head">
+            <span class="rank">3</span>
+            <h3>Analysis Run Timeline</h3>
+            <span class="badge">Confidence 86%</span>
+          </div>
+          <div class="idea-body">
+            <div>
+              <p>
+                用户要求“中间展示分析过程”，适合做成 run
+                timeline：输入已接收、上下文已收集、图片已解析、计划已生成、工具调用、验证结果、proposal
+                ready。
+              </p>
+              <p>
+                UI
+                展示的是安全的可观察过程，不是模型隐藏推理原文。每个阶段都能展开查看摘要、使用的上下文、工具参数摘要和结果。
+              </p>
+            </div>
+            <div class="mini">
+              <div>
+                <strong>事件类型</strong>
+                <span
+                  ><code>stage_started</code
+                  >、<code>tool_call</code>、<code>tool_result</code>、<code>validation_issue</code>、<code>proposal_ready</code>、<code
+                    >apply_result</code
+                  ></span
+                >
+              </div>
+              <div>
+                <strong>不展示</strong>
+                <span
+                  >原始 chain-of-thought、实时 bindingValues、runtime variable
+                  values、token、cookie、请求响应 body。</span
+                >
+              </div>
+              <div>
+                <strong>UI 形态</strong>
+                <span>侧边抽屉或底部 inspector，比纯聊天气泡更适合对照画布变化。</span>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="idea">
+          <div class="idea-head">
+            <span class="rank">4</span>
+            <h3>Proposal-First Apply UX</h3>
+            <span class="badge">Confidence 88%</span>
+          </div>
+          <div class="idea-body">
+            <div>
+              <p>
+                非平凡写入都先生成 proposal，而不是立即应用。proposal 展示领域
+                diff：新增设备、移动节点、连接管道、绑定属性、修改 runtime style、删除对象。
+              </p>
+              <p>
+                应用前必须检查 baseline 是否过期。用户可以应用全部，也可以只应用某些 change
+                group。preview/display 模式永远不能写入。
+              </p>
+            </div>
+            <div class="mini">
+              <div>
+                <strong>展示内容</strong>
+                <span>变更组、影响节点、风险等级、校验错误、需要确认的问题、撤销入口。</span>
+              </div>
+              <div>
+                <strong>安全策略</strong>
+                <span
+                  >read/propose 可自动；apply、delete、批量移动、覆盖 dataset
+                  等操作需要明确审批。</span
+                >
+              </div>
+              <div>
+                <strong>价值</strong>
+                <span>让 Agent 具备“自动做事”的体验，同时保留工业组态类画布需要的可控性。</span>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="idea">
+          <div class="idea-head">
+            <span class="rank">5</span>
+            <h3>Orchestrator Adapter Ladder</h3>
+            <span class="badge">Confidence 80%</span>
+          </div>
+          <div class="idea-body">
+            <div>
+              <p>
+                把 LangChain/LangGraph 放在 adapter 层：简单文本命令可以用一个小型 agent loop 或
+                LangChain；图片导入、反复修复、人工 checkpoint、长流程再引入 LangGraph。
+              </p>
+              <p>
+                框架选择不应该改变 editor package 的公共依赖边界。provider key、AI SDK、MCP
+                transport 都应由 playground/host/runtime 注入。
+              </p>
+            </div>
+            <div class="mini">
+              <div>
+                <strong>M0</strong>
+                <span
+                  >无框架或最小 loop：read context -> propose intents -> validate ->
+                  proposal。</span
+                >
+              </div>
+              <div>
+                <strong>M1</strong>
+                <span>LangChain agent：统一 tool calling、streaming、middleware。</span>
+              </div>
+              <div>
+                <strong>M2</strong>
+                <span
+                  >LangGraph：reference import、checkpoint、human-in-the-loop、多轮 repair。</span
+                >
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="idea">
+          <div class="idea-head">
+            <span class="rank">6</span>
+            <h3>Safe Business Context Connector</h3>
+            <span class="badge">Confidence 78%</span>
+          </div>
+          <div class="idea-body">
+            <div>
+              <p>
+                IoT 画布的正确性不只来自几何和材料，也来自设备、属性、测点、runtime rule、dataset
+                变量。宿主需要提供可控的业务目录摘要，让 Agent 能提出正确绑定建议。
+              </p>
+              <p>
+                这个 connector 必须延续现有数据边界：可给 required binding keys、device/property
+                catalog、变量名；不可给实时值、变量值、请求响应、provider secrets。
+              </p>
+            </div>
+            <div class="mini">
+              <div>
+                <strong>允许进入上下文</strong>
+                <span
+                  >设备 ID/名称、属性 ID/名称/单位、材料 ID、当前画布摘要、required binding
+                  keys。</span
+                >
+              </div>
+              <div>
+                <strong>禁止进入上下文</strong>
+                <span
+                  >live bindingValues、dataset test values、runtime variable
+                  values、Authorization/Cookie/password/token。</span
+                >
+              </div>
+              <div>
+                <strong>首个收益</strong>
+                <span
+                  >“给泵 P-101 增加出口压力并配置超限变红”这类请求能被映射到真实 property。</span
+                >
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="idea">
+          <div class="idea-head">
+            <span class="rank">7</span>
+            <h3>Deterministic Validation and Repair Gate</h3>
+            <span class="badge">Confidence 85%</span>
+          </div>
+          <div class="idea-body">
+            <div>
+              <p>
+                每个候选修改都必须经过确定性 gate：解析、normalize、schema 校验、几何约束、binding
+                key 检查、runtime dataset 脱敏、diff 生成、风险分类。
+              </p>
+              <p>
+                如果失败，模型只能根据结构化错误修复 intent，不应该拿到任意执行能力。最终 apply
+                仍然调用编辑器已有 actions。
+              </p>
+            </div>
+            <div class="mini">
+              <div>
+                <strong>可复用基础</strong>
+                <span
+                  ><code>parseEditorDocumentJson</code>、headless
+                  document/actions、<code>collectRequiredBindingKeys</code>、现有 bundle guard
+                  tests。</span
+                >
+              </div>
+              <div>
+                <strong>输出</strong>
+                <span
+                  >validated proposal、issues、repair hints、domain diff、requiresApproval。</span
+                >
+              </div>
+              <div>
+                <strong>代价</strong>
+                <span>增加一点延迟，但换来可解释、可回滚、可测试的写入边界。</span>
+              </div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <h2>被淘汰或推后的方向</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>方向</th>
+            <th>结论</th>
+            <th>原因</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>直接让模型编辑 <code>EditorDocument</code> JSON</td>
+            <td class="danger">淘汰</td>
+            <td>绕过 headless 归一化、历史、约束和 diff；难以定位错误。</td>
+          </tr>
+          <tr>
+            <td>直接操作 Konva 或 Pinia store</td>
+            <td class="danger">淘汰</td>
+            <td>违反当前架构的可序列化状态边界；也会让 Vue/React 两套集成分叉。</td>
+          </tr>
+          <tr>
+            <td>无预览自动应用所有 Agent 修改</td>
+            <td class="danger">淘汰</td>
+            <td>工业图纸/组态画布的误改成本高；应该从 proposal-first 开始。</td>
+          </tr>
+          <tr>
+            <td>LangGraph from day one</td>
+            <td class="warn">推后</td>
+            <td>有价值，但应等 tool/action/proposal contract 稳定后再承担长流程编排。</td>
+          </tr>
+          <tr>
+            <td>DeepSeek V4 Pro 写死为唯一模型</td>
+            <td class="warn">推后</td>
+            <td>
+              DeepSeek 可作为 provider adapter；图片/图纸能力、tool calling、streaming 应通过
+              capability registry 检查。
+            </td>
+          </tr>
+          <tr>
+            <td>外部 MCP-first</td>
+            <td class="warn">推后</td>
+            <td>MCP 对外部 Agent 很适合，但第一阶段更需要 in-app 可见分析、提案和审批体验。</td>
+          </tr>
+          <tr>
+            <td>prompt-template-only</td>
+            <td class="danger">淘汰</td>
+            <td>无法提供可靠工具调用、审计、验证和回滚，最多只能作为 demo。</td>
+          </tr>
+          <tr>
+            <td>重建已移除初版实现</td>
+            <td class="warn">推后/重做</td>
+            <td>
+              历史实现包含 MCP server、Agent package、DeepSeek runtime、UI panel
+              等完整栈；当前主线已删除，重新进入应更窄。
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>Framework / Model Notes</h2>
+      <section class="panel">
+        <table>
+          <thead>
+            <tr>
+              <th>技术</th>
+              <th>适合放的位置</th>
+              <th>在本项目里的判断</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>
+                <a href="https://docs.langchain.com/oss/javascript/langchain/overview"
+                  >LangChain JS</a
+                >
+              </td>
+              <td>Provider/tool calling/streaming/middleware 的 agent harness</td>
+              <td>适合作为 M1 adapter；不应泄漏到 editor/editor-core 发布包依赖。</td>
+            </tr>
+            <tr>
+              <td>
+                <a href="https://docs.langchain.com/oss/javascript/langgraph/overview"
+                  >LangGraph JS</a
+                >
+              </td>
+              <td>有状态长流程、checkpoint、human-in-the-loop、repair graph</td>
+              <td>适合图片/图纸导入和复杂自动修复，建议第二阶段引入。</td>
+            </tr>
+            <tr>
+              <td>
+                <a href="https://modelcontextprotocol.io/specification/2025-06-18/server/tools"
+                  >MCP Tools</a
+                >
+              </td>
+              <td>把编辑器工具暴露给外部 Agent / IDE / desktop assistant</td>
+              <td>可复用同一 action surface，但不是第一阶段必须。</td>
+            </tr>
+            <tr>
+              <td><a href="https://api-docs.deepseek.com/">DeepSeek API</a></td>
+              <td>OpenAI-compatible provider adapter</td>
+              <td>
+                可以先接入文本、工具调用和流式能力；图片/图纸解析要按官方 modality 与 capability
+                实测决定。
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <h2>进入下一步的建议</h2>
+      <div class="grid two">
+        <div class="note">
+          <strong>下一轮需求梳理</strong>
+          <p>
+            用 ce-brainstorm 把第一版 scope 固定在 2-3
+            个高频工作流：例如“根据自然语言新增设备和管线”、“从简单草图生成提案”、“检查并修复绑定/运行规则”。
+          </p>
+        </div>
+        <div class="note">
+          <strong>第一个技术 Spike</strong>
+          <p>
+            不接真实模型也可以先实现 typed intent、validator、domain diff 和 proposal UI。等 action
+            surface 可用后，再接 LangChain/DeepSeek。
+          </p>
+        </div>
+      </div>
+
+      <h2>Sources</h2>
+      <section class="sources">
+        <div class="source-card">
+          <strong>Repository evidence</strong>
+          <ul>
+            <li>
+              <a
+                href="https://github.com/rookielzy/ek-aiot-2d-editor/blob/main/docs/architecture.md"
+                >docs/architecture.md</a
+              >
+            </li>
+            <li>
+              <a
+                href="https://github.com/rookielzy/ek-aiot-2d-editor/blob/main/docs/data-protocol.md"
+                >docs/data-protocol.md</a
+              >
+            </li>
+            <li>
+              <a
+                href="https://github.com/rookielzy/ek-aiot-2d-editor/blob/main/packages/editor-core/README.md"
+                >packages/editor-core/README.md</a
+              >
+            </li>
+            <li>
+              <a
+                href="https://github.com/rookielzy/ek-aiot-2d-editor/blob/main/packages/editor-react/README.md"
+                >packages/editor-react/README.md</a
+              >
+            </li>
+            <li>
+              <a href="https://github.com/rookielzy/ek-aiot-2d-editor/commit/a3a54a4"
+                >commit a3a54a4: 移除初版 Agent 实现</a
+              >
+            </li>
+          </ul>
+        </div>
+        <div class="source-card">
+          <strong>External references</strong>
+          <ul>
+            <li>
+              <a href="https://docs.langchain.com/oss/javascript/langchain/overview"
+                >LangChain JS overview</a
+              >
+            </li>
+            <li>
+              <a href="https://docs.langchain.com/oss/javascript/langchain/streaming"
+                >LangChain streaming</a
+              >
+            </li>
+            <li>
+              <a href="https://docs.langchain.com/oss/javascript/langchain/human-in-the-loop"
+                >LangChain human-in-the-loop</a
+              >
+            </li>
+            <li>
+              <a href="https://docs.langchain.com/oss/javascript/langgraph/overview"
+                >LangGraph JS overview</a
+              >
+            </li>
+            <li>
+              <a href="https://modelcontextprotocol.io/specification/2025-06-18/server/tools"
+                >MCP tools specification</a
+              >
+            </li>
+            <li><a href="https://api-docs.deepseek.com/">DeepSeek API docs</a></li>
+          </ul>
+        </div>
+      </section>
+
+      <p class="footer">
+        Generated by compound-engineering:ce-ideate. Scratch notes:
+        /tmp/compound-engineering/ce-ideate/166d37b7/raw-candidates.md and survivors.md.
+      </p>
+    </main>
+  </body>
+</html>

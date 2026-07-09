@@ -6,6 +6,7 @@
 
 - 项目结构：`./project-structure.md`
 - 技术架构：`./architecture.md`
+- Agent 动作面架构设计：`./agent-action-surface-architecture.md`
 - 数据 Schema：`./schema.md`
 - Runtime 数据协议：`./data-protocol.md`
 - 集成指南（Vue full shell / `@ek-aiot/2d-editor`）：`./integration.md`
