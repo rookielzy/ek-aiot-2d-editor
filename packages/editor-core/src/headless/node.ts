@@ -173,3 +173,18 @@ export function patchNodeDeviceInfo(
   };
   state.nodes.splice(index, 1, nextNode);
 }
+
+export function patchNodeName(state: HeadlessState, params: { id: string; name: string }): void {
+  const index = state.nodes.findIndex((node) => node.id === params.id);
+  if (index < 0) return;
+
+  const node = state.nodes[index];
+  if (!node) return;
+
+  const nextName = params.name.trim();
+  if (nextName === node.name) return;
+
+  captureHistoryCheckpoint(state, { mergeKey: null });
+  const nextNode: NodeInstance = { ...node, name: nextName };
+  state.nodes.splice(index, 1, nextNode);
+}

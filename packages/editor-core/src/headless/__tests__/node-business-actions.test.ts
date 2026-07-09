@@ -8,6 +8,7 @@ import {
   exportHeadlessDocument,
   patchNodeDataBinding,
   patchNodeDeviceInfo,
+  patchNodeName,
   patchNodeVisualRule,
   removeNodeDataBinding,
   removeNodeVisualRule,
@@ -51,6 +52,29 @@ function mockRandomUUIDSequence(ids: string[]) {
 }
 
 describe("headless node business + data binding actions", () => {
+  it("patchNodeName trims name and checkpoints only when changed", () => {
+    const state = createHeadlessState({ initialState: { nodes: [buildNode("node-1")] } });
+    state.history.future = [exportHeadlessDocument(state)];
+
+    patchNodeName(state, { id: "node-1", name: "  新设备  " });
+    expect(state.nodes[0]!.name).toBe("新设备");
+    expect(state.history.past.length).toBe(1);
+    expect(state.history.future.length).toBe(0);
+
+    state.history.future = [exportHeadlessDocument(state)];
+    patchNodeName(state, { id: "node-1", name: "新设备" });
+    expect(state.history.past.length).toBe(1);
+    expect(state.history.future.length).toBe(1);
+  });
+
+  it("patchNodeName ignores missing nodes without history changes", () => {
+    const state = createHeadlessState({ initialState: { nodes: [buildNode("node-1")] } });
+
+    patchNodeName(state, { id: "missing", name: "新设备" });
+    expect(state.nodes[0]!.name).toBe("设备节点");
+    expect(state.history.past.length).toBe(0);
+  });
+
   it("patchNodeDeviceInfo normalizes whitespace and checkpoints history", () => {
     const state = createHeadlessState({ initialState: { nodes: [buildNode("node-1")] } });
     state.history.future = [exportHeadlessDocument(state)];

@@ -25,6 +25,49 @@ export {
 } from "./materials";
 export type { AgentMaterialMatchResult, AgentMaterialSummary } from "./materials";
 
+export { applyAgentProposalToDocument } from "./apply";
+export type { AgentProposalApplySummary, ApplyAgentProposalResult } from "./apply";
+
+export { createEmptyAgentDomainDiff, buildAgentDomainDiff } from "./diff";
+export type { AgentDomainDiff, AgentDomainDiffItem } from "./diff";
+
+export {
+  defaultAgentDeviceInfoValidationPolicy,
+  validateAgentDeviceInfo,
+} from "./deviceInfoValidation";
+export type {
+  AgentDeviceInfoValidationPolicy,
+  AgentDeviceInfoValue,
+  ValidateAgentDeviceInfoResult,
+} from "./deviceInfoValidation";
+
+export {
+  checkAgentProposalStale,
+  createAgentProposalTargetSnapshot,
+  createAgentTargetFingerprint,
+  hashAgentFingerprintSource,
+  stableAgentJsonStringify,
+} from "./fingerprint";
+export type {
+  AgentProposalStaleDetails,
+  AgentProposalTargetSnapshot,
+  AgentTargetFingerprint,
+  CheckAgentProposalStaleResult,
+} from "./fingerprint";
+
+export {
+  agentCreatedNodeRefPrefix,
+  compileAgentProposal,
+  summarizeAgentProposalStep,
+} from "./proposal";
+export type {
+  AgentNodeRef,
+  AgentPipeEndpointNodeRefs,
+  AgentProposal,
+  AgentProposalStep,
+  CompileAgentProposalOptions,
+} from "./proposal";
+
 export {
   agentRuntimeProtocolVersion,
   canvasIntentIrVersion,

@@ -67,6 +67,7 @@ export {
   createDefaultDataBindingItem,
   createNodeFromMaterial,
   patchNodeDeviceInfo,
+  patchNodeName,
 } from "./node";
 
 export { addNodeDataBinding, patchNodeDataBinding, removeNodeDataBinding } from "./dataBinding";

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { canvasIntentIrVersion } from "../protocol";
 import { validateCanvasIntentCandidate } from "../types";
 
 describe("agent canvas intent validation", () => {
@@ -115,6 +116,26 @@ describe("agent canvas intent validation", () => {
     if (!result.ok) {
       expect(result.issues[0]?.code).toBe("unsafe_raw_field");
       expect(result.issues[0]?.path).toBe("details.rawPrompt");
+    }
+  });
+
+  it("preserves optional create_material_node clientRef without changing v1 IR version", () => {
+    const result = validateCanvasIntentCandidate({
+      kind: "create_material_node",
+      materialType: "pump",
+      position: { x: 10, y: 20 },
+      clientRef: "created:pump-1",
+    });
+
+    expect(canvasIntentIrVersion).toBe(1);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value).toEqual({
+        kind: "create_material_node",
+        materialType: "pump",
+        position: { x: 10, y: 20 },
+        clientRef: "created:pump-1",
+      });
     }
   });
 });

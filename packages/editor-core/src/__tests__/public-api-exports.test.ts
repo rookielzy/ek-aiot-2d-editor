@@ -35,6 +35,12 @@ describe("public api exports", () => {
     expect(core.validateCanvasIntentCandidate).toBeTypeOf("function");
     expect(core.checkAgentRuntimeCompatibility).toBeTypeOf("function");
     expect(core.sanitizeAgentTimelineEvent).toBeTypeOf("function");
+    expect(core.compileAgentProposal).toBeTypeOf("function");
+    expect(core.checkAgentProposalStale).toBeTypeOf("function");
+    expect(core.applyAgentProposalToDocument).toBeTypeOf("function");
+    expect(core.createAgentProposalTargetSnapshot).toBeTypeOf("function");
+    expect(core.createAgentTargetFingerprint).toBeTypeOf("function");
+    expect(core.patchNodeName).toBeTypeOf("function");
   });
 
   it("不暴露 UI/materials/dnd/store 相关符号", () => {

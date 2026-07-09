@@ -4,14 +4,30 @@ export type AgentValidationIssueCode =
   | "agent_runtime_incompatible"
   | "context_budget_exceeded"
   | "empty_target"
+  | "coordinate_out_of_target"
+  | "device_id_duplicate"
+  | "device_info_invalid"
+  | "generated_node_ref_conflict"
+  | "generated_node_ref_duplicate"
+  | "generated_node_ref_missing"
   | "invalid_canvas_target"
   | "invalid_intent_shape"
+  | "intent_conflict"
   | "intent_not_allowed"
   | "material_ambiguous"
   | "material_budget_omitted"
   | "material_not_found"
   | "material_type_required"
   | "node_not_found"
+  | "node_not_writable"
+  | "node_type_not_text"
+  | "pipe_crosses_target_boundary"
+  | "pipe_endpoint_out_of_scope"
+  | "pipe_not_found"
+  | "pipe_not_writable"
+  | "pipe_points_required"
+  | "proposal_apply_failed"
+  | "proposal_stale"
   | "unknown_endpoint_relation"
   | "unknown_intent_kind"
   | "unsafe_raw_field"
@@ -50,6 +66,7 @@ export type CanvasIntent =
       kind: "create_material_node";
       materialType: string;
       position: AgentWorldPoint;
+      clientRef?: string;
     }
   | {
       kind: "move_node";
@@ -168,6 +185,24 @@ function isRecord(value: unknown): value is UnknownRecord {
 function getString(record: UnknownRecord, key: string): string | undefined {
   const value = record[key];
   if (typeof value !== "string") return undefined;
+  return value;
+}
+
+function parseOptionalNonEmptyString(
+  record: UnknownRecord,
+  key: string,
+): string | AgentValidationIssue | undefined {
+  if (record[key] === undefined) return undefined;
+  const value = getString(record, key);
+  if (value === undefined || value.trim().length === 0) {
+    return issue({
+      code: "invalid_intent_shape",
+      path: key,
+      expected: "non-empty string",
+      received: typeof record[key],
+      safeSummary: `Intent field "${key}" must be a non-empty string when provided.`,
+    });
+  }
   return value;
 }
 
@@ -307,7 +342,11 @@ function parseCreateMaterialNode(record: UnknownRecord): CanvasIntent | AgentVal
   if (typeof materialType !== "string") return materialType;
   const position = parsePoint(record.position, "position");
   if ("code" in position) return position;
-  return { kind: "create_material_node", materialType, position };
+  const clientRef = parseOptionalNonEmptyString(record, "clientRef");
+  if (clientRef && typeof clientRef !== "string") return clientRef;
+  return clientRef === undefined
+    ? { kind: "create_material_node", materialType, position }
+    : { kind: "create_material_node", materialType, position, clientRef };
 }
 
 function parseMoveNode(record: UnknownRecord): CanvasIntent | AgentValidationIssue {
