@@ -28,6 +28,15 @@ describe("public api exports", () => {
     expect(core.createRuntimeHttpDatasetConnector).toBeTypeOf("function");
   });
 
+  it("暴露 provider-neutral Agent public contract", () => {
+    expect(core.agentRuntimeProtocolVersion).toBe(1);
+    expect(core.canvasIntentIrVersion).toBe(1);
+    expect(core.buildAgentCanvasContext).toBeTypeOf("function");
+    expect(core.validateCanvasIntentCandidate).toBeTypeOf("function");
+    expect(core.checkAgentRuntimeCompatibility).toBeTypeOf("function");
+    expect(core.sanitizeAgentTimelineEvent).toBeTypeOf("function");
+  });
+
   it("不暴露 UI/materials/dnd/store 相关符号", () => {
     const forbidden = [
       "EditorShell",
@@ -40,6 +49,11 @@ describe("public api exports", () => {
       "resolveBuiltInMaterial",
       "MATERIALS",
       "createMaterialDndPayload",
+      "DeepSeekAgentRuntime",
+      "createDeepSeekAgentRuntime",
+      "createAgentRuntimeServerHandler",
+      "rawProviderResponse",
+      "rawPrompt",
     ];
 
     const api = core as Record<string, unknown>;
