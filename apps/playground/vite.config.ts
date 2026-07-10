@@ -32,7 +32,13 @@ function createAgentRuntimeDevPlugin(env: Readonly<Record<string, string>>): Plu
           },
         },
       });
-      viteRuntime.createViteAgentPlugin({ handler }).configureServer?.(server);
+      const runtimePlugin = viteRuntime.createViteAgentPlugin({ handler });
+      if (typeof runtimePlugin.configureServer !== "function") {
+        throw new TypeError(
+          "The agent runtime Vite plugin must expose a configureServer function.",
+        );
+      }
+      Reflect.apply(runtimePlugin.configureServer, this, [server]);
     },
   };
 }
