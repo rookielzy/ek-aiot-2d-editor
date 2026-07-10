@@ -133,6 +133,25 @@ describe("editor-react editor controller", () => {
     expect(controller.exportDocument().canvas.backgroundColor).toBe("#ffffff");
   });
 
+  it("applyDocument 默认 CLEAR 会清空历史，调用方需要显式传入 CHECKPOINT 才能 undo", () => {
+    const docA = createDoc({ backgroundColor: "#ffffff" });
+    const docB = createDoc({ backgroundColor: "#000000" });
+    const docC = createDoc({ backgroundColor: "#f97316" });
+
+    const controller = createEditorController({ initialDocument: docA });
+    controller.applyDocument(docB, {
+      source: "host",
+      historyPolicy: ApplyDocumentHistoryPolicy.CHECKPOINT,
+    });
+    expect(controller.getSnapshot().capabilities.canUndo).toBe(true);
+
+    controller.applyDocument(docC);
+
+    expect(controller.exportDocument().canvas.backgroundColor).toBe("#f97316");
+    expect(controller.getSnapshot().capabilities.canUndo).toBe(false);
+    expect(controller.getSnapshot().capabilities.canRedo).toBe(false);
+  });
+
   it("onDocumentChange 只在 document-affecting 写入时触发", () => {
     const docA = createDoc({ backgroundColor: "#ffffff" });
     const docB = createDoc({ backgroundColor: "#000000" });
