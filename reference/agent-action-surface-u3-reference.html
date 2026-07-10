@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent Action Surface U3 速查表</title>
+    <link rel="stylesheet" href="../assets/teaching.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Reference</p>
+        <h1>Agent Action Surface U3 速查表</h1>
+        <p class="lead">
+          这页压缩记录 U3 的实现：Vue EditorShell Agent props、review 状态机、drawer 渲染、store
+          apply 和 editor package 依赖边界。
+        </p>
+      </header>
+
+      <section>
+        <h2>一句话</h2>
+        <p>
+          U3 在 <code>@ek-aiot/2d-editor</code> Vue shell 中提供 provider-neutral 的 Agent
+          审查入口； 它消费 U1/U2 core API，但不实现 provider runtime、不调用外部模型、不展示 raw
+          payload。
+        </p>
+      </section>
+
+      <section>
+        <h2>新增入口文件</h2>
+        <ul class="list-tight">
+          <li>
+            <code>packages/editor/src/app/EditorShell.vue</code>：Agent props、drawer
+            open/close、runtime null reset。
+          </li>
+          <li>
+            <code>packages/editor/src/app/components/EditorToolbar.vue</code>：edit mode + runtime
+            时显示 Agent 按钮。
+          </li>
+          <li>
+            <code>packages/editor/src/app/composables/useAgentReview.ts</code>：run/proposal/apply
+            状态机。
+          </li>
+          <li><code>packages/editor/src/app/components/AgentDrawer.vue</code>：安全审查 UI。</li>
+          <li>
+            <code>packages/editor/src/stores/editor/actions/agent.actions.ts</code>：一次 checkpoint
+            + apply document。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>EditorShell Agent Props</h2>
+        <ul class="list-tight">
+          <li><code>agentRuntime?: AgentRuntimeClient | null</code></li>
+          <li><code>agentTarget?: AgentCanvasTarget | null</code></li>
+          <li><code>agentContextRedactionPolicy?: AgentContextRedactionPolicy</code></li>
+          <li><code>agentContextBudgetPolicy?: Partial&lt;AgentContextBudgetPolicy&gt;</code></li>
+          <li>
+            <code>agentSafeSummaryBudgetPolicy?: Partial&lt;AgentSafeSummaryBudgetPolicy&gt;</code>
+          </li>
+          <li>
+            <code>agentDeviceInfoPolicy?: Partial&lt;AgentDeviceInfoValidationPolicy&gt;</code>
+          </li>
+          <li><code>agentExtraContext?: readonly unknown[]</code></li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Target Resolver</h2>
+        <ul class="list-tight">
+          <li>优先使用宿主显式 <code>agentTarget</code>。</li>
+          <li>否则使用 <code>store.selectedNodeIds</code> 构造 selection target。</li>
+          <li>没有 target 时不调用 runtime，run 禁用并显示 target required。</li>
+          <li>U3 不自动从 viewport 推断 rect target。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Review Status</h2>
+        <ul class="list-tight">
+          <li><code>idle</code>：未运行或 reset。</li>
+          <li><code>running</code>：正在构建 context 或等待 runtime。</li>
+          <li>
+            <code>proposal_ready</code>：无 blocking runtime error，已有可审查
+            proposal/unresolved/risk。
+          </li>
+          <li><code>partial_proposal</code>：runtime 有 error，但仍有可审查内容。</li>
+          <li><code>not_configured</code>：runtime 缺配置，优先级高于 partial proposal。</li>
+          <li><code>agent_runtime_incompatible</code>：protocol 或 intent IR 版本不兼容。</li>
+          <li><code>provider_error</code>：runtime throw 或 malformed response。</li>
+          <li><code>apply_failed</code>：本地 draft executor 失败。</li>
+          <li><code>stale</code>：U2 fingerprint stale。</li>
+          <li><code>applied</code> / <code>rejected</code>：用户确认或拒绝。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Runtime Response Handling</h2>
+        <ul class="list-tight">
+          <li>runtime response 先作为 <code>unknown</code> 进入 local normalizer。</li>
+          <li>
+            required
+            fields：versions、<code>timeline</code>、<code>candidateIntents</code>、<code>unresolved</code>、<code>errors</code>。
+          </li>
+          <li>字段缺失或数组类型不对 -> <code>provider_error</code>，不 compile。</li>
+          <li>版本不兼容 -> <code>agent_runtime_incompatible</code>，不 compile。</li>
+          <li>通过后才调用 <code>compileAgentProposal</code>。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Visible Text Safety</h2>
+        <ul class="list-tight">
+          <li>清理控制字符。</li>
+          <li>按 safe-summary budget 截断。</li>
+          <li>
+            发现 raw prompt、raw provider response、reasoning、Bearer token、API key 形态时替换为
+            fallback。
+          </li>
+          <li>对应产生 <code>unsafe_raw_field</code> validation issue。</li>
+          <li>
+            drawer 不展示 raw prompt、provider response、request payload、完整 safe context 或 JSON
+            diff。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Apply 规则</h2>
+        <ul class="list-tight">
+          <li>
+            <code>canApply</code> 只在
+            <code>proposal_ready</code>、<code>partial_proposal</code>、<code>apply_failed</code>
+            开放。
+          </li>
+          <li>必须 editable，必须有 proposal，且 steps 不为空。</li>
+          <li>confirm 调用 <code>store.applyAgentProposal</code>。</li>
+          <li>store action 先跑 <code>applyAgentProposalToDocument</code>。</li>
+          <li><code>ok: false</code> 不写 document，不写 history。</li>
+          <li>
+            <code>ok: true</code> 才一次 <code>checkpointHistory()</code>，再
+            <code>applyDocument(nextDocument)</code>。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Public API / Dependency Boundary</h2>
+        <ul class="list-tight">
+          <li>
+            <code>packages/editor/src/index.ts</code> 只 re-export core provider-neutral Agent
+            类型。
+          </li>
+          <li>不导出 runtime/server/provider adapter。</li>
+          <li>不恢复旧 <code>EditorAgent*</code> 类型契约。</li>
+          <li>
+            editor package 不依赖 AI SDK、MCP SDK、OpenAI/DeepSeek SDK 或
+            <code>@ek-aiot/2d-editor-agent-runtime</code>。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>测试定位</h2>
+        <ul class="list-tight">
+          <li>composable/drawer/shell：<code>editor-agent-review.test.ts</code></li>
+          <li>store apply/history：<code>editor-store-headless-panel-parity.test.ts</code></li>
+          <li>public API：<code>editor-public-api-compat.test.ts</code></li>
+          <li>依赖边界：<code>editor-bundle-externalization.test.ts</code></li>
+        </ul>
+      </section>
+
+      <section class="source-list">
+        <p>
+          相关课程：<a href="../lessons/0003-agent-action-surface-u3-vue-review-entry.html"
+            >U3 Vue 审查入口课程</a
+          >
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

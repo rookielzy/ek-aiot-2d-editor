@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>理解 Agent Action Surface U3 Vue 审查入口</title>
+    <link rel="stylesheet" href="../assets/teaching.css" />
+    <script defer src="../assets/quiz.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Lesson 0003</p>
+        <h1>理解 Agent Action Surface U3 Vue 审查入口</h1>
+        <p class="lead">
+          U3 把 U1/U2 的 provider-neutral core 能力接进 Vue editor shell：宿主注入
+          <code>AgentRuntimeClient</code> 后，用户可以打开 drawer、输入 prompt、审查
+          proposal，并在确认时把 core executor 的 <code>nextDocument</code> 作为一次 history
+          checkpoint 应用到 Pinia store。
+        </p>
+      </header>
+
+      <section>
+        <h2>先抓住一句话</h2>
+        <p>
+          U3 不是 provider runtime，也不是 AI SDK 接入。它是一个本地审查入口：Vue shell 收集 target
+          和安全策略，
+          <code>useAgentReview</code> 负责运行/脱敏/编译/状态机，<code>AgentDrawer</code>
+          只展示安全状态， store action 最后用 U2 apply path 写入 document。
+        </p>
+        <div class="note">
+          可以把 U3
+          理解为“审核柜台”：模型可以提交申请，用户能看到申请摘要和风险，但只有用户确认后，编辑器自己的
+          apply action 才会真正改 document。
+        </div>
+      </section>
+
+      <section>
+        <h2>完整数据流</h2>
+        <div class="flow">
+          <span>Toolbar button</span>
+          <span>Agent drawer</span>
+          <span>safe context</span>
+          <span>runtime response</span>
+          <span>store apply</span>
+        </div>
+        <p>
+          入口在 <code>EditorShell.vue</code>：只有 edit mode 且
+          <code>agentRuntime !== null</code> 时，toolbar 才显示 Agent 按钮。drawer 打开后不直接碰
+          document；它调用 <code>useAgentReview.run()</code>，然后展示 composable 暴露出的 sanitized
+          state。
+        </p>
+      </section>
+
+      <section>
+        <h2>U3 新增了哪些公开能力</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>EditorShell Agent props</h3>
+            <p>
+              新增 <code>agentRuntime</code>、<code>agentTarget</code>、redaction/budget/device
+              policy 和 <code>agentExtraContext</code>。这些都是 core provider-neutral 类型，不包含
+              endpoint、API key 或 provider config。
+            </p>
+          </article>
+          <article class="card">
+            <h3>Toolbar + Drawer</h3>
+            <p>
+              <code>EditorToolbar.vue</code> 增加 Agent 按钮；<code>AgentDrawer.vue</code> 展示
+              prompt、target、 timeline、domain diff、unresolved、warnings、runtime errors 和
+              apply/reject 状态。
+            </p>
+          </article>
+          <article class="card">
+            <h3>Review Controller</h3>
+            <p>
+              <code>useAgentReview.ts</code> 封装 transient run state。它不把
+              proposal、timeline、runtime errors 写进 Pinia state，只把最终 apply 交给 store
+              action。
+            </p>
+          </article>
+          <article class="card">
+            <h3>Store Apply Action</h3>
+            <p>
+              <code>agent.actions.ts</code> 调用 <code>applyAgentProposalToDocument</code>。失败不写
+              document； 成功才 <code>checkpointHistory()</code>，再
+              <code>applyDocument(nextDocument)</code>。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <h2>Target 是怎么决定的</h2>
+        <p>
+          U3 的 target resolver 很保守。宿主显式传入
+          <code>agentTarget</code> 时优先使用它；否则使用当前
+          <code>store.selectedNodeIds</code> 组成 selection target；两者都没有时，run
+          按钮禁用并显示“请选择目标范围”。
+        </p>
+        <p>
+          这意味着 Vue shell 现在不会自动把当前 viewport
+          猜成可写矩形。空白区域创建流程需要宿主显式传
+          <code>{ kind: "rect", rect }</code>，或等后续 stage 增加专门的框选/rect target 能力。
+        </p>
+      </section>
+
+      <section>
+        <h2><code>useAgentReview.run()</code> 做了什么</h2>
+        <ul class="list-tight">
+          <li>
+            先检查 prompt、target、runtime；缺 target 不调用 runtime，缺 runtime 进入
+            <code>not_configured</code>。
+          </li>
+          <li>
+            用 live document、materials、target 和 host policies 调
+            <code>buildAgentCanvasContext</code>。
+          </li>
+          <li>
+            把 <code>AgentRuntimeClient.propose</code> 的返回值当作 <code>unknown</code>，先做本地
+            shape validation。
+          </li>
+          <li>
+            通过 <code>checkAgentRuntimeCompatibility</code> 后，才处理 timeline/errors/unresolved。
+          </li>
+          <li>所有用户可见 runtime 字符串都经过 <code>sanitizeVisibleAgentText</code>。</li>
+          <li>
+            用 <code>compileAgentProposal</code> 生成 proposal，再合并 runtime 和 core 的
+            unresolved/warnings/issues。
+          </li>
+          <li>用递增 <code>runId</code> 忽略过期 promise，避免旧 response 覆盖新 proposal。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>状态机要记这几类</h2>
+        <p>
+          常规路径是 <code>idle -> running -> proposal_ready -> applied</code>。如果 runtime
+          有错误但仍有可审查内容， 会进入 <code>partial_proposal</code>。如果 response
+          malformed，进入 <code>provider_error</code>。如果 protocol 或 IR 版本不匹配，进入
+          <code>agent_runtime_incompatible</code>。
+        </p>
+        <p>
+          最容易混淆的是 <code>not_configured</code>、<code>stale</code> 和
+          <code>apply_failed</code>： <code>not_configured</code> 是 runtime 配置问题；<code
+            >stale</code
+          >
+          是 U2 fingerprint 发现目标变了； <code>apply_failed</code> 是本地 deterministic draft
+          executor 没执行到预期。
+        </p>
+      </section>
+
+      <section>
+        <h2>Drawer 只展示安全摘要</h2>
+        <p>
+          <code>AgentDrawer.vue</code> 不展示 raw JSON diff、raw prompt、provider request、provider
+          response、reasoning 或完整 safe context。timeline tool summary 默认折叠，domain diff
+          按业务分组展示，unresolved 和 warnings 分区显示。
+        </p>
+        <p>
+          这条边界很重要：drawer 是用户审查层，不是 provider debug 面板。未来如果要 debug
+          provider，应该在 U5/runtime 边界做安全日志，而不是让 editor package 展示原始 payload。
+        </p>
+      </section>
+
+      <section>
+        <h2>确认 apply 时为什么安全</h2>
+        <p>
+          确认按钮不是直接把 proposal 写入 store。它调用 <code>review.confirm()</code>，再进入
+          <code>store.applyAgentProposal({ proposal, materials })</code>。store action 用当前
+          document 重新跑 <code>applyAgentProposalToDocument</code>，所以 U2 的 stale check 和 draft
+          executor 仍然是最后一道本地边界。
+        </p>
+        <p>
+          成功时只产生一次 history checkpoint。失败时，无论是 <code>stale</code> 还是
+          <code>apply_failed</code>，都不会写 document，也不会产生 history。测试还覆盖了 undo
+          能回到应用前 document。
+        </p>
+      </section>
+
+      <section>
+        <h2>这次测试矩阵在守什么</h2>
+        <ul class="list-tight">
+          <li>
+            <code>editor-agent-review.test.ts</code>：composable、drawer、shell wiring 的主验收。
+          </li>
+          <li>
+            <code>editor-store-headless-panel-parity.test.ts</code>：store apply
+            成功/失败/history/undo 语义。
+          </li>
+          <li>
+            <code>editor-public-api-compat.test.ts</code>：只公开 provider-neutral core Agent 类型。
+          </li>
+          <li>
+            <code>editor-bundle-externalization.test.ts</code>：禁止 AI SDK、provider SDK 和 runtime
+            package 进入 editor 包。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>快速自测</h2>
+        <div class="quiz" aria-label="Agent U3 quiz">
+          <div class="quiz-question" data-answer="a">
+            <p><strong>1. U3 的中心产物是什么？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">审查入口</button>
+              <button type="button" data-choice="b">运行服务</button>
+              <button type="button" data-choice="c">画布实例</button>
+              <button type="button" data-choice="d">文档补丁</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+          <div class="quiz-question" data-answer="a">
+            <p><strong>2. runtime response 在 UI 层先被当成什么？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">未知载荷</button>
+              <button type="button" data-choice="b">可信对象</button>
+              <button type="button" data-choice="c">原始日志</button>
+              <button type="button" data-choice="d">文档补丁</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+          <div class="quiz-question" data-answer="a">
+            <p><strong>3. confirm 成功后 history 应该怎样？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">一次历史</button>
+              <button type="button" data-choice="b">多次历史</button>
+              <button type="button" data-choice="c">跳过校验</button>
+              <button type="button" data-choice="d">直接改库</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>读代码顺序</h2>
+        <p>
+          先读 <code>EditorShell.vue</code> 的 agent props 和 drawer wiring；再读
+          <code>useAgentReview.ts</code> 的 <code>run()</code> 和 <code>confirm()</code>；最后读
+          <code>AgentDrawer.vue</code> 看哪些状态被渲染，读 <code>agent.actions.ts</code> 确认 store
+          只在 core apply 成功后写入。
+        </p>
+        <p>
+          如果有地方不清楚，直接问 agent：比如“为什么 not_configured 不能允许 apply？”或“为什么
+          drawer 不展示 raw provider response？”。这些问题都能回到 U3 的审查边界来解释。
+        </p>
+      </section>
+
+      <section class="source-list">
+        <p><strong>主资料：</strong></p>
+        <p>
+          <a href="../docs/plans/2026-07-09-003-feat-agent-action-surface-u3-detailed-plan.md"
+            >U3 详细计划</a
+          >
+          · <a href="../packages/editor/src/app/EditorShell.vue">EditorShell.vue</a> ·
+          <a href="../packages/editor/src/app/composables/useAgentReview.ts">useAgentReview.ts</a>
+          · <a href="../packages/editor/src/app/components/AgentDrawer.vue">AgentDrawer.vue</a> ·
+          <a href="../packages/editor/src/stores/editor/actions/agent.actions.ts"
+            >agent.actions.ts</a
+          >
+          · <a href="../reference/agent-action-surface-u3-reference.html">速查表</a>
+        </p>
+      </section>
+    </main>
+  </body>
+</html>
