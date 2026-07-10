@@ -397,9 +397,9 @@ describe("useAgentReview", () => {
       await mounted.review().run();
     });
 
-    expect(mounted.review().warnings.some((issue) => issue.code === "context_budget_exceeded")).toBe(
-      true,
-    );
+    expect(
+      mounted.review().warnings.some((issue) => issue.code === "context_budget_exceeded"),
+    ).toBe(true);
     expect(mounted.review().skipped.length).toBeGreaterThan(0);
 
     await unmountHarness(mounted.root, mounted.container);
@@ -569,9 +569,9 @@ describe("useAgentReview", () => {
     expect(mounted.review().status).toBe("not_configured");
     expect(mounted.review().proposal?.steps).toHaveLength(1);
     expect(mounted.review().canApply).toBe(false);
-    expect(mounted.review().warnings.some((issue) => issue.code === "unsupported_extra_context")).toBe(
-      true,
-    );
+    expect(
+      mounted.review().warnings.some((issue) => issue.code === "unsupported_extra_context"),
+    ).toBe(true);
 
     await unmountHarness(mounted.root, mounted.container);
   });
@@ -605,9 +605,9 @@ describe("useAgentReview", () => {
     expect(visible).not.toContain("SECRET_PROMPT");
     expect(visible).not.toContain("RAW_PROVIDER_RESPONSE");
     expect(visible).not.toContain("api_key");
-    expect(mounted.review().validationIssues.some((issue) => issue.code === "unsafe_raw_field")).toBe(
-      true,
-    );
+    expect(
+      mounted.review().validationIssues.some((issue) => issue.code === "unsafe_raw_field"),
+    ).toBe(true);
 
     await unmountHarness(mounted.root, mounted.container);
   });
@@ -917,7 +917,10 @@ describe("useAgentReview", () => {
     await unmountHarness(noRuntime.root, noRuntime.container);
 
     const preview = await render(
-      <ReactEditorShell initialMode={EditorMode.PREVIEW} agentRuntime={createRuntime(buildRuntimeResponse())} />,
+      <ReactEditorShell
+        initialMode={EditorMode.PREVIEW}
+        agentRuntime={createRuntime(buildRuntimeResponse())}
+      />,
     );
     expect(
       Array.from(preview.container.querySelectorAll("button")).some(
@@ -928,7 +931,9 @@ describe("useAgentReview", () => {
   });
 
   it("ReactEditorShell edit mode + runtime 显示 Agent button，关闭 drawer 后焦点回到 toolbar button", async () => {
-    const mounted = await render(<ReactEditorShell agentRuntime={createRuntime(buildRuntimeResponse())} />);
+    const mounted = await render(
+      <ReactEditorShell agentRuntime={createRuntime(buildRuntimeResponse())} />,
+    );
     const agentButton = findButton(mounted.container, "Agent");
 
     await act(async () => {
@@ -1022,7 +1027,11 @@ describe("useAgentReview", () => {
 
     await act(async () => {
       mounted.root.render(
-        <ReactEditorShell controller={controller} mode={EditorMode.PREVIEW} agentRuntime={runtime} />,
+        <ReactEditorShell
+          controller={controller}
+          mode={EditorMode.PREVIEW}
+          agentRuntime={runtime}
+        />,
       );
     });
 

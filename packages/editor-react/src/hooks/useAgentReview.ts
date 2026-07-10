@@ -325,7 +325,18 @@ function normalizeAgentRuntimeResponse(value: unknown): NormalizedRuntimeRespons
 }
 
 function stripControlCharacters(value: string): string {
-  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ");
+  let out = "";
+  for (const char of value) {
+    const code = char.charCodeAt(0);
+    const control =
+      (code >= 0 && code <= 8) ||
+      code === 11 ||
+      code === 12 ||
+      (code >= 14 && code <= 31) ||
+      code === 127;
+    out += control ? " " : char;
+  }
+  return out;
 }
 
 function containsUnsafeVisibleText(value: string, rawPrompt: string): boolean {
@@ -506,10 +517,10 @@ function sanitizeDomainDiffItem(params: {
   return { item: next, issues };
 }
 
-function sanitizeDomainDiff(params: {
+function sanitizeDomainDiff(params: { diff: AgentDomainDiff; rawPrompt: string }): {
   diff: AgentDomainDiff;
-  rawPrompt: string;
-}): { diff: AgentDomainDiff; issues: AgentValidationIssue[] } {
+  issues: AgentValidationIssue[];
+} {
   const issues: AgentValidationIssue[] = [];
 
   function sanitizeGroup(group: keyof AgentDomainDiff): AgentDomainDiffItem[] {
