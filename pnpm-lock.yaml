@@ -46,6 +46,9 @@ importers:
       '@ek-aiot/2d-editor':
         specifier: workspace:*
         version: link:../../packages/editor
+      '@ek-aiot/2d-editor-agent-runtime':
+        specifier: workspace:*
+        version: link:../../packages/editor-agent-runtime
       '@ek-aiot/2d-editor-core':
         specifier: workspace:*
         version: link:../../packages/editor-core

@@ -30,6 +30,8 @@ vi.mock("@ek-aiot/2d-editor", async () => {
       locale: { type: String, default: "zh-CN" },
       materials: { type: Array, default: () => [] },
       materialMergeStrategy: { type: String, default: "append" },
+      agentRuntime: { type: Object, default: null },
+      agentTarget: { type: Object, default: null },
       storeId: { type: String, required: true },
     },
     setup(props) {

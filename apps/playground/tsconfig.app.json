@@ -8,7 +8,10 @@
       "@ek-aiot/2d-editor": ["../../packages/editor/src/index.ts"],
       "@ek-aiot/2d-editor/*": ["../../packages/editor/src/*"],
       "@ek-aiot/2d-editor-core": ["../../packages/editor-core/src/index.ts"],
-      "@ek-aiot/2d-editor-core/*": ["../../packages/editor-core/src/*"]
+      "@ek-aiot/2d-editor-core/*": ["../../packages/editor-core/src/*"],
+      "@ek-aiot/2d-editor-agent-runtime/client": [
+        "../../packages/editor-agent-runtime/src/client/index.ts"
+      ]
     },
 
     /* Linting */

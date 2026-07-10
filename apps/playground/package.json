@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "predev": "pnpm --filter @ek-aiot/2d-editor-agent-runtime... build",
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
     "typecheck": "vue-tsc -b",
@@ -14,6 +15,7 @@
   "dependencies": {
     "@ek-aiot/2d-editor": "workspace:*",
     "@ek-aiot/2d-editor-core": "workspace:*",
+    "@ek-aiot/2d-editor-agent-runtime": "workspace:*",
     "konva": "^10.2.0",
     "pinia": "^3.0.4",
     "vue": "^3.5.25"

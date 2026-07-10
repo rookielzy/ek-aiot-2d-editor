@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createAgentRuntimeClient } from "@ek-aiot/2d-editor-agent-runtime/client";
 import {
   createEditorStore,
   EditorLayout,
@@ -10,6 +11,7 @@ import {
   MaterialMergeStrategy,
   type BindingRuntimeValue,
   type BindingValues,
+  type AgentCanvasTarget,
   type EditorLayoutType,
   type EditorLocaleType,
   type MaterialItem,
@@ -39,6 +41,11 @@ const emptyBindingValues: BindingValues = {};
 const mainStoreId = "playground-main";
 const leftStoreId = "playground-a";
 const rightStoreId = "playground-b";
+const agentRuntime = createAgentRuntimeClient({ endpoint: "/api/agent/propose" });
+const agentTarget = {
+  kind: "rect",
+  rect: { x: 0, y: 0, width: 1024, height: 768 },
+} satisfies AgentCanvasTarget;
 const playgroundActionButtonClass =
   "min-h-11 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 transition hover:border-slate-400 hover:bg-slate-50";
 const playgroundInputClass =
@@ -604,6 +611,8 @@ const behaviorHints = computed<string[]>(() => {
           :locale="locale"
           :materials="runtimeMaterials"
           :material-merge-strategy="materialStrategy"
+          :agent-runtime="agentRuntime"
+          :agent-target="agentTarget"
           :store-id="mainStoreId"
         />
       </div>
@@ -627,6 +636,8 @@ const behaviorHints = computed<string[]>(() => {
               :locale="locale"
               :materials="runtimeMaterials"
               :material-merge-strategy="materialStrategy"
+              :agent-runtime="agentRuntime"
+              :agent-target="agentTarget"
               :store-id="leftStoreId"
             />
           </div>
@@ -650,6 +661,8 @@ const behaviorHints = computed<string[]>(() => {
               :locale="locale"
               :materials="runtimeMaterials"
               :material-merge-strategy="materialStrategy"
+              :agent-runtime="agentRuntime"
+              :agent-target="agentTarget"
               :store-id="rightStoreId"
             />
           </div>
