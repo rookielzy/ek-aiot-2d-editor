@@ -1,7 +1,11 @@
 import { useEffect, useId, useMemo, useRef } from "react";
 import type { AgentDomainDiffItem } from "@ek-aiot/2d-editor-core";
 
-import type { AgentReviewController, AgentReviewStatus } from "../hooks/useAgentReview";
+import type {
+  AgentReviewApplyDisabledReason,
+  AgentReviewController,
+  AgentReviewStatus,
+} from "../hooks/useAgentReview";
 import type { ReactEditorMessages } from "../i18n/messages";
 
 export type AgentDrawerProps = {
@@ -60,20 +64,28 @@ function getTargetSummary(review: AgentReviewController, copy: AgentMessages): s
   return `${copy.targetRect}: ${rect.x},${rect.y} ${rect.width}x${rect.height}`;
 }
 
-function getApplyDisabledReason(params: {
-  editable: boolean;
-  review: AgentReviewController;
-  copy: AgentMessages;
-}): string {
-  if (!params.editable) return params.copy.applyDisabledReadonly;
-  if (params.review.status === "running") return params.copy.applyDisabledRunning;
-  if (params.review.status === "stale") return params.copy.applyDisabledStale;
-  if (params.review.status === "applied" || params.review.status === "rejected") {
-    return params.copy.applyDisabledStatus;
+function getApplyDisabledReasonText(
+  reason: AgentReviewApplyDisabledReason,
+  copy: AgentMessages,
+): string {
+  switch (reason) {
+    case "readonly":
+      return copy.applyDisabledReadonly;
+    case "running":
+      return copy.applyDisabledRunning;
+    case "stale":
+      return copy.applyDisabledStale;
+    case "status":
+      return copy.applyDisabledStatus;
+    case "malformed":
+      return copy.applyDisabledMalformed;
+    case "empty":
+      return copy.applyDisabledEmpty;
+    case "unsafe":
+      return copy.applyDisabledUnsafe;
+    case null:
+      return "";
   }
-  if (!params.review.proposal) return params.copy.applyDisabledMalformed;
-  if (params.review.proposal.steps.length === 0) return params.copy.applyDisabledEmpty;
-  return "";
 }
 
 function renderDiffItem(item: AgentDomainDiffItem, copy: AgentMessages) {
@@ -148,7 +160,7 @@ export function AgentDrawer({ open, editable, review, messages, onClose }: Agent
     review.proposal !== null && review.status !== "applied" && review.status !== "rejected";
   const runDisabled = !editable || !review.canRun;
   const applyDisabled = !editable || !review.canApply;
-  const applyDisabledReason = getApplyDisabledReason({ editable, review, copy });
+  const applyDisabledReason = getApplyDisabledReasonText(review.applyDisabledReason, copy);
 
   return (
     <div className="ek-editor-react__agent-drawer-backdrop">

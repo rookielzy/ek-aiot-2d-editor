@@ -6,6 +6,48 @@ export type DeepPartial<T> = {
       : T[K];
 };
 
+export type LegacyReactAgentMessages = Partial<{
+  subtitle: string;
+  promptLabel: string;
+  audit: string;
+  propose: string;
+  proposalReadonly: string;
+  emptyAudit: string;
+  noProposal: string;
+  issues: string;
+  affected: string;
+  auditId: string;
+  toolCalls: string;
+  error: string;
+  proposal: string;
+  summary: string;
+  rationale: string;
+  risk: string;
+  diff: string;
+  noDiff: string;
+  approve: string;
+  denied: string;
+  approvalWarning: string;
+  blocked: string;
+  unknownNode: string;
+  severityInfo: string;
+  severityWarning: string;
+  severityError: string;
+  statusOk: string;
+  statusWarning: string;
+  statusError: string;
+  categoryDocument: string;
+  categoryBinding: string;
+  categoryRuntimeRule: string;
+  categoryPipeFlow: string;
+  categoryRuntimeDataset: string;
+  categoryLayout: string;
+  categoryMaterial: string;
+  categorySecurity: string;
+  categoryDiff: string;
+  categoryUnknown: string;
+}>;
+
 export interface ReactEditorMessages {
   shell: {
     brand: string;
@@ -84,7 +126,8 @@ export interface ReactEditorMessages {
     applyDisabledEmpty: string;
     applyDisabledStatus: string;
     applyDisabledRunning: string;
-  };
+    applyDisabledUnsafe: string;
+  } & LegacyReactAgentMessages;
   dataSources: {
     title: string;
     close: string;
@@ -429,6 +472,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     applyDisabledEmpty: "proposal 没有实际变更",
     applyDisabledStatus: "proposal 已处理",
     applyDisabledRunning: "正在运行",
+    applyDisabledUnsafe: "proposal 包含不安全文本，请重新生成",
   },
   dataSources: {
     title: "HTTP 数据源",

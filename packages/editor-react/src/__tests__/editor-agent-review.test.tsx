@@ -454,6 +454,30 @@ describe("useAgentReview", () => {
     await unmountHarness(mounted.root, mounted.container);
   });
 
+  it("显式空 selection target 不调用 runtime", async () => {
+    const controller = createEditorController({
+      initialDocument: buildDocument([buildNode("node-1")]),
+    });
+    const runtime = createRuntime(buildRuntimeResponse());
+    const mounted = await renderHookHarness({
+      controller,
+      runtime,
+      agentTarget: { kind: "selection", nodeIds: [] },
+    });
+
+    await act(async () => {
+      mounted.review().setPrompt("运行");
+      await mounted.review().run();
+    });
+
+    expect(runtime.propose).not.toHaveBeenCalled();
+    expect(mounted.review().canRun).toBe(false);
+    expect(mounted.review().status).toBe("idle");
+    expect(mounted.review().warnings[0]?.code).toBe("empty_target");
+
+    await unmountHarness(mounted.root, mounted.container);
+  });
+
   it("忽略较早 run 的迟到结果", async () => {
     const controller = createEditorController({
       initialDocument: buildDocument([buildNode("node-1", "旧名称")]),
@@ -495,6 +519,74 @@ describe("useAgentReview", () => {
     expect(mounted.review().proposal?.domainDiff.nameChanges[0]?.after).toBe("第二次");
 
     await unmountHarness(mounted.root, mounted.container);
+  });
+
+  it("runtime identity 变化后忽略旧 in-flight 结果", async () => {
+    const controller = createEditorController({
+      initialDocument: buildDocument([buildNode("node-1")]),
+    });
+    controller.actions.setSelectedNodeIds(["node-1"]);
+    const first = createDeferred<AgentRuntimeProposeResponse>();
+    const firstRuntime: AgentRuntimeClient = { propose: vi.fn(async () => first.promise) };
+    const secondRuntime = createRuntime(
+      buildRuntimeResponse({
+        candidateIntents: [{ kind: "set_node_name", nodeId: "node-1", name: "第二个 runtime" }],
+      }),
+    );
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    let currentReview: AgentReviewController | null = null;
+
+    function Harness({ runtime }: { runtime: AgentRuntimeClient }) {
+      currentReview = useAgentReview({ runtime });
+      return null;
+    }
+
+    const review = () => {
+      if (!currentReview) throw new Error("Agent review harness has not rendered");
+      return currentReview;
+    };
+
+    await act(async () => {
+      root.render(
+        <EditorControllerProvider controller={controller}>
+          <Harness runtime={firstRuntime} />
+        </EditorControllerProvider>,
+      );
+    });
+
+    let firstRun!: Promise<void>;
+    await act(async () => {
+      review().setPrompt("改名");
+      firstRun = review().run();
+      await Promise.resolve();
+    });
+    expect(review().status).toBe("running");
+
+    await act(async () => {
+      root.render(
+        <EditorControllerProvider controller={controller}>
+          <Harness runtime={secondRuntime} />
+        </EditorControllerProvider>,
+      );
+    });
+    expect(review().status).toBe("idle");
+
+    await act(async () => {
+      first.resolve(
+        buildRuntimeResponse({
+          candidateIntents: [{ kind: "set_node_name", nodeId: "node-1", name: "第一个 runtime" }],
+        }) as AgentRuntimeProposeResponse,
+      );
+      await firstRun;
+    });
+
+    expect(review().proposal).toBeNull();
+    expect(review().status).toBe("idle");
+    expect(controller.exportDocument().nodes[0]?.name).toBe("node-1");
+
+    await unmountHarness(root, container);
   });
 
   it("runtime 版本不兼容时不进入 compiler/apply path", async () => {
@@ -569,6 +661,7 @@ describe("useAgentReview", () => {
     expect(mounted.review().status).toBe("not_configured");
     expect(mounted.review().proposal?.steps).toHaveLength(1);
     expect(mounted.review().canApply).toBe(false);
+    expect(mounted.review().applyDisabledReason).toBe("status");
     expect(
       mounted.review().warnings.some((issue) => issue.code === "unsupported_extra_context"),
     ).toBe(true);
@@ -584,9 +677,28 @@ describe("useAgentReview", () => {
     const runtime = createRuntime(
       buildRuntimeResponse({
         timeline: [
-          buildTimeline("SECRET_PROMPT RAW_PROVIDER_RESPONSE reasoning Bearer token-value"),
+          {
+            ...buildTimeline("SECRET_PROMPT RAW_PROVIDER_RESPONSE reasoning Bearer token-value"),
+            tool: {
+              toolName: "SECRET_PROMPT api_key=secret",
+              inputSummary: "SECRET_PROMPT authorization: Bearer token-value",
+              outputSummary: "SECRET_PROMPT chain-of-thought",
+            },
+          },
         ],
-        unresolved: [{ code: "unsafe", safeSummary: "SECRET_PROMPT api_key=secret" }],
+        candidateIntents: [
+          {
+            kind: "unresolved_request",
+            code: "candidate_unsafe",
+            safeSummary: "SECRET_PROMPT api_key=secret",
+          },
+          {
+            kind: "create_material_node",
+            materialType: "SECRET_PROMPT api_key=secret",
+            position: { x: 120, y: 120 },
+          },
+        ],
+        unresolved: [{ code: "runtime_unsafe", safeSummary: "SECRET_PROMPT api_key=secret" }],
         errors: [{ code: "provider_error", safeSummary: "SECRET_PROMPT sk-secret123" }],
       }),
     );
@@ -599,8 +711,16 @@ describe("useAgentReview", () => {
 
     const visible = [
       mounted.review().timeline[0]?.safeSummary,
+      mounted.review().timeline[0]?.tool?.toolName,
+      mounted.review().timeline[0]?.tool?.inputSummary,
+      mounted.review().timeline[0]?.tool?.outputSummary,
       mounted.review().unresolved[0]?.safeSummary,
+      mounted.review().unresolved[1]?.safeSummary,
       mounted.review().runtimeErrors[0]?.safeSummary,
+      mounted
+        .review()
+        .validationIssues.map((issue) => issue.safeSummary)
+        .join(" "),
     ].join(" ");
     expect(visible).not.toContain("SECRET_PROMPT");
     expect(visible).not.toContain("RAW_PROVIDER_RESPONSE");
@@ -608,6 +728,39 @@ describe("useAgentReview", () => {
     expect(
       mounted.review().validationIssues.some((issue) => issue.code === "unsafe_raw_field"),
     ).toBe(true);
+
+    await unmountHarness(mounted.root, mounted.container);
+  });
+
+  it("unsafe executable proposal text disables apply and leaves document unchanged", async () => {
+    const controller = createEditorController({
+      initialDocument: buildDocument([buildNode("node-1", "旧名称")]),
+    });
+    controller.actions.setSelectedNodeIds(["node-1"]);
+    const runtime = createRuntime(
+      buildRuntimeResponse({
+        candidateIntents: [
+          { kind: "set_node_name", nodeId: "node-1", name: "SECRET_PROMPT api_key=secret" },
+        ],
+      }),
+    );
+    const mounted = await renderHookHarness({ controller, runtime });
+
+    await act(async () => {
+      mounted.review().setPrompt("SECRET_PROMPT");
+      await mounted.review().run();
+    });
+
+    expect(mounted.review().status).toBe("proposal_ready");
+    expect(mounted.review().canApply).toBe(false);
+    expect(mounted.review().applyDisabledReason).toBe("unsafe");
+    expect(
+      mounted.review().validationIssues.some((issue) => issue.path?.startsWith("proposal.steps")),
+    ).toBe(true);
+
+    const result = await confirmReview(mounted.review);
+    expect(result).toBeNull();
+    expect(controller.exportDocument().nodes[0]?.name).toBe("旧名称");
 
     await unmountHarness(mounted.root, mounted.container);
   });
@@ -647,6 +800,38 @@ describe("useAgentReview", () => {
 
     controller.actions.undo();
     expect(controller.exportDocument().nodes[0]?.name).toBe("旧名称");
+
+    await unmountHarness(mounted.root, mounted.container);
+  });
+
+  it("selection 变化后仍展示并应用 proposal 捕获的原始 target", async () => {
+    const controller = createEditorController({
+      initialDocument: buildDocument([buildNode("node-a", "A"), buildNode("node-b", "B")]),
+    });
+    controller.actions.setSelectedNodeIds(["node-a"]);
+    const runtime = createRuntime(
+      buildRuntimeResponse({
+        candidateIntents: [{ kind: "set_node_name", nodeId: "node-a", name: "A+" }],
+      }),
+    );
+    const mounted = await renderHookHarness({ controller, runtime });
+
+    await act(async () => {
+      mounted.review().setPrompt("改名");
+      await mounted.review().run();
+    });
+    await act(async () => {
+      controller.actions.setSelectedNodeIds(["node-b"]);
+    });
+
+    expect(mounted.review().target).toEqual({ kind: "selection", nodeIds: ["node-a"] });
+    expect(mounted.review().canApply).toBe(true);
+
+    const result = await confirmReview(mounted.review);
+
+    expect(result?.ok).toBe(true);
+    expect(controller.exportDocument().nodes.find((node) => node.id === "node-a")?.name).toBe("A+");
+    expect(controller.exportDocument().nodes.find((node) => node.id === "node-b")?.name).toBe("B");
 
     await unmountHarness(mounted.root, mounted.container);
   });
@@ -711,6 +896,39 @@ describe("useAgentReview", () => {
     expect(mounted.review().status).toBe("stale");
     expect(controller.exportDocument().nodes[0]?.name).toBe("旧名称");
     expect(records).toHaveLength(recordsBeforeConfirm);
+
+    await unmountHarness(mounted.root, mounted.container);
+  });
+
+  it("apply_failed proposal confirm 不写 document 或 apply history", async () => {
+    const records: Array<{ doc: EditorDocument; meta: EditorDocumentChangeMeta }> = [];
+    const controller = createEditorController({
+      initialDocument: buildDocument([buildNode("node-1", "旧名称")]),
+      onDocumentChange: (doc, meta) => records.push({ doc, meta }),
+    });
+    controller.actions.setSelectedNodeIds(["node-1"]);
+    const runtime = createRuntime(
+      buildRuntimeResponse({
+        candidateIntents: [{ kind: "set_node_name", nodeId: "node-1", name: "新名称" }],
+      }),
+    );
+    const mounted = await renderHookHarness({ controller, runtime });
+
+    await act(async () => {
+      mounted.review().setPrompt("改名");
+      await mounted.review().run();
+    });
+    const step = mounted.review().proposal?.steps[0];
+    if (step?.kind !== "set_node_name") throw new Error("Expected set_node_name step");
+    step.nodeRef = { kind: "existing", nodeId: "missing-node" };
+
+    const result = await confirmReview(mounted.review);
+
+    expect(result?.ok).toBe(false);
+    expect(result && !result.ok ? result.reason : null).toBe("apply_failed");
+    expect(mounted.review().status).toBe("apply_failed");
+    expect(controller.exportDocument().nodes[0]?.name).toBe("旧名称");
+    expect(records).toEqual([]);
 
     await unmountHarness(mounted.root, mounted.container);
   });
@@ -865,6 +1083,30 @@ describe("useAgentReview", () => {
     expect(apply?.disabled).toBe(true);
     expect(getBodyText(mounted.container)).toContain("请选择目标");
     expect(getBodyText(mounted.container)).toContain("当前模式不能应用变更");
+
+    await unmountHarness(mounted.root, mounted.container);
+  });
+
+  it("AgentDrawer not_configured proposal 显示不可 apply 原因", async () => {
+    const controller = createEditorController({
+      initialDocument: buildDocument([buildNode("node-1", "旧名称")]),
+    });
+    controller.actions.setSelectedNodeIds(["node-1"]);
+    const runtime = createRuntime(
+      buildRuntimeResponse({
+        candidateIntents: [{ kind: "set_node_name", nodeId: "node-1", name: "新名称" }],
+        errors: [{ code: "agent_not_configured", safeSummary: "Provider key missing" }],
+      }),
+    );
+    const mounted = await renderDrawerHarness({ controller, runtime });
+
+    await act(async () => {
+      mounted.review().setPrompt("未配置");
+      await mounted.review().run();
+    });
+
+    expect(findButton(mounted.container, "应用").disabled).toBe(true);
+    expect(getBodyTextWithoutFormControls(mounted.container)).toContain("proposal 已处理");
 
     await unmountHarness(mounted.root, mounted.container);
   });

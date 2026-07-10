@@ -18,6 +18,7 @@ import type {
   AgentDeviceInfoValidationPolicy,
   AgentRuntimeClient,
   AgentSafeSummaryBudgetPolicy,
+  ReactEditorShellProps,
 } from "../index";
 
 function collectSourceFiles(dir: string): string[] {
@@ -99,6 +100,24 @@ describe("editor-react public api", () => {
     expect(indexText).not.toContain("Gemini");
   });
 
+  it("React message overrides 继续接受旧 Agent key", () => {
+    type MessagesOverride = NonNullable<ReactEditorShellProps["messages"]>;
+
+    expectTypeOf<MessagesOverride>().toMatchTypeOf<{
+      agent?: {
+        subtitle?: string;
+        promptLabel?: string;
+        audit?: string;
+        propose?: string;
+        approve?: string;
+        denied?: string;
+        severityWarning?: string;
+        statusError?: string;
+        categoryRuntimeDataset?: string;
+      };
+    }>();
+  });
+
   it("React package source 不导入 Vue、Pinia 或 Vue 壳层包", () => {
     const srcDir = `${process.cwd()}/src`;
     const files = collectSourceFiles(srcDir);
@@ -118,12 +137,13 @@ describe("editor-react public api", () => {
       "@langchain/core",
       "langchain",
     ];
-    const importPattern = /from\s+["']([^"']+)["']/g;
+    const importPattern =
+      /\bimport\s+(?:type\s+)?(?:[^"'()]*?\s+from\s+)?["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
 
     const offenders = files.filter((file) => {
       const text = readFileSync(file, "utf8");
       for (const match of text.matchAll(importPattern)) {
-        const specifier = match[1];
+        const specifier = match[1] ?? match[2];
         if (!specifier) continue;
         if (
           forbiddenPackages.some(

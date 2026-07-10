@@ -19,7 +19,6 @@ import {
   type AgentProposalApplySummary,
   type AgentRuntimeClient,
   type AgentRuntimeError,
-  type AgentRuntimeProposeResponse,
   type AgentSafeSummaryBudgetPolicy,
   type AgentSkippedSummary,
   type AgentTimelineEvent,
@@ -47,6 +46,16 @@ export type AgentReviewStatus =
   | "applied"
   | "rejected";
 
+export type AgentReviewApplyDisabledReason =
+  | "readonly"
+  | "running"
+  | "stale"
+  | "status"
+  | "malformed"
+  | "empty"
+  | "unsafe"
+  | null;
+
 export interface UseAgentReviewOptions {
   runtime?: AgentRuntimeClient | null;
   locale?: string;
@@ -73,6 +82,7 @@ export interface AgentReviewController {
   applySummary: AgentProposalApplySummary | null;
   canRun: boolean;
   canApply: boolean;
+  applyDisabledReason: AgentReviewApplyDisabledReason;
   setPrompt: (value: string) => void;
   reset: () => void;
   run: () => Promise<void>;
@@ -82,8 +92,17 @@ export interface AgentReviewController {
 
 type UnknownRecord = Record<string, unknown>;
 
+type NormalizedRuntimeResponseValue = {
+  agentRuntimeProtocolVersion: unknown;
+  canvasIntentIrVersion: unknown;
+  timeline: AgentTimelineEvent[];
+  candidateIntents: readonly unknown[];
+  unresolved: AgentUnresolvedItem[];
+  errors: AgentRuntimeError[];
+};
+
 type NormalizedRuntimeResponse =
-  | { ok: true; response: AgentRuntimeProposeResponse }
+  | { ok: true; response: NormalizedRuntimeResponseValue }
   | { ok: false; issues: AgentValidationIssue[] };
 
 const timelinePhases = new Set<AgentTimelinePhase>([
@@ -312,12 +331,10 @@ function normalizeAgentRuntimeResponse(value: unknown): NormalizedRuntimeRespons
   return {
     ok: true,
     response: {
-      agentRuntimeProtocolVersion:
-        value.agentRuntimeProtocolVersion as AgentRuntimeProposeResponse["agentRuntimeProtocolVersion"],
-      canvasIntentIrVersion:
-        value.canvasIntentIrVersion as AgentRuntimeProposeResponse["canvasIntentIrVersion"],
+      agentRuntimeProtocolVersion: value.agentRuntimeProtocolVersion,
+      canvasIntentIrVersion: value.canvasIntentIrVersion,
       timeline,
-      candidateIntents: value.candidateIntents as AgentRuntimeProposeResponse["candidateIntents"],
+      candidateIntents: value.candidateIntents,
       unresolved,
       errors,
     },
@@ -342,6 +359,18 @@ function stripControlCharacters(value: string): string {
 function containsUnsafeVisibleText(value: string, rawPrompt: string): boolean {
   const prompt = rawPrompt.trim();
   if (prompt.length >= 4 && value.includes(prompt)) return true;
+  return (
+    /\bRAW[_ -]?PROVIDER[_ -]?RESPONSE\b/i.test(value) ||
+    /\bchain[-_\s]?of[-_\s]?thought\b/i.test(value) ||
+    /\breasoning\b/i.test(value) ||
+    /\bBearer\s+[A-Za-z0-9._-]+/i.test(value) ||
+    /\bsk-[A-Za-z0-9._-]{6,}/i.test(value) ||
+    /\bauthorization\s*[:=]/i.test(value) ||
+    /\bapi[-_\s]?key\s*[:=]/i.test(value)
+  );
+}
+
+function containsUnsafeExecutableText(value: string): boolean {
   return (
     /\bRAW[_ -]?PROVIDER[_ -]?RESPONSE\b/i.test(value) ||
     /\bchain[-_\s]?of[-_\s]?thought\b/i.test(value) ||
@@ -398,7 +427,15 @@ function sanitizeTimeline(params: {
     };
 
     if (sanitized.tool) {
-      const tool: AgentTimelineToolSummary = { toolName: sanitized.tool.toolName };
+      const toolName = sanitizeVisibleAgentText({
+        value: sanitized.tool.toolName,
+        fallback: "Agent tool",
+        path: `timeline.${event.id}.tool.toolName`,
+        rawPrompt: params.rawPrompt,
+        maxChars: 80,
+      });
+      issues.push(...toolName.issues);
+      const tool: AgentTimelineToolSummary = { toolName: toolName.text };
       if (sanitized.tool.inputSummary !== undefined) {
         const input = sanitizeVisibleAgentText({
           value: sanitized.tool.inputSummary,
@@ -471,6 +508,105 @@ function sanitizeUnresolvedItems(params: {
     unresolved.push({ ...item, safeSummary: safeSummary.text });
   }
   return { unresolved, issues };
+}
+
+function sanitizeValidationIssues(params: {
+  issues: readonly AgentValidationIssue[];
+  pathPrefix: string;
+  rawPrompt: string;
+}): { issues: AgentValidationIssue[]; sanitizationIssues: AgentValidationIssue[] } {
+  const issues: AgentValidationIssue[] = [];
+  const sanitizationIssues: AgentValidationIssue[] = [];
+  for (const [index, issue] of params.issues.entries()) {
+    const safeSummary = sanitizeVisibleAgentText({
+      value: issue.safeSummary,
+      fallback: "Agent review issue summary was hidden because it contained unsafe content.",
+      path: `${params.pathPrefix}[${index}].safeSummary`,
+      rawPrompt: params.rawPrompt,
+      maxChars: 240,
+    });
+    sanitizationIssues.push(...safeSummary.issues);
+    issues.push({ ...issue, safeSummary: safeSummary.text });
+  }
+  return { issues, sanitizationIssues };
+}
+
+function collectUnsafeProposalStepIssues(
+  steps: readonly AgentProposal["steps"][number][],
+): AgentValidationIssue[] {
+  const issues: AgentValidationIssue[] = [];
+
+  function check(value: string | undefined, path: string): void {
+    if (value === undefined) return;
+    const cleaned = stripControlCharacters(value);
+    if (!containsUnsafeExecutableText(cleaned)) return;
+    issues.push({
+      code: "unsafe_raw_field",
+      severity: "error",
+      path,
+      safeSummary: "Agent proposal contains unsafe executable text and cannot be applied.",
+    });
+  }
+
+  for (const [index, step] of steps.entries()) {
+    const path = `proposal.steps[${index}]`;
+    switch (step.kind) {
+      case "create_material_node":
+        check(step.clientRef, `${path}.clientRef`);
+        check(step.materialType, `${path}.materialType`);
+        break;
+      case "move_node":
+        check(step.nodeId, `${path}.nodeId`);
+        break;
+      case "create_pipe":
+        check(
+          step.endpointNodeRefs?.from.kind === "created"
+            ? step.endpointNodeRefs.from.clientRef
+            : undefined,
+          `${path}.endpointNodeRefs.from`,
+        );
+        check(
+          step.endpointNodeRefs?.to.kind === "created"
+            ? step.endpointNodeRefs.to.clientRef
+            : undefined,
+          `${path}.endpointNodeRefs.to`,
+        );
+        break;
+      case "reconnect_pipe":
+        check(step.pipeId, `${path}.pipeId`);
+        check(
+          step.endpointNodeRefs.from.kind === "created"
+            ? step.endpointNodeRefs.from.clientRef
+            : undefined,
+          `${path}.endpointNodeRefs.from`,
+        );
+        check(
+          step.endpointNodeRefs.to.kind === "created"
+            ? step.endpointNodeRefs.to.clientRef
+            : undefined,
+          `${path}.endpointNodeRefs.to`,
+        );
+        break;
+      case "set_node_text":
+      case "set_node_name":
+        check(
+          step.nodeRef.kind === "created" ? step.nodeRef.clientRef : undefined,
+          `${path}.nodeRef`,
+        );
+        check(step.to, `${path}.to`);
+        break;
+      case "set_device_info":
+        check(
+          step.nodeRef.kind === "created" ? step.nodeRef.clientRef : undefined,
+          `${path}.nodeRef`,
+        );
+        check(step.to.deviceId, `${path}.to.deviceId`);
+        check(step.to.deviceName, `${path}.to.deviceName`);
+        break;
+    }
+  }
+
+  return issues;
 }
 
 function sanitizeDomainDiffItem(params: {
@@ -591,9 +727,36 @@ function resolveAgentTarget(
   explicitTarget: AgentCanvasTarget | null | undefined,
   selectedNodeIds: readonly string[],
 ): AgentCanvasTarget | null {
-  if (explicitTarget) return explicitTarget;
+  if (explicitTarget) {
+    if (explicitTarget.kind === "selection" && explicitTarget.nodeIds.length === 0) return null;
+    return explicitTarget;
+  }
   if (selectedNodeIds.length === 0) return null;
   return { kind: "selection", nodeIds: [...selectedNodeIds] };
+}
+
+function getAgentTargetKey(target: AgentCanvasTarget | null): string {
+  if (!target) return "null";
+  if (target.kind === "selection") return `selection:${target.nodeIds.join("\u0000")}`;
+  const rect = target.rect;
+  return `rect:${rect.x}:${rect.y}:${rect.width}:${rect.height}`;
+}
+
+function getApplyDisabledReason(params: {
+  editable: boolean;
+  status: AgentReviewStatus;
+  proposal: AgentProposal | null;
+  hasUnsafeProposalSteps: boolean;
+}): AgentReviewApplyDisabledReason {
+  if (!params.editable) return "readonly";
+  if (params.status === "running") return "running";
+  if (params.status === "stale") return "stale";
+  if (params.status === "applied" || params.status === "rejected") return "status";
+  if (!params.proposal) return "malformed";
+  if (params.proposal.steps.length === 0) return "empty";
+  if (params.hasUnsafeProposalSteps) return "unsafe";
+  if (!applyableReviewStatuses.has(params.status)) return "status";
+  return null;
 }
 
 export function useAgentReview(options: UseAgentReviewOptions): AgentReviewController {
@@ -612,19 +775,30 @@ export function useAgentReview(options: UseAgentReviewOptions): AgentReviewContr
   const [unresolved, setUnresolved] = useState<AgentUnresolvedItem[]>([]);
   const [skipped, setSkipped] = useState<AgentSkippedSummary[]>([]);
   const [applySummary, setApplySummary] = useState<AgentProposalApplySummary | null>(null);
+  const [proposalTarget, setProposalTarget] = useState<AgentCanvasTarget | null>(null);
+  const [hasUnsafeProposalSteps, setHasUnsafeProposalSteps] = useState(false);
 
-  const target = useMemo<AgentCanvasTarget | null>(() => {
+  const liveTarget = useMemo<AgentCanvasTarget | null>(() => {
     return resolveAgentTarget(options.agentTarget, snapshot.selectedNodeIds);
   }, [options.agentTarget, snapshot.selectedNodeIds]);
+  const liveTargetKey = useMemo(() => getAgentTargetKey(liveTarget), [liveTarget]);
+  const target = proposalTarget ?? liveTarget;
+
+  const editable = options.editable !== false;
+  const runtime = options.runtime ?? null;
+  const previousRuntimeRef = useRef(runtime);
+  const latestRuntimeRef = useRef(runtime);
+  const latestEditableRef = useRef(editable);
+  const latestLiveTargetKeyRef = useRef("");
+  latestRuntimeRef.current = runtime;
+  latestEditableRef.current = editable;
+  latestLiveTargetKeyRef.current = liveTargetKey;
 
   useEffect(() => {
     return () => {
       runIdRef.current += 1;
     };
   }, []);
-
-  const editable = options.editable !== false;
-  const runtime = options.runtime ?? null;
 
   const resetReviewState = useCallback(() => {
     setTimeline([]);
@@ -635,6 +809,8 @@ export function useAgentReview(options: UseAgentReviewOptions): AgentReviewContr
     setUnresolved([]);
     setSkipped([]);
     setApplySummary(null);
+    setProposalTarget(null);
+    setHasUnsafeProposalSteps(false);
   }, []);
 
   const reset = useCallback(() => {
@@ -642,6 +818,20 @@ export function useAgentReview(options: UseAgentReviewOptions): AgentReviewContr
     setStatus("idle");
     resetReviewState();
   }, [resetReviewState]);
+
+  useEffect(() => {
+    if (previousRuntimeRef.current === runtime) return;
+    previousRuntimeRef.current = runtime;
+    runIdRef.current += 1;
+    setStatus("idle");
+    resetReviewState();
+  }, [resetReviewState, runtime]);
+
+  useEffect(() => {
+    if (editable) return;
+    runIdRef.current += 1;
+    setStatus((current) => (current === "running" ? "idle" : current));
+  }, [editable]);
 
   const setPrompt = useCallback((value: string) => {
     promptRef.current = value;
@@ -651,15 +841,17 @@ export function useAgentReview(options: UseAgentReviewOptions): AgentReviewContr
   const canRun =
     editable &&
     runtime !== null &&
-    target !== null &&
+    liveTarget !== null &&
     prompt.trim().length > 0 &&
     status !== "running";
 
-  const canApply =
-    editable &&
-    applyableReviewStatuses.has(status) &&
-    proposal !== null &&
-    proposal.steps.length > 0;
+  const applyDisabledReason = getApplyDisabledReason({
+    editable,
+    status,
+    proposal,
+    hasUnsafeProposalSteps,
+  });
+  const canApply = applyDisabledReason === null;
 
   const run = useCallback(async (): Promise<void> => {
     const nextRunId = runIdRef.current + 1;
@@ -706,6 +898,7 @@ export function useAgentReview(options: UseAgentReviewOptions): AgentReviewContr
     });
     setWarnings([...context.warnings]);
     setSkipped([...context.skipped]);
+    const activeTargetKey = getAgentTargetKey(activeTarget);
 
     try {
       const rawResponse: unknown = await activeRuntime.propose({
@@ -719,6 +912,13 @@ export function useAgentReview(options: UseAgentReviewOptions): AgentReviewContr
         context,
       });
       if (runIdRef.current !== nextRunId) return;
+      if (
+        activeRuntime !== latestRuntimeRef.current ||
+        !latestEditableRef.current ||
+        activeTargetKey !== latestLiveTargetKeyRef.current
+      ) {
+        return;
+      }
 
       const normalized = normalizeAgentRuntimeResponse(rawResponse);
       if (!normalized.ok) {
@@ -734,7 +934,15 @@ export function useAgentReview(options: UseAgentReviewOptions): AgentReviewContr
       });
       if (!compatibility.compatible) {
         setStatus("agent_runtime_incompatible");
-        setValidationIssues(compatibility.issues);
+        const sanitizedCompatibilityIssues = sanitizeValidationIssues({
+          issues: compatibility.issues,
+          pathPrefix: "compatibility.issues",
+          rawPrompt: trimmedPrompt,
+        });
+        setValidationIssues([
+          ...sanitizedCompatibilityIssues.issues,
+          ...sanitizedCompatibilityIssues.sanitizationIssues,
+        ]);
         return;
       }
 
@@ -764,9 +972,27 @@ export function useAgentReview(options: UseAgentReviewOptions): AgentReviewContr
         diff: compiled.domainDiff,
         rawPrompt: trimmedPrompt,
       });
+      const sanitizedProposalUnresolved = sanitizeUnresolvedItems({
+        unresolved: compiled.unresolved,
+        rawPrompt: trimmedPrompt,
+      });
+      const sanitizedProposalWarnings = sanitizeValidationIssues({
+        issues: compiled.warnings,
+        pathPrefix: "proposal.warnings",
+        rawPrompt: trimmedPrompt,
+      });
+      const sanitizedProposalValidationIssues = sanitizeValidationIssues({
+        issues: compiled.validationIssues,
+        pathPrefix: "proposal.validationIssues",
+        rawPrompt: trimmedPrompt,
+      });
+      const unsafeProposalStepIssues = collectUnsafeProposalStepIssues(compiled.steps);
       const safeProposal: AgentProposal = {
         ...compiled,
         domainDiff: sanitizedDomainDiff.diff,
+        unresolved: sanitizedProposalUnresolved.unresolved,
+        warnings: sanitizedProposalWarnings.issues,
+        validationIssues: sanitizedProposalValidationIssues.issues,
       };
 
       const nextUnresolved = [...sanitizedUnresolved.unresolved, ...safeProposal.unresolved];
@@ -776,13 +1002,19 @@ export function useAgentReview(options: UseAgentReviewOptions): AgentReviewContr
         ...sanitizedTimeline.issues,
         ...sanitizedErrors.issues,
         ...sanitizedUnresolved.issues,
+        ...sanitizedProposalUnresolved.issues,
         ...sanitizedDomainDiff.issues,
+        ...sanitizedProposalWarnings.sanitizationIssues,
+        ...sanitizedProposalValidationIssues.sanitizationIssues,
+        ...unsafeProposalStepIssues,
         ...safeProposal.validationIssues,
       ];
 
       setTimeline(sanitizedTimeline.timeline);
       setRuntimeErrors(sanitizedErrors.errors);
       setProposal(safeProposal);
+      setProposalTarget(activeTarget);
+      setHasUnsafeProposalSteps(unsafeProposalStepIssues.length > 0);
       setUnresolved(nextUnresolved);
       setWarnings(nextWarnings);
       setValidationIssues(nextValidationIssues);
@@ -808,6 +1040,7 @@ export function useAgentReview(options: UseAgentReviewOptions): AgentReviewContr
       }
     } catch (error) {
       if (runIdRef.current !== nextRunId) return;
+      if (activeRuntime !== latestRuntimeRef.current || !latestEditableRef.current) return;
       const failure = normalizeThrownRuntimeFailure(error, trimmedPrompt);
       setStatus(failure.status);
       setRuntimeErrors(failure.errors);
@@ -847,7 +1080,15 @@ export function useAgentReview(options: UseAgentReviewOptions): AgentReviewContr
       return result;
     }
 
-    setValidationIssues(result.issues);
+    const sanitizedApplyIssues = sanitizeValidationIssues({
+      issues: result.issues,
+      pathPrefix: "apply.issues",
+      rawPrompt: promptRef.current,
+    });
+    setValidationIssues([
+      ...sanitizedApplyIssues.issues,
+      ...sanitizedApplyIssues.sanitizationIssues,
+    ]);
     setStatus(result.reason === "stale" ? "stale" : "apply_failed");
     return result;
   }, [canApply, controller, proposal]);
@@ -871,6 +1112,7 @@ export function useAgentReview(options: UseAgentReviewOptions): AgentReviewContr
     applySummary,
     canRun,
     canApply,
+    applyDisabledReason,
     setPrompt,
     reset,
     run,
