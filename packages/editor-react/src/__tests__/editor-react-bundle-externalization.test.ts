@@ -13,6 +13,7 @@ type PackageJsonShape = {
   scripts?: Record<string, string>;
   dependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
 };
 
 describe("editor-react bundle externalization", () => {
@@ -53,6 +54,7 @@ describe("editor-react bundle externalization", () => {
     for (const name of forbiddenProviderPackages) {
       expect(packageJson.dependencies?.[name]).toBeUndefined();
       expect(packageJson.peerDependencies?.[name]).toBeUndefined();
+      expect(packageJson.devDependencies?.[name]).toBeUndefined();
     }
   });
 

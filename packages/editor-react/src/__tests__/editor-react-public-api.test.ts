@@ -68,6 +68,10 @@ describe("editor-react public api", () => {
       "useRuntimeRuleDraft",
       "EditorAgentRuntime",
       "EditorAgentProposal",
+      "AgentDrawer",
+      "useAgentReview",
+      "AgentRuntimeHandler",
+      "AgentRuntimeEndpointConfig",
     ];
     for (const key of forbidden) {
       expect(record[key]).toBeUndefined();
@@ -86,6 +90,8 @@ describe("editor-react public api", () => {
 
     expect(indexText).toContain("AgentRuntimeClient");
     expect(indexText).toContain("AgentCanvasTarget");
+    expect(indexText).not.toContain("AgentDrawer");
+    expect(indexText).not.toContain("useAgentReview");
     expect(indexText).not.toContain("@ek-aiot/2d-editor-agent-runtime");
     expect(indexText).not.toContain("DeepSeek");
     expect(indexText).not.toContain("OpenAI");
@@ -96,12 +102,38 @@ describe("editor-react public api", () => {
   it("React package source 不导入 Vue、Pinia 或 Vue 壳层包", () => {
     const srcDir = `${process.cwd()}/src`;
     const files = collectSourceFiles(srcDir);
-    const forbiddenImportPattern =
-      /from\s+["'](?:vue|pinia|@ek-aiot\/2d-editor|@ek-aiot\/2d-editor-agent-runtime|ai|@ai-sdk\/openai|@ai-sdk\/anthropic|@modelcontextprotocol\/sdk|openai|@anthropic-ai\/sdk)["']/;
+    const forbiddenPackages = [
+      "vue",
+      "pinia",
+      "@ek-aiot/2d-editor",
+      "@ek-aiot/2d-editor-agent-runtime",
+      "ai",
+      "@ai-sdk/openai",
+      "@ai-sdk/anthropic",
+      "@ai-sdk/google",
+      "@modelcontextprotocol/sdk",
+      "openai",
+      "@anthropic-ai/sdk",
+      "@google/generative-ai",
+      "@langchain/core",
+      "langchain",
+    ];
+    const importPattern = /from\s+["']([^"']+)["']/g;
 
     const offenders = files.filter((file) => {
       const text = readFileSync(file, "utf8");
-      return forbiddenImportPattern.test(text);
+      for (const match of text.matchAll(importPattern)) {
+        const specifier = match[1];
+        if (!specifier) continue;
+        if (
+          forbiddenPackages.some(
+            (packageName) => specifier === packageName || specifier.startsWith(`${packageName}/`),
+          )
+        ) {
+          return true;
+        }
+      }
+      return false;
     });
 
     expect(offenders).toEqual([]);
