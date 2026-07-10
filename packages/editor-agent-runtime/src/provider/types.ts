@@ -16,6 +16,8 @@ export interface AgentProviderInput {
   redactedPrompt: string;
   safeContext: AgentCanvasContext;
   locale?: string;
+  /** Propagates a trusted host-side request cancellation without exposing request details. */
+  signal?: AbortSignal;
   agentRuntimeProtocolVersion: AgentRuntimeProtocolVersion;
   canvasIntentIrVersion: CanvasIntentIrVersion;
 }

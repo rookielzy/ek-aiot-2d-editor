@@ -42,6 +42,34 @@ function requestAllowsBody(method: string): boolean {
   return method.toUpperCase() !== "GET" && method.toUpperCase() !== "HEAD";
 }
 
+function createDisconnectSignal(
+  request: IncomingMessage,
+  response: ServerResponse,
+): {
+  signal: AbortSignal;
+  dispose(): void;
+} {
+  const controller = new AbortController();
+  const abort = (): void => controller.abort();
+  const abortWhenResponseCloses = (): void => {
+    if (!response.writableEnded) abort();
+  };
+
+  request.once("aborted", abort);
+  request.once("error", abort);
+  response.once("close", abortWhenResponseCloses);
+  if (request.aborted || request.destroyed || response.destroyed) abort();
+
+  return {
+    signal: controller.signal,
+    dispose(): void {
+      request.off("aborted", abort);
+      request.off("error", abort);
+      response.off("close", abortWhenResponseCloses);
+    },
+  };
+}
+
 function requestFromNode(request: IncomingMessage): Request {
   const method = request.method ?? "GET";
   const init: RequestInit & { duplex?: "half" } = {
@@ -112,13 +140,17 @@ function writeSafeFailure(response: ServerResponse): void {
  */
 export function createNodeAgentHandler(handler: AgentHandler): NodeAgentHandler {
   return async (request, response): Promise<void> => {
+    const disconnect = createDisconnectSignal(request, response);
     try {
       const webResponse = await handler(requestFromNode(request), {
         remoteAddress: request.socket.remoteAddress,
+        signal: disconnect.signal,
       });
       await writeWebResponse({ source: webResponse, destination: response });
     } catch {
       writeSafeFailure(response);
+    } finally {
+      disconnect.dispose();
     }
   };
 }

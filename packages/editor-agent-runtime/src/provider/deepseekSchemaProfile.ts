@@ -38,7 +38,11 @@ const jsonOnlySystemInstruction = [
   "Return only one JSON object for the canvas proposal envelope.",
   "Do not include Markdown, prose, reasoning, or fields outside candidateIntents and unresolved.",
   'Example: {"candidateIntents":[],"unresolved":[]}.',
-  "Each candidate intent must use a supported v1 canvas intent shape.",
+  "Allowed candidate intent kinds are create_material_node, move_node, create_pipe, reconnect_pipe, set_node_text, set_node_name, set_device_info, and unresolved_request.",
+  "For create_material_node, use a materialType from context.materials and world-coordinate position inside context.target when applicable.",
+  "For edits or moves, use nodeId only from context.writableNodes; never change context.readonlyNodes.",
+  "For reconnect_pipe, use pipeId only from writable context.affectedPipes; use world-coordinate points and context IDs for pipe endpoints.",
+  "When required scope or context is unavailable, add an unresolved entry with code and safeSummary instead of guessing.",
 ].join(" ");
 
 const strictToolSystemInstruction = [

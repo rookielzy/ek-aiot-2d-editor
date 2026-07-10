@@ -39,6 +39,21 @@ describe("DeepSeek schema profile", () => {
     expect(profile.systemInstruction).toContain("JSON");
     expect(profile.systemInstruction).toMatch(/only/i);
     expect(profile.systemInstruction).toContain('{"candidateIntents":[],"unresolved":[]}');
+    for (const kind of [
+      "create_material_node",
+      "move_node",
+      "create_pipe",
+      "reconnect_pipe",
+      "set_node_text",
+      "set_node_name",
+      "set_device_info",
+      "unresolved_request",
+    ]) {
+      expect(profile.systemInstruction).toContain(kind);
+    }
+    for (const contextField of ["materials", "target", "writableNodes", "affectedPipes"]) {
+      expect(profile.systemInstruction).toContain(contextField);
+    }
     expect(profile.tool).toBeUndefined();
   });
 

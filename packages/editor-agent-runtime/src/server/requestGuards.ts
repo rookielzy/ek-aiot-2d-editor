@@ -14,6 +14,8 @@ export const defaultAgentPromptMaxChars = 4_000;
 export interface AgentHandlerRequestContext {
   /** A trusted adapter may pass the direct peer address. Forwarded headers are never read here. */
   remoteAddress?: string;
+  /** A trusted adapter may cancel work after its client disconnects. */
+  signal?: AbortSignal;
 }
 
 export interface AgentRateLimitKeyParams {
@@ -198,8 +200,30 @@ function isLocalhostUrl(url: URL): boolean {
   return localhostNames.has(url.hostname.toLowerCase());
 }
 
-function isExplicitLocalDemoRequest(request: Request, policy: ResolvedAgentRequestPolicy): boolean {
+function isLoopbackRemoteAddress(value: string | undefined): boolean {
+  const normalized = value?.trim().toLowerCase();
+  if (normalized === undefined || normalized.length === 0) return false;
+  if (normalized === "::1") return true;
+
+  const address = normalized.startsWith("::ffff:")
+    ? normalized.slice("::ffff:".length)
+    : normalized;
+  const parts = address.split(".");
+  if (parts.length !== 4 || parts[0] !== "127") return false;
+  return parts.every((part) => {
+    if (!/^\d{1,3}$/.test(part)) return false;
+    const octet = Number(part);
+    return octet >= 0 && octet <= 255;
+  });
+}
+
+function isExplicitLocalDemoRequest(
+  request: Request,
+  context: AgentHandlerRequestContext,
+  policy: ResolvedAgentRequestPolicy,
+): boolean {
   if (policy.environment !== "development" || policy.localDemo?.enabled !== true) return false;
+  if (!isLoopbackRemoteAddress(context.remoteAddress)) return false;
   const url = requestUrl(request);
   const originValue = request.headers.get("origin");
   const origin = originValue === null ? undefined : normalizeOrigin(originValue);
@@ -442,7 +466,7 @@ export async function authorizeAgentRequest(params: {
 
   if (
     params.policy.localDemo?.allowUnauthenticatedDev === true &&
-    isExplicitLocalDemoRequest(params.request, params.policy)
+    isExplicitLocalDemoRequest(params.request, params.context, params.policy)
   ) {
     return { ok: true, authorization: "dev_bypass" };
   }
@@ -452,11 +476,12 @@ export async function authorizeAgentRequest(params: {
 
 export function canUseRawPromptForDemo(params: {
   request: Request;
+  context: AgentHandlerRequestContext;
   policy: ResolvedAgentRequestPolicy;
 }): boolean {
   return (
     params.policy.localDemo?.allowRawPromptForDemo === true &&
-    isExplicitLocalDemoRequest(params.request, params.policy)
+    isExplicitLocalDemoRequest(params.request, params.context, params.policy)
   );
 }
 

@@ -82,6 +82,30 @@ function createFetch(response: Response): ReturnType<typeof vi.fn<typeof fetch>>
   return vi.fn<typeof fetch>().mockResolvedValue(response);
 }
 
+function createCancellableResponse(
+  params: {
+    status?: number;
+    headers?: HeadersInit;
+  } = {},
+): { response: Response; cancel: ReturnType<typeof vi.fn<(reason?: unknown) => void>> } {
+  const cancel = vi.fn<(reason?: unknown) => void>();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(providerSentinel));
+    },
+    cancel(reason) {
+      cancel(reason);
+    },
+  });
+  return {
+    response: new Response(body, {
+      status: params.status ?? 200,
+      headers: params.headers,
+    }),
+    cancel,
+  };
+}
+
 function parseRequestBody(fetchImplementation: ReturnType<typeof vi.fn<typeof fetch>>): JsonRecord {
   const init = fetchImplementation.mock.calls[0]?.[1];
   expect(init).toBeDefined();
@@ -142,6 +166,8 @@ describe("DeepSeek adapter", () => {
     expect(JSON.stringify(request.messages)).toContain(promptSentinel);
     expect(JSON.stringify(request.messages)).toContain(contextSentinel);
     expect(JSON.stringify(request.messages)).toMatch(/JSON.*only|only.*JSON/i);
+    expect(JSON.stringify(request.messages)).toContain("writableNodes");
+    expect(JSON.stringify(request.messages)).toContain("create_material_node");
     expect(result.candidateIntents).toEqual([
       {
         kind: "create_material_node",
@@ -327,6 +353,71 @@ describe("DeepSeek adapter", () => {
 
     expect(fetchImplementation.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
     expect(result.errors[0]?.code).toBe("provider_timeout");
+    expectSafeOutput(result);
+  });
+
+  it("maps a caller cancellation to provider_aborted without waiting for the timeout", async () => {
+    const caller = new AbortController();
+    const fetchImplementation = vi.fn<typeof fetch>(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(new DOMException(providerSentinel, "AbortError")),
+            { once: true },
+          );
+        }),
+    );
+    const resultPromise = createDeepSeekAdapter({
+      env: configuredEnv(),
+      fetch: fetchImplementation,
+    }).propose({ ...createInput(), signal: caller.signal });
+
+    caller.abort();
+    const result = await resultPromise;
+
+    expect(fetchImplementation.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(result.errors[0]?.code).toBe("provider_aborted");
+    expectSafeOutput(result);
+  });
+
+  it("does not start a provider call after its caller has already cancelled", async () => {
+    const caller = new AbortController();
+    caller.abort();
+    const fetchImplementation = vi.fn<typeof fetch>();
+
+    const result = await createDeepSeekAdapter({
+      env: configuredEnv(),
+      fetch: fetchImplementation,
+    }).propose({ ...createInput(), signal: caller.signal });
+
+    expect(fetchImplementation).not.toHaveBeenCalled();
+    expect(result.errors[0]?.code).toBe("provider_aborted");
+    expectSafeOutput(result);
+  });
+
+  it("cancels an unread non-success provider response body", async () => {
+    const discarded = createCancellableResponse({ status: 503 });
+    const result = await createDeepSeekAdapter({
+      env: configuredEnv(),
+      fetch: createFetch(discarded.response),
+    }).propose(createInput());
+
+    expect(discarded.cancel).toHaveBeenCalledTimes(1);
+    expect(result.errors[0]?.code).toBe("provider_request_failed");
+    expectSafeOutput(result);
+  });
+
+  it("cancels a response declared larger than the configured limit", async () => {
+    const discarded = createCancellableResponse({ headers: { "content-length": "64" } });
+    const result = await createDeepSeekAdapter({
+      env: configuredEnv(),
+      fetch: createFetch(discarded.response),
+      maxResponseBytes: 32,
+    }).propose(createInput());
+
+    expect(discarded.cancel).toHaveBeenCalledTimes(1);
+    expect(result.errors[0]?.code).toBe("provider_response_too_large");
     expectSafeOutput(result);
   });
 

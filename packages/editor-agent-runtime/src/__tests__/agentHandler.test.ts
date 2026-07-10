@@ -678,11 +678,49 @@ describe("agent handler provider boundary", () => {
       origin: "http://localhost:5173",
     });
 
-    const response = await readResponse(await handler(request));
+    const response = await readResponse(await handler(request, { remoteAddress: "127.0.0.1" }));
 
     expect(provider.propose.mock.calls[0]?.[0]?.redactedPrompt).toBe(rawPrompt);
     expect(JSON.stringify(response)).not.toContain(rawPrompt);
     expect(JSON.stringify(logger.mock.calls)).not.toContain(rawPrompt);
+  });
+
+  it("does not honor localhost demo headers from a non-loopback peer", async () => {
+    const provider = createProvider();
+    const handler = createAgentHandler({
+      provider: provider.adapter,
+      requestPolicy: {
+        environment: "development",
+        localDemo: {
+          enabled: true,
+          allowUnauthenticatedDev: true,
+          allowRawPromptForDemo: true,
+        },
+      },
+    });
+
+    const response = await readResponse(
+      await handler(
+        createRequest({
+          url: "http://localhost:5173/api/agent/propose",
+          origin: "http://localhost:5173",
+        }),
+        { remoteAddress: "198.51.100.20" },
+      ),
+    );
+
+    expectSafeFailure(response, "agent_unauthorized");
+    expect(provider.propose).not.toHaveBeenCalled();
+  });
+
+  it("forwards a trusted request cancellation signal to the provider", async () => {
+    const provider = createProvider();
+    const controller = new AbortController();
+    const handler = createAgentHandler(createOptions(provider.adapter));
+
+    await readResponse(await handler(createRequest(), { signal: controller.signal }));
+
+    expect(provider.propose.mock.calls[0]?.[0]?.signal).toBe(controller.signal);
   });
 
   it("does not enable the unauthenticated or raw-prompt demo bypass outside explicit localhost development", async () => {

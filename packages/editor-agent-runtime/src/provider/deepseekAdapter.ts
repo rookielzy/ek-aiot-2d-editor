@@ -340,12 +340,41 @@ function readChunkWithAbort<T>(params: { promise: Promise<T>; signal: AbortSigna
   });
 }
 
+function createProviderAbortController(signal: AbortSignal | undefined): {
+  controller: AbortController;
+  dispose(): void;
+} {
+  const controller = new AbortController();
+  const abort = (): void => controller.abort();
+  if (signal?.aborted) {
+    abort();
+  } else {
+    signal?.addEventListener("abort", abort, { once: true });
+  }
+
+  return {
+    controller,
+    dispose(): void {
+      signal?.removeEventListener("abort", abort);
+    },
+  };
+}
+
+async function discardResponseBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Discarding an unread provider response is best-effort resource cleanup.
+  }
+}
+
 async function readResponseText(params: {
   response: Response;
   maxResponseBytes: number;
   signal: AbortSignal;
 }): Promise<ReadResponseResult> {
   if (declaredContentLengthExceeds(params.response.headers, params.maxResponseBytes)) {
+    await discardResponseBody(params.response);
     return { kind: "too_large" };
   }
   if (params.response.body === null) return { kind: "ok", text: "" };
@@ -541,12 +570,15 @@ function normalizeEnvelope(params: {
   };
 }
 
-function createAdapterFailureForRead(result: ReadResponseResult): AgentProviderResult {
+function createAdapterFailureForRead(
+  result: ReadResponseResult,
+  timedOut: boolean,
+): AgentProviderResult {
   switch (result.kind) {
     case "too_large":
       return requestFailure("provider_response_too_large");
     case "aborted":
-      return requestFailure("provider_timeout");
+      return requestFailure(timedOut ? "provider_timeout" : "provider_aborted");
     default:
       return requestFailure("provider_invalid_response");
   }
@@ -578,11 +610,13 @@ export function createDeepSeekAdapter(
         return requestFailure("provider_invalid_response");
       }
 
-      const controller = new AbortController();
+      if (input.signal?.aborted) return requestFailure("provider_aborted");
+
+      const providerAbort = createProviderAbortController(input.signal);
       let timedOut = false;
       const timeoutId = setTimeout(() => {
         timedOut = true;
-        controller.abort();
+        providerAbort.controller.abort();
       }, config.timeoutMs);
 
       try {
@@ -596,27 +630,36 @@ export function createDeepSeekAdapter(
               "content-type": "application/json",
             },
             body,
-            signal: controller.signal,
+            signal: providerAbort.controller.signal,
           });
         } catch (error) {
           if (timedOut) return requestFailure("provider_timeout");
+          if (input.signal?.aborted || providerAbort.controller.signal.aborted) {
+            return requestFailure("provider_aborted");
+          }
           return requestFailure(isAbortError(error) ? "provider_aborted" : "provider_unavailable");
         }
 
-        if (!response.ok) return requestFailure("provider_request_failed");
+        if (!response.ok) {
+          await discardResponseBody(response);
+          return requestFailure("provider_request_failed");
+        }
 
         const responseText = await readResponseText({
           response,
           maxResponseBytes: config.maxResponseBytes,
-          signal: controller.signal,
+          signal: providerAbort.controller.signal,
         });
-        if (responseText.kind !== "ok") return createAdapterFailureForRead(responseText);
+        if (responseText.kind !== "ok") {
+          return createAdapterFailureForRead(responseText, timedOut);
+        }
 
         const parsed = parseProviderResponse({ profile, responseText: responseText.text });
         if (!parsed.ok) return requestFailure(parsed.code);
         return normalizeEnvelope(parsed);
       } finally {
         clearTimeout(timeoutId);
+        providerAbort.dispose();
       }
     },
   };

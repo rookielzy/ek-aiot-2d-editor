@@ -398,7 +398,7 @@ export function createAgentHandler(options: CreateAgentHandlerOptions): AgentHan
 
     let redactedPrompt: unknown;
     try {
-      redactedPrompt = canUseRawPromptForDemo({ request, policy })
+      redactedPrompt = canUseRawPromptForDemo({ request, context: requestContext, policy })
         ? validated.request.userPrompt
         : promptRedactor(validated.request.userPrompt);
     } catch {
@@ -440,6 +440,7 @@ export function createAgentHandler(options: CreateAgentHandlerOptions): AgentHan
         redactedPrompt,
         safeContext: validated.request.context,
         locale: validated.request.promptMetadata?.locale,
+        signal: requestContext.signal,
         agentRuntimeProtocolVersion,
         canvasIntentIrVersion,
       });

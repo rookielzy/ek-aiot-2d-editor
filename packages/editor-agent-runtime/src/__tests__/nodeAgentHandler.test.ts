@@ -202,6 +202,49 @@ describe("Node agent handler", () => {
     expect(propose).toHaveBeenCalledTimes(1);
   });
 
+  it("aborts the handler context when the client disconnects", async () => {
+    let startHandler: (() => void) | undefined;
+    let observeAbort: (() => void) | undefined;
+    const handlerStarted = new Promise<void>((resolve) => {
+      startHandler = resolve;
+    });
+    const handlerAborted = new Promise<void>((resolve) => {
+      observeAbort = resolve;
+    });
+    const handler = vi.fn<AgentHandler>(async (_request, context) => {
+      startHandler?.();
+      await new Promise<void>((resolve) => {
+        if (context?.signal?.aborted) {
+          resolve();
+          return;
+        }
+        context?.signal?.addEventListener("abort", () => resolve(), { once: true });
+      });
+      observeAbort?.();
+      return new Response(null, { status: 204 });
+    });
+
+    await withNodeServer(
+      () => createNodeAgentHandler(handler),
+      async (origin) => {
+        const controller = new AbortController();
+        const pendingResponse = fetch(`${origin}/api/agent/propose`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: "{}",
+          signal: controller.signal,
+        }).catch(() => undefined);
+
+        await handlerStarted;
+        controller.abort();
+        await pendingResponse;
+        await handlerAborted;
+      },
+    );
+
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
   it("maps bridge exceptions to a safe HTTP response without exposing the error", async () => {
     const handler = vi.fn<AgentHandler>().mockRejectedValue(new Error("NODE_BRIDGE_SECRET"));
 
