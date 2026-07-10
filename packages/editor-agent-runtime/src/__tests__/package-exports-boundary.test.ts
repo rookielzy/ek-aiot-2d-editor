@@ -104,4 +104,26 @@ describe("agent runtime package export boundary", () => {
       expect(dependencies.filter((name) => forbiddenDependencies.includes(name))).toEqual([]);
     }
   });
+
+  it("allows the runtime dependency only in playground hosts that import the browser client", () => {
+    const playgrounds = [
+      {
+        manifest: path.resolve(packageRoot, "../../apps/playground/package.json"),
+        app: path.resolve(packageRoot, "../../apps/playground/src/App.vue"),
+      },
+      {
+        manifest: path.resolve(packageRoot, "../../apps/react-playground/package.json"),
+        app: path.resolve(packageRoot, "../../apps/react-playground/src/App.tsx"),
+      },
+    ];
+
+    for (const playground of playgrounds) {
+      const packageJson = readPackageJson(playground.manifest);
+      expect(packageJson.dependencies?.["@ek-aiot/2d-editor-agent-runtime"]).toBe("workspace:*");
+
+      const appSource = readFileSync(playground.app, "utf8");
+      expect(appSource).toContain('from "@ek-aiot/2d-editor-agent-runtime/client"');
+      expect(appSource).not.toMatch(/agent-runtime\/(?:server|providers)/);
+    }
+  });
 });

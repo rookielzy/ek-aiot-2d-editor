@@ -1,3 +1,4 @@
+import { createAgentRuntimeClient } from "@ek-aiot/2d-editor-agent-runtime/client";
 import {
   MaterialMergeStrategy,
   ReactEditorShell,
@@ -7,6 +8,7 @@ import {
 import {
   EditorLayout,
   EditorMode,
+  type AgentCanvasTarget,
   type BindingValues,
   type EditorDocument,
   type EditorLayoutType,
@@ -35,6 +37,11 @@ type DocumentStatus = {
   revision: number;
   source: string;
 };
+
+const agentTarget = {
+  kind: "rect",
+  rect: { x: 0, y: 0, width: 1024, height: 768 },
+} satisfies AgentCanvasTarget;
 
 function createInitialDocumentStatus(): DocumentStatus {
   return {
@@ -65,6 +72,10 @@ function formatBindingValues(values: BindingValues): string {
 }
 
 export function App() {
+  const agentRuntime = useMemo(
+    () => createAgentRuntimeClient({ endpoint: "/api/agent/propose" }),
+    [],
+  );
   const [mode, setMode] = useState<EditorModeType>(EditorMode.EDIT);
   const [layoutControl, setLayoutControl] = useState<LayoutControlValue>("auto");
   const [hotkeys, setHotkeys] = useState(true);
@@ -315,6 +326,8 @@ export function App() {
           bindingValues={bindingValues}
           materials={runtimeMaterials}
           materialMergeStrategy={materialMergeStrategy}
+          agentRuntime={agentRuntime}
+          agentTarget={agentTarget}
           onDocumentChange={handleDocumentChange}
         />
       </section>

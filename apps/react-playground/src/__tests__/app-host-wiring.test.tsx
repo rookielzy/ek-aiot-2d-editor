@@ -1,6 +1,8 @@
 import {
   EditorLayout,
   EditorMode,
+  type AgentCanvasTarget,
+  type AgentRuntimeClient,
   type BindingValues,
   type EditorDocument,
 } from "@ek-aiot/2d-editor-core";
@@ -22,10 +24,34 @@ type CapturedShellProps = {
   bindingValues?: BindingValues;
   materials?: Array<{ type: string }>;
   materialMergeStrategy?: string;
+  agentRuntime?: AgentRuntimeClient | null;
+  agentTarget?: AgentCanvasTarget;
   onDocumentChange?: (doc: EditorDocument, meta: ShellChangeMeta) => void;
 };
 
 const capturedShellProps: CapturedShellProps[] = [];
+
+const mocked = vi.hoisted(() => {
+  const runtime = {
+    propose: vi.fn(async () => ({
+      agentRuntimeProtocolVersion: 1,
+      canvasIntentIrVersion: 1,
+      timeline: [],
+      candidateIntents: [],
+      unresolved: [],
+      errors: [],
+    })),
+  };
+
+  return {
+    createAgentRuntimeClient: vi.fn(() => runtime),
+    runtime,
+  };
+});
+
+vi.mock("@ek-aiot/2d-editor-agent-runtime/client", () => ({
+  createAgentRuntimeClient: mocked.createAgentRuntimeClient,
+}));
 
 vi.mock("@ek-aiot/2d-editor-react", () => ({
   MaterialMergeStrategy: {
@@ -103,6 +129,8 @@ async function openControlsDrawer(container: HTMLElement): Promise<void> {
 
 beforeEach(() => {
   capturedShellProps.length = 0;
+  mocked.createAgentRuntimeClient.mockClear();
+  mocked.runtime.propose.mockClear();
 });
 
 describe("react playground App host wiring", () => {
@@ -124,6 +152,27 @@ describe("react playground App host wiring", () => {
       "react_sensor",
     ]);
     expect(props.bindingValues?.["AHU-1:temp_in"]).toBe(22.4);
+    expect(mocked.createAgentRuntimeClient).toHaveBeenCalledWith({
+      endpoint: "/api/agent/propose",
+    });
+    expect(props.agentRuntime).toBe(mocked.runtime);
+    expect(props.agentTarget).toEqual({
+      kind: "rect",
+      rect: { x: 0, y: 0, width: 1024, height: 768 },
+    });
+    await expect(
+      props.agentRuntime?.propose({
+        agentRuntimeProtocolVersion: 1,
+        canvasIntentIrVersion: 1,
+        userPrompt: "Create a pump station.",
+        context: {},
+      } as Parameters<AgentRuntimeClient["propose"]>[0]),
+    ).resolves.toMatchObject({
+      agentRuntimeProtocolVersion: 1,
+      canvasIntentIrVersion: 1,
+      errors: [],
+    });
+    expect(mocked.runtime.propose).toHaveBeenCalledTimes(1);
     expect(getByTestId(container, "resolved-layout").textContent).toContain(EditorLayout.FULL);
 
     await act(async () => root.unmount());

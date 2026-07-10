@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "predev": "pnpm --filter @ek-aiot/2d-editor-agent-runtime... build",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
@@ -13,6 +14,7 @@
   },
   "dependencies": {
     "@ek-aiot/2d-editor-core": "workspace:*",
+    "@ek-aiot/2d-editor-agent-runtime": "workspace:*",
     "@ek-aiot/2d-editor-react": "workspace:*",
     "konva": "^10.2.0",
     "react": "^19.2.5",

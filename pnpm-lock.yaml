@@ -95,6 +95,9 @@ importers:
 
   apps/react-playground:
     dependencies:
+      '@ek-aiot/2d-editor-agent-runtime':
+        specifier: workspace:*
+        version: link:../../packages/editor-agent-runtime
       '@ek-aiot/2d-editor-core':
         specifier: workspace:*
         version: link:../../packages/editor-core
