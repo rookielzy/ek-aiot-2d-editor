@@ -20,49 +20,36 @@ type DiffGroup = {
   items: readonly AgentDomainDiffItem[];
 };
 
+const statusView = {
+  idle: { label: "idle", tone: "info" },
+  running: { label: "loading", tone: "info" },
+  partial_proposal: { label: "partialProposal", tone: "warning" },
+  proposal_ready: { label: "proposalReady", tone: "success" },
+  not_configured: { label: "notConfigured", tone: "warning" },
+  agent_runtime_incompatible: { label: "incompatible", tone: "error" },
+  provider_error: { label: "providerError", tone: "error" },
+  apply_failed: { label: "applyFailed", tone: "error" },
+  stale: { label: "stale", tone: "error" },
+  applied: { label: "applied", tone: "success" },
+  rejected: { label: "rejected", tone: "info" },
+} satisfies Record<
+  AgentReviewStatus,
+  { label: keyof AgentMessages; tone: "success" | "warning" | "error" | "info" }
+>;
+
+const statusToneClass = {
+  info: "ek-editor-react__agent-badge ek-editor-react__agent-badge--info",
+  success: "ek-editor-react__agent-badge ek-editor-react__agent-badge--success",
+  warning: "ek-editor-react__agent-badge ek-editor-react__agent-badge--warning",
+  error: "ek-editor-react__agent-badge ek-editor-react__agent-badge--error",
+} satisfies Record<(typeof statusView)[AgentReviewStatus]["tone"], string>;
+
 function getStatusLabel(status: AgentReviewStatus, copy: AgentMessages): string {
-  switch (status) {
-    case "running":
-      return copy.loading;
-    case "partial_proposal":
-      return copy.partialProposal;
-    case "proposal_ready":
-      return copy.proposalReady;
-    case "not_configured":
-      return copy.notConfigured;
-    case "agent_runtime_incompatible":
-      return copy.incompatible;
-    case "provider_error":
-      return copy.providerError;
-    case "apply_failed":
-      return copy.applyFailed;
-    case "stale":
-      return copy.stale;
-    case "applied":
-      return copy.applied;
-    case "rejected":
-      return copy.rejected;
-    default:
-      return copy.idle;
-  }
+  return copy[statusView[status].label];
 }
 
 function getStatusClass(status: AgentReviewStatus): string {
-  if (status === "proposal_ready" || status === "applied") {
-    return "ek-editor-react__agent-badge ek-editor-react__agent-badge--success";
-  }
-  if (
-    status === "provider_error" ||
-    status === "apply_failed" ||
-    status === "stale" ||
-    status === "agent_runtime_incompatible"
-  ) {
-    return "ek-editor-react__agent-badge ek-editor-react__agent-badge--error";
-  }
-  if (status === "partial_proposal" || status === "not_configured") {
-    return "ek-editor-react__agent-badge ek-editor-react__agent-badge--warning";
-  }
-  return "ek-editor-react__agent-badge ek-editor-react__agent-badge--info";
+  return statusToneClass[statusView[status].tone];
 }
 
 function getTargetSummary(review: AgentReviewController, copy: AgentMessages): string {
@@ -115,6 +102,11 @@ export function AgentDrawer({ open, editable, review, messages, onClose }: Agent
   const copy = messages.agent;
   const titleId = useId();
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -123,12 +115,12 @@ export function AgentDrawer({ open, editable, review, messages, onClose }: Agent
     function onKeyDown(event: KeyboardEvent): void {
       if (event.key !== "Escape") return;
       event.preventDefault();
-      onClose();
+      onCloseRef.current();
     }
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, open]);
+  }, [open]);
 
   const diffGroups = useMemo<DiffGroup[]>(() => {
     const diff = review.proposal?.domainDiff;
@@ -215,9 +207,7 @@ export function AgentDrawer({ open, editable, review, messages, onClose }: Agent
           </section>
 
           <section className="ek-editor-react__panel-card ek-editor-react__agent-preview">
-            <div className="ek-editor-react__agent-section-heading">
-              <h3>{copy.timeline}</h3>
-            </div>
+            <h3 className="ek-editor-react__agent-section-title">{copy.timeline}</h3>
             {review.timeline.length > 0 ? (
               <ol className="ek-editor-react__agent-issue-stack">
                 {review.timeline.map((event) => (
@@ -244,9 +234,7 @@ export function AgentDrawer({ open, editable, review, messages, onClose }: Agent
           </section>
 
           <section className="ek-editor-react__panel-card ek-editor-react__agent-diff-stack">
-            <div className="ek-editor-react__agent-section-heading">
-              <h3>{copy.domainDiff}</h3>
-            </div>
+            <h3 className="ek-editor-react__agent-section-title">{copy.domainDiff}</h3>
             {diffGroups.length > 0 ? (
               diffGroups.map((group) => (
                 <details key={group.key} className="ek-editor-react__agent-diff-group" open>
@@ -263,9 +251,7 @@ export function AgentDrawer({ open, editable, review, messages, onClose }: Agent
 
           <section className="ek-editor-react__agent-review-grid">
             <div className="ek-editor-react__panel-card ek-editor-react__agent-issue-stack">
-              <div className="ek-editor-react__agent-section-heading">
-                <h3>{copy.unresolved}</h3>
-              </div>
+              <h3 className="ek-editor-react__agent-section-title">{copy.unresolved}</h3>
               {review.unresolved.length > 0 ? (
                 review.unresolved.map((item) => (
                   <div
@@ -281,9 +267,7 @@ export function AgentDrawer({ open, editable, review, messages, onClose }: Agent
             </div>
 
             <div className="ek-editor-react__panel-card ek-editor-react__agent-issue-stack">
-              <div className="ek-editor-react__agent-section-heading">
-                <h3>{copy.warnings}</h3>
-              </div>
+              <h3 className="ek-editor-react__agent-section-title">{copy.warnings}</h3>
               {hasWarnings ? (
                 <>
                   {review.warnings.map((item) => (
@@ -327,9 +311,7 @@ export function AgentDrawer({ open, editable, review, messages, onClose }: Agent
 
           {review.runtimeErrors.length > 0 ? (
             <section className="ek-editor-react__panel-card ek-editor-react__agent-issue-stack">
-              <div className="ek-editor-react__agent-section-heading">
-                <h3>{copy.runtimeErrors}</h3>
-              </div>
+              <h3 className="ek-editor-react__agent-section-title">{copy.runtimeErrors}</h3>
               {review.runtimeErrors.map((error) => (
                 <div
                   key={error.code}

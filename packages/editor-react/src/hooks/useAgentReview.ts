@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   agentRuntimeProtocolVersion,
   applyAgentProposalToDocument,
@@ -112,10 +112,6 @@ const applyableReviewStatuses = new Set<AgentReviewStatus>([
 
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function hasOwn(record: UnknownRecord, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(record, key);
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -272,7 +268,9 @@ function normalizeAgentRuntimeResponse(value: unknown): NormalizedRuntimeRespons
     "errors",
   ];
   for (const field of requiredFields) {
-    if (!hasOwn(value, field)) return { ok: false, issues: [malformedIssue(field, "present")] };
+    if (!Object.hasOwn(value, field)) {
+      return { ok: false, issues: [malformedIssue(field, "present")] };
+    }
   }
   if (!Array.isArray(value.timeline)) {
     return { ok: false, issues: [malformedIssue("timeline", "array")] };
@@ -327,18 +325,7 @@ function normalizeAgentRuntimeResponse(value: unknown): NormalizedRuntimeRespons
 }
 
 function stripControlCharacters(value: string): string {
-  let out = "";
-  for (const char of value) {
-    const code = char.charCodeAt(0);
-    const control =
-      (code >= 0 && code <= 8) ||
-      code === 11 ||
-      code === 12 ||
-      (code >= 14 && code <= 31) ||
-      code === 127;
-    out += control ? " " : char;
-  }
-  return out;
+  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ");
 }
 
 function containsUnsafeVisibleText(value: string, rawPrompt: string): boolean {
@@ -589,6 +576,15 @@ function normalizeThrownRuntimeFailure(
   };
 }
 
+function resolveAgentTarget(
+  explicitTarget: AgentCanvasTarget | null | undefined,
+  selectedNodeIds: readonly string[],
+): AgentCanvasTarget | null {
+  if (explicitTarget) return explicitTarget;
+  if (selectedNodeIds.length === 0) return null;
+  return { kind: "selection", nodeIds: [...selectedNodeIds] };
+}
+
 export function useAgentReview(options: UseAgentReviewOptions): AgentReviewController {
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
@@ -607,10 +603,14 @@ export function useAgentReview(options: UseAgentReviewOptions): AgentReviewContr
   const [applySummary, setApplySummary] = useState<AgentProposalApplySummary | null>(null);
 
   const target = useMemo<AgentCanvasTarget | null>(() => {
-    if (options.agentTarget) return options.agentTarget;
-    if (snapshot.selectedNodeIds.length === 0) return null;
-    return { kind: "selection", nodeIds: snapshot.selectedNodeIds };
+    return resolveAgentTarget(options.agentTarget, snapshot.selectedNodeIds);
   }, [options.agentTarget, snapshot.selectedNodeIds]);
+
+  useEffect(() => {
+    return () => {
+      runIdRef.current += 1;
+    };
+  }, []);
 
   const editable = options.editable !== false;
   const runtime = options.runtime ?? null;
@@ -667,11 +667,7 @@ export function useAgentReview(options: UseAgentReviewOptions): AgentReviewContr
     }
 
     const currentSnapshot = controller.getSnapshot();
-    const activeTarget =
-      options.agentTarget ??
-      (currentSnapshot.selectedNodeIds.length > 0
-        ? ({ kind: "selection", nodeIds: currentSnapshot.selectedNodeIds } satisfies AgentCanvasTarget)
-        : null);
+    const activeTarget = resolveAgentTarget(options.agentTarget, currentSnapshot.selectedNodeIds);
     if (!activeTarget) {
       setStatus("idle");
       setWarnings([emptyTargetIssue()]);

@@ -272,10 +272,10 @@ function ReactEditorShellContent({
     setAgentOpen(true);
   }
 
-  function closeAgent(): void {
+  const closeAgent = useCallback((): void => {
     restoreAgentFocusRef.current = true;
     setAgentOpen(false);
-  }
+  }, []);
 
   function closeDataSources(): void {
     setDataSourcesOpen(false);

@@ -472,7 +472,6 @@
 }
 
 .ek-editor-react__agent-drawer-header,
-.ek-editor-react__agent-section-heading,
 .ek-editor-react__agent-preview-header,
 .ek-editor-react__agent-diff-title,
 .ek-editor-react__agent-actions,
@@ -622,6 +621,14 @@
 .ek-editor-react__agent-diff-records,
 .ek-editor-react__agent-preview {
   gap: 0.5rem;
+}
+
+.ek-editor-react__agent-section-title {
+  margin: 0;
+  color: var(--ek-react-text-primary);
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.35;
 }
 
 .ek-editor-react__agent-issue-group,

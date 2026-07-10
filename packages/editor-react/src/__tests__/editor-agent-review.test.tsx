@@ -12,12 +12,12 @@ vi.mock("@ek-aiot/2d-editor-core", async (importOriginal) => {
 });
 
 import {
-  CanvasSizeMode,
   EditorMode,
   EditorSchemaVersion,
   MaterialCategory,
   agentRuntimeProtocolVersion,
   canvasIntentIrVersion,
+  createDefaultCanvasConfig,
   createStage,
   type AgentRuntimeClient,
   type AgentRuntimeProposeRequest,
@@ -85,18 +85,7 @@ function buildNode(id: string, name = id): NodeInstance {
 function buildDocument(nodes: NodeInstance[]): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
-    canvas: {
-      sizeMode: CanvasSizeMode.FIT,
-      fixedSize: { width: 1920, height: 1080 },
-      backgroundColor: "#ffffff",
-      grid: {
-        enabled: true,
-        size: 24,
-        color: "#e2e8f0",
-        opacity: 1,
-        strokeWidth: 1,
-      },
-    },
+    canvas: createDefaultCanvasConfig(),
     nodes,
     runtimeDatasets: [],
   };
@@ -290,6 +279,16 @@ async function unmountHarness(root: Root, container: HTMLDivElement): Promise<vo
     root.unmount();
   });
   container.remove();
+}
+
+async function confirmReview(
+  getReview: () => AgentReviewController,
+): Promise<ReturnType<AgentReviewController["confirm"]>> {
+  let result: ReturnType<AgentReviewController["confirm"]> = null;
+  await act(async () => {
+    result = getReview().confirm();
+  });
+  return result;
 }
 
 function getBodyText(container: HTMLElement): string {
@@ -633,10 +632,7 @@ describe("useAgentReview", () => {
     });
     expect(records).toEqual([]);
 
-    let result: ReturnType<AgentReviewController["confirm"]> = null;
-    await act(async () => {
-      result = mounted.review().confirm();
-    });
+    const result = await confirmReview(mounted.review);
 
     expect(result?.ok).toBe(true);
     expect(mounted.review().status).toBe("applied");
@@ -708,10 +704,7 @@ describe("useAgentReview", () => {
     });
     const recordsBeforeConfirm = records.length;
 
-    let result: ReturnType<AgentReviewController["confirm"]> = null;
-    await act(async () => {
-      result = mounted.review().confirm();
-    });
+    const result = await confirmReview(mounted.review);
 
     expect(result?.ok).toBe(false);
     expect(result && !result.ok ? result.reason : null).toBe("stale");
