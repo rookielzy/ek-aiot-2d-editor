@@ -13,6 +13,8 @@ import {
   type AgentContextBudgetPolicy,
   type AgentContextRedactionPolicy,
   type AgentDeviceInfoValidationPolicy,
+  type AgentDomainDiff,
+  type AgentDomainDiffItem,
   type AgentProposal,
   type AgentProposalApplySummary,
   type AgentRuntimeClient,
@@ -473,6 +475,80 @@ function sanitizeUnresolvedItems(params: {
   return { unresolved, issues };
 }
 
+function sanitizeDomainDiffItem(params: {
+  item: AgentDomainDiffItem;
+  group: keyof AgentDomainDiff;
+  rawPrompt: string;
+}): { item: AgentDomainDiffItem; issues: AgentValidationIssue[] } {
+  const issues: AgentValidationIssue[] = [];
+  const safeSummary = sanitizeVisibleAgentText({
+    value: params.item.safeSummary,
+    fallback: "Agent domain diff summary was hidden because it contained unsafe content.",
+    path: `domainDiff.${params.group}.${params.item.id}.safeSummary`,
+    rawPrompt: params.rawPrompt,
+    maxChars: 240,
+  });
+  issues.push(...safeSummary.issues);
+
+  const next: AgentDomainDiffItem = { ...params.item, safeSummary: safeSummary.text };
+
+  if (params.item.before !== undefined) {
+    const before = sanitizeVisibleAgentText({
+      value: params.item.before,
+      fallback: "Previous value hidden for safety.",
+      path: `domainDiff.${params.group}.${params.item.id}.before`,
+      rawPrompt: params.rawPrompt,
+      maxChars: 240,
+    });
+    issues.push(...before.issues);
+    next.before = before.text;
+  }
+
+  if (params.item.after !== undefined) {
+    const after = sanitizeVisibleAgentText({
+      value: params.item.after,
+      fallback: "Proposed value hidden for safety.",
+      path: `domainDiff.${params.group}.${params.item.id}.after`,
+      rawPrompt: params.rawPrompt,
+      maxChars: 240,
+    });
+    issues.push(...after.issues);
+    next.after = after.text;
+  }
+
+  return { item: next, issues };
+}
+
+function sanitizeDomainDiff(params: {
+  diff: AgentDomainDiff;
+  rawPrompt: string;
+}): { diff: AgentDomainDiff; issues: AgentValidationIssue[] } {
+  const issues: AgentValidationIssue[] = [];
+
+  function sanitizeGroup(group: keyof AgentDomainDiff): AgentDomainDiffItem[] {
+    return params.diff[group].map((item) => {
+      const sanitized = sanitizeDomainDiffItem({ item, group, rawPrompt: params.rawPrompt });
+      issues.push(...sanitized.issues);
+      return sanitized.item;
+    });
+  }
+
+  return {
+    diff: {
+      createdNodes: sanitizeGroup("createdNodes"),
+      movedNodes: sanitizeGroup("movedNodes"),
+      createdPipes: sanitizeGroup("createdPipes"),
+      reconnectedPipes: sanitizeGroup("reconnectedPipes"),
+      textChanges: sanitizeGroup("textChanges"),
+      nameChanges: sanitizeGroup("nameChanges"),
+      deviceInfoChanges: sanitizeGroup("deviceInfoChanges"),
+      unresolved: sanitizeGroup("unresolved"),
+      risks: sanitizeGroup("risks"),
+    },
+    issues,
+  };
+}
+
 function createProviderError(summary: string): AgentRuntimeError {
   return {
     code: "provider_error",
@@ -677,27 +753,36 @@ export function useAgentReview(options: UseAgentReviewOptions): AgentReviewContr
         candidateIntents: normalized.response.candidateIntents,
         deviceInfoPolicy: options.deviceInfoPolicy,
       });
+      const sanitizedDomainDiff = sanitizeDomainDiff({
+        diff: compiled.domainDiff,
+        rawPrompt: trimmedPrompt,
+      });
+      const safeProposal: AgentProposal = {
+        ...compiled,
+        domainDiff: sanitizedDomainDiff.diff,
+      };
 
-      const nextUnresolved = [...sanitizedUnresolved.unresolved, ...compiled.unresolved];
-      const nextWarnings = [...context.warnings, ...compiled.warnings];
+      const nextUnresolved = [...sanitizedUnresolved.unresolved, ...safeProposal.unresolved];
+      const nextWarnings = [...context.warnings, ...safeProposal.warnings];
       const nextValidationIssues = [
         ...unsafePayloadIssues,
         ...sanitizedTimeline.issues,
         ...sanitizedErrors.issues,
         ...sanitizedUnresolved.issues,
-        ...compiled.validationIssues,
+        ...sanitizedDomainDiff.issues,
+        ...safeProposal.validationIssues,
       ];
 
       setTimeline(sanitizedTimeline.timeline);
       setRuntimeErrors(sanitizedErrors.errors);
-      setProposal(compiled);
+      setProposal(safeProposal);
       setUnresolved(nextUnresolved);
       setWarnings(nextWarnings);
       setValidationIssues(nextValidationIssues);
 
       const hasRuntimeErrors = sanitizedErrors.errors.length > 0;
       const hasReviewableContent =
-        compiled.steps.length > 0 ||
+        safeProposal.steps.length > 0 ||
         nextUnresolved.length > 0 ||
         nextWarnings.length > 0 ||
         nextValidationIssues.length > 0;

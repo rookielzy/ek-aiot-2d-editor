@@ -36,49 +36,54 @@ export interface ReactEditorMessages {
   agent: {
     title: string;
     close: string;
-    subtitle: string;
-    promptLabel: string;
+    prompt: string;
     promptPlaceholder: string;
-    audit: string;
-    propose: string;
-    proposalReadonly: string;
     loading: string;
-    emptyAudit: string;
-    noProposal: string;
-    issues: string;
-    affected: string;
-    auditId: string;
-    toolCalls: string;
-    error: string;
-    proposal: string;
-    summary: string;
-    rationale: string;
-    risk: string;
-    diff: string;
-    noDiff: string;
-    approve: string;
-    reject: string;
+    idle: string;
+    target: string;
+    targetRequired: string;
+    targetSelection: string;
+    targetRect: string;
+    timeline: string;
+    toolSummary: string;
+    domainDiff: string;
+    createdNodes: string;
+    movedNodes: string;
+    createdPipes: string;
+    reconnectedPipes: string;
+    textChanges: string;
+    nameChanges: string;
+    deviceInfoChanges: string;
+    unresolved: string;
+    warnings: string;
+    runtimeErrors: string;
+    skipped: string;
+    notConfigured: string;
+    incompatible: string;
+    providerError: string;
+    applyFailed: string;
+    stale: string;
     applied: string;
-    denied: string;
-    approvalWarning: string;
-    blocked: string;
-    unknownNode: string;
-    severityInfo: string;
-    severityWarning: string;
-    severityError: string;
-    statusOk: string;
-    statusWarning: string;
-    statusError: string;
-    categoryDocument: string;
-    categoryBinding: string;
-    categoryRuntimeRule: string;
-    categoryPipeFlow: string;
-    categoryRuntimeDataset: string;
-    categoryLayout: string;
-    categoryMaterial: string;
-    categorySecurity: string;
-    categoryDiff: string;
-    categoryUnknown: string;
+    rejected: string;
+    run: string;
+    apply: string;
+    cancel: string;
+    readonly: string;
+    partialProposal: string;
+    proposalReady: string;
+    emptyTimeline: string;
+    emptyUnresolved: string;
+    emptyWarnings: string;
+    noChanges: string;
+    before: string;
+    after: string;
+    reject: string;
+    applyDisabledReadonly: string;
+    applyDisabledStale: string;
+    applyDisabledMalformed: string;
+    applyDisabledEmpty: string;
+    applyDisabledStatus: string;
+    applyDisabledRunning: string;
   };
   dataSources: {
     title: string;
@@ -376,49 +381,54 @@ export const DEFAULT_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
   agent: {
     title: "Agent 助手",
     close: "关闭",
-    subtitle: "读取当前画布上下文，质检或生成待确认变更",
-    promptLabel: "变更请求",
+    prompt: "变更请求",
     promptPlaceholder: "描述希望 Agent 调整的内容",
-    audit: "运行质检",
-    propose: "生成变更",
-    proposalReadonly: "当前模式只读，不能生成可应用变更",
     loading: "处理中",
-    emptyAudit: "暂无质检结果",
-    noProposal: "暂无待确认变更",
-    issues: "问题",
-    affected: "影响",
-    auditId: "Audit ID",
-    toolCalls: "工具调用",
-    error: "错误",
-    proposal: "候选变更",
-    summary: "摘要",
-    rationale: "理由",
-    risk: "风险",
-    diff: "差异",
-    noDiff: "候选文档没有变化",
-    approve: "应用变更",
-    reject: "拒绝",
+    idle: "待运行",
+    target: "目标",
+    targetRequired: "请选择目标",
+    targetSelection: "选中图元",
+    targetRect: "矩形目标",
+    timeline: "执行时间线",
+    toolSummary: "工具摘要",
+    domainDiff: "领域变更",
+    createdNodes: "新增图元",
+    movedNodes: "移动图元",
+    createdPipes: "新增管道",
+    reconnectedPipes: "重连管道",
+    textChanges: "文本变更",
+    nameChanges: "名称变更",
+    deviceInfoChanges: "设备信息",
+    unresolved: "待确认项",
+    warnings: "警告",
+    runtimeErrors: "运行时错误",
+    skipped: "跳过上下文",
+    notConfigured: "运行时未配置",
+    incompatible: "运行时协议不兼容",
+    providerError: "Provider 错误",
+    applyFailed: "应用失败",
+    stale: "画布已变化",
     applied: "已应用",
-    denied: "已拒绝",
-    approvalWarning: "回传审批结果失败",
-    blocked: "不可应用",
-    unknownNode: "未知节点",
-    severityInfo: "提示",
-    severityWarning: "警告",
-    severityError: "错误",
-    statusOk: "通过",
-    statusWarning: "警告",
-    statusError: "失败",
-    categoryDocument: "文档",
-    categoryBinding: "绑定",
-    categoryRuntimeRule: "运行态规则",
-    categoryPipeFlow: "管道流向",
-    categoryRuntimeDataset: "运行态数据源",
-    categoryLayout: "布局",
-    categoryMaterial: "物料",
-    categorySecurity: "安全",
-    categoryDiff: "差异",
-    categoryUnknown: "其他",
+    rejected: "已拒绝",
+    run: "运行",
+    apply: "应用",
+    cancel: "取消",
+    readonly: "只读",
+    partialProposal: "部分建议",
+    proposalReady: "待审查",
+    emptyTimeline: "暂无时间线事件",
+    emptyUnresolved: "暂无待确认项",
+    emptyWarnings: "暂无警告",
+    noChanges: "暂无可应用变更",
+    before: "变更前",
+    after: "变更后",
+    reject: "拒绝",
+    applyDisabledReadonly: "当前模式不能应用变更",
+    applyDisabledStale: "画布已变化，请重新运行",
+    applyDisabledMalformed: "没有可应用的 proposal",
+    applyDisabledEmpty: "proposal 没有实际变更",
+    applyDisabledStatus: "proposal 已处理",
+    applyDisabledRunning: "正在运行",
   },
   dataSources: {
     title: "HTTP 数据源",

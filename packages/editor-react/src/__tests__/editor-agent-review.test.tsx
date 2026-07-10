@@ -23,7 +23,9 @@ import {
   type EditorController,
   type EditorDocumentChangeMeta,
 } from "../controller/editorController";
+import { AgentDrawer } from "../components/AgentDrawer";
 import { useAgentReview, type AgentReviewController } from "../hooks/useAgentReview";
+import { DEFAULT_REACT_EDITOR_MESSAGES } from "../i18n/messages";
 
 function buildMaterial(type: string, name = type): MaterialItem {
   return {
@@ -180,11 +182,79 @@ async function renderHookHarness(params: {
   };
 }
 
+async function renderDrawerHarness(params: {
+  controller: EditorController;
+  runtime?: AgentRuntimeClient | null;
+  agentTarget?: Parameters<typeof useAgentReview>[0]["agentTarget"];
+  contextBudgetPolicy?: Parameters<typeof useAgentReview>[0]["contextBudgetPolicy"];
+  extraContext?: Parameters<typeof useAgentReview>[0]["extraContext"];
+  editable?: boolean;
+  onClose?: () => void;
+}): Promise<{
+  container: HTMLDivElement;
+  root: Root;
+  review: () => AgentReviewController;
+}> {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  let currentReview: AgentReviewController | null = null;
+
+  function Harness() {
+    const review = useAgentReview({
+      runtime: params.runtime ?? null,
+      agentTarget: params.agentTarget,
+      contextBudgetPolicy: params.contextBudgetPolicy,
+      extraContext: params.extraContext,
+      editable: params.editable,
+    });
+    currentReview = review;
+    return (
+      <AgentDrawer
+        open
+        editable={params.editable ?? true}
+        review={review}
+        messages={DEFAULT_REACT_EDITOR_MESSAGES}
+        onClose={params.onClose ?? (() => {})}
+      />
+    );
+  }
+
+  await act(async () => {
+    root.render(
+      <EditorControllerProvider controller={params.controller}>
+        <Harness />
+      </EditorControllerProvider>,
+    );
+  });
+
+  return {
+    container,
+    root,
+    review: () => {
+      if (!currentReview) throw new Error("Agent drawer harness has not rendered");
+      return currentReview;
+    },
+  };
+}
+
 async function unmountHarness(root: Root, container: HTMLDivElement): Promise<void> {
   await act(async () => {
     root.unmount();
   });
   container.remove();
+}
+
+function getBodyText(container: HTMLElement): string {
+  return container.textContent ?? "";
+}
+
+function getBodyTextWithoutFormControls(container: HTMLElement): string {
+  const clone = container.cloneNode(true) as HTMLElement;
+  for (const element of clone.querySelectorAll("textarea,input,select")) {
+    element.remove();
+  }
+  return clone.textContent ?? "";
 }
 
 describe("useAgentReview", () => {
@@ -638,5 +708,144 @@ describe("useAgentReview", () => {
     expect(notConfiguredController.exportDocument().nodes[0]?.name).toBe("旧名称");
 
     await unmountHarness(notConfigured.root, notConfigured.container);
+  });
+
+  it("AgentDrawer 具备 dialog 语义、打开后聚焦 textarea，并支持 Escape 关闭", async () => {
+    const onClose = vi.fn();
+    const mounted = await renderDrawerHarness({
+      controller: createEditorController(),
+      runtime: createRuntime(buildRuntimeResponse()),
+      onClose,
+    });
+
+    const dialog = mounted.container.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.getAttribute("aria-modal")).toBe("true");
+    expect(dialog?.getAttribute("aria-labelledby")).toBeTruthy();
+    expect(document.activeElement).toBe(mounted.container.querySelector("textarea"));
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await unmountHarness(mounted.root, mounted.container);
+  });
+
+  it("AgentDrawer 展示 timeline、domain diff、unresolved、warnings、skipped 和 runtime errors", async () => {
+    const controller = createEditorController({
+      initialDocument: buildDocument([]),
+      initialMaterials: [buildMaterial("pump", "水泵")],
+    });
+    const runtime = createRuntime(
+      buildRuntimeResponse({
+        candidateIntents: [
+          {
+            kind: "create_material_node",
+            materialType: "pump",
+            position: { x: 120, y: 120 },
+            clientRef: "created:pump-1",
+          },
+          {
+            kind: "create_pipe",
+            points: [
+              { x: 120, y: 120 },
+              { x: 220, y: 120 },
+            ],
+          },
+          {
+            kind: "set_device_info",
+            nodeId: "created:pump-1",
+            deviceId: "pump-001",
+            deviceName: "1#泵",
+          },
+        ],
+        unresolved: [{ code: "needs_confirm", safeSummary: "需要确认设备编码" }],
+        errors: [{ code: "provider_error", safeSummary: "Runtime returned a warning" }],
+      }),
+    );
+    const mounted = await renderDrawerHarness({
+      controller,
+      runtime,
+      agentTarget: { kind: "rect", rect: { x: 0, y: 0, width: 500, height: 500 } },
+      contextBudgetPolicy: { maxExtraContextItems: 0 },
+      extraContext: [{ kind: "note", description: "site note" }],
+    });
+
+    await act(async () => {
+      mounted.review().setPrompt("创建泵站");
+      await mounted.review().run();
+    });
+
+    const text = getBodyTextWithoutFormControls(mounted.container);
+    expect(text).toContain("执行时间线");
+    expect(text).toContain("Proposal generated");
+    expect(text).toContain("新增图元");
+    expect(text).toContain("新增管道");
+    expect(text).toContain("设备信息");
+    expect(text).toContain("待确认项");
+    expect(text).toContain("需要确认设备编码");
+    expect(text).toContain("警告");
+    expect(text).toContain("跳过上下文");
+    expect(text).toContain("运行时错误");
+    expect(text).toContain("Runtime returned a warning");
+    expect(text).toContain("应用");
+
+    await unmountHarness(mounted.root, mounted.container);
+  });
+
+  it("AgentDrawer readonly 和 no-target 状态禁用 run/apply 并显示原因", async () => {
+    const mounted = await renderDrawerHarness({
+      controller: createEditorController(),
+      runtime: createRuntime(buildRuntimeResponse()),
+      editable: false,
+    });
+
+    const buttons = Array.from(mounted.container.querySelectorAll("button"));
+    const run = buttons.find((button) => button.textContent === "运行");
+    const apply = buttons.find((button) => button.textContent === "应用");
+
+    expect(run?.disabled).toBe(true);
+    expect(apply?.disabled).toBe(true);
+    expect(getBodyText(mounted.container)).toContain("请选择目标");
+    expect(getBodyText(mounted.container)).toContain("当前模式不能应用变更");
+
+    await unmountHarness(mounted.root, mounted.container);
+  });
+
+  it("AgentDrawer DOM 不展示 runtime 或 domain diff 中的 unsafe visible text", async () => {
+    const controller = createEditorController({
+      initialDocument: buildDocument([buildNode("node-1", "旧名称")]),
+    });
+    controller.actions.setSelectedNodeIds(["node-1"]);
+    const runtime = createRuntime(
+      buildRuntimeResponse({
+        timeline: [
+          buildTimeline("SECRET_PROMPT RAW_PROVIDER_RESPONSE reasoning Bearer token-value"),
+        ],
+        candidateIntents: [
+          {
+            kind: "set_node_name",
+            nodeId: "node-1",
+            name: "SECRET_PROMPT api_key=secret",
+          },
+        ],
+        unresolved: [{ code: "unsafe", safeSummary: "SECRET_PROMPT api_key=secret" }],
+        errors: [{ code: "provider_error", safeSummary: "SECRET_PROMPT sk-secret123" }],
+      }),
+    );
+    const mounted = await renderDrawerHarness({ controller, runtime });
+
+    await act(async () => {
+      mounted.review().setPrompt("SECRET_PROMPT");
+      await mounted.review().run();
+    });
+
+    const text = getBodyTextWithoutFormControls(mounted.container);
+    expect(text).not.toContain("SECRET_PROMPT");
+    expect(text).not.toContain("RAW_PROVIDER_RESPONSE");
+    expect(text).not.toContain("api_key");
+    expect(text).not.toContain("sk-secret");
+    expect(text).toContain("Proposed value hidden for safety.");
+
+    await unmountHarness(mounted.root, mounted.container);
   });
 });
