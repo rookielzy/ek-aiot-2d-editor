@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>理解 Agent Action Surface U4 React 审查入口</title>
+    <link rel="stylesheet" href="../assets/teaching.css" />
+    <script defer src="../assets/quiz.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Lesson 0004</p>
+        <h1>理解 Agent Action Surface U4 React 审查入口</h1>
+        <p class="lead">
+          U4 把 U3 已经证明过的 Agent 审查语义接进
+          <code>@ek-aiot/2d-editor-react</code>：React 宿主注入 provider-neutral
+          <code>AgentRuntimeClient</code> 后，用户可以打开 drawer、运行 prompt、审查
+          proposal，并在确认时把 core executor 的 <code>nextDocument</code> 作为一次 React
+          controller history checkpoint 应用。
+        </p>
+      </header>
+
+      <section>
+        <h2>先抓住一句话</h2>
+        <p>
+          U4 不是新 provider、不是 runtime server，也不是 React 版 AI SDK。它是“Vue U3 审查入口的
+          React 落点”：同样消费 U1 safe context 和 U2 proposal apply，只是最终写入位置从 Pinia store
+          换成 React controller。
+        </p>
+        <div class="note">
+          判断一个 U4 改动是否正确，可以问四个问题：入口是否只在可编辑 React shell 出现？runtime
+          response 是否先按不可信 payload 处理？drawer 是否只展示安全摘要？confirm 是否只产生一次
+          <code>CHECKPOINT</code> apply？
+        </div>
+      </section>
+
+      <section>
+        <h2>完整数据流</h2>
+        <div class="flow">
+          <span>React shell props</span>
+          <span>toolbar + drawer</span>
+          <span>useAgentReview</span>
+          <span>core proposal</span>
+          <span>controller checkpoint</span>
+        </div>
+        <p>
+          入口在 <code>ReactEditorShell.tsx</code>。shell 解析 host 传入的 Agent props，只有 edit
+          mode 且 <code>agentRuntime != null</code> 时才把 <code>onOpenAgent</code> 传给
+          toolbar。drawer 打开后消费 <code>useAgentReview</code> 的状态；真正写 document 的地方只在
+          <code>confirm()</code> 成功路径。
+        </p>
+      </section>
+
+      <section>
+        <h2>U4 新增了哪些公开能力</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>React Shell Props</h3>
+            <p>
+              <code>ReactEditorShellProps</code> 新增
+              <code>agentRuntime</code>、<code>agentTarget</code>、
+              redaction/budget/safe-summary/device policy 和
+              <code>agentExtraContext</code>。这些类型来自 core，不带 provider endpoint 或 API key。
+            </p>
+          </article>
+          <article class="card">
+            <h3>Toolbar + Drawer</h3>
+            <p>
+              <code>EditorToolbar.tsx</code> 增加可选 Agent button；<code>AgentDrawer.tsx</code>
+              用 dialog 语义展示 prompt、target、timeline、domain diff、unresolved、warnings 和
+              runtime errors。
+            </p>
+          </article>
+          <article class="card">
+            <h3>React Hook</h3>
+            <p>
+              <code>useAgentReview.ts</code> 管 transient review state：prompt、running、proposal、
+              warnings、apply status。它不把 runtime payload 或 proposal 状态写进 durable editor
+              state。
+            </p>
+          </article>
+          <article class="card">
+            <h3>Public API Guard</h3>
+            <p>
+              React 包 re-export provider-neutral core Agent 类型，测试禁止导出
+              <code>AgentDrawer</code>、 <code>useAgentReview</code>、runtime handler、provider
+              adapter 或旧 <code>EditorAgent*</code>
+              契约。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <h2>Target 和入口如何变保守</h2>
+        <p>
+          <code>useAgentReview</code> 的 target resolver 与 U3 对齐：优先使用宿主传入的
+          <code>agentTarget</code>；否则使用当前 <code>selectedNodeIds</code> 组成 selection
+          target； 没有 target 或显式空 selection 时不调用 runtime，只给出 target required/warning。
+        </p>
+        <p>
+          入口同样保守。<code>ReactEditorShell</code> 计算
+          <code>agentEnabled = editable &amp;&amp; agentRuntime != null</code>，只有满足时 toolbar
+          才显示 Agent 按钮。preview/display mode 不显示入口；如果 drawer 已打开后 mode
+          变只读，drawer 保留可读， 但 run/apply 被禁用。
+        </p>
+      </section>
+
+      <section>
+        <h2><code>run()</code> 的四道本地边界</h2>
+        <ul class="list-tight">
+          <li>边界一：空 prompt、空 target、只读模式不会调用 runtime。</li>
+          <li>
+            边界二：用当前 controller document、materials、target 和 host policies 调
+            <code>buildAgentCanvasContext</code>，并把 request 标记为
+            <code>promptMetadata.source: "react"</code>。
+          </li>
+          <li>
+            边界三：<code>AgentRuntimeClient.propose</code> 返回值先作为 <code>unknown</code> 进入
+            local normalizer，缺字段或数组 shape 不对就是 <code>provider_error</code>。
+          </li>
+          <li>
+            边界四：版本兼容、unsafe raw payload scan、visible text sanitize 都通过后，才调用
+            <code>compileAgentProposal</code> 生成可审查 proposal。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>状态机没有重发明</h2>
+        <p>
+          U4 继续使用 U3 的状态词：<code>idle</code>、<code>running</code>、
+          <code>proposal_ready</code>、<code>partial_proposal</code>、<code>not_configured</code>、
+          <code>agent_runtime_incompatible</code
+          >、<code>provider_error</code>、<code>apply_failed</code>、
+          <code>stale</code>、<code>applied</code>、<code>rejected</code>。
+        </p>
+        <p>
+          React 侧额外要注意 run race：hook 用递增 <code>runId</code>、runtime identity、editable 和
+          target key 忽略过期 response。runtime 变 <code>null</code> 时，shell 关闭 drawer 并 reset
+          review；runtime identity 改变时，hook 也会重置并让旧 promise 失效。
+        </p>
+      </section>
+
+      <section>
+        <h2>Drawer 是审查 UI，不是 debug UI</h2>
+        <p>
+          <code>AgentDrawer.tsx</code> 展示的是已经 sanitize 的 timeline、tool summary、domain
+          diff、 unresolved、warnings/skipped、runtime errors 和状态 badge。它不展示 raw prompt、raw
+          provider response、reasoning、完整 safe context、authorization header、API key 或 runtime
+          binding values。
+        </p>
+        <p>
+          可访问性也在 U4 的合同内：drawer 使用 <code>role="dialog"</code> 和
+          <code>aria-modal="true"</code>，打开后聚焦 textarea，Escape 关闭，关闭后 shell 把焦点还给
+          toolbar Agent button。
+        </p>
+      </section>
+
+      <section>
+        <h2>Confirm 为什么必须走 CHECKPOINT</h2>
+        <p>
+          React controller 的 <code>applyDocument</code> 默认 history policy 是 <code>CLEAR</code>。
+          所以 U4 的 <code>confirm()</code> 不能只调用
+          <code>controller.applyDocument(nextDocument)</code>。 正确路径是先用当前
+          document/materials 调 <code>applyAgentProposalToDocument</code>，成功后再
+          <code>applyDocument(nextDocument, { source: "host", historyPolicy: CHECKPOINT })</code>。
+        </p>
+        <p>
+          这条规则带来三个可验证结果：用户确认前没有 document change；成功只触发一次
+          <code>onDocumentChange</code>；undo 能回到应用前 document。<code>stale</code>、
+          <code>apply_failed</code>、<code>not_configured</code>、空
+          proposal、只读、已拒绝/已应用都不能写。
+        </p>
+      </section>
+
+      <section>
+        <h2>这次测试矩阵在守什么</h2>
+        <ul class="list-tight">
+          <li>
+            <code>editor-agent-review.test.tsx</code>：hook、drawer、shell wiring、DOM safety、focus
+            lifecycle、runtime null reset 和 mode lifecycle。
+          </li>
+          <li>
+            <code>editor-controller.test.ts</code>：证明 <code>applyDocument</code> 默认会清
+            history， 调用方需要显式传 <code>CHECKPOINT</code>。
+          </li>
+          <li>
+            <code>editor-react-public-api.test.ts</code>：只公开 provider-neutral core Agent
+            类型，不公开 internal hook/drawer/runtime/provider。
+          </li>
+          <li>
+            <code>editor-react-bundle-externalization.test.ts</code>：禁止 runtime 包、AI
+            SDK、provider SDK、LangChain/LangGraph、MCP SDK、Vue 和 Pinia 进入 React 包。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>快速自测</h2>
+        <div class="quiz" aria-label="Agent U4 quiz">
+          <div class="quiz-question" data-answer="a">
+            <p><strong>1. U4 的中心产物是什么？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">审查入口</button>
+              <button type="button" data-choice="b">运行服务</button>
+              <button type="button" data-choice="c">画布实例</button>
+              <button type="button" data-choice="d">文档补丁</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+          <div class="quiz-question" data-answer="a">
+            <p><strong>2. runtime response 在 hook 中先被当成什么？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">未知载荷</button>
+              <button type="button" data-choice="b">可信对象</button>
+              <button type="button" data-choice="c">原始日志</button>
+              <button type="button" data-choice="d">文档补丁</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+          <div class="quiz-question" data-answer="a">
+            <p><strong>3. confirm 成功后 React history 应该怎样？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">一次提交</button>
+              <button type="button" data-choice="b">多次提交</button>
+              <button type="button" data-choice="c">跳过校验</button>
+              <button type="button" data-choice="d">直接改库</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+          <div class="quiz-question" data-answer="a">
+            <p><strong>4. 哪种状态会禁用 apply？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">只读状态</button>
+              <button type="button" data-choice="b">旧式调试</button>
+              <button type="button" data-choice="c">导出图片</button>
+              <button type="button" data-choice="d">拖拽素材</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>读代码顺序</h2>
+        <p>
+          先读 <code>ReactEditorShell.tsx</code> 的 Agent props 和 <code>agentEnabled</code>；再读
+          <code>useAgentReview.ts</code> 的 <code>run()</code>、sanitize helpers 和
+          <code>confirm()</code>；最后读 <code>AgentDrawer.tsx</code> 看哪些状态能进 DOM，读 public
+          API/bundle guard 测试确认包边界。
+        </p>
+        <p>
+          如果有地方不清楚，直接问 agent：比如“为什么 U4 还要自己 normalize runtime response？”、
+          “为什么 runtime null 要 reset review？”或“为什么 React apply 必须显式传 CHECKPOINT？”。
+        </p>
+      </section>
+
+      <section class="source-list">
+        <p><strong>主资料：</strong></p>
+        <p>
+          <a
+            href="../docs/plans/2026-07-10-001-feat-agent-action-surface-u4-react-review-entry-plan.md"
+            >U4 React 审查入口计划</a
+          >
+          · <a href="../packages/editor-react/src/ReactEditorShell.tsx">ReactEditorShell.tsx</a> ·
+          <a href="../packages/editor-react/src/hooks/useAgentReview.ts">useAgentReview.ts</a> ·
+          <a href="../packages/editor-react/src/components/AgentDrawer.tsx">AgentDrawer.tsx</a> ·
+          <a href="../packages/editor-react/src/components/EditorToolbar.tsx">EditorToolbar.tsx</a>
+          ·
+          <a href="../reference/agent-action-surface-u4-reference.html">速查表</a>
+        </p>
+        <p>
+          复习前置：<a href="./0003-agent-action-surface-u3-vue-review-entry.html"
+            >U3 Vue 审查入口课程</a
+          >
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

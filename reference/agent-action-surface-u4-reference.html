@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent Action Surface U4 速查表</title>
+    <link rel="stylesheet" href="../assets/teaching.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Reference</p>
+        <h1>Agent Action Surface U4 速查表</h1>
+        <p class="lead">
+          这页压缩记录 U4 的实现：React shell Agent props、review hook、drawer 渲染、 controller
+          checkpoint apply 和 React package 依赖边界。
+        </p>
+      </header>
+
+      <section>
+        <h2>一句话</h2>
+        <p>
+          U4 在 <code>@ek-aiot/2d-editor-react</code> 中提供 provider-neutral 的 Agent 审查入口；
+          它消费 U1/U2 core API，复刻 U3 审查语义，但不引入 runtime/provider/server/Vue/Pinia 依赖。
+        </p>
+      </section>
+
+      <section>
+        <h2>新增入口文件</h2>
+        <ul class="list-tight">
+          <li>
+            <code>packages/editor-react/src/ReactEditorShell.tsx</code>：Agent props、drawer
+            wiring、runtime null reset。
+          </li>
+          <li>
+            <code>packages/editor-react/src/components/EditorToolbar.tsx</code>：可选 Agent toolbar
+            button。
+          </li>
+          <li>
+            <code>packages/editor-react/src/hooks/useAgentReview.ts</code>：run/proposal/apply
+            状态机。
+          </li>
+          <li><code>packages/editor-react/src/components/AgentDrawer.tsx</code>：安全审查 UI。</li>
+          <li>
+            <code>packages/editor-react/src/i18n/messages.ts</code>：timeline/domain
+            diff/unresolved/review copy。
+          </li>
+          <li><code>packages/editor-react/style.css</code>：React Agent drawer 样式。</li>
+          <li>
+            <code>packages/editor-react/src/index.ts</code>：provider-neutral Agent core 类型
+            re-export。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>ReactEditorShell Agent Props</h2>
+        <ul class="list-tight">
+          <li><code>agentRuntime?: AgentRuntimeClient | null</code></li>
+          <li><code>agentTarget?: AgentCanvasTarget | null</code></li>
+          <li><code>agentContextRedactionPolicy?: AgentContextRedactionPolicy</code></li>
+          <li><code>agentContextBudgetPolicy?: Partial&lt;AgentContextBudgetPolicy&gt;</code></li>
+          <li>
+            <code>agentSafeSummaryBudgetPolicy?: Partial&lt;AgentSafeSummaryBudgetPolicy&gt;</code>
+          </li>
+          <li>
+            <code>agentDeviceInfoPolicy?: Partial&lt;AgentDeviceInfoValidationPolicy&gt;</code>
+          </li>
+          <li><code>agentExtraContext?: readonly unknown[]</code></li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>入口显示规则</h2>
+        <ul class="list-tight">
+          <li><code>agentEnabled = editable &amp;&amp; agentRuntime != null</code>。</li>
+          <li>未提供 runtime：不渲染 Agent toolbar button。</li>
+          <li>preview/display mode：不渲染 Agent toolbar button。</li>
+          <li>drawer 已打开后 mode 变只读：保留 drawer，禁用 run/apply。</li>
+          <li>runtime 变 <code>null</code>：关闭 drawer，reset review。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Target Resolver</h2>
+        <ul class="list-tight">
+          <li>优先使用宿主显式 <code>agentTarget</code>。</li>
+          <li>否则使用 controller snapshot <code>selectedNodeIds</code> 构造 selection target。</li>
+          <li>没有 target 或显式空 selection：不调用 runtime，显示 target warning。</li>
+          <li>proposal 生成后捕获原始 target；后续 selection 变化不替换 review target。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Runtime Request</h2>
+        <ul class="list-tight">
+          <li>使用当前 controller document/materials/selection，不使用 stale closure。</li>
+          <li>
+            调用 <code>buildAgentCanvasContext</code>，传入 redaction、budget、extra context
+            policy。
+          </li>
+          <li>
+            request 携带 <code>agentRuntimeProtocolVersion</code> 和
+            <code>canvasIntentIrVersion</code>。
+          </li>
+          <li><code>promptMetadata.source</code> 必须是 <code>react</code>。</li>
+          <li>run token、runtime identity、editable 和 target key 用于忽略过期 response。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Runtime Response Handling</h2>
+        <ul class="list-tight">
+          <li>response 先作为 <code>unknown</code> 进入 local normalizer。</li>
+          <li>
+            required
+            fields：versions、<code>timeline</code>、<code>candidateIntents</code>、<code>unresolved</code>、<code>errors</code>。
+          </li>
+          <li>字段缺失或数组类型不对 -> <code>provider_error</code>。</li>
+          <li>版本不兼容 -> <code>agent_runtime_incompatible</code>。</li>
+          <li>通过后才调用 <code>compileAgentProposal</code>。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Visible Text Safety</h2>
+        <ul class="list-tight">
+          <li>清理控制字符。</li>
+          <li>按 safe-summary budget 截断。</li>
+          <li>
+            发现 raw prompt、raw provider response、reasoning、Bearer token、API key 形态时替换
+            fallback。
+          </li>
+          <li>
+            timeline、tool summary、runtime errors、unresolved、domain diff before/after 都要
+            sanitize。
+          </li>
+          <li>proposal executable text 发现 unsafe marker 时，<code>canApply</code> 变 false。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Review Status</h2>
+        <ul class="list-tight">
+          <li><code>idle</code>：未运行或 reset。</li>
+          <li><code>running</code>：正在构建 context 或等待 runtime。</li>
+          <li><code>proposal_ready</code>：无 blocking runtime error，已有可审查 proposal。</li>
+          <li><code>partial_proposal</code>：runtime 有 error，但仍有可审查内容。</li>
+          <li><code>not_configured</code>：runtime 缺配置，不可 apply。</li>
+          <li><code>agent_runtime_incompatible</code>：protocol 或 IR 版本不兼容。</li>
+          <li><code>provider_error</code>：runtime throw 或 malformed response。</li>
+          <li><code>apply_failed</code>：本地 draft executor 失败，可在条件满足时重试 confirm。</li>
+          <li><code>stale</code>：U2 fingerprint stale，不可 apply。</li>
+          <li><code>applied</code> / <code>rejected</code>：用户确认或拒绝。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Apply 规则</h2>
+        <ul class="list-tight">
+          <li>
+            <code>canApply</code> 只允许
+            <code>proposal_ready</code>、<code>partial_proposal</code>、<code>apply_failed</code>。
+          </li>
+          <li>
+            必须 editable，必须有 proposal，steps 不为空，且 proposal executable text 没有 unsafe
+            marker。
+          </li>
+          <li>confirm 先调用 <code>applyAgentProposalToDocument</code>。</li>
+          <li>
+            <code>ok: false</code> 不写 document，不写 history；<code>stale</code> 映射为
+            stale，其余映射为 apply_failed。
+          </li>
+          <li><code>ok: true</code> 才调用 <code>controller.applyDocument</code>。</li>
+          <li>React apply 必须传 <code>{ source: "host", historyPolicy: CHECKPOINT }</code>。</li>
+          <li>Reject 只标记 <code>rejected</code>，不写 document。</li>
+          <li>Cancel/Close 只关 drawer，不等于 reject。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Drawer UI 规则</h2>
+        <ul class="list-tight">
+          <li>
+            使用
+            <code>role="dialog"</code
+            >、<code>aria-modal="true"</code>、<code>aria-labelledby</code>。
+          </li>
+          <li>打开后 focus textarea；Escape 关闭；关闭后 shell 恢复 focus 到 Agent button。</li>
+          <li>
+            展示 sanitized timeline、tool summary、domain
+            diff、unresolved、warnings/skipped、runtime errors。
+          </li>
+          <li>
+            不展示 raw prompt、provider response、reasoning、完整 safe context、authorization/API
+            key、runtime binding values。
+          </li>
+          <li>
+            domain diff 分组：created/moved nodes、created/reconnected pipes、text/name/device info
+            changes。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Public API / Dependency Boundary</h2>
+        <ul class="list-tight">
+          <li>React package re-export core provider-neutral Agent 类型。</li>
+          <li>不公开 <code>AgentDrawer</code> 或 <code>useAgentReview</code>。</li>
+          <li>
+            不公开 runtime handler、endpoint config、provider adapter 或旧
+            <code>EditorAgent*</code> 类型。
+          </li>
+          <li>
+            React package 不依赖 <code>@ek-aiot/2d-editor-agent-runtime</code>、AI SDK、provider
+            SDK、LangChain/LangGraph、MCP SDK、Vue、Pinia、Vue shell 包。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>测试定位</h2>
+        <ul class="list-tight">
+          <li>hook/drawer/shell：<code>editor-agent-review.test.tsx</code></li>
+          <li>controller history：<code>editor-controller.test.ts</code></li>
+          <li>public API：<code>editor-react-public-api.test.ts</code></li>
+          <li>依赖边界：<code>editor-react-bundle-externalization.test.ts</code></li>
+          <li>toolbar regression：<code>toolbar-hotkeys-export.test.tsx</code></li>
+        </ul>
+      </section>
+
+      <section class="source-list">
+        <p>
+          相关课程：<a href="../lessons/0004-agent-action-surface-u4-react-review-entry.html"
+            >U4 React 审查入口课程</a
+          >
+        </p>
+      </section>
+    </main>
+  </body>
+</html>
