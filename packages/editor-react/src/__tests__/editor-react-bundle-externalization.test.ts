@@ -17,6 +17,21 @@ type PackageJsonShape = {
 
 describe("editor-react bundle externalization", () => {
   const removedAgentPackage = "@ek-aiot/2d-editor-" + "agent";
+  const agentRuntimePackage = "@ek-aiot/2d-editor-" + "agent-runtime";
+  const forbiddenProviderPackages = [
+    removedAgentPackage,
+    agentRuntimePackage,
+    "ai",
+    "@ai-sdk/openai",
+    "@ai-sdk/anthropic",
+    "@ai-sdk/google",
+    "@modelcontextprotocol/sdk",
+    "openai",
+    "@anthropic-ai/sdk",
+    "@google/generative-ai",
+    "@langchain/core",
+    "langchain",
+  ] as const;
 
   it("声明 core 依赖 + React/Konva peers，并保持 Vue/Pinia-free", () => {
     const packageJson = JSON.parse(packageJsonText) as PackageJsonShape;
@@ -35,13 +50,10 @@ describe("editor-react bundle externalization", () => {
     expect(packageJson.peerDependencies?.vue).toBeUndefined();
     expect(packageJson.peerDependencies?.pinia).toBeUndefined();
     expect(packageJson.dependencies?.["@ek-aiot/2d-editor"]).toBeUndefined();
-    expect(packageJson.dependencies?.[removedAgentPackage]).toBeUndefined();
-    expect(packageJson.dependencies?.ai).toBeUndefined();
-    expect(packageJson.dependencies?.["@modelcontextprotocol/sdk"]).toBeUndefined();
-    expect(packageJson.dependencies?.["@ai-sdk/openai"]).toBeUndefined();
-    expect(packageJson.dependencies?.["@ai-sdk/anthropic"]).toBeUndefined();
-    expect(packageJson.dependencies?.openai).toBeUndefined();
-    expect(packageJson.dependencies?.["@anthropic-ai/sdk"]).toBeUndefined();
+    for (const name of forbiddenProviderPackages) {
+      expect(packageJson.dependencies?.[name]).toBeUndefined();
+      expect(packageJson.peerDependencies?.[name]).toBeUndefined();
+    }
   });
 
   it("Vite external 覆盖 React/ReactDOM/Konva/core + Node builtins，且不包含 Vue/Pinia", () => {
@@ -54,7 +66,10 @@ describe("editor-react bundle externalization", () => {
 
     expect(viteConfigText).not.toContain("vue");
     expect(viteConfigText).not.toContain("pinia");
-    expect(viteConfigText).not.toContain(removedAgentPackage);
+    for (const name of forbiddenProviderPackages) {
+      expect(viteConfigText).not.toContain(`"${name}"`);
+      expect(viteConfigText).not.toContain(`'${name}'`);
+    }
   });
 
   it("style.css export 有明确的 dist 产物策略", () => {

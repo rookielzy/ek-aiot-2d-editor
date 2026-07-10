@@ -1,5 +1,11 @@
 import {
   type BindingValues,
+  type AgentCanvasTarget,
+  type AgentContextBudgetPolicy,
+  type AgentContextRedactionPolicy,
+  type AgentDeviceInfoValidationPolicy,
+  type AgentRuntimeClient,
+  type AgentSafeSummaryBudgetPolicy,
   type EditorDocument,
   EditorLayout,
   type EditorLayoutType,
@@ -78,6 +84,13 @@ export type ReactEditorShellProps = {
   messages?: DeepPartial<ReactEditorMessages>;
   uiTheme?: StageUiTheme;
   uiMessages?: StageUiMessages;
+  agentRuntime?: AgentRuntimeClient | null;
+  agentTarget?: AgentCanvasTarget | null;
+  agentContextRedactionPolicy?: AgentContextRedactionPolicy;
+  agentContextBudgetPolicy?: Partial<AgentContextBudgetPolicy>;
+  agentSafeSummaryBudgetPolicy?: Partial<AgentSafeSummaryBudgetPolicy>;
+  agentDeviceInfoPolicy?: Partial<AgentDeviceInfoValidationPolicy>;
+  agentExtraContext?: readonly unknown[];
   onDocumentChange?: (doc: EditorDocument, meta: EditorDocumentChangeMeta) => void;
   onRuntimeDatasetError?: (error: RuntimeHttpDatasetConnectorError) => void;
   onRuntimeDatasetConflict?: (conflicts: RuntimeDatasetKeyConflict[]) => void;

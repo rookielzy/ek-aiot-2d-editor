@@ -1,8 +1,24 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
 import * as api from "../index";
+import type {
+  AgentCanvasTarget as CoreAgentCanvasTarget,
+  AgentContextBudgetPolicy as CoreAgentContextBudgetPolicy,
+  AgentContextRedactionPolicy as CoreAgentContextRedactionPolicy,
+  AgentDeviceInfoValidationPolicy as CoreAgentDeviceInfoValidationPolicy,
+  AgentRuntimeClient as CoreAgentRuntimeClient,
+  AgentSafeSummaryBudgetPolicy as CoreAgentSafeSummaryBudgetPolicy,
+} from "@ek-aiot/2d-editor-core";
+import type {
+  AgentCanvasTarget,
+  AgentContextBudgetPolicy,
+  AgentContextRedactionPolicy,
+  AgentDeviceInfoValidationPolicy,
+  AgentRuntimeClient,
+  AgentSafeSummaryBudgetPolicy,
+} from "../index";
 
 function collectSourceFiles(dir: string): string[] {
   const files: string[] = [];
@@ -50,16 +66,38 @@ describe("editor-react public api", () => {
       "EditorControllerContext",
       "useGeometryDraft",
       "useRuntimeRuleDraft",
+      "EditorAgentRuntime",
+      "EditorAgentProposal",
     ];
     for (const key of forbidden) {
       expect(record[key]).toBeUndefined();
     }
   });
 
+  it("公开 provider-neutral Agent core 类型，不公开 runtime/provider adapter", async () => {
+    const indexText = await import("../index.ts?raw").then((module) => module.default as string);
+
+    expectTypeOf<AgentRuntimeClient>().toEqualTypeOf<CoreAgentRuntimeClient>();
+    expectTypeOf<AgentCanvasTarget>().toEqualTypeOf<CoreAgentCanvasTarget>();
+    expectTypeOf<AgentContextRedactionPolicy>().toEqualTypeOf<CoreAgentContextRedactionPolicy>();
+    expectTypeOf<AgentContextBudgetPolicy>().toEqualTypeOf<CoreAgentContextBudgetPolicy>();
+    expectTypeOf<AgentSafeSummaryBudgetPolicy>().toEqualTypeOf<CoreAgentSafeSummaryBudgetPolicy>();
+    expectTypeOf<AgentDeviceInfoValidationPolicy>().toEqualTypeOf<CoreAgentDeviceInfoValidationPolicy>();
+
+    expect(indexText).toContain("AgentRuntimeClient");
+    expect(indexText).toContain("AgentCanvasTarget");
+    expect(indexText).not.toContain("@ek-aiot/2d-editor-agent-runtime");
+    expect(indexText).not.toContain("DeepSeek");
+    expect(indexText).not.toContain("OpenAI");
+    expect(indexText).not.toContain("Anthropic");
+    expect(indexText).not.toContain("Gemini");
+  });
+
   it("React package source 不导入 Vue、Pinia 或 Vue 壳层包", () => {
     const srcDir = `${process.cwd()}/src`;
     const files = collectSourceFiles(srcDir);
-    const forbiddenImportPattern = /from\s+["'](?:vue|pinia|@ek-aiot\/2d-editor)["']/;
+    const forbiddenImportPattern =
+      /from\s+["'](?:vue|pinia|@ek-aiot\/2d-editor|@ek-aiot\/2d-editor-agent-runtime|ai|@ai-sdk\/openai|@ai-sdk\/anthropic|@modelcontextprotocol\/sdk|openai|@anthropic-ai\/sdk)["']/;
 
     const offenders = files.filter((file) => {
       const text = readFileSync(file, "utf8");
