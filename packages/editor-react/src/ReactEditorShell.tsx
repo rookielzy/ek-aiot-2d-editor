@@ -23,6 +23,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CanvasHost, type CanvasHostProps } from "./CanvasHost";
+import { AgentDrawer } from "./components/AgentDrawer";
 import { EditorToolbar } from "./components/EditorToolbar";
 import { MaterialPanel } from "./components/MaterialPanel";
 import { RightSidebar } from "./components/RightSidebar";
@@ -35,6 +36,7 @@ import {
 } from "./controller/editorController";
 import { EditorControllerProvider } from "./controller/editorControllerContext";
 import { useEditorController, useEditorSnapshot } from "./hooks/useEditorController";
+import { useAgentReview } from "./hooks/useAgentReview";
 import { useEditorHotkeys } from "./hooks/useEditorHotkeys";
 import { useRuntimeDatasetPolling } from "./hooks/useRuntimeDatasetPolling";
 import {
@@ -107,6 +109,13 @@ type ReactEditorShellContentProps = Pick<
   | "hotkeys"
   | "uiTheme"
   | "uiMessages"
+  | "agentRuntime"
+  | "agentTarget"
+  | "agentContextRedactionPolicy"
+  | "agentContextBudgetPolicy"
+  | "agentSafeSummaryBudgetPolicy"
+  | "agentDeviceInfoPolicy"
+  | "agentExtraContext"
   | "onStageHandleChange"
   | "children"
   | "layout"
@@ -130,6 +139,13 @@ function ReactEditorShellContent({
   onStageHandleChange,
   children,
   layout,
+  agentRuntime,
+  agentTarget,
+  agentContextRedactionPolicy,
+  agentContextBudgetPolicy,
+  agentSafeSummaryBudgetPolicy,
+  agentDeviceInfoPolicy,
+  agentExtraContext,
   runtimeDatasetVariables: runtimeDatasetVariablesProp,
   onRuntimeDatasetError,
   onRuntimeDatasetConflict,
@@ -138,9 +154,12 @@ function ReactEditorShellContent({
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
   const stageRef = useRef<StageHandle | null>(null);
+  const agentButtonRef = useRef<HTMLButtonElement | null>(null);
+  const restoreAgentFocusRef = useRef(false);
   const previousRuntimeKeysRef = useRef<Set<string>>(new Set());
   const runtimeAppliedRef = useRef(false);
   const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
   const [runtimeDatasetSessionVariables, setRuntimeDatasetSessionVariables] = useState<
     Record<string, string>
   >({});
@@ -187,6 +206,7 @@ function ReactEditorShellContent({
   const resolvedLayout =
     layout ?? (snapshot.mode === "display" ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL);
   const editable = snapshot.mode === "edit";
+  const agentEnabled = editable && agentRuntime != null;
   const fullLayout = resolvedLayout === EditorLayout.FULL;
   const runtimeDatasetVariables = useMemo<RuntimeDatasetVariableValues>(
     () => ({
@@ -207,6 +227,17 @@ function ReactEditorShellContent({
     onError: onRuntimeDatasetError,
     onConflict: onRuntimeDatasetConflict,
   });
+  const agentReview = useAgentReview({
+    runtime: agentRuntime,
+    agentTarget,
+    contextRedactionPolicy: agentContextRedactionPolicy,
+    contextBudgetPolicy: agentContextBudgetPolicy,
+    safeSummaryBudgetPolicy: agentSafeSummaryBudgetPolicy,
+    deviceInfoPolicy: agentDeviceInfoPolicy,
+    extraContext: agentExtraContext,
+    editable,
+  });
+  const resetAgentReview = agentReview.reset;
 
   useEffect(() => {
     const runtimeValues = runtimeDatasetPolling.values;
@@ -235,6 +266,17 @@ function ReactEditorShellContent({
     setDataSourcesOpen(true);
   }
 
+  function openAgent(button: HTMLButtonElement): void {
+    if (!agentEnabled) return;
+    agentButtonRef.current = button;
+    setAgentOpen(true);
+  }
+
+  function closeAgent(): void {
+    restoreAgentFocusRef.current = true;
+    setAgentOpen(false);
+  }
+
   function closeDataSources(): void {
     setDataSourcesOpen(false);
   }
@@ -242,6 +284,18 @@ function ReactEditorShellContent({
   function setRuntimeDatasetSessionVariable(name: string, value: string): void {
     setRuntimeDatasetSessionVariables((current) => ({ ...current, [name]: value }));
   }
+
+  useEffect(() => {
+    if (agentRuntime != null) return;
+    setAgentOpen(false);
+    resetAgentReview();
+  }, [agentRuntime, resetAgentReview]);
+
+  useEffect(() => {
+    if (agentOpen || !restoreAgentFocusRef.current) return;
+    restoreAgentFocusRef.current = false;
+    agentButtonRef.current?.focus();
+  }, [agentOpen]);
 
   return (
     <div className={rootClassName} style={style}>
@@ -253,6 +307,8 @@ function ReactEditorShellContent({
           resetView={resetView}
           fitToWorld={fitToWorld}
           onOpenDataSources={openDataSources}
+          onOpenAgent={agentEnabled ? openAgent : undefined}
+          agentOpen={agentOpen && agentEnabled}
         />
 
         <div className="ek-editor-react__body">
@@ -277,6 +333,13 @@ function ReactEditorShellContent({
           messages={messages}
           onSetVariable={setRuntimeDatasetSessionVariable}
           onClose={closeDataSources}
+        />
+        <AgentDrawer
+          open={agentOpen && agentRuntime != null}
+          editable={editable}
+          review={agentReview}
+          messages={messages}
+          onClose={closeAgent}
         />
       </div>
     </div>
@@ -342,6 +405,13 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
         messages={messages}
         uiTheme={props.uiTheme}
         uiMessages={props.uiMessages}
+        agentRuntime={props.agentRuntime}
+        agentTarget={props.agentTarget}
+        agentContextRedactionPolicy={props.agentContextRedactionPolicy}
+        agentContextBudgetPolicy={props.agentContextBudgetPolicy}
+        agentSafeSummaryBudgetPolicy={props.agentSafeSummaryBudgetPolicy}
+        agentDeviceInfoPolicy={props.agentDeviceInfoPolicy}
+        agentExtraContext={props.agentExtraContext}
         onStageHandleChange={props.onStageHandleChange}
         layout={props.layout}
         runtimeDatasetVariables={props.runtimeDatasetVariables}

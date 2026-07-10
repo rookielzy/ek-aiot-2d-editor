@@ -27,6 +27,8 @@ export type EditorToolbarProps = {
   resetView: () => void;
   fitToWorld: () => void;
   onOpenDataSources?: () => void;
+  onOpenAgent?: (button: HTMLButtonElement) => void;
+  agentOpen?: boolean;
 };
 
 function truncateMessage(text: string): string {
@@ -55,6 +57,8 @@ export function EditorToolbar({
   resetView,
   fitToWorld,
   onOpenDataSources,
+  onOpenAgent,
+  agentOpen = false,
 }: EditorToolbarProps) {
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
@@ -291,6 +295,22 @@ export function EditorToolbar({
                 onClick={onOpenDataSources}
               >
                 {messages.toolbar.dataSources}
+              </button>
+            ) : null}
+            {onOpenAgent ? (
+              <button
+                type="button"
+                className={[
+                  "ek-editor-react__toolbar-button",
+                  agentOpen ? "ek-editor-react__toolbar-button--active" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                title={messages.toolbar.agent}
+                aria-pressed={agentOpen}
+                onClick={(event) => onOpenAgent(event.currentTarget)}
+              >
+                {messages.toolbar.agent}
               </button>
             ) : null}
           </>

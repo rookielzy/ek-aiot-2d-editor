@@ -1,12 +1,24 @@
 import { act } from "react";
+import type { ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@ek-aiot/2d-editor-core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ek-aiot/2d-editor-core")>();
+  return {
+    ...actual,
+    createStage: vi.fn(),
+  };
+});
+
 import {
   CanvasSizeMode,
+  EditorMode,
   EditorSchemaVersion,
   MaterialCategory,
   agentRuntimeProtocolVersion,
   canvasIntentIrVersion,
+  createStage,
   type AgentRuntimeClient,
   type AgentRuntimeProposeRequest,
   type AgentRuntimeProposeResponse,
@@ -14,6 +26,7 @@ import {
   type EditorDocument,
   type MaterialItem,
   type NodeInstance,
+  type StageHandle,
 } from "@ek-aiot/2d-editor-core";
 
 import { EditorControllerProvider } from "../controller/editorControllerContext";
@@ -24,6 +37,7 @@ import {
   type EditorDocumentChangeMeta,
 } from "../controller/editorController";
 import { AgentDrawer } from "../components/AgentDrawer";
+import { ReactEditorShell } from "../ReactEditorShell";
 import { useAgentReview, type AgentReviewController } from "../hooks/useAgentReview";
 import { DEFAULT_REACT_EDITOR_MESSAGES } from "../i18n/messages";
 
@@ -132,6 +146,39 @@ function createDeferred<T>() {
     resolve = nextResolve;
   });
   return { promise, resolve };
+}
+
+function createMockStageHandle(): StageHandle {
+  return {
+    stage: {} as StageHandle["stage"],
+    setMode: vi.fn(),
+    setTool: vi.fn(),
+    setSize: vi.fn(),
+    setCanvasConfig: vi.fn(),
+    setSnappingConfig: vi.fn(),
+    setNodes: vi.fn(),
+    setSelection: vi.fn(),
+    setBindingValues: vi.fn(),
+    setUiTheme: vi.fn(),
+    setUiMessages: vi.fn(),
+    refreshMaterialDependentNodes: vi.fn(),
+    clientToWorldPoint: vi.fn(() => ({ x: 0, y: 0 })),
+    zoomBy: vi.fn(),
+    resetView: vi.fn(),
+    fitToWorld: vi.fn(),
+    exportPng: vi.fn(async () => new Blob(["png"], { type: "image/png" })),
+    destroy: vi.fn(),
+  };
+}
+
+async function render(ui: ReactNode): Promise<{ container: HTMLDivElement; root: Root }> {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(ui);
+  });
+  return { container, root };
 }
 
 async function renderHookHarness(params: {
@@ -257,9 +304,27 @@ function getBodyTextWithoutFormControls(container: HTMLElement): string {
   return clone.textContent ?? "";
 }
 
+function findButton(container: HTMLElement, text: string): HTMLButtonElement {
+  const button = Array.from(container.querySelectorAll("button")).find(
+    (item) => item.textContent === text,
+  );
+  if (!(button instanceof HTMLButtonElement)) {
+    throw new Error(`Button "${text}" was not found`);
+  }
+  return button;
+}
+
+function setTextareaValue(textarea: HTMLTextAreaElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+  if (!setter) throw new Error("HTMLTextAreaElement value setter is not available");
+  setter.call(textarea, value);
+  textarea.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 describe("useAgentReview", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.mocked(createStage).mockReturnValue(createMockStageHandle());
   });
 
   afterEach(() => {
@@ -845,6 +910,132 @@ describe("useAgentReview", () => {
     expect(text).not.toContain("api_key");
     expect(text).not.toContain("sk-secret");
     expect(text).toContain("Proposed value hidden for safety.");
+
+    await unmountHarness(mounted.root, mounted.container);
+  });
+
+  it("ReactEditorShell 未提供 runtime 或非 edit mode 时不渲染 Agent toolbar 入口", async () => {
+    const noRuntime = await render(<ReactEditorShell />);
+    expect(
+      Array.from(noRuntime.container.querySelectorAll("button")).some(
+        (button) => button.textContent === "Agent",
+      ),
+    ).toBe(false);
+    await unmountHarness(noRuntime.root, noRuntime.container);
+
+    const preview = await render(
+      <ReactEditorShell initialMode={EditorMode.PREVIEW} agentRuntime={createRuntime(buildRuntimeResponse())} />,
+    );
+    expect(
+      Array.from(preview.container.querySelectorAll("button")).some(
+        (button) => button.textContent === "Agent",
+      ),
+    ).toBe(false);
+    await unmountHarness(preview.root, preview.container);
+  });
+
+  it("ReactEditorShell edit mode + runtime 显示 Agent button，关闭 drawer 后焦点回到 toolbar button", async () => {
+    const mounted = await render(<ReactEditorShell agentRuntime={createRuntime(buildRuntimeResponse())} />);
+    const agentButton = findButton(mounted.container, "Agent");
+
+    await act(async () => {
+      agentButton.click();
+    });
+
+    expect(mounted.container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.activeElement).toBe(mounted.container.querySelector("textarea"));
+
+    await act(async () => {
+      findButton(mounted.container, "关闭").click();
+    });
+
+    expect(mounted.container.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(agentButton);
+
+    await unmountHarness(mounted.root, mounted.container);
+  });
+
+  it("ReactEditorShell runtime 变 null 时关闭 drawer 并 reset review", async () => {
+    const controller = createEditorController({
+      initialDocument: buildDocument([]),
+      initialMaterials: [buildMaterial("pump", "水泵")],
+    });
+    const runtime = createRuntime(
+      buildRuntimeResponse({
+        candidateIntents: [
+          {
+            kind: "create_material_node",
+            materialType: "pump",
+            position: { x: 120, y: 120 },
+            clientRef: "created:pump-1",
+          },
+        ],
+      }),
+    );
+    const target = { kind: "rect" as const, rect: { x: 0, y: 0, width: 500, height: 500 } };
+    const mounted = await render(
+      <ReactEditorShell controller={controller} agentRuntime={runtime} agentTarget={target} />,
+    );
+
+    await act(async () => {
+      findButton(mounted.container, "Agent").click();
+    });
+    const textarea = mounted.container.querySelector("textarea");
+    if (!(textarea instanceof HTMLTextAreaElement)) throw new Error("Agent prompt missing");
+    await act(async () => {
+      setTextareaValue(textarea, "创建泵");
+    });
+    await act(async () => {
+      findButton(mounted.container, "运行").click();
+      await Promise.resolve();
+    });
+    expect(getBodyText(mounted.container)).toContain("Proposal generated");
+
+    await act(async () => {
+      mounted.root.render(
+        <ReactEditorShell controller={controller} agentRuntime={null} agentTarget={target} />,
+      );
+    });
+    expect(mounted.container.querySelector('[role="dialog"]')).toBeNull();
+
+    await act(async () => {
+      mounted.root.render(
+        <ReactEditorShell controller={controller} agentRuntime={runtime} agentTarget={target} />,
+      );
+    });
+    await act(async () => {
+      findButton(mounted.container, "Agent").click();
+    });
+
+    expect(getBodyText(mounted.container)).not.toContain("Proposal generated");
+
+    await unmountHarness(mounted.root, mounted.container);
+  });
+
+  it("ReactEditorShell mode 变为 preview 时保留 drawer 但禁用 run/apply", async () => {
+    const controller = createEditorController({
+      initialDocument: buildDocument([buildNode("node-1")]),
+    });
+    controller.actions.setSelectedNodeIds(["node-1"]);
+    const runtime = createRuntime(buildRuntimeResponse());
+    const mounted = await render(
+      <ReactEditorShell controller={controller} mode={EditorMode.EDIT} agentRuntime={runtime} />,
+    );
+
+    await act(async () => {
+      findButton(mounted.container, "Agent").click();
+    });
+    expect(mounted.container.querySelector('[role="dialog"]')).not.toBeNull();
+
+    await act(async () => {
+      mounted.root.render(
+        <ReactEditorShell controller={controller} mode={EditorMode.PREVIEW} agentRuntime={runtime} />,
+      );
+    });
+
+    expect(mounted.container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(findButton(mounted.container, "运行").disabled).toBe(true);
+    expect(findButton(mounted.container, "应用").disabled).toBe(true);
 
     await unmountHarness(mounted.root, mounted.container);
   });
