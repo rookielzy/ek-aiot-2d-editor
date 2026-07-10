@@ -174,6 +174,7 @@ describe("agent runtime browser client entry", () => {
     const files = [
       path.join(packageRoot, "src/client/index.ts"),
       path.join(packageRoot, "src/client/createAgentRuntimeClient.ts"),
+      path.join(packageRoot, "src/transport/http.ts"),
       path.join(packageRoot, "src/protocol.ts"),
     ];
     const forbiddenSpecifier =

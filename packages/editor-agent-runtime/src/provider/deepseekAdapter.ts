@@ -13,7 +13,9 @@ import {
   type DeepSeekSchemaMode,
   type DeepSeekSchemaProfile,
 } from "./deepseekSchemaProfile";
+import type { ProviderFailureCode } from "./errorCodes";
 import type { AgentProviderAdapter, AgentProviderInput, AgentProviderResult } from "./types";
+import { declaredContentLengthExceeds, isAbortError } from "../transport/http";
 
 const DEFAULT_MODEL = "deepseek-v4-pro";
 const DEFAULT_BASE_URL = "https://api.deepseek.com";
@@ -61,18 +63,7 @@ export interface CreateDeepSeekAdapterOptions extends ResolveDeepSeekServerConfi
   strictSchema?: unknown;
 }
 
-type DeepSeekFailureCode =
-  | "agent_not_configured"
-  | "provider_aborted"
-  | "provider_configuration_invalid"
-  | "provider_invalid_response"
-  | "provider_invalid_tool_call"
-  | "provider_missing_tool_call"
-  | "provider_request_failed"
-  | "provider_response_too_large"
-  | "provider_timeout"
-  | "provider_truncated_response"
-  | "provider_unavailable";
+type DeepSeekFailureCode = ProviderFailureCode;
 
 type ReadResponseResult =
   | { kind: "ok"; text: string }
@@ -238,7 +229,7 @@ function resolveEndpoint(baseUrl: string): URL | undefined {
   try {
     const base = new URL(baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") return undefined;
-    return new URL("chat/completions", `${base.toString().replace(/\/+$/, "")}/`);
+    return new URL("chat/completions", `${normalizeBaseUrl(base.toString())}/`);
   } catch {
     return undefined;
   }
@@ -321,15 +312,6 @@ function createProviderRequest(params: {
   return JSON.stringify(request);
 }
 
-function isAbortError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "name" in error &&
-    (error as { name?: unknown }).name === "AbortError"
-  );
-}
-
 function readChunkWithAbort<T>(params: { promise: Promise<T>; signal: AbortSignal }): Promise<T> {
   if (params.signal.aborted) {
     const error = new Error("Provider request aborted.");
@@ -358,18 +340,12 @@ function readChunkWithAbort<T>(params: { promise: Promise<T>; signal: AbortSigna
   });
 }
 
-function declaredResponseIsTooLarge(response: Response, maxResponseBytes: number): boolean {
-  const value = response.headers.get("content-length");
-  if (value === null || !/^\d+$/.test(value)) return false;
-  return Number(value) > maxResponseBytes;
-}
-
 async function readResponseText(params: {
   response: Response;
   maxResponseBytes: number;
   signal: AbortSignal;
 }): Promise<ReadResponseResult> {
-  if (declaredResponseIsTooLarge(params.response, params.maxResponseBytes)) {
+  if (declaredContentLengthExceeds(params.response.headers, params.maxResponseBytes)) {
     return { kind: "too_large" };
   }
   if (params.response.body === null) return { kind: "ok", text: "" };
@@ -377,7 +353,7 @@ async function readResponseText(params: {
   const reader = params.response.body.getReader();
   const decoder = new TextDecoder();
   let bytesRead = 0;
-  let text = "";
+  const textParts: string[] = [];
   try {
     while (true) {
       const chunk = await readChunkWithAbort({ promise: reader.read(), signal: params.signal });
@@ -387,9 +363,10 @@ async function readResponseText(params: {
         await reader.cancel();
         return { kind: "too_large" };
       }
-      text += decoder.decode(chunk.value, { stream: true });
+      textParts.push(decoder.decode(chunk.value, { stream: true }));
     }
-    return { kind: "ok", text: `${text}${decoder.decode()}` };
+    textParts.push(decoder.decode());
+    return { kind: "ok", text: textParts.join("") };
   } catch (error) {
     await reader.cancel().catch(() => undefined);
     return isAbortError(error) || params.signal.aborted ? { kind: "aborted" } : { kind: "failed" };
@@ -533,7 +510,7 @@ function normalizeEnvelope(params: {
     candidateIntents.push(validated.value);
   }
 
-  for (const _item of params.unresolved) {
+  for (let index = 0; index < params.unresolved.length; index += 1) {
     unresolved.push({ ...providerUnresolved });
   }
 

@@ -100,17 +100,12 @@ async function withNodeServer<T>(
   createHandler: (origin: string) => NodeAgentHandler,
   run: (origin: string) => Promise<T>,
 ): Promise<T> {
-  let handler: NodeAgentHandler | undefined;
-  const server = createServer((request, response) => {
-    if (handler === undefined) {
-      response.statusCode = 503;
-      response.end();
-      return;
-    }
+  const server = createServer();
+  const origin = await listen(server);
+  const handler = createHandler(origin);
+  server.on("request", (request, response) => {
     void handler(request, response);
   });
-  const origin = await listen(server);
-  handler = createHandler(origin);
 
   try {
     return await run(origin);

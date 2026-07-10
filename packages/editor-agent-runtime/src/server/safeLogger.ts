@@ -1,3 +1,5 @@
+import { providerFailureCodes } from "../provider/errorCodes";
+
 export type SafeDiagnosticEventName = "agent_request" | "agent_response";
 
 export type SafeDiagnosticStage =
@@ -72,17 +74,7 @@ const safeDiagnosticCodes = new Set([
   "agent_unauthorized",
   "agent_runtime_incompatible",
   "agent_prompt_redaction_failed",
-  "agent_not_configured",
-  "provider_aborted",
-  "provider_configuration_invalid",
-  "provider_invalid_response",
-  "provider_invalid_tool_call",
-  "provider_missing_tool_call",
-  "provider_request_failed",
-  "provider_response_too_large",
-  "provider_timeout",
-  "provider_truncated_response",
-  "provider_unavailable",
+  ...providerFailureCodes,
 ]);
 const safeCorrelationIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
 

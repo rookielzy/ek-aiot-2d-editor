@@ -5,6 +5,8 @@ import type {
   AgentRuntimeProposeResponse,
 } from "@ek-aiot/2d-editor-core";
 
+import { hasJsonContentType, isAbortError } from "../transport/http";
+
 export interface CreateAgentRuntimeClientOptions {
   endpoint: string | URL;
   fetch?: typeof globalThis.fetch;
@@ -25,15 +27,6 @@ function createFailureResponse(params: {
   };
 }
 
-function isAbortError(value: unknown): boolean {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "name" in value &&
-    (value as { name?: unknown }).name === "AbortError"
-  );
-}
-
 function createRequestInit(params: {
   request: AgentRuntimeProposeRequest;
   signal?: AbortSignal;
@@ -47,11 +40,6 @@ function createRequestInit(params: {
     body: JSON.stringify(params.request),
     signal: params.signal,
   };
-}
-
-function hasJsonContentType(response: Response): boolean {
-  const mediaType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
-  return mediaType === "application/json" || mediaType?.endsWith("+json") === true;
 }
 
 export function createAgentRuntimeClient(
@@ -115,7 +103,7 @@ export function createAgentRuntimeClient(
         });
       }
 
-      if (!hasJsonContentType(response)) {
+      if (!hasJsonContentType(response.headers)) {
         return createFailureResponse({
           request,
           error: {

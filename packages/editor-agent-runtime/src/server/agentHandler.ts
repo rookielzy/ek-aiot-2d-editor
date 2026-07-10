@@ -11,6 +11,7 @@ import {
 } from "@ek-aiot/2d-editor-core";
 
 import type { AgentProviderAdapter, AgentProviderResult } from "../provider/types";
+import { providerFailureCodes } from "../provider/errorCodes";
 import {
   authorizeAgentRequest,
   canUseRawPromptForDemo,
@@ -42,19 +43,7 @@ export type AgentHandler = (
 
 type UnknownRecord = Record<string, unknown>;
 
-const knownProviderErrorCodes = new Set([
-  "agent_not_configured",
-  "provider_aborted",
-  "provider_configuration_invalid",
-  "provider_invalid_response",
-  "provider_invalid_tool_call",
-  "provider_missing_tool_call",
-  "provider_request_failed",
-  "provider_response_too_large",
-  "provider_timeout",
-  "provider_truncated_response",
-  "provider_unavailable",
-]);
+const knownProviderErrorCodes = new Set<string>(providerFailureCodes);
 
 const timelinePhases = new Set<AgentTimelineEvent["phase"]>([
   "read_context",
@@ -198,13 +187,6 @@ function sanitizeCandidates(params: { value: unknown; rawPrompt: string }): {
   const candidateIntents: CanvasIntent[] = [];
   const unresolved: AgentUnresolvedItem[] = [];
   for (const candidate of params.value) {
-    if (collectUnsafeAgentRuntimePayloadIssues(candidate).length > 0) {
-      unresolved.push({
-        code: "provider_invalid_candidate",
-        safeSummary: "A provider proposal was ignored because it was invalid.",
-      });
-      continue;
-    }
     const validated = validateCanvasIntentCandidate(candidate);
     if (
       !validated.ok ||

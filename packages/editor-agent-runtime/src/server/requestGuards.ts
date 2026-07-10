@@ -6,6 +6,8 @@ import {
   type AgentRuntimeProposeRequest,
 } from "@ek-aiot/2d-editor-core";
 
+import { declaredContentLengthExceeds, hasJsonContentType } from "../transport/http";
+
 export const defaultAgentRequestBodyLimitBytes = 128 * 1024;
 export const defaultAgentPromptMaxChars = 4_000;
 
@@ -181,15 +183,8 @@ function isTrustedOrigin(request: Request, trustedOrigins: readonly string[] | u
   );
 }
 
-function hasJsonContentType(request: Request): boolean {
-  const mediaType = request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
-  return mediaType === "application/json" || mediaType?.endsWith("+json") === true;
-}
-
 function declaredBodyIsTooLarge(request: Request, bodyLimitBytes: number): boolean {
-  const contentLength = request.headers.get("content-length");
-  if (contentLength === null || !/^\d+$/.test(contentLength)) return false;
-  return Number(contentLength) > bodyLimitBytes;
+  return declaredContentLengthExceeds(request.headers, bodyLimitBytes);
 }
 
 function defaultRateLimitKey(params: AgentRateLimitKeyParams): string {
@@ -389,7 +384,7 @@ export function checkAgentRequestGuards(params: {
   if (params.request.method.toUpperCase() !== "POST") {
     return failure("agent_method_not_allowed", outcome);
   }
-  if (!hasJsonContentType(params.request)) {
+  if (!hasJsonContentType(params.request.headers)) {
     return failure("agent_content_type_invalid", outcome);
   }
   if (declaredBodyIsTooLarge(params.request, params.policy.bodyLimitBytes)) {
