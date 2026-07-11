@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent Action Surface U5 速查表</title>
+    <link rel="stylesheet" href="../assets/teaching.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Reference</p>
+        <h1>Agent Action Surface U5 速查表</h1>
+        <p class="lead">
+          这页压缩记录 U5 的实现：独立 runtime package、browser-safe client、server handler、
+          DeepSeek provider adapter、Vite dev endpoint，以及 Vue/React playground 注入方式。
+        </p>
+      </header>
+
+      <section>
+        <h2>一句话</h2>
+        <p>
+          U5 新增 <code>@ek-aiot/2d-editor-agent-runtime</code>，让真实 provider demo 可以接入 U3/U4
+          审查入口；浏览器只 import <code>./client</code>，服务端才加载 <code>./server/*</code> 和
+          <code>./providers/deepseek</code>，最终 apply 仍由 core proposal compiler 决定。
+        </p>
+      </section>
+
+      <section>
+        <h2>Package Export Boundary</h2>
+        <ul class="list-tight">
+          <li>
+            没有 root export：不提供 <code>.</code>、<code>main</code>、<code>module</code> 或 root
+            <code>types</code>。
+          </li>
+          <li><code>./client</code>：浏览器安全的 HTTP client。</li>
+          <li><code>./protocol</code>：复用 core 的协议常量、兼容检查和公共类型。</li>
+          <li><code>./server/node</code>：Web handler 与 Node HTTP stream 桥接。</li>
+          <li><code>./server/vite</code>：开发期 Vite middleware endpoint。</li>
+          <li>
+            <code>./providers/deepseek</code>：server-only DeepSeek adapter 与 schema profile。
+          </li>
+          <li>
+            runtime 只依赖 <code>@ek-aiot/2d-editor-core</code>，不引入 OpenAI SDK、AI
+            SDK、LangChain、MCP 或 provider registry。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Browser Client</h2>
+        <ul class="list-tight">
+          <li>
+            入口：<code>packages/editor-agent-runtime/src/client/createAgentRuntimeClient.ts</code>。
+          </li>
+          <li>
+            只做 <code>POST</code>，<code>credentials: "same-origin"</code>，<code
+              >content-type: application/json</code
+            >。
+          </li>
+          <li>
+            不带 <code>authorization</code> header，不读 <code>process.env</code>，不 import
+            server/provider/node。
+          </li>
+          <li>
+            网络失败、abort、非 OK、非 JSON、JSON parse 失败，都映射为脱敏
+            <code>AgentRuntimeProposeResponse</code>。
+          </li>
+          <li>
+            成功响应原样返回给 U3/U4 hook，仍会被 UI hook 当作 <code>unknown</code> 再 normalize。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Server Handler</h2>
+        <ul class="list-tight">
+          <li>入口：<code>packages/editor-agent-runtime/src/server/agentHandler.ts</code>。</li>
+          <li>
+            先过 guard：method、content type、body limit、trusted host、trusted origin、rate limit。
+          </li>
+          <li>
+            再过 authorization：生产默认 fail-closed；无 <code>authorizeRequest</code> 不调用
+            provider。
+          </li>
+          <li>
+            本地 demo 只能显式开启 <code>localDemo.allowUnauthenticatedDev</code>，并且必须是
+            localhost/loopback。
+          </li>
+          <li>
+            body 校验要求 top-level protocol、context protocol、redaction metadata、budget metadata
+            和 prompt metadata shape 合法。
+          </li>
+          <li>
+            调用 provider 前先做 prompt redaction；除显式 local demo raw prompt 外，不把原始 prompt
+            交给 provider。
+          </li>
+          <li>
+            provider 结果返回浏览器前再 sanitize：timeline、candidate intents、unresolved、errors
+            都投影到安全形状。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Request Policy Defaults</h2>
+        <ul class="list-tight">
+          <li><code>environment</code> 默认是 <code>production</code>。</li>
+          <li><code>bodyLimitBytes</code> 默认 <code>128 * 1024</code>。</li>
+          <li><code>promptMaxChars</code> 默认 <code>4000</code>。</li>
+          <li>
+            rate limiter 是进程内轻量限流，默认 key 来自 trusted adapter 的 remote address，否则来自
+            host。
+          </li>
+          <li>forwarded headers 不作为 peer address 读取，避免把可伪造 header 当信任来源。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Safe Diagnostics</h2>
+        <ul class="list-tight">
+          <li>日志事件只有 <code>agent_request</code> / <code>agent_response</code>。</li>
+          <li>
+            stage 只允许
+            <code>guard_rejected</code
+            >、<code>authorized</code>、<code>redacted</code>、<code>provider_completed</code>、<code>provider_failed</code>。
+          </li>
+          <li>
+            允许记录 policy outcome、safe code、correlation id、candidate/unresolved/error count。
+          </li>
+          <li>
+            不记录 headers、API key、authorization、raw prompt、完整 safe context、provider payload
+            或 reasoning。
+          </li>
+          <li>diagnostic sink 抛错不会影响请求路径。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>DeepSeek Adapter</h2>
+        <ul class="list-tight">
+          <li>
+            入口：<code>packages/editor-agent-runtime/src/provider/deepseekAdapter.ts</code>。
+          </li>
+          <li>
+            配置来自服务端：<code>DEEPSEEK_API_KEY</code>、<code>EK_AGENT_MODEL</code>、<code>EK_AGENT_BASE_URL</code>、<code>EK_AGENT_ENABLE_THINKING</code>。
+          </li>
+          <li>
+            默认 model：<code>deepseek-v4-pro</code>；默认 base
+            URL：<code>https://api.deepseek.com</code>。
+          </li>
+          <li>
+            默认 JSON mode：<code>response_format: { type: "json_object" }</code>，并显式
+            <code>thinking: disabled</code>。
+          </li>
+          <li>
+            <code>strict_tool</code> 只在显式开启时使用，且 base URL 必须是 beta path，schema
+            必须满足严格 profile。
+          </li>
+          <li>
+            provider response 超时、过大、截断、非 JSON、缺 tool call 或候选非法，都变成脱敏
+            provider error/unresolved。
+          </li>
+          <li>adapter 只输出 candidate intents，不编译 proposal，不写 document。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Vite / Node Adapter</h2>
+        <ul class="list-tight">
+          <li>
+            <code>createNodeAgentHandler</code> 把 Node request/response 桥接成 Web
+            <code>Request</code>/<code>Response</code>。
+          </li>
+          <li>
+            只传 <code>request.socket.remoteAddress</code> 和 disconnect <code>AbortSignal</code> 给
+            policy。
+          </li>
+          <li>
+            <code>createViteAgentPlugin</code> 默认 endpoint 是 <code>/api/agent/propose</code>。
+          </li>
+          <li>
+            Vite endpoint 必须是 origin-relative pathname，不能带 <code>//</code>、query 或 hash。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Playground Wiring</h2>
+        <ul class="list-tight">
+          <li>
+            Vue App 和 React App 都只 import <code>@ek-aiot/2d-editor-agent-runtime/client</code>。
+          </li>
+          <li>
+            两边都创建 <code>createAgentRuntimeClient({ endpoint: "/api/agent/propose" })</code>。
+          </li>
+          <li>
+            两边都传入显式 demo target：<code
+              >{ kind: "rect", rect: { x: 0, y: 0, width: 1024, height: 768 } }</code
+            >。
+          </li>
+          <li>
+            两个 Vite config 在 <code>configureServer</code> 中动态 import server/provider
+            子路径，避免浏览器/test graph 误加载 server-only 代码。
+          </li>
+          <li>
+            Vitest config 不 merge Vite config，只 alias client source，避免测试环境注册真实 dev
+            endpoint。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>测试定位</h2>
+        <ul class="list-tight">
+          <li><code>package-exports-boundary.test.ts</code>：package 子路径和发布依赖边界。</li>
+          <li>
+            <code>client-entry-boundary.test.ts</code>：client HTTP 行为、脱敏失败、browser-safe
+            source graph。
+          </li>
+          <li>
+            <code>agentHandler.test.ts</code
+            >：guard、authorization、redaction、sanitization、diagnostics。
+          </li>
+          <li>
+            <code>nodeAgentHandler.test.ts</code>：Node/Web request bridge、disconnect、safe
+            failure。
+          </li>
+          <li><code>viteAgentPlugin.test.ts</code>：endpoint path 和 Vite middleware。</li>
+          <li>
+            <code>deepseekAdapter.test.ts</code>：DeepSeek
+            request、config、JSON/strict_tool、provider failure normalization。
+          </li>
+          <li><code>deepseekSchemaProfile.test.ts</code>：strict schema support boundary。</li>
+          <li>
+            <code>playground-agent-host.test.ts</code> /
+            <code>app-host-wiring.test.tsx</code>：Vue/React host 注入 client 和 demo target。
+          </li>
+        </ul>
+      </section>
+
+      <section class="source-list">
+        <p>
+          相关课程：<a href="../lessons/0005-agent-action-surface-u5-runtime-deepseek-demo.html"
+            >U5 runtime 与 DeepSeek demo 课程</a
+          >
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

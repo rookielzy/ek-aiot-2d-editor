@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>理解 Agent Action Surface U5 Runtime 与 DeepSeek Demo</title>
+    <link rel="stylesheet" href="../assets/teaching.css" />
+    <script defer src="../assets/quiz.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Lesson 0005</p>
+        <h1>理解 Agent Action Surface U5 Runtime 与 DeepSeek Demo</h1>
+        <p class="lead">
+          U5 把真实模型 demo 接进已经完成的 U3/U4 审查入口：浏览器只拿一个 browser-safe runtime
+          client，Vite/Node server 才加载 handler 和 DeepSeek adapter。模型输出仍只是 candidate
+          intents，必须回到 core proposal compiler 才能变成可审查、可应用的 proposal。
+        </p>
+      </header>
+
+      <section>
+        <h2>先抓住一句话</h2>
+        <p>
+          U5 不是“编辑器内置 DeepSeek”，也不是“浏览器直接调用 provider”。它是一个 package-shaped
+          runtime demo：把 provider 能力隔离在 runtime package 的 server 子路径里， 让 Vue 和 React
+          playground 通过同一个 client 走真实 endpoint。
+        </p>
+        <div class="note">
+          判断 U5 是否正确，可以问四个问题：浏览器是否只 import <code>./client</code>？生产 handler
+          没有 host authorization 是否拒绝调用 provider？DeepSeek
+          输出是否被归一化和脱敏？最终画布写入是否仍由 U3/U4 的 proposal review confirm 触发？
+        </div>
+      </section>
+
+      <section>
+        <h2>完整数据流</h2>
+        <div class="flow">
+          <span>Playground shell</span>
+          <span>runtime client</span>
+          <span>server handler</span>
+          <span>DeepSeek adapter</span>
+          <span>core review</span>
+        </div>
+        <p>
+          Vue/React shell 先按 U1 生成 safe context，再把 prompt 和 context 交给
+          <code>createAgentRuntimeClient</code>。client POST 到 <code>/api/agent/propose</code>。
+          server handler 完成请求防护、授权、prompt redaction 和协议校验后，才调用 DeepSeek
+          adapter。adapter 把 provider response 转成 timeline、candidate
+          intents、unresolved、errors； UI hook 仍把 response 当 <code>unknown</code>，再走 U2
+          compiler 和 U3/U4 review。
+        </p>
+      </section>
+
+      <section>
+        <h2>U5 新增了哪些公开能力</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>Runtime Package</h3>
+            <p>
+              新包 <code>@ek-aiot/2d-editor-agent-runtime</code> 只有显式子路径 export：client、
+              protocol、server/node、server/vite、providers/deepseek。它没有 root
+              export，避免消费者误把 server/provider 当 browser API。
+            </p>
+          </article>
+          <article class="card">
+            <h3>Browser Client</h3>
+            <p>
+              <code>createAgentRuntimeClient</code> 是窄 HTTP transport：POST JSON、same-origin
+              credentials、可选 timeout。它不读 env、不带 authorization、不 import server/provider。
+            </p>
+          </article>
+          <article class="card">
+            <h3>Server Handler</h3>
+            <p>
+              <code>createAgentHandler</code> 是 provider 前的 trust gate：method、content
+              type、body limit、host/origin、rate limit、authorization、safe context
+              metadata、protocol、prompt redaction 都在这里拦。
+            </p>
+          </article>
+          <article class="card">
+            <h3>DeepSeek Adapter</h3>
+            <p>
+              <code>createDeepSeekAdapter</code> 读取服务端配置，默认 JSON mode 和 disabled
+              thinking。它只返回安全候选和摘要，不编译 proposal，不写 editor document。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <h2>为什么没有 root export</h2>
+        <p>
+          这个设计是 U5 最关键的 package 边界。<code>package.json</code> 只声明
+          <code>./client</code>、<code>./protocol</code>、<code>./server/node</code>、
+          <code>./server/vite</code> 和 <code>./providers/deepseek</code>。没有
+          <code>.</code> export，也没有 <code>src/index.ts</code>。
+        </p>
+        <p>
+          这样做让 import 行为自带审查信号：浏览器应用应该只出现
+          <code>@ek-aiot/2d-editor-agent-runtime/client</code>；Vite config 或后端宿主才允许出现
+          <code>/server</code> 和 <code>/providers</code>。测试也按这个边界扫描 released
+          editor/core/UI packages，确认它们没有 runtime/provider/AI SDK 依赖。
+        </p>
+      </section>
+
+      <section>
+        <h2>Browser Client 的职责很窄</h2>
+        <p>
+          <code>createAgentRuntimeClient</code> 不理解 DeepSeek，也不替代 U3/U4 hook 的 unknown
+          normalization。它只把 core 的 <code>AgentRuntimeProposeRequest</code> 作为 JSON POST
+          出去；如果 fetch 不可用、请求 abort、HTTP 非 OK、content-type 非 JSON 或 response parse
+          失败，就返回一个脱敏的失败 response。
+        </p>
+        <p>
+          注意这条边界：client 成功解析 JSON 后会把 response 原样返回。安全不是靠 client 信任
+          response，而是靠 U3/U4 在浏览器侧继续把 runtime response 当不可信 payload 处理。
+        </p>
+      </section>
+
+      <section>
+        <h2>Server Handler 是 provider 前的闸门</h2>
+        <ul class="list-tight">
+          <li>只接受 <code>POST</code> 和 JSON content type。</li>
+          <li>先用 declared/content stream 双层 body limit 防止超大请求。</li>
+          <li>可配置 trusted hosts、trusted origins 和进程内 rate limit。</li>
+          <li>
+            生产默认 fail-closed：没有 <code>authorizeRequest</code> 就返回
+            <code>agent_unauthorized</code>。
+          </li>
+          <li>
+            本地无鉴权 demo 必须显式 opt-in，并且请求 URL、origin、remote address 都要是
+            localhost/loopback。
+          </li>
+          <li>safe context 必须带 redaction metadata 和 budget metadata，协议版本也必须兼容。</li>
+          <li>调用 provider 前先 redaction prompt，返回浏览器前再 sanitize provider result。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>DeepSeek Adapter 只做模型边界</h2>
+        <p>
+          adapter 的输入类型叫 <code>AgentProviderInput</code>，里面只有 redacted prompt、safe
+          context、locale、AbortSignal 和协议版本。它刻意不接收 headers、raw provider state
+          或宿主鉴权数据。
+        </p>
+        <p>
+          默认请求 DeepSeek Chat Completions，使用服务端 env 解析 API key、model、base URL 和
+          thinking flag。JSON mode 下，它要求 provider 返回一个只含
+          <code>candidateIntents</code> 和 <code>unresolved</code> 的 JSON envelope。strict tool
+          mode 是显式 beta 路径，不是默认路径。
+        </p>
+        <p>
+          provider 返回后，adapter 会丢弃非法 candidate，把 provider-authored unresolved
+          投影成固定安全摘要，并生成 provider_call / build_proposal 两个 timeline 事件。它不会把 raw
+          response、reasoning、API key、Bearer token 或原始 prompt 放进结果。
+        </p>
+      </section>
+
+      <section>
+        <h2>Playground 如何接入</h2>
+        <p>
+          Vue 和 React playground 都在 App 层创建同一个形状的 client：
+          <code>createAgentRuntimeClient({ endpoint: "/api/agent/propose" })</code
+          >。它们也都传入显式 rect target，避免 demo 因为空选区无法运行。
+        </p>
+        <p>
+          server/provider 子路径只在 Vite config 的 <code>configureServer</code> 中动态
+          import。Vitest config 不 merge Vite config，而是只 alias browser client
+          source。这个拆法保证 dev server 能真实消费发布子路径，同时 build/test/browser graph
+          不会偶然加载 server-only provider 代码。
+        </p>
+      </section>
+
+      <section>
+        <h2>你要会用的定位口诀</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>入口问题</h3>
+            <p>
+              先看 playground App 是否只 import <code>/client</code>，再看 Vite config 是否在
+              <code>configureServer</code> 动态加载 server/provider 子路径。
+            </p>
+          </article>
+          <article class="card">
+            <h3>请求被拒</h3>
+            <p>
+              看 <code>requestGuards.ts</code>：method、content-type、body limit、host/origin、rate
+              limit、authorization、协议和 context metadata 哪一步返回了 code。
+            </p>
+          </article>
+          <article class="card">
+            <h3>Provider 异常</h3>
+            <p>
+              看 <code>deepseekAdapter.ts</code>：配置缺失、HTTP 失败、超时、响应过大、截断、非
+              JSON、 strict tool 缺失都会转成 provider failure。
+            </p>
+          </article>
+          <article class="card">
+            <h3>画布没变化</h3>
+            <p>
+              这是预期排查方向：U5 不写 document。去 U3/U4 hook 看 response 是否通过 unknown
+              normalization、compile、review 和 confirm。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <h2>快速自测</h2>
+        <div class="quiz" aria-label="Agent U5 quiz">
+          <div class="quiz-question" data-answer="a">
+            <p><strong>1. 浏览器应用应该 import 哪个 runtime 子路径？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">客户端</button>
+              <button type="button" data-choice="b">服务端</button>
+              <button type="button" data-choice="c">模型端</button>
+              <button type="button" data-choice="d">根导出</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+          <div class="quiz-question" data-answer="a">
+            <p><strong>2. 生产 handler 没有 host authorization 时应该怎样？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">拒绝调用</button>
+              <button type="button" data-choice="b">直接放行</button>
+              <button type="button" data-choice="c">记录密钥</button>
+              <button type="button" data-choice="d">返回原文</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+          <div class="quiz-question" data-answer="a">
+            <p><strong>3. DeepSeek adapter 默认使用哪种结构化输出路径？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">对象模式</button>
+              <button type="button" data-choice="b">工具模式</button>
+              <button type="button" data-choice="c">流式模式</button>
+              <button type="button" data-choice="d">根部模式</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+          <div class="quiz-question" data-answer="a">
+            <p><strong>4. Provider result 回浏览器前必须经过什么？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">安全投影</button>
+              <button type="button" data-choice="b">直接透传</button>
+              <button type="button" data-choice="c">画布写入</button>
+              <button type="button" data-choice="d">历史提交</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>读代码顺序</h2>
+        <p>
+          先读 <code>packages/editor-agent-runtime/package.json</code>，确认没有 root export；再读
+          <code>src/client/createAgentRuntimeClient.ts</code> 看浏览器 client 多窄；接着读
+          <code>src/server/agentHandler.ts</code> 和 <code>src/server/requestGuards.ts</code> 看
+          provider 前的 trust gate；最后读 <code>src/provider/deepseekAdapter.ts</code> 和
+          playground 的 <code>vite.config.ts</code>。
+        </p>
+        <p>
+          如果有地方不清楚，直接问 agent：比如“为什么 U5 不在 editor-core 里放 provider？”、“为什么
+          production 没 authorizeRequest 要 fail-closed？”或“DeepSeek adapter 和 proposal compiler
+          的边界在哪里？”。
+        </p>
+      </section>
+
+      <section class="source-list">
+        <p><strong>主资料：</strong></p>
+        <p>
+          <a
+            href="../docs/plans/2026-07-10-002-feat-agent-action-surface-u5-runtime-deepseek-demo-plan.md"
+            >U5 Runtime 与 DeepSeek Demo 计划</a
+          >
+          · <a href="../packages/editor-agent-runtime/package.json">runtime package.json</a> ·
+          <a href="../packages/editor-agent-runtime/src/client/createAgentRuntimeClient.ts"
+            >createAgentRuntimeClient.ts</a
+          >
+          ·
+          <a href="../packages/editor-agent-runtime/src/server/agentHandler.ts">agentHandler.ts</a>
+          ·
+          <a href="../packages/editor-agent-runtime/src/server/requestGuards.ts"
+            >requestGuards.ts</a
+          >
+          ·
+          <a href="../packages/editor-agent-runtime/src/provider/deepseekAdapter.ts"
+            >deepseekAdapter.ts</a
+          >
+          · <a href="../reference/agent-action-surface-u5-reference.html">速查表</a>
+        </p>
+        <p>
+          复习前置：<a href="./0002-agent-action-surface-u2-proposal-compiler.html"
+            >U2 proposal compiler</a
+          >
+          · <a href="./0003-agent-action-surface-u3-vue-review-entry.html">U3 Vue 审查入口</a> ·
+          <a href="./0004-agent-action-surface-u4-react-review-entry.html">U4 React 审查入口</a>
+        </p>
+      </section>
+    </main>
+  </body>
+</html>
