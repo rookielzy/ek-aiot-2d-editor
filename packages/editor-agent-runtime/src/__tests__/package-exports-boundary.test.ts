@@ -39,6 +39,13 @@ const expectedExports = {
     import: "./dist/providers/deepseek.js",
   },
 };
+const expectedSubpathImports = [
+  "@ek-aiot/2d-editor-agent-runtime/client",
+  "@ek-aiot/2d-editor-agent-runtime/protocol",
+  "@ek-aiot/2d-editor-agent-runtime/server/node",
+  "@ek-aiot/2d-editor-agent-runtime/server/vite",
+  "@ek-aiot/2d-editor-agent-runtime/providers/deepseek",
+];
 
 function readPackageJson(filePath: string): PackageJson {
   return JSON.parse(readFileSync(filePath, "utf8")) as PackageJson;
@@ -80,6 +87,51 @@ describe("agent runtime package export boundary", () => {
       expect(existsSync(path.join(packageRoot, sourceEntry))).toBe(true);
       expect(viteConfig).toContain(`./${sourceEntry}`);
     }
+  });
+
+  it("documents exactly the supported runtime subpaths and server-only env", () => {
+    const readme = readFileSync(path.join(packageRoot, "README.md"), "utf8");
+    const envExample = readFileSync(path.join(packageRoot, ".env.example"), "utf8");
+
+    expect(readme).toContain("There is no root export");
+    for (const subpath of expectedSubpathImports) {
+      expect(readme).toContain(subpath);
+    }
+    expect(readme).not.toMatch(
+      /@ek-aiot\/2d-editor-agent-runtime\/(?!client\b|protocol\b|server\/node\b|server\/vite\b|providers\/deepseek\b)[A-Za-z0-9_/-]+/,
+    );
+
+    for (const name of [
+      "DEEPSEEK_API_KEY",
+      "EK_AGENT_MODEL",
+      "EK_AGENT_BASE_URL",
+      "EK_AGENT_ENABLE_THINKING",
+    ]) {
+      expect(envExample).toContain(`${name}=`);
+      expect(readme).toContain(name);
+    }
+    expect(envExample).not.toMatch(/OPENAI_|PLAYGROUND_AGENT_|VITE_(?:DEEPSEEK|OPENAI)_API_KEY/);
+    expect(readme).not.toMatch(/OPENAI_|PLAYGROUND_AGENT_|VITE_(?:DEEPSEEK|OPENAI)_API_KEY/);
+  });
+
+  it("keeps the protocol subpath as a browser-safe core re-export", () => {
+    const protocolSource = readFileSync(path.join(packageRoot, "src/protocol.ts"), "utf8");
+    const typedExample = readFileSync(
+      path.resolve(packageRoot, "../../docs/examples/agent-runtime/snippets.typecheck.ts"),
+      "utf8",
+    );
+
+    expect(protocolSource).toContain('from "@ek-aiot/2d-editor-core"');
+    expect(protocolSource).not.toMatch(/agentRuntimeProtocolVersion\s*=/);
+    expect(protocolSource).not.toMatch(/canvasIntentIrVersion\s*=/);
+    expect(protocolSource).not.toMatch(/interface\s+AgentRuntimePropose(?:Request|Response)/);
+    expect(protocolSource).not.toMatch(/type\s+AgentRuntimePropose(?:Request|Response)\s*=/);
+    expect(protocolSource).not.toContain("process.env");
+    expect(protocolSource).not.toMatch(/(?:server|provider|providers)\//);
+
+    expect(typedExample).toContain('from "@ek-aiot/2d-editor-agent-runtime/protocol"');
+    expect(typedExample).toContain("agentRuntimeProtocolVersion");
+    expect(typedExample).toContain("canvasIntentIrVersion");
   });
 
   it("keeps runtime/provider and AI dependencies out of released editor packages", () => {

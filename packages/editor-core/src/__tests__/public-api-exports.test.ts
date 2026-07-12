@@ -57,9 +57,20 @@ describe("public api exports", () => {
       "createMaterialDndPayload",
       "DeepSeekAgentRuntime",
       "createDeepSeekAgentRuntime",
+      "createDeepSeekAdapter",
+      "resolveDeepSeekServerConfig",
       "createAgentRuntimeServerHandler",
+      "createAgentHandler",
+      "createNodeAgentHandler",
+      "createViteAgentPlugin",
+      "AgentDrawer",
+      "useAgentReview",
+      "AgentRuntimeHandler",
+      "AgentRuntimeEndpointConfig",
+      "DeepSeekServerConfig",
       "rawProviderResponse",
       "rawPrompt",
+      "reasoning_delta",
     ];
 
     const api = core as Record<string, unknown>;

@@ -34,9 +34,12 @@ describe("editor bundle externalization", () => {
       "ai",
       "@ai-sdk/openai",
       "@ai-sdk/anthropic",
+      "@langchain/core",
+      "@langchain/langgraph",
       "@modelcontextprotocol/sdk",
       "openai",
       "@anthropic-ai/sdk",
+      "deepseek",
       removedAgentPackage,
       agentRuntimePackage,
     ];

@@ -35,13 +35,15 @@ describe("react playground dependency boundary", () => {
   });
 
   it("keeps runtime server loading in the Vite dev hook and aliases only the browser client", async () => {
-    const [viteConfig, vitestConfig, appTsconfig, nodeTsconfig, appSource] = await Promise.all([
-      readFile(join(process.cwd(), "vite.config.ts"), "utf8"),
-      readFile(join(process.cwd(), "vitest.config.ts"), "utf8"),
-      readFile(join(process.cwd(), "tsconfig.app.json"), "utf8"),
-      readFile(join(process.cwd(), "tsconfig.node.json"), "utf8"),
-      readFile(join(process.cwd(), "src/App.tsx"), "utf8"),
-    ]);
+    const [viteConfig, vitestConfig, appTsconfig, nodeTsconfig, appSource, readme] =
+      await Promise.all([
+        readFile(join(process.cwd(), "vite.config.ts"), "utf8"),
+        readFile(join(process.cwd(), "vitest.config.ts"), "utf8"),
+        readFile(join(process.cwd(), "tsconfig.app.json"), "utf8"),
+        readFile(join(process.cwd(), "tsconfig.node.json"), "utf8"),
+        readFile(join(process.cwd(), "src/App.tsx"), "utf8"),
+        readFile(join(process.cwd(), "README.md"), "utf8"),
+      ]);
 
     expect(viteConfig).toContain('"@ek-aiot/2d-editor-react/style.css"');
     expect(viteConfig).toContain("../../packages/editor-react/style.css");
@@ -68,5 +70,20 @@ describe("react playground dependency boundary", () => {
     expect(nodeTsconfig).toContain('"@ek-aiot/2d-editor-agent-runtime/server/vite"');
     expect(appSource).toContain('from "@ek-aiot/2d-editor-agent-runtime/client"');
     expect(appSource).not.toMatch(/deepseek|providers\/|server\//i);
+
+    for (const name of [
+      "DEEPSEEK_API_KEY",
+      "EK_AGENT_MODEL",
+      "EK_AGENT_BASE_URL",
+      "EK_AGENT_ENABLE_THINKING",
+    ]) {
+      expect(readme).toContain(name);
+    }
+    expect(readme).toContain("agent_not_configured");
+    expect(readme).toContain("agentRuntime");
+    expect(readme).toContain("agentTarget");
+    expect(readme).not.toMatch(
+      /OPENAI_API_KEY|OPENAI_BASE_URL|PLAYGROUND_AGENT_|reasoning_delta|deepseek-reasoner/,
+    );
   });
 });

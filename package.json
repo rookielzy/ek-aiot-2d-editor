@@ -15,6 +15,7 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "typecheck:docs": "tsc -p docs/examples/react-core/tsconfig.json && tsc -p docs/examples/agent/tsconfig.json && tsc -p docs/examples/agent-runtime/tsconfig.json",
+    "test:docs:agent": "node docs/scripts/check-agent-docs.mjs",
     "lint": "eslint .",
     "format": "prettier . --write",
     "format:check": "prettier . --check"

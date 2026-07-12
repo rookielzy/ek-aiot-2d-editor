@@ -57,7 +57,10 @@ const productionHandler = createAgentHandler({
 
 const nodeHandler = createNodeAgentHandler(productionHandler);
 
-async function handleNodeRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
+async function handleNodeRequest(
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
   await nodeHandler(request, response);
 }
 

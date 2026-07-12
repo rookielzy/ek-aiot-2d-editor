@@ -172,15 +172,25 @@ describe("playground agent runtime host", () => {
   });
 
   it("keeps server/provider setup out of the browser host and isolates dev-server loading", async () => {
-    const [packageJson, viteConfig, vitestConfig, appTsconfig, nodeTsconfig, appSource] =
-      await Promise.all([
-        readFile(join(process.cwd(), "package.json"), "utf8"),
-        readFile(join(process.cwd(), "vite.config.ts"), "utf8"),
-        readFile(join(process.cwd(), "vitest.config.ts"), "utf8"),
-        readFile(join(process.cwd(), "tsconfig.app.json"), "utf8"),
-        readFile(join(process.cwd(), "tsconfig.node.json"), "utf8"),
-        readFile(join(process.cwd(), "src/App.vue"), "utf8"),
-      ]);
+    const [
+      packageJson,
+      viteConfig,
+      vitestConfig,
+      appTsconfig,
+      nodeTsconfig,
+      appSource,
+      readme,
+      env,
+    ] = await Promise.all([
+      readFile(join(process.cwd(), "package.json"), "utf8"),
+      readFile(join(process.cwd(), "vite.config.ts"), "utf8"),
+      readFile(join(process.cwd(), "vitest.config.ts"), "utf8"),
+      readFile(join(process.cwd(), "tsconfig.app.json"), "utf8"),
+      readFile(join(process.cwd(), "tsconfig.node.json"), "utf8"),
+      readFile(join(process.cwd(), "src/App.vue"), "utf8"),
+      readFile(join(process.cwd(), "README.md"), "utf8"),
+      readFile(join(process.cwd(), ".env.example"), "utf8"),
+    ]);
     const manifest = JSON.parse(packageJson) as {
       dependencies?: Record<string, string>;
       scripts?: Record<string, string>;
@@ -212,5 +222,23 @@ describe("playground agent runtime host", () => {
     expect(nodeTsconfig).toContain('"@ek-aiot/2d-editor-agent-runtime/server/node"');
     expect(nodeTsconfig).toContain('"@ek-aiot/2d-editor-agent-runtime/server/vite"');
     expect(nodeTsconfig).not.toContain("src/agent/");
+
+    for (const name of [
+      "DEEPSEEK_API_KEY",
+      "EK_AGENT_MODEL",
+      "EK_AGENT_BASE_URL",
+      "EK_AGENT_ENABLE_THINKING",
+    ]) {
+      expect(readme).toContain(name);
+      expect(env).toContain(`${name}=`);
+    }
+    expect(readme).toContain("agent_not_configured");
+    expect(readme).toContain("@ek-aiot/2d-editor-agent-runtime/client");
+    expect(readme).not.toMatch(
+      /OPENAI_API_KEY|OPENAI_BASE_URL|PLAYGROUND_AGENT_|reasoning_delta|deepseek-reasoner/,
+    );
+    expect(env).not.toMatch(
+      /OPENAI_API_KEY|OPENAI_BASE_URL|PLAYGROUND_AGENT_|VITE_(?:DEEPSEEK|OPENAI)_API_KEY/,
+    );
   });
 });

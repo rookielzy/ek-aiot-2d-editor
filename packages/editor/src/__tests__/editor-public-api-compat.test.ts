@@ -74,8 +74,13 @@ describe("editor public api compatibility", () => {
 
     expect(indexText).toContain("AgentRuntimeClient");
     expect(indexText).toContain("AgentCanvasTarget");
+    expect(indexText).not.toContain("AgentDrawer");
+    expect(indexText).not.toContain("useAgentReview");
     expect(indexText).not.toContain("@ek-aiot/2d-editor-agent-runtime");
     expect(indexText).not.toContain("DeepSeek");
     expect(indexText).not.toContain("OpenAI");
+    expect(indexText).not.toContain("rawPrompt");
+    expect(indexText).not.toContain("rawProviderResponse");
+    expect(indexText).not.toContain("reasoning");
   });
 });
