@@ -39,13 +39,10 @@ const expectedExports = {
     import: "./dist/providers/deepseek.js",
   },
 };
-const expectedSubpathImports = [
-  "@ek-aiot/2d-editor-agent-runtime/client",
-  "@ek-aiot/2d-editor-agent-runtime/protocol",
-  "@ek-aiot/2d-editor-agent-runtime/server/node",
-  "@ek-aiot/2d-editor-agent-runtime/server/vite",
-  "@ek-aiot/2d-editor-agent-runtime/providers/deepseek",
-];
+const packageName = "@ek-aiot/2d-editor-agent-runtime";
+const expectedSubpathImports = Object.keys(expectedExports).map(
+  (subpath) => `${packageName}/${subpath.slice(2)}`,
+);
 
 function readPackageJson(filePath: string): PackageJson {
   return JSON.parse(readFileSync(filePath, "utf8")) as PackageJson;

@@ -20,17 +20,6 @@ const requiredDocs = [
   "apps/playground/.env.example",
 ];
 
-const linkSources = [
-  "docs/README.md",
-  "docs/data-protocol.md",
-  "packages/editor-core/README.md",
-  "packages/editor/README.md",
-  "packages/editor-react/README.md",
-  "packages/editor-agent-runtime/README.md",
-  "apps/playground/README.md",
-  "apps/react-playground/README.md",
-];
-
 const currentDocRoots = [
   "docs/agent-integration.md",
   "docs/agent-runtime-package.md",
@@ -54,14 +43,6 @@ const requiredEnvNames = [
   "EK_AGENT_MODEL",
   "EK_AGENT_BASE_URL",
   "EK_AGENT_ENABLE_THINKING",
-];
-
-const runtimeSubpaths = [
-  "@ek-aiot/2d-editor-agent-runtime/client",
-  "@ek-aiot/2d-editor-agent-runtime/protocol",
-  "@ek-aiot/2d-editor-agent-runtime/server/node",
-  "@ek-aiot/2d-editor-agent-runtime/server/vite",
-  "@ek-aiot/2d-editor-agent-runtime/providers/deepseek",
 ];
 
 const runtimeFunctions = [
@@ -117,17 +98,24 @@ function fail(messages) {
 
 function listFiles(relativePath) {
   const fullPath = repoPath(relativePath);
-  if (!existsSync(fullPath)) return [];
-  const stat = statSync(fullPath);
+  let stat;
+  try {
+    stat = statSync(fullPath);
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+      return [];
+    }
+    throw error;
+  }
   if (stat.isFile()) return [relativePath];
+  if (!stat.isDirectory()) return [];
 
   const files = [];
-  for (const entry of readdirSync(fullPath)) {
-    const child = path.join(relativePath, entry);
-    const childStat = statSync(repoPath(child));
-    if (childStat.isDirectory()) {
+  for (const entry of readdirSync(fullPath, { withFileTypes: true })) {
+    const child = path.join(relativePath, entry.name);
+    if (entry.isDirectory()) {
       files.push(...listFiles(child));
-    } else if (/\.(?:md|ts|tsx|json|example)$/.test(child)) {
+    } else if (entry.isFile() && /\.(?:md|ts|tsx|json|example)$/.test(child)) {
       files.push(child);
     }
   }
@@ -150,10 +138,10 @@ function assertRequiredFiles(messages) {
   }
 }
 
-function assertLinks(messages) {
+function assertLinks(messages, files, fileText) {
   const markdownLinkPattern = /(?<!!)\[[^\]]+\]\(([^)]+)\)/g;
-  for (const relativePath of linkSources) {
-    const text = read(relativePath);
+  for (const relativePath of files.filter((file) => file.endsWith(".md"))) {
+    const text = fileText.get(relativePath) ?? read(relativePath);
     for (const match of text.matchAll(markdownLinkPattern)) {
       const rawTarget = match[1]?.trim();
       if (!rawTarget || rawTarget.startsWith("#") || /^[a-z][a-z0-9+.-]*:/i.test(rawTarget)) {
@@ -170,8 +158,8 @@ function assertLinks(messages) {
   }
 }
 
-function assertCurrentEnvNames(messages, files) {
-  const combined = files.map((file) => read(file)).join("\n");
+function assertCurrentEnvNames(messages, fileText) {
+  const combined = Array.from(fileText.values()).join("\n");
   for (const name of requiredEnvNames) {
     if (!combined.includes(name)) messages.push(`Current docs/env examples do not mention ${name}`);
   }
@@ -193,9 +181,9 @@ function isNegativeSafetyLine(line) {
   );
 }
 
-function assertForbiddenTerms(messages, files) {
+function assertForbiddenTerms(messages, files, fileText) {
   for (const file of files) {
-    const lines = read(file).split(/\r?\n/);
+    const lines = (fileText.get(file) ?? read(file)).split(/\r?\n/);
     lines.forEach((line, index) => {
       const context = [
         lines[index - 1] ?? "",
@@ -231,11 +219,17 @@ function assertPackageScripts(messages) {
   }
 }
 
-function assertRuntimeContractCoverage(messages) {
-  const docsAndExamples = currentDocFiles()
-    .map((file) => read(file))
-    .join("\n");
-  for (const subpath of runtimeSubpaths) {
+function runtimeSubpathsFromPackageExports() {
+  const packageJson = JSON.parse(read("packages/editor-agent-runtime/package.json"));
+  const packageName = packageJson.name;
+  return Object.keys(packageJson.exports ?? {})
+    .filter((subpath) => subpath !== ".")
+    .map((subpath) => `${packageName}/${subpath.slice(2)}`);
+}
+
+function assertRuntimeContractCoverage(messages, fileText) {
+  const docsAndExamples = Array.from(fileText.values()).join("\n");
+  for (const subpath of runtimeSubpathsFromPackageExports()) {
     if (!docsAndExamples.includes(subpath))
       messages.push(`Missing documented runtime subpath ${subpath}`);
   }
@@ -262,13 +256,14 @@ function assertRuntimeContractCoverage(messages) {
 
 const messages = [];
 const files = currentDocFiles();
+const fileText = new Map(files.map((file) => [file, read(file)]));
 
 assertRequiredFiles(messages);
-assertLinks(messages);
-assertCurrentEnvNames(messages, files);
-assertForbiddenTerms(messages, files);
+assertLinks(messages, files, fileText);
+assertCurrentEnvNames(messages, fileText);
+assertForbiddenTerms(messages, files, fileText);
 assertPackageScripts(messages);
-assertRuntimeContractCoverage(messages);
+assertRuntimeContractCoverage(messages, fileText);
 
 fail(messages);
 console.log(`Agent docs guard passed (${files.length} current docs/env/example files checked).`);
