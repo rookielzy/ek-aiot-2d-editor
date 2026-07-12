@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent Action Surface U6 速查表</title>
+    <link rel="stylesheet" href="../assets/teaching.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Reference</p>
+        <h1>Agent Action Surface U6 速查表</h1>
+        <p class="lead">
+          这页压缩记录 U6 的实现：host-facing Agent 文档、runtime package 文档、发布护栏、 typed
+          docs examples、文档守卫脚本，以及 public API / dependency boundary 测试。
+        </p>
+      </header>
+
+      <section>
+        <h2>一句话</h2>
+        <p>
+          U6 把 U1-U5 的 Agent v1 边界变成可维护合同：文档说明怎么接，typed examples 证明怎么接，
+          guardrail tests 防止旧 Agent/env/raw/provider/server 能力重新进入公开路径。
+        </p>
+      </section>
+
+      <section>
+        <h2>新增文档</h2>
+        <ul class="list-tight">
+          <li>
+            <code>docs/agent-integration.md</code>：no Agent、host-injected Agent、runtime package
+            demo 三种宿主姿势。
+          </li>
+          <li>
+            <code>docs/agent-runtime-package.md</code>：runtime subpath API、browser client、server
+            handler、server-only env、DeepSeek demo 约束。
+          </li>
+          <li>
+            <code>docs/agent-release-guardrails.md</code>：发布前检查清单，覆盖 public API、依赖、
+            exports、redaction、authorization、docs/env。
+          </li>
+          <li>
+            <code>docs/examples/agent/README.md</code> 与
+            <code>docs/examples/agent-runtime/README.md</code>：说明 typed snippets 的验证目标。
+          </li>
+          <li>package/app README 和 <code>docs/README.md</code> 链接到当前 Agent v1 文档。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>三种集成姿势</h2>
+        <ul class="list-tight">
+          <li>
+            <strong>No Agent：</strong>省略 <code>agentRuntime</code> 或传 <code>null</code>。
+          </li>
+          <li>
+            <strong>Host-Injected Agent：</strong>宿主注入 provider-neutral
+            <code>AgentRuntimeClient</code>；浏览器不读 provider env。
+          </li>
+          <li>
+            <strong>Runtime Package Demo：</strong>浏览器 import
+            <code>@ek-aiot/2d-editor-agent-runtime/client</code>；server import
+            <code>/server/node</code>、<code>/server/vite</code> 和
+            <code>/providers/deepseek</code>。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Server-Only Env</h2>
+        <ul class="list-tight">
+          <li><code>DEEPSEEK_API_KEY=</code></li>
+          <li><code>EK_AGENT_MODEL=deepseek-v4-pro</code></li>
+          <li><code>EK_AGENT_BASE_URL=https://api.deepseek.com</code></li>
+          <li><code>EK_AGENT_ENABLE_THINKING=0</code></li>
+          <li>
+            这些变量只出现在 server runtime env example 和 server docs，不作为 browser env 或 shell
+            props。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Docs Typecheck</h2>
+        <ul class="list-tight">
+          <li><code>pnpm typecheck:docs</code> 是根脚本。</li>
+          <li>覆盖 <code>docs/examples/react-core/tsconfig.json</code>。</li>
+          <li>覆盖 <code>docs/examples/agent/tsconfig.json</code>。</li>
+          <li>覆盖 <code>docs/examples/agent-runtime/tsconfig.json</code>。</li>
+          <li>浏览器示例只 alias runtime <code>/client</code>。</li>
+          <li>
+            runtime 示例 alias
+            <code>/protocol</code>、<code>/server/*</code>、<code>/providers/deepseek</code>。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Docs Guard Script</h2>
+        <ul class="list-tight">
+          <li>入口：<code>docs/scripts/check-agent-docs.mjs</code>。</li>
+          <li>根脚本：<code>pnpm test:docs:agent</code>。</li>
+          <li>必需文件：三份 Agent docs、两组 examples、runtime README/env、playground env。</li>
+          <li>链接检查：Markdown links 和反引号本地 <code>.md</code> 路径。</li>
+          <li>env 检查：必须出现当前 <code>DEEPSEEK_API_KEY</code> 与 <code>EK_AGENT_*</code>。</li>
+          <li>
+            禁止术语：<code>OPENAI_*</code>、<code>PLAYGROUND_AGENT_*</code>、旧 Agent 包、
+            <code>reasoning_delta</code>、<code>deepseek-reasoner</code>。
+          </li>
+          <li>
+            sensitive data 检查：正向暴露 raw prompt、raw provider response、reasoning content
+            会失败；否定安全语境允许出现。
+          </li>
+          <li>
+            runtime contract 检查：文档/typed snippets 提到的 runtime subpaths 必须来自 package
+            exports；关键函数和错误码必须被 prose 覆盖。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Runtime Error Codes</h2>
+        <ul class="list-tight">
+          <li><code>agent_not_configured</code>：provider server env 缺失或无效。</li>
+          <li>
+            <code>agent_runtime_incompatible</code>：runtime protocol 或 Canvas Intent IR 不兼容。
+          </li>
+          <li><code>agent_unauthorized</code>：host authorization 拒绝。</li>
+          <li><code>provider_timeout</code>：provider 调用超时。</li>
+          <li><code>provider_request_failed</code>：provider 请求失败。</li>
+          <li><code>provider_invalid_response</code>：provider 输出无法归一化。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>包级测试定位</h2>
+        <ul class="list-tight">
+          <li>
+            <code>packages/editor-core/src/__tests__/public-api-exports.test.ts</code>：core 只公开
+            provider-neutral Agent contract，不公开 UI/runtime/provider/raw/reasoning。
+          </li>
+          <li>
+            <code>packages/editor/src/__tests__/editor-public-api-compat.test.ts</code>：Vue 包公开
+            core Agent 类型，不公开 runtime/provider adapter。
+          </li>
+          <li>
+            <code>packages/editor-react/src/__tests__/editor-react-public-api.test.ts</code>：React
+            包公开 core Agent 类型，保留旧 message override 兼容，不依赖 Vue/Pinia/runtime。
+          </li>
+          <li>
+            <code>packages/editor/src/__tests__/editor-bundle-externalization.test.ts</code>：Vue
+            editor production source 不穿透 runtime/server/provider/AI SDK 边界。
+          </li>
+          <li>
+            <code>packages/editor-agent-runtime/src/__tests__/package-exports-boundary.test.ts</code
+            >： runtime package 私有、无 root export、只支持显式 subpaths。
+          </li>
+          <li>
+            <code>apps/playground/src/__tests__/playground-agent-host.test.ts</code> 与
+            <code>apps/react-playground/src/__tests__/dependency-boundary.test.ts</code>：playground
+            browser 只 import runtime <code>/client</code>；server/provider 只在 Vite dev hook
+            加载。
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>排查口诀</h2>
+        <ul class="list-tight">
+          <li>文档口径坏：先跑 <code>pnpm test:docs:agent</code>。</li>
+          <li>示例类型坏：先跑 <code>pnpm typecheck:docs</code>。</li>
+          <li>
+            runtime export 坏：看 runtime <code>package.json</code> 和 package boundary test。
+          </li>
+          <li>浏览器混入 provider：看 playground/browser source boundary tests。</li>
+          <li>public API 泄漏：看 core、Vue、React public API tests。</li>
+        </ul>
+      </section>
+
+      <section class="source-list">
+        <p>
+          相关课程：<a href="../lessons/0006-agent-action-surface-u6-docs-api-guardrails.html"
+            >U6 文档合同与 API 护栏课程</a
+          >
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

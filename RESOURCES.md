@@ -7,6 +7,7 @@
 - `lessons/0003-agent-action-surface-u3-vue-review-entry.html`：U3 Vue shell 审查入口、review 状态机、drawer、store apply。
 - `lessons/0004-agent-action-surface-u4-react-review-entry.html`：U4 React shell 审查入口、React hook 状态机、drawer、controller checkpoint apply。
 - `lessons/0005-agent-action-surface-u5-runtime-deepseek-demo.html`：U5 runtime package、browser-safe client、server handler、DeepSeek adapter、Vue/React playground demo host。
+- `lessons/0006-agent-action-surface-u6-docs-api-guardrails.html`：U6 文档合同、typed examples、docs guard、public API 与 dependency boundary 护栏。
 
 ## References
 
@@ -15,6 +16,7 @@
 - `reference/agent-action-surface-u3-reference.html`：U3 速查表。
 - `reference/agent-action-surface-u4-reference.html`：U4 速查表。
 - `reference/agent-action-surface-u5-reference.html`：U5 速查表。
+- `reference/agent-action-surface-u6-reference.html`：U6 速查表。
 
 ## Source Plans
 
@@ -23,6 +25,7 @@
 - `docs/plans/2026-07-09-003-feat-agent-action-surface-u3-detailed-plan.md`
 - `docs/plans/2026-07-10-001-feat-agent-action-surface-u4-react-review-entry-plan.md`
 - `docs/plans/2026-07-10-002-feat-agent-action-surface-u5-runtime-deepseek-demo-plan.md`
+- `docs/plans/2026-07-12-001-feat-agent-action-surface-u6-docs-api-cleanup-plan.md`
 - `docs/agent-action-surface-architecture.md`
 - `docs/agent-integration.md`
 - `docs/agent-runtime-package.md`
@@ -54,6 +57,12 @@
 - `packages/editor-agent-runtime/src/provider/deepseekAdapter.ts`：DeepSeek Chat Completions adapter、server config、provider response normalization。
 - `packages/editor-agent-runtime/src/provider/deepseekSchemaProfile.ts`：JSON mode 与 strict_tool schema profile。
 - `packages/editor-agent-runtime/src/providers/deepseek.ts`：public DeepSeek provider subpath export。
+- `docs/agent-integration.md`：U6 host-facing Agent 集成姿势、browser-safe rules、review workflow、runtime errors。
+- `docs/agent-runtime-package.md`：U6 runtime package subpath API、server-only env、DeepSeek demo 约束。
+- `docs/agent-release-guardrails.md`：U6 发布前 public API、dependency、redaction、authorization、docs/env 检查清单。
+- `docs/examples/agent/snippets.typecheck.ts`：U6 browser Agent typed example，验证 Vue/React shell props 与 provider-neutral policy types。
+- `docs/examples/agent-runtime/snippets.typecheck.ts`：U6 server/runtime typed example，验证 runtime protocol/server/provider subpath imports。
+- `docs/scripts/check-agent-docs.mjs`：U6 docs guard，检查必需文件、链接、env 名称、旧术语、敏感 raw 字段、runtime contract coverage。
 - `apps/playground/vite.config.ts`：Vue playground dev-server runtime host wiring。
 - `apps/playground/src/App.vue`：Vue playground browser client injection 和 demo target。
 - `apps/react-playground/vite.config.ts`：React playground dev-server runtime host wiring。
@@ -86,6 +95,8 @@
 - `packages/editor-agent-runtime/src/__tests__/deepseekSchemaProfile.test.ts`
 - `packages/editor-agent-runtime/src/__tests__/promptRedaction.test.ts`
 - `packages/editor-agent-runtime/src/__tests__/safeLogger.test.ts`
+- `packages/editor-agent-runtime/src/__tests__/package-exports-boundary.test.ts`
+- `docs/scripts/check-agent-docs.mjs`
 - `apps/playground/src/__tests__/playground-agent-host.test.ts`
 - `apps/react-playground/src/__tests__/app-host-wiring.test.tsx`
 - `apps/react-playground/src/__tests__/dependency-boundary.test.ts`

@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>理解 Agent Action Surface U6 文档合同与 API 护栏</title>
+    <link rel="stylesheet" href="../assets/teaching.css" />
+    <script defer src="../assets/quiz.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Lesson 0006</p>
+        <h1>理解 Agent Action Surface U6 文档合同与 API 护栏</h1>
+        <p class="lead">
+          U6 没有重做 U1-U5 的运行时链路。它做的是收口：把 v1 Agent 的集成路径写成宿主可读的合同，
+          再用 typed examples、文档守卫脚本和包级测试，防止旧 Agent、MCP、OpenAI env、raw prompt 或
+          provider 依赖重新混进公开边界。
+        </p>
+      </header>
+
+      <section>
+        <h2>先抓住一句话</h2>
+        <p>
+          U6 是“把已经实现的边界变成可发布、可发现、可自动检查的边界”。如果 U5 回答“runtime 怎么接入
+          DeepSeek demo”，U6 回答“以后别人怎么正确接入，并且错误接入如何被测试挡住”。
+        </p>
+        <div class="note">
+          判断一个 U6 改动是否合理，可以问三个问题：它有没有让宿主更容易选对集成姿势？有没有把
+          provider/server 能力挡在浏览器外？有没有把这条规则写成可运行的 guardrail，而不是只写在
+          prose 里？
+        </div>
+      </section>
+
+      <section>
+        <h2>U6 的三层结构</h2>
+        <div class="flow">
+          <span>公开文档</span>
+          <span>typed examples</span>
+          <span>README/env</span>
+          <span>docs guard</span>
+          <span>package tests</span>
+        </div>
+        <p>
+          第一层是文档合同：<code>docs/agent-integration.md</code>、
+          <code>docs/agent-runtime-package.md</code> 和
+          <code>docs/agent-release-guardrails.md</code>。第二层是可编译示例：
+          <code>docs/examples/agent</code> 验证浏览器注入方式，
+          <code>docs/examples/agent-runtime</code> 验证 server/runtime 子路径。第三层是守卫：
+          <code>pnpm typecheck:docs</code>、<code>pnpm test:docs:agent</code> 和各包 Vitest
+          边界测试。
+        </p>
+      </section>
+
+      <section>
+        <h2>文档合同讲了哪三种姿势</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>No Agent</h3>
+            <p>
+              宿主省略 <code>agentRuntime</code> 或传 <code>null</code>。入口不可用；runtime
+              消失时，shell 会重置正在打开的 review 状态，避免保留 stale proposal。
+            </p>
+          </article>
+          <article class="card">
+            <h3>Host-Injected Agent</h3>
+            <p>
+              宿主自己拥有 endpoint 或编排层。编辑器只接收 provider-neutral
+              <code>AgentRuntimeClient</code>，不会知道 DeepSeek、OpenAI、MCP、headers 或密钥。
+            </p>
+          </article>
+          <article class="card">
+            <h3>Runtime Demo</h3>
+            <p>
+              浏览器只 import <code>@ek-aiot/2d-editor-agent-runtime/client</code>，server 才组合
+              handler、Vite plugin 和 DeepSeek adapter。缺少 provider 配置时返回
+              <code>agent_not_configured</code>。
+            </p>
+          </article>
+          <article class="card">
+            <h3>Release Guardrails</h3>
+            <p>
+              发布前的检查被写进文档与脚本：公开 API、依赖边界、runtime export、redaction、endpoint
+              authorization、env 名称和旧术语都要可验证。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <h2>typed examples 的作用</h2>
+        <p>
+          U6 的示例不是“给人复制的完整应用”，而是“可编译的合同样本”。浏览器示例证明 Vue/React shell
+          能接收当前公开 props：<code>agentRuntime</code>、<code>agentTarget</code>、
+          <code>agentContextRedactionPolicy</code>、<code>agentContextBudgetPolicy</code>、
+          <code>agentSafeSummaryBudgetPolicy</code> 和 <code>agentDeviceInfoPolicy</code>。server
+          示例证明 runtime package 的 <code>/protocol</code>、<code>/server/node</code>、<code
+            >/server/vite</code
+          >
+          和 <code>/providers/deepseek</code> 子路径都能按文档 import。
+        </p>
+        <p>
+          根目录新增的 <code>typecheck:docs</code> 会同时跑 React core、Agent browser、Agent runtime
+          三组示例。这样文档里写错 prop、类型、子路径或 public symbol，会在类型检查阶段暴露出来。
+        </p>
+      </section>
+
+      <section>
+        <h2>文档守卫脚本查什么</h2>
+        <p>
+          <code>docs/scripts/check-agent-docs.mjs</code> 把 U6 的 prose
+          规则变成机械检查。它会扫描当前 Agent 文档、README、env example 和 typed
+          snippets，做六类判断：
+        </p>
+        <ul class="list-tight">
+          <li>必需文档和 env example 是否存在。</li>
+          <li>Markdown link 和反引号里的本地 <code>.md</code> 路径是否可解析。</li>
+          <li>当前 env 名称是否齐全：<code>DEEPSEEK_API_KEY</code> 与 <code>EK_AGENT_*</code>。</li>
+          <li>
+            旧名称是否回潮：<code>OPENAI_*</code>、<code>PLAYGROUND_AGENT_*</code>、旧 Agent 包。
+          </li>
+          <li>raw prompt、raw provider response、reasoning content 是否被正向推荐或暴露。</li>
+          <li>文档提到的 runtime 子路径、函数和错误码是否和 package/source 仍一致。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>包级测试补了哪些边界</h2>
+        <p>
+          U6 不只检查文档。它还把边界塞回各包测试里：core public API 只能暴露 provider-neutral Agent
+          合同；Vue/React public API 可以 re-export core 类型，但不能公开 drawer、review
+          hook、runtime handler、DeepSeek 配置或 raw 字段；editor 和 playground 的 browser source
+          只能 import runtime
+          <code>/client</code>，不能 import server/provider 子路径、AI SDK、MCP SDK 或 provider
+          SDK。
+        </p>
+        <p>
+          这解释了为什么有些测试看起来像“字符串扫描”：U6
+          要防的是依赖边界和文档口径漂移。对于这种风险， 比起只跑业务行为测试，扫描 import
+          specifier、package manifest、README/env 字面量更直接。
+        </p>
+      </section>
+
+      <section>
+        <h2>以后怎么定位 U6 问题</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>文档链接坏了</h3>
+            <p>
+              看 <code>docs/scripts/check-agent-docs.mjs</code> 的 link / backticked path 检查，再修
+              <code>docs/README.md</code>、README 或 Agent docs。
+            </p>
+          </article>
+          <article class="card">
+            <h3>示例类型坏了</h3>
+            <p>
+              看对应 <code>docs/examples/*/tsconfig.json</code> 的 path alias 是否还指向 public
+              entry， 再看 snippets import 的类型是否仍公开。
+            </p>
+          </article>
+          <article class="card">
+            <h3>runtime 子路径坏了</h3>
+            <p>
+              先看 <code>packages/editor-agent-runtime/package.json</code> 的 exports，再看 docs
+              guard 和 <code>package-exports-boundary.test.ts</code>。
+            </p>
+          </article>
+          <article class="card">
+            <h3>浏览器混入 server</h3>
+            <p>
+              看 playground dependency-boundary 测试和 editor bundle externalization
+              测试。浏览器只允许 runtime <code>/client</code>。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <h2>快速自测</h2>
+        <div class="quiz" aria-label="Agent U6 quiz">
+          <div class="quiz-question" data-answer="a">
+            <p><strong>1. U6 最核心的交付是什么？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">文档合约</button>
+              <button type="button" data-choice="b">模型直连</button>
+              <button type="button" data-choice="c">画布直写</button>
+              <button type="button" data-choice="d">密钥前置</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+          <div class="quiz-question" data-answer="c">
+            <p><strong>2. 浏览器侧 runtime demo 只能 import 哪个子路径？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">服务端</button>
+              <button type="button" data-choice="b">模型端</button>
+              <button type="button" data-choice="c">客户端</button>
+              <button type="button" data-choice="d">根导出</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+          <div class="quiz-question" data-answer="b">
+            <p>
+              <strong>3. <code>typecheck:docs</code> 主要防哪类漂移？</strong>
+            </p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">视觉漂移</button>
+              <button type="button" data-choice="b">类型漂移</button>
+              <button type="button" data-choice="c">性能漂移</button>
+              <button type="button" data-choice="d">主题漂移</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+          <div class="quiz-question" data-answer="d">
+            <p><strong>4. U6 明确要从公开路径挡掉什么？</strong></p>
+            <div class="quiz-options">
+              <button type="button" data-choice="a">安全摘要</button>
+              <button type="button" data-choice="b">协议常量</button>
+              <button type="button" data-choice="c">候选意图</button>
+              <button type="button" data-choice="d">原始提示</button>
+            </div>
+            <p class="quiz-feedback"></p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>读代码顺序</h2>
+        <p>
+          先读 <code>docs/agent-integration.md</code>，抓住三种宿主姿势；再读
+          <code>docs/agent-runtime-package.md</code>，确认 runtime 子路径和 server-only env；接着读
+          <code>docs/examples/agent*/snippets.typecheck.ts</code>，看 prose 如何被类型化；最后读
+          <code>docs/scripts/check-agent-docs.mjs</code> 和几个 public API / dependency boundary
+          测试。
+        </p>
+        <p>
+          如果有地方不清楚，直接问 agent：比如“为什么 docs guard 要扫描 prose？”、“typed examples
+          和单元测试有什么区别？”或“U6 为什么不删除旧 message key？”。
+        </p>
+      </section>
+
+      <section class="source-list">
+        <p><strong>主资料：</strong></p>
+        <p>
+          <a
+            href="../docs/plans/2026-07-12-001-feat-agent-action-surface-u6-docs-api-cleanup-plan.md"
+            >U6 Docs/API Cleanup 计划</a
+          >
+          · <a href="../docs/agent-integration.md">agent-integration.md</a> ·
+          <a href="../docs/agent-runtime-package.md">agent-runtime-package.md</a> ·
+          <a href="../docs/agent-release-guardrails.md">agent-release-guardrails.md</a> ·
+          <a href="../docs/scripts/check-agent-docs.mjs">check-agent-docs.mjs</a> ·
+          <a href="../reference/agent-action-surface-u6-reference.html">速查表</a>
+        </p>
+        <p>
+          复习前置：<a href="./0005-agent-action-surface-u5-runtime-deepseek-demo.html"
+            >U5 runtime 与 DeepSeek demo</a
+          >
+          · <a href="./0004-agent-action-surface-u4-react-review-entry.html">U4 React 审查入口</a> ·
+          <a href="./0003-agent-action-surface-u3-vue-review-entry.html">U3 Vue 审查入口</a>
+        </p>
+      </section>
+    </main>
+  </body>
+</html>
