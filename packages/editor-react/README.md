@@ -84,6 +84,8 @@ export function App() {
 - draft 输入遵循 focus/input/blur/Enter/Escape 行为，并在选择或只读态变化时同步回 snapshot
 - 提供稳定的 CSS 出口：`@ek-aiot/2d-editor-react/style.css`
 - 提供 `apps/react-playground` 作为本地浏览器验证面，覆盖 mode/layout/hotkeys/bindingValues/materials/materialMergeStrategy/sample reset
+- 可选 Agent 审查入口由宿主注入 `agentRuntime` / `agentTarget`，React package 只消费 provider-neutral
+  contracts。
 
 ## 行为边界
 
@@ -102,10 +104,23 @@ export function App() {
 - 不把 material catalog、运行态状态或 UI messages 写入 `EditorDocument`
 - 不公开面板内部 draft hooks；自定义 UI 应继续通过 controller + hooks 读写
 - 不依赖 `vue` / `pinia`，也不依赖 `@ek-aiot/2d-editor`（Vue 壳层）
-- 不内置模型 provider、AI SDK runtime 或 MCP SDK
+- 不内置模型 provider、AI SDK runtime、runtime server handler 或 provider adapter
 
 ## 依赖边界
 
 - `react` / `react-dom` / `konva`：peerDependencies（由宿主应用提供）
 - `@ek-aiot/2d-editor-core`：dependency（随包安装）
-- AI SDK、MCP SDK、provider SDK、Vue、Pinia 不属于本包依赖
+- AI SDK、provider SDK、runtime package、Vue、Pinia 不属于本包依赖
+
+## Agent boundary
+
+`ReactEditorShell` accepts `agentRuntime`, `agentTarget`, `agentContextRedactionPolicy`,
+`agentContextBudgetPolicy`, `agentSafeSummaryBudgetPolicy`, and `agentDeviceInfoPolicy`.
+`agentRuntime={null}` disables the Agent entry and resets open review state.
+
+React public API may re-export provider-neutral Agent types from core, but it does not export
+runtime server code, DeepSeek config, provider adapters, or Agent drawer internals. Browser hosts
+that use the runtime demo import only `@ek-aiot/2d-editor-agent-runtime/client`; server setup stays
+in the host dev server or backend.
+
+Runtime package docs: `../../docs/agent-runtime-package.md`

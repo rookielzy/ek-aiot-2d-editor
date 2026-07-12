@@ -95,6 +95,18 @@ const bindingValues: BindingValues = {
 </template>
 ```
 
+## Agent
+
+Agent is optional and host-injected. `EditorShell` accepts a provider-neutral `agentRuntime` client
+plus `agentTarget`, redaction/budget policies, safe-summary budgets, and device-info validation
+policy. Passing `agentRuntime={null}` or omitting the prop disables the Agent entry.
+
+This package does not start a provider endpoint, read provider env, or import runtime server/provider
+code. Browser hosts that use the demo runtime should create the client from
+`@ek-aiot/2d-editor-agent-runtime/client` and keep server/provider setup outside the browser bundle.
+
+See `../../docs/agent-integration.md` and `../../docs/agent-release-guardrails.md`.
+
 ## 样式（Tailwind / 非 Tailwind）
 
 编辑器 UI 使用 Tailwind class。

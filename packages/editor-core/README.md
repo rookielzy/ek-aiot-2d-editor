@@ -30,7 +30,7 @@
 - `materials` 内置资源与 dnd 协议
 - Vue/Pinia store 与 UI 壳层组件
 - React UI shell / controller UI
-- Agent runtime、AI SDK、MCP transport 或 provider SDK
+- Agent runtime、AI SDK、orchestration framework 或 provider SDK
 - live apply 审批 UI
 
 ## Usage
@@ -47,10 +47,14 @@ import {
 
 ## Agent boundary
 
-Core 保持 AI/MCP/UI-free。Agent 相关 package 会读取 core 的 `EditorDocument`、runtime helper 和 schema
-类型来构造安全上下文，但 core 自身不调用模型、不注册 MCP tool、不暴露 Vue/React UI，也不保存
-`bindingValues` live values 或 runtime dataset variable values。
+Core owns the provider-neutral Agent contracts: runtime protocol constants, request/response types,
+safe context redaction/budgeting, Canvas Intent IR, proposal compilation, stale checks, and draft
+apply helpers. It does not import the runtime package, call a model, read env, expose Vue/React UI,
+or save `bindingValues` live values / runtime dataset variable values.
 
-Agent 集成说明见：`../../docs/agent-integration.md`
+Agent integration and release guardrails:
+
+- `../../docs/agent-integration.md`
+- `../../docs/agent-release-guardrails.md`
 
 完整计划请查看：`../../docs/plans/2026-04-16-001-feat-editor-core-package-plan.md`
