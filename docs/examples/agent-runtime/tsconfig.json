@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "typeRoots": ["../../../packages/editor-agent-runtime/node_modules/@types"],
+    "baseUrl": ".",
+    "paths": {
+      "@ek-aiot/2d-editor-core": ["../../../packages/editor-core/src/index.ts"],
+      "@ek-aiot/2d-editor-agent-runtime/protocol": [
+        "../../../packages/editor-agent-runtime/src/protocol.ts"
+      ],
+      "@ek-aiot/2d-editor-agent-runtime/server/node": [
+        "../../../packages/editor-agent-runtime/src/server/node.ts"
+      ],
+      "@ek-aiot/2d-editor-agent-runtime/server/vite": [
+        "../../../packages/editor-agent-runtime/src/server/vite.ts"
+      ],
+      "@ek-aiot/2d-editor-agent-runtime/providers/deepseek": [
+        "../../../packages/editor-agent-runtime/src/providers/deepseek.ts"
+      ]
+    }
+  },
+  "include": ["./*.ts"]
+}
