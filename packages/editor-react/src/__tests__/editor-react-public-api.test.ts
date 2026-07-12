@@ -98,6 +98,9 @@ describe("editor-react public api", () => {
     expect(indexText).not.toContain("OpenAI");
     expect(indexText).not.toContain("Anthropic");
     expect(indexText).not.toContain("Gemini");
+    expect(indexText).not.toContain("rawPrompt");
+    expect(indexText).not.toContain("rawProviderResponse");
+    expect(indexText).not.toContain("reasoning");
   });
 
   it("React message overrides 继续接受旧 Agent key", () => {

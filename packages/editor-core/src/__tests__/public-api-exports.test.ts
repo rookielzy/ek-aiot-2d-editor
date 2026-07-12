@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import * as core from "../index";
@@ -77,5 +79,25 @@ describe("public api exports", () => {
     for (const key of forbidden) {
       expect(api[key]).toBeUndefined();
     }
+  });
+
+  it("public 入口不从源码层暴露 runtime/provider 或 raw 字段契约", () => {
+    const indexText = readFileSync(`${process.cwd()}/src/index.ts`, "utf8");
+    const forbiddenPublicContractTokens = [
+      "@ek-aiot/2d-editor-agent-runtime",
+      "AgentRuntimeHandler",
+      "AgentRuntimeEndpointConfig",
+      "DeepSeekServerConfig",
+      "DeepSeek",
+      "rawProviderResponse",
+      "rawPrompt",
+      "reasoning_delta",
+      "reasoning",
+    ];
+
+    for (const token of forbiddenPublicContractTokens) {
+      expect(indexText).not.toContain(token);
+    }
+    expect(indexText).not.toMatch(/\bexport\s+(?:type\s+)?\*\s+from\s+["']\.\/agent["']/);
   });
 });
