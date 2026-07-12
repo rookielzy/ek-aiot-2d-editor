@@ -11,9 +11,11 @@
 - Runtime 数据协议：`./data-protocol.md`
 - 集成指南（Vue full shell / `@ek-aiot/2d-editor`）：`./integration.md`
 - 集成指南（React full shell + core-only advanced / `@ek-aiot/2d-editor-react`）：`./integration-react.md`
-- Agent 集成指南（no Agent / host-injected in-app Agent / external MCP server）：`./agent-integration.md`
+- Agent 集成指南（no Agent / host-injected in-app Agent / runtime package demo）：`./agent-integration.md`
+- Agent Runtime Package：`./agent-runtime-package.md`
 - Agent 发布护栏：`./agent-release-guardrails.md`
 - Agent 可类型检查示例：`./examples/agent/README.md`
+- Agent Runtime 可类型检查示例：`./examples/agent-runtime/README.md`
 - 交互与快捷键：`./interactions.md`
 - FAQ：`./faq.md`
 - 维护指南（可选）：`./contributing.md`

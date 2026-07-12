@@ -23,7 +23,13 @@
 - `docs/plans/2026-07-09-003-feat-agent-action-surface-u3-detailed-plan.md`
 - `docs/plans/2026-07-10-001-feat-agent-action-surface-u4-react-review-entry-plan.md`
 - `docs/plans/2026-07-10-002-feat-agent-action-surface-u5-runtime-deepseek-demo-plan.md`
+- `docs/plans/2026-07-12-001-feat-agent-action-surface-u6-docs-api-cleanup-plan.md`
 - `docs/agent-action-surface-architecture.md`
+- `docs/agent-integration.md`
+- `docs/agent-runtime-package.md`
+- `docs/agent-release-guardrails.md`
+- `docs/examples/agent/README.md`
+- `docs/examples/agent-runtime/README.md`
 
 ## Implementation Entry Points
 

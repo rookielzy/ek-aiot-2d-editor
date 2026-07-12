@@ -17,9 +17,11 @@
 - `bindingValues` 是宿主运行态输入；不进 store，不进 `EditorDocument`
 - `EditorDocument.runtimeDatasets` 可以保存作者配置的数据源定义；真实变量值与运行态
   `bindingValues` 仍然只在宿主运行期存在
-- Agent request / prompt / audit log 沿用同一边界：可以使用 required binding keys 和 runtime dataset
-  variable names，但不能携带 `bindingValues` live values、runtime dataset variable values、dataset test values
-  或 provider secrets。详见 `./agent-integration.md`
+- Agent safe context 可以使用 required binding keys 和 runtime dataset variable names，但不能携带
+  `bindingValues` live values、runtime dataset variable values、dataset test values 或 provider secrets。
+  Safe context redaction/budgeting 由 core 处理；runtime prompt redaction、sanitized runtime response、
+  timeline、logs 与 diagnostics 由 server runtime 处理。详见 `./agent-integration.md` 和
+  `./agent-release-guardrails.md`
 
 ## 2. 核心类型
 
