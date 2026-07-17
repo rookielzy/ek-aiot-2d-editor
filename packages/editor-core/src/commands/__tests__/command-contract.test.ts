@@ -27,20 +27,32 @@ import type { InternalDocumentCommandExecutor as LeakedCommandExecutor } from ".
 import type { InternalDocumentCommandOutcome as LeakedCommandOutcome } from "../index";
 // @ts-expect-error resolved commands are not exported from the command public barrel
 import type { ResolvedDocumentCommand as LeakedResolvedCommand } from "../index";
+// @ts-expect-error internal history ledger is not exported from the command public barrel
+import type { CommandHistoryLedger as LeakedHistoryLedger } from "../index";
+// @ts-expect-error internal history entries are not exported from the command public barrel
+import type { CommandHistoryEntry as LeakedHistoryEntry } from "../index";
 // @ts-expect-error internal executor is not exported from the package root
 import type { InternalDocumentCommandExecutor as RootLeakedCommandExecutor } from "../../index";
 // @ts-expect-error internal outcome is not exported from the package root
 import type { InternalDocumentCommandOutcome as RootLeakedCommandOutcome } from "../../index";
 // @ts-expect-error resolved commands are not exported from the package root
 import type { ResolvedDocumentCommand as RootLeakedResolvedCommand } from "../../index";
+// @ts-expect-error internal history ledger is not exported from the package root
+import type { CommandHistoryLedger as RootLeakedHistoryLedger } from "../../index";
+// @ts-expect-error internal history entries are not exported from the package root
+import type { CommandHistoryEntry as RootLeakedHistoryEntry } from "../../index";
 
 type AssertInternalTypesStayPrivate = [
   LeakedCommandExecutor,
   LeakedCommandOutcome,
   LeakedResolvedCommand,
+  LeakedHistoryLedger,
+  LeakedHistoryEntry,
   RootLeakedCommandExecutor,
   RootLeakedCommandOutcome,
   RootLeakedResolvedCommand,
+  RootLeakedHistoryLedger,
+  RootLeakedHistoryEntry,
 ];
 void (undefined as unknown as AssertInternalTypesStayPrivate);
 
@@ -482,6 +494,10 @@ describe("command public barrel", () => {
       "issueDocumentCommand",
       "isIssuedDocumentCommand",
       "resolveIssuedDocumentCommand",
+      "CommandHistoryLedger",
+      "CommandHistoryEntry",
+      "HISTORY_LIMIT",
+      "HISTORY_MERGE_WINDOW_MS",
       "commandRegistry",
       "executor",
       "intent",
