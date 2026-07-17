@@ -5,10 +5,30 @@ import type { EditorDocument } from "../../types/schema";
 import { parseEditorDocumentJson } from "../../utils/editorDocumentCodec";
 import {
   areEditorDocumentsEqual,
+  cloneAndFreezeJsonValue,
   cloneEditorDocument,
+  createReadonlyEditorDocumentSnapshot,
   normalizeEditorDocument,
   validateEditorDocument,
 } from "../documentValue";
+import type { ReadonlyEditorDocument, ReadonlyJsonValue, ReadonlyNodeIdList } from "../types";
+
+function assertReadonlyValueContracts(
+  document: ReadonlyEditorDocument,
+  output: ReadonlyJsonValue<{ nested: { ids: string[] } }>,
+  nodeIds: ReadonlyNodeIdList,
+): void {
+  // @ts-expect-error readonly document fields cannot be assigned
+  document.canvas.grid.size = 48;
+  // @ts-expect-error readonly document collections cannot be mutated
+  document.nodes.push(document.nodes[0]);
+  // @ts-expect-error nested JSON output is readonly
+  output.nested.ids.splice(0, 1);
+  // @ts-expect-error selection node ID lists are readonly
+  nodeIds.push("node-2");
+}
+
+void assertReadonlyValueContracts;
 
 function buildDocument(): Record<string, unknown> {
   return {
@@ -141,6 +161,23 @@ function buildTypedDocument(): EditorDocument {
   const result = validateEditorDocument(buildDocument());
   if (!result.ok) throw new Error(result.error.message);
   return result.value;
+}
+
+function expectAllReachableContainersFrozen(value: unknown, visited = new Set<object>()): void {
+  if (typeof value !== "object" || value === null || visited.has(value)) return;
+  visited.add(value);
+  expect(Object.isFrozen(value)).toBe(true);
+  for (const child of Object.values(value)) {
+    expectAllReachableContainersFrozen(child, visited);
+  }
+}
+
+function attemptFrozenMutation(mutation: () => void): void {
+  try {
+    mutation();
+  } catch {
+    // Strict mode may throw while other engines report a failed write.
+  }
 }
 
 describe("validateEditorDocument", () => {
@@ -501,5 +538,215 @@ describe("canonical EditorDocument operations", () => {
       "nodes[0].geometryData.points[0].x",
       "invalid-type",
     );
+  });
+});
+
+describe("readonly document snapshots", () => {
+  it("先按 schema clone，再冻结完整文档对象图", () => {
+    const source = normalizeEditorDocument(buildTypedDocument());
+    const sourceNode = source.nodes[0];
+    const sourceGeometry = sourceNode?.geometryData;
+    const sourceRule = sourceNode?.runtimeStyle?.visualRules?.[0];
+    const sourceBinding = sourceNode?.businessData.dataBindings[0];
+    const sourceDataset = source.runtimeDatasets?.[0];
+    if (!sourceNode || !sourceGeometry || !sourceRule || !sourceBinding || !sourceDataset) {
+      throw new Error("Expected complete fixture");
+    }
+
+    const snapshot = createReadonlyEditorDocumentSnapshot(source);
+    const snapshotNode = snapshot.nodes[0];
+    const snapshotGeometry = snapshotNode?.geometryData;
+    const snapshotRule = snapshotNode?.runtimeStyle?.visualRules?.[0];
+    const snapshotBinding = snapshotNode?.businessData.dataBindings[0];
+    const snapshotDataset = snapshot.runtimeDatasets?.[0];
+    if (
+      !snapshotNode ||
+      !snapshotGeometry ||
+      !snapshotRule ||
+      !snapshotBinding ||
+      !snapshotDataset
+    ) {
+      throw new Error("Expected complete snapshot");
+    }
+
+    expect(snapshot).not.toBe(source);
+    expect(snapshot.canvas).not.toBe(source.canvas);
+    expect(snapshot.canvas.fixedSize).not.toBe(source.canvas.fixedSize);
+    expect(snapshot.canvas.grid).not.toBe(source.canvas.grid);
+    expect(snapshot.nodes).not.toBe(source.nodes);
+    expect(snapshotNode).not.toBe(sourceNode);
+    expect(snapshotNode.visual).not.toBe(sourceNode.visual);
+    expect(snapshotNode.businessData).not.toBe(sourceNode.businessData);
+    expect(snapshotNode.businessData.deviceInfo).not.toBe(sourceNode.businessData.deviceInfo);
+    expect(snapshotNode.businessData.dataBindings).not.toBe(sourceNode.businessData.dataBindings);
+    expect(snapshotBinding).not.toBe(sourceBinding);
+    expect(snapshotBinding.relativeVisual).not.toBe(sourceBinding.relativeVisual);
+    expect(snapshotBinding.format).not.toBe(sourceBinding.format);
+    expect(snapshotGeometry).not.toBe(sourceGeometry);
+    expect(snapshotGeometry.points).not.toBe(sourceGeometry.points);
+    expect(snapshotGeometry.points[0]).not.toBe(sourceGeometry.points[0]);
+    expect(snapshotGeometry.flowActiveValues).not.toBe(sourceGeometry.flowActiveValues);
+    expect(snapshotGeometry.flowReverseValues).not.toBe(sourceGeometry.flowReverseValues);
+    expect(snapshotNode.runtimeStyle).not.toBe(sourceNode.runtimeStyle);
+    expect(snapshotNode.runtimeStyle?.visualRules).not.toBe(sourceNode.runtimeStyle?.visualRules);
+    expect(snapshotRule).not.toBe(sourceRule);
+    expect(snapshotRule.cases).not.toBe(sourceRule.cases);
+    expect(snapshotRule.cases[0]).not.toBe(sourceRule.cases[0]);
+    if (snapshotRule.mode !== "threshold" || sourceRule.mode !== "threshold") {
+      throw new Error("Expected threshold fixture");
+    }
+    expect(snapshotRule.cases[0]?.when).not.toBe(sourceRule.cases[0]?.when);
+    expect(snapshot.runtimeDatasets).not.toBe(source.runtimeDatasets);
+    expect(snapshotDataset).not.toBe(sourceDataset);
+    expect(snapshotDataset.request).not.toBe(sourceDataset.request);
+    expect(snapshotDataset.request.query).not.toBe(sourceDataset.request.query);
+    expect(snapshotDataset.request.query[0]).not.toBe(sourceDataset.request.query[0]);
+    expect(snapshotDataset.request.headers).not.toBe(sourceDataset.request.headers);
+    expect(snapshotDataset.request.headers[0]).not.toBe(sourceDataset.request.headers[0]);
+    expect(snapshotDataset.mapping).not.toBe(sourceDataset.mapping);
+    expectAllReachableContainersFrozen(snapshot);
+
+    expect(Object.isFrozen(source)).toBe(false);
+    expect(Object.isFrozen(source.canvas)).toBe(false);
+    expect(Object.isFrozen(source.nodes)).toBe(false);
+  });
+
+  it("源值和返回值的后续 mutation 都不会改变 snapshot", () => {
+    const source = normalizeEditorDocument(buildTypedDocument());
+    const expected = cloneEditorDocument(source);
+    const snapshot = createReadonlyEditorDocumentSnapshot(source);
+    const sourceNode = source.nodes[0];
+    const sourcePoint = sourceNode?.geometryData?.points[0];
+    const sourceBinding = sourceNode?.businessData.dataBindings[0];
+    const sourceRule = sourceNode?.runtimeStyle?.visualRules?.[0];
+    const sourceDataset = source.runtimeDatasets?.[0];
+    if (!sourceNode || !sourcePoint || !sourceBinding || !sourceRule || !sourceDataset) {
+      throw new Error("Expected complete fixture");
+    }
+
+    source.canvas.grid.size = 99;
+    sourceNode.visual.x = 999;
+    sourcePoint.x = 999;
+    sourceBinding.format.unit = "changed";
+    sourceDataset.request.query[0]!.value = "changed";
+    sourceDataset.mapping = { mode: "object", objectPath: "changed" };
+    if (sourceRule.mode === "threshold") sourceRule.cases[0]!.when.min = 999;
+    expect(snapshot).toEqual(expected);
+
+    const frozenNode = snapshot.nodes[0];
+    const frozenBinding = frozenNode?.businessData.dataBindings[0];
+    if (!frozenNode || !frozenBinding) throw new Error("Expected complete snapshot");
+    attemptFrozenMutation(() => {
+      Reflect.set(snapshot.canvas.grid, "size", 777);
+    });
+    attemptFrozenMutation(() => {
+      Reflect.set(frozenBinding.format, "unit", "mutated");
+    });
+    attemptFrozenMutation(() => {
+      Reflect.apply(Array.prototype.push, snapshot.nodes, [frozenNode]);
+    });
+    attemptFrozenMutation(() => {
+      Reflect.apply(Array.prototype.splice, frozenNode.businessData.dataBindings, [0, 1]);
+    });
+    attemptFrozenMutation(() => {
+      const rules = frozenNode.runtimeStyle?.visualRules;
+      if (rules) Reflect.set(rules, 0, undefined);
+    });
+
+    expect(snapshot).toEqual(expected);
+    expect(source.canvas.grid.size).toBe(99);
+    expect(sourceNode.businessData.dataBindings).toHaveLength(1);
+  });
+});
+
+describe("JSON value isolation", () => {
+  it.each([null, true, false, "value", 0, 12.5])("保留并冻结安全 primitive %#", (input) => {
+    const result = cloneAndFreezeJsonValue(input);
+    expect(result).toEqual({ ok: true, value: input });
+  });
+
+  it("克隆并冻结 nested object/array，且与输入引用隔离", () => {
+    const input = {
+      name: "result",
+      nested: { values: [1, { active: true }, null] },
+      empty: [] as string[],
+    };
+    const result = cloneAndFreezeJsonValue(input);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.value).toEqual(input);
+    expect(result.value).not.toBe(input);
+    expect(result.value.nested).not.toBe(input.nested);
+    expect(result.value.nested.values).not.toBe(input.nested.values);
+    expect(result.value.nested.values[1]).not.toBe(input.nested.values[1]);
+    expect(result.value.empty).not.toBe(input.empty);
+    expect(result.value.empty).toEqual([]);
+    expectAllReachableContainersFrozen(result.value);
+
+    input.name = "changed";
+    input.nested.values[1] = { active: false };
+    input.empty.push("node-1");
+    expect(result.value).toEqual({
+      name: "result",
+      nested: { values: [1, { active: true }, null] },
+      empty: [],
+    });
+
+    attemptFrozenMutation(() => {
+      Reflect.set(result.value.nested, "values", []);
+    });
+    attemptFrozenMutation(() => {
+      Reflect.apply(Array.prototype.push, result.value.empty, ["node-2"]);
+    });
+    expect(result.value).toEqual({
+      name: "result",
+      nested: { values: [1, { active: true }, null] },
+      empty: [],
+    });
+  });
+
+  it("保留 absent 与 frozen empty list 的区别", () => {
+    const absent = cloneAndFreezeJsonValue({});
+    const empty = cloneAndFreezeJsonValue({ nodeIds: [] });
+    expect(absent.ok).toBe(true);
+    expect(empty.ok).toBe(true);
+    if (!absent.ok || !empty.ok) return;
+
+    expect(Object.prototype.hasOwnProperty.call(absent.value, "nodeIds")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(empty.value, "nodeIds")).toBe(true);
+    expect(empty.value.nodeIds).toEqual([]);
+    expect(Object.isFrozen(empty.value.nodeIds)).toBe(true);
+  });
+
+  it.each([
+    ["function", () => undefined, "invalid-type", "$"],
+    ["Date", new Date("2026-07-17T00:00:00.000Z"), "non-plain-object", "$"],
+    ["Map", new Map([["key", "value"]]), "non-plain-object", "$"],
+    ["DOM node", document.createElement("div"), "non-plain-object", "$"],
+    ["undefined array item", ["valid", undefined], "undefined-array-item", "$[1]"],
+  ])("拒绝 %s 且返回结构化错误", (_label, input, category, path) => {
+    const result = cloneAndFreezeJsonValue(input);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.category).toBe(category);
+    expect(result.error.path).toBe(path);
+    expect(result.error.message).toContain(path);
+    expect(result).not.toHaveProperty("value");
+  });
+
+  it("拒绝 cyclic object 并报告回边路径", () => {
+    const input: Record<string, unknown> = { nested: {} };
+    (input.nested as Record<string, unknown>).parent = input;
+
+    const result = cloneAndFreezeJsonValue(input);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.category).toBe("cyclic-reference");
+    expect(result.error.path).toBe("$.nested.parent");
+    expect(result.error.firstPath).toBe("$");
+    expect(result).not.toHaveProperty("value");
+    expect(Object.isFrozen(input)).toBe(false);
+    expect(Object.isFrozen(input.nested)).toBe(false);
   });
 });
