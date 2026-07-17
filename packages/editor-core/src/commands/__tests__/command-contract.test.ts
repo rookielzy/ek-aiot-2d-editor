@@ -1,0 +1,450 @@
+import { describe, expect, it } from "vitest";
+
+import * as packageRoot from "../../index";
+import { EditorSchemaVersion } from "../../types/schema";
+import type { EditorDocument } from "../../types/schema";
+import {
+  isIssuedDocumentCommand,
+  issueDocumentCommand,
+  resolveIssuedDocumentCommand,
+} from "../commandIssuer";
+import type {
+  InternalDocumentCommandExecutor,
+  InternalDocumentCommandOutcome,
+} from "../commandIssuer";
+import * as commandApi from "../index";
+import type {
+  DocumentChangeEvent,
+  DocumentCommand,
+  DocumentCommandExecutionResult,
+  DocumentCommandSelectionHint,
+  JsonValue,
+  ReadonlyEditorDocument,
+} from "../index";
+
+function buildDraft(): EditorDocument {
+  return {
+    schemaVersion: EditorSchemaVersion,
+    canvas: {
+      sizeMode: "fit",
+      fixedSize: { width: 1280, height: 720 },
+      backgroundColor: "#ffffff",
+      grid: {
+        enabled: true,
+        size: 24,
+        color: "#e2e8f0",
+        opacity: 1,
+        strokeWidth: 1,
+      },
+    },
+    nodes: [],
+  };
+}
+
+function expectAllReachableContainersFrozen(value: unknown, visited = new Set<object>()): void {
+  if (typeof value !== "object" || value === null || visited.has(value)) return;
+  visited.add(value);
+  expect(Object.isFrozen(value)).toBe(true);
+  for (const child of Object.values(value)) {
+    expectAllReachableContainersFrozen(child, visited);
+  }
+}
+
+function assertDocumentCommandTypes(command: DocumentCommand): void {
+  const structuralCommand = { type: "node.move" };
+  // @ts-expect-error DocumentCommand is opaque and cannot be structurally forged
+  const forgedCommand: DocumentCommand = structuralCommand;
+  void forgedCommand;
+
+  // @ts-expect-error public command type is readonly
+  command.type = "node.resize";
+  if (command.merge) {
+    // @ts-expect-error public merge metadata is readonly
+    command.merge.group = "other";
+    // @ts-expect-error public merge target is readonly
+    command.merge.targetKey = "other";
+  }
+  // @ts-expect-error executor is not part of the public command contract
+  void command.executor;
+  // @ts-expect-error mutable draft callbacks are not part of the public command contract
+  void command.apply;
+}
+
+void assertDocumentCommandTypes;
+
+function assertDocumentCommandOutputType(command: DocumentCommand<{ nodeId: string }>): void {
+  const resolved = resolveIssuedDocumentCommand(command);
+  if (!resolved) return;
+  const outcome = resolved.executor(buildDraft(), resolved.intent);
+  const output: { nodeId: string } | undefined = outcome.output;
+  // @ts-expect-error issued command output metadata must not widen to an unrelated shape
+  const wrongOutput: { datasetId: string } | undefined = outcome.output;
+  void output;
+  void wrongOutput;
+}
+
+void assertDocumentCommandOutputType;
+
+function assertSynchronousExecutorContract(): void {
+  type Intent = { nodeId: string };
+  // @ts-expect-error Promise-returning executors are not assignable to the synchronous protocol
+  const asyncExecutor: InternalDocumentCommandExecutor<Intent> = async () => ({});
+  void asyncExecutor;
+}
+
+void assertSynchronousExecutorContract;
+
+function assertResultContracts(result: DocumentCommandExecutionResult<{ nodeId: string }>): string {
+  switch (result.status) {
+    case "changed":
+      if (result.output) {
+        // @ts-expect-error changed business output is deeply readonly
+        result.output.nodeId = "other";
+      }
+      if (result.selectionHint) {
+        // @ts-expect-error changed selection node IDs are readonly
+        result.selectionHint.nodeIds.push("other");
+      }
+      // @ts-expect-error changed results do not carry a failure reason
+      void result.reason;
+      return "changed";
+    case "no-op":
+      // @ts-expect-error no-op results do not carry business output
+      void result.output;
+      // @ts-expect-error no-op results do not carry selection hints
+      void result.selectionHint;
+      // @ts-expect-error no-op results do not carry a failure reason
+      void result.reason;
+      return "no-op";
+    case "failed":
+      // @ts-expect-error failed results do not carry business output
+      void result.output;
+      // @ts-expect-error failed results do not carry selection hints
+      void result.selectionHint;
+      return `${result.reason}:${result.message}`;
+    default: {
+      const exhaustive: never = result;
+      return exhaustive;
+    }
+  }
+}
+
+void assertResultContracts;
+
+const invalidNoOpResult: DocumentCommandExecutionResult = {
+  status: "no-op",
+  // @ts-expect-error no-op is success without output or selection metadata
+  selectionHint: { kind: "replace", nodeIds: [] },
+};
+const invalidFailedResult: DocumentCommandExecutionResult = {
+  status: "failed",
+  reason: "execution-error",
+  message: "failed",
+  // @ts-expect-error failed results cannot carry a selection hint
+  selectionHint: { kind: "replace", nodeIds: [] },
+};
+void invalidNoOpResult;
+void invalidFailedResult;
+
+function assertEventContracts(event: DocumentChangeEvent): string {
+  switch (event.kind) {
+    case "command":
+      // @ts-expect-error command events do not carry lifecycle metadata
+      void event.lifecycleType;
+      // @ts-expect-error execute/undo/redo events never carry selection hints
+      void event.selectionHint;
+      return `${event.operation}:${event.commandType}:${event.revision}`;
+    case "lifecycle":
+      // @ts-expect-error lifecycle events do not forge a command type
+      void event.commandType;
+      // @ts-expect-error lifecycle events never carry selection hints
+      void event.selectionHint;
+      return `${event.lifecycleType}:${event.reason}:${event.revision}`;
+    default: {
+      const exhaustive: never = event;
+      return exhaustive;
+    }
+  }
+}
+
+void assertEventContracts;
+
+function assertInvalidEventCombinations(document: ReadonlyEditorDocument): void {
+  // @ts-expect-error command events require commandType
+  const missingCommandType: DocumentChangeEvent = {
+    kind: "command",
+    operation: "undo",
+    revision: 1,
+    document,
+  };
+  const forgedLifecycleCommand: DocumentChangeEvent = {
+    kind: "lifecycle",
+    // @ts-expect-error lifecycle events use lifecycleType/reason instead of commandType
+    commandType: "document.replace",
+    revision: 2,
+    document,
+  };
+  const commandSelectionHint: DocumentChangeEvent = {
+    kind: "command",
+    operation: "redo",
+    commandType: "node.move",
+    revision: 3,
+    document,
+    // @ts-expect-error command events cannot carry selection hints
+    selectionHint: { kind: "replace", nodeIds: [] },
+  };
+  void missingCommandType;
+  void forgedLifecycleCommand;
+  void commandSelectionHint;
+}
+
+void assertInvalidEventCombinations;
+
+function assertJsonSafePublicContracts(): void {
+  const defaultOutput: DocumentCommandExecutionResult = {
+    status: "changed",
+    output: { nodeId: "node-1", nested: [true, null] },
+  };
+  // @ts-expect-error Date is not a JSON-safe command intent
+  const dateIntent: JsonValue = { when: new Date() };
+  // @ts-expect-error Map is not a JSON-safe business output
+  const mapOutput: DocumentCommandExecutionResult<{ values: Map<string, string> }> = {
+    status: "changed",
+  };
+  // @ts-expect-error functions are not JSON-safe business output
+  const functionOutput: DocumentCommandExecutionResult<{ run: () => void }> = {
+    status: "changed",
+  };
+  const undefinedArrayItem: string | undefined = undefined;
+  // @ts-expect-error undefined array items are not JSON-safe business output
+  const arrayOutput: DocumentCommandExecutionResult<{ values: (string | undefined)[] }> = {
+    status: "changed",
+  };
+  // @ts-expect-error command metadata type is a string, not an executable callback
+  issueDocumentCommand({ type: () => undefined }, {}, () => ({}));
+  issueDocumentCommand(
+    {
+      type: "node.move",
+      merge: {
+        group: "node-transform",
+        // @ts-expect-error command merge metadata only accepts strings
+        targetKey: new Date(),
+      },
+    },
+    {},
+    () => ({}),
+  );
+  void defaultOutput;
+  void dateIntent;
+  void mapOutput;
+  void functionOutput;
+  void undefinedArrayItem;
+  void arrayOutput;
+}
+
+void assertJsonSafePublicContracts;
+
+describe("opaque document command issuer", () => {
+  it("签发可解析的 descriptor，并把同步 executor 保留在私有 registry", () => {
+    const intent = {
+      nodeIds: ["node-1"],
+      options: { dx: 8, dy: -4 },
+    };
+    const executor: InternalDocumentCommandExecutor<typeof intent, { movedNodeId: string }> = (
+      draft,
+      readonlyIntent,
+    ) => {
+      draft.canvas.grid.size += readonlyIntent.options.dx;
+      return {
+        output: { movedNodeId: readonlyIntent.nodeIds[0] ?? "" },
+        selectionHint: { kind: "replace", nodeIds: [...readonlyIntent.nodeIds] },
+      };
+    };
+
+    const command = issueDocumentCommand(
+      {
+        type: "node.move",
+        merge: { group: "node-transform", targetKey: "node-1" },
+      },
+      intent,
+      executor,
+    );
+    const resolved = resolveIssuedDocumentCommand(command);
+
+    expect(isIssuedDocumentCommand(command)).toBe(true);
+    expect(resolved).toBeDefined();
+    expect(resolved?.executor).toBe(executor);
+    expect(resolved?.intent).toEqual(intent);
+    if (!resolved) return;
+
+    const draft = buildDraft();
+    const outcome = resolved.executor(draft, resolved.intent);
+    expect(outcome).toEqual({
+      output: { movedNodeId: "node-1" },
+      selectionHint: { kind: "replace", nodeIds: ["node-1"] },
+    });
+    expect(draft.canvas.grid.size).toBe(32);
+  });
+
+  it("拒绝 plain、spread、prototype 和 frozen lookalike", () => {
+    const command = issueDocumentCommand(
+      { type: "node.delete" },
+      { nodeIds: ["node-1"] },
+      () => ({}),
+    );
+    const plain = { type: command.type };
+    const spread = { ...command };
+    const prototypeClone = Object.create(command) as object;
+    const frozenLookalike = Object.freeze({ type: command.type });
+    const guessedBrand = Object.freeze({
+      type: command.type,
+      [Symbol("DocumentCommand")]: true,
+    });
+
+    expect(isIssuedDocumentCommand(command)).toBe(true);
+    for (const counterfeit of [plain, spread, prototypeClone, frozenLookalike, guessedBrand]) {
+      expect(isIssuedDocumentCommand(counterfeit)).toBe(false);
+      expect(resolveIssuedDocumentCommand(counterfeit as DocumentCommand)).toBeUndefined();
+    }
+  });
+
+  it("runtime descriptor 只暴露冻结的 type 和 merge metadata", () => {
+    const metadata = {
+      type: "node.move",
+      merge: { group: "node-transform", targetKey: "node-1" },
+    };
+    const command = issueDocumentCommand(metadata, { dx: 1 }, () => ({}));
+
+    expect(Object.keys(command)).toEqual(["type", "merge"]);
+    expect(Reflect.ownKeys(command)).toEqual(["type", "merge"]);
+    const descriptors = Object.getOwnPropertyDescriptors(command);
+    expect(Object.keys(descriptors)).toEqual(["type", "merge"]);
+    expect(descriptors.type).toMatchObject({
+      enumerable: true,
+      configurable: false,
+      writable: false,
+    });
+    expect(descriptors.merge).toMatchObject({
+      enumerable: true,
+      configurable: false,
+      writable: false,
+    });
+    expect(command).not.toHaveProperty("executor");
+    expect(command).not.toHaveProperty("intent");
+    expect(command).not.toHaveProperty("draft");
+    expect(command).not.toHaveProperty("apply");
+    expect(command).not.toHaveProperty("undo");
+    expect(Object.isFrozen(command)).toBe(true);
+    expect(Object.isFrozen(command.merge)).toBe(true);
+  });
+
+  it("防御性复制 metadata，签发后不受输入修改影响", () => {
+    const metadata = {
+      type: "node.move",
+      merge: { group: "node-transform", targetKey: "node-1" },
+    };
+    const command = issueDocumentCommand(metadata, { dx: 1 }, () => ({}));
+
+    metadata.type = "node.resize";
+    metadata.merge.group = "other";
+    metadata.merge.targetKey = "node-2";
+
+    expect(command).toEqual({
+      type: "node.move",
+      merge: { group: "node-transform", targetKey: "node-1" },
+    });
+    expect(Object.isFrozen(metadata)).toBe(false);
+    expect(Object.isFrozen(metadata.merge)).toBe(false);
+  });
+
+  it("防御性复制并深冻结 private intent，且 descriptor 无法访问它", () => {
+    const intent = {
+      nodeIds: ["node-1"],
+      options: { axis: "x", offsets: [1, 2] },
+    };
+    const command = issueDocumentCommand({ type: "node.move" }, intent, () => ({}));
+    const resolved = resolveIssuedDocumentCommand(command);
+    expect(resolved).toBeDefined();
+    if (!resolved) return;
+
+    intent.nodeIds.push("node-2");
+    intent.options.axis = "y";
+    intent.options.offsets[0] = 99;
+
+    expect(resolved.intent).toEqual({
+      nodeIds: ["node-1"],
+      options: { axis: "x", offsets: [1, 2] },
+    });
+    expectAllReachableContainersFrozen(resolved.intent);
+    expect(command).not.toHaveProperty("intent");
+  });
+
+  it.each([
+    [{ bad: () => undefined }, "invalid-type", "$.bad"],
+    [{ bad: new Date("2026-07-17T00:00:00.000Z") }, "non-plain-object", "$.bad"],
+    [{ bad: new Map([["key", "value"]]) }, "non-plain-object", "$.bad"],
+    [{ bad: document.createElement("div") }, "non-plain-object", "$.bad"],
+    [{ bad: ["valid", undefined] }, "undefined-array-item", "$.bad[1]"],
+  ])("拒绝绕过类型断言传入的 invalid intent %#", (intent, category, path) => {
+    expect(() =>
+      issueDocumentCommand(
+        { type: "test.invalid-intent" },
+        intent as unknown as { bad: string },
+        () => ({}),
+      ),
+    ).toThrow(`${category} at ${path}`);
+  });
+
+  it.each([
+    [{ type: "" }, "Command type must be a non-blank string"],
+    [{ type: "   " }, "Command type must be a non-blank string"],
+    [
+      { type: "node.move", merge: { group: "", targetKey: "node-1" } },
+      "Command merge group must be a non-blank string",
+    ],
+    [
+      { type: "node.move", merge: { group: "node-transform", targetKey: "  " } },
+      "Command merge targetKey must be a non-blank string",
+    ],
+  ])("拒绝非法 metadata %#", (metadata, message) => {
+    expect(() => issueDocumentCommand(metadata, {}, () => ({}))).toThrow(message);
+  });
+});
+
+describe("command public barrel", () => {
+  it("仅导出 public-safe runtime values，不泄漏 issuer 或 mutable executor", () => {
+    expect(Object.keys(commandApi)).toEqual(
+      expect.arrayContaining([
+        "DocumentCommandFailureReason",
+        "areEditorDocumentsEqual",
+        "cloneAndFreezeJsonValue",
+        "createReadonlyEditorDocumentSnapshot",
+        "normalizeEditorDocument",
+        "validateEditorDocument",
+      ]),
+    );
+    for (const name of [
+      "issueDocumentCommand",
+      "isIssuedDocumentCommand",
+      "resolveIssuedDocumentCommand",
+      "commandRegistry",
+      "executor",
+      "intent",
+      "draft",
+    ]) {
+      expect(commandApi).not.toHaveProperty(name);
+      expect(packageRoot).not.toHaveProperty(name);
+    }
+  });
+});
+
+const changedSelectionHint: DocumentCommandSelectionHint = {
+  kind: "replace",
+  nodeIds: [],
+};
+const internalOutcome: InternalDocumentCommandOutcome<{ nodeId: string }> = {
+  output: { nodeId: "node-1" },
+  selectionHint: changedSelectionHint,
+};
+void changedSelectionHint;
+void internalOutcome;
