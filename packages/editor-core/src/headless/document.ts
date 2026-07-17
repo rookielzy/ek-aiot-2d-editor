@@ -7,7 +7,6 @@ import type {
 import { EditorSchemaVersion } from "../types/schema";
 import {
   cloneCanvasConfig,
-  cloneEditorDocument,
   cloneNodeInstance,
   cloneRuntimeHttpDataset,
   cloneRuntimeHttpDatasets,
@@ -59,16 +58,12 @@ export function applyHeadlessDocument(
   state: HeadlessDocumentWritableState,
   doc: EditorDocument,
 ): void {
-  const normalized = normalizeEditorDocument(cloneEditorDocument(doc));
+  const normalized = normalizeEditorDocument(doc);
   const validation = validateEditorDocument(normalized);
   if (!validation.ok) throw new Error(validation.error.message);
 
-  const nextCanvas = cloneCanvasConfig(normalized.canvas);
-  const nextNodes = normalized.nodes.map((node) => cloneNodeInstance(node));
-  const nextRuntimeDatasets = cloneRuntimeHttpDatasets(normalized.runtimeDatasets);
-
-  state.canvas = nextCanvas;
-  state.nodes = nextNodes;
-  state.runtimeDatasets = nextRuntimeDatasets;
+  state.canvas = normalized.canvas;
+  state.nodes = normalized.nodes;
+  state.runtimeDatasets = normalized.runtimeDatasets ?? [];
   state.selectedNodeIds = [];
 }
