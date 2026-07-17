@@ -194,4 +194,27 @@ describe("headless document roundtrip", () => {
 
     expect("runtimeDatasets" in doc).toBe(false);
   });
+
+  it("非法文档 apply 失败时保持 state 与 selection 原子不变", () => {
+    const state = createHeadlessState({ initialDocument: buildComplexDocument() });
+    state.selectedNodeIds = ["text-1"];
+    const before = {
+      canvas: structuredClone(state.canvas),
+      nodes: structuredClone(state.nodes),
+      runtimeDatasets: structuredClone(state.runtimeDatasets),
+      selectedNodeIds: [...state.selectedNodeIds],
+    };
+    const invalid = buildComplexDocument();
+    const binding = invalid.nodes[0]?.businessData.dataBindings[0];
+    if (!binding) throw new Error("Expected binding fixture");
+    binding.id = "   ";
+
+    expect(() => applyHeadlessDocument(state, invalid)).toThrow(
+      "nodes[0].businessData.dataBindings[0].id",
+    );
+    expect(state.canvas).toEqual(before.canvas);
+    expect(state.nodes).toEqual(before.nodes);
+    expect(state.runtimeDatasets).toEqual(before.runtimeDatasets);
+    expect(state.selectedNodeIds).toEqual(before.selectedNodeIds);
+  });
 });

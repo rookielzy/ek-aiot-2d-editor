@@ -11,6 +11,7 @@ import type {
   RuntimeHttpDatasetMapping,
   RuntimeVisualRule,
 } from "../types/schema";
+import { normalizeEditorDocument } from "../commands/documentOperations";
 
 type JsonPrimitive = string | number | boolean | null;
 type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
@@ -788,7 +789,9 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
     const flowEnabledPath = pathKey(geometryDataPath, "flowEnabled");
     const flowEnabledValue = getField(geometryObj, "flowEnabled");
     const flowEnabled =
-      flowEnabledValue === undefined ? false : requireBoolean(flowEnabledValue, flowEnabledPath);
+      flowEnabledValue === undefined
+        ? undefined
+        : requireBoolean(flowEnabledValue, flowEnabledPath);
 
     const flowBindingKeyPath = pathKey(geometryDataPath, "flowBindingKey");
     const flowBindingKeyValue = getField(geometryObj, "flowBindingKey");
@@ -1041,9 +1044,15 @@ export function parseEditorDocumentJson(text: string): ParseEditorDocumentResult
   try {
     const trimmed = text.replace(/^\uFEFF/, "").trim();
     const root: unknown = JSON.parse(trimmed);
-    const result = decodeEditorDocumentValue(root);
-    if (!result.ok) return { ok: false, error: result.error.message };
-    return result;
+    const decoded = decodeEditorDocumentValue(root);
+    if (!decoded.ok) return { ok: false, error: decoded.error.message };
+
+    const normalized = normalizeEditorDocument(decoded.value);
+    const canonicalValidation = decodeEditorDocumentValue(normalized);
+    if (!canonicalValidation.ok) {
+      return { ok: false, error: canonicalValidation.error.message };
+    }
+    return { ok: true, value: normalized };
   } catch (error) {
     if (error instanceof Error) return { ok: false, error: error.message };
     return { ok: false, error: "Invalid document" };

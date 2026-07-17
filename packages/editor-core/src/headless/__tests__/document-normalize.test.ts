@@ -47,7 +47,7 @@ function buildInvalidTextNode(): NodeInstance {
       },
       dataBindings: [
         {
-          id: "",
+          id: "binding-fixed",
           propertyId: " temp ",
           propertyName: " Temp ",
           relativeVisual: {
@@ -105,7 +105,7 @@ describe("headless document normalize", () => {
     expect(node.businessData.deviceInfo).toEqual({ isBound: false });
     expect(node.businessData.dataBindings).toHaveLength(1);
     const binding = node.businessData.dataBindings[0];
-    expect(binding?.id.length).toBeGreaterThan(0);
+    expect(binding?.id).toBe("binding-fixed");
     expect(binding?.propertyId).toBe("temp");
     expect(binding?.propertyName).toBe("Temp");
     expect(binding?.relativeVisual.fontSize).toBe(8);

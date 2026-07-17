@@ -138,6 +138,36 @@ describe("parseEditorDocumentJson", () => {
     expect(result.value.runtimeDatasets).toBeUndefined();
   });
 
+  it("严格 decode 后返回 normalized canonical shape", () => {
+    const input = buildValidDocument();
+    const node = (input.nodes as Array<Record<string, unknown>>)[0];
+    if (!node) throw new Error("Expected node fixture");
+    const businessData = node.businessData as Record<string, unknown>;
+    const binding = (businessData.dataBindings as Array<Record<string, unknown>>)[0];
+    const runtimeStyle = node.runtimeStyle as Record<string, unknown>;
+    const rule = (runtimeStyle.visualRules as Array<Record<string, unknown>>)[0];
+    if (!binding || !rule) throw new Error("Expected runtime fixture");
+
+    binding.propertyId = " temp ";
+    binding.propertyName = " Temperature ";
+    binding.format = { unit: " C ", precision: 1, prefix: "", suffix: " suffix " };
+    rule.propertyId = " temp ";
+
+    const result = parseEditorDocumentJson(JSON.stringify(input));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const parsedNode = result.value.nodes[0];
+    const parsedBinding = parsedNode?.businessData.dataBindings[0];
+    const parsedRule = parsedNode?.runtimeStyle?.visualRules?.[0];
+    expect(parsedBinding?.propertyId).toBe("temp");
+    expect(parsedBinding?.propertyName).toBe("Temperature");
+    expect(parsedBinding?.format.unit).toBe("C");
+    expect(parsedBinding?.format).not.toHaveProperty("prefix");
+    expect(parsedBinding?.format.suffix).toBe("suffix");
+    expect(parsedRule?.propertyId).toBe("temp");
+  });
+
   it("能解析 runtimeDatasets 并保留请求与映射配置", () => {
     const doc = buildValidDocument();
     doc.runtimeDatasets = [buildRuntimeDataset()];

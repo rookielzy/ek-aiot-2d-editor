@@ -1,8 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { validateEditorDocument } from "../documentValue";
 import { EditorSchemaVersion } from "../../types/schema";
+import type { EditorDocument } from "../../types/schema";
 import { parseEditorDocumentJson } from "../../utils/editorDocumentCodec";
+import {
+  areEditorDocumentsEqual,
+  cloneEditorDocument,
+  normalizeEditorDocument,
+  validateEditorDocument,
+} from "../documentValue";
 
 function buildDocument(): Record<string, unknown> {
   return {
@@ -129,6 +135,12 @@ function expectFailure(
   if (category) expect(result.error.category).toBe(category);
   expect(result.error.message).toContain(path);
   return result;
+}
+
+function buildTypedDocument(): EditorDocument {
+  const result = validateEditorDocument(buildDocument());
+  if (!result.ok) throw new Error(result.error.message);
+  return result.value;
 }
 
 describe("validateEditorDocument", () => {
@@ -306,4 +318,188 @@ describe("validateEditorDocument", () => {
       expectFailure(input, "canvas.grid.opacity", "invalid-type");
     },
   );
+});
+
+describe("canonical EditorDocument operations", () => {
+  it("normalize 幂等、保留数组顺序且不调用随机 ID 生成器", () => {
+    const randomUuid = vi.spyOn(globalThis.crypto, "randomUUID").mockImplementation(() => {
+      throw new Error("normalization must not allocate IDs");
+    });
+
+    try {
+      const input = buildTypedDocument();
+      const first = normalizeEditorDocument(input);
+      const second = normalizeEditorDocument(first);
+
+      expect(second).toEqual(first);
+      expect(cloneEditorDocument(second)).toEqual(first);
+      expect(second.nodes.map((node) => node.id)).toEqual(["node-1"]);
+      expect(second.nodes[0]?.geometryData?.points).toEqual([
+        { x: 0, y: 0 },
+        { x: 100, y: 50 },
+      ]);
+      expect(second.runtimeDatasets?.[0]?.request.query.map((entry) => entry.id)).toEqual([
+        "entry-1",
+      ]);
+      expect(validateEditorDocument(second).ok).toBe(true);
+      expect(randomUuid).not.toHaveBeenCalled();
+    } finally {
+      randomUuid.mockRestore();
+    }
+  });
+
+  it("normalize 逐字保留各身份命名空间的合法 ID", () => {
+    const input = buildDocument();
+    input.nodes = [buildNode(" node-1 ", " binding-1 ", " rule-1 ")];
+    const dataset = buildDataset(" dataset-1 ");
+    const request = dataset.request as Record<string, unknown>;
+    request.query = [{ id: " query-1 ", key: "site", value: "a", enabled: true }];
+    request.headers = [{ id: " header-1 ", key: "Authorization", value: "b", enabled: true }];
+    input.runtimeDatasets = [dataset];
+
+    const validated = validateEditorDocument(input);
+    expect(validated.ok).toBe(true);
+    if (!validated.ok) return;
+
+    const normalized = normalizeEditorDocument(validated.value);
+    expect(normalized.nodes[0]?.id).toBe(" node-1 ");
+    expect(normalized.nodes[0]?.businessData.dataBindings[0]?.id).toBe(" binding-1 ");
+    expect(normalized.nodes[0]?.runtimeStyle?.visualRules?.[0]?.id).toBe(" rule-1 ");
+    expect(normalized.runtimeDatasets?.[0]?.id).toBe(" dataset-1 ");
+    expect(normalized.runtimeDatasets?.[0]?.request.query[0]?.id).toBe(" query-1 ");
+    expect(normalized.runtimeDatasets?.[0]?.request.headers[0]?.id).toBe(" header-1 ");
+  });
+
+  it("省略空 collection 和 undefined optional keys", () => {
+    const input = buildTypedDocument();
+    const node = input.nodes[0];
+    const dataset = input.runtimeDatasets?.[0];
+    if (!node || !node.geometryData || !dataset) throw new Error("Expected complete fixture");
+
+    node.runtimeStyle = { visualRules: [] };
+    node.geometryData.flowEnabled = undefined;
+    node.geometryData.flowBindingKey = undefined;
+    node.geometryData.flowSpeedMode = undefined;
+    node.geometryData.flowSpeed = undefined;
+    node.geometryData.flowSpeedBindingKey = undefined;
+    node.businessData.deviceInfo.deviceId = undefined;
+    node.businessData.deviceInfo.deviceName = undefined;
+    const binding = node.businessData.dataBindings[0];
+    if (!binding) throw new Error("Expected binding fixture");
+    binding.format.prefix = undefined;
+    binding.format.suffix = undefined;
+    dataset.request.bodyJson = undefined;
+
+    const normalized = normalizeEditorDocument(input);
+    const normalizedNode = normalized.nodes[0];
+    const normalizedGeometry = normalizedNode?.geometryData;
+    const normalizedBinding = normalizedNode?.businessData.dataBindings[0];
+    const normalizedDataset = normalized.runtimeDatasets?.[0];
+
+    expect(normalizedNode).not.toHaveProperty("runtimeStyle");
+    expect(normalizedGeometry).not.toHaveProperty("flowEnabled");
+    expect(normalizedGeometry).not.toHaveProperty("flowBindingKey");
+    expect(normalizedGeometry).not.toHaveProperty("flowSpeedMode");
+    expect(normalizedGeometry).not.toHaveProperty("flowSpeed");
+    expect(normalizedGeometry).not.toHaveProperty("flowSpeedBindingKey");
+    expect(normalizedNode?.businessData.deviceInfo).not.toHaveProperty("deviceId");
+    expect(normalizedNode?.businessData.deviceInfo).not.toHaveProperty("deviceName");
+    expect(normalizedBinding?.format).not.toHaveProperty("prefix");
+    expect(normalizedBinding?.format).not.toHaveProperty("suffix");
+    expect(normalizedDataset?.request).not.toHaveProperty("bodyJson");
+
+    const withoutDatasets = normalizeEditorDocument({ ...input, runtimeDatasets: [] });
+    expect(withoutDatasets).not.toHaveProperty("runtimeDatasets");
+    expect(normalizeEditorDocument(normalized)).toEqual(normalized);
+  });
+
+  it("文档 equality 忽略对象键插入顺序但保留数组顺序语义", () => {
+    const document = normalizeEditorDocument(buildTypedDocument());
+    const clone = cloneEditorDocument(document);
+    const reorderedKeys: EditorDocument = {
+      nodes: clone.nodes,
+      canvas: clone.canvas,
+      schemaVersion: clone.schemaVersion,
+      ...(clone.runtimeDatasets ? { runtimeDatasets: clone.runtimeDatasets } : {}),
+    };
+
+    expect(areEditorDocumentsEqual(document, clone)).toBe(true);
+    expect(areEditorDocumentsEqual(document, reorderedKeys)).toBe(true);
+
+    const changedDocuments: EditorDocument[] = [];
+
+    const canvasChanged = cloneEditorDocument(document);
+    canvasChanged.canvas.grid.size += 1;
+    changedDocuments.push(canvasChanged);
+
+    const nodeChanged = cloneEditorDocument(document);
+    const changedNode = nodeChanged.nodes[0];
+    if (!changedNode) throw new Error("Expected node fixture");
+    changedNode.visual.x += 1;
+    changedDocuments.push(nodeChanged);
+
+    const bindingChanged = cloneEditorDocument(document);
+    const changedBinding = bindingChanged.nodes[0]?.businessData.dataBindings[0];
+    if (!changedBinding) throw new Error("Expected binding fixture");
+    changedBinding.format.precision += 1;
+    changedDocuments.push(bindingChanged);
+
+    const ruleChanged = cloneEditorDocument(document);
+    const changedRule = ruleChanged.nodes[0]?.runtimeStyle?.visualRules?.[0];
+    if (!changedRule || changedRule.mode !== "threshold") throw new Error("Expected rule fixture");
+    const changedCase = changedRule.cases[0];
+    if (!changedCase) throw new Error("Expected rule case fixture");
+    changedCase.value = "#00ff00";
+    changedDocuments.push(ruleChanged);
+
+    const pipeChanged = cloneEditorDocument(document);
+    const changedPoint = pipeChanged.nodes[0]?.geometryData?.points[0];
+    if (!changedPoint) throw new Error("Expected pipe point fixture");
+    changedPoint.x += 1;
+    changedDocuments.push(pipeChanged);
+
+    const datasetChanged = cloneEditorDocument(document);
+    const changedDataset = datasetChanged.runtimeDatasets?.[0];
+    if (!changedDataset) throw new Error("Expected dataset fixture");
+    changedDataset.mapping = { mode: "object", objectPath: "other" };
+    changedDocuments.push(datasetChanged);
+
+    const pointsReordered = cloneEditorDocument(document);
+    const geometry = pointsReordered.nodes[0]?.geometryData;
+    if (!geometry) throw new Error("Expected pipe fixture");
+    geometry.points.reverse();
+    changedDocuments.push(pointsReordered);
+
+    const requestEntriesReordered = cloneEditorDocument(document);
+    const query = requestEntriesReordered.runtimeDatasets?.[0]?.request.query;
+    if (!query) throw new Error("Expected dataset fixture");
+    query.push({ id: "entry-2", key: "other", value: "b", enabled: true });
+    const baselineWithEntries = cloneEditorDocument(requestEntriesReordered);
+    baselineWithEntries.runtimeDatasets?.[0]?.request.query.reverse();
+    expect(areEditorDocumentsEqual(requestEntriesReordered, baselineWithEntries)).toBe(false);
+
+    for (const changed of changedDocuments) {
+      expect(areEditorDocumentsEqual(document, changed)).toBe(false);
+    }
+  });
+
+  it("normalize 不替换非法身份，validator 拒绝 canonical candidate", () => {
+    const invalidId = buildTypedDocument();
+    const binding = invalidId.nodes[0]?.businessData.dataBindings[0];
+    if (!binding) throw new Error("Expected binding fixture");
+    binding.id = "";
+    const normalizedInvalidId = normalizeEditorDocument(invalidId);
+    expect(normalizedInvalidId.nodes[0]?.businessData.dataBindings[0]?.id).toBe("");
+    expectFailure(normalizedInvalidId, "nodes[0].businessData.dataBindings[0].id", "out-of-range");
+
+    const invalidNumber = buildTypedDocument();
+    const point = invalidNumber.nodes[0]?.geometryData?.points[0];
+    if (!point) throw new Error("Expected pipe point fixture");
+    point.x = Number.NaN;
+    expectFailure(
+      normalizeEditorDocument(invalidNumber),
+      "nodes[0].geometryData.points[0].x",
+      "invalid-type",
+    );
+  });
 });
