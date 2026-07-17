@@ -109,6 +109,18 @@ function buildRuntimeDataset(): Record<string, unknown> {
 }
 
 describe("parseEditorDocumentJson", () => {
+  it("保留 BOM、首尾空白、未知字段和缺失 optional datasets 的兼容语义", () => {
+    const doc = buildValidDocument();
+    doc.ignored = { nested: true };
+
+    const result = parseEditorDocumentJson(`\uFEFF  ${JSON.stringify(doc)}  `);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.value.runtimeDatasets).toBeUndefined();
+    expect(result.value).not.toHaveProperty("ignored");
+  });
+
   it("能解析合法文档并保留关键字段", () => {
     const input = JSON.stringify(buildValidDocument());
     const result = parseEditorDocumentJson(input);
@@ -197,5 +209,20 @@ describe("parseEditorDocumentJson", () => {
     if (result.ok) return;
 
     expect(result.error).toContain("runtimeDatasets[0].request.method");
+  });
+
+  it("字符串入口适配重复 ID 的路径化诊断", () => {
+    const invalid = buildValidDocument();
+    invalid.nodes = [
+      ...(invalid.nodes as unknown[]),
+      { ...((invalid.nodes as Array<Record<string, unknown>>)[0] ?? {}) },
+    ];
+
+    const result = parseEditorDocumentJson(JSON.stringify(invalid));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+
+    expect(result.error).toContain("nodes[1].id");
+    expect(result.error).toContain("nodes[0].id");
   });
 });

@@ -16,6 +16,26 @@ type JsonPrimitive = string | number | boolean | null;
 type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
 type JsonObject = { [key: string]: JsonValue };
 
+export type EditorDocumentValidationErrorCategory =
+  | "missing-field"
+  | "invalid-type"
+  | "invalid-value"
+  | "out-of-range"
+  | "unsupported-schema"
+  | "duplicate-id"
+  | "invalid-document";
+
+export interface EditorDocumentValidationError {
+  category: EditorDocumentValidationErrorCategory;
+  path: string;
+  message: string;
+  firstPath?: string;
+}
+
+export type EditorDocumentValidationResult =
+  | { ok: true; value: EditorDocument }
+  | { ok: false; error: EditorDocumentValidationError };
+
 export type ParseEditorDocumentResult =
   | { ok: true; value: EditorDocument }
   | { ok: false; error: string };
@@ -28,24 +48,43 @@ function pathIndex(path: string, index: number): string {
   return `${path}[${index}]`;
 }
 
-function fail(message: string): never {
-  throw new Error(message);
+class EditorDocumentValidationException extends Error {
+  readonly details: EditorDocumentValidationError;
+
+  constructor(details: EditorDocumentValidationError) {
+    super(details.message);
+    this.name = "EditorDocumentValidationException";
+    this.details = details;
+  }
+}
+
+function fail(
+  category: EditorDocumentValidationErrorCategory,
+  path: string,
+  message: string,
+  firstPath?: string,
+): never {
+  throw new EditorDocumentValidationException({ category, path, message, firstPath });
 }
 
 function missingField(path: string): never {
-  fail(`Missing field: ${path}`);
+  fail("missing-field", path, `Missing field: ${path}`);
 }
 
 function invalidType(path: string, expected: string): never {
-  fail(`Invalid type: ${path} (expected ${expected})`);
+  fail("invalid-type", path, `Invalid type: ${path} (expected ${expected})`);
 }
 
 function invalidValue(path: string, expected: string): never {
-  fail(`Invalid value: ${path} (expected ${expected})`);
+  fail("invalid-value", path, `Invalid value: ${path} (expected ${expected})`);
 }
 
 function outOfRange(path: string, range: string): never {
-  fail(`Out of range: ${path} (${range})`);
+  fail("out-of-range", path, `Out of range: ${path} (${range})`);
+}
+
+function duplicateId(path: string, firstPath: string): never {
+  fail("duplicate-id", path, `Duplicate id: ${path} (first defined at ${firstPath})`, firstPath);
 }
 
 function isJsonObject(value: JsonValue): value is JsonObject {
@@ -76,6 +115,12 @@ function requireArray(value: JsonValue, path: string): JsonValue[] {
 function requireString(value: JsonValue, path: string): string {
   if (typeof value !== "string") invalidType(path, "string");
   return value;
+}
+
+function requireNonBlankId(value: JsonValue, path: string): string {
+  const id = requireString(value, path);
+  if (id.trim().length === 0) outOfRange(path, "non-empty string");
+  return id;
 }
 
 function requireBoolean(value: JsonValue, path: string): boolean {
@@ -148,6 +193,16 @@ function requireRuntimeVisualRuleMode(
   invalidValue(path, '"boolean"|"enum"|"threshold"');
 }
 
+function assertUniqueIds(items: readonly { id: string }[], collectionPath: string): void {
+  const firstPaths = new Map<string, string>();
+  items.forEach((item, index) => {
+    const path = pathKey(pathIndex(collectionPath, index), "id");
+    const firstPath = firstPaths.get(item.id);
+    if (firstPath !== undefined) duplicateId(path, firstPath);
+    firstPaths.set(item.id, path);
+  });
+}
+
 function parseRuntimeVisualRule(value: JsonValue, path: string): RuntimeVisualRule {
   const obj = requireObject(value, path);
 
@@ -157,8 +212,7 @@ function parseRuntimeVisualRule(value: JsonValue, path: string): RuntimeVisualRu
   const modePath = pathKey(path, "mode");
   const casesPath = pathKey(path, "cases");
 
-  const id = requireString(requireField(obj, "id", path), idPath);
-  if (id.trim().length === 0) outOfRange(idPath, "non-empty string");
+  const id = requireNonBlankId(requireField(obj, "id", path), idPath);
 
   const propertyIdRaw = requireString(requireField(obj, "propertyId", path), propertyIdPath);
   const propertyId = propertyIdRaw.trim();
@@ -359,8 +413,7 @@ function parseRuntimeHttpDatasetEntry(value: JsonValue, path: string): RuntimeHt
   const valuePath = pathKey(path, "value");
   const enabledPath = pathKey(path, "enabled");
 
-  const id = requireString(requireField(obj, "id", path), idPath);
-  if (id.trim().length === 0) outOfRange(idPath, "non-empty string");
+  const id = requireNonBlankId(requireField(obj, "id", path), idPath);
 
   return {
     id,
@@ -402,8 +455,7 @@ function parseRuntimeHttpDataset(value: JsonValue, path: string): RuntimeHttpDat
   const requestPath = pathKey(path, "request");
   const requestObj = requireObject(requireField(obj, "request", path), requestPath);
 
-  const id = requireString(requireField(obj, "id", path), idPath);
-  if (id.trim().length === 0) outOfRange(idPath, "non-empty string");
+  const id = requireNonBlankId(requireField(obj, "id", path), idPath);
 
   const queryValue = requireField(requestObj, "query", requestPath);
   const headersValue = requireField(requestObj, "headers", requestPath);
@@ -412,6 +464,16 @@ function parseRuntimeHttpDataset(value: JsonValue, path: string): RuntimeHttpDat
     bodyJsonValue === undefined
       ? undefined
       : requireString(bodyJsonValue, pathKey(requestPath, "bodyJson"));
+  const queryPath = pathKey(requestPath, "query");
+  const query = requireArray(queryValue, queryPath).map((entry, index) =>
+    parseRuntimeHttpDatasetEntry(entry, pathIndex(queryPath, index)),
+  );
+  assertUniqueIds(query, queryPath);
+  const headersPath = pathKey(requestPath, "headers");
+  const headers = requireArray(headersValue, headersPath).map((entry, index) =>
+    parseRuntimeHttpDatasetEntry(entry, pathIndex(headersPath, index)),
+  );
+  assertUniqueIds(headers, headersPath);
 
   return {
     id,
@@ -423,12 +485,8 @@ function parseRuntimeHttpDataset(value: JsonValue, path: string): RuntimeHttpDat
         pathKey(requestPath, "method"),
       ),
       url: requireString(requireField(requestObj, "url", requestPath), pathKey(requestPath, "url")),
-      query: requireArray(queryValue, pathKey(requestPath, "query")).map((entry, index) =>
-        parseRuntimeHttpDatasetEntry(entry, pathIndex(pathKey(requestPath, "query"), index)),
-      ),
-      headers: requireArray(headersValue, pathKey(requestPath, "headers")).map((entry, index) =>
-        parseRuntimeHttpDatasetEntry(entry, pathIndex(pathKey(requestPath, "headers"), index)),
-      ),
+      query,
+      headers,
       bodyJson,
       includeRequiredKeys: requireBoolean(
         requireField(requestObj, "includeRequiredKeys", requestPath),
@@ -457,9 +515,11 @@ function parseRuntimeHttpDataset(value: JsonValue, path: string): RuntimeHttpDat
 function parseRuntimeHttpDatasets(value: JsonValue | undefined): RuntimeHttpDataset[] | undefined {
   if (value === undefined) return undefined;
   const datasetsArray = requireArray(value, "runtimeDatasets");
-  return datasetsArray.map((dataset, index) =>
+  const datasets = datasetsArray.map((dataset, index) =>
     parseRuntimeHttpDataset(dataset, pathIndex("runtimeDatasets", index)),
   );
+  assertUniqueIds(datasets, "runtimeDatasets");
+  return datasets;
 }
 
 function parsePipeFlowValueList(
@@ -578,7 +638,7 @@ function parseDataBindingItem(value: JsonValue, path: string): DataBindingItem {
   const propertyIdPath = pathKey(path, "propertyId");
   const propertyNamePath = pathKey(path, "propertyName");
 
-  const id = requireString(requireField(obj, "id", path), idPath);
+  const id = requireNonBlankId(requireField(obj, "id", path), idPath);
   const propertyId = requireString(requireField(obj, "propertyId", path), propertyIdPath);
   const propertyName = requireString(requireField(obj, "propertyName", path), propertyNamePath);
 
@@ -668,7 +728,7 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
   const typePath = pathKey(path, "type");
   const namePath = pathKey(path, "name");
 
-  const id = requireString(requireField(obj, "id", path), idPath);
+  const id = requireNonBlankId(requireField(obj, "id", path), idPath);
   const type = requireString(requireField(obj, "type", path), typePath);
   const name = requireString(requireField(obj, "name", path), namePath);
 
@@ -872,6 +932,7 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
       dataBindings = bindingsArray.map((binding, index) =>
         parseDataBindingItem(binding, pathIndex(dataBindingsPath, index)),
       );
+      assertUniqueIds(dataBindings, dataBindingsPath);
     }
   }
 
@@ -887,6 +948,7 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
       const visualRules = visualRulesArray.map((rule, index) =>
         parseRuntimeVisualRule(rule, pathIndex(visualRulesPath, index)),
       );
+      assertUniqueIds(visualRules, visualRulesPath);
       runtimeStyle = { visualRules };
     }
   }
@@ -919,15 +981,16 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
   };
 }
 
-export function parseEditorDocumentJson(text: string): ParseEditorDocumentResult {
+export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidationResult {
   try {
-    const trimmed = text.replace(/^\uFEFF/, "").trim();
-    const root = JSON.parse(trimmed) as JsonValue;
+    const root = value as JsonValue;
     if (!isJsonObject(root)) invalidType("(root)", "object");
 
     const schemaVersionValue = requireField(root, "schemaVersion", "");
     const schemaVersion = requireFiniteNumber(schemaVersionValue, "schemaVersion");
-    if (schemaVersion !== EditorSchemaVersion) fail(`Unsupported schemaVersion: ${schemaVersion}`);
+    if (schemaVersion !== EditorSchemaVersion) {
+      fail("unsupported-schema", "schemaVersion", `Unsupported schemaVersion: ${schemaVersion}`);
+    }
 
     const canvas = parseCanvas(requireField(root, "canvas", ""), "canvas");
     const nodesValue = requireField(root, "nodes", "");
@@ -935,6 +998,7 @@ export function parseEditorDocumentJson(text: string): ParseEditorDocumentResult
     const nodes = nodesArray.map((node, index) =>
       parseNodeInstance(node, pathIndex("nodes", index)),
     );
+    assertUniqueIds(nodes, "nodes");
     const runtimeDatasets = parseRuntimeHttpDatasets(getField(root, "runtimeDatasets"));
 
     const document: EditorDocument = {
@@ -948,6 +1012,38 @@ export function parseEditorDocumentJson(text: string): ParseEditorDocumentResult
       ok: true,
       value: document,
     };
+  } catch (error) {
+    if (error instanceof EditorDocumentValidationException) {
+      return { ok: false, error: error.details };
+    }
+    if (error instanceof Error) {
+      return {
+        ok: false,
+        error: {
+          category: "invalid-document",
+          path: "(root)",
+          message: error.message,
+        },
+      };
+    }
+    return {
+      ok: false,
+      error: {
+        category: "invalid-document",
+        path: "(root)",
+        message: "Invalid document",
+      },
+    };
+  }
+}
+
+export function parseEditorDocumentJson(text: string): ParseEditorDocumentResult {
+  try {
+    const trimmed = text.replace(/^\uFEFF/, "").trim();
+    const root: unknown = JSON.parse(trimmed);
+    const result = decodeEditorDocumentValue(root);
+    if (!result.ok) return { ok: false, error: result.error.message };
+    return result;
   } catch (error) {
     if (error instanceof Error) return { ok: false, error: error.message };
     return { ok: false, error: "Invalid document" };
