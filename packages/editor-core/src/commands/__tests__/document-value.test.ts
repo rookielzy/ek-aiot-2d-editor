@@ -200,6 +200,51 @@ describe("validateEditorDocument", () => {
     expect(objectResult.value.runtimeDatasets?.[0]?.request.query[0]?.id).toBe("entry-1");
   });
 
+  it.each([
+    [
+      "root nodes hole",
+      (input: Record<string, unknown>) => {
+        input.nodes = new Array(1);
+      },
+      "nodes[0]",
+    ],
+    [
+      "root nodes undefined",
+      (input: Record<string, unknown>) => {
+        input.nodes = [undefined];
+      },
+      "nodes[0]",
+    ],
+    [
+      "root nodes accessor",
+      (input: Record<string, unknown>) => {
+        const nodes: unknown[] = [];
+        Object.defineProperty(nodes, "0", {
+          enumerable: true,
+          configurable: true,
+          get: () => buildNode("node-1", "binding-1", "rule-1"),
+        });
+        nodes.length = 1;
+        input.nodes = nodes;
+      },
+      "nodes[0]",
+    ],
+    [
+      "nested dataBindings hole",
+      (input: Record<string, unknown>) => {
+        const node = (input.nodes as Array<Record<string, unknown>>)[0];
+        if (!node) throw new Error("Expected node fixture");
+        const businessData = node.businessData as Record<string, unknown>;
+        businessData.dataBindings = new Array(1);
+      },
+      "nodes[0].businessData.dataBindings[0]",
+    ],
+  ])("拒绝 schema 数组的 %s 并保留 index path", (_label, mutate, path) => {
+    const input = buildDocument();
+    mutate(input);
+    expectFailure(input, path, "invalid-type");
+  });
+
   it("合法 ID 保留原始字符串且不静默 trim", () => {
     const input = buildDocument();
     input.nodes = [buildNode(" node-1 ", " binding-1 ", " rule-1 ")];
@@ -520,6 +565,26 @@ describe("canonical EditorDocument operations", () => {
     }
   });
 
+  it("文档 equality 遵循 JSON number roundtrip 语义", () => {
+    const withNegativeZero = normalizeEditorDocument(buildTypedDocument());
+    const point = withNegativeZero.nodes[0]?.geometryData?.points[0];
+    if (!point) throw new Error("Expected pipe fixture");
+    point.x = -0;
+
+    const roundTripped = JSON.parse(JSON.stringify(withNegativeZero)) as EditorDocument;
+    expect(Object.is(roundTripped.nodes[0]?.geometryData?.points[0]?.x, 0)).toBe(true);
+    expect(areEditorDocumentsEqual(withNegativeZero, roundTripped)).toBe(true);
+
+    const withNaN = cloneEditorDocument(withNegativeZero);
+    const otherNaN = cloneEditorDocument(withNegativeZero);
+    const nanPoint = withNaN.nodes[0]?.geometryData?.points[0];
+    const otherNanPoint = otherNaN.nodes[0]?.geometryData?.points[0];
+    if (!nanPoint || !otherNanPoint) throw new Error("Expected pipe fixture");
+    nanPoint.x = Number.NaN;
+    otherNanPoint.x = Number.NaN;
+    expect(areEditorDocumentsEqual(withNaN, otherNaN)).toBe(false);
+  });
+
   it("normalize 不替换非法身份，validator 拒绝 canonical candidate", () => {
     const invalidId = buildTypedDocument();
     const binding = invalidId.nodes[0]?.businessData.dataBindings[0];
@@ -733,6 +798,99 @@ describe("JSON value isolation", () => {
     expect(result.error.path).toBe(path);
     expect(result.error.message).toContain(path);
     expect(result).not.toHaveProperty("value");
+  });
+
+  it.each([
+    ["NaN", { value: Number.NaN }, "non-finite-number", "$.value"],
+    ["positive Infinity", { value: Number.POSITIVE_INFINITY }, "non-finite-number", "$.value"],
+    ["negative Infinity", { value: Number.NEGATIVE_INFINITY }, "non-finite-number", "$.value"],
+  ])("拒绝 %s JSON number 并返回字段路径", (_label, input, category, path) => {
+    const result = cloneAndFreezeJsonValue(input);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.category).toBe(category);
+    expect(result.error.path).toBe(path);
+  });
+
+  it.each([
+    ["sparse array", (() => new Array(1))(), "undefined-array-item", "$[0]"],
+    [
+      "accessor array",
+      (() => {
+        const value: unknown[] = [];
+        Object.defineProperty(value, "0", { enumerable: true, get: () => "hidden" });
+        value.length = 1;
+        return value;
+      })(),
+      "undefined-array-item",
+      "$[0]",
+    ],
+    ["named array property", Object.assign(["value"], { label: "named" }), "invalid-property", "$"],
+    [
+      "symbol array property",
+      (() => {
+        const value = ["value"];
+        Object.defineProperty(value, Symbol("metadata"), { value: true });
+        return value;
+      })(),
+      "invalid-property",
+      "$",
+    ],
+    [
+      "non-enumerable object property",
+      (() => {
+        const value: Record<string, unknown> = {};
+        Object.defineProperty(value, "hidden", { value: true });
+        return value;
+      })(),
+      "invalid-property",
+      "$.hidden",
+    ],
+    [
+      "accessor object property",
+      (() => {
+        const value: Record<string, unknown> = {};
+        Object.defineProperty(value, "hidden", { enumerable: true, get: () => true });
+        return value;
+      })(),
+      "invalid-property",
+      "$.hidden",
+    ],
+  ])("拒绝 %s 的非 JSON property shape", (_label, input, category, path) => {
+    const result = cloneAndFreezeJsonValue(input);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.category).toBe(category);
+    expect(result.error.path).toBe(path);
+  });
+
+  it("将 throwing Proxy 折叠为稳定的 property-access-error", () => {
+    const input = new Proxy(
+      {},
+      {
+        getPrototypeOf: () => {
+          throw new Error("blocked");
+        },
+      },
+    );
+
+    const result = cloneAndFreezeJsonValue(input);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.category).toBe("property-access-error");
+    expect(result.error.path).toBe("$");
+  });
+
+  it("接受 null-prototype JSON object 并返回隔离冻结副本", () => {
+    const input = Object.create(null) as Record<string, unknown>;
+    input.nested = { value: 1 };
+
+    const result = cloneAndFreezeJsonValue(input);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value).toEqual({ nested: { value: 1 } });
+    expect(result.value).not.toBe(input);
+    expectAllReachableContainersFrozen(result.value);
   });
 
   it("拒绝 cyclic object 并报告回边路径", () => {

@@ -21,6 +21,28 @@ import type {
   JsonValue,
   ReadonlyEditorDocument,
 } from "../index";
+// @ts-expect-error internal executor is not exported from the command public barrel
+import type { InternalDocumentCommandExecutor as LeakedCommandExecutor } from "../index";
+// @ts-expect-error internal outcome is not exported from the command public barrel
+import type { InternalDocumentCommandOutcome as LeakedCommandOutcome } from "../index";
+// @ts-expect-error resolved commands are not exported from the command public barrel
+import type { ResolvedDocumentCommand as LeakedResolvedCommand } from "../index";
+// @ts-expect-error internal executor is not exported from the package root
+import type { InternalDocumentCommandExecutor as RootLeakedCommandExecutor } from "../../index";
+// @ts-expect-error internal outcome is not exported from the package root
+import type { InternalDocumentCommandOutcome as RootLeakedCommandOutcome } from "../../index";
+// @ts-expect-error resolved commands are not exported from the package root
+import type { ResolvedDocumentCommand as RootLeakedResolvedCommand } from "../../index";
+
+type AssertInternalTypesStayPrivate = [
+  LeakedCommandExecutor,
+  LeakedCommandOutcome,
+  LeakedResolvedCommand,
+  RootLeakedCommandExecutor,
+  RootLeakedCommandOutcome,
+  RootLeakedResolvedCommand,
+];
+void (undefined as unknown as AssertInternalTypesStayPrivate);
 
 function buildDraft(): EditorDocument {
   return {
@@ -357,6 +379,24 @@ describe("opaque document command issuer", () => {
     expect(Object.isFrozen(metadata.merge)).toBe(false);
   });
 
+  it("每个 merge 字段只读取一次，避免 accessor/Proxy 的检查使用时差", () => {
+    const reads = { group: 0, targetKey: 0 };
+    const merge = new Proxy(
+      { group: "node-transform", targetKey: "node-1" },
+      {
+        get: (target, property, receiver) => {
+          if (property === "group" || property === "targetKey") reads[property] += 1;
+          return Reflect.get(target, property, receiver);
+        },
+      },
+    );
+
+    const command = issueDocumentCommand({ type: "node.move", merge }, {}, () => ({}));
+
+    expect(command.merge).toEqual({ group: "node-transform", targetKey: "node-1" });
+    expect(reads).toEqual({ group: 1, targetKey: 1 });
+  });
+
   it("防御性复制并深冻结 private intent，且 descriptor 无法访问它", () => {
     const intent = {
       nodeIds: ["node-1"],
@@ -408,6 +448,21 @@ describe("opaque document command issuer", () => {
     ],
   ])("拒绝非法 metadata %#", (metadata, message) => {
     expect(() => issueDocumentCommand(metadata, {}, () => ({}))).toThrow(message);
+  });
+
+  it.each([
+    [null, {}, () => ({}), "Command metadata must be an object"],
+    ["node.move", {}, () => ({}), "Command metadata must be an object"],
+    [{ type: "node.move", merge: 1 }, {}, () => ({}), "Command merge metadata must be an object"],
+    [{ type: "node.move" }, {}, null, "Command executor must be a synchronous function"],
+  ])("运行时拒绝绕过类型系统的 issuer 参数 %#", (metadata, intent, executor, message) => {
+    expect(() =>
+      issueDocumentCommand(
+        metadata as unknown as { type: string },
+        intent,
+        executor as unknown as InternalDocumentCommandExecutor<Record<string, never>>,
+      ),
+    ).toThrow(message);
   });
 });
 

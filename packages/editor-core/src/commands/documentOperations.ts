@@ -787,7 +787,7 @@ export function normalizeEditorDocument(document: EditorDocument): EditorDocumen
 }
 
 function areValueObjectsEqual(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
+  if (a === b) return true;
 
   if (Array.isArray(a) || Array.isArray(b)) {
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;

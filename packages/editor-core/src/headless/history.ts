@@ -66,23 +66,25 @@ export function clearHistory(state: { history: HeadlessHistoryState }): void {
 
 export function undoHistory(state: HeadlessHistoryStateContainer): void {
   if (state.history.past.length === 0) return;
-  const previous = state.history.past.pop();
+  const previous = state.history.past[state.history.past.length - 1];
   if (!previous) return;
 
   const current = exportHeadlessDocument(state);
-  state.history.future.push(current);
   applyHeadlessDocument(state, previous);
+  state.history.past.pop();
+  state.history.future.push(current);
   resetHistoryMergeMeta(state);
 }
 
 export function redoHistory(state: HeadlessHistoryStateContainer): void {
   if (state.history.future.length === 0) return;
-  const next = state.history.future.pop();
+  const next = state.history.future[state.history.future.length - 1];
   if (!next) return;
 
   const current = exportHeadlessDocument(state);
+  applyHeadlessDocument(state, next);
+  state.history.future.pop();
   state.history.past.push(current);
   if (state.history.past.length > HISTORY_MAX) state.history.past.shift();
-  applyHeadlessDocument(state, next);
   resetHistoryMergeMeta(state);
 }

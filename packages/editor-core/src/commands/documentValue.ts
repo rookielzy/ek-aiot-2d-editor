@@ -3,7 +3,7 @@ import {
   type EditorDocumentValidationError,
   type EditorDocumentValidationErrorCategory,
   type EditorDocumentValidationResult,
-} from "../utils/editorDocumentCodec";
+} from "./documentValidation";
 import type { EditorDocument } from "../types/schema";
 import type {
   JsonValue,

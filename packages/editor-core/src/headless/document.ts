@@ -58,6 +58,11 @@ export function applyHeadlessDocument(
   state: HeadlessDocumentWritableState,
   doc: EditorDocument,
 ): void {
+  const inputSchemaVersion: unknown = doc.schemaVersion;
+  if (inputSchemaVersion !== EditorSchemaVersion) {
+    throw new Error(`Unsupported schemaVersion: ${String(inputSchemaVersion)}`);
+  }
+
   const normalized = normalizeEditorDocument(doc);
   const validation = validateEditorDocument(normalized);
   if (!validation.ok) throw new Error(validation.error.message);

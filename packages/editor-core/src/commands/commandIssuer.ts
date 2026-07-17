@@ -70,11 +70,13 @@ function createDescriptor<TIntent extends JsonValue, TOutput extends JsonValue>(
   }
 
   const mergeCandidate = rawMerge as { group?: unknown; targetKey?: unknown };
-  requireNonBlankString(mergeCandidate.group, "Command merge group");
-  requireNonBlankString(mergeCandidate.targetKey, "Command merge targetKey");
+  const group = mergeCandidate.group;
+  const targetKey = mergeCandidate.targetKey;
+  requireNonBlankString(group, "Command merge group");
+  requireNonBlankString(targetKey, "Command merge targetKey");
   const merge = Object.freeze({
-    group: mergeCandidate.group,
-    targetKey: mergeCandidate.targetKey,
+    group,
+    targetKey,
   });
   return Object.freeze({ type, merge }) as unknown as IssuedDocumentCommand<TIntent, TOutput>;
 }

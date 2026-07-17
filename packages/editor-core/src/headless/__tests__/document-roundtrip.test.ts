@@ -217,4 +217,23 @@ describe("headless document roundtrip", () => {
     expect(state.runtimeDatasets).toEqual(before.runtimeDatasets);
     expect(state.selectedNodeIds).toEqual(before.selectedNodeIds);
   });
+
+  it("拒绝 unsupported schemaVersion 且不把版本 normalize 为当前版本", () => {
+    const state = createHeadlessState({ initialDocument: buildComplexDocument() });
+    state.selectedNodeIds = ["text-1"];
+    const before = {
+      canvas: structuredClone(state.canvas),
+      nodes: structuredClone(state.nodes),
+      runtimeDatasets: structuredClone(state.runtimeDatasets),
+      selectedNodeIds: [...state.selectedNodeIds],
+    };
+    const unsupported = buildComplexDocument();
+    Reflect.set(unsupported, "schemaVersion", 2);
+
+    expect(() => applyHeadlessDocument(state, unsupported)).toThrow("Unsupported schemaVersion: 2");
+    expect(state.canvas).toEqual(before.canvas);
+    expect(state.nodes).toEqual(before.nodes);
+    expect(state.runtimeDatasets).toEqual(before.runtimeDatasets);
+    expect(state.selectedNodeIds).toEqual(before.selectedNodeIds);
+  });
 });
