@@ -1,0 +1,254 @@
+import type { MaterialItem, NodeInstance } from "../types/schema";
+import { isTextNodeType, MULTI_LINE_TEXT_TYPE } from "../utils/nodeTypes";
+import { MIN_NODE_SIZE } from "../utils/render";
+import { issueDocumentCommand } from "./commandIssuer";
+import { allocateCommandIdentity, requireNonBlankIdentity } from "./contentCommandSupport";
+import { normalizeDeviceInfo, normalizeVisualStyleForNode } from "./documentOperations";
+import type { DocumentCommand } from "./types";
+
+const DEFAULT_TEXT_MULTI_FALLBACK = "Multiline Text";
+
+type ProjectedMaterial = {
+  readonly type: string;
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+};
+
+type ProjectedDropWorld = {
+  readonly x: number | null;
+  readonly y: number | null;
+};
+
+export type AddNodeFromMaterialCommandInput = {
+  readonly material: MaterialItem;
+  readonly dropWorld: { readonly x: number; readonly y: number };
+  readonly textMultiFallback?: string;
+  readonly fallbackTextMultiFallback?: string;
+};
+
+export type AddNodeFromMaterialCommandOutput = { readonly nodeId: string };
+
+export type SetNodeDeviceInfoCommandInput = {
+  readonly nodeId: string;
+  readonly deviceId: string;
+  readonly deviceName: string;
+};
+
+export type AddNodeFromMaterialIntent = {
+  readonly nodeId: string;
+  readonly material: ProjectedMaterial;
+  readonly dropWorld: ProjectedDropWorld;
+  readonly textMultiFallback: string;
+};
+
+export type SetNodeTextIntent = {
+  readonly nodeId: string;
+  readonly text: string;
+};
+
+export type SetNodeDeviceInfoIntent = {
+  readonly nodeId: string;
+  readonly deviceInfo: NodeInstance["businessData"]["deviceInfo"];
+};
+
+export function projectNodeMaterial(material: MaterialItem): ProjectedMaterial {
+  return {
+    type: material.type,
+    name: material.name,
+    width: Number.isFinite(material.defaultVisual.width)
+      ? Math.max(MIN_NODE_SIZE, material.defaultVisual.width)
+      : MIN_NODE_SIZE,
+    height: Number.isFinite(material.defaultVisual.height)
+      ? Math.max(MIN_NODE_SIZE, material.defaultVisual.height)
+      : MIN_NODE_SIZE,
+  };
+}
+
+export function projectNodeDropWorld(dropWorld: {
+  readonly x: number;
+  readonly y: number;
+}): ProjectedDropWorld {
+  return {
+    x: Number.isFinite(dropWorld.x) ? dropWorld.x : null,
+    y: Number.isFinite(dropWorld.y) ? dropWorld.y : null,
+  };
+}
+
+export function resolveTextMultiFallback(params: {
+  readonly textMultiFallback?: string;
+  readonly fallbackTextMultiFallback?: string;
+}): string {
+  if (typeof params.textMultiFallback === "string") return params.textMultiFallback;
+  if (typeof params.fallbackTextMultiFallback === "string") {
+    return params.fallbackTextMultiFallback;
+  }
+  return DEFAULT_TEXT_MULTI_FALLBACK;
+}
+
+export function buildNodeFromProjectedMaterial(params: {
+  readonly nodeId: string;
+  readonly material: ProjectedMaterial;
+  readonly dropWorld: { readonly x: number; readonly y: number };
+  readonly zIndex: number;
+  readonly textMultiFallback: string;
+}): NodeInstance {
+  const baseVisual: NodeInstance["visual"] = {
+    x: params.dropWorld.x - params.material.width / 2,
+    y: params.dropWorld.y - params.material.height / 2,
+    width: params.material.width,
+    height: params.material.height,
+    rotation: 0,
+    zIndex: params.zIndex,
+    scaleX: 1,
+    scaleY: 1,
+    opacity: 1,
+    visible: true,
+    fill: "",
+    stroke: "",
+    strokeWidth: Number.NaN,
+  };
+  const style = normalizeVisualStyleForNode({ type: params.material.type, visual: baseVisual });
+
+  return {
+    id: params.nodeId,
+    type: params.material.type,
+    name:
+      params.material.type === MULTI_LINE_TEXT_TYPE
+        ? params.textMultiFallback
+        : params.material.name,
+    visual: { ...baseVisual, ...style },
+    businessData: {
+      deviceInfo: { isBound: false },
+      dataBindings: [],
+    },
+  };
+}
+
+export function resolveNodesWithAddedMaterial(
+  nodes: readonly NodeInstance[],
+  intent: AddNodeFromMaterialIntent,
+): NodeInstance[] | undefined {
+  if (intent.dropWorld.x === null || intent.dropWorld.y === null) return undefined;
+  if (nodes.some((node) => node.id === intent.nodeId)) return undefined;
+
+  const maxZIndex = nodes.reduce(
+    (currentMax, node) => Math.max(currentMax, node.visual.zIndex),
+    -1,
+  );
+  const node = buildNodeFromProjectedMaterial({
+    nodeId: intent.nodeId,
+    material: intent.material,
+    dropWorld: { x: intent.dropWorld.x, y: intent.dropWorld.y },
+    zIndex: maxZIndex + 1,
+    textMultiFallback: intent.textMultiFallback,
+  });
+  return [...nodes, node];
+}
+
+export function resolveNodesWithText(
+  nodes: readonly NodeInstance[],
+  intent: SetNodeTextIntent,
+): NodeInstance[] | undefined {
+  const index = nodes.findIndex((node) => node.id === intent.nodeId);
+  if (index < 0) return undefined;
+
+  const node = nodes[index];
+  if (!node || !isTextNodeType(node.type) || node.name === intent.text) return undefined;
+
+  const nextNodes = [...nodes];
+  nextNodes.splice(index, 1, { ...node, name: intent.text });
+  return nextNodes;
+}
+
+function deviceInfoEquals(
+  left: NodeInstance["businessData"]["deviceInfo"],
+  right: NodeInstance["businessData"]["deviceInfo"],
+): boolean {
+  return (
+    left.isBound === right.isBound &&
+    left.deviceId === right.deviceId &&
+    left.deviceName === right.deviceName
+  );
+}
+
+export function projectNodeDeviceInfo(params: {
+  readonly deviceId: string;
+  readonly deviceName: string;
+}): NodeInstance["businessData"]["deviceInfo"] {
+  return normalizeDeviceInfo({
+    isBound: true,
+    deviceId: params.deviceId,
+    deviceName: params.deviceName,
+  });
+}
+
+export function resolveNodesWithDeviceInfo(
+  nodes: readonly NodeInstance[],
+  intent: SetNodeDeviceInfoIntent,
+): NodeInstance[] | undefined {
+  const index = nodes.findIndex((node) => node.id === intent.nodeId);
+  if (index < 0) return undefined;
+
+  const node = nodes[index];
+  if (!node || deviceInfoEquals(node.businessData.deviceInfo, intent.deviceInfo)) return undefined;
+
+  const nextNode: NodeInstance = {
+    ...node,
+    businessData: {
+      ...node.businessData,
+      deviceInfo: { ...intent.deviceInfo },
+    },
+  };
+  const nextNodes = [...nodes];
+  nextNodes.splice(index, 1, nextNode);
+  return nextNodes;
+}
+
+export function createAddNodeFromMaterialCommand(
+  input: AddNodeFromMaterialCommandInput,
+): DocumentCommand<AddNodeFromMaterialCommandOutput> {
+  const material = projectNodeMaterial(input.material);
+  const intent: AddNodeFromMaterialIntent = {
+    nodeId: allocateCommandIdentity("Node ID"),
+    material,
+    dropWorld: projectNodeDropWorld(input.dropWorld),
+    textMultiFallback: resolveTextMultiFallback(input),
+  };
+
+  return issueDocumentCommand({ type: "node.add-from-material" }, intent, (draft, frozenIntent) => {
+    const nextNodes = resolveNodesWithAddedMaterial(draft.nodes, frozenIntent);
+    if (!nextNodes) return {};
+    draft.nodes = nextNodes;
+    return {
+      output: { nodeId: frozenIntent.nodeId },
+      selectionHint: { kind: "replace", nodeIds: [frozenIntent.nodeId] },
+    };
+  });
+}
+
+export function createSetNodeTextCommand(nodeId: string, text: string): DocumentCommand {
+  const intent: SetNodeTextIntent = {
+    nodeId: requireNonBlankIdentity(nodeId, "Node ID"),
+    text,
+  };
+  return issueDocumentCommand({ type: "node.set-text" }, intent, (draft, frozenIntent) => {
+    const nextNodes = resolveNodesWithText(draft.nodes, frozenIntent);
+    if (nextNodes) draft.nodes = nextNodes;
+    return {};
+  });
+}
+
+export function createSetNodeDeviceInfoCommand(
+  input: SetNodeDeviceInfoCommandInput,
+): DocumentCommand {
+  const intent: SetNodeDeviceInfoIntent = {
+    nodeId: requireNonBlankIdentity(input.nodeId, "Node ID"),
+    deviceInfo: projectNodeDeviceInfo(input),
+  };
+  return issueDocumentCommand({ type: "node.set-device-info" }, intent, (draft, frozenIntent) => {
+    const nextNodes = resolveNodesWithDeviceInfo(draft.nodes, frozenIntent);
+    if (nextNodes) draft.nodes = nextNodes;
+    return {};
+  });
+}

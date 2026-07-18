@@ -4,6 +4,7 @@ import { EditorTool } from "../../types/interaction";
 import type { NodeInstance } from "../../types/schema";
 import { patchNodeText } from "../nodesVisual";
 import { setActiveTool } from "../selection";
+import { exportHeadlessDocument } from "../document";
 import { createHeadlessState } from "../state";
 
 function buildTextNode(id: string): NodeInstance {
@@ -74,6 +75,20 @@ describe("headless tool and text actions", () => {
     expect(state.nodes.find((item) => item.id === "t-1")?.name).toBe("新文本");
     expect(state.nodes.find((item) => item.id === "r-1")?.name).toBe("矩形");
     expect(state.history.past).toHaveLength(1);
+  });
+
+  it("patchNodeText accepts empty text and equal/missing targets preserve redo", () => {
+    const state = createHeadlessState({ initialState: { nodes: [buildTextNode("t-1")] } });
+
+    patchNodeText(state, { id: "t-1", text: "" });
+    expect(state.nodes[0]?.name).toBe("");
+    expect(state.history.past).toHaveLength(1);
+
+    state.history.future = [exportHeadlessDocument(state)];
+    patchNodeText(state, { id: "t-1", text: "" });
+    patchNodeText(state, { id: "missing", text: "ignored" });
+    expect(state.history.past).toHaveLength(1);
+    expect(state.history.future).toHaveLength(1);
   });
 
   it("tool request 映射 setActiveTool，重复设置不触发变化", () => {

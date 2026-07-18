@@ -56,3 +56,13 @@ export {
   createSetGridSizeCommand,
   createSetGridStrokeWidthCommand,
 } from "./canvasCommands";
+export {
+  createAddNodeFromMaterialCommand,
+  createSetNodeDeviceInfoCommand,
+  createSetNodeTextCommand,
+} from "./nodeCommands";
+export type {
+  AddNodeFromMaterialCommandInput,
+  AddNodeFromMaterialCommandOutput,
+  SetNodeDeviceInfoCommandInput,
+} from "./nodeCommands";

@@ -1,6 +1,6 @@
 import type { NodeInstance } from "../types/schema";
-import { isTextNodeType } from "../utils/nodeTypes";
 import { MIN_NODE_SIZE } from "../utils/render";
+import { resolveNodesWithText } from "../commands/nodeCommands";
 
 import { captureHistoryCheckpoint } from "./history";
 import type { HeadlessState } from "./state";
@@ -167,15 +167,12 @@ export function patchNodesVisual(
 }
 
 export function patchNodeText(state: HeadlessState, params: { id: string; text: string }): void {
-  const index = state.nodes.findIndex((node) => node.id === params.id);
-  if (index < 0) return;
-
-  const node = state.nodes[index];
-  if (!node || !isTextNodeType(node.type)) return;
-
-  if (params.text === node.name) return;
+  const nextNodes = resolveNodesWithText(state.nodes, {
+    nodeId: params.id,
+    text: params.text,
+  });
+  if (!nextNodes) return;
 
   captureHistoryCheckpoint(state, { mergeKey: null });
-  const nextNode: NodeInstance = { ...node, name: params.text };
-  state.nodes.splice(index, 1, nextNode);
+  state.nodes = nextNodes;
 }

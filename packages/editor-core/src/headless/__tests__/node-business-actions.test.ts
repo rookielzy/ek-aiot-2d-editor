@@ -84,6 +84,21 @@ describe("headless node business + data binding actions", () => {
     expect(state.history.past.length).toBe(1);
   });
 
+  it("missing device target is a no-op that preserves redo", () => {
+    const state = createHeadlessState({ initialState: { nodes: [buildNode("node-1")] } });
+    state.history.future = [exportHeadlessDocument(state)];
+
+    patchNodeDeviceInfo(state, {
+      id: "missing",
+      deviceId: "dev-1",
+      deviceName: "Device",
+    });
+
+    expect(state.nodes[0]?.businessData.deviceInfo).toEqual({ isBound: false });
+    expect(state.history.past).toHaveLength(0);
+    expect(state.history.future).toHaveLength(1);
+  });
+
   it("add/patch/remove data binding: defaults + normalization + no-op semantics", () => {
     const state = createHeadlessState({ initialState: { nodes: [buildNode("node-1")] } });
 

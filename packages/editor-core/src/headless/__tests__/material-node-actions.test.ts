@@ -99,6 +99,32 @@ describe("headless material/node actions", () => {
     expect(state.nodes.find((n) => n.id === "node-1")?.name).toBe("Hello\nWorld");
   });
 
+  it("falls back to minimum dimensions for non-finite material sizes", () => {
+    const state = createHeadlessState();
+    setMaterials(state, [
+      buildMaterial({
+        type: "rect",
+        name: "矩形",
+        defaultVisual: {
+          width: Number.NaN,
+          height: Number.POSITIVE_INFINITY,
+          renderType: "rect",
+        },
+      }),
+    ]);
+    mockRandomUUIDSequence(["node-1"]);
+
+    expect(
+      addNodeFromMaterial(state, { materialType: "rect", dropWorld: { x: 100, y: 200 } }),
+    ).toBe("node-1");
+    expect(state.nodes[0]?.visual).toMatchObject({
+      x: 96,
+      y: 196,
+      width: 8,
+      height: 8,
+    });
+  });
+
   it("edge cases: unknown material/non-finite drop/empty catalog returns null and does not checkpoint history", () => {
     const state = createHeadlessState();
 

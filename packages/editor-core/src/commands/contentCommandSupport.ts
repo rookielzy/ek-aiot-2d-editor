@@ -4,8 +4,8 @@ export function commandInputTypeError(label: string, message: string): TypeError
   return new TypeError(`Invalid ${label}: ${message}`);
 }
 
-export function requireNonBlankIdentity(value: string, label: string): string {
-  if (value.trim().length === 0) {
+export function requireNonBlankIdentity(value: unknown, label: string): string {
+  if (typeof value !== "string" || value.trim().length === 0) {
     throw commandInputTypeError(label, "expected a non-blank identity");
   }
   return value;
