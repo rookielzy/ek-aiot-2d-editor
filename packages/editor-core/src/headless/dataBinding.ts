@@ -1,33 +1,30 @@
-import type { DataBindingItem, NodeInstance } from "../types/schema";
+import type { DataBindingItem } from "../types/schema";
+import {
+  createDefaultDataBindingWithIdentity,
+  projectDataBindingReplacement,
+  resolveNodesWithAddedDataBinding,
+  resolveNodesWithRemovedDataBinding,
+  resolveNodesWithUpdatedDataBinding,
+} from "../commands/bindingCommands";
 
-import { normalizeDataBindingItem } from "./document";
-import { areDataBindingItemsEqual } from "./equality";
 import { captureHistoryCheckpoint } from "./history";
-import { createDefaultDataBindingItem } from "./node";
 import type { HeadlessState } from "./state";
 
 export function addNodeDataBinding(
   state: HeadlessState,
   params: { nodeId: string; propertyName?: string; fallbackPropertyName?: string },
 ): string | null {
-  const index = state.nodes.findIndex((node) => node.id === params.nodeId);
-  if (index < 0) return null;
-
-  const node = state.nodes[index];
-  if (!node) return null;
-
-  const nextBinding = createDefaultDataBindingItem({
-    propertyName: params.propertyName,
-    fallbackPropertyName: params.fallbackPropertyName,
+  if (!state.nodes.some((node) => node.id === params.nodeId)) return null;
+  const bindingId = crypto.randomUUID();
+  const nextBinding = createDefaultDataBindingWithIdentity(bindingId, params);
+  const nextNodes = resolveNodesWithAddedDataBinding(state.nodes, {
+    nodeId: params.nodeId,
+    binding: nextBinding,
   });
-  const nextBindings = [...node.businessData.dataBindings, nextBinding];
+  if (!nextNodes) return null;
 
   captureHistoryCheckpoint(state, { mergeKey: null });
-  const nextNode: NodeInstance = {
-    ...node,
-    businessData: { ...node.businessData, dataBindings: nextBindings },
-  };
-  state.nodes.splice(index, 1, nextNode);
+  state.nodes = nextNodes;
   return nextBinding.id;
 }
 
@@ -35,54 +32,28 @@ export function patchNodeDataBinding(
   state: HeadlessState,
   params: { nodeId: string; binding: DataBindingItem },
 ): void {
-  const nodeIndex = state.nodes.findIndex((node) => node.id === params.nodeId);
-  if (nodeIndex < 0) return;
-
-  const node = state.nodes[nodeIndex];
+  const node = state.nodes.find((item) => item.id === params.nodeId);
   if (!node) return;
+  if (!node.businessData.dataBindings.some((binding) => binding.id === params.binding.id)) return;
 
-  const bindingId = params.binding.id;
-  const bindingIndex = node.businessData.dataBindings.findIndex(
-    (binding) => binding.id === bindingId,
-  );
-  if (bindingIndex < 0) return;
-
-  const prevBinding = node.businessData.dataBindings[bindingIndex];
-  if (!prevBinding) return;
-
-  const nextBinding = normalizeDataBindingItem(params.binding);
-  if (areDataBindingItemsEqual(prevBinding, nextBinding)) return;
-
-  const nextBindings = [...node.businessData.dataBindings];
-  nextBindings.splice(bindingIndex, 1, nextBinding);
+  const binding = projectDataBindingReplacement(params.binding);
+  const nextNodes = resolveNodesWithUpdatedDataBinding(state.nodes, {
+    nodeId: params.nodeId,
+    binding,
+  });
+  if (!nextNodes) return;
 
   captureHistoryCheckpoint(state, { mergeKey: null });
-  const nextNode: NodeInstance = {
-    ...node,
-    businessData: { ...node.businessData, dataBindings: nextBindings },
-  };
-  state.nodes.splice(nodeIndex, 1, nextNode);
+  state.nodes = nextNodes;
 }
 
 export function removeNodeDataBinding(
   state: HeadlessState,
   params: { nodeId: string; bindingId: string },
 ): void {
-  const index = state.nodes.findIndex((node) => node.id === params.nodeId);
-  if (index < 0) return;
-
-  const node = state.nodes[index];
-  if (!node) return;
-
-  const nextBindings = node.businessData.dataBindings.filter(
-    (binding) => binding.id !== params.bindingId,
-  );
-  if (nextBindings.length === node.businessData.dataBindings.length) return;
+  const nextNodes = resolveNodesWithRemovedDataBinding(state.nodes, params);
+  if (!nextNodes) return;
 
   captureHistoryCheckpoint(state, { mergeKey: null });
-  const nextNode: NodeInstance = {
-    ...node,
-    businessData: { ...node.businessData, dataBindings: nextBindings },
-  };
-  state.nodes.splice(index, 1, nextNode);
+  state.nodes = nextNodes;
 }

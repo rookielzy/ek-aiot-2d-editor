@@ -10,6 +10,7 @@ import type {
   RuntimeVisualRule,
 } from "../types/schema";
 import { isTextNodeType } from "../utils/nodeTypes";
+import type { DeepReadonly } from "./types";
 
 const DEFAULT_STROKE_COLOR = "#000000";
 const DEFAULT_STROKE_WIDTH = 0;
@@ -90,7 +91,9 @@ function getDefaultVisualStyleForType(type: string): {
   };
 }
 
-function cloneDataBindingFormat(format: DataBindingItem["format"]): DataBindingItem["format"] {
+function cloneDataBindingFormat(
+  format: DeepReadonly<DataBindingItem["format"]>,
+): DataBindingItem["format"] {
   const next: DataBindingItem["format"] = {
     unit: format.unit,
     precision: format.precision,
@@ -102,7 +105,7 @@ function cloneDataBindingFormat(format: DataBindingItem["format"]): DataBindingI
   return next;
 }
 
-function cloneDataBindingItem(binding: DataBindingItem): DataBindingItem {
+export function cloneDataBindingItem(binding: DeepReadonly<DataBindingItem>): DataBindingItem {
   return {
     id: binding.id,
     propertyId: binding.propertyId,
@@ -233,7 +236,7 @@ export function normalizeRuntimeHttpDatasets(
   return datasets.map((dataset) => normalizeRuntimeHttpDataset(dataset));
 }
 
-function cloneThresholdWhen(when: { min?: number; max?: number }): {
+function cloneThresholdWhen(when: { readonly min?: number; readonly max?: number }): {
   min?: number;
   max?: number;
 } {
@@ -243,7 +246,7 @@ function cloneThresholdWhen(when: { min?: number; max?: number }): {
   return next;
 }
 
-function cloneRuntimeVisualRule(rule: RuntimeVisualRule): RuntimeVisualRule {
+export function cloneRuntimeVisualRule(rule: DeepReadonly<RuntimeVisualRule>): RuntimeVisualRule {
   if (rule.target === "fill") {
     if (rule.mode === "boolean") {
       return {
@@ -815,7 +818,17 @@ export function areEditorDocumentsEqual(a: EditorDocument, b: EditorDocument): b
   return areValueObjectsEqual(a, b);
 }
 
-export function areDataBindingItemsEqual(a: DataBindingItem, b: DataBindingItem): boolean {
+export function areDataBindingItemsEqual(
+  a: DeepReadonly<DataBindingItem>,
+  b: DeepReadonly<DataBindingItem>,
+): boolean {
+  return areValueObjectsEqual(a, b);
+}
+
+export function areRuntimeVisualRulesEqual(
+  a: DeepReadonly<RuntimeVisualRule>,
+  b: DeepReadonly<RuntimeVisualRule>,
+): boolean {
   return areValueObjectsEqual(a, b);
 }
 

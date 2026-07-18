@@ -66,3 +66,15 @@ export type {
   AddNodeFromMaterialCommandOutput,
   SetNodeDeviceInfoCommandInput,
 } from "./nodeCommands";
+export {
+  createAddNodeDataBindingCommand,
+  createRemoveNodeDataBindingCommand,
+  createUpdateNodeDataBindingCommand,
+} from "./bindingCommands";
+export type { AddNodeDataBindingCommandOutput } from "./bindingCommands";
+export {
+  createAddNodeVisualRuleCommand,
+  createRemoveNodeVisualRuleCommand,
+  createUpdateNodeVisualRuleCommand,
+} from "./runtimeStyleCommands";
+export type { AddNodeVisualRuleCommandOutput } from "./runtimeStyleCommands";

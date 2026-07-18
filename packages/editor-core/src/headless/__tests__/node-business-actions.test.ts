@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { NodeInstance } from "../../types/schema";
+import type { DataBindingItem, NodeInstance, RuntimeVisualRule } from "../../types/schema";
 import {
   addNodeVisualRule,
   addNodeDataBinding,
@@ -176,6 +176,45 @@ describe("headless node business + data binding actions", () => {
     expect(state.history.past.length).toBe(0);
   });
 
+  it("binding identity collisions stay no-op and preserve redo", () => {
+    const state = createHeadlessState({
+      initialState: {
+        nodes: [
+          {
+            ...buildNode("node-1"),
+            businessData: {
+              ...buildNode("node-1").businessData,
+              dataBindings: [
+                {
+                  id: "binding-existing",
+                  propertyId: "temp",
+                  propertyName: "Temperature",
+                  relativeVisual: {
+                    x: 0,
+                    y: -20,
+                    fontSize: 13,
+                    fill: "#0f172a",
+                    fontFamily: "Arial",
+                    align: "left",
+                    visible: true,
+                  },
+                  format: { unit: "", precision: 1 },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    state.history.future = [exportHeadlessDocument(state)];
+    mockRandomUUIDSequence(["binding-existing"]);
+
+    expect(addNodeDataBinding(state, { nodeId: "node-1" })).toBeNull();
+    expect(state.nodes[0]?.businessData.dataBindings).toHaveLength(1);
+    expect(state.history.past).toHaveLength(0);
+    expect(state.history.future).toHaveLength(1);
+  });
+
   it("runtime visual rules: add/patch/remove + normalization + duplicate target no-op", () => {
     const state = createHeadlessState({ initialState: { nodes: [buildNode("node-1")] } });
 
@@ -211,5 +250,58 @@ describe("headless node business + data binding actions", () => {
     removeNodeVisualRule(state, { nodeId: "node-1", ruleId: "rule-1" });
     expect(state.nodes[0]!.runtimeStyle).toBeUndefined();
     expect(state.history.past.length).toBe(3);
+  });
+
+  it("visual-rule target collisions and normalized-equal updates preserve redo", () => {
+    const state = createHeadlessState({ initialState: { nodes: [buildNode("node-1")] } });
+    mockRandomUUIDSequence(["rule-fill", "rule-stroke"]);
+    expect(addNodeVisualRule(state, { nodeId: "node-1", target: "fill" })).toBe("rule-fill");
+    expect(addNodeVisualRule(state, { nodeId: "node-1", target: "stroke" })).toBe("rule-stroke");
+    state.history.future = [exportHeadlessDocument(state)];
+    const historyLength = state.history.past.length;
+
+    patchNodeVisualRule(state, {
+      nodeId: "node-1",
+      rule: {
+        id: "rule-fill",
+        propertyId: "",
+        target: "stroke",
+        mode: "enum",
+        cases: [],
+      },
+    });
+    expect(state.nodes[0]?.runtimeStyle?.visualRules?.map((rule) => rule.target)).toEqual([
+      "fill",
+      "stroke",
+    ]);
+    expect(state.history.past).toHaveLength(historyLength);
+    expect(state.history.future).toHaveLength(1);
+
+    patchNodeVisualRule(state, {
+      nodeId: "node-1",
+      rule: {
+        id: "rule-fill",
+        propertyId: "   ",
+        target: "fill",
+        mode: "enum",
+        cases: [],
+      },
+    });
+    expect(state.history.past).toHaveLength(historyLength);
+    expect(state.history.future).toHaveLength(1);
+  });
+
+  it("missing binding and rule targets return before projecting malformed replacements", () => {
+    const state = createHeadlessState({ initialState: { nodes: [buildNode("node-1")] } });
+    const malformedBinding = null as unknown as DataBindingItem;
+    const malformedRule = null as unknown as RuntimeVisualRule;
+
+    expect(() =>
+      patchNodeDataBinding(state, { nodeId: "missing", binding: malformedBinding }),
+    ).not.toThrow();
+    expect(() =>
+      patchNodeVisualRule(state, { nodeId: "missing", rule: malformedRule }),
+    ).not.toThrow();
+    expect(state.history.past).toHaveLength(0);
   });
 });
