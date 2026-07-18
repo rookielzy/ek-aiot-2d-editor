@@ -12,6 +12,7 @@ import {
   validateEditorDocument,
 } from "../documentValue";
 import type { ReadonlyEditorDocument, ReadonlyJsonValue, ReadonlyNodeIdList } from "../types";
+import { expectAllReachableContainersFrozen } from "./testAssertions";
 
 function assertReadonlyValueContracts(
   document: ReadonlyEditorDocument,
@@ -161,15 +162,6 @@ function buildTypedDocument(): EditorDocument {
   const result = validateEditorDocument(buildDocument());
   if (!result.ok) throw new Error(result.error.message);
   return result.value;
-}
-
-function expectAllReachableContainersFrozen(value: unknown, visited = new Set<object>()): void {
-  if (typeof value !== "object" || value === null || visited.has(value)) return;
-  visited.add(value);
-  expect(Object.isFrozen(value)).toBe(true);
-  for (const child of Object.values(value)) {
-    expectAllReachableContainersFrozen(child, visited);
-  }
 }
 
 function attemptFrozenMutation(mutation: () => void): void {

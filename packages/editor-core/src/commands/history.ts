@@ -6,7 +6,7 @@ export const HISTORY_LIMIT = 50;
 export const HISTORY_MERGE_WINDOW_MS = 800;
 
 interface CommandHistoryEntry {
-  before: EditorDocument;
+  readonly before: EditorDocument;
   after: EditorDocument;
   readonly commandType: string;
   readonly merge?: DocumentCommandMergeDescriptor;
@@ -65,17 +65,19 @@ export class CommandHistoryLedger {
       throw new TypeError("History committedAt must be a finite number");
     }
 
-    const isolatedBefore = cloneEditorDocument(input.before);
-    const isolatedAfter = cloneEditorDocument(input.after);
     const anchor = this.#mergeAnchor;
+    const shouldMerge = anchor !== null && hasMatchingMergeIdentity(anchor, input);
 
-    this.#future.length = 0;
-    if (anchor && hasMatchingMergeIdentity(anchor, input)) {
+    if (shouldMerge) {
+      const isolatedAfter = cloneEditorDocument(input.after);
+      this.#future.length = 0;
       anchor.after = isolatedAfter;
       anchor.committedAt = input.committedAt;
       return "merged";
     }
 
+    const isolatedBefore = cloneEditorDocument(input.before);
+    const isolatedAfter = cloneEditorDocument(input.after);
     const merge = copyMergeDescriptor(input.merge);
     const entry: CommandHistoryEntry = {
       before: isolatedBefore,
@@ -85,6 +87,7 @@ export class CommandHistoryLedger {
       ...(merge ? { merge } : {}),
     };
 
+    this.#future.length = 0;
     this.#past.push(entry);
     if (this.#past.length > HISTORY_LIMIT) this.#past.shift();
     this.#mergeAnchor = merge ? entry : null;

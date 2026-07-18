@@ -1,5 +1,5 @@
 import type { EditorDocument } from "../types/schema";
-import { isIssuedDocumentCommand, resolveIssuedDocumentCommand } from "./commandIssuer";
+import { resolveIssuedDocumentCommand } from "./commandIssuer";
 import { CommandHistoryLedger } from "./history";
 import {
   areEditorDocumentsEqual,
@@ -133,6 +133,15 @@ function lifecycleReentrantFailure(): CommandManagerLifecycleResult {
 
 function lifecycleApplied(documentChanged: boolean): CommandManagerLifecycleResult {
   return Object.freeze({ status: "applied" as const, documentChanged });
+}
+
+function createCommandManagerSnapshot(
+  document: ReadonlyEditorDocument,
+  documentRevision: number,
+  canUndo: boolean,
+  canRedo: boolean,
+): CommandManagerSnapshot {
+  return Object.freeze({ document, documentRevision, canUndo, canRedo });
 }
 
 type PreparedResetDocumentResult =
@@ -332,12 +341,12 @@ export class CommandManager {
     this.#onListenerError = options.onListenerError;
     this.#currentDocument = prepareInitialDocument(initialDocument);
     this.#frozenDocumentCache = createReadonlyEditorDocumentSnapshot(this.#currentDocument);
-    this.#snapshotCache = Object.freeze({
-      document: this.#frozenDocumentCache,
-      documentRevision: this.#documentRevision,
-      canUndo: this.#history.canUndo,
-      canRedo: this.#history.canRedo,
-    });
+    this.#snapshotCache = createCommandManagerSnapshot(
+      this.#frozenDocumentCache,
+      this.#documentRevision,
+      this.#history.canUndo,
+      this.#history.canRedo,
+    );
   }
 
   getSnapshot(): CommandManagerSnapshot {
@@ -370,10 +379,6 @@ export class CommandManager {
     if (this.#isMutating) {
       return commandFailure("reentrant", "CommandManager mutation is already in progress");
     }
-    if (!isIssuedDocumentCommand(command)) {
-      return commandFailure("invalid-command", "Command was not issued by editor-core");
-    }
-
     const resolved = resolveIssuedDocumentCommand(command);
     if (!resolved) {
       return commandFailure("invalid-command", "Command was not issued by editor-core");
@@ -444,12 +449,12 @@ export class CommandManager {
       } catch {
         return commandFailure("execution-error", "Could not prepare command snapshot");
       }
-      const nextSnapshot = Object.freeze({
-        document: nextFrozenDocument,
-        documentRevision: nextRevision,
-        canUndo: true,
-        canRedo: false,
-      });
+      const nextSnapshot = createCommandManagerSnapshot(
+        nextFrozenDocument,
+        nextRevision,
+        true,
+        false,
+      );
       const result = changedCommandResult<TOutput>(preparedOutcome.value);
       const event = commandChangeEvent("execute", command.type, nextRevision, nextFrozenDocument);
 
@@ -478,50 +483,19 @@ export class CommandManager {
   }
 
   undo(): CommandManagerNavigationResult {
-    if (this.#isMutating) {
-      return navigationFailure("CommandManager mutation is already in progress");
-    }
-
-    const candidate = this.#history.peekUndo();
-    if (!candidate) return navigationNoOp();
-
-    this.#isMutating = true;
-    try {
-      const nextRevision = this.#documentRevision + 1;
-      const nextFrozenDocument = createReadonlyEditorDocumentSnapshot(candidate.document);
-      const event = commandChangeEvent(
-        "undo",
-        candidate.commandType,
-        nextRevision,
-        nextFrozenDocument,
-      );
-
-      if (!this.#history.commitUndo()) {
-        throw new Error("Command history changed during undo");
-      }
-
-      this.#currentDocument = candidate.document;
-      this.#documentRevision = nextRevision;
-      this.#frozenDocumentCache = nextFrozenDocument;
-      this.#snapshotCache = Object.freeze({
-        document: nextFrozenDocument,
-        documentRevision: nextRevision,
-        canUndo: this.#history.canUndo,
-        canRedo: this.#history.canRedo,
-      });
-      this.#dispatchListeners("undo", event);
-      return navigationChanged();
-    } finally {
-      this.#isMutating = false;
-    }
+    return this.#navigate("undo");
   }
 
   redo(): CommandManagerNavigationResult {
+    return this.#navigate("redo");
+  }
+
+  #navigate(operation: "undo" | "redo"): CommandManagerNavigationResult {
     if (this.#isMutating) {
       return navigationFailure("CommandManager mutation is already in progress");
     }
 
-    const candidate = this.#history.peekRedo();
+    const candidate = operation === "undo" ? this.#history.peekUndo() : this.#history.peekRedo();
     if (!candidate) return navigationNoOp();
 
     this.#isMutating = true;
@@ -529,26 +503,28 @@ export class CommandManager {
       const nextRevision = this.#documentRevision + 1;
       const nextFrozenDocument = createReadonlyEditorDocumentSnapshot(candidate.document);
       const event = commandChangeEvent(
-        "redo",
+        operation,
         candidate.commandType,
         nextRevision,
         nextFrozenDocument,
       );
 
-      if (!this.#history.commitRedo()) {
-        throw new Error("Command history changed during redo");
+      const committed =
+        operation === "undo" ? this.#history.commitUndo() : this.#history.commitRedo();
+      if (!committed) {
+        throw new Error(`Command history changed during ${operation}`);
       }
 
       this.#currentDocument = candidate.document;
       this.#documentRevision = nextRevision;
       this.#frozenDocumentCache = nextFrozenDocument;
-      this.#snapshotCache = Object.freeze({
-        document: nextFrozenDocument,
-        documentRevision: nextRevision,
-        canUndo: this.#history.canUndo,
-        canRedo: this.#history.canRedo,
-      });
-      this.#dispatchListeners("redo", event);
+      this.#snapshotCache = createCommandManagerSnapshot(
+        nextFrozenDocument,
+        nextRevision,
+        this.#history.canUndo,
+        this.#history.canRedo,
+      );
+      this.#dispatchListeners(operation, event);
       return navigationChanged();
     } finally {
       this.#isMutating = false;
@@ -594,12 +570,12 @@ export class CommandManager {
 
       if (!documentChanged) {
         const result = lifecycleApplied(false);
-        const nextSnapshot = Object.freeze({
-          document: this.#frozenDocumentCache,
-          documentRevision: this.#documentRevision,
-          canUndo: false,
-          canRedo: false,
-        });
+        const nextSnapshot = createCommandManagerSnapshot(
+          this.#frozenDocumentCache,
+          this.#documentRevision,
+          false,
+          false,
+        );
 
         this.#history.clear();
         this.#snapshotCache = nextSnapshot;
@@ -615,12 +591,12 @@ export class CommandManager {
         return lifecycleFailure("Could not prepare reset document snapshot");
       }
       const result = lifecycleApplied(true);
-      const nextSnapshot = Object.freeze({
-        document: nextFrozenDocument,
-        documentRevision: nextRevision,
-        canUndo: false,
-        canRedo: false,
-      });
+      const nextSnapshot = createCommandManagerSnapshot(
+        nextFrozenDocument,
+        nextRevision,
+        false,
+        false,
+      );
       const event = lifecycleChangeEvent(lifecycleType, reason, nextRevision, nextFrozenDocument);
 
       this.#history.clear();

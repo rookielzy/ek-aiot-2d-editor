@@ -31,6 +31,7 @@ import type {
   ReadonlyEditorDocument,
 } from "../index";
 import { CommandManager } from "../index";
+import { expectAllReachableContainersFrozen } from "./testAssertions";
 // @ts-expect-error internal executor is not exported from the command public barrel
 import type { InternalDocumentCommandExecutor as LeakedCommandExecutor } from "../index";
 // @ts-expect-error internal outcome is not exported from the command public barrel
@@ -95,15 +96,6 @@ function buildDraft(): EditorDocument {
     },
     nodes: [],
   };
-}
-
-function expectAllReachableContainersFrozen(value: unknown, visited = new Set<object>()): void {
-  if (typeof value !== "object" || value === null || visited.has(value)) return;
-  visited.add(value);
-  expect(Object.isFrozen(value)).toBe(true);
-  for (const child of Object.values(value)) {
-    expectAllReachableContainersFrozen(child, visited);
-  }
 }
 
 function assertDocumentCommandTypes(command: DocumentCommand): void {

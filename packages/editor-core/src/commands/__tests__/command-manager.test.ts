@@ -13,6 +13,7 @@ import type {
 } from "../commandManager";
 import { CommandHistoryLedger, HISTORY_LIMIT, HISTORY_MERGE_WINDOW_MS } from "../history";
 import type { DocumentChangeEvent, DocumentCommand, DocumentCommandFailureReason } from "../types";
+import { expectAllReachableContainersFrozen } from "./testAssertions";
 
 function buildNode(id: string): NodeInstance {
   return {
@@ -99,15 +100,6 @@ function issueGridSizeCommand(
     draft.canvas.grid.size = intent.size;
     return {};
   });
-}
-
-function expectAllReachableContainersFrozen(value: unknown, visited = new Set<object>()): void {
-  if (typeof value !== "object" || value === null || visited.has(value)) return;
-  visited.add(value);
-  expect(Object.isFrozen(value)).toBe(true);
-  for (const child of Object.values(value)) {
-    expectAllReachableContainersFrozen(child, visited);
-  }
 }
 
 function assertManagerTypeContracts(
