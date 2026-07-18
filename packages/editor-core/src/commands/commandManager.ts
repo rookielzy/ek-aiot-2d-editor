@@ -67,6 +67,8 @@ export interface CommandManagerResetOptions {
   readonly reason: string;
 }
 
+const LISTENER_ERROR_FALLBACK_MESSAGE = "Listener threw an unavailable error";
+
 function invalidInitialDocument(path: string, message: string): TypeError {
   return new TypeError(`Invalid initial document at ${path}: ${message}`);
 }
@@ -115,6 +117,95 @@ function navigationNoOp(): CommandManagerNavigationResult {
 
 function navigationChanged(): CommandManagerNavigationResult {
   return Object.freeze({ status: "changed" as const });
+}
+
+function lifecycleFailure(message: string): CommandManagerLifecycleResult {
+  return Object.freeze({ status: "failed" as const, reason: "invalid-document" as const, message });
+}
+
+function lifecycleReentrantFailure(): CommandManagerLifecycleResult {
+  return Object.freeze({
+    status: "failed" as const,
+    reason: "reentrant" as const,
+    message: "CommandManager mutation is already in progress",
+  });
+}
+
+function lifecycleApplied(documentChanged: boolean): CommandManagerLifecycleResult {
+  return Object.freeze({ status: "applied" as const, documentChanged });
+}
+
+type PreparedResetDocumentResult =
+  | { readonly ok: true; readonly document: EditorDocument }
+  | { readonly ok: false; readonly message: string };
+
+function prepareResetDocument(value: unknown): PreparedResetDocumentResult {
+  const decoded = validateEditorDocument(value);
+  if (!decoded.ok) {
+    return {
+      ok: false,
+      message: `Invalid reset document at ${decoded.error.path}: ${decoded.error.message}`,
+    };
+  }
+
+  let normalized: EditorDocument;
+  try {
+    normalized = normalizeEditorDocument(decoded.value);
+  } catch {
+    return { ok: false, message: "Reset document could not be normalized" };
+  }
+
+  const validated = validateEditorDocument(normalized);
+  if (!validated.ok) {
+    return {
+      ok: false,
+      message: `Invalid reset document at ${validated.error.path}: ${validated.error.message}`,
+    };
+  }
+  return { ok: true, document: validated.value };
+}
+
+function listenerErrorMessage(thrownValue: unknown): string {
+  try {
+    if (!(thrownValue instanceof Error)) return LISTENER_ERROR_FALLBACK_MESSAGE;
+    const message = Reflect.get(thrownValue, "message") as unknown;
+    if (typeof message !== "string" || message.length === 0) {
+      return LISTENER_ERROR_FALLBACK_MESSAGE;
+    }
+    return message;
+  } catch {
+    return LISTENER_ERROR_FALLBACK_MESSAGE;
+  }
+}
+
+function commandChangeEvent(
+  operation: "execute" | "undo" | "redo",
+  commandType: string,
+  revision: number,
+  document: ReadonlyEditorDocument,
+): DocumentChangeEvent {
+  return Object.freeze({
+    kind: "command" as const,
+    operation,
+    commandType,
+    revision,
+    document,
+  });
+}
+
+function lifecycleChangeEvent(
+  lifecycleType: DocumentLifecycleType,
+  reason: string,
+  revision: number,
+  document: ReadonlyEditorDocument,
+): DocumentChangeEvent {
+  return Object.freeze({
+    kind: "lifecycle" as const,
+    lifecycleType,
+    reason,
+    revision,
+    document,
+  });
 }
 
 function invalidJsonValueMessage(
@@ -227,6 +318,9 @@ function changedCommandResult<TOutput extends JsonValue>(
 export class CommandManager {
   readonly #history = new CommandHistoryLedger();
   readonly #now: () => number;
+  readonly #onListenerError: CommandManagerListenerErrorObserver | undefined;
+  readonly #snapshotListeners = new Set<CommandManagerSnapshotListener>();
+  readonly #documentChangeListeners = new Set<CommandManagerDocumentChangeListener>();
   #isMutating = false;
   #documentRevision = 0;
   #currentDocument: EditorDocument;
@@ -235,6 +329,7 @@ export class CommandManager {
 
   constructor(initialDocument: EditorDocument, options: CommandManagerOptions = {}) {
     this.#now = options.now ?? Date.now;
+    this.#onListenerError = options.onListenerError;
     this.#currentDocument = prepareInitialDocument(initialDocument);
     this.#frozenDocumentCache = createReadonlyEditorDocumentSnapshot(this.#currentDocument);
     this.#snapshotCache = Object.freeze({
@@ -247,6 +342,26 @@ export class CommandManager {
 
   getSnapshot(): CommandManagerSnapshot {
     return this.#snapshotCache;
+  }
+
+  subscribe(listener: CommandManagerSnapshotListener): () => void {
+    this.#snapshotListeners.add(listener);
+    let isSubscribed = true;
+    return () => {
+      if (!isSubscribed) return;
+      isSubscribed = false;
+      this.#snapshotListeners.delete(listener);
+    };
+  }
+
+  subscribeDocumentChanges(listener: CommandManagerDocumentChangeListener): () => void {
+    this.#documentChangeListeners.add(listener);
+    let isSubscribed = true;
+    return () => {
+      if (!isSubscribed) return;
+      isSubscribed = false;
+      this.#documentChangeListeners.delete(listener);
+    };
   }
 
   execute<TOutput extends JsonValue>(
@@ -336,6 +451,7 @@ export class CommandManager {
         canRedo: false,
       });
       const result = changedCommandResult<TOutput>(preparedOutcome.value);
+      const event = commandChangeEvent("execute", command.type, nextRevision, nextFrozenDocument);
 
       try {
         this.#history.appendOrMerge({
@@ -354,6 +470,7 @@ export class CommandManager {
       this.#documentRevision = nextRevision;
       this.#frozenDocumentCache = nextFrozenDocument;
       this.#snapshotCache = nextSnapshot;
+      this.#dispatchListeners("execute", event);
       return result;
     } finally {
       this.#isMutating = false;
@@ -372,6 +489,12 @@ export class CommandManager {
     try {
       const nextRevision = this.#documentRevision + 1;
       const nextFrozenDocument = createReadonlyEditorDocumentSnapshot(candidate.document);
+      const event = commandChangeEvent(
+        "undo",
+        candidate.commandType,
+        nextRevision,
+        nextFrozenDocument,
+      );
 
       if (!this.#history.commitUndo()) {
         throw new Error("Command history changed during undo");
@@ -386,6 +509,7 @@ export class CommandManager {
         canUndo: this.#history.canUndo,
         canRedo: this.#history.canRedo,
       });
+      this.#dispatchListeners("undo", event);
       return navigationChanged();
     } finally {
       this.#isMutating = false;
@@ -404,6 +528,12 @@ export class CommandManager {
     try {
       const nextRevision = this.#documentRevision + 1;
       const nextFrozenDocument = createReadonlyEditorDocumentSnapshot(candidate.document);
+      const event = commandChangeEvent(
+        "redo",
+        candidate.commandType,
+        nextRevision,
+        nextFrozenDocument,
+      );
 
       if (!this.#history.commitRedo()) {
         throw new Error("Command history changed during redo");
@@ -418,6 +548,7 @@ export class CommandManager {
         canUndo: this.#history.canUndo,
         canRedo: this.#history.canRedo,
       });
+      this.#dispatchListeners("redo", event);
       return navigationChanged();
     } finally {
       this.#isMutating = false;
@@ -426,5 +557,124 @@ export class CommandManager {
 
   breakMerge(): void {
     this.#history.breakMerge();
+  }
+
+  resetDocument(
+    document: EditorDocument,
+    options: CommandManagerResetOptions,
+  ): CommandManagerLifecycleResult {
+    if (this.#isMutating) return lifecycleReentrantFailure();
+
+    this.#isMutating = true;
+    try {
+      let lifecycleType: unknown;
+      let reason: unknown;
+      try {
+        lifecycleType = Reflect.get(options, "lifecycleType");
+        reason = Reflect.get(options, "reason");
+      } catch {
+        return lifecycleFailure("Could not inspect reset lifecycle metadata");
+      }
+      if (
+        (lifecycleType !== "replace" && lifecycleType !== "reset") ||
+        typeof reason !== "string"
+      ) {
+        return lifecycleFailure("Invalid reset lifecycle metadata");
+      }
+
+      const prepared = prepareResetDocument(document);
+      if (!prepared.ok) return lifecycleFailure(prepared.message);
+
+      let documentChanged: boolean;
+      try {
+        documentChanged = !areEditorDocumentsEqual(this.#currentDocument, prepared.document);
+      } catch {
+        return lifecycleFailure("Could not compare reset document");
+      }
+
+      if (!documentChanged) {
+        const result = lifecycleApplied(false);
+        const nextSnapshot = Object.freeze({
+          document: this.#frozenDocumentCache,
+          documentRevision: this.#documentRevision,
+          canUndo: false,
+          canRedo: false,
+        });
+
+        this.#history.clear();
+        this.#snapshotCache = nextSnapshot;
+        this.#dispatchListeners("reset", null);
+        return result;
+      }
+
+      const nextRevision = this.#documentRevision + 1;
+      let nextFrozenDocument: ReadonlyEditorDocument;
+      try {
+        nextFrozenDocument = createReadonlyEditorDocumentSnapshot(prepared.document);
+      } catch {
+        return lifecycleFailure("Could not prepare reset document snapshot");
+      }
+      const result = lifecycleApplied(true);
+      const nextSnapshot = Object.freeze({
+        document: nextFrozenDocument,
+        documentRevision: nextRevision,
+        canUndo: false,
+        canRedo: false,
+      });
+      const event = lifecycleChangeEvent(lifecycleType, reason, nextRevision, nextFrozenDocument);
+
+      this.#history.clear();
+      this.#currentDocument = prepared.document;
+      this.#documentRevision = nextRevision;
+      this.#frozenDocumentCache = nextFrozenDocument;
+      this.#snapshotCache = nextSnapshot;
+      this.#dispatchListeners("reset", event);
+      return result;
+    } finally {
+      this.#isMutating = false;
+    }
+  }
+
+  #dispatchListeners(
+    operation: CommandManagerListenerError["operation"],
+    event: DocumentChangeEvent | null,
+  ): void {
+    const documentListeners = [...this.#documentChangeListeners];
+    const snapshotListeners = [...this.#snapshotListeners];
+
+    if (event) {
+      for (const listener of documentListeners) {
+        try {
+          listener(event);
+        } catch (error) {
+          this.#reportListenerError("document-change", operation, error);
+        }
+      }
+    }
+    for (const listener of snapshotListeners) {
+      try {
+        listener();
+      } catch (error) {
+        this.#reportListenerError("snapshot-invalidation", operation, error);
+      }
+    }
+  }
+
+  #reportListenerError(
+    channel: CommandManagerListenerError["channel"],
+    operation: CommandManagerListenerError["operation"],
+    thrownValue: unknown,
+  ): void {
+    if (!this.#onListenerError) return;
+    const diagnostic = Object.freeze({
+      channel,
+      operation,
+      message: listenerErrorMessage(thrownValue),
+    });
+    try {
+      this.#onListenerError(diagnostic);
+    } catch {
+      // Listener diagnostics cannot change the committed operation result.
+    }
   }
 }
