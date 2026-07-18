@@ -1,37 +1,22 @@
-import { RuntimeHttpDatasetMethod, type RuntimeHttpDataset } from "../types/schema";
-
-import { cloneRuntimeHttpDataset, normalizeRuntimeHttpDataset } from "./document";
-import { areRuntimeHttpDatasetsEqual } from "./equality";
+import type { RuntimeHttpDataset } from "../types/schema";
+import {
+  createDefaultRuntimeHttpDatasetWithIdentity,
+  projectRuntimeDatasetDuplicateIntent,
+  projectRuntimeDatasetReplacement,
+  resolveRuntimeDatasetsWithAddedDataset,
+  resolveRuntimeDatasetsWithDuplicatedDataset,
+  resolveRuntimeDatasetsWithEnabledDataset,
+  resolveRuntimeDatasetsWithRemovedDataset,
+  resolveRuntimeDatasetsWithReorderedDataset,
+  resolveRuntimeDatasetsWithUpdatedDataset,
+} from "../commands/runtimeDatasetCommands";
 import { captureHistoryCheckpoint } from "./history";
 import type { HeadlessState } from "./state";
 
 export function createDefaultRuntimeHttpDataset(
   params: { name?: string; fallbackName?: string } = {},
 ): RuntimeHttpDataset {
-  const name =
-    typeof params.name === "string" && params.name.trim().length > 0
-      ? params.name.trim()
-      : typeof params.fallbackName === "string" && params.fallbackName.trim().length > 0
-        ? params.fallbackName.trim()
-        : "HTTP Dataset";
-
-  return {
-    id: crypto.randomUUID(),
-    name,
-    enabled: true,
-    request: {
-      method: RuntimeHttpDatasetMethod.POST,
-      url: "",
-      query: [],
-      headers: [],
-      bodyJson: "{}",
-      includeRequiredKeys: true,
-      requiredKeysParamName: "keys",
-      intervalMs: 5000,
-      timeoutMs: 3000,
-    },
-    mapping: { mode: "v1" },
-  };
+  return createDefaultRuntimeHttpDatasetWithIdentity(crypto.randomUUID(), params);
 }
 
 export function addRuntimeHttpDataset(
@@ -39,8 +24,10 @@ export function addRuntimeHttpDataset(
   params: { name?: string; fallbackName?: string } = {},
 ): string {
   const dataset = createDefaultRuntimeHttpDataset(params);
+  const next = resolveRuntimeDatasetsWithAddedDataset(state.runtimeDatasets, { dataset });
+  if (!next) return dataset.id;
   captureHistoryCheckpoint(state, { mergeKey: null });
-  state.runtimeDatasets.push(dataset);
+  state.runtimeDatasets = next;
   return dataset.id;
 }
 
@@ -48,17 +35,13 @@ export function patchRuntimeHttpDataset(
   state: HeadlessState,
   params: { dataset: RuntimeHttpDataset },
 ): void {
-  const index = state.runtimeDatasets.findIndex((dataset) => dataset.id === params.dataset.id);
-  if (index < 0) return;
-
-  const previous = state.runtimeDatasets[index];
-  if (!previous) return;
-
-  const next = normalizeRuntimeHttpDataset(params.dataset);
-  if (areRuntimeHttpDatasetsEqual(previous, next)) return;
+  if (!state.runtimeDatasets.some((dataset) => dataset.id === params.dataset.id)) return;
+  const dataset = projectRuntimeDatasetReplacement(params.dataset);
+  const next = resolveRuntimeDatasetsWithUpdatedDataset(state.runtimeDatasets, { dataset });
+  if (!next) return;
 
   captureHistoryCheckpoint(state, { mergeKey: null });
-  state.runtimeDatasets.splice(index, 1, next);
+  state.runtimeDatasets = next;
 }
 
 export function duplicateRuntimeHttpDataset(
@@ -68,22 +51,24 @@ export function duplicateRuntimeHttpDataset(
   const dataset = state.runtimeDatasets.find((item) => item.id === params.datasetId);
   if (!dataset) return null;
 
-  const copy = cloneRuntimeHttpDataset(dataset);
-  copy.id = crypto.randomUUID();
-  copy.name = `${copy.name}${params.nameSuffix ?? " Copy"}`;
+  const intent = projectRuntimeDatasetDuplicateIntent({
+    sourceDataset: dataset,
+    ...(params.nameSuffix === undefined ? {} : { nameSuffix: params.nameSuffix }),
+  });
+  const next = resolveRuntimeDatasetsWithDuplicatedDataset(state.runtimeDatasets, intent);
+  if (!next) return null;
 
   captureHistoryCheckpoint(state, { mergeKey: null });
-  const index = state.runtimeDatasets.findIndex((item) => item.id === params.datasetId);
-  state.runtimeDatasets.splice(index + 1, 0, copy);
-  return copy.id;
+  state.runtimeDatasets = next;
+  return intent.copy.id;
 }
 
 export function removeRuntimeHttpDataset(
   state: HeadlessState,
   params: { datasetId: string },
 ): void {
-  const next = state.runtimeDatasets.filter((dataset) => dataset.id !== params.datasetId);
-  if (next.length === state.runtimeDatasets.length) return;
+  const next = resolveRuntimeDatasetsWithRemovedDataset(state.runtimeDatasets, params);
+  if (!next) return;
 
   captureHistoryCheckpoint(state, { mergeKey: null });
   state.runtimeDatasets = next;
@@ -93,33 +78,22 @@ export function setRuntimeHttpDatasetEnabled(
   state: HeadlessState,
   params: { datasetId: string; enabled: boolean },
 ): void {
-  const index = state.runtimeDatasets.findIndex((dataset) => dataset.id === params.datasetId);
-  if (index < 0) return;
-  const dataset = state.runtimeDatasets[index];
-  if (!dataset || dataset.enabled === params.enabled) return;
+  const next = resolveRuntimeDatasetsWithEnabledDataset(state.runtimeDatasets, params);
+  if (!next) return;
 
   captureHistoryCheckpoint(state, { mergeKey: null });
-  state.runtimeDatasets.splice(index, 1, { ...dataset, enabled: params.enabled });
+  state.runtimeDatasets = next;
 }
 
 export function reorderRuntimeHttpDataset(
   state: HeadlessState,
   params: { datasetId: string; toIndex: number },
 ): void {
-  const fromIndex = state.runtimeDatasets.findIndex((dataset) => dataset.id === params.datasetId);
-  if (fromIndex < 0) return;
-  const toIndex = Math.max(
-    0,
-    Math.min(Math.trunc(params.toIndex), state.runtimeDatasets.length - 1),
-  );
-  if (fromIndex === toIndex) return;
-
-  const dataset = state.runtimeDatasets[fromIndex];
-  if (!dataset) return;
-
-  const next = [...state.runtimeDatasets];
-  next.splice(fromIndex, 1);
-  next.splice(toIndex, 0, dataset);
+  const next = resolveRuntimeDatasetsWithReorderedDataset(state.runtimeDatasets, {
+    datasetId: params.datasetId,
+    toIndex: Number.isFinite(params.toIndex) ? Math.trunc(params.toIndex) : null,
+  });
+  if (!next) return;
 
   captureHistoryCheckpoint(state, { mergeKey: null });
   state.runtimeDatasets = next;

@@ -124,7 +124,13 @@ describe("headless runtime dataset actions", () => {
       },
     });
 
-    mockRandomUUIDSequence(["dataset-copy"]);
+    state.runtimeDatasets[0]!.request.query = [
+      { id: "query-source", key: "site", value: "demo", enabled: true },
+    ];
+    state.runtimeDatasets[0]!.request.headers = [
+      { id: "header-source", key: "Authorization", value: "token", enabled: true },
+    ];
+    mockRandomUUIDSequence(["dataset-copy", "query-copy", "header-copy"]);
     const duplicateId = duplicateRuntimeHttpDataset(state, {
       datasetId: "dataset-1",
       nameSuffix: " 副本",
@@ -136,6 +142,12 @@ describe("headless runtime dataset actions", () => {
       "dataset-2",
     ]);
     expect(state.runtimeDatasets[1]!.name).toBe("Runtime A 副本");
+    expect(state.runtimeDatasets[1]!.request.query).toEqual([
+      { id: "query-copy", key: "site", value: "demo", enabled: true },
+    ]);
+    expect(state.runtimeDatasets[1]!.request.headers).toEqual([
+      { id: "header-copy", key: "Authorization", value: "token", enabled: true },
+    ]);
     expect(state.history.past).toHaveLength(1);
 
     reorderRuntimeHttpDataset(state, { datasetId: "dataset-copy", toIndex: 99 });
@@ -173,6 +185,17 @@ describe("headless runtime dataset actions", () => {
     });
 
     expect(duplicateRuntimeHttpDataset(state, { datasetId: "missing" })).toBeNull();
+    expect(() =>
+      patchRuntimeHttpDataset(state, {
+        dataset: buildRuntimeDataset({
+          id: "missing",
+          request: {
+            ...buildRuntimeDataset().request,
+            query: [{ id: " ", key: "site", value: "demo", enabled: true }],
+          },
+        }),
+      }),
+    ).not.toThrow();
     reorderRuntimeHttpDataset(state, { datasetId: "missing", toIndex: 0 });
     setRuntimeHttpDatasetEnabled(state, { datasetId: "dataset-1", enabled: true });
     removeRuntimeHttpDataset(state, { datasetId: "missing" });

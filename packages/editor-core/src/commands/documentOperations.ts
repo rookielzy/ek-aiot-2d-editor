@@ -136,7 +136,9 @@ function cloneDeviceInfo(
   return next;
 }
 
-function cloneRuntimeHttpDatasetEntry(entry: RuntimeHttpDatasetEntry): RuntimeHttpDatasetEntry {
+function cloneRuntimeHttpDatasetEntry(
+  entry: DeepReadonly<RuntimeHttpDatasetEntry>,
+): RuntimeHttpDatasetEntry {
   return {
     id: entry.id,
     key: entry.key,
@@ -146,7 +148,7 @@ function cloneRuntimeHttpDatasetEntry(entry: RuntimeHttpDatasetEntry): RuntimeHt
 }
 
 function cloneRuntimeHttpDatasetMapping(
-  mapping: RuntimeHttpDatasetMapping,
+  mapping: DeepReadonly<RuntimeHttpDatasetMapping>,
 ): RuntimeHttpDatasetMapping {
   if (mapping.mode === "object") {
     return {
@@ -167,7 +169,9 @@ function cloneRuntimeHttpDatasetMapping(
   return { mode: "v1" };
 }
 
-export function cloneRuntimeHttpDataset(dataset: RuntimeHttpDataset): RuntimeHttpDataset {
+export function cloneRuntimeHttpDataset(
+  dataset: DeepReadonly<RuntimeHttpDataset>,
+): RuntimeHttpDataset {
   const request: RuntimeHttpDataset["request"] = {
     method: dataset.request.method,
     url: dataset.request.url,
@@ -832,6 +836,9 @@ export function areRuntimeVisualRulesEqual(
   return areValueObjectsEqual(a, b);
 }
 
-export function areRuntimeHttpDatasetsEqual(a: RuntimeHttpDataset, b: RuntimeHttpDataset): boolean {
+export function areRuntimeHttpDatasetsEqual(
+  a: DeepReadonly<RuntimeHttpDataset>,
+  b: DeepReadonly<RuntimeHttpDataset>,
+): boolean {
   return areValueObjectsEqual(a, b);
 }

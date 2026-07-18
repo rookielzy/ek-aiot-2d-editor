@@ -78,3 +78,15 @@ export {
   createUpdateNodeVisualRuleCommand,
 } from "./runtimeStyleCommands";
 export type { AddNodeVisualRuleCommandOutput } from "./runtimeStyleCommands";
+export {
+  createAddRuntimeHttpDatasetCommand,
+  createDuplicateRuntimeHttpDatasetCommand,
+  createRemoveRuntimeHttpDatasetCommand,
+  createReorderRuntimeHttpDatasetCommand,
+  createSetRuntimeHttpDatasetEnabledCommand,
+  createUpdateRuntimeHttpDatasetCommand,
+} from "./runtimeDatasetCommands";
+export type {
+  AddRuntimeHttpDatasetCommandOutput,
+  DuplicateRuntimeHttpDatasetCommandOutput,
+} from "./runtimeDatasetCommands";
