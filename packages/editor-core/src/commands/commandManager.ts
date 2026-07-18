@@ -105,6 +105,18 @@ function commandNoOp<TOutput extends JsonValue>(): DocumentCommandExecutionResul
   return Object.freeze({ status: "no-op" as const });
 }
 
+function navigationFailure(message: string): CommandManagerNavigationResult {
+  return Object.freeze({ status: "failed" as const, reason: "reentrant" as const, message });
+}
+
+function navigationNoOp(): CommandManagerNavigationResult {
+  return Object.freeze({ status: "no-op" as const });
+}
+
+function navigationChanged(): CommandManagerNavigationResult {
+  return Object.freeze({ status: "changed" as const });
+}
+
 function invalidJsonValueMessage(
   label: "output" | "selection hint",
   error: { readonly category: string; readonly path: string },
@@ -346,5 +358,73 @@ export class CommandManager {
     } finally {
       this.#isMutating = false;
     }
+  }
+
+  undo(): CommandManagerNavigationResult {
+    if (this.#isMutating) {
+      return navigationFailure("CommandManager mutation is already in progress");
+    }
+
+    const candidate = this.#history.peekUndo();
+    if (!candidate) return navigationNoOp();
+
+    this.#isMutating = true;
+    try {
+      const nextRevision = this.#documentRevision + 1;
+      const nextFrozenDocument = createReadonlyEditorDocumentSnapshot(candidate.document);
+
+      if (!this.#history.commitUndo()) {
+        throw new Error("Command history changed during undo");
+      }
+
+      this.#currentDocument = candidate.document;
+      this.#documentRevision = nextRevision;
+      this.#frozenDocumentCache = nextFrozenDocument;
+      this.#snapshotCache = Object.freeze({
+        document: nextFrozenDocument,
+        documentRevision: nextRevision,
+        canUndo: this.#history.canUndo,
+        canRedo: this.#history.canRedo,
+      });
+      return navigationChanged();
+    } finally {
+      this.#isMutating = false;
+    }
+  }
+
+  redo(): CommandManagerNavigationResult {
+    if (this.#isMutating) {
+      return navigationFailure("CommandManager mutation is already in progress");
+    }
+
+    const candidate = this.#history.peekRedo();
+    if (!candidate) return navigationNoOp();
+
+    this.#isMutating = true;
+    try {
+      const nextRevision = this.#documentRevision + 1;
+      const nextFrozenDocument = createReadonlyEditorDocumentSnapshot(candidate.document);
+
+      if (!this.#history.commitRedo()) {
+        throw new Error("Command history changed during redo");
+      }
+
+      this.#currentDocument = candidate.document;
+      this.#documentRevision = nextRevision;
+      this.#frozenDocumentCache = nextFrozenDocument;
+      this.#snapshotCache = Object.freeze({
+        document: nextFrozenDocument,
+        documentRevision: nextRevision,
+        canUndo: this.#history.canUndo,
+        canRedo: this.#history.canRedo,
+      });
+      return navigationChanged();
+    } finally {
+      this.#isMutating = false;
+    }
+  }
+
+  breakMerge(): void {
+    this.#history.breakMerge();
   }
 }
