@@ -92,6 +92,8 @@ interface PreparedCommandOutcome {
   readonly selectionHint?: DocumentCommandSelectionHint;
 }
 
+type CommandManagerMutationPhase = "idle" | "preparing" | "dispatching";
+
 type CommandOutcomePreparationResult =
   | { readonly ok: true; readonly value: PreparedCommandOutcome }
   | { readonly ok: false; readonly message: string };
@@ -330,7 +332,8 @@ export class CommandManager {
   readonly #onListenerError: CommandManagerListenerErrorObserver | undefined;
   readonly #snapshotListeners = new Set<CommandManagerSnapshotListener>();
   readonly #documentChangeListeners = new Set<CommandManagerDocumentChangeListener>();
-  #isMutating = false;
+  #mutationPhase: CommandManagerMutationPhase = "idle";
+  #pendingMergeBreak = false;
   #documentRevision = 0;
   #currentDocument: EditorDocument;
   #frozenDocumentCache: ReadonlyEditorDocument;
@@ -376,7 +379,7 @@ export class CommandManager {
   execute<TOutput extends JsonValue>(
     command: DocumentCommand<TOutput>,
   ): DocumentCommandExecutionResult<TOutput> {
-    if (this.#isMutating) {
+    if (this.#mutationPhase !== "idle") {
       return commandFailure("reentrant", "CommandManager mutation is already in progress");
     }
     const resolved = resolveIssuedDocumentCommand(command);
@@ -384,7 +387,7 @@ export class CommandManager {
       return commandFailure("invalid-command", "Command was not issued by editor-core");
     }
 
-    this.#isMutating = true;
+    this.#mutationPhase = "preparing";
     try {
       let draft: EditorDocument;
       try {
@@ -465,6 +468,7 @@ export class CommandManager {
           commandType: command.type,
           merge: command.merge,
           committedAt,
+          forceNewChain: this.#pendingMergeBreak,
         });
       } catch {
         return commandFailure("execution-error", "Could not record command history");
@@ -475,10 +479,12 @@ export class CommandManager {
       this.#documentRevision = nextRevision;
       this.#frozenDocumentCache = nextFrozenDocument;
       this.#snapshotCache = nextSnapshot;
+      this.#mutationPhase = "dispatching";
       this.#dispatchListeners("execute", event);
       return result;
     } finally {
-      this.#isMutating = false;
+      this.#pendingMergeBreak = false;
+      this.#mutationPhase = "idle";
     }
   }
 
@@ -491,15 +497,15 @@ export class CommandManager {
   }
 
   #navigate(operation: "undo" | "redo"): CommandManagerNavigationResult {
-    if (this.#isMutating) {
+    if (this.#mutationPhase !== "idle") {
       return navigationFailure("CommandManager mutation is already in progress");
     }
 
-    const candidate = operation === "undo" ? this.#history.peekUndo() : this.#history.peekRedo();
-    if (!candidate) return navigationNoOp();
-
-    this.#isMutating = true;
+    this.#mutationPhase = "preparing";
     try {
+      const candidate = operation === "undo" ? this.#history.peekUndo() : this.#history.peekRedo();
+      if (!candidate) return navigationNoOp();
+
       const nextRevision = this.#documentRevision + 1;
       const nextFrozenDocument = createReadonlyEditorDocumentSnapshot(candidate.document);
       const event = commandChangeEvent(
@@ -524,14 +530,20 @@ export class CommandManager {
         this.#history.canUndo,
         this.#history.canRedo,
       );
+      this.#mutationPhase = "dispatching";
       this.#dispatchListeners(operation, event);
       return navigationChanged();
     } finally {
-      this.#isMutating = false;
+      this.#pendingMergeBreak = false;
+      this.#mutationPhase = "idle";
     }
   }
 
   breakMerge(): void {
+    if (this.#mutationPhase === "preparing") {
+      this.#pendingMergeBreak = true;
+      return;
+    }
     this.#history.breakMerge();
   }
 
@@ -539,9 +551,9 @@ export class CommandManager {
     document: EditorDocument,
     options: CommandManagerResetOptions,
   ): CommandManagerLifecycleResult {
-    if (this.#isMutating) return lifecycleReentrantFailure();
+    if (this.#mutationPhase !== "idle") return lifecycleReentrantFailure();
 
-    this.#isMutating = true;
+    this.#mutationPhase = "preparing";
     try {
       let lifecycleType: unknown;
       let reason: unknown;
@@ -579,6 +591,7 @@ export class CommandManager {
 
         this.#history.clear();
         this.#snapshotCache = nextSnapshot;
+        this.#mutationPhase = "dispatching";
         this.#dispatchListeners("reset", null);
         return result;
       }
@@ -604,10 +617,12 @@ export class CommandManager {
       this.#documentRevision = nextRevision;
       this.#frozenDocumentCache = nextFrozenDocument;
       this.#snapshotCache = nextSnapshot;
+      this.#mutationPhase = "dispatching";
       this.#dispatchListeners("reset", event);
       return result;
     } finally {
-      this.#isMutating = false;
+      this.#pendingMergeBreak = false;
+      this.#mutationPhase = "idle";
     }
   }
 

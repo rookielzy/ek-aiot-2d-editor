@@ -19,6 +19,7 @@ interface CommandHistoryAppendInput {
   readonly commandType: string;
   readonly merge?: DocumentCommandMergeDescriptor;
   readonly committedAt: number;
+  readonly forceNewChain?: boolean;
 }
 
 interface CommandHistoryNavigationCandidate {
@@ -66,7 +67,8 @@ export class CommandHistoryLedger {
     }
 
     const anchor = this.#mergeAnchor;
-    const shouldMerge = anchor !== null && hasMatchingMergeIdentity(anchor, input);
+    const shouldMerge =
+      input.forceNewChain !== true && anchor !== null && hasMatchingMergeIdentity(anchor, input);
 
     if (shouldMerge) {
       const isolatedAfter = cloneEditorDocument(input.after);
