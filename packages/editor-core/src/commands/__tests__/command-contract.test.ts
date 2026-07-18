@@ -60,6 +60,12 @@ import type { ResolvedDocumentCommand as RootLeakedResolvedCommand } from "../..
 import type { CommandHistoryLedger as RootLeakedHistoryLedger } from "../../index";
 // @ts-expect-error internal history entries are not exported from the package root
 import type { CommandHistoryEntry as RootLeakedHistoryEntry } from "../../index";
+// @ts-expect-error canvas command factories stay commands-layer-only until parent U5
+import type { createSetGridSizeCommand as RootLeakedCanvasFactory } from "../../index";
+// @ts-expect-error content command support is package-private
+import type { CommandIdentityFactory as LeakedIdentityFactory } from "../index";
+// @ts-expect-error canvas command intents and primitives are package-private
+import type { CanvasCommandIntent as LeakedCanvasCommandIntent } from "../index";
 
 type AssertInternalTypesStayPrivate = [
   LeakedCommandExecutor,
@@ -76,6 +82,9 @@ type AssertInternalTypesStayPrivate = [
   RootLeakedResolvedCommand,
   RootLeakedHistoryLedger,
   RootLeakedHistoryEntry,
+  RootLeakedCanvasFactory,
+  LeakedIdentityFactory,
+  LeakedCanvasCommandIntent,
 ];
 void (undefined as unknown as AssertInternalTypesStayPrivate);
 
@@ -568,6 +577,14 @@ describe("command public barrel", () => {
         "createReadonlyEditorDocumentSnapshot",
         "normalizeEditorDocument",
         "validateEditorDocument",
+        "createSetCanvasSizeModeCommand",
+        "createSetCanvasFixedSizeCommand",
+        "createSetCanvasBackgroundColorCommand",
+        "createSetGridEnabledCommand",
+        "createSetGridSizeCommand",
+        "createSetGridColorCommand",
+        "createSetGridOpacityCommand",
+        "createSetGridStrokeWidthCommand",
       ]),
     );
     for (const name of [
@@ -583,6 +600,11 @@ describe("command public barrel", () => {
       "intent",
       "draft",
       "dispatchListeners",
+      "allocateCommandIdentity",
+      "requireNonBlankIdentity",
+      "resolveNextCanvasConfig",
+      "createSetSnappingEnabledCommand",
+      "createSetSnappingThresholdPxCommand",
     ]) {
       expect(commandApi).not.toHaveProperty(name);
       expect(packageRoot).not.toHaveProperty(name);

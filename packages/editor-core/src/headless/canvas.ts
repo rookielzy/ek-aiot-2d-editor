@@ -1,77 +1,53 @@
 import type { SnappingConfig } from "../types/interaction";
 import type { CanvasSizeMode } from "../types/schema";
+import { projectCanvasCommandIntent, resolveNextCanvasConfig } from "../commands/canvasCommands";
+import type { CanvasCommandInput } from "../commands/canvasCommands";
 
 import { captureHistoryCheckpoint } from "./history";
 import type { HeadlessState } from "./state";
-
-function clampFloat(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
 
 function clampInt(value: number, min: number, max: number): number {
   const intValue = Math.trunc(value);
   return Math.max(min, Math.min(max, intValue));
 }
 
-export function setCanvasSizeMode(state: HeadlessState, mode: CanvasSizeMode): void {
-  if (mode === state.canvas.sizeMode) return;
+function applyLegacyCanvasInput(state: HeadlessState, input: CanvasCommandInput): void {
+  const nextCanvas = resolveNextCanvasConfig(state.canvas, projectCanvasCommandIntent(input));
+  if (!nextCanvas) return;
   captureHistoryCheckpoint(state, { mergeKey: "canvas" });
-  state.canvas = { ...state.canvas, sizeMode: mode };
+  state.canvas = nextCanvas;
+}
+
+export function setCanvasSizeMode(state: HeadlessState, mode: CanvasSizeMode): void {
+  applyLegacyCanvasInput(state, { kind: "set-size-mode", mode });
 }
 
 export function setCanvasFixedSize(state: HeadlessState, width: number, height: number): void {
-  if (!Number.isFinite(width) || !Number.isFinite(height)) return;
-  const nextWidth = clampInt(width, 1, 16384);
-  const nextHeight = clampInt(height, 1, 16384);
-  if (nextWidth === state.canvas.fixedSize.width && nextHeight === state.canvas.fixedSize.height)
-    return;
-  captureHistoryCheckpoint(state, { mergeKey: "canvas" });
-  state.canvas = { ...state.canvas, fixedSize: { width: nextWidth, height: nextHeight } };
+  applyLegacyCanvasInput(state, { kind: "set-fixed-size", width, height });
 }
 
 export function setCanvasBackgroundColor(state: HeadlessState, color: string): void {
-  if (color === state.canvas.backgroundColor) return;
-  captureHistoryCheckpoint(state, { mergeKey: "canvas" });
-  state.canvas = { ...state.canvas, backgroundColor: color };
+  applyLegacyCanvasInput(state, { kind: "set-background", color });
 }
 
 export function setGridEnabled(state: HeadlessState, enabled: boolean): void {
-  if (enabled === state.canvas.grid.enabled) return;
-  captureHistoryCheckpoint(state, { mergeKey: "canvas" });
-  state.canvas = { ...state.canvas, grid: { ...state.canvas.grid, enabled } };
+  applyLegacyCanvasInput(state, { kind: "set-grid-enabled", enabled });
 }
 
 export function setGridSize(state: HeadlessState, size: number): void {
-  if (!Number.isFinite(size)) return;
-  const nextSize = clampInt(size, 4, 512);
-  if (nextSize === state.canvas.grid.size) return;
-  captureHistoryCheckpoint(state, { mergeKey: "canvas" });
-  state.canvas = { ...state.canvas, grid: { ...state.canvas.grid, size: nextSize } };
+  applyLegacyCanvasInput(state, { kind: "set-grid-size", size });
 }
 
 export function setGridColor(state: HeadlessState, color: string): void {
-  if (color === state.canvas.grid.color) return;
-  captureHistoryCheckpoint(state, { mergeKey: "canvas" });
-  state.canvas = { ...state.canvas, grid: { ...state.canvas.grid, color } };
+  applyLegacyCanvasInput(state, { kind: "set-grid-color", color });
 }
 
 export function setGridOpacity(state: HeadlessState, opacity: number): void {
-  if (!Number.isFinite(opacity)) return;
-  const nextOpacity = clampFloat(opacity, 0, 1);
-  if (nextOpacity === state.canvas.grid.opacity) return;
-  captureHistoryCheckpoint(state, { mergeKey: "canvas" });
-  state.canvas = { ...state.canvas, grid: { ...state.canvas.grid, opacity: nextOpacity } };
+  applyLegacyCanvasInput(state, { kind: "set-grid-opacity", opacity });
 }
 
 export function setGridStrokeWidth(state: HeadlessState, strokeWidth: number): void {
-  if (!Number.isFinite(strokeWidth)) return;
-  const nextStrokeWidth = clampInt(strokeWidth, 1, 8);
-  if (nextStrokeWidth === state.canvas.grid.strokeWidth) return;
-  captureHistoryCheckpoint(state, { mergeKey: "canvas" });
-  state.canvas = {
-    ...state.canvas,
-    grid: { ...state.canvas.grid, strokeWidth: nextStrokeWidth },
-  };
+  applyLegacyCanvasInput(state, { kind: "set-grid-stroke-width", strokeWidth });
 }
 
 export function setSnappingEnabled(state: { snapping: SnappingConfig }, enabled: boolean): void {

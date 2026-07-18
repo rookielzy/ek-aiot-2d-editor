@@ -46,3 +46,13 @@ export type {
   ReadonlyNodeIdList,
   TypedJsonValueIsolationResult,
 } from "./types";
+export {
+  createSetCanvasBackgroundColorCommand,
+  createSetCanvasFixedSizeCommand,
+  createSetCanvasSizeModeCommand,
+  createSetGridColorCommand,
+  createSetGridEnabledCommand,
+  createSetGridOpacityCommand,
+  createSetGridSizeCommand,
+  createSetGridStrokeWidthCommand,
+} from "./canvasCommands";
