@@ -11,6 +11,18 @@ export type {
   EditorDocumentValidationErrorCategory,
   EditorDocumentValidationResult,
 } from "./documentValue";
+export { CommandManager } from "./commandManager";
+export type {
+  CommandManagerDocumentChangeListener,
+  CommandManagerLifecycleResult,
+  CommandManagerListenerError,
+  CommandManagerListenerErrorObserver,
+  CommandManagerNavigationResult,
+  CommandManagerOptions,
+  CommandManagerResetOptions,
+  CommandManagerSnapshot,
+  CommandManagerSnapshotListener,
+} from "./commandManager";
 export { DocumentCommandFailureReason } from "./types";
 export type {
   AnyReadonlyJsonValue,

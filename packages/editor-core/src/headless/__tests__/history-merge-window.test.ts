@@ -35,7 +35,7 @@ function buildNode(params: { id: string }): NodeInstance {
   };
 }
 
-describe("headless history merge window", () => {
+describe("legacy headless history merge-window baseline (remove in parent U5)", () => {
   it("同 mergeKey 且 merge window 内的高频 patch 会合并历史", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-04-23T12:00:00.000Z"));

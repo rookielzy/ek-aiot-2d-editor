@@ -14,6 +14,15 @@ import type {
 } from "../commandIssuer";
 import * as commandApi from "../index";
 import type {
+  CommandManagerDocumentChangeListener,
+  CommandManagerLifecycleResult,
+  CommandManagerListenerError,
+  CommandManagerListenerErrorObserver,
+  CommandManagerNavigationResult,
+  CommandManagerOptions,
+  CommandManagerResetOptions,
+  CommandManagerSnapshot,
+  CommandManagerSnapshotListener,
   DocumentChangeEvent,
   DocumentCommand,
   DocumentCommandExecutionResult,
@@ -21,6 +30,7 @@ import type {
   JsonValue,
   ReadonlyEditorDocument,
 } from "../index";
+import { CommandManager } from "../index";
 // @ts-expect-error internal executor is not exported from the command public barrel
 import type { InternalDocumentCommandExecutor as LeakedCommandExecutor } from "../index";
 // @ts-expect-error internal outcome is not exported from the command public barrel
@@ -31,6 +41,14 @@ import type { ResolvedDocumentCommand as LeakedResolvedCommand } from "../index"
 import type { CommandHistoryLedger as LeakedHistoryLedger } from "../index";
 // @ts-expect-error internal history entries are not exported from the command public barrel
 import type { CommandHistoryEntry as LeakedHistoryEntry } from "../index";
+// @ts-expect-error issuer metadata is not exported from the command public barrel
+import type { DocumentCommandMetadata as LeakedCommandMetadata } from "../index";
+// @ts-expect-error mutable document aliases are not exported from the command public barrel
+import type { MutableEditorDocument as LeakedMutableDocument } from "../index";
+// @ts-expect-error private dispatch contracts are not exported from the command public barrel
+import type { CommandManagerDispatch as LeakedManagerDispatch } from "../index";
+// @ts-expect-error CommandManager remains commands-layer-only until the parent-plan cutover
+import type { CommandManager as RootLeakedCommandManager } from "../../index";
 // @ts-expect-error internal executor is not exported from the package root
 import type { InternalDocumentCommandExecutor as RootLeakedCommandExecutor } from "../../index";
 // @ts-expect-error internal outcome is not exported from the package root
@@ -48,6 +66,10 @@ type AssertInternalTypesStayPrivate = [
   LeakedResolvedCommand,
   LeakedHistoryLedger,
   LeakedHistoryEntry,
+  LeakedCommandMetadata,
+  LeakedMutableDocument,
+  LeakedManagerDispatch,
+  RootLeakedCommandManager,
   RootLeakedCommandExecutor,
   RootLeakedCommandOutcome,
   RootLeakedResolvedCommand,
@@ -164,6 +186,71 @@ function assertResultContracts(result: DocumentCommandExecutionResult<{ nodeId: 
 }
 
 void assertResultContracts;
+
+function assertNavigationResultContract(result: CommandManagerNavigationResult): string {
+  switch (result.status) {
+    case "changed":
+      return "changed";
+    case "no-op":
+      return "no-op";
+    case "failed":
+      return `${result.reason}:${result.message}`;
+    default: {
+      const exhaustive: never = result;
+      return exhaustive;
+    }
+  }
+}
+
+function assertLifecycleResultContract(result: CommandManagerLifecycleResult): string {
+  switch (result.status) {
+    case "applied":
+      return result.documentChanged ? "changed" : "equal";
+    case "failed":
+      return `${result.reason}:${result.message}`;
+    default: {
+      const exhaustive: never = result;
+      return exhaustive;
+    }
+  }
+}
+
+function assertCommandManagerBarrelConsumer(
+  document: EditorDocument,
+  command: DocumentCommand<{ nodeId: string }>,
+): void {
+  const diagnostics: CommandManagerListenerError[] = [];
+  const errorObserver: CommandManagerListenerErrorObserver = (diagnostic) => {
+    diagnostics.push(diagnostic);
+  };
+  const options: CommandManagerOptions = { now: () => 100, onListenerError: errorObserver };
+  const resetOptions: CommandManagerResetOptions = {
+    lifecycleType: "replace",
+    reason: "type-contract",
+  };
+  const manager = new CommandManager(document, options);
+  const snapshot: CommandManagerSnapshot = manager.getSnapshot();
+  const snapshotListener: CommandManagerSnapshotListener = () => manager.getSnapshot();
+  const documentListener: CommandManagerDocumentChangeListener = (event) =>
+    assertEventContracts(event);
+
+  // @ts-expect-error Manager snapshots are readonly
+  snapshot.documentRevision = 1;
+  // @ts-expect-error Manager documents remain deeply readonly through the commands barrel
+  snapshot.document.nodes.push();
+
+  assertResultContracts(manager.execute(command));
+  assertNavigationResultContract(manager.undo());
+  assertNavigationResultContract(manager.redo());
+  assertLifecycleResultContract(manager.resetDocument(document, resetOptions));
+  manager.subscribe(snapshotListener)();
+  manager.subscribeDocumentChanges(documentListener)();
+  void diagnostics;
+}
+
+void assertNavigationResultContract;
+void assertLifecycleResultContract;
+void assertCommandManagerBarrelConsumer;
 
 const invalidNoOpResult: DocumentCommandExecutionResult = {
   status: "no-op",
@@ -479,9 +566,10 @@ describe("opaque document command issuer", () => {
 });
 
 describe("command public barrel", () => {
-  it("仅导出 public-safe runtime values，不泄漏 issuer 或 mutable executor", () => {
+  it("导出可直接消费的 CommandManager，并继续隐藏内部 runtime values", () => {
     expect(Object.keys(commandApi)).toEqual(
       expect.arrayContaining([
+        "CommandManager",
         "DocumentCommandFailureReason",
         "areEditorDocumentsEqual",
         "cloneAndFreezeJsonValue",
@@ -502,10 +590,33 @@ describe("command public barrel", () => {
       "executor",
       "intent",
       "draft",
+      "dispatchListeners",
     ]) {
       expect(commandApi).not.toHaveProperty(name);
       expect(packageRoot).not.toHaveProperty(name);
     }
+    expect(commandApi.CommandManager).toBe(CommandManager);
+    expect(packageRoot).not.toHaveProperty("CommandManager");
+
+    const manager = new CommandManager(buildDraft(), { now: () => 100 });
+    const command = issueDocumentCommand(
+      { type: "canvas.grid.resize" },
+      { size: 32 },
+      (draft, intent) => {
+        draft.canvas.grid.size = intent.size;
+        return { output: { nodeId: "canvas" } };
+      },
+    );
+
+    expect(manager.execute(command)).toEqual({
+      status: "changed",
+      output: { nodeId: "canvas" },
+    });
+    expect(manager.getSnapshot()).toMatchObject({
+      documentRevision: 1,
+      canUndo: true,
+      canRedo: false,
+    });
   });
 });
 

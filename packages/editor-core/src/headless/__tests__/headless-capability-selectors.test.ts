@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import type { NodeInstance } from "../../types/schema";
+import { CommandManager } from "../../commands/commandManager";
+import { issueDocumentCommand } from "../../commands/commandIssuer";
+import type { EditorDocument, NodeInstance } from "../../types/schema";
+import { applyHeadlessDocument, exportHeadlessDocument } from "../document";
+import { clearHistory, redoHistory, undoHistory } from "../history";
+import { patchNodesVisual } from "../nodesVisual";
 import {
   selectCanPaste,
   selectCanRedo,
@@ -34,6 +39,21 @@ function buildNode(id: string): NodeInstance {
       dataBindings: [],
     },
   };
+}
+
+function expectHistoryCapabilityParity(
+  manager: CommandManager,
+  state: ReturnType<typeof createHeadlessState>,
+  expected: { readonly canUndo: boolean; readonly canRedo: boolean },
+): void {
+  expect({
+    canUndo: manager.getSnapshot().canUndo,
+    canRedo: manager.getSnapshot().canRedo,
+  }).toEqual(expected);
+  expect({
+    canUndo: selectCanUndo(state),
+    canRedo: selectCanRedo(state),
+  }).toEqual(expected);
 }
 
 describe("headless capability selectors", () => {
@@ -105,5 +125,57 @@ describe("headless capability selectors", () => {
       hasMultiSelection: false,
       selectedCount: 0,
     });
+  });
+
+  it("CommandManager 与 legacy history 在迁移基线序列中保持 undo/redo capability 一致", () => {
+    const legacyState = createHeadlessState({
+      initialState: { nodes: [buildNode("node-1")] },
+    });
+    const initialDocument = exportHeadlessDocument(legacyState);
+    const manager = new CommandManager(initialDocument);
+    const moveCommand = (x: number) =>
+      issueDocumentCommand({ type: "test.node.move" }, { x }, (draft, intent) => {
+        const node = draft.nodes[0];
+        if (node) node.visual.x = intent.x;
+        return {};
+      });
+
+    expectHistoryCapabilityParity(manager, legacyState, { canUndo: false, canRedo: false });
+
+    expect(manager.execute(moveCommand(24))).toMatchObject({ status: "changed" });
+    patchNodesVisual(legacyState, [{ id: "node-1", patch: { x: 24 } }]);
+    expectHistoryCapabilityParity(manager, legacyState, { canUndo: true, canRedo: false });
+
+    expect(manager.undo()).toEqual({ status: "changed" });
+    undoHistory(legacyState);
+    expectHistoryCapabilityParity(manager, legacyState, { canUndo: false, canRedo: true });
+
+    expect(manager.redo()).toEqual({ status: "changed" });
+    redoHistory(legacyState);
+    expectHistoryCapabilityParity(manager, legacyState, { canUndo: true, canRedo: false });
+
+    expect(
+      manager.resetDocument(exportHeadlessDocument(legacyState), {
+        lifecycleType: "reset",
+        reason: "equal-capability-baseline",
+      }),
+    ).toEqual({ status: "applied", documentChanged: false });
+    clearHistory(legacyState);
+    expectHistoryCapabilityParity(manager, legacyState, { canUndo: false, canRedo: false });
+
+    expect(manager.execute(moveCommand(48))).toMatchObject({ status: "changed" });
+    patchNodesVisual(legacyState, [{ id: "node-1", patch: { x: 48 } }]);
+    expectHistoryCapabilityParity(manager, legacyState, { canUndo: true, canRedo: false });
+
+    const changedResetDocument: EditorDocument = structuredClone(initialDocument);
+    expect(
+      manager.resetDocument(changedResetDocument, {
+        lifecycleType: "replace",
+        reason: "changed-capability-baseline",
+      }),
+    ).toEqual({ status: "applied", documentChanged: true });
+    applyHeadlessDocument(legacyState, changedResetDocument);
+    clearHistory(legacyState);
+    expectHistoryCapabilityParity(manager, legacyState, { canUndo: false, canRedo: false });
   });
 });

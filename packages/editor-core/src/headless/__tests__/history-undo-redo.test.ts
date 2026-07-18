@@ -102,7 +102,7 @@ function snapshotReplayState(state: ReturnType<typeof createHeadlessState>) {
   });
 }
 
-describe("headless history undo/redo", () => {
+describe("legacy headless history undo/redo baseline (remove in parent U5)", () => {
   it("undo/redo 可以回放文档状态", () => {
     const state = createHeadlessState({
       initialState: {
