@@ -39,6 +39,12 @@ import {
   buildContentReplacementDocument,
   buildContentRule,
 } from "./content-command.fixtures";
+import {
+  buildSpatialClipboardNodes,
+  buildSpatialDocument,
+  buildSpatialMaterials,
+  SPATIAL_COMMAND_FACTORY_NAMES,
+} from "./spatial-command.fixtures";
 import { expectAllReachableContainersFrozen } from "./testAssertions";
 // @ts-expect-error internal executor is not exported from the command public barrel
 import type { InternalDocumentCommandExecutor as LeakedCommandExecutor } from "../index";
@@ -96,6 +102,40 @@ import type { DocumentReplacementTarget as LeakedDocumentReplacementTarget } fro
 import type { assignDocumentReplacement as LeakedDocumentReplacementPrimitive } from "../index";
 // @ts-expect-error legacy checkpoints are not available from the commands layer
 import type { captureHistoryCheckpoint as LeakedLegacyCheckpoint } from "../index";
+// @ts-expect-error canonical spatial targets are package-private
+import type { canonicalizeCommandTargetIds as LeakedTargetCanonicalizer } from "../index";
+// @ts-expect-error spatial merge-key encoding is package-private
+import type { encodeCanonicalTargetKey as LeakedTargetKeyEncoder } from "../index";
+// @ts-expect-error visual patch projectors are package-private
+import type { projectVisualPatches as LeakedVisualProjector } from "../index";
+// @ts-expect-error geometry resolvers are package-private
+import type { resolveNodesWithAlignment as LeakedGeometryResolver } from "../index";
+// @ts-expect-error material decisions are package-private
+import type { projectKeepRatioDecisions as LeakedMaterialProjector } from "../index";
+// @ts-expect-error layer projectors are package-private
+import type { projectLayerPatches as LeakedLayerProjector } from "../index";
+// @ts-expect-error layer resolvers are package-private
+import type { resolveNodesWithLayerReorder as LeakedLayerResolver } from "../index";
+// @ts-expect-error projected pipe geometry is an internal intent shape
+import type { ProjectedPipeGeometry as LeakedPipeGeometry } from "../index";
+// @ts-expect-error pipe field operations are an internal intent shape
+import type { PipeStyleOperation as LeakedPipeStyleOperation } from "../index";
+// @ts-expect-error pipe projectors are package-private
+import type { normalizePipeWorldPoints as LeakedPipeProjector } from "../index";
+// @ts-expect-error pipe resolvers are package-private
+import type { resolveNodesWithAddedPipe as LeakedPipeResolver } from "../index";
+// @ts-expect-error paste identity allocation is package-private
+import type { allocateUniquePasteIdentity as LeakedPasteAllocator } from "../index";
+// @ts-expect-error paste intent shapes are package-private
+import type { PasteNodesIntent as LeakedPasteIntent } from "../index";
+// @ts-expect-error delete intent shapes are package-private
+import type { DeleteNodesIntent as LeakedDeleteIntent } from "../index";
+// @ts-expect-error paste projectors are package-private
+import type { projectPasteNodesIntent as LeakedPasteProjector } from "../index";
+// @ts-expect-error paste resolvers are package-private
+import type { resolveNodesWithPastedNodes as LeakedPasteResolver } from "../index";
+// @ts-expect-error spatial factories stay commands-layer-only until parent U5
+import type { createMoveNodesCommand as RootLeakedSpatialFactory } from "../../index";
 
 type AssertInternalTypesStayPrivate = [
   LeakedCommandExecutor,
@@ -126,6 +166,23 @@ type AssertInternalTypesStayPrivate = [
   LeakedDocumentReplacementTarget,
   LeakedDocumentReplacementPrimitive,
   LeakedLegacyCheckpoint,
+  LeakedTargetCanonicalizer,
+  LeakedTargetKeyEncoder,
+  LeakedVisualProjector,
+  LeakedGeometryResolver,
+  LeakedMaterialProjector,
+  LeakedLayerProjector,
+  LeakedLayerResolver,
+  LeakedPipeGeometry,
+  LeakedPipeStyleOperation,
+  LeakedPipeProjector,
+  LeakedPipeResolver,
+  LeakedPasteAllocator,
+  LeakedPasteIntent,
+  LeakedDeleteIntent,
+  LeakedPasteProjector,
+  LeakedPasteResolver,
+  RootLeakedSpatialFactory,
 ];
 void (undefined as unknown as AssertInternalTypesStayPrivate);
 
@@ -358,6 +415,71 @@ function assertContentFactoryBarrelConsumer(manager: CommandManager): void {
 }
 
 void assertContentFactoryBarrelConsumer;
+
+function assertSpatialFactoryBarrelConsumer(manager: CommandManager): void {
+  const document = buildSpatialDocument();
+  const materials = buildSpatialMaterials();
+  const commands: DocumentCommand[] = [
+    commandApi.createMoveNodesCommand([{ id: "rect-a", patch: { x: 32, y: 48 } }]),
+    commandApi.createTransformNodesCommand([
+      { id: "rect-a", patch: { width: 72, height: 44, rotation: 15 } },
+    ]),
+    commandApi.createPatchNodesAppearanceCommand([
+      { id: "rect-a", patch: { opacity: 0.8, fill: "#334155" } },
+    ]),
+    commandApi.createSetNodesVisibleCommand(["rect-a", "circle-b"], false),
+    commandApi.createNudgeNodesCommand(["rect-a"], { dx: 1, dy: -1 }),
+    commandApi.createAlignNodesCommand({
+      targetIds: ["rect-a", "circle-b"],
+      kind: "left",
+    }),
+    commandApi.createDistributeNodesCommand({
+      targetIds: ["rect-a", "circle-b", "image-c"],
+      kind: "hspace",
+    }),
+    commandApi.createMatchNodeSizesCommand({
+      targetIds: ["rect-a", "image-c"],
+      kind: "both",
+      nodes: document.nodes,
+      materials,
+    }),
+    commandApi.createPatchNodeLayersCommand([{ id: "rect-a", zIndex: 4 }]),
+    commandApi.createReorderNodeLayersCommand({ targetIds: ["rect-a"], kind: "front" }),
+    commandApi.createStepNodeLayersCommand({ targetIds: ["rect-a"], kind: "backward" }),
+    commandApi.createUpdatePipeGeometryCommand({
+      id: "pipe-seed",
+      pointsWorld: [
+        { x: 10, y: 10 },
+        { x: 100, y: 40 },
+      ],
+    }),
+    commandApi.createUpdatePipeStyleCommand({ id: "pipe-seed", patch: { dashed: true } }),
+    commandApi.createDeleteNodesCommand({ targetIds: ["missing"] }),
+  ];
+  for (const command of commands) assertCatalogResultContract(manager.execute(command));
+
+  const addPipeResult = manager.execute(
+    commandApi.createAddPipeCommand({
+      points: [
+        { x: 0, y: 0 },
+        { x: 40, y: 0 },
+      ],
+    }),
+  );
+  if (addPipeResult.status === "changed" && addPipeResult.output) {
+    const pipeId: string = addPipeResult.output.pipeId;
+    void pipeId;
+  }
+  const pasteResult = manager.execute(
+    commandApi.createPasteNodesCommand({ nodes: buildSpatialClipboardNodes(), pasteCount: 0 }),
+  );
+  if (pasteResult.status === "changed" && pasteResult.output) {
+    const nodeIds: readonly string[] = pasteResult.output.nodeIds;
+    void nodeIds;
+  }
+}
+
+void assertSpatialFactoryBarrelConsumer;
 
 const invalidNoOpResult: DocumentCommandExecutionResult = {
   status: "no-op",
@@ -684,9 +806,14 @@ describe("command public barrel", () => {
         "normalizeEditorDocument",
         "validateEditorDocument",
         ...CONTENT_COMMAND_FACTORY_NAMES,
+        ...SPATIAL_COMMAND_FACTORY_NAMES,
       ]),
     );
     for (const name of CONTENT_COMMAND_FACTORY_NAMES) {
+      expect(commandApi[name]).toBeTypeOf("function");
+      expect(packageRoot).not.toHaveProperty(name);
+    }
+    for (const name of SPATIAL_COMMAND_FACTORY_NAMES) {
       expect(commandApi[name]).toBeTypeOf("function");
       expect(packageRoot).not.toHaveProperty(name);
     }
@@ -728,6 +855,22 @@ describe("command public barrel", () => {
       "captureHistoryCheckpoint",
       "createSetSnappingEnabledCommand",
       "createSetSnappingThresholdPxCommand",
+      "canonicalizeCommandTargetIds",
+      "encodeCanonicalTargetKey",
+      "projectVisualPatches",
+      "resolveNodesWithVisualPatches",
+      "projectKeepRatioDecisions",
+      "resolveNodesWithAlignment",
+      "projectLayerPatches",
+      "resolveNodesWithLayerReorder",
+      "normalizePipeWorldPoints",
+      "projectPipeStyleOperations",
+      "resolveNodesWithAddedPipe",
+      "allocateUniquePasteIdentity",
+      "projectPasteNodesIntent",
+      "resolveNodesWithPastedNodes",
+      "PasteNodesIntent",
+      "DeleteNodesIntent",
     ]) {
       expect(commandApi).not.toHaveProperty(name);
       if (name !== "captureHistoryCheckpoint") expect(packageRoot).not.toHaveProperty(name);

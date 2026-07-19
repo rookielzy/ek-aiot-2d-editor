@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { SPATIAL_COMMAND_FACTORY_NAMES } from "../../commands/__tests__/spatial-command.fixtures";
 import * as core from "../../index";
+import * as headless from "../index";
 
 describe("headless panel public api", () => {
   it("core 顶层导出 panel actions（materials/node primitives）", () => {
@@ -38,5 +40,25 @@ describe("headless panel public api", () => {
     expect(core.sendSelectedBackward).toBeTypeOf("function");
 
     expect(core.patchPipeGeometryStyle).toBeTypeOf("function");
+    for (const name of [
+      "alignSelectedNodes",
+      "distributeSelectedNodes",
+      "matchSelectedSizes",
+      "bringSelectedToFront",
+      "sendSelectedToBack",
+      "bringSelectedForward",
+      "sendSelectedBackward",
+      "patchPipeGeometryStyle",
+    ] as const) {
+      expect(headless[name]).toBeTypeOf("function");
+    }
+
+    // Transitional contract: U4 factories remain commands-layer-only until parent U5.
+    expect(core).not.toHaveProperty("CommandManager");
+    expect(headless).not.toHaveProperty("CommandManager");
+    for (const name of SPATIAL_COMMAND_FACTORY_NAMES) {
+      expect(core).not.toHaveProperty(name);
+      expect(headless).not.toHaveProperty(name);
+    }
   });
 });

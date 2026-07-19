@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CONTENT_COMMAND_FACTORY_NAMES } from "../commands/__tests__/content-command.fixtures";
+import { SPATIAL_COMMAND_FACTORY_NAMES } from "../commands/__tests__/spatial-command.fixtures";
 import * as core from "../index";
 
 describe("public api exports", () => {
@@ -43,6 +44,7 @@ describe("public api exports", () => {
       "createMaterialDndPayload",
       "CommandManager",
       ...CONTENT_COMMAND_FACTORY_NAMES,
+      ...SPATIAL_COMMAND_FACTORY_NAMES,
     ];
 
     const api = core as Record<string, unknown>;
