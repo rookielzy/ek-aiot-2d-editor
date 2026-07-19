@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { MaterialItem, NodeInstance } from "../../types/schema";
 import { MaterialCategory } from "../../types/schema";
 import {
+  applyLayerPatches,
+  applyLayerStepMove,
   alignSelectedNodes,
   bringSelectedToFront,
   createHeadlessState,
@@ -178,5 +180,37 @@ describe("headless geometry + layer actions", () => {
     bringSelectedToFront(state);
     expect(state.history.past.length).toBe(1);
     expect(state.history.future.length).toBe(1);
+  });
+
+  it("layer wrappers preserve non-finite fallback, finite patch filtering, and checkpoint no-ops", () => {
+    const state = createHeadlessState({
+      initialState: {
+        nodes: [
+          buildNode({ id: "a", type: "rect", name: "A", zIndex: 0 }),
+          buildNode({ id: "b", type: "rect", name: "B", zIndex: 0 }),
+          buildNode({ id: "c", type: "rect", name: "C", zIndex: 0 }),
+        ],
+      },
+    });
+    state.nodes[0]!.visual.zIndex = Number.NaN;
+
+    applyLayerPatches(state, [
+      { id: "a", zIndex: Number.POSITIVE_INFINITY },
+      { id: "missing", zIndex: 4 },
+    ]);
+    expect(state.history.past).toHaveLength(0);
+    expect(Number.isNaN(state.nodes[0]?.visual.zIndex)).toBe(true);
+
+    setSelectedNodeIds(state, ["c"]);
+    applyLayerStepMove(state, "backward");
+    expect(state.nodes.map((node) => node.visual.zIndex)).toEqual([0, 2, 1]);
+    expect(state.history.past).toHaveLength(1);
+    expect(state.history.lastMergeKey).toBeNull();
+
+    state.history.future = [exportHeadlessDocument(state)];
+    applyLayerStepMove(state, "forward");
+    expect(state.nodes.map((node) => node.visual.zIndex)).toEqual([0, 1, 2]);
+    expect(state.history.past).toHaveLength(2);
+    expect(state.history.future).toHaveLength(0);
   });
 });

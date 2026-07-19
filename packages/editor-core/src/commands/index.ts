@@ -101,6 +101,19 @@ export {
   createSetNodesVisibleCommand,
   createTransformNodesCommand,
 } from "./geometryCommands";
+export {
+  createPatchNodeLayersCommand,
+  createReorderNodeLayersCommand,
+  createStepNodeLayersCommand,
+} from "./layerCommands";
+export type {
+  LayerPatch,
+  LayerReorderKind,
+  LayerStepMoveKind,
+  PatchNodeLayersCommandInput,
+  ReorderNodeLayersCommandInput,
+  StepNodeLayersCommandInput,
+} from "./layerCommands";
 export type {
   AlignKind,
   AlignNodesCommandInput,
