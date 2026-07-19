@@ -114,12 +114,11 @@ export {
 
 export {
   dispatchHeadlessHotkey,
-  executeHeadlessHotkeyAction,
   hasWindowTextSelection,
   resolveHeadlessHotkey,
-  resolveHotkeyCapabilitiesFromState,
   createWindowHotkeysController,
 } from "./hotkeys";
+export { executeHeadlessHotkeyAction, resolveHotkeyCapabilitiesFromState } from "./hotkeysLegacy";
 export type {
   CreateWindowHotkeysControllerOptions,
   DispatchHeadlessHotkeyOptions,

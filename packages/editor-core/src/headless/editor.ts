@@ -1,4 +1,5 @@
 import {
+  createDeleteNodesCommand,
   createPasteNodesCommand,
   type PasteNodesCommandOutput,
 } from "../commands/clipboardCommands";
@@ -12,6 +13,10 @@ import {
   type CommandManagerSnapshot,
 } from "../commands/commandManager";
 import { cloneEditorDocument } from "../commands/documentValue";
+import {
+  createNudgeNodesCommand,
+  createSetNodesVisibleCommand,
+} from "../commands/geometryCommands";
 import type {
   DeepReadonly,
   DocumentChangeEvent,
@@ -28,6 +33,7 @@ import {
   incrementClipboardPasteCount,
   type CopySelectedNodesResult,
 } from "./clipboard";
+import type { HeadlessHotkeyAction } from "./hotkeys";
 import { setMaterials as setSessionMaterials } from "./materials";
 import {
   clearSelection as clearSessionSelection,
@@ -105,6 +111,7 @@ export interface HeadlessEditor {
   setMaterials(materials: readonly DeepReadonly<MaterialItem>[]): boolean;
   copySelectedNodes(): CopySelectedNodesResult;
   pasteClipboard(): DocumentCommandExecutionResult<PasteNodesCommandOutput>;
+  dispatchHotkeyAction(action: HeadlessHotkeyAction): void;
 }
 
 type HeadlessEditorPhase = "idle" | "mutating" | "notifying";
@@ -404,9 +411,10 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
     }
   }
 
-  function pasteClipboard(): DocumentCommandExecutionResult<PasteNodesCommandOutput> {
+  function pasteClipboardFromSnapshot(
+    clipboard: HeadlessSessionSnapshot["clipboard"],
+  ): DocumentCommandExecutionResult<PasteNodesCommandOutput> {
     if (phase !== "idle") return commandReentrantFailure<PasteNodesCommandOutput>();
-    const clipboard = getHeadlessSessionSnapshot(session).clipboard;
     if (clipboard.nodes.length === 0) return COMMAND_NO_OP;
 
     let command: DocumentCommand<PasteNodesCommandOutput>;
@@ -428,6 +436,48 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
         incrementClipboardPasteCount(session);
       },
     );
+  }
+
+  function pasteClipboard(): DocumentCommandExecutionResult<PasteNodesCommandOutput> {
+    return pasteClipboardFromSnapshot(getHeadlessSessionSnapshot(session).clipboard);
+  }
+
+  function dispatchHotkeyAction(action: HeadlessHotkeyAction): void {
+    const actionSnapshot = snapshotCache;
+    switch (action.kind) {
+      case "copy-selected":
+        copySelectedNodes();
+        return;
+      case "paste-clipboard":
+        pasteClipboardFromSnapshot(actionSnapshot.session.clipboard);
+        return;
+      case "delete-selected":
+        execute(createDeleteNodesCommand({ targetIds: actionSnapshot.session.selectedNodeIds }));
+        return;
+      case "undo":
+        undo();
+        return;
+      case "redo":
+        redo();
+        return;
+      case "set-selected-visible":
+        execute(
+          createSetNodesVisibleCommand(actionSnapshot.session.selectedNodeIds, action.visible),
+        );
+        return;
+      case "nudge":
+        execute(
+          createNudgeNodesCommand(actionSnapshot.session.selectedNodeIds, {
+            dx: action.dx,
+            dy: action.dy,
+          }),
+        );
+        return;
+      default: {
+        const exhaustive: never = action;
+        return exhaustive;
+      }
+    }
   }
 
   function subscribe(listener: HeadlessEditorListener): () => void {
@@ -480,5 +530,6 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
       runBooleanSessionMutation("materials", () => setSessionMaterials(session, materials)),
     copySelectedNodes,
     pasteClipboard,
+    dispatchHotkeyAction,
   });
 }

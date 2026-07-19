@@ -1,11 +1,5 @@
 import { isEditableTarget as defaultIsEditableTarget } from "../utils/dom";
 
-import { copySelectedNodes, deleteSelectedNodes, pasteClipboard } from "./clipboard";
-import { redoHistory, undoHistory } from "./history";
-import { nudgeSelectedNodes, setSelectedNodesVisible } from "./nodesVisual";
-import { selectHeadlessCapabilities } from "./selectors";
-import type { HeadlessState } from "./state";
-
 const NUDGE_STEP = 2;
 const NUDGE_FINE_STEP = 0.5;
 const NUDGE_ACCELERATED_MULTIPLIER = 10;
@@ -51,17 +45,18 @@ export interface ResolvedHeadlessHotkey {
 }
 
 export interface DispatchHeadlessHotkeyOptions {
+  getCapabilities: () => HeadlessHotkeyCapabilities;
+  dispatch: (action: HeadlessHotkeyAction) => unknown;
   enabled?: () => boolean;
   hasTextSelection?: () => boolean;
   isEditableTarget?: (target: EventTarget | null) => boolean;
 }
 
 export interface DispatchHeadlessHotkeyResult extends ResolvedHeadlessHotkey {
-  executed: boolean;
+  submitted: boolean;
 }
 
 export interface CreateWindowHotkeysControllerOptions extends DispatchHeadlessHotkeyOptions {
-  state: HeadlessState;
   window?: Window | null;
 }
 
@@ -101,18 +96,6 @@ function resolveNudgeAction(
     default:
       return null;
   }
-}
-
-export function resolveHotkeyCapabilitiesFromState(
-  state: HeadlessState,
-): HeadlessHotkeyCapabilities {
-  const capabilities = selectHeadlessCapabilities(state);
-  return {
-    canUndo: capabilities.canUndo,
-    canRedo: capabilities.canRedo,
-    canPaste: capabilities.canPaste,
-    selectedCount: capabilities.selectedCount,
-  };
 }
 
 export function resolveHeadlessHotkey(
@@ -215,39 +198,6 @@ export function resolveHeadlessHotkey(
   };
 }
 
-export function executeHeadlessHotkeyAction(
-  state: HeadlessState,
-  action: HeadlessHotkeyAction,
-): void {
-  switch (action.kind) {
-    case "copy-selected":
-      copySelectedNodes(state);
-      return;
-    case "paste-clipboard":
-      pasteClipboard(state);
-      return;
-    case "delete-selected":
-      deleteSelectedNodes(state);
-      return;
-    case "undo":
-      undoHistory(state);
-      return;
-    case "redo":
-      redoHistory(state);
-      return;
-    case "set-selected-visible":
-      setSelectedNodesVisible(state, action.visible);
-      return;
-    case "nudge":
-      nudgeSelectedNodes(state, { dx: action.dx, dy: action.dy });
-      return;
-    default: {
-      const _exhaustive: never = action;
-      return _exhaustive;
-    }
-  }
-}
-
 export function hasWindowTextSelection(targetWindow?: Window): boolean {
   const resolvedWindow = targetWindow ?? (typeof window !== "undefined" ? window : undefined);
   if (!resolvedWindow) return false;
@@ -258,10 +208,10 @@ export function hasWindowTextSelection(targetWindow?: Window): boolean {
 }
 
 export function dispatchHeadlessHotkey(
-  state: HeadlessState,
   event: HeadlessHotkeyEvent,
-  options: DispatchHeadlessHotkeyOptions = {},
+  options: DispatchHeadlessHotkeyOptions,
 ): DispatchHeadlessHotkeyResult {
+  const capabilities = options.getCapabilities();
   const enabled = options.enabled ? options.enabled() : true;
   const isEditableTarget = options.isEditableTarget ?? defaultIsEditableTarget;
 
@@ -269,7 +219,7 @@ export function dispatchHeadlessHotkey(
     enabled,
     hasTextSelection: options.hasTextSelection ? options.hasTextSelection() : false,
     isEditableTarget: isEditableTarget(event.target),
-    capabilities: resolveHotkeyCapabilitiesFromState(state),
+    capabilities,
   });
 
   if (!resolved.matched) {
@@ -277,7 +227,7 @@ export function dispatchHeadlessHotkey(
       matched: false,
       preventDefault: false,
       action: null,
-      executed: false,
+      submitted: false,
     };
   }
 
@@ -292,16 +242,16 @@ export function dispatchHeadlessHotkey(
       matched: true,
       preventDefault: prevented,
       action: null,
-      executed: false,
+      submitted: false,
     };
   }
 
-  executeHeadlessHotkeyAction(state, resolved.action);
+  options.dispatch(resolved.action);
   return {
     matched: true,
     preventDefault: prevented,
     action: resolved.action,
-    executed: true,
+    submitted: true,
   };
 }
 
@@ -320,7 +270,9 @@ export function createWindowHotkeysController(
 
   const hasTextSelection = options.hasTextSelection ?? (() => hasWindowTextSelection(targetWindow));
   const onKeyDown = (event: KeyboardEvent) => {
-    dispatchHeadlessHotkey(options.state, event, {
+    dispatchHeadlessHotkey(event, {
+      getCapabilities: options.getCapabilities,
+      dispatch: options.dispatch,
       enabled: options.enabled,
       hasTextSelection,
       isEditableTarget: options.isEditableTarget,
