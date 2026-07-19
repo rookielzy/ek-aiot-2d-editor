@@ -5,7 +5,7 @@ import {
   cloneAndFreezeHeadlessSessionValue,
   invalidateHeadlessSessionSnapshot,
   type HeadlessSessionMutableState,
-} from "./state";
+} from "./sessionInternals";
 
 export type CopySelectedNodesResult =
   | { readonly status: "copied"; readonly changed: boolean }
@@ -53,7 +53,7 @@ export function copySelectedNodes(
   }
 
   state.clipboard = Object.freeze({ nodes, pasteCount: 0 });
-  invalidateHeadlessSessionSnapshot(state as HeadlessSessionMutableState);
+  invalidateHeadlessSessionSnapshot(state);
   return copyCompleted(true);
 }
 

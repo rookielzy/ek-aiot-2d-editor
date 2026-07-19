@@ -1,6 +1,9 @@
 import type { SnappingConfig } from "../types/interaction";
 
-import { invalidateHeadlessSessionSnapshot, type HeadlessSessionMutableState } from "./state";
+import {
+  invalidateHeadlessSessionSnapshot,
+  type HeadlessSessionMutableState,
+} from "./sessionInternals";
 
 const DEFAULT_SNAPPING_THRESHOLD_PX = 6;
 const MIN_SNAPPING_THRESHOLD_PX = 1;

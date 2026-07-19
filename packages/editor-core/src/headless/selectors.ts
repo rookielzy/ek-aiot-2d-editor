@@ -35,10 +35,6 @@ export function selectSelectionCount(value: HeadlessSessionSnapshot): number {
 export function selectHeadlessCapabilities(
   session: HeadlessSessionSnapshot,
   documentCapabilities: HeadlessDocumentCapabilityProjection,
-): HeadlessCapabilities;
-export function selectHeadlessCapabilities(
-  session: HeadlessSessionSnapshot,
-  documentCapabilities: HeadlessDocumentCapabilityProjection,
 ): HeadlessCapabilities {
   const selectedCount = selectSelectionCount(session);
 

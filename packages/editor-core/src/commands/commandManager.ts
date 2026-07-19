@@ -176,7 +176,7 @@ function prepareResetDocument(value: unknown): PreparedResetDocumentResult {
   return { ok: true, document: validated.value };
 }
 
-function listenerErrorMessage(thrownValue: unknown): string {
+export function formatListenerErrorMessage(thrownValue: unknown): string {
   try {
     if (!(thrownValue instanceof Error)) return LISTENER_ERROR_FALLBACK_MESSAGE;
     const message = Reflect.get(thrownValue, "message") as unknown;
@@ -660,7 +660,7 @@ export class CommandManager {
     const diagnostic = Object.freeze({
       channel,
       operation,
-      message: listenerErrorMessage(thrownValue),
+      message: formatListenerErrorMessage(thrownValue),
     });
     try {
       this.#onListenerError(diagnostic);

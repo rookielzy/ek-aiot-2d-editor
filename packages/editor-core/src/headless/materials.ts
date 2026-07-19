@@ -6,7 +6,7 @@ import {
   cloneAndFreezeHeadlessSessionValue,
   invalidateHeadlessSessionSnapshot,
   type HeadlessSessionMutableState,
-} from "./state";
+} from "./sessionInternals";
 
 const MIN_MATERIAL_DIMENSION = 8;
 

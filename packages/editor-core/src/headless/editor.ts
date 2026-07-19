@@ -5,6 +5,7 @@ import {
 } from "../commands/clipboardCommands";
 import {
   CommandManager,
+  formatListenerErrorMessage,
   type CommandManagerLifecycleResult,
   type CommandManagerListenerError,
   type CommandManagerNavigationResult,
@@ -116,7 +117,6 @@ export interface HeadlessEditor {
 type HeadlessEditorPhase = "idle" | "mutating" | "notifying";
 
 const REENTRANT_MESSAGE = "HeadlessEditor mutation is already in progress";
-const LISTENER_ERROR_FALLBACK_MESSAGE = "Listener threw an unavailable error";
 const SESSION_COPY_NO_OP: CopySelectedNodesResult = Object.freeze({
   status: "no-op",
   changed: false,
@@ -157,18 +157,6 @@ function managerProjectionChanged(
     before.canUndo !== after.canUndo ||
     before.canRedo !== after.canRedo
   );
-}
-
-function listenerErrorMessage(thrownValue: unknown): string {
-  try {
-    if (!(thrownValue instanceof Error)) return LISTENER_ERROR_FALLBACK_MESSAGE;
-    const message = Reflect.get(thrownValue, "message") as unknown;
-    return typeof message === "string" && message.length > 0
-      ? message
-      : LISTENER_ERROR_FALLBACK_MESSAGE;
-  } catch {
-    return LISTENER_ERROR_FALLBACK_MESSAGE;
-  }
 }
 
 function commandReentrantFailure<
@@ -245,7 +233,7 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
     const diagnostic = Object.freeze({
       channel,
       operation,
-      message: listenerErrorMessage(thrownValue),
+      message: formatListenerErrorMessage(thrownValue),
     });
     try {
       onListenerError(diagnostic);
@@ -258,7 +246,7 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
     operation: HeadlessEditorMutationOperation,
     event: DocumentChangeEvent | null,
   ): void {
-    const documentListeners = [...documentChangeListeners];
+    const documentListeners = event ? [...documentChangeListeners] : [];
     const viewListeners = [...snapshotListeners];
     phase = "notifying";
     if (event) {
@@ -481,20 +469,14 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
 
   function subscribe(listener: HeadlessEditorListener): () => void {
     snapshotListeners.add(listener);
-    let subscribed = true;
     return () => {
-      if (!subscribed) return;
-      subscribed = false;
       snapshotListeners.delete(listener);
     };
   }
 
   function subscribeDocumentChanges(listener: HeadlessEditorDocumentChangeListener): () => void {
     documentChangeListeners.add(listener);
-    let subscribed = true;
     return () => {
-      if (!subscribed) return;
-      subscribed = false;
       documentChangeListeners.delete(listener);
     };
   }

@@ -1,9 +1,10 @@
 import type { ReadonlyEditorDocument } from "../commands/types";
 import { EditorTool, type EditorTool as EditorToolValue } from "../types/interaction";
 
-import { invalidateHeadlessSessionSnapshot, type HeadlessSessionMutableState } from "./state";
-
-type MutableSelectionValues = Pick<HeadlessSessionMutableState, "selectedNodeIds" | "activeTool">;
+import {
+  invalidateHeadlessSessionSnapshot,
+  type HeadlessSessionMutableState,
+} from "./sessionInternals";
 
 function selectedNodeIdsEqual(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((id, index) => id === right[index]);
@@ -13,7 +14,10 @@ function normalizeSelectedNodeIds(
   document: Pick<ReadonlyEditorDocument, "nodes">,
   ids: readonly string[],
 ): string[] {
-  const existingIds = new Set(document.nodes.map((node) => node.id));
+  if (ids.length === 0) return [];
+
+  const existingIds = new Set<string>();
+  for (const node of document.nodes) existingIds.add(node.id);
   const seen = new Set<string>();
   const next: string[] = [];
 
@@ -42,14 +46,14 @@ export function setSelectedNodeIds(
   return true;
 }
 
-export function clearSelection(state: MutableSelectionValues): boolean {
+export function clearSelection(state: HeadlessSessionMutableState): boolean {
   if (state.selectedNodeIds.length === 0) return false;
   state.selectedNodeIds = Object.freeze([]);
-  invalidateHeadlessSessionSnapshot(state as HeadlessSessionMutableState);
+  invalidateHeadlessSessionSnapshot(state);
   return true;
 }
 
-export function setActiveTool(state: MutableSelectionValues, tool: EditorToolValue): boolean {
+export function setActiveTool(state: HeadlessSessionMutableState, tool: EditorToolValue): boolean {
   if (
     tool !== EditorTool.SELECT &&
     tool !== EditorTool.DRAW_PIPE &&
@@ -61,6 +65,6 @@ export function setActiveTool(state: MutableSelectionValues, tool: EditorToolVal
 
   state.activeTool = tool;
   if (tool === EditorTool.DRAW_PIPE) state.selectedNodeIds = Object.freeze([]);
-  invalidateHeadlessSessionSnapshot(state as HeadlessSessionMutableState);
+  invalidateHeadlessSessionSnapshot(state);
   return true;
 }
