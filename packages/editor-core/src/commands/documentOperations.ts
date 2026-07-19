@@ -818,7 +818,10 @@ function areValueObjectsEqual(a: unknown, b: unknown): boolean {
   );
 }
 
-export function areEditorDocumentsEqual(a: EditorDocument, b: EditorDocument): boolean {
+export function areEditorDocumentsEqual(
+  a: DeepReadonly<EditorDocument>,
+  b: DeepReadonly<EditorDocument>,
+): boolean {
   return areValueObjectsEqual(a, b);
 }
 

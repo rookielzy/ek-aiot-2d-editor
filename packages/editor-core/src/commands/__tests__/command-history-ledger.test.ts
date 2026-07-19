@@ -1,15 +1,40 @@
 import { describe, expect, it } from "vitest";
 
 import { CommandHistoryLedger, HISTORY_LIMIT, HISTORY_MERGE_WINDOW_MS } from "../history";
+import { commitEditorDocument } from "../documentValue";
 import { buildDocument } from "./command-manager.fixtures";
 
+function buildCommittedDocument(gridSize: number) {
+  return commitEditorDocument(buildDocument(gridSize));
+}
+
+function assertHistoryOwnershipTypes(): void {
+  const ledger = new CommandHistoryLedger();
+  const mutable = buildDocument(1);
+  ledger.appendOrMerge({
+    // @ts-expect-error Mutable documents have not transferred immutable ownership.
+    before: mutable,
+    // @ts-expect-error Mutable documents have not transferred immutable ownership.
+    after: mutable,
+    commandType: "test.mutable",
+    committedAt: 0,
+  });
+}
+
+void assertHistoryOwnershipTypes;
+
 describe("CommandHistoryLedger", () => {
-  it("隔离 before/after 输入与 navigation 输出，并对 past 应用 50 条上限", () => {
+  it("只接收显式取得所有权的冻结文档，复用 navigation 引用并对 past 应用 50 条上限", () => {
     const ledger = new CommandHistoryLedger();
+    const shallowFrozen = buildDocument(2);
+    Object.freeze(shallowFrozen);
+    const committedShallowFrozen = commitEditorDocument(shallowFrozen);
+    expect(Object.isFrozen(committedShallowFrozen.canvas.grid)).toBe(true);
+    expect(Reflect.set(committedShallowFrozen.canvas.grid, "size", 9999)).toBe(false);
 
     for (let index = 0; index < HISTORY_LIMIT + 5; index += 1) {
-      const before = buildDocument(index + 1);
-      const after = buildDocument(index + 2);
+      const before = buildCommittedDocument(index + 1);
+      const after = buildCommittedDocument(index + 2);
       expect(
         ledger.appendOrMerge({
           before,
@@ -18,14 +43,17 @@ describe("CommandHistoryLedger", () => {
           committedAt: index,
         }),
       ).toBe("appended");
-      before.canvas.grid.size = 5000 + index;
-      after.canvas.grid.size = 6000 + index;
+      expect(Object.isFrozen(before.canvas.grid)).toBe(true);
+      expect(Reflect.set(before.canvas.grid, "size", 5000 + index)).toBe(false);
+      expect(Reflect.set(after.canvas.grid, "size", 6000 + index)).toBe(false);
     }
 
     const latest = ledger.peekUndo();
     expect(latest?.document.canvas.grid.size).toBe(HISTORY_LIMIT + 5);
     if (!latest) throw new Error("Expected undo candidate");
-    latest.document.canvas.grid.size = 9999;
+    expect(Object.isFrozen(latest.document)).toBe(true);
+    expect(Reflect.set(latest.document.canvas.grid, "size", 9999)).toBe(false);
+    expect(ledger.peekUndo()?.document).toBe(latest.document);
     expect(ledger.peekUndo()?.document.canvas.grid.size).toBe(HISTORY_LIMIT + 5);
 
     let count = 0;
@@ -50,8 +78,8 @@ describe("CommandHistoryLedger", () => {
 
     expect(
       ledger.appendOrMerge({
-        before: buildDocument(1),
-        after: buildDocument(2),
+        before: buildCommittedDocument(1),
+        after: buildCommittedDocument(2),
         commandType: "node.move",
         merge,
         committedAt: 100,
@@ -59,8 +87,8 @@ describe("CommandHistoryLedger", () => {
     ).toBe("appended");
     expect(
       ledger.appendOrMerge({
-        before: buildDocument(2),
-        after: buildDocument(3),
+        before: buildCommittedDocument(2),
+        after: buildCommittedDocument(3),
         commandType: "node.move",
         merge,
         committedAt: 100,
@@ -68,8 +96,8 @@ describe("CommandHistoryLedger", () => {
     ).toBe("merged");
     expect(
       ledger.appendOrMerge({
-        before: buildDocument(3),
-        after: buildDocument(4),
+        before: buildCommittedDocument(3),
+        after: buildCommittedDocument(4),
         commandType: "node.move",
         merge,
         committedAt: 100 + HISTORY_MERGE_WINDOW_MS,
@@ -84,8 +112,8 @@ describe("CommandHistoryLedger", () => {
     const outsideWindowLedger = new CommandHistoryLedger();
     expect(
       outsideWindowLedger.appendOrMerge({
-        before: buildDocument(1),
-        after: buildDocument(2),
+        before: buildCommittedDocument(1),
+        after: buildCommittedDocument(2),
         commandType: "node.move",
         merge,
         committedAt: 100,
@@ -93,8 +121,8 @@ describe("CommandHistoryLedger", () => {
     ).toBe("appended");
     expect(
       outsideWindowLedger.appendOrMerge({
-        before: buildDocument(2),
-        after: buildDocument(3),
+        before: buildCommittedDocument(2),
+        after: buildCommittedDocument(3),
         commandType: "node.move",
         merge,
         committedAt: 101 + HISTORY_MERGE_WINDOW_MS,
@@ -102,8 +130,8 @@ describe("CommandHistoryLedger", () => {
     ).toBe("appended");
     expect(
       outsideWindowLedger.appendOrMerge({
-        before: buildDocument(3),
-        after: buildDocument(4),
+        before: buildCommittedDocument(3),
+        after: buildCommittedDocument(4),
         commandType: "node.move",
         merge,
         committedAt: 900,
@@ -120,8 +148,8 @@ describe("CommandHistoryLedger", () => {
     const mutableMerge = { group: "node-transform", targetKey: "node-1" };
     const isolatedMetadataLedger = new CommandHistoryLedger();
     isolatedMetadataLedger.appendOrMerge({
-      before: buildDocument(1),
-      after: buildDocument(2),
+      before: buildCommittedDocument(1),
+      after: buildCommittedDocument(2),
       commandType: "node.move",
       merge: mutableMerge,
       committedAt: 100,
@@ -129,8 +157,8 @@ describe("CommandHistoryLedger", () => {
     mutableMerge.group = "mutated-after-append";
     expect(
       isolatedMetadataLedger.appendOrMerge({
-        before: buildDocument(2),
-        after: buildDocument(3),
+        before: buildCommittedDocument(2),
+        after: buildCommittedDocument(3),
         commandType: "node.move",
         merge: { group: "node-transform", targetKey: "node-1" },
         committedAt: 101,
@@ -153,16 +181,16 @@ describe("CommandHistoryLedger", () => {
     ]) {
       const ledger = new CommandHistoryLedger();
       ledger.appendOrMerge({
-        before: buildDocument(1),
-        after: buildDocument(2),
+        before: buildCommittedDocument(1),
+        after: buildCommittedDocument(2),
         commandType: "node.move",
         merge: { group: "node-transform", targetKey: "node-1" },
         committedAt: 100,
       });
       expect(
         ledger.appendOrMerge({
-          before: buildDocument(2),
-          after: buildDocument(3),
+          before: buildCommittedDocument(2),
+          after: buildCommittedDocument(3),
           ...changed,
           committedAt: 101,
         }),
@@ -175,8 +203,8 @@ describe("CommandHistoryLedger", () => {
     const ledger = new CommandHistoryLedger();
 
     ledger.appendOrMerge({
-      before: buildDocument(1),
-      after: buildDocument(2),
+      before: buildCommittedDocument(1),
+      after: buildCommittedDocument(2),
       commandType: "node.move",
       merge,
       committedAt: 100,
@@ -184,8 +212,8 @@ describe("CommandHistoryLedger", () => {
     ledger.breakMerge();
     expect(
       ledger.appendOrMerge({
-        before: buildDocument(2),
-        after: buildDocument(3),
+        before: buildCommittedDocument(2),
+        after: buildCommittedDocument(3),
         commandType: "node.move",
         merge,
         committedAt: 100,
@@ -196,16 +224,16 @@ describe("CommandHistoryLedger", () => {
     expect(ledger.canRedo).toBe(true);
     expect(() =>
       ledger.appendOrMerge({
-        before: buildDocument(2),
-        after: buildDocument(4),
+        before: buildCommittedDocument(2),
+        after: buildCommittedDocument(4),
         commandType: "node.resize",
         committedAt: Number.NaN,
       }),
     ).toThrow("History committedAt must be a finite number");
     expect(ledger.canRedo).toBe(true);
     ledger.appendOrMerge({
-      before: buildDocument(2),
-      after: buildDocument(4),
+      before: buildCommittedDocument(2),
+      after: buildCommittedDocument(4),
       commandType: "node.resize",
       committedAt: 200,
     });

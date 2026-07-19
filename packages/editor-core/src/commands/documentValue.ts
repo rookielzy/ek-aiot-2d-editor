@@ -233,6 +233,19 @@ function freezeReachableContainers(value: unknown): void {
   Object.freeze(value);
 }
 
+declare const committedEditorDocumentBrand: unique symbol;
+
+/** An isolated canonical document whose package ownership has been made immutable. */
+export type CommittedEditorDocument = ReadonlyEditorDocument & {
+  readonly [committedEditorDocumentBrand]: true;
+};
+
+/** Claims an isolated canonical document and recursively freezes it in place. */
+export function commitEditorDocument(document: EditorDocument): CommittedEditorDocument {
+  freezeReachableContainers(document);
+  return document as unknown as CommittedEditorDocument;
+}
+
 /** Returns an isolated, recursively frozen schema clone without freezing the input document. */
 export function createReadonlyEditorDocumentSnapshot(
   document: EditorDocument,

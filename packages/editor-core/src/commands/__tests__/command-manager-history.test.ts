@@ -28,12 +28,15 @@ describe("CommandManager merge and navigation", () => {
       .mockReturnValueOnce(101)
       .mockReturnValueOnce(901);
     const manager = new CommandManager(buildDocument(), { now });
+    const initialDocument = manager.getSnapshot().document;
+    let latestCommittedDocument = initialDocument;
 
     for (const [index, size] of [25, 26, 27, 28].entries()) {
       expect(manager.execute(issueGridSizeCommand(size, mergeMetadata))).toEqual({
         status: "changed",
       });
       expect(manager.getSnapshot().documentRevision).toBe(index + 1);
+      latestCommittedDocument = manager.getSnapshot().document;
     }
 
     expect(manager.undo()).toEqual({ status: "changed" });
@@ -43,6 +46,7 @@ describe("CommandManager merge and navigation", () => {
       canRedo: true,
     });
     expect(manager.getSnapshot().document.canvas.grid.size).toBe(24);
+    expect(manager.getSnapshot().document).toBe(initialDocument);
 
     expect(manager.redo()).toEqual({ status: "changed" });
     expect(manager.getSnapshot()).toMatchObject({
@@ -51,6 +55,7 @@ describe("CommandManager merge and navigation", () => {
       canRedo: false,
     });
     expect(manager.getSnapshot().document.canvas.grid.size).toBe(28);
+    expect(manager.getSnapshot().document).toBe(latestCommittedDocument);
     expect(now).toHaveBeenCalledTimes(4);
   });
 

@@ -5,8 +5,9 @@ import {
   areEditorDocumentsEqual,
   cloneAndFreezeJsonValue,
   cloneEditorDocument,
-  createReadonlyEditorDocumentSnapshot,
+  commitEditorDocument,
   normalizeEditorDocument,
+  type CommittedEditorDocument,
   validateEditorDocument,
 } from "./documentValue";
 import type {
@@ -84,7 +85,7 @@ function prepareInitialDocument(initialDocument: unknown): EditorDocument {
   if (!validated.ok) {
     throw invalidInitialDocument(validated.error.path, validated.error.message);
   }
-  return validated.value;
+  return normalized;
 }
 
 interface PreparedCommandOutcome {
@@ -173,7 +174,7 @@ function prepareResetDocument(value: unknown): PreparedResetDocumentResult {
       message: `Invalid reset document at ${validated.error.path}: ${validated.error.message}`,
     };
   }
-  return { ok: true, document: validated.value };
+  return { ok: true, document: normalized };
 }
 
 export function formatListenerErrorMessage(thrownValue: unknown): string {
@@ -335,17 +336,15 @@ export class CommandManager {
   #mutationPhase: CommandManagerMutationPhase = "idle";
   #pendingMergeBreak = false;
   #documentRevision = 0;
-  #currentDocument: EditorDocument;
-  #frozenDocumentCache: ReadonlyEditorDocument;
+  #currentDocument: CommittedEditorDocument;
   #snapshotCache: CommandManagerSnapshot;
 
   constructor(initialDocument: EditorDocument, options: CommandManagerOptions = {}) {
     this.#now = options.now ?? Date.now;
     this.#onListenerError = options.onListenerError;
-    this.#currentDocument = prepareInitialDocument(initialDocument);
-    this.#frozenDocumentCache = createReadonlyEditorDocumentSnapshot(this.#currentDocument);
+    this.#currentDocument = commitEditorDocument(prepareInitialDocument(initialDocument));
     this.#snapshotCache = createCommandManagerSnapshot(
-      this.#frozenDocumentCache,
+      this.#currentDocument,
       this.#documentRevision,
       this.#history.canUndo,
       this.#history.canRedo,
@@ -420,7 +419,7 @@ export class CommandManager {
           `Invalid command document at ${validated.error.path}: ${validated.error.message}`,
         );
       }
-      const candidate = validated.value;
+      const candidate = normalized;
 
       let isNoOp: boolean;
       try {
@@ -446,25 +445,20 @@ export class CommandManager {
       }
 
       const nextRevision = this.#documentRevision + 1;
-      let nextFrozenDocument: ReadonlyEditorDocument;
+      let nextDocument: CommittedEditorDocument;
       try {
-        nextFrozenDocument = createReadonlyEditorDocumentSnapshot(candidate);
+        nextDocument = commitEditorDocument(candidate);
       } catch {
         return commandFailure("execution-error", "Could not prepare command snapshot");
       }
-      const nextSnapshot = createCommandManagerSnapshot(
-        nextFrozenDocument,
-        nextRevision,
-        true,
-        false,
-      );
+      const nextSnapshot = createCommandManagerSnapshot(nextDocument, nextRevision, true, false);
       const result = changedCommandResult<TOutput>(preparedOutcome.value);
-      const event = commandChangeEvent("execute", command.type, nextRevision, nextFrozenDocument);
+      const event = commandChangeEvent("execute", command.type, nextRevision, nextDocument);
 
       try {
         this.#history.appendOrMerge({
           before: this.#currentDocument,
-          after: candidate,
+          after: nextDocument,
           commandType: command.type,
           merge: command.merge,
           committedAt,
@@ -475,9 +469,8 @@ export class CommandManager {
       }
 
       // All potentially failing preparation is complete before this state replacement.
-      this.#currentDocument = candidate;
+      this.#currentDocument = nextDocument;
       this.#documentRevision = nextRevision;
-      this.#frozenDocumentCache = nextFrozenDocument;
       this.#snapshotCache = nextSnapshot;
       this.#mutationPhase = "dispatching";
       this.#dispatchListeners("execute", event);
@@ -507,12 +500,11 @@ export class CommandManager {
       if (!candidate) return navigationNoOp();
 
       const nextRevision = this.#documentRevision + 1;
-      const nextFrozenDocument = createReadonlyEditorDocumentSnapshot(candidate.document);
       const event = commandChangeEvent(
         operation,
         candidate.commandType,
         nextRevision,
-        nextFrozenDocument,
+        candidate.document,
       );
 
       const committed =
@@ -523,9 +515,8 @@ export class CommandManager {
 
       this.#currentDocument = candidate.document;
       this.#documentRevision = nextRevision;
-      this.#frozenDocumentCache = nextFrozenDocument;
       this.#snapshotCache = createCommandManagerSnapshot(
-        nextFrozenDocument,
+        candidate.document,
         nextRevision,
         this.#history.canUndo,
         this.#history.canRedo,
@@ -583,7 +574,7 @@ export class CommandManager {
       if (!documentChanged) {
         const result = lifecycleApplied(false);
         const nextSnapshot = createCommandManagerSnapshot(
-          this.#frozenDocumentCache,
+          this.#currentDocument,
           this.#documentRevision,
           false,
           false,
@@ -597,25 +588,19 @@ export class CommandManager {
       }
 
       const nextRevision = this.#documentRevision + 1;
-      let nextFrozenDocument: ReadonlyEditorDocument;
+      let nextDocument: CommittedEditorDocument;
       try {
-        nextFrozenDocument = createReadonlyEditorDocumentSnapshot(prepared.document);
+        nextDocument = commitEditorDocument(prepared.document);
       } catch {
         return lifecycleFailure("Could not prepare reset document snapshot");
       }
       const result = lifecycleApplied(true);
-      const nextSnapshot = createCommandManagerSnapshot(
-        nextFrozenDocument,
-        nextRevision,
-        false,
-        false,
-      );
-      const event = lifecycleChangeEvent(lifecycleType, reason, nextRevision, nextFrozenDocument);
+      const nextSnapshot = createCommandManagerSnapshot(nextDocument, nextRevision, false, false);
+      const event = lifecycleChangeEvent(lifecycleType, reason, nextRevision, nextDocument);
 
       this.#history.clear();
-      this.#currentDocument = prepared.document;
+      this.#currentDocument = nextDocument;
       this.#documentRevision = nextRevision;
-      this.#frozenDocumentCache = nextFrozenDocument;
       this.#snapshotCache = nextSnapshot;
       this.#mutationPhase = "dispatching";
       this.#dispatchListeners("reset", event);

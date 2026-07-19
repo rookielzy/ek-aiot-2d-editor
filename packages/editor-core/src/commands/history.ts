@@ -1,21 +1,20 @@
-import type { EditorDocument } from "../types/schema";
-import { cloneEditorDocument } from "./documentValue";
+import type { CommittedEditorDocument } from "./documentValue";
 import type { DocumentCommandMergeDescriptor } from "./types";
 
 export const HISTORY_LIMIT = 50;
 export const HISTORY_MERGE_WINDOW_MS = 800;
 
 interface CommandHistoryEntry {
-  readonly before: EditorDocument;
-  after: EditorDocument;
+  readonly before: CommittedEditorDocument;
+  after: CommittedEditorDocument;
   readonly commandType: string;
   readonly merge?: DocumentCommandMergeDescriptor;
   committedAt: number;
 }
 
 interface CommandHistoryAppendInput {
-  readonly before: EditorDocument;
-  readonly after: EditorDocument;
+  readonly before: CommittedEditorDocument;
+  readonly after: CommittedEditorDocument;
   readonly commandType: string;
   readonly merge?: DocumentCommandMergeDescriptor;
   readonly committedAt: number;
@@ -23,7 +22,7 @@ interface CommandHistoryAppendInput {
 }
 
 interface CommandHistoryNavigationCandidate {
-  readonly document: EditorDocument;
+  readonly document: CommittedEditorDocument;
   readonly commandType: string;
 }
 
@@ -71,19 +70,16 @@ export class CommandHistoryLedger {
       input.forceNewChain !== true && anchor !== null && hasMatchingMergeIdentity(anchor, input);
 
     if (shouldMerge) {
-      const isolatedAfter = cloneEditorDocument(input.after);
       this.#future.length = 0;
-      anchor.after = isolatedAfter;
+      anchor.after = input.after;
       anchor.committedAt = input.committedAt;
       return "merged";
     }
 
-    const isolatedBefore = cloneEditorDocument(input.before);
-    const isolatedAfter = cloneEditorDocument(input.after);
     const merge = copyMergeDescriptor(input.merge);
     const entry: CommandHistoryEntry = {
-      before: isolatedBefore,
-      after: isolatedAfter,
+      before: input.before,
+      after: input.after,
       commandType: input.commandType,
       committedAt: input.committedAt,
       ...(merge ? { merge } : {}),
@@ -100,7 +96,7 @@ export class CommandHistoryLedger {
     const entry = this.#past[this.#past.length - 1];
     if (!entry) return null;
     return {
-      document: cloneEditorDocument(entry.before),
+      document: entry.before,
       commandType: entry.commandType,
     };
   }
@@ -117,7 +113,7 @@ export class CommandHistoryLedger {
     const entry = this.#future[this.#future.length - 1];
     if (!entry) return null;
     return {
-      document: cloneEditorDocument(entry.after),
+      document: entry.after,
       commandType: entry.commandType,
     };
   }
