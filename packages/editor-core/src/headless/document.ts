@@ -5,6 +5,7 @@ import type {
   RuntimeHttpDataset,
 } from "../types/schema";
 import { EditorSchemaVersion } from "../types/schema";
+import { assignDocumentReplacement } from "../commands/documentCommands";
 import {
   cloneCanvasConfig,
   cloneNodeInstance,
@@ -67,8 +68,6 @@ export function applyHeadlessDocument(
   const validation = validateEditorDocument(normalized);
   if (!validation.ok) throw new Error(validation.error.message);
 
-  state.canvas = normalized.canvas;
-  state.nodes = normalized.nodes;
-  state.runtimeDatasets = normalized.runtimeDatasets ?? [];
+  assignDocumentReplacement(state, validation.value, { keepEmptyRuntimeDatasets: true });
   state.selectedNodeIds = [];
 }

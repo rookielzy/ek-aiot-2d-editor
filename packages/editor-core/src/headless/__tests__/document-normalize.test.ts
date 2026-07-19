@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { EditorSchemaVersion } from "../../types/schema";
 import type { EditorDocument, NodeInstance } from "../../types/schema";
+import { createReplaceDocumentCommand } from "../../commands";
 import { applyHeadlessDocument, exportHeadlessDocument } from "../document";
 import { createHeadlessState } from "../state";
 
@@ -89,6 +90,8 @@ describe("headless document normalize", () => {
       },
       nodes: [buildInvalidTextNode()],
     };
+
+    expect(() => createReplaceDocumentCommand(invalidDocument)).toThrow(TypeError);
 
     const state = createHeadlessState();
     applyHeadlessDocument(state, invalidDocument);

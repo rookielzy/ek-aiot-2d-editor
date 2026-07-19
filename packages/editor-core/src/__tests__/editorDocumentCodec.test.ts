@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { CommandManager, createReplaceDocumentCommand } from "../commands";
 import { parseEditorDocumentJson } from "../utils/editorDocumentCodec";
 import { EditorSchemaVersion } from "../types/schema";
 
@@ -136,6 +137,23 @@ describe("parseEditorDocumentJson", () => {
     expect(node?.runtimeStyle?.visualRules?.[0]?.target).toBe("fill");
     expect(node?.businessData.dataBindings[0]?.propertyId).toBe("temp");
     expect(result.value.runtimeDatasets).toBeUndefined();
+  });
+
+  it("解析后的合法文档可直接创建可撤销 replacement command", () => {
+    const initialResult = parseEditorDocumentJson(JSON.stringify(buildValidDocument()));
+    const replacementInput = buildValidDocument();
+    (replacementInput.canvas as Record<string, unknown>).backgroundColor = "#112233";
+    const replacementResult = parseEditorDocumentJson(JSON.stringify(replacementInput));
+    expect(initialResult.ok).toBe(true);
+    expect(replacementResult.ok).toBe(true);
+    if (!initialResult.ok || !replacementResult.ok) return;
+
+    const manager = new CommandManager(initialResult.value);
+    const command = createReplaceDocumentCommand(replacementResult.value);
+    expect(manager.execute(command)).toEqual({ status: "changed" });
+    expect(manager.getSnapshot().document.canvas.backgroundColor).toBe("#112233");
+    expect(manager.undo()).toEqual({ status: "changed" });
+    expect(manager.getSnapshot().document.canvas.backgroundColor).toBe("#ffffff");
   });
 
   it("严格 decode 后返回 normalized canonical shape", () => {

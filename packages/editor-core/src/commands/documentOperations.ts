@@ -124,7 +124,7 @@ export function cloneDataBindingItem(binding: DeepReadonly<DataBindingItem>): Da
 }
 
 function cloneDeviceInfo(
-  deviceInfo: NodeInstance["businessData"]["deviceInfo"],
+  deviceInfo: DeepReadonly<NodeInstance["businessData"]["deviceInfo"]>,
 ): NodeInstance["businessData"]["deviceInfo"] {
   const next: NodeInstance["businessData"]["deviceInfo"] = {
     isBound: deviceInfo.isBound,
@@ -227,7 +227,7 @@ export function normalizeRuntimeHttpDataset(dataset: RuntimeHttpDataset): Runtim
 }
 
 export function cloneRuntimeHttpDatasets(
-  datasets: readonly RuntimeHttpDataset[] | undefined,
+  datasets: readonly DeepReadonly<RuntimeHttpDataset>[] | undefined,
 ): RuntimeHttpDataset[] {
   if (!Array.isArray(datasets)) return [];
   return datasets.map((dataset) => cloneRuntimeHttpDataset(dataset));
@@ -416,7 +416,7 @@ export function cloneRuntimeVisualRule(rule: DeepReadonly<RuntimeVisualRule>): R
 }
 
 function clonePipeGeometryData(
-  geometry: NonNullable<NodeInstance["geometryData"]>,
+  geometry: DeepReadonly<NonNullable<NodeInstance["geometryData"]>>,
 ): NonNullable<NodeInstance["geometryData"]> {
   const next: NonNullable<NodeInstance["geometryData"]> = {
     kind: "pipe_path",
@@ -446,7 +446,7 @@ function clonePipeGeometryData(
   return next;
 }
 
-export function cloneCanvasConfig(canvas: CanvasConfig): CanvasConfig {
+export function cloneCanvasConfig(canvas: DeepReadonly<CanvasConfig>): CanvasConfig {
   return {
     sizeMode: canvas.sizeMode,
     fixedSize: {
@@ -464,7 +464,7 @@ export function cloneCanvasConfig(canvas: CanvasConfig): CanvasConfig {
   };
 }
 
-export function cloneNodeInstance(node: NodeInstance): NodeInstance {
+export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstance {
   const next: NodeInstance = {
     id: node.id,
     type: node.type,
@@ -771,7 +771,7 @@ function normalizeNodeForDocument(node: NodeInstance): NodeInstance {
   return next;
 }
 
-export function cloneEditorDocument(document: EditorDocument): EditorDocument {
+export function cloneEditorDocument(document: DeepReadonly<EditorDocument>): EditorDocument {
   const runtimeDatasets = cloneRuntimeHttpDatasets(document.runtimeDatasets);
   const next: EditorDocument = {
     schemaVersion: EditorSchemaVersion,

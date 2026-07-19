@@ -90,3 +90,4 @@ export type {
   AddRuntimeHttpDatasetCommandOutput,
   DuplicateRuntimeHttpDatasetCommandOutput,
 } from "./runtimeDatasetCommands";
+export { createReplaceDocumentCommand } from "./documentCommands";

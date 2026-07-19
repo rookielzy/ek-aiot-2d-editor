@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { EditorSchemaVersion } from "../../types/schema";
 import type { EditorDocument } from "../../types/schema";
+import { CommandManager, createReplaceDocumentCommand } from "../../commands";
 import { applyHeadlessDocument, exportHeadlessDocument } from "../document";
 import { createHeadlessState } from "../state";
 
@@ -183,6 +184,30 @@ describe("headless document roundtrip", () => {
     expect(state.canvas.fixedSize).toEqual({ width: 1920, height: 1080 });
     expect(state.nodes.map((item) => item.id)).toEqual(["text-1", "pipe-1"]);
     expect(state.runtimeDatasets.map((item) => item.id)).toEqual(["dataset-1"]);
+  });
+
+  it("legacy apply 与 replacement command 产生相同 canonical document", () => {
+    const seed = buildComplexDocument();
+    const legacyState = createHeadlessState();
+    legacyState.selectedNodeIds = ["stale-selection"];
+    const manager = new CommandManager(exportHeadlessDocument(createHeadlessState()));
+
+    applyHeadlessDocument(legacyState, seed);
+    expect(manager.execute(createReplaceDocumentCommand(seed))).toEqual({ status: "changed" });
+
+    expect(manager.getSnapshot().document).toEqual(exportHeadlessDocument(legacyState));
+    expect(legacyState.selectedNodeIds).toEqual([]);
+  });
+
+  it("legacy apply 清除 replacement 中缺失的旧 datasets", () => {
+    const state = createHeadlessState({ initialDocument: buildComplexDocument() });
+    const replacement = buildComplexDocument();
+    delete replacement.runtimeDatasets;
+
+    applyHeadlessDocument(state, replacement);
+
+    expect(state.runtimeDatasets).toEqual([]);
+    expect(exportHeadlessDocument(state)).not.toHaveProperty("runtimeDatasets");
   });
 
   it("无 runtimeDatasets 的旧文档导出时不增加空字段", () => {
