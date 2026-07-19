@@ -1,13 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  addNodeFromMaterial,
-  createHeadlessState,
-  exportHeadlessDocument,
-  patchNodeDeviceInfo,
-  patchNodeText,
-  setMaterials,
-} from "../../headless";
 import * as packageRoot from "../../index";
 import { MaterialCategory } from "../../types/schema";
 import type { MaterialItem, NodeInstance } from "../../types/schema";
@@ -297,57 +289,15 @@ describe("node content commands", () => {
     ).toThrowError(TypeError);
   });
 
-  it("matches legacy add, text, and device document values with fixed identity", () => {
-    mockRandomUUID("node-shared");
-    const material = buildMaterial({ type: "text_single", name: "Text" });
-    const command = createAddNodeFromMaterialCommand({
-      material,
-      dropWorld: { x: 100, y: 80 },
-    });
-    const initialDocument = buildDocument();
-    const legacy = createHeadlessState({ initialDocument });
-    setMaterials(legacy, [material]);
-
-    expect(
-      addNodeFromMaterial(legacy, {
-        materialType: "text_single",
-        dropWorld: { x: 100, y: 80 },
-      }),
-    ).toBe("node-shared");
-    patchNodeText(legacy, { id: "node-shared", text: "Updated" });
-    patchNodeDeviceInfo(legacy, {
-      id: "node-shared",
-      deviceId: "  device-1  ",
-      deviceName: "  Device  ",
-    });
-
-    const manager = new CommandManager(initialDocument);
-    expect(manager.execute(command).status).toBe("changed");
-    expect(manager.execute(createSetNodeTextCommand("node-shared", "Updated"))).toEqual({
-      status: "changed",
-    });
-    expect(
-      manager.execute(
-        createSetNodeDeviceInfoCommand({
-          nodeId: "node-shared",
-          deviceId: "  device-1  ",
-          deviceName: "  Device  ",
-        }),
-      ),
-    ).toEqual({ status: "changed" });
-
-    expect(manager.getSnapshot().document).toEqual(exportHeadlessDocument(legacy));
-  });
-
-  it("exports only node factories from the commands layer", () => {
+  it("exports node factories through commands and the package root", () => {
     expect(commandApi).toHaveProperty("createAddNodeFromMaterialCommand");
     expect(commandApi).toHaveProperty("createSetNodeTextCommand");
     expect(commandApi).toHaveProperty("createSetNodeDeviceInfoCommand");
     expect(commandApi).not.toHaveProperty("resolveNodesWithAddedMaterial");
     expect(commandApi).not.toHaveProperty("resolveNodesWithText");
     expect(commandApi).not.toHaveProperty("resolveNodesWithDeviceInfo");
-    expect(packageRoot).not.toHaveProperty("createAddNodeFromMaterialCommand");
-    expect(packageRoot).not.toHaveProperty("createSetNodeTextCommand");
-    expect(packageRoot).not.toHaveProperty("createSetNodeDeviceInfoCommand");
+    expect(packageRoot).toHaveProperty("createAddNodeFromMaterialCommand");
+    expect(packageRoot).toHaveProperty("createSetNodeTextCommand");
+    expect(packageRoot).toHaveProperty("createSetNodeDeviceInfoCommand");
   });
 });

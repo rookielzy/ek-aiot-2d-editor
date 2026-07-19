@@ -1,17 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  applyLayerPatches,
-  applyLayerReorder,
-  applyLayerStepMove,
-  bringSelectedForward,
-  bringSelectedToFront,
-  createHeadlessState,
-  exportHeadlessDocument,
-  sendSelectedBackward,
-  sendSelectedToBack,
-  setSelectedNodeIds,
-} from "../../headless";
 import * as packageRoot from "../../index";
 import type { EditorDocument, NodeInstance } from "../../types/schema";
 import * as commandApi from "../index";
@@ -198,46 +186,6 @@ describe("layer commands", () => {
     expect(managerZIndexMap(manager)).toEqual({ a: 0, b: 2, "added-after-factory": 1 });
   });
 
-  it("keeps legacy patch, generic, and convenience wrappers in canonical parity", () => {
-    const initial = buildLayerDocument([
-      ["a", 7],
-      ["b", 2],
-      ["c", 2],
-      ["d", 12],
-    ]);
-    const legacy = createHeadlessState({ initialDocument: initial });
-    const manager = new CommandManager(initial);
-
-    applyLayerPatches(legacy, [
-      { id: "a", zIndex: 9 },
-      { id: "a", zIndex: 3 },
-    ]);
-    manager.execute(
-      createPatchNodeLayersCommand([
-        { id: "a", zIndex: 9 },
-        { id: "a", zIndex: 3 },
-      ]),
-    );
-
-    setSelectedNodeIds(legacy, ["c", "missing", "b", "b"]);
-    applyLayerReorder(legacy, "front");
-    manager.execute(createReorderNodeLayersCommand({ targetIds: ["b", "c"], kind: "front" }));
-    applyLayerStepMove(legacy, "backward");
-    manager.execute(createStepNodeLayersCommand({ targetIds: ["b", "c"], kind: "backward" }));
-    bringSelectedToFront(legacy);
-    manager.execute(createReorderNodeLayersCommand({ targetIds: ["b", "c"], kind: "front" }));
-    sendSelectedToBack(legacy);
-    manager.execute(createReorderNodeLayersCommand({ targetIds: ["b", "c"], kind: "back" }));
-    bringSelectedForward(legacy);
-    manager.execute(createStepNodeLayersCommand({ targetIds: ["b", "c"], kind: "forward" }));
-    sendSelectedBackward(legacy);
-    manager.execute(createStepNodeLayersCommand({ targetIds: ["b", "c"], kind: "backward" }));
-
-    expect(manager.getSnapshot().document).toEqual(exportHeadlessDocument(legacy));
-    expect(legacy.history.past).toHaveLength(7);
-    expect(legacy.history.lastMergeKey).toBeNull();
-  });
-
   it.each([
     ["front", "node.layer.front"],
     ["back", "node.layer.back"],
@@ -264,14 +212,14 @@ describe("layer commands", () => {
     ]);
   });
 
-  it("exports named factories and necessary kinds only through the commands barrel", () => {
+  it("exports named factories through commands and the package root", () => {
     for (const name of [
       "createPatchNodeLayersCommand",
       "createReorderNodeLayersCommand",
       "createStepNodeLayersCommand",
     ]) {
       expect(commandApi).toHaveProperty(name);
-      expect(packageRoot).not.toHaveProperty(name);
+      expect(packageRoot).toHaveProperty(name);
     }
     for (const name of [
       "projectLayerPatches",

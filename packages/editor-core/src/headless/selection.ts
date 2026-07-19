@@ -1,14 +1,7 @@
 import type { ReadonlyEditorDocument } from "../commands/types";
 import { EditorTool, type EditorTool as EditorToolValue } from "../types/interaction";
-import type { NodeInstance } from "../types/schema";
 
 import { invalidateHeadlessSessionSnapshot, type HeadlessSessionMutableState } from "./state";
-
-export interface HeadlessSelectionState {
-  nodes: NodeInstance[];
-  selectedNodeIds: string[];
-  activeTool: EditorToolValue;
-}
 
 type MutableSelectionValues = Pick<HeadlessSessionMutableState, "selectedNodeIds" | "activeTool">;
 
@@ -36,28 +29,17 @@ export function setSelectedNodeIds(
   state: HeadlessSessionMutableState,
   document: Pick<ReadonlyEditorDocument, "nodes">,
   ids: readonly string[],
-): boolean;
-/** @deprecated Temporary package-private compatibility for legacy headless writers. */
-export function setSelectedNodeIds(state: HeadlessSelectionState, ids: string[]): void;
-export function setSelectedNodeIds(
-  state: HeadlessSessionMutableState | HeadlessSelectionState,
-  documentOrIds: Pick<ReadonlyEditorDocument, "nodes"> | readonly string[],
-  ids?: readonly string[],
-): boolean | void {
-  const document = Array.isArray(documentOrIds)
-    ? { nodes: (state as HeadlessSelectionState).nodes }
-    : (documentOrIds as Pick<ReadonlyEditorDocument, "nodes">);
-  const requestedIds = Array.isArray(documentOrIds) ? documentOrIds : (ids ?? []);
-  const next = normalizeSelectedNodeIds(document, requestedIds);
+): boolean {
+  const next = normalizeSelectedNodeIds(document, ids);
 
   if (selectedNodeIdsEqual(state.selectedNodeIds, next)) {
-    return Array.isArray(documentOrIds) ? undefined : false;
+    return false;
   }
 
   Object.freeze(next);
   state.selectedNodeIds = next;
-  invalidateHeadlessSessionSnapshot(state as HeadlessSessionMutableState);
-  return Array.isArray(documentOrIds) ? undefined : true;
+  invalidateHeadlessSessionSnapshot(state);
+  return true;
 }
 
 export function clearSelection(state: MutableSelectionValues): boolean {

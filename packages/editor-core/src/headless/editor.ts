@@ -12,7 +12,7 @@ import {
   type CommandManagerResetOptions,
   type CommandManagerSnapshot,
 } from "../commands/commandManager";
-import { cloneEditorDocument } from "../commands/documentValue";
+import { cloneEditorDocument, createDefaultCanvasConfig } from "../commands/documentValue";
 import {
   createNudgeNodesCommand,
   createSetNodesVisibleCommand,
@@ -46,7 +46,6 @@ import {
   setSnappingThresholdPx as setSessionSnappingThresholdPx,
 } from "./snapping";
 import {
-  createDefaultCanvasConfig,
   createHeadlessSessionState,
   getHeadlessSessionSnapshot,
   type CreateHeadlessSessionOptions,

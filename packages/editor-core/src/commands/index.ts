@@ -2,6 +2,7 @@ export {
   areEditorDocumentsEqual,
   cloneAndFreezeJsonValue,
   cloneEditorDocument,
+  createDefaultCanvasConfig,
   createReadonlyEditorDocumentSnapshot,
   normalizeEditorDocument,
   validateEditorDocument,

@@ -10,10 +10,6 @@ import {
 
 const MIN_MATERIAL_DIMENSION = 8;
 
-export interface HeadlessMaterialsState {
-  materials: readonly DeepReadonly<MaterialItem>[];
-}
-
 function cloneMaterialItem(material: DeepReadonly<MaterialItem>): MaterialItem {
   const defaultVisual: MaterialItem["defaultVisual"] = {
     width: Number.isFinite(material.defaultVisual.width)
@@ -46,13 +42,13 @@ function createReadonlyMaterials(
 }
 
 export function setMaterials(
-  state: HeadlessMaterialsState,
+  state: HeadlessSessionMutableState,
   nextMaterials: readonly DeepReadonly<MaterialItem>[],
 ): boolean {
   const isolatedMaterials = createReadonlyMaterials(nextMaterials);
   if (areHeadlessSessionValuesEqual(state.materials, isolatedMaterials)) return false;
 
   state.materials = isolatedMaterials;
-  invalidateHeadlessSessionSnapshot(state as HeadlessSessionMutableState);
+  invalidateHeadlessSessionSnapshot(state);
   return true;
 }

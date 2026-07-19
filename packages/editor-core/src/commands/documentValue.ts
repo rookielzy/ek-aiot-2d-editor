@@ -4,7 +4,7 @@ import {
   type EditorDocumentValidationErrorCategory,
   type EditorDocumentValidationResult,
 } from "./documentValidation";
-import type { EditorDocument } from "../types/schema";
+import { CanvasSizeMode, type CanvasConfig, type EditorDocument } from "../types/schema";
 import type {
   JsonValue,
   JsonValueIsolationError,
@@ -39,6 +39,21 @@ export {
   normalizeRuntimeStyle,
   normalizeVisualStyleForNode,
 } from "./documentOperations";
+
+export function createDefaultCanvasConfig(): CanvasConfig {
+  return {
+    sizeMode: CanvasSizeMode.FIT,
+    fixedSize: { width: 1920, height: 1080 },
+    backgroundColor: "#ffffff",
+    grid: {
+      enabled: true,
+      size: 24,
+      color: "#e2e8f0",
+      opacity: 1,
+      strokeWidth: 1,
+    },
+  };
+}
 
 /** Projects an unknown value onto schema v1 and returns path-aware validation diagnostics. */
 export function validateEditorDocument(value: unknown): EditorDocumentValidationResult {

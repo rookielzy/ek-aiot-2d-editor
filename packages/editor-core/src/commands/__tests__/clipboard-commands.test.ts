@@ -2,13 +2,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  createHeadlessState,
-  deleteSelectedNodes,
-  exportHeadlessDocument,
-  pasteClipboard,
-  setSelectedNodeIds,
-} from "../../headless";
 import * as packageRoot from "../../index";
 import type { EditorDocument, NodeInstance, RuntimeVisualRule } from "../../types/schema";
 import * as commandApi from "../index";
@@ -284,41 +277,12 @@ describe("clipboard commands", () => {
     expect(manager.getSnapshot()).toBe(before);
   });
 
-  it("matches legacy paste/delete canonical documents with fixed generated identities", () => {
-    const source = buildClipboardNode("source", { zIndex: 1 });
-    const existing = buildClipboardNode("existing", { zIndex: 4 });
-    const initial = buildClipboardDocument([source, existing]);
-    const commandRandom = mockRandomUUIDs(["node-copy", "binding-copy", "rule-copy"]);
-    const pasteCommand = createPasteNodesCommand({ nodes: [source], pasteCount: 0 });
-    commandRandom.mockRestore();
-
-    const manager = new CommandManager(initial);
-    expect(manager.execute(pasteCommand).status).toBe("changed");
-
-    const legacy = createHeadlessState({ initialDocument: initial });
-    legacy.clipboard.nodes = [source];
-    legacy.clipboard.pasteCount = 0;
-    mockRandomUUIDs(["node-copy", "binding-copy", "rule-copy"]);
-    expect(pasteClipboard(legacy)).toEqual(["node-copy"]);
-    expect(manager.getSnapshot().document).toEqual(exportHeadlessDocument(legacy));
-
-    expect(
-      manager.execute(createDeleteNodesCommand({ targetIds: ["source", "missing"] })).status,
-    ).toBe("changed");
-    setSelectedNodeIds(legacy, ["missing", "source"]);
-    deleteSelectedNodes(legacy);
-    expect(manager.getSnapshot().document).toEqual(exportHeadlessDocument(legacy));
-    expect(legacy.selectedNodeIds).toEqual([]);
-    expect(legacy.clipboard.pasteCount).toBe(1);
-    expect(legacy.history.past).toHaveLength(2);
-  });
-
-  it("exports only public paste/delete factories and types from the commands barrel", () => {
+  it("exports public paste/delete factories through commands and the package root", () => {
     const output: PasteNodesCommandOutput = { nodeIds: ["node-copy"] };
     expect(output.nodeIds).toEqual(["node-copy"]);
     for (const name of ["createPasteNodesCommand", "createDeleteNodesCommand"]) {
       expect(commandApi).toHaveProperty(name);
-      expect(packageRoot).not.toHaveProperty(name);
+      expect(packageRoot).toHaveProperty(name);
     }
     for (const name of [
       "projectPasteNodesIntent",

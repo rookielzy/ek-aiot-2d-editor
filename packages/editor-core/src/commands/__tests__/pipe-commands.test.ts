@@ -2,13 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import {
-  addPipeFromWorldPoints,
-  createHeadlessState,
-  exportHeadlessDocument,
-  patchPipeFromWorldPoints,
-  patchPipeGeometryStyle,
-} from "../../headless";
 import * as packageRoot from "../../index";
 import type { EditorDocument, NodeInstance, PipeGeometryData } from "../../types/schema";
 import * as commandApi from "../index";
@@ -450,52 +443,7 @@ describe("pipe commands", () => {
     expect(events).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps legacy add, geometry, and style wrappers in canonical parity", () => {
-    const random = mockRandomUUID("pipe-shared");
-    const initial = buildPipeDocument([buildRectNode("seed", 4)]);
-    const legacy = createHeadlessState({ initialDocument: initial });
-    const manager = new CommandManager(initial);
-    const points = [
-      { x: 10, y: 20 },
-      { x: 90, y: 20 },
-    ];
-    const command = createAddPipeCommand({ points, fallbackName: "Shared pipe" });
-    random.mockReturnValue("pipe-shared" as ReturnType<typeof crypto.randomUUID>);
-
-    expect(addPipeFromWorldPoints(legacy, { points, fallbackName: "Shared pipe" })).toBe(
-      "pipe-shared",
-    );
-    expect(manager.execute(command).status).toBe("changed");
-
-    const nextPoints = [
-      { x: 20, y: 30 },
-      { x: 80, y: 70 },
-    ];
-    patchPipeFromWorldPoints(legacy, { id: "pipe-shared", pointsWorld: nextPoints });
-    expect(
-      manager.execute(
-        createUpdatePipeGeometryCommand({ id: "pipe-shared", pointsWorld: nextPoints }),
-      ).status,
-    ).toBe("changed");
-
-    const stylePatch = {
-      dashed: true,
-      flowBindingKey: "  status  ",
-      flowActiveValues: [" ON ", Number.NaN, 1],
-      flowSpeedMode: "fixed" as const,
-    };
-    patchPipeGeometryStyle(legacy, { id: "pipe-shared", patch: stylePatch });
-    expect(
-      manager.execute(createUpdatePipeStyleCommand({ id: "pipe-shared", patch: stylePatch }))
-        .status,
-    ).toBe("changed");
-
-    expect(manager.getSnapshot().document).toEqual(exportHeadlessDocument(legacy));
-    expect(legacy.history.past).toHaveLength(3);
-    expect(legacy.history.lastMergeKey).toBeNull();
-  });
-
-  it("exports only public pipe factories and the add output through the commands barrel", () => {
+  it("exports public pipe factories through commands and the package root", () => {
     const typedOutput: AddPipeCommandOutput = { pipeId: "pipe-typed" };
     expect(typedOutput.pipeId).toBe("pipe-typed");
     for (const name of [
@@ -504,7 +452,7 @@ describe("pipe commands", () => {
       "createUpdatePipeStyleCommand",
     ]) {
       expect(commandApi).toHaveProperty(name);
-      expect(packageRoot).not.toHaveProperty(name);
+      expect(packageRoot).toHaveProperty(name);
     }
     for (const name of [
       "normalizePipeWorldPoints",

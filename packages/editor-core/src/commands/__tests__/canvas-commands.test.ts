@@ -1,19 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  createHeadlessState,
-  exportHeadlessDocument,
-  setCanvasBackgroundColor,
-  setCanvasFixedSize,
-  setCanvasSizeMode,
-  setGridColor,
-  setGridEnabled,
-  setGridOpacity,
-  setGridSize,
-  setGridStrokeWidth,
-  setSnappingEnabled,
-  setSnappingThresholdPx,
-} from "../../headless";
+import { createHeadlessEditor } from "../../headless";
 import * as packageRoot from "../../index";
 import * as commandApi from "../index";
 import {
@@ -179,43 +166,6 @@ describe("canvas commands", () => {
     expect(manager.getSnapshot()).toMatchObject({ canRedo: false, documentRevision: 3 });
   });
 
-  it("matches the legacy canvas document while retaining each path's history policy", () => {
-    const initialDocument = buildDocument();
-    const legacy = createHeadlessState({ initialDocument });
-    const manager = new CommandManager(initialDocument, { now: () => 100 });
-
-    setCanvasSizeMode(legacy, "fixed");
-    setCanvasFixedSize(legacy, 640.9, 359.9);
-    setCanvasBackgroundColor(legacy, "#0f172a");
-    setGridEnabled(legacy, false);
-    setGridSize(legacy, 33.9);
-    setGridColor(legacy, "#334155");
-    setGridOpacity(legacy, 0.25);
-    setGridStrokeWidth(legacy, 7.9);
-
-    const commands = [
-      createSetCanvasSizeModeCommand("fixed"),
-      createSetCanvasFixedSizeCommand(640.9, 359.9),
-      createSetCanvasBackgroundColorCommand("#0f172a"),
-      createSetGridEnabledCommand(false),
-      createSetGridSizeCommand(33.9),
-      createSetGridColorCommand("#334155"),
-      createSetGridOpacityCommand(0.25),
-      createSetGridStrokeWidthCommand(7.9),
-    ];
-    for (const command of commands) {
-      expect(manager.execute(command)).toEqual({ status: "changed" });
-    }
-
-    expect(manager.getSnapshot().document).toEqual(exportHeadlessDocument(legacy));
-    expect(legacy.history.past).toHaveLength(1);
-    expect(legacy.history.lastMergeKey).toBe("canvas");
-    for (let index = 0; index < commands.length; index += 1) {
-      expect(manager.undo()).toEqual({ status: "changed" });
-    }
-    expect(manager.undo()).toEqual({ status: "no-op" });
-  });
-
   it("does not consult random during factory, execute, undo, or redo", () => {
     const random = vi.spyOn(globalThis.crypto, "randomUUID");
     const command = createSetGridSizeCommand(48);
@@ -228,15 +178,15 @@ describe("canvas commands", () => {
   });
 
   it("keeps snapping transient and outside both command catalogs", () => {
-    const state = createHeadlessState();
-    const manager = new CommandManager(exportHeadlessDocument(state));
-    const before = manager.getSnapshot();
+    const editor = createHeadlessEditor();
+    const before = editor.getSnapshot();
 
-    setSnappingEnabled(state, true);
-    setSnappingThresholdPx(state, 999);
+    expect(editor.setSnappingEnabled(true)).toBe(true);
+    expect(editor.setSnappingThresholdPx(999)).toBe(true);
 
-    expect(state.snapping).toEqual({ enabled: true, thresholdPx: 32 });
-    expect(manager.getSnapshot()).toBe(before);
+    expect(editor.getSnapshot().session.snapping).toEqual({ enabled: true, thresholdPx: 32 });
+    expect(editor.getSnapshot().document).toBe(before.document);
+    expect(editor.getSnapshot().documentRevision).toBe(before.documentRevision);
     expect(commandApi).not.toHaveProperty("createSetSnappingEnabledCommand");
     expect(commandApi).not.toHaveProperty("createSetSnappingThresholdPxCommand");
     expect(packageRoot).not.toHaveProperty("createSetSnappingEnabledCommand");
@@ -250,7 +200,7 @@ describe("canvas commands", () => {
       "createSetGridOpacityCommand",
       "createSetGridStrokeWidthCommand",
     ]) {
-      expect(packageRoot).not.toHaveProperty(factoryName);
+      expect(packageRoot).toHaveProperty(factoryName);
     }
   });
 });

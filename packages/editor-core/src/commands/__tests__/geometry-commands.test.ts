@@ -1,14 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  alignSelectedNodes,
-  createHeadlessState,
-  distributeSelectedNodes,
-  exportHeadlessDocument,
-  matchSelectedSizes,
-  setMaterials,
-  setSelectedNodeIds,
-} from "../../headless";
 import * as packageRoot from "../../index";
 import { MaterialCategory } from "../../types/schema";
 import type { EditorDocument, MaterialItem, NodeInstance } from "../../types/schema";
@@ -256,33 +247,6 @@ describe("derived geometry commands", () => {
     expect(manager.getSnapshot()).toBe(before);
   });
 
-  it("keeps legacy wrappers in parity with commands and preserves legacy checkpoint policy", () => {
-    const initial = buildGeometryDocument();
-    const materials = [buildMaterial("rect", "rect")];
-    const legacy = createHeadlessState({ initialDocument: initial });
-    setMaterials(legacy, materials);
-    setSelectedNodeIds(legacy, ["c", "a", "b", "a"]);
-    const manager = new CommandManager(initial);
-
-    alignSelectedNodes(legacy, { kind: "left" });
-    manager.execute(createAlignNodesCommand({ targetIds: ["a", "b", "c"], kind: "left" }));
-    distributeSelectedNodes(legacy, { kind: "vspace" });
-    manager.execute(createDistributeNodesCommand({ targetIds: ["a", "b", "c"], kind: "vspace" }));
-    matchSelectedSizes(legacy, { kind: "both" });
-    manager.execute(
-      createMatchNodeSizesCommand({
-        targetIds: ["a", "b", "c"],
-        kind: "both",
-        nodes: manager.getSnapshot().document.nodes,
-        materials,
-      }),
-    );
-
-    expect(manager.getSnapshot().document).toEqual(exportHeadlessDocument(legacy));
-    expect(legacy.history.past).toHaveLength(1);
-    expect(legacy.history.lastMergeKey).toBe("nodesVisual");
-  });
-
   it("publishes only the named geometry factories and kind/input types through commands", () => {
     for (const name of [
       "createAlignNodesCommand",
@@ -290,7 +254,7 @@ describe("derived geometry commands", () => {
       "createMatchNodeSizesCommand",
     ]) {
       expect(commandApi).toHaveProperty(name);
-      expect(packageRoot).not.toHaveProperty(name);
+      expect(packageRoot).toHaveProperty(name);
     }
     for (const name of [
       "resolveNodesWithAlignment",

@@ -62,8 +62,6 @@ import type { DocumentCommandMetadata as LeakedCommandMetadata } from "../index"
 import type { MutableEditorDocument as LeakedMutableDocument } from "../index";
 // @ts-expect-error private dispatch contracts are not exported from the command public barrel
 import type { CommandManagerDispatch as LeakedManagerDispatch } from "../index";
-// @ts-expect-error CommandManager remains commands-layer-only until the parent-plan cutover
-import type { CommandManager as RootLeakedCommandManager } from "../../index";
 // @ts-expect-error internal executor is not exported from the package root
 import type { InternalDocumentCommandExecutor as RootLeakedCommandExecutor } from "../../index";
 // @ts-expect-error internal outcome is not exported from the package root
@@ -74,8 +72,6 @@ import type { ResolvedDocumentCommand as RootLeakedResolvedCommand } from "../..
 import type { CommandHistoryLedger as RootLeakedHistoryLedger } from "../../index";
 // @ts-expect-error internal history entries are not exported from the package root
 import type { CommandHistoryEntry as RootLeakedHistoryEntry } from "../../index";
-// @ts-expect-error canvas command factories stay commands-layer-only until parent U5
-import type { createSetGridSizeCommand as RootLeakedCanvasFactory } from "../../index";
 // @ts-expect-error content command support is package-private
 import type { CommandIdentityFactory as LeakedIdentityFactory } from "../index";
 // @ts-expect-error canvas command intents and primitives are package-private
@@ -134,8 +130,6 @@ import type { DeleteNodesIntent as LeakedDeleteIntent } from "../index";
 import type { projectPasteNodesIntent as LeakedPasteProjector } from "../index";
 // @ts-expect-error paste resolvers are package-private
 import type { resolveNodesWithPastedNodes as LeakedPasteResolver } from "../index";
-// @ts-expect-error spatial factories stay commands-layer-only until parent U5
-import type { createMoveNodesCommand as RootLeakedSpatialFactory } from "../../index";
 
 type AssertInternalTypesStayPrivate = [
   LeakedCommandExecutor,
@@ -146,13 +140,11 @@ type AssertInternalTypesStayPrivate = [
   LeakedCommandMetadata,
   LeakedMutableDocument,
   LeakedManagerDispatch,
-  RootLeakedCommandManager,
   RootLeakedCommandExecutor,
   RootLeakedCommandOutcome,
   RootLeakedResolvedCommand,
   RootLeakedHistoryLedger,
   RootLeakedHistoryEntry,
-  RootLeakedCanvasFactory,
   LeakedIdentityFactory,
   LeakedCanvasCommandIntent,
   LeakedUniqueIdentityAllocator,
@@ -182,7 +174,6 @@ type AssertInternalTypesStayPrivate = [
   LeakedDeleteIntent,
   LeakedPasteProjector,
   LeakedPasteResolver,
-  RootLeakedSpatialFactory,
 ];
 void (undefined as unknown as AssertInternalTypesStayPrivate);
 
@@ -811,11 +802,11 @@ describe("command public barrel", () => {
     );
     for (const name of CONTENT_COMMAND_FACTORY_NAMES) {
       expect(commandApi[name]).toBeTypeOf("function");
-      expect(packageRoot).not.toHaveProperty(name);
+      expect(packageRoot[name]).toBe(commandApi[name]);
     }
     for (const name of SPATIAL_COMMAND_FACTORY_NAMES) {
       expect(commandApi[name]).toBeTypeOf("function");
-      expect(packageRoot).not.toHaveProperty(name);
+      expect(packageRoot[name]).toBe(commandApi[name]);
     }
     for (const name of [
       "issueDocumentCommand",
@@ -873,10 +864,10 @@ describe("command public barrel", () => {
       "DeleteNodesIntent",
     ]) {
       expect(commandApi).not.toHaveProperty(name);
-      if (name !== "captureHistoryCheckpoint") expect(packageRoot).not.toHaveProperty(name);
+      expect(packageRoot).not.toHaveProperty(name);
     }
     expect(commandApi.CommandManager).toBe(CommandManager);
-    expect(packageRoot).not.toHaveProperty("CommandManager");
+    expect(packageRoot.CommandManager).toBe(CommandManager);
 
     const manager = new CommandManager(buildDraft(), { now: () => 100 });
     const command = issueDocumentCommand(

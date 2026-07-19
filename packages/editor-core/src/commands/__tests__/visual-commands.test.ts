@@ -1,13 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  createHeadlessState,
-  exportHeadlessDocument,
-  nudgeSelectedNodes,
-  patchNodesVisual,
-  setSelectedNodeIds,
-  setSelectedNodesVisible,
-} from "../../headless";
 import * as packageRoot from "../../index";
 import type { EditorDocument, NodeInstance } from "../../types/schema";
 import * as commandApi from "../index";
@@ -285,48 +277,7 @@ describe("final visual commands", () => {
     expect(manager.undo()).toEqual({ status: "changed" });
   });
 
-  it("keeps legacy wrappers on the shared visual calculation and preserves their history policy", () => {
-    const initial = buildVisualDocument();
-    const legacy = createHeadlessState({ initialDocument: initial });
-    const manager = new CommandManager(initial);
-
-    expect(
-      patchNodesVisual(legacy, [
-        { id: "node-a", patch: { x: 30, width: 2, opacity: 0.5 } },
-        { id: "node-b", patch: { x: 40, width: 4, opacity: 0.25 } },
-      ]),
-    ).toBeUndefined();
-    manager.execute(
-      createMoveNodesCommand([
-        { id: "node-a", patch: { x: 30 } },
-        { id: "node-b", patch: { x: 40 } },
-      ]),
-    );
-    manager.execute(
-      createTransformNodesCommand([
-        { id: "node-a", patch: { width: 2 } },
-        { id: "node-b", patch: { width: 4 } },
-      ]),
-    );
-    manager.execute(
-      createPatchNodesAppearanceCommand([
-        { id: "node-a", patch: { opacity: 0.5 } },
-        { id: "node-b", patch: { opacity: 0.25 } },
-      ]),
-    );
-
-    setSelectedNodeIds(legacy, ["node-a", "node-b"]);
-    setSelectedNodesVisible(legacy, false);
-    manager.execute(createSetNodesVisibleCommand(["node-a", "node-b"], false));
-    nudgeSelectedNodes(legacy, { dx: 2, dy: -3 });
-    manager.execute(createNudgeNodesCommand(["node-a", "node-b"], { dx: 2, dy: -3 }));
-
-    expect(manager.getSnapshot().document).toEqual(exportHeadlessDocument(legacy));
-    expect(legacy.history.past).toHaveLength(1);
-    expect(legacy.history.lastMergeKey).toBe("nodesVisual");
-  });
-
-  it("exports only the public visual catalog from commands and leaves package root unchanged", () => {
+  it("exports the public visual catalog from commands and the package root", () => {
     for (const name of [
       "createMoveNodesCommand",
       "createTransformNodesCommand",
@@ -335,7 +286,7 @@ describe("final visual commands", () => {
       "createNudgeNodesCommand",
     ]) {
       expect(commandApi).toHaveProperty(name);
-      expect(packageRoot).not.toHaveProperty(name);
+      expect(packageRoot).toHaveProperty(name);
     }
     for (const name of [
       "canonicalizeCommandTargetIds",

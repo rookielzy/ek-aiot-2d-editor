@@ -1,14 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  createHeadlessState,
-  duplicateRuntimeHttpDataset,
-  exportHeadlessDocument,
-  patchRuntimeHttpDataset,
-  removeRuntimeHttpDataset,
-  reorderRuntimeHttpDataset,
-  setRuntimeHttpDatasetEnabled,
-} from "../../headless";
 import type { RuntimeHttpDataset, RuntimeHttpDatasetEntry } from "../../types/schema";
 import { RuntimeHttpDatasetMethod } from "../../types/schema";
 import {
@@ -551,63 +542,6 @@ describe("runtime dataset commands", () => {
     expect(manager.undo()).toEqual({ status: "changed" });
     expect(manager.getSnapshot().document.runtimeDatasets?.[0]?.id).toBe("dataset-1");
     expect(manager.redo()).toEqual({ status: "changed" });
-  });
-
-  it("matches the legacy ordered CRUD result with fixed identities", () => {
-    const initial = documentWithDatasets(
-      dataset("dataset-1", {
-        query: [entry("query-1", "site")],
-        headers: [entry("header-1", "Authorization")],
-      }),
-      dataset("dataset-2"),
-    );
-    const legacy = createHeadlessState({ initialDocument: initial });
-    const manager = new CommandManager(initial);
-    const legacyRandom = mockRandomUUIDSequence(["dataset-copy", "query-copy", "header-copy"]);
-    expect(
-      duplicateRuntimeHttpDataset(legacy, { datasetId: "dataset-1", nameSuffix: " 副本" }),
-    ).toBe("dataset-copy");
-    legacyRandom.mockRestore();
-    const commandRandom = mockRandomUUIDSequence(["dataset-copy", "query-copy", "header-copy"]);
-    const duplicate = createDuplicateRuntimeHttpDatasetCommand({
-      sourceDataset: initial.runtimeDatasets[0]!,
-      nameSuffix: " 副本",
-    });
-    commandRandom.mockRestore();
-
-    reorderRuntimeHttpDataset(legacy, { datasetId: "dataset-copy", toIndex: 99 });
-    setRuntimeHttpDatasetEnabled(legacy, { datasetId: "dataset-copy", enabled: false });
-    patchRuntimeHttpDataset(legacy, {
-      dataset: { ...legacy.runtimeDatasets[0]!, name: " Updated " },
-    });
-    removeRuntimeHttpDataset(legacy, { datasetId: "dataset-2" });
-
-    expect(manager.execute(duplicate)).toMatchObject({ status: "changed" });
-    expect(
-      manager.execute(
-        createReorderRuntimeHttpDatasetCommand({ datasetId: "dataset-copy", toIndex: 99 }),
-      ),
-    ).toEqual({ status: "changed" });
-    expect(
-      manager.execute(
-        createSetRuntimeHttpDatasetEnabledCommand({
-          datasetId: "dataset-copy",
-          enabled: false,
-        }),
-      ),
-    ).toEqual({ status: "changed" });
-    expect(
-      manager.execute(
-        createUpdateRuntimeHttpDatasetCommand({
-          dataset: { ...initial.runtimeDatasets[0]!, name: " Updated " },
-        }),
-      ),
-    ).toEqual({ status: "changed" });
-    expect(
-      manager.execute(createRemoveRuntimeHttpDatasetCommand({ datasetId: "dataset-2" })),
-    ).toEqual({ status: "changed" });
-
-    expect(manager.getSnapshot().document).toEqual(exportHeadlessDocument(legacy));
   });
 
   it("does not access random or runtime capabilities during execute/undo/redo", () => {

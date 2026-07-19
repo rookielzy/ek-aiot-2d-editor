@@ -9,18 +9,12 @@ import * as commandApi from "../index";
 import { CommandManager, createReplaceDocumentCommand, createSetGridSizeCommand } from "../index";
 import { buildDataset, buildDocument, buildNode } from "./command-manager.fixtures";
 import { expectAllReachableContainersFrozen } from "./testAssertions";
-// @ts-expect-error document commands stay commands-layer-only until the parent-plan cutover
-import type { createReplaceDocumentCommand as RootLeakedDocumentFactory } from "../../index";
 // @ts-expect-error document replacement preparation stays package-private
 import type { prepareDocumentReplacement as LeakedDocumentPreparation } from "../index";
 // @ts-expect-error document replacement assignment stays package-private
 import type { assignDocumentReplacement as LeakedDocumentAssignment } from "../index";
 
-type AssertDocumentInternalsStayPrivate = [
-  RootLeakedDocumentFactory,
-  LeakedDocumentPreparation,
-  LeakedDocumentAssignment,
-];
+type AssertDocumentInternalsStayPrivate = [LeakedDocumentPreparation, LeakedDocumentAssignment];
 void (undefined as unknown as AssertDocumentInternalsStayPrivate);
 
 function buildPipeNode(): NodeInstance {
@@ -184,11 +178,11 @@ describe("document replacement command", () => {
     ]);
   });
 
-  it("exports only the factory from the commands layer and keeps the package root transitional", () => {
+  it("exports the factory from commands and the package root", () => {
     expect(commandApi.createReplaceDocumentCommand).toBe(createReplaceDocumentCommand);
     expect(commandApi).not.toHaveProperty("prepareDocumentReplacement");
     expect(commandApi).not.toHaveProperty("assignDocumentReplacement");
-    expect(packageRoot).not.toHaveProperty("createReplaceDocumentCommand");
+    expect(packageRoot.createReplaceDocumentCommand).toBe(createReplaceDocumentCommand);
   });
 
   it("freezes the prepared replacement before execute and exposes no selection hint", () => {

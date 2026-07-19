@@ -6,10 +6,6 @@ const DEFAULT_SNAPPING_THRESHOLD_PX = 6;
 const MIN_SNAPPING_THRESHOLD_PX = 1;
 const MAX_SNAPPING_THRESHOLD_PX = 32;
 
-export interface HeadlessSnappingState {
-  snapping: SnappingConfig;
-}
-
 export function createDefaultSnappingConfig(): SnappingConfig {
   return Object.freeze({
     enabled: false,
@@ -35,15 +31,18 @@ export function normalizeSnappingConfig(snapping: SnappingConfig | undefined): S
   });
 }
 
-export function setSnappingEnabled(state: HeadlessSnappingState, enabled: boolean): boolean {
+export function setSnappingEnabled(state: HeadlessSessionMutableState, enabled: boolean): boolean {
   if (typeof enabled !== "boolean") return false;
   if (enabled === state.snapping.enabled) return false;
   state.snapping = Object.freeze({ ...state.snapping, enabled });
-  invalidateHeadlessSessionSnapshot(state as HeadlessSessionMutableState);
+  invalidateHeadlessSessionSnapshot(state);
   return true;
 }
 
-export function setSnappingThresholdPx(state: HeadlessSnappingState, thresholdPx: number): boolean {
+export function setSnappingThresholdPx(
+  state: HeadlessSessionMutableState,
+  thresholdPx: number,
+): boolean {
   if (!Number.isFinite(thresholdPx)) return false;
   const nextThresholdPx = Math.max(
     MIN_SNAPPING_THRESHOLD_PX,
@@ -51,6 +50,6 @@ export function setSnappingThresholdPx(state: HeadlessSnappingState, thresholdPx
   );
   if (nextThresholdPx === state.snapping.thresholdPx) return false;
   state.snapping = Object.freeze({ ...state.snapping, thresholdPx: nextThresholdPx });
-  invalidateHeadlessSessionSnapshot(state as HeadlessSessionMutableState);
+  invalidateHeadlessSessionSnapshot(state);
   return true;
 }

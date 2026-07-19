@@ -225,12 +225,12 @@ describe("spatial command manager trace", () => {
 });
 
 describe("spatial command catalog boundaries", () => {
-  it("publishes the complete explicit catalog only from the commands barrel", () => {
+  it("publishes the complete explicit catalog from commands and the package root", () => {
     const barrel = readFileSync(resolve("src/commands/index.ts"), "utf8");
     expect(barrel).not.toMatch(/export\s+\*/);
     for (const factoryName of SPATIAL_COMMAND_FACTORY_NAMES) {
       expect(commandApi[factoryName]).toBeTypeOf("function");
-      expect(packageRoot).not.toHaveProperty(factoryName);
+      expect(packageRoot[factoryName]).toBe(commandApi[factoryName]);
       expect(barrel).toContain(factoryName);
     }
     for (const internalName of [

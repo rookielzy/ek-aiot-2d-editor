@@ -28,6 +28,7 @@ describe("public api exports", () => {
     expect(core.findRuntimeDatasetKeyConflicts).toBeTypeOf("function");
     expect(core.mergeRuntimeDatasetBindingValues).toBeTypeOf("function");
     expect(core.createRuntimeHttpDatasetConnector).toBeTypeOf("function");
+    expect(core.createDefaultCanvasConfig).toBeTypeOf("function");
   });
 
   it("不暴露 UI/materials/dnd/store 相关符号", () => {
@@ -42,14 +43,33 @@ describe("public api exports", () => {
       "resolveBuiltInMaterial",
       "MATERIALS",
       "createMaterialDndPayload",
-      "CommandManager",
-      ...CONTENT_COMMAND_FACTORY_NAMES,
-      ...SPATIAL_COMMAND_FACTORY_NAMES,
     ];
 
     const api = core as Record<string, unknown>;
     for (const key of forbidden) {
       expect(api[key]).toBeUndefined();
+    }
+  });
+
+  it("公开受控 document writer 并移除 legacy writable API", () => {
+    expect(core.CommandManager).toBeTypeOf("function");
+    expect(core.createHeadlessEditor).toBeTypeOf("function");
+    for (const name of [...CONTENT_COMMAND_FACTORY_NAMES, ...SPATIAL_COMMAND_FACTORY_NAMES]) {
+      expect(core[name]).toBeTypeOf("function");
+    }
+
+    for (const name of [
+      "createHeadlessState",
+      "applyHeadlessDocument",
+      "exportHeadlessDocument",
+      "checkpointHistory",
+      "captureHistoryCheckpoint",
+      "undoHistory",
+      "redoHistory",
+      "executeHeadlessHotkeyAction",
+      "resolveHotkeyCapabilitiesFromState",
+    ] as const) {
+      expect(core).not.toHaveProperty(name);
     }
   });
 });

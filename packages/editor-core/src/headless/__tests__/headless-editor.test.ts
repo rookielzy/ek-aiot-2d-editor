@@ -61,12 +61,13 @@ function issueSelectionCommand(nodeIds: string[]) {
   );
 }
 
-describe("HeadlessEditor document facade", () => {
-  if (false) {
-    // @ts-expect-error Session initialization must stay under initialSession.
-    createHeadlessEditor({ selectedNodeIds: ["node-a"] });
-  }
+function assertSessionOptionsStayNested(): void {
+  // @ts-expect-error Session initialization must stay under initialSession.
+  createHeadlessEditor({ selectedNodeIds: ["node-a"] });
+}
+void assertSessionOptionsStayNested;
 
+describe("HeadlessEditor document facade", () => {
   it("constructs canonical frozen defaults and isolates initial sources", () => {
     const source = buildDocument([buildNode("node-a")]);
     const editor = createHeadlessEditor({

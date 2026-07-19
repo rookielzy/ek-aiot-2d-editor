@@ -1,15 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  addNodeDataBinding,
-  addNodeVisualRule,
-  createHeadlessState,
-  exportHeadlessDocument,
-  patchNodeDataBinding,
-  patchNodeVisualRule,
-  removeNodeDataBinding,
-  removeNodeVisualRule,
-} from "../../headless";
 import * as packageRoot from "../../index";
 import type { DataBindingItem, NodeInstance, RuntimeVisualRule } from "../../types/schema";
 import * as commandApi from "../index";
@@ -457,73 +447,7 @@ describe("binding and visual-rule commands", () => {
     expect(random).not.toHaveBeenCalled();
   });
 
-  it("matches legacy binding and rule CRUD with fixed identities", () => {
-    const initial = buildDocument();
-    initial.nodes = [buildBusinessNode("node-1")];
-    const legacy = createHeadlessState({ initialDocument: initial });
-    const manager = new CommandManager(initial);
-    const random = mockRandomUUID("binding-shared");
-    const addBinding = createAddNodeDataBindingCommand({
-      nodeId: "node-1",
-      propertyName: "  Temperature  ",
-    });
-    random.mockReturnValue("rule-shared" as ReturnType<typeof crypto.randomUUID>);
-    const addRule = createAddNodeVisualRuleCommand({ nodeId: "node-1", target: "fill" });
-
-    random.mockReturnValue("binding-shared" as ReturnType<typeof crypto.randomUUID>);
-    expect(addNodeDataBinding(legacy, { nodeId: "node-1", propertyName: "  Temperature  " })).toBe(
-      "binding-shared",
-    );
-    random.mockReturnValue("rule-shared" as ReturnType<typeof crypto.randomUUID>);
-    expect(addNodeVisualRule(legacy, { nodeId: "node-1", target: "fill" })).toBe("rule-shared");
-
-    const bindingReplacement = {
-      ...buildBinding("binding-shared"),
-      propertyName: "  Updated  ",
-    };
-    const ruleReplacement: RuntimeVisualRule = {
-      id: "rule-shared",
-      propertyId: "  status  ",
-      target: "fill",
-      mode: "enum",
-      cases: [{ when: "  on  ", value: "#ff0000" }],
-    };
-    patchNodeDataBinding(legacy, { nodeId: "node-1", binding: bindingReplacement });
-    patchNodeVisualRule(legacy, { nodeId: "node-1", rule: ruleReplacement });
-
-    expect(manager.execute(addBinding).status).toBe("changed");
-    expect(manager.execute(addRule).status).toBe("changed");
-    expect(
-      manager.execute(
-        createUpdateNodeDataBindingCommand({
-          nodeId: "node-1",
-          binding: bindingReplacement,
-        }),
-      ).status,
-    ).toBe("changed");
-    expect(
-      manager.execute(
-        createUpdateNodeVisualRuleCommand({ nodeId: "node-1", rule: ruleReplacement }),
-      ).status,
-    ).toBe("changed");
-    expect(manager.getSnapshot().document).toEqual(exportHeadlessDocument(legacy));
-
-    removeNodeDataBinding(legacy, { nodeId: "node-1", bindingId: "binding-shared" });
-    removeNodeVisualRule(legacy, { nodeId: "node-1", ruleId: "rule-shared" });
-    expect(
-      manager.execute(
-        createRemoveNodeDataBindingCommand({ nodeId: "node-1", bindingId: "binding-shared" }),
-      ).status,
-    ).toBe("changed");
-    expect(
-      manager.execute(
-        createRemoveNodeVisualRuleCommand({ nodeId: "node-1", ruleId: "rule-shared" }),
-      ).status,
-    ).toBe("changed");
-    expect(manager.getSnapshot().document).toEqual(exportHeadlessDocument(legacy));
-  });
-
-  it("exports only the six factories and add output types from the commands layer", () => {
+  it("exports the six factories through commands and the package root", () => {
     expect(commandApi).toHaveProperty("createAddNodeDataBindingCommand");
     expect(commandApi).toHaveProperty("createUpdateNodeDataBindingCommand");
     expect(commandApi).toHaveProperty("createRemoveNodeDataBindingCommand");
@@ -532,7 +456,7 @@ describe("binding and visual-rule commands", () => {
     expect(commandApi).toHaveProperty("createRemoveNodeVisualRuleCommand");
     expect(commandApi).not.toHaveProperty("resolveNodesWithAddedDataBinding");
     expect(commandApi).not.toHaveProperty("resolveNodesWithUpdatedVisualRule");
-    expect(packageRoot).not.toHaveProperty("createAddNodeDataBindingCommand");
-    expect(packageRoot).not.toHaveProperty("createAddNodeVisualRuleCommand");
+    expect(packageRoot).toHaveProperty("createAddNodeDataBindingCommand");
+    expect(packageRoot).toHaveProperty("createAddNodeVisualRuleCommand");
   });
 });
