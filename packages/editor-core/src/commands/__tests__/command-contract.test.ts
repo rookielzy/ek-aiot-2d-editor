@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import * as packageRoot from "../../index";
-import { EditorSchemaVersion } from "../../types/schema";
+import { EditorSchemaVersion, RuntimeVisualRuleTarget } from "../../types/schema";
 import type { EditorDocument } from "../../types/schema";
 import {
   isIssuedDocumentCommand,
@@ -31,6 +31,14 @@ import type {
   ReadonlyEditorDocument,
 } from "../index";
 import { CommandManager } from "../index";
+import {
+  CONTENT_COMMAND_FACTORY_NAMES,
+  buildContentBinding,
+  buildContentDataset,
+  buildContentMaterial,
+  buildContentReplacementDocument,
+  buildContentRule,
+} from "./content-command.fixtures";
 import { expectAllReachableContainersFrozen } from "./testAssertions";
 // @ts-expect-error internal executor is not exported from the command public barrel
 import type { InternalDocumentCommandExecutor as LeakedCommandExecutor } from "../index";
@@ -66,6 +74,28 @@ import type { createSetGridSizeCommand as RootLeakedCanvasFactory } from "../../
 import type { CommandIdentityFactory as LeakedIdentityFactory } from "../index";
 // @ts-expect-error canvas command intents and primitives are package-private
 import type { CanvasCommandIntent as LeakedCanvasCommandIntent } from "../index";
+// @ts-expect-error content command allocators are package-private
+import type { allocateCommandIdentity as LeakedIdentityAllocator } from "../index";
+// @ts-expect-error issuer functions are package-private
+import type { issueDocumentCommand as LeakedCommandIssuer } from "../index";
+// @ts-expect-error issuer resolvers are package-private
+import type { resolveIssuedDocumentCommand as LeakedCommandResolver } from "../index";
+// @ts-expect-error node command intents are package-private
+import type { AddNodeFromMaterialIntent as LeakedNodeIntent } from "../index";
+// @ts-expect-error binding default builders are package-private
+import type { createDefaultDataBindingWithIdentity as LeakedBindingBuilder } from "../index";
+// @ts-expect-error rule default builders are package-private
+import type { createDefaultVisualRuleWithIdentity as LeakedRuleBuilder } from "../index";
+// @ts-expect-error dataset default builders are package-private
+import type { createDefaultRuntimeHttpDatasetWithIdentity as LeakedDatasetBuilder } from "../index";
+// @ts-expect-error dataset duplicate intents are package-private
+import type { RuntimeDatasetDuplicateIntent as LeakedDatasetDuplicateIntent } from "../index";
+// @ts-expect-error document assignment targets are package-private
+import type { DocumentReplacementTarget as LeakedDocumentReplacementTarget } from "../index";
+// @ts-expect-error document replacement primitives are package-private
+import type { assignDocumentReplacement as LeakedDocumentReplacementPrimitive } from "../index";
+// @ts-expect-error legacy checkpoints are not available from the commands layer
+import type { captureHistoryCheckpoint as LeakedLegacyCheckpoint } from "../index";
 
 type AssertInternalTypesStayPrivate = [
   LeakedCommandExecutor,
@@ -85,6 +115,17 @@ type AssertInternalTypesStayPrivate = [
   RootLeakedCanvasFactory,
   LeakedIdentityFactory,
   LeakedCanvasCommandIntent,
+  LeakedIdentityAllocator,
+  LeakedCommandIssuer,
+  LeakedCommandResolver,
+  LeakedNodeIntent,
+  LeakedBindingBuilder,
+  LeakedRuleBuilder,
+  LeakedDatasetBuilder,
+  LeakedDatasetDuplicateIntent,
+  LeakedDocumentReplacementTarget,
+  LeakedDocumentReplacementPrimitive,
+  LeakedLegacyCheckpoint,
 ];
 void (undefined as unknown as AssertInternalTypesStayPrivate);
 
@@ -216,6 +257,21 @@ function assertLifecycleResultContract(result: CommandManagerLifecycleResult): s
   }
 }
 
+function assertCatalogResultContract(result: DocumentCommandExecutionResult): string {
+  switch (result.status) {
+    case "changed":
+      return "changed";
+    case "no-op":
+      return "no-op";
+    case "failed":
+      return `${result.reason}:${result.message}`;
+    default: {
+      const exhaustive: never = result;
+      return exhaustive;
+    }
+  }
+}
+
 function assertCommandManagerBarrelConsumer(
   document: EditorDocument,
   command: DocumentCommand<{ nodeId: string }>,
@@ -252,6 +308,56 @@ function assertCommandManagerBarrelConsumer(
 void assertNavigationResultContract;
 void assertLifecycleResultContract;
 void assertCommandManagerBarrelConsumer;
+
+function assertContentFactoryBarrelConsumer(manager: CommandManager): void {
+  const material = buildContentMaterial();
+  const commands: DocumentCommand[] = [
+    commandApi.createSetCanvasSizeModeCommand("fixed"),
+    commandApi.createSetCanvasFixedSizeCommand(1920, 1080),
+    commandApi.createSetCanvasBackgroundColorCommand("#ffffff"),
+    commandApi.createSetGridEnabledCommand(false),
+    commandApi.createSetGridSizeCommand(32),
+    commandApi.createSetGridColorCommand("#cbd5e1"),
+    commandApi.createSetGridOpacityCommand(0.5),
+    commandApi.createSetGridStrokeWidthCommand(2),
+    commandApi.createAddNodeFromMaterialCommand({ material, dropWorld: { x: 100, y: 100 } }),
+    commandApi.createSetNodeTextCommand("node-1", "Label"),
+    commandApi.createSetNodeDeviceInfoCommand({
+      nodeId: "node-1",
+      deviceId: "device-1",
+      deviceName: "Device",
+    }),
+    commandApi.createAddNodeDataBindingCommand({ nodeId: "node-1" }),
+    commandApi.createUpdateNodeDataBindingCommand({
+      nodeId: "node-1",
+      binding: buildContentBinding(),
+    }),
+    commandApi.createRemoveNodeDataBindingCommand({
+      nodeId: "node-1",
+      bindingId: "binding-1",
+    }),
+    commandApi.createAddNodeVisualRuleCommand({
+      nodeId: "node-1",
+      target: RuntimeVisualRuleTarget.FILL,
+    }),
+    commandApi.createUpdateNodeVisualRuleCommand({ nodeId: "node-1", rule: buildContentRule() }),
+    commandApi.createRemoveNodeVisualRuleCommand({ nodeId: "node-1", ruleId: "rule-1" }),
+    commandApi.createAddRuntimeHttpDatasetCommand(),
+    commandApi.createUpdateRuntimeHttpDatasetCommand({ dataset: buildContentDataset() }),
+    commandApi.createDuplicateRuntimeHttpDatasetCommand({ sourceDataset: buildContentDataset() }),
+    commandApi.createRemoveRuntimeHttpDatasetCommand({ datasetId: "dataset-1" }),
+    commandApi.createSetRuntimeHttpDatasetEnabledCommand({
+      datasetId: "dataset-1",
+      enabled: false,
+    }),
+    commandApi.createReorderRuntimeHttpDatasetCommand({ datasetId: "dataset-1", toIndex: 0 }),
+    commandApi.createReplaceDocumentCommand(buildContentReplacementDocument()),
+  ];
+
+  for (const command of commands) assertCatalogResultContract(manager.execute(command));
+}
+
+void assertContentFactoryBarrelConsumer;
 
 const invalidNoOpResult: DocumentCommandExecutionResult = {
   status: "no-op",
@@ -577,16 +683,13 @@ describe("command public barrel", () => {
         "createReadonlyEditorDocumentSnapshot",
         "normalizeEditorDocument",
         "validateEditorDocument",
-        "createSetCanvasSizeModeCommand",
-        "createSetCanvasFixedSizeCommand",
-        "createSetCanvasBackgroundColorCommand",
-        "createSetGridEnabledCommand",
-        "createSetGridSizeCommand",
-        "createSetGridColorCommand",
-        "createSetGridOpacityCommand",
-        "createSetGridStrokeWidthCommand",
+        ...CONTENT_COMMAND_FACTORY_NAMES,
       ]),
     );
+    for (const name of CONTENT_COMMAND_FACTORY_NAMES) {
+      expect(commandApi[name]).toBeTypeOf("function");
+      expect(packageRoot).not.toHaveProperty(name);
+    }
     for (const name of [
       "issueDocumentCommand",
       "isIssuedDocumentCommand",
@@ -602,12 +705,32 @@ describe("command public barrel", () => {
       "dispatchListeners",
       "allocateCommandIdentity",
       "requireNonBlankIdentity",
+      "commandInputTypeError",
       "resolveNextCanvasConfig",
+      "projectCanvasCommandIntent",
+      "projectNodeMaterial",
+      "projectNodeDropWorld",
+      "buildNodeFromProjectedMaterial",
+      "resolveNodesWithAddedMaterial",
+      "createDefaultDataBindingWithIdentity",
+      "projectDataBindingReplacement",
+      "resolveNodesWithAddedDataBinding",
+      "createDefaultVisualRuleWithIdentity",
+      "projectRuntimeVisualRuleReplacement",
+      "resolveNodesWithAddedVisualRule",
+      "createDefaultRuntimeHttpDatasetWithIdentity",
+      "projectRuntimeDatasetReplacement",
+      "resolveRuntimeDatasetsWithAddedDataset",
+      "prepareDocumentReplacement",
+      "assignDocumentReplacement",
+      "DocumentReplacementTarget",
+      "MutableEditorDocument",
+      "captureHistoryCheckpoint",
       "createSetSnappingEnabledCommand",
       "createSetSnappingThresholdPxCommand",
     ]) {
       expect(commandApi).not.toHaveProperty(name);
-      expect(packageRoot).not.toHaveProperty(name);
+      if (name !== "captureHistoryCheckpoint") expect(packageRoot).not.toHaveProperty(name);
     }
     expect(commandApi.CommandManager).toBe(CommandManager);
     expect(packageRoot).not.toHaveProperty("CommandManager");

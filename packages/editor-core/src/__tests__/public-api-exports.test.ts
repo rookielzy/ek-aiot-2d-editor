@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { CONTENT_COMMAND_FACTORY_NAMES } from "../commands/__tests__/content-command.fixtures";
 import * as core from "../index";
 
 describe("public api exports", () => {
@@ -40,6 +41,8 @@ describe("public api exports", () => {
       "resolveBuiltInMaterial",
       "MATERIALS",
       "createMaterialDndPayload",
+      "CommandManager",
+      ...CONTENT_COMMAND_FACTORY_NAMES,
     ];
 
     const api = core as Record<string, unknown>;
