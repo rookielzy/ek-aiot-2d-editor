@@ -74,13 +74,18 @@ describe("headless geometry + layer actions", () => {
     });
 
     setSelectedNodeIds(state, ["a", "b"]);
-    alignSelectedNodes(state, { kind: "left" });
+    expect(alignSelectedNodes(state, { kind: "left" })).toBeUndefined();
 
     expect(state.nodes.find((n) => n.id === "a")!.visual.x).toBe(10);
     expect(state.nodes.find((n) => n.id === "b")!.visual.x).toBe(10);
     expect(state.nodes.find((n) => n.id === "c")!.visual.x).toBe(90);
     expect(state.history.past.length).toBe(1);
     expect(state.history.lastMergeKey).toBe("nodesVisual");
+
+    state.history.future = [exportHeadlessDocument(state)];
+    expect(alignSelectedNodes(state, { kind: "left" })).toBeUndefined();
+    expect(state.history.past.length).toBe(1);
+    expect(state.history.future.length).toBe(1);
   });
 
   it("distributeSelectedNodes hspace uses bbox span and keeps first/last fixed", () => {

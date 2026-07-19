@@ -1,4 +1,5 @@
-import type { NodeInstance } from "../types/schema";
+import type { MaterialItem, NodeInstance } from "../types/schema";
+import { fallbackRenderTypeForNodeType, shouldKeepRatioForRenderType } from "../utils/render";
 import { issueDocumentCommand } from "./commandIssuer";
 import {
   canonicalizeCommandTargetIds,
@@ -8,7 +9,28 @@ import {
   type ProjectedVisualNodePatch,
   type RawVisualNodePatch,
 } from "./spatialCommandSupport";
-import type { DocumentCommand } from "./types";
+import type { DeepReadonly, DocumentCommand } from "./types";
+
+export type AlignKind = "left" | "right" | "top" | "bottom" | "hcenter" | "vcenter";
+export type DistributeKind = "hspace" | "vspace";
+export type MatchSizeKind = "width" | "height" | "both";
+
+export type AlignNodesCommandInput = {
+  readonly targetIds: readonly string[];
+  readonly kind: AlignKind;
+};
+
+export type DistributeNodesCommandInput = {
+  readonly targetIds: readonly string[];
+  readonly kind: DistributeKind;
+};
+
+export type MatchNodeSizesCommandInput = {
+  readonly targetIds: readonly string[];
+  readonly kind: MatchSizeKind;
+  readonly nodes: readonly DeepReadonly<NodeInstance>[];
+  readonly materials: readonly DeepReadonly<MaterialItem>[];
+};
 
 export type MoveNodesCommandPatch = {
   readonly id: string;
@@ -54,6 +76,28 @@ type NudgeNodesCommandIntent = {
   readonly dx: number | null;
   readonly dy: number | null;
 };
+
+type AlignNodesCommandIntent = {
+  readonly targetIds: string[];
+  readonly kind: AlignKind;
+};
+
+type DistributeNodesCommandIntent = {
+  readonly targetIds: string[];
+  readonly kind: DistributeKind;
+};
+
+type KeepRatioDecision = { readonly id: string; readonly keepRatio: boolean };
+
+type MatchNodeSizesCommandIntent = {
+  readonly targetIds: string[];
+  readonly kind: MatchSizeKind;
+  readonly keepRatioDecisions: KeepRatioDecision[];
+};
+
+type GeometryPatch = { readonly id: string; readonly patch: Partial<NodeInstance["visual"]> };
+type IndexedNode = { readonly node: NodeInstance; readonly sortIndex: number };
+type MatchSizeItem = { readonly node: NodeInstance; readonly keepRatio: boolean };
 
 const MOVE_FIELDS = ["x", "y"] as const;
 const TRANSFORM_FIELDS = ["x", "y", "width", "height", "rotation", "scaleX", "scaleY"] as const;
@@ -165,6 +209,298 @@ export function createNudgeNodesCommand(
     intent,
     (draft, frozenIntent) => {
       const nextNodes = resolveNodesWithNudge(draft.nodes, frozenIntent.targetIds, frozenIntent);
+      if (nextNodes) draft.nodes = nextNodes;
+      return {};
+    },
+  );
+}
+
+function isFinitePositive(value: number): boolean {
+  return Number.isFinite(value) && value > 0;
+}
+
+function isGeometryNodeValid(node: NodeInstance): boolean {
+  const visual = node.visual;
+  return (
+    typeof node.id === "string" &&
+    node.id.length > 0 &&
+    Number.isFinite(visual.x) &&
+    Number.isFinite(visual.y) &&
+    isFinitePositive(visual.width) &&
+    isFinitePositive(visual.height)
+  );
+}
+
+function bboxOf(nodes: readonly NodeInstance[]): {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  centerX: number;
+  centerY: number;
+} {
+  const first = nodes[0];
+  if (!first) throw new Error("bboxOf requires at least 1 node");
+
+  let minX = first.visual.x;
+  let minY = first.visual.y;
+  let maxX = first.visual.x + first.visual.width;
+  let maxY = first.visual.y + first.visual.height;
+
+  for (const node of nodes.slice(1)) {
+    minX = Math.min(minX, node.visual.x);
+    minY = Math.min(minY, node.visual.y);
+    maxX = Math.max(maxX, node.visual.x + node.visual.width);
+    maxY = Math.max(maxY, node.visual.y + node.visual.height);
+  }
+
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    centerX: (minX + maxX) / 2,
+    centerY: (minY + maxY) / 2,
+  };
+}
+
+function applyGeometryPatches(
+  nodes: readonly NodeInstance[],
+  patches: readonly GeometryPatch[],
+): NodeInstance[] | undefined {
+  return resolveNodesWithVisualPatches(
+    nodes,
+    projectVisualPatches(patches, ["x", "y", "width", "height"]),
+  );
+}
+
+function buildAlignPatches(nodes: readonly NodeInstance[], kind: AlignKind): GeometryPatch[] {
+  if (nodes.length < 2) return [];
+  const box = bboxOf(nodes);
+  const patches: GeometryPatch[] = [];
+
+  for (const node of nodes) {
+    const visual = node.visual;
+    if (kind === "left") {
+      if (visual.x !== box.minX) patches.push({ id: node.id, patch: { x: box.minX } });
+    } else if (kind === "right") {
+      const x = box.maxX - visual.width;
+      if (visual.x !== x) patches.push({ id: node.id, patch: { x } });
+    } else if (kind === "top") {
+      if (visual.y !== box.minY) patches.push({ id: node.id, patch: { y: box.minY } });
+    } else if (kind === "bottom") {
+      const y = box.maxY - visual.height;
+      if (visual.y !== y) patches.push({ id: node.id, patch: { y } });
+    } else if (kind === "hcenter") {
+      const x = box.centerX - visual.width / 2;
+      if (visual.x !== x) patches.push({ id: node.id, patch: { x } });
+    } else {
+      const y = box.centerY - visual.height / 2;
+      if (visual.y !== y) patches.push({ id: node.id, patch: { y } });
+    }
+  }
+
+  return patches;
+}
+
+function compareHorizontal(left: IndexedNode, right: IndexedNode): number {
+  return (
+    left.node.visual.x - right.node.visual.x ||
+    left.node.visual.y - right.node.visual.y ||
+    left.sortIndex - right.sortIndex
+  );
+}
+
+function compareVertical(left: IndexedNode, right: IndexedNode): number {
+  return (
+    left.node.visual.y - right.node.visual.y ||
+    left.node.visual.x - right.node.visual.x ||
+    left.sortIndex - right.sortIndex
+  );
+}
+
+function buildHorizontalDistributePatches(items: readonly IndexedNode[]): GeometryPatch[] {
+  const first = items[0];
+  const last = items.at(-1);
+  if (!first || !last) return [];
+  const span = last.node.visual.x + last.node.visual.width - first.node.visual.x;
+  const occupied = items.reduce((sum, item) => sum + item.node.visual.width, 0);
+  const gap = (span - occupied) / (items.length - 1);
+  const patches: GeometryPatch[] = [];
+  let cursor = first.node.visual.x + first.node.visual.width + gap;
+
+  for (const item of items.slice(1)) {
+    const x = cursor;
+    if (item.node.visual.x !== x) patches.push({ id: item.node.id, patch: { x } });
+    cursor = x + item.node.visual.width + gap;
+  }
+  return patches;
+}
+
+function buildVerticalDistributePatches(items: readonly IndexedNode[]): GeometryPatch[] {
+  const first = items[0];
+  const last = items.at(-1);
+  if (!first || !last) return [];
+  const span = last.node.visual.y + last.node.visual.height - first.node.visual.y;
+  const occupied = items.reduce((sum, item) => sum + item.node.visual.height, 0);
+  const gap = (span - occupied) / (items.length - 1);
+  const patches: GeometryPatch[] = [];
+  let cursor = first.node.visual.y + first.node.visual.height + gap;
+
+  for (const item of items.slice(1)) {
+    const y = cursor;
+    if (item.node.visual.y !== y) patches.push({ id: item.node.id, patch: { y } });
+    cursor = y + item.node.visual.height + gap;
+  }
+  return patches;
+}
+
+function resolveAspectRatio(node: NodeInstance): number {
+  const ratio = node.visual.height / node.visual.width;
+  return Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
+}
+
+function buildMatchSizePatches(
+  items: readonly MatchSizeItem[],
+  kind: MatchSizeKind,
+): GeometryPatch[] {
+  if (items.length < 2) return [];
+  const targetWidth = Math.max(...items.map((item) => item.node.visual.width));
+  const targetHeight = Math.max(...items.map((item) => item.node.visual.height));
+  const patches: GeometryPatch[] = [];
+
+  for (const item of items) {
+    const patch: Partial<NodeInstance["visual"]> = {};
+    if (kind === "width" || kind === "both") {
+      if (item.node.visual.width !== targetWidth) patch.width = targetWidth;
+    }
+    if (kind === "height" || kind === "both") {
+      if (item.node.visual.height !== targetHeight) patch.height = targetHeight;
+    }
+    if (kind === "width" && item.keepRatio) {
+      const height = targetWidth * resolveAspectRatio(item.node);
+      if (item.node.visual.height !== height) patch.height = height;
+    }
+    if (kind === "height" && item.keepRatio) {
+      const width = targetHeight / resolveAspectRatio(item.node);
+      if (item.node.visual.width !== width) patch.width = width;
+    }
+    if (Object.keys(patch).length > 0) patches.push({ id: item.node.id, patch });
+  }
+  return patches;
+}
+
+export function projectKeepRatioDecisions(
+  nodes: readonly DeepReadonly<NodeInstance>[],
+  materials: readonly DeepReadonly<MaterialItem>[],
+  targetIds: readonly string[],
+): KeepRatioDecision[] {
+  const targetSet = new Set(targetIds);
+  return nodes
+    .filter((node) => targetSet.has(node.id))
+    .map((node) => {
+      const material = materials.find((item) => item.type === node.type);
+      const renderType =
+        material?.defaultVisual.renderType ?? fallbackRenderTypeForNodeType(node.type);
+      return { id: node.id, keepRatio: shouldKeepRatioForRenderType(renderType) };
+    });
+}
+
+export function resolveNodesWithAlignment(
+  nodes: readonly NodeInstance[],
+  targetIds: readonly string[],
+  kind: AlignKind,
+): NodeInstance[] | undefined {
+  const targetSet = new Set(targetIds);
+  const targets = nodes.filter((node) => targetSet.has(node.id) && isGeometryNodeValid(node));
+  return applyGeometryPatches(nodes, buildAlignPatches(targets, kind));
+}
+
+export function resolveNodesWithDistribution(
+  nodes: readonly NodeInstance[],
+  targetIds: readonly string[],
+  kind: DistributeKind,
+): NodeInstance[] | undefined {
+  const targetSet = new Set(targetIds);
+  const items = nodes
+    .map((node, sortIndex) => ({ node, sortIndex }))
+    .filter((item) => targetSet.has(item.node.id) && isGeometryNodeValid(item.node));
+  if (items.length < 3) return undefined;
+  const ordered = [...items].sort(kind === "hspace" ? compareHorizontal : compareVertical);
+  const patches =
+    kind === "hspace"
+      ? buildHorizontalDistributePatches(ordered)
+      : buildVerticalDistributePatches(ordered);
+  return applyGeometryPatches(nodes, patches);
+}
+
+export function resolveNodesWithMatchedSizes(
+  nodes: readonly NodeInstance[],
+  targetIds: readonly string[],
+  keepRatioDecisions: readonly KeepRatioDecision[],
+  kind: MatchSizeKind,
+): NodeInstance[] | undefined {
+  const targetSet = new Set(targetIds);
+  const keepRatioById = new Map(keepRatioDecisions.map((item) => [item.id, item.keepRatio]));
+  const items = nodes
+    .filter((node) => targetSet.has(node.id) && isGeometryNodeValid(node))
+    .map((node) => ({ node, keepRatio: keepRatioById.get(node.id) ?? false }));
+  return applyGeometryPatches(nodes, buildMatchSizePatches(items, kind));
+}
+
+export function createAlignNodesCommand(input: AlignNodesCommandInput): DocumentCommand {
+  const intent: AlignNodesCommandIntent = {
+    targetIds: canonicalizeCommandTargetIds(input.targetIds),
+    kind: input.kind,
+  };
+  return issueDocumentCommand({ type: "node.geometry.align" }, intent, (draft, frozenIntent) => {
+    const nextNodes = resolveNodesWithAlignment(
+      draft.nodes,
+      frozenIntent.targetIds,
+      frozenIntent.kind,
+    );
+    if (nextNodes) draft.nodes = nextNodes;
+    return {};
+  });
+}
+
+export function createDistributeNodesCommand(input: DistributeNodesCommandInput): DocumentCommand {
+  const intent: DistributeNodesCommandIntent = {
+    targetIds: canonicalizeCommandTargetIds(input.targetIds),
+    kind: input.kind,
+  };
+  return issueDocumentCommand(
+    { type: "node.geometry.distribute" },
+    intent,
+    (draft, frozenIntent) => {
+      const nextNodes = resolveNodesWithDistribution(
+        draft.nodes,
+        frozenIntent.targetIds,
+        frozenIntent.kind,
+      );
+      if (nextNodes) draft.nodes = nextNodes;
+      return {};
+    },
+  );
+}
+
+export function createMatchNodeSizesCommand(input: MatchNodeSizesCommandInput): DocumentCommand {
+  const targetIds = canonicalizeCommandTargetIds(input.targetIds);
+  const intent: MatchNodeSizesCommandIntent = {
+    targetIds,
+    kind: input.kind,
+    keepRatioDecisions: projectKeepRatioDecisions(input.nodes, input.materials, targetIds),
+  };
+  return issueDocumentCommand(
+    { type: "node.geometry.match-size" },
+    intent,
+    (draft, frozenIntent) => {
+      const nextNodes = resolveNodesWithMatchedSizes(
+        draft.nodes,
+        frozenIntent.targetIds,
+        frozenIntent.keepRatioDecisions,
+        frozenIntent.kind,
+      );
       if (nextNodes) draft.nodes = nextNodes;
       return {};
     },

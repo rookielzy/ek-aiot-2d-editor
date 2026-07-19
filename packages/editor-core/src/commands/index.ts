@@ -92,6 +92,9 @@ export type {
 } from "./runtimeDatasetCommands";
 export { createReplaceDocumentCommand } from "./documentCommands";
 export {
+  createAlignNodesCommand,
+  createDistributeNodesCommand,
+  createMatchNodeSizesCommand,
   createMoveNodesCommand,
   createNudgeNodesCommand,
   createPatchNodesAppearanceCommand,
@@ -99,6 +102,12 @@ export {
   createTransformNodesCommand,
 } from "./geometryCommands";
 export type {
+  AlignKind,
+  AlignNodesCommandInput,
+  DistributeKind,
+  DistributeNodesCommandInput,
+  MatchNodeSizesCommandInput,
+  MatchSizeKind,
   MoveNodesCommandInput,
   MoveNodesCommandPatch,
   PatchNodesAppearanceCommandInput,
