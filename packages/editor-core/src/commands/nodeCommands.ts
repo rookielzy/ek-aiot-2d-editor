@@ -130,12 +130,11 @@ export function resolveNodesWithAddedMaterial(
   intent: AddNodeFromMaterialIntent,
 ): NodeInstance[] | undefined {
   if (intent.dropWorld.x === null || intent.dropWorld.y === null) return undefined;
-  if (nodes.some((node) => node.id === intent.nodeId)) return undefined;
-
-  const maxZIndex = nodes.reduce(
-    (currentMax, node) => Math.max(currentMax, node.visual.zIndex),
-    -1,
-  );
+  let maxZIndex = -1;
+  for (const node of nodes) {
+    if (node.id === intent.nodeId) return undefined;
+    maxZIndex = Math.max(maxZIndex, node.visual.zIndex);
+  }
   const node = buildNodeFromProjectedMaterial({
     nodeId: intent.nodeId,
     material: intent.material,

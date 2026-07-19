@@ -1,16 +1,9 @@
 import type { EditorDocument, RuntimeHttpDataset } from "../types/schema";
 import { issueDocumentCommand } from "./commandIssuer";
+import type { JsonIntentProjection } from "./contentCommandSupport";
 import { cloneEditorDocument, normalizeEditorDocument } from "./documentOperations";
 import { validateEditorDocument } from "./documentValue";
-import type { DeepReadonly, DocumentCommand, JsonPrimitive } from "./types";
-
-type JsonIntentProjection<TValue> = TValue extends JsonPrimitive
-  ? TValue
-  : TValue extends readonly (infer TItem)[]
-    ? JsonIntentProjection<TItem>[]
-    : TValue extends object
-      ? { [TKey in keyof TValue]: JsonIntentProjection<TValue[TKey]> }
-      : never;
+import type { DeepReadonly, DocumentCommand } from "./types";
 
 type DocumentReplacementIntent = {
   readonly replacement: JsonIntentProjection<EditorDocument>;

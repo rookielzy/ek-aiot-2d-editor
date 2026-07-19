@@ -97,44 +97,48 @@ export function resolveNextCanvasConfig(
   }
 }
 
-function createCanvasCommand(type: string, input: CanvasCommandInput): DocumentCommand {
-  return issueDocumentCommand({ type }, projectCanvasCommandIntent(input), (draft, intent) => {
-    const nextCanvas = resolveNextCanvasConfig(draft.canvas, intent);
-    if (nextCanvas) draft.canvas = nextCanvas;
-    return {};
-  });
+function createCanvasCommand(input: CanvasCommandInput): DocumentCommand {
+  return issueDocumentCommand(
+    { type: `canvas.${input.kind}` },
+    projectCanvasCommandIntent(input),
+    (draft, intent) => {
+      const nextCanvas = resolveNextCanvasConfig(draft.canvas, intent);
+      if (nextCanvas) draft.canvas = nextCanvas;
+      return {};
+    },
+  );
 }
 
 export function createSetCanvasSizeModeCommand(mode: CanvasSizeModeValue): DocumentCommand {
-  return createCanvasCommand("canvas.set-size-mode", { kind: "set-size-mode", mode });
+  return createCanvasCommand({ kind: "set-size-mode", mode });
 }
 
 export function createSetCanvasFixedSizeCommand(width: number, height: number): DocumentCommand {
-  return createCanvasCommand("canvas.set-fixed-size", { kind: "set-fixed-size", width, height });
+  return createCanvasCommand({ kind: "set-fixed-size", width, height });
 }
 
 export function createSetCanvasBackgroundColorCommand(color: string): DocumentCommand {
-  return createCanvasCommand("canvas.set-background", { kind: "set-background", color });
+  return createCanvasCommand({ kind: "set-background", color });
 }
 
 export function createSetGridEnabledCommand(enabled: boolean): DocumentCommand {
-  return createCanvasCommand("canvas.set-grid-enabled", { kind: "set-grid-enabled", enabled });
+  return createCanvasCommand({ kind: "set-grid-enabled", enabled });
 }
 
 export function createSetGridSizeCommand(size: number): DocumentCommand {
-  return createCanvasCommand("canvas.set-grid-size", { kind: "set-grid-size", size });
+  return createCanvasCommand({ kind: "set-grid-size", size });
 }
 
 export function createSetGridColorCommand(color: string): DocumentCommand {
-  return createCanvasCommand("canvas.set-grid-color", { kind: "set-grid-color", color });
+  return createCanvasCommand({ kind: "set-grid-color", color });
 }
 
 export function createSetGridOpacityCommand(opacity: number): DocumentCommand {
-  return createCanvasCommand("canvas.set-grid-opacity", { kind: "set-grid-opacity", opacity });
+  return createCanvasCommand({ kind: "set-grid-opacity", opacity });
 }
 
 export function createSetGridStrokeWidthCommand(strokeWidth: number): DocumentCommand {
-  return createCanvasCommand("canvas.set-grid-stroke-width", {
+  return createCanvasCommand({
     kind: "set-grid-stroke-width",
     strokeWidth,
   });

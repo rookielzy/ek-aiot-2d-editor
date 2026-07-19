@@ -1,4 +1,5 @@
 import type { DataBindingItem, MaterialItem, NodeInstance } from "../types/schema";
+import { createDefaultDataBindingWithIdentity } from "../commands/bindingCommands";
 import {
   buildNodeFromProjectedMaterial,
   projectNodeDeviceInfo,
@@ -9,42 +10,13 @@ import {
   resolveTextMultiFallback,
 } from "../commands/nodeCommands";
 
-import { normalizeDataBindingItem } from "./document";
 import { captureHistoryCheckpoint } from "./history";
 import type { HeadlessState } from "./state";
-
-const DEFAULT_DATA_BINDING_NAME_FALLBACK = "New Binding";
 
 export function createDefaultDataBindingItem(
   params: { propertyName?: string; fallbackPropertyName?: string } = {},
 ): DataBindingItem {
-  const resolvedPropertyName =
-    typeof params.propertyName === "string"
-      ? params.propertyName
-      : typeof params.fallbackPropertyName === "string"
-        ? params.fallbackPropertyName
-        : DEFAULT_DATA_BINDING_NAME_FALLBACK;
-
-  return normalizeDataBindingItem({
-    id: crypto.randomUUID(),
-    propertyId: "",
-    propertyName: resolvedPropertyName,
-    relativeVisual: {
-      x: 0,
-      y: -20,
-      fontSize: 13,
-      fill: "#0f172a",
-      fontFamily: "Arial",
-      align: "left",
-      visible: true,
-    },
-    format: {
-      unit: "",
-      precision: 1,
-      prefix: undefined,
-      suffix: undefined,
-    },
-  });
+  return createDefaultDataBindingWithIdentity(crypto.randomUUID(), params);
 }
 
 export function createNodeFromMaterial(params: {

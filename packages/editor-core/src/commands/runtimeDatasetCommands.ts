@@ -4,6 +4,7 @@ import {
   allocateCommandIdentity,
   commandInputTypeError,
   requireNonBlankIdentity,
+  type JsonIntentProjection,
 } from "./contentCommandSupport";
 import {
   areRuntimeHttpDatasetsEqual,
@@ -16,26 +17,7 @@ const DEFAULT_RUNTIME_DATASET_NAME = "HTTP Dataset";
 const DEFAULT_RUNTIME_DATASET_COPY_SUFFIX = " Copy";
 const MAX_IDENTITY_ALLOCATION_ATTEMPTS = 1024;
 
-type RuntimeDatasetIntentValue = {
-  id: string;
-  name: string;
-  enabled: boolean;
-  request: {
-    method: "GET" | "POST";
-    url: string;
-    query: { id: string; key: string; value: string; enabled: boolean }[];
-    headers: { id: string; key: string; value: string; enabled: boolean }[];
-    bodyJson?: string;
-    includeRequiredKeys: boolean;
-    requiredKeysParamName: string;
-    intervalMs: number;
-    timeoutMs: number;
-  };
-  mapping:
-    | { mode: "v1" }
-    | { mode: "object"; objectPath: string }
-    | { mode: "array"; arrayPath: string; keyField: string; valueField: string };
-};
+type RuntimeDatasetIntentValue = JsonIntentProjection<RuntimeHttpDataset>;
 
 type RuntimeDatasetValueIntent = {
   readonly dataset: RuntimeDatasetIntentValue;
@@ -155,15 +137,15 @@ export function projectRuntimeDatasetDuplicateIntent(input: {
   readonly sourceDataset: RuntimeHttpDataset;
   readonly nameSuffix?: string;
 }): RuntimeDatasetDuplicateIntent {
-  const source = projectRuntimeDatasetReplacement(input.sourceDataset);
+  const copy = projectRuntimeDatasetReplacement(input.sourceDataset);
   if (input.nameSuffix !== undefined && typeof input.nameSuffix !== "string") {
     throw commandInputTypeError("runtime dataset name suffix", "expected a string");
   }
 
-  const datasetIds = new Set([source.id]);
-  const queryIds = new Set(source.request.query.map((entry) => entry.id));
-  const headerIds = new Set(source.request.headers.map((entry) => entry.id));
-  const copy = cloneRuntimeHttpDataset(source);
+  const sourceId = copy.id;
+  const datasetIds = new Set([sourceId]);
+  const queryIds = new Set(copy.request.query.map((entry) => entry.id));
+  const headerIds = new Set(copy.request.headers.map((entry) => entry.id));
   copy.id = allocateUniqueIdentity("Runtime dataset ID", datasetIds);
   copy.name = `${copy.name}${input.nameSuffix ?? DEFAULT_RUNTIME_DATASET_COPY_SUFFIX}`;
   copy.request.query = copy.request.query.map((entry) => ({
@@ -175,7 +157,7 @@ export function projectRuntimeDatasetDuplicateIntent(input: {
     id: allocateUniqueIdentity("Header entry ID", headerIds),
   }));
 
-  return { sourceId: source.id, copy: normalizeRuntimeHttpDataset(copy) };
+  return { sourceId, copy: normalizeRuntimeHttpDataset(copy) };
 }
 
 export function resolveRuntimeDatasetsWithAddedDataset(

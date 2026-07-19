@@ -1,4 +1,12 @@
-export type CommandIdentityFactory = () => string;
+import type { JsonPrimitive } from "./types";
+
+export type JsonIntentProjection<TValue> = TValue extends JsonPrimitive
+  ? TValue
+  : TValue extends readonly (infer TItem)[]
+    ? JsonIntentProjection<TItem>[]
+    : TValue extends object
+      ? { [TKey in keyof TValue]: JsonIntentProjection<TValue[TKey]> }
+      : never;
 
 export function commandInputTypeError(label: string, message: string): TypeError {
   return new TypeError(`Invalid ${label}: ${message}`);
@@ -11,15 +19,8 @@ export function requireNonBlankIdentity(value: unknown, label: string): string {
   return value;
 }
 
-export function allocateCommandIdentity(
-  label: string,
-  createIdentity: CommandIdentityFactory = () => crypto.randomUUID(),
-): string {
-  return requireNonBlankIdentity(createIdentity(), label);
-}
-
-export function projectOptionalString(value: string | undefined): string | undefined {
-  return value === undefined ? undefined : value;
+export function allocateCommandIdentity(label: string): string {
+  return requireNonBlankIdentity(crypto.randomUUID(), label);
 }
 
 export function projectClampedInteger(value: number, min: number, max: number): number | null {

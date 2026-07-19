@@ -1,6 +1,10 @@
 import type { DataBindingItem, NodeInstance } from "../types/schema";
 import { issueDocumentCommand } from "./commandIssuer";
-import { allocateCommandIdentity, requireNonBlankIdentity } from "./contentCommandSupport";
+import {
+  allocateCommandIdentity,
+  requireNonBlankIdentity,
+  type JsonIntentProjection,
+} from "./contentCommandSupport";
 import {
   areDataBindingItemsEqual,
   cloneDataBindingItem,
@@ -12,26 +16,7 @@ const DEFAULT_DATA_BINDING_NAME_FALLBACK = "New Binding";
 
 export type AddNodeDataBindingCommandOutput = { readonly bindingId: string };
 
-type DataBindingIntentValue = {
-  id: string;
-  propertyId: string;
-  propertyName: string;
-  relativeVisual: {
-    x: number;
-    y: number;
-    fontSize: number;
-    fill: string;
-    fontFamily: string;
-    align: "left" | "center" | "right";
-    visible: boolean;
-  };
-  format: {
-    unit: string;
-    precision: number;
-    prefix?: string;
-    suffix?: string;
-  };
-};
+type DataBindingIntentValue = JsonIntentProjection<DataBindingItem>;
 
 type AddNodeDataBindingIntent = {
   readonly nodeId: string;
