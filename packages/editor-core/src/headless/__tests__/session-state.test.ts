@@ -156,6 +156,32 @@ describe("headless session state", () => {
     const sourceA = buildNode("node-a", 2);
     const sourceB = buildNode("node-b", 2);
     const sourceC = buildNode("node-c", 1);
+    sourceC.businessData.dataBindings.push({
+      id: "binding-source",
+      propertyId: "temperature",
+      propertyName: "Temperature",
+      relativeVisual: {
+        x: 0,
+        y: -20,
+        fontSize: 13,
+        fill: "#0f172a",
+        fontFamily: "Arial",
+        align: "left",
+        visible: true,
+      },
+      format: { unit: "C", precision: 1 },
+    });
+    sourceC.runtimeStyle = {
+      visualRules: [
+        {
+          id: "rule-source",
+          propertyId: "alarm",
+          target: "visible",
+          mode: "boolean",
+          cases: [{ when: true, value: false }],
+        },
+      ],
+    };
     const document = buildDocument([sourceA, sourceB, sourceC]);
     const state = createHeadlessSessionState();
 
@@ -176,7 +202,13 @@ describe("headless session state", () => {
     expect(getHeadlessSessionSnapshot(state).clipboard.pasteCount).toBe(0);
 
     sourceC.name = "mutated-source";
+    sourceC.businessData.dataBindings[0]!.format.unit = "mutated-unit";
+    sourceC.runtimeStyle.visualRules![0]!.cases[0]!.value = true;
     expect(copied.clipboard.nodes[0]?.name).toBe("node-node-c");
+    expect(copied.clipboard.nodes[0]?.businessData.dataBindings[0]?.format.unit).toBe("C");
+    expect(copied.clipboard.nodes[0]?.runtimeStyle?.visualRules?.[0]?.cases).toEqual([
+      { when: true, value: false },
+    ]);
     expect(copySelectedNodes(state, document)).toEqual({ status: "copied", changed: true });
     expect(getHeadlessSessionSnapshot(state).clipboard.nodes[0]?.name).toBe("mutated-source");
   });

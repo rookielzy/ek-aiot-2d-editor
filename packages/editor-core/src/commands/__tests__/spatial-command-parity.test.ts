@@ -3,24 +3,8 @@ import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  addPipeFromWorldPoints,
-  alignSelectedNodes,
-  bringSelectedToFront,
-  createHeadlessState,
-  deleteSelectedNodes,
-  exportHeadlessDocument,
-  matchSelectedSizes,
-  nudgeSelectedNodes,
-  patchNodesVisual,
-  patchPipeFromWorldPoints,
-  patchPipeGeometryStyle,
-  pasteClipboard,
-  setMaterials,
-  setSelectedNodeIds,
-} from "../../headless";
 import * as packageRoot from "../../index";
-import type { EditorDocument, PipePoint } from "../../types/schema";
+import type { PipePoint } from "../../types/schema";
 import * as commandApi from "../index";
 import {
   CommandManager,
@@ -35,7 +19,6 @@ import {
   createUpdatePipeGeometryCommand,
   createUpdatePipeStyleCommand,
 } from "../index";
-import type { DocumentCommand, PipeStylePatch } from "../index";
 import {
   buildSpatialClipboardNodes,
   buildSpatialDocument,
@@ -53,150 +36,8 @@ const SPATIAL_PRODUCTION_MODULES = [
   "clipboardCommands.ts",
 ] as const;
 
-function expectParity(
-  state: ReturnType<typeof createHeadlessState>,
-  manager: CommandManager,
-): void {
-  expect(manager.getSnapshot().document).toEqual(exportHeadlessDocument(state));
-}
-
-function executeChanged(manager: CommandManager, command: DocumentCommand): void {
-  expect(manager.execute(command)).toMatchObject({ status: "changed" });
-}
-
-function prepareLegacyState(document: EditorDocument) {
-  const state = createHeadlessState({ initialDocument: document });
-  setMaterials(state, buildSpatialMaterials());
-  state.clipboard.nodes = buildSpatialClipboardNodes();
-  state.clipboard.pasteCount = 0;
-  return state;
-}
-
 afterEach(() => {
   vi.restoreAllMocks();
-});
-
-describe("spatial command legacy parity", () => {
-  it("keeps visual, geometry, layer, pipe, paste, and delete steps canonically equal", () => {
-    const initial = buildSpatialDocument();
-    const state = prepareLegacyState(initial);
-    const manager = new CommandManager(initial);
-
-    const movePatches = [{ id: "circle-b", patch: { x: 150, y: 80 } }];
-    patchNodesVisual(state, movePatches);
-    executeChanged(manager, createMoveNodesCommand(movePatches));
-    expectParity(state, manager);
-
-    setSelectedNodeIds(state, ["circle-b", "rect-a"]);
-    nudgeSelectedNodes(state, { dx: 5, dy: -3 });
-    executeChanged(manager, createNudgeNodesCommand(["rect-a", "circle-b"], { dx: 5, dy: -3 }));
-    expectParity(state, manager);
-
-    alignSelectedNodes(state, { kind: "left" });
-    executeChanged(
-      manager,
-      createAlignNodesCommand({ targetIds: ["circle-b", "rect-a"], kind: "left" }),
-    );
-    expectParity(state, manager);
-
-    setSelectedNodeIds(state, ["image-c", "rect-a"]);
-    matchSelectedSizes(state, { kind: "width" });
-    executeChanged(
-      manager,
-      createMatchNodeSizesCommand({
-        targetIds: ["rect-a", "image-c"],
-        kind: "width",
-        nodes: initial.nodes,
-        materials: buildSpatialMaterials(),
-      }),
-    );
-    expectParity(state, manager);
-
-    setSelectedNodeIds(state, ["rect-a", "circle-b"]);
-    bringSelectedToFront(state);
-    executeChanged(
-      manager,
-      createReorderNodeLayersCommand({ targetIds: ["circle-b", "rect-a"], kind: "front" }),
-    );
-    expectParity(state, manager);
-
-    mockSpatialUuidSequence([SPATIAL_COMMAND_IDS.pipe, SPATIAL_COMMAND_IDS.pipe]);
-    const addPoints = [
-      { x: 300, y: 100 },
-      { x: 300, y: 100 },
-      { x: 420, y: 140 },
-    ];
-    const addPipe = createAddPipeCommand({ points: addPoints, name: "Created pipe" });
-    expect(addPipeFromWorldPoints(state, { points: addPoints, name: "Created pipe" })).toBe(
-      SPATIAL_COMMAND_IDS.pipe,
-    );
-    expect(manager.execute(addPipe)).toEqual({
-      status: "changed",
-      output: { pipeId: SPATIAL_COMMAND_IDS.pipe },
-      selectionHint: { kind: "replace", nodeIds: [SPATIAL_COMMAND_IDS.pipe] },
-    });
-    expectParity(state, manager);
-
-    const updatedPoints = [
-      { x: 340, y: 120 },
-      { x: 480, y: 180 },
-    ];
-    patchPipeFromWorldPoints(state, { id: SPATIAL_COMMAND_IDS.pipe, pointsWorld: updatedPoints });
-    executeChanged(
-      manager,
-      createUpdatePipeGeometryCommand({
-        id: SPATIAL_COMMAND_IDS.pipe,
-        pointsWorld: updatedPoints,
-      }),
-    );
-    expectParity(state, manager);
-
-    const stylePatch: PipeStylePatch = {
-      dashed: true,
-      cornerRadius: 12,
-      flowEnabled: true,
-      flowBindingKey: " status ",
-      flowActiveValues: [true, "on", " "],
-    };
-    patchPipeGeometryStyle(state, { id: SPATIAL_COMMAND_IDS.pipe, patch: stylePatch });
-    executeChanged(
-      manager,
-      createUpdatePipeStyleCommand({ id: SPATIAL_COMMAND_IDS.pipe, patch: stylePatch }),
-    );
-    expectParity(state, manager);
-
-    vi.restoreAllMocks();
-    mockSpatialUuidSequence([
-      SPATIAL_COMMAND_IDS.pastedNode,
-      SPATIAL_COMMAND_IDS.pastedBinding,
-      SPATIAL_COMMAND_IDS.pastedRule,
-      SPATIAL_COMMAND_IDS.pastedNode,
-      SPATIAL_COMMAND_IDS.pastedBinding,
-      SPATIAL_COMMAND_IDS.pastedRule,
-    ]);
-    const paste = createPasteNodesCommand({
-      nodes: buildSpatialClipboardNodes(),
-      pasteCount: 0,
-    });
-    expect(pasteClipboard(state)).toEqual([SPATIAL_COMMAND_IDS.pastedNode]);
-    expect(manager.execute(paste)).toEqual({
-      status: "changed",
-      output: { nodeIds: [SPATIAL_COMMAND_IDS.pastedNode] },
-      selectionHint: { kind: "replace", nodeIds: [SPATIAL_COMMAND_IDS.pastedNode] },
-    });
-    expectParity(state, manager);
-
-    const pasted = manager
-      .getSnapshot()
-      .document.nodes.find((node) => node.id === SPATIAL_COMMAND_IDS.pastedNode);
-    expect(pasted?.runtimeStyle?.visualRules?.[0]?.id).toBe(SPATIAL_COMMAND_IDS.pastedRule);
-    expect(pasted?.runtimeStyle?.visualRules?.[0]?.id).not.toBe("clipboard-rule");
-
-    setSelectedNodeIds(state, ["image-c"]);
-    deleteSelectedNodes(state);
-    executeChanged(manager, createDeleteNodesCommand({ targetIds: ["image-c"] }));
-    expectParity(state, manager);
-  });
 });
 
 describe("spatial command manager trace", () => {
@@ -215,6 +56,7 @@ describe("spatial command manager trace", () => {
     ];
     const stylePatch = { dashed: true, flowBindingKey: "status" };
     const clipboard = buildSpatialClipboardNodes();
+    const selection = ["circle-b", "rect-a"];
     const random = mockSpatialUuidSequence([
       SPATIAL_COMMAND_IDS.pipe,
       SPATIAL_COMMAND_IDS.pastedNode,
@@ -223,16 +65,16 @@ describe("spatial command manager trace", () => {
     ]);
     const commands = [
       createMoveNodesCommand(moveInput),
-      createNudgeNodesCommand(["circle-b", "rect-a"], { dx: 2, dy: 1 }),
-      createNudgeNodesCommand(["rect-a", "circle-b"], { dx: 3, dy: -4 }),
-      createAlignNodesCommand({ targetIds: ["circle-b", "rect-a"], kind: "left" }),
+      createNudgeNodesCommand(selection, { dx: 2, dy: 1 }),
+      createNudgeNodesCommand(selection, { dx: 3, dy: -4 }),
+      createAlignNodesCommand({ targetIds: selection, kind: "left" }),
       createMatchNodeSizesCommand({
         targetIds: ["rect-a", "image-c"],
         kind: "width",
         nodes: materialNodes,
         materials,
       }),
-      createReorderNodeLayersCommand({ targetIds: ["circle-b", "rect-a"], kind: "front" }),
+      createReorderNodeLayersCommand({ targetIds: selection, kind: "front" }),
       createAddPipeCommand({ points: addPoints, name: "Created pipe" }),
       createUpdatePipeGeometryCommand({
         id: SPATIAL_COMMAND_IDS.pipe,
@@ -266,6 +108,7 @@ describe("spatial command manager trace", () => {
     geometryPoints[0]!.x = 999;
     stylePatch.flowBindingKey = "mutated";
     clipboard[0]!.visual.x = 999;
+    selection.splice(0, selection.length, "image-c");
     random.mockClear();
 
     let now = 0;
@@ -299,7 +142,12 @@ describe("spatial command manager trace", () => {
     const historyTypes = expectedTypes.filter((_, index) => index !== 1);
     for (let index = historyTypes.length - 1; index >= 0; index -= 1) {
       expect(manager.undo()).toEqual({ status: "changed" });
-      expect(manager.getSnapshot().document).toEqual(historyDocuments[index]);
+      expect(manager.getSnapshot()).toMatchObject({
+        document: historyDocuments[index],
+        documentRevision: commands.length + (historyTypes.length - index),
+        canUndo: index > 0,
+        canRedo: true,
+      });
       expect(eventTrace.at(-1)).toBe(
         `undo:${historyTypes[index]}:${commands.length + (historyTypes.length - index)}`,
       );
@@ -308,7 +156,12 @@ describe("spatial command manager trace", () => {
 
     for (const [index, type] of historyTypes.entries()) {
       expect(manager.redo()).toEqual({ status: "changed" });
-      expect(manager.getSnapshot().document).toEqual(historyDocuments[index + 1]);
+      expect(manager.getSnapshot()).toMatchObject({
+        document: historyDocuments[index + 1],
+        documentRevision: commands.length + historyTypes.length + index + 1,
+        canUndo: true,
+        canRedo: index < historyTypes.length - 1,
+      });
       expect(eventTrace.at(-1)).toBe(
         `redo:${type}:${commands.length + historyTypes.length + index + 1}`,
       );

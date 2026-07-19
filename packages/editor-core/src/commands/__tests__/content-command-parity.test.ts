@@ -3,37 +3,8 @@ import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  addNodeDataBinding,
-  addNodeFromMaterial,
-  addNodeVisualRule,
-  addRuntimeHttpDataset,
-  applyHeadlessDocument,
-  createHeadlessState,
-  duplicateRuntimeHttpDataset,
-  exportHeadlessDocument,
-  patchNodeDataBinding,
-  patchNodeDeviceInfo,
-  patchNodeText,
-  patchNodeVisualRule,
-  patchRuntimeHttpDataset,
-  removeNodeDataBinding,
-  removeNodeVisualRule,
-  removeRuntimeHttpDataset,
-  reorderRuntimeHttpDataset,
-  setCanvasBackgroundColor,
-  setCanvasFixedSize,
-  setCanvasSizeMode,
-  setGridColor,
-  setGridEnabled,
-  setGridOpacity,
-  setGridSize,
-  setGridStrokeWidth,
-  setMaterials,
-  setRuntimeHttpDatasetEnabled,
-} from "../../headless";
-import type { DataBindingItem, EditorDocument, RuntimeVisualRule } from "../../types/schema";
-import { CanvasSizeMode, RuntimeVisualRuleTarget } from "../../types/schema";
+import type { DataBindingItem, RuntimeVisualRule } from "../../types/schema";
+import { RuntimeVisualRuleTarget } from "../../types/schema";
 import {
   CommandManager,
   createAddNodeDataBindingCommand,
@@ -61,7 +32,6 @@ import {
   createUpdateNodeVisualRuleCommand,
   createUpdateRuntimeHttpDatasetCommand,
 } from "../index";
-import type { DocumentCommand } from "../index";
 import {
   buildComplexContentDocument,
   buildContentBinding,
@@ -82,25 +52,6 @@ const COMMAND_MODULES = [
   "documentCommands.ts",
 ] as const;
 
-function createParityPair(document: EditorDocument) {
-  return {
-    state: createHeadlessState({ initialDocument: document }),
-    manager: new CommandManager(document),
-  };
-}
-
-function expectCanonicalParity(
-  state: ReturnType<typeof createHeadlessState>,
-  manager: CommandManager,
-): void {
-  expect(manager.getSnapshot().document).toEqual(exportHeadlessDocument(state));
-}
-
-function executeChanged(manager: CommandManager, command: DocumentCommand): void {
-  expect(command).not.toHaveProperty("merge");
-  expect(manager.execute(command)).toMatchObject({ status: "changed" });
-}
-
 function updatedBinding(id: string): DataBindingItem {
   const binding = buildContentBinding(id);
   binding.propertyId = "humidity";
@@ -119,209 +70,12 @@ function updatedRule(id: string): RuntimeVisualRule {
   };
 }
 
-describe("content command legacy parity", () => {
+describe("content command manager sequence", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("keeps canvas steps canonically equal to legacy wrappers", () => {
-    const { state, manager } = createParityPair(buildComplexContentDocument());
-    const steps = [
-      [
-        () => setCanvasSizeMode(state, CanvasSizeMode.FIXED),
-        createSetCanvasSizeModeCommand("fixed"),
-      ],
-      [() => setCanvasFixedSize(state, 1600, 900), createSetCanvasFixedSizeCommand(1600, 900)],
-      [
-        () => setCanvasBackgroundColor(state, "#f1f5f9"),
-        createSetCanvasBackgroundColorCommand("#f1f5f9"),
-      ],
-      [() => setGridEnabled(state, false), createSetGridEnabledCommand(false)],
-      [() => setGridSize(state, 36), createSetGridSizeCommand(36)],
-      [() => setGridColor(state, "#64748b"), createSetGridColorCommand("#64748b")],
-      [() => setGridOpacity(state, 0.4), createSetGridOpacityCommand(0.4)],
-      [() => setGridStrokeWidth(state, 3), createSetGridStrokeWidthCommand(3)],
-    ] as const;
-
-    for (const [applyLegacy, command] of steps) {
-      applyLegacy();
-      executeChanged(manager, command);
-      expectCanonicalParity(state, manager);
-    }
-  });
-
-  it("keeps node, binding, rule, dataset, and replacement steps canonically equal", () => {
-    const initial = buildComplexContentDocument();
-    const { state, manager } = createParityPair(initial);
-    const material = buildContentMaterial();
-    setMaterials(state, [material]);
-
-    mockContentCommandUuidSequence([CONTENT_COMMAND_IDS.node, CONTENT_COMMAND_IDS.node]);
-    const addNode = createAddNodeFromMaterialCommand({
-      material,
-      dropWorld: { x: 480, y: 240 },
-    });
-    expect(
-      addNodeFromMaterial(state, { materialType: material.type, dropWorld: { x: 480, y: 240 } }),
-    ).toBe(CONTENT_COMMAND_IDS.node);
-    executeChanged(manager, addNode);
-    expectCanonicalParity(state, manager);
-
-    patchNodeText(state, { id: CONTENT_COMMAND_IDS.node, text: "Boiler Temperature" });
-    executeChanged(
-      manager,
-      createSetNodeTextCommand(CONTENT_COMMAND_IDS.node, "Boiler Temperature"),
-    );
-    expectCanonicalParity(state, manager);
-
-    const device = {
-      nodeId: CONTENT_COMMAND_IDS.node,
-      deviceId: "device-boiler",
-      deviceName: "Boiler Sensor",
-    };
-    patchNodeDeviceInfo(state, { id: device.nodeId, ...device });
-    executeChanged(manager, createSetNodeDeviceInfoCommand(device));
-    expectCanonicalParity(state, manager);
-
-    vi.restoreAllMocks();
-    mockContentCommandUuidSequence([CONTENT_COMMAND_IDS.binding, CONTENT_COMMAND_IDS.binding]);
-    const addBinding = createAddNodeDataBindingCommand({
-      nodeId: CONTENT_COMMAND_IDS.node,
-      propertyName: "Pressure",
-    });
-    expect(
-      addNodeDataBinding(state, { nodeId: CONTENT_COMMAND_IDS.node, propertyName: "Pressure" }),
-    ).toBe(CONTENT_COMMAND_IDS.binding);
-    executeChanged(manager, addBinding);
-    expectCanonicalParity(state, manager);
-
-    const binding = updatedBinding(CONTENT_COMMAND_IDS.binding);
-    patchNodeDataBinding(state, { nodeId: CONTENT_COMMAND_IDS.node, binding });
-    executeChanged(
-      manager,
-      createUpdateNodeDataBindingCommand({ nodeId: CONTENT_COMMAND_IDS.node, binding }),
-    );
-    expectCanonicalParity(state, manager);
-    removeNodeDataBinding(state, {
-      nodeId: CONTENT_COMMAND_IDS.node,
-      bindingId: CONTENT_COMMAND_IDS.binding,
-    });
-    executeChanged(
-      manager,
-      createRemoveNodeDataBindingCommand({
-        nodeId: CONTENT_COMMAND_IDS.node,
-        bindingId: CONTENT_COMMAND_IDS.binding,
-      }),
-    );
-    expectCanonicalParity(state, manager);
-
-    vi.restoreAllMocks();
-    mockContentCommandUuidSequence([CONTENT_COMMAND_IDS.rule, CONTENT_COMMAND_IDS.rule]);
-    const addRule = createAddNodeVisualRuleCommand({
-      nodeId: CONTENT_COMMAND_IDS.node,
-      target: RuntimeVisualRuleTarget.STROKE,
-    });
-    expect(
-      addNodeVisualRule(state, {
-        nodeId: CONTENT_COMMAND_IDS.node,
-        target: RuntimeVisualRuleTarget.STROKE,
-      }),
-    ).toBe(CONTENT_COMMAND_IDS.rule);
-    executeChanged(manager, addRule);
-    expectCanonicalParity(state, manager);
-
-    const rule = updatedRule(CONTENT_COMMAND_IDS.rule);
-    patchNodeVisualRule(state, { nodeId: CONTENT_COMMAND_IDS.node, rule });
-    executeChanged(
-      manager,
-      createUpdateNodeVisualRuleCommand({ nodeId: CONTENT_COMMAND_IDS.node, rule }),
-    );
-    expectCanonicalParity(state, manager);
-    removeNodeVisualRule(state, {
-      nodeId: CONTENT_COMMAND_IDS.node,
-      ruleId: CONTENT_COMMAND_IDS.rule,
-    });
-    executeChanged(
-      manager,
-      createRemoveNodeVisualRuleCommand({
-        nodeId: CONTENT_COMMAND_IDS.node,
-        ruleId: CONTENT_COMMAND_IDS.rule,
-      }),
-    );
-    expectCanonicalParity(state, manager);
-
-    vi.restoreAllMocks();
-    mockContentCommandUuidSequence([CONTENT_COMMAND_IDS.dataset, CONTENT_COMMAND_IDS.dataset]);
-    const addDataset = createAddRuntimeHttpDatasetCommand({ name: "Runtime Added" });
-    expect(addRuntimeHttpDataset(state, { name: "Runtime Added" })).toBe(
-      CONTENT_COMMAND_IDS.dataset,
-    );
-    executeChanged(manager, addDataset);
-    expectCanonicalParity(state, manager);
-
-    const dataset = buildContentDataset("dataset-seed");
-    dataset.name = "  Updated Runtime  ";
-    patchRuntimeHttpDataset(state, { dataset });
-    executeChanged(manager, createUpdateRuntimeHttpDatasetCommand({ dataset }));
-    expectCanonicalParity(state, manager);
-
-    vi.restoreAllMocks();
-    mockContentCommandUuidSequence([
-      CONTENT_COMMAND_IDS.datasetCopy,
-      CONTENT_COMMAND_IDS.queryCopy,
-      CONTENT_COMMAND_IDS.headerCopy,
-      CONTENT_COMMAND_IDS.datasetCopy,
-      CONTENT_COMMAND_IDS.queryCopy,
-      CONTENT_COMMAND_IDS.headerCopy,
-    ]);
-    const duplicate = createDuplicateRuntimeHttpDatasetCommand({ sourceDataset: dataset });
-    expect(duplicateRuntimeHttpDataset(state, { datasetId: dataset.id })).toBe(
-      CONTENT_COMMAND_IDS.datasetCopy,
-    );
-    executeChanged(manager, duplicate);
-    expectCanonicalParity(state, manager);
-
-    setRuntimeHttpDatasetEnabled(state, {
-      datasetId: CONTENT_COMMAND_IDS.datasetCopy,
-      enabled: false,
-    });
-    executeChanged(
-      manager,
-      createSetRuntimeHttpDatasetEnabledCommand({
-        datasetId: CONTENT_COMMAND_IDS.datasetCopy,
-        enabled: false,
-      }),
-    );
-    expectCanonicalParity(state, manager);
-    reorderRuntimeHttpDataset(state, { datasetId: CONTENT_COMMAND_IDS.datasetCopy, toIndex: 3 });
-    executeChanged(
-      manager,
-      createReorderRuntimeHttpDatasetCommand({
-        datasetId: CONTENT_COMMAND_IDS.datasetCopy,
-        toIndex: 3,
-      }),
-    );
-    expectCanonicalParity(state, manager);
-    removeRuntimeHttpDataset(state, { datasetId: CONTENT_COMMAND_IDS.dataset });
-    executeChanged(
-      manager,
-      createRemoveRuntimeHttpDatasetCommand({ datasetId: CONTENT_COMMAND_IDS.dataset }),
-    );
-    expectCanonicalParity(state, manager);
-
-    const replacement = buildContentReplacementDocument();
-    applyHeadlessDocument(state, replacement);
-    executeChanged(manager, createReplaceDocumentCommand(replacement));
-    expectCanonicalParity(state, manager);
-  });
-});
-
-describe("content command mixed sequence", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("executes, reverses, and replays the complete catalog without merge or random replay", () => {
+  it("executes, reverses, and replays the complete catalog with exact transitions", () => {
     const material = buildContentMaterial();
     const binding = updatedBinding(CONTENT_COMMAND_IDS.binding);
     const rule = updatedRule(CONTENT_COMMAND_IDS.rule);
@@ -447,7 +201,12 @@ describe("content command mixed sequence", () => {
 
     for (let index = commands.length - 1; index >= 0; index -= 1) {
       expect(manager.undo()).toEqual({ status: "changed" });
-      expect(manager.getSnapshot().document).toEqual(expectedDocuments[index]);
+      expect(manager.getSnapshot()).toMatchObject({
+        document: expectedDocuments[index],
+        documentRevision: commands.length + (commands.length - index),
+        canUndo: index > 0,
+        canRedo: true,
+      });
       expect(events).toHaveBeenLastCalledWith(
         expect.objectContaining({
           operation: "undo",
@@ -460,7 +219,12 @@ describe("content command mixed sequence", () => {
 
     for (const [index, command] of commands.entries()) {
       expect(manager.redo()).toEqual({ status: "changed" });
-      expect(manager.getSnapshot().document).toEqual(expectedDocuments[index + 1]);
+      expect(manager.getSnapshot()).toMatchObject({
+        document: expectedDocuments[index + 1],
+        documentRevision: commands.length * 2 + index + 1,
+        canUndo: true,
+        canRedo: index < commands.length - 1,
+      });
       expect(events).toHaveBeenLastCalledWith(
         expect.objectContaining({
           operation: "redo",
