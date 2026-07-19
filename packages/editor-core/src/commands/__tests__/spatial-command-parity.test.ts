@@ -43,7 +43,6 @@ import {
   mockSpatialUuidSequence,
   SPATIAL_COMMAND_FACTORY_NAMES,
   SPATIAL_COMMAND_IDS,
-  SPATIAL_COMMAND_TYPES,
 } from "./spatial-command.fixtures";
 
 const SPATIAL_PRODUCTION_MODULES = [
@@ -381,26 +380,6 @@ describe("spatial command catalog boundaries", () => {
       expect(packageRoot).not.toHaveProperty(factoryName);
       expect(barrel).toContain(factoryName);
     }
-    expect(SPATIAL_COMMAND_TYPES).toEqual([
-      "node.visual.move",
-      "node.visual.transform",
-      "node.visual.appearance",
-      "node.visual.set-visible",
-      "node.visual.nudge",
-      "node.geometry.align",
-      "node.geometry.distribute",
-      "node.geometry.match-size",
-      "node.layer.patch",
-      "node.layer.front",
-      "node.layer.back",
-      "node.layer.forward",
-      "node.layer.backward",
-      "pipe.add",
-      "pipe.update-geometry",
-      "pipe.update-style",
-      "node.paste",
-      "node.delete",
-    ]);
     for (const internalName of [
       "canonicalizeCommandTargetIds",
       "encodeCanonicalTargetKey",
@@ -413,7 +392,7 @@ describe("spatial command catalog boundaries", () => {
       "normalizePipeWorldPoints",
       "projectPipeStyleOperations",
       "resolveNodesWithAddedPipe",
-      "allocateUniquePasteIdentity",
+      "allocateUniqueCommandIdentity",
       "projectPasteNodesIntent",
       "resolveNodesWithPastedNodes",
       "issueDocumentCommand",

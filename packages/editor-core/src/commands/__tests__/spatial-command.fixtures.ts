@@ -29,27 +29,6 @@ export const SPATIAL_COMMAND_FACTORY_NAMES = [
   "createDeleteNodesCommand",
 ] as const;
 
-export const SPATIAL_COMMAND_TYPES = [
-  "node.visual.move",
-  "node.visual.transform",
-  "node.visual.appearance",
-  "node.visual.set-visible",
-  "node.visual.nudge",
-  "node.geometry.align",
-  "node.geometry.distribute",
-  "node.geometry.match-size",
-  "node.layer.patch",
-  "node.layer.front",
-  "node.layer.back",
-  "node.layer.forward",
-  "node.layer.backward",
-  "pipe.add",
-  "pipe.update-geometry",
-  "pipe.update-style",
-  "node.paste",
-  "node.delete",
-] as const;
-
 export const SPATIAL_COMMAND_IDS = {
   pipe: "pipe-created",
   pastedNode: "node-pasted",

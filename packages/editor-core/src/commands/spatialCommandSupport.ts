@@ -147,6 +147,7 @@ export function resolveNodesWithVisualPatches(
     readonly operations: readonly VisualPatchOperation[];
   }[],
 ): NodeInstance[] | undefined {
+  if (patches.length === 0) return undefined;
   const byId = new Map(patches.map((patch) => [patch.id, patch.operations]));
   let changed = false;
   const nextNodes = nodes.map((node) => {

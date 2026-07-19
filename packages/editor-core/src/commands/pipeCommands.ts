@@ -9,6 +9,7 @@ import { issueDocumentCommand } from "./commandIssuer";
 import {
   allocateCommandIdentity,
   commandInputTypeError,
+  projectClampedNumber,
   requireNonBlankIdentity,
 } from "./contentCommandSupport";
 import type { DeepReadonly, DocumentCommand } from "./types";
@@ -98,10 +99,6 @@ type UpdatePipeStyleIntent = {
   readonly operations: PipeStyleOperation[];
 };
 
-function clampFloat(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
 function arePipePointsEqual(left: readonly PipePoint[], right: readonly PipePoint[]): boolean {
   if (left.length !== right.length) return false;
   return left.every((point, index) => {
@@ -148,7 +145,7 @@ export function normalizePipeWorldPoints(
   const cleaned: PipePoint[] = [];
   for (const point of pointsWorld) {
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
-    const previous = cleaned.at(-1);
+    const previous = cleaned[cleaned.length - 1];
     if (previous && previous.x === point.x && previous.y === point.y) continue;
     cleaned.push({ x: point.x, y: point.y });
   }
@@ -190,7 +187,7 @@ export function resolvePipeName(params: {
   return DEFAULT_PIPE_NAME;
 }
 
-export function buildPipeNode(params: {
+function buildPipeNode(params: {
   readonly id: string;
   readonly name: string;
   readonly geometry: DeepReadonly<ProjectedPipeGeometry>;
@@ -332,12 +329,14 @@ export function projectPipeStyleOperations(patch: PipeStylePatch): PipeStyleOper
     );
   }
   if ("flowSpeed" in patch) {
+    const flowSpeed =
+      typeof patch.flowSpeed === "number" ? projectClampedNumber(patch.flowSpeed, 0, 2000) : null;
     operations.push(
-      typeof patch.flowSpeed === "number" && Number.isFinite(patch.flowSpeed)
+      flowSpeed !== null
         ? {
             field: "flowSpeed",
             kind: "set",
-            value: clampFloat(patch.flowSpeed, 0, 2000),
+            value: flowSpeed,
           }
         : { field: "flowSpeed", kind: "clear" },
     );

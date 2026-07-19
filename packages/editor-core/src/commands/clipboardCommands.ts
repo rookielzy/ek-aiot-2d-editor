@@ -1,8 +1,9 @@
 import { EditorSchemaVersion, type NodeInstance } from "../types/schema";
 import { issueDocumentCommand } from "./commandIssuer";
 import {
-  allocateCommandIdentity,
+  allocateUniqueCommandIdentity,
   commandInputTypeError,
+  hasValidIdentityNamespace,
   type JsonIntentProjection,
 } from "./contentCommandSupport";
 import { cloneAndFreezeJsonValue, validateEditorDocument } from "./documentValue";
@@ -12,7 +13,6 @@ import type { DeepReadonly, DocumentCommand } from "./types";
 
 export const PASTE_OFFSET_STEP = 24;
 
-const MAX_IDENTITY_ALLOCATION_ATTEMPTS = 1024;
 const VALIDATION_CANVAS = {
   sizeMode: "fit",
   fixedSize: { width: 1280, height: 720 },
@@ -90,16 +90,6 @@ function requireCanonicalClipboardNodes(
   return normalizeEditorDocument(validation.value).nodes;
 }
 
-export function allocateUniquePasteIdentity(label: string, unavailableIds: Set<string>): string {
-  for (let attempt = 0; attempt < MAX_IDENTITY_ALLOCATION_ATTEMPTS; attempt += 1) {
-    const id = allocateCommandIdentity(label);
-    if (unavailableIds.has(id)) continue;
-    unavailableIds.add(id);
-    return id;
-  }
-  throw commandInputTypeError(label, "could not allocate a unique identity");
-}
-
 export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNodesIntent {
   const nodes = requireCanonicalClipboardNodes(input.nodes);
   const offset = requirePasteOffset(input.pasteCount);
@@ -108,14 +98,14 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
   const unavailableNodeIds = new Set(nodes.map((node) => node.id));
   const clones = nodes.map((sourceNode) => {
     const clone = cloneNodeInstance(sourceNode);
-    clone.id = allocateUniquePasteIdentity("Pasted node ID", unavailableNodeIds);
+    clone.id = allocateUniqueCommandIdentity("Pasted node ID", unavailableNodeIds);
 
     const unavailableBindingIds = new Set(
       sourceNode.businessData.dataBindings.map((binding) => binding.id),
     );
     clone.businessData.dataBindings = clone.businessData.dataBindings.map((binding) => ({
       ...binding,
-      id: allocateUniquePasteIdentity("Pasted binding ID", unavailableBindingIds),
+      id: allocateUniqueCommandIdentity("Pasted binding ID", unavailableBindingIds),
     }));
 
     if (clone.runtimeStyle?.visualRules) {
@@ -125,7 +115,7 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
       clone.runtimeStyle = {
         visualRules: clone.runtimeStyle.visualRules.map((rule) => ({
           ...rule,
-          id: allocateUniquePasteIdentity("Pasted visual rule ID", unavailableRuleIds),
+          id: allocateUniqueCommandIdentity("Pasted visual rule ID", unavailableRuleIds),
         })),
       };
     }
@@ -139,17 +129,6 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
   });
 
   return { nodes: clones };
-}
-
-function hasValidIdentityNamespace(items: readonly { readonly id: string }[]): boolean {
-  const ids = new Set<string>();
-  for (const item of items) {
-    if (typeof item.id !== "string" || item.id.trim().length === 0 || ids.has(item.id)) {
-      return false;
-    }
-    ids.add(item.id);
-  }
-  return true;
 }
 
 function hasValidPastePlan(nodes: readonly DeepReadonly<NodeInstance>[]): boolean {
@@ -186,7 +165,7 @@ export function resolveNodesWithPastedNodes(
   return [...nodes, ...pastedNodes];
 }
 
-export function projectDeleteNodesIntent(input: DeleteNodesCommandInput): DeleteNodesIntent {
+function projectDeleteNodesIntent(input: DeleteNodesCommandInput): DeleteNodesIntent {
   return { targetIds: canonicalizeCommandTargetIds(input.targetIds) };
 }
 

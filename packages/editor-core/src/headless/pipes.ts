@@ -23,9 +23,9 @@ export function addPipeFromWorldPoints(
   });
   if (!nextNodes) return null;
 
-  captureHistoryCheckpoint(state, { mergeKey: null });
-  const node = nextNodes.at(-1);
+  const node = nextNodes[nextNodes.length - 1];
   if (!node) return null;
+  captureHistoryCheckpoint(state, { mergeKey: null });
   state.nodes.push(node);
   return id;
 }
@@ -42,9 +42,9 @@ export function patchPipeFromWorldPoints(
   });
   if (!nextNodes) return;
 
-  captureHistoryCheckpoint(state, { mergeKey: null });
   const index = state.nodes.findIndex((node) => node.id === params.id);
   const nextNode = nextNodes[index];
   if (!nextNode) return;
+  captureHistoryCheckpoint(state, { mergeKey: null });
   state.nodes.splice(index, 1, nextNode);
 }

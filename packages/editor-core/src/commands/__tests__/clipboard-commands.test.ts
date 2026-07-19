@@ -311,7 +311,7 @@ describe("clipboard commands", () => {
       "resolveNodesWithPastedNodes",
       "projectDeleteNodesIntent",
       "resolveNodesWithDeletedTargets",
-      "allocateUniquePasteIdentity",
+      "allocateUniqueCommandIdentity",
     ]) {
       expect(commandApi).not.toHaveProperty(name);
     }

@@ -124,8 +124,8 @@ import type { PipeStyleOperation as LeakedPipeStyleOperation } from "../index";
 import type { normalizePipeWorldPoints as LeakedPipeProjector } from "../index";
 // @ts-expect-error pipe resolvers are package-private
 import type { resolveNodesWithAddedPipe as LeakedPipeResolver } from "../index";
-// @ts-expect-error paste identity allocation is package-private
-import type { allocateUniquePasteIdentity as LeakedPasteAllocator } from "../index";
+// @ts-expect-error unique identity allocation is package-private
+import type { allocateUniqueCommandIdentity as LeakedUniqueIdentityAllocator } from "../index";
 // @ts-expect-error paste intent shapes are package-private
 import type { PasteNodesIntent as LeakedPasteIntent } from "../index";
 // @ts-expect-error delete intent shapes are package-private
@@ -155,7 +155,7 @@ type AssertInternalTypesStayPrivate = [
   RootLeakedCanvasFactory,
   LeakedIdentityFactory,
   LeakedCanvasCommandIntent,
-  LeakedIdentityAllocator,
+  LeakedUniqueIdentityAllocator,
   LeakedCommandIssuer,
   LeakedCommandResolver,
   LeakedNodeIntent,
@@ -177,7 +177,7 @@ type AssertInternalTypesStayPrivate = [
   LeakedPipeStyleOperation,
   LeakedPipeProjector,
   LeakedPipeResolver,
-  LeakedPasteAllocator,
+  LeakedIdentityAllocator,
   LeakedPasteIntent,
   LeakedDeleteIntent,
   LeakedPasteProjector,
@@ -866,7 +866,7 @@ describe("command public barrel", () => {
       "normalizePipeWorldPoints",
       "projectPipeStyleOperations",
       "resolveNodesWithAddedPipe",
-      "allocateUniquePasteIdentity",
+      "allocateUniqueCommandIdentity",
       "projectPasteNodesIntent",
       "resolveNodesWithPastedNodes",
       "PasteNodesIntent",

@@ -69,7 +69,7 @@ function projectLayerPatchesInternal(
   });
 }
 
-export function projectLayerPatches(patches: readonly LayerPatch[]): LayerPatch[] {
+function projectLayerPatches(patches: readonly LayerPatch[]): LayerPatch[] {
   return projectLayerPatchesInternal(patches, true);
 }
 

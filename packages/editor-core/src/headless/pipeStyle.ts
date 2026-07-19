@@ -20,9 +20,9 @@ export function patchPipeGeometryStyle(
   });
   if (!nextNodes) return;
 
-  captureHistoryCheckpoint(state, { mergeKey: null });
   const index = state.nodes.findIndex((node) => node.id === params.id);
   const nextNode = nextNodes[index];
   if (!nextNode) return;
+  captureHistoryCheckpoint(state, { mergeKey: null });
   state.nodes.splice(index, 1, nextNode);
 }

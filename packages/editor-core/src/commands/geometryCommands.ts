@@ -321,7 +321,7 @@ function compareVertical(left: IndexedNode, right: IndexedNode): number {
 
 function buildHorizontalDistributePatches(items: readonly IndexedNode[]): GeometryPatch[] {
   const first = items[0];
-  const last = items.at(-1);
+  const last = items[items.length - 1];
   if (!first || !last) return [];
   const span = last.node.visual.x + last.node.visual.width - first.node.visual.x;
   const occupied = items.reduce((sum, item) => sum + item.node.visual.width, 0);
@@ -339,7 +339,7 @@ function buildHorizontalDistributePatches(items: readonly IndexedNode[]): Geomet
 
 function buildVerticalDistributePatches(items: readonly IndexedNode[]): GeometryPatch[] {
   const first = items[0];
-  const last = items.at(-1);
+  const last = items[items.length - 1];
   if (!first || !last) return [];
   const span = last.node.visual.y + last.node.visual.height - first.node.visual.y;
   const occupied = items.reduce((sum, item) => sum + item.node.visual.height, 0);
@@ -396,10 +396,14 @@ export function projectKeepRatioDecisions(
   targetIds: readonly string[],
 ): KeepRatioDecision[] {
   const targetSet = new Set(targetIds);
+  const materialByType = new Map<string, DeepReadonly<MaterialItem>>();
+  for (const material of materials) {
+    if (!materialByType.has(material.type)) materialByType.set(material.type, material);
+  }
   return nodes
     .filter((node) => targetSet.has(node.id))
     .map((node) => {
-      const material = materials.find((item) => item.type === node.type);
+      const material = materialByType.get(node.type);
       const renderType =
         material?.defaultVisual.renderType ?? fallbackRenderTypeForNodeType(node.type);
       return { id: node.id, keepRatio: shouldKeepRatioForRenderType(renderType) };

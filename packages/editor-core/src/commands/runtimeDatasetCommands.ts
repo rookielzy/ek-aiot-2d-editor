@@ -2,7 +2,9 @@ import { RuntimeHttpDatasetMethod, type RuntimeHttpDataset } from "../types/sche
 import { issueDocumentCommand } from "./commandIssuer";
 import {
   allocateCommandIdentity,
+  allocateUniqueCommandIdentity,
   commandInputTypeError,
+  hasValidIdentityNamespace,
   requireNonBlankIdentity,
   type JsonIntentProjection,
 } from "./contentCommandSupport";
@@ -16,7 +18,6 @@ import type { DeepReadonly, DocumentCommand } from "./types";
 
 const DEFAULT_RUNTIME_DATASET_NAME = "HTTP Dataset";
 const DEFAULT_RUNTIME_DATASET_COPY_SUFFIX = " Copy";
-const MAX_IDENTITY_ALLOCATION_ATTEMPTS = 1024;
 
 type RuntimeDatasetIntentValue = JsonIntentProjection<RuntimeHttpDataset>;
 
@@ -57,36 +58,13 @@ function resolveDatasetName(params: {
   return DEFAULT_RUNTIME_DATASET_NAME;
 }
 
-function hasValidEntryIdentityNamespace(
-  entries: readonly DeepReadonly<RuntimeHttpDataset["request"]["query"][number]>[],
-): boolean {
-  const ids = new Set<string>();
-  for (const entry of entries) {
-    if (typeof entry.id !== "string" || entry.id.trim().length === 0 || ids.has(entry.id)) {
-      return false;
-    }
-    ids.add(entry.id);
-  }
-  return true;
-}
-
 function hasValidDatasetValueIdentity(dataset: DeepReadonly<RuntimeHttpDataset>): boolean {
   return (
     typeof dataset.id === "string" &&
     dataset.id.trim().length > 0 &&
-    hasValidEntryIdentityNamespace(dataset.request.query) &&
-    hasValidEntryIdentityNamespace(dataset.request.headers)
+    hasValidIdentityNamespace(dataset.request.query) &&
+    hasValidIdentityNamespace(dataset.request.headers)
   );
-}
-
-function allocateUniqueIdentity(label: string, unavailableIds: Set<string>): string {
-  for (let attempt = 0; attempt < MAX_IDENTITY_ALLOCATION_ATTEMPTS; attempt += 1) {
-    const id = allocateCommandIdentity(label);
-    if (unavailableIds.has(id)) continue;
-    unavailableIds.add(id);
-    return id;
-  }
-  throw commandInputTypeError(label, "could not allocate a unique identity");
 }
 
 export function createDefaultRuntimeHttpDatasetWithIdentity(
@@ -143,15 +121,15 @@ export function projectRuntimeDatasetDuplicateIntent(input: {
   const datasetIds = new Set([sourceId]);
   const queryIds = new Set(copy.request.query.map((entry) => entry.id));
   const headerIds = new Set(copy.request.headers.map((entry) => entry.id));
-  copy.id = allocateUniqueIdentity("Runtime dataset ID", datasetIds);
+  copy.id = allocateUniqueCommandIdentity("Runtime dataset ID", datasetIds);
   copy.name = `${copy.name}${input.nameSuffix ?? DEFAULT_RUNTIME_DATASET_COPY_SUFFIX}`;
   copy.request.query = copy.request.query.map((entry) => ({
     ...entry,
-    id: allocateUniqueIdentity("Query entry ID", queryIds),
+    id: allocateUniqueCommandIdentity("Query entry ID", queryIds),
   }));
   copy.request.headers = copy.request.headers.map((entry) => ({
     ...entry,
-    id: allocateUniqueIdentity("Header entry ID", headerIds),
+    id: allocateUniqueCommandIdentity("Header entry ID", headerIds),
   }));
 
   return { sourceId, copy: normalizeRuntimeHttpDataset(copy) };
