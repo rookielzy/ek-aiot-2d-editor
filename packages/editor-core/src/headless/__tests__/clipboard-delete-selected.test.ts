@@ -74,11 +74,11 @@ describe("headless clipboard deleteSelectedNodes", () => {
       },
     });
 
-    state.selectedNodeIds = ["missing-1", "missing-2"];
+    state.selectedNodeIds = ["", "missing-1", "missing-2", "missing-1"];
     deleteSelectedNodes(state);
 
     expect(state.nodes.map((node) => node.id)).toEqual(["n-1", "n-2"]);
     expect(state.history.past).toHaveLength(0);
-    expect(state.selectedNodeIds).toEqual(["missing-1", "missing-2"]);
+    expect(state.selectedNodeIds).toEqual(["", "missing-1", "missing-2", "missing-1"]);
   });
 });

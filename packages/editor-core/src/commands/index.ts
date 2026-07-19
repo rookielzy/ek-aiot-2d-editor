@@ -140,3 +140,9 @@ export type {
   TransformNodesCommandInput,
   TransformNodesCommandPatch,
 } from "./geometryCommands";
+export { createDeleteNodesCommand, createPasteNodesCommand } from "./clipboardCommands";
+export type {
+  DeleteNodesCommandInput,
+  PasteNodesCommandInput,
+  PasteNodesCommandOutput,
+} from "./clipboardCommands";

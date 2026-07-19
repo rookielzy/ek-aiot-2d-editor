@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { NodeInstance } from "../../types/schema";
 import { copySelectedNodes, pasteClipboard, PASTE_OFFSET_STEP } from "../clipboard";
@@ -55,6 +55,10 @@ function buildNode(params: {
     },
   };
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("headless clipboard copy/paste", () => {
   it("copy/paste 对齐排序、偏移、zIndex 与 id 重建语义", () => {
@@ -132,6 +136,52 @@ describe("headless clipboard copy/paste", () => {
 
     redoHistory(state);
     expect(state.nodes).toHaveLength(2);
+  });
+
+  it("copy 保持 session-only deep clone，paste 刷新 visual-rule identity", () => {
+    const source = buildNode({ id: "n-1", zIndex: 0, x: 0, y: 0, bindingIds: ["b-1"] });
+    source.runtimeStyle = {
+      visualRules: [
+        {
+          id: "rule-source",
+          propertyId: "status",
+          target: "visible",
+          mode: "boolean",
+          cases: [{ when: true, value: false }],
+        },
+      ],
+    };
+    const state = createHeadlessState({ initialState: { nodes: [source] } });
+    setSelectedNodeIds(state, ["n-1"]);
+
+    copySelectedNodes(state);
+    expect(state.history.past).toHaveLength(0);
+    source.businessData.dataBindings[0]!.format.unit = "mutated";
+    source.runtimeStyle.visualRules![0]!.cases[0]!.value = true;
+    expect(state.clipboard.nodes[0]?.businessData.dataBindings[0]?.format.unit).toBe("");
+    expect(state.clipboard.nodes[0]?.runtimeStyle?.visualRules?.[0]).toMatchObject({
+      id: "rule-source",
+      cases: [{ when: true, value: false }],
+    });
+
+    type UUID = ReturnType<typeof crypto.randomUUID>;
+    const identities = ["node-copy", "binding-copy", "rule-copy"];
+    vi.spyOn(crypto, "randomUUID").mockImplementation(() => identities.shift() as UUID);
+    const pastedIds = pasteClipboard(state);
+    const pasted = state.nodes.find((node) => node.id === pastedIds[0]);
+
+    expect(pastedIds).toEqual(["node-copy"]);
+    expect(pasted?.businessData.dataBindings[0]?.id).toBe("binding-copy");
+    expect(pasted?.runtimeStyle?.visualRules?.[0]).toEqual({
+      id: "rule-copy",
+      propertyId: "status",
+      target: "visible",
+      mode: "boolean",
+      cases: [{ when: true, value: false }],
+    });
+    expect(state.selectedNodeIds).toEqual(["node-copy"]);
+    expect(state.clipboard.pasteCount).toBe(1);
+    expect(state.history.past).toHaveLength(1);
   });
 
   it("无选中 copy 与空 clipboard paste 都是无副作用", () => {

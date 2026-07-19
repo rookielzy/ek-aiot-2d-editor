@@ -1,11 +1,16 @@
-import type { DataBindingItem, NodeInstance } from "../types/schema";
+import {
+  PASTE_OFFSET_STEP,
+  projectPasteNodesIntent,
+  resolveNodesWithDeletedTargets,
+  resolveNodesWithPastedNodes,
+} from "../commands/clipboardCommands";
 
 import { cloneNodeInstance } from "./document";
 import { checkpointHistory } from "./history";
 import { clearSelection, setSelectedNodeIds } from "./selection";
 import type { HeadlessState } from "./state";
 
-export const PASTE_OFFSET_STEP = 24;
+export { PASTE_OFFSET_STEP };
 
 function resolveZIndex(value: number): number {
   return Number.isFinite(value) ? value : 0;
@@ -34,45 +39,16 @@ export function copySelectedNodes(state: HeadlessState): void {
 export function pasteClipboard(state: HeadlessState): string[] {
   if (state.clipboard.nodes.length === 0) return [];
 
-  const delta = PASTE_OFFSET_STEP * (state.clipboard.pasteCount + 1);
-  const maxZIndex = state.nodes.reduce(
-    (currentMax, node) => Math.max(currentMax, resolveZIndex(node.visual.zIndex)),
-    -1,
-  );
-
-  const nextNodes: NodeInstance[] = [];
-  const nextIds: string[] = [];
-
-  for (const sourceNode of state.clipboard.nodes) {
-    const cloned = cloneNodeInstance(sourceNode);
-    const id = crypto.randomUUID();
-    nextIds.push(id);
-
-    const nextBindings: DataBindingItem[] = cloned.businessData.dataBindings.map((binding) => ({
-      ...binding,
-      id: crypto.randomUUID(),
-    }));
-
-    nextNodes.push({
-      ...cloned,
-      id,
-      visual: {
-        ...cloned.visual,
-        x: cloned.visual.x + delta,
-        y: cloned.visual.y + delta,
-        zIndex: maxZIndex + nextNodes.length + 1,
-      },
-      businessData: {
-        ...cloned.businessData,
-        dataBindings: nextBindings,
-      },
-    });
-  }
-
-  if (nextNodes.length === 0) return [];
+  const intent = projectPasteNodesIntent({
+    nodes: state.clipboard.nodes,
+    pasteCount: state.clipboard.pasteCount,
+  });
+  const nextNodes = resolveNodesWithPastedNodes(state.nodes, intent);
+  if (!nextNodes) return [];
+  const nextIds = intent.nodes.map((node) => node.id);
 
   checkpointHistory(state);
-  state.nodes.push(...nextNodes);
+  state.nodes = nextNodes;
   setSelectedNodeIds(state, nextIds);
   state.clipboard.pasteCount += 1;
   return nextIds;
@@ -81,9 +57,9 @@ export function pasteClipboard(state: HeadlessState): string[] {
 export function deleteSelectedNodes(state: HeadlessState): void {
   if (state.selectedNodeIds.length === 0) return;
 
-  const selectedIds = new Set(state.selectedNodeIds);
-  const nextNodes = state.nodes.filter((node) => !selectedIds.has(node.id));
-  if (nextNodes.length === state.nodes.length) return;
+  const intent = { targetIds: [...new Set(state.selectedNodeIds)] };
+  const nextNodes = resolveNodesWithDeletedTargets(state.nodes, intent);
+  if (!nextNodes) return;
 
   checkpointHistory(state);
   state.nodes = nextNodes;
