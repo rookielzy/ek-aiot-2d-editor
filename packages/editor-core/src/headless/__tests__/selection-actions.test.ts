@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
 
+import type { ReadonlyEditorDocument } from "../../commands/types";
 import { EditorTool } from "../../types/interaction";
-import type { NodeInstance } from "../../types/schema";
-import { setActiveTool, setSelectedNodeIds } from "../selection";
-import { createHeadlessState } from "../state";
+import { EditorSchemaVersion, type NodeInstance } from "../../types/schema";
+import { clearSelection, setActiveTool, setSelectedNodeIds } from "../selection";
+import { createHeadlessSessionState, getHeadlessSessionSnapshot } from "../state";
 
 function buildNode(id: string): NodeInstance {
   return {
     id,
     type: "rect",
-    name: `节点-${id}`,
+    name: `node-${id}`,
     visual: {
       x: 0,
       y: 0,
@@ -32,30 +33,70 @@ function buildNode(id: string): NodeInstance {
   };
 }
 
-describe("headless selection actions", () => {
-  it("setSelectedNodeIds 会去重并过滤不存在节点", () => {
-    const state = createHeadlessState({
-      initialState: {
-        nodes: [buildNode("n-1"), buildNode("n-2")],
+function buildDocument(nodeIds: string[]): ReadonlyEditorDocument {
+  return {
+    schemaVersion: EditorSchemaVersion,
+    canvas: {
+      sizeMode: "fit",
+      fixedSize: { width: 1920, height: 1080 },
+      backgroundColor: "#ffffff",
+      grid: {
+        enabled: true,
+        size: 24,
+        color: "#e2e8f0",
+        opacity: 1,
+        strokeWidth: 1,
       },
-    });
+    },
+    nodes: nodeIds.map(buildNode),
+  };
+}
 
-    setSelectedNodeIds(state, ["n-1", "missing", "n-1", "n-2"]);
+describe("headless selection actions", () => {
+  it("deduplicates requested IDs and filters against the latest document", () => {
+    const state = createHeadlessSessionState();
+    const document = buildDocument(["n-1", "n-2"]);
 
-    expect(state.selectedNodeIds).toEqual(["n-1", "n-2"]);
+    expect(setSelectedNodeIds(state, document, ["n-1", "missing", "n-1", "n-2"])).toBe(true);
+    expect(getHeadlessSessionSnapshot(state).selectedNodeIds).toEqual(["n-1", "n-2"]);
+
+    const snapshot = getHeadlessSessionSnapshot(state);
+    expect(setSelectedNodeIds(state, document, ["n-1", "n-2"])).toBe(false);
+    expect(getHeadlessSessionSnapshot(state)).toBe(snapshot);
   });
 
-  it("切换到 DRAW_PIPE 时清空 selection", () => {
-    const state = createHeadlessState({
-      initialState: {
-        nodes: [buildNode("n-1"), buildNode("n-2")],
-        selectedNodeIds: ["n-1", "n-2"],
-      },
-    });
+  it("reconciles stale selection after the latest document removes nodes", () => {
+    const state = createHeadlessSessionState({ selectedNodeIds: ["n-1", "n-2"] });
 
-    setActiveTool(state, EditorTool.DRAW_PIPE);
+    expect(setSelectedNodeIds(state, buildDocument(["n-2"]), state.selectedNodeIds)).toBe(true);
+    expect(getHeadlessSessionSnapshot(state).selectedNodeIds).toEqual(["n-2"]);
+  });
 
-    expect(state.activeTool).toBe(EditorTool.DRAW_PIPE);
-    expect(state.selectedNodeIds).toEqual([]);
+  it("switching to DRAW_PIPE atomically clears selection in the next projection", () => {
+    const state = createHeadlessSessionState({ selectedNodeIds: ["n-1", "n-2"] });
+    const before = getHeadlessSessionSnapshot(state);
+
+    expect(setActiveTool(state, EditorTool.DRAW_PIPE)).toBe(true);
+
+    const after = getHeadlessSessionSnapshot(state);
+    expect(after).not.toBe(before);
+    expect(after.activeTool).toBe(EditorTool.DRAW_PIPE);
+    expect(after.selectedNodeIds).toEqual([]);
+    expect(setActiveTool(state, EditorTool.DRAW_PIPE)).toBe(false);
+    expect(getHeadlessSessionSnapshot(state)).toBe(after);
+    expect(setActiveTool(state, "invalid-tool" as typeof EditorTool.SELECT)).toBe(false);
+    expect(getHeadlessSessionSnapshot(state)).toBe(after);
+  });
+
+  it("clearSelection only invalidates the projection when selection exists", () => {
+    const state = createHeadlessSessionState();
+    const before = getHeadlessSessionSnapshot(state);
+
+    expect(clearSelection(state)).toBe(false);
+    expect(getHeadlessSessionSnapshot(state)).toBe(before);
+
+    expect(setSelectedNodeIds(state, buildDocument(["n-1"]), ["n-1"])).toBe(true);
+    expect(clearSelection(state)).toBe(true);
+    expect(getHeadlessSessionSnapshot(state).selectedNodeIds).toEqual([]);
   });
 });

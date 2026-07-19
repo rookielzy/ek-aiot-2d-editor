@@ -1,54 +1,94 @@
+import type { CommandManagerSnapshot } from "../commands/commandManager";
+
+import type { HeadlessSessionSnapshot, HeadlessState } from "./state";
+
 export interface HeadlessCapabilities {
-  canUndo: boolean;
-  canRedo: boolean;
-  canPaste: boolean;
-  hasSelection: boolean;
-  hasMultiSelection: boolean;
-  selectedCount: number;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  readonly canPaste: boolean;
+  readonly hasSelection: boolean;
+  readonly hasMultiSelection: boolean;
+  readonly selectedCount: number;
 }
 
-type UnknownRecord = Record<string, unknown>;
+export type HeadlessDocumentCapabilityProjection = Pick<
+  CommandManagerSnapshot,
+  "canUndo" | "canRedo"
+>;
 
-function toRecord(value: unknown): UnknownRecord | null {
-  if (!value || typeof value !== "object") return null;
-  return value as UnknownRecord;
+type LegacyHeadlessCapabilityState = Pick<
+  HeadlessState,
+  "history" | "clipboard" | "selectedNodeIds"
+>;
+
+function isLegacyCapabilityState(
+  value: HeadlessDocumentCapabilityProjection | LegacyHeadlessCapabilityState,
+): value is LegacyHeadlessCapabilityState {
+  return "history" in value;
 }
 
-function getArrayLength(value: unknown): number {
-  return Array.isArray(value) ? value.length : 0;
+export function selectCanUndo(capabilities: HeadlessDocumentCapabilityProjection): boolean;
+/** @deprecated Temporary package-private compatibility for legacy headless writers. */
+export function selectCanUndo(state: LegacyHeadlessCapabilityState): boolean;
+export function selectCanUndo(
+  value: HeadlessDocumentCapabilityProjection | LegacyHeadlessCapabilityState,
+): boolean {
+  return isLegacyCapabilityState(value) ? value.history.past.length > 0 : value.canUndo;
 }
 
-export function selectCanUndo(state: unknown): boolean {
-  const stateRecord = toRecord(state);
-  const historyRecord = toRecord(stateRecord?.history);
-  return getArrayLength(historyRecord?.past) > 0;
+export function selectCanRedo(capabilities: HeadlessDocumentCapabilityProjection): boolean;
+/** @deprecated Temporary package-private compatibility for legacy headless writers. */
+export function selectCanRedo(state: LegacyHeadlessCapabilityState): boolean;
+export function selectCanRedo(
+  value: HeadlessDocumentCapabilityProjection | LegacyHeadlessCapabilityState,
+): boolean {
+  return isLegacyCapabilityState(value) ? value.history.future.length > 0 : value.canRedo;
 }
 
-export function selectCanRedo(state: unknown): boolean {
-  const stateRecord = toRecord(state);
-  const historyRecord = toRecord(stateRecord?.history);
-  return getArrayLength(historyRecord?.future) > 0;
+export function selectCanPaste(session: HeadlessSessionSnapshot): boolean;
+/** @deprecated Temporary package-private compatibility for legacy headless writers. */
+export function selectCanPaste(state: LegacyHeadlessCapabilityState): boolean;
+export function selectCanPaste(
+  value: HeadlessSessionSnapshot | LegacyHeadlessCapabilityState,
+): boolean {
+  return value.clipboard.nodes.length > 0;
 }
 
-export function selectCanPaste(state: unknown): boolean {
-  const stateRecord = toRecord(state);
-  const clipboardRecord = toRecord(stateRecord?.clipboard);
-  return getArrayLength(clipboardRecord?.nodes) > 0;
+export function selectSelectionCount(session: HeadlessSessionSnapshot): number;
+/** @deprecated Temporary package-private compatibility for legacy headless writers. */
+export function selectSelectionCount(state: LegacyHeadlessCapabilityState): number;
+export function selectSelectionCount(
+  value: HeadlessSessionSnapshot | LegacyHeadlessCapabilityState,
+): number {
+  return value.selectedNodeIds.length;
 }
 
-export function selectSelectionCount(state: unknown): number {
-  const stateRecord = toRecord(state);
-  return getArrayLength(stateRecord?.selectedNodeIds);
-}
+export function selectHeadlessCapabilities(
+  session: HeadlessSessionSnapshot,
+  documentCapabilities: HeadlessDocumentCapabilityProjection,
+): HeadlessCapabilities;
+/** @deprecated Temporary package-private compatibility for legacy headless writers. */
+export function selectHeadlessCapabilities(
+  state: LegacyHeadlessCapabilityState,
+): HeadlessCapabilities;
+export function selectHeadlessCapabilities(
+  sessionOrLegacy: HeadlessSessionSnapshot | LegacyHeadlessCapabilityState,
+  documentCapabilities?: HeadlessDocumentCapabilityProjection,
+): HeadlessCapabilities {
+  const selectedCount = selectSelectionCount(sessionOrLegacy as LegacyHeadlessCapabilityState);
+  const canUndo = documentCapabilities
+    ? selectCanUndo(documentCapabilities)
+    : selectCanUndo(sessionOrLegacy as LegacyHeadlessCapabilityState);
+  const canRedo = documentCapabilities
+    ? selectCanRedo(documentCapabilities)
+    : selectCanRedo(sessionOrLegacy as LegacyHeadlessCapabilityState);
 
-export function selectHeadlessCapabilities(state: unknown): HeadlessCapabilities {
-  const selectedCount = selectSelectionCount(state);
-  return {
-    canUndo: selectCanUndo(state),
-    canRedo: selectCanRedo(state),
-    canPaste: selectCanPaste(state),
+  return Object.freeze({
+    canUndo,
+    canRedo,
+    canPaste: selectCanPaste(sessionOrLegacy as LegacyHeadlessCapabilityState),
     hasSelection: selectedCount > 0,
     hasMultiSelection: selectedCount > 1,
     selectedCount,
-  };
+  });
 }

@@ -103,7 +103,9 @@ function resolveNudgeAction(
   }
 }
 
-export function resolveHotkeyCapabilitiesFromState(state: unknown): HeadlessHotkeyCapabilities {
+export function resolveHotkeyCapabilitiesFromState(
+  state: HeadlessState,
+): HeadlessHotkeyCapabilities {
   const capabilities = selectHeadlessCapabilities(state);
   return {
     canUndo: capabilities.canUndo,

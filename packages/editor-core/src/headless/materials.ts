@@ -1,28 +1,58 @@
+import type { DeepReadonly } from "../commands/types";
 import type { MaterialItem } from "../types/schema";
 
+import {
+  areHeadlessSessionValuesEqual,
+  cloneAndFreezeHeadlessSessionValue,
+  invalidateHeadlessSessionSnapshot,
+  type HeadlessSessionMutableState,
+} from "./state";
+
+const MIN_MATERIAL_DIMENSION = 8;
+
 export interface HeadlessMaterialsState {
-  materials: MaterialItem[];
+  materials: readonly DeepReadonly<MaterialItem>[];
 }
 
-function cloneMaterialItem(material: MaterialItem): MaterialItem {
+function cloneMaterialItem(material: DeepReadonly<MaterialItem>): MaterialItem {
+  const defaultVisual: MaterialItem["defaultVisual"] = {
+    width: Number.isFinite(material.defaultVisual.width)
+      ? material.defaultVisual.width
+      : MIN_MATERIAL_DIMENSION,
+    height: Number.isFinite(material.defaultVisual.height)
+      ? material.defaultVisual.height
+      : MIN_MATERIAL_DIMENSION,
+    renderType: material.defaultVisual.renderType,
+  };
+  if (typeof material.defaultVisual.src === "string") {
+    defaultVisual.src = material.defaultVisual.src;
+  }
+
   return {
     type: material.type,
     name: material.name,
     category: material.category,
     thumbnail: material.thumbnail,
-    defaultVisual: {
-      width: material.defaultVisual.width,
-      height: material.defaultVisual.height,
-      renderType: material.defaultVisual.renderType,
-      src: material.defaultVisual.src,
-    },
+    defaultVisual,
   };
 }
 
-function cloneMaterials(materials: readonly MaterialItem[]): MaterialItem[] {
-  return materials.map((material) => cloneMaterialItem(material));
+function createReadonlyMaterials(
+  materials: readonly DeepReadonly<MaterialItem>[],
+): readonly DeepReadonly<MaterialItem>[] {
+  return cloneAndFreezeHeadlessSessionValue(
+    materials.map((material) => cloneMaterialItem(material)),
+  );
 }
 
-export function setMaterials(state: HeadlessMaterialsState, nextMaterials: MaterialItem[]): void {
-  state.materials = cloneMaterials(nextMaterials);
+export function setMaterials(
+  state: HeadlessMaterialsState,
+  nextMaterials: readonly DeepReadonly<MaterialItem>[],
+): boolean {
+  const isolatedMaterials = createReadonlyMaterials(nextMaterials);
+  if (areHeadlessSessionValuesEqual(state.materials, isolatedMaterials)) return false;
+
+  state.materials = isolatedMaterials;
+  invalidateHeadlessSessionSnapshot(state as HeadlessSessionMutableState);
+  return true;
 }
