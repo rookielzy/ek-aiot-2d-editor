@@ -14,6 +14,7 @@ import type { EditorDocument, NodeInstance, RuntimeVisualRule } from "../../type
 import * as commandApi from "../index";
 import type { PasteNodesCommandOutput } from "../index";
 import { CommandManager, createDeleteNodesCommand, createPasteNodesCommand } from "../index";
+import { PASTE_OFFSET_STEP } from "../clipboardCommands";
 import { buildDocument, buildNode as buildFixtureNode } from "./command-manager.fixtures";
 
 function buildRule(id: string): RuntimeVisualRule {
@@ -237,6 +238,19 @@ describe("clipboard commands", () => {
     expect(() =>
       createPasteNodesCommand({ nodes: [duplicateBindings], pasteCount: 0 }),
     ).toThrowError(TypeError);
+    expect(random).not.toHaveBeenCalled();
+  });
+
+  it("validates paste-count and offset safety before allocating identities", () => {
+    const random = vi.spyOn(crypto, "randomUUID");
+    const largestSafePasteCount = Math.floor(Number.MAX_SAFE_INTEGER / PASTE_OFFSET_STEP) - 1;
+
+    expect(() =>
+      createPasteNodesCommand({ nodes: [], pasteCount: largestSafePasteCount }),
+    ).not.toThrow();
+    for (const pasteCount of [-1, 0.5, largestSafePasteCount + 1, Number.MAX_SAFE_INTEGER]) {
+      expect(() => createPasteNodesCommand({ nodes: [], pasteCount })).toThrow(TypeError);
+    }
     expect(random).not.toHaveBeenCalled();
   });
 

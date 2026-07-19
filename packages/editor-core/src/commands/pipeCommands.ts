@@ -51,14 +51,14 @@ export type UpdatePipeStyleCommandInput = {
   readonly patch: PipeStylePatch;
 };
 
-export type ProjectedPipeGeometry = {
-  readonly visual: {
-    readonly x: number;
-    readonly y: number;
-    readonly width: number;
-    readonly height: number;
+type ProjectedPipeGeometry = {
+  visual: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
   };
-  readonly localPoints: Array<{ readonly x: number; readonly y: number }>;
+  localPoints: Array<{ x: number; y: number }>;
 };
 
 type AddPipeIntent = {
@@ -78,7 +78,7 @@ type PipeBooleanStyleField = "dashed" | "arrowStart" | "arrowEnd" | "flowEnabled
 type PipeStringStyleField = "flowBindingKey" | "flowSpeedBindingKey";
 type PipeFlowValuesStyleField = "flowActiveValues" | "flowReverseValues";
 
-export type PipeStyleOperation =
+type PipeStyleOperation =
   | { readonly field: PipeBooleanStyleField; readonly kind: "set"; readonly value: boolean }
   | { readonly field: "cornerRadius"; readonly kind: "set"; readonly value: number }
   | { readonly field: PipeStringStyleField; readonly kind: "set"; readonly value: string }

@@ -41,11 +41,11 @@ export interface DeleteNodesCommandInput {
   readonly targetIds: readonly string[];
 }
 
-export type PasteNodesIntent = {
+type PasteNodesIntent = {
   readonly nodes: PasteNodeIntentValue[];
 };
 
-export type DeleteNodesIntent = {
+type DeleteNodesIntent = {
   readonly targetIds: string[];
 };
 

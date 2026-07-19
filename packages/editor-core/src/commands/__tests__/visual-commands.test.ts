@@ -221,6 +221,25 @@ describe("final visual commands", () => {
     expect(() => createSetNodesVisibleCommand(["node-a", "  "], true)).toThrow(TypeError);
   });
 
+  it("keeps stale visibility targets below the current two-node threshold as an exact no-op", () => {
+    const manager = new CommandManager(buildVisualDocument());
+    const events = vi.fn();
+    manager.subscribeDocumentChanges(events);
+    expect(manager.execute(createMoveNodesCommand([{ id: "node-a", patch: { x: 30 } }]))).toEqual({
+      status: "changed",
+    });
+    expect(manager.undo()).toEqual({ status: "changed" });
+    const before = manager.getSnapshot();
+    events.mockClear();
+
+    expect(
+      manager.execute(createSetNodesVisibleCommand(["node-a", "missing-node"], false)),
+    ).toEqual({ status: "no-op" });
+    expect(manager.getSnapshot()).toBe(before);
+    expect(manager.getSnapshot()).toMatchObject({ canRedo: true, documentRevision: 2 });
+    expect(events).not.toHaveBeenCalled();
+  });
+
   it("merges only canonical same-target nudges and uses collision-safe target keys", () => {
     let now = 100;
     const manager = new CommandManager(buildVisualDocument(), { now: () => now });

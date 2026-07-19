@@ -41,6 +41,23 @@ describe("headless public api", () => {
     }
   });
 
+  it("保留 normalizePipeWorldPoints 的可变返回值兼容性", () => {
+    const normalized = headless.normalizePipeWorldPoints([
+      { x: 10, y: 20 },
+      { x: 30, y: 40 },
+    ]);
+
+    expect(normalized).not.toBeNull();
+    if (!normalized) return;
+
+    normalized.visual.x = 12;
+    normalized.localPoints[0]!.x = 3;
+    normalized.localPoints[0]!.y = 4;
+
+    expect(normalized.visual.x).toBe(12);
+    expect(normalized.localPoints[0]).toEqual({ x: 3, y: 4 });
+  });
+
   it("在 parent U5 cutover 前保留 legacy content mutators 并隐藏 commands layer", () => {
     const legacyContentMutators = [
       "setCanvasSizeMode",

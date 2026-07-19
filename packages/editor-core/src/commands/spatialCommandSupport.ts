@@ -19,9 +19,9 @@ const VISUAL_FIELDS = [
   "strokeWidth",
 ] as const;
 
-export type VisualField = (typeof VISUAL_FIELDS)[number];
+type VisualField = (typeof VISUAL_FIELDS)[number];
 
-export type VisualPatchOperation =
+type VisualPatchOperation =
   | {
       readonly field: "x" | "y" | "width" | "height" | "rotation" | "opacity" | "strokeWidth";
       readonly value: number;

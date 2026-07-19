@@ -121,10 +121,12 @@ export function resolveNodesWithVisibility(
   targetIds: readonly string[],
   visible: boolean | null,
 ): NodeInstance[] | undefined {
-  if (visible === null || targetIds.length < 2) return undefined;
+  if (visible === null) return undefined;
   const targetSet = new Set(targetIds);
-  const patches: ProjectedVisualNodePatch[] = nodes
-    .filter((node) => targetSet.has(node.id) && node.visual.visible !== visible)
+  const targetNodes = nodes.filter((node) => targetSet.has(node.id));
+  if (targetNodes.length < 2) return undefined;
+  const patches: ProjectedVisualNodePatch[] = targetNodes
+    .filter((node) => node.visual.visible !== visible)
     .map((node) => ({ id: node.id, operations: [{ field: "visible", value: visible }] }));
   return resolveNodesWithVisualPatches(nodes, patches);
 }
