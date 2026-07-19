@@ -102,6 +102,18 @@ export {
   createTransformNodesCommand,
 } from "./geometryCommands";
 export {
+  createAddPipeCommand,
+  createUpdatePipeGeometryCommand,
+  createUpdatePipeStyleCommand,
+} from "./pipeCommands";
+export type {
+  AddPipeCommandInput,
+  AddPipeCommandOutput,
+  PipeStylePatch,
+  UpdatePipeGeometryCommandInput,
+  UpdatePipeStyleCommandInput,
+} from "./pipeCommands";
+export {
   createPatchNodeLayersCommand,
   createReorderNodeLayersCommand,
   createStepNodeLayersCommand,

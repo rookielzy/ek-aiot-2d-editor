@@ -1,0 +1,482 @@
+import type {
+  NodeInstance,
+  PipeFlowControlValue,
+  PipeGeometryData,
+  PipePoint,
+} from "../types/schema";
+import { MIN_NODE_SIZE } from "../utils/render";
+import { issueDocumentCommand } from "./commandIssuer";
+import {
+  allocateCommandIdentity,
+  commandInputTypeError,
+  requireNonBlankIdentity,
+} from "./contentCommandSupport";
+import type { DeepReadonly, DocumentCommand } from "./types";
+
+const DEFAULT_PIPE_NAME = "Pipe";
+
+export type AddPipeCommandInput = {
+  readonly points: readonly PipePoint[];
+  readonly name?: string;
+  readonly fallbackName?: string;
+};
+
+export type AddPipeCommandOutput = { readonly pipeId: string };
+
+export type UpdatePipeGeometryCommandInput = {
+  readonly id: string;
+  readonly pointsWorld: readonly PipePoint[];
+};
+
+export type PipeStylePatch = Partial<
+  Pick<
+    PipeGeometryData,
+    | "dashed"
+    | "cornerRadius"
+    | "arrowStart"
+    | "arrowEnd"
+    | "flowEnabled"
+    | "flowBindingKey"
+    | "flowActiveValues"
+    | "flowReverseValues"
+    | "flowSpeedMode"
+    | "flowSpeed"
+    | "flowSpeedBindingKey"
+  >
+>;
+
+export type UpdatePipeStyleCommandInput = {
+  readonly id: string;
+  readonly patch: PipeStylePatch;
+};
+
+export type ProjectedPipeGeometry = {
+  readonly visual: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  readonly localPoints: Array<{ readonly x: number; readonly y: number }>;
+};
+
+type AddPipeIntent = {
+  readonly pipe: {
+    readonly id: string;
+    readonly name: string;
+    readonly geometry: ProjectedPipeGeometry;
+  } | null;
+};
+
+type UpdatePipeGeometryIntent = {
+  readonly id: string;
+  readonly geometry: ProjectedPipeGeometry | null;
+};
+
+type PipeBooleanStyleField = "dashed" | "arrowStart" | "arrowEnd" | "flowEnabled";
+type PipeStringStyleField = "flowBindingKey" | "flowSpeedBindingKey";
+type PipeFlowValuesStyleField = "flowActiveValues" | "flowReverseValues";
+
+export type PipeStyleOperation =
+  | { readonly field: PipeBooleanStyleField; readonly kind: "set"; readonly value: boolean }
+  | { readonly field: "cornerRadius"; readonly kind: "set"; readonly value: number }
+  | { readonly field: PipeStringStyleField; readonly kind: "set"; readonly value: string }
+  | { readonly field: PipeStringStyleField; readonly kind: "clear" }
+  | {
+      readonly field: PipeFlowValuesStyleField;
+      readonly kind: "set";
+      readonly value: PipeFlowControlValue[];
+    }
+  | { readonly field: PipeFlowValuesStyleField; readonly kind: "clear" }
+  | { readonly field: "flowSpeedMode"; readonly kind: "set"; readonly value: "value" }
+  | { readonly field: "flowSpeedMode"; readonly kind: "clear" }
+  | { readonly field: "flowSpeed"; readonly kind: "set"; readonly value: number }
+  | { readonly field: "flowSpeed"; readonly kind: "clear" };
+
+type UpdatePipeStyleIntent = {
+  readonly id: string;
+  readonly operations: PipeStyleOperation[];
+};
+
+function clampFloat(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function arePipePointsEqual(left: readonly PipePoint[], right: readonly PipePoint[]): boolean {
+  if (left.length !== right.length) return false;
+  return left.every((point, index) => {
+    const other = right[index];
+    return other !== undefined && point.x === other.x && point.y === other.y;
+  });
+}
+
+function areFlowValueListsEqual(
+  left: readonly PipeFlowControlValue[] | undefined,
+  right: readonly PipeFlowControlValue[] | undefined,
+): boolean {
+  if (!left || left.length === 0) return !right || right.length === 0;
+  if (!right || right.length === 0 || left.length !== right.length) return false;
+  return left.every((value, index) => right[index] === value);
+}
+
+function normalizeFlowValues(
+  values: readonly PipeFlowControlValue[],
+): PipeFlowControlValue[] | undefined {
+  const next: PipeFlowControlValue[] = [];
+  for (const value of values) {
+    if (typeof value === "number") {
+      if (Number.isFinite(value)) next.push(value);
+      continue;
+    }
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (trimmed.length > 0) next.push(trimmed);
+      continue;
+    }
+    next.push(value);
+  }
+  return next.length > 0 ? next : undefined;
+}
+
+export function normalizePipeWorldPoints(
+  pointsWorld: readonly PipePoint[],
+): ProjectedPipeGeometry | null {
+  if (!Array.isArray(pointsWorld)) {
+    throw commandInputTypeError("pipe points", "expected an array");
+  }
+
+  const cleaned: PipePoint[] = [];
+  for (const point of pointsWorld) {
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
+    const previous = cleaned.at(-1);
+    if (previous && previous.x === point.x && previous.y === point.y) continue;
+    cleaned.push({ x: point.x, y: point.y });
+  }
+  if (cleaned.length < 2) return null;
+
+  const first = cleaned[0];
+  if (!first) return null;
+  let minX = first.x;
+  let maxX = first.x;
+  let minY = first.y;
+  let maxY = first.y;
+  for (const point of cleaned.slice(1)) {
+    minX = Math.min(minX, point.x);
+    maxX = Math.max(maxX, point.x);
+    minY = Math.min(minY, point.y);
+    maxY = Math.max(maxY, point.y);
+  }
+
+  const rawWidth = maxX - minX;
+  const rawHeight = maxY - minY;
+  const width = Math.max(rawWidth, MIN_NODE_SIZE);
+  const height = Math.max(rawHeight, MIN_NODE_SIZE);
+  const x = minX - (width - rawWidth) / 2;
+  const y = minY - (height - rawHeight) / 2;
+  return {
+    visual: { x, y, width, height },
+    localPoints: cleaned.map((point) => ({ x: point.x - x, y: point.y - y })),
+  };
+}
+
+export function resolvePipeName(params: {
+  readonly name?: string;
+  readonly fallbackName?: string;
+}): string {
+  if (typeof params.name === "string" && params.name.trim().length > 0) return params.name;
+  if (typeof params.fallbackName === "string" && params.fallbackName.trim().length > 0) {
+    return params.fallbackName;
+  }
+  return DEFAULT_PIPE_NAME;
+}
+
+export function buildPipeNode(params: {
+  readonly id: string;
+  readonly name: string;
+  readonly geometry: DeepReadonly<ProjectedPipeGeometry>;
+  readonly zIndex: number;
+}): NodeInstance {
+  return {
+    id: params.id,
+    type: "pipe_path",
+    name: params.name,
+    visual: {
+      ...params.geometry.visual,
+      rotation: 0,
+      zIndex: params.zIndex,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#000000",
+      stroke: "#0f172a",
+      strokeWidth: 4,
+    },
+    geometryData: {
+      kind: "pipe_path",
+      points: params.geometry.localPoints.map((point) => ({ ...point })),
+      cornerRadius: 0,
+      dashed: false,
+      arrowStart: false,
+      arrowEnd: false,
+    },
+    businessData: {
+      deviceInfo: { isBound: false },
+      dataBindings: [],
+    },
+  };
+}
+
+export function resolveNodesWithAddedPipe(
+  nodes: readonly NodeInstance[],
+  intent: DeepReadonly<AddPipeIntent>,
+): NodeInstance[] | undefined {
+  if (!intent.pipe || nodes.some((node) => node.id === intent.pipe?.id)) return undefined;
+  const maxZIndex = nodes.reduce(
+    (currentMax, node) => Math.max(currentMax, node.visual.zIndex),
+    -1,
+  );
+  return [
+    ...nodes,
+    buildPipeNode({
+      id: intent.pipe.id,
+      name: intent.pipe.name,
+      geometry: intent.pipe.geometry,
+      zIndex: maxZIndex + 1,
+    }),
+  ];
+}
+
+export function resolveNodesWithUpdatedPipeGeometry(
+  nodes: readonly NodeInstance[],
+  intent: DeepReadonly<UpdatePipeGeometryIntent>,
+): NodeInstance[] | undefined {
+  if (!intent.geometry) return undefined;
+  const index = nodes.findIndex((node) => node.id === intent.id);
+  const node = nodes[index];
+  if (!node || node.type !== "pipe_path") return undefined;
+  const geometry = node.geometryData;
+  if (!geometry || geometry.kind !== "pipe_path") return undefined;
+
+  const nextVisualBase = intent.geometry.visual;
+  const visualChanged =
+    node.visual.x !== nextVisualBase.x ||
+    node.visual.y !== nextVisualBase.y ||
+    node.visual.width !== nextVisualBase.width ||
+    node.visual.height !== nextVisualBase.height;
+  if (!visualChanged && arePipePointsEqual(geometry.points, intent.geometry.localPoints)) {
+    return undefined;
+  }
+
+  const nextNodes = [...nodes];
+  nextNodes.splice(index, 1, {
+    ...node,
+    visual: { ...node.visual, ...nextVisualBase },
+    geometryData: {
+      ...geometry,
+      points: intent.geometry.localPoints.map((point) => ({ ...point })),
+    },
+  });
+  return nextNodes;
+}
+
+function projectOptionalStringOperation(
+  operations: PipeStyleOperation[],
+  field: PipeStringStyleField,
+  value: unknown,
+): void {
+  if (typeof value !== "string") return;
+  const trimmed = value.trim();
+  operations.push(
+    trimmed.length > 0 ? { field, kind: "set", value: trimmed } : { field, kind: "clear" },
+  );
+}
+
+function projectFlowValuesOperation(
+  operations: PipeStyleOperation[],
+  field: PipeFlowValuesStyleField,
+  value: readonly PipeFlowControlValue[] | undefined,
+): void {
+  if (value === undefined) return;
+  const normalized = normalizeFlowValues(value);
+  operations.push(
+    normalized ? { field, kind: "set", value: normalized } : { field, kind: "clear" },
+  );
+}
+
+export function projectPipeStyleOperations(patch: PipeStylePatch): PipeStyleOperation[] {
+  if (typeof patch !== "object" || patch === null || Array.isArray(patch)) {
+    throw commandInputTypeError("pipe style patch", "expected an object");
+  }
+
+  const operations: PipeStyleOperation[] = [];
+  for (const field of ["dashed", "arrowStart", "arrowEnd", "flowEnabled"] as const) {
+    const value = patch[field];
+    if (typeof value === "boolean") operations.push({ field, kind: "set", value });
+  }
+  if (typeof patch.cornerRadius === "number" && Number.isFinite(patch.cornerRadius)) {
+    operations.push({
+      field: "cornerRadius",
+      kind: "set",
+      value: patch.cornerRadius <= 0 ? 0 : 1,
+    });
+  }
+  projectOptionalStringOperation(operations, "flowBindingKey", patch.flowBindingKey);
+  projectFlowValuesOperation(operations, "flowActiveValues", patch.flowActiveValues);
+  projectFlowValuesOperation(operations, "flowReverseValues", patch.flowReverseValues);
+  if ("flowSpeedMode" in patch) {
+    operations.push(
+      patch.flowSpeedMode === "value"
+        ? { field: "flowSpeedMode", kind: "set", value: "value" }
+        : { field: "flowSpeedMode", kind: "clear" },
+    );
+  }
+  if ("flowSpeed" in patch) {
+    operations.push(
+      typeof patch.flowSpeed === "number" && Number.isFinite(patch.flowSpeed)
+        ? {
+            field: "flowSpeed",
+            kind: "set",
+            value: clampFloat(patch.flowSpeed, 0, 2000),
+          }
+        : { field: "flowSpeed", kind: "clear" },
+    );
+  }
+  projectOptionalStringOperation(operations, "flowSpeedBindingKey", patch.flowSpeedBindingKey);
+  return operations;
+}
+
+export function resolveNodesWithUpdatedPipeStyle(
+  nodes: readonly NodeInstance[],
+  intent: DeepReadonly<UpdatePipeStyleIntent>,
+): NodeInstance[] | undefined {
+  if (intent.operations.length === 0) return undefined;
+  const index = nodes.findIndex((node) => node.id === intent.id);
+  const node = nodes[index];
+  if (!node || node.type !== "pipe_path") return undefined;
+  const geometry = node.geometryData;
+  if (!geometry || geometry.kind !== "pipe_path") return undefined;
+
+  const nextGeometry: PipeGeometryData = { ...geometry };
+  let changed = false;
+  for (const operation of intent.operations) {
+    switch (operation.field) {
+      case "dashed":
+      case "arrowStart":
+      case "arrowEnd":
+      case "flowEnabled":
+        if (nextGeometry[operation.field] !== operation.value) {
+          nextGeometry[operation.field] = operation.value;
+          changed = true;
+        }
+        break;
+      case "cornerRadius":
+        if (nextGeometry.cornerRadius !== operation.value) {
+          nextGeometry.cornerRadius = operation.value;
+          changed = true;
+        }
+        break;
+      case "flowBindingKey":
+      case "flowSpeedBindingKey":
+        if (operation.kind === "clear") {
+          if (operation.field in nextGeometry) {
+            delete nextGeometry[operation.field];
+            changed = true;
+          }
+        } else if (nextGeometry[operation.field] !== operation.value) {
+          nextGeometry[operation.field] = operation.value;
+          changed = true;
+        }
+        break;
+      case "flowActiveValues":
+      case "flowReverseValues":
+        if (operation.kind === "clear") {
+          if (operation.field in nextGeometry) {
+            delete nextGeometry[operation.field];
+            changed = true;
+          }
+        } else if (!areFlowValueListsEqual(nextGeometry[operation.field], operation.value)) {
+          nextGeometry[operation.field] = [...operation.value];
+          changed = true;
+        }
+        break;
+      case "flowSpeedMode":
+        if (operation.kind === "clear") {
+          if ("flowSpeedMode" in nextGeometry) {
+            delete nextGeometry.flowSpeedMode;
+            changed = true;
+          }
+        } else if (nextGeometry.flowSpeedMode !== operation.value) {
+          nextGeometry.flowSpeedMode = operation.value;
+          changed = true;
+        }
+        break;
+      case "flowSpeed":
+        if (operation.kind === "clear") {
+          if ("flowSpeed" in nextGeometry) {
+            delete nextGeometry.flowSpeed;
+            changed = true;
+          }
+        } else if (nextGeometry.flowSpeed !== operation.value) {
+          nextGeometry.flowSpeed = operation.value;
+          changed = true;
+        }
+        break;
+    }
+  }
+  if (!changed) return undefined;
+
+  const nextNodes = [...nodes];
+  nextNodes.splice(index, 1, { ...node, geometryData: nextGeometry });
+  return nextNodes;
+}
+
+export function createAddPipeCommand(
+  input: AddPipeCommandInput,
+): DocumentCommand<AddPipeCommandOutput> {
+  const geometry = normalizePipeWorldPoints(input.points);
+  const intent: AddPipeIntent = {
+    pipe: geometry
+      ? {
+          id: allocateCommandIdentity("Pipe ID"),
+          name: resolvePipeName(input),
+          geometry,
+        }
+      : null,
+  };
+  return issueDocumentCommand({ type: "pipe.add" }, intent, (draft, frozenIntent) => {
+    const nextNodes = resolveNodesWithAddedPipe(draft.nodes, frozenIntent);
+    if (!nextNodes || !frozenIntent.pipe) return {};
+    draft.nodes = nextNodes;
+    return {
+      output: { pipeId: frozenIntent.pipe.id },
+      selectionHint: { kind: "replace", nodeIds: [frozenIntent.pipe.id] },
+    };
+  });
+}
+
+export function createUpdatePipeGeometryCommand(
+  input: UpdatePipeGeometryCommandInput,
+): DocumentCommand {
+  const intent: UpdatePipeGeometryIntent = {
+    id: requireNonBlankIdentity(input.id, "Pipe ID"),
+    geometry: normalizePipeWorldPoints(input.pointsWorld),
+  };
+  return issueDocumentCommand({ type: "pipe.update-geometry" }, intent, (draft, frozenIntent) => {
+    const nextNodes = resolveNodesWithUpdatedPipeGeometry(draft.nodes, frozenIntent);
+    if (nextNodes) draft.nodes = nextNodes;
+    return {};
+  });
+}
+
+export function createUpdatePipeStyleCommand(input: UpdatePipeStyleCommandInput): DocumentCommand {
+  const intent: UpdatePipeStyleIntent = {
+    id: requireNonBlankIdentity(input.id, "Pipe ID"),
+    operations: projectPipeStyleOperations(input.patch),
+  };
+  return issueDocumentCommand({ type: "pipe.update-style" }, intent, (draft, frozenIntent) => {
+    const nextNodes = resolveNodesWithUpdatedPipeStyle(draft.nodes, frozenIntent);
+    if (nextNodes) draft.nodes = nextNodes;
+    return {};
+  });
+}

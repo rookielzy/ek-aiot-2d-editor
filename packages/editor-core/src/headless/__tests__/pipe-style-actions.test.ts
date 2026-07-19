@@ -125,4 +125,48 @@ describe("headless pipe style actions", () => {
     patchPipeGeometryStyle(state, { id: "rect-1", patch: { dashed: true } });
     expect(state.history.past.length).toBe(0);
   });
+
+  it("empty optional values are removed while absent fields stay unchanged", () => {
+    const state = createHeadlessState({
+      initialState: {
+        nodes: [
+          buildPipeNode({
+            id: "pipe-1",
+            geometry: {
+              dashed: true,
+              flowBindingKey: "status",
+              flowActiveValues: ["ON"],
+              flowSpeedMode: "value",
+              flowSpeed: 100,
+              flowSpeedBindingKey: "speed",
+            },
+          }),
+        ],
+      },
+    });
+
+    patchPipeGeometryStyle(state, {
+      id: "pipe-1",
+      patch: {
+        flowBindingKey: " ",
+        flowActiveValues: [],
+        flowSpeedMode: undefined,
+        flowSpeed: Number.NaN,
+        flowSpeedBindingKey: " ",
+      },
+    });
+
+    const geometry = state.nodes[0]!.geometryData!;
+    expect(geometry.dashed).toBe(true);
+    for (const key of [
+      "flowBindingKey",
+      "flowActiveValues",
+      "flowSpeedMode",
+      "flowSpeed",
+      "flowSpeedBindingKey",
+    ]) {
+      expect(geometry).not.toHaveProperty(key);
+    }
+    expect(state.history.past).toHaveLength(1);
+  });
 });

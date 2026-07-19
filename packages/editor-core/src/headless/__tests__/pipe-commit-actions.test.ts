@@ -46,6 +46,29 @@ describe("headless pipe commit actions", () => {
     expect(state.history.past).toHaveLength(0);
   });
 
+  it("重复或等值 geometry 不创建 checkpoint", () => {
+    const state = createHeadlessState();
+    const id = addPipeFromWorldPoints(state, {
+      points: [
+        { x: 10, y: 20 },
+        { x: 90, y: 20 },
+      ],
+    });
+    if (!id) throw new Error("pipe create failed");
+    const historyLength = state.history.past.length;
+
+    patchPipeFromWorldPoints(state, {
+      id,
+      pointsWorld: [
+        { x: 10, y: 20 },
+        { x: 10, y: 20 },
+        { x: 90, y: 20 },
+      ],
+    });
+
+    expect(state.history.past).toHaveLength(historyLength);
+  });
+
   it("onPipeDrawCommit 对应 addPipeFromWorldPoints 可创建新 pipe 并入历史", () => {
     const state = createHeadlessState({
       initialState: {
