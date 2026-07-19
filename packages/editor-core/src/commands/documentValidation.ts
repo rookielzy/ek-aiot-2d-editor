@@ -36,6 +36,10 @@ export type EditorDocumentValidationResult =
   | { ok: true; value: EditorDocument }
   | { ok: false; error: EditorDocumentValidationError };
 
+export type RuntimeHttpDatasetValidationResult =
+  | { ok: true; value: RuntimeHttpDataset }
+  | { ok: false; error: EditorDocumentValidationError };
+
 function pathKey(path: string, key: string): string {
   return path.length > 0 ? `${path}.${key}` : key;
 }
@@ -52,6 +56,30 @@ class EditorDocumentValidationException extends Error {
     this.name = "EditorDocumentValidationException";
     this.details = details;
   }
+}
+
+function validationFailure(error: unknown): { ok: false; error: EditorDocumentValidationError } {
+  if (error instanceof EditorDocumentValidationException) {
+    return { ok: false, error: error.details };
+  }
+  if (error instanceof Error) {
+    return {
+      ok: false,
+      error: {
+        category: "invalid-document",
+        path: "(root)",
+        message: error.message,
+      },
+    };
+  }
+  return {
+    ok: false,
+    error: {
+      category: "invalid-document",
+      path: "(root)",
+      message: "Invalid document",
+    },
+  };
 }
 
 function fail(
@@ -522,6 +550,14 @@ function parseRuntimeHttpDatasets(value: JsonValue | undefined): RuntimeHttpData
   );
   assertUniqueIds(datasets, "runtimeDatasets");
   return datasets;
+}
+
+export function decodeRuntimeHttpDatasetValue(value: unknown): RuntimeHttpDatasetValidationResult {
+  try {
+    return { ok: true, value: parseRuntimeHttpDataset(value as JsonValue, "runtimeDataset") };
+  } catch (error) {
+    return validationFailure(error);
+  }
 }
 
 function parsePipeFlowValueList(
@@ -1017,26 +1053,6 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       value: document,
     };
   } catch (error) {
-    if (error instanceof EditorDocumentValidationException) {
-      return { ok: false, error: error.details };
-    }
-    if (error instanceof Error) {
-      return {
-        ok: false,
-        error: {
-          category: "invalid-document",
-          path: "(root)",
-          message: error.message,
-        },
-      };
-    }
-    return {
-      ok: false,
-      error: {
-        category: "invalid-document",
-        path: "(root)",
-        message: "Invalid document",
-      },
-    };
+    return validationFailure(error);
   }
 }

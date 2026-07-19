@@ -2,7 +2,11 @@ import type { MaterialItem, NodeInstance } from "../types/schema";
 import { isTextNodeType, MULTI_LINE_TEXT_TYPE } from "../utils/nodeTypes";
 import { MIN_NODE_SIZE } from "../utils/render";
 import { issueDocumentCommand } from "./commandIssuer";
-import { allocateCommandIdentity, requireNonBlankIdentity } from "./contentCommandSupport";
+import {
+  allocateCommandIdentity,
+  commandInputTypeError,
+  requireNonBlankIdentity,
+} from "./contentCommandSupport";
 import { normalizeDeviceInfo, normalizeVisualStyleForNode } from "./documentOperations";
 import type { DocumentCommand } from "./types";
 
@@ -52,16 +56,35 @@ export type SetNodeDeviceInfoIntent = {
   readonly deviceInfo: NodeInstance["businessData"]["deviceInfo"];
 };
 
+function requireObjectField(value: unknown, label: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw commandInputTypeError(label, "expected an object");
+  }
+  return value as Record<string, unknown>;
+}
+
+function requireStringField(value: unknown, label: string): string {
+  if (typeof value !== "string") {
+    throw commandInputTypeError(label, "expected a string");
+  }
+  return value;
+}
+
+function projectMaterialDimension(value: unknown, label: string): number {
+  if (typeof value !== "number") {
+    throw commandInputTypeError(label, "expected a number");
+  }
+  return Number.isFinite(value) ? Math.max(MIN_NODE_SIZE, value) : MIN_NODE_SIZE;
+}
+
 export function projectNodeMaterial(material: MaterialItem): ProjectedMaterial {
+  const materialValue = requireObjectField(material, "material");
+  const defaultVisual = requireObjectField(materialValue.defaultVisual, "material default visual");
   return {
-    type: material.type,
-    name: material.name,
-    width: Number.isFinite(material.defaultVisual.width)
-      ? Math.max(MIN_NODE_SIZE, material.defaultVisual.width)
-      : MIN_NODE_SIZE,
-    height: Number.isFinite(material.defaultVisual.height)
-      ? Math.max(MIN_NODE_SIZE, material.defaultVisual.height)
-      : MIN_NODE_SIZE,
+    type: requireStringField(materialValue.type, "material type"),
+    name: requireStringField(materialValue.name, "material name"),
+    width: projectMaterialDimension(defaultVisual.width, "material width"),
+    height: projectMaterialDimension(defaultVisual.height, "material height"),
   };
 }
 

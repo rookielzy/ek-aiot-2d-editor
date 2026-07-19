@@ -11,6 +11,7 @@ import {
   cloneRuntimeHttpDataset,
   normalizeRuntimeHttpDataset,
 } from "./documentOperations";
+import { decodeRuntimeHttpDatasetValue } from "./documentValidation";
 import type { DeepReadonly, DocumentCommand } from "./types";
 
 const DEFAULT_RUNTIME_DATASET_NAME = "HTTP Dataset";
@@ -69,20 +70,6 @@ function hasValidEntryIdentityNamespace(
   return true;
 }
 
-function validateEntryIdentityNamespace(
-  entries: readonly RuntimeHttpDataset["request"]["query"][number][],
-  label: string,
-): void {
-  const ids = new Set<string>();
-  for (const entry of entries) {
-    const id = requireNonBlankIdentity(entry.id, `${label} entry ID`);
-    if (ids.has(id)) {
-      throw commandInputTypeError(`${label} entry IDs`, `duplicate identity ${id}`);
-    }
-    ids.add(id);
-  }
-}
-
 function hasValidDatasetValueIdentity(dataset: DeepReadonly<RuntimeHttpDataset>): boolean {
   return (
     typeof dataset.id === "string" &&
@@ -125,16 +112,26 @@ export function createDefaultRuntimeHttpDatasetWithIdentity(
   };
 }
 
-export function projectRuntimeDatasetReplacement(dataset: RuntimeHttpDataset): RuntimeHttpDataset {
-  const normalized = normalizeRuntimeHttpDataset(dataset);
-  requireNonBlankIdentity(normalized.id, "Runtime dataset ID");
-  validateEntryIdentityNamespace(normalized.request.query, "Query");
-  validateEntryIdentityNamespace(normalized.request.headers, "Header");
-  return normalized;
+function requireValidRuntimeDataset(dataset: DeepReadonly<RuntimeHttpDataset>): RuntimeHttpDataset {
+  const validation = decodeRuntimeHttpDatasetValue(dataset);
+  if (!validation.ok) {
+    throw commandInputTypeError(
+      "runtime dataset",
+      `${validation.error.category} at ${validation.error.path}: ${validation.error.message}`,
+    );
+  }
+  return validation.value;
+}
+
+export function projectRuntimeDatasetReplacement(
+  dataset: DeepReadonly<RuntimeHttpDataset>,
+): RuntimeHttpDataset {
+  const normalized = normalizeRuntimeHttpDataset(requireValidRuntimeDataset(dataset));
+  return requireValidRuntimeDataset(normalized);
 }
 
 export function projectRuntimeDatasetDuplicateIntent(input: {
-  readonly sourceDataset: RuntimeHttpDataset;
+  readonly sourceDataset: DeepReadonly<RuntimeHttpDataset>;
   readonly nameSuffix?: string;
 }): RuntimeDatasetDuplicateIntent {
   const copy = projectRuntimeDatasetReplacement(input.sourceDataset);
@@ -261,7 +258,7 @@ export function createAddRuntimeHttpDatasetCommand(
 }
 
 export function createUpdateRuntimeHttpDatasetCommand(input: {
-  readonly dataset: RuntimeHttpDataset;
+  readonly dataset: DeepReadonly<RuntimeHttpDataset>;
 }): DocumentCommand {
   const intent: RuntimeDatasetValueIntent = {
     dataset: projectRuntimeDatasetReplacement(input.dataset),
@@ -277,7 +274,7 @@ export function createUpdateRuntimeHttpDatasetCommand(input: {
 }
 
 export function createDuplicateRuntimeHttpDatasetCommand(input: {
-  readonly sourceDataset: RuntimeHttpDataset;
+  readonly sourceDataset: DeepReadonly<RuntimeHttpDataset>;
   readonly nameSuffix?: string;
 }): DocumentCommand<DuplicateRuntimeHttpDatasetCommandOutput> {
   const intent = projectRuntimeDatasetDuplicateIntent(input);

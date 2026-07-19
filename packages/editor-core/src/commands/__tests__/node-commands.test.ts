@@ -156,6 +156,28 @@ describe("node content commands", () => {
     expect(manager.getSnapshot().document.nodes).toHaveLength(1);
   });
 
+  it("rejects malformed material structure before allocating a node identity", () => {
+    const malformedType = buildMaterial({ type: "rect", name: "Type" });
+    Reflect.set(malformedType, "type", 42);
+    const malformedName = buildMaterial({ type: "rect", name: "Name" });
+    Reflect.set(malformedName, "name", false);
+    const missingVisual = buildMaterial({ type: "rect", name: "Visual" });
+    Reflect.set(missingVisual, "defaultVisual", null);
+    const malformedWidth = buildMaterial({ type: "rect", name: "Width" });
+    Reflect.set(malformedWidth.defaultVisual, "width", "wide");
+    const random = mockRandomUUID("unused-node-id");
+
+    for (const material of [malformedType, malformedName, missingVisual, malformedWidth]) {
+      expect(() =>
+        createAddNodeFromMaterialCommand({
+          material,
+          dropWorld: { x: 100, y: 80 },
+        }),
+      ).toThrowError(TypeError);
+    }
+    expect(random).not.toHaveBeenCalled();
+  });
+
   it("keeps the exact redo snapshot for add collisions and inert/missing node intents", () => {
     mockRandomUUID("node-existing");
     const initialDocument = buildDocument();

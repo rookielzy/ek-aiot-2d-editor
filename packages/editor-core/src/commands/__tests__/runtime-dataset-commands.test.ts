@@ -268,6 +268,39 @@ describe("runtime dataset commands", () => {
     ).not.toThrow();
   });
 
+  it("rejects malformed completed datasets before command issuance", () => {
+    const invalidMethod = dataset("dataset-1");
+    Reflect.set(invalidMethod.request, "method", "PATCH");
+    const invalidEnabled = dataset("dataset-1");
+    Reflect.set(invalidEnabled, "enabled", "yes");
+    const invalidEntry = dataset("dataset-1", { query: [entry("query-1", "site")] });
+    Reflect.set(invalidEntry.request.query[0]!, "enabled", 1);
+    const invalidInterval = dataset("dataset-1");
+    invalidInterval.request.intervalMs = 0;
+    const invalidTimeout = dataset("dataset-1");
+    invalidTimeout.request.timeoutMs = Number.POSITIVE_INFINITY;
+    const invalidMapping = dataset("dataset-1");
+    Reflect.set(invalidMapping, "mapping", { mode: "legacy" });
+    const random = vi.spyOn(crypto, "randomUUID");
+
+    for (const malformed of [
+      invalidMethod,
+      invalidEnabled,
+      invalidEntry,
+      invalidInterval,
+      invalidTimeout,
+      invalidMapping,
+    ]) {
+      expect(() => createUpdateRuntimeHttpDatasetCommand({ dataset: malformed })).toThrowError(
+        /^Invalid runtime dataset:/,
+      );
+      expect(() =>
+        createDuplicateRuntimeHttpDatasetCommand({ sourceDataset: malformed }),
+      ).toThrowError(/^Invalid runtime dataset:/);
+    }
+    expect(random).not.toHaveBeenCalled();
+  });
+
   it("duplicates a frozen source and assigns unique dataset/query/header identities", () => {
     const source = dataset("dataset-source", {
       name: "Runtime Source",
@@ -322,6 +355,25 @@ describe("runtime dataset commands", () => {
     expect(manager.undo()).toEqual({ status: "changed" });
     expect(manager.redo()).toEqual({ status: "changed" });
     expect(random).not.toHaveBeenCalled();
+  });
+
+  it("accepts a deeply readonly dataset directly from a manager snapshot", () => {
+    const manager = new CommandManager(documentWithDatasets(dataset("dataset-source")));
+    const sourceDataset = manager.getSnapshot().document.runtimeDatasets?.[0];
+    if (!sourceDataset) throw new Error("Expected snapshot dataset");
+    const random = mockRandomUUIDSequence(["dataset-copy"]);
+
+    const command = createDuplicateRuntimeHttpDatasetCommand({ sourceDataset });
+
+    expect(manager.execute(command)).toEqual({
+      status: "changed",
+      output: { datasetId: "dataset-copy" },
+    });
+    expect(manager.getSnapshot().document.runtimeDatasets?.map((item) => item.id)).toEqual([
+      "dataset-source",
+      "dataset-copy",
+    ]);
+    expect(random).toHaveBeenCalledTimes(1);
   });
 
   it("uses the current source position and frozen payload after the source changes", () => {
