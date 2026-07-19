@@ -91,3 +91,18 @@ export type {
   DuplicateRuntimeHttpDatasetCommandOutput,
 } from "./runtimeDatasetCommands";
 export { createReplaceDocumentCommand } from "./documentCommands";
+export {
+  createMoveNodesCommand,
+  createNudgeNodesCommand,
+  createPatchNodesAppearanceCommand,
+  createSetNodesVisibleCommand,
+  createTransformNodesCommand,
+} from "./geometryCommands";
+export type {
+  MoveNodesCommandInput,
+  MoveNodesCommandPatch,
+  PatchNodesAppearanceCommandInput,
+  PatchNodesAppearanceCommandPatch,
+  TransformNodesCommandInput,
+  TransformNodesCommandPatch,
+} from "./geometryCommands";

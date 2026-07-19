@@ -89,6 +89,7 @@ describe("headless nodes visual patch", () => {
       {
         id: "n-1",
         patch: {
+          x: 35,
           y: 40,
           strokeWidth: 99,
           fill: "#ffffff",
@@ -102,7 +103,7 @@ describe("headless nodes visual patch", () => {
     expect(node).toBeDefined();
     if (!node) return;
 
-    expect(node.visual.x).toBe(30);
+    expect(node.visual.x).toBe(35);
     expect(node.visual.y).toBe(40);
     expect(node.visual.width).toBe(8);
     expect(node.visual.opacity).toBe(1);
