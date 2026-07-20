@@ -1,4 +1,4 @@
-import type { MaterialRenderType, NodeInstance } from "@ek-aiot/2d-editor-core";
+import type { DeepReadonly, MaterialRenderType, NodeInstance } from "@ek-aiot/2d-editor-core";
 
 import { useEditorController } from "../../../hooks/useEditorController";
 import { useGeometryDraft, type GeometryField } from "../../../hooks/useGeometryDraft";
@@ -6,7 +6,7 @@ import type { ReactEditorMessages } from "../../../i18n/messages";
 import { FieldLabel, HelperText, PanelSectionTitle } from "../panelShared";
 
 export type NodeGeometryPanelProps = {
-  node: NodeInstance;
+  node: DeepReadonly<NodeInstance>;
   renderType: MaterialRenderType | null;
   editable: boolean;
   messages: ReactEditorMessages;
@@ -28,16 +28,12 @@ export function NodeGeometryPanel({
   const controller = useEditorController();
   const msg = messages.nodeGeometry;
 
-  function patchVisual(patch: Partial<NodeInstance["visual"]>): void {
-    if (!editable) return;
-    controller.actions.patchNodesVisual([{ id: node.id, patch }]);
-  }
-
   const geometryDraft = useGeometryDraft({
     node,
     renderType,
     editable,
-    patchVisual,
+    moveNode: (nodeId, patch) => controller.actions.moveNodes([{ id: nodeId, patch }]),
+    transformNode: (nodeId, patch) => controller.actions.transformNodes([{ id: nodeId, patch }]),
   });
 
   return (
@@ -58,7 +54,7 @@ export function NodeGeometryPanel({
               onFocus={() => geometryDraft.onFocus(item.field)}
               onChange={(event) => geometryDraft.onInput(item.field, event.currentTarget.value)}
               onBlur={() => geometryDraft.onBlur(item.field)}
-              onKeyDown={geometryDraft.onKeyDown}
+              onKeyDown={(event) => geometryDraft.onKeyDown(item.field, event)}
             />
           </label>
         ))}
@@ -74,7 +70,7 @@ export function NodeGeometryPanel({
           onFocus={() => geometryDraft.onFocus("rotation")}
           onChange={(event) => geometryDraft.onInput("rotation", event.currentTarget.value)}
           onBlur={() => geometryDraft.onBlur("rotation")}
-          onKeyDown={geometryDraft.onKeyDown}
+          onKeyDown={(event) => geometryDraft.onKeyDown("rotation", event)}
         />
       </label>
 

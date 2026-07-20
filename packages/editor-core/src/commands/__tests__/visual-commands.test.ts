@@ -8,6 +8,7 @@ import {
   createMoveNodesCommand,
   createNudgeNodesCommand,
   createPatchNodesAppearanceCommand,
+  createSetNodeVisibleCommand,
   createSetNodesVisibleCommand,
   createTransformNodesCommand,
 } from "../index";
@@ -194,6 +195,22 @@ describe("final visual commands", () => {
     }
     expect(events).not.toHaveBeenCalled();
     expect(manager.getSnapshot()).toMatchObject({ canRedo: true, documentRevision: 2 });
+  });
+
+  it("updates one explicit node visibility without changing the legacy batch threshold", () => {
+    const manager = new CommandManager(buildVisualDocument());
+
+    expect(manager.execute(createSetNodeVisibleCommand("node-a", false))).toEqual({
+      status: "changed",
+    });
+    expect(visual(manager, "node-a").visible).toBe(false);
+    expect(visual(manager, "node-b").visible).toBe(true);
+    expect(manager.execute(createSetNodeVisibleCommand("node-a", false))).toEqual({
+      status: "no-op",
+    });
+    expect(manager.execute(createSetNodesVisibleCommand(["node-b"], false))).toEqual({
+      status: "no-op",
+    });
   });
 
   it("freezes explicit visibility targets and preserves the legacy two-target threshold", () => {

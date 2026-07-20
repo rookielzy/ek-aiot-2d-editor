@@ -32,6 +32,7 @@ import {
   createSetGridStrokeWidthCommand,
   createSetNodeDeviceInfoCommand,
   createSetNodeTextCommand,
+  createSetNodeVisibleCommand,
   createSetNodesVisibleCommand,
   createSetRuntimeHttpDatasetEnabledCommand,
   createStepNodeLayersCommand,
@@ -230,6 +231,7 @@ export type EditorControllerActions = {
   moveNodes: (patches: MoveNodesCommandInput) => CommandResult;
   transformNodes: (patches: TransformNodesCommandInput) => CommandResult;
   patchNodesAppearance: (patches: PatchNodesAppearanceCommandInput) => CommandResult;
+  setNodeVisible: (params: { readonly nodeId: string; readonly visible: boolean }) => CommandResult;
   alignSelectedNodes: (params: { readonly kind: AlignKind }) => CommandResult;
   distributeSelectedNodes: (params: { readonly kind: DistributeKind }) => CommandResult;
   matchSelectedSizes: (params: { readonly kind: MatchSizeKind }) => CommandResult;
@@ -771,6 +773,8 @@ export function createEditorController(
           patches.map((item) => ({ id: item.id, patch: { ...item.patch } })),
         ),
       ),
+    setNodeVisible: (params) =>
+      executeCreatedCommand(() => createSetNodeVisibleCommand(params.nodeId, params.visible)),
     alignSelectedNodes: (params) => {
       const targetIds = selectedTargetIds();
       return executeCreatedCommand(() => createAlignNodesCommand({ targetIds, ...params }));

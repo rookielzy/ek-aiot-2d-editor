@@ -14,6 +14,7 @@ export const SPATIAL_COMMAND_FACTORY_NAMES = [
   "createMoveNodesCommand",
   "createTransformNodesCommand",
   "createPatchNodesAppearanceCommand",
+  "createSetNodeVisibleCommand",
   "createSetNodesVisibleCommand",
   "createNudgeNodesCommand",
   "createAlignNodesCommand",

@@ -104,7 +104,11 @@ const TRANSFORM_FIELDS = ["x", "y", "width", "height", "rotation", "scaleX", "sc
 const APPEARANCE_FIELDS = ["opacity", "fill", "stroke", "strokeWidth"] as const;
 
 function createFinalVisualCommand(
-  type: "node.visual.move" | "node.visual.transform" | "node.visual.appearance",
+  type:
+    | "node.visual.move"
+    | "node.visual.transform"
+    | "node.visual.appearance"
+    | "node.visual.set-visible",
   patches: readonly RawVisualNodePatch[],
   fields: Parameters<typeof projectVisualPatches>[1],
 ): DocumentCommand {
@@ -165,6 +169,14 @@ export function createPatchNodesAppearanceCommand(
   input: PatchNodesAppearanceCommandInput,
 ): DocumentCommand {
   return createFinalVisualCommand("node.visual.appearance", input, APPEARANCE_FIELDS);
+}
+
+export function createSetNodeVisibleCommand(nodeId: string, visible: boolean): DocumentCommand {
+  return createFinalVisualCommand(
+    "node.visual.set-visible",
+    [{ id: nodeId, patch: { visible } }],
+    ["visible"],
+  );
 }
 
 export function createSetNodesVisibleCommand(

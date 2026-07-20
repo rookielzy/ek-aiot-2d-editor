@@ -1,24 +1,21 @@
-import type { NodeInstance, PipeGeometryData } from "@ek-aiot/2d-editor-core";
+import type { DeepReadonly, NodeInstance, PipeGeometryData } from "@ek-aiot/2d-editor-core";
 
+import { useControlDraftSession } from "../../../hooks/useControlDraftSession";
 import { useEditorController } from "../../../hooks/useEditorController";
 import { usePipeStyleDraft } from "../../../hooks/usePipeStyleDraft";
 import type { ReactEditorMessages } from "../../../i18n/messages";
-import {
-  FieldLabel,
-  HelperText,
-  PanelCard,
-  PanelSectionTitle,
-  RowField,
-  toNumber,
-} from "../panelShared";
+import { formatNumberForInput, parseFiniteNumber } from "../../../utils/numberInput";
+import { FieldLabel, HelperText, PanelCard, PanelSectionTitle, RowField } from "../panelShared";
 
 export type PipeStylePanelProps = {
-  node: NodeInstance;
+  node: DeepReadonly<NodeInstance>;
   editable: boolean;
   messages: ReactEditorMessages;
 };
 
-function resolvePipeGeometry(node: NodeInstance): PipeGeometryData | null {
+function resolvePipeGeometry(
+  node: DeepReadonly<NodeInstance>,
+): DeepReadonly<PipeGeometryData> | null {
   const geometry = node.geometryData;
   if (!geometry || geometry.kind !== "pipe_path") return null;
   return geometry;
@@ -33,9 +30,31 @@ export function PipeStylePanel({ node, editable, messages }: PipeStylePanelProps
   const draft = usePipeStyleDraft({
     node,
     editable,
-    patchPipeGeometryStyle: (patch) => {
-      if (!editable || !geometry) return;
-      controller.actions.patchPipeGeometryStyle({ id: node.id, patch });
+    patchPipeGeometryStyle: (nodeId, patch) =>
+      controller.actions.patchPipeGeometryStyle({ id: nodeId, patch }),
+  });
+  const colorDraft = useControlDraftSession({
+    targetKey: `pipe:${node.id}`,
+    fieldKey: "appearance.stroke",
+    enabled: editable && geometry !== null,
+    canonicalValue: node.visual.stroke,
+    createProjection: (stroke) => ({
+      kind: "pipe-style",
+      nodeId: node.id,
+      visualPatch: { stroke },
+    }),
+    commit: (stroke) =>
+      controller.actions.patchNodesAppearance([{ id: node.id, patch: { stroke } }]),
+  });
+  const strokeWidthDraft = useControlDraftSession({
+    targetKey: `pipe:${node.id}`,
+    fieldKey: "appearance.strokeWidth",
+    enabled: editable && geometry !== null,
+    canonicalValue: formatNumberForInput(node.visual.strokeWidth),
+    commit: (raw) => {
+      const strokeWidth = parseFiniteNumber(raw);
+      if (strokeWidth === null) return { status: "no-op" } as const;
+      return controller.actions.patchNodesAppearance([{ id: node.id, patch: { strokeWidth } }]);
     },
   });
 
@@ -44,11 +63,6 @@ export function PipeStylePanel({ node, editable, messages }: PipeStylePanelProps
   ): void {
     if (!editable || !geometry) return;
     controller.actions.patchPipeGeometryStyle({ id: node.id, patch });
-  }
-
-  function patchVisual(patch: Partial<NodeInstance["visual"]>): void {
-    if (!editable) return;
-    controller.actions.patchNodesVisual([{ id: node.id, patch }]);
   }
 
   if (!geometry) return null;
@@ -63,8 +77,9 @@ export function PipeStylePanel({ node, editable, messages }: PipeStylePanelProps
           className="ek-editor-react__input ek-editor-react__input--compact"
           type="color"
           disabled={!editable}
-          value={node.visual.stroke}
-          onChange={(event) => patchVisual({ stroke: event.currentTarget.value })}
+          ref={colorDraft.colorInputRef}
+          value={colorDraft.value}
+          onChange={() => {}}
         />
       </label>
 
@@ -77,8 +92,11 @@ export function PipeStylePanel({ node, editable, messages }: PipeStylePanelProps
           max={16}
           step={1}
           disabled={!editable}
-          value={node.visual.strokeWidth}
-          onChange={(event) => patchVisual({ strokeWidth: toNumber(event.currentTarget.value) })}
+          value={strokeWidthDraft.value}
+          onFocus={strokeWidthDraft.onFocus}
+          onChange={(event) => strokeWidthDraft.onInput(event.currentTarget.value)}
+          onBlur={strokeWidthDraft.onBlur}
+          onKeyDown={strokeWidthDraft.onKeyDown}
         />
       </label>
 
@@ -149,7 +167,7 @@ export function PipeStylePanel({ node, editable, messages }: PipeStylePanelProps
             onFocus={() => draft.onFlowFocus("bindingKey")}
             onChange={(event) => draft.onFlowInput("bindingKey", event.currentTarget.value)}
             onBlur={() => draft.onFlowBlur("bindingKey")}
-            onKeyDown={draft.onFlowKeyDown}
+            onKeyDown={(event) => draft.onFlowKeyDown("bindingKey", event)}
           />
         </label>
 
@@ -164,7 +182,7 @@ export function PipeStylePanel({ node, editable, messages }: PipeStylePanelProps
             onFocus={() => draft.onFlowFocus("activeValues")}
             onChange={(event) => draft.onFlowInput("activeValues", event.currentTarget.value)}
             onBlur={() => draft.onFlowBlur("activeValues")}
-            onKeyDown={draft.onFlowKeyDown}
+            onKeyDown={(event) => draft.onFlowKeyDown("activeValues", event)}
           />
         </label>
 
@@ -179,7 +197,7 @@ export function PipeStylePanel({ node, editable, messages }: PipeStylePanelProps
             onFocus={() => draft.onFlowFocus("reverseValues")}
             onChange={(event) => draft.onFlowInput("reverseValues", event.currentTarget.value)}
             onBlur={() => draft.onFlowBlur("reverseValues")}
-            onKeyDown={draft.onFlowKeyDown}
+            onKeyDown={(event) => draft.onFlowKeyDown("reverseValues", event)}
           />
         </label>
       </PanelCard>
@@ -218,7 +236,7 @@ export function PipeStylePanel({ node, editable, messages }: PipeStylePanelProps
             onFocus={() => draft.onSpeedFocus("speed")}
             onChange={(event) => draft.onSpeedInput("speed", event.currentTarget.value)}
             onBlur={() => draft.onSpeedBlur("speed")}
-            onKeyDown={draft.onSpeedKeyDown}
+            onKeyDown={(event) => draft.onSpeedKeyDown("speed", event)}
           />
           <HelperText>{msg.speedValueHint}</HelperText>
         </label>
@@ -234,7 +252,7 @@ export function PipeStylePanel({ node, editable, messages }: PipeStylePanelProps
             onFocus={() => draft.onSpeedFocus("speedBindingKey")}
             onChange={(event) => draft.onSpeedInput("speedBindingKey", event.currentTarget.value)}
             onBlur={() => draft.onSpeedBlur("speedBindingKey")}
-            onKeyDown={draft.onSpeedKeyDown}
+            onKeyDown={(event) => draft.onSpeedKeyDown("speedBindingKey", event)}
           />
           {speedMode !== "value" ? <HelperText>{msg.speedBindingKeyHint}</HelperText> : null}
         </label>

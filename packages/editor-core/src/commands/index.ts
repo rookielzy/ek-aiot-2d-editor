@@ -99,6 +99,7 @@ export {
   createMoveNodesCommand,
   createNudgeNodesCommand,
   createPatchNodesAppearanceCommand,
+  createSetNodeVisibleCommand,
   createSetNodesVisibleCommand,
   createTransformNodesCommand,
 } from "./geometryCommands";

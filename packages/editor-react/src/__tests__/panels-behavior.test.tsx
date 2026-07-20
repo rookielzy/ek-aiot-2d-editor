@@ -111,6 +111,7 @@ function createMockStageHandle(): StageHandle {
     setBindingValues: vi.fn(),
     setUiTheme: vi.fn(),
     setUiMessages: vi.fn(),
+    cancelActivePreview: vi.fn(),
     refreshMaterialDependentNodes: vi.fn(),
     clientToWorldPoint: vi.fn(() => ({ x: 0, y: 0 })),
     zoomBy: vi.fn(),
@@ -215,14 +216,17 @@ describe("React sidebar panels behavior", () => {
     const sizeMode = container.querySelector("select");
     if (!(sizeMode instanceof HTMLSelectElement)) throw new Error("Missing size mode select");
     await changeInput(sizeMode, CanvasSizeMode.FIXED);
-    expect(controller.getSnapshot().headlessState.canvas.sizeMode).toBe(CanvasSizeMode.FIXED);
+    expect(controller.getSnapshot().document.canvas.sizeMode).toBe(CanvasSizeMode.FIXED);
 
     const widthInput = [...container.querySelectorAll("input")].find(
       (input) => input.previousSibling?.textContent === "宽",
     );
     if (!(widthInput instanceof HTMLInputElement)) throw new Error("Missing width input");
+    await act(async () => widthInput.focus());
     await changeInput(widthInput, "1024");
-    expect(controller.getSnapshot().headlessState.canvas.fixedSize.width).toBe(1024);
+    expect(controller.getSnapshot().document.canvas.fixedSize.width).not.toBe(1024);
+    await act(async () => widthInput.blur());
+    expect(controller.getSnapshot().document.canvas.fixedSize.width).toBe(1024);
 
     const readonlySpy = vi.spyOn(controller.actions, "setGridEnabled");
     await act(async () => {
@@ -245,8 +249,7 @@ describe("React sidebar panels behavior", () => {
     const node = createRectNode("n1");
     const controller = createEditorController({
       initialDocument: createDoc([node]),
-      initialMaterials: createBuiltinMaterials(),
-      initialHeadlessState: { selectedNodeIds: ["n1"] },
+      initialSession: { materials: createBuiltinMaterials(), selectedNodeIds: ["n1"] },
     });
 
     const { container, root } = await render(
@@ -295,8 +298,10 @@ describe("React sidebar panels behavior", () => {
         createRectNode("n2"),
         createRectNode("n3"),
       ]),
-      initialMaterials: createBuiltinMaterials(),
-      initialHeadlessState: { selectedNodeIds: ["n1", "n2", "n3"] },
+      initialSession: {
+        materials: createBuiltinMaterials(),
+        selectedNodeIds: ["n1", "n2", "n3"],
+      },
     });
     const alignSpy = vi.spyOn(controller.actions, "alignSelectedNodes");
     const distributeSpy = vi.spyOn(controller.actions, "distributeSelectedNodes");
@@ -335,8 +340,7 @@ describe("React sidebar panels behavior", () => {
     const pipe = createPipeNode("p1");
     const controller = createEditorController({
       initialDocument: createDoc([rect, pipe]),
-      initialMaterials: createBuiltinMaterials(),
-      initialHeadlessState: { selectedNodeIds: ["p1"] },
+      initialSession: { materials: createBuiltinMaterials(), selectedNodeIds: ["p1"] },
     });
 
     const { container, root } = await render(

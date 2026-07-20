@@ -1,0 +1,323 @@
+import {
+  CanvasSizeMode,
+  EditorSchemaVersion,
+  createDefaultCanvasConfig,
+  type EditorDocument,
+  type NodeInstance,
+} from "@ek-aiot/2d-editor-core";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { CanvasSettingsPanel } from "../components/panels/CanvasSettingsPanel";
+import { NodePropertiesPanel } from "../components/panels/NodePropertiesPanel";
+import { createEditorController } from "../controller/editorController";
+import { EditorControllerProvider } from "../controller/editorControllerContext";
+import { DEFAULT_REACT_EDITOR_MESSAGES } from "../i18n/messages";
+import { createBuiltinMaterials } from "../materials";
+
+const roots: Root[] = [];
+
+function createRectNode(id: string): NodeInstance {
+  return {
+    id,
+    type: "rect",
+    name: "Rect",
+    visual: {
+      x: 0,
+      y: 0,
+      width: 120,
+      height: 80,
+      rotation: 0,
+      zIndex: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#ffffff",
+      stroke: "#0f172a",
+      strokeWidth: 2,
+    },
+    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+  };
+}
+
+function createPipeNode(id: string): NodeInstance {
+  const node = createRectNode(id);
+  return {
+    ...node,
+    type: "pipe_path",
+    name: "Pipe",
+    visual: { ...node.visual, stroke: "#0f766e", strokeWidth: 4 },
+    geometryData: {
+      kind: "pipe_path",
+      points: [
+        { x: 0, y: 0 },
+        { x: 120, y: 0 },
+      ],
+      cornerRadius: 1,
+      dashed: false,
+      arrowStart: false,
+      arrowEnd: false,
+      flowEnabled: true,
+      flowBindingKey: "old",
+      flowSpeed: 100,
+    },
+  };
+}
+
+function createCircleNode(id: string): NodeInstance {
+  const node = createRectNode(id);
+  return {
+    ...node,
+    type: "circle",
+    name: "Circle",
+    visual: { ...node.visual, width: 80, height: 80 },
+  };
+}
+
+function createDocument(nodes: NodeInstance[] = []): EditorDocument {
+  return {
+    schemaVersion: EditorSchemaVersion,
+    canvas: createDefaultCanvasConfig(),
+    nodes,
+  };
+}
+
+async function render(ui: React.ReactNode): Promise<{ container: HTMLDivElement; root: Root }> {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+  await act(async () => root.render(ui));
+  return { container, root };
+}
+
+function setNativeValue(input: HTMLInputElement | HTMLSelectElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(input.constructor.prototype, "value")?.set;
+  setter?.call(input, value);
+}
+
+function findInput(container: Element, label: string): HTMLInputElement {
+  const input = [...container.querySelectorAll("input")].find(
+    (candidate) => candidate.previousSibling?.textContent === label,
+  );
+  if (!(input instanceof HTMLInputElement)) throw new Error(`Missing input: ${label}`);
+  return input;
+}
+
+afterEach(async () => {
+  while (roots.length > 0) {
+    const root = roots.pop();
+    if (root) await act(async () => root.unmount());
+  }
+  document.body.innerHTML = "";
+});
+
+describe("panel control draft lifecycle", () => {
+  it("canvas number waits for blur while native color input only projects until change", async () => {
+    const controller = createEditorController();
+    const { container } = await render(
+      <EditorControllerProvider controller={controller}>
+        <CanvasSettingsPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+    const fixedSize = vi.spyOn(controller.actions, "setCanvasFixedSize");
+    const background = vi.spyOn(controller.actions, "setCanvasBackgroundColor");
+    const sizeMode = container.querySelector("select");
+    if (!(sizeMode instanceof HTMLSelectElement)) throw new Error("Missing size mode");
+
+    await act(async () => {
+      setNativeValue(sizeMode, CanvasSizeMode.FIXED);
+      sizeMode.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const width = findInput(container, "宽");
+    await act(async () => {
+      width.focus();
+      setNativeValue(width, "1024");
+      width.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(controller.exportDocument().canvas.fixedSize.width).not.toBe(1024);
+    expect(fixedSize).not.toHaveBeenCalled();
+    await act(async () => width.blur());
+    expect(controller.exportDocument().canvas.fixedSize.width).toBe(1024);
+    expect(fixedSize).toHaveBeenCalledTimes(1);
+
+    const color = container.querySelector('input[type="color"]');
+    if (!(color instanceof HTMLInputElement)) throw new Error("Missing background color");
+    await act(async () => {
+      setNativeValue(color, "#abcdef");
+      color.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(controller.exportDocument().canvas.backgroundColor).toBe("#ffffff");
+    expect(controller.getSnapshot().stageProjection.canvas.backgroundColor).toBe("#abcdef");
+    await act(async () => {
+      color.dispatchEvent(new Event("change", { bubbles: true }));
+      color.dispatchEvent(new FocusEvent("blur"));
+    });
+    expect(background).toHaveBeenCalledTimes(1);
+    expect(controller.exportDocument().canvas.backgroundColor).toBe("#abcdef");
+  });
+
+  it("geometry Enter is the first terminal, Escape and the following blur stay inert", async () => {
+    const controller = createEditorController({
+      initialDocument: createDocument([createRectNode("rect")]),
+      initialSession: { selectedNodeIds: ["rect"], materials: createBuiltinMaterials() },
+    });
+    const move = vi.spyOn(controller.actions, "moveNodes");
+    const { container } = await render(
+      <EditorControllerProvider controller={controller}>
+        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+    const x = findInput(container, "X");
+
+    await act(async () => {
+      x.focus();
+      setNativeValue(x, "42");
+      x.dispatchEvent(new Event("input", { bubbles: true }));
+      x.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      x.blur();
+    });
+    expect(move).toHaveBeenCalledTimes(1);
+    expect(controller.exportDocument().nodes[0]?.visual.x).toBe(42);
+
+    await act(async () => {
+      x.focus();
+      setNativeValue(x, "99");
+      x.dispatchEvent(new Event("input", { bubbles: true }));
+      x.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      x.blur();
+    });
+    expect(move).toHaveBeenCalledTimes(1);
+    expect(controller.exportDocument().nodes[0]?.visual.x).toBe(42);
+    expect(x.value).toBe("42");
+  });
+
+  it("keep-ratio width commits one atomic transform and invalid input restores canonical", async () => {
+    const controller = createEditorController({
+      initialDocument: createDocument([createCircleNode("circle")]),
+      initialSession: { selectedNodeIds: ["circle"], materials: createBuiltinMaterials() },
+    });
+    const transform = vi.spyOn(controller.actions, "transformNodes");
+    const { container } = await render(
+      <EditorControllerProvider controller={controller}>
+        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+    const width = findInput(container, "W");
+
+    await act(async () => {
+      width.focus();
+      setNativeValue(width, "160");
+      width.dispatchEvent(new Event("input", { bubbles: true }));
+      width.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      width.blur();
+    });
+    expect(transform).toHaveBeenCalledTimes(1);
+    expect(transform).toHaveBeenLastCalledWith([
+      { id: "circle", patch: { width: 160, height: 160 } },
+    ]);
+
+    await act(async () => {
+      width.focus();
+      setNativeValue(width, "");
+      width.dispatchEvent(new Event("input", { bubbles: true }));
+      width.blur();
+    });
+    expect(transform).toHaveBeenCalledTimes(1);
+    expect(width.value).toBe("160");
+  });
+
+  it("selection change cancels a dirty geometry draft and ignores its late blur", async () => {
+    const controller = createEditorController({
+      initialDocument: createDocument([createRectNode("first"), createRectNode("second")]),
+      initialSession: { selectedNodeIds: ["first"], materials: createBuiltinMaterials() },
+    });
+    const move = vi.spyOn(controller.actions, "moveNodes");
+    const { container } = await render(
+      <EditorControllerProvider controller={controller}>
+        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+    const firstX = findInput(container, "X");
+    await act(async () => {
+      firstX.focus();
+      setNativeValue(firstX, "77");
+      firstX.dispatchEvent(new Event("input", { bubbles: true }));
+      controller.actions.setSelectedNodeIds(["second"]);
+      firstX.dispatchEvent(new FocusEvent("blur", { bubbles: true }));
+    });
+
+    expect(move).not.toHaveBeenCalled();
+    expect(controller.exportDocument().nodes[0]?.visual.x).toBe(0);
+    expect(findInput(container, "X").value).toBe("0");
+  });
+
+  it("appearance color projects before one commit and single-node visibility uses one command", async () => {
+    const controller = createEditorController({
+      initialDocument: createDocument([createRectNode("rect")]),
+      initialSession: { selectedNodeIds: ["rect"], materials: createBuiltinMaterials() },
+    });
+    const appearance = vi.spyOn(controller.actions, "patchNodesAppearance");
+    const visibility = vi.spyOn(controller.actions, "setNodeVisible");
+    const { container } = await render(
+      <EditorControllerProvider controller={controller}>
+        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+    const fill = container.querySelector('input[type="color"]');
+    if (!(fill instanceof HTMLInputElement)) throw new Error("Missing fill color");
+    await act(async () => {
+      setNativeValue(fill, "#ff0000");
+      fill.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(controller.exportDocument().nodes[0]?.visual.fill).toBe("#ffffff");
+    expect(controller.getSnapshot().stageProjection.nodes[0]?.visual.fill).toBe("#ff0000");
+    await act(async () => {
+      fill.dispatchEvent(new Event("change", { bubbles: true }));
+      fill.dispatchEvent(new FocusEvent("blur"));
+    });
+    expect(appearance).toHaveBeenCalledTimes(1);
+
+    const visible = [...container.querySelectorAll('input[type="checkbox"]')].find((candidate) =>
+      candidate.parentElement?.textContent?.includes("显示"),
+    );
+    if (!(visible instanceof HTMLInputElement)) throw new Error("Missing visibility checkbox");
+    await act(async () => visible.click());
+    expect(visibility).toHaveBeenCalledTimes(1);
+    expect(controller.exportDocument().nodes[0]?.visual.visible).toBe(false);
+  });
+
+  it("pipe text draft submits once and does not bundle a neighboring dirty field", async () => {
+    const controller = createEditorController({
+      initialDocument: createDocument([createPipeNode("pipe")]),
+      initialSession: { selectedNodeIds: ["pipe"], materials: createBuiltinMaterials() },
+    });
+    const patchPipe = vi.spyOn(controller.actions, "patchPipeGeometryStyle");
+    const { container } = await render(
+      <EditorControllerProvider controller={controller}>
+        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+    const binding = findInput(container, "绑定键");
+    const forward = findInput(container, "正向值");
+
+    await act(async () => {
+      setNativeValue(forward, "true, 1");
+      forward.dispatchEvent(new Event("input", { bubbles: true }));
+      binding.focus();
+      setNativeValue(binding, "flow.next");
+      binding.dispatchEvent(new Event("input", { bubbles: true }));
+      binding.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      binding.blur();
+    });
+
+    expect(patchPipe).toHaveBeenCalledTimes(1);
+    expect(patchPipe).toHaveBeenLastCalledWith({
+      id: "pipe",
+      patch: { flowBindingKey: "flow.next" },
+    });
+    expect(controller.exportDocument().nodes[0]?.geometryData?.flowActiveValues).toBeUndefined();
+  });
+});

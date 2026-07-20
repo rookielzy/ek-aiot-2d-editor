@@ -1,6 +1,7 @@
 import {
   fallbackRenderTypeForNodeType,
   requiresMaterialDefinition,
+  type DeepReadonly,
   type MaterialRenderType,
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
@@ -20,7 +21,7 @@ export type NodePropertiesPanelProps = {
 };
 
 function resolveRenderType(
-  node: NodeInstance,
+  node: DeepReadonly<NodeInstance>,
   materials: ReturnType<typeof useEditorSnapshot>["materials"],
 ): MaterialRenderType | null {
   const material = materials.find((item) => item.type === node.type);

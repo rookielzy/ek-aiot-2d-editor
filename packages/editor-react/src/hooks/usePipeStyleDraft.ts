@@ -1,63 +1,32 @@
-import type { NodeInstance, PipeFlowControlValue, PipeGeometryData } from "@ek-aiot/2d-editor-core";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  DeepReadonly,
+  NodeInstance,
+  PipeFlowControlValue,
+  PipeGeometryData,
+  PipeStylePatch,
+} from "@ek-aiot/2d-editor-core";
 
+import type { ControlDraftCommitResult } from "../controller/controlDraftCoordinator";
 import { formatNumberForInput, parseFiniteNumber } from "../utils/numberInput";
+import { useControlDraftSession } from "./useControlDraftSession";
 
 export type FlowDraftField = "bindingKey" | "activeValues" | "reverseValues";
 export type SpeedDraftField = "speed" | "speedBindingKey";
-type PipeStyleDraftPatch = Partial<
-  Pick<
-    PipeGeometryData,
-    | "flowBindingKey"
-    | "flowActiveValues"
-    | "flowReverseValues"
-    | "flowSpeed"
-    | "flowSpeedBindingKey"
-  >
->;
 
-type FlowDraft = Record<FlowDraftField, string>;
-type SpeedDraft = Record<SpeedDraftField, string>;
+type ReadonlyNode = DeepReadonly<NodeInstance>;
+type ReadonlyPipeGeometry = DeepReadonly<PipeGeometryData>;
 
-const EMPTY_FLOW_DRAFT: FlowDraft = {
-  bindingKey: "",
-  activeValues: "",
-  reverseValues: "",
-};
+const NO_OP_RESULT: ControlDraftCommitResult = Object.freeze({ status: "no-op" });
 
-const EMPTY_SPEED_DRAFT: SpeedDraft = {
-  speed: "",
-  speedBindingKey: "",
-};
-
-function resolvePipeGeometry(node: NodeInstance | null): PipeGeometryData | null {
+function resolvePipeGeometry(node: ReadonlyNode | null): ReadonlyPipeGeometry | null {
   const geometry = node?.geometryData;
   if (!geometry || geometry.kind !== "pipe_path") return null;
   return geometry;
 }
 
-function formatFlowValueList(values: PipeFlowControlValue[] | undefined): string {
+function formatFlowValueList(values: readonly PipeFlowControlValue[] | undefined): string {
   if (!values || values.length === 0) return "";
   return values.map((value) => String(value)).join(", ");
-}
-
-function createFlowDraft(node: NodeInstance | null): FlowDraft {
-  const geometry = resolvePipeGeometry(node);
-  if (!geometry) return { ...EMPTY_FLOW_DRAFT };
-  return {
-    bindingKey: geometry.flowBindingKey ?? "",
-    activeValues: formatFlowValueList(geometry.flowActiveValues),
-    reverseValues: formatFlowValueList(geometry.flowReverseValues),
-  };
-}
-
-function createSpeedDraft(node: NodeInstance | null): SpeedDraft {
-  const geometry = resolvePipeGeometry(node);
-  if (!geometry) return { ...EMPTY_SPEED_DRAFT };
-  return {
-    speed: formatNumberForInput(geometry.flowSpeed ?? Number.NaN),
-    speedBindingKey: geometry.flowSpeedBindingKey ?? "",
-  };
 }
 
 export function parsePipeFlowValueList(raw: string): PipeFlowControlValue[] {
@@ -75,148 +44,98 @@ export function parsePipeFlowValueList(raw: string): PipeFlowControlValue[] {
 }
 
 export function usePipeStyleDraft(params: {
-  node: NodeInstance | null;
+  node: ReadonlyNode | null;
   editable: boolean;
-  patchPipeGeometryStyle: (patch: PipeStyleDraftPatch) => void;
+  patchPipeGeometryStyle: (nodeId: string, patch: PipeStylePatch) => ControlDraftCommitResult;
 }) {
-  const [flowDraft, setFlowDraft] = useState<FlowDraft>(() => createFlowDraft(params.node));
-  const [speedDraft, setSpeedDraft] = useState<SpeedDraft>(() => createSpeedDraft(params.node));
-  const flowEditingFieldRef = useRef<FlowDraftField | null>(null);
-  const speedEditingFieldRef = useRef<SpeedDraftField | null>(null);
+  const geometry = resolvePipeGeometry(params.node);
+  const flowEnabled = geometry?.flowEnabled ?? false;
+  const directionConfigEnabled = Boolean(geometry) && flowEnabled && params.editable;
+  const speedMode = geometry?.flowSpeedMode === "value" ? "value" : "fixed";
+  const targetKey = `pipe:${params.node?.id ?? "none"}`;
 
-  const nodeRef = useRef(params.node);
-  nodeRef.current = params.node;
+  function commit(patch: PipeStylePatch): ControlDraftCommitResult {
+    const nodeId = params.node?.id;
+    return nodeId ? params.patchPipeGeometryStyle(nodeId, patch) : NO_OP_RESULT;
+  }
 
-  const pipeGeometry = resolvePipeGeometry(params.node);
-  const flowEnabled = pipeGeometry?.flowEnabled ?? false;
-  const directionConfigEnabled = Boolean(pipeGeometry) && flowEnabled && params.editable;
-  const speedMode = pipeGeometry?.flowSpeedMode === "value" ? "value" : "fixed";
+  const bindingKeySession = useControlDraftSession({
+    targetKey,
+    fieldKey: "pipe.flowBindingKey",
+    enabled: directionConfigEnabled,
+    canonicalValue: geometry?.flowBindingKey ?? "",
+    commit: (value) => commit({ flowBindingKey: value }),
+  });
+  const activeValuesSession = useControlDraftSession({
+    targetKey,
+    fieldKey: "pipe.flowActiveValues",
+    enabled: directionConfigEnabled,
+    canonicalValue: formatFlowValueList(geometry?.flowActiveValues),
+    commit: (value) => commit({ flowActiveValues: parsePipeFlowValueList(value) }),
+  });
+  const reverseValuesSession = useControlDraftSession({
+    targetKey,
+    fieldKey: "pipe.flowReverseValues",
+    enabled: directionConfigEnabled,
+    canonicalValue: formatFlowValueList(geometry?.flowReverseValues),
+    commit: (value) => commit({ flowReverseValues: parsePipeFlowValueList(value) }),
+  });
+  const speedSession = useControlDraftSession({
+    targetKey,
+    fieldKey: "pipe.flowSpeed",
+    enabled: directionConfigEnabled,
+    canonicalValue: formatNumberForInput(geometry?.flowSpeed ?? Number.NaN),
+    commit: (value) => {
+      const trimmed = value.trim();
+      if (trimmed.length === 0) return commit({ flowSpeed: undefined });
+      const speed = parseFiniteNumber(trimmed);
+      return speed === null ? NO_OP_RESULT : commit({ flowSpeed: speed });
+    },
+  });
+  const speedBindingKeySession = useControlDraftSession({
+    targetKey,
+    fieldKey: "pipe.flowSpeedBindingKey",
+    enabled: directionConfigEnabled && speedMode === "value",
+    canonicalValue: geometry?.flowSpeedBindingKey ?? "",
+    commit: (value) => commit({ flowSpeedBindingKey: value }),
+  });
 
-  const syncFlowDraft = useCallback((node: NodeInstance | null) => {
-    setFlowDraft(createFlowDraft(node));
-  }, []);
-
-  const syncSpeedDraft = useCallback((node: NodeInstance | null) => {
-    setSpeedDraft(createSpeedDraft(node));
-  }, []);
-
-  useEffect(() => {
-    flowEditingFieldRef.current = null;
-    speedEditingFieldRef.current = null;
-    syncFlowDraft(params.node);
-    syncSpeedDraft(params.node);
-  }, [params.node?.id, syncFlowDraft, syncSpeedDraft]);
-
-  useEffect(() => {
-    if (flowEditingFieldRef.current !== null || speedEditingFieldRef.current !== null) return;
-    syncFlowDraft(params.node);
-    syncSpeedDraft(params.node);
-  }, [params.node, syncFlowDraft, syncSpeedDraft]);
-
-  useEffect(() => {
-    if (params.editable) return;
-    flowEditingFieldRef.current = null;
-    speedEditingFieldRef.current = null;
-    syncFlowDraft(params.node);
-    syncSpeedDraft(params.node);
-  }, [params.editable, params.node, syncFlowDraft, syncSpeedDraft]);
-
-  function commitFlowField(field: FlowDraftField): void {
-    if (!directionConfigEnabled) {
-      syncFlowDraft(nodeRef.current);
-      return;
-    }
-
-    if (field === "bindingKey") {
-      params.patchPipeGeometryStyle({ flowBindingKey: flowDraft.bindingKey });
-    } else if (field === "activeValues") {
-      params.patchPipeGeometryStyle({
-        flowActiveValues: parsePipeFlowValueList(flowDraft.activeValues),
-      });
-    } else {
-      params.patchPipeGeometryStyle({
-        flowReverseValues: parsePipeFlowValueList(flowDraft.reverseValues),
-      });
+  function flowSession(field: FlowDraftField) {
+    switch (field) {
+      case "bindingKey":
+        return bindingKeySession;
+      case "activeValues":
+        return activeValuesSession;
+      case "reverseValues":
+        return reverseValuesSession;
     }
   }
 
-  function commitSpeedField(field: SpeedDraftField): void {
-    if (!directionConfigEnabled) {
-      syncSpeedDraft(nodeRef.current);
-      return;
-    }
-
-    if (field === "speedBindingKey") {
-      if (speedMode !== "value") return;
-      params.patchPipeGeometryStyle({ flowSpeedBindingKey: speedDraft.speedBindingKey });
-      return;
-    }
-
-    const trimmed = speedDraft.speed.trim();
-    if (trimmed.length === 0) {
-      params.patchPipeGeometryStyle({ flowSpeed: undefined });
-      return;
-    }
-
-    const speed = parseFiniteNumber(trimmed);
-    if (speed === null) {
-      syncSpeedDraft(nodeRef.current);
-      return;
-    }
-    params.patchPipeGeometryStyle({ flowSpeed: speed });
+  function speedDraftSession(field: SpeedDraftField) {
+    return field === "speed" ? speedSession : speedBindingKeySession;
   }
 
-  const api = useMemo(
-    () => ({
-      flowDraft,
-      speedDraft,
-      directionConfigEnabled,
-      speedMode,
-      onFlowFocus: (field: FlowDraftField) => {
-        flowEditingFieldRef.current = field;
-      },
-      onFlowInput: (field: FlowDraftField, raw: string) => {
-        setFlowDraft((prev) => ({ ...prev, [field]: raw }));
-      },
-      onFlowBlur: (field: FlowDraftField) => {
-        flowEditingFieldRef.current = null;
-        commitFlowField(field);
-      },
-      onFlowKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          event.currentTarget.blur();
-          return;
-        }
-        if (event.key === "Escape") {
-          event.preventDefault();
-          syncFlowDraft(nodeRef.current);
-        }
-      },
-      onSpeedFocus: (field: SpeedDraftField) => {
-        speedEditingFieldRef.current = field;
-      },
-      onSpeedInput: (field: SpeedDraftField, raw: string) => {
-        setSpeedDraft((prev) => ({ ...prev, [field]: raw }));
-      },
-      onSpeedBlur: (field: SpeedDraftField) => {
-        speedEditingFieldRef.current = null;
-        commitSpeedField(field);
-      },
-      onSpeedKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          event.currentTarget.blur();
-          return;
-        }
-        if (event.key === "Escape") {
-          event.preventDefault();
-          syncSpeedDraft(nodeRef.current);
-        }
-      },
-    }),
-    [flowDraft, speedDraft, directionConfigEnabled, speedMode],
-  );
-
-  return api;
+  return {
+    flowDraft: {
+      bindingKey: bindingKeySession.value,
+      activeValues: activeValuesSession.value,
+      reverseValues: reverseValuesSession.value,
+    },
+    speedDraft: {
+      speed: speedSession.value,
+      speedBindingKey: speedBindingKeySession.value,
+    },
+    directionConfigEnabled,
+    speedMode,
+    onFlowFocus: (field: FlowDraftField) => flowSession(field).begin(),
+    onFlowInput: (field: FlowDraftField, raw: string) => flowSession(field).input(raw),
+    onFlowBlur: (field: FlowDraftField) => flowSession(field).commit(),
+    onFlowKeyDown: (field: FlowDraftField, event: React.KeyboardEvent<HTMLInputElement>) =>
+      flowSession(field).onKeyDown(event),
+    onSpeedFocus: (field: SpeedDraftField) => speedDraftSession(field).begin(),
+    onSpeedInput: (field: SpeedDraftField, raw: string) => speedDraftSession(field).input(raw),
+    onSpeedBlur: (field: SpeedDraftField) => speedDraftSession(field).commit(),
+    onSpeedKeyDown: (field: SpeedDraftField, event: React.KeyboardEvent<HTMLInputElement>) =>
+      speedDraftSession(field).onKeyDown(event),
+  };
 }
