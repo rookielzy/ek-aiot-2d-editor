@@ -46,6 +46,7 @@ function createWorldGroup(): {
 function createExporterHarness(params: {
   worldSize: { width: number; height: number };
   toCanvas?: () => HTMLCanvasElement;
+  textEditOverlay?: import("../stage/textEditOverlay").TextEditOverlayHandle;
 }): ReturnType<typeof createPngExporter> {
   let stageSize = { width: 800, height: 600 };
   const worldGroup = createWorldGroup();
@@ -94,10 +95,12 @@ function createExporterHarness(params: {
         unknownDetail: "发生未知导出错误",
       },
     }),
-    textEditOverlay: {
-      isActive: () => false,
-      finish: () => ({ pendingPatch: null }),
-    } as unknown as import("../stage/textEditOverlay").TextEditOverlayHandle,
+    textEditOverlay:
+      params.textEditOverlay ??
+      ({
+        isActive: () => false,
+        finish: () => ({ pendingPatch: null }),
+      } as unknown as import("../stage/textEditOverlay").TextEditOverlayHandle),
   });
 }
 
@@ -107,6 +110,21 @@ describe("createPngExporter error messages", () => {
       worldSize: { width: 0, height: 1080 },
     });
     await expect(exporter.exportPng({ pixelRatio: 2 })).rejects.toThrow("画布尺寸非法");
+  });
+
+  it("画布尺寸非法时也先同步终结 active text", async () => {
+    const finish = vi.fn(() => ({ pendingPatch: { id: "text-1", text: "Committed" } }));
+    const exporter = createExporterHarness({
+      worldSize: { width: 0, height: 1080 },
+      textEditOverlay: {
+        isActive: () => true,
+        finish,
+      } as unknown as import("../stage/textEditOverlay").TextEditOverlayHandle,
+    });
+
+    const exported = exporter.exportPng({ pixelRatio: 2 });
+    expect(finish).toHaveBeenCalledWith({ commit: true });
+    await expect(exported).rejects.toThrow("画布尺寸非法");
   });
 
   it("导出尺寸过大时返回 canvasTooLarge", async () => {
@@ -126,5 +144,41 @@ describe("createPngExporter error messages", () => {
     await expect(exporter.exportPng({ pixelRatio: 1 })).rejects.toThrow(
       "图片包含跨域资源，需配置 CORS",
     );
+  });
+
+  it("toBlob 返回 null 时保留 blobFailed 消息", async () => {
+    const exporter = createExporterHarness({
+      worldSize: { width: 1200, height: 900 },
+      toCanvas: () => {
+        const canvas = document.createElement("canvas");
+        canvas.toBlob = (callback) => callback(null);
+        return canvas;
+      },
+    });
+
+    await expect(exporter.exportPng({ pixelRatio: 1 })).rejects.toThrow(
+      "无法生成图片（可能跨域资源导致画布被污染）",
+    );
+  });
+
+  it("普通导出错误保留原始消息", async () => {
+    const exporter = createExporterHarness({
+      worldSize: { width: 1200, height: 900 },
+      toCanvas: () => {
+        throw new Error("renderer unavailable");
+      },
+    });
+
+    await expect(exporter.exportPng({ pixelRatio: 1 })).rejects.toThrow("renderer unavailable");
+  });
+
+  it("成功导出返回 PNG Blob", async () => {
+    const exporter = createExporterHarness({
+      worldSize: { width: 1200, height: 900 },
+    });
+
+    await expect(exporter.exportPng({ pixelRatio: 1 })).resolves.toMatchObject({
+      type: "image/png",
+    });
   });
 });

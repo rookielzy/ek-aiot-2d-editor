@@ -26,6 +26,23 @@ function toPngBlob(canvas: HTMLCanvasElement, failedMessage: string): Promise<Bl
   });
 }
 
+function normalizeExportError(error: unknown, messages: StageUiMessages["exportPng"]): Error {
+  if (error instanceof DOMException && error.name === "SecurityError") {
+    return new Error(messages.corsRequired);
+  }
+
+  if (error instanceof Error) {
+    const message = error.message.toLowerCase();
+    if (message.includes("tainted") || message.includes("security")) {
+      return new Error(messages.corsRequired);
+    }
+
+    return error;
+  }
+
+  return new Error(messages.unknownDetail);
+}
+
 export function createPngExporter(params: {
   stage: Konva.Stage;
   background: Konva.Rect;
@@ -49,6 +66,10 @@ export function createPngExporter(params: {
   async function exportPng(options: { pixelRatio: number }): Promise<Blob> {
     const pixelRatio = clampExportPixelRatio(options.pixelRatio);
     const messages = params.getUiMessages().exportPng;
+
+    if (params.textEditOverlay.isActive()) {
+      params.textEditOverlay.finish({ commit: true });
+    }
 
     const worldSize = params.getWorldSize();
     const exportWidth = Math.trunc(worldSize.width);
@@ -79,17 +100,10 @@ export function createPngExporter(params: {
     const prevHorizontalGuideVisible = params.horizontalGuideLine.visible();
     const prevSelectedNodeIds = [...params.getSelectedNodeIds()];
 
-    let pendingTextPatch: { id: string; text: string } | null = null;
+    let canvas: HTMLCanvasElement;
 
     try {
       Konva.autoDrawEnabled = false;
-
-      if (params.textEditOverlay.isActive()) {
-        pendingTextPatch = params.textEditOverlay.finish({
-          commit: true,
-          emitPatch: false,
-        }).pendingPatch;
-      }
 
       params.worldBoundsRect.visible(false);
       params.selectionRect.visible(false);
@@ -105,30 +119,15 @@ export function createPngExporter(params: {
       params.worldGroup.position({ x: 0, y: 0 });
       params.worldGroup.scale({ x: 1, y: 1 });
 
-      const canvas = params.stage.toCanvas({
+      canvas = params.stage.toCanvas({
         x: 0,
         y: 0,
         width: exportWidth,
         height: exportHeight,
         pixelRatio,
       });
-
-      return await toPngBlob(canvas, messages.blobFailed);
     } catch (error) {
-      if (error instanceof DOMException && error.name === "SecurityError") {
-        throw new Error(messages.corsRequired);
-      }
-
-      if (error instanceof Error) {
-        const message = error.message.toLowerCase();
-        if (message.includes("tainted") || message.includes("security")) {
-          throw new Error(messages.corsRequired);
-        }
-
-        throw error;
-      }
-
-      throw new Error(messages.unknownDetail);
+      throw normalizeExportError(error, messages);
     } finally {
       Konva.autoDrawEnabled = prevAutoDrawEnabled;
 
@@ -146,8 +145,12 @@ export function createPngExporter(params: {
       params.applyTransformerForSelection();
 
       params.stage.batchDraw();
+    }
 
-      if (pendingTextPatch && params.onNodeTextPatch) params.onNodeTextPatch(pendingTextPatch);
+    try {
+      return await toPngBlob(canvas, messages.blobFailed);
+    } catch (error) {
+      throw normalizeExportError(error, messages);
     }
   }
 

@@ -44,7 +44,7 @@ export function createNodeTree(params: {
 
   function destroyNodeRender(nodeId: string): void {
     if (params.textEditOverlay.getActiveNodeId() === nodeId) {
-      params.textEditOverlay.finish({ commit: false });
+      params.textEditOverlay.discard();
     }
 
     const render = params.nodeIdToRender.get(nodeId);
@@ -59,7 +59,7 @@ export function createNodeTree(params: {
   }
 
   function rebuildAllNodes(nodes: NodeInstance[]): void {
-    params.textEditOverlay.finish({ commit: false });
+    params.textEditOverlay.discard();
     params.detachTransformer();
     params.nodesGroup.destroyChildren();
     params.nodeIdToRender.clear();
@@ -140,10 +140,25 @@ export function createNodeTree(params: {
     const nextOrderedItems = buildOrderedNodeItems(nodes);
     const nextNodeById = new Map(nextOrderedItems.map(({ node }) => [node.id, node]));
 
+    const activeTextNodeId = params.textEditOverlay.getActiveNodeId();
+    let discardedTextNodeId: string | null = null;
+    if (activeTextNodeId) {
+      const nextActiveNode = nextNodeById.get(activeTextNodeId);
+      if (!nextActiveNode || !params.textEditOverlay.isCanonicalTargetCompatible(nextActiveNode)) {
+        params.textEditOverlay.discard();
+        discardedTextNodeId = activeTextNodeId;
+      }
+    }
+
     reconcileRemovedNodes(nextNodeById);
     reconcileCreatedNodes(prevNodeById, nextOrderedItems);
     reconcileUpdatedNodes(prevNodeById, nextOrderedItems);
     reconcileNodeOrder(nextOrderedItems);
+
+    if (discardedTextNodeId) {
+      const render = params.nodeIdToRender.get(discardedTextNodeId);
+      if (render?.primaryShape instanceof Konva.Text) render.primaryShape.visible(true);
+    }
   }
 
   function reconcileActiveTextEdit(): void {
@@ -153,22 +168,17 @@ export function createNodeTree(params: {
     const node = params.nodeIdToNode.get(activeNodeId);
     const render = params.nodeIdToRender.get(activeNodeId);
     if (!node || !render) {
-      params.textEditOverlay.finish({ commit: false });
+      params.textEditOverlay.discard();
       return;
     }
 
-    if (!isTextNodeType(node.type)) {
-      params.textEditOverlay.finish({ commit: false });
+    if (!params.textEditOverlay.isCanonicalTargetCompatible(node)) {
+      params.textEditOverlay.discard();
       return;
     }
 
-    if (!(render.primaryShape instanceof Konva.Text)) {
-      params.textEditOverlay.finish({ commit: false });
-      return;
-    }
-
-    if (!node.visual.visible) {
-      params.textEditOverlay.finish({ commit: false });
+    if (!isTextNodeType(node.type) || !(render.primaryShape instanceof Konva.Text)) {
+      params.textEditOverlay.discard();
       return;
     }
 
@@ -177,4 +187,3 @@ export function createNodeTree(params: {
 
   return { setNodes, rebuildAllNodes, destroyNodeRender, reconcileActiveTextEdit };
 }
-

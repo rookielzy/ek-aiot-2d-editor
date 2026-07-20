@@ -1,20 +1,18 @@
 import Konva from "konva";
 
 import type { NodeInstance } from "../types/schema";
-import {
-  isSingleLineTextType,
-  isTextNodeType,
-  normalizeTextForNodeType,
-} from "../utils/nodeTypes";
+import { isSingleLineTextType, isTextNodeType, normalizeTextForNodeType } from "../utils/nodeTypes";
 
 import type { ActiveTextEdit, NodeRenderRef, StageUiTheme } from "./types";
 
 export interface TextEditOverlayHandle {
   isActive: () => boolean;
   getActiveNodeId: () => string | null;
+  isCanonicalTargetCompatible: (node: NodeInstance) => boolean;
   refreshPosition: () => void;
   refreshTheme: () => void;
   start: (nodeId: string) => void;
+  discard: () => void;
   finish: (params: { commit: boolean; emitPatch?: boolean }) => {
     pendingPatch: { id: string; text: string } | null;
   };
@@ -41,6 +39,14 @@ export function createTextEditOverlay(params: {
 
   function getActiveNodeId(): string | null {
     return activeTextEdit?.nodeId ?? null;
+  }
+
+  function isCanonicalTargetCompatible(node: NodeInstance): boolean {
+    const edit = activeTextEdit;
+    if (!edit) return false;
+    if (node.id !== edit.nodeId || node.type !== edit.nodeType) return false;
+    if (!isTextNodeType(node.type) || !node.visual.visible) return false;
+    return params.getTextContent(node) === edit.initialText;
   }
 
   function refreshPosition(): void {
@@ -91,7 +97,6 @@ export function createTextEditOverlay(params: {
     edit.textNode.visible(true);
 
     if (pendingPatch) {
-      if (options.emitPatch !== false) params.onNodeTextPatch?.(pendingPatch);
       edit.textNode.text(nextText);
     } else {
       edit.textNode.text(edit.initialText);
@@ -101,7 +106,17 @@ export function createTextEditOverlay(params: {
     params.requestUiDraw();
     params.updateCursor();
 
+    if (pendingPatch && options.emitPatch !== false) params.onNodeTextPatch?.(pendingPatch);
+
     return { pendingPatch };
+  }
+
+  function discard(): void {
+    if (!activeTextEdit) return;
+    const edit = activeTextEdit;
+    activeTextEdit = null;
+    edit.teardown();
+    params.updateCursor();
   }
 
   function start(nodeId: string): void {
@@ -113,8 +128,9 @@ export function createTextEditOverlay(params: {
     finish({ commit: false });
 
     const textNode = render.primaryShape;
+    const initialText = params.getTextContent(model);
     const textarea = document.createElement("textarea");
-    textarea.value = params.getTextContent(model);
+    textarea.value = initialText;
     textarea.wrap = "off";
     textarea.spellcheck = false;
     textarea.autocapitalize = "off";
@@ -185,7 +201,7 @@ export function createTextEditOverlay(params: {
       nodeType: model.type,
       textNode,
       textarea,
-      initialText: textNode.text(),
+      initialText,
       teardown,
     };
 
@@ -204,5 +220,14 @@ export function createTextEditOverlay(params: {
     params.updateCursor();
   }
 
-  return { isActive, getActiveNodeId, refreshPosition, refreshTheme, start, finish };
+  return {
+    isActive,
+    getActiveNodeId,
+    isCanonicalTargetCompatible,
+    refreshPosition,
+    refreshTheme,
+    start,
+    discard,
+    finish,
+  };
 }
