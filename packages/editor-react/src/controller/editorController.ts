@@ -335,22 +335,36 @@ function buildSnapshot(
   bindingValues: ReadonlyBindingValues,
   stageProjectionRevision: number,
   activeStageProjection: ControlDraftStageProjection | null,
+  previousSnapshot?: EditorControllerSnapshot,
 ): EditorControllerSnapshot {
-  const nodeById = new Map<string, ReadonlyNode>();
-  for (const node of facadeSnapshot.document.nodes) nodeById.set(node.id, node);
-
-  const selectedNodes: ReadonlyNode[] = [];
-  for (const id of facadeSnapshot.session.selectedNodeIds) {
-    const node = nodeById.get(id);
-    if (node) selectedNodes.push(node);
+  const selectionSourcesUnchanged =
+    previousSnapshot?.document.nodes === facadeSnapshot.document.nodes &&
+    previousSnapshot.selectedNodeIds === facadeSnapshot.session.selectedNodeIds;
+  let selectedNodes: readonly ReadonlyNode[];
+  let singleSelectedNode: ReadonlyNode | null;
+  if (selectionSourcesUnchanged) {
+    selectedNodes = previousSnapshot.selectedNodes;
+    singleSelectedNode = previousSnapshot.singleSelectedNode;
+  } else {
+    const nodeById = new Map<string, ReadonlyNode>();
+    for (const node of facadeSnapshot.document.nodes) nodeById.set(node.id, node);
+    const nextSelectedNodes: ReadonlyNode[] = [];
+    for (const id of facadeSnapshot.session.selectedNodeIds) {
+      const node = nodeById.get(id);
+      if (node) nextSelectedNodes.push(node);
+    }
+    Object.freeze(nextSelectedNodes);
+    selectedNodes = nextSelectedNodes;
+    singleSelectedNode = selectedNodes.length === 1 ? (selectedNodes[0] ?? null) : null;
   }
-  Object.freeze(selectedNodes);
 
-  const singleSelectedNode = selectedNodes.length === 1 ? (selectedNodes[0] ?? null) : null;
   const materials = facadeSnapshot.session.materials;
-  const singleSelectedMaterial = singleSelectedNode
-    ? (materials.find((material) => material.type === singleSelectedNode.type) ?? null)
-    : null;
+  const singleSelectedMaterial =
+    selectionSourcesUnchanged && previousSnapshot.materials === materials
+      ? previousSnapshot.singleSelectedMaterial
+      : singleSelectedNode
+        ? (materials.find((material) => material.type === singleSelectedNode.type) ?? null)
+        : null;
   const stageProjection: EditorControllerStageProjection = Object.freeze({
     canvas: activeStageProjection?.canvas ?? facadeSnapshot.document.canvas,
     nodes: activeStageProjection?.nodes ?? facadeSnapshot.document.nodes,
@@ -479,6 +493,7 @@ export function createEditorController(
       bindingValues,
       stageProjectionRevision,
       activeStageProjection,
+      cachedSnapshot,
     );
     draftCommitPending = false;
 
@@ -513,6 +528,7 @@ export function createEditorController(
       bindingValues,
       stageProjectionRevision,
       activeStageProjection,
+      cachedSnapshot,
     );
     notifySnapshotListeners([...snapshotListeners]);
   }

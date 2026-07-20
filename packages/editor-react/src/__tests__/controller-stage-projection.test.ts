@@ -105,6 +105,8 @@ describe("editor controller control draft stage projection", () => {
     expect(preview.documentRevision).toBe(baseline.documentRevision);
     expect(preview.stageProjectionRevision).toBe(baseline.stageProjectionRevision + 1);
     expect(preview.document).toBe(baseline.document);
+    expect(preview.selectedNodes).toBe(baseline.selectedNodes);
+    expect(preview.singleSelectedNode).toBe(baseline.singleSelectedNode);
     expect(preview.stageProjection.canvas).toBe(baseline.stageProjection.canvas);
     expect(preview.stageProjection.nodes).not.toBe(baseline.stageProjection.nodes);
     expect(preview.stageProjection.nodes[0]?.visual.fill).toBe("#abcdef");

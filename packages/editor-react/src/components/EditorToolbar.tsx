@@ -2,6 +2,7 @@ import { EditorMode, EditorTool, parseEditorDocumentJson } from "@ek-aiot/2d-edi
 import { useRef, useState, type ChangeEvent } from "react";
 
 import { useEditorController, useEditorSnapshot } from "../hooks/useEditorController";
+import type { EditorController } from "../controller/editorController";
 import type { ReactEditorMessages } from "../i18n/messages";
 import { DEFAULT_REACT_EDITOR_MESSAGES } from "../i18n/messages";
 import { downloadBlob, downloadJson } from "../utils/download";
@@ -18,7 +19,12 @@ type IoMessage = {
   text: string;
 };
 
-type ToolbarActionResult = { readonly status: string; readonly message?: string };
+type ToolbarActionResult =
+  | ReturnType<EditorController["actions"]["undo"]>
+  | ReturnType<EditorController["actions"]["redo"]>
+  | ReturnType<EditorController["actions"]["copySelectedNodes"]>
+  | ReturnType<EditorController["actions"]["pasteClipboard"]>
+  | ReturnType<EditorController["actions"]["deleteSelectedNodes"]>;
 
 export type EditorToolbarProps = {
   className?: string;

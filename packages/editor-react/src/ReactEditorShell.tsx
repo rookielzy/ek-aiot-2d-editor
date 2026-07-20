@@ -184,14 +184,15 @@ function ReactEditorShellContent({
     }),
     [runtimeDatasetVariablesProp, runtimeDatasetSessionVariables],
   );
+  const runtimeDocument = useMemo(
+    () => controller.exportDocument(),
+    [controller, snapshot.documentRevision],
+  );
   const requiredBindingKeys = useMemo(
-    () => collectRequiredBindingKeys(controller.exportDocument()),
-    [controller, snapshot.documentRevision],
+    () => collectRequiredBindingKeys(runtimeDocument),
+    [runtimeDocument],
   );
-  const runtimeDatasets = useMemo(
-    () => controller.exportDocument().runtimeDatasets ?? EMPTY_RUNTIME_DATASETS,
-    [controller, snapshot.documentRevision],
-  );
+  const runtimeDatasets = runtimeDocument.runtimeDatasets ?? EMPTY_RUNTIME_DATASETS;
   const runtimeDatasetPolling = useRuntimeDatasetPolling({
     enabled: snapshot.mode === "display",
     datasets: runtimeDatasets,

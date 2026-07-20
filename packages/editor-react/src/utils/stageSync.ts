@@ -134,9 +134,6 @@ export function syncStageFromControllerSnapshot(params: {
       schemaVersion: snapshot.document.schemaVersion,
       canvas: projection.canvas,
       nodes: projection.nodes,
-      ...(snapshot.document.runtimeDatasets === undefined
-        ? {}
-        : { runtimeDatasets: snapshot.document.runtimeDatasets }),
     });
     return detachedProjectionDocument;
   };

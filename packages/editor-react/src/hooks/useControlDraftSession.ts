@@ -35,7 +35,6 @@ export type ControlDraftSession<TValue extends string, TResult extends ControlDr
 };
 
 type NativeColorListeners = {
-  readonly element: HTMLInputElement;
   readonly detach: () => void;
 };
 
@@ -175,7 +174,7 @@ export function useControlDraftSession<
         element.removeEventListener("pointercancel", onPointerCancel);
         element.removeEventListener("lostpointercapture", onPointerCancel);
       };
-      colorListenersRef.current = { element, detach };
+      colorListenersRef.current = { detach };
     },
     [begin, cancel, commit, detachColorListeners, input],
   );
