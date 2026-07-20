@@ -93,6 +93,7 @@ function createTextNode(
 
 function createHarness(params?: {
   type?: "text_single" | "text_multi";
+  includeNodeTextPatchCallback?: boolean;
   onNodeTextPatch?: (payload: { id: string; text: string }) => void;
 }) {
   const node = createTextNode("text-1", params?.type ?? "text_single", "Initial");
@@ -142,7 +143,7 @@ function createHarness(params?: {
       warning: "#dc2626",
       worldBoundsStroke: "#9ca3af",
     }),
-    onNodeTextPatch,
+    ...(params?.includeNodeTextPatchCallback === false ? {} : { onNodeTextPatch }),
     updateCursor,
     requestWorldDraw,
     requestUiDraw,
@@ -271,6 +272,22 @@ describe("createTextEditOverlay", () => {
     expect(harness.onNodeTextPatch).not.toHaveBeenCalled();
     expect(harness.textNode.text()).toBe("Initial");
     expect(harness.textNode.visible()).toBe(true);
+  });
+
+  it("restores canonical text when a dirty commit has no patch callback", () => {
+    const harness = createHarness({ includeNodeTextPatchCallback: false });
+    harness.overlay.start(harness.node.id);
+    const textarea = getTextarea();
+    textarea.value = "Cannot be published";
+
+    textarea.dispatchEvent(new FocusEvent("blur"));
+    textarea.dispatchEvent(new FocusEvent("blur"));
+
+    expect(harness.onNodeTextPatch).not.toHaveBeenCalled();
+    expect(harness.textNode.text()).toBe("Initial");
+    expect(harness.textNode.visible()).toBe(true);
+    expect(harness.overlay.isActive()).toBe(false);
+    expect(document.querySelector("textarea")).toBeNull();
   });
 
   it("tears down DOM and normalizes render state before invoking the completed callback", () => {

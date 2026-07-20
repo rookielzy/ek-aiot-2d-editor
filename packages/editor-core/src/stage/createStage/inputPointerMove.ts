@@ -422,10 +422,9 @@ export function createPointerMoveHandlers(params: {
 
       const pointer = params.setPointerPositions(event);
       const pointerWorld = pointer ? params.viewportPointerToWorld(pointer) : null;
-      edit.commitDrag({ pointerWorld, shiftKey: event.shiftKey });
-
       params.resetNodeDragGesture();
       params.resetSelectionGesture();
+      edit.commitDrag({ pointerWorld, shiftKey: event.shiftKey });
       return;
     }
 

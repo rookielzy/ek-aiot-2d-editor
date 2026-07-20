@@ -254,6 +254,18 @@ export function createInput(params: {
   function onKeyDown(event: KeyboardEvent): void {
     if (event.key === "Escape" && params.isActiveStage() && hasSpatialPreview()) {
       preventDefault(event);
+      if (isEditMode()) {
+        const activeTool = params.getTool();
+        if (activeTool === EditorTool.DRAW_PIPE) {
+          params.pipeDraft.cancel();
+          return;
+        }
+        if (activeTool === EditorTool.EDIT_PIPE) {
+          params.pipeEdit?.restoreDrag();
+          params.requestToolChange(EditorTool.SELECT);
+          return;
+        }
+      }
       cancelSpatialInputGesture();
       return;
     }

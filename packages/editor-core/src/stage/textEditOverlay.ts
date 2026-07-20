@@ -86,13 +86,19 @@ export function createTextEditOverlay(params: {
     activeTextEdit = null;
 
     const nextText = normalizeTextForNodeType(edit.nodeType, edit.textarea.value);
-    const pendingPatch =
-      options.commit && nextText !== edit.initialText ? { id: edit.nodeId, text: nextText } : null;
+    const onNodeTextPatch = params.onNodeTextPatch;
+    const pendingCommit =
+      options.commit && onNodeTextPatch && nextText !== edit.initialText
+        ? {
+            patch: { id: edit.nodeId, text: nextText },
+            publish: onNodeTextPatch,
+          }
+        : null;
 
     edit.teardown();
     edit.textNode.visible(true);
 
-    if (pendingPatch) {
+    if (pendingCommit) {
       edit.textNode.text(nextText);
     } else {
       edit.textNode.text(edit.initialText);
@@ -102,7 +108,7 @@ export function createTextEditOverlay(params: {
     params.requestUiDraw();
     params.updateCursor();
 
-    if (pendingPatch) params.onNodeTextPatch?.(pendingPatch);
+    if (pendingCommit) pendingCommit.publish(pendingCommit.patch);
   }
 
   function discard(): void {

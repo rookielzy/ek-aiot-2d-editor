@@ -10,6 +10,7 @@ import {
 import type { NodeInstance } from "../../../types/schema";
 import type { NodeRenderRef } from "../../types";
 import type { PipeDraftHandle } from "../pipeDraft";
+import type { PipeEditHandle } from "../pipeEdit";
 import type { SnapGuidesHandle } from "../snapGuides";
 import type { TextEditOverlayHandle } from "../../textEditOverlay";
 import type { ViewTransformHandle } from "../viewTransform";
@@ -99,6 +100,11 @@ interface InputHarness {
   uiBatchDraw: ReturnType<typeof vi.fn>;
   transformerForceUpdate: ReturnType<typeof vi.fn>;
   textEditStart: ReturnType<typeof vi.fn>;
+  pipeDraftCancel: ReturnType<typeof vi.fn>;
+  pipeEditRestoreDrag: ReturnType<typeof vi.fn>;
+  pipeEditCommitDrag: ReturnType<typeof vi.fn>;
+  requestToolChange: ReturnType<typeof vi.fn>;
+  restoreExternalSpatialPreviews: ReturnType<typeof vi.fn>;
   getWorldPosition: () => { x: number; y: number };
   isSelectionRectVisible: () => boolean;
   setMode: (mode: EditorModeValue) => void;
@@ -127,6 +133,11 @@ function createHarness(
     selectionRequestAccepted?: boolean;
     useSelectionLifecycle?: boolean;
     nodeAType?: string;
+    initialTool?: EditorToolValue;
+    pipeDraftActive?: boolean;
+    pipeEditActive?: boolean;
+    activeStage?: boolean;
+    onPipeEditCommit?: (getHandle: () => InputHandle) => void;
   } = {},
 ): InputHarness {
   const content = document.createElement("div");
@@ -162,9 +173,14 @@ function createHarness(
 
   let selectedIds = [...(options.selectedIds ?? ["a", "b"])];
   let mode: EditorModeValue = EditorMode.EDIT;
-  let tool: EditorToolValue = EditorTool.SELECT;
+  let tool: EditorToolValue = options.initialTool ?? EditorTool.SELECT;
   let hit: Konva.Node | null = renders.a.group;
   let handle: InputHandle | null = null;
+
+  const requestToolChange = vi.fn((nextTool: EditorToolValue) => {
+    tool = nextTool;
+    return true;
+  });
 
   const stage = {
     setPointersPositions: vi.fn(),
@@ -210,16 +226,52 @@ function createHarness(
     render: vi.fn(),
     sync: vi.fn(),
   } satisfies SnapGuidesHandle;
+  let pipeDraftActive = options.pipeDraftActive ?? false;
+  const pipeDraftClear = vi.fn(() => {
+    pipeDraftActive = false;
+  });
+  const pipeDraftCancel = vi.fn(() => {
+    pipeDraftClear();
+    requestToolChange(EditorTool.SELECT);
+  });
   const pipeDraft = {
-    hasPoints: vi.fn(() => false),
+    hasPoints: vi.fn(() => pipeDraftActive),
     getPointsWorld: vi.fn(() => []),
     onPointerDownWorld: vi.fn(),
     onPointerMoveWorld: vi.fn(),
     syncPreviewFromLatestPointer: vi.fn(),
     finish: vi.fn(),
-    cancel: vi.fn(),
-    clear: vi.fn(),
+    cancel: pipeDraftCancel,
+    clear: pipeDraftClear,
   } as unknown as PipeDraftHandle;
+  let pipeEditActive = options.pipeEditActive ?? false;
+  const pipeEditRestoreDrag = vi.fn(() => {
+    pipeEditActive = false;
+  });
+  const pipeEditCommitDrag = vi.fn(() => {
+    pipeEditActive = false;
+    options.onPipeEditCommit?.(() => {
+      if (!handle) throw new Error("Input handle is not ready");
+      return handle;
+    });
+  });
+  const pipeEdit = {
+    getHandles: vi.fn(() => []),
+    applyHandleScale: vi.fn(),
+    applyHandleTheme: vi.fn(),
+    syncHandles: vi.fn(),
+    hasDrag: vi.fn(() => pipeEditActive),
+    restoreDrag: pipeEditRestoreDrag,
+    discardDrag: vi.fn(() => {
+      pipeEditActive = false;
+    }),
+    refreshDragPreviewFromLatestPointer: vi.fn(),
+    startDragFromHit: vi.fn(() => false),
+    updateDrag: vi.fn(),
+    commitDrag: pipeEditCommitDrag,
+    onDoubleClickWorld: vi.fn(() => false),
+  } satisfies PipeEditHandle;
+  const restoreExternalSpatialPreviews = vi.fn();
   const textEditStart = vi.fn();
   const textEditOverlay = {
     isActive: vi.fn(() => false),
@@ -266,7 +318,7 @@ function createHarness(
   handle = createInput({
     stageId: 1,
     activateStage: vi.fn(),
-    isActiveStage: () => true,
+    isActiveStage: () => options.activeStage ?? true,
     stage,
     content,
     worldGroup,
@@ -287,7 +339,7 @@ function createHarness(
     getSnappingConfig: () => ({ enabled: false, thresholdPx: 5 }),
     snapGuides,
     pipeDraft,
-    pipeEdit: null,
+    pipeEdit,
     textEditOverlay,
     requestSelectionChange: (ids) => {
       if (selection) return selection.requestSelectionChange(ids);
@@ -298,8 +350,10 @@ function createHarness(
       selectedIds = [...ids];
       return options.selectionRequestAccepted ?? true;
     },
-    requestToolChange: vi.fn(),
+    requestToolChange,
     onNodesVisualPatch: options.includePatchCallback === false ? undefined : onNodesVisualPatch,
+    hasExternalSpatialPreview: () => pipeDraft.hasPoints() || pipeEdit.hasDrag(),
+    restoreExternalSpatialPreviews,
     dragThreshold: 4,
     zoomScaleBy: 1.1,
   });
@@ -335,6 +389,11 @@ function createHarness(
     uiBatchDraw,
     transformerForceUpdate,
     textEditStart,
+    pipeDraftCancel,
+    pipeEditRestoreDrag,
+    pipeEditCommitDrag,
+    requestToolChange,
+    restoreExternalSpatialPreviews,
     getWorldPosition: () => worldPosition,
     isSelectionRectVisible: () => selectionRectVisible,
     setMode: (nextMode) => {
@@ -357,6 +416,109 @@ function createHarness(
     callContentMouseUp,
   };
 }
+
+describe("pipe input terminal protocol", () => {
+  it("routes Escape through the active pipe tool terminal before generic spatial restore", () => {
+    const draft = createHarness({
+      initialTool: EditorTool.DRAW_PIPE,
+      pipeDraftActive: true,
+    });
+    const activeEditableTarget = document.createElement("input");
+    document.body.append(activeEditableTarget);
+    const draftEscape = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "Escape",
+    });
+
+    activeEditableTarget.dispatchEvent(draftEscape);
+    activeEditableTarget.remove();
+
+    expect(draftEscape.defaultPrevented).toBe(true);
+    expect(draft.pipeDraftCancel).toHaveBeenCalledTimes(1);
+    expect(draft.requestToolChange).toHaveBeenCalledWith(EditorTool.SELECT);
+    expect(draft.restoreExternalSpatialPreviews).not.toHaveBeenCalled();
+
+    const edit = createHarness({
+      initialTool: EditorTool.EDIT_PIPE,
+      pipeEditActive: true,
+    });
+    const editEscape = new KeyboardEvent("keydown", { cancelable: true, key: "Escape" });
+
+    window.dispatchEvent(editEscape);
+
+    expect(editEscape.defaultPrevented).toBe(true);
+    expect(edit.pipeEditRestoreDrag).toHaveBeenCalledTimes(1);
+    expect(edit.requestToolChange).toHaveBeenCalledWith(EditorTool.SELECT);
+    expect(edit.pipeEditCommitDrag).not.toHaveBeenCalled();
+    expect(edit.restoreExternalSpatialPreviews).not.toHaveBeenCalled();
+  });
+
+  it("keeps the inactive Stage and idle editable-target Escape guards", () => {
+    const inactive = createHarness({
+      initialTool: EditorTool.DRAW_PIPE,
+      pipeDraftActive: true,
+      activeStage: false,
+    });
+    window.dispatchEvent(new KeyboardEvent("keydown", { cancelable: true, key: "Escape" }));
+
+    expect(inactive.pipeDraftCancel).not.toHaveBeenCalled();
+    expect(inactive.requestToolChange).not.toHaveBeenCalled();
+
+    const editable = createHarness({
+      initialTool: EditorTool.DRAW_PIPE,
+    });
+    const input = document.createElement("input");
+    document.body.append(input);
+    const editableEscape = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "Escape",
+    });
+
+    input.dispatchEvent(editableEscape);
+    input.remove();
+
+    expect(editableEscape.defaultPrevented).toBe(false);
+    expect(editable.pipeDraftCancel).not.toHaveBeenCalled();
+    expect(editable.requestToolChange).not.toHaveBeenCalled();
+  });
+
+  it("settles input state before pipe commit and does no owner work after reentrant teardown", () => {
+    const order: string[] = [];
+    let sideEffectCountsAfterTeardown = { hide: 0, worldDraw: 0, uiDraw: 0, externalRestore: 0 };
+    const harness = createHarness({
+      initialTool: EditorTool.EDIT_PIPE,
+      pipeEditActive: true,
+      onPipeEditCommit: (getHandle) => {
+        order.push("commit");
+        expect(harness.snapGuides.hide).toHaveBeenCalledTimes(1);
+        getHandle().destroy();
+        order.push("destroy");
+        sideEffectCountsAfterTeardown = {
+          hide: harness.snapGuides.hide.mock.calls.length,
+          worldDraw: harness.worldBatchDraw.mock.calls.length,
+          uiDraw: harness.uiBatchDraw.mock.calls.length,
+          externalRestore: harness.restoreExternalSpatialPreviews.mock.calls.length,
+        };
+      },
+    });
+    harness.snapGuides.hide.mockImplementation(() => {
+      order.push("input-reset");
+    });
+
+    harness.callContentMouseUp(30, 40);
+
+    expect(order).toEqual(["input-reset", "commit", "destroy"]);
+    expect(harness.pipeEditCommitDrag).toHaveBeenCalledTimes(1);
+    expect(harness.snapGuides.hide).toHaveBeenCalledTimes(sideEffectCountsAfterTeardown.hide);
+    expect(harness.worldBatchDraw).toHaveBeenCalledTimes(sideEffectCountsAfterTeardown.worldDraw);
+    expect(harness.uiBatchDraw).toHaveBeenCalledTimes(sideEffectCountsAfterTeardown.uiDraw);
+    expect(harness.restoreExternalSpatialPreviews).toHaveBeenCalledTimes(
+      sideEffectCountsAfterTeardown.externalRestore,
+    );
+  });
+});
 
 describe("node drag preview protocol", () => {
   it("preserves a newly armed drag through its matching selection echo", () => {

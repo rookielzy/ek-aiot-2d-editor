@@ -437,6 +437,52 @@ describe("createStage contract", () => {
     expect(spies.stageDestroy).toHaveBeenCalledTimes(1);
   });
 
+  it("fresh destroy 先取消所有 active previews，再按 owner lifecycle 幂等销毁", async () => {
+    const { createStage, spies } = await setupCreateStageModule();
+    const stage = createStage(document.createElement("div"));
+    const order: string[] = [];
+
+    spies.inputRestoreSpatial.mockImplementation(() => order.push("restore-input"));
+    spies.transformerRestore.mockImplementation(() => order.push("restore-transformer"));
+    spies.pipeRestore.mockImplementation(() => order.push("restore-pipe"));
+    spies.pipeDraftClear.mockImplementation(() => order.push("clear-pipe-draft"));
+    spies.textFinish.mockImplementation(() => {
+      order.push("cancel-text");
+    });
+    spies.transformerDestroy.mockImplementation(() => order.push("destroy-transformer"));
+    spies.inputDestroy.mockImplementation(() => order.push("destroy-input"));
+    spies.runtimeDestroy.mockImplementation(() => order.push("destroy-runtime"));
+    spies.stageDestroy.mockImplementation(() => order.push("destroy-stage"));
+
+    stage.destroy();
+
+    expect(order).toEqual([
+      "restore-input",
+      "restore-transformer",
+      "restore-pipe",
+      "clear-pipe-draft",
+      "cancel-text",
+      "destroy-transformer",
+      "destroy-input",
+      "destroy-runtime",
+      "destroy-stage",
+    ]);
+    expect(spies.textFinish).toHaveBeenCalledWith({ commit: false });
+
+    stage.destroy();
+
+    expect(order).toHaveLength(9);
+    expect(spies.inputRestoreSpatial).toHaveBeenCalledTimes(1);
+    expect(spies.transformerRestore).toHaveBeenCalledTimes(1);
+    expect(spies.pipeRestore).toHaveBeenCalledTimes(1);
+    expect(spies.pipeDraftClear).toHaveBeenCalledTimes(1);
+    expect(spies.textFinish).toHaveBeenCalledTimes(1);
+    expect(spies.transformerDestroy).toHaveBeenCalledTimes(1);
+    expect(spies.inputDestroy).toHaveBeenCalledTimes(1);
+    expect(spies.runtimeDestroy).toHaveBeenCalledTimes(1);
+    expect(spies.stageDestroy).toHaveBeenCalledTimes(1);
+  });
+
   it("所有 public view changes 都在 mapping 前 restore、之后 refresh text", async () => {
     const { createStage, spies } = await setupCreateStageModule();
     const stage = createStage(document.createElement("div"));
