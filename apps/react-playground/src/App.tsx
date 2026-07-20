@@ -1,14 +1,13 @@
 import {
   MaterialMergeStrategy,
   ReactEditorShell,
-  type EditorDocumentChangeMeta,
+  type DocumentChangeEvent,
   type MaterialMergeStrategyType,
 } from "@ek-aiot/2d-editor-react";
 import {
   EditorLayout,
   EditorMode,
   type BindingValues,
-  type EditorDocument,
   type EditorLayoutType,
   type EditorModeType,
 } from "@ek-aiot/2d-editor-core";
@@ -44,15 +43,14 @@ function createInitialDocumentStatus(): DocumentStatus {
   };
 }
 
-function toDocumentStatus(
-  doc: EditorDocument,
-  meta: EditorDocumentChangeMeta,
-  previousRevision: number,
-): DocumentStatus {
+function toDocumentStatus(event: DocumentChangeEvent): DocumentStatus {
   return {
-    nodeCount: doc.nodes.length,
-    revision: previousRevision + 1,
-    source: meta.kind === "action" ? (meta.action ?? meta.source) : meta.source,
+    nodeCount: event.document.nodes.length,
+    revision: event.revision,
+    source:
+      event.kind === "command"
+        ? `${event.operation}:${event.commandType}`
+        : `${event.lifecycleType}:${event.reason}`,
   };
 }
 
@@ -103,12 +101,9 @@ export function App() {
     [],
   );
 
-  const handleDocumentChange = useCallback(
-    (doc: EditorDocument, meta: EditorDocumentChangeMeta) => {
-      setDocumentStatus((current) => toDocumentStatus(doc, meta, current.revision));
-    },
-    [],
-  );
+  const handleDocumentChange = useCallback((event: DocumentChangeEvent) => {
+    setDocumentStatus(toDocumentStatus(event));
+  }, []);
 
   const closeControlsDrawer = useCallback(() => {
     setControlsDrawerOpen(false);

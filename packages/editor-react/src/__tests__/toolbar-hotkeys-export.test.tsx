@@ -1,4 +1,4 @@
-import { act } from "react";
+import { StrictMode, act } from "react";
 import type { ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,11 +10,18 @@ vi.mock("../utils/download", () => {
   };
 });
 
+vi.mock("../components/MaterialPanel", () => ({ MaterialPanel: () => null }));
+vi.mock("../components/RightSidebar", () => ({ RightSidebar: () => null }));
+vi.mock("../components/datasets/DataSourcesDrawer", () => ({ DataSourcesDrawer: () => null }));
+
 vi.mock("@ek-aiot/2d-editor-core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@ek-aiot/2d-editor-core")>();
   return {
     ...actual,
     createStage: vi.fn(),
+    createWindowHotkeysController: vi.fn((options) =>
+      actual.createWindowHotkeysController(options),
+    ),
   };
 });
 
@@ -23,7 +30,9 @@ import {
   EditorSchemaVersion,
   EditorTool,
   createDefaultCanvasConfig,
+  createSetGridSizeCommand,
   createStage,
+  createWindowHotkeysController,
   type EditorDocument,
   type NodeInstance,
   type StageHandle,
@@ -90,6 +99,7 @@ function createMockStageHandle(): StageHandle {
     resetView: vi.fn(),
     fitToWorld: vi.fn(),
     exportPng: vi.fn(async () => new Blob(["png"], { type: "image/png" })),
+    cancelActivePreview: vi.fn(),
     destroy: vi.fn(),
   };
 }
@@ -134,6 +144,8 @@ async function flushPromises(): Promise<void> {
 
 beforeEach(() => {
   vi.mocked(createStage).mockReset();
+  vi.mocked(createStage).mockReturnValue(createMockStageHandle());
+  vi.mocked(createWindowHotkeysController).mockClear();
   vi.mocked(downloadBlob).mockReset();
   vi.mocked(downloadJson).mockReset();
 });
@@ -176,6 +188,144 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
       root.unmount();
     });
     expect(onStageHandleChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("owned controller 在 Strict Mode 中保持有效单实例，initial props 只参与首次构造并转发最新 callback", async () => {
+    const firstCallback = vi.fn();
+    const latestCallback = vi.fn();
+    const firstDocument = createDoc([createRectNode({ id: "first" })]);
+    const replacementDocument = createDoc([
+      createRectNode({ id: "second" }),
+      createRectNode({ id: "third" }),
+    ]);
+    const { container, root } = await render(
+      <StrictMode>
+        <ReactEditorShell
+          initialDocument={firstDocument}
+          initialSession={{ activeTool: EditorTool.DRAW_PIPE }}
+          onDocumentChange={firstCallback}
+        />
+      </StrictMode>,
+    );
+
+    expect(container.textContent).toContain("图元: 1");
+    expect(buttonByText(container, "管道").getAttribute("aria-pressed")).toBe("true");
+
+    await act(async () => {
+      root.render(
+        <StrictMode>
+          <ReactEditorShell
+            initialDocument={replacementDocument}
+            initialSession={{ activeTool: EditorTool.SELECT }}
+            onDocumentChange={latestCallback}
+          />
+        </StrictMode>,
+      );
+    });
+
+    expect(container.textContent).toContain("图元: 1");
+    expect(buttonByText(container, "管道").getAttribute("aria-pressed")).toBe("true");
+
+    const input = container.querySelector('input[type="file"]');
+    if (!(input instanceof HTMLInputElement)) throw new Error("Missing import input");
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: [new File([JSON.stringify(createDoc())], "replacement.json")],
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await flushPromises();
+
+    expect(firstCallback).not.toHaveBeenCalled();
+    expect(latestCallback).toHaveBeenCalledTimes(1);
+    expect(latestCallback.mock.calls[0]?.[0]).toMatchObject({
+      kind: "command",
+      operation: "execute",
+      commandType: "document.replace",
+      document: { nodes: [] },
+    });
+
+    await act(async () => root.unmount());
+  });
+
+  it("external controller 始终转发当前 event callback，swap 与 unmount 会清理旧订阅", async () => {
+    const firstController = createEditorController({ initialDocument: createDoc() });
+    const secondController = createEditorController({ initialDocument: createDoc() });
+    const firstCallback = vi.fn();
+    const latestCallback = vi.fn();
+    const { root } = await render(
+      <ReactEditorShell
+        controller={firstController}
+        initialDocument={createDoc([createRectNode({ id: "ignored" })])}
+        mode={EditorMode.EDIT}
+        bindingValues={{}}
+        materials={[]}
+        onDocumentChange={firstCallback}
+      />,
+    );
+    expect(firstController.getSnapshot().document.nodes).toHaveLength(0);
+    const snapshotListener = vi.fn();
+    const unsubscribeSnapshot = firstController.subscribe(snapshotListener);
+    await act(async () => {
+      root.render(
+        <ReactEditorShell
+          controller={firstController}
+          mode={EditorMode.EDIT}
+          bindingValues={{}}
+          materials={[]}
+          onDocumentChange={firstCallback}
+        />,
+      );
+    });
+    expect(snapshotListener).not.toHaveBeenCalled();
+    unsubscribeSnapshot();
+
+    await act(async () => {
+      firstController.actions.execute(createSetGridSizeCommand(30));
+    });
+    expect(firstCallback).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "command", operation: "execute", revision: 1 }),
+    );
+
+    await act(async () => {
+      root.render(
+        <ReactEditorShell controller={firstController} onDocumentChange={latestCallback} />,
+      );
+    });
+    await act(async () => {
+      firstController.actions.undo();
+    });
+    expect(firstCallback).toHaveBeenCalledTimes(1);
+    expect(latestCallback).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "command", operation: "undo", revision: 2 }),
+    );
+
+    await act(async () => {
+      root.render(
+        <ReactEditorShell controller={secondController} onDocumentChange={latestCallback} />,
+      );
+    });
+    await act(async () => {
+      firstController.actions.redo();
+      secondController.resetDocument(createDoc([createRectNode({ id: "reset" })]), {
+        lifecycleType: "reset",
+        reason: "host-project-change",
+      });
+    });
+    expect(latestCallback).toHaveBeenCalledTimes(2);
+    expect(latestCallback).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind: "lifecycle",
+        lifecycleType: "reset",
+        reason: "host-project-change",
+      }),
+    );
+
+    await act(async () => root.unmount());
+    secondController.actions.execute(createSetGridSizeCommand(31));
+    expect(latestCallback).toHaveBeenCalledTimes(2);
   });
 
   it("toolbar 编辑按钮走 controller actions，并按 capability 禁用不可用动作", async () => {
@@ -373,17 +523,17 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
     expect(container.textContent).toContain("画布未就绪");
   });
 
-  it("useEditorHotkeys 使用 core resolver 结果并通过 controller dispatcher 执行，且清理 window listener", async () => {
+  it("useEditorHotkeys 只创建一个 core window controller，并通过 live getters dispatch 与 cleanup", async () => {
     const controller = createEditorController({
       initialDocument: createDoc([createRectNode({ id: "n1" })]),
     });
     controller.actions.setSelectedNodeIds(["n1"]);
     controller.actions.copySelectedNodes();
 
-    const executeSpy = vi.spyOn(controller.actions, "executeHotkeyAction");
+    const dispatchSpy = vi.spyOn(controller.actions, "dispatchHotkeyAction");
 
-    function HotkeyProbe() {
-      useEditorHotkeys();
+    function HotkeyProbe({ enabled = true }: { enabled?: boolean }) {
+      useEditorHotkeys({ enabled });
       return null;
     }
 
@@ -396,40 +546,72 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true }));
     });
-    expect(executeSpy).toHaveBeenLastCalledWith({ kind: "copy-selected" });
+    expect(createWindowHotkeysController).toHaveBeenCalledTimes(1);
+    expect(dispatchSpy).toHaveBeenLastCalledWith({ kind: "copy-selected" });
 
     await act(async () => {
       window.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, shiftKey: true }),
       );
     });
-    expect(executeSpy).toHaveBeenLastCalledWith({ kind: "nudge", dx: 5, dy: 0 });
+    expect(dispatchSpy).toHaveBeenLastCalledWith({ kind: "nudge", dx: 5, dy: 0 });
 
     const input = document.createElement("input");
     document.body.appendChild(input);
-    const beforeEditableTarget = executeSpy.mock.calls.length;
+    const beforeEditableTarget = dispatchSpy.mock.calls.length;
     await act(async () => {
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
     });
-    expect(executeSpy).toHaveBeenCalledTimes(beforeEditableTarget);
+    expect(dispatchSpy).toHaveBeenCalledTimes(beforeEditableTarget);
 
     vi.spyOn(window, "getSelection").mockReturnValue({
       toString: () => "selected text",
     } as Selection);
-    const beforeTextSelection = executeSpy.mock.calls.length;
+    const beforeTextSelection = dispatchSpy.mock.calls.length;
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true }));
     });
-    expect(executeSpy).toHaveBeenCalledTimes(beforeTextSelection);
+    expect(dispatchSpy).toHaveBeenCalledTimes(beforeTextSelection);
+
+    await act(async () => {
+      root.render(
+        <EditorControllerProvider controller={controller}>
+          <HotkeyProbe enabled={false} />
+        </EditorControllerProvider>,
+      );
+    });
+    const beforeDisabled = dispatchSpy.mock.calls.length;
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" }));
+    });
+    expect(dispatchSpy).toHaveBeenCalledTimes(beforeDisabled);
+
+    const replacementController = createEditorController({
+      initialDocument: createDoc([createRectNode({ id: "replacement" })]),
+    });
+    replacementController.actions.setSelectedNodeIds(["replacement"]);
+    const replacementDispatchSpy = vi.spyOn(replacementController.actions, "dispatchHotkeyAction");
+    await act(async () => {
+      root.render(
+        <EditorControllerProvider controller={replacementController}>
+          <HotkeyProbe />
+        </EditorControllerProvider>,
+      );
+    });
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" }));
+    });
+    expect(createWindowHotkeysController).toHaveBeenCalledTimes(1);
+    expect(replacementDispatchSpy).toHaveBeenLastCalledWith({ kind: "delete-selected" });
 
     await act(async () => {
       root.unmount();
     });
-    const beforeCleanup = executeSpy.mock.calls.length;
+    const beforeCleanup = dispatchSpy.mock.calls.length;
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" }));
     });
-    expect(executeSpy).toHaveBeenCalledTimes(beforeCleanup);
+    expect(dispatchSpy).toHaveBeenCalledTimes(beforeCleanup);
   });
 
   it("hotkeys=false 和非 edit mode 都不会执行编辑快捷键", async () => {
@@ -438,7 +620,7 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
       initialDocument: createDoc([createRectNode({ id: "n1" })]),
     });
     controller.actions.setSelectedNodeIds(["n1"]);
-    const executeSpy = vi.spyOn(controller.actions, "executeHotkeyAction");
+    const dispatchSpy = vi.spyOn(controller.actions, "dispatchHotkeyAction");
 
     await render(<ReactEditorShell controller={controller} hotkeys={false} />);
 
@@ -446,6 +628,6 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" }));
     });
 
-    expect(executeSpy).not.toHaveBeenCalled();
+    expect(dispatchSpy).not.toHaveBeenCalled();
   });
 });

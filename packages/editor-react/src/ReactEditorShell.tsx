@@ -1,5 +1,6 @@
 import {
   type BindingValues,
+  type DocumentChangeEvent,
   type EditorDocument,
   EditorLayout,
   type EditorLayoutType,
@@ -11,6 +12,7 @@ import {
   type StageUiTheme,
   type RuntimeDatasetKeyConflict,
   type RuntimeDatasetVariableValues,
+  type RuntimeHttpDataset,
   type RuntimeHttpDatasetConnectorError,
 } from "@ek-aiot/2d-editor-core";
 import type { CSSProperties, ReactNode } from "react";
@@ -25,7 +27,6 @@ import {
   createEditorController,
   type CreateEditorControllerOptions,
   type EditorController,
-  type EditorDocumentChangeMeta,
 } from "./controller/editorController";
 import { EditorControllerProvider } from "./controller/editorControllerContext";
 import { useEditorController, useEditorSnapshot } from "./hooks/useEditorController";
@@ -45,6 +46,7 @@ import {
 
 const EMPTY_MATERIALS: readonly MaterialItem[] = [];
 const EMPTY_BINDING_VALUES: BindingValues = {};
+const EMPTY_RUNTIME_DATASETS: RuntimeHttpDataset[] = [];
 
 function areBindingValuesEqual(a: BindingValues, b: BindingValues): boolean {
   const aKeys = Object.keys(a);
@@ -64,7 +66,7 @@ export type ReactEditorShellProps = {
   canvasStyle?: CSSProperties;
   controller?: EditorController;
   initialDocument?: EditorDocument;
-  initialHeadlessState?: CreateEditorControllerOptions["initialHeadlessState"];
+  initialSession?: CreateEditorControllerOptions["initialSession"];
   initialMode?: EditorMode;
   initialBindingValues?: BindingValues;
   runtimeDatasetVariables?: RuntimeDatasetVariableValues;
@@ -78,7 +80,7 @@ export type ReactEditorShellProps = {
   messages?: DeepPartial<ReactEditorMessages>;
   uiTheme?: StageUiTheme;
   uiMessages?: StageUiMessages;
-  onDocumentChange?: (doc: EditorDocument, meta: EditorDocumentChangeMeta) => void;
+  onDocumentChange?: (event: DocumentChangeEvent) => void;
   onRuntimeDatasetError?: (error: RuntimeHttpDatasetConnectorError) => void;
   onRuntimeDatasetConflict?: (conflicts: RuntimeDatasetKeyConflict[]) => void;
   onStageHandleChange?: CanvasHostProps["onStageHandleChange"];
@@ -184,11 +186,15 @@ function ReactEditorShellContent({
   );
   const requiredBindingKeys = useMemo(
     () => collectRequiredBindingKeys(controller.exportDocument()),
-    [controller, snapshot.revision],
+    [controller, snapshot.documentRevision],
+  );
+  const runtimeDatasets = useMemo(
+    () => controller.exportDocument().runtimeDatasets ?? EMPTY_RUNTIME_DATASETS,
+    [controller, snapshot.documentRevision],
   );
   const runtimeDatasetPolling = useRuntimeDatasetPolling({
     enabled: snapshot.mode === "display",
-    datasets: snapshot.headlessState.runtimeDatasets,
+    datasets: runtimeDatasets,
     requiredKeys: requiredBindingKeys,
     variables: runtimeDatasetVariables,
     onError: onRuntimeDatasetError,
@@ -294,11 +300,12 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
   const [ownedController] = useState(() =>
     createEditorController({
       initialDocument: props.initialDocument,
-      initialHeadlessState: props.initialHeadlessState,
+      initialSession: {
+        ...props.initialSession,
+        materials: resolvedMaterials,
+      },
       initialMode: props.mode ?? props.initialMode,
       initialBindingValues: props.bindingValues ?? props.initialBindingValues,
-      initialMaterials: resolvedMaterials,
-      onDocumentChange: (doc, meta) => onDocumentChangeRef.current?.(doc, meta),
     }),
   );
 
@@ -311,6 +318,12 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
   useEffect(() => {
     controller.setMaterials(resolvedMaterials);
   }, [controller, resolvedMaterials]);
+
+  useEffect(() => {
+    return controller.subscribeDocumentChanges((event) => {
+      onDocumentChangeRef.current?.(event);
+    });
+  }, [controller]);
 
   const baseBindingValues =
     props.bindingValues ??

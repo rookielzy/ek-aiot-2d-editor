@@ -2,17 +2,12 @@ import {
   EditorLayout,
   EditorMode,
   type BindingValues,
+  type DocumentChangeEvent,
   type EditorDocument,
 } from "@ek-aiot/2d-editor-core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-type ShellChangeMeta = {
-  kind: "applyDocument" | "action";
-  source: "host" | "user" | "internal";
-  action?: string;
-};
 
 type CapturedShellProps = {
   initialDocument?: EditorDocument;
@@ -22,7 +17,7 @@ type CapturedShellProps = {
   bindingValues?: BindingValues;
   materials?: Array<{ type: string }>;
   materialMergeStrategy?: string;
-  onDocumentChange?: (doc: EditorDocument, meta: ShellChangeMeta) => void;
+  onDocumentChange?: (event: DocumentChangeEvent) => void;
 };
 
 const capturedShellProps: CapturedShellProps[] = [];
@@ -197,14 +192,32 @@ describe("react playground App host wiring", () => {
     });
 
     await act(async () => {
-      lastShellProps().onDocumentChange?.(changedDoc, {
-        kind: "action",
-        source: "internal",
-        action: "addNodeFromMaterial",
+      lastShellProps().onDocumentChange?.({
+        kind: "command",
+        operation: "execute",
+        commandType: "node.add-from-material",
+        revision: 4,
+        document: changedDoc,
       });
     });
 
     expect(getByTestId(container, "document-status").textContent).toContain("nodes: 5");
+    expect(getByTestId(container, "document-status").textContent).toContain(
+      "source: execute:node.add-from-material",
+    );
+
+    await act(async () => {
+      lastShellProps().onDocumentChange?.({
+        kind: "lifecycle",
+        lifecycleType: "replace",
+        reason: "host-import",
+        revision: 5,
+        document: changedDoc,
+      });
+    });
+    expect(getByTestId(container, "document-status").textContent).toContain(
+      "source: replace:host-import",
+    );
 
     await clickControl(container, "reset-sample");
 

@@ -1,13 +1,12 @@
 import {
   EditorMode,
-  isEditableTarget,
-  resolveHeadlessHotkey,
+  createWindowHotkeysController,
   type HeadlessHotkeyCapabilities,
 } from "@ek-aiot/2d-editor-core";
 import { useEffect, useRef } from "react";
 
-import type { EditorController, EditorControllerSnapshot } from "../controller/editorController";
-import { useEditorController, useEditorSnapshot } from "./useEditorController";
+import type { EditorController } from "../controller/editorController";
+import { useEditorController } from "./useEditorController";
 
 export type UseEditorHotkeysOptions = {
   enabled?: boolean | (() => boolean);
@@ -21,18 +20,13 @@ function resolveWindow(explicitWindow: Window | null | undefined): Window | unde
   return window;
 }
 
-function hasTextSelection(targetWindow: Window): boolean {
-  const selection = targetWindow.getSelection();
-  if (!selection) return false;
-  return selection.toString().trim().length > 0;
-}
-
 function resolveEnabled(enabled: UseEditorHotkeysOptions["enabled"]): boolean {
   if (typeof enabled === "function") return enabled();
   return enabled !== false;
 }
 
-function toHotkeyCapabilities(snapshot: EditorControllerSnapshot): HeadlessHotkeyCapabilities {
+function getHotkeyCapabilities(controller: EditorController): HeadlessHotkeyCapabilities {
+  const snapshot = controller.getSnapshot();
   return {
     canUndo: snapshot.capabilities.canUndo,
     canRedo: snapshot.capabilities.canRedo,
@@ -43,13 +37,9 @@ function toHotkeyCapabilities(snapshot: EditorControllerSnapshot): HeadlessHotke
 
 export function useEditorHotkeys(options: UseEditorHotkeysOptions = {}): void {
   const controller = useEditorController();
-  const snapshot = useEditorSnapshot();
 
   const controllerRef = useRef<EditorController>(controller);
   controllerRef.current = controller;
-
-  const snapshotRef = useRef<EditorControllerSnapshot>(snapshot);
-  snapshotRef.current = snapshot;
 
   const enabledRef = useRef<UseEditorHotkeysOptions["enabled"]>(options.enabled);
   enabledRef.current = options.enabled;
@@ -57,29 +47,18 @@ export function useEditorHotkeys(options: UseEditorHotkeysOptions = {}): void {
   useEffect(() => {
     const targetWindow = resolveWindow(options.window);
     if (!targetWindow) return;
-    const resolvedWindow = targetWindow;
-
-    function onKeyDown(event: KeyboardEvent): void {
-      const currentSnapshot = snapshotRef.current;
-      const resolved = resolveHeadlessHotkey(event, {
-        enabled: resolveEnabled(enabledRef.current) && currentSnapshot.mode === EditorMode.EDIT,
-        hasTextSelection: hasTextSelection(resolvedWindow),
-        isEditableTarget: isEditableTarget(event.target),
-        capabilities: toHotkeyCapabilities(currentSnapshot),
-      });
-
-      if (!resolved.matched) return;
-      if (resolved.preventDefault && event.cancelable) {
-        event.preventDefault();
-      }
-      if (!resolved.action) return;
-
-      controllerRef.current.actions.executeHotkeyAction(resolved.action);
-    }
-
-    resolvedWindow.addEventListener("keydown", onKeyDown);
+    const hotkeysController = createWindowHotkeysController({
+      window: targetWindow,
+      enabled: () => {
+        const currentSnapshot = controllerRef.current.getSnapshot();
+        return resolveEnabled(enabledRef.current) && currentSnapshot.mode === EditorMode.EDIT;
+      },
+      getCapabilities: () => getHotkeyCapabilities(controllerRef.current),
+      dispatch: (action) => controllerRef.current.actions.dispatchHotkeyAction(action),
+    });
+    hotkeysController.start();
     return () => {
-      resolvedWindow.removeEventListener("keydown", onKeyDown);
+      hotkeysController.stop();
     };
   }, [options.window]);
 }

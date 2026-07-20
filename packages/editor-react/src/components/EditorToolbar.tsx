@@ -18,6 +18,8 @@ type IoMessage = {
   text: string;
 };
 
+type ToolbarActionResult = { readonly status: string; readonly message?: string };
+
 export type EditorToolbarProps = {
   className?: string;
   messages?: ReactEditorMessages;
@@ -75,6 +77,16 @@ export function EditorToolbar({
     setIoMessage({
       kind: "error",
       text: truncateMessage(`${prefix}: ${getErrorMessage(error, fallback)}`),
+    });
+  }
+
+  function runEditorAction(action: () => ToolbarActionResult): void {
+    clearIoMessage();
+    const result = action();
+    if (result.status !== "failed") return;
+    setIoMessage({
+      kind: "error",
+      text: truncateMessage(result.message ?? messages.feedback.readFileFailedFallback),
     });
   }
 
@@ -204,7 +216,9 @@ export function EditorToolbar({
               className={toolButtonClass(EditorTool.SELECT)}
               title={messages.toolbar.select}
               aria-pressed={activeTool === EditorTool.SELECT}
-              onClick={() => controller.actions.setActiveTool(EditorTool.SELECT)}
+              onClick={() => {
+                controller.actions.setActiveTool(EditorTool.SELECT);
+              }}
             >
               {messages.toolbar.select}
             </button>
@@ -213,7 +227,9 @@ export function EditorToolbar({
               className={toolButtonClass(EditorTool.DRAW_PIPE)}
               title={messages.toolbar.pipeDraw}
               aria-pressed={activeTool === EditorTool.DRAW_PIPE}
-              onClick={() => controller.actions.setActiveTool(EditorTool.DRAW_PIPE)}
+              onClick={() => {
+                controller.actions.setActiveTool(EditorTool.DRAW_PIPE);
+              }}
             >
               {messages.toolbar.pipeDraw}
             </button>
@@ -222,7 +238,9 @@ export function EditorToolbar({
               className={toolButtonClass(EditorTool.EDIT_PIPE)}
               title={messages.toolbar.pipeEdit}
               aria-pressed={activeTool === EditorTool.EDIT_PIPE}
-              onClick={() => controller.actions.setActiveTool(EditorTool.EDIT_PIPE)}
+              onClick={() => {
+                controller.actions.setActiveTool(EditorTool.EDIT_PIPE);
+              }}
             >
               {messages.toolbar.pipeEdit}
             </button>
@@ -239,7 +257,7 @@ export function EditorToolbar({
               className="ek-editor-react__toolbar-button"
               title={messages.toolbar.undo}
               disabled={!snapshot.capabilities.canUndo}
-              onClick={() => controller.actions.undo()}
+              onClick={() => runEditorAction(controller.actions.undo)}
             >
               {messages.toolbar.undo}
             </button>
@@ -248,7 +266,7 @@ export function EditorToolbar({
               className="ek-editor-react__toolbar-button"
               title={messages.toolbar.redo}
               disabled={!snapshot.capabilities.canRedo}
-              onClick={() => controller.actions.redo()}
+              onClick={() => runEditorAction(controller.actions.redo)}
             >
               {messages.toolbar.redo}
             </button>
@@ -257,7 +275,7 @@ export function EditorToolbar({
               className="ek-editor-react__toolbar-button"
               title={messages.toolbar.copy}
               disabled={selectedCount === 0}
-              onClick={() => controller.actions.copySelectedNodes()}
+              onClick={() => runEditorAction(controller.actions.copySelectedNodes)}
             >
               {messages.toolbar.copy}
             </button>
@@ -266,7 +284,7 @@ export function EditorToolbar({
               className="ek-editor-react__toolbar-button"
               title={messages.toolbar.paste}
               disabled={!snapshot.capabilities.canPaste}
-              onClick={() => controller.actions.pasteClipboard()}
+              onClick={() => runEditorAction(controller.actions.pasteClipboard)}
             >
               {messages.toolbar.paste}
             </button>
@@ -275,7 +293,7 @@ export function EditorToolbar({
               className="ek-editor-react__toolbar-button"
               title={messages.toolbar.delete}
               disabled={selectedCount === 0}
-              onClick={() => controller.actions.deleteSelectedNodes()}
+              onClick={() => runEditorAction(controller.actions.deleteSelectedNodes)}
             >
               {messages.toolbar.delete}
             </button>

@@ -75,4 +75,23 @@ describe("editor-react public api", () => {
 
     expect(offenders).toEqual([]);
   });
+
+  it("root types 使用判别式 document event，production source 不保留 legacy shell contract", () => {
+    const srcDir = `${process.cwd()}/src`;
+    const indexSource = readFileSync(`${srcDir}/index.ts`, "utf8");
+    const productionSource = collectSourceFiles(srcDir)
+      .map((file) => readFileSync(file, "utf8"))
+      .join("\n");
+
+    expect(indexSource).toContain(
+      'export type { DocumentChangeEvent } from "@ek-aiot/2d-editor-core"',
+    );
+    for (const legacySymbol of [
+      "EditorDocumentChangeMeta",
+      "ApplyDocumentHistoryPolicy",
+      "initialHeadlessState",
+    ]) {
+      expect(productionSource).not.toContain(legacySymbol);
+    }
+  });
 });
