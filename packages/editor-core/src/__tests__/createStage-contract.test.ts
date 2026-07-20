@@ -3,16 +3,29 @@ import { describe, expect, it, vi } from "vitest";
 interface CreateStageTestSpies {
   stageBatchDraw: ReturnType<typeof vi.fn>;
   stageDestroy: ReturnType<typeof vi.fn>;
-  setNodes: ReturnType<typeof vi.fn>;
+  setNodes: ReturnType<typeof vi.fn<(nodes: unknown[]) => void>>;
   setSelection: ReturnType<typeof vi.fn>;
   setBindingValues: ReturnType<typeof vi.fn>;
   setUiTheme: ReturnType<typeof vi.fn>;
   setUiMessages: ReturnType<typeof vi.fn>;
-  refreshMaterialDependentNodes: ReturnType<typeof vi.fn>;
+  refreshMaterialDependentNodes: ReturnType<typeof vi.fn<() => void>>;
   inputDestroy: ReturnType<typeof vi.fn>;
+  inputRestoreSpatial: ReturnType<typeof vi.fn>;
+  inputDiscardSpatial: ReturnType<typeof vi.fn>;
   runtimeDestroy: ReturnType<typeof vi.fn>;
   hideGuides: ReturnType<typeof vi.fn>;
   exportPng: ReturnType<typeof vi.fn>;
+  transformerRestore: ReturnType<typeof vi.fn>;
+  transformerDiscard: ReturnType<typeof vi.fn>;
+  transformerDestroy: ReturnType<typeof vi.fn>;
+  pipeRestore: ReturnType<typeof vi.fn>;
+  pipeDiscard: ReturnType<typeof vi.fn>;
+  textFinish: ReturnType<typeof vi.fn>;
+  textDiscard: ReturnType<typeof vi.fn>;
+  textRefreshPosition: ReturnType<typeof vi.fn>;
+  pipeDraftClear: ReturnType<typeof vi.fn>;
+  viewCalls: string[];
+  pipeHandleVisible: () => boolean;
   modeToolOptions: Record<string, unknown> | null;
   selectionOptions: Record<string, unknown> | null;
   textEditOptions: Record<string, unknown> | null;
@@ -20,13 +33,22 @@ interface CreateStageTestSpies {
 }
 
 async function setupCreateStageModule(): Promise<{
-  createStage: (container: HTMLDivElement, options?: Record<string, unknown>) => {
+  createStage: (
+    container: HTMLDivElement,
+    options?: Record<string, unknown>,
+  ) => {
     setNodes: (nodes: unknown[]) => void;
     setSelection: (ids: string[]) => void;
     setBindingValues: (values: Record<string, unknown>) => void;
     setUiTheme: (theme: Record<string, string>) => void;
     setUiMessages: (messages: Record<string, unknown>) => void;
     refreshMaterialDependentNodes: () => void;
+    cancelActivePreview: () => void;
+    setSize: (size: { width: number; height: number }) => void;
+    setCanvasConfig: (canvas: Record<string, unknown>) => void;
+    zoomBy: (multiplier: number) => void;
+    resetView: () => void;
+    fitToWorld: () => void;
     exportPng: (options: { pixelRatio: number }) => Promise<Blob>;
     destroy: () => void;
   };
@@ -34,6 +56,8 @@ async function setupCreateStageModule(): Promise<{
 }> {
   vi.resetModules();
 
+  let pipeHandleVisible = true;
+  let draftPoints = [{ x: 0, y: 0 }];
   const spies: CreateStageTestSpies = {
     stageBatchDraw: vi.fn(),
     stageDestroy: vi.fn(),
@@ -44,9 +68,24 @@ async function setupCreateStageModule(): Promise<{
     setUiMessages: vi.fn(),
     refreshMaterialDependentNodes: vi.fn(),
     inputDestroy: vi.fn(),
+    inputRestoreSpatial: vi.fn(),
+    inputDiscardSpatial: vi.fn(),
     runtimeDestroy: vi.fn(),
     hideGuides: vi.fn(),
     exportPng: vi.fn(async () => new Blob(["png"])),
+    transformerRestore: vi.fn(),
+    transformerDiscard: vi.fn(),
+    transformerDestroy: vi.fn(),
+    pipeRestore: vi.fn(),
+    pipeDiscard: vi.fn(),
+    textFinish: vi.fn(() => ({ pendingPatch: null })),
+    textDiscard: vi.fn(),
+    textRefreshPosition: vi.fn(),
+    pipeDraftClear: vi.fn(() => {
+      draftPoints = [];
+    }),
+    viewCalls: [],
+    pipeHandleVisible: () => pipeHandleVisible,
     modeToolOptions: null,
     selectionOptions: null,
     textEditOptions: null,
@@ -74,13 +113,21 @@ async function setupCreateStageModule(): Promise<{
     createTextEditOverlay: (options: Record<string, unknown>) => {
       spies.textEditOptions = options;
       return {
+        isActive: vi.fn(() => false),
         getActiveNodeId: vi.fn(() => null),
-        finish: vi.fn(() => ({ pendingPatch: null })),
+        finish: spies.textFinish,
+        discard: spies.textDiscard,
+        refreshPosition: spies.textRefreshPosition,
       };
     },
   }));
   vi.doMock("../stage/transformerController", () => ({
-    attachTransformerHandlers: vi.fn(),
+    attachTransformerHandlers: vi.fn(() => ({
+      getActiveTargetIds: vi.fn(() => []),
+      restore: spies.transformerRestore,
+      discard: spies.transformerDiscard,
+      destroy: spies.transformerDestroy,
+    })),
   }));
 
   vi.doMock("../stage/createStage/helpers", () => ({
@@ -89,6 +136,8 @@ async function setupCreateStageModule(): Promise<{
   vi.doMock("../stage/createStage/input", () => ({
     createInput: () => ({
       updateCursor: vi.fn(),
+      restoreSpatialGesture: spies.inputRestoreSpatial,
+      discardSpatialGesture: spies.inputDiscardSpatial,
       destroy: spies.inputDestroy,
     }),
   }));
@@ -112,9 +161,15 @@ async function setupCreateStageModule(): Promise<{
     },
   }));
   vi.doMock("../stage/createStage/nodeRefresh", () => ({
-    createNodeRefresh: () => ({
-      setNodes: spies.setNodes,
-      refreshMaterialDependentNodes: spies.refreshMaterialDependentNodes,
+    createNodeRefresh: (options: Record<string, () => void>) => ({
+      setNodes: (nodes: unknown[]) => {
+        options.discardSpatialPreviews?.();
+        spies.setNodes(nodes);
+      },
+      refreshMaterialDependentNodes: () => {
+        options.discardRenderBoundPreviews?.();
+        spies.refreshMaterialDependentNodes();
+      },
     }),
   }));
   vi.doMock("../stage/createStage/nodeRenderUpdate", () => ({
@@ -132,7 +187,11 @@ async function setupCreateStageModule(): Promise<{
     }),
   }));
   vi.doMock("../stage/createStage/pipeDraft", () => ({
-    createPipeDraft: () => ({}),
+    createPipeDraft: () => ({
+      hasPoints: vi.fn(() => draftPoints.length > 0),
+      getPointsWorld: vi.fn(() => draftPoints.map((point) => ({ ...point }))),
+      clear: spies.pipeDraftClear,
+    }),
   }));
   vi.doMock("../stage/createStage/pipeEdit", () => ({
     createPipeEdit: (options: Record<string, unknown>) => {
@@ -140,7 +199,17 @@ async function setupCreateStageModule(): Promise<{
       return {
         syncHandles: vi.fn(),
         applyHandleScale: vi.fn(),
-        getHandles: vi.fn(() => []),
+        hasDrag: vi.fn(() => false),
+        restoreDrag: spies.pipeRestore,
+        discardDrag: spies.pipeDiscard,
+        getHandles: vi.fn(() => [
+          {
+            visible: (next?: boolean) => {
+              if (typeof next === "boolean") pipeHandleVisible = next;
+              return pipeHandleVisible;
+            },
+          },
+        ]),
       };
     },
   }));
@@ -224,15 +293,18 @@ async function setupCreateStageModule(): Promise<{
   }));
   vi.doMock("../stage/createStage/viewTransform", () => ({
     createViewTransform: () => ({
-      setStageSize: vi.fn((size: { width: number; height: number }) => size),
+      setStageSize: vi.fn((size: { width: number; height: number }) => {
+        spies.viewCalls.push("set-size");
+        return size;
+      }),
       setWorldSize: vi.fn((size: { width: number; height: number }) => size),
-      clampWorldGroupPosition: vi.fn(),
+      clampWorldGroupPosition: vi.fn(() => spies.viewCalls.push("clamp")),
       worldToViewportX: vi.fn((x: number) => x),
       worldToViewportY: vi.fn((y: number) => y),
       clientToWorldPoint: vi.fn(() => ({ x: 0, y: 0 })),
-      zoomBy: vi.fn(),
-      resetView: vi.fn(),
-      fitToWorld: vi.fn(),
+      zoomBy: vi.fn(() => spies.viewCalls.push("zoom")),
+      resetView: vi.fn(() => spies.viewCalls.push("reset")),
+      fitToWorld: vi.fn(() => spies.viewCalls.push("fit")),
     }),
   }));
 
@@ -248,6 +320,12 @@ async function setupCreateStageModule(): Promise<{
       setUiTheme: (theme: Record<string, string>) => void;
       setUiMessages: (messages: Record<string, unknown>) => void;
       refreshMaterialDependentNodes: () => void;
+      cancelActivePreview: () => void;
+      setSize: (size: { width: number; height: number }) => void;
+      setCanvasConfig: (canvas: Record<string, unknown>) => void;
+      zoomBy: (multiplier: number) => void;
+      resetView: () => void;
+      fitToWorld: () => void;
       exportPng: (options: { pixelRatio: number }) => Promise<Blob>;
       destroy: () => void;
     },
@@ -315,7 +393,7 @@ describe("createStage contract", () => {
     expect(spies.exportPng).toHaveBeenCalledWith({ pixelRatio: 2 });
     expect(spies.runtimeDestroy).toHaveBeenCalledTimes(1);
     expect(spies.inputDestroy).toHaveBeenCalledTimes(1);
-    expect(spies.hideGuides).toHaveBeenCalledTimes(1);
+    expect(spies.hideGuides).toHaveBeenCalled();
     expect(spies.stageDestroy).toHaveBeenCalledTimes(1);
 
     expect(spies.modeToolOptions?.onToolRequest).toBe(onToolRequest);
@@ -323,5 +401,95 @@ describe("createStage contract", () => {
     expect(spies.selectionOptions?.onSelectionChange).toBe(onSelectionChange);
     expect(spies.textEditOptions?.onNodeTextPatch).toBe(onNodeTextPatch);
     expect(spies.pipeEditOptions?.onCommit).toBe(onPipeEditCommit);
+  });
+
+  it("组合 public restore、canonical discard 与 destroy owner lifecycle", async () => {
+    const { createStage, spies } = await setupCreateStageModule();
+    const stage = createStage(document.createElement("div"));
+
+    stage.cancelActivePreview();
+    expect(spies.inputRestoreSpatial).toHaveBeenCalledTimes(1);
+    expect(spies.transformerRestore).toHaveBeenCalledTimes(1);
+    expect(spies.pipeRestore).toHaveBeenCalledTimes(1);
+    expect(spies.pipeDraftClear).toHaveBeenCalledTimes(1);
+    expect(spies.textFinish).toHaveBeenCalledWith({ commit: false });
+
+    stage.setNodes([]);
+    expect(spies.inputDiscardSpatial).toHaveBeenCalledTimes(1);
+    expect(spies.transformerDiscard).toHaveBeenCalledTimes(1);
+    expect(spies.pipeDiscard).toHaveBeenCalledTimes(1);
+    expect(spies.textDiscard).not.toHaveBeenCalled();
+
+    stage.refreshMaterialDependentNodes();
+    expect(spies.inputDiscardSpatial).toHaveBeenCalledTimes(2);
+    expect(spies.transformerDiscard).toHaveBeenCalledTimes(2);
+    expect(spies.pipeDiscard).toHaveBeenCalledTimes(2);
+    expect(spies.textDiscard).toHaveBeenCalledTimes(1);
+
+    stage.destroy();
+    expect(spies.transformerDestroy).toHaveBeenCalledTimes(1);
+    expect(spies.inputDestroy).toHaveBeenCalledTimes(1);
+    expect(spies.runtimeDestroy).toHaveBeenCalledTimes(1);
+    expect(spies.stageDestroy).toHaveBeenCalledTimes(1);
+
+    stage.destroy();
+    expect(spies.transformerDestroy).toHaveBeenCalledTimes(1);
+    expect(spies.stageDestroy).toHaveBeenCalledTimes(1);
+  });
+
+  it("所有 public view changes 都在 mapping 前 restore、之后 refresh text", async () => {
+    const { createStage, spies } = await setupCreateStageModule();
+    const stage = createStage(document.createElement("div"));
+    spies.inputRestoreSpatial.mockImplementation(() => spies.viewCalls.push("restore"));
+    spies.textRefreshPosition.mockImplementation(() => spies.viewCalls.push("refresh-text"));
+    spies.viewCalls.length = 0;
+
+    stage.setSize({ width: 900, height: 700 });
+    expect(spies.viewCalls[0]).toBe("restore");
+    expect(spies.viewCalls.at(-1)).toBe("refresh-text");
+
+    spies.viewCalls.length = 0;
+    stage.setCanvasConfig({
+      sizeMode: "fit",
+      fixedSize: { width: 900, height: 700 },
+      backgroundColor: "#ffffff",
+      grid: { enabled: false, size: 20, color: "#dddddd", opacity: 1, strokeWidth: 1 },
+    });
+    expect(spies.viewCalls[0]).toBe("restore");
+    expect(spies.viewCalls.at(-1)).toBe("refresh-text");
+
+    for (const invoke of [
+      () => stage.zoomBy(1.1),
+      () => stage.resetView(),
+      () => stage.fitToWorld(),
+    ]) {
+      spies.viewCalls.length = 0;
+      invoke();
+      expect(spies.viewCalls[0]).toBe("restore");
+      expect(spies.viewCalls.at(-1)).toBe("refresh-text");
+    }
+  });
+
+  it("在 detached canvas Promise settle 前恢复 pipe handles 与 Stage draw", async () => {
+    const { createStage, spies } = await setupCreateStageModule();
+    const stage = createStage(document.createElement("div"));
+    let resolveBlob: (blob: Blob) => void = () => {
+      throw new Error("export resolver was not captured");
+    };
+    spies.exportPng.mockImplementationOnce(
+      () =>
+        new Promise<Blob>((resolve) => {
+          resolveBlob = resolve;
+        }),
+    );
+    const initialDrawCount = spies.stageBatchDraw.mock.calls.length;
+
+    const pending = stage.exportPng({ pixelRatio: 2 });
+
+    expect(spies.pipeHandleVisible()).toBe(true);
+    expect(spies.stageBatchDraw.mock.calls.length).toBeGreaterThan(initialDrawCount);
+
+    resolveBlob(new Blob(["png"]));
+    await expect(pending).resolves.toBeInstanceOf(Blob);
   });
 });

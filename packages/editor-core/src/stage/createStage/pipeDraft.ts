@@ -17,6 +17,7 @@ type PipeDraftConstraint = "orthogonal" | "free";
 const EMPTY_SNAP: SnapResult = { dx: 0, dy: 0, matchX: null, matchY: null };
 
 export interface PipeDraftHandle {
+  hasPoints: () => boolean;
   getPointsWorld: () => PipePoint[];
   markReferenceDirty: () => void;
   clear: () => void;
@@ -116,6 +117,10 @@ export function createPipeDraft(params: {
 
   function getPointsWorld(): PipePoint[] {
     return pointsWorld.map((point) => ({ ...point }));
+  }
+
+  function hasPoints(): boolean {
+    return pointsWorld.length > 0;
   }
 
   function markReferenceDirty(): void {
@@ -218,7 +223,7 @@ export function createPipeDraft(params: {
     if (params.getMode() !== EditorMode.EDIT) return;
     if (params.getTool() !== EditorTool.DRAW_PIPE) return;
 
-    const committed = pointsWorld.map((point) => ({ ...point }));
+    const committed = getPointsWorld();
     const valid =
       committed.length >= 2 &&
       committed.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
@@ -239,6 +244,7 @@ export function createPipeDraft(params: {
   }
 
   return {
+    hasPoints,
     getPointsWorld,
     markReferenceDirty,
     clear,

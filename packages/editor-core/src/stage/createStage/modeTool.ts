@@ -6,8 +6,6 @@ import {
   type EditorTool as EditorToolValue,
 } from "../../types/interaction";
 
-import type { TextEditOverlayHandle } from "../textEditOverlay";
-
 import type { InputHandle } from "./input";
 import type { PipeDraftHandle } from "./pipeDraft";
 import type { PipeEditHandle } from "./pipeEdit";
@@ -28,8 +26,8 @@ export interface ModeToolHandle {
     runtimeDisplay: RuntimeDisplayHandle;
     worldLayerBatchDraw: () => void;
     uiLayerBatchDraw: () => void;
-    textEditOverlay: TextEditOverlayHandle;
     getInput: () => InputHandle | null;
+    restorePreviewsForContextChange: () => void;
   }) => void;
 }
 
@@ -49,8 +47,8 @@ export function createModeTool(params: {
     runtimeDisplay: RuntimeDisplayHandle;
     worldLayerBatchDraw: () => void;
     uiLayerBatchDraw: () => void;
-    textEditOverlay: TextEditOverlayHandle;
     getInput: () => InputHandle | null;
+    restorePreviewsForContextChange: () => void;
   } | null = null;
 
   function getMode(): EditorModeValue {
@@ -72,15 +70,10 @@ export function createModeTool(params: {
       return;
     }
 
-    const prevMode = mode;
+    deps.restorePreviewsForContextChange();
     mode = nextMode;
 
-    deps.textEditOverlay.finish({ commit: false });
-    deps.getInput()?.resetNodeDragGesture();
-    deps.getInput()?.resetSelectionGesture();
     deps.selection.detachTransformer();
-    if (prevMode === EditorMode.EDIT && nextMode !== EditorMode.EDIT) deps.pipeDraft.clear();
-    deps.getPipeEdit()?.cancelDrag({ revert: true });
 
     deps.selection.applySelection(
       mode === EditorMode.DISPLAY ? [] : deps.selection.getSelectedNodeIds(),
@@ -104,23 +97,17 @@ export function createModeTool(params: {
 
     const prevTool = tool;
     const leavingDrawPipe = prevTool === EditorTool.DRAW_PIPE && nextTool !== EditorTool.DRAW_PIPE;
-    const enteringDrawPipe = prevTool !== EditorTool.DRAW_PIPE && nextTool === EditorTool.DRAW_PIPE;
 
-    const draftPointsWorld = deps.pipeDraft
-      .getPointsWorld()
-      .map((point) => ({ x: point.x, y: point.y }));
+    const draftPointsWorld =
+      isEditMode() && leavingDrawPipe ? deps.pipeDraft.getPointsWorld() : null;
     const canCommitDraft =
-      isEditMode() &&
-      leavingDrawPipe &&
+      draftPointsWorld !== null &&
       draftPointsWorld.length >= 2 &&
       draftPointsWorld.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
 
-    if (leavingDrawPipe || enteringDrawPipe) deps.pipeDraft.clear();
-    deps.getPipeEdit()?.restoreDrag();
+    deps.restorePreviewsForContextChange();
 
     tool = nextTool;
-    deps.getInput()?.resetNodeDragGesture();
-    deps.getInput()?.resetSelectionGesture();
 
     if (tool === EditorTool.DRAW_PIPE) deps.selection.detachTransformer();
     else deps.selection.applyTransformerForSelection();
@@ -129,9 +116,7 @@ export function createModeTool(params: {
     deps.getInput()?.updateCursor();
 
     if (canCommitDraft) {
-      params.onPipeDrawCommit?.({
-        pointsWorld: draftPointsWorld.map((point) => ({ ...point })),
-      });
+      params.onPipeDrawCommit?.({ pointsWorld: draftPointsWorld });
     }
   }
 
@@ -148,8 +133,8 @@ export function createModeTool(params: {
     runtimeDisplay: RuntimeDisplayHandle;
     worldLayerBatchDraw: () => void;
     uiLayerBatchDraw: () => void;
-    textEditOverlay: TextEditOverlayHandle;
     getInput: () => InputHandle | null;
+    restorePreviewsForContextChange: () => void;
   }): void {
     deps = nextDeps;
   }

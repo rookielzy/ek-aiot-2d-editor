@@ -99,8 +99,9 @@ function createExporterHarness(params: {
       params.textEditOverlay ??
       ({
         isActive: () => false,
-        finish: () => ({ pendingPatch: null }),
+        finish: () => undefined,
       } as unknown as import("../stage/textEditOverlay").TextEditOverlayHandle),
+    isStageDestroyed: () => false,
   });
 }
 
@@ -113,7 +114,7 @@ describe("createPngExporter error messages", () => {
   });
 
   it("画布尺寸非法时也先同步终结 active text", async () => {
-    const finish = vi.fn(() => ({ pendingPatch: { id: "text-1", text: "Committed" } }));
+    const finish = vi.fn();
     const exporter = createExporterHarness({
       worldSize: { width: 0, height: 1080 },
       textEditOverlay: {

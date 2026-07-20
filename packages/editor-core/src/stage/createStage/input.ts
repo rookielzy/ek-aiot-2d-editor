@@ -27,6 +27,8 @@ export interface InputHandle {
   resetNodeDragGesture: () => void;
   restoreNodeDragGesture: () => void;
   discardNodeDragGesture: () => void;
+  restoreSpatialGesture: () => void;
+  discardSpatialGesture: () => void;
   destroy: () => void;
 }
 
@@ -71,6 +73,9 @@ export function createInput(params: {
   onNodesVisualPatch?: (
     patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,
   ) => void;
+  hasExternalSpatialPreview?: () => boolean;
+  restoreExternalSpatialPreviews?: () => void;
+  refreshActiveTextPosition?: () => void;
 
   dragThreshold: number;
   zoomScaleBy: number;
@@ -92,7 +97,6 @@ export function createInput(params: {
     nodeDragPointerLatest: null,
     nodeDragActive: false,
     nodeDragHitNodeId: null,
-    nodeDragTargetIds: [],
     nodeDragSession: null,
     nodeDragGeneration: 0,
   };
@@ -158,7 +162,6 @@ export function createInput(params: {
     state.nodeDragPointerLatest = null;
     state.nodeDragActive = false;
     state.nodeDragHitNodeId = null;
-    state.nodeDragTargetIds = [];
     state.nodeDragSession = null;
     params.snapGuides.hide();
   }
@@ -208,10 +211,25 @@ export function createInput(params: {
     return hasNodeDragGesture() || state.selectionPointerStart !== null || state.panning;
   }
 
-  function cancelSpatialInputGesture(): void {
+  function hasSpatialPreview(): boolean {
+    return hasSpatialInputGesture() || params.hasExternalSpatialPreview?.() === true;
+  }
+
+  function restoreSpatialGesture(): void {
     restoreNodeDragGesture();
     resetSelectionGesture();
     stopPanning();
+  }
+
+  function discardSpatialGesture(): void {
+    discardNodeDragGesture();
+    resetSelectionGesture();
+    stopPanning();
+  }
+
+  function cancelSpatialInputGesture(): void {
+    restoreSpatialGesture();
+    params.restoreExternalSpatialPreviews?.();
   }
 
   function isTransformerHit(hit: Konva.Node | null): boolean {
@@ -234,7 +252,7 @@ export function createInput(params: {
   }
 
   function onKeyDown(event: KeyboardEvent): void {
-    if (event.key === "Escape" && params.isActiveStage() && hasSpatialInputGesture()) {
+    if (event.key === "Escape" && params.isActiveStage() && hasSpatialPreview()) {
       preventDefault(event);
       cancelSpatialInputGesture();
       return;
@@ -276,7 +294,7 @@ export function createInput(params: {
     if (tool === EditorTool.EDIT_PIPE) {
       if (event.key === "Escape") {
         preventDefault(event);
-        params.pipeEdit?.cancelDrag({ revert: true });
+        params.pipeEdit?.restoreDrag();
         params.requestToolChange(EditorTool.SELECT);
         return;
       }
@@ -316,7 +334,7 @@ export function createInput(params: {
   }
 
   function onPointerCancel(event: Event): void {
-    if (!hasSpatialInputGesture()) return;
+    if (!hasSpatialPreview()) return;
     preventDefault(event);
     cancelSpatialInputGesture();
   }
@@ -534,7 +552,6 @@ export function createInput(params: {
   }
 
   function onWheel(event: WheelEvent): void {
-    if (params.textEditOverlay.isActive()) return;
     if (event.ctrlKey) return;
     preventDefault(event);
     cancelSpatialInputGesture();
@@ -545,6 +562,7 @@ export function createInput(params: {
       anchor: pointer,
       multiplier: event.deltaY < 0 ? params.zoomScaleBy : 1 / params.zoomScaleBy,
     });
+    params.refreshActiveTextPosition?.();
   }
 
   params.content.addEventListener("mouseenter", onMouseEnter);
@@ -587,6 +605,8 @@ export function createInput(params: {
     resetNodeDragGesture,
     restoreNodeDragGesture,
     discardNodeDragGesture,
+    restoreSpatialGesture,
+    discardSpatialGesture,
     destroy,
   };
 }

@@ -31,15 +31,27 @@ export function createSelection(params: {
   resolveRenderTypeForNodeType: (nodeType: string) => MaterialRenderType | null;
   onSelectionChange?: (selectedNodeIds: string[]) => void;
   syncPipeEditHandles: () => void;
+  onBeforeSelectionChange: () => void;
 }): SelectionHandle {
   let selectedNodeIds: string[] = [];
+  let selectionGeneration = 0;
+
+  function normalizeSelection(ids: readonly string[]): string[] {
+    return [...new Set(ids)];
+  }
+
+  function hasSameSelectionSet(ids: readonly string[]): boolean {
+    if (ids.length !== selectedNodeIds.length) return false;
+    const currentIds = new Set(selectedNodeIds);
+    return ids.every((id) => currentIds.has(id));
+  }
 
   function isEditMode(): boolean {
     return params.getMode() === EditorMode.EDIT;
   }
 
   function getSelectedNodeIds(): string[] {
-    return selectedNodeIds;
+    return [...selectedNodeIds];
   }
 
   function applySelection(nextSelectedNodeIds: string[]): void {
@@ -101,7 +113,15 @@ export function createSelection(params: {
   }
 
   function setSelection(nextSelectedNodeIds: string[]): void {
-    selectedNodeIds = [...nextSelectedNodeIds];
+    const normalizedIds = normalizeSelection(nextSelectedNodeIds);
+    if (hasSameSelectionSet(normalizedIds)) return;
+
+    const generationBeforeCancel = selectionGeneration;
+    params.onBeforeSelectionChange();
+    if (selectionGeneration !== generationBeforeCancel) return;
+
+    selectionGeneration += 1;
+    selectedNodeIds = normalizedIds;
     applySelection(selectedNodeIds);
     applyTransformerForSelection();
     params.syncPipeEditHandles();
@@ -110,8 +130,13 @@ export function createSelection(params: {
   function requestSelectionChange(nextSelectedNodeIds: string[]): void {
     if (!isEditMode()) return;
     if (params.getTool() === EditorTool.DRAW_PIPE) return;
-    params.onSelectionChange?.(nextSelectedNodeIds);
-    setSelection(nextSelectedNodeIds);
+    const normalizedIds = normalizeSelection(nextSelectedNodeIds);
+    if (hasSameSelectionSet(normalizedIds)) return;
+
+    const generationBeforeRequest = selectionGeneration;
+    params.onSelectionChange?.([...normalizedIds]);
+    if (selectionGeneration !== generationBeforeRequest) return;
+    setSelection(normalizedIds);
   }
 
   return {

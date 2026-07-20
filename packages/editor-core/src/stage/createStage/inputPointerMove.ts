@@ -32,7 +32,6 @@ export interface InputPointerState {
   nodeDragPointerLatest: { x: number; y: number } | null;
   nodeDragActive: boolean;
   nodeDragHitNodeId: string | null;
-  nodeDragTargetIds: string[];
   nodeDragSession: DragSession | null;
   nodeDragGeneration: number;
 }
@@ -231,7 +230,7 @@ export function createPointerMoveHandlers(params: {
 
     const tool = params.getTool();
     if (tool === EditorTool.DRAW_PIPE) {
-      if (params.pipeDraft.getPointsWorld().length === 0) return;
+      if (!params.pipeDraft.hasPoints()) return;
       params.preventDefault(event);
 
       const pointer = params.setPointerPositions(event);
@@ -294,7 +293,6 @@ export function createPointerMoveHandlers(params: {
 
       state.nodeDragGeneration = generation;
       state.nodeDragActive = true;
-      state.nodeDragTargetIds = targetIds;
       state.nodeDragSession = session;
 
       if (!params.getSelectedNodeIds().includes(state.nodeDragHitNodeId)) {

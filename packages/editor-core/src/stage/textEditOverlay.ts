@@ -13,9 +13,7 @@ export interface TextEditOverlayHandle {
   refreshTheme: () => void;
   start: (nodeId: string) => void;
   discard: () => void;
-  finish: (params: { commit: boolean; emitPatch?: boolean }) => {
-    pendingPatch: { id: string; text: string } | null;
-  };
+  finish: (params: { commit: boolean }) => void;
 }
 
 export function createTextEditOverlay(params: {
@@ -82,10 +80,8 @@ export function createTextEditOverlay(params: {
     edit.textarea.style.fontSize = `${fontSize}px`;
   }
 
-  function finish(options: { commit: boolean; emitPatch?: boolean }): {
-    pendingPatch: { id: string; text: string } | null;
-  } {
-    if (!activeTextEdit) return { pendingPatch: null };
+  function finish(options: { commit: boolean }): void {
+    if (!activeTextEdit) return;
     const edit = activeTextEdit;
     activeTextEdit = null;
 
@@ -106,9 +102,7 @@ export function createTextEditOverlay(params: {
     params.requestUiDraw();
     params.updateCursor();
 
-    if (pendingPatch && options.emitPatch !== false) params.onNodeTextPatch?.(pendingPatch);
-
-    return { pendingPatch };
+    if (pendingPatch) params.onNodeTextPatch?.(pendingPatch);
   }
 
   function discard(): void {

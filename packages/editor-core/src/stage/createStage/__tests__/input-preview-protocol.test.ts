@@ -194,6 +194,7 @@ function createHarness(
     sync: vi.fn(),
   } satisfies SnapGuidesHandle;
   const pipeDraft = {
+    hasPoints: vi.fn(() => false),
     getPointsWorld: vi.fn(() => []),
     onPointerDownWorld: vi.fn(),
     onPointerMoveWorld: vi.fn(),

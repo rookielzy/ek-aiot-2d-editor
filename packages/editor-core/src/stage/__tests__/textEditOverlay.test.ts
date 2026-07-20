@@ -313,7 +313,7 @@ describe("createTextEditOverlay", () => {
       uiDraws: 1,
       cursorUpdates: 2,
     });
-    expect(harness.overlay.finish({ commit: true }).pendingPatch).toBeNull();
+    harness.overlay.finish({ commit: true });
     expect(harness.onNodeTextPatch).toHaveBeenCalledTimes(1);
   });
 

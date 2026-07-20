@@ -14,7 +14,6 @@ import { getSegmentKind, isOrthogonalCorner, isOrthogonalPolyline } from "../pip
 
 import type { SnapGuidesHandle } from "./snapGuides";
 import type { PipeSnapHandle } from "./pipeSnap";
-import type { NodeRenderUpdateHandle } from "./nodeRenderUpdate";
 import type { PipeVertexDragState } from "./helpers";
 import { computePipeEditDragPreview } from "./pipeEditDrag";
 import { handlePipeEditDoubleClickWorld } from "./pipeEditDoubleClick";
@@ -29,8 +28,6 @@ export interface PipeEditHandle {
   hasDrag: () => boolean;
   restoreDrag: () => void;
   discardDrag: () => void;
-  abortDrag: () => void;
-  cancelDrag: (params: { revert: boolean }) => void;
   refreshDragPreviewFromLatestPointer: (params: { shiftKey: boolean }) => void;
 
   startDragFromHit: (params: { hit: Konva.Node | null; pointerWorld: PipePoint }) => boolean;
@@ -47,7 +44,6 @@ export function createPipeEdit(params: {
   nodeIdToNode: Map<string, NodeInstance>;
   snapGuides: SnapGuidesHandle;
   pipeSnap: PipeSnapHandle;
-  renderUpdate: NodeRenderUpdateHandle;
   buildPipeAnchorReferenceRects: (params?: { excludeNodeIds?: Set<string> }) => SnapReferenceRect[];
   getMode: () => EditorModeValue;
   getTool: () => EditorToolValue;
@@ -253,17 +249,8 @@ export function createPipeEdit(params: {
     params.snapGuides.hide();
     applyPreviewFromWorldPoints({
       nodeId: active.nodeId,
-      pointsWorld: active.startPointsWorld.map((point) => ({ ...point })),
+      pointsWorld: active.startPointsWorld,
     });
-  }
-
-  function abortDrag(): void {
-    discardDrag();
-  }
-
-  function cancelDrag(input: { revert: boolean }): void {
-    if (input.revert) restoreDrag();
-    else discardDrag();
   }
 
   function refreshDragPreviewFromLatestPointer(input: { shiftKey: boolean }): void {
@@ -317,7 +304,7 @@ export function createPipeEdit(params: {
         pointIndex,
         startPointerWorld: { x: input.pointerWorld.x, y: input.pointerWorld.y },
         pointerWorldLatest: { x: input.pointerWorld.x, y: input.pointerWorld.y },
-        startPointsWorld: pointsWorld.map((point) => ({ ...point })),
+        startPointsWorld: pointsWorld,
         prevSeg,
         nextSeg,
         referenceRects,
@@ -331,7 +318,7 @@ export function createPipeEdit(params: {
       pointIndex,
       startPointerWorld: { x: input.pointerWorld.x, y: input.pointerWorld.y },
       pointerWorldLatest: { x: input.pointerWorld.x, y: input.pointerWorld.y },
-      startPointsWorld: pointsWorld.map((point) => ({ ...point })),
+      startPointsWorld: pointsWorld,
       referenceRects,
     };
     return true;
@@ -372,7 +359,7 @@ export function createPipeEdit(params: {
       dy,
       shiftKey: input.shiftKey,
       pipeSnap: params.pipeSnap,
-    }).pointsWorld.map((point) => ({ ...point }));
+    }).pointsWorld;
 
     const valid =
       nextPointsWorld.length >= 2 &&
@@ -400,14 +387,14 @@ export function createPipeEdit(params: {
     if (!applied) {
       applyPreviewFromWorldPoints({
         nodeId: active.nodeId,
-        pointsWorld: active.startPointsWorld.map((point) => ({ ...point })),
+        pointsWorld: active.startPointsWorld,
       });
       return;
     }
 
     params.onCommit({
       id: active.nodeId,
-      pointsWorld: nextPointsWorld.map((point) => ({ ...point })),
+      pointsWorld: nextPointsWorld,
     });
   }
 
@@ -437,8 +424,6 @@ export function createPipeEdit(params: {
     hasDrag,
     restoreDrag,
     discardDrag,
-    abortDrag,
-    cancelDrag,
     refreshDragPreviewFromLatestPointer,
     startDragFromHit,
     updateDrag,

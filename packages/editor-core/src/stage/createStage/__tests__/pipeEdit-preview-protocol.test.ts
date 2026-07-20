@@ -133,13 +133,6 @@ function createFixture(onCommit?: (payload: { id: string; pointsWorld: PipePoint
     nodeIdToNode,
     snapGuides,
     pipeSnap,
-    renderUpdate: {
-      updateGroupVisual: vi.fn(),
-      updateSelectionOutline: vi.fn(),
-      updatePrimaryShape: vi.fn(),
-      updateBindingTextRefs: vi.fn(),
-      shouldRecreateNodeRender: vi.fn(() => false),
-    },
     buildPipeAnchorReferenceRects: () => [],
     getMode: () => EditorMode.EDIT,
     getTool: () => EditorTool.EDIT_PIPE,
@@ -212,14 +205,17 @@ describe("pipe edit preview protocol", () => {
   });
 
   it("closes local state before the changed callback and stays closed when it throws", () => {
-    let fixture: ReturnType<typeof createFixture>;
+    const fixtureRef: { current: ReturnType<typeof createFixture> | null } = { current: null };
     const onCommit = vi.fn((payload: { id: string; pointsWorld: PipePoint[] }) => {
+      const fixture = fixtureRef.current;
+      if (!fixture) throw new Error("Pipe fixture was not initialized");
       expect(fixture.handle.hasDrag()).toBe(false);
       expect(fixture.isGuidesVisible()).toBe(false);
       payload.pointsWorld[1] = { x: 999, y: 999 };
       throw new Error("consumer failed");
     });
-    fixture = createFixture(onCommit);
+    const fixture = createFixture(onCommit);
+    fixtureRef.current = fixture;
     fixture.startMiddlePointDrag();
     fixture.handle.updateDrag({ pointerWorld: { x: 80, y: 60 }, shiftKey: false });
 

@@ -8,7 +8,10 @@ import { createPngExporter } from "./stage/exportPng";
 import { createImageCache } from "./stage/imageCache";
 import { createNodeRenderer } from "./stage/nodeRenderer";
 import { createTextEditOverlay } from "./stage/textEditOverlay";
-import { attachTransformerHandlers } from "./stage/transformerController";
+import {
+  attachTransformerHandlers,
+  type TransformerControllerHandle,
+} from "./stage/transformerController";
 
 import { normalizeSnappingConfig } from "./stage/createStage/helpers";
 import {
@@ -51,7 +54,11 @@ import type {
 } from "./stage/createStage/publicTypes";
 
 export type { StageSize } from "./stage/types";
-export type { CreateStageOptions, ExportPngOptions, StageHandle } from "./stage/createStage/publicTypes";
+export type {
+  CreateStageOptions,
+  ExportPngOptions,
+  StageHandle,
+} from "./stage/createStage/publicTypes";
 
 let stageSeq = 0;
 let activeStageId = 0;
@@ -133,6 +140,7 @@ export function createStage(
 
   let input: ReturnType<typeof createInput> | null = null;
   let pipeEdit: PipeEditHandle | null = null;
+  let transformerController: TransformerControllerHandle | null = null;
 
   const nodeIdToRender = new Map<string, NodeRenderRef>();
   const nodeIdToNode = new Map<string, NodeInstance>();
@@ -198,6 +206,7 @@ export function createStage(
     resolveRenderTypeForNodeType: material.resolveRenderTypeForNodeType,
     onSelectionChange: options.onSelectionChange,
     syncPipeEditHandles: () => pipeEdit?.syncHandles(),
+    onBeforeSelectionChange: () => cancelActivePreview(),
   });
 
   const nodeRenderer = createNodeRenderer({
@@ -303,7 +312,6 @@ export function createStage(
     nodeIdToNode,
     snapGuides,
     pipeSnap,
-    renderUpdate: nodeRenderUpdate,
     buildPipeAnchorReferenceRects: pipeAnchors.buildPipeAnchorReferenceRects,
     getMode: modeTool.getMode,
     getTool: modeTool.getTool,
@@ -314,6 +322,57 @@ export function createStage(
     pipeVertexHandleRadius: PIPE_VERTEX_HANDLE_RADIUS,
     onCommit: options.onPipeEditCommit,
   });
+
+  transformerController = attachTransformerHandlers({
+    transformer,
+    nodeIdToRender,
+    nodeIdToNode,
+    resolveRenderTypeForNodeType: material.resolveRenderTypeForNodeType,
+    minNodeSize: MIN_NODE_SIZE,
+    defaultPolygonSides: DEFAULT_POLYGON_SIDES,
+    onNodesVisualPatch: options.onNodesVisualPatch,
+    requestWorldDraw: () => worldLayer.batchDraw(),
+    requestUiDraw: () => uiLayer.batchDraw(),
+  });
+
+  function hasExternalSpatialPreview(): boolean {
+    return (
+      (transformerController?.getActiveTargetIds().length ?? 0) > 0 ||
+      pipeEdit?.hasDrag() === true ||
+      pipeDraft.hasPoints()
+    );
+  }
+
+  function restoreExternalSpatialPreviews(): void {
+    transformerController?.restore();
+    pipeEdit?.restoreDrag();
+    if (pipeDraft.hasPoints()) pipeDraft.clear();
+    snapGuides.hide();
+  }
+
+  function restoreSpatialPreviews(): void {
+    input?.restoreSpatialGesture();
+    restoreExternalSpatialPreviews();
+  }
+
+  function discardSpatialPreviews(): void {
+    input?.discardSpatialGesture();
+    transformerController?.discard();
+    pipeEdit?.discardDrag();
+    if (pipeDraft.hasPoints()) pipeDraft.clear();
+    snapGuides.hide();
+  }
+
+  function discardRenderBoundPreviews(): void {
+    discardSpatialPreviews();
+    textEditOverlay.discard();
+  }
+
+  function cancelActivePreview(): void {
+    if (stageDestroyed) return;
+    restoreSpatialPreviews();
+    textEditOverlay.finish({ commit: false });
+  }
 
   input = createInput({
     stageId,
@@ -346,6 +405,9 @@ export function createStage(
     requestSelectionChange: selection.requestSelectionChange,
     requestToolChange: modeTool.requestToolChange,
     onNodesVisualPatch: options.onNodesVisualPatch,
+    hasExternalSpatialPreview,
+    restoreExternalSpatialPreviews,
+    refreshActiveTextPosition: textEditOverlay.refreshPosition,
     dragThreshold: DRAG_THRESHOLD,
     zoomScaleBy: ZOOM_SCALE_BY,
   });
@@ -356,10 +418,11 @@ export function createStage(
     nodeTree,
     pipeDraft,
     getPipeEdit: () => pipeEdit,
-    snapGuides,
     selection,
     runtimeDisplay,
     requestWorldDraw: () => worldLayer.batchDraw(),
+    discardSpatialPreviews,
+    discardRenderBoundPreviews,
   });
 
   modeTool.attach({
@@ -369,8 +432,8 @@ export function createStage(
     runtimeDisplay,
     worldLayerBatchDraw: () => worldLayer.batchDraw(),
     uiLayerBatchDraw: () => uiLayer.batchDraw(),
-    textEditOverlay,
     getInput: () => input,
+    restorePreviewsForContextChange: cancelActivePreview,
   });
 
   ui.attach({
@@ -385,19 +448,8 @@ export function createStage(
     runtimeDisplay.setBindingValues(nextBindingValues);
   }
 
-  attachTransformerHandlers({
-    transformer,
-    nodeIdToRender,
-    nodeIdToNode,
-    resolveRenderTypeForNodeType: material.resolveRenderTypeForNodeType,
-    minNodeSize: MIN_NODE_SIZE,
-    defaultPolygonSides: DEFAULT_POLYGON_SIDES,
-    onNodesVisualPatch: options.onNodesVisualPatch,
-    requestWorldDraw: () => worldLayer.batchDraw(),
-    requestUiDraw: () => uiLayer.batchDraw(),
-  });
-
   function setSize(size: StageSize): void {
+    restoreSpatialPreviews();
     stageSize = viewTransform.setStageSize(size);
 
     if (canvasConfig.sizeMode === CanvasSizeMode.FIT) {
@@ -407,9 +459,11 @@ export function createStage(
     viewTransform.clampWorldGroupPosition();
     gridLayer.batchDraw();
     stage.batchDraw();
+    textEditOverlay.refreshPosition();
   }
 
   function setCanvasConfig(canvas: CanvasConfig): void {
+    restoreSpatialPreviews();
     canvasConfig = canvas;
     background.fill(canvas.backgroundColor);
     grid.setGrid(canvas.grid);
@@ -418,6 +472,7 @@ export function createStage(
     viewTransform.clampWorldGroupPosition();
     gridLayer.batchDraw();
     worldLayer.batchDraw();
+    textEditOverlay.refreshPosition();
   }
 
   function setSnappingConfig(config: SnappingConfig): void {
@@ -445,10 +500,10 @@ export function createStage(
     applyTransformerForSelection: selection.applyTransformerForSelection,
     getUiMessages: ui.getUiMessages,
     textEditOverlay,
-    onNodeTextPatch: options.onNodeTextPatch,
+    isStageDestroyed: () => stageDestroyed,
   });
 
-  async function exportPng(options: ExportPngOptions): Promise<Blob> {
+  function exportPng(options: ExportPngOptions): Promise<Blob> {
     const handles = [...(pipeEdit?.getHandles() ?? [])];
     if (handles.length === 0) return pngExporter.exportPng(options);
 
@@ -456,7 +511,7 @@ export function createStage(
     for (const handle of handles) handle.visible(false);
 
     try {
-      return await pngExporter.exportPng(options);
+      return pngExporter.exportPng(options);
     } finally {
       for (const [index, handle] of handles.entries()) {
         const visible = prevVisibilities[index];
@@ -464,6 +519,36 @@ export function createStage(
       }
       stage.batchDraw();
     }
+  }
+
+  function zoomBy(multiplier: number): void {
+    restoreSpatialPreviews();
+    viewTransform.zoomBy(multiplier);
+    textEditOverlay.refreshPosition();
+  }
+
+  function resetView(): void {
+    restoreSpatialPreviews();
+    viewTransform.resetView();
+    textEditOverlay.refreshPosition();
+  }
+
+  function fitToWorld(): void {
+    restoreSpatialPreviews();
+    viewTransform.fitToWorld();
+    textEditOverlay.refreshPosition();
+  }
+
+  function destroy(): void {
+    if (stageDestroyed) return;
+    cancelActivePreview();
+    stageDestroyed = true;
+    if (activeStageId === stageId) activeStageId = 0;
+    transformerController?.destroy();
+    input?.destroy();
+    runtimeDisplay.destroy();
+    snapGuides.hide();
+    stage.destroy();
   }
 
   ui.applyUiTheme();
@@ -483,18 +568,11 @@ export function createStage(
     setUiMessages: ui.setUiMessages,
     refreshMaterialDependentNodes: nodeRefresh.refreshMaterialDependentNodes,
     clientToWorldPoint: viewTransform.clientToWorldPoint,
-    zoomBy: viewTransform.zoomBy,
-    resetView: viewTransform.resetView,
-    fitToWorld: viewTransform.fitToWorld,
+    zoomBy,
+    resetView,
+    fitToWorld,
+    cancelActivePreview,
     exportPng,
-    destroy: () => {
-      stageDestroyed = true;
-      runtimeDisplay.destroy();
-      if (activeStageId === stageId) activeStageId = 0;
-      input?.destroy();
-      snapGuides.hide();
-      textEditOverlay.finish({ commit: false });
-      stage.destroy();
-    },
+    destroy,
   };
 }

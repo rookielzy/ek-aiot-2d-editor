@@ -38,6 +38,50 @@ function createWorldGroup() {
 }
 
 describe("createPngExporter text terminal", () => {
+  it("does not access Stage after a text callback synchronously destroys it", async () => {
+    let destroyed = false;
+    const toCanvas = vi.fn();
+    const exporter = createPngExporter({
+      stage: { toCanvas } as unknown as Konva.Stage,
+      background: {} as Konva.Rect,
+      worldGroup: {} as Konva.Group,
+      worldBoundsRect: {} as Konva.Rect,
+      selectionRect: {} as Konva.Rect,
+      verticalGuideLine: {} as Konva.Line,
+      horizontalGuideLine: {} as Konva.Line,
+      transformer: {} as Konva.Transformer,
+      nodeIdToRender: new Map(),
+      getStageSize: vi.fn(),
+      setStageSize: vi.fn(),
+      getWorldSize: vi.fn(),
+      getSelectedNodeIds: vi.fn(),
+      applySelection: vi.fn(),
+      applyTransformerForSelection: vi.fn(),
+      getUiMessages: () => ({
+        textSingleFallback: "Single",
+        textMultiFallback: "Multi",
+        materialWarning: { title: "Missing", typePrefix: "type" },
+        exportPng: {
+          blobFailed: "blob failed",
+          invalidCanvasSize: "invalid size",
+          canvasTooLarge: "too large",
+          corsRequired: "cors required",
+          unknownDetail: "destroyed during export",
+        },
+      }),
+      textEditOverlay: {
+        isActive: () => true,
+        finish: () => {
+          destroyed = true;
+        },
+      } as unknown as TextEditOverlayHandle,
+      isStageDestroyed: () => destroyed,
+    });
+
+    await expect(exporter.exportPng({ pixelRatio: 1 })).rejects.toThrow("destroyed during export");
+    expect(toCanvas).not.toHaveBeenCalled();
+  });
+
   it("settles text and restores Stage before the detached canvas Promise resolves", async () => {
     let settleBlob: ((blob: Blob | null) => void) | undefined;
     const canvas = document.createElement("canvas");
@@ -51,11 +95,9 @@ describe("createPngExporter text terminal", () => {
     const transformerVisible = createVisibleFlag(true);
     let textActive = true;
     const onNodeTextPatch = vi.fn();
-    const finish = vi.fn((options: { commit: boolean; emitPatch?: boolean }) => {
+    const finish = vi.fn(() => {
       textActive = false;
-      const pendingPatch = { id: "text-1", text: "Committed before export" };
-      if (options.emitPatch !== false) onNodeTextPatch(pendingPatch);
-      return { pendingPatch };
+      onNodeTextPatch({ id: "text-1", text: "Committed before export" });
     });
     const applySelection = vi.fn();
     const applyTransformerForSelection = vi.fn(() => {
@@ -100,7 +142,7 @@ describe("createPngExporter text terminal", () => {
         isActive: () => textActive,
         finish,
       } as unknown as TextEditOverlayHandle,
-      onNodeTextPatch,
+      isStageDestroyed: () => false,
     });
 
     const exported = exporter.exportPng({ pixelRatio: 2 });
@@ -130,7 +172,7 @@ describe("createPngExporter text terminal", () => {
       settleBlob = callback;
     };
 
-    const finish = vi.fn(() => ({ pendingPatch: { id: "text-1", text: "Committed" } }));
+    const finish = vi.fn();
     const batchDraw = vi.fn();
     const worldGroup = createWorldGroup();
     let stageSize = { width: 800, height: 600 };
@@ -165,7 +207,7 @@ describe("createPngExporter text terminal", () => {
         },
       }),
       textEditOverlay: { isActive: () => true, finish } as unknown as TextEditOverlayHandle,
-      onNodeTextPatch: vi.fn(),
+      isStageDestroyed: () => false,
     });
 
     const exported = exporter.exportPng({ pixelRatio: 1 });

@@ -6,7 +6,6 @@ import type { PipeDraftHandle } from "./pipeDraft";
 import type { PipeEditHandle } from "./pipeEdit";
 import type { RuntimeDisplayHandle } from "./runtimeDisplay";
 import type { SelectionHandle } from "./selection";
-import type { SnapGuidesHandle } from "./snapGuides";
 
 export interface NodeRefreshHandle {
   setNodes: (nodes: NodeInstance[]) => void;
@@ -19,16 +18,17 @@ export function createNodeRefresh(params: {
   nodeTree: NodeTreeHandle;
   pipeDraft: PipeDraftHandle;
   getPipeEdit: () => PipeEditHandle | null;
-  snapGuides: SnapGuidesHandle;
   selection: SelectionHandle;
   runtimeDisplay: RuntimeDisplayHandle;
   requestWorldDraw: () => void;
+  discardSpatialPreviews: () => void;
+  discardRenderBoundPreviews: () => void;
 }): NodeRefreshHandle {
   let nodesState: NodeInstance[] = [];
 
-  function prepareNodeTreeRefresh(): void {
-    params.snapGuides.hide();
-    params.getPipeEdit()?.abortDrag();
+  function prepareNodeTreeRefresh(kind: "nodes" | "material"): void {
+    if (kind === "material") params.discardRenderBoundPreviews();
+    else params.discardSpatialPreviews();
     if (params.getTool() === EditorTool.DRAW_PIPE) params.pipeDraft.markReferenceDirty();
   }
 
@@ -45,7 +45,7 @@ export function createNodeRefresh(params: {
 
   function setNodes(nodes: NodeInstance[]): void {
     nodesState = [...nodes];
-    prepareNodeTreeRefresh();
+    prepareNodeTreeRefresh("nodes");
     params.nodeTree.setNodes(nodes);
     finishNodeTreeRefresh();
   }
@@ -53,11 +53,10 @@ export function createNodeRefresh(params: {
   function refreshMaterialDependentNodes(): void {
     if (params.isStageDestroyed()) return;
 
-    prepareNodeTreeRefresh();
+    prepareNodeTreeRefresh("material");
     params.nodeTree.rebuildAllNodes(nodesState);
     finishNodeTreeRefresh();
   }
 
   return { setNodes, refreshMaterialDependentNodes };
 }
-

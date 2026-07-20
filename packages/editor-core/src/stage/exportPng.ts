@@ -61,7 +61,7 @@ export function createPngExporter(params: {
   applyTransformerForSelection: () => void;
   getUiMessages: () => StageUiMessages;
   textEditOverlay: TextEditOverlayHandle;
-  onNodeTextPatch?: (payload: { id: string; text: string }) => void;
+  isStageDestroyed: () => boolean;
 }): PngExporterHandle {
   async function exportPng(options: { pixelRatio: number }): Promise<Blob> {
     const pixelRatio = clampExportPixelRatio(options.pixelRatio);
@@ -70,6 +70,7 @@ export function createPngExporter(params: {
     if (params.textEditOverlay.isActive()) {
       params.textEditOverlay.finish({ commit: true });
     }
+    if (params.isStageDestroyed()) throw new Error(messages.unknownDetail);
 
     const worldSize = params.getWorldSize();
     const exportWidth = Math.trunc(worldSize.width);

@@ -13,7 +13,6 @@ import { createPipeDraft, type PipeDraftHandle } from "../pipeDraft";
 import type { PipeEditHandle } from "../pipeEdit";
 import type { RuntimeDisplayHandle } from "../runtimeDisplay";
 import type { SelectionHandle } from "../selection";
-import type { TextEditOverlayHandle } from "../../textEditOverlay";
 
 describe("pipe draft terminal protocol", () => {
   it("switches tool and clears every local preview before the auto-commit callback", () => {
@@ -21,9 +20,9 @@ describe("pipe draft terminal protocol", () => {
       { x: 10, y: 20 },
       { x: 50, y: 60 },
     ];
-    let modeTool: ReturnType<typeof createModeTool>;
+    const modeToolRef: { current: ReturnType<typeof createModeTool> | null } = { current: null };
     const pipeDraft = {
-      getPointsWorld: vi.fn(() => points),
+      getPointsWorld: vi.fn(() => points.map((point) => ({ ...point }))),
       clear: vi.fn(() => {
         points.length = 0;
       }),
@@ -42,6 +41,8 @@ describe("pipe draft terminal protocol", () => {
       applyTransformerForSelection: vi.fn(),
     } as unknown as SelectionHandle;
     const callback = vi.fn((payload: { pointsWorld: PipePoint[] }) => {
+      const modeTool = modeToolRef.current;
+      if (!modeTool) throw new Error("Mode tool was not initialized");
       expect(modeTool.getTool()).toBe(EditorTool.SELECT);
       expect(pipeDraft.clear).toHaveBeenCalledTimes(1);
       expect(pipeEdit.restoreDrag).toHaveBeenCalledTimes(1);
@@ -56,11 +57,12 @@ describe("pipe draft terminal protocol", () => {
       modeTool.setTool(EditorTool.SELECT);
       payload.pointsWorld[0] = { x: 999, y: 999 };
     });
-    modeTool = createModeTool({
+    const modeTool = createModeTool({
       initialMode: EditorMode.EDIT,
       initialTool: EditorTool.DRAW_PIPE,
       onPipeDrawCommit: callback,
     });
+    modeToolRef.current = modeTool;
     modeTool.attach({
       selection,
       pipeDraft,
@@ -68,8 +70,13 @@ describe("pipe draft terminal protocol", () => {
       runtimeDisplay: {} as RuntimeDisplayHandle,
       worldLayerBatchDraw: vi.fn(),
       uiLayerBatchDraw: vi.fn(),
-      textEditOverlay: {} as TextEditOverlayHandle,
       getInput: () => input,
+      restorePreviewsForContextChange: () => {
+        pipeDraft.clear();
+        pipeEdit.restoreDrag();
+        input.resetNodeDragGesture();
+        input.resetSelectionGesture();
+      },
     });
 
     modeTool.setTool(EditorTool.SELECT);
@@ -113,8 +120,13 @@ describe("pipe draft terminal protocol", () => {
       runtimeDisplay: {} as RuntimeDisplayHandle,
       worldLayerBatchDraw: vi.fn(),
       uiLayerBatchDraw: vi.fn(),
-      textEditOverlay: {} as TextEditOverlayHandle,
       getInput: () => input,
+      restorePreviewsForContextChange: () => {
+        pipeDraft.clear();
+        pipeEdit.restoreDrag();
+        input.resetNodeDragGesture();
+        input.resetSelectionGesture();
+      },
     });
 
     expect(() => modeTool.setTool(EditorTool.SELECT)).toThrow("consumer failed");
@@ -166,6 +178,7 @@ describe("pipe draft terminal protocol", () => {
     });
     draft.onPointerDownWorld({ point: { x: 10, y: 20 }, shiftKey: true });
     draft.onPointerDownWorld({ point: { x: 50, y: 60 }, shiftKey: true });
+    expect(draft.hasPoints()).toBe(true);
 
     draft.finish();
 
@@ -177,6 +190,7 @@ describe("pipe draft terminal protocol", () => {
       ],
     ]);
     expect(draft.getPointsWorld()).toEqual([]);
+    expect(draft.hasPoints()).toBe(false);
     committed[0]![0] = { x: 999, y: 999 };
     expect(draft.getPointsWorld()).toEqual([]);
   });
