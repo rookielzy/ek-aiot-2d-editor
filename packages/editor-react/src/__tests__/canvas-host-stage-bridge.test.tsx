@@ -1,4 +1,4 @@
-import { act } from "react";
+import { StrictMode, act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -153,6 +153,7 @@ function createMockStageHandle(): StageHandle {
     zoomBy: vi.fn(),
     resetView: vi.fn(),
     fitToWorld: vi.fn(),
+    cancelActivePreview: vi.fn(),
     exportPng: vi.fn(async () => new Blob()),
     destroy: vi.fn(),
   };
@@ -182,7 +183,7 @@ describe("editor-react CanvasHost stage bridge", () => {
 
     const controller = createEditorController({
       initialDocument: createDoc({ nodes: [createRectNode({ id: "n1" })] }),
-      initialMaterials: [createMaterial({ type: "mat_a" })],
+      initialSession: { materials: [createMaterial({ type: "mat_a" })] },
     });
 
     const onStageHandleChange = vi.fn();
@@ -230,11 +231,57 @@ describe("editor-react CanvasHost stage bridge", () => {
     });
 
     expect(MockResizeObserver.instances[0]?.disconnect).toHaveBeenCalled();
+    expect(stage.cancelActivePreview).toHaveBeenCalledTimes(1);
     expect(stage.destroy).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(stage.cancelActivePreview).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(stage.destroy).mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(onStageHandleChange.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      vi.mocked(stage.destroy).mock.invocationCallOrder[0] ?? 0,
+    );
     expect(onStageHandleChange).toHaveBeenLastCalledWith(null);
+
+    vi.mocked(stage.cancelActivePreview).mockClear();
+    controller.actions.setActiveTool(EditorTool.DRAW_PIPE);
+    expect(stage.cancelActivePreview).not.toHaveBeenCalled();
 
     raf.restore();
     globalThis.ResizeObserver = originalResizeObserver;
+  });
+
+  it("Strict Mode replay：每个 Stage registration 都会 cancel/clear/destroy，不留下 stale slot", async () => {
+    const raf = installMockRaf();
+    const stages = [createMockStageHandle(), createMockStageHandle()];
+    vi.mocked(createStage).mockImplementation(() => stages.shift() ?? createMockStageHandle());
+    const controller = createEditorController({ initialDocument: createDoc({ nodes: [] }) });
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(
+        <StrictMode>
+          <EditorControllerProvider controller={controller}>
+            <CanvasHost />
+          </EditorControllerProvider>
+        </StrictMode>,
+      );
+    });
+
+    expect(createStage).toHaveBeenCalledTimes(2);
+    const first = vi.mocked(createStage).mock.results[0]?.value;
+    const second = vi.mocked(createStage).mock.results[1]?.value;
+    expect(first?.cancelActivePreview).toHaveBeenCalledTimes(1);
+    expect(first?.destroy).toHaveBeenCalledTimes(1);
+
+    controller.actions.setActiveTool(EditorTool.DRAW_PIPE);
+    expect(first?.cancelActivePreview).toHaveBeenCalledTimes(1);
+    expect(second?.cancelActivePreview).toHaveBeenCalledTimes(1);
+
+    await act(async () => root.unmount());
+    expect(second?.cancelActivePreview).toHaveBeenCalledTimes(2);
+    expect(second?.destroy).toHaveBeenCalledTimes(1);
+    raf.restore();
   });
 
   it("snapshot sync：仅更新 bindingValues 不会触发其他 setter", async () => {
@@ -301,7 +348,7 @@ describe("editor-react CanvasHost stage bridge", () => {
 
     const controller = createEditorController({
       initialDocument: createDoc({ nodes: [] }),
-      initialMaterials: [],
+      initialSession: { materials: [] },
     });
 
     const container = document.createElement("div");
@@ -346,7 +393,7 @@ describe("editor-react CanvasHost stage bridge", () => {
     const controller = createEditorController({
       initialDocument: createDoc({ nodes: [node] }),
       initialMode: EditorMode.PREVIEW,
-      initialHeadlessState: {
+      initialSession: {
         activeTool: EditorTool.DRAW_PIPE,
         selectedNodeIds: ["n1"],
       },
@@ -382,7 +429,7 @@ describe("editor-react CanvasHost stage bridge", () => {
     raf.restore();
   });
 
-  it("edit 模式：stage callbacks 会通过 controller actions 写入（不直接 mutate core/stage）", async () => {
+  it("edit 模式：completed intents 分类到 typed actions，selection 只由 facade hint 更新", async () => {
     const raf = installMockRaf();
     const stage = createMockStageHandle();
     const createStageMock = vi.mocked(createStage);
@@ -400,11 +447,12 @@ describe("editor-react CanvasHost stage bridge", () => {
     });
 
     const selectionSpy = vi.spyOn(controller.actions, "setSelectedNodeIds");
-    const visualSpy = vi.spyOn(controller.actions, "patchNodesVisual");
+    const moveSpy = vi.spyOn(controller.actions, "moveNodes");
+    const transformSpy = vi.spyOn(controller.actions, "transformNodes");
     const textSpy = vi.spyOn(controller.actions, "patchNodeText");
     const addPipeSpy = vi
       .spyOn(controller.actions, "addPipeFromWorldPoints")
-      .mockReturnValue("pipe-1");
+      .mockReturnValue({ status: "changed", output: { pipeId: "pipe-1" } });
     const patchPipeSpy = vi.spyOn(controller.actions, "patchPipeFromWorldPoints");
     const toolSpy = vi.spyOn(controller.actions, "setActiveTool");
 
@@ -429,10 +477,25 @@ describe("editor-react CanvasHost stage bridge", () => {
     expect(selectionSpy).toHaveBeenCalledWith(["n1"]);
     expect(stage.setSelection).toHaveBeenCalledWith(["n1"]);
 
+    vi.mocked(stage.setNodes).mockClear();
+
     await act(async () => {
-      lastOptions.onNodesVisualPatch?.([{ id: "n1", patch: { x: 1 } }]);
+      lastOptions.onNodesVisualPatch?.([{ id: "n1", patch: { x: 1, y: 2 } }]);
     });
-    expect(visualSpy).toHaveBeenCalled();
+    expect(moveSpy).toHaveBeenCalledWith([{ id: "n1", patch: { x: 1, y: 2 } }]);
+    expect(transformSpy).not.toHaveBeenCalled();
+    expect(stage.setNodes).toHaveBeenCalledTimes(1);
+
+    vi.mocked(stage.setNodes).mockClear();
+    await act(async () => {
+      lastOptions.onNodesVisualPatch?.([
+        { id: "n1", patch: { x: 3, y: 4, width: 200, rotation: 15 } },
+      ]);
+    });
+    expect(transformSpy).toHaveBeenCalledWith([
+      { id: "n1", patch: { x: 3, y: 4, width: 200, rotation: 15 } },
+    ]);
+    expect(stage.setNodes).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       lastOptions.onNodeTextPatch?.({ id: "n1", text: "Hello" });
@@ -448,7 +511,7 @@ describe("editor-react CanvasHost stage bridge", () => {
       });
     });
     expect(addPipeSpy).toHaveBeenCalled();
-    expect(selectionSpy).toHaveBeenCalledWith(["pipe-1"]);
+    expect(selectionSpy).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       lastOptions.onPipeEditCommit?.({
@@ -475,7 +538,7 @@ describe("editor-react CanvasHost stage bridge", () => {
     raf.restore();
   });
 
-  it("drop：edit 模式下根据 DataTransfer payload + clientToWorldPoint 调用 addNodeFromMaterial 并选中", async () => {
+  it("drop：edit 模式下调用 addNodeFromMaterial，selection 只由 command hint 更新", async () => {
     const raf = installMockRaf();
     const stage = createMockStageHandle();
     const createStageMock = vi.mocked(createStage);
@@ -485,7 +548,9 @@ describe("editor-react CanvasHost stage bridge", () => {
       initialDocument: createDoc({ nodes: [] }),
     });
 
-    const addSpy = vi.spyOn(controller.actions, "addNodeFromMaterial").mockReturnValue("node-123");
+    const addSpy = vi
+      .spyOn(controller.actions, "addNodeFromMaterial")
+      .mockReturnValue({ status: "changed", output: { nodeId: "node-123" } });
     const selectSpy = vi.spyOn(controller.actions, "setSelectedNodeIds");
 
     const container = document.createElement("div");
@@ -527,7 +592,7 @@ describe("editor-react CanvasHost stage bridge", () => {
       textMultiFallback: DEFAULT_STAGE_UI_MESSAGES.textMultiFallback,
       fallbackTextMultiFallback: DEFAULT_STAGE_UI_MESSAGES.textMultiFallback,
     });
-    expect(selectSpy).toHaveBeenCalledWith(["node-123"]);
+    expect(selectSpy).not.toHaveBeenCalled();
 
     await act(async () => {
       controller.setMode(EditorMode.DISPLAY);
@@ -547,6 +612,91 @@ describe("editor-react CanvasHost stage bridge", () => {
     expect(addSpy).not.toHaveBeenCalled();
     expect(selectSpy).not.toHaveBeenCalled();
 
+    raf.restore();
+  });
+
+  it("failed/no-op/unexpected visual terminal：只尝试一次 command 并强制恢复 canonical nodes", async () => {
+    const raf = installMockRaf();
+    const stage = createMockStageHandle();
+    let lastOptions: CreateStageOptions = {};
+    vi.mocked(createStage).mockImplementation((_container, options) => {
+      lastOptions = options ?? {};
+      return stage;
+    });
+    const controller = createEditorController({
+      initialDocument: createDoc({ nodes: [createRectNode({ id: "n1" })] }),
+    });
+    const moveSpy = vi.spyOn(controller.actions, "moveNodes").mockReturnValue({ status: "no-op" });
+    const transformSpy = vi.spyOn(controller.actions, "transformNodes").mockReturnValue({
+      status: "failed",
+      reason: "invalid-command",
+      message: "rejected",
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <EditorControllerProvider controller={controller}>
+          <CanvasHost />
+        </EditorControllerProvider>,
+      );
+    });
+    raf.flush();
+    vi.mocked(stage.setNodes).mockClear();
+
+    await act(async () => {
+      lastOptions.onNodesVisualPatch?.([{ id: "n1", patch: { x: 0, y: 0 } }]);
+    });
+    expect(moveSpy).toHaveBeenCalledTimes(1);
+    expect(stage.setNodes).toHaveBeenCalledTimes(1);
+    expect(stage.setNodes).toHaveBeenLastCalledWith([expect.objectContaining({ id: "n1" })]);
+
+    vi.mocked(stage.setNodes).mockClear();
+    await act(async () => {
+      lastOptions.onNodesVisualPatch?.([{ id: "n1", patch: { width: 300 } }]);
+    });
+    expect(transformSpy).toHaveBeenCalledTimes(1);
+    expect(stage.setNodes).toHaveBeenCalledTimes(1);
+
+    moveSpy.mockClear();
+    transformSpy.mockClear();
+    vi.mocked(stage.setNodes).mockClear();
+    await act(async () => {
+      lastOptions.onNodesVisualPatch?.([{ id: "n1", patch: { fill: "#000000" } }]);
+    });
+    expect(moveSpy).not.toHaveBeenCalled();
+    expect(transformSpy).not.toHaveBeenCalled();
+    expect(stage.setNodes).toHaveBeenCalledTimes(1);
+
+    await act(async () => root.unmount());
+    raf.restore();
+  });
+
+  it("controller context mutation：在 facade 状态改变前同步取消当前 Stage preview", async () => {
+    const raf = installMockRaf();
+    const stage = createMockStageHandle();
+    vi.mocked(createStage).mockReturnValue(stage);
+    const controller = createEditorController({
+      initialDocument: createDoc({ nodes: [createRectNode({ id: "n1" })] }),
+    });
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <EditorControllerProvider controller={controller}>
+          <CanvasHost />
+        </EditorControllerProvider>,
+      );
+    });
+
+    controller.actions.setSelectedNodeIds(["n1"]);
+    expect(stage.cancelActivePreview).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().selectedNodeIds).toEqual(["n1"]);
+
+    await act(async () => root.unmount());
     raf.restore();
   });
 });

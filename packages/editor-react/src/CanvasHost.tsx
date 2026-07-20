@@ -5,15 +5,18 @@ import {
   createStage,
   type EditorTool,
   type MaterialItem,
+  type MoveNodesCommandInput,
   type NodeInstance,
   type PipePoint,
   type StageHandle,
   type StageUiMessages,
   type StageUiTheme,
+  type TransformNodesCommandInput,
 } from "@ek-aiot/2d-editor-core";
 import type { CSSProperties, DragEvent } from "react";
 import { useEffect, useMemo, useRef } from "react";
 
+import { registerEditorControllerStageCancel } from "./controller/editorController";
 import { useEditorController, useEditorSnapshot } from "./hooks/useEditorController";
 import { getMaterialDragPayload } from "./utils/materialDnd";
 import { syncStageFromControllerSnapshot, type StageSyncAppliedState } from "./utils/stageSync";
@@ -29,6 +32,63 @@ export type CanvasHostProps = {
 function clampSize(value: number): number {
   if (!Number.isFinite(value)) return 1;
   return Math.max(1, Math.round(value));
+}
+
+type StageVisualPatch = { id: string; patch: Partial<NodeInstance["visual"]> };
+
+const MOVE_FIELDS = new Set(["x", "y"]);
+const TRANSFORM_FIELDS = new Set(["x", "y", "width", "height", "rotation", "scaleX", "scaleY"]);
+
+type ClassifiedVisualPatches =
+  | { kind: "move"; patches: MoveNodesCommandInput }
+  | { kind: "transform"; patches: TransformNodesCommandInput };
+
+function classifyVisualPatches(
+  patches: readonly StageVisualPatch[],
+): ClassifiedVisualPatches | null {
+  let requiresTransform = false;
+  for (const item of patches) {
+    for (const field of Object.keys(item.patch)) {
+      if (!TRANSFORM_FIELDS.has(field)) return null;
+      if (!MOVE_FIELDS.has(field)) requiresTransform = true;
+    }
+  }
+
+  if (!requiresTransform) {
+    return {
+      kind: "move",
+      patches: patches.map(({ id, patch }) => ({
+        id,
+        patch: {
+          ...(patch.x === undefined ? {} : { x: patch.x }),
+          ...(patch.y === undefined ? {} : { y: patch.y }),
+        },
+      })),
+    };
+  }
+
+  return {
+    kind: "transform",
+    patches: patches.map(({ id, patch }) => ({
+      id,
+      patch: {
+        ...(patch.x === undefined ? {} : { x: patch.x }),
+        ...(patch.y === undefined ? {} : { y: patch.y }),
+        ...(patch.width === undefined ? {} : { width: patch.width }),
+        ...(patch.height === undefined ? {} : { height: patch.height }),
+        ...(patch.rotation === undefined ? {} : { rotation: patch.rotation }),
+        ...(patch.scaleX === undefined ? {} : { scaleX: patch.scaleX }),
+        ...(patch.scaleY === undefined ? {} : { scaleY: patch.scaleY }),
+      },
+    })),
+  };
+}
+
+function cloneResolvedMaterial(material: MaterialItem): MaterialItem {
+  return {
+    ...material,
+    defaultVisual: { ...material.defaultVisual },
+  };
 }
 
 export function CanvasHost(props: CanvasHostProps) {
@@ -47,11 +107,31 @@ export function CanvasHost(props: CanvasHostProps) {
   const modeRef = useRef(snapshot.mode);
   modeRef.current = snapshot.mode;
 
+  const uiThemeRef = useRef(resolvedUiTheme);
+  uiThemeRef.current = resolvedUiTheme;
+
+  const uiMessagesRef = useRef(resolvedUiMessages);
+  uiMessagesRef.current = resolvedUiMessages;
+
   const stageRef = useRef<StageHandle | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const appliedRef = useRef<StageSyncAppliedState | null>(null);
-  const materialsRef = useRef<MaterialItem[]>(snapshot.materials);
+  const materialsRef = useRef<MaterialItem[]>([]);
+
+  function syncLatestCanonical(force: { canvas?: boolean; nodes?: boolean }): void {
+    appliedRef.current =
+      syncStageFromControllerSnapshot({
+        stage: stageRef.current,
+        snapshot: controllerRef.current.getSnapshot(),
+        uiTheme: uiThemeRef.current,
+        uiMessages: uiMessagesRef.current,
+        previousApplied: appliedRef.current,
+        materialsRef,
+        forceCanvas: force.canvas,
+        forceNodes: force.nodes,
+      }) ?? null;
+  }
 
   const stageCallbacks = useMemo(() => {
     return {
@@ -63,26 +143,36 @@ export function CanvasHost(props: CanvasHostProps) {
         patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,
       ) => {
         if (modeRef.current !== EditorMode.EDIT) return;
-        controllerRef.current.actions.patchNodesVisual(patches);
+        const intent = classifyVisualPatches(patches);
+        if (!intent) {
+          syncLatestCanonical({ nodes: true });
+          return;
+        }
+        const result =
+          intent.kind === "move"
+            ? controllerRef.current.actions.moveNodes(intent.patches)
+            : controllerRef.current.actions.transformNodes(intent.patches);
+        if (result.status !== "changed") syncLatestCanonical({ nodes: true });
       },
       onNodeTextPatch: (payload: { id: string; text: string }) => {
         if (modeRef.current !== EditorMode.EDIT) return;
-        controllerRef.current.actions.patchNodeText(payload);
+        const result = controllerRef.current.actions.patchNodeText(payload);
+        if (result.status !== "changed") syncLatestCanonical({ nodes: true });
       },
       onPipeDrawCommit: (payload: { pointsWorld: PipePoint[] }) => {
         if (modeRef.current !== EditorMode.EDIT) return;
-        const pipeId = controllerRef.current.actions.addPipeFromWorldPoints({
+        const result = controllerRef.current.actions.addPipeFromWorldPoints({
           points: payload.pointsWorld,
         });
-        if (!pipeId) return;
-        controllerRef.current.actions.setSelectedNodeIds([pipeId]);
+        if (result.status !== "changed") syncLatestCanonical({ nodes: true });
       },
       onPipeEditCommit: (payload: { id: string; pointsWorld: PipePoint[] }) => {
         if (modeRef.current !== EditorMode.EDIT) return;
-        controllerRef.current.actions.patchPipeFromWorldPoints({
+        const result = controllerRef.current.actions.patchPipeFromWorldPoints({
           id: payload.id,
           pointsWorld: payload.pointsWorld,
         });
+        if (result.status !== "changed") syncLatestCanonical({ nodes: true });
       },
       onToolRequest: (tool: EditorTool) => {
         if (modeRef.current !== EditorMode.EDIT) return;
@@ -100,12 +190,17 @@ export function CanvasHost(props: CanvasHostProps) {
       uiTheme: resolvedUiTheme,
       uiMessages: resolvedUiMessages,
       resolveMaterialByType: (type) => {
-        return materialsRef.current.find((item) => item.type === type) ?? null;
+        const material = materialsRef.current.find((item) => item.type === type);
+        return material ? cloneResolvedMaterial(material) : null;
       },
       ...stageCallbacks,
     });
 
     stageRef.current = stage;
+    const unregisterStageCancel = registerEditorControllerStageCancel(
+      controller,
+      stage.cancelActivePreview,
+    );
     stageHandleChangeRef.current?.(stage);
 
     let resizeObserver: ResizeObserver | null = null;
@@ -134,6 +229,8 @@ export function CanvasHost(props: CanvasHostProps) {
     }
 
     return () => {
+      stage.cancelActivePreview();
+      unregisterStageCancel();
       resizeObserver?.disconnect();
       resizeObserver = null;
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
@@ -142,8 +239,9 @@ export function CanvasHost(props: CanvasHostProps) {
       stageHandleChangeRef.current?.(null);
       stage.destroy();
       stageRef.current = null;
+      appliedRef.current = null;
     };
-  }, []);
+  }, [controller]);
 
   useEffect(() => {
     appliedRef.current =
@@ -183,14 +281,12 @@ export function CanvasHost(props: CanvasHostProps) {
     });
     if (!worldPoint) return;
 
-    const nodeId = controllerRef.current.actions.addNodeFromMaterial({
+    controllerRef.current.actions.addNodeFromMaterial({
       materialType: payload.materialType,
       dropWorld: worldPoint,
       textMultiFallback: resolvedUiMessages.textMultiFallback,
       fallbackTextMultiFallback: DEFAULT_STAGE_UI_MESSAGES.textMultiFallback,
     });
-    if (!nodeId) return;
-    controllerRef.current.actions.setSelectedNodeIds([nodeId]);
   }
 
   const style: CSSProperties = {

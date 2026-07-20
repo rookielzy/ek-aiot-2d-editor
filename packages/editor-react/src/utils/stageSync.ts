@@ -1,6 +1,7 @@
 import {
   EditorMode,
   EditorTool,
+  cloneEditorDocument,
   type BindingValues,
   type CanvasConfig,
   type MaterialItem,
@@ -13,49 +14,83 @@ import {
 
 import type { EditorControllerSnapshot } from "../controller/editorController";
 
-type DocumentStamp = {
-  lastRecordedAt: number;
-  pastLength: number;
-  futureLength: number;
-  nodesLength: number;
-};
+const EMPTY_SELECTION: readonly string[] = Object.freeze([]);
 
-const EMPTY_SELECTION: string[] = [];
+type StageProjection = EditorControllerSnapshot["stageProjection"];
 
 export type StageSyncAppliedState = {
   mode: EditorControllerSnapshot["mode"];
-  tool: EditorControllerSnapshot["headlessState"]["activeTool"];
-  canvas: CanvasConfig;
-  snapping: SnappingConfig;
-  selection: string[];
-  bindingValues: BindingValues;
-  uiTheme: StageUiTheme;
-  uiMessages: StageUiMessages;
-  materials: MaterialItem[];
-  nodesRef: NodeInstance[];
-  documentStamp: DocumentStamp;
+  tool: StageProjection["activeTool"];
+  documentRevision: number;
+  stageProjectionRevision: number;
+  documentSource: EditorControllerSnapshot["document"];
+  stageProjectionSource: StageProjection;
+  canvasSource: StageProjection["canvas"];
+  nodesSource: StageProjection["nodes"];
+  snappingSource: StageProjection["snapping"];
+  selectionSource: StageProjection["selectedNodeIds"] | typeof EMPTY_SELECTION;
+  bindingValuesSource: EditorControllerSnapshot["bindingValues"];
+  materialsSource: StageProjection["materials"];
+  uiThemeSource: StageUiTheme;
+  uiMessagesSource: StageUiMessages;
+  appliedCanvas: CanvasConfig;
+  appliedNodes: NodeInstance[];
+  appliedSnapping: SnappingConfig;
+  appliedSelection: string[];
+  appliedBindingValues: BindingValues;
+  appliedMaterials: MaterialItem[];
+  appliedUiTheme: StageUiTheme;
+  appliedUiMessages: StageUiMessages;
 };
 
-function computeDocumentStamp(snapshot: EditorControllerSnapshot): DocumentStamp {
-  const history = snapshot.headlessState.history;
+function resolveEffectiveTool(snapshot: EditorControllerSnapshot): StageProjection["activeTool"] {
+  if (snapshot.mode !== EditorMode.EDIT) return EditorTool.SELECT;
+  return snapshot.stageProjection.activeTool;
+}
+
+function resolveEffectiveSelection(
+  snapshot: EditorControllerSnapshot,
+): StageProjection["selectedNodeIds"] | typeof EMPTY_SELECTION {
+  if (snapshot.mode !== EditorMode.EDIT) return EMPTY_SELECTION;
+  return snapshot.stageProjection.selectedNodeIds;
+}
+
+function detachSnapping(snapping: StageProjection["snapping"]): SnappingConfig {
   return {
-    lastRecordedAt: history.lastRecordedAt,
-    pastLength: history.past.length,
-    futureLength: history.future.length,
-    nodesLength: snapshot.headlessState.nodes.length,
+    enabled: snapping.enabled,
+    thresholdPx: snapping.thresholdPx,
   };
 }
 
-function resolveEffectiveTool(
-  snapshot: EditorControllerSnapshot,
-): EditorControllerSnapshot["headlessState"]["activeTool"] {
-  if (snapshot.mode !== EditorMode.EDIT) return EditorTool.SELECT;
-  return snapshot.headlessState.activeTool;
+function detachBindingValues(values: EditorControllerSnapshot["bindingValues"]): BindingValues {
+  return { ...values };
 }
 
-function resolveEffectiveSelection(snapshot: EditorControllerSnapshot): string[] {
-  if (snapshot.mode !== EditorMode.EDIT) return EMPTY_SELECTION;
-  return snapshot.headlessState.selectedNodeIds;
+function detachMaterials(materials: StageProjection["materials"]): MaterialItem[] {
+  return materials.map((material) => ({
+    type: material.type,
+    name: material.name,
+    category: material.category,
+    thumbnail: material.thumbnail,
+    defaultVisual: {
+      width: material.defaultVisual.width,
+      height: material.defaultVisual.height,
+      renderType: material.defaultVisual.renderType,
+      ...(material.defaultVisual.src === undefined ? {} : { src: material.defaultVisual.src }),
+    },
+  }));
+}
+
+function detachUiTheme(theme: StageUiTheme): StageUiTheme {
+  return { ...theme };
+}
+
+function detachUiMessages(messages: StageUiMessages): StageUiMessages {
+  return {
+    ...messages,
+    materialWarning: { ...messages.materialWarning },
+    exportPng: { ...messages.exportPng },
+  };
 }
 
 export function syncStageFromControllerSnapshot(params: {
@@ -65,21 +100,46 @@ export function syncStageFromControllerSnapshot(params: {
   uiMessages: StageUiMessages;
   previousApplied: StageSyncAppliedState | null;
   materialsRef: { current: MaterialItem[] };
+  forceCanvas?: boolean;
+  forceNodes?: boolean;
 }): StageSyncAppliedState | null {
-  const { stage, snapshot, uiTheme, uiMessages, previousApplied, materialsRef } = params;
-  if (!stage) {
-    materialsRef.current = snapshot.materials;
-    return null;
-  }
-
+  const {
+    stage,
+    snapshot,
+    uiTheme,
+    uiMessages,
+    previousApplied,
+    materialsRef,
+    forceCanvas = false,
+    forceNodes = false,
+  } = params;
+  const projection = snapshot.stageProjection;
   const tool = resolveEffectiveTool(snapshot);
   const selection = resolveEffectiveSelection(snapshot);
-  const canvas = snapshot.headlessState.canvas;
-  const snapping = snapshot.headlessState.snapping;
-  const bindingValues = snapshot.bindingValues;
-  const materials = snapshot.materials;
-  const nodesRef = snapshot.headlessState.nodes;
-  const documentStamp = computeDocumentStamp(snapshot);
+  const documentChanged =
+    !previousApplied || previousApplied.documentRevision !== snapshot.documentRevision;
+  const materialsChanged =
+    !previousApplied || previousApplied.materialsSource !== projection.materials;
+
+  const appliedMaterials = materialsChanged
+    ? detachMaterials(projection.materials)
+    : previousApplied.appliedMaterials;
+  materialsRef.current = appliedMaterials;
+
+  if (!stage) return null;
+
+  let detachedProjectionDocument: ReturnType<typeof cloneEditorDocument> | null = null;
+  const getDetachedProjectionDocument = (): ReturnType<typeof cloneEditorDocument> => {
+    detachedProjectionDocument ??= cloneEditorDocument({
+      schemaVersion: snapshot.document.schemaVersion,
+      canvas: projection.canvas,
+      nodes: projection.nodes,
+      ...(snapshot.document.runtimeDatasets === undefined
+        ? {}
+        : { runtimeDatasets: snapshot.document.runtimeDatasets }),
+    });
+    return detachedProjectionDocument;
+  };
 
   if (!previousApplied || previousApplied.mode !== snapshot.mode) {
     stage.setMode(snapshot.mode);
@@ -89,60 +149,72 @@ export function syncStageFromControllerSnapshot(params: {
     stage.setTool(tool);
   }
 
-  if (!previousApplied || previousApplied.canvas !== canvas) {
-    stage.setCanvasConfig(canvas);
-  }
+  const shouldSetCanvas =
+    forceCanvas || documentChanged || previousApplied.canvasSource !== projection.canvas;
+  const appliedCanvas = shouldSetCanvas
+    ? getDetachedProjectionDocument().canvas
+    : previousApplied.appliedCanvas;
+  if (shouldSetCanvas) stage.setCanvasConfig(appliedCanvas);
 
-  if (!previousApplied || previousApplied.snapping !== snapping) {
-    stage.setSnappingConfig(snapping);
-  }
+  const snappingChanged =
+    !previousApplied || previousApplied.snappingSource !== projection.snapping;
+  const appliedSnapping = snappingChanged
+    ? detachSnapping(projection.snapping)
+    : previousApplied.appliedSnapping;
+  if (snappingChanged) stage.setSnappingConfig(appliedSnapping);
 
-  const previousStamp = previousApplied?.documentStamp;
-  const documentChanged =
-    !previousStamp ||
-    previousStamp.lastRecordedAt !== documentStamp.lastRecordedAt ||
-    previousStamp.pastLength !== documentStamp.pastLength ||
-    previousStamp.futureLength !== documentStamp.futureLength ||
-    previousStamp.nodesLength !== documentStamp.nodesLength ||
-    previousApplied.nodesRef !== nodesRef;
+  const shouldSetNodes =
+    forceNodes || documentChanged || previousApplied.nodesSource !== projection.nodes;
+  const appliedNodes = shouldSetNodes
+    ? getDetachedProjectionDocument().nodes
+    : previousApplied.appliedNodes;
+  if (shouldSetNodes) stage.setNodes(appliedNodes);
 
-  if (documentChanged) {
-    stage.setNodes(nodesRef);
-  }
+  const selectionChanged = !previousApplied || previousApplied.selectionSource !== selection;
+  const appliedSelection = selectionChanged ? [...selection] : previousApplied.appliedSelection;
+  if (selectionChanged) stage.setSelection(appliedSelection);
 
-  if (!previousApplied || previousApplied.selection !== selection) {
-    stage.setSelection(selection);
-  }
+  const bindingValuesChanged =
+    !previousApplied || previousApplied.bindingValuesSource !== snapshot.bindingValues;
+  const appliedBindingValues = bindingValuesChanged
+    ? detachBindingValues(snapshot.bindingValues)
+    : previousApplied.appliedBindingValues;
+  if (bindingValuesChanged) stage.setBindingValues(appliedBindingValues);
 
-  if (!previousApplied || previousApplied.bindingValues !== bindingValues) {
-    stage.setBindingValues(bindingValues);
-  }
+  const uiThemeChanged = !previousApplied || previousApplied.uiThemeSource !== uiTheme;
+  const appliedUiTheme = uiThemeChanged ? detachUiTheme(uiTheme) : previousApplied.appliedUiTheme;
+  if (uiThemeChanged) stage.setUiTheme(appliedUiTheme);
 
-  if (!previousApplied || previousApplied.uiTheme !== uiTheme) {
-    stage.setUiTheme(uiTheme);
-  }
+  const uiMessagesChanged = !previousApplied || previousApplied.uiMessagesSource !== uiMessages;
+  const appliedUiMessages = uiMessagesChanged
+    ? detachUiMessages(uiMessages)
+    : previousApplied.appliedUiMessages;
+  if (uiMessagesChanged) stage.setUiMessages(appliedUiMessages);
 
-  if (!previousApplied || previousApplied.uiMessages !== uiMessages) {
-    stage.setUiMessages(uiMessages);
-  }
-
-  materialsRef.current = materials;
-
-  if (!previousApplied || previousApplied.materials !== materials) {
-    stage.refreshMaterialDependentNodes();
-  }
+  if (materialsChanged) stage.refreshMaterialDependentNodes();
 
   return {
     mode: snapshot.mode,
     tool,
-    canvas,
-    snapping,
-    selection,
-    bindingValues,
-    uiTheme,
-    uiMessages,
-    materials,
-    nodesRef,
-    documentStamp,
+    documentRevision: snapshot.documentRevision,
+    stageProjectionRevision: snapshot.revision,
+    documentSource: snapshot.document,
+    stageProjectionSource: projection,
+    canvasSource: projection.canvas,
+    nodesSource: projection.nodes,
+    snappingSource: projection.snapping,
+    selectionSource: selection,
+    bindingValuesSource: snapshot.bindingValues,
+    materialsSource: projection.materials,
+    uiThemeSource: uiTheme,
+    uiMessagesSource: uiMessages,
+    appliedCanvas,
+    appliedNodes,
+    appliedSnapping,
+    appliedSelection,
+    appliedBindingValues,
+    appliedMaterials,
+    appliedUiTheme,
+    appliedUiMessages,
   };
 }
