@@ -1,23 +1,86 @@
 import {
+  DocumentCommandFailureReason,
   EditorMode,
+  createAddNodeDataBindingCommand,
+  createAddNodeFromMaterialCommand,
+  createAddNodeVisualRuleCommand,
+  createAddPipeCommand,
+  createAddRuntimeHttpDatasetCommand,
+  createAlignNodesCommand,
+  createDeleteNodesCommand,
+  createDistributeNodesCommand,
+  createDuplicateRuntimeHttpDatasetCommand,
   createHeadlessEditor,
+  createMatchNodeSizesCommand,
+  createMoveNodesCommand,
+  createNudgeNodesCommand,
+  createPatchNodeLayersCommand,
+  createPatchNodesAppearanceCommand,
+  createRemoveNodeDataBindingCommand,
+  createRemoveNodeVisualRuleCommand,
+  createRemoveRuntimeHttpDatasetCommand,
+  createReorderNodeLayersCommand,
+  createReorderRuntimeHttpDatasetCommand,
+  createReplaceDocumentCommand,
+  createSetCanvasBackgroundColorCommand,
+  createSetCanvasFixedSizeCommand,
+  createSetCanvasSizeModeCommand,
+  createSetGridColorCommand,
+  createSetGridEnabledCommand,
+  createSetGridOpacityCommand,
+  createSetGridSizeCommand,
+  createSetGridStrokeWidthCommand,
+  createSetNodeDeviceInfoCommand,
+  createSetNodeTextCommand,
+  createSetNodesVisibleCommand,
+  createSetRuntimeHttpDatasetEnabledCommand,
+  createStepNodeLayersCommand,
+  createTransformNodesCommand,
+  createUpdateNodeDataBindingCommand,
+  createUpdateNodeVisualRuleCommand,
+  createUpdatePipeGeometryCommand,
+  createUpdatePipeStyleCommand,
+  createUpdateRuntimeHttpDatasetCommand,
+  type AddNodeDataBindingCommandOutput,
+  type AddNodeFromMaterialCommandOutput,
+  type AddNodeVisualRuleCommandOutput,
+  type AddPipeCommandInput,
+  type AddPipeCommandOutput,
+  type AddRuntimeHttpDatasetCommandOutput,
+  type AlignKind,
   type BindingValues,
+  type CanvasSizeMode,
   type CommandManagerLifecycleResult,
   type CommandManagerNavigationResult,
   type CommandManagerResetOptions,
   type CopySelectedNodesResult,
   type CreateHeadlessSessionOptions,
+  type DataBindingItem,
   type DeepReadonly,
+  type DistributeKind,
   type DocumentChangeEvent,
   type DocumentCommand,
   type DocumentCommandExecutionResult,
+  type DuplicateRuntimeHttpDatasetCommandOutput,
   type EditorDocument,
   type EditorTool,
   type HeadlessEditorSnapshot,
   type HeadlessHotkeyAction,
   type JsonValue,
+  type LayerPatch,
+  type LayerReorderKind,
+  type LayerStepMoveKind,
+  type MatchSizeKind,
   type MaterialItem,
+  type MoveNodesCommandInput,
   type NodeInstance,
+  type PatchNodesAppearanceCommandInput,
+  type PasteNodesCommandOutput,
+  type PipeStylePatch,
+  type RuntimeHttpDataset,
+  type RuntimeVisualRule,
+  type TransformNodesCommandInput,
+  type UpdatePipeGeometryCommandInput,
 } from "@ek-aiot/2d-editor-core";
 
 export type EditorControllerListener = () => void;
@@ -26,6 +89,20 @@ export type EditorControllerDocumentChangeListener = (event: DocumentChangeEvent
 type ReadonlyNode = DeepReadonly<NodeInstance>;
 type ReadonlyMaterial = DeepReadonly<MaterialItem>;
 type ReadonlyBindingValues = DeepReadonly<BindingValues>;
+type CommandResult<TOutput extends JsonValue = JsonValue> = DocumentCommandExecutionResult<TOutput>;
+
+type AddNodeFromMaterialParams = {
+  readonly materialType: string;
+  readonly dropWorld: { readonly x: number; readonly y: number };
+  readonly textMultiFallback?: string;
+  readonly fallbackTextMultiFallback?: string;
+};
+
+type StageCancelCallback = () => void;
+type StageCancelSlot = { current: StageCancelCallback | null };
+
+const controllerStageCancelSlots = new WeakMap<EditorController, StageCancelSlot>();
+const COMMAND_NO_OP = Object.freeze({ status: "no-op" } as const);
 
 export type EditorControllerStageProjection = {
   readonly canvas: HeadlessEditorSnapshot["document"]["canvas"];
@@ -65,19 +142,107 @@ export type EditorControllerActions = {
   ) => DocumentCommandExecutionResult<TOutput>;
   undo: () => CommandManagerNavigationResult;
   redo: () => CommandManagerNavigationResult;
-  resetDocument: (
-    document: EditorDocument,
-    options: CommandManagerResetOptions,
-  ) => CommandManagerLifecycleResult;
   breakMerge: () => void;
+
   setSelectedNodeIds: (nodeIds: readonly string[]) => boolean;
   clearSelection: () => boolean;
   setActiveTool: (tool: EditorTool) => boolean;
   setSnappingEnabled: (enabled: boolean) => boolean;
   setSnappingThresholdPx: (thresholdPx: number) => boolean;
   copySelectedNodes: () => CopySelectedNodesResult;
-  pasteClipboard: () => ReturnType<ReturnType<typeof createHeadlessEditor>["pasteClipboard"]>;
+  pasteClipboard: () => DocumentCommandExecutionResult<PasteNodesCommandOutput>;
   dispatchHotkeyAction: (action: HeadlessHotkeyAction) => void;
+
+  setCanvasSizeMode: (mode: CanvasSizeMode) => CommandResult;
+  setCanvasFixedSize: (width: number, height: number) => CommandResult;
+  setCanvasBackgroundColor: (color: string) => CommandResult;
+  setGridEnabled: (enabled: boolean) => CommandResult;
+  setGridSize: (size: number) => CommandResult;
+  setGridColor: (color: string) => CommandResult;
+  setGridOpacity: (opacity: number) => CommandResult;
+  setGridStrokeWidth: (strokeWidth: number) => CommandResult;
+
+  addNodeFromMaterial: (
+    params: AddNodeFromMaterialParams,
+  ) => CommandResult<AddNodeFromMaterialCommandOutput>;
+  patchNodeDeviceInfo: (params: {
+    readonly id: string;
+    readonly deviceId: string;
+    readonly deviceName: string;
+  }) => CommandResult;
+  patchNodeText: (params: { readonly id: string; readonly text: string }) => CommandResult;
+
+  addNodeDataBinding: (params: {
+    readonly nodeId: string;
+    readonly propertyName?: string;
+    readonly fallbackPropertyName?: string;
+  }) => CommandResult<AddNodeDataBindingCommandOutput>;
+  patchNodeDataBinding: (params: {
+    readonly nodeId: string;
+    readonly binding: DataBindingItem;
+  }) => CommandResult;
+  removeNodeDataBinding: (params: {
+    readonly nodeId: string;
+    readonly bindingId: string;
+  }) => CommandResult;
+
+  addNodeVisualRule: (params: {
+    readonly nodeId: string;
+    readonly target: RuntimeVisualRule["target"];
+  }) => CommandResult<AddNodeVisualRuleCommandOutput>;
+  patchNodeVisualRule: (params: {
+    readonly nodeId: string;
+    readonly rule: RuntimeVisualRule;
+  }) => CommandResult;
+  removeNodeVisualRule: (params: {
+    readonly nodeId: string;
+    readonly ruleId: string;
+  }) => CommandResult;
+
+  addRuntimeHttpDataset: (params?: {
+    readonly name?: string;
+    readonly fallbackName?: string;
+  }) => CommandResult<AddRuntimeHttpDatasetCommandOutput>;
+  patchRuntimeHttpDataset: (params: { readonly dataset: RuntimeHttpDataset }) => CommandResult;
+  duplicateRuntimeHttpDataset: (params: {
+    readonly datasetId: string;
+    readonly nameSuffix?: string;
+  }) => CommandResult<DuplicateRuntimeHttpDatasetCommandOutput>;
+  removeRuntimeHttpDataset: (params: { readonly datasetId: string }) => CommandResult;
+  setRuntimeHttpDatasetEnabled: (params: {
+    readonly datasetId: string;
+    readonly enabled: boolean;
+  }) => CommandResult;
+  reorderRuntimeHttpDataset: (params: {
+    readonly datasetId: string;
+    readonly toIndex: number;
+  }) => CommandResult;
+
+  moveNodes: (patches: MoveNodesCommandInput) => CommandResult;
+  transformNodes: (patches: TransformNodesCommandInput) => CommandResult;
+  patchNodesAppearance: (patches: PatchNodesAppearanceCommandInput) => CommandResult;
+  alignSelectedNodes: (params: { readonly kind: AlignKind }) => CommandResult;
+  distributeSelectedNodes: (params: { readonly kind: DistributeKind }) => CommandResult;
+  matchSelectedSizes: (params: { readonly kind: MatchSizeKind }) => CommandResult;
+
+  applyLayerPatches: (patches: readonly LayerPatch[]) => CommandResult;
+  applyLayerReorder: (kind: LayerReorderKind) => CommandResult;
+  applyLayerStepMove: (kind: LayerStepMoveKind) => CommandResult;
+  bringSelectedToFront: () => CommandResult;
+  sendSelectedToBack: () => CommandResult;
+  bringSelectedForward: () => CommandResult;
+  sendSelectedBackward: () => CommandResult;
+
+  addPipeFromWorldPoints: (params: AddPipeCommandInput) => CommandResult<AddPipeCommandOutput>;
+  patchPipeFromWorldPoints: (params: UpdatePipeGeometryCommandInput) => CommandResult;
+  patchPipeGeometryStyle: (params: {
+    readonly id: string;
+    readonly patch: PipeStylePatch;
+  }) => CommandResult;
+
+  deleteSelectedNodes: () => CommandResult;
+  setSelectedNodesVisible: (visible: boolean) => CommandResult;
+  nudgeSelectedNodes: (params: { readonly dx: number; readonly dy: number }) => CommandResult;
 };
 
 export type EditorController = {
@@ -85,6 +250,11 @@ export type EditorController = {
   subscribeDocumentChanges: (listener: EditorControllerDocumentChangeListener) => () => void;
   getSnapshot: () => EditorControllerSnapshot;
   exportDocument: () => EditorDocument;
+  importDocument: (document: EditorDocument) => CommandResult;
+  resetDocument: (
+    document: EditorDocument,
+    options: CommandManagerResetOptions,
+  ) => CommandManagerLifecycleResult;
   setMode: (mode: EditorMode) => boolean;
   setBindingValues: (values: BindingValues) => boolean;
   setMaterials: (materials: readonly DeepReadonly<MaterialItem>[]) => boolean;
@@ -110,6 +280,21 @@ function areBindingValuesEqual(left: ReadonlyBindingValues, right: ReadonlyBindi
   return leftKeys.every(
     (key) => Object.prototype.hasOwnProperty.call(right, key) && Object.is(left[key], right[key]),
   );
+}
+
+function cloneMaterial(material: ReadonlyMaterial): MaterialItem {
+  return {
+    type: material.type,
+    name: material.name,
+    category: material.category,
+    thumbnail: material.thumbnail,
+    defaultVisual: {
+      width: material.defaultVisual.width,
+      height: material.defaultVisual.height,
+      renderType: material.defaultVisual.renderType,
+      ...(material.defaultVisual.src === undefined ? {} : { src: material.defaultVisual.src }),
+    },
+  };
 }
 
 function buildSnapshot(
@@ -159,6 +344,42 @@ function buildSnapshot(
   });
 }
 
+function commandPreparationFailure<TOutput extends JsonValue>(
+  error: unknown,
+): DocumentCommandExecutionResult<TOutput> {
+  return Object.freeze({
+    status: "failed",
+    reason: DocumentCommandFailureReason.INVALID_COMMAND,
+    message: error instanceof Error ? error.message : "Could not prepare document command",
+  });
+}
+
+function getControllerStageCancelSlot(controller: EditorController): StageCancelSlot {
+  const slot = controllerStageCancelSlots.get(controller);
+  if (!slot) throw new TypeError("Unknown editor controller");
+  return slot;
+}
+
+// Package-private bridge used by CanvasHost and the control coordinator.
+export function registerEditorControllerStageCancel(
+  controller: EditorController,
+  cancel: StageCancelCallback,
+): () => void {
+  const slot = getControllerStageCancelSlot(controller);
+  slot.current = cancel;
+  let registered = true;
+  return () => {
+    if (!registered) return;
+    registered = false;
+    if (slot.current === cancel) slot.current = null;
+  };
+}
+
+// Package-private lifecycle entry point; it intentionally is not re-exported from the package root.
+export function cancelEditorControllerStagePreview(controller: EditorController): void {
+  getControllerStageCancelSlot(controller).current?.();
+}
+
 export function createEditorController(
   options: CreateEditorControllerOptions = {},
 ): EditorController {
@@ -171,6 +392,7 @@ export function createEditorController(
   let revision = 0;
   let pendingDocumentEvent: DocumentChangeEvent | null = null;
   let cachedSnapshot = buildSnapshot(revision, facade.getSnapshot(), mode, bindingValues);
+  const stageCancelSlot: StageCancelSlot = { current: null };
 
   const snapshotListeners = new Set<EditorControllerListener>();
   const documentListeners = new Set<EditorControllerDocumentChangeListener>();
@@ -231,9 +453,28 @@ export function createEditorController(
     };
   }
 
+  function cancelStagePreview(): void {
+    stageCancelSlot.current?.();
+  }
+
+  function executeCreatedCommand<TOutput extends JsonValue>(
+    createCommand: () => DocumentCommand<TOutput>,
+  ): DocumentCommandExecutionResult<TOutput> {
+    try {
+      return facade.execute(createCommand());
+    } catch (error) {
+      return commandPreparationFailure<TOutput>(error);
+    }
+  }
+
+  function selectedTargetIds(): readonly string[] {
+    return Object.freeze([...facade.getSnapshot().session.selectedNodeIds]);
+  }
+
   function setMode(nextMode: EditorMode): boolean {
     const normalized = normalizeMode(nextMode);
     if (normalized === mode) return false;
+    cancelStagePreview();
     mode = normalized;
     publishViewState();
     return true;
@@ -247,30 +488,245 @@ export function createEditorController(
     return true;
   }
 
+  function importDocument(document: EditorDocument): CommandResult {
+    cancelStagePreview();
+    return executeCreatedCommand(() => createReplaceDocumentCommand(document));
+  }
+
+  function resetDocument(
+    document: EditorDocument,
+    resetOptions: CommandManagerResetOptions,
+  ): CommandManagerLifecycleResult {
+    cancelStagePreview();
+    return facade.resetDocument(document, resetOptions);
+  }
+
   const actions: EditorControllerActions = {
     execute: (command) => facade.execute(command),
-    undo: () => facade.undo(),
-    redo: () => facade.redo(),
-    resetDocument: (document, resetOptions) => facade.resetDocument(document, resetOptions),
+    undo: () => {
+      cancelStagePreview();
+      return facade.undo();
+    },
+    redo: () => {
+      cancelStagePreview();
+      return facade.redo();
+    },
     breakMerge: () => facade.breakMerge(),
-    setSelectedNodeIds: (nodeIds) => facade.setSelectedNodeIds(nodeIds),
-    clearSelection: () => facade.clearSelection(),
-    setActiveTool: (tool) => facade.setActiveTool(tool),
+    setSelectedNodeIds: (nodeIds) => {
+      cancelStagePreview();
+      return facade.setSelectedNodeIds(Object.freeze([...nodeIds]));
+    },
+    clearSelection: () => {
+      cancelStagePreview();
+      return facade.clearSelection();
+    },
+    setActiveTool: (tool) => {
+      cancelStagePreview();
+      return facade.setActiveTool(tool);
+    },
     setSnappingEnabled: (enabled) => facade.setSnappingEnabled(enabled),
     setSnappingThresholdPx: (thresholdPx) => facade.setSnappingThresholdPx(thresholdPx),
     copySelectedNodes: () => facade.copySelectedNodes(),
-    pasteClipboard: () => facade.pasteClipboard(),
-    dispatchHotkeyAction: (action) => facade.dispatchHotkeyAction(action),
+    pasteClipboard: () => {
+      cancelStagePreview();
+      return facade.pasteClipboard();
+    },
+    dispatchHotkeyAction: (action) => {
+      if (action.kind !== "copy-selected") cancelStagePreview();
+      facade.dispatchHotkeyAction(action);
+    },
+
+    setCanvasSizeMode: (nextMode) =>
+      executeCreatedCommand(() => createSetCanvasSizeModeCommand(nextMode)),
+    setCanvasFixedSize: (width, height) =>
+      executeCreatedCommand(() => createSetCanvasFixedSizeCommand(width, height)),
+    setCanvasBackgroundColor: (color) =>
+      executeCreatedCommand(() => createSetCanvasBackgroundColorCommand(color)),
+    setGridEnabled: (enabled) => executeCreatedCommand(() => createSetGridEnabledCommand(enabled)),
+    setGridSize: (size) => executeCreatedCommand(() => createSetGridSizeCommand(size)),
+    setGridColor: (color) => executeCreatedCommand(() => createSetGridColorCommand(color)),
+    setGridOpacity: (opacity) => executeCreatedCommand(() => createSetGridOpacityCommand(opacity)),
+    setGridStrokeWidth: (strokeWidth) =>
+      executeCreatedCommand(() => createSetGridStrokeWidthCommand(strokeWidth)),
+
+    addNodeFromMaterial: (params) => {
+      const material = facade
+        .getSnapshot()
+        .session.materials.find((item) => item.type === params.materialType);
+      if (!material) return COMMAND_NO_OP;
+      const frozenInput = Object.freeze({
+        material: cloneMaterial(material),
+        dropWorld: Object.freeze({ ...params.dropWorld }),
+        ...(params.textMultiFallback === undefined
+          ? {}
+          : { textMultiFallback: params.textMultiFallback }),
+        ...(params.fallbackTextMultiFallback === undefined
+          ? {}
+          : { fallbackTextMultiFallback: params.fallbackTextMultiFallback }),
+      });
+      return executeCreatedCommand(() => createAddNodeFromMaterialCommand(frozenInput));
+    },
+    patchNodeDeviceInfo: (params) =>
+      executeCreatedCommand(() =>
+        createSetNodeDeviceInfoCommand({
+          nodeId: params.id,
+          deviceId: params.deviceId,
+          deviceName: params.deviceName,
+        }),
+      ),
+    patchNodeText: (params) =>
+      executeCreatedCommand(() => createSetNodeTextCommand(params.id, params.text)),
+
+    addNodeDataBinding: (params) =>
+      executeCreatedCommand(() => createAddNodeDataBindingCommand({ ...params })),
+    patchNodeDataBinding: (params) =>
+      executeCreatedCommand(() => createUpdateNodeDataBindingCommand({ ...params })),
+    removeNodeDataBinding: (params) =>
+      executeCreatedCommand(() => createRemoveNodeDataBindingCommand({ ...params })),
+
+    addNodeVisualRule: (params) =>
+      executeCreatedCommand(() => createAddNodeVisualRuleCommand({ ...params })),
+    patchNodeVisualRule: (params) =>
+      executeCreatedCommand(() => createUpdateNodeVisualRuleCommand({ ...params })),
+    removeNodeVisualRule: (params) =>
+      executeCreatedCommand(() => createRemoveNodeVisualRuleCommand({ ...params })),
+
+    addRuntimeHttpDataset: (params = {}) =>
+      executeCreatedCommand(() => createAddRuntimeHttpDatasetCommand({ ...params })),
+    patchRuntimeHttpDataset: (params) =>
+      executeCreatedCommand(() => createUpdateRuntimeHttpDatasetCommand({ ...params })),
+    duplicateRuntimeHttpDataset: (params) => {
+      const sourceDataset = facade
+        .getSnapshot()
+        .document.runtimeDatasets?.find((dataset) => dataset.id === params.datasetId);
+      if (!sourceDataset) return COMMAND_NO_OP;
+      return executeCreatedCommand(() =>
+        createDuplicateRuntimeHttpDatasetCommand({
+          sourceDataset,
+          ...(params.nameSuffix === undefined ? {} : { nameSuffix: params.nameSuffix }),
+        }),
+      );
+    },
+    removeRuntimeHttpDataset: (params) =>
+      executeCreatedCommand(() => createRemoveRuntimeHttpDatasetCommand({ ...params })),
+    setRuntimeHttpDatasetEnabled: (params) =>
+      executeCreatedCommand(() => createSetRuntimeHttpDatasetEnabledCommand({ ...params })),
+    reorderRuntimeHttpDataset: (params) =>
+      executeCreatedCommand(() => createReorderRuntimeHttpDatasetCommand({ ...params })),
+
+    moveNodes: (patches) =>
+      executeCreatedCommand(() =>
+        createMoveNodesCommand(patches.map((item) => ({ id: item.id, patch: { ...item.patch } }))),
+      ),
+    transformNodes: (patches) =>
+      executeCreatedCommand(() =>
+        createTransformNodesCommand(
+          patches.map((item) => ({ id: item.id, patch: { ...item.patch } })),
+        ),
+      ),
+    patchNodesAppearance: (patches) =>
+      executeCreatedCommand(() =>
+        createPatchNodesAppearanceCommand(
+          patches.map((item) => ({ id: item.id, patch: { ...item.patch } })),
+        ),
+      ),
+    alignSelectedNodes: (params) => {
+      const targetIds = selectedTargetIds();
+      return executeCreatedCommand(() => createAlignNodesCommand({ targetIds, ...params }));
+    },
+    distributeSelectedNodes: (params) => {
+      const targetIds = selectedTargetIds();
+      return executeCreatedCommand(() => createDistributeNodesCommand({ targetIds, ...params }));
+    },
+    matchSelectedSizes: (params) => {
+      const snapshot = facade.getSnapshot();
+      const targetIds = Object.freeze([...snapshot.session.selectedNodeIds]);
+      const nodes = snapshot.document.nodes;
+      const materials = snapshot.session.materials;
+      return executeCreatedCommand(() =>
+        createMatchNodeSizesCommand({ targetIds, nodes, materials, ...params }),
+      );
+    },
+
+    applyLayerPatches: (patches) =>
+      executeCreatedCommand(() =>
+        createPatchNodeLayersCommand(patches.map((patch) => ({ ...patch }))),
+      ),
+    applyLayerReorder: (kind) => {
+      const targetIds = selectedTargetIds();
+      return executeCreatedCommand(() => createReorderNodeLayersCommand({ targetIds, kind }));
+    },
+    applyLayerStepMove: (kind) => {
+      const targetIds = selectedTargetIds();
+      return executeCreatedCommand(() => createStepNodeLayersCommand({ targetIds, kind }));
+    },
+    bringSelectedToFront: () => {
+      const targetIds = selectedTargetIds();
+      return executeCreatedCommand(() =>
+        createReorderNodeLayersCommand({ targetIds, kind: "front" }),
+      );
+    },
+    sendSelectedToBack: () => {
+      const targetIds = selectedTargetIds();
+      return executeCreatedCommand(() =>
+        createReorderNodeLayersCommand({ targetIds, kind: "back" }),
+      );
+    },
+    bringSelectedForward: () => {
+      const targetIds = selectedTargetIds();
+      return executeCreatedCommand(() =>
+        createStepNodeLayersCommand({ targetIds, kind: "forward" }),
+      );
+    },
+    sendSelectedBackward: () => {
+      const targetIds = selectedTargetIds();
+      return executeCreatedCommand(() =>
+        createStepNodeLayersCommand({ targetIds, kind: "backward" }),
+      );
+    },
+
+    addPipeFromWorldPoints: (params) =>
+      executeCreatedCommand(() =>
+        createAddPipeCommand({ ...params, points: params.points.map((point) => ({ ...point })) }),
+      ),
+    patchPipeFromWorldPoints: (params) =>
+      executeCreatedCommand(() =>
+        createUpdatePipeGeometryCommand({
+          ...params,
+          pointsWorld: params.pointsWorld.map((point) => ({ ...point })),
+        }),
+      ),
+    patchPipeGeometryStyle: (params) =>
+      executeCreatedCommand(() =>
+        createUpdatePipeStyleCommand({ id: params.id, patch: { ...params.patch } }),
+      ),
+
+    deleteSelectedNodes: () => {
+      const targetIds = selectedTargetIds();
+      return executeCreatedCommand(() => createDeleteNodesCommand({ targetIds }));
+    },
+    setSelectedNodesVisible: (visible) => {
+      const targetIds = selectedTargetIds();
+      return executeCreatedCommand(() => createSetNodesVisibleCommand(targetIds, visible));
+    },
+    nudgeSelectedNodes: (params) => {
+      const targetIds = selectedTargetIds();
+      return executeCreatedCommand(() => createNudgeNodesCommand(targetIds, { ...params }));
+    },
   };
 
-  return {
+  const controller: EditorController = {
     subscribe,
     subscribeDocumentChanges,
     getSnapshot: () => cachedSnapshot,
     exportDocument: () => facade.exportDocument(),
+    importDocument,
+    resetDocument,
     setMode,
     setBindingValues,
     setMaterials: (materials) => facade.setMaterials(materials),
     actions,
   };
+  controllerStageCancelSlots.set(controller, stageCancelSlot);
+  return controller;
 }

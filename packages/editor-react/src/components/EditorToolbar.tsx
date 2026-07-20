@@ -1,7 +1,6 @@
 import { EditorMode, EditorTool, parseEditorDocumentJson } from "@ek-aiot/2d-editor-core";
 import { useRef, useState, type ChangeEvent } from "react";
 
-import { ApplyDocumentHistoryPolicy } from "../controller/editorController";
 import { useEditorController, useEditorSnapshot } from "../hooks/useEditorController";
 import type { ReactEditorMessages } from "../i18n/messages";
 import { DEFAULT_REACT_EDITOR_MESSAGES } from "../i18n/messages";
@@ -66,7 +65,7 @@ export function EditorToolbar({
 
   const readonlyMode = snapshot.mode !== EditorMode.EDIT;
   const selectedCount = snapshot.selectedNodeIds.length;
-  const activeTool = snapshot.headlessState.activeTool;
+  const activeTool = snapshot.session.activeTool;
 
   function clearIoMessage(): void {
     setIoMessage(null);
@@ -120,19 +119,16 @@ export function EditorToolbar({
 
     if (!confirmOverwrite(messages.feedback.importOverwriteConfirm)) return;
 
-    try {
-      controller.applyDocument(parsed.value, {
-        source: "user",
-        historyPolicy: ApplyDocumentHistoryPolicy.CHECKPOINT,
-      });
+    const result = controller.importDocument(parsed.value);
+    if (result.status !== "failed") {
       setIoMessage({ kind: "success", text: messages.feedback.importSuccess });
-    } catch (error) {
-      setErrorFeedback(
-        messages.feedback.importFailedPrefix,
-        error,
-        messages.feedback.readFileFailedFallback,
-      );
+      return;
     }
+    setErrorFeedback(
+      messages.feedback.importFailedPrefix,
+      new Error(result.message),
+      messages.feedback.readFileFailedFallback,
+    );
   }
 
   function onPngPixelRatioChange(event: ChangeEvent<HTMLSelectElement>): void {
@@ -188,7 +184,7 @@ export function EditorToolbar({
 
       <div className="ek-editor-react__toolbar-controls">
         <span className="ek-editor-react__toolbar-count">
-          {messages.shell.nodesCount}: {snapshot.headlessState.nodes.length}
+          {messages.shell.nodesCount}: {snapshot.document.nodes.length}
         </span>
 
         {!readonlyMode ? (

@@ -27,7 +27,6 @@ describe("editor-react public api", () => {
     expect(record.EditorToolbar).toBeTypeOf("function");
     expect(record.CanvasHost).toBeTypeOf("function");
     expect(record.createEditorController).toBeTypeOf("function");
-    expect(record.ApplyDocumentHistoryPolicy).toBeTypeOf("object");
     expect(record.EditorControllerProvider).toBeTypeOf("function");
     expect(record.useEditorController).toBeTypeOf("function");
     expect(record.useEditorSnapshot).toBeTypeOf("function");
@@ -48,6 +47,14 @@ describe("editor-react public api", () => {
       "useEditorStore",
       "DEFAULT_EDITOR_STORE_ID",
       "EditorControllerContext",
+      "ApplyDocumentHistoryPolicy",
+      "ApplyDocumentHistoryPolicyType",
+      "EditorDocumentChangeMeta",
+      "applyDocument",
+      "initialHeadlessState",
+      "HeadlessState",
+      "registerEditorControllerStageCancel",
+      "cancelEditorControllerStagePreview",
       "useGeometryDraft",
       "useRuntimeRuleDraft",
     ];

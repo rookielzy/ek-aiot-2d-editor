@@ -7,15 +7,18 @@ export type { EditorToolbarProps, PngPixelRatio } from "./components/EditorToolb
 export { CanvasHost } from "./CanvasHost";
 export type { CanvasHostProps } from "./CanvasHost";
 
-export { ApplyDocumentHistoryPolicy, createEditorController } from "./controller/editorController";
+export { createEditorController } from "./controller/editorController";
 export type {
-  ApplyDocumentHistoryPolicy as ApplyDocumentHistoryPolicyType,
   CreateEditorControllerOptions,
   EditorController,
+  EditorControllerActions,
+  EditorControllerDocumentChangeListener,
   EditorControllerListener,
   EditorControllerSnapshot,
-  EditorDocumentChangeMeta,
+  EditorControllerStageProjection,
 } from "./controller/editorController";
+
+export type { DocumentChangeEvent } from "@ek-aiot/2d-editor-core";
 
 export { EditorControllerProvider } from "./controller/editorControllerContext";
 export type { EditorControllerProviderProps } from "./controller/editorControllerContext";

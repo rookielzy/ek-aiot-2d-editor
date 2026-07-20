@@ -241,7 +241,7 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
     const controller = createEditorController({
       initialDocument: createDoc([createRectNode({ id: "n1" })]),
     });
-    const applySpy = vi.spyOn(controller, "applyDocument");
+    const importSpy = vi.spyOn(controller, "importDocument");
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
     const { container } = await render(
@@ -274,7 +274,8 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
     await flushPromises();
 
     expect(confirmSpy).toHaveBeenCalledWith("导入会覆盖当前画布与节点，是否继续？");
-    expect(applySpy).toHaveBeenCalledTimes(1);
+    expect(importSpy).toHaveBeenCalledTimes(1);
+    expect(importSpy.mock.results[0]?.value).toMatchObject({ status: "changed" });
     expect(input.value).toBe("");
     expect(container.textContent).toContain("导入成功");
 
@@ -287,7 +288,7 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await flushPromises();
-    expect(applySpy).toHaveBeenCalledTimes(1);
+    expect(importSpy).toHaveBeenCalledTimes(1);
 
     Object.defineProperty(input, "files", {
       configurable: true,
@@ -298,7 +299,24 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
     });
     await flushPromises();
     expect(container.textContent).toContain("导入失败");
-    expect(applySpy).toHaveBeenCalledTimes(1);
+    expect(importSpy).toHaveBeenCalledTimes(1);
+
+    importSpy.mockReturnValueOnce({
+      status: "failed",
+      reason: "invalid-document",
+      message: "document rejected",
+    });
+    confirmSpy.mockReturnValue(true);
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: [new File([JSON.stringify(createDoc())], "rejected.json")],
+    });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await flushPromises();
+    expect(importSpy).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain("document rejected");
   });
 
   it("PNG 比例、pending 状态、失败反馈和视图错误都有有界 UI 反馈", async () => {
