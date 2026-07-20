@@ -1,88 +1,66 @@
-import type { NodeInstance } from "@ek-aiot/2d-editor-core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { DeepReadonly, NodeInstance } from "@ek-aiot/2d-editor-core";
+
+import type { ControlDraftCommitResult } from "../controller/controlDraftCoordinator";
+import { useControlDraftSession } from "./useControlDraftSession";
 
 export type DeviceField = "deviceId" | "deviceName";
 
-type DeviceDraft = Record<DeviceField, string>;
+type ReadonlyNode = DeepReadonly<NodeInstance>;
 
-const EMPTY_DRAFT: DeviceDraft = {
-  deviceId: "",
-  deviceName: "",
-};
-
-function createDraftFromNode(node: NodeInstance | null): DeviceDraft {
-  if (!node) return { ...EMPTY_DRAFT };
-  return {
-    deviceId: node.businessData.deviceInfo.deviceId ?? "",
-    deviceName: node.businessData.deviceInfo.deviceName ?? "",
-  };
-}
+const NO_OP_RESULT: ControlDraftCommitResult = Object.freeze({ status: "no-op" });
 
 export function useDeviceDraft(params: {
-  node: NodeInstance | null;
+  node: ReadonlyNode | null;
   editable: boolean;
-  commit: (payload: { deviceId: string; deviceName: string }) => NodeInstance | null;
+  commit: (payload: {
+    readonly nodeId: string;
+    readonly deviceId: string;
+    readonly deviceName: string;
+  }) => ControlDraftCommitResult;
+  resolveFreshNode: () => ReadonlyNode | null;
 }) {
-  const [draft, setDraft] = useState<DeviceDraft>(() => createDraftFromNode(params.node));
-  const editingFieldRef = useRef<DeviceField | null>(null);
+  const targetKey = `device:${params.node?.id ?? "none"}:type:${params.node?.type ?? "none"}`;
+  const enabled = params.editable && params.node !== null;
 
-  const nodeRef = useRef(params.node);
-  nodeRef.current = params.node;
-
-  const syncDraftFromNode = useCallback((node: NodeInstance | null) => {
-    setDraft(createDraftFromNode(node));
-  }, []);
-
-  useEffect(() => {
-    editingFieldRef.current = null;
-    syncDraftFromNode(params.node);
-  }, [params.node?.id, syncDraftFromNode]);
-
-  useEffect(() => {
-    if (editingFieldRef.current !== null) return;
-    syncDraftFromNode(params.node);
-  }, [params.node, syncDraftFromNode]);
-
-  useEffect(() => {
-    if (params.editable) return;
-    editingFieldRef.current = null;
-    syncDraftFromNode(params.node);
-  }, [params.editable, params.node, syncDraftFromNode]);
-
-  function onFocus(field: DeviceField): void {
-    editingFieldRef.current = field;
+  function commitField(field: DeviceField, value: string): ControlDraftCommitResult {
+    const node = params.resolveFreshNode();
+    if (!node) return NO_OP_RESULT;
+    const device = node.businessData.deviceInfo;
+    return params.commit({
+      nodeId: node.id,
+      deviceId: field === "deviceId" ? value : (device.deviceId ?? ""),
+      deviceName: field === "deviceName" ? value : (device.deviceName ?? ""),
+    });
   }
 
-  function onInput(field: DeviceField, raw: string): void {
-    setDraft((prev) => ({ ...prev, [field]: raw }));
+  const deviceIdSession = useControlDraftSession({
+    targetKey,
+    fieldKey: "device.deviceId",
+    enabled,
+    canonicalValue: params.node?.businessData.deviceInfo.deviceId ?? "",
+    commit: (value) => commitField("deviceId", value),
+  });
+  const deviceNameSession = useControlDraftSession({
+    targetKey,
+    fieldKey: "device.deviceName",
+    enabled,
+    canonicalValue: params.node?.businessData.deviceInfo.deviceName ?? "",
+    commit: (value) => commitField("deviceName", value),
+  });
+
+  function sessionFor(field: DeviceField) {
+    return field === "deviceId" ? deviceIdSession : deviceNameSession;
   }
 
-  function onBlur(): void {
-    editingFieldRef.current = null;
-    const node = nodeRef.current;
-    if (!node) return;
-    if (!params.editable) {
-      syncDraftFromNode(node);
-      return;
-    }
-
-    const next = params.commit(draft);
-    syncDraftFromNode(next ?? node);
-  }
-
-  function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>, field: DeviceField): void {
-    editingFieldRef.current = field;
-    if (event.key === "Enter") {
-      event.preventDefault();
-      event.currentTarget.blur();
-      return;
-    }
-
-    if (event.key === "Escape") {
-      event.preventDefault();
-      syncDraftFromNode(nodeRef.current);
-    }
-  }
-
-  return { draft, onFocus, onInput, onBlur, onKeyDown };
+  return {
+    draft: {
+      deviceId: deviceIdSession.value,
+      deviceName: deviceNameSession.value,
+    },
+    onFocus: (field: DeviceField) => sessionFor(field).begin(),
+    onInput: (field: DeviceField, raw: string) => sessionFor(field).input(raw),
+    onBlur: (field: DeviceField) => sessionFor(field).commit(),
+    onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>, field: DeviceField) =>
+      sessionFor(field).onKeyDown(event),
+  };
 }

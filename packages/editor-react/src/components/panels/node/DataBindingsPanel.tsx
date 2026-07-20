@@ -1,4 +1,4 @@
-import type { DataBindingItem, NodeInstance } from "@ek-aiot/2d-editor-core";
+import type { DeepReadonly, NodeInstance } from "@ek-aiot/2d-editor-core";
 
 import { useEditorController } from "../../../hooks/useEditorController";
 import { useDataBindingDrafts } from "../../../hooks/useDataBindingDrafts";
@@ -7,7 +7,7 @@ import { DataBindingCard } from "./DataBindingCard";
 import { FieldLabel, HelperText, PanelCard } from "../panelShared";
 
 export type DataBindingsPanelProps = {
-  node: NodeInstance;
+  node: DeepReadonly<NodeInstance>;
   editable: boolean;
   messages: ReactEditorMessages;
 };
@@ -17,7 +17,6 @@ export function DataBindingsPanel({ node, editable, messages }: DataBindingsPane
   const msg = messages.dataBindings;
   const enabled = editable && Boolean(node.businessData.deviceInfo.isBound);
   const drafts = useDataBindingDrafts({
-    node,
     enabled,
     addBinding: () =>
       controller.actions.addNodeDataBinding({
@@ -26,10 +25,6 @@ export function DataBindingsPanel({ node, editable, messages }: DataBindingsPane
       }),
     removeBinding: (bindingId) =>
       controller.actions.removeNodeDataBinding({ nodeId: node.id, bindingId }),
-    patchBinding: (binding: DataBindingItem) =>
-      controller.actions.patchNodeDataBinding({ nodeId: node.id, binding }),
-    resolveFreshNode: () =>
-      controller.getSnapshot().headlessState.nodes.find((item) => item.id === node.id) ?? null,
   });
 
   return (
@@ -58,17 +53,11 @@ export function DataBindingsPanel({ node, editable, messages }: DataBindingsPane
         {node.businessData.dataBindings.map((binding) => (
           <DataBindingCard
             key={binding.id}
+            nodeId={node.id}
             binding={binding}
-            draft={drafts.draftById[binding.id] ?? null}
             enabled={enabled}
             messages={messages}
             onRemove={drafts.onRemove}
-            onFocus={drafts.onFocus}
-            onInput={drafts.onInput}
-            onAlignChange={drafts.onAlignChange}
-            onVisibleChange={drafts.onVisibleChange}
-            onBlur={drafts.onBlur}
-            onKeyDown={drafts.onKeyDown}
           />
         ))}
       </div>

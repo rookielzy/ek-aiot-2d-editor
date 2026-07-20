@@ -1,34 +1,28 @@
 import type {
-  NodeInstance,
+  AddNodeVisualRuleCommandOutput,
+  DeepReadonly,
+  DocumentCommandExecutionResult,
   RuntimeVisualRule,
   RuntimeVisualRuleTargetType,
 } from "@ek-aiot/2d-editor-core";
-import { useCallback, useEffect, useRef, useState } from "react";
 
+import type { ControlDraftCommitResult } from "../controller/controlDraftCoordinator";
 import { clamp01, parseFiniteNumber } from "../utils/numberInput";
+import { useControlDraftSession } from "./useControlDraftSession";
 
 type RuleMode = RuntimeVisualRule["mode"];
 type EnumWhen = string | number | boolean;
 type Target = RuntimeVisualRuleTargetType;
-type RuntimeRuleValueKind = "color" | "number01" | "visible";
-type VisibleDraftValue = "show" | "hide";
-
-export interface RuntimeRuleDraft {
-  propertyId: string;
-  mode: RuleMode;
-  booleanTrue: string;
-  booleanFalse: string;
-  enumCases: Array<{ when: string; value: string }>;
-  thresholdCases: Array<{ min: string; max: string; value: string }>;
-}
-
+export type RuntimeRuleValueKind = "color" | "number01" | "visible";
 export type RuntimeCaseKind = "enum" | "threshold";
 export type RuntimeCaseField = "when" | "value" | "min" | "max";
+export type ReadonlyRuntimeRule = DeepReadonly<RuntimeVisualRule>;
 
 const DEFAULT_COLOR_TRUE = "#22c55e";
 const DEFAULT_COLOR_FALSE = "#ef4444";
-const DEFAULT_NUMBER_TRUE = "0.2";
-const DEFAULT_NUMBER_FALSE = "1";
+const DEFAULT_NUMBER_TRUE = 0.2;
+const DEFAULT_NUMBER_FALSE = 1;
+const NO_OP_RESULT: ControlDraftCommitResult = Object.freeze({ status: "no-op" });
 
 function parseEnumWhen(raw: string): EnumWhen {
   const trimmed = raw.trim();
@@ -42,327 +36,259 @@ function parseThresholdBound(raw: string): number | undefined {
   return parseFiniteNumber(raw) ?? undefined;
 }
 
-function visibleToDraft(value: boolean): VisibleDraftValue {
-  return value ? "show" : "hide";
-}
-
-function draftToVisible(value: string): boolean {
-  return value === "show";
-}
-
-function valueKindForTarget(target: Target): RuntimeRuleValueKind {
+export function valueKindForTarget(target: Target): RuntimeRuleValueKind {
   if (target === "fill" || target === "stroke") return "color";
   if (target === "visible") return "visible";
   return "number01";
 }
 
-function defaultValueForKind(kind: RuntimeRuleValueKind, truthy: boolean): string {
-  if (kind === "color") return truthy ? DEFAULT_COLOR_TRUE : DEFAULT_COLOR_FALSE;
-  if (kind === "visible") return truthy ? "show" : "hide";
-  return truthy ? DEFAULT_NUMBER_TRUE : DEFAULT_NUMBER_FALSE;
-}
-
-function normalizeDraftValue(kind: RuntimeRuleValueKind, raw: string, fallback: string): string {
-  if (kind === "visible") return raw === "hide" ? "hide" : "show";
-  if (kind === "number01") {
-    const parsed = parseFiniteNumber(raw);
-    if (parsed === null) return fallback;
-    return String(clamp01(parsed));
-  }
-  return raw.trim().length > 0 ? raw : fallback;
-}
-
-function stringifyRuleCaseValue(value: string | number | boolean): string {
-  if (typeof value === "boolean") return visibleToDraft(value);
+export function stringifyRuleCaseValue(value: string | number | boolean): string {
+  if (typeof value === "boolean") return value ? "show" : "hide";
   return String(value);
 }
 
-function createEmptyDraft(target: Target): RuntimeRuleDraft {
-  const kind = valueKindForTarget(target);
-  return {
-    propertyId: "",
-    mode: "enum",
-    booleanTrue: defaultValueForKind(kind, true),
-    booleanFalse: defaultValueForKind(kind, false),
-    enumCases: [],
-    thresholdCases: [],
-  };
+function normalizeColor(raw: string, truthy = true): string {
+  const value = raw.trim();
+  return value.length > 0 ? value : truthy ? DEFAULT_COLOR_TRUE : DEFAULT_COLOR_FALSE;
 }
 
-function resolveRule(node: NodeInstance | null, target: Target): RuntimeVisualRule | null {
-  return node?.runtimeStyle?.visualRules?.find((rule) => rule.target === target) ?? null;
+function normalizeNumber(raw: string, truthy = true): number {
+  const value = parseFiniteNumber(raw);
+  return value === null ? (truthy ? DEFAULT_NUMBER_TRUE : DEFAULT_NUMBER_FALSE) : clamp01(value);
 }
 
-function createDraftFromRule(rule: RuntimeVisualRule | null, target: Target): RuntimeRuleDraft {
-  if (!rule) return createEmptyDraft(target);
-
-  const kind = valueKindForTarget(target);
-  const draft = createEmptyDraft(target);
-  draft.propertyId = rule.propertyId;
-  draft.mode = rule.mode;
-
-  if (rule.mode === "boolean") {
-    const trueCase = rule.cases.find((item) => item.when === true);
-    const falseCase = rule.cases.find((item) => item.when === false);
-    draft.booleanTrue =
-      trueCase === undefined
-        ? defaultValueForKind(kind, true)
-        : stringifyRuleCaseValue(trueCase.value);
-    draft.booleanFalse =
-      falseCase === undefined
-        ? defaultValueForKind(kind, false)
-        : stringifyRuleCaseValue(falseCase.value);
-    return draft;
+function createRuleForMode(rule: RuntimeVisualRule, mode: RuleMode): RuntimeVisualRule {
+  if (rule.mode === mode) return rule;
+  const base = { id: rule.id, propertyId: rule.propertyId };
+  switch (rule.target) {
+    case "fill":
+      if (mode === "boolean") {
+        return {
+          ...base,
+          target: "fill",
+          mode,
+          cases: [
+            { when: true, value: DEFAULT_COLOR_TRUE },
+            { when: false, value: DEFAULT_COLOR_FALSE },
+          ],
+        };
+      }
+      return { ...base, target: "fill", mode, cases: [] };
+    case "stroke":
+      if (mode === "boolean") {
+        return {
+          ...base,
+          target: "stroke",
+          mode,
+          cases: [
+            { when: true, value: DEFAULT_COLOR_TRUE },
+            { when: false, value: DEFAULT_COLOR_FALSE },
+          ],
+        };
+      }
+      return { ...base, target: "stroke", mode, cases: [] };
+    case "opacity":
+      if (mode === "boolean") {
+        return {
+          ...base,
+          target: "opacity",
+          mode,
+          cases: [
+            { when: true, value: DEFAULT_NUMBER_TRUE },
+            { when: false, value: DEFAULT_NUMBER_FALSE },
+          ],
+        };
+      }
+      return { ...base, target: "opacity", mode, cases: [] };
+    case "blink":
+      if (mode === "boolean") {
+        return {
+          ...base,
+          target: "blink",
+          mode,
+          cases: [
+            { when: true, value: DEFAULT_NUMBER_TRUE },
+            { when: false, value: DEFAULT_NUMBER_FALSE },
+          ],
+        };
+      }
+      return { ...base, target: "blink", mode, cases: [] };
+    case "visible":
+      if (mode === "boolean") {
+        return {
+          ...base,
+          target: "visible",
+          mode,
+          cases: [
+            { when: true, value: true },
+            { when: false, value: false },
+          ],
+        };
+      }
+      return { ...base, target: "visible", mode, cases: [] };
   }
+}
 
+function setCaseValue(rule: RuntimeVisualRule, caseIndex: number, raw: string): boolean {
+  switch (rule.target) {
+    case "fill":
+    case "stroke": {
+      const item = rule.cases[caseIndex];
+      if (!item) return false;
+      item.value = normalizeColor(raw);
+      return true;
+    }
+    case "opacity":
+    case "blink": {
+      const item = rule.cases[caseIndex];
+      if (!item) return false;
+      item.value = normalizeNumber(raw);
+      return true;
+    }
+    case "visible": {
+      const item = rule.cases[caseIndex];
+      if (!item) return false;
+      item.value = raw !== "hide";
+      return true;
+    }
+  }
+}
+
+function appendDefaultCase(rule: RuntimeVisualRule): boolean {
+  if (rule.mode === "boolean") return false;
   if (rule.mode === "enum") {
-    draft.enumCases = rule.cases.map((item) => ({
-      when: String(item.when),
-      value: stringifyRuleCaseValue(item.value),
-    }));
-    return draft;
+    switch (rule.target) {
+      case "fill":
+      case "stroke":
+        rule.cases.push({ when: "", value: DEFAULT_COLOR_TRUE });
+        return true;
+      case "opacity":
+      case "blink":
+        rule.cases.push({ when: "", value: DEFAULT_NUMBER_TRUE });
+        return true;
+      case "visible":
+        rule.cases.push({ when: "", value: true });
+        return true;
+    }
   }
-
-  draft.thresholdCases = rule.cases.map((item) => ({
-    min:
-      typeof item.when.min === "number" && Number.isFinite(item.when.min)
-        ? String(item.when.min)
-        : "",
-    max:
-      typeof item.when.max === "number" && Number.isFinite(item.when.max)
-        ? String(item.when.max)
-        : "",
-    value: stringifyRuleCaseValue(item.value),
-  }));
-  return draft;
+  switch (rule.target) {
+    case "fill":
+    case "stroke":
+      rule.cases.push({ when: {}, value: DEFAULT_COLOR_TRUE });
+      return true;
+    case "opacity":
+    case "blink":
+      rule.cases.push({ when: {}, value: DEFAULT_NUMBER_TRUE });
+      return true;
+    case "visible":
+      rule.cases.push({ when: {}, value: true });
+      return true;
+  }
 }
 
-function normalizePayloadValue(
-  kind: RuntimeRuleValueKind,
+function updateCaseField(
+  rule: RuntimeVisualRule,
+  caseIndex: number,
+  field: RuntimeCaseField,
   raw: string,
-  fallback: string,
-): string | number | boolean {
-  if (kind === "visible") return draftToVisible(raw);
-  if (kind === "number01") return Number(normalizeDraftValue(kind, raw, fallback));
-  return normalizeDraftValue(kind, raw, fallback);
+): boolean {
+  if (field === "value") return setCaseValue(rule, caseIndex, raw);
+  if (rule.mode === "enum" && field === "when") {
+    const item = rule.cases[caseIndex];
+    if (!item) return false;
+    item.when = parseEnumWhen(raw);
+    return true;
+  }
+  if (rule.mode === "threshold" && (field === "min" || field === "max")) {
+    const item = rule.cases[caseIndex];
+    if (!item) return false;
+    const value = parseThresholdBound(raw);
+    if (value === undefined) delete item.when[field];
+    else item.when[field] = value;
+    return true;
+  }
+  return false;
 }
 
-function buildRuleFromDraft(params: {
-  id: string;
+export function useRuntimeRuleFieldDraft(params: {
+  nodeId: string;
+  ruleId: string;
   target: Target;
-  draft: RuntimeRuleDraft;
-}): RuntimeVisualRule {
-  const kind = valueKindForTarget(params.target);
-  const propertyId = params.draft.propertyId;
-
-  if (params.draft.mode === "boolean") {
-    return {
-      id: params.id,
-      propertyId,
-      target: params.target,
-      mode: "boolean",
-      cases: [
-        {
-          when: true,
-          value: normalizePayloadValue(
-            kind,
-            params.draft.booleanTrue,
-            defaultValueForKind(kind, true),
-          ),
-        },
-        {
-          when: false,
-          value: normalizePayloadValue(
-            kind,
-            params.draft.booleanFalse,
-            defaultValueForKind(kind, false),
-          ),
-        },
-      ],
-    } as RuntimeVisualRule;
-  }
-
-  if (params.draft.mode === "threshold") {
-    return {
-      id: params.id,
-      propertyId,
-      target: params.target,
-      mode: "threshold",
-      cases: params.draft.thresholdCases.map((item) => ({
-        when: { min: parseThresholdBound(item.min), max: parseThresholdBound(item.max) },
-        value: normalizePayloadValue(kind, item.value, defaultValueForKind(kind, true)),
-      })),
-    } as RuntimeVisualRule;
-  }
-
-  return {
-    id: params.id,
-    propertyId,
-    target: params.target,
-    mode: "enum",
-    cases: params.draft.enumCases.map((item) => ({
-      when: parseEnumWhen(item.when),
-      value: normalizePayloadValue(kind, item.value, defaultValueForKind(kind, true)),
-    })),
-  } as RuntimeVisualRule;
+  fieldKey: string;
+  canonicalValue: string;
+  enabled: boolean;
+  caseIndex?: number;
+  projectColor?: boolean;
+  commit: (value: string) => ControlDraftCommitResult;
+}) {
+  return useControlDraftSession({
+    targetKey: `rule:${params.nodeId}:${params.ruleId}:${params.target}`,
+    fieldKey: params.fieldKey,
+    enabled: params.enabled,
+    canonicalValue: params.canonicalValue,
+    createProjection:
+      params.projectColor && params.caseIndex !== undefined
+        ? (color) => ({
+            kind: "runtime-visual-rule-case-color",
+            nodeId: params.nodeId,
+            ruleId: params.ruleId,
+            caseIndex: params.caseIndex ?? -1,
+            color,
+          })
+        : undefined,
+    commit: params.commit,
+  });
 }
 
 export function useRuntimeRuleDraft(params: {
-  node: NodeInstance | null;
+  nodeId: string;
+  rule: ReadonlyRuntimeRule | null;
   target: Target;
   enabled: boolean;
-  addRule: (target: Target) => string | null;
-  patchRule: (rule: RuntimeVisualRule) => void;
-  removeRule: (ruleId: string) => void;
-  resolveFreshNode: () => NodeInstance | null;
+  addRule: (target: Target) => DocumentCommandExecutionResult<AddNodeVisualRuleCommandOutput>;
+  patchRule: (rule: RuntimeVisualRule) => ControlDraftCommitResult;
+  removeRule: (ruleId: string) => ControlDraftCommitResult;
+  resolveFreshDetachedRule: () => RuntimeVisualRule | null;
 }) {
-  const [draft, setDraft] = useState<RuntimeRuleDraft>(() =>
-    createDraftFromRule(resolveRule(params.node, params.target), params.target),
-  );
-  const editingKeyRef = useRef<string | null>(null);
-
-  const nodeRef = useRef(params.node);
-  nodeRef.current = params.node;
-
-  const rule = resolveRule(params.node, params.target);
-  const valueKind = valueKindForTarget(params.target);
-
-  const syncFromRule = useCallback(
-    (node: NodeInstance | null) => {
-      setDraft(createDraftFromRule(resolveRule(node, params.target), params.target));
-    },
-    [params.target],
-  );
-
-  useEffect(() => {
-    editingKeyRef.current = null;
-    syncFromRule(params.node);
-  }, [rule?.id, syncFromRule]);
-
-  useEffect(() => {
-    if (editingKeyRef.current !== null) return;
-    syncFromRule(params.node);
-  }, [params.node, syncFromRule]);
-
-  useEffect(() => {
-    if (params.enabled) return;
-    editingKeyRef.current = null;
-    syncFromRule(params.node);
-  }, [params.enabled, params.node, syncFromRule]);
-
-  function commitDraft(nextDraft: RuntimeRuleDraft): void {
-    const currentRule = resolveRule(nodeRef.current, params.target);
-    if (!currentRule || !params.enabled) return;
-    params.patchRule(
-      buildRuleFromDraft({ id: currentRule.id, target: params.target, draft: nextDraft }),
-    );
-    syncFromRule(params.resolveFreshNode());
-  }
-
-  function onToggleEnabled(checked: boolean): void {
-    if (!params.enabled) return;
-    const currentRule = resolveRule(nodeRef.current, params.target);
-    if (checked) params.addRule(params.target);
-    else if (currentRule) params.removeRule(currentRule.id);
-    syncFromRule(params.resolveFreshNode());
-  }
-
-  function onFocus(key: string): void {
-    editingKeyRef.current = `${params.target}:${key}`;
-  }
-
-  function onFieldInput(field: "propertyId" | "booleanTrue" | "booleanFalse", value: string): void {
-    setDraft((prev) => ({ ...prev, [field]: value }));
-  }
-
-  function onModeChange(mode: RuleMode): void {
-    const nextDraft = { ...draft, mode };
-    setDraft(nextDraft);
-    commitDraft(nextDraft);
-  }
-
-  function onCaseInput(
-    caseKind: RuntimeCaseKind,
-    index: number,
-    field: RuntimeCaseField,
-    value: string,
-  ): void {
-    setDraft((prev) => {
-      if (caseKind === "enum") {
-        const enumCases = prev.enumCases.map((item, itemIndex) =>
-          itemIndex === index ? { ...item, [field === "value" ? "value" : "when"]: value } : item,
-        );
-        return { ...prev, enumCases };
-      }
-
-      const thresholdCases = prev.thresholdCases.map((item, itemIndex) =>
-        itemIndex === index ? { ...item, [field]: value } : item,
-      );
-      return { ...prev, thresholdCases };
-    });
-  }
-
-  function onBlur(): void {
-    editingKeyRef.current = null;
-    if (!params.enabled) {
-      syncFromRule(nodeRef.current);
-      return;
-    }
-    commitDraft(draft);
-  }
-
-  function onKeyDown(event: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>): void {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      event.currentTarget.blur();
-      return;
-    }
-
-    if (event.key === "Escape") {
-      event.preventDefault();
-      syncFromRule(nodeRef.current);
-    }
-  }
-
-  function addCase(caseKind: RuntimeCaseKind): void {
-    if (!params.enabled) return;
-    const value = defaultValueForKind(valueKind, true);
-    const nextDraft: RuntimeRuleDraft =
-      caseKind === "enum"
-        ? { ...draft, enumCases: [...draft.enumCases, { when: "", value }] }
-        : {
-            ...draft,
-            thresholdCases: [...draft.thresholdCases, { min: "", max: "", value }],
-          };
-    setDraft(nextDraft);
-    commitDraft(nextDraft);
-  }
-
-  function removeCase(caseKind: RuntimeCaseKind, index: number): void {
-    if (!params.enabled) return;
-    const nextDraft: RuntimeRuleDraft =
-      caseKind === "enum"
-        ? { ...draft, enumCases: draft.enumCases.filter((_, itemIndex) => itemIndex !== index) }
-        : {
-            ...draft,
-            thresholdCases: draft.thresholdCases.filter((_, itemIndex) => itemIndex !== index),
-          };
-    setDraft(nextDraft);
-    commitDraft(nextDraft);
+  function updateCurrent(update: (rule: RuntimeVisualRule) => boolean): ControlDraftCommitResult {
+    if (!params.enabled) return NO_OP_RESULT;
+    const rule = params.resolveFreshDetachedRule();
+    if (!rule || !update(rule)) return NO_OP_RESULT;
+    return params.patchRule(rule);
   }
 
   return {
-    rule,
-    draft,
-    valueKind,
-    onToggleEnabled,
-    onFocus,
-    onFieldInput,
-    onModeChange,
-    onCaseInput,
-    onBlur,
-    onKeyDown,
-    addCase,
-    removeCase,
+    rule: params.rule,
+    valueKind: valueKindForTarget(params.target),
+    onToggleEnabled: (checked: boolean): string | boolean | null => {
+      if (!params.enabled) return null;
+      if (checked) {
+        const result = params.addRule(params.target);
+        return result.status === "changed" && result.output ? result.output.ruleId : null;
+      }
+      const ruleId = params.rule?.id;
+      return ruleId ? params.removeRule(ruleId).status === "changed" : false;
+    },
+    onModeChange: (mode: RuleMode): ControlDraftCommitResult => {
+      if (!params.enabled) return NO_OP_RESULT;
+      const rule = params.resolveFreshDetachedRule();
+      if (!rule) return NO_OP_RESULT;
+      const next = createRuleForMode(rule, mode);
+      return next === rule ? NO_OP_RESULT : params.patchRule(next);
+    },
+    commitPropertyId: (value: string) =>
+      updateCurrent((rule) => {
+        rule.propertyId = value.trim();
+        return true;
+      }),
+    commitCaseField: (caseIndex: number, field: RuntimeCaseField, value: string) =>
+      updateCurrent((rule) => updateCaseField(rule, caseIndex, field, value)),
+    addCase: () => updateCurrent(appendDefaultCase),
+    removeCase: (caseIndex: number) =>
+      updateCurrent((rule) => {
+        if (caseIndex < 0 || caseIndex >= rule.cases.length) return false;
+        rule.cases.splice(caseIndex, 1);
+        return true;
+      }),
   };
 }

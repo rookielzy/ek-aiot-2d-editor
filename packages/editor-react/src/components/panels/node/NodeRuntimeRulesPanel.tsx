@@ -1,4 +1,5 @@
 import type {
+  DeepReadonly,
   MaterialRenderType,
   NodeInstance,
   RuntimeVisualRule,
@@ -7,17 +8,21 @@ import type {
 
 import { useEditorController } from "../../../hooks/useEditorController";
 import {
+  stringifyRuleCaseValue,
   useRuntimeRuleDraft,
-  type RuntimeCaseKind,
-  type RuntimeRuleDraft,
+  useRuntimeRuleFieldDraft,
+  type ReadonlyRuntimeRule,
+  type RuntimeRuleValueKind,
 } from "../../../hooks/useRuntimeRuleDrafts";
 import type { ReactEditorMessages } from "../../../i18n/messages";
 import { FieldLabel, HelperText, PanelCard, PanelSectionTitle, RowField } from "../panelShared";
 
 type Target = RuntimeVisualRuleTargetType;
+type ReadonlyNode = DeepReadonly<NodeInstance>;
+type RuleDraftApi = ReturnType<typeof useRuntimeRuleDraft>;
 
 export type NodeRuntimeRulesPanelProps = {
-  node: NodeInstance;
+  node: ReadonlyNode;
   renderType: MaterialRenderType | null;
   editable: boolean;
   messages: ReactEditorMessages;
@@ -30,39 +35,120 @@ type RuleEditorConfig = {
   hidden?: boolean;
 };
 
-function ruleInputType(valueKind: "color" | "number01" | "visible"): "color" | "number" | "text" {
-  if (valueKind === "color") return "color";
-  if (valueKind === "number01") return "number";
-  return "text";
+function defaultRuleValue(target: Target, truthy: boolean): string {
+  if (target === "fill" || target === "stroke") return truthy ? "#22c55e" : "#ef4444";
+  if (target === "visible") return truthy ? "show" : "hide";
+  return truthy ? "0.2" : "1";
+}
+
+function thresholdBound(item: ReadonlyRuntimeRule["cases"][number], field: "min" | "max"): string {
+  const when = item.when;
+  if (typeof when !== "object" || when === null) return "";
+  const value = when[field];
+  return typeof value === "number" ? String(value) : "";
+}
+
+function RuleDraftInput({
+  nodeId,
+  rule,
+  fieldKey,
+  canonicalValue,
+  enabled,
+  type = "text",
+  caseIndex,
+  placeholder,
+  min,
+  max,
+  step,
+  compact = true,
+  onCommit,
+}: {
+  nodeId: string;
+  rule: ReadonlyRuntimeRule;
+  fieldKey: string;
+  canonicalValue: string;
+  enabled: boolean;
+  type?: "text" | "number" | "color";
+  caseIndex?: number;
+  placeholder?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  compact?: boolean;
+  onCommit: (value: string) => { readonly status: "changed" | "no-op" | "failed" };
+}) {
+  const color = type === "color";
+  const draft = useRuntimeRuleFieldDraft({
+    nodeId,
+    ruleId: rule.id,
+    target: rule.target,
+    fieldKey,
+    canonicalValue,
+    enabled,
+    caseIndex,
+    projectColor: color,
+    commit: onCommit,
+  });
+
+  return (
+    <input
+      className={
+        compact
+          ? "ek-editor-react__input ek-editor-react__input--compact-inline"
+          : "ek-editor-react__input"
+      }
+      type={type}
+      placeholder={placeholder}
+      min={min}
+      max={max}
+      step={step}
+      disabled={!enabled}
+      ref={color ? draft.colorInputRef : undefined}
+      value={draft.value}
+      onFocus={color ? undefined : draft.onFocus}
+      onChange={color ? () => {} : (event) => draft.onInput(event.currentTarget.value)}
+      onBlur={color ? undefined : draft.onBlur}
+      onKeyDown={color ? undefined : draft.onKeyDown}
+    />
+  );
 }
 
 function RuleValueInput({
+  nodeId,
+  rule,
+  caseIndex,
   valueKind,
   value,
-  disabled,
-  onFocus,
-  onChange,
-  onBlur,
-  onKeyDown,
+  enabled,
+  onCommit,
 }: {
-  valueKind: "color" | "number01" | "visible";
+  nodeId: string;
+  rule: ReadonlyRuntimeRule;
+  caseIndex: number;
+  valueKind: RuntimeRuleValueKind;
   value: string;
-  disabled: boolean;
-  onFocus: () => void;
-  onChange: (value: string) => void;
-  onBlur: () => void;
-  onKeyDown: (event: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => void;
+  enabled: boolean;
+  onCommit: (value: string) => { readonly status: "changed" | "no-op" | "failed" };
 }) {
+  const draft = useRuntimeRuleFieldDraft({
+    nodeId,
+    ruleId: rule.id,
+    target: rule.target,
+    fieldKey: `case.${caseIndex}.value`,
+    canonicalValue: value,
+    enabled: enabled && valueKind !== "visible",
+    caseIndex,
+    projectColor: valueKind === "color",
+    commit: onCommit,
+  });
+
   if (valueKind === "visible") {
     return (
       <select
         className="ek-editor-react__select ek-editor-react__select--compact"
-        disabled={disabled}
+        disabled={!enabled}
         value={value === "hide" ? "hide" : "show"}
-        onFocus={onFocus}
-        onChange={(event) => onChange(event.currentTarget.value)}
-        onBlur={onBlur}
-        onKeyDown={onKeyDown}
+        onChange={(event) => enabled && onCommit(event.currentTarget.value)}
       >
         <option value="show">显示</option>
         <option value="hide">隐藏</option>
@@ -70,56 +156,42 @@ function RuleValueInput({
     );
   }
 
+  const color = valueKind === "color";
   return (
     <input
       className="ek-editor-react__input ek-editor-react__input--compact-inline"
-      type={ruleInputType(valueKind)}
-      min={valueKind === "number01" ? 0 : undefined}
-      max={valueKind === "number01" ? 1 : undefined}
-      step={valueKind === "number01" ? 0.05 : undefined}
-      disabled={disabled}
-      value={value}
-      onFocus={onFocus}
-      onChange={(event) => onChange(event.currentTarget.value)}
-      onBlur={onBlur}
-      onKeyDown={onKeyDown}
+      type={color ? "color" : "number"}
+      min={color ? undefined : 0}
+      max={color ? undefined : 1}
+      step={color ? undefined : 0.05}
+      disabled={!enabled}
+      ref={color ? draft.colorInputRef : undefined}
+      value={draft.value}
+      onFocus={color ? undefined : draft.onFocus}
+      onChange={color ? () => {} : (event) => draft.onInput(event.currentTarget.value)}
+      onBlur={color ? undefined : draft.onBlur}
+      onKeyDown={color ? undefined : draft.onKeyDown}
     />
   );
 }
 
 function RuleCases({
-  caseKind,
-  draft,
+  nodeId,
+  rule,
   valueKind,
-  disabled,
+  enabled,
   messages,
-  onFocus,
-  onCaseInput,
-  onBlur,
-  onKeyDown,
-  addCase,
-  removeCase,
+  draft,
 }: {
-  caseKind: RuntimeCaseKind;
-  draft: RuntimeRuleDraft;
-  valueKind: "color" | "number01" | "visible";
-  disabled: boolean;
+  nodeId: string;
+  rule: ReadonlyRuntimeRule;
+  valueKind: RuntimeRuleValueKind;
+  enabled: boolean;
   messages: ReactEditorMessages;
-  onFocus: (key: string) => void;
-  onCaseInput: (
-    caseKind: RuntimeCaseKind,
-    index: number,
-    field: "when" | "value" | "min" | "max",
-    value: string,
-  ) => void;
-  onBlur: () => void;
-  onKeyDown: (event: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => void;
-  addCase: (caseKind: RuntimeCaseKind) => void;
-  removeCase: (caseKind: RuntimeCaseKind, index: number) => void;
+  draft: RuleDraftApi;
 }) {
   const msg = messages.ruleCommon;
   const runtimeMsg = messages.runtimeRules;
-  const cases = caseKind === "enum" ? draft.enumCases : draft.thresholdCases;
 
   return (
     <div className="ek-editor-react__panel-stack">
@@ -128,80 +200,72 @@ function RuleCases({
         <button
           type="button"
           className="ek-editor-react__button ek-editor-react__button--primary"
-          disabled={disabled}
-          onClick={() => addCase(caseKind)}
+          disabled={!enabled}
+          onClick={draft.addCase}
         >
           {msg.add}
         </button>
       </div>
 
-      {cases.length === 0 ? <HelperText>{msg.emptyCases}</HelperText> : null}
-      {cases.map((item, index) => (
+      {rule.cases.length === 0 ? <HelperText>{msg.emptyCases}</HelperText> : null}
+      {rule.cases.map((item, index) => (
         <div
-          key={`${caseKind}-${index}`}
+          key={`${rule.mode}-${index}`}
           className={
-            caseKind === "enum"
+            rule.mode === "enum"
               ? "ek-editor-react__rule-case-grid ek-editor-react__rule-case-grid--enum"
               : "ek-editor-react__rule-case-grid ek-editor-react__rule-case-grid--threshold"
           }
         >
-          {caseKind === "enum" ? (
-            <input
-              className="ek-editor-react__input ek-editor-react__input--compact-inline"
-              type="text"
+          {rule.mode === "enum" ? (
+            <RuleDraftInput
+              nodeId={nodeId}
+              rule={rule}
+              fieldKey={`case.${index}.when`}
+              canonicalValue={String(item.when)}
+              enabled={enabled}
               placeholder={runtimeMsg.whenPlaceholder}
-              disabled={disabled}
-              value={"when" in item ? item.when : ""}
-              onFocus={() => onFocus(`enum:${index}:when`)}
-              onChange={(event) => onCaseInput("enum", index, "when", event.currentTarget.value)}
-              onBlur={onBlur}
-              onKeyDown={onKeyDown}
+              onCommit={(value) => draft.commitCaseField(index, "when", value)}
             />
-          ) : (
+          ) : rule.mode === "threshold" ? (
             <>
-              <input
-                className="ek-editor-react__input ek-editor-react__input--compact-inline"
+              <RuleDraftInput
+                nodeId={nodeId}
+                rule={rule}
+                fieldKey={`case.${index}.min`}
+                canonicalValue={thresholdBound(item, "min")}
+                enabled={enabled}
                 type="number"
                 placeholder={msg.minPlaceholder}
-                disabled={disabled}
-                value={"min" in item ? item.min : ""}
-                onFocus={() => onFocus(`threshold:${index}:min`)}
-                onChange={(event) =>
-                  onCaseInput("threshold", index, "min", event.currentTarget.value)
-                }
-                onBlur={onBlur}
-                onKeyDown={onKeyDown}
+                onCommit={(value) => draft.commitCaseField(index, "min", value)}
               />
-              <input
-                className="ek-editor-react__input ek-editor-react__input--compact-inline"
+              <RuleDraftInput
+                nodeId={nodeId}
+                rule={rule}
+                fieldKey={`case.${index}.max`}
+                canonicalValue={thresholdBound(item, "max")}
+                enabled={enabled}
                 type="number"
                 placeholder={msg.maxPlaceholder}
-                disabled={disabled}
-                value={"max" in item ? item.max : ""}
-                onFocus={() => onFocus(`threshold:${index}:max`)}
-                onChange={(event) =>
-                  onCaseInput("threshold", index, "max", event.currentTarget.value)
-                }
-                onBlur={onBlur}
-                onKeyDown={onKeyDown}
+                onCommit={(value) => draft.commitCaseField(index, "max", value)}
               />
             </>
-          )}
+          ) : null}
 
           <RuleValueInput
+            nodeId={nodeId}
+            rule={rule}
+            caseIndex={index}
             valueKind={valueKind}
-            value={item.value}
-            disabled={disabled}
-            onFocus={() => onFocus(`${caseKind}:${index}:value`)}
-            onChange={(value) => onCaseInput(caseKind, index, "value", value)}
-            onBlur={onBlur}
-            onKeyDown={onKeyDown}
+            value={stringifyRuleCaseValue(item.value)}
+            enabled={enabled}
+            onCommit={(value) => draft.commitCaseField(index, "value", value)}
           />
           <button
             type="button"
             className="ek-editor-react__button ek-editor-react__button--compact"
-            disabled={disabled}
-            onClick={() => removeCase(caseKind, index)}
+            disabled={!enabled}
+            onClick={() => draft.removeCase(index)}
           >
             {msg.removeShort}
           </button>
@@ -211,6 +275,10 @@ function RuleCases({
   );
 }
 
+function findRule(node: ReadonlyNode, target: Target): ReadonlyRuntimeRule | null {
+  return node.runtimeStyle?.visualRules?.find((rule) => rule.target === target) ?? null;
+}
+
 function RuntimeRuleTargetEditor({
   node,
   target,
@@ -218,7 +286,7 @@ function RuntimeRuleTargetEditor({
   enabled,
   messages,
 }: {
-  node: NodeInstance;
+  node: ReadonlyNode;
   target: Target;
   label: string;
   enabled: boolean;
@@ -227,19 +295,23 @@ function RuntimeRuleTargetEditor({
   const controller = useEditorController();
   const msg = messages.ruleCommon;
   const runtimeMsg = messages.runtimeRules;
+  const rule = findRule(node, target);
   const ruleDraft = useRuntimeRuleDraft({
-    node,
+    nodeId: node.id,
+    rule,
     target,
     enabled,
     addRule: (nextTarget) =>
       controller.actions.addNodeVisualRule({ nodeId: node.id, target: nextTarget }),
-    patchRule: (rule: RuntimeVisualRule) =>
-      controller.actions.patchNodeVisualRule({ nodeId: node.id, rule }),
+    patchRule: (nextRule: RuntimeVisualRule) =>
+      controller.actions.patchNodeVisualRule({ nodeId: node.id, rule: nextRule }),
     removeRule: (ruleId) => controller.actions.removeNodeVisualRule({ nodeId: node.id, ruleId }),
-    resolveFreshNode: () =>
-      controller.getSnapshot().headlessState.nodes.find((item) => item.id === node.id) ?? null,
+    resolveFreshDetachedRule: () =>
+      controller
+        .exportDocument()
+        .nodes.find((item) => item.id === node.id)
+        ?.runtimeStyle?.visualRules?.find((item) => item.target === target) ?? null,
   });
-  const rule = ruleDraft.rule;
   const disabled = !enabled;
 
   return (
@@ -258,25 +330,17 @@ function RuntimeRuleTargetEditor({
         <div className="ek-editor-react__panel-stack">
           <label className="ek-editor-react__field">
             <FieldLabel>{msg.propertyId}</FieldLabel>
-            <input
-              className={[
-                "ek-editor-react__input",
-                ruleDraft.draft.propertyId.trim().length === 0
-                  ? "ek-editor-react__input--warning"
-                  : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              type="text"
+            <RuleDraftInput
+              nodeId={node.id}
+              rule={rule}
+              fieldKey="propertyId"
+              canonicalValue={rule.propertyId}
+              enabled={enabled}
               placeholder={runtimeMsg.propertyIdPlaceholder}
-              disabled={disabled}
-              value={ruleDraft.draft.propertyId}
-              onFocus={() => ruleDraft.onFocus("propertyId")}
-              onChange={(event) => ruleDraft.onFieldInput("propertyId", event.currentTarget.value)}
-              onBlur={ruleDraft.onBlur}
-              onKeyDown={ruleDraft.onKeyDown}
+              compact={false}
+              onCommit={ruleDraft.commitPropertyId}
             />
-            {ruleDraft.draft.propertyId.trim().length === 0 ? (
+            {rule.propertyId.trim().length === 0 ? (
               <HelperText warning>{msg.propertyIdEmptyWarning}</HelperText>
             ) : null}
           </label>
@@ -286,7 +350,7 @@ function RuntimeRuleTargetEditor({
             <select
               className="ek-editor-react__select ek-editor-react__select--compact"
               disabled={disabled}
-              value={ruleDraft.draft.mode}
+              value={rule.mode}
               onChange={(event) => {
                 const mode = event.currentTarget.value;
                 if (mode === "boolean" || mode === "enum" || mode === "threshold") {
@@ -300,64 +364,47 @@ function RuntimeRuleTargetEditor({
             </select>
           </label>
 
-          {ruleDraft.draft.mode === "boolean" ? (
+          {rule.mode === "boolean" ? (
             <div className="ek-editor-react__field-grid ek-editor-react__field-grid--2">
-              <label className="ek-editor-react__field">
-                <FieldLabel>{target === "blink" ? runtimeMsg.trueDim : msg.trueLabel}</FieldLabel>
-                <RuleValueInput
-                  valueKind={ruleDraft.valueKind}
-                  value={ruleDraft.draft.booleanTrue}
-                  disabled={disabled}
-                  onFocus={() => ruleDraft.onFocus("booleanTrue")}
-                  onChange={(value) => ruleDraft.onFieldInput("booleanTrue", value)}
-                  onBlur={ruleDraft.onBlur}
-                  onKeyDown={ruleDraft.onKeyDown}
-                />
-              </label>
-              <label className="ek-editor-react__field">
-                <FieldLabel>{target === "blink" ? runtimeMsg.falseDim : msg.falseLabel}</FieldLabel>
-                <RuleValueInput
-                  valueKind={ruleDraft.valueKind}
-                  value={ruleDraft.draft.booleanFalse}
-                  disabled={disabled}
-                  onFocus={() => ruleDraft.onFocus("booleanFalse")}
-                  onChange={(value) => ruleDraft.onFieldInput("booleanFalse", value)}
-                  onBlur={ruleDraft.onBlur}
-                  onKeyDown={ruleDraft.onKeyDown}
-                />
-              </label>
+              {[true, false].map((truthy) => {
+                const caseIndex = rule.cases.findIndex((item) => item.when === truthy);
+                const item = rule.cases[caseIndex];
+                return (
+                  <label key={String(truthy)} className="ek-editor-react__field">
+                    <FieldLabel>
+                      {target === "blink"
+                        ? truthy
+                          ? runtimeMsg.trueDim
+                          : runtimeMsg.falseDim
+                        : truthy
+                          ? msg.trueLabel
+                          : msg.falseLabel}
+                    </FieldLabel>
+                    <RuleValueInput
+                      nodeId={node.id}
+                      rule={rule}
+                      caseIndex={caseIndex}
+                      valueKind={ruleDraft.valueKind}
+                      value={
+                        item ? stringifyRuleCaseValue(item.value) : defaultRuleValue(target, truthy)
+                      }
+                      enabled={enabled && caseIndex >= 0}
+                      onCommit={(value) => ruleDraft.commitCaseField(caseIndex, "value", value)}
+                    />
+                  </label>
+                );
+              })}
             </div>
           ) : null}
 
-          {ruleDraft.draft.mode === "enum" ? (
+          {rule.mode === "enum" || rule.mode === "threshold" ? (
             <RuleCases
-              caseKind="enum"
-              draft={ruleDraft.draft}
+              nodeId={node.id}
+              rule={rule}
               valueKind={ruleDraft.valueKind}
-              disabled={disabled}
+              enabled={enabled}
               messages={messages}
-              onFocus={ruleDraft.onFocus}
-              onCaseInput={ruleDraft.onCaseInput}
-              onBlur={ruleDraft.onBlur}
-              onKeyDown={ruleDraft.onKeyDown}
-              addCase={ruleDraft.addCase}
-              removeCase={ruleDraft.removeCase}
-            />
-          ) : null}
-
-          {ruleDraft.draft.mode === "threshold" ? (
-            <RuleCases
-              caseKind="threshold"
-              draft={ruleDraft.draft}
-              valueKind={ruleDraft.valueKind}
-              disabled={disabled}
-              messages={messages}
-              onFocus={ruleDraft.onFocus}
-              onCaseInput={ruleDraft.onCaseInput}
-              onBlur={ruleDraft.onBlur}
-              onKeyDown={ruleDraft.onKeyDown}
-              addCase={ruleDraft.addCase}
-              removeCase={ruleDraft.removeCase}
+              draft={ruleDraft}
             />
           ) : null}
         </div>

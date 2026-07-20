@@ -1,4 +1,4 @@
-import type { NodeInstance } from "@ek-aiot/2d-editor-core";
+import type { DeepReadonly, NodeInstance } from "@ek-aiot/2d-editor-core";
 
 import { useEditorController } from "../../../hooks/useEditorController";
 import { useDeviceDraft, type DeviceField } from "../../../hooks/useDeviceDraft";
@@ -6,7 +6,7 @@ import type { ReactEditorMessages } from "../../../i18n/messages";
 import { FieldLabel, HelperText, PanelCard } from "../panelShared";
 
 export type DeviceBindingFormProps = {
-  node: NodeInstance;
+  node: DeepReadonly<NodeInstance>;
   editable: boolean;
   messages: ReactEditorMessages;
 };
@@ -22,13 +22,14 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
   const draft = useDeviceDraft({
     node,
     editable,
-    commit: (payload) => {
-      if (!editable) return node;
-      controller.actions.patchNodeDeviceInfo({ id: node.id, ...payload });
-      return (
-        controller.getSnapshot().headlessState.nodes.find((item) => item.id === node.id) ?? null
-      );
-    },
+    commit: (payload) =>
+      controller.actions.patchNodeDeviceInfo({
+        id: payload.nodeId,
+        deviceId: payload.deviceId,
+        deviceName: payload.deviceName,
+      }),
+    resolveFreshNode: () =>
+      controller.getSnapshot().document.nodes.find((item) => item.id === node.id) ?? null,
   });
 
   return (
@@ -59,7 +60,7 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
             value={draft.draft[item.field]}
             onFocus={() => draft.onFocus(item.field)}
             onChange={(event) => draft.onInput(item.field, event.currentTarget.value)}
-            onBlur={draft.onBlur}
+            onBlur={() => draft.onBlur(item.field)}
             onKeyDown={(event) => draft.onKeyDown(event, item.field)}
           />
           {item.field === "deviceId" ? <HelperText>{msg.deviceIdHelper}</HelperText> : null}

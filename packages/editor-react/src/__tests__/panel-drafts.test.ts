@@ -1,12 +1,22 @@
 import { describe, expect, it } from "vitest";
 
 import { parsePipeFlowValueList } from "../hooks/usePipeStyleDraft";
+import { stringifyRuleCaseValue, valueKindForTarget } from "../hooks/useRuntimeRuleDrafts";
 import { MaterialMergeStrategy, resolveReactEditorMaterials } from "../materials/resolve";
 import { createBuiltinMaterials } from "../materials";
 
 describe("panel draft helpers", () => {
   it("parsePipeFlowValueList 支持英文/中文逗号，并转换 boolean/number/string", () => {
     expect(parsePipeFlowValueList("true, false，1, open")).toEqual([true, false, 1, "open"]);
+  });
+
+  it("runtime rule helper 保留 target value kind 与 visible draft 映射", () => {
+    expect(valueKindForTarget("fill")).toBe("color");
+    expect(valueKindForTarget("opacity")).toBe("number01");
+    expect(valueKindForTarget("visible")).toBe("visible");
+    expect(stringifyRuleCaseValue(true)).toBe("show");
+    expect(stringifyRuleCaseValue(false)).toBe("hide");
+    expect(stringifyRuleCaseValue(0.5)).toBe("0.5");
   });
 
   it("resolveReactEditorMaterials 支持 append 覆盖、replace 只保留宿主物料且 clone 输入", () => {

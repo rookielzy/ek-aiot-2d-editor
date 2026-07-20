@@ -1,29 +1,21 @@
-import type { DataBindingItem } from "@ek-aiot/2d-editor-core";
+import type { DataBindingItem, DeepReadonly } from "@ek-aiot/2d-editor-core";
 
-import type {
-  BindingAlign,
-  DataBindingDraft,
-  DataBindingDraftField,
+import {
+  useDataBindingDraft,
+  type DataBindingDraftField,
 } from "../../../hooks/useDataBindingDrafts";
+import { useEditorController } from "../../../hooks/useEditorController";
 import type { ReactEditorMessages } from "../../../i18n/messages";
-import { formatNumberForInput } from "../../../utils/numberInput";
 import { FieldLabel, PanelCard, RowField } from "../panelShared";
 
+type ReadonlyDataBinding = DeepReadonly<DataBindingItem>;
+
 export type DataBindingCardProps = {
-  binding: DataBindingItem;
-  draft: DataBindingDraft | null;
+  nodeId: string;
+  binding: ReadonlyDataBinding;
   enabled: boolean;
   messages: ReactEditorMessages;
-  onRemove: (bindingId: string) => void;
-  onFocus: (bindingId: string, field: string) => void;
-  onInput: (bindingId: string, field: DataBindingDraftField, raw: string) => void;
-  onAlignChange: (bindingId: string, value: BindingAlign) => void;
-  onVisibleChange: (bindingId: string, visible: boolean) => void;
-  onBlur: (bindingId: string) => void;
-  onKeyDown: (
-    event: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
-    bindingId: string,
-  ) => void;
+  onRemove: (bindingId: string) => boolean;
 };
 
 type TextFieldSpec = {
@@ -32,35 +24,26 @@ type TextFieldSpec = {
   type?: "text" | "number" | "color";
   min?: number;
   step?: number;
-  fallback: string;
 };
 
+type BindingDraftApi = ReturnType<typeof useDataBindingDraft>;
+
 function TextField({
-  binding,
   spec,
   enabled,
-  onFocus,
-  onInput,
-  onBlur,
-  onKeyDown,
+  draft,
 }: {
-  binding: DataBindingItem;
   spec: TextFieldSpec;
   enabled: boolean;
-  onFocus: (bindingId: string, field: string) => void;
-  onInput: (bindingId: string, field: DataBindingDraftField, raw: string) => void;
-  onBlur: (bindingId: string) => void;
-  onKeyDown: (
-    event: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
-    bindingId: string,
-  ) => void;
+  draft: BindingDraftApi;
 }) {
+  const isColor = spec.type === "color";
   return (
     <label className="ek-editor-react__field">
       <FieldLabel>{spec.label}</FieldLabel>
       <input
         className={
-          spec.type === "color"
+          isColor
             ? "ek-editor-react__input ek-editor-react__input--compact"
             : "ek-editor-react__input"
         }
@@ -68,84 +51,53 @@ function TextField({
         min={spec.min}
         step={spec.step}
         disabled={!enabled}
-        value={spec.fallback}
-        onFocus={() => onFocus(binding.id, spec.field)}
-        onChange={(event) => onInput(binding.id, spec.field, event.currentTarget.value)}
-        onBlur={() => onBlur(binding.id)}
-        onKeyDown={(event) => onKeyDown(event, binding.id)}
+        ref={isColor ? draft.fillColorInputRef : undefined}
+        value={draft.draft[spec.field]}
+        onFocus={isColor ? undefined : () => draft.onFocus(spec.field)}
+        onChange={
+          isColor ? () => {} : (event) => draft.onInput(spec.field, event.currentTarget.value)
+        }
+        onBlur={isColor ? undefined : () => draft.onBlur(spec.field)}
+        onKeyDown={isColor ? undefined : (event) => draft.onKeyDown(spec.field, event)}
       />
     </label>
   );
 }
 
 export function DataBindingCard({
+  nodeId,
   binding,
-  draft,
   enabled,
   messages,
   onRemove,
-  onFocus,
-  onInput,
-  onAlignChange,
-  onVisibleChange,
-  onBlur,
-  onKeyDown,
 }: DataBindingCardProps) {
+  const controller = useEditorController();
+  const draft = useDataBindingDraft({
+    nodeId,
+    binding,
+    enabled,
+    patchBinding: (nextBinding) =>
+      controller.actions.patchNodeDataBinding({ nodeId, binding: nextBinding }),
+    resolveFreshBinding: () =>
+      controller
+        .getSnapshot()
+        .document.nodes.find((node) => node.id === nodeId)
+        ?.businessData.dataBindings.find((item) => item.id === binding.id) ?? null,
+  });
   const msg = messages.dataBindingCard;
   const title = binding.propertyName || binding.propertyId || msg.fallbackTitle;
   const specs: TextFieldSpec[] = [
-    {
-      field: "propertyId",
-      label: msg.propertyId,
-      fallback: draft?.propertyId ?? binding.propertyId,
-    },
-    {
-      field: "propertyName",
-      label: msg.propertyName,
-      fallback: draft?.propertyName ?? binding.propertyName,
-    },
-    {
-      field: "x",
-      label: "X",
-      type: "number",
-      fallback: draft?.x ?? formatNumberForInput(binding.relativeVisual.x),
-    },
-    {
-      field: "y",
-      label: "Y",
-      type: "number",
-      fallback: draft?.y ?? formatNumberForInput(binding.relativeVisual.y),
-    },
-    {
-      field: "fontSize",
-      label: msg.fontSize,
-      type: "number",
-      min: 8,
-      step: 1,
-      fallback: draft?.fontSize ?? formatNumberForInput(binding.relativeVisual.fontSize),
-    },
-    {
-      field: "fill",
-      label: msg.color,
-      type: "color",
-      fallback: draft?.fill ?? binding.relativeVisual.fill,
-    },
-    {
-      field: "fontFamily",
-      label: msg.fontFamily,
-      fallback: draft?.fontFamily ?? binding.relativeVisual.fontFamily,
-    },
-    { field: "unit", label: msg.unit, fallback: draft?.unit ?? binding.format.unit },
-    {
-      field: "precision",
-      label: msg.precision,
-      type: "number",
-      min: 0,
-      step: 1,
-      fallback: draft?.precision ?? formatNumberForInput(binding.format.precision),
-    },
-    { field: "prefix", label: msg.prefix, fallback: draft?.prefix ?? binding.format.prefix ?? "" },
-    { field: "suffix", label: msg.suffix, fallback: draft?.suffix ?? binding.format.suffix ?? "" },
+    { field: "propertyId", label: msg.propertyId },
+    { field: "propertyName", label: msg.propertyName },
+    { field: "x", label: "X", type: "number" },
+    { field: "y", label: "Y", type: "number" },
+    { field: "fontSize", label: msg.fontSize, type: "number", min: 8, step: 1 },
+    { field: "fill", label: msg.color, type: "color" },
+    { field: "fontFamily", label: msg.fontFamily },
+    { field: "unit", label: msg.unit },
+    { field: "precision", label: msg.precision, type: "number", min: 0, step: 1 },
+    { field: "prefix", label: msg.prefix },
+    { field: "suffix", label: msg.suffix },
   ];
 
   return (
@@ -164,29 +116,15 @@ export function DataBindingCard({
 
       <div className="ek-editor-react__field-grid ek-editor-react__field-grid--2">
         {specs.map((spec) => (
-          <TextField
-            key={spec.field}
-            binding={binding}
-            spec={spec}
-            enabled={enabled}
-            onFocus={onFocus}
-            onInput={onInput}
-            onBlur={onBlur}
-            onKeyDown={onKeyDown}
-          />
+          <TextField key={spec.field} spec={spec} enabled={enabled} draft={draft} />
         ))}
         <label className="ek-editor-react__field">
           <FieldLabel>{msg.align}</FieldLabel>
           <select
             className="ek-editor-react__select"
             disabled={!enabled}
-            value={draft?.align ?? binding.relativeVisual.align}
-            onFocus={() => onFocus(binding.id, "align")}
-            onChange={(event) =>
-              onAlignChange(binding.id, event.currentTarget.value as BindingAlign)
-            }
-            onBlur={() => onBlur(binding.id)}
-            onKeyDown={(event) => onKeyDown(event, binding.id)}
+            value={draft.draft.align}
+            onChange={(event) => draft.onAlignChange(event.currentTarget.value)}
           >
             <option value="left">{msg.alignLeft}</option>
             <option value="center">{msg.alignCenter}</option>
@@ -198,11 +136,8 @@ export function DataBindingCard({
           <input
             type="checkbox"
             disabled={!enabled}
-            checked={draft?.visible ?? binding.relativeVisual.visible}
-            onFocus={() => onFocus(binding.id, "visible")}
-            onChange={(event) => onVisibleChange(binding.id, event.currentTarget.checked)}
-            onBlur={() => onBlur(binding.id)}
-            onKeyDown={(event) => onKeyDown(event, binding.id)}
+            checked={draft.draft.visible}
+            onChange={(event) => draft.onVisibleChange(event.currentTarget.checked)}
           />
         </RowField>
       </div>

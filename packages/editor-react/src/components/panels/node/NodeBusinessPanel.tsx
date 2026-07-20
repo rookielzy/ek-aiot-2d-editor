@@ -1,4 +1,4 @@
-import type { MaterialRenderType, NodeInstance } from "@ek-aiot/2d-editor-core";
+import type { DeepReadonly, MaterialRenderType, NodeInstance } from "@ek-aiot/2d-editor-core";
 
 import type { ReactEditorMessages } from "../../../i18n/messages";
 import { DataBindingsPanel } from "./DataBindingsPanel";
@@ -7,7 +7,7 @@ import { NodeRuntimeRulesPanel } from "./NodeRuntimeRulesPanel";
 import { PanelSectionTitle } from "../panelShared";
 
 export type NodeBusinessPanelProps = {
-  node: NodeInstance;
+  node: DeepReadonly<NodeInstance>;
   renderType: MaterialRenderType | null;
   editable: boolean;
   messages: ReactEditorMessages;

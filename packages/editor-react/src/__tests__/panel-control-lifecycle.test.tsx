@@ -76,6 +76,48 @@ function createCircleNode(id: string): NodeInstance {
   };
 }
 
+function createBoundRectNode(id: string): NodeInstance {
+  const node = createRectNode(id);
+  return {
+    ...node,
+    businessData: {
+      deviceInfo: {
+        isBound: true,
+        deviceId: "device-old",
+        deviceName: "Device Old",
+      },
+      dataBindings: [
+        {
+          id: "binding-1",
+          propertyId: "temperature",
+          propertyName: "Temperature",
+          relativeVisual: {
+            x: 4,
+            y: 6,
+            fontSize: 13,
+            fill: "#0f172a",
+            fontFamily: "Arial",
+            align: "left",
+            visible: true,
+          },
+          format: { unit: "C", precision: 1 },
+        },
+      ],
+    },
+    runtimeStyle: {
+      visualRules: [
+        {
+          id: "rule-fill",
+          propertyId: "temperature",
+          target: "fill",
+          mode: "enum",
+          cases: [{ when: "hot", value: "#22c55e" }],
+        },
+      ],
+    },
+  };
+}
+
 function createDocument(nodes: NodeInstance[] = []): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
@@ -319,5 +361,189 @@ describe("panel control draft lifecycle", () => {
       patch: { flowBindingKey: "flow.next" },
     });
     expect(controller.exportDocument().nodes[0]?.geometryData?.flowActiveValues).toBeUndefined();
+  });
+
+  it("device fields commit independently from latest canonical siblings", async () => {
+    const controller = createEditorController({
+      initialDocument: createDocument([createBoundRectNode("rect")]),
+      initialSession: { selectedNodeIds: ["rect"], materials: createBuiltinMaterials() },
+    });
+    const patchDevice = vi.spyOn(controller.actions, "patchNodeDeviceInfo");
+    const { container } = await render(
+      <EditorControllerProvider controller={controller}>
+        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+    const deviceId = findInput(container, "设备 ID");
+    await act(async () => {
+      deviceId.focus();
+      setNativeValue(deviceId, "device-next");
+      deviceId.dispatchEvent(new Event("input", { bubbles: true }));
+      deviceId.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      deviceId.blur();
+    });
+
+    expect(patchDevice).toHaveBeenCalledTimes(1);
+    expect(patchDevice).toHaveBeenLastCalledWith({
+      id: "rect",
+      deviceId: "device-next",
+      deviceName: "Device Old",
+    });
+  });
+
+  it("binding discrete fields commit immediately and color input projects before one terminal", async () => {
+    const controller = createEditorController({
+      initialDocument: createDocument([createBoundRectNode("rect")]),
+      initialSession: { selectedNodeIds: ["rect"], materials: createBuiltinMaterials() },
+    });
+    const patchBinding = vi.spyOn(controller.actions, "patchNodeDataBinding");
+    const { container } = await render(
+      <EditorControllerProvider controller={controller}>
+        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+    const align = [...container.querySelectorAll("select")].find(
+      (candidate) => candidate.previousSibling?.textContent === "对齐",
+    );
+    if (!(align instanceof HTMLSelectElement)) throw new Error("Missing binding align");
+    await act(async () => {
+      setNativeValue(align, "right");
+      align.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(patchBinding).toHaveBeenCalledTimes(1);
+    expect(
+      controller.exportDocument().nodes[0]?.businessData.dataBindings[0]?.relativeVisual.align,
+    ).toBe("right");
+
+    patchBinding.mockClear();
+    const fill = findInput(container, "颜色");
+    await act(async () => {
+      setNativeValue(fill, "#abcdef");
+      fill.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(
+      controller.exportDocument().nodes[0]?.businessData.dataBindings[0]?.relativeVisual.fill,
+    ).toBe("#0f172a");
+    expect(
+      controller.getSnapshot().stageProjection.nodes[0]?.businessData.dataBindings[0]
+        ?.relativeVisual.fill,
+    ).toBe("#abcdef");
+    await act(async () => {
+      fill.dispatchEvent(new Event("change", { bubbles: true }));
+      fill.dispatchEvent(new FocusEvent("blur"));
+    });
+    expect(patchBinding).toHaveBeenCalledTimes(1);
+  });
+
+  it("runtime rule case color projects and mode select is an immediate field-scoped command", async () => {
+    const controller = createEditorController({
+      initialDocument: createDocument([createBoundRectNode("rect")]),
+      initialSession: { selectedNodeIds: ["rect"], materials: createBuiltinMaterials() },
+    });
+    const patchRule = vi.spyOn(controller.actions, "patchNodeVisualRule");
+    const { container } = await render(
+      <EditorControllerProvider controller={controller}>
+        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+    const when = container.querySelector('input[placeholder^="when"]');
+    if (!(when instanceof HTMLInputElement)) throw new Error("Missing enum rule case");
+    const color = when.parentElement?.querySelector('input[type="color"]');
+    if (!(color instanceof HTMLInputElement)) throw new Error("Missing rule case color");
+    await act(async () => {
+      setNativeValue(color, "#ff0000");
+      color.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(
+      controller.exportDocument().nodes[0]?.runtimeStyle?.visualRules?.[0]?.cases[0]?.value,
+    ).toBe("#22c55e");
+    expect(
+      controller.getSnapshot().stageProjection.nodes[0]?.runtimeStyle?.visualRules?.[0]?.cases[0]
+        ?.value,
+    ).toBe("#ff0000");
+    await act(async () => color.dispatchEvent(new Event("change", { bubbles: true })));
+    expect(patchRule).toHaveBeenCalledTimes(1);
+
+    patchRule.mockClear();
+    const mode = [...container.querySelectorAll("select")].find(
+      (candidate) => candidate.previousSibling?.textContent === "模式",
+    );
+    if (!(mode instanceof HTMLSelectElement)) throw new Error("Missing rule mode");
+    await act(async () => {
+      setNativeValue(mode, "boolean");
+      mode.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(patchRule).toHaveBeenCalledTimes(1);
+    expect(controller.exportDocument().nodes[0]?.runtimeStyle?.visualRules?.[0]?.mode).toBe(
+      "boolean",
+    );
+  });
+
+  it("removing an active binding color target cancels projection and ignores late terminals", async () => {
+    const controller = createEditorController({
+      initialDocument: createDocument([createBoundRectNode("rect")]),
+      initialSession: { selectedNodeIds: ["rect"], materials: createBuiltinMaterials() },
+    });
+    const patchBinding = vi.spyOn(controller.actions, "patchNodeDataBinding");
+    const removeBinding = vi.spyOn(controller.actions, "removeNodeDataBinding");
+    const { container } = await render(
+      <EditorControllerProvider controller={controller}>
+        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+    const fill = findInput(container, "颜色");
+    await act(async () => {
+      setNativeValue(fill, "#abcdef");
+      fill.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const bindingCard = [...container.querySelectorAll(".ek-editor-react__panel-card")].find(
+      (candidate) =>
+        candidate.querySelector(".ek-editor-react__truncate-title")?.textContent === "Temperature",
+    );
+    const remove = [...(bindingCard?.querySelectorAll("button") ?? [])].find(
+      (candidate) => candidate.textContent === "删除",
+    );
+    if (!(remove instanceof HTMLButtonElement)) throw new Error("Missing binding remove");
+    await act(async () => remove.click());
+    fill.dispatchEvent(new Event("change", { bubbles: true }));
+
+    expect(removeBinding).toHaveBeenCalledTimes(1);
+    expect(patchBinding).not.toHaveBeenCalled();
+    expect(controller.exportDocument().nodes[0]?.businessData.dataBindings).toHaveLength(0);
+    expect(
+      controller.getSnapshot().stageProjection.nodes[0]?.businessData.dataBindings,
+    ).toHaveLength(0);
+  });
+
+  it("removing an active rule color target cannot resurrect it through a late native change", async () => {
+    const controller = createEditorController({
+      initialDocument: createDocument([createBoundRectNode("rect")]),
+      initialSession: { selectedNodeIds: ["rect"], materials: createBuiltinMaterials() },
+    });
+    const patchRule = vi.spyOn(controller.actions, "patchNodeVisualRule");
+    const removeRule = vi.spyOn(controller.actions, "removeNodeVisualRule");
+    const { container } = await render(
+      <EditorControllerProvider controller={controller}>
+        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+    const when = container.querySelector('input[placeholder^="when"]');
+    if (!(when instanceof HTMLInputElement)) throw new Error("Missing enum rule case");
+    const color = when.parentElement?.querySelector('input[type="color"]');
+    if (!(color instanceof HTMLInputElement)) throw new Error("Missing rule color");
+    await act(async () => {
+      setNativeValue(color, "#abcdef");
+      color.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const fillToggle = [...container.querySelectorAll('input[type="checkbox"]')].find(
+      (candidate) => candidate.parentElement?.textContent?.trim() === "填充",
+    );
+    if (!(fillToggle instanceof HTMLInputElement)) throw new Error("Missing fill rule toggle");
+    await act(async () => fillToggle.click());
+    color.dispatchEvent(new Event("change", { bubbles: true }));
+
+    expect(removeRule).toHaveBeenCalledTimes(1);
+    expect(patchRule).not.toHaveBeenCalled();
+    expect(controller.exportDocument().nodes[0]?.runtimeStyle?.visualRules ?? []).toHaveLength(0);
   });
 });
