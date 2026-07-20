@@ -2,253 +2,224 @@ import {
   EditorMode,
   EditorSchemaVersion,
   EditorTool,
-  createDefaultCanvasConfig,
+  createSetGridSizeCommand,
   type EditorDocument,
+  type MaterialItem,
+  type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  ApplyDocumentHistoryPolicy,
-  type EditorDocumentChangeMeta,
-  createEditorController,
-} from "../controller/editorController";
+const createHeadlessEditorCall = vi.hoisted(() => vi.fn());
 
-function createDoc(params: { backgroundColor: string }): EditorDocument {
-  const canvas = createDefaultCanvasConfig();
-  canvas.backgroundColor = params.backgroundColor;
+vi.mock("@ek-aiot/2d-editor-core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ek-aiot/2d-editor-core")>();
+  return {
+    ...actual,
+    createHeadlessEditor: (...args: Parameters<typeof actual.createHeadlessEditor>) => {
+      createHeadlessEditorCall(...args);
+      return actual.createHeadlessEditor(...args);
+    },
+  };
+});
+
+import { createEditorController } from "../controller/editorController";
+
+function createDoc(params: { backgroundColor?: string; gridSize?: number } = {}): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
-    canvas,
+    canvas: {
+      sizeMode: "fit",
+      fixedSize: { width: 1280, height: 720 },
+      backgroundColor: params.backgroundColor ?? "#ffffff",
+      grid: {
+        enabled: true,
+        size: params.gridSize ?? 24,
+        color: "#e2e8f0",
+        opacity: 1,
+        strokeWidth: 1,
+      },
+    },
     nodes: [],
   };
 }
 
-function mockRandomUUIDSequence(ids: string[]) {
-  type UUID = ReturnType<typeof crypto.randomUUID>;
-  let index = 0;
-  vi.spyOn(crypto, "randomUUID").mockImplementation((): UUID => {
-    const next = ids[index] ?? `uuid-${index}`;
-    index += 1;
-    return next as UUID;
-  });
+function createNode(id: string): NodeInstance {
+  return {
+    id,
+    type: "rect",
+    name: id,
+    visual: {
+      x: 0,
+      y: 0,
+      width: 120,
+      height: 80,
+      rotation: 0,
+      zIndex: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#ffffff",
+      stroke: "#000000",
+      strokeWidth: 1,
+    },
+    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+  };
 }
 
-describe("editor-react editor controller", () => {
+function createMaterial(): MaterialItem {
+  return {
+    type: "rect",
+    name: "Rectangle",
+    category: "basic_shape",
+    thumbnail: "",
+    defaultVisual: { renderType: "rect", width: 120, height: 80 },
+  };
+}
+
+describe("editor-react editor controller facade", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("可以在不挂载 React 的情况下创建 controller，并产出初始 snapshot", () => {
-    const controller = createEditorController();
-    const snapshot = controller.getSnapshot();
-
-    expect(snapshot.revision).toBe(0);
-    expect(snapshot.mode).toBe(EditorMode.EDIT);
-    expect(snapshot.bindingValues).toEqual({});
-
-    expect(snapshot.headlessState.activeTool).toBe(EditorTool.SELECT);
-    expect(snapshot.headlessState.selectedNodeIds).toEqual([]);
-    expect(snapshot.selectedNodeIds).toEqual([]);
-    expect(snapshot.selectedNodes).toEqual([]);
-
-    expect(snapshot.capabilities).toEqual({
-      canUndo: false,
-      canRedo: false,
-      canPaste: false,
-      hasSelection: false,
-      hasMultiSelection: false,
-      selectedCount: 0,
-    });
-  });
-
-  it("getSnapshot 在 revision 未变化时返回同一引用，notify 后返回新对象", () => {
-    const controller = createEditorController();
-    const first = controller.getSnapshot();
-    const second = controller.getSnapshot();
-    expect(second).toBe(first);
-
-    controller.actions.clearSelection();
-
-    const third = controller.getSnapshot();
-    expect(third).not.toBe(first);
-    expect(third.revision).toBe(1);
-  });
-
-  it("subscribe/unsubscribe 行为稳定，且 self-unsubscribe 不影响其他 listener", () => {
-    const controller = createEditorController();
-
-    let callsA = 0;
-    let callsB = 0;
-
-    const unsubscribeA = controller.subscribe(() => {
-      callsA += 1;
-      unsubscribeA();
-    });
-    controller.subscribe(() => {
-      callsB += 1;
-    });
-
-    controller.actions.clearSelection();
-    expect(callsA).toBe(1);
-    expect(callsB).toBe(1);
-
-    controller.actions.clearSelection();
-    expect(callsA).toBe(1);
-    expect(callsB).toBe(2);
-  });
-
-  it("exportDocument 返回 clone，且不会包含 mode/bindingValues/materials 等 runtime 字段", () => {
+  it("每个 controller 只创建一个 facade，并缓存 readonly coherent 初始 snapshot", () => {
+    const initialSession = {
+      activeTool: EditorTool.DRAW_PIPE,
+      selectedNodeIds: ["missing"],
+    };
     const controller = createEditorController({
+      initialDocument: createDoc(),
+      initialSession,
       initialMode: EditorMode.PREVIEW,
       initialBindingValues: { temperature: 12 },
-      initialMaterials: [],
     });
 
-    const doc = controller.exportDocument();
-    expect(Object.keys(doc).sort()).toEqual(["canvas", "nodes", "schemaVersion"]);
-    expect("bindingValues" in (doc as unknown as Record<string, unknown>)).toBe(false);
-    expect("materials" in (doc as unknown as Record<string, unknown>)).toBe(false);
-    expect("mode" in (doc as unknown as Record<string, unknown>)).toBe(false);
-
-    const before = controller.exportDocument();
-    before.canvas.backgroundColor = "#ff0000";
-    const after = controller.exportDocument();
-    expect(after.canvas.backgroundColor).not.toBe("#ff0000");
-  });
-
-  it("applyDocument 支持 checkpoint 策略，并能通过 undo 恢复之前的导出 document", () => {
-    const docA = createDoc({ backgroundColor: "#ffffff" });
-    const docB = createDoc({ backgroundColor: "#000000" });
-
-    const controller = createEditorController({ initialDocument: docA });
-
-    controller.applyDocument(docB, {
-      source: "user",
-      historyPolicy: ApplyDocumentHistoryPolicy.CHECKPOINT,
+    expect(createHeadlessEditorCall).toHaveBeenCalledTimes(1);
+    expect(createHeadlessEditorCall).toHaveBeenCalledWith({
+      initialDocument: expect.any(Object),
+      initialSession,
     });
-
-    expect(controller.exportDocument().canvas.backgroundColor).toBe("#000000");
-
-    controller.actions.undo();
-    expect(controller.exportDocument().canvas.backgroundColor).toBe("#ffffff");
-  });
-
-  it("onDocumentChange 只在 document-affecting 写入时触发", () => {
-    const docA = createDoc({ backgroundColor: "#ffffff" });
-    const docB = createDoc({ backgroundColor: "#000000" });
-
-    const records: Array<{ color: string; meta: EditorDocumentChangeMeta }> = [];
-    const controller = createEditorController({
-      initialDocument: docA,
-      onDocumentChange: (doc, meta) => {
-        records.push({ color: doc.canvas.backgroundColor, meta });
-      },
-    });
-
-    controller.actions.clearSelection();
-    controller.actions.copySelectedNodes();
-    controller.setMode(EditorMode.PREVIEW);
-    controller.setBindingValues({ foo: 1 });
-    controller.setMaterials([]);
-
-    expect(records).toEqual([]);
-
-    controller.applyDocument(docB, { historyPolicy: ApplyDocumentHistoryPolicy.CHECKPOINT });
-    expect(records.length).toBe(1);
-    expect(records[0]?.color).toBe("#000000");
-    expect(records[0]?.meta).toMatchObject({
-      kind: "applyDocument",
-      source: "host",
-      historyPolicy: ApplyDocumentHistoryPolicy.CHECKPOINT,
-    });
-
-    controller.actions.undo();
-    expect(records.length).toBe(2);
-    expect(records[1]?.color).toBe("#ffffff");
-    expect(records[1]?.meta).toMatchObject({
-      kind: "action",
-      action: "undoHistory",
-    });
-  });
-
-  it("runtime dataset actions 会触发 document change，并随 document 导出", () => {
-    const records: Array<{
-      runtimeDatasets: EditorDocument["runtimeDatasets"];
-      meta: EditorDocumentChangeMeta;
-    }> = [];
-    const controller = createEditorController({
-      onDocumentChange: (doc, meta) => {
-        records.push({ runtimeDatasets: doc.runtimeDatasets, meta });
-      },
-    });
-
-    mockRandomUUIDSequence(["dataset-1", "dataset-copy"]);
-
-    const id = controller.actions.addRuntimeHttpDataset({ name: "  Runtime API  " });
-    expect(id).toBe("dataset-1");
-    expect(records[0]?.runtimeDatasets?.[0]?.name).toBe("Runtime API");
-
-    const dataset = controller.exportDocument().runtimeDatasets![0]!;
-    controller.actions.patchRuntimeHttpDataset({
-      dataset: {
-        ...dataset,
-        request: {
-          ...dataset.request,
-          url: " https://example.com/runtime ",
-          query: [{ id: "query-1", key: " site ", value: "${siteId}", enabled: true }],
-        },
-        mapping: { mode: "object", objectPath: "values" },
-      },
-    });
-    expect(controller.exportDocument().runtimeDatasets?.[0]).toMatchObject({
-      request: { url: "https://example.com/runtime" },
-      mapping: { mode: "object", objectPath: "values" },
-    });
-
-    const copyId = controller.actions.duplicateRuntimeHttpDataset({
-      datasetId: "dataset-1",
-      nameSuffix: " Copy",
-    });
-    expect(copyId).toBe("dataset-copy");
-
-    controller.actions.reorderRuntimeHttpDataset({ datasetId: "dataset-copy", toIndex: 0 });
-    controller.actions.setRuntimeHttpDatasetEnabled({ datasetId: "dataset-copy", enabled: false });
-    controller.actions.removeRuntimeHttpDataset({ datasetId: "dataset-1" });
-
-    const exported = controller.exportDocument();
-    expect(Object.keys(exported).sort()).toEqual([
-      "canvas",
-      "nodes",
-      "runtimeDatasets",
-      "schemaVersion",
-    ]);
-    expect(exported.runtimeDatasets?.map((item) => item.id)).toEqual(["dataset-copy"]);
-    expect(exported.runtimeDatasets?.[0]?.enabled).toBe(false);
-    expect(records.map((record) => record.meta.action)).toEqual([
-      "addRuntimeHttpDataset",
-      "patchRuntimeHttpDataset",
-      "duplicateRuntimeHttpDataset",
-      "reorderRuntimeHttpDataset",
-      "setRuntimeHttpDatasetEnabled",
-      "removeRuntimeHttpDataset",
-    ]);
-  });
-
-  it("setMode / setBindingValues 遵循 same-value no-notify 规则", () => {
-    const controller = createEditorController();
-    let calls = 0;
-    controller.subscribe(() => {
-      calls += 1;
-    });
-
-    controller.setMode(EditorMode.EDIT);
-    expect(calls).toBe(0);
-
-    controller.setMode(EditorMode.PREVIEW);
-    expect(calls).toBe(1);
 
     const snapshot = controller.getSnapshot();
-    controller.setBindingValues(snapshot.bindingValues);
-    expect(calls).toBe(1);
+    expect(controller.getSnapshot()).toBe(snapshot);
+    expect(snapshot).toMatchObject({
+      revision: 0,
+      documentRevision: 0,
+      mode: EditorMode.PREVIEW,
+      bindingValues: { temperature: 12 },
+      session: {
+        activeTool: EditorTool.DRAW_PIPE,
+        selectedNodeIds: [],
+      },
+      capabilities: {
+        canUndo: false,
+        canRedo: false,
+        canPaste: false,
+        selectedCount: 0,
+      },
+      selectedNodeIds: [],
+      selectedNodes: [],
+      singleSelectedNode: null,
+      singleSelectedMaterial: null,
+    });
+    expect(snapshot.stageProjection).toMatchObject({
+      canvas: snapshot.document.canvas,
+      nodes: snapshot.document.nodes,
+      selectedNodeIds: snapshot.session.selectedNodeIds,
+      activeTool: EditorTool.DRAW_PIPE,
+    });
+    expect(Object.isFrozen(snapshot)).toBe(true);
+    expect(Object.isFrozen(snapshot.bindingValues)).toBe(true);
+    expect(Object.isFrozen(snapshot.stageProjection)).toBe(true);
+  });
+
+  it("分离 document revision 与 view revision，并让 session mutation 由 facade 归一化", () => {
+    const controller = createEditorController({ initialDocument: createDoc() });
+    const snapshots = [controller.getSnapshot()];
+    controller.subscribe(() => snapshots.push(controller.getSnapshot()));
+
+    expect(controller.actions.setActiveTool(EditorTool.DRAW_PIPE)).toBe(true);
+    expect(controller.actions.setActiveTool(EditorTool.DRAW_PIPE)).toBe(false);
+    expect(controller.actions.setSnappingEnabled(true)).toBe(true);
+    expect(controller.setMode(EditorMode.DISPLAY)).toBe(true);
+    expect(controller.setMode(EditorMode.DISPLAY)).toBe(false);
+
+    expect(snapshots).toHaveLength(4);
+    expect(controller.getSnapshot()).toMatchObject({
+      revision: 3,
+      documentRevision: 0,
+      mode: EditorMode.DISPLAY,
+      session: {
+        activeTool: EditorTool.DRAW_PIPE,
+        snapping: { enabled: true },
+      },
+    });
+
+    expect(controller.actions.execute(createSetGridSizeCommand(30))).toEqual({
+      status: "changed",
+    });
+    expect(controller.getSnapshot()).toMatchObject({
+      revision: 4,
+      documentRevision: 1,
+      document: { canvas: { grid: { size: 30 } } },
+    });
+  });
+
+  it("binding values 使用 clone/freeze，并按值相等时保持 snapshot identity", () => {
+    const source = { temperature: 12, online: true };
+    const controller = createEditorController({ initialBindingValues: source });
+    const initial = controller.getSnapshot();
+    const listener = vi.fn();
+    controller.subscribe(listener);
+
+    source.temperature = 99;
+    expect(initial.bindingValues).toEqual({ temperature: 12, online: true });
+    expect(controller.setBindingValues({ online: true, temperature: 12 })).toBe(false);
+    expect(controller.getSnapshot()).toBe(initial);
+    expect(listener).not.toHaveBeenCalled();
+
+    const next = { temperature: 18, online: true };
+    expect(controller.setBindingValues(next)).toBe(true);
+    next.temperature = 100;
+    expect(controller.getSnapshot().bindingValues).toEqual({ temperature: 18, online: true });
+    expect(Object.isFrozen(controller.getSnapshot().bindingValues)).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("document/session/selected/Stage projections 不能反向修改 facade canonical state", () => {
+    const document = createDoc({ gridSize: 24 });
+    document.nodes.push(createNode("node-a"));
+    const sourceMaterial = createMaterial();
+    const controller = createEditorController({
+      initialDocument: document,
+      initialSession: { selectedNodeIds: ["node-a"], materials: [sourceMaterial] },
+    });
+    const snapshot = controller.getSnapshot();
+
+    sourceMaterial.defaultVisual.width = 999;
+    expect(snapshot.selectedNodeIds).toEqual(["node-a"]);
+    expect(snapshot.selectedNodes).toHaveLength(1);
+    expect(snapshot.singleSelectedNode).toBe(snapshot.document.nodes[0]);
+    expect(snapshot.singleSelectedMaterial?.defaultVisual.width).toBe(120);
+
+    expect(() => {
+      (snapshot.document.canvas.grid as { size: number }).size = 99;
+    }).toThrow(TypeError);
+    expect(() => {
+      (snapshot.session.selectedNodeIds as string[]).push("forged");
+    }).toThrow(TypeError);
+    expect(() => {
+      (snapshot.stageProjection.nodes as unknown[]).push({});
+    }).toThrow(TypeError);
+    expect(() => {
+      (snapshot.singleSelectedNode!.visual as { x: number }).x = 99;
+    }).toThrow(TypeError);
+    expect(() => {
+      (snapshot.singleSelectedMaterial!.defaultVisual as { width: number }).width = 999;
+    }).toThrow(TypeError);
+
+    expect(controller.exportDocument().canvas.grid.size).toBe(24);
+    expect(controller.exportDocument().nodes[0]?.visual.x).toBe(0);
+    expect(controller.getSnapshot()).toBe(snapshot);
   });
 });
