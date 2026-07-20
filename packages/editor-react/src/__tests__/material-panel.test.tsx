@@ -33,7 +33,7 @@ function createMockDataTransfer(): DataTransfer {
 }
 
 async function renderPanel(params: { editable: boolean; materials: MaterialItem[] }) {
-  const controller = createEditorController({ initialMaterials: params.materials });
+  const controller = createEditorController({ initialSession: { materials: params.materials } });
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);

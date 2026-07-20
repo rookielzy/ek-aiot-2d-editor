@@ -2,7 +2,7 @@ import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import type {
   RuntimeDatasetDraft,
-  RuntimeDatasetDraftField,
+  RuntimeDatasetTextDraftField,
 } from "../../hooks/useRuntimeDatasetDrafts";
 import type { ReactEditorMessages } from "../../i18n/messages";
 
@@ -10,25 +10,48 @@ export type DatasetMappingFormProps = {
   draft: RuntimeDatasetDraft;
   editable: boolean;
   messages: ReactEditorMessages;
-  onSetField: (field: RuntimeDatasetDraftField, value: string | boolean) => void;
-  onFocus: (field: string) => void;
-  onBlur: () => void;
-  onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
+  onInput: (field: RuntimeDatasetTextDraftField, value: string) => void;
+  onMappingModeChange: (value: string) => void;
+  onFocus: (field: RuntimeDatasetTextDraftField) => void;
+  onBlur: (field: RuntimeDatasetTextDraftField) => void;
+  onKeyDown: (field: RuntimeDatasetTextDraftField, event: ReactKeyboardEvent<HTMLElement>) => void;
 };
 
 export function DatasetMappingForm({
   draft,
   editable,
   messages,
-  onSetField,
+  onInput,
+  onMappingModeChange,
   onFocus,
   onBlur,
   onKeyDown,
 }: DatasetMappingFormProps) {
   const copy = messages.dataSources;
 
-  function onInput(field: RuntimeDatasetDraftField, event: ChangeEvent<HTMLInputElement>): void {
-    onSetField(field, event.currentTarget.value);
+  function onFieldInput(
+    field: RuntimeDatasetTextDraftField,
+    event: ChangeEvent<HTMLInputElement>,
+  ): void {
+    onInput(field, event.currentTarget.value);
+  }
+
+  function renderInput(field: "arrayPath" | "keyField" | "valueField", label: string) {
+    return (
+      <label className="ek-editor-react__field">
+        <span className="ek-editor-react__field-label">{label}</span>
+        <input
+          className="ek-editor-react__input"
+          type="text"
+          disabled={!editable}
+          value={draft[field]}
+          onFocus={() => onFocus(field)}
+          onChange={(event) => onFieldInput(field, event)}
+          onBlur={() => onBlur(field)}
+          onKeyDown={(event) => onKeyDown(field, event)}
+        />
+      </label>
+    );
   }
 
   return (
@@ -42,10 +65,7 @@ export function DatasetMappingForm({
             className="ek-editor-react__select"
             disabled={!editable}
             value={draft.mappingMode}
-            onFocus={() => onFocus("mappingMode")}
-            onChange={(event) => onSetField("mappingMode", event.currentTarget.value)}
-            onBlur={onBlur}
-            onKeyDown={onKeyDown}
+            onChange={(event) => onMappingModeChange(event.currentTarget.value)}
           >
             <option value="v1">{copy.modeV1}</option>
             <option value="object">{copy.modeObject}</option>
@@ -62,54 +82,18 @@ export function DatasetMappingForm({
               disabled={!editable}
               value={draft.objectPath}
               onFocus={() => onFocus("objectPath")}
-              onChange={(event) => onInput("objectPath", event)}
-              onBlur={onBlur}
-              onKeyDown={onKeyDown}
+              onChange={(event) => onFieldInput("objectPath", event)}
+              onBlur={() => onBlur("objectPath")}
+              onKeyDown={(event) => onKeyDown("objectPath", event)}
             />
           </label>
         ) : null}
 
         {draft.mappingMode === "array" ? (
           <>
-            <label className="ek-editor-react__field">
-              <span className="ek-editor-react__field-label">{copy.arrayPath}</span>
-              <input
-                className="ek-editor-react__input"
-                type="text"
-                disabled={!editable}
-                value={draft.arrayPath}
-                onFocus={() => onFocus("arrayPath")}
-                onChange={(event) => onInput("arrayPath", event)}
-                onBlur={onBlur}
-                onKeyDown={onKeyDown}
-              />
-            </label>
-            <label className="ek-editor-react__field">
-              <span className="ek-editor-react__field-label">{copy.keyField}</span>
-              <input
-                className="ek-editor-react__input"
-                type="text"
-                disabled={!editable}
-                value={draft.keyField}
-                onFocus={() => onFocus("keyField")}
-                onChange={(event) => onInput("keyField", event)}
-                onBlur={onBlur}
-                onKeyDown={onKeyDown}
-              />
-            </label>
-            <label className="ek-editor-react__field">
-              <span className="ek-editor-react__field-label">{copy.valueField}</span>
-              <input
-                className="ek-editor-react__input"
-                type="text"
-                disabled={!editable}
-                value={draft.valueField}
-                onFocus={() => onFocus("valueField")}
-                onChange={(event) => onInput("valueField", event)}
-                onBlur={onBlur}
-                onKeyDown={onKeyDown}
-              />
-            </label>
+            {renderInput("arrayPath", copy.arrayPath)}
+            {renderInput("keyField", copy.keyField)}
+            {renderInput("valueField", copy.valueField)}
           </>
         ) : null}
       </div>

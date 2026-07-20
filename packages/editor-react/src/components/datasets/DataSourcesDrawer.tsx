@@ -1,10 +1,7 @@
-import {
-  collectRequiredBindingKeys,
-  type RuntimeDatasetVariableValues,
-} from "@ek-aiot/2d-editor-core";
-import { useMemo } from "react";
+import type { RuntimeDatasetVariableValues, RuntimeHttpDataset } from "@ek-aiot/2d-editor-core";
+import { useEffect, useMemo } from "react";
 
-import { useEditorController, useEditorSnapshot } from "../../hooks/useEditorController";
+import { useEditorController } from "../../hooks/useEditorController";
 import { useRuntimeDatasetDrafts } from "../../hooks/useRuntimeDatasetDrafts";
 import { useRuntimeDatasetTestSession } from "../../hooks/useRuntimeDatasetTestSession";
 import type { ReactEditorMessages } from "../../i18n/messages";
@@ -16,6 +13,9 @@ import { DatasetTestPreview } from "./DatasetTestPreview";
 export type DataSourcesDrawerProps = {
   open: boolean;
   editable: boolean;
+  datasets: readonly RuntimeHttpDataset[];
+  datasetsRevision: number;
+  requiredKeys: readonly string[];
   variables: RuntimeDatasetVariableValues;
   messages: ReactEditorMessages;
   onSetVariable: (name: string, value: string) => void;
@@ -25,41 +25,39 @@ export type DataSourcesDrawerProps = {
 export function DataSourcesDrawer({
   open,
   editable,
+  datasets,
+  datasetsRevision,
+  requiredKeys,
   variables,
   messages,
   onSetVariable,
   onClose,
 }: DataSourcesDrawerProps) {
   const controller = useEditorController();
-  const snapshot = useEditorSnapshot();
-  const datasets = snapshot.headlessState.runtimeDatasets;
-  const requiredKeys = useMemo(
-    () => collectRequiredBindingKeys(controller.exportDocument()),
-    [controller, snapshot.revision],
-  );
 
   const drafts = useRuntimeDatasetDrafts({
     datasets,
-    datasetsRevision: snapshot.revision,
-    enabled: editable,
+    datasetsRevision,
+    enabled: editable && open,
     addDataset: (params) => controller.actions.addRuntimeHttpDataset(params),
     patchDataset: (dataset) => controller.actions.patchRuntimeHttpDataset({ dataset }),
     duplicateDataset: (params) => controller.actions.duplicateRuntimeHttpDataset(params),
     removeDataset: (datasetId) => controller.actions.removeRuntimeHttpDataset({ datasetId }),
     setDatasetEnabled: (params) => controller.actions.setRuntimeHttpDatasetEnabled(params),
     reorderDataset: (params) => controller.actions.reorderRuntimeHttpDataset(params),
-    resolveFreshDatasets: () => controller.getSnapshot().headlessState.runtimeDatasets,
+    resolveFreshDatasets: () => controller.exportDocument().runtimeDatasets ?? [],
   });
 
   const testSession = useRuntimeDatasetTestSession({
     datasets,
-    datasetsRevision: snapshot.revision,
+    datasetsRevision,
     requiredKeys,
     variables,
     setVariable: onSetVariable,
   });
 
-  const selectedDataset = drafts.selectedDataset;
+  const selectedDataset =
+    datasets.find((dataset) => dataset.id === drafts.selectedDatasetId) ?? null;
   const selectedDraft = drafts.selectedDraft;
   const selectedResult = drafts.selectedDatasetId
     ? (testSession.resultByDatasetId[drafts.selectedDatasetId] ?? null)
@@ -86,7 +84,18 @@ export function DataSourcesDrawer({
       out[dataset.id] = testSession.resultByDatasetId[dataset.id]?.status ?? "idle";
     }
     return out;
-  }, [datasets, snapshot.revision, testSession.resultByDatasetId]);
+  }, [datasets, datasetsRevision, testSession.resultByDatasetId]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose, open]);
 
   async function testSelectedDataset(): Promise<void> {
     if (!selectedDataset) return;
@@ -147,9 +156,9 @@ export function DataSourcesDrawer({
                         disabled={!editable}
                         value={selectedDraft.name}
                         onFocus={() => drafts.onFocus("name")}
-                        onChange={(event) => drafts.setField("name", event.currentTarget.value)}
-                        onBlur={drafts.onBlur}
-                        onKeyDown={drafts.onKeyDown}
+                        onChange={(event) => drafts.onInput("name", event.currentTarget.value)}
+                        onBlur={() => drafts.onBlur("name")}
+                        onKeyDown={(event) => drafts.onKeyDown("name", event)}
                       />
                     </label>
 
@@ -194,8 +203,9 @@ export function DataSourcesDrawer({
                   draft={selectedDraft}
                   editable={editable}
                   messages={messages}
-                  onSetField={drafts.setField}
-                  onSetEntryField={drafts.setEntryField}
+                  onInput={drafts.onInput}
+                  onMethodChange={drafts.onMethodChange}
+                  onIncludeRequiredKeysChange={drafts.onIncludeRequiredKeysChange}
                   onAddEntry={drafts.addEntry}
                   onRemoveEntry={drafts.removeEntry}
                   onFocus={drafts.onFocus}
@@ -207,7 +217,8 @@ export function DataSourcesDrawer({
                   draft={selectedDraft}
                   editable={editable}
                   messages={messages}
-                  onSetField={drafts.setField}
+                  onInput={drafts.onInput}
+                  onMappingModeChange={drafts.onMappingModeChange}
                   onFocus={drafts.onFocus}
                   onBlur={drafts.onBlur}
                   onKeyDown={drafts.onKeyDown}

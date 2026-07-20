@@ -44,6 +44,7 @@ function createMockStageHandle(): StageHandle {
     resetView: vi.fn(),
     fitToWorld: vi.fn(),
     exportPng: vi.fn(async () => new Blob()),
+    cancelActivePreview: vi.fn(),
     destroy: vi.fn(),
   };
 }
@@ -133,6 +134,27 @@ afterEach(() => {
 });
 
 describe("React HTTP data sources UI", () => {
+  it("每个 document revision 只生成一份 connector canonical input", async () => {
+    const controller = createEditorController();
+    const exportDocument = vi.spyOn(controller, "exportDocument");
+    const { root } = await render(<ReactEditorShell controller={controller} />);
+
+    expect(exportDocument).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      controller.setBindingValues({ runtime: 1 });
+      controller.actions.setActiveTool("select");
+    });
+    expect(exportDocument).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      controller.actions.setCanvasBackgroundColor("#abcdef");
+    });
+    expect(exportDocument).toHaveBeenCalledTimes(2);
+
+    await act(async () => root.unmount());
+  });
+
   it("通过工具栏打开抽屉，新增并编辑 HTTP 数据源后可测试映射结果", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => {
       return new Response(JSON.stringify({ values: { "A:run": 1 } }), { status: 200 });
@@ -142,10 +164,14 @@ describe("React HTTP data sources UI", () => {
     const controller = createEditorController();
     const { container, root } = await render(<ReactEditorShell controller={controller} />);
 
-    await click(
-      [...container.querySelectorAll("button")].find((button) => button.textContent === "数据源") ??
-        null,
+    const dataSourcesTrigger = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "数据源",
     );
+    if (!(dataSourcesTrigger instanceof HTMLButtonElement)) {
+      throw new Error("Missing data sources trigger");
+    }
+    await act(async () => dataSourcesTrigger.focus());
+    await click(dataSourcesTrigger);
     expect(container.textContent).toContain("HTTP 数据源");
 
     await click(
@@ -195,6 +221,12 @@ describe("React HTTP data sources UI", () => {
 
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("https://api.test/values/north");
     expect(drawer.textContent).toContain('"A:run": 1');
+
+    await click(
+      [...drawer.querySelectorAll("button")].find((button) => button.textContent === "关闭") ??
+        null,
+    );
+    expect(document.activeElement).toBe(dataSourcesTrigger);
 
     await act(async () => root.unmount());
   });

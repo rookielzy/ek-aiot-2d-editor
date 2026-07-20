@@ -19,12 +19,16 @@ export interface RuntimeDatasetPollingState {
   stop: () => void;
 }
 
-function stringifyDatasets(datasets: readonly RuntimeHttpDataset[]): string {
-  return JSON.stringify(datasets);
+function canonicalRequiredKeys(keys: readonly string[]): string[] {
+  return [...new Set(keys)].sort((a, b) => a.localeCompare(b));
 }
 
-function stringifyVariables(variables: RuntimeDatasetVariableValues): string {
-  return JSON.stringify(variables);
+function canonicalVariables(variables: RuntimeDatasetVariableValues): RuntimeDatasetVariableValues {
+  return Object.fromEntries(
+    Object.keys(variables)
+      .sort((a, b) => a.localeCompare(b))
+      .map((key) => [key, variables[key] ?? ""]),
+  );
 }
 
 export function useRuntimeDatasetPolling(params: {
@@ -48,19 +52,18 @@ export function useRuntimeDatasetPolling(params: {
   onErrorRef.current = params.onError;
   onConflictRef.current = params.onConflict;
 
-  const datasetsSignature = useMemo(() => stringifyDatasets(params.datasets), [params.datasets]);
-  const requiredKeysSignature = useMemo(
-    () => params.requiredKeys.join("\u0000"),
-    [params.requiredKeys],
-  );
-  const variablesSignature = useMemo(
-    () => stringifyVariables(params.variables),
-    [params.variables],
-  );
   const enabledDatasets = useMemo(
     () => params.datasets.filter((dataset) => dataset.enabled),
-    [params.datasets, datasetsSignature],
+    [params.datasets],
   );
+  const datasetsSignature = useMemo(() => JSON.stringify(enabledDatasets), [enabledDatasets]);
+  const requiredKeys = useMemo(
+    () => canonicalRequiredKeys(params.requiredKeys),
+    [params.requiredKeys],
+  );
+  const requiredKeysSignature = useMemo(() => JSON.stringify(requiredKeys), [requiredKeys]);
+  const variables = useMemo(() => canonicalVariables(params.variables), [params.variables]);
+  const variablesSignature = useMemo(() => JSON.stringify(variables), [variables]);
 
   function clearRuntimeState(): void {
     setValues({});
@@ -98,9 +101,9 @@ export function useRuntimeDatasetPolling(params: {
     }
 
     const connector = createRuntimeHttpDatasetConnector({
-      datasets: params.datasets,
-      keys: params.requiredKeys,
-      variables: params.variables,
+      datasets: enabledDatasets,
+      keys: requiredKeys,
+      variables,
       minFlushIntervalMs: params.minFlushIntervalMs,
       fetch: fetcher,
       onUpdate: (nextValues) => {

@@ -127,6 +127,7 @@ function ReactEditorShellContent({
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
   const stageRef = useRef<StageHandle | null>(null);
+  const dataSourcesTriggerRef = useRef<HTMLElement | null>(null);
   const previousRuntimeKeysRef = useRef<Set<string>>(new Set());
   const runtimeAppliedRef = useRef(false);
   const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
@@ -224,8 +225,23 @@ function ReactEditorShellContent({
     controller.setBindingValues(next);
   }, [controller, baseBindingValues, runtimeDatasetPolling.values]);
 
+  useEffect(() => {
+    if (dataSourcesOpen) return;
+    const trigger = dataSourcesTriggerRef.current;
+    if (!trigger) return;
+    dataSourcesTriggerRef.current = null;
+    trigger.focus();
+  }, [dataSourcesOpen]);
+
+  useEffect(() => {
+    if (editable || !dataSourcesOpen) return;
+    setDataSourcesOpen(false);
+  }, [dataSourcesOpen, editable]);
+
   function openDataSources(): void {
     if (!editable) return;
+    dataSourcesTriggerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setDataSourcesOpen(true);
   }
 
@@ -267,6 +283,9 @@ function ReactEditorShellContent({
         <DataSourcesDrawer
           open={dataSourcesOpen && editable}
           editable={editable}
+          datasets={runtimeDatasets}
+          datasetsRevision={snapshot.documentRevision}
+          requiredKeys={requiredBindingKeys}
           variables={runtimeDatasetVariables}
           messages={messages}
           onSetVariable={setRuntimeDatasetSessionVariable}

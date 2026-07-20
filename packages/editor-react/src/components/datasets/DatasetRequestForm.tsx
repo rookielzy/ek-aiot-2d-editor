@@ -1,10 +1,13 @@
 import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 
-import type {
-  RuntimeDatasetDraft,
-  RuntimeDatasetDraftEntryField,
-  RuntimeDatasetDraftField,
-  RuntimeDatasetEntryTarget,
+import { useEditorController } from "../../hooks/useEditorController";
+import {
+  useRuntimeDatasetEntryDraft,
+  type RuntimeDatasetDraft,
+  type RuntimeDatasetDraftEntry,
+  type RuntimeDatasetEntryTarget,
+  type RuntimeDatasetEntryTextField,
+  type RuntimeDatasetTextDraftField,
 } from "../../hooks/useRuntimeDatasetDrafts";
 import type { ReactEditorMessages } from "../../i18n/messages";
 
@@ -12,18 +15,14 @@ export type DatasetRequestFormProps = {
   draft: RuntimeDatasetDraft;
   editable: boolean;
   messages: ReactEditorMessages;
-  onSetField: (field: RuntimeDatasetDraftField, value: string | boolean) => void;
-  onSetEntryField: (params: {
-    target: RuntimeDatasetEntryTarget;
-    entryId: string;
-    field: RuntimeDatasetDraftEntryField;
-    value: string | boolean;
-  }) => void;
+  onInput: (field: RuntimeDatasetTextDraftField, value: string) => void;
+  onMethodChange: (value: string) => void;
+  onIncludeRequiredKeysChange: (value: boolean) => void;
   onAddEntry: (target: RuntimeDatasetEntryTarget) => void;
   onRemoveEntry: (target: RuntimeDatasetEntryTarget, entryId: string) => void;
-  onFocus: (field: string) => void;
-  onBlur: () => void;
-  onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
+  onFocus: (field: RuntimeDatasetTextDraftField) => void;
+  onBlur: (field: RuntimeDatasetTextDraftField) => void;
+  onKeyDown: (field: RuntimeDatasetTextDraftField, event: ReactKeyboardEvent<HTMLElement>) => void;
 };
 
 function entryTargetTitle(
@@ -40,12 +39,82 @@ function addEntryLabel(
   return target === "query" ? messages.addQuery : messages.addHeader;
 }
 
+function DatasetEntryRow(props: {
+  datasetId: string;
+  target: RuntimeDatasetEntryTarget;
+  entry: RuntimeDatasetDraftEntry;
+  editable: boolean;
+  messages: ReactEditorMessages;
+  onRemove: () => void;
+}) {
+  const controller = useEditorController();
+  const entryDraft = useRuntimeDatasetEntryDraft({
+    datasetId: props.datasetId,
+    target: props.target,
+    entry: props.entry,
+    enabled: props.editable,
+    patchDataset: (dataset) => controller.actions.patchRuntimeHttpDataset({ dataset }),
+    resolveFreshDatasets: () => controller.exportDocument().runtimeDatasets ?? [],
+  });
+  const copy = props.messages.dataSources;
+
+  function onInput(
+    field: RuntimeDatasetEntryTextField,
+    event: ChangeEvent<HTMLInputElement>,
+  ): void {
+    entryDraft.onInput(field, event.currentTarget.value);
+  }
+
+  return (
+    <div className="ek-editor-react__dataset-entry-row">
+      <input
+        type="checkbox"
+        disabled={!props.editable}
+        checked={entryDraft.draft.enabled}
+        aria-label={`${entryTargetTitle(copy, props.target)} ${entryDraft.draft.key || copy.key} ${copy.enabled}`}
+        onChange={(event) => entryDraft.onEnabledChange(event.currentTarget.checked)}
+      />
+      <input
+        className="ek-editor-react__input ek-editor-react__input--compact-inline"
+        type="text"
+        disabled={!props.editable}
+        placeholder={copy.key}
+        value={entryDraft.draft.key}
+        onFocus={() => entryDraft.onFocus("key")}
+        onChange={(event) => onInput("key", event)}
+        onBlur={() => entryDraft.onBlur("key")}
+        onKeyDown={(event) => entryDraft.onKeyDown("key", event)}
+      />
+      <input
+        className="ek-editor-react__input ek-editor-react__input--compact-inline"
+        type="text"
+        disabled={!props.editable}
+        placeholder={copy.value}
+        value={entryDraft.draft.value}
+        onFocus={() => entryDraft.onFocus("value")}
+        onChange={(event) => onInput("value", event)}
+        onBlur={() => entryDraft.onBlur("value")}
+        onKeyDown={(event) => entryDraft.onKeyDown("value", event)}
+      />
+      <button
+        type="button"
+        className="ek-editor-react__button ek-editor-react__button--danger ek-editor-react__button--compact"
+        disabled={!props.editable}
+        onClick={props.onRemove}
+      >
+        {copy.removeEntry}
+      </button>
+    </div>
+  );
+}
+
 export function DatasetRequestForm({
   draft,
   editable,
   messages,
-  onSetField,
-  onSetEntryField,
+  onInput,
+  onMethodChange,
+  onIncludeRequiredKeysChange,
   onAddEntry,
   onRemoveEntry,
   onFocus,
@@ -55,48 +124,13 @@ export function DatasetRequestForm({
   const copy = messages.dataSources;
 
   function onFieldInput(
-    field: RuntimeDatasetDraftField,
+    field: RuntimeDatasetTextDraftField,
     event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ): void {
-    onSetField(field, event.currentTarget.value);
-  }
-
-  function onFieldSelect(
-    field: RuntimeDatasetDraftField,
-    event: ChangeEvent<HTMLSelectElement>,
-  ): void {
-    onSetField(field, event.currentTarget.value);
-  }
-
-  function onEntryInput(
-    target: RuntimeDatasetEntryTarget,
-    entryId: string,
-    field: RuntimeDatasetDraftEntryField,
-    event: ChangeEvent<HTMLInputElement>,
-  ): void {
-    onSetEntryField({
-      target,
-      entryId,
-      field,
-      value: event.currentTarget.value,
-    });
-  }
-
-  function onEntryEnabled(
-    target: RuntimeDatasetEntryTarget,
-    entryId: string,
-    event: ChangeEvent<HTMLInputElement>,
-  ): void {
-    onSetEntryField({
-      target,
-      entryId,
-      field: "enabled",
-      value: event.currentTarget.checked,
-    });
+    onInput(field, event.currentTarget.value);
   }
 
   function renderEntries(target: RuntimeDatasetEntryTarget) {
-    const entries = draft[target];
     return (
       <div>
         <div className="ek-editor-react__dataset-section-bar">
@@ -111,46 +145,16 @@ export function DatasetRequestForm({
           </button>
         </div>
         <div className="ek-editor-react__dataset-entry-stack">
-          {entries.map((entry) => (
-            <div key={entry.id} className="ek-editor-react__dataset-entry-row">
-              <input
-                type="checkbox"
-                disabled={!editable}
-                checked={entry.enabled}
-                onChange={(event) => onEntryEnabled(target, entry.id, event)}
-                onBlur={onBlur}
-              />
-              <input
-                className="ek-editor-react__input ek-editor-react__input--compact-inline"
-                type="text"
-                disabled={!editable}
-                placeholder={copy.key}
-                value={entry.key}
-                onFocus={() => onFocus(`${target}:${entry.id}:key`)}
-                onChange={(event) => onEntryInput(target, entry.id, "key", event)}
-                onBlur={onBlur}
-                onKeyDown={onKeyDown}
-              />
-              <input
-                className="ek-editor-react__input ek-editor-react__input--compact-inline"
-                type="text"
-                disabled={!editable}
-                placeholder={copy.value}
-                value={entry.value}
-                onFocus={() => onFocus(`${target}:${entry.id}:value`)}
-                onChange={(event) => onEntryInput(target, entry.id, "value", event)}
-                onBlur={onBlur}
-                onKeyDown={onKeyDown}
-              />
-              <button
-                type="button"
-                className="ek-editor-react__button ek-editor-react__button--danger ek-editor-react__button--compact"
-                disabled={!editable}
-                onClick={() => onRemoveEntry(target, entry.id)}
-              >
-                {copy.removeEntry}
-              </button>
-            </div>
+          {draft[target].map((entry) => (
+            <DatasetEntryRow
+              key={entry.id}
+              datasetId={draft.id}
+              target={target}
+              entry={entry}
+              editable={editable}
+              messages={messages}
+              onRemove={() => onRemoveEntry(target, entry.id)}
+            />
           ))}
         </div>
       </div>
@@ -166,8 +170,7 @@ export function DatasetRequestForm({
             type="checkbox"
             disabled={!editable}
             checked={draft.includeRequiredKeys}
-            onChange={(event) => onSetField("includeRequiredKeys", event.currentTarget.checked)}
-            onBlur={onBlur}
+            onChange={(event) => onIncludeRequiredKeysChange(event.currentTarget.checked)}
           />
           {copy.includeRequiredKeys}
         </label>
@@ -180,10 +183,7 @@ export function DatasetRequestForm({
             className="ek-editor-react__select"
             disabled={!editable}
             value={draft.method}
-            onFocus={() => onFocus("method")}
-            onChange={(event) => onFieldSelect("method", event)}
-            onBlur={onBlur}
-            onKeyDown={onKeyDown}
+            onChange={(event) => onMethodChange(event.currentTarget.value)}
           >
             <option value="GET">GET</option>
             <option value="POST">POST</option>
@@ -198,8 +198,8 @@ export function DatasetRequestForm({
             value={draft.url}
             onFocus={() => onFocus("url")}
             onChange={(event) => onFieldInput("url", event)}
-            onBlur={onBlur}
-            onKeyDown={onKeyDown}
+            onBlur={() => onBlur("url")}
+            onKeyDown={(event) => onKeyDown("url", event)}
           />
         </label>
       </div>
@@ -214,8 +214,8 @@ export function DatasetRequestForm({
             value={draft.requiredKeysParamName}
             onFocus={() => onFocus("requiredKeysParamName")}
             onChange={(event) => onFieldInput("requiredKeysParamName", event)}
-            onBlur={onBlur}
-            onKeyDown={onKeyDown}
+            onBlur={() => onBlur("requiredKeysParamName")}
+            onKeyDown={(event) => onKeyDown("requiredKeysParamName", event)}
           />
         </label>
         <label className="ek-editor-react__field">
@@ -229,8 +229,8 @@ export function DatasetRequestForm({
             value={draft.intervalMs}
             onFocus={() => onFocus("intervalMs")}
             onChange={(event) => onFieldInput("intervalMs", event)}
-            onBlur={onBlur}
-            onKeyDown={onKeyDown}
+            onBlur={() => onBlur("intervalMs")}
+            onKeyDown={(event) => onKeyDown("intervalMs", event)}
           />
         </label>
         <label className="ek-editor-react__field">
@@ -244,8 +244,8 @@ export function DatasetRequestForm({
             value={draft.timeoutMs}
             onFocus={() => onFocus("timeoutMs")}
             onChange={(event) => onFieldInput("timeoutMs", event)}
-            onBlur={onBlur}
-            onKeyDown={onKeyDown}
+            onBlur={() => onBlur("timeoutMs")}
+            onKeyDown={(event) => onKeyDown("timeoutMs", event)}
           />
         </label>
       </div>
@@ -264,8 +264,14 @@ export function DatasetRequestForm({
             value={draft.bodyJson}
             onFocus={() => onFocus("bodyJson")}
             onChange={(event) => onFieldInput("bodyJson", event)}
-            onBlur={onBlur}
-            onKeyDown={(event) => event.stopPropagation()}
+            onBlur={() => onBlur("bodyJson")}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && event.shiftKey) {
+                event.stopPropagation();
+                return;
+              }
+              onKeyDown("bodyJson", event);
+            }}
           />
         </label>
       ) : null}
