@@ -197,7 +197,7 @@ export function syncStageFromControllerSnapshot(params: {
     mode: snapshot.mode,
     tool,
     documentRevision: snapshot.documentRevision,
-    stageProjectionRevision: snapshot.revision,
+    stageProjectionRevision: snapshot.stageProjectionRevision,
     documentSource: snapshot.document,
     stageProjectionSource: projection,
     canvasSource: projection.canvas,

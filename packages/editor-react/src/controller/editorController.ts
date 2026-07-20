@@ -83,6 +83,13 @@ import {
   type UpdatePipeGeometryCommandInput,
 } from "@ek-aiot/2d-editor-core";
 
+import {
+  createControlDraftCoordinator,
+  createControlDraftStageProjection,
+  type ControlDraftCoordinator,
+  type ControlDraftStageProjection,
+} from "./controlDraftCoordinator";
+
 export type EditorControllerListener = () => void;
 export type EditorControllerDocumentChangeListener = (event: DocumentChangeEvent) => void;
 
@@ -102,6 +109,7 @@ type StageCancelCallback = () => void;
 type StageCancelSlot = { current: StageCancelCallback | null };
 
 const controllerStageCancelSlots = new WeakMap<EditorController, StageCancelSlot>();
+const controllerControlDraftCoordinators = new WeakMap<EditorController, ControlDraftCoordinator>();
 const COMMAND_NO_OP = Object.freeze({ status: "no-op" } as const);
 
 export type EditorControllerStageProjection = {
@@ -116,6 +124,7 @@ export type EditorControllerStageProjection = {
 export type EditorControllerSnapshot = {
   readonly revision: number;
   readonly documentRevision: number;
+  readonly stageProjectionRevision: number;
   readonly document: HeadlessEditorSnapshot["document"];
   readonly session: HeadlessEditorSnapshot["session"];
   readonly mode: EditorMode;
@@ -297,11 +306,35 @@ function cloneMaterial(material: ReadonlyMaterial): MaterialItem {
   };
 }
 
+function areMaterialsEqual(
+  left: readonly ReadonlyMaterial[],
+  right: readonly ReadonlyMaterial[],
+): boolean {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  return left.every((material, index) => {
+    const other = right[index];
+    return (
+      other !== undefined &&
+      material.type === other.type &&
+      material.name === other.name &&
+      material.category === other.category &&
+      material.thumbnail === other.thumbnail &&
+      material.defaultVisual.width === other.defaultVisual.width &&
+      material.defaultVisual.height === other.defaultVisual.height &&
+      material.defaultVisual.renderType === other.defaultVisual.renderType &&
+      material.defaultVisual.src === other.defaultVisual.src
+    );
+  });
+}
+
 function buildSnapshot(
   revision: number,
   facadeSnapshot: HeadlessEditorSnapshot,
   mode: EditorMode,
   bindingValues: ReadonlyBindingValues,
+  stageProjectionRevision: number,
+  activeStageProjection: ControlDraftStageProjection | null,
 ): EditorControllerSnapshot {
   const nodeById = new Map<string, ReadonlyNode>();
   for (const node of facadeSnapshot.document.nodes) nodeById.set(node.id, node);
@@ -319,8 +352,8 @@ function buildSnapshot(
     ? (materials.find((material) => material.type === singleSelectedNode.type) ?? null)
     : null;
   const stageProjection: EditorControllerStageProjection = Object.freeze({
-    canvas: facadeSnapshot.document.canvas,
-    nodes: facadeSnapshot.document.nodes,
+    canvas: activeStageProjection?.canvas ?? facadeSnapshot.document.canvas,
+    nodes: activeStageProjection?.nodes ?? facadeSnapshot.document.nodes,
     selectedNodeIds: facadeSnapshot.session.selectedNodeIds,
     activeTool: facadeSnapshot.session.activeTool,
     snapping: facadeSnapshot.session.snapping,
@@ -330,6 +363,7 @@ function buildSnapshot(
   return Object.freeze({
     revision,
     documentRevision: facadeSnapshot.documentRevision,
+    stageProjectionRevision,
     document: facadeSnapshot.document,
     session: facadeSnapshot.session,
     mode,
@@ -380,6 +414,25 @@ export function cancelEditorControllerStagePreview(controller: EditorController)
   getControllerStageCancelSlot(controller).current?.();
 }
 
+function getControllerControlDraftCoordinator(
+  controller: EditorController,
+): ControlDraftCoordinator {
+  const coordinator = controllerControlDraftCoordinators.get(controller);
+  if (!coordinator) throw new TypeError("Unknown editor controller");
+  return coordinator;
+}
+
+// Package-private control port used by React draft hooks and provider lifecycle cleanup.
+export function getEditorControllerControlDraftCoordinator(
+  controller: EditorController,
+): ControlDraftCoordinator {
+  return getControllerControlDraftCoordinator(controller);
+}
+
+export function cancelEditorControllerControlDraft(controller: EditorController): boolean {
+  return getControllerControlDraftCoordinator(controller).cancelActive();
+}
+
 export function createEditorController(
   options: CreateEditorControllerOptions = {},
 ): EditorController {
@@ -390,8 +443,18 @@ export function createEditorController(
   let mode = normalizeMode(options.initialMode);
   let bindingValues = cloneBindingValues(options.initialBindingValues);
   let revision = 0;
+  let stageProjectionRevision = 0;
+  let activeStageProjection: ControlDraftStageProjection | null = null;
+  let draftCommitPending = false;
   let pendingDocumentEvent: DocumentChangeEvent | null = null;
-  let cachedSnapshot = buildSnapshot(revision, facade.getSnapshot(), mode, bindingValues);
+  let cachedSnapshot = buildSnapshot(
+    revision,
+    facade.getSnapshot(),
+    mode,
+    bindingValues,
+    stageProjectionRevision,
+    activeStageProjection,
+  );
   const stageCancelSlot: StageCancelSlot = { current: null };
 
   const snapshotListeners = new Set<EditorControllerListener>();
@@ -409,7 +472,15 @@ export function createEditorController(
 
   function publishCombinedSnapshot(): void {
     revision += 1;
-    cachedSnapshot = buildSnapshot(revision, facade.getSnapshot(), mode, bindingValues);
+    cachedSnapshot = buildSnapshot(
+      revision,
+      facade.getSnapshot(),
+      mode,
+      bindingValues,
+      stageProjectionRevision,
+      activeStageProjection,
+    );
+    draftCommitPending = false;
 
     const event = pendingDocumentEvent;
     pendingDocumentEvent = null;
@@ -435,9 +506,45 @@ export function createEditorController(
 
   function publishViewState(): void {
     revision += 1;
-    cachedSnapshot = buildSnapshot(revision, facade.getSnapshot(), mode, bindingValues);
+    cachedSnapshot = buildSnapshot(
+      revision,
+      facade.getSnapshot(),
+      mode,
+      bindingValues,
+      stageProjectionRevision,
+      activeStageProjection,
+    );
     notifySnapshotListeners([...snapshotListeners]);
   }
+
+  const controlDraftCoordinator = createControlDraftCoordinator({
+    getDocumentRevision: () => facade.getSnapshot().documentRevision,
+    cancelStagePreview: () => stageCancelSlot.current?.(),
+    applyProjection: (descriptor) => {
+      const projection = createControlDraftStageProjection(
+        facade.getSnapshot().document,
+        descriptor,
+      );
+      if (!projection) return false;
+      activeStageProjection = projection;
+      stageProjectionRevision += 1;
+      publishViewState();
+      return true;
+    },
+    restoreProjection: (notify) => {
+      if (activeStageProjection) {
+        activeStageProjection = null;
+        stageProjectionRevision += 1;
+        if (notify) publishViewState();
+      }
+      if (!notify) draftCommitPending = true;
+    },
+    finishCommit: (changed) => {
+      if (changed) return;
+      draftCommitPending = false;
+      publishViewState();
+    },
+  });
 
   function subscribe(listener: EditorControllerListener): () => void {
     snapshotListeners.add(listener);
@@ -457,11 +564,18 @@ export function createEditorController(
     stageCancelSlot.current?.();
   }
 
+  function cancelAllPreviews(): void {
+    controlDraftCoordinator.cancelActive();
+    cancelStagePreview();
+  }
+
   function executeCreatedCommand<TOutput extends JsonValue>(
     createCommand: () => DocumentCommand<TOutput>,
   ): DocumentCommandExecutionResult<TOutput> {
     try {
-      return facade.execute(createCommand());
+      const command = createCommand();
+      if (!draftCommitPending) cancelAllPreviews();
+      return facade.execute(command);
     } catch (error) {
       return commandPreparationFailure<TOutput>(error);
     }
@@ -474,7 +588,7 @@ export function createEditorController(
   function setMode(nextMode: EditorMode): boolean {
     const normalized = normalizeMode(nextMode);
     if (normalized === mode) return false;
-    cancelStagePreview();
+    cancelAllPreviews();
     mode = normalized;
     publishViewState();
     return true;
@@ -489,7 +603,6 @@ export function createEditorController(
   }
 
   function importDocument(document: EditorDocument): CommandResult {
-    cancelStagePreview();
     return executeCreatedCommand(() => createReplaceDocumentCommand(document));
   }
 
@@ -497,42 +610,54 @@ export function createEditorController(
     document: EditorDocument,
     resetOptions: CommandManagerResetOptions,
   ): CommandManagerLifecycleResult {
-    cancelStagePreview();
+    cancelAllPreviews();
     return facade.resetDocument(document, resetOptions);
   }
 
   const actions: EditorControllerActions = {
-    execute: (command) => facade.execute(command),
+    execute: (command) => {
+      if (!draftCommitPending) cancelAllPreviews();
+      return facade.execute(command);
+    },
     undo: () => {
-      cancelStagePreview();
+      cancelAllPreviews();
       return facade.undo();
     },
     redo: () => {
-      cancelStagePreview();
+      cancelAllPreviews();
       return facade.redo();
     },
     breakMerge: () => facade.breakMerge(),
     setSelectedNodeIds: (nodeIds) => {
-      cancelStagePreview();
+      const selectedNodeIds = facade.getSnapshot().session.selectedNodeIds;
+      if (
+        selectedNodeIds.length === nodeIds.length &&
+        selectedNodeIds.every((id, index) => id === nodeIds[index])
+      ) {
+        return false;
+      }
+      cancelAllPreviews();
       return facade.setSelectedNodeIds(Object.freeze([...nodeIds]));
     },
     clearSelection: () => {
-      cancelStagePreview();
+      if (facade.getSnapshot().session.selectedNodeIds.length === 0) return false;
+      cancelAllPreviews();
       return facade.clearSelection();
     },
     setActiveTool: (tool) => {
-      cancelStagePreview();
+      if (facade.getSnapshot().session.activeTool === tool) return false;
+      cancelAllPreviews();
       return facade.setActiveTool(tool);
     },
     setSnappingEnabled: (enabled) => facade.setSnappingEnabled(enabled),
     setSnappingThresholdPx: (thresholdPx) => facade.setSnappingThresholdPx(thresholdPx),
     copySelectedNodes: () => facade.copySelectedNodes(),
     pasteClipboard: () => {
-      cancelStagePreview();
+      cancelAllPreviews();
       return facade.pasteClipboard();
     },
     dispatchHotkeyAction: (action) => {
-      if (action.kind !== "copy-selected") cancelStagePreview();
+      if (action.kind !== "copy-selected") cancelAllPreviews();
       facade.dispatchHotkeyAction(action);
     },
 
@@ -724,9 +849,14 @@ export function createEditorController(
     resetDocument,
     setMode,
     setBindingValues,
-    setMaterials: (materials) => facade.setMaterials(materials),
+    setMaterials: (materials) => {
+      if (areMaterialsEqual(facade.getSnapshot().session.materials, materials)) return false;
+      cancelAllPreviews();
+      return facade.setMaterials(materials);
+    },
     actions,
   };
   controllerStageCancelSlots.set(controller, stageCancelSlot);
+  controllerControlDraftCoordinators.set(controller, controlDraftCoordinator);
   return controller;
 }

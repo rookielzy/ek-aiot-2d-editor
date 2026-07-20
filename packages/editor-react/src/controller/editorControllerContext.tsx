@@ -1,6 +1,6 @@
-import { createContext, type ReactNode } from "react";
+import { createContext, type ReactNode, useEffect } from "react";
 
-import type { EditorController } from "./editorController";
+import { cancelEditorControllerControlDraft, type EditorController } from "./editorController";
 
 export const EditorControllerContext = createContext<EditorController | null>(null);
 
@@ -10,6 +10,12 @@ export type EditorControllerProviderProps = {
 };
 
 export function EditorControllerProvider({ controller, children }: EditorControllerProviderProps) {
+  useEffect(() => {
+    return () => {
+      cancelEditorControllerControlDraft(controller);
+    };
+  }, [controller]);
+
   return (
     <EditorControllerContext.Provider value={controller}>
       {children}
