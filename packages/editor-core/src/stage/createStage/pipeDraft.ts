@@ -70,7 +70,10 @@ export function createPipeDraft(params: {
 
     if (base.x === input.last.x && base.y === input.last.y) return null;
 
-    const resolved = params.pipeSnap.resolvePointSnap({ point: base, referenceRects: input.referenceRects });
+    const resolved = params.pipeSnap.resolvePointSnap({
+      point: base,
+      referenceRects: input.referenceRects,
+    });
     if (input.constraint === "free") return { point: resolved.point, snap: resolved.snap };
 
     const horizontal = base.y === input.last.y;
@@ -112,7 +115,7 @@ export function createPipeDraft(params: {
   }
 
   function getPointsWorld(): PipePoint[] {
-    return pointsWorld;
+    return pointsWorld.map((point) => ({ ...point }));
   }
 
   function markReferenceDirty(): void {
@@ -139,8 +142,11 @@ export function createPipeDraft(params: {
     const refs = params.getSnappingEnabled() ? ensureReferenceRects() : [];
 
     if (pointsWorld.length === 0) {
-      const resolved = params.pipeSnap.resolvePointSnap({ point: input.point, referenceRects: refs });
-      pointsWorld.push(resolved.point);
+      const resolved = params.pipeSnap.resolvePointSnap({
+        point: input.point,
+        referenceRects: refs,
+      });
+      pointsWorld.push({ ...resolved.point });
       params.snapGuides.sync(resolved.snap);
       render(null);
       return;
@@ -155,7 +161,7 @@ export function createPipeDraft(params: {
       return;
     }
 
-    pointsWorld.push(next.point);
+    pointsWorld.push({ ...next.point });
     params.snapGuides.sync(next.snap);
     render(null);
   }
@@ -212,14 +218,16 @@ export function createPipeDraft(params: {
     if (params.getMode() !== EditorMode.EDIT) return;
     if (params.getTool() !== EditorTool.DRAW_PIPE) return;
 
-    const committed = pointsWorld;
+    const committed = pointsWorld.map((point) => ({ ...point }));
+    const valid =
+      committed.length >= 2 &&
+      committed.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
     clear();
+    params.requestToolChange(EditorTool.SELECT);
 
-    if (committed.length >= 2) {
+    if (valid) {
       params.onCommit(committed);
     }
-
-    params.requestToolChange(EditorTool.SELECT);
   }
 
   function cancel(): void {
@@ -241,4 +249,3 @@ export function createPipeDraft(params: {
     cancel,
   };
 }
-

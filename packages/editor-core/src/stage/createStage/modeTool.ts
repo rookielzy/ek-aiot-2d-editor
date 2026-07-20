@@ -42,18 +42,16 @@ export function createModeTool(params: {
   let mode: EditorModeValue = params.initialMode;
   let tool: EditorToolValue = params.initialTool;
 
-  let deps:
-    | {
-        selection: SelectionHandle;
-        pipeDraft: PipeDraftHandle;
-        getPipeEdit: () => PipeEditHandle | null;
-        runtimeDisplay: RuntimeDisplayHandle;
-        worldLayerBatchDraw: () => void;
-        uiLayerBatchDraw: () => void;
-        textEditOverlay: TextEditOverlayHandle;
-        getInput: () => InputHandle | null;
-      }
-    | null = null;
+  let deps: {
+    selection: SelectionHandle;
+    pipeDraft: PipeDraftHandle;
+    getPipeEdit: () => PipeEditHandle | null;
+    runtimeDisplay: RuntimeDisplayHandle;
+    worldLayerBatchDraw: () => void;
+    uiLayerBatchDraw: () => void;
+    textEditOverlay: TextEditOverlayHandle;
+    getInput: () => InputHandle | null;
+  } | null = null;
 
   function getMode(): EditorModeValue {
     return mode;
@@ -84,7 +82,9 @@ export function createModeTool(params: {
     if (prevMode === EditorMode.EDIT && nextMode !== EditorMode.EDIT) deps.pipeDraft.clear();
     deps.getPipeEdit()?.cancelDrag({ revert: true });
 
-    deps.selection.applySelection(mode === EditorMode.DISPLAY ? [] : deps.selection.getSelectedNodeIds());
+    deps.selection.applySelection(
+      mode === EditorMode.DISPLAY ? [] : deps.selection.getSelectedNodeIds(),
+    );
     deps.selection.applyTransformerForSelection();
     deps.getPipeEdit()?.syncHandles();
     deps.runtimeDisplay.syncPipeFlowState();
@@ -106,13 +106,17 @@ export function createModeTool(params: {
     const leavingDrawPipe = prevTool === EditorTool.DRAW_PIPE && nextTool !== EditorTool.DRAW_PIPE;
     const enteringDrawPipe = prevTool !== EditorTool.DRAW_PIPE && nextTool === EditorTool.DRAW_PIPE;
 
-    const draftPointsWorld = deps.pipeDraft.getPointsWorld();
-    if (isEditMode() && leavingDrawPipe && draftPointsWorld.length >= 2) {
-      params.onPipeDrawCommit?.({ pointsWorld: draftPointsWorld });
-    }
+    const draftPointsWorld = deps.pipeDraft
+      .getPointsWorld()
+      .map((point) => ({ x: point.x, y: point.y }));
+    const canCommitDraft =
+      isEditMode() &&
+      leavingDrawPipe &&
+      draftPointsWorld.length >= 2 &&
+      draftPointsWorld.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
 
     if (leavingDrawPipe || enteringDrawPipe) deps.pipeDraft.clear();
-    deps.getPipeEdit()?.cancelDrag({ revert: true });
+    deps.getPipeEdit()?.restoreDrag();
 
     tool = nextTool;
     deps.getInput()?.resetNodeDragGesture();
@@ -123,6 +127,12 @@ export function createModeTool(params: {
 
     deps.getPipeEdit()?.syncHandles();
     deps.getInput()?.updateCursor();
+
+    if (canCommitDraft) {
+      params.onPipeDrawCommit?.({
+        pointsWorld: draftPointsWorld.map((point) => ({ ...point })),
+      });
+    }
   }
 
   function requestToolChange(nextTool: EditorToolValue): void {
@@ -146,4 +156,3 @@ export function createModeTool(params: {
 
   return { getMode, getTool, isEditMode, setMode, setTool, requestToolChange, attach };
 }
-
