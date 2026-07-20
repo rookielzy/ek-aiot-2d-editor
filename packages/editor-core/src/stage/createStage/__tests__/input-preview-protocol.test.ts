@@ -14,6 +14,7 @@ import type { SnapGuidesHandle } from "../snapGuides";
 import type { TextEditOverlayHandle } from "../../textEditOverlay";
 import type { ViewTransformHandle } from "../viewTransform";
 import { createInput, type InputHandle } from "../input";
+import { createSelection, type SelectionHandle } from "../selection";
 
 type VisualPatch = Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>;
 
@@ -97,6 +98,7 @@ interface InputHarness {
   worldBatchDraw: ReturnType<typeof vi.fn>;
   uiBatchDraw: ReturnType<typeof vi.fn>;
   transformerForceUpdate: ReturnType<typeof vi.fn>;
+  textEditStart: ReturnType<typeof vi.fn>;
   getWorldPosition: () => { x: number; y: number };
   isSelectionRectVisible: () => boolean;
   setMode: (mode: EditorModeValue) => void;
@@ -106,6 +108,7 @@ interface InputHarness {
   mouseDown: (x: number, y: number, options?: { button?: number }) => void;
   mouseMove: (x: number, y: number) => void;
   mouseUp: (x: number, y: number) => void;
+  doubleClick: (x: number, y: number) => void;
   callContentMouseUp: (x: number, y: number) => void;
 }
 
@@ -121,6 +124,9 @@ function createHarness(
     includePatchCallback?: boolean;
     onPatch?: (patches: VisualPatch) => void;
     onSelectionRequest?: (ids: string[], getHandle: () => InputHandle) => void;
+    selectionRequestAccepted?: boolean;
+    useSelectionLifecycle?: boolean;
+    nodeAType?: string;
   } = {},
 ): InputHarness {
   const content = document.createElement("div");
@@ -140,6 +146,7 @@ function createHarness(
     a: buildNode("a", 10, 20),
     b: buildNode("b", 80, 100),
   };
+  if (options.nodeAType) nodes.a.type = options.nodeAType;
   const renders = {
     a: createRender(worldGroup, nodes.a),
     b: createRender(worldGroup, nodes.b),
@@ -171,8 +178,18 @@ function createHarness(
   const worldBatchDraw = vi.fn();
   const uiBatchDraw = vi.fn();
   const transformerForceUpdate = vi.fn();
+  let transformerVisible = true;
+  let transformerNodes: Konva.Node[] = [];
   const transformer = {
-    visible: vi.fn(() => true),
+    nodes: vi.fn((next?: Konva.Node[]) => {
+      if (next) transformerNodes = [...next];
+      return transformerNodes;
+    }),
+    visible: vi.fn((next?: boolean) => {
+      if (typeof next === "boolean") transformerVisible = next;
+      return transformerVisible;
+    }),
+    keepRatio: vi.fn(),
     forceUpdate: transformerForceUpdate,
   } as unknown as Konva.Transformer;
   let selectionRectVisible = false;
@@ -203,9 +220,10 @@ function createHarness(
     cancel: vi.fn(),
     clear: vi.fn(),
   } as unknown as PipeDraftHandle;
+  const textEditStart = vi.fn();
   const textEditOverlay = {
     isActive: vi.fn(() => false),
-    start: vi.fn(),
+    start: textEditStart,
   } as unknown as TextEditOverlayHandle;
   const viewTransform = {
     viewportToWorld: vi.fn((point: { x: number; y: number }) => point),
@@ -216,6 +234,34 @@ function createHarness(
   const onNodesVisualPatch = vi.fn<(patches: VisualPatch) => void>((patches) => {
     options.onPatch?.(patches);
   });
+
+  let selection: SelectionHandle | null = null;
+  if (options.useSelectionLifecycle) {
+    selection = createSelection({
+      getMode: () => mode,
+      getTool: () => tool,
+      nodeIdToRender,
+      nodeIdToNode,
+      transformer,
+      uiLayer,
+      worldLayer,
+      resolveRenderTypeForNodeType: () => "rect",
+      onSelectionChange: (ids) => {
+        options.onSelectionRequest?.(ids, () => {
+          if (!handle) throw new Error("Input handle is not ready");
+          return handle;
+        });
+        selection?.setSelection(ids);
+      },
+      syncPipeEditHandles: vi.fn(),
+      onBeforeSelectionChange: ({ preserveInputGesture }) => {
+        if (!preserveInputGesture) handle?.restoreSpatialGesture();
+      },
+      isAlive: () => true,
+      getLifecycleGeneration: () => 0,
+    });
+    selection.setSelection(selectedIds);
+  }
 
   handle = createInput({
     stageId: 1,
@@ -236,7 +282,7 @@ function createHarness(
     nodeIdToNode,
     getMode: () => mode,
     getTool: () => tool,
-    getSelectedNodeIds: () => selectedIds,
+    getSelectedNodeIds: () => selection?.getSelectedNodeIds() ?? selectedIds,
     getCanvasConfig: () => ({ grid: { enabled: false, size: 20 } }),
     getSnappingConfig: () => ({ enabled: false, thresholdPx: 5 }),
     snapGuides,
@@ -244,11 +290,13 @@ function createHarness(
     pipeEdit: null,
     textEditOverlay,
     requestSelectionChange: (ids) => {
+      if (selection) return selection.requestSelectionChange(ids);
       options.onSelectionRequest?.(ids, () => {
         if (!handle) throw new Error("Input handle is not ready");
         return handle;
       });
       selectedIds = [...ids];
+      return options.selectionRequestAccepted ?? true;
     },
     requestToolChange: vi.fn(),
     onNodesVisualPatch: options.includePatchCallback === false ? undefined : onNodesVisualPatch,
@@ -286,6 +334,7 @@ function createHarness(
     worldBatchDraw,
     uiBatchDraw,
     transformerForceUpdate,
+    textEditStart,
     getWorldPosition: () => worldPosition,
     isSelectionRectVisible: () => selectionRectVisible,
     setMode: (nextMode) => {
@@ -296,6 +345,7 @@ function createHarness(
     },
     setSelectedIds: (ids) => {
       selectedIds = [...ids];
+      selection?.setSelection(ids);
     },
     setHit: (id) => {
       hit = id ? renders[id].group : null;
@@ -303,11 +353,51 @@ function createHarness(
     mouseDown: (x, y, mouseOptions) => dispatchMouse("mousedown", x, y, mouseOptions?.button ?? 0),
     mouseMove: (x, y) => dispatchMouse("mousemove", x, y),
     mouseUp: (x, y) => dispatchMouse("mouseup", x, y),
+    doubleClick: (x, y) => dispatchMouse("dblclick", x, y),
     callContentMouseUp,
   };
 }
 
 describe("node drag preview protocol", () => {
+  it("preserves a newly armed drag through its matching selection echo", () => {
+    const harness = createHarness({ selectedIds: ["b"], useSelectionLifecycle: true });
+    harness.setHit("a");
+
+    harness.mouseDown(0, 0);
+    harness.mouseMove(10, 10);
+    harness.mouseUp(10, 10);
+
+    expect(harness.onNodesVisualPatch).toHaveBeenCalledWith([{ id: "a", patch: { x: 20, y: 30 } }]);
+  });
+
+  it("preserves an empty-canvas marquee while clearing the previous selection", () => {
+    const harness = createHarness({ selectedIds: ["a"], useSelectionLifecycle: true });
+    harness.setHit(null);
+
+    harness.mouseDown(0, 0);
+    harness.mouseMove(10, 10);
+
+    expect(harness.isSelectionRectVisible()).toBe(true);
+  });
+
+  it("does not start text editing after selection-request teardown", () => {
+    const onSelectionRequest = vi.fn((_ids: string[], getHandle: () => InputHandle) =>
+      getHandle().destroy(),
+    );
+    const harness = createHarness({
+      selectedIds: ["b"],
+      nodeAType: "text_single",
+      selectionRequestAccepted: false,
+      onSelectionRequest,
+    });
+    harness.setHit("a");
+
+    harness.doubleClick(10, 20);
+
+    expect(onSelectionRequest).toHaveBeenCalledWith(["a"], expect.any(Function));
+    expect(harness.textEditStart).not.toHaveBeenCalled();
+  });
+
   it("keeps sub-threshold motion inert and commits one complete changed target set", () => {
     const harness = createHarness();
 

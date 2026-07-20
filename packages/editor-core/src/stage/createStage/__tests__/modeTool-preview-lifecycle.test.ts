@@ -42,6 +42,8 @@ describe("mode and tool preview lifecycle", () => {
     const modeTool = createModeTool({
       initialMode: EditorMode.EDIT,
       initialTool: EditorTool.SELECT,
+      isAlive: () => true,
+      getLifecycleGeneration: () => 0,
     });
     attachFixture(modeTool, restore);
 
@@ -55,6 +57,8 @@ describe("mode and tool preview lifecycle", () => {
     const modeTool = createModeTool({
       initialMode: EditorMode.EDIT,
       initialTool: EditorTool.SELECT,
+      isAlive: () => true,
+      getLifecycleGeneration: () => 0,
     });
     const restore = vi.fn(() => {
       expect(modeTool.getMode()).toBe(EditorMode.EDIT);
@@ -71,6 +75,8 @@ describe("mode and tool preview lifecycle", () => {
     const modeTool = createModeTool({
       initialMode: EditorMode.EDIT,
       initialTool: EditorTool.EDIT_PIPE,
+      isAlive: () => true,
+      getLifecycleGeneration: () => 0,
     });
     const restore = vi.fn(() => {
       expect(modeTool.getTool()).toBe(EditorTool.EDIT_PIPE);
@@ -81,5 +87,45 @@ describe("mode and tool preview lifecycle", () => {
 
     expect(restore).toHaveBeenCalledTimes(1);
     expect(modeTool.getTool()).toBe(EditorTool.SELECT);
+  });
+
+  it.each(["canonical refresh", "destroy"])(
+    "does not apply a tool request after synchronous %s reentry",
+    (kind) => {
+      let alive = true;
+      let lifecycleGeneration = 0;
+      const modeTool = createModeTool({
+        initialMode: EditorMode.EDIT,
+        initialTool: EditorTool.DRAW_PIPE,
+        isAlive: () => alive,
+        getLifecycleGeneration: () => lifecycleGeneration,
+        onToolRequest: () => {
+          lifecycleGeneration += 1;
+          if (kind === "destroy") alive = false;
+        },
+      });
+      attachFixture(modeTool, vi.fn());
+
+      expect(modeTool.requestToolChange(EditorTool.SELECT)).toBe(false);
+      expect(modeTool.getTool()).toBe(EditorTool.DRAW_PIPE);
+    },
+  );
+
+  it("accepts a synchronous host echo without applying the tool twice", () => {
+    const modeToolRef: { current: ReturnType<typeof createModeTool> | null } = { current: null };
+    const restore = vi.fn();
+    const modeTool = createModeTool({
+      initialMode: EditorMode.EDIT,
+      initialTool: EditorTool.DRAW_PIPE,
+      isAlive: () => true,
+      getLifecycleGeneration: () => 0,
+      onToolRequest: (tool) => modeToolRef.current?.setTool(tool),
+    });
+    modeToolRef.current = modeTool;
+    attachFixture(modeTool, restore);
+
+    expect(modeTool.requestToolChange(EditorTool.SELECT)).toBe(true);
+    expect(modeTool.getTool()).toBe(EditorTool.SELECT);
+    expect(restore).toHaveBeenCalledTimes(1);
   });
 });

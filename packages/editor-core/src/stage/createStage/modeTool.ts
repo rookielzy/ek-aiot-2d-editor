@@ -18,7 +18,7 @@ export interface ModeToolHandle {
   isEditMode: () => boolean;
   setMode: (mode: EditorModeValue) => void;
   setTool: (tool: EditorToolValue) => void;
-  requestToolChange: (tool: EditorToolValue) => void;
+  requestToolChange: (tool: EditorToolValue) => boolean;
   attach: (deps: {
     selection: SelectionHandle;
     pipeDraft: PipeDraftHandle;
@@ -36,9 +36,17 @@ export function createModeTool(params: {
   initialTool: EditorToolValue;
   onToolRequest?: (tool: EditorToolValue) => void;
   onPipeDrawCommit?: (payload: { pointsWorld: PipePoint[] }) => void;
+  isAlive: () => boolean;
+  getLifecycleGeneration: () => number;
 }): ModeToolHandle {
   let mode: EditorModeValue = params.initialMode;
   let tool: EditorToolValue = params.initialTool;
+  let contextGeneration = 0;
+  let activeToolRequest: {
+    targetTool: EditorToolValue;
+    acceptedEcho: boolean;
+    invalidated: boolean;
+  } | null = null;
 
   let deps: {
     selection: SelectionHandle;
@@ -65,6 +73,8 @@ export function createModeTool(params: {
 
   function setMode(nextMode: EditorModeValue): void {
     if (nextMode === mode) return;
+    if (activeToolRequest) activeToolRequest.invalidated = true;
+    contextGeneration += 1;
     if (!deps) {
       mode = nextMode;
       return;
@@ -90,6 +100,18 @@ export function createModeTool(params: {
 
   function setTool(nextTool: EditorToolValue): void {
     if (nextTool === tool) return;
+    if (activeToolRequest) {
+      if (
+        !activeToolRequest.invalidated &&
+        !activeToolRequest.acceptedEcho &&
+        nextTool === activeToolRequest.targetTool
+      ) {
+        activeToolRequest.acceptedEcho = true;
+      } else {
+        activeToolRequest.invalidated = true;
+      }
+    }
+    contextGeneration += 1;
     if (!deps) {
       tool = nextTool;
       return;
@@ -120,10 +142,37 @@ export function createModeTool(params: {
     }
   }
 
-  function requestToolChange(nextTool: EditorToolValue): void {
-    if (!isEditMode()) return;
-    params.onToolRequest?.(nextTool);
+  function requestToolChange(nextTool: EditorToolValue): boolean {
+    if (!params.isAlive() || !isEditMode()) return false;
+    if (nextTool === tool) return true;
+
+    const lifecycleGeneration = params.getLifecycleGeneration();
+    const requestGeneration = contextGeneration;
+    const request = { targetTool: nextTool, acceptedEcho: false, invalidated: false };
+    activeToolRequest = request;
+    try {
+      params.onToolRequest?.(nextTool);
+    } finally {
+      if (activeToolRequest === request) activeToolRequest = null;
+    }
+
+    if (
+      !params.isAlive() ||
+      params.getLifecycleGeneration() !== lifecycleGeneration ||
+      request.invalidated
+    ) {
+      return false;
+    }
+    if (request.acceptedEcho) return tool === nextTool && isEditMode();
+    if (contextGeneration !== requestGeneration || !isEditMode()) return false;
+
+    const lifecycleBeforeSet = params.getLifecycleGeneration();
     setTool(nextTool);
+    return (
+      params.isAlive() &&
+      params.getLifecycleGeneration() === lifecycleBeforeSet &&
+      tool === nextTool
+    );
   }
 
   function attach(nextDeps: {

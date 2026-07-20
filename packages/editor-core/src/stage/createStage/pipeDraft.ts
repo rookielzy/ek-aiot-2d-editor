@@ -37,7 +37,7 @@ export function createPipeDraft(params: {
   getSnappingEnabled: () => boolean;
   buildPipeAnchorReferenceRects: () => SnapReferenceRect[];
   requestWorldDraw: () => void;
-  requestToolChange: (tool: EditorToolValue) => void;
+  requestToolChange: (tool: EditorToolValue) => boolean;
   onCommit: (pointsWorld: PipePoint[]) => void;
 }): PipeDraftHandle {
   let pointsWorld: PipePoint[] = [];
@@ -228,9 +228,9 @@ export function createPipeDraft(params: {
       committed.length >= 2 &&
       committed.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
     clear();
-    params.requestToolChange(EditorTool.SELECT);
+    const toolChangeAccepted = params.requestToolChange(EditorTool.SELECT);
 
-    if (valid) {
+    if (valid && toolChangeAccepted) {
       params.onCommit(committed);
     }
   }

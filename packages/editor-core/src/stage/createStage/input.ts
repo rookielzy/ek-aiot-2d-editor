@@ -68,8 +68,8 @@ export function createInput(params: {
   pipeEdit: PipeEditHandle | null;
   textEditOverlay: TextEditOverlayHandle;
 
-  requestSelectionChange: (selectedNodeIds: string[]) => void;
-  requestToolChange: (tool: EditorToolValue) => void;
+  requestSelectionChange: (selectedNodeIds: string[]) => boolean;
+  requestToolChange: (tool: EditorToolValue) => boolean;
   onNodesVisualPatch?: (
     patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,
   ) => void;
@@ -516,9 +516,21 @@ export function createInput(params: {
 
     const model = params.nodeIdToNode.get(nodeId);
     if (!model || !isTextNodeType(model.type)) return;
+    const render = params.nodeIdToRender.get(nodeId);
+    if (!render) return;
 
     preventDefault(event);
-    params.requestSelectionChange([nodeId]);
+    const selectionAccepted = params.requestSelectionChange([nodeId]);
+    if (
+      !selectionAccepted ||
+      destroyed ||
+      !isEditMode() ||
+      params.getTool() !== tool ||
+      params.nodeIdToNode.get(nodeId) !== model ||
+      params.nodeIdToRender.get(nodeId) !== render
+    ) {
+      return;
+    }
     params.textEditOverlay.start(nodeId);
   }
 

@@ -95,6 +95,8 @@ export function createStage(
     enabled: false,
     thresholdPx: DEFAULT_SNAPPING_THRESHOLD_PX,
   };
+  let stageDestroyed = false;
+  let lifecycleGeneration = 0;
 
   let worldSize: StageSize = getWorldSize(canvasConfig, stageSize);
 
@@ -103,6 +105,8 @@ export function createStage(
     initialTool: EditorTool.SELECT,
     onToolRequest: options.onToolRequest,
     onPipeDrawCommit: options.onPipeDrawCommit,
+    isAlive: () => !stageDestroyed,
+    getLifecycleGeneration: () => lifecycleGeneration,
   });
 
   const initialTheme = options.uiTheme ?? DEFAULT_STAGE_UI_THEME;
@@ -146,8 +150,6 @@ export function createStage(
   const nodeIdToNode = new Map<string, NodeInstance>();
 
   const imageCache = createImageCache();
-  let stageDestroyed = false;
-
   const viewTransform = createViewTransform({
     stage,
     content,
@@ -206,7 +208,10 @@ export function createStage(
     resolveRenderTypeForNodeType: material.resolveRenderTypeForNodeType,
     onSelectionChange: options.onSelectionChange,
     syncPipeEditHandles: () => pipeEdit?.syncHandles(),
-    onBeforeSelectionChange: () => cancelActivePreview(),
+    onBeforeSelectionChange: ({ preserveInputGesture }) =>
+      restorePreviewsForSelectionChange(preserveInputGesture),
+    isAlive: () => !stageDestroyed,
+    getLifecycleGeneration: () => lifecycleGeneration,
   });
 
   const nodeRenderer = createNodeRenderer({
@@ -370,7 +375,19 @@ export function createStage(
 
   function cancelActivePreview(): void {
     if (stageDestroyed) return;
+    lifecycleGeneration += 1;
     restoreSpatialPreviews();
+    textEditOverlay.finish({ commit: false });
+  }
+
+  function restorePreviewsForContextChange(): void {
+    restoreSpatialPreviews();
+    textEditOverlay.finish({ commit: false });
+  }
+
+  function restorePreviewsForSelectionChange(preserveInputGesture: boolean): void {
+    if (preserveInputGesture) restoreExternalSpatialPreviews();
+    else restoreSpatialPreviews();
     textEditOverlay.finish({ commit: false });
   }
 
@@ -433,7 +450,7 @@ export function createStage(
     worldLayerBatchDraw: () => worldLayer.batchDraw(),
     uiLayerBatchDraw: () => uiLayer.batchDraw(),
     getInput: () => input,
-    restorePreviewsForContextChange: cancelActivePreview,
+    restorePreviewsForContextChange,
   });
 
   ui.attach({
@@ -541,7 +558,8 @@ export function createStage(
 
   function destroy(): void {
     if (stageDestroyed) return;
-    cancelActivePreview();
+    lifecycleGeneration += 1;
+    restorePreviewsForContextChange();
     stageDestroyed = true;
     if (activeStageId === stageId) activeStageId = 0;
     transformerController?.destroy();
@@ -561,12 +579,20 @@ export function createStage(
     setSize,
     setCanvasConfig,
     setSnappingConfig,
-    setNodes: nodeRefresh.setNodes,
+    setNodes: (nodes) => {
+      if (stageDestroyed) return;
+      lifecycleGeneration += 1;
+      nodeRefresh.setNodes(nodes);
+    },
     setSelection: selection.setSelection,
     setBindingValues,
     setUiTheme: ui.setUiTheme,
     setUiMessages: ui.setUiMessages,
-    refreshMaterialDependentNodes: nodeRefresh.refreshMaterialDependentNodes,
+    refreshMaterialDependentNodes: () => {
+      if (stageDestroyed) return;
+      lifecycleGeneration += 1;
+      nodeRefresh.refreshMaterialDependentNodes();
+    },
     clientToWorldPoint: viewTransform.clientToWorldPoint,
     zoomBy,
     resetView,

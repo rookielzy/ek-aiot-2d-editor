@@ -1,7 +1,12 @@
 import type Konva from "konva";
 import { describe, expect, it, vi } from "vitest";
 
-import { EditorMode, EditorTool } from "../../../types/interaction";
+import {
+  EditorMode,
+  EditorTool,
+  type EditorMode as EditorModeValue,
+  type EditorTool as EditorToolValue,
+} from "../../../types/interaction";
 import type { NodeInstance } from "../../../types/schema";
 import type { NodeRenderRef } from "../../types";
 import { createSelection } from "../selection";
@@ -30,9 +35,15 @@ function createNode(id: string): NodeInstance {
   };
 }
 
-function createFixture(onSelectionChange?: (ids: string[]) => void): ReturnType<
-  typeof createSelection
-> & {
+function createFixture(
+  options: {
+    onSelectionChange?: (ids: string[]) => void;
+    getMode?: () => EditorModeValue;
+    getTool?: () => EditorToolValue;
+    isAlive?: () => boolean;
+    getLifecycleGeneration?: () => number;
+  } = {},
+): ReturnType<typeof createSelection> & {
   beforeChange: ReturnType<typeof vi.fn>;
   syncPipeEditHandles: ReturnType<typeof vi.fn>;
   transformerNodes: ReturnType<typeof vi.fn>;
@@ -68,17 +79,19 @@ function createFixture(onSelectionChange?: (ids: string[]) => void): ReturnType<
   const beforeChange = vi.fn();
   const syncPipeEditHandles = vi.fn();
   const selection = createSelection({
-    getMode: () => EditorMode.EDIT,
-    getTool: () => EditorTool.SELECT,
+    getMode: options.getMode ?? (() => EditorMode.EDIT),
+    getTool: options.getTool ?? (() => EditorTool.SELECT),
     nodeIdToRender,
     nodeIdToNode,
     transformer,
     uiLayer: { batchDraw: vi.fn() } as unknown as Konva.Layer,
     worldLayer: { batchDraw: vi.fn() } as unknown as Konva.Layer,
     resolveRenderTypeForNodeType: () => "rect",
-    onSelectionChange,
+    onSelectionChange: options.onSelectionChange,
     syncPipeEditHandles,
     onBeforeSelectionChange: beforeChange,
+    isAlive: options.isAlive ?? (() => true),
+    getLifecycleGeneration: options.getLifecycleGeneration ?? (() => 0),
   });
 
   return Object.assign(selection, { beforeChange, syncPipeEditHandles, transformerNodes });
@@ -125,7 +138,7 @@ describe("selection preview lifecycle", () => {
       if (!fixture) throw new Error("Selection fixture was not initialized");
       fixture.setSelection(ids);
     });
-    const fixture = createFixture(onSelectionChange);
+    const fixture = createFixture({ onSelectionChange });
     fixtureRef.current = fixture;
 
     fixture.requestSelectionChange(["a", "a"]);
@@ -135,4 +148,44 @@ describe("selection preview lifecycle", () => {
     expect(fixture.beforeChange).toHaveBeenCalledTimes(1);
     expect(fixture.syncPipeEditHandles).toHaveBeenCalledTimes(1);
   });
+
+  it("marks the matching host echo as input-preserving", () => {
+    const fixtureRef: { current: ReturnType<typeof createFixture> | null } = { current: null };
+    const fixture = createFixture({
+      onSelectionChange: (ids) => fixtureRef.current?.setSelection(ids),
+    });
+    fixtureRef.current = fixture;
+
+    expect(fixture.requestSelectionChange(["a"])).toBe(true);
+    expect(fixture.beforeChange).toHaveBeenCalledWith({ preserveInputGesture: true });
+  });
+
+  it.each(["canonical refresh", "destroy", "mode change", "tool change"])(
+    "does not apply a selection request after synchronous %s reentry",
+    (kind) => {
+      let alive = true;
+      let lifecycleGeneration = 0;
+      let mode: EditorModeValue = EditorMode.EDIT;
+      let tool: EditorToolValue = EditorTool.SELECT;
+      const fixture = createFixture({
+        getMode: () => mode,
+        getTool: () => tool,
+        isAlive: () => alive,
+        getLifecycleGeneration: () => lifecycleGeneration,
+        onSelectionChange: () => {
+          if (kind === "canonical refresh") lifecycleGeneration += 1;
+          if (kind === "destroy") {
+            lifecycleGeneration += 1;
+            alive = false;
+          }
+          if (kind === "mode change") mode = EditorMode.PREVIEW;
+          if (kind === "tool change") tool = EditorTool.DRAW_PIPE;
+        },
+      });
+
+      expect(fixture.requestSelectionChange(["a"])).toBe(false);
+      expect(fixture.getSelectedNodeIds()).toEqual([]);
+      expect(fixture.beforeChange).not.toHaveBeenCalled();
+    },
+  );
 });

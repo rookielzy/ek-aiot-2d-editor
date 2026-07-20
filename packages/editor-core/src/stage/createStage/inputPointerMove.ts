@@ -61,7 +61,7 @@ export function createPointerMoveHandlers(params: {
   pipeDraft: PipeDraftHandle;
   pipeEdit: PipeEditHandle | null;
 
-  requestSelectionChange: (selectedNodeIds: string[]) => void;
+  requestSelectionChange: (selectedNodeIds: string[]) => boolean;
   onNodesVisualPatch?: (
     patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,
   ) => void;
@@ -491,6 +491,7 @@ export function createPointerMoveHandlers(params: {
     const pointer = params.setPointerPositions(event);
     if (pointer) state.selectionPointerLatest = { x: pointer.x, y: pointer.y };
 
+    let requestedSelection: string[] | null = null;
     if (state.selectionOnEmpty && state.selectionPointerLatest) {
       const movedX = state.selectionPointerLatest.x - state.selectionPointerStart.x;
       const movedY = state.selectionPointerLatest.y - state.selectionPointerStart.y;
@@ -525,12 +526,12 @@ export function createPointerMoveHandlers(params: {
             state.selectionBaseSet.add(id);
             next.push(id);
           }
-          params.requestSelectionChange(next);
+          requestedSelection = next;
         } else {
-          params.requestSelectionChange(hitIds);
+          requestedSelection = hitIds;
         }
       } else if (!event.shiftKey) {
-        params.requestSelectionChange([]);
+        requestedSelection = [];
       }
     } else if (state.selectionHitNodeId) {
       if (event.shiftKey) {
@@ -538,15 +539,16 @@ export function createPointerMoveHandlers(params: {
         const index = next.indexOf(state.selectionHitNodeId);
         if (index >= 0) next.splice(index, 1);
         else next.push(state.selectionHitNodeId);
-        params.requestSelectionChange(next);
+        requestedSelection = next;
       } else {
-        params.requestSelectionChange([state.selectionHitNodeId]);
+        requestedSelection = [state.selectionHitNodeId];
       }
     } else if (!event.shiftKey) {
-      params.requestSelectionChange([]);
+      requestedSelection = [];
     }
 
     params.resetSelectionGesture();
+    if (requestedSelection) params.requestSelectionChange(requestedSelection);
   }
 
   return { onMouseMove, onMouseUp };

@@ -61,6 +61,8 @@ describe("pipe draft terminal protocol", () => {
       initialMode: EditorMode.EDIT,
       initialTool: EditorTool.DRAW_PIPE,
       onPipeDrawCommit: callback,
+      isAlive: () => true,
+      getLifecycleGeneration: () => 0,
     });
     modeToolRef.current = modeTool;
     modeTool.attach({
@@ -112,6 +114,8 @@ describe("pipe draft terminal protocol", () => {
       onPipeDrawCommit: () => {
         throw new Error("consumer failed");
       },
+      isAlive: () => true,
+      getLifecycleGeneration: () => 0,
     });
     modeTool.attach({
       selection,
@@ -170,6 +174,7 @@ describe("pipe draft terminal protocol", () => {
       requestToolChange: (nextTool) => {
         order.push("tool");
         tool = nextTool;
+        return true;
       },
       onCommit: (pointsWorld) => {
         order.push("commit");
@@ -193,5 +198,37 @@ describe("pipe draft terminal protocol", () => {
     expect(draft.hasPoints()).toBe(false);
     committed[0]![0] = { x: 999, y: 999 };
     expect(draft.getPointsWorld()).toEqual([]);
+  });
+
+  it("does not commit a captured draft when the tool request is invalidated", () => {
+    const onCommit = vi.fn();
+    const draft = createPipeDraft({
+      pipeDraftLine: {
+        points: vi.fn(() => []),
+        visible: vi.fn(() => false),
+      } as unknown as Konva.Line,
+      snapGuides: { hide: vi.fn(), render: vi.fn(), sync: vi.fn() },
+      pipeSnap: {
+        resolvePointSnap: ({ point }) => ({
+          point: { ...point },
+          snap: { dx: 0, dy: 0, matchX: null, matchY: null },
+        }),
+        toAxisSnap: ({ snap }) => snap,
+      },
+      getMode: () => EditorMode.EDIT,
+      getTool: () => EditorTool.DRAW_PIPE,
+      getSnappingEnabled: () => false,
+      buildPipeAnchorReferenceRects: () => [],
+      requestWorldDraw: vi.fn(),
+      requestToolChange: () => false,
+      onCommit,
+    });
+    draft.onPointerDownWorld({ point: { x: 10, y: 20 }, shiftKey: true });
+    draft.onPointerDownWorld({ point: { x: 50, y: 60 }, shiftKey: true });
+
+    draft.finish();
+
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(draft.hasPoints()).toBe(false);
   });
 });
