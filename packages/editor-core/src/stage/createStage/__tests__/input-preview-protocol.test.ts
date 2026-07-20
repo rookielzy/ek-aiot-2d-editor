@@ -1,0 +1,554 @@
+import type Konva from "konva";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  EditorMode,
+  EditorTool,
+  type EditorMode as EditorModeValue,
+  type EditorTool as EditorToolValue,
+} from "../../../types/interaction";
+import type { NodeInstance } from "../../../types/schema";
+import type { NodeRenderRef } from "../../types";
+import type { PipeDraftHandle } from "../pipeDraft";
+import type { SnapGuidesHandle } from "../snapGuides";
+import type { TextEditOverlayHandle } from "../../textEditOverlay";
+import type { ViewTransformHandle } from "../viewTransform";
+import { createInput, type InputHandle } from "../input";
+
+type VisualPatch = Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>;
+
+function buildNode(id: string, x: number, y: number): NodeInstance {
+  return {
+    id,
+    type: "rect",
+    name: id,
+    visual: {
+      x,
+      y,
+      width: 40,
+      height: 30,
+      rotation: 0,
+      zIndex: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#ffffff",
+      stroke: "#000000",
+      strokeWidth: 1,
+    },
+    businessData: {
+      deviceInfo: { isBound: false },
+      dataBindings: [],
+    },
+  };
+}
+
+function createRender(worldGroup: Konva.Group, node: NodeInstance): NodeRenderRef {
+  let x = node.visual.x;
+  let y = node.visual.y;
+  const group = {
+    id: () => node.id,
+    getParent: () => worldGroup,
+    x: (next?: number) => {
+      if (next !== undefined) x = next;
+      return x;
+    },
+    y: (next?: number) => {
+      if (next !== undefined) y = next;
+      return y;
+    },
+    position: (next?: { x: number; y: number }) => {
+      if (next) {
+        x = next.x;
+        y = next.y;
+      }
+      return { x, y };
+    },
+    getClientRect: () => ({
+      x,
+      y,
+      width: node.visual.width,
+      height: node.visual.height,
+    }),
+  } as unknown as Konva.Group;
+  const primaryShape = {
+    getClientRect: () => ({
+      x,
+      y,
+      width: node.visual.width,
+      height: node.visual.height,
+    }),
+  } as unknown as Konva.Shape;
+  const selectionOutline = { visible: vi.fn() } as unknown as Konva.Rect;
+  return { group, primaryShape, selectionOutline, bindingTextRefs: [] };
+}
+
+interface InputHarness {
+  content: HTMLDivElement;
+  handle: InputHandle;
+  nodeIdToRender: Map<string, NodeRenderRef>;
+  renders: Record<"a" | "b", NodeRenderRef>;
+  onNodesVisualPatch: ReturnType<typeof vi.fn<(patches: VisualPatch) => void>>;
+  snapGuides: {
+    hide: ReturnType<typeof vi.fn>;
+    render: ReturnType<typeof vi.fn>;
+  };
+  worldBatchDraw: ReturnType<typeof vi.fn>;
+  uiBatchDraw: ReturnType<typeof vi.fn>;
+  transformerForceUpdate: ReturnType<typeof vi.fn>;
+  getWorldPosition: () => { x: number; y: number };
+  isSelectionRectVisible: () => boolean;
+  setMode: (mode: EditorModeValue) => void;
+  setTool: (tool: EditorToolValue) => void;
+  setSelectedIds: (ids: string[]) => void;
+  setHit: (id: "a" | "b" | null) => void;
+  mouseDown: (x: number, y: number, options?: { button?: number }) => void;
+  mouseMove: (x: number, y: number) => void;
+  mouseUp: (x: number, y: number) => void;
+  callContentMouseUp: (x: number, y: number) => void;
+}
+
+const inputHandles: InputHandle[] = [];
+
+afterEach(() => {
+  for (const handle of inputHandles.splice(0)) handle.destroy();
+});
+
+function createHarness(
+  options: {
+    selectedIds?: string[];
+    includePatchCallback?: boolean;
+    onPatch?: (patches: VisualPatch) => void;
+    onSelectionRequest?: (ids: string[], getHandle: () => InputHandle) => void;
+  } = {},
+): InputHarness {
+  const content = document.createElement("div");
+  document.body.append(content);
+  const contentAddEventListener = vi.spyOn(content, "addEventListener");
+
+  let worldPosition = { x: 0, y: 0 };
+  const worldGroup = {
+    scaleX: () => 1,
+    position: (next?: { x: number; y: number }) => {
+      if (next) worldPosition = next;
+      return worldPosition;
+    },
+    getParent: () => null,
+  } as unknown as Konva.Group;
+  const nodes = {
+    a: buildNode("a", 10, 20),
+    b: buildNode("b", 80, 100),
+  };
+  const renders = {
+    a: createRender(worldGroup, nodes.a),
+    b: createRender(worldGroup, nodes.b),
+  };
+  const nodeIdToRender = new Map<string, NodeRenderRef>([
+    ["a", renders.a],
+    ["b", renders.b],
+  ]);
+  const nodeIdToNode = new Map<string, NodeInstance>([
+    ["a", nodes.a],
+    ["b", nodes.b],
+  ]);
+
+  let selectedIds = [...(options.selectedIds ?? ["a", "b"])];
+  let mode: EditorModeValue = EditorMode.EDIT;
+  let tool: EditorToolValue = EditorTool.SELECT;
+  let hit: Konva.Node | null = renders.a.group;
+  let handle: InputHandle | null = null;
+
+  const stage = {
+    setPointersPositions: vi.fn(),
+    getPointerPosition: vi.fn(() => ({ x: 0, y: 0 })),
+    getIntersection: vi.fn(() => hit),
+  } as unknown as Konva.Stage;
+  stage.setPointersPositions = vi.fn((event: MouseEvent | WheelEvent) => {
+    stage.getPointerPosition = vi.fn(() => ({ x: event.clientX, y: event.clientY }));
+  });
+
+  const worldBatchDraw = vi.fn();
+  const uiBatchDraw = vi.fn();
+  const transformerForceUpdate = vi.fn();
+  const transformer = {
+    visible: vi.fn(() => true),
+    forceUpdate: transformerForceUpdate,
+  } as unknown as Konva.Transformer;
+  let selectionRectVisible = false;
+  const selectionRect = {
+    visible: vi.fn((next?: boolean) => {
+      if (typeof next === "boolean") selectionRectVisible = next;
+      return selectionRectVisible;
+    }),
+    position: vi.fn(),
+    size: vi.fn(),
+  } as unknown as Konva.Rect;
+  const gridLayer = { batchDraw: vi.fn() } as unknown as Konva.Layer;
+  const worldLayer = { batchDraw: worldBatchDraw } as unknown as Konva.Layer;
+  const uiLayer = { batchDraw: uiBatchDraw } as unknown as Konva.Layer;
+
+  const snapGuides = {
+    hide: vi.fn(),
+    render: vi.fn(),
+    sync: vi.fn(),
+  } satisfies SnapGuidesHandle;
+  const pipeDraft = {
+    getPointsWorld: vi.fn(() => []),
+    onPointerDownWorld: vi.fn(),
+    onPointerMoveWorld: vi.fn(),
+    syncPreviewFromLatestPointer: vi.fn(),
+    finish: vi.fn(),
+    cancel: vi.fn(),
+    clear: vi.fn(),
+  } as unknown as PipeDraftHandle;
+  const textEditOverlay = {
+    isActive: vi.fn(() => false),
+    start: vi.fn(),
+  } as unknown as TextEditOverlayHandle;
+  const viewTransform = {
+    viewportToWorld: vi.fn((point: { x: number; y: number }) => point),
+    zoomAroundViewportPoint: vi.fn(),
+    syncGridViewTransform: vi.fn(),
+  } as unknown as ViewTransformHandle;
+
+  const onNodesVisualPatch = vi.fn<(patches: VisualPatch) => void>((patches) => {
+    options.onPatch?.(patches);
+  });
+
+  handle = createInput({
+    stageId: 1,
+    activateStage: vi.fn(),
+    isActiveStage: () => true,
+    stage,
+    content,
+    worldGroup,
+    gridLayer,
+    worldLayer,
+    uiLayer,
+    transformer,
+    selectionRect,
+    viewTransform,
+    getStageSize: () => ({ width: 800, height: 600 }),
+    getWorldSize: () => ({ width: 1600, height: 1200 }),
+    nodeIdToRender,
+    nodeIdToNode,
+    getMode: () => mode,
+    getTool: () => tool,
+    getSelectedNodeIds: () => selectedIds,
+    getCanvasConfig: () => ({ grid: { enabled: false, size: 20 } }),
+    getSnappingConfig: () => ({ enabled: false, thresholdPx: 5 }),
+    snapGuides,
+    pipeDraft,
+    pipeEdit: null,
+    textEditOverlay,
+    requestSelectionChange: (ids) => {
+      options.onSelectionRequest?.(ids, () => {
+        if (!handle) throw new Error("Input handle is not ready");
+        return handle;
+      });
+      selectedIds = [...ids];
+    },
+    requestToolChange: vi.fn(),
+    onNodesVisualPatch: options.includePatchCallback === false ? undefined : onNodesVisualPatch,
+    dragThreshold: 4,
+    zoomScaleBy: 1.1,
+  });
+  inputHandles.push(handle);
+
+  function dispatchMouse(type: string, x: number, y: number, button = 0): void {
+    content.dispatchEvent(
+      new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button }),
+    );
+  }
+
+  function callContentMouseUp(x: number, y: number): void {
+    const listener = contentAddEventListener.mock.calls.find(([type]) => type === "mouseup")?.[1];
+    if (!listener) throw new Error("mouseup listener was not registered");
+    const event = new MouseEvent("mouseup", {
+      bubbles: true,
+      cancelable: true,
+      clientX: x,
+      clientY: y,
+    });
+    if (typeof listener === "function") listener.call(content, event);
+    else listener.handleEvent(event);
+  }
+
+  return {
+    content,
+    handle,
+    nodeIdToRender,
+    renders,
+    onNodesVisualPatch,
+    snapGuides,
+    worldBatchDraw,
+    uiBatchDraw,
+    transformerForceUpdate,
+    getWorldPosition: () => worldPosition,
+    isSelectionRectVisible: () => selectionRectVisible,
+    setMode: (nextMode) => {
+      mode = nextMode;
+    },
+    setTool: (nextTool) => {
+      tool = nextTool;
+    },
+    setSelectedIds: (ids) => {
+      selectedIds = [...ids];
+    },
+    setHit: (id) => {
+      hit = id ? renders[id].group : null;
+    },
+    mouseDown: (x, y, mouseOptions) => dispatchMouse("mousedown", x, y, mouseOptions?.button ?? 0),
+    mouseMove: (x, y) => dispatchMouse("mousemove", x, y),
+    mouseUp: (x, y) => dispatchMouse("mouseup", x, y),
+    callContentMouseUp,
+  };
+}
+
+describe("node drag preview protocol", () => {
+  it("keeps sub-threshold motion inert and commits one complete changed target set", () => {
+    const harness = createHarness();
+
+    harness.mouseDown(0, 0);
+    harness.mouseMove(2, 2);
+    expect(harness.renders.a.group.position()).toEqual({ x: 10, y: 20 });
+    expect(harness.renders.b.group.position()).toEqual({ x: 80, y: 100 });
+    expect(harness.onNodesVisualPatch).not.toHaveBeenCalled();
+
+    harness.mouseMove(10, 5);
+    harness.mouseMove(14, 9);
+    expect(harness.renders.a.group.position()).toEqual({ x: 24, y: 29 });
+    expect(harness.renders.b.group.position()).toEqual({ x: 94, y: 109 });
+    expect(harness.onNodesVisualPatch).not.toHaveBeenCalled();
+
+    harness.mouseUp(14, 9);
+    expect(harness.onNodesVisualPatch).toHaveBeenCalledTimes(1);
+    expect(harness.onNodesVisualPatch).toHaveBeenCalledWith([
+      { id: "a", patch: { x: 24, y: 29 } },
+      { id: "b", patch: { x: 94, y: 109 } },
+    ]);
+
+    const hideCountAfterCommit = harness.snapGuides.hide.mock.calls.length;
+    const worldDrawCountAfterCommit = harness.worldBatchDraw.mock.calls.length;
+    const uiDrawCountAfterCommit = harness.uiBatchDraw.mock.calls.length;
+    window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    expect(harness.onNodesVisualPatch).toHaveBeenCalledTimes(1);
+    expect(harness.snapGuides.hide).toHaveBeenCalledTimes(hideCountAfterCommit);
+    expect(harness.worldBatchDraw).toHaveBeenCalledTimes(worldDrawCountAfterCommit);
+    expect(harness.uiBatchDraw).toHaveBeenCalledTimes(uiDrawCountAfterCommit);
+  });
+
+  it("does not preview or commit when mouseup arrives before the threshold", () => {
+    const harness = createHarness();
+
+    harness.mouseDown(0, 0);
+    harness.mouseMove(3, 0);
+    harness.mouseUp(3, 0);
+
+    expect(harness.renders.a.group.position()).toEqual({ x: 10, y: 20 });
+    expect(harness.renders.b.group.position()).toEqual({ x: 80, y: 100 });
+    expect(harness.onNodesVisualPatch).not.toHaveBeenCalled();
+  });
+
+  it("settles before a reentrant completed callback and performs no owner work afterward", () => {
+    let callbackSideEffectCounts = { hide: 0, worldDraw: 0, uiDraw: 0 };
+    const harness = createHarness({
+      onPatch: () => {
+        callbackSideEffectCounts = {
+          hide: harness.snapGuides.hide.mock.calls.length,
+          worldDraw: harness.worldBatchDraw.mock.calls.length,
+          uiDraw: harness.uiBatchDraw.mock.calls.length,
+        };
+        harness.callContentMouseUp(10, 10);
+        harness.handle.destroy();
+        harness.renders.a.group.position({ x: 300, y: 400 });
+      },
+    });
+
+    harness.mouseDown(0, 0);
+    harness.mouseMove(10, 10);
+    const drawCountBeforeCommit = harness.worldBatchDraw.mock.calls.length;
+    harness.callContentMouseUp(10, 10);
+
+    expect(harness.onNodesVisualPatch).toHaveBeenCalledTimes(1);
+    expect(harness.worldBatchDraw.mock.calls.length).toBeGreaterThan(drawCountBeforeCommit);
+    expect(harness.renders.a.group.position()).toEqual({ x: 300, y: 400 });
+    expect(harness.snapGuides.hide).toHaveBeenCalledTimes(callbackSideEffectCounts.hide);
+    expect(harness.worldBatchDraw).toHaveBeenCalledTimes(callbackSideEffectCounts.worldDraw);
+    expect(harness.uiBatchDraw).toHaveBeenCalledTimes(callbackSideEffectCounts.uiDraw);
+  });
+
+  it("leaves the owner idle when the completed callback throws", () => {
+    const harness = createHarness({
+      onPatch: () => {
+        throw new Error("commit failed");
+      },
+    });
+
+    harness.mouseDown(0, 0);
+    harness.mouseMove(10, 10);
+    expect(() => harness.callContentMouseUp(10, 10)).toThrow("commit failed");
+
+    expect(() => harness.callContentMouseUp(10, 10)).not.toThrow();
+    expect(harness.onNodesVisualPatch).toHaveBeenCalledTimes(1);
+    expect(harness.snapGuides.hide).toHaveBeenCalled();
+  });
+
+  it("restores instead of publishing a partial or callback-less completion", () => {
+    const invalidStart = createHarness();
+    invalidStart.renders.b.group.x(Number.NaN);
+    invalidStart.mouseDown(0, 0);
+    invalidStart.mouseMove(10, 10);
+    invalidStart.mouseUp(10, 10);
+
+    expect(invalidStart.renders.a.group.position()).toEqual({ x: 10, y: 20 });
+    expect(invalidStart.onNodesVisualPatch).not.toHaveBeenCalled();
+
+    const missingTarget = createHarness();
+    missingTarget.mouseDown(0, 0);
+    missingTarget.mouseMove(10, 10);
+    missingTarget.nodeIdToRender.delete("b");
+    missingTarget.mouseUp(10, 10);
+
+    expect(missingTarget.onNodesVisualPatch).not.toHaveBeenCalled();
+    expect(missingTarget.renders.a.group.position()).toEqual({ x: 10, y: 20 });
+
+    const missingCallback = createHarness({ includePatchCallback: false });
+    missingCallback.mouseDown(0, 0);
+    missingCallback.mouseMove(10, 10);
+    missingCallback.mouseUp(10, 10);
+
+    expect(missingCallback.renders.a.group.position()).toEqual({ x: 10, y: 20 });
+    expect(missingCallback.renders.b.group.position()).toEqual({ x: 80, y: 100 });
+  });
+
+  it("does not publish an unchanged or non-finite final projection", () => {
+    const unchanged = createHarness();
+    unchanged.mouseDown(0, 0);
+    unchanged.mouseMove(10, 10);
+    unchanged.mouseMove(0, 0);
+    unchanged.mouseUp(0, 0);
+    expect(unchanged.onNodesVisualPatch).not.toHaveBeenCalled();
+
+    const invalid = createHarness();
+    invalid.mouseDown(0, 0);
+    invalid.mouseMove(10, 10);
+    invalid.renders.b.group.x(Number.NaN);
+    invalid.mouseUp(10, 10);
+    expect(invalid.onNodesVisualPatch).not.toHaveBeenCalled();
+    expect(invalid.renders.a.group.position()).toEqual({ x: 10, y: 20 });
+  });
+
+  it("restores active and armed gestures on Escape, pointercancel, and window blur", () => {
+    const cancelWith = (event: Event): InputHarness => {
+      const harness = createHarness();
+      harness.mouseDown(0, 0);
+      harness.mouseMove(10, 10);
+      window.dispatchEvent(event);
+      harness.mouseUp(10, 10);
+      return harness;
+    };
+
+    const escaped = cancelWith(
+      new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" }),
+    );
+    const pointerCancelled = cancelWith(new Event("pointercancel", { bubbles: true }));
+    const blurred = cancelWith(new Event("blur"));
+
+    for (const harness of [escaped, pointerCancelled, blurred]) {
+      expect(harness.renders.a.group.position()).toEqual({ x: 10, y: 20 });
+      expect(harness.renders.b.group.position()).toEqual({ x: 80, y: 100 });
+      expect(harness.onNodesVisualPatch).not.toHaveBeenCalled();
+    }
+
+    const armed = createHarness();
+    armed.mouseDown(0, 0);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    armed.mouseMove(10, 10);
+    armed.mouseUp(10, 10);
+    expect(armed.onNodesVisualPatch).not.toHaveBeenCalled();
+  });
+
+  it("clears selection marquee and panning when the window deactivates", () => {
+    const marquee = createHarness();
+    marquee.setHit(null);
+    marquee.mouseDown(0, 0);
+    marquee.mouseMove(10, 10);
+    expect(marquee.isSelectionRectVisible()).toBe(true);
+
+    window.dispatchEvent(new Event("blur"));
+    expect(marquee.isSelectionRectVisible()).toBe(false);
+
+    const panning = createHarness();
+    panning.mouseDown(0, 0, { button: 2 });
+    panning.mouseMove(-10, -10);
+    expect(panning.getWorldPosition()).toEqual({ x: -10, y: -10 });
+
+    window.dispatchEvent(new Event("blur"));
+    panning.mouseMove(-20, -20);
+    expect(panning.getWorldPosition()).toEqual({ x: -10, y: -10 });
+  });
+
+  it("separates idempotent restore from canonical discard", () => {
+    const restored = createHarness();
+    restored.mouseDown(0, 0);
+    restored.mouseMove(10, 10);
+    restored.handle.restoreNodeDragGesture();
+    const hideCountAfterRestore = restored.snapGuides.hide.mock.calls.length;
+    const worldDrawCountAfterRestore = restored.worldBatchDraw.mock.calls.length;
+    const uiDrawCountAfterRestore = restored.uiBatchDraw.mock.calls.length;
+    restored.handle.restoreNodeDragGesture();
+    restored.mouseUp(10, 10);
+
+    expect(restored.renders.a.group.position()).toEqual({ x: 10, y: 20 });
+    expect(restored.renders.b.group.position()).toEqual({ x: 80, y: 100 });
+    expect(restored.onNodesVisualPatch).not.toHaveBeenCalled();
+    expect(restored.snapGuides.hide).toHaveBeenCalledTimes(hideCountAfterRestore);
+    expect(restored.worldBatchDraw).toHaveBeenCalledTimes(worldDrawCountAfterRestore);
+    expect(restored.uiBatchDraw).toHaveBeenCalledTimes(uiDrawCountAfterRestore);
+
+    const discarded = createHarness();
+    discarded.mouseDown(0, 0);
+    discarded.mouseMove(10, 10);
+    discarded.handle.discardNodeDragGesture();
+    discarded.nodeIdToRender.delete("a");
+    discarded.nodeIdToRender.delete("b");
+    discarded.mouseUp(10, 10);
+
+    expect(discarded.renders.a.group.position()).toEqual({ x: 20, y: 30 });
+    expect(discarded.renders.b.group.position()).toEqual({ x: 90, y: 110 });
+    expect(discarded.onNodesVisualPatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "canonical discard",
+      (_ids: string[], getHandle: () => InputHandle) => getHandle().discardNodeDragGesture(),
+    ],
+    [
+      "mode change",
+      (_ids: string[], _getHandle: () => InputHandle, harness: InputHarness) =>
+        harness.setMode(EditorMode.PREVIEW),
+    ],
+    [
+      "tool change",
+      (_ids: string[], _getHandle: () => InputHandle, harness: InputHarness) =>
+        harness.setTool(EditorTool.DRAW_PIPE),
+    ],
+    ["destroy", (_ids: string[], getHandle: () => InputHandle) => getHandle().destroy()],
+  ])("does not revive a drag after selection-request reentry: %s", (_name, reenter) => {
+    const harness = createHarness({
+      selectedIds: ["b"],
+      onSelectionRequest: (ids, getHandle) => reenter(ids, getHandle, harness),
+    });
+
+    harness.setHit("a");
+    harness.mouseDown(0, 0);
+    harness.mouseMove(10, 10);
+    harness.mouseUp(10, 10);
+
+    expect(harness.renders.a.group.position()).toEqual({ x: 10, y: 20 });
+    expect(harness.onNodesVisualPatch).not.toHaveBeenCalled();
+  });
+});

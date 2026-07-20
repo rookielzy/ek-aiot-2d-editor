@@ -1,9 +1,9 @@
-import type { SnappingConfig } from "../../types/interaction";
+import type { EditorTool, SnappingConfig } from "../../types/interaction";
 import type { NodeInstance, PipePoint } from "../../types/schema";
 
 import type { SegmentKind } from "../pipeVertexEdit";
 import type { SnapReferenceRect } from "../snapping";
-import type { Rect } from "../types";
+import type { NodeRenderRef, Rect } from "../types";
 
 export interface DragStartPosition {
   x: number;
@@ -11,9 +11,12 @@ export interface DragStartPosition {
 }
 
 export interface DragSession {
+  generation: number;
+  startTool: EditorTool;
   startPointer: { x: number; y: number };
   targetIds: string[];
   startPositionsById: Map<string, DragStartPosition>;
+  startRendersById: Map<string, NodeRenderRef>;
   startRectsById: Map<string, Rect>;
   combinedStartRect: Rect;
   referenceRects: SnapReferenceRect[];
@@ -109,4 +112,3 @@ export function unionRects(rects: Rect[]): Rect | null {
     height: maxY - minY,
   };
 }
-

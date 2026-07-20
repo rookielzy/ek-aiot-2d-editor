@@ -25,6 +25,8 @@ export interface InputHandle {
   updateCursor: () => void;
   resetSelectionGesture: () => void;
   resetNodeDragGesture: () => void;
+  restoreNodeDragGesture: () => void;
+  discardNodeDragGesture: () => void;
   destroy: () => void;
 }
 
@@ -76,14 +78,23 @@ export function createInput(params: {
   let isMouseOver = false;
   let spacePressed = false;
   let selectionDragActive = false;
+  let destroyed = false;
   const state: InputPointerState = {
-    panning: false, lastPointerPosition: null,
-    selectionPointerStart: null, selectionPointerLatest: null,
-    selectionOnEmpty: false, selectionHitNodeId: null,
-    selectionBaseIds: [], selectionBaseSet: new Set<string>(),
-    nodeDragPointerStart: null, nodeDragPointerLatest: null,
-    nodeDragActive: false, nodeDragHitNodeId: null,
-    nodeDragTargetIds: [], nodeDragSession: null,
+    panning: false,
+    lastPointerPosition: null,
+    selectionPointerStart: null,
+    selectionPointerLatest: null,
+    selectionOnEmpty: false,
+    selectionHitNodeId: null,
+    selectionBaseIds: [],
+    selectionBaseSet: new Set<string>(),
+    nodeDragPointerStart: null,
+    nodeDragPointerLatest: null,
+    nodeDragActive: false,
+    nodeDragHitNodeId: null,
+    nodeDragTargetIds: [],
+    nodeDragSession: null,
+    nodeDragGeneration: 0,
   };
 
   function isEditMode(): boolean {
@@ -142,6 +153,7 @@ export function createInput(params: {
   }
 
   function resetNodeDragGesture(): void {
+    state.nodeDragGeneration += 1;
     state.nodeDragPointerStart = null;
     state.nodeDragPointerLatest = null;
     state.nodeDragActive = false;
@@ -149,6 +161,57 @@ export function createInput(params: {
     state.nodeDragTargetIds = [];
     state.nodeDragSession = null;
     params.snapGuides.hide();
+  }
+
+  function hasNodeDragGesture(): boolean {
+    return (
+      state.nodeDragPointerStart !== null ||
+      state.nodeDragSession !== null ||
+      state.nodeDragActive ||
+      state.nodeDragHitNodeId !== null
+    );
+  }
+
+  function restoreNodeDragGesture(): void {
+    if (!hasNodeDragGesture()) return;
+    const session = state.nodeDragSession;
+    resetNodeDragGesture();
+    resetSelectionGesture();
+    if (!session) return;
+
+    let restoredAny = false;
+    for (const id of session.targetIds) {
+      const render = params.nodeIdToRender.get(id);
+      const startRender = session.startRendersById.get(id);
+      const startPosition = session.startPositionsById.get(id);
+      if (!render || render !== startRender || !startPosition) continue;
+
+      render.group.position(startPosition);
+      restoredAny = true;
+    }
+
+    if (!restoredAny) return;
+    if (session.targetIds.length === 1 && params.transformer.visible()) {
+      params.transformer.forceUpdate();
+    }
+    params.worldLayer.batchDraw();
+    params.uiLayer.batchDraw();
+  }
+
+  function discardNodeDragGesture(): void {
+    if (!hasNodeDragGesture()) return;
+    resetNodeDragGesture();
+    resetSelectionGesture();
+  }
+
+  function hasSpatialInputGesture(): boolean {
+    return hasNodeDragGesture() || state.selectionPointerStart !== null || state.panning;
+  }
+
+  function cancelSpatialInputGesture(): void {
+    restoreNodeDragGesture();
+    resetSelectionGesture();
+    stopPanning();
   }
 
   function isTransformerHit(hit: Konva.Node | null): boolean {
@@ -171,6 +234,12 @@ export function createInput(params: {
   }
 
   function onKeyDown(event: KeyboardEvent): void {
+    if (event.key === "Escape" && params.isActiveStage() && hasSpatialInputGesture()) {
+      preventDefault(event);
+      cancelSpatialInputGesture();
+      return;
+    }
+
     if (isEditableTarget(event.target)) return;
 
     if (event.code === "Space") {
@@ -244,6 +313,18 @@ export function createInput(params: {
 
   function onContextMenu(event: MouseEvent): void {
     preventDefault(event);
+  }
+
+  function onPointerCancel(event: Event): void {
+    if (!hasSpatialInputGesture()) return;
+    preventDefault(event);
+    cancelSpatialInputGesture();
+  }
+
+  function onWindowBlur(): void {
+    spacePressed = false;
+    cancelSpatialInputGesture();
+    updateCursor();
   }
 
   function onMouseEnter(): void {
@@ -367,6 +448,7 @@ export function createInput(params: {
     getCanvasConfig: params.getCanvasConfig,
     getSnappingConfig: params.getSnappingConfig,
     isEditMode,
+    isAlive: () => !destroyed,
     snapGuides: params.snapGuides,
     pipeDraft: params.pipeDraft,
     pipeEdit: params.pipeEdit,
@@ -380,6 +462,7 @@ export function createInput(params: {
     stopPanning,
     resetSelectionGesture,
     resetNodeDragGesture,
+    restoreNodeDragGesture,
   });
 
   function onDoubleClick(event: MouseEvent): void {
@@ -405,8 +488,7 @@ export function createInput(params: {
       const pointerWorld = viewportPointerToWorld(pointer);
       if (!pointerWorld) return;
 
-      const consumed =
-        params.pipeEdit?.onDoubleClickWorld({ hit, pointerWorld }) === true;
+      const consumed = params.pipeEdit?.onDoubleClickWorld({ hit, pointerWorld }) === true;
       if (consumed) preventDefault(event);
       return;
     }
@@ -455,6 +537,7 @@ export function createInput(params: {
     if (params.textEditOverlay.isActive()) return;
     if (event.ctrlKey) return;
     preventDefault(event);
+    cancelSpatialInputGesture();
     const pointer = setPointerPositions(event);
     if (!pointer) return;
 
@@ -476,10 +559,18 @@ export function createInput(params: {
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
   window.addEventListener("mouseup", onMouseUp);
+  window.addEventListener("pointercancel", onPointerCancel);
+  window.addEventListener("blur", onWindowBlur);
   function destroy(): void {
+    if (destroyed) return;
+    destroyed = true;
+    cancelSpatialInputGesture();
+    spacePressed = false;
     window.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("keyup", onKeyUp);
     window.removeEventListener("mouseup", onMouseUp);
+    window.removeEventListener("pointercancel", onPointerCancel);
+    window.removeEventListener("blur", onWindowBlur);
     params.content.removeEventListener("mouseenter", onMouseEnter);
     params.content.removeEventListener("mouseleave", onMouseLeave);
     params.content.removeEventListener("contextmenu", onContextMenu);
@@ -494,6 +585,8 @@ export function createInput(params: {
     updateCursor,
     resetSelectionGesture,
     resetNodeDragGesture,
+    restoreNodeDragGesture,
+    discardNodeDragGesture,
     destroy,
   };
 }

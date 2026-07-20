@@ -1,7 +1,11 @@
 import Konva from "konva";
 
 import type { NodeInstance, PipePoint } from "../../types/schema";
-import { EditorTool, type EditorTool as EditorToolValue, type SnappingConfig } from "../../types/interaction";
+import {
+  EditorTool,
+  type EditorTool as EditorToolValue,
+  type SnappingConfig,
+} from "../../types/interaction";
 
 import { clampWorldPosition, normalizeRect, rectsIntersect } from "../math";
 import { resolveSnapOffset, type SnapReferenceRect } from "../snapping";
@@ -30,6 +34,7 @@ export interface InputPointerState {
   nodeDragHitNodeId: string | null;
   nodeDragTargetIds: string[];
   nodeDragSession: DragSession | null;
+  nodeDragGeneration: number;
 }
 
 export function createPointerMoveHandlers(params: {
@@ -51,6 +56,7 @@ export function createPointerMoveHandlers(params: {
   getCanvasConfig: () => { grid: { enabled: boolean; size: number } };
   getSnappingConfig: () => SnappingConfig;
   isEditMode: () => boolean;
+  isAlive: () => boolean;
 
   snapGuides: SnapGuidesHandle;
   pipeDraft: PipeDraftHandle;
@@ -71,6 +77,7 @@ export function createPointerMoveHandlers(params: {
   stopPanning: () => void;
   resetSelectionGesture: () => void;
   resetNodeDragGesture: () => void;
+  restoreNodeDragGesture: () => void;
 }): {
   onMouseMove: (event: MouseEvent) => void;
   onMouseUp: (event: MouseEvent) => void;
@@ -83,8 +90,11 @@ export function createPointerMoveHandlers(params: {
   function createDragSession(
     startPointer: { x: number; y: number },
     targetIds: string[],
+    generation: number,
+    startTool: EditorToolValue,
   ): DragSession | null {
     const startPositionsById = new Map<string, DragStartPosition>();
+    const startRendersById = new Map<string, NodeRenderRef>();
     const startRectsById = new Map<string, Rect>();
     const referenceRects: SnapReferenceRect[] = [];
     const visibleTargetRects: Rect[] = [];
@@ -92,17 +102,28 @@ export function createPointerMoveHandlers(params: {
 
     for (const id of targetIds) {
       const render = params.nodeIdToRender.get(id);
-      if (!render) continue;
-
-      const x = render.group.x();
-      const y = render.group.y();
-      if (Number.isFinite(x) && Number.isFinite(y)) startPositionsById.set(id, { x, y });
-
       const model = params.nodeIdToNode.get(id);
-      if (!model || !model.visual.visible) continue;
+      if (!render || !model) return null;
+
+      const x = model.visual.x;
+      const y = model.visual.y;
+      const renderX = render.group.x();
+      const renderY = render.group.y();
+      if (
+        !Number.isFinite(x) ||
+        !Number.isFinite(y) ||
+        !Number.isFinite(renderX) ||
+        !Number.isFinite(renderY)
+      ) {
+        return null;
+      }
+      startPositionsById.set(id, { x, y });
+      startRendersById.set(id, render);
+
+      if (!model.visual.visible) continue;
 
       const rect = getPrimaryShapeRect(render);
-      if (!rect) continue;
+      if (!rect) return null;
       startRectsById.set(id, rect);
       visibleTargetRects.push(rect);
     }
@@ -122,13 +143,58 @@ export function createPointerMoveHandlers(params: {
     }
 
     return {
+      generation,
+      startTool,
       startPointer,
       targetIds,
       startPositionsById,
+      startRendersById,
       startRectsById,
       combinedStartRect,
       referenceRects,
     };
+  }
+
+  function normalizeTargetIds(ids: string[]): string[] {
+    return [...new Set(ids)];
+  }
+
+  function hasSameTargetSet(actualIds: string[], expectedIds: string[]): boolean {
+    const actual = normalizeTargetIds(actualIds);
+    if (actual.length !== expectedIds.length) return false;
+    const expected = new Set(expectedIds);
+    return actual.every((id) => expected.has(id));
+  }
+
+  function hasTargetIntegrity(session: DragSession, requireBaselineProjection: boolean): boolean {
+    for (const id of session.targetIds) {
+      const render = params.nodeIdToRender.get(id);
+      const model = params.nodeIdToNode.get(id);
+      const startRender = session.startRendersById.get(id);
+      const startPosition = session.startPositionsById.get(id);
+      if (!render || !model || !startRender || render !== startRender || !startPosition)
+        return false;
+      if (model.visual.x !== startPosition.x || model.visual.y !== startPosition.y) return false;
+      if (
+        requireBaselineProjection &&
+        (render.group.x() !== startPosition.x || render.group.y() !== startPosition.y)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function hasCurrentContext(session: DragSession): boolean {
+    return (
+      params.isAlive() &&
+      params.isEditMode() &&
+      params.getTool() === session.startTool &&
+      params.state.nodeDragActive &&
+      params.state.nodeDragSession === session &&
+      params.state.nodeDragGeneration === session.generation &&
+      hasSameTargetSet(params.getSelectedNodeIds(), session.targetIds)
+    );
   }
 
   function onMouseMove(event: MouseEvent): void {
@@ -192,7 +258,8 @@ export function createPointerMoveHandlers(params: {
       return;
     }
 
-    if (!state.nodeDragPointerStart || !state.nodeDragPointerLatest || !state.nodeDragHitNodeId) return;
+    if (!state.nodeDragPointerStart || !state.nodeDragPointerLatest || !state.nodeDragHitNodeId)
+      return;
     params.preventDefault(event);
 
     const pointer = params.setPointerPositions(event);
@@ -206,35 +273,68 @@ export function createPointerMoveHandlers(params: {
 
     if (!state.nodeDragActive) {
       if (movedDistance < params.dragThreshold) return;
-      state.nodeDragActive = true;
-
+      let targetIds: string[];
       if (params.getSelectedNodeIds().includes(state.nodeDragHitNodeId)) {
-        state.nodeDragTargetIds = [...params.getSelectedNodeIds()];
+        targetIds = normalizeTargetIds(params.getSelectedNodeIds());
       } else {
-        state.nodeDragTargetIds = [state.nodeDragHitNodeId];
-        params.requestSelectionChange([state.nodeDragHitNodeId]);
+        targetIds = [state.nodeDragHitNodeId];
       }
 
-      state.nodeDragSession = createDragSession(
+      const generation = state.nodeDragGeneration + 1;
+      const session = createDragSession(
         { x: state.nodeDragPointerStart.x, y: state.nodeDragPointerStart.y },
-        state.nodeDragTargetIds,
+        targetIds,
+        generation,
+        tool,
       );
+      if (!session) {
+        params.resetNodeDragGesture();
+        return;
+      }
+
+      state.nodeDragGeneration = generation;
+      state.nodeDragActive = true;
+      state.nodeDragTargetIds = targetIds;
+      state.nodeDragSession = session;
+
+      if (!params.getSelectedNodeIds().includes(state.nodeDragHitNodeId)) {
+        params.requestSelectionChange(targetIds);
+      }
+
+      if (!hasCurrentContext(session) || !hasTargetIntegrity(session, true)) {
+        if (state.nodeDragSession === session) {
+          if (hasTargetIntegrity(session, false)) params.restoreNodeDragGesture();
+          else params.resetNodeDragGesture();
+        }
+        return;
+      }
     }
 
-    if (state.nodeDragTargetIds.length === 0) return;
-    if (!state.nodeDragSession) return;
+    const session = state.nodeDragSession;
+    if (!session || session.targetIds.length === 0) return;
+    if (!hasCurrentContext(session) || !hasTargetIntegrity(session, false)) {
+      params.restoreNodeDragGesture();
+      return;
+    }
 
     const scale = params.worldGroup.scaleX();
-    if (!Number.isFinite(scale) || scale === 0) return;
+    if (!Number.isFinite(scale) || scale === 0) {
+      params.restoreNodeDragGesture();
+      return;
+    }
 
-    const rawDx = (pointer.x - state.nodeDragSession.startPointer.x) / scale;
-    const rawDy = (pointer.y - state.nodeDragSession.startPointer.y) / scale;
+    const rawDx = (pointer.x - session.startPointer.x) / scale;
+    const rawDy = (pointer.y - session.startPointer.y) / scale;
+    if (!Number.isFinite(rawDx) || !Number.isFinite(rawDy)) {
+      params.restoreNodeDragGesture();
+      return;
+    }
 
     const dragRect: Rect = {
-      x: state.nodeDragSession.combinedStartRect.x + rawDx,
-      y: state.nodeDragSession.combinedStartRect.y + rawDy,
-      width: state.nodeDragSession.combinedStartRect.width,
-      height: state.nodeDragSession.combinedStartRect.height,
+      x: session.combinedStartRect.x + rawDx,
+      y: session.combinedStartRect.y + rawDy,
+      width: session.combinedStartRect.width,
+      height: session.combinedStartRect.height,
     };
 
     const snappingConfig = params.getSnappingConfig();
@@ -242,8 +342,10 @@ export function createPointerMoveHandlers(params: {
     const snap = snappingConfig.enabled
       ? resolveSnapOffset({
           dragRect,
-          referenceRects: state.nodeDragSession.referenceRects,
-          gridSize: params.getCanvasConfig().grid.enabled ? params.getCanvasConfig().grid.size : null,
+          referenceRects: session.referenceRects,
+          gridSize: params.getCanvasConfig().grid.enabled
+            ? params.getCanvasConfig().grid.size
+            : null,
           thresholdWorld,
         })
       : { dx: 0, dy: 0, matchX: null, matchY: null };
@@ -251,20 +353,31 @@ export function createPointerMoveHandlers(params: {
     const nextDx = rawDx + snap.dx;
     const nextDy = rawDy + snap.dy;
 
-    for (const id of state.nodeDragTargetIds) {
+    const nextPositions = new Map<string, DragStartPosition>();
+    for (const id of session.targetIds) {
       const render = params.nodeIdToRender.get(id);
-      if (!render) continue;
+      const startPosition = session.startPositionsById.get(id);
+      if (!render || render !== session.startRendersById.get(id) || !startPosition) {
+        params.restoreNodeDragGesture();
+        return;
+      }
 
-      const startPosition = state.nodeDragSession.startPositionsById.get(id);
-      if (!startPosition) continue;
-
-      render.group.position({
+      const nextPosition = {
         x: startPosition.x + nextDx,
         y: startPosition.y + nextDy,
-      });
+      };
+      if (!Number.isFinite(nextPosition.x) || !Number.isFinite(nextPosition.y)) {
+        params.restoreNodeDragGesture();
+        return;
+      }
+      nextPositions.set(id, nextPosition);
     }
 
-    if (state.nodeDragTargetIds.length === 1 && params.transformer.visible()) {
+    for (const [id, nextPosition] of nextPositions) {
+      session.startRendersById.get(id)?.group.position(nextPosition);
+    }
+
+    if (session.targetIds.length === 1 && params.transformer.visible()) {
       params.transformer.forceUpdate();
     }
 
@@ -284,14 +397,23 @@ export function createPointerMoveHandlers(params: {
       return;
     }
 
+    if (
+      !state.nodeDragPointerStart &&
+      !state.nodeDragSession &&
+      !state.selectionPointerStart &&
+      !params.pipeEdit?.hasDrag()
+    ) {
+      return;
+    }
+
     if (!params.isEditMode()) {
-      params.resetNodeDragGesture();
+      params.restoreNodeDragGesture();
       params.resetSelectionGesture();
       return;
     }
 
     if (params.getTool() === EditorTool.DRAW_PIPE) {
-      params.resetNodeDragGesture();
+      params.restoreNodeDragGesture();
       params.resetSelectionGesture();
       return;
     }
@@ -312,21 +434,54 @@ export function createPointerMoveHandlers(params: {
     if (state.nodeDragActive) {
       params.preventDefault(event);
 
+      const session = state.nodeDragSession;
       const patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }> = [];
-      for (const id of state.nodeDragTargetIds) {
+      let changed = false;
+      if (
+        !session ||
+        !params.onNodesVisualPatch ||
+        !hasCurrentContext(session) ||
+        !hasTargetIntegrity(session, false)
+      ) {
+        params.restoreNodeDragGesture();
+        params.resetSelectionGesture();
+        return;
+      }
+
+      for (const id of session.targetIds) {
         const render = params.nodeIdToRender.get(id);
-        if (!render) continue;
+        const startPosition = session.startPositionsById.get(id);
+        if (!render || render !== session.startRendersById.get(id) || !startPosition) {
+          params.restoreNodeDragGesture();
+          params.resetSelectionGesture();
+          return;
+        }
 
         const x = render.group.x();
         const y = render.group.y();
-        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        if (!Number.isFinite(x) || !Number.isFinite(y)) {
+          params.restoreNodeDragGesture();
+          params.resetSelectionGesture();
+          return;
+        }
+        if (x !== startPosition.x || y !== startPosition.y) changed = true;
         patches.push({ id, patch: { x, y } });
       }
 
-      if (patches.length > 0) params.onNodesVisualPatch?.(patches);
+      if (!changed) {
+        params.restoreNodeDragGesture();
+        params.resetSelectionGesture();
+        return;
+      }
 
       params.resetNodeDragGesture();
       params.resetSelectionGesture();
+      if (session.targetIds.length === 1 && params.transformer.visible()) {
+        params.transformer.forceUpdate();
+      }
+      params.worldLayer.batchDraw();
+      params.uiLayer.batchDraw();
+      params.onNodesVisualPatch(patches);
       return;
     }
 
@@ -345,8 +500,14 @@ export function createPointerMoveHandlers(params: {
       const isDrag = movedDistance >= params.dragThreshold;
 
       if (isDrag) {
-        const viewportRect = normalizeRect(state.selectionPointerStart, state.selectionPointerLatest);
-        const worldA = params.viewTransform.viewportToWorld({ x: viewportRect.x, y: viewportRect.y });
+        const viewportRect = normalizeRect(
+          state.selectionPointerStart,
+          state.selectionPointerLatest,
+        );
+        const worldA = params.viewTransform.viewportToWorld({
+          x: viewportRect.x,
+          y: viewportRect.y,
+        });
         const worldB = params.viewTransform.viewportToWorld({
           x: viewportRect.x + viewportRect.width,
           y: viewportRect.y + viewportRect.height,
@@ -392,4 +553,3 @@ export function createPointerMoveHandlers(params: {
 
   return { onMouseMove, onMouseUp };
 }
-
