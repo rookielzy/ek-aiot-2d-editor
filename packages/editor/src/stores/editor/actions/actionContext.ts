@@ -133,7 +133,7 @@ export function createEditorActions(context: EditorActionContext) {
     },
     setActiveTool: (tool: EditorTool) => {
       if (context.isDisposed()) return false;
-      cancelTransientInteractions(context);
+      context.cancelAllControlDrafts();
       return context.editor.setActiveTool(tool);
     },
     copySelectedNodes: () =>

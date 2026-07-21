@@ -7,6 +7,7 @@ import {
   getEditorStoreRuntime,
 } from "../stores/editorStoreRuntime";
 import { classifyStageVisualPatches } from "../canvas/stageSync";
+import { EditorTool } from "../types/interaction";
 
 describe("CanvasHost Stage bridge", () => {
   beforeEach(() => {
@@ -98,5 +99,29 @@ describe("CanvasHost Stage bridge", () => {
     expect(runtime.controlDraftCoordinator.isActive(token)).toBe(false);
     expect(restore).toHaveBeenCalledOnce();
     expect(stageCancel).toHaveBeenCalledOnce();
+  });
+
+  it("lets Stage tool synchronization clear its preview while cancelling active control drafts", () => {
+    const store = createEditorStore("tool-change-preview-lifecycle")();
+    const runtime = getEditorStoreRuntime(store);
+    if (!runtime) throw new Error("Missing editor store runtime");
+    const restore = vi.fn();
+    const stageCancel = vi.fn();
+    runtime.registerStage({}, stageCancel);
+    const token = runtime.controlDraftCoordinator.begin({
+      owner: {},
+      targetKey: "canvas",
+      fieldKey: "backgroundColor",
+      changed: true,
+      restore,
+    });
+    if (!token) throw new Error("Missing control token");
+    stageCancel.mockClear();
+
+    expect(store.setActiveTool(EditorTool.DRAW_PIPE)).toBe(true);
+
+    expect(runtime.controlDraftCoordinator.isActive(token)).toBe(false);
+    expect(restore).toHaveBeenCalledOnce();
+    expect(stageCancel).not.toHaveBeenCalled();
   });
 });
