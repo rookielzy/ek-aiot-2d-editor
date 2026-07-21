@@ -15,6 +15,8 @@ describe("editor index export parity", () => {
     expect(editorIndex.EditorLocale).toBeDefined();
     expect(editorIndex.EditorThemeMode).toBeDefined();
     expect(editorIndex.MaterialMergeStrategy).toBeDefined();
+    expect("checkpointHistory" in editorIndex).toBe(false);
+    expect("applyDocument" in editorIndex).toBe(false);
 
     expect(editorIndex.parseBindingValuesServerMessageV1).toBe(
       protocolV1.parseBindingValuesServerMessageV1,

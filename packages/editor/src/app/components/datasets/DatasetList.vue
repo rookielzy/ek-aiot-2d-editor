@@ -3,10 +3,13 @@ import { computed } from "vue";
 
 import { editorUiClassNames as ui } from "../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../editorUiRuntimeContext";
+import type { DeepReadonly } from "@ek-aiot/2d-editor-core";
 import type { RuntimeHttpDataset } from "../../../types/schema";
 
+type ReadonlyRuntimeHttpDataset = DeepReadonly<RuntimeHttpDataset>;
+
 const props = defineProps<{
-  datasets: readonly RuntimeHttpDataset[];
+  datasets: readonly ReadonlyRuntimeHttpDataset[];
   selectedDatasetId: string | null;
   conflictKeysByDatasetId: Record<string, string[]>;
   testStatusByDatasetId: Record<string, string>;
@@ -19,7 +22,7 @@ const props = defineProps<{
 const uiRuntime = useEditorUiRuntime();
 const messages = computed(() => uiRuntime.messages.dataSources);
 
-function outputCount(dataset: RuntimeHttpDataset): string {
+function outputCount(dataset: ReadonlyRuntimeHttpDataset): string {
   const conflicts = props.conflictKeysByDatasetId[dataset.id]?.length ?? 0;
   return conflicts > 0 ? `${messages.value.conflicts}: ${conflicts}` : messages.value.noConflicts;
 }

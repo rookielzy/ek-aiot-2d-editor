@@ -52,54 +52,58 @@ function createBindingDraft(binding: DataBindingItem): DataBindingDraft {
   };
 }
 
-function buildBindingFromDraft(params: {
-  id: string;
-  draft: DataBindingDraft;
-  prev: DataBindingItem;
-}): DataBindingItem {
-  const propertyId = params.draft.propertyId.trim();
-  const propertyName = params.draft.propertyName.trim();
-
-  const x = parseFiniteNumber(params.draft.x) ?? params.prev.relativeVisual.x;
-  const y = parseFiniteNumber(params.draft.y) ?? params.prev.relativeVisual.y;
-  const fontSize = parseFiniteNumber(params.draft.fontSize) ?? params.prev.relativeVisual.fontSize;
-
-  const fill =
-    params.draft.fill.trim().length > 0
-      ? params.draft.fill.trim()
-      : params.prev.relativeVisual.fill;
-  const fontFamily =
-    params.draft.fontFamily.trim().length > 0
-      ? params.draft.fontFamily.trim()
-      : params.prev.relativeVisual.fontFamily;
-
-  const unit = params.draft.unit.trim();
-  const precisionRaw = parseFiniteNumber(params.draft.precision);
-  const precision = precisionRaw === null ? params.prev.format.precision : Math.trunc(precisionRaw);
-
-  const prefixRaw = params.draft.prefix.trim();
-  const suffixRaw = params.draft.suffix.trim();
-
-  return {
-    id: params.id,
-    propertyId,
-    propertyName,
-    relativeVisual: {
-      x,
-      y,
-      fontSize,
-      fill,
-      fontFamily,
-      align: params.draft.align,
-      visible: params.draft.visible,
-    },
-    format: {
-      unit,
-      precision,
-      prefix: prefixRaw.length > 0 ? prefixRaw : undefined,
-      suffix: suffixRaw.length > 0 ? suffixRaw : undefined,
-    },
+function patchBindingField(
+  binding: DataBindingItem,
+  field: DataBindingDraftField | "align" | "visible",
+  rawValue: string | BindingAlign | boolean,
+): DataBindingItem {
+  const next: DataBindingItem = {
+    ...binding,
+    relativeVisual: { ...binding.relativeVisual },
+    format: { ...binding.format },
   };
+  const raw = typeof rawValue === "string" ? rawValue : "";
+
+  switch (field) {
+    case "propertyId":
+    case "propertyName":
+      next[field] = raw.trim();
+      break;
+    case "x":
+    case "y":
+    case "fontSize": {
+      const value = parseFiniteNumber(raw);
+      if (value !== null) next.relativeVisual[field] = value;
+      break;
+    }
+    case "fill":
+    case "fontFamily":
+      if (raw.trim().length > 0) next.relativeVisual[field] = raw.trim();
+      break;
+    case "align":
+      next.relativeVisual.align = rawValue as BindingAlign;
+      break;
+    case "visible":
+      next.relativeVisual.visible = Boolean(rawValue);
+      break;
+    case "unit":
+      next.format.unit = raw.trim();
+      break;
+    case "precision": {
+      const value = parseFiniteNumber(raw);
+      if (value !== null) next.format.precision = Math.trunc(value);
+      break;
+    }
+    case "prefix":
+    case "suffix": {
+      const value = raw.trim();
+      if (value.length > 0) next.format[field] = value;
+      else delete next.format[field];
+      break;
+    }
+  }
+
+  return next;
 }
 
 export function useDataBindingDrafts(params: {
@@ -122,10 +126,18 @@ export function useDataBindingDrafts(params: {
   }
 
   function syncDraftsFromNode(node: NodeInstance): void {
+    const active = editingKey.value?.split(":") ?? [];
+    const activeBindingId = active[0] ?? null;
+    const activeField = active[1] as DataBindingDraftField | "align" | "visible" | undefined;
     const nextIds = new Set<string>();
     for (const binding of node.businessData.dataBindings) {
       nextIds.add(binding.id);
-      draftById[binding.id] = createBindingDraft(binding);
+      const canonicalDraft = createBindingDraft(binding);
+      const current = draftById[binding.id];
+      draftById[binding.id] =
+        current && binding.id === activeBindingId && activeField
+          ? { ...canonicalDraft, [activeField]: current[activeField] }
+          : canonicalDraft;
     }
 
     for (const existingId of Object.keys(draftById)) {
@@ -134,12 +146,17 @@ export function useDataBindingDrafts(params: {
     }
   }
 
-  function rollbackDraft(bindingId: string): void {
-    const node = params.node.value;
+  function rollbackDraft(
+    bindingId: string,
+    field: DataBindingDraftField | "align" | "visible",
+  ): void {
+    const node = params.resolveFreshNode() ?? params.node.value;
     if (!node) return;
     const binding = node.businessData.dataBindings.find((item) => item.id === bindingId);
     if (!binding) return;
-    draftById[bindingId] = createBindingDraft(binding);
+    const draft = draftById[bindingId];
+    if (!draft) return;
+    Object.assign(draft, { [field]: createBindingDraft(binding)[field] });
   }
 
   function onFocus(bindingId: string, field: string): void {
@@ -157,18 +174,21 @@ export function useDataBindingDrafts(params: {
     if (!draft) return;
 
     const value = (event.target as HTMLSelectElement).value;
-    if (value === "left" || value === "center" || value === "right") draft.align = value;
-    else draft.align = "left";
+    draft.align = value === "left" || value === "center" || value === "right" ? value : "left";
+    editingKey.value = null;
+    commit(bindingId, "align");
   }
 
   function onVisibleChange(bindingId: string, event: Event): void {
     const draft = draftById[bindingId];
     if (!draft) return;
     draft.visible = (event.target as HTMLInputElement).checked;
+    editingKey.value = null;
+    commit(bindingId, "visible");
   }
 
-  function commit(bindingId: string): void {
-    const node = params.node.value;
+  function commit(bindingId: string, field: DataBindingDraftField | "align" | "visible"): void {
+    const node = params.resolveFreshNode() ?? params.node.value;
     if (!node) return;
     if (!params.enabled.value) return;
 
@@ -178,19 +198,19 @@ export function useDataBindingDrafts(params: {
     const draft = draftById[bindingId];
     if (!draft) return;
 
-    const nextBinding = buildBindingFromDraft({ id: bindingId, draft, prev });
+    const nextBinding = patchBindingField(prev, field, draft[field]);
     params.patchBinding(nextBinding);
 
     const nextNode = params.resolveFreshNode();
     if (nextNode) syncDraftsFromNode(nextNode);
   }
 
-  function onBlur(bindingId: string): void {
+  function onBlur(bindingId: string, field: DataBindingDraftField): void {
     editingKey.value = null;
-    commit(bindingId);
+    commit(bindingId, field);
   }
 
-  function onKeydown(bindingId: string, event: KeyboardEvent): void {
+  function onKeydown(bindingId: string, field: DataBindingDraftField, event: KeyboardEvent): void {
     if (event.key === "Enter") {
       if (event.cancelable) event.preventDefault();
       const target = event.target;
@@ -200,7 +220,8 @@ export function useDataBindingDrafts(params: {
 
     if (event.key === "Escape") {
       if (event.cancelable) event.preventDefault();
-      rollbackDraft(bindingId);
+      rollbackDraft(bindingId, field);
+      editingKey.value = null;
     }
   }
 

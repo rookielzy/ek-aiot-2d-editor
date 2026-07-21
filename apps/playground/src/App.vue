@@ -11,9 +11,11 @@ import {
   type BindingRuntimeValue,
   type BindingValues,
   type EditorLayoutType,
+  type EditorStore,
   type EditorLocaleType,
   type MaterialItem,
   type MaterialMergeStrategyType,
+  type RuntimeHttpDataset,
   type RuntimeDatasetVariableValues,
   type EditorModeType,
   type EditorThemeModeType,
@@ -111,8 +113,16 @@ function parseDemoBindingValue(rawValue: string): BindingRuntimeValue {
   return rawValue;
 }
 
+function addDemoNode(store: EditorStore): void {
+  const result = store.addNodeFromMaterial({
+    materialType: "rect",
+    dropWorld: { x: 160, y: 120 },
+  });
+  if (result.status !== "changed") return;
+}
+
 function addDemoNodeToMainStore(): void {
-  mainEditorStore.addDemoNode();
+  addDemoNode(mainEditorStore);
 }
 
 function addDemoDatasetToMainStore(): void {
@@ -120,12 +130,13 @@ function addDemoDatasetToMainStore(): void {
     (dataset) => dataset.name === "Playground Runtime API",
   );
   if (existing) {
+    const mutableDataset = structuredClone(existing) as RuntimeHttpDataset;
     mainEditorStore.patchRuntimeHttpDataset({
       dataset: {
-        ...existing,
+        ...mutableDataset,
         enabled: true,
         request: {
-          ...existing.request,
+          ...mutableDataset.request,
           method: "POST",
           url: "/api/runtime/${tenant}",
           headers: [
@@ -146,14 +157,17 @@ function addDemoDatasetToMainStore(): void {
     return;
   }
 
-  const id = mainEditorStore.addRuntimeHttpDataset({ name: "Playground Runtime API" });
+  const result = mainEditorStore.addRuntimeHttpDataset({ name: "Playground Runtime API" });
+  const id = result.status === "changed" ? result.output?.datasetId : undefined;
+  if (!id) return;
   const dataset = mainEditorStore.runtimeDatasets.find((item) => item.id === id);
   if (!dataset) return;
+  const mutableDataset = structuredClone(dataset) as RuntimeHttpDataset;
   mainEditorStore.patchRuntimeHttpDataset({
     dataset: {
-      ...dataset,
+      ...mutableDataset,
       request: {
-        ...dataset.request,
+        ...mutableDataset.request,
         method: "POST",
         url: "/api/runtime/${tenant}",
         headers: [
@@ -174,11 +188,11 @@ function addDemoDatasetToMainStore(): void {
 }
 
 function addDemoNodeToLeftStore(): void {
-  leftEditorStore.addDemoNode();
+  addDemoNode(leftEditorStore);
 }
 
 function addDemoNodeToRightStore(): void {
-  rightEditorStore.addDemoNode();
+  addDemoNode(rightEditorStore);
 }
 
 const bindingValues = computed<BindingValues>(() => {

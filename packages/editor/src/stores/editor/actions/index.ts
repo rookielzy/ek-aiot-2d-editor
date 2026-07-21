@@ -1,13 +1,2 @@
-export * from "./materials.actions";
-export * from "./history.actions";
-export * from "./document.actions";
-export * from "./selection.actions";
-export * from "./geometry.actions";
-export * from "./layer.actions";
-export * from "./clipboard.actions";
-export * from "./pipe.actions";
-export * from "./canvas.actions";
-export * from "./node.actions";
-export * from "./runtimeStyle.actions";
-export * from "./dataBinding.actions";
-export * from "./runtimeDataset.actions";
+export { createEditorActions } from "./actionContext";
+export type { EditorActionContext, EditorActions } from "./actionContext";

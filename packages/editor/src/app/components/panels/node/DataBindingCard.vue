@@ -19,8 +19,8 @@ defineProps<{
   onInput: (bindingId: string, field: DataBindingDraftField, raw: string) => void;
   onAlignChange: (bindingId: string, event: Event) => void;
   onVisibleChange: (bindingId: string, event: Event) => void;
-  onBlur: (bindingId: string) => void;
-  onKeydown: (bindingId: string, event: KeyboardEvent) => void;
+  onBlur: (bindingId: string, field: DataBindingDraftField) => void;
+  onKeydown: (bindingId: string, field: DataBindingDraftField, event: KeyboardEvent) => void;
 }>();
 
 const uiRuntime = useEditorUiRuntime();
@@ -53,8 +53,8 @@ const dataBindingCardMessages = computed(() => uiRuntime.messages.dataBindingCar
           :value="draft?.propertyId ?? binding.propertyId"
           @focus="onFocus(binding.id, 'propertyId')"
           @input="onInput(binding.id, 'propertyId', ($event.target as HTMLInputElement).value)"
-          @blur="onBlur(binding.id)"
-          @keydown="onKeydown(binding.id, $event)"
+          @blur="onBlur(binding.id, 'propertyId')"
+          @keydown="onKeydown(binding.id, 'propertyId', $event)"
         />
       </label>
       <label class="block">
@@ -66,8 +66,8 @@ const dataBindingCardMessages = computed(() => uiRuntime.messages.dataBindingCar
           :value="draft?.propertyName ?? binding.propertyName"
           @focus="onFocus(binding.id, 'propertyName')"
           @input="onInput(binding.id, 'propertyName', ($event.target as HTMLInputElement).value)"
-          @blur="onBlur(binding.id)"
-          @keydown="onKeydown(binding.id, $event)"
+          @blur="onBlur(binding.id, 'propertyName')"
+          @keydown="onKeydown(binding.id, 'propertyName', $event)"
         />
       </label>
     </div>
@@ -82,8 +82,8 @@ const dataBindingCardMessages = computed(() => uiRuntime.messages.dataBindingCar
           :value="draft?.x ?? formatNumberForInput(binding.relativeVisual.x)"
           @focus="onFocus(binding.id, 'x')"
           @input="onInput(binding.id, 'x', ($event.target as HTMLInputElement).value)"
-          @blur="onBlur(binding.id)"
-          @keydown="onKeydown(binding.id, $event)"
+          @blur="onBlur(binding.id, 'x')"
+          @keydown="onKeydown(binding.id, 'x', $event)"
         />
       </label>
       <label class="block">
@@ -95,8 +95,8 @@ const dataBindingCardMessages = computed(() => uiRuntime.messages.dataBindingCar
           :value="draft?.y ?? formatNumberForInput(binding.relativeVisual.y)"
           @focus="onFocus(binding.id, 'y')"
           @input="onInput(binding.id, 'y', ($event.target as HTMLInputElement).value)"
-          @blur="onBlur(binding.id)"
-          @keydown="onKeydown(binding.id, $event)"
+          @blur="onBlur(binding.id, 'y')"
+          @keydown="onKeydown(binding.id, 'y', $event)"
         />
       </label>
       <label class="block">
@@ -110,8 +110,8 @@ const dataBindingCardMessages = computed(() => uiRuntime.messages.dataBindingCar
           :value="draft?.fontSize ?? formatNumberForInput(binding.relativeVisual.fontSize)"
           @focus="onFocus(binding.id, 'fontSize')"
           @input="onInput(binding.id, 'fontSize', ($event.target as HTMLInputElement).value)"
-          @blur="onBlur(binding.id)"
-          @keydown="onKeydown(binding.id, $event)"
+          @blur="onBlur(binding.id, 'fontSize')"
+          @keydown="onKeydown(binding.id, 'fontSize', $event)"
         />
       </label>
       <label class="block">
@@ -122,8 +122,6 @@ const dataBindingCardMessages = computed(() => uiRuntime.messages.dataBindingCar
           :value="draft?.align ?? binding.relativeVisual.align"
           @focus="onFocus(binding.id, 'align')"
           @change="onAlignChange(binding.id, $event)"
-          @blur="onBlur(binding.id)"
-          @keydown="onKeydown(binding.id, $event)"
         >
           <option value="left">{{ dataBindingCardMessages.alignLeft }}</option>
           <option value="center">{{ dataBindingCardMessages.alignCenter }}</option>
@@ -142,8 +140,8 @@ const dataBindingCardMessages = computed(() => uiRuntime.messages.dataBindingCar
           :value="draft?.fill ?? binding.relativeVisual.fill"
           @focus="onFocus(binding.id, 'fill')"
           @input="onInput(binding.id, 'fill', ($event.target as HTMLInputElement).value)"
-          @blur="onBlur(binding.id)"
-          @keydown="onKeydown(binding.id, $event)"
+          @blur="onBlur(binding.id, 'fill')"
+          @keydown="onKeydown(binding.id, 'fill', $event)"
         />
       </label>
       <label :class="ui.rowCard">
@@ -154,8 +152,6 @@ const dataBindingCardMessages = computed(() => uiRuntime.messages.dataBindingCar
           :checked="draft?.visible ?? binding.relativeVisual.visible"
           @focus="onFocus(binding.id, 'visible')"
           @change="onVisibleChange(binding.id, $event)"
-          @blur="onBlur(binding.id)"
-          @keydown="onKeydown(binding.id, $event)"
         />
       </label>
     </div>
@@ -169,8 +165,8 @@ const dataBindingCardMessages = computed(() => uiRuntime.messages.dataBindingCar
         :value="draft?.fontFamily ?? binding.relativeVisual.fontFamily"
         @focus="onFocus(binding.id, 'fontFamily')"
         @input="onInput(binding.id, 'fontFamily', ($event.target as HTMLInputElement).value)"
-        @blur="onBlur(binding.id)"
-        @keydown="onKeydown(binding.id, $event)"
+        @blur="onBlur(binding.id, 'fontFamily')"
+        @keydown="onKeydown(binding.id, 'fontFamily', $event)"
       />
     </label>
 
@@ -184,8 +180,8 @@ const dataBindingCardMessages = computed(() => uiRuntime.messages.dataBindingCar
           :value="draft?.unit ?? binding.format.unit"
           @focus="onFocus(binding.id, 'unit')"
           @input="onInput(binding.id, 'unit', ($event.target as HTMLInputElement).value)"
-          @blur="onBlur(binding.id)"
-          @keydown="onKeydown(binding.id, $event)"
+          @blur="onBlur(binding.id, 'unit')"
+          @keydown="onKeydown(binding.id, 'unit', $event)"
         />
       </label>
       <label class="block">
@@ -199,8 +195,8 @@ const dataBindingCardMessages = computed(() => uiRuntime.messages.dataBindingCar
           :value="draft?.precision ?? formatNumberForInput(binding.format.precision)"
           @focus="onFocus(binding.id, 'precision')"
           @input="onInput(binding.id, 'precision', ($event.target as HTMLInputElement).value)"
-          @blur="onBlur(binding.id)"
-          @keydown="onKeydown(binding.id, $event)"
+          @blur="onBlur(binding.id, 'precision')"
+          @keydown="onKeydown(binding.id, 'precision', $event)"
         />
       </label>
     </div>
@@ -215,8 +211,8 @@ const dataBindingCardMessages = computed(() => uiRuntime.messages.dataBindingCar
           :value="draft?.prefix ?? binding.format.prefix ?? ''"
           @focus="onFocus(binding.id, 'prefix')"
           @input="onInput(binding.id, 'prefix', ($event.target as HTMLInputElement).value)"
-          @blur="onBlur(binding.id)"
-          @keydown="onKeydown(binding.id, $event)"
+          @blur="onBlur(binding.id, 'prefix')"
+          @keydown="onKeydown(binding.id, 'prefix', $event)"
         />
       </label>
       <label class="block">
@@ -228,8 +224,8 @@ const dataBindingCardMessages = computed(() => uiRuntime.messages.dataBindingCar
           :value="draft?.suffix ?? binding.format.suffix ?? ''"
           @focus="onFocus(binding.id, 'suffix')"
           @input="onInput(binding.id, 'suffix', ($event.target as HTMLInputElement).value)"
-          @blur="onBlur(binding.id)"
-          @keydown="onKeydown(binding.id, $event)"
+          @blur="onBlur(binding.id, 'suffix')"
+          @keydown="onKeydown(binding.id, 'suffix', $event)"
         />
       </label>
     </div>

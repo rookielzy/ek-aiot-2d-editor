@@ -1,4 +1,4 @@
-import type { StageUiTheme } from "../canvas/stage/types";
+import type { StageUiTheme } from "@ek-aiot/2d-editor-core";
 import type { ResolvedEditorTheme } from "../types/ui";
 
 export interface EditorUiThemeTokens {

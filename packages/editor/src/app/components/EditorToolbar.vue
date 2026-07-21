@@ -107,9 +107,20 @@ async function onImportFileChange(event: Event): Promise<void> {
   const ok = window.confirm(feedbackMessages.value.importOverwriteConfirm);
   if (!ok) return;
 
-  store.checkpointHistory();
-  store.applyDocument(parsed.value);
-  setIoMessage({ kind: "success", text: feedbackMessages.value.importSuccess });
+  const result = store.importDocument(parsed.value);
+  if (result.status === "changed") {
+    setIoMessage({ kind: "success", text: feedbackMessages.value.importSuccess });
+    return;
+  }
+
+  setIoMessage({
+    kind: "error",
+    text: truncateMessage(
+      result.status === "failed"
+        ? `${feedbackMessages.value.importFailedPrefix}: ${result.message}`
+        : feedbackMessages.value.importFailedPrefix,
+    ),
+  });
 }
 
 function onPngPixelRatioChange(event: Event): void {

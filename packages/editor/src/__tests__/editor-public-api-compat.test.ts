@@ -11,6 +11,8 @@ describe("editor public api compatibility", () => {
 
     const useStore = editor.createEditorStore("compat-test-store");
     expect(useStore).toBeTypeOf("function");
+    expect("checkpointHistory" in editor).toBe(false);
+    expect("applyDocument" in editor).toBe(false);
 
     expect(editor.EditorLayout).toBeDefined();
     expect(editor.EditorMode).toBeDefined();

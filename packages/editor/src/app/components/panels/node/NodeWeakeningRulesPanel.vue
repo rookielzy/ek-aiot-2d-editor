@@ -6,10 +6,38 @@ import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance, RuntimeVisualRule } from "../../../../types/schema";
 import { parseFiniteNumber } from "../../../../utils/numberInput";
+import {
+  createRuntimeRuleCaseIdentity,
+  patchRuntimeRuleDynamicCase,
+  useRuntimeRuleDrafts,
+  type RuntimeRuleCaseFieldPatch,
+  type RuntimeRuleCaseIdentity,
+} from "../../../composables/useRuntimeRuleDrafts";
 
 type RuleMode = RuntimeVisualRule["mode"];
 type OpacityRule = Extract<RuntimeVisualRule, { target: "opacity" }>;
 type VisibleRule = Extract<RuntimeVisualRule, { target: "visible" }>;
+type DynamicPending = {
+  identity: RuntimeRuleCaseIdentity;
+  mode: "enum" | "threshold";
+  field: "when" | "min" | "max" | "value";
+  draftIndex: number;
+};
+
+function dynamicPending(rule: RuntimeVisualRule | null, key: string): DynamicPending | null {
+  const [kind, rawIndex, field] = key.split(":");
+  if (!rule || (kind !== "enum" && kind !== "thr") || !field) return null;
+  const index = Number(rawIndex);
+  const identity = createRuntimeRuleCaseIdentity(rule, index);
+  return identity
+    ? {
+        identity,
+        mode: kind === "enum" ? "enum" : "threshold",
+        field: field as DynamicPending["field"],
+        draftIndex: index,
+      }
+    : null;
+}
 
 const props = defineProps<{
   node: NodeInstance;
@@ -79,8 +107,22 @@ function boolToShowHide(value: boolean): ShowHide {
 
 function useOpacityDraft() {
   const editingKey = ref<string | null>(null);
+  let pendingDynamicCase: DynamicPending | null = null;
   const ruleRef = computed(() => resolveOpacityRule());
-
+  const ruleDrafts = useRuntimeRuleDrafts({
+    nodeId: computed(() => props.node.id),
+    rule: ruleRef,
+    enabled,
+  });
+  const propertyIdSession = ruleDrafts.createTextField(
+    "propertyId",
+    computed(() => ruleRef.value?.propertyId ?? ""),
+    (propertyId) => {
+      const rule = ruleRef.value;
+      if (!rule) return { status: "no-op" as const };
+      return store.patchNodeVisualRule({ nodeId: props.node.id, rule: { ...rule, propertyId } });
+    },
+  );
   const draft = reactive({
     propertyId: "",
     mode: "enum" as RuleMode,
@@ -199,7 +241,10 @@ function useOpacityDraft() {
     });
 
     const nextNode = store.nodes.find((item) => item.id === props.node.id) ?? null;
-    const nextRule = nextNode?.runtimeStyle?.visualRules?.find(isOpacityRule) ?? null;
+    const nextRule =
+      (nextNode?.runtimeStyle?.visualRules?.find((item) => item.target === "opacity") as
+        | OpacityRule
+        | undefined) ?? null;
     syncFromRule(nextRule);
   }
 
@@ -213,21 +258,79 @@ function useOpacityDraft() {
       store.removeNodeVisualRule({ nodeId: props.node.id, ruleId: rule.id });
     }
     const nextNode = store.nodes.find((item) => item.id === props.node.id) ?? null;
-    const nextRule = nextNode?.runtimeStyle?.visualRules?.find(isOpacityRule) ?? null;
+    const nextRule =
+      (nextNode?.runtimeStyle?.visualRules?.find((item) => item.target === "opacity") as
+        | OpacityRule
+        | undefined) ?? null;
     syncFromRule(nextRule);
   }
 
   function onFocus(key: string): void {
     editingKey.value = `opacity:${key}`;
+    pendingDynamicCase = dynamicPending(ruleRef.value, key);
   }
 
   function onBlur(): void {
+    const pending = pendingDynamicCase;
+    pendingDynamicCase = null;
     editingKey.value = null;
     if (!enabled.value) {
       syncFromRule(ruleRef.value);
       return;
     }
-    commit();
+    if (!pending) return commit();
+    const freshRule = store.nodes
+      .find((item) => item.id === props.node.id)
+      ?.runtimeStyle?.visualRules?.find(
+        (item): item is OpacityRule => item.id === ruleRef.value?.id,
+      );
+    if (!freshRule) return;
+    const patch: RuntimeRuleCaseFieldPatch | null =
+      pending.mode === "enum"
+        ? (() => {
+            const item = draft.enumCases[pending.draftIndex];
+            return item
+              ? pending.field === "when"
+                ? { mode: "enum" as const, field: "when" as const, value: parseEnumWhen(item.when) }
+                : {
+                    mode: "enum" as const,
+                    field: "value" as const,
+                    value: parseOpacityValue(item.value, 1),
+                  }
+              : null;
+          })()
+        : (() => {
+            const item = draft.thresholdCases[pending.draftIndex];
+            if (!item) return null;
+            if (pending.field === "min")
+              return {
+                mode: "threshold" as const,
+                field: "min" as const,
+                value: parseThresholdBound(item.min),
+              };
+            if (pending.field === "max")
+              return {
+                mode: "threshold" as const,
+                field: "max" as const,
+                value: parseThresholdBound(item.max),
+              };
+            return {
+              mode: "threshold" as const,
+              field: "value" as const,
+              value: parseOpacityValue(item.value, 1),
+            };
+          })();
+    if (!patch) return;
+    const next = patchRuntimeRuleDynamicCase(freshRule, pending.identity, patch);
+    if (!next) return;
+    store.patchNodeVisualRule({ nodeId: props.node.id, rule: next });
+    syncFromRule(
+      store.nodes
+        .find((item) => item.id === props.node.id)
+        ?.runtimeStyle?.visualRules?.find(
+          (item): item is OpacityRule => item.id === freshRule.id,
+        ) ?? null,
+    );
   }
 
   function onKeydown(event: KeyboardEvent): void {
@@ -241,6 +344,7 @@ function useOpacityDraft() {
     if (event.key === "Escape") {
       if (event.cancelable) event.preventDefault();
       syncFromRule(ruleRef.value);
+      pendingDynamicCase = null;
     }
   }
 
@@ -310,6 +414,7 @@ function useOpacityDraft() {
 
   return {
     ruleRef,
+    propertyIdSession,
     draft,
     onToggleEnabled,
     onFocus,
@@ -325,8 +430,22 @@ function useOpacityDraft() {
 
 function useVisibleDraft() {
   const editingKey = ref<string | null>(null);
+  let pendingDynamicCase: DynamicPending | null = null;
   const ruleRef = computed(() => resolveVisibleRule());
-
+  const ruleDrafts = useRuntimeRuleDrafts({
+    nodeId: computed(() => props.node.id),
+    rule: ruleRef,
+    enabled,
+  });
+  const propertyIdSession = ruleDrafts.createTextField(
+    "propertyId",
+    computed(() => ruleRef.value?.propertyId ?? ""),
+    (propertyId) => {
+      const rule = ruleRef.value;
+      if (!rule) return { status: "no-op" as const };
+      return store.patchNodeVisualRule({ nodeId: props.node.id, rule: { ...rule, propertyId } });
+    },
+  );
   const draft = reactive({
     propertyId: "",
     mode: "enum" as RuleMode,
@@ -445,7 +564,10 @@ function useVisibleDraft() {
     });
 
     const nextNode = store.nodes.find((item) => item.id === props.node.id) ?? null;
-    const nextRule = nextNode?.runtimeStyle?.visualRules?.find(isVisibleRule) ?? null;
+    const nextRule =
+      (nextNode?.runtimeStyle?.visualRules?.find((item) => item.target === "visible") as
+        | VisibleRule
+        | undefined) ?? null;
     syncFromRule(nextRule);
   }
 
@@ -459,21 +581,79 @@ function useVisibleDraft() {
       store.removeNodeVisualRule({ nodeId: props.node.id, ruleId: rule.id });
     }
     const nextNode = store.nodes.find((item) => item.id === props.node.id) ?? null;
-    const nextRule = nextNode?.runtimeStyle?.visualRules?.find(isVisibleRule) ?? null;
+    const nextRule =
+      (nextNode?.runtimeStyle?.visualRules?.find((item) => item.target === "visible") as
+        | VisibleRule
+        | undefined) ?? null;
     syncFromRule(nextRule);
   }
 
   function onFocus(key: string): void {
     editingKey.value = `visible:${key}`;
+    pendingDynamicCase = dynamicPending(ruleRef.value, key);
   }
 
   function onBlur(): void {
+    const pending = pendingDynamicCase;
+    pendingDynamicCase = null;
     editingKey.value = null;
     if (!enabled.value) {
       syncFromRule(ruleRef.value);
       return;
     }
-    commit();
+    if (!pending) return commit();
+    const freshRule = store.nodes
+      .find((item) => item.id === props.node.id)
+      ?.runtimeStyle?.visualRules?.find(
+        (item): item is VisibleRule => item.id === ruleRef.value?.id,
+      );
+    if (!freshRule) return;
+    const patch: RuntimeRuleCaseFieldPatch | null =
+      pending.mode === "enum"
+        ? (() => {
+            const item = draft.enumCases[pending.draftIndex];
+            return item
+              ? pending.field === "when"
+                ? { mode: "enum" as const, field: "when" as const, value: parseEnumWhen(item.when) }
+                : {
+                    mode: "enum" as const,
+                    field: "value" as const,
+                    value: showHideToBool(item.value),
+                  }
+              : null;
+          })()
+        : (() => {
+            const item = draft.thresholdCases[pending.draftIndex];
+            if (!item) return null;
+            if (pending.field === "min")
+              return {
+                mode: "threshold" as const,
+                field: "min" as const,
+                value: parseThresholdBound(item.min),
+              };
+            if (pending.field === "max")
+              return {
+                mode: "threshold" as const,
+                field: "max" as const,
+                value: parseThresholdBound(item.max),
+              };
+            return {
+              mode: "threshold" as const,
+              field: "value" as const,
+              value: showHideToBool(item.value),
+            };
+          })();
+    if (!patch) return;
+    const next = patchRuntimeRuleDynamicCase(freshRule, pending.identity, patch);
+    if (!next) return;
+    store.patchNodeVisualRule({ nodeId: props.node.id, rule: next });
+    syncFromRule(
+      store.nodes
+        .find((item) => item.id === props.node.id)
+        ?.runtimeStyle?.visualRules?.find(
+          (item): item is VisibleRule => item.id === freshRule.id,
+        ) ?? null,
+    );
   }
 
   function onKeydown(event: KeyboardEvent): void {
@@ -487,6 +667,7 @@ function useVisibleDraft() {
     if (event.key === "Escape") {
       if (event.cancelable) event.preventDefault();
       syncFromRule(ruleRef.value);
+      pendingDynamicCase = null;
     }
   }
 
@@ -556,6 +737,7 @@ function useVisibleDraft() {
 
   return {
     ruleRef,
+    propertyIdSession,
     draft,
     onToggleEnabled,
     onFocus,
@@ -610,11 +792,10 @@ const visible = useVisibleDraft();
               type="text"
               :placeholder="weakeningRulesMessages.propertyIdPlaceholder"
               :disabled="!enabled"
-              :value="opacity.draft.propertyId"
-              @focus="opacity.onFocus('propertyId')"
-              @input="opacity.draft.propertyId = ($event.target as HTMLInputElement).value"
-              @blur="opacity.onBlur"
-              @keydown="opacity.onKeydown($event)"
+              :value="opacity.propertyIdSession.value"
+              @input="opacity.propertyIdSession.onInput(($event.target as HTMLInputElement).value)"
+              @blur="opacity.propertyIdSession.onBlur"
+              @keydown="opacity.propertyIdSession.onKeydown($event)"
             />
             <div
               v-if="opacity.draft.propertyId.trim().length === 0"
@@ -827,11 +1008,10 @@ const visible = useVisibleDraft();
               type="text"
               :placeholder="weakeningRulesMessages.propertyIdPlaceholder"
               :disabled="!enabled"
-              :value="visible.draft.propertyId"
-              @focus="visible.onFocus('propertyId')"
-              @input="visible.draft.propertyId = ($event.target as HTMLInputElement).value"
-              @blur="visible.onBlur"
-              @keydown="visible.onKeydown($event)"
+              :value="visible.propertyIdSession.value"
+              @input="visible.propertyIdSession.onInput(($event.target as HTMLInputElement).value)"
+              @blur="visible.propertyIdSession.onBlur"
+              @keydown="visible.propertyIdSession.onKeydown($event)"
             />
             <div
               v-if="visible.draft.propertyId.trim().length === 0"

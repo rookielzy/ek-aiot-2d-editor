@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { computed, onBeforeUnmount, onMounted, ref, watch, type WatchStopHandle } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { useEditorUiRuntime } from "../app/editorUiRuntimeContext";
 import { getMaterialDragPayload } from "../materials/dnd";
-import { useEditorScopedStore } from "../stores/editorStoreContext";
-import { EditorMode, EditorTool, type EditorMode as EditorModeValue } from "../types/interaction";
+import { useEditorScopedOwner, useEditorScopedStore } from "../stores/editorStoreContext";
+import { getEditorStoreRuntime } from "../stores/editorStoreRuntime";
+import { EditorMode, type EditorMode as EditorModeValue } from "../types/interaction";
 import type { BindingValues } from "../types/runtime";
-import type { CanvasConfig } from "../types/schema";
+import type { MaterialItem } from "../types/schema";
 import { createStage, type StageHandle } from "./createStage";
+import { classifyStageVisualPatches, syncStage, type StageSyncAppliedState } from "./stageSync";
 
 const props = defineProps<{
   mode: EditorModeValue;
@@ -20,8 +22,18 @@ const emit = defineEmits<{
 }>();
 
 const store = useEditorScopedStore();
+const owner = useEditorScopedOwner();
+const runtime = getEditorStoreRuntime(store);
 const uiRuntime = useEditorUiRuntime();
-const { canvas, nodes, selectedNodeIds, snapping, activeTool, materials } = storeToRefs(store);
+const {
+  document,
+  documentRevision,
+  projectionRevision,
+  selectedNodeIds,
+  snapping,
+  activeTool,
+  materials,
+} = storeToRefs(store);
 
 const editable = computed(() => props.mode === EditorMode.EDIT);
 const stageUiTheme = computed(() => uiRuntime.themeTokens.canvas);
@@ -45,43 +57,59 @@ const stageUiMessages = computed(() => ({
 
 const containerRef = ref<HTMLDivElement | null>(null);
 let stageHandle: StageHandle | null = null;
-let stopCanvasWatch: WatchStopHandle | null = null;
-let stopNodesWatch: WatchStopHandle | null = null;
-let stopSelectionWatch: WatchStopHandle | null = null;
-let stopSnappingWatch: WatchStopHandle | null = null;
-let stopToolWatch: WatchStopHandle | null = null;
-let stopBindingValuesWatch: WatchStopHandle | null = null;
-let stopUiThemeWatch: WatchStopHandle | null = null;
-let stopUiMessagesWatch: WatchStopHandle | null = null;
-let stopMaterialsWatch: WatchStopHandle | null = null;
-
+let applied: StageSyncAppliedState | null = null;
+let stageMaterials: readonly MaterialItem[] = [];
+let unregisterStage: (() => void) | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let resizeRaf = 0;
 
-function resolveStageSelection(ids: string[]): string[] {
-  return props.mode === EditorMode.DISPLAY ? [] : ids;
+function syncLatestCanonical(force: { canvas?: boolean; nodes?: boolean } = {}): void {
+  applied = syncStage({
+    stage: stageHandle,
+    snapshot: {
+      document: document.value,
+      documentRevision: documentRevision.value,
+      projectionRevision: projectionRevision.value,
+      stageProjection: runtime?.getStageProjection(),
+      mode: props.mode,
+      activeTool: activeTool.value,
+      selectedNodeIds: selectedNodeIds.value,
+      snapping: snapping.value,
+      bindingValues: props.bindingValues,
+      materials: materials.value,
+    },
+    uiTheme: stageUiTheme.value,
+    uiMessages: stageUiMessages.value,
+    previousApplied: applied,
+    forceCanvas: force.canvas,
+    forceNodes: force.nodes,
+    onMaterialSnapshot: (nextMaterials) => {
+      stageMaterials = nextMaterials;
+    },
+  });
+}
+
+function recoverCanonical(): void {
+  syncLatestCanonical({ canvas: true, nodes: true });
 }
 
 function scheduleResize(): void {
   if (resizeRaf) return;
-
   resizeRaf = requestAnimationFrame(() => {
     resizeRaf = 0;
     const container = containerRef.value;
     if (!container || !stageHandle) return;
     stageHandle.setSize({
-      width: Math.max(container.clientWidth, 1),
-      height: Math.max(container.clientHeight, 1),
+      width: Math.max(1, Math.round(container.clientWidth)),
+      height: Math.max(1, Math.round(container.clientHeight)),
     });
   });
 }
 
 function enableResizeObserver(): void {
-  if (resizeObserver) return;
   const container = containerRef.value;
-  if (!container) return;
-
-  resizeObserver = new ResizeObserver(() => scheduleResize());
+  if (!container || resizeObserver) return;
+  resizeObserver = new ResizeObserver(scheduleResize);
   resizeObserver.observe(container);
   scheduleResize();
 }
@@ -89,46 +117,28 @@ function enableResizeObserver(): void {
 function disableResizeObserver(): void {
   resizeObserver?.disconnect();
   resizeObserver = null;
-
   if (resizeRaf) cancelAnimationFrame(resizeRaf);
   resizeRaf = 0;
-}
-
-function applyCanvasConfig(next: CanvasConfig): void {
-  stageHandle?.setCanvasConfig(next);
 }
 
 function onCanvasDragOver(event: DragEvent): void {
   if (!editable.value) return;
   event.preventDefault();
-  const dataTransfer = event.dataTransfer;
-  if (!dataTransfer) return;
-  dataTransfer.dropEffect = "copy";
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
 }
 
 function onCanvasDrop(event: DragEvent): void {
-  if (!editable.value) return;
+  if (!editable.value || !stageHandle) return;
   event.preventDefault();
-  const dataTransfer = event.dataTransfer;
-  if (!dataTransfer || !stageHandle) return;
-
-  const payload = getMaterialDragPayload(dataTransfer);
-  if (!payload) return;
-
-  const worldPoint = stageHandle.clientToWorldPoint({
-    x: event.clientX,
-    y: event.clientY,
-  });
-  if (!worldPoint) return;
-
-  const nodeId = store.addNodeFromMaterial({
+  const payload = event.dataTransfer && getMaterialDragPayload(event.dataTransfer);
+  const worldPoint = stageHandle.clientToWorldPoint({ x: event.clientX, y: event.clientY });
+  if (!payload || !worldPoint) return;
+  const result = store.addNodeFromMaterial({
     materialType: payload.materialType,
     dropWorld: worldPoint,
     textMultiFallback: defaultMessages.value.textMultiFallback,
   });
-  if (!nodeId) return;
-
-  store.setSelectedNodeIds([nodeId]);
+  if (result.status !== "changed") recoverCanonical();
 }
 
 onMounted(() => {
@@ -138,147 +148,88 @@ onMounted(() => {
     mode: props.mode,
     uiTheme: stageUiTheme.value,
     uiMessages: stageUiMessages.value,
-    resolveMaterialByType: (type) => store.materials.find((m) => m.type === type) ?? null,
+    resolveMaterialByType: (type) =>
+      stageMaterials.find((material) => material.type === type) ?? null,
     onSelectionChange: (ids) => {
       if (!editable.value) return;
       store.setSelectedNodeIds(ids);
     },
     onNodesVisualPatch: (patches) => {
       if (!editable.value) return;
-      store.patchNodesVisual(patches);
+      const intent = classifyStageVisualPatches(patches);
+      if (!intent) return recoverCanonical();
+      const result =
+        intent.kind === "move"
+          ? store.moveNodes(intent.patches)
+          : store.transformNodes(intent.patches);
+      if (result.status !== "changed") recoverCanonical();
     },
     onNodeTextPatch: (payload) => {
       if (!editable.value) return;
-      store.patchNodeText(payload);
+      const result = store.patchNodeText(payload);
+      if (result.status !== "changed") recoverCanonical();
     },
     onPipeDrawCommit: ({ pointsWorld }) => {
       if (!editable.value) return;
-      const id = store.addPipeFromWorldPoints({
+      const result = store.addPipeFromWorldPoints({
         points: pointsWorld,
         name: defaultMessages.value.pipeName,
       });
-      if (!id) return;
-      store.setSelectedNodeIds([id]);
+      if (result.status !== "changed") recoverCanonical();
     },
-    onPipeEditCommit: ({ id, pointsWorld }) => {
+    onPipeEditCommit: (payload) => {
       if (!editable.value) return;
-      store.patchPipeFromWorldPoints({ id, pointsWorld });
+      const result = store.patchPipeFromWorldPoints(payload);
+      if (result.status !== "changed") recoverCanonical();
     },
-    onToolRequest: (nextTool) => {
+    onToolRequest: (tool) => {
       if (!editable.value) return;
-      store.setActiveTool(nextTool);
+      store.setActiveTool(tool);
     },
   });
+  unregisterStage = runtime?.registerStage(owner, stageHandle.cancelActivePreview) ?? null;
   emit("ready", stageHandle);
-
-  stageHandle.setNodes(nodes.value);
-  stageHandle.setBindingValues(props.bindingValues);
-  applyCanvasConfig(canvas.value);
-  stageHandle.setSnappingConfig(snapping.value);
-  stageHandle.setTool(props.mode === EditorMode.EDIT ? activeTool.value : EditorTool.SELECT);
-  stageHandle.setSelection(resolveStageSelection(selectedNodeIds.value));
+  syncLatestCanonical();
   enableResizeObserver();
-
-  stopCanvasWatch = watch(
-    canvas,
-    (next) => {
-      applyCanvasConfig(next);
-    },
-    { deep: true },
-  );
-
-  stopNodesWatch = watch(
-    nodes,
-    (next) => {
-      stageHandle?.setNodes(next);
-    },
-    { deep: true },
-  );
-
-  stopSelectionWatch = watch(
-    [selectedNodeIds, () => props.mode],
-    ([nextSelectedNodeIds, nextMode]) => {
-      stageHandle?.setMode(nextMode);
-      stageHandle?.setSelection(nextMode === EditorMode.DISPLAY ? [] : nextSelectedNodeIds);
-    },
-    { immediate: false },
-  );
-
-  stopSnappingWatch = watch(
-    snapping,
-    (next) => {
-      stageHandle?.setSnappingConfig(next);
-    },
-    { deep: true },
-  );
-
-  stopToolWatch = watch(
-    [() => props.mode, activeTool],
-    ([nextMode, nextTool]) => {
-      if (nextMode !== EditorMode.EDIT) {
-        stageHandle?.setTool(EditorTool.SELECT);
-        return;
-      }
-      stageHandle?.setTool(nextTool);
-    },
-    { immediate: false },
-  );
-
-  stopBindingValuesWatch = watch(
-    () => props.bindingValues,
-    (next) => {
-      stageHandle?.setBindingValues(next);
-    },
-    { deep: true },
-  );
-
-  stopUiThemeWatch = watch(
-    stageUiTheme,
-    (next) => {
-      stageHandle?.setUiTheme(next);
-    },
-    { deep: true },
-  );
-
-  stopUiMessagesWatch = watch(
-    stageUiMessages,
-    (next) => {
-      stageHandle?.setUiMessages(next);
-    },
-    { deep: true },
-  );
-
-  stopMaterialsWatch = watch(
-    materials,
-    () => {
-      stageHandle?.refreshMaterialDependentNodes();
-    },
-    { deep: true, immediate: false },
-  );
 });
 
+watch(
+  [
+    documentRevision,
+    projectionRevision,
+    document,
+    selectedNodeIds,
+    snapping,
+    activeTool,
+    materials,
+    () => props.bindingValues,
+    () => props.mode,
+    stageUiTheme,
+    stageUiMessages,
+  ],
+  () => syncLatestCanonical(),
+);
+
+watch(
+  () => props.mode,
+  (mode, previousMode) => {
+    if (mode !== previousMode && mode !== EditorMode.EDIT) {
+      runtime?.cancelOwnerControlDrafts(owner);
+      runtime?.cancelOwnerStagePreviews(owner);
+    }
+  },
+);
+
 onBeforeUnmount(() => {
-  stopCanvasWatch?.();
-  stopCanvasWatch = null;
-  stopNodesWatch?.();
-  stopNodesWatch = null;
-  stopSelectionWatch?.();
-  stopSelectionWatch = null;
-  stopSnappingWatch?.();
-  stopSnappingWatch = null;
-  stopToolWatch?.();
-  stopToolWatch = null;
-  stopBindingValuesWatch?.();
-  stopBindingValuesWatch = null;
-  stopUiThemeWatch?.();
-  stopUiThemeWatch = null;
-  stopUiMessagesWatch?.();
-  stopUiMessagesWatch = null;
-  stopMaterialsWatch?.();
-  stopMaterialsWatch = null;
   disableResizeObserver();
+  runtime?.cancelOwnerControlDrafts(owner);
+  stageHandle?.cancelActivePreview();
+  unregisterStage?.();
+  unregisterStage = null;
   stageHandle?.destroy();
   stageHandle = null;
+  applied = null;
+  stageMaterials = [];
 });
 </script>
 

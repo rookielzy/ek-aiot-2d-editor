@@ -2,11 +2,8 @@
 import { computed } from "vue";
 
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
-import type { MaterialRenderType } from "../../../types/schema";
-import {
-  fallbackRenderTypeForNodeType,
-  requiresMaterialDefinition,
-} from "../../../utils/render";
+import type { MaterialRenderType, NodeInstance } from "../../../types/schema";
+import { fallbackRenderTypeForNodeType, requiresMaterialDefinition } from "../../../utils/render";
 import { editorUiClassNames as ui } from "../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../editorUiRuntimeContext";
 import MultiSelectionPanel from "./MultiSelectionPanel.vue";
@@ -26,7 +23,8 @@ const sidebarMessages = computed(() => uiRuntime.messages.sidebar);
 const selectedNode = computed(() => {
   if (store.selectedNodeIds.length !== 1) return null;
   const id = store.selectedNodeIds[0];
-  return store.nodes.find((node) => node.id === id) ?? null;
+  const node = store.nodes.find((item) => item.id === id);
+  return node ? (structuredClone(node) as NodeInstance) : null;
 });
 
 function resolveRenderTypeForNodeType(type: string): MaterialRenderType | null {

@@ -1,6 +1,8 @@
 import { createApp, defineComponent } from "vue";
 import { describe, expect, it, vi } from "vitest";
 
+import type { HeadlessHotkeyAction } from "@ek-aiot/2d-editor-core";
+
 import type { EditorStore } from "../stores/editor.store";
 import { useGlobalHotkeys } from "../app/composables/useGlobalHotkeys";
 
@@ -17,13 +19,7 @@ function createStore(overrides: StoreOverrides = {}): EditorStore {
     canUndo: overrides.canUndo ?? false,
     canRedo: overrides.canRedo ?? false,
     canPaste: overrides.canPaste ?? false,
-    copySelectedNodes: vi.fn(),
-    pasteClipboard: vi.fn(),
-    deleteSelectedNodes: vi.fn(),
-    undo: vi.fn(),
-    redo: vi.fn(),
-    setSelectedNodesVisible: vi.fn(),
-    nudgeSelectedNodes: vi.fn(),
+    dispatchHotkeyAction: vi.fn<(action: HeadlessHotkeyAction) => void>(),
   };
 
   return store as unknown as EditorStore;
@@ -60,7 +56,7 @@ describe("useGlobalHotkeys thin wrapper", () => {
       cancelable: true,
     });
     window.dispatchEvent(disabledEvent);
-    expect(store.copySelectedNodes).not.toHaveBeenCalled();
+    expect(store.dispatchHotkeyAction).not.toHaveBeenCalled();
     expect(disabledEvent.defaultPrevented).toBe(false);
 
     enabled = true;
@@ -70,7 +66,8 @@ describe("useGlobalHotkeys thin wrapper", () => {
       cancelable: true,
     });
     window.dispatchEvent(enabledEvent);
-    expect(store.copySelectedNodes).toHaveBeenCalledTimes(1);
+    expect(store.dispatchHotkeyAction).toHaveBeenCalledOnce();
+    expect(store.dispatchHotkeyAction).toHaveBeenCalledWith({ kind: "copy-selected" });
     expect(enabledEvent.defaultPrevented).toBe(true);
 
     mounted.unmount();
@@ -81,11 +78,11 @@ describe("useGlobalHotkeys thin wrapper", () => {
     const mounted = mountHotkeys(store, () => true);
 
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", cancelable: true }));
-    expect(store.deleteSelectedNodes).toHaveBeenCalledTimes(1);
+    expect(store.dispatchHotkeyAction).toHaveBeenCalledWith({ kind: "delete-selected" });
 
     mounted.unmount();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", cancelable: true }));
-    expect(store.deleteSelectedNodes).toHaveBeenCalledTimes(1);
+    expect(store.dispatchHotkeyAction).toHaveBeenCalledOnce();
   });
 
   it("输入框目标与文本选区场景不会误触发 copy", () => {
@@ -102,7 +99,7 @@ describe("useGlobalHotkeys thin wrapper", () => {
         cancelable: true,
       }),
     );
-    expect(store.copySelectedNodes).not.toHaveBeenCalled();
+    expect(store.dispatchHotkeyAction).not.toHaveBeenCalled();
 
     vi.spyOn(window, "getSelection").mockReturnValue({
       toString: () => "selected-text",
@@ -115,7 +112,7 @@ describe("useGlobalHotkeys thin wrapper", () => {
         cancelable: true,
       }),
     );
-    expect(store.copySelectedNodes).not.toHaveBeenCalled();
+    expect(store.dispatchHotkeyAction).not.toHaveBeenCalled();
 
     mounted.unmount();
   });

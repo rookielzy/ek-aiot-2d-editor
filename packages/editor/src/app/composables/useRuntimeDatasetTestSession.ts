@@ -1,4 +1,4 @@
-import { computed, reactive, ref, watch, type ComputedRef } from "vue";
+import { computed, onScopeDispose, reactive, ref, watch, type ComputedRef } from "vue";
 
 import {
   buildRuntimeDatasetFetchRequest,
@@ -8,6 +8,7 @@ import {
   mergeRuntimeDatasetBindingValues,
 } from "@ek-aiot/2d-editor-core";
 import type {
+  DeepReadonly,
   RuntimeDatasetKeyConflict,
   RuntimeDatasetMappedValues,
   RuntimeDatasetRequestBuildError,
@@ -37,7 +38,9 @@ export interface RuntimeDatasetTestResult {
 
 type RuntimeDatasetFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-function collectDatasetPlaceholders(dataset: RuntimeHttpDataset): string[] {
+type ReadonlyRuntimeHttpDataset = DeepReadonly<RuntimeHttpDataset>;
+
+function collectDatasetPlaceholders(dataset: ReadonlyRuntimeHttpDataset): string[] {
   const out = new Set<string>();
 
   for (const name of extractRuntimeDatasetPlaceholders(dataset.request.url)) out.add(name);
@@ -66,8 +69,28 @@ function createIdleResult(): RuntimeDatasetTestResult {
   return { status: "idle" };
 }
 
+function cloneRuntimeDataset(dataset: ReadonlyRuntimeHttpDataset): RuntimeHttpDataset {
+  return {
+    id: dataset.id,
+    name: dataset.name,
+    enabled: dataset.enabled,
+    request: {
+      method: dataset.request.method,
+      url: dataset.request.url,
+      query: dataset.request.query.map((entry) => ({ ...entry })),
+      headers: dataset.request.headers.map((entry) => ({ ...entry })),
+      bodyJson: dataset.request.bodyJson,
+      includeRequiredKeys: dataset.request.includeRequiredKeys,
+      requiredKeysParamName: dataset.request.requiredKeysParamName,
+      intervalMs: dataset.request.intervalMs,
+      timeoutMs: dataset.request.timeoutMs,
+    },
+    mapping: { ...dataset.mapping },
+  };
+}
+
 export function useRuntimeDatasetTestSession(params: {
-  datasets: ComputedRef<readonly RuntimeHttpDataset[]>;
+  datasets: ComputedRef<readonly ReadonlyRuntimeHttpDataset[]>;
   requiredKeys: ComputedRef<readonly string[]>;
   variables?: ComputedRef<RuntimeDatasetVariableValues>;
   setVariable?: (name: string, value: string) => void;
@@ -79,6 +102,25 @@ export function useRuntimeDatasetTestSession(params: {
   );
   const resultByDatasetId = reactive<Record<string, RuntimeDatasetTestResult>>({});
   const controllerByDatasetId = new Map<string, AbortController>();
+  const timeoutByController = new Map<AbortController, number>();
+
+  function isCurrentController(datasetId: string, controller: AbortController): boolean {
+    return controllerByDatasetId.get(datasetId) === controller;
+  }
+
+  function releaseController(datasetId: string, controller: AbortController): void {
+    const timeout = timeoutByController.get(controller);
+    if (timeout !== undefined) window.clearTimeout(timeout);
+    timeoutByController.delete(controller);
+    if (isCurrentController(datasetId, controller)) controllerByDatasetId.delete(datasetId);
+  }
+
+  function abortController(datasetId: string): void {
+    const controller = controllerByDatasetId.get(datasetId);
+    if (!controller) return;
+    controller.abort();
+    releaseController(datasetId, controller);
+  }
 
   const placeholderNamesByDatasetId = computed(() => {
     const next: Record<string, string[]> = {};
@@ -130,8 +172,7 @@ export function useRuntimeDatasetTestSession(params: {
     for (const id of Object.keys(resultByDatasetId)) {
       if (ids.has(id)) continue;
       delete resultByDatasetId[id];
-      controllerByDatasetId.get(id)?.abort();
-      controllerByDatasetId.delete(id);
+      abortController(id);
     }
 
     if (params.variables) return;
@@ -150,18 +191,16 @@ export function useRuntimeDatasetTestSession(params: {
   }
 
   function clearResult(datasetId: string): void {
-    controllerByDatasetId.get(datasetId)?.abort();
-    controllerByDatasetId.delete(datasetId);
+    abortController(datasetId);
     resultByDatasetId[datasetId] = createIdleResult();
   }
 
   function clearAllResults(): void {
-    for (const controller of controllerByDatasetId.values()) controller.abort();
-    controllerByDatasetId.clear();
+    for (const datasetId of [...controllerByDatasetId.keys()]) abortController(datasetId);
     for (const dataset of params.datasets.value) resultByDatasetId[dataset.id] = createIdleResult();
   }
 
-  async function testDataset(dataset: RuntimeHttpDataset): Promise<void> {
+  async function testDataset(dataset: ReadonlyRuntimeHttpDataset): Promise<void> {
     const fetcher = params.fetch ?? globalThis.fetch?.bind(globalThis);
     if (!fetcher) {
       resultByDatasetId[dataset.id] = {
@@ -171,30 +210,39 @@ export function useRuntimeDatasetTestSession(params: {
       return;
     }
 
-    controllerByDatasetId.get(dataset.id)?.abort();
+    abortController(dataset.id);
     const controller = new AbortController();
     controllerByDatasetId.set(dataset.id, controller);
 
     resultByDatasetId[dataset.id] = { status: "loading" };
 
+    const runtimeDataset = cloneRuntimeDataset(dataset);
     const request = buildRuntimeDatasetFetchRequest({
-      dataset,
+      dataset: runtimeDataset,
       variables: variables.value,
       keys: params.requiredKeys.value,
       signal: controller.signal,
     });
 
     if (!request.ok) {
-      resultByDatasetId[dataset.id] = { status: "error", error: buildRequestError(request.error) };
-      controllerByDatasetId.delete(dataset.id);
+      if (isCurrentController(dataset.id, controller)) {
+        resultByDatasetId[dataset.id] = {
+          status: "error",
+          error: buildRequestError(request.error),
+        };
+      }
+      releaseController(dataset.id, controller);
       return;
     }
 
     const timeout = window.setTimeout(() => controller.abort(), dataset.request.timeoutMs);
+    timeoutByController.set(controller, timeout);
 
     try {
       const response = await fetcher(request.request.url, request.request.init);
+      if (!isCurrentController(dataset.id, controller)) return;
       const rawText = await response.text();
+      if (!isCurrentController(dataset.id, controller)) return;
 
       if (!response.ok) {
         resultByDatasetId[dataset.id] = {
@@ -210,7 +258,7 @@ export function useRuntimeDatasetTestSession(params: {
         return;
       }
 
-      const mapped = mapRuntimeDatasetResponse({ dataset, text: rawText });
+      const mapped = mapRuntimeDatasetResponse({ dataset: runtimeDataset, text: rawText });
       if (!mapped.ok) {
         resultByDatasetId[dataset.id] = {
           status: "error",
@@ -232,6 +280,7 @@ export function useRuntimeDatasetTestSession(params: {
         values: mapped.values,
       };
     } catch (error) {
+      if (!isCurrentController(dataset.id, controller)) return;
       const aborted = controller.signal.aborted;
       resultByDatasetId[dataset.id] = {
         status: "error",
@@ -246,8 +295,7 @@ export function useRuntimeDatasetTestSession(params: {
         },
       };
     } finally {
-      window.clearTimeout(timeout);
-      controllerByDatasetId.delete(dataset.id);
+      releaseController(dataset.id, controller);
     }
   }
 
@@ -271,6 +319,7 @@ export function useRuntimeDatasetTestSession(params: {
     },
     { immediate: true, deep: true },
   );
+  onScopeDispose(clearAllResults);
 
   return {
     variables,

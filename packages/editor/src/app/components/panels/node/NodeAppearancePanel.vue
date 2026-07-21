@@ -5,6 +5,7 @@ import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { MaterialRenderType, NodeInstance } from "../../../../types/schema";
+import { useControlDraftSession } from "../../../composables/useControlDraftSession";
 
 const props = defineProps<{
   node: NodeInstance;
@@ -34,23 +35,54 @@ const canEditStroke = computed(() => {
 const borderEnabled = computed(() => props.node.visual.strokeWidth > 0);
 
 const DEFAULT_BORDER_WIDTH = 2;
+const editableRef = computed(() => props.editable);
+const targetKey = computed(() => `node:${props.node.id}`);
 
 function patchVisual(patch: Partial<NodeInstance["visual"]>): void {
   if (!props.editable) return;
   store.patchNodesVisual([{ id: props.node.id, patch }]);
 }
 
-function onFillChange(event: Event): void {
-  const fill = (event.target as HTMLInputElement).value;
-  patchVisual({ fill });
-}
-
-function onStrokeChange(event: Event): void {
-  const stroke = (event.target as HTMLInputElement).value;
-  const patch: Partial<NodeInstance["visual"]> = { stroke };
-  if (props.node.visual.strokeWidth <= 0) patch.strokeWidth = DEFAULT_BORDER_WIDTH;
-  patchVisual(patch);
-}
+const fill = useControlDraftSession({
+  targetKey,
+  fieldKey: "appearance.fill",
+  enabled: editableRef,
+  canonicalValue: computed(() => props.node.visual.fill),
+  createProjection: (color) => ({
+    kind: "node-appearance" as const,
+    nodeId: props.node.id,
+    patch: { fill: color },
+  }),
+  commit: (color) => store.patchNodesVisual([{ id: props.node.id, patch: { fill: color } }]),
+});
+const stroke = useControlDraftSession({
+  targetKey,
+  fieldKey: "appearance.stroke",
+  enabled: editableRef,
+  canonicalValue: computed(() => props.node.visual.stroke),
+  createProjection: (color) => ({
+    kind: "node-appearance" as const,
+    nodeId: props.node.id,
+    patch: { stroke: color },
+  }),
+  commit: (color) => {
+    const patch: Partial<NodeInstance["visual"]> = { stroke: color };
+    if (props.node.visual.strokeWidth <= 0) patch.strokeWidth = DEFAULT_BORDER_WIDTH;
+    return store.patchNodesVisual([{ id: props.node.id, patch }]);
+  },
+});
+const opacity = useControlDraftSession({
+  targetKey,
+  fieldKey: "appearance.opacity",
+  enabled: editableRef,
+  canonicalValue: computed(() => String(props.node.visual.opacity)),
+  commit: (raw) => {
+    const value = Number(raw);
+    return Number.isFinite(value)
+      ? store.patchNodesVisual([{ id: props.node.id, patch: { opacity: value } }])
+      : { status: "no-op" as const };
+  },
+});
 
 function onBorderEnabledChange(event: Event): void {
   const enabled = (event.target as HTMLInputElement).checked;
@@ -61,11 +93,6 @@ function onVisibleChange(event: Event): void {
   const visible = (event.target as HTMLInputElement).checked;
   patchVisual({ visible });
 }
-
-function onOpacityInput(event: Event): void {
-  const opacity = Number((event.target as HTMLInputElement).value);
-  patchVisual({ opacity });
-}
 </script>
 
 <template>
@@ -74,11 +101,11 @@ function onOpacityInput(event: Event): void {
   <label v-if="canEditFill" class="block">
     <div :class="ui.fieldLabel">{{ nodeAppearanceMessages.fill }}</div>
     <input
+      :ref="fill.colorInputRef"
       :class="ui.inputCompact"
       type="color"
       :disabled="!editable"
-      :value="node.visual.fill"
-      @input="onFillChange"
+      :value="fill.value"
     />
   </label>
 
@@ -96,11 +123,11 @@ function onOpacityInput(event: Event): void {
     <label class="mt-2 block">
       <div :class="ui.fieldLabel">{{ nodeAppearanceMessages.borderColor }}</div>
       <input
+        :ref="stroke.colorInputRef"
         :class="ui.inputCompact"
         type="color"
         :disabled="!editable"
-        :value="node.visual.stroke"
-        @input="onStrokeChange"
+        :value="stroke.value"
       />
     </label>
   </div>
@@ -124,8 +151,10 @@ function onOpacityInput(event: Event): void {
       max="1"
       step="0.05"
       :disabled="!editable"
-      :value="node.visual.opacity"
-      @input="onOpacityInput"
+      :value="opacity.value"
+      @input="opacity.onInput(($event.target as HTMLInputElement).value)"
+      @blur="opacity.onBlur"
+      @keydown="opacity.onKeydown"
     />
   </label>
 </template>

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const mocked = vi.hoisted(() => {
   return {
-    storeMap: new Map<string, { addDemoNode: ReturnType<typeof vi.fn> }>(),
+    storeMap: new Map<string, { addNodeFromMaterial: ReturnType<typeof vi.fn> }>(),
   };
 });
 
@@ -41,7 +41,7 @@ vi.mock("@ek-aiot/2d-editor", async () => {
       if (existing) return existing;
 
       const store = {
-        addDemoNode: vi.fn(),
+        addNodeFromMaterial: vi.fn(() => ({ status: "changed", changed: true, nodeId: "demo" })),
       };
       mocked.storeMap.set(storeId, store);
       return store;
@@ -93,8 +93,13 @@ describe("playground core migration smoke", () => {
       expect(shells[0]?.dataset.mode).toBe("edit");
       expect(shells[0]?.dataset.storeId).toBe("playground-main");
 
+      findButtonByText(root, "Playground 控制").click();
+      await nextTick();
       findButtonByText(root, "Add demo node").click();
-      expect(mocked.storeMap.get("playground-main")?.addDemoNode).toHaveBeenCalledTimes(1);
+      expect(mocked.storeMap.get("playground-main")?.addNodeFromMaterial).toHaveBeenCalledWith({
+        materialType: "rect",
+        dropWorld: { x: 160, y: 120 },
+      });
 
       const modeSelect = root.querySelectorAll<HTMLSelectElement>("select")[0];
       if (!modeSelect) throw new Error("Mode select not found");
@@ -116,8 +121,8 @@ describe("playground core migration smoke", () => {
 
       findButtonByText(root, "Add demo node A").click();
       findButtonByText(root, "Add demo node B").click();
-      expect(mocked.storeMap.get("playground-a")?.addDemoNode).toHaveBeenCalledTimes(1);
-      expect(mocked.storeMap.get("playground-b")?.addDemoNode).toHaveBeenCalledTimes(1);
+      expect(mocked.storeMap.get("playground-a")?.addNodeFromMaterial).toHaveBeenCalledOnce();
+      expect(mocked.storeMap.get("playground-b")?.addNodeFromMaterial).toHaveBeenCalledOnce();
     } finally {
       app.unmount();
     }

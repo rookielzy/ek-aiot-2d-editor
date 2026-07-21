@@ -17,9 +17,9 @@ const store = useEditorScopedStore();
 const uiRuntime = useEditorUiRuntime();
 const nodeGeometryMessages = computed(() => uiRuntime.messages.nodeGeometry);
 
-function patchVisual(patch: Partial<NodeInstance["visual"]>): void {
-  if (!props.editable) return;
-  store.patchNodesVisual([{ id: props.node.id, patch }]);
+function patchVisual(patch: Partial<NodeInstance["visual"]>) {
+  if (!props.editable) return { status: "no-op" as const };
+  return store.patchNodesVisual([{ id: props.node.id, patch }]);
 }
 
 function sendToBack(): void {

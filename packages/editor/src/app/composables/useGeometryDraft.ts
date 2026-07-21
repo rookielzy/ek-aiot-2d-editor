@@ -1,5 +1,8 @@
 import { computed, reactive, ref, watch, type ComputedRef } from "vue";
 
+import type { ControlDraftToken } from "../../stores/editor/controlDraftCoordinator";
+import { useEditorScopedOwner, useEditorScopedStore } from "../../stores/editorStoreContext";
+import { getEditorStoreRuntime } from "../../stores/editorStoreRuntime";
 import type { MaterialRenderType, NodeInstance } from "../../types/schema";
 import { formatNumberForInput, parseFiniteNumber } from "../../utils/numberInput";
 import { shouldKeepRatioForRenderType } from "../../utils/render";
@@ -22,8 +25,13 @@ export function useGeometryDraft(params: {
   node: ComputedRef<NodeInstance | null>;
   renderType: ComputedRef<MaterialRenderType | null>;
   editable: ComputedRef<boolean>;
-  patchVisual: (patch: Partial<NodeInstance["visual"]>) => void;
+  patchVisual: (patch: Partial<NodeInstance["visual"]>) => {
+    readonly status: "changed" | "no-op" | "failed";
+  };
 }) {
+  const store = useEditorScopedStore();
+  const owner = useEditorScopedOwner();
+  const controlDraftCoordinator = getEditorStoreRuntime(store)?.controlDraftCoordinator;
   const draft = reactive<Record<GeometryField, string>>({
     x: "",
     y: "",
@@ -33,6 +41,7 @@ export function useGeometryDraft(params: {
   });
 
   const editingField = ref<GeometryField | null>(null);
+  let token: ControlDraftToken | null = null;
 
   const keepRatio = computed(() => shouldKeepRatioForRenderType(params.renderType.value));
 
@@ -52,6 +61,30 @@ export function useGeometryDraft(params: {
     draft.rotation = formatNumberForInput(node.visual.rotation);
   }
 
+  function cancelDraft(): boolean {
+    const current = token;
+    if (!current || !controlDraftCoordinator) return false;
+    const canceled = controlDraftCoordinator.cancel(current);
+    if (!canceled) token = null;
+    return canceled;
+  }
+
+  function beginDraft(field: GeometryField, node: NodeInstance): void {
+    if (!controlDraftCoordinator || token?.fieldKey === `geometry.${field}`) return;
+    token = controlDraftCoordinator.begin({
+      owner,
+      targetKey: `node:${node.id}`,
+      fieldKey: `geometry.${field}`,
+      changed: true,
+      restore: () => {
+        token = null;
+        const currentNode = params.node.value;
+        if (currentNode) syncDraftFromNode(currentNode);
+        else clearDraft();
+      },
+    });
+  }
+
   function onFocus(field: GeometryField): void {
     editingField.value = field;
   }
@@ -61,6 +94,13 @@ export function useGeometryDraft(params: {
 
     const node = params.node.value;
     if (!node) return;
+    if (!params.editable.value) return;
+    const canonical = formatNumberForInput(node.visual[field]);
+    if (raw === canonical) {
+      cancelDraft();
+      return;
+    }
+    beginDraft(field, node);
 
     if (field !== "width" && field !== "height") return;
     if (!keepRatio.value) return;
@@ -76,9 +116,9 @@ export function useGeometryDraft(params: {
     }
   }
 
-  function commitField(field: GeometryField): void {
+  function commitField(field: GeometryField) {
     const node = params.node.value;
-    if (!node) return;
+    if (!node) return { status: "no-op" as const };
 
     const patch: Partial<NodeInstance["visual"]> = {};
 
@@ -86,7 +126,7 @@ export function useGeometryDraft(params: {
       const value = parseFiniteNumber(draft[field]);
       if (value === null) {
         syncDraftFromNode(node);
-        return;
+        return { status: "no-op" as const };
       }
 
       patch[field] = value;
@@ -96,7 +136,7 @@ export function useGeometryDraft(params: {
       const value = parseFiniteNumber(draft[field]);
       if (value === null) {
         syncDraftFromNode(node);
-        return;
+        return { status: "no-op" as const };
       }
 
       if (keepRatio.value) {
@@ -113,7 +153,7 @@ export function useGeometryDraft(params: {
       }
     }
 
-    params.patchVisual(patch);
+    return params.patchVisual(patch);
   }
 
   function onBlur(field: GeometryField): void {
@@ -124,7 +164,10 @@ export function useGeometryDraft(params: {
       syncDraftFromNode(node);
       return;
     }
-    commitField(field);
+    const current = token;
+    if (!current || current.fieldKey !== `geometry.${field}` || !controlDraftCoordinator) return;
+    const settled = controlDraftCoordinator.commit(current, () => commitField(field));
+    if (settled !== undefined) token = null;
   }
 
   function onKeydown(_field: GeometryField, event: KeyboardEvent): void {
@@ -137,15 +180,14 @@ export function useGeometryDraft(params: {
 
     if (event.key === "Escape") {
       if (event.cancelable) event.preventDefault();
-      const node = params.node.value;
-      if (node) syncDraftFromNode(node);
-      else clearDraft();
+      cancelDraft();
     }
   }
 
   watch(
     () => params.node.value?.id ?? null,
     (id) => {
+      cancelDraft();
       editingField.value = null;
       if (!id) {
         clearDraft();
@@ -171,6 +213,7 @@ export function useGeometryDraft(params: {
 
   watch(params.editable, (editable) => {
     if (editable) return;
+    cancelDraft();
     editingField.value = null;
     const node = params.node.value;
     if (node) syncDraftFromNode(node);

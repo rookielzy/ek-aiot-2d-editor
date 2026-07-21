@@ -18,12 +18,11 @@ const nodeRef = computed(() => props.node);
 const editableRef = computed(() => props.editable);
 const deviceBindingMessages = computed(() => uiRuntime.messages.deviceBinding);
 
-const { draft, onFocus, onInput, onBlur, onKeydown } = useDeviceDraft({
+const { deviceId, deviceName } = useDeviceDraft({
   node: nodeRef,
   editable: editableRef,
   commit: ({ deviceId, deviceName }) => {
-    store.patchNodeDeviceInfo({ id: props.node.id, deviceId, deviceName });
-    return store.nodes.find((item) => item.id === props.node.id) ?? null;
+    return store.patchNodeDeviceInfo({ id: props.node.id, deviceId, deviceName });
   },
 });
 </script>
@@ -52,11 +51,10 @@ const { draft, onFocus, onInput, onBlur, onKeydown } = useDeviceDraft({
           type="text"
           :placeholder="deviceBindingMessages.deviceIdPlaceholder"
           :disabled="!editable"
-          :value="draft.deviceId"
-          @focus="onFocus('deviceId')"
-          @input="onInput('deviceId', ($event.target as HTMLInputElement).value)"
-          @blur="onBlur"
-          @keydown="onKeydown('deviceId', $event)"
+          :value="deviceId.value"
+          @input="deviceId.onInput(($event.target as HTMLInputElement).value)"
+          @blur="deviceId.onBlur"
+          @keydown="deviceId.onKeydown"
         />
         <div class="mt-1" :class="ui.helperText">{{ deviceBindingMessages.deviceIdHelper }}</div>
       </label>
@@ -68,11 +66,10 @@ const { draft, onFocus, onInput, onBlur, onKeydown } = useDeviceDraft({
           type="text"
           :placeholder="deviceBindingMessages.deviceNamePlaceholder"
           :disabled="!editable"
-          :value="draft.deviceName"
-          @focus="onFocus('deviceName')"
-          @input="onInput('deviceName', ($event.target as HTMLInputElement).value)"
-          @blur="onBlur"
-          @keydown="onKeydown('deviceName', $event)"
+          :value="deviceName.value"
+          @input="deviceName.onInput(($event.target as HTMLInputElement).value)"
+          @blur="deviceName.onBlur"
+          @keydown="deviceName.onKeydown"
         />
       </label>
     </div>

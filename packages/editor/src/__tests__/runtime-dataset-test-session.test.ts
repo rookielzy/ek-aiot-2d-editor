@@ -1,4 +1,4 @@
-import { computed, nextTick, ref } from "vue";
+import { computed, effectScope, nextTick, ref } from "vue";
 import { describe, expect, it, vi } from "vitest";
 
 import { useRuntimeDatasetTestSession } from "../app/composables/useRuntimeDatasetTestSession";
@@ -30,6 +30,14 @@ function createJsonResponse(body: unknown, init: { status?: number; ok?: boolean
     status: init.status ?? 200,
     text: vi.fn(async () => JSON.stringify(body)),
   } as unknown as Response;
+}
+
+function createDeferred<TValue>() {
+  let resolve: (value: TValue) => void;
+  const promise = new Promise<TValue>((nextResolve) => {
+    resolve = nextResolve;
+  });
+  return { promise, resolve: resolve! };
 }
 
 describe("useRuntimeDatasetTestSession", () => {
@@ -177,5 +185,74 @@ describe("useRuntimeDatasetTestSession", () => {
       kind: "mapping",
       path: "values",
     });
+  });
+
+  it("旧测试请求完成不会覆盖新请求或解除其 controller", async () => {
+    const dataset = buildDataset({
+      request: {
+        ...buildDataset().request,
+        url: "https://example.com/runtime",
+        query: [],
+        headers: [],
+        bodyJson: "{}",
+      },
+    });
+    const firstResponse = createDeferred<Response>();
+    const secondResponse = createDeferred<Response>();
+    const fetcher = vi
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(
+        () => firstResponse.promise,
+      )
+      .mockImplementationOnce(() => firstResponse.promise)
+      .mockImplementationOnce(() => secondResponse.promise);
+    const session = useRuntimeDatasetTestSession({
+      datasets: computed(() => [dataset]),
+      requiredKeys: computed(() => []),
+      fetch: fetcher,
+    });
+
+    const first = session.testDataset(dataset);
+    const second = session.testDataset(dataset);
+    firstResponse.resolve(createJsonResponse({ stale: true }));
+    await first;
+
+    session.clearResult(dataset.id);
+    const secondSignal = fetcher.mock.calls[1]?.[1]?.signal;
+    expect(secondSignal?.aborted).toBe(true);
+
+    secondResponse.resolve(createJsonResponse({ fresh: true }));
+    await second;
+    expect(session.resultByDatasetId[dataset.id]).toEqual({ status: "idle" });
+  });
+
+  it("作用域销毁会中止仍在飞行的测试请求", async () => {
+    const dataset = buildDataset({
+      request: {
+        ...buildDataset().request,
+        url: "https://example.com/runtime",
+        query: [],
+        headers: [],
+        bodyJson: "{}",
+      },
+    });
+    const response = createDeferred<Response>();
+    const fetcher = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(
+      () => response.promise,
+    );
+    const scope = effectScope();
+    const session = scope.run(() =>
+      useRuntimeDatasetTestSession({
+        datasets: computed(() => [dataset]),
+        requiredKeys: computed(() => []),
+        fetch: fetcher,
+      }),
+    );
+    if (!session) throw new Error("Missing test session");
+
+    const pending = session.testDataset(dataset);
+    scope.stop();
+    expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    response.resolve(createJsonResponse({ ignored: true }));
+    await pending;
   });
 });

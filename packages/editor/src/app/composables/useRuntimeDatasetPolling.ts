@@ -18,6 +18,7 @@ import {
 
 import type { BindingValues } from "../../types/runtime";
 import type { RuntimeHttpDataset } from "../../types/schema";
+import { createRuntimeDatasetPollingSignature } from "./runtimeDatasetPollingSignature";
 
 type RuntimeDatasetFetch = typeof fetch;
 
@@ -45,28 +46,26 @@ export function useRuntimeDatasetPolling(params: {
   const running = ref(false);
 
   let connector: RuntimeHttpDatasetConnector | null = null;
-
-  const enabledDatasets = computed(() =>
-    params.datasets.value.filter((dataset) => dataset.enabled),
-  );
+  let generation = 0;
 
   function clearRuntimeState(): void {
-    values.value = {};
-    conflicts.value = [];
-    lastError.value = null;
+    if (Object.keys(values.value).length > 0) values.value = {};
+    if (conflicts.value.length > 0) conflicts.value = [];
+    if (lastError.value) lastError.value = null;
   }
 
   function stopConnector(): void {
+    generation += 1;
     connector?.stop();
     connector = null;
-    running.value = false;
+    if (running.value) running.value = false;
     clearRuntimeState();
   }
 
   function start(): void {
     stopConnector();
 
-    if (!params.enabled.value || enabledDatasets.value.length === 0) return;
+    if (!params.enabled.value || !params.datasets.value.some((dataset) => dataset.enabled)) return;
 
     const fetcher = params.fetch ?? globalThis.fetch?.bind(globalThis);
     if (!fetcher) {
@@ -80,6 +79,7 @@ export function useRuntimeDatasetPolling(params: {
       return;
     }
 
+    const connectorGeneration = generation;
     connector = createRuntimeHttpDatasetConnector({
       datasets: params.datasets.value,
       keys: params.requiredKeys.value,
@@ -87,13 +87,16 @@ export function useRuntimeDatasetPolling(params: {
       minFlushIntervalMs: params.minFlushIntervalMs,
       fetch: fetcher,
       onUpdate: (nextValues) => {
+        if (connectorGeneration !== generation) return;
         values.value = nextValues;
       },
       onConflict: (nextConflicts) => {
+        if (connectorGeneration !== generation) return;
         conflicts.value = nextConflicts;
         params.onConflict?.(nextConflicts);
       },
       onError: (error) => {
+        if (connectorGeneration !== generation) return;
         lastError.value = error;
         params.onError?.(error);
       },
@@ -102,13 +105,16 @@ export function useRuntimeDatasetPolling(params: {
     running.value = true;
   }
 
-  const stopConfigWatch = watch(
-    [params.enabled, params.datasets, params.requiredKeys, params.variables],
-    () => {
-      start();
-    },
-    { deep: true, immediate: true },
+  const pollingSignature = computed(() =>
+    createRuntimeDatasetPollingSignature({
+      enabled: params.enabled.value,
+      datasets: params.datasets.value,
+      requiredKeys: params.requiredKeys.value,
+      variables: params.variables.value,
+    }),
   );
+
+  const stopConfigWatch = watch(pollingSignature, start, { immediate: true });
 
   function stop(): void {
     stopConfigWatch();

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance, PipeFlowControlValue } from "../../../../types/schema";
 import { parseFiniteNumber } from "../../../../utils/numberInput";
+import { useControlDraftSession } from "../../../composables/useControlDraftSession";
 
 const props = defineProps<{
   node: NodeInstance;
@@ -15,6 +16,8 @@ const props = defineProps<{
 const store = useEditorScopedStore();
 const uiRuntime = useEditorUiRuntime();
 const pipeStyleMessages = computed(() => uiRuntime.messages.pipeStyle);
+const editableRef = computed(() => props.editable);
+const targetKey = computed(() => `node:${props.node.id}`);
 
 const pipeGeometry = computed(() => {
   const geometry = props.node.geometryData;
@@ -38,18 +41,6 @@ const directionConfigEnabled = computed(
   () => Boolean(pipeGeometry.value) && flowEnabled.value && props.editable,
 );
 
-type FlowDraftField = "bindingKey" | "activeValues" | "reverseValues";
-type SpeedDraftField = "speed" | "speedBindingKey";
-
-const flowBindingKeyDraft = ref("");
-const flowActiveValuesDraft = ref("");
-const flowReverseValuesDraft = ref("");
-const flowEditingField = ref<FlowDraftField | null>(null);
-
-const flowSpeedDraft = ref("");
-const flowSpeedBindingKeyDraft = ref("");
-const speedEditingField = ref<SpeedDraftField | null>(null);
-
 function formatFlowValueList(values: PipeFlowControlValue[] | undefined): string {
   if (!values || values.length === 0) return "";
   return values.map((value) => String(value)).join(", ");
@@ -58,32 +49,6 @@ function formatFlowValueList(values: PipeFlowControlValue[] | undefined): string
 function formatFlowSpeed(value: number | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "";
   return String(value);
-}
-
-function syncFlowDraftFromNode(): void {
-  const geometry = pipeGeometry.value;
-  if (!geometry) {
-    flowBindingKeyDraft.value = "";
-    flowActiveValuesDraft.value = "";
-    flowReverseValuesDraft.value = "";
-    return;
-  }
-
-  flowBindingKeyDraft.value = geometry.flowBindingKey ?? "";
-  flowActiveValuesDraft.value = formatFlowValueList(geometry.flowActiveValues);
-  flowReverseValuesDraft.value = formatFlowValueList(geometry.flowReverseValues);
-}
-
-function syncSpeedDraftFromNode(): void {
-  const geometry = pipeGeometry.value;
-  if (!geometry) {
-    flowSpeedDraft.value = "";
-    flowSpeedBindingKeyDraft.value = "";
-    return;
-  }
-
-  flowSpeedDraft.value = formatFlowSpeed(geometry.flowSpeed);
-  flowSpeedBindingKeyDraft.value = geometry.flowSpeedBindingKey ?? "";
 }
 
 function parseFlowValueList(raw: string): PipeFlowControlValue[] {
@@ -116,29 +81,63 @@ function parseFlowValueList(raw: string): PipeFlowControlValue[] {
   return values;
 }
 
-function commitFlowBindingKey(): void {
-  if (!directionConfigEnabled.value) return;
-  store.patchPipeGeometryStyle({
-    id: props.node.id,
-    patch: { flowBindingKey: flowBindingKeyDraft.value },
-  });
-}
-
-function commitFlowActiveValues(): void {
-  if (!directionConfigEnabled.value) return;
-  store.patchPipeGeometryStyle({
-    id: props.node.id,
-    patch: { flowActiveValues: parseFlowValueList(flowActiveValuesDraft.value) },
-  });
-}
-
-function commitFlowReverseValues(): void {
-  if (!directionConfigEnabled.value) return;
-  store.patchPipeGeometryStyle({
-    id: props.node.id,
-    patch: { flowReverseValues: parseFlowValueList(flowReverseValuesDraft.value) },
-  });
-}
+const flowBindingKey = useControlDraftSession({
+  targetKey,
+  fieldKey: "pipe.flowBindingKey",
+  enabled: directionConfigEnabled,
+  canonicalValue: computed(() => pipeGeometry.value?.flowBindingKey ?? ""),
+  commit: (flowBindingKey) =>
+    store.patchPipeGeometryStyle({ id: props.node.id, patch: { flowBindingKey } }),
+});
+const flowActiveValues = useControlDraftSession({
+  targetKey,
+  fieldKey: "pipe.flowActiveValues",
+  enabled: directionConfigEnabled,
+  canonicalValue: computed(() => formatFlowValueList(pipeGeometry.value?.flowActiveValues)),
+  commit: (raw) =>
+    store.patchPipeGeometryStyle({
+      id: props.node.id,
+      patch: { flowActiveValues: parseFlowValueList(raw) },
+    }),
+});
+const flowReverseValues = useControlDraftSession({
+  targetKey,
+  fieldKey: "pipe.flowReverseValues",
+  enabled: directionConfigEnabled,
+  canonicalValue: computed(() => formatFlowValueList(pipeGeometry.value?.flowReverseValues)),
+  commit: (raw) =>
+    store.patchPipeGeometryStyle({
+      id: props.node.id,
+      patch: { flowReverseValues: parseFlowValueList(raw) },
+    }),
+});
+const flowSpeed = useControlDraftSession({
+  targetKey,
+  fieldKey: "pipe.flowSpeed",
+  enabled: directionConfigEnabled,
+  canonicalValue: computed(() => formatFlowSpeed(pipeGeometry.value?.flowSpeed)),
+  commit: (raw) => {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) {
+      return store.patchPipeGeometryStyle({ id: props.node.id, patch: { flowSpeed: undefined } });
+    }
+    const value = parseFiniteNumber(trimmed);
+    return value === null
+      ? { status: "no-op" as const }
+      : store.patchPipeGeometryStyle({ id: props.node.id, patch: { flowSpeed: value } });
+  },
+});
+const speedBindingEnabled = computed(
+  () => directionConfigEnabled.value && speedMode.value === "value",
+);
+const flowSpeedBindingKey = useControlDraftSession({
+  targetKey,
+  fieldKey: "pipe.flowSpeedBindingKey",
+  enabled: speedBindingEnabled,
+  canonicalValue: computed(() => pipeGeometry.value?.flowSpeedBindingKey ?? ""),
+  commit: (flowSpeedBindingKey) =>
+    store.patchPipeGeometryStyle({ id: props.node.id, patch: { flowSpeedBindingKey } }),
+});
 
 function patchFlowSpeedMode(event: Event): void {
   if (!directionConfigEnabled.value) return;
@@ -150,145 +149,32 @@ function patchFlowSpeedMode(event: Event): void {
   });
 }
 
-function commitFlowSpeed(): void {
-  if (!directionConfigEnabled.value) return;
-  const trimmed = flowSpeedDraft.value.trim();
-  if (trimmed.length === 0) {
-    store.patchPipeGeometryStyle({ id: props.node.id, patch: { flowSpeed: undefined } });
-    return;
-  }
-
-  const value = parseFiniteNumber(trimmed);
-  if (value === null) {
-    syncSpeedDraftFromNode();
-    return;
-  }
-  store.patchPipeGeometryStyle({ id: props.node.id, patch: { flowSpeed: value } });
-}
-
-function commitFlowSpeedBindingKey(): void {
-  if (!directionConfigEnabled.value) return;
-  if (speedMode.value !== "value") return;
-  store.patchPipeGeometryStyle({
-    id: props.node.id,
-    patch: { flowSpeedBindingKey: flowSpeedBindingKeyDraft.value },
-  });
-}
-
-function onFlowFocus(field: FlowDraftField): void {
-  flowEditingField.value = field;
-}
-
-function onFlowInput(field: FlowDraftField, raw: string): void {
-  if (field === "bindingKey") flowBindingKeyDraft.value = raw;
-  if (field === "activeValues") flowActiveValuesDraft.value = raw;
-  if (field === "reverseValues") flowReverseValuesDraft.value = raw;
-}
-
-function onFlowBlur(field: FlowDraftField): void {
-  flowEditingField.value = null;
-  if (!directionConfigEnabled.value) {
-    syncFlowDraftFromNode();
-    return;
-  }
-
-  if (field === "bindingKey") commitFlowBindingKey();
-  if (field === "activeValues") commitFlowActiveValues();
-  if (field === "reverseValues") commitFlowReverseValues();
-}
-
-function onFlowKeydown(_field: FlowDraftField, event: KeyboardEvent): void {
-  if (event.key === "Enter") {
-    if (event.cancelable) event.preventDefault();
-    const target = event.target;
-    if (target instanceof HTMLInputElement) target.blur();
-    return;
-  }
-
-  if (event.key === "Escape") {
-    if (event.cancelable) event.preventDefault();
-    syncFlowDraftFromNode();
-  }
-}
-
-function onSpeedFocus(field: SpeedDraftField): void {
-  speedEditingField.value = field;
-}
-
-function onSpeedInput(field: SpeedDraftField, raw: string): void {
-  if (field === "speed") flowSpeedDraft.value = raw;
-  if (field === "speedBindingKey") flowSpeedBindingKeyDraft.value = raw;
-}
-
-function onSpeedBlur(field: SpeedDraftField): void {
-  speedEditingField.value = null;
-  if (!directionConfigEnabled.value) {
-    syncSpeedDraftFromNode();
-    return;
-  }
-
-  if (field === "speed") commitFlowSpeed();
-  if (field === "speedBindingKey") commitFlowSpeedBindingKey();
-}
-
-function onSpeedKeydown(_field: SpeedDraftField, event: KeyboardEvent): void {
-  if (event.key === "Enter") {
-    if (event.cancelable) event.preventDefault();
-    const target = event.target;
-    if (target instanceof HTMLInputElement) target.blur();
-    return;
-  }
-
-  if (event.key === "Escape") {
-    if (event.cancelable) event.preventDefault();
-    syncSpeedDraftFromNode();
-  }
-}
-
-watch(
-  () => props.node.id,
-  () => {
-    flowEditingField.value = null;
-    speedEditingField.value = null;
-    syncFlowDraftFromNode();
-    syncSpeedDraftFromNode();
+const stroke = useControlDraftSession({
+  targetKey,
+  fieldKey: "pipe.stroke",
+  enabled: editableRef,
+  canonicalValue: computed(() => props.node.visual.stroke),
+  createProjection: (color) => ({
+    kind: "pipe-style" as const,
+    nodeId: props.node.id,
+    visualPatch: { stroke: color },
+  }),
+  commit: (color) => store.patchNodesVisual([{ id: props.node.id, patch: { stroke: color } }]),
+});
+const strokeWidth = useControlDraftSession({
+  targetKey,
+  fieldKey: "pipe.strokeWidth",
+  enabled: editableRef,
+  canonicalValue: computed(() => String(props.node.visual.strokeWidth)),
+  commit: (raw) => {
+    const value = Number(raw);
+    return Number.isFinite(value)
+      ? store.patchNodesVisual([
+          { id: props.node.id, patch: { strokeWidth: Math.max(1, Math.min(16, value)) } },
+        ])
+      : { status: "no-op" as const };
   },
-  { immediate: true },
-);
-
-watch(
-  () => props.node,
-  () => {
-    if (flowEditingField.value !== null || speedEditingField.value !== null) return;
-    syncFlowDraftFromNode();
-    syncSpeedDraftFromNode();
-  },
-);
-
-watch(
-  () => props.editable,
-  (editable) => {
-    if (editable) return;
-    flowEditingField.value = null;
-    speedEditingField.value = null;
-    syncFlowDraftFromNode();
-    syncSpeedDraftFromNode();
-  },
-);
-
-function patchStroke(event: Event): void {
-  if (!props.editable) return;
-  const stroke = (event.target as HTMLInputElement).value;
-  store.patchNodesVisual([{ id: props.node.id, patch: { stroke } }]);
-}
-
-function patchStrokeWidth(event: Event): void {
-  if (!props.editable) return;
-  const value = Number((event.target as HTMLInputElement).value);
-  if (!Number.isFinite(value)) return;
-  const strokeWidth = Math.max(1, Math.min(16, value));
-  store.patchNodesVisual([{ id: props.node.id, patch: { strokeWidth } }]);
-}
+});
 
 function patchDashed(event: Event): void {
   if (!props.editable) return;
@@ -332,11 +218,11 @@ function patchFlowEnabled(event: Event): void {
   <label class="block">
     <div :class="ui.fieldLabel">{{ pipeStyleMessages.color }}</div>
     <input
+      :ref="stroke.colorInputRef"
       :class="ui.inputCompact"
       type="color"
       :disabled="!editable"
-      :value="node.visual.stroke"
-      @input="patchStroke"
+      :value="stroke.value"
     />
   </label>
 
@@ -349,8 +235,10 @@ function patchFlowEnabled(event: Event): void {
       max="16"
       step="1"
       :disabled="!editable"
-      :value="node.visual.strokeWidth"
-      @input="patchStrokeWidth"
+      :value="strokeWidth.value"
+      @input="strokeWidth.onInput(($event.target as HTMLInputElement).value)"
+      @blur="strokeWidth.onBlur"
+      @keydown="strokeWidth.onKeydown"
     />
   </label>
 
@@ -421,11 +309,10 @@ function patchFlowEnabled(event: Event): void {
         type="text"
         :placeholder="pipeStyleMessages.bindingKeyPlaceholder"
         :disabled="!directionConfigEnabled"
-        :value="flowBindingKeyDraft"
-        @focus="onFlowFocus('bindingKey')"
-        @input="onFlowInput('bindingKey', ($event.target as HTMLInputElement).value)"
-        @blur="onFlowBlur('bindingKey')"
-        @keydown="onFlowKeydown('bindingKey', $event)"
+        :value="flowBindingKey.value"
+        @input="flowBindingKey.onInput(($event.target as HTMLInputElement).value)"
+        @blur="flowBindingKey.onBlur"
+        @keydown="flowBindingKey.onKeydown"
       />
     </label>
 
@@ -436,11 +323,10 @@ function patchFlowEnabled(event: Event): void {
         type="text"
         :placeholder="pipeStyleMessages.forwardValuesPlaceholder"
         :disabled="!directionConfigEnabled"
-        :value="flowActiveValuesDraft"
-        @focus="onFlowFocus('activeValues')"
-        @input="onFlowInput('activeValues', ($event.target as HTMLInputElement).value)"
-        @blur="onFlowBlur('activeValues')"
-        @keydown="onFlowKeydown('activeValues', $event)"
+        :value="flowActiveValues.value"
+        @input="flowActiveValues.onInput(($event.target as HTMLInputElement).value)"
+        @blur="flowActiveValues.onBlur"
+        @keydown="flowActiveValues.onKeydown"
       />
     </label>
 
@@ -451,11 +337,10 @@ function patchFlowEnabled(event: Event): void {
         type="text"
         :placeholder="pipeStyleMessages.reverseValuesPlaceholder"
         :disabled="!directionConfigEnabled"
-        :value="flowReverseValuesDraft"
-        @focus="onFlowFocus('reverseValues')"
-        @input="onFlowInput('reverseValues', ($event.target as HTMLInputElement).value)"
-        @blur="onFlowBlur('reverseValues')"
-        @keydown="onFlowKeydown('reverseValues', $event)"
+        :value="flowReverseValues.value"
+        @input="flowReverseValues.onInput(($event.target as HTMLInputElement).value)"
+        @blur="flowReverseValues.onBlur"
+        @keydown="flowReverseValues.onKeydown"
       />
     </label>
   </div>
@@ -494,11 +379,10 @@ function patchFlowEnabled(event: Event): void {
         max="2000"
         step="1"
         :disabled="!directionConfigEnabled"
-        :value="flowSpeedDraft"
-        @focus="onSpeedFocus('speed')"
-        @input="onSpeedInput('speed', ($event.target as HTMLInputElement).value)"
-        @blur="onSpeedBlur('speed')"
-        @keydown="onSpeedKeydown('speed', $event)"
+        :value="flowSpeed.value"
+        @input="flowSpeed.onInput(($event.target as HTMLInputElement).value)"
+        @blur="flowSpeed.onBlur"
+        @keydown="flowSpeed.onKeydown"
       />
       <div class="mt-1" :class="ui.helperText">{{ pipeStyleMessages.speedValueHint }}</div>
     </label>
@@ -510,11 +394,10 @@ function patchFlowEnabled(event: Event): void {
         type="text"
         :placeholder="pipeStyleMessages.speedBindingKeyPlaceholder"
         :disabled="!directionConfigEnabled || speedMode !== 'value'"
-        :value="flowSpeedBindingKeyDraft"
-        @focus="onSpeedFocus('speedBindingKey')"
-        @input="onSpeedInput('speedBindingKey', ($event.target as HTMLInputElement).value)"
-        @blur="onSpeedBlur('speedBindingKey')"
-        @keydown="onSpeedKeydown('speedBindingKey', $event)"
+        :value="flowSpeedBindingKey.value"
+        @input="flowSpeedBindingKey.onInput(($event.target as HTMLInputElement).value)"
+        @blur="flowSpeedBindingKey.onBlur"
+        @keydown="flowSpeedBindingKey.onKeydown"
       />
       <div v-if="speedMode !== 'value'" class="mt-1" :class="ui.helperText">
         {{ pipeStyleMessages.speedBindingKeyHint }}

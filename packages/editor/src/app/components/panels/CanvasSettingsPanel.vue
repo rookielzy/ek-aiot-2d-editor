@@ -5,14 +5,78 @@ import { editorUiClassNames as ui } from "../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import { CanvasSizeMode } from "../../../types/schema";
+import { useControlDraftSession } from "../../composables/useControlDraftSession";
 
-defineProps<{
+const props = defineProps<{
   editable: boolean;
 }>();
 
 const store = useEditorScopedStore();
 const uiRuntime = useEditorUiRuntime();
 const canvasSettingsMessages = computed(() => uiRuntime.messages.canvasSettings);
+const editableRef = computed(() => props.editable);
+
+function numericResult(
+  raw: string,
+  commit: (value: number) => { readonly status: "changed" | "no-op" | "failed" },
+) {
+  const value = Number(raw);
+  return Number.isFinite(value) ? commit(value) : { status: "no-op" as const };
+}
+
+const fixedWidth = useControlDraftSession({
+  targetKey: "canvas",
+  fieldKey: "fixedSize.width",
+  enabled: editableRef,
+  canonicalValue: computed(() => String(store.canvas.fixedSize.width)),
+  commit: (raw) =>
+    numericResult(raw, (width) => store.setCanvasFixedSize(width, store.canvas.fixedSize.height)),
+});
+const fixedHeight = useControlDraftSession({
+  targetKey: "canvas",
+  fieldKey: "fixedSize.height",
+  enabled: editableRef,
+  canonicalValue: computed(() => String(store.canvas.fixedSize.height)),
+  commit: (raw) =>
+    numericResult(raw, (height) => store.setCanvasFixedSize(store.canvas.fixedSize.width, height)),
+});
+const backgroundColor = useControlDraftSession({
+  targetKey: "canvas",
+  fieldKey: "backgroundColor",
+  enabled: editableRef,
+  canonicalValue: computed(() => store.canvas.backgroundColor),
+  createProjection: (color) => ({ kind: "canvas-background" as const, color }),
+  commit: (color) => store.setCanvasBackgroundColor(color),
+});
+const gridSize = useControlDraftSession({
+  targetKey: "canvas",
+  fieldKey: "grid.size",
+  enabled: editableRef,
+  canonicalValue: computed(() => String(store.canvas.grid.size)),
+  commit: (raw) => numericResult(raw, (size) => store.setGridSize(size)),
+});
+const gridColor = useControlDraftSession({
+  targetKey: "canvas",
+  fieldKey: "grid.color",
+  enabled: editableRef,
+  canonicalValue: computed(() => store.canvas.grid.color),
+  createProjection: (color) => ({ kind: "canvas-grid-color" as const, color }),
+  commit: (color) => store.setGridColor(color),
+});
+const gridOpacity = useControlDraftSession({
+  targetKey: "canvas",
+  fieldKey: "grid.opacity",
+  enabled: editableRef,
+  canonicalValue: computed(() => String(store.canvas.grid.opacity)),
+  commit: (raw) => numericResult(raw, (opacity) => store.setGridOpacity(opacity)),
+});
+const gridStrokeWidth = useControlDraftSession({
+  targetKey: "canvas",
+  fieldKey: "grid.strokeWidth",
+  enabled: editableRef,
+  canonicalValue: computed(() => String(store.canvas.grid.strokeWidth)),
+  commit: (raw) => numericResult(raw, (strokeWidth) => store.setGridStrokeWidth(strokeWidth)),
+});
 
 function onCanvasSizeModeChange(event: Event): void {
   const value = (event.target as HTMLSelectElement).value;
@@ -20,41 +84,8 @@ function onCanvasSizeModeChange(event: Event): void {
   if (value === CanvasSizeMode.FIXED) store.setCanvasSizeMode(CanvasSizeMode.FIXED);
 }
 
-function onFixedWidthInput(event: Event): void {
-  const width = Number((event.target as HTMLInputElement).value);
-  store.setCanvasFixedSize(width, store.canvas.fixedSize.height);
-}
-
-function onFixedHeightInput(event: Event): void {
-  const height = Number((event.target as HTMLInputElement).value);
-  store.setCanvasFixedSize(store.canvas.fixedSize.width, height);
-}
-
-function onBackgroundColorChange(event: Event): void {
-  store.setCanvasBackgroundColor((event.target as HTMLInputElement).value);
-}
-
 function onGridEnabledChange(event: Event): void {
   store.setGridEnabled((event.target as HTMLInputElement).checked);
-}
-
-function onGridSizeInput(event: Event): void {
-  const size = Number((event.target as HTMLInputElement).value);
-  store.setGridSize(size);
-}
-
-function onGridColorChange(event: Event): void {
-  store.setGridColor((event.target as HTMLInputElement).value);
-}
-
-function onGridOpacityInput(event: Event): void {
-  const opacity = Number((event.target as HTMLInputElement).value);
-  store.setGridOpacity(opacity);
-}
-
-function onGridStrokeWidthInput(event: Event): void {
-  const strokeWidth = Number((event.target as HTMLInputElement).value);
-  store.setGridStrokeWidth(strokeWidth);
 }
 
 function onSnappingEnabledChange(event: Event): void {
@@ -95,8 +126,10 @@ function onSnappingThresholdInput(event: Event): void {
           type="number"
           min="1"
           :disabled="!editable"
-          :value="store.canvas.fixedSize.width"
-          @input="onFixedWidthInput"
+          :value="fixedWidth.value"
+          @input="fixedWidth.onInput(($event.target as HTMLInputElement).value)"
+          @blur="fixedWidth.onBlur"
+          @keydown="fixedWidth.onKeydown"
         />
       </label>
       <label class="block">
@@ -106,8 +139,10 @@ function onSnappingThresholdInput(event: Event): void {
           type="number"
           min="1"
           :disabled="!editable"
-          :value="store.canvas.fixedSize.height"
-          @input="onFixedHeightInput"
+          :value="fixedHeight.value"
+          @input="fixedHeight.onInput(($event.target as HTMLInputElement).value)"
+          @blur="fixedHeight.onBlur"
+          @keydown="fixedHeight.onKeydown"
         />
       </label>
     </div>
@@ -115,11 +150,11 @@ function onSnappingThresholdInput(event: Event): void {
     <label class="block">
       <div :class="ui.fieldLabel">{{ canvasSettingsMessages.backgroundColor }}</div>
       <input
+        :ref="backgroundColor.colorInputRef"
         :class="ui.inputCompact"
         type="color"
         :disabled="!editable"
-        :value="store.canvas.backgroundColor"
-        @input="onBackgroundColorChange"
+        :value="backgroundColor.value"
       />
     </label>
 
@@ -142,18 +177,20 @@ function onSnappingThresholdInput(event: Event): void {
             type="number"
             min="4"
             :disabled="!editable"
-            :value="store.canvas.grid.size"
-            @input="onGridSizeInput"
+            :value="gridSize.value"
+            @input="gridSize.onInput(($event.target as HTMLInputElement).value)"
+            @blur="gridSize.onBlur"
+            @keydown="gridSize.onKeydown"
           />
         </label>
         <label class="block">
           <div :class="ui.fieldLabel">{{ canvasSettingsMessages.color }}</div>
           <input
+            :ref="gridColor.colorInputRef"
             :class="ui.inputCompact"
             type="color"
             :disabled="!editable"
-            :value="store.canvas.grid.color"
-            @input="onGridColorChange"
+            :value="gridColor.value"
           />
         </label>
         <label class="block">
@@ -165,8 +202,10 @@ function onSnappingThresholdInput(event: Event): void {
             max="1"
             step="0.05"
             :disabled="!editable"
-            :value="store.canvas.grid.opacity"
-            @input="onGridOpacityInput"
+            :value="gridOpacity.value"
+            @input="gridOpacity.onInput(($event.target as HTMLInputElement).value)"
+            @blur="gridOpacity.onBlur"
+            @keydown="gridOpacity.onKeydown"
           />
         </label>
         <label class="block">
@@ -177,8 +216,10 @@ function onSnappingThresholdInput(event: Event): void {
             min="1"
             step="1"
             :disabled="!editable"
-            :value="store.canvas.grid.strokeWidth"
-            @input="onGridStrokeWidthInput"
+            :value="gridStrokeWidth.value"
+            @input="gridStrokeWidth.onInput(($event.target as HTMLInputElement).value)"
+            @blur="gridStrokeWidth.onBlur"
+            @keydown="gridStrokeWidth.onKeydown"
           />
         </label>
       </div>

@@ -6,6 +6,13 @@ import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance, RuntimeVisualRule } from "../../../../types/schema";
 import { parseFiniteNumber } from "../../../../utils/numberInput";
+import {
+  createRuntimeRuleCaseIdentity,
+  patchRuntimeRuleDynamicCase,
+  useRuntimeRuleDrafts,
+  type RuntimeRuleCaseFieldPatch,
+  type RuntimeRuleCaseIdentity,
+} from "../../../composables/useRuntimeRuleDrafts";
 
 type RuleMode = RuntimeVisualRule["mode"];
 type BlinkRule = Extract<RuntimeVisualRule, { target: "blink" }>;
@@ -103,8 +110,27 @@ function buildRuleFromDraft(params: {
 }
 
 const editingKey = ref<string | null>(null);
+let pendingDynamicCase: {
+  readonly identity: RuntimeRuleCaseIdentity;
+  readonly mode: "enum" | "threshold";
+  readonly field: "when" | "min" | "max" | "value";
+  readonly draftIndex: number;
+} | null = null;
 const ruleRef = computed(() => resolveBlinkRule());
-
+const ruleDrafts = useRuntimeRuleDrafts({
+  nodeId: computed(() => props.node.id),
+  rule: ruleRef,
+  enabled,
+});
+const propertyIdSession = ruleDrafts.createTextField(
+  "propertyId",
+  computed(() => ruleRef.value?.propertyId ?? ""),
+  (propertyId) => {
+    const rule = ruleRef.value;
+    if (!rule) return { status: "no-op" as const };
+    return store.patchNodeVisualRule({ nodeId: props.node.id, rule: { ...rule, propertyId } });
+  },
+);
 const draft = reactive({
   propertyId: "",
   mode: "enum" as RuleMode,
@@ -200,12 +226,81 @@ function onToggleEnabled(event: Event): void {
 
 function onFocus(key: string): void {
   editingKey.value = `blink:${key}`;
+  const [kind, rawIndex, field] = key.split(":");
+  if ((kind !== "enum" && kind !== "thr") || !field) return;
+  const rule = ruleRef.value;
+  const index = Number(rawIndex);
+  const identity = rule ? createRuntimeRuleCaseIdentity(rule, index) : null;
+  if (!identity) return;
+  pendingDynamicCase = {
+    identity,
+    mode: kind === "enum" ? "enum" : "threshold",
+    field: field as "when" | "min" | "max" | "value",
+    draftIndex: index,
+  };
 }
 
 function onBlur(): void {
+  const pending = pendingDynamicCase;
+  pendingDynamicCase = null;
   editingKey.value = null;
   if (!enabled.value) {
     syncFromRule(ruleRef.value);
+    return;
+  }
+  if (pending) {
+    const freshNode = store.nodes.find((item) => item.id === props.node.id);
+    const freshRule = freshNode?.runtimeStyle?.visualRules?.find(
+      (item): item is BlinkRule => item.id === ruleRef.value?.id,
+    );
+    if (!freshRule) return;
+    const patch: RuntimeRuleCaseFieldPatch | null =
+      pending.mode === "enum"
+        ? (() => {
+            const draftCase = draft.enumCases[pending.draftIndex];
+            if (!draftCase) return null;
+            return pending.field === "when"
+              ? {
+                  mode: "enum" as const,
+                  field: "when" as const,
+                  value: parseEnumWhen(draftCase.when),
+                }
+              : {
+                  mode: "enum" as const,
+                  field: "value" as const,
+                  value: parseDimFactor(draftCase.value, 1),
+                };
+          })()
+        : (() => {
+            const draftCase = draft.thresholdCases[pending.draftIndex];
+            if (!draftCase) return null;
+            if (pending.field === "min")
+              return {
+                mode: "threshold" as const,
+                field: "min" as const,
+                value: parseThresholdBound(draftCase.min),
+              };
+            if (pending.field === "max")
+              return {
+                mode: "threshold" as const,
+                field: "max" as const,
+                value: parseThresholdBound(draftCase.max),
+              };
+            return {
+              mode: "threshold" as const,
+              field: "value" as const,
+              value: parseDimFactor(draftCase.value, 1),
+            };
+          })();
+    if (!patch) return;
+    const next = patchRuntimeRuleDynamicCase(freshRule, pending.identity, patch);
+    if (!next) return;
+    store.patchNodeVisualRule({ nodeId: props.node.id, rule: next });
+    const nextNode = store.nodes.find((item) => item.id === props.node.id);
+    const nextRule = nextNode?.runtimeStyle?.visualRules?.find(
+      (item): item is BlinkRule => item.id === freshRule.id,
+    );
+    syncFromRule(nextRule ?? null);
     return;
   }
   commit();
@@ -222,6 +317,7 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key === "Escape") {
     if (event.cancelable) event.preventDefault();
     syncFromRule(ruleRef.value);
+    pendingDynamicCase = null;
   }
 }
 
@@ -323,11 +419,10 @@ watch(enabled, (next) => {
             type="text"
             :placeholder="blinkRulesMessages.propertyIdPlaceholder"
             :disabled="!enabled"
-            :value="draft.propertyId"
-            @focus="onFocus('propertyId')"
-            @input="draft.propertyId = ($event.target as HTMLInputElement).value"
-            @blur="onBlur"
-            @keydown="onKeydown($event)"
+            :value="propertyIdSession.value"
+            @input="propertyIdSession.onInput(($event.target as HTMLInputElement).value)"
+            @blur="propertyIdSession.onBlur"
+            @keydown="propertyIdSession.onKeydown($event)"
           />
           <div v-if="draft.propertyId.trim().length === 0" class="mt-1" :class="ui.warningText">
             {{ ruleCommonMessages.propertyIdEmptyWarning }}

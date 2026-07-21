@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 
 import { resolveEditorMessages } from "../i18n/messages";
 import { createBuiltinMaterials } from "../materials";
@@ -8,7 +8,12 @@ import CanvasHost from "../canvas/CanvasHost.vue";
 import { collectRequiredBindingKeys } from "../runtime/requiredBindingKeys";
 import type { StageHandle } from "../canvas/createStage";
 import { createEditorStore } from "../stores/editor.store";
-import { provideEditorStore } from "../stores/editorStoreContext";
+import {
+  disposeEditorOwner,
+  provideEditorOwner,
+  provideEditorStore,
+} from "../stores/editorStoreContext";
+import type { EditorOwner } from "../stores/editorStoreRuntime";
 import {
   EditorLayout,
   EditorMode,
@@ -80,9 +85,14 @@ const emit = defineEmits<{
 const stageHandle = ref<StageHandle | null>(null);
 const dataSourcesOpen = ref(false);
 const runtimeDatasetSessionVariables = reactive<Record<string, string>>({});
-const store = createEditorStore(props.storeId)();
+// Store identity is deliberately captured during setup. A live storeId switch would break the
+// existing same-Pinia/same-ID ownership contract.
+const initialStoreId = props.storeId;
+const store = createEditorStore(initialStoreId)();
+const owner: EditorOwner = {};
 
 provideEditorStore(store);
+provideEditorOwner(owner);
 
 const resolvedLayout = computed<EditorLayoutValue>(() => {
   if (props.layout) return props.layout;
@@ -94,12 +104,16 @@ const resolvedMessages = computed(() => resolveEditorMessages(props.locale, prop
 const resolvedThemeTokens = computed(() => resolveEditorUiThemeTokens(resolvedTheme.value));
 const resolvedCssVars = computed(() => toEditorCssVars(resolvedThemeTokens.value));
 const builtinMaterials = computed(() => createBuiltinMaterials(resolvedMessages.value.materials));
-const runtimeDatasets = computed(() => store.runtimeDatasets);
+const canonicalDocument = computed(() => {
+  void store.documentRevision;
+  return store.exportDocument();
+});
+const runtimeDatasets = computed(() => canonicalDocument.value.runtimeDatasets ?? []);
 const runtimeDatasetVariables = computed<RuntimeDatasetVariableValues>(() => ({
   ...props.runtimeDatasetVariables,
   ...runtimeDatasetSessionVariables,
 }));
-const requiredBindingKeys = computed(() => collectRequiredBindingKeys(store.exportDocument()));
+const requiredBindingKeys = computed(() => collectRequiredBindingKeys(canonicalDocument.value));
 const resolvedMaterials = computed(() =>
   resolveEditorMaterials({
     builtinMaterials: builtinMaterials.value,
@@ -191,6 +205,10 @@ function setRuntimeDatasetSessionVariable(name: string, value: string): void {
 useGlobalHotkeys({
   store,
   enabled: () => editable.value && props.hotkeys,
+});
+
+onBeforeUnmount(() => {
+  disposeEditorOwner(store, owner);
 });
 </script>
 

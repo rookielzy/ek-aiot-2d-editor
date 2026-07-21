@@ -36,15 +36,20 @@ const {
 } = useDataBindingDrafts({
   node: nodeRef,
   enabled,
-  addBinding: () =>
-    store.addNodeDataBinding({
+  addBinding: () => {
+    const result = store.addNodeDataBinding({
       nodeId: props.node.id,
       propertyName: defaultMessages.value.newBindingName,
-    }),
+    });
+    return result.status === "changed" ? (result.output?.bindingId ?? null) : null;
+  },
   removeBinding: (bindingId) => store.removeNodeDataBinding({ nodeId: props.node.id, bindingId }),
   patchBinding: (binding: DataBindingItem) =>
     store.patchNodeDataBinding({ nodeId: props.node.id, binding }),
-  resolveFreshNode: () => store.nodes.find((item) => item.id === props.node.id) ?? null,
+  resolveFreshNode: () => {
+    const node = store.nodes.find((item) => item.id === props.node.id);
+    return node ? (structuredClone(node) as NodeInstance) : null;
+  },
 });
 </script>
 

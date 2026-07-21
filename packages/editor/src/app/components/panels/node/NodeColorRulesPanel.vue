@@ -6,6 +6,13 @@ import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { MaterialRenderType, NodeInstance, RuntimeVisualRule } from "../../../../types/schema";
 import { parseFiniteNumber } from "../../../../utils/numberInput";
+import {
+  createRuntimeRuleCaseIdentity,
+  patchRuntimeRuleDynamicCase,
+  useRuntimeRuleDrafts,
+  type RuntimeRuleCaseFieldPatch,
+  type RuntimeRuleCaseIdentity,
+} from "../../../composables/useRuntimeRuleDrafts";
 
 type RuleMode = RuntimeVisualRule["mode"];
 type RuleTarget = "fill" | "stroke";
@@ -94,8 +101,27 @@ function buildRuleFromDraft(params: {
 
 function useRuleDraft(target: RuleTarget) {
   const editingKey = ref<string | null>(null);
+  let pendingDynamicCase: {
+    readonly identity: RuntimeRuleCaseIdentity;
+    readonly mode: "enum" | "threshold";
+    readonly field: "when" | "min" | "max" | "value";
+    readonly draftIndex: number;
+  } | null = null;
   const ruleRef = computed(() => resolveRule(target));
-
+  const ruleDrafts = useRuntimeRuleDrafts({
+    nodeId: computed(() => props.node.id),
+    rule: ruleRef,
+    enabled,
+  });
+  const propertyIdSession = ruleDrafts.createTextField(
+    "propertyId",
+    computed(() => ruleRef.value?.propertyId ?? ""),
+    (propertyId) => {
+      const rule = ruleRef.value;
+      if (!rule) return { status: "no-op" as const };
+      return store.patchNodeVisualRule({ nodeId: props.node.id, rule: { ...rule, propertyId } });
+    },
+  );
   const draft = reactive({
     propertyId: "",
     mode: "enum" as RuleMode,
@@ -191,15 +217,67 @@ function useRuleDraft(target: RuleTarget) {
 
   function onFocus(key: string): void {
     editingKey.value = `${target}:${key}`;
+    const [kind, rawIndex, field] = key.split(":");
+    if ((kind !== "enum" && kind !== "thr") || !field) return;
+    const index = Number(rawIndex);
+    const identity = ruleRef.value ? createRuntimeRuleCaseIdentity(ruleRef.value, index) : null;
+    if (!identity) return;
+    pendingDynamicCase = {
+      identity,
+      mode: kind === "enum" ? "enum" : "threshold",
+      field: field as "when" | "min" | "max" | "value",
+      draftIndex: index,
+    };
   }
 
   function onBlur(): void {
+    const pending = pendingDynamicCase;
+    pendingDynamicCase = null;
     editingKey.value = null;
     if (!enabled.value) {
       syncFromRule(ruleRef.value);
       return;
     }
-    commit();
+    if (!pending) return commit();
+    const freshRule = store.nodes
+      .find((item) => item.id === props.node.id)
+      ?.runtimeStyle?.visualRules?.find((item): item is Rule => item.id === ruleRef.value?.id);
+    if (!freshRule) return;
+    const patch: RuntimeRuleCaseFieldPatch | null =
+      pending.mode === "enum"
+        ? (() => {
+            const item = draft.enumCases[pending.draftIndex];
+            if (!item) return null;
+            return pending.field === "when"
+              ? { mode: "enum" as const, field: "when" as const, value: parseEnumWhen(item.when) }
+              : { mode: "enum" as const, field: "value" as const, value: item.value };
+          })()
+        : (() => {
+            const item = draft.thresholdCases[pending.draftIndex];
+            if (!item) return null;
+            if (pending.field === "min")
+              return {
+                mode: "threshold" as const,
+                field: "min" as const,
+                value: parseThresholdBound(item.min),
+              };
+            if (pending.field === "max")
+              return {
+                mode: "threshold" as const,
+                field: "max" as const,
+                value: parseThresholdBound(item.max),
+              };
+            return { mode: "threshold" as const, field: "value" as const, value: item.value };
+          })();
+    if (!patch) return;
+    const next = patchRuntimeRuleDynamicCase(freshRule, pending.identity, patch);
+    if (!next) return;
+    store.patchNodeVisualRule({ nodeId: props.node.id, rule: next });
+    syncFromRule(
+      store.nodes
+        .find((item) => item.id === props.node.id)
+        ?.runtimeStyle?.visualRules?.find((item): item is Rule => item.id === freshRule.id) ?? null,
+    );
   }
 
   function onKeydown(event: KeyboardEvent): void {
@@ -213,6 +291,7 @@ function useRuleDraft(target: RuleTarget) {
     if (event.key === "Escape") {
       if (event.cancelable) event.preventDefault();
       syncFromRule(ruleRef.value);
+      pendingDynamicCase = null;
     }
   }
 
@@ -282,6 +361,7 @@ function useRuleDraft(target: RuleTarget) {
 
   return {
     ruleRef,
+    propertyIdSession,
     draft,
     onToggleEnabled,
     onFocus,
@@ -335,11 +415,10 @@ const showStroke = computed(() => props.renderType !== "text");
               type="text"
               :placeholder="colorRulesMessages.propertyIdPlaceholder"
               :disabled="!enabled"
-              :value="fill.draft.propertyId"
-              @focus="fill.onFocus('propertyId')"
-              @input="fill.draft.propertyId = ($event.target as HTMLInputElement).value"
-              @blur="fill.onBlur"
-              @keydown="fill.onKeydown($event)"
+              :value="fill.propertyIdSession.value"
+              @input="fill.propertyIdSession.onInput(($event.target as HTMLInputElement).value)"
+              @blur="fill.propertyIdSession.onBlur"
+              @keydown="fill.propertyIdSession.onKeydown($event)"
             />
             <div
               v-if="fill.draft.propertyId.trim().length === 0"
@@ -536,11 +615,10 @@ const showStroke = computed(() => props.renderType !== "text");
               type="text"
               :placeholder="colorRulesMessages.propertyIdPlaceholder"
               :disabled="!enabled"
-              :value="stroke.draft.propertyId"
-              @focus="stroke.onFocus('propertyId')"
-              @input="stroke.draft.propertyId = ($event.target as HTMLInputElement).value"
-              @blur="stroke.onBlur"
-              @keydown="stroke.onKeydown($event)"
+              :value="stroke.propertyIdSession.value"
+              @input="stroke.propertyIdSession.onInput(($event.target as HTMLInputElement).value)"
+              @blur="stroke.propertyIdSession.onBlur"
+              @keydown="stroke.propertyIdSession.onKeydown($event)"
             />
             <div
               v-if="stroke.draft.propertyId.trim().length === 0"
