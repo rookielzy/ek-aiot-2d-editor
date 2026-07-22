@@ -23,11 +23,14 @@
 - `utils`
   - `parseEditorDocumentJson`
   - `nodeTypes` / `render` / `dom` 通用工具
+- `materials`
+  - `createBuiltinMaterials`、`DEFAULT_MATERIAL_ICON_URLS`
+  - Vue/React 共用的默认设备图标与物料目录
 
 ## Not Included（非目标边界）
 
 - `types/ui`
-- `materials` 内置资源与 dnd 协议
+- `materials` 的 dnd 协议与壳层交互
 - Vue/Pinia store 与 UI 壳层组件
 
 ## Usage

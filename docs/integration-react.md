@@ -4,11 +4,11 @@
 
 ## 1. 包定位与边界
 
-| 包                         | 定位                            | 提供能力                                                                             | 不提供能力                                                       |
-| -------------------------- | ------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| `@ek-aiot/2d-editor-core`  | 框架无关引擎层（browser-first） | `createStage`、schema/runtime types、bindingValues protocol/connectors、codec/utils  | Vue UI、Pinia store、内置 materials assets、dnd 协议、`types/ui` |
-| `@ek-aiot/2d-editor`       | Vue 壳层                        | `EditorShell`、Pinia store、现成面板与交互壳层                                       | React 壳层                                                       |
-| `@ek-aiot/2d-editor-react` | React 壳层                      | `ReactEditorShell`、controller/hooks、toolbar、MaterialPanel、RightSidebar、CSS 出口 | Vue/Pinia 壳层、自定义业务后端连接                               |
+| 包                         | 定位                            | 提供能力                                                                                                | 不提供能力                                |
+| -------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `@ek-aiot/2d-editor-core`  | 框架无关引擎层（browser-first） | `createStage`、schema/runtime types、bindingValues protocol/connectors、codec/utils、默认设备物料图标库 | Vue UI、Pinia store、dnd 协议、`types/ui` |
+| `@ek-aiot/2d-editor`       | Vue 壳层                        | `EditorShell`、Pinia store、现成面板与交互壳层                                                          | React 壳层                                |
+| `@ek-aiot/2d-editor-react` | React 壳层                      | `ReactEditorShell`、controller/hooks、toolbar、MaterialPanel、RightSidebar、CSS 出口                    | Vue/Pinia 壳层、自定义业务后端连接        |
 
 如果你在 Vue 项目里直接使用组件，请走 `docs/integration.md`。如果你在 React 项目中需要完整编辑器 UX，优先使用 `@ek-aiot/2d-editor-react`。只有在你要自建 React UI/状态管理时，才直接使用 `@ek-aiot/2d-editor-core`。
 
@@ -284,7 +284,7 @@ bridge.start();
 
 ### 9.3 出现“物料缺失”占位框
 
-这是预期行为：core 不内置 materials assets。需要宿主提供 `resolveMaterialByType` 或只使用基础 shape 渲染。
+这是预期行为：节点类型不在当前运行时物料集中。core 提供默认设备物料图标库；自定义类型仍需要宿主通过 `materials` 提供定义，或只使用基础 shape 渲染。
 
 ### 9.4 `exportPng` 报跨域污染
 

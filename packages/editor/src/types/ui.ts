@@ -121,6 +121,12 @@ export interface EditorMessages {
     chiller: string;
     pump: string;
     coolingTower: string;
+    plateHeatExchanger?: string;
+    airCompressor?: string;
+    valve?: string;
+    powerCabinet?: string;
+    groupControlCabinet?: string;
+    flowMeter?: string;
     thermoHygrometer: string;
     electricityMeter: string;
   };

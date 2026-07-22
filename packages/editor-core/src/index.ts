@@ -2,6 +2,9 @@ export { createStage } from "./createStage";
 export { DEFAULT_STAGE_UI_MESSAGES, DEFAULT_STAGE_UI_THEME } from "./stage/createStage/constants";
 export * from "./headless";
 
+export { DEFAULT_MATERIAL_ICON_URLS, createBuiltinMaterials } from "./materials/builtin";
+export type { BuiltinMaterialIconName, BuiltinMaterialLabels } from "./materials/builtin";
+
 export { EditorLayout, EditorMode, EditorTool } from "./types/interaction";
 export {
   CanvasSizeMode,

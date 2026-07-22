@@ -21,6 +21,8 @@ describe("editor public api compatibility", () => {
     expect(editor.MaterialMergeStrategy).toBeDefined();
     expect(editor.CanvasSizeMode).toBeDefined();
     expect(editor.EditorSchemaVersion).toBeDefined();
+    expect(editor.createBuiltinMaterials).toBeTypeOf("function");
+    expect(editor.builtinMaterials).toBeDefined();
     expect(editor.MaterialCategory).toBeDefined();
     expect(editor.RuntimeHttpDatasetMethod).toBeDefined();
     expect(editor.RuntimeHttpDatasetMappingMode).toBeDefined();

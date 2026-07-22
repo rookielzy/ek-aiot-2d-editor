@@ -5,7 +5,7 @@ import {
   type EditorMessages,
 } from "../types/ui";
 
-export const ZH_CN_MESSAGES: EditorMessages = {
+export const ZH_CN_MESSAGES = {
   shell: {
     brand: "2D Editor",
     nodesCount: "图元",
@@ -95,6 +95,12 @@ export const ZH_CN_MESSAGES: EditorMessages = {
     chiller: "主机",
     pump: "水泵",
     coolingTower: "冷却塔",
+    plateHeatExchanger: "板换",
+    airCompressor: "空压机",
+    valve: "阀门",
+    powerCabinet: "供电箱",
+    groupControlCabinet: "群控柜",
+    flowMeter: "流量计",
     thermoHygrometer: "温湿度计",
     electricityMeter: "电表",
   },
@@ -316,9 +322,9 @@ export const ZH_CN_MESSAGES: EditorMessages = {
     textSingleFallback: "单行文本",
     textMultiFallback: "多行文本\n双击编辑",
   },
-};
+} satisfies EditorMessages;
 
-export const EN_US_MESSAGES: EditorMessages = {
+export const EN_US_MESSAGES = {
   shell: {
     brand: "2D Editor",
     nodesCount: "Nodes",
@@ -409,6 +415,12 @@ export const EN_US_MESSAGES: EditorMessages = {
     chiller: "Chiller",
     pump: "Pump",
     coolingTower: "Cooling Tower",
+    plateHeatExchanger: "Plate Heat Exchanger",
+    airCompressor: "Air Compressor",
+    valve: "Valve",
+    powerCabinet: "Power Cabinet",
+    groupControlCabinet: "Group Control Cabinet",
+    flowMeter: "Flow Meter",
     thermoHygrometer: "Thermo-hygrometer",
     electricityMeter: "Electricity Meter",
   },
@@ -638,7 +650,7 @@ export const EN_US_MESSAGES: EditorMessages = {
     textSingleFallback: "Single-line Text",
     textMultiFallback: "Multiline Text\nDouble-click to edit",
   },
-};
+} satisfies EditorMessages;
 
 function getBuiltinEditorMessages(locale: EditorLocaleValue): EditorMessages {
   return locale === EditorLocale.EN_US ? EN_US_MESSAGES : ZH_CN_MESSAGES;

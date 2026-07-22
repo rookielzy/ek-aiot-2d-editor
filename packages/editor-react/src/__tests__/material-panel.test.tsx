@@ -7,7 +7,7 @@ import type { MaterialItem } from "@ek-aiot/2d-editor-core";
 import { MaterialPanel } from "../components/MaterialPanel";
 import { createEditorController } from "../controller/editorController";
 import { EditorControllerProvider } from "../controller/editorControllerContext";
-import { DEFAULT_REACT_EDITOR_MESSAGES } from "../i18n/messages";
+import { DEFAULT_REACT_EDITOR_MESSAGES, type ReactEditorMessages } from "../i18n/messages";
 import { createBuiltinMaterials } from "../materials";
 import { MATERIAL_DND_MIME_TYPE, getMaterialDragPayload } from "../utils/materialDnd";
 
@@ -62,10 +62,42 @@ afterEach(() => {
 });
 
 describe("MaterialPanel", () => {
+  it("为旧版自定义文案补齐默认设备名称", () => {
+    const legacyMaterialMessages: ReactEditorMessages["materials"] = {
+      title: "Materials",
+      rect: "Rectangle",
+      circle: "Circle",
+      polygon: "Polygon",
+      textSingle: "Text",
+      textMulti: "Multiline Text",
+    };
+
+    const materials = createBuiltinMaterials(legacyMaterialMessages);
+    expect(materials.find((material) => material.type === "chiller")?.name).toBe("主机");
+  });
+
   it("渲染 controller materials，并在 edit mode 写入 material dnd payload", async () => {
+    const builtinMaterials = createBuiltinMaterials();
+    expect(builtinMaterials.map((material) => material.type)).toEqual(
+      expect.arrayContaining([
+        "chiller",
+        "pump",
+        "cooling_tower",
+        "plate_heat_exchanger",
+        "air_compressor",
+        "valve",
+        "power_cabinet",
+        "group_control_cabinet",
+        "flow_meter",
+      ]),
+    );
+    expect(
+      builtinMaterials.find((material) => material.type === "chiller")?.defaultVisual.src,
+    ).toMatch(/\.svg$/);
+
     const { container, root } = await renderPanel({
       editable: true,
-      materials: [...createBuiltinMaterials(), createHostMaterial()],
+      materials: [...builtinMaterials, createHostMaterial()],
     });
 
     expect(container.textContent).toContain("矩形");

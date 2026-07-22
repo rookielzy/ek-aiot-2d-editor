@@ -14,6 +14,8 @@ describe("public api exports", () => {
     expect(core.EditorMode).toBeDefined();
     expect(core.EditorTool).toBeDefined();
     expect(core.MaterialCategory).toBeDefined();
+    expect(core.createBuiltinMaterials).toBeTypeOf("function");
+    expect(core.DEFAULT_MATERIAL_ICON_URLS).toBeDefined();
 
     expect(core.parseEditorDocumentJson).toBeTypeOf("function");
     expect(core.collectRequiredBindingKeys).toBeTypeOf("function");
@@ -31,7 +33,7 @@ describe("public api exports", () => {
     expect(core.createDefaultCanvasConfig).toBeTypeOf("function");
   });
 
-  it("不暴露 UI/materials/dnd/store 相关符号", () => {
+  it("不暴露 UI、dnd 或 store 相关符号", () => {
     const forbidden = [
       "EditorShell",
       "createEditorStore",

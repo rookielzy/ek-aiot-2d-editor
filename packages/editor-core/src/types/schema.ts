@@ -1,5 +1,6 @@
 export const MaterialCategory = {
   HVAC: "hvac",
+  ELECTRICAL: "electrical",
   SENSOR: "sensor",
   BASIC_SHAPE: "basic_shape",
 } as const;

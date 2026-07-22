@@ -105,7 +105,8 @@
   - `packages/editor/src/types/schema.ts`（Schema：EditorDocument/NodeInstance/DataBindingItem）
   - `packages/editor/src/utils/editorDocumentCodec.ts`（导入 JSON 强校验）
 - 物料：
-  - `packages/editor/src/materials/index.ts`（静态物料清单 + assets）
+  - `packages/editor-core/src/materials/builtin.ts`（Vue/React 共用的默认物料清单 + assets）
+  - `packages/editor/src/materials/index.ts`、`packages/editor-react/src/materials/index.ts`（本地化适配）
   - `packages/editor/src/materials/dnd.ts`（Drag&Drop payload 协议）
 
 ## 常用命令（根目录）

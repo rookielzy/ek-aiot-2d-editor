@@ -23,7 +23,9 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
 </script>
 
 <template>
-  <aside class="w-60 shrink-0 border-r border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] p-3">
+  <aside
+    class="min-h-0 w-60 shrink-0 overflow-y-auto border-r border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] p-3"
+  >
     <div :class="ui.sectionTitle">{{ panelTitle }}</div>
     <div class="mt-2 space-y-1">
       <div

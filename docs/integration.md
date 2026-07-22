@@ -256,7 +256,7 @@ const messages = {
 解析口径：
 
 - `materials` 输入来源是 runtime-only
-- builtin materials 会随当前 `locale` 与 `messages.materials.*` 解析名称
+- builtin materials 来自 core 的共享默认物料目录，并随当前 `locale` 与 `messages.materials.*` 解析名称
 - 解析后的结果会同步到 `store.materials`，作为当前实例运行期工作副本
 - 这样可以复用现有 `MaterialPanel / addNodeFromMaterial / CanvasHost / NodePropertiesPanel` 查找链路
 

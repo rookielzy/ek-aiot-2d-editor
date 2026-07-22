@@ -105,6 +105,17 @@ export interface ReactEditorMessages {
     polygon: string;
     textSingle: string;
     textMulti: string;
+    chiller?: string;
+    pump?: string;
+    coolingTower?: string;
+    plateHeatExchanger?: string;
+    airCompressor?: string;
+    valve?: string;
+    powerCabinet?: string;
+    groupControlCabinet?: string;
+    flowMeter?: string;
+    thermoHygrometer?: string;
+    electricityMeter?: string;
   };
   sidebar: {
     title: string;
@@ -298,7 +309,7 @@ export interface ReactEditorMessages {
   };
 }
 
-export const DEFAULT_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
+export const DEFAULT_REACT_EDITOR_MESSAGES = {
   shell: {
     brand: "2D Editor",
     nodesCount: "图元",
@@ -397,6 +408,17 @@ export const DEFAULT_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     polygon: "多边形",
     textSingle: "单行文本",
     textMulti: "多行文本",
+    chiller: "主机",
+    pump: "水泵",
+    coolingTower: "冷却塔",
+    plateHeatExchanger: "板换",
+    airCompressor: "空压机",
+    valve: "阀门",
+    powerCabinet: "供电箱",
+    groupControlCabinet: "群控柜",
+    flowMeter: "流量计",
+    thermoHygrometer: "温湿度计",
+    electricityMeter: "电表",
   },
   sidebar: {
     title: "属性",
@@ -589,7 +611,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
   defaults: {
     newBindingName: "新测点",
   },
-};
+} satisfies ReactEditorMessages;
 
 export function resolveReactEditorMessages(
   override: DeepPartial<ReactEditorMessages> | undefined,
