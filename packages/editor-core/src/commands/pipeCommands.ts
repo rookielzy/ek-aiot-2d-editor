@@ -1,5 +1,6 @@
 import type {
   NodeInstance,
+  PipeConnectionData,
   PipeFlowControlValue,
   PipeGeometryData,
   PipePoint,
@@ -187,13 +188,14 @@ export function resolvePipeName(params: {
   return DEFAULT_PIPE_NAME;
 }
 
-function buildPipeNode(params: {
+export function buildPipeNode(params: {
   readonly id: string;
   readonly name: string;
   readonly geometry: DeepReadonly<ProjectedPipeGeometry>;
   readonly zIndex: number;
+  readonly connectionData?: DeepReadonly<PipeConnectionData>;
 }): NodeInstance {
-  return {
+  const node: NodeInstance = {
     id: params.id,
     type: "pipe_path",
     name: params.name,
@@ -222,6 +224,13 @@ function buildPipeNode(params: {
       dataBindings: [],
     },
   };
+  if (params.connectionData) {
+    node.connectionData = {
+      source: { ...params.connectionData.source },
+      target: { ...params.connectionData.target },
+    };
+  }
+  return node;
 }
 
 export function resolveNodesWithAddedPipe(
@@ -252,29 +261,40 @@ export function resolveNodesWithUpdatedPipeGeometry(
   const index = nodes.findIndex((node) => node.id === intent.id);
   const node = nodes[index];
   if (!node || node.type !== "pipe_path") return undefined;
+  const updated = resolvePipeNodeWithProjectedGeometry(node, intent.geometry);
+  if (!updated) return undefined;
+
+  const nextNodes = [...nodes];
+  nextNodes.splice(index, 1, updated);
+  return nextNodes;
+}
+
+export function resolvePipeNodeWithProjectedGeometry(
+  node: NodeInstance,
+  projected: DeepReadonly<ProjectedPipeGeometry>,
+): NodeInstance | undefined {
+  if (node.type !== "pipe_path") return undefined;
   const geometry = node.geometryData;
   if (!geometry || geometry.kind !== "pipe_path") return undefined;
 
-  const nextVisualBase = intent.geometry.visual;
+  const nextVisualBase = projected.visual;
   const visualChanged =
     node.visual.x !== nextVisualBase.x ||
     node.visual.y !== nextVisualBase.y ||
     node.visual.width !== nextVisualBase.width ||
     node.visual.height !== nextVisualBase.height;
-  if (!visualChanged && arePipePointsEqual(geometry.points, intent.geometry.localPoints)) {
+  if (!visualChanged && arePipePointsEqual(geometry.points, projected.localPoints)) {
     return undefined;
   }
 
-  const nextNodes = [...nodes];
-  nextNodes.splice(index, 1, {
+  return {
     ...node,
     visual: { ...node.visual, ...nextVisualBase },
     geometryData: {
       ...geometry,
-      points: intent.geometry.localPoints.map((point) => ({ ...point })),
+      points: projected.localPoints.map((point) => ({ ...point })),
     },
-  });
-  return nextNodes;
+  };
 }
 
 function projectOptionalStringOperation(

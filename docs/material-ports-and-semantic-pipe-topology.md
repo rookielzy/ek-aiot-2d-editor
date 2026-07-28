@@ -1,6 +1,6 @@
 # 物料端点与语义管道拓扑设计
 
-> 状态：U1 数据模型已实现；世界坐标、路由、Junction 与人工连接交互待 U2+ 实现
+> 状态：U1 数据模型与 U2 世界坐标、确定性布局/路由、领域命令已实现；Junction 与人工连接交互待后续实现
 > 面向读者：编辑器内核、Vue/React 适配层、交互和 AI Agent 开发人员  
 > 最后更新：2026-07-16  
 > 关联架构：[`Canvas AI Agent 架构设计`](./canvas-ai-agent-architecture.md)  
@@ -172,7 +172,8 @@ export interface MaterialPortDefinition {
 - `role` 和 `medium` 是业务语义，修改前必须评估既有连接兼容性；
 - `anchor` 可以随物料视觉修正，但修改后需要触发关联语义管道重路由；
 - `anchor.x` 和 `anchor.y` 必须是 `[0, 1]` 内的有限数；
-- `role`、`medium` 和 `direction` 必须参与连接兼容性校验；
+- `medium`、`direction`、端口占用和拓扑完整性由 core 执行通用硬校验；`role` 进入规划和回路
+  语义上下文，但不能按字符串相等做通用硬校验。需要按回路限制 role 时，必须引入显式兼容策略；
 - 物料 clone、merge 和 runtime override 必须深拷贝端口定义。
 
 ### 6.3 为什么使用归一化锚点
@@ -649,7 +650,8 @@ Agent 调用高层拓扑命令，确定性算法负责布置 Junction 和生成�
 - 非法 anchor、方向和介质被拒绝；
 - 设备缩放、旋转和平移后端口世界坐标与 Konva 渲染一致；
 - Vue 与 React 的内置物料端口定义等价；
-- 修改 anchor 后可触发重路由，修改 role/medium 时会重新校验既有连接。
+- 修改 anchor 后可触发重路由；修改 medium 时会重新校验既有连接；修改 role 会使规划侧的回路
+  语义上下文失效。core 不从 role 字符串猜测回路兼容性。
 
 ### 18.2 自由管道与语义管道
 

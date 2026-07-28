@@ -19,6 +19,7 @@ export const SPATIAL_COMMAND_FACTORY_NAMES = [
   "createNudgeNodesCommand",
   "createAlignNodesCommand",
   "createDistributeNodesCommand",
+  "createLayoutNodesCommand",
   "createMatchNodeSizesCommand",
   "createPatchNodeLayersCommand",
   "createReorderNodeLayersCommand",
@@ -26,6 +27,8 @@ export const SPATIAL_COMMAND_FACTORY_NAMES = [
   "createAddPipeCommand",
   "createUpdatePipeGeometryCommand",
   "createUpdatePipeStyleCommand",
+  "createConnectPortsCommand",
+  "createDisconnectPortsCommand",
   "createPasteNodesCommand",
   "createDeleteNodesCommand",
 ] as const;

@@ -1,4 +1,10 @@
-import type { MaterialItem, NodeInstance } from "../types/schema";
+import type { EditorDocument, MaterialItem, NodeInstance } from "../types/schema";
+import {
+  layoutLayeredGrid,
+  type LayoutDirection,
+  type LayoutRegion,
+  type LayoutSpacingPreset,
+} from "../geometry/layout";
 import { fallbackRenderTypeForNodeType, shouldKeepRatioForRenderType } from "../utils/render";
 import { issueDocumentCommand } from "./commandIssuer";
 import {
@@ -10,10 +16,18 @@ import {
   type RawVisualNodePatch,
 } from "./spatialCommandSupport";
 import type { DeepReadonly, DocumentCommand } from "./types";
+import { rerouteSemanticPipes } from "./semanticPipeSupport";
 
 export type AlignKind = "left" | "right" | "top" | "bottom" | "hcenter" | "vcenter";
 export type DistributeKind = "hspace" | "vspace";
 export type MatchSizeKind = "width" | "height" | "both";
+
+export type LayoutNodesCommandInput = {
+  readonly targetIds: readonly string[];
+  readonly direction: LayoutDirection;
+  readonly spacing: LayoutSpacingPreset;
+  readonly region: LayoutRegion;
+};
 
 export type AlignNodesCommandInput = {
   readonly targetIds: readonly string[];
@@ -95,6 +109,13 @@ type MatchNodeSizesCommandIntent = {
   readonly keepRatioDecisions: KeepRatioDecision[];
 };
 
+type LayoutNodesCommandIntent = {
+  readonly targetIds: string[];
+  readonly direction: LayoutDirection;
+  readonly spacing: LayoutSpacingPreset;
+  readonly region: LayoutRegion;
+};
+
 type GeometryPatch = { readonly id: string; readonly patch: Partial<NodeInstance["visual"]> };
 type IndexedNode = { readonly node: NodeInstance; readonly sortIndex: number };
 type MatchSizeItem = { readonly node: NodeInstance; readonly keepRatio: boolean };
@@ -115,9 +136,28 @@ function createFinalVisualCommand(
   const intent: FinalVisualCommandIntent = { patches: projectVisualPatches(patches, fields) };
   return issueDocumentCommand({ type }, intent, (draft, frozenIntent) => {
     const nextNodes = resolveNodesWithVisualPatches(draft.nodes, frozenIntent.patches);
-    if (nextNodes) draft.nodes = nextNodes;
+    if (type === "node.visual.move" || type === "node.visual.transform") {
+      applySpatialNodesWithReroute(draft, nextNodes, "normal");
+    } else if (nextNodes) {
+      draft.nodes = nextNodes;
+    }
     return {};
   });
+}
+
+function applySpatialNodesWithReroute(
+  draft: EditorDocument,
+  nextNodes: NodeInstance[] | undefined,
+  spacing: LayoutSpacingPreset,
+): void {
+  if (!nextNodes) return;
+  const rerouted = rerouteSemanticPipes({
+    nodes: nextNodes,
+    canvas: draft.canvas.fixedSize,
+    spacing,
+  });
+  if (rerouted.status === "failed") throw new Error(rerouted.code);
+  draft.nodes = [...rerouted.nodes];
 }
 
 export function resolveNodesWithVisibility(
@@ -223,7 +263,7 @@ export function createNudgeNodesCommand(
     intent,
     (draft, frozenIntent) => {
       const nextNodes = resolveNodesWithNudge(draft.nodes, frozenIntent.targetIds, frozenIntent);
-      if (nextNodes) draft.nodes = nextNodes;
+      applySpatialNodesWithReroute(draft, nextNodes, "normal");
       return {};
     },
   );
@@ -477,7 +517,7 @@ export function createAlignNodesCommand(input: AlignNodesCommandInput): Document
       frozenIntent.targetIds,
       frozenIntent.kind,
     );
-    if (nextNodes) draft.nodes = nextNodes;
+    applySpatialNodesWithReroute(draft, nextNodes, "normal");
     return {};
   });
 }
@@ -496,7 +536,7 @@ export function createDistributeNodesCommand(input: DistributeNodesCommandInput)
         frozenIntent.targetIds,
         frozenIntent.kind,
       );
-      if (nextNodes) draft.nodes = nextNodes;
+      applySpatialNodesWithReroute(draft, nextNodes, "normal");
       return {};
     },
   );
@@ -519,8 +559,46 @@ export function createMatchNodeSizesCommand(input: MatchNodeSizesCommandInput): 
         frozenIntent.keepRatioDecisions,
         frozenIntent.kind,
       );
-      if (nextNodes) draft.nodes = nextNodes;
+      applySpatialNodesWithReroute(draft, nextNodes, "normal");
       return {};
     },
   );
+}
+
+export function createLayoutNodesCommand(input: LayoutNodesCommandInput): DocumentCommand {
+  const intent: LayoutNodesCommandIntent = {
+    targetIds: canonicalizeCommandTargetIds(input.targetIds),
+    direction: input.direction,
+    spacing: input.spacing,
+    region: input.region,
+  };
+  return issueDocumentCommand({ type: "node.geometry.layout" }, intent, (draft, frozenIntent) => {
+    if (frozenIntent.targetIds.length === 0) return {};
+    const targetSet = new Set(frozenIntent.targetIds);
+    const targets = draft.nodes.filter(
+      (node) => targetSet.has(node.id) && node.type !== "pipe_path",
+    );
+    if (targets.length !== frozenIntent.targetIds.length) throw new Error("LAYOUT_NOT_FOUND");
+    const layout = layoutLayeredGrid({
+      nodes: targets,
+      obstacles: draft.nodes.filter((node) => !targetSet.has(node.id) && node.type !== "pipe_path"),
+      canvas: draft.canvas.fixedSize,
+      direction: frozenIntent.direction,
+      spacing: frozenIntent.spacing,
+      region: frozenIntent.region,
+    });
+    if (layout.status === "failed") throw new Error(layout.code);
+    const nextNodes = resolveNodesWithVisualPatches(
+      draft.nodes,
+      projectVisualPatches(
+        layout.positions.map((position) => ({
+          id: position.id,
+          patch: { x: position.x, y: position.y },
+        })),
+        ["x", "y"],
+      ),
+    );
+    applySpatialNodesWithReroute(draft, nextNodes, frozenIntent.spacing);
+    return {};
+  });
 }

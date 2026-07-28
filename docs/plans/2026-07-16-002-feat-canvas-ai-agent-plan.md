@@ -269,6 +269,8 @@ sequenceDiagram
 
 ### U2. Add Deterministic Domain Commands
 
+**Status:** completed 2026-07-28.
+
 **Outcome:** 不接模型即可通过语义输入完成创建、更新、删除、布局、连接和绑定。
 
 **Primary files:**

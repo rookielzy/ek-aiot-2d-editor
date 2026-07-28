@@ -156,3 +156,34 @@ export {
   shouldKeepRatioForRenderType,
 } from "./utils/render";
 export { isEditableTarget } from "./utils/dom";
+
+export {
+  resolveNodePortWorldPoint,
+  resolveNodeWorldBounds,
+  transformNodeLocalPointToWorld,
+} from "./geometry/ports";
+export type {
+  OrthogonalDirection,
+  ResolvedNodePortWorldPoint,
+  ResolveNodePortWorldPointResult,
+  WorldRect,
+} from "./geometry/ports";
+export { LAYERED_GRID_ALGORITHM_REVISION, layoutLayeredGrid } from "./geometry/layout";
+export type {
+  LayeredGridLayoutInput,
+  LayeredGridLayoutResult,
+  LayoutDirection,
+  LayoutRegion,
+  LayoutSpacingPreset,
+} from "./geometry/layout";
+export { ORTHOGONAL_ROUTING_ALGORITHM_REVISION, routeOrthogonalPath } from "./geometry/routing";
+export type {
+  OrthogonalRouteEndpoint,
+  OrthogonalRouteInput,
+  OrthogonalRouteResult,
+} from "./geometry/routing";
+export { routeSemanticConnection } from "./geometry/semanticRouting";
+export type {
+  RouteSemanticConnectionResult,
+  SemanticConnectionFailureCode,
+} from "./geometry/semanticRouting";

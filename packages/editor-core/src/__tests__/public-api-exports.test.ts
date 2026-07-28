@@ -31,6 +31,10 @@ describe("public api exports", () => {
     expect(core.mergeRuntimeDatasetBindingValues).toBeTypeOf("function");
     expect(core.createRuntimeHttpDatasetConnector).toBeTypeOf("function");
     expect(core.createDefaultCanvasConfig).toBeTypeOf("function");
+    expect(core.resolveNodePortWorldPoint).toBeTypeOf("function");
+    expect(core.layoutLayeredGrid).toBeTypeOf("function");
+    expect(core.routeOrthogonalPath).toBeTypeOf("function");
+    expect(core.routeSemanticConnection).toBeTypeOf("function");
   });
 
   it("不暴露 UI、dnd 或 store 相关符号", () => {

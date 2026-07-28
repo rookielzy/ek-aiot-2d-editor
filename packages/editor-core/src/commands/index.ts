@@ -77,7 +77,11 @@ export type {
 export {
   createAddNodeDataBindingCommand,
   createRemoveNodeDataBindingCommand,
+  createRemoveNodePendingDataBindingCommand,
+  createResolveNodePendingDataBindingCommand,
   createUpdateNodeDataBindingCommand,
+  createUpsertNodeDataBindingCommand,
+  createUpsertNodePendingDataBindingCommand,
 } from "./bindingCommands";
 export type { AddNodeDataBindingCommandOutput } from "./bindingCommands";
 export {
@@ -102,6 +106,7 @@ export { createReplaceDocumentCommand } from "./documentCommands";
 export {
   createAlignNodesCommand,
   createDistributeNodesCommand,
+  createLayoutNodesCommand,
   createMatchNodeSizesCommand,
   createMoveNodesCommand,
   createNudgeNodesCommand,
@@ -115,6 +120,12 @@ export {
   createUpdatePipeGeometryCommand,
   createUpdatePipeStyleCommand,
 } from "./pipeCommands";
+export { createConnectPortsCommand, createDisconnectPortsCommand } from "./semanticPipeCommands";
+export type {
+  ConnectPortsCommandInput,
+  ConnectPortsCommandOutput,
+  DisconnectPortsCommandInput,
+} from "./semanticPipeCommands";
 export type {
   AddPipeCommandInput,
   AddPipeCommandOutput,
@@ -140,6 +151,7 @@ export type {
   AlignNodesCommandInput,
   DistributeKind,
   DistributeNodesCommandInput,
+  LayoutNodesCommandInput,
   MatchNodeSizesCommandInput,
   MatchSizeKind,
   MoveNodesCommandInput,
