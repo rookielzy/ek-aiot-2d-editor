@@ -51,3 +51,16 @@
 - Pinia state 只存可序列化 JSON；Konva 实例仅存在于 canvas 层
 - 编辑器 UI 使用 Tailwind class；本包不产出 CSS；使用方需扫描 `packages/editor/src/**`
 
+## Agent skills
+
+### Issue tracker
+
+Issues are tracked as local Markdown under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Use the five default canonical triage labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Use the single-context domain documentation layout. See `docs/agents/domain.md`.
