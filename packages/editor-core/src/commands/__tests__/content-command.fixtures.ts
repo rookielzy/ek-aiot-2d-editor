@@ -34,6 +34,7 @@ export const CONTENT_COMMAND_FACTORY_NAMES = [
   "createSetGridOpacityCommand",
   "createSetGridStrokeWidthCommand",
   "createAddNodeFromMaterialCommand",
+  "createSetNodeNameCommand",
   "createSetNodeTextCommand",
   "createSetNodeDeviceInfoCommand",
   "createAddNodeDataBindingCommand",

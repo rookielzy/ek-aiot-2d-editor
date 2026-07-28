@@ -38,6 +38,7 @@ type ProjectedDropWorld = {
 };
 
 export type AddNodeFromMaterialCommandInput = {
+  readonly nodeId?: string;
   readonly material: DeepReadonly<MaterialItem>;
   readonly dropWorld: { readonly x: number; readonly y: number };
   readonly textMultiFallback?: string;
@@ -62,6 +63,11 @@ export type AddNodeFromMaterialIntent = {
 export type SetNodeTextIntent = {
   readonly nodeId: string;
   readonly text: string;
+};
+
+export type SetNodeNameIntent = {
+  readonly nodeId: string;
+  readonly name: string;
 };
 
 export type SetNodeDeviceInfoIntent = {
@@ -248,6 +254,18 @@ export function resolveNodesWithText(
   return nextNodes;
 }
 
+export function resolveNodesWithName(
+  nodes: readonly NodeInstance[],
+  intent: SetNodeNameIntent,
+): NodeInstance[] | undefined {
+  const index = nodes.findIndex((node) => node.id === intent.nodeId);
+  const node = nodes[index];
+  if (!node || node.name === intent.name) return undefined;
+  const nextNodes = [...nodes];
+  nextNodes.splice(index, 1, { ...node, name: intent.name });
+  return nextNodes;
+}
+
 function deviceInfoEquals(
   left: NodeInstance["businessData"]["deviceInfo"],
   right: NodeInstance["businessData"]["deviceInfo"],
@@ -297,7 +315,10 @@ export function createAddNodeFromMaterialCommand(
 ): DocumentCommand<AddNodeFromMaterialCommandOutput> {
   const material = projectNodeMaterial(input.material);
   const intent: AddNodeFromMaterialIntent = {
-    nodeId: allocateCommandIdentity("Node ID"),
+    nodeId:
+      input.nodeId === undefined
+        ? allocateCommandIdentity("Node ID")
+        : requireNonBlankIdentity(input.nodeId, "Node ID"),
     material,
     dropWorld: projectNodeDropWorld(input.dropWorld),
     textMultiFallback: resolveTextMultiFallback(input),
@@ -311,6 +332,18 @@ export function createAddNodeFromMaterialCommand(
       output: { nodeId: frozenIntent.nodeId },
       selectionHint: { kind: "replace", nodeIds: [frozenIntent.nodeId] },
     };
+  });
+}
+
+export function createSetNodeNameCommand(nodeId: string, name: string): DocumentCommand {
+  const intent: SetNodeNameIntent = {
+    nodeId: requireNonBlankIdentity(nodeId, "Node ID"),
+    name,
+  };
+  return issueDocumentCommand({ type: "node.set-name" }, intent, (draft, frozenIntent) => {
+    const nextNodes = resolveNodesWithName(draft.nodes, frozenIntent);
+    if (nextNodes) draft.nodes = nextNodes;
+    return {};
   });
 }
 

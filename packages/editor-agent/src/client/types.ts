@@ -1,0 +1,49 @@
+import type { CanvasPlanningProjection } from "../context/types";
+import type { PlanningCapabilities } from "../contracts/types";
+
+export type AgentTurnRequest = {
+  readonly turnId: string;
+  readonly sequence: number;
+  readonly idempotencyKey: string;
+  readonly planningSessionId: string | null;
+  readonly userMessage: string;
+  readonly projection: CanvasPlanningProjection;
+  readonly capabilities: PlanningCapabilities;
+};
+
+export type ClarificationQuestion = {
+  readonly id: string;
+  readonly prompt: string;
+};
+
+export type AgentServerError = {
+  readonly code: string;
+  readonly message: string;
+  readonly retryable: boolean;
+};
+
+type AgentServerEventBase = {
+  readonly planningSessionId: string;
+  readonly sequence: number;
+};
+
+export type AgentServerEvent =
+  | (AgentServerEventBase & {
+      readonly stage: "analyzing" | "planning" | "validating" | "repairing";
+    })
+  | (AgentServerEventBase & {
+      readonly stage: "awaiting_clarification";
+      readonly question: ClarificationQuestion;
+    })
+  | (AgentServerEventBase & { readonly stage: "ready"; readonly plan: unknown })
+  | (AgentServerEventBase & { readonly stage: "failed"; readonly error: AgentServerError });
+
+export interface CanvasAgentClient {
+  streamTurn(request: AgentTurnRequest, signal: AbortSignal): AsyncIterable<AgentServerEvent>;
+}
+
+export type HttpCanvasAgentClientOptions = {
+  readonly endpoint: string;
+  readonly fetch?: typeof globalThis.fetch;
+  readonly headers?: Readonly<Record<string, string>>;
+};

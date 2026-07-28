@@ -12,6 +12,7 @@ import { buildPipeNode, normalizePipeWorldPoints, resolvePipeName } from "./pipe
 import type { DeepReadonly, DocumentCommand } from "./types";
 
 export type ConnectPortsCommandInput = {
+  readonly pipeId?: string;
   readonly source: PipeConnectionEndpoint;
   readonly target: PipeConnectionEndpoint;
   readonly spacing: LayoutSpacingPreset;
@@ -68,7 +69,10 @@ export function createConnectPortsCommand(
   input: ConnectPortsCommandInput,
 ): DocumentCommand<ConnectPortsCommandOutput> {
   const intent: ConnectPortsIntent = {
-    pipeId: allocateCommandIdentity("Pipe ID"),
+    pipeId:
+      input.pipeId === undefined
+        ? allocateCommandIdentity("Pipe ID")
+        : requireNonBlankIdentity(input.pipeId, "Pipe ID"),
     name: resolvePipeName(input),
     connection: {
       source: projectEndpoint(input.source, "Source endpoint"),

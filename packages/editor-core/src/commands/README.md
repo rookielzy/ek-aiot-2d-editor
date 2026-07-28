@@ -23,13 +23,13 @@ command factory
 
 ## Command 数量与统计口径
 
-当前 `commands/index.ts` 公开 **48 个内置 Command factory**，分布在 10 个功能域。这些
-factory 一共可能产生 **49 个唯一 `command.type`**。
+当前 `commands/index.ts` 公开 **49 个内置 Command factory**，分布在 10 个功能域。这些
+factory 一共可能产生 **50 个唯一 `command.type`**。
 
 | 功能域                | Factory 数 | 唯一 type 数 |
 | --------------------- | ---------: | -----------: |
 | Canvas 画布           |          8 |            8 |
-| Node 节点内容         |          3 |            3 |
+| Node 节点内容         |          4 |            4 |
 | Data Binding 数据绑定 |          7 |            7 |
 | Runtime Visual Rule   |          3 |            3 |
 | Runtime HTTP Dataset  |          6 |            6 |
@@ -38,7 +38,7 @@ factory 一共可能产生 **49 个唯一 `command.type`**。
 | Pipe 管线             |          5 |            5 |
 | Layer 图层            |          3 |            5 |
 | Clipboard 剪贴板      |          2 |            2 |
-| **合计**              |     **48** |       **49** |
+| **合计**              |     **49** |       **50** |
 
 Factory 数和 type 数不同有两个原因：
 
@@ -49,10 +49,10 @@ Factory 数和 type 数不同有两个原因：
 
 `CommandManager` 本身不维护 `command.type` 白名单，因此从通用执行器角度看，它支持的命令
 数量没有硬编码上限。不过，它只执行由 editor-core 私有 `commandIssuer` 签发的 descriptor，
-外部伪造 `{ type: "..." }` 会返回 `invalid-command`。上述 48 个 factory 是当前包公开且可用的
+外部伪造 `{ type: "..." }` 会返回 `invalid-command`。上述 49 个 factory 是当前包公开且可用的
 内置 Command 目录。
 
-`undo()`、`redo()`、`resetDocument()` 和 `breakMerge()` 是 Manager 操作，不计入 48 个
+`undo()`、`redo()`、`resetDocument()` 和 `breakMerge()` 是 Manager 操作，不计入 49 个
 Command；整份文档替换通过 `createReplaceDocumentCommand` 计为一个 Command。
 
 ## 完整 Command 清单
@@ -70,11 +70,12 @@ Command；整份文档替换通过 `createReplaceDocumentCommand` 计为一个 C
 | `createSetGridOpacityCommand`           | `canvas.set-grid-opacity`      | 设置网格透明度             |
 | `createSetGridStrokeWidthCommand`       | `canvas.set-grid-stroke-width` | 设置网格线宽               |
 
-### Node：3 个
+### Node：4 个
 
 | Factory                            | `command.type`           | 功能                              |
 | ---------------------------------- | ------------------------ | --------------------------------- |
 | `createAddNodeFromMaterialCommand` | `node.add-from-material` | 根据物料创建节点，并返回新节点 ID |
+| `createSetNodeNameCommand`         | `node.set-name`          | 更新任意节点名称                  |
 | `createSetNodeTextCommand`         | `node.set-text`          | 更新文本节点内容                  |
 | `createSetNodeDeviceInfoCommand`   | `node.set-device-info`   | 更新节点设备信息                  |
 

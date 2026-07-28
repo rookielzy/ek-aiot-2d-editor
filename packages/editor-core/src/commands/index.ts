@@ -66,6 +66,7 @@ export {
 } from "./canvasCommands";
 export {
   createAddNodeFromMaterialCommand,
+  createSetNodeNameCommand,
   createSetNodeDeviceInfoCommand,
   createSetNodeTextCommand,
 } from "./nodeCommands";

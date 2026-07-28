@@ -302,6 +302,8 @@ sequenceDiagram
 
 ### U3. Create Framework-Neutral Editor Agent Package
 
+**Status:** completed 2026-07-28.
+
 **Outcome:** 浏览器可独立完成规划投影、计划校验、能力策略、dry-run、编译和状态管理。
 
 **Primary files:**
