@@ -1,4 +1,4 @@
-import type { MaterialItem, NodeInstance } from "../types/schema";
+import type { MaterialItem, MaterialPortDirection, NodeInstance } from "../types/schema";
 import { isTextNodeType, MULTI_LINE_TEXT_TYPE } from "../utils/nodeTypes";
 import { MIN_NODE_SIZE } from "../utils/render";
 import { issueDocumentCommand } from "./commandIssuer";
@@ -7,8 +7,12 @@ import {
   commandInputTypeError,
   requireNonBlankIdentity,
 } from "./contentCommandSupport";
-import { normalizeDeviceInfo, normalizeVisualStyleForNode } from "./documentOperations";
-import type { DocumentCommand } from "./types";
+import {
+  cloneMaterialPortDefinitions,
+  normalizeDeviceInfo,
+  normalizeVisualStyleForNode,
+} from "./documentOperations";
+import type { DeepReadonly, DocumentCommand } from "./types";
 
 const DEFAULT_TEXT_MULTI_FALLBACK = "Multiline Text";
 
@@ -17,6 +21,15 @@ type ProjectedMaterial = {
   readonly name: string;
   readonly width: number;
   readonly height: number;
+  readonly ports: ProjectedMaterialPort[];
+};
+
+type ProjectedMaterialPort = {
+  readonly id: string;
+  readonly direction: MaterialPortDirection;
+  readonly medium: string;
+  readonly role: string;
+  readonly anchor: { readonly x: number; readonly y: number };
 };
 
 type ProjectedDropWorld = {
@@ -25,7 +38,7 @@ type ProjectedDropWorld = {
 };
 
 export type AddNodeFromMaterialCommandInput = {
-  readonly material: MaterialItem;
+  readonly material: DeepReadonly<MaterialItem>;
   readonly dropWorld: { readonly x: number; readonly y: number };
   readonly textMultiFallback?: string;
   readonly fallbackTextMultiFallback?: string;
@@ -77,7 +90,54 @@ function projectMaterialDimension(value: unknown, label: string): number {
   return Number.isFinite(value) ? Math.max(MIN_NODE_SIZE, value) : MIN_NODE_SIZE;
 }
 
-export function projectNodeMaterial(material: MaterialItem): ProjectedMaterial {
+function projectMaterialPorts(value: unknown): ProjectedMaterialPort[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw commandInputTypeError("material ports", "expected an array");
+  }
+
+  const ids = new Set<string>();
+  return value.map((candidate, index) => {
+    const label = `material ports[${index}]`;
+    const port = requireObjectField(candidate, label);
+    const id = requireStringField(port.id, `${label} id`).trim();
+    if (id.length === 0) {
+      throw commandInputTypeError(`${label} id`, "expected a non-empty string");
+    }
+    if (ids.has(id)) throw commandInputTypeError(`${label} id`, "expected a unique id");
+    ids.add(id);
+
+    const direction = requireStringField(port.direction, `${label} direction`);
+    if (direction !== "input" && direction !== "output" && direction !== "bidirectional") {
+      throw commandInputTypeError(
+        `${label} direction`,
+        'expected "input", "output", or "bidirectional"',
+      );
+    }
+    const medium = requireStringField(port.medium, `${label} medium`).trim();
+    const role = requireStringField(port.role, `${label} role`).trim();
+    if (medium.length === 0) {
+      throw commandInputTypeError(`${label} medium`, "expected a non-empty string");
+    }
+    if (role.length === 0) {
+      throw commandInputTypeError(`${label} role`, "expected a non-empty string");
+    }
+
+    const anchor = requireObjectField(port.anchor, `${label} anchor`);
+    const x = anchor.x;
+    const y = anchor.y;
+    if (typeof x !== "number" || !Number.isFinite(x) || x < 0 || x > 1) {
+      throw commandInputTypeError(`${label} anchor x`, "expected a number between 0 and 1");
+    }
+    if (typeof y !== "number" || !Number.isFinite(y) || y < 0 || y > 1) {
+      throw commandInputTypeError(`${label} anchor y`, "expected a number between 0 and 1");
+    }
+
+    return { id, direction, medium, role, anchor: { x, y } };
+  });
+}
+
+export function projectNodeMaterial(material: DeepReadonly<MaterialItem>): ProjectedMaterial {
   const materialValue = requireObjectField(material, "material");
   const defaultVisual = requireObjectField(materialValue.defaultVisual, "material default visual");
   return {
@@ -85,6 +145,7 @@ export function projectNodeMaterial(material: MaterialItem): ProjectedMaterial {
     name: requireStringField(materialValue.name, "material name"),
     width: projectMaterialDimension(defaultVisual.width, "material width"),
     height: projectMaterialDimension(defaultVisual.height, "material height"),
+    ports: projectMaterialPorts(materialValue.ports),
   };
 }
 
@@ -111,7 +172,7 @@ export function resolveTextMultiFallback(params: {
 
 export function buildNodeFromProjectedMaterial(params: {
   readonly nodeId: string;
-  readonly material: ProjectedMaterial;
+  readonly material: DeepReadonly<ProjectedMaterial>;
   readonly dropWorld: { readonly x: number; readonly y: number };
   readonly zIndex: number;
   readonly textMultiFallback: string;
@@ -133,7 +194,7 @@ export function buildNodeFromProjectedMaterial(params: {
   };
   const style = normalizeVisualStyleForNode({ type: params.material.type, visual: baseVisual });
 
-  return {
+  const node: NodeInstance = {
     id: params.nodeId,
     type: params.material.type,
     name:
@@ -146,11 +207,15 @@ export function buildNodeFromProjectedMaterial(params: {
       dataBindings: [],
     },
   };
+  if (params.material.ports.length > 0) {
+    node.ports = cloneMaterialPortDefinitions(params.material.ports);
+  }
+  return node;
 }
 
 export function resolveNodesWithAddedMaterial(
   nodes: readonly NodeInstance[],
-  intent: AddNodeFromMaterialIntent,
+  intent: DeepReadonly<AddNodeFromMaterialIntent>,
 ): NodeInstance[] | undefined {
   if (intent.dropWorld.x === null || intent.dropWorld.y === null) return undefined;
   let maxZIndex = -1;

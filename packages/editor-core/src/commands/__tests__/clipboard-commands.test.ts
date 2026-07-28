@@ -62,6 +62,55 @@ function buildClipboardDocument(nodes: NodeInstance[] = []): EditorDocument {
   return { ...buildDocument(), nodes };
 }
 
+function buildSemanticClipboardGroup(): [NodeInstance, NodeInstance, NodeInstance] {
+  const source = buildFixtureNode("pump-source");
+  source.ports = [
+    {
+      id: "outlet",
+      direction: "output",
+      medium: "water",
+      role: "supply",
+      anchor: { x: 1, y: 0.5 },
+    },
+  ];
+  const target = buildFixtureNode("tank-source");
+  target.ports = [
+    {
+      id: "inlet",
+      direction: "input",
+      medium: "water",
+      role: "return",
+      anchor: { x: 0, y: 0.5 },
+    },
+  ];
+  target.businessData.pendingBindings = [
+    {
+      id: "binding-pending-source",
+      status: "pending",
+      propertyName: "回水温度",
+      reason: "no-match",
+    },
+  ];
+  const pipe = buildFixtureNode("pipe-source");
+  pipe.type = "pipe_path";
+  pipe.geometryData = {
+    kind: "pipe_path",
+    points: [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+    ],
+    cornerRadius: 0,
+    dashed: false,
+    arrowStart: false,
+    arrowEnd: true,
+  };
+  pipe.connectionData = {
+    source: { nodeId: source.id, portId: "outlet" },
+    target: { nodeId: target.id, portId: "inlet" },
+  };
+  return [source, target, pipe];
+}
+
 function mockRandomUUIDs(values: string[]) {
   type UUID = ReturnType<typeof crypto.randomUUID>;
   let index = 0;
@@ -78,6 +127,56 @@ afterEach(() => {
 });
 
 describe("clipboard commands", () => {
+  it("remaps semantic pipe endpoint node IDs when pasting a complete topology", () => {
+    const group = buildSemanticClipboardGroup();
+    mockRandomUUIDs(["pump-copy", "tank-copy", "binding-pending-copy", "pipe-copy"]);
+    const command = createPasteNodesCommand({ nodes: group, pasteCount: 0 });
+    const manager = new CommandManager(buildClipboardDocument());
+
+    expect(manager.execute(command).status).toBe("changed");
+    expect(manager.getSnapshot().document.nodes[2]).toMatchObject({
+      id: "pipe-copy",
+      connectionData: {
+        source: { nodeId: "pump-copy", portId: "outlet" },
+        target: { nodeId: "tank-copy", portId: "inlet" },
+      },
+    });
+    expect(manager.getSnapshot().document.nodes[1]?.businessData.pendingBindings).toEqual([
+      {
+        id: "binding-pending-copy",
+        status: "pending",
+        propertyName: "回水温度",
+        reason: "no-match",
+      },
+    ]);
+  });
+
+  it("rejects an incomplete semantic topology before allocating paste identities", () => {
+    const [, , pipe] = buildSemanticClipboardGroup();
+    const random = vi.spyOn(crypto, "randomUUID");
+
+    expect(() => createPasteNodesCommand({ nodes: [pipe], pasteCount: 0 })).toThrowError(
+      /connectionData\.source\.nodeId/,
+    );
+    expect(random).not.toHaveBeenCalled();
+  });
+
+  it("cascades semantic pipes when deleting a referenced endpoint node", () => {
+    const group = buildSemanticClipboardGroup();
+    const manager = new CommandManager(buildClipboardDocument(group));
+
+    expect(manager.execute(createDeleteNodesCommand({ targetIds: ["pump-source"] }))).toEqual({
+      status: "changed",
+    });
+    expect(manager.getSnapshot().document.nodes.map((node) => node.id)).toEqual(["tank-source"]);
+    expect(manager.undo()).toEqual({ status: "changed" });
+    expect(manager.getSnapshot().document.nodes.map((node) => node.id)).toEqual([
+      "pump-source",
+      "tank-source",
+      "pipe-source",
+    ]);
+  });
+
   it("freezes a complete multi-node clone plan and resolves execute-time top z", () => {
     const first = buildClipboardNode("source-a", { x: 10, y: 20, zIndex: 7 });
     const second = buildClipboardNode("source-b", { x: 40, y: 50, zIndex: 2 });

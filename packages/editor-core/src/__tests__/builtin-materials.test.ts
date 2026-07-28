@@ -70,4 +70,50 @@ describe("builtin materials", () => {
       expect(material.defaultVisual.src).toMatch(/\.svg$/);
     }
   });
+
+  it("为可连接 HVAC 物料提供稳定且合法的共享端口元数据", () => {
+    const materials = createBuiltinMaterials(MATERIAL_LABELS);
+    const connectableTypes = materials
+      .filter((material) => material.ports)
+      .map((item) => item.type);
+    expect(connectableTypes).toEqual([
+      "chiller",
+      "pump",
+      "cooling_tower",
+      "plate_heat_exchanger",
+      "air_compressor",
+      "valve",
+      "flow_meter",
+    ]);
+    expect(materials.find((material) => material.type === "pump")?.ports).toEqual([
+      {
+        id: "inlet",
+        direction: "input",
+        medium: "water",
+        role: "inlet",
+        anchor: { x: 0, y: 0.5 },
+      },
+      {
+        id: "outlet",
+        direction: "output",
+        medium: "water",
+        role: "outlet",
+        anchor: { x: 1, y: 0.5 },
+      },
+    ]);
+
+    for (const material of materials) {
+      const ids = new Set<string>();
+      for (const port of material.ports ?? []) {
+        expect(ids.has(port.id)).toBe(false);
+        ids.add(port.id);
+        expect(port.medium.trim()).not.toBe("");
+        expect(port.role.trim()).not.toBe("");
+        expect(port.anchor.x).toBeGreaterThanOrEqual(0);
+        expect(port.anchor.x).toBeLessThanOrEqual(1);
+        expect(port.anchor.y).toBeGreaterThanOrEqual(0);
+        expect(port.anchor.y).toBeLessThanOrEqual(1);
+      }
+    }
+  });
 });

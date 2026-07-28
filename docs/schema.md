@@ -1,19 +1,20 @@
 # 数据结构与 JSON Schema
 
-> 源码类型：`packages/editor/src/types/schema.ts`  
-> 导入校验：`packages/editor/src/utils/editorDocumentCodec.ts`
+> 源码类型：`packages/editor-core/src/types/schema.ts`
+> 导入校验：`packages/editor-core/src/utils/editorDocumentCodec.ts`
 
 ## Schema 版本
 
-- 当前：`EditorSchemaVersion = 1`
-- 导入时：`parseEditorDocumentJson()` 会强校验 `schemaVersion`，不匹配则报错
-- v3.0 当前仍保持 `schemaVersion=1`；通过可选字段扩展承载新能力（不做 migration）
+- 当前 canonical 版本：`EditorSchemaVersion = 2`
+- 导入时：`parseEditorDocumentJson()` 接受 v1/v2；v1 会确定性迁移为 v2
+- v1 的纯几何管道迁移后仍是自由管道，不推断 `connectionData`
+- 大于 v2 的未知版本会明确报错；旧客户端也必须拒绝未知的 v2 语义
 
 ## 顶层文档：`EditorDocument`
 
 字段：
 
-- `schemaVersion: 1`
+- `schemaVersion: 2`
 - `canvas: CanvasConfig`
 - `nodes: NodeInstance[]`
 - `runtimeDatasets?: RuntimeHttpDataset[]`
@@ -47,9 +48,21 @@
 - `name`：
   - 文本节点：作为文本内容（可双击编辑）
   - 其它节点：作为实例名（当前主要用于展示/默认值）
+- `ports?: MaterialPortDefinition[]`：从物料创建节点时持久化的稳定端口快照
 - `geometryData?`：
   - 仅当 `type="pipe_path"` 时允许
   - 当 `type="pipe_path"` 时必填（否则导入报错）
+- `connectionData?`：仅 `pipe_path` 可用；存在时该节点是语义管道
+
+### `ports?`（持久化端口）
+
+- `id`：节点内稳定且唯一的端口 ID
+- `direction`：`"input" | "output" | "bidirectional"`
+- `medium`：非空介质标识，例如 `water`
+- `role`：非空业务角色，例如 `chilled-water-supply`
+- `anchor`：归一化 `{ x, y }`，两个分量都必须在 `[0, 1]`
+
+节点持久化端口快照，因此文档导入、拓扑校验和 Agent 规划不依赖当前运行时物料目录。
 
 ### `visual`（几何 + 外观）
 
@@ -83,6 +96,14 @@
   - fixed：表示固定速度
   - value：表示最大速度（max）
 - `flowSpeedBindingKey?: string`：速度控制绑定 key（格式：`deviceId:propertyId`；仅 `flowSpeedMode="value"` 生效）
+
+### `connectionData?`（仅 `pipe_path`）
+
+- `source: { nodeId, portId }`
+- `target: { nodeId, portId }`
+
+存在 `connectionData` 时，source 必须引用 output/bidirectional 端口，target 必须引用
+input/bidirectional 端口，且两端 `medium` 必须一致。端点节点或端口缺失时文档导入失败。
 
 说明：
 
@@ -184,6 +205,17 @@
 
 - 运行态真实值 `bindingValues` 不属于 `EditorDocument`
 - 它由宿主在 `display` 模式通过 `bindingKey = deviceId:propertyId` 注入
+- `status` 为 `"legacy" | "resolved"`；缺失时 canonical normalize 补为 `legacy`
+
+#### `pendingBindings?: PendingDataBindingItem[]`
+
+用于保存无法从安全数据点目录唯一解析的待绑定项，不参与运行态 key 收集或渲染：
+
+- `id`：与同节点 `dataBindings` 共用唯一 ID 命名空间
+- `status`：固定为 `"pending"`
+- `propertyName`：期望绑定的数据点名称
+- `propertyIdHint?`：可选的稳定标识提示
+- `reason`：`"no-match" | "ambiguous-match"`
 
 ## HTTP 数据源：`runtimeDatasets?`
 
@@ -241,6 +273,7 @@ JSONPath filter、通配符或表达式。
 ## 测点：`DataBindingItem`
 
 - `id`：UUID
+- `status`：`"legacy" | "resolved"`；canonical v2 输出总是显式存在
 - `propertyId`：测点标识（可为空字符串）
 - `propertyName`：测点名称
 
@@ -269,6 +302,9 @@ JSONPath filter、通配符或表达式。
   - `canvas.grid.opacity`：`0..1`
   - `canvas.grid.strokeWidth`：`1..8`
   - `binding.format.precision`：`0..6`
+  - `ports[].anchor.x/y`：`0..1`
+  - 端口 ID 唯一、方向合法、介质/角色非空
+  - 语义管道端点存在、方向兼容且介质一致
   - `runtimeDatasets[].request.method`：`GET | POST`
   - `runtimeDatasets[].request.intervalMs/timeoutMs`：正数
   - `runtimeDatasets[].mapping.mode`：`v1 | object | array`
@@ -279,7 +315,7 @@ JSONPath filter、通配符或表达式。
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "canvas": {
     "sizeMode": "fit",
     "fixedSize": { "width": 1920, "height": 1080 },
@@ -297,6 +333,22 @@ JSONPath filter、通配符或表达式。
       "id": "node-uuid-1",
       "type": "cooling_tower",
       "name": "1号冷却塔",
+      "ports": [
+        {
+          "id": "inlet",
+          "direction": "input",
+          "medium": "water",
+          "role": "cooling-water-return",
+          "anchor": { "x": 0, "y": 0.5 }
+        },
+        {
+          "id": "outlet",
+          "direction": "output",
+          "medium": "water",
+          "role": "cooling-water-supply",
+          "anchor": { "x": 1, "y": 0.5 }
+        }
+      ],
       "visual": {
         "x": 500,
         "y": 300,
@@ -341,6 +393,7 @@ JSONPath filter、通配符或表达式。
         "dataBindings": [
           {
             "id": "binding-uuid-1",
+            "status": "resolved",
             "propertyId": "temp_in",
             "propertyName": "进水温度",
             "relativeVisual": {

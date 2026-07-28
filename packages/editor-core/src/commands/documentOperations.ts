@@ -3,7 +3,10 @@ import type {
   CanvasConfig,
   DataBindingItem,
   EditorDocument,
+  MaterialPortDefinition,
   NodeInstance,
+  PendingDataBindingItem,
+  PipeConnectionData,
   RuntimeHttpDataset,
   RuntimeHttpDatasetEntry,
   RuntimeHttpDatasetMapping,
@@ -108,6 +111,7 @@ function cloneDataBindingFormat(
 export function cloneDataBindingItem(binding: DeepReadonly<DataBindingItem>): DataBindingItem {
   return {
     id: binding.id,
+    status: binding.status === "resolved" ? "resolved" : "legacy",
     propertyId: binding.propertyId,
     propertyName: binding.propertyName,
     relativeVisual: {
@@ -121,6 +125,21 @@ export function cloneDataBindingItem(binding: DeepReadonly<DataBindingItem>): Da
     },
     format: cloneDataBindingFormat(binding.format),
   };
+}
+
+export function clonePendingDataBindingItem(
+  binding: DeepReadonly<PendingDataBindingItem>,
+): PendingDataBindingItem {
+  const next: PendingDataBindingItem = {
+    id: binding.id,
+    status: "pending",
+    propertyName: binding.propertyName,
+    reason: binding.reason,
+  };
+  if (typeof binding.propertyIdHint === "string") {
+    next.propertyIdHint = binding.propertyIdHint;
+  }
+  return next;
 }
 
 function cloneDeviceInfo(
@@ -464,7 +483,44 @@ export function cloneCanvasConfig(canvas: DeepReadonly<CanvasConfig>): CanvasCon
   };
 }
 
+export function cloneMaterialPortDefinition(
+  port: DeepReadonly<MaterialPortDefinition>,
+): MaterialPortDefinition {
+  return {
+    id: port.id,
+    direction: port.direction,
+    medium: port.medium,
+    role: port.role,
+    anchor: { x: port.anchor.x, y: port.anchor.y },
+  };
+}
+
+export function cloneMaterialPortDefinitions(
+  ports: readonly DeepReadonly<MaterialPortDefinition>[] | undefined,
+): MaterialPortDefinition[] {
+  return ports?.map((port) => cloneMaterialPortDefinition(port)) ?? [];
+}
+
+export function clonePipeConnectionData(
+  connection: DeepReadonly<PipeConnectionData>,
+): PipeConnectionData {
+  return {
+    source: { nodeId: connection.source.nodeId, portId: connection.source.portId },
+    target: { nodeId: connection.target.nodeId, portId: connection.target.portId },
+  };
+}
+
 export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstance {
+  const businessData: NodeInstance["businessData"] = {
+    deviceInfo: cloneDeviceInfo(node.businessData.deviceInfo),
+    dataBindings: node.businessData.dataBindings.map((binding) => cloneDataBindingItem(binding)),
+  };
+  if (node.businessData.pendingBindings && node.businessData.pendingBindings.length > 0) {
+    businessData.pendingBindings = node.businessData.pendingBindings.map((binding) =>
+      clonePendingDataBindingItem(binding),
+    );
+  }
+
   const next: NodeInstance = {
     id: node.id,
     type: node.type,
@@ -484,14 +540,17 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
       stroke: node.visual.stroke,
       strokeWidth: node.visual.strokeWidth,
     },
-    businessData: {
-      deviceInfo: cloneDeviceInfo(node.businessData.deviceInfo),
-      dataBindings: node.businessData.dataBindings.map((binding) => cloneDataBindingItem(binding)),
-    },
+    businessData,
   };
 
   if (node.geometryData?.kind === "pipe_path") {
     next.geometryData = clonePipeGeometryData(node.geometryData);
+  }
+  if (node.ports && node.ports.length > 0) {
+    next.ports = cloneMaterialPortDefinitions(node.ports);
+  }
+  if (node.connectionData) {
+    next.connectionData = clonePipeConnectionData(node.connectionData);
   }
   if (node.runtimeStyle?.visualRules && node.runtimeStyle.visualRules.length > 0) {
     next.runtimeStyle = {
@@ -592,6 +651,7 @@ export function normalizeDataBindingItem(
 
   return {
     id,
+    status: raw.status === "resolved" ? "resolved" : "legacy",
     propertyId,
     propertyName,
     relativeVisual: {
@@ -607,6 +667,22 @@ export function normalizeDataBindingItem(
   };
 }
 
+export function normalizePendingDataBindingItem(
+  binding: PendingDataBindingItem | null | undefined,
+): PendingDataBindingItem {
+  const raw =
+    binding && typeof binding === "object" ? (binding as Partial<PendingDataBindingItem>) : {};
+  const item: PendingDataBindingItem = {
+    id: typeof raw.id === "string" ? raw.id : "",
+    status: "pending",
+    propertyName: typeof raw.propertyName === "string" ? raw.propertyName.trim() : "",
+    reason: raw.reason === "ambiguous-match" ? "ambiguous-match" : "no-match",
+  };
+  const propertyIdHint = typeof raw.propertyIdHint === "string" ? raw.propertyIdHint.trim() : "";
+  if (propertyIdHint.length > 0) item.propertyIdHint = propertyIdHint;
+  return item;
+}
+
 export function normalizeBusinessData(
   businessData: NodeInstance["businessData"] | null | undefined,
 ): NodeInstance["businessData"] {
@@ -614,7 +690,15 @@ export function normalizeBusinessData(
   const rawBindings = Array.isArray(businessData?.dataBindings) ? businessData.dataBindings : [];
   const dataBindings: DataBindingItem[] = [];
   for (const binding of rawBindings) dataBindings.push(normalizeDataBindingItem(binding));
-  return { deviceInfo, dataBindings };
+  const rawPendingBindings = Array.isArray(businessData?.pendingBindings)
+    ? businessData.pendingBindings
+    : [];
+  const pendingBindings = rawPendingBindings.map((binding) =>
+    normalizePendingDataBindingItem(binding),
+  );
+  const next: NodeInstance["businessData"] = { deviceInfo, dataBindings };
+  if (pendingBindings.length > 0) next.pendingBindings = pendingBindings;
+  return next;
 }
 
 function normalizeRuntimeVisualRule(rule: RuntimeVisualRule): RuntimeVisualRule {

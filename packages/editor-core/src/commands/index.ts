@@ -23,6 +23,11 @@ export type {
   CommandManagerResetOptions,
   CommandManagerSnapshot,
   CommandManagerSnapshotListener,
+  CommandManagerTaskCommitResult,
+  CommandManagerTaskHandle,
+  CommandManagerTaskMetadata,
+  CommandManagerTaskRollbackResult,
+  CommandManagerTaskStartResult,
 } from "./commandManager";
 export { DocumentCommandFailureReason } from "./types";
 export type {
@@ -37,6 +42,8 @@ export type {
   DocumentCommandSelectionHint,
   DocumentLifecycleChangeEvent,
   DocumentLifecycleType,
+  DocumentTaskChangeEvent,
+  DocumentTaskRollbackReason,
   JsonPrimitive,
   JsonValue,
   JsonValueIsolationError,

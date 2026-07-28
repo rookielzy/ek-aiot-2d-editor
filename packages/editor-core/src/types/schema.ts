@@ -268,6 +268,7 @@ export interface MaterialItem {
   name: string;
   category: MaterialCategory;
   thumbnail: string;
+  ports?: readonly MaterialPortDefinition[];
   defaultVisual: {
     width: number;
     height: number;
@@ -276,8 +277,32 @@ export interface MaterialItem {
   };
 }
 
+export type MaterialPortDirection = "input" | "output" | "bidirectional";
+
+export interface MaterialPortDefinition {
+  id: string;
+  direction: MaterialPortDirection;
+  medium: string;
+  role: string;
+  anchor: {
+    x: number;
+    y: number;
+  };
+}
+
+export interface PipeConnectionEndpoint {
+  nodeId: string;
+  portId: string;
+}
+
+export interface PipeConnectionData {
+  source: PipeConnectionEndpoint;
+  target: PipeConnectionEndpoint;
+}
+
 export interface DataBindingItem {
   id: string;
+  status?: DataBindingResolutionStatus;
   propertyId: string;
   propertyName: string;
   relativeVisual: {
@@ -297,10 +322,22 @@ export interface DataBindingItem {
   };
 }
 
+export type DataBindingResolutionStatus = "legacy" | "resolved";
+export type PendingDataBindingReason = "no-match" | "ambiguous-match";
+
+export interface PendingDataBindingItem {
+  id: string;
+  status: "pending";
+  propertyName: string;
+  propertyIdHint?: string;
+  reason: PendingDataBindingReason;
+}
+
 export interface NodeInstance {
   id: string;
   type: string;
   name: string;
+  ports?: MaterialPortDefinition[];
   visual: {
     x: number;
     y: number;
@@ -317,6 +354,7 @@ export interface NodeInstance {
     strokeWidth: number;
   };
   geometryData?: PipeGeometryData;
+  connectionData?: PipeConnectionData;
   runtimeStyle?: NodeRuntimeStyle;
   businessData: {
     deviceInfo: {
@@ -325,10 +363,11 @@ export interface NodeInstance {
       deviceName?: string;
     };
     dataBindings: DataBindingItem[];
+    pendingBindings?: PendingDataBindingItem[];
   };
 }
 
-export const EditorSchemaVersion = 1 as const;
+export const EditorSchemaVersion = 2 as const;
 export type EditorSchemaVersion = typeof EditorSchemaVersion;
 
 export interface EditorDocument {

@@ -39,7 +39,7 @@ function assertManagerTypeContracts(
       void navigation.reason;
       break;
     case "failed":
-      navigation.reason satisfies "reentrant";
+      navigation.reason satisfies "reentrant" | "task-active";
       break;
     default: {
       const exhaustive: never = navigation;

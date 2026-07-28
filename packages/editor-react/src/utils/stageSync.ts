@@ -72,6 +72,9 @@ function detachMaterials(materials: StageProjection["materials"]): MaterialItem[
     name: material.name,
     category: material.category,
     thumbnail: material.thumbnail,
+    ...(material.ports
+      ? { ports: material.ports.map((port) => ({ ...port, anchor: { ...port.anchor } })) }
+      : {}),
     defaultVisual: {
       width: material.defaultVisual.width,
       height: material.defaultVisual.height,

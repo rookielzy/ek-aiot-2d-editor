@@ -27,13 +27,18 @@ export {
   areRuntimeHttpDatasetsEqual,
   cloneCanvasConfig,
   cloneEditorDocument,
+  cloneMaterialPortDefinition,
+  cloneMaterialPortDefinitions,
   cloneNodeInstance,
+  clonePendingDataBindingItem,
+  clonePipeConnectionData,
   cloneRuntimeHttpDataset,
   cloneRuntimeHttpDatasets,
   normalizeBusinessData,
   normalizeDataBindingItem,
   normalizeDeviceInfo,
   normalizeEditorDocument,
+  normalizePendingDataBindingItem,
   normalizeRuntimeHttpDataset,
   normalizeRuntimeHttpDatasets,
   normalizeRuntimeStyle,
@@ -55,7 +60,7 @@ export function createDefaultCanvasConfig(): CanvasConfig {
   };
 }
 
-/** Projects an unknown value onto schema v1 and returns path-aware validation diagnostics. */
+/** Migrates supported inputs onto the canonical schema and returns path-aware diagnostics. */
 export function validateEditorDocument(value: unknown): EditorDocumentValidationResult {
   return decodeEditorDocumentValue(value);
 }

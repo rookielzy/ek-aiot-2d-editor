@@ -20,6 +20,7 @@ function buildMaterial(
     name: params.name,
     category: params.category ?? MaterialCategory.BASIC_SHAPE,
     thumbnail: params.thumbnail ?? "",
+    ...(params.ports ? { ports: params.ports } : {}),
     defaultVisual: {
       width: params.defaultVisual?.width ?? 160,
       height: params.defaultVisual?.height ?? 96,
@@ -49,7 +50,19 @@ function mockRandomUUID(value: string) {
 
 describe("node content commands", () => {
   it("freezes material intent, allocates identity at factory time, and resolves z-index at execute", () => {
-    const material = buildMaterial({ type: "rect", name: "Original material" });
+    const material = buildMaterial({
+      type: "rect",
+      name: "Original material",
+      ports: [
+        {
+          id: "outlet",
+          direction: "output",
+          medium: " water ",
+          role: " supply ",
+          anchor: { x: 1, y: 0.5 },
+        },
+      ],
+    });
     const random = mockRandomUUID("node-created");
     const command = createAddNodeFromMaterialCommand({
       material,
@@ -64,6 +77,8 @@ describe("node content commands", () => {
     material.name = "Mutated material";
     material.defaultVisual.width = 999;
     material.defaultVisual.height = 888;
+    material.ports![0]!.medium = "mutated";
+    material.ports![0]!.anchor.x = 0;
 
     const initialDocument = buildDocument();
     initialDocument.nodes = [buildRectNode("seed-low", 2), buildRectNode("seed-high", 9)];
@@ -97,6 +112,15 @@ describe("node content commands", () => {
         zIndex: 10,
         fill: "#0ea5e9",
       },
+      ports: [
+        {
+          id: "outlet",
+          direction: "output",
+          medium: "water",
+          role: "supply",
+          anchor: { x: 1, y: 0.5 },
+        },
+      ],
     });
     expect(events).toHaveBeenCalledTimes(1);
 
@@ -105,7 +129,10 @@ describe("node content commands", () => {
       false,
     );
     expect(manager.redo()).toEqual({ status: "changed" });
-    expect(manager.getSnapshot().document.nodes.at(-1)?.id).toBe("node-created");
+    expect(manager.getSnapshot().document.nodes.at(-1)).toMatchObject({
+      id: "node-created",
+      ports: [{ id: "outlet", medium: "water", anchor: { x: 1, y: 0.5 } }],
+    });
     expect(random).not.toHaveBeenCalled();
   });
 

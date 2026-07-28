@@ -12,6 +12,11 @@ import {
   type CommandManagerOptions,
   type CommandManagerResetOptions,
   type CommandManagerSnapshot,
+  type CommandManagerTaskCommitResult,
+  type CommandManagerTaskHandle,
+  type CommandManagerTaskMetadata,
+  type CommandManagerTaskRollbackResult,
+  type CommandManagerTaskStartResult,
 } from "../commands/commandManager";
 import { cloneEditorDocument, createDefaultCanvasConfig } from "../commands/documentValue";
 import {
@@ -23,6 +28,7 @@ import type {
   DocumentChangeEvent,
   DocumentCommand,
   DocumentCommandExecutionResult,
+  DocumentTaskRollbackReason,
   JsonValue,
   ReadonlyEditorDocument,
 } from "../commands/types";
@@ -93,9 +99,19 @@ export interface HeadlessEditor {
   exportDocument(): EditorDocument;
   subscribe(listener: HeadlessEditorListener): () => void;
   subscribeDocumentChanges(listener: HeadlessEditorDocumentChangeListener): () => void;
+  beginTask(metadata: CommandManagerTaskMetadata): CommandManagerTaskStartResult;
   execute<TOutput extends JsonValue>(
     command: DocumentCommand<TOutput>,
   ): DocumentCommandExecutionResult<TOutput>;
+  executeInTask<TOutput extends JsonValue>(
+    task: CommandManagerTaskHandle,
+    command: DocumentCommand<TOutput>,
+  ): DocumentCommandExecutionResult<TOutput>;
+  commitTask(task: CommandManagerTaskHandle): CommandManagerTaskCommitResult;
+  rollbackTask(
+    task: CommandManagerTaskHandle,
+    reason: DocumentTaskRollbackReason,
+  ): CommandManagerTaskRollbackResult;
   undo(): CommandManagerNavigationResult;
   redo(): CommandManagerNavigationResult;
   resetDocument(
@@ -183,6 +199,18 @@ function lifecycleReentrantFailure(): CommandManagerLifecycleResult {
     reason: "reentrant",
     message: REENTRANT_MESSAGE,
   });
+}
+
+function taskStartReentrantFailure(): CommandManagerTaskStartResult {
+  return Object.freeze({ status: "failed", reason: "reentrant", message: REENTRANT_MESSAGE });
+}
+
+function taskCommitReentrantFailure(): CommandManagerTaskCommitResult {
+  return Object.freeze({ status: "failed", reason: "reentrant", message: REENTRANT_MESSAGE });
+}
+
+function taskRollbackReentrantFailure(): CommandManagerTaskRollbackResult {
+  return Object.freeze({ status: "failed", reason: "reentrant", message: REENTRANT_MESSAGE });
 }
 
 function pastePreparationFailure(): DocumentCommandExecutionResult<PasteNodesCommandOutput> {
@@ -346,6 +374,58 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
     );
   }
 
+  function beginTask(metadata: CommandManagerTaskMetadata): CommandManagerTaskStartResult {
+    if (phase !== "idle") return taskStartReentrantFailure();
+    return runDocumentMutation(
+      "task-begin",
+      () => manager.beginTask(metadata),
+      () => undefined,
+    );
+  }
+
+  function executeInTask<TOutput extends JsonValue>(
+    task: CommandManagerTaskHandle,
+    command: DocumentCommand<TOutput>,
+  ): DocumentCommandExecutionResult<TOutput> {
+    if (phase !== "idle") return commandReentrantFailure<TOutput>();
+    return runDocumentMutation(
+      "execute",
+      () => manager.executeInTask(task, command),
+      (result, document) => {
+        if (result.status === "changed") {
+          coordinateSelection(document, result.selectionHint);
+        } else if (result.status === "failed") {
+          coordinateSelection(document, undefined);
+        }
+      },
+    );
+  }
+
+  function commitTask(task: CommandManagerTaskHandle): CommandManagerTaskCommitResult {
+    if (phase !== "idle") return taskCommitReentrantFailure();
+    return runDocumentMutation(
+      "task-commit",
+      () => manager.commitTask(task),
+      () => undefined,
+    );
+  }
+
+  function rollbackTask(
+    task: CommandManagerTaskHandle,
+    reason: DocumentTaskRollbackReason,
+  ): CommandManagerTaskRollbackResult {
+    if (phase !== "idle") return taskRollbackReentrantFailure();
+    return runDocumentMutation(
+      "task-rollback",
+      () => manager.rollbackTask(task, reason),
+      (result, document) => {
+        if (result.status === "rolled-back" && result.documentChanged) {
+          coordinateSelection(document, undefined);
+        }
+      },
+    );
+  }
+
   function undo(): CommandManagerNavigationResult {
     if (phase !== "idle") return navigationReentrantFailure();
     return runDocumentMutation(
@@ -486,7 +566,11 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
     exportDocument: () => cloneEditorDocument(manager.getSnapshot().document),
     subscribe,
     subscribeDocumentChanges,
+    beginTask,
     execute,
+    executeInTask,
+    commitTask,
+    rollbackTask,
     undo,
     redo,
     resetDocument,

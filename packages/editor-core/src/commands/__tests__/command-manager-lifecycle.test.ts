@@ -21,7 +21,7 @@ describe("CommandManager lifecycle events and subscriptions", () => {
     manager.subscribeDocumentChanges((event) => {
       events.push(event);
       snapshots.push(manager.getSnapshot());
-      order.push(`document:${event.kind === "command" ? event.operation : event.lifecycleType}`);
+      order.push(`document:${event.kind === "lifecycle" ? event.lifecycleType : event.operation}`);
     });
     manager.subscribe(() => {
       snapshots.push(manager.getSnapshot());

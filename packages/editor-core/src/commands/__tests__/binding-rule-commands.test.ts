@@ -98,6 +98,7 @@ describe("binding and visual-rule commands", () => {
     });
     expect(manager.getSnapshot().document.nodes[0]?.businessData.dataBindings[0]).toEqual({
       id: "binding-new",
+      status: "legacy",
       propertyId: "",
       propertyName: "Temperature",
       relativeVisual: {
@@ -158,6 +159,7 @@ describe("binding and visual-rule commands", () => {
     ).toEqual(["before", "binding-1", "after"]);
     expect(manager.getSnapshot().document.nodes[0]?.businessData.dataBindings[1]).toEqual({
       id: "binding-1",
+      status: "legacy",
       propertyId: "pressure",
       propertyName: "Pressure",
       relativeVisual: {

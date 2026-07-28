@@ -61,6 +61,15 @@ function buildMaterial(name: string): MaterialItem {
     name,
     category: "basic_shape",
     thumbnail: "rect.png",
+    ports: [
+      {
+        id: "outlet",
+        direction: "output",
+        medium: "water",
+        role: "supply",
+        anchor: { x: 1, y: 0.5 },
+      },
+    ],
     defaultVisual: {
       width: 120,
       height: 80,
@@ -128,13 +137,17 @@ describe("headless session state", () => {
 
     source.name = "mutated";
     source.defaultVisual.width = 999;
+    source.ports![0]!.medium = "mutated";
+    source.ports![0]!.anchor.x = 0;
     expect(first.materials[0]).toMatchObject({
       name: "source",
+      ports: [{ medium: "water", anchor: { x: 1, y: 0.5 } }],
       defaultVisual: { width: 120 },
     });
     expect(Object.isFrozen(first)).toBe(true);
     expect(Object.isFrozen(first.materials)).toBe(true);
     expect(Object.isFrozen(first.materials[0]?.defaultVisual)).toBe(true);
+    expect(Object.isFrozen(first.materials[0]?.ports?.[0]?.anchor)).toBe(true);
 
     expect(setMaterials(state, [buildMaterial("source")])).toBe(false);
     expect(setSnappingEnabled(state, false)).toBe(false);

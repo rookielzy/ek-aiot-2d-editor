@@ -495,6 +495,12 @@ function assertEventContracts(event: DocumentChangeEvent): string {
       // @ts-expect-error execute/undo/redo events never carry selection hints
       void event.selectionHint;
       return `${event.operation}:${event.commandType}:${event.revision}`;
+    case "task":
+      // @ts-expect-error task events do not forge a command type
+      void event.commandType;
+      // @ts-expect-error task events do not carry lifecycle metadata
+      void event.lifecycleType;
+      return `${event.operation}:${event.taskId}:${event.reason}:${event.revision}`;
     case "lifecycle":
       // @ts-expect-error lifecycle events do not forge a command type
       void event.commandType;

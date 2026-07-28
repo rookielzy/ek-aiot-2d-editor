@@ -3,7 +3,11 @@ import type {
   CanvasConfig,
   DataBindingItem,
   EditorDocument,
+  MaterialPortDefinition,
+  MaterialPortDirection,
   NodeInstance,
+  PendingDataBindingItem,
+  PipeConnectionData,
   PipeFlowControlValue,
   PipeFlowSpeedMode,
   RuntimeHttpDataset,
@@ -186,6 +190,58 @@ function requirePipeFlowSpeedMode(value: JsonValue, path: string): PipeFlowSpeed
   const raw = requireString(value, path);
   if (raw === "fixed" || raw === "value") return raw;
   invalidValue(path, '"fixed"|"value"');
+}
+
+function requireMaterialPortDirection(value: JsonValue, path: string): MaterialPortDirection {
+  const raw = requireString(value, path);
+  if (raw === "input" || raw === "output" || raw === "bidirectional") return raw;
+  invalidValue(path, '"input"|"output"|"bidirectional"');
+}
+
+function requireNonBlankString(value: JsonValue, path: string): string {
+  const raw = requireString(value, path).trim();
+  if (raw.length === 0) outOfRange(path, "non-empty string");
+  return raw;
+}
+
+function requireNumberInUnitInterval(value: JsonValue, path: string): number {
+  const raw = requireFiniteNumber(value, path);
+  if (raw < 0 || raw > 1) outOfRange(path, "between 0 and 1");
+  return raw;
+}
+
+function parseMaterialPortDefinition(value: JsonValue, path: string): MaterialPortDefinition {
+  const obj = requireObject(value, path);
+  const anchorPath = pathKey(path, "anchor");
+  const anchor = requireObject(requireField(obj, "anchor", path), anchorPath);
+
+  return {
+    id: requireNonBlankString(requireField(obj, "id", path), pathKey(path, "id")),
+    direction: requireMaterialPortDirection(
+      requireField(obj, "direction", path),
+      pathKey(path, "direction"),
+    ),
+    medium: requireNonBlankString(requireField(obj, "medium", path), pathKey(path, "medium")),
+    role: requireNonBlankString(requireField(obj, "role", path), pathKey(path, "role")),
+    anchor: {
+      x: requireNumberInUnitInterval(
+        requireField(anchor, "x", anchorPath),
+        pathKey(anchorPath, "x"),
+      ),
+      y: requireNumberInUnitInterval(
+        requireField(anchor, "y", anchorPath),
+        pathKey(anchorPath, "y"),
+      ),
+    },
+  };
+}
+
+function parsePipeConnectionEndpoint(value: JsonValue, path: string) {
+  const obj = requireObject(value, path);
+  return {
+    nodeId: requireNonBlankId(requireField(obj, "nodeId", path), pathKey(path, "nodeId")),
+    portId: requireNonBlankString(requireField(obj, "portId", path), pathKey(path, "portId")),
+  };
 }
 
 function isHexColor(value: string): boolean {
@@ -669,7 +725,11 @@ function parseCanvas(value: JsonValue, path: string): CanvasConfig {
   };
 }
 
-function parseDataBindingItem(value: JsonValue, path: string): DataBindingItem {
+function parseDataBindingItem(
+  value: JsonValue,
+  path: string,
+  includeV2Fields: boolean,
+): DataBindingItem {
   const obj = requireObject(value, path);
 
   const idPath = pathKey(path, "id");
@@ -677,6 +737,12 @@ function parseDataBindingItem(value: JsonValue, path: string): DataBindingItem {
   const propertyNamePath = pathKey(path, "propertyName");
 
   const id = requireNonBlankId(requireField(obj, "id", path), idPath);
+  const statusValue = includeV2Fields ? getField(obj, "status") : undefined;
+  const statusPath = pathKey(path, "status");
+  const statusRaw = statusValue === undefined ? "legacy" : requireString(statusValue, statusPath);
+  if (statusRaw !== "legacy" && statusRaw !== "resolved") {
+    invalidValue(statusPath, '"legacy"|"resolved"');
+  }
   const propertyId = requireString(requireField(obj, "propertyId", path), propertyIdPath);
   const propertyName = requireString(requireField(obj, "propertyName", path), propertyNamePath);
 
@@ -739,6 +805,7 @@ function parseDataBindingItem(value: JsonValue, path: string): DataBindingItem {
 
   return {
     id,
+    status: statusRaw,
     propertyId,
     propertyName,
     relativeVisual: {
@@ -759,7 +826,37 @@ function parseDataBindingItem(value: JsonValue, path: string): DataBindingItem {
   };
 }
 
-function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
+function parsePendingDataBindingItem(value: JsonValue, path: string): PendingDataBindingItem {
+  const obj = requireObject(value, path);
+  const statusPath = pathKey(path, "status");
+  const status = requireString(requireField(obj, "status", path), statusPath);
+  if (status !== "pending") invalidValue(statusPath, '"pending"');
+
+  const reasonPath = pathKey(path, "reason");
+  const reason = requireString(requireField(obj, "reason", path), reasonPath);
+  if (reason !== "no-match" && reason !== "ambiguous-match") {
+    invalidValue(reasonPath, '"no-match"|"ambiguous-match"');
+  }
+
+  const propertyIdHintValue = getField(obj, "propertyIdHint");
+  const propertyIdHint =
+    propertyIdHintValue === undefined
+      ? undefined
+      : requireNonBlankString(propertyIdHintValue, pathKey(path, "propertyIdHint"));
+  const item: PendingDataBindingItem = {
+    id: requireNonBlankId(requireField(obj, "id", path), pathKey(path, "id")),
+    status: "pending",
+    propertyName: requireNonBlankString(
+      requireField(obj, "propertyName", path),
+      pathKey(path, "propertyName"),
+    ),
+    reason,
+  };
+  if (propertyIdHint !== undefined) item.propertyIdHint = propertyIdHint;
+  return item;
+}
+
+function parseNodeInstance(value: JsonValue, path: string, includeV2Fields: boolean): NodeInstance {
   const obj = requireObject(value, path);
 
   const idPath = pathKey(path, "id");
@@ -769,6 +866,18 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
   const id = requireNonBlankId(requireField(obj, "id", path), idPath);
   const type = requireString(requireField(obj, "type", path), typePath);
   const name = requireString(requireField(obj, "name", path), namePath);
+
+  const portsValue = includeV2Fields ? getField(obj, "ports") : undefined;
+  const portsPath = pathKey(path, "ports");
+  let ports: MaterialPortDefinition[] | undefined;
+  if (portsValue !== undefined) {
+    const portsArray = requireArray(portsValue, portsPath);
+    const parsedPorts = portsArray.map((port, index) =>
+      parseMaterialPortDefinition(port, pathIndex(portsPath, index)),
+    );
+    assertUniqueIds(parsedPorts, portsPath);
+    if (parsedPorts.length > 0) ports = parsedPorts;
+  }
 
   const geometryDataValue = getField(obj, "geometryData");
   const geometryDataPath = pathKey(path, "geometryData");
@@ -887,6 +996,26 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
     missingField(geometryDataPath);
   }
 
+  const connectionDataValue = includeV2Fields ? getField(obj, "connectionData") : undefined;
+  const connectionDataPath = pathKey(path, "connectionData");
+  let connectionData: PipeConnectionData | undefined;
+  if (connectionDataValue !== undefined) {
+    if (type !== "pipe_path") {
+      invalidValue(connectionDataPath, `only allowed for type="pipe_path"`);
+    }
+    const connectionDataObj = requireObject(connectionDataValue, connectionDataPath);
+    connectionData = {
+      source: parsePipeConnectionEndpoint(
+        requireField(connectionDataObj, "source", connectionDataPath),
+        pathKey(connectionDataPath, "source"),
+      ),
+      target: parsePipeConnectionEndpoint(
+        requireField(connectionDataObj, "target", connectionDataPath),
+        pathKey(connectionDataPath, "target"),
+      ),
+    };
+  }
+
   const visualPath = pathKey(path, "visual");
   const visualObj = requireObject(requireField(obj, "visual", path), visualPath);
 
@@ -938,6 +1067,7 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
 
   let deviceInfo: NodeInstance["businessData"]["deviceInfo"] = { isBound: false };
   let dataBindings: DataBindingItem[] = [];
+  let pendingBindings: PendingDataBindingItem[] | undefined;
 
   if (businessDataValue !== undefined) {
     const businessDataObj = requireObject(businessDataValue, businessDataPath);
@@ -970,9 +1100,35 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
     if (dataBindingsValue !== undefined) {
       const bindingsArray = requireArray(dataBindingsValue, dataBindingsPath);
       dataBindings = bindingsArray.map((binding, index) =>
-        parseDataBindingItem(binding, pathIndex(dataBindingsPath, index)),
+        parseDataBindingItem(binding, pathIndex(dataBindingsPath, index), includeV2Fields),
       );
       assertUniqueIds(dataBindings, dataBindingsPath);
+    }
+
+    const pendingBindingsValue = includeV2Fields
+      ? getField(businessDataObj, "pendingBindings")
+      : undefined;
+    const pendingBindingsPath = pathKey(businessDataPath, "pendingBindings");
+    if (pendingBindingsValue !== undefined) {
+      const pendingArray = requireArray(pendingBindingsValue, pendingBindingsPath);
+      const parsedPending = pendingArray.map((binding, index) =>
+        parsePendingDataBindingItem(binding, pathIndex(pendingBindingsPath, index)),
+      );
+      assertUniqueIds(parsedPending, pendingBindingsPath);
+
+      const resolvedBindingPaths = new Map(
+        dataBindings.map((binding, index) => [
+          binding.id,
+          pathKey(pathIndex(dataBindingsPath, index), "id"),
+        ]),
+      );
+      parsedPending.forEach((binding, index) => {
+        const firstPath = resolvedBindingPaths.get(binding.id);
+        if (firstPath !== undefined) {
+          duplicateId(pathKey(pathIndex(pendingBindingsPath, index), "id"), firstPath);
+        }
+      });
+      if (parsedPending.length > 0) pendingBindings = parsedPending;
     }
   }
 
@@ -993,7 +1149,13 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
     }
   }
 
-  return {
+  const businessData: NodeInstance["businessData"] = {
+    deviceInfo,
+    dataBindings,
+  };
+  if (pendingBindings) businessData.pendingBindings = pendingBindings;
+
+  const node: NodeInstance = {
     id,
     type,
     name,
@@ -1014,11 +1176,57 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
     },
     geometryData,
     runtimeStyle,
-    businessData: {
-      deviceInfo,
-      dataBindings,
-    },
+    businessData,
   };
+  if (ports) node.ports = ports;
+  if (connectionData) node.connectionData = connectionData;
+  return node;
+}
+
+function validateSemanticPipeTopology(nodes: readonly NodeInstance[]): void {
+  const nodeById = new Map(nodes.map((node, index) => [node.id, { node, index }] as const));
+
+  const resolveEndpoint = (
+    endpoint: PipeConnectionData["source"],
+    endpointPath: string,
+  ): MaterialPortDefinition => {
+    const target = nodeById.get(endpoint.nodeId);
+    if (!target) invalidValue(pathKey(endpointPath, "nodeId"), "existing node id");
+
+    const port = target.node.ports?.find((candidate) => candidate.id === endpoint.portId);
+    if (!port) invalidValue(pathKey(endpointPath, "portId"), "existing port id on referenced node");
+    return port;
+  };
+
+  nodes.forEach((node, index) => {
+    const connection = node.connectionData;
+    if (!connection) return;
+
+    const connectionPath = pathKey(pathIndex("nodes", index), "connectionData");
+    const sourcePath = pathKey(connectionPath, "source");
+    const targetPath = pathKey(connectionPath, "target");
+    if (
+      connection.source.nodeId === connection.target.nodeId &&
+      connection.source.portId === connection.target.portId
+    ) {
+      invalidValue(pathKey(targetPath, "portId"), "endpoint different from source");
+    }
+    const sourcePort = resolveEndpoint(connection.source, sourcePath);
+    const targetPort = resolveEndpoint(connection.target, targetPath);
+
+    if (sourcePort.direction === "input") {
+      invalidValue(pathKey(sourcePath, "portId"), "output or bidirectional port");
+    }
+    if (targetPort.direction === "output") {
+      invalidValue(pathKey(targetPath, "portId"), "input or bidirectional port");
+    }
+    if (sourcePort.medium !== targetPort.medium) {
+      invalidValue(
+        pathKey(targetPath, "portId"),
+        `port with medium ${JSON.stringify(sourcePort.medium)}`,
+      );
+    }
+  });
 }
 
 export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidationResult {
@@ -1028,17 +1236,19 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
 
     const schemaVersionValue = requireField(root, "schemaVersion", "");
     const schemaVersion = requireFiniteNumber(schemaVersionValue, "schemaVersion");
-    if (schemaVersion !== EditorSchemaVersion) {
+    if (schemaVersion !== 1 && schemaVersion !== EditorSchemaVersion) {
       fail("unsupported-schema", "schemaVersion", `Unsupported schemaVersion: ${schemaVersion}`);
     }
 
     const canvas = parseCanvas(requireField(root, "canvas", ""), "canvas");
+    const includeV2Fields = schemaVersion === EditorSchemaVersion;
     const nodesValue = requireField(root, "nodes", "");
     const nodesArray = requireArray(nodesValue, "nodes");
     const nodes = nodesArray.map((node, index) =>
-      parseNodeInstance(node, pathIndex("nodes", index)),
+      parseNodeInstance(node, pathIndex("nodes", index), includeV2Fields),
     );
     assertUniqueIds(nodes, "nodes");
+    validateSemanticPipeTopology(nodes);
     const runtimeDatasets = parseRuntimeHttpDatasets(getField(root, "runtimeDatasets"));
 
     const document: EditorDocument = {

@@ -87,6 +87,9 @@ function classifyVisualPatches(
 function cloneResolvedMaterial(material: MaterialItem): MaterialItem {
   return {
     ...material,
+    ...(material.ports
+      ? { ports: material.ports.map((port) => ({ ...port, anchor: { ...port.anchor } })) }
+      : {}),
     defaultVisual: { ...material.defaultVisual },
   };
 }

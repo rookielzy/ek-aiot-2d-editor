@@ -1,6 +1,6 @@
 # 物料端点与语义管道拓扑设计
 
-> 状态：讨论结论，拟实施设计，当前尚未实现  
+> 状态：U1 数据模型已实现；世界坐标、路由、Junction 与人工连接交互待 U2+ 实现
 > 面向读者：编辑器内核、Vue/React 适配层、交互和 AI Agent 开发人员  
 > 最后更新：2026-07-16  
 > 关联架构：[`Canvas AI Agent 架构设计`](./canvas-ai-agent-architecture.md)  
@@ -94,7 +94,7 @@ Schema、CommandManager 和兼容策略最终确定。
 MaterialPortDefinition  持久、机器可读、由开发者维护
           |
           v
-NodeInstance + material type  解析出当前实例的端口
+NodeInstance.ports  持久化当前实例的端口快照
           |
           v
 PortHandle  临时交互投影，不进入文档
@@ -143,11 +143,8 @@ Junction 不是普通设备物料，不出现在设备物料面板中；但它�
 
 ```ts
 export type MaterialPortDirection = "input" | "output" | "bidirectional";
-export type MaterialPortExitSide = "top" | "right" | "bottom" | "left";
-
 export interface MaterialPortDefinition {
   id: string;
-  label: string;
   role: string;
   medium: string;
   direction: MaterialPortDirection;
@@ -155,28 +152,25 @@ export interface MaterialPortDefinition {
     x: number;
     y: number;
   };
-  exitSide: MaterialPortExitSide;
 }
 ```
 
 字段含义：
 
-| 字段        | 含义                                   | 示例                  |
-| ----------- | -------------------------------------- | --------------------- |
-| `id`        | 物料内部稳定且不可变的端口标识         | `chilled-water-in`    |
-| `label`     | 面向运营人员的显示名称，可国际化和调整 | 冷冻水入口            |
-| `role`      | 端口在设备上的业务角色                 | `chilled_water_inlet` |
-| `medium`    | 端口可承载的物理介质                   | `water`               |
-| `direction` | 输入、输出或双向                       | `input`               |
-| `anchor`    | 相对物料视觉边界的归一化坐标           | `{ x: 0, y: 0.7 }`    |
-| `exitSide`  | 管道离开设备时的首选方向               | `left`                |
+| 字段        | 含义                           | 示例                   |
+| ----------- | ------------------------------ | ---------------------- |
+| `id`        | 物料内部稳定且不可变的端口标识 | `chilled-water-in`     |
+| `role`      | 端口在设备上的业务角色         | `chilled-water-return` |
+| `medium`    | 端口可承载的物理介质           | `water`                |
+| `direction` | 输入、输出或双向               | `input`                |
+| `anchor`    | 相对物料视觉边界的归一化坐标   | `{ x: 0, y: 0.7 }`     |
 
 ### 6.2 稳定性规则
 
 - 同一物料内 `id` 必须唯一；
 - 物料发布后不能修改已有端口 `id`，否则历史文档引用会失效；
-- `label` 可以调整，不影响拓扑引用；
-- `anchor` 和 `exitSide` 可以随物料视觉修正，但修改后需要触发关联语义管道重路由；
+- `role` 和 `medium` 是业务语义，修改前必须评估既有连接兼容性；
+- `anchor` 可以随物料视觉修正，但修改后需要触发关联语义管道重路由；
 - `anchor.x` 和 `anchor.y` 必须是 `[0, 1]` 内的有限数；
 - `role`、`medium` 和 `direction` 必须参与连接兼容性校验；
 - 物料 clone、merge 和 runtime override 必须深拷贝端口定义。
@@ -210,8 +204,8 @@ localY = anchor.y * visual.height
 - 进水口；
 - 出水口。
 
-不要为了冷冻水回路和冷却水回路复制两套水泵物料。端口只声明物理介质为 `water`，水泵属于
-哪个回路由连接的 `circuit` 决定。
+不要为了冷冻水回路和冷却水回路复制两套水泵物料。端口只声明物理介质为 `water`；具体回路
+由端口 `role`、设备分组和后续 Agent 计划上下文表达，当前 `EditorDocument` 不重复持久化回路字段。
 
 冷却塔建议提供：
 
@@ -223,9 +217,9 @@ localY = anchor.y * visual.height
 由于端口由开发者维护，MVP 不需要面向运营人员的端口编辑器，但应在 playground 提供开发模式
 调试覆盖层，至少能够显示：
 
-- 端口 ID 和显示名称；
+- 端口 ID 和业务角色；
 - 实际锚点位置；
-- `exitSide` 箭头；
+- 根据 anchor 推导的首选引出方向；
 - 端口方向和介质；
 - 当前缩放、旋转后的世界坐标；
 - 图片物料透明边距导致的视觉偏差。
@@ -237,16 +231,14 @@ localY = anchor.y * visual.height
 ### 7.1 推荐字段
 
 ```ts
-export interface NodePortReference {
+export interface PipeConnectionEndpoint {
   nodeId: string;
   portId: string;
 }
 
 export interface PipeConnectionData {
-  source: NodePortReference;
-  target: NodePortReference;
-  medium: string;
-  circuit?: string;
+  source: PipeConnectionEndpoint;
+  target: PipeConnectionEndpoint;
 }
 
 export interface NodeInstance {
@@ -258,14 +250,12 @@ export interface NodeInstance {
 
 自由管道只包含 `geometryData`；语义管道同时包含 `geometryData` 和 `connectionData`。
 
-### 7.2 介质与回路分离
+### 7.2 介质与回路
 
-`medium` 表达实际流动物质，例如 `water`；`circuit` 表达项目内的业务回路，例如：
-
-- `chilled_water`；
-- `cooling_water`。
-
-这种拆分允许同一种通用水泵参与不同回路，同时仍能阻止水管错误连接到其他介质端口。
+介质由 source/target 端口定义派生，`PipeConnectionData` 不重复保存。解码器要求两端 `medium`
+完全一致，从而阻止水管连接到空气端口。冷冻水/冷却水等回路属于更高层规划语义，当前通过
+端口 `role` 和计划上下文表达；需要把回路提升为持久化事实时应单独升级 Schema，不能在多个
+位置复制一份可漂移的值。
 
 ### 7.3 设备端口的连接数量
 
@@ -273,7 +263,7 @@ MVP 中普通设备端口默认只允许一条语义管道直接连接。需要�
 Junction，而不是让多个管道偷偷共享同一个设备端口。
 
 Junction 的中心端口是双向、多连接端口。所有与同一个 Junction 相连的管段必须具有一致的
-`medium` 和 `circuit`。
+端口 `medium`。
 
 ### 7.4 拓扑不变量
 
@@ -374,7 +364,7 @@ Junction 建议使用特殊 `NodeInstance` 表达：
 - 稳定 `id`；
 - 固定类型，例如 `pipe_junction`；
 - 一个双向、多连接的中心端口；
-- 所属 `medium` 和可选 `circuit`；
+- 所属 `medium`；
 - 画布位置和最小视觉尺寸；
 - 不需要设备绑定、数据点绑定和普通物料缩放能力。
 
@@ -428,7 +418,7 @@ flowchart LR
 LLM 和 UI 只提供语义端点或拓扑意图，最终几何由 core 中的确定性路由器产生。路由器至少考虑：
 
 - source/target 的世界坐标；
-- 端口 `exitSide` 对首尾引出方向的约束；
+- 根据端口 anchor 与设备边界推导的首尾引出方向；
 - 设备和必要画布区域的障碍边界；
 - 正交路径、转弯代价和最小间距；
 - 稳定的候选顺序和搜索预算；
@@ -609,10 +599,11 @@ Agent 调用高层拓扑命令，确定性算法负责布置 Junction 和生成�
 
 ## 15. Schema 与兼容策略
 
-端口定义属于 runtime material catalog；语义管道和 Junction 属于 `EditorDocument`。
+端口定义由 runtime material catalog 提供，并在创建节点时持久化到 `NodeInstance.ports`；语义
+管道通过 `NodeInstance.connectionData` 持久化。canonical `EditorDocument` 已升级到 schema v2。
 
-MVP 可以先把新增字段设计为可选，以保证旧文档仍然可读，但需要注意：旧版本编辑器可能在重新保存时
-丢弃它不认识的语义字段。因此发布前必须明确兼容矩阵，并通过 round-trip fixture 验证：
+新编辑器接受 v1/v2 输入并把 v1 确定性迁移为 v2；旧版纯几何管道不猜测端点。旧编辑器必须
+根据未知版本拒绝 v2，避免重新保存时丢弃语义字段。兼容矩阵通过 round-trip fixture 验证：
 
 - 旧文档被新版本读取后语义不变；
 - 新版本导出的自由管道仍能兼容既有流程；
@@ -658,7 +649,7 @@ MVP 可以先把新增字段设计为可选，以保证旧文档仍然可读，�
 - 非法 anchor、方向和介质被拒绝；
 - 设备缩放、旋转和平移后端口世界坐标与 Konva 渲染一致；
 - Vue 与 React 的内置物料端口定义等价；
-- 修改 label 不影响历史连接，修改 anchor 会触发重路由。
+- 修改 anchor 后可触发重路由，修改 role/medium 时会重新校验既有连接。
 
 ### 18.2 自由管道与语义管道
 

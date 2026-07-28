@@ -65,6 +65,7 @@ function buildReplacementDocument(): EditorDocument {
       dataBindings: [
         {
           id: "binding-1",
+          status: "legacy",
           propertyId: "temperature",
           propertyName: "Temperature",
           relativeVisual: {
@@ -253,7 +254,7 @@ describe("document replacement command", () => {
     const before = manager.getSnapshot();
 
     const unsupported = buildReplacementDocument();
-    Reflect.set(unsupported, "schemaVersion", 2);
+    Reflect.set(unsupported, "schemaVersion", 3);
     const blankId = buildReplacementDocument();
     blankId.nodes[0]!.id = "   ";
     const duplicateId = buildReplacementDocument();

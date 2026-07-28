@@ -96,17 +96,28 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
   if (nodes.length === 0) return { nodes: [] };
 
   const unavailableNodeIds = new Set(nodes.map((node) => node.id));
+  const pastedNodeIdBySourceId = new Map<string, string>();
   const clones = nodes.map((sourceNode) => {
     const clone = cloneNodeInstance(sourceNode);
     clone.id = allocateUniqueCommandIdentity("Pasted node ID", unavailableNodeIds);
+    pastedNodeIdBySourceId.set(sourceNode.id, clone.id);
 
     const unavailableBindingIds = new Set(
-      sourceNode.businessData.dataBindings.map((binding) => binding.id),
+      [
+        ...sourceNode.businessData.dataBindings,
+        ...(sourceNode.businessData.pendingBindings ?? []),
+      ].map((binding) => binding.id),
     );
     clone.businessData.dataBindings = clone.businessData.dataBindings.map((binding) => ({
       ...binding,
       id: allocateUniqueCommandIdentity("Pasted binding ID", unavailableBindingIds),
     }));
+    if (clone.businessData.pendingBindings) {
+      clone.businessData.pendingBindings = clone.businessData.pendingBindings.map((binding) => ({
+        ...binding,
+        id: allocateUniqueCommandIdentity("Pasted binding ID", unavailableBindingIds),
+      }));
+    }
 
     if (clone.runtimeStyle?.visualRules) {
       const unavailableRuleIds = new Set(
@@ -128,6 +139,15 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
     return clone;
   });
 
+  clones.forEach((clone) => {
+    if (!clone.connectionData) return;
+    const sourceNodeId = pastedNodeIdBySourceId.get(clone.connectionData.source.nodeId);
+    const targetNodeId = pastedNodeIdBySourceId.get(clone.connectionData.target.nodeId);
+    if (!sourceNodeId || !targetNodeId) return;
+    clone.connectionData.source.nodeId = sourceNodeId;
+    clone.connectionData.target.nodeId = targetNodeId;
+  });
+
   return { nodes: clones };
 }
 
@@ -136,6 +156,7 @@ function hasValidPastePlan(nodes: readonly DeepReadonly<NodeInstance>[]): boolea
   return nodes.every(
     (node) =>
       hasValidIdentityNamespace(node.businessData.dataBindings) &&
+      hasValidIdentityNamespace(node.businessData.pendingBindings ?? []) &&
       hasValidIdentityNamespace(node.runtimeStyle?.visualRules ?? []),
   );
 }
@@ -175,7 +196,15 @@ export function resolveNodesWithDeletedTargets(
 ): NodeInstance[] | undefined {
   if (intent.targetIds.length === 0) return undefined;
   const targetIds = new Set(intent.targetIds);
-  const nextNodes = nodes.filter((node) => !targetIds.has(node.id));
+  const nextNodes = nodes.filter(
+    (node) =>
+      !targetIds.has(node.id) &&
+      !(
+        node.connectionData &&
+        (targetIds.has(node.connectionData.source.nodeId) ||
+          targetIds.has(node.connectionData.target.nodeId))
+      ),
+  );
   return nextNodes.length === nodes.length ? undefined : nextNodes;
 }
 

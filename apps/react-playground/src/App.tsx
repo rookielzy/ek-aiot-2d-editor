@@ -50,7 +50,9 @@ function toDocumentStatus(event: DocumentChangeEvent): DocumentStatus {
     source:
       event.kind === "command"
         ? `${event.operation}:${event.commandType}`
-        : `${event.lifecycleType}:${event.reason}`,
+        : event.kind === "task"
+          ? `${event.operation}:${event.taskId}:${event.reason}`
+          : `${event.lifecycleType}:${event.reason}`,
   };
 }
 

@@ -71,6 +71,9 @@ export const DocumentCommandFailureReason = {
   EXECUTION_ERROR: "execution-error",
   INVALID_DOCUMENT: "invalid-document",
   REENTRANT: "reentrant",
+  TASK_ACTIVE: "task-active",
+  INVALID_TASK: "invalid-task",
+  ROLLBACK_ERROR: "rollback-error",
 } as const;
 
 export type DocumentCommandFailureReason =
@@ -108,6 +111,15 @@ export interface DocumentCommandChangeEvent extends DocumentChangeEventBase {
   readonly commandType: string;
 }
 
+export type DocumentTaskRollbackReason = "cancelled" | "command-failed" | "execution-error";
+
+export interface DocumentTaskChangeEvent extends DocumentChangeEventBase {
+  readonly kind: "task";
+  readonly operation: "rollback";
+  readonly taskId: string;
+  readonly reason: DocumentTaskRollbackReason;
+}
+
 export type DocumentLifecycleType = "replace" | "reset";
 
 export interface DocumentLifecycleChangeEvent extends DocumentChangeEventBase {
@@ -116,4 +128,7 @@ export interface DocumentLifecycleChangeEvent extends DocumentChangeEventBase {
   readonly reason: string;
 }
 
-export type DocumentChangeEvent = DocumentCommandChangeEvent | DocumentLifecycleChangeEvent;
+export type DocumentChangeEvent =
+  | DocumentCommandChangeEvent
+  | DocumentTaskChangeEvent
+  | DocumentLifecycleChangeEvent;

@@ -60,7 +60,7 @@
   - 编辑器组件：`packages/editor/src/app/**`
   - playground 示例：`apps/playground/src/styles/tailwind.css`
 
-## D6：Schema 版本策略：保持 `schemaVersion=1`（v1 扩字段）
+## D6：Schema 版本策略：保持 `schemaVersion=1`（已被 D7 取代）
 
 - 结论：`EditorSchemaVersion` 保持为 `1`；不做 v1→v2 migration
 - 动机：
@@ -70,3 +70,14 @@
   - 外部不能用版本号判断字段集变化；需按字段 presence 适配
 - 未来：
   - 若要升 `schemaVersion=2`，需同步 codec/migration/docs（另起里程碑）
+
+## D7：Schema v2 持久化端口、语义管道和绑定状态
+
+- 结论：`EditorSchemaVersion = 2`；新编辑器确定性迁移 v1，未知的更高版本明确失败
+- 动机：
+  - v1 无法安全表达持久化端口、语义管道端点和 pending binding
+  - 旧编辑器必须通过版本号拒绝未知语义，不能重新保存后静默丢失拓扑
+- 兼容：
+  - v1 纯几何管道保持自由管道，不猜测端点
+  - v1 既有数据绑定迁移为显式 `legacy` 状态
+- ADR：`docs/adr/0004-upgrade-editor-document-to-schema-v2.md`

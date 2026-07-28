@@ -1,5 +1,6 @@
 import type { DeepReadonly } from "../commands/types";
 import type { MaterialItem } from "../types/schema";
+import { cloneMaterialPortDefinitions } from "../commands/documentOperations";
 
 import {
   areHeadlessSessionValuesEqual,
@@ -24,13 +25,16 @@ function cloneMaterialItem(material: DeepReadonly<MaterialItem>): MaterialItem {
     defaultVisual.src = material.defaultVisual.src;
   }
 
-  return {
+  const next: MaterialItem = {
     type: material.type,
     name: material.name,
     category: material.category,
     thumbnail: material.thumbnail,
     defaultVisual,
   };
+  const ports = cloneMaterialPortDefinitions(material.ports);
+  if (ports.length > 0) next.ports = ports;
+  return next;
 }
 
 function createReadonlyMaterials(

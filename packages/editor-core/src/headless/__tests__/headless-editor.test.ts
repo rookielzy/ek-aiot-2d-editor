@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createDeleteNodesCommand } from "../../commands/clipboardCommands";
 import { issueDocumentCommand } from "../../commands/commandIssuer";
 import { createSetGridSizeCommand } from "../../commands/canvasCommands";
-import type { DocumentCommand } from "../../commands/types";
+import type { DocumentChangeEvent, DocumentCommand } from "../../commands/types";
 import { EditorSchemaVersion, type EditorDocument, type NodeInstance } from "../../types/schema";
 import { createHeadlessEditor } from "../editor";
 
@@ -134,6 +134,108 @@ describe("HeadlessEditor document facade", () => {
     });
     expect(eventSnapshots).toEqual([snapshot]);
     expect(order).toEqual(["document:1", "view:1"]);
+  });
+
+  it("exposes task transactions while keeping selection changes available", () => {
+    const editor = createHeadlessEditor({
+      initialDocument: buildDocument([buildNode("node-a"), buildNode("node-b")]),
+      initialSession: { selectedNodeIds: ["node-a"] },
+    });
+    const initialDocument = editor.getSnapshot().document;
+    const started = editor.beginTask({ taskId: "headless-task" });
+    if (started.status !== "started") throw new Error("Expected task to start");
+
+    expect(editor.executeInTask(started.task, issueSelectionCommand(["node-b"]))).toEqual({
+      status: "changed",
+      selectionHint: { kind: "replace", nodeIds: ["node-b"] },
+    });
+    expect(editor.getSnapshot()).toMatchObject({
+      revision: 1,
+      documentRevision: 1,
+      session: { selectedNodeIds: ["node-b"] },
+      capabilities: { canUndo: false, canRedo: false },
+    });
+
+    expect(editor.setSelectedNodeIds(["node-a"])).toBe(true);
+    expect(editor.getSnapshot()).toMatchObject({
+      revision: 2,
+      session: { selectedNodeIds: ["node-a"] },
+    });
+
+    expect(editor.commitTask(started.task)).toEqual({
+      status: "committed",
+      commandCount: 1,
+      documentChanged: true,
+    });
+    expect(editor.getSnapshot()).toMatchObject({
+      revision: 3,
+      documentRevision: 1,
+      capabilities: { canUndo: true, canRedo: false },
+    });
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.getSnapshot().document).toBe(initialDocument);
+  });
+
+  it("publishes a task rollback after reconciling session state", () => {
+    const editor = createHeadlessEditor({
+      initialDocument: buildDocument([buildNode("node-a"), buildNode("node-b")]),
+      initialSession: { selectedNodeIds: ["node-a"] },
+    });
+    const initialDocument = editor.getSnapshot().document;
+    const events: DocumentChangeEvent[] = [];
+    editor.subscribeDocumentChanges((event) => events.push(event));
+    const started = editor.beginTask({ taskId: "headless-rollback" });
+    if (started.status !== "started") throw new Error("Expected task to start");
+
+    expect(
+      editor.executeInTask(started.task, createDeleteNodesCommand({ targetIds: ["node-a"] })),
+    ).toEqual({ status: "changed" });
+    expect(editor.getSnapshot().session.selectedNodeIds).toEqual([]);
+    expect(editor.rollbackTask(started.task, "cancelled")).toMatchObject({
+      status: "rolled-back",
+      documentChanged: true,
+    });
+
+    expect(editor.getSnapshot()).toMatchObject({
+      revision: 2,
+      documentRevision: 0,
+      session: { selectedNodeIds: [] },
+      capabilities: { canUndo: false, canRedo: false },
+    });
+    expect(editor.getSnapshot().document).toBe(initialDocument);
+    expect(events.map((event) => event.kind)).toEqual(["command", "task"]);
+  });
+
+  it("reconciles selection after a failed task command triggers automatic rollback", () => {
+    const editor = createHeadlessEditor({ initialDocument: buildDocument() });
+    const initialDocument = editor.getSnapshot().document;
+    const started = editor.beginTask({ taskId: "headless-auto-rollback" });
+    if (started.status !== "started") throw new Error("Expected task to start");
+    const createTemporaryNode = issueDocumentCommand(
+      { type: "node.create-temporary" },
+      {},
+      (draft) => {
+        draft.nodes.push(buildNode("temporary"));
+        return { selectionHint: { kind: "replace" as const, nodeIds: ["temporary"] } };
+      },
+    );
+
+    expect(editor.executeInTask(started.task, createTemporaryNode)).toMatchObject({
+      status: "changed",
+    });
+    expect(editor.getSnapshot().session.selectedNodeIds).toEqual(["temporary"]);
+    const failed = issueDocumentCommand({ type: "canvas.fail" }, {}, () => {
+      throw new Error("expected failure");
+    });
+    expect(editor.executeInTask(started.task, failed)).toMatchObject({
+      status: "failed",
+      reason: "execution-error",
+    });
+
+    expect(editor.getSnapshot().document).toBe(initialDocument);
+    expect(editor.getSnapshot().documentRevision).toBe(0);
+    expect(editor.getSnapshot().session.selectedNodeIds).toEqual([]);
   });
 
   it("reconciles selection for changed commands without a hint", () => {

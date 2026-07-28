@@ -17,6 +17,7 @@ import type {
   DocumentCommandExecutionResult,
   DocumentCommandFailureReason,
   DocumentCommandSelectionHint,
+  DocumentTaskRollbackReason,
   DocumentLifecycleType,
   JsonValue,
   ReadonlyEditorDocument,
@@ -34,7 +35,7 @@ export type CommandManagerNavigationResult =
   | { readonly status: "no-op" }
   | {
       readonly status: "failed";
-      readonly reason: "reentrant";
+      readonly reason: "reentrant" | "task-active";
       readonly message: string;
     };
 
@@ -42,13 +43,20 @@ export type CommandManagerLifecycleResult =
   | { readonly status: "applied"; readonly documentChanged: boolean }
   | {
       readonly status: "failed";
-      readonly reason: "invalid-document" | "reentrant";
+      readonly reason: "invalid-document" | "reentrant" | "task-active";
       readonly message: string;
     };
 
 export interface CommandManagerListenerError {
   readonly channel: "document-change" | "snapshot-invalidation";
-  readonly operation: "execute" | "undo" | "redo" | "reset";
+  readonly operation:
+    | "execute"
+    | "undo"
+    | "redo"
+    | "reset"
+    | "task-begin"
+    | "task-commit"
+    | "task-rollback";
   readonly message: string;
 }
 
@@ -67,6 +75,49 @@ export interface CommandManagerResetOptions {
   readonly lifecycleType: DocumentLifecycleType;
   readonly reason: string;
 }
+
+declare const commandManagerTaskHandleBrand: unique symbol;
+
+export interface CommandManagerTaskHandle {
+  readonly [commandManagerTaskHandleBrand]: never;
+}
+
+export interface CommandManagerTaskMetadata {
+  readonly taskId: string;
+}
+
+export type CommandManagerTaskStartResult =
+  | { readonly status: "started"; readonly task: CommandManagerTaskHandle }
+  | {
+      readonly status: "failed";
+      readonly reason: "invalid-metadata" | "reentrant" | "task-active";
+      readonly message: string;
+    };
+
+export type CommandManagerTaskCommitResult =
+  | {
+      readonly status: "committed";
+      readonly commandCount: number;
+      readonly documentChanged: boolean;
+    }
+  | {
+      readonly status: "failed";
+      readonly reason: "commit-error" | "invalid-task" | "reentrant";
+      readonly message: string;
+    };
+
+export type CommandManagerTaskRollbackResult =
+  | {
+      readonly status: "rolled-back";
+      readonly commandCount: number;
+      readonly documentChanged: boolean;
+      readonly reason: DocumentTaskRollbackReason;
+    }
+  | {
+      readonly status: "failed";
+      readonly reason: "invalid-reason" | "invalid-task" | "reentrant";
+      readonly message: string;
+    };
 
 const LISTENER_ERROR_FALLBACK_MESSAGE = "Listener threw an unavailable error";
 
@@ -114,6 +165,14 @@ function navigationFailure(message: string): CommandManagerNavigationResult {
   return Object.freeze({ status: "failed" as const, reason: "reentrant" as const, message });
 }
 
+function navigationTaskActiveFailure(): CommandManagerNavigationResult {
+  return Object.freeze({
+    status: "failed" as const,
+    reason: "task-active" as const,
+    message: "A CommandManager task is active",
+  });
+}
+
 function navigationNoOp(): CommandManagerNavigationResult {
   return Object.freeze({ status: "no-op" as const });
 }
@@ -134,8 +193,55 @@ function lifecycleReentrantFailure(): CommandManagerLifecycleResult {
   });
 }
 
+function lifecycleTaskActiveFailure(): CommandManagerLifecycleResult {
+  return Object.freeze({
+    status: "failed" as const,
+    reason: "task-active" as const,
+    message: "A CommandManager task is active",
+  });
+}
+
 function lifecycleApplied(documentChanged: boolean): CommandManagerLifecycleResult {
   return Object.freeze({ status: "applied" as const, documentChanged });
+}
+
+function taskFailure<TReason extends string>(
+  reason: TReason,
+  message: string,
+): Readonly<{ status: "failed"; reason: TReason; message: string }> {
+  return Object.freeze({ status: "failed" as const, reason, message });
+}
+
+type PreparedTaskMetadata =
+  | { readonly ok: true; readonly metadata: CommandManagerTaskMetadata }
+  | { readonly ok: false; readonly message: string };
+
+function prepareTaskMetadata(value: unknown): PreparedTaskMetadata {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return { ok: false, message: "Task metadata must be an object" };
+  }
+  let taskId: unknown;
+  try {
+    taskId = Reflect.get(value, "taskId");
+  } catch {
+    return { ok: false, message: "Could not inspect task metadata" };
+  }
+  if (typeof taskId !== "string" || taskId.trim().length === 0) {
+    return { ok: false, message: "Task ID must be a non-blank string" };
+  }
+  return { ok: true, metadata: Object.freeze({ taskId }) };
+}
+
+function isTaskRollbackReason(value: unknown): value is DocumentTaskRollbackReason {
+  return value === "cancelled" || value === "command-failed" || value === "execution-error";
+}
+
+interface ActiveCommandManagerTask {
+  readonly handle: CommandManagerTaskHandle;
+  readonly metadata: CommandManagerTaskMetadata;
+  readonly beforeDocument: CommittedEditorDocument;
+  readonly beforeRevision: number;
+  commandCount: number;
 }
 
 function createCommandManagerSnapshot(
@@ -214,6 +320,22 @@ function lifecycleChangeEvent(
   return Object.freeze({
     kind: "lifecycle" as const,
     lifecycleType,
+    reason,
+    revision,
+    document,
+  });
+}
+
+function taskRollbackChangeEvent(
+  taskId: string,
+  reason: DocumentTaskRollbackReason,
+  revision: number,
+  document: ReadonlyEditorDocument,
+): DocumentChangeEvent {
+  return Object.freeze({
+    kind: "task" as const,
+    operation: "rollback" as const,
+    taskId,
     reason,
     revision,
     document,
@@ -338,6 +460,7 @@ export class CommandManager {
   #documentRevision = 0;
   #currentDocument: CommittedEditorDocument;
   #snapshotCache: CommandManagerSnapshot;
+  #activeTask: ActiveCommandManagerTask | null = null;
 
   constructor(initialDocument: EditorDocument, options: CommandManagerOptions = {}) {
     this.#now = options.now ?? Date.now;
@@ -375,8 +498,74 @@ export class CommandManager {
     };
   }
 
+  beginTask(metadata: CommandManagerTaskMetadata): CommandManagerTaskStartResult {
+    if (this.#mutationPhase !== "idle") {
+      return taskFailure("reentrant", "CommandManager mutation is already in progress");
+    }
+    if (this.#activeTask) {
+      return taskFailure("task-active", "A CommandManager task is already active");
+    }
+    const preparedMetadata = prepareTaskMetadata(metadata);
+    if (!preparedMetadata.ok) return taskFailure("invalid-metadata", preparedMetadata.message);
+
+    this.#mutationPhase = "preparing";
+    try {
+      const handle = Object.freeze({}) as CommandManagerTaskHandle;
+      this.#activeTask = {
+        handle,
+        metadata: preparedMetadata.metadata,
+        beforeDocument: this.#currentDocument,
+        beforeRevision: this.#documentRevision,
+        commandCount: 0,
+      };
+      this.#snapshotCache = createCommandManagerSnapshot(
+        this.#currentDocument,
+        this.#documentRevision,
+        false,
+        false,
+      );
+      const result = Object.freeze({ status: "started" as const, task: handle });
+      this.#mutationPhase = "dispatching";
+      this.#dispatchListeners("task-begin", null);
+      return result;
+    } finally {
+      this.#mutationPhase = "idle";
+    }
+  }
+
   execute<TOutput extends JsonValue>(
     command: DocumentCommand<TOutput>,
+  ): DocumentCommandExecutionResult<TOutput> {
+    if (this.#activeTask) {
+      return commandFailure("task-active", "A CommandManager task is active");
+    }
+    return this.#executeCommand(command, null);
+  }
+
+  executeInTask<TOutput extends JsonValue>(
+    task: CommandManagerTaskHandle,
+    command: DocumentCommand<TOutput>,
+  ): DocumentCommandExecutionResult<TOutput> {
+    const activeTask = this.#activeTask;
+    if (!activeTask || activeTask.handle !== task) {
+      return commandFailure("invalid-task", "Task handle is not active for this CommandManager");
+    }
+    const result = this.#executeCommand(command, activeTask);
+    if (result.status === "failed" && result.reason !== "reentrant") {
+      const rollback = this.rollbackTask(task, "command-failed");
+      if (rollback.status !== "rolled-back") {
+        return commandFailure(
+          "rollback-error",
+          "Task command failed and rollback could not be confirmed",
+        );
+      }
+    }
+    return result;
+  }
+
+  #executeCommand<TOutput extends JsonValue>(
+    command: DocumentCommand<TOutput>,
+    task: ActiveCommandManagerTask | null,
   ): DocumentCommandExecutionResult<TOutput> {
     if (this.#mutationPhase !== "idle") {
       return commandFailure("reentrant", "CommandManager mutation is already in progress");
@@ -434,16 +623,6 @@ export class CommandManager {
         return commandFailure("execution-error", preparedOutcome.message);
       }
 
-      let committedAt: number;
-      try {
-        committedAt = this.#now();
-      } catch {
-        return commandFailure("execution-error", "Command clock failed");
-      }
-      if (!Number.isFinite(committedAt)) {
-        return commandFailure("execution-error", "Command clock returned a non-finite timestamp");
-      }
-
       const nextRevision = this.#documentRevision + 1;
       let nextDocument: CommittedEditorDocument;
       try {
@@ -451,29 +630,185 @@ export class CommandManager {
       } catch {
         return commandFailure("execution-error", "Could not prepare command snapshot");
       }
-      const nextSnapshot = createCommandManagerSnapshot(nextDocument, nextRevision, true, false);
+      const nextSnapshot = createCommandManagerSnapshot(
+        nextDocument,
+        nextRevision,
+        task === null,
+        false,
+      );
       const result = changedCommandResult<TOutput>(preparedOutcome.value);
       const event = commandChangeEvent("execute", command.type, nextRevision, nextDocument);
 
-      try {
-        this.#history.appendOrMerge({
-          before: this.#currentDocument,
-          after: nextDocument,
-          commandType: command.type,
-          merge: command.merge,
-          committedAt,
-          forceNewChain: this.#pendingMergeBreak,
-        });
-      } catch {
-        return commandFailure("execution-error", "Could not record command history");
+      if (!task) {
+        let committedAt: number;
+        try {
+          committedAt = this.#now();
+        } catch {
+          return commandFailure("execution-error", "Command clock failed");
+        }
+        if (!Number.isFinite(committedAt)) {
+          return commandFailure("execution-error", "Command clock returned a non-finite timestamp");
+        }
+        try {
+          this.#history.appendOrMerge({
+            before: this.#currentDocument,
+            after: nextDocument,
+            commandType: command.type,
+            merge: command.merge,
+            committedAt,
+            forceNewChain: this.#pendingMergeBreak,
+          });
+        } catch {
+          return commandFailure("execution-error", "Could not record command history");
+        }
       }
 
       // All potentially failing preparation is complete before this state replacement.
       this.#currentDocument = nextDocument;
       this.#documentRevision = nextRevision;
       this.#snapshotCache = nextSnapshot;
+      if (task) task.commandCount += 1;
       this.#mutationPhase = "dispatching";
       this.#dispatchListeners("execute", event);
+      return result;
+    } finally {
+      this.#pendingMergeBreak = false;
+      this.#mutationPhase = "idle";
+    }
+  }
+
+  commitTask(task: CommandManagerTaskHandle): CommandManagerTaskCommitResult {
+    if (this.#mutationPhase !== "idle") {
+      return taskFailure("reentrant", "CommandManager mutation is already in progress");
+    }
+    const activeTask = this.#activeTask;
+    if (!activeTask || activeTask.handle !== task) {
+      return taskFailure("invalid-task", "Task handle is not active for this CommandManager");
+    }
+    this.#mutationPhase = "preparing";
+    try {
+      if (activeTask.commandCount === 0) {
+        this.#activeTask = null;
+        this.#snapshotCache = createCommandManagerSnapshot(
+          this.#currentDocument,
+          this.#documentRevision,
+          this.#history.canUndo,
+          this.#history.canRedo,
+        );
+        const result = Object.freeze({
+          status: "committed",
+          commandCount: 0,
+          documentChanged: false,
+        });
+        this.#mutationPhase = "dispatching";
+        this.#dispatchListeners("task-commit", null);
+        return result;
+      }
+
+      let committedAt: number;
+      try {
+        committedAt = this.#now();
+      } catch {
+        return taskFailure("commit-error", "Task commit clock failed");
+      }
+      if (!Number.isFinite(committedAt)) {
+        return taskFailure("commit-error", "Task commit clock returned a non-finite timestamp");
+      }
+
+      try {
+        this.#history.appendOrMerge({
+          before: activeTask.beforeDocument,
+          after: this.#currentDocument,
+          commandType: `task:${activeTask.metadata.taskId}`,
+          committedAt,
+          forceNewChain: true,
+        });
+      } catch {
+        return taskFailure("commit-error", "Could not record task history");
+      }
+
+      this.#activeTask = null;
+      this.#snapshotCache = createCommandManagerSnapshot(
+        this.#currentDocument,
+        this.#documentRevision,
+        this.#history.canUndo,
+        this.#history.canRedo,
+      );
+      const result = Object.freeze({
+        status: "committed" as const,
+        commandCount: activeTask.commandCount,
+        documentChanged: true,
+      });
+      this.#mutationPhase = "dispatching";
+      this.#dispatchListeners("task-commit", null);
+      return result;
+    } finally {
+      this.#pendingMergeBreak = false;
+      this.#mutationPhase = "idle";
+    }
+  }
+
+  rollbackTask(
+    task: CommandManagerTaskHandle,
+    reason: DocumentTaskRollbackReason,
+  ): CommandManagerTaskRollbackResult {
+    if (this.#mutationPhase !== "idle") {
+      return taskFailure("reentrant", "CommandManager mutation is already in progress");
+    }
+    const activeTask = this.#activeTask;
+    if (!activeTask || activeTask.handle !== task) {
+      return taskFailure("invalid-task", "Task handle is not active for this CommandManager");
+    }
+    if (!isTaskRollbackReason(reason)) {
+      return taskFailure("invalid-reason", "Task rollback reason is invalid");
+    }
+
+    this.#mutationPhase = "preparing";
+    try {
+      const documentChanged = activeTask.commandCount > 0;
+      this.#activeTask = null;
+      if (!documentChanged) {
+        this.#snapshotCache = createCommandManagerSnapshot(
+          this.#currentDocument,
+          this.#documentRevision,
+          this.#history.canUndo,
+          this.#history.canRedo,
+        );
+        const result = Object.freeze({
+          status: "rolled-back",
+          commandCount: 0,
+          documentChanged: false,
+          reason,
+        });
+        this.#mutationPhase = "dispatching";
+        this.#dispatchListeners("task-rollback", null);
+        return result;
+      }
+
+      // Restoration only swaps previously committed immutable references; listener errors are
+      // reported separately after the restored snapshot becomes authoritative.
+      this.#currentDocument = activeTask.beforeDocument;
+      this.#documentRevision = activeTask.beforeRevision;
+      this.#snapshotCache = createCommandManagerSnapshot(
+        activeTask.beforeDocument,
+        activeTask.beforeRevision,
+        this.#history.canUndo,
+        this.#history.canRedo,
+      );
+      const event = taskRollbackChangeEvent(
+        activeTask.metadata.taskId,
+        reason,
+        activeTask.beforeRevision,
+        activeTask.beforeDocument,
+      );
+      const result = Object.freeze({
+        status: "rolled-back" as const,
+        commandCount: activeTask.commandCount,
+        documentChanged: true,
+        reason,
+      });
+      this.#mutationPhase = "dispatching";
+      this.#dispatchListeners("task-rollback", event);
       return result;
     } finally {
       this.#pendingMergeBreak = false;
@@ -493,6 +828,7 @@ export class CommandManager {
     if (this.#mutationPhase !== "idle") {
       return navigationFailure("CommandManager mutation is already in progress");
     }
+    if (this.#activeTask) return navigationTaskActiveFailure();
 
     this.#mutationPhase = "preparing";
     try {
@@ -531,6 +867,7 @@ export class CommandManager {
   }
 
   breakMerge(): void {
+    if (this.#activeTask) return;
     if (this.#mutationPhase === "preparing") {
       this.#pendingMergeBreak = true;
       return;
@@ -543,6 +880,7 @@ export class CommandManager {
     options: CommandManagerResetOptions,
   ): CommandManagerLifecycleResult {
     if (this.#mutationPhase !== "idle") return lifecycleReentrantFailure();
+    if (this.#activeTask) return lifecycleTaskActiveFailure();
 
     this.#mutationPhase = "preparing";
     try {

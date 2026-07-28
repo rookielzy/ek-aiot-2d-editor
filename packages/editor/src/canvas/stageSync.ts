@@ -126,6 +126,9 @@ function detachSnapping(snapping: SnappingConfig): SnappingConfig {
 function detachMaterials(materials: readonly MaterialItem[]): MaterialItem[] {
   return materials.map((material) => ({
     ...material,
+    ...(material.ports
+      ? { ports: material.ports.map((port) => ({ ...port, anchor: { ...port.anchor } })) }
+      : {}),
     defaultVisual: { ...material.defaultVisual },
   }));
 }

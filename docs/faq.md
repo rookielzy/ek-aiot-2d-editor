@@ -60,7 +60,7 @@
 排查：
 
 - 看错误信息里的 path（例如 `nodes[3].visual.width`）
-- 确认 `schemaVersion` 与当前实现一致（`EditorSchemaVersion = 1`）
+- 确认 `schemaVersion` 为受支持的 v1 或 v2；导出结果固定为 `EditorSchemaVersion = 2`
 
 代码落点：`packages/editor/src/utils/editorDocumentCodec.ts`
 

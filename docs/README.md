@@ -52,7 +52,7 @@ pnpm typecheck
 - 管道：正交/自由折线绘制、正交拐点编辑与自由折线顶点编辑、样式（颜色/线宽/虚线/圆角/起点箭头/终点箭头）、流向动画（display；方向控制/速度映射）
 - 文本：单行/多行文本节点；双击编辑（overlay textarea）
 - 业务：设备绑定（deviceId/deviceName）、动态测点挂载（相对坐标随动、样式与格式规则）、`display + bindingValues` 运行时值渲染、节点颜色规则（fill/stroke；display）、节点弱化规则（opacity/visible；display）、节点告警闪烁（blink；display）
-- 数据：导入/导出 JSON（`schemaVersion=1` 强校验）、HTTP 数据源配置与测试预览、导出 PNG（倍率 x1/x2/x3）
+- 数据：导入/导出 JSON（v1 自动迁移到 canonical `schemaVersion=2`）、HTTP 数据源配置与测试预览、导出 PNG（倍率 x1/x2/x3）
 - 效率：撤销/重做、复制/粘贴/删除、全局快捷键、方向键微移、视角辅助、拖拽吸附与辅助线
 - 宿主集成（Vue）：`mode="edit|preview|display"`、`layout="full|canvas-only"`、`hotkeys`、`bindingValues`、`runtimeDatasetVariables`、`storeId`、`theme="light|dark|system"`、`locale="zh-CN|en-US"`、`messages`、`materials`、`materialMergeStrategy="append|replace"`
 - 宿主集成（React）：`ReactEditorShell` 支持 `mode`、`layout`、`hotkeys`、`bindingValues`、`materials`、`materialMergeStrategy`、`controller`、`messages`、`uiTheme`、`uiMessages`

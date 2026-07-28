@@ -1,5 +1,8 @@
 import type { MaterialItem } from "../types/schema";
-import { MaterialMergeStrategy, type MaterialMergeStrategy as MaterialMergeStrategyValue } from "../types/ui";
+import {
+  MaterialMergeStrategy,
+  type MaterialMergeStrategy as MaterialMergeStrategyValue,
+} from "../types/ui";
 
 export function cloneMaterialItem(material: MaterialItem): MaterialItem {
   return {
@@ -7,6 +10,9 @@ export function cloneMaterialItem(material: MaterialItem): MaterialItem {
     name: material.name,
     category: material.category,
     thumbnail: material.thumbnail,
+    ...(material.ports
+      ? { ports: material.ports.map((port) => ({ ...port, anchor: { ...port.anchor } })) }
+      : {}),
     defaultVisual: {
       width: material.defaultVisual.width,
       height: material.defaultVisual.height,
