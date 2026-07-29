@@ -67,6 +67,7 @@ export type {
   ValidateCompiledPlanContext,
 } from "./compiler/types";
 export type {
+  AgentAssistantMessageKind,
   AgentServerError,
   AgentServerEvent,
   AgentTurnRequest,
@@ -76,6 +77,7 @@ export type {
 } from "./client/types";
 export type {
   AgentTranscriptItem,
+  AgentTranscriptStatus,
   CanvasAgentApprovalResult,
   CanvasAgentContinuationInput,
   CanvasAgentContinuationReason,

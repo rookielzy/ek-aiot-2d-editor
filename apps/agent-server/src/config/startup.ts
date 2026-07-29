@@ -4,6 +4,7 @@ export type AgentServerConfig = {
   readonly environment: "development" | "production";
   readonly idleTtlMs: number;
   readonly fullTraceEnabled: boolean;
+  readonly diagnosticLogsEnabled: boolean;
 };
 
 type ResolveAgentServerConfigInput = {
@@ -53,5 +54,7 @@ export function resolveAgentServerConfig(input: ResolveAgentServerConfigInput): 
     ),
     fullTraceEnabled:
       environment === "development" && input.env.AGENT_TRACE_FULL_PAYLOADS === "true",
+    diagnosticLogsEnabled:
+      environment === "development" && input.env.AGENT_DIAGNOSTIC_LOGS === "true",
   });
 }

@@ -63,6 +63,22 @@ describe("CanvasChangePlan v1 contract", () => {
     ]);
   });
 
+  it("round-trips a defaulted create placement through the canonical plan", () => {
+    const input = validPlan() as { operations: Array<Record<string, unknown>> };
+    delete input.operations[0]?.placement;
+
+    const first = parseCanvasChangePlan(input);
+
+    expect(first.status).toBe("valid");
+    if (first.status !== "valid") return;
+    expect(first.plan.operations[0]).toMatchObject({
+      kind: "create_devices",
+      placement: null,
+    });
+
+    expect(parseCanvasChangePlan(first.plan)).toEqual(first);
+  });
+
   it("rejects unknown fields, unsupported versions, and name selectors", () => {
     const unknownField = validPlan() as Record<string, unknown>;
     unknownField.risk = "safe";

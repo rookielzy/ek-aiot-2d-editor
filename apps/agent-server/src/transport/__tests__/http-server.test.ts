@@ -96,10 +96,26 @@ describe("agent HTTP server", () => {
 
     expect(events.map((event) => event.stage)).toEqual([
       "analyzing",
+      "assistant_message",
       "planning",
+      "assistant_message",
       "validating",
+      "assistant_message",
       "ready",
     ]);
+    expect(events[1]).toMatchObject({
+      stage: "assistant_message",
+      kind: "analysis_summary",
+      text: "创建设备",
+    });
+    expect(events[3]).toMatchObject({
+      stage: "assistant_message",
+      kind: "plan_candidate",
+    });
+    expect(events[5]).toMatchObject({
+      stage: "assistant_message",
+      kind: "validation_feedback",
+    });
   });
 
   it("rejects unknown request fields before opening an SSE response", async () => {

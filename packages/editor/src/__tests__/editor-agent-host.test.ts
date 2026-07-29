@@ -64,14 +64,15 @@ describe("editor Agent host", () => {
       client: {
         async *streamTurn(request) {
           requests.push(request);
+          const requestNumber = requests.length;
           yield {
             stage: "ready",
-            planningSessionId: "session-host",
+            planningSessionId: `session-host-${requestNumber}`,
             sequence: 1,
             plan: {
               schemaVersion: 1,
-              planId: "plan-host",
-              planningSessionId: "session-host",
+              planId: `plan-host-${requestNumber}`,
+              planningSessionId: `session-host-${requestNumber}`,
               baseDocumentRevision: request.projection.documentRevision,
               baseMaterialCatalogRevision: request.projection.materialCatalogRevision,
               intentSummary: "Create a rectangle",
@@ -118,6 +119,20 @@ describe("editor Agent host", () => {
     expect(await controller.approve()).toEqual({ status: "executed" });
     expect(store.nodes).toHaveLength(1);
     expect(store.canUndo).toBe(true);
+
+    await controller.submit("Create another rectangle");
+    expect(controller.runtime.getSnapshot().transcript.map((item) => item.role)).toEqual([
+      "user",
+      "agent",
+      "system",
+      "user",
+      "agent",
+    ]);
+    const transcript = controller.runtime.getSnapshot().transcript;
+    expect(transcript[transcript.length - 2]).toMatchObject({
+      role: "user",
+      text: "Create another rectangle",
+    });
 
     store.undo();
     expect(store.nodes).toHaveLength(0);

@@ -7,6 +7,7 @@ import { MemorySaver } from "@langchain/langgraph";
 import { describe, expect, it, vi } from "vitest";
 
 import { createPlanningSessionService, PlanningSessionError } from "../planning-session.js";
+import type { PlanningDiagnosticLogger, PlanningTraceSink } from "../../observability/types.js";
 import type { PlanningModelPort } from "../../providers/types.js";
 
 const request: AgentTurnRequest = {
@@ -92,11 +93,19 @@ describe("planning session service", () => {
 
     expect(events.map((event) => event.stage)).toEqual([
       "analyzing",
+      "assistant_message",
       "planning",
+      "assistant_message",
       "validating",
+      "assistant_message",
       "ready",
     ]);
-    expect(events.map((event) => event.sequence)).toEqual([0, 1, 2, 3]);
+    expect(events[1]).toMatchObject({
+      stage: "assistant_message",
+      kind: "analysis_summary",
+      text: "创建一个设备",
+    });
+    expect(events.map((event) => event.sequence)).toEqual([0, 1, 2, 3, 4, 5, 6]);
     expect(events.every((event) => event.planningSessionId === "session-1")).toBe(true);
   });
 
@@ -190,8 +199,11 @@ describe("planning session service", () => {
     expect(first.at(-1)?.stage).toBe("awaiting_clarification");
     expect(resumed.map((event) => event.stage)).toEqual([
       "analyzing",
+      "assistant_message",
       "planning",
+      "assistant_message",
       "validating",
+      "assistant_message",
       "ready",
     ]);
   });
@@ -293,5 +305,82 @@ describe("planning session service", () => {
     const retry = await collect(service.streamTurn({ ...request, planningSessionId: "session-1" }));
     expect(retry.at(-1)?.stage).toBe("ready");
     expect(planningModel.proposePlan).toHaveBeenCalledTimes(2);
+  });
+
+  it("correlates attempt traces, diagnostics, terminal errors, and the turn trace", async () => {
+    const traceRecord = vi.fn<PlanningTraceSink["record"]>(async () => undefined);
+    const diagnosticRecord = vi.fn<PlanningDiagnosticLogger["record"]>();
+    const service = createPlanningSessionService({
+      model: model(async () => ({ invalid: true })),
+      idleTtlMs: 60_000,
+      idFactory: () => "session-1",
+      diagnosticIdFactory: () => "diagnostic-1",
+      traceSink: { includePayloads: false, record: traceRecord },
+      diagnosticLogger: { record: diagnosticRecord },
+    });
+
+    const events = await collect(service.streamTurn(request));
+    await vi.waitFor(() => expect(traceRecord).toHaveBeenCalledTimes(4));
+
+    expect(events.at(-1)).toMatchObject({
+      stage: "failed",
+      error: { diagnosticId: "diagnostic-1" },
+    });
+    expect(traceRecord.mock.calls.map(([record]) => record.name)).toEqual([
+      "planning.attempt",
+      "planning.attempt",
+      "planning.attempt",
+      "planning.turn",
+    ]);
+    expect(traceRecord.mock.calls.every(([record]) => record.diagnosticId === "diagnostic-1")).toBe(
+      true,
+    );
+    expect(diagnosticRecord).toHaveBeenCalledTimes(3);
+    expect(
+      diagnosticRecord.mock.calls.every(([record]) => record.diagnosticId === "diagnostic-1"),
+    ).toBe(true);
+  });
+
+  it("keeps planning ready when attempt trace and diagnostic adapters fail", async () => {
+    const service = createPlanningSessionService({
+      model: model(),
+      idleTtlMs: 60_000,
+      idFactory: () => "session-1",
+      diagnosticIdFactory: () => "diagnostic-1",
+      traceSink: {
+        record: vi.fn(() => {
+          throw new Error("trace unavailable");
+        }),
+      },
+      diagnosticLogger: {
+        record: vi.fn(() => {
+          throw new Error("logger unavailable");
+        }),
+      },
+    });
+
+    const events = await collect(service.streamTurn(request));
+
+    expect(events.at(-1)).toEqual({
+      stage: "ready",
+      planningSessionId: "session-1",
+      sequence: 6,
+      plan: validPlan(),
+    });
+  });
+
+  it("falls back to an internal diagnostic ID when the injected factory fails", async () => {
+    const service = createPlanningSessionService({
+      model: model(),
+      idleTtlMs: 60_000,
+      idFactory: () => "session-1",
+      diagnosticIdFactory: () => {
+        throw new Error("diagnostic ID source unavailable");
+      },
+    });
+
+    const events = await collect(service.streamTurn(request));
+
+    expect(events.at(-1)?.stage).toBe("ready");
   });
 });

@@ -131,7 +131,7 @@ function parseOperation(
       kind,
       devices,
       placement:
-        object.placement === undefined
+        object.placement === undefined || object.placement === null
           ? null
           : parsePlacement(context, object.placement, `${path}.placement`),
     };

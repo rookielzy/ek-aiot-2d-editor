@@ -123,9 +123,30 @@ describe("Canvas Agent runtime", () => {
     const runtime = createCanvasAgentRuntime({
       client: clientFrom([
         { stage: "analyzing", planningSessionId: "session-1", sequence: 1 },
-        { stage: "planning", planningSessionId: "session-1", sequence: 2 },
-        { stage: "validating", planningSessionId: "session-1", sequence: 3 },
-        { stage: "ready", planningSessionId: "session-1", sequence: 4, plan },
+        {
+          stage: "assistant_message",
+          planningSessionId: "session-1",
+          sequence: 2,
+          kind: "analysis_summary",
+          text: "I found the pump material and will create one device.",
+        },
+        { stage: "planning", planningSessionId: "session-1", sequence: 3 },
+        {
+          stage: "assistant_message",
+          planningSessionId: "session-1",
+          sequence: 4,
+          kind: "plan_candidate",
+          text: '{\n  "attempt": 0,\n  "candidate": { "planId": "plan-1" }\n}',
+        },
+        { stage: "validating", planningSessionId: "session-1", sequence: 5 },
+        {
+          stage: "assistant_message",
+          planningSessionId: "session-1",
+          sequence: 6,
+          kind: "validation_feedback",
+          text: '{\n  "attempt": 0,\n  "outcome": "valid",\n  "feedback": null\n}',
+        },
+        { stage: "ready", planningSessionId: "session-1", sequence: 7, plan },
       ]),
       compilePlan: () => Promise.resolve(compiled()),
       executePlan: () => Promise.resolve(executed),
@@ -138,7 +159,10 @@ describe("Canvas Agent runtime", () => {
       "idle",
       "analyzing",
       "analyzing",
+      "analyzing",
       "planning",
+      "planning",
+      "validating",
       "validating",
       "validating",
       "awaiting_approval",
@@ -151,12 +175,75 @@ describe("Canvas Agent runtime", () => {
       impactSummary: compiledPlan.impactSummary,
       editorMutationLocked: false,
     });
+    expect(runtime.getSnapshot().transcript).toEqual([
+      { id: "transcript-1", role: "user", kind: "message", text: "Create a pump" },
+      {
+        id: "transcript-2",
+        role: "agent",
+        kind: "analysis",
+        text: "I found the pump material and will create one device.",
+      },
+      {
+        id: "transcript-3",
+        role: "agent",
+        kind: "plan_candidate",
+        text: '{\n  "attempt": 0,\n  "candidate": { "planId": "plan-1" }\n}',
+      },
+      {
+        id: "transcript-4",
+        role: "agent",
+        kind: "validation_feedback",
+        text: '{\n  "attempt": 0,\n  "outcome": "valid",\n  "feedback": null\n}',
+      },
+      { id: "transcript-5", role: "agent", kind: "plan", text: "Create a pump" },
+    ]);
 
     expect(await runtime.approve()).toEqual({ status: "executed" });
     expect(runtime.getSnapshot()).toMatchObject({
       status: "succeeded",
       editorMutationLocked: false,
     });
+    expect(runtime.getSnapshot().transcript.at(-1)).toEqual({
+      id: "transcript-6",
+      role: "system",
+      kind: "status",
+      status: "execution_succeeded",
+    });
+  });
+
+  it("preserves the complete conversation when beginning another request", async () => {
+    const runtime = createCanvasAgentRuntime({
+      client: clientFrom([{ stage: "ready", planningSessionId: "session-1", sequence: 1, plan }]),
+      compilePlan: () => Promise.resolve(compiled()),
+      executePlan: () => Promise.resolve(executed),
+    });
+
+    await runtime.submit(request);
+    await runtime.approve();
+    runtime.reset({ preserveTranscript: true });
+    await runtime.submit({
+      ...request,
+      turnId: "turn-2",
+      sequence: 2,
+      idempotencyKey: "turn-2-attempt-1",
+      userMessage: "Add a cooling tower",
+    });
+
+    expect(runtime.getSnapshot().transcript).toEqual([
+      { id: "transcript-1", role: "user", kind: "message", text: "Create a pump" },
+      { id: "transcript-2", role: "agent", kind: "plan", text: "Create a pump" },
+      {
+        id: "transcript-3",
+        role: "system",
+        kind: "status",
+        status: "execution_succeeded",
+      },
+      { id: "transcript-4", role: "user", kind: "message", text: "Add a cooling tower" },
+      { id: "transcript-5", role: "agent", kind: "plan", text: "Create a pump" },
+    ]);
+
+    runtime.reset();
+    expect(runtime.getSnapshot().transcript).toEqual([]);
   });
 
   it("surfaces clarification questions without compiling", async () => {
@@ -184,6 +271,41 @@ describe("Canvas Agent runtime", () => {
     expect(runtime.getSnapshot()).toMatchObject({
       status: "awaiting_clarification",
       pendingQuestion: { id: "q-1", prompt: "Which pump should be updated?" },
+    });
+  });
+
+  it("does not revive a plan when cancellation happens during compilation", async () => {
+    let resolveCompilation: ((result: CompileCanvasChangePlanResult) => void) | undefined;
+    let markCompilationStarted: (() => void) | undefined;
+    const compilationStarted = new Promise<void>((resolve) => {
+      markCompilationStarted = resolve;
+    });
+    const runtime = createCanvasAgentRuntime({
+      client: clientFrom([{ stage: "ready", planningSessionId: "session-1", sequence: 1, plan }]),
+      compilePlan: () => {
+        markCompilationStarted?.();
+        return new Promise((resolve) => {
+          resolveCompilation = resolve;
+        });
+      },
+      executePlan: () => Promise.resolve(executed),
+    });
+
+    const submission = runtime.submit(request);
+    await compilationStarted;
+    runtime.cancel();
+    resolveCompilation?.(compiled());
+    await submission;
+
+    expect(runtime.getSnapshot()).toMatchObject({
+      status: "cancelled",
+      compiledPlan: null,
+      editorMutationLocked: false,
+    });
+    expect(runtime.getSnapshot().transcript.at(-1)).toMatchObject({
+      role: "system",
+      kind: "status",
+      status: "operation_cancelled",
     });
   });
 

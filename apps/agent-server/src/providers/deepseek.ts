@@ -14,7 +14,7 @@ import type {
 } from "./types.js";
 
 const intentSchema = z.object({
-  summary: z.string().min(1),
+  summary: z.string().trim().min(1).max(1_000),
   requestedOperations: z.array(z.string().min(1)),
   targetNodeIds: z.array(z.string().min(1)),
 });

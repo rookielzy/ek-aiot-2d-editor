@@ -10,6 +10,7 @@ describe("Agent server startup guard", () => {
       environment: "development",
       idleTtlMs: 30 * 60 * 1000,
       fullTraceEnabled: false,
+      diagnosticLogsEnabled: false,
     });
   });
 
@@ -40,6 +41,7 @@ describe("Agent server startup guard", () => {
       environment: "production",
       idleTtlMs: 60000,
       fullTraceEnabled: false,
+      diagnosticLogsEnabled: false,
     });
     expect(
       resolveAgentServerConfig({
@@ -47,6 +49,18 @@ describe("Agent server startup guard", () => {
         authConfigured: false,
       }).fullTraceEnabled,
     ).toBe(true);
+    expect(
+      resolveAgentServerConfig({
+        env: { AGENT_DIAGNOSTIC_LOGS: "true" },
+        authConfigured: false,
+      }).diagnosticLogsEnabled,
+    ).toBe(true);
+    expect(
+      resolveAgentServerConfig({
+        env: { NODE_ENV: "production", AGENT_DIAGNOSTIC_LOGS: "true" },
+        authConfigured: true,
+      }).diagnosticLogsEnabled,
+    ).toBe(false);
     expect(() =>
       resolveAgentServerConfig({
         env: { AGENT_SERVER_PORT: "0" },

@@ -26,11 +26,32 @@ export type CanvasAgentStatus =
   | "failed"
   | "cancelled";
 
-export type AgentTranscriptItem = {
-  readonly role: "user" | "agent";
-  readonly kind: "message" | "clarification" | "status";
-  readonly text: string;
-};
+export type AgentTranscriptStatus =
+  | "plan_revising"
+  | "execution_succeeded"
+  | "operation_cancelled"
+  | "request_failed";
+
+export type AgentTranscriptItem =
+  | {
+      readonly id: string;
+      readonly role: "user" | "agent";
+      readonly kind:
+        | "message"
+        | "analysis"
+        | "clarification"
+        | "plan"
+        | "plan_candidate"
+        | "validation_feedback";
+      readonly text: string;
+    }
+  | {
+      readonly id: string;
+      readonly role: "system";
+      readonly kind: "status";
+      readonly status: AgentTranscriptStatus;
+      readonly detail?: string;
+    };
 
 export type CanvasAgentError = AgentServerError & {
   readonly source: "transport" | "protocol" | "compiler" | "execution";
@@ -89,5 +110,5 @@ export interface CanvasAgentRuntime {
     readonly enhancedConfirmation?: boolean;
   }): Promise<CanvasAgentApprovalResult>;
   cancel(): void;
-  reset(): void;
+  reset(options?: { readonly preserveTranscript?: boolean }): void;
 }

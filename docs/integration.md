@@ -329,9 +329,31 @@ const agent: EditorAgentConfig = {
 - `safeDataPointCatalog` 只能放允许模型看到和绑定的测点
 - `policy` 决定可用领域操作与数量上限；生产环境应显式收紧默认 policy
 - HTTP 认证通过 `createHttpCanvasAgentClient({ headers })` 注入，不要把模型 provider key 放到浏览器
+- Dock 会按对话顺序记录用户消息、公开分析摘要、澄清问题、计划说明和执行结果
+- 服务端允许公开分析摘要、完整计划候选和验证反馈跨越 SSE 边界；provider 隐藏推理或 chain-of-thought 不会传到浏览器
+- Dock 按顺序保留每次 `plan_candidate` 与 `validation_feedback`，结构化内容默认展开并可手动折叠
 - Dock 展示的影响摘要来自浏览器确定性编译器；模型的 `intentSummary` 仅作辅助说明
 - 删除或级联删除计划必须额外勾选增强确认；执行期间只锁文档写入，选择、pan、zoom 仍可用
 - 编译或执行前校验发现 revision 漂移时，会把结构化反馈回传同一规划 session，生成修订计划后重新确认
+
+#### 规划失败诊断
+
+Agent Server 会在每次候选计划校验后记录一条 `planning.attempt`。首次生成的 `attempt=0`，后续
+两次修复分别为 `attempt=1` 和 `attempt=2`。三次都失败时，Dock 会在错误消息下显示一个不包含
+业务数据的 `diagnosticId`。
+
+排查步骤：
+
+1. 在 LangSmith 项目中按 metadata 的 `diagnosticId` 筛选，查看同一轮的 attempt 与终态
+   `planning.turn`。
+2. 先检查 `outcome`、`issueCodes` 和 `issuePaths`，判断是 schema、revision、能力协商还是操作约束问题。
+3. 本地需要逐条观察时，以 `AGENT_DIAGNOSTIC_LOGS=true` 启动 Agent Server，并按日志前缀
+   `[canvas-agent:attempt]` 或 `diagnosticId` 过滤。
+4. 只有在受控开发环境确实需要检查候选 JSON 和完整 compiler feedback 时，临时设置
+   `AGENT_TRACE_FULL_PAYLOADS=true`；生产环境会强制关闭完整 payload。
+
+默认 LangSmith run 和开发日志都不包含候选计划、反馈消息或模型隐藏推理。详细变量与日志字段见
+`apps/agent-server/README.md`。
 
 ### 4.12 组合使用示例
 

@@ -123,7 +123,7 @@ export function createEditorAgentController(input: {
       const normalizedMessage = message.trim();
       if (!normalizedMessage) return;
       if (["succeeded", "failed", "cancelled"].includes(runtime.getSnapshot().status)) {
-        runtime.reset();
+        runtime.reset({ preserveTranscript: true });
       }
       await runtime.submit(
         buildRequest({ planningSessionId: null, userMessage: normalizedMessage }),

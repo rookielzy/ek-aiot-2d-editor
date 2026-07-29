@@ -19,11 +19,35 @@ function requireString(value: unknown, field: string): string {
   return value;
 }
 
+function requirePublicMessage(value: unknown, field: string): string {
+  const message = requireString(value, field);
+  if (message.trim().length === 0 || message.length > 1_000) {
+    throw new Error(`Invalid SSE event field: ${field}`);
+  }
+  return message;
+}
+
+function requireStructuredAssistantMessage(value: unknown): string {
+  const message = requireString(value, "text");
+  if (message.trim().length === 0 || message.length > 200_000) {
+    throw new Error("Invalid SSE event field: text");
+  }
+  return message;
+}
+
 function requireSequence(value: unknown): number {
   if (!Number.isSafeInteger(value) || Number(value) < 0) {
     throw new Error("Invalid SSE event field: sequence");
   }
   return Number(value);
+}
+
+function requireDiagnosticId(value: unknown): string {
+  const diagnosticId = requireString(value, "error.diagnosticId");
+  if (!/^[A-Za-z0-9._-]{1,128}$/u.test(diagnosticId) || !/[^.]/u.test(diagnosticId)) {
+    throw new Error("Invalid SSE event field: error.diagnosticId");
+  }
+  return diagnosticId;
 }
 
 function assertKnownFields(record: Record<string, unknown>, allowed: readonly string[]): void {
@@ -43,13 +67,16 @@ function parseQuestion(value: unknown): ClarificationQuestion {
 
 function parseError(value: unknown): AgentServerError {
   if (!isRecord(value)) throw new Error("Invalid SSE event field: error");
-  assertKnownFields(value, ["code", "message", "retryable"]);
+  assertKnownFields(value, ["code", "message", "retryable", "diagnosticId"]);
   if (typeof value.retryable !== "boolean")
     throw new Error("Invalid SSE event field: error.retryable");
+  const diagnosticId =
+    value.diagnosticId === undefined ? undefined : requireDiagnosticId(value.diagnosticId);
   return {
     code: requireString(value.code, "error.code"),
     message: requireString(value.message, "error.message"),
     retryable: value.retryable,
+    ...(diagnosticId ? { diagnosticId } : {}),
   };
 }
 
@@ -64,6 +91,17 @@ export function parseAgentServerEvent(value: unknown): AgentServerEvent {
   if (["analyzing", "planning", "validating", "repairing"].includes(stage)) {
     assertKnownFields(value, COMMON_FIELDS);
     return { ...common, stage: stage as "analyzing" | "planning" | "validating" | "repairing" };
+  }
+  if (stage === "assistant_message") {
+    assertKnownFields(value, [...COMMON_FIELDS, "kind", "text"]);
+    const kind = requireString(value.kind, "kind");
+    if (kind === "analysis_summary") {
+      return { ...common, stage, kind, text: requirePublicMessage(value.text, "text") };
+    }
+    if (kind === "plan_candidate" || kind === "validation_feedback") {
+      return { ...common, stage, kind, text: requireStructuredAssistantMessage(value.text) };
+    }
+    throw new Error(`Unknown assistant message kind: ${kind}`);
   }
   if (stage === "awaiting_clarification") {
     assertKnownFields(value, [...COMMON_FIELDS, "question"]);

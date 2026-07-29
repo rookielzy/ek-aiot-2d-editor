@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from "vue";
 
-import type { CanvasAgentSnapshot, CanvasAgentStatus } from "@ek-aiot/2d-editor-agent";
+import type {
+  AgentTranscriptItem,
+  CanvasAgentSnapshot,
+  CanvasAgentStatus,
+} from "@ek-aiot/2d-editor-agent";
 
 import type { EditorMessages } from "../../../types/ui";
 
@@ -22,6 +26,8 @@ const expanded = ref(true);
 const draft = ref("");
 const enhancedConfirmed = ref(false);
 const inputRef = ref<HTMLTextAreaElement | null>(null);
+const conversationRef = ref<HTMLElement | null>(null);
+const followLatestMessage = ref(true);
 const promptId = useId();
 
 const statusText = computed(() => {
@@ -54,6 +60,50 @@ const requiresEnhancedConfirmation = computed(
 const executeDisabled = computed(
   () => requiresEnhancedConfirmation.value && !enhancedConfirmed.value,
 );
+const planningReplyActive = computed(() =>
+  ["analyzing", "planning", "validating"].includes(props.snapshot.status),
+);
+
+function transcriptLabel(item: AgentTranscriptItem): string {
+  if (item.role === "user") return props.messages.userLabel;
+  if (item.role === "agent") return props.messages.agentLabel;
+  return props.messages.systemLabel;
+}
+
+function transcriptText(item: AgentTranscriptItem): string {
+  if (item.kind !== "status") return item.text;
+  const labels = {
+    plan_revising: props.messages.planRevising,
+    execution_succeeded: props.messages.executionSucceeded,
+    operation_cancelled: props.messages.operationCancelled,
+    request_failed: props.messages.requestFailed,
+  };
+  const label = labels[item.status];
+  return item.detail ? `${label}: ${item.detail}` : label;
+}
+
+function structuredTranscriptTitle(item: AgentTranscriptItem): string {
+  if (item.kind === "plan_candidate") return props.messages.planCandidate;
+  return props.messages.validationFeedback;
+}
+
+function isStructuredTranscript(item: AgentTranscriptItem): boolean {
+  return item.kind === "plan_candidate" || item.kind === "validation_feedback";
+}
+
+function onConversationScroll(): void {
+  const conversation = conversationRef.value;
+  if (!conversation) return;
+  followLatestMessage.value =
+    conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight < 32;
+}
+
+async function scrollToLatestMessage(force = false): Promise<void> {
+  await nextTick();
+  const conversation = conversationRef.value;
+  if (!conversation || (!force && !followLatestMessage.value)) return;
+  conversation.scrollTop = conversation.scrollHeight;
+}
 
 function countLabel(count: number, singular: string, plural: string): string {
   const label = count === 1 ? singular : plural;
@@ -66,54 +116,85 @@ const impactEntries = computed(() => {
   if (!impact) return [];
   const removedConnections = new Set([...impact.deletedConnectionIds, ...impact.cascadedPipeIds])
     .size;
-  return [
-    countLabel(
+  const entries: Array<readonly [number, string]> = [
+    [
       impact.createdNodeIds.length,
-      props.messages.createdNode,
-      props.messages.createdNodes,
-    ),
-    countLabel(
+      countLabel(
+        impact.createdNodeIds.length,
+        props.messages.createdNode,
+        props.messages.createdNodes,
+      ),
+    ],
+    [
       impact.modifiedNodeIds.length,
-      props.messages.modifiedNode,
-      props.messages.modifiedNodes,
-    ),
-    countLabel(
+      countLabel(
+        impact.modifiedNodeIds.length,
+        props.messages.modifiedNode,
+        props.messages.modifiedNodes,
+      ),
+    ],
+    [
       impact.deletedNodeIds.length,
-      props.messages.deletedNode,
-      props.messages.deletedNodes,
-    ),
-    countLabel(
+      countLabel(
+        impact.deletedNodeIds.length,
+        props.messages.deletedNode,
+        props.messages.deletedNodes,
+      ),
+    ],
+    [
       impact.createdConnectionIds.length,
-      props.messages.createdConnection,
-      props.messages.createdConnections,
-    ),
-    countLabel(
+      countLabel(
+        impact.createdConnectionIds.length,
+        props.messages.createdConnection,
+        props.messages.createdConnections,
+      ),
+    ],
+    [
       removedConnections,
-      props.messages.removedConnection,
-      props.messages.removedConnections,
-    ),
-    countLabel(
+      countLabel(
+        removedConnections,
+        props.messages.removedConnection,
+        props.messages.removedConnections,
+      ),
+    ],
+    [
       impact.upsertedBindings.length,
-      props.messages.updatedBinding,
-      props.messages.updatedBindings,
-    ),
-    countLabel(
+      countLabel(
+        impact.upsertedBindings.length,
+        props.messages.updatedBinding,
+        props.messages.updatedBindings,
+      ),
+    ],
+    [
       impact.deletedBindings.length,
-      props.messages.removedBinding,
-      props.messages.removedBindings,
-    ),
-    countLabel(
+      countLabel(
+        impact.deletedBindings.length,
+        props.messages.removedBinding,
+        props.messages.removedBindings,
+      ),
+    ],
+    [
       impact.pendingBindingIds.length,
-      props.messages.pendingBinding,
-      props.messages.pendingBindings,
-    ),
-    countLabel(
+      countLabel(
+        impact.pendingBindingIds.length,
+        props.messages.pendingBinding,
+        props.messages.pendingBindings,
+      ),
+    ],
+    [
       impact.defaultsApplied.length,
-      props.messages.defaultApplied,
-      props.messages.defaultsApplied,
-    ),
-    countLabel(impact.warnings.length, props.messages.warning, props.messages.warnings),
-  ].filter((entry) => !entry.startsWith("0 "));
+      countLabel(
+        impact.defaultsApplied.length,
+        props.messages.defaultApplied,
+        props.messages.defaultsApplied,
+      ),
+    ],
+    [
+      impact.warnings.length,
+      countLabel(impact.warnings.length, props.messages.warning, props.messages.warnings),
+    ],
+  ];
+  return entries.filter(([count]) => count > 0).map(([, label]) => label);
 });
 
 function submitDraft(): void {
@@ -150,6 +231,17 @@ watch(
     inputRef.value?.focus();
   },
 );
+
+watch(
+  () => props.snapshot.transcript.length,
+  (length, previousLength) => {
+    if (length > previousLength) void scrollToLatestMessage();
+  },
+);
+
+watch(expanded, (isExpanded) => {
+  if (isExpanded) void scrollToLatestMessage(true);
+});
 </script>
 
 <template>
@@ -178,28 +270,84 @@ watch(
 
     <div
       v-if="expanded"
-      class="grid max-h-[45vh] min-h-44 grid-cols-1 overflow-auto border-t border-[var(--ek-panel-border)] lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)]"
+      class="grid max-h-[45vh] min-h-72 grid-cols-1 overflow-y-auto border-t border-[var(--ek-panel-border)] lg:h-[45vh] lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)] lg:overflow-hidden"
     >
-      <div class="min-w-0 p-3">
+      <div class="flex min-h-0 min-w-0 flex-col p-3">
         <div
-          v-if="snapshot.transcript.length"
-          class="mb-3 max-h-24 space-y-1 overflow-y-auto text-xs"
+          v-if="snapshot.transcript.length || planningReplyActive"
+          ref="conversationRef"
+          class="mb-3 min-h-28 max-h-48 flex-1 space-y-3 overflow-y-auto border-b border-[var(--ek-panel-border)] pb-3 text-xs lg:max-h-none"
+          role="log"
           :aria-label="messages.conversation"
+          aria-live="polite"
+          aria-relevant="additions text"
+          @scroll="onConversationScroll"
         >
-          <p v-for="(item, index) in snapshot.transcript" :key="`${index}-${item.role}`">
-            <span class="font-semibold">
-              {{ item.role === "user" ? messages.userLabel : messages.agentLabel }}:
-            </span>
-            <span class="ml-1 text-[var(--ek-text-muted)]">{{ item.text }}</span>
-          </p>
+          <article
+            v-for="item in snapshot.transcript"
+            :key="item.id"
+            class="flex"
+            :class="item.role === 'user' ? 'justify-end' : 'justify-start'"
+            :data-transcript-id="item.id"
+            :data-role="item.role"
+            :data-kind="item.kind"
+          >
+            <div
+              v-if="item.role !== 'system'"
+              class="max-w-[88%] border px-3 py-2"
+              :class="
+                item.role === 'user'
+                  ? 'rounded-md border-[var(--ek-accent)] bg-[var(--ek-hover-bg)]'
+                  : 'rounded-md border-[var(--ek-panel-border)] bg-[var(--ek-input-bg)]'
+              "
+            >
+              <template v-if="isStructuredTranscript(item)">
+                <details open>
+                  <summary
+                    class="cursor-pointer select-none text-[11px] font-semibold text-[var(--ek-text-primary)]"
+                  >
+                    {{ structuredTranscriptTitle(item) }}
+                  </summary>
+                  <pre
+                    class="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words border-t border-[var(--ek-panel-border)] pt-2 font-mono text-xs leading-5 text-[var(--ek-text-muted)]"
+                    >{{ transcriptText(item) }}</pre
+                  >
+                </details>
+              </template>
+              <template v-else>
+                <div class="mb-1 text-[11px] font-semibold text-[var(--ek-text-primary)]">
+                  {{ transcriptLabel(item) }}
+                </div>
+                <p
+                  class="whitespace-pre-wrap break-words text-sm leading-5 text-[var(--ek-text-muted)]"
+                >
+                  {{ transcriptText(item) }}
+                </p>
+              </template>
+            </div>
+            <div
+              v-else
+              class="w-full border-l-2 border-[var(--ek-panel-border)] px-3 py-1.5 text-[var(--ek-text-muted)]"
+            >
+              <span class="font-semibold text-[var(--ek-text-primary)]">
+                {{ transcriptLabel(item) }}:
+              </span>
+              <span class="ml-1">{{ transcriptText(item) }}</span>
+            </div>
+          </article>
+          <div v-if="planningReplyActive" class="flex justify-start" aria-hidden="true">
+            <div
+              class="max-w-[88%] rounded-md border border-[var(--ek-panel-border)] bg-[var(--ek-input-bg)] px-3 py-2"
+            >
+              <div class="mb-1 text-[11px] font-semibold">{{ messages.agentLabel }}</div>
+              <div class="flex items-center gap-2 text-sm text-[var(--ek-text-muted)]">
+                <span class="inline-block h-3 w-0.5 animate-pulse bg-[var(--ek-accent)]"></span>
+                <span>{{ statusText }}</span>
+              </div>
+            </div>
+          </div>
         </div>
         <label class="sr-only" :for="promptId">{{ messages.promptPlaceholder }}</label>
-        <p
-          v-if="snapshot.pendingQuestion"
-          class="mb-2 text-sm font-medium text-[var(--ek-text-primary)]"
-        >
-          {{ snapshot.pendingQuestion.prompt }}
-        </p>
         <textarea
           :id="promptId"
           ref="inputRef"
@@ -236,9 +384,12 @@ watch(
             {{ messages.reset }}
           </button>
         </div>
-        <p v-if="snapshot.error" class="mt-2 text-xs text-[var(--ek-danger)]" role="alert">
-          {{ snapshot.error.message }}
-        </p>
+        <div v-if="snapshot.error" class="mt-2 text-xs text-[var(--ek-danger)]" role="alert">
+          <p>{{ snapshot.error.message }}</p>
+          <p v-if="snapshot.error.diagnosticId" class="mt-1 font-mono">
+            {{ messages.diagnosticId }}: {{ snapshot.error.diagnosticId }}
+          </p>
+        </div>
         <p
           v-if="snapshot.recoveryStatus === 'unconfirmed'"
           class="mt-2 text-xs font-medium text-[var(--ek-danger)]"
@@ -248,7 +399,9 @@ watch(
         </p>
       </div>
 
-      <div class="min-w-0 border-t border-[var(--ek-panel-border)] p-3 lg:border-l lg:border-t-0">
+      <div
+        class="min-h-0 min-w-0 overflow-y-auto border-t border-[var(--ek-panel-border)] p-3 lg:border-l lg:border-t-0"
+      >
         <template v-if="snapshot.proposedPlan">
           <h3 class="text-xs font-semibold">{{ messages.intentSummary }}</h3>
           <p class="mt-1 text-sm text-[var(--ek-text-muted)]">

@@ -22,7 +22,13 @@ export type AgentServerError = {
   readonly code: string;
   readonly message: string;
   readonly retryable: boolean;
+  readonly diagnosticId?: string;
 };
+
+export type AgentAssistantMessageKind =
+  | "analysis_summary"
+  | "plan_candidate"
+  | "validation_feedback";
 
 type AgentServerEventBase = {
   readonly planningSessionId: string;
@@ -32,6 +38,11 @@ type AgentServerEventBase = {
 export type AgentServerEvent =
   | (AgentServerEventBase & {
       readonly stage: "analyzing" | "planning" | "validating" | "repairing";
+    })
+  | (AgentServerEventBase & {
+      readonly stage: "assistant_message";
+      readonly kind: AgentAssistantMessageKind;
+      readonly text: string;
     })
   | (AgentServerEventBase & {
       readonly stage: "awaiting_clarification";

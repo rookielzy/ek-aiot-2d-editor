@@ -9,6 +9,7 @@ import type {
   CanvasAgentRuntimeOptions,
   CanvasAgentSnapshot,
   CanvasAgentStatus,
+  AgentTranscriptStatus,
 } from "./types";
 
 const INITIAL_SNAPSHOT: CanvasAgentSnapshot = {
@@ -60,6 +61,7 @@ export function createCanvasAgentRuntime(options: CanvasAgentRuntimeOptions): Ca
   let executionController: AbortController | null = null;
   let originalUserMessage = "";
   let automaticRevisionCount = 0;
+  let transcriptSequence = 0;
   const listeners = new Set<(value: CanvasAgentSnapshot) => void>();
 
   const publish = (changes: Partial<CanvasAgentSnapshot>): void => {
@@ -67,26 +69,75 @@ export function createCanvasAgentRuntime(options: CanvasAgentRuntimeOptions): Ca
     for (const listener of listeners) listener(snapshot);
   };
 
-  const appendTranscript = (item: AgentTranscriptItem): readonly AgentTranscriptItem[] => [
+  const nextTranscriptId = (): string => {
+    transcriptSequence += 1;
+    return `transcript-${transcriptSequence}`;
+  };
+
+  const appendMessage = (
+    role: "user" | "agent",
+    kind:
+      | "message"
+      | "analysis"
+      | "clarification"
+      | "plan"
+      | "plan_candidate"
+      | "validation_feedback",
+    text: string,
+  ): readonly AgentTranscriptItem[] => [
     ...snapshot.transcript,
-    item,
+    { id: nextTranscriptId(), role, kind, text },
+  ];
+
+  const appendStatus = (
+    status: AgentTranscriptStatus,
+    detail?: string,
+  ): readonly AgentTranscriptItem[] => [
+    ...snapshot.transcript,
+    {
+      id: nextTranscriptId(),
+      role: "system",
+      kind: "status",
+      status,
+      ...(detail ? { detail } : {}),
+    },
   ];
 
   const fail = (error: CanvasAgentError): void => {
-    publish({ status: "failed", error, editorMutationLocked: false });
+    publish({
+      status: "failed",
+      error,
+      editorMutationLocked: false,
+      transcript: appendStatus("request_failed", error.message),
+    });
   };
 
-  const handleStage = async (event: AgentServerEvent): Promise<StageResolution> => {
+  const finishCancelled = (): void => {
+    publish({
+      status: "cancelled",
+      editorMutationLocked: false,
+      transcript: appendStatus("operation_cancelled"),
+    });
+  };
+
+  const handleStage = async (
+    event: AgentServerEvent,
+    signal: AbortSignal,
+  ): Promise<StageResolution> => {
+    if (event.stage === "assistant_message") {
+      const transcriptKind = event.kind === "analysis_summary" ? "analysis" : event.kind;
+      publish({
+        planningSessionId: event.planningSessionId,
+        transcript: appendMessage("agent", transcriptKind, event.text),
+      });
+      return { kind: "continue" };
+    }
     if (event.stage === "awaiting_clarification") {
       publish({
         planningSessionId: event.planningSessionId,
         status: "awaiting_clarification",
         pendingQuestion: event.question,
-        transcript: appendTranscript({
-          role: "agent",
-          kind: "clarification",
-          text: event.question.prompt,
-        }),
+        transcript: appendMessage("agent", "clarification", event.question.prompt),
       });
       return { kind: "terminal" };
     }
@@ -115,8 +166,10 @@ export function createCanvasAgentRuntime(options: CanvasAgentRuntimeOptions): Ca
       planningSessionId: event.planningSessionId,
       status: "validating",
       proposedPlan: parsed.plan,
+      transcript: appendMessage("agent", "plan", parsed.plan.intentSummary),
     });
     const compilation = await options.compilePlan(parsed.plan);
+    if (signal.aborted || snapshot.status === "cancel_pending") return { kind: "terminal" };
     if (compilation.status === "failed") {
       const compilerError = errorFromCompiler(compilation.feedback);
       if (compilation.feedback.requiresClarification) {
@@ -126,12 +179,16 @@ export function createCanvasAgentRuntime(options: CanvasAgentRuntimeOptions): Ca
           pendingQuestion: { id: "compiler-clarification", prompt },
           compilerFeedback: compilation.feedback,
           error: compilerError,
-          transcript: appendTranscript({ role: "agent", kind: "clarification", text: prompt }),
+          transcript: appendMessage("agent", "clarification", prompt),
         });
         return { kind: "terminal" };
       }
       if (options.createContinuationRequest && automaticRevisionCount < MAX_AUTOMATIC_REVISIONS) {
-        publish({ compilerFeedback: compilation.feedback, error: compilerError });
+        publish({
+          compilerFeedback: compilation.feedback,
+          error: compilerError,
+          transcript: appendStatus("plan_revising", compilerError.message),
+        });
         return { kind: "revision", feedback: compilation.feedback };
       }
       publish({ compilerFeedback: compilation.feedback });
@@ -178,7 +235,7 @@ export function createCanvasAgentRuntime(options: CanvasAgentRuntimeOptions): Ca
         status: "analyzing",
         planningSessionId: request.planningSessionId,
         transcript: shouldAppendUserMessage
-          ? appendTranscript({ role: "user", kind: "message", text: request.userMessage })
+          ? appendMessage("user", "message", request.userMessage)
           : snapshot.transcript,
         pendingQuestion: null,
         proposedPlan: null,
@@ -194,6 +251,7 @@ export function createCanvasAgentRuntime(options: CanvasAgentRuntimeOptions): Ca
       let revisionFeedback: PlanCompilerFeedback | null = null;
 
       for await (const event of options.client.streamTurn(request, controller.signal)) {
+        if (controller.signal.aborted) break;
         if (event.sequence <= lastSequence)
           throw new Error("Agent event sequence must increase strictly");
         if (sessionId !== null && event.planningSessionId !== sessionId) {
@@ -201,13 +259,13 @@ export function createCanvasAgentRuntime(options: CanvasAgentRuntimeOptions): Ca
         }
         lastSequence = event.sequence;
         sessionId = event.planningSessionId;
-        const resolution = await handleStage(event);
+        const resolution = await handleStage(event, controller.signal);
         if (resolution.kind === "revision") revisionFeedback = resolution.feedback;
         if (resolution.kind !== "continue") break;
       }
 
       if (controller.signal.aborted && snapshot.status === "cancel_pending") {
-        publish({ status: "cancelled", editorMutationLocked: false });
+        finishCancelled();
         return;
       }
       if (revisionFeedback) {
@@ -226,7 +284,7 @@ export function createCanvasAgentRuntime(options: CanvasAgentRuntimeOptions): Ca
       return;
     }
     if (controller.signal.aborted) {
-      publish({ status: "cancelled", editorMutationLocked: false });
+      finishCancelled();
     }
   };
 
@@ -248,7 +306,7 @@ export function createCanvasAgentRuntime(options: CanvasAgentRuntimeOptions): Ca
       await runPlanning(request, controller, false);
     } catch (error) {
       if (controller.signal.aborted) {
-        publish({ status: "cancelled", editorMutationLocked: false });
+        finishCancelled();
       } else {
         throw error;
       }
@@ -279,7 +337,7 @@ export function createCanvasAgentRuntime(options: CanvasAgentRuntimeOptions): Ca
         await runPlanning(request, controller, true);
       } catch (error) {
         if (controller.signal.aborted) {
-          publish({ status: "cancelled", editorMutationLocked: false });
+          finishCancelled();
         } else {
           fail(errorFromUnknown(error));
         }
@@ -306,7 +364,7 @@ export function createCanvasAgentRuntime(options: CanvasAgentRuntimeOptions): Ca
         await runPlanning(request, controller, true);
       } catch (error) {
         if (controller.signal.aborted) {
-          publish({ status: "cancelled", editorMutationLocked: false });
+          finishCancelled();
         } else {
           fail(errorFromUnknown(error));
         }
@@ -333,7 +391,7 @@ export function createCanvasAgentRuntime(options: CanvasAgentRuntimeOptions): Ca
         execution = await options.executePlan(approvedPlan, controller.signal);
       } catch (error) {
         if (controller.signal.aborted) {
-          publish({ status: "cancelled", editorMutationLocked: false });
+          finishCancelled();
           return { status: "cancelled" };
         }
         fail({ ...errorFromUnknown(error), source: "execution", retryable: false });
@@ -342,11 +400,15 @@ export function createCanvasAgentRuntime(options: CanvasAgentRuntimeOptions): Ca
         if (executionController === controller) executionController = null;
       }
       if (execution.status === "executed") {
-        publish({ status: "succeeded", editorMutationLocked: false });
+        publish({
+          status: "succeeded",
+          editorMutationLocked: false,
+          transcript: appendStatus("execution_succeeded"),
+        });
         return { status: "executed" };
       }
       if (execution.status === "cancelled") {
-        publish({ status: "cancelled", editorMutationLocked: false });
+        finishCancelled();
         return { status: "cancelled" };
       }
       const executionError: CanvasAgentError = {
@@ -368,6 +430,7 @@ export function createCanvasAgentRuntime(options: CanvasAgentRuntimeOptions): Ca
         compilerFeedback: execution.feedback,
         error: executionError,
         editorMutationLocked: false,
+        transcript: appendStatus("plan_revising", executionError.message),
       });
       try {
         if (await continueAfterExecutionFeedback(execution.feedback)) {
@@ -392,12 +455,14 @@ export function createCanvasAgentRuntime(options: CanvasAgentRuntimeOptions): Ca
         executionController.abort();
       }
     },
-    reset() {
+    reset(resetOptions = {}) {
       if (planningController || executionController)
         throw new Error("Cannot reset an active Canvas Agent runtime");
-      snapshot = frozenSnapshot(INITIAL_SNAPSHOT);
+      const transcript = resetOptions.preserveTranscript ? snapshot.transcript : [];
+      snapshot = frozenSnapshot({ ...INITIAL_SNAPSHOT, transcript });
       originalUserMessage = "";
       automaticRevisionCount = 0;
+      if (!resetOptions.preserveTranscript) transcriptSequence = 0;
       for (const listener of listeners) listener(snapshot);
     },
   };

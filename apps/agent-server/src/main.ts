@@ -1,5 +1,6 @@
 import { createBearerTokenAuthAdapter } from "./auth/bearer.js";
 import { resolveAgentServerConfig } from "./config/startup.js";
+import { createPlanningDiagnosticLogger } from "./observability/diagnostic-logger.js";
 import { createLangSmithTraceSink } from "./observability/langsmith.js";
 import { createDeepSeekPlanningModel } from "./providers/deepseek.js";
 import { createLangChainDeepSeekTransport } from "./providers/langchain-deepseek.js";
@@ -41,6 +42,9 @@ async function main(): Promise<void> {
     model,
     idleTtlMs: config.idleTtlMs,
     traceSink,
+    diagnosticLogger: config.diagnosticLogsEnabled
+      ? createPlanningDiagnosticLogger({ includePayloads: config.fullTraceEnabled })
+      : undefined,
   });
   const server = createAgentHttpServer({ sessions, auth });
   const cleanup = setInterval(

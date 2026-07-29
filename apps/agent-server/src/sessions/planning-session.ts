@@ -9,7 +9,13 @@ import { randomUUID } from "node:crypto";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 
 import { createPlanningGraph } from "../graph/planning-graph.js";
-import type { PlanningTraceSink } from "../observability/types.js";
+import type {
+  PlanningAttemptObservation,
+  PlanningAttemptTracePayload,
+  PlanningAttemptTraceRecord,
+  PlanningDiagnosticLogger,
+  PlanningTraceSink,
+} from "../observability/types.js";
 import type { PlanningModelPort } from "../providers/types.js";
 
 type SessionStatus = "idle" | "running" | "awaiting_clarification" | "ready" | "failed";
@@ -80,22 +86,39 @@ function terminalStatus(event: AgentServerEvent): SessionStatus | null {
   return null;
 }
 
+function diagnosticIdFrom(factory: () => string): string {
+  try {
+    const value = factory();
+    if (/^[A-Za-z0-9._-]{1,128}$/u.test(value) && /[^.]/u.test(value)) return value;
+  } catch {
+    // Fall through to the server-owned source.
+  }
+  return randomUUID();
+}
+
 export function createPlanningSessionService(options: {
   readonly model: PlanningModelPort;
   readonly checkpointer?: BaseCheckpointSaver;
   readonly idleTtlMs: number;
   readonly idFactory?: () => string;
+  readonly diagnosticIdFactory?: () => string;
   readonly now?: () => number;
   readonly traceSink?: PlanningTraceSink;
+  readonly diagnosticLogger?: PlanningDiagnosticLogger;
 }) {
   const sessions = new Map<string, PlanningSession>();
   const idempotencyIndex = new Map<
     string,
     { readonly sessionId: string; readonly record: IdempotencyRecord }
   >();
-  const graph = createPlanningGraph({ model: options.model, checkpointer: options.checkpointer });
   const now = options.now ?? Date.now;
+  const graph = createPlanningGraph({
+    model: options.model,
+    checkpointer: options.checkpointer,
+    now,
+  });
   const idFactory = options.idFactory ?? randomUUID;
+  const diagnosticIdFactory = options.diagnosticIdFactory ?? randomUUID;
 
   const traceFailOpen = (record: Parameters<PlanningTraceSink["record"]>[0], payload: unknown) => {
     if (!options.traceSink) return;
@@ -190,6 +213,7 @@ export function createPlanningSessionService(options: {
 
       const capabilities = narrowedCapabilities(request.capabilities);
       const startedAt = now();
+      const diagnosticId = diagnosticIdFrom(diagnosticIdFactory);
       const previousRequestSequence = session.lastRequestSequence;
       const previousSessionStatus = session.status;
       const resumeClarification = session.status === "awaiting_clarification";
@@ -211,6 +235,42 @@ export function createPlanningSessionService(options: {
           planningSessionId: session.id,
           sequence: eventSequence++,
         }) as AgentServerEvent;
+      const observeAttempt = (observation: PlanningAttemptObservation): void => {
+        const issues = (observation.validationFeedback?.issues ?? []) as readonly {
+          readonly code: string;
+          readonly path: string;
+        }[];
+        const record: PlanningAttemptTraceRecord = {
+          name: "planning.attempt",
+          diagnosticId,
+          planningSessionId: session.id,
+          turnId: request.turnId,
+          providerId: session.providerId,
+          modelId: session.modelId,
+          attempt: observation.attempt,
+          purpose: observation.purpose,
+          outcome: observation.outcome,
+          issueCount: issues.length,
+          issueCodes: issues.map((issue) => issue.code),
+          issuePaths: issues.map((issue) => issue.path),
+          durationMs: observation.durationMs,
+        };
+        const payload: PlanningAttemptTracePayload = {
+          candidatePlan: observation.candidatePlan,
+          previousPlan: observation.previousPlan,
+          inputFeedback: observation.inputFeedback,
+          validationFeedback: observation.validationFeedback,
+        };
+        traceFailOpen(record, options.traceSink?.includePayloads ? payload : undefined);
+        try {
+          options.diagnosticLogger?.record(
+            record,
+            options.diagnosticLogger.includePayloads ? payload : undefined,
+          );
+        } catch {
+          // Diagnostics are fail-open just like tracing.
+        }
+      };
 
       try {
         if (!capabilities) {
@@ -220,6 +280,7 @@ export function createPlanningSessionService(options: {
               code: "PLAN_SCHEMA_INCOMPATIBLE",
               message: "Browser and server planning capabilities are incompatible",
               retryable: false,
+              diagnosticId,
             },
           });
           events.push(failed);
@@ -230,6 +291,8 @@ export function createPlanningSessionService(options: {
             userMessage: request.userMessage,
             projection: request.projection,
             capabilities,
+            diagnosticId,
+            onAttempt: observeAttempt,
             compilerFeedback: request.compilerFeedback,
             resumeClarification,
             signal: combinedSignal,
@@ -248,6 +311,7 @@ export function createPlanningSessionService(options: {
                 code: "PLANNING_FAILED",
                 message: error instanceof Error ? error.message : "Planning failed",
                 retryable: true,
+                diagnosticId,
               },
         });
         events.push(failed);
@@ -274,6 +338,7 @@ export function createPlanningSessionService(options: {
           traceFailOpen(
             {
               name: "planning.turn",
+              diagnosticId,
               planningSessionId: session.id,
               turnId: request.turnId,
               providerId: session.providerId,

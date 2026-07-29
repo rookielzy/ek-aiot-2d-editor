@@ -339,6 +339,14 @@ export interface EditorMessages {
     conversation: string;
     userLabel: string;
     agentLabel: string;
+    systemLabel: string;
+    planRevising: string;
+    executionSucceeded: string;
+    operationCancelled: string;
+    requestFailed: string;
+    diagnosticId: string;
+    planCandidate: string;
+    validationFeedback: string;
     intentSummary: string;
     impactSummary: string;
     enhancedConfirmation: string;

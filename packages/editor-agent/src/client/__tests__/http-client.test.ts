@@ -57,8 +57,11 @@ describe("HTTP Canvas Agent client", () => {
           sseResponse([
             'event: analyzing\ndata: {"stage":"analy',
             'zing","planningSessionId":"session-1","sequence":1}\n\n',
+            'event: assistant_message\ndata: {"stage":"assistant_message",',
+            '"planningSessionId":"session-1","sequence":2,"kind":"analysis_summary",',
+            '"text":"I will create two pumps using the available material."}\n\n',
             "event: ready\r",
-            '\ndata: {"stage":"ready","planningSessionId":"session-1","sequence":2,',
+            '\ndata: {"stage":"ready","planningSessionId":"session-1","sequence":3,',
             '"plan":{"schemaVersion":1}}\r\n\r\n',
           ]),
         );
@@ -73,9 +76,16 @@ describe("HTTP Canvas Agent client", () => {
     expect(events).toEqual([
       { stage: "analyzing", planningSessionId: "session-1", sequence: 1 },
       {
-        stage: "ready",
+        stage: "assistant_message",
         planningSessionId: "session-1",
         sequence: 2,
+        kind: "analysis_summary",
+        text: "I will create two pumps using the available material.",
+      },
+      {
+        stage: "ready",
+        planningSessionId: "session-1",
+        sequence: 3,
         plan: { schemaVersion: 1 },
       },
     ]);
@@ -101,4 +111,134 @@ describe("HTTP Canvas Agent client", () => {
       }
     }).rejects.toThrow("Unknown SSE event field");
   });
+
+  it("preserves a valid diagnostic ID on failed events", async () => {
+    const client = createHttpCanvasAgentClient({
+      endpoint: "/agent/turns",
+      fetch: () =>
+        Promise.resolve(
+          sseResponse([
+            'data: {"stage":"failed","planningSessionId":"session-1","sequence":4,',
+            '"error":{"code":"PLAN_VALIDATION_FAILED","message":"Invalid plan",',
+            '"retryable":false,"diagnosticId":"diagnostic-1"}}\n\n',
+          ]),
+        ),
+    });
+
+    const events = [];
+    for await (const event of client.streamTurn(request, new AbortController().signal)) {
+      events.push(event);
+    }
+
+    expect(events).toEqual([
+      {
+        stage: "failed",
+        planningSessionId: "session-1",
+        sequence: 4,
+        error: {
+          code: "PLAN_VALIDATION_FAILED",
+          message: "Invalid plan",
+          retryable: false,
+          diagnosticId: "diagnostic-1",
+        },
+      },
+    ]);
+  });
+
+  it.each(["plan_candidate", "validation_feedback"] as const)(
+    "preserves complete %s assistant content",
+    async (kind) => {
+      const text = JSON.stringify(
+        kind === "plan_candidate"
+          ? { attempt: 0, purpose: "plan", candidate: { operations: [{ kind: "create_devices" }] } }
+          : {
+              attempt: 0,
+              outcome: "invalid",
+              feedback: { issues: [{ path: "$.operations", message: "Missing field" }] },
+            },
+        null,
+        2,
+      );
+      const client = createHttpCanvasAgentClient({
+        endpoint: "/agent/turns",
+        fetch: () =>
+          Promise.resolve(
+            sseResponse([
+              `data: ${JSON.stringify({
+                stage: "assistant_message",
+                planningSessionId: "session-1",
+                sequence: 2,
+                kind,
+                text,
+              })}\n\n`,
+            ]),
+          ),
+      });
+
+      const events = [];
+      for await (const event of client.streamTurn(request, new AbortController().signal)) {
+        events.push(event);
+      }
+
+      expect(events[0]).toMatchObject({ stage: "assistant_message", kind, text });
+    },
+  );
+
+  it.each(["", "contains spaces", "contains/slash", "x".repeat(129)])(
+    "rejects an invalid diagnostic ID",
+    async (diagnosticId) => {
+      const client = createHttpCanvasAgentClient({
+        endpoint: "/agent/turns",
+        fetch: () =>
+          Promise.resolve(
+            sseResponse([
+              `data: ${JSON.stringify({
+                stage: "failed",
+                planningSessionId: "session-1",
+                sequence: 4,
+                error: {
+                  code: "PLANNING_FAILED",
+                  message: "Failed",
+                  retryable: true,
+                  diagnosticId,
+                },
+              })}\n\n`,
+            ]),
+          ),
+      });
+
+      await expect(async () => {
+        for await (const event of client.streamTurn(request, new AbortController().signal)) {
+          void event;
+        }
+      }).rejects.toThrow("Invalid SSE event field: error.diagnosticId");
+    },
+  );
+
+  it.each(["   ", "x".repeat(1_001)])(
+    "rejects an invalid public analysis summary",
+    async (text) => {
+      const client = createHttpCanvasAgentClient({
+        endpoint: "/agent/turns",
+        fetch: () =>
+          Promise.resolve(
+            sseResponse([
+              `data: ${JSON.stringify({
+                stage: "assistant_message",
+                planningSessionId: "session-1",
+                sequence: 1,
+                kind: "analysis_summary",
+                text,
+              })}\n\n`,
+            ]),
+          ),
+      });
+
+      await expect(async () => {
+        for await (const event of client.streamTurn(request, new AbortController().signal)) {
+          void event;
+        }
+      }).rejects.toThrow("Invalid SSE event field: text");
+    },
+  );
 });
