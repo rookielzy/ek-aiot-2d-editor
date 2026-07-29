@@ -98,7 +98,7 @@ async function* decodeSse(response: Response): AsyncIterable<AgentServerEvent> {
     while (true) {
       const { done, value } = await reader.read();
       buffer += decoder.decode(value, { stream: !done });
-      buffer = buffer.replaceAll("\r\n", "\n");
+      buffer = buffer.split("\r\n").join("\n");
       let boundary = buffer.indexOf("\n\n");
       while (boundary >= 0) {
         const record = buffer.slice(0, boundary);

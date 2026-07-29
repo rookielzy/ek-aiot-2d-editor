@@ -6,7 +6,7 @@ import { useEditorUiRuntime } from "../app/editorUiRuntimeContext";
 import { getMaterialDragPayload } from "../materials/dnd";
 import { useEditorScopedOwner, useEditorScopedStore } from "../stores/editorStoreContext";
 import { getEditorStoreRuntime } from "../stores/editorStoreRuntime";
-import { EditorMode, type EditorMode as EditorModeValue } from "../types/interaction";
+import { EditorMode, EditorTool, type EditorMode as EditorModeValue } from "../types/interaction";
 import type { BindingValues } from "../types/runtime";
 import type { MaterialItem } from "../types/schema";
 import { createStage, type StageHandle } from "./createStage";
@@ -15,6 +15,7 @@ import { classifyStageVisualPatches, syncStage, type StageSyncAppliedState } fro
 const props = defineProps<{
   mode: EditorModeValue;
   bindingValues: BindingValues;
+  documentMutationLocked?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -36,6 +37,7 @@ const {
 } = storeToRefs(store);
 
 const editable = computed(() => props.mode === EditorMode.EDIT);
+const documentEditable = computed(() => editable.value && !props.documentMutationLocked);
 const stageUiTheme = computed(() => uiRuntime.themeTokens.canvas);
 const defaultMessages = computed(() => uiRuntime.messages.defaults);
 const sidebarMessages = computed(() => uiRuntime.messages.sidebar);
@@ -72,7 +74,7 @@ function syncLatestCanonical(force: { canvas?: boolean; nodes?: boolean } = {}):
       projectionRevision: projectionRevision.value,
       stageProjection: runtime?.getStageProjection(),
       mode: props.mode,
-      activeTool: activeTool.value,
+      activeTool: props.documentMutationLocked ? EditorTool.SELECT : activeTool.value,
       selectedNodeIds: selectedNodeIds.value,
       snapping: snapping.value,
       bindingValues: props.bindingValues,
@@ -122,13 +124,13 @@ function disableResizeObserver(): void {
 }
 
 function onCanvasDragOver(event: DragEvent): void {
-  if (!editable.value) return;
+  if (!documentEditable.value) return;
   event.preventDefault();
   if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
 }
 
 function onCanvasDrop(event: DragEvent): void {
-  if (!editable.value || !stageHandle) return;
+  if (!documentEditable.value || !stageHandle) return;
   event.preventDefault();
   const payload = event.dataTransfer && getMaterialDragPayload(event.dataTransfer);
   const worldPoint = stageHandle.clientToWorldPoint({ x: event.clientX, y: event.clientY });
@@ -155,7 +157,7 @@ onMounted(() => {
       store.setSelectedNodeIds(ids);
     },
     onNodesVisualPatch: (patches) => {
-      if (!editable.value) return;
+      if (!documentEditable.value) return recoverCanonical();
       const intent = classifyStageVisualPatches(patches);
       if (!intent) return recoverCanonical();
       const result =
@@ -165,12 +167,12 @@ onMounted(() => {
       if (result.status !== "changed") recoverCanonical();
     },
     onNodeTextPatch: (payload) => {
-      if (!editable.value) return;
+      if (!documentEditable.value) return recoverCanonical();
       const result = store.patchNodeText(payload);
       if (result.status !== "changed") recoverCanonical();
     },
     onPipeDrawCommit: ({ pointsWorld }) => {
-      if (!editable.value) return;
+      if (!documentEditable.value) return recoverCanonical();
       const result = store.addPipeFromWorldPoints({
         points: pointsWorld,
         name: defaultMessages.value.pipeName,
@@ -178,12 +180,13 @@ onMounted(() => {
       if (result.status !== "changed") recoverCanonical();
     },
     onPipeEditCommit: (payload) => {
-      if (!editable.value) return;
+      if (!documentEditable.value) return recoverCanonical();
       const result = store.patchPipeFromWorldPoints(payload);
       if (result.status !== "changed") recoverCanonical();
     },
     onToolRequest: (tool) => {
       if (!editable.value) return;
+      if (props.documentMutationLocked && tool !== EditorTool.SELECT) return;
       store.setActiveTool(tool);
     },
   });
@@ -204,6 +207,7 @@ watch(
     materials,
     () => props.bindingValues,
     () => props.mode,
+    () => props.documentMutationLocked,
     stageUiTheme,
     stageUiMessages,
   ],

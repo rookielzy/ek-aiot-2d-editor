@@ -8,6 +8,7 @@ import {
   type CompileCanvasChangePlanResult,
   type CompiledPlan,
   type ExecuteCompiledPlanResult,
+  type PlanCompilerFeedback,
 } from "../../index";
 
 const plan = {
@@ -103,6 +104,17 @@ const executed: ExecuteCompiledPlanResult = {
   commandCount: 0,
   documentRevision: 1,
   impactSummary: compiledPlan.impactSummary,
+};
+
+const staleDocumentFeedback: PlanCompilerFeedback = {
+  issues: [
+    {
+      code: "STALE_DOCUMENT",
+      path: "$.baseDocumentRevision",
+      message: "Document revision changed after compilation",
+    },
+  ],
+  requiresClarification: false,
 };
 
 describe("Canvas Agent runtime", () => {
@@ -231,6 +243,342 @@ describe("Canvas Agent runtime", () => {
     expect(await approval).toEqual({ status: "cancelled" });
     expect(runtime.getSnapshot()).toMatchObject({
       status: "cancelled",
+      editorMutationLocked: false,
+    });
+  });
+
+  it("normalizes an aborted executor exception to cancellation", async () => {
+    let executionStarted: (() => void) | undefined;
+    const started = new Promise<void>((resolve) => {
+      executionStarted = resolve;
+    });
+    const runtime = createCanvasAgentRuntime({
+      client: clientFrom([{ stage: "ready", planningSessionId: "session-1", sequence: 1, plan }]),
+      compilePlan: () => Promise.resolve(compiled()),
+      executePlan: (_plan, signal) => {
+        executionStarted?.();
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        });
+      },
+    });
+    await runtime.submit(request);
+
+    const approval = runtime.approve();
+    await started;
+    runtime.cancel();
+
+    expect(await approval).toEqual({ status: "cancelled" });
+    expect(runtime.getSnapshot()).toMatchObject({
+      status: "cancelled",
+      editorMutationLocked: false,
+    });
+  });
+
+  it("returns browser compiler feedback to the same planning session and compiles the revision", async () => {
+    const requests: AgentTurnRequest[] = [];
+    let compileCalls = 0;
+    const runtime = createCanvasAgentRuntime({
+      client: {
+        async *streamTurn(turnRequest) {
+          requests.push(turnRequest);
+          yield {
+            stage: "ready",
+            planningSessionId: "session-1",
+            sequence: 1,
+            plan,
+          };
+        },
+      },
+      compilePlan: () => {
+        compileCalls += 1;
+        return Promise.resolve(
+          compileCalls === 1 ? { status: "failed", feedback: staleDocumentFeedback } : compiled(),
+        );
+      },
+      executePlan: () => Promise.resolve(executed),
+      createContinuationRequest: ({ planningSessionId, userMessage, compilerFeedback }) => ({
+        ...request,
+        turnId: `turn-${requests.length + 1}`,
+        sequence: requests.length + 1,
+        idempotencyKey: `turn-${requests.length + 1}-attempt-1`,
+        planningSessionId,
+        userMessage,
+        compilerFeedback: compilerFeedback ?? undefined,
+      }),
+    });
+
+    await runtime.submit(request);
+
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatchObject({
+      planningSessionId: "session-1",
+      userMessage: request.userMessage,
+      compilerFeedback: staleDocumentFeedback,
+    });
+    expect(runtime.getSnapshot()).toMatchObject({
+      status: "awaiting_approval",
+      compilerFeedback: null,
+      compiledPlan,
+    });
+  });
+
+  it("continues a compiler clarification with the answer and preserved feedback", async () => {
+    const clarificationFeedback: PlanCompilerFeedback = {
+      issues: [
+        {
+          code: "SELECTOR_NOT_ALLOWED",
+          path: "$.operations[0].devices[0]",
+          message: "Which pump should be updated?",
+        },
+      ],
+      requiresClarification: true,
+    };
+    const continuationInputs: Array<{
+      readonly planningSessionId: string;
+      readonly userMessage: string;
+      readonly compilerFeedback: PlanCompilerFeedback | null;
+      readonly reason: string;
+    }> = [];
+    let compileCalls = 0;
+    const runtime = createCanvasAgentRuntime({
+      client: {
+        async *streamTurn() {
+          yield {
+            stage: "ready",
+            planningSessionId: "session-1",
+            sequence: 1,
+            plan,
+          };
+        },
+      },
+      compilePlan: () => {
+        compileCalls += 1;
+        return Promise.resolve(
+          compileCalls === 1 ? { status: "failed", feedback: clarificationFeedback } : compiled(),
+        );
+      },
+      executePlan: () => Promise.resolve(executed),
+      createContinuationRequest: (input) => {
+        continuationInputs.push(input);
+        return {
+          ...request,
+          turnId: "turn-2",
+          sequence: 2,
+          idempotencyKey: "turn-2-attempt-1",
+          planningSessionId: input.planningSessionId,
+          userMessage: input.userMessage,
+          compilerFeedback: input.compilerFeedback ?? undefined,
+        };
+      },
+    });
+
+    await runtime.submit(request);
+    expect(runtime.getSnapshot()).toMatchObject({
+      status: "awaiting_clarification",
+      compilerFeedback: clarificationFeedback,
+    });
+
+    await runtime.respondToClarification("Use pump A");
+
+    expect(continuationInputs).toEqual([
+      {
+        planningSessionId: "session-1",
+        userMessage: "Use pump A",
+        compilerFeedback: clarificationFeedback,
+        reason: "clarification",
+      },
+    ]);
+    expect(runtime.getSnapshot()).toMatchObject({
+      status: "awaiting_approval",
+      compilerFeedback: null,
+    });
+  });
+
+  it("requests a revised plan after stale execution validation instead of failing terminally", async () => {
+    let executionCalls = 0;
+    const continuationReasons: string[] = [];
+    const runtime = createCanvasAgentRuntime({
+      client: clientFrom([{ stage: "ready", planningSessionId: "session-1", sequence: 1, plan }]),
+      compilePlan: () => Promise.resolve(compiled()),
+      executePlan: () => {
+        executionCalls += 1;
+        return Promise.resolve({ status: "failed", feedback: staleDocumentFeedback });
+      },
+      createContinuationRequest: (input) => {
+        continuationReasons.push(input.reason);
+        return {
+          ...request,
+          turnId: "turn-revision",
+          sequence: 2,
+          idempotencyKey: "turn-revision-attempt-1",
+          planningSessionId: input.planningSessionId,
+          userMessage: input.userMessage,
+          compilerFeedback: input.compilerFeedback ?? undefined,
+        };
+      },
+    });
+    await runtime.submit(request);
+
+    expect(await runtime.approve()).toEqual({ status: "revision_requested" });
+    expect(executionCalls).toBe(1);
+    expect(continuationReasons).toEqual(["execution_feedback"]);
+    expect(runtime.getSnapshot()).toMatchObject({
+      status: "awaiting_approval",
+      compilerFeedback: null,
+    });
+  });
+
+  it("preserves compiler feedback when a repair turn asks for clarification", async () => {
+    let turnCalls = 0;
+    const runtime = createCanvasAgentRuntime({
+      client: {
+        async *streamTurn() {
+          turnCalls += 1;
+          if (turnCalls === 1) {
+            yield { stage: "ready", planningSessionId: "session-1", sequence: 1, plan };
+            return;
+          }
+          yield {
+            stage: "awaiting_clarification",
+            planningSessionId: "session-1",
+            sequence: 1,
+            question: { id: "repair-question", prompt: "Which device should be changed?" },
+          };
+        },
+      },
+      compilePlan: () => Promise.resolve({ status: "failed", feedback: staleDocumentFeedback }),
+      executePlan: () => Promise.resolve(executed),
+      createContinuationRequest: (input) => ({
+        ...request,
+        turnId: "turn-repair",
+        sequence: 2,
+        idempotencyKey: "turn-repair-attempt-1",
+        planningSessionId: input.planningSessionId,
+        userMessage: input.userMessage,
+        compilerFeedback: input.compilerFeedback ?? undefined,
+      }),
+    });
+
+    await runtime.submit(request);
+
+    expect(runtime.getSnapshot()).toMatchObject({
+      status: "awaiting_clarification",
+      compilerFeedback: staleDocumentFeedback,
+      pendingQuestion: { id: "repair-question" },
+    });
+  });
+
+  it("marks recovery as unconfirmed and does not revise after rollback failure", async () => {
+    let continuationCalls = 0;
+    const rollbackFeedback: PlanCompilerFeedback = {
+      issues: [
+        {
+          code: "ROLLBACK_FAILED",
+          path: "$",
+          message: "Editor recovery could not be confirmed",
+        },
+      ],
+      requiresClarification: false,
+    };
+    const runtime = createCanvasAgentRuntime({
+      client: clientFrom([{ stage: "ready", planningSessionId: "session-1", sequence: 1, plan }]),
+      compilePlan: () => Promise.resolve(compiled()),
+      executePlan: () => Promise.resolve({ status: "failed", feedback: rollbackFeedback }),
+      createContinuationRequest: () => {
+        continuationCalls += 1;
+        return request;
+      },
+    });
+    await runtime.submit(request);
+
+    expect(await runtime.approve()).toEqual({ status: "failed" });
+    expect(continuationCalls).toBe(0);
+    expect(runtime.getSnapshot()).toMatchObject({
+      status: "failed",
+      recoveryStatus: "unconfirmed",
+      compilerFeedback: rollbackFeedback,
+    });
+  });
+
+  it("finishes as cancelled when aborting the network stream of an execution revision", async () => {
+    let turnCalls = 0;
+    let signalRevisionStarted: (() => void) | undefined;
+    const revisionStarted = new Promise<void>((resolve) => {
+      signalRevisionStarted = resolve;
+    });
+    const runtime = createCanvasAgentRuntime({
+      client: {
+        async *streamTurn(_request, signal) {
+          turnCalls += 1;
+          if (turnCalls === 1) {
+            yield { stage: "ready", planningSessionId: "session-1", sequence: 1, plan };
+            return;
+          }
+          signalRevisionStarted?.();
+          await new Promise<never>((_resolve, reject) => {
+            signal.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError")),
+            );
+          });
+        },
+      },
+      compilePlan: () => Promise.resolve(compiled()),
+      executePlan: () => Promise.resolve({ status: "failed", feedback: staleDocumentFeedback }),
+      createContinuationRequest: (input) => ({
+        ...request,
+        turnId: "turn-execution-revision",
+        sequence: 2,
+        idempotencyKey: "turn-execution-revision-attempt-1",
+        planningSessionId: input.planningSessionId,
+        userMessage: input.userMessage,
+        compilerFeedback: input.compilerFeedback ?? undefined,
+      }),
+    });
+    await runtime.submit(request);
+
+    const approval = runtime.approve();
+    await revisionStarted;
+    runtime.cancel();
+
+    expect(await approval).toEqual({ status: "cancelled" });
+    expect(runtime.getSnapshot()).toMatchObject({
+      status: "cancelled",
+      editorMutationLocked: false,
+    });
+  });
+
+  it("stops after two automatic browser feedback revisions", async () => {
+    let compilationCalls = 0;
+    let continuationCalls = 0;
+    const runtime = createCanvasAgentRuntime({
+      client: clientFrom([{ stage: "ready", planningSessionId: "session-1", sequence: 1, plan }]),
+      compilePlan: () => {
+        compilationCalls += 1;
+        return Promise.resolve({ status: "failed", feedback: staleDocumentFeedback });
+      },
+      executePlan: () => Promise.resolve(executed),
+      createContinuationRequest: (input) => {
+        continuationCalls += 1;
+        return {
+          ...request,
+          turnId: `turn-repair-${continuationCalls}`,
+          sequence: continuationCalls + 1,
+          idempotencyKey: `turn-repair-${continuationCalls}-attempt-1`,
+          planningSessionId: input.planningSessionId,
+          userMessage: input.userMessage,
+          compilerFeedback: input.compilerFeedback ?? undefined,
+        };
+      },
+    });
+
+    await runtime.submit(request);
+
+    expect(compilationCalls).toBe(3);
+    expect(continuationCalls).toBe(2);
+    expect(runtime.getSnapshot()).toMatchObject({
+      status: "failed",
+      compilerFeedback: staleDocumentFeedback,
       editorMutationLocked: false,
     });
   });

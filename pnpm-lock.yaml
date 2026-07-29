@@ -80,6 +80,9 @@ importers:
       '@ek-aiot/2d-editor':
         specifier: workspace:*
         version: link:../../packages/editor
+      '@ek-aiot/2d-editor-agent':
+        specifier: workspace:*
+        version: link:../../packages/editor-agent
       konva:
         specifier: ^10.2.0
         version: 10.2.0
@@ -166,6 +169,9 @@ importers:
 
   packages/editor:
     dependencies:
+      '@ek-aiot/2d-editor-agent':
+        specifier: workspace:*
+        version: link:../editor-agent
       '@ek-aiot/2d-editor-core':
         specifier: workspace:*
         version: link:../editor-core

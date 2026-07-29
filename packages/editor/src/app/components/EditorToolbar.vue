@@ -15,13 +15,17 @@ import { useEditorUiRuntime } from "../editorUiRuntimeContext";
 
 const ZOOM_STEP_MULTIPLIER = 1.05;
 
-const props = defineProps<{
-  mode: EditorModeValue;
-  getPngBlob: (pixelRatio: number) => Promise<Blob>;
-  zoomBy: (multiplier: number) => void;
-  resetView: () => void;
-  fitToWorld: () => void;
-}>();
+const props = withDefaults(
+  defineProps<{
+    mode: EditorModeValue;
+    documentMutationLocked?: boolean;
+    getPngBlob: (pixelRatio: number) => Promise<Blob>;
+    zoomBy: (multiplier: number) => void;
+    resetView: () => void;
+    fitToWorld: () => void;
+  }>(),
+  { documentMutationLocked: false },
+);
 
 const emit = defineEmits<{
   openDataSources: [];
@@ -70,11 +74,13 @@ function onExportJson(): void {
 }
 
 function onImportJsonClick(): void {
+  if (props.documentMutationLocked) return;
   clearIoMessage();
   importInputRef.value?.click();
 }
 
 async function onImportFileChange(event: Event): Promise<void> {
+  if (props.documentMutationLocked) return;
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;
   const file = target.files?.[0] ?? null;
@@ -158,12 +164,12 @@ function onZoomOut(): void {
 
 <template>
   <header
-    class="flex h-12 items-center justify-between border-b border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3"
+    class="flex h-12 items-center justify-between gap-3 overflow-x-auto border-b border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3"
   >
-    <div class="text-sm font-semibold text-[var(--ek-text-primary)]">
+    <div class="shrink-0 text-sm font-semibold text-[var(--ek-text-primary)]">
       {{ shellMessages.brand }}
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex shrink-0 items-center gap-2">
       <div class="text-xs text-[var(--ek-text-muted)]">
         {{ shellMessages.nodesCount }}: {{ nodesCount }}
       </div>
@@ -173,6 +179,7 @@ function onZoomOut(): void {
         class="hidden"
         type="file"
         accept=".json,application/json"
+        :disabled="props.documentMutationLocked"
         @change="onImportFileChange"
       />
       <template v-if="!readonlyMode">
@@ -196,6 +203,7 @@ function onZoomOut(): void {
               : ui.buttonSecondaryToolbar
           "
           :title="toolbarMessages.pipeDraw"
+          :disabled="props.documentMutationLocked"
           @click="store.setActiveTool(EditorTool.DRAW_PIPE)"
         >
           {{ toolbarMessages.pipeDraw }}
@@ -208,6 +216,7 @@ function onZoomOut(): void {
               : ui.buttonSecondaryToolbar
           "
           :title="toolbarMessages.pipeEdit"
+          :disabled="props.documentMutationLocked"
           @click="store.setActiveTool(EditorTool.EDIT_PIPE)"
         >
           {{ toolbarMessages.pipeEdit }}
@@ -221,7 +230,7 @@ function onZoomOut(): void {
         <button
           type="button"
           :class="ui.buttonSecondaryToolbar"
-          :disabled="!store.canUndo"
+          :disabled="props.documentMutationLocked || !store.canUndo"
           :title="toolbarMessages.undo"
           @click="store.undo()"
         >
@@ -230,7 +239,7 @@ function onZoomOut(): void {
         <button
           type="button"
           :class="ui.buttonSecondaryToolbar"
-          :disabled="!store.canRedo"
+          :disabled="props.documentMutationLocked || !store.canRedo"
           :title="toolbarMessages.redo"
           @click="store.redo()"
         >
@@ -248,7 +257,7 @@ function onZoomOut(): void {
         <button
           type="button"
           :class="ui.buttonSecondaryToolbar"
-          :disabled="!store.canPaste"
+          :disabled="props.documentMutationLocked || !store.canPaste"
           :title="toolbarMessages.paste"
           @click="store.pasteClipboard()"
         >
@@ -257,7 +266,7 @@ function onZoomOut(): void {
         <button
           type="button"
           :class="ui.buttonSecondaryToolbar"
-          :disabled="store.selectedNodeIds.length === 0"
+          :disabled="props.documentMutationLocked || store.selectedNodeIds.length === 0"
           :title="toolbarMessages.delete"
           @click="store.deleteSelectedNodes()"
         >
@@ -266,6 +275,7 @@ function onZoomOut(): void {
         <button
           type="button"
           :class="ui.buttonSecondaryToolbar"
+          :disabled="props.documentMutationLocked"
           :title="toolbarMessages.dataSources"
           @click="emit('openDataSources')"
         >
@@ -305,7 +315,12 @@ function onZoomOut(): void {
         {{ toolbarMessages.fitToWorld }}
       </button>
       <template v-if="!readonlyMode">
-        <button type="button" :class="ui.buttonSecondaryToolbar" @click="onImportJsonClick">
+        <button
+          type="button"
+          :class="ui.buttonSecondaryToolbar"
+          :disabled="props.documentMutationLocked"
+          @click="onImportJsonClick"
+        >
           {{ toolbarMessages.importJson }}
         </button>
         <button type="button" :class="ui.buttonSecondaryToolbar" @click="onExportJson">

@@ -77,6 +77,8 @@ export type {
 export type {
   AgentTranscriptItem,
   CanvasAgentApprovalResult,
+  CanvasAgentContinuationInput,
+  CanvasAgentContinuationReason,
   CanvasAgentError,
   CanvasAgentRuntime,
   CanvasAgentRuntimeOptions,

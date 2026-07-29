@@ -16,6 +16,7 @@ export type {
   EditorMode as EditorModeType,
 } from "./types/interaction";
 export type { BindingRuntimeValue, BindingValues } from "./types/runtime";
+export type { EditorAgentConfig } from "./types/agent";
 export type {
   CanvasConfig,
   CanvasGridConfig,

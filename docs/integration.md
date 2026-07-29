@@ -4,7 +4,7 @@
 
 - 一个 Vue 组件：`EditorShell`
 - 一套可序列化的数据结构：`EditorDocument`（JSON 可导入导出）
-- 一组运行态输入：`mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy`
+- 一组运行态输入：`mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy / agent`
 - 一个默认 Pinia store：`useEditorStore()`（默认 id = `editor`）
 - 一个 store factory：`createEditorStore(storeId)`（多实例隔离）
 
@@ -291,7 +291,49 @@ const messages = {
 - 若某个节点 `type` 需要依赖 material 才能解析（典型如 custom `image/svg`），而当前 runtime materials 未覆盖该 `type`，Canvas 会显示 warning placeholder，右侧属性区也会提示缺失 material
 - 这属于 `replace` 的预期严格语义，不会自动回退到内置物料
 
-### 4.11 组合使用示例
+### 4.11 `agent`
+
+- 类型：`EditorAgentConfig | null`
+- 默认：`null`
+- 仅在 `mode="edit"` 且 `layout="full"` 时创建运行时并显示中央画布底部的 Agent Dock
+- `preview`、`display`、`canvas-only` 或未传配置时，不创建 Agent runtime，也不发起请求
+
+浏览器只持有 provider-neutral client。模型凭据、LangGraph 和 LangSmith 必须留在
+`apps/agent-server` 一类的后端服务中：
+
+```vue
+<script setup lang="ts">
+import { EditorShell, type EditorAgentConfig } from "@ek-aiot/2d-editor";
+import {
+  createDefaultAgentCapabilityPolicy,
+  createHttpCanvasAgentClient,
+} from "@ek-aiot/2d-editor-agent";
+
+const agent: EditorAgentConfig = {
+  client: createHttpCanvasAgentClient({ endpoint: "/agent/turns" }),
+  editorVersion: "host-app-v1",
+  materialCatalogRevision: "materials-v12",
+  safeDataPointCatalog: { revision: "safe-points-v3", entries: [] },
+  policy: createDefaultAgentCapabilityPolicy("agent-policy-v2"),
+};
+</script>
+
+<template>
+  <EditorShell :agent="agent" />
+</template>
+```
+
+宿主责任：
+
+- `materialCatalogRevision` 必须随实际 resolved materials 变化；不能只改物料内容而沿用 revision
+- `safeDataPointCatalog` 只能放允许模型看到和绑定的测点
+- `policy` 决定可用领域操作与数量上限；生产环境应显式收紧默认 policy
+- HTTP 认证通过 `createHttpCanvasAgentClient({ headers })` 注入，不要把模型 provider key 放到浏览器
+- Dock 展示的影响摘要来自浏览器确定性编译器；模型的 `intentSummary` 仅作辅助说明
+- 删除或级联删除计划必须额外勾选增强确认；执行期间只锁文档写入，选择、pan、zoom 仍可用
+- 编译或执行前校验发现 revision 漂移时，会把结构化反馈回传同一规划 session，生成修订计划后重新确认
+
+### 4.12 组合使用示例
 
 下面这段示例把 V5 新增 runtime props 串在一起：
 

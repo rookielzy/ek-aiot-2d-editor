@@ -11,6 +11,7 @@ import {
   type BindingRuntimeValue,
   type BindingValues,
   type EditorLayoutType,
+  type EditorAgentConfig,
   type EditorStore,
   type EditorLocaleType,
   type MaterialItem,
@@ -20,6 +21,10 @@ import {
   type EditorModeType,
   type EditorThemeModeType,
 } from "@ek-aiot/2d-editor";
+import {
+  createDefaultAgentCapabilityPolicy,
+  createHttpCanvasAgentClient,
+} from "@ek-aiot/2d-editor-agent";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
 type LayoutControlValue = "auto" | EditorLayoutType;
@@ -48,6 +53,8 @@ const playgroundInputClass =
 const mainEditorStore = createEditorStore(mainStoreId)();
 const leftEditorStore = createEditorStore(leftStoreId)();
 const rightEditorStore = createEditorStore(rightStoreId)();
+const agentClient = createHttpCanvasAgentClient({ endpoint: "/agent/turns" });
+const agentPolicy = createDefaultAgentCapabilityPolicy("playground-policy-v1");
 
 function openControlsDrawer(): void {
   controlsDrawerOpen.value = true;
@@ -214,6 +221,19 @@ const runtimeMaterials = computed<MaterialItem[]>(() => {
   return [];
 });
 
+const agentConfig = computed<EditorAgentConfig>(() => ({
+  client: agentClient,
+  editorVersion: "playground-v1",
+  materialCatalogRevision: [
+    "playground-materials-v1",
+    locale.value,
+    materialStrategy.value,
+    materialsPreset.value,
+  ].join(":"),
+  safeDataPointCatalog: { revision: "playground-safe-data-points-v1", entries: [] },
+  policy: agentPolicy,
+}));
+
 const layout = computed<EditorLayoutType | null>(() => {
   return layoutSelect.value === "auto" ? null : layoutSelect.value;
 });
@@ -304,7 +324,7 @@ const behaviorHints = computed<string[]>(() => {
     <button
       v-if="!controlsDrawerOpen"
       type="button"
-      class="fixed bottom-4 right-4 z-30 min-h-11 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-900 shadow-lg transition hover:border-slate-400 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+      class="fixed right-4 top-16 z-30 min-h-11 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-900 shadow-lg transition hover:border-slate-400 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 sm:bottom-4 sm:top-auto"
       aria-controls="playground-controls-drawer"
       :aria-expanded="controlsDrawerOpen"
       @click="openControlsDrawer"
@@ -619,6 +639,7 @@ const behaviorHints = computed<string[]>(() => {
           :materials="runtimeMaterials"
           :material-merge-strategy="materialStrategy"
           :store-id="mainStoreId"
+          :agent="agentConfig"
         />
       </div>
 
@@ -642,6 +663,7 @@ const behaviorHints = computed<string[]>(() => {
               :materials="runtimeMaterials"
               :material-merge-strategy="materialStrategy"
               :store-id="leftStoreId"
+              :agent="agentConfig"
             />
           </div>
         </section>
@@ -665,6 +687,7 @@ const behaviorHints = computed<string[]>(() => {
               :materials="runtimeMaterials"
               :material-merge-strategy="materialStrategy"
               :store-id="rightStoreId"
+              :agent="agentConfig"
             />
           </div>
         </section>

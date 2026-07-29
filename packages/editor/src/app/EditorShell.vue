@@ -21,6 +21,7 @@ import {
   type EditorMode as EditorModeValue,
 } from "../types/interaction";
 import type { BindingValues } from "../types/runtime";
+import type { EditorAgentConfig } from "../types/agent";
 import {
   EditorLocale,
   EditorThemeMode,
@@ -34,13 +35,16 @@ import {
 import type { MaterialItem } from "../types/schema";
 
 import EditorToolbar from "./components/EditorToolbar.vue";
+import AgentDock from "./components/agent/AgentDock.vue";
 import DataSourcesDrawer from "./components/datasets/DataSourcesDrawer.vue";
 import MaterialPanel from "./components/MaterialPanel.vue";
 import RightSidebar from "./components/RightSidebar.vue";
 import { useGlobalHotkeys } from "./composables/useGlobalHotkeys";
+import { useEditorAgent } from "./composables/useEditorAgent";
 import { useRuntimeDatasetPolling } from "./composables/useRuntimeDatasetPolling";
 import { useResolvedEditorTheme } from "./composables/useResolvedEditorTheme";
 import { provideEditorUiRuntime } from "./editorUiRuntimeContext";
+import { isEditorAgentEnabled } from "./agent/editorAgentHost";
 import { resolveEditorUiThemeTokens, toEditorCssVars } from "./resolveEditorUiTheme";
 import type {
   RuntimeDatasetKeyConflict,
@@ -61,6 +65,7 @@ const props = withDefaults(
     messages?: DeepPartial<EditorMessages>;
     materials?: MaterialItem[];
     materialMergeStrategy?: MaterialMergeStrategyValue;
+    agent?: EditorAgentConfig | null;
   }>(),
   {
     mode: EditorMode.EDIT,
@@ -74,6 +79,7 @@ const props = withDefaults(
     messages: () => ({}),
     materials: () => [],
     materialMergeStrategy: MaterialMergeStrategy.APPEND,
+    agent: null,
   },
 );
 
@@ -99,6 +105,22 @@ const resolvedLayout = computed<EditorLayoutValue>(() => {
   return props.mode === EditorMode.DISPLAY ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL;
 });
 const editable = computed(() => props.mode === EditorMode.EDIT);
+const agentEnabled = computed(() =>
+  isEditorAgentEnabled({
+    mode: props.mode,
+    layout: resolvedLayout.value,
+    agent: props.agent,
+  }),
+);
+const editorAgent = useEditorAgent({
+  store,
+  getEnabled: () => agentEnabled.value,
+  getConfig: () => props.agent,
+  getPromptLocale: () => props.locale,
+});
+const agentSnapshot = editorAgent.snapshot;
+const documentMutationLocked = computed(() => agentSnapshot.value?.editorMutationLocked === true);
+const documentEditable = computed(() => editable.value && !documentMutationLocked.value);
 const resolvedTheme = useResolvedEditorTheme(() => props.theme);
 const resolvedMessages = computed(() => resolveEditorMessages(props.locale, props.messages));
 const resolvedThemeTokens = computed(() => resolveEditorUiThemeTokens(resolvedTheme.value));
@@ -190,7 +212,7 @@ function fitToWorld(): void {
 }
 
 function openDataSources(): void {
-  if (!editable.value) return;
+  if (!documentEditable.value) return;
   dataSourcesOpen.value = true;
 }
 
@@ -200,6 +222,18 @@ function closeDataSources(): void {
 
 function setRuntimeDatasetSessionVariable(name: string, value: string): void {
   runtimeDatasetSessionVariables[name] = value;
+}
+
+function submitAgentRequest(message: string): void {
+  void editorAgent.submit(message);
+}
+
+function respondToAgentClarification(answer: string): void {
+  void editorAgent.respondToClarification(answer);
+}
+
+function approveAgentPlan(options: { readonly enhancedConfirmation?: boolean }): void {
+  void editorAgent.approve(options);
 }
 
 useGlobalHotkeys({
@@ -222,6 +256,7 @@ onBeforeUnmount(() => {
     <div class="flex h-full w-full flex-col bg-[var(--ek-shell-bg)] text-[var(--ek-text-primary)]">
       <EditorToolbar
         :mode="props.mode"
+        :document-mutation-locked="documentMutationLocked"
         :get-png-blob="getPngBlob"
         :zoom-by="zoomBy"
         :reset-view="resetView"
@@ -230,23 +265,44 @@ onBeforeUnmount(() => {
       />
 
       <div class="flex min-h-0 flex-1 overflow-hidden">
-        <MaterialPanel v-if="resolvedLayout === EditorLayout.FULL" :editable="editable" />
+        <MaterialPanel
+          v-if="resolvedLayout === EditorLayout.FULL"
+          class="hidden xl:block"
+          :editable="documentEditable"
+        />
 
-        <main class="min-w-0 flex-1">
-          <CanvasHost
-            class="h-full w-full"
-            :mode="props.mode"
-            :binding-values="resolvedBindingValues"
-            @ready="onCanvasReady"
+        <main class="flex min-w-0 flex-1 flex-col">
+          <div class="min-h-0 flex-1">
+            <CanvasHost
+              class="h-full w-full"
+              :mode="props.mode"
+              :binding-values="resolvedBindingValues"
+              :document-mutation-locked="documentMutationLocked"
+              @ready="onCanvasReady"
+            />
+          </div>
+          <AgentDock
+            v-if="agentEnabled && agentSnapshot"
+            :snapshot="agentSnapshot"
+            :messages="resolvedMessages.agent"
+            @submit="submitAgentRequest"
+            @respond="respondToAgentClarification"
+            @approve="approveAgentPlan"
+            @cancel="editorAgent.cancel"
+            @reset="editorAgent.reset"
           />
         </main>
 
-        <RightSidebar v-if="resolvedLayout === EditorLayout.FULL" :editable="editable" />
+        <RightSidebar
+          v-if="resolvedLayout === EditorLayout.FULL"
+          class="hidden xl:block"
+          :editable="documentEditable"
+        />
       </div>
 
       <DataSourcesDrawer
-        :open="dataSourcesOpen && editable"
-        :editable="editable"
+        :open="dataSourcesOpen && documentEditable"
+        :editable="documentEditable"
         :variables="runtimeDatasetVariables"
         :on-set-variable="setRuntimeDatasetSessionVariable"
         @close="closeDataSources"

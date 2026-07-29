@@ -9,6 +9,7 @@ import type {
   CompileCanvasChangePlanResult,
   CompiledPlan,
   ExecuteCompiledPlanResult,
+  PlanCompilerFeedback,
   PlanImpactSummary,
 } from "../compiler/types";
 
@@ -43,8 +44,22 @@ export type CanvasAgentSnapshot = {
   readonly proposedPlan: CanvasChangePlanV1 | null;
   readonly compiledPlan: CompiledPlan | null;
   readonly impactSummary: PlanImpactSummary | null;
+  readonly compilerFeedback: PlanCompilerFeedback | null;
   readonly error: CanvasAgentError | null;
   readonly editorMutationLocked: boolean;
+  readonly recoveryStatus: "confirmed" | "unconfirmed";
+};
+
+export type CanvasAgentContinuationReason =
+  | "clarification"
+  | "compiler_feedback"
+  | "execution_feedback";
+
+export type CanvasAgentContinuationInput = {
+  readonly planningSessionId: string;
+  readonly userMessage: string;
+  readonly compilerFeedback: PlanCompilerFeedback | null;
+  readonly reason: CanvasAgentContinuationReason;
 };
 
 export type CanvasAgentRuntimeOptions = {
@@ -54,12 +69,14 @@ export type CanvasAgentRuntimeOptions = {
     plan: CompiledPlan,
     signal: AbortSignal,
   ) => Promise<ExecuteCompiledPlanResult>;
+  readonly createContinuationRequest?: (input: CanvasAgentContinuationInput) => AgentTurnRequest;
 };
 
 export type CanvasAgentApprovalResult =
   | { readonly status: "executed" }
   | { readonly status: "cancelled" }
   | { readonly status: "failed" }
+  | { readonly status: "revision_requested" }
   | { readonly status: "enhanced_confirmation_required" }
   | { readonly status: "not_awaiting_approval" };
 
@@ -67,6 +84,7 @@ export interface CanvasAgentRuntime {
   getSnapshot(): CanvasAgentSnapshot;
   subscribe(listener: (snapshot: CanvasAgentSnapshot) => void): () => void;
   submit(request: AgentTurnRequest): Promise<void>;
+  respondToClarification(answer: string): Promise<void>;
   approve(options?: {
     readonly enhancedConfirmation?: boolean;
   }): Promise<CanvasAgentApprovalResult>;
