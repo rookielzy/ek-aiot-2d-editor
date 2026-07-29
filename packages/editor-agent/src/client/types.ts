@@ -1,5 +1,6 @@
 import type { CanvasPlanningProjection } from "../context/types";
 import type { PlanningCapabilities } from "../contracts/types";
+import type { PlanCompilerFeedback } from "../compiler/types";
 
 export type AgentTurnRequest = {
   readonly turnId: string;
@@ -9,6 +10,7 @@ export type AgentTurnRequest = {
   readonly userMessage: string;
   readonly projection: CanvasPlanningProjection;
   readonly capabilities: PlanningCapabilities;
+  readonly compilerFeedback?: PlanCompilerFeedback;
 };
 
 export type ClarificationQuestion = {

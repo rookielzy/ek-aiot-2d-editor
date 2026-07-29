@@ -7,6 +7,7 @@
 - 项目结构：`./project-structure.md`
 - 技术架构：`./architecture.md`
 - Canvas AI Agent 架构：`./canvas-ai-agent-architecture.md`
+- Canvas AI Agent 服务端：`../apps/agent-server/README.md`
 - 物料端点与语义管道拓扑：`./material-ports-and-semantic-pipe-topology.md`
 - 数据 Schema：`./schema.md`
 - Runtime 数据协议：`./data-protocol.md`
@@ -30,6 +31,7 @@ pnpm dev
 
 - `pnpm dev`：启动 Vue playground（`apps/playground`），验证 `@ek-aiot/2d-editor`
 - `pnpm dev:react`：启动 React playground（`apps/react-playground`），验证 `@ek-aiot/2d-editor-react`
+- `pnpm dev:agent-server`：启动本地 Canvas Agent Server（需要 `DEEPSEEK_API_KEY`）
 
 如遇 `Ignored build scripts: esbuild`：
 
