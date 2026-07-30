@@ -38,7 +38,7 @@ const editingTitle = ref("");
 const deleteConversationId = ref<string>();
 type UserItem = Extract<AgentTimelineItem, { kind: "user" }>;
 type AssistantItem = Extract<AgentTimelineItem, { kind: "assistant" }>;
-type TraceItem = Extract<AgentTimelineItem, { kind: "reasoning" | "execution" }>;
+type TraceItem = Extract<AgentTimelineItem, { kind: "reasoning" | "execution" | "error" }>;
 
 interface TimelineTurn {
   id: string;
@@ -373,6 +373,18 @@ async function confirmDelete(): Promise<void> {
                     {{ item.content }}
                   </p>
                 </template>
+                <div
+                  v-else-if="item.kind === 'error'"
+                  data-testid="agent-turn-error"
+                  class="border-l-2 border-[var(--ek-danger)] pl-3 text-sm"
+                >
+                  <div class="font-mono text-xs font-semibold text-[var(--ek-danger)]">
+                    {{ messages.failed }} · {{ item.code }}
+                  </div>
+                  <p class="mt-1 whitespace-pre-wrap leading-6 text-[var(--ek-text-primary)]">
+                    {{ item.message }}
+                  </p>
+                </div>
                 <div v-else class="flex items-start justify-between gap-3 text-sm">
                   <div class="min-w-0">
                     <div class="font-mono text-xs text-[var(--ek-text-primary)]">

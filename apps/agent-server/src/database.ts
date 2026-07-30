@@ -35,7 +35,7 @@ export interface AgentTurnsTable {
   document_ref: string;
   conversation_id: string;
   message_id: string;
-  status: "queued";
+  status: "queued" | "running" | "completed" | "failed";
   created_at: Timestamp;
 }
 

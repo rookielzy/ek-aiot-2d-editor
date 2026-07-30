@@ -1,9 +1,13 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 
 import { sql, type Kysely } from "kysely";
+import { PgBoss } from "pg-boss";
 
-import { createPostgresAgentApplication } from "../application.js";
+import {
+  createPostgresAgentApplication,
+  type CreatePostgresAgentApplicationOptions,
+} from "../application.js";
 import { createAgentDatabase, type AgentDatabase } from "../database.js";
 import { migrateAgentDatabase } from "../migrate.js";
 import {
@@ -14,26 +18,49 @@ import {
   down as rollbackConversationManagement,
   up as applyConversationManagement,
 } from "../migrations/003-conversation-management.js";
+import {
+  createPgBossTurnWakeupPublisher,
+  ensureTurnWakeupQueue,
+  startPgBossTurnWorker,
+  TURN_WAKEUP_QUEUE,
+} from "../turn-wakeup-queue.js";
+import { createScriptedAgentModel, createTurnWorker } from "../turn-worker.js";
 
 const describeDatabase = process.env.AGENT_SERVER_DATABASE_TESTS === "1" ? describe : describe.skip;
 
 describeDatabase("Agent server PostgreSQL application", () => {
   let container: StartedPostgreSqlContainer;
   let database: Kysely<AgentDatabase>;
+  let boss: PgBoss;
+  let turnWakeupPublisher: ReturnType<typeof createPgBossTurnWakeupPublisher>;
+
+  const createApplication = (
+    options: Omit<CreatePostgresAgentApplicationOptions, "turnWakeupPublisher"> = {},
+  ) =>
+    createPostgresAgentApplication(database, {
+      ...options,
+      turnWakeupPublisher,
+    });
 
   beforeAll(async () => {
     const { PostgreSqlContainer } = await import("@testcontainers/postgresql");
     container = await new PostgreSqlContainer("postgres:16.4-alpine").start();
     database = createAgentDatabase(container.getConnectionUri());
     await migrateAgentDatabase(database);
+    boss = new PgBoss(container.getConnectionUri());
+    await boss.start();
+    await ensureTurnWakeupQueue(boss);
+    turnWakeupPublisher = createPgBossTurnWakeupPublisher(boss);
   }, 120_000);
 
   afterAll(async () => {
+    await boss?.stop({ graceful: true, timeout: 10_000 });
     await database?.destroy();
     await container?.stop();
   });
 
   beforeEach(async () => {
+    await boss.deleteAllJobs(TURN_WAKEUP_QUEUE);
     await database.deleteFrom("agent_events").execute();
     await database.deleteFrom("agent_turns").execute();
     await database.deleteFrom("agent_conversations").execute();
@@ -41,7 +68,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
   });
 
   it("atomically creates a conversation and queues its first user message in cursor order", async () => {
-    const application = createPostgresAgentApplication(database);
+    const application = createApplication();
 
     await expect(
       application.execute({
@@ -84,10 +111,13 @@ describeDatabase("Agent server PostgreSQL application", () => {
     expect(await application.listEvents("document-1", events[0]?.cursor)).toEqual(events.slice(1));
     expect(await database.selectFrom("agent_conversations").selectAll().execute()).toHaveLength(1);
     expect(await database.selectFrom("agent_turns").selectAll().execute()).toHaveLength(1);
+    await expect(boss.findJobs(TURN_WAKEUP_QUEUE, { queued: true })).resolves.toMatchObject([
+      { data: { turnId: expect.any(String) } },
+    ]);
   });
 
   it("returns the existing result for concurrent retries of one commandId", async () => {
-    const application = createPostgresAgentApplication(database);
+    const application = createApplication();
     await application.execute({
       protocolVersion: 1,
       commandId: "command-create-1",
@@ -126,7 +156,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
 
   it("projects the conversation lifecycle and requires active turns to stop before deletion", async () => {
     let now = new Date("2026-07-30T08:00:00.000Z");
-    const application = createPostgresAgentApplication(database, { clock: () => now });
+    const application = createApplication({ clock: () => now });
     const command = (
       commandId: string,
       commandType:
@@ -190,6 +220,15 @@ describeDatabase("Agent server PostgreSQL application", () => {
       status: "rejected",
       reason: "Agent conversation has an active turn.",
     });
+    await database
+      .updateTable("agent_turns")
+      .set({ status: "running" })
+      .where("conversation_id", "=", "conversation-1")
+      .executeTakeFirstOrThrow();
+    await expect(command("delete-2", "conversation.delete")).resolves.toMatchObject({
+      status: "rejected",
+      reason: "Agent conversation has an active turn.",
+    });
 
     expect(
       await database
@@ -215,12 +254,12 @@ describeDatabase("Agent server PostgreSQL application", () => {
       "conversation.restored",
       "conversation.selected",
     ]);
-    expect(await database.selectFrom("agent_commands").selectAll().execute()).toHaveLength(8);
+    expect(await database.selectFrom("agent_commands").selectAll().execute()).toHaveLength(9);
   });
 
   it("deletes an inactive conversation trace and retains its command tombstone", async () => {
     const now = new Date("2026-07-30T08:00:00.000Z");
-    const application = createPostgresAgentApplication(database, { clock: () => now });
+    const application = createApplication({ clock: () => now });
     const execute = (
       commandId: string,
       commandType: "conversation.create" | "conversation.rename" | "conversation.delete",
@@ -262,7 +301,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
   });
 
   it("includes management payloads in commandId deduplication", async () => {
-    const application = createPostgresAgentApplication(database);
+    const application = createApplication();
     await application.execute({
       protocolVersion: 1,
       commandId: "create-1",
@@ -296,9 +335,15 @@ describeDatabase("Agent server PostgreSQL application", () => {
   });
 
   it("rolls back the command and turn projection when an event unique constraint fails", async () => {
-    const application = createPostgresAgentApplication(database, {
+    const eventIds = [
+      "conversation-created",
+      "conversation-selected",
+      "turn-event-fixed",
+      "turn-event-fixed",
+    ];
+    const application = createApplication({
       ids: {
-        eventId: () => "event-fixed",
+        eventId: () => eventIds.shift() ?? "unexpected-event",
         messageId: () => "message-fixed",
         turnId: () => "turn-fixed",
       },
@@ -325,7 +370,285 @@ describeDatabase("Agent server PostgreSQL application", () => {
 
     expect(await database.selectFrom("agent_turns").selectAll().execute()).toHaveLength(0);
     expect(await database.selectFrom("agent_commands").selectAll().execute()).toHaveLength(1);
-    expect(await database.selectFrom("agent_events").selectAll().execute()).toHaveLength(1);
+    expect(await database.selectFrom("agent_events").selectAll().execute()).toHaveLength(2);
+    await expect(boss.findJobs(TURN_WAKEUP_QUEUE, { queued: true })).resolves.toEqual([]);
+  });
+
+  it("rolls back facts and the pg-boss job when the command transaction fails after enqueue", async () => {
+    const application = createPostgresAgentApplication(database, {
+      turnWakeupPublisher: {
+        async enqueue(transaction, turnId) {
+          await turnWakeupPublisher.enqueue(transaction, turnId);
+          throw new Error("Fail after persisting the pg-boss job.");
+        },
+      },
+    });
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-before-enqueue-failure",
+      commandType: "conversation.create",
+      documentRef: "document-enqueue-failure",
+      conversationId: "conversation-enqueue-failure",
+      payload: {},
+    });
+
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "turn-enqueue-failure",
+        commandType: "turn.start",
+        documentRef: "document-enqueue-failure",
+        conversationId: "conversation-enqueue-failure",
+        payload: { content: "整个命令必须回滚" },
+      }),
+    ).rejects.toThrow("Fail after persisting the pg-boss job.");
+
+    expect(await database.selectFrom("agent_turns").selectAll().execute()).toHaveLength(0);
+    expect(await database.selectFrom("agent_commands").selectAll().execute()).toHaveLength(1);
+    expect(await database.selectFrom("agent_events").selectAll().execute()).toHaveLength(2);
+    await expect(boss.findJobs(TURN_WAKEUP_QUEUE, { queued: true })).resolves.toEqual([]);
+  });
+
+  it("persists reasoning and reply before completing a turn exactly once", async () => {
+    const application = createApplication();
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-worker-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-worker",
+      conversationId: "conversation-worker",
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-worker-turn",
+      commandType: "turn.start",
+      documentRef: "document-worker",
+      conversationId: "conversation-worker",
+      payload: { content: "说明当前画布状态" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const turnId = acceptance.turnId;
+
+    const model = createScriptedAgentModel([
+      {
+        status: "completed",
+        reasoning: "先读取已持久化的用户意图。",
+        reply: "当前画布为空。",
+      },
+    ]);
+    const worker = createTurnWorker(database, model);
+
+    const workId = await startPgBossTurnWorker(boss, worker);
+    try {
+      await vi.waitFor(
+        async () => {
+          await expect(
+            database
+              .selectFrom("agent_turns")
+              .select("status")
+              .where("turn_id", "=", turnId)
+              .executeTakeFirstOrThrow(),
+          ).resolves.toEqual({ status: "completed" });
+        },
+        { timeout: 10_000, interval: 100 },
+      );
+    } finally {
+      await boss.offWork(TURN_WAKEUP_QUEUE, { id: workId, wait: true });
+    }
+    const completedEvents = await application.listEvents("document-worker");
+    expect(completedEvents.map((event) => event.eventType)).toEqual([
+      "conversation.created",
+      "conversation.selected",
+      "conversation.selected",
+      "conversation.title_updated",
+      "user_message.created",
+      "turn.queued",
+      "turn.started",
+      "content_block.completed",
+      "content_block.completed",
+      "turn.completed",
+    ]);
+    expect(
+      completedEvents
+        .filter((event) => event.eventType === "content_block.completed")
+        .map((event) => event.payload),
+    ).toEqual([
+      {
+        blockId: `${turnId}:reasoning`,
+        kind: "reasoning",
+        text: "先读取已持久化的用户意图。",
+      },
+      {
+        blockId: `${turnId}:assistant`,
+        kind: "assistant",
+        text: "当前画布为空。",
+      },
+    ]);
+    const duplicateJobId = await boss.send(TURN_WAKEUP_QUEUE, { turnId });
+    if (!duplicateJobId) throw new Error("Expected the duplicate wake-up job to be persisted.");
+    const duplicateWorkId = await startPgBossTurnWorker(boss, worker);
+    try {
+      await vi.waitFor(
+        async () => {
+          await expect(
+            boss.findJobs(TURN_WAKEUP_QUEUE, { id: duplicateJobId }),
+          ).resolves.toMatchObject([{ state: "completed" }]);
+        },
+        { timeout: 10_000, interval: 100 },
+      );
+    } finally {
+      await boss.offWork(TURN_WAKEUP_QUEUE, { id: duplicateWorkId, wait: true });
+    }
+    await expect(application.listEvents("document-worker")).resolves.toEqual(completedEvents);
+    await expect(
+      database
+        .selectFrom("agent_turns")
+        .select("status")
+        .where("turn_id", "=", turnId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({ status: "completed" });
+  });
+
+  it("resumes a running turn without inventing reasoning", async () => {
+    const application = createApplication();
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-running-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-running",
+      conversationId: "conversation-running",
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-running-turn",
+      commandType: "turn.start",
+      documentRef: "document-running",
+      conversationId: "conversation-running",
+      payload: { content: "仅返回最终回复" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    await database
+      .updateTable("agent_turns")
+      .set({ status: "running" })
+      .where("turn_id", "=", acceptance.turnId)
+      .executeTakeFirstOrThrow();
+    const model = createScriptedAgentModel([
+      (input) => {
+        expect(input.userMessage).toBe("仅返回最终回复");
+        return { status: "completed", reply: "这是最终回复。" };
+      },
+    ]);
+
+    await expect(createTurnWorker(database, model).processTurn(acceptance.turnId)).resolves.toEqual(
+      { status: "completed" },
+    );
+    const events = await application.listEvents("document-running");
+    expect(events.filter((event) => event.eventType === "turn.started")).toEqual([]);
+    expect(
+      events
+        .filter((event) => event.eventType === "content_block.completed")
+        .map((event) => event.payload),
+    ).toEqual([
+      {
+        blockId: `${acceptance.turnId}:assistant`,
+        kind: "assistant",
+        text: "这是最终回复。",
+      },
+    ]);
+  });
+
+  it("persists a public model error and fails the turn", async () => {
+    const application = createApplication();
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-failed-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-failed",
+      conversationId: "conversation-failed",
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-failed-turn",
+      commandType: "turn.start",
+      documentRef: "document-failed",
+      conversationId: "conversation-failed",
+      payload: { content: "触发确定失败" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const worker = createTurnWorker(
+      database,
+      createScriptedAgentModel([
+        {
+          status: "failed",
+          error: { code: "model_rejected", message: "模型无法处理该请求。" },
+        },
+      ]),
+    );
+
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({ status: "failed" });
+    const events = await application.listEvents("document-failed");
+    expect(events.filter((event) => event.eventType === "content_block.completed")).toEqual([]);
+    expect(events.at(-1)).toMatchObject({
+      eventType: "turn.failed",
+      turnId: acceptance.turnId,
+      payload: {
+        status: "failed",
+        error: { code: "model_rejected", message: "模型无法处理该请求。" },
+      },
+    });
+    await expect(
+      database
+        .selectFrom("agent_turns")
+        .select("status")
+        .where("turn_id", "=", acceptance.turnId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({ status: "failed" });
+  });
+
+  it("converts a thrown model error into a public failed terminal event", async () => {
+    const application = createApplication();
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-thrown-model-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-thrown-model",
+      conversationId: "conversation-thrown-model",
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-thrown-model-turn",
+      commandType: "turn.start",
+      documentRef: "document-thrown-model",
+      conversationId: "conversation-thrown-model",
+      payload: { content: "触发模型异常" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const worker = createTurnWorker(
+      database,
+      createScriptedAgentModel([
+        async () => {
+          throw new Error("private provider detail");
+        },
+      ]),
+    );
+
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({ status: "failed" });
+    const events = await application.listEvents("document-thrown-model");
+    expect(events.at(-1)).toMatchObject({
+      eventType: "turn.failed",
+      payload: {
+        status: "failed",
+        error: {
+          code: "model_error",
+          message: "The model could not generate a reply.",
+        },
+      },
+    });
+    expect(JSON.stringify(events.at(-1))).not.toContain("private provider detail");
   });
 
   it("backfills legacy event correlation before enforcing non-null columns", async () => {

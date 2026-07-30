@@ -210,6 +210,75 @@ describe("Agent protocol v1", () => {
     expect(parseAgentStreamItem(event)).toEqual(event);
   });
 
+  it("accepts a durable turn started event and requires its turn identity", () => {
+    const event = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: "event-turn-started-1",
+      cursor: "cursor-2",
+      eventType: "turn.started",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      turnId: "turn-1",
+      occurredAt: "2026-07-30T08:00:01.000Z",
+      causationId: "turn-1",
+      correlationId: "turn-1",
+      payload: { status: "running" },
+    } as const;
+
+    expect(parseAgentStreamItem(event)).toEqual(event);
+    const { turnId, ...withoutTurnId } = event;
+    expect(turnId).toBe("turn-1");
+    expect(() => parseAgentStreamItem(withoutTurnId)).toThrowError(/Agent stream item/);
+  });
+
+  it("accepts a durable completed turn event with a closed payload", () => {
+    const event = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: "event-turn-completed-1",
+      cursor: "cursor-3",
+      eventType: "turn.completed",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      turnId: "turn-1",
+      occurredAt: "2026-07-30T08:00:02.000Z",
+      causationId: "turn-1",
+      correlationId: "turn-1",
+      payload: { status: "completed" },
+    } as const;
+
+    expect(parseAgentStreamItem(event)).toEqual(event);
+    expect(() =>
+      parseAgentStreamItem({ ...event, payload: { status: "completed", hidden: true } }),
+    ).toThrowError(/Agent stream item/);
+  });
+
+  it("accepts a durable failed turn event with a public error", () => {
+    const event = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: "event-turn-failed-1",
+      cursor: "cursor-4",
+      eventType: "turn.failed",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      turnId: "turn-1",
+      occurredAt: "2026-07-30T08:00:02.000Z",
+      causationId: "turn-1",
+      correlationId: "turn-1",
+      payload: {
+        status: "failed",
+        error: { code: "model_rejected", message: "模型无法处理该请求。" },
+      },
+    } as const;
+
+    expect(parseAgentStreamItem(event)).toEqual(event);
+    expect(() => parseAgentStreamItem({ ...event, payload: { status: "failed" } })).toThrowError(
+      /Agent stream item/,
+    );
+  });
+
   it("rejects a persistent event without correlation metadata", () => {
     expect(() =>
       parseAgentStreamItem({

@@ -12,6 +12,7 @@ import {
 
 import type { AgentDatabase } from "./database.js";
 import type { AgentServerApplication } from "./server.js";
+import type { TurnWakeupPublisher } from "./turn-wakeup-queue.js";
 
 export interface AgentIdGenerator {
   eventId(): string;
@@ -22,6 +23,7 @@ export interface AgentIdGenerator {
 export interface CreatePostgresAgentApplicationOptions {
   clock?: () => Date;
   ids?: AgentIdGenerator;
+  turnWakeupPublisher: TurnWakeupPublisher;
 }
 
 const defaultIds: AgentIdGenerator = {
@@ -67,9 +69,55 @@ function duplicateAcceptance(acceptance: AgentCommandAcceptance): AgentCommandAc
   return { ...acceptance, status: "duplicate" };
 }
 
+export async function appendAgentEvent(
+  transaction: Transaction<AgentDatabase>,
+  eventId: string,
+  input: {
+    eventType: AgentEvent["eventType"];
+    documentRef: string;
+    conversationId: string;
+    turnId?: string;
+    occurredAt: Date;
+    causationId: string;
+    correlationId: string;
+    payload: Record<string, unknown>;
+  },
+): Promise<AgentEvent> {
+  const inserted = await transaction
+    .insertInto("agent_events")
+    .values({
+      event_id: eventId,
+      event_type: input.eventType,
+      document_ref: input.documentRef,
+      conversation_id: input.conversationId,
+      turn_id: input.turnId ?? null,
+      occurred_at: input.occurredAt,
+      causation_id: input.causationId,
+      correlation_id: input.correlationId,
+      payload: input.payload,
+    })
+    .returning("cursor")
+    .executeTakeFirstOrThrow();
+
+  return parseAgentStreamItem({
+    streamItemType: "event",
+    protocolVersion: AGENT_PROTOCOL_VERSION,
+    eventId,
+    cursor: encodeCursor(inserted.cursor),
+    eventType: input.eventType,
+    documentRef: input.documentRef,
+    conversationId: input.conversationId,
+    ...(input.turnId ? { turnId: input.turnId } : {}),
+    occurredAt: input.occurredAt.toISOString(),
+    causationId: input.causationId,
+    correlationId: input.correlationId,
+    payload: input.payload,
+  });
+}
+
 export function createPostgresAgentApplication(
   database: Kysely<AgentDatabase>,
-  options: CreatePostgresAgentApplicationOptions = {},
+  options: CreatePostgresAgentApplicationOptions,
 ): AgentServerApplication {
   const clock = options.clock ?? (() => new Date());
   const ids = options.ids ?? defaultIds;
@@ -102,37 +150,7 @@ export function createPostgresAgentApplication(
       payload: Record<string, unknown>;
     },
   ): Promise<AgentEvent> {
-    const eventId = ids.eventId();
-    const inserted = await transaction
-      .insertInto("agent_events")
-      .values({
-        event_id: eventId,
-        event_type: input.eventType,
-        document_ref: input.documentRef,
-        conversation_id: input.conversationId,
-        turn_id: input.turnId ?? null,
-        occurred_at: input.occurredAt,
-        causation_id: input.causationId,
-        correlation_id: input.correlationId,
-        payload: input.payload,
-      })
-      .returning("cursor")
-      .executeTakeFirstOrThrow();
-
-    return parseAgentStreamItem({
-      streamItemType: "event",
-      protocolVersion: AGENT_PROTOCOL_VERSION,
-      eventId,
-      cursor: encodeCursor(inserted.cursor),
-      eventType: input.eventType,
-      documentRef: input.documentRef,
-      conversationId: input.conversationId,
-      ...(input.turnId ? { turnId: input.turnId } : {}),
-      occurredAt: input.occurredAt.toISOString(),
-      causationId: input.causationId,
-      correlationId: input.correlationId,
-      payload: input.payload,
-    });
+    return appendAgentEvent(transaction, ids.eventId(), input);
   }
 
   async function execute(command: AgentCommand): Promise<AgentCommandAcceptance> {
@@ -372,7 +390,7 @@ export function createPostgresAgentApplication(
           .select("turn_id")
           .where("document_ref", "=", command.documentRef)
           .where("conversation_id", "=", command.conversationId)
-          .where("status", "=", "queued")
+          .where("status", "in", ["queued", "running"])
           .executeTakeFirst();
         if (activeTurn) {
           return saveAcceptance(transaction, command.documentRef, command.commandId, {
@@ -484,6 +502,7 @@ export function createPostgresAgentApplication(
         correlationId: turnId,
         payload: { messageId, status: "queued" },
       });
+      await options.turnWakeupPublisher.enqueue(transaction, turnId);
       return saveAcceptance(transaction, command.documentRef, command.commandId, {
         status: "accepted",
         commandId: command.commandId,

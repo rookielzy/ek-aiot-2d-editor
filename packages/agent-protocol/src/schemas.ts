@@ -268,6 +268,69 @@ const turnQueuedEventSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+const turnStartedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "turn.started" },
+    payload: {
+      type: "object",
+      properties: {
+        status: { const: "running" },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const turnCompletedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "turn.completed" },
+    payload: {
+      type: "object",
+      properties: {
+        status: { const: "completed" },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const turnFailedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "turn.failed" },
+    payload: {
+      type: "object",
+      properties: {
+        status: { const: "failed" },
+        error: {
+          type: "object",
+          properties: {
+            code: { type: "string", minLength: 1 },
+            message: { type: "string", minLength: 1 },
+          },
+          required: ["code", "message"],
+          additionalProperties: false,
+        },
+      },
+      required: ["status", "error"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 const contentBlockCompletedEventSchema = {
   type: "object",
   properties: {
@@ -284,7 +347,7 @@ const contentBlockCompletedEventSchema = {
       additionalProperties: false,
     },
   },
-  required: [...eventEnvelopeRequired, "payload"],
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
@@ -317,6 +380,9 @@ export const agentEventSchema = {
     conversationLifecycleEventSchema,
     userMessageEventSchema,
     turnQueuedEventSchema,
+    turnStartedEventSchema,
+    turnCompletedEventSchema,
+    turnFailedEventSchema,
     contentBlockCompletedEventSchema,
     toolExecutionEventSchema,
   ],

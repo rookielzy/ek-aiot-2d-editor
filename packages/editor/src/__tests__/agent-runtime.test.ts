@@ -411,6 +411,36 @@ describe("editor Agent runtime", () => {
     ]);
   });
 
+  it("projects a durable turn failure as a public timeline error", async () => {
+    const transport = new FakeAgentTransport();
+    const runtime = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    await runtime.start();
+
+    transport.emit(
+      createEvent(
+        "event-failed",
+        "cursor-failed",
+        "turn.failed",
+        {
+          status: "failed",
+          error: { code: "model_rejected", message: "模型无法处理该请求。" },
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+
+    expect(runtime.state.value.timeline).toEqual([
+      {
+        id: "event-failed",
+        turnId: "turn-1",
+        kind: "error",
+        code: "model_rejected",
+        message: "模型无法处理该请求。",
+      },
+    ]);
+  });
+
   it("deduplicates persistent events by eventId", async () => {
     const transport = new FakeAgentTransport();
     const runtime = createEditorAgentRuntime({ config: createCompleteConfig(transport) });

@@ -16,6 +16,7 @@ export type AgentTimelineItem =
   | { id: string; turnId?: string; kind: "user"; content: string }
   | { id: string; turnId?: string; kind: "reasoning"; content: string }
   | { id: string; turnId?: string; kind: "assistant"; content: string }
+  | { id: string; turnId?: string; kind: "error"; code: string; message: string }
   | {
       id: string;
       turnId?: string;
@@ -223,6 +224,14 @@ export function createEditorAgentRuntime(
         turnId: event.turnId,
         kind: event.payload.kind,
         content: event.payload.text,
+      });
+    } else if (event.eventType === "turn.failed") {
+      timeline.push({
+        id: event.eventId,
+        turnId: event.turnId,
+        kind: "error",
+        code: event.payload.error.code,
+        message: event.payload.error.message,
       });
     } else {
       updateExecution(event, timeline);

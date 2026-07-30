@@ -287,6 +287,16 @@ describe("EditorShell Agent workspace", () => {
       },
       "turn-2",
     );
+    transport.emit(
+      "event-8",
+      "cursor-8",
+      "turn.failed",
+      {
+        status: "failed",
+        error: { code: "model_rejected", message: "模型无法处理该请求。" },
+      },
+      "turn-2",
+    );
     await nextTick();
 
     const workspace = mounted.host.querySelector('[data-testid="agent-workspace"]');
@@ -298,6 +308,9 @@ describe("EditorShell Agent workspace", () => {
     expect(trace?.textContent).toContain("先定位标题节点。");
     expect(trace?.textContent).toContain("nodes.find");
     expect(assistantMessage?.textContent).toContain("已找到标题节点。");
+    const turnError = workspace?.querySelector('[data-testid="agent-turn-error"]');
+    expect(turnError?.textContent).toContain("model_rejected");
+    expect(turnError?.textContent).toContain("模型无法处理该请求。");
     expect(userMessage?.compareDocumentPosition(trace as Node)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
