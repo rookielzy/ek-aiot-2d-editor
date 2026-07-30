@@ -100,6 +100,10 @@ class FakeAgentTransport implements AgentTransport {
 
   emit(item: unknown): void {
     this.durableItems.push(item);
+    this.emitLive(item);
+  }
+
+  emitLive(item: unknown): void {
     for (const subscription of this.subscriptions) {
       if (!subscription.unsubscribed) subscription.subscriber.onItem(item);
     }
@@ -279,7 +283,22 @@ describe("editor Agent runtime", () => {
         "conversation-default",
       ),
     );
-    expect(first.state.value.timeline).toHaveLength(1);
+    transport.emit(
+      createEvent(
+        "event-2",
+        "2",
+        "content_block.completed",
+        {
+          blockId: "turn-1:assistant",
+          attemptId: "attempt-1",
+          kind: "assistant",
+          text: "刷新后从完整内容块恢复",
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    expect(first.state.value.timeline).toHaveLength(2);
     first.dispose();
 
     const refreshed = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
@@ -292,8 +311,14 @@ describe("editor Agent runtime", () => {
         kind: "user",
         content: "刷新后仍然存在",
       },
+      {
+        id: "turn-1:assistant",
+        turnId: "turn-1",
+        kind: "assistant",
+        content: "刷新后从完整内容块恢复",
+      },
     ]);
-    expect(refreshed.state.value.cursor).toBe("1");
+    expect(refreshed.state.value.cursor).toBe("2");
   });
 
   it("projects one Fake Transport turn into an auditable timeline", async () => {
@@ -326,6 +351,7 @@ describe("editor Agent runtime", () => {
         "content_block.completed",
         {
           blockId: "reasoning-1",
+          attemptId: "attempt-1",
           kind: "reasoning",
           text: "先定位标题节点，再检查文本修改范围。",
         },
@@ -354,6 +380,7 @@ describe("editor Agent runtime", () => {
         "content_block.completed",
         {
           blockId: "reply-1",
+          attemptId: "attempt-1",
           kind: "assistant",
           text: "已找到标题节点，下一步可以修改文本。",
         },
@@ -461,6 +488,80 @@ describe("editor Agent runtime", () => {
     transport.emit(event);
 
     expect(runtime.state.value.timeline).toHaveLength(1);
+  });
+
+  it("merges active snapshots and offset deltas without joining model attempts", async () => {
+    const transport = new FakeAgentTransport();
+    const runtime = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    await runtime.start();
+    const durableCursor = runtime.state.value.cursor;
+
+    transport.emitLive({
+      streamItemType: "active_content_snapshot",
+      protocolVersion: 1,
+      documentRef: "document-1",
+      blocks: [
+        {
+          conversationId: "conversation-default",
+          turnId: "turn-streaming",
+          blockId: "turn-streaming:assistant",
+          attemptId: "attempt-old",
+          kind: "assistant",
+          text: "abc",
+        },
+      ],
+    });
+    const oldDelta = {
+      streamItemType: "content_delta",
+      protocolVersion: 1,
+      documentRef: "document-1",
+      conversationId: "conversation-default",
+      turnId: "turn-streaming",
+      blockId: "turn-streaming:assistant",
+      attemptId: "attempt-old",
+      kind: "assistant",
+      offset: 3,
+      text: "def",
+    } as const;
+    transport.emitLive(oldDelta);
+    transport.emitLive(oldDelta);
+    transport.emitLive({ ...oldDelta, offset: 4, text: "efg" });
+    expect(runtime.state.value.timeline[runtime.state.value.timeline.length - 1]).toMatchObject({
+      content: "abcdefg",
+    });
+
+    const newDelta = { ...oldDelta, attemptId: "attempt-new", offset: 0, text: "new" };
+    transport.emitLive(newDelta);
+    transport.emitLive({ ...oldDelta, offset: 7, text: "late" });
+    expect(runtime.state.value.timeline[runtime.state.value.timeline.length - 1]).toMatchObject({
+      content: "new",
+    });
+    expect(runtime.state.value.cursor).toBe(durableCursor);
+
+    transport.emit(
+      createEvent(
+        "event-completed",
+        "cursor-completed",
+        "content_block.completed",
+        {
+          blockId: "turn-streaming:assistant",
+          attemptId: "attempt-new",
+          kind: "assistant",
+          text: "new complete",
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    expect(runtime.state.value.timeline.filter((item) => item.kind === "assistant")).toEqual([
+      {
+        id: "turn-streaming:assistant",
+        turnId: "turn-1",
+        kind: "assistant",
+        content: "new complete",
+      },
+    ]);
+    expect(runtime.state.value.cursor).toBe("cursor-completed");
   });
 
   it("shares an in-flight start and creates only one subscription", async () => {

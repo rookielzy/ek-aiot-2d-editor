@@ -340,10 +340,11 @@ const contentBlockCompletedEventSchema = {
       type: "object",
       properties: {
         blockId: { type: "string", minLength: 1 },
+        attemptId: { type: "string", minLength: 1 },
         kind: { enum: ["reasoning", "assistant"] },
         text: { type: "string" },
       },
-      required: ["blockId", "kind", "text"],
+      required: ["blockId", "attemptId", "kind", "text"],
       additionalProperties: false,
     },
   },
@@ -390,7 +391,68 @@ export const agentEventSchema = {
 
 export type AgentEvent = FromSchema<typeof agentEventSchema>;
 
-export const agentStreamItemSchema = agentEventSchema;
+export const contentDeltaSchema = {
+  type: "object",
+  properties: {
+    streamItemType: { const: "content_delta" },
+    protocolVersion: { const: AGENT_PROTOCOL_VERSION },
+    documentRef: { type: "string", minLength: 1 },
+    conversationId: { type: "string", minLength: 1 },
+    turnId: { type: "string", minLength: 1 },
+    blockId: { type: "string", minLength: 1 },
+    attemptId: { type: "string", minLength: 1 },
+    kind: { enum: ["reasoning", "assistant"] },
+    offset: { type: "integer", minimum: 0 },
+    text: { type: "string", minLength: 1 },
+  },
+  required: [
+    "streamItemType",
+    "protocolVersion",
+    "documentRef",
+    "conversationId",
+    "turnId",
+    "blockId",
+    "attemptId",
+    "kind",
+    "offset",
+    "text",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const activeContentBlockSchema = {
+  type: "object",
+  properties: {
+    conversationId: { type: "string", minLength: 1 },
+    turnId: { type: "string", minLength: 1 },
+    blockId: { type: "string", minLength: 1 },
+    attemptId: { type: "string", minLength: 1 },
+    kind: { enum: ["reasoning", "assistant"] },
+    text: { type: "string" },
+  },
+  required: ["conversationId", "turnId", "blockId", "attemptId", "kind", "text"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const activeContentSnapshotSchema = {
+  type: "object",
+  properties: {
+    streamItemType: { const: "active_content_snapshot" },
+    protocolVersion: { const: AGENT_PROTOCOL_VERSION },
+    documentRef: { type: "string", minLength: 1 },
+    blocks: { type: "array", items: activeContentBlockSchema },
+  },
+  required: ["streamItemType", "protocolVersion", "documentRef", "blocks"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export type ContentDelta = FromSchema<typeof contentDeltaSchema>;
+export type ActiveContentSnapshot = FromSchema<typeof activeContentSnapshotSchema>;
+export type ActiveContentBlock = ActiveContentSnapshot["blocks"][number];
+
+export const agentStreamItemSchema = {
+  anyOf: [agentEventSchema, contentDeltaSchema, activeContentSnapshotSchema],
+} as const satisfies JSONSchema;
 export type AgentStreamItem = FromSchema<typeof agentStreamItemSchema>;
 
 export const agentCommandAcceptanceSchema = {

@@ -52,11 +52,26 @@ export interface AgentEventsTable {
   payload: JsonColumn<Record<string, unknown>>;
 }
 
+export interface AgentContentBlocksTable {
+  block_id: string;
+  attempt_id: string;
+  document_ref: string;
+  conversation_id: string;
+  turn_id: string;
+  kind: "reasoning" | "assistant";
+  status: "active" | "completed" | "interrupted";
+  text: string;
+  created_at: Timestamp;
+  updated_at: MutableTimestamp;
+  completed_at: NullableMutableTimestamp;
+}
+
 export interface AgentDatabase {
   agent_commands: AgentCommandsTable;
   agent_conversations: AgentConversationsTable;
   agent_turns: AgentTurnsTable;
   agent_events: AgentEventsTable;
+  agent_content_blocks: AgentContentBlocksTable;
 }
 
 export function createAgentDatabase(connectionString: string): Kysely<AgentDatabase> {

@@ -24,7 +24,11 @@ import {
   startPgBossTurnWorker,
   TURN_WAKEUP_QUEUE,
 } from "../turn-wakeup-queue.js";
-import { createScriptedAgentModel, createTurnWorker } from "../turn-worker.js";
+import {
+  createFakeAgentModel,
+  createScriptedAgentModel,
+  createTurnWorker,
+} from "../turn-worker.js";
 
 const describeDatabase = process.env.AGENT_SERVER_DATABASE_TESTS === "1" ? describe : describe.skip;
 
@@ -62,6 +66,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
   beforeEach(async () => {
     await boss.deleteAllJobs(TURN_WAKEUP_QUEUE);
     await database.deleteFrom("agent_events").execute();
+    await database.deleteFrom("agent_content_blocks").execute();
     await database.deleteFrom("agent_turns").execute();
     await database.deleteFrom("agent_conversations").execute();
     await database.deleteFrom("agent_commands").execute();
@@ -437,7 +442,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
         reply: "当前画布为空。",
       },
     ]);
-    const worker = createTurnWorker(database, model);
+    const worker = createTurnWorker(database, model, { attemptId: () => "attempt-worker" });
 
     const workId = await startPgBossTurnWorker(boss, worker);
     try {
@@ -476,11 +481,13 @@ describeDatabase("Agent server PostgreSQL application", () => {
     ).toEqual([
       {
         blockId: `${turnId}:reasoning`,
+        attemptId: "attempt-worker",
         kind: "reasoning",
         text: "先读取已持久化的用户意图。",
       },
       {
         blockId: `${turnId}:assistant`,
+        attemptId: "attempt-worker",
         kind: "assistant",
         text: "当前画布为空。",
       },
@@ -508,6 +515,185 @@ describeDatabase("Agent server PostgreSQL application", () => {
         .where("turn_id", "=", turnId)
         .executeTakeFirstOrThrow(),
     ).resolves.toEqual({ status: "completed" });
+  });
+
+  it("exposes active content snapshots and compacts them into completed blocks", async () => {
+    const application = createApplication();
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-streaming-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-streaming",
+      conversationId: "conversation-streaming",
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-streaming-turn",
+      commandType: "turn.start",
+      documentRef: "document-streaming",
+      conversationId: "conversation-streaming",
+      payload: { content: "流式回答" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    let continueGeneration!: () => void;
+    const generationPaused = new Promise<void>((resolve) => {
+      continueGeneration = resolve;
+    });
+    let contentStarted!: () => void;
+    const contentWasStarted = new Promise<void>((resolve) => {
+      contentStarted = resolve;
+    });
+    const model = createFakeAgentModel(async (_input, stream) => {
+      await stream.emit({ kind: "reasoning", text: "先检查" });
+      contentStarted();
+      await generationPaused;
+      await stream.emit({ kind: "assistant", text: "完成回复" });
+      return { status: "completed", reasoning: "先检查", reply: "完成回复" };
+    });
+    const worker = createTurnWorker(database, model, { attemptId: () => "attempt-streaming" });
+    const work = worker.processTurn(acceptance.turnId);
+    await contentWasStarted;
+
+    await expect(application.listActiveContent("document-streaming")).resolves.toEqual([
+      {
+        conversationId: "conversation-streaming",
+        turnId: acceptance.turnId,
+        blockId: `${acceptance.turnId}:reasoning`,
+        attemptId: "attempt-streaming",
+        kind: "reasoning",
+        text: "先检查",
+      },
+    ]);
+
+    continueGeneration();
+    await expect(work).resolves.toEqual({ status: "completed" });
+    await expect(application.listActiveContent("document-streaming")).resolves.toEqual([]);
+    await expect(
+      database
+        .selectFrom("agent_content_blocks")
+        .select(["attempt_id", "kind", "status", "text"])
+        .where("turn_id", "=", acceptance.turnId)
+        .orderBy("kind")
+        .execute(),
+    ).resolves.toEqual([
+      {
+        attempt_id: "attempt-streaming",
+        kind: "assistant",
+        status: "completed",
+        text: "完成回复",
+      },
+      {
+        attempt_id: "attempt-streaming",
+        kind: "reasoning",
+        status: "completed",
+        text: "先检查",
+      },
+    ]);
+  });
+
+  it("retries an interrupted stream with a new attempt without joining their content", async () => {
+    const application = createApplication();
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-retry-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-retry",
+      conversationId: "conversation-retry",
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-retry-turn",
+      commandType: "turn.start",
+      documentRef: "document-retry",
+      conversationId: "conversation-retry",
+      payload: { content: "重试回答" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const attempts = ["attempt-old", "attempt-new"];
+    const model = createScriptedAgentModel([
+      async (_input, stream) => {
+        await stream.emit({ kind: "assistant", text: "旧片段" });
+        throw new Error("stream interrupted");
+      },
+      async (_input, stream) => {
+        await stream.emit({ kind: "assistant", text: "新回复" });
+        return { status: "completed", reply: "新回复" };
+      },
+    ]);
+    const worker = createTurnWorker(database, model, { attemptId: () => attempts.shift()! });
+
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({ status: "completed" });
+    const completed = (await application.listEvents("document-retry")).filter(
+      (event) => event.eventType === "content_block.completed",
+    );
+    expect(completed).toHaveLength(1);
+    expect(completed[0]?.payload).toEqual({
+      blockId: `${acceptance.turnId}:assistant`,
+      attemptId: "attempt-new",
+      kind: "assistant",
+      text: "新回复",
+    });
+    await expect(
+      database
+        .selectFrom("agent_content_blocks")
+        .select(["attempt_id", "status", "text"])
+        .where("turn_id", "=", acceptance.turnId)
+        .orderBy("attempt_id")
+        .execute(),
+    ).resolves.toEqual([
+      { attempt_id: "attempt-new", status: "completed", text: "新回复" },
+      { attempt_id: "attempt-old", status: "interrupted", text: "旧片段" },
+    ]);
+  });
+
+  it("retries when completed content differs from the model's streamed content", async () => {
+    const application = createApplication();
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-mismatched-content-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-mismatched-content",
+      conversationId: "conversation-mismatched-content",
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-mismatched-content-turn",
+      commandType: "turn.start",
+      documentRef: "document-mismatched-content",
+      conversationId: "conversation-mismatched-content",
+      payload: { content: "保持原始内容" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const attempts = ["attempt-mismatch", "attempt-consistent"];
+    const model = createScriptedAgentModel([
+      async (_input, stream) => {
+        await stream.emit({ kind: "assistant", text: "实际流内容" });
+        return { status: "completed", reply: "不一致的完成内容" };
+      },
+      async (_input, stream) => {
+        await stream.emit({ kind: "assistant", text: "一致内容" });
+        return { status: "completed", reply: "一致内容" };
+      },
+    ]);
+
+    await expect(
+      createTurnWorker(database, model, { attemptId: () => attempts.shift()! }).processTurn(
+        acceptance.turnId,
+      ),
+    ).resolves.toEqual({ status: "completed" });
+    const completed = (await application.listEvents("document-mismatched-content")).filter(
+      (event) => event.eventType === "content_block.completed",
+    );
+    expect(completed).toHaveLength(1);
+    expect(completed[0]?.payload).toEqual({
+      blockId: `${acceptance.turnId}:assistant`,
+      attemptId: "attempt-consistent",
+      kind: "assistant",
+      text: "一致内容",
+    });
   });
 
   it("resumes a running turn without inventing reasoning", async () => {
@@ -541,9 +727,11 @@ describeDatabase("Agent server PostgreSQL application", () => {
       },
     ]);
 
-    await expect(createTurnWorker(database, model).processTurn(acceptance.turnId)).resolves.toEqual(
-      { status: "completed" },
-    );
+    await expect(
+      createTurnWorker(database, model, { attemptId: () => "attempt-running" }).processTurn(
+        acceptance.turnId,
+      ),
+    ).resolves.toEqual({ status: "completed" });
     const events = await application.listEvents("document-running");
     expect(events.filter((event) => event.eventType === "turn.started")).toEqual([]);
     expect(
@@ -553,6 +741,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
     ).toEqual([
       {
         blockId: `${acceptance.turnId}:assistant`,
+        attemptId: "attempt-running",
         kind: "assistant",
         text: "这是最终回复。",
       },

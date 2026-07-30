@@ -20,6 +20,9 @@ describe("Agent server HTTP boundary", () => {
       async listEvents() {
         return [];
       },
+      async listActiveContent() {
+        return [];
+      },
     };
     const server = createAgentServer({ application });
 
@@ -72,6 +75,9 @@ describe("Agent server HTTP boundary", () => {
         requestedCursors.push(afterCursor);
         return [event];
       },
+      async listActiveContent() {
+        return [];
+      },
     };
     const server = createAgentServer({ application, eventPollIntervalMs: 10 });
     const address = await server.listen({ host: "127.0.0.1", port: 0 });
@@ -104,6 +110,9 @@ describe("Agent server HTTP boundary", () => {
       async listEvents() {
         return [];
       },
+      async listActiveContent() {
+        return [];
+      },
     };
     const server = createAgentServer({ application, eventPollIntervalMs: 10 });
     const address = await server.listen({ host: "127.0.0.1", port: 0 });
@@ -117,6 +126,74 @@ describe("Agent server HTTP boundary", () => {
     const firstFrame = new TextDecoder().decode((await reader.read()).value);
 
     expect(firstFrame).toContain("event: agent-caught-up");
+    controller.abort();
+    await reader.cancel().catch(() => undefined);
+    await server.close();
+  });
+
+  it("recovers missed content notifications by polling after replay and snapshot", async () => {
+    const durableEvent = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: "event-turn-started",
+      cursor: "postgres:2",
+      eventType: "turn.started",
+      documentRef: "document-1",
+      conversationId: "conversation-default",
+      turnId: "turn-1",
+      occurredAt: "2026-07-30T08:00:00.000Z",
+      causationId: "turn-1",
+      correlationId: "turn-1",
+      payload: { status: "running" },
+    } as const;
+    let snapshotReads = 0;
+    const application: AgentServerApplication = {
+      async execute(command) {
+        return { status: "accepted", commandId: command.commandId };
+      },
+      async listEvents() {
+        return [durableEvent];
+      },
+      async listActiveContent() {
+        snapshotReads += 1;
+        return [
+          {
+            conversationId: "conversation-default",
+            turnId: "turn-1",
+            blockId: "turn-1:assistant",
+            attemptId: "attempt-1",
+            kind: "assistant",
+            text: snapshotReads === 1 ? "正在" : "正在生成",
+          },
+        ];
+      },
+    };
+    const server = createAgentServer({ application, eventPollIntervalMs: 10 });
+    const address = await server.listen({ host: "127.0.0.1", port: 0 });
+    const controller = new AbortController();
+    const response = await fetch(`${address}/v1/events?documentRef=document-1`, {
+      signal: controller.signal,
+    });
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("SSE response body is missing.");
+    const decoder = new TextDecoder();
+    let stream = "";
+    while (!stream.includes('"streamItemType":"content_delta"')) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      stream += decoder.decode(chunk.value, { stream: true });
+    }
+
+    const durableIndex = stream.indexOf(`data: ${JSON.stringify(durableEvent)}`);
+    const snapshotIndex = stream.indexOf('"streamItemType":"active_content_snapshot"');
+    const caughtUpIndex = stream.indexOf("event: agent-caught-up");
+    const deltaIndex = stream.indexOf('"streamItemType":"content_delta"');
+    expect(durableIndex).toBeGreaterThanOrEqual(0);
+    expect(snapshotIndex).toBeGreaterThan(durableIndex);
+    expect(caughtUpIndex).toBeGreaterThan(snapshotIndex);
+    expect(deltaIndex).toBeGreaterThan(caughtUpIndex);
+    expect(stream).toContain('"offset":2,"text":"生成"');
+
     controller.abort();
     await reader.cancel().catch(() => undefined);
     await server.close();

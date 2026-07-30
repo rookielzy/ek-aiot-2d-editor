@@ -75,6 +75,7 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
     });
     this.emit(command, turnId, "content_block.completed", {
       blockId: `fake-reasoning-${command.commandId}`,
+      attemptId: `fake-attempt-${command.commandId}`,
       kind: "reasoning",
       text: "我会先识别这条指令涉及的画布目标，再确认需要执行的操作。",
     });
@@ -90,6 +91,7 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
     });
     this.emit(command, turnId, "content_block.completed", {
       blockId: `fake-reply-${command.commandId}`,
+      attemptId: `fake-attempt-${command.commandId}`,
       kind: "assistant",
       text: "Fake Transport 已收到指令并完成演示回合。",
     });

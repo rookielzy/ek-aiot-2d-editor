@@ -4,10 +4,11 @@ import type { Kysely, Transaction } from "kysely";
 
 import {
   AGENT_PROTOCOL_VERSION,
-  parseAgentStreamItem,
+  parseAgentEvent,
   type AgentCommand,
   type AgentCommandAcceptance,
   type AgentEvent,
+  type ActiveContentBlock,
 } from "@ek-aiot/agent-protocol";
 
 import type { AgentDatabase } from "./database.js";
@@ -99,7 +100,7 @@ export async function appendAgentEvent(
     .returning("cursor")
     .executeTakeFirstOrThrow();
 
-  return parseAgentStreamItem({
+  return parseAgentEvent({
     streamItemType: "event",
     protocolVersion: AGENT_PROTOCOL_VERSION,
     eventId,
@@ -523,7 +524,7 @@ export function createPostgresAgentApplication(
     const rows = await query.orderBy("cursor", "asc").execute();
 
     return rows.map((row) =>
-      parseAgentStreamItem({
+      parseAgentEvent({
         streamItemType: "event",
         protocolVersion: AGENT_PROTOCOL_VERSION,
         eventId: row.event_id,
@@ -540,5 +541,25 @@ export function createPostgresAgentApplication(
     );
   }
 
-  return { execute, listEvents };
+  async function listActiveContent(documentRef: string): Promise<ActiveContentBlock[]> {
+    const rows = await database
+      .selectFrom("agent_content_blocks")
+      .select(["conversation_id", "turn_id", "block_id", "attempt_id", "kind", "text"])
+      .where("document_ref", "=", documentRef)
+      .where("status", "=", "active")
+      .orderBy("created_at", "asc")
+      .orderBy("block_id", "asc")
+      .execute();
+
+    return rows.map((row) => ({
+      conversationId: row.conversation_id,
+      turnId: row.turn_id,
+      blockId: row.block_id,
+      attemptId: row.attempt_id,
+      kind: row.kind,
+      text: row.text,
+    }));
+  }
+
+  return { execute, listEvents, listActiveContent };
 }

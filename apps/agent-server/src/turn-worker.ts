@@ -1,15 +1,25 @@
 import { randomUUID } from "node:crypto";
 
-import { sql, type Kysely } from "kysely";
+import { sql, type Kysely, type Selectable } from "kysely";
 
 import { appendAgentEvent } from "./application.js";
 import type { AgentDatabase, AgentTurnsTable } from "./database.js";
 
 export interface AgentModelInput {
+  attemptId: string;
   turnId: string;
   documentRef: string;
   conversationId: string;
   userMessage: string;
+}
+
+export interface AgentModelDelta {
+  kind: "reasoning" | "assistant";
+  text: string;
+}
+
+export interface AgentModelStream {
+  emit(delta: AgentModelDelta): Promise<void>;
 }
 
 export type AgentModelResult =
@@ -27,12 +37,15 @@ export type AgentModelResult =
     };
 
 export interface AgentModel {
-  generate(input: AgentModelInput): Promise<AgentModelResult>;
+  generate(input: AgentModelInput, stream: AgentModelStream): Promise<AgentModelResult>;
 }
 
 type ScriptedModelStep =
   | AgentModelResult
-  | ((input: AgentModelInput) => AgentModelResult | Promise<AgentModelResult>);
+  | ((
+      input: AgentModelInput,
+      stream: AgentModelStream,
+    ) => AgentModelResult | Promise<AgentModelResult>);
 
 export interface TurnWorker {
   processTurn(
@@ -43,21 +56,26 @@ export interface TurnWorker {
 export interface CreateTurnWorkerOptions {
   clock?: () => Date;
   eventId?: () => string;
+  attemptId?: () => string;
+  maxModelAttempts?: number;
 }
 
 export function createFakeAgentModel(
-  generate: (input: AgentModelInput) => AgentModelResult | Promise<AgentModelResult>,
+  generate: (
+    input: AgentModelInput,
+    stream: AgentModelStream,
+  ) => AgentModelResult | Promise<AgentModelResult>,
 ): AgentModel {
-  return { generate: async (input) => generate(input) };
+  return { generate: async (input, stream) => generate(input, stream) };
 }
 
 export function createScriptedAgentModel(script: readonly ScriptedModelStep[]): AgentModel {
   let nextStep = 0;
-  return createFakeAgentModel(async (input) => {
+  return createFakeAgentModel(async (input, stream) => {
     const step = script[nextStep];
     if (!step) throw new Error("The scripted Agent model has no result for this invocation.");
     nextStep += 1;
-    return typeof step === "function" ? step(input) : step;
+    return typeof step === "function" ? step(input, stream) : step;
   });
 }
 
@@ -80,6 +98,63 @@ export function createTurnWorker(
 ): TurnWorker {
   const clock = options.clock ?? (() => new Date());
   const eventId = options.eventId ?? randomUUID;
+  const attemptId = options.attemptId ?? randomUUID;
+  const maxModelAttempts = options.maxModelAttempts ?? 2;
+  if (!Number.isInteger(maxModelAttempts) || maxModelAttempts < 1) {
+    throw new Error("maxModelAttempts must be a positive integer.");
+  }
+
+  async function appendContentDelta(
+    connection: Kysely<AgentDatabase>,
+    turn: Selectable<AgentTurnsTable>,
+    currentAttemptId: string,
+    accumulated: Map<AgentModelDelta["kind"], string>,
+    delta: AgentModelDelta,
+  ): Promise<void> {
+    if (!delta.text) return;
+    const text = `${accumulated.get(delta.kind) ?? ""}${delta.text}`;
+    accumulated.set(delta.kind, text);
+    const occurredAt = clock();
+    await connection
+      .insertInto("agent_content_blocks")
+      .values({
+        block_id: `${turn.turn_id}:${delta.kind}`,
+        attempt_id: currentAttemptId,
+        document_ref: turn.document_ref,
+        conversation_id: turn.conversation_id,
+        turn_id: turn.turn_id,
+        kind: delta.kind,
+        status: "active",
+        text,
+        created_at: occurredAt,
+        updated_at: occurredAt,
+        completed_at: null,
+      })
+      .onConflict((conflict) =>
+        conflict.columns(["block_id", "attempt_id"]).doUpdateSet({
+          status: "active",
+          text,
+          updated_at: occurredAt,
+          completed_at: null,
+        }),
+      )
+      .executeTakeFirstOrThrow();
+  }
+
+  async function interruptAttempt(
+    connection: Kysely<AgentDatabase>,
+    turnId: string,
+    currentAttemptId: string,
+  ): Promise<void> {
+    const occurredAt = clock();
+    await connection
+      .updateTable("agent_content_blocks")
+      .set({ status: "interrupted", updated_at: occurredAt, completed_at: occurredAt })
+      .where("turn_id", "=", turnId)
+      .where("attempt_id", "=", currentAttemptId)
+      .where("status", "=", "active")
+      .execute();
+  }
 
   async function processTurnLocked(
     connection: Kysely<AgentDatabase>,
@@ -122,23 +197,76 @@ export function createTurnWorker(
       .where("event_type", "=", "user_message.created")
       .orderBy("cursor", "asc")
       .executeTakeFirstOrThrow();
-    let result: AgentModelResult;
-    try {
-      result = await model.generate({
-        turnId,
-        documentRef: turn.document_ref,
-        conversationId: turn.conversation_id,
-        userMessage: userMessageFromPayload(userMessageEvent.payload),
-      });
-    } catch {
-      result = {
-        status: "failed",
-        error: {
-          code: "model_error",
-          message: "The model could not generate a reply.",
-        },
-      };
+    const recoveredAt = clock();
+    await connection
+      .updateTable("agent_content_blocks")
+      .set({ status: "interrupted", updated_at: recoveredAt, completed_at: recoveredAt })
+      .where("turn_id", "=", turnId)
+      .where("status", "=", "active")
+      .execute();
+    let result: AgentModelResult | undefined;
+    let completedAttemptId: string | undefined;
+    let completedContent: { reasoning?: string; reply: string } | undefined;
+    for (let attemptNumber = 1; attemptNumber <= maxModelAttempts; attemptNumber += 1) {
+      const currentAttemptId = attemptId();
+      const accumulated = new Map<AgentModelDelta["kind"], string>();
+      let deltaWrites = Promise.resolve();
+      try {
+        const attemptResult = await model.generate(
+          {
+            attemptId: currentAttemptId,
+            turnId,
+            documentRef: turn.document_ref,
+            conversationId: turn.conversation_id,
+            userMessage: userMessageFromPayload(userMessageEvent.payload),
+          },
+          {
+            emit: (delta) => {
+              deltaWrites = deltaWrites.then(() =>
+                appendContentDelta(connection, turn, currentAttemptId, accumulated, delta),
+              );
+              return deltaWrites;
+            },
+          },
+        );
+        await deltaWrites;
+        if (attemptResult.status === "completed") {
+          const streamedReasoning = accumulated.get("reasoning");
+          const streamedReply = accumulated.get("assistant");
+          if (
+            (streamedReasoning !== undefined && streamedReasoning !== attemptResult.reasoning) ||
+            (streamedReply !== undefined && streamedReply !== attemptResult.reply)
+          ) {
+            throw new Error("The completed model content differs from its streamed content.");
+          }
+          result = attemptResult;
+          completedAttemptId = currentAttemptId;
+          completedContent = {
+            ...(attemptResult.reasoning !== undefined
+              ? { reasoning: attemptResult.reasoning }
+              : {}),
+            reply: attemptResult.reply,
+          };
+        } else {
+          result = attemptResult;
+          await interruptAttempt(connection, turnId, currentAttemptId);
+        }
+        break;
+      } catch {
+        await deltaWrites.catch(() => undefined);
+        await interruptAttempt(connection, turnId, currentAttemptId);
+        if (attemptNumber === maxModelAttempts) {
+          result = {
+            status: "failed",
+            error: {
+              code: "model_error",
+              message: "The model could not generate a reply.",
+            },
+          };
+        }
+      }
     }
+    if (!result) throw new Error("The model attempt limit must be at least one.");
 
     return connection.transaction().execute(async (transaction) => {
       const current = await transaction
@@ -169,7 +297,47 @@ export function createTurnWorker(
         return { status: "failed" };
       }
 
-      if (result.reasoning !== undefined) {
+      if (!completedAttemptId) throw new Error("A completed model result requires an attemptId.");
+      if (!completedContent) throw new Error("A completed model result requires content.");
+      await transaction
+        .updateTable("agent_content_blocks")
+        .set({ status: "interrupted", updated_at: occurredAt, completed_at: occurredAt })
+        .where("attempt_id", "=", completedAttemptId)
+        .where("status", "=", "active")
+        .execute();
+
+      const saveCompletedBlock = async (
+        kind: AgentModelDelta["kind"],
+        text: string,
+      ): Promise<void> => {
+        await transaction
+          .insertInto("agent_content_blocks")
+          .values({
+            block_id: `${turnId}:${kind}`,
+            attempt_id: completedAttemptId,
+            document_ref: turn.document_ref,
+            conversation_id: turn.conversation_id,
+            turn_id: turnId,
+            kind,
+            status: "completed",
+            text,
+            created_at: occurredAt,
+            updated_at: occurredAt,
+            completed_at: occurredAt,
+          })
+          .onConflict((conflict) =>
+            conflict.columns(["block_id", "attempt_id"]).doUpdateSet({
+              status: "completed",
+              text,
+              updated_at: occurredAt,
+              completed_at: occurredAt,
+            }),
+          )
+          .executeTakeFirstOrThrow();
+      };
+
+      if (completedContent.reasoning !== undefined) {
+        await saveCompletedBlock("reasoning", completedContent.reasoning);
         await appendAgentEvent(transaction, eventId(), {
           eventType: "content_block.completed",
           documentRef: turn.document_ref,
@@ -180,11 +348,13 @@ export function createTurnWorker(
           correlationId: turnId,
           payload: {
             blockId: `${turnId}:reasoning`,
+            attemptId: completedAttemptId,
             kind: "reasoning",
-            text: result.reasoning,
+            text: completedContent.reasoning,
           },
         });
       }
+      await saveCompletedBlock("assistant", completedContent.reply);
       await appendAgentEvent(transaction, eventId(), {
         eventType: "content_block.completed",
         documentRef: turn.document_ref,
@@ -195,8 +365,9 @@ export function createTurnWorker(
         correlationId: turnId,
         payload: {
           blockId: `${turnId}:assistant`,
+          attemptId: completedAttemptId,
           kind: "assistant",
-          text: result.reply,
+          text: completedContent.reply,
         },
       });
       await transaction

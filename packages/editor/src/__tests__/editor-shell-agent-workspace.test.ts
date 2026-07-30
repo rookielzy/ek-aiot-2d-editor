@@ -242,6 +242,7 @@ describe("EditorShell Agent workspace", () => {
     });
     transport.emit("event-2", "cursor-2", "content_block.completed", {
       blockId: "reasoning-1",
+      attemptId: "attempt-1",
       kind: "reasoning",
       text: "先定位标题节点。",
     });
@@ -252,6 +253,7 @@ describe("EditorShell Agent workspace", () => {
     });
     transport.emit("event-4", "cursor-4", "content_block.completed", {
       blockId: "reply-1",
+      attemptId: "attempt-1",
       kind: "assistant",
       text: "已找到标题节点。",
     });
@@ -271,6 +273,7 @@ describe("EditorShell Agent workspace", () => {
       "content_block.completed",
       {
         blockId: "reasoning-2",
+        attemptId: "attempt-2",
         kind: "reasoning",
         text: "检查修改结果。",
       },
@@ -282,6 +285,7 @@ describe("EditorShell Agent workspace", () => {
       "content_block.completed",
       {
         blockId: "reply-2",
+        attemptId: "attempt-2",
         kind: "assistant",
         text: "检查完成。",
       },

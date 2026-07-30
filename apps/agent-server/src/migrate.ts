@@ -5,6 +5,7 @@ import type { AgentDatabase } from "./database.js";
 import * as initialMigration from "./migrations/001-initial.js";
 import * as requireEventCorrelationMigration from "./migrations/002-require-event-correlation.js";
 import * as conversationManagementMigration from "./migrations/003-conversation-management.js";
+import * as streamingContentBlocksMigration from "./migrations/004-streaming-content-blocks.js";
 
 const migrationProvider: MigrationProvider = {
   async getMigrations() {
@@ -12,6 +13,7 @@ const migrationProvider: MigrationProvider = {
       "001_initial": initialMigration,
       "002_require_event_correlation": requireEventCorrelationMigration,
       "003_conversation_management": conversationManagementMigration,
+      "004_streaming_content_blocks": streamingContentBlocksMigration,
     };
   },
 };

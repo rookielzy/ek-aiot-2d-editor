@@ -202,12 +202,54 @@ describe("Agent protocol v1", () => {
       correlationId: "turn-1",
       payload: {
         blockId: "block-1",
+        attemptId: "attempt-1",
         kind: "reasoning",
         text: "先确认标题节点。",
       },
     } as const;
 
     expect(parseAgentStreamItem(event)).toEqual(event);
+  });
+
+  it("accepts a live content delta without a persistent cursor", () => {
+    const delta = {
+      streamItemType: "content_delta",
+      protocolVersion: 1,
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      turnId: "turn-1",
+      blockId: "block-1",
+      attemptId: "attempt-1",
+      kind: "reasoning",
+      offset: 4,
+      text: "标题。",
+    } as const;
+
+    expect(parseAgentStreamItem(delta)).toEqual(delta);
+    expect(() => parseAgentStreamItem({ ...delta, offset: -1 })).toThrowError(/Agent stream item/);
+    expect(() => parseAgentStreamItem({ ...delta, cursor: "postgres:4" })).toThrowError(
+      /Agent stream item/,
+    );
+  });
+
+  it("accepts an active content snapshot with complete current text", () => {
+    const snapshot = {
+      streamItemType: "active_content_snapshot",
+      protocolVersion: 1,
+      documentRef: "document-1",
+      blocks: [
+        {
+          conversationId: "conversation-1",
+          turnId: "turn-1",
+          blockId: "block-1",
+          attemptId: "attempt-1",
+          kind: "assistant",
+          text: "正在生成回复",
+        },
+      ],
+    } as const;
+
+    expect(parseAgentStreamItem(snapshot)).toEqual(snapshot);
   });
 
   it("accepts a durable turn started event and requires its turn identity", () => {

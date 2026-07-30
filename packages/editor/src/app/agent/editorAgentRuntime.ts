@@ -5,9 +5,12 @@ import {
   AGENT_TOOL_CATALOG_VERSION,
   parseAgentCapabilities,
   parseAgentStreamItem,
+  type ActiveContentBlock,
   type AgentCommand,
+  type ContentDelta,
   type AgentEvent,
   type AgentEventSubscription,
+  type AgentStreamItem,
 } from "@ek-aiot/agent-protocol";
 
 import type { AgentDiagnostic, EditorAgentConfig } from "./editorAgentConfig";
@@ -80,6 +83,8 @@ export function createEditorAgentRuntime(
   const timelines = new Map<string, AgentTimelineItem[]>();
   const deletedConversationIds = new Set<string>();
   const seenEventIds = new Set<string>();
+  const activeBlocks = new Map<string, ActiveContentBlock & { text: string }>();
+  const supersededAttempts = new Map<string, Set<string>>();
   const createId = options.createId ?? defaultCreateId;
   let subscription: AgentEventSubscription | undefined;
   let startPromise: Promise<boolean> | undefined;
@@ -219,12 +224,20 @@ export function createEditorAgentRuntime(
         content: event.payload.content,
       });
     } else if (event.eventType === "content_block.completed") {
-      timeline.push({
+      const item: AgentTimelineItem = {
         id: event.payload.blockId,
         turnId: event.turnId,
         kind: event.payload.kind,
         content: event.payload.text,
-      });
+      };
+      const existingIndex = timeline.findIndex(
+        (candidate) =>
+          candidate.id === event.payload.blockId &&
+          (candidate.kind === "reasoning" || candidate.kind === "assistant"),
+      );
+      if (existingIndex === -1) timeline.push(item);
+      else timeline.splice(existingIndex, 1, item);
+      activeBlocks.delete(event.payload.blockId);
     } else if (event.eventType === "turn.failed") {
       timeline.push({
         id: event.eventId,
@@ -239,9 +252,92 @@ export function createEditorAgentRuntime(
     if (state.value.activeConversationId === event.conversationId) syncState();
   }
 
+  function rememberSupersededAttempt(blockId: string, attemptId: string): void {
+    const attempts = supersededAttempts.get(blockId) ?? new Set<string>();
+    attempts.add(attemptId);
+    supersededAttempts.set(blockId, attempts);
+  }
+
+  function upsertActiveBlock(block: ActiveContentBlock): void {
+    const timeline = timelines.get(block.conversationId) ?? [];
+    timelines.set(block.conversationId, timeline);
+    const item: AgentTimelineItem = {
+      id: block.blockId,
+      turnId: block.turnId,
+      kind: block.kind,
+      content: block.text,
+    };
+    const existingIndex = timeline.findIndex(
+      (candidate) =>
+        candidate.id === block.blockId &&
+        (candidate.kind === "reasoning" || candidate.kind === "assistant"),
+    );
+    if (existingIndex === -1) timeline.push(item);
+    else timeline.splice(existingIndex, 1, item);
+    if (state.value.activeConversationId === block.conversationId) syncState();
+  }
+
+  function removeActiveBlock(block: ActiveContentBlock): void {
+    const timeline = timelines.get(block.conversationId);
+    if (!timeline) return;
+    const existingIndex = timeline.findIndex(
+      (candidate) =>
+        candidate.id === block.blockId &&
+        (candidate.kind === "reasoning" || candidate.kind === "assistant"),
+    );
+    if (existingIndex !== -1) timeline.splice(existingIndex, 1);
+    if (state.value.activeConversationId === block.conversationId) syncState();
+  }
+
+  function projectActiveSnapshot(
+    item: Extract<AgentStreamItem, { streamItemType: "active_content_snapshot" }>,
+  ): void {
+    const currentBlockIds = new Set(item.blocks.map((block) => block.blockId));
+    for (const [blockId, block] of activeBlocks) {
+      if (currentBlockIds.has(blockId)) continue;
+      rememberSupersededAttempt(blockId, block.attemptId);
+      removeActiveBlock(block);
+      activeBlocks.delete(blockId);
+    }
+    for (const block of item.blocks) {
+      const previous = activeBlocks.get(block.blockId);
+      if (previous && previous.attemptId !== block.attemptId) {
+        rememberSupersededAttempt(block.blockId, previous.attemptId);
+      }
+      activeBlocks.set(block.blockId, block);
+      upsertActiveBlock(block);
+    }
+  }
+
+  function projectContentDelta(delta: ContentDelta): void {
+    const previous = activeBlocks.get(delta.blockId);
+    if (previous?.attemptId !== delta.attemptId) {
+      if (supersededAttempts.get(delta.blockId)?.has(delta.attemptId) || delta.offset !== 0) return;
+      if (previous) rememberSupersededAttempt(delta.blockId, previous.attemptId);
+      const block = { ...delta, text: delta.text } satisfies ActiveContentBlock;
+      activeBlocks.set(delta.blockId, block);
+      upsertActiveBlock(block);
+      return;
+    }
+
+    if (delta.offset > previous.text.length) return;
+    const overlapLength = Math.min(previous.text.length - delta.offset, delta.text.length);
+    if (
+      previous.text.slice(delta.offset, delta.offset + overlapLength) !==
+      delta.text.slice(0, overlapLength)
+    ) {
+      return;
+    }
+    const text = `${previous.text}${delta.text.slice(overlapLength)}`;
+    if (text === previous.text) return;
+    const block = { ...previous, text };
+    activeBlocks.set(delta.blockId, block);
+    upsertActiveBlock(block);
+  }
+
   function onItem(value: unknown): void {
     if (disposed) return;
-    let item: AgentEvent;
+    let item: AgentStreamItem;
     try {
       item = parseAgentStreamItem(value);
     } catch (error) {
@@ -260,6 +356,14 @@ export function createEditorAgentRuntime(
         message: "Agent stream item belongs to a different documentRef.",
         details: { receivedDocumentRef: item.documentRef },
       });
+      return;
+    }
+    if (item.streamItemType === "active_content_snapshot") {
+      projectActiveSnapshot(item);
+      return;
+    }
+    if (item.streamItemType === "content_delta") {
+      projectContentDelta(item);
       return;
     }
     if (seenEventIds.has(item.eventId)) return;
@@ -502,6 +606,8 @@ export function createEditorAgentRuntime(
     subscription?.unsubscribe();
     subscription = undefined;
     seenEventIds.clear();
+    activeBlocks.clear();
+    supersededAttempts.clear();
     conversations.clear();
     timelines.clear();
     state.value = { status: "disposed", conversations: [], timeline: [] };

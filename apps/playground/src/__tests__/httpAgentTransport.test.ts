@@ -108,4 +108,78 @@ describe("HTTP/SSE Agent transport", () => {
     expect(subscriber.onError).not.toHaveBeenCalled();
     subscription.unsubscribe();
   });
+
+  it("reconnects an ended SSE stream from the latest durable cursor", async () => {
+    const durableEvent = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: "event-2",
+      cursor: "postgres:2",
+      eventType: "turn.started",
+      documentRef: "document-1",
+      conversationId: "conversation-default",
+      turnId: "turn-1",
+      occurredAt: "2026-07-30T08:00:00.000Z",
+      causationId: "turn-1",
+      correlationId: "turn-1",
+      payload: { status: "running" },
+    } as const;
+    const snapshot = {
+      streamItemType: "active_content_snapshot",
+      protocolVersion: 1,
+      documentRef: "document-1",
+      blocks: [
+        {
+          conversationId: "conversation-default",
+          turnId: "turn-1",
+          blockId: "turn-1:assistant",
+          attemptId: "attempt-2",
+          kind: "assistant",
+          text: "恢复后的内容",
+        },
+      ],
+    } as const;
+    const responseFor = (frame: string): Response =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(frame));
+            controller.close();
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    const fetchImplementation = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        responseFor(
+          `event: agent-stream-item\ndata: ${JSON.stringify(durableEvent)}\n\nevent: agent-caught-up\ndata: {}\n\n`,
+        ),
+      )
+      .mockResolvedValueOnce(
+        responseFor(
+          `event: agent-stream-item\ndata: ${JSON.stringify(snapshot)}\n\nevent: agent-caught-up\ndata: {}\n\n`,
+        ),
+      );
+    const transport = createHttpAgentTransport({
+      baseUrl: "http://agent.example/v1",
+      fetch: fetchImplementation,
+      reconnectDelayMs: 0,
+    });
+    const subscriber: AgentEventSubscriber = {
+      onItem: vi.fn(),
+      onError: vi.fn(),
+      onCaughtUp: vi.fn(),
+    };
+
+    const subscription = transport.subscribe({ documentRef: "document-1" }, subscriber);
+    await vi.waitFor(() => expect(subscriber.onItem).toHaveBeenCalledWith(snapshot));
+    expect(fetchImplementation).toHaveBeenNthCalledWith(
+      2,
+      "http://agent.example/v1/events?documentRef=document-1&afterCursor=postgres%3A2",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(subscriber.onError).not.toHaveBeenCalled();
+    subscription.unsubscribe();
+  });
 });

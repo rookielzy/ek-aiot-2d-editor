@@ -15,7 +15,10 @@ import type { EditorAgentConfigInput } from "@ek-aiot/2d-editor";
 export interface CreateHttpAgentTransportOptions {
   baseUrl: string;
   fetch?: typeof globalThis.fetch;
+  reconnectDelayMs?: number;
 }
+
+class FatalAgentTransportError extends Error {}
 
 async function readJson(response: Response, label: string): Promise<unknown> {
   if (!response.ok) throw new Error(`${label} failed with HTTP ${response.status}.`);
@@ -42,6 +45,7 @@ function frameEvent(frame: string): string | undefined {
 export function createHttpAgentTransport(options: CreateHttpAgentTransportOptions): AgentTransport {
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
   const fetchImplementation = options.fetch ?? globalThis.fetch;
+  const reconnectDelayMs = options.reconnectDelayMs ?? 250;
 
   return {
     async negotiateCapabilities(): Promise<unknown> {
@@ -72,48 +76,74 @@ export function createHttpAgentTransport(options: CreateHttpAgentTransportOption
     ): AgentEventSubscription {
       const parsedRequest = parseAgentEventSubscriptionRequest(request);
       const controller = new AbortController();
-      const query = new URLSearchParams({ documentRef: parsedRequest.documentRef });
-      if (parsedRequest.afterCursor !== undefined) {
-        query.set("afterCursor", parsedRequest.afterCursor);
-      }
+      let afterCursor = parsedRequest.afterCursor;
+
+      const waitBeforeReconnect = (): Promise<void> =>
+        new Promise((resolve) => globalThis.setTimeout(resolve, reconnectDelayMs));
 
       void (async () => {
-        try {
-          const response = await fetchImplementation(`${baseUrl}/events?${query.toString()}`, {
-            headers: { accept: "text/event-stream" },
-            signal: controller.signal,
-          });
-          if (!response.ok || !response.body) {
-            throw new Error(`Agent event subscription failed with HTTP ${response.status}.`);
-          }
-          const contentType = response.headers.get("content-type") ?? "";
-          if (!contentType.includes("text/event-stream")) {
-            throw new Error("Agent event subscription did not return an SSE stream.");
-          }
-
-          const reader = response.body.getReader();
-          const decoder = new TextDecoder();
-          let buffer = "";
-          while (!controller.signal.aborted) {
-            const result = await reader.read();
-            if (result.done) break;
-            buffer += decoder.decode(result.value, { stream: true });
-            let boundary = buffer.match(/\r?\n\r?\n/);
-            while (boundary?.index !== undefined) {
-              const frame = buffer.slice(0, boundary.index);
-              buffer = buffer.slice(boundary.index + boundary[0].length);
-              if (frameEvent(frame) === "agent-caught-up") {
-                subscriber.onCaughtUp?.();
-                boundary = buffer.match(/\r?\n\r?\n/);
-                continue;
+        while (!controller.signal.aborted) {
+          try {
+            const query = new URLSearchParams({ documentRef: parsedRequest.documentRef });
+            if (afterCursor !== undefined) query.set("afterCursor", afterCursor);
+            const response = await fetchImplementation(`${baseUrl}/events?${query.toString()}`, {
+              headers: { accept: "text/event-stream" },
+              signal: controller.signal,
+            });
+            if (!response.ok || !response.body) {
+              const message = `Agent event subscription failed with HTTP ${response.status}.`;
+              if (response.status !== 408 && response.status !== 429 && response.status < 500) {
+                throw new FatalAgentTransportError(message);
               }
-              const data = frameData(frame);
-              if (data) subscriber.onItem(parseAgentStreamItem(JSON.parse(data)));
-              boundary = buffer.match(/\r?\n\r?\n/);
+              throw new Error(message);
+            }
+            const contentType = response.headers.get("content-type") ?? "";
+            if (!contentType.includes("text/event-stream")) {
+              throw new FatalAgentTransportError(
+                "Agent event subscription did not return an SSE stream.",
+              );
+            }
+
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = "";
+            while (!controller.signal.aborted) {
+              const result = await reader.read();
+              if (result.done) break;
+              buffer += decoder.decode(result.value, { stream: true });
+              let boundary = buffer.match(/\r?\n\r?\n/);
+              while (boundary?.index !== undefined) {
+                const frame = buffer.slice(0, boundary.index);
+                buffer = buffer.slice(boundary.index + boundary[0].length);
+                if (frameEvent(frame) === "agent-caught-up") {
+                  subscriber.onCaughtUp?.();
+                  boundary = buffer.match(/\r?\n\r?\n/);
+                  continue;
+                }
+                const data = frameData(frame);
+                if (data) {
+                  let item;
+                  try {
+                    item = parseAgentStreamItem(JSON.parse(data));
+                  } catch (error) {
+                    throw new FatalAgentTransportError(
+                      error instanceof Error ? error.message : String(error),
+                    );
+                  }
+                  if (item.streamItemType === "event") afterCursor = item.cursor;
+                  subscriber.onItem(item);
+                }
+                boundary = buffer.match(/\r?\n\r?\n/);
+              }
+            }
+          } catch (error) {
+            if (controller.signal.aborted) return;
+            if (error instanceof FatalAgentTransportError) {
+              subscriber.onError(error);
+              return;
             }
           }
-        } catch (error) {
-          if (!controller.signal.aborted) subscriber.onError(error);
+          if (!controller.signal.aborted) await waitBeforeReconnect();
         }
       })();
 

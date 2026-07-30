@@ -1,6 +1,6 @@
 # Agent Server
 
-参考 Agent 服务通过 Fastify 接收命令、通过 SSE 重放 PostgreSQL 中的持久事件。
+参考 Agent 服务通过 Fastify 接收命令，并通过 SSE 补发 PostgreSQL 持久事件、恢复活动内容快照及接续实时增量。
 
 前置条件：Node.js 22.12+、PostgreSQL 13+。
 

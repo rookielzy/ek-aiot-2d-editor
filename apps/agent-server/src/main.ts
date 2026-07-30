@@ -27,11 +27,13 @@ boss.on("error", (error) => console.error(error));
 await boss.start();
 await ensureTurnWakeupQueue(boss);
 const turnWakeupPublisher = createPgBossTurnWakeupPublisher(boss);
-const model = createFakeAgentModel(async ({ userMessage }) => ({
-  status: "completed",
-  reasoning: "Process the persisted user message and produce a development reply.",
-  reply: `Received: ${userMessage}`,
-}));
+const model = createFakeAgentModel(async ({ userMessage }, stream) => {
+  const reasoning = "Process the persisted user message and produce a development reply.";
+  const reply = `Received: ${userMessage}`;
+  await stream.emit({ kind: "reasoning", text: reasoning });
+  await stream.emit({ kind: "assistant", text: reply });
+  return { status: "completed", reasoning, reply };
+});
 await startPgBossTurnWorker(boss, createTurnWorker(database, model));
 const server = createAgentServer({
   application: createPostgresAgentApplication(database, { turnWakeupPublisher }),
