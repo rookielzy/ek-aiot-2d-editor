@@ -15,6 +15,7 @@ export type {
 export { CommandManager } from "./commandManager";
 export type {
   CommandManagerDocumentChangeListener,
+  CommandManagerExecuteOptions,
   CommandManagerLifecycleResult,
   CommandManagerListenerError,
   CommandManagerListenerErrorObserver,
@@ -32,6 +33,7 @@ export type {
   DocumentCommand,
   DocumentCommandChangeEvent,
   DocumentCommandExecutionResult,
+  DocumentCommandHistoryMetadata,
   DocumentCommandMergeDescriptor,
   DocumentCommandOperation,
   DocumentCommandSelectionHint,

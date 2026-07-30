@@ -198,6 +198,27 @@ describe("HeadlessEditor document facade", () => {
     expect(editor.getSnapshot()).toMatchObject({ revision: 3, documentRevision: 3 });
   });
 
+  it("通过 facade 记录并撤销当前顶部的 Agent 执行批次", () => {
+    const editor = createHeadlessEditor({ initialDocument: buildDocument() });
+    const history = { batchId: "batch-1", source: "agent" } as const;
+
+    expect(editor.execute(createSetGridSizeCommand(25), { history })).toEqual({
+      status: "changed",
+    });
+    expect(editor.execute(createSetGridSizeCommand(26), { history })).toEqual({
+      status: "changed",
+    });
+
+    expect(editor.canUndoBatch("batch-1")).toBe(true);
+    expect(editor.undoBatch("batch-1")).toEqual({ status: "changed" });
+    expect(editor.getSnapshot()).toMatchObject({
+      revision: 3,
+      documentRevision: 4,
+      capabilities: { canUndo: false, canRedo: true },
+    });
+    expect(editor.getSnapshot().document.canvas.grid.size).toBe(24);
+  });
+
   it("distinguishes changed reset, history-clearing equal reset, and empty equal reset", () => {
     const editor = createHeadlessEditor({
       initialDocument: buildDocument([buildNode("original")]),

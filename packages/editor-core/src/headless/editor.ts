@@ -7,6 +7,7 @@ import {
   CommandManager,
   formatListenerErrorMessage,
   type CommandManagerLifecycleResult,
+  type CommandManagerExecuteOptions,
   type CommandManagerListenerError,
   type CommandManagerNavigationResult,
   type CommandManagerOptions,
@@ -95,9 +96,12 @@ export interface HeadlessEditor {
   subscribeDocumentChanges(listener: HeadlessEditorDocumentChangeListener): () => void;
   execute<TOutput extends JsonValue>(
     command: DocumentCommand<TOutput>,
+    options?: CommandManagerExecuteOptions,
   ): DocumentCommandExecutionResult<TOutput>;
   undo(): CommandManagerNavigationResult;
   redo(): CommandManagerNavigationResult;
+  canUndoBatch(batchId: string): boolean;
+  undoBatch(batchId: string): CommandManagerNavigationResult;
   resetDocument(
     document: EditorDocument,
     options: CommandManagerResetOptions,
@@ -335,11 +339,12 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
 
   function execute<TOutput extends JsonValue>(
     command: DocumentCommand<TOutput>,
+    options?: CommandManagerExecuteOptions,
   ): DocumentCommandExecutionResult<TOutput> {
     if (phase !== "idle") return commandReentrantFailure<TOutput>();
     return runDocumentMutation(
       "execute",
-      () => manager.execute(command),
+      () => manager.execute(command, options),
       (result, document) => {
         if (result.status === "changed") coordinateSelection(document, result.selectionHint);
       },
@@ -362,6 +367,17 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
     return runDocumentMutation(
       "redo",
       () => manager.redo(),
+      (result, document) => {
+        if (result.status === "changed") coordinateSelection(document, undefined);
+      },
+    );
+  }
+
+  function undoBatch(batchId: string): CommandManagerNavigationResult {
+    if (phase !== "idle") return navigationReentrantFailure();
+    return runDocumentMutation(
+      "undo",
+      () => manager.undoBatch(batchId),
       (result, document) => {
         if (result.status === "changed") coordinateSelection(document, undefined);
       },
@@ -489,6 +505,8 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
     execute,
     undo,
     redo,
+    canUndoBatch: (batchId: string) => manager.canUndoBatch(batchId),
+    undoBatch,
     resetDocument,
     breakMerge: () => {
       if (phase === "idle") manager.breakMerge();

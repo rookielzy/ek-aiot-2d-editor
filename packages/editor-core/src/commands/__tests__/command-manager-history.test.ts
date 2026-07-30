@@ -20,6 +20,130 @@ describe("CommandManager merge and navigation", () => {
     merge: { group: "canvas-grid", targetKey: "canvas" },
   } as const;
 
+  it("连续同批次 changed 条目位于顶部时按新到旧的正常历史顺序整批撤销", () => {
+    const manager = new CommandManager(buildDocument());
+    const commandTypes: string[] = [];
+    manager.subscribeDocumentChanges((event) => {
+      if (event.kind === "command" && event.operation === "undo") {
+        commandTypes.push(event.commandType);
+      }
+    });
+    const history = { batchId: "batch-1", source: "agent" } as const;
+
+    manager.execute(issueGridSizeCommand(25, { type: "canvas.batch-first" }), { history });
+    manager.execute(issueGridSizeCommand(26, { type: "canvas.batch-second" }), { history });
+
+    expect(manager.canUndoBatch("batch-1")).toBe(true);
+    expect(manager.undoBatch("batch-1")).toEqual({ status: "changed" });
+    expect(commandTypes).toEqual(["canvas.batch-second", "canvas.batch-first"]);
+    expect(manager.getSnapshot()).toMatchObject({
+      documentRevision: 4,
+      canUndo: false,
+      canRedo: true,
+    });
+    expect(manager.getSnapshot().document.canvas.grid.size).toBe(24);
+    expect(manager.canUndoBatch("batch-1")).toBe(false);
+  });
+
+  it("failed/no-op 不影响批次入口，后续人工 changed 永久使旧批次入口失效", () => {
+    const manager = new CommandManager(buildDocument(), { now: () => 100 });
+    const history = { batchId: "batch-1", source: "agent" } as const;
+    manager.execute(issueGridSizeCommand(25, mergeMetadata), { history });
+
+    expect(manager.execute(issueGridSizeCommand(25))).toEqual({ status: "no-op" });
+    expect(manager.execute({ type: "forged" } as unknown as DocumentCommand)).toMatchObject({
+      status: "failed",
+    });
+    expect(manager.canUndoBatch("batch-1")).toBe(true);
+
+    manager.execute(issueGridSizeCommand(26, mergeMetadata));
+    const afterManual = manager.getSnapshot();
+    expect(manager.canUndoBatch("batch-1")).toBe(false);
+    expect(manager.undoBatch("batch-1")).toEqual({ status: "no-op" });
+    expect(manager.getSnapshot()).toBe(afterManual);
+    expect(manager.getSnapshot().document.canvas.grid.size).toBe(26);
+
+    expect(manager.undo()).toEqual({ status: "changed" });
+    expect(manager.getSnapshot().document.canvas.grid.size).toBe(25);
+    expect(manager.canUndoBatch("batch-1")).toBe(false);
+    expect(manager.undo()).toEqual({ status: "changed" });
+    expect(manager.getSnapshot().document.canvas.grid.size).toBe(24);
+  });
+
+  it("其他 Agent 批次使旧批次失效，撤销新批次后也不重新启用旧批次", () => {
+    const manager = new CommandManager(buildDocument());
+    const firstBatch = { batchId: "batch-1", source: "agent" } as const;
+    const secondBatch = { batchId: "batch-2", source: "agent" } as const;
+
+    manager.execute(issueGridSizeCommand(25, { type: "canvas.first-batch" }), {
+      history: firstBatch,
+    });
+    manager.execute(issueGridSizeCommand(26, { type: "canvas.second-batch" }), {
+      history: secondBatch,
+    });
+
+    expect(manager.canUndoBatch("batch-1")).toBe(false);
+    expect(manager.canUndoBatch("batch-2")).toBe(true);
+    expect(manager.undoBatch("batch-1")).toEqual({ status: "no-op" });
+    expect(manager.getSnapshot().document.canvas.grid.size).toBe(26);
+
+    expect(manager.undoBatch("batch-2")).toEqual({ status: "changed" });
+    expect(manager.getSnapshot().document.canvas.grid.size).toBe(25);
+    expect(manager.canUndoBatch("batch-1")).toBe(false);
+  });
+
+  it("同一批次内的历史合并保持首个 before 与最新 after", () => {
+    const manager = new CommandManager(buildDocument(), { now: () => 100 });
+    const history = { batchId: "batch-1", source: "agent" } as const;
+
+    manager.execute(issueGridSizeCommand(25, mergeMetadata), { history });
+    manager.execute(issueGridSizeCommand(26, mergeMetadata), { history });
+
+    expect(manager.undoBatch("batch-1")).toEqual({ status: "changed" });
+    expect(manager.getSnapshot()).toMatchObject({
+      documentRevision: 3,
+      canUndo: false,
+      canRedo: true,
+    });
+    expect(manager.getSnapshot().document.canvas.grid.size).toBe(24);
+    expect(manager.redo()).toEqual({ status: "changed" });
+    expect(manager.getSnapshot().document.canvas.grid.size).toBe(26);
+  });
+
+  it("在 executor 运行前拒绝无效的批次历史元数据", () => {
+    const manager = new CommandManager(buildDocument());
+    const before = manager.getSnapshot();
+    const executor = vi.fn((draft: EditorDocument) => {
+      draft.canvas.grid.size = 25;
+      return {};
+    });
+    const command = issueDocumentCommand({ type: "canvas.agent" }, {}, executor);
+
+    expect(
+      manager.execute(command, {
+        history: { batchId: " ", source: "agent" },
+      }),
+    ).toMatchObject({ status: "failed", reason: "invalid-command" });
+    expect(executor).not.toHaveBeenCalled();
+    expect(manager.getSnapshot()).toBe(before);
+  });
+
+  it("批次起点被 history limit 淘汰后不允许部分批次撤销", () => {
+    const manager = new CommandManager(buildDocument());
+    const history = { batchId: "batch-over-limit", source: "agent" } as const;
+
+    for (let index = 0; index <= HISTORY_LIMIT; index += 1) {
+      manager.execute(issueGridSizeCommand(25 + index, { type: `canvas.batch-${String(index)}` }), {
+        history,
+      });
+    }
+
+    const beforeUndo = manager.getSnapshot();
+    expect(manager.canUndoBatch("batch-over-limit")).toBe(false);
+    expect(manager.undoBatch("batch-over-limit")).toEqual({ status: "no-op" });
+    expect(manager.getSnapshot()).toBe(beforeUndo);
+  });
+
   it("在 0、1、800ms 闭区间精确合并，保留 first before、latest after 和逐次 revision", () => {
     const now = vi
       .fn<() => number>()

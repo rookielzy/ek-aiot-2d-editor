@@ -16,6 +16,7 @@ import type {
   DocumentCommand,
   DocumentCommandExecutionResult,
   DocumentCommandFailureReason,
+  DocumentCommandHistoryMetadata,
   DocumentCommandSelectionHint,
   DocumentLifecycleType,
   JsonValue,
@@ -63,6 +64,14 @@ export interface CommandManagerOptions {
   readonly onListenerError?: CommandManagerListenerErrorObserver;
 }
 
+export interface CommandManagerExecuteOptions {
+  readonly history?: DocumentCommandHistoryMetadata;
+}
+
+type PreparedHistoryMetadataResult =
+  | { readonly ok: true; readonly history?: DocumentCommandHistoryMetadata }
+  | { readonly ok: false; readonly message: string };
+
 export interface CommandManagerResetOptions {
   readonly lifecycleType: DocumentLifecycleType;
   readonly reason: string;
@@ -108,6 +117,42 @@ function commandFailure<TOutput extends JsonValue>(
 
 function commandNoOp<TOutput extends JsonValue>(): DocumentCommandExecutionResult<TOutput> {
   return Object.freeze({ status: "no-op" as const });
+}
+
+function prepareHistoryMetadata(
+  options: CommandManagerExecuteOptions,
+): PreparedHistoryMetadataResult {
+  if (typeof options !== "object" || options === null) {
+    return { ok: false, message: "Command execute options must be an object" };
+  }
+
+  let history: unknown;
+  try {
+    history = Reflect.get(options, "history");
+  } catch {
+    return { ok: false, message: "Could not inspect command history metadata" };
+  }
+  if (history === undefined) return { ok: true };
+  if (typeof history !== "object" || history === null) {
+    return { ok: false, message: "Command history metadata must be an object" };
+  }
+
+  let batchId: unknown;
+  let source: unknown;
+  try {
+    batchId = Reflect.get(history, "batchId");
+    source = Reflect.get(history, "source");
+  } catch {
+    return { ok: false, message: "Could not inspect command history metadata" };
+  }
+  if (typeof batchId !== "string" || batchId.trim().length === 0) {
+    return { ok: false, message: "Command history batchId must be a non-blank string" };
+  }
+  if (source !== "agent") {
+    return { ok: false, message: 'Command history source must be "agent"' };
+  }
+
+  return { ok: true, history: Object.freeze({ batchId, source }) };
 }
 
 function navigationFailure(message: string): CommandManagerNavigationResult {
@@ -377,6 +422,7 @@ export class CommandManager {
 
   execute<TOutput extends JsonValue>(
     command: DocumentCommand<TOutput>,
+    options: CommandManagerExecuteOptions = {},
   ): DocumentCommandExecutionResult<TOutput> {
     if (this.#mutationPhase !== "idle") {
       return commandFailure("reentrant", "CommandManager mutation is already in progress");
@@ -384,6 +430,10 @@ export class CommandManager {
     const resolved = resolveIssuedDocumentCommand(command);
     if (!resolved) {
       return commandFailure("invalid-command", "Command was not issued by editor-core");
+    }
+    const preparedHistory = prepareHistoryMetadata(options);
+    if (!preparedHistory.ok) {
+      return commandFailure("invalid-command", preparedHistory.message);
     }
 
     this.#mutationPhase = "preparing";
@@ -461,6 +511,7 @@ export class CommandManager {
           after: nextDocument,
           commandType: command.type,
           merge: command.merge,
+          history: preparedHistory.history,
           committedAt,
           forceNewChain: this.#pendingMergeBreak,
         });
@@ -487,6 +538,27 @@ export class CommandManager {
 
   redo(): CommandManagerNavigationResult {
     return this.#navigate("redo");
+  }
+
+  canUndoBatch(batchId: string): boolean {
+    return this.#history.countUndoBatch(batchId) > 0;
+  }
+
+  undoBatch(batchId: string): CommandManagerNavigationResult {
+    if (this.#mutationPhase !== "idle") {
+      return navigationFailure("CommandManager mutation is already in progress");
+    }
+
+    const undoCount = this.#history.countUndoBatch(batchId);
+    if (undoCount === 0) return navigationNoOp();
+
+    for (let index = 0; index < undoCount; index += 1) {
+      const result = this.#navigate("undo");
+      if (result.status !== "changed") {
+        throw new Error("Command history changed during batch undo");
+      }
+    }
+    return navigationChanged();
   }
 
   #navigate(operation: "undo" | "redo"): CommandManagerNavigationResult {
