@@ -4,29 +4,33 @@ export {
   agentCapabilitiesSchema,
   agentCommandAcceptanceSchema,
   agentCommandSchema,
+  agentEventSubscriptionRequestSchema,
   agentEventSchema,
   agentStreamItemSchema,
+  conversationCreateCommandSchema,
   turnStartCommandSchema,
-} from "./schemas";
+} from "./schemas.js";
 export type {
   AgentCapabilities,
   AgentCommand,
   AgentCommandAcceptance,
   AgentEvent,
+  AgentEventSubscriptionRequest,
   AgentStreamItem,
-} from "./schemas";
+} from "./schemas.js";
 
 export {
   AgentProtocolValidationError,
   parseAgentCapabilities,
   parseAgentCommand,
+  parseAgentCommandAcceptance,
+  parseAgentEventSubscriptionRequest,
   parseAgentStreamItem,
-} from "./validation";
+} from "./validation.js";
 
 export type {
   AgentCapabilityRequirements,
   AgentEventSubscriber,
   AgentEventSubscription,
-  AgentEventSubscriptionRequest,
   AgentTransport,
-} from "./transport";
+} from "./transport.js";

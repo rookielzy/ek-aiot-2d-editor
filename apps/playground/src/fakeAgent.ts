@@ -42,6 +42,7 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
   }
 
   async sendCommand(command: AgentCommand): Promise<AgentCommandAcceptance> {
+    if (command.commandType === "conversation.create") return { status: "accepted" };
     const turnId = `fake-turn-${command.commandId}`;
     this.emit(command, turnId, "user_message.created", {
       messageId: `fake-user-${command.commandId}`,

@@ -50,6 +50,7 @@ class FakeAgentTransport implements AgentTransport {
 
   async sendCommand(command: AgentCommand): Promise<AgentCommandAcceptance> {
     this.commands.push(command);
+    if (command.commandType === "conversation.create") return { status: "accepted" };
     return this.acceptance;
   }
 
@@ -191,7 +192,7 @@ describe("EditorShell Agent workspace", () => {
       ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await Promise.resolve();
 
-    expect(transport.commands).toHaveLength(1);
+    expect(transport.commands).toHaveLength(2);
     transport.emit("event-1", "cursor-1", "user_message.created", {
       messageId: "message-1",
       content: "把标题改成设备总览",

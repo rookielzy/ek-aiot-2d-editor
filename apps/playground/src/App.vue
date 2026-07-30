@@ -23,6 +23,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
 import { createPlaygroundAgentConfig } from "./fakeAgent";
+import { createHttpAgentConfig } from "./httpAgentTransport";
 
 type LayoutControlValue = "auto" | EditorLayoutType;
 type MaterialsPreset = "builtin-only" | "brand-complete" | "brand-missing";
@@ -43,9 +44,13 @@ const emptyBindingValues: BindingValues = {};
 const mainStoreId = "playground-main";
 const leftStoreId = "playground-a";
 const rightStoreId = "playground-b";
-const mainAgentConfig = createPlaygroundAgentConfig("playground-document-main");
-const leftAgentConfig = createPlaygroundAgentConfig("playground-document-a");
-const rightAgentConfig = createPlaygroundAgentConfig("playground-document-b");
+const agentServerUrl = import.meta.env.VITE_AGENT_SERVER_URL?.trim();
+const createAgentConfig = agentServerUrl
+  ? (documentRef: string) => createHttpAgentConfig(documentRef, agentServerUrl)
+  : createPlaygroundAgentConfig;
+const mainAgentConfig = createAgentConfig("playground-document-main");
+const leftAgentConfig = createAgentConfig("playground-document-a");
+const rightAgentConfig = createAgentConfig("playground-document-b");
 const playgroundActionButtonClass =
   "min-h-11 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 transition hover:border-slate-400 hover:bg-slate-50";
 const playgroundInputClass =

@@ -1,0 +1,60 @@
+import { Kysely, PostgresDialect, type ColumnType, type Generated } from "kysely";
+import { Pool } from "pg";
+
+import type { AgentCommand, AgentCommandAcceptance, AgentEvent } from "@ek-aiot/agent-protocol";
+
+type Timestamp = ColumnType<Date, Date, never>;
+type JsonColumn<T> = ColumnType<T, T, T>;
+
+export interface AgentCommandsTable {
+  command_id: string;
+  command_fingerprint: string;
+  command_type: AgentCommand["commandType"];
+  document_ref: string;
+  conversation_id: string;
+  acceptance: JsonColumn<AgentCommandAcceptance | null>;
+  created_at: Timestamp;
+}
+
+export interface AgentConversationsTable {
+  document_ref: string;
+  conversation_id: string;
+  created_at: Timestamp;
+}
+
+export interface AgentTurnsTable {
+  turn_id: string;
+  document_ref: string;
+  conversation_id: string;
+  message_id: string;
+  status: "queued";
+  created_at: Timestamp;
+}
+
+export interface AgentEventsTable {
+  cursor: Generated<string>;
+  event_id: string;
+  event_type: AgentEvent["eventType"];
+  document_ref: string;
+  conversation_id: string;
+  turn_id: string | null;
+  occurred_at: Timestamp;
+  causation_id: string | null;
+  correlation_id: string | null;
+  payload: JsonColumn<Record<string, unknown>>;
+}
+
+export interface AgentDatabase {
+  agent_commands: AgentCommandsTable;
+  agent_conversations: AgentConversationsTable;
+  agent_turns: AgentTurnsTable;
+  agent_events: AgentEventsTable;
+}
+
+export function createAgentDatabase(connectionString: string): Kysely<AgentDatabase> {
+  return new Kysely<AgentDatabase>({
+    dialect: new PostgresDialect({
+      pool: new Pool({ connectionString }),
+    }),
+  });
+}

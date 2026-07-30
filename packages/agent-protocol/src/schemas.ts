@@ -23,6 +23,31 @@ export const agentCapabilitiesSchema = {
 
 export type AgentCapabilities = FromSchema<typeof agentCapabilitiesSchema>;
 
+export const conversationCreateCommandSchema = {
+  type: "object",
+  properties: {
+    protocolVersion: { const: AGENT_PROTOCOL_VERSION },
+    commandId: { type: "string", minLength: 1 },
+    commandType: { const: "conversation.create" },
+    documentRef: { type: "string", minLength: 1 },
+    conversationId: { type: "string", minLength: 1 },
+    payload: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  required: [
+    "protocolVersion",
+    "commandId",
+    "commandType",
+    "documentRef",
+    "conversationId",
+    "payload",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 export const turnStartCommandSchema = {
   type: "object",
   properties: {
@@ -51,7 +76,9 @@ export const turnStartCommandSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
-export const agentCommandSchema = turnStartCommandSchema;
+export const agentCommandSchema = {
+  anyOf: [conversationCreateCommandSchema, turnStartCommandSchema],
+} as const satisfies JSONSchema;
 export type AgentCommand = FromSchema<typeof agentCommandSchema>;
 
 const eventEnvelopeProperties = {
@@ -79,6 +106,21 @@ const eventEnvelopeRequired = [
   "occurredAt",
 ] as const;
 
+const conversationCreatedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "conversation.created" },
+    payload: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 const userMessageEventSchema = {
   type: "object",
   properties: {
@@ -95,6 +137,25 @@ const userMessageEventSchema = {
     },
   },
   required: [...eventEnvelopeRequired, "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const turnQueuedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "turn.queued" },
+    payload: {
+      type: "object",
+      properties: {
+        messageId: { type: "string", minLength: 1 },
+        status: { const: "queued" },
+      },
+      required: ["messageId", "status"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
@@ -141,7 +202,13 @@ const toolExecutionEventSchema = {
 } as const satisfies JSONSchema;
 
 export const agentEventSchema = {
-  anyOf: [userMessageEventSchema, contentBlockCompletedEventSchema, toolExecutionEventSchema],
+  anyOf: [
+    conversationCreatedEventSchema,
+    userMessageEventSchema,
+    turnQueuedEventSchema,
+    contentBlockCompletedEventSchema,
+    toolExecutionEventSchema,
+  ],
 } as const satisfies JSONSchema;
 
 export type AgentEvent = FromSchema<typeof agentEventSchema>;
@@ -153,6 +220,11 @@ export const agentCommandAcceptanceSchema = {
   type: "object",
   properties: {
     status: { enum: ["accepted", "duplicate", "rejected"] },
+    commandId: { type: "string", minLength: 1 },
+    outcome: { enum: ["accepted", "rejected"] },
+    conversationId: { type: "string", minLength: 1 },
+    turnId: { type: "string", minLength: 1 },
+    messageId: { type: "string", minLength: 1 },
     reason: { type: "string" },
   },
   required: ["status"],
@@ -160,3 +232,15 @@ export const agentCommandAcceptanceSchema = {
 } as const satisfies JSONSchema;
 
 export type AgentCommandAcceptance = FromSchema<typeof agentCommandAcceptanceSchema>;
+
+export const agentEventSubscriptionRequestSchema = {
+  type: "object",
+  properties: {
+    documentRef: { type: "string", minLength: 1 },
+    afterCursor: { type: "string", minLength: 1 },
+  },
+  required: ["documentRef"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export type AgentEventSubscriptionRequest = FromSchema<typeof agentEventSubscriptionRequestSchema>;

@@ -3,17 +3,23 @@ import addFormats from "ajv-formats";
 
 import {
   agentCapabilitiesSchema,
+  agentCommandAcceptanceSchema,
   agentCommandSchema,
+  agentEventSubscriptionRequestSchema,
   agentStreamItemSchema,
   type AgentCapabilities,
   type AgentCommand,
+  type AgentCommandAcceptance,
+  type AgentEventSubscriptionRequest,
   type AgentStreamItem,
-} from "./schemas";
+} from "./schemas.js";
 
 const ajv = new Ajv({ allErrors: true, strict: true });
 addFormats(ajv, ["date-time"]);
 const validateCapabilities = ajv.compile(agentCapabilitiesSchema);
+const validateCommandAcceptance = ajv.compile(agentCommandAcceptanceSchema);
 const validateCommand = ajv.compile(agentCommandSchema);
+const validateEventSubscriptionRequest = ajv.compile(agentEventSubscriptionRequestSchema);
 const validateStreamItem = ajv.compile(agentStreamItemSchema);
 
 export class AgentProtocolValidationError extends Error {
@@ -43,6 +49,18 @@ export function parseAgentCapabilities(value: unknown): AgentCapabilities {
 
 export function parseAgentCommand(value: unknown): AgentCommand {
   return parseWithSchema(value, "Agent command", validateCommand);
+}
+
+export function parseAgentCommandAcceptance(value: unknown): AgentCommandAcceptance {
+  return parseWithSchema(value, "Agent command acceptance", validateCommandAcceptance);
+}
+
+export function parseAgentEventSubscriptionRequest(value: unknown): AgentEventSubscriptionRequest {
+  return parseWithSchema(
+    value,
+    "Agent event subscription request",
+    validateEventSubscriptionRequest,
+  );
 }
 
 export function parseAgentStreamItem(value: unknown): AgentStreamItem {

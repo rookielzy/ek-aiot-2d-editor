@@ -2,15 +2,11 @@ import type {
   AgentCapabilities,
   AgentCommand,
   AgentCommandAcceptance,
+  AgentEventSubscriptionRequest,
   AgentStreamItem,
-} from "./schemas";
+} from "./schemas.js";
 
 export type AgentCapabilityRequirements = AgentCapabilities;
-
-export interface AgentEventSubscriptionRequest {
-  documentRef: string;
-  afterCursor?: string;
-}
 
 export interface AgentEventSubscriber {
   onItem(item: unknown): void;

@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+
+import type { AgentCommand } from "@ek-aiot/agent-protocol";
+
+import { createAgentServer, type AgentServerApplication } from "../server.js";
+
+describe("Agent server HTTP boundary", () => {
+  it("accepts a create-conversation command through the shared protocol", async () => {
+    const received: AgentCommand[] = [];
+    const application: AgentServerApplication = {
+      async execute(command) {
+        received.push(command);
+        return {
+          status: "accepted",
+          commandId: command.commandId,
+          outcome: "accepted",
+          conversationId: command.conversationId,
+        };
+      },
+      async listEvents() {
+        return [];
+      },
+    };
+    const server = createAgentServer({ application });
+
+    const response = await server.inject({
+      method: "POST",
+      url: "/v1/commands",
+      payload: {
+        protocolVersion: 1,
+        commandId: "command-create-1",
+        commandType: "conversation.create",
+        documentRef: "document-1",
+        conversationId: "conversation-default",
+        payload: {},
+      },
+    });
+
+    expect(response.statusCode).toBe(202);
+    expect(response.json()).toEqual({
+      status: "accepted",
+      commandId: "command-create-1",
+      outcome: "accepted",
+      conversationId: "conversation-default",
+    });
+    expect(received).toHaveLength(1);
+
+    await server.close();
+  });
+
+  it("replays persistent events after the requested SSE cursor", async () => {
+    const event = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: "event-2",
+      cursor: "2",
+      eventType: "user_message.created",
+      documentRef: "document-1",
+      conversationId: "conversation-default",
+      turnId: "turn-1",
+      occurredAt: "2026-07-30T08:00:00.000Z",
+      payload: { messageId: "message-1", content: "恢复这条消息" },
+    } as const;
+    const requestedCursors: Array<string | undefined> = [];
+    const application: AgentServerApplication = {
+      async execute(command) {
+        return { status: "accepted", commandId: command.commandId };
+      },
+      async listEvents(_documentRef, afterCursor) {
+        requestedCursors.push(afterCursor);
+        return [event];
+      },
+    };
+    const server = createAgentServer({ application, eventPollIntervalMs: 10 });
+    const address = await server.listen({ host: "127.0.0.1", port: 0 });
+    const controller = new AbortController();
+
+    const response = await fetch(`${address}/v1/events?documentRef=document-1&afterCursor=1`, {
+      signal: controller.signal,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("SSE response body is missing.");
+    const firstFrame = new TextDecoder().decode((await reader.read()).value);
+
+    expect(firstFrame).toContain("id: 2");
+    expect(firstFrame).toContain(`data: ${JSON.stringify(event)}`);
+    expect(requestedCursors[0]).toBe("1");
+
+    controller.abort();
+    await reader.cancel().catch(() => undefined);
+    await server.close();
+  });
+});

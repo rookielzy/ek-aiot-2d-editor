@@ -5,6 +5,8 @@ import {
   AGENT_TOOL_CATALOG_VERSION,
   parseAgentCapabilities,
   parseAgentCommand,
+  parseAgentCommandAcceptance,
+  parseAgentEventSubscriptionRequest,
   parseAgentStreamItem,
 } from "../index";
 
@@ -57,6 +59,33 @@ describe("Agent protocol v1", () => {
     expect(parseAgentCommand(command)).toEqual(command);
   });
 
+  it("accepts the durable command and event that create an Agent conversation", () => {
+    const command = {
+      protocolVersion: 1,
+      commandId: "command-create-1",
+      commandType: "conversation.create",
+      documentRef: "document-1",
+      conversationId: "conversation-default",
+      payload: {},
+    } as const;
+    const event = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: "event-create-1",
+      cursor: "1",
+      eventType: "conversation.created",
+      documentRef: "document-1",
+      conversationId: "conversation-default",
+      occurredAt: "2026-07-30T08:00:00.000Z",
+      causationId: "command-create-1",
+      correlationId: "conversation-default",
+      payload: {},
+    } as const;
+
+    expect(parseAgentCommand(command)).toEqual(command);
+    expect(parseAgentStreamItem(event)).toEqual(event);
+  });
+
   it("rejects unknown command fields", () => {
     expect(() =>
       parseAgentCommand({
@@ -68,6 +97,25 @@ describe("Agent protocol v1", () => {
         payload: { content: "移动节点", arbitraryPatch: [] },
       }),
     ).toThrowError(/Agent command/);
+  });
+
+  it("validates durable command results and keeps subscription cursors opaque", () => {
+    expect(
+      parseAgentCommandAcceptance({
+        status: "duplicate",
+        commandId: "command-1",
+        outcome: "accepted",
+        conversationId: "conversation-default",
+        turnId: "turn-1",
+        messageId: "message-1",
+      }),
+    ).toMatchObject({ status: "duplicate", turnId: "turn-1" });
+    expect(
+      parseAgentEventSubscriptionRequest({
+        documentRef: "document-1",
+        afterCursor: "postgres:42",
+      }),
+    ).toEqual({ documentRef: "document-1", afterCursor: "postgres:42" });
   });
 
   it("accepts a persistent event with a closed payload", () => {

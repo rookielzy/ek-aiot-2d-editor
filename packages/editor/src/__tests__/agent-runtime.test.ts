@@ -25,6 +25,7 @@ const compatibleCapabilities: AgentCapabilities = {
 
 class FakeAgentTransport implements AgentTransport {
   readonly commands: AgentCommand[] = [];
+  readonly durableItems: unknown[] = [];
   acceptance: AgentCommandAcceptance = { status: "accepted" };
   readonly subscriptions: Array<{
     request: AgentEventSubscriptionRequest;
@@ -38,12 +39,14 @@ class FakeAgentTransport implements AgentTransport {
 
   async sendCommand(command: AgentCommand): Promise<AgentCommandAcceptance> {
     this.commands.push(command);
+    if (command.commandType === "conversation.create") return { status: "accepted" };
     return this.acceptance;
   }
 
   subscribe(request: AgentEventSubscriptionRequest, subscriber: AgentEventSubscriber) {
     const record = { request, subscriber, unsubscribed: false };
     this.subscriptions.push(record);
+    for (const item of this.durableItems) subscriber.onItem(item);
     return {
       unsubscribe: () => {
         record.unsubscribed = true;
@@ -52,6 +55,7 @@ class FakeAgentTransport implements AgentTransport {
   }
 
   emit(item: unknown): void {
+    this.durableItems.push(item);
     for (const subscription of this.subscriptions) {
       if (!subscription.unsubscribed) subscription.subscriber.onItem(item);
     }
@@ -95,6 +99,66 @@ function createEvent(
 }
 
 describe("editor Agent runtime", () => {
+  it("idempotently creates the stable default conversation before each refreshed subscription", async () => {
+    const transport = new FakeAgentTransport();
+    const first = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    await first.start();
+    first.dispose();
+
+    const refreshed = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    await refreshed.start();
+
+    expect(transport.commands).toEqual([
+      {
+        protocolVersion: 1,
+        commandId: "conversation-create-default",
+        commandType: "conversation.create",
+        documentRef: "document-1",
+        conversationId: "conversation-default",
+        payload: {},
+      },
+      {
+        protocolVersion: 1,
+        commandId: "conversation-create-default",
+        commandType: "conversation.create",
+        documentRef: "document-1",
+        conversationId: "conversation-default",
+        payload: {},
+      },
+    ]);
+    expect(transport.subscriptions.map((subscription) => subscription.request)).toEqual([
+      { documentRef: "document-1", afterCursor: undefined },
+      { documentRef: "document-1", afterCursor: undefined },
+    ]);
+  });
+
+  it("rebuilds the same durable timeline after the runtime is refreshed", async () => {
+    const transport = new FakeAgentTransport();
+    const first = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    await first.start();
+    transport.emit(
+      createEvent("event-1", "1", "user_message.created", {
+        messageId: "message-1",
+        content: "刷新后仍然存在",
+      }),
+    );
+    expect(first.state.value.timeline).toHaveLength(1);
+    first.dispose();
+
+    const refreshed = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    await refreshed.start();
+
+    expect(refreshed.state.value.timeline).toEqual([
+      {
+        id: "message-1",
+        turnId: "turn-1",
+        kind: "user",
+        content: "刷新后仍然存在",
+      },
+    ]);
+    expect(refreshed.state.value.cursor).toBe("1");
+  });
+
   it("projects one Fake Transport turn into an auditable timeline", async () => {
     const transport = new FakeAgentTransport();
     const runtime = createEditorAgentRuntime({
@@ -136,10 +200,18 @@ describe("editor Agent runtime", () => {
     expect(transport.commands).toEqual([
       {
         protocolVersion: 1,
+        commandId: "conversation-create-default",
+        commandType: "conversation.create",
+        documentRef: "document-1",
+        conversationId: "conversation-default",
+        payload: {},
+      },
+      {
+        protocolVersion: 1,
         commandId: "command-1",
         commandType: "turn.start",
         documentRef: "document-1",
-        conversationId: expect.any(String),
+        conversationId: "conversation-default",
         payload: { content: "把标题改成设备总览" },
       },
     ]);

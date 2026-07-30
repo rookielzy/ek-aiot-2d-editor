@@ -21,6 +21,11 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      "/api/agent": {
+        target: "http://127.0.0.1:5178",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/agent/, ""),
+      },
       "/api/runtime": {
         target: "http://127.0.0.1:5177",
         changeOrigin: true,

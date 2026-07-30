@@ -52,7 +52,8 @@ export function createEditorAgentRuntime(
   const state = ref<EditorAgentRuntimeState>({ status: "idle", timeline: [] });
   const seenEventIds = new Set<string>();
   const createId = options.createId ?? defaultCreateId;
-  const conversationId = `conversation-${createId()}`;
+  const conversationId = "conversation-default";
+  const conversationCreateCommandId = "conversation-create-default";
   let subscription: AgentEventSubscription | undefined;
   let startPromise: Promise<boolean> | undefined;
   let disposed = false;
@@ -155,6 +156,28 @@ export function createEditorAgentRuntime(
       });
       parseAgentCapabilities(negotiated);
       if (disposed) return false;
+      const conversationAcceptance = await options.config.transport.sendCommand({
+        protocolVersion: AGENT_PROTOCOL_VERSION,
+        commandId: conversationCreateCommandId,
+        commandType: "conversation.create",
+        documentRef: options.config.documentRef,
+        conversationId,
+        payload: {},
+      });
+      if (
+        conversationAcceptance.status === "rejected" ||
+        conversationAcceptance.outcome === "rejected"
+      ) {
+        report({
+          code: "command_rejected",
+          severity: "error",
+          message: "Agent conversation could not be created.",
+          details: { reason: conversationAcceptance.reason },
+        });
+        state.value.status = "error";
+        return false;
+      }
+      if (disposed) return false;
       subscription = options.config.transport.subscribe(
         {
           documentRef: options.config.documentRef,
@@ -213,7 +236,7 @@ export function createEditorAgentRuntime(
       conversationId,
       payload: { content: normalizedContent },
     });
-    if (acceptance.status === "rejected") {
+    if (acceptance.status === "rejected" || acceptance.outcome === "rejected") {
       report({
         code: "command_rejected",
         severity: "error",
