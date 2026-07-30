@@ -46,7 +46,6 @@ export function createPgBossTurnWakeupPublisher(boss: PgBoss): TurnWakeupPublish
         { turnId },
         {
           db: fromKysely(transaction),
-          singletonKey: turnId,
         },
       );
       if (!jobId) throw new Error("Failed to persist the turn wake-up job.");

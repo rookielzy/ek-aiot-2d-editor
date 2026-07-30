@@ -34,9 +34,13 @@ const model = createFakeAgentModel(async ({ userMessage }, stream) => {
   await stream.emit({ kind: "assistant", text: reply });
   return { status: "completed", reasoning, reply };
 });
-await startPgBossTurnWorker(boss, createTurnWorker(database, model));
+const turnWorker = createTurnWorker(database, model);
+await startPgBossTurnWorker(boss, turnWorker);
 const server = createAgentServer({
-  application: createPostgresAgentApplication(database, { turnWakeupPublisher }),
+  application: createPostgresAgentApplication(database, {
+    turnWakeupPublisher,
+    turnInterrupter: turnWorker,
+  }),
 });
 
 const close = async (): Promise<void> => {

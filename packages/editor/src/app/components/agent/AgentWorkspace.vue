@@ -7,9 +7,11 @@ import {
   Check,
   ChevronDown,
   List,
+  MessageSquarePlus,
   Pencil,
   Plus,
   Send,
+  Square,
   Trash2,
   X,
 } from "@lucide/vue";
@@ -36,6 +38,11 @@ const conversationView = ref<"active" | "archived">("active");
 const editingConversationId = ref<string>();
 const editingTitle = ref("");
 const deleteConversationId = ref<string>();
+type PendingNavigation =
+  | { kind: "select"; conversationId: string }
+  | { kind: "create" }
+  | { kind: "archive"; conversationId: string };
+const pendingNavigation = ref<PendingNavigation>();
 type UserItem = Extract<AgentTimelineItem, { kind: "user" }>;
 type AssistantItem = Extract<AgentTimelineItem, { kind: "assistant" }>;
 type TraceItem = Extract<AgentTimelineItem, { kind: "reasoning" | "execution" | "error" }>;
@@ -116,13 +123,79 @@ async function sendMessage(): Promise<void> {
   }
 }
 
+async function stopTurn(): Promise<void> {
+  if (!ready.value || sending.value || !props.runtime.state.value.activeTurn) return;
+  sending.value = true;
+  try {
+    await props.runtime.stopTurn();
+  } finally {
+    sending.value = false;
+  }
+}
+
+async function stopAndStartNewTurn(): Promise<void> {
+  if (!ready.value || sending.value || !draft.value.trim()) return;
+  sending.value = true;
+  try {
+    const sent = await props.runtime.stopAndStartNewTurn(draft.value);
+    if (sent) draft.value = "";
+  } finally {
+    sending.value = false;
+  }
+}
+
 async function createConversation(): Promise<void> {
+  if (
+    props.runtime.state.value.activeTurn &&
+    props.runtime.state.value.activeTurn.status !== "stopping"
+  ) {
+    pendingNavigation.value = { kind: "create" };
+    return;
+  }
   await props.runtime.createConversation();
   conversationView.value = "active";
 }
 
 async function selectConversation(conversationId: string): Promise<void> {
+  if (
+    conversationId !== props.runtime.state.value.activeConversationId &&
+    props.runtime.state.value.activeTurn &&
+    props.runtime.state.value.activeTurn.status !== "stopping"
+  ) {
+    pendingNavigation.value = { kind: "select", conversationId };
+    return;
+  }
   if (await props.runtime.selectConversation(conversationId)) conversationPanelOpen.value = false;
+}
+
+async function stopAndSwitchConversation(): Promise<void> {
+  const navigation = pendingNavigation.value;
+  if (!navigation) return;
+  const navigated =
+    navigation.kind === "select"
+      ? await props.runtime.stopAndSelectConversation(navigation.conversationId)
+      : navigation.kind === "create"
+        ? Boolean(await props.runtime.stopAndCreateConversation())
+        : await props.runtime.stopAndArchiveConversation(navigation.conversationId);
+  if (navigated) {
+    pendingNavigation.value = undefined;
+    if (navigation.kind === "create") conversationView.value = "active";
+    if (navigation.kind === "select") conversationPanelOpen.value = false;
+  }
+}
+
+async function archiveConversation(conversationId: string): Promise<void> {
+  if (
+    conversationId === props.runtime.state.value.activeConversationId &&
+    props.runtime.state.value.activeTurn &&
+    props.runtime.state.value.activeTurn.status !== "stopping"
+  ) {
+    pendingNavigation.value = { kind: "archive", conversationId };
+    return;
+  }
+  if (await props.runtime.archiveConversation(conversationId)) {
+    conversationPanelOpen.value = false;
+  }
 }
 
 function beginRename(conversationId: string, title: string): void {
@@ -135,10 +208,6 @@ async function saveTitle(): Promise<void> {
   if (await props.runtime.renameConversation(editingConversationId.value, editingTitle.value)) {
     editingConversationId.value = undefined;
   }
-}
-
-async function archiveConversation(conversationId: string): Promise<void> {
-  await props.runtime.archiveConversation(conversationId);
 }
 
 async function restoreConversation(conversationId: string): Promise<void> {
@@ -278,6 +347,7 @@ async function confirmDelete(): Promise<void> {
           <button
             v-else
             type="button"
+            data-testid="agent-conversation-select"
             class="min-h-11 min-w-0 flex-1 truncate px-2 text-left text-sm"
             :class="
               conversation.id === runtime.state.value.activeConversationId
@@ -432,6 +502,30 @@ async function confirmDelete(): Promise<void> {
           @keydown.enter.exact.prevent="sendMessage"
         />
         <button
+          v-if="runtime.state.value.activeTurn"
+          type="button"
+          data-testid="agent-stop-turn"
+          :disabled="!ready || sending || runtime.state.value.activeTurn.status === 'stopping'"
+          :aria-label="messages.stop"
+          :title="messages.stop"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded border border-[var(--ek-danger)]/35 text-[var(--ek-danger)] hover:bg-[var(--ek-danger)]/10 disabled:cursor-not-allowed disabled:opacity-40"
+          @click="stopTurn"
+        >
+          <Square :size="16" :stroke-width="2.25" aria-hidden="true" />
+        </button>
+        <button
+          v-if="runtime.state.value.activeTurn"
+          type="button"
+          data-testid="agent-stop-and-start-turn"
+          :disabled="!ready || sending || !draft.trim()"
+          :aria-label="messages.stopAndStart"
+          :title="messages.stopAndStart"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded border border-[var(--ek-panel-border)] text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-40"
+          @click="stopAndStartNewTurn"
+        >
+          <MessageSquarePlus :size="18" aria-hidden="true" />
+        </button>
+        <button
           type="submit"
           :disabled="!ready || sending || !draft.trim()"
           :aria-label="messages.send"
@@ -442,6 +536,42 @@ async function confirmDelete(): Promise<void> {
         </button>
       </div>
     </form>
+
+    <div
+      v-if="pendingNavigation"
+      data-testid="agent-switch-confirmation"
+      class="absolute inset-0 z-20 flex items-center justify-center bg-black/45 p-4"
+      role="alertdialog"
+      aria-modal="true"
+      :aria-label="messages.switchConversationTitle"
+    >
+      <div
+        class="w-full max-w-sm rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] p-4 shadow-xl"
+      >
+        <h3 class="text-sm font-semibold">{{ messages.switchConversationTitle }}</h3>
+        <p class="mt-2 text-sm leading-6 text-[var(--ek-text-muted)]">
+          {{ messages.switchConversationBody }}
+        </p>
+        <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            data-testid="agent-stay-current"
+            class="min-h-11 rounded border border-[var(--ek-panel-border)] px-3 text-sm"
+            @click="pendingNavigation = undefined"
+          >
+            {{ messages.stayCurrent }}
+          </button>
+          <button
+            type="button"
+            data-testid="agent-stop-and-switch"
+            class="min-h-11 rounded bg-[var(--ek-danger)] px-3 text-sm font-medium text-white"
+            @click="stopAndSwitchConversation"
+          >
+            {{ messages.stopAndSwitch }}
+          </button>
+        </div>
+      </div>
+    </div>
 
     <div
       v-if="deleteConversation"

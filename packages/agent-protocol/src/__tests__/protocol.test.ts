@@ -59,6 +59,74 @@ describe("Agent protocol v1", () => {
     expect(parseAgentCommand(command)).toEqual(command);
   });
 
+  it.each([
+    {
+      commandType: "turn.steer",
+      payload: { turnId: "turn-1", content: "改成只移动标题" },
+    },
+    {
+      commandType: "turn.stop",
+      payload: { turnId: "turn-1" },
+    },
+    {
+      commandType: "turn.stop_and_start",
+      payload: { turnId: "turn-1", content: "创建一个独立的新布局" },
+    },
+  ])("accepts the $commandType turn control command", ({ commandType, payload }) => {
+    const command = {
+      protocolVersion: 1,
+      commandId: `command-${commandType}`,
+      commandType,
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload,
+    };
+
+    expect(parseAgentCommand(command)).toEqual(command);
+  });
+
+  it.each([
+    {
+      eventType: "steering_message.created",
+      payload: { messageId: "message-steer-1", content: "不要改颜色" },
+    },
+    { eventType: "turn.stop_requested", payload: { status: "stopping" } },
+    { eventType: "turn.stopped", payload: { status: "stopped" } },
+    { eventType: "turn.waiting", payload: { status: "awaiting_approval" } },
+    { eventType: "turn.waiting", payload: { status: "awaiting_clarification" } },
+    { eventType: "turn.waiting", payload: { status: "awaiting_continue" } },
+  ])("accepts the $eventType turn control event", ({ eventType, payload }) => {
+    const event = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: `event-${eventType}-${JSON.stringify(payload)}`,
+      cursor: "cursor-1",
+      eventType,
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      turnId: "turn-1",
+      occurredAt: "2026-07-30T08:00:00.000Z",
+      causationId: "command-1",
+      correlationId: "turn-1",
+      payload,
+    };
+
+    expect(parseAgentStreamItem(event)).toEqual(event);
+  });
+
+  it("rejects a turn control command without its target turn", () => {
+    expect(() =>
+      parseAgentCommand({
+        protocolVersion: 1,
+        commandId: "command-stop-1",
+        commandType: "turn.stop",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: {},
+      }),
+    ).toThrowError(/Agent command/);
+  });
+
   it("accepts the durable command and event that create an Agent conversation", () => {
     const command = {
       protocolVersion: 1,

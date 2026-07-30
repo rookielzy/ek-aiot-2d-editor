@@ -43,7 +43,7 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
   }
 
   async sendCommand(command: AgentCommand): Promise<AgentCommandAcceptance> {
-    if (command.commandType !== "turn.start") {
+    if (command.commandType.startsWith("conversation.")) {
       const eventType =
         command.commandType === "conversation.create"
           ? "conversation.created"
@@ -68,11 +68,58 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
       }
       return { status: "accepted", conversationId: command.conversationId };
     }
+
+    if (command.commandType === "turn.stop") {
+      this.stopTurn(command, command.payload.turnId);
+      return { status: "accepted", turnId: command.payload.turnId };
+    }
+    if (command.commandType === "turn.stop_and_start") {
+      this.stopTurn(command, command.payload.turnId);
+      const turnId = `fake-turn-${command.commandId}`;
+      this.completeTurn(command, turnId, command.payload.content, "user_message.created");
+      return { status: "accepted", turnId, messageId: `fake-user-${command.commandId}` };
+    }
+    if (command.commandType === "turn.steer") {
+      this.completeTurn(
+        command,
+        command.payload.turnId,
+        command.payload.content,
+        "steering_message.created",
+      );
+      return {
+        status: "accepted",
+        turnId: command.payload.turnId,
+        messageId: `fake-user-${command.commandId}`,
+      };
+    }
+
+    if (command.commandType !== "turn.start") {
+      throw new Error(`Unsupported playground Agent command: ${command.commandType}`);
+    }
+
     const turnId = `fake-turn-${command.commandId}`;
-    this.emit(command, turnId, "user_message.created", {
-      messageId: `fake-user-${command.commandId}`,
-      content: command.payload.content,
+    this.completeTurn(command, turnId, command.payload.content, "user_message.created");
+    return { status: "accepted", turnId, messageId: `fake-user-${command.commandId}` };
+  }
+
+  private stopTurn(command: AgentCommand, turnId: string): void {
+    this.emit(command, turnId, "turn.stop_requested", { status: "stopping" });
+    this.emit(command, turnId, "turn.stopped", { status: "stopped" });
+  }
+
+  private completeTurn(
+    command: AgentCommand,
+    turnId: string,
+    content: string,
+    messageEventType: "user_message.created" | "steering_message.created",
+  ): void {
+    const messageId = `fake-user-${command.commandId}`;
+    this.emit(command, turnId, messageEventType, {
+      messageId,
+      content,
     });
+    this.emit(command, turnId, "turn.queued", { messageId, status: "queued" });
+    this.emit(command, turnId, "turn.started", { status: "running" });
     this.emit(command, turnId, "content_block.completed", {
       blockId: `fake-reasoning-${command.commandId}`,
       attemptId: `fake-attempt-${command.commandId}`,
@@ -95,7 +142,7 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
       kind: "assistant",
       text: "Fake Transport 已收到指令并完成演示回合。",
     });
-    return { status: "accepted" };
+    this.emit(command, turnId, "turn.completed", { status: "completed" });
   }
 
   private emit(

@@ -16,7 +16,7 @@ import {
 import type { AgentDiagnostic, EditorAgentConfig } from "./editorAgentConfig";
 
 export type AgentTimelineItem =
-  | { id: string; turnId?: string; kind: "user"; content: string }
+  | { id: string; turnId?: string; kind: "user"; content: string; steering?: true }
   | { id: string; turnId?: string; kind: "reasoning"; content: string }
   | { id: string; turnId?: string; kind: "assistant"; content: string }
   | { id: string; turnId?: string; kind: "error"; code: string; message: string }
@@ -42,7 +42,22 @@ export interface EditorAgentRuntimeState {
   cursor?: string;
   conversations: AgentConversationSummary[];
   activeConversationId?: string;
+  activeTurn?: AgentTurnSummary;
   timeline: AgentTimelineItem[];
+}
+
+export type AgentTurnStatus =
+  | "queued"
+  | "running"
+  | "awaiting_approval"
+  | "awaiting_clarification"
+  | "awaiting_continue"
+  | "stopping";
+
+export interface AgentTurnSummary {
+  id: string;
+  conversationId: string;
+  status: AgentTurnStatus;
 }
 
 export interface EditorAgentRuntime {
@@ -55,6 +70,11 @@ export interface EditorAgentRuntime {
   restoreConversation(conversationId: string): Promise<boolean>;
   deleteConversation(conversationId: string): Promise<boolean>;
   sendMessage(content: string): Promise<boolean>;
+  stopTurn(): Promise<boolean>;
+  stopAndStartNewTurn(content: string): Promise<boolean>;
+  stopAndSelectConversation(conversationId: string): Promise<boolean>;
+  stopAndCreateConversation(): Promise<string | undefined>;
+  stopAndArchiveConversation(conversationId: string): Promise<boolean>;
   dispose(): void;
 }
 
@@ -81,6 +101,7 @@ export function createEditorAgentRuntime(
   });
   const conversations = new Map<string, AgentConversationSummary>();
   const timelines = new Map<string, AgentTimelineItem[]>();
+  const activeTurns = new Map<string, AgentTurnSummary>();
   const deletedConversationIds = new Set<string>();
   const seenEventIds = new Set<string>();
   const activeBlocks = new Map<string, ActiveContentBlock & { text: string }>();
@@ -99,6 +120,9 @@ export function createEditorAgentRuntime(
     state.value.timeline = state.value.activeConversationId
       ? [...(timelines.get(state.value.activeConversationId) ?? [])]
       : [];
+    state.value.activeTurn = state.value.activeConversationId
+      ? activeTurns.get(state.value.activeConversationId)
+      : undefined;
   }
 
   function chooseRecentConversation(): string | undefined {
@@ -122,6 +146,35 @@ export function createEditorAgentRuntime(
     state.value.activeConversationId = conversationId;
     updateConversation(conversationId, { lastUsedAt: occurredAt, updatedAt: occurredAt });
     syncState();
+  }
+
+  function projectTurnState(event: AgentEvent): boolean {
+    if (!event.turnId) return false;
+    let status: AgentTurnStatus | undefined;
+    if (event.eventType === "turn.queued") status = "queued";
+    else if (event.eventType === "turn.started") status = "running";
+    else if (event.eventType === "turn.waiting") status = event.payload.status;
+    else if (event.eventType === "turn.stop_requested") status = "stopping";
+    if (status) {
+      activeTurns.set(event.conversationId, {
+        id: event.turnId,
+        conversationId: event.conversationId,
+        status,
+      });
+      if (state.value.activeConversationId === event.conversationId) syncState();
+      return true;
+    }
+    if (
+      event.eventType === "turn.completed" ||
+      event.eventType === "turn.stopped" ||
+      event.eventType === "turn.failed"
+    ) {
+      if (activeTurns.get(event.conversationId)?.id === event.turnId) {
+        activeTurns.delete(event.conversationId);
+      }
+      if (state.value.activeConversationId === event.conversationId) syncState();
+    }
+    return false;
   }
 
   function updateExecution(event: AgentEvent, timeline: AgentTimelineItem[]): void {
@@ -214,6 +267,7 @@ export function createEditorAgentRuntime(
 
   function projectEvent(event: AgentEvent): void {
     if (projectConversationEvent(event)) return;
+    const turnStateOnly = projectTurnState(event);
     const timeline = timelines.get(event.conversationId) ?? [];
     timelines.set(event.conversationId, timeline);
     if (event.eventType === "user_message.created") {
@@ -222,6 +276,14 @@ export function createEditorAgentRuntime(
         turnId: event.turnId,
         kind: "user",
         content: event.payload.content,
+      });
+    } else if (event.eventType === "steering_message.created") {
+      timeline.push({
+        id: event.payload.messageId,
+        turnId: event.turnId,
+        kind: "user",
+        content: event.payload.content,
+        steering: true,
       });
     } else if (event.eventType === "content_block.completed") {
       const item: AgentTimelineItem = {
@@ -249,6 +311,7 @@ export function createEditorAgentRuntime(
     } else {
       updateExecution(event, timeline);
     }
+    if (turnStateOnly) return;
     if (state.value.activeConversationId === event.conversationId) syncState();
   }
 
@@ -385,6 +448,13 @@ export function createEditorAgentRuntime(
   }
 
   async function createConversation(): Promise<string> {
+    if (state.value.activeTurn && state.value.activeTurn.status !== "stopping") {
+      throw new Error("Cannot create a conversation while the active turn is running.");
+    }
+    return createConversationWithoutGuard();
+  }
+
+  async function createConversationWithoutGuard(): Promise<string> {
     if (disposed || (state.value.status !== "ready" && state.value.status !== "connecting")) {
       throw new Error("Agent runtime is not ready.");
     }
@@ -423,6 +493,12 @@ export function createEditorAgentRuntime(
   async function selectConversation(conversationId: string): Promise<boolean> {
     const conversation = conversations.get(conversationId);
     if (!conversation || conversation.status !== "active") return false;
+    if (state.value.activeConversationId === conversationId) return true;
+    if (state.value.activeTurn && state.value.activeTurn.status !== "stopping") return false;
+    return selectConversationWithoutGuard(conversationId);
+  }
+
+  async function selectConversationWithoutGuard(conversationId: string): Promise<boolean> {
     const accepted = await sendManagementCommand({
       protocolVersion: AGENT_PROTOCOL_VERSION,
       commandId: createId(),
@@ -580,14 +656,27 @@ export function createEditorAgentRuntime(
     }
     const normalizedContent = content.trim();
     if (!normalizedContent) throw new Error("Agent message cannot be empty.");
-    const acceptance = await options.config.transport.sendCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
-      commandId: createId(),
-      commandType: "turn.start",
-      documentRef: options.config.documentRef,
-      conversationId: state.value.activeConversationId,
-      payload: { content: normalizedContent },
-    });
+    const projectedTurn = activeTurns.get(state.value.activeConversationId);
+    const activeTurn = projectedTurn?.status === "stopping" ? undefined : projectedTurn;
+    const acceptance = await options.config.transport.sendCommand(
+      activeTurn
+        ? {
+            protocolVersion: AGENT_PROTOCOL_VERSION,
+            commandId: createId(),
+            commandType: "turn.steer",
+            documentRef: options.config.documentRef,
+            conversationId: state.value.activeConversationId,
+            payload: { turnId: activeTurn.id, content: normalizedContent },
+          }
+        : {
+            protocolVersion: AGENT_PROTOCOL_VERSION,
+            commandId: createId(),
+            commandType: "turn.start",
+            documentRef: options.config.documentRef,
+            conversationId: state.value.activeConversationId,
+            payload: { content: normalizedContent },
+          },
+    );
     if (rejected(acceptance)) {
       report({
         code: "command_rejected",
@@ -600,6 +689,98 @@ export function createEditorAgentRuntime(
     return true;
   }
 
+  async function stopTurnInConversation(
+    conversationId: string,
+    activeTurn: AgentTurnSummary,
+  ): Promise<boolean> {
+    return sendManagementCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId: createId(),
+      commandType: "turn.stop",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: { turnId: activeTurn.id },
+    });
+  }
+
+  async function stopTurn(): Promise<boolean> {
+    const conversationId = state.value.activeConversationId;
+    if (!conversationId) return false;
+    const activeTurn = activeTurns.get(conversationId);
+    if (!activeTurn) return false;
+    return stopTurnInConversation(conversationId, activeTurn);
+  }
+
+  async function stopAndStartNewTurn(content: string): Promise<boolean> {
+    const conversationId = state.value.activeConversationId;
+    if (!conversationId) throw new Error("Agent runtime is not ready.");
+    const activeTurn = activeTurns.get(conversationId);
+    if (!activeTurn || activeTurn.status === "stopping") return sendMessage(content);
+    const normalizedContent = content.trim();
+    if (!normalizedContent) throw new Error("Agent message cannot be empty.");
+    return sendManagementCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId: createId(),
+      commandType: "turn.stop_and_start",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: { turnId: activeTurn.id, content: normalizedContent },
+    });
+  }
+
+  async function stopAndSelectConversation(conversationId: string): Promise<boolean> {
+    const sourceConversationId = state.value.activeConversationId;
+    if (!sourceConversationId || sourceConversationId === conversationId) {
+      return selectConversation(conversationId);
+    }
+    const activeTurn = activeTurns.get(sourceConversationId);
+    if (!activeTurn || activeTurn.status === "stopping") {
+      return selectConversationWithoutGuard(conversationId);
+    }
+    if (!(await stopTurnInConversation(sourceConversationId, activeTurn))) return false;
+    return selectConversationWithoutGuard(conversationId);
+  }
+
+  async function stopAndCreateConversation(): Promise<string | undefined> {
+    const sourceConversationId = state.value.activeConversationId;
+    const activeTurn = sourceConversationId ? activeTurns.get(sourceConversationId) : undefined;
+    if (
+      sourceConversationId &&
+      activeTurn &&
+      activeTurn.status !== "stopping" &&
+      !(await stopTurnInConversation(sourceConversationId, activeTurn))
+    ) {
+      return undefined;
+    }
+    return createConversationWithoutGuard();
+  }
+
+  async function archiveConversation(conversationId: string): Promise<boolean> {
+    if (
+      state.value.activeConversationId === conversationId &&
+      state.value.activeTurn &&
+      state.value.activeTurn.status !== "stopping"
+    ) {
+      return false;
+    }
+    return setConversationStatus(conversationId, "conversation.archive");
+  }
+
+  async function stopAndArchiveConversation(conversationId: string): Promise<boolean> {
+    const activeTurn =
+      state.value.activeConversationId === conversationId
+        ? activeTurns.get(conversationId)
+        : undefined;
+    if (
+      activeTurn &&
+      activeTurn.status !== "stopping" &&
+      !(await stopTurnInConversation(conversationId, activeTurn))
+    ) {
+      return false;
+    }
+    return setConversationStatus(conversationId, "conversation.archive");
+  }
+
   function dispose(): void {
     if (disposed) return;
     disposed = true;
@@ -607,6 +788,7 @@ export function createEditorAgentRuntime(
     subscription = undefined;
     seenEventIds.clear();
     activeBlocks.clear();
+    activeTurns.clear();
     supersededAttempts.clear();
     conversations.clear();
     timelines.clear();
@@ -619,12 +801,16 @@ export function createEditorAgentRuntime(
     createConversation,
     selectConversation,
     renameConversation,
-    archiveConversation: (conversationId) =>
-      setConversationStatus(conversationId, "conversation.archive"),
+    archiveConversation,
     restoreConversation: (conversationId) =>
       setConversationStatus(conversationId, "conversation.restore"),
     deleteConversation,
     sendMessage,
+    stopTurn,
+    stopAndStartNewTurn,
+    stopAndSelectConversation,
+    stopAndCreateConversation,
+    stopAndArchiveConversation,
     dispose,
   };
 }

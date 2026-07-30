@@ -230,12 +230,11 @@ describe("EditorShell Agent workspace", () => {
       input.value = "把标题改成设备总览";
       input.dispatchEvent(new Event("input", { bubbles: true }));
     }
+    await nextTick();
     mounted.host
       .querySelector<HTMLFormElement>('[data-testid="agent-message-form"]')
       ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    await Promise.resolve();
-
-    expect(transport.commands).toHaveLength(2);
+    await vi.waitFor(() => expect(transport.commands).toHaveLength(2));
     transport.emit("event-1", "cursor-1", "user_message.created", {
       messageId: "message-1",
       content: "把标题改成设备总览",
@@ -340,6 +339,103 @@ describe("EditorShell Agent workspace", () => {
     expect(transport.unsubscribe).toHaveBeenCalledOnce();
   });
 
+  it("offers stop, independent-turn, and stop-before-switch controls for an active turn", async () => {
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+    transport.emit(
+      "conversation-2-created",
+      "cursor-conversation-2",
+      "conversation.created",
+      { title: "会话二" },
+      undefined,
+      "conversation-2",
+    );
+    transport.emit("turn-running", "cursor-running", "turn.started", { status: "running" });
+    await nextTick();
+
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-stop-turn"]')?.click();
+    await vi.waitFor(() => {
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandType: "turn.stop",
+        conversationId: "conversation-default",
+        payload: { turnId: "turn-1" },
+      });
+    });
+    await nextTick();
+    expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+      commandType: "turn.stop",
+      conversationId: "conversation-default",
+      payload: { turnId: "turn-1" },
+    });
+
+    const input = mounted.host.querySelector<HTMLTextAreaElement>(
+      '[data-testid="agent-message-input"]',
+    );
+    if (input) {
+      input.value = "创建一个独立的新布局";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    await nextTick();
+    const stopAndStart = mounted.host.querySelector<HTMLButtonElement>(
+      '[data-testid="agent-stop-and-start-turn"]',
+    );
+    await vi.waitFor(() => expect(stopAndStart?.disabled).toBe(false));
+    stopAndStart?.click();
+    await vi.waitFor(() => {
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandType: "turn.stop_and_start",
+        payload: { turnId: "turn-1", content: "创建一个独立的新布局" },
+      });
+    });
+
+    mounted.host
+      .querySelector<HTMLButtonElement>('[data-testid="agent-conversation-menu"]')
+      ?.click();
+    await nextTick();
+    const commandCountBeforeNavigation = transport.commands.length;
+    mounted.host
+      .querySelector<HTMLButtonElement>('[data-testid="agent-new-conversation"]')
+      ?.click();
+    await nextTick();
+    expect(mounted.host.querySelector('[data-testid="agent-switch-confirmation"]')).not.toBeNull();
+    expect(transport.commands).toHaveLength(commandCountBeforeNavigation);
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-stay-current"]')?.click();
+    await nextTick();
+    mounted.host
+      .querySelector<HTMLButtonElement>('[data-testid="agent-archive-conversation"]')
+      ?.click();
+    await nextTick();
+    expect(mounted.host.querySelector('[data-testid="agent-switch-confirmation"]')).not.toBeNull();
+    expect(transport.commands).toHaveLength(commandCountBeforeNavigation);
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-stay-current"]')?.click();
+    await nextTick();
+    const conversationTwo = Array.from(
+      mounted.host.querySelectorAll<HTMLButtonElement>('[data-testid="agent-conversation-select"]'),
+    ).find((button) => button.textContent?.includes("会话二"));
+    conversationTwo?.click();
+    await nextTick();
+    expect(mounted.host.querySelector('[data-testid="agent-switch-confirmation"]')).not.toBeNull();
+
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-stay-current"]')?.click();
+    await nextTick();
+    expect(mounted.host.querySelector('[data-testid="agent-switch-confirmation"]')).toBeNull();
+    conversationTwo?.click();
+    await nextTick();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-stop-and-switch"]')?.click();
+    await vi.waitFor(() => {
+      expect(transport.commands.slice(-2).map((command) => command.commandType)).toEqual([
+        "turn.stop",
+        "conversation.select",
+      ]);
+      expect(mounted.host.querySelector('[data-testid="agent-switch-confirmation"]')).toBeNull();
+    });
+
+    mounted.app.unmount();
+  });
+
   it("manages active and archived conversations with a separate delete confirmation", async () => {
     const transport = new FakeAgentTransport();
     const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
@@ -433,16 +529,16 @@ describe("EditorShell Agent workspace", () => {
       input.value = "移动节点";
       input.dispatchEvent(new Event("input", { bubbles: true }));
     }
+    await nextTick();
     mounted.host
       .querySelector<HTMLFormElement>('[data-testid="agent-message-form"]')
       ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    await Promise.resolve();
-    await nextTick();
-
     expect(input?.value).toBe("移动节点");
-    expect(onDiagnostic).toHaveBeenCalledWith(
-      expect.objectContaining({ code: "command_rejected" }),
-    );
+    await vi.waitFor(() => {
+      expect(onDiagnostic).toHaveBeenCalledWith(
+        expect.objectContaining({ code: "command_rejected" }),
+      );
+    });
 
     mounted.app.unmount();
   });

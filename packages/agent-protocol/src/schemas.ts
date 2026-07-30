@@ -136,6 +136,62 @@ export const turnStartCommandSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+const turnTargetSchema = { type: "string", minLength: 1 } as const;
+
+export const turnSteerCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "turn.steer" },
+    payload: {
+      type: "object",
+      properties: {
+        turnId: turnTargetSchema,
+        content: { type: "string", minLength: 1, pattern: "\\S" },
+      },
+      required: ["turnId", "content"],
+      additionalProperties: false,
+    },
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const turnStopCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "turn.stop" },
+    payload: {
+      type: "object",
+      properties: { turnId: turnTargetSchema },
+      required: ["turnId"],
+      additionalProperties: false,
+    },
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const turnStopAndStartCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "turn.stop_and_start" },
+    payload: {
+      type: "object",
+      properties: {
+        turnId: turnTargetSchema,
+        content: { type: "string", minLength: 1, pattern: "\\S" },
+      },
+      required: ["turnId", "content"],
+      additionalProperties: false,
+    },
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 export const agentCommandSchema = {
   anyOf: [
     conversationCreateCommandSchema,
@@ -145,6 +201,9 @@ export const agentCommandSchema = {
     conversationRestoreCommandSchema,
     conversationDeleteCommandSchema,
     turnStartCommandSchema,
+    turnSteerCommandSchema,
+    turnStopCommandSchema,
+    turnStopAndStartCommandSchema,
   ],
 } as const satisfies JSONSchema;
 export type AgentCommand = FromSchema<typeof agentCommandSchema>;
@@ -249,6 +308,25 @@ const userMessageEventSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+const steeringMessageEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "steering_message.created" },
+    payload: {
+      type: "object",
+      properties: {
+        messageId: { type: "string", minLength: 1 },
+        content: { type: "string" },
+      },
+      required: ["messageId", "content"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 const turnQueuedEventSchema = {
   type: "object",
   properties: {
@@ -331,6 +409,58 @@ const turnFailedEventSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+const turnStopRequestedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "turn.stop_requested" },
+    payload: {
+      type: "object",
+      properties: { status: { const: "stopping" } },
+      required: ["status"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const turnStoppedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "turn.stopped" },
+    payload: {
+      type: "object",
+      properties: { status: { const: "stopped" } },
+      required: ["status"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const turnWaitingEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "turn.waiting" },
+    payload: {
+      type: "object",
+      properties: {
+        status: {
+          enum: ["awaiting_approval", "awaiting_clarification", "awaiting_continue"],
+        },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 const contentBlockCompletedEventSchema = {
   type: "object",
   properties: {
@@ -380,10 +510,14 @@ export const agentEventSchema = {
     conversationTitleUpdatedEventSchema,
     conversationLifecycleEventSchema,
     userMessageEventSchema,
+    steeringMessageEventSchema,
     turnQueuedEventSchema,
     turnStartedEventSchema,
     turnCompletedEventSchema,
     turnFailedEventSchema,
+    turnStopRequestedEventSchema,
+    turnStoppedEventSchema,
+    turnWaitingEventSchema,
     contentBlockCompletedEventSchema,
     toolExecutionEventSchema,
   ],

@@ -143,6 +143,8 @@ export interface EditorMessages {
     properties: string;
     close: string;
     send: string;
+    stop: string;
+    stopAndStart: string;
     executionTrace: string;
     rawReasoning: string;
     connecting: string;
@@ -164,6 +166,10 @@ export interface EditorMessages {
     cancel: string;
     confirmDelete: string;
     emptyConversations: string;
+    switchConversationTitle: string;
+    switchConversationBody: string;
+    stayCurrent: string;
+    stopAndSwitch: string;
   };
   canvasSettings: {
     title: string;

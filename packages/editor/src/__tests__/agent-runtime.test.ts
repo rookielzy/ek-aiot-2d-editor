@@ -321,6 +321,56 @@ describe("editor Agent runtime", () => {
     expect(refreshed.state.value.cursor).toBe("2");
   });
 
+  it("rebuilds and clears the active turn from durable control events", async () => {
+    const transport = new FakeAgentTransport();
+    transport.durableItems.push(
+      createEvent(
+        "conversation-created",
+        "1",
+        "conversation.created",
+        { title: "会话一" },
+        "document-1",
+        "conversation-1",
+      ),
+      createEvent(
+        "conversation-selected",
+        "2",
+        "conversation.selected",
+        {},
+        "document-1",
+        "conversation-1",
+      ),
+      createEvent(
+        "turn-running",
+        "3",
+        "turn.started",
+        { status: "running" },
+        "document-1",
+        "conversation-1",
+      ),
+    );
+    const running = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    await running.start();
+    expect(running.state.value.activeTurn?.status).toBe("running");
+    running.dispose();
+
+    transport.durableItems.push(
+      createEvent(
+        "turn-stopped",
+        "4",
+        "turn.stopped",
+        { status: "stopped" },
+        "document-1",
+        "conversation-1",
+      ),
+    );
+    const stopped = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    await stopped.start();
+
+    expect(stopped.state.value.activeTurn).toBeUndefined();
+    expect(stopped.state.value.cursor).toBe("4");
+  });
+
   it("projects one Fake Transport turn into an auditable timeline", async () => {
     const transport = new FakeAgentTransport();
     const runtime = createEditorAgentRuntime({
@@ -436,6 +486,324 @@ describe("editor Agent runtime", () => {
         content: "已找到标题节点，下一步可以修改文本。",
       },
     ]);
+  });
+
+  it("steers and stops the active Agent turn through explicit runtime commands", async () => {
+    const transport = new FakeAgentTransport();
+    const ids = [
+      "bootstrap-conversation",
+      "command-start",
+      "command-steer",
+      "command-stop",
+      "command-new",
+    ];
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      createId: () => ids.shift() ?? "unexpected-command",
+    });
+    await runtime.start();
+    await runtime.sendMessage("移动并改色");
+    transport.emit(
+      createEvent(
+        "event-queued",
+        "cursor-queued",
+        "turn.queued",
+        { messageId: "message-1", status: "queued" },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    transport.emit(
+      createEvent(
+        "event-started",
+        "cursor-started",
+        "turn.started",
+        { status: "running" },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+
+    expect(runtime.state.value.activeTurn).toEqual({
+      id: "turn-1",
+      conversationId: "conversation-default",
+      status: "running",
+    });
+    await runtime.sendMessage("只移动，不要改色");
+    await runtime.stopTurn();
+    await runtime.stopAndStartNewTurn("创建一个独立的新布局");
+
+    expect(transport.commands.slice(-4)).toEqual([
+      expect.objectContaining({
+        commandId: "command-start",
+        commandType: "turn.start",
+        payload: { content: "移动并改色" },
+      }),
+      expect.objectContaining({
+        commandId: "command-steer",
+        commandType: "turn.steer",
+        payload: { turnId: "turn-1", content: "只移动，不要改色" },
+      }),
+      expect.objectContaining({
+        commandId: "command-stop",
+        commandType: "turn.stop",
+        payload: { turnId: "turn-1" },
+      }),
+      expect.objectContaining({
+        commandId: "command-new",
+        commandType: "turn.stop_and_start",
+        payload: { turnId: "turn-1", content: "创建一个独立的新布局" },
+      }),
+    ]);
+    transport.emit(
+      createEvent(
+        "event-steering",
+        "cursor-steering",
+        "steering_message.created",
+        { messageId: "message-steering", content: "只移动，不要改色" },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    expect(runtime.state.value.timeline).toContainEqual({
+      id: "message-steering",
+      turnId: "turn-1",
+      kind: "user",
+      content: "只移动，不要改色",
+      steering: true,
+    });
+    transport.emit(
+      createEvent(
+        "event-stopping",
+        "cursor-stopping",
+        "turn.stop_requested",
+        { status: "stopping" },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    expect(runtime.state.value.activeTurn?.status).toBe("stopping");
+    transport.emit(
+      createEvent(
+        "event-stopped",
+        "cursor-stopped",
+        "turn.stopped",
+        { status: "stopped" },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    expect(runtime.state.value.activeTurn).toBeUndefined();
+  });
+
+  it("requires an active turn to stop before selecting another conversation", async () => {
+    const transport = new FakeAgentTransport();
+    const ids = ["stop-before-switch", "select-after-stop"];
+    transport.durableItems.push(
+      createEvent(
+        "conversation-1-created",
+        "1",
+        "conversation.created",
+        { title: "会话一" },
+        "document-1",
+        "conversation-1",
+      ),
+      createEvent(
+        "conversation-1-selected",
+        "2",
+        "conversation.selected",
+        {},
+        "document-1",
+        "conversation-1",
+      ),
+      createEvent(
+        "conversation-2-created",
+        "3",
+        "conversation.created",
+        { title: "会话二" },
+        "document-1",
+        "conversation-2",
+      ),
+      createEvent(
+        "turn-1-running",
+        "4",
+        "turn.started",
+        { status: "running" },
+        "document-1",
+        "conversation-1",
+      ),
+    );
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      createId: () => ids.shift() ?? "unexpected-command",
+    });
+    await runtime.start();
+
+    await expect(runtime.selectConversation("conversation-2")).resolves.toBe(false);
+    expect(transport.commands).toHaveLength(0);
+    await expect(runtime.stopAndSelectConversation("conversation-2")).resolves.toBe(true);
+    expect(transport.commands).toEqual([
+      expect.objectContaining({
+        commandId: "stop-before-switch",
+        commandType: "turn.stop",
+        conversationId: "conversation-1",
+        payload: { turnId: "turn-1" },
+      }),
+      expect.objectContaining({
+        commandId: "select-after-stop",
+        commandType: "conversation.select",
+        conversationId: "conversation-2",
+      }),
+    ]);
+    expect(runtime.state.value.activeConversationId).toBe("conversation-2");
+  });
+
+  it("requires an active turn to stop before creating or archiving away from its conversation", async () => {
+    const transport = new FakeAgentTransport();
+    const ids = ["stop-before-create", "new-conversation"];
+    transport.durableItems.push(
+      createEvent(
+        "conversation-1-created",
+        "1",
+        "conversation.created",
+        { title: "会话一" },
+        "document-1",
+        "conversation-1",
+      ),
+      createEvent(
+        "conversation-1-selected",
+        "2",
+        "conversation.selected",
+        {},
+        "document-1",
+        "conversation-1",
+      ),
+      createEvent(
+        "turn-1-running",
+        "3",
+        "turn.started",
+        { status: "running" },
+        "document-1",
+        "conversation-1",
+      ),
+    );
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      createId: () => ids.shift() ?? "unexpected-command",
+    });
+    await runtime.start();
+
+    await expect(runtime.createConversation()).rejects.toThrow("active turn");
+    await expect(runtime.archiveConversation("conversation-1")).resolves.toBe(false);
+    expect(transport.commands).toHaveLength(0);
+
+    await expect(runtime.stopAndCreateConversation()).resolves.toBe(
+      "conversation-new-conversation",
+    );
+    expect(transport.commands).toEqual([
+      expect.objectContaining({
+        commandId: "stop-before-create",
+        commandType: "turn.stop",
+        conversationId: "conversation-1",
+        payload: { turnId: "turn-1" },
+      }),
+      expect.objectContaining({
+        commandId: "conversation-create-new-conversation",
+        commandType: "conversation.create",
+        conversationId: "conversation-new-conversation",
+      }),
+    ]);
+  });
+
+  it("stops an active turn before explicitly archiving its conversation", async () => {
+    const transport = new FakeAgentTransport();
+    const ids = ["stop-before-archive", "archive-after-stop"];
+    transport.durableItems.push(
+      createEvent(
+        "conversation-1-created",
+        "1",
+        "conversation.created",
+        { title: "会话一" },
+        "document-1",
+        "conversation-1",
+      ),
+      createEvent(
+        "conversation-1-selected",
+        "2",
+        "conversation.selected",
+        {},
+        "document-1",
+        "conversation-1",
+      ),
+      createEvent(
+        "turn-1-running",
+        "3",
+        "turn.started",
+        { status: "running" },
+        "document-1",
+        "conversation-1",
+      ),
+    );
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      createId: () => ids.shift() ?? "unexpected-command",
+    });
+    await runtime.start();
+
+    await expect(runtime.stopAndArchiveConversation("conversation-1")).resolves.toBe(true);
+    expect(transport.commands.slice(0, 2)).toEqual([
+      expect.objectContaining({
+        commandId: "stop-before-archive",
+        commandType: "turn.stop",
+        payload: { turnId: "turn-1" },
+      }),
+      expect.objectContaining({
+        commandId: "archive-after-stop",
+        commandType: "conversation.archive",
+        conversationId: "conversation-1",
+      }),
+    ]);
+    expect(transport.commands[2]).toMatchObject({ commandType: "conversation.create" });
+  });
+
+  it("starts a fresh turn instead of steering after stop intent is durable", async () => {
+    const transport = new FakeAgentTransport();
+    const ids = ["bootstrap", "start", "stop", "fresh-start"];
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      createId: () => ids.shift() ?? "unexpected-command",
+    });
+    await runtime.start();
+    await runtime.sendMessage("旧任务");
+    transport.emit(
+      createEvent(
+        "turn-running",
+        "1",
+        "turn.started",
+        { status: "running" },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    await runtime.stopTurn();
+    transport.emit(
+      createEvent(
+        "turn-stopping",
+        "2",
+        "turn.stop_requested",
+        { status: "stopping" },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+
+    await runtime.sendMessage("停止后立即开始的新任务");
+
+    expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+      commandId: "fresh-start",
+      commandType: "turn.start",
+      payload: { content: "停止后立即开始的新任务" },
+    });
   });
 
   it("projects a durable turn failure as a public timeline error", async () => {

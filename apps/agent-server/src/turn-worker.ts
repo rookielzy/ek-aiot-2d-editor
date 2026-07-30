@@ -11,6 +11,7 @@ export interface AgentModelInput {
   documentRef: string;
   conversationId: string;
   userMessage: string;
+  signal: AbortSignal;
 }
 
 export interface AgentModelDelta {
@@ -48,9 +49,10 @@ type ScriptedModelStep =
     ) => AgentModelResult | Promise<AgentModelResult>);
 
 export interface TurnWorker {
-  processTurn(
-    turnId: string,
-  ): Promise<{ status: "completed" | "failed" | "already_terminal" | "busy" }>;
+  processTurn(turnId: string): Promise<{
+    status: "completed" | "failed" | "stopped" | "superseded" | "already_terminal";
+  }>;
+  interruptTurn(turnId: string): void;
 }
 
 export interface CreateTurnWorkerOptions {
@@ -87,9 +89,13 @@ function userMessageFromPayload(payload: Record<string, unknown>): string {
   return content;
 }
 
-function isTerminal(status: AgentTurnsTable["status"]): status is "completed" | "failed" {
-  return status === "completed" || status === "failed";
+function isTerminal(
+  status: AgentTurnsTable["status"],
+): status is "completed" | "stopped" | "failed" {
+  return status === "completed" || status === "stopped" || status === "failed";
 }
+
+class TurnSupersededError extends Error {}
 
 export function createTurnWorker(
   database: Kysely<AgentDatabase>,
@@ -100,6 +106,7 @@ export function createTurnWorker(
   const eventId = options.eventId ?? randomUUID;
   const attemptId = options.attemptId ?? randomUUID;
   const maxModelAttempts = options.maxModelAttempts ?? 2;
+  const activeControllers = new Map<string, AbortController>();
   if (!Number.isInteger(maxModelAttempts) || maxModelAttempts < 1) {
     throw new Error("maxModelAttempts must be a positive integer.");
   }
@@ -107,11 +114,20 @@ export function createTurnWorker(
   async function appendContentDelta(
     connection: Kysely<AgentDatabase>,
     turn: Selectable<AgentTurnsTable>,
+    expectedGeneration: number,
     currentAttemptId: string,
     accumulated: Map<AgentModelDelta["kind"], string>,
     delta: AgentModelDelta,
   ): Promise<void> {
     if (!delta.text) return;
+    const current = await connection
+      .selectFrom("agent_turns")
+      .select(["status", "generation"])
+      .where("turn_id", "=", turn.turn_id)
+      .executeTakeFirstOrThrow();
+    if (current.status !== "running" || current.generation !== expectedGeneration) {
+      throw new TurnSupersededError();
+    }
     const text = `${accumulated.get(delta.kind) ?? ""}${delta.text}`;
     accumulated.set(delta.kind, text);
     const occurredAt = clock();
@@ -165,7 +181,9 @@ export function createTurnWorker(
       .selectAll()
       .where("turn_id", "=", turnId)
       .executeTakeFirstOrThrow();
-    if (isTerminal(turn.status)) return { status: "already_terminal" };
+    if (isTerminal(turn.status)) {
+      return { status: turn.status === "stopped" ? "stopped" : "already_terminal" };
+    }
 
     if (turn.status === "queued") {
       const occurredAt = clock();
@@ -194,8 +212,8 @@ export function createTurnWorker(
       .selectFrom("agent_events")
       .select("payload")
       .where("turn_id", "=", turnId)
-      .where("event_type", "=", "user_message.created")
-      .orderBy("cursor", "asc")
+      .where("event_type", "in", ["user_message.created", "steering_message.created"])
+      .orderBy("cursor", "desc")
       .executeTakeFirstOrThrow();
     const recoveredAt = clock();
     await connection
@@ -209,6 +227,8 @@ export function createTurnWorker(
     let completedContent: { reasoning?: string; reply: string } | undefined;
     for (let attemptNumber = 1; attemptNumber <= maxModelAttempts; attemptNumber += 1) {
       const currentAttemptId = attemptId();
+      const controller = new AbortController();
+      activeControllers.set(turnId, controller);
       const accumulated = new Map<AgentModelDelta["kind"], string>();
       let deltaWrites = Promise.resolve();
       try {
@@ -219,11 +239,19 @@ export function createTurnWorker(
             documentRef: turn.document_ref,
             conversationId: turn.conversation_id,
             userMessage: userMessageFromPayload(userMessageEvent.payload),
+            signal: controller.signal,
           },
           {
             emit: (delta) => {
               deltaWrites = deltaWrites.then(() =>
-                appendContentDelta(connection, turn, currentAttemptId, accumulated, delta),
+                appendContentDelta(
+                  connection,
+                  turn,
+                  turn.generation,
+                  currentAttemptId,
+                  accumulated,
+                  delta,
+                ),
               );
               return deltaWrites;
             },
@@ -252,9 +280,18 @@ export function createTurnWorker(
           await interruptAttempt(connection, turnId, currentAttemptId);
         }
         break;
-      } catch {
+      } catch (error) {
         await deltaWrites.catch(() => undefined);
         await interruptAttempt(connection, turnId, currentAttemptId);
+        const current = await connection
+          .selectFrom("agent_turns")
+          .select(["status", "generation"])
+          .where("turn_id", "=", turnId)
+          .executeTakeFirstOrThrow();
+        if (current.status === "stopped") return { status: "stopped" };
+        if (current.generation !== turn.generation || error instanceof TurnSupersededError) {
+          return { status: "superseded" };
+        }
         if (attemptNumber === maxModelAttempts) {
           result = {
             status: "failed",
@@ -264,6 +301,8 @@ export function createTurnWorker(
             },
           };
         }
+      } finally {
+        if (activeControllers.get(turnId) === controller) activeControllers.delete(turnId);
       }
     }
     if (!result) throw new Error("The model attempt limit must be at least one.");
@@ -271,11 +310,16 @@ export function createTurnWorker(
     return connection.transaction().execute(async (transaction) => {
       const current = await transaction
         .selectFrom("agent_turns")
-        .select("status")
+        .select(["status", "generation"])
         .where("turn_id", "=", turnId)
         .forUpdate()
         .executeTakeFirstOrThrow();
+      if (current.status === "stopped") return { status: "stopped" };
       if (isTerminal(current.status)) return { status: "already_terminal" };
+      if (current.generation !== turn.generation) {
+        if (completedAttemptId) await interruptAttempt(transaction, turnId, completedAttemptId);
+        return { status: "superseded" };
+      }
 
       const occurredAt = clock();
       if (result.status === "failed") {
@@ -390,12 +434,14 @@ export function createTurnWorker(
   }
 
   return {
+    interruptTurn(turnId) {
+      activeControllers.get(turnId)?.abort(new Error("Agent turn was interrupted."));
+    },
     async processTurn(turnId) {
       return database.connection().execute(async (connection) => {
-        const lock = await sql<{ acquired: boolean }>`
-          select pg_try_advisory_lock(hashtextextended(${turnId}, 0::bigint)) as acquired
-        `.execute(connection);
-        if (!lock.rows[0]?.acquired) return { status: "busy" };
+        await sql`select pg_advisory_lock(hashtextextended(${turnId}, 0::bigint))`.execute(
+          connection,
+        );
         try {
           return await processTurnLocked(connection, turnId);
         } finally {

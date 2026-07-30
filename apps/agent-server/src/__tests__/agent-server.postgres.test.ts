@@ -159,6 +159,107 @@ describeDatabase("Agent server PostgreSQL application", () => {
     ]);
   });
 
+  it("steers, stops, and starts a new turn with durable turn boundaries", async () => {
+    const interruptTurn = vi.fn();
+    const turnIds = ["turn-active", "turn-new"];
+    const messageIds = ["message-initial", "message-steering", "message-new"];
+    const application = createApplication({
+      ids: {
+        eventId: () => crypto.randomUUID(),
+        turnId: () => turnIds.shift() ?? "unexpected-turn",
+        messageId: () => messageIds.shift() ?? "unexpected-message",
+      },
+      turnInterrupter: { interruptTurn },
+    });
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-1",
+      commandType: "conversation.create",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload: {},
+    });
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "start-1",
+      commandType: "turn.start",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload: { content: "移动并改色" },
+    });
+
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "steer-1",
+        commandType: "turn.steer",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: { turnId: "turn-active", content: "只移动，不要改色" },
+      }),
+    ).resolves.toMatchObject({
+      status: "accepted",
+      turnId: "turn-active",
+      messageId: "message-steering",
+    });
+    expect(
+      await database
+        .selectFrom("agent_turns")
+        .select(["status", "generation"])
+        .where("turn_id", "=", "turn-active")
+        .executeTakeFirstOrThrow(),
+    ).toEqual({ status: "queued", generation: 1 });
+
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "stop-and-start-1",
+        commandType: "turn.stop_and_start",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: { turnId: "turn-active", content: "创建一个独立的新布局" },
+      }),
+    ).resolves.toMatchObject({ status: "accepted", turnId: "turn-new", messageId: "message-new" });
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "stop-and-start-1",
+        commandType: "turn.stop_and_start",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: { turnId: "turn-active", content: "创建一个独立的新布局" },
+      }),
+    ).resolves.toMatchObject({ status: "duplicate", turnId: "turn-new" });
+
+    expect(
+      await database
+        .selectFrom("agent_turns")
+        .select(["turn_id", "status"])
+        .orderBy("created_at")
+        .execute(),
+    ).toEqual([
+      { turn_id: "turn-active", status: "stopped" },
+      { turn_id: "turn-new", status: "queued" },
+    ]);
+    expect((await application.listEvents("document-1")).map((event) => event.eventType)).toEqual([
+      "conversation.created",
+      "conversation.selected",
+      "conversation.selected",
+      "conversation.title_updated",
+      "user_message.created",
+      "turn.queued",
+      "steering_message.created",
+      "turn.queued",
+      "turn.stop_requested",
+      "turn.stopped",
+      "user_message.created",
+      "turn.queued",
+    ]);
+    expect(interruptTurn).toHaveBeenCalledTimes(2);
+    expect(interruptTurn).toHaveBeenNthCalledWith(1, "turn-active");
+    expect(interruptTurn).toHaveBeenNthCalledWith(2, "turn-active");
+  });
+
   it("projects the conversation lifecycle and requires active turns to stop before deletion", async () => {
     let now = new Date("2026-07-30T08:00:00.000Z");
     const application = createApplication({ clock: () => now });
@@ -412,6 +513,77 @@ describeDatabase("Agent server PostgreSQL application", () => {
     expect(await database.selectFrom("agent_commands").selectAll().execute()).toHaveLength(1);
     expect(await database.selectFrom("agent_events").selectAll().execute()).toHaveLength(2);
     await expect(boss.findJobs(TURN_WAKEUP_QUEUE, { queued: true })).resolves.toEqual([]);
+  });
+
+  it("aborts the old model attempt and resumes a steering message on the same turn", async () => {
+    let firstAttemptStarted!: (signal: AbortSignal) => void;
+    const firstAttempt = new Promise<AbortSignal>((resolve) => {
+      firstAttemptStarted = resolve;
+    });
+    const userMessages: string[] = [];
+    const model = createFakeAgentModel(async (input) => {
+      userMessages.push(input.userMessage);
+      if (userMessages.length === 1) {
+        firstAttemptStarted(input.signal);
+        await new Promise<never>((_resolve, reject) => {
+          input.signal.addEventListener("abort", () => reject(input.signal.reason), { once: true });
+        });
+      }
+      return { status: "completed", reply: `Reply: ${input.userMessage}` };
+    });
+    const worker = createTurnWorker(database, model, {
+      attemptId: (() => {
+        const attemptIds = ["attempt-old", "attempt-steered"];
+        return () => attemptIds.shift() ?? "unexpected-attempt";
+      })(),
+    });
+    const application = createApplication({ turnInterrupter: worker });
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-steering",
+      commandType: "conversation.create",
+      documentRef: "document-steering",
+      conversationId: "conversation-steering",
+      payload: {},
+    });
+    const started = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-steering",
+      commandType: "turn.start",
+      documentRef: "document-steering",
+      conversationId: "conversation-steering",
+      payload: { content: "移动并改色" },
+    });
+    const turnId = started.turnId as string;
+    const processingOldAttempt = worker.processTurn(turnId);
+    const oldSignal = await firstAttempt;
+
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "steer-running",
+      commandType: "turn.steer",
+      documentRef: "document-steering",
+      conversationId: "conversation-steering",
+      payload: { turnId, content: "只移动，不要改色" },
+    });
+
+    expect(oldSignal.aborted).toBe(true);
+    const processingSteeredAttempt = worker.processTurn(turnId);
+    await expect(processingOldAttempt).resolves.toEqual({ status: "superseded" });
+    await expect(processingSteeredAttempt).resolves.toEqual({ status: "completed" });
+    expect(userMessages).toEqual(["移动并改色", "只移动，不要改色"]);
+    expect(
+      (await application.listEvents("document-steering"))
+        .filter((event) => event.eventType === "content_block.completed")
+        .map((event) => event.payload),
+    ).toEqual([
+      {
+        blockId: `${turnId}:assistant`,
+        attemptId: "attempt-steered",
+        kind: "assistant",
+        text: "Reply: 只移动，不要改色",
+      },
+    ]);
   });
 
   it("persists reasoning and reply before completing a turn exactly once", async () => {

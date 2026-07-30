@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import type { Kysely, Transaction } from "kysely";
+import { sql, type Kysely, type Transaction } from "kysely";
 
 import {
   AGENT_PROTOCOL_VERSION,
@@ -25,6 +25,9 @@ export interface CreatePostgresAgentApplicationOptions {
   clock?: () => Date;
   ids?: AgentIdGenerator;
   turnWakeupPublisher: TurnWakeupPublisher;
+  turnInterrupter?: {
+    interruptTurn(turnId: string): void;
+  };
 }
 
 const defaultIds: AgentIdGenerator = {
@@ -158,7 +161,9 @@ export function createPostgresAgentApplication(
     const fingerprint = commandFingerprint(command);
     const occurredAt = clock();
 
-    return database.transaction().execute(async (transaction) => {
+    const processCommand = async (
+      transaction: Transaction<AgentDatabase>,
+    ): Promise<AgentCommandAcceptance> => {
       const insertedCommand = await transaction
         .insertInto("agent_commands")
         .values({
@@ -391,7 +396,13 @@ export function createPostgresAgentApplication(
           .select("turn_id")
           .where("document_ref", "=", command.documentRef)
           .where("conversation_id", "=", command.conversationId)
-          .where("status", "in", ["queued", "running"])
+          .where("status", "in", [
+            "queued",
+            "running",
+            "awaiting_approval",
+            "awaiting_clarification",
+            "awaiting_continue",
+          ])
           .executeTakeFirst();
         if (activeTurn) {
           return saveAcceptance(transaction, command.documentRef, command.commandId, {
@@ -433,6 +444,189 @@ export function createPostgresAgentApplication(
           outcome: "rejected",
           conversationId: command.conversationId,
           reason: "Agent conversation is archived.",
+        });
+      }
+
+      if (
+        command.commandType === "turn.steer" ||
+        command.commandType === "turn.stop" ||
+        command.commandType === "turn.stop_and_start"
+      ) {
+        const targetTurn = await transaction
+          .selectFrom("agent_turns")
+          .selectAll()
+          .where("turn_id", "=", command.payload.turnId)
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .forUpdate()
+          .executeTakeFirst();
+        const activeStatuses = [
+          "queued",
+          "running",
+          "awaiting_approval",
+          "awaiting_clarification",
+          "awaiting_continue",
+        ] as const;
+        if (
+          !targetTurn ||
+          !activeStatuses.includes(targetTurn.status as (typeof activeStatuses)[number])
+        ) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            reason: "Agent turn is not active.",
+          });
+        }
+
+        await transaction
+          .updateTable("agent_content_blocks")
+          .set({ status: "interrupted", updated_at: occurredAt, completed_at: occurredAt })
+          .where("turn_id", "=", targetTurn.turn_id)
+          .where("status", "=", "active")
+          .execute();
+
+        if (command.commandType === "turn.steer") {
+          const messageId = ids.messageId();
+          await transaction
+            .updateTable("agent_turns")
+            .set({ status: "queued", generation: sql<number>`generation + 1` })
+            .where("turn_id", "=", targetTurn.turn_id)
+            .executeTakeFirstOrThrow();
+          await appendEvent(transaction, {
+            eventType: "steering_message.created",
+            documentRef: command.documentRef,
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            occurredAt,
+            causationId: command.commandId,
+            correlationId: targetTurn.turn_id,
+            payload: { messageId, content: command.payload.content },
+          });
+          await appendEvent(transaction, {
+            eventType: "turn.queued",
+            documentRef: command.documentRef,
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            occurredAt,
+            causationId: command.commandId,
+            correlationId: targetTurn.turn_id,
+            payload: { messageId, status: "queued" },
+          });
+          await options.turnWakeupPublisher.enqueue(transaction, targetTurn.turn_id);
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "accepted",
+            commandId: command.commandId,
+            outcome: "accepted",
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            messageId,
+          });
+        }
+
+        await appendEvent(transaction, {
+          eventType: "turn.stop_requested",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: targetTurn.turn_id,
+          payload: { status: "stopping" },
+        });
+        await transaction
+          .updateTable("agent_turns")
+          .set({ status: "stopped", generation: sql<number>`generation + 1` })
+          .where("turn_id", "=", targetTurn.turn_id)
+          .executeTakeFirstOrThrow();
+        await appendEvent(transaction, {
+          eventType: "turn.stopped",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: targetTurn.turn_id,
+          payload: { status: "stopped" },
+        });
+
+        if (command.commandType === "turn.stop") {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "accepted",
+            commandId: command.commandId,
+            outcome: "accepted",
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+          });
+        }
+
+        const turnId = ids.turnId();
+        const messageId = ids.messageId();
+        await transaction
+          .insertInto("agent_turns")
+          .values({
+            turn_id: turnId,
+            document_ref: command.documentRef,
+            conversation_id: command.conversationId,
+            message_id: messageId,
+            status: "queued",
+            generation: 0,
+            created_at: occurredAt,
+          })
+          .executeTakeFirstOrThrow();
+        await appendEvent(transaction, {
+          eventType: "user_message.created",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          turnId,
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: turnId,
+          payload: { messageId, content: command.payload.content },
+        });
+        await appendEvent(transaction, {
+          eventType: "turn.queued",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          turnId,
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: turnId,
+          payload: { messageId, status: "queued" },
+        });
+        await options.turnWakeupPublisher.enqueue(transaction, turnId);
+        return saveAcceptance(transaction, command.documentRef, command.commandId, {
+          status: "accepted",
+          commandId: command.commandId,
+          outcome: "accepted",
+          conversationId: command.conversationId,
+          turnId,
+          messageId,
+        });
+      }
+
+      const existingActiveTurn = await transaction
+        .selectFrom("agent_turns")
+        .select("turn_id")
+        .where("document_ref", "=", command.documentRef)
+        .where("conversation_id", "=", command.conversationId)
+        .where("status", "in", [
+          "queued",
+          "running",
+          "awaiting_approval",
+          "awaiting_clarification",
+          "awaiting_continue",
+        ])
+        .executeTakeFirst();
+      if (existingActiveTurn) {
+        return saveAcceptance(transaction, command.documentRef, command.commandId, {
+          status: "rejected",
+          commandId: command.commandId,
+          outcome: "rejected",
+          conversationId: command.conversationId,
+          turnId: existingActiveTurn.turn_id,
+          reason: "Agent conversation already has an active turn; send a steering message.",
         });
       }
 
@@ -480,6 +674,7 @@ export function createPostgresAgentApplication(
           conversation_id: command.conversationId,
           message_id: messageId,
           status: "queued",
+          generation: 0,
           created_at: occurredAt,
         })
         .executeTakeFirstOrThrow();
@@ -512,7 +707,17 @@ export function createPostgresAgentApplication(
         turnId,
         messageId,
       });
-    });
+    };
+    const acceptance = await database.transaction().execute(processCommand);
+    if (
+      acceptance.status === "accepted" &&
+      (command.commandType === "turn.steer" ||
+        command.commandType === "turn.stop" ||
+        command.commandType === "turn.stop_and_start")
+    ) {
+      options.turnInterrupter?.interruptTurn(command.payload.turnId);
+    }
+    return acceptance;
   }
 
   async function listEvents(documentRef: string, afterCursor?: string): Promise<AgentEvent[]> {
