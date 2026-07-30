@@ -53,12 +53,14 @@ describe("Agent server HTTP boundary", () => {
       streamItemType: "event",
       protocolVersion: 1,
       eventId: "event-2",
-      cursor: "2",
+      cursor: "postgres:2",
       eventType: "user_message.created",
       documentRef: "document-1",
       conversationId: "conversation-default",
       turnId: "turn-1",
       occurredAt: "2026-07-30T08:00:00.000Z",
+      causationId: "command-turn-1",
+      correlationId: "turn-1",
       payload: { messageId: "message-1", content: "恢复这条消息" },
     } as const;
     const requestedCursors: Array<string | undefined> = [];
@@ -75,18 +77,19 @@ describe("Agent server HTTP boundary", () => {
     const address = await server.listen({ host: "127.0.0.1", port: 0 });
     const controller = new AbortController();
 
-    const response = await fetch(`${address}/v1/events?documentRef=document-1&afterCursor=1`, {
-      signal: controller.signal,
-    });
+    const response = await fetch(
+      `${address}/v1/events?documentRef=document-1&afterCursor=postgres%3A1`,
+      { signal: controller.signal },
+    );
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/event-stream");
     const reader = response.body?.getReader();
     if (!reader) throw new Error("SSE response body is missing.");
     const firstFrame = new TextDecoder().decode((await reader.read()).value);
 
-    expect(firstFrame).toContain("id: 2");
+    expect(firstFrame).toContain("id: postgres:2");
     expect(firstFrame).toContain(`data: ${JSON.stringify(event)}`);
-    expect(requestedCursors[0]).toBe("1");
+    expect(requestedCursors[0]).toBe("postgres:1");
 
     controller.abort();
     await reader.cancel().catch(() => undefined);

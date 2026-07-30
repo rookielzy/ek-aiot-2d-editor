@@ -77,6 +77,8 @@ class FakeAgentTransport implements AgentTransport {
       conversationId: "conversation-1",
       turnId,
       occurredAt: "2026-07-30T08:00:00.000Z",
+      causationId: "command-1",
+      correlationId: turnId,
       payload,
     });
   }

@@ -94,6 +94,8 @@ function createEvent(
     conversationId: "conversation-1",
     turnId: "turn-1",
     occurredAt: "2026-07-30T08:00:00.000Z",
+    causationId: "command-1",
+    correlationId: "turn-1",
     payload,
   };
 }

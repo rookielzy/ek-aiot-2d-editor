@@ -129,6 +129,8 @@ describe("Agent protocol v1", () => {
       conversationId: "conversation-1",
       turnId: "turn-1",
       occurredAt: "2026-07-30T08:00:00.000Z",
+      causationId: "command-1",
+      correlationId: "turn-1",
       payload: {
         blockId: "block-1",
         kind: "reasoning",
@@ -137,6 +139,22 @@ describe("Agent protocol v1", () => {
     } as const;
 
     expect(parseAgentStreamItem(event)).toEqual(event);
+  });
+
+  it("rejects a persistent event without correlation metadata", () => {
+    expect(() =>
+      parseAgentStreamItem({
+        streamItemType: "event",
+        protocolVersion: 1,
+        eventId: "event-1",
+        cursor: "cursor-1",
+        eventType: "conversation.created",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        occurredAt: "2026-07-30T08:00:00.000Z",
+        payload: {},
+      }),
+    ).toThrowError(/Agent stream item/);
   });
 
   it("rejects an unknown critical event instead of silently ignoring it", () => {

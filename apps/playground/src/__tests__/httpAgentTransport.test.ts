@@ -60,15 +60,17 @@ describe("HTTP/SSE Agent transport", () => {
       streamItemType: "event",
       protocolVersion: 1,
       eventId: "event-2",
-      cursor: "2",
+      cursor: "postgres:2",
       eventType: "user_message.created",
       documentRef: "document-1",
       conversationId: "conversation-default",
       turnId: "turn-1",
       occurredAt: "2026-07-30T08:00:00.000Z",
+      causationId: "command-turn-1",
+      correlationId: "turn-1",
       payload: { messageId: "message-1", content: "恢复这条消息" },
     } as const;
-    const frame = `id: 2\nevent: agent-stream-item\ndata: ${JSON.stringify(event)}\n\n`;
+    const frame = `id: postgres:2\nevent: agent-stream-item\ndata: ${JSON.stringify(event)}\n\n`;
     const bytes = new TextEncoder().encode(frame);
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -92,13 +94,13 @@ describe("HTTP/SSE Agent transport", () => {
     };
 
     const subscription = transport.subscribe(
-      { documentRef: "document-1", afterCursor: "1" },
+      { documentRef: "document-1", afterCursor: "postgres:1" },
       subscriber,
     );
     await vi.waitFor(() => expect(subscriber.onItem).toHaveBeenCalledWith(event));
 
     expect(fetchImplementation).toHaveBeenCalledWith(
-      "http://agent.example/v1/events?documentRef=document-1&afterCursor=1",
+      "http://agent.example/v1/events?documentRef=document-1&afterCursor=postgres%3A1",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(subscriber.onError).not.toHaveBeenCalled();

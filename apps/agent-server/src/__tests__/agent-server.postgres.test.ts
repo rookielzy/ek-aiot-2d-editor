@@ -1,11 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 
 import { createPostgresAgentApplication } from "../application.js";
 import { createAgentDatabase, type AgentDatabase } from "../database.js";
 import { migrateAgentDatabase } from "../migrate.js";
+import {
+  down as relaxEventCorrelation,
+  up as requireEventCorrelation,
+} from "../migrations/002-require-event-correlation.js";
 
 const describeDatabase = process.env.AGENT_SERVER_DATABASE_TESTS === "1" ? describe : describe.skip;
 
@@ -67,7 +71,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
       "user_message.created",
       "turn.queued",
     ]);
-    const cursors = events.map((event) => BigInt(event.cursor));
+    const cursors = events.map((event) => BigInt(event.cursor.replace("postgres:", "")));
     expect(cursors[1]).toBeGreaterThan(cursors[0] as bigint);
     expect(cursors[2]).toBeGreaterThan(cursors[1] as bigint);
     expect(await application.listEvents("document-1", events[0]?.cursor)).toEqual(events.slice(1));
@@ -141,5 +145,43 @@ describeDatabase("Agent server PostgreSQL application", () => {
     expect(await database.selectFrom("agent_turns").selectAll().execute()).toHaveLength(0);
     expect(await database.selectFrom("agent_commands").selectAll().execute()).toHaveLength(1);
     expect(await database.selectFrom("agent_events").selectAll().execute()).toHaveLength(1);
+  });
+
+  it("backfills legacy event correlation before enforcing non-null columns", async () => {
+    await relaxEventCorrelation(database);
+    await sql`
+      insert into agent_events (
+        event_id,
+        event_type,
+        document_ref,
+        conversation_id,
+        occurred_at,
+        causation_id,
+        correlation_id,
+        payload
+      ) values (
+        'legacy-event',
+        'conversation.created',
+        'document-legacy',
+        'conversation-legacy',
+        now(),
+        null,
+        null,
+        '{}'::jsonb
+      )
+    `.execute(database);
+
+    await requireEventCorrelation(database);
+
+    await expect(
+      database
+        .selectFrom("agent_events")
+        .select(["causation_id", "correlation_id"])
+        .where("event_id", "=", "legacy-event")
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({
+      causation_id: "legacy-event",
+      correlation_id: "legacy-event",
+    });
   });
 });

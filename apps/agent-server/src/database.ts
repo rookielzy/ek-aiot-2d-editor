@@ -39,8 +39,8 @@ export interface AgentEventsTable {
   conversation_id: string;
   turn_id: string | null;
   occurred_at: Timestamp;
-  causation_id: string | null;
-  correlation_id: string | null;
+  causation_id: string;
+  correlation_id: string;
   payload: JsonColumn<Record<string, unknown>>;
 }
 

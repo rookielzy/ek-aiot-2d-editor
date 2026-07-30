@@ -104,6 +104,8 @@ const eventEnvelopeRequired = [
   "documentRef",
   "conversationId",
   "occurredAt",
+  "causationId",
+  "correlationId",
 ] as const;
 
 const conversationCreatedEventSchema = {

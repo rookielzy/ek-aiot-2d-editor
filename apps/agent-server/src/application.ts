@@ -30,6 +30,22 @@ const defaultIds: AgentIdGenerator = {
   turnId: randomUUID,
 };
 
+const POSTGRES_CURSOR_PREFIX = "postgres:";
+
+function encodeCursor(databaseCursor: string): string {
+  return `${POSTGRES_CURSOR_PREFIX}${databaseCursor}`;
+}
+
+function decodeCursor(cursor: string): string {
+  const databaseCursor = cursor.startsWith(POSTGRES_CURSOR_PREFIX)
+    ? cursor.slice(POSTGRES_CURSOR_PREFIX.length)
+    : "";
+  if (!/^[1-9]\d*$/.test(databaseCursor)) {
+    throw new Error("afterCursor is not a reference-server cursor.");
+  }
+  return databaseCursor;
+}
+
 function commandFingerprint(command: AgentCommand): string {
   const payload = command.commandType === "turn.start" ? { content: command.payload.content } : {};
   const canonical = JSON.stringify({
@@ -103,7 +119,7 @@ export function createPostgresAgentApplication(
       streamItemType: "event",
       protocolVersion: AGENT_PROTOCOL_VERSION,
       eventId,
-      cursor: inserted.cursor,
+      cursor: encodeCursor(inserted.cursor),
       eventType: input.eventType,
       documentRef: input.documentRef,
       conversationId: input.conversationId,
@@ -261,7 +277,7 @@ export function createPostgresAgentApplication(
       .selectFrom("agent_events")
       .selectAll()
       .where("document_ref", "=", documentRef);
-    if (afterCursor !== undefined) query = query.where("cursor", ">", afterCursor);
+    if (afterCursor !== undefined) query = query.where("cursor", ">", decodeCursor(afterCursor));
     const rows = await query.orderBy("cursor", "asc").execute();
 
     return rows.map((row) =>
@@ -269,14 +285,14 @@ export function createPostgresAgentApplication(
         streamItemType: "event",
         protocolVersion: AGENT_PROTOCOL_VERSION,
         eventId: row.event_id,
-        cursor: row.cursor,
+        cursor: encodeCursor(row.cursor),
         eventType: row.event_type,
         documentRef: row.document_ref,
         conversationId: row.conversation_id,
         ...(row.turn_id ? { turnId: row.turn_id } : {}),
         occurredAt: row.occurred_at.toISOString(),
-        ...(row.causation_id ? { causationId: row.causation_id } : {}),
-        ...(row.correlation_id ? { correlationId: row.correlation_id } : {}),
+        causationId: row.causation_id,
+        correlationId: row.correlation_id,
         payload: row.payload,
       }),
     );

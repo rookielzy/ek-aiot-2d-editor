@@ -75,12 +75,6 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
     },
     async (request, reply) => {
       const subscriptionRequest = parseAgentEventSubscriptionRequest(request.query);
-      if (
-        subscriptionRequest.afterCursor !== undefined &&
-        !/^[0-9]+$/.test(subscriptionRequest.afterCursor)
-      ) {
-        return reply.code(400).send({ error: "afterCursor is not a reference-server cursor." });
-      }
       reply.hijack();
       reply.raw.writeHead(200, {
         "cache-control": "no-cache, no-transform",
