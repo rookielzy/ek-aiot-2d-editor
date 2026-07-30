@@ -1,0 +1,327 @@
+import { createPinia } from "pinia";
+import { createApp, h, nextTick } from "vue";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  type AgentCapabilities,
+  type AgentCommand,
+  type AgentCommandAcceptance,
+  type AgentEventSubscriber,
+  type AgentEventSubscriptionRequest,
+  type AgentTransport,
+} from "@ek-aiot/agent-protocol";
+
+import EditorShell from "../app/EditorShell.vue";
+import type { AgentDiagnostic, EditorAgentConfigInput } from "../app/agent";
+import { EditorLayout, EditorMode } from "../types/interaction";
+
+vi.mock("../canvas/CanvasHost.vue", () => ({
+  default: { template: '<main data-testid="canvas-host" />' },
+}));
+vi.mock("../app/components/EditorToolbar.vue", () => ({
+  default: { template: '<header data-testid="editor-toolbar" />' },
+}));
+vi.mock("../app/components/MaterialPanel.vue", () => ({
+  default: { template: '<aside data-testid="material-panel" />' },
+}));
+vi.mock("../app/components/RightSidebar.vue", () => ({
+  default: { template: '<aside data-testid="properties-panel" />' },
+}));
+vi.mock("../app/components/datasets/DataSourcesDrawer.vue", () => ({
+  default: { template: '<div data-testid="data-sources-drawer" />' },
+}));
+
+const capabilities: AgentCapabilities = {
+  protocolVersion: 1,
+  toolCatalogVersion: 1,
+  capabilities: { rawReasoning: true },
+};
+
+class FakeAgentTransport implements AgentTransport {
+  readonly commands: AgentCommand[] = [];
+  acceptance: AgentCommandAcceptance = { status: "accepted" };
+  subscriber?: AgentEventSubscriber;
+  subscriptionRequest?: AgentEventSubscriptionRequest;
+  readonly unsubscribe = vi.fn();
+
+  async negotiateCapabilities(): Promise<AgentCapabilities> {
+    return capabilities;
+  }
+
+  async sendCommand(command: AgentCommand): Promise<AgentCommandAcceptance> {
+    this.commands.push(command);
+    return this.acceptance;
+  }
+
+  subscribe(request: AgentEventSubscriptionRequest, subscriber: AgentEventSubscriber) {
+    this.subscriptionRequest = request;
+    this.subscriber = subscriber;
+    return { unsubscribe: this.unsubscribe };
+  }
+
+  emit(
+    eventId: string,
+    cursor: string,
+    eventType: string,
+    payload: object,
+    turnId = "turn-1",
+  ): void {
+    this.subscriber?.onItem({
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId,
+      cursor,
+      eventType,
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      turnId,
+      occurredAt: "2026-07-30T08:00:00.000Z",
+      payload,
+    });
+  }
+}
+
+function createAgentConfig(transport: AgentTransport): EditorAgentConfigInput {
+  return {
+    documentRef: "document-1",
+    transport,
+    serverCapabilities: capabilities,
+    documentCommitAdapter: {
+      commitAgentDocument: vi.fn(async () => ({ commitId: "commit-1", revision: 1 })),
+    },
+    onDiagnostic: vi.fn(),
+  };
+}
+
+function mountEditorShell(options?: {
+  agent?: EditorAgentConfigInput;
+  mode?: EditorMode;
+  layout?: EditorLayout;
+  onDiagnostic?: (diagnostic: AgentDiagnostic) => void;
+}) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const app = createApp({
+    render: () =>
+      h(EditorShell, {
+        agent: options?.agent,
+        mode: options?.mode,
+        layout: options?.layout,
+        onAgentDiagnostic: options?.onDiagnostic,
+      }),
+  });
+  app.use(createPinia());
+  app.mount(host);
+  return { app, host };
+}
+
+async function flushAgentStart(): Promise<void> {
+  await Promise.resolve();
+  await nextTick();
+}
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("EditorShell Agent workspace", () => {
+  it("preserves the unconfigured EditorShell workspace", () => {
+    const mounted = mountEditorShell();
+
+    expect(mounted.host.querySelector('[data-testid="properties-panel"]')).not.toBeNull();
+    expect(mounted.host.querySelector('[data-testid="agent-tab"]')).toBeNull();
+    expect(mounted.host.querySelector('[data-testid="agent-mobile-trigger"]')).toBeNull();
+
+    mounted.app.unmount();
+  });
+
+  it.each([EditorMode.PREVIEW, EditorMode.DISPLAY])("does not expose Agent in %s mode", (mode) => {
+    const mounted = mountEditorShell({
+      agent: createAgentConfig(new FakeAgentTransport()),
+      mode,
+      layout: EditorLayout.FULL,
+    });
+
+    expect(mounted.host.querySelector('[data-testid="agent-tab"]')).toBeNull();
+    expect(mounted.host.querySelector('[data-testid="agent-mobile-trigger"]')).toBeNull();
+
+    mounted.app.unmount();
+  });
+
+  it("emits structured diagnostics and hides an incomplete integration", () => {
+    const diagnostics: AgentDiagnostic[] = [];
+    const mounted = mountEditorShell({
+      agent: { documentRef: "document-1" },
+      onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+    });
+
+    expect(mounted.host.querySelector('[data-testid="agent-tab"]')).toBeNull();
+    expect(diagnostics.map((diagnostic) => diagnostic.code)).toEqual(
+      expect.arrayContaining([
+        "missing_transport",
+        "missing_server_capabilities",
+        "missing_document_commit_adapter",
+        "missing_diagnostic_receiver",
+      ]),
+    );
+
+    mounted.app.unmount();
+  });
+
+  it("renders the Fake Transport timeline and a collapsible execution trace", async () => {
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+
+    const agentTab = mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]');
+    expect(agentTab).not.toBeNull();
+    agentTab?.click();
+    await nextTick();
+
+    const input = mounted.host.querySelector<HTMLTextAreaElement>(
+      '[data-testid="agent-message-input"]',
+    );
+    expect(input).not.toBeNull();
+    if (input) {
+      input.value = "把标题改成设备总览";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    mounted.host
+      .querySelector<HTMLFormElement>('[data-testid="agent-message-form"]')
+      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+
+    expect(transport.commands).toHaveLength(1);
+    transport.emit("event-1", "cursor-1", "user_message.created", {
+      messageId: "message-1",
+      content: "把标题改成设备总览",
+    });
+    transport.emit("event-2", "cursor-2", "content_block.completed", {
+      blockId: "reasoning-1",
+      kind: "reasoning",
+      text: "先定位标题节点。",
+    });
+    transport.emit("event-3", "cursor-3", "tool_call.execution_started", {
+      toolCallId: "tool-1",
+      name: "nodes.find",
+      summary: "查找标题节点",
+    });
+    transport.emit("event-4", "cursor-4", "content_block.completed", {
+      blockId: "reply-1",
+      kind: "assistant",
+      text: "已找到标题节点。",
+    });
+    transport.emit(
+      "event-5",
+      "cursor-5",
+      "user_message.created",
+      {
+        messageId: "message-2",
+        content: "再检查一次",
+      },
+      "turn-2",
+    );
+    transport.emit(
+      "event-6",
+      "cursor-6",
+      "content_block.completed",
+      {
+        blockId: "reasoning-2",
+        kind: "reasoning",
+        text: "检查修改结果。",
+      },
+      "turn-2",
+    );
+    transport.emit(
+      "event-7",
+      "cursor-7",
+      "content_block.completed",
+      {
+        blockId: "reply-2",
+        kind: "assistant",
+        text: "检查完成。",
+      },
+      "turn-2",
+    );
+    await nextTick();
+
+    const workspace = mounted.host.querySelector('[data-testid="agent-workspace"]');
+    const userMessage = workspace?.querySelector('[data-testid="agent-user-message"]');
+    const assistantMessage = workspace?.querySelector('[data-testid="agent-assistant-message"]');
+    expect(userMessage?.textContent).toContain("把标题改成设备总览");
+    const trace = mounted.host.querySelector('[data-testid="agent-execution-trace"]');
+    expect(trace?.textContent).toContain("模型原始推理");
+    expect(trace?.textContent).toContain("先定位标题节点。");
+    expect(trace?.textContent).toContain("nodes.find");
+    expect(assistantMessage?.textContent).toContain("已找到标题节点。");
+    expect(userMessage?.compareDocumentPosition(trace as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(trace?.compareDocumentPosition(assistantMessage as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(
+      Array.from(
+        workspace?.querySelectorAll(
+          '[data-testid="agent-user-message"], [data-testid="agent-execution-trace"], [data-testid="agent-assistant-message"]',
+        ) ?? [],
+      ).map((node) => node.getAttribute("data-testid")),
+    ).toEqual([
+      "agent-user-message",
+      "agent-execution-trace",
+      "agent-assistant-message",
+      "agent-user-message",
+      "agent-execution-trace",
+      "agent-assistant-message",
+    ]);
+
+    mounted.app.unmount();
+    expect(transport.unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it("opens Agent as an overlay from the narrow-viewport entry", async () => {
+    const mounted = mountEditorShell({
+      agent: createAgentConfig(new FakeAgentTransport()),
+    });
+    await flushAgentStart();
+
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-mobile-trigger"]')?.click();
+    await nextTick();
+
+    expect(document.body.querySelector('[data-testid="agent-mobile-overlay"]')).not.toBeNull();
+
+    mounted.app.unmount();
+  });
+
+  it("keeps the draft and reports a rejected command", async () => {
+    const transport = new FakeAgentTransport();
+    transport.acceptance = { status: "rejected", reason: "Conversation is archived." };
+    const onDiagnostic = vi.fn();
+    const mounted = mountEditorShell({
+      agent: { ...createAgentConfig(transport), onDiagnostic },
+    });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+
+    const input = mounted.host.querySelector<HTMLTextAreaElement>(
+      '[data-testid="agent-message-input"]',
+    );
+    if (input) {
+      input.value = "移动节点";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    mounted.host
+      .querySelector<HTMLFormElement>('[data-testid="agent-message-form"]')
+      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+    await nextTick();
+
+    expect(input?.value).toBe("移动节点");
+    expect(onDiagnostic).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "command_rejected" }),
+    );
+
+    mounted.app.unmount();
+  });
+});

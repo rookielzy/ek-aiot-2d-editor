@@ -5,6 +5,7 @@
     "types": ["vite/client"],
     "baseUrl": ".",
     "paths": {
+      "@ek-aiot/agent-protocol": ["../agent-protocol/src/index.ts"],
       "@ek-aiot/2d-editor-core": ["../editor-core/src/index.ts"]
     },
 

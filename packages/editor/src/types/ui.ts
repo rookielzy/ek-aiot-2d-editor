@@ -138,6 +138,20 @@ export interface EditorMessages {
     missingMaterialHint: string;
     missingMaterialTypePrefix: string;
   };
+  agentWorkspace: {
+    title: string;
+    properties: string;
+    close: string;
+    send: string;
+    executionTrace: string;
+    rawReasoning: string;
+    connecting: string;
+    ready: string;
+    error: string;
+    running: string;
+    completed: string;
+    failed: string;
+  };
   canvasSettings: {
     title: string;
     sizeMode: string;

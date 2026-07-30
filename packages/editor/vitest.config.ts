@@ -8,6 +8,9 @@ export default mergeConfig(
   defineConfig({
     resolve: {
       alias: {
+        "@ek-aiot/agent-protocol": fileURLToPath(
+          new URL("../agent-protocol/src/index.ts", import.meta.url),
+        ),
         "@ek-aiot/2d-editor-core": fileURLToPath(
           new URL("../editor-core/src/index.ts", import.meta.url),
         ),

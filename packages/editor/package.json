@@ -28,7 +28,9 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@ek-aiot/2d-editor-core": "workspace:*"
+    "@ek-aiot/agent-protocol": "workspace:*",
+    "@ek-aiot/2d-editor-core": "workspace:*",
+    "@lucide/vue": "^1.27.0"
   },
   "peerDependencies": {
     "konva": "^10.2.0",

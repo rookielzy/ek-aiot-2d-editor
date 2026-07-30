@@ -112,6 +112,20 @@ export const ZH_CN_MESSAGES = {
     missingMaterialHint: "请在宿主 materials 中补齐该 type，或切回 append。",
     missingMaterialTypePrefix: "type",
   },
+  agentWorkspace: {
+    title: "Agent",
+    properties: "属性",
+    close: "关闭 Agent",
+    send: "发送",
+    executionTrace: "执行过程",
+    rawReasoning: "模型原始推理",
+    connecting: "连接中",
+    ready: "已连接",
+    error: "连接异常",
+    running: "执行中",
+    completed: "已完成",
+    failed: "失败",
+  },
   canvasSettings: {
     title: "画布设置",
     sizeMode: "尺寸模式",
@@ -433,6 +447,20 @@ export const EN_US_MESSAGES = {
     missingMaterialHint: "Add this type to host materials or switch back to append.",
     missingMaterialTypePrefix: "type",
   },
+  agentWorkspace: {
+    title: "Agent",
+    properties: "Properties",
+    close: "Close Agent",
+    send: "Send",
+    executionTrace: "Execution trace",
+    rawReasoning: "Raw model reasoning",
+    connecting: "Connecting",
+    ready: "Connected",
+    error: "Connection issue",
+    running: "Running",
+    completed: "Completed",
+    failed: "Failed",
+  },
   canvasSettings: {
     title: "Canvas Settings",
     sizeMode: "Size Mode",
@@ -666,6 +694,7 @@ export function resolveEditorMessages(
   const dataSources = override.dataSources ?? {};
   const materials = override.materials ?? {};
   const sidebar = override.sidebar ?? {};
+  const agentWorkspace = override.agentWorkspace ?? {};
   const canvasSettings = override.canvasSettings ?? {};
   const multiSelection = override.multiSelection ?? {};
   const nodeAppearance = override.nodeAppearance ?? {};
@@ -688,6 +717,7 @@ export function resolveEditorMessages(
     dataSources: { ...base.dataSources, ...dataSources },
     materials: { ...base.materials, ...materials },
     sidebar: { ...base.sidebar, ...sidebar },
+    agentWorkspace: { ...base.agentWorkspace, ...agentWorkspace },
     canvasSettings: { ...base.canvasSettings, ...canvasSettings },
     multiSelection: { ...base.multiSelection, ...multiSelection },
     nodeAppearance: { ...base.nodeAppearance, ...nodeAppearance },
