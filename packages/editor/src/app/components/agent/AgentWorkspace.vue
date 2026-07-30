@@ -1,6 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Bot, ChevronDown, Send, X } from "@lucide/vue";
+import {
+  Archive,
+  ArchiveRestore,
+  Bot,
+  Check,
+  ChevronDown,
+  List,
+  Pencil,
+  Plus,
+  Send,
+  Trash2,
+  X,
+} from "@lucide/vue";
 
 import type { EditorMessages } from "../../../types/ui";
 import type { AgentTimelineItem, EditorAgentRuntime } from "../../agent";
@@ -19,6 +31,11 @@ const emit = defineEmits<{
 
 const draft = ref("");
 const sending = ref(false);
+const conversationPanelOpen = ref(false);
+const conversationView = ref<"active" | "archived">("active");
+const editingConversationId = ref<string>();
+const editingTitle = ref("");
+const deleteConversationId = ref<string>();
 type UserItem = Extract<AgentTimelineItem, { kind: "user" }>;
 type AssistantItem = Extract<AgentTimelineItem, { kind: "assistant" }>;
 type TraceItem = Extract<AgentTimelineItem, { kind: "reasoning" | "execution" }>;
@@ -60,6 +77,21 @@ const turns = computed<TimelineTurn[]>(() => {
   return result;
 });
 const ready = computed(() => props.runtime.state.value.status === "ready");
+const activeConversation = computed(() =>
+  props.runtime.state.value.conversations.find(
+    (conversation) => conversation.id === props.runtime.state.value.activeConversationId,
+  ),
+);
+const visibleConversations = computed(() =>
+  props.runtime.state.value.conversations.filter(
+    (conversation) => conversation.status === conversationView.value,
+  ),
+);
+const deleteConversation = computed(() =>
+  props.runtime.state.value.conversations.find(
+    (conversation) => conversation.id === deleteConversationId.value,
+  ),
+);
 const statusLabel = computed(() => {
   const status = props.runtime.state.value.status;
   if (status === "ready") return props.messages.ready;
@@ -83,20 +115,66 @@ async function sendMessage(): Promise<void> {
     sending.value = false;
   }
 }
+
+async function createConversation(): Promise<void> {
+  await props.runtime.createConversation();
+  conversationView.value = "active";
+}
+
+async function selectConversation(conversationId: string): Promise<void> {
+  if (await props.runtime.selectConversation(conversationId)) conversationPanelOpen.value = false;
+}
+
+function beginRename(conversationId: string, title: string): void {
+  editingConversationId.value = conversationId;
+  editingTitle.value = title;
+}
+
+async function saveTitle(): Promise<void> {
+  if (!editingConversationId.value || !editingTitle.value.trim()) return;
+  if (await props.runtime.renameConversation(editingConversationId.value, editingTitle.value)) {
+    editingConversationId.value = undefined;
+  }
+}
+
+async function archiveConversation(conversationId: string): Promise<void> {
+  await props.runtime.archiveConversation(conversationId);
+}
+
+async function restoreConversation(conversationId: string): Promise<void> {
+  await props.runtime.restoreConversation(conversationId);
+}
+
+async function confirmDelete(): Promise<void> {
+  if (!deleteConversationId.value) return;
+  if (await props.runtime.deleteConversation(deleteConversationId.value)) {
+    deleteConversationId.value = undefined;
+  }
+}
 </script>
 
 <template>
   <section
-    class="flex min-h-0 flex-1 flex-col bg-[var(--ek-panel-bg)]"
+    class="relative flex min-h-0 flex-1 flex-col bg-[var(--ek-panel-bg)]"
     data-testid="agent-workspace"
   >
     <header
       class="flex h-11 shrink-0 items-center justify-between border-b border-[var(--ek-panel-border)] px-3"
     >
-      <div class="flex min-w-0 items-center gap-2">
+      <button
+        type="button"
+        data-testid="agent-conversation-menu"
+        class="flex min-w-0 items-center gap-2 text-left hover:text-[var(--ek-accent)]"
+        :aria-expanded="conversationPanelOpen"
+        :title="messages.conversations"
+        @click="conversationPanelOpen = !conversationPanelOpen"
+      >
         <Bot :size="17" aria-hidden="true" />
-        <h2 class="truncate text-sm font-semibold">{{ messages.title }}</h2>
-      </div>
+        <h2 class="truncate text-sm font-semibold">
+          {{ activeConversation?.title ?? messages.title }}
+        </h2>
+        <List :size="15" aria-hidden="true" />
+      </button>
       <div class="flex items-center gap-2">
         <div class="flex items-center gap-1.5 text-xs text-[var(--ek-text-muted)]">
           <span
@@ -118,6 +196,148 @@ async function sendMessage(): Promise<void> {
         </button>
       </div>
     </header>
+
+    <section
+      v-if="conversationPanelOpen"
+      class="shrink-0 border-b border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)]"
+      :aria-label="messages.conversations"
+    >
+      <div class="flex items-center gap-1 border-b border-[var(--ek-panel-border)] p-2">
+        <button
+          type="button"
+          class="min-h-11 flex-1 rounded px-2 text-xs font-medium"
+          :class="
+            conversationView === 'active'
+              ? 'bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)]'
+              : 'text-[var(--ek-text-muted)]'
+          "
+          @click="conversationView = 'active'"
+        >
+          {{ messages.activeConversations }}
+        </button>
+        <button
+          type="button"
+          data-testid="agent-show-archived"
+          class="min-h-11 flex-1 rounded px-2 text-xs font-medium"
+          :class="
+            conversationView === 'archived'
+              ? 'bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)]'
+              : 'text-[var(--ek-text-muted)]'
+          "
+          @click="conversationView = 'archived'"
+        >
+          {{ messages.archivedConversations }}
+        </button>
+        <button
+          type="button"
+          data-testid="agent-new-conversation"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded hover:bg-[var(--ek-accent-soft)]"
+          :title="messages.newConversation"
+          :aria-label="messages.newConversation"
+          :disabled="!ready"
+          @click="createConversation"
+        >
+          <Plus :size="17" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div class="max-h-56 overflow-y-auto p-2">
+        <div
+          v-if="visibleConversations.length === 0"
+          class="px-2 py-5 text-center text-xs text-[var(--ek-text-muted)]"
+        >
+          {{ messages.emptyConversations }}
+        </div>
+        <div
+          v-for="conversation in visibleConversations"
+          :key="conversation.id"
+          data-testid="agent-conversation-item"
+          :data-conversation-id="conversation.id"
+          class="flex min-h-11 items-center gap-1 border-b border-[var(--ek-panel-border)] last:border-b-0"
+        >
+          <form
+            v-if="editingConversationId === conversation.id"
+            data-testid="agent-conversation-title-form"
+            class="flex min-w-0 flex-1 items-center gap-1"
+            @submit.prevent="saveTitle"
+          >
+            <input
+              v-model="editingTitle"
+              data-testid="agent-conversation-title-input"
+              maxlength="160"
+              class="h-11 min-w-0 flex-1 rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-2 text-sm outline-none focus:border-[var(--ek-accent)]"
+            />
+            <button
+              type="submit"
+              class="flex h-11 w-11 items-center justify-center rounded hover:bg-[var(--ek-accent-soft)]"
+              :title="messages.renameConversation"
+            >
+              <Check :size="16" aria-hidden="true" />
+            </button>
+          </form>
+          <button
+            v-else
+            type="button"
+            class="min-h-11 min-w-0 flex-1 truncate px-2 text-left text-sm"
+            :class="
+              conversation.id === runtime.state.value.activeConversationId
+                ? 'font-semibold text-[var(--ek-accent)]'
+                : 'text-[var(--ek-text-primary)]'
+            "
+            :disabled="!ready || conversation.status === 'archived'"
+            @click="selectConversation(conversation.id)"
+          >
+            {{ conversation.title }}
+          </button>
+          <button
+            type="button"
+            data-testid="agent-rename-conversation"
+            class="flex h-11 w-11 shrink-0 items-center justify-center rounded hover:bg-[var(--ek-accent-soft)]"
+            :title="messages.renameConversation"
+            :aria-label="messages.renameConversation"
+            :disabled="!ready"
+            @click="beginRename(conversation.id, conversation.title)"
+          >
+            <Pencil :size="15" aria-hidden="true" />
+          </button>
+          <button
+            v-if="conversation.status === 'active'"
+            type="button"
+            data-testid="agent-archive-conversation"
+            class="flex h-11 w-11 shrink-0 items-center justify-center rounded hover:bg-[var(--ek-accent-soft)]"
+            :title="messages.archiveConversation"
+            :aria-label="messages.archiveConversation"
+            :disabled="!ready"
+            @click="archiveConversation(conversation.id)"
+          >
+            <Archive :size="15" aria-hidden="true" />
+          </button>
+          <button
+            v-else
+            type="button"
+            data-testid="agent-restore-conversation"
+            class="flex h-11 w-11 shrink-0 items-center justify-center rounded hover:bg-[var(--ek-accent-soft)]"
+            :title="messages.restoreConversation"
+            :aria-label="messages.restoreConversation"
+            :disabled="!ready"
+            @click="restoreConversation(conversation.id)"
+          >
+            <ArchiveRestore :size="15" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            data-testid="agent-delete-conversation"
+            class="flex h-11 w-11 shrink-0 items-center justify-center rounded text-[var(--ek-danger)] hover:bg-[var(--ek-danger)]/10"
+            :title="messages.deleteConversation"
+            :aria-label="messages.deleteConversation"
+            :disabled="!ready"
+            @click="deleteConversationId = conversation.id"
+          >
+            <Trash2 :size="15" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </section>
 
     <div class="min-h-0 flex-1 overflow-y-auto p-3" aria-live="polite">
       <div class="space-y-3">
@@ -210,5 +430,40 @@ async function sendMessage(): Promise<void> {
         </button>
       </div>
     </form>
+
+    <div
+      v-if="deleteConversation"
+      data-testid="agent-delete-confirmation"
+      class="absolute inset-0 z-20 flex items-center justify-center bg-black/45 p-4"
+      role="alertdialog"
+      aria-modal="true"
+      :aria-label="messages.deleteConversationTitle"
+    >
+      <div
+        class="w-full max-w-sm rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] p-4 shadow-xl"
+      >
+        <h3 class="text-sm font-semibold">{{ messages.deleteConversationTitle }}</h3>
+        <p class="mt-2 text-sm leading-6 text-[var(--ek-text-muted)]">
+          {{ messages.deleteConversationBody }}
+        </p>
+        <div class="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            class="min-h-10 rounded border border-[var(--ek-panel-border)] px-3 text-sm"
+            @click="deleteConversationId = undefined"
+          >
+            {{ messages.cancel }}
+          </button>
+          <button
+            type="button"
+            data-testid="agent-confirm-delete"
+            class="min-h-10 rounded bg-[var(--ek-danger)] px-3 text-sm font-medium text-white"
+            @click="confirmDelete"
+          >
+            {{ messages.confirmDelete }}
+          </button>
+        </div>
+      </div>
+    </div>
   </section>
 </template>

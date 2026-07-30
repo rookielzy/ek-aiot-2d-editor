@@ -47,16 +47,20 @@ function decodeCursor(cursor: string): string {
 }
 
 function commandFingerprint(command: AgentCommand): string {
-  const payload = command.commandType === "turn.start" ? { content: command.payload.content } : {};
   const canonical = JSON.stringify({
     protocolVersion: command.protocolVersion,
     commandId: command.commandId,
     commandType: command.commandType,
     documentRef: command.documentRef,
     conversationId: command.conversationId,
-    payload,
+    payload: command.payload,
   });
   return createHash("sha256").update(canonical).digest("hex");
+}
+
+function generatedConversationTitle(content: string): string {
+  const normalized = content.trim().replace(/\s+/g, " ");
+  return Array.from(normalized).slice(0, 40).join("") || "新会话";
 }
 
 function duplicateAcceptance(acceptance: AgentCommandAcceptance): AgentCommandAcceptance {
@@ -173,7 +177,7 @@ export function createPostgresAgentApplication(
       if (command.commandType === "conversation.create") {
         const existingConversation = await transaction
           .selectFrom("agent_conversations")
-          .select("conversation_id")
+          .select(["conversation_id", "state"])
           .where("document_ref", "=", command.documentRef)
           .where("conversation_id", "=", command.conversationId)
           .executeTakeFirst();
@@ -183,7 +187,10 @@ export function createPostgresAgentApplication(
             commandId: command.commandId,
             outcome: "rejected",
             conversationId: command.conversationId,
-            reason: "Agent conversation already exists.",
+            reason:
+              existingConversation.state === "deleted"
+                ? "Agent conversation tombstone already exists."
+                : "Agent conversation already exists.",
           });
         }
 
@@ -192,11 +199,26 @@ export function createPostgresAgentApplication(
           .values({
             document_ref: command.documentRef,
             conversation_id: command.conversationId,
+            title: "新会话",
+            title_source: "placeholder",
+            state: "active",
+            last_used_at: occurredAt,
             created_at: occurredAt,
+            updated_at: occurredAt,
+            deleted_at: null,
           })
           .executeTakeFirstOrThrow();
         await appendEvent(transaction, {
           eventType: "conversation.created",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: command.conversationId,
+          payload: { title: "新会话" },
+        });
+        await appendEvent(transaction, {
+          eventType: "conversation.selected",
           documentRef: command.documentRef,
           conversationId: command.conversationId,
           occurredAt,
@@ -214,9 +236,10 @@ export function createPostgresAgentApplication(
 
       const conversation = await transaction
         .selectFrom("agent_conversations")
-        .select("conversation_id")
+        .select(["conversation_id", "state", "title_source"])
         .where("document_ref", "=", command.documentRef)
         .where("conversation_id", "=", command.conversationId)
+        .forUpdate()
         .executeTakeFirst();
       if (!conversation) {
         return saveAcceptance(transaction, command.documentRef, command.commandId, {
@@ -225,6 +248,206 @@ export function createPostgresAgentApplication(
           outcome: "rejected",
           conversationId: command.conversationId,
           reason: "Agent conversation does not exist.",
+        });
+      }
+
+      if (conversation.state === "deleted") {
+        return saveAcceptance(transaction, command.documentRef, command.commandId, {
+          status: "rejected",
+          commandId: command.commandId,
+          outcome: "rejected",
+          conversationId: command.conversationId,
+          reason: "Agent conversation was deleted.",
+        });
+      }
+
+      const acceptManagementCommand = async (
+        eventType: Extract<
+          AgentEvent["eventType"],
+          | "conversation.selected"
+          | "conversation.title_updated"
+          | "conversation.archived"
+          | "conversation.restored"
+          | "conversation.deleted"
+        >,
+        payload: { title?: string } = {},
+      ): Promise<AgentCommandAcceptance> => {
+        await appendEvent(transaction, {
+          eventType,
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: command.conversationId,
+          payload,
+        });
+        return saveAcceptance(transaction, command.documentRef, command.commandId, {
+          status: "accepted",
+          commandId: command.commandId,
+          outcome: "accepted",
+          conversationId: command.conversationId,
+        });
+      };
+
+      if (command.commandType === "conversation.select") {
+        if (conversation.state !== "active") {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            reason: "Agent conversation is archived.",
+          });
+        }
+        await transaction
+          .updateTable("agent_conversations")
+          .set({ last_used_at: occurredAt, updated_at: occurredAt })
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .executeTakeFirstOrThrow();
+        return acceptManagementCommand("conversation.selected");
+      }
+
+      if (command.commandType === "conversation.rename") {
+        const title = command.payload.title.trim();
+        if (!title) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            reason: "Agent conversation title cannot be blank.",
+          });
+        }
+        await transaction
+          .updateTable("agent_conversations")
+          .set({ title, title_source: "manual", updated_at: occurredAt })
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .executeTakeFirstOrThrow();
+        return acceptManagementCommand("conversation.title_updated", { title });
+      }
+
+      if (command.commandType === "conversation.archive") {
+        if (conversation.state !== "active") {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            reason: "Agent conversation is already archived.",
+          });
+        }
+        await transaction
+          .updateTable("agent_conversations")
+          .set({ state: "archived", updated_at: occurredAt })
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .executeTakeFirstOrThrow();
+        return acceptManagementCommand("conversation.archived");
+      }
+
+      if (command.commandType === "conversation.restore") {
+        if (conversation.state !== "archived") {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            reason: "Agent conversation is not archived.",
+          });
+        }
+        await transaction
+          .updateTable("agent_conversations")
+          .set({ state: "active", updated_at: occurredAt })
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .executeTakeFirstOrThrow();
+        return acceptManagementCommand("conversation.restored");
+      }
+
+      if (command.commandType === "conversation.delete") {
+        const activeTurn = await transaction
+          .selectFrom("agent_turns")
+          .select("turn_id")
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .where("status", "=", "queued")
+          .executeTakeFirst();
+        if (activeTurn) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            reason: "Agent conversation has an active turn.",
+          });
+        }
+        await transaction
+          .deleteFrom("agent_turns")
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .execute();
+        await transaction
+          .deleteFrom("agent_events")
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .execute();
+        await transaction
+          .updateTable("agent_conversations")
+          .set({
+            title: null,
+            state: "deleted",
+            updated_at: occurredAt,
+            deleted_at: occurredAt,
+          })
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .executeTakeFirstOrThrow();
+        return acceptManagementCommand("conversation.deleted");
+      }
+
+      if (conversation.state !== "active") {
+        return saveAcceptance(transaction, command.documentRef, command.commandId, {
+          status: "rejected",
+          commandId: command.commandId,
+          outcome: "rejected",
+          conversationId: command.conversationId,
+          reason: "Agent conversation is archived.",
+        });
+      }
+
+      await transaction
+        .updateTable("agent_conversations")
+        .set({ last_used_at: occurredAt, updated_at: occurredAt })
+        .where("document_ref", "=", command.documentRef)
+        .where("conversation_id", "=", command.conversationId)
+        .executeTakeFirstOrThrow();
+      await appendEvent(transaction, {
+        eventType: "conversation.selected",
+        documentRef: command.documentRef,
+        conversationId: command.conversationId,
+        occurredAt,
+        causationId: command.commandId,
+        correlationId: command.conversationId,
+        payload: {},
+      });
+      if (conversation.title_source === "placeholder") {
+        const title = generatedConversationTitle(command.payload.content);
+        await transaction
+          .updateTable("agent_conversations")
+          .set({ title, title_source: "generated" })
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .executeTakeFirstOrThrow();
+        await appendEvent(transaction, {
+          eventType: "conversation.title_updated",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: command.conversationId,
+          payload: { title },
         });
       }
 

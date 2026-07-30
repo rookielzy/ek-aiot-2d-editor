@@ -7,7 +7,12 @@ export {
   agentEventSubscriptionRequestSchema,
   agentEventSchema,
   agentStreamItemSchema,
+  conversationArchiveCommandSchema,
   conversationCreateCommandSchema,
+  conversationDeleteCommandSchema,
+  conversationRenameCommandSchema,
+  conversationRestoreCommandSchema,
+  conversationSelectCommandSchema,
   turnStartCommandSchema,
 } from "./schemas.js";
 export type {

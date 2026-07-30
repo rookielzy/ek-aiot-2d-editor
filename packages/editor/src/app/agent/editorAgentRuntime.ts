@@ -5,6 +5,7 @@ import {
   AGENT_TOOL_CATALOG_VERSION,
   parseAgentCapabilities,
   parseAgentStreamItem,
+  type AgentCommand,
   type AgentEvent,
   type AgentEventSubscription,
 } from "@ek-aiot/agent-protocol";
@@ -24,15 +25,31 @@ export type AgentTimelineItem =
       status: "running" | "completed" | "failed";
     };
 
+export interface AgentConversationSummary {
+  id: string;
+  title: string;
+  status: "active" | "archived";
+  updatedAt: string;
+  lastUsedAt: string;
+}
+
 export interface EditorAgentRuntimeState {
   status: "idle" | "connecting" | "ready" | "error" | "disposed";
   cursor?: string;
+  conversations: AgentConversationSummary[];
+  activeConversationId?: string;
   timeline: AgentTimelineItem[];
 }
 
 export interface EditorAgentRuntime {
   readonly state: DeepReadonly<Ref<EditorAgentRuntimeState>>;
   start(): Promise<boolean>;
+  createConversation(): Promise<string>;
+  selectConversation(conversationId: string): Promise<boolean>;
+  renameConversation(conversationId: string, title: string): Promise<boolean>;
+  archiveConversation(conversationId: string): Promise<boolean>;
+  restoreConversation(conversationId: string): Promise<boolean>;
+  deleteConversation(conversationId: string): Promise<boolean>;
   sendMessage(content: string): Promise<boolean>;
   dispose(): void;
 }
@@ -46,14 +63,23 @@ function defaultCreateId(): string {
   return globalThis.crypto.randomUUID();
 }
 
+function rejected(acceptance: { status: string; outcome?: string }): boolean {
+  return acceptance.status === "rejected" || acceptance.outcome === "rejected";
+}
+
 export function createEditorAgentRuntime(
   options: CreateEditorAgentRuntimeOptions,
 ): EditorAgentRuntime {
-  const state = ref<EditorAgentRuntimeState>({ status: "idle", timeline: [] });
+  const state = ref<EditorAgentRuntimeState>({
+    status: "idle",
+    conversations: [],
+    timeline: [],
+  });
+  const conversations = new Map<string, AgentConversationSummary>();
+  const timelines = new Map<string, AgentTimelineItem[]>();
+  const deletedConversationIds = new Set<string>();
   const seenEventIds = new Set<string>();
   const createId = options.createId ?? defaultCreateId;
-  const conversationId = "conversation-default";
-  const conversationCreateCommandId = "conversation-create-default";
   let subscription: AgentEventSubscription | undefined;
   let startPromise: Promise<boolean> | undefined;
   let disposed = false;
@@ -62,7 +88,37 @@ export function createEditorAgentRuntime(
     options.config.onDiagnostic(diagnostic);
   }
 
-  function updateExecution(event: AgentEvent): void {
+  function syncState(): void {
+    state.value.conversations = [...conversations.values()];
+    state.value.timeline = state.value.activeConversationId
+      ? [...(timelines.get(state.value.activeConversationId) ?? [])]
+      : [];
+  }
+
+  function chooseRecentConversation(): string | undefined {
+    return [...conversations.values()]
+      .filter((conversation) => conversation.status === "active")
+      .sort((left, right) => right.lastUsedAt.localeCompare(left.lastUsedAt))[0]?.id;
+  }
+
+  function updateConversation(
+    conversationId: string,
+    update: Partial<AgentConversationSummary>,
+  ): void {
+    const existing = conversations.get(conversationId);
+    if (!existing) return;
+    conversations.set(conversationId, { ...existing, ...update });
+  }
+
+  function selectLocally(conversationId: string, occurredAt: string): void {
+    const conversation = conversations.get(conversationId);
+    if (!conversation || conversation.status !== "active") return;
+    state.value.activeConversationId = conversationId;
+    updateConversation(conversationId, { lastUsedAt: occurredAt, updatedAt: occurredAt });
+    syncState();
+  }
+
+  function updateExecution(event: AgentEvent, timeline: AgentTimelineItem[]): void {
     if (
       event.eventType !== "tool_call.execution_started" &&
       event.eventType !== "tool_call.completed" &&
@@ -76,10 +132,10 @@ export function createEditorAgentRuntime(
         : event.eventType === "tool_call.completed"
           ? "completed"
           : "failed";
-    const existingIndex = state.value.timeline.findIndex(
+    const existingIndex = timeline.findIndex(
       (candidate) => candidate.kind === "execution" && candidate.id === event.payload.toolCallId,
     );
-    const existing = state.value.timeline[existingIndex];
+    const existing = timeline[existingIndex];
     const item: AgentTimelineItem = {
       id: event.payload.toolCallId,
       turnId: event.turnId ?? existing?.turnId,
@@ -88,38 +144,95 @@ export function createEditorAgentRuntime(
       summary: event.payload.summary,
       status,
     };
-    if (existingIndex === -1) {
-      state.value.timeline.push(item);
-    } else {
-      state.value.timeline.splice(existingIndex, 1, item);
+    if (existingIndex === -1) timeline.push(item);
+    else timeline.splice(existingIndex, 1, item);
+  }
+
+  function projectConversationEvent(event: AgentEvent): boolean {
+    if (event.eventType === "conversation.created") {
+      deletedConversationIds.delete(event.conversationId);
+      conversations.set(event.conversationId, {
+        id: event.conversationId,
+        title: event.payload.title,
+        status: "active",
+        updatedAt: event.occurredAt,
+        lastUsedAt: event.occurredAt,
+      });
+      timelines.set(event.conversationId, timelines.get(event.conversationId) ?? []);
+      syncState();
+      return true;
     }
+    if (event.eventType === "conversation.title_updated") {
+      updateConversation(event.conversationId, {
+        title: event.payload.title,
+        updatedAt: event.occurredAt,
+      });
+      syncState();
+      return true;
+    }
+    if (event.eventType === "conversation.selected") {
+      selectLocally(event.conversationId, event.occurredAt);
+      return true;
+    }
+    if (event.eventType === "conversation.archived") {
+      updateConversation(event.conversationId, {
+        status: "archived",
+        updatedAt: event.occurredAt,
+      });
+      if (state.value.activeConversationId === event.conversationId) {
+        state.value.activeConversationId = chooseRecentConversation();
+      }
+      syncState();
+      return true;
+    }
+    if (event.eventType === "conversation.restored") {
+      updateConversation(event.conversationId, {
+        status: "active",
+        updatedAt: event.occurredAt,
+      });
+      syncState();
+      return true;
+    }
+    if (event.eventType === "conversation.deleted") {
+      deletedConversationIds.add(event.conversationId);
+      conversations.delete(event.conversationId);
+      timelines.delete(event.conversationId);
+      if (state.value.activeConversationId === event.conversationId) {
+        state.value.activeConversationId = chooseRecentConversation();
+      }
+      syncState();
+      return true;
+    }
+    return false;
   }
 
   function projectEvent(event: AgentEvent): void {
+    if (projectConversationEvent(event)) return;
+    const timeline = timelines.get(event.conversationId) ?? [];
+    timelines.set(event.conversationId, timeline);
     if (event.eventType === "user_message.created") {
-      state.value.timeline.push({
+      timeline.push({
         id: event.payload.messageId,
         turnId: event.turnId,
         kind: "user",
         content: event.payload.content,
       });
-      return;
-    }
-    if (event.eventType === "content_block.completed") {
-      state.value.timeline.push({
+    } else if (event.eventType === "content_block.completed") {
+      timeline.push({
         id: event.payload.blockId,
         turnId: event.turnId,
         kind: event.payload.kind,
         content: event.payload.text,
       });
-      return;
+    } else {
+      updateExecution(event, timeline);
     }
-    updateExecution(event);
+    if (state.value.activeConversationId === event.conversationId) syncState();
   }
 
   function onItem(value: unknown): void {
     if (disposed) return;
-    let item;
+    let item: AgentEvent;
     try {
       item = parseAgentStreamItem(value);
     } catch (error) {
@@ -146,8 +259,142 @@ export function createEditorAgentRuntime(
     state.value.cursor = item.cursor;
   }
 
+  async function sendManagementCommand(command: AgentCommand): Promise<boolean> {
+    const acceptance = await options.config.transport.sendCommand(command);
+    if (!rejected(acceptance)) return true;
+    report({
+      code: "command_rejected",
+      severity: "error",
+      message: "Agent conversation command was rejected.",
+      details: { reason: acceptance.reason },
+    });
+    return false;
+  }
+
+  async function createConversation(): Promise<string> {
+    if (disposed || (state.value.status !== "ready" && state.value.status !== "connecting")) {
+      throw new Error("Agent runtime is not ready.");
+    }
+    const generatedId = createId();
+    const conversationId =
+      conversations.size === 0 && !deletedConversationIds.has("conversation-default")
+        ? "conversation-default"
+        : `conversation-${generatedId}`;
+    const accepted = await sendManagementCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId:
+        conversationId === "conversation-default"
+          ? "conversation-create-default"
+          : `conversation-create-${generatedId}`,
+      commandType: "conversation.create",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: {},
+    });
+    if (!accepted) throw new Error("Agent conversation could not be created.");
+    const occurredAt = new Date().toISOString();
+    if (!conversations.has(conversationId)) {
+      conversations.set(conversationId, {
+        id: conversationId,
+        title: "新会话",
+        status: "active",
+        updatedAt: occurredAt,
+        lastUsedAt: occurredAt,
+      });
+      timelines.set(conversationId, []);
+    }
+    selectLocally(conversationId, occurredAt);
+    return conversationId;
+  }
+
+  async function selectConversation(conversationId: string): Promise<boolean> {
+    const conversation = conversations.get(conversationId);
+    if (!conversation || conversation.status !== "active") return false;
+    const accepted = await sendManagementCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId: createId(),
+      commandType: "conversation.select",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: {},
+    });
+    if (accepted) selectLocally(conversationId, new Date().toISOString());
+    return accepted;
+  }
+
+  async function renameConversation(conversationId: string, title: string): Promise<boolean> {
+    const normalizedTitle = title.trim();
+    if (!normalizedTitle) throw new Error("Agent conversation title cannot be empty.");
+    const accepted = await sendManagementCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId: createId(),
+      commandType: "conversation.rename",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: { title: normalizedTitle },
+    });
+    if (accepted) {
+      updateConversation(conversationId, {
+        title: normalizedTitle,
+        updatedAt: new Date().toISOString(),
+      });
+      syncState();
+    }
+    return accepted;
+  }
+
+  async function setConversationStatus(
+    conversationId: string,
+    commandType: "conversation.archive" | "conversation.restore",
+  ): Promise<boolean> {
+    const accepted = await sendManagementCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId: createId(),
+      commandType,
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: {},
+    });
+    if (!accepted) return false;
+    updateConversation(conversationId, {
+      status: commandType === "conversation.archive" ? "archived" : "active",
+      updatedAt: new Date().toISOString(),
+    });
+    if (
+      commandType === "conversation.archive" &&
+      state.value.activeConversationId === conversationId
+    ) {
+      state.value.activeConversationId = chooseRecentConversation();
+    }
+    syncState();
+    if (!state.value.activeConversationId) await createConversation();
+    return true;
+  }
+
+  async function deleteConversation(conversationId: string): Promise<boolean> {
+    const accepted = await sendManagementCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId: createId(),
+      commandType: "conversation.delete",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: {},
+    });
+    if (!accepted) return false;
+    deletedConversationIds.add(conversationId);
+    conversations.delete(conversationId);
+    timelines.delete(conversationId);
+    if (state.value.activeConversationId === conversationId) {
+      state.value.activeConversationId = chooseRecentConversation();
+    }
+    syncState();
+    if (!state.value.activeConversationId) await createConversation();
+    return true;
+  }
+
   async function startOnce(): Promise<boolean> {
     state.value.status = "connecting";
+    let transportFailed = false;
     try {
       const negotiated = await options.config.transport.negotiateCapabilities({
         protocolVersion: AGENT_PROTOCOL_VERSION,
@@ -156,51 +403,43 @@ export function createEditorAgentRuntime(
       });
       parseAgentCapabilities(negotiated);
       if (disposed) return false;
-      const conversationAcceptance = await options.config.transport.sendCommand({
-        protocolVersion: AGENT_PROTOCOL_VERSION,
-        commandId: conversationCreateCommandId,
-        commandType: "conversation.create",
-        documentRef: options.config.documentRef,
-        conversationId,
-        payload: {},
+      let caughtUp!: () => void;
+      let replayFailed!: (error: Error) => void;
+      const replayCompleted = new Promise<void>((resolve, reject) => {
+        caughtUp = resolve;
+        replayFailed = reject;
       });
-      if (
-        conversationAcceptance.status === "rejected" ||
-        conversationAcceptance.outcome === "rejected"
-      ) {
-        report({
-          code: "command_rejected",
-          severity: "error",
-          message: "Agent conversation could not be created.",
-          details: { reason: conversationAcceptance.reason },
-        });
-        state.value.status = "error";
-        return false;
-      }
-      if (disposed) return false;
       subscription = options.config.transport.subscribe(
-        {
-          documentRef: options.config.documentRef,
-          afterCursor: state.value.cursor,
-        },
+        { documentRef: options.config.documentRef, afterCursor: state.value.cursor },
         {
           onItem,
+          onCaughtUp: caughtUp,
           onError: (error) => {
             if (disposed) return;
+            transportFailed = true;
+            const normalizedError = error instanceof Error ? error : new Error(String(error));
             state.value.status = "error";
             report({
               code: "transport_error",
               severity: "error",
               message: "Agent event subscription failed.",
-              details: { cause: error instanceof Error ? error.message : String(error) },
+              details: { cause: normalizedError.message },
             });
+            replayFailed(normalizedError);
           },
         },
       );
+      await replayCompleted;
+      if (disposed) return false;
+      state.value.activeConversationId =
+        state.value.activeConversationId ?? chooseRecentConversation();
+      syncState();
+      if (!state.value.activeConversationId) await createConversation();
       state.value.status = "ready";
       return true;
     } catch (error) {
       if (disposed) return false;
+      if (transportFailed) return false;
       state.value.status = "error";
       report({
         code: "capability_negotiation_failed",
@@ -223,7 +462,7 @@ export function createEditorAgentRuntime(
   }
 
   async function sendMessage(content: string): Promise<boolean> {
-    if (disposed || state.value.status !== "ready") {
+    if (disposed || state.value.status !== "ready" || !state.value.activeConversationId) {
       throw new Error("Agent runtime is not ready.");
     }
     const normalizedContent = content.trim();
@@ -233,10 +472,10 @@ export function createEditorAgentRuntime(
       commandId: createId(),
       commandType: "turn.start",
       documentRef: options.config.documentRef,
-      conversationId,
+      conversationId: state.value.activeConversationId,
       payload: { content: normalizedContent },
     });
-    if (acceptance.status === "rejected" || acceptance.outcome === "rejected") {
+    if (rejected(acceptance)) {
       report({
         code: "command_rejected",
         severity: "error",
@@ -254,12 +493,22 @@ export function createEditorAgentRuntime(
     subscription?.unsubscribe();
     subscription = undefined;
     seenEventIds.clear();
-    state.value = { status: "disposed", timeline: [] };
+    conversations.clear();
+    timelines.clear();
+    state.value = { status: "disposed", conversations: [], timeline: [] };
   }
 
   return {
     state: readonly(state),
     start,
+    createConversation,
+    selectConversation,
+    renameConversation,
+    archiveConversation: (conversationId) =>
+      setConversationStatus(conversationId, "conversation.archive"),
+    restoreConversation: (conversationId) =>
+      setConversationStatus(conversationId, "conversation.restore"),
+    deleteConversation,
     sendMessage,
     dispose,
   };

@@ -151,6 +151,19 @@ export interface EditorMessages {
     running: string;
     completed: string;
     failed: string;
+    conversations: string;
+    activeConversations: string;
+    archivedConversations: string;
+    newConversation: string;
+    renameConversation: string;
+    archiveConversation: string;
+    restoreConversation: string;
+    deleteConversation: string;
+    deleteConversationTitle: string;
+    deleteConversationBody: string;
+    cancel: string;
+    confirmDelete: string;
+    emptyConversations: string;
   };
   canvasSettings: {
     title: string;

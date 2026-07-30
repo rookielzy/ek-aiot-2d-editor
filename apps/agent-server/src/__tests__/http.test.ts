@@ -95,4 +95,30 @@ describe("Agent server HTTP boundary", () => {
     await reader.cancel().catch(() => undefined);
     await server.close();
   });
+
+  it("marks the point where the initial persistent replay is caught up", async () => {
+    const application: AgentServerApplication = {
+      async execute(command) {
+        return { status: "accepted", commandId: command.commandId };
+      },
+      async listEvents() {
+        return [];
+      },
+    };
+    const server = createAgentServer({ application, eventPollIntervalMs: 10 });
+    const address = await server.listen({ host: "127.0.0.1", port: 0 });
+    const controller = new AbortController();
+
+    const response = await fetch(`${address}/v1/events?documentRef=document-1`, {
+      signal: controller.signal,
+    });
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("SSE response body is missing.");
+    const firstFrame = new TextDecoder().decode((await reader.read()).value);
+
+    expect(firstFrame).toContain("event: agent-caught-up");
+    controller.abort();
+    await reader.cancel().catch(() => undefined);
+    await server.close();
+  });
 });

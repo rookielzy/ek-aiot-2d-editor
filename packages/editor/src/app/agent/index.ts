@@ -13,6 +13,7 @@ export type {
 
 export { createEditorAgentRuntime } from "./editorAgentRuntime";
 export type {
+  AgentConversationSummary,
   AgentTimelineItem,
   CreateEditorAgentRuntimeOptions,
   EditorAgentRuntime,

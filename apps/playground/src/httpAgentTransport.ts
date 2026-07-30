@@ -31,6 +31,14 @@ function frameData(frame: string): string | undefined {
   return data || undefined;
 }
 
+function frameEvent(frame: string): string | undefined {
+  return frame
+    .split(/\r?\n/)
+    .find((line) => line.startsWith("event:"))
+    ?.slice(6)
+    .trim();
+}
+
 export function createHttpAgentTransport(options: CreateHttpAgentTransportOptions): AgentTransport {
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
   const fetchImplementation = options.fetch ?? globalThis.fetch;
@@ -94,6 +102,11 @@ export function createHttpAgentTransport(options: CreateHttpAgentTransportOption
             while (boundary?.index !== undefined) {
               const frame = buffer.slice(0, boundary.index);
               buffer = buffer.slice(boundary.index + boundary[0].length);
+              if (frameEvent(frame) === "agent-caught-up") {
+                subscriber.onCaughtUp?.();
+                boundary = buffer.match(/\r?\n\r?\n/);
+                continue;
+              }
               const data = frameData(frame);
               if (data) subscriber.onItem(parseAgentStreamItem(JSON.parse(data)));
               boundary = buffer.match(/\r?\n\r?\n/);

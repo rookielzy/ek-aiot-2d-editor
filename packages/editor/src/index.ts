@@ -48,6 +48,7 @@ export type {
   AgentDiagnosticReceiver,
   AgentDocumentCommitRequest,
   AgentDocumentCommitResult,
+  AgentConversationSummary,
   AgentTimelineItem,
   CreateEditorAgentRuntimeOptions,
   DocumentCommitAdapter,

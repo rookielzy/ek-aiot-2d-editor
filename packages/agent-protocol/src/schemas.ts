@@ -23,61 +23,129 @@ export const agentCapabilitiesSchema = {
 
 export type AgentCapabilities = FromSchema<typeof agentCapabilitiesSchema>;
 
+const commandEnvelopeProperties = {
+  protocolVersion: { const: AGENT_PROTOCOL_VERSION },
+  commandId: { type: "string", minLength: 1 },
+  documentRef: { type: "string", minLength: 1 },
+  conversationId: { type: "string", minLength: 1 },
+} as const;
+
+const commandEnvelopeRequired = [
+  "protocolVersion",
+  "commandId",
+  "commandType",
+  "documentRef",
+  "conversationId",
+  "payload",
+] as const;
+
+const emptyPayloadSchema = {
+  type: "object",
+  properties: {},
+  additionalProperties: false,
+} as const;
+
 export const conversationCreateCommandSchema = {
   type: "object",
   properties: {
-    protocolVersion: { const: AGENT_PROTOCOL_VERSION },
-    commandId: { type: "string", minLength: 1 },
+    ...commandEnvelopeProperties,
     commandType: { const: "conversation.create" },
-    documentRef: { type: "string", minLength: 1 },
-    conversationId: { type: "string", minLength: 1 },
+    payload: emptyPayloadSchema,
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const conversationSelectCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "conversation.select" },
+    payload: emptyPayloadSchema,
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const conversationRenameCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "conversation.rename" },
     payload: {
       type: "object",
-      properties: {},
+      properties: {
+        title: { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" },
+      },
+      required: ["title"],
       additionalProperties: false,
     },
   },
-  required: [
-    "protocolVersion",
-    "commandId",
-    "commandType",
-    "documentRef",
-    "conversationId",
-    "payload",
-  ],
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const conversationArchiveCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "conversation.archive" },
+    payload: emptyPayloadSchema,
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const conversationRestoreCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "conversation.restore" },
+    payload: emptyPayloadSchema,
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const conversationDeleteCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "conversation.delete" },
+    payload: emptyPayloadSchema,
+  },
+  required: commandEnvelopeRequired,
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
 export const turnStartCommandSchema = {
   type: "object",
   properties: {
-    protocolVersion: { const: AGENT_PROTOCOL_VERSION },
-    commandId: { type: "string", minLength: 1 },
+    ...commandEnvelopeProperties,
     commandType: { const: "turn.start" },
-    documentRef: { type: "string", minLength: 1 },
-    conversationId: { type: "string", minLength: 1 },
     payload: {
       type: "object",
       properties: {
-        content: { type: "string", minLength: 1 },
+        content: { type: "string", minLength: 1, pattern: "\\S" },
       },
       required: ["content"],
       additionalProperties: false,
     },
   },
-  required: [
-    "protocolVersion",
-    "commandId",
-    "commandType",
-    "documentRef",
-    "conversationId",
-    "payload",
-  ],
+  required: commandEnvelopeRequired,
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
 export const agentCommandSchema = {
-  anyOf: [conversationCreateCommandSchema, turnStartCommandSchema],
+  anyOf: [
+    conversationCreateCommandSchema,
+    conversationSelectCommandSchema,
+    conversationRenameCommandSchema,
+    conversationArchiveCommandSchema,
+    conversationRestoreCommandSchema,
+    conversationDeleteCommandSchema,
+    turnStartCommandSchema,
+  ],
 } as const satisfies JSONSchema;
 export type AgentCommand = FromSchema<typeof agentCommandSchema>;
 
@@ -115,9 +183,48 @@ const conversationCreatedEventSchema = {
     eventType: { const: "conversation.created" },
     payload: {
       type: "object",
-      properties: {},
+      properties: {
+        title: { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" },
+      },
+      required: ["title"],
       additionalProperties: false,
     },
+  },
+  required: [...eventEnvelopeRequired, "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const conversationTitleUpdatedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "conversation.title_updated" },
+    payload: {
+      type: "object",
+      properties: {
+        title: { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" },
+      },
+      required: ["title"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const conversationLifecycleEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: {
+      enum: [
+        "conversation.selected",
+        "conversation.archived",
+        "conversation.restored",
+        "conversation.deleted",
+      ],
+    },
+    payload: emptyPayloadSchema,
   },
   required: [...eventEnvelopeRequired, "payload"],
   additionalProperties: false,
@@ -206,6 +313,8 @@ const toolExecutionEventSchema = {
 export const agentEventSchema = {
   anyOf: [
     conversationCreatedEventSchema,
+    conversationTitleUpdatedEventSchema,
+    conversationLifecycleEventSchema,
     userMessageEventSchema,
     turnQueuedEventSchema,
     contentBlockCompletedEventSchema,

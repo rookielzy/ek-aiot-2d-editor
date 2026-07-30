@@ -43,6 +43,7 @@ class FakeAgentTransport implements AgentTransport {
   subscriber?: AgentEventSubscriber;
   subscriptionRequest?: AgentEventSubscriptionRequest;
   readonly unsubscribe = vi.fn();
+  private eventSequence = 0;
 
   async negotiateCapabilities(): Promise<AgentCapabilities> {
     return capabilities;
@@ -50,13 +51,52 @@ class FakeAgentTransport implements AgentTransport {
 
   async sendCommand(command: AgentCommand): Promise<AgentCommandAcceptance> {
     this.commands.push(command);
-    if (command.commandType === "conversation.create") return { status: "accepted" };
+    if (command.commandType.startsWith("conversation.")) {
+      const eventType =
+        command.commandType === "conversation.create"
+          ? "conversation.created"
+          : command.commandType === "conversation.select"
+            ? "conversation.selected"
+            : command.commandType === "conversation.rename"
+              ? "conversation.title_updated"
+              : command.commandType === "conversation.archive"
+                ? "conversation.archived"
+                : command.commandType === "conversation.restore"
+                  ? "conversation.restored"
+                  : "conversation.deleted";
+      const payload =
+        command.commandType === "conversation.create"
+          ? { title: "新会话" }
+          : command.commandType === "conversation.rename"
+            ? { title: command.payload.title.trim() }
+            : {};
+      this.emit(
+        `management-${++this.eventSequence}`,
+        `cursor-${this.eventSequence}`,
+        eventType,
+        payload,
+        undefined,
+        command.conversationId,
+      );
+      if (command.commandType === "conversation.create") {
+        this.emit(
+          `management-${++this.eventSequence}`,
+          `cursor-${this.eventSequence}`,
+          "conversation.selected",
+          {},
+          undefined,
+          command.conversationId,
+        );
+      }
+      return { status: "accepted", conversationId: command.conversationId };
+    }
     return this.acceptance;
   }
 
   subscribe(request: AgentEventSubscriptionRequest, subscriber: AgentEventSubscriber) {
     this.subscriptionRequest = request;
     this.subscriber = subscriber;
+    subscriber.onCaughtUp?.();
     return { unsubscribe: this.unsubscribe };
   }
 
@@ -65,7 +105,8 @@ class FakeAgentTransport implements AgentTransport {
     cursor: string,
     eventType: string,
     payload: object,
-    turnId = "turn-1",
+    turnId: string | undefined = "turn-1",
+    conversationId = "conversation-default",
   ): void {
     this.subscriber?.onItem({
       streamItemType: "event",
@@ -74,11 +115,11 @@ class FakeAgentTransport implements AgentTransport {
       cursor,
       eventType,
       documentRef: "document-1",
-      conversationId: "conversation-1",
-      turnId,
+      conversationId,
+      ...(turnId ? { turnId } : {}),
       occurredAt: "2026-07-30T08:00:00.000Z",
       causationId: "command-1",
-      correlationId: turnId,
+      correlationId: turnId ?? conversationId,
       payload,
     });
   }
@@ -280,6 +321,67 @@ describe("EditorShell Agent workspace", () => {
 
     mounted.app.unmount();
     expect(transport.unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it("manages active and archived conversations with a separate delete confirmation", async () => {
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+
+    mounted.host
+      .querySelector<HTMLButtonElement>('[data-testid="agent-conversation-menu"]')
+      ?.click();
+    await nextTick();
+    expect(mounted.host.querySelectorAll('[data-testid="agent-conversation-item"]')).toHaveLength(
+      1,
+    );
+
+    mounted.host
+      .querySelector<HTMLButtonElement>('[data-testid="agent-rename-conversation"]')
+      ?.click();
+    await nextTick();
+    const titleInput = mounted.host.querySelector<HTMLInputElement>(
+      '[data-testid="agent-conversation-title-input"]',
+    );
+    if (titleInput) {
+      titleInput.value = "冷站布局";
+      titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    mounted.host
+      .querySelector<HTMLFormElement>('[data-testid="agent-conversation-title-form"]')
+      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+    await nextTick();
+    expect(mounted.host.textContent).toContain("冷站布局");
+
+    mounted.host
+      .querySelector<HTMLButtonElement>('[data-testid="agent-archive-conversation"]')
+      ?.click();
+    await Promise.resolve();
+    await nextTick();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-show-archived"]')?.click();
+    await nextTick();
+    mounted.host
+      .querySelector<HTMLButtonElement>('[data-testid="agent-delete-conversation"]')
+      ?.click();
+    await nextTick();
+
+    expect(mounted.host.querySelector('[data-testid="agent-delete-confirmation"]')).not.toBeNull();
+    const deletesBeforeConfirmation = transport.commands.filter(
+      (command) => command.commandType === "conversation.delete",
+    );
+    expect(deletesBeforeConfirmation).toHaveLength(0);
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-confirm-delete"]')?.click();
+    await vi.waitFor(() => {
+      expect(
+        transport.commands.filter((command) => command.commandType === "conversation.delete"),
+      ).toHaveLength(1);
+      expect(mounted.host.querySelector('[data-testid="agent-delete-confirmation"]')).toBeNull();
+    });
+
+    mounted.app.unmount();
   });
 
   it("opens Agent as an overlay from the narrow-viewport entry", async () => {

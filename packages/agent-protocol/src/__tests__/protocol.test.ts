@@ -79,11 +79,80 @@ describe("Agent protocol v1", () => {
       occurredAt: "2026-07-30T08:00:00.000Z",
       causationId: "command-create-1",
       correlationId: "conversation-default",
-      payload: {},
+      payload: { title: "新会话" },
     } as const;
 
     expect(parseAgentCommand(command)).toEqual(command);
     expect(parseAgentStreamItem(event)).toEqual(event);
+  });
+
+  it.each([
+    ["conversation.select", {}],
+    ["conversation.rename", { title: "冷站布局" }],
+    ["conversation.archive", {}],
+    ["conversation.restore", {}],
+    ["conversation.delete", {}],
+  ] as const)("accepts the %s management command", (commandType, payload) => {
+    const command = {
+      protocolVersion: 1,
+      commandId: `command-${commandType}`,
+      commandType,
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload,
+    };
+
+    expect(parseAgentCommand(command)).toEqual(command);
+  });
+
+  it.each([
+    ["conversation.title_updated", { title: "冷站布局" }],
+    ["conversation.selected", {}],
+    ["conversation.archived", {}],
+    ["conversation.restored", {}],
+    ["conversation.deleted", {}],
+  ] as const)("accepts the %s projection event", (eventType, payload) => {
+    const event = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: `event-${eventType}`,
+      cursor: "postgres:2",
+      eventType,
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      occurredAt: "2026-07-30T08:00:00.000Z",
+      causationId: "command-1",
+      correlationId: "conversation-1",
+      payload,
+    };
+
+    expect(parseAgentStreamItem(event)).toEqual(event);
+  });
+
+  it("rejects blank manual conversation titles", () => {
+    expect(() =>
+      parseAgentCommand({
+        protocolVersion: 1,
+        commandId: "command-rename-1",
+        commandType: "conversation.rename",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: { title: "" },
+      }),
+    ).toThrowError(/Agent command/);
+  });
+
+  it("rejects whitespace-only user messages", () => {
+    expect(() =>
+      parseAgentCommand({
+        protocolVersion: 1,
+        commandId: "command-turn-blank",
+        commandType: "turn.start",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: { content: "   " },
+      }),
+    ).toThrowError(/Agent command/);
   });
 
   it("rejects unknown command fields", () => {

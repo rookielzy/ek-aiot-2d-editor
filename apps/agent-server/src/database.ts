@@ -4,6 +4,8 @@ import { Pool } from "pg";
 import type { AgentCommand, AgentCommandAcceptance, AgentEvent } from "@ek-aiot/agent-protocol";
 
 type Timestamp = ColumnType<Date, Date, never>;
+type MutableTimestamp = ColumnType<Date, Date, Date>;
+type NullableMutableTimestamp = ColumnType<Date | null, Date | null, Date | null>;
 type JsonColumn<T> = ColumnType<T, T, T>;
 
 export interface AgentCommandsTable {
@@ -19,7 +21,13 @@ export interface AgentCommandsTable {
 export interface AgentConversationsTable {
   document_ref: string;
   conversation_id: string;
+  title: string | null;
+  title_source: "placeholder" | "generated" | "manual";
+  state: "active" | "archived" | "deleted";
+  last_used_at: MutableTimestamp;
   created_at: Timestamp;
+  updated_at: MutableTimestamp;
+  deleted_at: NullableMutableTimestamp;
 }
 
 export interface AgentTurnsTable {

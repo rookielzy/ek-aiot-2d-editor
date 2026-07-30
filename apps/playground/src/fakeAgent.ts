@@ -34,6 +34,7 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
   ): { unsubscribe(): void } {
     const subscriptionSequence = ++this.subscriptionSequence;
     this.subscriber = subscriber;
+    subscriber.onCaughtUp?.();
     return {
       unsubscribe: () => {
         if (this.subscriptionSequence === subscriptionSequence) this.subscriber = undefined;
@@ -42,7 +43,31 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
   }
 
   async sendCommand(command: AgentCommand): Promise<AgentCommandAcceptance> {
-    if (command.commandType === "conversation.create") return { status: "accepted" };
+    if (command.commandType !== "turn.start") {
+      const eventType =
+        command.commandType === "conversation.create"
+          ? "conversation.created"
+          : command.commandType === "conversation.select"
+            ? "conversation.selected"
+            : command.commandType === "conversation.rename"
+              ? "conversation.title_updated"
+              : command.commandType === "conversation.archive"
+                ? "conversation.archived"
+                : command.commandType === "conversation.restore"
+                  ? "conversation.restored"
+                  : "conversation.deleted";
+      const payload =
+        command.commandType === "conversation.create"
+          ? { title: "新会话" }
+          : command.commandType === "conversation.rename"
+            ? { title: command.payload.title.trim() }
+            : {};
+      this.emit(command, undefined, eventType, payload);
+      if (command.commandType === "conversation.create") {
+        this.emit(command, undefined, "conversation.selected", {});
+      }
+      return { status: "accepted", conversationId: command.conversationId };
+    }
     const turnId = `fake-turn-${command.commandId}`;
     this.emit(command, turnId, "user_message.created", {
       messageId: `fake-user-${command.commandId}`,
@@ -71,7 +96,12 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
     return { status: "accepted" };
   }
 
-  private emit(command: AgentCommand, turnId: string, eventType: string, payload: object): void {
+  private emit(
+    command: AgentCommand,
+    turnId: string | undefined,
+    eventType: string,
+    payload: object,
+  ): void {
     const sequence = ++this.eventSequence;
     this.subscriber?.onItem({
       streamItemType: "event",
@@ -81,10 +111,10 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
       eventType,
       documentRef: this.documentRef,
       conversationId: command.conversationId,
-      turnId,
+      ...(turnId ? { turnId } : {}),
       occurredAt: new Date().toISOString(),
       causationId: command.commandId,
-      correlationId: turnId,
+      correlationId: turnId ?? command.conversationId,
       payload,
     });
   }

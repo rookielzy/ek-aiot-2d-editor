@@ -117,7 +117,10 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
 
       reply.raw.on("close", stop);
       await poll();
-      if (!reply.raw.destroyed) timer = setInterval(() => void poll(), eventPollIntervalMs);
+      if (!reply.raw.destroyed) {
+        reply.raw.write("event: agent-caught-up\ndata: {}\n\n");
+        timer = setInterval(() => void poll(), eventPollIntervalMs);
+      }
     },
   );
 

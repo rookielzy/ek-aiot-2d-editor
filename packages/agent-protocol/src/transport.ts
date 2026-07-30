@@ -11,6 +11,7 @@ export type AgentCapabilityRequirements = AgentCapabilities;
 export interface AgentEventSubscriber {
   onItem(item: unknown): void;
   onError(error: unknown): void;
+  onCaughtUp(): void;
 }
 
 export interface AgentEventSubscription {

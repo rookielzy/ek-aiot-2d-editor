@@ -70,7 +70,7 @@ describe("HTTP/SSE Agent transport", () => {
       correlationId: "turn-1",
       payload: { messageId: "message-1", content: "恢复这条消息" },
     } as const;
-    const frame = `id: postgres:2\nevent: agent-stream-item\ndata: ${JSON.stringify(event)}\n\n`;
+    const frame = `id: postgres:2\nevent: agent-stream-item\ndata: ${JSON.stringify(event)}\n\nevent: agent-caught-up\ndata: {}\n\n`;
     const bytes = new TextEncoder().encode(frame);
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -91,6 +91,7 @@ describe("HTTP/SSE Agent transport", () => {
     const subscriber: AgentEventSubscriber = {
       onItem: vi.fn(),
       onError: vi.fn(),
+      onCaughtUp: vi.fn(),
     };
 
     const subscription = transport.subscribe(
@@ -98,6 +99,7 @@ describe("HTTP/SSE Agent transport", () => {
       subscriber,
     );
     await vi.waitFor(() => expect(subscriber.onItem).toHaveBeenCalledWith(event));
+    expect(subscriber.onCaughtUp).toHaveBeenCalledOnce();
 
     expect(fetchImplementation).toHaveBeenCalledWith(
       "http://agent.example/v1/events?documentRef=document-1&afterCursor=postgres%3A1",
