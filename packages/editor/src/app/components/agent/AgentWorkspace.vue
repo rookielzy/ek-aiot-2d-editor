@@ -110,10 +110,17 @@ const statusLabel = computed(() => {
   return props.messages.connecting;
 });
 
-function executionStatus(item: Extract<AgentTimelineItem, { kind: "execution" }>): string {
+function executionStatus(
+  item: DeepReadonly<Extract<AgentTimelineItem, { kind: "execution" }>>,
+): string {
   if (item.status === "completed") return props.messages.completed;
   if (item.status === "failed") return props.messages.failed;
+  if (item.status === "awaiting_clarification") return props.messages.awaitingClarification;
   return props.messages.running;
+}
+
+function formatted(value: unknown): string {
+  return JSON.stringify(value, null, 2);
 }
 
 function currentPlan(item: PlanItem): PlanItem["versions"][number] | undefined {
@@ -174,6 +181,16 @@ async function continueTurn(): Promise<void> {
   sending.value = true;
   try {
     await props.runtime.continueTurn();
+  } finally {
+    sending.value = false;
+  }
+}
+
+async function resolveClarification(candidateId: string): Promise<void> {
+  if (!ready.value || sending.value) return;
+  sending.value = true;
+  try {
+    await props.runtime.resolveClarification(candidateId);
   } finally {
     sending.value = false;
   }
@@ -574,21 +591,49 @@ async function confirmDelete(): Promise<void> {
                     {{ messages.continue }}
                   </button>
                 </section>
-                <div
-                  v-else-if="item.kind === 'execution'"
-                  class="flex items-start justify-between gap-3 text-sm"
-                >
-                  <div class="min-w-0">
-                    <div class="font-mono text-xs text-[var(--ek-text-primary)]">
-                      {{ item.name }}
+                <div v-else-if="item.kind === 'execution'" class="text-sm">
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0">
+                      <div class="font-mono text-xs text-[var(--ek-text-primary)]">
+                        {{ item.name }}
+                      </div>
+                      <div class="mt-1 text-xs leading-5 text-[var(--ek-text-muted)]">
+                        {{ item.summary }}
+                      </div>
                     </div>
-                    <div class="mt-1 text-xs leading-5 text-[var(--ek-text-muted)]">
-                      {{ item.summary }}
-                    </div>
+                    <span class="shrink-0 text-xs text-[var(--ek-text-muted)]">
+                      {{ executionStatus(item) }}
+                    </span>
                   </div>
-                  <span class="shrink-0 text-xs text-[var(--ek-text-muted)]">
-                    {{ executionStatus(item) }}
-                  </span>
+                  <details
+                    v-if="item.arguments || item.result"
+                    data-testid="agent-tool-details"
+                    class="mt-2 text-xs"
+                  >
+                    <summary class="min-h-8 cursor-pointer py-1 text-[var(--ek-text-muted)]">
+                      {{ messages.arguments }} / {{ messages.result }}
+                    </summary>
+                    <div class="space-y-2 border-l border-[var(--ek-panel-border)] pl-3">
+                      <div v-if="item.arguments">
+                        <div class="font-medium text-[var(--ek-text-muted)]">
+                          {{ messages.arguments }}
+                        </div>
+                        <pre
+                          class="mt-1 overflow-x-auto whitespace-pre-wrap text-[var(--ek-text-primary)]"
+                          >{{ formatted(item.arguments) }}</pre
+                        >
+                      </div>
+                      <div v-if="item.result">
+                        <div class="font-medium text-[var(--ek-text-muted)]">
+                          {{ messages.result }}
+                        </div>
+                        <pre
+                          class="mt-1 overflow-x-auto whitespace-pre-wrap text-[var(--ek-text-primary)]"
+                          >{{ formatted(item.result) }}</pre
+                        >
+                      </div>
+                    </div>
+                  </details>
                 </div>
               </div>
             </div>
@@ -605,6 +650,31 @@ async function confirmDelete(): Promise<void> {
         </div>
       </div>
     </div>
+
+    <section
+      v-if="runtime.state.value.pendingClarification"
+      data-testid="agent-clarification"
+      class="shrink-0 border-t border-[var(--ek-panel-border)] bg-[var(--ek-warning)]/5 p-3"
+    >
+      <div class="text-xs font-medium text-[var(--ek-text-primary)]">
+        {{ messages.clarification }}
+      </div>
+      <div class="mt-2 grid gap-2">
+        <button
+          v-for="candidate in runtime.state.value.pendingClarification.candidates"
+          :key="candidate.candidateId"
+          type="button"
+          data-testid="agent-clarification-candidate"
+          :disabled="!ready || sending"
+          :aria-label="`${messages.chooseCandidate}: ${candidate.label}`"
+          class="flex min-h-10 items-center gap-2 rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3 text-left text-sm text-[var(--ek-text-primary)] hover:border-[var(--ek-warning)] disabled:cursor-not-allowed disabled:opacity-40"
+          @click="resolveClarification(candidate.candidateId)"
+        >
+          <Check :size="15" aria-hidden="true" />
+          <span class="min-w-0 break-words">{{ candidate.label }}</span>
+        </button>
+      </div>
+    </section>
 
     <form
       data-testid="agent-message-form"

@@ -6,6 +6,8 @@ import {
   parseAgentCapabilities,
   parseAgentCommand,
   parseAgentCommandAcceptance,
+  parseAgentEditorToolCall,
+  parseAgentEditorToolResult,
   parseAgentEventSubscriptionRequest,
   parseAgentPlanToolCall,
   parseAgentStreamItem,
@@ -181,6 +183,223 @@ describe("Agent protocol v1", () => {
         arguments: { stepId: "arrange", status: "completed", hidden: true },
       }),
     ).toThrowError(/Agent plan tool call/);
+  });
+
+  it.each([
+    { toolCallId: "observe-1", name: "workspace.get_summary", arguments: {} },
+    {
+      toolCallId: "observe-2",
+      name: "canvas.get_settings",
+      arguments: { fields: ["sizeMode", "fixedSize", "backgroundColor", "grid"] },
+    },
+    {
+      toolCallId: "observe-3",
+      name: "nodes.find",
+      arguments: {
+        query: { name: "循环泵", nameMatch: "exact", types: ["device"], selected: false },
+        fields: ["id", "name", "type", "bounds", "visible"],
+        limit: 20,
+      },
+    },
+    {
+      toolCallId: "observe-4",
+      name: "nodes.get",
+      arguments: {
+        targetIds: ["node-1", "node-2"],
+        fields: ["id", "name", "type", "visual", "businessData"],
+        cursor: "2",
+        limit: 10,
+      },
+    },
+    {
+      toolCallId: "observe-5",
+      name: "selection.get",
+      arguments: { fields: ["id", "name", "type"], limit: 10 },
+    },
+    {
+      toolCallId: "observe-6",
+      name: "materials.list",
+      arguments: { category: "设备", fields: ["type", "name", "category"], limit: 25 },
+    },
+    { toolCallId: "observe-7", name: "history.get_summary", arguments: {} },
+    {
+      toolCallId: "selection-1",
+      name: "selection.set",
+      arguments: { targetIds: ["node-1"], expectedRevision: 7 },
+    },
+  ] as const)("accepts the $name editor tool", (toolCall) => {
+    expect(parseAgentEditorToolCall(toolCall)).toEqual(toolCall);
+  });
+
+  it("rejects unbounded editor tool queries and undeclared mutation fields", () => {
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "observe-invalid",
+        name: "nodes.find",
+        arguments: { limit: 51 },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "selection-invalid",
+        name: "selection.set",
+        arguments: {
+          targetIds: ["node-1"],
+          expectedRevision: 7,
+          arbitraryPatch: [{ path: "/nodes/0/name", value: "changed" }],
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+  });
+
+  it("accepts bounded structured editor tool results", () => {
+    const result = {
+      toolCallId: "observe-3",
+      name: "nodes.find",
+      status: "noop",
+      summary: "找到 1 个节点。",
+      data: {
+        documentRevision: 7,
+        items: [
+          {
+            id: "node-1",
+            name: "循环泵",
+            type: "device",
+            bounds: { x: 10, y: 20, width: 80, height: 40 },
+            visible: true,
+          },
+        ],
+        total: 1,
+      },
+    } as const;
+
+    expect(parseAgentEditorToolResult(result)).toEqual(result);
+    expect(() =>
+      parseAgentEditorToolResult({
+        ...result,
+        data: { ...result.data, items: Array.from({ length: 51 }, () => result.data.items[0]) },
+      }),
+    ).toThrowError(/Agent editor tool result/);
+  });
+
+  it("accepts structured editor tool failures", () => {
+    expect(
+      parseAgentEditorToolResult({
+        toolCallId: "tool-failed",
+        name: "nodes.find",
+        status: "reconciliation_required",
+        summary: "节点已变化，需要重新查询。",
+        data: {
+          documentRevision: 9,
+          error: { code: "stale_clarification", message: "Document revision changed." },
+        },
+      }),
+    ).toMatchObject({ status: "reconciliation_required" });
+  });
+
+  it("accepts a target clarification result with numbered stable candidates", () => {
+    const result = {
+      toolCallId: "observe-3",
+      name: "nodes.find",
+      status: "needs_clarification",
+      summary: "找到多个名为循环泵的节点。",
+      data: {
+        documentRevision: 7,
+        candidates: [
+          { candidateId: "candidate-1", targetId: "node-1", label: "1. 循环泵" },
+          { candidateId: "candidate-2", targetId: "node-2", label: "2. 循环泵" },
+        ],
+      },
+    } as const;
+
+    expect(parseAgentEditorToolResult(result)).toEqual(result);
+  });
+
+  it("carries full structured editor tool parameters and results in durable events", () => {
+    const requested = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: "event-tool-requested",
+      cursor: "postgres:11",
+      eventType: "tool_call.requested",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      turnId: "turn-1",
+      occurredAt: "2026-07-30T08:02:00.000Z",
+      causationId: "model-tool-call-1",
+      correlationId: "turn-1",
+      payload: {
+        summary: "查找名为循环泵的节点。",
+        toolCall: {
+          toolCallId: "observe-3",
+          name: "nodes.find",
+          arguments: { query: { name: "循环泵", nameMatch: "exact" }, limit: 20 },
+        },
+      },
+    } as const;
+    const clarification = {
+      ...requested,
+      eventId: "event-tool-clarification",
+      cursor: "postgres:12",
+      eventType: "tool_call.needs_clarification",
+      causationId: "command-tool-result",
+      payload: {
+        summary: "找到多个名为循环泵的节点。",
+        result: {
+          toolCallId: "observe-3",
+          name: "nodes.find",
+          status: "needs_clarification",
+          summary: "找到多个名为循环泵的节点。",
+          data: {
+            documentRevision: 7,
+            candidates: [
+              { candidateId: "candidate-1", targetId: "node-1", label: "1. 循环泵" },
+              { candidateId: "candidate-2", targetId: "node-2", label: "2. 循环泵" },
+            ],
+          },
+        },
+      },
+    } as const;
+
+    expect(parseAgentStreamItem(requested)).toEqual(requested);
+    expect(parseAgentStreamItem(clarification)).toEqual(clarification);
+  });
+
+  it("accepts editor tool result and clarification commands for the original turn", () => {
+    const resultCommand = {
+      protocolVersion: 1,
+      commandId: "command-tool-result",
+      commandType: "tool.result",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload: {
+        turnId: "turn-1",
+        result: {
+          toolCallId: "observe-3",
+          name: "nodes.find",
+          status: "needs_clarification",
+          summary: "找到多个名为循环泵的节点。",
+          data: {
+            documentRevision: 7,
+            candidates: [
+              { candidateId: "candidate-1", targetId: "node-1", label: "1. 循环泵" },
+              { candidateId: "candidate-2", targetId: "node-2", label: "2. 循环泵" },
+            ],
+          },
+        },
+      },
+    } as const;
+    const clarificationCommand = {
+      protocolVersion: 1,
+      commandId: "command-tool-clarification",
+      commandType: "tool.resolve_clarification",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload: { turnId: "turn-1", toolCallId: "observe-3", candidateId: "candidate-2" },
+    } as const;
+
+    expect(parseAgentCommand(resultCommand)).toEqual(resultCommand);
+    expect(parseAgentCommand(clarificationCommand)).toEqual(clarificationCommand);
   });
 
   it.each([

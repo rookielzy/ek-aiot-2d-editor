@@ -36,6 +36,7 @@ import type { MaterialItem } from "../types/schema";
 
 import {
   createEditorAgentRuntime,
+  createEditorToolExecutor,
   resolveEditorAgentConfig,
   type AgentDiagnostic,
   type EditorAgentConfigInput,
@@ -109,6 +110,21 @@ const resolvedAgentConfig = shallowRef<ResolvedEditorAgentConfig>(
   resolveEditorAgentConfig(props.agent),
 );
 const agentRuntime = shallowRef<EditorAgentRuntime | null>(null);
+const pendingAgentHighlights = shallowRef<Parameters<StageHandle["setAgentHighlights"]>[0] | null>(
+  null,
+);
+
+const agentHighlightPort = {
+  show(request: { candidates: readonly { targetId: string; label: string }[] }): void {
+    const candidates = request.candidates.map(({ targetId, label }) => ({ targetId, label }));
+    pendingAgentHighlights.value = candidates;
+    stageHandle.value?.setAgentHighlights(candidates);
+  },
+  clear(): void {
+    pendingAgentHighlights.value = null;
+    stageHandle.value?.clearAgentHighlights();
+  },
+};
 
 provideEditorStore(store);
 provideEditorOwner(owner);
@@ -184,6 +200,7 @@ watch(
         ...config,
         onDiagnostic: (diagnostic) => emitAgentDiagnostic(diagnostic, config.onDiagnostic),
       },
+      editorTools: createEditorToolExecutor({ store, highlight: agentHighlightPort }),
     });
     agentRuntime.value = runtime;
     void runtime.start();
@@ -240,8 +257,41 @@ watch(
   { immediate: true },
 );
 
+watch(
+  () => store.documentRevision,
+  (documentRevision) => {
+    void agentRuntime.value?.invalidateClarification(documentRevision);
+  },
+);
+
 function onCanvasReady(handle: StageHandle): void {
   stageHandle.value = handle;
+  if (pendingAgentHighlights.value) handle.setAgentHighlights(pendingAgentHighlights.value);
+}
+
+function showPropertiesWorkspace(): void {
+  agentRuntime.value?.clearHighlights();
+  activeRightWorkspace.value = "properties";
+}
+
+function showAgentWorkspace(): void {
+  const candidates = agentRuntime.value?.state.value.pendingClarification?.candidates;
+  if (candidates) {
+    const highlights = candidates.map(({ targetId, label }) => ({ targetId, label }));
+    pendingAgentHighlights.value = highlights;
+    stageHandle.value?.setAgentHighlights(highlights);
+  }
+  activeRightWorkspace.value = "agent";
+}
+
+function openMobileAgent(): void {
+  showAgentWorkspace();
+  mobileAgentOpen.value = true;
+}
+
+function closeMobileAgent(): void {
+  agentRuntime.value?.clearHighlights();
+  mobileAgentOpen.value = false;
 }
 
 async function getPngBlob(pixelRatio: number): Promise<Blob> {
@@ -324,7 +374,7 @@ onBeforeUnmount(() => {
             :aria-label="resolvedMessages.agentWorkspace.title"
             :title="resolvedMessages.agentWorkspace.title"
             class="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow xl:hidden"
-            @click="mobileAgentOpen = true"
+            @click="openMobileAgent"
           >
             <Bot :size="19" aria-hidden="true" />
           </button>
@@ -349,7 +399,7 @@ onBeforeUnmount(() => {
                   ? 'bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-sm'
                   : 'text-[var(--ek-text-muted)] hover:text-[var(--ek-text-primary)]'
               "
-              @click="activeRightWorkspace = 'properties'"
+              @click="showPropertiesWorkspace"
             >
               <PanelRight :size="16" aria-hidden="true" />
               {{ resolvedMessages.agentWorkspace.properties }}
@@ -363,7 +413,7 @@ onBeforeUnmount(() => {
                   ? 'bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-sm'
                   : 'text-[var(--ek-text-muted)] hover:text-[var(--ek-text-primary)]'
               "
-              @click="activeRightWorkspace = 'agent'"
+              @click="showAgentWorkspace"
             >
               <Bot :size="16" aria-hidden="true" />
               {{ resolvedMessages.agentWorkspace.title }}
@@ -397,7 +447,7 @@ onBeforeUnmount(() => {
         aria-modal="true"
         :aria-label="resolvedMessages.agentWorkspace.title"
         class="fixed inset-0 z-[100] flex bg-black/40 xl:hidden"
-        @click.self="mobileAgentOpen = false"
+        @click.self="closeMobileAgent"
       >
         <section
           class="ml-auto flex h-full w-full max-w-lg flex-col bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-2xl"
@@ -406,7 +456,7 @@ onBeforeUnmount(() => {
             :runtime="agentRuntime"
             :messages="resolvedMessages.agentWorkspace"
             closable
-            @close="mobileAgentOpen = false"
+            @close="closeMobileAgent"
           />
         </section>
       </div>

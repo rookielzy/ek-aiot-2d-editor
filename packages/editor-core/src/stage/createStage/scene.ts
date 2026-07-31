@@ -14,6 +14,7 @@ export interface StageSceneHandle {
   worldGroup: Konva.Group;
   worldBoundsRect: Konva.Rect;
   nodesGroup: Konva.Group;
+  agentHighlightsGroup: Konva.Group;
   pipeDraftLine: Konva.Line;
   selectionRect: Konva.Rect;
   verticalGuideLine: Konva.Line;
@@ -79,6 +80,9 @@ export function createStageScene(params: {
 
   const nodesGroup = new Konva.Group();
   worldGroup.add(nodesGroup);
+
+  const agentHighlightsGroup = new Konva.Group({ listening: false });
+  worldGroup.add(agentHighlightsGroup);
 
   const pipeDraftLine = new Konva.Line({
     x: 0,
@@ -165,6 +169,7 @@ export function createStageScene(params: {
     worldGroup,
     worldBoundsRect,
     nodesGroup,
+    agentHighlightsGroup,
     pipeDraftLine,
     selectionRect,
     verticalGuideLine,
@@ -172,4 +177,3 @@ export function createStageScene(params: {
     transformer,
   };
 }
-

@@ -14,9 +14,19 @@ export type {
 export { createEditorAgentRuntime } from "./editorAgentRuntime";
 export type {
   AgentConversationSummary,
+  AgentPendingClarification,
   AgentTimelineItem,
   AgentPlanVersion,
   CreateEditorAgentRuntimeOptions,
   EditorAgentRuntime,
   EditorAgentRuntimeState,
 } from "./editorAgentRuntime";
+
+export { createEditorToolExecutor } from "./editorToolExecutor";
+export type {
+  AgentHighlightCandidate,
+  AgentHighlightPort,
+  AgentHighlightRequest,
+  CreateEditorToolExecutorOptions,
+  EditorToolExecutor,
+} from "./editorToolExecutor";

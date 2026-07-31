@@ -5,6 +5,9 @@ interface CreateStageTestSpies {
   stageDestroy: ReturnType<typeof vi.fn>;
   setNodes: ReturnType<typeof vi.fn<(nodes: unknown[]) => void>>;
   setSelection: ReturnType<typeof vi.fn>;
+  setAgentHighlights: ReturnType<typeof vi.fn>;
+  clearAgentHighlights: ReturnType<typeof vi.fn>;
+  refreshAgentHighlights: ReturnType<typeof vi.fn>;
   setBindingValues: ReturnType<typeof vi.fn>;
   setUiTheme: ReturnType<typeof vi.fn>;
   setUiMessages: ReturnType<typeof vi.fn>;
@@ -39,6 +42,8 @@ async function setupCreateStageModule(): Promise<{
   ) => {
     setNodes: (nodes: unknown[]) => void;
     setSelection: (ids: string[]) => void;
+    setAgentHighlights: (candidates: Array<{ targetId: string; label: string }>) => void;
+    clearAgentHighlights: () => void;
     setBindingValues: (values: Record<string, unknown>) => void;
     setUiTheme: (theme: Record<string, string>) => void;
     setUiMessages: (messages: Record<string, unknown>) => void;
@@ -63,6 +68,9 @@ async function setupCreateStageModule(): Promise<{
     stageDestroy: vi.fn(),
     setNodes: vi.fn(),
     setSelection: vi.fn(),
+    setAgentHighlights: vi.fn(),
+    clearAgentHighlights: vi.fn(),
+    refreshAgentHighlights: vi.fn(),
     setBindingValues: vi.fn(),
     setUiTheme: vi.fn(),
     setUiMessages: vi.fn(),
@@ -132,6 +140,13 @@ async function setupCreateStageModule(): Promise<{
 
   vi.doMock("../stage/createStage/helpers", () => ({
     normalizeSnappingConfig: (config: Record<string, unknown>) => config,
+  }));
+  vi.doMock("../stage/createStage/agentHighlights", () => ({
+    createAgentHighlights: () => ({
+      setHighlights: spies.setAgentHighlights,
+      clear: spies.clearAgentHighlights,
+      refresh: spies.refreshAgentHighlights,
+    }),
   }));
   vi.doMock("../stage/createStage/input", () => ({
     createInput: () => ({
@@ -316,6 +331,8 @@ async function setupCreateStageModule(): Promise<{
     ) => {
       setNodes: (nodes: unknown[]) => void;
       setSelection: (ids: string[]) => void;
+      setAgentHighlights: (candidates: Array<{ targetId: string; label: string }>) => void;
+      clearAgentHighlights: () => void;
       setBindingValues: (values: Record<string, unknown>) => void;
       setUiTheme: (theme: Record<string, string>) => void;
       setUiMessages: (messages: Record<string, unknown>) => void;
@@ -357,6 +374,8 @@ describe("createStage contract", () => {
 
     stage.setNodes([]);
     stage.setSelection(["n-1"]);
+    stage.setAgentHighlights([{ targetId: "n-2", label: "2" }]);
+    stage.clearAgentHighlights();
     stage.setBindingValues({ "device-1:temp": 25 });
     stage.setUiTheme({
       accent: "#1d4ed8",
@@ -386,6 +405,9 @@ describe("createStage contract", () => {
 
     expect(spies.setNodes).toHaveBeenCalledWith([]);
     expect(spies.setSelection).toHaveBeenCalledWith(["n-1"]);
+    expect(spies.setAgentHighlights).toHaveBeenCalledWith([{ targetId: "n-2", label: "2" }]);
+    expect(spies.clearAgentHighlights).toHaveBeenCalledTimes(1);
+    expect(onSelectionChange).not.toHaveBeenCalled();
     expect(spies.setBindingValues).toHaveBeenCalledWith({ "device-1:temp": 25 });
     expect(spies.setUiTheme).toHaveBeenCalledTimes(1);
     expect(spies.setUiMessages).toHaveBeenCalledTimes(1);

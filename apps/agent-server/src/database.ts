@@ -4,6 +4,8 @@ import { Pool } from "pg";
 import type {
   AgentCommand,
   AgentCommandAcceptance,
+  AgentEditorToolCall,
+  AgentEditorToolResult,
   AgentEvent,
   AgentPlanStep,
   AgentPlanToolCall,
@@ -46,6 +48,7 @@ export interface AgentTurnsTable {
     | "running"
     | "awaiting_approval"
     | "awaiting_clarification"
+    | "awaiting_tool_result"
     | "awaiting_continue"
     | "completed"
     | "stopped"
@@ -95,6 +98,17 @@ export interface AgentPlanToolCallsTable {
   created_at: Timestamp;
 }
 
+export interface AgentEditorToolCallsTable {
+  tool_call_id: string;
+  turn_id: string;
+  name: AgentEditorToolCall["name"];
+  arguments: JsonColumn<AgentEditorToolCall["arguments"]>;
+  status: "requested" | "awaiting_clarification" | "completed" | "failed";
+  result: JsonColumn<AgentEditorToolResult | null>;
+  created_at: Timestamp;
+  updated_at: MutableTimestamp;
+}
+
 export interface AgentContentBlocksTable {
   block_id: string;
   attempt_id: string;
@@ -117,6 +131,7 @@ export interface AgentDatabase {
   agent_content_blocks: AgentContentBlocksTable;
   agent_plan_versions: AgentPlanVersionsTable;
   agent_plan_tool_calls: AgentPlanToolCallsTable;
+  agent_editor_tool_calls: AgentEditorToolCallsTable;
 }
 
 export function createAgentDatabase(connectionString: string): Kysely<AgentDatabase> {

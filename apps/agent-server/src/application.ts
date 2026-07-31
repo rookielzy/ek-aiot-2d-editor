@@ -10,6 +10,7 @@ import {
   type AgentEvent,
   type ActiveContentBlock,
   type AgentAutonomyBudget,
+  type AgentEditorToolResult,
   DEFAULT_MODEL_CONTINUATIONS,
   DEFAULT_RUNTIME_MS,
   DEFAULT_TOOL_CALLS,
@@ -76,6 +77,18 @@ function generatedConversationTitle(content: string): string {
 
 function duplicateAcceptance(acceptance: AgentCommandAcceptance): AgentCommandAcceptance {
   return { ...acceptance, status: "duplicate" };
+}
+
+function clarificationCandidates(result: AgentEditorToolResult): Array<{
+  candidateId: string;
+  targetId: string;
+  label: string;
+}> {
+  return "candidates" in result.data ? result.data.candidates : [];
+}
+
+function resultDocumentRevision(result: AgentEditorToolResult): number {
+  return result.data.documentRevision;
 }
 
 export async function appendAgentEvent(
@@ -429,6 +442,7 @@ export function createPostgresAgentApplication(
             "running",
             "awaiting_approval",
             "awaiting_clarification",
+            "awaiting_tool_result",
             "awaiting_continue",
           ])
           .executeTakeFirst();
@@ -493,6 +507,7 @@ export function createPostgresAgentApplication(
           "running",
           "awaiting_approval",
           "awaiting_clarification",
+          "awaiting_tool_result",
           "awaiting_continue",
         ] as const;
         if (
@@ -742,6 +757,213 @@ export function createPostgresAgentApplication(
         });
       }
 
+      if (command.commandType === "tool.result") {
+        const targetTurn = await transaction
+          .selectFrom("agent_turns")
+          .selectAll()
+          .where("turn_id", "=", command.payload.turnId)
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .forUpdate()
+          .executeTakeFirst();
+        const result = command.payload.result;
+        const toolCall = await transaction
+          .selectFrom("agent_editor_tool_calls")
+          .selectAll()
+          .where("tool_call_id", "=", result.toolCallId)
+          .where("turn_id", "=", command.payload.turnId)
+          .forUpdate()
+          .executeTakeFirst();
+        const isRequestedResult =
+          targetTurn?.status === "awaiting_tool_result" && toolCall?.status === "requested";
+        const invalidatesClarification =
+          targetTurn?.status === "awaiting_clarification" &&
+          toolCall?.status === "awaiting_clarification" &&
+          result.status === "reconciliation_required";
+        if (
+          !targetTurn ||
+          !toolCall ||
+          (!isRequestedResult && !invalidatesClarification) ||
+          toolCall.name !== result.name
+        ) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            turnId: command.payload.turnId,
+            reason: "Agent turn is not awaiting this editor tool result.",
+          });
+        }
+
+        if (result.status === "needs_clarification") {
+          if (clarificationCandidates(result).length === 0) {
+            return saveAcceptance(transaction, command.documentRef, command.commandId, {
+              status: "rejected",
+              commandId: command.commandId,
+              outcome: "rejected",
+              conversationId: command.conversationId,
+              turnId: targetTurn.turn_id,
+              reason: "Clarification result requires at least one candidate.",
+            });
+          }
+          await transaction
+            .updateTable("agent_editor_tool_calls")
+            .set({ status: "awaiting_clarification", result, updated_at: occurredAt })
+            .where("tool_call_id", "=", result.toolCallId)
+            .executeTakeFirstOrThrow();
+          await transaction
+            .updateTable("agent_turns")
+            .set({ status: "awaiting_clarification" })
+            .where("turn_id", "=", targetTurn.turn_id)
+            .executeTakeFirstOrThrow();
+          await appendEvent(transaction, {
+            eventType: "tool_call.needs_clarification",
+            documentRef: command.documentRef,
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+            occurredAt,
+            causationId: command.commandId,
+            correlationId: targetTurn.turn_id,
+            payload: { summary: result.summary, result },
+          });
+          await appendEvent(transaction, {
+            eventType: "turn.waiting",
+            documentRef: command.documentRef,
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+            occurredAt,
+            causationId: command.commandId,
+            correlationId: targetTurn.turn_id,
+            payload: { status: "awaiting_clarification" },
+          });
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "accepted",
+            commandId: command.commandId,
+            outcome: "accepted",
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+          });
+        }
+
+        const failed = [
+          "failed",
+          "rejected",
+          "revision_conflict",
+          "reconciliation_required",
+        ].includes(result.status);
+        await transaction
+          .updateTable("agent_editor_tool_calls")
+          .set({ status: failed ? "failed" : "completed", result, updated_at: occurredAt })
+          .where("tool_call_id", "=", result.toolCallId)
+          .executeTakeFirstOrThrow();
+        await transaction
+          .updateTable("agent_turns")
+          .set({ status: "queued", generation: sql<number>`generation + 1` })
+          .where("turn_id", "=", targetTurn.turn_id)
+          .executeTakeFirstOrThrow();
+        await appendEvent(transaction, {
+          eventType: failed ? "tool_call.failed" : "tool_call.completed",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: targetTurn.turn_id,
+          payload: { summary: result.summary, result },
+        });
+        await options.turnWakeupPublisher.enqueue(transaction, targetTurn.turn_id);
+        return saveAcceptance(transaction, command.documentRef, command.commandId, {
+          status: "accepted",
+          commandId: command.commandId,
+          outcome: "accepted",
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+        });
+      }
+
+      if (command.commandType === "tool.resolve_clarification") {
+        const targetTurn = await transaction
+          .selectFrom("agent_turns")
+          .selectAll()
+          .where("turn_id", "=", command.payload.turnId)
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .forUpdate()
+          .executeTakeFirst();
+        const toolCall = await transaction
+          .selectFrom("agent_editor_tool_calls")
+          .selectAll()
+          .where("tool_call_id", "=", command.payload.toolCallId)
+          .where("turn_id", "=", command.payload.turnId)
+          .forUpdate()
+          .executeTakeFirst();
+        const candidate = toolCall?.result
+          ? clarificationCandidates(toolCall.result).find(
+              (item) => item.candidateId === command.payload.candidateId,
+            )
+          : undefined;
+        if (
+          !targetTurn ||
+          targetTurn.status !== "awaiting_clarification" ||
+          !toolCall ||
+          toolCall.status !== "awaiting_clarification" ||
+          !toolCall.result ||
+          !candidate
+        ) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            turnId: command.payload.turnId,
+            reason: "Agent turn is not awaiting this clarification choice.",
+          });
+        }
+        const resolvedResult: AgentEditorToolResult = {
+          toolCallId: toolCall.tool_call_id,
+          name: toolCall.name,
+          status: "noop",
+          summary: `用户选择了 ${candidate.label}。`,
+          data: {
+            documentRevision: resultDocumentRevision(toolCall.result),
+            targetIds: [candidate.targetId],
+          },
+        };
+        await transaction
+          .updateTable("agent_editor_tool_calls")
+          .set({ status: "completed", result: resolvedResult, updated_at: occurredAt })
+          .where("tool_call_id", "=", toolCall.tool_call_id)
+          .executeTakeFirstOrThrow();
+        await transaction
+          .updateTable("agent_turns")
+          .set({ status: "queued", generation: sql<number>`generation + 1` })
+          .where("turn_id", "=", targetTurn.turn_id)
+          .executeTakeFirstOrThrow();
+        await appendEvent(transaction, {
+          eventType: "tool_call.completed",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: targetTurn.turn_id,
+          payload: { summary: resolvedResult.summary, result: resolvedResult },
+        });
+        await options.turnWakeupPublisher.enqueue(transaction, targetTurn.turn_id);
+        return saveAcceptance(transaction, command.documentRef, command.commandId, {
+          status: "accepted",
+          commandId: command.commandId,
+          outcome: "accepted",
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+        });
+      }
+
       const existingActiveTurn = await transaction
         .selectFrom("agent_turns")
         .select("turn_id")
@@ -752,6 +974,7 @@ export function createPostgresAgentApplication(
           "running",
           "awaiting_approval",
           "awaiting_clarification",
+          "awaiting_tool_result",
           "awaiting_continue",
         ])
         .executeTakeFirst();

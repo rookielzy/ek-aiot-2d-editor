@@ -3,6 +3,7 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 
 import { sql, type Kysely } from "kysely";
 import { PgBoss } from "pg-boss";
+import type { AgentEditorToolResult } from "@ek-aiot/agent-protocol";
 
 import {
   createPostgresAgentApplication,
@@ -872,6 +873,121 @@ describeDatabase("Agent server PostgreSQL application", () => {
         ],
       },
     ]);
+  });
+
+  it("resumes the same turn after the user resolves an editor target clarification", async () => {
+    const application = createApplication();
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-observe-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-observe",
+      conversationId: "conversation-observe",
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-observe-turn",
+      commandType: "turn.start",
+      documentRef: "document-observe",
+      conversationId: "conversation-observe",
+      payload: { content: "选择循环泵" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const clarificationResult: AgentEditorToolResult = {
+      toolCallId: "editor-find",
+      name: "nodes.find",
+      status: "needs_clarification",
+      summary: "找到 2 个符合条件的节点，需要选择目标。",
+      data: {
+        documentRevision: 7,
+        candidates: [
+          { candidateId: "candidate-1", targetId: "pump-1", label: "1. 循环泵" },
+          { candidateId: "candidate-2", targetId: "pump-2", label: "2. 循环泵" },
+        ],
+      },
+    };
+    const model = createScriptedAgentModel([
+      {
+        status: "continue",
+        toolCalls: [
+          {
+            toolCallId: "editor-find",
+            name: "nodes.find",
+            arguments: {
+              query: { name: "循环泵", nameMatch: "exact" },
+              resolveTarget: true,
+              fields: ["id", "name", "type"],
+              limit: 20,
+            },
+          },
+        ],
+      },
+      (input) => {
+        expect(input.toolResults).toEqual([
+          {
+            toolCallId: "editor-find",
+            name: "nodes.find",
+            status: "noop",
+            summary: "用户选择了 2. 循环泵。",
+            data: { documentRevision: 7, targetIds: ["pump-2"] },
+          },
+        ]);
+        return { status: "completed", reply: "已选择第二个循环泵。" };
+      },
+    ]);
+    const worker = createTurnWorker(database, model, {
+      attemptId: (() => {
+        let attempt = 0;
+        return () => `attempt-observe-${(attempt += 1)}`;
+      })(),
+    });
+
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({
+      status: "awaiting_tool_result",
+    });
+    expect(
+      (await application.listEvents("document-observe")).filter(
+        (event) => event.eventType === "tool_call.requested",
+      ),
+    ).toHaveLength(1);
+
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "submit-clarification",
+        commandType: "tool.result",
+        documentRef: "document-observe",
+        conversationId: "conversation-observe",
+        payload: { turnId: acceptance.turnId, result: clarificationResult },
+      }),
+    ).resolves.toMatchObject({ status: "accepted", turnId: acceptance.turnId });
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "resolve-clarification",
+        commandType: "tool.resolve_clarification",
+        documentRef: "document-observe",
+        conversationId: "conversation-observe",
+        payload: {
+          turnId: acceptance.turnId,
+          toolCallId: "editor-find",
+          candidateId: "candidate-2",
+        },
+      }),
+    ).resolves.toMatchObject({ status: "accepted", turnId: acceptance.turnId });
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({ status: "completed" });
+
+    const events = await application.listEvents("document-observe");
+    expect(
+      events
+        .filter((event) => event.eventType.startsWith("tool_call."))
+        .map((event) => event.eventType),
+    ).toEqual(["tool_call.requested", "tool_call.needs_clarification", "tool_call.completed"]);
+    expect(events.at(-1)).toMatchObject({
+      eventType: "turn.completed",
+      turnId: acceptance.turnId,
+    });
   });
 
   it("pauses at the model continuation boundary and resumes the same turn and batch once", async () => {

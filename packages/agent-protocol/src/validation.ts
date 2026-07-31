@@ -7,6 +7,8 @@ import {
   agentCommandSchema,
   agentEventSubscriptionRequestSchema,
   agentEventSchema,
+  agentEditorToolCallSchema,
+  agentEditorToolResultSchema,
   agentPlanToolCallSchema,
   agentStreamItemSchema,
   type AgentCapabilities,
@@ -14,6 +16,8 @@ import {
   type AgentCommandAcceptance,
   type AgentEventSubscriptionRequest,
   type AgentEvent,
+  type AgentEditorToolCall,
+  type AgentEditorToolResult,
   type AgentPlanToolCall,
   type AgentStreamItem,
 } from "./schemas.js";
@@ -25,6 +29,8 @@ const validateCommandAcceptance = ajv.compile(agentCommandAcceptanceSchema);
 const validateCommand = ajv.compile(agentCommandSchema);
 const validateEventSubscriptionRequest = ajv.compile(agentEventSubscriptionRequestSchema);
 const validateEvent = ajv.compile(agentEventSchema);
+const validateEditorToolCall = ajv.compile(agentEditorToolCallSchema);
+const validateEditorToolResult = ajv.compile(agentEditorToolResultSchema);
 const validatePlanToolCall = ajv.compile(agentPlanToolCallSchema);
 const validateStreamItem = ajv.compile(agentStreamItemSchema);
 
@@ -71,6 +77,14 @@ export function parseAgentEventSubscriptionRequest(value: unknown): AgentEventSu
 
 export function parseAgentEvent(value: unknown): AgentEvent {
   return parseWithSchema(value, "Agent event", validateEvent);
+}
+
+export function parseAgentEditorToolCall(value: unknown): AgentEditorToolCall {
+  return parseWithSchema(value, "Agent editor tool call", validateEditorToolCall);
+}
+
+export function parseAgentEditorToolResult(value: unknown): AgentEditorToolResult {
+  return parseWithSchema(value, "Agent editor tool result", validateEditorToolResult);
 }
 
 export function parseAgentPlanToolCall(value: unknown): AgentPlanToolCall {

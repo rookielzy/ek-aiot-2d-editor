@@ -6,6 +6,7 @@ import {
   type AgentCapabilities,
   type AgentCommand,
   type AgentCommandAcceptance,
+  type AgentEditorToolResult,
   type AgentEventSubscriber,
   type AgentEventSubscriptionRequest,
   type AgentTransport,
@@ -16,6 +17,7 @@ import {
   resolveEditorAgentConfig,
   type EditorAgentConfig,
 } from "../app/agent";
+import type { EditorToolExecutor } from "../app/agent/editorToolExecutor";
 
 const compatibleCapabilities: AgentCapabilities = {
   protocolVersion: AGENT_PROTOCOL_VERSION,
@@ -612,6 +614,280 @@ describe("editor Agent runtime", () => {
         content: "已找到标题节点，下一步可以修改文本。",
       },
     ]);
+  });
+
+  it("executes requested editor tools and resolves clarification in the original turn", async () => {
+    const transport = new FakeAgentTransport();
+    const candidates = [
+      { candidateId: "candidate-1", targetId: "pump-1", label: "1. 循环泵" },
+      { candidateId: "candidate-2", targetId: "pump-2", label: "2. 循环泵" },
+    ];
+    const result: AgentEditorToolResult = {
+      toolCallId: "tool-find",
+      name: "nodes.find",
+      status: "needs_clarification",
+      summary: "找到 2 个符合条件的节点，需要选择目标。",
+      data: {
+        documentRevision: 7,
+        candidates,
+      },
+    };
+    const editorTools: EditorToolExecutor = {
+      execute: vi.fn(() => result),
+      clearHighlights: vi.fn(),
+    };
+    const ids = ["bootstrap", "tool-result-command", "clarification-command"];
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      editorTools,
+      createId: () => ids.shift() ?? "unexpected-command",
+    });
+    await runtime.start();
+    const toolCall = {
+      toolCallId: "tool-find",
+      name: "nodes.find",
+      arguments: {
+        query: { name: "循环泵", nameMatch: "exact" },
+        resolveTarget: true,
+        fields: ["id", "name", "type"],
+        limit: 20,
+      },
+    } as const;
+
+    transport.emit(
+      createEvent(
+        "event-tool-requested",
+        "cursor-tool-requested",
+        "tool_call.requested",
+        { summary: "查找循环泵。", toolCall },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    await Promise.resolve();
+
+    expect(editorTools.execute).toHaveBeenCalledWith(toolCall);
+    expect(transport.commands[transport.commands.length - 1]).toEqual({
+      protocolVersion: 1,
+      commandId: "tool-result-command",
+      commandType: "tool.result",
+      documentRef: "document-1",
+      conversationId: "conversation-default",
+      payload: { turnId: "turn-1", result },
+    });
+    expect(runtime.state.value.pendingClarification).toEqual({
+      turnId: "turn-1",
+      toolCallId: "tool-find",
+      candidates,
+    });
+    expect(runtime.state.value.timeline).toContainEqual({
+      id: "tool-find",
+      turnId: "turn-1",
+      kind: "execution",
+      name: "nodes.find",
+      summary: result.summary,
+      status: "awaiting_clarification",
+      arguments: toolCall.arguments,
+      result,
+    });
+
+    runtime.clearHighlights();
+    expect(runtime.state.value.pendingClarification?.toolCallId).toBe("tool-find");
+    expect(editorTools.clearHighlights).toHaveBeenCalledOnce();
+
+    await expect(runtime.resolveClarification("candidate-2")).resolves.toBe(true);
+    expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+      commandId: "clarification-command",
+      commandType: "tool.resolve_clarification",
+      payload: { turnId: "turn-1", toolCallId: "tool-find", candidateId: "candidate-2" },
+    });
+    expect(runtime.state.value.pendingClarification).toBeUndefined();
+    expect(editorTools.clearHighlights).toHaveBeenCalledTimes(2);
+
+    transport.emit(
+      createEvent(
+        "event-turn-completed",
+        "cursor-turn-completed",
+        "turn.completed",
+        { status: "completed" },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    runtime.dispose();
+    expect(editorTools.clearHighlights).toHaveBeenCalledTimes(4);
+  });
+
+  it("executes a repeated toolCallId once and reports executor failures as tool results", async () => {
+    const transport = new FakeAgentTransport();
+    const execute = vi
+      .fn<EditorToolExecutor["execute"]>()
+      .mockReturnValueOnce({
+        toolCallId: "tool-once",
+        name: "workspace.get_summary",
+        status: "noop",
+        summary: "已读取工作区。",
+        data: {
+          documentRevision: 3,
+          snapshotRevision: 3,
+          nodeCount: 0,
+          selectedCount: 0,
+          materialCount: 0,
+        },
+      })
+      .mockImplementationOnce(() => {
+        throw new Error("store unavailable");
+      });
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      editorTools: { execute, clearHighlights: vi.fn() },
+      createId: (() => {
+        const ids = ["bootstrap", "result-once", "result-failed"];
+        return () => ids.shift() ?? "unexpected";
+      })(),
+    });
+    await runtime.start();
+    const once = {
+      toolCallId: "tool-once",
+      name: "workspace.get_summary",
+      arguments: {},
+    } as const;
+    for (const suffix of ["1", "2"]) {
+      transport.emit(
+        createEvent(`request-once-${suffix}`, `cursor-once-${suffix}`, "tool_call.requested", {
+          summary: "读取工作区。",
+          toolCall: once,
+        }),
+      );
+    }
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(execute).toHaveBeenCalledTimes(1);
+
+    transport.emit(
+      createEvent("request-failed", "cursor-failed", "tool_call.requested", {
+        summary: "查找节点。",
+        toolCall: {
+          toolCallId: "tool-failed",
+          name: "nodes.find",
+          arguments: { query: { name: "泵" } },
+        },
+      }),
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+      commandType: "tool.result",
+      payload: {
+        result: {
+          toolCallId: "tool-failed",
+          status: "failed",
+          data: { error: { code: "editor_tool_execution_failed" } },
+        },
+      },
+    });
+    runtime.dispose();
+  });
+
+  it("does not re-execute completed editor tools while replaying durable events", async () => {
+    const transport = new FakeAgentTransport();
+    const toolCall = {
+      toolCallId: "tool-replayed",
+      name: "workspace.get_summary",
+      arguments: {},
+    } as const;
+    const result: AgentEditorToolResult = {
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: "noop",
+      summary: "历史调用已完成。",
+      data: {
+        documentRevision: 2,
+        snapshotRevision: 2,
+        nodeCount: 0,
+        selectedCount: 0,
+        materialCount: 0,
+      },
+    };
+    transport.durableItems.push(
+      createEvent("replay-request", "cursor-replay-1", "tool_call.requested", {
+        summary: "读取工作区。",
+        toolCall,
+      }),
+      createEvent("replay-complete", "cursor-replay-2", "tool_call.completed", {
+        summary: result.summary,
+        result,
+      }),
+    );
+    const execute = vi.fn<EditorToolExecutor["execute"]>();
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      editorTools: { execute, clearHighlights: vi.fn() },
+    });
+
+    await runtime.start();
+    await Promise.resolve();
+    expect(execute).not.toHaveBeenCalled();
+    expect(
+      transport.commands.filter((command) => command.commandType === "tool.result"),
+    ).toHaveLength(0);
+    runtime.dispose();
+  });
+
+  it("invalidates stale target clarification when the document revision changes", async () => {
+    const transport = new FakeAgentTransport();
+    const staleResult: AgentEditorToolResult = {
+      toolCallId: "tool-stale",
+      name: "nodes.find",
+      status: "needs_clarification",
+      summary: "请选择目标。",
+      data: {
+        documentRevision: 7,
+        candidates: [
+          { candidateId: "candidate-1", targetId: "pump-1", label: "1. 泵" },
+          { candidateId: "candidate-2", targetId: "pump-2", label: "2. 泵" },
+        ],
+      },
+    };
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      editorTools: {
+        execute: vi.fn(() => staleResult),
+        clearHighlights: vi.fn(),
+      },
+      createId: (() => {
+        const ids = ["bootstrap", "initial-result", "stale-result"];
+        return () => ids.shift() ?? "unexpected";
+      })(),
+    });
+    await runtime.start();
+    transport.emit(
+      createEvent("request-stale", "cursor-stale", "tool_call.requested", {
+        summary: "查找泵。",
+        toolCall: {
+          toolCallId: "tool-stale",
+          name: "nodes.find",
+          arguments: { query: { name: "泵" }, resolveTarget: true },
+        },
+      }),
+    );
+    await Promise.resolve();
+
+    await expect(runtime.invalidateClarification(8)).resolves.toBe(true);
+    expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+      commandId: "stale-result",
+      commandType: "tool.result",
+      payload: {
+        turnId: "turn-1",
+        result: {
+          toolCallId: "tool-stale",
+          status: "reconciliation_required",
+          data: { documentRevision: 8, error: { code: "stale_clarification" } },
+        },
+      },
+    });
+    expect(runtime.state.value.pendingClarification).toBeUndefined();
+    runtime.dispose();
   });
 
   it("steers and stops the active Agent turn through explicit runtime commands", async () => {

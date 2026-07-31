@@ -8,6 +8,7 @@ import * as conversationManagementMigration from "./migrations/003-conversation-
 import * as streamingContentBlocksMigration from "./migrations/004-streaming-content-blocks.js";
 import * as turnControlMigration from "./migrations/005-turn-control.js";
 import * as publicPlansAndBudgetsMigration from "./migrations/006-public-plans-and-budgets.js";
+import * as editorToolCallsMigration from "./migrations/007-editor-tool-calls.js";
 
 const migrationProvider: MigrationProvider = {
   async getMigrations() {
@@ -18,6 +19,7 @@ const migrationProvider: MigrationProvider = {
       "004_streaming_content_blocks": streamingContentBlocksMigration,
       "005_turn_control": turnControlMigration,
       "006_public_plans_and_budgets": publicPlansAndBudgetsMigration,
+      "007_editor_tool_calls": editorToolCallsMigration,
     };
   },
 };

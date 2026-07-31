@@ -526,6 +526,77 @@ describe("EditorShell Agent workspace", () => {
     mounted.app.unmount();
   });
 
+  it("shows editor tool details and resolves a highlighted clarification candidate", async () => {
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+
+    transport.emit("tool-requested", "cursor-tool-requested", "tool_call.requested", {
+      summary: "读取工作区摘要",
+      toolCall: {
+        toolCallId: "workspace-summary",
+        name: "workspace.get_summary",
+        arguments: {},
+      },
+    });
+    transport.emit("tool-completed", "cursor-tool-completed", "tool_call.completed", {
+      summary: "工作区包含 2 个节点。",
+      result: {
+        toolCallId: "workspace-summary",
+        name: "workspace.get_summary",
+        status: "noop",
+        summary: "工作区包含 2 个节点。",
+        data: {
+          documentRevision: 4,
+          snapshotRevision: 4,
+          nodeCount: 2,
+          selectedCount: 0,
+          materialCount: 16,
+        },
+      },
+    });
+    transport.emit("tool-clarify", "cursor-tool-clarify", "tool_call.needs_clarification", {
+      summary: "找到 2 个循环泵，请确认目标。",
+      result: {
+        toolCallId: "find-pump",
+        name: "nodes.find",
+        status: "needs_clarification",
+        summary: "找到 2 个循环泵，请确认目标。",
+        data: {
+          documentRevision: 4,
+          candidates: [
+            { candidateId: "candidate-1", targetId: "pump-1", label: "1. 循环泵" },
+            { candidateId: "candidate-2", targetId: "pump-2", label: "2. 循环泵" },
+          ],
+        },
+      },
+    });
+    await nextTick();
+
+    const details = mounted.host.querySelector('[data-testid="agent-tool-details"]');
+    expect(details?.textContent).toContain("workspace-summary");
+    expect(details?.textContent).toContain("工作区包含 2 个节点");
+    const clarification = mounted.host.querySelector('[data-testid="agent-clarification"]');
+    expect(clarification?.textContent).toContain("2. 循环泵");
+    mounted.host
+      .querySelectorAll<HTMLButtonElement>('[data-testid="agent-clarification-candidate"]')[1]
+      ?.click();
+    await vi.waitFor(() => {
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandType: "tool.resolve_clarification",
+        payload: {
+          turnId: "turn-1",
+          toolCallId: "find-pump",
+          candidateId: "candidate-2",
+        },
+      });
+    });
+
+    mounted.app.unmount();
+  });
+
   it("manages active and archived conversations with a separate delete confirmation", async () => {
     const transport = new FakeAgentTransport();
     const mounted = mountEditorShell({ agent: createAgentConfig(transport) });

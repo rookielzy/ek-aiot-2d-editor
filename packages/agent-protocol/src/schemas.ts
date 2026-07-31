@@ -292,6 +292,471 @@ export const agentPlanToolCallSchema = {
 
 export type AgentPlanToolCall = FromSchema<typeof agentPlanToolCallSchema>;
 
+const editorToolCallProperties = {
+  toolCallId: { type: "string", minLength: 1 },
+} as const;
+
+const editorToolCallRequired = ["toolCallId", "name", "arguments"] as const;
+
+const projectedFieldsSchema = (fields: readonly string[]) =>
+  ({
+    type: "array",
+    minItems: 1,
+    uniqueItems: true,
+    items: { enum: fields },
+  }) as const satisfies JSONSchema;
+
+const paginationProperties = {
+  cursor: { type: "string", minLength: 1 },
+  limit: { type: "integer", minimum: 1, maximum: 50 },
+} as const;
+
+export const workspaceGetSummaryToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "workspace.get_summary" },
+    arguments: emptyPayloadSchema,
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const canvasGetSettingsToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "canvas.get_settings" },
+    arguments: {
+      type: "object",
+      properties: {
+        fields: projectedFieldsSchema(["sizeMode", "fixedSize", "backgroundColor", "grid"]),
+      },
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const nodeSummaryFields = ["id", "name", "type", "bounds", "visible"] as const;
+const nodeDetailFields = [
+  ...nodeSummaryFields,
+  "visual",
+  "geometryData",
+  "runtimeStyle",
+  "businessData",
+] as const;
+
+const worldBoundsSchema = {
+  type: "object",
+  properties: {
+    x: { type: "number" },
+    y: { type: "number" },
+    width: { type: "number", minimum: 0 },
+    height: { type: "number", minimum: 0 },
+  },
+  required: ["x", "y", "width", "height"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const nodesFindToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "nodes.find" },
+    arguments: {
+      type: "object",
+      properties: {
+        query: {
+          type: "object",
+          properties: {
+            ids: {
+              type: "array",
+              minItems: 1,
+              maxItems: 50,
+              uniqueItems: true,
+              items: { type: "string", minLength: 1 },
+            },
+            name: { type: "string", minLength: 1 },
+            nameMatch: { enum: ["exact", "contains"] },
+            types: {
+              type: "array",
+              minItems: 1,
+              maxItems: 20,
+              uniqueItems: true,
+              items: { type: "string", minLength: 1 },
+            },
+            selected: { type: "boolean" },
+            intersects: worldBoundsSchema,
+          },
+          additionalProperties: false,
+        },
+        resolveTarget: { type: "boolean" },
+        fields: projectedFieldsSchema(nodeSummaryFields),
+        ...paginationProperties,
+      },
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const nodesGetToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "nodes.get" },
+    arguments: {
+      type: "object",
+      properties: {
+        targetIds: {
+          type: "array",
+          minItems: 1,
+          maxItems: 50,
+          uniqueItems: true,
+          items: { type: "string", minLength: 1 },
+        },
+        fields: projectedFieldsSchema(nodeDetailFields),
+        ...paginationProperties,
+      },
+      required: ["targetIds"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const selectionGetToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "selection.get" },
+    arguments: {
+      type: "object",
+      properties: {
+        fields: projectedFieldsSchema(nodeSummaryFields),
+        ...paginationProperties,
+      },
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const materialsListToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "materials.list" },
+    arguments: {
+      type: "object",
+      properties: {
+        category: { type: "string", minLength: 1 },
+        fields: projectedFieldsSchema(["type", "name", "category", "thumbnail", "defaultVisual"]),
+        ...paginationProperties,
+      },
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const historyGetSummaryToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "history.get_summary" },
+    arguments: emptyPayloadSchema,
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const selectionSetToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "selection.set" },
+    arguments: {
+      type: "object",
+      properties: {
+        targetIds: {
+          type: "array",
+          maxItems: 50,
+          uniqueItems: true,
+          items: { type: "string", minLength: 1 },
+        },
+        expectedRevision: { type: "integer", minimum: 0 },
+      },
+      required: ["targetIds", "expectedRevision"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const agentEditorToolCallSchema = {
+  anyOf: [
+    workspaceGetSummaryToolCallSchema,
+    canvasGetSettingsToolCallSchema,
+    nodesFindToolCallSchema,
+    nodesGetToolCallSchema,
+    selectionGetToolCallSchema,
+    materialsListToolCallSchema,
+    historyGetSummaryToolCallSchema,
+    selectionSetToolCallSchema,
+  ],
+} as const satisfies JSONSchema;
+
+export type AgentEditorToolCall = FromSchema<typeof agentEditorToolCallSchema>;
+
+const nodeProjectionSchema = {
+  type: "object",
+  properties: {
+    id: { type: "string", minLength: 1 },
+    name: { type: "string" },
+    type: { type: "string", minLength: 1 },
+    bounds: worldBoundsSchema,
+    visible: { type: "boolean" },
+    visual: { type: "object", additionalProperties: true },
+    geometryData: { type: "object", additionalProperties: true },
+    runtimeStyle: { type: "object", additionalProperties: true },
+    businessData: { type: "object", additionalProperties: true },
+  },
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const materialProjectionSchema = {
+  type: "object",
+  properties: {
+    type: { type: "string", minLength: 1 },
+    name: { type: "string" },
+    category: { type: "string" },
+    thumbnail: { type: "string" },
+    defaultVisual: { type: "object", additionalProperties: true },
+  },
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const pagedNodeResultDataSchema = {
+  type: "object",
+  properties: {
+    documentRevision: { type: "integer", minimum: 0 },
+    items: { type: "array", maxItems: 50, items: nodeProjectionSchema },
+    total: { type: "integer", minimum: 0 },
+    nextCursor: { type: "string", minLength: 1 },
+  },
+  required: ["documentRevision", "items", "total"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const clarificationDataSchema = {
+  type: "object",
+  properties: {
+    documentRevision: { type: "integer", minimum: 0 },
+    candidates: {
+      type: "array",
+      minItems: 2,
+      maxItems: 50,
+      items: {
+        type: "object",
+        properties: {
+          candidateId: { type: "string", minLength: 1 },
+          targetId: { type: "string", minLength: 1 },
+          label: { type: "string", minLength: 1 },
+        },
+        required: ["candidateId", "targetId", "label"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["documentRevision", "candidates"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const editorToolErrorDataSchema = {
+  type: "object",
+  properties: {
+    documentRevision: { type: "integer", minimum: 0 },
+    error: {
+      type: "object",
+      properties: {
+        code: { type: "string", minLength: 1 },
+        message: { type: "string", minLength: 1, maxLength: 500 },
+      },
+      required: ["code", "message"],
+      additionalProperties: false,
+    },
+  },
+  required: ["documentRevision", "error"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const editorToolResultDataSchema = {
+  anyOf: [
+    {
+      type: "object",
+      properties: {
+        documentRevision: { type: "integer", minimum: 0 },
+        snapshotRevision: { type: "integer", minimum: 0 },
+        nodeCount: { type: "integer", minimum: 0 },
+        selectedCount: { type: "integer", minimum: 0 },
+        materialCount: { type: "integer", minimum: 0 },
+      },
+      required: [
+        "documentRevision",
+        "snapshotRevision",
+        "nodeCount",
+        "selectedCount",
+        "materialCount",
+      ],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        documentRevision: { type: "integer", minimum: 0 },
+        settings: {
+          type: "object",
+          properties: {
+            sizeMode: { type: "string" },
+            fixedSize: {
+              type: "object",
+              properties: { width: { type: "number" }, height: { type: "number" } },
+              required: ["width", "height"],
+              additionalProperties: false,
+            },
+            backgroundColor: { type: "string" },
+            grid: { type: "object", additionalProperties: true },
+          },
+          additionalProperties: false,
+        },
+      },
+      required: ["documentRevision", "settings"],
+      additionalProperties: false,
+    },
+    pagedNodeResultDataSchema,
+    {
+      type: "object",
+      properties: {
+        documentRevision: { type: "integer", minimum: 0 },
+        items: { type: "array", maxItems: 50, items: materialProjectionSchema },
+        total: { type: "integer", minimum: 0 },
+        nextCursor: { type: "string", minLength: 1 },
+      },
+      required: ["documentRevision", "items", "total"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        documentRevision: { type: "integer", minimum: 0 },
+        canUndo: { type: "boolean" },
+        canRedo: { type: "boolean" },
+      },
+      required: ["documentRevision", "canUndo", "canRedo"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        documentRevision: { type: "integer", minimum: 0 },
+        targetIds: {
+          type: "array",
+          maxItems: 50,
+          uniqueItems: true,
+          items: { type: "string", minLength: 1 },
+        },
+      },
+      required: ["documentRevision", "targetIds"],
+      additionalProperties: false,
+    },
+    clarificationDataSchema,
+    editorToolErrorDataSchema,
+  ],
+} as const satisfies JSONSchema;
+
+export const agentEditorToolResultSchema = {
+  type: "object",
+  properties: {
+    toolCallId: { type: "string", minLength: 1 },
+    name: {
+      enum: [
+        "workspace.get_summary",
+        "canvas.get_settings",
+        "nodes.find",
+        "nodes.get",
+        "selection.get",
+        "materials.list",
+        "history.get_summary",
+        "selection.set",
+      ],
+    },
+    status: {
+      enum: [
+        "changed",
+        "noop",
+        "failed",
+        "rejected",
+        "revision_conflict",
+        "needs_clarification",
+        "reconciliation_required",
+      ],
+    },
+    summary: { type: "string", maxLength: 500 },
+    data: editorToolResultDataSchema,
+  },
+  required: ["toolCallId", "name", "status", "summary", "data"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export type AgentEditorToolResult = FromSchema<typeof agentEditorToolResultSchema>;
+
+export const toolResultCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "tool.result" },
+    payload: {
+      type: "object",
+      properties: {
+        turnId: turnTargetSchema,
+        result: agentEditorToolResultSchema,
+      },
+      required: ["turnId", "result"],
+      additionalProperties: false,
+    },
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const toolResolveClarificationCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "tool.resolve_clarification" },
+    payload: {
+      type: "object",
+      properties: {
+        turnId: turnTargetSchema,
+        toolCallId: { type: "string", minLength: 1 },
+        candidateId: { type: "string", minLength: 1 },
+      },
+      required: ["turnId", "toolCallId", "candidateId"],
+      additionalProperties: false,
+    },
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 export const agentCommandSchema = {
   anyOf: [
     conversationCreateCommandSchema,
@@ -305,6 +770,8 @@ export const agentCommandSchema = {
     turnStopCommandSchema,
     turnStopAndStartCommandSchema,
     turnContinueCommandSchema,
+    toolResultCommandSchema,
+    toolResolveClarificationCommandSchema,
   ],
 } as const satisfies JSONSchema;
 export type AgentCommand = FromSchema<typeof agentCommandSchema>;
@@ -551,7 +1018,7 @@ const turnWaitingForInputEventSchema = {
       type: "object",
       properties: {
         status: {
-          enum: ["awaiting_approval", "awaiting_clarification"],
+          enum: ["awaiting_approval", "awaiting_clarification", "awaiting_tool_result"],
         },
       },
       required: ["status"],
@@ -675,6 +1142,44 @@ const contentBlockCompletedEventSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+const toolRequestedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "tool_call.requested" },
+    payload: {
+      type: "object",
+      properties: {
+        summary: { type: "string", maxLength: 500 },
+        toolCall: agentEditorToolCallSchema,
+      },
+      required: ["summary", "toolCall"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const toolClarificationEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "tool_call.needs_clarification" },
+    payload: {
+      type: "object",
+      properties: {
+        summary: { type: "string", maxLength: 500 },
+        result: agentEditorToolResultSchema,
+      },
+      required: ["summary", "result"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 const toolExecutionEventSchema = {
   type: "object",
   properties: {
@@ -697,6 +1202,25 @@ const toolExecutionEventSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+const editorToolExecutionEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { enum: ["tool_call.completed", "tool_call.failed"] },
+    payload: {
+      type: "object",
+      properties: {
+        summary: { type: "string", maxLength: 500 },
+        result: agentEditorToolResultSchema,
+      },
+      required: ["summary", "result"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 export const agentEventSchema = {
   anyOf: [
     conversationCreatedEventSchema,
@@ -716,6 +1240,9 @@ export const agentEventSchema = {
     planCreatedEventSchema,
     planUpdatedEventSchema,
     contentBlockCompletedEventSchema,
+    toolRequestedEventSchema,
+    toolClarificationEventSchema,
+    editorToolExecutionEventSchema,
     toolExecutionEventSchema,
   ],
 } as const satisfies JSONSchema;

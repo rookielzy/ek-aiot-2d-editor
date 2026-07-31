@@ -165,6 +165,11 @@ export interface EditorMessages {
     running: string;
     completed: string;
     failed: string;
+    awaitingClarification: string;
+    arguments: string;
+    result: string;
+    clarification: string;
+    chooseCandidate: string;
     conversations: string;
     activeConversations: string;
     archivedConversations: string;

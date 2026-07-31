@@ -54,6 +54,7 @@ export type {
 export type { StageSize, StageUiMessages, StageUiTheme } from "./stage/types";
 export type {
   CreateStageOptions,
+  AgentHighlightCandidate,
   ExportPngOptions,
   StageHandle,
 } from "./stage/createStage/publicTypes";

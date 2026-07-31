@@ -14,6 +14,7 @@ import {
 } from "./stage/transformerController";
 
 import { normalizeSnappingConfig } from "./stage/createStage/helpers";
+import { createAgentHighlights } from "./stage/createStage/agentHighlights";
 import {
   DEFAULT_POLYGON_SIDES,
   DEFAULT_SNAPPING_THRESHOLD_PX,
@@ -56,6 +57,7 @@ import type {
 export type { StageSize } from "./stage/types";
 export type {
   CreateStageOptions,
+  AgentHighlightCandidate,
   ExportPngOptions,
   StageHandle,
 } from "./stage/createStage/publicTypes";
@@ -132,6 +134,7 @@ export function createStage(
     worldGroup,
     worldBoundsRect,
     nodesGroup,
+    agentHighlightsGroup,
     pipeDraftLine,
     selectionRect,
     verticalGuideLine,
@@ -148,6 +151,13 @@ export function createStage(
 
   const nodeIdToRender = new Map<string, NodeRenderRef>();
   const nodeIdToNode = new Map<string, NodeInstance>();
+
+  const agentHighlights = createAgentHighlights({
+    group: agentHighlightsGroup,
+    worldGroup,
+    worldLayer,
+    nodeIdToRender,
+  });
 
   const imageCache = createImageCache();
   const viewTransform = createViewTransform({
@@ -583,8 +593,11 @@ export function createStage(
       if (stageDestroyed) return;
       lifecycleGeneration += 1;
       nodeRefresh.setNodes(nodes);
+      agentHighlights.refresh();
     },
     setSelection: selection.setSelection,
+    setAgentHighlights: agentHighlights.setHighlights,
+    clearAgentHighlights: agentHighlights.clear,
     setBindingValues,
     setUiTheme: ui.setUiTheme,
     setUiMessages: ui.setUiMessages,
@@ -592,6 +605,7 @@ export function createStage(
       if (stageDestroyed) return;
       lifecycleGeneration += 1;
       nodeRefresh.refreshMaterialDependentNodes();
+      agentHighlights.refresh();
     },
     clientToWorldPoint: viewTransform.clientToWorldPoint,
     zoomBy,

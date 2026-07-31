@@ -4,10 +4,13 @@ import {
   AGENT_PROTOCOL_VERSION,
   AGENT_TOOL_CATALOG_VERSION,
   parseAgentCapabilities,
+  parseAgentEditorToolResult,
   parseAgentStreamItem,
   type ActiveContentBlock,
   type AgentAutonomyBudget,
   type AgentCommand,
+  type AgentEditorToolCall,
+  type AgentEditorToolResult,
   type ContentDelta,
   type AgentEvent,
   type AgentEventSubscription,
@@ -16,6 +19,7 @@ import {
 } from "@ek-aiot/agent-protocol";
 
 import type { AgentDiagnostic, EditorAgentConfig } from "./editorAgentConfig";
+import type { AgentHighlightCandidate, EditorToolExecutor } from "./editorToolExecutor";
 
 export type AgentTimelineItem =
   | { id: string; turnId?: string; kind: "user"; content: string; steering?: true }
@@ -28,7 +32,9 @@ export type AgentTimelineItem =
       kind: "execution";
       name: string;
       summary: string;
-      status: "running" | "completed" | "failed";
+      status: "running" | "awaiting_clarification" | "completed" | "failed";
+      arguments?: AgentEditorToolCall["arguments"];
+      result?: AgentEditorToolResult;
     }
   | {
       id: string;
@@ -70,7 +76,14 @@ export interface EditorAgentRuntimeState {
   conversations: AgentConversationSummary[];
   activeConversationId?: string;
   activeTurn?: AgentTurnSummary;
+  pendingClarification?: AgentPendingClarification;
   timeline: AgentTimelineItem[];
+}
+
+export interface AgentPendingClarification {
+  turnId: string;
+  toolCallId: string;
+  candidates: AgentHighlightCandidate[];
 }
 
 export type AgentTurnStatus =
@@ -78,6 +91,7 @@ export type AgentTurnStatus =
   | "running"
   | "awaiting_approval"
   | "awaiting_clarification"
+  | "awaiting_tool_result"
   | "awaiting_continue"
   | "stopping";
 
@@ -101,6 +115,9 @@ export interface EditorAgentRuntime {
   sendMessage(content: string): Promise<boolean>;
   stopTurn(): Promise<boolean>;
   continueTurn(): Promise<boolean>;
+  resolveClarification(candidateId: string): Promise<boolean>;
+  invalidateClarification(documentRevision: number): Promise<boolean>;
+  clearHighlights(): void;
   stopAndStartNewTurn(content: string): Promise<boolean>;
   stopAndSelectConversation(conversationId: string): Promise<boolean>;
   stopAndCreateConversation(): Promise<string | undefined>;
@@ -110,6 +127,7 @@ export interface EditorAgentRuntime {
 
 export interface CreateEditorAgentRuntimeOptions {
   config: EditorAgentConfig;
+  editorTools?: EditorToolExecutor;
   createId?: () => string;
 }
 
@@ -136,13 +154,27 @@ export function createEditorAgentRuntime(
   const seenEventIds = new Set<string>();
   const activeBlocks = new Map<string, ActiveContentBlock & { text: string }>();
   const supersededAttempts = new Map<string, Set<string>>();
+  const editorToolRuns = new Map<string, { result: AgentEditorToolResult; commandId?: string }>();
+  const replayEditorRequests = new Map<
+    string,
+    {
+      event: Extract<AgentEvent, { eventType: "tool_call.requested" }>;
+      timeline: AgentTimelineItem[];
+    }
+  >();
   const createId = options.createId ?? defaultCreateId;
   let subscription: AgentEventSubscription | undefined;
   let startPromise: Promise<boolean> | undefined;
   let disposed = false;
+  let replayCaughtUp = false;
 
   function report(diagnostic: AgentDiagnostic): void {
     options.config.onDiagnostic(diagnostic);
+  }
+
+  function clearToolAttention(): void {
+    state.value.pendingClarification = undefined;
+    options.editorTools?.clearHighlights();
   }
 
   function syncState(): void {
@@ -173,6 +205,12 @@ export function createEditorAgentRuntime(
   function selectLocally(conversationId: string, occurredAt: string): void {
     const conversation = conversations.get(conversationId);
     if (!conversation || conversation.status !== "active") return;
+    if (
+      state.value.activeConversationId !== undefined &&
+      state.value.activeConversationId !== conversationId
+    ) {
+      clearToolAttention();
+    }
     state.value.activeConversationId = conversationId;
     updateConversation(conversationId, { lastUsedAt: occurredAt, updatedAt: occurredAt });
     syncState();
@@ -204,6 +242,7 @@ export function createEditorAgentRuntime(
       event.eventType === "turn.stopped" ||
       event.eventType === "turn.failed"
     ) {
+      clearToolAttention();
       if (activeTurns.get(event.conversationId)?.id === event.turnId) {
         activeTurns.delete(event.conversationId);
       }
@@ -226,20 +265,162 @@ export function createEditorAgentRuntime(
         : event.eventType === "tool_call.completed"
           ? "completed"
           : "failed";
+    if ("result" in event.payload) {
+      const result = event.payload.result;
+      const cached = editorToolRuns.get(result.toolCallId);
+      editorToolRuns.set(result.toolCallId, {
+        result: structuredClone(result),
+        ...(cached?.commandId ? { commandId: cached.commandId } : {}),
+      });
+      const existingIndex = timeline.findIndex(
+        (candidate) => candidate.kind === "execution" && candidate.id === result.toolCallId,
+      );
+      const existing = timeline[existingIndex];
+      const item: AgentTimelineItem = {
+        id: result.toolCallId,
+        turnId: event.turnId ?? existing?.turnId,
+        kind: "execution",
+        name: result.name,
+        summary: event.payload.summary,
+        status,
+        ...(existing?.kind === "execution" && existing.arguments
+          ? { arguments: existing.arguments }
+          : {}),
+        result,
+      };
+      if (existingIndex === -1) timeline.push(item);
+      else timeline.splice(existingIndex, 1, item);
+      return;
+    }
+    if (!("toolCallId" in event.payload)) return;
+    const payload = event.payload;
     const existingIndex = timeline.findIndex(
-      (candidate) => candidate.kind === "execution" && candidate.id === event.payload.toolCallId,
+      (candidate) => candidate.kind === "execution" && candidate.id === payload.toolCallId,
     );
     const existing = timeline[existingIndex];
     const item: AgentTimelineItem = {
-      id: event.payload.toolCallId,
+      id: payload.toolCallId,
       turnId: event.turnId ?? existing?.turnId,
       kind: "execution",
-      name: event.payload.name,
-      summary: event.payload.summary,
+      name: payload.name,
+      summary: payload.summary,
       status,
+      ...(existing?.kind === "execution" && existing.arguments
+        ? { arguments: existing.arguments }
+        : {}),
+      ...(existing?.kind === "execution" && existing.result ? { result: existing.result } : {}),
     };
     if (existingIndex === -1) timeline.push(item);
     else timeline.splice(existingIndex, 1, item);
+  }
+
+  function clarificationCandidates(
+    result: AgentEditorToolResult,
+  ): AgentHighlightCandidate[] | undefined {
+    if (result.status !== "needs_clarification" || !("candidates" in result.data)) {
+      return undefined;
+    }
+    return result.data.candidates.map((candidate) => ({ ...candidate }));
+  }
+
+  function upsertEditorExecution(
+    timeline: AgentTimelineItem[],
+    input: {
+      turnId: string;
+      toolCall: AgentEditorToolCall;
+      summary: string;
+      status: "running" | "awaiting_clarification" | "completed" | "failed";
+      result?: AgentEditorToolResult;
+    },
+  ): void {
+    const existingIndex = timeline.findIndex(
+      (candidate) => candidate.kind === "execution" && candidate.id === input.toolCall.toolCallId,
+    );
+    const item: AgentTimelineItem = {
+      id: input.toolCall.toolCallId,
+      turnId: input.turnId,
+      kind: "execution",
+      name: input.toolCall.name,
+      summary: input.summary,
+      status: input.status,
+      arguments: structuredClone(input.toolCall.arguments),
+      ...(input.result ? { result: structuredClone(input.result) } : {}),
+    };
+    if (existingIndex === -1) timeline.push(item);
+    else timeline.splice(existingIndex, 1, item);
+  }
+
+  async function executeRequestedEditorTool(
+    event: Extract<AgentEvent, { eventType: "tool_call.requested" }>,
+    timeline: AgentTimelineItem[],
+  ): Promise<void> {
+    if (!options.editorTools || disposed) return;
+    const toolCall = event.payload.toolCall;
+    const cached = editorToolRuns.get(toolCall.toolCallId);
+    let result = cached?.result;
+    let commandId = cached?.commandId;
+    if (!result) {
+      try {
+        result = options.editorTools.execute(toolCall);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        result = parseAgentEditorToolResult({
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "failed",
+          summary: "编辑器工具执行失败。",
+          data: {
+            documentRevision: options.editorTools.getDocumentRevision?.() ?? 0,
+            error: { code: "editor_tool_execution_failed", message },
+          },
+        });
+      }
+      commandId = createId();
+      editorToolRuns.set(toolCall.toolCallId, { result, commandId });
+    }
+    if (!commandId) return;
+    if (result.status === "failed") {
+      report({
+        code: "editor_tool_execution_failed",
+        severity: "error",
+        message: "Agent editor tool execution failed.",
+        details: { cause: result.summary },
+      });
+    }
+    const candidates = clarificationCandidates(result);
+    upsertEditorExecution(timeline, {
+      turnId: event.turnId,
+      toolCall: event.payload.toolCall,
+      summary: result.summary,
+      status:
+        result.status === "needs_clarification"
+          ? "awaiting_clarification"
+          : result.status === "failed" ||
+              result.status === "rejected" ||
+              result.status === "revision_conflict" ||
+              result.status === "reconciliation_required"
+            ? "failed"
+            : "completed",
+      result,
+    });
+    state.value.pendingClarification = candidates
+      ? {
+          turnId: event.turnId,
+          toolCallId: result.toolCallId,
+          candidates,
+        }
+      : undefined;
+    if (!candidates) options.editorTools.clearHighlights();
+    if (state.value.activeConversationId === event.conversationId) syncState();
+    const accepted = await sendManagementCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId,
+      commandType: "tool.result",
+      documentRef: options.config.documentRef,
+      conversationId: event.conversationId,
+      payload: { turnId: event.turnId, result },
+    });
+    if (!accepted) clearToolAttention();
   }
 
   function projectConversationEvent(event: AgentEvent): boolean {
@@ -305,7 +486,40 @@ export function createEditorAgentRuntime(
     projectTurnState(event);
     const timeline = timelines.get(event.conversationId) ?? [];
     timelines.set(event.conversationId, timeline);
-    if (event.eventType === "user_message.created") {
+    if (event.eventType === "tool_call.requested") {
+      upsertEditorExecution(timeline, {
+        turnId: event.turnId,
+        toolCall: event.payload.toolCall,
+        summary: event.payload.summary,
+        status: "running",
+      });
+      if (replayCaughtUp) void executeRequestedEditorTool(event, timeline);
+      else replayEditorRequests.set(event.payload.toolCall.toolCallId, { event, timeline });
+    } else if (event.eventType === "tool_call.needs_clarification") {
+      editorToolRuns.set(event.payload.result.toolCallId, {
+        result: structuredClone(event.payload.result),
+      });
+      const existing = timeline.find(
+        (candidate) =>
+          candidate.kind === "execution" && candidate.id === event.payload.result.toolCallId,
+      );
+      const candidates = clarificationCandidates(event.payload.result);
+      if (existing?.kind === "execution") {
+        timeline.splice(timeline.indexOf(existing), 1, {
+          ...existing,
+          summary: event.payload.summary,
+          status: "awaiting_clarification",
+          result: structuredClone(event.payload.result),
+        });
+      }
+      state.value.pendingClarification = candidates
+        ? {
+            turnId: event.turnId,
+            toolCallId: event.payload.result.toolCallId,
+            candidates,
+          }
+        : undefined;
+    } else if (event.eventType === "user_message.created") {
       timeline.push({
         id: event.payload.messageId,
         turnId: event.turnId,
@@ -659,6 +873,7 @@ export function createEditorAgentRuntime(
 
   async function startOnce(): Promise<boolean> {
     state.value.status = "connecting";
+    replayCaughtUp = false;
     let transportFailed = false;
     try {
       const negotiated = await options.config.transport.negotiateCapabilities({
@@ -696,6 +911,11 @@ export function createEditorAgentRuntime(
       );
       await replayCompleted;
       if (disposed) return false;
+      replayCaughtUp = true;
+      for (const { event, timeline } of replayEditorRequests.values()) {
+        void executeRequestedEditorTool(event, timeline);
+      }
+      replayEditorRequests.clear();
       state.value.activeConversationId =
         state.value.activeConversationId ?? chooseRecentConversation();
       syncState();
@@ -769,7 +989,7 @@ export function createEditorAgentRuntime(
     conversationId: string,
     activeTurn: AgentTurnSummary,
   ): Promise<boolean> {
-    return sendManagementCommand({
+    const accepted = await sendManagementCommand({
       protocolVersion: AGENT_PROTOCOL_VERSION,
       commandId: createId(),
       commandType: "turn.stop",
@@ -777,6 +997,8 @@ export function createEditorAgentRuntime(
       conversationId,
       payload: { turnId: activeTurn.id },
     });
+    if (accepted) clearToolAttention();
+    return accepted;
   }
 
   async function stopTurn(): Promise<boolean> {
@@ -806,6 +1028,65 @@ export function createEditorAgentRuntime(
         budget: activeTurn.continueBudget,
       },
     });
+  }
+
+  async function resolveClarification(candidateId: string): Promise<boolean> {
+    const pending = state.value.pendingClarification;
+    const conversationId = state.value.activeConversationId;
+    if (
+      !pending ||
+      !conversationId ||
+      !pending.candidates.some((candidate) => candidate.candidateId === candidateId)
+    ) {
+      return false;
+    }
+    const accepted = await sendManagementCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId: createId(),
+      commandType: "tool.resolve_clarification",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: {
+        turnId: pending.turnId,
+        toolCallId: pending.toolCallId,
+        candidateId,
+      },
+    });
+    if (accepted) clearToolAttention();
+    return accepted;
+  }
+
+  async function invalidateClarification(documentRevision: number): Promise<boolean> {
+    const pending = state.value.pendingClarification;
+    const conversationId = state.value.activeConversationId;
+    if (!pending || !conversationId) return false;
+    const cached = editorToolRuns.get(pending.toolCallId);
+    if (!cached || cached.result.data.documentRevision === documentRevision) return false;
+    const result = parseAgentEditorToolResult({
+      toolCallId: cached.result.toolCallId,
+      name: cached.result.name,
+      status: "reconciliation_required",
+      summary: "文档已变化，旧的候选目标已失效。",
+      data: {
+        documentRevision,
+        error: {
+          code: "stale_clarification",
+          message: "The document revision changed while target clarification was pending.",
+        },
+      },
+    });
+    const commandId = createId();
+    editorToolRuns.set(result.toolCallId, { result, commandId });
+    const accepted = await sendManagementCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId,
+      commandType: "tool.result",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: { turnId: pending.turnId, result },
+    });
+    if (accepted) clearToolAttention();
+    return accepted;
   }
 
   async function stopAndStartNewTurn(content: string): Promise<boolean> {
@@ -880,6 +1161,7 @@ export function createEditorAgentRuntime(
 
   function dispose(): void {
     if (disposed) return;
+    clearToolAttention();
     disposed = true;
     subscription?.unsubscribe();
     subscription = undefined;
@@ -887,6 +1169,7 @@ export function createEditorAgentRuntime(
     activeBlocks.clear();
     activeTurns.clear();
     supersededAttempts.clear();
+    replayEditorRequests.clear();
     conversations.clear();
     timelines.clear();
     state.value = { status: "disposed", conversations: [], timeline: [] };
@@ -905,6 +1188,9 @@ export function createEditorAgentRuntime(
     sendMessage,
     stopTurn,
     continueTurn,
+    resolveClarification,
+    invalidateClarification,
+    clearHighlights: () => options.editorTools?.clearHighlights(),
     stopAndStartNewTurn,
     stopAndSelectConversation,
     stopAndCreateConversation,

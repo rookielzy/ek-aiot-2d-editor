@@ -34,6 +34,7 @@ export type AgentDiagnosticCode =
   | "command_rejected"
   | "invalid_stream_item"
   | "mismatched_document_ref"
+  | "editor_tool_execution_failed"
   | "transport_error";
 
 export interface AgentDiagnostic {
