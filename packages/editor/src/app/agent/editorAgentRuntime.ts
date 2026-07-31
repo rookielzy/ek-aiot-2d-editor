@@ -84,6 +84,15 @@ export type AgentTimelineItem =
       committedEffectCount: number;
       incomplete?: AgentExecutionBatchEffect[];
       error?: { code: string; message: string };
+    }
+  | {
+      id: string;
+      turnId: string;
+      batchId?: string;
+      kind: "interruption";
+      reason: "document_revision_changed";
+      previousDocumentRevision: number;
+      documentRevision: number;
     };
 
 type AgentBatchTimelineItem = Extract<AgentTimelineItem, { kind: "batch" }>;
@@ -139,6 +148,7 @@ export type AgentTurnStatus =
   | "awaiting_tool_result"
   | "awaiting_write_lease"
   | "awaiting_continue"
+  | "interrupted"
   | "stopping";
 
 export interface AgentTurnSummary {
@@ -178,6 +188,8 @@ export interface EditorAgentRuntime {
   approveActionProposal(): Promise<boolean>;
   rejectActionProposal(): Promise<boolean>;
   invalidateApproval(documentRevision: number): Promise<boolean>;
+  notifyDocumentRevisionChanged(documentRevision: number): Promise<boolean>;
+  resumeInterruptedTurn(): Promise<boolean>;
   acquireWriteLease(): Promise<boolean>;
   renewWriteLease(): Promise<boolean>;
   releaseWriteLease(): Promise<boolean>;
@@ -260,6 +272,7 @@ export function createEditorAgentRuntime(
   >();
   const proposalIdsByToolCall = new Map<string, string>();
   const turnBatchIds = new Map<string, string>();
+  const interruptedTurnIds = new Set<string>();
   const replayEditorRequests = new Map<
     string,
     {
@@ -281,6 +294,8 @@ export function createEditorAgentRuntime(
   let startPromise: Promise<boolean> | undefined;
   let disposed = false;
   let replayCaughtUp = false;
+  let documentRevision = options.editorTools?.getDocumentRevision?.() ?? 0;
+  let agentDocumentMutationDepth = 0;
 
   function report(diagnostic: AgentDiagnostic): void {
     options.config.onDiagnostic(diagnostic);
@@ -290,6 +305,80 @@ export function createEditorAgentRuntime(
     state.value.pendingClarification = undefined;
     state.value.pendingApproval = undefined;
     options.editorTools?.clearHighlights();
+  }
+
+  function runAgentDocumentMutation<T>(mutation: () => T): T {
+    agentDocumentMutationDepth += 1;
+    try {
+      return mutation();
+    } finally {
+      agentDocumentMutationDepth -= 1;
+    }
+  }
+
+  function clearCurrentWriteLease(): void {
+    state.value.writeLease = { status: "none" };
+    stopWriteLeaseRenewal();
+    stopWriteLeaseExpiry();
+  }
+
+  function upsertInterruptionTimelineItem(
+    conversationId: string,
+    item: Extract<AgentTimelineItem, { kind: "interruption" }>,
+  ): void {
+    const timeline = timelines.get(conversationId) ?? [];
+    timelines.set(conversationId, timeline);
+    const index = timeline.findIndex(
+      (candidate) => candidate.kind === "interruption" && candidate.turnId === item.turnId,
+    );
+    if (index === -1) timeline.push(item);
+    else timeline.splice(index, 1, item);
+  }
+
+  function interruptLocalTurn(
+    conversationId: string,
+    activeTurn: AgentTurnSummary,
+    previousDocumentRevision: number,
+    nextDocumentRevision: number,
+    itemId: string,
+  ): void {
+    interruptedTurnIds.add(activeTurn.id);
+    activeTurns.set(conversationId, { ...activeTurn, status: "interrupted" });
+    for (const [toolCallId, request] of replayEditorRequests) {
+      if (request.event.turnId === activeTurn.id) replayEditorRequests.delete(toolCallId);
+    }
+    const timeline = timelines.get(conversationId);
+    if (timeline) {
+      for (let index = 0; index < timeline.length; index += 1) {
+        const item = timeline[index];
+        if (
+          item?.kind === "execution" &&
+          item.turnId === activeTurn.id &&
+          (item.status === "running" ||
+            item.status === "awaiting_approval" ||
+            item.status === "awaiting_clarification")
+        ) {
+          timeline.splice(index, 1, { ...item, status: "expired" });
+          const proposalId = proposalIdsByToolCall.get(item.id);
+          const approval = proposalId ? approvalRecords.get(proposalId) : undefined;
+          if (proposalId && approval) {
+            approvalRecords.set(proposalId, { ...approval, decision: "expired" });
+          }
+        }
+      }
+    }
+    clearToolAttention();
+    clearCurrentWriteLease();
+    upsertInterruptionTimelineItem(conversationId, {
+      id: itemId,
+      turnId: activeTurn.id,
+      ...(activeTurn.batchId ? { batchId: activeTurn.batchId } : {}),
+      kind: "interruption",
+      reason: "document_revision_changed",
+      previousDocumentRevision,
+      documentRevision: nextDocumentRevision,
+    });
+    if (state.value.activeConversationId === conversationId) syncState();
   }
 
   function stopWriteLeaseRenewal(): void {
@@ -397,8 +486,11 @@ export function createEditorAgentRuntime(
       status = "queued";
     } else if (event.eventType === "turn.started") status = "running";
     else if (event.eventType === "turn.waiting") status = event.payload.status;
+    else if (event.eventType === "turn.interrupted") status = "interrupted";
     else if (event.eventType === "turn.stop_requested") status = "stopping";
     if (status) {
+      if (status === "interrupted") interruptedTurnIds.add(event.turnId);
+      else interruptedTurnIds.delete(event.turnId);
       partialTurns.delete(event.conversationId);
       activeTurns.set(event.conversationId, {
         id: event.turnId,
@@ -433,6 +525,7 @@ export function createEditorAgentRuntime(
       event.eventType === "turn.stopped" ||
       event.eventType === "turn.failed"
     ) {
+      interruptedTurnIds.delete(event.turnId);
       clearToolAttention();
       partialTurns.delete(event.conversationId);
       if (activeTurns.get(event.conversationId)?.id === event.turnId) {
@@ -635,6 +728,7 @@ export function createEditorAgentRuntime(
     timeline: AgentTimelineItem[],
     replayed = false,
   ): Promise<void> {
+    if (interruptedTurnIds.has(event.turnId)) return;
     if (!options.editorTools || disposed) return;
     const toolCall = event.payload.toolCall;
     const cached = editorToolRuns.get(toolCall.toolCallId);
@@ -733,7 +827,10 @@ export function createEditorAgentRuntime(
             const batchId = existingBatchId ?? createId();
             const beforeRevision = options.editorTools.getDocumentRevision?.() ?? 0;
             const beforeDocument: EditorDocument = options.editorTools.exportDocument();
-            result = options.editorTools.execute(toolCall, { batchId });
+            result = runAgentDocumentMutation(() =>
+              options.editorTools?.execute(toolCall, { batchId }),
+            );
+            if (!result) return;
             if (result.status === "changed") {
               const afterRevision = result.data.documentRevision;
               const document = options.editorTools.exportDocument();
@@ -762,9 +859,12 @@ export function createEditorAgentRuntime(
                 };
                 turnBatchIds.set(event.turnId, batchId);
               } catch (error) {
-                const restored =
-                  options.editorTools.rollbackLatestBatchEntry?.(batchId) ??
-                  options.editorTools.restoreDocument(beforeDocument);
+                const restored = runAgentDocumentMutation(
+                  () =>
+                    options.editorTools?.rollbackLatestBatchEntry?.(batchId) ??
+                    options.editorTools?.restoreDocument?.(beforeDocument) ??
+                    false,
+                );
                 result = parseAgentEditorToolResult({
                   toolCallId: toolCall.toolCallId,
                   name: toolCall.name,
@@ -784,7 +884,8 @@ export function createEditorAgentRuntime(
             }
           }
         } else if (!result) {
-          result = options.editorTools.execute(toolCall);
+          result = runAgentDocumentMutation(() => options.editorTools?.execute(toolCall));
+          if (!result) return;
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -865,6 +966,7 @@ export function createEditorAgentRuntime(
     timeline: AgentTimelineItem[],
     replayed = false,
   ): void {
+    if (interruptedTurnIds.has(event.turnId)) return;
     const existing = editorToolExecutions.get(event.payload.toolCall.toolCallId);
     if (existing) {
       void existing.then(() => executeRequestedEditorTool(event, timeline, replayed));
@@ -952,10 +1054,12 @@ export function createEditorAgentRuntime(
         turnId: event.turnId,
         toolCall: event.payload.toolCall,
         summary: event.payload.summary,
-        status: "running",
+        status: interruptedTurnIds.has(event.turnId) ? "expired" : "running",
       });
-      if (replayCaughtUp) scheduleEditorToolExecution(event, timeline);
-      else replayEditorRequests.set(event.payload.toolCall.toolCallId, { event, timeline });
+      if (!interruptedTurnIds.has(event.turnId)) {
+        if (replayCaughtUp) scheduleEditorToolExecution(event, timeline);
+        else replayEditorRequests.set(event.payload.toolCall.toolCallId, { event, timeline });
+      }
     } else if (event.eventType === "tool_call.approval_requested") {
       const proposal = structuredClone(event.payload.proposal);
       approvalRecords.set(proposal.proposalId, { proposal, decision: "pending" });
@@ -1100,6 +1204,19 @@ export function createEditorAgentRuntime(
         error: { ...event.payload.error },
       };
       upsertBatchTimelineItem(timeline, item);
+    } else if (event.eventType === "turn.interrupted") {
+      interruptLocalTurn(
+        event.conversationId,
+        activeTurns.get(event.conversationId) ?? {
+          id: event.turnId,
+          conversationId: event.conversationId,
+          status: "interrupted",
+          ...(event.batchId ? { batchId: event.batchId } : {}),
+        },
+        event.payload.previousDocumentRevision,
+        event.payload.documentRevision,
+        event.eventId,
+      );
     } else if (event.eventType === "turn.completed" && event.batchId) {
       const existing = findBatchTimelineItem(timeline, event.batchId);
       if (existing) {
@@ -1590,6 +1707,7 @@ export function createEditorAgentRuntime(
     const normalizedContent = content.trim();
     if (!normalizedContent) throw new Error("Agent message cannot be empty.");
     const projectedTurn = activeTurns.get(state.value.activeConversationId);
+    if (projectedTurn?.status === "interrupted") return false;
     const activeTurn = projectedTurn?.status === "stopping" ? undefined : projectedTurn;
     const partialTurn = partialTurns.get(state.value.activeConversationId);
     const acceptance = await options.config.transport.sendCommand(
@@ -1681,6 +1799,61 @@ export function createEditorAgentRuntime(
     });
   }
 
+  async function notifyDocumentRevisionChanged(nextDocumentRevision: number): Promise<boolean> {
+    if (!Number.isSafeInteger(nextDocumentRevision) || nextDocumentRevision < 0) {
+      throw new Error("Document revision must be a non-negative safe integer.");
+    }
+    const previousDocumentRevision = documentRevision;
+    documentRevision = nextDocumentRevision;
+    if (
+      disposed ||
+      nextDocumentRevision === previousDocumentRevision ||
+      agentDocumentMutationDepth > 0
+    ) {
+      return false;
+    }
+    const conversationId = state.value.activeConversationId;
+    const activeTurn = conversationId ? activeTurns.get(conversationId) : undefined;
+    if (!conversationId || !activeTurn || activeTurn.status === "interrupted") return false;
+
+    interruptLocalTurn(
+      conversationId,
+      activeTurn,
+      previousDocumentRevision,
+      nextDocumentRevision,
+      `local-interruption:${activeTurn.id}`,
+    );
+    return sendManagementCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId: createId(),
+      commandType: "turn.interrupt",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: {
+        turnId: activeTurn.id,
+        previousDocumentRevision,
+        documentRevision: nextDocumentRevision,
+        reason: "document_revision_changed",
+      },
+    });
+  }
+
+  async function resumeInterruptedTurn(): Promise<boolean> {
+    const conversationId = state.value.activeConversationId;
+    const activeTurn = conversationId ? activeTurns.get(conversationId) : undefined;
+    if (!conversationId || !activeTurn || activeTurn.status !== "interrupted") return false;
+    const nextDocumentRevision = options.editorTools?.getDocumentRevision?.() ?? documentRevision;
+    documentRevision = nextDocumentRevision;
+    return sendManagementCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId: createId(),
+      commandType: "turn.resume",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: { turnId: activeTurn.id, documentRevision: nextDocumentRevision },
+    });
+  }
+
   function keepPartialResults(): boolean {
     const conversationId = state.value.activeConversationId;
     const partialTurn = conversationId ? partialTurns.get(conversationId) : undefined;
@@ -1701,7 +1874,11 @@ export function createEditorAgentRuntime(
     const conversationId = state.value.activeConversationId;
     const partialTurn = conversationId ? partialTurns.get(conversationId) : undefined;
     if (!conversationId || !partialTurn || !canUndoPartialResults()) return false;
-    if (options.editorTools?.undoBatch?.(partialTurn.batchId) !== true) return false;
+    if (
+      runAgentDocumentMutation(() => options.editorTools?.undoBatch?.(partialTurn.batchId)) !== true
+    ) {
+      return false;
+    }
     settlePartialResults(conversationId, partialTurn, "undone");
     return true;
   }
@@ -1916,6 +2093,7 @@ export function createEditorAgentRuntime(
     approvalRecords.clear();
     proposalIdsByToolCall.clear();
     turnBatchIds.clear();
+    interruptedTurnIds.clear();
     conversations.clear();
     timelines.clear();
     state.value = {
@@ -1947,6 +2125,8 @@ export function createEditorAgentRuntime(
     approveActionProposal,
     rejectActionProposal,
     invalidateApproval,
+    notifyDocumentRevisionChanged,
+    resumeInterruptedTurn,
     acquireWriteLease,
     renewWriteLease,
     releaseWriteLease,

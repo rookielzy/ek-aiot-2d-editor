@@ -12,6 +12,7 @@ import {
   Pencil,
   Play,
   Plus,
+  RefreshCw,
   Send,
   Square,
   Trash2,
@@ -53,7 +54,9 @@ type AssistantItem = Extract<AgentTimelineItem, { kind: "assistant" }>;
 type TraceItem = DeepReadonly<
   Extract<
     AgentTimelineItem,
-    { kind: "reasoning" | "execution" | "error" | "plan" | "budget" | "batch" }
+    {
+      kind: "reasoning" | "execution" | "error" | "plan" | "budget" | "batch" | "interruption";
+    }
   >
 >;
 type PlanItem = DeepReadonly<Extract<AgentTimelineItem, { kind: "plan" }>>;
@@ -178,6 +181,13 @@ function canContinue(item: Extract<AgentTimelineItem, { kind: "budget" }>): bool
   );
 }
 
+function canResumeInterruptedTurn(
+  item: DeepReadonly<Extract<AgentTimelineItem, { kind: "interruption" }>>,
+): boolean {
+  const activeTurn = props.runtime.state.value.activeTurn;
+  return activeTurn?.status === "interrupted" && activeTurn.id === item.turnId;
+}
+
 function batchStatus(item: BatchItem): string {
   if (item.status === "partially_completed") return props.messages.partiallyCompleted;
   if (item.status === "kept") return props.messages.kept;
@@ -227,6 +237,16 @@ async function continueTurn(): Promise<void> {
   sending.value = true;
   try {
     await props.runtime.continueTurn();
+  } finally {
+    sending.value = false;
+  }
+}
+
+async function resumeInterruptedTurn(): Promise<void> {
+  if (!ready.value || sending.value) return;
+  sending.value = true;
+  try {
+    await props.runtime.resumeInterruptedTurn();
   } finally {
     sending.value = false;
   }
@@ -613,6 +633,30 @@ async function confirmDelete(): Promise<void> {
                     {{ item.message }}
                   </p>
                 </div>
+                <section
+                  v-else-if="item.kind === 'interruption'"
+                  data-testid="agent-turn-interrupted"
+                  class="border-l-2 border-[var(--ek-warning)] pl-3 text-sm"
+                >
+                  <div class="font-medium text-[var(--ek-text-primary)]">
+                    {{ messages.interrupted }}
+                  </div>
+                  <p class="mt-1 leading-5 text-[var(--ek-text-muted)]">
+                    {{ messages.documentRevisionChanged }} · {{ messages.revision }}
+                    {{ item.documentRevision }}
+                  </p>
+                  <button
+                    v-if="canResumeInterruptedTurn(item)"
+                    type="button"
+                    data-testid="agent-resume-interrupted-turn"
+                    class="mt-2 inline-flex min-h-9 items-center gap-2 rounded bg-[var(--ek-accent)] px-3 text-xs font-medium text-[var(--ek-accent-text)] hover:bg-[var(--ek-accent-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                    :disabled="!ready || sending"
+                    @click="resumeInterruptedTurn"
+                  >
+                    <RefreshCw :size="14" aria-hidden="true" />
+                    {{ messages.resumeOnLatestRevision }}
+                  </button>
+                </section>
                 <section
                   v-else-if="item.kind === 'plan'"
                   data-testid="agent-plan"

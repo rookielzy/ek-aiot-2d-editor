@@ -13,6 +13,7 @@ import {
 
 import EditorShell from "../app/EditorShell.vue";
 import type { AgentDiagnostic, EditorAgentConfigInput } from "../app/agent";
+import { createEditorStore } from "../stores/editor.store";
 import { EditorLayout, EditorMode } from "../types/interaction";
 
 vi.mock("../canvas/CanvasHost.vue", () => ({
@@ -156,9 +157,10 @@ function mountEditorShell(options?: {
         onAgentDiagnostic: options?.onDiagnostic,
       }),
   });
-  app.use(createPinia());
+  const pinia = createPinia();
+  app.use(pinia);
   app.mount(host);
-  return { app, host };
+  return { app, host, pinia };
 }
 
 async function flushAgentStart(): Promise<void> {
@@ -532,6 +534,146 @@ describe("EditorShell Agent workspace", () => {
       ).toBe(true),
     );
 
+    mounted.app.unmount();
+  });
+
+  it("interrupts the active turn when the host document revision changes", async () => {
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+    transport.emit("turn-running", "cursor-turn-running", "turn.started", {
+      status: "running",
+    });
+
+    const store = createEditorStore()(mounted.pinia);
+    const document = store.exportDocument();
+    document.canvas.backgroundColor = "#123456";
+    store.resetDocument(document, "host document changed");
+
+    await vi.waitFor(() => {
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandType: "turn.interrupt",
+        payload: {
+          turnId: "turn-1",
+          previousDocumentRevision: 0,
+          documentRevision: 1,
+          reason: "document_revision_changed",
+        },
+      });
+    });
+    mounted.app.unmount();
+  });
+
+  it("does not treat an Agent tool revision as a manual takeover", async () => {
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+    const leaseAction = mounted.host.querySelector<HTMLButtonElement>(
+      '[data-testid="agent-write-lease-action"]',
+    );
+    await vi.waitFor(() => expect(leaseAction?.disabled).toBe(false));
+    leaseAction?.click();
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.some((command) => command.commandType === "write_lease.acquire"),
+      ).toBe(true),
+    );
+    const leaseCommand = transport.commands.find(
+      (command) => command.commandType === "write_lease.acquire",
+    );
+    if (!leaseCommand || leaseCommand.commandType !== "write_lease.acquire") {
+      throw new Error("Expected the Runtime to acquire a write lease.");
+    }
+    transport.emit("turn-running-agent-write", "cursor-agent-write-1", "turn.started", {
+      status: "running",
+    });
+    transport.emit("lease-agent-write", "cursor-agent-write-2", "write_lease.acquired", {
+      ownerId: leaseCommand.payload.ownerId,
+      fencingToken: 5,
+      renewedAt: "2026-07-30T08:00:00.000Z",
+      expiresAt: "2099-07-30T08:00:30.000Z",
+    });
+    transport.emit("tool-agent-write", "cursor-agent-write-3", "tool_call.requested", {
+      summary: "更新画布背景。",
+      argumentsHash: "b".repeat(64),
+      toolCall: {
+        toolCallId: "canvas-agent-write",
+        name: "canvas.update_settings",
+        arguments: {
+          settings: { backgroundColor: "#123456" },
+          expectedRevision: 0,
+          fencingToken: 5,
+        },
+      },
+    });
+
+    await vi.waitFor(() => {
+      expect(
+        transport.commands.some(
+          (command) =>
+            command.commandType === "tool.receipt" &&
+            command.payload.receipt.toolCallId === "canvas-agent-write",
+        ),
+      ).toBe(true);
+    });
+    expect(transport.commands.some((command) => command.commandType === "turn.interrupt")).toBe(
+      false,
+    );
+    mounted.app.unmount();
+  });
+
+  it("shows preserved effects and explicitly resumes an interrupted turn", async () => {
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+    transport.emit(
+      "batch-effect-before-interruption",
+      "cursor-batch-effect-before-interruption",
+      "batch.effect_committed",
+      {
+        effect: { toolCallId: "move-title", name: "nodes.move", summary: "已移动标题。" },
+        committedEffectCount: 1,
+      },
+      "turn-1",
+      "conversation-default",
+      "batch-1",
+    );
+    transport.emit(
+      "turn-interrupted",
+      "cursor-turn-interrupted",
+      "turn.interrupted",
+      {
+        status: "interrupted",
+        reason: "document_revision_changed",
+        previousDocumentRevision: 7,
+        documentRevision: 8,
+      },
+      "turn-1",
+      "conversation-default",
+      "batch-1",
+    );
+    await nextTick();
+
+    expect(mounted.host.textContent).toContain("已移动标题。");
+    expect(
+      mounted.host.querySelector('[data-testid="agent-turn-interrupted"]')?.textContent,
+    ).toContain("画布已在 Agent 批次之外变更");
+    expect(
+      mounted.host.querySelector('[data-testid="agent-turn-interrupted"]')?.textContent,
+    ).toContain("revision 8");
+    mounted.host
+      .querySelector<HTMLButtonElement>('[data-testid="agent-resume-interrupted-turn"]')
+      ?.click();
+    await vi.waitFor(() => {
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandType: "turn.resume",
+        payload: { turnId: "turn-1", documentRevision: 0 },
+      });
+    });
     mounted.app.unmount();
   });
 

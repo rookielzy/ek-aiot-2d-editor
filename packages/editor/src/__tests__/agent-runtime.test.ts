@@ -3023,6 +3023,279 @@ describe("editor Agent runtime", () => {
     }
   });
 
+  it("interrupts stale work on an external revision and requires explicit resume after refresh", async () => {
+    let documentRevision = 7;
+    const execute = vi.fn<EditorToolExecutor["execute"]>();
+    const clearHighlights = vi.fn();
+    const editorTools: EditorToolExecutor = {
+      execute,
+      getDocumentRevision: () => documentRevision,
+      getDocumentNodeCount: () => 4,
+      clearHighlights,
+    };
+    const transport = new FakeAgentTransport();
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      editorTools,
+      ownerId: "owner-revision",
+    });
+    await runtime.start();
+    transport.emit(
+      createEvent(
+        "turn-running",
+        "cursor-turn-running",
+        "turn.started",
+        { status: "running" },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    transport.emit(
+      createEvent("lease-revision", "cursor-lease-revision", "write_lease.acquired", {
+        ownerId: "owner-revision",
+        fencingToken: 7,
+        renewedAt: "2026-07-30T08:00:00.000Z",
+        expiresAt: "2099-07-30T08:00:30.000Z",
+      }),
+    );
+    transport.emit(
+      createEvent(
+        "approval-revision",
+        "cursor-approval-revision",
+        "tool_call.approval_requested",
+        {
+          proposal: {
+            proposalId: "proposal-revision",
+            toolCallId: "tool-revision",
+            toolName: "nodes.delete",
+            arguments: {
+              targetIds: ["node-1"],
+              expectedRevision: 7,
+              fencingToken: 7,
+            },
+            targetIds: ["node-1"],
+            impact: {
+              affectedObjectCount: 1,
+              documentObjectCount: 4,
+              documentFraction: 0.25,
+              summary: "删除一个节点。",
+            },
+            documentRevision: 7,
+          },
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+
+    documentRevision = 8;
+    await expect(runtime.notifyDocumentRevisionChanged(8)).resolves.toBe(true);
+
+    expect(runtime.state.value.activeTurn).toMatchObject({ id: "turn-1", status: "interrupted" });
+    expect(runtime.state.value.pendingApproval).toBeUndefined();
+    expect(runtime.state.value.timeline).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "tool-revision", kind: "execution", status: "expired" }),
+      ]),
+    );
+    expect(runtime.state.value.writeLease).toEqual({ status: "none" });
+    expect(clearHighlights).toHaveBeenCalled();
+    expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+      commandType: "turn.interrupt",
+      payload: {
+        turnId: "turn-1",
+        previousDocumentRevision: 7,
+        documentRevision: 8,
+        reason: "document_revision_changed",
+      },
+    });
+
+    transport.emit(
+      createEvent(
+        "turn-interrupted",
+        "cursor-turn-interrupted",
+        "turn.interrupted",
+        {
+          status: "interrupted",
+          reason: "document_revision_changed",
+          previousDocumentRevision: 7,
+          documentRevision: 8,
+        },
+        "document-1",
+        "conversation-default",
+        "batch-revision",
+      ),
+    );
+    transport.emitLive(
+      createEvent("tool-after-interruption", "cursor-tool-after", "tool_call.requested", {
+        summary: "不应再执行。",
+        argumentsHash: "a".repeat(64),
+        toolCall: {
+          toolCallId: "tool-after-interruption",
+          name: "nodes.move",
+          arguments: {
+            targetIds: ["node-1"],
+            delta: { x: 10, y: 0 },
+            expectedRevision: 7,
+            fencingToken: 7,
+          },
+        },
+      }),
+    );
+    await Promise.resolve();
+    expect(execute).not.toHaveBeenCalled();
+
+    runtime.dispose();
+    const restored = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      editorTools,
+      ownerId: "owner-revision",
+    });
+    await restored.start();
+    expect(restored.state.value.activeTurn).toMatchObject({
+      id: "turn-1",
+      status: "interrupted",
+      batchId: "batch-revision",
+    });
+    await expect(restored.resumeInterruptedTurn()).resolves.toBe(true);
+    expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+      commandType: "turn.resume",
+      payload: { turnId: "turn-1", documentRevision: 8 },
+    });
+    restored.dispose();
+  });
+
+  it("projects one document takeover across multiple Runtime instances without losing committed effects", async () => {
+    let documentRevision = 7;
+    const transport = new FakeAgentTransport();
+    transport.durableItems.push(
+      createEvent(
+        "conversation-multi",
+        "cursor-multi-1",
+        "conversation.created",
+        { title: "共享会话" },
+        "document-1",
+        "conversation-multi",
+      ),
+      createEvent(
+        "conversation-selected-multi",
+        "cursor-multi-2",
+        "conversation.selected",
+        {},
+        "document-1",
+        "conversation-multi",
+      ),
+      createEvent(
+        "turn-running-multi",
+        "cursor-multi-3",
+        "turn.started",
+        { status: "running" },
+        "document-1",
+        "conversation-multi",
+        "batch-multi",
+      ),
+      createEvent(
+        "lease-multi",
+        "cursor-multi-4",
+        "write_lease.acquired",
+        {
+          ownerId: "owner-first",
+          fencingToken: 9,
+          renewedAt: "2026-07-30T08:00:00.000Z",
+          expiresAt: "2099-07-30T08:00:30.000Z",
+        },
+        "document-1",
+        "conversation-multi",
+      ),
+      createEvent(
+        "effect-multi",
+        "cursor-multi-5",
+        "batch.effect_committed",
+        {
+          effect: { toolCallId: "move-multi", name: "nodes.move", summary: "已移动节点。" },
+          committedEffectCount: 1,
+        },
+        "document-1",
+        "conversation-multi",
+        "batch-multi",
+      ),
+      createEvent(
+        "approval-multi",
+        "cursor-multi-6",
+        "tool_call.approval_requested",
+        {
+          proposal: {
+            proposalId: "proposal-multi",
+            toolCallId: "delete-multi",
+            toolName: "nodes.delete",
+            arguments: { targetIds: ["node-1"], expectedRevision: 7, fencingToken: 9 },
+            targetIds: ["node-1"],
+            impact: {
+              affectedObjectCount: 1,
+              documentObjectCount: 4,
+              documentFraction: 0.25,
+              summary: "删除一个节点。",
+            },
+            documentRevision: 7,
+          },
+        },
+        "document-1",
+        "conversation-multi",
+        "batch-multi",
+      ),
+    );
+    const createRuntime = (ownerId: string) =>
+      createEditorAgentRuntime({
+        config: createCompleteConfig(transport),
+        ownerId,
+        editorTools: {
+          execute: vi.fn(),
+          getDocumentRevision: () => documentRevision,
+          getDocumentNodeCount: () => 4,
+          clearHighlights: vi.fn(),
+        },
+      });
+    const first = createRuntime("owner-first");
+    const second = createRuntime("owner-second");
+    await Promise.all([first.start(), second.start()]);
+
+    documentRevision = 8;
+    await first.notifyDocumentRevisionChanged(8);
+    transport.emit(
+      createEvent(
+        "turn-interrupted-multi",
+        "cursor-multi-7",
+        "turn.interrupted",
+        {
+          status: "interrupted",
+          reason: "document_revision_changed",
+          previousDocumentRevision: 7,
+          documentRevision: 8,
+        },
+        "document-1",
+        "conversation-multi",
+        "batch-multi",
+      ),
+    );
+
+    for (const runtime of [first, second]) {
+      expect(runtime.state.value.activeTurn?.status).toBe("interrupted");
+      expect(runtime.state.value.pendingApproval).toBeUndefined();
+      expect(runtime.state.value.writeLease).toEqual({ status: "none" });
+      expect(runtime.state.value.timeline).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "batch-multi",
+            kind: "batch",
+            committedEffectCount: 1,
+          }),
+          expect.objectContaining({ kind: "interruption", documentRevision: 8 }),
+        ]),
+      );
+      runtime.dispose();
+    }
+  });
+
   it("isolates document projections and clears temporary state on dispose", async () => {
     const transport = new FakeAgentTransport();
     const first = createEditorAgentRuntime({

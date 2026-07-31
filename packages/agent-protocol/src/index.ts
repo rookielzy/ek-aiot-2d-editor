@@ -56,6 +56,8 @@ export {
   toolResultCommandSchema,
   toolReceiptCommandSchema,
   turnContinueCommandSchema,
+  turnInterruptCommandSchema,
+  turnResumeCommandSchema,
   turnStartCommandSchema,
   writeLeaseAcquireCommandSchema,
   writeLeaseReleaseCommandSchema,

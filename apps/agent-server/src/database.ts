@@ -52,6 +52,7 @@ export interface AgentTurnsTable {
     | "awaiting_tool_result"
     | "awaiting_write_lease"
     | "awaiting_continue"
+    | "interrupted"
     | "partially_completed"
     | "completed"
     | "stopped"

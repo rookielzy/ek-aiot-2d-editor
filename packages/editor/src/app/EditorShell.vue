@@ -203,8 +203,12 @@ watch(
       editorTools: createEditorToolExecutor({ store, highlight: agentHighlightPort }),
     });
     agentRuntime.value = runtime;
+    const unsubscribeDocumentChanges = store.subscribeDocumentChanges((event) => {
+      void runtime.notifyDocumentRevisionChanged(event.revision);
+    });
     void runtime.start();
     onCleanup(() => {
+      unsubscribeDocumentChanges();
       runtime.dispose();
       if (agentRuntime.value === runtime) agentRuntime.value = null;
     });
@@ -255,14 +259,6 @@ watch(
     store.setMaterials(nextMaterials);
   },
   { immediate: true },
-);
-
-watch(
-  () => store.documentRevision,
-  (documentRevision) => {
-    void agentRuntime.value?.invalidateClarification(documentRevision);
-    void agentRuntime.value?.invalidateApproval(documentRevision);
-  },
 );
 
 function onCanvasReady(handle: StageHandle): void {

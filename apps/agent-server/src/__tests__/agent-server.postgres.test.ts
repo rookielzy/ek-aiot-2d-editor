@@ -392,6 +392,144 @@ describeDatabase("Agent server PostgreSQL application", () => {
     ]);
   });
 
+  it("interrupts an active turn on an external revision and resumes only by explicit command", async () => {
+    const interruptTurn = vi.fn();
+    const application = createApplication({ turnInterrupter: { interruptTurn } });
+    await createConversation(application, "conversation-revision");
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "acquire-revision-owner",
+      commandType: "write_lease.acquire",
+      documentRef: "document-1",
+      conversationId: "conversation-revision",
+      payload: { ownerId: "revision-owner" },
+    });
+    const turn = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-revision-turn",
+      commandType: "turn.start",
+      documentRef: "document-1",
+      conversationId: "conversation-revision",
+      payload: { content: "移动标题" },
+    });
+    if (!turn.turnId) throw new Error("Expected an Agent turn.");
+
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "interrupt-revision-turn",
+        commandType: "turn.interrupt",
+        documentRef: "document-1",
+        conversationId: "conversation-revision",
+        payload: {
+          turnId: turn.turnId,
+          previousDocumentRevision: 7,
+          documentRevision: 8,
+          reason: "document_revision_changed",
+        },
+      }),
+    ).resolves.toMatchObject({ status: "accepted", turnId: turn.turnId });
+    await expect(
+      database
+        .selectFrom("agent_turns")
+        .select(["status", "pending_plan_tool_calls"])
+        .where("turn_id", "=", turn.turnId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({ status: "interrupted", pending_plan_tool_calls: [] });
+    await expect(
+      database
+        .selectFrom("agent_write_leases")
+        .select(["owner_id", "owner_conversation_id", "expires_at"])
+        .where("document_ref", "=", "document-1")
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({ owner_id: null, owner_conversation_id: null, expires_at: null });
+    expect(interruptTurn).toHaveBeenCalledWith(turn.turnId);
+    expect(
+      (await application.listEvents("document-1"))
+        .filter((event) => event.causationId === "interrupt-revision-turn")
+        .map((event) => ({ eventType: event.eventType, payload: event.payload })),
+    ).toEqual([
+      {
+        eventType: "turn.interrupted",
+        payload: {
+          status: "interrupted",
+          reason: "document_revision_changed",
+          previousDocumentRevision: 7,
+          documentRevision: 8,
+        },
+      },
+      {
+        eventType: "write_lease.lost",
+        payload: expect.objectContaining({
+          ownerId: "revision-owner",
+          fencingToken: 1,
+          reason: "document_revision_changed",
+        }),
+      },
+    ]);
+
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "steer-interrupted-revision-turn",
+        commandType: "turn.steer",
+        documentRef: "document-1",
+        conversationId: "conversation-revision",
+        payload: { turnId: turn.turnId, content: "直接继续" },
+      }),
+    ).resolves.toMatchObject({
+      status: "rejected",
+      reason: "Interrupted Agent turns require an explicit revision resume.",
+    });
+
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "resume-stale-revision-turn",
+        commandType: "turn.resume",
+        documentRef: "document-1",
+        conversationId: "conversation-revision",
+        payload: { turnId: turn.turnId, documentRevision: 7 },
+      }),
+    ).resolves.toMatchObject({
+      status: "rejected",
+      reason: "Agent turn must resume from its interrupted document revision.",
+    });
+    await expect(
+      database
+        .selectFrom("agent_turns")
+        .select("status")
+        .where("turn_id", "=", turn.turnId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({ status: "interrupted" });
+
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "resume-revision-turn",
+        commandType: "turn.resume",
+        documentRef: "document-1",
+        conversationId: "conversation-revision",
+        payload: { turnId: turn.turnId, documentRevision: 8 },
+      }),
+    ).resolves.toMatchObject({ status: "accepted", turnId: turn.turnId });
+    await expect(
+      database
+        .selectFrom("agent_turns")
+        .select("status")
+        .where("turn_id", "=", turn.turnId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({ status: "queued" });
+    expect(
+      (await application.listEvents("document-1")).find(
+        (event) => event.causationId === "resume-revision-turn",
+      ),
+    ).toMatchObject({
+      eventType: "turn.continued",
+      payload: { status: "queued", reason: "revision_resume", documentRevision: 8 },
+    });
+  });
+
   it("returns the existing result for concurrent retries of one commandId", async () => {
     const application = createApplication();
     await application.execute({

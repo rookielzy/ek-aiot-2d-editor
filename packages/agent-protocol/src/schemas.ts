@@ -228,6 +228,46 @@ export const turnStopAndStartCommandSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+export const turnInterruptCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "turn.interrupt" },
+    payload: {
+      type: "object",
+      properties: {
+        turnId: turnTargetSchema,
+        previousDocumentRevision: { type: "integer", minimum: 0 },
+        documentRevision: { type: "integer", minimum: 0 },
+        reason: { const: "document_revision_changed" },
+      },
+      required: ["turnId", "previousDocumentRevision", "documentRevision", "reason"],
+      additionalProperties: false,
+    },
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const turnResumeCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "turn.resume" },
+    payload: {
+      type: "object",
+      properties: {
+        turnId: turnTargetSchema,
+        documentRevision: { type: "integer", minimum: 0 },
+      },
+      required: ["turnId", "documentRevision"],
+      additionalProperties: false,
+    },
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 export const turnContinueCommandSchema = {
   type: "object",
   properties: {
@@ -1443,6 +1483,8 @@ export const agentCommandSchema = {
     turnSteerCommandSchema,
     turnStopCommandSchema,
     turnStopAndStartCommandSchema,
+    turnInterruptCommandSchema,
+    turnResumeCommandSchema,
     turnContinueCommandSchema,
     writeLeaseAcquireCommandSchema,
     writeLeaseRenewCommandSchema,
@@ -1771,6 +1813,27 @@ const turnStoppedEventSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+const turnInterruptedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "turn.interrupted" },
+    payload: {
+      type: "object",
+      properties: {
+        status: { const: "interrupted" },
+        reason: { const: "document_revision_changed" },
+        previousDocumentRevision: { type: "integer", minimum: 0 },
+        documentRevision: { type: "integer", minimum: 0 },
+      },
+      required: ["status", "reason", "previousDocumentRevision", "documentRevision"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 const turnWaitingForInputEventSchema = {
   type: "object",
   properties: {
@@ -1849,6 +1912,16 @@ const turnContinuedEventSchema = {
             reason: { const: "partial_correction" },
           },
           required: ["status", "reason"],
+          additionalProperties: false,
+        },
+        {
+          type: "object",
+          properties: {
+            status: { const: "queued" },
+            reason: { const: "revision_resume" },
+            documentRevision: { type: "integer", minimum: 0 },
+          },
+          required: ["status", "reason", "documentRevision"],
           additionalProperties: false,
         },
       ],
@@ -2061,7 +2134,7 @@ const writeLeaseLostEventSchema = {
       properties: {
         ownerId: writeLeaseOwnerIdSchema,
         fencingToken: writeLeaseFencingTokenSchema,
-        reason: { enum: ["expired", "taken_over"] },
+        reason: { enum: ["expired", "taken_over", "document_revision_changed"] },
         lostAt: { type: "string", format: "date-time" },
       },
       required: ["ownerId", "fencingToken", "reason", "lostAt"],
@@ -2106,6 +2179,7 @@ export const agentEventSchema = {
     turnPartiallyCompletedEventSchema,
     turnStopRequestedEventSchema,
     turnStoppedEventSchema,
+    turnInterruptedEventSchema,
     turnWaitingForInputEventSchema,
     turnWaitingForContinueEventSchema,
     turnContinuedEventSchema,

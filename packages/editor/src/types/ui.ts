@@ -173,6 +173,10 @@ export interface EditorMessages {
     running: string;
     completed: string;
     failed: string;
+    interrupted: string;
+    documentRevisionChanged: string;
+    resumeOnLatestRevision: string;
+    revision: string;
     rejected: string;
     expired: string;
     awaitingApproval: string;

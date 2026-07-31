@@ -162,6 +162,58 @@ describe("Agent protocol v1", () => {
 
   it.each([
     {
+      commandType: "turn.interrupt",
+      payload: {
+        turnId: "turn-1",
+        previousDocumentRevision: 7,
+        documentRevision: 8,
+        reason: "document_revision_changed",
+      },
+    },
+    {
+      commandType: "turn.resume",
+      payload: { turnId: "turn-1", documentRevision: 8 },
+    },
+  ])("accepts the $commandType revision interruption command", ({ commandType, payload }) => {
+    const command = {
+      protocolVersion: 1,
+      commandId: `command-${commandType}`,
+      commandType,
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload,
+    };
+
+    expect(parseAgentCommand(command)).toEqual(command);
+  });
+
+  it("accepts a durable revision interruption event", () => {
+    const event = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: "event-turn-interrupted",
+      cursor: "cursor-interrupted",
+      eventType: "turn.interrupted",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      turnId: "turn-1",
+      batchId: "batch-1",
+      occurredAt: "2026-07-30T08:00:00.000Z",
+      causationId: "command-turn.interrupt",
+      correlationId: "turn-1",
+      payload: {
+        status: "interrupted",
+        reason: "document_revision_changed",
+        previousDocumentRevision: 7,
+        documentRevision: 8,
+      },
+    };
+
+    expect(parseAgentStreamItem(event)).toEqual(event);
+  });
+
+  it.each([
+    {
       commandType: "write_lease.acquire",
       payload: { ownerId: "editor-owner-1" },
     },
@@ -215,6 +267,15 @@ describe("Agent protocol v1", () => {
         ownerId: "editor-owner-1",
         fencingToken: 7,
         reason: "taken_over",
+        lostAt: "2026-07-30T08:00:12.000Z",
+      },
+    },
+    {
+      eventType: "write_lease.lost",
+      payload: {
+        ownerId: "editor-owner-1",
+        fencingToken: 7,
+        reason: "document_revision_changed",
         lostAt: "2026-07-30T08:00:12.000Z",
       },
     },

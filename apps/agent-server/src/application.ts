@@ -64,7 +64,13 @@ const ACTIVE_TURN_STATUSES = [
   "awaiting_tool_result",
   "awaiting_write_lease",
   "awaiting_continue",
+  "interrupted",
 ] as const;
+
+const INTERRUPTIBLE_TURN_STATUSES = ACTIVE_TURN_STATUSES.filter(
+  (status): status is Exclude<(typeof ACTIVE_TURN_STATUSES)[number], "interrupted"> =>
+    status !== "interrupted",
+);
 
 function encodeCursor(databaseCursor: string): string {
   return `${POSTGRES_CURSOR_PREFIX}${databaseCursor}`;
@@ -853,6 +859,16 @@ export function createPostgresAgentApplication(
             reason: "Agent turn is not active.",
           });
         }
+        if (targetTurn.status === "interrupted" && command.commandType === "turn.steer") {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            reason: "Interrupted Agent turns require an explicit revision resume.",
+          });
+        }
 
         await transaction
           .updateTable("agent_content_blocks")
@@ -1003,6 +1019,223 @@ export function createPostgresAgentApplication(
           conversationId: command.conversationId,
           turnId,
           messageId,
+        });
+      }
+
+      if (command.commandType === "turn.interrupt") {
+        const targetTurn = await transaction
+          .selectFrom("agent_turns")
+          .selectAll()
+          .where("turn_id", "=", command.payload.turnId)
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .forUpdate()
+          .executeTakeFirst();
+        if (
+          !targetTurn ||
+          !INTERRUPTIBLE_TURN_STATUSES.includes(
+            targetTurn.status as (typeof INTERRUPTIBLE_TURN_STATUSES)[number],
+          )
+        ) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            turnId: command.payload.turnId,
+            reason: "Agent turn cannot be interrupted from its current state.",
+          });
+        }
+
+        await transaction
+          .updateTable("agent_content_blocks")
+          .set({ status: "interrupted", updated_at: occurredAt, completed_at: occurredAt })
+          .where("turn_id", "=", targetTurn.turn_id)
+          .where("status", "=", "active")
+          .execute();
+        const pendingToolCalls = await transaction
+          .selectFrom("agent_editor_tool_calls")
+          .select(["tool_call_id", "name"])
+          .where("turn_id", "=", targetTurn.turn_id)
+          .where("status", "in", ["requested", "awaiting_clarification"])
+          .forUpdate()
+          .execute();
+        for (const toolCall of pendingToolCalls) {
+          const result: AgentEditorToolResult = {
+            toolCallId: toolCall.tool_call_id,
+            name: toolCall.name,
+            status: "revision_conflict",
+            summary: "文档已发生外部修改，未执行的编辑器请求已取消。",
+            data: {
+              documentRevision: command.payload.documentRevision,
+              error: {
+                code: "document_revision_changed",
+                message: "The document revision changed outside this Agent execution batch.",
+              },
+            },
+          };
+          await transaction
+            .updateTable("agent_editor_tool_calls")
+            .set({ status: "failed", result, updated_at: occurredAt })
+            .where("tool_call_id", "=", toolCall.tool_call_id)
+            .executeTakeFirstOrThrow();
+        }
+        await transaction
+          .updateTable("agent_approval_proposals")
+          .set({
+            decision: "expired",
+            decision_reason: "document_revision_changed",
+            resolved_at: occurredAt,
+          })
+          .where("turn_id", "=", targetTurn.turn_id)
+          .where("decision", "=", "pending")
+          .execute();
+
+        const runtimeUsedMs =
+          targetTurn.budget_runtime_used_ms +
+          (targetTurn.runtime_started_at
+            ? Math.max(0, occurredAt.getTime() - targetTurn.runtime_started_at.getTime())
+            : 0);
+        await transaction
+          .updateTable("agent_turns")
+          .set({
+            status: "interrupted",
+            generation: sql<number>`generation + 1`,
+            pending_plan_tool_calls: [],
+            budget_runtime_used_ms: runtimeUsedMs,
+            runtime_started_at: null,
+          })
+          .where("turn_id", "=", targetTurn.turn_id)
+          .executeTakeFirstOrThrow();
+        await appendEvent(transaction, {
+          eventType: "turn.interrupted",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: targetTurn.turn_id,
+          payload: {
+            status: "interrupted",
+            reason: command.payload.reason,
+            previousDocumentRevision: command.payload.previousDocumentRevision,
+            documentRevision: command.payload.documentRevision,
+          },
+        });
+
+        const leaseRow = await transaction
+          .selectFrom("agent_write_leases")
+          .selectAll()
+          .where("document_ref", "=", command.documentRef)
+          .forUpdate()
+          .executeTakeFirst();
+        const currentLease = leaseRow ? writeLeaseSnapshot(leaseRow) : undefined;
+        if (leaseRow && currentLease) {
+          await transaction
+            .updateTable("agent_write_leases")
+            .set({
+              owner_id: null,
+              owner_conversation_id: null,
+              expires_at: null,
+              renewed_at: null,
+              updated_at: occurredAt,
+            })
+            .where("document_ref", "=", command.documentRef)
+            .executeTakeFirstOrThrow();
+          await appendEvent(transaction, {
+            eventType: "write_lease.lost",
+            documentRef: command.documentRef,
+            conversationId: command.conversationId,
+            occurredAt,
+            causationId: command.commandId,
+            correlationId: command.documentRef,
+            payload: {
+              ownerId: currentLease.ownerId,
+              fencingToken: currentLease.fencingToken,
+              reason: "document_revision_changed",
+              lostAt: occurredAt.toISOString(),
+            },
+          });
+        }
+        return saveAcceptance(transaction, command.documentRef, command.commandId, {
+          status: "accepted",
+          commandId: command.commandId,
+          outcome: "accepted",
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+        });
+      }
+
+      if (command.commandType === "turn.resume") {
+        const targetTurn = await transaction
+          .selectFrom("agent_turns")
+          .selectAll()
+          .where("turn_id", "=", command.payload.turnId)
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .forUpdate()
+          .executeTakeFirst();
+        const interruptionEvent = targetTurn
+          ? await transaction
+              .selectFrom("agent_events")
+              .select("payload")
+              .where("turn_id", "=", targetTurn.turn_id)
+              .where("event_type", "=", "turn.interrupted")
+              .orderBy("cursor", "desc")
+              .executeTakeFirst()
+          : undefined;
+        if (
+          !targetTurn ||
+          targetTurn.status !== "interrupted" ||
+          interruptionEvent?.payload.documentRevision !== command.payload.documentRevision
+        ) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            turnId: command.payload.turnId,
+            reason:
+              targetTurn?.status === "interrupted"
+                ? "Agent turn must resume from its interrupted document revision."
+                : "Agent turn is not interrupted.",
+          });
+        }
+        await transaction
+          .updateTable("agent_turns")
+          .set({
+            status: "queued",
+            generation: sql<number>`generation + 1`,
+            pending_plan_tool_calls: [],
+            runtime_started_at: null,
+          })
+          .where("turn_id", "=", targetTurn.turn_id)
+          .executeTakeFirstOrThrow();
+        await appendEvent(transaction, {
+          eventType: "turn.continued",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: targetTurn.turn_id,
+          payload: {
+            status: "queued",
+            reason: "revision_resume",
+            documentRevision: command.payload.documentRevision,
+          },
+        });
+        await options.turnWakeupPublisher.enqueue(transaction, targetTurn.turn_id);
+        return saveAcceptance(transaction, command.documentRef, command.commandId, {
+          status: "accepted",
+          commandId: command.commandId,
+          outcome: "accepted",
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
         });
       }
 
@@ -2082,7 +2315,8 @@ export function createPostgresAgentApplication(
       acceptance.status === "accepted" &&
       (command.commandType === "turn.steer" ||
         command.commandType === "turn.stop" ||
-        command.commandType === "turn.stop_and_start")
+        command.commandType === "turn.stop_and_start" ||
+        command.commandType === "turn.interrupt")
     ) {
       options.turnInterrupter?.interruptTurn(command.payload.turnId);
     }
