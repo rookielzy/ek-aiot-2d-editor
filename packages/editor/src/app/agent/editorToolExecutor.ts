@@ -36,6 +36,7 @@ export interface EditorToolExecutor {
     context?: EditorToolExecutionContext,
   ): AgentEditorToolResult;
   getDocumentRevision?(): number;
+  getDocumentNodeCount(): number;
   exportDocument?(): EditorDocument;
   restoreDocument?(document: EditorDocument): boolean;
   clearHighlights(): void;
@@ -58,6 +59,7 @@ type EditorToolStore = Pick<
   | "setSelectedNodeIds"
   | "addNodeFromMaterial"
   | "duplicateNodes"
+  | "deleteNodes"
   | "moveNodes"
   | "transformNodes"
   | "reorderNodes"
@@ -549,6 +551,7 @@ export function createEditorToolExecutor(
     {
       name:
         | "nodes.duplicate"
+        | "nodes.delete"
         | "nodes.move"
         | "nodes.transform"
         | "nodes.set_text"
@@ -656,6 +659,45 @@ export function createEditorToolExecutor(
         ...(execution.status === "changed"
           ? { selectionHint: { kind: "replace" as const, targetIds } }
           : {}),
+      },
+    });
+  }
+
+  function deleteNodes(
+    toolCall: Extract<TargetedPersistentToolCall, { name: "nodes.delete" }>,
+    context: EditorToolExecutionContext,
+  ): AgentEditorToolResult {
+    const preparation = prepareTargetedWrite(toolCall, context);
+    if ("error" in preparation) return preparation.error;
+    const execution = options.store.deleteNodes({
+      targetIds: toolCall.arguments.targetIds,
+      history: { batchId: preparation.batchId, source: "agent" },
+    });
+    const documentRevision = options.store.documentRevision;
+    if (execution.status === "failed") {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: "节点删除失败。",
+        data: {
+          documentRevision,
+          error: { code: execution.reason, message: execution.message },
+        },
+      });
+    }
+    const changed = execution.status === "changed";
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: changed ? "changed" : "noop",
+      summary: changed
+        ? `已删除 ${toolCall.arguments.targetIds.length} 个节点。`
+        : "节点未发生变化。",
+      data: {
+        documentRevision,
+        previousDocumentRevision: preparation.beforeRevision,
+        targetIds: [...toolCall.arguments.targetIds],
       },
     });
   }
@@ -983,6 +1025,7 @@ export function createEditorToolExecutor(
     if (toolCall.name === "selection.set") return setSelection(toolCall);
     if (toolCall.name === "nodes.create") return createNode(toolCall, context);
     if (toolCall.name === "nodes.duplicate") return duplicateNodes(toolCall, context);
+    if (toolCall.name === "nodes.delete") return deleteNodes(toolCall, context);
     if (
       toolCall.name === "nodes.set_text" ||
       toolCall.name === "nodes.set_appearance" ||
@@ -1002,6 +1045,7 @@ export function createEditorToolExecutor(
   return {
     execute,
     getDocumentRevision: () => options.store.documentRevision,
+    getDocumentNodeCount: () => options.store.document.nodes.length,
     exportDocument: () => options.store.exportDocument(),
     restoreDocument: (document) =>
       options.store.resetDocument(document, "Agent document commit failed").status === "applied",

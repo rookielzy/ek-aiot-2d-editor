@@ -5,15 +5,19 @@ import { sql, type Kysely, type Transaction } from "kysely";
 
 import {
   AGENT_PROTOCOL_VERSION,
+  agentToolAffectedObjectCount,
   isPersistentCanvasToolCall,
   isPersistentCanvasToolName,
   parseAgentEvent,
   parseAgentEditorToolCall,
+  persistentCanvasToolTargetIds,
   type AgentCommand,
   type AgentCommandAcceptance,
   type AgentEvent,
   type ActiveContentBlock,
   type AgentAutonomyBudget,
+  type ActionProposal,
+  type AgentEditorToolCall,
   type AgentEditorToolResult,
   type AgentExecutionReceipt,
   type AgentWriteLease,
@@ -107,6 +111,24 @@ function clarificationCandidates(result: AgentEditorToolResult): Array<{
 
 function resultDocumentRevision(result: AgentEditorToolResult): number {
   return result.data.documentRevision;
+}
+
+function proposalMatchesToolCall(proposal: ActionProposal, toolCall: AgentEditorToolCall): boolean {
+  if (!isPersistentCanvasToolCall(toolCall)) return false;
+  const affectedObjectCount = agentToolAffectedObjectCount(toolCall);
+  const documentFraction =
+    proposal.impact.documentObjectCount > 0
+      ? Math.min(1, affectedObjectCount / proposal.impact.documentObjectCount)
+      : 0;
+  return (
+    proposal.toolCallId === toolCall.toolCallId &&
+    proposal.toolName === toolCall.name &&
+    proposal.documentRevision === toolCall.arguments.expectedRevision &&
+    isDeepStrictEqual(proposal.arguments, toolCall.arguments) &&
+    isDeepStrictEqual(proposal.targetIds, persistentCanvasToolTargetIds(toolCall)) &&
+    proposal.impact.affectedObjectCount === affectedObjectCount &&
+    Math.abs(proposal.impact.documentFraction - documentFraction) < Number.EPSILON
+  );
 }
 
 function persistedReceiptMatches(
@@ -1051,6 +1073,292 @@ export function createPostgresAgentApplication(
           payload: { status: "queued", budget: requestedBudget },
         });
         await options.turnWakeupPublisher.enqueue(transaction, targetTurn.turn_id);
+        return saveAcceptance(transaction, command.documentRef, command.commandId, {
+          status: "accepted",
+          commandId: command.commandId,
+          outcome: "accepted",
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+        });
+      }
+
+      if (command.commandType === "tool.request_approval") {
+        const targetTurn = await transaction
+          .selectFrom("agent_turns")
+          .selectAll()
+          .where("turn_id", "=", command.payload.turnId)
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .forUpdate()
+          .executeTakeFirst();
+        const proposal = command.payload.proposal;
+        const toolCallRow = await transaction
+          .selectFrom("agent_editor_tool_calls")
+          .selectAll()
+          .where("tool_call_id", "=", proposal.toolCallId)
+          .where("turn_id", "=", command.payload.turnId)
+          .forUpdate()
+          .executeTakeFirst();
+        const existingProposal = await transaction
+          .selectFrom("agent_approval_proposals")
+          .select("proposal_id")
+          .where((expression) =>
+            expression.or([
+              expression("proposal_id", "=", proposal.proposalId),
+              expression("tool_call_id", "=", proposal.toolCallId),
+            ]),
+          )
+          .executeTakeFirst();
+        const storedToolCall = toolCallRow
+          ? parseAgentEditorToolCall({
+              toolCallId: toolCallRow.tool_call_id,
+              name: toolCallRow.name,
+              arguments: toolCallRow.arguments,
+            })
+          : undefined;
+        if (
+          !targetTurn ||
+          targetTurn.status !== "awaiting_tool_result" ||
+          !toolCallRow ||
+          toolCallRow.status !== "requested" ||
+          existingProposal ||
+          !storedToolCall ||
+          !proposalMatchesToolCall(proposal, storedToolCall)
+        ) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            turnId: command.payload.turnId,
+            reason: "Action Proposal does not match the pending editor tool request.",
+          });
+        }
+
+        await transaction
+          .insertInto("agent_approval_proposals")
+          .values({
+            proposal_id: proposal.proposalId,
+            tool_call_id: proposal.toolCallId,
+            turn_id: targetTurn.turn_id,
+            document_ref: command.documentRef,
+            tool_name: proposal.toolName,
+            arguments: proposal.arguments,
+            target_ids: proposal.targetIds,
+            impact: proposal.impact,
+            document_revision: proposal.documentRevision,
+            decision: "pending",
+            decision_reason: null,
+            created_at: occurredAt,
+            resolved_at: null,
+          })
+          .executeTakeFirstOrThrow();
+        await transaction
+          .updateTable("agent_turns")
+          .set({ status: "awaiting_approval" })
+          .where("turn_id", "=", targetTurn.turn_id)
+          .executeTakeFirstOrThrow();
+        await appendEvent(transaction, {
+          eventType: "tool_call.approval_requested",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: targetTurn.turn_id,
+          payload: { proposal },
+        });
+        await appendEvent(transaction, {
+          eventType: "turn.waiting",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: targetTurn.turn_id,
+          payload: { status: "awaiting_approval" },
+        });
+        return saveAcceptance(transaction, command.documentRef, command.commandId, {
+          status: "accepted",
+          commandId: command.commandId,
+          outcome: "accepted",
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+        });
+      }
+
+      if (command.commandType === "tool.resolve_approval") {
+        const targetTurn = await transaction
+          .selectFrom("agent_turns")
+          .selectAll()
+          .where("turn_id", "=", command.payload.turnId)
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .forUpdate()
+          .executeTakeFirst();
+        const proposalRow = await transaction
+          .selectFrom("agent_approval_proposals")
+          .selectAll()
+          .where("proposal_id", "=", command.payload.proposalId)
+          .where("turn_id", "=", command.payload.turnId)
+          .where("document_ref", "=", command.documentRef)
+          .forUpdate()
+          .executeTakeFirst();
+        const toolCallRow = proposalRow
+          ? await transaction
+              .selectFrom("agent_editor_tool_calls")
+              .selectAll()
+              .where("tool_call_id", "=", proposalRow.tool_call_id)
+              .where("turn_id", "=", command.payload.turnId)
+              .forUpdate()
+              .executeTakeFirst()
+          : undefined;
+        if (
+          !targetTurn ||
+          targetTurn.status !== "awaiting_approval" ||
+          !proposalRow ||
+          proposalRow.decision !== "pending" ||
+          !toolCallRow ||
+          toolCallRow.status !== "requested"
+        ) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            turnId: command.payload.turnId,
+            reason: "Agent turn is not awaiting this Action Proposal decision.",
+          });
+        }
+        const storedToolCall = parseAgentEditorToolCall({
+          toolCallId: toolCallRow.tool_call_id,
+          name: toolCallRow.name,
+          arguments: toolCallRow.arguments,
+        });
+        const storedProposal: ActionProposal = {
+          proposalId: proposalRow.proposal_id,
+          toolCallId: proposalRow.tool_call_id,
+          toolName: proposalRow.tool_name,
+          arguments: proposalRow.arguments,
+          targetIds: proposalRow.target_ids,
+          impact: proposalRow.impact,
+          documentRevision: proposalRow.document_revision,
+        };
+        const proposalIsCurrent = proposalMatchesToolCall(storedProposal, storedToolCall);
+        const decision =
+          command.payload.decision === "approved" &&
+          (command.payload.documentRevision !== proposalRow.document_revision || !proposalIsCurrent)
+            ? "expired"
+            : command.payload.decision;
+        const reason =
+          decision === "expired"
+            ? proposalIsCurrent
+              ? "Document revision changed while the Action Proposal was pending."
+              : "The pending Action Proposal no longer matches its editor tool request."
+            : decision === "rejected"
+              ? "User rejected the Action Proposal."
+              : undefined;
+        await transaction
+          .updateTable("agent_approval_proposals")
+          .set({
+            decision,
+            decision_reason: reason ?? null,
+            resolved_at: occurredAt,
+          })
+          .where("proposal_id", "=", proposalRow.proposal_id)
+          .executeTakeFirstOrThrow();
+        await appendEvent(transaction, {
+          eventType: "tool_call.approval_resolved",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: targetTurn.turn_id,
+          payload: {
+            proposalId: proposalRow.proposal_id,
+            toolCallId: toolCallRow.tool_call_id,
+            decision,
+            ...(reason ? { reason } : {}),
+          },
+        });
+
+        if (decision === "approved") {
+          await transaction
+            .updateTable("agent_turns")
+            .set({ status: "awaiting_tool_result" })
+            .where("turn_id", "=", targetTurn.turn_id)
+            .executeTakeFirstOrThrow();
+          await appendEvent(transaction, {
+            eventType: "tool_call.requested",
+            documentRef: command.documentRef,
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+            occurredAt,
+            causationId: command.commandId,
+            correlationId: targetTurn.turn_id,
+            payload: {
+              summary: `已批准执行 ${storedToolCall.name}。`,
+              toolCall: storedToolCall,
+              ...(toolCallRow.arguments_hash ? { argumentsHash: toolCallRow.arguments_hash } : {}),
+              approvedProposalId: proposalRow.proposal_id,
+            },
+          });
+          await appendEvent(transaction, {
+            eventType: "turn.waiting",
+            documentRef: command.documentRef,
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+            occurredAt,
+            causationId: command.commandId,
+            correlationId: targetTurn.turn_id,
+            payload: { status: "awaiting_tool_result" },
+          });
+        } else {
+          const result: AgentEditorToolResult = {
+            toolCallId: toolCallRow.tool_call_id,
+            name: toolCallRow.name,
+            status: decision === "expired" ? "revision_conflict" : "rejected",
+            summary:
+              decision === "expired" ? "文档已变化，旧操作提案已过期。" : "用户拒绝了该操作提案。",
+            data: {
+              documentRevision: command.payload.documentRevision,
+              error: {
+                code: decision === "expired" ? "stale_approval" : "approval_rejected",
+                message: reason ?? "Action Proposal was not approved.",
+              },
+            },
+          };
+          await transaction
+            .updateTable("agent_editor_tool_calls")
+            .set({ status: "failed", result, updated_at: occurredAt })
+            .where("tool_call_id", "=", toolCallRow.tool_call_id)
+            .executeTakeFirstOrThrow();
+          await transaction
+            .updateTable("agent_turns")
+            .set({ status: "queued", generation: sql<number>`generation + 1` })
+            .where("turn_id", "=", targetTurn.turn_id)
+            .executeTakeFirstOrThrow();
+          await appendEvent(transaction, {
+            eventType: "tool_call.failed",
+            documentRef: command.documentRef,
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+            occurredAt,
+            causationId: command.commandId,
+            correlationId: targetTurn.turn_id,
+            payload: { summary: result.summary, result },
+          });
+          await options.turnWakeupPublisher.enqueue(transaction, targetTurn.turn_id);
+        }
         return saveAcceptance(transaction, command.documentRef, command.commandId, {
           status: "accepted",
           commandId: command.commandId,

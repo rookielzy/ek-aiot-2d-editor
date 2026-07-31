@@ -6,6 +6,7 @@ export {
   DEFAULT_RUNTIME_MS,
   DEFAULT_TOOL_CALLS,
   activeContentSnapshotSchema,
+  actionProposalSchema,
   agentCapabilitiesSchema,
   agentCommandAcceptanceSchema,
   agentCommandSchema,
@@ -35,6 +36,7 @@ export {
   nodesGetToolCallSchema,
   nodesCreateToolCallSchema,
   nodesDuplicateToolCallSchema,
+  nodesDeleteToolCallSchema,
   nodesMoveToolCallSchema,
   nodesTransformToolCallSchema,
   nodesSetAppearanceToolCallSchema,
@@ -49,6 +51,8 @@ export {
   selectionGetToolCallSchema,
   selectionSetToolCallSchema,
   toolResolveClarificationCommandSchema,
+  toolRequestApprovalCommandSchema,
+  toolResolveApprovalCommandSchema,
   toolResultCommandSchema,
   toolReceiptCommandSchema,
   turnContinueCommandSchema,
@@ -63,6 +67,7 @@ export type {
   AgentCapabilities,
   AgentAutonomyBudget,
   ActiveContentBlock,
+  ActionProposal,
   ActiveContentSnapshot,
   AgentCommand,
   AgentCommandAcceptance,
@@ -79,6 +84,8 @@ export type {
   PersistentCanvasToolCall,
   PersistentCanvasToolName,
 } from "./schemas.js";
+
+export { agentToolAffectedObjectCount, persistentCanvasToolTargetIds } from "./tool-impact.js";
 
 export {
   AgentProtocolValidationError,

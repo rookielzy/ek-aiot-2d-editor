@@ -177,6 +177,15 @@ export function createEditorActions(context: EditorActionContext) {
         params.history ? { history: params.history } : {},
       );
     },
+    deleteNodes: (params: {
+      targetIds: readonly string[];
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () => createDeleteNodesCommand({ targetIds: params.targetIds }),
+        params.history ? { history: params.history } : {},
+      ),
     deleteSelectedNodes: () => {
       const targetIds = selectedIds(context);
       return execute(context, () => createDeleteNodesCommand({ targetIds }));

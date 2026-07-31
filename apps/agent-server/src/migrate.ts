@@ -11,6 +11,7 @@ import * as publicPlansAndBudgetsMigration from "./migrations/006-public-plans-a
 import * as editorToolCallsMigration from "./migrations/007-editor-tool-calls.js";
 import * as writeExecutionLeasesMigration from "./migrations/008-write-execution-leases.js";
 import * as committedCanvasWritesMigration from "./migrations/009-committed-canvas-writes.js";
+import * as actionApprovalProposalsMigration from "./migrations/010-action-approval-proposals.js";
 
 const migrationProvider: MigrationProvider = {
   async getMigrations() {
@@ -24,6 +25,7 @@ const migrationProvider: MigrationProvider = {
       "007_editor_tool_calls": editorToolCallsMigration,
       "008_write_execution_leases": writeExecutionLeasesMigration,
       "009_committed_canvas_writes": committedCanvasWritesMigration,
+      "010_action_approval_proposals": actionApprovalProposalsMigration,
     };
   },
 };

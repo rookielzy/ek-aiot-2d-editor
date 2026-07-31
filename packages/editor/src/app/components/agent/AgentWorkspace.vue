@@ -130,6 +130,9 @@ function executionStatus(
 ): string {
   if (item.status === "completed") return props.messages.completed;
   if (item.status === "failed") return props.messages.failed;
+  if (item.status === "rejected") return props.messages.rejected;
+  if (item.status === "expired") return props.messages.expired;
+  if (item.status === "awaiting_approval") return props.messages.awaitingApproval;
   if (item.status === "awaiting_clarification") return props.messages.awaitingClarification;
   return props.messages.running;
 }
@@ -206,6 +209,17 @@ async function resolveClarification(candidateId: string): Promise<void> {
   sending.value = true;
   try {
     await props.runtime.resolveClarification(candidateId);
+  } finally {
+    sending.value = false;
+  }
+}
+
+async function resolveActionProposal(decision: "approved" | "rejected"): Promise<void> {
+  if (!ready.value || sending.value) return;
+  sending.value = true;
+  try {
+    if (decision === "approved") await props.runtime.approveActionProposal();
+    else await props.runtime.rejectActionProposal();
   } finally {
     sending.value = false;
   }
@@ -687,6 +701,65 @@ async function confirmDelete(): Promise<void> {
                       </div>
                     </div>
                   </details>
+                  <section
+                    v-if="item.status === 'awaiting_approval' && item.proposal"
+                    data-testid="agent-approval-gate"
+                    class="mt-3 border-l-2 border-[var(--ek-warning)] pl-3"
+                  >
+                    <div class="flex items-center gap-2 font-medium text-[var(--ek-text-primary)]">
+                      <Lock :size="14" aria-hidden="true" />
+                      <span>{{ messages.awaitingApproval }} · {{ item.proposal.toolName }}</span>
+                    </div>
+                    <p class="mt-1 text-xs leading-5 text-[var(--ek-text-muted)]">
+                      {{ item.proposal.impact.summary }}
+                    </p>
+                    <div class="mt-2 text-xs font-medium text-[var(--ek-text-muted)]">
+                      {{ messages.approvalTargets }}
+                    </div>
+                    <div class="mt-1 flex flex-wrap gap-1.5">
+                      <code
+                        v-for="targetId in item.proposal.targetIds"
+                        :key="targetId"
+                        class="rounded bg-[var(--ek-accent-soft)] px-1.5 py-1 text-xs text-[var(--ek-text-primary)]"
+                        >{{ targetId }}</code
+                      >
+                    </div>
+                    <div class="mt-2 text-xs font-medium text-[var(--ek-text-muted)]">
+                      {{ messages.arguments }}
+                    </div>
+                    <pre
+                      class="mt-1 max-h-40 overflow-auto whitespace-pre-wrap text-xs text-[var(--ek-text-primary)]"
+                      >{{ formatted(item.proposal.arguments) }}</pre
+                    >
+                    <div
+                      v-if="
+                        runtime.state.value.pendingApproval?.proposal.proposalId ===
+                        item.proposal.proposalId
+                      "
+                      class="mt-3 flex flex-wrap gap-2"
+                    >
+                      <button
+                        type="button"
+                        data-testid="agent-approve-action"
+                        class="inline-flex min-h-10 items-center gap-2 rounded bg-[var(--ek-accent)] px-3 text-xs font-medium text-[var(--ek-accent-text)] hover:bg-[var(--ek-accent-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                        :disabled="!ready || sending"
+                        @click="resolveActionProposal('approved')"
+                      >
+                        <Check :size="14" aria-hidden="true" />
+                        {{ messages.approveAction }}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="agent-reject-action"
+                        class="inline-flex min-h-10 items-center gap-2 rounded border border-[var(--ek-danger)]/45 px-3 text-xs font-medium text-[var(--ek-danger)] hover:bg-[var(--ek-danger)]/10 disabled:cursor-not-allowed disabled:opacity-40"
+                        :disabled="!ready || sending"
+                        @click="resolveActionProposal('rejected')"
+                      >
+                        <X :size="14" aria-hidden="true" />
+                        {{ messages.rejectAction }}
+                      </button>
+                    </div>
+                  </section>
                 </div>
               </div>
             </div>

@@ -4,6 +4,7 @@ import { Pool } from "pg";
 import type {
   AgentCommand,
   AgentCommandAcceptance,
+  ActionProposal,
   AgentEditorToolCall,
   AgentEditorToolResult,
   AgentEvent,
@@ -136,6 +137,22 @@ export interface AgentExecutionReceiptsTable {
   created_at: Timestamp;
 }
 
+export interface AgentApprovalProposalsTable {
+  proposal_id: string;
+  tool_call_id: string;
+  turn_id: string;
+  document_ref: string;
+  tool_name: ActionProposal["toolName"];
+  arguments: JsonColumn<ActionProposal["arguments"]>;
+  target_ids: JsonColumn<ActionProposal["targetIds"]>;
+  impact: JsonColumn<ActionProposal["impact"]>;
+  document_revision: number;
+  decision: "pending" | "approved" | "rejected" | "expired";
+  decision_reason: string | null;
+  created_at: Timestamp;
+  resolved_at: NullableMutableTimestamp;
+}
+
 export interface AgentContentBlocksTable {
   block_id: string;
   attempt_id: string;
@@ -171,6 +188,7 @@ export interface AgentDatabase {
   agent_editor_tool_calls: AgentEditorToolCallsTable;
   agent_execution_batches: AgentExecutionBatchesTable;
   agent_execution_receipts: AgentExecutionReceiptsTable;
+  agent_approval_proposals: AgentApprovalProposalsTable;
   agent_write_leases: AgentWriteLeasesTable;
 }
 

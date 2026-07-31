@@ -7,6 +7,7 @@ import {
   parseAgentCapabilities,
   parseAgentEditorToolResult,
   parseAgentStreamItem,
+  type ActionProposal,
   type ActiveContentBlock,
   type AgentAutonomyBudget,
   type AgentCommand,
@@ -24,6 +25,7 @@ import {
 import type { AgentDiagnostic, EditorAgentConfig } from "./editorAgentConfig";
 import type { AgentHighlightCandidate, EditorToolExecutor } from "./editorToolExecutor";
 import type { EditorDocument } from "../../types/schema";
+import { createActionProposal, evaluateAgentToolRisk, isActionProposalCurrent } from "./riskPolicy";
 
 export type AgentTimelineItem =
   | { id: string; turnId?: string; kind: "user"; content: string; steering?: true }
@@ -36,9 +38,17 @@ export type AgentTimelineItem =
       kind: "execution";
       name: string;
       summary: string;
-      status: "running" | "awaiting_clarification" | "completed" | "failed";
+      status:
+        | "running"
+        | "awaiting_approval"
+        | "awaiting_clarification"
+        | "completed"
+        | "rejected"
+        | "expired"
+        | "failed";
       arguments?: AgentEditorToolCall["arguments"];
       result?: AgentEditorToolResult;
+      proposal?: ActionProposal;
     }
   | {
       id: string;
@@ -81,6 +91,7 @@ export interface EditorAgentRuntimeState {
   activeConversationId?: string;
   activeTurn?: AgentTurnSummary;
   pendingClarification?: AgentPendingClarification;
+  pendingApproval?: AgentPendingApproval;
   writeLease: EditorWriteLeaseState;
   timeline: AgentTimelineItem[];
 }
@@ -93,6 +104,11 @@ export interface AgentPendingClarification {
   turnId: string;
   toolCallId: string;
   candidates: AgentHighlightCandidate[];
+}
+
+export interface AgentPendingApproval {
+  turnId: string;
+  proposal: ActionProposal;
 }
 
 export type AgentTurnStatus =
@@ -127,6 +143,9 @@ export interface EditorAgentRuntime {
   continueTurn(): Promise<boolean>;
   resolveClarification(candidateId: string): Promise<boolean>;
   invalidateClarification(documentRevision: number): Promise<boolean>;
+  approveActionProposal(): Promise<boolean>;
+  rejectActionProposal(): Promise<boolean>;
+  invalidateApproval(documentRevision: number): Promise<boolean>;
   acquireWriteLease(): Promise<boolean>;
   renewWriteLease(): Promise<boolean>;
   releaseWriteLease(): Promise<boolean>;
@@ -181,6 +200,11 @@ export function createEditorAgentRuntime(
     }
   >();
   const editorToolExecutions = new Map<string, Promise<void>>();
+  const approvalRecords = new Map<
+    string,
+    { proposal: ActionProposal; decision: "pending" | "approved" | "rejected" | "expired" }
+  >();
+  const proposalIdsByToolCall = new Map<string, string>();
   const turnBatchIds = new Map<string, string>();
   const replayEditorRequests = new Map<
     string,
@@ -210,6 +234,7 @@ export function createEditorAgentRuntime(
 
   function clearToolAttention(): void {
     state.value.pendingClarification = undefined;
+    state.value.pendingApproval = undefined;
     options.editorTools?.clearHighlights();
   }
 
@@ -402,6 +427,9 @@ export function createEditorAgentRuntime(
         ? { arguments: existing.arguments }
         : {}),
       ...(existing?.kind === "execution" && existing.result ? { result: existing.result } : {}),
+      ...(existing?.kind === "execution" && existing.proposal
+        ? { proposal: existing.proposal }
+        : {}),
     };
     if (existingIndex === -1) timeline.push(item);
     else timeline.splice(existingIndex, 1, item);
@@ -422,8 +450,16 @@ export function createEditorAgentRuntime(
       turnId: string;
       toolCall: AgentEditorToolCall;
       summary: string;
-      status: "running" | "awaiting_clarification" | "completed" | "failed";
+      status:
+        | "running"
+        | "awaiting_approval"
+        | "awaiting_clarification"
+        | "completed"
+        | "rejected"
+        | "expired"
+        | "failed";
       result?: AgentEditorToolResult;
+      proposal?: ActionProposal;
     },
   ): void {
     const existingIndex = timeline.findIndex(
@@ -438,9 +474,85 @@ export function createEditorAgentRuntime(
       status: input.status,
       arguments: structuredClone(input.toolCall.arguments),
       ...(input.result ? { result: structuredClone(input.result) } : {}),
+      ...(input.proposal ? { proposal: structuredClone(input.proposal) } : {}),
     };
     if (existingIndex === -1) timeline.push(item);
     else timeline.splice(existingIndex, 1, item);
+  }
+
+  function rejectedByRiskPolicy(
+    toolCall: AgentEditorToolCall,
+    code: "risk_policy_rejected" | "stale_approval",
+    summary: string,
+  ): AgentEditorToolResult {
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: "rejected",
+      summary,
+      data: {
+        documentRevision: options.editorTools?.getDocumentRevision?.() ?? 0,
+        error: { code, message: summary },
+      },
+    });
+  }
+
+  function currentRiskContext(): { documentObjectCount: number; documentRevision: number } {
+    return {
+      documentObjectCount: options.editorTools?.getDocumentNodeCount() ?? Number.NaN,
+      documentRevision: options.editorTools?.getDocumentRevision?.() ?? Number.NaN,
+    };
+  }
+
+  function discardLocalActionProposal(proposal: ActionProposal): void {
+    approvalRecords.delete(proposal.proposalId);
+    if (proposalIdsByToolCall.get(proposal.toolCallId) === proposal.proposalId) {
+      proposalIdsByToolCall.delete(proposal.toolCallId);
+    }
+    if (state.value.pendingApproval?.proposal.proposalId === proposal.proposalId) {
+      state.value.pendingApproval = undefined;
+    }
+  }
+
+  async function requestActionApproval(
+    event: Extract<AgentEvent, { eventType: "tool_call.requested" }>,
+    timeline: AgentTimelineItem[],
+  ): Promise<void> {
+    const toolCall = event.payload.toolCall;
+    const existingProposalId = proposalIdsByToolCall.get(toolCall.toolCallId);
+    const existing = existingProposalId ? approvalRecords.get(existingProposalId) : undefined;
+    const proposal =
+      existing?.decision === "pending"
+        ? existing.proposal
+        : createActionProposal(toolCall, currentRiskContext(), createId());
+    approvalRecords.set(proposal.proposalId, { proposal, decision: "pending" });
+    proposalIdsByToolCall.set(toolCall.toolCallId, proposal.proposalId);
+    upsertEditorExecution(timeline, {
+      turnId: event.turnId,
+      toolCall,
+      summary: proposal.impact.summary,
+      status: "awaiting_approval",
+      proposal,
+    });
+    if (state.value.activeConversationId === event.conversationId) {
+      state.value.pendingApproval = { turnId: event.turnId, proposal: structuredClone(proposal) };
+      syncState();
+    }
+    if (existing?.decision === "pending") return;
+    try {
+      const accepted = await sendManagementCommand({
+        protocolVersion: AGENT_PROTOCOL_VERSION,
+        commandId: createId(),
+        commandType: "tool.request_approval",
+        documentRef: options.config.documentRef,
+        conversationId: event.conversationId,
+        payload: { turnId: event.turnId, proposal },
+      });
+      if (!accepted) throw new Error("The Action Proposal request was rejected.");
+    } catch (error) {
+      discardLocalActionProposal(proposal);
+      throw error;
+    }
   }
 
   async function executeRequestedEditorTool(
@@ -457,6 +569,36 @@ export function createEditorAgentRuntime(
     if (!result) {
       try {
         if (isPersistentCanvasToolCall(toolCall)) {
+          const approvedProposalId = event.payload.approvedProposalId;
+          if (approvedProposalId) {
+            const approval = approvalRecords.get(approvedProposalId);
+            const currentRevision = options.editorTools.getDocumentRevision?.() ?? 0;
+            if (
+              approval?.decision !== "approved" ||
+              !isActionProposalCurrent(approval.proposal, toolCall, currentRevision)
+            ) {
+              result = rejectedByRiskPolicy(
+                toolCall,
+                "stale_approval",
+                "批准的操作提案已过期或与当前请求不一致。",
+              );
+            }
+          } else {
+            const assessment = evaluateAgentToolRisk(toolCall, currentRiskContext());
+            if (assessment.decision === "approval_required") {
+              await requestActionApproval(event, timeline);
+              return;
+            }
+            if (assessment.decision === "rejected") {
+              result = rejectedByRiskPolicy(
+                toolCall,
+                "risk_policy_rejected",
+                "风险策略拒绝了基于过期文档状态的写入。",
+              );
+            }
+          }
+        }
+        if (!result && isPersistentCanvasToolCall(toolCall)) {
           const lease = state.value.writeLease;
           const invalidLease =
             lease.status !== "owned" ||
@@ -564,7 +706,7 @@ export function createEditorAgentRuntime(
               }
             }
           }
-        } else {
+        } else if (!result) {
           result = options.editorTools.execute(toolCall);
         }
       } catch (error) {
@@ -737,6 +879,63 @@ export function createEditorAgentRuntime(
       });
       if (replayCaughtUp) scheduleEditorToolExecution(event, timeline);
       else replayEditorRequests.set(event.payload.toolCall.toolCallId, { event, timeline });
+    } else if (event.eventType === "tool_call.approval_requested") {
+      const proposal = structuredClone(event.payload.proposal);
+      approvalRecords.set(proposal.proposalId, { proposal, decision: "pending" });
+      proposalIdsByToolCall.set(proposal.toolCallId, proposal.proposalId);
+      replayEditorRequests.delete(proposal.toolCallId);
+      const existing = timeline.find(
+        (candidate) => candidate.kind === "execution" && candidate.id === proposal.toolCallId,
+      );
+      if (existing?.kind === "execution") {
+        timeline.splice(timeline.indexOf(existing), 1, {
+          ...existing,
+          summary: proposal.impact.summary,
+          status: "awaiting_approval",
+          proposal,
+        });
+      } else {
+        timeline.push({
+          id: proposal.toolCallId,
+          turnId: event.turnId,
+          kind: "execution",
+          name: proposal.toolName,
+          summary: proposal.impact.summary,
+          status: "awaiting_approval",
+          arguments: structuredClone(proposal.arguments) as AgentEditorToolCall["arguments"],
+          proposal,
+        });
+      }
+      if (state.value.activeConversationId === event.conversationId) {
+        state.value.pendingApproval = { turnId: event.turnId, proposal };
+      }
+    } else if (event.eventType === "tool_call.approval_resolved") {
+      const record = approvalRecords.get(event.payload.proposalId);
+      if (record) {
+        approvalRecords.set(event.payload.proposalId, {
+          ...record,
+          decision: event.payload.decision,
+        });
+      }
+      const existing = timeline.find(
+        (candidate) => candidate.kind === "execution" && candidate.id === event.payload.toolCallId,
+      );
+      if (existing?.kind === "execution") {
+        timeline.splice(timeline.indexOf(existing), 1, {
+          ...existing,
+          summary: event.payload.reason ?? existing.summary,
+          status:
+            event.payload.decision === "approved"
+              ? "running"
+              : event.payload.decision === "expired"
+                ? "expired"
+                : "rejected",
+        });
+      }
+      replayEditorRequests.delete(event.payload.toolCallId);
+      if (state.value.pendingApproval?.proposal.proposalId === event.payload.proposalId) {
+        state.value.pendingApproval = undefined;
+      }
     } else if (event.eventType === "tool_call.needs_clarification") {
       editorToolRuns.set(event.payload.result.toolCallId, {
         result: structuredClone(event.payload.result),
@@ -1407,6 +1606,44 @@ export function createEditorAgentRuntime(
     return accepted;
   }
 
+  async function resolveActionProposal(
+    decision: "approved" | "rejected" | "expired",
+    documentRevision = options.editorTools?.getDocumentRevision?.() ?? 0,
+  ): Promise<boolean> {
+    const pending = state.value.pendingApproval;
+    const conversationId = state.value.activeConversationId;
+    if (!pending || !conversationId) return false;
+    return sendManagementCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId: createId(),
+      commandType: "tool.resolve_approval",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: {
+        turnId: pending.turnId,
+        proposalId: pending.proposal.proposalId,
+        decision,
+        documentRevision,
+      },
+    });
+  }
+
+  function approveActionProposal(): Promise<boolean> {
+    return resolveActionProposal("approved");
+  }
+
+  function rejectActionProposal(): Promise<boolean> {
+    return resolveActionProposal("rejected");
+  }
+
+  function invalidateApproval(documentRevision: number): Promise<boolean> {
+    const pending = state.value.pendingApproval;
+    if (!pending || pending.proposal.documentRevision === documentRevision) {
+      return Promise.resolve(false);
+    }
+    return resolveActionProposal("expired", documentRevision);
+  }
+
   async function stopAndStartNewTurn(content: string): Promise<boolean> {
     const conversationId = state.value.activeConversationId;
     if (!conversationId) throw new Error("Agent runtime is not ready.");
@@ -1505,6 +1742,8 @@ export function createEditorAgentRuntime(
     supersededAttempts.clear();
     replayEditorRequests.clear();
     editorToolExecutions.clear();
+    approvalRecords.clear();
+    proposalIdsByToolCall.clear();
     turnBatchIds.clear();
     conversations.clear();
     timelines.clear();
@@ -1531,6 +1770,9 @@ export function createEditorAgentRuntime(
     continueTurn,
     resolveClarification,
     invalidateClarification,
+    approveActionProposal,
+    rejectActionProposal,
+    invalidateApproval,
     acquireWriteLease,
     renewWriteLease,
     releaseWriteLease,

@@ -417,6 +417,41 @@ describe("EditorToolExecutor", () => {
     expect(store.nodes).toHaveLength(3);
   });
 
+  it("deletes stable targets through the execution batch without changing selection", () => {
+    const { store, executor } = createHarness();
+    store.setSelectedNodeIds(["tank-1"]);
+    const documentRevision = store.documentRevision;
+
+    const result = executor.execute(
+      {
+        toolCallId: "delete-pumps",
+        name: "nodes.delete",
+        arguments: {
+          targetIds: ["pump-1", "pump-2"],
+          expectedRevision: documentRevision,
+          fencingToken: 11,
+        },
+      },
+      { batchId: "batch-delete" },
+    );
+
+    expect(result).toMatchObject({
+      toolCallId: "delete-pumps",
+      name: "nodes.delete",
+      status: "changed",
+      data: {
+        previousDocumentRevision: documentRevision,
+        documentRevision: documentRevision + 1,
+        targetIds: ["pump-1", "pump-2"],
+      },
+    });
+    expect(store.nodes.map((node) => node.id)).toEqual(["tank-1"]);
+    expect(store.selectedNodeIds).toEqual(["tank-1"]);
+    expect(store.canUndoBatch("batch-delete")).toBe(true);
+    expect(store.undoBatch("batch-delete")).toMatchObject({ status: "changed" });
+    expect(store.nodes.map((node) => node.id)).toEqual(["pump-1", "pump-2", "tank-1"]);
+  });
+
   it("moves, transforms, reorders, aligns, and distributes stable targets in one observable batch", () => {
     const { store, executor } = createHarness();
     store.setSelectedNodeIds(["tank-1"]);

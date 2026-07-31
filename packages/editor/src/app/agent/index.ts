@@ -12,6 +12,18 @@ export type {
 } from "./editorAgentConfig";
 
 export { createEditorAgentRuntime } from "./editorAgentRuntime";
+export {
+  AGENT_TOOL_BASE_RISKS,
+  createActionProposal,
+  evaluateAgentToolRisk,
+  isActionProposalCurrent,
+} from "./riskPolicy";
+export type {
+  AgentRiskAssessment,
+  AgentRiskContext,
+  AgentRiskDecision,
+  AgentToolBaseRisk,
+} from "./riskPolicy";
 export type {
   AgentConversationSummary,
   AgentPendingClarification,

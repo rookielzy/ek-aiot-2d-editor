@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   AGENT_PROTOCOL_VERSION,
   AGENT_TOOL_CATALOG_VERSION,
+  agentToolAffectedObjectCount,
   parseAgentCapabilities,
   parseAgentCommand,
   parseAgentCommandAcceptance,
@@ -11,10 +12,38 @@ import {
   parseAgentEventSubscriptionRequest,
   parseAgentPlanToolCall,
   parseAgentStreamItem,
+  persistentCanvasToolTargetIds,
   type AgentEditorToolCall,
 } from "../index";
 
 describe("Agent protocol v1", () => {
+  it("derives canonical targets and affected-object counts for risk evaluation", () => {
+    const move = parseAgentEditorToolCall({
+      toolCallId: "move-impact",
+      name: "nodes.move",
+      arguments: {
+        targetIds: ["node-b", "node-a"],
+        delta: { x: 1, y: 0 },
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    });
+    const create = parseAgentEditorToolCall({
+      toolCallId: "create-impact",
+      name: "nodes.create",
+      arguments: {
+        materialType: "text",
+        worldPosition: { x: 10, y: 20 },
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    });
+
+    expect(persistentCanvasToolTargetIds(move)).toEqual(["node-a", "node-b"]);
+    expect(agentToolAffectedObjectCount(move)).toBe(2);
+    expect(agentToolAffectedObjectCount(create)).toBe(1);
+  });
+
   it("accepts a compatible raw-reasoning capability declaration", () => {
     expect(
       parseAgentCapabilities({
@@ -371,6 +400,15 @@ describe("Agent protocol v1", () => {
       arguments: {
         targetIds: ["node-1", "node-2"],
         delta: { x: 24, y: -12 },
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    },
+    {
+      toolCallId: "delete-1",
+      name: "nodes.delete",
+      arguments: {
+        targetIds: ["node-1", "node-2"],
         expectedRevision: 7,
         fencingToken: 11,
       },
@@ -772,6 +810,100 @@ describe("Agent protocol v1", () => {
 
     expect(parseAgentStreamItem(requested)).toEqual(requested);
     expect(parseAgentStreamItem(clarification)).toEqual(clarification);
+  });
+
+  it("validates exact Action Proposals and their approval lifecycle", () => {
+    const proposal = {
+      proposalId: "proposal-1",
+      toolCallId: "delete-1",
+      toolName: "nodes.delete",
+      arguments: {
+        targetIds: ["node-1", "node-2"],
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+      targetIds: ["node-1", "node-2"],
+      impact: {
+        affectedObjectCount: 2,
+        documentObjectCount: 8,
+        documentFraction: 0.25,
+        summary: "将删除 2 个对象。",
+      },
+      documentRevision: 7,
+    } as const;
+    const commandEnvelope = {
+      protocolVersion: 1,
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+    } as const;
+
+    expect(
+      parseAgentCommand({
+        ...commandEnvelope,
+        commandId: "request-approval-1",
+        commandType: "tool.request_approval",
+        payload: { turnId: "turn-1", proposal },
+      }),
+    ).toMatchObject({ commandType: "tool.request_approval" });
+    expect(
+      parseAgentCommand({
+        ...commandEnvelope,
+        commandId: "approve-1",
+        commandType: "tool.resolve_approval",
+        payload: {
+          turnId: "turn-1",
+          proposalId: "proposal-1",
+          decision: "approved",
+          documentRevision: 7,
+        },
+      }),
+    ).toMatchObject({ commandType: "tool.resolve_approval" });
+
+    const eventEnvelope = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      turnId: "turn-1",
+      occurredAt: "2026-07-30T08:02:00.000Z",
+      causationId: "request-approval-1",
+      correlationId: "turn-1",
+    } as const;
+    expect(
+      parseAgentStreamItem({
+        ...eventEnvelope,
+        eventId: "approval-requested-1",
+        cursor: "postgres:20",
+        eventType: "tool_call.approval_requested",
+        payload: { proposal },
+      }),
+    ).toMatchObject({ eventType: "tool_call.approval_requested" });
+    expect(
+      parseAgentStreamItem({
+        ...eventEnvelope,
+        eventId: "approval-resolved-1",
+        cursor: "postgres:21",
+        eventType: "tool_call.approval_resolved",
+        payload: {
+          proposalId: "proposal-1",
+          toolCallId: "delete-1",
+          decision: "approved",
+        },
+      }),
+    ).toMatchObject({ eventType: "tool_call.approval_resolved" });
+
+    expect(() =>
+      parseAgentCommand({
+        ...commandEnvelope,
+        commandId: "approve-stale",
+        commandType: "tool.resolve_approval",
+        payload: {
+          turnId: "turn-1",
+          proposalId: "proposal-1",
+          decision: "approved",
+        },
+      }),
+    ).toThrowError(/Agent command/);
   });
 
   it("accepts editor tool result and clarification commands for the original turn", () => {

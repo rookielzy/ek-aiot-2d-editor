@@ -5,6 +5,7 @@ export const AGENT_TOOL_CATALOG_VERSION = 1 as const;
 export const PERSISTENT_CANVAS_TOOL_NAMES = [
   "nodes.create",
   "nodes.duplicate",
+  "nodes.delete",
   "nodes.move",
   "nodes.transform",
   "nodes.set_text",
@@ -701,6 +702,22 @@ export const nodesDuplicateToolCallSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+export const nodesDeleteToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "nodes.delete" },
+    arguments: {
+      type: "object",
+      properties: persistentTargetArguments,
+      required: ["targetIds", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 export const nodesMoveToolCallSchema = {
   type: "object",
   properties: {
@@ -963,6 +980,7 @@ export const agentEditorToolCallSchema = {
     selectionSetToolCallSchema,
     nodesCreateToolCallSchema,
     nodesDuplicateToolCallSchema,
+    nodesDeleteToolCallSchema,
     nodesMoveToolCallSchema,
     nodesTransformToolCallSchema,
     nodesSetTextToolCallSchema,
@@ -1222,6 +1240,46 @@ export const agentEditorToolResultSchema = {
 
 export type AgentEditorToolResult = FromSchema<typeof agentEditorToolResultSchema>;
 
+export const actionProposalSchema = {
+  type: "object",
+  properties: {
+    proposalId: { type: "string", minLength: 1 },
+    toolCallId: { type: "string", minLength: 1 },
+    toolName: { enum: PERSISTENT_CANVAS_TOOL_NAMES },
+    arguments: { type: "object", additionalProperties: true },
+    targetIds: {
+      type: "array",
+      maxItems: 50,
+      uniqueItems: true,
+      items: { type: "string", minLength: 1 },
+    },
+    impact: {
+      type: "object",
+      properties: {
+        affectedObjectCount: { type: "integer", minimum: 0 },
+        documentObjectCount: { type: "integer", minimum: 0 },
+        documentFraction: { type: "number", minimum: 0, maximum: 1 },
+        summary: { type: "string", minLength: 1, maxLength: 500 },
+      },
+      required: ["affectedObjectCount", "documentObjectCount", "documentFraction", "summary"],
+      additionalProperties: false,
+    },
+    documentRevision: { type: "integer", minimum: 0 },
+  },
+  required: [
+    "proposalId",
+    "toolCallId",
+    "toolName",
+    "arguments",
+    "targetIds",
+    "impact",
+    "documentRevision",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export type ActionProposal = FromSchema<typeof actionProposalSchema>;
+
 export const agentExecutionReceiptSchema = {
   type: "object",
   properties: {
@@ -1319,6 +1377,46 @@ export const toolResolveClarificationCommandSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+export const toolRequestApprovalCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "tool.request_approval" },
+    payload: {
+      type: "object",
+      properties: {
+        turnId: turnTargetSchema,
+        proposal: actionProposalSchema,
+      },
+      required: ["turnId", "proposal"],
+      additionalProperties: false,
+    },
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const toolResolveApprovalCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "tool.resolve_approval" },
+    payload: {
+      type: "object",
+      properties: {
+        turnId: turnTargetSchema,
+        proposalId: { type: "string", minLength: 1 },
+        decision: { enum: ["approved", "rejected", "expired"] },
+        documentRevision: { type: "integer", minimum: 0 },
+      },
+      required: ["turnId", "proposalId", "decision", "documentRevision"],
+      additionalProperties: false,
+    },
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 export const agentCommandSchema = {
   anyOf: [
     conversationCreateCommandSchema,
@@ -1339,6 +1437,8 @@ export const agentCommandSchema = {
     toolResultCommandSchema,
     toolReceiptCommandSchema,
     toolResolveClarificationCommandSchema,
+    toolRequestApprovalCommandSchema,
+    toolResolveApprovalCommandSchema,
   ],
 } as const satisfies JSONSchema;
 export type AgentCommand = FromSchema<typeof agentCommandSchema>;
@@ -1725,8 +1825,46 @@ const toolRequestedEventSchema = {
         summary: { type: "string", maxLength: 500 },
         toolCall: agentEditorToolCallSchema,
         argumentsHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
+        approvedProposalId: { type: "string", minLength: 1 },
       },
       required: ["summary", "toolCall"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const toolApprovalRequestedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "tool_call.approval_requested" },
+    payload: {
+      type: "object",
+      properties: { proposal: actionProposalSchema },
+      required: ["proposal"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const toolApprovalResolvedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "tool_call.approval_resolved" },
+    payload: {
+      type: "object",
+      properties: {
+        proposalId: { type: "string", minLength: 1 },
+        toolCallId: { type: "string", minLength: 1 },
+        decision: { enum: ["approved", "rejected", "expired"] },
+        reason: { type: "string", minLength: 1, maxLength: 500 },
+      },
+      required: ["proposalId", "toolCallId", "decision"],
       additionalProperties: false,
     },
   },
@@ -1866,6 +2004,8 @@ export const agentEventSchema = {
     planUpdatedEventSchema,
     contentBlockCompletedEventSchema,
     toolRequestedEventSchema,
+    toolApprovalRequestedEventSchema,
+    toolApprovalResolvedEventSchema,
     toolClarificationEventSchema,
     editorToolExecutionEventSchema,
     toolExecutionEventSchema,

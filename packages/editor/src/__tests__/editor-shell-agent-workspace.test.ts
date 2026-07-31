@@ -635,6 +635,97 @@ describe("EditorShell Agent workspace", () => {
     mounted.app.unmount();
   });
 
+  it("shows exact Action Proposal targets and supports approve or reject", async () => {
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+    const proposal = {
+      proposalId: "proposal-delete-1",
+      toolCallId: "delete-1",
+      toolName: "nodes.delete",
+      arguments: {
+        targetIds: ["pump-1", "pump-2"],
+        expectedRevision: 0,
+        fencingToken: 11,
+      },
+      targetIds: ["pump-1", "pump-2"],
+      impact: {
+        affectedObjectCount: 2,
+        documentObjectCount: 8,
+        documentFraction: 0.25,
+        summary: "将删除 2 个对象。",
+      },
+      documentRevision: 0,
+    } as const;
+    transport.emit(
+      "approval-requested",
+      "cursor-approval-requested",
+      "tool_call.approval_requested",
+      { proposal },
+    );
+    await nextTick();
+
+    const gate = mounted.host.querySelector('[data-testid="agent-approval-gate"]');
+    expect(gate?.textContent).toContain("nodes.delete");
+    expect(gate?.textContent).toContain("将删除 2 个对象。");
+    expect(gate?.textContent).toContain("pump-1");
+    expect(gate?.textContent).toContain("pump-2");
+    expect(gate?.textContent).toContain("expectedRevision");
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-approve-action"]')?.click();
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandType: "tool.resolve_approval",
+        payload: {
+          turnId: "turn-1",
+          proposalId: "proposal-delete-1",
+          decision: "approved",
+          documentRevision: 0,
+        },
+      }),
+    );
+
+    transport.emit("approval-resolved", "cursor-approval-resolved", "tool_call.approval_resolved", {
+      proposalId: "proposal-delete-1",
+      toolCallId: "delete-1",
+      decision: "approved",
+    });
+    transport.emit(
+      "approval-requested-2",
+      "cursor-approval-requested-2",
+      "tool_call.approval_requested",
+      {
+        proposal: {
+          ...proposal,
+          proposalId: "proposal-delete-2",
+          toolCallId: "delete-2",
+        },
+      },
+    );
+    await vi.waitFor(() => {
+      const rejectButton = mounted.host.querySelector<HTMLButtonElement>(
+        '[data-testid="agent-reject-action"]',
+      );
+      expect(rejectButton).not.toBeNull();
+      expect(rejectButton?.disabled).toBe(false);
+    });
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-reject-action"]')!.click();
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandType: "tool.resolve_approval",
+        payload: {
+          turnId: "turn-1",
+          proposalId: "proposal-delete-2",
+          decision: "rejected",
+          documentRevision: 0,
+        },
+      }),
+    );
+
+    mounted.app.unmount();
+  });
+
   it("manages active and archived conversations with a separate delete confirmation", async () => {
     const transport = new FakeAgentTransport();
     const mounted = mountEditorShell({ agent: createAgentConfig(transport) });

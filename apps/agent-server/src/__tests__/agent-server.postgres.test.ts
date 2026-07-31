@@ -3,7 +3,11 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 
 import { sql, type Kysely } from "kysely";
 import { PgBoss } from "pg-boss";
-import type { AgentEditorToolResult, AgentExecutionReceipt } from "@ek-aiot/agent-protocol";
+import type {
+  ActionProposal,
+  AgentEditorToolResult,
+  AgentExecutionReceipt,
+} from "@ek-aiot/agent-protocol";
 
 import {
   createPostgresAgentApplication,
@@ -80,6 +84,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
 
   beforeEach(async () => {
     await boss.deleteAllJobs(TURN_WAKEUP_QUEUE);
+    await database.deleteFrom("agent_approval_proposals").execute();
     await database.deleteFrom("agent_execution_receipts").execute();
     await database.deleteFrom("agent_execution_batches").execute();
     await database.deleteFrom("agent_write_leases").execute();
@@ -1405,6 +1410,169 @@ describeDatabase("Agent server PostgreSQL application", () => {
     ).toHaveLength(1);
     await expect(worker.processTurn(turnAcceptance.turnId)).resolves.toEqual({
       status: "completed",
+    });
+  });
+
+  it("persists and approves one exact Action Proposal before reissuing the original tool call", async () => {
+    const application = createApplication();
+    const documentRef = "document-approval";
+    const conversationId = "conversation-approval";
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-approval-conversation",
+      commandType: "conversation.create",
+      documentRef,
+      conversationId,
+      payload: {},
+    });
+    const leaseAcceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "approval-lease",
+      commandType: "write_lease.acquire",
+      documentRef,
+      conversationId,
+      payload: { ownerId: "editor-owner" },
+    });
+    const fencingToken = leaseAcceptance.writeLease?.fencingToken;
+    if (!fencingToken) throw new Error("Expected a write execution lease.");
+    const turnAcceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "approval-turn",
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "删除循环泵" },
+    });
+    if (!turnAcceptance.turnId) throw new Error("Expected an Agent turn.");
+    const model = createScriptedAgentModel([
+      {
+        status: "continue",
+        toolCalls: [
+          {
+            toolCallId: "provider-delete-1",
+            name: "nodes.delete",
+            arguments: {
+              targetIds: ["node-1"],
+              expectedRevision: 7,
+              fencingToken,
+            },
+          },
+        ],
+      },
+    ]);
+    const worker = createTurnWorker(database, model, {
+      editorToolCallId: () => "internal-delete-1",
+    });
+    await expect(worker.processTurn(turnAcceptance.turnId)).resolves.toEqual({
+      status: "awaiting_tool_result",
+    });
+    const proposal: ActionProposal = {
+      proposalId: "proposal-delete-1",
+      toolCallId: "internal-delete-1",
+      toolName: "nodes.delete",
+      arguments: {
+        targetIds: ["node-1"],
+        expectedRevision: 7,
+        fencingToken,
+      },
+      targetIds: ["node-1"],
+      impact: {
+        affectedObjectCount: 1,
+        documentObjectCount: 4,
+        documentFraction: 0.25,
+        summary: "将删除 1 个对象。",
+      },
+      documentRevision: 7,
+    };
+
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "request-delete-approval",
+        commandType: "tool.request_approval",
+        documentRef,
+        conversationId,
+        payload: { turnId: turnAcceptance.turnId, proposal },
+      }),
+    ).resolves.toMatchObject({ status: "accepted", turnId: turnAcceptance.turnId });
+    await expect(
+      database
+        .selectFrom("agent_approval_proposals")
+        .select([
+          "proposal_id",
+          "tool_call_id",
+          "tool_name",
+          "arguments",
+          "target_ids",
+          "impact",
+          "document_revision",
+          "decision",
+        ])
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({
+      proposal_id: "proposal-delete-1",
+      tool_call_id: "internal-delete-1",
+      tool_name: "nodes.delete",
+      arguments: proposal.arguments,
+      target_ids: ["node-1"],
+      impact: proposal.impact,
+      document_revision: 7,
+      decision: "pending",
+    });
+    await expect(
+      database
+        .selectFrom("agent_turns")
+        .select("status")
+        .where("turn_id", "=", turnAcceptance.turnId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({ status: "awaiting_approval" });
+
+    const approval = {
+      protocolVersion: 1,
+      commandId: "approve-delete",
+      commandType: "tool.resolve_approval",
+      documentRef,
+      conversationId,
+      payload: {
+        turnId: turnAcceptance.turnId,
+        proposalId: "proposal-delete-1",
+        decision: "approved",
+        documentRevision: 7,
+      },
+    } as const;
+    await expect(application.execute(approval)).resolves.toMatchObject({
+      status: "accepted",
+      turnId: turnAcceptance.turnId,
+    });
+    await expect(application.execute(approval)).resolves.toMatchObject({ status: "duplicate" });
+    await expect(
+      database
+        .selectFrom("agent_approval_proposals")
+        .select(["decision", "resolved_at"])
+        .executeTakeFirstOrThrow(),
+    ).resolves.toMatchObject({ decision: "approved", resolved_at: expect.any(Date) });
+
+    const events = await application.listEvents(documentRef);
+    expect(
+      events
+        .filter((event) => event.eventType.startsWith("tool_call."))
+        .map((event) => event.eventType),
+    ).toEqual([
+      "tool_call.requested",
+      "tool_call.approval_requested",
+      "tool_call.approval_resolved",
+      "tool_call.requested",
+    ]);
+    expect(events.at(-2)).toMatchObject({
+      eventType: "tool_call.requested",
+      payload: {
+        approvedProposalId: "proposal-delete-1",
+        toolCall: {
+          toolCallId: "internal-delete-1",
+          name: "nodes.delete",
+          arguments: proposal.arguments,
+        },
+      },
     });
   });
 

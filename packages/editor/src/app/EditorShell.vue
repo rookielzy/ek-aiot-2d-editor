@@ -261,6 +261,7 @@ watch(
   () => store.documentRevision,
   (documentRevision) => {
     void agentRuntime.value?.invalidateClarification(documentRevision);
+    void agentRuntime.value?.invalidateApproval(documentRevision);
   },
 );
 

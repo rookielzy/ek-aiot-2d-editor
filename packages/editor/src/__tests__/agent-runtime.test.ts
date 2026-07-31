@@ -639,6 +639,7 @@ describe("editor Agent runtime", () => {
     };
     const editorTools: EditorToolExecutor = {
       execute: vi.fn(() => result),
+      getDocumentNodeCount: () => 0,
       clearHighlights: vi.fn(),
     };
     const ids = ["bootstrap", "tool-result-command", "clarification-command"];
@@ -723,6 +724,344 @@ describe("editor Agent runtime", () => {
     expect(editorTools.clearHighlights).toHaveBeenCalledTimes(4);
   });
 
+  it("gates a large write on its exact Action Proposal before using the normal commit chain", async () => {
+    setActivePinia(createPinia());
+    const store = createEditorStore(`agent-runtime-approval-${crypto.randomUUID()}`)();
+    const document = store.exportDocument();
+    document.nodes = Array.from({ length: 10 }, (_, index) => ({
+      id: `node-${String(index + 1)}`,
+      type: "device",
+      name: `设备 ${String(index + 1)}`,
+      visual: {
+        x: index * 20,
+        y: 20,
+        width: 10,
+        height: 10,
+        rotation: 0,
+        zIndex: index,
+        scaleX: 1,
+        scaleY: 1,
+        opacity: 1,
+        visible: true,
+        fill: "#ffffff",
+        stroke: "#0f172a",
+        strokeWidth: 1,
+      },
+      businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    }));
+    store.resetDocument(document, "approval runtime test");
+    const executor = createEditorToolExecutor({
+      store,
+      highlight: { show: vi.fn(), clear: vi.fn() },
+    });
+    const execute = vi.spyOn(executor, "execute");
+    const transport = new FakeAgentTransport();
+    const config = createCompleteConfig(transport);
+    const commitAgentDocument = vi.fn(async (request: AgentDocumentCommitRequest) => ({
+      commitId: `commit-${request.toolCallId}`,
+      revision: request.afterRevision,
+    }));
+    config.documentCommitAdapter = { commitAgentDocument };
+    const ids = [
+      "bootstrap",
+      "proposal-1",
+      "request-approval-command",
+      "approve-command",
+      "batch-approved",
+      "receipt-approved",
+    ];
+    const runtime = createEditorAgentRuntime({
+      config,
+      editorTools: executor,
+      ownerId: "editor-owner",
+      clock: () => new Date("2026-07-30T08:00:00.000Z"),
+      createId: () => ids.shift() ?? "unexpected",
+    });
+    await runtime.start();
+    transport.emit(
+      createEvent("lease-approval", "cursor-lease-approval", "write_lease.acquired", {
+        ownerId: "editor-owner",
+        fencingToken: 41,
+        renewedAt: "2026-07-30T07:59:50.000Z",
+        expiresAt: "2026-07-30T08:00:30.000Z",
+      }),
+    );
+    const expectedRevision = store.documentRevision;
+    const toolCall = {
+      toolCallId: "large-move-1",
+      name: "nodes.move",
+      arguments: {
+        targetIds: Array.from({ length: 10 }, (_, index) => `node-${String(index + 1)}`),
+        delta: { x: 5, y: 0 },
+        expectedRevision,
+        fencingToken: 41,
+      },
+    } as const;
+    transport.emit(
+      createEvent(
+        "large-request",
+        "cursor-large-request",
+        "tool_call.requested",
+        {
+          summary: "移动全部设备。",
+          argumentsHash: "a".repeat(64),
+          toolCall,
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandId: "request-approval-command",
+        commandType: "tool.request_approval",
+        payload: {
+          turnId: "turn-1",
+          proposal: {
+            proposalId: "proposal-1",
+            toolCallId: "large-move-1",
+            toolName: "nodes.move",
+            arguments: toolCall.arguments,
+            targetIds: [...toolCall.arguments.targetIds].sort(),
+            documentRevision: expectedRevision,
+            impact: { affectedObjectCount: 10, documentObjectCount: 10, documentFraction: 1 },
+          },
+        },
+      }),
+    );
+    expect(execute).not.toHaveBeenCalled();
+    expect(commitAgentDocument).not.toHaveBeenCalled();
+    expect(store.nodes[0]?.visual.x).toBe(0);
+    const requestCommand = transport.commands[transport.commands.length - 1];
+    if (requestCommand?.commandType !== "tool.request_approval") {
+      throw new Error("Expected an approval request command.");
+    }
+    const proposal = requestCommand.payload.proposal;
+    transport.emit(
+      createEvent(
+        "approval-requested",
+        "cursor-approval-requested",
+        "tool_call.approval_requested",
+        {
+          proposal,
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    expect(runtime.state.value.pendingApproval).toMatchObject({ proposal });
+
+    await expect(runtime.approveActionProposal()).resolves.toBe(true);
+    expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+      commandId: "approve-command",
+      commandType: "tool.resolve_approval",
+      payload: {
+        turnId: "turn-1",
+        proposalId: "proposal-1",
+        decision: "approved",
+        documentRevision: expectedRevision,
+      },
+    });
+    transport.emit(
+      createEvent(
+        "approval-resolved",
+        "cursor-approval-resolved",
+        "tool_call.approval_resolved",
+        {
+          proposalId: "proposal-1",
+          toolCallId: "large-move-1",
+          decision: "approved",
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    transport.emit(
+      createEvent(
+        "approved-request",
+        "cursor-approved-request",
+        "tool_call.requested",
+        {
+          summary: "移动全部设备。",
+          argumentsHash: "a".repeat(64),
+          approvedProposalId: "proposal-1",
+          toolCall,
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandId: "receipt-approved",
+        commandType: "tool.receipt",
+        payload: { receipt: { toolCallId: "large-move-1", batchId: "batch-approved" } },
+      }),
+    );
+    expect(execute).toHaveBeenCalledOnce();
+    expect(commitAgentDocument).toHaveBeenCalledOnce();
+    expect(store.nodes[0]?.visual.x).toBe(5);
+    expect(runtime.state.value.pendingApproval).toBeUndefined();
+    runtime.dispose();
+  });
+
+  it("does not execute an approved proposal after the document revision changes", async () => {
+    const transport = new FakeAgentTransport();
+    let documentRevision = 7;
+    const execute = vi.fn<EditorToolExecutor["execute"]>();
+    const editorTools: EditorToolExecutor = {
+      execute,
+      getDocumentRevision: () => documentRevision,
+      getDocumentNodeCount: () => 4,
+      clearHighlights: vi.fn(),
+    };
+    const ids = ["bootstrap", "proposal-stale", "request-stale", "approve-stale", "stale-result"];
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      editorTools,
+      createId: () => ids.shift() ?? "unexpected",
+    });
+    await runtime.start();
+    const toolCall = {
+      toolCallId: "delete-stale",
+      name: "nodes.delete",
+      arguments: { targetIds: ["node-1"], expectedRevision: 7, fencingToken: 11 },
+    } as const;
+    transport.emit(
+      createEvent(
+        "delete-request",
+        "cursor-delete-request",
+        "tool_call.requested",
+        {
+          summary: "删除节点。",
+          argumentsHash: "b".repeat(64),
+          toolCall,
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandType: "tool.request_approval",
+      }),
+    );
+    const requestCommand = transport.commands[transport.commands.length - 1];
+    if (requestCommand?.commandType !== "tool.request_approval")
+      throw new Error("Missing proposal");
+    const proposal = requestCommand.payload.proposal;
+    transport.emit(
+      createEvent(
+        "delete-proposal",
+        "cursor-delete-proposal",
+        "tool_call.approval_requested",
+        {
+          proposal,
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    documentRevision = 8;
+    await expect(runtime.approveActionProposal()).resolves.toBe(true);
+    expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+      commandType: "tool.resolve_approval",
+      payload: { proposalId: "proposal-stale", decision: "approved", documentRevision: 8 },
+    });
+    transport.emit(
+      createEvent(
+        "delete-approved",
+        "cursor-delete-approved",
+        "tool_call.approval_resolved",
+        {
+          proposalId: "proposal-stale",
+          toolCallId: "delete-stale",
+          decision: "approved",
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    transport.emit(
+      createEvent(
+        "delete-reissued",
+        "cursor-delete-reissued",
+        "tool_call.requested",
+        {
+          summary: "删除节点。",
+          argumentsHash: "b".repeat(64),
+          approvedProposalId: "proposal-stale",
+          toolCall,
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandId: "stale-result",
+        commandType: "tool.result",
+        payload: { result: { status: "rejected", data: { error: { code: "stale_approval" } } } },
+      }),
+    );
+    expect(execute).not.toHaveBeenCalled();
+    runtime.dispose();
+  });
+
+  it("reports a failed tool result when the approval request is rejected", async () => {
+    const transport = new FakeAgentTransport();
+    const execute = vi.fn<EditorToolExecutor["execute"]>();
+    const ids = ["bootstrap", "proposal-rejected", "request-rejected", "failed-result"];
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      editorTools: {
+        execute,
+        getDocumentRevision: () => 7,
+        getDocumentNodeCount: () => 1,
+        clearHighlights: vi.fn(),
+      },
+      createId: () => ids.shift() ?? "unexpected",
+    });
+    await runtime.start();
+    transport.acceptance = { status: "rejected", reason: "proposal persistence failed" };
+    transport.emit(
+      createEvent(
+        "rejected-approval-request",
+        "cursor-rejected-approval-request",
+        "tool_call.requested",
+        {
+          summary: "删除节点。",
+          argumentsHash: "d".repeat(64),
+          toolCall: {
+            toolCallId: "delete-rejected",
+            name: "nodes.delete",
+            arguments: { targetIds: ["node-1"], expectedRevision: 7, fencingToken: 11 },
+          },
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandId: "failed-result",
+        commandType: "tool.result",
+        payload: {
+          result: {
+            status: "failed",
+            data: { error: { code: "editor_tool_execution_failed" } },
+          },
+        },
+      }),
+    );
+    expect(execute).not.toHaveBeenCalled();
+    expect(runtime.state.value.pendingApproval).toBeUndefined();
+    runtime.dispose();
+  });
+
   it("executes a repeated toolCallId once and reports executor failures as tool results", async () => {
     const transport = new FakeAgentTransport();
     const execute = vi
@@ -745,7 +1084,7 @@ describe("editor Agent runtime", () => {
       });
     const runtime = createEditorAgentRuntime({
       config: createCompleteConfig(transport),
-      editorTools: { execute, clearHighlights: vi.fn() },
+      editorTools: { execute, getDocumentNodeCount: () => 0, clearHighlights: vi.fn() },
       createId: (() => {
         const ids = ["bootstrap", "result-once", "result-failed"];
         return () => ids.shift() ?? "unexpected";
@@ -1370,6 +1709,7 @@ describe("editor Agent runtime", () => {
     const editorTools: EditorToolExecutor = {
       execute,
       getDocumentRevision: () => 7,
+      getDocumentNodeCount: () => 0,
       exportDocument: () => ({
         schemaVersion: 1,
         canvas: {
@@ -1513,7 +1853,7 @@ describe("editor Agent runtime", () => {
     const execute = vi.fn<EditorToolExecutor["execute"]>();
     const runtime = createEditorAgentRuntime({
       config: createCompleteConfig(transport),
-      editorTools: { execute, clearHighlights: vi.fn() },
+      editorTools: { execute, getDocumentNodeCount: () => 0, clearHighlights: vi.fn() },
     });
 
     await runtime.start();
@@ -1544,6 +1884,7 @@ describe("editor Agent runtime", () => {
       config: createCompleteConfig(transport),
       editorTools: {
         execute: vi.fn(() => staleResult),
+        getDocumentNodeCount: () => 0,
         clearHighlights: vi.fn(),
       },
       createId: (() => {
