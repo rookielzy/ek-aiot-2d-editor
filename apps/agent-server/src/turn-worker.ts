@@ -1,9 +1,15 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import { sql, type Kysely, type Selectable } from "kysely";
 
 import { appendAgentEvent } from "./application.js";
 import type { AgentDatabase, AgentTurnsTable } from "./database.js";
+import {
+  parseAgentPlanToolCall,
+  type AgentPlanStep,
+  type AgentPlanToolCall,
+} from "@ek-aiot/agent-protocol";
 
 export interface AgentModelInput {
   attemptId: string;
@@ -35,6 +41,10 @@ export type AgentModelResult =
         code: string;
         message: string;
       };
+    }
+  | {
+      status: "continue";
+      toolCalls: AgentPlanToolCall[];
     };
 
 export interface AgentModel {
@@ -50,7 +60,13 @@ type ScriptedModelStep =
 
 export interface TurnWorker {
   processTurn(turnId: string): Promise<{
-    status: "completed" | "failed" | "stopped" | "superseded" | "already_terminal";
+    status:
+      | "completed"
+      | "failed"
+      | "stopped"
+      | "superseded"
+      | "awaiting_continue"
+      | "already_terminal";
   }>;
   interruptTurn(turnId: string): void;
 }
@@ -96,6 +112,11 @@ function isTerminal(
 }
 
 class TurnSupersededError extends Error {}
+class RuntimeBudgetExceededError extends Error {}
+
+function planIdForTurn(turnId: string): string {
+  return `${turnId}:plan`;
+}
 
 export function createTurnWorker(
   database: Kysely<AgentDatabase>,
@@ -109,6 +130,108 @@ export function createTurnWorker(
   const activeControllers = new Map<string, AbortController>();
   if (!Number.isInteger(maxModelAttempts) || maxModelAttempts < 1) {
     throw new Error("maxModelAttempts must be a positive integer.");
+  }
+
+  async function processPlanToolCall(
+    connection: Kysely<AgentDatabase>,
+    turn: Selectable<AgentTurnsTable>,
+    candidate: AgentPlanToolCall,
+  ): Promise<void> {
+    const toolCall = parseAgentPlanToolCall(candidate);
+    await connection.transaction().execute(async (transaction) => {
+      const execution = await transaction
+        .selectFrom("agent_turns")
+        .select(["status", "generation"])
+        .where("turn_id", "=", turn.turn_id)
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      if (execution.status !== "running" || execution.generation !== turn.generation) {
+        throw new TurnSupersededError();
+      }
+      const duplicate = await transaction
+        .selectFrom("agent_plan_tool_calls")
+        .select(["name", "arguments"])
+        .where("tool_call_id", "=", toolCall.toolCallId)
+        .executeTakeFirst();
+      if (duplicate) {
+        if (
+          duplicate.name !== toolCall.name ||
+          !isDeepStrictEqual(duplicate.arguments, toolCall.arguments)
+        ) {
+          throw new Error("plan toolCallId was reused with different arguments.");
+        }
+        return;
+      }
+
+      const current = await transaction
+        .selectFrom("agent_plan_versions")
+        .select(["version", "steps"])
+        .where("plan_id", "=", planIdForTurn(turn.turn_id))
+        .orderBy("version", "desc")
+        .executeTakeFirst();
+      let steps: AgentPlanStep[];
+      let change: "created" | "replanned" | "step_updated";
+      if (toolCall.name === "plan.replace") {
+        const stepIds = new Set(toolCall.arguments.steps.map((step) => step.stepId));
+        if (stepIds.size !== toolCall.arguments.steps.length) {
+          throw new Error("plan.replace requires unique stepId values.");
+        }
+        steps = toolCall.arguments.steps.map((step) => ({ ...step }));
+        change = current ? "replanned" : "created";
+      } else {
+        if (!current) throw new Error("plan.update_step requires an existing plan.");
+        let found = false;
+        steps = current.steps.map((step) => {
+          if (step.stepId !== toolCall.arguments.stepId) return step;
+          found = true;
+          return { ...step, status: toolCall.arguments.status };
+        });
+        if (!found) throw new Error("plan.update_step targeted an unknown stepId.");
+        change = "step_updated";
+      }
+
+      const version = (current?.version ?? 0) + 1;
+      const occurredAt = clock();
+      await transaction
+        .insertInto("agent_plan_versions")
+        .values({
+          plan_id: planIdForTurn(turn.turn_id),
+          turn_id: turn.turn_id,
+          version,
+          change,
+          steps,
+          created_at: occurredAt,
+        })
+        .executeTakeFirstOrThrow();
+      await transaction
+        .insertInto("agent_plan_tool_calls")
+        .values({
+          tool_call_id: toolCall.toolCallId,
+          turn_id: turn.turn_id,
+          name: toolCall.name,
+          arguments: toolCall.arguments,
+          plan_version: version,
+          created_at: occurredAt,
+        })
+        .executeTakeFirstOrThrow();
+      await appendAgentEvent(transaction, eventId(), {
+        eventType: change === "created" ? "plan.created" : "plan.updated",
+        documentRef: turn.document_ref,
+        conversationId: turn.conversation_id,
+        turnId: turn.turn_id,
+        ...(turn.batch_id ? { batchId: turn.batch_id } : {}),
+        occurredAt,
+        causationId: toolCall.toolCallId,
+        correlationId: turn.turn_id,
+        payload: {
+          planId: planIdForTurn(turn.turn_id),
+          version,
+          ...(current ? { previousVersion: current.version } : {}),
+          change,
+          steps,
+        },
+      });
+    });
   }
 
   async function appendContentDelta(
@@ -184,28 +307,157 @@ export function createTurnWorker(
     if (isTerminal(turn.status)) {
       return { status: turn.status === "stopped" ? "stopped" : "already_terminal" };
     }
+    if (turn.status === "awaiting_continue") return { status: "awaiting_continue" };
 
     if (turn.status === "queued") {
       const occurredAt = clock();
       await connection.transaction().execute(async (transaction) => {
-        await transaction
+        const started = await transaction
           .updateTable("agent_turns")
-          .set({ status: "running" })
+          .set({ status: "running", runtime_started_at: occurredAt })
           .where("turn_id", "=", turnId)
           .where("status", "=", "queued")
-          .executeTakeFirstOrThrow();
+          .where("generation", "=", turn.generation)
+          .executeTakeFirst();
+        if (started.numUpdatedRows !== 1n) throw new TurnSupersededError();
         await appendAgentEvent(transaction, eventId(), {
           eventType: "turn.started",
           documentRef: turn.document_ref,
           conversationId: turn.conversation_id,
           turnId,
+          ...(turn.batch_id ? { batchId: turn.batch_id } : {}),
           occurredAt,
           causationId: turnId,
           correlationId: turnId,
           payload: { status: "running" },
         });
       });
-      turn = { ...turn, status: "running" };
+      turn = { ...turn, status: "running", runtime_started_at: occurredAt };
+    } else if (turn.runtime_started_at === null) {
+      const occurredAt = clock();
+      await connection
+        .updateTable("agent_turns")
+        .set({ runtime_started_at: occurredAt })
+        .where("turn_id", "=", turnId)
+        .executeTakeFirstOrThrow();
+      turn = { ...turn, runtime_started_at: occurredAt };
+    }
+
+    let modelContinuationsUsed = turn.budget_model_used;
+    let toolCallsUsed = turn.budget_tool_used;
+    let runtimeUsedMs = turn.budget_runtime_used_ms;
+    let runtimeStartedAt = turn.runtime_started_at ?? clock();
+    let pendingPlanToolCalls = [...turn.pending_plan_tool_calls];
+
+    async function accountRuntime(): Promise<void> {
+      const boundary = clock();
+      const nextRuntimeUsedMs =
+        runtimeUsedMs + Math.max(0, boundary.getTime() - runtimeStartedAt.getTime());
+      const updated = await connection
+        .updateTable("agent_turns")
+        .set({ budget_runtime_used_ms: nextRuntimeUsedMs, runtime_started_at: boundary })
+        .where("turn_id", "=", turnId)
+        .where("status", "=", "running")
+        .where("generation", "=", turn.generation)
+        .executeTakeFirst();
+      if (updated.numUpdatedRows !== 1n) throw new TurnSupersededError();
+      runtimeUsedMs = nextRuntimeUsedMs;
+      runtimeStartedAt = boundary;
+    }
+
+    async function completedResultSummary(): Promise<string> {
+      const plan = await connection
+        .selectFrom("agent_plan_versions")
+        .select("steps")
+        .where("plan_id", "=", planIdForTurn(turnId))
+        .orderBy("version", "desc")
+        .executeTakeFirst();
+      if (!plan) return "已保留当前回合已经完成的结果。";
+      const completed = plan.steps.filter(
+        (step) => step.status === "completed" || step.status === "skipped",
+      ).length;
+      return `已保留 ${completed}/${plan.steps.length} 个已处理计划步骤。`;
+    }
+
+    async function pauseForBudget(
+      exhausted: "model_continuations" | "tool_calls" | "runtime_ms",
+      used: number,
+      limit: number,
+    ): ReturnType<TurnWorker["processTurn"]> {
+      await accountRuntime();
+      const summary = await completedResultSummary();
+      const budgetUsed = exhausted === "runtime_ms" ? runtimeUsedMs : used;
+      return connection.transaction().execute(async (transaction) => {
+        const current = await transaction
+          .selectFrom("agent_turns")
+          .select(["status", "generation"])
+          .where("turn_id", "=", turnId)
+          .forUpdate()
+          .executeTakeFirstOrThrow();
+        if (current.status === "stopped") return { status: "stopped" };
+        if (current.generation !== turn.generation) return { status: "superseded" };
+        await transaction
+          .updateTable("agent_turns")
+          .set({
+            status: "awaiting_continue",
+            budget_runtime_used_ms: runtimeUsedMs,
+            runtime_started_at: null,
+          })
+          .where("turn_id", "=", turnId)
+          .executeTakeFirstOrThrow();
+        await appendAgentEvent(transaction, eventId(), {
+          eventType: "turn.waiting",
+          documentRef: turn.document_ref,
+          conversationId: turn.conversation_id,
+          turnId,
+          ...(turn.batch_id ? { batchId: turn.batch_id } : {}),
+          occurredAt: clock(),
+          causationId: turnId,
+          correlationId: turnId,
+          payload: {
+            status: "awaiting_continue",
+            budget: { exhausted, used: budgetUsed, limit },
+            continueBudget: {
+              modelContinuations: turn.budget_model_limit,
+              toolCalls: turn.budget_tool_limit,
+              runtimeMs: turn.budget_runtime_limit_ms,
+            },
+            summary,
+          },
+        });
+        return { status: "awaiting_continue" };
+      });
+    }
+
+    async function processPendingPlanTools(): Promise<
+      Awaited<ReturnType<TurnWorker["processTurn"]>> | undefined
+    > {
+      while (pendingPlanToolCalls.length > 0) {
+        await accountRuntime();
+        if (runtimeUsedMs >= turn.budget_runtime_limit_ms) {
+          return pauseForBudget("runtime_ms", runtimeUsedMs, turn.budget_runtime_limit_ms);
+        }
+        if (toolCallsUsed >= turn.budget_tool_limit) {
+          return pauseForBudget("tool_calls", toolCallsUsed, turn.budget_tool_limit);
+        }
+        const toolCall = pendingPlanToolCalls[0];
+        if (!toolCall) break;
+        await processPlanToolCall(connection, turn, toolCall);
+        pendingPlanToolCalls = pendingPlanToolCalls.slice(1);
+        toolCallsUsed += 1;
+        const persisted = await connection
+          .updateTable("agent_turns")
+          .set({
+            budget_tool_used: toolCallsUsed,
+            pending_plan_tool_calls: pendingPlanToolCalls,
+          })
+          .where("turn_id", "=", turnId)
+          .where("status", "=", "running")
+          .where("generation", "=", turn.generation)
+          .executeTakeFirst();
+        if (persisted.numUpdatedRows !== 1n) throw new TurnSupersededError();
+      }
+      return undefined;
     }
 
     const userMessageEvent = await connection
@@ -225,88 +477,151 @@ export function createTurnWorker(
     let result: AgentModelResult | undefined;
     let completedAttemptId: string | undefined;
     let completedContent: { reasoning?: string; reply: string } | undefined;
-    for (let attemptNumber = 1; attemptNumber <= maxModelAttempts; attemptNumber += 1) {
-      const currentAttemptId = attemptId();
-      const controller = new AbortController();
-      activeControllers.set(turnId, controller);
-      const accumulated = new Map<AgentModelDelta["kind"], string>();
-      let deltaWrites = Promise.resolve();
-      try {
-        const attemptResult = await model.generate(
-          {
-            attemptId: currentAttemptId,
-            turnId,
-            documentRef: turn.document_ref,
-            conversationId: turn.conversation_id,
-            userMessage: userMessageFromPayload(userMessageEvent.payload),
-            signal: controller.signal,
-          },
-          {
-            emit: (delta) => {
-              deltaWrites = deltaWrites.then(() =>
-                appendContentDelta(
-                  connection,
-                  turn,
-                  turn.generation,
-                  currentAttemptId,
-                  accumulated,
-                  delta,
-                ),
-              );
-              return deltaWrites;
-            },
-          },
-        );
-        await deltaWrites;
-        if (attemptResult.status === "completed") {
-          const streamedReasoning = accumulated.get("reasoning");
-          const streamedReply = accumulated.get("assistant");
-          if (
-            (streamedReasoning !== undefined && streamedReasoning !== attemptResult.reasoning) ||
-            (streamedReply !== undefined && streamedReply !== attemptResult.reply)
-          ) {
-            throw new Error("The completed model content differs from its streamed content.");
-          }
-          result = attemptResult;
-          completedAttemptId = currentAttemptId;
-          completedContent = {
-            ...(attemptResult.reasoning !== undefined
-              ? { reasoning: attemptResult.reasoning }
-              : {}),
-            reply: attemptResult.reply,
-          };
-        } else {
-          result = attemptResult;
-          await interruptAttempt(connection, turnId, currentAttemptId);
+    const recoveredPendingResult = await processPendingPlanTools();
+    if (recoveredPendingResult) return recoveredPendingResult;
+    while (!result) {
+      for (let attemptNumber = 1; attemptNumber <= maxModelAttempts; attemptNumber += 1) {
+        await accountRuntime();
+        if (runtimeUsedMs >= turn.budget_runtime_limit_ms) {
+          return pauseForBudget("runtime_ms", runtimeUsedMs, turn.budget_runtime_limit_ms);
         }
-        break;
-      } catch (error) {
-        await deltaWrites.catch(() => undefined);
-        await interruptAttempt(connection, turnId, currentAttemptId);
-        const current = await connection
-          .selectFrom("agent_turns")
-          .select(["status", "generation"])
+        if (toolCallsUsed >= turn.budget_tool_limit) {
+          return pauseForBudget("tool_calls", toolCallsUsed, turn.budget_tool_limit);
+        }
+        if (modelContinuationsUsed >= turn.budget_model_limit) {
+          return pauseForBudget(
+            "model_continuations",
+            modelContinuationsUsed,
+            turn.budget_model_limit,
+          );
+        }
+        modelContinuationsUsed += 1;
+        const persisted = await connection
+          .updateTable("agent_turns")
+          .set({ budget_model_used: modelContinuationsUsed })
           .where("turn_id", "=", turnId)
-          .executeTakeFirstOrThrow();
-        if (current.status === "stopped") return { status: "stopped" };
-        if (current.generation !== turn.generation || error instanceof TurnSupersededError) {
-          return { status: "superseded" };
+          .where("status", "=", "running")
+          .where("generation", "=", turn.generation)
+          .executeTakeFirst();
+        if (persisted.numUpdatedRows !== 1n) throw new TurnSupersededError();
+        const currentAttemptId = attemptId();
+        const controller = new AbortController();
+        activeControllers.set(turnId, controller);
+        const accumulated = new Map<AgentModelDelta["kind"], string>();
+        let deltaWrites = Promise.resolve();
+        let runtimeBudgetTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const remainingRuntimeMs = turn.budget_runtime_limit_ms - runtimeUsedMs;
+          const runtimeBudgetExceeded = new Promise<never>((_resolve, reject) => {
+            runtimeBudgetTimer = setTimeout(() => {
+              const error = new RuntimeBudgetExceededError(
+                "The Agent turn exhausted its runtime budget.",
+              );
+              controller.abort(error);
+              reject(error);
+            }, remainingRuntimeMs);
+          });
+          const attemptResult = await Promise.race([
+            model.generate(
+              {
+                attemptId: currentAttemptId,
+                turnId,
+                documentRef: turn.document_ref,
+                conversationId: turn.conversation_id,
+                userMessage: userMessageFromPayload(userMessageEvent.payload),
+                signal: controller.signal,
+              },
+              {
+                emit: (delta) => {
+                  deltaWrites = deltaWrites.then(() =>
+                    appendContentDelta(
+                      connection,
+                      turn,
+                      turn.generation,
+                      currentAttemptId,
+                      accumulated,
+                      delta,
+                    ),
+                  );
+                  return deltaWrites;
+                },
+              },
+            ),
+            runtimeBudgetExceeded,
+          ]);
+          await deltaWrites;
+          await accountRuntime();
+          if (attemptResult.status === "completed") {
+            const streamedReasoning = accumulated.get("reasoning");
+            const streamedReply = accumulated.get("assistant");
+            if (
+              (streamedReasoning !== undefined && streamedReasoning !== attemptResult.reasoning) ||
+              (streamedReply !== undefined && streamedReply !== attemptResult.reply)
+            ) {
+              throw new Error("The completed model content differs from its streamed content.");
+            }
+            result = attemptResult;
+            completedAttemptId = currentAttemptId;
+            completedContent = {
+              ...(attemptResult.reasoning !== undefined
+                ? { reasoning: attemptResult.reasoning }
+                : {}),
+              reply: attemptResult.reply,
+            };
+          } else {
+            result = attemptResult;
+            await interruptAttempt(connection, turnId, currentAttemptId);
+          }
+          break;
+        } catch (error) {
+          await deltaWrites.catch(() => undefined);
+          await accountRuntime();
+          await interruptAttempt(connection, turnId, currentAttemptId);
+          const current = await connection
+            .selectFrom("agent_turns")
+            .select(["status", "generation"])
+            .where("turn_id", "=", turnId)
+            .executeTakeFirstOrThrow();
+          if (current.status === "stopped") return { status: "stopped" };
+          if (current.generation !== turn.generation || error instanceof TurnSupersededError) {
+            return { status: "superseded" };
+          }
+          if (error instanceof RuntimeBudgetExceededError) {
+            runtimeUsedMs = Math.max(runtimeUsedMs, turn.budget_runtime_limit_ms);
+            return pauseForBudget("runtime_ms", runtimeUsedMs, turn.budget_runtime_limit_ms);
+          }
+          if (attemptNumber === maxModelAttempts) {
+            result = {
+              status: "failed",
+              error: {
+                code: "model_error",
+                message: "The model could not generate a reply.",
+              },
+            };
+          }
+        } finally {
+          if (runtimeBudgetTimer) clearTimeout(runtimeBudgetTimer);
+          if (activeControllers.get(turnId) === controller) activeControllers.delete(turnId);
         }
-        if (attemptNumber === maxModelAttempts) {
-          result = {
-            status: "failed",
-            error: {
-              code: "model_error",
-              message: "The model could not generate a reply.",
-            },
-          };
-        }
-      } finally {
-        if (activeControllers.get(turnId) === controller) activeControllers.delete(turnId);
+      }
+      if (!result) throw new Error("The model attempt limit must be at least one.");
+      if (result.status === "continue") {
+        pendingPlanToolCalls = [...result.toolCalls];
+        const persisted = await connection
+          .updateTable("agent_turns")
+          .set({ pending_plan_tool_calls: pendingPlanToolCalls })
+          .where("turn_id", "=", turnId)
+          .where("status", "=", "running")
+          .where("generation", "=", turn.generation)
+          .executeTakeFirst();
+        if (persisted.numUpdatedRows !== 1n) throw new TurnSupersededError();
+        result = undefined;
+        const pendingResult = await processPendingPlanTools();
+        if (pendingResult) return pendingResult;
       }
     }
-    if (!result) throw new Error("The model attempt limit must be at least one.");
 
+    await accountRuntime();
     return connection.transaction().execute(async (transaction) => {
       const current = await transaction
         .selectFrom("agent_turns")
@@ -325,7 +640,11 @@ export function createTurnWorker(
       if (result.status === "failed") {
         await transaction
           .updateTable("agent_turns")
-          .set({ status: "failed" })
+          .set({
+            status: "failed",
+            budget_runtime_used_ms: runtimeUsedMs,
+            runtime_started_at: null,
+          })
           .where("turn_id", "=", turnId)
           .executeTakeFirstOrThrow();
         await appendAgentEvent(transaction, eventId(), {
@@ -333,6 +652,7 @@ export function createTurnWorker(
           documentRef: turn.document_ref,
           conversationId: turn.conversation_id,
           turnId,
+          ...(turn.batch_id ? { batchId: turn.batch_id } : {}),
           occurredAt,
           causationId: turnId,
           correlationId: turnId,
@@ -387,6 +707,7 @@ export function createTurnWorker(
           documentRef: turn.document_ref,
           conversationId: turn.conversation_id,
           turnId,
+          ...(turn.batch_id ? { batchId: turn.batch_id } : {}),
           occurredAt,
           causationId: turnId,
           correlationId: turnId,
@@ -404,6 +725,7 @@ export function createTurnWorker(
         documentRef: turn.document_ref,
         conversationId: turn.conversation_id,
         turnId,
+        ...(turn.batch_id ? { batchId: turn.batch_id } : {}),
         occurredAt,
         causationId: turnId,
         correlationId: turnId,
@@ -416,7 +738,11 @@ export function createTurnWorker(
       });
       await transaction
         .updateTable("agent_turns")
-        .set({ status: "completed" })
+        .set({
+          status: "completed",
+          budget_runtime_used_ms: runtimeUsedMs,
+          runtime_started_at: null,
+        })
         .where("turn_id", "=", turnId)
         .executeTakeFirstOrThrow();
       await appendAgentEvent(transaction, eventId(), {
@@ -424,6 +750,7 @@ export function createTurnWorker(
         documentRef: turn.document_ref,
         conversationId: turn.conversation_id,
         turnId,
+        ...(turn.batch_id ? { batchId: turn.batch_id } : {}),
         occurredAt,
         causationId: turnId,
         correlationId: turnId,
@@ -444,6 +771,14 @@ export function createTurnWorker(
         );
         try {
           return await processTurnLocked(connection, turnId);
+        } catch (error) {
+          if (!(error instanceof TurnSupersededError)) throw error;
+          const current = await connection
+            .selectFrom("agent_turns")
+            .select("status")
+            .where("turn_id", "=", turnId)
+            .executeTakeFirstOrThrow();
+          return { status: current.status === "stopped" ? "stopped" : "superseded" };
         } finally {
           await sql`select pg_advisory_unlock(hashtextextended(${turnId}, 0::bigint))`.execute(
             connection,

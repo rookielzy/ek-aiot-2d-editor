@@ -9,6 +9,10 @@ import {
   type AgentCommandAcceptance,
   type AgentEvent,
   type ActiveContentBlock,
+  type AgentAutonomyBudget,
+  DEFAULT_MODEL_CONTINUATIONS,
+  DEFAULT_RUNTIME_MS,
+  DEFAULT_TOOL_CALLS,
 } from "@ek-aiot/agent-protocol";
 
 import type { AgentDatabase } from "./database.js";
@@ -28,6 +32,7 @@ export interface CreatePostgresAgentApplicationOptions {
   turnInterrupter?: {
     interruptTurn(turnId: string): void;
   };
+  budgetLimits?: Partial<AgentAutonomyBudget>;
 }
 
 const defaultIds: AgentIdGenerator = {
@@ -81,6 +86,7 @@ export async function appendAgentEvent(
     documentRef: string;
     conversationId: string;
     turnId?: string;
+    batchId?: string;
     occurredAt: Date;
     causationId: string;
     correlationId: string;
@@ -95,6 +101,7 @@ export async function appendAgentEvent(
       document_ref: input.documentRef,
       conversation_id: input.conversationId,
       turn_id: input.turnId ?? null,
+      batch_id: input.batchId ?? null,
       occurred_at: input.occurredAt,
       causation_id: input.causationId,
       correlation_id: input.correlationId,
@@ -112,6 +119,7 @@ export async function appendAgentEvent(
     documentRef: input.documentRef,
     conversationId: input.conversationId,
     ...(input.turnId ? { turnId: input.turnId } : {}),
+    ...(input.batchId ? { batchId: input.batchId } : {}),
     occurredAt: input.occurredAt.toISOString(),
     causationId: input.causationId,
     correlationId: input.correlationId,
@@ -125,6 +133,25 @@ export function createPostgresAgentApplication(
 ): AgentServerApplication {
   const clock = options.clock ?? (() => new Date());
   const ids = options.ids ?? defaultIds;
+  const budgetLimits: AgentAutonomyBudget = {
+    modelContinuations: options.budgetLimits?.modelContinuations ?? DEFAULT_MODEL_CONTINUATIONS,
+    toolCalls: options.budgetLimits?.toolCalls ?? DEFAULT_TOOL_CALLS,
+    runtimeMs: options.budgetLimits?.runtimeMs ?? DEFAULT_RUNTIME_MS,
+  };
+  const protocolBudgetLimits: AgentAutonomyBudget = {
+    modelContinuations: DEFAULT_MODEL_CONTINUATIONS,
+    toolCalls: DEFAULT_TOOL_CALLS,
+    runtimeMs: DEFAULT_RUNTIME_MS,
+  };
+  for (const key of Object.keys(budgetLimits) as (keyof AgentAutonomyBudget)[]) {
+    if (
+      !Number.isInteger(budgetLimits[key]) ||
+      budgetLimits[key] < 1 ||
+      budgetLimits[key] > protocolBudgetLimits[key]
+    ) {
+      throw new Error(`budgetLimits.${key} must be a positive integer within protocol limits.`);
+    }
+  }
 
   async function saveAcceptance(
     transaction: Transaction<AgentDatabase>,
@@ -148,6 +175,7 @@ export function createPostgresAgentApplication(
       documentRef: string;
       conversationId: string;
       turnId?: string;
+      batchId?: string;
       occurredAt: Date;
       causationId: string;
       correlationId: string;
@@ -486,12 +514,23 @@ export function createPostgresAgentApplication(
           .where("turn_id", "=", targetTurn.turn_id)
           .where("status", "=", "active")
           .execute();
+        const runtimeUsedMs =
+          targetTurn.budget_runtime_used_ms +
+          (targetTurn.runtime_started_at
+            ? Math.max(0, occurredAt.getTime() - targetTurn.runtime_started_at.getTime())
+            : 0);
 
         if (command.commandType === "turn.steer") {
           const messageId = ids.messageId();
           await transaction
             .updateTable("agent_turns")
-            .set({ status: "queued", generation: sql<number>`generation + 1` })
+            .set({
+              status: "queued",
+              generation: sql<number>`generation + 1`,
+              pending_plan_tool_calls: [],
+              budget_runtime_used_ms: runtimeUsedMs,
+              runtime_started_at: null,
+            })
             .where("turn_id", "=", targetTurn.turn_id)
             .executeTakeFirstOrThrow();
           await appendEvent(transaction, {
@@ -537,7 +576,13 @@ export function createPostgresAgentApplication(
         });
         await transaction
           .updateTable("agent_turns")
-          .set({ status: "stopped", generation: sql<number>`generation + 1` })
+          .set({
+            status: "stopped",
+            generation: sql<number>`generation + 1`,
+            pending_plan_tool_calls: [],
+            budget_runtime_used_ms: runtimeUsedMs,
+            runtime_started_at: null,
+          })
           .where("turn_id", "=", targetTurn.turn_id)
           .executeTakeFirstOrThrow();
         await appendEvent(transaction, {
@@ -572,6 +617,15 @@ export function createPostgresAgentApplication(
             message_id: messageId,
             status: "queued",
             generation: 0,
+            batch_id: null,
+            budget_model_limit: budgetLimits.modelContinuations,
+            budget_model_used: 0,
+            budget_tool_limit: budgetLimits.toolCalls,
+            budget_tool_used: 0,
+            budget_runtime_limit_ms: budgetLimits.runtimeMs,
+            budget_runtime_used_ms: 0,
+            runtime_started_at: null,
+            pending_plan_tool_calls: [],
             created_at: occurredAt,
           })
           .executeTakeFirstOrThrow();
@@ -603,6 +657,88 @@ export function createPostgresAgentApplication(
           conversationId: command.conversationId,
           turnId,
           messageId,
+        });
+      }
+
+      if (command.commandType === "turn.continue") {
+        const targetTurn = await transaction
+          .selectFrom("agent_turns")
+          .selectAll()
+          .where("turn_id", "=", command.payload.turnId)
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .forUpdate()
+          .executeTakeFirst();
+        const requestedBudget = command.payload.budget;
+        const exceedsServerLimit =
+          requestedBudget.modelContinuations > budgetLimits.modelContinuations ||
+          requestedBudget.toolCalls > budgetLimits.toolCalls ||
+          requestedBudget.runtimeMs > budgetLimits.runtimeMs;
+        if (!targetTurn || targetTurn.status !== "awaiting_continue") {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            turnId: command.payload.turnId,
+            reason: "Agent turn is not awaiting continuation.",
+          });
+        }
+        if (targetTurn.batch_id !== (command.payload.batchId ?? null)) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            reason: "Execution batch does not match the waiting Agent turn.",
+          });
+        }
+        if (exceedsServerLimit) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+            reason: "Requested autonomy budget exceeds the server limit.",
+          });
+        }
+        await transaction
+          .updateTable("agent_turns")
+          .set({
+            status: "queued",
+            generation: sql<number>`generation + 1`,
+            budget_model_limit: requestedBudget.modelContinuations,
+            budget_model_used: 0,
+            budget_tool_limit: requestedBudget.toolCalls,
+            budget_tool_used: 0,
+            budget_runtime_limit_ms: requestedBudget.runtimeMs,
+            budget_runtime_used_ms: 0,
+            runtime_started_at: null,
+          })
+          .where("turn_id", "=", targetTurn.turn_id)
+          .executeTakeFirstOrThrow();
+        await appendEvent(transaction, {
+          eventType: "turn.continued",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: targetTurn.turn_id,
+          payload: { status: "queued", budget: requestedBudget },
+        });
+        await options.turnWakeupPublisher.enqueue(transaction, targetTurn.turn_id);
+        return saveAcceptance(transaction, command.documentRef, command.commandId, {
+          status: "accepted",
+          commandId: command.commandId,
+          outcome: "accepted",
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
         });
       }
 
@@ -675,6 +811,15 @@ export function createPostgresAgentApplication(
           message_id: messageId,
           status: "queued",
           generation: 0,
+          batch_id: null,
+          budget_model_limit: budgetLimits.modelContinuations,
+          budget_model_used: 0,
+          budget_tool_limit: budgetLimits.toolCalls,
+          budget_tool_used: 0,
+          budget_runtime_limit_ms: budgetLimits.runtimeMs,
+          budget_runtime_used_ms: 0,
+          runtime_started_at: null,
+          pending_plan_tool_calls: [],
           created_at: occurredAt,
         })
         .executeTakeFirstOrThrow();
@@ -738,6 +883,7 @@ export function createPostgresAgentApplication(
         documentRef: row.document_ref,
         conversationId: row.conversation_id,
         ...(row.turn_id ? { turnId: row.turn_id } : {}),
+        ...(row.batch_id ? { batchId: row.batch_id } : {}),
         occurredAt: row.occurred_at.toISOString(),
         causationId: row.causation_id,
         correlationId: row.correlation_id,

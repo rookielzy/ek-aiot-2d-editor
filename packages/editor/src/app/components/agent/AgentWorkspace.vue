@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, type DeepReadonly } from "vue";
 import {
   Archive,
   ArchiveRestore,
@@ -9,6 +9,7 @@ import {
   List,
   MessageSquarePlus,
   Pencil,
+  Play,
   Plus,
   Send,
   Square,
@@ -45,7 +46,10 @@ type PendingNavigation =
 const pendingNavigation = ref<PendingNavigation>();
 type UserItem = Extract<AgentTimelineItem, { kind: "user" }>;
 type AssistantItem = Extract<AgentTimelineItem, { kind: "assistant" }>;
-type TraceItem = Extract<AgentTimelineItem, { kind: "reasoning" | "execution" | "error" }>;
+type TraceItem = DeepReadonly<
+  Extract<AgentTimelineItem, { kind: "reasoning" | "execution" | "error" | "plan" | "budget" }>
+>;
+type PlanItem = DeepReadonly<Extract<AgentTimelineItem, { kind: "plan" }>>;
 
 interface TimelineTurn {
   id: string;
@@ -112,6 +116,38 @@ function executionStatus(item: Extract<AgentTimelineItem, { kind: "execution" }>
   return props.messages.running;
 }
 
+function currentPlan(item: PlanItem): PlanItem["versions"][number] | undefined {
+  return item.versions.find((version) => version.version === item.currentVersion);
+}
+
+function planStepStatus(status: PlanItem["versions"][number]["steps"][number]["status"]): string {
+  if (status === "completed") return props.messages.completed;
+  if (status === "in_progress") return props.messages.running;
+  if (status === "skipped") return props.messages.skipped;
+  return props.messages.pending;
+}
+
+function planChangeLabel(change: PlanItem["versions"][number]["change"]): string {
+  if (change === "created") return props.messages.planCreated;
+  if (change === "replanned") return props.messages.planReplanned;
+  return props.messages.planStepUpdated;
+}
+
+function budgetLabel(item: Extract<AgentTimelineItem, { kind: "budget" }>): string {
+  if (item.exhausted === "model_continuations") return props.messages.budgetModel;
+  if (item.exhausted === "tool_calls") return props.messages.budgetTools;
+  return props.messages.budgetTime;
+}
+
+function canContinue(item: Extract<AgentTimelineItem, { kind: "budget" }>): boolean {
+  const activeTurn = props.runtime.state.value.activeTurn;
+  return (
+    activeTurn?.status === "awaiting_continue" &&
+    activeTurn.id === item.turnId &&
+    activeTurn.batchId === item.batchId
+  );
+}
+
 async function sendMessage(): Promise<void> {
   if (!ready.value || sending.value || !draft.value.trim()) return;
   sending.value = true;
@@ -128,6 +164,16 @@ async function stopTurn(): Promise<void> {
   sending.value = true;
   try {
     await props.runtime.stopTurn();
+  } finally {
+    sending.value = false;
+  }
+}
+
+async function continueTurn(): Promise<void> {
+  if (!ready.value || sending.value) return;
+  sending.value = true;
+  try {
+    await props.runtime.continueTurn();
   } finally {
     sending.value = false;
   }
@@ -455,7 +501,83 @@ async function confirmDelete(): Promise<void> {
                     {{ item.message }}
                   </p>
                 </div>
-                <div v-else class="flex items-start justify-between gap-3 text-sm">
+                <section
+                  v-else-if="item.kind === 'plan'"
+                  data-testid="agent-plan"
+                  class="border-l-2 border-[var(--ek-accent)] pl-3 text-sm"
+                >
+                  <div class="flex items-center justify-between gap-3">
+                    <span class="font-medium text-[var(--ek-text-primary)]">
+                      {{ messages.plan }} · {{ messages.version }} {{ item.currentVersion }}
+                    </span>
+                    <span class="text-xs text-[var(--ek-text-muted)]">
+                      {{ currentPlan(item) ? planChangeLabel(currentPlan(item)!.change) : "" }}
+                    </span>
+                  </div>
+                  <ul class="mt-2 space-y-1.5">
+                    <li
+                      v-for="step in currentPlan(item)?.steps ?? []"
+                      :key="step.stepId"
+                      class="flex items-start justify-between gap-3"
+                    >
+                      <span class="min-w-0 text-[var(--ek-text-primary)]">{{ step.title }}</span>
+                      <span class="shrink-0 text-xs text-[var(--ek-text-muted)]">
+                        {{ planStepStatus(step.status) }}
+                      </span>
+                    </li>
+                  </ul>
+                  <details v-if="item.versions.length > 1" class="mt-2 text-xs">
+                    <summary class="min-h-8 cursor-pointer py-1 text-[var(--ek-text-muted)]">
+                      {{ messages.planHistory }}
+                    </summary>
+                    <div class="space-y-2 border-l border-[var(--ek-panel-border)] pl-3">
+                      <div
+                        v-for="version in item.versions.filter(
+                          (version) => version.version !== item.currentVersion,
+                        )"
+                        :key="version.version"
+                      >
+                        <div class="font-medium text-[var(--ek-text-muted)]">
+                          {{ messages.version }} {{ version.version }} ·
+                          {{ planChangeLabel(version.change) }}
+                        </div>
+                        <div
+                          v-for="step in version.steps"
+                          :key="step.stepId"
+                          class="mt-1 flex justify-between gap-3 text-[var(--ek-text-muted)]"
+                        >
+                          <span>{{ step.title }}</span>
+                          <span class="shrink-0">{{ planStepStatus(step.status) }}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </details>
+                </section>
+                <section
+                  v-else-if="item.kind === 'budget'"
+                  data-testid="agent-budget-waiting"
+                  class="border-l-2 border-[var(--ek-warning)] pl-3 text-sm"
+                >
+                  <div class="font-medium text-[var(--ek-text-primary)]">
+                    {{ budgetLabel(item) }} · {{ item.used }}/{{ item.limit }}
+                  </div>
+                  <p class="mt-1 leading-5 text-[var(--ek-text-muted)]">{{ item.summary }}</p>
+                  <button
+                    v-if="canContinue(item)"
+                    type="button"
+                    data-testid="agent-continue-turn"
+                    class="mt-2 inline-flex min-h-9 items-center gap-2 rounded bg-[var(--ek-accent)] px-3 text-xs font-medium text-[var(--ek-accent-text)] hover:bg-[var(--ek-accent-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                    :disabled="!ready || sending"
+                    @click="continueTurn"
+                  >
+                    <Play :size="14" aria-hidden="true" />
+                    {{ messages.continue }}
+                  </button>
+                </section>
+                <div
+                  v-else-if="item.kind === 'execution'"
+                  class="flex items-start justify-between gap-3 text-sm"
+                >
                   <div class="min-w-0">
                     <div class="font-mono text-xs text-[var(--ek-text-primary)]">
                       {{ item.name }}

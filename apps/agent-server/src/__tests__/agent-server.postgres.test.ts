@@ -67,6 +67,8 @@ describeDatabase("Agent server PostgreSQL application", () => {
     await boss.deleteAllJobs(TURN_WAKEUP_QUEUE);
     await database.deleteFrom("agent_events").execute();
     await database.deleteFrom("agent_content_blocks").execute();
+    await database.deleteFrom("agent_plan_tool_calls").execute();
+    await database.deleteFrom("agent_plan_versions").execute();
     await database.deleteFrom("agent_turns").execute();
     await database.deleteFrom("agent_conversations").execute();
     await database.deleteFrom("agent_commands").execute();
@@ -762,6 +764,368 @@ describeDatabase("Agent server PostgreSQL application", () => {
         text: "先检查",
       },
     ]);
+  });
+
+  it("persists every public plan change as an auditable version", async () => {
+    const application = createApplication();
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-plan-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-plan",
+      conversationId: "conversation-plan",
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-plan-turn",
+      commandType: "turn.start",
+      documentRef: "document-plan",
+      conversationId: "conversation-plan",
+      payload: { content: "检查并整理画布" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const model = createScriptedAgentModel([
+      {
+        status: "continue",
+        toolCalls: [
+          {
+            toolCallId: "plan-create",
+            name: "plan.replace",
+            arguments: {
+              steps: [
+                { stepId: "inspect", title: "检查画布", status: "in_progress" },
+                { stepId: "arrange", title: "整理布局", status: "pending" },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        status: "continue",
+        toolCalls: [
+          {
+            toolCallId: "plan-complete-inspection",
+            name: "plan.update_step",
+            arguments: { stepId: "inspect", status: "completed" },
+          },
+        ],
+      },
+      {
+        status: "continue",
+        toolCalls: [
+          {
+            toolCallId: "plan-replace",
+            name: "plan.replace",
+            arguments: {
+              steps: [
+                { stepId: "inspect", title: "检查画布", status: "completed" },
+                { stepId: "report", title: "汇总结果", status: "in_progress" },
+              ],
+            },
+          },
+        ],
+      },
+      { status: "completed", reply: "画布已经检查并整理。" },
+    ]);
+
+    await expect(
+      createTurnWorker(database, model, {
+        attemptId: (() => {
+          let attempt = 0;
+          return () => `attempt-plan-${(attempt += 1)}`;
+        })(),
+      }).processTurn(acceptance.turnId),
+    ).resolves.toEqual({ status: "completed" });
+
+    const planEvents = (await application.listEvents("document-plan")).filter(
+      (event) => event.eventType === "plan.created" || event.eventType === "plan.updated",
+    );
+    expect(planEvents.map((event) => event.payload)).toEqual([
+      {
+        planId: `${acceptance.turnId}:plan`,
+        version: 1,
+        change: "created",
+        steps: [
+          { stepId: "inspect", title: "检查画布", status: "in_progress" },
+          { stepId: "arrange", title: "整理布局", status: "pending" },
+        ],
+      },
+      {
+        planId: `${acceptance.turnId}:plan`,
+        version: 2,
+        previousVersion: 1,
+        change: "step_updated",
+        steps: [
+          { stepId: "inspect", title: "检查画布", status: "completed" },
+          { stepId: "arrange", title: "整理布局", status: "pending" },
+        ],
+      },
+      {
+        planId: `${acceptance.turnId}:plan`,
+        version: 3,
+        previousVersion: 2,
+        change: "replanned",
+        steps: [
+          { stepId: "inspect", title: "检查画布", status: "completed" },
+          { stepId: "report", title: "汇总结果", status: "in_progress" },
+        ],
+      },
+    ]);
+  });
+
+  it("pauses at the model continuation boundary and resumes the same turn and batch once", async () => {
+    const application = createApplication({
+      budgetLimits: { modelContinuations: 2, toolCalls: 60, runtimeMs: 600_000 },
+    });
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-model-budget-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-model-budget",
+      conversationId: "conversation-model-budget",
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-model-budget-turn",
+      commandType: "turn.start",
+      documentRef: "document-model-budget",
+      conversationId: "conversation-model-budget",
+      payload: { content: "执行一个长任务" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    await database
+      .updateTable("agent_turns")
+      .set({ batch_id: "batch-model-budget" })
+      .where("turn_id", "=", acceptance.turnId)
+      .executeTakeFirstOrThrow();
+    const model = createScriptedAgentModel([
+      {
+        status: "continue",
+        toolCalls: [
+          {
+            toolCallId: "model-budget-plan",
+            name: "plan.replace",
+            arguments: {
+              steps: [{ stepId: "work", title: "执行任务", status: "in_progress" }],
+            },
+          },
+        ],
+      },
+      {
+        status: "continue",
+        toolCalls: [
+          {
+            toolCallId: "model-budget-progress",
+            name: "plan.update_step",
+            arguments: { stepId: "work", status: "completed" },
+          },
+        ],
+      },
+      { status: "completed", reply: "任务已经完成。" },
+    ]);
+    const worker = createTurnWorker(database, model);
+
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({
+      status: "awaiting_continue",
+    });
+    await expect(
+      database
+        .selectFrom("agent_turns")
+        .select(["status", "budget_model_used", "batch_id"])
+        .where("turn_id", "=", acceptance.turnId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({
+      status: "awaiting_continue",
+      budget_model_used: 2,
+      batch_id: "batch-model-budget",
+    });
+    expect((await application.listEvents("document-model-budget")).at(-1)).toMatchObject({
+      eventType: "turn.waiting",
+      turnId: acceptance.turnId,
+      batchId: "batch-model-budget",
+      payload: {
+        status: "awaiting_continue",
+        budget: { exhausted: "model_continuations", used: 2, limit: 2 },
+        summary: expect.any(String),
+      },
+    });
+
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "continue-over-server-limit",
+        commandType: "turn.continue",
+        documentRef: "document-model-budget",
+        conversationId: "conversation-model-budget",
+        payload: {
+          turnId: acceptance.turnId,
+          batchId: "batch-model-budget",
+          budget: { modelContinuations: 3, toolCalls: 60, runtimeMs: 600_000 },
+        },
+      }),
+    ).resolves.toMatchObject({ status: "rejected", turnId: acceptance.turnId });
+    const continueCommand = {
+      protocolVersion: 1,
+      commandId: "continue-model-budget",
+      commandType: "turn.continue",
+      documentRef: "document-model-budget",
+      conversationId: "conversation-model-budget",
+      payload: {
+        turnId: acceptance.turnId,
+        batchId: "batch-model-budget",
+        budget: { modelContinuations: 2, toolCalls: 60, runtimeMs: 600_000 },
+      },
+    } as const;
+    await expect(application.execute(continueCommand)).resolves.toMatchObject({
+      status: "accepted",
+      turnId: acceptance.turnId,
+      batchId: "batch-model-budget",
+    });
+    await expect(application.execute(continueCommand)).resolves.toMatchObject({
+      status: "duplicate",
+      turnId: acceptance.turnId,
+      batchId: "batch-model-budget",
+    });
+    expect(
+      (await application.listEvents("document-model-budget")).filter(
+        (event) => event.eventType === "turn.continued",
+      ),
+    ).toHaveLength(1);
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({ status: "completed" });
+  });
+
+  it("pauses after the last allowed tool call without starting another model continuation", async () => {
+    const application = createApplication({
+      budgetLimits: { modelContinuations: 24, toolCalls: 2, runtimeMs: 600_000 },
+    });
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-tool-budget-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-tool-budget",
+      conversationId: "conversation-tool-budget",
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-tool-budget-turn",
+      commandType: "turn.start",
+      documentRef: "document-tool-budget",
+      conversationId: "conversation-tool-budget",
+      payload: { content: "创建并更新计划" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const generate = vi.fn().mockResolvedValue({
+      status: "continue",
+      toolCalls: [
+        {
+          toolCallId: "tool-budget-plan",
+          name: "plan.replace",
+          arguments: {
+            steps: [{ stepId: "work", title: "执行任务", status: "in_progress" }],
+          },
+        },
+        {
+          toolCallId: "tool-budget-finish",
+          name: "plan.update_step",
+          arguments: { stepId: "work", status: "completed" },
+        },
+      ],
+    });
+
+    await expect(
+      createTurnWorker(database, createFakeAgentModel(generate)).processTurn(acceptance.turnId),
+    ).resolves.toEqual({ status: "awaiting_continue" });
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect((await application.listEvents("document-tool-budget")).at(-1)).toMatchObject({
+      eventType: "turn.waiting",
+      payload: {
+        budget: { exhausted: "tool_calls", used: 2, limit: 2 },
+      },
+    });
+  });
+
+  it("pauses when cumulative running time reaches the configured boundary", async () => {
+    let now = new Date("2026-07-30T08:00:00.000Z");
+    const clock = () => now;
+    const application = createApplication({
+      clock,
+      budgetLimits: { modelContinuations: 24, toolCalls: 60, runtimeMs: 10 },
+    });
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-time-budget-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-time-budget",
+      conversationId: "conversation-time-budget",
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-time-budget-turn",
+      commandType: "turn.start",
+      documentRef: "document-time-budget",
+      conversationId: "conversation-time-budget",
+      payload: { content: "执行耗时任务" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const model = createFakeAgentModel(() => {
+      now = new Date(now.getTime() + 10);
+      return { status: "continue", toolCalls: [] };
+    });
+
+    await expect(
+      createTurnWorker(database, model, { clock }).processTurn(acceptance.turnId),
+    ).resolves.toEqual({ status: "awaiting_continue" });
+    expect((await application.listEvents("document-time-budget")).at(-1)).toMatchObject({
+      eventType: "turn.waiting",
+      payload: {
+        budget: { exhausted: "runtime_ms", used: 10, limit: 10 },
+      },
+    });
+  });
+
+  it("aborts a model call when it consumes the remaining runtime budget", async () => {
+    const application = createApplication({
+      budgetLimits: { modelContinuations: 24, toolCalls: 60, runtimeMs: 10 },
+    });
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-hard-timeout-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-hard-timeout",
+      conversationId: "conversation-hard-timeout",
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-hard-timeout-turn",
+      commandType: "turn.start",
+      documentRef: "document-hard-timeout",
+      conversationId: "conversation-hard-timeout",
+      payload: { content: "执行不会自行结束的任务" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    let modelSignal: AbortSignal | undefined;
+    const model = createFakeAgentModel((input) => {
+      modelSignal = input.signal;
+      return new Promise(() => undefined);
+    });
+
+    await expect(createTurnWorker(database, model).processTurn(acceptance.turnId)).resolves.toEqual(
+      {
+        status: "awaiting_continue",
+      },
+    );
+    expect(modelSignal?.aborted).toBe(true);
+    expect((await application.listEvents("document-hard-timeout")).at(-1)).toMatchObject({
+      eventType: "turn.waiting",
+      payload: {
+        budget: { exhausted: "runtime_ms", used: expect.any(Number), limit: 10 },
+      },
+    });
   });
 
   it("retries an interrupted stream with a new attempt without joining their content", async () => {

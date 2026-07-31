@@ -7,6 +7,7 @@ import {
   parseAgentCommand,
   parseAgentCommandAcceptance,
   parseAgentEventSubscriptionRequest,
+  parseAgentPlanToolCall,
   parseAgentStreamItem,
 } from "../index";
 
@@ -94,7 +95,6 @@ describe("Agent protocol v1", () => {
     { eventType: "turn.stopped", payload: { status: "stopped" } },
     { eventType: "turn.waiting", payload: { status: "awaiting_approval" } },
     { eventType: "turn.waiting", payload: { status: "awaiting_clarification" } },
-    { eventType: "turn.waiting", payload: { status: "awaiting_continue" } },
   ])("accepts the $eventType turn control event", ({ eventType, payload }) => {
     const event = {
       streamItemType: "event",
@@ -125,6 +125,153 @@ describe("Agent protocol v1", () => {
         payload: {},
       }),
     ).toThrowError(/Agent command/);
+  });
+
+  it("accepts a bounded continuation budget for the same turn and execution batch", () => {
+    const command = {
+      protocolVersion: 1,
+      commandId: "command-continue-1",
+      commandType: "turn.continue",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload: {
+        turnId: "turn-1",
+        batchId: "batch-1",
+        budget: { modelContinuations: 24, toolCalls: 60, runtimeMs: 600_000 },
+      },
+    } as const;
+
+    expect(parseAgentCommand(command)).toEqual(command);
+    expect(() =>
+      parseAgentCommand({
+        ...command,
+        payload: {
+          ...command.payload,
+          budget: { ...command.payload.budget, modelContinuations: 25 },
+        },
+      }),
+    ).toThrowError(/Agent command/);
+  });
+
+  it.each([
+    {
+      toolCallId: "plan-call-1",
+      name: "plan.replace",
+      arguments: {
+        steps: [
+          { stepId: "inspect", title: "检查画布", status: "completed" },
+          { stepId: "arrange", title: "整理布局", status: "in_progress" },
+        ],
+      },
+    },
+    {
+      toolCallId: "plan-call-2",
+      name: "plan.update_step",
+      arguments: { stepId: "arrange", status: "skipped" },
+    },
+  ] as const)("accepts the $name server orchestration tool", (toolCall) => {
+    expect(parseAgentPlanToolCall(toolCall)).toEqual(toolCall);
+  });
+
+  it("rejects undeclared plan tool arguments", () => {
+    expect(() =>
+      parseAgentPlanToolCall({
+        toolCallId: "plan-call-invalid",
+        name: "plan.update_step",
+        arguments: { stepId: "arrange", status: "completed", hidden: true },
+      }),
+    ).toThrowError(/Agent plan tool call/);
+  });
+
+  it.each([
+    {
+      eventType: "plan.created",
+      payload: {
+        planId: "turn-1:plan",
+        version: 1,
+        change: "created",
+        steps: [{ stepId: "inspect", title: "检查画布", status: "in_progress" }],
+      },
+    },
+    {
+      eventType: "plan.updated",
+      payload: {
+        planId: "turn-1:plan",
+        version: 2,
+        previousVersion: 1,
+        change: "step_updated",
+        steps: [{ stepId: "inspect", title: "检查画布", status: "completed" }],
+      },
+    },
+  ] as const)("accepts the $eventType plan version event", ({ eventType, payload }) => {
+    const event = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: `event-${eventType}`,
+      cursor: "postgres:8",
+      eventType,
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      turnId: "turn-1",
+      batchId: "batch-1",
+      occurredAt: "2026-07-30T08:00:00.000Z",
+      causationId: "plan-call-1",
+      correlationId: "turn-1",
+      payload,
+    };
+
+    expect(parseAgentStreamItem(event)).toEqual(event);
+  });
+
+  it("requires exhausted budget details when a turn awaits continuation", () => {
+    const event = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: "event-budget-waiting",
+      cursor: "postgres:9",
+      eventType: "turn.waiting",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      turnId: "turn-1",
+      batchId: "batch-1",
+      occurredAt: "2026-07-30T08:00:00.000Z",
+      causationId: "turn-1",
+      correlationId: "turn-1",
+      payload: {
+        status: "awaiting_continue",
+        budget: { exhausted: "tool_calls", used: 60, limit: 60 },
+        continueBudget: { modelContinuations: 12, toolCalls: 30, runtimeMs: 300_000 },
+        summary: "已完成画布检查和 59 个布局步骤。",
+      },
+    } as const;
+
+    expect(parseAgentStreamItem(event)).toEqual(event);
+    expect(() =>
+      parseAgentStreamItem({ ...event, payload: { status: "awaiting_continue" } }),
+    ).toThrowError(/Agent stream item/);
+  });
+
+  it("accepts a durable continuation event with the granted budget", () => {
+    const event = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: "event-turn-continued",
+      cursor: "postgres:10",
+      eventType: "turn.continued",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      turnId: "turn-1",
+      batchId: "batch-1",
+      occurredAt: "2026-07-30T08:01:00.000Z",
+      causationId: "command-continue-1",
+      correlationId: "turn-1",
+      payload: {
+        status: "queued",
+        budget: { modelContinuations: 12, toolCalls: 30, runtimeMs: 300_000 },
+      },
+    } as const;
+
+    expect(parseAgentStreamItem(event)).toEqual(event);
   });
 
   it("accepts the durable command and event that create an Agent conversation", () => {

@@ -50,6 +50,7 @@ export type {
   AgentDocumentCommitResult,
   AgentConversationSummary,
   AgentTimelineItem,
+  AgentPlanVersion,
   CreateEditorAgentRuntimeOptions,
   DocumentCommitAdapter,
   EditorAgentConfig,

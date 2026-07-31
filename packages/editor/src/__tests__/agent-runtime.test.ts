@@ -132,6 +132,7 @@ function createEvent(
   payload: object,
   documentRef = "document-1",
   conversationId = "conversation-1",
+  batchId?: string,
 ): unknown {
   return {
     streamItemType: "event",
@@ -142,6 +143,7 @@ function createEvent(
     documentRef,
     conversationId,
     turnId: "turn-1",
+    ...(batchId ? { batchId } : {}),
     occurredAt: "2026-07-30T08:00:00.000Z",
     causationId: "command-1",
     correlationId: "turn-1",
@@ -319,6 +321,130 @@ describe("editor Agent runtime", () => {
       },
     ]);
     expect(refreshed.state.value.cursor).toBe("2");
+  });
+
+  it("rebuilds current and historical plan versions and continues with the server budget", async () => {
+    const transport = new FakeAgentTransport();
+    transport.durableItems.push(
+      createEvent("conversation-created", "1", "conversation.created", { title: "长任务" }),
+      createEvent("conversation-selected", "2", "conversation.selected", {}),
+      createEvent(
+        "plan-created",
+        "3",
+        "plan.created",
+        {
+          planId: "turn-1:plan",
+          version: 1,
+          change: "created",
+          steps: [
+            { stepId: "inspect", title: "检查画布", status: "in_progress" },
+            { stepId: "arrange", title: "整理布局", status: "pending" },
+          ],
+        },
+        "document-1",
+        "conversation-1",
+        "batch-1",
+      ),
+      createEvent(
+        "plan-step-updated",
+        "4",
+        "plan.updated",
+        {
+          planId: "turn-1:plan",
+          version: 2,
+          previousVersion: 1,
+          change: "step_updated",
+          steps: [
+            { stepId: "inspect", title: "检查画布", status: "completed" },
+            { stepId: "arrange", title: "整理布局", status: "in_progress" },
+          ],
+        },
+        "document-1",
+        "conversation-1",
+        "batch-1",
+      ),
+      createEvent(
+        "plan-replanned",
+        "5",
+        "plan.updated",
+        {
+          planId: "turn-1:plan",
+          version: 3,
+          previousVersion: 2,
+          change: "replanned",
+          steps: [
+            { stepId: "inspect", title: "检查画布", status: "completed" },
+            { stepId: "report", title: "汇总结果", status: "in_progress" },
+          ],
+        },
+        "document-1",
+        "conversation-1",
+        "batch-1",
+      ),
+      createEvent(
+        "budget-waiting",
+        "6",
+        "turn.waiting",
+        {
+          status: "awaiting_continue",
+          budget: { exhausted: "model_continuations", used: 12, limit: 12 },
+          continueBudget: { modelContinuations: 12, toolCalls: 30, runtimeMs: 300_000 },
+          summary: "已保留 1/2 个已处理计划步骤。",
+        },
+        "document-1",
+        "conversation-1",
+        "batch-1",
+      ),
+    );
+    const first = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    await first.start();
+    const firstProjection = first.state.value.timeline;
+
+    expect(firstProjection).toEqual([
+      {
+        id: "turn-1:plan",
+        turnId: "turn-1",
+        batchId: "batch-1",
+        kind: "plan",
+        currentVersion: 3,
+        versions: [
+          expect.objectContaining({ version: 1, change: "created" }),
+          expect.objectContaining({ version: 2, previousVersion: 1, change: "step_updated" }),
+          expect.objectContaining({ version: 3, previousVersion: 2, change: "replanned" }),
+        ],
+      },
+      {
+        id: "budget-waiting",
+        turnId: "turn-1",
+        batchId: "batch-1",
+        kind: "budget",
+        exhausted: "model_continuations",
+        used: 12,
+        limit: 12,
+        summary: "已保留 1/2 个已处理计划步骤。",
+      },
+    ]);
+    first.dispose();
+
+    const refreshed = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      createId: () => "continue-command",
+    });
+    await refreshed.start();
+    expect(refreshed.state.value.timeline).toEqual(firstProjection);
+    await expect(refreshed.continueTurn()).resolves.toBe(true);
+    expect(transport.commands[transport.commands.length - 1]).toEqual({
+      protocolVersion: 1,
+      commandId: "continue-command",
+      commandType: "turn.continue",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload: {
+        turnId: "turn-1",
+        batchId: "batch-1",
+        budget: { modelContinuations: 12, toolCalls: 30, runtimeMs: 300_000 },
+      },
+    });
   });
 
   it("rebuilds and clears the active turn from durable control events", async () => {

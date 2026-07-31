@@ -1,7 +1,13 @@
 import { Kysely, PostgresDialect, type ColumnType, type Generated } from "kysely";
 import { Pool } from "pg";
 
-import type { AgentCommand, AgentCommandAcceptance, AgentEvent } from "@ek-aiot/agent-protocol";
+import type {
+  AgentCommand,
+  AgentCommandAcceptance,
+  AgentEvent,
+  AgentPlanStep,
+  AgentPlanToolCall,
+} from "@ek-aiot/agent-protocol";
 
 type Timestamp = ColumnType<Date, Date, never>;
 type MutableTimestamp = ColumnType<Date, Date, Date>;
@@ -45,6 +51,15 @@ export interface AgentTurnsTable {
     | "stopped"
     | "failed";
   generation: number;
+  batch_id: string | null;
+  budget_model_limit: number;
+  budget_model_used: number;
+  budget_tool_limit: number;
+  budget_tool_used: number;
+  budget_runtime_limit_ms: number;
+  budget_runtime_used_ms: number;
+  runtime_started_at: NullableMutableTimestamp;
+  pending_plan_tool_calls: JsonColumn<AgentPlanToolCall[]>;
   created_at: Timestamp;
 }
 
@@ -55,10 +70,29 @@ export interface AgentEventsTable {
   document_ref: string;
   conversation_id: string;
   turn_id: string | null;
+  batch_id: string | null;
   occurred_at: Timestamp;
   causation_id: string;
   correlation_id: string;
   payload: JsonColumn<Record<string, unknown>>;
+}
+
+export interface AgentPlanVersionsTable {
+  plan_id: string;
+  turn_id: string;
+  version: number;
+  change: "created" | "replanned" | "step_updated";
+  steps: JsonColumn<AgentPlanStep[]>;
+  created_at: Timestamp;
+}
+
+export interface AgentPlanToolCallsTable {
+  tool_call_id: string;
+  turn_id: string;
+  name: "plan.replace" | "plan.update_step";
+  arguments: JsonColumn<Record<string, unknown>>;
+  plan_version: number;
+  created_at: Timestamp;
 }
 
 export interface AgentContentBlocksTable {
@@ -81,6 +115,8 @@ export interface AgentDatabase {
   agent_turns: AgentTurnsTable;
   agent_events: AgentEventsTable;
   agent_content_blocks: AgentContentBlocksTable;
+  agent_plan_versions: AgentPlanVersionsTable;
+  agent_plan_tool_calls: AgentPlanToolCallsTable;
 }
 
 export function createAgentDatabase(connectionString: string): Kysely<AgentDatabase> {

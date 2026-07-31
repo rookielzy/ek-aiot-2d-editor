@@ -147,6 +147,18 @@ export interface EditorMessages {
     stopAndStart: string;
     executionTrace: string;
     rawReasoning: string;
+    plan: string;
+    version: string;
+    planHistory: string;
+    planCreated: string;
+    planReplanned: string;
+    planStepUpdated: string;
+    pending: string;
+    skipped: string;
+    continue: string;
+    budgetModel: string;
+    budgetTools: string;
+    budgetTime: string;
     connecting: string;
     ready: string;
     error: string;

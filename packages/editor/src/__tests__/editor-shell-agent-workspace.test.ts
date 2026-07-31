@@ -107,6 +107,7 @@ class FakeAgentTransport implements AgentTransport {
     payload: object,
     turnId: string | undefined = "turn-1",
     conversationId = "conversation-default",
+    batchId?: string,
   ): void {
     this.subscriber?.onItem({
       streamItemType: "event",
@@ -117,6 +118,7 @@ class FakeAgentTransport implements AgentTransport {
       documentRef: "document-1",
       conversationId,
       ...(turnId ? { turnId } : {}),
+      ...(batchId ? { batchId } : {}),
       occurredAt: "2026-07-30T08:00:00.000Z",
       causationId: "command-1",
       correlationId: turnId ?? conversationId,
@@ -433,6 +435,94 @@ describe("EditorShell Agent workspace", () => {
       expect(mounted.host.querySelector('[data-testid="agent-switch-confirmation"]')).toBeNull();
     });
 
+    mounted.app.unmount();
+  });
+
+  it("shows the current plan, its history, and the budget continuation action", async () => {
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+    transport.emit(
+      "plan-created",
+      "cursor-plan-1",
+      "plan.created",
+      {
+        planId: "turn-1:plan",
+        version: 1,
+        change: "created",
+        steps: [{ stepId: "inspect", title: "检查画布", status: "in_progress" }],
+      },
+      "turn-1",
+      "conversation-default",
+      "batch-1",
+    );
+    transport.emit(
+      "plan-updated",
+      "cursor-plan-2",
+      "plan.updated",
+      {
+        planId: "turn-1:plan",
+        version: 2,
+        previousVersion: 1,
+        change: "replanned",
+        steps: [{ stepId: "report", title: "汇总结果", status: "in_progress" }],
+      },
+      "turn-1",
+      "conversation-default",
+      "batch-1",
+    );
+    transport.emit(
+      "budget-waiting",
+      "cursor-budget",
+      "turn.waiting",
+      {
+        status: "awaiting_continue",
+        budget: { exhausted: "model_continuations", used: 12, limit: 12 },
+        continueBudget: { modelContinuations: 12, toolCalls: 30, runtimeMs: 300_000 },
+        summary: "已保留当前计划结果。",
+      },
+      "turn-1",
+      "conversation-default",
+      "batch-1",
+    );
+    await nextTick();
+
+    const plan = mounted.host.querySelector('[data-testid="agent-plan"]');
+    expect(plan?.textContent).toContain("版本 2");
+    expect(plan?.textContent).toContain("已重规划");
+    expect(plan?.textContent).toContain("汇总结果");
+    expect(plan?.textContent).toContain("检查画布");
+    expect(
+      mounted.host.querySelector('[data-testid="agent-budget-waiting"]')?.textContent,
+    ).toContain("已保留当前计划结果。");
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-continue-turn"]')?.click();
+    await vi.waitFor(() => {
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandType: "turn.continue",
+        payload: {
+          turnId: "turn-1",
+          batchId: "batch-1",
+          budget: { modelContinuations: 12, toolCalls: 30, runtimeMs: 300_000 },
+        },
+      });
+    });
+    transport.emit(
+      "turn-continued",
+      "cursor-continued",
+      "turn.continued",
+      {
+        status: "queued",
+        budget: { modelContinuations: 12, toolCalls: 30, runtimeMs: 300_000 },
+      },
+      "turn-1",
+      "conversation-default",
+      "batch-1",
+    );
+    await nextTick();
+    expect(mounted.host.querySelector('[data-testid="agent-budget-waiting"]')).not.toBeNull();
+    expect(mounted.host.querySelector('[data-testid="agent-continue-turn"]')).toBeNull();
     mounted.app.unmount();
   });
 

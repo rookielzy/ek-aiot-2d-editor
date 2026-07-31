@@ -6,10 +6,12 @@ import {
   parseAgentCapabilities,
   parseAgentStreamItem,
   type ActiveContentBlock,
+  type AgentAutonomyBudget,
   type AgentCommand,
   type ContentDelta,
   type AgentEvent,
   type AgentEventSubscription,
+  type AgentPlanStep,
   type AgentStreamItem,
 } from "@ek-aiot/agent-protocol";
 
@@ -27,7 +29,32 @@ export type AgentTimelineItem =
       name: string;
       summary: string;
       status: "running" | "completed" | "failed";
+    }
+  | {
+      id: string;
+      turnId: string;
+      batchId?: string;
+      kind: "plan";
+      currentVersion: number;
+      versions: AgentPlanVersion[];
+    }
+  | {
+      id: string;
+      turnId: string;
+      batchId?: string;
+      kind: "budget";
+      exhausted: "model_continuations" | "tool_calls" | "runtime_ms";
+      used: number;
+      limit: number;
+      summary: string;
     };
+
+export interface AgentPlanVersion {
+  version: number;
+  previousVersion?: number;
+  change: "created" | "replanned" | "step_updated";
+  steps: AgentPlanStep[];
+}
 
 export interface AgentConversationSummary {
   id: string;
@@ -58,6 +85,8 @@ export interface AgentTurnSummary {
   id: string;
   conversationId: string;
   status: AgentTurnStatus;
+  batchId?: string;
+  continueBudget?: AgentAutonomyBudget;
 }
 
 export interface EditorAgentRuntime {
@@ -71,6 +100,7 @@ export interface EditorAgentRuntime {
   deleteConversation(conversationId: string): Promise<boolean>;
   sendMessage(content: string): Promise<boolean>;
   stopTurn(): Promise<boolean>;
+  continueTurn(): Promise<boolean>;
   stopAndStartNewTurn(content: string): Promise<boolean>;
   stopAndSelectConversation(conversationId: string): Promise<boolean>;
   stopAndCreateConversation(): Promise<string | undefined>;
@@ -151,8 +181,9 @@ export function createEditorAgentRuntime(
   function projectTurnState(event: AgentEvent): boolean {
     if (!event.turnId) return false;
     let status: AgentTurnStatus | undefined;
-    if (event.eventType === "turn.queued") status = "queued";
-    else if (event.eventType === "turn.started") status = "running";
+    if (event.eventType === "turn.queued" || event.eventType === "turn.continued") {
+      status = "queued";
+    } else if (event.eventType === "turn.started") status = "running";
     else if (event.eventType === "turn.waiting") status = event.payload.status;
     else if (event.eventType === "turn.stop_requested") status = "stopping";
     if (status) {
@@ -160,6 +191,10 @@ export function createEditorAgentRuntime(
         id: event.turnId,
         conversationId: event.conversationId,
         status,
+        ...(event.batchId ? { batchId: event.batchId } : {}),
+        ...(event.eventType === "turn.waiting" && event.payload.status === "awaiting_continue"
+          ? { continueBudget: event.payload.continueBudget }
+          : {}),
       });
       if (state.value.activeConversationId === event.conversationId) syncState();
       return true;
@@ -267,7 +302,7 @@ export function createEditorAgentRuntime(
 
   function projectEvent(event: AgentEvent): void {
     if (projectConversationEvent(event)) return;
-    const turnStateOnly = projectTurnState(event);
+    projectTurnState(event);
     const timeline = timelines.get(event.conversationId) ?? [];
     timelines.set(event.conversationId, timeline);
     if (event.eventType === "user_message.created") {
@@ -308,10 +343,51 @@ export function createEditorAgentRuntime(
         code: event.payload.error.code,
         message: event.payload.error.message,
       });
+    } else if (event.eventType === "plan.created" || event.eventType === "plan.updated") {
+      const existingIndex = timeline.findIndex(
+        (candidate) => candidate.kind === "plan" && candidate.id === event.payload.planId,
+      );
+      const existing = timeline[existingIndex];
+      const version: AgentPlanVersion = {
+        version: event.payload.version,
+        ...(event.eventType === "plan.updated"
+          ? { previousVersion: event.payload.previousVersion }
+          : {}),
+        change: event.payload.change,
+        steps: event.payload.steps.map((step) => ({ ...step })),
+      };
+      const versions =
+        existing?.kind === "plan"
+          ? [
+              ...existing.versions.filter((candidate) => candidate.version !== version.version),
+              version,
+            ]
+          : [version];
+      versions.sort((left, right) => left.version - right.version);
+      const item: AgentTimelineItem = {
+        id: event.payload.planId,
+        turnId: event.turnId,
+        ...(event.batchId ? { batchId: event.batchId } : {}),
+        kind: "plan",
+        currentVersion: Math.max(...versions.map((candidate) => candidate.version)),
+        versions,
+      };
+      if (existingIndex === -1) timeline.push(item);
+      else timeline.splice(existingIndex, 1, item);
+    } else if (event.eventType === "turn.waiting" && event.payload.status === "awaiting_continue") {
+      timeline.push({
+        id: event.eventId,
+        turnId: event.turnId,
+        ...(event.batchId ? { batchId: event.batchId } : {}),
+        kind: "budget",
+        exhausted: event.payload.budget.exhausted,
+        used: event.payload.budget.used,
+        limit: event.payload.budget.limit,
+        summary: event.payload.summary,
+      });
     } else {
       updateExecution(event, timeline);
     }
-    if (turnStateOnly) return;
     if (state.value.activeConversationId === event.conversationId) syncState();
   }
 
@@ -711,6 +787,27 @@ export function createEditorAgentRuntime(
     return stopTurnInConversation(conversationId, activeTurn);
   }
 
+  async function continueTurn(): Promise<boolean> {
+    const conversationId = state.value.activeConversationId;
+    if (!conversationId) return false;
+    const activeTurn = activeTurns.get(conversationId);
+    if (!activeTurn || activeTurn.status !== "awaiting_continue" || !activeTurn.continueBudget) {
+      return false;
+    }
+    return sendManagementCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId: createId(),
+      commandType: "turn.continue",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: {
+        turnId: activeTurn.id,
+        ...(activeTurn.batchId ? { batchId: activeTurn.batchId } : {}),
+        budget: activeTurn.continueBudget,
+      },
+    });
+  }
+
   async function stopAndStartNewTurn(content: string): Promise<boolean> {
     const conversationId = state.value.activeConversationId;
     if (!conversationId) throw new Error("Agent runtime is not ready.");
@@ -807,6 +904,7 @@ export function createEditorAgentRuntime(
     deleteConversation,
     sendMessage,
     stopTurn,
+    continueTurn,
     stopAndStartNewTurn,
     stopAndSelectConversation,
     stopAndCreateConversation,

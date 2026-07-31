@@ -15,6 +15,7 @@ export { createEditorAgentRuntime } from "./editorAgentRuntime";
 export type {
   AgentConversationSummary,
   AgentTimelineItem,
+  AgentPlanVersion,
   CreateEditorAgentRuntimeOptions,
   EditorAgentRuntime,
   EditorAgentRuntimeState,

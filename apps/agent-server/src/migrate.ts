@@ -7,6 +7,7 @@ import * as requireEventCorrelationMigration from "./migrations/002-require-even
 import * as conversationManagementMigration from "./migrations/003-conversation-management.js";
 import * as streamingContentBlocksMigration from "./migrations/004-streaming-content-blocks.js";
 import * as turnControlMigration from "./migrations/005-turn-control.js";
+import * as publicPlansAndBudgetsMigration from "./migrations/006-public-plans-and-budgets.js";
 
 const migrationProvider: MigrationProvider = {
   async getMigrations() {
@@ -16,6 +17,7 @@ const migrationProvider: MigrationProvider = {
       "003_conversation_management": conversationManagementMigration,
       "004_streaming_content_blocks": streamingContentBlocksMigration,
       "005_turn_control": turnControlMigration,
+      "006_public_plans_and_budgets": publicPlansAndBudgetsMigration,
     };
   },
 };

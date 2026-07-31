@@ -7,12 +7,14 @@ import {
   agentCommandSchema,
   agentEventSubscriptionRequestSchema,
   agentEventSchema,
+  agentPlanToolCallSchema,
   agentStreamItemSchema,
   type AgentCapabilities,
   type AgentCommand,
   type AgentCommandAcceptance,
   type AgentEventSubscriptionRequest,
   type AgentEvent,
+  type AgentPlanToolCall,
   type AgentStreamItem,
 } from "./schemas.js";
 
@@ -23,6 +25,7 @@ const validateCommandAcceptance = ajv.compile(agentCommandAcceptanceSchema);
 const validateCommand = ajv.compile(agentCommandSchema);
 const validateEventSubscriptionRequest = ajv.compile(agentEventSubscriptionRequestSchema);
 const validateEvent = ajv.compile(agentEventSchema);
+const validatePlanToolCall = ajv.compile(agentPlanToolCallSchema);
 const validateStreamItem = ajv.compile(agentStreamItemSchema);
 
 export class AgentProtocolValidationError extends Error {
@@ -68,6 +71,10 @@ export function parseAgentEventSubscriptionRequest(value: unknown): AgentEventSu
 
 export function parseAgentEvent(value: unknown): AgentEvent {
   return parseWithSchema(value, "Agent event", validateEvent);
+}
+
+export function parseAgentPlanToolCall(value: unknown): AgentPlanToolCall {
+  return parseWithSchema(value, "Agent plan tool call", validatePlanToolCall);
 }
 
 export function parseAgentStreamItem(value: unknown): AgentStreamItem {
