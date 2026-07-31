@@ -1,6 +1,7 @@
 export {
   AGENT_PROTOCOL_VERSION,
   AGENT_TOOL_CATALOG_VERSION,
+  PERSISTENT_CANVAS_TOOL_NAMES,
   DEFAULT_MODEL_CONTINUATIONS,
   DEFAULT_RUNTIME_MS,
   DEFAULT_TOOL_CALLS,
@@ -24,10 +25,18 @@ export {
   conversationSelectCommandSchema,
   canvasGetSettingsToolCallSchema,
   historyGetSummaryToolCallSchema,
+  isPersistentCanvasToolCall,
+  isPersistentCanvasToolName,
   materialsListToolCallSchema,
   nodesFindToolCallSchema,
   nodesGetToolCallSchema,
   nodesCreateToolCallSchema,
+  nodesDuplicateToolCallSchema,
+  nodesMoveToolCallSchema,
+  nodesTransformToolCallSchema,
+  nodesReorderToolCallSchema,
+  nodesAlignToolCallSchema,
+  nodesDistributeToolCallSchema,
   planReplaceToolCallSchema,
   planStepSchema,
   planUpdateStepToolCallSchema,
@@ -61,6 +70,8 @@ export type {
   AgentStreamItem,
   AgentWriteLease,
   ContentDelta,
+  PersistentCanvasToolCall,
+  PersistentCanvasToolName,
 } from "./schemas.js";
 
 export {

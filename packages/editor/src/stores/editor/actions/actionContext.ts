@@ -11,6 +11,7 @@ import {
   createMatchNodeSizesCommand,
   createMoveNodesCommand,
   createNudgeNodesCommand,
+  createPasteNodesCommand,
   createPatchNodeLayersCommand,
   createRemoveNodeDataBindingCommand,
   createRemoveNodeVisualRuleCommand,
@@ -147,6 +148,20 @@ export function createEditorActions(context: EditorActionContext) {
       context.isDisposed()
         ? failed("Editor store has been disposed")
         : context.editor.pasteClipboard(),
+    duplicateNodes: (params: {
+      targetIds: readonly string[];
+      history?: DocumentCommandHistoryMetadata;
+    }) => {
+      const targetIds = new Set(params.targetIds);
+      const sourceNodes = context.editor
+        .getSnapshot()
+        .document.nodes.filter((node) => targetIds.has(node.id));
+      return execute(
+        context,
+        () => createPasteNodesCommand({ nodes: sourceNodes, pasteCount: 0 }),
+        params.history ? { history: params.history } : {},
+      );
+    },
     deleteSelectedNodes: () => {
       const targetIds = selectedIds(context);
       return execute(context, () => createDeleteNodesCommand({ targetIds }));
@@ -257,9 +272,29 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () => createSetRuntimeHttpDatasetEnabledCommand({ ...params })),
     reorderRuntimeHttpDataset: (params: { datasetId: string; toIndex: number }) =>
       execute(context, () => createReorderRuntimeHttpDatasetCommand({ ...params })),
+    alignNodes: (params: {
+      targetIds: readonly string[];
+      kind: AlignKind;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () => createAlignNodesCommand({ targetIds: [...params.targetIds], kind: params.kind }),
+        params.history ? { history: params.history } : {},
+      ),
     alignSelectedNodes: (params: { kind: AlignKind }) =>
       execute(context, () =>
         createAlignNodesCommand({ targetIds: selectedIds(context), kind: params.kind }),
+      ),
+    distributeNodes: (params: {
+      targetIds: readonly string[];
+      kind: DistributeKind;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () => createDistributeNodesCommand({ targetIds: [...params.targetIds], kind: params.kind }),
+        params.history ? { history: params.history } : {},
       ),
     distributeSelectedNodes: (params: { kind: DistributeKind }) =>
       execute(context, () =>
@@ -289,19 +324,42 @@ export function createEditorActions(context: EditorActionContext) {
     },
     moveNodes: (
       patches: Array<{ id: string; patch: Partial<Pick<NodeInstance["visual"], "x" | "y">> }>,
+      history?: DocumentCommandHistoryMetadata,
     ) => {
       const input = patches.map((item) => ({ id: item.id, patch: clone(item.patch) }));
-      return execute(context, () => createMoveNodesCommand(input));
+      return execute(context, () => createMoveNodesCommand(input), history ? { history } : {});
     },
-    transformNodes: (patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>) => {
+    transformNodes: (
+      patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,
+      history?: DocumentCommandHistoryMetadata,
+    ) => {
       const input = patches.map((item) => ({ id: item.id, patch: clone(item.patch) }));
-      return execute(context, () => createTransformNodesCommand(input));
+      return execute(context, () => createTransformNodesCommand(input), history ? { history } : {});
     },
     applyLayerPatches: (patches: Array<{ id: string; zIndex: number }>) =>
       execute(context, () => createPatchNodeLayersCommand(patches.map((patch) => ({ ...patch })))),
     applyLayerReorder: (kind: "front" | "back") =>
       execute(context, () =>
         createReorderNodeLayersCommand({ targetIds: selectedIds(context), kind }),
+      ),
+    reorderNodes: (params: {
+      targetIds: readonly string[];
+      kind: "front" | "back" | "forward" | "backward";
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () =>
+          params.kind === "front" || params.kind === "back"
+            ? createReorderNodeLayersCommand({
+                targetIds: [...params.targetIds],
+                kind: params.kind,
+              })
+            : createStepNodeLayersCommand({
+                targetIds: [...params.targetIds],
+                kind: params.kind,
+              }),
+        params.history ? { history: params.history } : {},
       ),
     applyLayerStepMove: (kind: "forward" | "backward") =>
       execute(context, () =>

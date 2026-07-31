@@ -4,6 +4,7 @@ import {
   type AgentEditorToolCall,
   type AgentEditorToolResult,
 } from "@ek-aiot/agent-protocol";
+import type { DocumentCommandExecutionResult } from "@ek-aiot/2d-editor-core";
 
 import type { EditorStore } from "../../stores/editor.store";
 import type { EditorDocument } from "../../types/schema";
@@ -51,6 +52,12 @@ type EditorToolStore = Pick<
   | "canRedo"
   | "setSelectedNodeIds"
   | "addNodeFromMaterial"
+  | "duplicateNodes"
+  | "moveNodes"
+  | "transformNodes"
+  | "reorderNodes"
+  | "alignNodes"
+  | "distributeNodes"
   | "exportDocument"
   | "resetDocument"
 >;
@@ -518,6 +525,202 @@ export function createEditorToolExecutor(
     });
   }
 
+  type TargetedPersistentToolCall = Extract<
+    AgentEditorToolCall,
+    {
+      name:
+        | "nodes.duplicate"
+        | "nodes.move"
+        | "nodes.transform"
+        | "nodes.reorder"
+        | "nodes.align"
+        | "nodes.distribute";
+    }
+  >;
+  type ArrangementToolCall = Exclude<TargetedPersistentToolCall, { name: "nodes.duplicate" }>;
+
+  function prepareTargetedWrite(
+    toolCall: TargetedPersistentToolCall,
+    context: EditorToolExecutionContext,
+  ): { beforeRevision: number; batchId: string } | { error: AgentEditorToolResult } {
+    const beforeRevision = options.store.documentRevision;
+    if (toolCall.arguments.expectedRevision !== beforeRevision) {
+      return {
+        error: parseAgentEditorToolResult({
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "revision_conflict",
+          summary: `目标基于 revision ${toolCall.arguments.expectedRevision}，当前文档为 ${beforeRevision}。`,
+          data: { documentRevision: beforeRevision, targetIds: [] },
+        }),
+      };
+    }
+    if (!context.batchId) {
+      return {
+        error: parseAgentEditorToolResult({
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "failed",
+          summary: "持久画布写入缺少执行批次。",
+          data: {
+            documentRevision: beforeRevision,
+            error: { code: "missing_execution_batch", message: "Execution Batch is required." },
+          },
+        }),
+      };
+    }
+    const knownIds = new Set(options.store.document.nodes.map((node) => node.id));
+    const missingId = toolCall.arguments.targetIds.find((id) => !knownIds.has(id));
+    if (missingId) {
+      return {
+        error: parseAgentEditorToolResult({
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "failed",
+          summary: `目标节点不存在：${missingId}。`,
+          data: {
+            documentRevision: beforeRevision,
+            error: { code: "target_not_found", message: `Node ${missingId} was not found.` },
+          },
+        }),
+      };
+    }
+    return { beforeRevision, batchId: context.batchId };
+  }
+
+  function duplicateNodes(
+    toolCall: Extract<TargetedPersistentToolCall, { name: "nodes.duplicate" }>,
+    context: EditorToolExecutionContext,
+  ): AgentEditorToolResult {
+    const preparation = prepareTargetedWrite(toolCall, context);
+    if ("error" in preparation) return preparation.error;
+    const execution = options.store.duplicateNodes({
+      targetIds: toolCall.arguments.targetIds,
+      history: { batchId: preparation.batchId, source: "agent" },
+    });
+    const documentRevision = options.store.documentRevision;
+    if (execution.status === "failed") {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: "节点复制失败。",
+        data: {
+          documentRevision,
+          error: { code: execution.reason, message: execution.message },
+        },
+      });
+    }
+    const targetIds = execution.status === "changed" ? (execution.output?.nodeIds ?? []) : [];
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: execution.status === "changed" ? "changed" : "noop",
+      summary:
+        execution.status === "changed" ? `已复制 ${targetIds.length} 个节点。` : "节点未发生变化。",
+      data: {
+        documentRevision,
+        previousDocumentRevision: preparation.beforeRevision,
+        targetIds,
+        ...(execution.status === "changed"
+          ? { selectionHint: { kind: "replace" as const, targetIds } }
+          : {}),
+      },
+    });
+  }
+
+  function arrangeNodes(
+    toolCall: ArrangementToolCall,
+    context: EditorToolExecutionContext,
+  ): AgentEditorToolResult {
+    const preparation = prepareTargetedWrite(toolCall, context);
+    if ("error" in preparation) return preparation.error;
+    const history = { batchId: preparation.batchId, source: "agent" as const };
+    let execution: DocumentCommandExecutionResult;
+    if (toolCall.name === "nodes.move") {
+      const targetIds = new Set(toolCall.arguments.targetIds);
+      execution = options.store.moveNodes(
+        options.store.document.nodes
+          .filter((node) => targetIds.has(node.id))
+          .map((node) => ({
+            id: node.id,
+            patch: {
+              x: node.visual.x + toolCall.arguments.delta.x,
+              y: node.visual.y + toolCall.arguments.delta.y,
+            },
+          })),
+        history,
+      );
+    } else if (toolCall.name === "nodes.transform") {
+      const { scaleX, scaleY, width, height, ...directTransform } = toolCall.arguments.transform;
+      const nodeById = new Map(options.store.document.nodes.map((node) => [node.id, node]));
+      execution = options.store.transformNodes(
+        toolCall.arguments.targetIds.map((id) => {
+          const node = nodeById.get(id) as EditorToolNode;
+          return {
+            id,
+            patch: {
+              ...directTransform,
+              ...(width !== undefined || scaleX !== undefined
+                ? { width: (width ?? node.visual.width) * (scaleX ?? 1) }
+                : {}),
+              ...(height !== undefined || scaleY !== undefined
+                ? { height: (height ?? node.visual.height) * (scaleY ?? 1) }
+                : {}),
+              ...(scaleX !== undefined ? { scaleX } : {}),
+              ...(scaleY !== undefined ? { scaleY } : {}),
+            },
+          };
+        }),
+        history,
+      );
+    } else if (toolCall.name === "nodes.reorder") {
+      execution = options.store.reorderNodes({
+        targetIds: toolCall.arguments.targetIds,
+        kind: toolCall.arguments.kind,
+        history,
+      });
+    } else if (toolCall.name === "nodes.align") {
+      execution = options.store.alignNodes({
+        targetIds: toolCall.arguments.targetIds,
+        kind: toolCall.arguments.kind,
+        history,
+      });
+    } else {
+      execution = options.store.distributeNodes({
+        targetIds: toolCall.arguments.targetIds,
+        kind: toolCall.arguments.kind,
+        history,
+      });
+    }
+
+    const documentRevision = options.store.documentRevision;
+    if (execution.status === "failed") {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: "节点排列操作失败。",
+        data: {
+          documentRevision,
+          error: { code: execution.reason, message: execution.message },
+        },
+      });
+    }
+    const changed = execution.status === "changed";
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: changed ? "changed" : "noop",
+      summary: changed ? "节点排列已更新。" : "节点排列未发生变化。",
+      data: {
+        documentRevision,
+        previousDocumentRevision: preparation.beforeRevision,
+        targetIds: [...toolCall.arguments.targetIds],
+      },
+    });
+  }
+
   function execute(
     candidate: AgentEditorToolCall,
     context: EditorToolExecutionContext = {},
@@ -531,7 +734,9 @@ export function createEditorToolExecutor(
     if (toolCall.name === "materials.list") return listMaterials(toolCall);
     if (toolCall.name === "history.get_summary") return historySummary(toolCall);
     if (toolCall.name === "selection.set") return setSelection(toolCall);
-    return createNode(toolCall, context);
+    if (toolCall.name === "nodes.create") return createNode(toolCall, context);
+    if (toolCall.name === "nodes.duplicate") return duplicateNodes(toolCall, context);
+    return arrangeNodes(toolCall, context);
   }
 
   return {

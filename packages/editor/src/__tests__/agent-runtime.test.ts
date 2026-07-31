@@ -916,6 +916,121 @@ describe("editor Agent runtime", () => {
     runtime.dispose();
   });
 
+  it("commits a geometry write before exposing its new revision through an Execution Receipt", async () => {
+    setActivePinia(createPinia());
+    const store = createEditorStore(`agent-runtime-geometry-${crypto.randomUUID()}`)();
+    const canvas = structuredClone(store.exportDocument().canvas);
+    store.resetDocument(
+      {
+        schemaVersion: 1,
+        canvas,
+        nodes: [
+          {
+            id: "node-1",
+            type: "device",
+            name: "循环泵",
+            visual: {
+              x: 10,
+              y: 20,
+              width: 80,
+              height: 40,
+              rotation: 0,
+              zIndex: 0,
+              scaleX: 1,
+              scaleY: 1,
+              opacity: 1,
+              visible: true,
+              fill: "#ffffff",
+              stroke: "#0f172a",
+              strokeWidth: 2,
+            },
+            businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+          },
+        ],
+      },
+      "geometry runtime test",
+    );
+    const executor = createEditorToolExecutor({
+      store,
+      highlight: { show: vi.fn(), clear: vi.fn() },
+    });
+    let confirmCommit!: (value: { commitId: string; revision: number }) => void;
+    const commitAgentDocument = vi.fn(
+      () =>
+        new Promise<{ commitId: string; revision: number }>((resolve) => {
+          confirmCommit = resolve;
+        }),
+    );
+    const transport = new FakeAgentTransport();
+    const config = createCompleteConfig(transport);
+    config.documentCommitAdapter = { commitAgentDocument };
+    const ids = ["bootstrap", "batch-geometry", "receipt-geometry"];
+    const runtime = createEditorAgentRuntime({
+      config,
+      editorTools: executor,
+      ownerId: "editor-owner",
+      clock: () => new Date("2026-07-30T08:00:00.000Z"),
+      createId: () => ids.shift() ?? "unexpected",
+    });
+    await runtime.start();
+    transport.emit(
+      createEvent("lease-geometry", "cursor-lease-geometry", "write_lease.acquired", {
+        ownerId: "editor-owner",
+        fencingToken: 21,
+        renewedAt: "2026-07-30T07:59:50.000Z",
+        expiresAt: "2099-07-30T08:00:30.000Z",
+      }),
+    );
+    const expectedRevision = store.documentRevision;
+    transport.emit(
+      createEvent("move-request", "cursor-move", "tool_call.requested", {
+        summary: "移动循环泵。",
+        argumentsHash: "d".repeat(64),
+        toolCall: {
+          toolCallId: "internal-move-1",
+          name: "nodes.move",
+          arguments: {
+            targetIds: ["node-1"],
+            delta: { x: 30, y: -5 },
+            expectedRevision,
+            fencingToken: 21,
+          },
+        },
+      }),
+    );
+
+    await vi.waitFor(() => expect(store.nodes[0]?.visual).toMatchObject({ x: 40, y: 15 }));
+    expect(transport.commands.some((command) => command.commandType === "tool.receipt")).toBe(
+      false,
+    );
+    expect(commitAgentDocument).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolCallId: "internal-move-1",
+        batchId: "batch-geometry",
+        expectedRevision,
+        beforeRevision: expectedRevision,
+        afterRevision: expectedRevision + 1,
+      }),
+    );
+
+    confirmCommit({ commitId: "commit-geometry-1", revision: 51 });
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandId: "receipt-geometry",
+        commandType: "tool.receipt",
+        payload: {
+          receipt: {
+            toolCallId: "internal-move-1",
+            batchId: "batch-geometry",
+            beforeRevision: expectedRevision,
+            afterRevision: expectedRevision + 1,
+          },
+        },
+      }),
+    );
+    runtime.dispose();
+  });
+
   it("restores the last confirmed document when a nodes.create commit definitely fails", async () => {
     setActivePinia(createPinia());
     const store = createEditorStore(`agent-runtime-rollback-${crypto.randomUUID()}`)();

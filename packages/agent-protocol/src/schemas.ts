@@ -2,6 +2,15 @@ import type { FromSchema, JSONSchema } from "json-schema-to-ts";
 
 export const AGENT_PROTOCOL_VERSION = 1 as const;
 export const AGENT_TOOL_CATALOG_VERSION = 1 as const;
+export const PERSISTENT_CANVAS_TOOL_NAMES = [
+  "nodes.create",
+  "nodes.duplicate",
+  "nodes.move",
+  "nodes.transform",
+  "nodes.reorder",
+  "nodes.align",
+  "nodes.distribute",
+] as const;
 export const DEFAULT_MODEL_CONTINUATIONS = 24 as const;
 export const DEFAULT_TOOL_CALLS = 60 as const;
 export const DEFAULT_RUNTIME_MS = 600_000 as const;
@@ -628,6 +637,151 @@ export const nodesCreateToolCallSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+const persistentTargetIdsSchema = {
+  type: "array",
+  minItems: 1,
+  maxItems: 50,
+  uniqueItems: true,
+  items: { type: "string", minLength: 1 },
+} as const satisfies JSONSchema;
+
+const persistentTargetArguments = {
+  targetIds: persistentTargetIdsSchema,
+  expectedRevision: { type: "integer", minimum: 0 },
+  fencingToken: writeLeaseFencingTokenSchema,
+} as const;
+
+export const nodesDuplicateToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "nodes.duplicate" },
+    arguments: {
+      type: "object",
+      properties: persistentTargetArguments,
+      required: ["targetIds", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const nodesMoveToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "nodes.move" },
+    arguments: {
+      type: "object",
+      properties: {
+        ...persistentTargetArguments,
+        delta: {
+          type: "object",
+          properties: { x: { type: "number" }, y: { type: "number" } },
+          required: ["x", "y"],
+          additionalProperties: false,
+        },
+      },
+      required: ["targetIds", "delta", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const nodesTransformToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "nodes.transform" },
+    arguments: {
+      type: "object",
+      properties: {
+        ...persistentTargetArguments,
+        transform: {
+          type: "object",
+          properties: {
+            x: { type: "number" },
+            y: { type: "number" },
+            width: { type: "number", exclusiveMinimum: 0 },
+            height: { type: "number", exclusiveMinimum: 0 },
+            scaleX: { type: "number", exclusiveMinimum: 0 },
+            scaleY: { type: "number", exclusiveMinimum: 0 },
+            rotation: { type: "number" },
+          },
+          minProperties: 1,
+          additionalProperties: false,
+        },
+      },
+      required: ["targetIds", "transform", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const nodesReorderToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "nodes.reorder" },
+    arguments: {
+      type: "object",
+      properties: {
+        ...persistentTargetArguments,
+        kind: { enum: ["front", "back", "forward", "backward"] },
+      },
+      required: ["targetIds", "kind", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const nodesAlignToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "nodes.align" },
+    arguments: {
+      type: "object",
+      properties: {
+        ...persistentTargetArguments,
+        targetIds: { ...persistentTargetIdsSchema, minItems: 2 },
+        kind: { enum: ["left", "right", "top", "bottom", "hcenter", "vcenter"] },
+      },
+      required: ["targetIds", "kind", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const nodesDistributeToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "nodes.distribute" },
+    arguments: {
+      type: "object",
+      properties: {
+        ...persistentTargetArguments,
+        targetIds: { ...persistentTargetIdsSchema, minItems: 3 },
+        kind: { enum: ["hspace", "vspace"] },
+      },
+      required: ["targetIds", "kind", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 export const agentEditorToolCallSchema = {
   anyOf: [
     workspaceGetSummaryToolCallSchema,
@@ -639,10 +793,33 @@ export const agentEditorToolCallSchema = {
     historyGetSummaryToolCallSchema,
     selectionSetToolCallSchema,
     nodesCreateToolCallSchema,
+    nodesDuplicateToolCallSchema,
+    nodesMoveToolCallSchema,
+    nodesTransformToolCallSchema,
+    nodesReorderToolCallSchema,
+    nodesAlignToolCallSchema,
+    nodesDistributeToolCallSchema,
   ],
 } as const satisfies JSONSchema;
 
 export type AgentEditorToolCall = FromSchema<typeof agentEditorToolCallSchema>;
+export type PersistentCanvasToolName = (typeof PERSISTENT_CANVAS_TOOL_NAMES)[number];
+export type PersistentCanvasToolCall = Extract<
+  AgentEditorToolCall,
+  { name: PersistentCanvasToolName }
+>;
+
+export function isPersistentCanvasToolName(
+  name: AgentEditorToolCall["name"],
+): name is PersistentCanvasToolName {
+  return (PERSISTENT_CANVAS_TOOL_NAMES as readonly string[]).includes(name);
+}
+
+export function isPersistentCanvasToolCall(
+  toolCall: AgentEditorToolCall,
+): toolCall is PersistentCanvasToolCall {
+  return isPersistentCanvasToolName(toolCall.name);
+}
 
 const nodeProjectionSchema = {
   type: "object",
@@ -802,6 +979,20 @@ const editorToolResultDataSchema = {
           uniqueItems: true,
           items: { type: "string", minLength: 1 },
         },
+        selectionHint: {
+          type: "object",
+          properties: {
+            kind: { const: "replace" },
+            targetIds: {
+              type: "array",
+              maxItems: 50,
+              uniqueItems: true,
+              items: { type: "string", minLength: 1 },
+            },
+          },
+          required: ["kind", "targetIds"],
+          additionalProperties: false,
+        },
       },
       required: ["documentRevision", "targetIds"],
       additionalProperties: false,
@@ -825,7 +1016,7 @@ export const agentEditorToolResultSchema = {
         "materials.list",
         "history.get_summary",
         "selection.set",
-        "nodes.create",
+        ...PERSISTENT_CANVAS_TOOL_NAMES,
       ],
     },
     status: {

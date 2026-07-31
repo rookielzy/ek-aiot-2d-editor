@@ -11,6 +11,7 @@ import {
   parseAgentEventSubscriptionRequest,
   parseAgentPlanToolCall,
   parseAgentStreamItem,
+  type AgentEditorToolCall,
 } from "../index";
 
 describe("Agent protocol v1", () => {
@@ -359,9 +360,75 @@ describe("Agent protocol v1", () => {
         fencingToken: 11,
       },
     },
-  ] as const)("accepts the $name editor tool", (toolCall) => {
-    expect(parseAgentEditorToolCall(toolCall)).toEqual(toolCall);
-  });
+    {
+      toolCallId: "duplicate-1",
+      name: "nodes.duplicate",
+      arguments: { targetIds: ["node-1"], expectedRevision: 7, fencingToken: 11 },
+    },
+    {
+      toolCallId: "move-1",
+      name: "nodes.move",
+      arguments: {
+        targetIds: ["node-1", "node-2"],
+        delta: { x: 24, y: -12 },
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    },
+    {
+      toolCallId: "transform-1",
+      name: "nodes.transform",
+      arguments: {
+        targetIds: ["node-1"],
+        transform: {
+          x: 160,
+          y: 90,
+          width: 120,
+          height: 48,
+          scaleX: 1.5,
+          scaleY: 0.75,
+          rotation: 30,
+        },
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    },
+    {
+      toolCallId: "reorder-1",
+      name: "nodes.reorder",
+      arguments: {
+        targetIds: ["node-1"],
+        kind: "front",
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    },
+    {
+      toolCallId: "align-1",
+      name: "nodes.align",
+      arguments: {
+        targetIds: ["node-1", "node-2"],
+        kind: "hcenter",
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    },
+    {
+      toolCallId: "distribute-1",
+      name: "nodes.distribute",
+      arguments: {
+        targetIds: ["node-1", "node-2", "node-3"],
+        kind: "hspace",
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    },
+  ] as const satisfies readonly AgentEditorToolCall[])(
+    "accepts the $name editor tool",
+    (toolCall) => {
+      expect(parseAgentEditorToolCall(toolCall)).toEqual(toolCall);
+    },
+  );
 
   it("rejects unbounded editor tool queries and undeclared mutation fields", () => {
     expect(() =>
@@ -392,6 +459,73 @@ describe("Agent protocol v1", () => {
           expectedRevision: 7,
           fencingToken: 11,
           node: { id: "chosen-by-model", type: "device", visual: { x: 0, y: 0 } },
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "duplicate-invalid",
+        name: "nodes.duplicate",
+        arguments: { expectedRevision: 7, fencingToken: 11 },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "move-invalid",
+        name: "nodes.move",
+        arguments: {
+          targetIds: ["node-1"],
+          delta: { x: 20, y: 10, rotation: 45 },
+          expectedRevision: 7,
+          fencingToken: 11,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "transform-invalid",
+        name: "nodes.transform",
+        arguments: {
+          targetIds: ["node-1"],
+          transform: { opacity: 0.5 },
+          expectedRevision: 7,
+          fencingToken: 11,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "reorder-invalid",
+        name: "nodes.reorder",
+        arguments: {
+          targetIds: ["node-1"],
+          kind: "middle",
+          expectedRevision: 7,
+          fencingToken: 11,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "align-invalid",
+        name: "nodes.align",
+        arguments: {
+          targetIds: ["node-1"],
+          kind: "left",
+          expectedRevision: 7,
+          fencingToken: 11,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "distribute-invalid",
+        name: "nodes.distribute",
+        arguments: {
+          targetIds: ["node-1", "node-2"],
+          kind: "hspace",
+          expectedRevision: 7,
+          fencingToken: 11,
         },
       }),
     ).toThrowError(/Agent editor tool call/);
@@ -458,6 +592,20 @@ describe("Agent protocol v1", () => {
     } as const;
 
     expect(parseAgentEditorToolResult(result)).toEqual(result);
+
+    const changedResult = {
+      toolCallId: "duplicate-1",
+      name: "nodes.duplicate",
+      status: "changed",
+      summary: "已复制 1 个节点。",
+      data: {
+        previousDocumentRevision: 7,
+        documentRevision: 8,
+        targetIds: ["node-copy-1"],
+        selectionHint: { kind: "replace", targetIds: ["node-copy-1"] },
+      },
+    } as const;
+    expect(parseAgentEditorToolResult(changedResult)).toEqual(changedResult);
   });
 
   it("carries full structured editor tool parameters and results in durable events", () => {

@@ -5,6 +5,8 @@ import { sql, type Kysely, type Transaction } from "kysely";
 
 import {
   AGENT_PROTOCOL_VERSION,
+  isPersistentCanvasToolCall,
+  isPersistentCanvasToolName,
   parseAgentEvent,
   parseAgentEditorToolCall,
   type AgentCommand,
@@ -1154,7 +1156,8 @@ export function createPostgresAgentApplication(
           lease.expires_at !== null &&
           lease.expires_at.getTime() > occurredAt.getTime();
         const validStoredRequest =
-          storedToolCall?.name === "nodes.create" &&
+          storedToolCall !== undefined &&
+          isPersistentCanvasToolCall(storedToolCall) &&
           storedToolCall.arguments.expectedRevision === receipt.expectedRevision &&
           storedToolCall.arguments.fencingToken === receipt.fencingToken &&
           toolCallRow?.arguments_hash === receipt.argumentsHash &&
@@ -1166,7 +1169,7 @@ export function createPostgresAgentApplication(
           toolCallRow.status !== "requested" ||
           receipt.documentRef !== command.documentRef ||
           receipt.result.toolCallId !== receipt.toolCallId ||
-          receipt.result.name !== "nodes.create" ||
+          receipt.result.name !== storedToolCall?.name ||
           receipt.result.status !== "changed" ||
           receipt.beforeRevision !== receipt.expectedRevision ||
           receipt.afterRevision <= receipt.beforeRevision ||
@@ -1290,7 +1293,7 @@ export function createPostgresAgentApplication(
           });
         }
 
-        if (toolCall.name === "nodes.create" && result.status === "changed") {
+        if (isPersistentCanvasToolName(toolCall.name) && result.status === "changed") {
           return saveAcceptance(transaction, command.documentRef, command.commandId, {
             status: "rejected",
             commandId: command.commandId,

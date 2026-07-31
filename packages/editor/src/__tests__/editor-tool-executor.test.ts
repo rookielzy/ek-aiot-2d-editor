@@ -375,4 +375,212 @@ describe("EditorToolExecutor", () => {
       ),
     ).toMatchObject({ status: "revision_conflict" });
   });
+
+  it("duplicates stable targets through document history and selects the explicit result hint", () => {
+    const { store, executor } = createHarness();
+    store.setSelectedNodeIds(["tank-1"]);
+    const documentRevision = store.documentRevision;
+
+    const result = executor.execute(
+      {
+        toolCallId: "duplicate-pump",
+        name: "nodes.duplicate",
+        arguments: {
+          targetIds: ["pump-1"],
+          expectedRevision: documentRevision,
+          fencingToken: 11,
+        },
+      },
+      { batchId: "batch-duplicate" },
+    );
+
+    expect(result).toMatchObject({
+      toolCallId: "duplicate-pump",
+      name: "nodes.duplicate",
+      status: "changed",
+      data: {
+        previousDocumentRevision: documentRevision,
+        documentRevision: documentRevision + 1,
+        targetIds: [expect.any(String)],
+        selectionHint: { kind: "replace", targetIds: [expect.any(String)] },
+      },
+    });
+    const targetIds = "targetIds" in result.data ? result.data.targetIds : [];
+    const duplicate = store.nodes.find((node) => node.id === targetIds[0]);
+    expect(duplicate).toMatchObject({
+      name: "循环泵",
+      visual: { x: 34, y: 44, width: 80, height: 40 },
+    });
+    expect(store.selectedNodeIds).toEqual(targetIds);
+    expect(store.canUndoBatch("batch-duplicate")).toBe(true);
+    expect(store.undoBatch("batch-duplicate")).toMatchObject({ status: "changed" });
+    expect(store.nodes).toHaveLength(3);
+  });
+
+  it("moves, transforms, reorders, aligns, and distributes stable targets in one observable batch", () => {
+    const { store, executor } = createHarness();
+    store.setSelectedNodeIds(["tank-1"]);
+    const batchId = "batch-arrange";
+
+    const moveRevision = store.documentRevision;
+    expect(
+      executor.execute(
+        {
+          toolCallId: "move-pumps",
+          name: "nodes.move",
+          arguments: {
+            targetIds: ["pump-1", "pump-2"],
+            delta: { x: 10, y: 5 },
+            expectedRevision: moveRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId },
+      ),
+    ).toMatchObject({
+      status: "changed",
+      data: { previousDocumentRevision: moveRevision, documentRevision: moveRevision + 1 },
+    });
+    expect(store.nodes.slice(0, 2).map((node) => [node.visual.x, node.visual.y])).toEqual([
+      [20, 25],
+      [120, 25],
+    ]);
+
+    const transformRevision = store.documentRevision;
+    expect(
+      executor.execute(
+        {
+          toolCallId: "transform-pump",
+          name: "nodes.transform",
+          arguments: {
+            targetIds: ["pump-1"],
+            transform: { width: 100, scaleX: 1.25, rotation: 15 },
+            expectedRevision: transformRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId },
+      ),
+    ).toMatchObject({ status: "changed", data: { documentRevision: transformRevision + 1 } });
+    expect(store.nodes[0]?.visual).toMatchObject({ width: 125, scaleX: 1, rotation: 15 });
+
+    const reorderRevision = store.documentRevision;
+    expect(
+      executor.execute(
+        {
+          toolCallId: "reorder-pump",
+          name: "nodes.reorder",
+          arguments: {
+            targetIds: ["pump-1"],
+            kind: "front",
+            expectedRevision: reorderRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId },
+      ),
+    ).toMatchObject({ status: "changed", data: { documentRevision: reorderRevision + 1 } });
+    expect(store.nodes.find((node) => node.id === "pump-1")?.visual.zIndex).toBe(2);
+
+    const alignRevision = store.documentRevision;
+    expect(
+      executor.execute(
+        {
+          toolCallId: "align-pumps",
+          name: "nodes.align",
+          arguments: {
+            targetIds: ["pump-1", "pump-2"],
+            kind: "left",
+            expectedRevision: alignRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId },
+      ),
+    ).toMatchObject({ status: "changed", data: { documentRevision: alignRevision + 1 } });
+    expect(store.nodes.slice(0, 2).map((node) => node.visual.x)).toEqual([20, 20]);
+
+    const distributeRevision = store.documentRevision;
+    expect(
+      executor.execute(
+        {
+          toolCallId: "distribute-all",
+          name: "nodes.distribute",
+          arguments: {
+            targetIds: ["pump-1", "pump-2", "tank-1"],
+            kind: "hspace",
+            expectedRevision: distributeRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId },
+      ),
+    ).toMatchObject({ status: "changed", data: { documentRevision: distributeRevision + 1 } });
+
+    expect(store.selectedNodeIds).toEqual(["tank-1"]);
+    expect(store.canUndoBatch(batchId)).toBe(true);
+    expect(
+      executor.execute({
+        toolCallId: "history-after-arrange",
+        name: "history.get_summary",
+        arguments: {},
+      }),
+    ).toMatchObject({ data: { documentRevision: distributeRevision + 1, canUndo: true } });
+    expect(store.undoBatch(batchId)).toMatchObject({ status: "changed" });
+    expect(store.nodes.map((node) => node.visual.x)).toEqual([10, 110, 210]);
+  });
+
+  it("rejects stale or missing resolved targets and preserves history for no-op geometry writes", () => {
+    const { store, executor } = createHarness();
+    const documentRevision = store.documentRevision;
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "move-noop",
+          name: "nodes.move",
+          arguments: {
+            targetIds: ["pump-1"],
+            delta: { x: 0, y: 0 },
+            expectedRevision: documentRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId: "batch-noop" },
+      ),
+    ).toMatchObject({ status: "noop" });
+    expect(store.documentRevision).toBe(documentRevision);
+    expect(store.canUndoBatch("batch-noop")).toBe(false);
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "transform-missing",
+          name: "nodes.transform",
+          arguments: {
+            targetIds: ["missing-node"],
+            transform: { rotation: 45 },
+            expectedRevision: documentRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId: "batch-missing" },
+      ),
+    ).toMatchObject({ status: "failed", data: { error: { code: "target_not_found" } } });
+    expect(
+      executor.execute(
+        {
+          toolCallId: "reorder-stale",
+          name: "nodes.reorder",
+          arguments: {
+            targetIds: ["pump-1"],
+            kind: "back",
+            expectedRevision: documentRevision + 1,
+            fencingToken: 11,
+          },
+        },
+        { batchId: "batch-stale" },
+      ),
+    ).toMatchObject({ status: "revision_conflict" });
+  });
 });

@@ -3,6 +3,7 @@ import { readonly, ref, type DeepReadonly, type Ref } from "vue";
 import {
   AGENT_PROTOCOL_VERSION,
   AGENT_TOOL_CATALOG_VERSION,
+  isPersistentCanvasToolCall,
   parseAgentCapabilities,
   parseAgentEditorToolResult,
   parseAgentStreamItem,
@@ -455,7 +456,7 @@ export function createEditorAgentRuntime(
     let receipt = cached?.receipt;
     if (!result) {
       try {
-        if (toolCall.name === "nodes.create") {
+        if (isPersistentCanvasToolCall(toolCall)) {
           const lease = state.value.writeLease;
           const invalidLease =
             lease.status !== "owned" ||

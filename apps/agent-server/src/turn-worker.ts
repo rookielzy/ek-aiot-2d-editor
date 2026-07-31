@@ -7,6 +7,7 @@ import { appendAgentEvent } from "./application.js";
 import type { AgentDatabase, AgentTurnsTable } from "./database.js";
 import { agentToolArgumentsHash } from "./tool-identity.js";
 import {
+  isPersistentCanvasToolCall,
   parseAgentEditorToolCall,
   parseAgentPlanToolCall,
   type AgentEditorToolCall,
@@ -541,7 +542,7 @@ export function createTurnWorker(
           throw new Error("The model reused a completed editor toolCallId.");
         }
 
-        if (providerToolCall.name === "nodes.create") {
+        if (isPersistentCanvasToolCall(providerToolCall)) {
           const lease = await transaction
             .selectFrom("agent_write_leases")
             .select(["owner_conversation_id", "fencing_token", "expires_at"])
