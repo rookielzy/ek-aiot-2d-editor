@@ -4,7 +4,11 @@ import {
   type AgentEditorToolCall,
   type AgentEditorToolResult,
 } from "@ek-aiot/agent-protocol";
-import type { DocumentCommandExecutionResult } from "@ek-aiot/2d-editor-core";
+import {
+  isTextNodeType,
+  type DocumentCommandExecutionResult,
+  type ResolvedHistoryTarget,
+} from "@ek-aiot/2d-editor-core";
 
 import type { EditorStore } from "../../stores/editor.store";
 import type { EditorDocument } from "../../types/schema";
@@ -47,6 +51,7 @@ type EditorToolStore = Pick<
   | "documentRevision"
   | "revision"
   | "materials"
+  | "snapping"
   | "selectedNodeIds"
   | "canUndo"
   | "canRedo"
@@ -58,6 +63,13 @@ type EditorToolStore = Pick<
   | "reorderNodes"
   | "alignNodes"
   | "distributeNodes"
+  | "setNodesText"
+  | "setNodesAppearance"
+  | "setNodesVisibility"
+  | "updateCanvasSettings"
+  | "getResolvedHistoryTargets"
+  | "undoResolved"
+  | "redoResolved"
   | "exportDocument"
   | "resetDocument"
 >;
@@ -318,6 +330,7 @@ export function createEditorToolExecutor(
       "fixedSize",
       "backgroundColor",
       "grid",
+      "snapping",
     ];
     const canvas = options.store.document.canvas;
     const settings: Record<string, unknown> = {};
@@ -326,6 +339,9 @@ export function createEditorToolExecutor(
       else if (field === "fixedSize") settings.fixedSize = structuredClone(canvas.fixedSize);
       else if (field === "backgroundColor") settings.backgroundColor = canvas.backgroundColor;
       else if (field === "grid") settings.grid = structuredClone(canvas.grid);
+      else if (field === "snapping") {
+        settings.snapping = { enabled: options.store.snapping.enabled };
+      }
     }
     return parseAgentEditorToolResult({
       toolCallId: toolCall.toolCallId,
@@ -397,6 +413,7 @@ export function createEditorToolExecutor(
   function historySummary(
     toolCall: Extract<AgentEditorToolCall, { name: "history.get_summary" }>,
   ): AgentEditorToolResult {
+    const targets = options.store.getResolvedHistoryTargets();
     const available = [options.store.canUndo && "可撤销", options.store.canRedo && "可重做"].filter(
       Boolean,
     );
@@ -412,6 +429,8 @@ export function createEditorToolExecutor(
         documentRevision: options.store.documentRevision,
         canUndo: options.store.canUndo,
         canRedo: options.store.canRedo,
+        ...(targets.undoTarget ? { undoTarget: targets.undoTarget } : {}),
+        ...(targets.redoTarget ? { redoTarget: targets.redoTarget } : {}),
       },
     });
   }
@@ -532,12 +551,24 @@ export function createEditorToolExecutor(
         | "nodes.duplicate"
         | "nodes.move"
         | "nodes.transform"
+        | "nodes.set_text"
+        | "nodes.set_appearance"
+        | "nodes.set_visibility"
         | "nodes.reorder"
         | "nodes.align"
         | "nodes.distribute";
     }
   >;
-  type ArrangementToolCall = Exclude<TargetedPersistentToolCall, { name: "nodes.duplicate" }>;
+  type ArrangementToolCall = Extract<
+    TargetedPersistentToolCall,
+    {
+      name: "nodes.move" | "nodes.transform" | "nodes.reorder" | "nodes.align" | "nodes.distribute";
+    }
+  >;
+  type ContentToolCall = Extract<
+    TargetedPersistentToolCall,
+    { name: "nodes.set_text" | "nodes.set_appearance" | "nodes.set_visibility" }
+  >;
 
   function prepareTargetedWrite(
     toolCall: TargetedPersistentToolCall,
@@ -625,6 +656,83 @@ export function createEditorToolExecutor(
         ...(execution.status === "changed"
           ? { selectionHint: { kind: "replace" as const, targetIds } }
           : {}),
+      },
+    });
+  }
+
+  function modifyNodeContent(
+    toolCall: ContentToolCall,
+    context: EditorToolExecutionContext,
+  ): AgentEditorToolResult {
+    const preparation = prepareTargetedWrite(toolCall, context);
+    if ("error" in preparation) return preparation.error;
+    if (toolCall.name === "nodes.set_text") {
+      const targetSet = new Set(toolCall.arguments.targetIds);
+      const invalidTarget = options.store.document.nodes.find(
+        (node) => targetSet.has(node.id) && !isTextNodeType(node.type),
+      );
+      if (invalidTarget) {
+        return parseAgentEditorToolResult({
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "failed",
+          summary: `目标节点不是文本节点：${invalidTarget.id}。`,
+          data: {
+            documentRevision: preparation.beforeRevision,
+            error: {
+              code: "target_not_text",
+              message: `Node ${invalidTarget.id} is not a text node.`,
+            },
+          },
+        });
+      }
+    }
+
+    const history = { batchId: preparation.batchId, source: "agent" as const };
+    let execution: DocumentCommandExecutionResult;
+    if (toolCall.name === "nodes.set_text") {
+      execution = options.store.setNodesText({
+        targetIds: toolCall.arguments.targetIds,
+        text: toolCall.arguments.text,
+        history,
+      });
+    } else if (toolCall.name === "nodes.set_appearance") {
+      execution = options.store.setNodesAppearance({
+        targetIds: toolCall.arguments.targetIds,
+        appearance: { ...toolCall.arguments.appearance },
+        history,
+      });
+    } else {
+      execution = options.store.setNodesVisibility({
+        targetIds: toolCall.arguments.targetIds,
+        visible: toolCall.arguments.visible,
+        history,
+      });
+    }
+
+    const documentRevision = options.store.documentRevision;
+    if (execution.status === "failed") {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: "节点内容或外观修改失败。",
+        data: {
+          documentRevision,
+          error: { code: execution.reason, message: execution.message },
+        },
+      });
+    }
+    const changed = execution.status === "changed";
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: changed ? "changed" : "noop",
+      summary: changed ? "节点内容或外观已更新。" : "节点内容或外观未发生变化。",
+      data: {
+        documentRevision,
+        previousDocumentRevision: preparation.beforeRevision,
+        targetIds: [...toolCall.arguments.targetIds],
       },
     });
   }
@@ -721,6 +829,156 @@ export function createEditorToolExecutor(
     });
   }
 
+  type UntargetedPersistentToolCall = Extract<
+    AgentEditorToolCall,
+    { name: "canvas.update_settings" | "history.undo" | "history.redo" }
+  >;
+
+  function prepareUntargetedWrite(
+    toolCall: UntargetedPersistentToolCall,
+    context: EditorToolExecutionContext,
+  ): { beforeRevision: number; batchId: string } | { error: AgentEditorToolResult } {
+    const beforeRevision = options.store.documentRevision;
+    if (toolCall.arguments.expectedRevision !== beforeRevision) {
+      return {
+        error: parseAgentEditorToolResult({
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "revision_conflict",
+          summary: `目标基于 revision ${toolCall.arguments.expectedRevision}，当前文档为 ${beforeRevision}。`,
+          data: { documentRevision: beforeRevision, targetIds: [] },
+        }),
+      };
+    }
+    if (!context.batchId) {
+      return {
+        error: parseAgentEditorToolResult({
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "failed",
+          summary: "持久画布写入缺少执行批次。",
+          data: {
+            documentRevision: beforeRevision,
+            error: { code: "missing_execution_batch", message: "Execution Batch is required." },
+          },
+        }),
+      };
+    }
+    return { beforeRevision, batchId: context.batchId };
+  }
+
+  function updateCanvasSettings(
+    toolCall: Extract<UntargetedPersistentToolCall, { name: "canvas.update_settings" }>,
+    context: EditorToolExecutionContext,
+  ): AgentEditorToolResult {
+    const preparation = prepareUntargetedWrite(toolCall, context);
+    if ("error" in preparation) return preparation.error;
+    const execution = options.store.updateCanvasSettings({
+      settings: structuredClone(toolCall.arguments.settings),
+      history: { batchId: preparation.batchId, source: "agent" },
+    });
+    const documentRevision = options.store.documentRevision;
+    if (execution.status === "failed") {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: "画布设置更新失败。",
+        data: {
+          documentRevision,
+          error: { code: execution.reason, message: execution.message },
+        },
+      });
+    }
+    const changed = execution.status === "changed";
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: changed ? "changed" : "noop",
+      summary: changed ? "画布设置已更新。" : "画布设置未发生变化。",
+      data: {
+        documentRevision,
+        previousDocumentRevision: preparation.beforeRevision,
+        targetIds: [],
+      },
+    });
+  }
+
+  function historyTargetsMatch(
+    current: ResolvedHistoryTarget | null,
+    requested: ResolvedHistoryTarget,
+  ): boolean {
+    return (
+      current?.kind === requested.kind &&
+      current.id === requested.id &&
+      current.commandType === requested.commandType
+    );
+  }
+
+  function navigateHistory(
+    toolCall: Extract<UntargetedPersistentToolCall, { name: "history.undo" | "history.redo" }>,
+    context: EditorToolExecutionContext,
+  ): AgentEditorToolResult {
+    const preparation = prepareUntargetedWrite(toolCall, context);
+    if ("error" in preparation) return preparation.error;
+    const targets = options.store.getResolvedHistoryTargets();
+    const currentTarget =
+      toolCall.name === "history.undo" ? targets.undoTarget : targets.redoTarget;
+    if (!historyTargetsMatch(currentTarget, toolCall.arguments.target)) {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "rejected",
+        summary: "已解析历史目标不再位于合法位置。",
+        data: {
+          documentRevision: preparation.beforeRevision,
+          error: {
+            code: "stale_history_target",
+            message: "Resolved History Target is no longer current.",
+          },
+        },
+      });
+    }
+
+    const execution =
+      toolCall.name === "history.undo"
+        ? options.store.undoResolved(toolCall.arguments.target)
+        : options.store.redoResolved(toolCall.arguments.target);
+    const documentRevision = options.store.documentRevision;
+    if (execution.status === "failed") {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: "历史操作执行失败。",
+        data: {
+          documentRevision,
+          error: { code: execution.reason, message: execution.message },
+        },
+      });
+    }
+    const changed = execution.status === "changed";
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: changed ? "changed" : "rejected",
+      summary: changed ? "历史操作已执行。" : "已解析历史目标不再位于合法位置。",
+      data: changed
+        ? {
+            documentRevision,
+            previousDocumentRevision: preparation.beforeRevision,
+            targetIds: [],
+          }
+        : {
+            documentRevision,
+            error: {
+              code: "stale_history_target",
+              message: "Resolved History Target is no longer current.",
+            },
+          },
+    });
+  }
+
   function execute(
     candidate: AgentEditorToolCall,
     context: EditorToolExecutionContext = {},
@@ -736,6 +994,19 @@ export function createEditorToolExecutor(
     if (toolCall.name === "selection.set") return setSelection(toolCall);
     if (toolCall.name === "nodes.create") return createNode(toolCall, context);
     if (toolCall.name === "nodes.duplicate") return duplicateNodes(toolCall, context);
+    if (
+      toolCall.name === "nodes.set_text" ||
+      toolCall.name === "nodes.set_appearance" ||
+      toolCall.name === "nodes.set_visibility"
+    ) {
+      return modifyNodeContent(toolCall, context);
+    }
+    if (toolCall.name === "canvas.update_settings") {
+      return updateCanvasSettings(toolCall, context);
+    }
+    if (toolCall.name === "history.undo" || toolCall.name === "history.redo") {
+      return navigateHistory(toolCall, context);
+    }
     return arrangeNodes(toolCall, context);
   }
 

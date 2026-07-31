@@ -13,6 +13,7 @@ import {
   createNudgeNodesCommand,
   createPasteNodesCommand,
   createPatchNodeLayersCommand,
+  createPatchNodesAppearanceCommand,
   createRemoveNodeDataBindingCommand,
   createRemoveNodeVisualRuleCommand,
   createRemoveRuntimeHttpDatasetCommand,
@@ -29,10 +30,13 @@ import {
   createSetGridStrokeWidthCommand,
   createSetNodeDeviceInfoCommand,
   createSetNodeTextCommand,
+  createSetNodeVisibleCommand,
+  createSetNodesTextCommand,
   createSetNodesVisibleCommand,
   createSetRuntimeHttpDatasetEnabledCommand,
   createStepNodeLayersCommand,
   createTransformNodesCommand,
+  createUpdateCanvasSettingsCommand,
   createUpdateNodeDataBindingCommand,
   createUpdateNodeVisualRuleCommand,
   createUpdatePipeGeometryCommand,
@@ -48,6 +52,8 @@ import {
   type HeadlessEditor,
   type HeadlessHotkeyAction,
   type JsonValue,
+  type ResolvedHistoryTarget,
+  type UpdateCanvasSettingsInput,
 } from "@ek-aiot/2d-editor-core";
 
 import { ZH_CN_MESSAGES } from "../../../i18n/messages";
@@ -119,6 +125,15 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () => createSetGridOpacityCommand(opacity)),
     setGridStrokeWidth: (strokeWidth: number) =>
       execute(context, () => createSetGridStrokeWidthCommand(strokeWidth)),
+    updateCanvasSettings: (params: {
+      settings: UpdateCanvasSettingsInput;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () => createUpdateCanvasSettingsCommand(clone(params.settings)),
+        params.history ? { history: params.history } : {},
+      ),
     setSnappingEnabled: (enabled: boolean) =>
       !context.isDisposed() && context.editor.setSnappingEnabled(enabled),
     setSnappingThresholdPx: (thresholdPx: number) =>
@@ -182,6 +197,15 @@ export function createEditorActions(context: EditorActionContext) {
             message: "Editor store has been disposed",
           } as const)
         : (cancelTransientInteractions(context), context.editor.redo()),
+    getResolvedHistoryTargets: () => context.editor.getResolvedHistoryTargets(),
+    undoResolved: (target: ResolvedHistoryTarget) =>
+      context.isDisposed()
+        ? failed("Editor store has been disposed")
+        : (cancelTransientInteractions(context), context.editor.undoResolved(target)),
+    redoResolved: (target: ResolvedHistoryTarget) =>
+      context.isDisposed()
+        ? failed("Editor store has been disposed")
+        : (cancelTransientInteractions(context), context.editor.redoResolved(target)),
     canUndoBatch: (batchId: string) =>
       !context.isDisposed() && context.editor.canUndoBatch(batchId),
     undoBatch: (batchId: string) =>
@@ -223,6 +247,42 @@ export function createEditorActions(context: EditorActionContext) {
       const input = { ...params };
       return execute(context, () => createSetNodeTextCommand(input.id, input.text));
     },
+    setNodesText: (params: {
+      targetIds: readonly string[];
+      text: string;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () => createSetNodesTextCommand(params.targetIds, params.text),
+        params.history ? { history: params.history } : {},
+      ),
+    setNodesAppearance: (params: {
+      targetIds: readonly string[];
+      appearance: Partial<Pick<NodeInstance["visual"], "fill" | "stroke" | "opacity">>;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () =>
+          createPatchNodesAppearanceCommand(
+            params.targetIds.map((id) => ({ id, patch: clone(params.appearance) })),
+          ),
+        params.history ? { history: params.history } : {},
+      ),
+    setNodesVisibility: (params: {
+      targetIds: readonly string[];
+      visible: boolean;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () =>
+          params.targetIds.length === 1
+            ? createSetNodeVisibleCommand(params.targetIds[0] as string, params.visible)
+            : createSetNodesVisibleCommand(params.targetIds, params.visible),
+        params.history ? { history: params.history } : {},
+      ),
     patchNodeDeviceInfo: (params: { id: string; deviceId: string; deviceName: string }) => {
       const input = { nodeId: params.id, deviceId: params.deviceId, deviceName: params.deviceName };
       return execute(context, () => createSetNodeDeviceInfoCommand(input));

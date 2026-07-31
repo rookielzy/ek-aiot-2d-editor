@@ -20,6 +20,54 @@ describe("CommandManager merge and navigation", () => {
     merge: { group: "canvas-grid", targetKey: "canvas" },
   } as const;
 
+  it("只对当前摘要中的已解析历史目标执行批次 undo/redo", () => {
+    const manager = new CommandManager(buildDocument());
+    const history = { batchId: "batch-resolved", source: "agent" } as const;
+    manager.execute(issueGridSizeCommand(25, { type: "canvas.batch-first" }), { history });
+    manager.execute(issueGridSizeCommand(26, { type: "canvas.batch-second" }), { history });
+
+    const undoTarget = manager.getResolvedHistoryTargets().undoTarget;
+    expect(undoTarget).toEqual({
+      kind: "batch",
+      id: "batch-resolved",
+      commandType: "canvas.batch-second",
+    });
+    expect(manager.getResolvedHistoryTargets().redoTarget).toBeNull();
+
+    const beforeRejected = manager.getSnapshot();
+    expect(manager.undoResolved({ ...undoTarget!, id: "another-batch" })).toEqual({
+      status: "no-op",
+    });
+    expect(manager.getSnapshot()).toBe(beforeRejected);
+
+    expect(manager.undoResolved(undoTarget!)).toEqual({ status: "changed" });
+    expect(manager.getSnapshot().document.canvas.grid.size).toBe(24);
+    const redoTarget = manager.getResolvedHistoryTargets().redoTarget;
+    expect(redoTarget).toEqual({
+      kind: "batch",
+      id: "batch-resolved",
+      commandType: "canvas.batch-first",
+    });
+
+    expect(manager.redoResolved(redoTarget!)).toEqual({ status: "changed" });
+    expect(manager.getSnapshot().document.canvas.grid.size).toBe(26);
+  });
+
+  it("普通历史项使用稳定 entry 目标且新增历史会使旧目标失效", () => {
+    const manager = new CommandManager(buildDocument());
+    manager.execute(issueGridSizeCommand(25, { type: "canvas.first" }));
+    const firstTarget = manager.getResolvedHistoryTargets().undoTarget;
+
+    expect(firstTarget).toMatchObject({ kind: "entry", commandType: "canvas.first" });
+    expect(firstTarget?.id).toMatch(/^history-\d+$/);
+    expect(manager.getResolvedHistoryTargets().undoTarget).toEqual(firstTarget);
+
+    manager.execute(issueGridSizeCommand(26, { type: "canvas.second" }));
+    const beforeRejected = manager.getSnapshot();
+    expect(manager.undoResolved(firstTarget!)).toEqual({ status: "no-op" });
+    expect(manager.getSnapshot()).toBe(beforeRejected);
+  });
+
   it("连续同批次 changed 条目位于顶部时按新到旧的正常历史顺序整批撤销", () => {
     const manager = new CommandManager(buildDocument());
     const commandTypes: string[] = [];

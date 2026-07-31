@@ -5,6 +5,7 @@ export const HISTORY_LIMIT = 50;
 export const HISTORY_MERGE_WINDOW_MS = 800;
 
 interface CommandHistoryEntry {
+  readonly id: string;
   readonly before: CommittedEditorDocument;
   after: CommittedEditorDocument;
   readonly commandType: string;
@@ -27,6 +28,17 @@ interface CommandHistoryAppendInput {
 interface CommandHistoryNavigationCandidate {
   readonly document: CommittedEditorDocument;
   readonly commandType: string;
+}
+
+export interface ResolvedHistoryTarget {
+  readonly kind: "entry" | "batch";
+  readonly id: string;
+  readonly commandType: string;
+}
+
+export interface ResolvedHistoryTargets {
+  readonly undoTarget: ResolvedHistoryTarget | null;
+  readonly redoTarget: ResolvedHistoryTarget | null;
 }
 
 function copyMergeDescriptor(
@@ -73,6 +85,7 @@ export class CommandHistoryLedger {
   readonly #past: CommandHistoryEntry[] = [];
   readonly #future: CommandHistoryEntry[] = [];
   #mergeAnchor: CommandHistoryEntry | null = null;
+  #nextEntryId = 1;
 
   get canUndo(): boolean {
     return this.#past.length > 0;
@@ -104,6 +117,7 @@ export class CommandHistoryLedger {
     const startsBatch =
       history !== undefined && previousEntry?.history?.batchId !== history.batchId;
     const entry: CommandHistoryEntry = {
+      id: `history-${String(this.#nextEntryId)}`,
       before: input.before,
       after: input.after,
       commandType: input.commandType,
@@ -112,6 +126,7 @@ export class CommandHistoryLedger {
       ...(history ? { history } : {}),
       ...(startsBatch ? { startsBatch: true } : {}),
     };
+    this.#nextEntryId += 1;
 
     this.#future.length = 0;
     this.#past.push(entry);
@@ -130,6 +145,43 @@ export class CommandHistoryLedger {
     }
     const firstBatchEntry = this.#past[this.#past.length - count];
     return firstBatchEntry?.startsBatch === true ? count : 0;
+  }
+
+  countRedoBatch(batchId: string): number {
+    const firstRedoEntry = this.#future[this.#future.length - 1];
+    if (firstRedoEntry?.history?.batchId !== batchId || firstRedoEntry.startsBatch !== true) {
+      return 0;
+    }
+
+    let count = 0;
+    for (let index = this.#future.length - 1; index >= 0; index -= 1) {
+      if (this.#future[index]?.history?.batchId !== batchId) break;
+      count += 1;
+    }
+    return count;
+  }
+
+  getResolvedTargets(): ResolvedHistoryTargets {
+    return Object.freeze({
+      undoTarget: this.#resolveTarget("undo"),
+      redoTarget: this.#resolveTarget("redo"),
+    });
+  }
+
+  #resolveTarget(operation: "undo" | "redo"): ResolvedHistoryTarget | null {
+    const entries = operation === "undo" ? this.#past : this.#future;
+    const entry = entries[entries.length - 1];
+    if (!entry) return null;
+
+    const batchId = entry.history?.batchId;
+    const isCompleteBatch =
+      batchId !== undefined &&
+      (operation === "undo" ? this.countUndoBatch(batchId) > 0 : this.countRedoBatch(batchId) > 0);
+    return Object.freeze({
+      kind: isCompleteBatch ? "batch" : "entry",
+      id: isCompleteBatch ? batchId : entry.id,
+      commandType: entry.commandType,
+    });
   }
 
   peekUndo(): CommandHistoryNavigationCandidate | null {

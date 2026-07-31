@@ -2,6 +2,7 @@ import type { MaterialItem, NodeInstance } from "../types/schema";
 import { isTextNodeType, MULTI_LINE_TEXT_TYPE } from "../utils/nodeTypes";
 import { MIN_NODE_SIZE } from "../utils/render";
 import { issueDocumentCommand } from "./commandIssuer";
+import { canonicalizeCommandTargetIds } from "./spatialCommandSupport";
 import {
   allocateCommandIdentity,
   commandInputTypeError,
@@ -48,6 +49,11 @@ export type AddNodeFromMaterialIntent = {
 
 export type SetNodeTextIntent = {
   readonly nodeId: string;
+  readonly text: string;
+};
+
+export type SetNodesTextIntent = {
+  readonly targetIds: string[];
   readonly text: string;
 };
 
@@ -257,6 +263,33 @@ export function createSetNodeTextCommand(nodeId: string, text: string): Document
   return issueDocumentCommand({ type: "node.set-text" }, intent, (draft, frozenIntent) => {
     const nextNodes = resolveNodesWithText(draft.nodes, frozenIntent);
     if (nextNodes) draft.nodes = nextNodes;
+    return {};
+  });
+}
+
+export function createSetNodesTextCommand(
+  targetIds: readonly string[],
+  text: string,
+): DocumentCommand {
+  const intent: SetNodesTextIntent = {
+    targetIds: canonicalizeCommandTargetIds(targetIds),
+    text,
+  };
+  return issueDocumentCommand({ type: "nodes.set-text" }, intent, (draft, frozenIntent) => {
+    const targetSet = new Set(frozenIntent.targetIds);
+    let changed = false;
+    const nextNodes = draft.nodes.map((node) => {
+      if (
+        !targetSet.has(node.id) ||
+        !isTextNodeType(node.type) ||
+        node.name === frozenIntent.text
+      ) {
+        return node;
+      }
+      changed = true;
+      return { ...node, name: frozenIntent.text };
+    });
+    if (changed) draft.nodes = nextNodes;
     return {};
   });
 }

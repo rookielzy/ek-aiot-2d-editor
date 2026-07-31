@@ -27,6 +27,7 @@ import type {
   JsonValue,
   ReadonlyEditorDocument,
 } from "../commands/types";
+import type { ResolvedHistoryTarget, ResolvedHistoryTargets } from "../commands/history";
 import type { EditorTool as EditorToolValue } from "../types/interaction";
 import { EditorSchemaVersion, type EditorDocument, type MaterialItem } from "../types/schema";
 
@@ -100,6 +101,9 @@ export interface HeadlessEditor {
   ): DocumentCommandExecutionResult<TOutput>;
   undo(): CommandManagerNavigationResult;
   redo(): CommandManagerNavigationResult;
+  getResolvedHistoryTargets(): ResolvedHistoryTargets;
+  undoResolved(target: ResolvedHistoryTarget): CommandManagerNavigationResult;
+  redoResolved(target: ResolvedHistoryTarget): CommandManagerNavigationResult;
   canUndoBatch(batchId: string): boolean;
   undoBatch(batchId: string): CommandManagerNavigationResult;
   resetDocument(
@@ -212,6 +216,9 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
     initialManagerSnapshot.document,
     getHeadlessSessionSnapshot(session).selectedNodeIds,
   );
+  if (initialManagerSnapshot.document.canvas.snapping) {
+    setSessionSnappingEnabled(session, initialManagerSnapshot.document.canvas.snapping.enabled);
+  }
 
   const snapshotListeners = new Set<HeadlessEditorListener>();
   const documentChangeListeners = new Set<HeadlessEditorDocumentChangeListener>();
@@ -309,7 +316,13 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
     phase = "mutating";
     try {
       const result = mutate();
-      coordinate(result, manager.getSnapshot().document);
+      const nextDocument = manager.getSnapshot().document;
+      coordinate(result, nextDocument);
+      const beforeSnappingEnabled = beforeManager.document.canvas.snapping?.enabled ?? false;
+      const nextSnappingEnabled = nextDocument.canvas.snapping?.enabled ?? false;
+      if (beforeSnappingEnabled !== nextSnappingEnabled) {
+        setSessionSnappingEnabled(session, nextSnappingEnabled);
+      }
       finishTransition(operation, beforeManager, beforeSession);
       return result;
     } finally {
@@ -367,6 +380,28 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
     return runDocumentMutation(
       "redo",
       () => manager.redo(),
+      (result, document) => {
+        if (result.status === "changed") coordinateSelection(document, undefined);
+      },
+    );
+  }
+
+  function undoResolved(target: ResolvedHistoryTarget): CommandManagerNavigationResult {
+    if (phase !== "idle") return navigationReentrantFailure();
+    return runDocumentMutation(
+      "undo",
+      () => manager.undoResolved(target),
+      (result, document) => {
+        if (result.status === "changed") coordinateSelection(document, undefined);
+      },
+    );
+  }
+
+  function redoResolved(target: ResolvedHistoryTarget): CommandManagerNavigationResult {
+    if (phase !== "idle") return navigationReentrantFailure();
+    return runDocumentMutation(
+      "redo",
+      () => manager.redoResolved(target),
       (result, document) => {
         if (result.status === "changed") coordinateSelection(document, undefined);
       },
@@ -505,6 +540,9 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
     execute,
     undo,
     redo,
+    getResolvedHistoryTargets: () => manager.getResolvedHistoryTargets(),
+    undoResolved,
+    redoResolved,
     canUndoBatch: (batchId: string) => manager.canUndoBatch(batchId),
     undoBatch,
     resetDocument,

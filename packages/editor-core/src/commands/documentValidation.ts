@@ -655,7 +655,20 @@ function parseCanvas(value: JsonValue, path: string): CanvasConfig {
     8,
   );
 
-  return {
+  const snappingValue = getField(obj, "snapping");
+  let snapping: CanvasConfig["snapping"];
+  if (snappingValue !== undefined) {
+    const snappingPath = pathKey(path, "snapping");
+    const snappingObj = requireObject(snappingValue, snappingPath);
+    snapping = {
+      enabled: requireBoolean(
+        requireField(snappingObj, "enabled", snappingPath),
+        pathKey(snappingPath, "enabled"),
+      ),
+    };
+  }
+
+  const canvas: CanvasConfig = {
     sizeMode,
     fixedSize: { width: fixedWidth, height: fixedHeight },
     backgroundColor,
@@ -667,6 +680,8 @@ function parseCanvas(value: JsonValue, path: string): CanvasConfig {
       strokeWidth: gridStrokeWidth,
     },
   };
+  if (snapping) canvas.snapping = snapping;
+  return canvas;
 }
 
 function parseDataBindingItem(value: JsonValue, path: string): DataBindingItem {

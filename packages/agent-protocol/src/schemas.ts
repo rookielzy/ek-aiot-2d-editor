@@ -7,9 +7,15 @@ export const PERSISTENT_CANVAS_TOOL_NAMES = [
   "nodes.duplicate",
   "nodes.move",
   "nodes.transform",
+  "nodes.set_text",
+  "nodes.set_appearance",
+  "nodes.set_visibility",
   "nodes.reorder",
   "nodes.align",
   "nodes.distribute",
+  "canvas.update_settings",
+  "history.undo",
+  "history.redo",
 ] as const;
 export const DEFAULT_MODEL_CONTINUATIONS = 24 as const;
 export const DEFAULT_TOOL_CALLS = 60 as const;
@@ -430,7 +436,13 @@ export const canvasGetSettingsToolCallSchema = {
     arguments: {
       type: "object",
       properties: {
-        fields: projectedFieldsSchema(["sizeMode", "fixedSize", "backgroundColor", "grid"]),
+        fields: projectedFieldsSchema([
+          "sizeMode",
+          "fixedSize",
+          "backgroundColor",
+          "grid",
+          "snapping",
+        ]),
       },
       additionalProperties: false,
     },
@@ -651,6 +663,28 @@ const persistentTargetArguments = {
   fencingToken: writeLeaseFencingTokenSchema,
 } as const;
 
+const appearanceSchema = {
+  type: "object",
+  properties: {
+    fill: { type: "string", minLength: 1 },
+    stroke: { type: "string", minLength: 1 },
+    opacity: { type: "number", minimum: 0, maximum: 1 },
+  },
+  minProperties: 1,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const historyTargetSchema = {
+  type: "object",
+  properties: {
+    kind: { enum: ["entry", "batch"] },
+    id: { type: "string", minLength: 1 },
+    commandType: { type: "string", minLength: 1 },
+  },
+  required: ["kind", "id", "commandType"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 export const nodesDuplicateToolCallSchema = {
   type: "object",
   properties: {
@@ -718,6 +752,141 @@ export const nodesTransformToolCallSchema = {
       required: ["targetIds", "transform", "expectedRevision", "fencingToken"],
       additionalProperties: false,
     },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const nodesSetTextToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "nodes.set_text" },
+    arguments: {
+      type: "object",
+      properties: { ...persistentTargetArguments, text: { type: "string" } },
+      required: ["targetIds", "text", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const nodesSetAppearanceToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "nodes.set_appearance" },
+    arguments: {
+      type: "object",
+      properties: { ...persistentTargetArguments, appearance: appearanceSchema },
+      required: ["targetIds", "appearance", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const nodesSetVisibilityToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "nodes.set_visibility" },
+    arguments: {
+      type: "object",
+      properties: { ...persistentTargetArguments, visible: { type: "boolean" } },
+      required: ["targetIds", "visible", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const canvasUpdateSettingsToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "canvas.update_settings" },
+    arguments: {
+      type: "object",
+      properties: {
+        settings: {
+          type: "object",
+          properties: {
+            backgroundColor: { type: "string", minLength: 1 },
+            fixedSize: {
+              type: "object",
+              properties: {
+                width: { type: "integer", minimum: 1, maximum: 16384 },
+                height: { type: "integer", minimum: 1, maximum: 16384 },
+              },
+              required: ["width", "height"],
+              additionalProperties: false,
+            },
+            grid: {
+              type: "object",
+              properties: {
+                enabled: { type: "boolean" },
+                size: { type: "integer", minimum: 4, maximum: 512 },
+                color: { type: "string", minLength: 1 },
+                opacity: { type: "number", minimum: 0, maximum: 1 },
+                strokeWidth: { type: "integer", minimum: 1, maximum: 8 },
+              },
+              minProperties: 1,
+              additionalProperties: false,
+            },
+            snapping: {
+              type: "object",
+              properties: { enabled: { type: "boolean" } },
+              required: ["enabled"],
+              additionalProperties: false,
+            },
+          },
+          minProperties: 1,
+          additionalProperties: false,
+        },
+        expectedRevision: { type: "integer", minimum: 0 },
+        fencingToken: writeLeaseFencingTokenSchema,
+      },
+      required: ["settings", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const historyNavigationArgumentsSchema = {
+  type: "object",
+  properties: {
+    target: historyTargetSchema,
+    expectedRevision: { type: "integer", minimum: 0 },
+    fencingToken: writeLeaseFencingTokenSchema,
+  },
+  required: ["target", "expectedRevision", "fencingToken"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const historyUndoToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "history.undo" },
+    arguments: historyNavigationArgumentsSchema,
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const historyRedoToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "history.redo" },
+    arguments: historyNavigationArgumentsSchema,
   },
   required: editorToolCallRequired,
   additionalProperties: false,
@@ -796,9 +965,15 @@ export const agentEditorToolCallSchema = {
     nodesDuplicateToolCallSchema,
     nodesMoveToolCallSchema,
     nodesTransformToolCallSchema,
+    nodesSetTextToolCallSchema,
+    nodesSetAppearanceToolCallSchema,
+    nodesSetVisibilityToolCallSchema,
     nodesReorderToolCallSchema,
     nodesAlignToolCallSchema,
     nodesDistributeToolCallSchema,
+    canvasUpdateSettingsToolCallSchema,
+    historyUndoToolCallSchema,
+    historyRedoToolCallSchema,
   ],
 } as const satisfies JSONSchema;
 
@@ -939,6 +1114,12 @@ const editorToolResultDataSchema = {
             },
             backgroundColor: { type: "string" },
             grid: { type: "object", additionalProperties: true },
+            snapping: {
+              type: "object",
+              properties: { enabled: { type: "boolean" } },
+              required: ["enabled"],
+              additionalProperties: false,
+            },
           },
           additionalProperties: false,
         },
@@ -964,6 +1145,8 @@ const editorToolResultDataSchema = {
         documentRevision: { type: "integer", minimum: 0 },
         canUndo: { type: "boolean" },
         canRedo: { type: "boolean" },
+        undoTarget: historyTargetSchema,
+        redoTarget: historyTargetSchema,
       },
       required: ["documentRevision", "canUndo", "canRedo"],
       additionalProperties: false,

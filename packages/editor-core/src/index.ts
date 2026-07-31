@@ -27,6 +27,7 @@ export type { BindingRuntimeValue, BindingValues } from "./types/runtime";
 export type {
   CanvasConfig,
   CanvasGridConfig,
+  CanvasSnappingConfig,
   DataBindingItem,
   EditorDocument,
   EditorSchemaVersion as EditorSchemaVersionType,

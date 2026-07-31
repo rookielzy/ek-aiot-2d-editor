@@ -447,7 +447,7 @@ function clonePipeGeometryData(
 }
 
 export function cloneCanvasConfig(canvas: DeepReadonly<CanvasConfig>): CanvasConfig {
-  return {
+  const next: CanvasConfig = {
     sizeMode: canvas.sizeMode,
     fixedSize: {
       width: canvas.fixedSize.width,
@@ -462,6 +462,8 @@ export function cloneCanvasConfig(canvas: DeepReadonly<CanvasConfig>): CanvasCon
       strokeWidth: canvas.grid.strokeWidth,
     },
   };
+  if (canvas.snapping) next.snapping = { enabled: canvas.snapping.enabled };
+  return next;
 }
 
 export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstance {

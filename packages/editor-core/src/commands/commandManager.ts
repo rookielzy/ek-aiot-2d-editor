@@ -1,6 +1,10 @@
 import type { EditorDocument } from "../types/schema";
 import { resolveIssuedDocumentCommand } from "./commandIssuer";
-import { CommandHistoryLedger } from "./history";
+import {
+  CommandHistoryLedger,
+  type ResolvedHistoryTarget,
+  type ResolvedHistoryTargets,
+} from "./history";
 import {
   areEditorDocumentsEqual,
   cloneAndFreezeJsonValue,
@@ -165,6 +169,17 @@ function navigationNoOp(): CommandManagerNavigationResult {
 
 function navigationChanged(): CommandManagerNavigationResult {
   return Object.freeze({ status: "changed" as const });
+}
+
+function targetsMatch(
+  current: ResolvedHistoryTarget | null,
+  requested: ResolvedHistoryTarget,
+): boolean {
+  return (
+    current?.kind === requested.kind &&
+    current.id === requested.id &&
+    current.commandType === requested.commandType
+  );
 }
 
 function lifecycleFailure(message: string): CommandManagerLifecycleResult {
@@ -540,6 +555,24 @@ export class CommandManager {
     return this.#navigate("redo");
   }
 
+  getResolvedHistoryTargets(): ResolvedHistoryTargets {
+    return this.#history.getResolvedTargets();
+  }
+
+  undoResolved(target: ResolvedHistoryTarget): CommandManagerNavigationResult {
+    if (!targetsMatch(this.#history.getResolvedTargets().undoTarget, target)) {
+      return navigationNoOp();
+    }
+    return target.kind === "batch" ? this.undoBatch(target.id) : this.#navigate("undo");
+  }
+
+  redoResolved(target: ResolvedHistoryTarget): CommandManagerNavigationResult {
+    if (!targetsMatch(this.#history.getResolvedTargets().redoTarget, target)) {
+      return navigationNoOp();
+    }
+    return target.kind === "batch" ? this.#redoBatch(target.id) : this.#navigate("redo");
+  }
+
   canUndoBatch(batchId: string): boolean {
     return this.#history.countUndoBatch(batchId) > 0;
   }
@@ -556,6 +589,23 @@ export class CommandManager {
       const result = this.#navigate("undo");
       if (result.status !== "changed") {
         throw new Error("Command history changed during batch undo");
+      }
+    }
+    return navigationChanged();
+  }
+
+  #redoBatch(batchId: string): CommandManagerNavigationResult {
+    if (this.#mutationPhase !== "idle") {
+      return navigationFailure("CommandManager mutation is already in progress");
+    }
+
+    const redoCount = this.#history.countRedoBatch(batchId);
+    if (redoCount === 0) return navigationNoOp();
+
+    for (let index = 0; index < redoCount; index += 1) {
+      const result = this.#navigate("redo");
+      if (result.status !== "changed") {
+        throw new Error("Command history changed during batch redo");
       }
     }
     return navigationChanged();

@@ -13,6 +13,7 @@ export type {
   EditorDocumentValidationResult,
 } from "./documentValue";
 export { CommandManager } from "./commandManager";
+export type { ResolvedHistoryTarget, ResolvedHistoryTargets } from "./history";
 export type {
   CommandManagerDocumentChangeListener,
   CommandManagerExecuteOptions,
@@ -58,11 +59,14 @@ export {
   createSetGridOpacityCommand,
   createSetGridSizeCommand,
   createSetGridStrokeWidthCommand,
+  createUpdateCanvasSettingsCommand,
 } from "./canvasCommands";
+export type { UpdateCanvasSettingsInput } from "./canvasCommands";
 export {
   createAddNodeFromMaterialCommand,
   createSetNodeDeviceInfoCommand,
   createSetNodeTextCommand,
+  createSetNodesTextCommand,
 } from "./nodeCommands";
 export type {
   AddNodeFromMaterialCommandInput,

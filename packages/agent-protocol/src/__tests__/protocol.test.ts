@@ -394,6 +394,74 @@ describe("Agent protocol v1", () => {
       },
     },
     {
+      toolCallId: "set-text-1",
+      name: "nodes.set_text",
+      arguments: {
+        targetIds: ["node-1"],
+        text: "设备总览",
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    },
+    {
+      toolCallId: "set-appearance-1",
+      name: "nodes.set_appearance",
+      arguments: {
+        targetIds: ["node-1", "node-2"],
+        appearance: { fill: "#102030", stroke: "#405060", opacity: 0.75 },
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    },
+    {
+      toolCallId: "set-visibility-1",
+      name: "nodes.set_visibility",
+      arguments: {
+        targetIds: ["node-1", "node-2"],
+        visible: false,
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    },
+    {
+      toolCallId: "canvas-settings-1",
+      name: "canvas.update_settings",
+      arguments: {
+        settings: {
+          backgroundColor: "#f4f5f6",
+          fixedSize: { width: 1920, height: 1080 },
+          grid: {
+            enabled: true,
+            size: 24,
+            color: "#d0d5dd",
+            opacity: 0.4,
+            strokeWidth: 1,
+          },
+          snapping: { enabled: true },
+        },
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    },
+    {
+      toolCallId: "history-undo-1",
+      name: "history.undo",
+      arguments: {
+        target: { kind: "batch", id: "batch-1", commandType: "node.set-text" },
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    },
+    {
+      toolCallId: "history-redo-1",
+      name: "history.redo",
+      arguments: {
+        target: { kind: "entry", id: "history-2", commandType: "node.set-text" },
+        expectedRevision: 8,
+        fencingToken: 11,
+      },
+    },
+    {
       toolCallId: "reorder-1",
       name: "nodes.reorder",
       arguments: {
@@ -495,6 +563,36 @@ describe("Agent protocol v1", () => {
     ).toThrowError(/Agent editor tool call/);
     expect(() =>
       parseAgentEditorToolCall({
+        toolCallId: "appearance-invalid",
+        name: "nodes.set_appearance",
+        arguments: {
+          targetIds: ["node-1"],
+          appearance: { rotation: 45 },
+          expectedRevision: 7,
+          fencingToken: 11,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "canvas-invalid",
+        name: "canvas.update_settings",
+        arguments: {
+          settings: { mode: "preview" },
+          expectedRevision: 7,
+          fencingToken: 11,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "undo-bare",
+        name: "history.undo",
+        arguments: { expectedRevision: 7, fencingToken: 11 },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+    expect(() =>
+      parseAgentEditorToolCall({
         toolCallId: "reorder-invalid",
         name: "nodes.reorder",
         arguments: {
@@ -527,6 +625,24 @@ describe("Agent protocol v1", () => {
           expectedRevision: 7,
           fencingToken: 11,
         },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+  });
+
+  it.each([
+    "pipes.create",
+    "nodes.bind_device",
+    "nodes.bind_data",
+    "datasets.update",
+    "document.import",
+    "document.reset",
+    "editor.set_mode",
+  ])("keeps %s outside the model editor tool catalog", (name) => {
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: `forbidden-${name}`,
+        name,
+        arguments: {},
       }),
     ).toThrowError(/Agent editor tool call/);
   });

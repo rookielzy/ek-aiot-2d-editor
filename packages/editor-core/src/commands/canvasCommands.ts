@@ -28,6 +28,32 @@ export type CanvasCommandIntent =
   | { readonly kind: "set-grid-opacity"; readonly opacity: number | null }
   | { readonly kind: "set-grid-stroke-width"; readonly strokeWidth: number | null };
 
+export interface UpdateCanvasSettingsInput {
+  readonly backgroundColor?: string;
+  readonly fixedSize?: { readonly width: number; readonly height: number };
+  readonly grid?: {
+    readonly enabled?: boolean;
+    readonly size?: number;
+    readonly color?: string;
+    readonly opacity?: number;
+    readonly strokeWidth?: number;
+  };
+  readonly snapping?: { readonly enabled: boolean };
+}
+
+type UpdateCanvasSettingsIntent = {
+  readonly backgroundColor: string | null;
+  readonly fixedSize: { readonly width: number; readonly height: number } | null;
+  readonly grid: {
+    readonly enabled: boolean | null;
+    readonly size: number | null;
+    readonly color: string | null;
+    readonly opacity: number | null;
+    readonly strokeWidth: number | null;
+  };
+  readonly snappingEnabled: boolean | null;
+};
+
 export function projectCanvasCommandIntent(input: CanvasCommandInput): CanvasCommandIntent {
   switch (input.kind) {
     case "set-size-mode":
@@ -141,5 +167,73 @@ export function createSetGridStrokeWidthCommand(strokeWidth: number): DocumentCo
   return createCanvasCommand({
     kind: "set-grid-stroke-width",
     strokeWidth,
+  });
+}
+
+export function createUpdateCanvasSettingsCommand(
+  input: UpdateCanvasSettingsInput,
+): DocumentCommand {
+  const width = input.fixedSize ? projectClampedInteger(input.fixedSize.width, 1, 16384) : null;
+  const height = input.fixedSize ? projectClampedInteger(input.fixedSize.height, 1, 16384) : null;
+  const intent: UpdateCanvasSettingsIntent = {
+    backgroundColor: typeof input.backgroundColor === "string" ? input.backgroundColor : null,
+    fixedSize: width !== null && height !== null ? { width, height } : null,
+    grid: {
+      enabled: typeof input.grid?.enabled === "boolean" ? input.grid.enabled : null,
+      size:
+        typeof input.grid?.size === "number"
+          ? projectClampedInteger(input.grid.size, 4, 512)
+          : null,
+      color: typeof input.grid?.color === "string" ? input.grid.color : null,
+      opacity:
+        typeof input.grid?.opacity === "number"
+          ? projectClampedNumber(input.grid.opacity, 0, 1)
+          : null,
+      strokeWidth:
+        typeof input.grid?.strokeWidth === "number"
+          ? projectClampedInteger(input.grid.strokeWidth, 1, 8)
+          : null,
+    },
+    snappingEnabled: typeof input.snapping?.enabled === "boolean" ? input.snapping.enabled : null,
+  };
+
+  return issueDocumentCommand({ type: "canvas.update-settings" }, intent, (draft, settings) => {
+    const current = draft.canvas;
+    const fixedSize = settings.fixedSize ?? current.fixedSize;
+    const backgroundColor = settings.backgroundColor ?? current.backgroundColor;
+    const grid = {
+      enabled: settings.grid.enabled ?? current.grid.enabled,
+      size: settings.grid.size ?? current.grid.size,
+      color: settings.grid.color ?? current.grid.color,
+      opacity: settings.grid.opacity ?? current.grid.opacity,
+      strokeWidth: settings.grid.strokeWidth ?? current.grid.strokeWidth,
+    };
+    const currentSnappingEnabled = current.snapping?.enabled ?? false;
+    const nextSnappingEnabled = settings.snappingEnabled ?? currentSnappingEnabled;
+    const changed =
+      (settings.fixedSize !== null &&
+        (current.sizeMode !== CanvasSizeMode.FIXED ||
+          current.fixedSize.width !== fixedSize.width ||
+          current.fixedSize.height !== fixedSize.height)) ||
+      current.backgroundColor !== backgroundColor ||
+      current.grid.enabled !== grid.enabled ||
+      current.grid.size !== grid.size ||
+      current.grid.color !== grid.color ||
+      current.grid.opacity !== grid.opacity ||
+      current.grid.strokeWidth !== grid.strokeWidth ||
+      (settings.snappingEnabled !== null &&
+        (current.snapping === undefined || currentSnappingEnabled !== nextSnappingEnabled));
+    if (!changed) return {};
+
+    draft.canvas = {
+      sizeMode: settings.fixedSize ? CanvasSizeMode.FIXED : current.sizeMode,
+      fixedSize: { ...fixedSize },
+      backgroundColor,
+      grid,
+      ...(settings.snappingEnabled !== null || current.snapping
+        ? { snapping: { enabled: nextSnappingEnabled } }
+        : {}),
+    };
+    return {};
   });
 }

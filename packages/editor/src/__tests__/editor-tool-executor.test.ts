@@ -530,6 +530,200 @@ describe("EditorToolExecutor", () => {
     expect(store.nodes.map((node) => node.visual.x)).toEqual([10, 110, 210]);
   });
 
+  it("updates text, MVP appearance, and visibility through stable semantic targets", () => {
+    const { store, executor } = createHarness();
+    const document = store.exportDocument();
+    document.nodes[2] = { ...document.nodes[2]!, type: "text_single", name: "旧标题" };
+    store.resetDocument(document, "prepare text target");
+    const batchId = "batch-content";
+
+    const textRevision = store.documentRevision;
+    expect(
+      executor.execute(
+        {
+          toolCallId: "set-text",
+          name: "nodes.set_text",
+          arguments: {
+            targetIds: ["tank-1"],
+            text: "设备总览",
+            expectedRevision: textRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId },
+      ),
+    ).toMatchObject({
+      status: "changed",
+      data: { previousDocumentRevision: textRevision, documentRevision: textRevision + 1 },
+    });
+    expect(store.nodes.find((node) => node.id === "tank-1")?.name).toBe("设备总览");
+
+    const appearanceRevision = store.documentRevision;
+    expect(
+      executor.execute(
+        {
+          toolCallId: "set-appearance",
+          name: "nodes.set_appearance",
+          arguments: {
+            targetIds: ["pump-1", "pump-2"],
+            appearance: { fill: "#123456", opacity: 0.5 },
+            expectedRevision: appearanceRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId },
+      ),
+    ).toMatchObject({ status: "changed", data: { documentRevision: appearanceRevision + 1 } });
+    expect(store.nodes.slice(0, 2).map((node) => node.visual)).toEqual([
+      expect.objectContaining({ fill: "#123456", opacity: 0.5, stroke: "#0f172a", strokeWidth: 2 }),
+      expect.objectContaining({ fill: "#123456", opacity: 0.5, stroke: "#0f172a", strokeWidth: 2 }),
+    ]);
+
+    const visibilityRevision = store.documentRevision;
+    expect(
+      executor.execute(
+        {
+          toolCallId: "set-visibility",
+          name: "nodes.set_visibility",
+          arguments: {
+            targetIds: ["pump-1"],
+            visible: false,
+            expectedRevision: visibilityRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId },
+      ),
+    ).toMatchObject({ status: "changed", data: { documentRevision: visibilityRevision + 1 } });
+    expect(store.nodes.find((node) => node.id === "pump-1")?.visual.visible).toBe(false);
+    expect(store.canUndoBatch(batchId)).toBe(true);
+
+    const invalidTextRevision = store.documentRevision;
+    expect(
+      executor.execute(
+        {
+          toolCallId: "set-text-invalid-target",
+          name: "nodes.set_text",
+          arguments: {
+            targetIds: ["pump-1"],
+            text: "不能写入设备节点",
+            expectedRevision: invalidTextRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId },
+      ),
+    ).toMatchObject({ status: "failed", data: { error: { code: "target_not_text" } } });
+    expect(store.documentRevision).toBe(invalidTextRevision);
+  });
+
+  it("updates basic canvas settings atomically and navigates only the resolved history target", () => {
+    const { store, executor } = createHarness();
+    const updateRevision = store.documentRevision;
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "canvas-update",
+          name: "canvas.update_settings",
+          arguments: {
+            settings: {
+              backgroundColor: "#101828",
+              fixedSize: { width: 1600, height: 900 },
+              grid: { enabled: false, size: 32 },
+              snapping: { enabled: true },
+            },
+            expectedRevision: updateRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId: "batch-canvas" },
+      ),
+    ).toMatchObject({ status: "changed", data: { documentRevision: updateRevision + 1 } });
+    expect(store.document.canvas).toMatchObject({
+      sizeMode: "fixed",
+      fixedSize: { width: 1600, height: 900 },
+      backgroundColor: "#101828",
+      grid: { enabled: false, size: 32 },
+      snapping: { enabled: true },
+    });
+    expect(store.snapping.enabled).toBe(true);
+
+    const summary = executor.execute({
+      toolCallId: "history-summary",
+      name: "history.get_summary",
+      arguments: {},
+    });
+    expect(summary).toMatchObject({
+      data: {
+        documentRevision: updateRevision + 1,
+        canUndo: true,
+        undoTarget: {
+          kind: "batch",
+          id: "batch-canvas",
+          commandType: "canvas.update-settings",
+        },
+      },
+    });
+    const undoTarget = "undoTarget" in summary.data ? summary.data.undoTarget : undefined;
+    expect(undoTarget).toBeDefined();
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "history-undo-stale-target",
+          name: "history.undo",
+          arguments: {
+            target: { ...undoTarget!, id: "another-batch" },
+            expectedRevision: updateRevision + 1,
+            fencingToken: 11,
+          },
+        },
+        { batchId: "batch-history" },
+      ),
+    ).toMatchObject({ status: "rejected", data: { error: { code: "stale_history_target" } } });
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "history-undo",
+          name: "history.undo",
+          arguments: {
+            target: undoTarget!,
+            expectedRevision: updateRevision + 1,
+            fencingToken: 11,
+          },
+        },
+        { batchId: "batch-history" },
+      ),
+    ).toMatchObject({ status: "changed", data: { documentRevision: updateRevision + 2 } });
+    expect(store.document.canvas.backgroundColor).toBe("#ffffff");
+    expect(store.snapping.enabled).toBe(false);
+
+    const redoSummary = executor.execute({
+      toolCallId: "history-redo-summary",
+      name: "history.get_summary",
+      arguments: {},
+    });
+    const redoTarget = "redoTarget" in redoSummary.data ? redoSummary.data.redoTarget : undefined;
+    expect(redoTarget).toMatchObject({ kind: "batch", id: "batch-canvas" });
+    expect(
+      executor.execute(
+        {
+          toolCallId: "history-redo",
+          name: "history.redo",
+          arguments: {
+            target: redoTarget!,
+            expectedRevision: store.documentRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId: "batch-history" },
+      ),
+    ).toMatchObject({ status: "changed" });
+    expect(store.document.canvas.backgroundColor).toBe("#101828");
+  });
+
   it("rejects stale or missing resolved targets and preserves history for no-op geometry writes", () => {
     const { store, executor } = createHarness();
     const documentRevision = store.documentRevision;

@@ -9,6 +9,7 @@ import {
   createAddNodeFromMaterialCommand,
   createSetNodeDeviceInfoCommand,
   createSetNodeTextCommand,
+  createSetNodesTextCommand,
 } from "../index";
 import { buildDocument, buildNode } from "./command-manager.fixtures";
 
@@ -231,6 +232,28 @@ describe("node content commands", () => {
     expect(manager.getSnapshot().document.nodes[0]?.name).toBe("Node text-node");
     expect(manager.redo()).toEqual({ status: "changed" });
     expect(manager.getSnapshot().document.nodes[0]?.name).toBe("");
+  });
+
+  it("sets the same text on multiple explicit text targets in one history entry", () => {
+    const initialDocument = buildDocument();
+    initialDocument.nodes = [buildNode("text-a"), buildNode("text-b"), buildRectNode("rect")];
+    const manager = new CommandManager(initialDocument);
+
+    expect(manager.execute(createSetNodesTextCommand(["text-b", "text-a"], "Shared"))).toEqual({
+      status: "changed",
+    });
+    expect(manager.getSnapshot().document.nodes.map((node) => node.name)).toEqual([
+      "Shared",
+      "Shared",
+      "Rect rect",
+    ]);
+    expect(manager.getSnapshot().documentRevision).toBe(1);
+    expect(manager.undo()).toEqual({ status: "changed" });
+    expect(manager.getSnapshot().document.nodes.map((node) => node.name)).toEqual([
+      "Node text-a",
+      "Node text-b",
+      "Rect rect",
+    ]);
   });
 
   it("normalizes and isolates device info, including the unbound shape", () => {

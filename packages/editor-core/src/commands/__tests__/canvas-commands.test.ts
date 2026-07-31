@@ -13,6 +13,7 @@ import {
   createSetGridOpacityCommand,
   createSetGridSizeCommand,
   createSetGridStrokeWidthCommand,
+  createUpdateCanvasSettingsCommand,
 } from "../index";
 import { buildDocument } from "./command-manager.fixtures";
 
@@ -110,6 +111,62 @@ describe("canvas commands", () => {
       fixedSize: { width: 1, height: 16384 },
       grid: { size: 512, opacity: 0, strokeWidth: 8 },
     });
+  });
+
+  it("updates the allowed canvas settings atomically and keeps snapping reversible", () => {
+    const editor = createHeadlessEditor({ initialDocument: buildDocument() });
+    const command = createUpdateCanvasSettingsCommand({
+      backgroundColor: "#101828",
+      fixedSize: { width: 1920, height: 1080 },
+      grid: {
+        enabled: false,
+        size: 32,
+        color: "#475467",
+        opacity: 0.5,
+        strokeWidth: 2,
+      },
+      snapping: { enabled: true },
+    });
+
+    expect(editor.execute(command)).toEqual({ status: "changed" });
+    expect(editor.getSnapshot()).toMatchObject({
+      documentRevision: 1,
+      document: {
+        canvas: {
+          sizeMode: "fixed",
+          fixedSize: { width: 1920, height: 1080 },
+          backgroundColor: "#101828",
+          grid: {
+            enabled: false,
+            size: 32,
+            color: "#475467",
+            opacity: 0.5,
+            strokeWidth: 2,
+          },
+          snapping: { enabled: true },
+        },
+      },
+      session: { snapping: { enabled: true, thresholdPx: 6 } },
+    });
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.getSnapshot().document.canvas).not.toHaveProperty("snapping");
+    expect(editor.getSnapshot().session.snapping.enabled).toBe(false);
+    expect(editor.redo()).toEqual({ status: "changed" });
+    expect(editor.getSnapshot().session.snapping.enabled).toBe(true);
+  });
+
+  it("treats an equal persisted snapping update as an exact document no-op", () => {
+    const manager = new CommandManager(buildDocument());
+    expect(
+      manager.execute(createUpdateCanvasSettingsCommand({ snapping: { enabled: false } })),
+    ).toEqual({ status: "changed" });
+    const before = manager.getSnapshot();
+
+    expect(
+      manager.execute(createUpdateCanvasSettingsCommand({ snapping: { enabled: false } })),
+    ).toEqual({ status: "no-op" });
+    expect(manager.getSnapshot()).toBe(before);
   });
 
   it.each([

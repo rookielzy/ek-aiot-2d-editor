@@ -8,6 +8,7 @@ import {
   type AgentCommand,
   type AgentCommandAcceptance,
   type AgentEditorToolResult,
+  type AgentEditorToolCall,
   type AgentEventSubscriber,
   type AgentEventSubscriptionRequest,
   type AgentTransport,
@@ -17,6 +18,7 @@ import {
   createEditorToolExecutor,
   createEditorAgentRuntime,
   resolveEditorAgentConfig,
+  type AgentDocumentCommitRequest,
   type EditorAgentConfig,
 } from "../app/agent";
 import type { EditorToolExecutor } from "../app/agent/editorToolExecutor";
@@ -1028,6 +1030,242 @@ describe("editor Agent runtime", () => {
         },
       }),
     );
+    runtime.dispose();
+  });
+
+  it("commits content, canvas, and resolved history tools with one execution batch", async () => {
+    setActivePinia(createPinia());
+    const store = createEditorStore(`agent-runtime-content-${crypto.randomUUID()}`)();
+    const document = store.exportDocument();
+    document.nodes = [
+      {
+        id: "title-1",
+        type: "text_single",
+        name: "旧标题",
+        visual: {
+          x: 10,
+          y: 20,
+          width: 120,
+          height: 40,
+          rotation: 0,
+          zIndex: 0,
+          scaleX: 1,
+          scaleY: 1,
+          opacity: 1,
+          visible: true,
+          fill: "#0f172a",
+          stroke: "#000000",
+          strokeWidth: 0,
+        },
+        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+      },
+      {
+        id: "device-1",
+        type: "device",
+        name: "循环泵",
+        visual: {
+          x: 180,
+          y: 20,
+          width: 80,
+          height: 40,
+          rotation: 0,
+          zIndex: 1,
+          scaleX: 1,
+          scaleY: 1,
+          opacity: 1,
+          visible: true,
+          fill: "#ffffff",
+          stroke: "#0f172a",
+          strokeWidth: 2,
+        },
+        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+      },
+    ];
+    store.resetDocument(document, "content runtime test");
+    const executor = createEditorToolExecutor({
+      store,
+      highlight: { show: vi.fn(), clear: vi.fn() },
+    });
+    const commitAgentDocument = vi.fn(async (request: AgentDocumentCommitRequest) =>
+      Promise.resolve({
+        commitId: `commit-${request.toolCallId}`,
+        revision: request.afterRevision,
+      }),
+    );
+    const transport = new FakeAgentTransport();
+    const config = createCompleteConfig(transport);
+    config.documentCommitAdapter = { commitAgentDocument };
+    const ids = [
+      "bootstrap",
+      "batch-content",
+      "receipt-text",
+      "receipt-appearance",
+      "receipt-visibility",
+      "receipt-canvas",
+      "receipt-undo",
+      "receipt-redo",
+      "result-noop",
+    ];
+    const runtime = createEditorAgentRuntime({
+      config,
+      editorTools: executor,
+      ownerId: "editor-owner",
+      clock: () => new Date("2026-07-30T08:00:00.000Z"),
+      createId: () => ids.shift() ?? "unexpected",
+    });
+    await runtime.start();
+    transport.emit(
+      createEvent("lease-content", "cursor-lease-content", "write_lease.acquired", {
+        ownerId: "editor-owner",
+        fencingToken: 31,
+        renewedAt: "2026-07-30T07:59:50.000Z",
+        expiresAt: "2026-07-30T08:00:30.000Z",
+      }),
+    );
+
+    let requestSequence = 0;
+    const sendChanged = async (toolCall: AgentEditorToolCall) => {
+      requestSequence += 1;
+      transport.emit(
+        createEvent(
+          `content-request-${String(requestSequence)}`,
+          `cursor-content-${String(requestSequence)}`,
+          "tool_call.requested",
+          {
+            summary: "更新画布。",
+            argumentsHash: String(requestSequence).repeat(64),
+            toolCall,
+          },
+        ),
+      );
+      await vi.waitFor(() =>
+        expect(
+          transport.commands.filter((command) => command.commandType === "tool.receipt"),
+        ).toHaveLength(requestSequence),
+      );
+    };
+
+    await sendChanged({
+      toolCallId: "content-text",
+      name: "nodes.set_text",
+      arguments: {
+        targetIds: ["title-1"],
+        text: "设备总览",
+        expectedRevision: store.documentRevision,
+        fencingToken: 31,
+      },
+    });
+    await sendChanged({
+      toolCallId: "content-appearance",
+      name: "nodes.set_appearance",
+      arguments: {
+        targetIds: ["device-1"],
+        appearance: { fill: "#123456", opacity: 0.5 },
+        expectedRevision: store.documentRevision,
+        fencingToken: 31,
+      },
+    });
+    await sendChanged({
+      toolCallId: "content-visibility",
+      name: "nodes.set_visibility",
+      arguments: {
+        targetIds: ["device-1"],
+        visible: false,
+        expectedRevision: store.documentRevision,
+        fencingToken: 31,
+      },
+    });
+    await sendChanged({
+      toolCallId: "content-canvas",
+      name: "canvas.update_settings",
+      arguments: {
+        settings: {
+          backgroundColor: "#101828",
+          grid: { enabled: false },
+          snapping: { enabled: true },
+        },
+        expectedRevision: store.documentRevision,
+        fencingToken: 31,
+      },
+    });
+
+    expect(store.nodes).toEqual([
+      expect.objectContaining({ id: "title-1", name: "设备总览" }),
+      expect.objectContaining({
+        id: "device-1",
+        visual: expect.objectContaining({ fill: "#123456", opacity: 0.5, visible: false }),
+      }),
+    ]);
+    expect(store.document.canvas).toMatchObject({
+      backgroundColor: "#101828",
+      grid: { enabled: false },
+      snapping: { enabled: true },
+    });
+    expect(commitAgentDocument).toHaveBeenCalledTimes(4);
+    expect(commitAgentDocument.mock.calls.map(([request]) => request.batchId)).toEqual([
+      "batch-content",
+      "batch-content",
+      "batch-content",
+      "batch-content",
+    ]);
+
+    const undoTarget = store.getResolvedHistoryTargets().undoTarget;
+    expect(undoTarget).toMatchObject({ kind: "batch", id: "batch-content" });
+    await sendChanged({
+      toolCallId: "content-undo",
+      name: "history.undo",
+      arguments: {
+        target: undoTarget!,
+        expectedRevision: store.documentRevision,
+        fencingToken: 31,
+      },
+    });
+    expect(store.nodes[0]?.name).toBe("旧标题");
+    expect(store.nodes[1]?.visual).toMatchObject({ fill: "#ffffff", opacity: 1, visible: true });
+    expect(store.document.canvas.backgroundColor).toBe("#ffffff");
+    expect(store.snapping.enabled).toBe(false);
+
+    const redoTarget = store.getResolvedHistoryTargets().redoTarget;
+    expect(redoTarget).toMatchObject({ kind: "batch", id: "batch-content" });
+    await sendChanged({
+      toolCallId: "content-redo",
+      name: "history.redo",
+      arguments: {
+        target: redoTarget!,
+        expectedRevision: store.documentRevision,
+        fencingToken: 31,
+      },
+    });
+    expect(store.nodes[0]?.name).toBe("设备总览");
+    expect(store.document.canvas.backgroundColor).toBe("#101828");
+    expect(commitAgentDocument).toHaveBeenCalledTimes(6);
+
+    const beforeNoopRevision = store.documentRevision;
+    transport.emit(
+      createEvent("content-noop", "cursor-content-noop", "tool_call.requested", {
+        summary: "保持隐藏。",
+        argumentsHash: "a".repeat(64),
+        toolCall: {
+          toolCallId: "content-visibility-noop",
+          name: "nodes.set_visibility",
+          arguments: {
+            targetIds: ["device-1"],
+            visible: false,
+            expectedRevision: beforeNoopRevision,
+            fencingToken: 31,
+          },
+        },
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandId: "result-noop",
+        commandType: "tool.result",
+        payload: { result: { status: "noop" } },
+      }),
+    );
+    expect(commitAgentDocument).toHaveBeenCalledTimes(6);
+    expect(store.documentRevision).toBe(beforeNoopRevision);
     runtime.dispose();
   });
 
