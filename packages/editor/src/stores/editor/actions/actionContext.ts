@@ -225,6 +225,17 @@ export function createEditorActions(context: EditorActionContext) {
             message: "Editor store has been disposed",
           } as const)
         : (cancelTransientInteractions(context), context.editor.undoBatch(batchId)),
+    rollbackLatestBatchEntry: (batchId: string) =>
+      context.isDisposed()
+        ? Object.freeze({
+            status: "failed",
+            reason: "reentrant",
+            message: "Editor store has been disposed",
+          } as const)
+        : (cancelTransientInteractions(context), context.editor.rollbackLatestBatchEntry(batchId)),
+    breakHistoryMerge: () => {
+      if (!context.isDisposed()) context.editor.breakMerge();
+    },
     dispatchHotkeyAction: (action: HeadlessHotkeyAction) => {
       if (context.isDisposed()) return;
       cancelTransientInteractions(context);

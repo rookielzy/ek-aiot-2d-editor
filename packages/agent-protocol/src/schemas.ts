@@ -234,14 +234,28 @@ export const turnContinueCommandSchema = {
     ...commandEnvelopeProperties,
     commandType: { const: "turn.continue" },
     payload: {
-      type: "object",
-      properties: {
-        turnId: turnTargetSchema,
-        batchId: { type: "string", minLength: 1 },
-        budget: agentAutonomyBudgetSchema,
-      },
-      required: ["turnId", "budget"],
-      additionalProperties: false,
+      anyOf: [
+        {
+          type: "object",
+          properties: {
+            turnId: turnTargetSchema,
+            batchId: { type: "string", minLength: 1 },
+            budget: agentAutonomyBudgetSchema,
+          },
+          required: ["turnId", "budget"],
+          additionalProperties: false,
+        },
+        {
+          type: "object",
+          properties: {
+            turnId: turnTargetSchema,
+            batchId: { type: "string", minLength: 1 },
+            content: { type: "string", minLength: 1, pattern: "\\S" },
+          },
+          required: ["turnId", "batchId", "content"],
+          additionalProperties: false,
+        },
+      ],
     },
   },
   required: commandEnvelopeRequired,
@@ -1644,6 +1658,87 @@ const turnFailedEventSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+const executionBatchEffectSchema = {
+  type: "object",
+  properties: {
+    toolCallId: { type: "string", minLength: 1 },
+    name: {
+      enum: [
+        "workspace.get_summary",
+        "canvas.get_settings",
+        "nodes.find",
+        "nodes.get",
+        "selection.get",
+        "materials.list",
+        "history.get_summary",
+        "selection.set",
+        ...PERSISTENT_CANVAS_TOOL_NAMES,
+      ],
+    },
+    summary: { type: "string", maxLength: 500 },
+  },
+  required: ["toolCallId", "name", "summary"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const batchEffectCommittedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "batch.effect_committed" },
+    payload: {
+      type: "object",
+      properties: {
+        effect: executionBatchEffectSchema,
+        committedEffectCount: { type: "integer", minimum: 1 },
+      },
+      required: ["effect", "committedEffectCount"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "batchId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const turnPartiallyCompletedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "turn.partially_completed" },
+    payload: {
+      type: "object",
+      properties: {
+        status: { const: "partially_completed" },
+        completed: {
+          type: "array",
+          minItems: 1,
+          uniqueItems: true,
+          items: executionBatchEffectSchema,
+        },
+        incomplete: {
+          type: "array",
+          minItems: 1,
+          uniqueItems: true,
+          items: executionBatchEffectSchema,
+        },
+        error: {
+          type: "object",
+          properties: {
+            code: { type: "string", minLength: 1 },
+            message: { type: "string", minLength: 1, maxLength: 500 },
+          },
+          required: ["code", "message"],
+          additionalProperties: false,
+        },
+      },
+      required: ["status", "completed", "incomplete", "error"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "batchId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 const turnStopRequestedEventSchema = {
   type: "object",
   properties: {
@@ -1737,13 +1832,26 @@ const turnContinuedEventSchema = {
     ...eventEnvelopeProperties,
     eventType: { const: "turn.continued" },
     payload: {
-      type: "object",
-      properties: {
-        status: { const: "queued" },
-        budget: agentAutonomyBudgetSchema,
-      },
-      required: ["status", "budget"],
-      additionalProperties: false,
+      anyOf: [
+        {
+          type: "object",
+          properties: {
+            status: { const: "queued" },
+            budget: agentAutonomyBudgetSchema,
+          },
+          required: ["status", "budget"],
+          additionalProperties: false,
+        },
+        {
+          type: "object",
+          properties: {
+            status: { const: "queued" },
+            reason: { const: "partial_correction" },
+          },
+          required: ["status", "reason"],
+          additionalProperties: false,
+        },
+      ],
     },
   },
   required: [...eventEnvelopeRequired, "turnId", "payload"],
@@ -1995,6 +2103,7 @@ export const agentEventSchema = {
     turnStartedEventSchema,
     turnCompletedEventSchema,
     turnFailedEventSchema,
+    turnPartiallyCompletedEventSchema,
     turnStopRequestedEventSchema,
     turnStoppedEventSchema,
     turnWaitingForInputEventSchema,
@@ -2009,6 +2118,7 @@ export const agentEventSchema = {
     toolClarificationEventSchema,
     editorToolExecutionEventSchema,
     toolExecutionEventSchema,
+    batchEffectCommittedEventSchema,
     writeLeaseActiveEventSchema,
     writeLeaseLostEventSchema,
     writeLeaseReleasedEventSchema,

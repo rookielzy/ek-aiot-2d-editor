@@ -1313,11 +1313,50 @@ describeDatabase("Agent server PostgreSQL application", () => {
         expect(input.toolResults).toMatchObject([
           { toolCallId: "provider-create-1", name: "nodes.create", status: "changed" },
         ]);
-        return { status: "completed", reply: "标题已经创建。" };
+        return {
+          status: "continue",
+          toolCalls: [
+            {
+              toolCallId: "provider-create-2",
+              name: "nodes.create",
+              arguments: {
+                ...normalizedArguments,
+                worldPosition: { x: 320, y: 90 },
+                expectedRevision: 8,
+              },
+            },
+          ],
+        };
+      },
+      (input) => {
+        expect(input.toolResults).toMatchObject([
+          { toolCallId: "provider-create-2", name: "nodes.create", status: "failed" },
+        ]);
+        return {
+          status: "continue",
+          toolCalls: [
+            {
+              toolCallId: "provider-create-1-retry",
+              name: "nodes.create",
+              arguments: { ...normalizedArguments, expectedRevision: 8 },
+            },
+          ],
+        };
+      },
+      (input) => {
+        expect(input.toolResults).toMatchObject([
+          {
+            toolCallId: "provider-create-1-retry",
+            name: "nodes.create",
+            status: "changed",
+          },
+        ]);
+        return { status: "completed", reply: "已保留第一个标题，并按修正说明结束。" };
       },
     ]);
+    const internalToolCallIds = ["internal-create-1", "internal-create-2"];
     const worker = createTurnWorker(database, model, {
-      editorToolCallId: () => "internal-create-1",
+      editorToolCallId: () => internalToolCallIds.shift() ?? "unexpected-tool-call",
     });
 
     await expect(worker.processTurn(turnAcceptance.turnId)).resolves.toEqual({
@@ -1394,6 +1433,8 @@ describeDatabase("Agent server PostgreSQL application", () => {
       batch_id: "batch-create-1",
       turn_id: turnAcceptance.turnId,
       source: "agent",
+      status: "active",
+      committed_effect_count: 1,
     });
 
     await expect(
@@ -1405,12 +1446,102 @@ describeDatabase("Agent server PostgreSQL application", () => {
     });
     expect(
       (await application.listEvents(documentRef)).filter(
-        (event) => event.eventType === "tool_call.completed",
+        (event) => event.eventType === "batch.effect_committed",
       ),
     ).toHaveLength(1);
     await expect(worker.processTurn(turnAcceptance.turnId)).resolves.toEqual({
+      status: "awaiting_tool_result",
+    });
+    const failedResult: AgentEditorToolResult = {
+      toolCallId: "internal-create-2",
+      name: "nodes.create",
+      status: "failed",
+      summary: "第二个标题创建失败。",
+      data: {
+        documentRevision: 8,
+        error: { code: "document_commit_failed", message: "host save failed" },
+      },
+    };
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "submit-second-create-failure",
+        commandType: "tool.result",
+        documentRef,
+        conversationId,
+        payload: { turnId: turnAcceptance.turnId, result: failedResult },
+      }),
+    ).resolves.toMatchObject({
+      status: "accepted",
+      turnId: turnAcceptance.turnId,
+      batchId: "batch-create-1",
+    });
+    await expect(
+      database
+        .selectFrom("agent_turns")
+        .select(["status", "batch_id"])
+        .where("turn_id", "=", turnAcceptance.turnId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({ status: "partially_completed", batch_id: "batch-create-1" });
+    await expect(
+      database
+        .selectFrom("agent_execution_batches")
+        .select(["status", "committed_effect_count"])
+        .where("batch_id", "=", "batch-create-1")
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({ status: "partially_completed", committed_effect_count: 1 });
+    expect((await application.listEvents(documentRef)).at(-1)).toMatchObject({
+      eventType: "turn.partially_completed",
+      turnId: turnAcceptance.turnId,
+      batchId: "batch-create-1",
+      payload: {
+        status: "partially_completed",
+        completed: [{ toolCallId: "internal-create-1", name: "nodes.create" }],
+        incomplete: [{ toolCallId: "internal-create-2", name: "nodes.create" }],
+        error: { code: "document_commit_failed", message: "host save failed" },
+      },
+    });
+
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "continue-partial-create-turn",
+        commandType: "turn.continue",
+        documentRef,
+        conversationId,
+        payload: {
+          turnId: turnAcceptance.turnId,
+          batchId: "batch-create-1",
+          content: "不要再创建第二个标题，保留第一个。",
+        },
+      }),
+    ).resolves.toMatchObject({
+      status: "accepted",
+      turnId: turnAcceptance.turnId,
+      batchId: "batch-create-1",
+    });
+    await expect(worker.processTurn(turnAcceptance.turnId)).resolves.toEqual({
       status: "completed",
     });
+    await expect(
+      database
+        .selectFrom("agent_editor_tool_calls")
+        .select("tool_call_id")
+        .where("turn_id", "=", turnAcceptance.turnId)
+        .execute(),
+    ).resolves.toHaveLength(2);
+    await expect(
+      database
+        .selectFrom("agent_execution_batches")
+        .select("batch_id")
+        .where("turn_id", "=", turnAcceptance.turnId)
+        .execute(),
+    ).resolves.toEqual([{ batch_id: "batch-create-1" }]);
+    expect(
+      (await application.listEvents(documentRef)).filter(
+        (event) => event.eventType === "tool_call.requested",
+      ),
+    ).toHaveLength(2);
   });
 
   it("persists and approves one exact Action Proposal before reissuing the original tool call", async () => {

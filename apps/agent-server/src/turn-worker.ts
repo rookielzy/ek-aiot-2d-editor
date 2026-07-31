@@ -115,10 +115,22 @@ function userMessageFromPayload(payload: Record<string, unknown>): string {
   return content;
 }
 
+function persistentEffectArguments(argumentsValue: AgentEditorToolCall["arguments"]): unknown {
+  const effectArguments = structuredClone(argumentsValue) as Record<string, unknown>;
+  delete effectArguments.expectedRevision;
+  delete effectArguments.fencingToken;
+  return effectArguments;
+}
+
 function isTerminal(
   status: AgentTurnsTable["status"],
-): status is "completed" | "stopped" | "failed" {
-  return status === "completed" || status === "stopped" || status === "failed";
+): status is "completed" | "partially_completed" | "stopped" | "failed" {
+  return (
+    status === "completed" ||
+    status === "partially_completed" ||
+    status === "stopped" ||
+    status === "failed"
+  );
 }
 
 class TurnSupersededError extends Error {}
@@ -369,16 +381,13 @@ export function createTurnWorker(
     let runtimeStartedAt = turn.runtime_started_at ?? clock();
     let pendingPlanToolCalls = [...turn.pending_plan_tool_calls];
 
-    const toolResults = (
-      await connection
-        .selectFrom("agent_editor_tool_calls")
-        .select(["result", "provider_tool_call_id"])
-        .where("turn_id", "=", turnId)
-        .where("status", "in", ["completed", "failed"])
-        .where("result", "is not", null)
-        .orderBy("created_at", "asc")
-        .execute()
-    ).flatMap((row) => {
+    const persistedEditorToolCalls = await connection
+      .selectFrom("agent_editor_tool_calls")
+      .select(["name", "arguments", "status", "result", "provider_tool_call_id"])
+      .where("turn_id", "=", turnId)
+      .orderBy("created_at", "asc")
+      .execute();
+    const toolResults = persistedEditorToolCalls.flatMap((row) => {
       if (!row.result) return [];
       return [
         {
@@ -387,6 +396,34 @@ export function createTurnWorker(
         } as AgentEditorToolResult,
       ];
     });
+    const resumedFromPartial = Boolean(
+      await connection
+        .selectFrom("agent_events")
+        .select("event_id")
+        .where("turn_id", "=", turnId)
+        .where("event_type", "=", "turn.partially_completed")
+        .executeTakeFirst(),
+    );
+
+    function reuseCommittedEffect(candidate: AgentEditorToolCall): boolean {
+      if (!resumedFromPartial || !isPersistentCanvasToolCall(candidate)) return false;
+      const completed = persistedEditorToolCalls.find(
+        (row) =>
+          row.status === "completed" &&
+          row.result !== null &&
+          row.name === candidate.name &&
+          isDeepStrictEqual(
+            persistentEffectArguments(row.arguments),
+            persistentEffectArguments(candidate.arguments),
+          ),
+      );
+      if (!completed?.result) return false;
+      toolResults.push({
+        ...structuredClone(completed.result),
+        toolCallId: candidate.toolCallId,
+      });
+      return true;
+    }
 
     async function accountRuntime(): Promise<void> {
       const boundary = clock();
@@ -814,7 +851,10 @@ export function createTurnWorker(
         const pendingResult = await processPendingPlanTools();
         if (pendingResult) return pendingResult;
         const editorToolCall = editorToolCalls[0];
-        if (editorToolCall) return requestEditorTool(editorToolCall);
+        if (editorToolCall) {
+          if (reuseCommittedEffect(editorToolCall)) continue;
+          return requestEditorTool(editorToolCall);
+        }
       }
     }
 
@@ -942,6 +982,13 @@ export function createTurnWorker(
         })
         .where("turn_id", "=", turnId)
         .executeTakeFirstOrThrow();
+      if (turn.batch_id) {
+        await transaction
+          .updateTable("agent_execution_batches")
+          .set({ status: "completed", updated_at: occurredAt })
+          .where("batch_id", "=", turn.batch_id)
+          .executeTakeFirstOrThrow();
+      }
       await appendAgentEvent(transaction, eventId(), {
         eventType: "turn.completed",
         documentRef: turn.document_ref,

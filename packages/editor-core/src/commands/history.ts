@@ -212,6 +212,15 @@ export class CommandHistoryLedger {
     return true;
   }
 
+  discardLatestBatchEntry(batchId: string): CommandHistoryNavigationCandidate | null {
+    if (this.#future.length > 0) return null;
+    const entry = this.#past[this.#past.length - 1];
+    if (entry?.history?.batchId !== batchId) return null;
+    this.#past.pop();
+    this.breakMerge();
+    return { document: entry.before, commandType: entry.commandType };
+  }
+
   peekRedo(): CommandHistoryNavigationCandidate | null {
     const entry = this.#future[this.#future.length - 1];
     if (!entry) return null;

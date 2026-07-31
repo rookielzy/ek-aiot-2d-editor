@@ -12,6 +12,7 @@ import * as editorToolCallsMigration from "./migrations/007-editor-tool-calls.js
 import * as writeExecutionLeasesMigration from "./migrations/008-write-execution-leases.js";
 import * as committedCanvasWritesMigration from "./migrations/009-committed-canvas-writes.js";
 import * as actionApprovalProposalsMigration from "./migrations/010-action-approval-proposals.js";
+import * as partialCompletionMigration from "./migrations/011-partial-completion.js";
 
 const migrationProvider: MigrationProvider = {
   async getMigrations() {
@@ -26,6 +27,7 @@ const migrationProvider: MigrationProvider = {
       "008_write_execution_leases": writeExecutionLeasesMigration,
       "009_committed_canvas_writes": committedCanvasWritesMigration,
       "010_action_approval_proposals": actionApprovalProposalsMigration,
+      "011_partial_completion": partialCompletionMigration,
     };
   },
 };

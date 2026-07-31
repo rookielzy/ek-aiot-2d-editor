@@ -341,6 +341,65 @@ describe("EditorShell Agent workspace", () => {
     expect(transport.unsubscribe).toHaveBeenCalledOnce();
   });
 
+  it("shows a partially completed batch and lets the user keep its committed effects", async () => {
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+
+    transport.emit(
+      "batch-effect",
+      "cursor-batch-effect",
+      "batch.effect_committed",
+      {
+        effect: { toolCallId: "tool-create", name: "nodes.create", summary: "创建标题。" },
+        committedEffectCount: 1,
+      },
+      "turn-partial",
+      "conversation-default",
+      "batch-partial",
+    );
+    transport.emit(
+      "turn-partial",
+      "cursor-turn-partial",
+      "turn.partially_completed",
+      {
+        status: "partially_completed",
+        completed: [{ toolCallId: "tool-create", name: "nodes.create", summary: "创建标题。" }],
+        incomplete: [
+          {
+            toolCallId: "tool-update",
+            name: "nodes.set_appearance",
+            summary: "修改标题颜色。",
+          },
+        ],
+        error: { code: "document_commit_failed", message: "Host save failed." },
+      },
+      "turn-partial",
+      "conversation-default",
+      "batch-partial",
+    );
+    await nextTick();
+
+    const batch = mounted.host.querySelector('[data-testid="agent-partial-batch"]');
+    expect(batch?.textContent).toContain("部分完成");
+    expect(batch?.textContent).toContain("创建标题。");
+    expect(batch?.textContent).toContain("修改标题颜色。");
+    expect(batch?.textContent).toContain("document_commit_failed");
+    const keep = batch?.querySelector<HTMLButtonElement>('[data-testid="agent-keep-partial"]');
+    const undo = batch?.querySelector<HTMLButtonElement>('[data-testid="agent-undo-partial"]');
+    expect(keep).not.toBeNull();
+    expect(undo?.disabled).toBe(true);
+
+    keep?.click();
+    await nextTick();
+    expect(batch?.textContent).toContain("已保留");
+    expect(batch?.querySelector('[data-testid="agent-keep-partial"]')).toBeNull();
+
+    mounted.app.unmount();
+  });
+
   it("offers stop, independent-turn, and stop-before-switch controls for an active turn", async () => {
     const transport = new FakeAgentTransport();
     const mounted = mountEditorShell({ agent: createAgentConfig(transport) });

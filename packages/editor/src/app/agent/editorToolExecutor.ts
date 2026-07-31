@@ -1,4 +1,5 @@
 import {
+  isPersistentCanvasToolCall,
   parseAgentEditorToolCall,
   parseAgentEditorToolResult,
   type AgentEditorToolCall,
@@ -39,6 +40,9 @@ export interface EditorToolExecutor {
   getDocumentNodeCount(): number;
   exportDocument?(): EditorDocument;
   restoreDocument?(document: EditorDocument): boolean;
+  rollbackLatestBatchEntry?(batchId: string): boolean;
+  canUndoBatch?(batchId: string): boolean;
+  undoBatch?(batchId: string): boolean;
   clearHighlights(): void;
 }
 
@@ -72,6 +76,10 @@ type EditorToolStore = Pick<
   | "getResolvedHistoryTargets"
   | "undoResolved"
   | "redoResolved"
+  | "canUndoBatch"
+  | "undoBatch"
+  | "rollbackLatestBatchEntry"
+  | "breakHistoryMerge"
   | "exportDocument"
   | "resetDocument"
 >;
@@ -1015,6 +1023,7 @@ export function createEditorToolExecutor(
     context: EditorToolExecutionContext = {},
   ): AgentEditorToolResult {
     const toolCall = parseAgentEditorToolCall(candidate);
+    if (isPersistentCanvasToolCall(toolCall)) options.store.breakHistoryMerge();
     if (toolCall.name === "workspace.get_summary") return workspaceSummary(toolCall);
     if (toolCall.name === "canvas.get_settings") return canvasSettings(toolCall);
     if (toolCall.name === "nodes.find") return findNodes(toolCall);
@@ -1049,6 +1058,10 @@ export function createEditorToolExecutor(
     exportDocument: () => options.store.exportDocument(),
     restoreDocument: (document) =>
       options.store.resetDocument(document, "Agent document commit failed").status === "applied",
+    rollbackLatestBatchEntry: (batchId) =>
+      options.store.rollbackLatestBatchEntry(batchId).status === "changed",
+    canUndoBatch: (batchId) => options.store.canUndoBatch(batchId),
+    undoBatch: (batchId) => options.store.undoBatch(batchId).status === "changed",
     clearHighlights: () => options.highlight.clear(),
   };
 }

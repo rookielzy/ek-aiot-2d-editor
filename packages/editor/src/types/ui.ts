@@ -159,6 +159,14 @@ export interface EditorMessages {
     budgetModel: string;
     budgetTools: string;
     budgetTime: string;
+    executionBatch: string;
+    partiallyCompleted: string;
+    completedEffects: string;
+    incompleteEffects: string;
+    keepResults: string;
+    undoBatch: string;
+    kept: string;
+    undone: string;
     connecting: string;
     ready: string;
     error: string;

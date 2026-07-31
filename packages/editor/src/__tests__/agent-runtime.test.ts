@@ -1685,6 +1685,459 @@ describe("editor Agent runtime", () => {
     runtime.dispose();
   });
 
+  it("projects committed effects and the failed remainder of a partially completed turn", async () => {
+    setActivePinia(createPinia());
+    const store = createEditorStore(`agent-runtime-partial-${crypto.randomUUID()}`)();
+    store.setMaterials([
+      {
+        type: "text_multi",
+        name: "多行文本",
+        category: "basic_shape",
+        thumbnail: "text.svg",
+        defaultVisual: { width: 120, height: 48, renderType: "text" },
+      },
+    ]);
+    const realExecutor = createEditorToolExecutor({
+      store,
+      highlight: { show: vi.fn(), clear: vi.fn() },
+    });
+    const execute = vi
+      .fn<EditorToolExecutor["execute"]>()
+      .mockImplementationOnce((toolCall, context) => realExecutor.execute(toolCall, context))
+      .mockImplementationOnce(() => {
+        throw new Error("second step failed");
+      });
+    const executor: EditorToolExecutor = { ...realExecutor, execute };
+    const transport = new FakeAgentTransport();
+    const config = createCompleteConfig(transport);
+    config.documentCommitAdapter = {
+      commitAgentDocument: vi.fn(async (request: AgentDocumentCommitRequest) => ({
+        commitId: `commit-${request.toolCallId}`,
+        revision: request.afterRevision,
+      })),
+    };
+    const ids = ["bootstrap", "batch-partial", "receipt-first", "result-second"];
+    const runtime = createEditorAgentRuntime({
+      config,
+      editorTools: executor,
+      ownerId: "editor-owner",
+      clock: () => new Date("2026-07-30T08:00:00.000Z"),
+      createId: () => ids.shift() ?? "unexpected",
+    });
+    await runtime.start();
+    transport.emit(
+      createEvent("partial-conversation", "cursor-partial-conversation", "conversation.created", {
+        title: "部分完成",
+      }),
+    );
+    transport.emit(
+      createEvent("partial-selected", "cursor-partial-selected", "conversation.selected", {}),
+    );
+    transport.emit(
+      createEvent("lease-partial", "cursor-partial-lease", "write_lease.acquired", {
+        ownerId: "editor-owner",
+        fencingToken: 41,
+        renewedAt: "2026-07-30T07:59:50.000Z",
+        expiresAt: "2026-07-30T08:00:30.000Z",
+      }),
+    );
+    transport.emit(
+      createEvent("turn-partial-started", "cursor-partial-started", "turn.started", {
+        status: "running",
+      }),
+    );
+    transport.emit(
+      createEvent("partial-first-request", "cursor-partial-first", "tool_call.requested", {
+        summary: "创建标题。",
+        argumentsHash: "1".repeat(64),
+        toolCall: {
+          toolCallId: "partial-first",
+          name: "nodes.create",
+          arguments: {
+            materialType: "text_multi",
+            worldPosition: { x: 160, y: 90 },
+            expectedRevision: 0,
+            fencingToken: 41,
+          },
+        },
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandType: "tool.receipt",
+        payload: { receipt: { toolCallId: "partial-first", batchId: "batch-partial" } },
+      }),
+    );
+    transport.emit(
+      createEvent(
+        "partial-first-effect",
+        "cursor-partial-first-effect",
+        "batch.effect_committed",
+        {
+          effect: {
+            toolCallId: "partial-first",
+            name: "nodes.create",
+            summary: "创建标题。",
+          },
+          committedEffectCount: 1,
+        },
+        "document-1",
+        "conversation-1",
+        "batch-partial",
+      ),
+    );
+    transport.emit(
+      createEvent("partial-second-request", "cursor-partial-second", "tool_call.requested", {
+        summary: "再创建一个标题。",
+        argumentsHash: "2".repeat(64),
+        toolCall: {
+          toolCallId: "partial-second",
+          name: "nodes.create",
+          arguments: {
+            materialType: "text_multi",
+            worldPosition: { x: 320, y: 90 },
+            expectedRevision: 1,
+            fencingToken: 41,
+          },
+        },
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandType: "tool.result",
+        payload: {
+          result: {
+            toolCallId: "partial-second",
+            status: "failed",
+          },
+        },
+      }),
+    );
+    transport.emit(
+      createEvent(
+        "turn-partially-completed",
+        "cursor-turn-partially-completed",
+        "turn.partially_completed",
+        {
+          status: "partially_completed",
+          completed: [{ toolCallId: "partial-first", name: "nodes.create", summary: "创建标题。" }],
+          incomplete: [
+            {
+              toolCallId: "partial-second",
+              name: "nodes.create",
+              summary: "再创建一个标题。",
+            },
+          ],
+          error: {
+            code: "editor_tool_execution_failed",
+            message: "second step failed",
+          },
+        },
+        "document-1",
+        "conversation-1",
+        "batch-partial",
+      ),
+    );
+
+    expect(runtime.state.value.activeTurn).toBeUndefined();
+    expect(runtime.state.value.partialTurn).toEqual({
+      id: "turn-1",
+      conversationId: "conversation-1",
+      batchId: "batch-partial",
+      completed: [{ toolCallId: "partial-first", name: "nodes.create", summary: "创建标题。" }],
+      incomplete: [
+        {
+          toolCallId: "partial-second",
+          name: "nodes.create",
+          summary: "再创建一个标题。",
+        },
+      ],
+      error: {
+        code: "editor_tool_execution_failed",
+        message: "second step failed",
+      },
+    });
+    expect(runtime.state.value.timeline).toContainEqual(
+      expect.objectContaining({
+        id: "batch-partial",
+        kind: "batch",
+        status: "partially_completed",
+        committedEffectCount: 1,
+      }),
+    );
+    expect(store.nodes).toHaveLength(1);
+    runtime.dispose();
+  });
+
+  it("continues a partially completed turn with corrected input and its original batch", async () => {
+    const transport = new FakeAgentTransport();
+    const ids = ["bootstrap", "continue-partial"];
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      createId: () => ids.shift() ?? "unexpected",
+    });
+    await runtime.start();
+    transport.emit(
+      createEvent("resume-conversation", "cursor-resume-conversation", "conversation.created", {
+        title: "恢复部分完成",
+      }),
+    );
+    transport.emit(
+      createEvent("resume-selected", "cursor-resume-selected", "conversation.selected", {}),
+    );
+    const effect = {
+      toolCallId: "resume-first",
+      name: "nodes.create",
+      summary: "创建标题。",
+    } as const;
+    transport.emit(
+      createEvent(
+        "resume-effect",
+        "cursor-resume-effect",
+        "batch.effect_committed",
+        { effect, committedEffectCount: 1 },
+        "document-1",
+        "conversation-1",
+        "batch-resume",
+      ),
+    );
+    transport.emit(
+      createEvent(
+        "resume-partial",
+        "cursor-resume-partial",
+        "turn.partially_completed",
+        {
+          status: "partially_completed",
+          completed: [effect],
+          incomplete: [
+            {
+              toolCallId: "resume-second",
+              name: "nodes.move",
+              summary: "移动标题。",
+            },
+          ],
+          error: { code: "revision_conflict", message: "Document revision changed." },
+        },
+        "document-1",
+        "conversation-1",
+        "batch-resume",
+      ),
+    );
+
+    await expect(runtime.sendMessage("基于最新位置继续移动")).resolves.toBe(true);
+    expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+      commandId: "continue-partial",
+      commandType: "turn.continue",
+      conversationId: "conversation-1",
+      payload: {
+        turnId: "turn-1",
+        batchId: "batch-resume",
+        content: "基于最新位置继续移动",
+      },
+    });
+
+    transport.emit(
+      createEvent(
+        "resume-message",
+        "cursor-resume-message",
+        "steering_message.created",
+        { messageId: "resume-message-1", content: "基于最新位置继续移动" },
+        "document-1",
+        "conversation-1",
+        "batch-resume",
+      ),
+    );
+    transport.emit(
+      createEvent(
+        "resume-continued",
+        "cursor-resume-continued",
+        "turn.continued",
+        { status: "queued", reason: "partial_correction" },
+        "document-1",
+        "conversation-1",
+        "batch-resume",
+      ),
+    );
+    transport.emit(
+      createEvent(
+        "resume-effect-duplicate",
+        "cursor-resume-effect-duplicate",
+        "batch.effect_committed",
+        { effect, committedEffectCount: 1 },
+        "document-1",
+        "conversation-1",
+        "batch-resume",
+      ),
+    );
+
+    expect(runtime.state.value.partialTurn).toBeUndefined();
+    expect(runtime.state.value.activeTurn).toEqual({
+      id: "turn-1",
+      conversationId: "conversation-1",
+      status: "queued",
+      batchId: "batch-resume",
+    });
+    expect(runtime.state.value.timeline).toContainEqual(
+      expect.objectContaining({
+        id: "batch-resume",
+        kind: "batch",
+        committedEffectCount: 1,
+        effects: [effect],
+      }),
+    );
+    runtime.dispose();
+  });
+
+  it("keeps committed history after a later commit failure and undoes the top batch", async () => {
+    setActivePinia(createPinia());
+    const store = createEditorStore(`agent-runtime-partial-undo-${crypto.randomUUID()}`)();
+    store.setMaterials([
+      {
+        type: "text_multi",
+        name: "多行文本",
+        category: "basic_shape",
+        thumbnail: "text.svg",
+        defaultVisual: { width: 120, height: 48, renderType: "text" },
+      },
+    ]);
+    const executor = createEditorToolExecutor({
+      store,
+      highlight: { show: vi.fn(), clear: vi.fn() },
+    });
+    const commitAgentDocument = vi
+      .fn<
+        (request: AgentDocumentCommitRequest) => Promise<{ commitId: string; revision: number }>
+      >()
+      .mockResolvedValueOnce({ commitId: "commit-undo-first", revision: 1 })
+      .mockRejectedValueOnce(new Error("host save failed"));
+    const transport = new FakeAgentTransport();
+    const config = createCompleteConfig(transport);
+    config.documentCommitAdapter = { commitAgentDocument };
+    const ids = ["bootstrap", "batch-partial-undo", "receipt-undo-first", "result-undo-second"];
+    const runtime = createEditorAgentRuntime({
+      config,
+      editorTools: executor,
+      ownerId: "editor-owner",
+      clock: () => new Date("2026-07-30T08:00:00.000Z"),
+      createId: () => ids.shift() ?? "unexpected",
+    });
+    await runtime.start();
+    transport.emit(
+      createEvent("undo-conversation", "cursor-undo-conversation", "conversation.created", {
+        title: "撤销部分完成",
+      }),
+    );
+    transport.emit(
+      createEvent("undo-selected", "cursor-undo-selected", "conversation.selected", {}),
+    );
+    transport.emit(
+      createEvent("lease-partial-undo", "cursor-partial-undo-lease", "write_lease.acquired", {
+        ownerId: "editor-owner",
+        fencingToken: 51,
+        renewedAt: "2026-07-30T07:59:50.000Z",
+        expiresAt: "2026-07-30T08:00:30.000Z",
+      }),
+    );
+    const requestCreate = (toolCallId: string, expectedRevision: number, x: number) =>
+      transport.emit(
+        createEvent(`${toolCallId}-request`, `${toolCallId}-cursor`, "tool_call.requested", {
+          summary: `创建 ${toolCallId}。`,
+          argumentsHash: (toolCallId === "undo-first" ? "3" : "4").repeat(64),
+          toolCall: {
+            toolCallId,
+            name: "nodes.create",
+            arguments: {
+              materialType: "text_multi",
+              worldPosition: { x, y: 90 },
+              expectedRevision,
+              fencingToken: 51,
+            },
+          },
+        }),
+      );
+
+    requestCreate("undo-first", 0, 160);
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandType: "tool.receipt",
+        payload: { receipt: { toolCallId: "undo-first", batchId: "batch-partial-undo" } },
+      }),
+    );
+    requestCreate("undo-second", store.documentRevision, 320);
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandType: "tool.result",
+        payload: {
+          result: {
+            toolCallId: "undo-second",
+            status: "failed",
+            data: { error: { code: "document_commit_failed" } },
+          },
+        },
+      }),
+    );
+    expect(store.nodes).toHaveLength(1);
+    transport.emit(
+      createEvent(
+        "undo-partial",
+        "cursor-undo-partial",
+        "turn.partially_completed",
+        {
+          status: "partially_completed",
+          completed: [
+            { toolCallId: "undo-first", name: "nodes.create", summary: "创建 undo-first。" },
+          ],
+          incomplete: [
+            { toolCallId: "undo-second", name: "nodes.create", summary: "创建 undo-second。" },
+          ],
+          error: { code: "document_commit_failed", message: "host save failed" },
+        },
+        "document-1",
+        "conversation-1",
+        "batch-partial-undo",
+      ),
+    );
+
+    expect(runtime.canUndoPartialResults()).toBe(true);
+    expect(runtime.undoPartialResults()).toBe(true);
+    expect(store.nodes).toHaveLength(0);
+    expect(runtime.canUndoPartialResults()).toBe(false);
+
+    expect(store.redo()).toMatchObject({ status: "changed" });
+    transport.emit(
+      createEvent(
+        "undo-partial-restored",
+        "cursor-undo-partial-restored",
+        "turn.partially_completed",
+        {
+          status: "partially_completed",
+          completed: [
+            { toolCallId: "undo-first", name: "nodes.create", summary: "创建 undo-first。" },
+          ],
+          incomplete: [
+            { toolCallId: "undo-second", name: "nodes.create", summary: "创建 undo-second。" },
+          ],
+          error: { code: "document_commit_failed", message: "host save failed" },
+        },
+        "document-1",
+        "conversation-1",
+        "batch-partial-undo",
+      ),
+    );
+    expect(runtime.canUndoPartialResults()).toBe(true);
+
+    expect(
+      store.addNodeFromMaterial({
+        materialType: "text_multi",
+        dropWorld: { x: 480, y: 90 },
+      }),
+    ).toMatchObject({ status: "changed" });
+    expect(runtime.canUndoPartialResults()).toBe(false);
+    expect(runtime.undoPartialResults()).toBe(false);
+    expect(store.nodes).toHaveLength(2);
+    runtime.dispose();
+  });
+
   it("does not commit no-op, revision-conflict, or invalid-lease nodes.create requests", async () => {
     const transport = new FakeAgentTransport();
     const config = createCompleteConfig(transport);

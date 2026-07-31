@@ -52,6 +52,7 @@ export interface AgentTurnsTable {
     | "awaiting_tool_result"
     | "awaiting_write_lease"
     | "awaiting_continue"
+    | "partially_completed"
     | "completed"
     | "stopped"
     | "failed";
@@ -118,7 +119,10 @@ export interface AgentExecutionBatchesTable {
   turn_id: string;
   document_ref: string;
   source: "agent";
+  status: "active" | "partially_completed" | "completed";
+  committed_effect_count: number;
   created_at: Timestamp;
+  updated_at: MutableTimestamp;
 }
 
 export interface AgentExecutionReceiptsTable {

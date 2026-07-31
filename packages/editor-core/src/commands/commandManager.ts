@@ -584,6 +584,39 @@ export class CommandManager {
     return navigationChanged();
   }
 
+  rollbackLatestBatchEntry(batchId: string): CommandManagerNavigationResult {
+    if (this.#mutationPhase !== "idle") {
+      return navigationFailure("CommandManager mutation is already in progress");
+    }
+
+    this.#mutationPhase = "preparing";
+    try {
+      const candidate = this.#history.discardLatestBatchEntry(batchId);
+      if (!candidate) return navigationNoOp();
+      const nextRevision = this.#documentRevision + 1;
+      const event = commandChangeEvent(
+        "undo",
+        candidate.commandType,
+        nextRevision,
+        candidate.document,
+      );
+      this.#currentDocument = candidate.document;
+      this.#documentRevision = nextRevision;
+      this.#snapshotCache = createCommandManagerSnapshot(
+        candidate.document,
+        nextRevision,
+        this.#history.canUndo,
+        this.#history.canRedo,
+      );
+      this.#mutationPhase = "dispatching";
+      this.#dispatchListeners("undo", event);
+      return navigationChanged();
+    } finally {
+      this.#pendingMergeBreak = false;
+      this.#mutationPhase = "idle";
+    }
+  }
+
   #redoBatch(batchId: string): CommandManagerNavigationResult {
     if (this.#mutationPhase !== "idle") {
       return navigationFailure("CommandManager mutation is already in progress");

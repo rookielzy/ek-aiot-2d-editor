@@ -15,6 +15,7 @@ import {
   Send,
   Square,
   Trash2,
+  Undo2,
   Unlock,
   X,
 } from "@lucide/vue";
@@ -50,9 +51,13 @@ const pendingNavigation = ref<PendingNavigation>();
 type UserItem = Extract<AgentTimelineItem, { kind: "user" }>;
 type AssistantItem = Extract<AgentTimelineItem, { kind: "assistant" }>;
 type TraceItem = DeepReadonly<
-  Extract<AgentTimelineItem, { kind: "reasoning" | "execution" | "error" | "plan" | "budget" }>
+  Extract<
+    AgentTimelineItem,
+    { kind: "reasoning" | "execution" | "error" | "plan" | "budget" | "batch" }
+  >
 >;
 type PlanItem = DeepReadonly<Extract<AgentTimelineItem, { kind: "plan" }>>;
+type BatchItem = DeepReadonly<Extract<AgentTimelineItem, { kind: "batch" }>>;
 
 interface TimelineTurn {
   id: string;
@@ -171,6 +176,29 @@ function canContinue(item: Extract<AgentTimelineItem, { kind: "budget" }>): bool
     activeTurn.id === item.turnId &&
     activeTurn.batchId === item.batchId
   );
+}
+
+function batchStatus(item: BatchItem): string {
+  if (item.status === "partially_completed") return props.messages.partiallyCompleted;
+  if (item.status === "kept") return props.messages.kept;
+  if (item.status === "undone") return props.messages.undone;
+  if (item.status === "completed") return props.messages.completed;
+  return props.messages.running;
+}
+
+function isCurrentPartialBatch(item: BatchItem): boolean {
+  return (
+    item.status === "partially_completed" &&
+    props.runtime.state.value.partialTurn?.batchId === item.batchId
+  );
+}
+
+function keepPartialResults(): void {
+  props.runtime.keepPartialResults();
+}
+
+function undoPartialResults(): void {
+  props.runtime.undoPartialResults();
 }
 
 async function sendMessage(): Promise<void> {
@@ -657,6 +685,88 @@ async function confirmDelete(): Promise<void> {
                     <Play :size="14" aria-hidden="true" />
                     {{ messages.continue }}
                   </button>
+                </section>
+                <section
+                  v-else-if="item.kind === 'batch'"
+                  data-testid="agent-partial-batch"
+                  class="border-l-2 pl-3 text-sm"
+                  :class="
+                    item.status === 'partially_completed'
+                      ? 'border-[var(--ek-warning)]'
+                      : 'border-[var(--ek-accent)]'
+                  "
+                >
+                  <div class="flex items-start justify-between gap-3">
+                    <span class="font-medium text-[var(--ek-text-primary)]">
+                      {{ messages.executionBatch }}
+                    </span>
+                    <span class="shrink-0 text-xs text-[var(--ek-text-muted)]">
+                      {{ batchStatus(item) }}
+                    </span>
+                  </div>
+                  <div v-if="item.effects.length > 0" class="mt-2">
+                    <div class="text-xs font-medium text-[var(--ek-text-muted)]">
+                      {{ messages.completedEffects }} · {{ item.committedEffectCount }}
+                    </div>
+                    <ul class="mt-1 space-y-1">
+                      <li
+                        v-for="effect in item.effects"
+                        :key="effect.toolCallId"
+                        class="flex items-start gap-2 text-xs leading-5 text-[var(--ek-text-primary)]"
+                      >
+                        <Check
+                          :size="13"
+                          class="mt-1 shrink-0 text-[var(--ek-success)]"
+                          aria-hidden="true"
+                        />
+                        <span>{{ effect.summary }}</span>
+                      </li>
+                    </ul>
+                  </div>
+                  <div v-if="item.incomplete?.length" class="mt-2">
+                    <div class="text-xs font-medium text-[var(--ek-text-muted)]">
+                      {{ messages.incompleteEffects }} · {{ item.incomplete.length }}
+                    </div>
+                    <ul class="mt-1 space-y-1">
+                      <li
+                        v-for="effect in item.incomplete"
+                        :key="effect.toolCallId"
+                        class="flex items-start gap-2 text-xs leading-5 text-[var(--ek-text-primary)]"
+                      >
+                        <X
+                          :size="13"
+                          class="mt-1 shrink-0 text-[var(--ek-danger)]"
+                          aria-hidden="true"
+                        />
+                        <span>{{ effect.summary }}</span>
+                      </li>
+                    </ul>
+                  </div>
+                  <p v-if="item.error" class="mt-2 text-xs leading-5 text-[var(--ek-danger)]">
+                    <span class="font-mono font-semibold">{{ item.error.code }}</span>
+                    · {{ item.error.message }}
+                  </p>
+                  <div v-if="isCurrentPartialBatch(item)" class="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      data-testid="agent-keep-partial"
+                      class="inline-flex min-h-9 items-center gap-2 rounded bg-[var(--ek-accent)] px-3 text-xs font-medium text-[var(--ek-accent-text)] hover:bg-[var(--ek-accent-hover)]"
+                      @click="keepPartialResults"
+                    >
+                      <Check :size="14" aria-hidden="true" />
+                      {{ messages.keepResults }}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="agent-undo-partial"
+                      class="inline-flex min-h-9 items-center gap-2 rounded border border-[var(--ek-panel-border)] px-3 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-40"
+                      :disabled="!runtime.canUndoPartialResults()"
+                      @click="undoPartialResults"
+                    >
+                      <Undo2 :size="14" aria-hidden="true" />
+                      {{ messages.undoBatch }}
+                    </button>
+                  </div>
                 </section>
                 <div v-else-if="item.kind === 'execution'" class="text-sm">
                   <div class="flex items-start justify-between gap-3">

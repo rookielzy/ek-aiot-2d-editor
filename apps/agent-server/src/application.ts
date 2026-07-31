@@ -113,6 +113,11 @@ function resultDocumentRevision(result: AgentEditorToolResult): number {
   return result.data.documentRevision;
 }
 
+function resultError(result: AgentEditorToolResult): { code: string; message: string } {
+  if ("error" in result.data) return result.data.error;
+  return { code: result.status, message: result.summary || "Editor tool execution failed." };
+}
+
 function proposalMatchesToolCall(proposal: ActionProposal, toolCall: AgentEditorToolCall): boolean {
   if (!isPersistentCanvasToolCall(toolCall)) return false;
   const affectedObjectCount = agentToolAffectedObjectCount(toolCall);
@@ -1010,7 +1015,78 @@ export function createPostgresAgentApplication(
           .where("conversation_id", "=", command.conversationId)
           .forUpdate()
           .executeTakeFirst();
-        const requestedBudget = command.payload.budget;
+        const continuePayload = command.payload;
+        if ("content" in continuePayload) {
+          if (!targetTurn || targetTurn.status !== "partially_completed") {
+            return saveAcceptance(transaction, command.documentRef, command.commandId, {
+              status: "rejected",
+              commandId: command.commandId,
+              outcome: "rejected",
+              conversationId: command.conversationId,
+              turnId: continuePayload.turnId,
+              reason: "Agent turn is not partially completed.",
+            });
+          }
+          if (targetTurn.batch_id !== continuePayload.batchId) {
+            return saveAcceptance(transaction, command.documentRef, command.commandId, {
+              status: "rejected",
+              commandId: command.commandId,
+              outcome: "rejected",
+              conversationId: command.conversationId,
+              turnId: targetTurn.turn_id,
+              reason: "Execution batch does not match the partially completed Agent turn.",
+            });
+          }
+          const messageId = ids.messageId();
+          await transaction
+            .updateTable("agent_turns")
+            .set({
+              status: "queued",
+              generation: sql<number>`generation + 1`,
+              pending_plan_tool_calls: [],
+              runtime_started_at: null,
+            })
+            .where("turn_id", "=", targetTurn.turn_id)
+            .executeTakeFirstOrThrow();
+          await transaction
+            .updateTable("agent_execution_batches")
+            .set({ status: "active", updated_at: occurredAt })
+            .where("batch_id", "=", continuePayload.batchId)
+            .executeTakeFirstOrThrow();
+          await appendEvent(transaction, {
+            eventType: "steering_message.created",
+            documentRef: command.documentRef,
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            batchId: continuePayload.batchId,
+            occurredAt,
+            causationId: command.commandId,
+            correlationId: targetTurn.turn_id,
+            payload: { messageId, content: continuePayload.content },
+          });
+          await appendEvent(transaction, {
+            eventType: "turn.continued",
+            documentRef: command.documentRef,
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            batchId: continuePayload.batchId,
+            occurredAt,
+            causationId: command.commandId,
+            correlationId: targetTurn.turn_id,
+            payload: { status: "queued", reason: "partial_correction" },
+          });
+          await options.turnWakeupPublisher.enqueue(transaction, targetTurn.turn_id);
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "accepted",
+            commandId: command.commandId,
+            outcome: "accepted",
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            batchId: continuePayload.batchId,
+            messageId,
+          });
+        }
+        const requestedBudget = continuePayload.budget;
         const exceedsServerLimit =
           requestedBudget.modelContinuations > budgetLimits.modelContinuations ||
           requestedBudget.toolCalls > budgetLimits.toolCalls ||
@@ -1025,7 +1101,7 @@ export function createPostgresAgentApplication(
             reason: "Agent turn is not awaiting continuation.",
           });
         }
-        if (targetTurn.batch_id !== (command.payload.batchId ?? null)) {
+        if (targetTurn.batch_id !== (continuePayload.batchId ?? null)) {
           return saveAcceptance(transaction, command.documentRef, command.commandId, {
             status: "rejected",
             commandId: command.commandId,
@@ -1504,10 +1580,28 @@ export function createPostgresAgentApplication(
               turn_id: targetTurn.turn_id,
               document_ref: command.documentRef,
               source: "agent",
+              status: "active",
+              committed_effect_count: 1,
               created_at: occurredAt,
+              updated_at: occurredAt,
             })
             .executeTakeFirstOrThrow();
+        } else {
+          await transaction
+            .updateTable("agent_execution_batches")
+            .set({
+              status: "active",
+              committed_effect_count: sql<number>`committed_effect_count + 1`,
+              updated_at: occurredAt,
+            })
+            .where("batch_id", "=", receipt.batchId)
+            .executeTakeFirstOrThrow();
         }
+        const executionBatch = await transaction
+          .selectFrom("agent_execution_batches")
+          .select("committed_effect_count")
+          .where("batch_id", "=", receipt.batchId)
+          .executeTakeFirstOrThrow();
         await transaction
           .insertInto("agent_execution_receipts")
           .values({
@@ -1550,6 +1644,24 @@ export function createPostgresAgentApplication(
           causationId: command.commandId,
           correlationId: targetTurn.turn_id,
           payload: { summary: receipt.result.summary, result: receipt.result },
+        });
+        await appendEvent(transaction, {
+          eventType: "batch.effect_committed",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          batchId: receipt.batchId,
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: targetTurn.turn_id,
+          payload: {
+            effect: {
+              toolCallId: receipt.toolCallId,
+              name: receipt.result.name,
+              summary: receipt.result.summary,
+            },
+            committedEffectCount: executionBatch.committed_effect_count,
+          },
         });
         await options.turnWakeupPublisher.enqueue(transaction, targetTurn.turn_id);
         return saveAcceptance(transaction, command.documentRef, command.commandId, {
@@ -1675,6 +1787,86 @@ export function createPostgresAgentApplication(
           .set({ status: failed ? "failed" : "completed", result, updated_at: occurredAt })
           .where("tool_call_id", "=", result.toolCallId)
           .executeTakeFirstOrThrow();
+        const batchId = targetTurn.batch_id;
+        const partiallyCompleted =
+          failed && result.status !== "reconciliation_required" && batchId !== null;
+        if (partiallyCompleted && batchId) {
+          const receiptRows = await transaction
+            .selectFrom("agent_execution_receipts")
+            .select("result")
+            .where("turn_id", "=", targetTurn.turn_id)
+            .orderBy("created_at", "asc")
+            .execute();
+          const completed = receiptRows.map(({ result: committedResult }) => ({
+            toolCallId: committedResult.toolCallId,
+            name: committedResult.name,
+            summary: committedResult.summary,
+          }));
+          const failedRows = await transaction
+            .selectFrom("agent_editor_tool_calls")
+            .select("result")
+            .where("turn_id", "=", targetTurn.turn_id)
+            .where("status", "=", "failed")
+            .where("result", "is not", null)
+            .orderBy("created_at", "asc")
+            .execute();
+          const incomplete = failedRows.flatMap(({ result: failedToolResult }) =>
+            failedToolResult
+              ? [
+                  {
+                    toolCallId: failedToolResult.toolCallId,
+                    name: failedToolResult.name,
+                    summary: failedToolResult.summary,
+                  },
+                ]
+              : [],
+          );
+          await transaction
+            .updateTable("agent_turns")
+            .set({ status: "partially_completed", runtime_started_at: null })
+            .where("turn_id", "=", targetTurn.turn_id)
+            .executeTakeFirstOrThrow();
+          await transaction
+            .updateTable("agent_execution_batches")
+            .set({ status: "partially_completed", updated_at: occurredAt })
+            .where("batch_id", "=", batchId)
+            .executeTakeFirstOrThrow();
+          await appendEvent(transaction, {
+            eventType: "tool_call.failed",
+            documentRef: command.documentRef,
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            batchId,
+            occurredAt,
+            causationId: command.commandId,
+            correlationId: targetTurn.turn_id,
+            payload: { summary: result.summary, result },
+          });
+          await appendEvent(transaction, {
+            eventType: "turn.partially_completed",
+            documentRef: command.documentRef,
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            batchId,
+            occurredAt,
+            causationId: command.commandId,
+            correlationId: targetTurn.turn_id,
+            payload: {
+              status: "partially_completed",
+              completed,
+              incomplete,
+              error: resultError(result),
+            },
+          });
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "accepted",
+            commandId: command.commandId,
+            outcome: "accepted",
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            batchId,
+          });
+        }
         await transaction
           .updateTable("agent_turns")
           .set({ status: "queued", generation: sql<number>`generation + 1` })

@@ -106,6 +106,7 @@ export interface HeadlessEditor {
   redoResolved(target: ResolvedHistoryTarget): CommandManagerNavigationResult;
   canUndoBatch(batchId: string): boolean;
   undoBatch(batchId: string): CommandManagerNavigationResult;
+  rollbackLatestBatchEntry(batchId: string): CommandManagerNavigationResult;
   resetDocument(
     document: EditorDocument,
     options: CommandManagerResetOptions,
@@ -419,6 +420,17 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
     );
   }
 
+  function rollbackLatestBatchEntry(batchId: string): CommandManagerNavigationResult {
+    if (phase !== "idle") return navigationReentrantFailure();
+    return runDocumentMutation(
+      "undo",
+      () => manager.rollbackLatestBatchEntry(batchId),
+      (result, document) => {
+        if (result.status === "changed") coordinateSelection(document, undefined);
+      },
+    );
+  }
+
   function resetDocument(
     document: EditorDocument,
     resetOptions: CommandManagerResetOptions,
@@ -545,6 +557,7 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
     redoResolved,
     canUndoBatch: (batchId: string) => manager.canUndoBatch(batchId),
     undoBatch,
+    rollbackLatestBatchEntry,
     resetDocument,
     breakMerge: () => {
       if (phase === "idle") manager.breakMerge();

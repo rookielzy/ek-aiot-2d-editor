@@ -22,6 +22,12 @@ import {
   type AgentWriteLease,
 } from "@ek-aiot/agent-protocol";
 
+export interface AgentExecutionBatchEffect {
+  toolCallId: string;
+  name: AgentEditorToolCall["name"];
+  summary: string;
+}
+
 import type { AgentDiagnostic, EditorAgentConfig } from "./editorAgentConfig";
 import type { AgentHighlightCandidate, EditorToolExecutor } from "./editorToolExecutor";
 import type { EditorDocument } from "../../types/schema";
@@ -67,7 +73,20 @@ export type AgentTimelineItem =
       used: number;
       limit: number;
       summary: string;
+    }
+  | {
+      id: string;
+      turnId: string;
+      batchId: string;
+      kind: "batch";
+      status: "in_progress" | "partially_completed" | "completed" | "kept" | "undone";
+      effects: AgentExecutionBatchEffect[];
+      committedEffectCount: number;
+      incomplete?: AgentExecutionBatchEffect[];
+      error?: { code: string; message: string };
     };
+
+type AgentBatchTimelineItem = Extract<AgentTimelineItem, { kind: "batch" }>;
 
 export interface AgentPlanVersion {
   version: number;
@@ -90,6 +109,7 @@ export interface EditorAgentRuntimeState {
   conversations: AgentConversationSummary[];
   activeConversationId?: string;
   activeTurn?: AgentTurnSummary;
+  partialTurn?: AgentPartialTurnSummary;
   pendingClarification?: AgentPendingClarification;
   pendingApproval?: AgentPendingApproval;
   writeLease: EditorWriteLeaseState;
@@ -129,6 +149,15 @@ export interface AgentTurnSummary {
   continueBudget?: AgentAutonomyBudget;
 }
 
+export interface AgentPartialTurnSummary {
+  id: string;
+  conversationId: string;
+  batchId: string;
+  completed: AgentExecutionBatchEffect[];
+  incomplete: AgentExecutionBatchEffect[];
+  error: { code: string; message: string };
+}
+
 export interface EditorAgentRuntime {
   readonly state: DeepReadonly<Ref<EditorAgentRuntimeState>>;
   start(): Promise<boolean>;
@@ -141,6 +170,9 @@ export interface EditorAgentRuntime {
   sendMessage(content: string): Promise<boolean>;
   stopTurn(): Promise<boolean>;
   continueTurn(): Promise<boolean>;
+  keepPartialResults(): boolean;
+  canUndoPartialResults(): boolean;
+  undoPartialResults(): boolean;
   resolveClarification(candidateId: string): Promise<boolean>;
   invalidateClarification(documentRevision: number): Promise<boolean>;
   approveActionProposal(): Promise<boolean>;
@@ -175,6 +207,27 @@ function rejected(acceptance: { status: string; outcome?: string }): boolean {
   return acceptance.status === "rejected" || acceptance.outcome === "rejected";
 }
 
+function findBatchTimelineItem(
+  timeline: AgentTimelineItem[] | undefined,
+  batchId: string,
+): AgentBatchTimelineItem | undefined {
+  const item = timeline?.find(
+    (candidate) => candidate.kind === "batch" && candidate.id === batchId,
+  );
+  return item?.kind === "batch" ? item : undefined;
+}
+
+function upsertBatchTimelineItem(
+  timeline: AgentTimelineItem[],
+  item: AgentBatchTimelineItem,
+): void {
+  const existingIndex = timeline.findIndex(
+    (candidate) => candidate.kind === "batch" && candidate.id === item.id,
+  );
+  if (existingIndex === -1) timeline.push(item);
+  else timeline.splice(existingIndex, 1, item);
+}
+
 export function createEditorAgentRuntime(
   options: CreateEditorAgentRuntimeOptions,
 ): EditorAgentRuntime {
@@ -187,6 +240,7 @@ export function createEditorAgentRuntime(
   const conversations = new Map<string, AgentConversationSummary>();
   const timelines = new Map<string, AgentTimelineItem[]>();
   const activeTurns = new Map<string, AgentTurnSummary>();
+  const partialTurns = new Map<string, AgentPartialTurnSummary>();
   const deletedConversationIds = new Set<string>();
   const seenEventIds = new Set<string>();
   const activeBlocks = new Map<string, ActiveContentBlock & { text: string }>();
@@ -302,6 +356,9 @@ export function createEditorAgentRuntime(
     state.value.activeTurn = state.value.activeConversationId
       ? activeTurns.get(state.value.activeConversationId)
       : undefined;
+    state.value.partialTurn = state.value.activeConversationId
+      ? partialTurns.get(state.value.activeConversationId)
+      : undefined;
   }
 
   function chooseRecentConversation(): string | undefined {
@@ -342,6 +399,7 @@ export function createEditorAgentRuntime(
     else if (event.eventType === "turn.waiting") status = event.payload.status;
     else if (event.eventType === "turn.stop_requested") status = "stopping";
     if (status) {
+      partialTurns.delete(event.conversationId);
       activeTurns.set(event.conversationId, {
         id: event.turnId,
         conversationId: event.conversationId,
@@ -354,12 +412,29 @@ export function createEditorAgentRuntime(
       if (state.value.activeConversationId === event.conversationId) syncState();
       return true;
     }
+    if (event.eventType === "turn.partially_completed") {
+      clearToolAttention();
+      if (activeTurns.get(event.conversationId)?.id === event.turnId) {
+        activeTurns.delete(event.conversationId);
+      }
+      partialTurns.set(event.conversationId, {
+        id: event.turnId,
+        conversationId: event.conversationId,
+        batchId: event.batchId,
+        completed: event.payload.completed.map((effect) => ({ ...effect })),
+        incomplete: event.payload.incomplete.map((effect) => ({ ...effect })),
+        error: { ...event.payload.error },
+      });
+      if (state.value.activeConversationId === event.conversationId) syncState();
+      return false;
+    }
     if (
       event.eventType === "turn.completed" ||
       event.eventType === "turn.stopped" ||
       event.eventType === "turn.failed"
     ) {
       clearToolAttention();
+      partialTurns.delete(event.conversationId);
       if (activeTurns.get(event.conversationId)?.id === event.turnId) {
         activeTurns.delete(event.conversationId);
       }
@@ -687,7 +762,9 @@ export function createEditorAgentRuntime(
                 };
                 turnBatchIds.set(event.turnId, batchId);
               } catch (error) {
-                const restored = options.editorTools.restoreDocument(beforeDocument);
+                const restored =
+                  options.editorTools.rollbackLatestBatchEntry?.(batchId) ??
+                  options.editorTools.restoreDocument(beforeDocument);
                 result = parseAgentEditorToolResult({
                   toolCallId: toolCall.toolCallId,
                   name: toolCall.name,
@@ -990,6 +1067,49 @@ export function createEditorAgentRuntime(
       if (existingIndex === -1) timeline.push(item);
       else timeline.splice(existingIndex, 1, item);
       activeBlocks.delete(event.payload.blockId);
+    } else if (event.eventType === "batch.effect_committed") {
+      const existing = findBatchTimelineItem(timeline, event.batchId);
+      const effects = existing
+        ? [
+            ...existing.effects.filter(
+              (effect) => effect.toolCallId !== event.payload.effect.toolCallId,
+            ),
+            { ...event.payload.effect },
+          ]
+        : [{ ...event.payload.effect }];
+      const item: AgentBatchTimelineItem = {
+        id: event.batchId,
+        turnId: event.turnId,
+        batchId: event.batchId,
+        kind: "batch",
+        status: "in_progress",
+        effects,
+        committedEffectCount: event.payload.committedEffectCount,
+      };
+      upsertBatchTimelineItem(timeline, item);
+    } else if (event.eventType === "turn.partially_completed") {
+      const item: AgentBatchTimelineItem = {
+        id: event.batchId,
+        turnId: event.turnId,
+        batchId: event.batchId,
+        kind: "batch",
+        status: "partially_completed",
+        effects: event.payload.completed.map((effect) => ({ ...effect })),
+        committedEffectCount: event.payload.completed.length,
+        incomplete: event.payload.incomplete.map((effect) => ({ ...effect })),
+        error: { ...event.payload.error },
+      };
+      upsertBatchTimelineItem(timeline, item);
+    } else if (event.eventType === "turn.completed" && event.batchId) {
+      const existing = findBatchTimelineItem(timeline, event.batchId);
+      if (existing) {
+        upsertBatchTimelineItem(timeline, {
+          ...existing,
+          status: "completed",
+          incomplete: undefined,
+          error: undefined,
+        });
+      }
     } else if (event.eventType === "turn.failed") {
       timeline.push({
         id: event.eventId,
@@ -1471,6 +1591,7 @@ export function createEditorAgentRuntime(
     if (!normalizedContent) throw new Error("Agent message cannot be empty.");
     const projectedTurn = activeTurns.get(state.value.activeConversationId);
     const activeTurn = projectedTurn?.status === "stopping" ? undefined : projectedTurn;
+    const partialTurn = partialTurns.get(state.value.activeConversationId);
     const acceptance = await options.config.transport.sendCommand(
       activeTurn
         ? {
@@ -1481,14 +1602,27 @@ export function createEditorAgentRuntime(
             conversationId: state.value.activeConversationId,
             payload: { turnId: activeTurn.id, content: normalizedContent },
           }
-        : {
-            protocolVersion: AGENT_PROTOCOL_VERSION,
-            commandId: createId(),
-            commandType: "turn.start",
-            documentRef: options.config.documentRef,
-            conversationId: state.value.activeConversationId,
-            payload: { content: normalizedContent },
-          },
+        : partialTurn
+          ? {
+              protocolVersion: AGENT_PROTOCOL_VERSION,
+              commandId: createId(),
+              commandType: "turn.continue",
+              documentRef: options.config.documentRef,
+              conversationId: state.value.activeConversationId,
+              payload: {
+                turnId: partialTurn.id,
+                batchId: partialTurn.batchId,
+                content: normalizedContent,
+              },
+            }
+          : {
+              protocolVersion: AGENT_PROTOCOL_VERSION,
+              commandId: createId(),
+              commandType: "turn.start",
+              documentRef: options.config.documentRef,
+              conversationId: state.value.activeConversationId,
+              payload: { content: normalizedContent },
+            },
     );
     if (rejected(acceptance)) {
       report({
@@ -1545,6 +1679,42 @@ export function createEditorAgentRuntime(
         budget: activeTurn.continueBudget,
       },
     });
+  }
+
+  function keepPartialResults(): boolean {
+    const conversationId = state.value.activeConversationId;
+    const partialTurn = conversationId ? partialTurns.get(conversationId) : undefined;
+    if (!conversationId || !partialTurn) return false;
+    settlePartialResults(conversationId, partialTurn, "kept");
+    return true;
+  }
+
+  function canUndoPartialResults(): boolean {
+    const conversationId = state.value.activeConversationId;
+    const partialTurn = conversationId ? partialTurns.get(conversationId) : undefined;
+    return partialTurn
+      ? (options.editorTools?.canUndoBatch?.(partialTurn.batchId) ?? false)
+      : false;
+  }
+
+  function undoPartialResults(): boolean {
+    const conversationId = state.value.activeConversationId;
+    const partialTurn = conversationId ? partialTurns.get(conversationId) : undefined;
+    if (!conversationId || !partialTurn || !canUndoPartialResults()) return false;
+    if (options.editorTools?.undoBatch?.(partialTurn.batchId) !== true) return false;
+    settlePartialResults(conversationId, partialTurn, "undone");
+    return true;
+  }
+
+  function settlePartialResults(
+    conversationId: string,
+    partialTurn: AgentPartialTurnSummary,
+    status: "kept" | "undone",
+  ): void {
+    const batch = findBatchTimelineItem(timelines.get(conversationId), partialTurn.batchId);
+    if (batch) batch.status = status;
+    partialTurns.delete(conversationId);
+    syncState();
   }
 
   async function resolveClarification(candidateId: string): Promise<boolean> {
@@ -1739,6 +1909,7 @@ export function createEditorAgentRuntime(
     seenEventIds.clear();
     activeBlocks.clear();
     activeTurns.clear();
+    partialTurns.clear();
     supersededAttempts.clear();
     replayEditorRequests.clear();
     editorToolExecutions.clear();
@@ -1768,6 +1939,9 @@ export function createEditorAgentRuntime(
     sendMessage,
     stopTurn,
     continueTurn,
+    keepPartialResults,
+    canUndoPartialResults,
+    undoPartialResults,
     resolveClarification,
     invalidateClarification,
     approveActionProposal,
