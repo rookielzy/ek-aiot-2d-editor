@@ -9,6 +9,7 @@ import * as streamingContentBlocksMigration from "./migrations/004-streaming-con
 import * as turnControlMigration from "./migrations/005-turn-control.js";
 import * as publicPlansAndBudgetsMigration from "./migrations/006-public-plans-and-budgets.js";
 import * as editorToolCallsMigration from "./migrations/007-editor-tool-calls.js";
+import * as writeExecutionLeasesMigration from "./migrations/008-write-execution-leases.js";
 
 const migrationProvider: MigrationProvider = {
   async getMigrations() {
@@ -20,6 +21,7 @@ const migrationProvider: MigrationProvider = {
       "005_turn_control": turnControlMigration,
       "006_public_plans_and_budgets": publicPlansAndBudgetsMigration,
       "007_editor_tool_calls": editorToolCallsMigration,
+      "008_write_execution_leases": writeExecutionLeasesMigration,
     };
   },
 };

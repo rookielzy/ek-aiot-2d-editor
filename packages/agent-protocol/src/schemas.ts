@@ -232,6 +232,97 @@ export const turnContinueCommandSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+const writeLeaseOwnerIdSchema = { type: "string", minLength: 1 } as const;
+const writeLeaseFencingTokenSchema = {
+  type: "integer",
+  minimum: 1,
+  maximum: Number.MAX_SAFE_INTEGER,
+} as const;
+
+export const writeLeaseSchema = {
+  type: "object",
+  properties: {
+    ownerId: writeLeaseOwnerIdSchema,
+    fencingToken: writeLeaseFencingTokenSchema,
+    renewedAt: { type: "string", format: "date-time" },
+    expiresAt: { type: "string", format: "date-time" },
+  },
+  required: ["ownerId", "fencingToken", "renewedAt", "expiresAt"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export type AgentWriteLease = FromSchema<typeof writeLeaseSchema>;
+
+export const writeLeaseAcquireCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "write_lease.acquire" },
+    payload: {
+      type: "object",
+      properties: { ownerId: writeLeaseOwnerIdSchema },
+      required: ["ownerId"],
+      additionalProperties: false,
+    },
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const writeLeaseRenewCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "write_lease.renew" },
+    payload: {
+      type: "object",
+      properties: {
+        ownerId: writeLeaseOwnerIdSchema,
+        fencingToken: writeLeaseFencingTokenSchema,
+      },
+      required: ["ownerId", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const writeLeaseReleaseCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "write_lease.release" },
+    payload: {
+      type: "object",
+      properties: {
+        ownerId: writeLeaseOwnerIdSchema,
+        fencingToken: writeLeaseFencingTokenSchema,
+      },
+      required: ["ownerId", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const writeLeaseTakeoverCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "write_lease.takeover" },
+    payload: {
+      type: "object",
+      properties: { ownerId: writeLeaseOwnerIdSchema },
+      required: ["ownerId"],
+      additionalProperties: false,
+    },
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 const planStepStatusSchema = {
   enum: ["pending", "in_progress", "completed", "skipped"],
 } as const;
@@ -770,6 +861,10 @@ export const agentCommandSchema = {
     turnStopCommandSchema,
     turnStopAndStartCommandSchema,
     turnContinueCommandSchema,
+    writeLeaseAcquireCommandSchema,
+    writeLeaseRenewCommandSchema,
+    writeLeaseReleaseCommandSchema,
+    writeLeaseTakeoverCommandSchema,
     toolResultCommandSchema,
     toolResolveClarificationCommandSchema,
   ],
@@ -1018,7 +1113,12 @@ const turnWaitingForInputEventSchema = {
       type: "object",
       properties: {
         status: {
-          enum: ["awaiting_approval", "awaiting_clarification", "awaiting_tool_result"],
+          enum: [
+            "awaiting_approval",
+            "awaiting_clarification",
+            "awaiting_tool_result",
+            "awaiting_write_lease",
+          ],
         },
       },
       required: ["status"],
@@ -1221,6 +1321,58 @@ const editorToolExecutionEventSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+const writeLeaseActiveEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { enum: ["write_lease.acquired", "write_lease.renewed"] },
+    payload: writeLeaseSchema,
+  },
+  required: [...eventEnvelopeRequired, "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const writeLeaseLostEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "write_lease.lost" },
+    payload: {
+      type: "object",
+      properties: {
+        ownerId: writeLeaseOwnerIdSchema,
+        fencingToken: writeLeaseFencingTokenSchema,
+        reason: { enum: ["expired", "taken_over"] },
+        lostAt: { type: "string", format: "date-time" },
+      },
+      required: ["ownerId", "fencingToken", "reason", "lostAt"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const writeLeaseReleasedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "write_lease.released" },
+    payload: {
+      type: "object",
+      properties: {
+        ownerId: writeLeaseOwnerIdSchema,
+        fencingToken: writeLeaseFencingTokenSchema,
+        releasedAt: { type: "string", format: "date-time" },
+      },
+      required: ["ownerId", "fencingToken", "releasedAt"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 export const agentEventSchema = {
   anyOf: [
     conversationCreatedEventSchema,
@@ -1244,6 +1396,9 @@ export const agentEventSchema = {
     toolClarificationEventSchema,
     editorToolExecutionEventSchema,
     toolExecutionEventSchema,
+    writeLeaseActiveEventSchema,
+    writeLeaseLostEventSchema,
+    writeLeaseReleasedEventSchema,
   ],
 } as const satisfies JSONSchema;
 
@@ -1324,6 +1479,7 @@ export const agentCommandAcceptanceSchema = {
     batchId: { type: "string", minLength: 1 },
     messageId: { type: "string", minLength: 1 },
     reason: { type: "string" },
+    writeLease: writeLeaseSchema,
   },
   required: ["status"],
   additionalProperties: false,

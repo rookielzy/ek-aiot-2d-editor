@@ -11,6 +11,7 @@ import {
   type ActiveContentBlock,
   type AgentAutonomyBudget,
   type AgentEditorToolResult,
+  type AgentWriteLease,
   DEFAULT_MODEL_CONTINUATIONS,
   DEFAULT_RUNTIME_MS,
   DEFAULT_TOOL_CALLS,
@@ -34,6 +35,7 @@ export interface CreatePostgresAgentApplicationOptions {
     interruptTurn(turnId: string): void;
   };
   budgetLimits?: Partial<AgentAutonomyBudget>;
+  writeLeaseDurationMs?: number;
 }
 
 const defaultIds: AgentIdGenerator = {
@@ -43,6 +45,16 @@ const defaultIds: AgentIdGenerator = {
 };
 
 const POSTGRES_CURSOR_PREFIX = "postgres:";
+const DEFAULT_WRITE_LEASE_DURATION_MS = 30_000;
+const ACTIVE_TURN_STATUSES = [
+  "queued",
+  "running",
+  "awaiting_approval",
+  "awaiting_clarification",
+  "awaiting_tool_result",
+  "awaiting_write_lease",
+  "awaiting_continue",
+] as const;
 
 function encodeCursor(databaseCursor: string): string {
   return `${POSTGRES_CURSOR_PREFIX}${databaseCursor}`;
@@ -89,6 +101,25 @@ function clarificationCandidates(result: AgentEditorToolResult): Array<{
 
 function resultDocumentRevision(result: AgentEditorToolResult): number {
   return result.data.documentRevision;
+}
+
+function writeLeaseSnapshot(row: {
+  owner_id: string | null;
+  fencing_token: string;
+  expires_at: Date | null;
+  renewed_at: Date | null;
+}): AgentWriteLease | undefined {
+  if (!row.owner_id || !row.expires_at || !row.renewed_at) return undefined;
+  const fencingToken = Number(row.fencing_token);
+  if (!Number.isSafeInteger(fencingToken) || fencingToken < 1) {
+    throw new Error("Write execution lease fencing token is outside the protocol range.");
+  }
+  return {
+    ownerId: row.owner_id,
+    fencingToken,
+    renewedAt: row.renewed_at.toISOString(),
+    expiresAt: row.expires_at.toISOString(),
+  };
 }
 
 export async function appendAgentEvent(
@@ -146,6 +177,10 @@ export function createPostgresAgentApplication(
 ): AgentServerApplication {
   const clock = options.clock ?? (() => new Date());
   const ids = options.ids ?? defaultIds;
+  const writeLeaseDurationMs = options.writeLeaseDurationMs ?? DEFAULT_WRITE_LEASE_DURATION_MS;
+  if (!Number.isSafeInteger(writeLeaseDurationMs) || writeLeaseDurationMs < 1) {
+    throw new Error("writeLeaseDurationMs must be a positive safe integer.");
+  }
   const budgetLimits: AgentAutonomyBudget = {
     modelContinuations: options.budgetLimits?.modelContinuations ?? DEFAULT_MODEL_CONTINUATIONS,
     toolCalls: options.budgetLimits?.toolCalls ?? DEFAULT_TOOL_CALLS,
@@ -201,6 +236,7 @@ export function createPostgresAgentApplication(
   async function execute(command: AgentCommand): Promise<AgentCommandAcceptance> {
     const fingerprint = commandFingerprint(command);
     const occurredAt = clock();
+    const interruptedTurnIds: string[] = [];
 
     const processCommand = async (
       transaction: Transaction<AgentDatabase>,
@@ -437,14 +473,7 @@ export function createPostgresAgentApplication(
           .select("turn_id")
           .where("document_ref", "=", command.documentRef)
           .where("conversation_id", "=", command.conversationId)
-          .where("status", "in", [
-            "queued",
-            "running",
-            "awaiting_approval",
-            "awaiting_clarification",
-            "awaiting_tool_result",
-            "awaiting_continue",
-          ])
+          .where("status", "in", ACTIVE_TURN_STATUSES)
           .executeTakeFirst();
         if (activeTurn) {
           return saveAcceptance(transaction, command.documentRef, command.commandId, {
@@ -490,6 +519,249 @@ export function createPostgresAgentApplication(
       }
 
       if (
+        command.commandType === "write_lease.acquire" ||
+        command.commandType === "write_lease.renew" ||
+        command.commandType === "write_lease.release" ||
+        command.commandType === "write_lease.takeover"
+      ) {
+        await transaction
+          .insertInto("agent_write_leases")
+          .values({
+            document_ref: command.documentRef,
+            owner_id: null,
+            owner_conversation_id: null,
+            fencing_token: 0,
+            expires_at: null,
+            renewed_at: null,
+            updated_at: occurredAt,
+          })
+          .onConflict((conflict) => conflict.column("document_ref").doNothing())
+          .executeTakeFirst();
+        const leaseRow = await transaction
+          .selectFrom("agent_write_leases")
+          .selectAll()
+          .where("document_ref", "=", command.documentRef)
+          .forUpdate()
+          .executeTakeFirstOrThrow();
+        const currentLease = writeLeaseSnapshot(leaseRow);
+        const currentLeaseIsActive =
+          currentLease !== undefined &&
+          new Date(currentLease.expiresAt).getTime() > occurredAt.getTime();
+
+        const rejectLeaseCommand = (reason: string): Promise<AgentCommandAcceptance> =>
+          saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            reason,
+            ...(currentLeaseIsActive && currentLease ? { writeLease: currentLease } : {}),
+          });
+
+        const appendLeaseEvent = (
+          eventType: Extract<
+            AgentEvent["eventType"],
+            | "write_lease.acquired"
+            | "write_lease.renewed"
+            | "write_lease.lost"
+            | "write_lease.released"
+          >,
+          payload: Record<string, unknown>,
+        ): Promise<AgentEvent> =>
+          appendEvent(transaction, {
+            eventType,
+            documentRef: command.documentRef,
+            conversationId: command.conversationId,
+            occurredAt,
+            causationId: command.commandId,
+            correlationId: command.documentRef,
+            payload,
+          });
+
+        if (command.commandType === "write_lease.renew") {
+          if (
+            !currentLeaseIsActive ||
+            !currentLease ||
+            currentLease.ownerId !== command.payload.ownerId ||
+            currentLease.fencingToken !== command.payload.fencingToken
+          ) {
+            return rejectLeaseCommand("The write execution lease is not owned by this editor.");
+          }
+          const expiresAt = new Date(occurredAt.getTime() + writeLeaseDurationMs);
+          const renewedLease: AgentWriteLease = {
+            ownerId: command.payload.ownerId,
+            fencingToken: command.payload.fencingToken,
+            renewedAt: occurredAt.toISOString(),
+            expiresAt: expiresAt.toISOString(),
+          };
+          await transaction
+            .updateTable("agent_write_leases")
+            .set({
+              owner_conversation_id: command.conversationId,
+              renewed_at: occurredAt,
+              expires_at: expiresAt,
+              updated_at: occurredAt,
+            })
+            .where("document_ref", "=", command.documentRef)
+            .executeTakeFirstOrThrow();
+          await appendLeaseEvent("write_lease.renewed", renewedLease);
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "accepted",
+            commandId: command.commandId,
+            outcome: "accepted",
+            conversationId: command.conversationId,
+            writeLease: renewedLease,
+          });
+        }
+
+        if (command.commandType === "write_lease.release") {
+          if (
+            !currentLease ||
+            currentLease.ownerId !== command.payload.ownerId ||
+            currentLease.fencingToken !== command.payload.fencingToken
+          ) {
+            return rejectLeaseCommand("The write execution lease is not owned by this editor.");
+          }
+          await transaction
+            .updateTable("agent_write_leases")
+            .set({
+              owner_id: null,
+              owner_conversation_id: null,
+              expires_at: null,
+              renewed_at: null,
+              updated_at: occurredAt,
+            })
+            .where("document_ref", "=", command.documentRef)
+            .executeTakeFirstOrThrow();
+          await appendLeaseEvent("write_lease.released", {
+            ownerId: currentLease.ownerId,
+            fencingToken: currentLease.fencingToken,
+            releasedAt: occurredAt.toISOString(),
+          });
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "accepted",
+            commandId: command.commandId,
+            outcome: "accepted",
+            conversationId: command.conversationId,
+          });
+        }
+
+        if (command.commandType === "write_lease.acquire" && currentLeaseIsActive) {
+          return rejectLeaseCommand("Another editor owns the write execution lease.");
+        }
+
+        if (
+          command.commandType === "write_lease.takeover" &&
+          currentLeaseIsActive &&
+          currentLease?.ownerId === command.payload.ownerId
+        ) {
+          return rejectLeaseCommand("This editor already owns the write execution lease.");
+        }
+
+        if (command.commandType === "write_lease.takeover" && currentLease) {
+          const turns = leaseRow.owner_conversation_id
+            ? await transaction
+                .selectFrom("agent_turns")
+                .selectAll()
+                .where("document_ref", "=", command.documentRef)
+                .where("conversation_id", "=", leaseRow.owner_conversation_id)
+                .where("status", "in", ACTIVE_TURN_STATUSES)
+                .forUpdate()
+                .execute()
+            : [];
+          for (const turn of turns) {
+            await transaction
+              .updateTable("agent_content_blocks")
+              .set({ status: "interrupted", updated_at: occurredAt, completed_at: occurredAt })
+              .where("turn_id", "=", turn.turn_id)
+              .where("status", "=", "active")
+              .execute();
+            const runtimeUsedMs =
+              turn.budget_runtime_used_ms +
+              (turn.runtime_started_at
+                ? Math.max(0, occurredAt.getTime() - turn.runtime_started_at.getTime())
+                : 0);
+            await appendEvent(transaction, {
+              eventType: "turn.stop_requested",
+              documentRef: command.documentRef,
+              conversationId: turn.conversation_id,
+              turnId: turn.turn_id,
+              occurredAt,
+              causationId: command.commandId,
+              correlationId: turn.turn_id,
+              payload: { status: "stopping" },
+            });
+            await transaction
+              .updateTable("agent_turns")
+              .set({
+                status: "stopped",
+                generation: sql<number>`generation + 1`,
+                pending_plan_tool_calls: [],
+                budget_runtime_used_ms: runtimeUsedMs,
+                runtime_started_at: null,
+              })
+              .where("turn_id", "=", turn.turn_id)
+              .executeTakeFirstOrThrow();
+            await appendEvent(transaction, {
+              eventType: "turn.stopped",
+              documentRef: command.documentRef,
+              conversationId: turn.conversation_id,
+              turnId: turn.turn_id,
+              occurredAt,
+              causationId: command.commandId,
+              correlationId: turn.turn_id,
+              payload: { status: "stopped" },
+            });
+            interruptedTurnIds.push(turn.turn_id);
+          }
+        }
+
+        if (currentLease) {
+          await appendLeaseEvent("write_lease.lost", {
+            ownerId: currentLease.ownerId,
+            fencingToken: currentLease.fencingToken,
+            reason: command.commandType === "write_lease.takeover" ? "taken_over" : "expired",
+            lostAt: occurredAt.toISOString(),
+          });
+        }
+        const previousFencingToken = Number(leaseRow.fencing_token);
+        if (!Number.isSafeInteger(previousFencingToken)) {
+          throw new Error("Write execution lease fencing token is outside the protocol range.");
+        }
+        const fencingToken = previousFencingToken + 1;
+        if (!Number.isSafeInteger(fencingToken)) {
+          throw new Error("Write execution lease fencing token is exhausted.");
+        }
+        const expiresAt = new Date(occurredAt.getTime() + writeLeaseDurationMs);
+        const acquiredLease: AgentWriteLease = {
+          ownerId: command.payload.ownerId,
+          fencingToken,
+          renewedAt: occurredAt.toISOString(),
+          expiresAt: expiresAt.toISOString(),
+        };
+        await transaction
+          .updateTable("agent_write_leases")
+          .set({
+            owner_id: command.payload.ownerId,
+            owner_conversation_id: command.conversationId,
+            fencing_token: fencingToken,
+            renewed_at: occurredAt,
+            expires_at: expiresAt,
+            updated_at: occurredAt,
+          })
+          .where("document_ref", "=", command.documentRef)
+          .executeTakeFirstOrThrow();
+        await appendLeaseEvent("write_lease.acquired", acquiredLease);
+        return saveAcceptance(transaction, command.documentRef, command.commandId, {
+          status: "accepted",
+          commandId: command.commandId,
+          outcome: "accepted",
+          conversationId: command.conversationId,
+          writeLease: acquiredLease,
+        });
+      }
+
+      if (
         command.commandType === "turn.steer" ||
         command.commandType === "turn.stop" ||
         command.commandType === "turn.stop_and_start"
@@ -502,17 +774,9 @@ export function createPostgresAgentApplication(
           .where("conversation_id", "=", command.conversationId)
           .forUpdate()
           .executeTakeFirst();
-        const activeStatuses = [
-          "queued",
-          "running",
-          "awaiting_approval",
-          "awaiting_clarification",
-          "awaiting_tool_result",
-          "awaiting_continue",
-        ] as const;
         if (
           !targetTurn ||
-          !activeStatuses.includes(targetTurn.status as (typeof activeStatuses)[number])
+          !ACTIVE_TURN_STATUSES.includes(targetTurn.status as (typeof ACTIVE_TURN_STATUSES)[number])
         ) {
           return saveAcceptance(transaction, command.documentRef, command.commandId, {
             status: "rejected",
@@ -969,14 +1233,7 @@ export function createPostgresAgentApplication(
         .select("turn_id")
         .where("document_ref", "=", command.documentRef)
         .where("conversation_id", "=", command.conversationId)
-        .where("status", "in", [
-          "queued",
-          "running",
-          "awaiting_approval",
-          "awaiting_clarification",
-          "awaiting_tool_result",
-          "awaiting_continue",
-        ])
+        .where("status", "in", ACTIVE_TURN_STATUSES)
         .executeTakeFirst();
       if (existingActiveTurn) {
         return saveAcceptance(transaction, command.documentRef, command.commandId, {
@@ -1085,6 +1342,7 @@ export function createPostgresAgentApplication(
     ) {
       options.turnInterrupter?.interruptTurn(command.payload.turnId);
     }
+    for (const turnId of interruptedTurnIds) options.turnInterrupter?.interruptTurn(turnId);
     return acceptance;
   }
 

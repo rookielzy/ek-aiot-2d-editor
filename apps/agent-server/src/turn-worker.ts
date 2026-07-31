@@ -71,6 +71,7 @@ export interface TurnWorker {
       | "superseded"
       | "awaiting_continue"
       | "awaiting_tool_result"
+      | "awaiting_write_lease"
       | "awaiting_clarification"
       | "already_terminal";
   }>;
@@ -321,6 +322,7 @@ export function createTurnWorker(
     }
     if (turn.status === "awaiting_continue") return { status: "awaiting_continue" };
     if (turn.status === "awaiting_tool_result") return { status: "awaiting_tool_result" };
+    if (turn.status === "awaiting_write_lease") return { status: "awaiting_write_lease" };
     if (turn.status === "awaiting_clarification") return { status: "awaiting_clarification" };
 
     if (turn.status === "queued") {

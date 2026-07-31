@@ -1360,6 +1360,184 @@ describe("editor Agent runtime", () => {
     );
   });
 
+  it("restores the current write execution lease and clears it after loss", async () => {
+    const transport = new FakeAgentTransport();
+    transport.durableItems.push(
+      createEvent(
+        "lease-acquired",
+        "cursor-lease-1",
+        "write_lease.acquired",
+        {
+          ownerId: "owner-1",
+          fencingToken: 4,
+          renewedAt: "2026-07-30T08:00:00.000Z",
+          expiresAt: "2026-07-30T08:00:30.000Z",
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      ownerId: "owner-1",
+      clock: () => new Date("2026-07-30T08:00:05.000Z"),
+    });
+
+    await runtime.start();
+
+    expect(runtime.state.value.writeLease).toMatchObject({
+      status: "owned",
+      ownerId: "owner-1",
+      fencingToken: 4,
+    });
+    transport.emit(
+      createEvent(
+        "lease-lost",
+        "cursor-lease-2",
+        "write_lease.lost",
+        {
+          ownerId: "owner-1",
+          fencingToken: 4,
+          reason: "taken_over",
+          lostAt: "2026-07-30T08:00:06.000Z",
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    expect(runtime.state.value.writeLease).toEqual({ status: "none" });
+  });
+
+  it("shows a lease conflict and can explicitly take over", async () => {
+    const transport = new FakeAgentTransport();
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      ownerId: "owner-2",
+      clock: () => new Date("2026-07-30T08:00:05.000Z"),
+    });
+    await runtime.start();
+    transport.acceptance = {
+      status: "rejected",
+      outcome: "rejected",
+      reason: "Another editor owns the write execution lease.",
+      writeLease: {
+        ownerId: "owner-1",
+        fencingToken: 2,
+        renewedAt: "2026-07-30T08:00:00.000Z",
+        expiresAt: "2026-07-30T08:00:30.000Z",
+      },
+    };
+
+    await expect(runtime.acquireWriteLease()).resolves.toBe(false);
+    expect(runtime.state.value.writeLease).toMatchObject({
+      status: "other",
+      ownerId: "owner-1",
+      fencingToken: 2,
+    });
+
+    transport.acceptance = {
+      status: "accepted",
+      outcome: "accepted",
+      writeLease: {
+        ownerId: "owner-2",
+        fencingToken: 3,
+        renewedAt: "2026-07-30T08:00:05.000Z",
+        expiresAt: "2026-07-30T08:00:35.000Z",
+      },
+    };
+    await expect(runtime.takeoverWriteLease()).resolves.toBe(true);
+    expect(runtime.state.value.writeLease).toMatchObject({
+      status: "owned",
+      ownerId: "owner-2",
+      fencingToken: 3,
+    });
+    expect(
+      transport.commands
+        .filter((command) => command.commandType.startsWith("write_lease."))
+        .map((command) => command.commandType),
+    ).toEqual(["write_lease.acquire", "write_lease.takeover"]);
+  });
+
+  it("clears another owner's lease when its expiry time is reached", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-30T08:00:05.000Z"));
+    try {
+      const transport = new FakeAgentTransport();
+      const runtime = createEditorAgentRuntime({
+        config: createCompleteConfig(transport),
+        ownerId: "owner-2",
+        clock: () => new Date(Date.now()),
+      });
+      await runtime.start();
+      transport.emit(
+        createEvent(
+          "lease-acquired-by-other",
+          "cursor-lease-other",
+          "write_lease.acquired",
+          {
+            ownerId: "owner-1",
+            fencingToken: 2,
+            renewedAt: "2026-07-30T08:00:00.000Z",
+            expiresAt: "2026-07-30T08:00:30.000Z",
+          },
+          "document-1",
+          "conversation-default",
+        ),
+      );
+
+      await vi.advanceTimersByTimeAsync(24_999);
+      expect(runtime.state.value.writeLease.status).toBe("other");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(runtime.state.value.writeLease).toEqual({ status: "none" });
+
+      runtime.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("renews an owned lease and makes a best-effort release on dispose", async () => {
+    vi.useFakeTimers();
+    try {
+      const transport = new FakeAgentTransport();
+      transport.acceptance = {
+        status: "accepted",
+        outcome: "accepted",
+        writeLease: {
+          ownerId: "owner-1",
+          fencingToken: 1,
+          renewedAt: "2026-07-30T08:00:00.000Z",
+          expiresAt: "2026-07-30T08:00:30.000Z",
+        },
+      };
+      const runtime = createEditorAgentRuntime({
+        config: createCompleteConfig(transport),
+        ownerId: "owner-1",
+        clock: () => new Date("2026-07-30T08:00:05.000Z"),
+        writeLeaseRenewIntervalMs: 10_000,
+      });
+      await runtime.start();
+      await runtime.acquireWriteLease();
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(
+        transport.commands.filter((command) => command.commandType === "write_lease.renew"),
+      ).toHaveLength(1);
+
+      runtime.dispose();
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandType: "write_lease.release",
+        payload: { ownerId: "owner-1", fencingToken: 1 },
+      });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(
+        transport.commands.filter((command) => command.commandType === "write_lease.renew"),
+      ).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("isolates document projections and clears temporary state on dispose", async () => {
     const transport = new FakeAgentTransport();
     const first = createEditorAgentRuntime({

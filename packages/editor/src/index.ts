@@ -57,6 +57,7 @@ export type {
   EditorAgentConfigInput,
   EditorAgentRuntime,
   EditorAgentRuntimeState,
+  EditorWriteLeaseState,
   ResolvedEditorAgentConfig,
 } from "./app/agent";
 

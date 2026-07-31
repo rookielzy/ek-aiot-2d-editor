@@ -47,6 +47,20 @@ describeDatabase("Agent server PostgreSQL application", () => {
       turnWakeupPublisher,
     });
 
+  const createConversation = async (
+    application: ReturnType<typeof createApplication>,
+    conversationId: string,
+  ) => {
+    await application.execute({
+      protocolVersion: 1,
+      commandId: `create-${conversationId}`,
+      commandType: "conversation.create",
+      documentRef: "document-1",
+      conversationId,
+      payload: {},
+    });
+  };
+
   beforeAll(async () => {
     const { PostgreSqlContainer } = await import("@testcontainers/postgresql");
     container = await new PostgreSqlContainer("postgres:16.4-alpine").start();
@@ -66,6 +80,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
 
   beforeEach(async () => {
     await boss.deleteAllJobs(TURN_WAKEUP_QUEUE);
+    await database.deleteFrom("agent_write_leases").execute();
     await database.deleteFrom("agent_events").execute();
     await database.deleteFrom("agent_content_blocks").execute();
     await database.deleteFrom("agent_plan_tool_calls").execute();
@@ -121,6 +136,252 @@ describeDatabase("Agent server PostgreSQL application", () => {
     expect(await database.selectFrom("agent_turns").selectAll().execute()).toHaveLength(1);
     await expect(boss.findJobs(TURN_WAKEUP_QUEUE, { queued: true })).resolves.toMatchObject([
       { data: { turnId: expect.any(String) } },
+    ]);
+  });
+
+  it("grants only one write execution lease across concurrent application instances", async () => {
+    const firstApplication = createApplication();
+    const secondApplication = createApplication();
+    await createConversation(firstApplication, "conversation-1");
+    await createConversation(firstApplication, "conversation-2");
+
+    const results = await Promise.all([
+      firstApplication.execute({
+        protocolVersion: 1,
+        commandId: "acquire-owner-1",
+        commandType: "write_lease.acquire",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: { ownerId: "owner-1" },
+      }),
+      secondApplication.execute({
+        protocolVersion: 1,
+        commandId: "acquire-owner-2",
+        commandType: "write_lease.acquire",
+        documentRef: "document-1",
+        conversationId: "conversation-2",
+        payload: { ownerId: "owner-2" },
+      }),
+    ]);
+
+    const accepted = results.find((result) => result.status === "accepted");
+    const rejected = results.find((result) => result.status === "rejected");
+    expect(results.map((result) => result.status).sort()).toEqual(["accepted", "rejected"]);
+    expect(accepted?.writeLease).toMatchObject({
+      ownerId: expect.stringMatching(/^owner-[12]$/),
+      fencingToken: 1,
+    });
+    expect(rejected).toMatchObject({
+      outcome: "rejected",
+      reason: expect.stringMatching(/write execution lease/i),
+      writeLease: accepted?.writeLease,
+    });
+    expect(
+      (await firstApplication.listEvents("document-1")).filter(
+        (event) => event.eventType === "write_lease.acquired",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("renews only for the current owner and preserves the fencing token", async () => {
+    const ownerApplication = createApplication();
+    const competitorApplication = createApplication();
+    await createConversation(ownerApplication, "conversation-1");
+    await createConversation(competitorApplication, "conversation-2");
+    const acquired = await ownerApplication.execute({
+      protocolVersion: 1,
+      commandId: "acquire-owner-1",
+      commandType: "write_lease.acquire",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload: { ownerId: "owner-1" },
+    });
+    const fencingToken = acquired.writeLease?.fencingToken;
+    expect(fencingToken).toBe(1);
+
+    const [renewed, competitor] = await Promise.all([
+      ownerApplication.execute({
+        protocolVersion: 1,
+        commandId: "renew-owner-1",
+        commandType: "write_lease.renew",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: { ownerId: "owner-1", fencingToken: fencingToken as number },
+      }),
+      competitorApplication.execute({
+        protocolVersion: 1,
+        commandId: "renew-owner-2",
+        commandType: "write_lease.renew",
+        documentRef: "document-1",
+        conversationId: "conversation-2",
+        payload: { ownerId: "owner-2", fencingToken: fencingToken as number },
+      }),
+    ]);
+
+    expect(renewed).toMatchObject({
+      status: "accepted",
+      writeLease: { ownerId: "owner-1", fencingToken },
+    });
+    expect(competitor).toMatchObject({
+      status: "rejected",
+      writeLease: renewed.writeLease,
+    });
+    expect(
+      (await ownerApplication.listEvents("document-1")).filter(
+        (event) => event.eventType === "write_lease.renewed",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("releases and reacquires a lease with a higher fencing token", async () => {
+    const application = createApplication();
+    await createConversation(application, "conversation-1");
+    await createConversation(application, "conversation-2");
+    const acquireCommand = {
+      protocolVersion: 1,
+      commandId: "acquire-owner-1",
+      commandType: "write_lease.acquire",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload: { ownerId: "owner-1" },
+    } as const;
+    const acquired = await application.execute(acquireCommand);
+    await expect(application.execute(acquireCommand)).resolves.toMatchObject({
+      status: "duplicate",
+      writeLease: acquired.writeLease,
+    });
+
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "release-owner-1",
+        commandType: "write_lease.release",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: {
+          ownerId: "owner-1",
+          fencingToken: acquired.writeLease?.fencingToken as number,
+        },
+      }),
+    ).resolves.toMatchObject({ status: "accepted" });
+    const reacquired = await application.execute({
+      protocolVersion: 1,
+      commandId: "acquire-owner-2",
+      commandType: "write_lease.acquire",
+      documentRef: "document-1",
+      conversationId: "conversation-2",
+      payload: { ownerId: "owner-2" },
+    });
+
+    expect(reacquired).toMatchObject({
+      status: "accepted",
+      writeLease: { ownerId: "owner-2", fencingToken: 2 },
+    });
+    expect(
+      (await application.listEvents("document-1"))
+        .filter((event) => event.eventType.startsWith("write_lease."))
+        .map((event) => event.eventType),
+    ).toEqual(["write_lease.acquired", "write_lease.released", "write_lease.acquired"]);
+  });
+
+  it("replaces an expired owner with a monotonically higher fencing token", async () => {
+    let now = new Date("2026-07-30T08:00:00.000Z");
+    const application = createApplication({ clock: () => new Date(now) });
+    await createConversation(application, "conversation-1");
+    await createConversation(application, "conversation-2");
+    const acquired = await application.execute({
+      protocolVersion: 1,
+      commandId: "acquire-owner-1",
+      commandType: "write_lease.acquire",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload: { ownerId: "owner-1" },
+    });
+    now = new Date(now.getTime() + 31_000);
+
+    const replacement = await application.execute({
+      protocolVersion: 1,
+      commandId: "acquire-owner-2",
+      commandType: "write_lease.acquire",
+      documentRef: "document-1",
+      conversationId: "conversation-2",
+      payload: { ownerId: "owner-2" },
+    });
+
+    expect(acquired.writeLease?.fencingToken).toBe(1);
+    expect(replacement).toMatchObject({
+      status: "accepted",
+      writeLease: { ownerId: "owner-2", fencingToken: 2 },
+    });
+    expect(
+      (await application.listEvents("document-1"))
+        .filter((event) => event.eventType.startsWith("write_lease."))
+        .map((event) => ({ eventType: event.eventType, payload: event.payload })),
+    ).toMatchObject([
+      { eventType: "write_lease.acquired" },
+      { eventType: "write_lease.lost", payload: { ownerId: "owner-1", reason: "expired" } },
+      { eventType: "write_lease.acquired", payload: { ownerId: "owner-2", fencingToken: 2 } },
+    ]);
+  });
+
+  it("stops the previous owner's active turn before an explicit takeover", async () => {
+    const interruptTurn = vi.fn();
+    const application = createApplication({ turnInterrupter: { interruptTurn } });
+    await createConversation(application, "conversation-1");
+    await createConversation(application, "conversation-2");
+    const acquired = await application.execute({
+      protocolVersion: 1,
+      commandId: "acquire-owner-1",
+      commandType: "write_lease.acquire",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload: { ownerId: "owner-1" },
+    });
+    const turn = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-owner-1-turn",
+      commandType: "turn.start",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload: { content: "移动标题" },
+    });
+
+    const takeover = await application.execute({
+      protocolVersion: 1,
+      commandId: "takeover-owner-2",
+      commandType: "write_lease.takeover",
+      documentRef: "document-1",
+      conversationId: "conversation-2",
+      payload: { ownerId: "owner-2" },
+    });
+
+    expect(acquired.writeLease?.fencingToken).toBe(1);
+    expect(takeover).toMatchObject({
+      status: "accepted",
+      writeLease: { ownerId: "owner-2", fencingToken: 2 },
+    });
+    expect(
+      await database
+        .selectFrom("agent_turns")
+        .select("status")
+        .where("turn_id", "=", turn.turnId as string)
+        .executeTakeFirstOrThrow(),
+    ).toEqual({ status: "stopped" });
+    expect(interruptTurn).toHaveBeenCalledWith(turn.turnId);
+    expect(
+      (await application.listEvents("document-1"))
+        .filter(
+          (event) =>
+            event.causationId === "takeover-owner-2" ||
+            (event.eventType === "write_lease.acquired" && event.payload.ownerId === "owner-1"),
+        )
+        .map((event) => event.eventType),
+    ).toEqual([
+      "write_lease.acquired",
+      "turn.stop_requested",
+      "turn.stopped",
+      "write_lease.lost",
+      "write_lease.acquired",
     ]);
   });
 

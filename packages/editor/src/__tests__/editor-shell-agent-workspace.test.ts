@@ -438,6 +438,44 @@ describe("EditorShell Agent workspace", () => {
     mounted.app.unmount();
   });
 
+  it("shows write execution lease state and exposes acquire or takeover actions", async () => {
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+
+    const leaseBand = mounted.host.querySelector<HTMLElement>('[data-testid="agent-write-lease"]');
+    const leaseAction = mounted.host.querySelector<HTMLButtonElement>(
+      '[data-testid="agent-write-lease-action"]',
+    );
+    expect(leaseBand?.textContent).toContain("写权限可取得");
+    await vi.waitFor(() => expect(leaseAction?.disabled).toBe(false));
+    leaseAction?.click();
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.some((command) => command.commandType === "write_lease.acquire"),
+      ).toBe(true),
+    );
+
+    transport.emit("lease-other", "cursor-lease", "write_lease.acquired", {
+      ownerId: "another-editor",
+      fencingToken: 3,
+      renewedAt: new Date(Date.now() - 1_000).toISOString(),
+      expiresAt: new Date(Date.now() + 30_000).toISOString(),
+    });
+    await nextTick();
+    expect(leaseBand?.textContent).toContain("其他编辑器持有写权限");
+    leaseAction?.click();
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.some((command) => command.commandType === "write_lease.takeover"),
+      ).toBe(true),
+    );
+
+    mounted.app.unmount();
+  });
+
   it("shows the current plan, its history, and the budget continuation action", async () => {
     const transport = new FakeAgentTransport();
     const mounted = mountEditorShell({ agent: createAgentConfig(transport) });

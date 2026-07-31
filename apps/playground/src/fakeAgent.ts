@@ -6,6 +6,7 @@ import type {
   AgentEventSubscriber,
   AgentEventSubscriptionRequest,
   AgentTransport,
+  AgentWriteLease,
 } from "@ek-aiot/agent-protocol";
 
 const capabilities: AgentCapabilities = {
@@ -19,6 +20,8 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
   private subscriber: AgentEventSubscriber | undefined;
   private subscriptionSequence = 0;
   private eventSequence = 0;
+  private writeLease: AgentWriteLease | undefined;
+  private fencingToken = 0;
 
   constructor(documentRef: string) {
     this.documentRef = documentRef;
@@ -69,6 +72,66 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
       return { status: "accepted", conversationId: command.conversationId };
     }
 
+    if (command.commandType === "write_lease.acquire") {
+      if (this.writeLease && new Date(this.writeLease.expiresAt).getTime() > Date.now()) {
+        return {
+          status: "rejected",
+          outcome: "rejected",
+          reason: "Another editor owns the write execution lease.",
+          writeLease: this.writeLease,
+        };
+      }
+      return this.grantWriteLease(command, command.payload.ownerId);
+    }
+    if (command.commandType === "write_lease.renew") {
+      if (
+        !this.writeLease ||
+        this.writeLease.ownerId !== command.payload.ownerId ||
+        this.writeLease.fencingToken !== command.payload.fencingToken
+      ) {
+        return {
+          status: "rejected",
+          outcome: "rejected",
+          reason: "The write execution lease is not owned by this editor.",
+          ...(this.writeLease ? { writeLease: this.writeLease } : {}),
+        };
+      }
+      this.writeLease = this.createWriteLease(
+        command.payload.ownerId,
+        this.writeLease.fencingToken,
+      );
+      this.emit(command, undefined, "write_lease.renewed", this.writeLease);
+      return { status: "accepted", outcome: "accepted", writeLease: this.writeLease };
+    }
+    if (command.commandType === "write_lease.release") {
+      if (
+        !this.writeLease ||
+        this.writeLease.ownerId !== command.payload.ownerId ||
+        this.writeLease.fencingToken !== command.payload.fencingToken
+      ) {
+        return { status: "rejected", outcome: "rejected", reason: "Lease owner mismatch." };
+      }
+      const released = this.writeLease;
+      this.writeLease = undefined;
+      this.emit(command, undefined, "write_lease.released", {
+        ownerId: released.ownerId,
+        fencingToken: released.fencingToken,
+        releasedAt: new Date().toISOString(),
+      });
+      return { status: "accepted", outcome: "accepted" };
+    }
+    if (command.commandType === "write_lease.takeover") {
+      if (this.writeLease) {
+        this.emit(command, undefined, "write_lease.lost", {
+          ownerId: this.writeLease.ownerId,
+          fencingToken: this.writeLease.fencingToken,
+          reason: "taken_over",
+          lostAt: new Date().toISOString(),
+        });
+      }
+      return this.grantWriteLease(command, command.payload.ownerId);
+    }
+
     if (command.commandType === "turn.stop") {
       this.stopTurn(command, command.payload.turnId);
       return { status: "accepted", turnId: command.payload.turnId };
@@ -100,6 +163,22 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
     const turnId = `fake-turn-${command.commandId}`;
     this.completeTurn(command, turnId, command.payload.content, "user_message.created");
     return { status: "accepted", turnId, messageId: `fake-user-${command.commandId}` };
+  }
+
+  private createWriteLease(ownerId: string, fencingToken: number): AgentWriteLease {
+    const renewedAt = new Date();
+    return {
+      ownerId,
+      fencingToken,
+      renewedAt: renewedAt.toISOString(),
+      expiresAt: new Date(renewedAt.getTime() + 30_000).toISOString(),
+    };
+  }
+
+  private grantWriteLease(command: AgentCommand, ownerId: string): AgentCommandAcceptance {
+    this.writeLease = this.createWriteLease(ownerId, ++this.fencingToken);
+    this.emit(command, undefined, "write_lease.acquired", this.writeLease);
+    return { status: "accepted", outcome: "accepted", writeLease: this.writeLease };
   }
 
   private stopTurn(command: AgentCommand, turnId: string): void {

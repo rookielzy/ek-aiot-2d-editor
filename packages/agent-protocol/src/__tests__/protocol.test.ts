@@ -97,6 +97,7 @@ describe("Agent protocol v1", () => {
     { eventType: "turn.stopped", payload: { status: "stopped" } },
     { eventType: "turn.waiting", payload: { status: "awaiting_approval" } },
     { eventType: "turn.waiting", payload: { status: "awaiting_clarification" } },
+    { eventType: "turn.waiting", payload: { status: "awaiting_write_lease" } },
   ])("accepts the $eventType turn control event", ({ eventType, payload }) => {
     const event = {
       streamItemType: "event",
@@ -127,6 +128,126 @@ describe("Agent protocol v1", () => {
         payload: {},
       }),
     ).toThrowError(/Agent command/);
+  });
+
+  it.each([
+    {
+      commandType: "write_lease.acquire",
+      payload: { ownerId: "editor-owner-1" },
+    },
+    {
+      commandType: "write_lease.renew",
+      payload: { ownerId: "editor-owner-1", fencingToken: 7 },
+    },
+    {
+      commandType: "write_lease.release",
+      payload: { ownerId: "editor-owner-1", fencingToken: 7 },
+    },
+    {
+      commandType: "write_lease.takeover",
+      payload: { ownerId: "editor-owner-2" },
+    },
+  ])("accepts the $commandType write execution lease command", ({ commandType, payload }) => {
+    const command = {
+      protocolVersion: 1,
+      commandId: `command-${commandType}`,
+      commandType,
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload,
+    };
+
+    expect(parseAgentCommand(command)).toEqual(command);
+  });
+
+  it.each([
+    {
+      eventType: "write_lease.acquired",
+      payload: {
+        ownerId: "editor-owner-1",
+        fencingToken: 7,
+        renewedAt: "2026-07-30T08:00:00.000Z",
+        expiresAt: "2026-07-30T08:00:30.000Z",
+      },
+    },
+    {
+      eventType: "write_lease.renewed",
+      payload: {
+        ownerId: "editor-owner-1",
+        fencingToken: 7,
+        renewedAt: "2026-07-30T08:00:10.000Z",
+        expiresAt: "2026-07-30T08:00:40.000Z",
+      },
+    },
+    {
+      eventType: "write_lease.lost",
+      payload: {
+        ownerId: "editor-owner-1",
+        fencingToken: 7,
+        reason: "taken_over",
+        lostAt: "2026-07-30T08:00:12.000Z",
+      },
+    },
+    {
+      eventType: "write_lease.released",
+      payload: {
+        ownerId: "editor-owner-2",
+        fencingToken: 8,
+        releasedAt: "2026-07-30T08:00:20.000Z",
+      },
+    },
+  ])("accepts the $eventType write execution lease event", ({ eventType, payload }) => {
+    const event = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: `event-${eventType}`,
+      cursor: "cursor-lease-1",
+      eventType,
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      occurredAt: "2026-07-30T08:00:00.000Z",
+      causationId: "command-lease-1",
+      correlationId: "document-1",
+      payload,
+    };
+
+    expect(parseAgentStreamItem(event)).toEqual(event);
+  });
+
+  it.each([
+    { commandType: "write_lease.acquire", payload: {} },
+    {
+      commandType: "write_lease.renew",
+      payload: { ownerId: "editor-owner-1", fencingToken: 0 },
+    },
+  ])("rejects an invalid $commandType command", ({ commandType, payload }) => {
+    expect(() =>
+      parseAgentCommand({
+        protocolVersion: 1,
+        commandId: `invalid-${commandType}`,
+        commandType,
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload,
+      }),
+    ).toThrowError(/Agent command/);
+  });
+
+  it("accepts a command result with the current write execution lease", () => {
+    const acceptance = {
+      status: "rejected",
+      commandId: "command-acquire-2",
+      outcome: "rejected",
+      reason: "Another editor owns the write execution lease.",
+      writeLease: {
+        ownerId: "editor-owner-1",
+        fencingToken: 7,
+        renewedAt: "2026-07-30T08:00:00.000Z",
+        expiresAt: "2026-07-30T08:00:30.000Z",
+      },
+    } as const;
+
+    expect(parseAgentCommandAcceptance(acceptance)).toEqual(acceptance);
   });
 
   it("accepts a bounded continuation budget for the same turn and execution batch", () => {

@@ -20,6 +20,7 @@ export type {
   CreateEditorAgentRuntimeOptions,
   EditorAgentRuntime,
   EditorAgentRuntimeState,
+  EditorWriteLeaseState,
 } from "./editorAgentRuntime";
 
 export { createEditorToolExecutor } from "./editorToolExecutor";

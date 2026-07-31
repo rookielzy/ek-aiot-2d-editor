@@ -49,6 +49,7 @@ export interface AgentTurnsTable {
     | "awaiting_approval"
     | "awaiting_clarification"
     | "awaiting_tool_result"
+    | "awaiting_write_lease"
     | "awaiting_continue"
     | "completed"
     | "stopped"
@@ -123,6 +124,16 @@ export interface AgentContentBlocksTable {
   completed_at: NullableMutableTimestamp;
 }
 
+export interface AgentWriteLeasesTable {
+  document_ref: string;
+  owner_id: string | null;
+  owner_conversation_id: string | null;
+  fencing_token: ColumnType<string, number, number>;
+  expires_at: NullableMutableTimestamp;
+  renewed_at: NullableMutableTimestamp;
+  updated_at: MutableTimestamp;
+}
+
 export interface AgentDatabase {
   agent_commands: AgentCommandsTable;
   agent_conversations: AgentConversationsTable;
@@ -132,6 +143,7 @@ export interface AgentDatabase {
   agent_plan_versions: AgentPlanVersionsTable;
   agent_plan_tool_calls: AgentPlanToolCallsTable;
   agent_editor_tool_calls: AgentEditorToolCallsTable;
+  agent_write_leases: AgentWriteLeasesTable;
 }
 
 export function createAgentDatabase(connectionString: string): Kysely<AgentDatabase> {

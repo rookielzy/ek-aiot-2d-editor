@@ -187,6 +187,12 @@ export interface EditorMessages {
     switchConversationBody: string;
     stayCurrent: string;
     stopAndSwitch: string;
+    writeLeaseAvailable: string;
+    writeLeaseOwned: string;
+    writeLeaseOther: string;
+    acquireWriteLease: string;
+    takeoverWriteLease: string;
+    releaseWriteLease: string;
   };
   canvasSettings: {
     title: string;

@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   List,
+  Lock,
   MessageSquarePlus,
   Pencil,
   Play,
@@ -14,6 +15,7 @@ import {
   Send,
   Square,
   Trash2,
+  Unlock,
   X,
 } from "@lucide/vue";
 
@@ -34,6 +36,7 @@ const emit = defineEmits<{
 
 const draft = ref("");
 const sending = ref(false);
+const leaseChanging = ref(false);
 const conversationPanelOpen = ref(false);
 const conversationView = ref<"active" | "archived">("active");
 const editingConversationId = ref<string>();
@@ -108,6 +111,18 @@ const statusLabel = computed(() => {
   if (status === "ready") return props.messages.ready;
   if (status === "error") return props.messages.error;
   return props.messages.connecting;
+});
+const writeLeaseLabel = computed(() => {
+  const lease = props.runtime.state.value.writeLease;
+  if (lease.status === "owned") return props.messages.writeLeaseOwned;
+  if (lease.status === "other") return props.messages.writeLeaseOther;
+  return props.messages.writeLeaseAvailable;
+});
+const writeLeaseActionLabel = computed(() => {
+  const status = props.runtime.state.value.writeLease.status;
+  if (status === "owned") return props.messages.releaseWriteLease;
+  if (status === "other") return props.messages.takeoverWriteLease;
+  return props.messages.acquireWriteLease;
 });
 
 function executionStatus(
@@ -193,6 +208,19 @@ async function resolveClarification(candidateId: string): Promise<void> {
     await props.runtime.resolveClarification(candidateId);
   } finally {
     sending.value = false;
+  }
+}
+
+async function changeWriteLease(): Promise<void> {
+  if (!ready.value || leaseChanging.value) return;
+  leaseChanging.value = true;
+  try {
+    const status = props.runtime.state.value.writeLease.status;
+    if (status === "owned") await props.runtime.releaseWriteLease();
+    else if (status === "other") await props.runtime.takeoverWriteLease();
+    else await props.runtime.acquireWriteLease();
+  } finally {
+    leaseChanging.value = false;
   }
 }
 
@@ -328,6 +356,31 @@ async function confirmDelete(): Promise<void> {
         </button>
       </div>
     </header>
+
+    <div
+      class="flex min-h-10 shrink-0 items-center justify-between gap-3 border-b border-[var(--ek-panel-border)] px-3 text-xs"
+      data-testid="agent-write-lease"
+    >
+      <div class="flex min-w-0 items-center gap-2 text-[var(--ek-text-muted)]">
+        <Lock
+          v-if="runtime.state.value.writeLease.status !== 'none'"
+          :size="15"
+          aria-hidden="true"
+        />
+        <Unlock v-else :size="15" aria-hidden="true" />
+        <span class="truncate">{{ writeLeaseLabel }}</span>
+      </div>
+      <button
+        type="button"
+        data-testid="agent-write-lease-action"
+        class="min-h-8 shrink-0 rounded px-2 font-medium text-[var(--ek-accent)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-40"
+        :disabled="!ready || leaseChanging"
+        :title="writeLeaseActionLabel"
+        @click="changeWriteLease"
+      >
+        {{ writeLeaseActionLabel }}
+      </button>
+    </div>
 
     <section
       v-if="conversationPanelOpen"

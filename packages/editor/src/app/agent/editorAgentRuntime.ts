@@ -16,6 +16,7 @@ import {
   type AgentEventSubscription,
   type AgentPlanStep,
   type AgentStreamItem,
+  type AgentWriteLease,
 } from "@ek-aiot/agent-protocol";
 
 import type { AgentDiagnostic, EditorAgentConfig } from "./editorAgentConfig";
@@ -77,8 +78,13 @@ export interface EditorAgentRuntimeState {
   activeConversationId?: string;
   activeTurn?: AgentTurnSummary;
   pendingClarification?: AgentPendingClarification;
+  writeLease: EditorWriteLeaseState;
   timeline: AgentTimelineItem[];
 }
+
+export type EditorWriteLeaseState =
+  | { status: "none" }
+  | (AgentWriteLease & { status: "owned" | "other" });
 
 export interface AgentPendingClarification {
   turnId: string;
@@ -92,6 +98,7 @@ export type AgentTurnStatus =
   | "awaiting_approval"
   | "awaiting_clarification"
   | "awaiting_tool_result"
+  | "awaiting_write_lease"
   | "awaiting_continue"
   | "stopping";
 
@@ -117,6 +124,10 @@ export interface EditorAgentRuntime {
   continueTurn(): Promise<boolean>;
   resolveClarification(candidateId: string): Promise<boolean>;
   invalidateClarification(documentRevision: number): Promise<boolean>;
+  acquireWriteLease(): Promise<boolean>;
+  renewWriteLease(): Promise<boolean>;
+  releaseWriteLease(): Promise<boolean>;
+  takeoverWriteLease(): Promise<boolean>;
   clearHighlights(): void;
   stopAndStartNewTurn(content: string): Promise<boolean>;
   stopAndSelectConversation(conversationId: string): Promise<boolean>;
@@ -129,6 +140,9 @@ export interface CreateEditorAgentRuntimeOptions {
   config: EditorAgentConfig;
   editorTools?: EditorToolExecutor;
   createId?: () => string;
+  ownerId?: string;
+  clock?: () => Date;
+  writeLeaseRenewIntervalMs?: number;
 }
 
 function defaultCreateId(): string {
@@ -145,6 +159,7 @@ export function createEditorAgentRuntime(
   const state = ref<EditorAgentRuntimeState>({
     status: "idle",
     conversations: [],
+    writeLease: { status: "none" },
     timeline: [],
   });
   const conversations = new Map<string, AgentConversationSummary>();
@@ -163,7 +178,16 @@ export function createEditorAgentRuntime(
     }
   >();
   const createId = options.createId ?? defaultCreateId;
+  const ownerId = options.ownerId ?? defaultCreateId();
+  const clock = options.clock ?? (() => new Date());
+  const writeLeaseRenewIntervalMs = options.writeLeaseRenewIntervalMs ?? 10_000;
+  if (!Number.isSafeInteger(writeLeaseRenewIntervalMs) || writeLeaseRenewIntervalMs < 1) {
+    throw new Error("writeLeaseRenewIntervalMs must be a positive safe integer.");
+  }
   let subscription: AgentEventSubscription | undefined;
+  let writeLeaseRenewalTimer: ReturnType<typeof setInterval> | undefined;
+  let writeLeaseExpiryTimer: ReturnType<typeof setTimeout> | undefined;
+  let writeLeaseRenewalInFlight = false;
   let startPromise: Promise<boolean> | undefined;
   let disposed = false;
   let replayCaughtUp = false;
@@ -175,6 +199,62 @@ export function createEditorAgentRuntime(
   function clearToolAttention(): void {
     state.value.pendingClarification = undefined;
     options.editorTools?.clearHighlights();
+  }
+
+  function stopWriteLeaseRenewal(): void {
+    if (writeLeaseRenewalTimer) clearInterval(writeLeaseRenewalTimer);
+    writeLeaseRenewalTimer = undefined;
+  }
+
+  function stopWriteLeaseExpiry(): void {
+    if (writeLeaseExpiryTimer) clearTimeout(writeLeaseExpiryTimer);
+    writeLeaseExpiryTimer = undefined;
+  }
+
+  function scheduleWriteLeaseRenewal(): void {
+    stopWriteLeaseRenewal();
+    if (disposed || state.value.writeLease.status !== "owned") return;
+    writeLeaseRenewalTimer = setInterval(() => {
+      void renewWriteLease().catch((error: unknown) => {
+        report({
+          code: "transport_error",
+          severity: "error",
+          message: error instanceof Error ? error.message : "Failed to renew the write lease.",
+        });
+      });
+    }, writeLeaseRenewIntervalMs);
+  }
+
+  function projectWriteLease(lease: AgentWriteLease): void {
+    stopWriteLeaseExpiry();
+    const expiresInMs = new Date(lease.expiresAt).getTime() - clock().getTime();
+    if (expiresInMs <= 0) {
+      state.value.writeLease = { status: "none" };
+      stopWriteLeaseRenewal();
+      return;
+    }
+    state.value.writeLease = {
+      ...lease,
+      status: lease.ownerId === ownerId ? "owned" : "other",
+    };
+    if (state.value.writeLease.status === "owned") scheduleWriteLeaseRenewal();
+    else stopWriteLeaseRenewal();
+    writeLeaseExpiryTimer = setTimeout(() => {
+      clearWriteLease(lease.ownerId, lease.fencingToken);
+    }, expiresInMs);
+  }
+
+  function clearWriteLease(owner: string, fencingToken: number): void {
+    const current = state.value.writeLease;
+    if (
+      current.status !== "none" &&
+      current.ownerId === owner &&
+      current.fencingToken === fencingToken
+    ) {
+      state.value.writeLease = { status: "none" };
+      stopWriteLeaseRenewal();
+      stopWriteLeaseExpiry();
+    }
   }
 
   function syncState(): void {
@@ -483,6 +563,14 @@ export function createEditorAgentRuntime(
 
   function projectEvent(event: AgentEvent): void {
     if (projectConversationEvent(event)) return;
+    if (event.eventType === "write_lease.acquired" || event.eventType === "write_lease.renewed") {
+      projectWriteLease(event.payload);
+      return;
+    }
+    if (event.eventType === "write_lease.lost" || event.eventType === "write_lease.released") {
+      clearWriteLease(event.payload.ownerId, event.payload.fencingToken);
+      return;
+    }
     projectTurnState(event);
     const timeline = timelines.get(event.conversationId) ?? [];
     timelines.set(event.conversationId, timeline);
@@ -735,6 +823,82 @@ export function createEditorAgentRuntime(
       details: { reason: acceptance.reason },
     });
     return false;
+  }
+
+  function activeConversationIdForLease(): string | undefined {
+    if (disposed || state.value.status !== "ready") return undefined;
+    return state.value.activeConversationId;
+  }
+
+  async function acquireWriteLease(): Promise<boolean> {
+    const conversationId = activeConversationIdForLease();
+    if (!conversationId) return false;
+    const acceptance = await options.config.transport.sendCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId: createId(),
+      commandType: "write_lease.acquire",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: { ownerId },
+    });
+    if (acceptance.writeLease) projectWriteLease(acceptance.writeLease);
+    return !rejected(acceptance);
+  }
+
+  async function renewWriteLease(): Promise<boolean> {
+    const conversationId = activeConversationIdForLease();
+    const lease = state.value.writeLease;
+    if (!conversationId || lease.status !== "owned" || writeLeaseRenewalInFlight) return false;
+    writeLeaseRenewalInFlight = true;
+    try {
+      const acceptance = await options.config.transport.sendCommand({
+        protocolVersion: AGENT_PROTOCOL_VERSION,
+        commandId: createId(),
+        commandType: "write_lease.renew",
+        documentRef: options.config.documentRef,
+        conversationId,
+        payload: { ownerId, fencingToken: lease.fencingToken },
+      });
+      if (acceptance.writeLease) projectWriteLease(acceptance.writeLease);
+      else if (rejected(acceptance)) clearWriteLease(ownerId, lease.fencingToken);
+      return !rejected(acceptance);
+    } finally {
+      writeLeaseRenewalInFlight = false;
+    }
+  }
+
+  async function releaseWriteLease(): Promise<boolean> {
+    const conversationId = activeConversationIdForLease();
+    const lease = state.value.writeLease;
+    if (!conversationId || lease.status !== "owned") return false;
+    stopWriteLeaseRenewal();
+    const acceptance = await options.config.transport.sendCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId: createId(),
+      commandType: "write_lease.release",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: { ownerId, fencingToken: lease.fencingToken },
+    });
+    if (acceptance.writeLease) projectWriteLease(acceptance.writeLease);
+    else if (!rejected(acceptance)) clearWriteLease(ownerId, lease.fencingToken);
+    else scheduleWriteLeaseRenewal();
+    return !rejected(acceptance);
+  }
+
+  async function takeoverWriteLease(): Promise<boolean> {
+    const conversationId = activeConversationIdForLease();
+    if (!conversationId) return false;
+    const acceptance = await options.config.transport.sendCommand({
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      commandId: createId(),
+      commandType: "write_lease.takeover",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: { ownerId },
+    });
+    if (acceptance.writeLease) projectWriteLease(acceptance.writeLease);
+    return !rejected(acceptance);
   }
 
   async function createConversation(): Promise<string> {
@@ -1161,6 +1325,22 @@ export function createEditorAgentRuntime(
 
   function dispose(): void {
     if (disposed) return;
+    stopWriteLeaseRenewal();
+    stopWriteLeaseExpiry();
+    const lease = state.value.writeLease;
+    const conversationId = state.value.activeConversationId;
+    if (lease.status === "owned" && conversationId) {
+      void options.config.transport
+        .sendCommand({
+          protocolVersion: AGENT_PROTOCOL_VERSION,
+          commandId: createId(),
+          commandType: "write_lease.release",
+          documentRef: options.config.documentRef,
+          conversationId,
+          payload: { ownerId, fencingToken: lease.fencingToken },
+        })
+        .catch(() => undefined);
+    }
     clearToolAttention();
     disposed = true;
     subscription?.unsubscribe();
@@ -1172,7 +1352,12 @@ export function createEditorAgentRuntime(
     replayEditorRequests.clear();
     conversations.clear();
     timelines.clear();
-    state.value = { status: "disposed", conversations: [], timeline: [] };
+    state.value = {
+      status: "disposed",
+      conversations: [],
+      writeLease: { status: "none" },
+      timeline: [],
+    };
   }
 
   return {
@@ -1190,6 +1375,10 @@ export function createEditorAgentRuntime(
     continueTurn,
     resolveClarification,
     invalidateClarification,
+    acquireWriteLease,
+    renewWriteLease,
+    releaseWriteLease,
+    takeoverWriteLease,
     clearHighlights: () => options.editorTools?.clearHighlights(),
     stopAndStartNewTurn,
     stopAndSelectConversation,

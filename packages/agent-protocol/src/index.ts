@@ -35,6 +35,11 @@ export {
   toolResultCommandSchema,
   turnContinueCommandSchema,
   turnStartCommandSchema,
+  writeLeaseAcquireCommandSchema,
+  writeLeaseReleaseCommandSchema,
+  writeLeaseRenewCommandSchema,
+  writeLeaseSchema,
+  writeLeaseTakeoverCommandSchema,
 } from "./schemas.js";
 export type {
   AgentCapabilities,
@@ -50,6 +55,7 @@ export type {
   AgentPlanStep,
   AgentEventSubscriptionRequest,
   AgentStreamItem,
+  AgentWriteLease,
   ContentDelta,
 } from "./schemas.js";
 
