@@ -348,6 +348,17 @@ describe("Agent protocol v1", () => {
       name: "selection.set",
       arguments: { targetIds: ["node-1"], expectedRevision: 7 },
     },
+    {
+      toolCallId: "create-1",
+      name: "nodes.create",
+      arguments: {
+        materialType: "text.multi",
+        worldPosition: { x: 160, y: 90 },
+        initial: { text: "设备总览" },
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    },
   ] as const)("accepts the $name editor tool", (toolCall) => {
     expect(parseAgentEditorToolCall(toolCall)).toEqual(toolCall);
   });
@@ -368,6 +379,19 @@ describe("Agent protocol v1", () => {
           targetIds: ["node-1"],
           expectedRevision: 7,
           arbitraryPatch: [{ path: "/nodes/0/name", value: "changed" }],
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "create-invalid",
+        name: "nodes.create",
+        arguments: {
+          materialType: "device",
+          worldPosition: { x: 160, y: 90 },
+          expectedRevision: 7,
+          fencingToken: 11,
+          node: { id: "chosen-by-model", type: "device", visual: { x: 0, y: 0 } },
         },
       }),
     ).toThrowError(/Agent editor tool call/);
@@ -521,6 +545,52 @@ describe("Agent protocol v1", () => {
 
     expect(parseAgentCommand(resultCommand)).toEqual(resultCommand);
     expect(parseAgentCommand(clarificationCommand)).toEqual(clarificationCommand);
+  });
+
+  it("accepts a committed canvas write receipt for the original stable tool identity", () => {
+    const command = {
+      protocolVersion: 1,
+      commandId: "command-tool-receipt",
+      commandType: "tool.receipt",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload: {
+        turnId: "turn-1",
+        receipt: {
+          documentRef: "document-1",
+          toolCallId: "create-1",
+          batchId: "batch-1",
+          fencingToken: 11,
+          argumentsHash: "a".repeat(64),
+          expectedRevision: 7,
+          beforeRevision: 7,
+          afterRevision: 8,
+          result: {
+            toolCallId: "create-1",
+            name: "nodes.create",
+            status: "changed",
+            summary: "已创建素材节点。",
+            data: {
+              documentRevision: 8,
+              previousDocumentRevision: 7,
+              targetIds: ["node-created"],
+            },
+          },
+          commit: { commitId: "commit-1", revision: 42 },
+        },
+      },
+    } as const;
+
+    expect(parseAgentCommand(command)).toEqual(command);
+    expect(() =>
+      parseAgentCommand({
+        ...command,
+        payload: {
+          ...command.payload,
+          receipt: { ...command.payload.receipt, fencingToken: 0 },
+        },
+      }),
+    ).toThrowError(/Agent command/);
   });
 
   it.each([

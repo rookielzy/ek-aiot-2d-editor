@@ -3,7 +3,7 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 
 import { sql, type Kysely } from "kysely";
 import { PgBoss } from "pg-boss";
-import type { AgentEditorToolResult } from "@ek-aiot/agent-protocol";
+import type { AgentEditorToolResult, AgentExecutionReceipt } from "@ek-aiot/agent-protocol";
 
 import {
   createPostgresAgentApplication,
@@ -80,6 +80,8 @@ describeDatabase("Agent server PostgreSQL application", () => {
 
   beforeEach(async () => {
     await boss.deleteAllJobs(TURN_WAKEUP_QUEUE);
+    await database.deleteFrom("agent_execution_receipts").execute();
+    await database.deleteFrom("agent_execution_batches").execute();
     await database.deleteFrom("agent_write_leases").execute();
     await database.deleteFrom("agent_events").execute();
     await database.deleteFrom("agent_content_blocks").execute();
@@ -1198,6 +1200,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
       },
     ]);
     const worker = createTurnWorker(database, model, {
+      editorToolCallId: () => "editor-find",
       attemptId: (() => {
         let attempt = 0;
         return () => `attempt-observe-${(attempt += 1)}`;
@@ -1248,6 +1251,160 @@ describeDatabase("Agent server PostgreSQL application", () => {
     expect(events.at(-1)).toMatchObject({
       eventType: "turn.completed",
       turnId: acceptance.turnId,
+    });
+  });
+
+  it("persists one committed nodes.create effect under a stable internal tool identity", async () => {
+    const application = createApplication();
+    const documentRef = "document-create";
+    const conversationId = "conversation-create";
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-write-conversation",
+      commandType: "conversation.create",
+      documentRef,
+      conversationId,
+      payload: {},
+    });
+    const leaseAcceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "acquire-write-owner",
+      commandType: "write_lease.acquire",
+      documentRef,
+      conversationId,
+      payload: { ownerId: "editor-owner" },
+    });
+    const fencingToken = leaseAcceptance.writeLease?.fencingToken;
+    if (!fencingToken) throw new Error("Expected a write execution lease.");
+    const turnAcceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-create-turn",
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "在画布中央创建标题" },
+    });
+    if (!turnAcceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+
+    const normalizedArguments = {
+      materialType: "text.multi",
+      worldPosition: { x: 160, y: 90 },
+      initial: { text: "设备总览" },
+      expectedRevision: 7,
+      fencingToken,
+    } as const;
+    const model = createScriptedAgentModel([
+      {
+        status: "continue",
+        toolCalls: [
+          {
+            toolCallId: "provider-create-1",
+            name: "nodes.create",
+            arguments: normalizedArguments,
+          },
+        ],
+      },
+      (input) => {
+        expect(input.toolResults).toMatchObject([
+          { toolCallId: "provider-create-1", name: "nodes.create", status: "changed" },
+        ]);
+        return { status: "completed", reply: "标题已经创建。" };
+      },
+    ]);
+    const worker = createTurnWorker(database, model, {
+      editorToolCallId: () => "internal-create-1",
+    });
+
+    await expect(worker.processTurn(turnAcceptance.turnId)).resolves.toEqual({
+      status: "awaiting_tool_result",
+    });
+    await expect(
+      database
+        .selectFrom("agent_editor_tool_calls")
+        .select(["tool_call_id", "provider_tool_call_id", "name", "arguments", "status"])
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({
+      tool_call_id: "internal-create-1",
+      provider_tool_call_id: "provider-create-1",
+      name: "nodes.create",
+      arguments: normalizedArguments,
+      status: "requested",
+    });
+    const requestedEvent = (await application.listEvents(documentRef)).find(
+      (event) => event.eventType === "tool_call.requested",
+    );
+    expect(requestedEvent).toMatchObject({
+      payload: { toolCall: { toolCallId: "internal-create-1", arguments: normalizedArguments } },
+    });
+    if (
+      !requestedEvent ||
+      !("argumentsHash" in requestedEvent.payload) ||
+      typeof requestedEvent.payload.argumentsHash !== "string"
+    ) {
+      throw new Error("Expected the normalized editor tool arguments hash.");
+    }
+
+    const result: AgentEditorToolResult = {
+      toolCallId: "internal-create-1",
+      name: "nodes.create",
+      status: "changed",
+      summary: "已创建素材节点。",
+      data: {
+        documentRevision: 8,
+        previousDocumentRevision: 7,
+        targetIds: ["node-created"],
+      },
+    };
+    const receipt: AgentExecutionReceipt = {
+      documentRef,
+      toolCallId: "internal-create-1",
+      batchId: "batch-create-1",
+      fencingToken,
+      argumentsHash: requestedEvent.payload.argumentsHash,
+      expectedRevision: 7,
+      beforeRevision: 7,
+      afterRevision: 8,
+      result,
+      commit: { commitId: "commit-create-1", revision: 42 },
+    };
+    const receiptCommand = {
+      protocolVersion: 1,
+      commandId: "submit-create-receipt",
+      commandType: "tool.receipt",
+      documentRef,
+      conversationId,
+      payload: { turnId: turnAcceptance.turnId, receipt },
+    } as const;
+    await expect(application.execute(receiptCommand)).resolves.toMatchObject({
+      status: "accepted",
+      turnId: turnAcceptance.turnId,
+      batchId: "batch-create-1",
+    });
+    await expect(
+      database.selectFrom("agent_execution_receipts").selectAll().execute(),
+    ).resolves.toHaveLength(1);
+    await expect(
+      database.selectFrom("agent_execution_batches").selectAll().executeTakeFirstOrThrow(),
+    ).resolves.toMatchObject({
+      batch_id: "batch-create-1",
+      turn_id: turnAcceptance.turnId,
+      source: "agent",
+    });
+
+    await expect(
+      application.execute({ ...receiptCommand, commandId: "repeat-create-receipt" }),
+    ).resolves.toMatchObject({
+      status: "duplicate",
+      turnId: turnAcceptance.turnId,
+      batchId: "batch-create-1",
+    });
+    expect(
+      (await application.listEvents(documentRef)).filter(
+        (event) => event.eventType === "tool_call.completed",
+      ),
+    ).toHaveLength(1);
+    await expect(worker.processTurn(turnAcceptance.turnId)).resolves.toEqual({
+      status: "completed",
     });
   });
 

@@ -5,6 +5,7 @@ import { sql, type Kysely, type Selectable } from "kysely";
 
 import { appendAgentEvent } from "./application.js";
 import type { AgentDatabase, AgentTurnsTable } from "./database.js";
+import { agentToolArgumentsHash } from "./tool-identity.js";
 import {
   parseAgentEditorToolCall,
   parseAgentPlanToolCall,
@@ -82,6 +83,7 @@ export interface CreateTurnWorkerOptions {
   clock?: () => Date;
   eventId?: () => string;
   attemptId?: () => string;
+  editorToolCallId?: () => string;
   maxModelAttempts?: number;
 }
 
@@ -139,6 +141,7 @@ export function createTurnWorker(
   const clock = options.clock ?? (() => new Date());
   const eventId = options.eventId ?? randomUUID;
   const attemptId = options.attemptId ?? randomUUID;
+  const editorToolCallId = options.editorToolCallId ?? randomUUID;
   const maxModelAttempts = options.maxModelAttempts ?? 2;
   const activeControllers = new Map<string, AbortController>();
   if (!Number.isInteger(maxModelAttempts) || maxModelAttempts < 1) {
@@ -368,13 +371,21 @@ export function createTurnWorker(
     const toolResults = (
       await connection
         .selectFrom("agent_editor_tool_calls")
-        .select("result")
+        .select(["result", "provider_tool_call_id"])
         .where("turn_id", "=", turnId)
         .where("status", "in", ["completed", "failed"])
         .where("result", "is not", null)
         .orderBy("created_at", "asc")
         .execute()
-    ).flatMap((row) => (row.result ? [row.result] : []));
+    ).flatMap((row) => {
+      if (!row.result) return [];
+      return [
+        {
+          ...structuredClone(row.result),
+          toolCallId: row.provider_tool_call_id ?? row.result.toolCallId,
+        } as AgentEditorToolResult,
+      ];
+    });
 
     async function accountRuntime(): Promise<void> {
       const boundary = clock();
@@ -490,7 +501,7 @@ export function createTurnWorker(
     async function requestEditorTool(
       candidate: AgentEditorToolCall,
     ): ReturnType<TurnWorker["processTurn"]> {
-      const toolCall = parseAgentEditorToolCall(candidate);
+      const providerToolCall = parseAgentEditorToolCall(candidate);
       await accountRuntime();
       if (runtimeUsedMs >= turn.budget_runtime_limit_ms) {
         return pauseForBudget("runtime_ms", runtimeUsedMs, turn.budget_runtime_limit_ms);
@@ -509,17 +520,19 @@ export function createTurnWorker(
         if (current.status !== "running" || current.generation !== turn.generation) {
           throw new TurnSupersededError();
         }
+        const occurredAt = clock();
         const duplicate = await transaction
           .selectFrom("agent_editor_tool_calls")
           .select(["name", "arguments", "status"])
-          .where("tool_call_id", "=", toolCall.toolCallId)
+          .where("turn_id", "=", turnId)
+          .where("provider_tool_call_id", "=", providerToolCall.toolCallId)
           .executeTakeFirst();
         if (duplicate) {
           if (
-            duplicate.name !== toolCall.name ||
-            !isDeepStrictEqual(duplicate.arguments, toolCall.arguments)
+            duplicate.name !== providerToolCall.name ||
+            !isDeepStrictEqual(duplicate.arguments, providerToolCall.arguments)
           ) {
-            throw new Error("editor toolCallId was reused with different arguments.");
+            throw new Error("provider editor toolCallId was reused with different arguments.");
           }
           if (duplicate.status === "requested") return { status: "awaiting_tool_result" };
           if (duplicate.status === "awaiting_clarification") {
@@ -528,14 +541,58 @@ export function createTurnWorker(
           throw new Error("The model reused a completed editor toolCallId.");
         }
 
-        const occurredAt = clock();
+        if (providerToolCall.name === "nodes.create") {
+          const lease = await transaction
+            .selectFrom("agent_write_leases")
+            .select(["owner_conversation_id", "fencing_token", "expires_at"])
+            .where("document_ref", "=", turn.document_ref)
+            .forUpdate()
+            .executeTakeFirst();
+          const activeLease =
+            lease?.owner_conversation_id === turn.conversation_id &&
+            Number(lease.fencing_token) === providerToolCall.arguments.fencingToken &&
+            lease.expires_at !== null &&
+            lease.expires_at.getTime() > occurredAt.getTime();
+          if (!activeLease) {
+            await transaction
+              .updateTable("agent_turns")
+              .set({
+                status: "awaiting_write_lease",
+                budget_tool_used: toolCallsUsed,
+                budget_runtime_used_ms: runtimeUsedMs,
+                runtime_started_at: null,
+              })
+              .where("turn_id", "=", turnId)
+              .executeTakeFirstOrThrow();
+            await appendAgentEvent(transaction, eventId(), {
+              eventType: "turn.waiting",
+              documentRef: turn.document_ref,
+              conversationId: turn.conversation_id,
+              turnId,
+              ...(turn.batch_id ? { batchId: turn.batch_id } : {}),
+              occurredAt,
+              causationId: providerToolCall.toolCallId,
+              correlationId: turnId,
+              payload: { status: "awaiting_write_lease" },
+            });
+            return { status: "awaiting_write_lease" };
+          }
+        }
+
+        const toolCall = parseAgentEditorToolCall({
+          ...providerToolCall,
+          toolCallId: editorToolCallId(),
+        });
+        const argumentsHash = agentToolArgumentsHash(toolCall.arguments);
         await transaction
           .insertInto("agent_editor_tool_calls")
           .values({
             tool_call_id: toolCall.toolCallId,
+            provider_tool_call_id: providerToolCall.toolCallId,
             turn_id: turnId,
             name: toolCall.name,
             arguments: toolCall.arguments,
+            arguments_hash: argumentsHash,
             status: "requested",
             result: null,
             created_at: occurredAt,
@@ -561,7 +618,11 @@ export function createTurnWorker(
           occurredAt,
           causationId: toolCall.toolCallId,
           correlationId: turnId,
-          payload: { summary: `请求编辑器执行 ${toolCall.name}。`, toolCall },
+          payload: {
+            summary: `请求编辑器执行 ${toolCall.name}。`,
+            toolCall,
+            argumentsHash,
+          },
         });
         await appendAgentEvent(transaction, eventId(), {
           eventType: "turn.waiting",

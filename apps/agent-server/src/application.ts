@@ -1,16 +1,19 @@
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import { sql, type Kysely, type Transaction } from "kysely";
 
 import {
   AGENT_PROTOCOL_VERSION,
   parseAgentEvent,
+  parseAgentEditorToolCall,
   type AgentCommand,
   type AgentCommandAcceptance,
   type AgentEvent,
   type ActiveContentBlock,
   type AgentAutonomyBudget,
   type AgentEditorToolResult,
+  type AgentExecutionReceipt,
   type AgentWriteLease,
   DEFAULT_MODEL_CONTINUATIONS,
   DEFAULT_RUNTIME_MS,
@@ -20,6 +23,7 @@ import {
 import type { AgentDatabase } from "./database.js";
 import type { AgentServerApplication } from "./server.js";
 import type { TurnWakeupPublisher } from "./turn-wakeup-queue.js";
+import { agentToolArgumentsHash } from "./tool-identity.js";
 
 export interface AgentIdGenerator {
   eventId(): string;
@@ -101,6 +105,40 @@ function clarificationCandidates(result: AgentEditorToolResult): Array<{
 
 function resultDocumentRevision(result: AgentEditorToolResult): number {
   return result.data.documentRevision;
+}
+
+function persistedReceiptMatches(
+  row: {
+    document_ref: string;
+    tool_call_id: string;
+    turn_id: string;
+    batch_id: string;
+    fencing_token: string;
+    arguments_hash: string;
+    expected_revision: number;
+    before_revision: number;
+    after_revision: number;
+    result: AgentEditorToolResult;
+    commit_id: string;
+    commit_revision: number;
+  },
+  receipt: AgentExecutionReceipt,
+  turnId: string,
+): boolean {
+  return (
+    row.document_ref === receipt.documentRef &&
+    row.tool_call_id === receipt.toolCallId &&
+    row.turn_id === turnId &&
+    row.batch_id === receipt.batchId &&
+    Number(row.fencing_token) === receipt.fencingToken &&
+    row.arguments_hash === receipt.argumentsHash &&
+    row.expected_revision === receipt.expectedRevision &&
+    row.before_revision === receipt.beforeRevision &&
+    row.after_revision === receipt.afterRevision &&
+    isDeepStrictEqual(row.result, receipt.result) &&
+    row.commit_id === receipt.commit.commitId &&
+    row.commit_revision === receipt.commit.revision
+  );
 }
 
 function writeLeaseSnapshot(row: {
@@ -1021,6 +1059,198 @@ export function createPostgresAgentApplication(
         });
       }
 
+      if (command.commandType === "tool.receipt") {
+        const receipt = command.payload.receipt;
+        const existingReceipt = await transaction
+          .selectFrom("agent_execution_receipts")
+          .selectAll()
+          .where("document_ref", "=", command.documentRef)
+          .where("tool_call_id", "=", receipt.toolCallId)
+          .forUpdate()
+          .executeTakeFirst();
+        if (existingReceipt) {
+          if (!persistedReceiptMatches(existingReceipt, receipt, command.payload.turnId)) {
+            return saveAcceptance(transaction, command.documentRef, command.commandId, {
+              status: "rejected",
+              commandId: command.commandId,
+              outcome: "rejected",
+              conversationId: command.conversationId,
+              turnId: command.payload.turnId,
+              reason: "Execution Receipt conflicts with the persisted receipt.",
+            });
+          }
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "duplicate",
+            commandId: command.commandId,
+            outcome: "accepted",
+            conversationId: command.conversationId,
+            turnId: command.payload.turnId,
+            batchId: receipt.batchId,
+          });
+        }
+
+        const targetTurn = await transaction
+          .selectFrom("agent_turns")
+          .selectAll()
+          .where("turn_id", "=", command.payload.turnId)
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .forUpdate()
+          .executeTakeFirst();
+        const toolCallRow = await transaction
+          .selectFrom("agent_editor_tool_calls")
+          .selectAll()
+          .where("tool_call_id", "=", receipt.toolCallId)
+          .where("turn_id", "=", command.payload.turnId)
+          .forUpdate()
+          .executeTakeFirst();
+        const lease = await transaction
+          .selectFrom("agent_write_leases")
+          .select(["owner_conversation_id", "fencing_token", "expires_at"])
+          .where("document_ref", "=", command.documentRef)
+          .forUpdate()
+          .executeTakeFirst();
+        const storedToolCall = toolCallRow
+          ? parseAgentEditorToolCall({
+              toolCallId: toolCallRow.tool_call_id,
+              name: toolCallRow.name,
+              arguments: toolCallRow.arguments,
+            })
+          : undefined;
+        const concurrentReceipt = await transaction
+          .selectFrom("agent_execution_receipts")
+          .selectAll()
+          .where("document_ref", "=", command.documentRef)
+          .where("tool_call_id", "=", receipt.toolCallId)
+          .executeTakeFirst();
+        if (concurrentReceipt) {
+          if (!persistedReceiptMatches(concurrentReceipt, receipt, command.payload.turnId)) {
+            return saveAcceptance(transaction, command.documentRef, command.commandId, {
+              status: "rejected",
+              commandId: command.commandId,
+              outcome: "rejected",
+              conversationId: command.conversationId,
+              turnId: command.payload.turnId,
+              reason: "Execution Receipt conflicts with the persisted receipt.",
+            });
+          }
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "duplicate",
+            commandId: command.commandId,
+            outcome: "accepted",
+            conversationId: command.conversationId,
+            turnId: command.payload.turnId,
+            batchId: receipt.batchId,
+          });
+        }
+        const resultData = receipt.result.data;
+        const validResultData =
+          "previousDocumentRevision" in resultData &&
+          resultData.previousDocumentRevision === receipt.beforeRevision &&
+          resultData.documentRevision === receipt.afterRevision;
+        const validLease =
+          lease?.owner_conversation_id === command.conversationId &&
+          Number(lease.fencing_token) === receipt.fencingToken &&
+          lease.expires_at !== null &&
+          lease.expires_at.getTime() > occurredAt.getTime();
+        const validStoredRequest =
+          storedToolCall?.name === "nodes.create" &&
+          storedToolCall.arguments.expectedRevision === receipt.expectedRevision &&
+          storedToolCall.arguments.fencingToken === receipt.fencingToken &&
+          toolCallRow?.arguments_hash === receipt.argumentsHash &&
+          agentToolArgumentsHash(storedToolCall.arguments) === receipt.argumentsHash;
+        if (
+          !targetTurn ||
+          targetTurn.status !== "awaiting_tool_result" ||
+          !toolCallRow ||
+          toolCallRow.status !== "requested" ||
+          receipt.documentRef !== command.documentRef ||
+          receipt.result.toolCallId !== receipt.toolCallId ||
+          receipt.result.name !== "nodes.create" ||
+          receipt.result.status !== "changed" ||
+          receipt.beforeRevision !== receipt.expectedRevision ||
+          receipt.afterRevision <= receipt.beforeRevision ||
+          !validResultData ||
+          !validLease ||
+          !validStoredRequest ||
+          (targetTurn.batch_id !== null && targetTurn.batch_id !== receipt.batchId)
+        ) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            turnId: command.payload.turnId,
+            reason: "Execution Receipt does not match the pending write request and lease.",
+          });
+        }
+
+        if (targetTurn.batch_id === null) {
+          await transaction
+            .insertInto("agent_execution_batches")
+            .values({
+              batch_id: receipt.batchId,
+              turn_id: targetTurn.turn_id,
+              document_ref: command.documentRef,
+              source: "agent",
+              created_at: occurredAt,
+            })
+            .executeTakeFirstOrThrow();
+        }
+        await transaction
+          .insertInto("agent_execution_receipts")
+          .values({
+            document_ref: command.documentRef,
+            tool_call_id: receipt.toolCallId,
+            turn_id: targetTurn.turn_id,
+            batch_id: receipt.batchId,
+            fencing_token: receipt.fencingToken,
+            arguments_hash: receipt.argumentsHash,
+            expected_revision: receipt.expectedRevision,
+            before_revision: receipt.beforeRevision,
+            after_revision: receipt.afterRevision,
+            result: receipt.result,
+            commit_id: receipt.commit.commitId,
+            commit_revision: receipt.commit.revision,
+            created_at: occurredAt,
+          })
+          .executeTakeFirstOrThrow();
+        await transaction
+          .updateTable("agent_editor_tool_calls")
+          .set({ status: "completed", result: receipt.result, updated_at: occurredAt })
+          .where("tool_call_id", "=", receipt.toolCallId)
+          .executeTakeFirstOrThrow();
+        await transaction
+          .updateTable("agent_turns")
+          .set({
+            status: "queued",
+            generation: sql<number>`generation + 1`,
+            batch_id: receipt.batchId,
+          })
+          .where("turn_id", "=", targetTurn.turn_id)
+          .executeTakeFirstOrThrow();
+        await appendEvent(transaction, {
+          eventType: "tool_call.completed",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          batchId: receipt.batchId,
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: targetTurn.turn_id,
+          payload: { summary: receipt.result.summary, result: receipt.result },
+        });
+        await options.turnWakeupPublisher.enqueue(transaction, targetTurn.turn_id);
+        return saveAcceptance(transaction, command.documentRef, command.commandId, {
+          status: "accepted",
+          commandId: command.commandId,
+          outcome: "accepted",
+          conversationId: command.conversationId,
+          turnId: targetTurn.turn_id,
+          batchId: receipt.batchId,
+        });
+      }
+
       if (command.commandType === "tool.result") {
         const targetTurn = await transaction
           .selectFrom("agent_turns")
@@ -1057,6 +1287,17 @@ export function createPostgresAgentApplication(
             conversationId: command.conversationId,
             turnId: command.payload.turnId,
             reason: "Agent turn is not awaiting this editor tool result.",
+          });
+        }
+
+        if (toolCall.name === "nodes.create" && result.status === "changed") {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            turnId: command.payload.turnId,
+            reason: "A changed persistent canvas write requires an Execution Receipt.",
           });
         }
 

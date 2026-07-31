@@ -6,6 +6,7 @@ import {
 } from "@ek-aiot/agent-protocol";
 
 import type { EditorStore } from "../../stores/editor.store";
+import type { EditorDocument } from "../../types/schema";
 
 export interface AgentHighlightCandidate {
   candidateId: string;
@@ -25,9 +26,18 @@ export interface AgentHighlightPort {
 }
 
 export interface EditorToolExecutor {
-  execute(candidate: AgentEditorToolCall): AgentEditorToolResult;
+  execute(
+    candidate: AgentEditorToolCall,
+    context?: EditorToolExecutionContext,
+  ): AgentEditorToolResult;
   getDocumentRevision?(): number;
+  exportDocument?(): EditorDocument;
+  restoreDocument?(document: EditorDocument): boolean;
   clearHighlights(): void;
+}
+
+export interface EditorToolExecutionContext {
+  batchId?: string;
 }
 
 type EditorToolStore = Pick<
@@ -40,6 +50,9 @@ type EditorToolStore = Pick<
   | "canUndo"
   | "canRedo"
   | "setSelectedNodeIds"
+  | "addNodeFromMaterial"
+  | "exportDocument"
+  | "resetDocument"
 >;
 
 type EditorToolNode = EditorToolStore["document"]["nodes"][number];
@@ -444,7 +457,71 @@ export function createEditorToolExecutor(
     });
   }
 
-  function execute(candidate: AgentEditorToolCall): AgentEditorToolResult {
+  function createNode(
+    toolCall: Extract<AgentEditorToolCall, { name: "nodes.create" }>,
+    context: EditorToolExecutionContext,
+  ): AgentEditorToolResult {
+    const beforeRevision = options.store.documentRevision;
+    if (toolCall.arguments.expectedRevision !== beforeRevision) {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "revision_conflict",
+        summary: `目标基于 revision ${toolCall.arguments.expectedRevision}，当前文档为 ${beforeRevision}。`,
+        data: { documentRevision: beforeRevision, targetIds: [] },
+      });
+    }
+    if (!context.batchId) {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: "持久画布写入缺少执行批次。",
+        data: {
+          documentRevision: beforeRevision,
+          error: { code: "missing_execution_batch", message: "Execution Batch is required." },
+        },
+      });
+    }
+
+    const execution = options.store.addNodeFromMaterial({
+      materialType: toolCall.arguments.materialType,
+      dropWorld: { ...toolCall.arguments.worldPosition },
+      textMultiFallback: toolCall.arguments.initial?.text,
+      history: { batchId: context.batchId, source: "agent" },
+    });
+    const documentRevision = options.store.documentRevision;
+    if (execution.status === "failed") {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: "素材节点创建失败。",
+        data: {
+          documentRevision,
+          error: { code: execution.reason, message: execution.message },
+        },
+      });
+    }
+    const targetIds =
+      execution.status === "changed" && execution.output?.nodeId ? [execution.output.nodeId] : [];
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: execution.status === "changed" ? "changed" : "noop",
+      summary: execution.status === "changed" ? "已创建素材节点。" : "素材节点未发生变化。",
+      data: {
+        documentRevision,
+        previousDocumentRevision: beforeRevision,
+        targetIds,
+      },
+    });
+  }
+
+  function execute(
+    candidate: AgentEditorToolCall,
+    context: EditorToolExecutionContext = {},
+  ): AgentEditorToolResult {
     const toolCall = parseAgentEditorToolCall(candidate);
     if (toolCall.name === "workspace.get_summary") return workspaceSummary(toolCall);
     if (toolCall.name === "canvas.get_settings") return canvasSettings(toolCall);
@@ -453,12 +530,16 @@ export function createEditorToolExecutor(
     if (toolCall.name === "selection.get") return getSelection(toolCall);
     if (toolCall.name === "materials.list") return listMaterials(toolCall);
     if (toolCall.name === "history.get_summary") return historySummary(toolCall);
-    return setSelection(toolCall);
+    if (toolCall.name === "selection.set") return setSelection(toolCall);
+    return createNode(toolCall, context);
   }
 
   return {
     execute,
     getDocumentRevision: () => options.store.documentRevision,
+    exportDocument: () => options.store.exportDocument(),
+    restoreDocument: (document) =>
+      options.store.resetDocument(document, "Agent document commit failed").status === "applied",
     clearHighlights: () => options.highlight.clear(),
   };
 }

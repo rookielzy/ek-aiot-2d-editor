@@ -311,4 +311,68 @@ describe("EditorToolExecutor", () => {
       data: { documentRevision, targetIds: ["pump-1", "tank-1"] },
     });
   });
+
+  it("creates a material node through one Agent execution batch at the observed revision", () => {
+    const { store, executor } = createHarness();
+    store.setMaterials([
+      {
+        type: "text_multi",
+        name: "多行文本",
+        category: "basic_shape",
+        thumbnail: "text.svg",
+        defaultVisual: { width: 120, height: 48, renderType: "text" },
+      },
+    ]);
+    const documentRevision = store.documentRevision;
+
+    const result = executor.execute(
+      {
+        toolCallId: "create-title",
+        name: "nodes.create",
+        arguments: {
+          materialType: "text_multi",
+          worldPosition: { x: 160, y: 90 },
+          initial: { text: "设备总览" },
+          expectedRevision: documentRevision,
+          fencingToken: 11,
+        },
+      },
+      { batchId: "batch-create" },
+    );
+
+    expect(result).toMatchObject({
+      toolCallId: "create-title",
+      name: "nodes.create",
+      status: "changed",
+      data: {
+        previousDocumentRevision: documentRevision,
+        documentRevision: documentRevision + 1,
+        targetIds: [expect.any(String)],
+      },
+    });
+    expect(store.nodes[store.nodes.length - 1]).toMatchObject({
+      type: "text_multi",
+      name: "设备总览",
+      visual: { x: 100, y: 66, width: 120, height: 48 },
+    });
+    expect(store.canUndoBatch("batch-create")).toBe(true);
+    expect(store.undoBatch("batch-create")).toMatchObject({ status: "changed" });
+    expect(store.nodes).toHaveLength(3);
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "create-stale",
+          name: "nodes.create",
+          arguments: {
+            materialType: "text_multi",
+            worldPosition: { x: 20, y: 30 },
+            expectedRevision: documentRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId: "batch-stale" },
+      ),
+    ).toMatchObject({ status: "revision_conflict" });
+  });
 });

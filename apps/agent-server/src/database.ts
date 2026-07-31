@@ -101,13 +101,39 @@ export interface AgentPlanToolCallsTable {
 
 export interface AgentEditorToolCallsTable {
   tool_call_id: string;
+  provider_tool_call_id: string | null;
   turn_id: string;
   name: AgentEditorToolCall["name"];
   arguments: JsonColumn<AgentEditorToolCall["arguments"]>;
+  arguments_hash: string | null;
   status: "requested" | "awaiting_clarification" | "completed" | "failed";
   result: JsonColumn<AgentEditorToolResult | null>;
   created_at: Timestamp;
   updated_at: MutableTimestamp;
+}
+
+export interface AgentExecutionBatchesTable {
+  batch_id: string;
+  turn_id: string;
+  document_ref: string;
+  source: "agent";
+  created_at: Timestamp;
+}
+
+export interface AgentExecutionReceiptsTable {
+  document_ref: string;
+  tool_call_id: string;
+  turn_id: string;
+  batch_id: string;
+  fencing_token: ColumnType<string, number, number>;
+  arguments_hash: string;
+  expected_revision: number;
+  before_revision: number;
+  after_revision: number;
+  result: JsonColumn<AgentEditorToolResult>;
+  commit_id: string;
+  commit_revision: number;
+  created_at: Timestamp;
 }
 
 export interface AgentContentBlocksTable {
@@ -143,6 +169,8 @@ export interface AgentDatabase {
   agent_plan_versions: AgentPlanVersionsTable;
   agent_plan_tool_calls: AgentPlanToolCallsTable;
   agent_editor_tool_calls: AgentEditorToolCallsTable;
+  agent_execution_batches: AgentExecutionBatchesTable;
+  agent_execution_receipts: AgentExecutionReceiptsTable;
   agent_write_leases: AgentWriteLeasesTable;
 }
 

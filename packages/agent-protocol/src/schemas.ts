@@ -592,6 +592,42 @@ export const selectionSetToolCallSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+export const nodesCreateToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "nodes.create" },
+    arguments: {
+      type: "object",
+      properties: {
+        materialType: { type: "string", minLength: 1 },
+        worldPosition: {
+          type: "object",
+          properties: {
+            x: { type: "number" },
+            y: { type: "number" },
+          },
+          required: ["x", "y"],
+          additionalProperties: false,
+        },
+        initial: {
+          type: "object",
+          properties: {
+            text: { type: "string" },
+          },
+          additionalProperties: false,
+        },
+        expectedRevision: { type: "integer", minimum: 0 },
+        fencingToken: writeLeaseFencingTokenSchema,
+      },
+      required: ["materialType", "worldPosition", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 export const agentEditorToolCallSchema = {
   anyOf: [
     workspaceGetSummaryToolCallSchema,
@@ -602,6 +638,7 @@ export const agentEditorToolCallSchema = {
     materialsListToolCallSchema,
     historyGetSummaryToolCallSchema,
     selectionSetToolCallSchema,
+    nodesCreateToolCallSchema,
   ],
 } as const satisfies JSONSchema;
 
@@ -758,6 +795,7 @@ const editorToolResultDataSchema = {
       type: "object",
       properties: {
         documentRevision: { type: "integer", minimum: 0 },
+        previousDocumentRevision: { type: "integer", minimum: 0 },
         targetIds: {
           type: "array",
           maxItems: 50,
@@ -787,6 +825,7 @@ export const agentEditorToolResultSchema = {
         "materials.list",
         "history.get_summary",
         "selection.set",
+        "nodes.create",
       ],
     },
     status: {
@@ -809,6 +848,45 @@ export const agentEditorToolResultSchema = {
 
 export type AgentEditorToolResult = FromSchema<typeof agentEditorToolResultSchema>;
 
+export const agentExecutionReceiptSchema = {
+  type: "object",
+  properties: {
+    documentRef: { type: "string", minLength: 1 },
+    toolCallId: { type: "string", minLength: 1 },
+    batchId: { type: "string", minLength: 1 },
+    fencingToken: writeLeaseFencingTokenSchema,
+    argumentsHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    expectedRevision: { type: "integer", minimum: 0 },
+    beforeRevision: { type: "integer", minimum: 0 },
+    afterRevision: { type: "integer", minimum: 0 },
+    result: agentEditorToolResultSchema,
+    commit: {
+      type: "object",
+      properties: {
+        commitId: { type: "string", minLength: 1 },
+        revision: { type: "integer", minimum: 0 },
+      },
+      required: ["commitId", "revision"],
+      additionalProperties: false,
+    },
+  },
+  required: [
+    "documentRef",
+    "toolCallId",
+    "batchId",
+    "fencingToken",
+    "argumentsHash",
+    "expectedRevision",
+    "beforeRevision",
+    "afterRevision",
+    "result",
+    "commit",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export type AgentExecutionReceipt = FromSchema<typeof agentExecutionReceiptSchema>;
+
 export const toolResultCommandSchema = {
   type: "object",
   properties: {
@@ -821,6 +899,25 @@ export const toolResultCommandSchema = {
         result: agentEditorToolResultSchema,
       },
       required: ["turnId", "result"],
+      additionalProperties: false,
+    },
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const toolReceiptCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    commandType: { const: "tool.receipt" },
+    payload: {
+      type: "object",
+      properties: {
+        turnId: turnTargetSchema,
+        receipt: agentExecutionReceiptSchema,
+      },
+      required: ["turnId", "receipt"],
       additionalProperties: false,
     },
   },
@@ -866,6 +963,7 @@ export const agentCommandSchema = {
     writeLeaseReleaseCommandSchema,
     writeLeaseTakeoverCommandSchema,
     toolResultCommandSchema,
+    toolReceiptCommandSchema,
     toolResolveClarificationCommandSchema,
   ],
 } as const satisfies JSONSchema;
@@ -1252,6 +1350,7 @@ const toolRequestedEventSchema = {
       properties: {
         summary: { type: "string", maxLength: 500 },
         toolCall: agentEditorToolCallSchema,
+        argumentsHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
       },
       required: ["summary", "toolCall"],
       additionalProperties: false,

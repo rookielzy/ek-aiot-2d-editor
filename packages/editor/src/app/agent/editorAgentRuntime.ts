@@ -11,6 +11,7 @@ import {
   type AgentCommand,
   type AgentEditorToolCall,
   type AgentEditorToolResult,
+  type AgentExecutionReceipt,
   type ContentDelta,
   type AgentEvent,
   type AgentEventSubscription,
@@ -21,6 +22,7 @@ import {
 
 import type { AgentDiagnostic, EditorAgentConfig } from "./editorAgentConfig";
 import type { AgentHighlightCandidate, EditorToolExecutor } from "./editorToolExecutor";
+import type { EditorDocument } from "../../types/schema";
 
 export type AgentTimelineItem =
   | { id: string; turnId?: string; kind: "user"; content: string; steering?: true }
@@ -169,7 +171,16 @@ export function createEditorAgentRuntime(
   const seenEventIds = new Set<string>();
   const activeBlocks = new Map<string, ActiveContentBlock & { text: string }>();
   const supersededAttempts = new Map<string, Set<string>>();
-  const editorToolRuns = new Map<string, { result: AgentEditorToolResult; commandId?: string }>();
+  const editorToolRuns = new Map<
+    string,
+    {
+      result: AgentEditorToolResult;
+      commandId?: string;
+      receipt?: AgentExecutionReceipt;
+    }
+  >();
+  const editorToolExecutions = new Map<string, Promise<void>>();
+  const turnBatchIds = new Map<string, string>();
   const replayEditorRequests = new Map<
     string,
     {
@@ -351,6 +362,7 @@ export function createEditorAgentRuntime(
       editorToolRuns.set(result.toolCallId, {
         result: structuredClone(result),
         ...(cached?.commandId ? { commandId: cached.commandId } : {}),
+        ...(cached?.receipt ? { receipt: structuredClone(cached.receipt) } : {}),
       });
       const existingIndex = timeline.findIndex(
         (candidate) => candidate.kind === "execution" && candidate.id === result.toolCallId,
@@ -433,15 +445,127 @@ export function createEditorAgentRuntime(
   async function executeRequestedEditorTool(
     event: Extract<AgentEvent, { eventType: "tool_call.requested" }>,
     timeline: AgentTimelineItem[],
+    replayed = false,
   ): Promise<void> {
     if (!options.editorTools || disposed) return;
     const toolCall = event.payload.toolCall;
     const cached = editorToolRuns.get(toolCall.toolCallId);
     let result = cached?.result;
     let commandId = cached?.commandId;
+    let receipt = cached?.receipt;
     if (!result) {
       try {
-        result = options.editorTools.execute(toolCall);
+        if (toolCall.name === "nodes.create") {
+          const lease = state.value.writeLease;
+          const invalidLease =
+            lease.status !== "owned" ||
+            lease.fencingToken !== toolCall.arguments.fencingToken ||
+            new Date(lease.expiresAt).getTime() <= clock().getTime();
+          if (replayed) {
+            result = parseAgentEditorToolResult({
+              toolCallId: toolCall.toolCallId,
+              name: toolCall.name,
+              status: "reconciliation_required",
+              summary: "无法证明恢复前的画布写入是否已经提交。",
+              data: {
+                documentRevision: options.editorTools.getDocumentRevision?.() ?? 0,
+                error: {
+                  code: "missing_execution_receipt",
+                  message: "A replayed write request has no durable Execution Receipt.",
+                },
+              },
+            });
+          } else if (invalidLease) {
+            result = parseAgentEditorToolResult({
+              toolCallId: toolCall.toolCallId,
+              name: toolCall.name,
+              status: "rejected",
+              summary: "当前编辑器不持有该写执行租约。",
+              data: {
+                documentRevision: options.editorTools.getDocumentRevision?.() ?? 0,
+                error: {
+                  code: "invalid_write_lease",
+                  message: "The write request fencing token is not currently owned.",
+                },
+              },
+            });
+          } else if (
+            typeof event.payload.argumentsHash !== "string" ||
+            !options.editorTools.exportDocument ||
+            !options.editorTools.restoreDocument
+          ) {
+            result = parseAgentEditorToolResult({
+              toolCallId: toolCall.toolCallId,
+              name: toolCall.name,
+              status: "failed",
+              summary: "编辑器缺少持久画布写入能力。",
+              data: {
+                documentRevision: options.editorTools.getDocumentRevision?.() ?? 0,
+                error: {
+                  code: "missing_document_commit_capability",
+                  message: "The write request cannot produce a committed Execution Receipt.",
+                },
+              },
+            });
+          } else {
+            const existingBatchId =
+              event.batchId ??
+              activeTurns.get(event.conversationId)?.batchId ??
+              turnBatchIds.get(event.turnId);
+            const batchId = existingBatchId ?? createId();
+            const beforeRevision = options.editorTools.getDocumentRevision?.() ?? 0;
+            const beforeDocument: EditorDocument = options.editorTools.exportDocument();
+            result = options.editorTools.execute(toolCall, { batchId });
+            if (result.status === "changed") {
+              const afterRevision = result.data.documentRevision;
+              const document = options.editorTools.exportDocument();
+              try {
+                const commit = await options.config.documentCommitAdapter.commitAgentDocument({
+                  documentRef: options.config.documentRef,
+                  toolCallId: toolCall.toolCallId,
+                  batchId,
+                  fencingToken: toolCall.arguments.fencingToken,
+                  expectedRevision: toolCall.arguments.expectedRevision,
+                  beforeRevision,
+                  afterRevision,
+                  document,
+                });
+                receipt = {
+                  documentRef: options.config.documentRef,
+                  toolCallId: toolCall.toolCallId,
+                  batchId,
+                  fencingToken: toolCall.arguments.fencingToken,
+                  argumentsHash: event.payload.argumentsHash,
+                  expectedRevision: toolCall.arguments.expectedRevision,
+                  beforeRevision,
+                  afterRevision,
+                  result,
+                  commit: { commitId: commit.commitId, revision: commit.revision },
+                };
+                turnBatchIds.set(event.turnId, batchId);
+              } catch (error) {
+                const restored = options.editorTools.restoreDocument(beforeDocument);
+                result = parseAgentEditorToolResult({
+                  toolCallId: toolCall.toolCallId,
+                  name: toolCall.name,
+                  status: restored ? "failed" : "reconciliation_required",
+                  summary: restored
+                    ? "宿主文档提交失败，已恢复最后确认状态。"
+                    : "宿主文档提交失败且无法恢复确认状态。",
+                  data: {
+                    documentRevision: options.editorTools.getDocumentRevision?.() ?? beforeRevision,
+                    error: {
+                      code: restored ? "document_commit_failed" : "document_restore_failed",
+                      message: error instanceof Error ? error.message : String(error),
+                    },
+                  },
+                });
+              }
+            }
+          }
+        } else {
+          result = options.editorTools.execute(toolCall);
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         result = parseAgentEditorToolResult({
@@ -456,7 +580,11 @@ export function createEditorAgentRuntime(
         });
       }
       commandId = createId();
-      editorToolRuns.set(toolCall.toolCallId, { result, commandId });
+      editorToolRuns.set(toolCall.toolCallId, {
+        result,
+        commandId,
+        ...(receipt ? { receipt } : {}),
+      });
     }
     if (!commandId) return;
     if (result.status === "failed") {
@@ -492,15 +620,40 @@ export function createEditorAgentRuntime(
       : undefined;
     if (!candidates) options.editorTools.clearHighlights();
     if (state.value.activeConversationId === event.conversationId) syncState();
-    const accepted = await sendManagementCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
-      commandId,
-      commandType: "tool.result",
-      documentRef: options.config.documentRef,
-      conversationId: event.conversationId,
-      payload: { turnId: event.turnId, result },
-    });
+    const accepted = receipt
+      ? await sendManagementCommand({
+          protocolVersion: AGENT_PROTOCOL_VERSION,
+          commandId,
+          commandType: "tool.receipt",
+          documentRef: options.config.documentRef,
+          conversationId: event.conversationId,
+          payload: { turnId: event.turnId, receipt },
+        })
+      : await sendManagementCommand({
+          protocolVersion: AGENT_PROTOCOL_VERSION,
+          commandId,
+          commandType: "tool.result",
+          documentRef: options.config.documentRef,
+          conversationId: event.conversationId,
+          payload: { turnId: event.turnId, result },
+        });
     if (!accepted) clearToolAttention();
+  }
+
+  function scheduleEditorToolExecution(
+    event: Extract<AgentEvent, { eventType: "tool_call.requested" }>,
+    timeline: AgentTimelineItem[],
+    replayed = false,
+  ): void {
+    const existing = editorToolExecutions.get(event.payload.toolCall.toolCallId);
+    if (existing) {
+      void existing.then(() => executeRequestedEditorTool(event, timeline, replayed));
+      return;
+    }
+    const execution = executeRequestedEditorTool(event, timeline, replayed).finally(() => {
+      editorToolExecutions.delete(event.payload.toolCall.toolCallId);
+    });
+    editorToolExecutions.set(event.payload.toolCall.toolCallId, execution);
   }
 
   function projectConversationEvent(event: AgentEvent): boolean {
@@ -581,7 +734,7 @@ export function createEditorAgentRuntime(
         summary: event.payload.summary,
         status: "running",
       });
-      if (replayCaughtUp) void executeRequestedEditorTool(event, timeline);
+      if (replayCaughtUp) scheduleEditorToolExecution(event, timeline);
       else replayEditorRequests.set(event.payload.toolCall.toolCallId, { event, timeline });
     } else if (event.eventType === "tool_call.needs_clarification") {
       editorToolRuns.set(event.payload.result.toolCallId, {
@@ -1077,7 +1230,7 @@ export function createEditorAgentRuntime(
       if (disposed) return false;
       replayCaughtUp = true;
       for (const { event, timeline } of replayEditorRequests.values()) {
-        void executeRequestedEditorTool(event, timeline);
+        scheduleEditorToolExecution(event, timeline, true);
       }
       replayEditorRequests.clear();
       state.value.activeConversationId =
@@ -1350,6 +1503,8 @@ export function createEditorAgentRuntime(
     activeTurns.clear();
     supersededAttempts.clear();
     replayEditorRequests.clear();
+    editorToolExecutions.clear();
+    turnBatchIds.clear();
     conversations.clear();
     timelines.clear();
     state.value = {

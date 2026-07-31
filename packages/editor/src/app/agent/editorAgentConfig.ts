@@ -10,7 +10,10 @@ export interface AgentDocumentCommitRequest {
   documentRef: string;
   toolCallId: string;
   batchId: string;
+  fencingToken: number;
   expectedRevision: number;
+  beforeRevision: number;
+  afterRevision: number;
   document: EditorDocument;
 }
 

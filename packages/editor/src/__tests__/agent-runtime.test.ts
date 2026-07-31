@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createPinia, setActivePinia } from "pinia";
 
 import {
   AGENT_PROTOCOL_VERSION,
@@ -13,11 +14,13 @@ import {
 } from "@ek-aiot/agent-protocol";
 
 import {
+  createEditorToolExecutor,
   createEditorAgentRuntime,
   resolveEditorAgentConfig,
   type EditorAgentConfig,
 } from "../app/agent";
 import type { EditorToolExecutor } from "../app/agent/editorToolExecutor";
+import { createEditorStore } from "../stores/editor.store";
 
 const compatibleCapabilities: AgentCapabilities = {
   protocolVersion: AGENT_PROTOCOL_VERSION,
@@ -786,6 +789,341 @@ describe("editor Agent runtime", () => {
         },
       },
     });
+    runtime.dispose();
+  });
+
+  it("commits one optimistic nodes.create effect before sending its Execution Receipt", async () => {
+    setActivePinia(createPinia());
+    const store = createEditorStore(`agent-runtime-create-${crypto.randomUUID()}`)();
+    store.setMaterials([
+      {
+        type: "text_multi",
+        name: "多行文本",
+        category: "basic_shape",
+        thumbnail: "text.svg",
+        defaultVisual: { width: 120, height: 48, renderType: "text" },
+      },
+    ]);
+    const executor = createEditorToolExecutor({
+      store,
+      highlight: { show: vi.fn(), clear: vi.fn() },
+    });
+    let confirmCommit!: (value: { commitId: string; revision: number }) => void;
+    const commitAgentDocument = vi.fn(
+      () =>
+        new Promise<{ commitId: string; revision: number }>((resolve) => {
+          confirmCommit = resolve;
+        }),
+    );
+    const transport = new FakeAgentTransport();
+    const config = createCompleteConfig(transport);
+    config.documentCommitAdapter = { commitAgentDocument };
+    const ids = ["bootstrap", "batch-create", "receipt-command"];
+    const runtime = createEditorAgentRuntime({
+      config,
+      editorTools: executor,
+      ownerId: "editor-owner",
+      clock: () => new Date("2026-07-30T08:00:00.000Z"),
+      createId: () => ids.shift() ?? "unexpected",
+    });
+    await runtime.start();
+    transport.emit(
+      createEvent(
+        "lease-acquired",
+        "cursor-lease",
+        "write_lease.acquired",
+        {
+          ownerId: "editor-owner",
+          fencingToken: 11,
+          renewedAt: "2026-07-30T07:59:50.000Z",
+          expiresAt: "2099-07-30T08:00:30.000Z",
+        },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    const toolCall = {
+      toolCallId: "internal-create-1",
+      name: "nodes.create",
+      arguments: {
+        materialType: "text_multi",
+        worldPosition: { x: 160, y: 90 },
+        initial: { text: "设备总览" },
+        expectedRevision: store.documentRevision,
+        fencingToken: 11,
+      },
+    } as const;
+    const requested = createEvent(
+      "create-request-1",
+      "cursor-create-1",
+      "tool_call.requested",
+      { summary: "创建标题。", toolCall, argumentsHash: "a".repeat(64) },
+      "document-1",
+      "conversation-default",
+    );
+    transport.emit(requested);
+    transport.emit(
+      createEvent(
+        "create-request-duplicate",
+        "cursor-create-duplicate",
+        "tool_call.requested",
+        { summary: "创建标题。", toolCall, argumentsHash: "a".repeat(64) },
+        "document-1",
+        "conversation-default",
+      ),
+    );
+    await vi.waitFor(() => expect(store.nodes).toHaveLength(1));
+    expect(transport.commands.some((command) => command.commandType === "tool.receipt")).toBe(
+      false,
+    );
+    expect(commitAgentDocument).toHaveBeenCalledOnce();
+    expect(commitAgentDocument).toHaveBeenCalledWith({
+      documentRef: "document-1",
+      toolCallId: "internal-create-1",
+      batchId: "batch-create",
+      fencingToken: 11,
+      beforeRevision: 0,
+      afterRevision: 1,
+      expectedRevision: 0,
+      document: store.exportDocument(),
+    });
+
+    confirmCommit({ commitId: "commit-create-1", revision: 42 });
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.filter((command) => command.commandType === "tool.receipt"),
+      ).toHaveLength(2),
+    );
+    expect(store.nodes).toHaveLength(1);
+    expect(
+      transport.commands.filter((command) => command.commandType === "tool.receipt")[0],
+    ).toEqual(transport.commands.filter((command) => command.commandType === "tool.receipt")[1]);
+    expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+      commandId: "receipt-command",
+      commandType: "tool.receipt",
+      payload: {
+        receipt: {
+          documentRef: "document-1",
+          toolCallId: "internal-create-1",
+          batchId: "batch-create",
+          argumentsHash: "a".repeat(64),
+          beforeRevision: 0,
+          afterRevision: 1,
+          commit: { commitId: "commit-create-1", revision: 42 },
+        },
+      },
+    });
+    runtime.dispose();
+  });
+
+  it("restores the last confirmed document when a nodes.create commit definitely fails", async () => {
+    setActivePinia(createPinia());
+    const store = createEditorStore(`agent-runtime-rollback-${crypto.randomUUID()}`)();
+    store.setMaterials([
+      {
+        type: "text_multi",
+        name: "多行文本",
+        category: "basic_shape",
+        thumbnail: "text.svg",
+        defaultVisual: { width: 120, height: 48, renderType: "text" },
+      },
+    ]);
+    const executor = createEditorToolExecutor({
+      store,
+      highlight: { show: vi.fn(), clear: vi.fn() },
+    });
+    const transport = new FakeAgentTransport();
+    const config = createCompleteConfig(transport);
+    config.documentCommitAdapter = {
+      commitAgentDocument: vi.fn().mockRejectedValue(new Error("host save failed")),
+    };
+    const runtime = createEditorAgentRuntime({
+      config,
+      editorTools: executor,
+      ownerId: "editor-owner",
+      clock: () => new Date("2026-07-30T08:00:00.000Z"),
+      createId: (() => {
+        const ids = ["bootstrap", "batch-failed", "failed-result-command"];
+        return () => ids.shift() ?? "unexpected";
+      })(),
+    });
+    await runtime.start();
+    transport.emit(
+      createEvent("lease-for-failure", "cursor-lease-failure", "write_lease.acquired", {
+        ownerId: "editor-owner",
+        fencingToken: 12,
+        renewedAt: "2026-07-30T07:59:50.000Z",
+        expiresAt: "2099-07-30T08:00:30.000Z",
+      }),
+    );
+    transport.emit(
+      createEvent("failed-create-request", "cursor-failed-create", "tool_call.requested", {
+        summary: "创建标题。",
+        argumentsHash: "b".repeat(64),
+        toolCall: {
+          toolCallId: "internal-create-failed",
+          name: "nodes.create",
+          arguments: {
+            materialType: "text_multi",
+            worldPosition: { x: 160, y: 90 },
+            expectedRevision: 0,
+            fencingToken: 12,
+          },
+        },
+      }),
+    );
+
+    await vi.waitFor(() => expect(store.nodes).toHaveLength(0));
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandId: "failed-result-command",
+        commandType: "tool.result",
+        payload: {
+          result: {
+            toolCallId: "internal-create-failed",
+            status: "failed",
+            data: { error: { code: "document_commit_failed" } },
+          },
+        },
+      }),
+    );
+    expect(transport.commands.some((command) => command.commandType === "tool.receipt")).toBe(
+      false,
+    );
+    runtime.dispose();
+  });
+
+  it("does not commit no-op, revision-conflict, or invalid-lease nodes.create requests", async () => {
+    const transport = new FakeAgentTransport();
+    const config = createCompleteConfig(transport);
+    const commitAgentDocument = vi.fn();
+    config.documentCommitAdapter = { commitAgentDocument };
+    const execute = vi
+      .fn<EditorToolExecutor["execute"]>()
+      .mockImplementationOnce((toolCall) => ({
+        toolCallId: toolCall.toolCallId,
+        name: "nodes.create",
+        status: "noop",
+        summary: "素材节点未发生变化。",
+        data: { documentRevision: 7, previousDocumentRevision: 7, targetIds: [] },
+      }))
+      .mockImplementationOnce((toolCall) => ({
+        toolCallId: toolCall.toolCallId,
+        name: "nodes.create",
+        status: "revision_conflict",
+        summary: "文档 revision 已变化。",
+        data: { documentRevision: 7, targetIds: [] },
+      }));
+    const editorTools: EditorToolExecutor = {
+      execute,
+      getDocumentRevision: () => 7,
+      exportDocument: () => ({
+        schemaVersion: 1,
+        canvas: {
+          sizeMode: "fit",
+          fixedSize: { width: 1920, height: 1080 },
+          backgroundColor: "#ffffff",
+          grid: { enabled: true, size: 20, color: "#d1d5db", opacity: 0.5, strokeWidth: 1 },
+        },
+        nodes: [],
+      }),
+      restoreDocument: () => true,
+      clearHighlights: vi.fn(),
+    };
+    const ids = [
+      "bootstrap",
+      "batch-noop",
+      "result-noop",
+      "batch-conflict",
+      "result-conflict",
+      "result-invalid-lease",
+      "result-expired-lease",
+    ];
+    let now = new Date("2026-07-30T08:00:00.000Z");
+    const runtime = createEditorAgentRuntime({
+      config,
+      editorTools,
+      ownerId: "editor-owner",
+      clock: () => now,
+      createId: () => ids.shift() ?? "unexpected",
+    });
+    await runtime.start();
+    transport.emit(
+      createEvent("lease-for-nonchanged", "cursor-lease-nonchanged", "write_lease.acquired", {
+        ownerId: "editor-owner",
+        fencingToken: 13,
+        renewedAt: "2026-07-30T07:59:50.000Z",
+        expiresAt: "2026-07-30T08:00:30.000Z",
+      }),
+    );
+    const request = (toolCallId: string, fencingToken: number) =>
+      createEvent(`${toolCallId}-event`, `${toolCallId}-cursor`, "tool_call.requested", {
+        summary: "创建素材。",
+        argumentsHash: "c".repeat(64),
+        toolCall: {
+          toolCallId,
+          name: "nodes.create",
+          arguments: {
+            materialType: "device",
+            worldPosition: { x: 40, y: 50 },
+            expectedRevision: 7,
+            fencingToken,
+          },
+        },
+      });
+
+    transport.emit(request("create-noop", 13));
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandId: "result-noop",
+        commandType: "tool.result",
+        payload: { result: { status: "noop" } },
+      }),
+    );
+    transport.emit(request("create-conflict", 13));
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandId: "result-conflict",
+        commandType: "tool.result",
+        payload: { result: { status: "revision_conflict" } },
+      }),
+    );
+    transport.emit(request("create-invalid-lease", 99));
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandId: "result-invalid-lease",
+        commandType: "tool.result",
+        payload: {
+          result: { status: "rejected", data: { error: { code: "invalid_write_lease" } } },
+        },
+      }),
+    );
+    now = new Date("2026-07-30T08:00:31.000Z");
+    transport.emit(request("create-expired-lease", 13));
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandId: "result-expired-lease",
+        commandType: "tool.result",
+        payload: {
+          result: { status: "rejected", data: { error: { code: "invalid_write_lease" } } },
+        },
+      }),
+    );
+
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ toolCallId: "create-noop" }),
+      {
+        batchId: "batch-noop",
+      },
+    );
+    expect(execute).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ toolCallId: "create-conflict" }),
+      { batchId: "batch-conflict" },
+    );
+    expect(commitAgentDocument).not.toHaveBeenCalled();
     runtime.dispose();
   });
 

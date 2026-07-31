@@ -39,7 +39,9 @@ import {
   createUpdateRuntimeHttpDatasetCommand,
   type DocumentCommand,
   type DocumentCommandExecutionResult,
+  type DocumentCommandHistoryMetadata,
   type DocumentLifecycleType,
+  type CommandManagerExecuteOptions,
   type AlignKind,
   type DistributeKind,
   type HeadlessEditor,
@@ -76,11 +78,12 @@ function failed<TOutput extends JsonValue = JsonValue>(
 function execute<TOutput extends JsonValue>(
   context: EditorActionContext,
   factory: () => DocumentCommand<TOutput>,
+  options: CommandManagerExecuteOptions = {},
 ): DocumentCommandExecutionResult<TOutput> {
   if (context.isDisposed()) return failed("Editor store has been disposed");
   cancelTransientInteractions(context);
   try {
-    return context.editor.execute(factory());
+    return context.editor.execute(factory(), options);
   } catch {
     return failed("Could not prepare editor command");
   }
@@ -164,6 +167,16 @@ export function createEditorActions(context: EditorActionContext) {
             message: "Editor store has been disposed",
           } as const)
         : (cancelTransientInteractions(context), context.editor.redo()),
+    canUndoBatch: (batchId: string) =>
+      !context.isDisposed() && context.editor.canUndoBatch(batchId),
+    undoBatch: (batchId: string) =>
+      context.isDisposed()
+        ? Object.freeze({
+            status: "failed",
+            reason: "reentrant",
+            message: "Editor store has been disposed",
+          } as const)
+        : (cancelTransientInteractions(context), context.editor.undoBatch(batchId)),
     dispatchHotkeyAction: (action: HeadlessHotkeyAction) => {
       if (context.isDisposed()) return;
       cancelTransientInteractions(context);
@@ -173,6 +186,7 @@ export function createEditorActions(context: EditorActionContext) {
       materialType: string;
       dropWorld: { x: number; y: number };
       textMultiFallback?: string;
+      history?: DocumentCommandHistoryMetadata;
     }) => {
       const material = context.editor
         .getSnapshot()
@@ -184,7 +198,11 @@ export function createEditorActions(context: EditorActionContext) {
         textMultiFallback: params.textMultiFallback,
         fallbackTextMultiFallback: ZH_CN_MESSAGES.defaults.textMultiFallback,
       };
-      return execute(context, () => createAddNodeFromMaterialCommand(input));
+      return execute(
+        context,
+        () => createAddNodeFromMaterialCommand(input),
+        params.history ? { history: params.history } : {},
+      );
     },
     patchNodeText: (params: { id: string; text: string }) => {
       const input = { ...params };
