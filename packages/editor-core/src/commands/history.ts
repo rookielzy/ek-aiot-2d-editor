@@ -41,6 +41,17 @@ export interface ResolvedHistoryTargets {
   readonly redoTarget: ResolvedHistoryTarget | null;
 }
 
+export function areResolvedHistoryTargetsEqual(
+  first: ResolvedHistoryTarget | null,
+  second: ResolvedHistoryTarget,
+): boolean {
+  return (
+    first?.kind === second.kind &&
+    first.id === second.id &&
+    first.commandType === second.commandType
+  );
+}
+
 function copyMergeDescriptor(
   merge: DocumentCommandMergeDescriptor | undefined,
 ): DocumentCommandMergeDescriptor | undefined {

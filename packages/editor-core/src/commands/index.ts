@@ -13,6 +13,7 @@ export type {
   EditorDocumentValidationResult,
 } from "./documentValue";
 export { CommandManager } from "./commandManager";
+export { areResolvedHistoryTargetsEqual } from "./history";
 export type { ResolvedHistoryTarget, ResolvedHistoryTargets } from "./history";
 export type {
   CommandManagerDocumentChangeListener,

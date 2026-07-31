@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { CommandHistoryLedger, HISTORY_LIMIT, HISTORY_MERGE_WINDOW_MS } from "../history";
+import {
+  areResolvedHistoryTargetsEqual,
+  CommandHistoryLedger,
+  HISTORY_LIMIT,
+  HISTORY_MERGE_WINDOW_MS,
+} from "../history";
 import { commitEditorDocument } from "../documentValue";
 import { buildDocument } from "./command-manager.fixtures";
 
@@ -24,6 +29,18 @@ function assertHistoryOwnershipTypes(): void {
 void assertHistoryOwnershipTypes;
 
 describe("CommandHistoryLedger", () => {
+  it("compares resolved targets by their complete stable identity", () => {
+    const target = { kind: "entry", id: "history-1", commandType: "node.move" } as const;
+
+    expect(areResolvedHistoryTargetsEqual(target, { ...target })).toBe(true);
+    expect(areResolvedHistoryTargetsEqual(null, target)).toBe(false);
+    expect(areResolvedHistoryTargetsEqual(target, { ...target, kind: "batch" })).toBe(false);
+    expect(areResolvedHistoryTargetsEqual(target, { ...target, id: "history-2" })).toBe(false);
+    expect(areResolvedHistoryTargetsEqual(target, { ...target, commandType: "node.resize" })).toBe(
+      false,
+    );
+  });
+
   it("只接收显式取得所有权的冻结文档，复用 navigation 引用并对 past 应用 50 条上限", () => {
     const ledger = new CommandHistoryLedger();
     const shallowFrozen = buildDocument(2);

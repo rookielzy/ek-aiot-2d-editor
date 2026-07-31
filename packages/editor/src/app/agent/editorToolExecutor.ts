@@ -5,9 +5,9 @@ import {
   type AgentEditorToolResult,
 } from "@ek-aiot/agent-protocol";
 import {
+  areResolvedHistoryTargetsEqual,
   isTextNodeType,
   type DocumentCommandExecutionResult,
-  type ResolvedHistoryTarget,
 } from "@ek-aiot/2d-editor-core";
 
 import type { EditorStore } from "../../stores/editor.store";
@@ -904,17 +904,6 @@ export function createEditorToolExecutor(
     });
   }
 
-  function historyTargetsMatch(
-    current: ResolvedHistoryTarget | null,
-    requested: ResolvedHistoryTarget,
-  ): boolean {
-    return (
-      current?.kind === requested.kind &&
-      current.id === requested.id &&
-      current.commandType === requested.commandType
-    );
-  }
-
   function navigateHistory(
     toolCall: Extract<UntargetedPersistentToolCall, { name: "history.undo" | "history.redo" }>,
     context: EditorToolExecutionContext,
@@ -924,7 +913,7 @@ export function createEditorToolExecutor(
     const targets = options.store.getResolvedHistoryTargets();
     const currentTarget =
       toolCall.name === "history.undo" ? targets.undoTarget : targets.redoTarget;
-    if (!historyTargetsMatch(currentTarget, toolCall.arguments.target)) {
+    if (!areResolvedHistoryTargetsEqual(currentTarget, toolCall.arguments.target)) {
       return parseAgentEditorToolResult({
         toolCallId: toolCall.toolCallId,
         name: toolCall.name,

@@ -1,6 +1,7 @@
 import type { EditorDocument } from "../types/schema";
 import { resolveIssuedDocumentCommand } from "./commandIssuer";
 import {
+  areResolvedHistoryTargetsEqual,
   CommandHistoryLedger,
   type ResolvedHistoryTarget,
   type ResolvedHistoryTargets,
@@ -169,17 +170,6 @@ function navigationNoOp(): CommandManagerNavigationResult {
 
 function navigationChanged(): CommandManagerNavigationResult {
   return Object.freeze({ status: "changed" as const });
-}
-
-function targetsMatch(
-  current: ResolvedHistoryTarget | null,
-  requested: ResolvedHistoryTarget,
-): boolean {
-  return (
-    current?.kind === requested.kind &&
-    current.id === requested.id &&
-    current.commandType === requested.commandType
-  );
 }
 
 function lifecycleFailure(message: string): CommandManagerLifecycleResult {
@@ -560,14 +550,14 @@ export class CommandManager {
   }
 
   undoResolved(target: ResolvedHistoryTarget): CommandManagerNavigationResult {
-    if (!targetsMatch(this.#history.getResolvedTargets().undoTarget, target)) {
+    if (!areResolvedHistoryTargetsEqual(this.#history.getResolvedTargets().undoTarget, target)) {
       return navigationNoOp();
     }
     return target.kind === "batch" ? this.undoBatch(target.id) : this.#navigate("undo");
   }
 
   redoResolved(target: ResolvedHistoryTarget): CommandManagerNavigationResult {
-    if (!targetsMatch(this.#history.getResolvedTargets().redoTarget, target)) {
+    if (!areResolvedHistoryTargetsEqual(this.#history.getResolvedTargets().redoTarget, target)) {
       return navigationNoOp();
     }
     return target.kind === "batch" ? this.#redoBatch(target.id) : this.#navigate("redo");
