@@ -19,10 +19,7 @@ describe("protocolV1", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    const reduced = reduceBindingValuesByServerMessageV1(
-      { "device-1:old": 0 },
-      result.value,
-    );
+    const reduced = reduceBindingValuesByServerMessageV1({ "device-1:old": 0 }, result.value);
     expect(reduced).toEqual({ "device-1:temp": 26.5, "device-1:online": true });
   });
 

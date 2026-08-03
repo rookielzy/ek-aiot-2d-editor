@@ -34,15 +34,13 @@ export function createStageUi(params: {
   let stageUiTheme: StageUiTheme = params.initialTheme;
   let stageUiMessages: StageUiMessages = params.initialMessages;
 
-  let deps:
-    | {
-        nodeTheme: NodeThemeHandle;
-        textEditOverlay: TextEditOverlayHandle;
-        worldLayer: Konva.Layer;
-        uiLayer: Konva.Layer;
-        getPipeEdit: () => PipeEditHandle | null;
-      }
-    | null = null;
+  let deps: {
+    nodeTheme: NodeThemeHandle;
+    textEditOverlay: TextEditOverlayHandle;
+    worldLayer: Konva.Layer;
+    uiLayer: Konva.Layer;
+    getPipeEdit: () => PipeEditHandle | null;
+  } | null = null;
 
   function getUiTheme(): StageUiTheme {
     return stageUiTheme;
@@ -129,4 +127,3 @@ export function createStageUi(params: {
     attach,
   };
 }
-

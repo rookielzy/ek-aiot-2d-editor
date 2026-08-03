@@ -109,4 +109,3 @@ export function unionRects(rects: Rect[]): Rect | null {
     height: maxY - minY,
   };
 }
-

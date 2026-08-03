@@ -140,7 +140,9 @@ export function createNodeRenderUpdate(params: {
     text.height(Math.max(node.visual.height - 16, 1));
     text.fill(theme.warning);
     text.fontSize(Math.max(12, Math.min(node.visual.height * 0.18, 18)));
-    text.text(`${messages.materialWarning.title}\n${messages.materialWarning.typePrefix}: ${node.type}`);
+    text.text(
+      `${messages.materialWarning.title}\n${messages.materialWarning.typePrefix}: ${node.type}`,
+    );
     return true;
   }
 
@@ -252,4 +254,3 @@ export function createNodeRenderUpdate(params: {
     shouldRecreateNodeRender,
   };
 }
-

@@ -1,11 +1,7 @@
 import Konva from "konva";
 
 import type { DataBindingItem, MaterialRenderType, NodeInstance } from "../types/schema";
-import {
-  isSingleLineTextType,
-  isTextNodeType,
-  normalizeTextForNodeType,
-} from "../utils/nodeTypes";
+import { isSingleLineTextType, isTextNodeType, normalizeTextForNodeType } from "../utils/nodeTypes";
 
 import { formatBindingPreviewText } from "./bindingText";
 import { buildRegularPolygonPoints, resolvePipeArrowSize } from "./math";

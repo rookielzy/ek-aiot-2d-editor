@@ -77,43 +77,43 @@
 
 ## 3. 核心需求层级列表（Hierarchical Feature List）
 
-| L1 领域（Domain） | L2 模块（Module） | L3 功能（Feature） | L4 子功能（Sub-feature） | 功能描述（Description） | 备注（Notes） |
-| --- | --- | --- | --- | --- | --- |
-| 1. 壳层基础设施（M1） | 1.1 Runtime UI 输入 | 1.1.1 `EditorShell` props 扩展 | `theme / locale / messages / materials / materialMergeStrategy` | 宿主可通过运行态输入控制主题、语言、物料 | 不进 `EditorDocument` |
-|  | 1.2 Runtime Context | 1.2.1 UI context | provider / injector | 下发 resolved theme、messages、css vars | 类似现有 store context |
-| 2. 主题能力（M1/M2） | 2.1 主题模型 | 2.1.1 模式 | `light / dark / system` | 支持显式主题与跟随系统 | `system` 为推荐默认 |
-|  | 2.2 Chrome 主题化 | 2.2.1 壳层组件 | toolbar / material panel / sidebar / button / input / hint | 编辑器 UI 壳层统一走主题 token | 不改布局结构 |
-|  | 2.3 Canvas UI 主题化 | 2.3.1 交互辅助 UI | selection / guide / transformer / vertex handles / textarea overlay / placeholder | Canvas 交互辅助视觉跟随主题 | 不改业务图元静态色 |
-|  | 2.4 主题边界 | 2.4.1 文档内容隔离 | canvas 背景 / node fill / stroke / runtime rules | 主题不自动覆盖用户图纸内容 | Must |
-| 3. 国际化（M2/M3） | 3.1 语言包 | 3.1.1 内置 locale | `zh-CN / en-US` | 内置两套语言包 | 类型严格 |
-|  | 3.1 语言包 | 3.1.2 局部覆写 | `messages` partial merge | 宿主可局部替换文案 | 品牌词入口 |
-|  | 3.2 文案覆盖 | 3.2.1 UI chrome | label / tooltip / helper / button | 覆盖组件层主文案 | 清理中文硬编码 |
-|  | 3.2 文案覆盖 | 3.2.2 提示反馈 | confirm / success / error wrapper | 导入导出、提示反馈可本地化 | codec 原始错误可透传 |
-|  | 3.3 默认命名 | 3.3.1 新建对象默认值 | 新管道 / 新测点 / 空文本 fallback / 内置物料名 | 新建默认值跟随 locale | 不回写历史文档 |
-| 4. 通用化（M4） | 4.1 物料扩展 | 4.1.1 append | 宿主增补 / 覆盖内置物料 | 兼容现有内置工业物料集 | 同 type 宿主优先 |
-|  | 4.1 物料扩展 | 4.1.2 replace | 宿主完全替换内置物料 | 适配非工业或品牌定制场景 | Must |
-|  | 4.2 壳层收口 | 4.2.1 demo 清理 | 移除正式 toolbar 的 `Add demo node` | 降低 demo 感与工程残留 | playground 承接 |
-| 5. 交付收口（M4） | 5.1 Playground | 5.1.1 演示入口 | theme / locale / materials / demo node 控制 | 用于联调与验证对外 API | 本地演示应用 |
-|  | 5.2 Docs | 5.2.1 文档更新 | README / architecture / integration / faq | 明确新增 props、边界、约束 | Must |
+| L1 领域（Domain）     | L2 模块（Module）    | L3 功能（Feature）             | L4 子功能（Sub-feature）                                                          | 功能描述（Description）                  | 备注（Notes）          |
+| --------------------- | -------------------- | ------------------------------ | --------------------------------------------------------------------------------- | ---------------------------------------- | ---------------------- |
+| 1. 壳层基础设施（M1） | 1.1 Runtime UI 输入  | 1.1.1 `EditorShell` props 扩展 | `theme / locale / messages / materials / materialMergeStrategy`                   | 宿主可通过运行态输入控制主题、语言、物料 | 不进 `EditorDocument`  |
+|                       | 1.2 Runtime Context  | 1.2.1 UI context               | provider / injector                                                               | 下发 resolved theme、messages、css vars  | 类似现有 store context |
+| 2. 主题能力（M1/M2）  | 2.1 主题模型         | 2.1.1 模式                     | `light / dark / system`                                                           | 支持显式主题与跟随系统                   | `system` 为推荐默认    |
+|                       | 2.2 Chrome 主题化    | 2.2.1 壳层组件                 | toolbar / material panel / sidebar / button / input / hint                        | 编辑器 UI 壳层统一走主题 token           | 不改布局结构           |
+|                       | 2.3 Canvas UI 主题化 | 2.3.1 交互辅助 UI              | selection / guide / transformer / vertex handles / textarea overlay / placeholder | Canvas 交互辅助视觉跟随主题              | 不改业务图元静态色     |
+|                       | 2.4 主题边界         | 2.4.1 文档内容隔离             | canvas 背景 / node fill / stroke / runtime rules                                  | 主题不自动覆盖用户图纸内容               | Must                   |
+| 3. 国际化（M2/M3）    | 3.1 语言包           | 3.1.1 内置 locale              | `zh-CN / en-US`                                                                   | 内置两套语言包                           | 类型严格               |
+|                       | 3.1 语言包           | 3.1.2 局部覆写                 | `messages` partial merge                                                          | 宿主可局部替换文案                       | 品牌词入口             |
+|                       | 3.2 文案覆盖         | 3.2.1 UI chrome                | label / tooltip / helper / button                                                 | 覆盖组件层主文案                         | 清理中文硬编码         |
+|                       | 3.2 文案覆盖         | 3.2.2 提示反馈                 | confirm / success / error wrapper                                                 | 导入导出、提示反馈可本地化               | codec 原始错误可透传   |
+|                       | 3.3 默认命名         | 3.3.1 新建对象默认值           | 新管道 / 新测点 / 空文本 fallback / 内置物料名                                    | 新建默认值跟随 locale                    | 不回写历史文档         |
+| 4. 通用化（M4）       | 4.1 物料扩展         | 4.1.1 append                   | 宿主增补 / 覆盖内置物料                                                           | 兼容现有内置工业物料集                   | 同 type 宿主优先       |
+|                       | 4.1 物料扩展         | 4.1.2 replace                  | 宿主完全替换内置物料                                                              | 适配非工业或品牌定制场景                 | Must                   |
+|                       | 4.2 壳层收口         | 4.2.1 demo 清理                | 移除正式 toolbar 的 `Add demo node`                                               | 降低 demo 感与工程残留                   | playground 承接        |
+| 5. 交付收口（M4）     | 5.1 Playground       | 5.1.1 演示入口                 | theme / locale / materials / demo node 控制                                       | 用于联调与验证对外 API                   | 本地演示应用           |
+|                       | 5.2 Docs             | 5.2.1 文档更新                 | README / architecture / integration / faq                                         | 明确新增 props、边界、约束               | Must                   |
 
 ## 4. 功能优先级评估（Priority Table）
 
 > 方法：MoSCoW + 里程碑。  
 > 原则：先补 runtime 基础层与 token/message 基础层，再批量替换壳层与 stage，最后收口物料扩展、playground 与 docs。
 
-| 功能（Feature） | Method | 优先级 | 成本 | 依赖 | 里程碑 | 依据（Rationale） |
-| --- | --- | --- | --- | --- | --- | --- |
-| `EditorShell` runtime props 扩展 | MoSCoW | Must | M | 无 | M1 | 所有 V5.0 能力入口 |
-| Runtime UI context | MoSCoW | Must | S | props 扩展 | M1 | 降低后续组件改造耦合 |
-| Theme token + CSS vars | MoSCoW | Must | M | runtime context | M1 | 主题能力的长期基础 |
-| Canvas UI 主题化 | MoSCoW | Must | M | theme token | M2 | 不做会出现明显视觉穿帮 |
-| 内置 `zh-CN / en-US` 语言包 | MoSCoW | Must | M | runtime context | M2 | 国际化最小可用交付 |
-| UI 文案覆盖 | MoSCoW | Must | M | 消息包 | M3 | 清理当前硬编码主战场 |
-| 默认命名国际化 | MoSCoW | Must | M | 消息包 | M3 | 避免新增对象仍是中文硬编码 |
-| 物料 `append / replace` | MoSCoW | Must | M | runtime props | M4 | 直接决定“是否更通用” |
-| demo 按钮移出正式 toolbar | MoSCoW | Should | S | playground 调整 | M4 | 提升产品完成度 |
-| docs / playground 更新 | MoSCoW | Must | M | 功能定案 | M4 | 对外可交付闭环 |
-| 物料搜索 / 收藏 / 最近使用 | MoSCoW | Could | M | 物料扩展 | Deferred | 有价值，但不宜把 V5.0 拉成大重构 |
+| 功能（Feature）                  | Method | 优先级 | 成本 | 依赖            | 里程碑   | 依据（Rationale）                |
+| -------------------------------- | ------ | ------ | ---- | --------------- | -------- | -------------------------------- |
+| `EditorShell` runtime props 扩展 | MoSCoW | Must   | M    | 无              | M1       | 所有 V5.0 能力入口               |
+| Runtime UI context               | MoSCoW | Must   | S    | props 扩展      | M1       | 降低后续组件改造耦合             |
+| Theme token + CSS vars           | MoSCoW | Must   | M    | runtime context | M1       | 主题能力的长期基础               |
+| Canvas UI 主题化                 | MoSCoW | Must   | M    | theme token     | M2       | 不做会出现明显视觉穿帮           |
+| 内置 `zh-CN / en-US` 语言包      | MoSCoW | Must   | M    | runtime context | M2       | 国际化最小可用交付               |
+| UI 文案覆盖                      | MoSCoW | Must   | M    | 消息包          | M3       | 清理当前硬编码主战场             |
+| 默认命名国际化                   | MoSCoW | Must   | M    | 消息包          | M3       | 避免新增对象仍是中文硬编码       |
+| 物料 `append / replace`          | MoSCoW | Must   | M    | runtime props   | M4       | 直接决定“是否更通用”             |
+| demo 按钮移出正式 toolbar        | MoSCoW | Should | S    | playground 调整 | M4       | 提升产品完成度                   |
+| docs / playground 更新           | MoSCoW | Must   | M    | 功能定案        | M4       | 对外可交付闭环                   |
+| 物料搜索 / 收藏 / 最近使用       | MoSCoW | Could  | M    | 物料扩展        | Deferred | 有价值，但不宜把 V5.0 拉成大重构 |
 
 ## 5. 对外 API 与数据策略（API / Data Contract）
 

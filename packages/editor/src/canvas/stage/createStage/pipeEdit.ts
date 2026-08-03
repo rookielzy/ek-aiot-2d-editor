@@ -10,11 +10,7 @@ import {
 
 import type { NodeRenderRef, StageUiTheme } from "../types";
 import type { SnapReferenceRect } from "../snapping";
-import {
-  getSegmentKind,
-  isOrthogonalCorner,
-  isOrthogonalPolyline,
-} from "../pipeVertexEdit";
+import { getSegmentKind, isOrthogonalCorner, isOrthogonalPolyline } from "../pipeVertexEdit";
 
 import type { SnapGuidesHandle } from "./snapGuides";
 import type { PipeSnapHandle } from "./pipeSnap";
@@ -124,7 +120,10 @@ export function createPipeEdit(params: {
     applyHandleScale();
   }
 
-  function applyPreviewFromWorldPoints(input: { nodeId: string; pointsWorld: PipePoint[] }): boolean {
+  function applyPreviewFromWorldPoints(input: {
+    nodeId: string;
+    pointsWorld: PipePoint[];
+  }): boolean {
     return applyPipeEditPreviewFromWorldPoints({
       nodeId: input.nodeId,
       pointsWorld: input.pointsWorld,

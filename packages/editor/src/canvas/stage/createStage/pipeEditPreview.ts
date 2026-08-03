@@ -56,4 +56,3 @@ export function applyPipeEditPreviewFromWorldPoints(input: {
   input.worldLayer.batchDraw();
   return true;
 }
-

@@ -49,7 +49,9 @@ export function createNodeTheme(params: {
       const node = params.nodeIdToNode.get(nodeId);
       if (!node) continue;
 
-      warningText.text(`${messages.materialWarning.title}\n${messages.materialWarning.typePrefix}: ${node.type}`);
+      warningText.text(
+        `${messages.materialWarning.title}\n${messages.materialWarning.typePrefix}: ${node.type}`,
+      );
       changed = true;
     }
 
@@ -94,6 +96,9 @@ export function createNodeTheme(params: {
     }
   }
 
-  return { refreshTextNodeFallbacks, refreshMissingMaterialWarnings, applyThemeToNodeHelperArtifacts };
+  return {
+    refreshTextNodeFallbacks,
+    refreshMissingMaterialWarnings,
+    applyThemeToNodeHelperArtifacts,
+  };
 }
-

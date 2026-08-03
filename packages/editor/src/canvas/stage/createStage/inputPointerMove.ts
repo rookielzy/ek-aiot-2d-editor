@@ -1,7 +1,11 @@
 import Konva from "konva";
 
 import type { NodeInstance, PipePoint } from "../../../types/schema";
-import { EditorTool, type EditorTool as EditorToolValue, type SnappingConfig } from "../../../types/interaction";
+import {
+  EditorTool,
+  type EditorTool as EditorToolValue,
+  type SnappingConfig,
+} from "../../../types/interaction";
 
 import { clampWorldPosition, normalizeRect, rectsIntersect } from "../math";
 import { resolveSnapOffset, type SnapReferenceRect } from "../snapping";
@@ -192,7 +196,8 @@ export function createPointerMoveHandlers(params: {
       return;
     }
 
-    if (!state.nodeDragPointerStart || !state.nodeDragPointerLatest || !state.nodeDragHitNodeId) return;
+    if (!state.nodeDragPointerStart || !state.nodeDragPointerLatest || !state.nodeDragHitNodeId)
+      return;
     params.preventDefault(event);
 
     const pointer = params.setPointerPositions(event);
@@ -243,7 +248,9 @@ export function createPointerMoveHandlers(params: {
       ? resolveSnapOffset({
           dragRect,
           referenceRects: state.nodeDragSession.referenceRects,
-          gridSize: params.getCanvasConfig().grid.enabled ? params.getCanvasConfig().grid.size : null,
+          gridSize: params.getCanvasConfig().grid.enabled
+            ? params.getCanvasConfig().grid.size
+            : null,
           thresholdWorld,
         })
       : { dx: 0, dy: 0, matchX: null, matchY: null };
@@ -345,8 +352,14 @@ export function createPointerMoveHandlers(params: {
       const isDrag = movedDistance >= params.dragThreshold;
 
       if (isDrag) {
-        const viewportRect = normalizeRect(state.selectionPointerStart, state.selectionPointerLatest);
-        const worldA = params.viewTransform.viewportToWorld({ x: viewportRect.x, y: viewportRect.y });
+        const viewportRect = normalizeRect(
+          state.selectionPointerStart,
+          state.selectionPointerLatest,
+        );
+        const worldA = params.viewTransform.viewportToWorld({
+          x: viewportRect.x,
+          y: viewportRect.y,
+        });
         const worldB = params.viewTransform.viewportToWorld({
           x: viewportRect.x + viewportRect.width,
           y: viewportRect.y + viewportRect.height,
@@ -392,4 +405,3 @@ export function createPointerMoveHandlers(params: {
 
   return { onMouseMove, onMouseUp };
 }
-

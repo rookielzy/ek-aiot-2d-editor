@@ -176,7 +176,9 @@ function buildDocument(): EditorDocument {
 describe("collectRequiredBindingKeys", () => {
   it("聚合 dataBindings + visualRules + pipe flow key 并去重", () => {
     const keys = collectRequiredBindingKeys(buildDocument());
-    expect(new Set(keys)).toEqual(new Set(["dev-1:temp", "dev-1:alarm", "dev-2:flow", "dev-2:speed"]));
+    expect(new Set(keys)).toEqual(
+      new Set(["dev-1:temp", "dev-1:alarm", "dev-2:flow", "dev-2:speed"]),
+    );
   });
 
   it("节点结构异常时返回空列表", () => {

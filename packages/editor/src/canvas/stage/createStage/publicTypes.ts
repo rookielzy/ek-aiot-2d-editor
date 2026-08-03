@@ -1,11 +1,6 @@
 import type Konva from "konva";
 
-import type {
-  CanvasConfig,
-  MaterialItem,
-  NodeInstance,
-  PipePoint,
-} from "../../../types/schema";
+import type { CanvasConfig, MaterialItem, NodeInstance, PipePoint } from "../../../types/schema";
 import type {
   EditorMode as EditorModeValue,
   EditorTool as EditorToolValue,
@@ -54,4 +49,3 @@ export interface StageHandle {
   exportPng: (options: ExportPngOptions) => Promise<Blob>;
   destroy: () => void;
 }
-

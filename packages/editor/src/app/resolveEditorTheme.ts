@@ -4,9 +4,7 @@ import {
   type ResolvedEditorTheme,
 } from "../types/ui";
 
-export function resolveEditorTheme(
-  themeMode: EditorThemeModeValue,
-): ResolvedEditorTheme {
+export function resolveEditorTheme(themeMode: EditorThemeModeValue): ResolvedEditorTheme {
   if (themeMode === EditorThemeMode.LIGHT) return EditorThemeMode.LIGHT;
   if (themeMode === EditorThemeMode.DARK) return EditorThemeMode.DARK;
 

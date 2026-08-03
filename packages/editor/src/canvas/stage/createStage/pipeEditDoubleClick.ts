@@ -170,4 +170,3 @@ export function handlePipeEditDoubleClickWorld(input: {
   input.onCommit({ id: nodeId, pointsWorld: nextPointsWorld });
   return true;
 }
-

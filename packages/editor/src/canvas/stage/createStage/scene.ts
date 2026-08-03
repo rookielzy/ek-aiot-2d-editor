@@ -172,4 +172,3 @@ export function createStageScene(params: {
     transformer,
   };
 }
-

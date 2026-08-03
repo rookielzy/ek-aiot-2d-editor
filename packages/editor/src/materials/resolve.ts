@@ -1,5 +1,8 @@
 import type { MaterialItem } from "../types/schema";
-import { MaterialMergeStrategy, type MaterialMergeStrategy as MaterialMergeStrategyValue } from "../types/ui";
+import {
+  MaterialMergeStrategy,
+  type MaterialMergeStrategy as MaterialMergeStrategyValue,
+} from "../types/ui";
 
 export function cloneMaterialItem(material: MaterialItem): MaterialItem {
   return {
