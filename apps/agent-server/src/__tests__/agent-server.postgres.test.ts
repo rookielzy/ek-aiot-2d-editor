@@ -27,6 +27,10 @@ import {
   up as applyConversationManagement,
 } from "../migrations/003-conversation-management.js";
 import {
+  down as relaxJsonbArrayConstraints,
+  up as enforceJsonbArrays,
+} from "../migrations/014-enforce-jsonb-arrays.js";
+import {
   createPgBossTurnWakeupPublisher,
   ensureTurnWakeupQueue,
   recoverActiveTurnWakeups,
@@ -145,7 +149,16 @@ describeDatabase("Agent server PostgreSQL application", () => {
     expect(cursors[2]).toBeGreaterThan(cursors[1] as bigint);
     expect(await application.listEvents("document-1", events[0]?.cursor)).toEqual(events.slice(1));
     expect(await database.selectFrom("agent_conversations").selectAll().execute()).toHaveLength(1);
-    expect(await database.selectFrom("agent_turns").selectAll().execute()).toHaveLength(1);
+    const turns = await database
+      .selectFrom("agent_turns")
+      .select(["turn_id", "pending_plan_tool_calls"])
+      .execute();
+    expect(turns).toEqual([
+      {
+        turn_id: expect.any(String),
+        pending_plan_tool_calls: [],
+      },
+    ]);
     await expect(boss.findJobs(TURN_WAKEUP_QUEUE, { queued: true })).resolves.toMatchObject([
       { data: { turnId: expect.any(String) } },
     ]);
@@ -1212,6 +1225,13 @@ describeDatabase("Agent server PostgreSQL application", () => {
     } finally {
       await boss.offWork(TURN_WAKEUP_QUEUE, { id: workId, wait: true });
     }
+    await expect(
+      database
+        .selectFrom("agent_turns")
+        .select("pending_plan_tool_calls")
+        .where("turn_id", "=", turnId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({ pending_plan_tool_calls: [] });
     const completedEvents = await application.listEvents("document-worker");
     expect(completedEvents.map((event) => event.eventType)).toEqual([
       "conversation.created",
@@ -2982,6 +3002,57 @@ describeDatabase("Agent server PostgreSQL application", () => {
       causation_id: "legacy-event",
       correlation_id: "legacy-event",
     });
+  });
+
+  it("backfills malformed JSONB arrays and rejects the legacy object encoding", async () => {
+    const application = createApplication();
+    await createConversation(application, "conversation-jsonb-migration");
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-jsonb-migration-turn",
+      commandType: "turn.start",
+      documentRef: "document-1",
+      conversationId: "conversation-jsonb-migration",
+      payload: { content: "检查 JSONB 数组迁移" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const turnId = acceptance.turnId;
+
+    const rollback = new Error("Rollback JSONB array migration test.");
+    await expect(
+      database.transaction().execute(async (transaction) => {
+        await relaxJsonbArrayConstraints(transaction);
+        await sql`
+          update agent_turns
+          set
+            pending_plan_tool_calls = '{}'::jsonb,
+            status = 'running',
+            runtime_started_at = now()
+          where turn_id = ${turnId}
+        `.execute(transaction);
+        await enforceJsonbArrays(transaction);
+
+        await expect(
+          transaction
+            .selectFrom("agent_turns")
+            .select(["pending_plan_tool_calls", "status", "runtime_started_at"])
+            .where("turn_id", "=", turnId)
+            .executeTakeFirstOrThrow(),
+        ).resolves.toEqual({
+          pending_plan_tool_calls: [],
+          status: "queued",
+          runtime_started_at: null,
+        });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+    await expect(
+      sql`
+        update agent_turns
+        set pending_plan_tool_calls = '{}'::jsonb
+        where turn_id = ${turnId}
+      `.execute(database),
+    ).rejects.toThrow();
   });
 
   it("backfills legacy conversation projections and created event titles", async () => {

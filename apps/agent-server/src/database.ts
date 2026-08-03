@@ -1,4 +1,11 @@
-import { Kysely, PostgresDialect, type ColumnType, type Generated } from "kysely";
+import {
+  Kysely,
+  PostgresDialect,
+  sql,
+  type ColumnType,
+  type Generated,
+  type RawBuilder,
+} from "kysely";
 import { Pool } from "pg";
 
 import type {
@@ -209,6 +216,10 @@ export interface AgentDatabase {
   agent_approval_proposals: AgentApprovalProposalsTable;
   agent_write_leases: AgentWriteLeasesTable;
   agent_context_summaries: AgentContextSummariesTable;
+}
+
+export function jsonbValue<T>(value: T): RawBuilder<T> {
+  return sql<T>`${JSON.stringify(value)}::jsonb`;
 }
 
 export function createAgentDatabase(connectionString: string): Kysely<AgentDatabase> {

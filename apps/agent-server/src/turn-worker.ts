@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { sql, type Kysely, type Selectable } from "kysely";
 
 import { appendAgentEvent } from "./application.js";
-import type { AgentDatabase, AgentTurnsTable } from "./database.js";
+import { jsonbValue, type AgentDatabase, type AgentTurnsTable } from "./database.js";
 import { AgentModelError, modelRetryDelay } from "./model-error.js";
 import { loadModelContextProjection } from "./model-context-repository.js";
 import type { ModelContextProjection, ModelContextProjectionOptions } from "./model-context.js";
@@ -268,7 +268,7 @@ export function createTurnWorker(
           turn_id: turn.turn_id,
           version,
           change,
-          steps,
+          steps: jsonbValue(steps),
           created_at: occurredAt,
         })
         .executeTakeFirstOrThrow();
@@ -567,7 +567,7 @@ export function createTurnWorker(
           .updateTable("agent_turns")
           .set({
             budget_tool_used: toolCallsUsed,
-            pending_plan_tool_calls: pendingPlanToolCalls,
+            pending_plan_tool_calls: jsonbValue(pendingPlanToolCalls),
           })
           .where("turn_id", "=", turnId)
           .where("status", "=", "running")
@@ -910,7 +910,7 @@ export function createTurnWorker(
         pendingPlanAttemptId = continuationAttemptId;
         const persisted = await connection
           .updateTable("agent_turns")
-          .set({ pending_plan_tool_calls: pendingPlanToolCalls })
+          .set({ pending_plan_tool_calls: jsonbValue(pendingPlanToolCalls) })
           .where("turn_id", "=", turnId)
           .where("status", "=", "running")
           .where("generation", "=", turn.generation)

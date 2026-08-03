@@ -20,13 +20,14 @@ import {
   type AgentEditorToolCall,
   type AgentEditorToolResult,
   type AgentExecutionReceipt,
+  type AgentPlanToolCall,
   type AgentWriteLease,
   DEFAULT_MODEL_CONTINUATIONS,
   DEFAULT_RUNTIME_MS,
   DEFAULT_TOOL_CALLS,
 } from "@ek-aiot/agent-protocol";
 
-import type { AgentDatabase } from "./database.js";
+import { jsonbValue, type AgentDatabase } from "./database.js";
 import type { AgentServerApplication } from "./server.js";
 import type { TurnWakeupPublisher } from "./turn-wakeup-queue.js";
 import { agentToolArgumentsHash } from "./tool-identity.js";
@@ -769,7 +770,7 @@ export function createPostgresAgentApplication(
               .set({
                 status: "stopped",
                 generation: sql<number>`generation + 1`,
-                pending_plan_tool_calls: [],
+                pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
                 budget_runtime_used_ms: runtimeUsedMs,
                 runtime_started_at: null,
               })
@@ -889,7 +890,7 @@ export function createPostgresAgentApplication(
             .set({
               status: "queued",
               generation: sql<number>`generation + 1`,
-              pending_plan_tool_calls: [],
+              pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
               budget_runtime_used_ms: runtimeUsedMs,
               runtime_started_at: null,
             })
@@ -941,7 +942,7 @@ export function createPostgresAgentApplication(
           .set({
             status: "stopped",
             generation: sql<number>`generation + 1`,
-            pending_plan_tool_calls: [],
+            pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
             budget_runtime_used_ms: runtimeUsedMs,
             runtime_started_at: null,
           })
@@ -987,7 +988,7 @@ export function createPostgresAgentApplication(
             budget_runtime_limit_ms: budgetLimits.runtimeMs,
             budget_runtime_used_ms: 0,
             runtime_started_at: null,
-            pending_plan_tool_calls: [],
+            pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
             created_at: occurredAt,
           })
           .executeTakeFirstOrThrow();
@@ -1101,7 +1102,7 @@ export function createPostgresAgentApplication(
           .set({
             status: "interrupted",
             generation: sql<number>`generation + 1`,
-            pending_plan_tool_calls: [],
+            pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
             budget_runtime_used_ms: runtimeUsedMs,
             runtime_started_at: null,
           })
@@ -1208,7 +1209,7 @@ export function createPostgresAgentApplication(
           .set({
             status: "queued",
             generation: sql<number>`generation + 1`,
-            pending_plan_tool_calls: [],
+            pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
             runtime_started_at: null,
           })
           .where("turn_id", "=", targetTurn.turn_id)
@@ -1276,7 +1277,7 @@ export function createPostgresAgentApplication(
             .set({
               status: "queued",
               generation: sql<number>`generation + 1`,
-              pending_plan_tool_calls: [],
+              pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
               runtime_started_at: null,
             })
             .where("turn_id", "=", targetTurn.turn_id)
@@ -1454,7 +1455,7 @@ export function createPostgresAgentApplication(
             document_ref: command.documentRef,
             tool_name: proposal.toolName,
             arguments: proposal.arguments,
-            target_ids: proposal.targetIds,
+            target_ids: jsonbValue(proposal.targetIds),
             impact: proposal.impact,
             document_revision: proposal.documentRevision,
             decision: "pending",
@@ -2317,7 +2318,7 @@ export function createPostgresAgentApplication(
           budget_runtime_limit_ms: budgetLimits.runtimeMs,
           budget_runtime_used_ms: 0,
           runtime_started_at: null,
-          pending_plan_tool_calls: [],
+          pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
           created_at: occurredAt,
         })
         .executeTakeFirstOrThrow();
