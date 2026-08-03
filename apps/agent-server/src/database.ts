@@ -54,6 +54,7 @@ export interface AgentTurnsTable {
     | "awaiting_continue"
     | "interrupted"
     | "partially_completed"
+    | "reconciliation_required"
     | "completed"
     | "stopped"
     | "failed";

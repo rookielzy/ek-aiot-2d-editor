@@ -1403,6 +1403,32 @@ describe("Agent protocol v1", () => {
     );
   });
 
+  it("accepts a durable reconciliation-required turn event with its pending tool", () => {
+    const event = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: "event-turn-reconciliation-1",
+      cursor: "cursor-5",
+      eventType: "turn.reconciliation_required",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      turnId: "turn-1",
+      occurredAt: "2026-07-30T08:00:03.000Z",
+      causationId: "tool-result-command-1",
+      correlationId: "turn-1",
+      payload: {
+        status: "reconciliation_required",
+        toolCallId: "tool-write-1",
+        summary: "无法证明恢复前的画布写入是否已经提交。",
+      },
+    } as const;
+
+    expect(parseAgentStreamItem(event)).toEqual(event);
+    expect(() =>
+      parseAgentStreamItem({ ...event, payload: { ...event.payload, retry: true } }),
+    ).toThrowError(/Agent stream item/);
+  });
+
   it("rejects a persistent event without correlation metadata", () => {
     expect(() =>
       parseAgentStreamItem({

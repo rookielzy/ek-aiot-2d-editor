@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Send,
   Square,
+  TriangleAlert,
   Trash2,
   Undo2,
   Unlock,
@@ -138,6 +139,7 @@ function executionStatus(
 ): string {
   if (item.status === "completed") return props.messages.completed;
   if (item.status === "failed") return props.messages.failed;
+  if (item.status === "reconciliation_required") return props.messages.reconciliationRequired;
   if (item.status === "rejected") return props.messages.rejected;
   if (item.status === "expired") return props.messages.expired;
   if (item.status === "awaiting_approval") return props.messages.awaitingApproval;
@@ -854,6 +856,25 @@ async function confirmDelete(): Promise<void> {
                         >
                       </div>
                     </div>
+                  </details>
+                  <details
+                    v-if="item.status === 'reconciliation_required'"
+                    data-testid="agent-reconciliation-entry"
+                    class="mt-3 border-l-2 border-[var(--ek-warning)] pl-3 text-xs"
+                  >
+                    <summary
+                      class="flex min-h-9 cursor-pointer items-center gap-2 py-1 font-medium text-[var(--ek-text-primary)]"
+                    >
+                      <TriangleAlert
+                        :size="14"
+                        class="shrink-0 text-[var(--ek-warning)]"
+                        aria-hidden="true"
+                      />
+                      {{ messages.reconciliationRequired }}
+                    </summary>
+                    <p class="pb-1 leading-5 text-[var(--ek-text-muted)]">
+                      {{ messages.reconciliationHint }}
+                    </p>
                   </details>
                   <section
                     v-if="item.status === 'awaiting_approval' && item.proposal"

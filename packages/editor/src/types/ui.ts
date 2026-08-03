@@ -173,6 +173,8 @@ export interface EditorMessages {
     running: string;
     completed: string;
     failed: string;
+    reconciliationRequired: string;
+    reconciliationHint: string;
     interrupted: string;
     documentRevisionChanged: string;
     resumeOnLatestRevision: string;

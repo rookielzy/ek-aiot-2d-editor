@@ -51,6 +51,7 @@ export type AgentTimelineItem =
         | "completed"
         | "rejected"
         | "expired"
+        | "reconciliation_required"
         | "failed";
       arguments?: AgentEditorToolCall["arguments"];
       result?: AgentEditorToolResult;
@@ -523,7 +524,8 @@ export function createEditorAgentRuntime(
     if (
       event.eventType === "turn.completed" ||
       event.eventType === "turn.stopped" ||
-      event.eventType === "turn.failed"
+      event.eventType === "turn.failed" ||
+      event.eventType === "turn.reconciliation_required"
     ) {
       interruptedTurnIds.delete(event.turnId);
       clearToolAttention();
@@ -549,7 +551,9 @@ export function createEditorAgentRuntime(
         ? "running"
         : event.eventType === "tool_call.completed"
           ? "completed"
-          : "failed";
+          : "result" in event.payload && event.payload.result.status === "reconciliation_required"
+            ? "reconciliation_required"
+            : "failed";
     if ("result" in event.payload) {
       const result = event.payload.result;
       const cached = editorToolRuns.get(result.toolCallId);
@@ -625,6 +629,7 @@ export function createEditorAgentRuntime(
         | "completed"
         | "rejected"
         | "expired"
+        | "reconciliation_required"
         | "failed";
       result?: AgentEditorToolResult;
       proposal?: ActionProposal;
@@ -926,10 +931,11 @@ export function createEditorAgentRuntime(
           ? "awaiting_clarification"
           : result.status === "failed" ||
               result.status === "rejected" ||
-              result.status === "revision_conflict" ||
-              result.status === "reconciliation_required"
+              result.status === "revision_conflict"
             ? "failed"
-            : "completed",
+            : result.status === "reconciliation_required"
+              ? "reconciliation_required"
+              : "completed",
       result,
     });
     state.value.pendingClarification = candidates

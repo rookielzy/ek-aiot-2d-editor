@@ -8,6 +8,7 @@ import { createAgentServer } from "./server.js";
 import {
   createPgBossTurnWakeupPublisher,
   ensureTurnWakeupQueue,
+  recoverActiveTurnWakeups,
   startPgBossTurnWorker,
 } from "./turn-wakeup-queue.js";
 import { createTurnWorker } from "./turn-worker.js";
@@ -29,6 +30,7 @@ boss.on("error", (error) => console.error(error));
 await boss.start();
 await ensureTurnWakeupQueue(boss);
 const turnWakeupPublisher = createPgBossTurnWakeupPublisher(boss);
+await recoverActiveTurnWakeups(database, turnWakeupPublisher);
 const turnWorker = createTurnWorker(database, model);
 await startPgBossTurnWorker(boss, turnWorker);
 const server = createAgentServer({

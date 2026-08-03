@@ -165,6 +165,7 @@ function rollingSummaryLine(event: ModelContextEvent): string | null {
   if (
     (event.eventType === "turn.completed" ||
       event.eventType === "turn.partially_completed" ||
+      event.eventType === "turn.reconciliation_required" ||
       event.eventType === "turn.failed") &&
     typeof event.payload.status === "string"
   ) {

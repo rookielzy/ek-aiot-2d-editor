@@ -1700,6 +1700,26 @@ const turnFailedEventSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+const turnReconciliationRequiredEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    eventType: { const: "turn.reconciliation_required" },
+    payload: {
+      type: "object",
+      properties: {
+        status: { const: "reconciliation_required" },
+        toolCallId: { type: "string", minLength: 1 },
+        summary: { type: "string", minLength: 1, maxLength: 500 },
+      },
+      required: ["status", "toolCallId", "summary"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "turnId", "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 const executionBatchEffectSchema = {
   type: "object",
   properties: {
@@ -2176,6 +2196,7 @@ export const agentEventSchema = {
     turnStartedEventSchema,
     turnCompletedEventSchema,
     turnFailedEventSchema,
+    turnReconciliationRequiredEventSchema,
     turnPartiallyCompletedEventSchema,
     turnStopRequestedEventSchema,
     turnStoppedEventSchema,

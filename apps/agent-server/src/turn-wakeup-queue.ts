@@ -1,5 +1,5 @@
 import { fromKysely, type PgBoss } from "pg-boss";
-import type { Transaction } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 
 import type { AgentDatabase } from "./database.js";
 
@@ -51,6 +51,21 @@ export function createPgBossTurnWakeupPublisher(boss: PgBoss): TurnWakeupPublish
       if (!jobId) throw new Error("Failed to persist the turn wake-up job.");
     },
   };
+}
+
+export async function recoverActiveTurnWakeups(
+  database: Kysely<AgentDatabase>,
+  publisher: TurnWakeupPublisher,
+): Promise<number> {
+  return database.transaction().execute(async (transaction) => {
+    const turns = await transaction
+      .selectFrom("agent_turns")
+      .select("turn_id")
+      .where("status", "in", ["queued", "running"])
+      .execute();
+    for (const turn of turns) await publisher.enqueue(transaction, turn.turn_id);
+    return turns.length;
+  });
 }
 
 export async function startPgBossTurnWorker(

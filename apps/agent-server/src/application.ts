@@ -2009,20 +2009,61 @@ export function createPostgresAgentApplication(
           });
         }
 
-        const failed = [
-          "failed",
-          "rejected",
-          "revision_conflict",
-          "reconciliation_required",
-        ].includes(result.status);
+        if (result.status === "reconciliation_required") {
+          await transaction
+            .updateTable("agent_editor_tool_calls")
+            .set({ status: "failed", result, updated_at: occurredAt })
+            .where("tool_call_id", "=", result.toolCallId)
+            .executeTakeFirstOrThrow();
+          await transaction
+            .updateTable("agent_turns")
+            .set({ status: "reconciliation_required", runtime_started_at: null })
+            .where("turn_id", "=", targetTurn.turn_id)
+            .executeTakeFirstOrThrow();
+          await appendEvent(transaction, {
+            eventType: "tool_call.failed",
+            documentRef: command.documentRef,
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+            occurredAt,
+            causationId: command.commandId,
+            correlationId: targetTurn.turn_id,
+            payload: { summary: result.summary, result },
+          });
+          await appendEvent(transaction, {
+            eventType: "turn.reconciliation_required",
+            documentRef: command.documentRef,
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+            occurredAt,
+            causationId: command.commandId,
+            correlationId: targetTurn.turn_id,
+            payload: {
+              status: "reconciliation_required",
+              toolCallId: result.toolCallId,
+              summary: result.summary,
+            },
+          });
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "accepted",
+            commandId: command.commandId,
+            outcome: "accepted",
+            conversationId: command.conversationId,
+            turnId: targetTurn.turn_id,
+            ...(targetTurn.batch_id ? { batchId: targetTurn.batch_id } : {}),
+          });
+        }
+
+        const failed = ["failed", "rejected", "revision_conflict"].includes(result.status);
         await transaction
           .updateTable("agent_editor_tool_calls")
           .set({ status: failed ? "failed" : "completed", result, updated_at: occurredAt })
           .where("tool_call_id", "=", result.toolCallId)
           .executeTakeFirstOrThrow();
         const batchId = targetTurn.batch_id;
-        const partiallyCompleted =
-          failed && result.status !== "reconciliation_required" && batchId !== null;
+        const partiallyCompleted = failed && batchId !== null;
         if (partiallyCompleted && batchId) {
           const receiptRows = await transaction
             .selectFrom("agent_execution_receipts")

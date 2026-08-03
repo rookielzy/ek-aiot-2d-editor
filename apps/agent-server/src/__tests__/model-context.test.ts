@@ -105,6 +105,37 @@ describe("Model Context Projection", () => {
     expect(serializedModelPayloadSize(projection)).toBe(projection.audit.usedCharacters);
   });
 
+  it("keeps a reconciliation-required terminal fact in the rolling summary", () => {
+    const projection = projectModelContext(
+      {
+        currentTurnId: "turn-current",
+        currentUserMessage: "继续整理画布",
+        events: [
+          event(1, "user_message.created", { content: "移动标题" }, "turn-uncertain"),
+          event(
+            2,
+            "turn.reconciliation_required",
+            {
+              status: "reconciliation_required",
+              toolCallId: "move-uncertain",
+              summary: "无法证明移动是否已经提交。",
+            },
+            "turn-uncertain",
+          ),
+          event(3, "user_message.created", { content: "继续整理画布" }, "turn-current"),
+        ],
+        toolCalls: [],
+        contentBlocks: [],
+      },
+      { recentMessageLimit: 1 },
+    );
+
+    expect(projection.rollingSummary.text).toContain(
+      "Turn turn-uncertain: reconciliation_required",
+    );
+    expect(projection.rollingSummary.coveredEventCursor).toBe("2");
+  });
+
   it("keeps the active tool exchange complete even when its result is large", () => {
     const activeResult: AgentEditorToolResult = {
       toolCallId: "active-get",

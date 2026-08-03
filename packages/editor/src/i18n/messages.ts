@@ -147,6 +147,8 @@ export const ZH_CN_MESSAGES = {
     running: "执行中",
     completed: "已完成",
     failed: "失败",
+    reconciliationRequired: "需要人工核对",
+    reconciliationHint: "对照当前画布确认该操作是否已生效，再决定如何继续。",
     interrupted: "已中断",
     documentRevisionChanged: "画布已在 Agent 批次之外变更",
     resumeOnLatestRevision: "基于最新画布继续",
@@ -542,6 +544,9 @@ export const EN_US_MESSAGES = {
     running: "Running",
     completed: "Completed",
     failed: "Failed",
+    reconciliationRequired: "Manual reconciliation required",
+    reconciliationHint:
+      "Check the current canvas to confirm whether this operation took effect before continuing.",
     interrupted: "Interrupted",
     documentRevisionChanged: "The canvas changed outside this Agent batch",
     resumeOnLatestRevision: "Continue from latest canvas",

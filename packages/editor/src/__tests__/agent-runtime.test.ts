@@ -2318,6 +2318,92 @@ describe("editor Agent runtime", () => {
     runtime.dispose();
   });
 
+  it("restores active content before reconciling an unreceipted canvas write", async () => {
+    const transport = new FakeAgentTransport();
+    transport.durableItems.push(
+      createEvent("recovery-conversation", "cursor-recovery-1", "conversation.created", {
+        title: "恢复会话",
+      }),
+      createEvent("recovery-selected", "cursor-recovery-2", "conversation.selected", {}),
+      createEvent("recovery-started", "cursor-recovery-3", "turn.started", {
+        status: "running",
+      }),
+      createEvent("recovery-request", "cursor-recovery-4", "tool_call.requested", {
+        summary: "移动标题。",
+        argumentsHash: "a".repeat(64),
+        toolCall: {
+          toolCallId: "recovery-move",
+          name: "nodes.move",
+          arguments: {
+            targetIds: ["title-1"],
+            delta: { x: 20, y: 10 },
+            expectedRevision: 7,
+            fencingToken: 3,
+          },
+        },
+      }),
+      {
+        streamItemType: "active_content_snapshot",
+        protocolVersion: 1,
+        documentRef: "document-1",
+        blocks: [
+          {
+            conversationId: "conversation-1",
+            turnId: "turn-1",
+            blockId: "recovery-reasoning",
+            attemptId: "attempt-recovery",
+            kind: "reasoning",
+            text: "正在恢复持久回合。",
+          },
+        ],
+      },
+    );
+    const execute = vi.fn<EditorToolExecutor["execute"]>();
+    const runtime = createEditorAgentRuntime({
+      config: createCompleteConfig(transport),
+      editorTools: {
+        execute,
+        getDocumentRevision: () => 7,
+        getDocumentNodeCount: () => 1,
+        clearHighlights: vi.fn(),
+      },
+      createId: () => "recovery-result-command",
+    });
+
+    await runtime.start();
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.find((command) => command.commandType === "tool.result"),
+      ).toMatchObject({
+        commandId: "recovery-result-command",
+        payload: {
+          turnId: "turn-1",
+          result: {
+            toolCallId: "recovery-move",
+            name: "nodes.move",
+            status: "reconciliation_required",
+          },
+        },
+      }),
+    );
+    expect(execute).not.toHaveBeenCalled();
+    expect(runtime.state.value.timeline).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "recovery-reasoning",
+          kind: "reasoning",
+          content: "正在恢复持久回合。",
+        }),
+        expect.objectContaining({
+          id: "recovery-move",
+          kind: "execution",
+          status: "reconciliation_required",
+        }),
+      ]),
+    );
+    runtime.dispose();
+  });
+
   it("invalidates stale target clarification when the document revision changes", async () => {
     const transport = new FakeAgentTransport();
     const staleResult: AgentEditorToolResult = {

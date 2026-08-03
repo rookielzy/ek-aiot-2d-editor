@@ -144,10 +144,17 @@ function persistentEffectArguments(argumentsValue: AgentEditorToolCall["argument
 
 function isTerminal(
   status: AgentTurnsTable["status"],
-): status is "completed" | "partially_completed" | "stopped" | "failed" | "interrupted" {
+): status is
+  | "completed"
+  | "partially_completed"
+  | "reconciliation_required"
+  | "stopped"
+  | "failed"
+  | "interrupted" {
   return (
     status === "completed" ||
     status === "partially_completed" ||
+    status === "reconciliation_required" ||
     status === "stopped" ||
     status === "failed" ||
     status === "interrupted"

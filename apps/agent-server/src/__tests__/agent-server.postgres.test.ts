@@ -28,6 +28,7 @@ import {
 import {
   createPgBossTurnWakeupPublisher,
   ensureTurnWakeupQueue,
+  recoverActiveTurnWakeups,
   startPgBossTurnWorker,
   TURN_WAKEUP_QUEUE,
 } from "../turn-wakeup-queue.js";
@@ -334,7 +335,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
     ]);
   });
 
-  it("stops the previous owner's active turn before an explicit takeover", async () => {
+  it("stops the previous owner and rejects its late write receipt after takeover", async () => {
     const interruptTurn = vi.fn();
     const application = createApplication({ turnInterrupter: { interruptTurn } });
     await createConversation(application, "conversation-1");
@@ -355,6 +356,41 @@ describeDatabase("Agent server PostgreSQL application", () => {
       conversationId: "conversation-1",
       payload: { content: "移动标题" },
     });
+    if (!turn.turnId || !acquired.writeLease) throw new Error("Expected an active leased turn.");
+    const worker = createTurnWorker(
+      database,
+      createScriptedAgentModel([
+        {
+          status: "continue",
+          toolCalls: [
+            {
+              toolCallId: "provider-owner-1-move",
+              name: "nodes.move",
+              arguments: {
+                targetIds: ["title-1"],
+                delta: { x: 10, y: 0 },
+                expectedRevision: 4,
+                fencingToken: acquired.writeLease.fencingToken,
+              },
+            },
+          ],
+        },
+      ]),
+      { editorToolCallId: () => "internal-owner-1-move" },
+    );
+    await expect(worker.processTurn(turn.turnId)).resolves.toEqual({
+      status: "awaiting_tool_result",
+    });
+    const requested = (await application.listEvents("document-1")).find(
+      (event) => event.eventType === "tool_call.requested",
+    );
+    if (
+      !requested ||
+      !("argumentsHash" in requested.payload) ||
+      typeof requested.payload.argumentsHash !== "string"
+    ) {
+      throw new Error("Expected a persisted write request.");
+    }
 
     const takeover = await application.execute({
       protocolVersion: 1,
@@ -378,6 +414,48 @@ describeDatabase("Agent server PostgreSQL application", () => {
         .executeTakeFirstOrThrow(),
     ).toEqual({ status: "stopped" });
     expect(interruptTurn).toHaveBeenCalledWith(turn.turnId);
+    const lateResult: AgentEditorToolResult = {
+      toolCallId: "internal-owner-1-move",
+      name: "nodes.move",
+      status: "changed",
+      summary: "已移动标题。",
+      data: {
+        documentRevision: 5,
+        previousDocumentRevision: 4,
+        targetIds: ["title-1"],
+      },
+    };
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "late-owner-1-receipt",
+        commandType: "tool.receipt",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: {
+          turnId: turn.turnId,
+          receipt: {
+            documentRef: "document-1",
+            toolCallId: lateResult.toolCallId,
+            batchId: "batch-owner-1-late",
+            fencingToken: acquired.writeLease.fencingToken,
+            argumentsHash: requested.payload.argumentsHash,
+            expectedRevision: 4,
+            beforeRevision: 4,
+            afterRevision: 5,
+            result: lateResult,
+            commit: { commitId: "commit-owner-1-late", revision: 5 },
+          },
+        },
+      }),
+    ).resolves.toMatchObject({
+      status: "rejected",
+      reason: "Execution Receipt does not match the pending write request and lease.",
+    });
+    await expect(
+      database.selectFrom("agent_execution_receipts").selectAll().execute(),
+    ).resolves.toEqual([]);
+    await expect(worker.processTurn(turn.turnId)).resolves.toEqual({ status: "stopped" });
     expect(
       (await application.listEvents("document-1"))
         .filter(
@@ -1101,6 +1179,73 @@ describeDatabase("Agent server PostgreSQL application", () => {
     ).resolves.toEqual({ status: "completed" });
   });
 
+  it("requeues queued and running turns from PostgreSQL after an API or worker restart", async () => {
+    const application = createApplication();
+    const turnIds: string[] = [];
+    for (const suffix of ["queued", "running"]) {
+      const documentRef = `document-recovery-${suffix}`;
+      const conversationId = `conversation-recovery-${suffix}`;
+      await application.execute({
+        protocolVersion: 1,
+        commandId: `create-recovery-${suffix}`,
+        commandType: "conversation.create",
+        documentRef,
+        conversationId,
+        payload: {},
+      });
+      const acceptance = await application.execute({
+        protocolVersion: 1,
+        commandId: `start-recovery-${suffix}`,
+        commandType: "turn.start",
+        documentRef,
+        conversationId,
+        payload: { content: `恢复 ${suffix} 回合` },
+      });
+      if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+      turnIds.push(acceptance.turnId);
+    }
+    const runningTurnId = turnIds[1];
+    if (!runningTurnId) throw new Error("Expected a running recovery turn.");
+    await database
+      .updateTable("agent_turns")
+      .set({ status: "running", runtime_started_at: new Date("2026-08-03T00:00:00.000Z") })
+      .where("turn_id", "=", runningTurnId)
+      .executeTakeFirstOrThrow();
+    await boss.deleteAllJobs(TURN_WAKEUP_QUEUE);
+
+    await expect(recoverActiveTurnWakeups(database, turnWakeupPublisher)).resolves.toBe(2);
+
+    const completedTurnIds: string[] = [];
+    const worker = createTurnWorker(
+      database,
+      createFakeAgentModel((input) => {
+        completedTurnIds.push(input.turnId);
+        return { status: "completed", reply: `已恢复 ${input.turnId}` };
+      }),
+    );
+    const workId = await startPgBossTurnWorker(boss, worker);
+    try {
+      await vi.waitFor(
+        async () => {
+          await expect(
+            database
+              .selectFrom("agent_turns")
+              .select(["turn_id", "status"])
+              .where("turn_id", "in", turnIds)
+              .orderBy("turn_id")
+              .execute(),
+          ).resolves.toEqual(
+            [...turnIds].sort().map((turnId) => ({ turn_id: turnId, status: "completed" })),
+          );
+        },
+        { timeout: 10_000, interval: 100 },
+      );
+    } finally {
+      await boss.offWork(TURN_WAKEUP_QUEUE, { id: workId, wait: true });
+    }
+    expect(completedTurnIds.sort()).toEqual([...turnIds].sort());
+  });
+
   it("rebuilds a bounded model context after a worker restart and records its sources", async () => {
     const application = createApplication();
     const documentRef = "document-context";
@@ -1720,6 +1865,19 @@ describeDatabase("Agent server PostgreSQL application", () => {
       turnId: turnAcceptance.turnId,
       batchId: "batch-create-1",
     });
+    await expect(
+      application.execute({
+        ...receiptCommand,
+        commandId: "conflicting-create-receipt",
+        payload: {
+          ...receiptCommand.payload,
+          receipt: { ...receipt, argumentsHash: "f".repeat(64) },
+        },
+      }),
+    ).resolves.toMatchObject({
+      status: "rejected",
+      reason: "Execution Receipt conflicts with the persisted receipt.",
+    });
     expect(
       (await application.listEvents(documentRef)).filter(
         (event) => event.eventType === "batch.effect_committed",
@@ -1818,6 +1976,123 @@ describeDatabase("Agent server PostgreSQL application", () => {
         (event) => event.eventType === "tool_call.requested",
       ),
     ).toHaveLength(2);
+  });
+
+  it("stops a turn for reconciliation when a recovered canvas write has no certain receipt", async () => {
+    const application = createApplication();
+    const documentRef = "document-reconciliation";
+    const conversationId = "conversation-reconciliation";
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-reconciliation-conversation",
+      commandType: "conversation.create",
+      documentRef,
+      conversationId,
+      payload: {},
+    });
+    const lease = await application.execute({
+      protocolVersion: 1,
+      commandId: "acquire-reconciliation-owner",
+      commandType: "write_lease.acquire",
+      documentRef,
+      conversationId,
+      payload: { ownerId: "editor-reconciliation" },
+    });
+    const fencingToken = lease.writeLease?.fencingToken;
+    if (!fencingToken) throw new Error("Expected a write execution lease.");
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-reconciliation-turn",
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "移动标题" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const worker = createTurnWorker(
+      database,
+      createScriptedAgentModel([
+        {
+          status: "continue",
+          toolCalls: [
+            {
+              toolCallId: "provider-reconciliation-move",
+              name: "nodes.move",
+              arguments: {
+                targetIds: ["title-1"],
+                delta: { x: 20, y: 10 },
+                expectedRevision: 7,
+                fencingToken,
+              },
+            },
+          ],
+        },
+      ]),
+      { editorToolCallId: () => "internal-reconciliation-move" },
+    );
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({
+      status: "awaiting_tool_result",
+    });
+    await boss.deleteAllJobs(TURN_WAKEUP_QUEUE);
+
+    const result: AgentEditorToolResult = {
+      toolCallId: "internal-reconciliation-move",
+      name: "nodes.move",
+      status: "reconciliation_required",
+      summary: "无法证明恢复前的画布写入是否已经提交。",
+      data: {
+        documentRevision: 7,
+        error: {
+          code: "execution_receipt_unknown",
+          message: "The host commit outcome is unknown.",
+        },
+      },
+    };
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "submit-reconciliation-result",
+        commandType: "tool.result",
+        documentRef,
+        conversationId,
+        payload: { turnId: acceptance.turnId, result },
+      }),
+    ).resolves.toMatchObject({ status: "accepted", turnId: acceptance.turnId });
+    await expect(
+      database
+        .selectFrom("agent_turns")
+        .select("status")
+        .where("turn_id", "=", acceptance.turnId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({ status: "reconciliation_required" });
+    expect((await application.listEvents(documentRef)).slice(-2)).toMatchObject([
+      { eventType: "tool_call.failed", payload: { result } },
+      {
+        eventType: "turn.reconciliation_required",
+        payload: {
+          status: "reconciliation_required",
+          toolCallId: result.toolCallId,
+          summary: result.summary,
+        },
+      },
+    ]);
+    await expect(boss.findJobs(TURN_WAKEUP_QUEUE)).resolves.toEqual([]);
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({
+      status: "already_terminal",
+    });
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "repeat-reconciliation-result",
+        commandType: "tool.result",
+        documentRef,
+        conversationId,
+        payload: { turnId: acceptance.turnId, result },
+      }),
+    ).resolves.toMatchObject({
+      status: "rejected",
+      reason: "Agent turn is not awaiting this editor tool result.",
+    });
   });
 
   it("persists and approves one exact Action Proposal before reissuing the original tool call", async () => {

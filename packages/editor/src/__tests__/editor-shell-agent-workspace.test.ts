@@ -624,6 +624,43 @@ describe("EditorShell Agent workspace", () => {
     mounted.app.unmount();
   });
 
+  it("shows a manual reconciliation entry for an uncertain canvas write", async () => {
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+    const result = {
+      toolCallId: "uncertain-move",
+      name: "nodes.move",
+      status: "reconciliation_required",
+      summary: "无法证明恢复前的画布写入是否已经提交。",
+      data: {
+        documentRevision: 7,
+        error: {
+          code: "execution_receipt_unknown",
+          message: "The host commit outcome is unknown.",
+        },
+      },
+    } as const;
+    transport.emit("uncertain-tool", "cursor-uncertain-1", "tool_call.failed", {
+      summary: result.summary,
+      result,
+    });
+    transport.emit("uncertain-turn", "cursor-uncertain-2", "turn.reconciliation_required", {
+      status: "reconciliation_required",
+      toolCallId: result.toolCallId,
+      summary: result.summary,
+    });
+    await nextTick();
+
+    const entry = mounted.host.querySelector('[data-testid="agent-reconciliation-entry"]');
+    expect(entry?.textContent).toContain("需要人工核对");
+    expect(entry?.textContent).toContain("对照当前画布确认该操作是否已生效");
+    expect(mounted.host.textContent).not.toContain("uncertain-move失败");
+    mounted.app.unmount();
+  });
+
   it("shows preserved effects and explicitly resumes an interrupted turn", async () => {
     const transport = new FakeAgentTransport();
     const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
