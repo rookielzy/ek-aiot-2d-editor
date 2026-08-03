@@ -4,6 +4,7 @@ import {
   AGENT_PROTOCOL_VERSION,
   AGENT_TOOL_CATALOG_VERSION,
   agentToolAffectedObjectCount,
+  isReadOnlyEditorToolCall,
   parseAgentCapabilities,
   parseAgentCommand,
   parseAgentCommandAcceptance,
@@ -17,6 +18,30 @@ import {
 } from "../index";
 
 describe("Agent protocol v1", () => {
+  it("classifies observation tools as read-only without treating selection changes as reads", () => {
+    expect(
+      isReadOnlyEditorToolCall({
+        toolCallId: "summary-read",
+        name: "workspace.get_summary",
+        arguments: {},
+      }),
+    ).toBe(true);
+    expect(
+      isReadOnlyEditorToolCall({
+        toolCallId: "settings-read",
+        name: "canvas.get_settings",
+        arguments: { fields: ["backgroundColor"] },
+      }),
+    ).toBe(true);
+    expect(
+      isReadOnlyEditorToolCall({
+        toolCallId: "selection-write",
+        name: "selection.set",
+        arguments: { targetIds: ["node-1"], expectedRevision: 7 },
+      }),
+    ).toBe(false);
+  });
+
   it("derives canonical targets and affected-object counts for risk evaluation", () => {
     const move = parseAgentEditorToolCall({
       toolCallId: "move-impact",

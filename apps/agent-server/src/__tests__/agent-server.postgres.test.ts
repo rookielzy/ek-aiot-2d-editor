@@ -5,6 +5,7 @@ import { sql, type Kysely } from "kysely";
 import { PgBoss } from "pg-boss";
 import type {
   ActionProposal,
+  AgentEditorToolCall,
   AgentEditorToolResult,
   AgentExecutionReceipt,
 } from "@ek-aiot/agent-protocol";
@@ -1487,6 +1488,235 @@ describeDatabase("Agent server PostgreSQL application", () => {
     ).resolves.toEqual({
       covered_event_cursor: capturedContext?.audit.coveredEventCursor,
       workspace_revision: 9,
+    });
+  });
+
+  it("sequences parallel read-only editor tools before continuing the model", async () => {
+    const application = createApplication();
+    const documentRef = "document-parallel-reads";
+    const conversationId = "conversation-parallel-reads";
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-parallel-reads-conversation",
+      commandType: "conversation.create",
+      documentRef,
+      conversationId,
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-parallel-reads-turn",
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "读取节点数量和画布背景色，不要修改画布。" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+
+    const generate = vi.fn((input: Parameters<Parameters<typeof createFakeAgentModel>[0]>[0]) => {
+      if (generate.mock.calls.length === 1) {
+        return {
+          status: "continue" as const,
+          toolCalls: [
+            {
+              toolCallId: "provider-summary-read",
+              name: "workspace.get_summary" as const,
+              arguments: {},
+            },
+            {
+              toolCallId: "provider-settings-read",
+              name: "canvas.get_settings" as const,
+              arguments: { fields: ["backgroundColor"] },
+            },
+          ],
+        };
+      }
+      expect(input.toolResults).toEqual([
+        {
+          toolCallId: "provider-summary-read",
+          name: "workspace.get_summary",
+          status: "noop",
+          summary: "画布包含 24 个节点。",
+          data: {
+            documentRevision: 9,
+            snapshotRevision: 14,
+            nodeCount: 24,
+            selectedCount: 2,
+            materialCount: 6,
+          },
+        },
+        {
+          toolCallId: "provider-settings-read",
+          name: "canvas.get_settings",
+          status: "noop",
+          summary: "画布背景色为 #f4f5f6。",
+          data: { documentRevision: 9, settings: { backgroundColor: "#f4f5f6" } },
+        },
+      ]);
+      return { status: "completed" as const, reply: "当前有 24 个节点，背景色为 #f4f5f6。" };
+    });
+    const internalToolCallIds = ["internal-summary-read", "internal-settings-read"];
+    const attemptIds = ["attempt-parallel-reads", "attempt-parallel-reads-final"];
+    const worker = createTurnWorker(database, createFakeAgentModel(generate), {
+      editorToolCallId: () => internalToolCallIds.shift() ?? "unexpected-tool-call",
+      attemptId: () => attemptIds.shift() ?? "unexpected-attempt",
+    });
+
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({
+      status: "awaiting_tool_result",
+    });
+    expect(generate).toHaveBeenCalledTimes(1);
+    await expect(
+      database
+        .selectFrom("agent_turns")
+        .select(["pending_read_tool_calls", "pending_read_tool_attempt_id"])
+        .where("turn_id", "=", acceptance.turnId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({
+      pending_read_tool_calls: [
+        {
+          toolCallId: "provider-settings-read",
+          name: "canvas.get_settings",
+          arguments: { fields: ["backgroundColor"] },
+        },
+      ],
+      pending_read_tool_attempt_id: "attempt-parallel-reads",
+    });
+
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "complete-summary-read",
+      commandType: "tool.result",
+      documentRef,
+      conversationId,
+      payload: {
+        turnId: acceptance.turnId,
+        result: {
+          toolCallId: "internal-summary-read",
+          name: "workspace.get_summary",
+          status: "noop",
+          summary: "画布包含 24 个节点。",
+          data: {
+            documentRevision: 9,
+            snapshotRevision: 14,
+            nodeCount: 24,
+            selectedCount: 2,
+            materialCount: 6,
+          },
+        },
+      },
+    });
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({
+      status: "awaiting_tool_result",
+    });
+    expect(generate).toHaveBeenCalledTimes(1);
+
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "complete-settings-read",
+      commandType: "tool.result",
+      documentRef,
+      conversationId,
+      payload: {
+        turnId: acceptance.turnId,
+        result: {
+          toolCallId: "internal-settings-read",
+          name: "canvas.get_settings",
+          status: "noop",
+          summary: "画布背景色为 #f4f5f6。",
+          data: { documentRevision: 9, settings: { backgroundColor: "#f4f5f6" } },
+        },
+      },
+    });
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({ status: "completed" });
+    expect(generate).toHaveBeenCalledTimes(2);
+    await expect(
+      database
+        .selectFrom("agent_editor_tool_calls")
+        .select(["provider_tool_call_id", "attempt_id", "status"])
+        .where("turn_id", "=", acceptance.turnId)
+        .orderBy("created_at", "asc")
+        .execute(),
+    ).resolves.toEqual([
+      {
+        provider_tool_call_id: "provider-summary-read",
+        attempt_id: "attempt-parallel-reads",
+        status: "completed",
+      },
+      {
+        provider_tool_call_id: "provider-settings-read",
+        attempt_id: "attempt-parallel-reads",
+        status: "completed",
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      label: "a read and a write",
+      toolCalls: [
+        { toolCallId: "provider-mixed-read", name: "workspace.get_summary", arguments: {} },
+        {
+          toolCallId: "provider-mixed-write",
+          name: "selection.set",
+          arguments: { targetIds: ["node-1"], expectedRevision: 9 },
+        },
+      ] satisfies AgentEditorToolCall[],
+    },
+    {
+      label: "two writes",
+      toolCalls: [
+        {
+          toolCallId: "provider-write-one",
+          name: "selection.set",
+          arguments: { targetIds: ["node-1"], expectedRevision: 9 },
+        },
+        {
+          toolCallId: "provider-write-two",
+          name: "selection.set",
+          arguments: { targetIds: ["node-2"], expectedRevision: 9 },
+        },
+      ] satisfies AgentEditorToolCall[],
+    },
+  ])("rejects parallel editor tools containing $label", async ({ label, toolCalls }) => {
+    const application = createApplication();
+    const suffix = label.replaceAll(" ", "-");
+    const documentRef = `document-parallel-${suffix}`;
+    const conversationId = `conversation-parallel-${suffix}`;
+    await application.execute({
+      protocolVersion: 1,
+      commandId: `create-parallel-${suffix}`,
+      commandType: "conversation.create",
+      documentRef,
+      conversationId,
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: `start-parallel-${suffix}`,
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "执行并行工具调用" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+
+    await expect(
+      createTurnWorker(
+        database,
+        createScriptedAgentModel([{ status: "continue", toolCalls }]),
+      ).processTurn(acceptance.turnId),
+    ).resolves.toEqual({ status: "failed" });
+    await expect(
+      database
+        .selectFrom("agent_editor_tool_calls")
+        .select("tool_call_id")
+        .where("turn_id", "=", acceptance.turnId)
+        .execute(),
+    ).resolves.toEqual([]);
+    expect((await application.listEvents(documentRef)).at(-1)).toMatchObject({
+      eventType: "turn.failed",
+      payload: { error: { code: "invalid_parallel_editor_tools" } },
     });
   });
 

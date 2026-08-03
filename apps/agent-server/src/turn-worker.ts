@@ -11,12 +11,14 @@ import type { ModelContextProjection, ModelContextProjectionOptions } from "./mo
 import { agentToolArgumentsHash } from "./tool-identity.js";
 import {
   isPersistentCanvasToolCall,
+  isReadOnlyEditorToolCall,
   parseAgentEditorToolCall,
   parseAgentPlanToolCall,
   type AgentEditorToolCall,
   type AgentEditorToolResult,
   type AgentPlanStep,
   type AgentPlanToolCall,
+  type ReadOnlyEditorToolCall,
 } from "@ek-aiot/agent-protocol";
 
 export interface AgentModelInput {
@@ -422,6 +424,8 @@ export function createTurnWorker(
     let runtimeStartedAt = turn.runtime_started_at ?? clock();
     let pendingPlanToolCalls = [...turn.pending_plan_tool_calls];
     let pendingPlanAttemptId: string | null = null;
+    let pendingReadToolCalls = [...turn.pending_read_tool_calls];
+    let pendingReadToolAttemptId = turn.pending_read_tool_attempt_id;
 
     const persistedEditorToolCalls = await connection
       .selectFrom("agent_editor_tool_calls")
@@ -581,6 +585,7 @@ export function createTurnWorker(
     async function requestEditorTool(
       candidate: AgentEditorToolCall,
       modelAttemptId: string | null,
+      remainingReadToolCalls?: ReadOnlyEditorToolCall[],
     ): ReturnType<TurnWorker["processTurn"]> {
       const providerToolCall = parseAgentEditorToolCall(candidate);
       await accountRuntime();
@@ -688,6 +693,13 @@ export function createTurnWorker(
             budget_tool_used: toolCallsUsed,
             budget_runtime_used_ms: runtimeUsedMs,
             runtime_started_at: null,
+            ...(remainingReadToolCalls
+              ? {
+                  pending_read_tool_calls: jsonbValue(remainingReadToolCalls),
+                  pending_read_tool_attempt_id:
+                    remainingReadToolCalls.length > 0 ? modelAttemptId : null,
+                }
+              : {}),
           })
           .where("turn_id", "=", turnId)
           .executeTakeFirstOrThrow();
@@ -721,6 +733,24 @@ export function createTurnWorker(
       });
     }
 
+    async function processPendingReadTool(): Promise<
+      Awaited<ReturnType<TurnWorker["processTurn"]>> | undefined
+    > {
+      const toolCall = pendingReadToolCalls[0];
+      if (!toolCall) return undefined;
+      const remainingReadToolCalls = pendingReadToolCalls.slice(1);
+      const pendingResult = await requestEditorTool(
+        toolCall,
+        pendingReadToolAttemptId,
+        remainingReadToolCalls,
+      );
+      if (pendingResult.status === "awaiting_tool_result") {
+        pendingReadToolCalls = remainingReadToolCalls;
+        if (pendingReadToolCalls.length === 0) pendingReadToolAttemptId = null;
+      }
+      return pendingResult;
+    }
+
     const userMessageEvent = await connection
       .selectFrom("agent_events")
       .select("payload")
@@ -741,6 +771,8 @@ export function createTurnWorker(
     let continuationAttemptId: string | null = null;
     const recoveredPendingResult = await processPendingPlanTools();
     if (recoveredPendingResult) return recoveredPendingResult;
+    const recoveredReadResult = await processPendingReadTool();
+    if (recoveredReadResult) return recoveredReadResult;
     while (!result) {
       for (let attemptNumber = 1; attemptNumber <= maxModelAttempts; attemptNumber += 1) {
         await accountRuntime();
@@ -896,21 +928,28 @@ export function createTurnWorker(
         const editorToolCalls = result.toolCalls.filter(
           (toolCall): toolCall is AgentEditorToolCall => !isPlanToolCall(toolCall),
         );
-        if (editorToolCalls.length > 1) {
+        if (editorToolCalls.length > 1 && !editorToolCalls.every(isReadOnlyEditorToolCall)) {
           result = {
             status: "failed",
             error: {
               code: "invalid_parallel_editor_tools",
-              message: "A model continuation may request only one editor tool at a time.",
+              message:
+                "A model continuation may request multiple editor tools only when every tool is read-only.",
             },
           };
           continue;
         }
         pendingPlanToolCalls = planToolCalls;
         pendingPlanAttemptId = continuationAttemptId;
+        pendingReadToolCalls = editorToolCalls.filter(isReadOnlyEditorToolCall);
+        pendingReadToolAttemptId = pendingReadToolCalls.length > 0 ? continuationAttemptId : null;
         const persisted = await connection
           .updateTable("agent_turns")
-          .set({ pending_plan_tool_calls: jsonbValue(pendingPlanToolCalls) })
+          .set({
+            pending_plan_tool_calls: jsonbValue(pendingPlanToolCalls),
+            pending_read_tool_calls: jsonbValue(pendingReadToolCalls),
+            pending_read_tool_attempt_id: pendingReadToolAttemptId,
+          })
           .where("turn_id", "=", turnId)
           .where("status", "=", "running")
           .where("generation", "=", turn.generation)
@@ -919,8 +958,10 @@ export function createTurnWorker(
         result = undefined;
         const pendingResult = await processPendingPlanTools();
         if (pendingResult) return pendingResult;
+        const pendingReadResult = await processPendingReadTool();
+        if (pendingReadResult) return pendingReadResult;
         const editorToolCall = editorToolCalls[0];
-        if (editorToolCall) {
+        if (editorToolCall && !isReadOnlyEditorToolCall(editorToolCall)) {
           if (reuseCommittedEffect(editorToolCall)) continue;
           return requestEditorTool(editorToolCall, continuationAttemptId);
         }

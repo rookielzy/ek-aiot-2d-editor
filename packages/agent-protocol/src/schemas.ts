@@ -18,6 +18,15 @@ export const PERSISTENT_CANVAS_TOOL_NAMES = [
   "history.undo",
   "history.redo",
 ] as const;
+export const READ_ONLY_EDITOR_TOOL_NAMES = [
+  "workspace.get_summary",
+  "canvas.get_settings",
+  "nodes.find",
+  "nodes.get",
+  "selection.get",
+  "materials.list",
+  "history.get_summary",
+] as const;
 export const DEFAULT_MODEL_CONTINUATIONS = 24 as const;
 export const DEFAULT_TOOL_CALLS = 60 as const;
 export const DEFAULT_RUNTIME_MS = 600_000 as const;
@@ -1050,6 +1059,8 @@ export const agentEditorToolCallSchema = {
 } as const satisfies JSONSchema;
 
 export type AgentEditorToolCall = FromSchema<typeof agentEditorToolCallSchema>;
+export type ReadOnlyEditorToolName = (typeof READ_ONLY_EDITOR_TOOL_NAMES)[number];
+export type ReadOnlyEditorToolCall = Extract<AgentEditorToolCall, { name: ReadOnlyEditorToolName }>;
 export type PersistentCanvasToolName = (typeof PERSISTENT_CANVAS_TOOL_NAMES)[number];
 export type PersistentCanvasToolCall = Extract<
   AgentEditorToolCall,
@@ -1060,6 +1071,12 @@ export function isPersistentCanvasToolName(
   name: AgentEditorToolCall["name"],
 ): name is PersistentCanvasToolName {
   return (PERSISTENT_CANVAS_TOOL_NAMES as readonly string[]).includes(name);
+}
+
+export function isReadOnlyEditorToolCall(
+  toolCall: AgentEditorToolCall,
+): toolCall is ReadOnlyEditorToolCall {
+  return (READ_ONLY_EDITOR_TOOL_NAMES as readonly string[]).includes(toolCall.name);
 }
 
 export function isPersistentCanvasToolCall(

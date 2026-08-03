@@ -17,6 +17,7 @@ import type {
   AgentEvent,
   AgentPlanStep,
   AgentPlanToolCall,
+  ReadOnlyEditorToolCall,
 } from "@ek-aiot/agent-protocol";
 
 type Timestamp = ColumnType<Date, Date, never>;
@@ -75,6 +76,8 @@ export interface AgentTurnsTable {
   budget_runtime_used_ms: number;
   runtime_started_at: NullableMutableTimestamp;
   pending_plan_tool_calls: JsonColumn<AgentPlanToolCall[]>;
+  pending_read_tool_calls: JsonColumn<ReadOnlyEditorToolCall[]>;
+  pending_read_tool_attempt_id: string | null;
   created_at: Timestamp;
 }
 

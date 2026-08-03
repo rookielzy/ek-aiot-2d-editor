@@ -22,6 +22,7 @@ import {
   type AgentExecutionReceipt,
   type AgentPlanToolCall,
   type AgentWriteLease,
+  type ReadOnlyEditorToolCall,
   DEFAULT_MODEL_CONTINUATIONS,
   DEFAULT_RUNTIME_MS,
   DEFAULT_TOOL_CALLS,
@@ -771,6 +772,8 @@ export function createPostgresAgentApplication(
                 status: "stopped",
                 generation: sql<number>`generation + 1`,
                 pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
+                pending_read_tool_calls: jsonbValue<ReadOnlyEditorToolCall[]>([]),
+                pending_read_tool_attempt_id: null,
                 budget_runtime_used_ms: runtimeUsedMs,
                 runtime_started_at: null,
               })
@@ -891,6 +894,8 @@ export function createPostgresAgentApplication(
               status: "queued",
               generation: sql<number>`generation + 1`,
               pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
+              pending_read_tool_calls: jsonbValue<ReadOnlyEditorToolCall[]>([]),
+              pending_read_tool_attempt_id: null,
               budget_runtime_used_ms: runtimeUsedMs,
               runtime_started_at: null,
             })
@@ -943,6 +948,8 @@ export function createPostgresAgentApplication(
             status: "stopped",
             generation: sql<number>`generation + 1`,
             pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
+            pending_read_tool_calls: jsonbValue<ReadOnlyEditorToolCall[]>([]),
+            pending_read_tool_attempt_id: null,
             budget_runtime_used_ms: runtimeUsedMs,
             runtime_started_at: null,
           })
@@ -989,6 +996,8 @@ export function createPostgresAgentApplication(
             budget_runtime_used_ms: 0,
             runtime_started_at: null,
             pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
+            pending_read_tool_calls: jsonbValue<ReadOnlyEditorToolCall[]>([]),
+            pending_read_tool_attempt_id: null,
             created_at: occurredAt,
           })
           .executeTakeFirstOrThrow();
@@ -1103,6 +1112,8 @@ export function createPostgresAgentApplication(
             status: "interrupted",
             generation: sql<number>`generation + 1`,
             pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
+            pending_read_tool_calls: jsonbValue<ReadOnlyEditorToolCall[]>([]),
+            pending_read_tool_attempt_id: null,
             budget_runtime_used_ms: runtimeUsedMs,
             runtime_started_at: null,
           })
@@ -1210,6 +1221,8 @@ export function createPostgresAgentApplication(
             status: "queued",
             generation: sql<number>`generation + 1`,
             pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
+            pending_read_tool_calls: jsonbValue<ReadOnlyEditorToolCall[]>([]),
+            pending_read_tool_attempt_id: null,
             runtime_started_at: null,
           })
           .where("turn_id", "=", targetTurn.turn_id)
@@ -1278,6 +1291,8 @@ export function createPostgresAgentApplication(
               status: "queued",
               generation: sql<number>`generation + 1`,
               pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
+              pending_read_tool_calls: jsonbValue<ReadOnlyEditorToolCall[]>([]),
+              pending_read_tool_attempt_id: null,
               runtime_started_at: null,
             })
             .where("turn_id", "=", targetTurn.turn_id)
@@ -2319,6 +2334,8 @@ export function createPostgresAgentApplication(
           budget_runtime_used_ms: 0,
           runtime_started_at: null,
           pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
+          pending_read_tool_calls: jsonbValue<ReadOnlyEditorToolCall[]>([]),
+          pending_read_tool_attempt_id: null,
           created_at: occurredAt,
         })
         .executeTakeFirstOrThrow();

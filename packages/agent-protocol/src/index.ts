@@ -2,6 +2,7 @@ export {
   AGENT_PROTOCOL_VERSION,
   AGENT_TOOL_CATALOG_VERSION,
   PERSISTENT_CANVAS_TOOL_NAMES,
+  READ_ONLY_EDITOR_TOOL_NAMES,
   DEFAULT_MODEL_CONTINUATIONS,
   DEFAULT_RUNTIME_MS,
   DEFAULT_TOOL_CALLS,
@@ -31,6 +32,7 @@ export {
   historyUndoToolCallSchema,
   isPersistentCanvasToolCall,
   isPersistentCanvasToolName,
+  isReadOnlyEditorToolCall,
   materialsListToolCallSchema,
   nodesFindToolCallSchema,
   nodesGetToolCallSchema,
@@ -85,6 +87,8 @@ export type {
   ContentDelta,
   PersistentCanvasToolCall,
   PersistentCanvasToolName,
+  ReadOnlyEditorToolCall,
+  ReadOnlyEditorToolName,
 } from "./schemas.js";
 
 export { agentToolAffectedObjectCount, persistentCanvasToolTargetIds } from "./tool-impact.js";
