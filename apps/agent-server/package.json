@@ -9,6 +9,7 @@
     "start": "node dist/main.js",
     "test": "vitest run",
     "test:database": "AGENT_SERVER_DATABASE_TESTS=1 vitest run src/__tests__/agent-server.postgres.test.ts",
+    "test:deepseek-smoke": "DEEPSEEK_SMOKE=1 vitest run src/__tests__/deepseek-model.smoke.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

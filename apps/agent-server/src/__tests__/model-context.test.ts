@@ -171,6 +171,93 @@ describe("Model Context Projection", () => {
     expect(JSON.stringify(projection.activeToolLoop)).toContain("y".repeat(4_000));
   });
 
+  it("keeps successive model tool attempts as separate assistant exchanges", () => {
+    const firstCall = Object.assign(
+      toolCall({
+        turnId: "turn-current",
+        call: { toolCallId: "call-summary", name: "workspace.get_summary", arguments: {} },
+        result: {
+          toolCallId: "call-summary",
+          name: "workspace.get_summary",
+          status: "noop",
+          summary: "Loaded workspace summary.",
+          data: {
+            documentRevision: 7,
+            snapshotRevision: 7,
+            nodeCount: 1,
+            selectedCount: 0,
+            materialCount: 1,
+          },
+        },
+        sequence: 1,
+      }),
+      { attemptId: "attempt-summary" },
+    );
+    const secondCall = Object.assign(
+      toolCall({
+        turnId: "turn-current",
+        call: {
+          toolCallId: "call-get",
+          name: "nodes.get",
+          arguments: { targetIds: ["title"], fields: ["id", "bounds"] },
+        },
+        result: {
+          toolCallId: "call-get",
+          name: "nodes.get",
+          status: "noop",
+          summary: "Loaded title bounds.",
+          data: { documentRevision: 7, items: [{ id: "title" }], total: 1 },
+        },
+        sequence: 2,
+      }),
+      { attemptId: "attempt-get" },
+    );
+
+    const projection = projectModelContext({
+      currentTurnId: "turn-current",
+      currentUserMessage: "Move the title",
+      events: [],
+      toolCalls: [firstCall, secondCall],
+      contentBlocks: [
+        {
+          turnId: "turn-current",
+          attemptId: "attempt-summary",
+          kind: "reasoning",
+          status: "interrupted",
+          text: "First inspect the workspace.",
+        },
+        {
+          turnId: "turn-current",
+          attemptId: "attempt-summary",
+          kind: "assistant",
+          status: "interrupted",
+          text: "Checking the workspace.",
+        },
+        {
+          turnId: "turn-current",
+          attemptId: "attempt-get",
+          kind: "reasoning",
+          status: "interrupted",
+          text: "Now inspect the title bounds.",
+        },
+      ],
+    });
+
+    expect(projection.activeToolLoop).toEqual([
+      {
+        reasoning: "First inspect the workspace.",
+        assistantContent: "Checking the workspace.",
+        assistantToolCalls: [firstCall.call],
+        toolResults: [{ ...firstCall.result, toolCallId: "call-summary" }],
+      },
+      {
+        reasoning: "Now inspect the title bounds.",
+        assistantToolCalls: [secondCall.call],
+        toolResults: [{ ...secondCall.result, toolCallId: "call-get" }],
+      },
+    ]);
+  });
+
   it("keeps only the bounded Workspace Summary fields and records its document revision", () => {
     const projection = projectModelContext({
       currentTurnId: "turn-current",

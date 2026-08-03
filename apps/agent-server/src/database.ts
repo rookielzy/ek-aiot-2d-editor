@@ -96,6 +96,7 @@ export interface AgentPlanVersionsTable {
 export interface AgentPlanToolCallsTable {
   tool_call_id: string;
   turn_id: string;
+  attempt_id: string | null;
   name: "plan.replace" | "plan.update_step";
   arguments: JsonColumn<Record<string, unknown>>;
   plan_version: number;
@@ -106,6 +107,7 @@ export interface AgentEditorToolCallsTable {
   tool_call_id: string;
   provider_tool_call_id: string | null;
   turn_id: string;
+  attempt_id: string | null;
   name: AgentEditorToolCall["name"];
   arguments: JsonColumn<AgentEditorToolCall["arguments"]>;
   arguments_hash: string | null;

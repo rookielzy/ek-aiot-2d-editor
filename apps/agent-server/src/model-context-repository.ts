@@ -40,6 +40,7 @@ export async function loadModelContextProjection(
         "tool.tool_call_id",
         "tool.provider_tool_call_id",
         "tool.turn_id",
+        "tool.attempt_id",
         "tool.name",
         "tool.arguments",
         "tool.status",
@@ -55,6 +56,7 @@ export async function loadModelContextProjection(
       .select([
         "tool.tool_call_id",
         "tool.turn_id",
+        "tool.attempt_id",
         "tool.name",
         "tool.arguments",
         "tool.plan_version",
@@ -78,6 +80,7 @@ export async function loadModelContextProjection(
       toolCall: {
         internalToolCallId: row.tool_call_id,
         turnId: row.turn_id,
+        ...(row.attempt_id ? { attemptId: row.attempt_id } : {}),
         call: parseAgentEditorToolCall({
           toolCallId: row.provider_tool_call_id ?? row.tool_call_id,
           name: row.name,
@@ -92,6 +95,7 @@ export async function loadModelContextProjection(
       toolCall: {
         internalToolCallId: row.tool_call_id,
         turnId: row.turn_id,
+        ...(row.attempt_id ? { attemptId: row.attempt_id } : {}),
         call: parseAgentPlanToolCall({
           toolCallId: row.tool_call_id,
           name: row.name,

@@ -14,6 +14,7 @@
     "test:http-dataset-server": "pnpm -C apps/http-dataset-server test",
     "test:agent-server": "pnpm -C apps/agent-server test",
     "test:agent-server:database": "pnpm -C apps/agent-server test:database",
+    "test:agent-server:deepseek-smoke": "pnpm -C apps/agent-server test:deepseek-smoke",
     "test:react": "pnpm -C apps/react-playground test",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",

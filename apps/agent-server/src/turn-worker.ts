@@ -5,6 +5,7 @@ import { sql, type Kysely, type Selectable } from "kysely";
 
 import { appendAgentEvent } from "./application.js";
 import type { AgentDatabase, AgentTurnsTable } from "./database.js";
+import { AgentModelError, modelRetryDelay } from "./model-error.js";
 import { loadModelContextProjection } from "./model-context-repository.js";
 import type { ModelContextProjection, ModelContextProjectionOptions } from "./model-context.js";
 import { agentToolArgumentsHash } from "./tool-identity.js";
@@ -38,11 +39,20 @@ export interface AgentModelStream {
   emit(delta: AgentModelDelta): Promise<void>;
 }
 
+export interface AgentModelUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  reasoningTokens?: number;
+  cachedPromptTokens?: number;
+}
+
 export type AgentModelResult =
   | {
       status: "completed";
       reasoning?: string;
       reply: string;
+      usage?: AgentModelUsage;
     }
   | {
       status: "failed";
@@ -53,7 +63,10 @@ export type AgentModelResult =
     }
   | {
       status: "continue";
+      reasoning?: string;
+      reply?: string;
       toolCalls: Array<AgentPlanToolCall | AgentEditorToolCall>;
+      usage?: AgentModelUsage;
     };
 
 export interface AgentModel {
@@ -89,6 +102,9 @@ export interface CreateTurnWorkerOptions {
   attemptId?: () => string;
   editorToolCallId?: () => string;
   maxModelAttempts?: number;
+  modelRetryBaseDelayMs?: number;
+  modelRetryMaxDelayMs?: number;
+  sleep?: (milliseconds: number) => Promise<void>;
   modelContext?: ModelContextProjectionOptions;
 }
 
@@ -161,15 +177,27 @@ export function createTurnWorker(
   const attemptId = options.attemptId ?? randomUUID;
   const editorToolCallId = options.editorToolCallId ?? randomUUID;
   const maxModelAttempts = options.maxModelAttempts ?? 2;
+  const modelRetryBaseDelayMs = options.modelRetryBaseDelayMs ?? 250;
+  const modelRetryMaxDelayMs = options.modelRetryMaxDelayMs ?? 2_000;
+  const sleep =
+    options.sleep ??
+    ((milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
   const activeControllers = new Map<string, AbortController>();
   if (!Number.isInteger(maxModelAttempts) || maxModelAttempts < 1) {
     throw new Error("maxModelAttempts must be a positive integer.");
+  }
+  if (!Number.isInteger(modelRetryBaseDelayMs) || modelRetryBaseDelayMs < 0) {
+    throw new Error("modelRetryBaseDelayMs must be a non-negative integer.");
+  }
+  if (!Number.isInteger(modelRetryMaxDelayMs) || modelRetryMaxDelayMs < modelRetryBaseDelayMs) {
+    throw new Error("modelRetryMaxDelayMs must be an integer no smaller than the base delay.");
   }
 
   async function processPlanToolCall(
     connection: Kysely<AgentDatabase>,
     turn: Selectable<AgentTurnsTable>,
     candidate: AgentPlanToolCall,
+    modelAttemptId: string | null,
   ): Promise<void> {
     const toolCall = parseAgentPlanToolCall(candidate);
     await connection.transaction().execute(async (transaction) => {
@@ -242,6 +270,7 @@ export function createTurnWorker(
         .values({
           tool_call_id: toolCall.toolCallId,
           turn_id: turn.turn_id,
+          attempt_id: modelAttemptId,
           name: toolCall.name,
           arguments: toolCall.arguments,
           plan_version: version,
@@ -385,6 +414,7 @@ export function createTurnWorker(
     let runtimeUsedMs = turn.budget_runtime_used_ms;
     let runtimeStartedAt = turn.runtime_started_at ?? clock();
     let pendingPlanToolCalls = [...turn.pending_plan_tool_calls];
+    let pendingPlanAttemptId: string | null = null;
 
     const persistedEditorToolCalls = await connection
       .selectFrom("agent_editor_tool_calls")
@@ -523,7 +553,7 @@ export function createTurnWorker(
         }
         const toolCall = pendingPlanToolCalls[0];
         if (!toolCall) break;
-        await processPlanToolCall(connection, turn, toolCall);
+        await processPlanToolCall(connection, turn, toolCall, pendingPlanAttemptId);
         pendingPlanToolCalls = pendingPlanToolCalls.slice(1);
         toolCallsUsed += 1;
         const persisted = await connection
@@ -543,6 +573,7 @@ export function createTurnWorker(
 
     async function requestEditorTool(
       candidate: AgentEditorToolCall,
+      modelAttemptId: string | null,
     ): ReturnType<TurnWorker["processTurn"]> {
       const providerToolCall = parseAgentEditorToolCall(candidate);
       await accountRuntime();
@@ -633,6 +664,7 @@ export function createTurnWorker(
             tool_call_id: toolCall.toolCallId,
             provider_tool_call_id: providerToolCall.toolCallId,
             turn_id: turnId,
+            attempt_id: modelAttemptId,
             name: toolCall.name,
             arguments: toolCall.arguments,
             arguments_hash: argumentsHash,
@@ -699,6 +731,7 @@ export function createTurnWorker(
     let result: AgentModelResult | undefined;
     let completedAttemptId: string | undefined;
     let completedContent: { reasoning?: string; reply: string } | undefined;
+    let continuationAttemptId: string | null = null;
     const recoveredPendingResult = await processPendingPlanTools();
     if (recoveredPendingResult) return recoveredPendingResult;
     while (!result) {
@@ -805,6 +838,7 @@ export function createTurnWorker(
             };
           } else {
             result = attemptResult;
+            if (attemptResult.status === "continue") continuationAttemptId = currentAttemptId;
             await interruptAttempt(connection, turnId, currentAttemptId);
           }
           break;
@@ -825,15 +859,25 @@ export function createTurnWorker(
             runtimeUsedMs = Math.max(runtimeUsedMs, turn.budget_runtime_limit_ms);
             return pauseForBudget("runtime_ms", runtimeUsedMs, turn.budget_runtime_limit_ms);
           }
-          if (attemptNumber === maxModelAttempts) {
+          const modelError =
+            error instanceof AgentModelError
+              ? error
+              : new AgentModelError("model_error", "The model could not generate a reply.", true);
+          const retryDelay = modelRetryDelay(modelError, attemptNumber, {
+            baseDelayMs: modelRetryBaseDelayMs,
+            maxDelayMs: modelRetryMaxDelayMs,
+          });
+          if (retryDelay === null || attemptNumber === maxModelAttempts) {
             result = {
               status: "failed",
               error: {
-                code: "model_error",
-                message: "The model could not generate a reply.",
+                code: modelError.code,
+                message: modelError.message,
               },
             };
+            break;
           }
+          if (retryDelay > 0) await sleep(retryDelay);
         } finally {
           if (runtimeBudgetTimer) clearTimeout(runtimeBudgetTimer);
           if (activeControllers.get(turnId) === controller) activeControllers.delete(turnId);
@@ -856,6 +900,7 @@ export function createTurnWorker(
           continue;
         }
         pendingPlanToolCalls = planToolCalls;
+        pendingPlanAttemptId = continuationAttemptId;
         const persisted = await connection
           .updateTable("agent_turns")
           .set({ pending_plan_tool_calls: pendingPlanToolCalls })
@@ -870,7 +915,7 @@ export function createTurnWorker(
         const editorToolCall = editorToolCalls[0];
         if (editorToolCall) {
           if (reuseCommittedEffect(editorToolCall)) continue;
-          return requestEditorTool(editorToolCall);
+          return requestEditorTool(editorToolCall, continuationAttemptId);
         }
       }
     }

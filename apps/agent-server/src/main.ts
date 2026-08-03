@@ -3,13 +3,14 @@ import { PgBoss } from "pg-boss";
 import { createPostgresAgentApplication } from "./application.js";
 import { createAgentDatabase } from "./database.js";
 import { migrateAgentDatabase } from "./migrate.js";
+import { createAgentModelFromEnvironment } from "./model-config.js";
 import { createAgentServer } from "./server.js";
 import {
   createPgBossTurnWakeupPublisher,
   ensureTurnWakeupQueue,
   startPgBossTurnWorker,
 } from "./turn-wakeup-queue.js";
-import { createFakeAgentModel, createTurnWorker } from "./turn-worker.js";
+import { createTurnWorker } from "./turn-worker.js";
 
 const connectionString = process.env.DATABASE_URL?.trim();
 if (!connectionString) throw new Error("DATABASE_URL is required.");
@@ -20,6 +21,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65_535) {
 }
 
 const host = process.env.HOST?.trim() || "127.0.0.1";
+const model = createAgentModelFromEnvironment(process.env);
 const database = createAgentDatabase(connectionString);
 await migrateAgentDatabase(database);
 const boss = new PgBoss(connectionString);
@@ -27,13 +29,6 @@ boss.on("error", (error) => console.error(error));
 await boss.start();
 await ensureTurnWakeupQueue(boss);
 const turnWakeupPublisher = createPgBossTurnWakeupPublisher(boss);
-const model = createFakeAgentModel(async ({ userMessage }, stream) => {
-  const reasoning = "Process the persisted user message and produce a development reply.";
-  const reply = `Received: ${userMessage}`;
-  await stream.emit({ kind: "reasoning", text: reasoning });
-  await stream.emit({ kind: "assistant", text: reply });
-  return { status: "completed", reasoning, reply };
-});
 const turnWorker = createTurnWorker(database, model);
 await startPgBossTurnWorker(boss, turnWorker);
 const server = createAgentServer({

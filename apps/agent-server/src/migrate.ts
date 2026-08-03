@@ -14,6 +14,7 @@ import * as committedCanvasWritesMigration from "./migrations/009-committed-canv
 import * as actionApprovalProposalsMigration from "./migrations/010-action-approval-proposals.js";
 import * as partialCompletionMigration from "./migrations/011-partial-completion.js";
 import * as modelContextSummariesMigration from "./migrations/012-model-context-summaries.js";
+import * as modelAttemptToolCallsMigration from "./migrations/013-model-attempt-tool-calls.js";
 
 const migrationProvider: MigrationProvider = {
   async getMigrations() {
@@ -30,6 +31,7 @@ const migrationProvider: MigrationProvider = {
       "010_action_approval_proposals": actionApprovalProposalsMigration,
       "011_partial_completion": partialCompletionMigration,
       "012_model_context_summaries": modelContextSummariesMigration,
+      "013_model_attempt_tool_calls": modelAttemptToolCallsMigration,
     };
   },
 };

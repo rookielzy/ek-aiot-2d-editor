@@ -32,6 +32,7 @@ export interface ModelContextEvent {
 export interface ModelContextToolCall {
   internalToolCallId: string;
   turnId: string;
+  attemptId?: string;
   call: AgentEditorToolCall | AgentPlanToolCall;
   status: "requested" | "awaiting_clarification" | "completed" | "failed";
   result: ModelContextToolResult | null;
@@ -98,6 +99,7 @@ export interface WorkspaceSummaryContext {
 
 export interface ActiveModelToolLoop {
   reasoning?: string;
+  assistantContent?: string;
   assistantToolCalls: Array<AgentEditorToolCall | AgentPlanToolCall>;
   toolResults: ModelContextToolResult[];
 }
@@ -286,16 +288,33 @@ function workspaceSummary(source: ModelContextProjectionSource): WorkspaceSummar
 }
 
 function activeToolLoop(source: ModelContextProjectionSource): ActiveModelToolLoop[] {
-  const toolCalls = source.toolCalls.filter((toolCall) => toolCall.turnId === source.currentTurnId);
+  const toolCalls = source.toolCalls
+    .filter((toolCall) => toolCall.turnId === source.currentTurnId)
+    .sort((left, right) => (left.sequence ?? 0) - (right.sequence ?? 0));
   if (toolCalls.length === 0) return [];
-  const reasoning = source.contentBlocks
-    .filter((block) => block.turnId === source.currentTurnId && block.kind === "reasoning")
-    .at(-1)?.text;
-  return [
-    {
+  const grouped = new Map<string, ModelContextToolCall[]>();
+  for (const toolCall of toolCalls) {
+    const key = toolCall.attemptId ?? "legacy";
+    const group = grouped.get(key) ?? [];
+    group.push(toolCall);
+    grouped.set(key, group);
+  }
+  return [...grouped.values()].map((group) => {
+    const modelAttemptId = group[0]?.attemptId;
+    const contentBlocks = source.contentBlocks.filter(
+      (block) =>
+        block.turnId === source.currentTurnId &&
+        (modelAttemptId === undefined || block.attemptId === modelAttemptId),
+    );
+    const reasoning = contentBlocks.filter((block) => block.kind === "reasoning").at(-1)?.text;
+    const assistantContent = contentBlocks
+      .filter((block) => block.kind === "assistant")
+      .at(-1)?.text;
+    return {
       ...(reasoning ? { reasoning } : {}),
-      assistantToolCalls: toolCalls.map((toolCall) => structuredClone(toolCall.call)),
-      toolResults: toolCalls.flatMap((toolCall) => {
+      ...(assistantContent ? { assistantContent } : {}),
+      assistantToolCalls: group.map((toolCall) => structuredClone(toolCall.call)),
+      toolResults: group.flatMap((toolCall) => {
         if (!toolCall.result) return [];
         return [
           {
@@ -304,8 +323,8 @@ function activeToolLoop(source: ModelContextProjectionSource): ActiveModelToolLo
           },
         ];
       }),
-    },
-  ];
+    };
+  });
 }
 
 export function projectModelContext(

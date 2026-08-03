@@ -15,6 +15,7 @@ import {
 } from "../application.js";
 import { createAgentDatabase, type AgentDatabase } from "../database.js";
 import { migrateAgentDatabase } from "../migrate.js";
+import { AgentModelError } from "../model-error.js";
 import type { ModelContextProjection } from "../model-context.js";
 import {
   down as relaxEventCorrelation,
@@ -2482,6 +2483,103 @@ describeDatabase("Agent server PostgreSQL application", () => {
       },
     });
     expect(JSON.stringify(events.at(-1))).not.toContain("private provider detail");
+  });
+
+  it("does not retry a deterministic model request failure", async () => {
+    const application = createApplication();
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-invalid-model-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-invalid-model",
+      conversationId: "conversation-invalid-model",
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-invalid-model-turn",
+      commandType: "turn.start",
+      documentRef: "document-invalid-model",
+      conversationId: "conversation-invalid-model",
+      payload: { content: "触发不可重试参数错误" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const generate = vi.fn(async () => {
+      throw new AgentModelError(
+        "model_invalid_parameters",
+        "The model request parameters were rejected.",
+        false,
+      );
+    });
+    const sleep = vi.fn(async () => undefined);
+
+    await expect(
+      createTurnWorker(database, createFakeAgentModel(generate), {
+        maxModelAttempts: 3,
+        sleep,
+      }).processTurn(acceptance.turnId),
+    ).resolves.toEqual({ status: "failed" });
+    expect(generate).toHaveBeenCalledOnce();
+    expect(sleep).not.toHaveBeenCalled();
+    expect((await application.listEvents("document-invalid-model")).at(-1)).toMatchObject({
+      eventType: "turn.failed",
+      payload: {
+        error: {
+          code: "model_invalid_parameters",
+          message: "The model request parameters were rejected.",
+        },
+      },
+    });
+  });
+
+  it("backs off retryable model failures and starts a new attempt", async () => {
+    const application = createApplication();
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-backoff-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-backoff",
+      conversationId: "conversation-backoff",
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-backoff-turn",
+      commandType: "turn.start",
+      documentRef: "document-backoff",
+      conversationId: "conversation-backoff",
+      payload: { content: "重试临时模型故障" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const seenAttempts: string[] = [];
+    let invocation = 0;
+    const model = createFakeAgentModel(async (input, stream) => {
+      seenAttempts.push(input.attemptId);
+      invocation += 1;
+      if (invocation < 3) {
+        throw new AgentModelError(
+          "model_service_unavailable",
+          "The model service is temporarily unavailable.",
+          true,
+        );
+      }
+      await stream.emit({ kind: "assistant", text: "第三次成功" });
+      return { status: "completed", reply: "第三次成功" };
+    });
+    const attempts = ["attempt-backoff-1", "attempt-backoff-2", "attempt-backoff-3"];
+    const sleep = vi.fn(async () => undefined);
+
+    await expect(
+      createTurnWorker(database, model, {
+        maxModelAttempts: 3,
+        attemptId: () => attempts.shift()!,
+        modelRetryBaseDelayMs: 250,
+        modelRetryMaxDelayMs: 300,
+        sleep,
+      }).processTurn(acceptance.turnId),
+    ).resolves.toEqual({ status: "completed" });
+    expect(seenAttempts).toEqual(["attempt-backoff-1", "attempt-backoff-2", "attempt-backoff-3"]);
+    expect(sleep.mock.calls).toEqual([[250], [300]]);
   });
 
   it("backfills legacy event correlation before enforcing non-null columns", async () => {
