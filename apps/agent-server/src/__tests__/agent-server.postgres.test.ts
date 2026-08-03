@@ -17,6 +17,7 @@ import { createAgentDatabase, type AgentDatabase } from "../database.js";
 import { migrateAgentDatabase } from "../migrate.js";
 import { AgentModelError } from "../model-error.js";
 import type { ModelContextProjection } from "../model-context.js";
+import { createAgentServer } from "../server.js";
 import {
   down as relaxEventCorrelation,
   up as requireEventCorrelation,
@@ -148,6 +149,94 @@ describeDatabase("Agent server PostgreSQL application", () => {
     await expect(boss.findJobs(TURN_WAKEUP_QUEUE, { queued: true })).resolves.toMatchObject([
       { data: { turnId: expect.any(String) } },
     ]);
+  });
+
+  it("completes an Agent turn through Fastify, PostgreSQL, pg-boss, and a scripted fake model", async () => {
+    const application = createApplication();
+    const server = createAgentServer({ application, eventPollIntervalMs: 10 });
+    const address = await server.listen({ host: "127.0.0.1", port: 0 });
+    const worker = createTurnWorker(
+      database,
+      createScriptedAgentModel([
+        {
+          status: "completed",
+          reasoning: "先读取工作区，再说明结果。",
+          reply: "当前画布已经可以继续编辑。",
+        },
+      ]),
+      { attemptId: () => "attempt-mvp-http" },
+    );
+    const workId = await startPgBossTurnWorker(boss, worker);
+    const eventsController = new AbortController();
+    let eventsReader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+
+    try {
+      const createResponse = await fetch(`${address}/v1/commands`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          protocolVersion: 1,
+          commandId: "mvp-http-create",
+          commandType: "conversation.create",
+          documentRef: "document-mvp-http",
+          conversationId: "conversation-mvp-http",
+          payload: {},
+        }),
+      });
+      expect(createResponse.status).toBe(202);
+
+      const turnResponse = await fetch(`${address}/v1/commands`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          protocolVersion: 1,
+          commandId: "mvp-http-turn",
+          commandType: "turn.start",
+          documentRef: "document-mvp-http",
+          conversationId: "conversation-mvp-http",
+          payload: { content: "说明当前画布状态" },
+        }),
+      });
+      expect(turnResponse.status).toBe(202);
+      const turnAcceptance = (await turnResponse.json()) as { turnId?: string };
+      expect(turnAcceptance.turnId).toEqual(expect.any(String));
+
+      await vi.waitFor(
+        async () => {
+          await expect(
+            database
+              .selectFrom("agent_turns")
+              .select("status")
+              .where("turn_id", "=", turnAcceptance.turnId as string)
+              .executeTakeFirstOrThrow(),
+          ).resolves.toEqual({ status: "completed" });
+        },
+        { timeout: 10_000, interval: 100 },
+      );
+
+      const eventsResponse = await fetch(`${address}/v1/events?documentRef=document-mvp-http`, {
+        signal: eventsController.signal,
+      });
+      expect(eventsResponse.status).toBe(200);
+      eventsReader = eventsResponse.body?.getReader();
+      if (!eventsReader) throw new Error("Expected an SSE response body.");
+      const decoder = new TextDecoder();
+      let stream = "";
+      while (!stream.includes("event: agent-caught-up")) {
+        const chunk = await eventsReader.read();
+        if (chunk.done) break;
+        stream += decoder.decode(chunk.value, { stream: true });
+      }
+
+      expect(stream).toContain('"eventType":"turn.completed"');
+      expect(stream).toContain('"kind":"reasoning","text":"先读取工作区，再说明结果。"');
+      expect(stream).toContain('"kind":"assistant","text":"当前画布已经可以继续编辑。"');
+    } finally {
+      eventsController.abort();
+      await eventsReader?.cancel().catch(() => undefined);
+      await boss.offWork(TURN_WAKEUP_QUEUE, { id: workId, wait: true });
+      await server.close();
+    }
   });
 
   it("grants only one write execution lease across concurrent application instances", async () => {

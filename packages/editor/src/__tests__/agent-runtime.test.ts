@@ -1150,9 +1150,11 @@ describe("editor Agent runtime", () => {
       highlight: { show: vi.fn(), clear: vi.fn() },
     });
     let confirmCommit!: (value: { commitId: string; revision: number }) => void;
+    let committedRequest: AgentDocumentCommitRequest | undefined;
     const commitAgentDocument = vi.fn(
-      () =>
+      (request: AgentDocumentCommitRequest) =>
         new Promise<{ commitId: string; revision: number }>((resolve) => {
+          committedRequest = request;
           confirmCommit = resolve;
         }),
     );
@@ -1228,6 +1230,11 @@ describe("editor Agent runtime", () => {
       expectedRevision: 0,
       document: store.exportDocument(),
     });
+    expect(Object.keys(committedRequest?.document ?? {}).sort()).toEqual([
+      "canvas",
+      "nodes",
+      "schemaVersion",
+    ]);
 
     confirmCommit({ commitId: "commit-create-1", revision: 42 });
     await vi.waitFor(() =>

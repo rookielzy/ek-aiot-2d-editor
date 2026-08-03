@@ -128,9 +128,12 @@ class FakeAgentTransport implements AgentTransport {
   }
 }
 
-function createAgentConfig(transport: AgentTransport): EditorAgentConfigInput {
+function createAgentConfig(
+  transport: AgentTransport,
+  documentRef = "document-1",
+): EditorAgentConfigInput {
   return {
-    documentRef: "document-1",
+    documentRef,
     transport,
     serverCapabilities: capabilities,
     documentCommitAdapter: {
@@ -214,6 +217,28 @@ describe("EditorShell Agent workspace", () => {
     );
 
     mounted.app.unmount();
+  });
+
+  it("isolates multiple Agent integrations and cleans up only the unmounted instance", async () => {
+    const firstTransport = new FakeAgentTransport();
+    const secondTransport = new FakeAgentTransport();
+    const first = mountEditorShell({
+      agent: createAgentConfig(firstTransport, "document-first"),
+    });
+    const second = mountEditorShell({
+      agent: createAgentConfig(secondTransport, "document-second"),
+    });
+    await flushAgentStart();
+
+    expect(firstTransport.subscriptionRequest?.documentRef).toBe("document-first");
+    expect(secondTransport.subscriptionRequest?.documentRef).toBe("document-second");
+
+    first.app.unmount();
+    expect(firstTransport.unsubscribe).toHaveBeenCalledOnce();
+    expect(secondTransport.unsubscribe).not.toHaveBeenCalled();
+
+    second.app.unmount();
+    expect(secondTransport.unsubscribe).toHaveBeenCalledOnce();
   });
 
   it("renders the Fake Transport timeline and a collapsible execution trace", async () => {

@@ -4,7 +4,7 @@
 
 - 一个 Vue 组件：`EditorShell`
 - 一套可序列化的数据结构：`EditorDocument`（JSON 可导入导出）
-- 一组运行态输入：`mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy`
+- 一组运行态输入：`mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy / agent`
 - 一个默认 Pinia store：`useEditorStore()`（默认 id = `editor`）
 - 一个 store factory：`createEditorStore(storeId)`（多实例隔离）
 
@@ -701,3 +701,119 @@ import {
 
 - 你已经有自研网络层
 - 你只想复用协议解析、归约与 WS 订阅消息生成逻辑
+
+## 10. 对话式 Agent 集成
+
+Agent 是显式启用的宿主能力，仅在 `mode="edit"` 且 `layout="full"` 时显示。未传
+`agent`、配置不完整或服务端能力不兼容时，编辑器保持原有行为，并通过结构化诊断通知宿主。
+
+### 10.1 宿主配置
+
+宿主需要为每个编辑器实例提供稳定的 `documentRef`、`AgentTransport`、服务端能力、
+`DocumentCommitAdapter` 和诊断接收器：
+
+```ts
+import type { EditorAgentConfigInput } from "@ek-aiot/2d-editor";
+import type { AgentTransport } from "@ek-aiot/agent-protocol";
+
+export async function createEditorAgentConfig(
+  documentRef: string,
+  transport: AgentTransport,
+): Promise<EditorAgentConfigInput> {
+  return {
+    documentRef,
+    transport,
+    serverCapabilities: await transport.negotiateCapabilities(),
+    documentCommitAdapter: {
+      async commitAgentDocument(request) {
+        const response = await fetch(`/api/documents/${encodeURIComponent(documentRef)}`, {
+          method: "PUT",
+          headers: {
+            "content-type": "application/json",
+            "idempotency-key": request.toolCallId,
+          },
+          body: JSON.stringify({
+            batchId: request.batchId,
+            beforeRevision: request.beforeRevision,
+            afterRevision: request.afterRevision,
+            document: request.document,
+          }),
+        });
+        if (!response.ok) throw new Error(`Document Commit failed: ${response.status}`);
+        return (await response.json()) as { commitId: string; revision: number };
+      },
+    },
+    onDiagnostic(diagnostic) {
+      console.error("[editor-agent]", diagnostic);
+    },
+  };
+}
+```
+
+```vue
+<EditorShell
+  mode="edit"
+  layout="full"
+  store-id="editor-a"
+  :agent="agentConfig"
+  @agent-diagnostic="reportAgentDiagnostic"
+/>
+```
+
+`AgentTransport` 负责命令发送、能力协商和按游标订阅事件。参考 HTTP + SSE 实现见
+`apps/playground/src/httpAgentTransport.ts`；宿主也可以实现相同接口并使用 WebSocket。
+同页多实例应分别使用不同的 `storeId`、`documentRef` 和 transport 实例。组件卸载时编辑器会
+取消订阅并释放本实例的临时 Agent 状态。
+
+`DocumentCommitAdapter` 必须先把新 `EditorDocument` 与 `toolCallId` 持久保存，再返回
+`commitId` 和宿主 revision。`toolCallId` 应作为宿主提交幂等键。Agent 会话、原始 reasoning、
+计划、工具轨迹、执行回执和等待状态都不属于 `EditorDocument`，不得写进导出 JSON。
+
+### 10.2 启动参考服务
+
+前置条件是 Node.js 22.12+ 和 PostgreSQL 13+。默认 fake model 不需要模型凭证：
+
+```bash
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/agent \
+  pnpm dev:agent-server
+VITE_AGENT_SERVER_URL=/api/agent/v1 pnpm dev
+```
+
+Playground 会把 `/api/agent` 代理到本地参考服务。未设置 `VITE_AGENT_SERVER_URL` 时，
+playground 使用确定性的 Fake Transport。
+
+显式启用 DeepSeek V4 Pro：
+
+```bash
+AGENT_MODEL_PROVIDER=deepseek \
+DEEPSEEK_API_KEY=... \
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/agent \
+pnpm dev:agent-server
+```
+
+模型凭证只允许进入服务端环境，不能放入 `agent` prop、浏览器日志或 `EditorDocument`。
+可选服务端变量包括 `DEEPSEEK_BASE_URL`、`DEEPSEEK_MODEL`、
+`DEEPSEEK_REASONING_EFFORT` 和 `DEEPSEEK_REQUEST_TIMEOUT_MS`。真实模型 smoke 需显式运行：
+
+```bash
+DEEPSEEK_API_KEY=... pnpm test:agent-server:deepseek-smoke
+```
+
+### 10.3 恢复语义
+
+- 浏览器断线后，transport 使用最后持久 cursor 重新订阅；服务端先补发事件和活动内容快照，
+  再接续实时增量。客户端按 `eventId`、内容 offset 和 `toolCallId` 去重。
+- 页面刷新后，宿主用同一 `documentRef` 重新创建配置。服务端事件流恢复会话、原始 reasoning、
+  计划、工具轨迹与等待状态；画布文档仍由宿主自己的文档存储恢复。
+- API 或 worker 重启后，pg-boss 从 PostgreSQL 中的回合投影重新唤醒。已经存在的执行回执
+  会直接复用，不会再次移动、创建、复制或删除。
+- 宿主明确拒绝 Document Commit 时，编辑器恢复最后确认文档；无法确认提交是否发生时，
+  回合进入 `reconciliation_required`，不会猜测性重试写入。
+- 用户停止只阻止后续模型和工具效果，已经完成 Document Commit 的结果继续可见。
+
+### 10.4 MVP 限制
+
+MVP 不支持图片输入、画布截图理解或视觉核验；不在 `preview`、`display` 模式提供 Agent；
+不包含管线、设备绑定、运行时规则、运行时数据集、整文档导入/重置工具；也不提供 React Agent
+UI、多模型选择或非 DeepSeek 模型适配器。Agent 不直接访问 Konva，不接受任意 JSON Patch 或
+完整 `EditorDocument` 替换。
