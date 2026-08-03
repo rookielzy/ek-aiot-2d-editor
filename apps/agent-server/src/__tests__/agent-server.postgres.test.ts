@@ -15,6 +15,7 @@ import {
 } from "../application.js";
 import { createAgentDatabase, type AgentDatabase } from "../database.js";
 import { migrateAgentDatabase } from "../migrate.js";
+import type { ModelContextProjection } from "../model-context.js";
 import {
   down as relaxEventCorrelation,
   up as requireEventCorrelation,
@@ -84,6 +85,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
 
   beforeEach(async () => {
     await boss.deleteAllJobs(TURN_WAKEUP_QUEUE);
+    await database.deleteFrom("agent_context_summaries").execute();
     await database.deleteFrom("agent_approval_proposals").execute();
     await database.deleteFrom("agent_execution_receipts").execute();
     await database.deleteFrom("agent_execution_batches").execute();
@@ -1096,6 +1098,141 @@ describeDatabase("Agent server PostgreSQL application", () => {
         .where("turn_id", "=", turnId)
         .executeTakeFirstOrThrow(),
     ).resolves.toEqual({ status: "completed" });
+  });
+
+  it("rebuilds a bounded model context after a worker restart and records its sources", async () => {
+    const application = createApplication();
+    const documentRef = "document-context";
+    const conversationId = "conversation-context";
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-context-conversation",
+      commandType: "conversation.create",
+      documentRef,
+      conversationId,
+      payload: {},
+    });
+    const oldTurn = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-old-context-turn",
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "Find the title node" },
+    });
+    if (!oldTurn.turnId) throw new Error("Expected the old context turn to be accepted.");
+    await expect(
+      createTurnWorker(
+        database,
+        createScriptedAgentModel([
+          {
+            status: "completed",
+            reasoning: "Old reasoning must not be replayed.",
+            reply: "The title node is node-title.",
+          },
+        ]),
+      ).processTurn(oldTurn.turnId),
+    ).resolves.toEqual({ status: "completed" });
+
+    const currentTurn = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-current-context-turn",
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "Move that title node" },
+    });
+    if (!currentTurn.turnId) throw new Error("Expected the current context turn to be accepted.");
+    const requestingWorker = createTurnWorker(
+      database,
+      createFakeAgentModel(async (_input, stream) => {
+        await stream.emit({ kind: "reasoning", text: "I need the latest workspace summary." });
+        return {
+          status: "continue",
+          toolCalls: [
+            {
+              toolCallId: "provider-workspace-context",
+              name: "workspace.get_summary",
+              arguments: {},
+            },
+          ],
+        };
+      }),
+      { editorToolCallId: () => "internal-workspace-context" },
+    );
+    await expect(requestingWorker.processTurn(currentTurn.turnId)).resolves.toEqual({
+      status: "awaiting_tool_result",
+    });
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "complete-workspace-context",
+      commandType: "tool.result",
+      documentRef,
+      conversationId,
+      payload: {
+        turnId: currentTurn.turnId,
+        result: {
+          toolCallId: "internal-workspace-context",
+          name: "workspace.get_summary",
+          status: "noop",
+          summary: "The workspace contains 24 nodes.",
+          data: {
+            documentRevision: 9,
+            snapshotRevision: 14,
+            nodeCount: 24,
+            selectedCount: 2,
+            materialCount: 6,
+          },
+        },
+      },
+    });
+
+    let capturedContext: ModelContextProjection | undefined;
+    const restartedWorker = createTurnWorker(
+      database,
+      createFakeAgentModel((input) => {
+        capturedContext = input.context;
+        return { status: "completed", reply: "The current workspace revision is 9." };
+      }),
+    );
+    await expect(restartedWorker.processTurn(currentTurn.turnId)).resolves.toEqual({
+      status: "completed",
+    });
+
+    expect(capturedContext).toMatchObject({
+      systemConstraints: expect.stringContaining("stable target IDs"),
+      toolCatalog: expect.arrayContaining(["workspace.get_summary", "nodes.move"]),
+      currentIntent: "Move that title node",
+      workspaceSummary: {
+        sourceToolCallId: "internal-workspace-context",
+        documentRevision: 9,
+        nodeCount: 24,
+      },
+      activeToolLoop: [
+        {
+          reasoning: "I need the latest workspace summary.",
+          assistantToolCalls: [
+            { toolCallId: "provider-workspace-context", name: "workspace.get_summary" },
+          ],
+          toolResults: [
+            { toolCallId: "provider-workspace-context", name: "workspace.get_summary" },
+          ],
+        },
+      ],
+      audit: { workspaceRevision: 9, coveredEventCursor: expect.any(String) },
+    });
+    expect(JSON.stringify(capturedContext)).not.toContain("Old reasoning must not be replayed.");
+    await expect(
+      database
+        .selectFrom("agent_context_summaries")
+        .select(["covered_event_cursor", "workspace_revision"])
+        .where("document_ref", "=", documentRef)
+        .where("conversation_id", "=", conversationId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({
+      covered_event_cursor: capturedContext?.audit.coveredEventCursor,
+      workspace_revision: 9,
+    });
   });
 
   it("exposes active content snapshots and compacts them into completed blocks", async () => {

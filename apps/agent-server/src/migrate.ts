@@ -13,6 +13,7 @@ import * as writeExecutionLeasesMigration from "./migrations/008-write-execution
 import * as committedCanvasWritesMigration from "./migrations/009-committed-canvas-writes.js";
 import * as actionApprovalProposalsMigration from "./migrations/010-action-approval-proposals.js";
 import * as partialCompletionMigration from "./migrations/011-partial-completion.js";
+import * as modelContextSummariesMigration from "./migrations/012-model-context-summaries.js";
 
 const migrationProvider: MigrationProvider = {
   async getMigrations() {
@@ -28,6 +29,7 @@ const migrationProvider: MigrationProvider = {
       "009_committed_canvas_writes": committedCanvasWritesMigration,
       "010_action_approval_proposals": actionApprovalProposalsMigration,
       "011_partial_completion": partialCompletionMigration,
+      "012_model_context_summaries": modelContextSummariesMigration,
     };
   },
 };

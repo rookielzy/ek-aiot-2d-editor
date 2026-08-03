@@ -1,0 +1,280 @@
+import { describe, expect, it } from "vitest";
+import type { AgentEditorToolCall, AgentEditorToolResult } from "@ek-aiot/agent-protocol";
+
+import {
+  DEFAULT_MODEL_CONTEXT_BUDGET,
+  projectModelContext,
+  type ModelContextEvent,
+  type ModelContextProjection,
+  type ModelContextToolCall,
+} from "../model-context.js";
+
+function serializedModelPayloadSize(projection: ModelContextProjection): number {
+  return JSON.stringify({
+    systemConstraints: projection.systemConstraints,
+    toolCatalog: projection.toolCatalog,
+    rollingSummary: projection.rollingSummary,
+    recentMessages: projection.recentMessages,
+    relevantFacts: projection.relevantFacts,
+    workspaceSummary: projection.workspaceSummary,
+    currentIntent: projection.currentIntent,
+    activeToolLoop: projection.activeToolLoop,
+  }).length;
+}
+
+function event(
+  cursor: number,
+  eventType: ModelContextEvent["eventType"],
+  payload: Record<string, unknown>,
+  turnId = `turn-${cursor}`,
+): ModelContextEvent {
+  return { cursor: String(cursor), eventType, payload, turnId };
+}
+
+function toolCall(
+  overrides: Pick<ModelContextToolCall, "turnId"> &
+    Partial<Omit<ModelContextToolCall, "turnId" | "call">> & { call: AgentEditorToolCall },
+): ModelContextToolCall {
+  return {
+    internalToolCallId: overrides.call.toolCallId,
+    status: "completed",
+    result: null,
+    ...overrides,
+  };
+}
+
+describe("Model Context Projection", () => {
+  it("projects bounded conversation facts without replaying old reasoning or large tool results", () => {
+    const oldToolResult: AgentEditorToolResult = {
+      toolCallId: "old-find",
+      name: "nodes.find",
+      status: "noop",
+      summary: "Found the title node.",
+      data: {
+        documentRevision: 4,
+        items: [{ id: "title", businessData: { detail: "x".repeat(8_000) } }],
+        total: 1,
+      },
+    };
+    const projection = projectModelContext({
+      currentTurnId: "turn-current",
+      currentUserMessage: "Move the title node",
+      events: [
+        event(1, "user_message.created", { content: "Find the title" }),
+        event(2, "content_block.completed", {
+          kind: "reasoning",
+          text: "private old reasoning that must not return",
+        }),
+        event(3, "content_block.completed", {
+          kind: "assistant",
+          text: "I found the title node.",
+        }),
+        event(4, "tool_call.completed", { summary: oldToolResult.summary, result: oldToolResult }),
+        event(5, "user_message.created", { content: "Move the title node" }, "turn-current"),
+      ],
+      toolCalls: [
+        toolCall({
+          turnId: "turn-1",
+          call: { toolCallId: "old-find", name: "nodes.find", arguments: {} },
+          result: oldToolResult,
+        }),
+      ],
+      contentBlocks: [],
+    });
+
+    expect(projection.currentIntent).toBe("Move the title node");
+    expect(projection.systemConstraints).toContain("stable target IDs");
+    expect(projection.toolCatalog).toContain("workspace.get_summary");
+    expect(projection.rollingSummary.coveredEventCursor).toBe("2");
+    expect(projection.recentMessages).toEqual([
+      { role: "assistant", content: "I found the title node.", eventCursor: "3" },
+      { role: "user", content: "Move the title node", eventCursor: "5" },
+    ]);
+    expect(projection.relevantFacts).toEqual([
+      {
+        toolCallId: "old-find",
+        toolName: "nodes.find",
+        status: "noop",
+        summary: "Found the title node.",
+        documentRevision: 4,
+      },
+    ]);
+    expect(JSON.stringify(projection)).not.toContain("private old reasoning");
+    expect(JSON.stringify(projection)).not.toContain("businessData");
+    expect(projection.audit.usedCharacters).toBeLessThanOrEqual(DEFAULT_MODEL_CONTEXT_BUDGET);
+    expect(serializedModelPayloadSize(projection)).toBe(projection.audit.usedCharacters);
+  });
+
+  it("keeps the active tool exchange complete even when its result is large", () => {
+    const activeResult: AgentEditorToolResult = {
+      toolCallId: "active-get",
+      name: "nodes.get",
+      status: "noop",
+      summary: "Loaded the selected nodes.",
+      data: {
+        documentRevision: 8,
+        items: [{ id: "pump-1", businessData: { detail: "y".repeat(4_000) } }],
+        total: 1,
+      },
+    };
+    const projection = projectModelContext(
+      {
+        currentTurnId: "turn-current",
+        currentUserMessage: "Update the selected pump",
+        events: [
+          event(
+            20,
+            "user_message.created",
+            { content: "Update the selected pump" },
+            "turn-current",
+          ),
+        ],
+        toolCalls: [
+          toolCall({
+            internalToolCallId: "active-get",
+            turnId: "turn-current",
+            call: {
+              toolCallId: "provider-active-get",
+              name: "nodes.get",
+              arguments: { targetIds: ["pump-1"], fields: ["id", "businessData"] },
+            },
+            result: activeResult,
+          }),
+        ],
+        contentBlocks: [
+          {
+            turnId: "turn-current",
+            attemptId: "attempt-active",
+            kind: "reasoning",
+            status: "interrupted",
+            text: "I need the selected node details.",
+          },
+        ],
+      },
+      { maxCharacters: 1_000 },
+    );
+
+    expect(projection.activeToolLoop).toEqual([
+      {
+        reasoning: "I need the selected node details.",
+        assistantToolCalls: [
+          {
+            toolCallId: "provider-active-get",
+            name: "nodes.get",
+            arguments: { targetIds: ["pump-1"], fields: ["id", "businessData"] },
+          },
+        ],
+        toolResults: [{ ...activeResult, toolCallId: "provider-active-get" }],
+      },
+    ]);
+    expect(projection.audit.requiredStateExceedsBudget).toBe(true);
+    expect(JSON.stringify(projection.activeToolLoop)).toContain("y".repeat(4_000));
+  });
+
+  it("keeps only the bounded Workspace Summary fields and records its document revision", () => {
+    const projection = projectModelContext({
+      currentTurnId: "turn-current",
+      currentUserMessage: "What is on the canvas?",
+      events: [
+        event(10, "user_message.created", { content: "What is on the canvas?" }, "turn-current"),
+      ],
+      toolCalls: [
+        toolCall({
+          turnId: "turn-old",
+          call: {
+            toolCallId: "workspace-old",
+            name: "workspace.get_summary",
+            arguments: {},
+          },
+          result: {
+            toolCallId: "workspace-old",
+            name: "workspace.get_summary",
+            status: "noop",
+            summary: "old",
+            data: {
+              documentRevision: 6,
+              snapshotRevision: 10,
+              nodeCount: 20,
+              selectedCount: 0,
+              materialCount: 5,
+            },
+          },
+          sequence: 1,
+        }),
+        toolCall({
+          turnId: "turn-recent",
+          call: {
+            toolCallId: "workspace-latest",
+            name: "workspace.get_summary",
+            arguments: {},
+          },
+          result: {
+            toolCallId: "workspace-latest",
+            name: "workspace.get_summary",
+            status: "noop",
+            summary: "latest",
+            data: {
+              documentRevision: 9,
+              snapshotRevision: 14,
+              nodeCount: 24,
+              selectedCount: 2,
+              materialCount: 6,
+            },
+          },
+          sequence: 2,
+        }),
+      ],
+      contentBlocks: [],
+    });
+
+    expect(projection.workspaceSummary).toEqual({
+      sourceToolCallId: "workspace-latest",
+      documentRevision: 9,
+      snapshotRevision: 14,
+      nodeCount: 24,
+      selectedCount: 2,
+      materialCount: 6,
+    });
+    expect(projection.audit.workspaceRevision).toBe(9);
+    expect(JSON.stringify(projection.workspaceSummary).length).toBeLessThan(300);
+  });
+
+  it("trims lower-priority history before recent messages and never omits the current intent", () => {
+    const events = Array.from({ length: 12 }, (_, index) =>
+      event(index + 1, "user_message.created", {
+        content: `Historical request ${index + 1}: ${"detail ".repeat(20)}`,
+      }),
+    );
+    events.push(
+      event(13, "content_block.completed", {
+        kind: "assistant",
+        text: "The most recent answer must stay available.",
+      }),
+      event(14, "user_message.created", { content: "Current exact intent" }, "turn-current"),
+    );
+
+    const projection = projectModelContext(
+      {
+        currentTurnId: "turn-current",
+        currentUserMessage: "Current exact intent",
+        events,
+        toolCalls: [],
+        contentBlocks: [],
+      },
+      { maxCharacters: 2_000, recentMessageLimit: 2, rollingSummaryMaxCharacters: 300 },
+    );
+
+    expect(projection.currentIntent).toBe("Current exact intent");
+    expect(projection.recentMessages.at(-1)).toEqual({
+      role: "user",
+      content: "Current exact intent",
+      eventCursor: "14",
+    });
+    expect(projection.audit.usedCharacters).toBeLessThanOrEqual(2_000);
+    expect(projection.audit.trimmedCategories).toContain("rolling_summary");
+    expect(projection.rollingSummary.text).toContain("earlier summary facts omitted");
+    expect(projection.audit.rollingSummarySourceEventCount).toBe(12);
+    expect(projection.audit.rollingSummaryOmittedLineCount).toBeGreaterThan(0);
+    expect(serializedModelPayloadSize(projection)).toBe(projection.audit.usedCharacters);
+  });
+});

@@ -5,6 +5,8 @@ import { sql, type Kysely, type Selectable } from "kysely";
 
 import { appendAgentEvent } from "./application.js";
 import type { AgentDatabase, AgentTurnsTable } from "./database.js";
+import { loadModelContextProjection } from "./model-context-repository.js";
+import type { ModelContextProjection, ModelContextProjectionOptions } from "./model-context.js";
 import { agentToolArgumentsHash } from "./tool-identity.js";
 import {
   isPersistentCanvasToolCall,
@@ -23,6 +25,7 @@ export interface AgentModelInput {
   conversationId: string;
   userMessage: string;
   toolResults: AgentEditorToolResult[];
+  context: ModelContextProjection;
   signal: AbortSignal;
 }
 
@@ -86,6 +89,7 @@ export interface CreateTurnWorkerOptions {
   attemptId?: () => string;
   editorToolCallId?: () => string;
   maxModelAttempts?: number;
+  modelContext?: ModelContextProjectionOptions;
 }
 
 export function createFakeAgentModel(
@@ -729,6 +733,17 @@ export function createTurnWorker(
         let deltaWrites = Promise.resolve();
         let runtimeBudgetTimer: ReturnType<typeof setTimeout> | undefined;
         try {
+          const currentUserMessage = userMessageFromPayload(userMessageEvent.payload);
+          const context = await loadModelContextProjection(
+            connection,
+            {
+              turnId,
+              documentRef: turn.document_ref,
+              conversationId: turn.conversation_id,
+              currentUserMessage,
+            },
+            { ...options.modelContext, clock },
+          );
           const remainingRuntimeMs = turn.budget_runtime_limit_ms - runtimeUsedMs;
           const runtimeBudgetExceeded = new Promise<never>((_resolve, reject) => {
             runtimeBudgetTimer = setTimeout(() => {
@@ -746,8 +761,9 @@ export function createTurnWorker(
                 turnId,
                 documentRef: turn.document_ref,
                 conversationId: turn.conversation_id,
-                userMessage: userMessageFromPayload(userMessageEvent.payload),
+                userMessage: currentUserMessage,
                 toolResults,
+                context,
                 signal: controller.signal,
               },
               {

@@ -182,6 +182,16 @@ export interface AgentWriteLeasesTable {
   updated_at: MutableTimestamp;
 }
 
+export interface AgentContextSummariesTable {
+  document_ref: string;
+  conversation_id: string;
+  summary_text: string;
+  covered_event_cursor: ColumnType<string | null, string | null, string | null>;
+  workspace_revision: number | null;
+  created_at: Timestamp;
+  updated_at: MutableTimestamp;
+}
+
 export interface AgentDatabase {
   agent_commands: AgentCommandsTable;
   agent_conversations: AgentConversationsTable;
@@ -195,6 +205,7 @@ export interface AgentDatabase {
   agent_execution_receipts: AgentExecutionReceiptsTable;
   agent_approval_proposals: AgentApprovalProposalsTable;
   agent_write_leases: AgentWriteLeasesTable;
+  agent_context_summaries: AgentContextSummariesTable;
 }
 
 export function createAgentDatabase(connectionString: string): Kysely<AgentDatabase> {
