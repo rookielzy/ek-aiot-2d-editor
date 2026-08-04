@@ -63,10 +63,23 @@ describe("Agent protocol v1", () => {
         fencingToken: 11,
       },
     });
+    const createPipe = parseAgentEditorToolCall({
+      toolCallId: "pipe-create-impact",
+      name: "pipes.create",
+      arguments: {
+        points: [
+          { x: 10, y: 20 },
+          { x: 80, y: 20 },
+        ],
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    });
 
     expect(persistentCanvasToolTargetIds(move)).toEqual(["node-a", "node-b"]);
     expect(agentToolAffectedObjectCount(move)).toBe(2);
     expect(agentToolAffectedObjectCount(create)).toBe(1);
+    expect(agentToolAffectedObjectCount(createPipe)).toBe(1);
   });
 
   it("accepts a compatible raw-reasoning capability declaration", () => {
@@ -78,7 +91,7 @@ describe("Agent protocol v1", () => {
       }),
     ).toEqual({
       protocolVersion: 1,
-      toolCatalogVersion: 2,
+      toolCatalogVersion: 3,
       capabilities: { rawReasoning: true },
     });
   });
@@ -476,6 +489,19 @@ describe("Agent protocol v1", () => {
       },
     },
     {
+      toolCallId: "pipe-create-1",
+      name: "pipes.create",
+      arguments: {
+        points: [
+          { x: 100, y: 120 },
+          { x: 260, y: 120 },
+        ],
+        name: "冷冻水供水管",
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    },
+    {
       toolCallId: "duplicate-1",
       name: "nodes.duplicate",
       arguments: { targetIds: ["node-1"], expectedRevision: 7, fencingToken: 11 },
@@ -763,8 +789,21 @@ describe("Agent protocol v1", () => {
     ).toThrowError(/Agent editor tool call/);
   });
 
+  it.each([1, 51])("rejects pipes.create with %s path points", (pointCount) => {
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: `pipe-create-${pointCount}`,
+        name: "pipes.create",
+        arguments: {
+          points: Array.from({ length: pointCount }, (_, index) => ({ x: index, y: 20 })),
+          expectedRevision: 7,
+          fencingToken: 11,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+  });
+
   it.each([
-    "pipes.create",
     "nodes.bind_device",
     "nodes.bind_data",
     "datasets.update",

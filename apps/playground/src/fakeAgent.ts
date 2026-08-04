@@ -1,17 +1,19 @@
 import type { EditorAgentConfigInput } from "@ek-aiot/2d-editor";
-import type {
-  AgentCapabilities,
-  AgentCommand,
-  AgentCommandAcceptance,
-  AgentEventSubscriber,
-  AgentEventSubscriptionRequest,
-  AgentTransport,
-  AgentWriteLease,
+import {
+  AGENT_PROTOCOL_VERSION,
+  AGENT_TOOL_CATALOG_VERSION,
+  type AgentCapabilities,
+  type AgentCommand,
+  type AgentCommandAcceptance,
+  type AgentEventSubscriber,
+  type AgentEventSubscriptionRequest,
+  type AgentTransport,
+  type AgentWriteLease,
 } from "@ek-aiot/agent-protocol";
 
 const capabilities: AgentCapabilities = {
-  protocolVersion: 1,
-  toolCatalogVersion: 2,
+  protocolVersion: AGENT_PROTOCOL_VERSION,
+  toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
   capabilities: { rawReasoning: true },
 };
 

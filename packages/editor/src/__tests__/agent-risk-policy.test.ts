@@ -68,8 +68,29 @@ describe("Agent Risk Policy", () => {
       },
       { documentObjectCount: 40, documentRevision: 7 },
     );
+    const pipeAssessment = evaluateAgentToolRisk(
+      {
+        toolCallId: "pipe-create-1",
+        name: "pipes.create",
+        arguments: {
+          points: [
+            { x: 10, y: 20 },
+            { x: 80, y: 20 },
+          ],
+          expectedRevision: 7,
+          fencingToken: 11,
+        },
+      },
+      { documentObjectCount: 0, documentRevision: 7 },
+    );
 
     expect(createAssessment).toMatchObject({ decision: "auto", affectedObjectCount: 1 });
+    expect(pipeAssessment).toMatchObject({
+      decision: "auto",
+      baseRisk: "auto",
+      affectedObjectCount: 1,
+      summary: "将创建 1 个对象。",
+    });
     expect(duplicateAssessment).toMatchObject({
       decision: "approval_required",
       affectedObjectCount: 10,

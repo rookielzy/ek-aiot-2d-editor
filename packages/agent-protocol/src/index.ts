@@ -37,6 +37,7 @@ export {
   nodesFindToolCallSchema,
   nodesGetToolCallSchema,
   nodesCreateToolCallSchema,
+  pipesCreateToolCallSchema,
   nodesDuplicateToolCallSchema,
   nodesDeleteToolCallSchema,
   nodesMoveToolCallSchema,

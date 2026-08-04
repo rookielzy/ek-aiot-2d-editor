@@ -1,9 +1,10 @@
 import type { FromSchema, JSONSchema } from "json-schema-to-ts";
 
 export const AGENT_PROTOCOL_VERSION = 1 as const;
-export const AGENT_TOOL_CATALOG_VERSION = 2 as const;
+export const AGENT_TOOL_CATALOG_VERSION = 3 as const;
 export const PERSISTENT_CANVAS_TOOL_NAMES = [
   "nodes.create",
+  "pipes.create",
   "nodes.duplicate",
   "nodes.delete",
   "nodes.move",
@@ -714,6 +715,40 @@ export const nodesCreateToolCallSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+export const pipesCreateToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "pipes.create" },
+    arguments: {
+      type: "object",
+      properties: {
+        points: {
+          type: "array",
+          minItems: 2,
+          maxItems: 50,
+          items: {
+            type: "object",
+            properties: {
+              x: { type: "number" },
+              y: { type: "number" },
+            },
+            required: ["x", "y"],
+            additionalProperties: false,
+          },
+        },
+        name: { type: "string", minLength: 1 },
+        expectedRevision: { type: "integer", minimum: 0 },
+        fencingToken: writeLeaseFencingTokenSchema,
+      },
+      required: ["points", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 const persistentTargetIdsSchema = {
   type: "array",
   minItems: 1,
@@ -1059,6 +1094,7 @@ export const agentEditorToolCallSchema = {
     historyGetSummaryToolCallSchema,
     selectionSetToolCallSchema,
     nodesCreateToolCallSchema,
+    pipesCreateToolCallSchema,
     nodesDuplicateToolCallSchema,
     nodesDeleteToolCallSchema,
     nodesMoveToolCallSchema,

@@ -62,6 +62,7 @@ type EditorToolStore = Pick<
   | "canRedo"
   | "setSelectedNodeIds"
   | "addNodeFromMaterial"
+  | "addPipeFromWorldPoints"
   | "duplicateNodes"
   | "deleteNodes"
   | "moveNodes"
@@ -103,6 +104,19 @@ function nodeBounds(node: EditorToolNode): {
   const width = Math.abs(node.visual.width * node.visual.scaleX);
   const height = Math.abs(node.visual.height * node.visual.scaleY);
   return { x: node.visual.x, y: node.visual.y, width, height };
+}
+
+function hasDrawablePipePath(points: readonly { x: number; y: number }[]): boolean {
+  let previous: { x: number; y: number } | undefined;
+  let distinctPointCount = 0;
+  for (const point of points) {
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
+    if (previous?.x === point.x && previous.y === point.y) continue;
+    previous = point;
+    distinctPointCount += 1;
+    if (distinctPointCount === 2) return true;
+  }
+  return false;
 }
 
 function intersects(
@@ -547,6 +561,81 @@ export function createEditorToolExecutor(
       name: toolCall.name,
       status: execution.status === "changed" ? "changed" : "noop",
       summary: execution.status === "changed" ? "已创建素材节点。" : "素材节点未发生变化。",
+      data: {
+        documentRevision,
+        previousDocumentRevision: beforeRevision,
+        targetIds,
+      },
+    });
+  }
+
+  function createPipe(
+    toolCall: Extract<AgentEditorToolCall, { name: "pipes.create" }>,
+    context: EditorToolExecutionContext,
+  ): AgentEditorToolResult {
+    const beforeRevision = options.store.documentRevision;
+    if (toolCall.arguments.expectedRevision !== beforeRevision) {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "revision_conflict",
+        summary: `目标基于 revision ${toolCall.arguments.expectedRevision}，当前文档为 ${beforeRevision}。`,
+        data: { documentRevision: beforeRevision, targetIds: [] },
+      });
+    }
+    if (!context.batchId) {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: "持久画布写入缺少执行批次。",
+        data: {
+          documentRevision: beforeRevision,
+          error: { code: "missing_execution_batch", message: "Execution Batch is required." },
+        },
+      });
+    }
+    if (!hasDrawablePipePath(toolCall.arguments.points)) {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: "管道几何无效。",
+        data: {
+          documentRevision: beforeRevision,
+          error: {
+            code: "invalid_pipe_geometry",
+            message: "Pipe path requires at least two distinct points.",
+          },
+        },
+      });
+    }
+
+    const execution = options.store.addPipeFromWorldPoints({
+      points: toolCall.arguments.points.map((point) => ({ ...point })),
+      name: toolCall.arguments.name,
+      history: { batchId: context.batchId, source: "agent" },
+    });
+    const documentRevision = options.store.documentRevision;
+    if (execution.status === "failed") {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: "管道创建失败。",
+        data: {
+          documentRevision,
+          error: { code: execution.reason, message: execution.message },
+        },
+      });
+    }
+    const targetIds =
+      execution.status === "changed" && execution.output?.pipeId ? [execution.output.pipeId] : [];
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: execution.status === "changed" ? "changed" : "noop",
+      summary: execution.status === "changed" ? "已创建管道。" : "管道未发生变化。",
       data: {
         documentRevision,
         previousDocumentRevision: beforeRevision,
@@ -1043,6 +1132,7 @@ export function createEditorToolExecutor(
     if (toolCall.name === "history.get_summary") return historySummary(toolCall);
     if (toolCall.name === "selection.set") return setSelection(toolCall);
     if (toolCall.name === "nodes.create") return createNode(toolCall, context);
+    if (toolCall.name === "pipes.create") return createPipe(toolCall, context);
     if (toolCall.name === "nodes.duplicate") return duplicateNodes(toolCall, context);
     if (toolCall.name === "nodes.delete") return deleteNodes(toolCall, context);
     if (

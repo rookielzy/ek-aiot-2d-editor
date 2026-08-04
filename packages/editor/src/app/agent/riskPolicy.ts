@@ -30,6 +30,7 @@ export interface AgentRiskAssessment {
 export const AGENT_TOOL_BASE_RISKS: Readonly<Record<PersistentCanvasToolName, AgentToolBaseRisk>> =
   Object.freeze({
     "nodes.create": "auto",
+    "pipes.create": "auto",
     "nodes.duplicate": "auto",
     "nodes.delete": "approval_required",
     "nodes.move": "auto",
@@ -52,7 +53,11 @@ function expectedRevision(toolCall: PersistentCanvasToolCall): number {
 
 function impactSummary(toolCall: PersistentCanvasToolCall, affected: number): string {
   if (toolCall.name === "nodes.delete") return `将删除 ${affected} 个对象。`;
-  if (toolCall.name === "nodes.create" || toolCall.name === "nodes.duplicate") {
+  if (
+    toolCall.name === "nodes.create" ||
+    toolCall.name === "pipes.create" ||
+    toolCall.name === "nodes.duplicate"
+  ) {
     return `将创建 ${affected} 个对象。`;
   }
   if (toolCall.name === "canvas.update_settings") return "将修改画布设置。";

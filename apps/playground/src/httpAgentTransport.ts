@@ -1,4 +1,6 @@
 import {
+  AGENT_PROTOCOL_VERSION,
+  AGENT_TOOL_CATALOG_VERSION,
   parseAgentCapabilities,
   parseAgentCommandAcceptance,
   parseAgentEventSubscriptionRequest,
@@ -164,8 +166,8 @@ export function createHttpAgentConfig(
     documentRef,
     transport: createHttpAgentTransport({ baseUrl }),
     serverCapabilities: {
-      protocolVersion: 1,
-      toolCatalogVersion: 2,
+      protocolVersion: AGENT_PROTOCOL_VERSION,
+      toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
       capabilities: { rawReasoning: true },
     },
     documentCommitAdapter: {

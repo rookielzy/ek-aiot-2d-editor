@@ -811,9 +811,15 @@ DEEPSEEK_API_KEY=... pnpm test:agent-server:deepseek-smoke
   回合进入 `reconciliation_required`，不会猜测性重试写入。
 - 用户停止只阻止后续模型和工具效果，已经完成 Document Commit 的结果继续可见。
 
-### 10.4 MVP 限制
+### 10.4 MVP 与管道增量限制
 
-MVP 不支持图片输入、画布截图理解或视觉核验；不在 `preview`、`display` 模式提供 Agent；
-不包含管线、设备绑定、运行时规则、运行时数据集、整文档导入/重置工具；也不提供 React Agent
-UI、多模型选择或非 DeepSeek 模型适配器。Agent 不直接访问 Konva，不接受任意 JSON Patch 或
-完整 `EditorDocument` 替换。
+工具目录版本 2 对应的原 MVP 基线不支持图片输入、画布截图理解或视觉核验；不在 `preview`、
+`display` 模式提供 Agent；不包含管道创建或专用编辑、设备绑定、运行时规则、运行时数据集、
+整文档导入/重置工具；也不提供 React Agent UI、多模型选择或非 DeepSeek 模型适配器。Agent
+不直接访问 Konva，不接受任意 JSON Patch 或完整 `EditorDocument` 替换。
+
+工具目录版本 3 在该 MVP 基线上增加 `pipes.create`。Agent 可以用 2 至 50 个按序世界坐标点和
+可选名称创建一条正交或自由折线管道，创建结果进入当前执行批次并遵守写租约、执行回执和
+Document Commit。该能力只创建独立的视觉连接：不提供自动寻路、拓扑连接、拐点或管道专有
+样式编辑、批量创建、设备或数据绑定以及运行时流动配置。宿主的 Agent 客户端与服务端必须同时
+支持工具目录版本 3；版本不匹配时能力协商失败，编辑器不会显示 Agent 入口。

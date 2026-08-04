@@ -472,13 +472,20 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () =>
         createStepNodeLayersCommand({ targetIds: selectedIds(context), kind: "backward" }),
       ),
-    addPipeFromWorldPoints: (params: { points: PipePoint[]; name?: string }) =>
-      execute(context, () =>
-        createAddPipeCommand({
-          points: clone(params.points),
-          name: params.name,
-          fallbackName: ZH_CN_MESSAGES.defaults.pipeName,
-        }),
+    addPipeFromWorldPoints: (params: {
+      points: PipePoint[];
+      name?: string;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () =>
+          createAddPipeCommand({
+            points: clone(params.points),
+            name: params.name,
+            fallbackName: ZH_CN_MESSAGES.defaults.pipeName,
+          }),
+        params.history ? { history: params.history } : {},
       ),
     patchPipeFromWorldPoints: (params: { id: string; pointsWorld: PipePoint[] }) =>
       execute(context, () =>

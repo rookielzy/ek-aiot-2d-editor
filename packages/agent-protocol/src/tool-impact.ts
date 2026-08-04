@@ -9,5 +9,7 @@ export function persistentCanvasToolTargetIds(toolCall: AgentEditorToolCall): st
 
 export function agentToolAffectedObjectCount(toolCall: AgentEditorToolCall): number {
   if (!isPersistentCanvasToolCall(toolCall)) return 0;
-  return toolCall.name === "nodes.create" ? 1 : persistentCanvasToolTargetIds(toolCall).length;
+  return toolCall.name === "nodes.create" || toolCall.name === "pipes.create"
+    ? 1
+    : persistentCanvasToolTargetIds(toolCall).length;
 }

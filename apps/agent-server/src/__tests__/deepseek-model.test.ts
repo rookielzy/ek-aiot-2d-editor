@@ -208,6 +208,59 @@ describe("DeepSeekModelAdapter", () => {
     ]);
   });
 
+  it("projects the real pipe creation schema into the provider tool catalog", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(
+        streamResponse([
+          'data: {"choices":[{"delta":{"content":"Ready."},"finish_reason":"stop"}]}\n\n',
+          "data: [DONE]\n\n",
+        ]),
+      );
+    const modelInput = input();
+    modelInput.context.toolCatalog = ["pipes.create"];
+
+    await expect(
+      createDeepSeekModel({ apiKey: "server-secret", fetch }).generate(modelInput, {
+        emit: async () => undefined,
+      }),
+    ).resolves.toMatchObject({ status: "completed" });
+
+    const [, init] = fetch.mock.calls[0] ?? [];
+    const body = JSON.parse(String(init?.body));
+    const pipeTool = body.tools.find(
+      (tool: { function?: { name?: string } }) => tool.function?.name === "pipes__create",
+    );
+    expect(pipeTool).toMatchObject({
+      type: "function",
+      function: {
+        name: "pipes__create",
+        description: "Agent tool pipes.create",
+        parameters: {
+          type: "object",
+          properties: {
+            points: {
+              type: "array",
+              minItems: 2,
+              maxItems: 50,
+              items: {
+                type: "object",
+                properties: { x: { type: "number" }, y: { type: "number" } },
+                required: ["x", "y"],
+                additionalProperties: false,
+              },
+            },
+            name: { type: "string", minLength: 1 },
+            expectedRevision: { type: "integer", minimum: 0 },
+          },
+          required: ["points", "expectedRevision"],
+          additionalProperties: false,
+        },
+      },
+    });
+    expect(pipeTool.function.parameters.properties).not.toHaveProperty("fencingToken");
+  });
+
   it("classifies an interrupted stream as retryable without joining partial output", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()

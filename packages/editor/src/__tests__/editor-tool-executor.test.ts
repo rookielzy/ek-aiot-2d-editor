@@ -376,6 +376,136 @@ describe("EditorToolExecutor", () => {
     ).toMatchObject({ status: "revision_conflict" });
   });
 
+  it("creates a real pipe through one Agent execution batch and undoes the batch", () => {
+    const { store, executor } = createHarness();
+    const documentRevision = store.documentRevision;
+
+    const result = executor.execute(
+      {
+        toolCallId: "create-supply-pipe",
+        name: "pipes.create",
+        arguments: {
+          points: [
+            { x: 10, y: 20 },
+            { x: 90, y: 20 },
+            { x: 90, y: 80 },
+          ],
+          name: "冷冻水供水管",
+          expectedRevision: documentRevision,
+          fencingToken: 11,
+        },
+      },
+      { batchId: "batch-create-pipe" },
+    );
+
+    expect(result).toMatchObject({
+      toolCallId: "create-supply-pipe",
+      name: "pipes.create",
+      status: "changed",
+      data: {
+        previousDocumentRevision: documentRevision,
+        documentRevision: documentRevision + 1,
+        targetIds: [expect.any(String)],
+      },
+    });
+    const pipeId = "targetIds" in result.data ? result.data.targetIds[0] : undefined;
+    expect(store.nodes.find((node) => node.id === pipeId)).toMatchObject({
+      id: pipeId,
+      type: "pipe_path",
+      name: "冷冻水供水管",
+      visual: { x: 10, y: 20, width: 80, height: 60 },
+      geometryData: {
+        kind: "pipe_path",
+        points: [
+          { x: 0, y: 0 },
+          { x: 80, y: 0 },
+          { x: 80, y: 60 },
+        ],
+      },
+    });
+    expect(store.canUndoBatch("batch-create-pipe")).toBe(true);
+    expect(store.undoBatch("batch-create-pipe")).toMatchObject({ status: "changed" });
+    expect(store.nodes.some((node) => node.id === pipeId)).toBe(false);
+  });
+
+  it("rejects degenerate pipe geometry without changing the document or execution batch", () => {
+    const { store, executor } = createHarness();
+    const documentRevision = store.documentRevision;
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "create-degenerate-pipe",
+          name: "pipes.create",
+          arguments: {
+            points: [
+              { x: 40, y: 60 },
+              { x: 40, y: 60 },
+            ],
+            expectedRevision: documentRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId: "batch-degenerate-pipe" },
+      ),
+    ).toEqual({
+      toolCallId: "create-degenerate-pipe",
+      name: "pipes.create",
+      status: "failed",
+      summary: "管道几何无效。",
+      data: {
+        documentRevision,
+        error: {
+          code: "invalid_pipe_geometry",
+          message: "Pipe path requires at least two distinct points.",
+        },
+      },
+    });
+    expect(store.documentRevision).toBe(documentRevision);
+    expect(store.nodes).toHaveLength(3);
+    expect(store.canUndoBatch("batch-degenerate-pipe")).toBe(false);
+  });
+
+  it("requires the observed revision and an execution batch before creating a pipe", () => {
+    const { store, executor } = createHarness();
+    const documentRevision = store.documentRevision;
+    const arguments_ = {
+      points: [
+        { x: 20, y: 40 },
+        { x: 120, y: 40 },
+      ],
+      expectedRevision: documentRevision,
+      fencingToken: 11,
+    };
+
+    expect(
+      executor.execute({
+        toolCallId: "create-pipe-without-batch",
+        name: "pipes.create",
+        arguments: arguments_,
+      }),
+    ).toMatchObject({
+      status: "failed",
+      data: { documentRevision, error: { code: "missing_execution_batch" } },
+    });
+
+    store.setCanvasBackgroundColor("#f8fafc");
+    expect(
+      executor.execute(
+        {
+          toolCallId: "create-stale-pipe",
+          name: "pipes.create",
+          arguments: arguments_,
+        },
+        { batchId: "batch-stale-pipe" },
+      ),
+    ).toMatchObject({
+      status: "revision_conflict",
+      data: { documentRevision: documentRevision + 1, targetIds: [] },
+    });
+    expect(store.nodes).toHaveLength(3);
+  });
+
   it("names a newly created non-text node through the same Agent execution batch", () => {
     const { store, executor } = createHarness();
     store.setMaterials([
