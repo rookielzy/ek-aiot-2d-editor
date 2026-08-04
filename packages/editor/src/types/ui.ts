@@ -210,6 +210,8 @@ export interface EditorMessages {
     writeLeaseAvailable: string;
     writeLeaseOwned: string;
     writeLeaseOther: string;
+    awaitingWriteLease?: string;
+    awaitingWriteLeaseHint?: string;
     acquireWriteLease: string;
     takeoverWriteLease: string;
     releaseWriteLease: string;

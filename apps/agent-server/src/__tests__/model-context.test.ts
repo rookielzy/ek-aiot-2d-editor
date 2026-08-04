@@ -203,6 +203,40 @@ describe("Model Context Projection", () => {
     expect(JSON.stringify(projection.activeToolLoop)).toContain("y".repeat(4_000));
   });
 
+  it("removes write-lease fencing tokens from the model tool loop", () => {
+    const projection = projectModelContext({
+      currentTurnId: "turn-current",
+      currentUserMessage: "Move the title",
+      events: [],
+      toolCalls: [
+        toolCall({
+          turnId: "turn-current",
+          call: {
+            toolCallId: "provider-move",
+            name: "nodes.move",
+            arguments: {
+              targetIds: ["title"],
+              delta: { x: 10, y: 0 },
+              expectedRevision: 4,
+              fencingToken: 9,
+            },
+          },
+        }),
+      ],
+      contentBlocks: [],
+    });
+
+    expect(projection.activeToolLoop[0]?.assistantToolCalls[0]).toEqual({
+      toolCallId: "provider-move",
+      name: "nodes.move",
+      arguments: {
+        targetIds: ["title"],
+        delta: { x: 10, y: 0 },
+        expectedRevision: 4,
+      },
+    });
+  });
+
   it("keeps successive model tool attempts as separate assistant exchanges", () => {
     const firstCall = Object.assign(
       toolCall({

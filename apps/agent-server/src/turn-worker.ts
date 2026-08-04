@@ -7,10 +7,14 @@ import { appendAgentEvent } from "./application.js";
 import { jsonbValue, type AgentDatabase, type AgentTurnsTable } from "./database.js";
 import { AgentModelError, modelRetryDelay } from "./model-error.js";
 import { loadModelContextProjection } from "./model-context-repository.js";
-import type { ModelContextProjection, ModelContextProjectionOptions } from "./model-context.js";
+import type {
+  AgentModelEditorToolCall,
+  ModelContextProjection,
+  ModelContextProjectionOptions,
+} from "./model-context.js";
 import { agentToolArgumentsHash } from "./tool-identity.js";
 import {
-  isPersistentCanvasToolCall,
+  isPersistentCanvasToolName,
   isReadOnlyEditorToolCall,
   parseAgentEditorToolCall,
   parseAgentPlanToolCall,
@@ -20,6 +24,8 @@ import {
   type AgentPlanToolCall,
   type ReadOnlyEditorToolCall,
 } from "@ek-aiot/agent-protocol";
+
+export type { AgentModelEditorToolCall } from "./model-context.js";
 
 export interface AgentModelInput {
   attemptId: string;
@@ -67,7 +73,7 @@ export type AgentModelResult =
       status: "continue";
       reasoning?: string;
       reply?: string;
-      toolCalls: Array<AgentPlanToolCall | AgentEditorToolCall>;
+      toolCalls: Array<AgentPlanToolCall | AgentModelEditorToolCall>;
       usage?: AgentModelUsage;
     };
 
@@ -137,7 +143,7 @@ function userMessageFromPayload(payload: Record<string, unknown>): string {
   return content;
 }
 
-function persistentEffectArguments(argumentsValue: AgentEditorToolCall["arguments"]): unknown {
+function persistentEffectArguments(argumentsValue: object): unknown {
   const effectArguments = structuredClone(argumentsValue) as Record<string, unknown>;
   delete effectArguments.expectedRevision;
   delete effectArguments.fencingToken;
@@ -171,9 +177,15 @@ function planIdForTurn(turnId: string): string {
 }
 
 function isPlanToolCall(
-  toolCall: AgentPlanToolCall | AgentEditorToolCall,
+  toolCall: AgentPlanToolCall | AgentModelEditorToolCall,
 ): toolCall is AgentPlanToolCall {
   return toolCall.name === "plan.replace" || toolCall.name === "plan.update_step";
+}
+
+function isReadOnlyModelEditorToolCall(
+  toolCall: AgentModelEditorToolCall,
+): toolCall is ReadOnlyEditorToolCall {
+  return isReadOnlyEditorToolCall(toolCall as AgentEditorToolCall);
 }
 
 export function createTurnWorker(
@@ -451,8 +463,8 @@ export function createTurnWorker(
         .executeTakeFirst(),
     );
 
-    function reuseCommittedEffect(candidate: AgentEditorToolCall): boolean {
-      if (!resumedFromPartial || !isPersistentCanvasToolCall(candidate)) return false;
+    function reuseCommittedEffect(candidate: AgentModelEditorToolCall): boolean {
+      if (!resumedFromPartial || !isPersistentCanvasToolName(candidate.name)) return false;
       const completed = persistedEditorToolCalls.find(
         (row) =>
           row.status === "completed" &&
@@ -583,11 +595,10 @@ export function createTurnWorker(
     }
 
     async function requestEditorTool(
-      candidate: AgentEditorToolCall,
+      candidate: AgentModelEditorToolCall,
       modelAttemptId: string | null,
       remainingReadToolCalls?: ReadOnlyEditorToolCall[],
     ): ReturnType<TurnWorker["processTurn"]> {
-      const providerToolCall = parseAgentEditorToolCall(candidate);
       await accountRuntime();
       if (runtimeUsedMs >= turn.budget_runtime_limit_ms) {
         return pauseForBudget("runtime_ms", runtimeUsedMs, turn.budget_runtime_limit_ms);
@@ -595,7 +606,6 @@ export function createTurnWorker(
       if (toolCallsUsed >= turn.budget_tool_limit) {
         return pauseForBudget("tool_calls", toolCallsUsed, turn.budget_tool_limit);
       }
-      toolCallsUsed += 1;
       return connection.transaction().execute(async (transaction) => {
         const current = await transaction
           .selectFrom("agent_turns")
@@ -607,27 +617,8 @@ export function createTurnWorker(
           throw new TurnSupersededError();
         }
         const occurredAt = clock();
-        const duplicate = await transaction
-          .selectFrom("agent_editor_tool_calls")
-          .select(["name", "arguments", "status"])
-          .where("turn_id", "=", turnId)
-          .where("provider_tool_call_id", "=", providerToolCall.toolCallId)
-          .executeTakeFirst();
-        if (duplicate) {
-          if (
-            duplicate.name !== providerToolCall.name ||
-            !isDeepStrictEqual(duplicate.arguments, providerToolCall.arguments)
-          ) {
-            throw new Error("provider editor toolCallId was reused with different arguments.");
-          }
-          if (duplicate.status === "requested") return { status: "awaiting_tool_result" };
-          if (duplicate.status === "awaiting_clarification") {
-            return { status: "awaiting_clarification" };
-          }
-          throw new Error("The model reused a completed editor toolCallId.");
-        }
-
-        if (isPersistentCanvasToolCall(providerToolCall)) {
+        let providerToolCall: AgentEditorToolCall;
+        if (isPersistentCanvasToolName(candidate.name)) {
           const lease = await transaction
             .selectFrom("agent_write_leases")
             .select(["owner_conversation_id", "fencing_token", "expires_at"])
@@ -636,7 +627,6 @@ export function createTurnWorker(
             .executeTakeFirst();
           const activeLease =
             lease?.owner_conversation_id === turn.conversation_id &&
-            Number(lease.fencing_token) === providerToolCall.arguments.fencingToken &&
             lease.expires_at !== null &&
             lease.expires_at.getTime() > occurredAt.getTime();
           if (!activeLease) {
@@ -657,12 +647,41 @@ export function createTurnWorker(
               turnId,
               ...(turn.batch_id ? { batchId: turn.batch_id } : {}),
               occurredAt,
-              causationId: providerToolCall.toolCallId,
+              causationId: candidate.toolCallId,
               correlationId: turnId,
               payload: { status: "awaiting_write_lease" },
             });
             return { status: "awaiting_write_lease" };
           }
+          providerToolCall = parseAgentEditorToolCall({
+            ...candidate,
+            arguments: {
+              ...candidate.arguments,
+              fencingToken: Number(lease.fencing_token),
+            },
+          });
+        } else {
+          providerToolCall = parseAgentEditorToolCall(candidate);
+        }
+        toolCallsUsed += 1;
+        const duplicate = await transaction
+          .selectFrom("agent_editor_tool_calls")
+          .select(["name", "arguments", "status"])
+          .where("turn_id", "=", turnId)
+          .where("provider_tool_call_id", "=", providerToolCall.toolCallId)
+          .executeTakeFirst();
+        if (duplicate) {
+          if (
+            duplicate.name !== providerToolCall.name ||
+            !isDeepStrictEqual(duplicate.arguments, providerToolCall.arguments)
+          ) {
+            throw new Error("provider editor toolCallId was reused with different arguments.");
+          }
+          if (duplicate.status === "requested") return { status: "awaiting_tool_result" };
+          if (duplicate.status === "awaiting_clarification") {
+            return { status: "awaiting_clarification" };
+          }
+          throw new Error("The model reused a completed editor toolCallId.");
         }
 
         const toolCall = parseAgentEditorToolCall({
@@ -926,14 +945,14 @@ export function createTurnWorker(
       if (result.status === "continue") {
         const planToolCalls = result.toolCalls.filter(isPlanToolCall);
         const editorToolCalls = result.toolCalls.filter(
-          (toolCall): toolCall is AgentEditorToolCall => !isPlanToolCall(toolCall),
+          (toolCall): toolCall is AgentModelEditorToolCall => !isPlanToolCall(toolCall),
         );
-        const executableEditorToolCalls = editorToolCalls.every(isReadOnlyEditorToolCall)
+        const executableEditorToolCalls = editorToolCalls.every(isReadOnlyModelEditorToolCall)
           ? editorToolCalls
           : editorToolCalls.slice(0, 1);
         pendingPlanToolCalls = planToolCalls;
         pendingPlanAttemptId = continuationAttemptId;
-        pendingReadToolCalls = executableEditorToolCalls.filter(isReadOnlyEditorToolCall);
+        pendingReadToolCalls = executableEditorToolCalls.filter(isReadOnlyModelEditorToolCall);
         pendingReadToolAttemptId = pendingReadToolCalls.length > 0 ? continuationAttemptId : null;
         const persisted = await connection
           .updateTable("agent_turns")
@@ -953,7 +972,7 @@ export function createTurnWorker(
         const pendingReadResult = await processPendingReadTool();
         if (pendingReadResult) return pendingReadResult;
         const editorToolCall = executableEditorToolCalls[0];
-        if (editorToolCall && !isReadOnlyEditorToolCall(editorToolCall)) {
+        if (editorToolCall && !isReadOnlyModelEditorToolCall(editorToolCall)) {
           if (reuseCommittedEffect(editorToolCall)) continue;
           return requestEditorTool(editorToolCall, continuationAttemptId);
         }

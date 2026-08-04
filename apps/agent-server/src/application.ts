@@ -653,6 +653,35 @@ export function createPostgresAgentApplication(
             payload,
           });
 
+        const resumeWriteLeaseTurns = async (): Promise<void> => {
+          const turns = await transaction
+            .updateTable("agent_turns")
+            .set({
+              status: "queued",
+              generation: sql<number>`generation + 1`,
+              runtime_started_at: null,
+            })
+            .where("document_ref", "=", command.documentRef)
+            .where("conversation_id", "=", command.conversationId)
+            .where("status", "=", "awaiting_write_lease")
+            .returning(["turn_id", "message_id", "batch_id"])
+            .execute();
+          for (const turn of turns) {
+            await appendEvent(transaction, {
+              eventType: "turn.queued",
+              documentRef: command.documentRef,
+              conversationId: command.conversationId,
+              turnId: turn.turn_id,
+              ...(turn.batch_id ? { batchId: turn.batch_id } : {}),
+              occurredAt,
+              causationId: command.commandId,
+              correlationId: turn.turn_id,
+              payload: { messageId: turn.message_id, status: "queued" },
+            });
+            await options.turnWakeupPublisher.enqueue(transaction, turn.turn_id);
+          }
+        };
+
         if (command.commandType === "write_lease.renew") {
           if (
             !currentLeaseIsActive ||
@@ -680,6 +709,7 @@ export function createPostgresAgentApplication(
             .where("document_ref", "=", command.documentRef)
             .executeTakeFirstOrThrow();
           await appendLeaseEvent("write_lease.renewed", renewedLease);
+          await resumeWriteLeaseTurns();
           return saveAcceptance(transaction, command.documentRef, command.commandId, {
             status: "accepted",
             commandId: command.commandId,
@@ -829,6 +859,7 @@ export function createPostgresAgentApplication(
           .where("document_ref", "=", command.documentRef)
           .executeTakeFirstOrThrow();
         await appendLeaseEvent("write_lease.acquired", acquiredLease);
+        await resumeWriteLeaseTurns();
         return saveAcceptance(transaction, command.documentRef, command.commandId, {
           status: "accepted",
           commandId: command.commandId,

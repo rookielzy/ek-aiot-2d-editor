@@ -184,6 +184,8 @@ export const ZH_CN_MESSAGES = {
     writeLeaseAvailable: "写权限可取得",
     writeLeaseOwned: "本编辑器持有写权限",
     writeLeaseOther: "其他编辑器持有写权限",
+    awaitingWriteLease: "等待写入权限",
+    awaitingWriteLeaseHint: "Agent 将在当前会话获得写入权限后自动继续。",
     acquireWriteLease: "取得写权限",
     takeoverWriteLease: "接管写权限",
     releaseWriteLease: "释放写权限",
@@ -584,6 +586,9 @@ export const EN_US_MESSAGES = {
     writeLeaseAvailable: "Write access available",
     writeLeaseOwned: "This editor has write access",
     writeLeaseOther: "Another editor has write access",
+    awaitingWriteLease: "Waiting for write access",
+    awaitingWriteLeaseHint:
+      "The Agent will continue automatically when this conversation gets write access.",
     acquireWriteLease: "Acquire write access",
     takeoverWriteLease: "Take over write access",
     releaseWriteLease: "Release write access",

@@ -1,10 +1,12 @@
 import {
   agentEditorToolCallSchema,
   agentPlanToolCallSchema,
+  isPersistentCanvasToolName,
   type AgentEditorToolCall,
   type AgentEditorToolResult,
   type AgentEvent,
   type AgentPlanToolCall,
+  type PersistentCanvasToolCall,
 } from "@ek-aiot/agent-protocol";
 
 export const DEFAULT_MODEL_CONTEXT_BUDGET = 12_000;
@@ -40,6 +42,16 @@ export interface ModelContextToolCall {
   result: ModelContextToolResult | null;
   sequence?: number;
 }
+
+type WithoutFencingToken<T extends { arguments: object }> = T extends unknown
+  ? Omit<T, "arguments"> & {
+      arguments: Omit<T["arguments"], "fencingToken"> & { fencingToken?: number };
+    }
+  : never;
+
+export type AgentModelEditorToolCall =
+  | Exclude<AgentEditorToolCall, PersistentCanvasToolCall>
+  | WithoutFencingToken<PersistentCanvasToolCall>;
 
 export interface ModelContextPlanToolResult {
   toolCallId: string;
@@ -102,8 +114,18 @@ export interface WorkspaceSummaryContext {
 export interface ActiveModelToolLoop {
   reasoning?: string;
   assistantContent?: string;
-  assistantToolCalls: Array<AgentEditorToolCall | AgentPlanToolCall>;
+  assistantToolCalls: Array<AgentModelEditorToolCall | AgentPlanToolCall>;
   toolResults: ModelContextToolResult[];
+}
+
+function modelToolCall(
+  call: AgentEditorToolCall | AgentPlanToolCall,
+): AgentModelEditorToolCall | AgentPlanToolCall {
+  const clone = structuredClone(call);
+  if (isPersistentCanvasToolName(clone.name as AgentEditorToolCall["name"])) {
+    delete (clone.arguments as Record<string, unknown>).fencingToken;
+  }
+  return clone as AgentModelEditorToolCall | AgentPlanToolCall;
 }
 
 export interface ModelContextProjection {
@@ -316,7 +338,7 @@ function activeToolLoop(source: ModelContextProjectionSource): ActiveModelToolLo
     return {
       ...(reasoning ? { reasoning } : {}),
       ...(assistantContent ? { assistantContent } : {}),
-      assistantToolCalls: group.map((toolCall) => structuredClone(toolCall.call)),
+      assistantToolCalls: group.map((toolCall) => modelToolCall(toolCall.call)),
       toolResults: group.flatMap((toolCall) => {
         if (!toolCall.result) return [];
         return [

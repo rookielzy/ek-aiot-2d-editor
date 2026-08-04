@@ -133,6 +133,12 @@ const writeLeaseActionLabel = computed(() => {
   if (status === "other") return props.messages.takeoverWriteLease;
   return props.messages.acquireWriteLease;
 });
+const awaitingWriteLeaseLabel = computed(
+  () => props.messages.awaitingWriteLease ?? props.messages.writeLeaseOther,
+);
+const awaitingWriteLeaseHint = computed(
+  () => props.messages.awaitingWriteLeaseHint ?? props.messages.acquireWriteLease,
+);
 
 function executionStatus(
   item: DeepReadonly<Extract<AgentTimelineItem, { kind: "execution" }>>,
@@ -951,6 +957,20 @@ async function confirmDelete(): Promise<void> {
         </div>
       </div>
     </div>
+
+    <section
+      v-if="runtime.state.value.activeTurn?.status === 'awaiting_write_lease'"
+      data-testid="agent-write-lease-waiting"
+      class="shrink-0 border-t border-[var(--ek-panel-border)] bg-[var(--ek-warning)]/5 px-3 py-2"
+    >
+      <div class="flex items-center gap-2 text-sm font-medium text-[var(--ek-text-primary)]">
+        <Lock :size="15" aria-hidden="true" />
+        {{ awaitingWriteLeaseLabel }}
+      </div>
+      <p class="mt-1 text-xs leading-5 text-[var(--ek-text-muted)]">
+        {{ awaitingWriteLeaseHint }}
+      </p>
+    </section>
 
     <section
       v-if="runtime.state.value.pendingClarification"

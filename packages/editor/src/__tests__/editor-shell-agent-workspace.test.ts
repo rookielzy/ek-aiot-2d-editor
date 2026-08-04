@@ -827,6 +827,39 @@ describe("EditorShell Agent workspace", () => {
     mounted.app.unmount();
   });
 
+  it("shows when execution is waiting for the write lease", async () => {
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+    transport.emit(
+      "plan-created",
+      "cursor-plan",
+      "plan.created",
+      {
+        planId: "turn-1:plan",
+        version: 1,
+        change: "created",
+        steps: [{ stepId: "move", title: "移动标题", status: "in_progress" }],
+      },
+      "turn-1",
+    );
+    transport.emit(
+      "write-lease-waiting",
+      "cursor-write-lease",
+      "turn.waiting",
+      { status: "awaiting_write_lease" },
+      "turn-1",
+    );
+    await nextTick();
+
+    expect(
+      mounted.host.querySelector('[data-testid="agent-write-lease-waiting"]')?.textContent,
+    ).toContain("等待写入权限");
+    mounted.app.unmount();
+  });
+
   it("shows editor tool details and resolves a highlighted clarification candidate", async () => {
     const transport = new FakeAgentTransport();
     const mounted = mountEditorShell({ agent: createAgentConfig(transport) });

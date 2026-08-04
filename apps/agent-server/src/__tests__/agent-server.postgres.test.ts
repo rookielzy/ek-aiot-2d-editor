@@ -41,6 +41,7 @@ import {
   createFakeAgentModel,
   createScriptedAgentModel,
   createTurnWorker,
+  type AgentModelResult,
 } from "../turn-worker.js";
 
 const describeDatabase = process.env.AGENT_SERVER_DATABASE_TESTS === "1" ? describe : describe.skip;
@@ -344,6 +345,138 @@ describeDatabase("Agent server PostgreSQL application", () => {
         (event) => event.eventType === "write_lease.renewed",
       ),
     ).toHaveLength(1);
+  });
+
+  it("resumes a write-blocked turn and injects the current fencing token", async () => {
+    const application = createApplication();
+    const documentRef = "document-write-resume";
+    const conversationId = "conversation-write-resume";
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-write-resume-conversation",
+      commandType: "conversation.create",
+      documentRef,
+      conversationId,
+      payload: {},
+    });
+    const turn = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-write-resume-turn",
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "移动标题" },
+    });
+    if (!turn.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const modelCall: AgentModelResult = {
+      status: "continue",
+      toolCalls: [
+        {
+          toolCallId: "provider-write-resume",
+          name: "nodes.move",
+          arguments: {
+            targetIds: ["title-1"],
+            delta: { x: 20, y: 0 },
+            expectedRevision: 7,
+            fencingToken: 999,
+          },
+        },
+      ],
+    };
+    const worker = createTurnWorker(database, createScriptedAgentModel([modelCall, modelCall]), {
+      editorToolCallId: () => "internal-write-resume",
+    });
+
+    await expect(worker.processTurn(turn.turnId)).resolves.toEqual({
+      status: "awaiting_write_lease",
+    });
+    const lease = await application.execute({
+      protocolVersion: 1,
+      commandId: "acquire-write-resume-owner",
+      commandType: "write_lease.acquire",
+      documentRef,
+      conversationId,
+      payload: { ownerId: "editor-write-resume" },
+    });
+    await expect(
+      database
+        .selectFrom("agent_turns")
+        .select("status")
+        .where("turn_id", "=", turn.turnId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({ status: "queued" });
+    await expect(worker.processTurn(turn.turnId)).resolves.toEqual({
+      status: "awaiting_tool_result",
+    });
+
+    const request = (await application.listEvents(documentRef)).find(
+      (event) => event.eventType === "tool_call.requested",
+    );
+    expect(request).toMatchObject({
+      payload: {
+        toolCall: {
+          name: "nodes.move",
+          arguments: { fencingToken: lease.writeLease?.fencingToken },
+        },
+      },
+    });
+  });
+
+  it("resumes an existing write-blocked turn when its lease is renewed", async () => {
+    const application = createApplication();
+    const documentRef = "document-write-renew-resume";
+    const conversationId = "conversation-write-renew-resume";
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-write-renew-resume-conversation",
+      commandType: "conversation.create",
+      documentRef,
+      conversationId,
+      payload: {},
+    });
+    const lease = await application.execute({
+      protocolVersion: 1,
+      commandId: "acquire-write-renew-resume-owner",
+      commandType: "write_lease.acquire",
+      documentRef,
+      conversationId,
+      payload: { ownerId: "editor-write-renew-resume" },
+    });
+    const turn = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-write-renew-resume-turn",
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "移动标题" },
+    });
+    if (!turn.turnId || !lease.writeLease) throw new Error("Expected a turn and write lease.");
+    await database
+      .updateTable("agent_turns")
+      .set({ status: "awaiting_write_lease" })
+      .where("turn_id", "=", turn.turnId)
+      .executeTakeFirstOrThrow();
+
+    await expect(
+      application.execute({
+        protocolVersion: 1,
+        commandId: "renew-write-renew-resume-owner",
+        commandType: "write_lease.renew",
+        documentRef,
+        conversationId,
+        payload: {
+          ownerId: lease.writeLease.ownerId,
+          fencingToken: lease.writeLease.fencingToken,
+        },
+      }),
+    ).resolves.toMatchObject({ status: "accepted" });
+    await expect(
+      database
+        .selectFrom("agent_turns")
+        .select("status")
+        .where("turn_id", "=", turn.turnId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({ status: "queued" });
   });
 
   it("releases and reacquires a lease with a higher fencing token", async () => {

@@ -1,6 +1,7 @@
 import {
   agentEditorToolCallSchema,
   agentPlanToolCallSchema,
+  isPersistentCanvasToolName,
   parseAgentEditorToolCall,
   parseAgentPlanToolCall,
   type AgentEditorToolCall,
@@ -10,6 +11,7 @@ import {
 import type {
   AgentModel,
   AgentModelInput,
+  AgentModelEditorToolCall,
   AgentModelStream,
   AgentModelUsage,
 } from "./turn-worker.js";
@@ -172,7 +174,7 @@ function requestMessages(input: AgentModelInput): JsonRecord[] {
         type: "function",
         function: {
           name: providerToolName(toolCall.name),
-          arguments: JSON.stringify(toolCall.arguments),
+          arguments: JSON.stringify(modelToolArguments(toolCall)),
         },
       })),
     });
@@ -192,6 +194,28 @@ function requestMessages(input: AgentModelInput): JsonRecord[] {
   return messages;
 }
 
+function modelToolArguments(toolCall: { name: string; arguments: object }): object {
+  const argumentsValue = structuredClone(toolCall.arguments) as Record<string, unknown>;
+  if (isPersistentCanvasToolName(toolCall.name as AgentEditorToolCall["name"])) {
+    delete argumentsValue.fencingToken;
+  }
+  return argumentsValue;
+}
+
+function modelToolParameters(name: string, schema: DomainToolSchema): JsonRecord {
+  const parameters = structuredClone(schema.properties.arguments);
+  if (
+    !name.startsWith("plan.") &&
+    isPersistentCanvasToolName(name as AgentEditorToolCall["name"])
+  ) {
+    if (isRecord(parameters.properties)) delete parameters.properties.fencingToken;
+    if (Array.isArray(parameters.required)) {
+      parameters.required = parameters.required.filter((key) => key !== "fencingToken");
+    }
+  }
+  return parameters;
+}
+
 function requestTools(toolCatalog: readonly string[]): JsonRecord[] {
   return toolCatalog.flatMap((name) => {
     const schema = DOMAIN_TOOL_SCHEMA_BY_NAME.get(name);
@@ -202,7 +226,7 @@ function requestTools(toolCatalog: readonly string[]): JsonRecord[] {
         function: {
           name: providerToolName(name),
           description: `Agent tool ${name}`,
-          parameters: schema.properties.arguments,
+          parameters: modelToolParameters(name, schema),
         },
       },
     ];
@@ -254,7 +278,7 @@ function appendToolCallDeltas(value: unknown, toolCalls: Map<number, Accumulated
 
 function completedToolCalls(
   accumulated: ReadonlyMap<number, AccumulatedToolCall>,
-): Array<AgentEditorToolCall | AgentPlanToolCall> {
+): Array<AgentModelEditorToolCall | AgentPlanToolCall> {
   return [...accumulated.entries()]
     .sort(([left], [right]) => left - right)
     .map(([, toolCall]) => {
@@ -271,9 +295,16 @@ function completedToolCalls(
       }
       const value = { toolCallId: toolCall.id, name: domainName, arguments: argumentsValue };
       try {
-        return domainName.startsWith("plan.")
-          ? parseAgentPlanToolCall(value)
-          : parseAgentEditorToolCall(value);
+        if (domainName.startsWith("plan.")) return parseAgentPlanToolCall(value);
+        if (!isRecord(argumentsValue)) throw protocolError();
+        if (!isPersistentCanvasToolName(domainName as AgentEditorToolCall["name"])) {
+          return parseAgentEditorToolCall(value);
+        }
+        const parsed = parseAgentEditorToolCall({
+          ...value,
+          arguments: { ...argumentsValue, fencingToken: 1 },
+        });
+        return { ...parsed, arguments: modelToolArguments(parsed) } as AgentModelEditorToolCall;
       } catch {
         throw protocolError();
       }

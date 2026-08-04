@@ -111,7 +111,7 @@ describe("DeepSeekModelAdapter", () => {
         streamResponse([
           'data: {"choices":[{"delta":{"reasoning_content":"Move after inspection."},"finish_reason":null}]}\n\n',
           'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-move","type":"function","function":{"name":"nodes__","arguments":"{\\"targetIds\\":[\\"title\\"],"}}]},"finish_reason":null}]}\n\n',
-          'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"move","arguments":"\\"delta\\":{\\"x\\":20,\\"y\\":0},\\"expectedRevision\\":7,\\"fencingToken\\":3}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+          'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"move","arguments":"\\"delta\\":{\\"x\\":20,\\"y\\":0},\\"expectedRevision\\":7}"}}]},"finish_reason":"tool_calls"}]}\n\n',
           "data: [DONE]\n\n",
         ]),
       );
@@ -122,18 +122,23 @@ describe("DeepSeekModelAdapter", () => {
         assistantContent: "I will inspect it.",
         assistantToolCalls: [
           {
-            toolCallId: "call-get",
-            name: "nodes.get",
-            arguments: { targetIds: ["title"], fields: ["id", "bounds"] },
+            toolCallId: "call-previous-move",
+            name: "nodes.move",
+            arguments: {
+              targetIds: ["title"],
+              delta: { x: 5, y: 0 },
+              expectedRevision: 6,
+              fencingToken: 9,
+            },
           },
         ],
         toolResults: [
           {
-            toolCallId: "call-get",
-            name: "nodes.get",
-            status: "noop",
-            summary: "Loaded the title.",
-            data: { documentRevision: 7, items: [{ id: "title" }], total: 1 },
+            toolCallId: "call-previous-move",
+            name: "nodes.move",
+            status: "changed",
+            summary: "Moved the title.",
+            data: { documentRevision: 7, targetIds: ["title"] },
           },
         ],
       },
@@ -155,7 +160,6 @@ describe("DeepSeekModelAdapter", () => {
             targetIds: ["title"],
             delta: { x: 20, y: 0 },
             expectedRevision: 7,
-            fencingToken: 3,
           },
         },
       ],
@@ -175,6 +179,11 @@ describe("DeepSeekModelAdapter", () => {
         },
       ]),
     );
+    const moveParameters = body.tools.find(
+      (tool: { function?: { name?: string } }) => tool.function?.name === "nodes__move",
+    )?.function.parameters;
+    expect(moveParameters.properties).not.toHaveProperty("fencingToken");
+    expect(moveParameters.required).not.toContain("fencingToken");
     expect(body.messages.slice(-2)).toEqual([
       {
         role: "assistant",
@@ -182,18 +191,18 @@ describe("DeepSeekModelAdapter", () => {
         reasoning_content: "Inspect the title first.",
         tool_calls: [
           {
-            id: "call-get",
+            id: "call-previous-move",
             type: "function",
             function: {
-              name: "nodes__get",
-              arguments: '{"targetIds":["title"],"fields":["id","bounds"]}',
+              name: "nodes__move",
+              arguments: '{"targetIds":["title"],"delta":{"x":5,"y":0},"expectedRevision":6}',
             },
           },
         ],
       },
       {
         role: "tool",
-        tool_call_id: "call-get",
+        tool_call_id: "call-previous-move",
         content: JSON.stringify(modelInput.context.activeToolLoop[0]?.toolResults[0]),
       },
     ]);
