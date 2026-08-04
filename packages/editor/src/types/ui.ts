@@ -123,10 +123,13 @@ export interface EditorMessages {
     coolingTower: string;
     plateHeatExchanger?: string;
     airCompressor?: string;
+    airDryer?: string;
+    airReceiverTank?: string;
     valve?: string;
     powerCabinet?: string;
     groupControlCabinet?: string;
     flowMeter?: string;
+    pressureSensor?: string;
     thermoHygrometer: string;
     electricityMeter: string;
   };

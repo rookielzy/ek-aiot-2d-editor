@@ -110,10 +110,13 @@ export interface ReactEditorMessages {
     coolingTower?: string;
     plateHeatExchanger?: string;
     airCompressor?: string;
+    airDryer?: string;
+    airReceiverTank?: string;
     valve?: string;
     powerCabinet?: string;
     groupControlCabinet?: string;
     flowMeter?: string;
+    pressureSensor?: string;
     thermoHygrometer?: string;
     electricityMeter?: string;
   };
@@ -413,10 +416,13 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     coolingTower: "冷却塔",
     plateHeatExchanger: "板换",
     airCompressor: "空压机",
+    airDryer: "冷干机",
+    airReceiverTank: "储气罐",
     valve: "阀门",
     powerCabinet: "供电箱",
     groupControlCabinet: "群控柜",
     flowMeter: "流量计",
+    pressureSensor: "压力传感器",
     thermoHygrometer: "温湿度计",
     electricityMeter: "电表",
   },

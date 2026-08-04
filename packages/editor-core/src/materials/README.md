@@ -6,9 +6,9 @@
 ## 组成
 
 - 5 个基础物料：矩形、圆形、多边形、单行文本、多行文本。
-- 11 个设备物料：HVAC、电气和传感器/仪表设备。
+- 14 个设备物料：HVAC、电气和传感器/仪表设备。
 - `DEFAULT_MATERIAL_ICON_URLS`：冻结的设备图标 URL 表。
-- `BuiltinMaterialLabels`：允许宿主注入 16 个物料的显示名称。
+- `BuiltinMaterialLabels`：允许宿主注入 19 个物料的显示名称。
 - `createBuiltinMaterials(labels)`：生成完整内置目录，并填充缩略图和默认视觉尺寸。
 
 SVG 文件位于 [`assets/`](./assets/README.md)，通过 `new URL(..., import.meta.url)` 纳入构建。

@@ -17,10 +17,13 @@ const MATERIAL_LABELS: BuiltinMaterialLabels = {
   coolingTower: "冷却塔",
   plateHeatExchanger: "板换",
   airCompressor: "空压机",
+  airDryer: "冷干机",
+  airReceiverTank: "储气罐",
   valve: "阀门",
   powerCabinet: "供电箱",
   groupControlCabinet: "群控柜",
   flowMeter: "流量计",
+  pressureSensor: "压力传感器",
   thermoHygrometer: "温湿度计",
   electricityMeter: "电表",
 };
@@ -40,26 +43,32 @@ describe("builtin materials", () => {
       "cooling_tower",
       "plate_heat_exchanger",
       "air_compressor",
+      "air_dryer",
+      "air_receiver_tank",
       "valve",
       "power_cabinet",
       "group_control_cabinet",
       "flow_meter",
+      "pressure_sensor",
       "thermo_hygrometer",
       "electricity_meter",
     ]);
 
     const deviceMaterials = materials.filter((material) => material.defaultVisual.src);
-    expect(deviceMaterials).toHaveLength(11);
+    expect(deviceMaterials).toHaveLength(14);
     expect(Object.keys(DEFAULT_MATERIAL_ICON_URLS)).toEqual([
       "chiller",
       "pump",
       "coolingTower",
       "plateHeatExchanger",
       "airCompressor",
+      "airDryer",
+      "airReceiverTank",
       "valve",
       "powerCabinet",
       "groupControlCabinet",
       "flowMeter",
+      "pressureSensor",
       "thermoHygrometer",
       "electricityMeter",
     ]);
