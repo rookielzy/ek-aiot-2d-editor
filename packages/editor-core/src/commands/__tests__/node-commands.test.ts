@@ -9,6 +9,7 @@ import {
   createAddNodeFromMaterialCommand,
   createSetNodeDeviceInfoCommand,
   createSetNodeTextCommand,
+  createSetNodesNameCommand,
   createSetNodesTextCommand,
 } from "../index";
 import { buildDocument, buildNode } from "./command-manager.fixtures";
@@ -256,6 +257,38 @@ describe("node content commands", () => {
     ]);
   });
 
+  it("sets the same name on explicit nodes of any type in one history entry", () => {
+    const initialDocument = buildDocument();
+    initialDocument.nodes = [buildNode("text"), buildRectNode("rect")];
+    const manager = new CommandManager(initialDocument);
+
+    const command = createSetNodesNameCommand(["rect", "text"], "Shared name");
+    expect(command).toEqual({ type: "nodes.set-name" });
+    expect(manager.execute(command)).toEqual({ status: "changed" });
+    expect(manager.getSnapshot().document.nodes.map((node) => node.name)).toEqual([
+      "Shared name",
+      "Shared name",
+    ]);
+    expect(manager.getSnapshot().documentRevision).toBe(1);
+    expect(manager.execute(createSetNodesNameCommand(["text", "rect"], "Shared name"))).toEqual({
+      status: "no-op",
+    });
+    expect(manager.getSnapshot().documentRevision).toBe(1);
+    expect(manager.undo()).toEqual({ status: "changed" });
+    expect(manager.getSnapshot().document.nodes.map((node) => node.name)).toEqual([
+      "Node text",
+      "Rect rect",
+    ]);
+    expect(manager.redo()).toEqual({ status: "changed" });
+    expect(manager.getSnapshot().document.nodes.map((node) => node.name)).toEqual([
+      "Shared name",
+      "Shared name",
+    ]);
+    expect(manager.execute(createSetNodesNameCommand(["missing"], "Missing"))).toEqual({
+      status: "no-op",
+    });
+  });
+
   it("normalizes and isolates device info, including the unbound shape", () => {
     const initialDocument = buildDocument();
     initialDocument.nodes = [buildRectNode("node-1")];
@@ -315,12 +348,14 @@ describe("node content commands", () => {
   it("exports node factories through commands and the package root", () => {
     expect(commandApi).toHaveProperty("createAddNodeFromMaterialCommand");
     expect(commandApi).toHaveProperty("createSetNodeTextCommand");
+    expect(commandApi).toHaveProperty("createSetNodesNameCommand");
     expect(commandApi).toHaveProperty("createSetNodeDeviceInfoCommand");
     expect(commandApi).not.toHaveProperty("resolveNodesWithAddedMaterial");
     expect(commandApi).not.toHaveProperty("resolveNodesWithText");
     expect(commandApi).not.toHaveProperty("resolveNodesWithDeviceInfo");
     expect(packageRoot).toHaveProperty("createAddNodeFromMaterialCommand");
     expect(packageRoot).toHaveProperty("createSetNodeTextCommand");
+    expect(packageRoot).toHaveProperty("createSetNodesNameCommand");
     expect(packageRoot).toHaveProperty("createSetNodeDeviceInfoCommand");
   });
 });

@@ -42,6 +42,7 @@ export {
   nodesMoveToolCallSchema,
   nodesTransformToolCallSchema,
   nodesSetAppearanceToolCallSchema,
+  nodesSetNameToolCallSchema,
   nodesSetTextToolCallSchema,
   nodesSetVisibilityToolCallSchema,
   nodesReorderToolCallSchema,

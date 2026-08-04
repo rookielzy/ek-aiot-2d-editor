@@ -57,6 +57,11 @@ export type SetNodesTextIntent = {
   readonly text: string;
 };
 
+export type SetNodesNameIntent = {
+  readonly targetIds: string[];
+  readonly name: string;
+};
+
 export type SetNodeDeviceInfoIntent = {
   readonly nodeId: string;
   readonly deviceInfo: NodeInstance["businessData"]["deviceInfo"];
@@ -288,6 +293,27 @@ export function createSetNodesTextCommand(
       }
       changed = true;
       return { ...node, name: frozenIntent.text };
+    });
+    if (changed) draft.nodes = nextNodes;
+    return {};
+  });
+}
+
+export function createSetNodesNameCommand(
+  targetIds: readonly string[],
+  name: string,
+): DocumentCommand {
+  const intent: SetNodesNameIntent = {
+    targetIds: canonicalizeCommandTargetIds(targetIds),
+    name,
+  };
+  return issueDocumentCommand({ type: "nodes.set-name" }, intent, (draft, frozenIntent) => {
+    const targetSet = new Set(frozenIntent.targetIds);
+    let changed = false;
+    const nextNodes = draft.nodes.map((node) => {
+      if (!targetSet.has(node.id) || node.name === frozenIntent.name) return node;
+      changed = true;
+      return { ...node, name: frozenIntent.name };
     });
     if (changed) draft.nodes = nextNodes;
     return {};

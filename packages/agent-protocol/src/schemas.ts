@@ -1,13 +1,14 @@
 import type { FromSchema, JSONSchema } from "json-schema-to-ts";
 
 export const AGENT_PROTOCOL_VERSION = 1 as const;
-export const AGENT_TOOL_CATALOG_VERSION = 1 as const;
+export const AGENT_TOOL_CATALOG_VERSION = 2 as const;
 export const PERSISTENT_CANVAS_TOOL_NAMES = [
   "nodes.create",
   "nodes.duplicate",
   "nodes.delete",
   "nodes.move",
   "nodes.transform",
+  "nodes.set_name",
   "nodes.set_text",
   "nodes.set_appearance",
   "nodes.set_visibility",
@@ -853,6 +854,22 @@ export const nodesSetTextToolCallSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+export const nodesSetNameToolCallSchema = {
+  type: "object",
+  properties: {
+    ...editorToolCallProperties,
+    name: { const: "nodes.set_name" },
+    arguments: {
+      type: "object",
+      properties: { ...persistentTargetArguments, name: { type: "string" } },
+      required: ["targetIds", "name", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: editorToolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 export const nodesSetAppearanceToolCallSchema = {
   type: "object",
   properties: {
@@ -1046,6 +1063,7 @@ export const agentEditorToolCallSchema = {
     nodesDeleteToolCallSchema,
     nodesMoveToolCallSchema,
     nodesTransformToolCallSchema,
+    nodesSetNameToolCallSchema,
     nodesSetTextToolCallSchema,
     nodesSetAppearanceToolCallSchema,
     nodesSetVisibilityToolCallSchema,

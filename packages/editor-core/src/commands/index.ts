@@ -67,6 +67,7 @@ export {
   createAddNodeFromMaterialCommand,
   createSetNodeDeviceInfoCommand,
   createSetNodeTextCommand,
+  createSetNodesNameCommand,
   createSetNodesTextCommand,
 } from "./nodeCommands";
 export type {

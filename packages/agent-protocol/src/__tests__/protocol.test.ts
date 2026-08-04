@@ -78,7 +78,7 @@ describe("Agent protocol v1", () => {
       }),
     ).toEqual({
       protocolVersion: 1,
-      toolCatalogVersion: 1,
+      toolCatalogVersion: 2,
       capabilities: { rawReasoning: true },
     });
   });
@@ -523,6 +523,16 @@ describe("Agent protocol v1", () => {
       arguments: {
         targetIds: ["node-1"],
         text: "设备总览",
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    },
+    {
+      toolCallId: "set-name-1",
+      name: "nodes.set_name",
+      arguments: {
+        targetIds: ["node-1"],
+        name: "主背景",
         expectedRevision: 7,
         fencingToken: 11,
       },

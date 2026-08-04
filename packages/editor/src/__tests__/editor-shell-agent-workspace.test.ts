@@ -34,7 +34,7 @@ vi.mock("../app/components/datasets/DataSourcesDrawer.vue", () => ({
 
 const capabilities: AgentCapabilities = {
   protocolVersion: 1,
-  toolCatalogVersion: 1,
+  toolCatalogVersion: 2,
   capabilities: { rawReasoning: true },
 };
 

@@ -31,6 +31,7 @@ import {
   createSetNodeDeviceInfoCommand,
   createSetNodeTextCommand,
   createSetNodeVisibleCommand,
+  createSetNodesNameCommand,
   createSetNodesTextCommand,
   createSetNodesVisibleCommand,
   createSetRuntimeHttpDatasetEnabledCommand,
@@ -275,6 +276,16 @@ export function createEditorActions(context: EditorActionContext) {
       execute(
         context,
         () => createSetNodesTextCommand(params.targetIds, params.text),
+        params.history ? { history: params.history } : {},
+      ),
+    setNodesName: (params: {
+      targetIds: readonly string[];
+      name: string;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () => createSetNodesNameCommand(params.targetIds, params.name),
         params.history ? { history: params.history } : {},
       ),
     setNodesAppearance: (params: {

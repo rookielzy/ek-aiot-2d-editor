@@ -6,7 +6,7 @@ import { createHttpAgentTransport } from "../httpAgentTransport";
 
 const capabilities = {
   protocolVersion: 1,
-  toolCatalogVersion: 1,
+  toolCatalogVersion: 2,
   capabilities: { rawReasoning: true },
 } as const;
 

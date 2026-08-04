@@ -165,7 +165,7 @@ export function createHttpAgentConfig(
     transport: createHttpAgentTransport({ baseUrl }),
     serverCapabilities: {
       protocolVersion: 1,
-      toolCatalogVersion: 1,
+      toolCatalogVersion: 2,
       capabilities: { rawReasoning: true },
     },
     documentCommitAdapter: {

@@ -34,6 +34,7 @@ export const AGENT_TOOL_BASE_RISKS: Readonly<Record<PersistentCanvasToolName, Ag
     "nodes.delete": "approval_required",
     "nodes.move": "auto",
     "nodes.transform": "auto",
+    "nodes.set_name": "auto",
     "nodes.set_text": "auto",
     "nodes.set_appearance": "auto",
     "nodes.set_visibility": "auto",

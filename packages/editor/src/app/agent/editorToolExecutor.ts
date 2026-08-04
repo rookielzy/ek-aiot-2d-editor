@@ -69,6 +69,7 @@ type EditorToolStore = Pick<
   | "reorderNodes"
   | "alignNodes"
   | "distributeNodes"
+  | "setNodesName"
   | "setNodesText"
   | "setNodesAppearance"
   | "setNodesVisibility"
@@ -562,6 +563,7 @@ export function createEditorToolExecutor(
         | "nodes.delete"
         | "nodes.move"
         | "nodes.transform"
+        | "nodes.set_name"
         | "nodes.set_text"
         | "nodes.set_appearance"
         | "nodes.set_visibility"
@@ -578,7 +580,9 @@ export function createEditorToolExecutor(
   >;
   type ContentToolCall = Extract<
     TargetedPersistentToolCall,
-    { name: "nodes.set_text" | "nodes.set_appearance" | "nodes.set_visibility" }
+    {
+      name: "nodes.set_name" | "nodes.set_text" | "nodes.set_appearance" | "nodes.set_visibility";
+    }
   >;
 
   function prepareTargetedWrite(
@@ -746,6 +750,12 @@ export function createEditorToolExecutor(
         text: toolCall.arguments.text,
         history,
       });
+    } else if (toolCall.name === "nodes.set_name") {
+      execution = options.store.setNodesName({
+        targetIds: toolCall.arguments.targetIds,
+        name: toolCall.arguments.name,
+        history,
+      });
     } else if (toolCall.name === "nodes.set_appearance") {
       execution = options.store.setNodesAppearance({
         targetIds: toolCall.arguments.targetIds,
@@ -766,7 +776,7 @@ export function createEditorToolExecutor(
         toolCallId: toolCall.toolCallId,
         name: toolCall.name,
         status: "failed",
-        summary: "节点内容或外观修改失败。",
+        summary: "节点名称、内容或外观修改失败。",
         data: {
           documentRevision,
           error: { code: execution.reason, message: execution.message },
@@ -778,7 +788,7 @@ export function createEditorToolExecutor(
       toolCallId: toolCall.toolCallId,
       name: toolCall.name,
       status: changed ? "changed" : "noop",
-      summary: changed ? "节点内容或外观已更新。" : "节点内容或外观未发生变化。",
+      summary: changed ? "节点名称、内容或外观已更新。" : "节点名称、内容或外观未发生变化。",
       data: {
         documentRevision,
         previousDocumentRevision: preparation.beforeRevision,
@@ -1036,6 +1046,7 @@ export function createEditorToolExecutor(
     if (toolCall.name === "nodes.duplicate") return duplicateNodes(toolCall, context);
     if (toolCall.name === "nodes.delete") return deleteNodes(toolCall, context);
     if (
+      toolCall.name === "nodes.set_name" ||
       toolCall.name === "nodes.set_text" ||
       toolCall.name === "nodes.set_appearance" ||
       toolCall.name === "nodes.set_visibility"

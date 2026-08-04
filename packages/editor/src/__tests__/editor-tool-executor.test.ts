@@ -376,6 +376,56 @@ describe("EditorToolExecutor", () => {
     ).toMatchObject({ status: "revision_conflict" });
   });
 
+  it("names a newly created non-text node through the same Agent execution batch", () => {
+    const { store, executor } = createHarness();
+    store.setMaterials([
+      {
+        type: "rect",
+        name: "矩形",
+        category: "basic_shape",
+        thumbnail: "rect.svg",
+        defaultVisual: { width: 100, height: 60, renderType: "rect" },
+      },
+    ]);
+    const batchId = "batch-create-and-name";
+
+    const created = executor.execute(
+      {
+        toolCallId: "create-rectangle",
+        name: "nodes.create",
+        arguments: {
+          materialType: "rect",
+          worldPosition: { x: 160, y: 90 },
+          expectedRevision: store.documentRevision,
+          fencingToken: 11,
+        },
+      },
+      { batchId },
+    );
+    expect(created).toMatchObject({ status: "changed", data: { targetIds: [expect.any(String)] } });
+    const targetIds = "targetIds" in created.data ? created.data.targetIds : [];
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "name-rectangle",
+          name: "nodes.set_name",
+          arguments: {
+            targetIds,
+            name: "主背景",
+            expectedRevision: store.documentRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId },
+      ),
+    ).toMatchObject({ status: "changed", data: { targetIds } });
+    expect(store.nodes.find((node) => node.id === targetIds[0])?.name).toBe("主背景");
+    expect(store.canUndoBatch(batchId)).toBe(true);
+    expect(store.undoBatch(batchId)).toMatchObject({ status: "changed" });
+    expect(store.nodes.some((node) => node.id === targetIds[0])).toBe(false);
+  });
+
   it("duplicates stable targets through document history and selects the explicit result hint", () => {
     const { store, executor } = createHarness();
     store.setSelectedNodeIds(["tank-1"]);
@@ -592,6 +642,27 @@ describe("EditorToolExecutor", () => {
       data: { previousDocumentRevision: textRevision, documentRevision: textRevision + 1 },
     });
     expect(store.nodes.find((node) => node.id === "tank-1")?.name).toBe("设备总览");
+
+    const nameRevision = store.documentRevision;
+    expect(
+      executor.execute(
+        {
+          toolCallId: "set-name",
+          name: "nodes.set_name",
+          arguments: {
+            targetIds: ["pump-1"],
+            name: "主循环泵",
+            expectedRevision: nameRevision,
+            fencingToken: 11,
+          },
+        },
+        { batchId },
+      ),
+    ).toMatchObject({
+      status: "changed",
+      data: { previousDocumentRevision: nameRevision, documentRevision: nameRevision + 1 },
+    });
+    expect(store.nodes.find((node) => node.id === "pump-1")?.name).toBe("主循环泵");
 
     const appearanceRevision = store.documentRevision;
     expect(
