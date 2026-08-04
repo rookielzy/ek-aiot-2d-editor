@@ -24,6 +24,7 @@ import {
 
 import type { EditorMessages } from "../../../types/ui";
 import type { AgentTimelineItem, EditorAgentRuntime } from "../../agent";
+import AgentFormattedReply from "./AgentFormattedReply.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -946,14 +947,13 @@ async function confirmDelete(): Promise<void> {
             </div>
           </details>
 
-          <div
+          <AgentFormattedReply
             v-for="item in turn.assistantItems"
             :key="item.id"
+            :content="item.content"
             data-testid="agent-assistant-message"
             class="mr-6 border-l-2 border-[var(--ek-accent)] px-3 py-1 text-sm leading-6 text-[var(--ek-text-primary)]"
-          >
-            {{ item.content }}
-          </div>
+          />
         </div>
       </div>
     </div>

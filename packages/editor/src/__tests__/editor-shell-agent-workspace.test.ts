@@ -126,6 +126,21 @@ class FakeAgentTransport implements AgentTransport {
       payload,
     });
   }
+
+  emitContentDelta(offset: number, text: string): void {
+    this.subscriber?.onItem({
+      streamItemType: "content_delta",
+      protocolVersion: 1,
+      documentRef: "document-1",
+      conversationId: "conversation-default",
+      turnId: "turn-streaming",
+      blockId: "reply-streaming",
+      attemptId: "attempt-streaming",
+      kind: "assistant",
+      offset,
+      text,
+    });
+  }
 }
 
 function createAgentConfig(
@@ -169,6 +184,24 @@ function mountEditorShell(options?: {
 async function flushAgentStart(): Promise<void> {
   await Promise.resolve();
   await nextTick();
+}
+
+function installMockAnimationFrame() {
+  let nextHandle = 0;
+  const callbacks = new Map<number, FrameRequestCallback>();
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    const handle = ++nextHandle;
+    callbacks.set(handle, callback);
+    return handle;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (handle: number) => callbacks.delete(handle));
+  return {
+    flush() {
+      const pending = [...callbacks.values()];
+      callbacks.clear();
+      pending.forEach((callback) => callback(performance.now()));
+    },
+  };
 }
 
 afterEach(() => {
@@ -366,6 +399,153 @@ describe("EditorShell Agent workspace", () => {
 
     mounted.app.unmount();
     expect(transport.unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it("renders Agent formatted replies as semantic Markdown", async () => {
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+
+    transport.emit("literal-user", "cursor-literal-user", "user_message.created", {
+      messageId: "message-literal",
+      content: "**用户原文**",
+    });
+    transport.emit("literal-reasoning", "cursor-literal-reasoning", "content_block.completed", {
+      blockId: "reasoning-literal",
+      attemptId: "attempt-formatted",
+      kind: "reasoning",
+      text: "## 原始推理",
+    });
+    transport.emit("formatted-reply", "cursor-formatted-reply", "content_block.completed", {
+      blockId: "reply-formatted",
+      attemptId: "attempt-formatted",
+      kind: "assistant",
+      text: [
+        "## 检查结果",
+        "",
+        "已完成 **安全校验**。",
+        "",
+        "- 链接",
+        "- 代码块",
+        "",
+        "> 安全引用",
+        "",
+        "~~旧值~~ 与 `inline`",
+        "",
+        "| 项目 | 状态 |",
+        "| --- | --- |",
+        "| 校验 | 通过 |",
+        "",
+        "```ts",
+        "const ready = true;",
+        "```",
+      ].join("\n"),
+    });
+    await nextTick();
+
+    const reply = mounted.host.querySelector('[data-testid="agent-assistant-message"]');
+    expect(reply?.querySelector("h2")?.textContent).toBe("检查结果");
+    expect(reply?.querySelector("strong")?.textContent).toBe("安全校验");
+    expect(Array.from(reply?.querySelectorAll("li") ?? [], (item) => item.textContent)).toEqual([
+      "链接",
+      "代码块",
+    ]);
+    expect(reply?.querySelector("blockquote")?.textContent).toContain("安全引用");
+    expect(reply?.querySelector("s")?.textContent).toBe("旧值");
+    expect(reply?.querySelector("p code")?.textContent).toBe("inline");
+    expect(reply?.querySelector("p code")?.classList).toContain("[overflow-wrap:anywhere]");
+    expect(reply?.querySelector("table")?.textContent).toContain("校验");
+    expect(reply?.querySelector("pre code")?.textContent).toContain("const ready = true;");
+    expect(reply?.querySelector("table")?.classList).toContain("overflow-x-auto");
+    expect(reply?.querySelector("pre")?.classList).toContain("overflow-x-auto");
+    expect(mounted.host.querySelector('[data-testid="agent-user-message"] strong')).toBeNull();
+    expect(mounted.host.querySelector('[data-testid="agent-execution-trace"] h2')).toBeNull();
+
+    mounted.app.unmount();
+  });
+
+  it("keeps formatted replies inside the approved HTML and URL boundary", async () => {
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+
+    transport.emit("safe-reply", "cursor-safe-reply", "content_block.completed", {
+      blockId: "reply-safe",
+      attemptId: "attempt-safe",
+      kind: "assistant",
+      text: [
+        "<details open><summary>内部内容</summary></details>",
+        "<img src=x onerror=alert(1)><script>alert(1)</script>",
+        "[文档](https://docs.example.com/guide)",
+        "[危险](javascript:alert(1))",
+        "[邮件](mailto:ops@example.com)",
+        "https://status.example.com/",
+        "example.com",
+        "![跟踪图](https://tracker.example.com/pixel.png)",
+        "![](https://tracker.example.com/empty.png)",
+      ].join("\n\n"),
+    });
+    await nextTick();
+
+    const reply = mounted.host.querySelector('[data-testid="agent-assistant-message"]');
+    const links = Array.from(reply?.querySelectorAll<HTMLAnchorElement>("a") ?? []);
+    expect(links.map((link) => link.href)).toEqual([
+      "https://docs.example.com/guide",
+      "https://status.example.com/",
+      "https://tracker.example.com/empty.png",
+    ]);
+    expect(links.map((link) => ({ target: link.target, rel: link.rel }))).toEqual([
+      { target: "_blank", rel: "noopener noreferrer" },
+      { target: "_blank", rel: "noopener noreferrer" },
+      { target: "_blank", rel: "noopener noreferrer" },
+    ]);
+    expect(reply?.querySelector("details")).toBeNull();
+    expect(reply?.querySelector("script")).toBeNull();
+    expect(reply?.querySelector("img")).toBeNull();
+    expect(reply?.textContent).toContain("跟踪图");
+
+    mounted.app.unmount();
+  });
+
+  it("progressively renders the latest streamed reply once per animation frame", async () => {
+    const animationFrame = installMockAnimationFrame();
+    const transport = new FakeAgentTransport();
+    const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+
+    const heading = "## 状态";
+    const firstItem = "\n\n- 已启动";
+    const secondItem = "\n- 已完成";
+    transport.emitContentDelta(0, heading);
+    await nextTick();
+    expect(
+      mounted.host.querySelector('[data-testid="agent-assistant-message"] h2')?.textContent,
+    ).toBe("状态");
+
+    transport.emitContentDelta(heading.length, firstItem);
+    await nextTick();
+    transport.emitContentDelta(heading.length + firstItem.length, secondItem);
+    await nextTick();
+    expect(
+      mounted.host.querySelectorAll('[data-testid="agent-assistant-message"] li'),
+    ).toHaveLength(0);
+
+    animationFrame.flush();
+    await nextTick();
+    expect(
+      Array.from(
+        mounted.host.querySelectorAll('[data-testid="agent-assistant-message"] li'),
+        (item) => item.textContent,
+      ),
+    ).toEqual(["已启动", "已完成"]);
+
+    mounted.app.unmount();
   });
 
   it("shows a partially completed batch and lets the user keep its committed effects", async () => {

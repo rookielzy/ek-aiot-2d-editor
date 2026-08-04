@@ -28,9 +28,11 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@ek-aiot/agent-protocol": "workspace:*",
     "@ek-aiot/2d-editor-core": "workspace:*",
-    "@lucide/vue": "^1.27.0"
+    "@ek-aiot/agent-protocol": "workspace:*",
+    "@lucide/vue": "^1.27.0",
+    "dompurify": "^3.4.13",
+    "markdown-it": "^15.0.0"
   },
   "peerDependencies": {
     "konva": "^10.2.0",
@@ -42,11 +44,11 @@
     "@types/node": "^24.10.1",
     "@vitejs/plugin-vue": "^6.0.2",
     "@vue/tsconfig": "^0.8.1",
-    "konva": "^10.2.0",
     "jsdom": "^29.0.2",
+    "konva": "^10.2.0",
     "pinia": "^3.0.4",
-    "postcss-nesting": "^13.0.1",
     "postcss": "^8.5.6",
+    "postcss-nesting": "^13.0.1",
     "tailwindcss": "^4.2.1",
     "typescript": "~5.9.3",
     "vite": "^7.3.1",

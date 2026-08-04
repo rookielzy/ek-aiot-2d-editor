@@ -48,6 +48,10 @@ _Avoid_: 聊天记录、日志、消息列表
 Agent 事件流中一段完整的原始 reasoning 或回复内容；增量用于实时传输，内容块完成后成为持久文本事实。
 _Avoid_: token、消息、流式事件
 
+**格式化回复（Formatted Reply）**：
+Agent 最终回复在会话主线中的格式化呈现；用户消息和原始推理记录始终按字面文本呈现，不属于格式化回复。
+_Avoid_: 富文本消息、格式化内容块、Markdown 消息
+
 **协议 Schema（Protocol Schema）**：
 以原生 JSON Schema 表达的 Agent 工具参数、事件载荷和传输边界结构；它是运行时校验、DeepSeek 工具定义与 TypeScript 类型推导的唯一事实源。
 _Avoid_: TypeScript 接口、Zod Schema、模型参数类型

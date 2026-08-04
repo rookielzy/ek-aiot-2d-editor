@@ -9,6 +9,8 @@ const EXTERNAL_PACKAGES = [
   "@lucide/vue",
   "@ek-aiot/agent-protocol",
   "@ek-aiot/2d-editor-core",
+  "dompurify",
+  "markdown-it",
 ];
 
 export default defineConfig({
