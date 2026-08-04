@@ -6,6 +6,7 @@
 
 - 项目结构：`./project-structure.md`
 - 技术架构：`./architecture.md`
+- 对话式 AI Agent 架构介绍：`./agent-architecture.md`
 - 对话式 Agent 完整设计：`./agent-design.md`
 - 数据 Schema：`./schema.md`
 - Runtime 数据协议：`./data-protocol.md`
@@ -57,6 +58,7 @@ pnpm typecheck
 - 宿主集成（React）：`ReactEditorShell` 支持 `mode`、`layout`、`hotkeys`、`bindingValues`、`materials`、`materialMergeStrategy`、`controller`、`messages`、`uiTheme`、`uiMessages`
 - 多实例：同一 Pinia 下可通过 `storeId` 隔离多个 `EditorShell` 状态
 - Runtime helper：Vue display 会自动轮询文档内 enabled HTTP datasets；React/core 可由宿主创建 HTTP dataset connector，输出合并后的 `bindingValues`
+- 对话式 Agent：Vue edit/full 壳层支持多会话、流式 reasoning、结构化画布工具、风险确认、断线恢复与宿主文档提交；详见 `./agent-architecture.md`
 
 ## 只读模式概览
 
