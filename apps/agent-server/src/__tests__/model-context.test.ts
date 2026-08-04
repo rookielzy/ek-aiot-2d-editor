@@ -84,6 +84,7 @@ describe("Model Context Projection", () => {
 
     expect(projection.currentIntent).toBe("Move the title node");
     expect(projection.systemConstraints).toContain("stable target IDs");
+    expect(projection.systemConstraints).toContain("one state-changing editor tool");
     expect(projection.toolCatalog).toContain("workspace.get_summary");
     expect(projection.rollingSummary.coveredEventCursor).toBe("2");
     expect(projection.recentMessages).toEqual([

@@ -15,7 +15,9 @@ const DEFAULT_RELEVANT_FACT_LIMIT = 6;
 
 const DEFAULT_SYSTEM_CONSTRAINTS =
   "Use only the curated Agent Tool Catalog. Observe before writing, use stable target IDs, " +
-  "respect document revisions, and never request arbitrary document replacement or Konva access.";
+  "respect document revisions, and request at most one state-changing editor tool per model " +
+  "continuation. Wait for its result before requesting the next state change. Never request " +
+  "arbitrary document replacement or Konva access.";
 
 const DEFAULT_AGENT_TOOL_CATALOG = [
   ...agentPlanToolCallSchema.anyOf.map((schema) => schema.properties.name.const),

@@ -5,7 +5,6 @@ import { sql, type Kysely } from "kysely";
 import { PgBoss } from "pg-boss";
 import type {
   ActionProposal,
-  AgentEditorToolCall,
   AgentEditorToolResult,
   AgentExecutionReceipt,
 } from "@ek-aiot/agent-protocol";
@@ -1651,41 +1650,13 @@ describeDatabase("Agent server PostgreSQL application", () => {
     ]);
   });
 
-  it.each([
-    {
-      label: "a read and a write",
-      toolCalls: [
-        { toolCallId: "provider-mixed-read", name: "workspace.get_summary", arguments: {} },
-        {
-          toolCallId: "provider-mixed-write",
-          name: "selection.set",
-          arguments: { targetIds: ["node-1"], expectedRevision: 9 },
-        },
-      ] satisfies AgentEditorToolCall[],
-    },
-    {
-      label: "two writes",
-      toolCalls: [
-        {
-          toolCallId: "provider-write-one",
-          name: "selection.set",
-          arguments: { targetIds: ["node-1"], expectedRevision: 9 },
-        },
-        {
-          toolCallId: "provider-write-two",
-          name: "selection.set",
-          arguments: { targetIds: ["node-2"], expectedRevision: 9 },
-        },
-      ] satisfies AgentEditorToolCall[],
-    },
-  ])("rejects parallel editor tools containing $label", async ({ label, toolCalls }) => {
+  it("executes only the first state-changing tool from a model continuation", async () => {
     const application = createApplication();
-    const suffix = label.replaceAll(" ", "-");
-    const documentRef = `document-parallel-${suffix}`;
-    const conversationId = `conversation-parallel-${suffix}`;
+    const documentRef = "document-sequential-writes";
+    const conversationId = "conversation-sequential-writes";
     await application.execute({
       protocolVersion: 1,
-      commandId: `create-parallel-${suffix}`,
+      commandId: "create-sequential-writes-conversation",
       commandType: "conversation.create",
       documentRef,
       conversationId,
@@ -1693,31 +1664,202 @@ describeDatabase("Agent server PostgreSQL application", () => {
     });
     const acceptance = await application.execute({
       protocolVersion: 1,
-      commandId: `start-parallel-${suffix}`,
+      commandId: "start-sequential-writes-turn",
       commandType: "turn.start",
       documentRef,
       conversationId,
-      payload: { content: "执行并行工具调用" },
+      payload: { content: "依次选择两个节点" },
     });
     if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
 
-    await expect(
-      createTurnWorker(
-        database,
-        createScriptedAgentModel([{ status: "continue", toolCalls }]),
-      ).processTurn(acceptance.turnId),
-    ).resolves.toEqual({ status: "failed" });
+    const model = createScriptedAgentModel([
+      {
+        status: "continue",
+        toolCalls: [
+          {
+            toolCallId: "provider-write-one",
+            name: "selection.set",
+            arguments: { targetIds: ["node-1"], expectedRevision: 9 },
+          },
+          {
+            toolCallId: "provider-write-two-discarded",
+            name: "selection.set",
+            arguments: { targetIds: ["node-2"], expectedRevision: 9 },
+          },
+        ],
+      },
+      (input) => {
+        expect(input.toolResults).toEqual([
+          {
+            toolCallId: "provider-write-one",
+            name: "selection.set",
+            status: "changed",
+            summary: "已选择第一个节点。",
+            data: { documentRevision: 9, targetIds: ["node-1"] },
+          },
+        ]);
+        return {
+          status: "continue",
+          toolCalls: [
+            {
+              toolCallId: "provider-write-two-reissued",
+              name: "selection.set",
+              arguments: { targetIds: ["node-2"], expectedRevision: 9 },
+            },
+          ],
+        };
+      },
+      (input) => {
+        expect(input.toolResults).toEqual([
+          expect.objectContaining({
+            toolCallId: "provider-write-one",
+            name: "selection.set",
+            status: "changed",
+          }),
+          expect.objectContaining({
+            toolCallId: "provider-write-two-reissued",
+            name: "selection.set",
+            status: "changed",
+          }),
+        ]);
+        return { status: "completed", reply: "已依次选择两个节点。" };
+      },
+    ]);
+    const internalToolCallIds = ["internal-write-one", "internal-write-two"];
+    const worker = createTurnWorker(database, model, {
+      editorToolCallId: () => internalToolCallIds.shift() ?? "unexpected-tool-call",
+    });
+
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({
+      status: "awaiting_tool_result",
+    });
     await expect(
       database
         .selectFrom("agent_editor_tool_calls")
-        .select("tool_call_id")
+        .select(["tool_call_id", "provider_tool_call_id", "name", "status"])
         .where("turn_id", "=", acceptance.turnId)
         .execute(),
-    ).resolves.toEqual([]);
-    expect((await application.listEvents(documentRef)).at(-1)).toMatchObject({
-      eventType: "turn.failed",
-      payload: { error: { code: "invalid_parallel_editor_tools" } },
+    ).resolves.toEqual([
+      {
+        tool_call_id: "internal-write-one",
+        provider_tool_call_id: "provider-write-one",
+        name: "selection.set",
+        status: "requested",
+      },
+    ]);
+
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "complete-write-one",
+      commandType: "tool.result",
+      documentRef,
+      conversationId,
+      payload: {
+        turnId: acceptance.turnId,
+        result: {
+          toolCallId: "internal-write-one",
+          name: "selection.set",
+          status: "changed",
+          summary: "已选择第一个节点。",
+          data: { documentRevision: 9, targetIds: ["node-1"] },
+        },
+      },
     });
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({
+      status: "awaiting_tool_result",
+    });
+
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "complete-write-two",
+      commandType: "tool.result",
+      documentRef,
+      conversationId,
+      payload: {
+        turnId: acceptance.turnId,
+        result: {
+          toolCallId: "internal-write-two",
+          name: "selection.set",
+          status: "changed",
+          summary: "已选择第二个节点。",
+          data: { documentRevision: 9, targetIds: ["node-2"] },
+        },
+      },
+    });
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({ status: "completed" });
+    await expect(
+      database
+        .selectFrom("agent_editor_tool_calls")
+        .select("provider_tool_call_id")
+        .where("turn_id", "=", acceptance.turnId)
+        .orderBy("created_at", "asc")
+        .execute(),
+    ).resolves.toEqual([
+      { provider_tool_call_id: "provider-write-one" },
+      { provider_tool_call_id: "provider-write-two-reissued" },
+    ]);
+  });
+
+  it("preserves provider order when a continuation mixes reads and writes", async () => {
+    const application = createApplication();
+    const documentRef = "document-mixed-tools";
+    const conversationId = "conversation-mixed-tools";
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-mixed-tools-conversation",
+      commandType: "conversation.create",
+      documentRef,
+      conversationId,
+      payload: {},
+    });
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-mixed-tools-turn",
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "读取工作区后选择节点" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+
+    const worker = createTurnWorker(
+      database,
+      createScriptedAgentModel([
+        {
+          status: "continue",
+          toolCalls: [
+            {
+              toolCallId: "provider-mixed-read",
+              name: "workspace.get_summary",
+              arguments: {},
+            },
+            {
+              toolCallId: "provider-mixed-write-discarded",
+              name: "selection.set",
+              arguments: { targetIds: ["node-1"], expectedRevision: 9 },
+            },
+          ],
+        },
+      ]),
+      { editorToolCallId: () => "internal-mixed-read" },
+    );
+
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({
+      status: "awaiting_tool_result",
+    });
+    await expect(
+      database
+        .selectFrom("agent_editor_tool_calls")
+        .select(["tool_call_id", "provider_tool_call_id", "name"])
+        .where("turn_id", "=", acceptance.turnId)
+        .execute(),
+    ).resolves.toEqual([
+      {
+        tool_call_id: "internal-mixed-read",
+        provider_tool_call_id: "provider-mixed-read",
+        name: "workspace.get_summary",
+      },
+    ]);
   });
 
   it("exposes active content snapshots and compacts them into completed blocks", async () => {

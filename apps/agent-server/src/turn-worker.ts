@@ -928,20 +928,12 @@ export function createTurnWorker(
         const editorToolCalls = result.toolCalls.filter(
           (toolCall): toolCall is AgentEditorToolCall => !isPlanToolCall(toolCall),
         );
-        if (editorToolCalls.length > 1 && !editorToolCalls.every(isReadOnlyEditorToolCall)) {
-          result = {
-            status: "failed",
-            error: {
-              code: "invalid_parallel_editor_tools",
-              message:
-                "A model continuation may request multiple editor tools only when every tool is read-only.",
-            },
-          };
-          continue;
-        }
+        const executableEditorToolCalls = editorToolCalls.every(isReadOnlyEditorToolCall)
+          ? editorToolCalls
+          : editorToolCalls.slice(0, 1);
         pendingPlanToolCalls = planToolCalls;
         pendingPlanAttemptId = continuationAttemptId;
-        pendingReadToolCalls = editorToolCalls.filter(isReadOnlyEditorToolCall);
+        pendingReadToolCalls = executableEditorToolCalls.filter(isReadOnlyEditorToolCall);
         pendingReadToolAttemptId = pendingReadToolCalls.length > 0 ? continuationAttemptId : null;
         const persisted = await connection
           .updateTable("agent_turns")
@@ -960,7 +952,7 @@ export function createTurnWorker(
         if (pendingResult) return pendingResult;
         const pendingReadResult = await processPendingReadTool();
         if (pendingReadResult) return pendingReadResult;
-        const editorToolCall = editorToolCalls[0];
+        const editorToolCall = executableEditorToolCalls[0];
         if (editorToolCall && !isReadOnlyEditorToolCall(editorToolCall)) {
           if (reuseCommittedEffect(editorToolCall)) continue;
           return requestEditorTool(editorToolCall, continuationAttemptId);
