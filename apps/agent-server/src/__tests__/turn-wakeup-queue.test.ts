@@ -27,8 +27,10 @@ describe("turn wake-up queue operational logging", () => {
   it("logs the queue job and Agent Turn outcome", async () => {
     const events: OperationalLogEvent[] = [];
     let handler: ((jobs: Array<{ data: unknown }>) => Promise<void>) | undefined;
+    let workOptions: unknown;
     const boss = {
-      work: async (_name: string, _options: unknown, nextHandler: typeof handler) => {
+      work: async (_name: string, options: unknown, nextHandler: typeof handler) => {
+        workOptions = options;
         handler = nextHandler;
         return "worker-1";
       },
@@ -39,6 +41,7 @@ describe("turn wake-up queue operational logging", () => {
       collectingLogger(events),
     );
 
+    expect(workOptions).toMatchObject({ localConcurrency: 3 });
     await handler?.([{ data: { turnId: "turn-1" } }]);
 
     expect(events).toEqual([

@@ -1632,6 +1632,128 @@ describeDatabase("Agent server PostgreSQL application", () => {
     ).resolves.toEqual({ status: "completed" });
   });
 
+  it("runs three Agent turns while excess turns wait durably and stopped waiters stay stopped", async () => {
+    const application = createApplication();
+    const modelTurnIds: string[] = [];
+    const activeModelTurns = new Set<string>();
+    const modelReleases = new Map<string, () => void>();
+    let maximumConcurrentModels = 0;
+    let releaseFutureModels = false;
+    const releaseAllModels = () => {
+      releaseFutureModels = true;
+      for (const release of modelReleases.values()) release();
+    };
+    const model = createFakeAgentModel(
+      (input) =>
+        new Promise<AgentModelResult>((resolve) => {
+          modelTurnIds.push(input.turnId);
+          activeModelTurns.add(input.turnId);
+          maximumConcurrentModels = Math.max(maximumConcurrentModels, activeModelTurns.size);
+          const release = () => {
+            if (!activeModelTurns.delete(input.turnId)) return;
+            modelReleases.delete(input.turnId);
+            resolve({ status: "completed", reply: `已完成 ${input.turnId}` });
+          };
+          modelReleases.set(input.turnId, release);
+          if (releaseFutureModels) release();
+        }),
+    );
+    const worker = createTurnWorker(database, model);
+    const turns: Array<{ turnId: string; documentRef: string; conversationId: string }> = [];
+
+    for (let index = 1; index <= 5; index += 1) {
+      const documentRef = `document-concurrency-${index}`;
+      const conversationId = `conversation-concurrency-${index}`;
+      await application.execute({
+        protocolVersion: 1,
+        commandId: `create-concurrency-${index}`,
+        commandType: "conversation.create",
+        documentRef,
+        conversationId,
+        payload: {},
+      });
+      const acceptance = await application.execute({
+        protocolVersion: 1,
+        commandId: `start-concurrency-${index}`,
+        commandType: "turn.start",
+        documentRef,
+        conversationId,
+        payload: { content: `执行并发回合 ${index}` },
+      });
+      if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+      turns.push({ turnId: acceptance.turnId, documentRef, conversationId });
+    }
+
+    const workId = await startPgBossTurnWorker(boss, worker);
+    try {
+      await vi.waitFor(() => expect(modelTurnIds).toHaveLength(3), {
+        timeout: 10_000,
+        interval: 100,
+      });
+      const turnRows = await database
+        .selectFrom("agent_turns")
+        .select(["turn_id", "status", "budget_model_used"])
+        .where(
+          "turn_id",
+          "in",
+          turns.map((turn) => turn.turnId),
+        )
+        .execute();
+      expect(turnRows.filter((turn) => turn.status === "running")).toHaveLength(3);
+      const waitingTurns = turnRows.filter((turn) => turn.status === "queued");
+      expect(waitingTurns).toHaveLength(2);
+      expect(waitingTurns.map((turn) => turn.budget_model_used)).toEqual([0, 0]);
+      await expect(boss.findJobs(TURN_WAKEUP_QUEUE, { queued: true })).resolves.toHaveLength(2);
+      await expect(
+        database.selectFrom("agent_write_leases").selectAll().execute(),
+      ).resolves.toEqual([]);
+
+      const stoppedWaiter = turns.find((turn) => turn.turnId === waitingTurns[0]?.turn_id);
+      if (!stoppedWaiter) throw new Error("Expected a persistently queued Agent turn.");
+      await application.execute({
+        protocolVersion: 1,
+        commandId: "stop-capacity-waiter",
+        commandType: "turn.stop",
+        documentRef: stoppedWaiter.documentRef,
+        conversationId: stoppedWaiter.conversationId,
+        payload: { turnId: stoppedWaiter.turnId },
+      });
+
+      for (const turnId of [...modelTurnIds]) modelReleases.get(turnId)?.();
+      await vi.waitFor(() => expect(modelTurnIds).toHaveLength(4), {
+        timeout: 10_000,
+        interval: 100,
+      });
+      expect(modelTurnIds).not.toContain(stoppedWaiter.turnId);
+      modelReleases.get(modelTurnIds[3] as string)?.();
+
+      await vi.waitFor(
+        async () => {
+          const finalTurns = await database
+            .selectFrom("agent_turns")
+            .select(["turn_id", "status", "budget_model_used"])
+            .where(
+              "turn_id",
+              "in",
+              turns.map((turn) => turn.turnId),
+            )
+            .execute();
+          expect(finalTurns.filter((turn) => turn.status === "completed")).toHaveLength(4);
+          expect(finalTurns).toContainEqual({
+            turn_id: stoppedWaiter.turnId,
+            status: "stopped",
+            budget_model_used: 0,
+          });
+        },
+        { timeout: 10_000, interval: 100 },
+      );
+      expect(maximumConcurrentModels).toBe(3);
+    } finally {
+      releaseAllModels();
+      await boss.offWork(TURN_WAKEUP_QUEUE, { id: workId, wait: true });
+    }
+  });
+
   it("requeues queued and running turns from PostgreSQL after an API or worker restart", async () => {
     const application = createApplication();
     const turnIds: string[] = [];

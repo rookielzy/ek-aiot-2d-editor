@@ -100,7 +100,7 @@ export async function startPgBossTurnWorker(
 ): Promise<string> {
   return boss.work<TurnWakeupJobData>(
     TURN_WAKEUP_QUEUE,
-    { pollingIntervalSeconds: 0.5 },
+    { pollingIntervalSeconds: 0.5, localConcurrency: 3 },
     async (jobs) => {
       for (const job of jobs) {
         const data = parseTurnWakeupJobData(job.data);

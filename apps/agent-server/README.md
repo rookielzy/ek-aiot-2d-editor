@@ -27,6 +27,13 @@ pnpm dev:agent-server
 `DEEPSEEK_REQUEST_TIMEOUT_MS`。thinking mode 固定启用。凭证只由
 `apps/agent-server` 的进程环境读取。
 
+## Agent 回合并发
+
+pg-boss worker 同时最多处理三个 Agent 回合。额外的回合继续以 `queued` 状态保存在
+PostgreSQL 和 pg-boss 中，不会提前调用模型、消耗模型预算或取得写执行租约；worker 释放容量后
+按持久队列继续处理。停止排队中的回合会使后续唤醒任务直接结束，进程重启则通过持久回合状态
+补发仍需运行的唤醒任务。
+
 ## 健康检查与关闭
 
 - `GET /health/live`：进程已监听且未开始关闭时返回 `200`，不要求 Agent 授权主体。
