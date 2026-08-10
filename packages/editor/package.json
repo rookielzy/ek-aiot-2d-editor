@@ -28,6 +28,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@ek-aiot/2d-editor-agent": "workspace:*",
     "@ek-aiot/2d-editor-core": "workspace:*",
     "@ek-aiot/agent-protocol": "workspace:*",
     "@lucide/vue": "^1.27.0",

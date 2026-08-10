@@ -14,15 +14,17 @@ import {
   type AgentTransport,
 } from "@ek-aiot/agent-protocol";
 
+import { createEditorToolExecutor, type AgentDocumentCommitRequest } from "../app/agent";
 import {
-  createEditorToolExecutor,
-  createEditorAgentRuntime,
-  resolveEditorAgentConfig,
-  type AgentDocumentCommitRequest,
-  type EditorAgentConfig,
-} from "../app/agent";
+  createAgentClient,
+  resolveAgentClientConfig,
+  type AgentClientConfig,
+} from "@ek-aiot/2d-editor-agent";
 import type { EditorToolExecutor } from "../app/agent/editorToolExecutor";
 import { createEditorStore } from "../stores/editor.store";
+import type { EditorDocument } from "../types/schema";
+
+type EditorAgentConfig = AgentClientConfig<EditorDocument>;
 
 const compatibleCapabilities: AgentCapabilities = {
   protocolVersion: AGENT_PROTOCOL_VERSION,
@@ -190,11 +192,11 @@ describe("editor Agent runtime", () => {
       ),
     );
 
-    const runtime = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    const runtime = createAgentClient({ config: createCompleteConfig(transport) });
     await runtime.start();
 
-    expect(runtime.state.value.activeConversationId).toBe("conversation-1");
-    expect(runtime.state.value.conversations).toEqual([
+    expect(runtime.getSnapshot().activeConversationId).toBe("conversation-1");
+    expect(runtime.getSnapshot().conversations).toEqual([
       expect.objectContaining({ id: "conversation-1", title: "会话一", status: "active" }),
       expect.objectContaining({ id: "conversation-2", title: "会话二", status: "archived" }),
     ]);
@@ -204,13 +206,13 @@ describe("editor Agent runtime", () => {
   it("creates, renames, archives, restores, switches, and deletes conversations", async () => {
     let sequence = 0;
     const transport = new FakeAgentTransport();
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
       createId: () => `id-${++sequence}`,
     });
 
     await runtime.start();
-    const firstId = runtime.state.value.activeConversationId as string;
+    const firstId = runtime.getSnapshot().activeConversationId as string;
     await runtime.renameConversation(firstId, "冷站布局");
     const secondId = await runtime.createConversation();
     await runtime.archiveConversation(firstId);
@@ -218,8 +220,8 @@ describe("editor Agent runtime", () => {
     await runtime.selectConversation(firstId);
     await runtime.deleteConversation(secondId);
 
-    expect(runtime.state.value.activeConversationId).toBe(firstId);
-    expect(runtime.state.value.conversations).toEqual([
+    expect(runtime.getSnapshot().activeConversationId).toBe(firstId);
+    expect(runtime.getSnapshot().conversations).toEqual([
       expect.objectContaining({ id: firstId, title: "冷站布局", status: "active" }),
     ]);
     expect(transport.commands.map((command) => command.commandType)).toEqual([
@@ -267,17 +269,17 @@ describe("editor Agent runtime", () => {
         "conversation-2",
       ),
     );
-    const runtime = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    const runtime = createAgentClient({ config: createCompleteConfig(transport) });
     await runtime.start();
 
-    expect(runtime.state.value.timeline[0]).toMatchObject({ content: "会话二内容" });
+    expect(runtime.getSnapshot().timeline[0]).toMatchObject({ content: "会话二内容" });
     await runtime.selectConversation("conversation-1");
-    expect(runtime.state.value.timeline[0]).toMatchObject({ content: "会话一内容" });
+    expect(runtime.getSnapshot().timeline[0]).toMatchObject({ content: "会话一内容" });
   });
 
   it("rebuilds the same durable timeline after the runtime is refreshed", async () => {
     const transport = new FakeAgentTransport();
-    const first = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    const first = createAgentClient({ config: createCompleteConfig(transport) });
     await first.start();
     transport.emit(
       createEvent(
@@ -307,13 +309,13 @@ describe("editor Agent runtime", () => {
         "conversation-default",
       ),
     );
-    expect(first.state.value.timeline).toHaveLength(2);
+    expect(first.getSnapshot().timeline).toHaveLength(2);
     first.dispose();
 
-    const refreshed = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    const refreshed = createAgentClient({ config: createCompleteConfig(transport) });
     await refreshed.start();
 
-    expect(refreshed.state.value.timeline).toEqual([
+    expect(refreshed.getSnapshot().timeline).toEqual([
       {
         id: "message-1",
         turnId: "turn-1",
@@ -327,7 +329,7 @@ describe("editor Agent runtime", () => {
         content: "刷新后从完整内容块恢复",
       },
     ]);
-    expect(refreshed.state.value.cursor).toBe("2");
+    expect(refreshed.getSnapshot().cursor).toBe("2");
   });
 
   it("rebuilds current and historical plan versions and continues with the server budget", async () => {
@@ -403,9 +405,9 @@ describe("editor Agent runtime", () => {
         "batch-1",
       ),
     );
-    const first = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    const first = createAgentClient({ config: createCompleteConfig(transport) });
     await first.start();
-    const firstProjection = first.state.value.timeline;
+    const firstProjection = first.getSnapshot().timeline;
 
     expect(firstProjection).toEqual([
       {
@@ -433,12 +435,12 @@ describe("editor Agent runtime", () => {
     ]);
     first.dispose();
 
-    const refreshed = createEditorAgentRuntime({
+    const refreshed = createAgentClient({
       config: createCompleteConfig(transport),
       createId: () => "continue-command",
     });
     await refreshed.start();
-    expect(refreshed.state.value.timeline).toEqual(firstProjection);
+    expect(refreshed.getSnapshot().timeline).toEqual(firstProjection);
     await expect(refreshed.continueTurn()).resolves.toBe(true);
     expect(transport.commands[transport.commands.length - 1]).toEqual({
       protocolVersion: 1,
@@ -482,9 +484,9 @@ describe("editor Agent runtime", () => {
         "conversation-1",
       ),
     );
-    const running = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    const running = createAgentClient({ config: createCompleteConfig(transport) });
     await running.start();
-    expect(running.state.value.activeTurn?.status).toBe("running");
+    expect(running.getSnapshot().activeTurn?.status).toBe("running");
     running.dispose();
 
     transport.durableItems.push(
@@ -497,16 +499,16 @@ describe("editor Agent runtime", () => {
         "conversation-1",
       ),
     );
-    const stopped = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    const stopped = createAgentClient({ config: createCompleteConfig(transport) });
     await stopped.start();
 
-    expect(stopped.state.value.activeTurn).toBeUndefined();
-    expect(stopped.state.value.cursor).toBe("4");
+    expect(stopped.getSnapshot().activeTurn).toBeUndefined();
+    expect(stopped.getSnapshot().cursor).toBe("4");
   });
 
   it("projects one Fake Transport turn into an auditable timeline", async () => {
     const transport = new FakeAgentTransport();
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
       createId: () => "command-1",
     });
@@ -590,8 +592,8 @@ describe("editor Agent runtime", () => {
         payload: { content: "把标题改成设备总览" },
       },
     ]);
-    expect(runtime.state.value.cursor).toBe("cursor-4");
-    expect(runtime.state.value.timeline).toEqual([
+    expect(runtime.getSnapshot().cursor).toBe("cursor-4");
+    expect(runtime.getSnapshot().timeline).toEqual([
       {
         id: "message-1",
         turnId: "turn-1",
@@ -637,15 +639,15 @@ describe("editor Agent runtime", () => {
         candidates,
       },
     };
-    const editorTools: EditorToolExecutor = {
+    const toolPort: EditorToolExecutor = {
       execute: vi.fn(() => result),
       getDocumentNodeCount: () => 0,
       clearHighlights: vi.fn(),
     };
     const ids = ["bootstrap", "tool-result-command", "clarification-command"];
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
-      editorTools,
+      toolPort,
       createId: () => ids.shift() ?? "unexpected-command",
     });
     await runtime.start();
@@ -672,7 +674,7 @@ describe("editor Agent runtime", () => {
     );
     await Promise.resolve();
 
-    expect(editorTools.execute).toHaveBeenCalledWith(toolCall);
+    expect(toolPort.execute).toHaveBeenCalledWith(toolCall);
     expect(transport.commands[transport.commands.length - 1]).toEqual({
       protocolVersion: 1,
       commandId: "tool-result-command",
@@ -681,12 +683,12 @@ describe("editor Agent runtime", () => {
       conversationId: "conversation-default",
       payload: { turnId: "turn-1", result },
     });
-    expect(runtime.state.value.pendingClarification).toEqual({
+    expect(runtime.getSnapshot().pendingClarification).toEqual({
       turnId: "turn-1",
       toolCallId: "tool-find",
       candidates,
     });
-    expect(runtime.state.value.timeline).toContainEqual({
+    expect(runtime.getSnapshot().timeline).toContainEqual({
       id: "tool-find",
       turnId: "turn-1",
       kind: "execution",
@@ -698,8 +700,8 @@ describe("editor Agent runtime", () => {
     });
 
     runtime.clearHighlights();
-    expect(runtime.state.value.pendingClarification?.toolCallId).toBe("tool-find");
-    expect(editorTools.clearHighlights).toHaveBeenCalledOnce();
+    expect(runtime.getSnapshot().pendingClarification?.toolCallId).toBe("tool-find");
+    expect(toolPort.clearHighlights).toHaveBeenCalledOnce();
 
     await expect(runtime.resolveClarification("candidate-2")).resolves.toBe(true);
     expect(transport.commands[transport.commands.length - 1]).toMatchObject({
@@ -707,8 +709,8 @@ describe("editor Agent runtime", () => {
       commandType: "tool.resolve_clarification",
       payload: { turnId: "turn-1", toolCallId: "tool-find", candidateId: "candidate-2" },
     });
-    expect(runtime.state.value.pendingClarification).toBeUndefined();
-    expect(editorTools.clearHighlights).toHaveBeenCalledTimes(2);
+    expect(runtime.getSnapshot().pendingClarification).toBeUndefined();
+    expect(toolPort.clearHighlights).toHaveBeenCalledTimes(2);
 
     transport.emit(
       createEvent(
@@ -721,7 +723,7 @@ describe("editor Agent runtime", () => {
       ),
     );
     runtime.dispose();
-    expect(editorTools.clearHighlights).toHaveBeenCalledTimes(4);
+    expect(toolPort.clearHighlights).toHaveBeenCalledTimes(4);
   });
 
   it("gates a large write on its exact Action Proposal before using the normal commit chain", async () => {
@@ -770,9 +772,9 @@ describe("editor Agent runtime", () => {
       "batch-approved",
       "receipt-approved",
     ];
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config,
-      editorTools: executor,
+      toolPort: executor,
       ownerId: "editor-owner",
       clock: () => new Date("2026-07-30T08:00:00.000Z"),
       createId: () => ids.shift() ?? "unexpected",
@@ -850,7 +852,7 @@ describe("editor Agent runtime", () => {
         "conversation-default",
       ),
     );
-    expect(runtime.state.value.pendingApproval).toMatchObject({ proposal });
+    expect(runtime.getSnapshot().pendingApproval).toMatchObject({ proposal });
 
     await expect(runtime.approveActionProposal()).resolves.toBe(true);
     expect(transport.commands[transport.commands.length - 1]).toMatchObject({
@@ -903,7 +905,7 @@ describe("editor Agent runtime", () => {
     expect(execute).toHaveBeenCalledOnce();
     expect(commitAgentDocument).toHaveBeenCalledOnce();
     expect(store.nodes[0]?.visual.x).toBe(5);
-    expect(runtime.state.value.pendingApproval).toBeUndefined();
+    expect(runtime.getSnapshot().pendingApproval).toBeUndefined();
     runtime.dispose();
   });
 
@@ -911,16 +913,16 @@ describe("editor Agent runtime", () => {
     const transport = new FakeAgentTransport();
     let documentRevision = 7;
     const execute = vi.fn<EditorToolExecutor["execute"]>();
-    const editorTools: EditorToolExecutor = {
+    const toolPort: EditorToolExecutor = {
       execute,
       getDocumentRevision: () => documentRevision,
       getDocumentNodeCount: () => 4,
       clearHighlights: vi.fn(),
     };
     const ids = ["bootstrap", "proposal-stale", "request-stale", "approve-stale", "stale-result"];
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
-      editorTools,
+      toolPort,
       createId: () => ids.shift() ?? "unexpected",
     });
     await runtime.start();
@@ -1014,9 +1016,9 @@ describe("editor Agent runtime", () => {
     const transport = new FakeAgentTransport();
     const execute = vi.fn<EditorToolExecutor["execute"]>();
     const ids = ["bootstrap", "proposal-rejected", "request-rejected", "failed-result"];
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
-      editorTools: {
+      toolPort: {
         execute,
         getDocumentRevision: () => 7,
         getDocumentNodeCount: () => 1,
@@ -1058,7 +1060,7 @@ describe("editor Agent runtime", () => {
       }),
     );
     expect(execute).not.toHaveBeenCalled();
-    expect(runtime.state.value.pendingApproval).toBeUndefined();
+    expect(runtime.getSnapshot().pendingApproval).toBeUndefined();
     runtime.dispose();
   });
 
@@ -1082,9 +1084,9 @@ describe("editor Agent runtime", () => {
       .mockImplementationOnce(() => {
         throw new Error("store unavailable");
       });
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
-      editorTools: { execute, getDocumentNodeCount: () => 0, clearHighlights: vi.fn() },
+      toolPort: { execute, getDocumentNodeCount: () => 0, clearHighlights: vi.fn() },
       createId: (() => {
         const ids = ["bootstrap", "result-once", "result-failed"];
         return () => ids.shift() ?? "unexpected";
@@ -1162,9 +1164,9 @@ describe("editor Agent runtime", () => {
     const config = createCompleteConfig(transport);
     config.documentCommitAdapter = { commitAgentDocument };
     const ids = ["bootstrap", "batch-create", "receipt-command"];
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config,
-      editorTools: executor,
+      toolPort: executor,
       ownerId: "editor-owner",
       clock: () => new Date("2026-07-30T08:00:00.000Z"),
       createId: () => ids.shift() ?? "unexpected",
@@ -1313,9 +1315,9 @@ describe("editor Agent runtime", () => {
     const config = createCompleteConfig(transport);
     config.documentCommitAdapter = { commitAgentDocument };
     const ids = ["bootstrap", "batch-geometry", "receipt-geometry"];
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config,
-      editorTools: executor,
+      toolPort: executor,
       ownerId: "editor-owner",
       clock: () => new Date("2026-07-30T08:00:00.000Z"),
       createId: () => ids.shift() ?? "unexpected",
@@ -1452,9 +1454,9 @@ describe("editor Agent runtime", () => {
       "receipt-redo",
       "result-noop",
     ];
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config,
-      editorTools: executor,
+      toolPort: executor,
       ownerId: "editor-owner",
       clock: () => new Date("2026-07-30T08:00:00.000Z"),
       createId: () => ids.shift() ?? "unexpected",
@@ -1636,9 +1638,9 @@ describe("editor Agent runtime", () => {
     config.documentCommitAdapter = {
       commitAgentDocument: vi.fn().mockRejectedValue(new Error("host save failed")),
     };
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config,
-      editorTools: executor,
+      toolPort: executor,
       ownerId: "editor-owner",
       clock: () => new Date("2026-07-30T08:00:00.000Z"),
       createId: (() => {
@@ -1724,9 +1726,9 @@ describe("editor Agent runtime", () => {
       })),
     };
     const ids = ["bootstrap", "batch-partial", "receipt-first", "result-second"];
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config,
-      editorTools: executor,
+      toolPort: executor,
       ownerId: "editor-owner",
       clock: () => new Date("2026-07-30T08:00:00.000Z"),
       createId: () => ids.shift() ?? "unexpected",
@@ -1846,8 +1848,8 @@ describe("editor Agent runtime", () => {
       ),
     );
 
-    expect(runtime.state.value.activeTurn).toBeUndefined();
-    expect(runtime.state.value.partialTurn).toEqual({
+    expect(runtime.getSnapshot().activeTurn).toBeUndefined();
+    expect(runtime.getSnapshot().partialTurn).toEqual({
       id: "turn-1",
       conversationId: "conversation-1",
       batchId: "batch-partial",
@@ -1864,7 +1866,7 @@ describe("editor Agent runtime", () => {
         message: "second step failed",
       },
     });
-    expect(runtime.state.value.timeline).toContainEqual(
+    expect(runtime.getSnapshot().timeline).toContainEqual(
       expect.objectContaining({
         id: "batch-partial",
         kind: "batch",
@@ -1879,7 +1881,7 @@ describe("editor Agent runtime", () => {
   it("continues a partially completed turn with corrected input and its original batch", async () => {
     const transport = new FakeAgentTransport();
     const ids = ["bootstrap", "continue-partial"];
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
       createId: () => ids.shift() ?? "unexpected",
     });
@@ -1977,14 +1979,14 @@ describe("editor Agent runtime", () => {
       ),
     );
 
-    expect(runtime.state.value.partialTurn).toBeUndefined();
-    expect(runtime.state.value.activeTurn).toEqual({
+    expect(runtime.getSnapshot().partialTurn).toBeUndefined();
+    expect(runtime.getSnapshot().activeTurn).toEqual({
       id: "turn-1",
       conversationId: "conversation-1",
       status: "queued",
       batchId: "batch-resume",
     });
-    expect(runtime.state.value.timeline).toContainEqual(
+    expect(runtime.getSnapshot().timeline).toContainEqual(
       expect.objectContaining({
         id: "batch-resume",
         kind: "batch",
@@ -2021,9 +2023,9 @@ describe("editor Agent runtime", () => {
     const config = createCompleteConfig(transport);
     config.documentCommitAdapter = { commitAgentDocument };
     const ids = ["bootstrap", "batch-partial-undo", "receipt-undo-first", "result-undo-second"];
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config,
-      editorTools: executor,
+      toolPort: executor,
       ownerId: "editor-owner",
       clock: () => new Date("2026-07-30T08:00:00.000Z"),
       createId: () => ids.shift() ?? "unexpected",
@@ -2166,7 +2168,7 @@ describe("editor Agent runtime", () => {
         summary: "文档 revision 已变化。",
         data: { documentRevision: 7, targetIds: [] },
       }));
-    const editorTools: EditorToolExecutor = {
+    const toolPort: EditorToolExecutor = {
       execute,
       getDocumentRevision: () => 7,
       getDocumentNodeCount: () => 0,
@@ -2193,9 +2195,9 @@ describe("editor Agent runtime", () => {
       "result-expired-lease",
     ];
     let now = new Date("2026-07-30T08:00:00.000Z");
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config,
-      editorTools,
+      toolPort,
       ownerId: "editor-owner",
       clock: () => now,
       createId: () => ids.shift() ?? "unexpected",
@@ -2311,9 +2313,9 @@ describe("editor Agent runtime", () => {
       }),
     );
     const execute = vi.fn<EditorToolExecutor["execute"]>();
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
-      editorTools: { execute, getDocumentNodeCount: () => 0, clearHighlights: vi.fn() },
+      toolPort: { execute, getDocumentNodeCount: () => 0, clearHighlights: vi.fn() },
     });
 
     await runtime.start();
@@ -2366,9 +2368,9 @@ describe("editor Agent runtime", () => {
       },
     );
     const execute = vi.fn<EditorToolExecutor["execute"]>();
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
-      editorTools: {
+      toolPort: {
         execute,
         getDocumentRevision: () => 7,
         getDocumentNodeCount: () => 1,
@@ -2394,7 +2396,7 @@ describe("editor Agent runtime", () => {
       }),
     );
     expect(execute).not.toHaveBeenCalled();
-    expect(runtime.state.value.timeline).toEqual(
+    expect(runtime.getSnapshot().timeline).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           id: "recovery-reasoning",
@@ -2426,9 +2428,9 @@ describe("editor Agent runtime", () => {
         ],
       },
     };
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
-      editorTools: {
+      toolPort: {
         execute: vi.fn(() => staleResult),
         getDocumentNodeCount: () => 0,
         clearHighlights: vi.fn(),
@@ -2464,7 +2466,7 @@ describe("editor Agent runtime", () => {
         },
       },
     });
-    expect(runtime.state.value.pendingClarification).toBeUndefined();
+    expect(runtime.getSnapshot().pendingClarification).toBeUndefined();
     runtime.dispose();
   });
 
@@ -2477,7 +2479,7 @@ describe("editor Agent runtime", () => {
       "command-stop",
       "command-new",
     ];
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
       createId: () => ids.shift() ?? "unexpected-command",
     });
@@ -2504,7 +2506,7 @@ describe("editor Agent runtime", () => {
       ),
     );
 
-    expect(runtime.state.value.activeTurn).toEqual({
+    expect(runtime.getSnapshot().activeTurn).toEqual({
       id: "turn-1",
       conversationId: "conversation-default",
       status: "running",
@@ -2545,7 +2547,7 @@ describe("editor Agent runtime", () => {
         "conversation-default",
       ),
     );
-    expect(runtime.state.value.timeline).toContainEqual({
+    expect(runtime.getSnapshot().timeline).toContainEqual({
       id: "message-steering",
       turnId: "turn-1",
       kind: "user",
@@ -2562,7 +2564,7 @@ describe("editor Agent runtime", () => {
         "conversation-default",
       ),
     );
-    expect(runtime.state.value.activeTurn?.status).toBe("stopping");
+    expect(runtime.getSnapshot().activeTurn?.status).toBe("stopping");
     transport.emit(
       createEvent(
         "event-stopped",
@@ -2573,7 +2575,7 @@ describe("editor Agent runtime", () => {
         "conversation-default",
       ),
     );
-    expect(runtime.state.value.activeTurn).toBeUndefined();
+    expect(runtime.getSnapshot().activeTurn).toBeUndefined();
   });
 
   it("requires an active turn to stop before selecting another conversation", async () => {
@@ -2613,7 +2615,7 @@ describe("editor Agent runtime", () => {
         "conversation-1",
       ),
     );
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
       createId: () => ids.shift() ?? "unexpected-command",
     });
@@ -2635,7 +2637,7 @@ describe("editor Agent runtime", () => {
         conversationId: "conversation-2",
       }),
     ]);
-    expect(runtime.state.value.activeConversationId).toBe("conversation-2");
+    expect(runtime.getSnapshot().activeConversationId).toBe("conversation-2");
   });
 
   it("requires an active turn to stop before creating or archiving away from its conversation", async () => {
@@ -2667,7 +2669,7 @@ describe("editor Agent runtime", () => {
         "conversation-1",
       ),
     );
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
       createId: () => ids.shift() ?? "unexpected-command",
     });
@@ -2724,7 +2726,7 @@ describe("editor Agent runtime", () => {
         "conversation-1",
       ),
     );
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
       createId: () => ids.shift() ?? "unexpected-command",
     });
@@ -2749,7 +2751,7 @@ describe("editor Agent runtime", () => {
   it("starts a fresh turn instead of steering after stop intent is durable", async () => {
     const transport = new FakeAgentTransport();
     const ids = ["bootstrap", "start", "stop", "fresh-start"];
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
       createId: () => ids.shift() ?? "unexpected-command",
     });
@@ -2788,7 +2790,7 @@ describe("editor Agent runtime", () => {
 
   it("projects a durable turn failure as a public timeline error", async () => {
     const transport = new FakeAgentTransport();
-    const runtime = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    const runtime = createAgentClient({ config: createCompleteConfig(transport) });
     await runtime.start();
 
     transport.emit(
@@ -2805,7 +2807,7 @@ describe("editor Agent runtime", () => {
       ),
     );
 
-    expect(runtime.state.value.timeline).toEqual([
+    expect(runtime.getSnapshot().timeline).toEqual([
       {
         id: "event-failed",
         turnId: "turn-1",
@@ -2818,7 +2820,7 @@ describe("editor Agent runtime", () => {
 
   it("deduplicates persistent events by eventId", async () => {
     const transport = new FakeAgentTransport();
-    const runtime = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    const runtime = createAgentClient({ config: createCompleteConfig(transport) });
     await runtime.start();
     const event = createEvent(
       "event-1",
@@ -2835,14 +2837,14 @@ describe("editor Agent runtime", () => {
     transport.emit(event);
     transport.emit(event);
 
-    expect(runtime.state.value.timeline).toHaveLength(1);
+    expect(runtime.getSnapshot().timeline).toHaveLength(1);
   });
 
   it("merges active snapshots and offset deltas without joining model attempts", async () => {
     const transport = new FakeAgentTransport();
-    const runtime = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    const runtime = createAgentClient({ config: createCompleteConfig(transport) });
     await runtime.start();
-    const durableCursor = runtime.state.value.cursor;
+    const durableCursor = runtime.getSnapshot().cursor;
 
     transport.emitLive({
       streamItemType: "active_content_snapshot",
@@ -2874,17 +2876,21 @@ describe("editor Agent runtime", () => {
     transport.emitLive(oldDelta);
     transport.emitLive(oldDelta);
     transport.emitLive({ ...oldDelta, offset: 4, text: "efg" });
-    expect(runtime.state.value.timeline[runtime.state.value.timeline.length - 1]).toMatchObject({
-      content: "abcdefg",
-    });
+    expect(runtime.getSnapshot().timeline[runtime.getSnapshot().timeline.length - 1]).toMatchObject(
+      {
+        content: "abcdefg",
+      },
+    );
 
     const newDelta = { ...oldDelta, attemptId: "attempt-new", offset: 0, text: "new" };
     transport.emitLive(newDelta);
     transport.emitLive({ ...oldDelta, offset: 7, text: "late" });
-    expect(runtime.state.value.timeline[runtime.state.value.timeline.length - 1]).toMatchObject({
-      content: "new",
-    });
-    expect(runtime.state.value.cursor).toBe(durableCursor);
+    expect(runtime.getSnapshot().timeline[runtime.getSnapshot().timeline.length - 1]).toMatchObject(
+      {
+        content: "new",
+      },
+    );
+    expect(runtime.getSnapshot().cursor).toBe(durableCursor);
 
     transport.emit(
       createEvent(
@@ -2901,7 +2907,7 @@ describe("editor Agent runtime", () => {
         "conversation-default",
       ),
     );
-    expect(runtime.state.value.timeline.filter((item) => item.kind === "assistant")).toEqual([
+    expect(runtime.getSnapshot().timeline.filter((item) => item.kind === "assistant")).toEqual([
       {
         id: "turn-streaming:assistant",
         turnId: "turn-1",
@@ -2909,12 +2915,12 @@ describe("editor Agent runtime", () => {
         content: "new complete",
       },
     ]);
-    expect(runtime.state.value.cursor).toBe("cursor-completed");
+    expect(runtime.getSnapshot().cursor).toBe("cursor-completed");
   });
 
   it("shares an in-flight start and creates only one subscription", async () => {
     const transport = new FakeAgentTransport();
-    const runtime = createEditorAgentRuntime({ config: createCompleteConfig(transport) });
+    const runtime = createAgentClient({ config: createCompleteConfig(transport) });
 
     await Promise.all([runtime.start(), runtime.start()]);
 
@@ -2926,7 +2932,7 @@ describe("editor Agent runtime", () => {
     const transport = new FakeAgentTransport();
     transport.acceptance = { status: "rejected", reason: "Conversation is archived." };
     const config = createCompleteConfig(transport);
-    const runtime = createEditorAgentRuntime({ config });
+    const runtime = createAgentClient({ config });
     await runtime.start();
 
     await expect(runtime.sendMessage("移动节点")).resolves.toBe(false);
@@ -2955,7 +2961,7 @@ describe("editor Agent runtime", () => {
         "conversation-default",
       ),
     );
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
       ownerId: "owner-1",
       clock: () => new Date("2026-07-30T08:00:05.000Z"),
@@ -2963,7 +2969,7 @@ describe("editor Agent runtime", () => {
 
     await runtime.start();
 
-    expect(runtime.state.value.writeLease).toMatchObject({
+    expect(runtime.getSnapshot().writeLease).toMatchObject({
       status: "owned",
       ownerId: "owner-1",
       fencingToken: 4,
@@ -2983,12 +2989,12 @@ describe("editor Agent runtime", () => {
         "conversation-default",
       ),
     );
-    expect(runtime.state.value.writeLease).toEqual({ status: "none" });
+    expect(runtime.getSnapshot().writeLease).toEqual({ status: "none" });
   });
 
   it("shows a lease conflict and can explicitly take over", async () => {
     const transport = new FakeAgentTransport();
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
       ownerId: "owner-2",
       clock: () => new Date("2026-07-30T08:00:05.000Z"),
@@ -3007,7 +3013,7 @@ describe("editor Agent runtime", () => {
     };
 
     await expect(runtime.acquireWriteLease()).resolves.toBe(false);
-    expect(runtime.state.value.writeLease).toMatchObject({
+    expect(runtime.getSnapshot().writeLease).toMatchObject({
       status: "other",
       ownerId: "owner-1",
       fencingToken: 2,
@@ -3024,7 +3030,7 @@ describe("editor Agent runtime", () => {
       },
     };
     await expect(runtime.takeoverWriteLease()).resolves.toBe(true);
-    expect(runtime.state.value.writeLease).toMatchObject({
+    expect(runtime.getSnapshot().writeLease).toMatchObject({
       status: "owned",
       ownerId: "owner-2",
       fencingToken: 3,
@@ -3041,7 +3047,7 @@ describe("editor Agent runtime", () => {
     vi.setSystemTime(new Date("2026-07-30T08:00:05.000Z"));
     try {
       const transport = new FakeAgentTransport();
-      const runtime = createEditorAgentRuntime({
+      const runtime = createAgentClient({
         config: createCompleteConfig(transport),
         ownerId: "owner-2",
         clock: () => new Date(Date.now()),
@@ -3064,9 +3070,9 @@ describe("editor Agent runtime", () => {
       );
 
       await vi.advanceTimersByTimeAsync(24_999);
-      expect(runtime.state.value.writeLease.status).toBe("other");
+      expect(runtime.getSnapshot().writeLease.status).toBe("other");
       await vi.advanceTimersByTimeAsync(1);
-      expect(runtime.state.value.writeLease).toEqual({ status: "none" });
+      expect(runtime.getSnapshot().writeLease).toEqual({ status: "none" });
 
       runtime.dispose();
     } finally {
@@ -3088,7 +3094,7 @@ describe("editor Agent runtime", () => {
           expiresAt: "2026-07-30T08:00:30.000Z",
         },
       };
-      const runtime = createEditorAgentRuntime({
+      const runtime = createAgentClient({
         config: createCompleteConfig(transport),
         ownerId: "owner-1",
         clock: () => new Date("2026-07-30T08:00:05.000Z"),
@@ -3120,16 +3126,16 @@ describe("editor Agent runtime", () => {
     let documentRevision = 7;
     const execute = vi.fn<EditorToolExecutor["execute"]>();
     const clearHighlights = vi.fn();
-    const editorTools: EditorToolExecutor = {
+    const toolPort: EditorToolExecutor = {
       execute,
       getDocumentRevision: () => documentRevision,
       getDocumentNodeCount: () => 4,
       clearHighlights,
     };
     const transport = new FakeAgentTransport();
-    const runtime = createEditorAgentRuntime({
+    const runtime = createAgentClient({
       config: createCompleteConfig(transport),
-      editorTools,
+      toolPort,
       ownerId: "owner-revision",
     });
     await runtime.start();
@@ -3184,14 +3190,14 @@ describe("editor Agent runtime", () => {
     documentRevision = 8;
     await expect(runtime.notifyDocumentRevisionChanged(8)).resolves.toBe(true);
 
-    expect(runtime.state.value.activeTurn).toMatchObject({ id: "turn-1", status: "interrupted" });
-    expect(runtime.state.value.pendingApproval).toBeUndefined();
-    expect(runtime.state.value.timeline).toEqual(
+    expect(runtime.getSnapshot().activeTurn).toMatchObject({ id: "turn-1", status: "interrupted" });
+    expect(runtime.getSnapshot().pendingApproval).toBeUndefined();
+    expect(runtime.getSnapshot().timeline).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: "tool-revision", kind: "execution", status: "expired" }),
       ]),
     );
-    expect(runtime.state.value.writeLease).toEqual({ status: "none" });
+    expect(runtime.getSnapshot().writeLease).toEqual({ status: "none" });
     expect(clearHighlights).toHaveBeenCalled();
     expect(transport.commands[transport.commands.length - 1]).toMatchObject({
       commandType: "turn.interrupt",
@@ -3239,13 +3245,13 @@ describe("editor Agent runtime", () => {
     expect(execute).not.toHaveBeenCalled();
 
     runtime.dispose();
-    const restored = createEditorAgentRuntime({
+    const restored = createAgentClient({
       config: createCompleteConfig(transport),
-      editorTools,
+      toolPort,
       ownerId: "owner-revision",
     });
     await restored.start();
-    expect(restored.state.value.activeTurn).toMatchObject({
+    expect(restored.getSnapshot().activeTurn).toMatchObject({
       id: "turn-1",
       status: "interrupted",
       batchId: "batch-revision",
@@ -3338,10 +3344,10 @@ describe("editor Agent runtime", () => {
       ),
     );
     const createRuntime = (ownerId: string) =>
-      createEditorAgentRuntime({
+      createAgentClient({
         config: createCompleteConfig(transport),
         ownerId,
-        editorTools: {
+        toolPort: {
           execute: vi.fn(),
           getDocumentRevision: () => documentRevision,
           getDocumentNodeCount: () => 4,
@@ -3372,10 +3378,10 @@ describe("editor Agent runtime", () => {
     );
 
     for (const runtime of [first, second]) {
-      expect(runtime.state.value.activeTurn?.status).toBe("interrupted");
-      expect(runtime.state.value.pendingApproval).toBeUndefined();
-      expect(runtime.state.value.writeLease).toEqual({ status: "none" });
-      expect(runtime.state.value.timeline).toEqual(
+      expect(runtime.getSnapshot().activeTurn?.status).toBe("interrupted");
+      expect(runtime.getSnapshot().pendingApproval).toBeUndefined();
+      expect(runtime.getSnapshot().writeLease).toEqual({ status: "none" });
+      expect(runtime.getSnapshot().timeline).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             id: "batch-multi",
@@ -3391,10 +3397,10 @@ describe("editor Agent runtime", () => {
 
   it("isolates document projections and clears temporary state on dispose", async () => {
     const transport = new FakeAgentTransport();
-    const first = createEditorAgentRuntime({
+    const first = createAgentClient({
       config: createCompleteConfig(transport, "document-1"),
     });
-    const second = createEditorAgentRuntime({
+    const second = createAgentClient({
       config: createCompleteConfig(transport, "document-2"),
     });
     await Promise.all([first.start(), second.start()]);
@@ -3413,14 +3419,14 @@ describe("editor Agent runtime", () => {
       ),
     );
 
-    expect(first.state.value.timeline).toHaveLength(1);
-    expect(second.state.value.timeline).toHaveLength(0);
+    expect(first.getSnapshot().timeline).toHaveLength(1);
+    expect(second.getSnapshot().timeline).toHaveLength(0);
 
     first.dispose();
 
     expect(transport.subscriptions[0]?.unsubscribed).toBe(true);
-    expect(first.state.value.timeline).toEqual([]);
-    expect(first.state.value.status).toBe("disposed");
+    expect(first.getSnapshot().timeline).toEqual([]);
+    expect(first.getSnapshot().status).toBe("disposed");
     expect(transport.subscriptions[1]?.unsubscribed).toBe(false);
   });
 });
@@ -3428,14 +3434,14 @@ describe("editor Agent runtime", () => {
 describe("editor Agent configuration", () => {
   it("accepts only a complete compatible opt-in configuration", () => {
     const transport = new FakeAgentTransport();
-    expect(resolveEditorAgentConfig(createCompleteConfig(transport))).toMatchObject({
+    expect(resolveAgentClientConfig(createCompleteConfig(transport))).toMatchObject({
       enabled: true,
     });
   });
 
   it("returns structured diagnostics for missing and incompatible integration fields", () => {
     expect(
-      resolveEditorAgentConfig({
+      resolveAgentClientConfig({
         documentRef: "document-1",
         serverCapabilities: {
           protocolVersion: 1,

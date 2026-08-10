@@ -7,6 +7,7 @@ const EXTERNAL_PACKAGES = [
   "pinia",
   "konva",
   "@lucide/vue",
+  "@ek-aiot/2d-editor-agent",
   "@ek-aiot/agent-protocol",
   "@ek-aiot/2d-editor-core",
   "dompurify",

@@ -2,11 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AgentEditorToolCall } from "@ek-aiot/agent-protocol";
 
-import {
-  createActionProposal,
-  evaluateAgentToolRisk,
-  isActionProposalCurrent,
-} from "../app/agent/riskPolicy";
+import { createActionProposal, evaluateAgentToolRisk, isActionProposalCurrent } from "../index";
 
 function ids(count: number): string[] {
   return Array.from({ length: count }, (_, index) => `node-${index + 1}`);
