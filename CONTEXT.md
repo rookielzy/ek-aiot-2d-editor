@@ -4,6 +4,10 @@
 
 ## Language
 
+**宿主应用（Host Application）**：
+通过发布包嵌入编辑器并拥有最终用户身份、网络入口与部署编排的独立产品应用；编辑器包和 Agent 服务不反向依赖某个具体宿主。
+_Avoid_: Playground、编辑器应用、Agent 前端
+
 **Agent 回合（Agent Turn）**：
 由一条新的用户意图发起，直到 Agent 完成、被停止或被放弃的一段连续协作；确认、重试和断线恢复都续接原回合。
 _Avoid_: 请求、对话轮次、模型调用
@@ -36,9 +40,25 @@ _Avoid_: 完整文档、系统提示词、画布快照
 由宿主提供、连接编辑器内 Agent 能力与宿主服务端的边界；编辑器不拥有模型凭证、用户身份或持久化设施。
 _Avoid_: LLM 客户端、API 封装、模型适配器
 
+**Agent 客户端核心（Agent Client Core）**：
+编辑器内框架无关的 Agent 状态机、风险策略与画布工具协调能力；Vue 和 React 壳层分别提供响应式绑定、工具端口与界面。
+_Avoid_: React Agent、Vue Agent、宿主 Agent 状态机
+
+**Agent 授权主体（Agent Principal）**：
+宿主网关从已验证登录会话中取得并传给 Agent 服务的稳定用户身份；它限定用户可访问的演示文档会话，但不进入 Agent 协议或画布文档。
+_Avoid_: tenantId、documentRef、浏览器用户字段
+
 **文档引用（Document Reference）**：
 宿主为一份可跨页面和设备识别的画布文档提供的稳定身份；Agent 会话通过它关联文档，但它不属于可导入导出的画布内容。
 _Avoid_: storeId、文件名、文档 revision
+
+**宿主文档服务（Host Document Service）**：
+宿主系统中唯一拥有画布文档身份、访问权限和持久版本的能力；Agent 服务只引用文档并提交修改结果，不拥有画布文档本身。
+_Avoid_: Agent 文档库、编辑器数据库、业务后端
+
+**演示文档会话（Demo Document Session）**：
+受限演示中绑定当前登录和浏览器标签页、临时承载一份画布文档身份、内容与 revision 的会话；它可以确认当前会话内的 Agent 文档提交，但在退出登录时销毁，且不承诺跨会话、跨设备或并发持久化。
+_Avoid_: 宿主文档服务、生产文档、永久草稿
 
 **Agent 事件流（Agent Event Stream）**：
 宿主服务端保存的、按顺序追加的 Agent 会话事实记录；客户端对话界面可依据游标从中重建并继续同步。
