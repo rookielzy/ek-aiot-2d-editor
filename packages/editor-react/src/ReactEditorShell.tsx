@@ -1,4 +1,10 @@
 import {
+  resolveAgentClientConfig,
+  type AgentClientConfig,
+  type AgentClientConfigInput,
+  type AgentDiagnosticReceiver,
+} from "@ek-aiot/2d-editor-agent";
+import {
   type BindingValues,
   type DocumentChangeEvent,
   type EditorDocument,
@@ -19,6 +25,8 @@ import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CanvasHost, type CanvasHostProps } from "./CanvasHost";
+import { ReactAgentRuntime } from "./agent/ReactAgentRuntime";
+import type { ReactEditorToolHighlightPort } from "./agent/editorToolPort";
 import { EditorToolbar } from "./components/EditorToolbar";
 import { MaterialPanel } from "./components/MaterialPanel";
 import { RightSidebar } from "./components/RightSidebar";
@@ -47,6 +55,8 @@ import {
 const EMPTY_MATERIALS: readonly MaterialItem[] = [];
 const EMPTY_BINDING_VALUES: BindingValues = {};
 const EMPTY_RUNTIME_DATASETS: RuntimeHttpDataset[] = [];
+
+export type ReactEditorAgentConfigInput = AgentClientConfigInput<EditorDocument>;
 
 function areBindingValuesEqual(a: BindingValues, b: BindingValues): boolean {
   const aKeys = Object.keys(a);
@@ -83,6 +93,8 @@ export type ReactEditorShellProps = {
   onDocumentChange?: (event: DocumentChangeEvent) => void;
   onRuntimeDatasetError?: (error: RuntimeHttpDatasetConnectorError) => void;
   onRuntimeDatasetConflict?: (conflicts: RuntimeDatasetKeyConflict[]) => void;
+  agent?: ReactEditorAgentConfigInput | null;
+  onAgentDiagnostic?: AgentDiagnosticReceiver;
   onStageHandleChange?: CanvasHostProps["onStageHandleChange"];
   children?: ReactNode;
 };
@@ -105,6 +117,7 @@ type ReactEditorShellContentProps = Pick<
 > & {
   messages: ReactEditorMessages;
   baseBindingValues?: BindingValues;
+  agentConfig?: AgentClientConfig<EditorDocument>;
 };
 
 function ReactEditorShellContent({
@@ -123,6 +136,7 @@ function ReactEditorShellContent({
   onRuntimeDatasetError,
   onRuntimeDatasetConflict,
   baseBindingValues,
+  agentConfig,
 }: ReactEditorShellContentProps) {
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
@@ -130,7 +144,13 @@ function ReactEditorShellContent({
   const dataSourcesTriggerRef = useRef<HTMLElement | null>(null);
   const previousRuntimeKeysRef = useRef<Set<string>>(new Set());
   const runtimeAppliedRef = useRef(false);
+  const pendingAgentHighlightsRef = useRef<Parameters<StageHandle["setAgentHighlights"]>[0] | null>(
+    null,
+  );
   const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
+  const [activeRightWorkspace, setActiveRightWorkspace] = useState<"properties" | "agent">(
+    "properties",
+  );
   const [runtimeDatasetSessionVariables, setRuntimeDatasetSessionVariables] = useState<
     Record<string, string>
   >({});
@@ -140,6 +160,8 @@ function ReactEditorShellContent({
   const setStageHandle = useCallback(
     (handle: StageHandle | null) => {
       stageRef.current = handle;
+      const pendingHighlights = pendingAgentHighlightsRef.current;
+      if (handle && pendingHighlights) handle.setAgentHighlights(pendingHighlights);
       onStageHandleChange?.(handle);
     },
     [onStageHandleChange],
@@ -178,6 +200,21 @@ function ReactEditorShellContent({
     layout ?? (snapshot.mode === "display" ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL);
   const editable = snapshot.mode === "edit";
   const fullLayout = resolvedLayout === EditorLayout.FULL;
+  const agentWorkspaceEnabled = Boolean(agentConfig && editable && fullLayout);
+  const agentHighlight = useMemo<ReactEditorToolHighlightPort>(
+    () => ({
+      show(request) {
+        const candidates = request.candidates.map(({ targetId, label }) => ({ targetId, label }));
+        pendingAgentHighlightsRef.current = candidates;
+        stageRef.current?.setAgentHighlights(candidates);
+      },
+      clear() {
+        pendingAgentHighlightsRef.current = null;
+        stageRef.current?.clearAgentHighlights();
+      },
+    }),
+    [],
+  );
   const runtimeDatasetVariables = useMemo<RuntimeDatasetVariableValues>(
     () => ({
       ...(runtimeDatasetVariablesProp ?? {}),
@@ -238,6 +275,12 @@ function ReactEditorShellContent({
     setDataSourcesOpen(false);
   }, [dataSourcesOpen, editable]);
 
+  useEffect(() => {
+    if (agentWorkspaceEnabled) return;
+    setActiveRightWorkspace("properties");
+    agentHighlight.clear();
+  }, [agentHighlight, agentWorkspaceEnabled]);
+
   function openDataSources(): void {
     if (!editable) return;
     dataSourcesTriggerRef.current =
@@ -277,7 +320,55 @@ function ReactEditorShellContent({
               onStageHandleChange={setStageHandle}
             />
           </main>
-          {fullLayout ? <RightSidebar editable={editable} messages={messages} /> : null}
+          {fullLayout ? (
+            agentWorkspaceEnabled && agentConfig ? (
+              <aside className="ek-editor-react__right-workspace">
+                <div
+                  className="ek-editor-react__right-workspace-tabs"
+                  role="tablist"
+                  aria-label={messages.agentWorkspace.title}
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeRightWorkspace === "properties"}
+                    data-testid="properties-tab"
+                    onClick={() => setActiveRightWorkspace("properties")}
+                  >
+                    {messages.agentWorkspace.properties}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeRightWorkspace === "agent"}
+                    data-testid="agent-tab"
+                    onClick={() => setActiveRightWorkspace("agent")}
+                  >
+                    {messages.agentWorkspace.agent}
+                  </button>
+                </div>
+                <div
+                  className="ek-editor-react__right-workspace-content"
+                  hidden={activeRightWorkspace !== "properties"}
+                >
+                  <RightSidebar editable={editable} messages={messages} />
+                </div>
+                <div
+                  className="ek-editor-react__right-workspace-content"
+                  hidden={activeRightWorkspace !== "agent"}
+                >
+                  <ReactAgentRuntime
+                    config={agentConfig}
+                    controller={controller}
+                    highlight={agentHighlight}
+                    messages={messages.agentWorkspace}
+                  />
+                </div>
+              </aside>
+            ) : (
+              <RightSidebar editable={editable} messages={messages} />
+            )
+          ) : null}
         </div>
 
         <DataSourcesDrawer
@@ -301,6 +392,24 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
   onDocumentChangeRef.current = props.onDocumentChange;
 
   const messages = useMemo(() => resolveReactEditorMessages(props.messages), [props.messages]);
+  const resolvedAgent = useMemo(() => {
+    if (props.agent == null) return resolveAgentClientConfig<EditorDocument>(props.agent);
+    return resolveAgentClientConfig<EditorDocument>({
+      ...props.agent,
+      onDiagnostic: props.agent.onDiagnostic ?? props.onAgentDiagnostic,
+    });
+  }, [props.agent, props.onAgentDiagnostic]);
+  const agentConfig = useMemo<AgentClientConfig<EditorDocument> | undefined>(() => {
+    if (!resolvedAgent.enabled) return undefined;
+    const configReceiver = props.agent?.onDiagnostic;
+    return {
+      ...resolvedAgent.config,
+      onDiagnostic: (diagnostic) => {
+        props.onAgentDiagnostic?.(diagnostic);
+        if (configReceiver !== props.onAgentDiagnostic) configReceiver?.(diagnostic);
+      },
+    };
+  }, [props.agent, props.onAgentDiagnostic, resolvedAgent]);
   const builtinMaterials = useMemo(
     () => createBuiltinMaterials(messages.materials),
     [messages.materials],
@@ -345,6 +454,16 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
     });
   }, [controller]);
 
+  useEffect(() => {
+    if (resolvedAgent.enabled) return;
+    for (const diagnostic of resolvedAgent.diagnostics) {
+      props.onAgentDiagnostic?.(diagnostic);
+      if (props.agent?.onDiagnostic !== props.onAgentDiagnostic) {
+        props.agent?.onDiagnostic?.(diagnostic);
+      }
+    }
+  }, [props.agent, props.onAgentDiagnostic, resolvedAgent]);
+
   const baseBindingValues =
     props.bindingValues ??
     (props.controller === undefined || props.initialBindingValues !== undefined
@@ -368,6 +487,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
         onRuntimeDatasetError={props.onRuntimeDatasetError}
         onRuntimeDatasetConflict={props.onRuntimeDatasetConflict}
         baseBindingValues={baseBindingValues}
+        agentConfig={agentConfig}
       >
         {props.children}
       </ReactEditorShellContent>

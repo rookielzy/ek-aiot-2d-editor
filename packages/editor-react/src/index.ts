@@ -1,5 +1,13 @@
 export { ReactEditorShell } from "./ReactEditorShell";
-export type { ReactEditorShellProps } from "./ReactEditorShell";
+export type { ReactEditorAgentConfigInput, ReactEditorShellProps } from "./ReactEditorShell";
+export type {
+  AgentDiagnostic,
+  AgentDiagnosticCode,
+  AgentDiagnosticReceiver,
+  AgentDocumentCommitRequest,
+  AgentDocumentCommitResult,
+  DocumentCommitAdapter,
+} from "@ek-aiot/2d-editor-agent";
 
 export { EditorToolbar } from "./components/EditorToolbar";
 export type { EditorToolbarProps, PngPixelRatio } from "./components/EditorToolbar";

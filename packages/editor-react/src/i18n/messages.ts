@@ -307,6 +307,58 @@ export interface ReactEditorMessages {
     falseDim: string;
     valueHelper: string;
   };
+  agentWorkspace: {
+    title: string;
+    properties: string;
+    agent: string;
+    conversations: string;
+    activeConversations: string;
+    archivedConversations: string;
+    newConversation: string;
+    emptyConversations: string;
+    renameConversation: string;
+    archiveConversation: string;
+    restoreConversation: string;
+    deleteConversation: string;
+    rename: string;
+    archive: string;
+    restore: string;
+    delete: string;
+    save: string;
+    emptyTimeline: string;
+    executionTrace: string;
+    rawReasoning: string;
+    plan: string;
+    version: string;
+    arguments: string;
+    result: string;
+    executionBatch: string;
+    budget: string;
+    interrupted: string;
+    documentRevisionChanged: string;
+    inputPlaceholder: string;
+    send: string;
+    stop: string;
+    idle: string;
+    connecting: string;
+    ready: string;
+    error: string;
+    disposed: string;
+    pending: string;
+    in_progress: string;
+    completed: string;
+    skipped: string;
+    running: string;
+    awaiting_approval: string;
+    awaiting_clarification: string;
+    rejected: string;
+    expired: string;
+    reconciliation_required: string;
+    failed: string;
+    partially_completed: string;
+    kept: string;
+    undone: string;
+  };
   defaults: {
     newBindingName: string;
   };
@@ -614,6 +666,58 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     falseDim: "假值暗相",
     valueHelper: "值：透明度/暗相倍率范围 0..1",
   },
+  agentWorkspace: {
+    title: "Agent 工作区",
+    properties: "属性",
+    agent: "Agent",
+    conversations: "Agent 会话",
+    activeConversations: "进行中",
+    archivedConversations: "已归档",
+    newConversation: "新建",
+    emptyConversations: "暂无会话",
+    renameConversation: "重命名会话",
+    archiveConversation: "归档会话",
+    restoreConversation: "恢复会话",
+    deleteConversation: "删除会话",
+    rename: "改名",
+    archive: "归档",
+    restore: "恢复",
+    delete: "删除",
+    save: "保存",
+    emptyTimeline: "发送一条意图开始协作",
+    executionTrace: "执行过程",
+    rawReasoning: "原始 reasoning",
+    plan: "执行计划",
+    version: "版本",
+    arguments: "参数",
+    result: "结果",
+    executionBatch: "执行批次",
+    budget: "自主运行预算",
+    interrupted: "回合已中断",
+    documentRevisionChanged: "画布文档已变化",
+    inputPlaceholder: "描述希望 Agent 完成的画布工作",
+    send: "发送",
+    stop: "停止回合",
+    idle: "待连接",
+    connecting: "连接中",
+    ready: "已连接",
+    error: "连接失败",
+    disposed: "已关闭",
+    pending: "待处理",
+    in_progress: "进行中",
+    completed: "已完成",
+    skipped: "已跳过",
+    running: "执行中",
+    awaiting_approval: "等待确认",
+    awaiting_clarification: "等待澄清",
+    rejected: "已拒绝",
+    expired: "已失效",
+    reconciliation_required: "需要核对",
+    failed: "失败",
+    partially_completed: "部分完成",
+    kept: "已保留",
+    undone: "已撤销",
+  },
   defaults: {
     newBindingName: "新测点",
   },
@@ -692,6 +796,10 @@ export function resolveReactEditorMessages(
     runtimeRules: {
       ...DEFAULT_REACT_EDITOR_MESSAGES.runtimeRules,
       ...override.runtimeRules,
+    },
+    agentWorkspace: {
+      ...DEFAULT_REACT_EDITOR_MESSAGES.agentWorkspace,
+      ...override.agentWorkspace,
     },
     defaults: {
       ...DEFAULT_REACT_EDITOR_MESSAGES.defaults,

@@ -164,7 +164,8 @@
 
 .ek-editor-react__material-panel,
 .ek-editor-react__right-sidebar,
-.ek-editor-react__side-slot {
+.ek-editor-react__side-slot,
+.ek-editor-react__right-workspace {
   width: 100%;
   overflow: auto;
   background: var(--ek-react-panel-bg);
@@ -182,6 +183,392 @@
   padding: 0.75rem;
   color: var(--ek-react-text-primary);
   font-size: 0.75rem;
+}
+
+.ek-editor-react__right-workspace {
+  display: flex;
+  min-height: 0;
+  max-height: 18rem;
+  flex: 0 0 auto;
+  flex-direction: column;
+  overflow: hidden;
+  border-top: 1px solid var(--ek-react-panel-border);
+}
+
+.ek-editor-react__right-workspace-tabs {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid var(--ek-react-panel-border);
+}
+
+.ek-editor-react__right-workspace-tabs button,
+.ek-editor-react__agent-workspace button {
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.ek-editor-react__right-workspace-tabs button {
+  min-height: 2.75rem;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--ek-react-text-muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.ek-editor-react__right-workspace-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--ek-react-accent);
+  color: var(--ek-react-accent);
+}
+
+.ek-editor-react__right-workspace-content {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.ek-editor-react__right-workspace-content[hidden] {
+  display: none;
+}
+
+.ek-editor-react__right-workspace .ek-editor-react__right-sidebar {
+  height: 100%;
+  max-height: none;
+  border: 0;
+}
+
+.ek-editor-react__agent-loading,
+.ek-editor-react__agent-empty {
+  margin: 0;
+  padding: 1rem;
+  color: var(--ek-react-text-muted);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.ek-editor-react__agent-workspace {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  color: var(--ek-react-text-primary);
+  font-size: 0.75rem;
+}
+
+.ek-editor-react__agent-header {
+  display: flex;
+  min-height: 2.75rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--ek-react-panel-border);
+  padding: 0.375rem 0.625rem;
+}
+
+.ek-editor-react__agent-header > button {
+  display: flex;
+  min-width: 0;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0 0.375rem;
+  font-weight: 650;
+}
+
+.ek-editor-react__agent-header > button span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ek-editor-react__agent-status {
+  flex: 0 0 auto;
+  color: var(--ek-react-warning);
+  font-size: 0.6875rem;
+}
+
+.ek-editor-react__agent-status--ready {
+  color: var(--ek-react-success);
+}
+
+.ek-editor-react__agent-status--error,
+.ek-editor-react__agent-status--disposed {
+  color: var(--ek-react-danger);
+}
+
+.ek-editor-react__agent-conversations {
+  max-height: min(17rem, 45%);
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-bottom: 1px solid var(--ek-react-panel-border);
+  background: var(--ek-react-shell-bg);
+}
+
+.ek-editor-react__agent-conversation-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--ek-react-panel-border);
+  padding: 0.375rem;
+}
+
+.ek-editor-react__agent-conversation-toolbar [role="tablist"] {
+  display: flex;
+  min-width: 0;
+  gap: 0.25rem;
+}
+
+.ek-editor-react__agent-conversation-toolbar button,
+.ek-editor-react__agent-conversation-actions button,
+.ek-editor-react__agent-conversation-item form button {
+  min-height: 2.75rem;
+  padding: 0.25rem 0.5rem;
+  color: var(--ek-react-text-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.ek-editor-react__agent-conversation-toolbar button:hover:not(:disabled),
+.ek-editor-react__agent-conversation-actions button:hover:not(:disabled),
+.ek-editor-react__agent-conversation-item form button:hover:not(:disabled),
+.ek-editor-react__agent-header > button:hover:not(:disabled) {
+  background: var(--ek-react-accent-soft);
+  color: var(--ek-react-accent);
+}
+
+.ek-editor-react__agent-conversation-toolbar [role="tab"][aria-selected="true"] {
+  background: var(--ek-react-panel-bg);
+  color: var(--ek-react-text-primary);
+}
+
+.ek-editor-react__agent-conversation-list {
+  max-height: 12rem;
+  overflow: auto;
+  padding: 0.25rem 0.5rem;
+}
+
+.ek-editor-react__agent-conversation-item {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--ek-react-panel-border);
+}
+
+.ek-editor-react__agent-conversation-item > button,
+.ek-editor-react__agent-conversation-item > form {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ek-editor-react__agent-conversation-item > button {
+  min-height: 2.75rem;
+  overflow: hidden;
+  padding: 0.25rem 0.375rem;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ek-editor-react__agent-conversation-select--active {
+  color: var(--ek-react-accent) !important;
+  font-weight: 650 !important;
+}
+
+.ek-editor-react__agent-conversation-item form {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.ek-editor-react__agent-conversation-item input,
+.ek-editor-react__agent-composer textarea {
+  min-width: 0;
+  border: 1px solid var(--ek-react-panel-border);
+  border-radius: 0.25rem;
+  background: var(--ek-react-panel-bg);
+  color: var(--ek-react-text-primary);
+  font: inherit;
+}
+
+.ek-editor-react__agent-conversation-item input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.5rem;
+}
+
+.ek-editor-react__agent-conversation-actions {
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.ek-editor-react__agent-danger-action {
+  color: var(--ek-react-danger) !important;
+}
+
+.ek-editor-react__agent-timeline {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 0.75rem;
+}
+
+.ek-editor-react__agent-user-message,
+.ek-editor-react__agent-assistant-message,
+.ek-editor-react__agent-turn > details {
+  margin-bottom: 0.625rem;
+  border: 1px solid var(--ek-react-panel-border);
+  border-radius: 0.375rem;
+  padding: 0.625rem;
+  line-height: 1.55;
+}
+
+.ek-editor-react__agent-user-message {
+  margin-left: 2rem;
+  background: var(--ek-react-accent-soft);
+  white-space: pre-wrap;
+}
+
+.ek-editor-react__agent-assistant-message {
+  margin-right: 1rem;
+}
+
+.ek-editor-react__agent-turn > details {
+  background: var(--ek-react-shell-bg);
+}
+
+.ek-editor-react__agent-turn > details > summary {
+  min-height: 1.75rem;
+  cursor: pointer;
+  color: var(--ek-react-text-muted);
+  font-weight: 650;
+}
+
+.ek-editor-react__agent-trace-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ek-editor-react__agent-trace-item {
+  border-left: 2px solid var(--ek-react-accent);
+  padding-left: 0.625rem;
+}
+
+.ek-editor-react__agent-trace-item--error {
+  border-left-color: var(--ek-react-danger);
+}
+
+.ek-editor-react__agent-trace-item p,
+.ek-editor-react__agent-reply p {
+  margin: 0.375rem 0 0;
+  white-space: pre-wrap;
+}
+
+.ek-editor-react__agent-trace-item ul,
+.ek-editor-react__agent-reply ul,
+.ek-editor-react__agent-reply ol {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.ek-editor-react__agent-trace-item li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+}
+
+.ek-editor-react__agent-trace-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ek-editor-react__agent-trace-item pre,
+.ek-editor-react__agent-reply pre {
+  max-width: 100%;
+  overflow: auto;
+  border: 1px solid var(--ek-react-panel-border);
+  border-radius: 0.25rem;
+  background: var(--ek-react-panel-bg);
+  padding: 0.5rem;
+  white-space: pre;
+  font-size: 0.6875rem;
+}
+
+.ek-editor-react__agent-reply {
+  overflow-wrap: anywhere;
+}
+
+.ek-editor-react__agent-reply h1,
+.ek-editor-react__agent-reply h2,
+.ek-editor-react__agent-reply h3,
+.ek-editor-react__agent-reply h4,
+.ek-editor-react__agent-reply h5,
+.ek-editor-react__agent-reply h6 {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+
+.ek-editor-react__agent-reply a {
+  color: var(--ek-react-accent);
+}
+
+.ek-editor-react__agent-reply code {
+  border-radius: 0.2rem;
+  background: var(--ek-react-shell-bg);
+  padding: 0.1rem 0.25rem;
+}
+
+.ek-editor-react__agent-composer {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--ek-react-panel-border);
+  padding: 0.625rem;
+}
+
+.ek-editor-react__agent-composer textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 0.5rem;
+  line-height: 1.45;
+}
+
+.ek-editor-react__agent-composer > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.ek-editor-react__agent-composer button {
+  min-height: 2.75rem;
+  background: var(--ek-react-accent);
+  padding: 0.375rem 0.75rem;
+  color: var(--ek-react-accent-text);
+  font-weight: 650;
+}
+
+.ek-editor-react__agent-composer .ek-editor-react__agent-stop {
+  border: 1px solid var(--ek-react-panel-border);
+  background: var(--ek-react-panel-bg);
+  color: var(--ek-react-danger);
+}
+
+.ek-editor-react__agent-workspace button:disabled,
+.ek-editor-react__agent-workspace textarea:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .ek-editor-react__material-panel {
@@ -804,6 +1191,14 @@
     min-width: 17rem;
     max-height: none;
     flex: 0 0 auto;
+    border-top: 0;
+    border-left: 1px solid var(--ek-react-panel-border);
+  }
+
+  .ek-editor-react__right-workspace {
+    width: min(25rem, 38%);
+    min-width: 20rem;
+    max-height: none;
     border-top: 0;
     border-left: 1px solid var(--ek-react-panel-border);
   }
