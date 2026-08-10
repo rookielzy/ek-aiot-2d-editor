@@ -283,6 +283,360 @@ describe("ReactEditorShell Agent workspace", () => {
     await act(async () => mounted.root.unmount());
   });
 
+  it("显示编号高亮候选并等待用户显式澄清目标", async () => {
+    const mounted = await renderShell({ agent: createAgentConfig() });
+    const client = agentMocks.clients[0];
+    if (!client) throw new Error("Agent client was not created");
+    client.updateSnapshot({
+      status: "ready",
+      activeConversationId: "conversation-1",
+      activeTurn: {
+        id: "turn-1",
+        conversationId: "conversation-1",
+        status: "awaiting_clarification",
+      },
+      conversations: [],
+      pendingClarification: {
+        turnId: "turn-1",
+        toolCallId: "find-pump",
+        candidates: [
+          { candidateId: "candidate-1", targetId: "pump-1", label: "1. 一次泵" },
+          { candidateId: "candidate-2", targetId: "pump-2", label: "2. 二次泵" },
+        ],
+      },
+      writeLease: { status: "none" },
+      timeline: [],
+    });
+
+    await click(mounted.container, "agent-tab");
+
+    const clarification = mounted.container.querySelector('[data-testid="agent-clarification"]');
+    expect(clarification?.textContent).toContain("1. 一次泵");
+    expect(clarification?.textContent).toContain("2. 二次泵");
+    expect(client.resolveClarification).not.toHaveBeenCalled();
+
+    const candidates = mounted.container.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="agent-clarification-candidate"]',
+    );
+    await act(async () => candidates[1]?.click());
+    expect(client.resolveClarification).toHaveBeenCalledWith("candidate-2");
+
+    await act(async () => mounted.root.unmount());
+  });
+
+  it("显示绑定精确提案与 revision 的确认门并支持批准或拒绝", async () => {
+    const mounted = await renderShell({ agent: createAgentConfig() });
+    const client = agentMocks.clients[0];
+    if (!client) throw new Error("Agent client was not created");
+    const proposal = {
+      proposalId: "proposal-delete-1",
+      toolCallId: "delete-1",
+      toolName: "nodes.delete",
+      arguments: {
+        targetIds: ["pump-1", "pump-2"],
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+      targetIds: ["pump-1", "pump-2"],
+      impact: {
+        affectedObjectCount: 2,
+        documentObjectCount: 8,
+        documentFraction: 0.25,
+        summary: "将删除 2 个对象。",
+      },
+      documentRevision: 7,
+    } satisfies NonNullable<AgentClientSnapshot["pendingApproval"]>["proposal"];
+    client.updateSnapshot({
+      status: "ready",
+      activeConversationId: "conversation-1",
+      activeTurn: {
+        id: "turn-1",
+        conversationId: "conversation-1",
+        status: "awaiting_approval",
+      },
+      conversations: [],
+      pendingApproval: { turnId: "turn-1", proposal },
+      writeLease: { status: "none" },
+      timeline: [
+        {
+          id: "delete-1",
+          turnId: "turn-1",
+          kind: "execution",
+          name: "nodes.delete",
+          summary: proposal.impact.summary,
+          status: "awaiting_approval",
+          arguments: proposal.arguments,
+          proposal,
+        },
+      ],
+    });
+
+    await click(mounted.container, "agent-tab");
+
+    const gate = mounted.container.querySelector('[data-testid="agent-approval-gate"]');
+    expect(gate?.textContent).toContain("nodes.delete");
+    expect(gate?.textContent).toContain("将删除 2 个对象。");
+    expect(gate?.textContent).toContain("pump-1");
+    expect(gate?.textContent).toContain("pump-2");
+    expect(gate?.textContent).toContain("revision 7");
+    expect(gate?.textContent).toContain("expectedRevision");
+
+    await click(mounted.container, "agent-approve-action");
+    expect(client.approveActionProposal).toHaveBeenCalledOnce();
+
+    await click(mounted.container, "agent-reject-action");
+    expect(client.rejectActionProposal).toHaveBeenCalledOnce();
+
+    await act(async () => mounted.root.unmount());
+  });
+
+  it("保留外部 revision 前的已提交效果并要求显式恢复中断回合", async () => {
+    const mounted = await renderShell({ agent: createAgentConfig() });
+    const client = agentMocks.clients[0];
+    if (!client) throw new Error("Agent client was not created");
+    client.updateSnapshot({
+      status: "ready",
+      activeConversationId: "conversation-1",
+      activeTurn: {
+        id: "turn-1",
+        conversationId: "conversation-1",
+        status: "interrupted",
+        batchId: "batch-1",
+      },
+      conversations: [],
+      writeLease: { status: "none" },
+      timeline: [
+        {
+          id: "batch-1",
+          turnId: "turn-1",
+          batchId: "batch-1",
+          kind: "batch",
+          status: "in_progress",
+          effects: [{ toolCallId: "move-title", name: "nodes.move", summary: "已移动标题。" }],
+          committedEffectCount: 1,
+        },
+        {
+          id: "interruption-1",
+          turnId: "turn-1",
+          batchId: "batch-1",
+          kind: "interruption",
+          reason: "document_revision_changed",
+          previousDocumentRevision: 7,
+          documentRevision: 8,
+        },
+      ],
+    });
+
+    await click(mounted.container, "agent-tab");
+
+    expect(mounted.container.textContent).toContain("已移动标题。");
+    const interruption = mounted.container.querySelector('[data-testid="agent-turn-interrupted"]');
+    expect(interruption?.textContent).toContain("revision 8");
+    expect(client.resumeInterruptedTurn).not.toHaveBeenCalled();
+
+    await click(mounted.container, "agent-resume-interrupted-turn");
+    expect(client.resumeInterruptedTurn).toHaveBeenCalledOnce();
+
+    await act(async () => mounted.root.unmount());
+  });
+
+  it("区分部分完成与完全失败并允许保留或撤销已提交效果", async () => {
+    const mounted = await renderShell({ agent: createAgentConfig() });
+    const client = agentMocks.clients[0];
+    if (!client) throw new Error("Agent client was not created");
+    const completed = [
+      { toolCallId: "move-1", name: "nodes.move" as const, summary: "已移动一次泵。" },
+    ];
+    const incomplete = [
+      { toolCallId: "move-2", name: "nodes.move" as const, summary: "移动二次泵。" },
+    ];
+    client.updateSnapshot({
+      status: "ready",
+      activeConversationId: "conversation-1",
+      conversations: [],
+      partialTurn: {
+        id: "turn-1",
+        conversationId: "conversation-1",
+        batchId: "batch-1",
+        completed,
+        incomplete,
+        error: { code: "document_commit_failed", message: "宿主文档提交失败。" },
+      },
+      writeLease: { status: "none" },
+      timeline: [
+        {
+          id: "batch-1",
+          turnId: "turn-1",
+          batchId: "batch-1",
+          kind: "batch",
+          status: "partially_completed",
+          effects: completed,
+          committedEffectCount: 1,
+          incomplete,
+          error: { code: "document_commit_failed", message: "宿主文档提交失败。" },
+        },
+      ],
+    });
+
+    await click(mounted.container, "agent-tab");
+
+    const partial = mounted.container.querySelector('[data-testid="agent-partial-batch"]');
+    expect(partial?.textContent).toContain("部分完成");
+    expect(partial?.textContent).toContain("已移动一次泵。");
+    expect(partial?.textContent).toContain("移动二次泵。");
+    expect(partial?.textContent).toContain("document_commit_failed");
+    expect(partial?.textContent).toContain("宿主文档提交失败。");
+
+    await click(mounted.container, "agent-keep-partial");
+    expect(client.keepPartialResults).toHaveBeenCalledOnce();
+    await click(mounted.container, "agent-undo-partial");
+    expect(client.undoPartialResults).toHaveBeenCalledOnce();
+
+    await act(async () => mounted.root.unmount());
+  });
+
+  it("按失败分类显示说明，并将不确定提交结果隔离为人工核对状态", async () => {
+    const mounted = await renderShell({ agent: createAgentConfig() });
+    const client = agentMocks.clients[0];
+    if (!client) throw new Error("Agent client was not created");
+    await click(mounted.container, "agent-tab");
+
+    for (const failure of [
+      { code: "transport_error", message: "网络连接中断。", action: "重新连接" },
+      { code: "model_rate_limited", message: "模型暂时限流。", action: "重新发送意图" },
+      { code: "invalid_stream_item", message: "收到无效协议事件。", action: "协议兼容性" },
+      {
+        code: "editor_tool_execution_failed",
+        message: "画布工具执行失败。",
+        action: "调整意图",
+      },
+    ]) {
+      await act(async () =>
+        client.updateSnapshot({
+          status: "ready",
+          activeConversationId: "conversation-1",
+          conversations: [],
+          writeLease: { status: "none" },
+          timeline: [
+            {
+              id: failure.code,
+              turnId: "turn-1",
+              kind: "error",
+              code: failure.code,
+              message: failure.message,
+            },
+          ],
+        }),
+      );
+      const entry = mounted.container.querySelector('[data-testid="agent-turn-error"]');
+      expect(entry?.textContent).toContain(failure.code);
+      expect(entry?.textContent).toContain(failure.action);
+      expect(mounted.container.querySelector('[data-testid="agent-reconnect"]')).toBeNull();
+    }
+
+    await act(async () =>
+      client.updateSnapshot({
+        status: "ready",
+        activeConversationId: "conversation-1",
+        conversations: [],
+        writeLease: { status: "none" },
+        timeline: [
+          {
+            id: "uncertain-write",
+            turnId: "turn-1",
+            kind: "execution",
+            name: "nodes.move",
+            summary: "无法证明恢复前的画布写入是否已经提交。",
+            status: "reconciliation_required",
+            result: {
+              toolCallId: "uncertain-write",
+              name: "nodes.move",
+              status: "reconciliation_required",
+              summary: "无法证明恢复前的画布写入是否已经提交。",
+              data: {
+                documentRevision: 7,
+                error: {
+                  code: "execution_receipt_unknown",
+                  message: "The host commit outcome is unknown.",
+                },
+              },
+            },
+          },
+        ],
+      }),
+    );
+    const reconciliation = mounted.container.querySelector(
+      '[data-testid="agent-reconciliation-entry"]',
+    );
+    expect(reconciliation?.textContent).toContain("需要人工核对");
+    expect(reconciliation?.textContent).toContain("对照当前画布确认该操作是否已生效");
+    expect(reconciliation?.querySelector("button")).toBeNull();
+
+    await act(async () => mounted.root.unmount());
+  });
+
+  it("仅在 Agent 客户端连接错误时提供从最后游标重新连接", async () => {
+    const mounted = await renderShell({ agent: createAgentConfig() });
+    const client = agentMocks.clients[0];
+    if (!client) throw new Error("Agent client was not created");
+    client.updateSnapshot({
+      status: "error",
+      cursor: "3",
+      conversations: [],
+      writeLease: { status: "none" },
+      timeline: [],
+    });
+    client.start.mockClear();
+
+    await click(mounted.container, "agent-tab");
+
+    const recovery = mounted.container.querySelector('[data-testid="agent-connection-recovery"]');
+    expect(recovery?.textContent).toContain("最后确认的事件游标");
+    await click(mounted.container, "agent-reconnect");
+    expect(client.start).toHaveBeenCalledOnce();
+
+    await act(async () => mounted.root.unmount());
+  });
+
+  it("在自主预算耗尽后保留当前结果并显式继续原回合", async () => {
+    const mounted = await renderShell({ agent: createAgentConfig() });
+    const client = agentMocks.clients[0];
+    if (!client) throw new Error("Agent client was not created");
+    client.updateSnapshot({
+      status: "ready",
+      activeConversationId: "conversation-1",
+      activeTurn: {
+        id: "turn-1",
+        conversationId: "conversation-1",
+        status: "awaiting_continue",
+        batchId: "batch-1",
+      },
+      conversations: [],
+      writeLease: { status: "none" },
+      timeline: [
+        {
+          id: "budget-1",
+          turnId: "turn-1",
+          batchId: "batch-1",
+          kind: "budget",
+          exhausted: "model_continuations",
+          used: 12,
+          limit: 12,
+          summary: "已保留当前计划和画布结果。",
+        },
+      ],
+    });
+
+    await click(mounted.container, "agent-tab");
+
+    const budget = mounted.container.querySelector('[data-testid="agent-budget-waiting"]');
+    expect(budget?.textContent).toContain("已保留当前计划和画布结果。");
+    await click(mounted.container, "agent-continue-turn");
+    expect(client.continueTurn).toHaveBeenCalledOnce();
+
+    await act(async () => mounted.root.unmount());
+  });
+
   it("支持会话创建、选择、重命名、归档、恢复和删除，并在活动回合前先停止", async () => {
     const mounted = await renderShell({ agent: createAgentConfig() });
     const client = agentMocks.clients[0];

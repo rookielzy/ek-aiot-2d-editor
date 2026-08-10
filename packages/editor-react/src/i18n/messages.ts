@@ -336,6 +336,29 @@ export interface ReactEditorMessages {
     budget: string;
     interrupted: string;
     documentRevisionChanged: string;
+    clarification: string;
+    chooseCandidate: string;
+    approvalRequired: string;
+    approvalTargets: string;
+    revision: string;
+    approveAction: string;
+    rejectAction: string;
+    resumeOnLatestRevision: string;
+    completedEffects: string;
+    incompleteEffects: string;
+    keepResults: string;
+    undoBatch: string;
+    reconciliationTitle: string;
+    reconciliationHint: string;
+    connectionFailed: string;
+    reconnectHint: string;
+    reconnect: string;
+    transportFailureAction: string;
+    modelFailureAction: string;
+    protocolFailureAction: string;
+    toolFailureAction: string;
+    failureAction: string;
+    continueTurn: string;
     inputPlaceholder: string;
     send: string;
     stop: string;
@@ -695,6 +718,29 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     budget: "自主运行预算",
     interrupted: "回合已中断",
     documentRevisionChanged: "画布文档已变化",
+    clarification: "请选择 Agent 高亮的目标",
+    chooseCandidate: "选择目标",
+    approvalRequired: "此操作需要确认",
+    approvalTargets: "目标",
+    revision: "revision",
+    approveAction: "批准此提案",
+    rejectAction: "拒绝",
+    resumeOnLatestRevision: "基于最新画布继续",
+    completedEffects: "已提交效果",
+    incompleteEffects: "未完成效果",
+    keepResults: "保留已提交效果",
+    undoBatch: "撤销整个批次",
+    reconciliationTitle: "需要人工核对",
+    reconciliationHint: "请对照当前画布确认该操作是否已生效，系统不会猜测性重试。",
+    connectionFailed: "Agent 连接已中断",
+    reconnectHint: "重新连接会从最后确认的事件游标继续同步。",
+    reconnect: "重新连接",
+    transportFailureAction: "连接异常时请重新连接；恢复会从最后确认的事件游标继续。",
+    modelFailureAction: "有限自动重试已停止，可重新发送意图。",
+    protocolFailureAction: "请检查客户端与服务端的协议兼容性后再继续。",
+    toolFailureAction: "请根据错误详情调整意图后重新发送。",
+    failureAction: "请根据错误详情决定是否调整意图后重新发送。",
+    continueTurn: "继续原回合",
     inputPlaceholder: "描述希望 Agent 完成的画布工作",
     send: "发送",
     stop: "停止回合",

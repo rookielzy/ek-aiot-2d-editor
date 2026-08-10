@@ -207,4 +207,79 @@ describe("Agent Client Core public lifecycle", () => {
     expect(subscriptions[1]?.unsubscribed).toBe(false);
     client.dispose();
   });
+
+  it("resumes from the last cursor without repeating events, content, or tool execution", async () => {
+    const transport = new FakeAgentTransport();
+    const toolCallEvent = event("tool-requested", "2", "tool_call.requested", {
+      summary: "读取工作区摘要",
+      toolCall: {
+        toolCallId: "workspace-summary",
+        name: "workspace.get_summary",
+        arguments: {},
+      },
+    });
+    transport.durableItems.push(
+      event("conversation-created", "1", "conversation.created", { title: "恢复会话" }),
+      toolCallEvent,
+      event("message-created", "3", "user_message.created", {
+        messageId: "message-1",
+        content: "继续完成布局",
+      }),
+    );
+    const execute = vi.fn(() => ({
+      toolCallId: "workspace-summary",
+      name: "workspace.get_summary" as const,
+      status: "noop" as const,
+      summary: "工作区为空。",
+      data: {
+        documentRevision: 0,
+        snapshotRevision: 0,
+        nodeCount: 0,
+        selectedCount: 0,
+        materialCount: 0,
+      },
+    }));
+    const client = createAgentClient({
+      config: config(transport),
+      toolPort: {
+        execute,
+        getDocumentRevision: () => 0,
+        getDocumentNodeCount: () => 0,
+        clearHighlights: vi.fn(),
+      },
+    });
+
+    await client.start();
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
+    const delta = {
+      streamItemType: "content_delta",
+      protocolVersion: 1,
+      documentRef: "document-1",
+      conversationId: "conversation-default",
+      turnId: "turn-1",
+      blockId: "assistant-1",
+      attemptId: "attempt-1",
+      kind: "assistant",
+      offset: 0,
+      text: "abc",
+    } as const;
+    transport.subscriber?.onItem(delta);
+    transport.subscriber?.onError(new Error("connection lost"));
+
+    await expect(client.start()).resolves.toBe(true);
+    expect(transport.subscriptionRequests).toEqual([
+      { documentRef: "document-1", afterCursor: undefined },
+      { documentRef: "document-1", afterCursor: "3" },
+    ]);
+    transport.subscriber?.onItem(toolCallEvent);
+    transport.subscriber?.onItem(delta);
+    transport.subscriber?.onItem({ ...delta, offset: 2, text: "cdef" });
+
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
+    expect(client.getSnapshot().timeline.filter((item) => item.kind === "user")).toHaveLength(1);
+    expect(client.getSnapshot().timeline).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "assistant", content: "abcdef" })]),
+    );
+    client.dispose();
+  });
 });

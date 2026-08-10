@@ -303,6 +303,32 @@
   color: var(--ek-react-danger);
 }
 
+.ek-editor-react__agent-connection-recovery {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--ek-react-panel-border);
+  background: color-mix(in srgb, var(--ek-react-danger) 5%, var(--ek-react-panel-bg));
+  padding: 0.625rem;
+}
+
+.ek-editor-react__agent-connection-recovery p {
+  margin: 0.25rem 0 0;
+  color: var(--ek-react-text-muted);
+  line-height: 1.5;
+}
+
+.ek-editor-react__agent-connection-recovery button {
+  min-height: 2.75rem;
+  flex: 0 0 auto;
+  border: 1px solid var(--ek-react-danger);
+  padding: 0.375rem 0.625rem;
+  color: var(--ek-react-danger);
+  font-weight: 650;
+}
+
 .ek-editor-react__agent-conversations {
   max-height: min(17rem, 45%);
   flex: 0 0 auto;
@@ -467,6 +493,37 @@
   border-left-color: var(--ek-react-danger);
 }
 
+.ek-editor-react__agent-trace-item--warning {
+  border-left-color: var(--ek-react-warning);
+}
+
+.ek-editor-react__agent-batch-error {
+  color: var(--ek-react-danger);
+}
+
+.ek-editor-react__agent-error-guidance {
+  color: var(--ek-react-text-muted);
+}
+
+.ek-editor-react__agent-reconciliation {
+  margin-top: 0.75rem;
+  border-left: 2px solid var(--ek-react-warning);
+  padding-left: 0.625rem;
+}
+
+.ek-editor-react__agent-reconciliation strong {
+  color: var(--ek-react-warning);
+}
+
+.ek-editor-react__agent-recovery-action {
+  min-height: 2.75rem;
+  margin-top: 0.5rem;
+  background: var(--ek-react-accent);
+  padding: 0.375rem 0.75rem;
+  color: var(--ek-react-accent-text);
+  font-weight: 650;
+}
+
 .ek-editor-react__agent-trace-item p,
 .ek-editor-react__agent-reply p {
   margin: 0.375rem 0 0;
@@ -529,6 +586,89 @@
   border-radius: 0.2rem;
   background: var(--ek-react-shell-bg);
   padding: 0.1rem 0.25rem;
+}
+
+.ek-editor-react__agent-safety-panel {
+  max-height: 45%;
+  flex: 0 0 auto;
+  overflow: auto;
+  border-top: 1px solid var(--ek-react-panel-border);
+  background: color-mix(in srgb, var(--ek-react-warning) 6%, var(--ek-react-panel-bg));
+  padding: 0.625rem;
+}
+
+.ek-editor-react__agent-safety-panel p {
+  margin: 0.375rem 0 0;
+  color: var(--ek-react-text-muted);
+  line-height: 1.5;
+}
+
+.ek-editor-react__agent-safety-panel pre {
+  max-height: 10rem;
+  overflow: auto;
+  border: 1px solid var(--ek-react-panel-border);
+  border-radius: 0.25rem;
+  background: var(--ek-react-panel-bg);
+  padding: 0.5rem;
+  font-size: 0.6875rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ek-editor-react__agent-safety-options {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.ek-editor-react__agent-safety-options button {
+  min-height: 2.75rem;
+  border: 1px solid var(--ek-react-panel-border);
+  background: var(--ek-react-panel-bg);
+  padding: 0.375rem 0.625rem;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.ek-editor-react__agent-safety-options button:hover:not(:disabled) {
+  border-color: var(--ek-react-warning);
+}
+
+.ek-editor-react__agent-proposal-targets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.5rem;
+  color: var(--ek-react-text-muted);
+}
+
+.ek-editor-react__agent-proposal-targets code {
+  border-radius: 0.25rem;
+  background: var(--ek-react-accent-soft);
+  padding: 0.25rem 0.375rem;
+  color: var(--ek-react-text-primary);
+}
+
+.ek-editor-react__agent-safety-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.ek-editor-react__agent-safety-actions button {
+  min-height: 2.75rem;
+  background: var(--ek-react-accent);
+  padding: 0.375rem 0.75rem;
+  color: var(--ek-react-accent-text);
+  font-weight: 650;
+}
+
+.ek-editor-react__agent-safety-actions .ek-editor-react__agent-safety-action--danger {
+  border: 1px solid var(--ek-react-danger);
+  background: var(--ek-react-panel-bg);
+  color: var(--ek-react-danger);
 }
 
 .ek-editor-react__agent-composer {

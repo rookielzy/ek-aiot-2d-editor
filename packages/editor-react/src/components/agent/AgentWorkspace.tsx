@@ -56,12 +56,34 @@ function executionStatus(
   return messages[status] ?? status;
 }
 
+function errorGuidance(code: string, messages: AgentWorkspaceMessages): string {
+  if (code.includes("transport")) return messages.transportFailureAction;
+  if (code.startsWith("model_")) return messages.modelFailureAction;
+  if (code.includes("protocol") || code === "invalid_stream_item") {
+    return messages.protocolFailureAction;
+  }
+  if (code.includes("tool")) return messages.toolFailureAction;
+  return messages.failureAction;
+}
+
 function TimelineItem({
   item,
   messages,
+  onResumeInterruptedTurn,
+  onKeepPartialResults,
+  onUndoPartialResults,
+  onContinueTurn,
+  canUndoPartialResults = false,
+  actionDisabled = false,
 }: {
   item: AgentTimelineItem;
   messages: AgentWorkspaceMessages;
+  onResumeInterruptedTurn?: () => void;
+  onKeepPartialResults?: () => void;
+  onUndoPartialResults?: () => void;
+  onContinueTurn?: () => void;
+  canUndoPartialResults?: boolean;
+  actionDisabled?: boolean;
 }) {
   if (item.kind === "user") {
     return (
@@ -123,47 +145,130 @@ function TimelineItem({
             {item.result ? <pre>{JSON.stringify(item.result, null, 2)}</pre> : null}
           </details>
         ) : null}
+        {item.status === "reconciliation_required" ? (
+          <aside
+            className="ek-editor-react__agent-reconciliation"
+            data-testid="agent-reconciliation-entry"
+          >
+            <strong>{messages.reconciliationTitle}</strong>
+            <p>{messages.reconciliationHint}</p>
+          </aside>
+        ) : null}
       </section>
     );
   }
   if (item.kind === "error") {
     return (
-      <section className="ek-editor-react__agent-trace-item ek-editor-react__agent-trace-item--error">
-        <strong>{item.code}</strong>
+      <section
+        className="ek-editor-react__agent-trace-item ek-editor-react__agent-trace-item--error"
+        data-testid="agent-turn-error"
+      >
+        <strong>
+          {messages.failed} · {item.code}
+        </strong>
         <p>{item.message}</p>
+        <p className="ek-editor-react__agent-error-guidance" data-testid="agent-error-guidance">
+          {errorGuidance(item.code, messages)}
+        </p>
       </section>
     );
   }
   if (item.kind === "batch") {
     return (
-      <section className="ek-editor-react__agent-trace-item">
+      <section
+        className={`ek-editor-react__agent-trace-item${
+          item.status === "partially_completed" ? " ek-editor-react__agent-trace-item--warning" : ""
+        }`}
+        data-testid={item.status === "partially_completed" ? "agent-partial-batch" : undefined}
+      >
         <strong>
           {messages.executionBatch} · {messages[item.status]}
         </strong>
-        <ul>
-          {item.effects.map((effect) => (
-            <li key={effect.toolCallId}>{effect.summary}</li>
-          ))}
-        </ul>
+        {item.effects.length > 0 ? (
+          <div>
+            <p>
+              {messages.completedEffects} · {item.committedEffectCount}
+            </p>
+            <ul>
+              {item.effects.map((effect) => (
+                <li key={effect.toolCallId}>{effect.summary}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {item.incomplete?.length ? (
+          <div>
+            <p>
+              {messages.incompleteEffects} · {item.incomplete.length}
+            </p>
+            <ul>
+              {item.incomplete.map((effect) => (
+                <li key={effect.toolCallId}>{effect.summary}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {item.error ? (
+          <p className="ek-editor-react__agent-batch-error">
+            <code>{item.error.code}</code> · {item.error.message}
+          </p>
+        ) : null}
+        {onKeepPartialResults && onUndoPartialResults ? (
+          <div className="ek-editor-react__agent-safety-actions">
+            <button type="button" data-testid="agent-keep-partial" onClick={onKeepPartialResults}>
+              {messages.keepResults}
+            </button>
+            <button
+              type="button"
+              data-testid="agent-undo-partial"
+              disabled={!canUndoPartialResults}
+              onClick={onUndoPartialResults}
+            >
+              {messages.undoBatch}
+            </button>
+          </div>
+        ) : null}
       </section>
     );
   }
   if (item.kind === "budget") {
     return (
-      <section className="ek-editor-react__agent-trace-item">
+      <section className="ek-editor-react__agent-trace-item" data-testid="agent-budget-waiting">
         <strong>
           {messages.budget} · {item.used}/{item.limit}
         </strong>
         <p>{item.summary}</p>
+        {onContinueTurn ? (
+          <button
+            type="button"
+            className="ek-editor-react__agent-recovery-action"
+            data-testid="agent-continue-turn"
+            disabled={actionDisabled}
+            onClick={onContinueTurn}
+          >
+            {messages.continueTurn}
+          </button>
+        ) : null}
       </section>
     );
   }
   return (
-    <section className="ek-editor-react__agent-trace-item">
+    <section className="ek-editor-react__agent-trace-item" data-testid="agent-turn-interrupted">
       <strong>{messages.interrupted}</strong>
       <p>
-        {messages.documentRevisionChanged} · {messages.version} {item.documentRevision}
+        {messages.documentRevisionChanged} · {messages.revision} {item.documentRevision}
       </p>
+      {onResumeInterruptedTurn ? (
+        <button
+          type="button"
+          className="ek-editor-react__agent-recovery-action"
+          data-testid="agent-resume-interrupted-turn"
+          disabled={actionDisabled}
+          onClick={onResumeInterruptedTurn}
+        >
+          {messages.resumeOnLatestRevision}
+        </button>
+      ) : null}
     </section>
   );
 }
@@ -297,6 +402,17 @@ export function AgentWorkspace({
     (conversation) => conversation.status === conversationView,
   );
   const turns = groupTimeline(snapshot.timeline);
+  const canUndoPartialResults = snapshot.partialTurn ? client.canUndoPartialResults() : false;
+
+  async function runClientAction(action: () => Promise<unknown>, allowed: boolean): Promise<void> {
+    if (!allowed || sending) return;
+    setSending(true);
+    try {
+      await action();
+    } finally {
+      setSending(false);
+    }
+  }
 
   async function send(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -328,6 +444,30 @@ export function AgentWorkspace({
     setConversationView("active");
   }
 
+  function resolveClarification(candidateId: string): Promise<void> {
+    return runClientAction(() => client.resolveClarification(candidateId), ready);
+  }
+
+  function resolveActionProposal(decision: "approved" | "rejected"): Promise<void> {
+    return runClientAction(
+      () =>
+        decision === "approved" ? client.approveActionProposal() : client.rejectActionProposal(),
+      ready,
+    );
+  }
+
+  function resumeInterruptedTurn(): Promise<void> {
+    return runClientAction(() => client.resumeInterruptedTurn(), ready);
+  }
+
+  function continueTurn(): Promise<void> {
+    return runClientAction(() => client.continueTurn(), ready);
+  }
+
+  function reconnect(): Promise<void> {
+    return runClientAction(() => client.start(), snapshot.status === "error");
+  }
+
   return (
     <section className="ek-editor-react__agent-workspace" data-testid="agent-workspace">
       <header className="ek-editor-react__agent-header">
@@ -346,6 +486,26 @@ export function AgentWorkspace({
           {messages[snapshot.status]}
         </span>
       </header>
+
+      {snapshot.status === "error" ? (
+        <section
+          className="ek-editor-react__agent-connection-recovery"
+          data-testid="agent-connection-recovery"
+        >
+          <div>
+            <strong>{messages.connectionFailed}</strong>
+            <p>{messages.reconnectHint}</p>
+          </div>
+          <button
+            type="button"
+            data-testid="agent-reconnect"
+            disabled={sending}
+            onClick={() => void reconnect()}
+          >
+            {messages.reconnect}
+          </button>
+        </section>
+      ) : null}
 
       {conversationsOpen ? (
         <section
@@ -414,7 +574,42 @@ export function AgentWorkspace({
                   <summary>{messages.executionTrace}</summary>
                   <div className="ek-editor-react__agent-trace-list">
                     {turn.traceItems.map((item) => (
-                      <TimelineItem key={item.id} item={item} messages={messages} />
+                      <TimelineItem
+                        key={item.id}
+                        item={item}
+                        messages={messages}
+                        actionDisabled={!ready || sending}
+                        onResumeInterruptedTurn={
+                          item.kind === "interruption" &&
+                          snapshot.activeTurn?.status === "interrupted" &&
+                          snapshot.activeTurn.id === item.turnId
+                            ? () => void resumeInterruptedTurn()
+                            : undefined
+                        }
+                        onKeepPartialResults={
+                          item.kind === "batch" &&
+                          item.status === "partially_completed" &&
+                          snapshot.partialTurn?.batchId === item.batchId
+                            ? () => client.keepPartialResults()
+                            : undefined
+                        }
+                        onUndoPartialResults={
+                          item.kind === "batch" &&
+                          item.status === "partially_completed" &&
+                          snapshot.partialTurn?.batchId === item.batchId
+                            ? () => client.undoPartialResults()
+                            : undefined
+                        }
+                        onContinueTurn={
+                          item.kind === "budget" &&
+                          snapshot.activeTurn?.status === "awaiting_continue" &&
+                          snapshot.activeTurn.id === item.turnId &&
+                          snapshot.activeTurn.batchId === item.batchId
+                            ? () => void continueTurn()
+                            : undefined
+                        }
+                        canUndoPartialResults={canUndoPartialResults}
+                      />
                     ))}
                   </div>
                 </details>
@@ -426,6 +621,64 @@ export function AgentWorkspace({
           ))
         )}
       </div>
+
+      {snapshot.pendingClarification ? (
+        <section className="ek-editor-react__agent-safety-panel" data-testid="agent-clarification">
+          <strong>{messages.clarification}</strong>
+          <div className="ek-editor-react__agent-safety-options">
+            {snapshot.pendingClarification.candidates.map((candidate) => (
+              <button
+                key={candidate.candidateId}
+                type="button"
+                data-testid="agent-clarification-candidate"
+                disabled={!ready || sending}
+                aria-label={`${messages.chooseCandidate}: ${candidate.label}`}
+                onClick={() => void resolveClarification(candidate.candidateId)}
+              >
+                {candidate.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {snapshot.pendingApproval ? (
+        <section className="ek-editor-react__agent-safety-panel" data-testid="agent-approval-gate">
+          <strong>
+            {messages.approvalRequired} · {snapshot.pendingApproval.proposal.toolName}
+          </strong>
+          <p>{snapshot.pendingApproval.proposal.impact.summary}</p>
+          <p>
+            {messages.revision} {snapshot.pendingApproval.proposal.documentRevision}
+          </p>
+          <div className="ek-editor-react__agent-proposal-targets">
+            <span>{messages.approvalTargets}</span>
+            {snapshot.pendingApproval.proposal.targetIds.map((targetId) => (
+              <code key={targetId}>{targetId}</code>
+            ))}
+          </div>
+          <pre>{JSON.stringify(snapshot.pendingApproval.proposal.arguments, null, 2)}</pre>
+          <div className="ek-editor-react__agent-safety-actions">
+            <button
+              type="button"
+              data-testid="agent-approve-action"
+              disabled={!ready || sending}
+              onClick={() => void resolveActionProposal("approved")}
+            >
+              {messages.approveAction}
+            </button>
+            <button
+              type="button"
+              data-testid="agent-reject-action"
+              className="ek-editor-react__agent-safety-action--danger"
+              disabled={!ready || sending}
+              onClick={() => void resolveActionProposal("rejected")}
+            >
+              {messages.rejectAction}
+            </button>
+          </div>
+        </section>
+      ) : null}
 
       <form
         className="ek-editor-react__agent-composer"
