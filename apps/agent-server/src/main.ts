@@ -4,6 +4,7 @@ import { createPostgresAgentApplication } from "./application.js";
 import { createAgentDatabase } from "./database.js";
 import { migrateAgentDatabase } from "./migrate.js";
 import { createAgentModelFromEnvironment } from "./model-config.js";
+import { resolveTrustedProxyAgentPrincipal } from "./request-principal.js";
 import { createAgentServer } from "./server.js";
 import {
   createPgBossTurnWakeupPublisher,
@@ -38,6 +39,7 @@ const server = createAgentServer({
     turnWakeupPublisher,
     turnInterrupter: turnWorker,
   }),
+  resolvePrincipal: resolveTrustedProxyAgentPrincipal,
 });
 
 const close = async (): Promise<void> => {

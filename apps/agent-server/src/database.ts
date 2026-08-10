@@ -25,6 +25,12 @@ type MutableTimestamp = ColumnType<Date, Date, Date>;
 type NullableMutableTimestamp = ColumnType<Date | null, Date | null, Date | null>;
 type JsonColumn<T> = ColumnType<T, T, T>;
 
+export interface AgentDocumentPrincipalsTable {
+  document_ref: string;
+  principal_id: string;
+  claimed_at: Timestamp;
+}
+
 export interface AgentCommandsTable {
   command_id: string;
   command_fingerprint: string;
@@ -206,6 +212,7 @@ export interface AgentContextSummariesTable {
 }
 
 export interface AgentDatabase {
+  agent_document_principals: AgentDocumentPrincipalsTable;
   agent_commands: AgentCommandsTable;
   agent_conversations: AgentConversationsTable;
   agent_turns: AgentTurnsTable;

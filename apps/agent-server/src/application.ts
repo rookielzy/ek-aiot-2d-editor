@@ -29,6 +29,11 @@ import {
 } from "@ek-aiot/agent-protocol";
 
 import { jsonbValue, type AgentDatabase } from "./database.js";
+import {
+  AgentDocumentAccessDeniedError,
+  isAgentPrincipal,
+  type AgentPrincipal,
+} from "./authorization.js";
 import type { AgentServerApplication } from "./server.js";
 import type { TurnWakeupPublisher } from "./turn-wakeup-queue.js";
 import { agentToolArgumentsHash } from "./tool-identity.js";
@@ -48,6 +53,17 @@ export interface CreatePostgresAgentApplicationOptions {
   };
   budgetLimits?: Partial<AgentAutonomyBudget>;
   writeLeaseDurationMs?: number;
+  defaultPrincipal?: AgentPrincipal;
+}
+
+export interface PostgresAgentApplication extends AgentServerApplication {
+  execute(command: AgentCommand, principal?: AgentPrincipal): Promise<AgentCommandAcceptance>;
+  listEvents(
+    documentRef: string,
+    afterCursor?: string,
+    principal?: AgentPrincipal,
+  ): Promise<AgentEvent[]>;
+  listActiveContent(documentRef: string, principal?: AgentPrincipal): Promise<ActiveContentBlock[]>;
 }
 
 const defaultIds: AgentIdGenerator = {
@@ -249,7 +265,7 @@ export async function appendAgentEvent(
 export function createPostgresAgentApplication(
   database: Kysely<AgentDatabase>,
   options: CreatePostgresAgentApplicationOptions,
-): AgentServerApplication {
+): PostgresAgentApplication {
   const clock = options.clock ?? (() => new Date());
   const ids = options.ids ?? defaultIds;
   const writeLeaseDurationMs = options.writeLeaseDurationMs ?? DEFAULT_WRITE_LEASE_DURATION_MS;
@@ -275,6 +291,50 @@ export function createPostgresAgentApplication(
       throw new Error(`budgetLimits.${key} must be a positive integer within protocol limits.`);
     }
   }
+
+  const requestPrincipal = (principal?: AgentPrincipal): AgentPrincipal => {
+    const resolvedPrincipal = principal ?? options.defaultPrincipal;
+    if (!isAgentPrincipal(resolvedPrincipal)) throw new Error("Agent principal is required.");
+    return resolvedPrincipal;
+  };
+
+  const claimDocument = async (
+    transaction: Transaction<AgentDatabase>,
+    principal: AgentPrincipal,
+    documentRef: string,
+    claimedAt: Date,
+  ): Promise<void> => {
+    const inserted = await transaction
+      .insertInto("agent_document_principals")
+      .values({
+        document_ref: documentRef,
+        principal_id: principal.id,
+        claimed_at: claimedAt,
+      })
+      .onConflict((conflict) => conflict.column("document_ref").doNothing())
+      .returning("principal_id")
+      .executeTakeFirst();
+    if (inserted) return;
+
+    const owner = await transaction
+      .selectFrom("agent_document_principals")
+      .select("principal_id")
+      .where("document_ref", "=", documentRef)
+      .executeTakeFirst();
+    if (owner?.principal_id !== principal.id) throw new AgentDocumentAccessDeniedError();
+  };
+
+  const assertDocumentOwner = async (
+    principal: AgentPrincipal,
+    documentRef: string,
+  ): Promise<void> => {
+    const owner = await database
+      .selectFrom("agent_document_principals")
+      .select("principal_id")
+      .where("document_ref", "=", documentRef)
+      .executeTakeFirst();
+    if (owner?.principal_id !== principal.id) throw new AgentDocumentAccessDeniedError();
+  };
 
   async function saveAcceptance(
     transaction: Transaction<AgentDatabase>,
@@ -308,7 +368,11 @@ export function createPostgresAgentApplication(
     return appendAgentEvent(transaction, ids.eventId(), input);
   }
 
-  async function execute(command: AgentCommand): Promise<AgentCommandAcceptance> {
+  async function execute(
+    command: AgentCommand,
+    principal?: AgentPrincipal,
+  ): Promise<AgentCommandAcceptance> {
+    const authorizationPrincipal = requestPrincipal(principal);
     const fingerprint = commandFingerprint(command);
     const occurredAt = clock();
     const interruptedTurnIds: string[] = [];
@@ -316,6 +380,7 @@ export function createPostgresAgentApplication(
     const processCommand = async (
       transaction: Transaction<AgentDatabase>,
     ): Promise<AgentCommandAcceptance> => {
+      await claimDocument(transaction, authorizationPrincipal, command.documentRef, occurredAt);
       const insertedCommand = await transaction
         .insertInto("agent_commands")
         .values({
@@ -2414,7 +2479,12 @@ export function createPostgresAgentApplication(
     return acceptance;
   }
 
-  async function listEvents(documentRef: string, afterCursor?: string): Promise<AgentEvent[]> {
+  async function listEvents(
+    documentRef: string,
+    afterCursor?: string,
+    principal?: AgentPrincipal,
+  ): Promise<AgentEvent[]> {
+    await assertDocumentOwner(requestPrincipal(principal), documentRef);
     let query = database
       .selectFrom("agent_events")
       .selectAll()
@@ -2441,7 +2511,11 @@ export function createPostgresAgentApplication(
     );
   }
 
-  async function listActiveContent(documentRef: string): Promise<ActiveContentBlock[]> {
+  async function listActiveContent(
+    documentRef: string,
+    principal?: AgentPrincipal,
+  ): Promise<ActiveContentBlock[]> {
+    await assertDocumentOwner(requestPrincipal(principal), documentRef);
     const rows = await database
       .selectFrom("agent_content_blocks")
       .select(["conversation_id", "turn_id", "block_id", "attempt_id", "kind", "text"])

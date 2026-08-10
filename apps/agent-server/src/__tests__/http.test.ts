@@ -2,14 +2,23 @@ import { describe, expect, it } from "vitest";
 
 import type { AgentCommand } from "@ek-aiot/agent-protocol";
 
+import { AgentDocumentAccessDeniedError, type AgentPrincipal } from "../authorization.js";
 import { createAgentServer, type AgentServerApplication } from "../server.js";
+import {
+  resolveTrustedProxyAgentPrincipal as resolvePrincipal,
+  TRUSTED_AGENT_PRINCIPAL_HEADER as PRINCIPAL_HEADER,
+} from "../request-principal.js";
+
+const PRINCIPAL: AgentPrincipal = { id: "user-1" };
 
 describe("Agent server HTTP boundary", () => {
   it("accepts a create-conversation command through the shared protocol", async () => {
     const received: AgentCommand[] = [];
+    const receivedPrincipals: AgentPrincipal[] = [];
     const application: AgentServerApplication = {
-      async execute(command) {
+      async execute(command, principal) {
         received.push(command);
+        receivedPrincipals.push(principal);
         return {
           status: "accepted",
           commandId: command.commandId,
@@ -24,11 +33,12 @@ describe("Agent server HTTP boundary", () => {
         return [];
       },
     };
-    const server = createAgentServer({ application });
+    const server = createAgentServer({ application, resolvePrincipal });
 
     const response = await server.inject({
       method: "POST",
       url: "/v1/commands",
+      headers: { [PRINCIPAL_HEADER]: PRINCIPAL.id },
       payload: {
         protocolVersion: 1,
         commandId: "command-create-1",
@@ -47,6 +57,7 @@ describe("Agent server HTTP boundary", () => {
       conversationId: "conversation-default",
     });
     expect(received).toHaveLength(1);
+    expect(receivedPrincipals).toEqual([PRINCIPAL]);
 
     await server.close();
   });
@@ -79,13 +90,13 @@ describe("Agent server HTTP boundary", () => {
         return [];
       },
     };
-    const server = createAgentServer({ application, eventPollIntervalMs: 10 });
+    const server = createAgentServer({ application, eventPollIntervalMs: 10, resolvePrincipal });
     const address = await server.listen({ host: "127.0.0.1", port: 0 });
     const controller = new AbortController();
 
     const response = await fetch(
       `${address}/v1/events?documentRef=document-1&afterCursor=postgres%3A1`,
-      { signal: controller.signal },
+      { headers: { [PRINCIPAL_HEADER]: PRINCIPAL.id }, signal: controller.signal },
     );
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/event-stream");
@@ -114,11 +125,12 @@ describe("Agent server HTTP boundary", () => {
         return [];
       },
     };
-    const server = createAgentServer({ application, eventPollIntervalMs: 10 });
+    const server = createAgentServer({ application, eventPollIntervalMs: 10, resolvePrincipal });
     const address = await server.listen({ host: "127.0.0.1", port: 0 });
     const controller = new AbortController();
 
     const response = await fetch(`${address}/v1/events?documentRef=document-1`, {
+      headers: { [PRINCIPAL_HEADER]: PRINCIPAL.id },
       signal: controller.signal,
     });
     const reader = response.body?.getReader();
@@ -168,10 +180,11 @@ describe("Agent server HTTP boundary", () => {
         ];
       },
     };
-    const server = createAgentServer({ application, eventPollIntervalMs: 10 });
+    const server = createAgentServer({ application, eventPollIntervalMs: 10, resolvePrincipal });
     const address = await server.listen({ host: "127.0.0.1", port: 0 });
     const controller = new AbortController();
     const response = await fetch(`${address}/v1/events?documentRef=document-1`, {
+      headers: { [PRINCIPAL_HEADER]: PRINCIPAL.id },
       signal: controller.signal,
     });
     const reader = response.body?.getReader();
@@ -196,6 +209,148 @@ describe("Agent server HTTP boundary", () => {
 
     controller.abort();
     await reader.cancel().catch(() => undefined);
+    await server.close();
+  });
+
+  it("rejects every public endpoint when no trusted principal resolver is installed", async () => {
+    let applicationCalls = 0;
+    const application: AgentServerApplication = {
+      async execute(command) {
+        applicationCalls += 1;
+        return { status: "accepted", commandId: command.commandId };
+      },
+      async listEvents() {
+        applicationCalls += 1;
+        return [];
+      },
+      async listActiveContent() {
+        applicationCalls += 1;
+        return [];
+      },
+    };
+    const server = createAgentServer({ application });
+
+    const capabilities = await server.inject({ method: "GET", url: "/v1/capabilities" });
+    const command = await server.inject({
+      method: "POST",
+      url: "/v1/commands",
+      payload: {
+        protocolVersion: 1,
+        commandId: "unauthenticated-command",
+        commandType: "conversation.create",
+        documentRef: "document-secret",
+        conversationId: "conversation-secret",
+        payload: {},
+      },
+    });
+    const events = await server.inject({
+      method: "GET",
+      url: "/v1/events?documentRef=document-secret",
+    });
+
+    expect([capabilities.statusCode, command.statusCode, events.statusCode]).toEqual([
+      401, 401, 401,
+    ]);
+    expect(command.json()).toEqual({ error: "Authentication required." });
+    expect(events.json()).toEqual({ error: "Authentication required." });
+    expect(applicationCalls).toBe(0);
+    await server.close();
+  });
+
+  it("rejects requests when the trusted resolver does not provide a principal", async () => {
+    const application: AgentServerApplication = {
+      async execute(command) {
+        return { status: "accepted", commandId: command.commandId };
+      },
+      async listEvents() {
+        return [];
+      },
+      async listActiveContent() {
+        return [];
+      },
+    };
+    const server = createAgentServer({ application, resolvePrincipal });
+
+    const response = await server.inject({
+      method: "POST",
+      url: "/v1/commands",
+      payload: {
+        protocolVersion: 1,
+        commandId: "missing-principal-command",
+        commandType: "conversation.create",
+        documentRef: "document-secret",
+        conversationId: "conversation-secret",
+        payload: {},
+      },
+    });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toEqual({ error: "Authentication required." });
+    await server.close();
+  });
+
+  it("rejects a malformed principal returned by a custom resolver", async () => {
+    const application: AgentServerApplication = {
+      async execute(command) {
+        return { status: "accepted", commandId: command.commandId };
+      },
+      async listEvents() {
+        return [];
+      },
+      async listActiveContent() {
+        return [];
+      },
+    };
+    const server = createAgentServer({
+      application,
+      resolvePrincipal: async () => ({ id: null }) as unknown as AgentPrincipal,
+    });
+
+    const response = await server.inject({ method: "GET", url: "/v1/capabilities" });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toEqual({ error: "Authentication required." });
+    await server.close();
+  });
+
+  it("returns the same non-enumerable response for denied commands and subscriptions", async () => {
+    const application: AgentServerApplication = {
+      async execute() {
+        throw new AgentDocumentAccessDeniedError();
+      },
+      async listEvents() {
+        throw new AgentDocumentAccessDeniedError();
+      },
+      async listActiveContent() {
+        throw new AgentDocumentAccessDeniedError();
+      },
+    };
+    const server = createAgentServer({ application, resolvePrincipal });
+    const headers = { [PRINCIPAL_HEADER]: "user-2" };
+
+    const command = await server.inject({
+      method: "POST",
+      url: "/v1/commands",
+      headers,
+      payload: {
+        protocolVersion: 1,
+        commandId: "denied-command",
+        commandType: "conversation.create",
+        documentRef: "document-secret",
+        conversationId: "conversation-secret",
+        payload: {},
+      },
+    });
+    const events = await server.inject({
+      method: "GET",
+      url: "/v1/events?documentRef=document-secret",
+      headers,
+    });
+
+    expect(command.statusCode).toBe(404);
+    expect(events.statusCode).toBe(404);
+    expect(command.json()).toEqual({ error: "Agent resource is unavailable." });
+    expect(events.json()).toEqual(command.json());
     await server.close();
   });
 });

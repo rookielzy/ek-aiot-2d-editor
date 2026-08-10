@@ -17,6 +17,7 @@ import * as modelContextSummariesMigration from "./migrations/012-model-context-
 import * as modelAttemptToolCallsMigration from "./migrations/013-model-attempt-tool-calls.js";
 import * as enforceJsonbArraysMigration from "./migrations/014-enforce-jsonb-arrays.js";
 import * as sequentialReadToolsMigration from "./migrations/015-sequential-read-tools.js";
+import * as agentDocumentPrincipalsMigration from "./migrations/016-agent-document-principals.js";
 
 const migrationProvider: MigrationProvider = {
   async getMigrations() {
@@ -36,6 +37,7 @@ const migrationProvider: MigrationProvider = {
       "013_model_attempt_tool_calls": modelAttemptToolCallsMigration,
       "014_enforce_jsonb_arrays": enforceJsonbArraysMigration,
       "015_sequential_read_tools": sequentialReadToolsMigration,
+      "016_agent_document_principals": agentDocumentPrincipalsMigration,
     };
   },
 };

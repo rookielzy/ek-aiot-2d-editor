@@ -60,7 +60,12 @@ export async function recoverActiveTurnWakeups(
   return database.transaction().execute(async (transaction) => {
     const turns = await transaction
       .selectFrom("agent_turns")
-      .select("turn_id")
+      .innerJoin(
+        "agent_document_principals",
+        "agent_document_principals.document_ref",
+        "agent_turns.document_ref",
+      )
+      .select("agent_turns.turn_id")
       .where("status", "in", ["queued", "running"])
       .execute();
     for (const turn of turns) await publisher.enqueue(transaction, turn.turn_id);

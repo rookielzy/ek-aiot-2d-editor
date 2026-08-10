@@ -13,10 +13,15 @@ import {
   createPostgresAgentApplication,
   type CreatePostgresAgentApplicationOptions,
 } from "../application.js";
+import { AgentDocumentAccessDeniedError, type AgentPrincipal } from "../authorization.js";
 import { createAgentDatabase, type AgentDatabase } from "../database.js";
 import { migrateAgentDatabase } from "../migrate.js";
 import { AgentModelError } from "../model-error.js";
 import type { ModelContextProjection } from "../model-context.js";
+import {
+  resolveTrustedProxyAgentPrincipal as resolvePrincipal,
+  TRUSTED_AGENT_PRINCIPAL_HEADER as PRINCIPAL_HEADER,
+} from "../request-principal.js";
 import { createAgentServer } from "../server.js";
 import {
   down as relaxEventCorrelation,
@@ -45,6 +50,8 @@ import {
 } from "../turn-worker.js";
 
 const describeDatabase = process.env.AGENT_SERVER_DATABASE_TESTS === "1" ? describe : describe.skip;
+const PRINCIPAL_A: AgentPrincipal = { id: "user-a" };
+const PRINCIPAL_B: AgentPrincipal = { id: "user-b" };
 
 describeDatabase("Agent server PostgreSQL application", () => {
   let container: StartedPostgreSqlContainer;
@@ -56,6 +63,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
     options: Omit<CreatePostgresAgentApplicationOptions, "turnWakeupPublisher"> = {},
   ) =>
     createPostgresAgentApplication(database, {
+      defaultPrincipal: PRINCIPAL_A,
       ...options,
       turnWakeupPublisher,
     });
@@ -105,6 +113,197 @@ describeDatabase("Agent server PostgreSQL application", () => {
     await database.deleteFrom("agent_turns").execute();
     await database.deleteFrom("agent_conversations").execute();
     await database.deleteFrom("agent_commands").execute();
+    await database.deleteFrom("agent_document_principals").execute();
+  });
+
+  it("atomically claims one unowned document for exactly one Agent principal", async () => {
+    const firstApplication = createApplication();
+    const secondApplication = createApplication();
+
+    const results = await Promise.allSettled([
+      firstApplication.execute(
+        {
+          protocolVersion: 1,
+          commandId: "claim-user-a",
+          commandType: "conversation.create",
+          documentRef: "document-claim-race",
+          conversationId: "conversation-user-a",
+          payload: {},
+        },
+        PRINCIPAL_A,
+      ),
+      secondApplication.execute(
+        {
+          protocolVersion: 1,
+          commandId: "claim-user-b",
+          commandType: "conversation.create",
+          documentRef: "document-claim-race",
+          conversationId: "conversation-user-b",
+          payload: {},
+        },
+        PRINCIPAL_B,
+      ),
+    ]);
+
+    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    const rejected = results.filter((result) => result.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(fulfilled[0]).toMatchObject({ value: { status: "accepted" } });
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]).toMatchObject({ reason: expect.any(AgentDocumentAccessDeniedError) });
+
+    const owner = await database
+      .selectFrom("agent_document_principals")
+      .select("principal_id")
+      .where("document_ref", "=", "document-claim-race")
+      .executeTakeFirstOrThrow();
+    const winningPrincipal = owner.principal_id === PRINCIPAL_A.id ? PRINCIPAL_A : PRINCIPAL_B;
+    await expect(
+      firstApplication.execute(
+        {
+          protocolVersion: 1,
+          commandId: "repeat-winning-claim",
+          commandType: "conversation.create",
+          documentRef: "document-claim-race",
+          conversationId: "conversation-winner-second",
+          payload: {},
+        },
+        winningPrincipal,
+      ),
+    ).resolves.toMatchObject({ status: "accepted" });
+    await expect(
+      database
+        .selectFrom("agent_document_principals")
+        .selectAll()
+        .where("document_ref", "=", "document-claim-race")
+        .execute(),
+    ).resolves.toHaveLength(1);
+  });
+
+  it("preserves ownership across application restart and cursor recovery", async () => {
+    const application = createApplication();
+    await application.execute(
+      {
+        protocolVersion: 1,
+        commandId: "create-owned-before-restart",
+        commandType: "conversation.create",
+        documentRef: "document-owned-restart",
+        conversationId: "conversation-owned-restart",
+        payload: {},
+      },
+      PRINCIPAL_A,
+    );
+    const beforeRestart = await application.listEvents(
+      "document-owned-restart",
+      undefined,
+      PRINCIPAL_A,
+    );
+    const firstCursor = beforeRestart[0]?.cursor;
+    expect(firstCursor).toEqual(expect.any(String));
+
+    const restartedApplication = createApplication();
+    await expect(
+      restartedApplication.execute(
+        {
+          protocolVersion: 1,
+          commandId: "rename-owned-after-restart",
+          commandType: "conversation.rename",
+          documentRef: "document-owned-restart",
+          conversationId: "conversation-owned-restart",
+          payload: { title: "恢复后的会话" },
+        },
+        PRINCIPAL_A,
+      ),
+    ).resolves.toMatchObject({ status: "accepted" });
+    await expect(
+      restartedApplication.listEvents("document-owned-restart", firstCursor, PRINCIPAL_A),
+    ).resolves.toEqual(
+      expect.arrayContaining([expect.objectContaining({ cursor: expect.any(String) })]),
+    );
+    await expect(
+      restartedApplication.listEvents("document-owned-restart", undefined, PRINCIPAL_B),
+    ).rejects.toBeInstanceOf(AgentDocumentAccessDeniedError);
+  });
+
+  it("does not recover or process a turn whose persistent ownership is missing", async () => {
+    const application = createApplication();
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "create-unowned-recovery",
+      commandType: "conversation.create",
+      documentRef: "document-unowned-recovery",
+      conversationId: "conversation-unowned-recovery",
+      payload: {},
+    });
+    const turn = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-unowned-recovery",
+      commandType: "turn.start",
+      documentRef: "document-unowned-recovery",
+      conversationId: "conversation-unowned-recovery",
+      payload: { content: "不应恢复这个回合" },
+    });
+    if (!turn.turnId) throw new Error("Expected turn.start to return a turnId.");
+    await boss.deleteAllJobs(TURN_WAKEUP_QUEUE);
+    await database
+      .deleteFrom("agent_document_principals")
+      .where("document_ref", "=", "document-unowned-recovery")
+      .execute();
+    const modelCall = vi.fn(() => ({ status: "completed" as const, reply: "不应调用" }));
+    const worker = createTurnWorker(database, createFakeAgentModel(modelCall));
+
+    await expect(recoverActiveTurnWakeups(database, turnWakeupPublisher)).resolves.toBe(0);
+    await expect(worker.processTurn(turn.turnId)).rejects.toBeInstanceOf(
+      AgentDocumentAccessDeniedError,
+    );
+    expect(modelCall).not.toHaveBeenCalled();
+  });
+
+  it("denies another principal's commands and event subscription without revealing state", async () => {
+    const application = createApplication();
+    const server = createAgentServer({ application, resolvePrincipal });
+    const ownerHeaders = { [PRINCIPAL_HEADER]: PRINCIPAL_A.id };
+    const otherHeaders = { [PRINCIPAL_HEADER]: PRINCIPAL_B.id };
+    const payload = {
+      protocolVersion: 1,
+      commandId: "create-private-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-private",
+      conversationId: "conversation-private",
+      payload: {},
+    };
+
+    const ownerCommand = await server.inject({
+      method: "POST",
+      url: "/v1/commands",
+      headers: ownerHeaders,
+      payload,
+    });
+    const otherCommand = await server.inject({
+      method: "POST",
+      url: "/v1/commands",
+      headers: otherHeaders,
+      payload: { ...payload, commandId: "cross-user-command" },
+    });
+    const otherEvents = await server.inject({
+      method: "GET",
+      url: "/v1/events?documentRef=document-private",
+      headers: otherHeaders,
+    });
+    const unownedEvents = await server.inject({
+      method: "GET",
+      url: "/v1/events?documentRef=document-never-claimed",
+      headers: otherHeaders,
+    });
+
+    expect(ownerCommand.statusCode).toBe(202);
+    expect(otherCommand.statusCode).toBe(404);
+    expect(otherEvents.statusCode).toBe(404);
+    expect(unownedEvents.statusCode).toBe(404);
+    expect(otherCommand.json()).toEqual({ error: "Agent resource is unavailable." });
+    expect(otherEvents.json()).toEqual(otherCommand.json());
+    expect(unownedEvents.json()).toEqual(otherCommand.json());
+    await server.close();
   });
 
   it("atomically creates a conversation and queues its first user message in cursor order", async () => {
@@ -167,7 +366,11 @@ describeDatabase("Agent server PostgreSQL application", () => {
 
   it("completes an Agent turn through Fastify, PostgreSQL, pg-boss, and a scripted fake model", async () => {
     const application = createApplication();
-    const server = createAgentServer({ application, eventPollIntervalMs: 10 });
+    const server = createAgentServer({
+      application,
+      eventPollIntervalMs: 10,
+      resolvePrincipal,
+    });
     const address = await server.listen({ host: "127.0.0.1", port: 0 });
     const worker = createTurnWorker(
       database,
@@ -187,7 +390,10 @@ describeDatabase("Agent server PostgreSQL application", () => {
     try {
       const createResponse = await fetch(`${address}/v1/commands`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          [PRINCIPAL_HEADER]: PRINCIPAL_A.id,
+        },
         body: JSON.stringify({
           protocolVersion: 1,
           commandId: "mvp-http-create",
@@ -201,7 +407,10 @@ describeDatabase("Agent server PostgreSQL application", () => {
 
       const turnResponse = await fetch(`${address}/v1/commands`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          [PRINCIPAL_HEADER]: PRINCIPAL_A.id,
+        },
         body: JSON.stringify({
           protocolVersion: 1,
           commandId: "mvp-http-turn",
@@ -229,6 +438,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
       );
 
       const eventsResponse = await fetch(`${address}/v1/events?documentRef=document-mvp-http`, {
+        headers: { [PRINCIPAL_HEADER]: PRINCIPAL_A.id },
         signal: eventsController.signal,
       });
       expect(eventsResponse.status).toBe(200);
@@ -1207,6 +1417,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
 
   it("rolls back facts and the pg-boss job when the command transaction fails after enqueue", async () => {
     const application = createPostgresAgentApplication(database, {
+      defaultPrincipal: PRINCIPAL_A,
       turnWakeupPublisher: {
         async enqueue(transaction, turnId) {
           await turnWakeupPublisher.enqueue(transaction, turnId);

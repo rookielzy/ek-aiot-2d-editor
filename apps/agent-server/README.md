@@ -2,6 +2,9 @@
 
 参考 Agent 服务通过 Fastify 接收命令，并通过 SSE 补发 PostgreSQL 持久事件、恢复活动内容快照及接续实时增量。
 
+所有公开端点都要求可信代理注入 `X-Authenticated-User-Id`。该头只能由完成登录校验、并覆盖同名浏览器输入的内网网关设置；Agent Server 不应直接暴露到公网。服务端会把首个命令使用的
+`documentRef` 原子绑定到该 Agent 授权主体，后续命令和 SSE 恢复只允许同一主体访问。
+
 前置条件：Node.js 22.12+、PostgreSQL 13+。
 
 ```bash
