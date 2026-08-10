@@ -160,7 +160,7 @@ function createEvent(
   };
 }
 
-describe("editor Agent runtime", () => {
+describe("shared Agent client with Vue editor tools", () => {
   it("restores the most recently selected available conversation after refresh", async () => {
     const transport = new FakeAgentTransport();
     transport.durableItems.push(

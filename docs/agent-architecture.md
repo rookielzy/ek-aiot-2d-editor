@@ -21,14 +21,19 @@ flowchart LR
   User["用户"] --> UI["AgentWorkspace"]
 
   subgraph Editor["packages/editor"]
-    UI --> Runtime["EditorAgentRuntime\n客户端事件投影"]
-    Runtime --> Risk["RiskPolicy\n风险与确认门"]
-    Risk --> Executor["EditorToolExecutor\n语义工具执行"]
+    UI --> Binding["EditorAgentRuntime\nVue 响应式绑定"]
+    Binding --> Executor["EditorToolExecutor\nEditorToolPort"]
     Executor --> Store["EditorStore / HeadlessEditor"]
     Store --> Document["EditorDocument"]
   end
 
-  Runtime <--> Transport["AgentTransport"]
+  subgraph ClientCore["packages/editor-agent"]
+    Client["AgentClient\n事件投影、恢复与执行协调"] --> Risk["RiskPolicy\n风险与确认门"]
+  end
+
+  Binding <--> Client
+  Client --> Executor
+  Client <--> Transport["AgentTransport"]
 
   subgraph Server["apps/agent-server"]
     Transport <--> API["Fastify\nHTTP 命令 + SSE"]
@@ -41,9 +46,9 @@ flowchart LR
   end
 
   Model <--> DeepSeek["DeepSeek V4 Pro"]
-  Executor --> Commit["DocumentCommitAdapter"]
+  Client --> Commit["DocumentCommitAdapter"]
   Commit --> Host["宿主文档持久化"]
-  Host --> Runtime
+  Host --> Client
 ```
 
 这套结构最重要的边界是：**服务端可以决定请求什么工具，但只有当前编辑器实例能够执行画布写入；编辑器可以产生本地变化，但只有宿主确认文档提交后，该工具才算成功。**
@@ -52,8 +57,9 @@ flowchart LR
 
 | 模块                      | 主要职责                                                                                     | 明确不负责                                              |
 | ------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `packages/agent-protocol` | 协议与工具目录版本、JSON Schema、TypeScript 推导类型、运行时校验、`AgentTransport` 接口      | Vue、数据库、模型调用和具体网络实现                     |
-| `packages/editor`         | Agent 面板、客户端事件投影、风险策略、目标澄清、高亮、工具执行、回执与本地恢复               | 模型凭证、服务端会话持久化、用户身份                    |
+| `packages/agent-protocol` | 协议与工具目录版本、JSON Schema、TypeScript 推导类型、运行时校验、`AgentTransport` 接口      | UI、数据库、模型调用和具体网络实现                      |
+| `packages/editor-agent`   | 客户端事件投影、风险策略、恢复、执行协调、plain snapshot 与订阅                              | Vue、Pinia、React、Konva 和具体画布命令                 |
+| `packages/editor`         | Vue Agent 面板、响应式绑定、目标高亮和基于编辑器命令的工具端口                               | Agent 状态机、模型凭证、服务端会话持久化、用户身份      |
 | `apps/agent-server`       | 命令处理、事件流、会话与回合状态机、上下文投影、worker、DeepSeek 适配、PostgreSQL 持久化     | 直接操作画布、依赖 Konva、替宿主持久化 `EditorDocument` |
 | `apps/playground`         | Fake Transport、参考 HTTP/SSE Transport、本地集成演示                                        | 可复用的生产宿主 SDK                                    |
 | 宿主应用                  | 稳定 `documentRef`、Transport、服务端能力、`DocumentCommitAdapter`、诊断接收、身份与安全策略 | 编辑器内部 Agent 状态机                                 |
@@ -79,11 +85,11 @@ flowchart LR
 
 `EditorShell` 只在 `mode="edit"`、`layout="full"` 且宿主 Agent 配置完整时显示 Agent 工作区。缺少配置或协议不兼容时，入口保持隐藏，并通过结构化诊断通知宿主，不影响原有编辑能力。
 
-客户端内部有三层：
+客户端内部有三个边界：
 
-1. `EditorAgentRuntime` 订阅事件流，将持久事件和内容增量投影为会话、活动回合、时间线、计划、确认、澄清、预算和租约状态；
-2. `RiskPolicy` 根据工具基础风险、目标数量、文档占比和 revision 决定自动执行、要求确认或拒绝；
-3. `EditorToolExecutor` 将语义工具映射到 `EditorStore` 或 `HeadlessEditor` 的公开命令，并返回结构化结果。
+1. `@ek-aiot/2d-editor-agent` 的 `AgentClient` 订阅事件流，通过 plain snapshot 与 subscription 契约公开会话、活动回合、时间线、计划、确认、澄清、预算和租约投影；共享风险策略、恢复和执行协调也位于此包；
+2. `EditorAgentRuntime` 是 Vue 响应式绑定，只把共享客户端快照投影为只读 ref，并把启停与组件生命周期连接起来；
+3. `EditorToolExecutor` 是编辑器工具端口，将语义工具映射到 `EditorStore` 或 `HeadlessEditor` 的公开命令，并返回结构化结果。
 
 Agent 临时高亮属于独立覆盖层，不进入 `EditorDocument`，也不改变用户 selection。所有持久画布状态仍遵守现有编辑器边界：Pinia 只保存可序列化 JSON，Konva 实例只存在于 canvas 层。
 
@@ -218,7 +224,7 @@ sequenceDiagram
 
 ## 8. 当前实现边界
 
-截至 2026-08-04，协议包、Vue Agent UI、客户端 Runtime、语义工具执行器、风险/确认/澄清、写租约、执行回执、PostgreSQL 事件与投影、pg-boss worker、HTTP/SSE 参考传输、Fake Model 和 DeepSeek 适配器均已在仓库中落地并有测试覆盖。
+截至 2026-08-10，协议包、共享 Agent 客户端核心、Vue Agent UI 与响应式绑定、语义工具执行器、风险/确认/澄清、写租约、执行回执、PostgreSQL 事件与投影、pg-boss worker、HTTP/SSE 参考传输、Fake Model 和 DeepSeek 适配器均已在仓库中落地并有测试覆盖。
 
 以下仍属于明确边界或后续工作：
 
@@ -238,9 +244,11 @@ sequenceDiagram
 | 协议 Schema 与工具目录 | [`packages/agent-protocol/src/schemas.ts`](../packages/agent-protocol/src/schemas.ts)                                           |
 | 协议校验               | [`packages/agent-protocol/src/validation.ts`](../packages/agent-protocol/src/validation.ts)                                     |
 | Transport 接口         | [`packages/agent-protocol/src/transport.ts`](../packages/agent-protocol/src/transport.ts)                                       |
-| 编辑器 Agent 配置      | [`packages/editor/src/app/agent/editorAgentConfig.ts`](../packages/editor/src/app/agent/editorAgentConfig.ts)                   |
-| 客户端 Runtime         | [`packages/editor/src/app/agent/editorAgentRuntime.ts`](../packages/editor/src/app/agent/editorAgentRuntime.ts)                 |
-| 风险策略               | [`packages/editor/src/app/agent/riskPolicy.ts`](../packages/editor/src/app/agent/riskPolicy.ts)                                 |
+| 共享客户端核心         | [`packages/editor-agent/src/client.ts`](../packages/editor-agent/src/client.ts)                                                 |
+| 共享客户端配置         | [`packages/editor-agent/src/config.ts`](../packages/editor-agent/src/config.ts)                                                 |
+| 共享风险策略           | [`packages/editor-agent/src/risk-policy.ts`](../packages/editor-agent/src/risk-policy.ts)                                       |
+| Vue Agent 配置绑定     | [`packages/editor/src/app/agent/editorAgentConfig.ts`](../packages/editor/src/app/agent/editorAgentConfig.ts)                   |
+| Vue 响应式绑定         | [`packages/editor/src/app/agent/editorAgentRuntime.ts`](../packages/editor/src/app/agent/editorAgentRuntime.ts)                 |
 | 画布工具执行器         | [`packages/editor/src/app/agent/editorToolExecutor.ts`](../packages/editor/src/app/agent/editorToolExecutor.ts)                 |
 | Agent UI               | [`packages/editor/src/app/components/agent/AgentWorkspace.vue`](../packages/editor/src/app/components/agent/AgentWorkspace.vue) |
 | 服务端入口             | [`apps/agent-server/src/main.ts`](../apps/agent-server/src/main.ts)                                                             |

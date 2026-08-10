@@ -1,5 +1,5 @@
 import { createPinia } from "pinia";
-import { createApp, h, nextTick } from "vue";
+import { createApp, h, nextTick, ref } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -166,10 +166,11 @@ function mountEditorShell(options?: {
 }) {
   const host = document.createElement("div");
   document.body.append(host);
+  const agent = ref(options?.agent ?? null);
   const app = createApp({
     render: () =>
       h(EditorShell, {
-        agent: options?.agent,
+        agent: agent.value,
         mode: options?.mode,
         layout: options?.layout,
         onAgentDiagnostic: options?.onDiagnostic,
@@ -178,7 +179,14 @@ function mountEditorShell(options?: {
   const pinia = createPinia();
   app.use(pinia);
   app.mount(host);
-  return { app, host, pinia };
+  return {
+    app,
+    host,
+    pinia,
+    setAgent(nextAgent: EditorAgentConfigInput | null) {
+      agent.value = nextAgent;
+    },
+  };
 }
 
 async function flushAgentStart(): Promise<void> {
@@ -271,6 +279,31 @@ describe("EditorShell Agent workspace", () => {
     expect(secondTransport.unsubscribe).not.toHaveBeenCalled();
 
     second.app.unmount();
+    expect(secondTransport.unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it("releases the shared client when Agent is disabled and starts a new isolated client", async () => {
+    const firstTransport = new FakeAgentTransport();
+    const secondTransport = new FakeAgentTransport();
+    const mounted = mountEditorShell({
+      agent: createAgentConfig(firstTransport, "document-first"),
+    });
+    await flushAgentStart();
+
+    mounted.setAgent(null);
+    await nextTick();
+
+    expect(firstTransport.unsubscribe).toHaveBeenCalledOnce();
+    expect(mounted.host.querySelector('[data-testid="agent-tab"]')).toBeNull();
+
+    mounted.setAgent(createAgentConfig(secondTransport, "document-second"));
+    await flushAgentStart();
+
+    expect(secondTransport.subscriptionRequest?.documentRef).toBe("document-second");
+    expect(firstTransport.unsubscribe).toHaveBeenCalledOnce();
+    expect(mounted.host.querySelector('[data-testid="agent-tab"]')).not.toBeNull();
+
+    mounted.app.unmount();
     expect(secondTransport.unsubscribe).toHaveBeenCalledOnce();
   });
 
