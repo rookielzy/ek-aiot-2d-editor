@@ -52,6 +52,7 @@ import {
   type BindingValues,
   type CanvasSizeMode,
   type CommandManagerLifecycleResult,
+  type CommandManagerExecuteOptions,
   type CommandManagerNavigationResult,
   type CommandManagerResetOptions,
   type CopySelectedNodesResult,
@@ -80,6 +81,8 @@ import {
   type PipeStylePatch,
   type RuntimeHttpDataset,
   type RuntimeVisualRule,
+  type ResolvedHistoryTarget,
+  type ResolvedHistoryTargets,
   type TransformNodesCommandInput,
   type UpdatePipeGeometryCommandInput,
 } from "@ek-aiot/2d-editor-core";
@@ -149,9 +152,16 @@ export type CreateEditorControllerOptions = {
 export type EditorControllerActions = {
   execute: <TOutput extends JsonValue>(
     command: DocumentCommand<TOutput>,
+    options?: CommandManagerExecuteOptions,
   ) => DocumentCommandExecutionResult<TOutput>;
   undo: () => CommandManagerNavigationResult;
   redo: () => CommandManagerNavigationResult;
+  getResolvedHistoryTargets: () => ResolvedHistoryTargets;
+  undoResolved: (target: ResolvedHistoryTarget) => CommandManagerNavigationResult;
+  redoResolved: (target: ResolvedHistoryTarget) => CommandManagerNavigationResult;
+  canUndoBatch: (batchId: string) => boolean;
+  undoBatch: (batchId: string) => CommandManagerNavigationResult;
+  rollbackLatestBatchEntry: (batchId: string) => CommandManagerNavigationResult;
   breakMerge: () => void;
 
   setSelectedNodeIds: (nodeIds: readonly string[]) => boolean;
@@ -633,9 +643,9 @@ export function createEditorController(
   }
 
   const actions: EditorControllerActions = {
-    execute: (command) => {
+    execute: (command, executeOptions) => {
       if (!draftCommitPending) cancelAllPreviews();
-      return facade.execute(command);
+      return facade.execute(command, executeOptions);
     },
     undo: () => {
       cancelAllPreviews();
@@ -644,6 +654,24 @@ export function createEditorController(
     redo: () => {
       cancelAllPreviews();
       return facade.redo();
+    },
+    getResolvedHistoryTargets: () => facade.getResolvedHistoryTargets(),
+    undoResolved: (target) => {
+      cancelAllPreviews();
+      return facade.undoResolved(target);
+    },
+    redoResolved: (target) => {
+      cancelAllPreviews();
+      return facade.redoResolved(target);
+    },
+    canUndoBatch: (batchId) => facade.canUndoBatch(batchId),
+    undoBatch: (batchId) => {
+      cancelAllPreviews();
+      return facade.undoBatch(batchId);
+    },
+    rollbackLatestBatchEntry: (batchId) => {
+      cancelAllPreviews();
+      return facade.rollbackLatestBatchEntry(batchId);
     },
     breakMerge: () => facade.breakMerge(),
     setSelectedNodeIds: (nodeIds) => {

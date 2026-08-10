@@ -304,6 +304,9 @@ importers:
 
   packages/editor-react:
     dependencies:
+      '@ek-aiot/2d-editor-agent':
+        specifier: workspace:*
+        version: link:../editor-agent
       '@ek-aiot/2d-editor-core':
         specifier: workspace:*
         version: link:../editor-core

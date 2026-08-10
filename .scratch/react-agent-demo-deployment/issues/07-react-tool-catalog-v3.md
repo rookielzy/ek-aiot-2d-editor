@@ -4,13 +4,13 @@
 
 **Blocked by:** 06 — 以共享 EditorToolPort 驱动 Vue 工具执行
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] React 工具端口可以读取受限 workspace、node、selection、material、canvas 和 history 投影
-- [ ] React 工具端口可以创建节点和视觉管道，并按稳定 ID 修改、复制、删除和排列目标
-- [ ] React Controller 支持 Agent 执行批次、批次撤销、最新效果回滚和已解析历史目标
-- [ ] Agent 高亮独立于用户 selection，并可在操作结束或澄清取消时清除
-- [ ] 工具执行只调用 Controller/command 边界，不直接操作 Konva
-- [ ] Vue 与 React 对同一组版本 3 参数化契约测试返回等价结果
-- [ ] React 未实现完整目录前不声明兼容；完成后能力协商可接受目录版本 3
-- [ ] 现有 React 手动编辑、undo/redo 和 document change 行为无回归
+- [x] React 工具端口可以读取受限 workspace、node、selection、material、canvas 和 history 投影
+- [x] React 工具端口可以创建节点和视觉管道，并按稳定 ID 修改、复制、删除和排列目标
+- [x] React Controller 支持 Agent 执行批次、批次撤销、最新效果回滚和已解析历史目标
+- [x] Agent 高亮独立于用户 selection，并可在操作结束或澄清取消时清除
+- [x] 工具执行只调用 Controller/command 边界，不直接操作 Konva
+- [x] Vue 与 React 对同一组版本 3 参数化契约测试返回等价结果
+- [x] React 未实现完整目录前不声明兼容；完成后能力协商可接受目录版本 3
+- [x] 现有 React 手动编辑、undo/redo 和 document change 行为无回归

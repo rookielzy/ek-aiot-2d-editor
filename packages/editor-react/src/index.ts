@@ -18,6 +18,15 @@ export type {
   EditorControllerStageProjection,
 } from "./controller/editorController";
 
+export { createReactEditorToolPort } from "./agent/editorToolPort";
+export type {
+  AgentHighlightCandidate,
+  AgentHighlightRequest,
+  CreateReactEditorToolPortOptions,
+  ReactEditorToolExecutor,
+  ReactEditorToolHighlightPort,
+} from "./agent/editorToolPort";
+
 export type { DocumentChangeEvent } from "@ek-aiot/2d-editor-core";
 
 export { EditorControllerProvider } from "./controller/editorControllerContext";
