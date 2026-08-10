@@ -1,7 +1,15 @@
+import { performance } from "node:perf_hooks";
+
 import { fromKysely, type PgBoss } from "pg-boss";
 import type { Kysely, Transaction } from "kysely";
 
 import type { AgentDatabase } from "./database.js";
+import {
+  errorName,
+  noopOperationalLogger,
+  type AgentTurnOperationalStatus,
+  type OperationalLogger,
+} from "./operational-logger.js";
 
 export const TURN_WAKEUP_QUEUE = "agent-turn-wake-up";
 
@@ -10,7 +18,7 @@ export interface TurnWakeupPublisher {
 }
 
 export interface TurnWakeupProcessor {
-  processTurn(turnId: string): Promise<unknown>;
+  processTurn(turnId: string): Promise<{ status: AgentTurnOperationalStatus }>;
 }
 
 interface TurnWakeupJobData {
@@ -38,7 +46,10 @@ export async function ensureTurnWakeupQueue(boss: PgBoss): Promise<void> {
   });
 }
 
-export function createPgBossTurnWakeupPublisher(boss: PgBoss): TurnWakeupPublisher {
+export function createPgBossTurnWakeupPublisher(
+  boss: PgBoss,
+  logger: OperationalLogger = noopOperationalLogger,
+): TurnWakeupPublisher {
   return {
     async enqueue(transaction, turnId) {
       const jobId = await boss.send(
@@ -49,6 +60,12 @@ export function createPgBossTurnWakeupPublisher(boss: PgBoss): TurnWakeupPublish
         },
       );
       if (!jobId) throw new Error("Failed to persist the turn wake-up job.");
+      logger.info({
+        event: "queue.enqueue.completed",
+        correlationId: turnId,
+        turnId,
+        jobId,
+      });
     },
   };
 }
@@ -56,8 +73,9 @@ export function createPgBossTurnWakeupPublisher(boss: PgBoss): TurnWakeupPublish
 export async function recoverActiveTurnWakeups(
   database: Kysely<AgentDatabase>,
   publisher: TurnWakeupPublisher,
+  logger: OperationalLogger = noopOperationalLogger,
 ): Promise<number> {
-  return database.transaction().execute(async (transaction) => {
+  const recoveredTurns = await database.transaction().execute(async (transaction) => {
     const turns = await transaction
       .selectFrom("agent_turns")
       .innerJoin(
@@ -71,11 +89,14 @@ export async function recoverActiveTurnWakeups(
     for (const turn of turns) await publisher.enqueue(transaction, turn.turn_id);
     return turns.length;
   });
+  logger.info({ event: "queue.recovery.completed", recoveredTurns });
+  return recoveredTurns;
 }
 
 export async function startPgBossTurnWorker(
   boss: PgBoss,
   processor: TurnWakeupProcessor,
+  logger: OperationalLogger = noopOperationalLogger,
 ): Promise<string> {
   return boss.work<TurnWakeupJobData>(
     TURN_WAKEUP_QUEUE,
@@ -83,7 +104,43 @@ export async function startPgBossTurnWorker(
     async (jobs) => {
       for (const job of jobs) {
         const data = parseTurnWakeupJobData(job.data);
-        await processor.processTurn(data.turnId);
+        const startedAt = performance.now();
+        logger.info({
+          event: "queue.job.started",
+          correlationId: data.turnId,
+          turnId: data.turnId,
+        });
+        logger.info({
+          event: "turn.state",
+          correlationId: data.turnId,
+          turnId: data.turnId,
+          status: "running",
+        });
+        try {
+          const result = await processor.processTurn(data.turnId);
+          logger.info({
+            event: "turn.state",
+            correlationId: data.turnId,
+            turnId: data.turnId,
+            status: result.status,
+          });
+          logger.info({
+            event: "queue.job.completed",
+            correlationId: data.turnId,
+            turnId: data.turnId,
+            status: result.status,
+            durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+          });
+        } catch (error) {
+          logger.error({
+            event: "queue.job.failed",
+            correlationId: data.turnId,
+            turnId: data.turnId,
+            errorName: errorName(error),
+            durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+          });
+          throw error;
+        }
       }
     },
   );

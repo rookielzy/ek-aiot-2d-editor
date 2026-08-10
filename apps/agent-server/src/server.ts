@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { performance } from "node:perf_hooks";
+
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 
 import {
@@ -21,6 +24,7 @@ import {
   isAgentPrincipal,
   type AgentPrincipal,
 } from "./authorization.js";
+import { noopOperationalLogger, type OperationalLogger } from "./operational-logger.js";
 
 export interface AgentServerApplication {
   execute(command: AgentCommand, principal: AgentPrincipal): Promise<AgentCommandAcceptance>;
@@ -36,9 +40,23 @@ export type AgentPrincipalResolver = (
   request: FastifyRequest,
 ) => AgentPrincipal | undefined | Promise<AgentPrincipal | undefined>;
 
+export type AgentServerReadiness =
+  | { status: "ready" }
+  | {
+      status: "not_ready";
+      reason: "migrations_pending" | "postgres_unavailable" | "shutting_down";
+    };
+
+export interface AgentServerHealth {
+  isLive(): boolean;
+  checkReadiness(): Promise<AgentServerReadiness>;
+}
+
 export interface CreateAgentServerOptions {
   application: AgentServerApplication;
   eventPollIntervalMs?: number;
+  health?: AgentServerHealth;
+  logger?: OperationalLogger;
   resolvePrincipal?: AgentPrincipalResolver;
 }
 
@@ -49,6 +67,23 @@ const errorResponseSchema = {
   properties: { error: { type: "string" } },
 } as const;
 
+const livenessResponseSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["status"],
+  properties: { status: { const: "live" } },
+} as const;
+
+const readinessResponseSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["status"],
+  properties: {
+    status: { enum: ["ready", "not_ready"] },
+    reason: { enum: ["migrations_pending", "postgres_unavailable", "shutting_down"] },
+  },
+} as const;
+
 function acceptanceStatusCode(acceptance: AgentCommandAcceptance): 200 | 202 | 409 {
   if (acceptance.status === "accepted") return 202;
   if (acceptance.status === "duplicate") return 200;
@@ -56,8 +91,68 @@ function acceptanceStatusCode(acceptance: AgentCommandAcceptance): 200 | 202 | 4
 }
 
 export function createAgentServer(options: CreateAgentServerOptions): FastifyInstance {
-  const server = Fastify({ logger: false });
+  const server = Fastify({
+    forceCloseConnections: false,
+    logger: false,
+    genReqId: () => randomUUID(),
+    requestIdHeader: false,
+  });
   const eventPollIntervalMs = options.eventPollIntervalMs ?? 250;
+  const logger = options.logger ?? noopOperationalLogger;
+  const requestStartedAt = new WeakMap<FastifyRequest, number>();
+  const activeEventStreams = new Set<FastifyReply["raw"]>();
+
+  server.addHook("onRequest", async (request, reply) => {
+    requestStartedAt.set(request, performance.now());
+    void reply.header("x-request-id", request.id);
+  });
+  server.addHook("onSend", async (_request, reply, payload) => {
+    if (options.health?.isLive() === false) void reply.header("connection", "close");
+    return payload;
+  });
+  server.addHook("onResponse", async (request, reply) => {
+    const startedAt = requestStartedAt.get(request) ?? performance.now();
+    logger.info({
+      event: "http.request.completed",
+      requestId: request.id,
+      method: request.method,
+      route: request.routeOptions.url ?? "<unmatched>",
+      statusCode: reply.statusCode,
+      durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+    });
+  });
+  server.addHook("preClose", async () => {
+    for (const stream of activeEventStreams) stream.end();
+    activeEventStreams.clear();
+  });
+
+  server.get(
+    "/health/live",
+    {
+      schema: {
+        response: { 200: livenessResponseSchema, 503: errorResponseSchema },
+      },
+    },
+    async (_request, reply) => {
+      if (options.health?.isLive() === false) {
+        return reply.code(503).send({ error: "Process is not accepting requests." });
+      }
+      return { status: "live" as const };
+    },
+  );
+
+  server.get(
+    "/health/ready",
+    {
+      schema: {
+        response: { 200: readinessResponseSchema, 503: readinessResponseSchema },
+      },
+    },
+    async (_request, reply) => {
+      const readiness = (await options.health?.checkReadiness()) ?? { status: "ready" as const };
+      return readiness.status === "ready" ? readiness : reply.code(503).send(readiness);
+    },
+  );
 
   const resolveRequestPrincipal = async (
     request: FastifyRequest,
@@ -155,7 +250,9 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
         "cache-control": "no-cache, no-transform",
         connection: "keep-alive",
         "content-type": "text/event-stream; charset=utf-8",
+        "x-request-id": request.id,
       });
+      activeEventStreams.add(reply.raw);
 
       let afterCursor = subscriptionRequest.afterCursor;
       let polling = false;
@@ -172,6 +269,7 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
       const stop = (): void => {
         if (timer) clearInterval(timer);
         timer = undefined;
+        activeEventStreams.delete(reply.raw);
       };
       const sendPersistentEvents = async (prefetchedEvents?: AgentEvent[]): Promise<void> => {
         const events =

@@ -232,10 +232,17 @@ export function jsonbValue<T>(value: T): RawBuilder<T> {
   return sql<T>`${JSON.stringify(value)}::jsonb`;
 }
 
-export function createAgentDatabase(connectionString: string): Kysely<AgentDatabase> {
+export function createAgentDatabase(
+  connectionString: string,
+  options: { connectionTimeoutMs?: number } = {},
+): Kysely<AgentDatabase> {
+  const connectionTimeoutMs = options.connectionTimeoutMs ?? 5_000;
+  if (!Number.isSafeInteger(connectionTimeoutMs) || connectionTimeoutMs < 1) {
+    throw new Error("connectionTimeoutMs must be a positive safe integer.");
+  }
   return new Kysely<AgentDatabase>({
     dialect: new PostgresDialect({
-      pool: new Pool({ connectionString }),
+      pool: new Pool({ connectionString, connectionTimeoutMillis: connectionTimeoutMs }),
     }),
   });
 }
