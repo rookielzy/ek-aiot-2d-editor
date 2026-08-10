@@ -44,4 +44,16 @@ export type {
   AgentClientToolExecutionContext,
   AgentClientToolPort,
   AgentHighlightCandidate,
+  AgentHighlightRequest,
+  EditorToolCanvasSettings,
+  EditorToolCommand,
+  EditorToolCommandResult,
+  EditorToolHistoryTarget,
+  EditorToolMaterial,
+  EditorToolNode,
+  EditorToolPort,
+  EditorToolSnapshot,
 } from "./tool-port";
+
+export { createEditorToolExecutor } from "./editor-tool-executor";
+export type { CreateEditorToolExecutorOptions } from "./editor-tool-executor";

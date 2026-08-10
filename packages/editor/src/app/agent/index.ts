@@ -35,11 +35,12 @@ export type {
   EditorWriteLeaseState,
 } from "./editorAgentRuntime";
 
-export { createEditorToolExecutor } from "./editorToolExecutor";
+export { createEditorToolExecutor, createVueEditorToolPort } from "./editorToolExecutor";
 export type {
   AgentHighlightCandidate,
   AgentHighlightPort,
   AgentHighlightRequest,
+  CreateEditorToolPortOptions,
   CreateEditorToolExecutorOptions,
   EditorToolExecutor,
 } from "./editorToolExecutor";

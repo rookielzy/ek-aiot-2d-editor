@@ -22,17 +22,18 @@ flowchart LR
 
   subgraph Editor["packages/editor"]
     UI --> Binding["EditorAgentRuntime\nVue 响应式绑定"]
-    Binding --> Executor["EditorToolExecutor\nEditorToolPort"]
-    Executor --> Store["EditorStore / HeadlessEditor"]
+    Binding --> Adapter["Vue EditorToolPort 适配器"]
+    Adapter --> Store["EditorStore / HeadlessEditor"]
     Store --> Document["EditorDocument"]
   end
 
   subgraph ClientCore["packages/editor-agent"]
     Client["AgentClient\n事件投影、恢复与执行协调"] --> Risk["RiskPolicy\n风险与确认门"]
+    Client --> Executor["EditorToolExecutor\n工具目录 v3"]
   end
 
   Binding <--> Client
-  Client --> Executor
+  Executor --> Adapter
   Client <--> Transport["AgentTransport"]
 
   subgraph Server["apps/agent-server"]
@@ -55,14 +56,14 @@ flowchart LR
 
 ## 3. 模块职责
 
-| 模块                      | 主要职责                                                                                     | 明确不负责                                              |
-| ------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `packages/agent-protocol` | 协议与工具目录版本、JSON Schema、TypeScript 推导类型、运行时校验、`AgentTransport` 接口      | UI、数据库、模型调用和具体网络实现                      |
-| `packages/editor-agent`   | 客户端事件投影、风险策略、恢复、执行协调、plain snapshot 与订阅                              | Vue、Pinia、React、Konva 和具体画布命令                 |
-| `packages/editor`         | Vue Agent 面板、响应式绑定、目标高亮和基于编辑器命令的工具端口                               | Agent 状态机、模型凭证、服务端会话持久化、用户身份      |
-| `apps/agent-server`       | 命令处理、事件流、会话与回合状态机、上下文投影、worker、DeepSeek 适配、PostgreSQL 持久化     | 直接操作画布、依赖 Konva、替宿主持久化 `EditorDocument` |
-| `apps/playground`         | Fake Transport、参考 HTTP/SSE Transport、本地集成演示                                        | 可复用的生产宿主 SDK                                    |
-| 宿主应用                  | 稳定 `documentRef`、Transport、服务端能力、`DocumentCommitAdapter`、诊断接收、身份与安全策略 | 编辑器内部 Agent 状态机                                 |
+| 模块                      | 主要职责                                                                                     | 明确不负责                                               |
+| ------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `packages/agent-protocol` | 协议与工具目录版本、JSON Schema、TypeScript 推导类型、运行时校验、`AgentTransport` 接口      | UI、数据库、模型调用和具体网络实现                       |
+| `packages/editor-agent`   | 客户端事件投影、风险策略、恢复、执行协调、共享工具执行器、plain snapshot 与订阅              | Vue、Pinia、React、Konva 和具体画布命令                  |
+| `packages/editor`         | Vue Agent 面板、响应式绑定、目标高亮和基于编辑器命令的 `EditorToolPort` 适配器               | Agent 状态机、工具目录分派、模型凭证、服务端持久化和身份 |
+| `apps/agent-server`       | 命令处理、事件流、会话与回合状态机、上下文投影、worker、DeepSeek 适配、PostgreSQL 持久化     | 直接操作画布、依赖 Konva、替宿主持久化 `EditorDocument`  |
+| `apps/playground`         | Fake Transport、参考 HTTP/SSE Transport、本地集成演示                                        | 可复用的生产宿主 SDK                                     |
+| 宿主应用                  | 稳定 `documentRef`、Transport、服务端能力、`DocumentCommitAdapter`、诊断接收、身份与安全策略 | 编辑器内部 Agent 状态机                                  |
 
 ### 3.1 协议层
 
@@ -89,7 +90,7 @@ flowchart LR
 
 1. `@ek-aiot/2d-editor-agent` 的 `AgentClient` 订阅事件流，通过 plain snapshot 与 subscription 契约公开会话、活动回合、时间线、计划、确认、澄清、预算和租约投影；共享风险策略、恢复和执行协调也位于此包；
 2. `EditorAgentRuntime` 是 Vue 响应式绑定，只把共享客户端快照投影为只读 ref，并把启停与组件生命周期连接起来；
-3. `EditorToolExecutor` 是编辑器工具端口，将语义工具映射到 `EditorStore` 或 `HeadlessEditor` 的公开命令，并返回结构化结果。
+3. 共享 `EditorToolExecutor` 依赖框架无关的 `EditorToolPort` 执行工具目录版本 3；Vue 适配器只把端口快照和 targeted commands 映射到 `EditorStore` 或 `HeadlessEditor` 的公开能力。
 
 Agent 临时高亮属于独立覆盖层，不进入 `EditorDocument`，也不改变用户 selection。所有持久画布状态仍遵守现有编辑器边界：Pinia 只保存可序列化 JSON，Konva 实例只存在于 canvas 层。
 
