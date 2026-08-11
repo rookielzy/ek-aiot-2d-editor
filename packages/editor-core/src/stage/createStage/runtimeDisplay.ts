@@ -249,7 +249,9 @@ export function createRuntimeDisplay(params: {
       render.group.visible(visibleBase);
       render.group.opacity(opacityFinal);
 
-      const fillOverride = display ? resolveRuntimeVisualRuleColor(bindingValues, node, "fill") : null;
+      const fillOverride = display
+        ? resolveRuntimeVisualRuleColor(bindingValues, node, "fill")
+        : null;
       const strokeOverride = display
         ? resolveRuntimeVisualRuleColor(bindingValues, node, "stroke")
         : null;

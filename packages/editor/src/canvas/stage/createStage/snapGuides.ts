@@ -67,4 +67,3 @@ export function createSnapGuides(params: {
 
   return { hide, render, sync };
 }
-

@@ -251,4 +251,3 @@ export function resolveRuntimeVisualRuleVisible(
 
   return null;
 }
-

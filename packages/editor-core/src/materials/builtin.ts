@@ -11,10 +11,13 @@ export type BuiltinMaterialLabels = {
   coolingTower: string;
   plateHeatExchanger: string;
   airCompressor: string;
+  airDryer: string;
+  airReceiverTank: string;
   valve: string;
   powerCabinet: string;
   groupControlCabinet: string;
   flowMeter: string;
+  pressureSensor: string;
   thermoHygrometer: string;
   electricityMeter: string;
 };
@@ -25,10 +28,13 @@ export const DEFAULT_MATERIAL_ICON_URLS = Object.freeze({
   coolingTower: new URL("./assets/hvac/cooling-tower.svg", import.meta.url).href,
   plateHeatExchanger: new URL("./assets/hvac/plate-heat-exchanger.svg", import.meta.url).href,
   airCompressor: new URL("./assets/hvac/air-compressor.svg", import.meta.url).href,
+  airDryer: new URL("./assets/hvac/air-dryer.svg", import.meta.url).href,
+  airReceiverTank: new URL("./assets/hvac/air-receiver-tank.svg", import.meta.url).href,
   valve: new URL("./assets/hvac/valve.svg", import.meta.url).href,
   powerCabinet: new URL("./assets/hvac/power-cabinet.svg", import.meta.url).href,
   groupControlCabinet: new URL("./assets/hvac/group-control-cabinet.svg", import.meta.url).href,
   flowMeter: new URL("./assets/hvac/flow-meter.svg", import.meta.url).href,
+  pressureSensor: new URL("./assets/hvac/pressure-sensor.svg", import.meta.url).href,
   thermoHygrometer: new URL("./assets/meters/thermo-hygrometer.svg", import.meta.url).href,
   electricityMeter: new URL("./assets/meters/electricity-meter.svg", import.meta.url).href,
 });
@@ -125,6 +131,18 @@ export function createBuiltinMaterials(labels: BuiltinMaterialLabels): MaterialI
       src: DEFAULT_MATERIAL_ICON_URLS.airCompressor,
     }),
     createSvgMaterial({
+      type: "air_dryer",
+      name: labels.airDryer,
+      category: MaterialCategory.HVAC,
+      src: DEFAULT_MATERIAL_ICON_URLS.airDryer,
+    }),
+    createSvgMaterial({
+      type: "air_receiver_tank",
+      name: labels.airReceiverTank,
+      category: MaterialCategory.HVAC,
+      src: DEFAULT_MATERIAL_ICON_URLS.airReceiverTank,
+    }),
+    createSvgMaterial({
       type: "valve",
       name: labels.valve,
       category: MaterialCategory.HVAC,
@@ -147,6 +165,12 @@ export function createBuiltinMaterials(labels: BuiltinMaterialLabels): MaterialI
       name: labels.flowMeter,
       category: MaterialCategory.SENSOR,
       src: DEFAULT_MATERIAL_ICON_URLS.flowMeter,
+    }),
+    createSvgMaterial({
+      type: "pressure_sensor",
+      name: labels.pressureSensor,
+      category: MaterialCategory.SENSOR,
+      src: DEFAULT_MATERIAL_ICON_URLS.pressureSensor,
     }),
     createSvgMaterial({
       type: "thermo_hygrometer",

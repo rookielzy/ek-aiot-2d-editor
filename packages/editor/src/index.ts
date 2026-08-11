@@ -41,6 +41,26 @@ export type {
 
 export type { EditorStore, EditorStoreDefinition } from "./stores/editor.store";
 
+export { createEditorAgentRuntime, resolveEditorAgentConfig } from "./app/agent";
+export type {
+  AgentDiagnostic,
+  AgentDiagnosticCode,
+  AgentDiagnosticReceiver,
+  AgentDocumentCommitRequest,
+  AgentDocumentCommitResult,
+  AgentConversationSummary,
+  AgentTimelineItem,
+  AgentPlanVersion,
+  CreateEditorAgentRuntimeOptions,
+  DocumentCommitAdapter,
+  EditorAgentConfig,
+  EditorAgentConfigInput,
+  EditorAgentRuntime,
+  EditorAgentRuntimeState,
+  EditorWriteLeaseState,
+  ResolvedEditorAgentConfig,
+} from "./app/agent";
+
 export {
   BINDING_VALUES_PROTOCOL_V1,
   parseBindingValuesServerMessageV1,

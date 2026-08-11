@@ -1,0 +1,242 @@
+import {
+  createEditorToolExecutor as createSharedEditorToolExecutor,
+  type AgentClientToolPort,
+  type AgentHighlightCandidate,
+  type AgentHighlightRequest,
+  type EditorToolCommand,
+  type EditorToolCommandResult,
+  type EditorToolPort,
+} from "@ek-aiot/2d-editor-agent";
+import type { DocumentCommandExecutionResult } from "@ek-aiot/2d-editor-core";
+
+import type { EditorStore } from "../../stores/editor.store";
+import type { EditorDocument } from "../../types/schema";
+
+export type { AgentHighlightCandidate, AgentHighlightRequest };
+
+export interface AgentHighlightPort {
+  show(request: AgentHighlightRequest): void;
+  clear(): void;
+}
+
+type VueEditorToolStore = Pick<
+  EditorStore,
+  | "document"
+  | "documentRevision"
+  | "revision"
+  | "materials"
+  | "snapping"
+  | "selectedNodeIds"
+  | "canUndo"
+  | "canRedo"
+  | "setSelectedNodeIds"
+  | "addNodeFromMaterial"
+  | "addPipeFromWorldPoints"
+  | "duplicateNodes"
+  | "deleteNodes"
+  | "moveNodes"
+  | "transformNodes"
+  | "reorderNodes"
+  | "alignNodes"
+  | "distributeNodes"
+  | "setNodesName"
+  | "setNodesText"
+  | "setNodesAppearance"
+  | "setNodesVisibility"
+  | "updateCanvasSettings"
+  | "getResolvedHistoryTargets"
+  | "undoResolved"
+  | "redoResolved"
+  | "canUndoBatch"
+  | "undoBatch"
+  | "rollbackLatestBatchEntry"
+  | "breakHistoryMerge"
+  | "exportDocument"
+  | "resetDocument"
+>;
+
+export type EditorToolExecutor = AgentClientToolPort<EditorDocument>;
+
+export interface CreateEditorToolPortOptions {
+  store: VueEditorToolStore;
+  highlight: AgentHighlightPort;
+}
+
+export type CreateEditorToolExecutorOptions = CreateEditorToolPortOptions;
+
+function normalizeCommandResult(result: DocumentCommandExecutionResult): EditorToolCommandResult {
+  if (result.status === "failed") {
+    return { status: "failed", reason: result.reason, message: result.message };
+  }
+  if (result.status === "no-op") return { status: "no-op" };
+  const rawOutput = result.output;
+  if (!rawOutput || typeof rawOutput !== "object" || Array.isArray(rawOutput)) {
+    return { status: "changed" };
+  }
+  const output = {
+    ...("nodeId" in rawOutput && typeof rawOutput.nodeId === "string"
+      ? { nodeId: rawOutput.nodeId }
+      : {}),
+    ...("pipeId" in rawOutput && typeof rawOutput.pipeId === "string"
+      ? { pipeId: rawOutput.pipeId }
+      : {}),
+    ...("nodeIds" in rawOutput &&
+    Array.isArray(rawOutput.nodeIds) &&
+    rawOutput.nodeIds.every((id) => typeof id === "string")
+      ? { nodeIds: rawOutput.nodeIds }
+      : {}),
+  };
+  return Object.keys(output).length > 0 ? { status: "changed", output } : { status: "changed" };
+}
+
+function historyMetadata(batchId: string) {
+  return { batchId, source: "agent" as const };
+}
+
+function executeStoreCommand(
+  store: VueEditorToolStore,
+  command: EditorToolCommand,
+): EditorToolCommandResult {
+  if (command.kind === "selection.set") {
+    return { status: store.setSelectedNodeIds(command.targetIds) ? "changed" : "no-op" };
+  }
+  const history = historyMetadata(command.batchId);
+  if (command.kind === "nodes.create") {
+    return normalizeCommandResult(
+      store.addNodeFromMaterial({
+        materialType: command.materialType,
+        dropWorld: { ...command.worldPosition },
+        textMultiFallback: command.initialText,
+        history,
+      }),
+    );
+  }
+  if (command.kind === "pipes.create") {
+    return normalizeCommandResult(
+      store.addPipeFromWorldPoints({
+        points: command.points.map((point) => ({ ...point })),
+        name: command.name,
+        history,
+      }),
+    );
+  }
+  if (command.kind === "nodes.duplicate") {
+    return normalizeCommandResult(store.duplicateNodes({ targetIds: command.targetIds, history }));
+  }
+  if (command.kind === "nodes.delete") {
+    return normalizeCommandResult(store.deleteNodes({ targetIds: command.targetIds, history }));
+  }
+  if (command.kind === "nodes.move") {
+    return normalizeCommandResult(
+      store.moveNodes(
+        command.patches.map(({ id, patch }) => ({ id, patch: { ...patch } })),
+        history,
+      ),
+    );
+  }
+  if (command.kind === "nodes.transform") {
+    return normalizeCommandResult(
+      store.transformNodes(
+        command.patches.map(({ id, patch }) => ({ id, patch: { ...patch } })),
+        history,
+      ),
+    );
+  }
+  if (command.kind === "nodes.reorder") {
+    return normalizeCommandResult(
+      store.reorderNodes({ targetIds: command.targetIds, kind: command.order, history }),
+    );
+  }
+  if (command.kind === "nodes.align") {
+    return normalizeCommandResult(
+      store.alignNodes({ targetIds: command.targetIds, kind: command.alignment, history }),
+    );
+  }
+  if (command.kind === "nodes.distribute") {
+    return normalizeCommandResult(
+      store.distributeNodes({ targetIds: command.targetIds, kind: command.distribution, history }),
+    );
+  }
+  if (command.kind === "nodes.set_name") {
+    return normalizeCommandResult(
+      store.setNodesName({ targetIds: command.targetIds, name: command.name, history }),
+    );
+  }
+  if (command.kind === "nodes.set_text") {
+    return normalizeCommandResult(
+      store.setNodesText({ targetIds: command.targetIds, text: command.text, history }),
+    );
+  }
+  if (command.kind === "nodes.set_appearance") {
+    return normalizeCommandResult(
+      store.setNodesAppearance({
+        targetIds: command.targetIds,
+        appearance: { ...command.appearance },
+        history,
+      }),
+    );
+  }
+  if (command.kind === "nodes.set_visibility") {
+    return normalizeCommandResult(
+      store.setNodesVisibility({
+        targetIds: command.targetIds,
+        visible: command.visible,
+        history,
+      }),
+    );
+  }
+  if (command.kind === "canvas.update_settings") {
+    return normalizeCommandResult(
+      store.updateCanvasSettings({ settings: structuredClone(command.settings), history }),
+    );
+  }
+  if (command.kind === "history.undo") {
+    return normalizeCommandResult(store.undoResolved(command.target));
+  }
+  if (command.kind === "history.redo") {
+    return normalizeCommandResult(store.redoResolved(command.target));
+  }
+  throw new Error("Unsupported editor tool command");
+}
+
+export function createVueEditorToolPort(
+  options: CreateEditorToolPortOptions,
+): EditorToolPort<EditorDocument> {
+  return {
+    getSnapshot: () => {
+      const history = options.store.getResolvedHistoryTargets();
+      return {
+        documentRevision: options.store.documentRevision,
+        snapshotRevision: options.store.revision,
+        nodes: options.store.document.nodes,
+        selectedNodeIds: options.store.selectedNodeIds,
+        materials: options.store.materials,
+        canvas: options.store.document.canvas,
+        snapping: { enabled: options.store.snapping.enabled },
+        history: {
+          canUndo: options.store.canUndo,
+          canRedo: options.store.canRedo,
+          undoTarget: history.undoTarget,
+          redoTarget: history.redoTarget,
+        },
+      };
+    },
+    executeCommand: (command) => executeStoreCommand(options.store, command),
+    breakHistoryMerge: () => options.store.breakHistoryMerge(),
+    exportDocument: () => options.store.exportDocument(),
+    restoreDocument: (document) =>
+      options.store.resetDocument(document, "Agent document commit failed").status === "applied",
+    rollbackLatestBatchEntry: (batchId) =>
+      options.store.rollbackLatestBatchEntry(batchId).status === "changed",
+    canUndoBatch: (batchId) => options.store.canUndoBatch(batchId),
+    undoBatch: (batchId) => options.store.undoBatch(batchId).status === "changed",
+    showHighlights: (request) => options.highlight.show(request),
+    clearHighlights: () => options.highlight.clear(),
+  };
+}
+
+export function createEditorToolExecutor(
+  options: CreateEditorToolExecutorOptions,
+): EditorToolExecutor {
+  return createSharedEditorToolExecutor({ port: createVueEditorToolPort(options) });
+}

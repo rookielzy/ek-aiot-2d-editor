@@ -70,7 +70,10 @@ export function createPipeDraft(params: {
 
     if (base.x === input.last.x && base.y === input.last.y) return null;
 
-    const resolved = params.pipeSnap.resolvePointSnap({ point: base, referenceRects: input.referenceRects });
+    const resolved = params.pipeSnap.resolvePointSnap({
+      point: base,
+      referenceRects: input.referenceRects,
+    });
     if (input.constraint === "free") return { point: resolved.point, snap: resolved.snap };
 
     const horizontal = base.y === input.last.y;
@@ -139,7 +142,10 @@ export function createPipeDraft(params: {
     const refs = params.getSnappingEnabled() ? ensureReferenceRects() : [];
 
     if (pointsWorld.length === 0) {
-      const resolved = params.pipeSnap.resolvePointSnap({ point: input.point, referenceRects: refs });
+      const resolved = params.pipeSnap.resolvePointSnap({
+        point: input.point,
+        referenceRects: refs,
+      });
       pointsWorld.push(resolved.point);
       params.snapGuides.sync(resolved.snap);
       render(null);
@@ -241,4 +247,3 @@ export function createPipeDraft(params: {
     cancel,
   };
 }
-

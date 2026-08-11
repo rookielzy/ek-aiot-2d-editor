@@ -77,13 +77,20 @@ export function createInput(params: {
   let spacePressed = false;
   let selectionDragActive = false;
   const state: InputPointerState = {
-    panning: false, lastPointerPosition: null,
-    selectionPointerStart: null, selectionPointerLatest: null,
-    selectionOnEmpty: false, selectionHitNodeId: null,
-    selectionBaseIds: [], selectionBaseSet: new Set<string>(),
-    nodeDragPointerStart: null, nodeDragPointerLatest: null,
-    nodeDragActive: false, nodeDragHitNodeId: null,
-    nodeDragTargetIds: [], nodeDragSession: null,
+    panning: false,
+    lastPointerPosition: null,
+    selectionPointerStart: null,
+    selectionPointerLatest: null,
+    selectionOnEmpty: false,
+    selectionHitNodeId: null,
+    selectionBaseIds: [],
+    selectionBaseSet: new Set<string>(),
+    nodeDragPointerStart: null,
+    nodeDragPointerLatest: null,
+    nodeDragActive: false,
+    nodeDragHitNodeId: null,
+    nodeDragTargetIds: [],
+    nodeDragSession: null,
   };
 
   function isEditMode(): boolean {
@@ -405,8 +412,7 @@ export function createInput(params: {
       const pointerWorld = viewportPointerToWorld(pointer);
       if (!pointerWorld) return;
 
-      const consumed =
-        params.pipeEdit?.onDoubleClickWorld({ hit, pointerWorld }) === true;
+      const consumed = params.pipeEdit?.onDoubleClickWorld({ hit, pointerWorld }) === true;
       if (consumed) preventDefault(event);
       return;
     }

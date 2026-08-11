@@ -27,6 +27,7 @@ export type { BindingRuntimeValue, BindingValues } from "./types/runtime";
 export type {
   CanvasConfig,
   CanvasGridConfig,
+  CanvasSnappingConfig,
   DataBindingItem,
   EditorDocument,
   EditorSchemaVersion as EditorSchemaVersionType,
@@ -54,6 +55,7 @@ export type {
 export type { StageSize, StageUiMessages, StageUiTheme } from "./stage/types";
 export type {
   CreateStageOptions,
+  AgentHighlightCandidate,
   ExportPngOptions,
   StageHandle,
 } from "./stage/createStage/publicTypes";

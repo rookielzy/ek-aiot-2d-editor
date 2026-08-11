@@ -1,0 +1,169 @@
+import {
+  agentToolAffectedObjectCount,
+  isPersistentCanvasToolCall,
+  persistentCanvasToolTargetIds,
+  type ActionProposal,
+  type AgentEditorToolCall,
+  type PersistentCanvasToolCall,
+  type PersistentCanvasToolName,
+} from "@ek-aiot/agent-protocol";
+
+export type AgentRiskDecision = "auto" | "approval_required" | "rejected";
+export type AgentToolBaseRisk = "auto" | "approval_required";
+
+export interface AgentRiskContext {
+  documentObjectCount: number;
+  documentRevision: number;
+}
+
+export interface AgentRiskAssessment {
+  decision: AgentRiskDecision;
+  baseRisk: AgentToolBaseRisk;
+  affectedObjectCount: number;
+  documentObjectCount: number;
+  documentFraction: number;
+  targetIds: string[];
+  summary: string;
+  reason?: "revision_changed" | "invalid_document_object_count";
+}
+
+export const AGENT_TOOL_BASE_RISKS: Readonly<Record<PersistentCanvasToolName, AgentToolBaseRisk>> =
+  Object.freeze({
+    "nodes.create": "auto",
+    "pipes.create": "auto",
+    "nodes.duplicate": "auto",
+    "nodes.delete": "approval_required",
+    "nodes.move": "auto",
+    "nodes.transform": "auto",
+    "nodes.set_name": "auto",
+    "nodes.set_text": "auto",
+    "nodes.set_appearance": "auto",
+    "nodes.set_visibility": "auto",
+    "nodes.reorder": "auto",
+    "nodes.align": "auto",
+    "nodes.distribute": "auto",
+    "canvas.update_settings": "auto",
+    "history.undo": "auto",
+    "history.redo": "auto",
+  });
+
+function expectedRevision(toolCall: PersistentCanvasToolCall): number {
+  return toolCall.arguments.expectedRevision;
+}
+
+function impactSummary(toolCall: PersistentCanvasToolCall, affected: number): string {
+  if (toolCall.name === "nodes.delete") return `将删除 ${affected} 个对象。`;
+  if (
+    toolCall.name === "nodes.create" ||
+    toolCall.name === "pipes.create" ||
+    toolCall.name === "nodes.duplicate"
+  ) {
+    return `将创建 ${affected} 个对象。`;
+  }
+  if (toolCall.name === "canvas.update_settings") return "将修改画布设置。";
+  if (toolCall.name === "history.undo" || toolCall.name === "history.redo") {
+    return "将执行历史操作。";
+  }
+  return `将修改 ${affected} 个对象。`;
+}
+
+type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+
+function stableJson(value: JsonValue): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value).sort(([left], [right]) => left.localeCompare(right));
+    return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${stableJson(entry)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+export function evaluateAgentToolRisk(
+  toolCall: AgentEditorToolCall,
+  context: AgentRiskContext,
+): AgentRiskAssessment {
+  if (!isPersistentCanvasToolCall(toolCall)) {
+    return {
+      decision: "auto",
+      baseRisk: "auto",
+      affectedObjectCount: 0,
+      documentObjectCount: context.documentObjectCount,
+      documentFraction: 0,
+      targetIds: [],
+      summary: "该工具不会持久修改画布。",
+    };
+  }
+
+  const baseRisk = AGENT_TOOL_BASE_RISKS[toolCall.name];
+  const affected = agentToolAffectedObjectCount(toolCall);
+  const targets = persistentCanvasToolTargetIds(toolCall);
+  const validDocumentObjectCount =
+    Number.isSafeInteger(context.documentObjectCount) && context.documentObjectCount >= 0;
+  const fraction =
+    validDocumentObjectCount && context.documentObjectCount > 0
+      ? Math.min(1, affected / context.documentObjectCount)
+      : 0;
+  const assessment = {
+    baseRisk,
+    affectedObjectCount: affected,
+    documentObjectCount: context.documentObjectCount,
+    documentFraction: fraction,
+    targetIds: targets,
+    summary: impactSummary(toolCall, affected),
+  };
+
+  if (!validDocumentObjectCount) {
+    return { ...assessment, decision: "rejected", reason: "invalid_document_object_count" };
+  }
+  if (expectedRevision(toolCall) !== context.documentRevision) {
+    return { ...assessment, decision: "rejected", reason: "revision_changed" };
+  }
+  const largeChange = affected >= 10 || (affected >= 3 && fraction >= 0.25);
+  return {
+    ...assessment,
+    decision: baseRisk === "approval_required" || largeChange ? "approval_required" : "auto",
+  };
+}
+
+export function createActionProposal(
+  toolCall: AgentEditorToolCall,
+  context: AgentRiskContext,
+  proposalId: string,
+): ActionProposal {
+  if (!isPersistentCanvasToolCall(toolCall)) {
+    throw new Error("Only persistent canvas tools can create an Action Proposal.");
+  }
+  const assessment = evaluateAgentToolRisk(toolCall, context);
+  if (assessment.decision !== "approval_required") {
+    throw new Error("The tool call does not require an Action Proposal.");
+  }
+  return {
+    proposalId,
+    toolCallId: toolCall.toolCallId,
+    toolName: toolCall.name,
+    arguments: structuredClone(toolCall.arguments),
+    targetIds: assessment.targetIds,
+    impact: {
+      affectedObjectCount: assessment.affectedObjectCount,
+      documentObjectCount: assessment.documentObjectCount,
+      documentFraction: assessment.documentFraction,
+      summary: assessment.summary,
+    },
+    documentRevision: context.documentRevision,
+  };
+}
+
+export function isActionProposalCurrent(
+  proposal: ActionProposal,
+  toolCall: AgentEditorToolCall,
+  documentRevision: number,
+): boolean {
+  if (!isPersistentCanvasToolCall(toolCall)) return false;
+  return (
+    proposal.toolCallId === toolCall.toolCallId &&
+    proposal.toolName === toolCall.name &&
+    proposal.documentRevision === documentRevision &&
+    stableJson(proposal.arguments as JsonValue) === stableJson(toolCall.arguments as JsonValue) &&
+    stableJson(proposal.targetIds) === stableJson(persistentCanvasToolTargetIds(toolCall))
+  );
+}

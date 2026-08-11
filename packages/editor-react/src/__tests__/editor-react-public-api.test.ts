@@ -27,6 +27,7 @@ describe("editor-react public api", () => {
     expect(record.EditorToolbar).toBeTypeOf("function");
     expect(record.CanvasHost).toBeTypeOf("function");
     expect(record.createEditorController).toBeTypeOf("function");
+    expect(record.createReactEditorToolPort).toBeTypeOf("function");
     expect(record.EditorControllerProvider).toBeTypeOf("function");
     expect(record.useEditorController).toBeTypeOf("function");
     expect(record.useEditorSnapshot).toBeTypeOf("function");

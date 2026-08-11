@@ -11,7 +11,9 @@ import {
   createMatchNodeSizesCommand,
   createMoveNodesCommand,
   createNudgeNodesCommand,
+  createPasteNodesCommand,
   createPatchNodeLayersCommand,
+  createPatchNodesAppearanceCommand,
   createRemoveNodeDataBindingCommand,
   createRemoveNodeVisualRuleCommand,
   createRemoveRuntimeHttpDatasetCommand,
@@ -28,10 +30,14 @@ import {
   createSetGridStrokeWidthCommand,
   createSetNodeDeviceInfoCommand,
   createSetNodeTextCommand,
+  createSetNodeVisibleCommand,
+  createSetNodesNameCommand,
+  createSetNodesTextCommand,
   createSetNodesVisibleCommand,
   createSetRuntimeHttpDatasetEnabledCommand,
   createStepNodeLayersCommand,
   createTransformNodesCommand,
+  createUpdateCanvasSettingsCommand,
   createUpdateNodeDataBindingCommand,
   createUpdateNodeVisualRuleCommand,
   createUpdatePipeGeometryCommand,
@@ -39,12 +45,16 @@ import {
   createUpdateRuntimeHttpDatasetCommand,
   type DocumentCommand,
   type DocumentCommandExecutionResult,
+  type DocumentCommandHistoryMetadata,
   type DocumentLifecycleType,
+  type CommandManagerExecuteOptions,
   type AlignKind,
   type DistributeKind,
   type HeadlessEditor,
   type HeadlessHotkeyAction,
   type JsonValue,
+  type ResolvedHistoryTarget,
+  type UpdateCanvasSettingsInput,
 } from "@ek-aiot/2d-editor-core";
 
 import { ZH_CN_MESSAGES } from "../../../i18n/messages";
@@ -76,11 +86,12 @@ function failed<TOutput extends JsonValue = JsonValue>(
 function execute<TOutput extends JsonValue>(
   context: EditorActionContext,
   factory: () => DocumentCommand<TOutput>,
+  options: CommandManagerExecuteOptions = {},
 ): DocumentCommandExecutionResult<TOutput> {
   if (context.isDisposed()) return failed("Editor store has been disposed");
   cancelTransientInteractions(context);
   try {
-    return context.editor.execute(factory());
+    return context.editor.execute(factory(), options);
   } catch {
     return failed("Could not prepare editor command");
   }
@@ -115,6 +126,15 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () => createSetGridOpacityCommand(opacity)),
     setGridStrokeWidth: (strokeWidth: number) =>
       execute(context, () => createSetGridStrokeWidthCommand(strokeWidth)),
+    updateCanvasSettings: (params: {
+      settings: UpdateCanvasSettingsInput;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () => createUpdateCanvasSettingsCommand(clone(params.settings)),
+        params.history ? { history: params.history } : {},
+      ),
     setSnappingEnabled: (enabled: boolean) =>
       !context.isDisposed() && context.editor.setSnappingEnabled(enabled),
     setSnappingThresholdPx: (thresholdPx: number) =>
@@ -144,6 +164,29 @@ export function createEditorActions(context: EditorActionContext) {
       context.isDisposed()
         ? failed("Editor store has been disposed")
         : context.editor.pasteClipboard(),
+    duplicateNodes: (params: {
+      targetIds: readonly string[];
+      history?: DocumentCommandHistoryMetadata;
+    }) => {
+      const targetIds = new Set(params.targetIds);
+      const sourceNodes = context.editor
+        .getSnapshot()
+        .document.nodes.filter((node) => targetIds.has(node.id));
+      return execute(
+        context,
+        () => createPasteNodesCommand({ nodes: sourceNodes, pasteCount: 0 }),
+        params.history ? { history: params.history } : {},
+      );
+    },
+    deleteNodes: (params: {
+      targetIds: readonly string[];
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () => createDeleteNodesCommand({ targetIds: params.targetIds }),
+        params.history ? { history: params.history } : {},
+      ),
     deleteSelectedNodes: () => {
       const targetIds = selectedIds(context);
       return execute(context, () => createDeleteNodesCommand({ targetIds }));
@@ -164,6 +207,36 @@ export function createEditorActions(context: EditorActionContext) {
             message: "Editor store has been disposed",
           } as const)
         : (cancelTransientInteractions(context), context.editor.redo()),
+    getResolvedHistoryTargets: () => context.editor.getResolvedHistoryTargets(),
+    undoResolved: (target: ResolvedHistoryTarget) =>
+      context.isDisposed()
+        ? failed("Editor store has been disposed")
+        : (cancelTransientInteractions(context), context.editor.undoResolved(target)),
+    redoResolved: (target: ResolvedHistoryTarget) =>
+      context.isDisposed()
+        ? failed("Editor store has been disposed")
+        : (cancelTransientInteractions(context), context.editor.redoResolved(target)),
+    canUndoBatch: (batchId: string) =>
+      !context.isDisposed() && context.editor.canUndoBatch(batchId),
+    undoBatch: (batchId: string) =>
+      context.isDisposed()
+        ? Object.freeze({
+            status: "failed",
+            reason: "reentrant",
+            message: "Editor store has been disposed",
+          } as const)
+        : (cancelTransientInteractions(context), context.editor.undoBatch(batchId)),
+    rollbackLatestBatchEntry: (batchId: string) =>
+      context.isDisposed()
+        ? Object.freeze({
+            status: "failed",
+            reason: "reentrant",
+            message: "Editor store has been disposed",
+          } as const)
+        : (cancelTransientInteractions(context), context.editor.rollbackLatestBatchEntry(batchId)),
+    breakHistoryMerge: () => {
+      if (!context.isDisposed()) context.editor.breakMerge();
+    },
     dispatchHotkeyAction: (action: HeadlessHotkeyAction) => {
       if (context.isDisposed()) return;
       cancelTransientInteractions(context);
@@ -173,6 +246,7 @@ export function createEditorActions(context: EditorActionContext) {
       materialType: string;
       dropWorld: { x: number; y: number };
       textMultiFallback?: string;
+      history?: DocumentCommandHistoryMetadata;
     }) => {
       const material = context.editor
         .getSnapshot()
@@ -184,12 +258,62 @@ export function createEditorActions(context: EditorActionContext) {
         textMultiFallback: params.textMultiFallback,
         fallbackTextMultiFallback: ZH_CN_MESSAGES.defaults.textMultiFallback,
       };
-      return execute(context, () => createAddNodeFromMaterialCommand(input));
+      return execute(
+        context,
+        () => createAddNodeFromMaterialCommand(input),
+        params.history ? { history: params.history } : {},
+      );
     },
     patchNodeText: (params: { id: string; text: string }) => {
       const input = { ...params };
       return execute(context, () => createSetNodeTextCommand(input.id, input.text));
     },
+    setNodesText: (params: {
+      targetIds: readonly string[];
+      text: string;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () => createSetNodesTextCommand(params.targetIds, params.text),
+        params.history ? { history: params.history } : {},
+      ),
+    setNodesName: (params: {
+      targetIds: readonly string[];
+      name: string;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () => createSetNodesNameCommand(params.targetIds, params.name),
+        params.history ? { history: params.history } : {},
+      ),
+    setNodesAppearance: (params: {
+      targetIds: readonly string[];
+      appearance: Partial<Pick<NodeInstance["visual"], "fill" | "stroke" | "opacity">>;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () =>
+          createPatchNodesAppearanceCommand(
+            params.targetIds.map((id) => ({ id, patch: clone(params.appearance) })),
+          ),
+        params.history ? { history: params.history } : {},
+      ),
+    setNodesVisibility: (params: {
+      targetIds: readonly string[];
+      visible: boolean;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () =>
+          params.targetIds.length === 1
+            ? createSetNodeVisibleCommand(params.targetIds[0] as string, params.visible)
+            : createSetNodesVisibleCommand(params.targetIds, params.visible),
+        params.history ? { history: params.history } : {},
+      ),
     patchNodeDeviceInfo: (params: { id: string; deviceId: string; deviceName: string }) => {
       const input = { nodeId: params.id, deviceId: params.deviceId, deviceName: params.deviceName };
       return execute(context, () => createSetNodeDeviceInfoCommand(input));
@@ -239,9 +363,29 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () => createSetRuntimeHttpDatasetEnabledCommand({ ...params })),
     reorderRuntimeHttpDataset: (params: { datasetId: string; toIndex: number }) =>
       execute(context, () => createReorderRuntimeHttpDatasetCommand({ ...params })),
+    alignNodes: (params: {
+      targetIds: readonly string[];
+      kind: AlignKind;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () => createAlignNodesCommand({ targetIds: [...params.targetIds], kind: params.kind }),
+        params.history ? { history: params.history } : {},
+      ),
     alignSelectedNodes: (params: { kind: AlignKind }) =>
       execute(context, () =>
         createAlignNodesCommand({ targetIds: selectedIds(context), kind: params.kind }),
+      ),
+    distributeNodes: (params: {
+      targetIds: readonly string[];
+      kind: DistributeKind;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () => createDistributeNodesCommand({ targetIds: [...params.targetIds], kind: params.kind }),
+        params.history ? { history: params.history } : {},
       ),
     distributeSelectedNodes: (params: { kind: DistributeKind }) =>
       execute(context, () =>
@@ -271,19 +415,42 @@ export function createEditorActions(context: EditorActionContext) {
     },
     moveNodes: (
       patches: Array<{ id: string; patch: Partial<Pick<NodeInstance["visual"], "x" | "y">> }>,
+      history?: DocumentCommandHistoryMetadata,
     ) => {
       const input = patches.map((item) => ({ id: item.id, patch: clone(item.patch) }));
-      return execute(context, () => createMoveNodesCommand(input));
+      return execute(context, () => createMoveNodesCommand(input), history ? { history } : {});
     },
-    transformNodes: (patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>) => {
+    transformNodes: (
+      patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,
+      history?: DocumentCommandHistoryMetadata,
+    ) => {
       const input = patches.map((item) => ({ id: item.id, patch: clone(item.patch) }));
-      return execute(context, () => createTransformNodesCommand(input));
+      return execute(context, () => createTransformNodesCommand(input), history ? { history } : {});
     },
     applyLayerPatches: (patches: Array<{ id: string; zIndex: number }>) =>
       execute(context, () => createPatchNodeLayersCommand(patches.map((patch) => ({ ...patch })))),
     applyLayerReorder: (kind: "front" | "back") =>
       execute(context, () =>
         createReorderNodeLayersCommand({ targetIds: selectedIds(context), kind }),
+      ),
+    reorderNodes: (params: {
+      targetIds: readonly string[];
+      kind: "front" | "back" | "forward" | "backward";
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () =>
+          params.kind === "front" || params.kind === "back"
+            ? createReorderNodeLayersCommand({
+                targetIds: [...params.targetIds],
+                kind: params.kind,
+              })
+            : createStepNodeLayersCommand({
+                targetIds: [...params.targetIds],
+                kind: params.kind,
+              }),
+        params.history ? { history: params.history } : {},
       ),
     applyLayerStepMove: (kind: "forward" | "backward") =>
       execute(context, () =>
@@ -305,13 +472,20 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () =>
         createStepNodeLayersCommand({ targetIds: selectedIds(context), kind: "backward" }),
       ),
-    addPipeFromWorldPoints: (params: { points: PipePoint[]; name?: string }) =>
-      execute(context, () =>
-        createAddPipeCommand({
-          points: clone(params.points),
-          name: params.name,
-          fallbackName: ZH_CN_MESSAGES.defaults.pipeName,
-        }),
+    addPipeFromWorldPoints: (params: {
+      points: PipePoint[];
+      name?: string;
+      history?: DocumentCommandHistoryMetadata;
+    }) =>
+      execute(
+        context,
+        () =>
+          createAddPipeCommand({
+            points: clone(params.points),
+            name: params.name,
+            fallbackName: ZH_CN_MESSAGES.defaults.pipeName,
+          }),
+        params.history ? { history: params.history } : {},
       ),
     patchPipeFromWorldPoints: (params: { id: string; pointsWorld: PipePoint[] }) =>
       execute(context, () =>

@@ -84,6 +84,8 @@ function createStage(): StageHandle {
       }
     }),
     setSelection: vi.fn(),
+    setAgentHighlights: vi.fn(),
+    clearAgentHighlights: vi.fn(),
     setBindingValues: vi.fn(),
     setUiTheme: vi.fn(),
     setUiMessages: vi.fn(),

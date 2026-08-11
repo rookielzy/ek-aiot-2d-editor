@@ -1,0 +1,285 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  AGENT_PROTOCOL_VERSION,
+  AGENT_TOOL_CATALOG_VERSION,
+  type AgentCapabilities,
+  type AgentCommand,
+  type AgentEventSubscriber,
+  type AgentEventSubscriptionRequest,
+  type AgentTransport,
+} from "@ek-aiot/agent-protocol";
+
+import { createAgentClient, type AgentClientConfig } from "../index";
+
+const capabilities: AgentCapabilities = {
+  protocolVersion: AGENT_PROTOCOL_VERSION,
+  toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
+  capabilities: { rawReasoning: true },
+};
+
+class FakeAgentTransport implements AgentTransport {
+  readonly commands: AgentCommand[] = [];
+  readonly durableItems: unknown[] = [];
+  readonly subscriptionRequests: AgentEventSubscriptionRequest[] = [];
+  subscriber?: AgentEventSubscriber;
+  unsubscribed = false;
+
+  async negotiateCapabilities(): Promise<AgentCapabilities> {
+    return capabilities;
+  }
+
+  async sendCommand(command: AgentCommand) {
+    this.commands.push(command);
+    return { status: "accepted" as const, conversationId: command.conversationId };
+  }
+
+  subscribe(request: AgentEventSubscriptionRequest, subscriber: AgentEventSubscriber) {
+    this.subscriptionRequests.push(request);
+    this.subscriber = subscriber;
+    for (const item of this.durableItems) subscriber.onItem(item);
+    subscriber.onCaughtUp?.();
+    return { unsubscribe: () => (this.unsubscribed = true) };
+  }
+}
+
+function event(
+  eventId: string,
+  cursor: string,
+  eventType: string,
+  payload: object,
+  turnId = "turn-1",
+): Record<string, unknown> {
+  return {
+    streamItemType: "event",
+    protocolVersion: 1,
+    eventId,
+    cursor,
+    eventType,
+    documentRef: "document-1",
+    conversationId: "conversation-default",
+    turnId,
+    occurredAt: "2026-08-10T00:00:00.000Z",
+    causationId: "command-1",
+    correlationId: turnId,
+    payload,
+  };
+}
+
+function config(transport: AgentTransport): AgentClientConfig {
+  return {
+    documentRef: "document-1",
+    transport,
+    serverCapabilities: capabilities,
+    documentCommitAdapter: { commitAgentDocument: vi.fn() },
+    onDiagnostic: vi.fn(),
+  };
+}
+
+describe("Agent Client Core public lifecycle", () => {
+  it("publishes plain snapshots and disposes one fake transport lifecycle", async () => {
+    const transport = new FakeAgentTransport();
+    let sequence = 0;
+    const client = createAgentClient({
+      config: config(transport),
+      createId: () => `id-${++sequence}`,
+    });
+    const snapshots: string[] = [];
+    const unsubscribe = client.subscribe(() => snapshots.push(client.getSnapshot().status));
+
+    expect(client.getSnapshot()).toMatchObject({
+      status: "idle",
+      conversations: [],
+      writeLease: { status: "none" },
+      timeline: [],
+    });
+    expect("value" in client.getSnapshot()).toBe(false);
+    expect(Object.isFrozen(client.getSnapshot())).toBe(true);
+    expect(Object.isFrozen(client.getSnapshot().conversations)).toBe(true);
+
+    await client.start();
+    const conversationId = client.getSnapshot().activeConversationId;
+    expect(conversationId).toBeDefined();
+    await client.sendMessage("创建两个设备");
+    transport.subscriber?.onItem({
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: "turn-started-1",
+      cursor: "cursor-1",
+      eventType: "turn.started",
+      documentRef: "document-1",
+      conversationId: conversationId as string,
+      turnId: "turn-1",
+      occurredAt: "2026-08-10T00:00:00.000Z",
+      causationId: "command-1",
+      correlationId: "turn-1",
+      payload: { status: "running" },
+    });
+    await client.stopTurn();
+
+    expect(transport.commands.map((command) => command.commandType)).toEqual([
+      "conversation.create",
+      "turn.start",
+      "turn.stop",
+    ]);
+    expect(snapshots).toContain("connecting");
+    expect(snapshots).toContain("ready");
+
+    unsubscribe();
+    client.dispose();
+    client.dispose();
+    expect(client.getSnapshot().status).toBe("disposed");
+    expect(transport.unsubscribed).toBe(true);
+  });
+
+  it("replays a conversation and explicitly resumes an interrupted turn", async () => {
+    const transport = new FakeAgentTransport();
+    transport.durableItems.push(
+      event("conversation-created", "1", "conversation.created", { title: "恢复会话" }),
+      event("conversation-selected", "2", "conversation.selected", {}),
+      event("message-created", "3", "user_message.created", {
+        messageId: "message-1",
+        content: "继续完成布局",
+      }),
+      {
+        ...event("turn-interrupted", "4", "turn.interrupted", {
+          status: "interrupted",
+          reason: "document_revision_changed",
+          previousDocumentRevision: 7,
+          documentRevision: 8,
+        }),
+        batchId: "batch-1",
+      },
+    );
+    const client = createAgentClient({
+      config: config(transport),
+      toolPort: {
+        execute: vi.fn(),
+        getDocumentRevision: () => 8,
+        getDocumentNodeCount: () => 2,
+        clearHighlights: vi.fn(),
+      },
+    });
+
+    await client.start();
+
+    expect(client.getSnapshot()).toMatchObject({
+      status: "ready",
+      cursor: "4",
+      activeConversationId: "conversation-default",
+      activeTurn: { id: "turn-1", status: "interrupted", batchId: "batch-1" },
+    });
+    expect(client.getSnapshot().timeline).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "user", content: "继续完成布局" }),
+        expect.objectContaining({ kind: "interruption", documentRevision: 8 }),
+      ]),
+    );
+    expect(transport.commands).toEqual([]);
+
+    await expect(client.resumeInterruptedTurn()).resolves.toBe(true);
+    expect(transport.commands[0]).toMatchObject({
+      commandType: "turn.resume",
+      payload: { turnId: "turn-1", documentRevision: 8 },
+    });
+    client.dispose();
+  });
+
+  it("unsubscribes a failed replay before retrying the transport", async () => {
+    let attempt = 0;
+    const subscriptions: Array<{ unsubscribed: boolean }> = [];
+    const transport = new FakeAgentTransport();
+    transport.subscribe = (_request, subscriber) => {
+      const record = { unsubscribed: false };
+      subscriptions.push(record);
+      attempt += 1;
+      if (attempt === 1) subscriber.onError(new Error("replay failed"));
+      else subscriber.onCaughtUp?.();
+      return { unsubscribe: () => (record.unsubscribed = true) };
+    };
+    const client = createAgentClient({ config: config(transport) });
+
+    await expect(client.start()).resolves.toBe(false);
+    expect(subscriptions[0]?.unsubscribed).toBe(true);
+
+    await expect(client.start()).resolves.toBe(true);
+    expect(subscriptions).toHaveLength(2);
+    expect(subscriptions[1]?.unsubscribed).toBe(false);
+    client.dispose();
+  });
+
+  it("resumes from the last cursor without repeating events, content, or tool execution", async () => {
+    const transport = new FakeAgentTransport();
+    const toolCallEvent = event("tool-requested", "2", "tool_call.requested", {
+      summary: "读取工作区摘要",
+      toolCall: {
+        toolCallId: "workspace-summary",
+        name: "workspace.get_summary",
+        arguments: {},
+      },
+    });
+    transport.durableItems.push(
+      event("conversation-created", "1", "conversation.created", { title: "恢复会话" }),
+      toolCallEvent,
+      event("message-created", "3", "user_message.created", {
+        messageId: "message-1",
+        content: "继续完成布局",
+      }),
+    );
+    const execute = vi.fn(() => ({
+      toolCallId: "workspace-summary",
+      name: "workspace.get_summary" as const,
+      status: "noop" as const,
+      summary: "工作区为空。",
+      data: {
+        documentRevision: 0,
+        snapshotRevision: 0,
+        nodeCount: 0,
+        selectedCount: 0,
+        materialCount: 0,
+      },
+    }));
+    const client = createAgentClient({
+      config: config(transport),
+      toolPort: {
+        execute,
+        getDocumentRevision: () => 0,
+        getDocumentNodeCount: () => 0,
+        clearHighlights: vi.fn(),
+      },
+    });
+
+    await client.start();
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
+    const delta = {
+      streamItemType: "content_delta",
+      protocolVersion: 1,
+      documentRef: "document-1",
+      conversationId: "conversation-default",
+      turnId: "turn-1",
+      blockId: "assistant-1",
+      attemptId: "attempt-1",
+      kind: "assistant",
+      offset: 0,
+      text: "abc",
+    } as const;
+    transport.subscriber?.onItem(delta);
+    transport.subscriber?.onError(new Error("connection lost"));
+
+    await expect(client.start()).resolves.toBe(true);
+    expect(transport.subscriptionRequests).toEqual([
+      { documentRef: "document-1", afterCursor: undefined },
+      { documentRef: "document-1", afterCursor: "3" },
+    ]);
+    transport.subscriber?.onItem(toolCallEvent);
+    transport.subscriber?.onItem(delta);
+    transport.subscriber?.onItem({ ...delta, offset: 2, text: "cdef" });
+
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
+    expect(client.getSnapshot().timeline.filter((item) => item.kind === "user")).toHaveLength(1);
+    expect(client.getSnapshot().timeline).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "assistant", content: "abcdef" })]),
+    );
+    client.dispose();
+  });
+});

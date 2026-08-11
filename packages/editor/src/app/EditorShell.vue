@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
+import { Bot, PanelRight } from "@lucide/vue";
 
 import { resolveEditorMessages } from "../i18n/messages";
 import { createBuiltinMaterials } from "../materials";
@@ -33,6 +34,16 @@ import {
 } from "../types/ui";
 import type { MaterialItem } from "../types/schema";
 
+import {
+  createEditorAgentRuntime,
+  createEditorToolExecutor,
+  resolveEditorAgentConfig,
+  type AgentDiagnostic,
+  type EditorAgentConfigInput,
+  type EditorAgentRuntime,
+  type ResolvedEditorAgentConfig,
+} from "./agent";
+import AgentWorkspace from "./components/agent/AgentWorkspace.vue";
 import EditorToolbar from "./components/EditorToolbar.vue";
 import DataSourcesDrawer from "./components/datasets/DataSourcesDrawer.vue";
 import MaterialPanel from "./components/MaterialPanel.vue";
@@ -61,6 +72,7 @@ const props = withDefaults(
     messages?: DeepPartial<EditorMessages>;
     materials?: MaterialItem[];
     materialMergeStrategy?: MaterialMergeStrategyValue;
+    agent?: EditorAgentConfigInput | null;
   }>(),
   {
     mode: EditorMode.EDIT,
@@ -74,12 +86,14 @@ const props = withDefaults(
     messages: () => ({}),
     materials: () => [],
     materialMergeStrategy: MaterialMergeStrategy.APPEND,
+    agent: null,
   },
 );
 
 const emit = defineEmits<{
   (e: "runtime-dataset-error", error: RuntimeHttpDatasetConnectorError): void;
   (e: "runtime-dataset-conflict", conflicts: RuntimeDatasetKeyConflict[]): void;
+  (e: "agent-diagnostic", diagnostic: AgentDiagnostic): void;
 }>();
 
 const stageHandle = ref<StageHandle | null>(null);
@@ -90,6 +104,27 @@ const runtimeDatasetSessionVariables = reactive<Record<string, string>>({});
 const initialStoreId = props.storeId;
 const store = createEditorStore(initialStoreId)();
 const owner: EditorOwner = {};
+const activeRightWorkspace = ref<"properties" | "agent">("properties");
+const mobileAgentOpen = ref(false);
+const resolvedAgentConfig = shallowRef<ResolvedEditorAgentConfig>(
+  resolveEditorAgentConfig(props.agent),
+);
+const agentRuntime = shallowRef<EditorAgentRuntime | null>(null);
+const pendingAgentHighlights = shallowRef<Parameters<StageHandle["setAgentHighlights"]>[0] | null>(
+  null,
+);
+
+const agentHighlightPort = {
+  show(request: { candidates: readonly { targetId: string; label: string }[] }): void {
+    const candidates = request.candidates.map(({ targetId, label }) => ({ targetId, label }));
+    pendingAgentHighlights.value = candidates;
+    stageHandle.value?.setAgentHighlights(candidates);
+  },
+  clear(): void {
+    pendingAgentHighlights.value = null;
+    stageHandle.value?.clearAgentHighlights();
+  },
+};
 
 provideEditorStore(store);
 provideEditorOwner(owner);
@@ -99,6 +134,12 @@ const resolvedLayout = computed<EditorLayoutValue>(() => {
   return props.mode === EditorMode.DISPLAY ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL;
 });
 const editable = computed(() => props.mode === EditorMode.EDIT);
+const agentWorkspaceEnabled = computed(
+  () =>
+    resolvedAgentConfig.value.enabled &&
+    props.mode === EditorMode.EDIT &&
+    resolvedLayout.value === EditorLayout.FULL,
+);
 const resolvedTheme = useResolvedEditorTheme(() => props.theme);
 const resolvedMessages = computed(() => resolveEditorMessages(props.locale, props.messages));
 const resolvedThemeTokens = computed(() => resolveEditorUiThemeTokens(resolvedTheme.value));
@@ -120,6 +161,59 @@ const resolvedMaterials = computed(() =>
     runtimeMaterials: props.materials,
     strategy: props.materialMergeStrategy,
   }),
+);
+
+function emitAgentDiagnostic(
+  diagnostic: AgentDiagnostic,
+  receiver = props.agent?.onDiagnostic,
+): void {
+  emit("agent-diagnostic", diagnostic);
+  receiver?.(diagnostic);
+}
+
+watch(
+  () => props.agent,
+  (agent) => {
+    const resolved = resolveEditorAgentConfig(agent);
+    resolvedAgentConfig.value = resolved;
+    for (const diagnostic of resolved.diagnostics) {
+      emitAgentDiagnostic(diagnostic, agent?.onDiagnostic);
+    }
+  },
+  { immediate: true },
+);
+
+watch(
+  () =>
+    agentWorkspaceEnabled.value && resolvedAgentConfig.value.enabled
+      ? resolvedAgentConfig.value.config
+      : null,
+  (config, _previousConfig, onCleanup) => {
+    if (!config) {
+      agentRuntime.value = null;
+      activeRightWorkspace.value = "properties";
+      mobileAgentOpen.value = false;
+      return;
+    }
+    const runtime = createEditorAgentRuntime({
+      config: {
+        ...config,
+        onDiagnostic: (diagnostic) => emitAgentDiagnostic(diagnostic, config.onDiagnostic),
+      },
+      editorTools: createEditorToolExecutor({ store, highlight: agentHighlightPort }),
+    });
+    agentRuntime.value = runtime;
+    const unsubscribeDocumentChanges = store.subscribeDocumentChanges((event) => {
+      void runtime.notifyDocumentRevisionChanged(event.revision);
+    });
+    void runtime.start();
+    onCleanup(() => {
+      unsubscribeDocumentChanges();
+      runtime.dispose();
+      if (agentRuntime.value === runtime) agentRuntime.value = null;
+    });
+  },
+  { immediate: true },
 );
 const runtimeDatasetPolling = useRuntimeDatasetPolling({
   enabled: computed(() => props.mode === EditorMode.DISPLAY),
@@ -169,6 +263,32 @@ watch(
 
 function onCanvasReady(handle: StageHandle): void {
   stageHandle.value = handle;
+  if (pendingAgentHighlights.value) handle.setAgentHighlights(pendingAgentHighlights.value);
+}
+
+function showPropertiesWorkspace(): void {
+  agentRuntime.value?.clearHighlights();
+  activeRightWorkspace.value = "properties";
+}
+
+function showAgentWorkspace(): void {
+  const candidates = agentRuntime.value?.state.value.pendingClarification?.candidates;
+  if (candidates) {
+    const highlights = candidates.map(({ targetId, label }) => ({ targetId, label }));
+    pendingAgentHighlights.value = highlights;
+    stageHandle.value?.setAgentHighlights(highlights);
+  }
+  activeRightWorkspace.value = "agent";
+}
+
+function openMobileAgent(): void {
+  showAgentWorkspace();
+  mobileAgentOpen.value = true;
+}
+
+function closeMobileAgent(): void {
+  agentRuntime.value?.clearHighlights();
+  mobileAgentOpen.value = false;
 }
 
 async function getPngBlob(pixelRatio: number): Promise<Blob> {
@@ -208,6 +328,7 @@ useGlobalHotkeys({
 });
 
 onBeforeUnmount(() => {
+  agentRuntime.value?.dispose();
   disposeEditorOwner(store, owner);
 });
 </script>
@@ -230,18 +351,82 @@ onBeforeUnmount(() => {
       />
 
       <div class="flex min-h-0 flex-1 overflow-hidden">
-        <MaterialPanel v-if="resolvedLayout === EditorLayout.FULL" :editable="editable" />
+        <MaterialPanel
+          v-if="resolvedLayout === EditorLayout.FULL"
+          :editable="editable"
+          :class="agentWorkspaceEnabled ? 'hidden xl:block' : undefined"
+        />
 
-        <main class="min-w-0 flex-1">
+        <main class="relative min-w-0 flex-1">
           <CanvasHost
             class="h-full w-full"
             :mode="props.mode"
             :binding-values="resolvedBindingValues"
             @ready="onCanvasReady"
           />
+          <button
+            v-if="agentWorkspaceEnabled"
+            type="button"
+            data-testid="agent-mobile-trigger"
+            :aria-label="resolvedMessages.agentWorkspace.title"
+            :title="resolvedMessages.agentWorkspace.title"
+            class="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow xl:hidden"
+            @click="openMobileAgent"
+          >
+            <Bot :size="19" aria-hidden="true" />
+          </button>
         </main>
 
-        <RightSidebar v-if="resolvedLayout === EditorLayout.FULL" :editable="editable" />
+        <RightSidebar
+          v-if="resolvedLayout === EditorLayout.FULL && !agentWorkspaceEnabled"
+          :editable="editable"
+        />
+        <aside
+          v-else-if="agentWorkspaceEnabled"
+          class="hidden min-h-0 w-[min(32rem,40vw)] shrink-0 flex-col border-l border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] xl:flex"
+        >
+          <div
+            class="grid h-11 shrink-0 grid-cols-2 border-b border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)] p-1"
+          >
+            <button
+              type="button"
+              class="flex min-h-9 items-center justify-center gap-2 rounded text-xs font-medium"
+              :class="
+                activeRightWorkspace === 'properties'
+                  ? 'bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-sm'
+                  : 'text-[var(--ek-text-muted)] hover:text-[var(--ek-text-primary)]'
+              "
+              @click="showPropertiesWorkspace"
+            >
+              <PanelRight :size="16" aria-hidden="true" />
+              {{ resolvedMessages.agentWorkspace.properties }}
+            </button>
+            <button
+              type="button"
+              data-testid="agent-tab"
+              class="flex min-h-9 items-center justify-center gap-2 rounded text-xs font-medium"
+              :class="
+                activeRightWorkspace === 'agent'
+                  ? 'bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-sm'
+                  : 'text-[var(--ek-text-muted)] hover:text-[var(--ek-text-primary)]'
+              "
+              @click="showAgentWorkspace"
+            >
+              <Bot :size="16" aria-hidden="true" />
+              {{ resolvedMessages.agentWorkspace.title }}
+            </button>
+          </div>
+          <RightSidebar
+            v-if="activeRightWorkspace === 'properties'"
+            :editable="editable"
+            embedded
+          />
+          <AgentWorkspace
+            v-else-if="agentRuntime"
+            :runtime="agentRuntime"
+            :messages="resolvedMessages.agentWorkspace"
+          />
+        </aside>
       </div>
 
       <DataSourcesDrawer
@@ -251,6 +436,27 @@ onBeforeUnmount(() => {
         :on-set-variable="setRuntimeDatasetSessionVariable"
         @close="closeDataSources"
       />
+
+      <div
+        v-if="agentWorkspaceEnabled && mobileAgentOpen && agentRuntime"
+        data-testid="agent-mobile-overlay"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="resolvedMessages.agentWorkspace.title"
+        class="fixed inset-0 z-[100] flex bg-black/40 xl:hidden"
+        @click.self="closeMobileAgent"
+      >
+        <section
+          class="ml-auto flex h-full w-full max-w-lg flex-col bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-2xl"
+        >
+          <AgentWorkspace
+            :runtime="agentRuntime"
+            :messages="resolvedMessages.agentWorkspace"
+            closable
+            @close="closeMobileAgent"
+          />
+        </section>
+      </div>
     </div>
   </div>
 </template>

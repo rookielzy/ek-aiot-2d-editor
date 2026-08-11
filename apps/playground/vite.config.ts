@@ -7,6 +7,9 @@ export default defineConfig({
   plugins: [vue(), tailwindcss()],
   resolve: {
     alias: {
+      "@ek-aiot/agent-protocol": fileURLToPath(
+        new URL("../../packages/agent-protocol/src/index.ts", import.meta.url),
+      ),
       "@ek-aiot/2d-editor": fileURLToPath(
         new URL("../../packages/editor/src/index.ts", import.meta.url),
       ),
@@ -18,6 +21,11 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      "/api/agent": {
+        target: "http://127.0.0.1:5178",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/agent/, ""),
+      },
       "/api/runtime": {
         target: "http://127.0.0.1:5177",
         changeOrigin: true,

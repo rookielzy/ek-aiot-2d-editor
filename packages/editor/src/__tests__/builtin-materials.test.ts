@@ -10,10 +10,13 @@ const PROVIDED_ICON_TYPES = [
   "cooling_tower",
   "plate_heat_exchanger",
   "air_compressor",
+  "air_dryer",
+  "air_receiver_tank",
   "valve",
   "power_cabinet",
   "group_control_cabinet",
   "flow_meter",
+  "pressure_sensor",
 ];
 
 describe("Vue builtin materials", () => {
@@ -32,6 +35,9 @@ describe("Vue builtin materials", () => {
     expect(englishMaterials.find((material) => material.type === "chiller")?.name).toBe("Chiller");
     expect(englishMaterials.find((material) => material.type === "flow_meter")?.name).toBe(
       "Flow Meter",
+    );
+    expect(englishMaterials.find((material) => material.type === "pressure_sensor")?.name).toBe(
+      "Pressure Sensor",
     );
   });
 

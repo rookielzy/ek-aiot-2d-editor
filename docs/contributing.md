@@ -2,7 +2,7 @@
 
 ## 开发环境
 
-- Node：`>= 22`（见根 `package.json#engines`）
+- Node：`>= 22.12`（见根 `package.json#engines`）
 - 包管理：`pnpm`（见根 `package.json#packageManager`）
 
 ## 常用命令（根目录）

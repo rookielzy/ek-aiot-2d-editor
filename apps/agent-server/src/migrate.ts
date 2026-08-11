@@ -1,0 +1,53 @@
+import { Migrator, type MigrationProvider } from "kysely/migration";
+import type { Kysely } from "kysely";
+
+import type { AgentDatabase } from "./database.js";
+import * as initialMigration from "./migrations/001-initial.js";
+import * as requireEventCorrelationMigration from "./migrations/002-require-event-correlation.js";
+import * as conversationManagementMigration from "./migrations/003-conversation-management.js";
+import * as streamingContentBlocksMigration from "./migrations/004-streaming-content-blocks.js";
+import * as turnControlMigration from "./migrations/005-turn-control.js";
+import * as publicPlansAndBudgetsMigration from "./migrations/006-public-plans-and-budgets.js";
+import * as editorToolCallsMigration from "./migrations/007-editor-tool-calls.js";
+import * as writeExecutionLeasesMigration from "./migrations/008-write-execution-leases.js";
+import * as committedCanvasWritesMigration from "./migrations/009-committed-canvas-writes.js";
+import * as actionApprovalProposalsMigration from "./migrations/010-action-approval-proposals.js";
+import * as partialCompletionMigration from "./migrations/011-partial-completion.js";
+import * as modelContextSummariesMigration from "./migrations/012-model-context-summaries.js";
+import * as modelAttemptToolCallsMigration from "./migrations/013-model-attempt-tool-calls.js";
+import * as enforceJsonbArraysMigration from "./migrations/014-enforce-jsonb-arrays.js";
+import * as sequentialReadToolsMigration from "./migrations/015-sequential-read-tools.js";
+import * as agentDocumentPrincipalsMigration from "./migrations/016-agent-document-principals.js";
+import * as agentRetentionMigration from "./migrations/017-agent-retention.js";
+
+const migrationProvider: MigrationProvider = {
+  async getMigrations() {
+    return {
+      "001_initial": initialMigration,
+      "002_require_event_correlation": requireEventCorrelationMigration,
+      "003_conversation_management": conversationManagementMigration,
+      "004_streaming_content_blocks": streamingContentBlocksMigration,
+      "005_turn_control": turnControlMigration,
+      "006_public_plans_and_budgets": publicPlansAndBudgetsMigration,
+      "007_editor_tool_calls": editorToolCallsMigration,
+      "008_write_execution_leases": writeExecutionLeasesMigration,
+      "009_committed_canvas_writes": committedCanvasWritesMigration,
+      "010_action_approval_proposals": actionApprovalProposalsMigration,
+      "011_partial_completion": partialCompletionMigration,
+      "012_model_context_summaries": modelContextSummariesMigration,
+      "013_model_attempt_tool_calls": modelAttemptToolCallsMigration,
+      "014_enforce_jsonb_arrays": enforceJsonbArraysMigration,
+      "015_sequential_read_tools": sequentialReadToolsMigration,
+      "016_agent_document_principals": agentDocumentPrincipalsMigration,
+      "017_agent_retention": agentRetentionMigration,
+    };
+  },
+};
+
+export async function migrateAgentDatabase(database: Kysely<AgentDatabase>): Promise<void> {
+  const result = await new Migrator({
+    db: database,
+    provider: migrationProvider,
+  }).migrateToLatest();
+  if (result.error) throw result.error;
+}

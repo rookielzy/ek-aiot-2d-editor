@@ -104,4 +104,5 @@ export function App() {
 ## 依赖边界
 
 - `react` / `react-dom` / `konva`：peerDependencies（由宿主应用提供）
+- `@ek-aiot/2d-editor-agent`：dependency（共享 Agent 客户端与工具端口契约）
 - `@ek-aiot/2d-editor-core`：dependency（随包安装）

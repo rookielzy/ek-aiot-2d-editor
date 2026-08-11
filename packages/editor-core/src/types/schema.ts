@@ -256,11 +256,16 @@ export interface CanvasGridConfig {
   strokeWidth: number;
 }
 
+export interface CanvasSnappingConfig {
+  enabled: boolean;
+}
+
 export interface CanvasConfig {
   sizeMode: CanvasSizeMode;
   fixedSize: { width: number; height: number };
   backgroundColor: string;
   grid: CanvasGridConfig;
+  snapping?: CanvasSnappingConfig;
 }
 
 export interface MaterialItem {

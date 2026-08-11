@@ -1,0 +1,213 @@
+import {
+  EditorSchemaVersion,
+  type EditorDocument,
+  type MaterialItem,
+  type NodeInstance,
+} from "@ek-aiot/2d-editor-core";
+import { createEditorToolExecutor } from "@ek-aiot/2d-editor-agent";
+import { describe, expect, it, vi } from "vitest";
+
+import { defineEditorToolPortContract } from "../../../editor-agent/src/__tests__/contracts/editor-tool-port-contract";
+import { createReactEditorToolPort } from "../agent/editorToolPort";
+import { createEditorController } from "../controller/editorController";
+
+function node(id: string, type: string, name: string, x: number): NodeInstance {
+  return {
+    id,
+    type,
+    name,
+    visual: {
+      x,
+      y: 20,
+      width: 80,
+      height: 40,
+      rotation: 0,
+      zIndex: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#ffffff",
+      stroke: "#0f172a",
+      strokeWidth: 2,
+    },
+    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+  };
+}
+
+function document(): EditorDocument {
+  return {
+    schemaVersion: EditorSchemaVersion,
+    canvas: {
+      sizeMode: "fit",
+      fixedSize: { width: 1280, height: 720 },
+      backgroundColor: "#ffffff",
+      grid: {
+        enabled: true,
+        size: 24,
+        color: "#e2e8f0",
+        opacity: 1,
+        strokeWidth: 1,
+      },
+    },
+    nodes: [
+      node("node-1", "device", "Pump", 10),
+      node("node-2", "device", "Pump", 120),
+      node("text-1", "text_single", "Title", 240),
+    ],
+  };
+}
+
+function material(): MaterialItem {
+  return {
+    type: "rect",
+    name: "Rectangle",
+    category: "basic_shape",
+    thumbnail: "rect.svg",
+    defaultVisual: { width: 100, height: 60, renderType: "rect" },
+  };
+}
+
+function createHarness() {
+  const controller = createEditorController({
+    initialDocument: document(),
+    initialSession: { materials: [material()] },
+  });
+  const highlightRequests: Array<{
+    toolCallId: string;
+    documentRevision: number;
+    candidates: readonly { candidateId: string; targetId: string; label: string }[];
+  }> = [];
+  const clearHighlights = vi.fn();
+  return {
+    controller,
+    port: createReactEditorToolPort({
+      controller,
+      highlight: {
+        show: (request) => highlightRequests.push(request),
+        clear: clearHighlights,
+      },
+    }),
+    highlightRequests,
+    clearHighlights,
+  };
+}
+
+defineEditorToolPortContract({
+  name: "React",
+  createHarness,
+});
+
+describe("React EditorToolPort recovery", () => {
+  it("rolls back the latest batch effect and then undoes the remaining batch", () => {
+    const harness = createHarness();
+    const executor = createEditorToolExecutor({ port: harness.port });
+    const original = harness.port.exportDocument();
+    const documentChanges = vi.fn();
+    harness.controller.subscribeDocumentChanges(documentChanges);
+    const batchId = "recovery-batch";
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "rename",
+          name: "nodes.set_name",
+          arguments: {
+            targetIds: ["node-1"],
+            name: "Primary Pump",
+            expectedRevision: harness.port.getSnapshot().documentRevision,
+            fencingToken: 1,
+          },
+        },
+        { batchId },
+      ),
+    ).toMatchObject({ status: "changed" });
+    expect(
+      executor.execute(
+        {
+          toolCallId: "hide",
+          name: "nodes.set_visibility",
+          arguments: {
+            targetIds: ["node-1"],
+            visible: false,
+            expectedRevision: harness.port.getSnapshot().documentRevision,
+            fencingToken: 1,
+          },
+        },
+        { batchId },
+      ),
+    ).toMatchObject({ status: "changed" });
+
+    expect(harness.port.rollbackLatestBatchEntry(batchId)).toBe(true);
+    expect(harness.port.getSnapshot().nodes.find((item) => item.id === "node-1")).toMatchObject({
+      name: "Primary Pump",
+      visual: { visible: true },
+    });
+    expect(harness.port.canUndoBatch(batchId)).toBe(true);
+    expect(harness.port.undoBatch(batchId)).toBe(true);
+    expect(harness.port.exportDocument()).toEqual(original);
+    expect(documentChanges).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps clarification highlights separate from selection and clears them on resolution", () => {
+    const harness = createHarness();
+    const executor = createEditorToolExecutor({ port: harness.port });
+
+    expect(
+      executor.execute({
+        toolCallId: "clarify",
+        name: "nodes.find",
+        arguments: { query: { name: "Pump", nameMatch: "exact" }, resolveTarget: true },
+      }),
+    ).toMatchObject({ status: "needs_clarification" });
+    expect(harness.highlightRequests).toHaveLength(1);
+    expect(harness.port.getSnapshot().selectedNodeIds).toEqual([]);
+
+    expect(
+      executor.execute({
+        toolCallId: "select",
+        name: "selection.set",
+        arguments: {
+          targetIds: ["node-1"],
+          expectedRevision: harness.port.getSnapshot().documentRevision,
+        },
+      }),
+    ).toMatchObject({ status: "changed" });
+    expect(harness.clearHighlights).toHaveBeenCalledOnce();
+    expect(harness.port.getSnapshot().selectedNodeIds).toEqual(["node-1"]);
+
+    executor.clearHighlights();
+    expect(harness.clearHighlights).toHaveBeenCalledTimes(2);
+  });
+
+  it("restores a confirmed document through the controller lifecycle boundary", () => {
+    const harness = createHarness();
+    const executor = createEditorToolExecutor({ port: harness.port });
+    const confirmedDocument = harness.port.exportDocument();
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "move-before-restore",
+          name: "nodes.move",
+          arguments: {
+            targetIds: ["node-1"],
+            delta: { x: 40, y: 20 },
+            expectedRevision: harness.port.getSnapshot().documentRevision,
+            fencingToken: 1,
+          },
+        },
+        { batchId: "restore-batch" },
+      ),
+    ).toMatchObject({ status: "changed" });
+
+    expect(harness.port.restoreDocument(confirmedDocument)).toBe(true);
+    expect(harness.port.exportDocument()).toEqual(confirmedDocument);
+    expect(harness.port.getSnapshot().history).toMatchObject({
+      canUndo: false,
+      canRedo: false,
+      undoTarget: null,
+      redoTarget: null,
+    });
+  });
+});

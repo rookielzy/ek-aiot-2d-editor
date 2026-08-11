@@ -19,7 +19,10 @@ function applySnapToCorner(input: {
   const target = input.pointsWorld[input.pointIndex];
   if (!target) return { pointsWorld: input.pointsWorld, snap: EMPTY_SNAP };
 
-  const resolved = input.pipeSnap.resolvePointSnap({ point: target, referenceRects: input.referenceRects });
+  const resolved = input.pipeSnap.resolvePointSnap({
+    point: target,
+    referenceRects: input.referenceRects,
+  });
   const snap = resolved.snap;
   if (!snap.matchX && !snap.matchY) return { pointsWorld: input.pointsWorld, snap: EMPTY_SNAP };
 
@@ -55,7 +58,10 @@ function applyPolylinePointDrag(input: {
   if (!target) return { pointsWorld: next, snap: EMPTY_SNAP };
 
   const raw: PipePoint = { x: target.x + input.dx, y: target.y + input.dy };
-  const resolved = input.pipeSnap.resolvePointSnap({ point: raw, referenceRects: input.referenceRects });
+  const resolved = input.pipeSnap.resolvePointSnap({
+    point: raw,
+    referenceRects: input.referenceRects,
+  });
   target.x = resolved.point.x;
   target.y = resolved.point.y;
   return { pointsWorld: next, snap: resolved.snap };
@@ -110,4 +116,3 @@ export function computePipeEditDragPreview(input: {
     referenceRects: drag.referenceRects,
   });
 }
-

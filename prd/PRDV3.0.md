@@ -67,50 +67,50 @@
 
 ## 3. 核心需求层级列表（Hierarchical Feature List）
 
-| L1 领域（Domain）      | L2 模块（Module） | L3 功能（Feature） | L4 子功能（Sub-feature）                 | 功能描述（Description）                             | 备注（Notes）                      |
-| ---------------------- | ----------------- | ------------------ | ---------------------------------------- | --------------------------------------------------- | ---------------------------------- |
-| 1. 拓扑表达（M1/M2）   | 1.1 管道绘制      | 1.1.1 绘制工具     | `select / draw-pipe / edit-pipe`         | 顶栏提供绘制管道工具；进入独立编辑模式              | tool state 不进 `EditorDocument`   |
-|                        |                   | 1.1.2 正交绘制     | click-click 多段折线                     | 创建横/纵向多段管道                                 | 不做自由曲线                       |
-|                        |                   | 1.1.3 结束/取消    | Enter / DoubleClick / ESC                | 完成或取消当前绘制                                  | 完成后自动回到选择态               |
-|                        | 1.2 管道编辑      | 1.2.1 整体移动     | group drag                               | 把整条管道当对象移动                                | 复用现有节点拖拽能力               |
-|                        |                   | 1.2.2 顶点拖拽     | vertex handles                           | 允许拖拽拐点修改走线                                | v3 核心编辑能力                    |
-|                        |                   | 1.2.3 拐点增删     | 插入 / 删除中间点                        | 优化复杂走线                                        | M2 收口                            |
-|                        | 1.3 管道样式      | 1.3.1 基础样式     | 线宽 / 颜色 / 虚线 / 圆角                | 配置静态视觉表现                                    | `preview/display` 共用静态样式     |
-|                        |                   | 1.3.2 方向标识     | 起点箭头 / 终点箭头                      | 用箭头表达单向语义                                  | 不等于真正 edge 语义               |
-|                        | 1.4 管道吸附      | 1.4.1 网格吸附     | world grid                               | 创建/编辑点位时可吸附网格                           | 与现有 grid 对齐                   |
-|                        |                   | 1.4.2 伪锚点吸附   | 节点边 / 中点                            | 点位可吸附到节点 bbox 边/中点                       | 不做端口系统                       |
-| 2. 运行态视觉（M3）    | 2.1 管道动画      | 2.1.1 流向动画     | dash offset                              | 管道在 display 下可播放流向动画                     | 仅 display 默认播放                |
-|                        |                   | 2.1.2 方向控制     | forward / reverse / stop                 | 根据 runtime value 控制方向与停止                   | key 规则沿用 `deviceId:propertyId` |
-|                        |                   | 2.1.3 速度映射     | fixed / value                            | 动画速度可固定或由值映射                            | 首版可先 fixed                     |
-|                        | 2.2 节点状态规则  | 2.2.1 颜色映射     | fill / stroke                            | 节点按布尔/阈值/枚举值变色                          | Must                               |
-|                        |                   | 2.2.2 弱化规则     | opacity / visible                        | 异常、离线、关闭等状态可弱化/隐藏                   | Should                             |
-|                        |                   | 2.2.3 告警效果     | blink                                    | 告警节点闪烁                                        | Could；避免首版过重                |
-| 3. 配置与集成（M3/M4） | 3.1 Runtime 规则  | 3.1.1 规则绑定     | `deviceId:propertyId`                    | 管道与节点视觉规则继续复用现有 runtime key 体系     | 不新增第二套宿主输入协议           |
-|                        | 3.2 模式语义      | 3.2.1 模式差异     | edit / preview / display                 | `edit` 配置、`preview` 静态只读、`display` 播放动画 | 保持 `preview != display`          |
-|                        | 3.3 导出          | 3.3.1 PNG 当前帧   | export current frame                     | 导出当前时刻画面                                    | 明确不做 gif/video                 |
+| L1 领域（Domain）      | L2 模块（Module）        | L3 功能（Feature） | L4 子功能（Sub-feature）                 | 功能描述（Description）                             | 备注（Notes）                      |
+| ---------------------- | ------------------------ | ------------------ | ---------------------------------------- | --------------------------------------------------- | ---------------------------------- |
+| 1. 拓扑表达（M1/M2）   | 1.1 管道绘制             | 1.1.1 绘制工具     | `select / draw-pipe / edit-pipe`         | 顶栏提供绘制管道工具；进入独立编辑模式              | tool state 不进 `EditorDocument`   |
+|                        |                          | 1.1.2 正交绘制     | click-click 多段折线                     | 创建横/纵向多段管道                                 | 不做自由曲线                       |
+|                        |                          | 1.1.3 结束/取消    | Enter / DoubleClick / ESC                | 完成或取消当前绘制                                  | 完成后自动回到选择态               |
+|                        | 1.2 管道编辑             | 1.2.1 整体移动     | group drag                               | 把整条管道当对象移动                                | 复用现有节点拖拽能力               |
+|                        |                          | 1.2.2 顶点拖拽     | vertex handles                           | 允许拖拽拐点修改走线                                | v3 核心编辑能力                    |
+|                        |                          | 1.2.3 拐点增删     | 插入 / 删除中间点                        | 优化复杂走线                                        | M2 收口                            |
+|                        | 1.3 管道样式             | 1.3.1 基础样式     | 线宽 / 颜色 / 虚线 / 圆角                | 配置静态视觉表现                                    | `preview/display` 共用静态样式     |
+|                        |                          | 1.3.2 方向标识     | 起点箭头 / 终点箭头                      | 用箭头表达单向语义                                  | 不等于真正 edge 语义               |
+|                        | 1.4 管道吸附             | 1.4.1 网格吸附     | world grid                               | 创建/编辑点位时可吸附网格                           | 与现有 grid 对齐                   |
+|                        |                          | 1.4.2 伪锚点吸附   | 节点边 / 中点                            | 点位可吸附到节点 bbox 边/中点                       | 不做端口系统                       |
+| 2. 运行态视觉（M3）    | 2.1 管道动画             | 2.1.1 流向动画     | dash offset                              | 管道在 display 下可播放流向动画                     | 仅 display 默认播放                |
+|                        |                          | 2.1.2 方向控制     | forward / reverse / stop                 | 根据 runtime value 控制方向与停止                   | key 规则沿用 `deviceId:propertyId` |
+|                        |                          | 2.1.3 速度映射     | fixed / value                            | 动画速度可固定或由值映射                            | 首版可先 fixed                     |
+|                        | 2.2 节点状态规则         | 2.2.1 颜色映射     | fill / stroke                            | 节点按布尔/阈值/枚举值变色                          | Must                               |
+|                        |                          | 2.2.2 弱化规则     | opacity / visible                        | 异常、离线、关闭等状态可弱化/隐藏                   | Should                             |
+|                        |                          | 2.2.3 告警效果     | blink                                    | 告警节点闪烁                                        | Could；避免首版过重                |
+| 3. 配置与集成（M3/M4） | 3.1 Runtime 规则         | 3.1.1 规则绑定     | `deviceId:propertyId`                    | 管道与节点视觉规则继续复用现有 runtime key 体系     | 不新增第二套宿主输入协议           |
+|                        | 3.2 模式语义             | 3.2.1 模式差异     | edit / preview / display                 | `edit` 配置、`preview` 静态只读、`display` 播放动画 | 保持 `preview != display`          |
+|                        | 3.3 导出                 | 3.3.1 PNG 当前帧   | export current frame                     | 导出当前时刻画面                                    | 明确不做 gif/video                 |
 | 4. 基础建设（M4）      | 4.1 Schema 策略/口径收口 | 4.1.1 文档版本     | `schemaVersion=1`                        | 不升级版本号；以可选字段扩展承载管道与 runtime 规则 | 仍强校验 v1；不做 migration        |
-|                        | 4.2 Docs 对齐     | 4.2.1 文档更新     | schema / interaction / integration / faq | 同步更新 docs，避免实现/文档漂移                    | Must                               |
+|                        | 4.2 Docs 对齐            | 4.2.1 文档更新     | schema / interaction / integration / faq | 同步更新 docs，避免实现/文档漂移                    | Must                               |
 
 ## 4. 功能优先级评估（Priority Table）
 
 > 方法：MoSCoW + 里程碑。  
 > 原则：优先保证“能画管道 + 能在 display 表达流向与状态”；真正 graph 语义延后。
 
-| 功能（Feature）                     | Method | 优先级 | 成本 | 依赖                                | 里程碑 | 依据（Rationale）                        |
-| ----------------------------------- | ------ | ------ | ---- | ----------------------------------- | ------ | ---------------------------------------- |
-| 正交管道绘制                        | MoSCoW | Must   | M    | stage tool state / schema 扩展      | M1     | v3 的最核心价值；没有它就没有“连接表达”  |
-| 管道整体移动 + 选中 + 导入导出      | MoSCoW | Must   | M    | node-like object 建模               | M1     | 决定该能力是否真正进入主系统             |
-| 管道基础样式（颜色/线宽/虚线/圆角） | MoSCoW | Must   | S    | nodeRenderer 新 render 分支         | M1     | 没有样式能力，工艺表达不完整             |
-| 顶点拖拽编辑                        | MoSCoW | Must   | M    | stage 顶点 handles / bbox normalize | M2     | 决定“能画”是否升级为“好画”               |
-| 管道网格吸附                        | MoSCoW | Must   | M    | snapping 扩展到点位                 | M2     | 工艺图要求走线整齐                       |
-| 伪锚点吸附                          | MoSCoW | Should | M    | 节点 bbox 参考点                    | M2     | 提升连接贴边体验；但不引入完整 port 系统 |
-| display 流向动画                    | MoSCoW | Must   | M    | runtime rule + animation loop       | M3     | 是“运行态语义”最直观的能力               |
-| 管道方向/停止状态映射               | MoSCoW | Must   | S    | `bindingValues` 规则复用            | M3     | 没有状态控制，动画只是装饰               |
-| 节点颜色规则                        | MoSCoW | Must   | M    | runtime style evaluator             | M3     | 让节点状态表达从“文本”升级到“视觉”       |
-| 节点 opacity/visible 规则           | MoSCoW | Should | M    | runtime style evaluator             | M3     | 适合离线/停用等弱化语义                  |
-| blink 告警效果                      | MoSCoW | Could  | M    | animation loop                      | M3     | 有价值，但首版易带来干扰与性能风险       |
-| Schema v1 扩字段（保持 `schemaVersion=1`） | MoSCoW | Must   | S    | codec 默认值/字段校验               | M4     | 避免 PRD/Docs/实现漂移                  |
-| docs / integration / faq 更新       | MoSCoW | Must   | S    | 产品定案                            | M4     | 避免后续集成方误用                       |
+| 功能（Feature）                            | Method | 优先级 | 成本 | 依赖                                | 里程碑 | 依据（Rationale）                        |
+| ------------------------------------------ | ------ | ------ | ---- | ----------------------------------- | ------ | ---------------------------------------- |
+| 正交管道绘制                               | MoSCoW | Must   | M    | stage tool state / schema 扩展      | M1     | v3 的最核心价值；没有它就没有“连接表达”  |
+| 管道整体移动 + 选中 + 导入导出             | MoSCoW | Must   | M    | node-like object 建模               | M1     | 决定该能力是否真正进入主系统             |
+| 管道基础样式（颜色/线宽/虚线/圆角）        | MoSCoW | Must   | S    | nodeRenderer 新 render 分支         | M1     | 没有样式能力，工艺表达不完整             |
+| 顶点拖拽编辑                               | MoSCoW | Must   | M    | stage 顶点 handles / bbox normalize | M2     | 决定“能画”是否升级为“好画”               |
+| 管道网格吸附                               | MoSCoW | Must   | M    | snapping 扩展到点位                 | M2     | 工艺图要求走线整齐                       |
+| 伪锚点吸附                                 | MoSCoW | Should | M    | 节点 bbox 参考点                    | M2     | 提升连接贴边体验；但不引入完整 port 系统 |
+| display 流向动画                           | MoSCoW | Must   | M    | runtime rule + animation loop       | M3     | 是“运行态语义”最直观的能力               |
+| 管道方向/停止状态映射                      | MoSCoW | Must   | S    | `bindingValues` 规则复用            | M3     | 没有状态控制，动画只是装饰               |
+| 节点颜色规则                               | MoSCoW | Must   | M    | runtime style evaluator             | M3     | 让节点状态表达从“文本”升级到“视觉”       |
+| 节点 opacity/visible 规则                  | MoSCoW | Should | M    | runtime style evaluator             | M3     | 适合离线/停用等弱化语义                  |
+| blink 告警效果                             | MoSCoW | Could  | M    | animation loop                      | M3     | 有价值，但首版易带来干扰与性能风险       |
+| Schema v1 扩字段（保持 `schemaVersion=1`） | MoSCoW | Must   | S    | codec 默认值/字段校验               | M4     | 避免 PRD/Docs/实现漂移                   |
+| docs / integration / faq 更新              | MoSCoW | Must   | S    | 产品定案                            | M4     | 避免后续集成方误用                       |
 
 ## 5. 核心数据模型草案（Schema Draft）
 

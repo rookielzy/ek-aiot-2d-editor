@@ -1,0 +1,285 @@
+import {
+  type AgentClientToolPort,
+  type AgentHighlightCandidate,
+  type AgentHighlightRequest,
+  type EditorToolCommand,
+  type EditorToolCommandResult,
+  type EditorToolPort,
+} from "@ek-aiot/2d-editor-agent";
+import {
+  createAddNodeFromMaterialCommand,
+  createAddPipeCommand,
+  createAlignNodesCommand,
+  createDeleteNodesCommand,
+  createDistributeNodesCommand,
+  createMoveNodesCommand,
+  createPasteNodesCommand,
+  createPatchNodesAppearanceCommand,
+  createReorderNodeLayersCommand,
+  createSetNodeVisibleCommand,
+  createSetNodesNameCommand,
+  createSetNodesTextCommand,
+  createSetNodesVisibleCommand,
+  createStepNodeLayersCommand,
+  createTransformNodesCommand,
+  createUpdateCanvasSettingsCommand,
+  type DocumentCommandExecutionResult,
+  type EditorDocument,
+} from "@ek-aiot/2d-editor-core";
+
+import type { EditorController } from "../controller/editorController";
+
+export type { AgentHighlightCandidate, AgentHighlightRequest };
+
+export interface ReactEditorToolHighlightPort {
+  show(request: AgentHighlightRequest): void;
+  clear(): void;
+}
+
+export interface CreateReactEditorToolPortOptions {
+  controller: EditorController;
+  highlight: ReactEditorToolHighlightPort;
+}
+
+export type ReactEditorToolExecutor = AgentClientToolPort<EditorDocument>;
+
+function normalizeCommandResult(result: DocumentCommandExecutionResult): EditorToolCommandResult {
+  if (result.status === "failed") {
+    return { status: "failed", reason: result.reason, message: result.message };
+  }
+  if (result.status === "no-op") return { status: "no-op" };
+  const rawOutput = result.output;
+  if (!rawOutput || typeof rawOutput !== "object" || Array.isArray(rawOutput)) {
+    return { status: "changed" };
+  }
+  const output = {
+    ...("nodeId" in rawOutput && typeof rawOutput.nodeId === "string"
+      ? { nodeId: rawOutput.nodeId }
+      : {}),
+    ...("pipeId" in rawOutput && typeof rawOutput.pipeId === "string"
+      ? { pipeId: rawOutput.pipeId }
+      : {}),
+    ...("nodeIds" in rawOutput &&
+    Array.isArray(rawOutput.nodeIds) &&
+    rawOutput.nodeIds.every((id) => typeof id === "string")
+      ? { nodeIds: rawOutput.nodeIds }
+      : {}),
+  };
+  return Object.keys(output).length > 0 ? { status: "changed", output } : { status: "changed" };
+}
+
+function historyOptions(batchId: string) {
+  return { history: { batchId, source: "agent" as const } };
+}
+
+function executeControllerCommand(
+  controller: EditorController,
+  command: EditorToolCommand,
+): EditorToolCommandResult {
+  if (command.kind === "selection.set") {
+    return {
+      status: controller.actions.setSelectedNodeIds(command.targetIds) ? "changed" : "no-op",
+    };
+  }
+
+  const options = historyOptions(command.batchId);
+  if (command.kind === "nodes.create") {
+    const material = controller
+      .getSnapshot()
+      .materials.find((candidate) => candidate.type === command.materialType);
+    if (!material) {
+      return {
+        status: "failed",
+        reason: "invalid-command",
+        message: "Material was not found",
+      };
+    }
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createAddNodeFromMaterialCommand({
+          material: structuredClone(material),
+          dropWorld: { ...command.worldPosition },
+          ...(command.initialText === undefined ? {} : { textMultiFallback: command.initialText }),
+        }),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "pipes.create") {
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createAddPipeCommand({
+          points: command.points.map((point) => ({ ...point })),
+          ...(command.name === undefined ? {} : { name: command.name }),
+        }),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "nodes.duplicate") {
+    const targetIds = new Set(command.targetIds);
+    const sourceNodes = controller
+      .getSnapshot()
+      .document.nodes.filter((node) => targetIds.has(node.id));
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createPasteNodesCommand({ nodes: sourceNodes, pasteCount: 0 }),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "nodes.delete") {
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createDeleteNodesCommand({ targetIds: command.targetIds }),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "nodes.move") {
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createMoveNodesCommand(
+          command.patches.map(({ id, patch }) => ({ id, patch: { ...patch } })),
+        ),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "nodes.transform") {
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createTransformNodesCommand(
+          command.patches.map(({ id, patch }) => ({ id, patch: { ...patch } })),
+        ),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "nodes.reorder") {
+    const layerCommand =
+      command.order === "front" || command.order === "back"
+        ? createReorderNodeLayersCommand({
+            targetIds: command.targetIds,
+            kind: command.order,
+          })
+        : createStepNodeLayersCommand({
+            targetIds: command.targetIds,
+            kind: command.order,
+          });
+    return normalizeCommandResult(controller.actions.execute(layerCommand, options));
+  }
+  if (command.kind === "nodes.align") {
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createAlignNodesCommand({
+          targetIds: command.targetIds,
+          kind: command.alignment,
+        }),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "nodes.distribute") {
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createDistributeNodesCommand({
+          targetIds: command.targetIds,
+          kind: command.distribution,
+        }),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "nodes.set_name") {
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createSetNodesNameCommand(command.targetIds, command.name),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "nodes.set_text") {
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createSetNodesTextCommand(command.targetIds, command.text),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "nodes.set_appearance") {
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createPatchNodesAppearanceCommand(
+          command.targetIds.map((id) => ({ id, patch: { ...command.appearance } })),
+        ),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "nodes.set_visibility") {
+    return normalizeCommandResult(
+      controller.actions.execute(
+        command.targetIds.length === 1
+          ? createSetNodeVisibleCommand(command.targetIds[0] as string, command.visible)
+          : createSetNodesVisibleCommand(command.targetIds, command.visible),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "canvas.update_settings") {
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createUpdateCanvasSettingsCommand(structuredClone(command.settings)),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "history.undo") {
+    return normalizeCommandResult(controller.actions.undoResolved(command.target));
+  }
+  if (command.kind === "history.redo") {
+    return normalizeCommandResult(controller.actions.redoResolved(command.target));
+  }
+  throw new Error("Unsupported editor tool command");
+}
+
+export function createReactEditorToolPort(
+  options: CreateReactEditorToolPortOptions,
+): EditorToolPort<EditorDocument> {
+  return {
+    getSnapshot: () => {
+      const snapshot = options.controller.getSnapshot();
+      const history = options.controller.actions.getResolvedHistoryTargets();
+      return {
+        documentRevision: snapshot.documentRevision,
+        snapshotRevision: snapshot.revision,
+        nodes: snapshot.document.nodes,
+        selectedNodeIds: snapshot.selectedNodeIds,
+        materials: snapshot.materials,
+        canvas: snapshot.document.canvas,
+        snapping: { enabled: snapshot.session.snapping.enabled },
+        history: {
+          canUndo: snapshot.capabilities.canUndo,
+          canRedo: snapshot.capabilities.canRedo,
+          undoTarget: history.undoTarget,
+          redoTarget: history.redoTarget,
+        },
+      };
+    },
+    executeCommand: (command) => executeControllerCommand(options.controller, command),
+    breakHistoryMerge: () => options.controller.actions.breakMerge(),
+    exportDocument: () => options.controller.exportDocument(),
+    restoreDocument: (document) =>
+      options.controller.resetDocument(document, {
+        lifecycleType: "reset",
+        reason: "Agent document commit failed",
+      }).status === "applied",
+    rollbackLatestBatchEntry: (batchId) =>
+      options.controller.actions.rollbackLatestBatchEntry(batchId).status === "changed",
+    canUndoBatch: (batchId) => options.controller.actions.canUndoBatch(batchId),
+    undoBatch: (batchId) => options.controller.actions.undoBatch(batchId).status === "changed",
+    showHighlights: (request) => options.highlight.show(request),
+    clearHighlights: () => options.highlight.clear(),
+  };
+}

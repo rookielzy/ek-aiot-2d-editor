@@ -85,10 +85,13 @@ describe("MaterialPanel", () => {
         "cooling_tower",
         "plate_heat_exchanger",
         "air_compressor",
+        "air_dryer",
+        "air_receiver_tank",
         "valve",
         "power_cabinet",
         "group_control_cabinet",
         "flow_meter",
+        "pressure_sensor",
       ]),
     );
     expect(

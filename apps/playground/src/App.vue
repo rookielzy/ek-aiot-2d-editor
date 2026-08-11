@@ -22,6 +22,9 @@ import {
 } from "@ek-aiot/2d-editor";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
+import { createPlaygroundAgentConfig } from "./fakeAgent";
+import { createHttpAgentConfig } from "./httpAgentTransport";
+
 type LayoutControlValue = "auto" | EditorLayoutType;
 type MaterialsPreset = "builtin-only" | "brand-complete" | "brand-missing";
 
@@ -41,6 +44,13 @@ const emptyBindingValues: BindingValues = {};
 const mainStoreId = "playground-main";
 const leftStoreId = "playground-a";
 const rightStoreId = "playground-b";
+const agentServerUrl = import.meta.env.VITE_AGENT_SERVER_URL?.trim();
+const createAgentConfig = agentServerUrl
+  ? (documentRef: string) => createHttpAgentConfig(documentRef, agentServerUrl)
+  : createPlaygroundAgentConfig;
+const mainAgentConfig = createAgentConfig("playground-document-main");
+const leftAgentConfig = createAgentConfig("playground-document-a");
+const rightAgentConfig = createAgentConfig("playground-document-b");
 const playgroundActionButtonClass =
   "min-h-11 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 transition hover:border-slate-400 hover:bg-slate-50";
 const playgroundInputClass =
@@ -304,7 +314,7 @@ const behaviorHints = computed<string[]>(() => {
     <button
       v-if="!controlsDrawerOpen"
       type="button"
-      class="fixed bottom-4 right-4 z-30 min-h-11 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-900 shadow-lg transition hover:border-slate-400 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+      class="fixed bottom-4 left-4 z-30 min-h-11 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-900 shadow-lg transition hover:border-slate-400 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
       aria-controls="playground-controls-drawer"
       :aria-expanded="controlsDrawerOpen"
       @click="openControlsDrawer"
@@ -619,6 +629,7 @@ const behaviorHints = computed<string[]>(() => {
           :materials="runtimeMaterials"
           :material-merge-strategy="materialStrategy"
           :store-id="mainStoreId"
+          :agent="mainAgentConfig"
         />
       </div>
 
@@ -642,6 +653,7 @@ const behaviorHints = computed<string[]>(() => {
               :materials="runtimeMaterials"
               :material-merge-strategy="materialStrategy"
               :store-id="leftStoreId"
+              :agent="leftAgentConfig"
             />
           </div>
         </section>
@@ -665,6 +677,7 @@ const behaviorHints = computed<string[]>(() => {
               :materials="runtimeMaterials"
               :material-merge-strategy="materialStrategy"
               :store-id="rightStoreId"
+              :agent="rightAgentConfig"
             />
           </div>
         </section>

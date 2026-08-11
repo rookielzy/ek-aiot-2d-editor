@@ -42,18 +42,16 @@ export function createModeTool(params: {
   let mode: EditorModeValue = params.initialMode;
   let tool: EditorToolValue = params.initialTool;
 
-  let deps:
-    | {
-        selection: SelectionHandle;
-        pipeDraft: PipeDraftHandle;
-        getPipeEdit: () => PipeEditHandle | null;
-        runtimeDisplay: RuntimeDisplayHandle;
-        worldLayerBatchDraw: () => void;
-        uiLayerBatchDraw: () => void;
-        textEditOverlay: TextEditOverlayHandle;
-        getInput: () => InputHandle | null;
-      }
-    | null = null;
+  let deps: {
+    selection: SelectionHandle;
+    pipeDraft: PipeDraftHandle;
+    getPipeEdit: () => PipeEditHandle | null;
+    runtimeDisplay: RuntimeDisplayHandle;
+    worldLayerBatchDraw: () => void;
+    uiLayerBatchDraw: () => void;
+    textEditOverlay: TextEditOverlayHandle;
+    getInput: () => InputHandle | null;
+  } | null = null;
 
   function getMode(): EditorModeValue {
     return mode;
@@ -84,7 +82,9 @@ export function createModeTool(params: {
     if (prevMode === EditorMode.EDIT && nextMode !== EditorMode.EDIT) deps.pipeDraft.clear();
     deps.getPipeEdit()?.cancelDrag({ revert: true });
 
-    deps.selection.applySelection(mode === EditorMode.DISPLAY ? [] : deps.selection.getSelectedNodeIds());
+    deps.selection.applySelection(
+      mode === EditorMode.DISPLAY ? [] : deps.selection.getSelectedNodeIds(),
+    );
     deps.selection.applyTransformerForSelection();
     deps.getPipeEdit()?.syncHandles();
     deps.runtimeDisplay.syncPipeFlowState();
@@ -146,4 +146,3 @@ export function createModeTool(params: {
 
   return { getMode, getTool, isEditMode, setMode, setTool, requestToolChange, attach };
 }
-

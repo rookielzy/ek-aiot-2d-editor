@@ -110,10 +110,13 @@ export interface ReactEditorMessages {
     coolingTower?: string;
     plateHeatExchanger?: string;
     airCompressor?: string;
+    airDryer?: string;
+    airReceiverTank?: string;
     valve?: string;
     powerCabinet?: string;
     groupControlCabinet?: string;
     flowMeter?: string;
+    pressureSensor?: string;
     thermoHygrometer?: string;
     electricityMeter?: string;
   };
@@ -304,6 +307,81 @@ export interface ReactEditorMessages {
     falseDim: string;
     valueHelper: string;
   };
+  agentWorkspace: {
+    title: string;
+    properties: string;
+    agent: string;
+    conversations: string;
+    activeConversations: string;
+    archivedConversations: string;
+    newConversation: string;
+    emptyConversations: string;
+    renameConversation: string;
+    archiveConversation: string;
+    restoreConversation: string;
+    deleteConversation: string;
+    rename: string;
+    archive: string;
+    restore: string;
+    delete: string;
+    save: string;
+    emptyTimeline: string;
+    executionTrace: string;
+    rawReasoning: string;
+    plan: string;
+    version: string;
+    arguments: string;
+    result: string;
+    executionBatch: string;
+    budget: string;
+    interrupted: string;
+    documentRevisionChanged: string;
+    clarification: string;
+    chooseCandidate: string;
+    approvalRequired: string;
+    approvalTargets: string;
+    revision: string;
+    approveAction: string;
+    rejectAction: string;
+    resumeOnLatestRevision: string;
+    completedEffects: string;
+    incompleteEffects: string;
+    keepResults: string;
+    undoBatch: string;
+    reconciliationTitle: string;
+    reconciliationHint: string;
+    connectionFailed: string;
+    reconnectHint: string;
+    reconnect: string;
+    transportFailureAction: string;
+    modelFailureAction: string;
+    protocolFailureAction: string;
+    toolFailureAction: string;
+    failureAction: string;
+    continueTurn: string;
+    inputPlaceholder: string;
+    send: string;
+    stop: string;
+    idle: string;
+    connecting: string;
+    ready: string;
+    error: string;
+    disposed: string;
+    pending: string;
+    in_progress: string;
+    completed: string;
+    skipped: string;
+    running: string;
+    awaiting_approval: string;
+    awaiting_clarification: string;
+    rejected: string;
+    expired: string;
+    reconciliation_required: string;
+    failed: string;
+    partially_completed: string;
+    kept: string;
+    undone: string;
+  };
   defaults: {
     newBindingName: string;
   };
@@ -413,10 +491,13 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     coolingTower: "冷却塔",
     plateHeatExchanger: "板换",
     airCompressor: "空压机",
+    airDryer: "冷干机",
+    airReceiverTank: "储气罐",
     valve: "阀门",
     powerCabinet: "供电箱",
     groupControlCabinet: "群控柜",
     flowMeter: "流量计",
+    pressureSensor: "压力传感器",
     thermoHygrometer: "温湿度计",
     electricityMeter: "电表",
   },
@@ -608,6 +689,81 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     falseDim: "假值暗相",
     valueHelper: "值：透明度/暗相倍率范围 0..1",
   },
+  agentWorkspace: {
+    title: "Agent 工作区",
+    properties: "属性",
+    agent: "Agent",
+    conversations: "Agent 会话",
+    activeConversations: "进行中",
+    archivedConversations: "已归档",
+    newConversation: "新建",
+    emptyConversations: "暂无会话",
+    renameConversation: "重命名会话",
+    archiveConversation: "归档会话",
+    restoreConversation: "恢复会话",
+    deleteConversation: "删除会话",
+    rename: "改名",
+    archive: "归档",
+    restore: "恢复",
+    delete: "删除",
+    save: "保存",
+    emptyTimeline: "发送一条意图开始协作",
+    executionTrace: "执行过程",
+    rawReasoning: "原始 reasoning",
+    plan: "执行计划",
+    version: "版本",
+    arguments: "参数",
+    result: "结果",
+    executionBatch: "执行批次",
+    budget: "自主运行预算",
+    interrupted: "回合已中断",
+    documentRevisionChanged: "画布文档已变化",
+    clarification: "请选择 Agent 高亮的目标",
+    chooseCandidate: "选择目标",
+    approvalRequired: "此操作需要确认",
+    approvalTargets: "目标",
+    revision: "revision",
+    approveAction: "批准此提案",
+    rejectAction: "拒绝",
+    resumeOnLatestRevision: "基于最新画布继续",
+    completedEffects: "已提交效果",
+    incompleteEffects: "未完成效果",
+    keepResults: "保留已提交效果",
+    undoBatch: "撤销整个批次",
+    reconciliationTitle: "需要人工核对",
+    reconciliationHint: "请对照当前画布确认该操作是否已生效，系统不会猜测性重试。",
+    connectionFailed: "Agent 连接已中断",
+    reconnectHint: "重新连接会从最后确认的事件游标继续同步。",
+    reconnect: "重新连接",
+    transportFailureAction: "连接异常时请重新连接；恢复会从最后确认的事件游标继续。",
+    modelFailureAction: "有限自动重试已停止，可重新发送意图。",
+    protocolFailureAction: "请检查客户端与服务端的协议兼容性后再继续。",
+    toolFailureAction: "请根据错误详情调整意图后重新发送。",
+    failureAction: "请根据错误详情决定是否调整意图后重新发送。",
+    continueTurn: "继续原回合",
+    inputPlaceholder: "描述希望 Agent 完成的画布工作",
+    send: "发送",
+    stop: "停止回合",
+    idle: "待连接",
+    connecting: "连接中",
+    ready: "已连接",
+    error: "连接失败",
+    disposed: "已关闭",
+    pending: "待处理",
+    in_progress: "进行中",
+    completed: "已完成",
+    skipped: "已跳过",
+    running: "执行中",
+    awaiting_approval: "等待确认",
+    awaiting_clarification: "等待澄清",
+    rejected: "已拒绝",
+    expired: "已失效",
+    reconciliation_required: "需要核对",
+    failed: "失败",
+    partially_completed: "部分完成",
+    kept: "已保留",
+    undone: "已撤销",
+  },
   defaults: {
     newBindingName: "新测点",
   },
@@ -686,6 +842,10 @@ export function resolveReactEditorMessages(
     runtimeRules: {
       ...DEFAULT_REACT_EDITOR_MESSAGES.runtimeRules,
       ...override.runtimeRules,
+    },
+    agentWorkspace: {
+      ...DEFAULT_REACT_EDITOR_MESSAGES.agentWorkspace,
+      ...override.agentWorkspace,
     },
     defaults: {
       ...DEFAULT_REACT_EDITOR_MESSAGES.defaults,

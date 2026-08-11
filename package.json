@@ -3,15 +3,24 @@
   "private": true,
   "packageManager": "pnpm@10.30.2",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "dev": "pnpm -C apps/playground dev",
+    "dev:agent-server": "pnpm -C apps/agent-server dev",
     "dev:http-dataset-server": "pnpm -C apps/http-dataset-server dev",
     "dev:react": "pnpm -C apps/react-playground dev",
     "build:react": "pnpm -C apps/react-playground build",
     "test:http-dataset-server": "pnpm -C apps/http-dataset-server test",
+    "test:agent-server": "pnpm -C apps/agent-server test",
+    "test:agent-server:database": "pnpm -C apps/agent-server test:database",
+    "test:agent-server:deepseek-smoke": "pnpm -C apps/agent-server test:deepseek-smoke",
+    "test:agent-server:oci": "node apps/agent-server/scripts/oci-smoke.mjs",
+    "test:release": "node scripts/release-smoke.mjs",
+    "test:release-workflow": "node --test scripts/release-workflow.test.mjs",
     "test:react": "pnpm -C apps/react-playground test",
+    "test": "pnpm -r test",
+    "test:agent-mvp": "pnpm test && pnpm test:agent-server:database",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",

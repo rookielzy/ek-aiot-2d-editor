@@ -20,8 +20,7 @@
   - 兼容：v3 正交管道的默认编辑体验不变（corner handles + dogleg 插入/删除）
 - 数据通信闭环：
   - HTTP 轮询 connector 与 WebSocket connector 可在宿主侧稳定运行，持续输出 `bindingValues`
-  - 有清晰统一的协议文档（runtime protocol v1），客户按标准即可接入
-  -（可选但强建议）可从 `EditorDocument` 推导 `requiredBindingKeys[]`，辅助宿主“按需订阅/轮询”
+  - 有清晰统一的协议文档（runtime protocol v1），客户按标准即可接入 -（可选但强建议）可从 `EditorDocument` 推导 `requiredBindingKeys[]`，辅助宿主“按需订阅/轮询”
 
 ### 1.3 明确不做（Out of Scope / Non-goals）
 
@@ -61,37 +60,37 @@
 
 ## 3. 核心需求层级列表（Hierarchical Feature List）
 
-| L1 领域（Domain）             | L2 模块（Module）         | L3 功能（Feature）       | L4 子功能（Sub-feature）                                | 功能描述（Description）                                                             | 备注（Notes）                                   |
-| ----------------------------- | ------------------------- | ------------------------ | -------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------- |
-| 1. 拓扑表达升级（M1/M2）      | 1.1 自由管道绘制          | 1.1.1 约束切换           | 默认正交；按住 Shift = 自由                              | 同一条管道允许混合正交段与斜线段（polyline）                                         | 不做角度吸附；只做“正交约束 on/off”            |
-|                               |                           | 1.1.2 自由吸附            | x/y 双轴吸附（自由）                                     | 吸附开启时，自由模式下点位可同时吸附网格与节点 bbox 边/中线（x/y 都可命中）           | 正交模式仍保持轴向吸附，避免段偏斜             |
-|                               | 1.2 自由管道编辑          | 1.2.1 handles 策略       | 正交：corner；polyline：全点（含端点）                   | 正交管道保持 v3 corner handles；自由折线管道显示所有顶点 handles，端点可拖拽          | pipe 类型判定以当前 points 形态为准            |
-|                               |                           | 1.2.2 顶点拖拽            | 正交默认保持正交；Shift 临时自由                         | 正交管道拖拽拐点默认保持正交（v3 行为）；按住 Shift 可自由拖拽（产生斜线段，转 polyline） | 保持 v3 默认体验                                |
-|                               |                           | 1.2.3 插点/删点（polyline） | 双击线段插点；双击 handle 删点                           | 自由折线管道：双击线段在最近线段投影点插入顶点；双击顶点 handle 删除该点（≥2 点约束） | 不引入“点选择态”；不做复杂编辑 UI              |
-| 2. Runtime 数据通信（M3）     | 2.1 统一协议（v1）         | 2.1.1 message shape      | snapshot/patch/error                                     | 定义统一 JSON 协议；`bindingValues` 的唯一数据源可来自 HTTP/WS，但格式一致             | 版本字段 `v=1`；值类型固定                      |
-|                               |                           | 2.1.2 WS subscribe        | subscribe/unsubscribe                                    | WebSocket 支持按 keys 订阅/取消订阅                                                   | keys 基于 `deviceId:propertyId`                 |
-|                               | 2.2 官方 Connector         | 2.2.1 HTTP 轮询           | start/stop；节流；错误回调                               | 宿主可用轮询 connector 获取 snapshot/patch 并输出合并后的 `bindingValues`             | 不内置到 EditorShell                             |
-|                               |                           | 2.2.2 WebSocket           | start/stop；重连/backoff；节流                           | 宿主可用 WS connector 订阅 keys 并持续接收 patch/snapshot，输出 `bindingValues`        | 支持重连；指数回退上限                           |
-|                               | 2.3 按需订阅（可选）       | 2.3.1 keys 提取器         | `collectRequiredBindingKeys(doc)`                        | 从 `EditorDocument` 推导需要的 binding keys（测点文本/规则/pipe flow/speed）           | 降低“订阅全量”维护成本                           |
-| 3. 文档与集成（M4）           | 3.1 Docs                  | 3.1.1 data-protocol 文档  | `docs/data-protocol.md`                                  | 写清 HTTP/WS 接入标准、payload 示例、错误语义、节流建议                               | 面向客户；可直接作为接入规范                     |
-|                               |                           | 3.1.2 integration 更新     | `docs/integration.md` 链接与示例                         | 增加 connector 使用示例：connector → bindingValues → EditorShell(display)             | EditorShell props 契约不变                        |
-|                               | 3.2 交互口径更新           | 3.2.1 interactions 更新    | draw/edit-pipe 新交互说明                                | 更新 Shift 约束切换、polyline 插点/删点交互说明                                        | 避免实现/文档漂移                                |
+| L1 领域（Domain）         | L2 模块（Module）    | L3 功能（Feature）          | L4 子功能（Sub-feature）               | 功能描述（Description）                                                                   | 备注（Notes）                       |
+| ------------------------- | -------------------- | --------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------- |
+| 1. 拓扑表达升级（M1/M2）  | 1.1 自由管道绘制     | 1.1.1 约束切换              | 默认正交；按住 Shift = 自由            | 同一条管道允许混合正交段与斜线段（polyline）                                              | 不做角度吸附；只做“正交约束 on/off” |
+|                           |                      | 1.1.2 自由吸附              | x/y 双轴吸附（自由）                   | 吸附开启时，自由模式下点位可同时吸附网格与节点 bbox 边/中线（x/y 都可命中）               | 正交模式仍保持轴向吸附，避免段偏斜  |
+|                           | 1.2 自由管道编辑     | 1.2.1 handles 策略          | 正交：corner；polyline：全点（含端点） | 正交管道保持 v3 corner handles；自由折线管道显示所有顶点 handles，端点可拖拽              | pipe 类型判定以当前 points 形态为准 |
+|                           |                      | 1.2.2 顶点拖拽              | 正交默认保持正交；Shift 临时自由       | 正交管道拖拽拐点默认保持正交（v3 行为）；按住 Shift 可自由拖拽（产生斜线段，转 polyline） | 保持 v3 默认体验                    |
+|                           |                      | 1.2.3 插点/删点（polyline） | 双击线段插点；双击 handle 删点         | 自由折线管道：双击线段在最近线段投影点插入顶点；双击顶点 handle 删除该点（≥2 点约束）     | 不引入“点选择态”；不做复杂编辑 UI   |
+| 2. Runtime 数据通信（M3） | 2.1 统一协议（v1）   | 2.1.1 message shape         | snapshot/patch/error                   | 定义统一 JSON 协议；`bindingValues` 的唯一数据源可来自 HTTP/WS，但格式一致                | 版本字段 `v=1`；值类型固定          |
+|                           |                      | 2.1.2 WS subscribe          | subscribe/unsubscribe                  | WebSocket 支持按 keys 订阅/取消订阅                                                       | keys 基于 `deviceId:propertyId`     |
+|                           | 2.2 官方 Connector   | 2.2.1 HTTP 轮询             | start/stop；节流；错误回调             | 宿主可用轮询 connector 获取 snapshot/patch 并输出合并后的 `bindingValues`                 | 不内置到 EditorShell                |
+|                           |                      | 2.2.2 WebSocket             | start/stop；重连/backoff；节流         | 宿主可用 WS connector 订阅 keys 并持续接收 patch/snapshot，输出 `bindingValues`           | 支持重连；指数回退上限              |
+|                           | 2.3 按需订阅（可选） | 2.3.1 keys 提取器           | `collectRequiredBindingKeys(doc)`      | 从 `EditorDocument` 推导需要的 binding keys（测点文本/规则/pipe flow/speed）              | 降低“订阅全量”维护成本              |
+| 3. 文档与集成（M4）       | 3.1 Docs             | 3.1.1 data-protocol 文档    | `docs/data-protocol.md`                | 写清 HTTP/WS 接入标准、payload 示例、错误语义、节流建议                                   | 面向客户；可直接作为接入规范        |
+|                           |                      | 3.1.2 integration 更新      | `docs/integration.md` 链接与示例       | 增加 connector 使用示例：connector → bindingValues → EditorShell(display)                 | EditorShell props 契约不变          |
+|                           | 3.2 交互口径更新     | 3.2.1 interactions 更新     | draw/edit-pipe 新交互说明              | 更新 Shift 约束切换、polyline 插点/删点交互说明                                           | 避免实现/文档漂移                   |
 
 ## 4. 功能优先级评估（Priority Table）
 
 > 方法：MoSCoW + 里程碑。  
 > 原则：先兑现“自由折线可画可改”，再兑现“标准协议 + connector 可接可用”，最后收口 docs。
 
-| 功能（Feature）                            | Method | 优先级 | 成本 | 依赖                                 | 里程碑 | 依据（Rationale）                               |
-| ------------------------------------------ | ------ | ------ | ---- | ------------------------------------ | ------ | ---------------------------------------------- |
-| draw-pipe Shift 自由折线（含双轴吸附）     | MoSCoW | Must   | M    | stage tool state / snapping          | M1     | 核心价值：让管道更自由；且不破 v3 默认正交      |
-| edit-pipe polyline handles + 顶点拖拽      | MoSCoW | Must   | L    | stage vertex system                  | M2     | 没有编辑能力，自由绘制不可用                   |
-| polyline 插点/删点（双击线段/双击 handle） | MoSCoW | Must   | M    | polyline 线段命中/投影               | M2     | 复杂走线必须能细调                             |
-| Runtime 协议 v1（TS 类型 + 文档）          | MoSCoW | Must   | M    | docs + parse/validate                | M3     | 统一标准；客户可按规范接入                     |
-| HTTP 轮询 connector                        | MoSCoW | Must   | M    | fetch + 协议解析                     | M3     | 覆盖多数存量系统                               |
-| WebSocket connector（含重连/backoff）      | MoSCoW | Must   | M    | WebSocket + 协议解析                 | M3     | 覆盖实时推送场景                               |
-| keys 提取器 `collectRequiredBindingKeys`   | MoSCoW | Should | S    | schema 遍历                          | M3/M4  | 按需订阅；显著降低维护成本                     |
-| docs/interactions + docs/integration 更新  | MoSCoW | Must   | S    | 产品定案                             | M4     | 避免后续集成方误用；保证交付可落地             |
+| 功能（Feature）                            | Method | 优先级 | 成本 | 依赖                        | 里程碑 | 依据（Rationale）                          |
+| ------------------------------------------ | ------ | ------ | ---- | --------------------------- | ------ | ------------------------------------------ |
+| draw-pipe Shift 自由折线（含双轴吸附）     | MoSCoW | Must   | M    | stage tool state / snapping | M1     | 核心价值：让管道更自由；且不破 v3 默认正交 |
+| edit-pipe polyline handles + 顶点拖拽      | MoSCoW | Must   | L    | stage vertex system         | M2     | 没有编辑能力，自由绘制不可用               |
+| polyline 插点/删点（双击线段/双击 handle） | MoSCoW | Must   | M    | polyline 线段命中/投影      | M2     | 复杂走线必须能细调                         |
+| Runtime 协议 v1（TS 类型 + 文档）          | MoSCoW | Must   | M    | docs + parse/validate       | M3     | 统一标准；客户可按规范接入                 |
+| HTTP 轮询 connector                        | MoSCoW | Must   | M    | fetch + 协议解析            | M3     | 覆盖多数存量系统                           |
+| WebSocket connector（含重连/backoff）      | MoSCoW | Must   | M    | WebSocket + 协议解析        | M3     | 覆盖实时推送场景                           |
+| keys 提取器 `collectRequiredBindingKeys`   | MoSCoW | Should | S    | schema 遍历                 | M3/M4  | 按需订阅；显著降低维护成本                 |
+| docs/interactions + docs/integration 更新  | MoSCoW | Must   | S    | 产品定案                    | M4     | 避免后续集成方误用；保证交付可落地         |
 
 ## 5. 数据模型与协议草案（Drafts）
 
@@ -205,4 +204,3 @@ export type BindingValuesClientMessageV1 =
 1. 曲线管道
 2. 角度吸附（45°/多角度）
 3. EditorShell 内置联网与连接管理
-

@@ -72,6 +72,8 @@ function createStage(): StageHandle {
       }
     }),
     setSelection: vi.fn(),
+    setAgentHighlights: vi.fn(),
+    clearAgentHighlights: vi.fn(),
     setBindingValues: vi.fn((values) => {
       values.temperature = 999;
     }),

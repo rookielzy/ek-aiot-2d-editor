@@ -52,6 +52,11 @@ export interface DocumentCommandMergeDescriptor {
   readonly targetKey: string;
 }
 
+export interface DocumentCommandHistoryMetadata {
+  readonly batchId: string;
+  readonly source: "agent";
+}
+
 declare const documentCommandBrand: unique symbol;
 
 /** Public metadata for an issued command. Runtime execution capability stays package-private. */

@@ -44,4 +44,3 @@ export function createPipeAnchorReference(params: {
 
   return { buildPipeAnchorReferenceRects };
 }
-

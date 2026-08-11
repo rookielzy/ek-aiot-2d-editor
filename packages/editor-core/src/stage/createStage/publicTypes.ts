@@ -29,6 +29,11 @@ export interface ExportPngOptions {
   pixelRatio: number;
 }
 
+export interface AgentHighlightCandidate {
+  targetId: string;
+  label: string;
+}
+
 export interface StageHandle {
   stage: Konva.Stage;
   setMode: (mode: EditorModeValue) => void;
@@ -38,6 +43,8 @@ export interface StageHandle {
   setSnappingConfig: (config: SnappingConfig) => void;
   setNodes: (nodes: NodeInstance[]) => void;
   setSelection: (selectedNodeIds: string[]) => void;
+  setAgentHighlights: (candidates: readonly AgentHighlightCandidate[]) => void;
+  clearAgentHighlights: () => void;
   setBindingValues: (bindingValues: BindingValues) => void;
   setUiTheme: (theme: StageUiTheme) => void;
   setUiMessages: (messages: StageUiMessages) => void;

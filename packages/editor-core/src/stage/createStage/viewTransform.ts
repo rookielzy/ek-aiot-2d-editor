@@ -211,7 +211,10 @@ export function createViewTransform(params: {
     const worldSize = params.getWorldSize();
     if (worldSize.width <= 0 || worldSize.height <= 0) return;
 
-    const targetScale = Math.min(stageSize.width / worldSize.width, stageSize.height / worldSize.height);
+    const targetScale = Math.min(
+      stageSize.width / worldSize.width,
+      stageSize.height / worldSize.height,
+    );
     if (!Number.isFinite(targetScale) || targetScale <= 0) return;
 
     applyViewTransform({

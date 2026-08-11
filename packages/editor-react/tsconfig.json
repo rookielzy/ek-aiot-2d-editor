@@ -8,6 +8,7 @@
 
     "baseUrl": ".",
     "paths": {
+      "@ek-aiot/2d-editor-agent": ["../editor-agent/src/index.ts"],
       "@ek-aiot/2d-editor-core": ["../editor-core/src/index.ts"]
     },
 

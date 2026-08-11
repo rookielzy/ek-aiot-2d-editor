@@ -4,10 +4,10 @@ import type { SnappingConfig } from "../../../types/interaction";
 import { resolveSnapOffset, type SnapReferenceRect, type SnapResult } from "../snapping";
 
 export interface PipeSnapHandle {
-  resolvePointSnap: (params: {
+  resolvePointSnap: (params: { point: PipePoint; referenceRects: SnapReferenceRect[] }) => {
     point: PipePoint;
-    referenceRects: SnapReferenceRect[];
-  }) => { point: PipePoint; snap: SnapResult };
+    snap: SnapResult;
+  };
   toAxisSnap: (params: { snap: SnapResult; axis: "x" | "y" }) => SnapResult;
 }
 
@@ -32,10 +32,10 @@ export function createPipeSnap(params: {
     return { gridSize, thresholdWorld };
   }
 
-  function resolvePointSnap(input: {
+  function resolvePointSnap(input: { point: PipePoint; referenceRects: SnapReferenceRect[] }): {
     point: PipePoint;
-    referenceRects: SnapReferenceRect[];
-  }): { point: PipePoint; snap: SnapResult } {
+    snap: SnapResult;
+  } {
     const point = input.point;
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return { point, snap: EMPTY_SNAP };
 
