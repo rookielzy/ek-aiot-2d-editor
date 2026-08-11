@@ -6,9 +6,11 @@ const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.me
 const developmentPackages = Object.keys(packageJson.devDependencies ?? {});
 const suffix = `${process.pid}-${Date.now()}`;
 const image = process.env.AGENT_SERVER_OCI_IMAGE || `ek-aiot-agent-server:smoke-${suffix}`;
-const source = "https://github.com/rookielzy/ek-aiot-2d-editor";
-const revision = run("git", ["rev-parse", "HEAD"]);
-const version = `${packageJson.version}-smoke`;
+const source =
+  process.env.AGENT_SERVER_OCI_SOURCE || "https://github.com/rookielzy/ek-aiot-2d-editor";
+const revision = process.env.AGENT_SERVER_OCI_REVISION || run("git", ["rev-parse", "HEAD"]);
+const version = process.env.AGENT_SERVER_OCI_VERSION || `${packageJson.version}-smoke`;
+const skipBuild = process.env.AGENT_SERVER_OCI_SKIP_BUILD === "1";
 const network = `agent-server-smoke-${suffix}`;
 const unavailableContainer = `agent-server-unavailable-${suffix}`;
 const postgresContainer = `agent-server-postgres-${suffix}`;
@@ -18,20 +20,24 @@ const unavailablePassword = `unavailable-db-${suffix}`;
 const cleanupContainers = [unavailableContainer, agentContainer, postgresContainer];
 
 try {
-  await runStreaming("docker", [
-    "build",
-    "--file",
-    "apps/agent-server/Dockerfile",
-    "--tag",
-    image,
-    "--build-arg",
-    `VERSION=${version}`,
-    "--build-arg",
-    `SOURCE=${source}`,
-    "--build-arg",
-    `REVISION=${revision}`,
-    ".",
-  ]);
+  if (skipBuild) {
+    run("docker", ["image", "inspect", image]);
+  } else {
+    await runStreaming("docker", [
+      "build",
+      "--file",
+      "apps/agent-server/Dockerfile",
+      "--tag",
+      image,
+      "--build-arg",
+      `VERSION=${version}`,
+      "--build-arg",
+      `SOURCE=${source}`,
+      "--build-arg",
+      `REVISION=${revision}`,
+      ".",
+    ]);
+  }
 
   verifyImageMetadata();
   verifyProductionRuntime();

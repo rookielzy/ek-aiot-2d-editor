@@ -40,6 +40,9 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Verify release workflow contract
+        run: pnpm test:release-workflow
+
       - name: Run MVP acceptance tests
         run: pnpm test:agent-mvp
 

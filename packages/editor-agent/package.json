@@ -1,6 +1,6 @@
 {
   "name": "@ek-aiot/2d-editor-agent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "files": [
     "dist"
@@ -15,7 +15,7 @@
     }
   },
   "publishConfig": {
-    "access": "public"
+    "access": "restricted"
   },
   "scripts": {
     "build": "vite build && tsc -p tsconfig.build.json && node scripts/check-bundle.mjs",
@@ -25,7 +25,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@ek-aiot/agent-protocol": "workspace:*"
+    "@ek-aiot/agent-protocol": "workspace:0.2.0"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

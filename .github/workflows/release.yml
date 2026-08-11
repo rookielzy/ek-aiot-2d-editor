@@ -1,0 +1,287 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: synchronized-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.1
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Resolve release version
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          test "v${version}" = "$GITHUB_REF_NAME"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Check formatting
+        run: pnpm format:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build
+        run: pnpm build
+
+      - name: Run MVP acceptance tests
+        run: pnpm test:agent-mvp
+
+      - name: Verify release workflow contract
+        run: pnpm test:release-workflow
+
+      - name: Pack and verify npm release candidates
+        run: pnpm test:release
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_ARTIFACTS_DIR: release-artifacts
+
+      - name: Build Agent Server release candidate
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          SOURCE: https://github.com/${{ github.repository }}
+        run: |
+          docker build \
+            --file apps/agent-server/Dockerfile \
+            --tag "agent-server-release-candidate:${RELEASE_VERSION}" \
+            --build-arg "VERSION=${RELEASE_VERSION}" \
+            --build-arg "SOURCE=${SOURCE}" \
+            --build-arg "REVISION=${GITHUB_SHA}" \
+            .
+
+      - name: Smoke Agent Server release candidate
+        run: pnpm test:agent-server:oci
+        env:
+          AGENT_SERVER_OCI_IMAGE: agent-server-release-candidate:${{ steps.release.outputs.version }}
+          AGENT_SERVER_OCI_VERSION: ${{ steps.release.outputs.version }}
+          AGENT_SERVER_OCI_SOURCE: https://github.com/${{ github.repository }}
+          AGENT_SERVER_OCI_REVISION: ${{ github.sha }}
+          AGENT_SERVER_OCI_SKIP_BUILD: "1"
+
+      - name: Save Agent Server release candidate
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          docker save "agent-server-release-candidate:${RELEASE_VERSION}" \
+            | gzip > release-artifacts/agent-server-image.tar.gz
+
+      - name: Upload verified release candidates
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-candidates-${{ steps.release.outputs.version }}
+          path: release-artifacts
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    env:
+      RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/ek-aiot-agent-server
+    steps:
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.1
+          registry-url: https://registry.npmjs.org
+
+      - name: Download verified release candidates
+        uses: actions/download-artifact@v4
+        with:
+          name: release-candidates-${{ needs.verify.outputs.version }}
+          path: release-artifacts
+
+      - name: Inspect existing synchronized release
+        id: release-state
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "complete=false" >> "$GITHUB_OUTPUT"
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            exit 0
+          fi
+
+          draft="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}" --jq .draft)"
+          if [ "$draft" = "true" ]; then
+            exit 0
+          fi
+
+          candidates="release-artifacts/npm-candidates.json"
+          existing_manifest="${RUNNER_TEMP}/release-manifest.json"
+          gh release download "$GITHUB_REF_NAME" \
+            --pattern release-manifest.json \
+            --output "$existing_manifest"
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const candidates = JSON.parse(readFileSync(process.argv[1], "utf8"));
+            const existing = JSON.parse(readFileSync(process.argv[2], "utf8"));
+            const expectedPackages = candidates.packages.map(({ name }) => name);
+            if (existing.version !== candidates.version) throw new Error("Release version mismatch.");
+            if (JSON.stringify(existing.npmPackages) !== JSON.stringify(expectedPackages)) {
+              throw new Error("Release npm package set mismatch.");
+            }
+            const imagePattern = new RegExp(`^${process.env.IMAGE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}@sha256:[0-9a-f]{64}$`);
+            if (!imagePattern.test(existing.agentServerImage)) {
+              throw new Error("Release image digest is invalid.");
+            }
+          ' "$candidates" "$existing_manifest"
+          echo "complete=true" >> "$GITHUB_OUTPUT"
+          echo "Release ${GITHUB_REF_NAME} is already complete." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish restricted npm packages
+        if: steps.release-state.outputs.complete != 'true'
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          candidates="release-artifacts/npm-candidates.json"
+          packages=()
+          tarballs=()
+          declare -a publish_required
+
+          while IFS=$'\t' read -r package tarball; do
+            packages+=("$package")
+            tarballs+=("$tarball")
+          done < <(node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const manifest = JSON.parse(readFileSync(process.argv[1], "utf8"));
+            for (const candidate of manifest.packages) {
+              console.log(`${candidate.name}\t${candidate.tarball}`);
+            }
+          ' "$candidates")
+
+          for index in "${!packages[@]}"; do
+            package="${packages[$index]}"
+            tarball="release-artifacts/${tarballs[$index]}"
+            test -f "$tarball"
+            local_integrity="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)"
+            if registry_integrity="$(npm view "${package}@${RELEASE_VERSION}" dist.integrity 2>/dev/null)"; then
+              test "$registry_integrity" = "$local_integrity"
+              publish_required[$index]=0
+            else
+              publish_required[$index]=1
+            fi
+          done
+
+          for index in "${!packages[@]}"; do
+            if [ "${publish_required[$index]}" = 1 ]; then
+              npm publish "release-artifacts/${tarballs[$index]}" --access restricted --provenance
+            fi
+          done
+
+      - name: Log in to GHCR
+        if: steps.release-state.outputs.complete != 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Load verified Agent Server image
+        if: steps.release-state.outputs.complete != 'true'
+        run: docker load --input release-artifacts/agent-server-image.tar.gz
+
+      - name: Publish Agent Server image
+        if: steps.release-state.outputs.complete != 'true'
+        id: image
+        shell: bash
+        run: |
+          set -euo pipefail
+          versioned_image="${IMAGE}:${RELEASE_VERSION}"
+          docker tag "agent-server-release-candidate:${RELEASE_VERSION}" "$versioned_image"
+          push_output="$(docker push "$versioned_image" 2>&1)"
+          printf '%s\n' "$push_output"
+          digest="$(printf '%s\n' "$push_output" \
+            | sed -n 's/.*digest: \(sha256:[0-9a-f]\{64\}\).*/\1/p' \
+            | tail -n 1)"
+          test -n "$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Published ${versioned_image}@${digest}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify Agent Server image is private
+        if: steps.release-state.outputs.complete != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker logout ghcr.io
+          if docker manifest inspect "${IMAGE}:${RELEASE_VERSION}" >/dev/null 2>&1; then
+            echo "${IMAGE}:${RELEASE_VERSION} is anonymously readable" >&2
+            exit 1
+          fi
+
+      - name: Mark synchronized release complete
+        if: steps.release-state.outputs.complete != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidates="release-artifacts/npm-candidates.json"
+          manifest="release-artifacts/release-manifest.json"
+          node --input-type=module -e '
+            import { readFileSync, writeFileSync } from "node:fs";
+            const candidates = JSON.parse(readFileSync(process.argv[1], "utf8"));
+            const manifest = {
+              version: candidates.version,
+              npmPackages: candidates.packages.map(({ name }) => name),
+              agentServerImage: `${process.env.IMAGE}@${process.env.IMAGE_DIGEST}`,
+            };
+            writeFileSync(process.argv[2], `${JSON.stringify(manifest, null, 2)}\n`);
+          ' "$candidates" "$manifest"
+
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            draft="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}" --jq .draft)"
+            test "$draft" = "true"
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --verify-tag \
+              --draft \
+              --title "EK AIoT 2D Editor ${RELEASE_VERSION}" \
+              --notes "Verified npm and Agent Server release. OCI: ${IMAGE}@${IMAGE_DIGEST}"
+          fi
+          gh release upload "$GITHUB_REF_NAME" "$manifest" --clobber
+          gh release edit "$GITHUB_REF_NAME" \
+            --draft=false \
+            --title "EK AIoT 2D Editor ${RELEASE_VERSION}" \
+            --notes "Verified npm and Agent Server release. OCI: ${IMAGE}@${IMAGE_DIGEST}"

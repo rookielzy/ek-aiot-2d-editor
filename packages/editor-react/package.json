@@ -1,6 +1,6 @@
 {
   "name": "@ek-aiot/2d-editor-react",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "type": "module",
   "files": [
     "dist"
@@ -17,7 +17,7 @@
     "./style.css": "./dist/style.css"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "restricted"
   },
   "scripts": {
     "build": "vite build && tsc -p tsconfig.build.json && pnpm build:style",
@@ -28,8 +28,8 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@ek-aiot/2d-editor-agent": "workspace:*",
-    "@ek-aiot/2d-editor-core": "workspace:*"
+    "@ek-aiot/2d-editor-agent": "workspace:0.2.0",
+    "@ek-aiot/2d-editor-core": "workspace:0.2.0"
   },
   "peerDependencies": {
     "konva": "^10.2.0",
