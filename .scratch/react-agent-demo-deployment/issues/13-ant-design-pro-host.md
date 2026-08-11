@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-- [ ] 新私有宿主使用 Ant Design Pro V6、React 19 和 Umi Max 4，并安装正式私有 npm 制品
+- [ ] 新私有宿主使用 Ant Design Pro V6、React 19 和 Umi Max 4，并安装正式公开 npm 制品
 - [ ] 未登录或用户信息返回 401 时进入登录流程，已登录时显示稳定用户身份
 - [ ] 用户信息接口 JSON 与可信 userId 响应头契约得到集成验证
 - [ ] 编辑器页面使用稳定全高桌面布局，支持拖放、选择、移动、属性编辑和 undo/redo

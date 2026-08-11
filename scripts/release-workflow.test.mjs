@@ -30,7 +30,8 @@ test("release workflow publishes only a fully verified tag", () => {
   assert.match(workflow, /packages: write/);
   assert.match(workflow, /NODE_AUTH_TOKEN: \$\{\{ secrets\.NPM_TOKEN \}\}/);
   assert.match(workflow, /tarball="\.\/release-artifacts\/\$\{tarballs\[\$index\]\}"/);
-  assert.match(workflow, /npm publish "\$tarball" --access restricted/);
+  assert.match(workflow, /npm publish "\$tarball" --access public/);
+  assert.doesNotMatch(workflow, /npm publish .*--access restricted/);
   assert.doesNotMatch(workflow, /tarball="release-artifacts\//);
   assert.doesNotMatch(workflow, /npm publish "release-artifacts\//);
   assert.match(workflow, /password: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);

@@ -62,8 +62,8 @@ function validateManifest(manifest, releasePackage, source, packed) {
     `${releasePackage.name} must be version ${releaseVersion}, received ${String(manifest.version)}.`,
   );
   assert(
-    manifest.publishConfig?.access === "restricted",
-    `${releasePackage.name} must publish with restricted access.`,
+    manifest.publishConfig?.access === "public",
+    `${releasePackage.name} must publish with public access.`,
   );
   assert(
     JSON.stringify(manifest.files) === JSON.stringify(["dist"]),

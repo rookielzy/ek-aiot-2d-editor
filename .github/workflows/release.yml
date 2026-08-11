@@ -166,7 +166,7 @@ jobs:
           echo "complete=true" >> "$GITHUB_OUTPUT"
           echo "Release ${GITHUB_REF_NAME} is already complete." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish restricted npm packages
+      - name: Publish public npm packages
         if: steps.release-state.outputs.complete != 'true'
         shell: bash
         env:
@@ -205,7 +205,7 @@ jobs:
           for index in "${!packages[@]}"; do
             if [ "${publish_required[$index]}" = 1 ]; then
               tarball="./release-artifacts/${tarballs[$index]}"
-              npm publish "$tarball" --access restricted
+              npm publish "$tarball" --access public
             fi
           done
 
