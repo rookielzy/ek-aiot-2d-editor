@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -39,23 +40,56 @@ describe("Agent server process lifecycle", () => {
     expect(result.stdout).toContain('"status":"timed_out"');
   });
 
-  it("fails startup safely when PostgreSQL is unavailable", async () => {
+  it("stays diagnosable and not ready when PostgreSQL is unavailable", async () => {
     const databaseSecret = "database-password-secret";
+    const port = await findAvailablePort();
     const child = startTypeScriptProcess(mainPath, {
       DATABASE_URL: `postgresql://agent:${databaseSecret}@127.0.0.1:1/agent?connect_timeout=1`,
       AGENT_SERVER_DATABASE_CONNECTION_TIMEOUT_MS: "100",
-      AGENT_SERVER_SHUTDOWN_TIMEOUT_MS: "90",
+      AGENT_SERVER_DEPENDENCY_RETRY_MS: "25",
+      AGENT_SERVER_SHUTDOWN_TIMEOUT_MS: "3000",
+      PORT: String(port),
+    });
+    const output = collectOutput(child);
+
+    await output.waitFor('"event":"lifecycle.started"');
+    await output.waitFor('"event":"dependency.error","dependency":"postgres"');
+
+    const liveResponse = await fetch(`http://127.0.0.1:${port}/health/live`);
+    const readyResponse = await fetch(`http://127.0.0.1:${port}/health/ready`);
+
+    expect(liveResponse.status).toBe(200);
+    expect(await liveResponse.json()).toEqual({ status: "live" });
+    expect(readyResponse.status).toBe(503);
+    expect(await readyResponse.json()).toEqual({
+      status: "not_ready",
+      reason: "migrations_pending",
     });
 
-    const result = await collectOutput(child).completed();
+    child.kill("SIGTERM");
+    const result = await output.completed();
 
-    expect(result.code).toBe(1);
+    expect(result.code).toBe(0);
     expect(result.stdout).toContain('"event":"lifecycle.starting"');
-    expect(result.stdout).toContain('"event":"lifecycle.startup_failed"');
+    expect(result.stdout).toContain('"event":"dependency.error","dependency":"postgres"');
     expect(result.stdout).not.toContain(databaseSecret);
     expect(result.stderr).not.toContain(databaseSecret);
-  });
+  }, 30_000);
 });
+
+async function findAvailablePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Expected an assigned TCP port.");
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  });
+  return address.port;
+}
 
 function startTypeScriptProcess(
   entrypoint: string,
@@ -90,7 +124,7 @@ function collectOutput(child: ChildProcessWithoutNullStreams): {
   );
   return {
     async waitFor(marker) {
-      const deadline = Date.now() + 5_000;
+      const deadline = Date.now() + 15_000;
       while (!stdout.includes(marker)) {
         if (child.exitCode !== null) {
           throw new Error(`Child exited before marker. stdout=${stdout} stderr=${stderr}`);

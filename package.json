@@ -15,6 +15,7 @@
     "test:agent-server": "pnpm -C apps/agent-server test",
     "test:agent-server:database": "pnpm -C apps/agent-server test:database",
     "test:agent-server:deepseek-smoke": "pnpm -C apps/agent-server test:deepseek-smoke",
+    "test:agent-server:oci": "node apps/agent-server/scripts/oci-smoke.mjs",
     "test:react": "pnpm -C apps/react-playground test",
     "test": "pnpm -r test",
     "test:agent-mvp": "pnpm test && pnpm test:agent-server:database",

@@ -22,6 +22,38 @@ DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/agent \
 pnpm dev:agent-server
 ```
 
+## OCI 镜像
+
+生产镜像使用 Node.js 22 运行编译后的服务，以非特权 `node` 用户启动，且不包含 workspace
+源码、TypeScript、Vitest 或其他开发依赖。构建时必须提供版本、源码仓库和提交身份：
+
+```bash
+docker build -f apps/agent-server/Dockerfile \
+  --build-arg VERSION=0.1.0 \
+  --build-arg SOURCE=https://github.com/rookielzy/ek-aiot-2d-editor \
+  --build-arg REVISION="$(git rev-parse HEAD)" \
+  -t ek-aiot-agent-server:0.1.0 .
+```
+
+数据库和模型配置只在启动容器时通过环境或部署平台的 secret 注入，不作为 build arg：
+
+```bash
+docker run --rm -p 5178:5178 \
+  --env-file /run/secrets/agent-server.env \
+  ek-aiot-agent-server:0.1.0
+```
+
+镜像 healthcheck 调用 `/health/ready`。PostgreSQL 暂时不可用时，HTTP liveness 仍可用于诊断，
+readiness 返回 `migrations_pending`；服务按固定间隔重试迁移，数据库恢复后再启动 pg-boss worker
+并转为 ready。容器收到 `SIGTERM` 后按 HTTP、worker、数据库的顺序关闭。
+
+需要 Docker 的完整黑盒验收会构建镜像、检查 OCI metadata 与 production dependency closure，
+再通过临时 PostgreSQL 验证迁移、能力协商、命令、SSE 和 fake-model Agent 回合：
+
+```bash
+pnpm test:agent-server:oci
+```
+
 服务端可选配置：`DEEPSEEK_BASE_URL`、`DEEPSEEK_MODEL`（默认
 `deepseek-v4-pro`）、`DEEPSEEK_REASONING_EFFORT`（`high` 或 `max`）和
 `DEEPSEEK_REQUEST_TIMEOUT_MS`。thinking mode 固定启用。凭证只由
@@ -48,6 +80,7 @@ SSE）、pg-boss worker 和 Kysely/PostgreSQL 连接。默认总上限为 30 秒
 
 - `AGENT_SERVER_SHUTDOWN_TIMEOUT_MS`：关闭总上限，默认 `30000`。
 - `AGENT_SERVER_DATABASE_CONNECTION_TIMEOUT_MS`：新建 PostgreSQL 连接的上限，默认 `5000`。
+- `AGENT_SERVER_DEPENDENCY_RETRY_MS`：启动时重试 PostgreSQL 迁移的间隔，默认 `5000`。
 
 ## 演示数据保留
 

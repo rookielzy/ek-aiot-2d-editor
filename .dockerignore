@@ -1,0 +1,12 @@
+.git
+.github
+.scratch
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/*.key
+**/*.pem
+**/*.p12
+coverage
+docs

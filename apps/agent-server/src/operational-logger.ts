@@ -41,7 +41,7 @@ export type OperationalLogEvent =
       status: "completed" | "failed" | "timed_out";
       durationMs: number;
     }
-  | { event: "dependency.error"; dependency: "pg_boss"; errorName: string }
+  | { event: "dependency.error"; dependency: "postgres" | "pg_boss"; errorName: string }
   | {
       event: "http.request.completed";
       requestId: string;

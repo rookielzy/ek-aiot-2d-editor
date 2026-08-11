@@ -30,6 +30,7 @@ import {
 import { createTurnWorker } from "./turn-worker.js";
 
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 30_000;
+const DEFAULT_DEPENDENCY_RETRY_MS = 5_000;
 
 function requiredConnectionString(): string {
   const connectionString = process.env.DATABASE_URL?.trim();
@@ -68,8 +69,13 @@ async function runAgentServer(logger: OperationalLogger): Promise<void> {
     "AGENT_SERVER_DATABASE_CONNECTION_TIMEOUT_MS",
     5_000,
   );
+  const dependencyRetryMs = positiveIntegerEnvironment(
+    "AGENT_SERVER_DEPENDENCY_RETRY_MS",
+    DEFAULT_DEPENDENCY_RETRY_MS,
+  );
   let database: ReturnType<typeof createAgentDatabase> | undefined;
   let boss: PgBoss | undefined;
+  let bossStarted = false;
   let server: ReturnType<typeof createAgentServer> | undefined;
   let health: ReturnType<typeof createAgentServerHealth> | undefined;
   let httpClosePromise: Promise<void> | undefined;
@@ -89,7 +95,9 @@ async function runAgentServer(logger: OperationalLogger): Promise<void> {
     },
     closeHttp: startHttpClose,
     stopWorker: () =>
-      boss?.stop({ graceful: true, timeout: workerStopTimeoutMs }) ?? Promise.resolve(),
+      bossStarted && boss
+        ? boss.stop({ graceful: true, timeout: workerStopTimeoutMs })
+        : Promise.resolve(),
     closeDatabase: () => database?.destroy() ?? Promise.resolve(),
     logger,
     shutdownTimeoutMs,
@@ -103,9 +111,6 @@ async function runAgentServer(logger: OperationalLogger): Promise<void> {
     health = createAgentServerHealth(async () => {
       await sql`select 1`.execute(database!);
     });
-    await migrateAgentDatabase(database);
-    health.markMigrationsComplete();
-
     boss = new PgBoss(connectionString);
     boss.on("error", (error) => {
       logger.error({
@@ -114,12 +119,7 @@ async function runAgentServer(logger: OperationalLogger): Promise<void> {
         errorName: errorName(error),
       });
     });
-    await boss.start();
-    await ensureTurnWakeupQueue(boss);
-    await ensureAgentRetentionQueue(boss);
-    await scheduleAgentRetentionCleanup(boss);
     const turnWakeupPublisher = createPgBossTurnWakeupPublisher(boss, logger);
-    await recoverActiveTurnWakeups(database, turnWakeupPublisher, logger);
     const model = withOperationalModelLogging(baseModel, logger);
     const turnWorker = createTurnWorker(database, model);
     const application: AgentServerApplication = createPostgresAgentApplication(database, {
@@ -134,15 +134,38 @@ async function runAgentServer(logger: OperationalLogger): Promise<void> {
     });
     installAgentServerSignalHandlers(process, lifecycle);
 
+    await server.listen({ host, port });
+    health.markLive();
+    logger.info({ event: "lifecycle.started", host, port });
+
+    while (health.isLive()) {
+      try {
+        await migrateAgentDatabase(database);
+        break;
+      } catch (error) {
+        logger.error({
+          event: "dependency.error",
+          dependency: "postgres",
+          errorName: errorName(error),
+        });
+        await new Promise<void>((resolve) => setTimeout(resolve, dependencyRetryMs));
+      }
+    }
+    if (!health.isLive()) return;
+
+    await boss.start();
+    bossStarted = true;
+    await ensureTurnWakeupQueue(boss);
+    await ensureAgentRetentionQueue(boss);
+    await scheduleAgentRetentionCleanup(boss);
+    await recoverActiveTurnWakeups(database, turnWakeupPublisher, logger);
     await startPgBossTurnWorker(boss, turnWorker, logger);
     await startPgBossAgentRetentionWorker(
       boss,
       { run: () => runAgentRetentionCleanup(database!) },
       logger,
     );
-    await server.listen({ host, port });
-    health.markLive();
-    logger.info({ event: "lifecycle.started", host, port });
+    health.markMigrationsComplete();
   } catch (error) {
     await lifecycle.shutdown("startup_failure");
     throw error;
