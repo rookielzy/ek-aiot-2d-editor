@@ -205,7 +205,7 @@ jobs:
 
           for index in "${!packages[@]}"; do
             if [ "${publish_required[$index]}" = 1 ]; then
-              npm publish "release-artifacts/${tarballs[$index]}" --access restricted --provenance
+              npm publish "release-artifacts/${tarballs[$index]}" --access restricted
             fi
           done
 
