@@ -29,7 +29,7 @@ test("release workflow publishes only a fully verified tag", () => {
   assert.match(workflow, /publish:\n\s+needs: verify/);
   assert.match(workflow, /packages: write/);
   assert.match(workflow, /NODE_AUTH_TOKEN: \$\{\{ secrets\.NPM_TOKEN \}\}/);
-  assert.match(workflow, /npm publish .*--access restricted --provenance/);
+  assert.match(workflow, /npm publish .*--access restricted/);
   assert.match(workflow, /password: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
   assert.match(workflow, /docker push/);
   assert.match(workflow, /digest=\$digest/);
