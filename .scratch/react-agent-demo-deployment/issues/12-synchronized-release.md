@@ -1,6 +1,6 @@
 # 12 — 同步发布 0.2.0 npm 与 OCI 制品
 
-**What to build:** 通过一个 Git tag 产生协议兼容的 `0.2.0` 私有 npm 包集合和 Agent Server 私有 GHCR 镜像，并从真实消费者角度验证发布内容。
+**What to build:** 通过一个 Git tag 产生协议兼容的 `0.2.0` 公开 npm 包集合和 Agent Server 私有 GHCR 镜像，并从真实消费者角度验证发布内容。
 
 **Blocked by:** 09 — 补齐 React Agent 安全与恢复流程；11 — 交付可运行的 Agent Server OCI 镜像
 
@@ -8,7 +8,7 @@
 
 - [x] Agent 协议、画布核心、Agent 客户端核心、Vue 壳层和 React 壳层版本均为 0.2.0
 - [x] 内部 npm 依赖使用精确同步版本，发布包中不存在未解析的 workspace 依赖
-- [x] 私有 npm 包使用 restricted access，且只包含声明的 dist、类型和样式制品
+- [x] 公开 npm 包使用 public access，且只包含声明的 dist、类型和样式制品
 - [x] tarball 安装到临时 React 19/Konva 10 消费者后可解析 ESM、类型和 React 样式出口
 - [x] tarball 安装到临时 Vue/Pinia/Konva 消费者后可解析 ESM、类型和 Vue 样式出口
 - [x] Git tag 工作流在所有质量门和消费者 smoke 通过后发布 npm 包与同版本 GHCR 镜像
@@ -19,7 +19,7 @@
 
 五个 npm 发布包统一为 `0.2.0`，内部包使用精确的 `workspace:0.2.0`，并由发布 smoke
 验证 packed manifest 已重写为无 `workspace:` 的精确 `0.2.0`。所有发布包均为
-`restricted`，tarball 内容限制在 npm 元数据和声明的 `dist` 制品。
+`public`，tarball 内容限制在 npm 元数据和声明的 `dist` 制品。
 
 `scripts/release-smoke.mjs` 会打出真实 tarball，并分别安装到 React 19/Konva 10 与
 Vue/Pinia/Konva 临时消费者，验证 ESM、TypeScript 声明和样式出口。tag-only release workflow

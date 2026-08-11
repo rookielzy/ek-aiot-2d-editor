@@ -22,7 +22,7 @@ describe("editor-react bundle externalization", () => {
     expect(packageJson.name).toBe("@ek-aiot/2d-editor-react");
     expect(packageJson.type).toBe("module");
     expect(packageJson.files).toEqual(["dist"]);
-    expect(packageJson.publishConfig?.access).toBe("restricted");
+    expect(packageJson.publishConfig?.access).toBe("public");
 
     expect(packageJson.dependencies?.["@ek-aiot/2d-editor-core"]).toBeDefined();
 

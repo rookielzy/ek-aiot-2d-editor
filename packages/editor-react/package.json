@@ -17,7 +17,7 @@
     "./style.css": "./dist/style.css"
   },
   "publishConfig": {
-    "access": "restricted"
+    "access": "public"
   },
   "scripts": {
     "build": "vite build && tsc -p tsconfig.build.json && pnpm build:style",

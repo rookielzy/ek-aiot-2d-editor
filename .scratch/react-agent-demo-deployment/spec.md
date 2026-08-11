@@ -6,13 +6,13 @@ Status: ready-for-agent
 
 当前 2D Editor 已经提供框架无关的画布核心、Vue 壳层、React 壳层、共享 Agent 协议和可部署形态的参考 Agent 服务，但它们尚未组成一个可供内部人员通过浏览器访问的 React Agent 演示产品。
 
-用户希望新建一个独立、长期维护的 Ant Design Pro 宿主应用，通过私有 npm 包消费编辑器，而不是把具体宿主加入组件仓库。该宿主首先用于内部受限演示：访问者应能登录、完成真实的二维拖放编辑，并通过具有完整执行过程的 AI Agent 修改画布。当前 React 壳层没有 Agent 工作区，Agent 客户端状态与工具执行仍归属 Vue 包；现有 Agent 服务也没有宿主用户授权、演示数据清理、并发限制、容器健康检查和发布镜像。
+用户希望新建一个独立、长期维护的 Ant Design Pro 宿主应用，通过公开 npm 包消费编辑器，而不是把具体宿主加入组件仓库。该宿主首先用于内部受限演示：访问者应能登录、完成真实的二维拖放编辑，并通过具有完整执行过程的 AI Agent 修改画布。当前 React 壳层没有 Agent 工作区，Agent 客户端状态与工具执行仍归属 Vue 包；现有 Agent 服务也没有宿主用户授权、演示数据清理、并发限制、容器健康检查和发布镜像。
 
 本阶段不需要正式画布文档服务。若因此完全跳过文档提交边界，Agent 写工具将无法可靠生成执行回执；若把临时演示状态误当成正式持久化，又会破坏现有文档提交和恢复语义。方案必须明确提供一个短命、受限且可替换的演示文档会话，同时保持未来接入宿主文档服务的接口边界。
 
 ## Solution
 
-创建一个独立私有的 Ant Design Pro V6 / React 19 宿主仓库，作为未来产品宿主的长期基础，但把首个里程碑限定为内部桌面演示。宿主通过 npm 官方私有 `@ek-aiot` scope 消费同步版本的编辑器包，通过 Nginx 接入现有 Cookie 登录体系，并通过 Docker Compose 运行 Nginx、Agent Server 和 PostgreSQL。
+创建一个独立私有的 Ant Design Pro V6 / React 19 宿主仓库，作为未来产品宿主的长期基础，但把首个里程碑限定为内部桌面演示。宿主通过 npm 官方公开 `@ek-aiot` scope 消费同步版本的编辑器包，通过 Nginx 接入现有 Cookie 登录体系，并通过 Docker Compose 运行 Nginx、Agent Server 和 PostgreSQL。
 
 在 2D Editor 仓库中建立独立的 `@ek-aiot/2d-editor-agent` 包，将框架无关的 Agent 状态机、风险策略和工具协调从 Vue 壳层中抽出。Vue 与 React 壳层分别提供响应式绑定、工具端口和界面，并完整实现同一个 Agent 工具目录版本 3。React 壳层新增显式启用的 Agent 能力，未配置时保持现有行为。
 
@@ -20,7 +20,7 @@ Status: ready-for-agent
 
 宿主身份服务继续负责登录、登出和用户信息。Nginx 使用鉴权子请求校验同源 HttpOnly Cookie，从用户信息响应头取得稳定 `userId`，覆盖浏览器可伪造的身份头后再代理 Agent HTTP/SSE。Agent Server 把首次出现的演示 `documentRef` 绑定到该 Agent 授权主体，并拒绝其他用户访问。
 
-本仓库通过 Git tag 同步发布版本化私有 npm 包和私有 GHCR Agent Server 镜像。宿主仓库固定 npm 版本与镜像 digest，拥有最终 Nginx、Docker Compose、证书、认证接入和手动部署工作流。
+本仓库通过 Git tag 同步发布版本化公开 npm 包和私有 GHCR Agent Server 镜像。宿主仓库固定 npm 版本与镜像 digest，拥有最终 Nginx、Docker Compose、证书、认证接入和手动部署工作流。
 
 ## User Stories
 
@@ -72,7 +72,7 @@ Status: ready-for-agent
 46. As an editor maintainer, I want canvas core to remain independent of Agent code, so that non-Agent consumers keep a focused dependency graph.
 47. As an editor maintainer, I want the Agent protocol package to remain free of UI, framework and server implementation dependencies, so that it stays a shared contract.
 48. As an editor maintainer, I want all related npm packages to share one pre-1.0 version, so that a compatible release set is obvious.
-49. As an application host developer, I want to install released private npm packages rather than workspace or Git dependencies, so that the independent application consumes production-like artifacts.
+49. As an application host developer, I want to install released public npm packages rather than workspace or Git dependencies, so that the independent application consumes production-like artifacts.
 50. As an application host developer, I want React, ReactDOM and Konva to remain peer dependencies, so that the host controls framework instances and avoids duplicates.
 51. As an application host developer, I want to configure Agent transport and document commit adapters without knowing the Agent state machine internals, so that host integration stays small.
 52. As an application host developer, I want the user information endpoint to continue returning JSON while also providing a trusted user ID response header, so that both the browser and Nginx can consume it.
@@ -94,7 +94,7 @@ Status: ready-for-agent
 - The work spans two private repositories. The existing 2D Editor repository owns reusable npm packages, the reference Agent Server and its OCI image. A new independent host repository owns the Ant Design Pro application, identity integration, Nginx, certificates, Docker Compose and deployment workflow.
 - The new host is a long-lived product foundation. Its first milestone is deliberately limited to an internal, authenticated, desktop demonstration.
 - The host uses Ant Design Pro V6, React 19 and Umi Max 4. The editor route uses a full-height client-rendered workspace and does not enable SSR for the browser-first editor.
-- Published packages use the existing `@ek-aiot` npm scope with restricted access on the official npm registry.
+- Published packages use the existing `@ek-aiot` npm scope with public access on the official npm registry.
 - The synchronized `0.2.0` release contains the Agent protocol, editor core, shared Agent client core, Vue shell and React shell. Internal dependencies use exact versions. React, ReactDOM, Vue, Pinia and Konva remain peer dependencies of their applicable shells.
 - The framework-neutral Agent client core is published as `@ek-aiot/2d-editor-agent`. It owns the Agent state machine, durable event projection, recovery behavior, risk policy, proposal validation, execution coordination and framework-neutral tool port contracts.
 - The Agent protocol remains a pure Schema and transport contract package. Canvas core remains independent of Agent code.
@@ -132,10 +132,10 @@ Status: ready-for-agent
 - Agent Server provides liveness and readiness endpoints. Readiness verifies that the process has completed migrations and can reach PostgreSQL; model provider availability is tested separately and does not make ordinary readiness depend on an external model request.
 - Agent Server emits structured operational logs for request correlation, principal-safe document identity, turn state, queue outcomes, provider latency and cleanup results. Raw prompts, API keys, Cookie values and raw reasoning are not written to ordinary logs.
 - The demonstration domain uses HTTPS with the supplied certificate. Secure Cookies are never weakened for an HTTP-only deployment.
-- The 2D Editor release workflow runs existing quality gates, validates consumer artifacts, publishes all synchronized private npm packages, builds the Agent Server image and publishes it to the repository owner's private GHCR namespace.
+- The 2D Editor release workflow runs existing quality gates, validates consumer artifacts, publishes all synchronized public npm packages, builds the Agent Server image and publishes it to the repository owner's private GHCR namespace.
 - GitHub Actions publishes GHCR with repository-scoped `GITHUB_TOKEN` package permission. The demonstration host uses a minimum-read deployment credential to pull the private image.
 - The Agent image includes immutable version and source metadata. Host Compose references both the synchronized version tag and resolved image digest.
-- The host repository stores only npm and deployment secrets in GitHub Actions or server secret configuration. It never commits npm tokens, GHCR credentials, model keys or authentication Cookies.
+- The 2D Editor repository stores npm publishing credentials only in GitHub Actions secrets. The host repository stores only deployment secrets in GitHub Actions or server secret configuration. Neither repository commits npm tokens, GHCR credentials, model keys or authentication Cookies.
 - A Git tag initiates artifact publication. Changes merged to `main` run CI but do not publish or deploy.
 - Host deployment is a manually triggered workflow that selects an artifact version, builds the host image, validates configuration, updates the Compose deployment and verifies health before reporting success.
 - The host repository owns the final deployment rollback procedure. Rollback selects the previous host image and previous compatible Agent image/npm build rather than rebuilding source on the server.
@@ -183,7 +183,7 @@ Status: ready-for-agent
 - Topological connections, automatic routing, connection promotion, device data binding, runtime rules or runtime datasets as Agent tools.
 - A framework-specific React tool catalog subset.
 - A new generic host BFF; the existing identity service and Nginx authentication subrequest are used.
-- Public npm packages or Git-based package installation.
+- Git-based package installation.
 - Automatic deployment from every `main` branch commit.
 - Full production observability, on-call policy, disaster recovery, compliance review or formal SLA.
 
