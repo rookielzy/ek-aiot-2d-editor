@@ -1,3 +1,5 @@
+import type { AgentRetentionCleanupResult } from "./retention.js";
+
 export type AgentTurnOperationalStatus =
   | "queued"
   | "running"
@@ -77,6 +79,17 @@ export type OperationalLogEvent =
       event: "queue.job.failed";
       correlationId: string;
       turnId: string;
+      errorName: string;
+      durationMs: number;
+    }
+  | ({
+      event: "retention.cleanup.completed";
+      jobId: string;
+      durationMs: number;
+    } & AgentRetentionCleanupResult)
+  | {
+      event: "retention.cleanup.failed";
+      jobId: string;
       errorName: string;
       durationMs: number;
     }

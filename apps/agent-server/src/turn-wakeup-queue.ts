@@ -1,9 +1,10 @@
 import { performance } from "node:perf_hooks";
 
-import { fromKysely, type PgBoss } from "pg-boss";
+import { fromKysely, type PgBoss, type Queue } from "pg-boss";
 import type { Kysely, Transaction } from "kysely";
 
 import type { AgentDatabase } from "./database.js";
+import { AGENT_RETENTION_MS } from "./retention.js";
 import {
   errorName,
   noopOperationalLogger,
@@ -19,6 +20,10 @@ export interface TurnWakeupPublisher {
 
 export interface TurnWakeupProcessor {
   processTurn(turnId: string): Promise<{ status: AgentTurnOperationalStatus }>;
+}
+
+export interface TurnWakeupQueueAdmin {
+  createQueue(name: string, options?: Omit<Queue, "name">): Promise<void>;
 }
 
 interface TurnWakeupJobData {
@@ -38,11 +43,12 @@ function parseTurnWakeupJobData(value: unknown): TurnWakeupJobData {
   return { turnId: Reflect.get(value, "turnId") as string };
 }
 
-export async function ensureTurnWakeupQueue(boss: PgBoss): Promise<void> {
+export async function ensureTurnWakeupQueue(boss: TurnWakeupQueueAdmin): Promise<void> {
   await boss.createQueue(TURN_WAKEUP_QUEUE, {
     retryLimit: 3,
     retryDelay: 1,
     retryBackoff: true,
+    deleteAfterSeconds: AGENT_RETENTION_MS / 1_000,
   });
 }
 

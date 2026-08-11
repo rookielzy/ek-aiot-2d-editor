@@ -2,9 +2,37 @@ import { describe, expect, it } from "vitest";
 import type { PgBoss } from "pg-boss";
 
 import type { OperationalLogEvent, OperationalLogger } from "../operational-logger.js";
-import { createPgBossTurnWakeupPublisher, startPgBossTurnWorker } from "../turn-wakeup-queue.js";
+import { AGENT_RETENTION_MS } from "../retention.js";
+import {
+  createPgBossTurnWakeupPublisher,
+  ensureTurnWakeupQueue,
+  startPgBossTurnWorker,
+  TURN_WAKEUP_QUEUE,
+  type TurnWakeupQueueAdmin,
+} from "../turn-wakeup-queue.js";
 
 describe("turn wake-up queue operational logging", () => {
+  it("removes completed wake-up jobs after the aggregate retention window", async () => {
+    let queueCall: Parameters<TurnWakeupQueueAdmin["createQueue"]> | undefined;
+    const boss: TurnWakeupQueueAdmin = {
+      createQueue: async (...arguments_) => {
+        queueCall = arguments_;
+      },
+    };
+
+    await ensureTurnWakeupQueue(boss);
+
+    expect(queueCall).toEqual([
+      TURN_WAKEUP_QUEUE,
+      {
+        retryLimit: 3,
+        retryDelay: 1,
+        retryBackoff: true,
+        deleteAfterSeconds: AGENT_RETENTION_MS / 1_000,
+      },
+    ]);
+  });
+
   it("logs a persisted queue outcome without job payload content", async () => {
     const events: OperationalLogEvent[] = [];
     const boss = {

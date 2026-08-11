@@ -14,6 +14,12 @@ import {
 } from "./operational-logger.js";
 import { withOperationalModelLogging } from "./operational-model.js";
 import { resolveTrustedProxyAgentPrincipal } from "./request-principal.js";
+import {
+  ensureAgentRetentionQueue,
+  runAgentRetentionCleanup,
+  scheduleAgentRetentionCleanup,
+  startPgBossAgentRetentionWorker,
+} from "./retention.js";
 import { createAgentServer, type AgentServerApplication } from "./server.js";
 import {
   createPgBossTurnWakeupPublisher,
@@ -110,6 +116,8 @@ async function runAgentServer(logger: OperationalLogger): Promise<void> {
     });
     await boss.start();
     await ensureTurnWakeupQueue(boss);
+    await ensureAgentRetentionQueue(boss);
+    await scheduleAgentRetentionCleanup(boss);
     const turnWakeupPublisher = createPgBossTurnWakeupPublisher(boss, logger);
     await recoverActiveTurnWakeups(database, turnWakeupPublisher, logger);
     const model = withOperationalModelLogging(baseModel, logger);
@@ -127,6 +135,11 @@ async function runAgentServer(logger: OperationalLogger): Promise<void> {
     installAgentServerSignalHandlers(process, lifecycle);
 
     await startPgBossTurnWorker(boss, turnWorker, logger);
+    await startPgBossAgentRetentionWorker(
+      boss,
+      { run: () => runAgentRetentionCleanup(database!) },
+      logger,
+    );
     await server.listen({ host, port });
     health.markLive();
     logger.info({ event: "lifecycle.started", host, port });

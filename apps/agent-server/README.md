@@ -49,6 +49,16 @@ SSE）、pg-boss worker 和 Kysely/PostgreSQL 连接。默认总上限为 30 秒
 - `AGENT_SERVER_SHUTDOWN_TIMEOUT_MS`：关闭总上限，默认 `30000`。
 - `AGENT_SERVER_DATABASE_CONNECTION_TIMEOUT_MS`：新建 PostgreSQL 连接的上限，默认 `5000`。
 
+## 演示数据保留
+
+Agent Server 通过 PostgreSQL 中持久化的 pg-boss 计划每小时检查一次演示数据。只有整个
+`documentRef` 下的回合都已处于完成、停止、失败、部分完成或需要核对状态至少 24 小时，且没有
+仍有效的写执行租约时，才会在单个数据库事务中删除会话、事件、内容、回执、提案、上下文、租约、
+命令墓碑和 Agent 授权主体。活动、排队、等待用户操作或可恢复的中断回合始终保留。
+
+Agent 回合唤醒任务和清理任务完成后同样保留 24 小时，之后由 pg-boss 清除。清理结果日志只包含
+删除计数、耗时和 pg-boss job ID，不包含消息、reasoning 或模型上下文。
+
 ## 运维日志
 
 服务端向 stdout 写入每行一个 JSON 对象的结构化日志，覆盖请求关联、Agent 回合状态、队列

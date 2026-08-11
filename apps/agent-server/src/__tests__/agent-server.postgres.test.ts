@@ -14,10 +14,16 @@ import {
   type CreatePostgresAgentApplicationOptions,
 } from "../application.js";
 import { AgentDocumentAccessDeniedError, type AgentPrincipal } from "../authorization.js";
-import { createAgentDatabase, type AgentDatabase } from "../database.js";
+import { createAgentDatabase, type AgentDatabase, type AgentTurnsTable } from "../database.js";
 import { migrateAgentDatabase } from "../migrate.js";
 import { AgentModelError } from "../model-error.js";
 import type { ModelContextProjection } from "../model-context.js";
+import {
+  AGENT_RETENTION_QUEUE,
+  ensureAgentRetentionQueue,
+  runAgentRetentionCleanup,
+  scheduleAgentRetentionCleanup,
+} from "../retention.js";
 import {
   resolveTrustedProxyAgentPrincipal as resolvePrincipal,
   TRUSTED_AGENT_PRINCIPAL_HEADER as PRINCIPAL_HEADER,
@@ -71,15 +77,41 @@ describeDatabase("Agent server PostgreSQL application", () => {
   const createConversation = async (
     application: ReturnType<typeof createApplication>,
     conversationId: string,
+    documentRef = "document-1",
   ) => {
     await application.execute({
       protocolVersion: 1,
       commandId: `create-${conversationId}`,
       commandType: "conversation.create",
-      documentRef: "document-1",
+      documentRef,
       conversationId,
       payload: {},
     });
+  };
+
+  const createRetentionTurn = async (
+    documentRef: string,
+    status: AgentTurnsTable["status"],
+    terminalAt: Date | null,
+  ): Promise<string> => {
+    const conversationId = `${documentRef}-conversation`;
+    const application = createApplication({ clock: () => terminalAt ?? new Date() });
+    await createConversation(application, conversationId, documentRef);
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: `${documentRef}-turn-start`,
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "retention fixture" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    await database
+      .updateTable("agent_turns")
+      .set({ status, terminal_at: terminalAt })
+      .where("turn_id", "=", acceptance.turnId)
+      .executeTakeFirstOrThrow();
+    return acceptance.turnId;
   };
 
   beforeAll(async () => {
@@ -3942,5 +3974,468 @@ describeDatabase("Agent server PostgreSQL application", () => {
         .where("event_id", "=", "legacy-conversation-created")
         .executeTakeFirstOrThrow(),
     ).resolves.toEqual({ payload: { title: "新会话" } });
+  });
+
+  it("deletes a complete Agent aggregate at the 24-hour retention boundary exactly once", async () => {
+    const now = new Date("2026-08-11T12:00:00.000Z");
+    const terminalAt = new Date("2026-08-10T12:00:00.000Z");
+    const application = createApplication({ clock: () => terminalAt });
+    const documentRef = "document-retention-complete";
+    const conversationId = "conversation-retention-complete";
+    await createConversation(application, conversationId, documentRef);
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-retention-complete",
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "需要被清理的内容" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const turnId = acceptance.turnId;
+
+    await sql`
+      update agent_turns
+      set status = 'completed', terminal_at = ${terminalAt}
+      where turn_id = ${turnId}
+    `.execute(database);
+    await sql`
+      insert into agent_content_blocks (
+        block_id, attempt_id, document_ref, conversation_id, turn_id, kind, status, text,
+        created_at, updated_at, completed_at
+      ) values (
+        'retention-block', 'retention-attempt', ${documentRef}, ${conversationId}, ${turnId},
+        'assistant', 'completed', 'private content', ${terminalAt}, ${terminalAt}, ${terminalAt}
+      )
+    `.execute(database);
+    await sql`
+      insert into agent_plan_versions (plan_id, turn_id, version, change, steps, created_at)
+      values ('retention-plan', ${turnId}, 1, 'created', '[]'::jsonb, ${terminalAt})
+    `.execute(database);
+    await sql`
+      insert into agent_plan_tool_calls (
+        tool_call_id, turn_id, attempt_id, name, arguments, plan_version, created_at
+      ) values (
+        'retention-plan-call', ${turnId}, 'retention-attempt', 'plan.replace', '{}'::jsonb, 1,
+        ${terminalAt}
+      )
+    `.execute(database);
+    await sql`
+      insert into agent_editor_tool_calls (
+        tool_call_id, provider_tool_call_id, turn_id, attempt_id, name, arguments,
+        arguments_hash, status, result, created_at, updated_at
+      ) values (
+        'retention-tool-call', 'retention-provider-call', ${turnId}, 'retention-attempt',
+        'nodes.delete', '{}'::jsonb, 'retention-hash', 'completed', '{"ok":true}'::jsonb,
+        ${terminalAt}, ${terminalAt}
+      )
+    `.execute(database);
+    await sql`
+      insert into agent_execution_batches (
+        batch_id, turn_id, document_ref, source, status, committed_effect_count,
+        created_at, updated_at
+      ) values (
+        'retention-batch', ${turnId}, ${documentRef}, 'agent', 'completed', 1,
+        ${terminalAt}, ${terminalAt}
+      )
+    `.execute(database);
+    await sql`
+      insert into agent_execution_receipts (
+        document_ref, tool_call_id, turn_id, batch_id, fencing_token, arguments_hash,
+        expected_revision, before_revision, after_revision, result, commit_id, commit_revision,
+        created_at
+      ) values (
+        ${documentRef}, 'retention-tool-call', ${turnId}, 'retention-batch', 1,
+        'retention-hash', 1, 1, 2, '{"ok":true}'::jsonb, 'retention-commit', 2, ${terminalAt}
+      )
+    `.execute(database);
+    await sql`
+      insert into agent_approval_proposals (
+        proposal_id, tool_call_id, turn_id, document_ref, tool_name, arguments, target_ids,
+        impact, document_revision, decision, decision_reason, created_at, resolved_at
+      ) values (
+        'retention-proposal', 'retention-tool-call', ${turnId}, ${documentRef}, 'nodes.delete',
+        '{}'::jsonb, '[]'::jsonb, '{}'::jsonb, 1, 'approved', null, ${terminalAt}, ${terminalAt}
+      )
+    `.execute(database);
+    await sql`
+      insert into agent_context_summaries (
+        document_ref, conversation_id, summary_text, covered_event_cursor, workspace_revision,
+        created_at, updated_at
+      ) values (
+        ${documentRef}, ${conversationId}, 'private summary', null, 1, ${terminalAt}, ${terminalAt}
+      )
+    `.execute(database);
+    await sql`
+      insert into agent_write_leases (
+        document_ref, owner_id, owner_conversation_id, fencing_token, expires_at, renewed_at,
+        updated_at
+      ) values (
+        ${documentRef}, 'retention-owner', ${conversationId}, 1,
+        ${new Date("2026-08-10T12:00:30.000Z")}, ${terminalAt}, ${terminalAt}
+      )
+    `.execute(database);
+
+    await expect(runAgentRetentionCleanup(database, { clock: () => now })).resolves.toMatchObject({
+      documentsDeleted: 1,
+      conversationsDeleted: 1,
+      turnsDeleted: 1,
+      contentBlocksDeleted: 1,
+      planVersionsDeleted: 1,
+      planToolCallsDeleted: 1,
+      editorToolCallsDeleted: 1,
+      batchesDeleted: 1,
+      receiptsDeleted: 1,
+      proposalsDeleted: 1,
+      leasesDeleted: 1,
+      contextSummariesDeleted: 1,
+    });
+    await expect(
+      sql<{ remaining: string }>`
+        select (
+          (select count(*) from agent_document_principals where document_ref = ${documentRef}) +
+          (select count(*) from agent_commands where document_ref = ${documentRef}) +
+          (select count(*) from agent_conversations where document_ref = ${documentRef}) +
+          (select count(*) from agent_turns where document_ref = ${documentRef}) +
+          (select count(*) from agent_events where document_ref = ${documentRef}) +
+          (select count(*) from agent_content_blocks where document_ref = ${documentRef}) +
+          (select count(*) from agent_execution_receipts where document_ref = ${documentRef}) +
+          (select count(*) from agent_approval_proposals where document_ref = ${documentRef}) +
+          (select count(*) from agent_write_leases where document_ref = ${documentRef}) +
+          (select count(*) from agent_context_summaries where document_ref = ${documentRef})
+        )::text as remaining
+      `.execute(database),
+    ).resolves.toMatchObject({ rows: [{ remaining: "0" }] });
+    await expect(runAgentRetentionCleanup(database, { clock: () => now })).resolves.toMatchObject({
+      documentsDeleted: 0,
+      conversationsDeleted: 0,
+      turnsDeleted: 0,
+    });
+    const lateWorker = createTurnWorker(database, createScriptedAgentModel([]));
+    await expect(lateWorker.processTurn(turnId)).resolves.toEqual({ status: "already_terminal" });
+    const workId = await startPgBossTurnWorker(boss, lateWorker);
+    try {
+      await vi.waitFor(
+        async () => {
+          const jobs = await boss.findJobs<{ turnId: string }>(TURN_WAKEUP_QUEUE);
+          expect(jobs.some((job) => job.state === "completed" && job.data.turnId === turnId)).toBe(
+            true,
+          );
+        },
+        { timeout: 10_000, interval: 100 },
+      );
+    } finally {
+      await boss.offWork(TURN_WAKEUP_QUEUE, { id: workId, wait: true });
+    }
+  });
+
+  it("keeps one persistent cleanup schedule when the Agent Server restarts", async () => {
+    await boss.unschedule(AGENT_RETENTION_QUEUE, "hourly-retention");
+    await ensureAgentRetentionQueue(boss);
+    await scheduleAgentRetentionCleanup(boss);
+    const restartedBoss = new PgBoss(container.getConnectionUri());
+    await restartedBoss.start();
+    try {
+      await ensureAgentRetentionQueue(restartedBoss);
+      await scheduleAgentRetentionCleanup(restartedBoss);
+      await expect(
+        restartedBoss.getSchedules(AGENT_RETENTION_QUEUE, "hourly-retention"),
+      ).resolves.toHaveLength(1);
+    } finally {
+      await restartedBoss.stop({ graceful: true, timeout: 10_000 });
+      await boss.unschedule(AGENT_RETENTION_QUEUE, "hourly-retention");
+    }
+  });
+
+  it("deletes every terminal outcome older than 24 hours", async () => {
+    const now = new Date("2026-08-11T12:00:00.000Z");
+    const terminalAt = new Date("2026-08-10T11:59:59.999Z");
+    const statuses = [
+      "stopped",
+      "failed",
+      "partially_completed",
+      "reconciliation_required",
+    ] as const;
+    for (const status of statuses) {
+      await createRetentionTurn(`document-retention-${status}`, status, terminalAt);
+    }
+
+    await expect(runAgentRetentionCleanup(database, { clock: () => now })).resolves.toMatchObject({
+      documentsDeleted: statuses.length,
+      conversationsDeleted: statuses.length,
+      turnsDeleted: statuses.length,
+    });
+  });
+
+  it("records the injected server terminal time when a worker completes an Agent Turn", async () => {
+    const terminalAt = new Date("2026-08-10T12:00:00.000Z");
+    const documentRef = "document-retention-terminal-time";
+    const conversationId = "conversation-retention-terminal-time";
+    const application = createApplication({ clock: () => new Date("2026-08-10T11:59:00.000Z") });
+    await createConversation(application, conversationId, documentRef);
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-retention-terminal-time",
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "完成这个回合" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+    const worker = createTurnWorker(
+      database,
+      createScriptedAgentModel([{ status: "completed", reply: "已完成" }]),
+      { clock: () => terminalAt },
+    );
+
+    await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({ status: "completed" });
+    await expect(
+      database
+        .selectFrom("agent_turns")
+        .select(["status", "terminal_at"])
+        .where("turn_id", "=", acceptance.turnId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({ status: "completed", terminal_at: terminalAt });
+  });
+
+  it("skips an aggregate while its worker is running and deletes it after completion", async () => {
+    const now = new Date("2026-08-11T12:00:00.000Z");
+    const terminalAt = new Date("2026-08-10T11:00:00.000Z");
+    const documentRef = "document-retention-worker-race";
+    const conversationId = "conversation-retention-worker-race";
+    const application = createApplication({ clock: () => terminalAt });
+    await createConversation(application, conversationId, documentRef);
+    const acceptance = await application.execute({
+      protocolVersion: 1,
+      commandId: "start-retention-worker-race",
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "完成后才能清理" },
+    });
+    if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
+
+    let signalModelStarted!: () => void;
+    const modelStarted = new Promise<void>((resolve) => {
+      signalModelStarted = resolve;
+    });
+    let finishModel!: (result: AgentModelResult) => void;
+    const modelResult = new Promise<AgentModelResult>((resolve) => {
+      finishModel = resolve;
+    });
+    const worker = createTurnWorker(
+      database,
+      createFakeAgentModel(async () => {
+        signalModelStarted();
+        return modelResult;
+      }),
+      { clock: () => terminalAt },
+    );
+
+    const processing = worker.processTurn(acceptance.turnId);
+    await modelStarted;
+    try {
+      await expect(runAgentRetentionCleanup(database, { clock: () => now })).resolves.toMatchObject(
+        {
+          documentsDeleted: 0,
+          conversationsDeleted: 0,
+          turnsDeleted: 0,
+        },
+      );
+      await expect(
+        database
+          .selectFrom("agent_turns")
+          .select(["status", "terminal_at"])
+          .where("turn_id", "=", acceptance.turnId)
+          .executeTakeFirstOrThrow(),
+      ).resolves.toEqual({ status: "running", terminal_at: null });
+    } finally {
+      finishModel({ status: "completed", reply: "已完成" });
+    }
+    await expect(processing).resolves.toEqual({ status: "completed" });
+    await expect(
+      database
+        .selectFrom("agent_turns")
+        .select(["status", "terminal_at"])
+        .where("turn_id", "=", acceptance.turnId)
+        .executeTakeFirstOrThrow(),
+    ).resolves.toEqual({ status: "completed", terminal_at: terminalAt });
+    await expect(runAgentRetentionCleanup(database, { clock: () => now })).resolves.toMatchObject({
+      documentsDeleted: 1,
+      conversationsDeleted: 1,
+      turnsDeleted: 1,
+    });
+  });
+
+  it("deletes an old conversation tombstone that never started an Agent Turn", async () => {
+    const deletedAt = new Date("2026-08-10T12:00:00.000Z");
+    const now = new Date("2026-08-11T12:00:00.000Z");
+    const documentRef = "document-retention-empty-tombstone";
+    const conversationId = "conversation-retention-empty-tombstone";
+    const application = createApplication({ clock: () => deletedAt });
+    await createConversation(application, conversationId, documentRef);
+    await application.execute({
+      protocolVersion: 1,
+      commandId: "delete-retention-empty-tombstone",
+      commandType: "conversation.delete",
+      documentRef,
+      conversationId,
+      payload: {},
+    });
+
+    await expect(runAgentRetentionCleanup(database, { clock: () => now })).resolves.toMatchObject({
+      documentsDeleted: 1,
+      conversationsDeleted: 1,
+      turnsDeleted: 0,
+    });
+  });
+
+  it("deletes old orphaned Agent ownership without touching a recent claim", async () => {
+    const now = new Date("2026-08-11T12:00:00.000Z");
+    await database
+      .insertInto("agent_document_principals")
+      .values([
+        {
+          document_ref: "document-retention-orphan-old",
+          principal_id: "orphan-owner",
+          claimed_at: new Date("2026-08-10T12:00:00.000Z"),
+        },
+        {
+          document_ref: "document-retention-orphan-recent",
+          principal_id: "recent-owner",
+          claimed_at: new Date("2026-08-10T12:00:00.001Z"),
+        },
+      ])
+      .execute();
+
+    await expect(runAgentRetentionCleanup(database, { clock: () => now })).resolves.toMatchObject({
+      documentsDeleted: 1,
+      conversationsDeleted: 0,
+      turnsDeleted: 0,
+    });
+    await expect(
+      database.selectFrom("agent_document_principals").select("document_ref").execute(),
+    ).resolves.toEqual([{ document_ref: "document-retention-orphan-recent" }]);
+  });
+
+  it("protects recent, active, waiting, interrupted and lease-owning Agent aggregates", async () => {
+    const now = new Date("2026-08-11T12:00:00.000Z");
+    const oldTerminalAt = new Date("2026-08-10T11:00:00.000Z");
+    const protectedStatuses = [
+      "queued",
+      "running",
+      "awaiting_approval",
+      "awaiting_clarification",
+      "awaiting_tool_result",
+      "awaiting_write_lease",
+      "awaiting_continue",
+      "interrupted",
+    ] as const;
+    const protectedDocuments: string[] = [];
+    for (const status of protectedStatuses) {
+      const documentRef = `document-retention-protected-${status}`;
+      protectedDocuments.push(documentRef);
+      await createRetentionTurn(documentRef, status, null);
+    }
+    const recentDocument = "document-retention-recent";
+    protectedDocuments.push(recentDocument);
+    await createRetentionTurn(recentDocument, "completed", new Date("2026-08-10T12:00:00.001Z"));
+    const leasedDocument = "document-retention-active-lease";
+    protectedDocuments.push(leasedDocument);
+    await createRetentionTurn(leasedDocument, "completed", oldTerminalAt);
+    await database
+      .insertInto("agent_write_leases")
+      .values({
+        document_ref: leasedDocument,
+        owner_id: "active-owner",
+        owner_conversation_id: `${leasedDocument}-conversation`,
+        fencing_token: 1,
+        expires_at: new Date("2026-08-11T12:00:00.001Z"),
+        renewed_at: now,
+        updated_at: now,
+      })
+      .executeTakeFirstOrThrow();
+
+    await expect(runAgentRetentionCleanup(database, { clock: () => now })).resolves.toMatchObject({
+      documentsDeleted: 0,
+      conversationsDeleted: 0,
+      turnsDeleted: 0,
+    });
+    await expect(
+      database
+        .selectFrom("agent_document_principals")
+        .select("document_ref")
+        .orderBy("document_ref")
+        .execute(),
+    ).resolves.toEqual(
+      protectedDocuments.sort().map((documentRef) => ({ document_ref: documentRef })),
+    );
+  });
+
+  it("rolls back a partial cleanup and succeeds on retry", async () => {
+    const now = new Date("2026-08-11T12:00:00.000Z");
+    const documentRef = "document-retention-retry";
+    await createRetentionTurn(documentRef, "completed", new Date("2026-08-10T11:00:00.000Z"));
+    await sql`
+      create function fail_retention_conversation_delete() returns trigger
+      language plpgsql as $$
+      begin
+        raise exception 'forced retention failure';
+      end;
+      $$
+    `.execute(database);
+    await sql`
+      create trigger fail_retention_conversation_delete
+      before delete on agent_conversations
+      for each row execute function fail_retention_conversation_delete()
+    `.execute(database);
+
+    try {
+      await expect(runAgentRetentionCleanup(database, { clock: () => now })).rejects.toThrow(
+        "forced retention failure",
+      );
+    } finally {
+      await sql`drop trigger fail_retention_conversation_delete on agent_conversations`.execute(
+        database,
+      );
+      await sql`drop function fail_retention_conversation_delete()`.execute(database);
+    }
+    await expect(
+      sql<{
+        principal_exists: boolean;
+        command_exists: boolean;
+        conversation_exists: boolean;
+        event_exists: boolean;
+      }>`
+        select
+          exists (
+            select 1 from agent_document_principals where document_ref = ${documentRef}
+          ) as principal_exists,
+          exists (select 1 from agent_commands where document_ref = ${documentRef}) as command_exists,
+          exists (
+            select 1 from agent_conversations where document_ref = ${documentRef}
+          ) as conversation_exists,
+          exists (select 1 from agent_events where document_ref = ${documentRef}) as event_exists
+      `.execute(database),
+    ).resolves.toMatchObject({
+      rows: [
+        {
+          principal_exists: true,
+          command_exists: true,
+          conversation_exists: true,
+          event_exists: true,
+        },
+      ],
+    });
+    await expect(runAgentRetentionCleanup(database, { clock: () => now })).resolves.toMatchObject({
+      documentsDeleted: 1,
+      conversationsDeleted: 1,
+      turnsDeleted: 1,
+    });
+    await expect(runAgentRetentionCleanup(database, { clock: () => now })).resolves.toMatchObject({
+      documentsDeleted: 0,
+      conversationsDeleted: 0,
+      turnsDeleted: 0,
+    });
   });
 });

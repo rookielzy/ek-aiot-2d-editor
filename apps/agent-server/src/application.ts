@@ -304,6 +304,9 @@ export function createPostgresAgentApplication(
     documentRef: string,
     claimedAt: Date,
   ): Promise<void> => {
+    await sql`select pg_advisory_xact_lock(hashtextextended(${documentRef}, 1::bigint))`.execute(
+      transaction,
+    );
     const inserted = await transaction
       .insertInto("agent_document_principals")
       .values({
@@ -871,6 +874,7 @@ export function createPostgresAgentApplication(
                 pending_read_tool_attempt_id: null,
                 budget_runtime_used_ms: runtimeUsedMs,
                 runtime_started_at: null,
+                terminal_at: occurredAt,
               })
               .where("turn_id", "=", turn.turn_id)
               .executeTakeFirstOrThrow();
@@ -1048,6 +1052,7 @@ export function createPostgresAgentApplication(
             pending_read_tool_attempt_id: null,
             budget_runtime_used_ms: runtimeUsedMs,
             runtime_started_at: null,
+            terminal_at: occurredAt,
           })
           .where("turn_id", "=", targetTurn.turn_id)
           .executeTakeFirstOrThrow();
@@ -1091,6 +1096,7 @@ export function createPostgresAgentApplication(
             budget_runtime_limit_ms: budgetLimits.runtimeMs,
             budget_runtime_used_ms: 0,
             runtime_started_at: null,
+            terminal_at: null,
             pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
             pending_read_tool_calls: jsonbValue<ReadOnlyEditorToolCall[]>([]),
             pending_read_tool_attempt_id: null,
@@ -2129,7 +2135,11 @@ export function createPostgresAgentApplication(
             .executeTakeFirstOrThrow();
           await transaction
             .updateTable("agent_turns")
-            .set({ status: "reconciliation_required", runtime_started_at: null })
+            .set({
+              status: "reconciliation_required",
+              runtime_started_at: null,
+              terminal_at: occurredAt,
+            })
             .where("turn_id", "=", targetTurn.turn_id)
             .executeTakeFirstOrThrow();
           await appendEvent(transaction, {
@@ -2209,7 +2219,11 @@ export function createPostgresAgentApplication(
           );
           await transaction
             .updateTable("agent_turns")
-            .set({ status: "partially_completed", runtime_started_at: null })
+            .set({
+              status: "partially_completed",
+              runtime_started_at: null,
+              terminal_at: occurredAt,
+            })
             .where("turn_id", "=", targetTurn.turn_id)
             .executeTakeFirstOrThrow();
           await transaction
@@ -2429,6 +2443,7 @@ export function createPostgresAgentApplication(
           budget_runtime_limit_ms: budgetLimits.runtimeMs,
           budget_runtime_used_ms: 0,
           runtime_started_at: null,
+          terminal_at: null,
           pending_plan_tool_calls: jsonbValue<AgentPlanToolCall[]>([]),
           pending_read_tool_calls: jsonbValue<ReadOnlyEditorToolCall[]>([]),
           pending_read_tool_attempt_id: null,

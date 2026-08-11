@@ -4,7 +4,6 @@ import { isDeepStrictEqual } from "node:util";
 import { sql, type Kysely, type Selectable } from "kysely";
 
 import { appendAgentEvent } from "./application.js";
-import { AgentDocumentAccessDeniedError } from "./authorization.js";
 import { jsonbValue, type AgentDatabase, type AgentTurnsTable } from "./database.js";
 import { AgentModelError, modelRetryDelay } from "./model-error.js";
 import { loadModelContextProjection } from "./model-context-repository.js";
@@ -384,7 +383,7 @@ export function createTurnWorker(
     connection: Kysely<AgentDatabase>,
     turnId: string,
   ): ReturnType<TurnWorker["processTurn"]> {
-    let turn = await connection
+    const loadedTurn = await connection
       .selectFrom("agent_turns")
       .innerJoin(
         "agent_document_principals",
@@ -393,7 +392,9 @@ export function createTurnWorker(
       )
       .selectAll("agent_turns")
       .where("turn_id", "=", turnId)
-      .executeTakeFirstOrThrow(() => new AgentDocumentAccessDeniedError());
+      .executeTakeFirst();
+    if (!loadedTurn) return { status: "already_terminal" };
+    let turn = loadedTurn;
     if (isTerminal(turn.status)) {
       return { status: turn.status === "stopped" ? "stopped" : "already_terminal" };
     }
@@ -1008,6 +1009,7 @@ export function createTurnWorker(
             status: "failed",
             budget_runtime_used_ms: runtimeUsedMs,
             runtime_started_at: null,
+            terminal_at: occurredAt,
           })
           .where("turn_id", "=", turnId)
           .executeTakeFirstOrThrow();
@@ -1106,6 +1108,7 @@ export function createTurnWorker(
           status: "completed",
           budget_runtime_used_ms: runtimeUsedMs,
           runtime_started_at: null,
+          terminal_at: occurredAt,
         })
         .where("turn_id", "=", turnId)
         .executeTakeFirstOrThrow();
@@ -1148,7 +1151,8 @@ export function createTurnWorker(
             .selectFrom("agent_turns")
             .select("status")
             .where("turn_id", "=", turnId)
-            .executeTakeFirstOrThrow();
+            .executeTakeFirst();
+          if (!current) return { status: "already_terminal" };
           return { status: current.status === "stopped" ? "stopped" : "superseded" };
         } finally {
           await sql`select pg_advisory_unlock(hashtextextended(${turnId}, 0::bigint))`.execute(
