@@ -6,6 +6,7 @@
     "baseUrl": ".",
     "paths": {
       "@ek-aiot/agent-protocol": ["../../packages/agent-protocol/src/index.ts"],
+      "@ek-aiot/2d-editor-agent": ["../../packages/editor-agent/src/index.ts"],
       "@ek-aiot/2d-editor": ["../../packages/editor/src/index.ts"],
       "@ek-aiot/2d-editor/*": ["../../packages/editor/src/*"],
       "@ek-aiot/2d-editor-core": ["../../packages/editor-core/src/index.ts"],
