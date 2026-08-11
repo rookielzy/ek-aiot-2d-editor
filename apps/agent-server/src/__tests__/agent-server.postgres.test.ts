@@ -1813,9 +1813,10 @@ describeDatabase("Agent server PostgreSQL application", () => {
     }
     const runningTurnId = turnIds[1];
     if (!runningTurnId) throw new Error("Expected a running recovery turn.");
+    const restartAt = new Date("2026-08-03T00:00:00.000Z");
     await database
       .updateTable("agent_turns")
-      .set({ status: "running", runtime_started_at: new Date("2026-08-03T00:00:00.000Z") })
+      .set({ status: "running", runtime_started_at: restartAt })
       .where("turn_id", "=", runningTurnId)
       .executeTakeFirstOrThrow();
     await boss.deleteAllJobs(TURN_WAKEUP_QUEUE);
@@ -1829,6 +1830,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
         completedTurnIds.push(input.turnId);
         return { status: "completed", reply: `已恢复 ${input.turnId}` };
       }),
+      { clock: () => restartAt },
     );
     const workId = await startPgBossTurnWorker(boss, worker);
     try {
