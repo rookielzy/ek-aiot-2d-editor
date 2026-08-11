@@ -191,7 +191,7 @@ jobs:
 
           for index in "${!packages[@]}"; do
             package="${packages[$index]}"
-            tarball="release-artifacts/${tarballs[$index]}"
+            tarball="./release-artifacts/${tarballs[$index]}"
             test -f "$tarball"
             local_integrity="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)"
             if registry_integrity="$(npm view "${package}@${RELEASE_VERSION}" dist.integrity 2>/dev/null)"; then
@@ -204,7 +204,8 @@ jobs:
 
           for index in "${!packages[@]}"; do
             if [ "${publish_required[$index]}" = 1 ]; then
-              npm publish "release-artifacts/${tarballs[$index]}" --access restricted
+              tarball="./release-artifacts/${tarballs[$index]}"
+              npm publish "$tarball" --access restricted
             fi
           done
 
