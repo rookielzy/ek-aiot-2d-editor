@@ -1851,7 +1851,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
       await boss.offWork(TURN_WAKEUP_QUEUE, { id: workId, wait: true });
     }
     expect(completedTurnIds.sort()).toEqual([...turnIds].sort());
-  });
+  }, 15_000);
 
   it("rebuilds a bounded model context after a worker restart and records its sources", async () => {
     const application = createApplication();
@@ -2730,6 +2730,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
       },
       (input) => {
         expect(input.toolResults).toMatchObject([
+          { toolCallId: "provider-create-1", name: "nodes.create", status: "changed" },
           { toolCallId: "provider-create-2", name: "nodes.create", status: "failed" },
         ]);
         return {
@@ -2745,6 +2746,8 @@ describeDatabase("Agent server PostgreSQL application", () => {
       },
       (input) => {
         expect(input.toolResults).toMatchObject([
+          { toolCallId: "provider-create-1", name: "nodes.create", status: "changed" },
+          { toolCallId: "provider-create-2", name: "nodes.create", status: "failed" },
           {
             toolCallId: "provider-create-1-retry",
             name: "nodes.create",

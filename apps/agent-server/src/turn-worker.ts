@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { sql, type Kysely, type Selectable } from "kysely";
 
 import { appendAgentEvent } from "./application.js";
+import { AgentDocumentAccessDeniedError } from "./authorization.js";
 import { jsonbValue, type AgentDatabase, type AgentTurnsTable } from "./database.js";
 import { AgentModelError, modelRetryDelay } from "./model-error.js";
 import { loadModelContextProjection } from "./model-context-repository.js";
@@ -385,15 +386,17 @@ export function createTurnWorker(
   ): ReturnType<TurnWorker["processTurn"]> {
     const loadedTurn = await connection
       .selectFrom("agent_turns")
-      .innerJoin(
+      .leftJoin(
         "agent_document_principals",
         "agent_document_principals.document_ref",
         "agent_turns.document_ref",
       )
       .selectAll("agent_turns")
+      .select("agent_document_principals.principal_id")
       .where("turn_id", "=", turnId)
       .executeTakeFirst();
     if (!loadedTurn) return { status: "already_terminal" };
+    if (!loadedTurn.principal_id) throw new AgentDocumentAccessDeniedError();
     let turn = loadedTurn;
     if (isTerminal(turn.status)) {
       return { status: turn.status === "stopped" ? "stopped" : "already_terminal" };
