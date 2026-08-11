@@ -185,7 +185,7 @@ async function verifyReadyServer() {
   });
   assert(typeof turn.turnId === "string", "Turn command did not return a turn ID.");
 
-  const stream = await readCaughtUpStream(
+  const stream = await readCompletedTurnStream(
     `${origin}/v1/events?documentRef=oci-smoke-document`,
     headers,
   );
@@ -205,7 +205,7 @@ async function postCommand(origin, headers, command) {
   return response.json();
 }
 
-async function readCaughtUpStream(url, headers) {
+async function readCompletedTurnStream(url, headers) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30_000);
   try {
@@ -214,7 +214,12 @@ async function readCaughtUpStream(url, headers) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let stream = "";
-    while (!stream.includes("event: agent-caught-up")) {
+    const requiredMarkers = [
+      "event: agent-caught-up",
+      '"eventType":"turn.completed"',
+      "Received: OCI smoke turn",
+    ];
+    while (!requiredMarkers.every((marker) => stream.includes(marker))) {
       const chunk = await reader.read();
       if (chunk.done) break;
       stream += decoder.decode(chunk.value, { stream: true });
