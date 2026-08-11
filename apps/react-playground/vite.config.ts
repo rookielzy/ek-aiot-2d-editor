@@ -6,6 +6,12 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
+      "@ek-aiot/agent-protocol": fileURLToPath(
+        new URL("../../packages/agent-protocol/src/index.ts", import.meta.url),
+      ),
+      "@ek-aiot/2d-editor-agent": fileURLToPath(
+        new URL("../../packages/editor-agent/src/index.ts", import.meta.url),
+      ),
       "@ek-aiot/2d-editor-react/style.css": fileURLToPath(
         new URL("../../packages/editor-react/style.css", import.meta.url),
       ),

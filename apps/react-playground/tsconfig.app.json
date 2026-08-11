@@ -9,6 +9,8 @@
 
     "baseUrl": ".",
     "paths": {
+      "@ek-aiot/agent-protocol": ["../../packages/agent-protocol/src/index.ts"],
+      "@ek-aiot/2d-editor-agent": ["../../packages/editor-agent/src/index.ts"],
       "@ek-aiot/2d-editor-react/style.css": ["../../packages/editor-react/style.css"],
       "@ek-aiot/2d-editor-react": ["../../packages/editor-react/src/index.ts"],
       "@ek-aiot/2d-editor-core": ["../../packages/editor-core/src/index.ts"]
