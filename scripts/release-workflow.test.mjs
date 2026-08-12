@@ -26,7 +26,9 @@ test("release workflow publishes only a fully verified tag", () => {
     assert.match(workflow, new RegExp(escapeRegExp(gate)));
   }
 
+  const publishJob = workflow.slice(workflow.indexOf("\n  publish:\n"));
   assert.match(workflow, /publish:\n\s+needs: verify/);
+  assert.match(publishJob, /^ {4}env:\n(?: {6}.+\n)* {6}GH_REPO: \$\{\{ github\.repository \}\}/m);
   assert.match(workflow, /packages: write/);
   assert.match(workflow, /NODE_AUTH_TOKEN: \$\{\{ secrets\.NPM_TOKEN \}\}/);
   assert.match(workflow, /tarball="\.\/release-artifacts\/\$\{tarballs\[\$index\]\}"/);
