@@ -36,6 +36,7 @@ function createHarness() {
   store.resetDocument(
     {
       schemaVersion: EditorSchemaVersion,
+      topologicalConnections: [],
       canvas,
       nodes: [
         createNode("pump-1", "循环泵", 10),

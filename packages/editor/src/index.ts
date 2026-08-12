@@ -5,6 +5,7 @@ export { materials as builtinMaterials, createBuiltinMaterials } from "./materia
 export { EditorLayout, EditorMode } from "./types/interaction";
 export {
   CanvasSizeMode,
+  ConnectionPortRole,
   EditorSchemaVersion,
   MaterialCategory,
   RuntimeHttpDatasetMappingMode,
@@ -19,6 +20,8 @@ export type { BindingRuntimeValue, BindingValues } from "./types/runtime";
 export type {
   CanvasConfig,
   CanvasGridConfig,
+  ConnectionPort,
+  ConnectionPortRole as ConnectionPortRoleType,
   DataBindingItem,
   EditorDocument,
   MaterialItem,
@@ -29,7 +32,16 @@ export type {
   RuntimeHttpDatasetMappingModeType,
   RuntimeHttpDatasetMethodType,
   RuntimeHttpDatasetRequest,
+  TopologicalConnection,
+  TopologicalConnectionEndpoint,
 } from "./types/schema";
+
+export { projectConnectionPortPose } from "@ek-aiot/2d-editor-core";
+export type {
+  ConnectionPortNodeTransform,
+  ConnectionPortProjectionInput,
+  ConnectionPortWorldPose,
+} from "@ek-aiot/2d-editor-core";
 export type {
   DeepPartial,
   EditorLocale as EditorLocaleType,

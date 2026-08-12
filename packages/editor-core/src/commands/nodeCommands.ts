@@ -1,4 +1,4 @@
-import type { MaterialItem, NodeInstance } from "../types/schema";
+import type { ConnectionPort, MaterialItem, NodeInstance } from "../types/schema";
 import { isTextNodeType, MULTI_LINE_TEXT_TYPE } from "../utils/nodeTypes";
 import { MIN_NODE_SIZE } from "../utils/render";
 import { issueDocumentCommand } from "./commandIssuer";
@@ -6,10 +6,16 @@ import { canonicalizeCommandTargetIds } from "./spatialCommandSupport";
 import {
   allocateCommandIdentity,
   commandInputTypeError,
+  type JsonIntentProjection,
   requireNonBlankIdentity,
 } from "./contentCommandSupport";
-import { normalizeDeviceInfo, normalizeVisualStyleForNode } from "./documentOperations";
-import type { DocumentCommand } from "./types";
+import {
+  cloneConnectionPorts,
+  normalizeDeviceInfo,
+  normalizeVisualStyleForNode,
+} from "./documentOperations";
+import { decodeConnectionPortsValue } from "./documentValidation";
+import type { DeepReadonly, DocumentCommand } from "./types";
 
 const DEFAULT_TEXT_MULTI_FALLBACK = "Multiline Text";
 
@@ -18,6 +24,7 @@ type ProjectedMaterial = {
   readonly name: string;
   readonly width: number;
   readonly height: number;
+  readonly connectionPorts: ConnectionPort[];
 };
 
 type ProjectedDropWorld = {
@@ -42,7 +49,7 @@ export type SetNodeDeviceInfoCommandInput = {
 
 export type AddNodeFromMaterialIntent = {
   readonly nodeId: string;
-  readonly material: ProjectedMaterial;
+  readonly material: JsonIntentProjection<ProjectedMaterial>;
   readonly dropWorld: ProjectedDropWorld;
   readonly textMultiFallback: string;
 };
@@ -91,11 +98,18 @@ function projectMaterialDimension(value: unknown, label: string): number {
 export function projectNodeMaterial(material: MaterialItem): ProjectedMaterial {
   const materialValue = requireObjectField(material, "material");
   const defaultVisual = requireObjectField(materialValue.defaultVisual, "material default visual");
+  const connectionPorts = decodeConnectionPortsValue(
+    materialValue.connectionPorts ?? [],
+    "material.connectionPorts",
+  );
+  if (!connectionPorts.ok)
+    throw commandInputTypeError(connectionPorts.error.path, connectionPorts.error.message);
   return {
     type: requireStringField(materialValue.type, "material type"),
     name: requireStringField(materialValue.name, "material name"),
     width: projectMaterialDimension(defaultVisual.width, "material width"),
     height: projectMaterialDimension(defaultVisual.height, "material height"),
+    connectionPorts: connectionPorts.value,
   };
 }
 
@@ -122,7 +136,7 @@ export function resolveTextMultiFallback(params: {
 
 export function buildNodeFromProjectedMaterial(params: {
   readonly nodeId: string;
-  readonly material: ProjectedMaterial;
+  readonly material: DeepReadonly<ProjectedMaterial>;
   readonly dropWorld: { readonly x: number; readonly y: number };
   readonly zIndex: number;
   readonly textMultiFallback: string;
@@ -144,7 +158,7 @@ export function buildNodeFromProjectedMaterial(params: {
   };
   const style = normalizeVisualStyleForNode({ type: params.material.type, visual: baseVisual });
 
-  return {
+  const node: NodeInstance = {
     id: params.nodeId,
     type: params.material.type,
     name:
@@ -157,11 +171,14 @@ export function buildNodeFromProjectedMaterial(params: {
       dataBindings: [],
     },
   };
+  const connectionPorts = cloneConnectionPorts(params.material.connectionPorts);
+  if (connectionPorts.length > 0) node.connectionPorts = connectionPorts;
+  return node;
 }
 
 export function resolveNodesWithAddedMaterial(
   nodes: readonly NodeInstance[],
-  intent: AddNodeFromMaterialIntent,
+  intent: DeepReadonly<AddNodeFromMaterialIntent>,
 ): NodeInstance[] | undefined {
   if (intent.dropWorld.x === null || intent.dropWorld.y === null) return undefined;
   let maxZIndex = -1;

@@ -1,6 +1,7 @@
 import { EditorSchemaVersion } from "../types/schema";
 import type {
   CanvasConfig,
+  ConnectionPort,
   DataBindingItem,
   EditorDocument,
   NodeInstance,
@@ -466,6 +467,66 @@ export function cloneCanvasConfig(canvas: DeepReadonly<CanvasConfig>): CanvasCon
   return next;
 }
 
+export function cloneConnectionPort(port: DeepReadonly<ConnectionPort>): ConnectionPort {
+  const next: ConnectionPort = {
+    id: port.id,
+    name: port.name,
+    role: port.role,
+    category: port.category,
+    position: { x: port.position.x, y: port.position.y },
+    outward: { x: port.outward.x, y: port.outward.y },
+  };
+  if (typeof port.description === "string") next.description = port.description;
+  if (typeof port.medium === "string") next.medium = port.medium;
+  return next;
+}
+
+export function cloneConnectionPorts(
+  ports: readonly DeepReadonly<ConnectionPort>[] | undefined,
+): ConnectionPort[] {
+  if (!Array.isArray(ports)) return [];
+  return ports.map((port) => cloneConnectionPort(port));
+}
+
+function normalizeConnectionPort(port: DeepReadonly<ConnectionPort>): ConnectionPort {
+  const outwardLength = Math.hypot(port.outward.x, port.outward.y);
+  const outward =
+    Number.isFinite(outwardLength) && outwardLength > 0
+      ? { x: port.outward.x / outwardLength, y: port.outward.y / outwardLength }
+      : { x: port.outward.x, y: port.outward.y };
+  const next: ConnectionPort = {
+    id: port.id,
+    name: port.name.trim(),
+    role: port.role,
+    category: port.category.trim(),
+    position: { x: port.position.x, y: port.position.y },
+    outward,
+  };
+  const description = port.description?.trim();
+  const medium = port.medium?.trim();
+  if (description) next.description = description;
+  if (medium) next.medium = medium;
+  return next;
+}
+
+export function normalizeConnectionPorts(
+  ports: readonly DeepReadonly<ConnectionPort>[] | undefined,
+): ConnectionPort[] {
+  if (!Array.isArray(ports)) return [];
+  return ports.map((port) => normalizeConnectionPort(port));
+}
+
+export function cloneTopologicalConnections(
+  connections: DeepReadonly<EditorDocument["topologicalConnections"]>,
+): EditorDocument["topologicalConnections"] {
+  return connections.map((connection) => ({
+    id: connection.id,
+    source: { nodeId: connection.source.nodeId, portId: connection.source.portId },
+    target: { nodeId: connection.target.nodeId, portId: connection.target.portId },
+    routeNodeId: connection.routeNodeId,
+  }));
+}
+
 export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstance {
   const next: NodeInstance = {
     id: node.id,
@@ -495,6 +556,8 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
   if (node.geometryData?.kind === "pipe_path") {
     next.geometryData = clonePipeGeometryData(node.geometryData);
   }
+  const connectionPorts = cloneConnectionPorts(node.connectionPorts);
+  if (connectionPorts.length > 0) next.connectionPorts = connectionPorts;
   if (node.runtimeStyle?.visualRules && node.runtimeStyle.visualRules.length > 0) {
     next.runtimeStyle = {
       visualRules: node.runtimeStyle.visualRules.map((rule) => cloneRuntimeVisualRule(rule)),
@@ -763,6 +826,7 @@ function normalizeNodeForDocument(node: NodeInstance): NodeInstance {
   const style = normalizeVisualStyleForNode({ type: cloned.type, visual: cloned.visual });
   const businessData = normalizeBusinessData(cloned.businessData);
   const runtimeStyle = normalizeRuntimeStyle(cloned.runtimeStyle);
+  const connectionPorts = normalizeConnectionPorts(cloned.connectionPorts);
 
   const next: NodeInstance = {
     ...cloned,
@@ -770,6 +834,7 @@ function normalizeNodeForDocument(node: NodeInstance): NodeInstance {
     businessData,
   };
   if (runtimeStyle) next.runtimeStyle = runtimeStyle;
+  if (connectionPorts.length > 0) next.connectionPorts = connectionPorts;
   return next;
 }
 
@@ -779,6 +844,7 @@ export function cloneEditorDocument(document: DeepReadonly<EditorDocument>): Edi
     schemaVersion: EditorSchemaVersion,
     canvas: cloneCanvasConfig(document.canvas),
     nodes: document.nodes.map((node) => cloneNodeInstance(node)),
+    topologicalConnections: cloneTopologicalConnections(document.topologicalConnections),
   };
   if (runtimeDatasets.length > 0) next.runtimeDatasets = runtimeDatasets;
   return next;
@@ -790,6 +856,7 @@ export function normalizeEditorDocument(document: EditorDocument): EditorDocumen
     schemaVersion: EditorSchemaVersion,
     canvas: cloneCanvasConfig(document.canvas),
     nodes: document.nodes.map((node) => normalizeNodeForDocument(node)),
+    topologicalConnections: cloneTopologicalConnections(document.topologicalConnections),
   };
   if (runtimeDatasets.length > 0) next.runtimeDatasets = runtimeDatasets;
   return next;

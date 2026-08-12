@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { CommandManager, createReplaceDocumentCommand } from "../commands";
+import { CommandManager, createReplaceDocumentCommand, validateEditorDocument } from "../commands";
 import { parseEditorDocumentJson } from "../utils/editorDocumentCodec";
 import { EditorSchemaVersion } from "../types/schema";
 
 function buildValidDocument(): Record<string, unknown> {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: {
       sizeMode: "fit",
       fixedSize: { width: 1280, height: 720 },
@@ -110,6 +111,157 @@ function buildRuntimeDataset(): Record<string, unknown> {
 }
 
 describe("parseEditorDocumentJson", () => {
+  it("将 v1 文档迁移为无端口快照且空拓扑集合的 canonical v2", () => {
+    const legacy = buildValidDocument();
+    legacy.schemaVersion = 1;
+    delete legacy.topologicalConnections;
+
+    const result = parseEditorDocumentJson(JSON.stringify(legacy));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.value.schemaVersion).toBe(2);
+    expect(result.value.topologicalConnections).toEqual([]);
+    expect(result.value.nodes[0]).not.toHaveProperty("connectionPorts");
+  });
+
+  it("round-trip 保留并规范化 v2 实例端口快照", () => {
+    const input = buildValidDocument();
+    const node = (input.nodes as Array<Record<string, unknown>>)[0];
+    if (!node) throw new Error("Expected node fixture");
+    node.connectionPorts = [
+      {
+        id: "outlet",
+        name: " Outlet ",
+        description: " Main discharge ",
+        role: "outlet",
+        category: " process-pipe ",
+        medium: " water ",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 3, y: 4 },
+      },
+    ];
+
+    const parsed = parseEditorDocumentJson(JSON.stringify(input));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    expect(parsed.value.nodes[0]?.connectionPorts).toEqual([
+      {
+        id: "outlet",
+        name: "Outlet",
+        description: "Main discharge",
+        role: "outlet",
+        category: "process-pipe",
+        medium: "water",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 0.6, y: 0.8 },
+      },
+    ]);
+    expect(parseEditorDocumentJson(JSON.stringify(parsed.value))).toEqual(parsed);
+  });
+
+  it.each([
+    ["重复端口 ID", "nodes[0].connectionPorts[1].id", (ports: unknown[]) => ports.push(ports[0])],
+    [
+      "越界位置",
+      "nodes[0].connectionPorts[0].position.x",
+      (ports: unknown[]) =>
+        (((ports[0] as Record<string, unknown>).position as Record<string, unknown>).x = 1.1),
+    ],
+    [
+      "零向外向量",
+      "nodes[0].connectionPorts[0].outward",
+      (ports: unknown[]) => ((ports[0] as Record<string, unknown>).outward = { x: 0, y: 0 }),
+    ],
+  ])("拒绝%s并返回路径化错误", (_label, expectedPath, mutate) => {
+    const input = buildValidDocument();
+    const node = (input.nodes as Array<Record<string, unknown>>)[0];
+    if (!node) throw new Error("Expected node fixture");
+    const ports: unknown[] = [
+      {
+        id: "outlet",
+        name: "Outlet",
+        role: "outlet",
+        category: "process-pipe",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 1, y: 0 },
+      },
+    ];
+    node.connectionPorts = ports;
+    mutate(ports);
+
+    const result = parseEditorDocumentJson(JSON.stringify(input));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain(expectedPath);
+  });
+
+  it.each([
+    ["空名称", "nodes[0].connectionPorts[0].name", { name: " " }],
+    ["空类别", "nodes[0].connectionPorts[0].category", { category: " " }],
+    ["非法角色", "nodes[0].connectionPorts[0].role", { role: "source" }],
+    [
+      "非有限向量",
+      "nodes[0].connectionPorts[0].outward.x",
+      { outward: { x: Number.POSITIVE_INFINITY, y: 0 } },
+    ],
+  ])("结构化校验拒绝%s", (_label, expectedPath, patch) => {
+    const input = buildValidDocument();
+    const node = (input.nodes as Array<Record<string, unknown>>)[0];
+    if (!node) throw new Error("Expected node fixture");
+    node.connectionPorts = [
+      {
+        id: "outlet",
+        name: "Outlet",
+        role: "outlet",
+        category: "process-pipe",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 1, y: 0 },
+        ...patch,
+      },
+    ];
+
+    const result = validateEditorDocument(input);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.path).toBe(expectedPath);
+  });
+
+  it("重复端口 ID 提供当前与首次定义路径", () => {
+    const input = buildValidDocument();
+    const node = (input.nodes as Array<Record<string, unknown>>)[0];
+    if (!node) throw new Error("Expected node fixture");
+    const port = {
+      id: "outlet",
+      name: "Outlet",
+      role: "outlet",
+      category: "process-pipe",
+      position: { x: 1, y: 0.5 },
+      outward: { x: 1, y: 0 },
+    };
+    node.connectionPorts = [port, { ...port }];
+
+    const result = validateEditorDocument(input);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toMatchObject({
+      category: "duplicate-id",
+      path: "nodes[0].connectionPorts[1].id",
+      firstPath: "nodes[0].connectionPorts[0].id",
+    });
+  });
+
+  it("v2 文档必须声明空拓扑集合", () => {
+    const input = buildValidDocument();
+    delete input.topologicalConnections;
+
+    const result = parseEditorDocumentJson(JSON.stringify(input));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("topologicalConnections");
+  });
+
   it("保留 BOM、首尾空白、未知字段和缺失 optional datasets 的兼容语义", () => {
     const doc = buildValidDocument();
     doc.ignored = { nested: true };

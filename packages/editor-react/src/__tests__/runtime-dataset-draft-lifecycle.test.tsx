@@ -67,6 +67,7 @@ function dataset(id: string, name: string): RuntimeHttpDataset {
 function documentWithDatasets(datasets: RuntimeHttpDataset[]): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: createDefaultCanvasConfig(),
     nodes: [],
     runtimeDatasets: datasets,

@@ -103,7 +103,7 @@ describe("stage sync readonly adapter boundary", () => {
     const bindingValues = { temperature: 12 };
     const materials = [createMaterial()];
     const snapshot = {
-      document: { schemaVersion: EditorSchemaVersion, canvas, nodes },
+      document: { schemaVersion: EditorSchemaVersion, topologicalConnections: [], canvas, nodes },
       documentRevision: 3,
       projectionRevision: 4,
       mode: EditorMode.EDIT,
@@ -151,7 +151,7 @@ describe("stage sync readonly adapter boundary", () => {
     const canvas = createDefaultCanvasConfig();
     const nodes = [createNode()];
     const snapshot = {
-      document: { schemaVersion: EditorSchemaVersion, canvas, nodes },
+      document: { schemaVersion: EditorSchemaVersion, topologicalConnections: [], canvas, nodes },
       documentRevision: 0,
       projectionRevision: 0,
       mode: EditorMode.EDIT,
@@ -203,6 +203,7 @@ describe("stage sync readonly adapter boundary", () => {
       snapshot: {
         document: {
           schemaVersion: EditorSchemaVersion,
+          topologicalConnections: [],
           canvas: createDefaultCanvasConfig(),
           nodes: [createNode()],
         },

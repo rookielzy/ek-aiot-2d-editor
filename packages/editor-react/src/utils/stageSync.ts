@@ -1,4 +1,5 @@
 import {
+  cloneMaterialItem,
   EditorMode,
   EditorTool,
   cloneEditorDocument,
@@ -67,18 +68,7 @@ function detachBindingValues(values: EditorControllerSnapshot["bindingValues"]):
 }
 
 function detachMaterials(materials: StageProjection["materials"]): MaterialItem[] {
-  return materials.map((material) => ({
-    type: material.type,
-    name: material.name,
-    category: material.category,
-    thumbnail: material.thumbnail,
-    defaultVisual: {
-      width: material.defaultVisual.width,
-      height: material.defaultVisual.height,
-      renderType: material.defaultVisual.renderType,
-      ...(material.defaultVisual.src === undefined ? {} : { src: material.defaultVisual.src }),
-    },
-  }));
+  return materials.map((material, index) => cloneMaterialItem(material, `materials[${index}]`));
 }
 
 function detachUiTheme(theme: StageUiTheme): StageUiTheme {
@@ -132,6 +122,7 @@ export function syncStageFromControllerSnapshot(params: {
   const getDetachedProjectionDocument = (): ReturnType<typeof cloneEditorDocument> => {
     detachedProjectionDocument ??= cloneEditorDocument({
       schemaVersion: snapshot.document.schemaVersion,
+      topologicalConnections: snapshot.document.topologicalConnections,
       canvas: projection.canvas,
       nodes: projection.nodes,
     });

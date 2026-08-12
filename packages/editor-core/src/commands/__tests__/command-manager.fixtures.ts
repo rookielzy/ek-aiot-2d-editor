@@ -31,6 +31,7 @@ export function buildNode(id: string): NodeInstance {
 export function buildDocument(gridSize = 24): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: {
       sizeMode: "fit",
       fixedSize: { width: 1280, height: 720 },

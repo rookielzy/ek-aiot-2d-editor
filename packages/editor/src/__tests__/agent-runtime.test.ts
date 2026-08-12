@@ -22,7 +22,7 @@ import {
 } from "@ek-aiot/2d-editor-agent";
 import type { EditorToolExecutor } from "../app/agent/editorToolExecutor";
 import { createEditorStore } from "../stores/editor.store";
-import type { EditorDocument } from "../types/schema";
+import { EditorSchemaVersion, type EditorDocument } from "../types/schema";
 
 type EditorAgentConfig = AgentClientConfig<EditorDocument>;
 
@@ -1236,6 +1236,7 @@ describe("shared Agent client with Vue editor tools", () => {
       "canvas",
       "nodes",
       "schemaVersion",
+      "topologicalConnections",
     ]);
 
     confirmCommit({ commitId: "commit-create-1", revision: 42 });
@@ -1272,7 +1273,8 @@ describe("shared Agent client with Vue editor tools", () => {
     const canvas = structuredClone(store.exportDocument().canvas);
     store.resetDocument(
       {
-        schemaVersion: 1,
+        schemaVersion: EditorSchemaVersion,
+        topologicalConnections: [],
         canvas,
         nodes: [
           {
@@ -2173,7 +2175,8 @@ describe("shared Agent client with Vue editor tools", () => {
       getDocumentRevision: () => 7,
       getDocumentNodeCount: () => 0,
       exportDocument: () => ({
-        schemaVersion: 1,
+        schemaVersion: EditorSchemaVersion,
+        topologicalConnections: [],
         canvas: {
           sizeMode: "fit",
           fixedSize: { width: 1920, height: 1080 },

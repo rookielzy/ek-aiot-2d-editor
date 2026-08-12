@@ -1,21 +1,23 @@
 # 数据结构与 JSON Schema
 
-> 源码类型：`packages/editor/src/types/schema.ts`  
-> 导入校验：`packages/editor/src/utils/editorDocumentCodec.ts`
+> 源码类型：`packages/editor-core/src/types/schema.ts`
+> 导入校验：`packages/editor-core/src/utils/editorDocumentCodec.ts`
 
 ## Schema 版本
 
-- 当前：`EditorSchemaVersion = 1`
-- 导入时：`parseEditorDocumentJson()` 会强校验 `schemaVersion`，不匹配则报错
-- v3.0 当前仍保持 `schemaVersion=1`；通过可选字段扩展承载新能力（不做 migration）
+- 当前 canonical 版本：`EditorSchemaVersion = 2`
+- 导入时：`parseEditorDocumentJson()` 接受 v1 或 v2；v1 会迁移为没有端口快照且
+  `topologicalConnections: []` 的 canonical v2
+- v2 必须显式包含 `topologicalConnections`；本阶段仅接受空集合，非空拓扑实体由后续能力提供
 
 ## 顶层文档：`EditorDocument`
 
 字段：
 
-- `schemaVersion: 1`
+- `schemaVersion: 2`
 - `canvas: CanvasConfig`
 - `nodes: NodeInstance[]`
+- `topologicalConnections: TopologicalConnection[]`（本阶段必须为空）
 - `runtimeDatasets?: RuntimeHttpDataset[]`
 
 刻意不包含（导出不污染编辑器临时态）：
@@ -50,6 +52,21 @@
 - `geometryData?`：
   - 仅当 `type="pipe_path"` 时允许
   - 当 `type="pipe_path"` 时必填（否则导入报错）
+- `connectionPorts?: ConnectionPort[]`：从物料端口定义复制到实例的稳定端口快照
+
+### `ConnectionPort`
+
+`MaterialItem.connectionPorts?` 与 `NodeInstance.connectionPorts?` 使用同一契约：
+
+- `id`：同一物料或节点内非空且唯一的稳定 ID
+- `name`、`category`：非空字符串
+- `description?`、`medium?`：可选说明与介质
+- `role`：`"inlet" | "outlet" | "bidirectional"`
+- `position`：节点局部归一化坐标 `{ x, y }`，每轴范围均为 `0..1`
+- `outward`：非零有限向量；导入后会规范化为单位向量
+
+公开纯函数 `projectConnectionPortPose(port, node.visual)` 会应用节点尺寸、正负缩放（含镜像）、
+角度制旋转和平移，返回端口世界位置与单位方向；该函数不依赖 Konva、DOM 或 session 物料目录。
 
 ### `visual`（几何 + 外观）
 
@@ -279,7 +296,7 @@ JSONPath filter、通配符或表达式。
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "canvas": {
     "sizeMode": "fit",
     "fixedSize": { "width": 1920, "height": 1080 },
@@ -297,6 +314,17 @@ JSONPath filter、通配符或表达式。
       "id": "node-uuid-1",
       "type": "cooling_tower",
       "name": "1号冷却塔",
+      "connectionPorts": [
+        {
+          "id": "supply",
+          "name": "供水口",
+          "role": "outlet",
+          "category": "water",
+          "medium": "chilled-water",
+          "position": { "x": 1, "y": 0.5 },
+          "outward": { "x": 1, "y": 0 }
+        }
+      ],
       "visual": {
         "x": 500,
         "y": 300,
@@ -394,6 +422,7 @@ JSONPath filter、通配符或表达式。
       },
       "businessData": { "deviceInfo": { "isBound": false }, "dataBindings": [] }
     }
-  ]
+  ],
+  "topologicalConnections": []
 }
 ```

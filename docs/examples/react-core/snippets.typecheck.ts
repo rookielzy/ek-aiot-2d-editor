@@ -2,6 +2,7 @@ import {
   DEFAULT_STAGE_UI_MESSAGES,
   DEFAULT_STAGE_UI_THEME,
   EditorMode,
+  EditorSchemaVersion,
   EditorTool,
   MaterialCategory,
   type BindingValues,
@@ -40,7 +41,8 @@ const exampleMaterials: MaterialItem[] = [
 void exampleMaterials;
 
 const exampleDocument: EditorDocument = {
-  schemaVersion: 1,
+  schemaVersion: EditorSchemaVersion,
+  topologicalConnections: [],
   canvas: {
     sizeMode: "fit",
     fixedSize: { width: 1920, height: 1080 },

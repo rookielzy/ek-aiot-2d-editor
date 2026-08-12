@@ -80,6 +80,7 @@ const PUBLIC_RUNTIME_NAMES = [
   "CommandManager",
   "createHeadlessEditor",
   "createDefaultCanvasConfig",
+  "projectConnectionPortPose",
   "resolveHeadlessHotkey",
   "dispatchHeadlessHotkey",
   "createWindowHotkeysController",

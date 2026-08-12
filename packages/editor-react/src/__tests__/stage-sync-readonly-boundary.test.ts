@@ -46,6 +46,7 @@ function createNode(): NodeInstance {
 function createDocument(): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: createDefaultCanvasConfig(),
     nodes: [createNode()],
   };

@@ -42,6 +42,7 @@ import {
   createUpdatePipeGeometryCommand,
   createUpdatePipeStyleCommand,
   createUpdateRuntimeHttpDatasetCommand,
+  cloneMaterialItem,
   type AddNodeDataBindingCommandOutput,
   type AddNodeFromMaterialCommandOutput,
   type AddNodeVisualRuleCommandOutput,
@@ -304,18 +305,31 @@ function areBindingValuesEqual(left: ReadonlyBindingValues, right: ReadonlyBindi
 }
 
 function cloneMaterial(material: ReadonlyMaterial): MaterialItem {
-  return {
-    type: material.type,
-    name: material.name,
-    category: material.category,
-    thumbnail: material.thumbnail,
-    defaultVisual: {
-      width: material.defaultVisual.width,
-      height: material.defaultVisual.height,
-      renderType: material.defaultVisual.renderType,
-      ...(material.defaultVisual.src === undefined ? {} : { src: material.defaultVisual.src }),
-    },
-  };
+  return cloneMaterialItem(material);
+}
+
+function areConnectionPortsEqual(
+  left: ReadonlyMaterial["connectionPorts"],
+  right: ReadonlyMaterial["connectionPorts"],
+): boolean {
+  if (left === right) return true;
+  if (!left || !right || left.length !== right.length) return false;
+  return left.every((port, index) => {
+    const other = right[index];
+    return (
+      other !== undefined &&
+      port.id === other.id &&
+      port.name === other.name &&
+      port.description === other.description &&
+      port.role === other.role &&
+      port.category === other.category &&
+      port.medium === other.medium &&
+      port.position.x === other.position.x &&
+      port.position.y === other.position.y &&
+      port.outward.x === other.outward.x &&
+      port.outward.y === other.outward.y
+    );
+  });
 }
 
 function areMaterialsEqual(
@@ -335,7 +349,8 @@ function areMaterialsEqual(
       material.defaultVisual.width === other.defaultVisual.width &&
       material.defaultVisual.height === other.defaultVisual.height &&
       material.defaultVisual.renderType === other.defaultVisual.renderType &&
-      material.defaultVisual.src === other.defaultVisual.src
+      material.defaultVisual.src === other.defaultVisual.src &&
+      areConnectionPortsEqual(material.connectionPorts, other.connectionPorts)
     );
   });
 }

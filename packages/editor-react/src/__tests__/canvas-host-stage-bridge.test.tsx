@@ -92,6 +92,7 @@ function createRectNode(params: { id: string; zIndex?: number }): NodeInstance {
 function createDoc(params: { nodes: NodeInstance[] }): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: createDefaultCanvasConfig(),
     nodes: params.nodes,
   };

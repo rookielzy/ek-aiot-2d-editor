@@ -77,6 +77,7 @@ function requireCanonicalClipboardNodes(
 
   const validation = validateEditorDocument({
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: VALIDATION_CANVAS,
     nodes: isolated.value,
   });

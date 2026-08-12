@@ -75,6 +75,7 @@ function createRectNode(params: { id: string; x?: number; y?: number }): NodeIns
 function createDoc(nodes: NodeInstance[] = []): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: createDefaultCanvasConfig(),
     nodes,
   };

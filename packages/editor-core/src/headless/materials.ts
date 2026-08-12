@@ -1,5 +1,6 @@
 import type { DeepReadonly } from "../commands/types";
 import type { MaterialItem } from "../types/schema";
+import { cloneMaterialItem as cloneCanonicalMaterialItem } from "../materials/materialContract";
 
 import {
   areHeadlessSessionValuesEqual,
@@ -10,25 +11,26 @@ import {
 
 const MIN_MATERIAL_DIMENSION = 8;
 
-function cloneMaterialItem(material: DeepReadonly<MaterialItem>): MaterialItem {
+function cloneHeadlessMaterialItem(
+  material: DeepReadonly<MaterialItem>,
+  path: string,
+): MaterialItem {
+  const canonical = cloneCanonicalMaterialItem(material, path);
   const defaultVisual: MaterialItem["defaultVisual"] = {
-    width: Number.isFinite(material.defaultVisual.width)
-      ? material.defaultVisual.width
+    width: Number.isFinite(canonical.defaultVisual.width)
+      ? canonical.defaultVisual.width
       : MIN_MATERIAL_DIMENSION,
-    height: Number.isFinite(material.defaultVisual.height)
-      ? material.defaultVisual.height
+    height: Number.isFinite(canonical.defaultVisual.height)
+      ? canonical.defaultVisual.height
       : MIN_MATERIAL_DIMENSION,
-    renderType: material.defaultVisual.renderType,
+    renderType: canonical.defaultVisual.renderType,
   };
-  if (typeof material.defaultVisual.src === "string") {
-    defaultVisual.src = material.defaultVisual.src;
+  if (typeof canonical.defaultVisual.src === "string") {
+    defaultVisual.src = canonical.defaultVisual.src;
   }
 
   return {
-    type: material.type,
-    name: material.name,
-    category: material.category,
-    thumbnail: material.thumbnail,
+    ...canonical,
     defaultVisual,
   };
 }
@@ -37,7 +39,7 @@ function createReadonlyMaterials(
   materials: readonly DeepReadonly<MaterialItem>[],
 ): readonly DeepReadonly<MaterialItem>[] {
   return cloneAndFreezeHeadlessSessionValue(
-    materials.map((material) => cloneMaterialItem(material)),
+    materials.map((material, index) => cloneHeadlessMaterialItem(material, `materials[${index}]`)),
   );
 }
 

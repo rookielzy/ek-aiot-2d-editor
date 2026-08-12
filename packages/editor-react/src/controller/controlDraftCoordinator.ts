@@ -105,6 +105,7 @@ function projectCanvas(
 ): ControlDraftStageProjection | null {
   const canvas = cloneEditorDocument({
     schemaVersion: document.schemaVersion,
+    topologicalConnections: document.topologicalConnections,
     canvas: document.canvas,
     nodes: [],
   }).canvas;
@@ -123,6 +124,7 @@ function projectNode(
   if (nodeIndex < 0 || !sourceNode) return null;
   const node = cloneEditorDocument({
     schemaVersion: document.schemaVersion,
+    topologicalConnections: document.topologicalConnections,
     canvas: document.canvas,
     nodes: [sourceNode],
   }).nodes[0];

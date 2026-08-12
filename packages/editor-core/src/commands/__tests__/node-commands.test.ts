@@ -111,6 +111,39 @@ describe("node content commands", () => {
     expect(random).not.toHaveBeenCalled();
   });
 
+  it("snapshots canonical material connection ports into the created node", () => {
+    const material = buildMaterial({ type: "pump", name: "Pump" });
+    material.connectionPorts = [
+      {
+        id: "outlet",
+        name: " Discharge ",
+        role: "outlet",
+        category: " water ",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 3, y: 4 },
+      },
+    ];
+    mockRandomUUID("node-with-port");
+    const command = createAddNodeFromMaterialCommand({
+      material,
+      dropWorld: { x: 200, y: 160 },
+    });
+
+    material.connectionPorts[0]!.name = "Mutated material";
+    const manager = new CommandManager(buildDocument());
+    expect(manager.execute(command)).toMatchObject({ status: "changed" });
+    expect(manager.getSnapshot().document.nodes[0]?.connectionPorts).toEqual([
+      {
+        id: "outlet",
+        name: "Discharge",
+        role: "outlet",
+        category: "water",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 0.6, y: 0.8 },
+      },
+    ]);
+  });
+
   it("uses multiline fallback and minimum sizes while treating non-finite drops as inert", () => {
     const random = mockRandomUUID("node-multiline");
     const material = buildMaterial({

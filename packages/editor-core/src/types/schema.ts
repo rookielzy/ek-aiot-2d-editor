@@ -80,6 +80,25 @@ export interface PipePoint {
   y: number;
 }
 
+export const ConnectionPortRole = {
+  INLET: "inlet",
+  OUTLET: "outlet",
+  BIDIRECTIONAL: "bidirectional",
+} as const;
+
+export type ConnectionPortRole = (typeof ConnectionPortRole)[keyof typeof ConnectionPortRole];
+
+export interface ConnectionPort {
+  id: string;
+  name: string;
+  description?: string;
+  role: ConnectionPortRole;
+  category: string;
+  medium?: string;
+  position: PipePoint;
+  outward: PipePoint;
+}
+
 export type PipeFlowControlValue = string | number | boolean;
 
 export const PipeFlowSpeedMode = {
@@ -279,6 +298,7 @@ export interface MaterialItem {
     renderType: MaterialRenderType;
     src?: string;
   };
+  connectionPorts?: readonly ConnectionPort[];
 }
 
 export interface DataBindingItem {
@@ -322,6 +342,7 @@ export interface NodeInstance {
     strokeWidth: number;
   };
   geometryData?: PipeGeometryData;
+  connectionPorts?: ConnectionPort[];
   runtimeStyle?: NodeRuntimeStyle;
   businessData: {
     deviceInfo: {
@@ -333,12 +354,25 @@ export interface NodeInstance {
   };
 }
 
-export const EditorSchemaVersion = 1 as const;
+export interface TopologicalConnectionEndpoint {
+  nodeId: string;
+  portId: string;
+}
+
+export interface TopologicalConnection {
+  id: string;
+  source: TopologicalConnectionEndpoint;
+  target: TopologicalConnectionEndpoint;
+  routeNodeId: string;
+}
+
+export const EditorSchemaVersion = 2 as const;
 export type EditorSchemaVersion = typeof EditorSchemaVersion;
 
 export interface EditorDocument {
   schemaVersion: EditorSchemaVersion;
   canvas: CanvasConfig;
   nodes: NodeInstance[];
+  topologicalConnections: TopologicalConnection[];
   runtimeDatasets?: RuntimeHttpDataset[];
 }

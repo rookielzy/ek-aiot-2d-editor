@@ -3,8 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import { createDeleteNodesCommand } from "../../commands/clipboardCommands";
 import { issueDocumentCommand } from "../../commands/commandIssuer";
 import { createSetGridSizeCommand } from "../../commands/canvasCommands";
+import { createAddNodeFromMaterialCommand } from "../../commands/nodeCommands";
 import type { DocumentCommand } from "../../commands/types";
-import { EditorSchemaVersion, type EditorDocument, type NodeInstance } from "../../types/schema";
+import {
+  EditorSchemaVersion,
+  MaterialCategory,
+  type EditorDocument,
+  type NodeInstance,
+} from "../../types/schema";
 import { createHeadlessEditor } from "../editor";
 
 function buildNode(id: string): NodeInstance {
@@ -34,6 +40,7 @@ function buildNode(id: string): NodeInstance {
 function buildDocument(nodes: NodeInstance[] = []): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: {
       sizeMode: "fit",
       fixedSize: { width: 1280, height: 720 },
@@ -105,6 +112,29 @@ describe("HeadlessEditor document facade", () => {
     expect(() =>
       createHeadlessEditor({ initialDocument: null as unknown as EditorDocument }),
     ).toThrow(TypeError);
+
+    const invalidPorts = buildDocument([buildNode("invalid-port")]);
+    invalidPorts.nodes[0]!.connectionPorts = [
+      {
+        id: "duplicate",
+        name: "A",
+        role: "outlet",
+        category: "process-pipe",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 1, y: 0 },
+      },
+      {
+        id: "duplicate",
+        name: "B",
+        role: "inlet",
+        category: "process-pipe",
+        position: { x: 0, y: 0.5 },
+        outward: { x: -1, y: 0 },
+      },
+    ];
+    expect(() => createHeadlessEditor({ initialDocument: invalidPorts })).toThrow(
+      /nodes\[0\]\.connectionPorts\[1\]\.id/,
+    );
   });
 
   it("publishes a changed command only after applying its filtered selection hint", () => {
@@ -134,6 +164,49 @@ describe("HeadlessEditor document facade", () => {
     });
     expect(eventSnapshots).toEqual([snapshot]);
     expect(order).toEqual(["document:1", "view:1"]);
+  });
+
+  it("snapshots material ports through the public execute flow", () => {
+    vi.spyOn(crypto, "randomUUID").mockReturnValue("00000000-0000-4000-8000-000000000001");
+    const editor = createHeadlessEditor();
+
+    expect(
+      editor.execute(
+        createAddNodeFromMaterialCommand({
+          material: {
+            type: "pump",
+            name: "Pump",
+            category: MaterialCategory.HVAC,
+            thumbnail: "",
+            defaultVisual: { width: 120, height: 80, renderType: "rect" },
+            connectionPorts: [
+              {
+                id: "outlet",
+                name: "Discharge",
+                role: "outlet",
+                category: "water",
+                position: { x: 1, y: 0.5 },
+                outward: { x: 2, y: 0 },
+              },
+            ],
+          },
+          dropWorld: { x: 200, y: 160 },
+        }),
+      ),
+    ).toMatchObject({
+      status: "changed",
+      output: { nodeId: "00000000-0000-4000-8000-000000000001" },
+    });
+    expect(editor.getSnapshot().document.nodes[0]?.connectionPorts).toEqual([
+      {
+        id: "outlet",
+        name: "Discharge",
+        role: "outlet",
+        category: "water",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 1, y: 0 },
+      },
+    ]);
   });
 
   it("reconciles selection for changed commands without a hint", () => {
@@ -267,6 +340,50 @@ describe("HeadlessEditor document facade", () => {
     expect(editor.getSnapshot()).toMatchObject({ revision: 3, documentRevision: 2 });
     expect(editor.getSnapshot().session.selectedNodeIds).toEqual([]);
     expect(eventListener).toHaveBeenCalledTimes(1);
+  });
+
+  it("端口快照参与 freeze、equality、reset、revision 和 export 隔离", () => {
+    const source = buildDocument([buildNode("device")]);
+    source.nodes[0]!.connectionPorts = [
+      {
+        id: "outlet",
+        name: "Outlet",
+        role: "outlet",
+        category: "process-pipe",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 1, y: 0 },
+      },
+    ];
+    const editor = createHeadlessEditor({ initialDocument: source });
+    const initial = editor.getSnapshot();
+    expect(Object.isFrozen(initial.document.nodes[0]?.connectionPorts?.[0]?.position)).toBe(true);
+    expect(Object.isFrozen(initial.document.topologicalConnections)).toBe(true);
+
+    const exported = editor.exportDocument();
+    exported.nodes[0]!.connectionPorts![0]!.name = "Mutated export";
+    exported.topologicalConnections.push({
+      id: "connection",
+      source: { nodeId: "device", portId: "outlet" },
+      target: { nodeId: "device", portId: "outlet" },
+      routeNodeId: "route",
+    });
+    expect(editor.getSnapshot()).toBe(initial);
+    expect(editor.getSnapshot().document.nodes[0]?.connectionPorts?.[0]?.name).toBe("Outlet");
+    expect(editor.getSnapshot().document.topologicalConnections).toEqual([]);
+
+    const changed = editor.exportDocument();
+    changed.nodes[0]!.connectionPorts![0]!.name = "Discharge";
+    expect(
+      editor.resetDocument(changed, { lifecycleType: "replace", reason: "port-update" }),
+    ).toEqual({ status: "applied", documentChanged: true });
+    expect(editor.getSnapshot()).toMatchObject({ revision: 1, documentRevision: 1 });
+    expect(editor.getSnapshot().document.nodes[0]?.connectionPorts?.[0]?.name).toBe("Discharge");
+
+    const equal = editor.exportDocument();
+    expect(
+      editor.resetDocument(equal, { lifecycleType: "reset", reason: "equal-port-document" }),
+    ).toEqual({ status: "applied", documentChanged: false });
+    expect(editor.getSnapshot()).toMatchObject({ revision: 1, documentRevision: 1 });
   });
 
   it("isolates throwing listeners and rejects listener reentry across both channels", () => {

@@ -90,6 +90,7 @@ function createDataBinding(params: {
 
 const sampleDocument: EditorDocument = {
   schemaVersion: EditorSchemaVersion,
+  topologicalConnections: [],
   canvas: {
     sizeMode: CanvasSizeMode.FIT,
     fixedSize: {

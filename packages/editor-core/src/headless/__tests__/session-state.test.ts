@@ -39,6 +39,7 @@ function buildNode(id: string, zIndex: number): NodeInstance {
 function buildDocument(nodes: NodeInstance[]): ReadonlyEditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: {
       sizeMode: "fit",
       fixedSize: { width: 1920, height: 1080 },
@@ -66,6 +67,16 @@ function buildMaterial(name: string): MaterialItem {
       height: 80,
       renderType: "rect",
     },
+    connectionPorts: [
+      {
+        id: "outlet",
+        name: "Outlet",
+        role: "outlet",
+        category: "process-pipe",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 1, y: 0 },
+      },
+    ],
   };
 }
 
@@ -128,13 +139,16 @@ describe("headless session state", () => {
 
     source.name = "mutated";
     source.defaultVisual.width = 999;
+    source.connectionPorts![0]!.position.x = 0;
     expect(first.materials[0]).toMatchObject({
       name: "source",
       defaultVisual: { width: 120 },
+      connectionPorts: [{ id: "outlet", position: { x: 1, y: 0.5 } }],
     });
     expect(Object.isFrozen(first)).toBe(true);
     expect(Object.isFrozen(first.materials)).toBe(true);
     expect(Object.isFrozen(first.materials[0]?.defaultVisual)).toBe(true);
+    expect(Object.isFrozen(first.materials[0]?.connectionPorts?.[0]?.position)).toBe(true);
 
     expect(setMaterials(state, [buildMaterial("source")])).toBe(false);
     expect(setSnappingEnabled(state, false)).toBe(false);

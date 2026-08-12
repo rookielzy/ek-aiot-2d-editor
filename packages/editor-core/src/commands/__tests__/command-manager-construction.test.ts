@@ -88,6 +88,7 @@ describe("CommandManager construction", () => {
     expect(first).toEqual({
       document: expect.objectContaining({
         schemaVersion: EditorSchemaVersion,
+        topologicalConnections: [],
         nodes: [],
       }),
       documentRevision: 0,

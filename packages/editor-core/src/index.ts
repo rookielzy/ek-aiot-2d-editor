@@ -3,11 +3,13 @@ export { DEFAULT_STAGE_UI_MESSAGES, DEFAULT_STAGE_UI_THEME } from "./stage/creat
 export * from "./headless";
 
 export { DEFAULT_MATERIAL_ICON_URLS, createBuiltinMaterials } from "./materials/builtin";
+export { cloneMaterialItem } from "./materials/materialContract";
 export type { BuiltinMaterialIconName, BuiltinMaterialLabels } from "./materials/builtin";
 
 export { EditorLayout, EditorMode, EditorTool } from "./types/interaction";
 export {
   CanvasSizeMode,
+  ConnectionPortRole,
   EditorSchemaVersion,
   MaterialCategory,
   PipeFlowSpeedMode,
@@ -28,6 +30,8 @@ export type {
   CanvasConfig,
   CanvasGridConfig,
   CanvasSnappingConfig,
+  ConnectionPort,
+  ConnectionPortRole as ConnectionPortRoleType,
   DataBindingItem,
   EditorDocument,
   EditorSchemaVersion as EditorSchemaVersionType,
@@ -50,7 +54,16 @@ export type {
   RuntimeHttpDatasetRequest,
   RuntimeVisualRuleMode as RuntimeVisualRuleModeType,
   RuntimeVisualRuleTarget as RuntimeVisualRuleTargetType,
+  TopologicalConnection,
+  TopologicalConnectionEndpoint,
 } from "./types/schema";
+
+export { projectConnectionPortPose } from "./geometry/connectionPortProjection";
+export type {
+  ConnectionPortNodeTransform,
+  ConnectionPortProjectionInput,
+  ConnectionPortWorldPose,
+} from "./geometry/connectionPortProjection";
 
 export type { StageSize, StageUiMessages, StageUiTheme } from "./stage/types";
 export type {

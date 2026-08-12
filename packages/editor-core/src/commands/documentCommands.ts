@@ -13,6 +13,7 @@ export interface DocumentReplacementTarget {
   schemaVersion?: EditorDocument["schemaVersion"];
   canvas: EditorDocument["canvas"];
   nodes: EditorDocument["nodes"];
+  topologicalConnections: EditorDocument["topologicalConnections"];
   runtimeDatasets?: RuntimeHttpDataset[];
 }
 
@@ -54,6 +55,7 @@ export function assignDocumentReplacement(
   if ("schemaVersion" in target) target.schemaVersion = next.schemaVersion;
   target.canvas = next.canvas;
   target.nodes = next.nodes;
+  target.topologicalConnections = next.topologicalConnections;
   if (next.runtimeDatasets) {
     target.runtimeDatasets = next.runtimeDatasets;
   } else if (options.keepEmptyRuntimeDatasets) {

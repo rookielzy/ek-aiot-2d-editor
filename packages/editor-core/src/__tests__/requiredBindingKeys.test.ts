@@ -6,6 +6,7 @@ import { collectRequiredBindingKeys } from "../runtime/requiredBindingKeys";
 function buildDocument(): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: {
       sizeMode: "fit",
       fixedSize: { width: 1920, height: 1080 },

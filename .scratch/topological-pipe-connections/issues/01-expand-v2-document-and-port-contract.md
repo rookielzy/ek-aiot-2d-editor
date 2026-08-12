@@ -4,12 +4,16 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 文档解析接受 v1，并迁移为没有端口快照、拓扑连接集合为空的 canonical v2；所有现有视觉管道保持不变。
-- [ ] v2 导入、导出和 round-trip 支持物料端口定义、实例端口快照及必需的空拓扑连接集合。
-- [ ] 端口校验覆盖稳定且唯一的 ID、名称、可选描述、角色、类别、可选介质、0..1 本地坐标及非零有限向外向量，并规范化向量长度。
-- [ ] 无效或重复端口定义产生可定位的文档校验错误，不能进入 HeadlessEditor。
-- [ ] 一个公开纯投影接口根据节点位置、尺寸、缩放、镜像和旋转返回端口世界位置与单位方向，且不依赖 Konva、DOM 或 session 物料目录。
-- [ ] v2 新字段参与 clone、freeze、document equality、reset、revision 和导出隔离语义。
-- [ ] 现有 v1 codec、视觉管道、HeadlessEditor 和跨包类型导出回归测试保持通过。
+- [x] 文档解析接受 v1，并迁移为没有端口快照、拓扑连接集合为空的 canonical v2；所有现有视觉管道保持不变。
+- [x] v2 导入、导出和 round-trip 支持物料端口定义、实例端口快照及必需的空拓扑连接集合。
+- [x] 端口校验覆盖稳定且唯一的 ID、名称、可选描述、角色、类别、可选介质、0..1 本地坐标及非零有限向外向量，并规范化向量长度。
+- [x] 无效或重复端口定义产生可定位的文档校验错误，不能进入 HeadlessEditor。
+- [x] 一个公开纯投影接口根据节点位置、尺寸、缩放、镜像和旋转返回端口世界位置与单位方向，且不依赖 Konva、DOM 或 session 物料目录。
+- [x] v2 新字段参与 clone、freeze、document equality、reset、revision 和导出隔离语义。
+- [x] 现有 v1 codec、视觉管道、HeadlessEditor 和跨包类型导出回归测试保持通过。
+
+## Answer
+
+文档契约已升级为 canonical v2，并保留 v1 自动迁移。物料与实例端口共享严格校验和规范化契约，物料创建节点时会生成隔离的端口快照；公开纯投影函数可在无画布环境中计算端口世界姿态。新增字段已接入文档替换、克隆、冻结、相等性、reset、revision 与导出路径，并通过 core、Vue、React 全量测试及仓库静态门禁。

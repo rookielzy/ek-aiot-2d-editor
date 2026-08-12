@@ -1,22 +1,14 @@
-import type { MaterialItem } from "../types/schema";
+import {
+  cloneMaterialItem as cloneCanonicalMaterialItem,
+  type MaterialItem,
+} from "@ek-aiot/2d-editor-core";
 import {
   MaterialMergeStrategy,
   type MaterialMergeStrategy as MaterialMergeStrategyValue,
 } from "../types/ui";
 
 export function cloneMaterialItem(material: MaterialItem): MaterialItem {
-  return {
-    type: material.type,
-    name: material.name,
-    category: material.category,
-    thumbnail: material.thumbnail,
-    defaultVisual: {
-      width: material.defaultVisual.width,
-      height: material.defaultVisual.height,
-      renderType: material.defaultVisual.renderType,
-      src: material.defaultVisual.src,
-    },
-  };
+  return cloneCanonicalMaterialItem(material);
 }
 
 export function cloneMaterials(materials: readonly MaterialItem[]): MaterialItem[] {

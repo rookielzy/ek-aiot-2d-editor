@@ -1,5 +1,6 @@
 export {
   CanvasSizeMode,
+  ConnectionPortRole,
   EditorSchemaVersion,
   MaterialCategory,
   PipeFlowSpeedMode,
@@ -11,6 +12,8 @@ export {
 export type {
   CanvasConfig,
   CanvasGridConfig,
+  ConnectionPort,
+  ConnectionPortRole as ConnectionPortRoleType,
   DataBindingItem,
   EditorDocument,
   EditorSchemaVersion as EditorSchemaVersionType,
@@ -32,4 +35,6 @@ export type {
   RuntimeHttpDatasetMappingMode as RuntimeHttpDatasetMappingModeType,
   RuntimeHttpDatasetMethod as RuntimeHttpDatasetMethodType,
   RuntimeHttpDatasetRequest,
+  TopologicalConnection,
+  TopologicalConnectionEndpoint,
 } from "@ek-aiot/2d-editor-core";

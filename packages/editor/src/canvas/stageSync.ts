@@ -1,4 +1,5 @@
 import {
+  cloneMaterialItem,
   EditorMode,
   EditorTool,
   cloneEditorDocument,
@@ -113,6 +114,7 @@ function detachCanvasAndNodes(
 ): { canvas: CanvasConfig; nodes: NodeInstance[] } {
   const document = cloneEditorDocument({
     schemaVersion: snapshot.document.schemaVersion,
+    topologicalConnections: snapshot.document.topologicalConnections,
     canvas: projection.canvas,
     nodes: projection.nodes,
   });
@@ -124,10 +126,7 @@ function detachSnapping(snapping: SnappingConfig): SnappingConfig {
 }
 
 function detachMaterials(materials: readonly MaterialItem[]): MaterialItem[] {
-  return materials.map((material) => ({
-    ...material,
-    defaultVisual: { ...material.defaultVisual },
-  }));
+  return materials.map((material, index) => cloneMaterialItem(material, `materials[${index}]`));
 }
 
 function detachMessages(messages: StageUiMessages): StageUiMessages {

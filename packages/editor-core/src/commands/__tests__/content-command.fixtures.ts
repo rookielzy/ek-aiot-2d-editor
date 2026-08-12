@@ -143,6 +143,7 @@ export function buildContentDataset(id = "dataset-seed"): RuntimeHttpDataset {
 export function buildComplexContentDocument(): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: {
       sizeMode: "fit",
       fixedSize: { width: 1280, height: 720 },
@@ -170,6 +171,7 @@ export function buildContentReplacementDocument(): EditorDocument {
 
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: {
       sizeMode: "fixed",
       fixedSize: { width: 1920, height: 1080 },

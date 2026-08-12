@@ -1,10 +1,13 @@
 export {
   areEditorDocumentsEqual,
+  cloneConnectionPort,
+  cloneConnectionPorts,
   cloneAndFreezeJsonValue,
   cloneEditorDocument,
   createDefaultCanvasConfig,
   createReadonlyEditorDocumentSnapshot,
   normalizeEditorDocument,
+  normalizeConnectionPorts,
   validateEditorDocument,
 } from "./documentValue";
 export type {

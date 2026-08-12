@@ -25,6 +25,16 @@ describe("panel draft helpers", () => {
       ...builtin[0],
       name: "Host Rect",
       defaultVisual: { width: 10, height: 20, renderType: "rect" as const },
+      connectionPorts: [
+        {
+          id: "outlet",
+          name: " Outlet ",
+          role: "outlet" as const,
+          category: " process-pipe ",
+          position: { x: 1, y: 0.5 },
+          outward: { x: 3, y: 4 },
+        },
+      ],
     };
 
     const appended = resolveReactEditorMaterials({
@@ -43,5 +53,10 @@ describe("panel draft helpers", () => {
     expect(replaced).toHaveLength(1);
     host.name = "Mutated";
     expect(replaced[0]?.name).toBe("Host Rect");
+    expect(replaced[0]?.connectionPorts?.[0]).toMatchObject({
+      name: "Outlet",
+      category: "process-pipe",
+      outward: { x: 0.6, y: 0.8 },
+    });
   });
 });

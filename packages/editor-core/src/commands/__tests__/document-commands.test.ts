@@ -7,6 +7,7 @@ import type { EditorDocument, NodeInstance } from "../../types/schema";
 import { EditorSchemaVersion } from "../../types/schema";
 import * as commandApi from "../index";
 import { CommandManager, createReplaceDocumentCommand, createSetGridSizeCommand } from "../index";
+import { assignDocumentReplacement } from "../documentCommands";
 import { buildDataset, buildDocument, buildNode } from "./command-manager.fixtures";
 import { expectAllReachableContainersFrozen } from "./testAssertions";
 // @ts-expect-error document replacement preparation stays package-private
@@ -207,6 +208,24 @@ describe("document replacement command", () => {
     expectAllReachableContainersFrozen(manager.getSnapshot().document);
   });
 
+  it("assigns an isolated topology collection with the replacement", () => {
+    const target = buildDocument();
+    const replacement = buildReplacementDocument();
+    const connection = {
+      id: "connection-1",
+      source: { nodeId: "source", portId: "outlet" },
+      target: { nodeId: "target", portId: "inlet" },
+      routeNodeId: "route-1",
+    };
+    replacement.topologicalConnections = [connection];
+
+    assignDocumentReplacement(target, replacement);
+
+    expect(target.topologicalConnections).toEqual([connection]);
+    expect(target.topologicalConnections).not.toBe(replacement.topologicalConnections);
+    expect(target.topologicalConnections[0]?.source).not.toBe(connection.source);
+  });
+
   it("treats canonical equality as an exact no-op and preserves redo", () => {
     const manager = new CommandManager(buildDocument());
     const events = vi.fn();
@@ -219,6 +238,7 @@ describe("document replacement command", () => {
       runtimeDatasets: [],
       canvas: current.canvas,
       schemaVersion: EditorSchemaVersion,
+      topologicalConnections: [],
     };
 
     expect(manager.execute(createReplaceDocumentCommand(equivalent))).toEqual({ status: "no-op" });
@@ -253,7 +273,7 @@ describe("document replacement command", () => {
     const before = manager.getSnapshot();
 
     const unsupported = buildReplacementDocument();
-    Reflect.set(unsupported, "schemaVersion", 2);
+    Reflect.set(unsupported, "schemaVersion", 3);
     const blankId = buildReplacementDocument();
     blankId.nodes[0]!.id = "   ";
     const duplicateId = buildReplacementDocument();

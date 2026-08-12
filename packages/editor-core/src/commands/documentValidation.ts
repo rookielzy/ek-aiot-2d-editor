@@ -1,6 +1,12 @@
-import { CanvasSizeMode, EditorSchemaVersion, RuntimeHttpDatasetMethod } from "../types/schema";
+import {
+  CanvasSizeMode,
+  ConnectionPortRole,
+  EditorSchemaVersion,
+  RuntimeHttpDatasetMethod,
+} from "../types/schema";
 import type {
   CanvasConfig,
+  ConnectionPort,
   DataBindingItem,
   EditorDocument,
   NodeInstance,
@@ -38,6 +44,10 @@ export type EditorDocumentValidationResult =
 
 export type RuntimeHttpDatasetValidationResult =
   | { ok: true; value: RuntimeHttpDataset }
+  | { ok: false; error: EditorDocumentValidationError };
+
+export type ConnectionPortsValidationResult =
+  | { ok: true; value: ConnectionPort[] }
   | { ok: false; error: EditorDocumentValidationError };
 
 function pathKey(path: string, key: string): string {
@@ -231,6 +241,111 @@ function assertUniqueIds(items: readonly { id: string }[], collectionPath: strin
     if (firstPath !== undefined) duplicateId(path, firstPath);
     firstPaths.set(item.id, path);
   });
+}
+
+function requireNonBlankString(value: JsonValue, path: string): string {
+  const raw = requireString(value, path);
+  const normalized = raw.trim();
+  if (normalized.length === 0) outOfRange(path, "non-empty string");
+  return normalized;
+}
+
+function parseConnectionPort(value: JsonValue, path: string): ConnectionPort {
+  const obj = requireObject(value, path);
+  const id = requireNonBlankId(requireField(obj, "id", path), pathKey(path, "id"));
+  const name = requireNonBlankString(requireField(obj, "name", path), pathKey(path, "name"));
+  const rolePath = pathKey(path, "role");
+  const roleValue = requireString(requireField(obj, "role", path), rolePath);
+  if (
+    roleValue !== ConnectionPortRole.INLET &&
+    roleValue !== ConnectionPortRole.OUTLET &&
+    roleValue !== ConnectionPortRole.BIDIRECTIONAL
+  ) {
+    invalidValue(rolePath, '"inlet"|"outlet"|"bidirectional"');
+  }
+  const category = requireNonBlankString(
+    requireField(obj, "category", path),
+    pathKey(path, "category"),
+  );
+
+  const descriptionValue = getField(obj, "description");
+  const description =
+    descriptionValue === undefined
+      ? undefined
+      : requireString(descriptionValue, pathKey(path, "description")).trim() || undefined;
+  const mediumValue = getField(obj, "medium");
+  const medium =
+    mediumValue === undefined
+      ? undefined
+      : requireNonBlankString(mediumValue, pathKey(path, "medium"));
+
+  const positionPath = pathKey(path, "position");
+  const positionObj = requireObject(requireField(obj, "position", path), positionPath);
+  const position = {
+    x: requireNumberInRange(
+      requireField(positionObj, "x", positionPath),
+      pathKey(positionPath, "x"),
+      0,
+      1,
+    ),
+    y: requireNumberInRange(
+      requireField(positionObj, "y", positionPath),
+      pathKey(positionPath, "y"),
+      0,
+      1,
+    ),
+  };
+
+  const outwardPath = pathKey(path, "outward");
+  const outwardObj = requireObject(requireField(obj, "outward", path), outwardPath);
+  const outwardX = requireFiniteNumber(
+    requireField(outwardObj, "x", outwardPath),
+    pathKey(outwardPath, "x"),
+  );
+  const outwardY = requireFiniteNumber(
+    requireField(outwardObj, "y", outwardPath),
+    pathKey(outwardPath, "y"),
+  );
+  const outwardLength = Math.hypot(outwardX, outwardY);
+  if (!Number.isFinite(outwardLength) || outwardLength === 0) {
+    outOfRange(outwardPath, "finite non-zero vector");
+  }
+
+  const port: ConnectionPort = {
+    id,
+    name,
+    role: roleValue,
+    category,
+    position,
+    outward: { x: outwardX / outwardLength, y: outwardY / outwardLength },
+  };
+  if (description) port.description = description;
+  if (medium) port.medium = medium;
+  return port;
+}
+
+function parseConnectionPorts(
+  value: JsonValue | undefined,
+  path: string,
+): ConnectionPort[] | undefined {
+  if (value === undefined) return undefined;
+  const ports = requireArray(value, path).map((port, index) =>
+    parseConnectionPort(port, pathIndex(path, index)),
+  );
+  assertUniqueIds(ports, path);
+  return ports.length > 0 ? ports : undefined;
+}
+
+export function decodeConnectionPortsValue(
+  value: unknown,
+  path = "connectionPorts",
+): ConnectionPortsValidationResult {
+  try {
+    const ports = parseConnectionPorts(value as JsonValue, path);
+    return { ok: true, value: ports ?? [] };
+  } catch (error) {
+    return validationFailure(error);
+  }
 }
 
 function parseRuntimeVisualRule(value: JsonValue, path: string): RuntimeVisualRule {
@@ -774,7 +889,7 @@ function parseDataBindingItem(value: JsonValue, path: string): DataBindingItem {
   };
 }
 
-function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
+function parseNodeInstance(value: JsonValue, path: string, parsePorts: boolean): NodeInstance {
   const obj = requireObject(value, path);
 
   const idPath = pathKey(path, "id");
@@ -784,6 +899,9 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
   const id = requireNonBlankId(requireField(obj, "id", path), idPath);
   const type = requireString(requireField(obj, "type", path), typePath);
   const name = requireString(requireField(obj, "name", path), namePath);
+  const connectionPorts = parsePorts
+    ? parseConnectionPorts(getField(obj, "connectionPorts"), pathKey(path, "connectionPorts"))
+    : undefined;
 
   const geometryDataValue = getField(obj, "geometryData");
   const geometryDataPath = pathKey(path, "geometryData");
@@ -1008,7 +1126,7 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
     }
   }
 
-  return {
+  const node: NodeInstance = {
     id,
     type,
     name,
@@ -1034,6 +1152,8 @@ function parseNodeInstance(value: JsonValue, path: string): NodeInstance {
       dataBindings,
     },
   };
+  if (connectionPorts) node.connectionPorts = connectionPorts;
+  return node;
 }
 
 export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidationResult {
@@ -1043,7 +1163,7 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
 
     const schemaVersionValue = requireField(root, "schemaVersion", "");
     const schemaVersion = requireFiniteNumber(schemaVersionValue, "schemaVersion");
-    if (schemaVersion !== EditorSchemaVersion) {
+    if (schemaVersion !== 1 && schemaVersion !== EditorSchemaVersion) {
       fail("unsupported-schema", "schemaVersion", `Unsupported schemaVersion: ${schemaVersion}`);
     }
 
@@ -1051,15 +1171,25 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
     const nodesValue = requireField(root, "nodes", "");
     const nodesArray = requireArray(nodesValue, "nodes");
     const nodes = nodesArray.map((node, index) =>
-      parseNodeInstance(node, pathIndex("nodes", index)),
+      parseNodeInstance(node, pathIndex("nodes", index), schemaVersion === EditorSchemaVersion),
     );
     assertUniqueIds(nodes, "nodes");
     const runtimeDatasets = parseRuntimeHttpDatasets(getField(root, "runtimeDatasets"));
+    let topologicalConnections: [] = [];
+    if (schemaVersion === EditorSchemaVersion) {
+      const topologyPath = "topologicalConnections";
+      const topology = requireArray(requireField(root, topologyPath, ""), topologyPath);
+      if (topology.length > 0) {
+        outOfRange(topologyPath, "must be empty until topology entities are supported");
+      }
+      topologicalConnections = [];
+    }
 
     const document: EditorDocument = {
       schemaVersion: EditorSchemaVersion,
       canvas,
       nodes,
+      topologicalConnections,
     };
     if (runtimeDatasets && runtimeDatasets.length > 0) document.runtimeDatasets = runtimeDatasets;
 

@@ -54,6 +54,7 @@ async function renderProbe() {
   const controller = createEditorController({
     initialDocument: {
       schemaVersion: EditorSchemaVersion,
+      topologicalConnections: [],
       canvas: createDefaultCanvasConfig(),
       nodes: [],
     },

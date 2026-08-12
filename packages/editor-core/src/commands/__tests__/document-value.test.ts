@@ -34,6 +34,7 @@ void assertReadonlyValueContracts;
 function buildDocument(): Record<string, unknown> {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     ignoredRootField: "not projected",
     canvas: {
       sizeMode: "fit",
@@ -494,6 +495,7 @@ describe("canonical EditorDocument operations", () => {
       nodes: clone.nodes,
       canvas: clone.canvas,
       schemaVersion: clone.schemaVersion,
+      topologicalConnections: clone.topologicalConnections,
       ...(clone.runtimeDatasets ? { runtimeDatasets: clone.runtimeDatasets } : {}),
     };
 

@@ -180,6 +180,7 @@ void (undefined as unknown as AssertInternalTypesStayPrivate);
 function buildDraft(): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: {
       sizeMode: "fit",
       fixedSize: { width: 1280, height: 720 },

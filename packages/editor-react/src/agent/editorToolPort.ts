@@ -7,6 +7,7 @@ import {
   type EditorToolPort,
 } from "@ek-aiot/2d-editor-agent";
 import {
+  cloneMaterialItem,
   createAddNodeFromMaterialCommand,
   createAddPipeCommand,
   createAlignNodesCommand,
@@ -24,12 +25,18 @@ import {
   createTransformNodesCommand,
   createUpdateCanvasSettingsCommand,
   type DocumentCommandExecutionResult,
+  type DeepReadonly,
   type EditorDocument,
+  type MaterialItem,
 } from "@ek-aiot/2d-editor-core";
 
 import type { EditorController } from "../controller/editorController";
 
 export type { AgentHighlightCandidate, AgentHighlightRequest };
+
+function detachMaterial(material: DeepReadonly<MaterialItem>): MaterialItem {
+  return cloneMaterialItem(material);
+}
 
 export interface ReactEditorToolHighlightPort {
   show(request: AgentHighlightRequest): void;
@@ -97,7 +104,7 @@ function executeControllerCommand(
     return normalizeCommandResult(
       controller.actions.execute(
         createAddNodeFromMaterialCommand({
-          material: structuredClone(material),
+          material: detachMaterial(material),
           dropWorld: { ...command.worldPosition },
           ...(command.initialText === undefined ? {} : { textMultiFallback: command.initialText }),
         }),

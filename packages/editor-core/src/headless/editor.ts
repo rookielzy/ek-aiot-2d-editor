@@ -137,6 +137,7 @@ const COMMAND_NO_OP: DocumentCommandExecutionResult<PasteNodesCommandOutput> = O
 function createDefaultDocument(): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: createDefaultCanvasConfig(),
     nodes: [],
   };

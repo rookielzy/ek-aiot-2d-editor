@@ -38,6 +38,7 @@ function node(id: string, type: string, name: string, x: number): NodeInstance {
 function document(): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: {
       sizeMode: "fit",
       fixedSize: { width: 1280, height: 720 },

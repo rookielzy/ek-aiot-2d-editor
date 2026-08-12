@@ -83,6 +83,7 @@ function createPipeNode(id: string): NodeInstance {
 function createDoc(nodes: NodeInstance[] = []): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: createDefaultCanvasConfig(),
     nodes,
   };

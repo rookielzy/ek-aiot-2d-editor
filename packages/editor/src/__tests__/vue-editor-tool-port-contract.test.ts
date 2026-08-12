@@ -37,6 +37,7 @@ defineEditorToolPortContract({
     store.resetDocument(
       {
         schemaVersion: EditorSchemaVersion,
+        topologicalConnections: [],
         canvas: structuredClone(store.document.canvas),
         nodes: [
           node("node-1", "device", "Pump", 10),

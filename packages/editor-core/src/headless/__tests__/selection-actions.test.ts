@@ -36,6 +36,7 @@ function buildNode(id: string): NodeInstance {
 function buildDocument(nodeIds: string[]): ReadonlyEditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: {
       sizeMode: "fit",
       fixedSize: { width: 1920, height: 1080 },

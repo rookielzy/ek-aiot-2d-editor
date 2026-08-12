@@ -1,4 +1,10 @@
 export * from "../commands";
+export { projectConnectionPortPose } from "../geometry/connectionPortProjection";
+export type {
+  ConnectionPortNodeTransform,
+  ConnectionPortProjectionInput,
+  ConnectionPortWorldPose,
+} from "../geometry/connectionPortProjection";
 
 export { createHeadlessEditor } from "./editor";
 export type {

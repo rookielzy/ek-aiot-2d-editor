@@ -74,6 +74,7 @@ function createRuntimeDataset(params: Partial<RuntimeHttpDataset> = {}): Runtime
 function createDoc(runtimeDatasets: RuntimeHttpDataset[] = []): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: createDefaultCanvasConfig(),
     nodes: [],
     runtimeDatasets,

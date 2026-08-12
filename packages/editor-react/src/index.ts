@@ -35,7 +35,17 @@ export type {
   ReactEditorToolHighlightPort,
 } from "./agent/editorToolPort";
 
+export { ConnectionPortRole, projectConnectionPortPose } from "@ek-aiot/2d-editor-core";
 export type { DocumentChangeEvent } from "@ek-aiot/2d-editor-core";
+export type {
+  ConnectionPort,
+  ConnectionPortNodeTransform,
+  ConnectionPortProjectionInput,
+  ConnectionPortRole as ConnectionPortRoleType,
+  ConnectionPortWorldPose,
+  TopologicalConnection,
+  TopologicalConnectionEndpoint,
+} from "@ek-aiot/2d-editor-core";
 
 export { EditorControllerProvider } from "./controller/editorControllerContext";
 export type { EditorControllerProviderProps } from "./controller/editorControllerContext";

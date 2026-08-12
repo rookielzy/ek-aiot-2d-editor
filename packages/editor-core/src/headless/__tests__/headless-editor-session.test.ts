@@ -37,6 +37,7 @@ function buildNode(id: string): NodeInstance {
 function buildDocument(nodes: NodeInstance[] = []): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: {
       sizeMode: "fit",
       fixedSize: { width: 1280, height: 720 },
@@ -136,9 +137,39 @@ describe("HeadlessEditor session facade", () => {
     expect(editor.getSnapshot().session.snapping.thresholdPx).toBe(32);
 
     const material = buildMaterial("source");
+    material.connectionPorts = [
+      {
+        id: "outlet",
+        name: " Outlet ",
+        role: "outlet",
+        category: " process-pipe ",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 3, y: 4 },
+      },
+    ];
     expect(editor.setMaterials([material])).toBe(true);
     material.name = "mutated";
     expect(editor.getSnapshot().session.materials[0]?.name).toBe("source");
+    expect(editor.getSnapshot().session.materials[0]?.connectionPorts?.[0]).toMatchObject({
+      name: "Outlet",
+      category: "process-pipe",
+      outward: { x: 0.6, y: 0.8 },
+    });
+
+    const invalidMaterial = buildMaterial("invalid");
+    invalidMaterial.connectionPorts = [
+      {
+        id: "zero",
+        name: "Zero",
+        role: "outlet",
+        category: "process-pipe",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 0, y: 0 },
+      },
+    ];
+    expect(() => editor.setMaterials([invalidMaterial])).toThrow(
+      /materials\[0\]\.connectionPorts\[0\]\.outward/,
+    );
   });
 
   it("treats successful equal copy as a merge barrier without notifying", () => {

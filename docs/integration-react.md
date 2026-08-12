@@ -38,6 +38,7 @@ pnpm add @ek-aiot/2d-editor-core konva
 import {
   EditorLayout,
   EditorMode,
+  EditorSchemaVersion,
   type BindingValues,
   type EditorDocument,
   type MaterialItem,
@@ -46,7 +47,7 @@ import { ReactEditorShell } from "@ek-aiot/2d-editor-react";
 import "@ek-aiot/2d-editor-react/style.css";
 
 const doc: EditorDocument = {
-  schemaVersion: 1,
+  schemaVersion: EditorSchemaVersion,
   canvas: {
     sizeMode: "fit",
     fixedSize: { width: 1920, height: 1080 },
@@ -54,6 +55,7 @@ const doc: EditorDocument = {
     grid: { enabled: true, size: 24, color: "#e2e8f0", opacity: 1, strokeWidth: 1 },
   },
   nodes: [],
+  topologicalConnections: [],
 };
 
 const bindingValues: BindingValues = {};
@@ -96,13 +98,18 @@ pnpm dev:react
 ### 4.1 页面最小接入示例
 
 ```tsx
-import { EditorMode, type BindingValues, type EditorDocument } from "@ek-aiot/2d-editor-core";
+import {
+  EditorMode,
+  EditorSchemaVersion,
+  type BindingValues,
+  type EditorDocument,
+} from "@ek-aiot/2d-editor-core";
 import { useState } from "react";
 
 import { CanvasHostLike } from "./canvas-host-like";
 
 const demoDocument: EditorDocument = {
-  schemaVersion: 1,
+  schemaVersion: EditorSchemaVersion,
   canvas: {
     sizeMode: "fit",
     fixedSize: { width: 1920, height: 1080 },
@@ -116,6 +123,7 @@ const demoDocument: EditorDocument = {
     },
   },
   nodes: [],
+  topologicalConnections: [],
 };
 
 export function ReactCorePage(): JSX.Element {

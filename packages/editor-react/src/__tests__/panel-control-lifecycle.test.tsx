@@ -121,6 +121,7 @@ function createBoundRectNode(id: string): NodeInstance {
 function createDocument(nodes: NodeInstance[] = []): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: createDefaultCanvasConfig(),
     nodes,
   };

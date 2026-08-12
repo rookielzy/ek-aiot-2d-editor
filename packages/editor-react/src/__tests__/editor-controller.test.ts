@@ -27,6 +27,7 @@ import { createEditorController } from "../controller/editorController";
 function createDoc(params: { backgroundColor?: string; gridSize?: number } = {}): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
     canvas: {
       sizeMode: "fit",
       fixedSize: { width: 1280, height: 720 },
