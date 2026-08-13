@@ -1,5 +1,5 @@
-import type Konva from "konva";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import Konva from "konva";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   EditorMode,
@@ -14,10 +14,23 @@ import type { PipeEditHandle } from "../pipeEdit";
 import type { SnapGuidesHandle } from "../snapGuides";
 import type { TextEditOverlayHandle } from "../../textEditOverlay";
 import type { ViewTransformHandle } from "../viewTransform";
+import { DEFAULT_STAGE_UI_THEME } from "../constants";
 import { createInput, type InputHandle } from "../input";
+import { createConnectionPortOverlays } from "../connectionPortOverlays";
 import { createSelection, type SelectionHandle } from "../selection";
 
 type VisualPatch = Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>;
+
+beforeEach(() => {
+  const pixels = new Uint8ClampedArray(400);
+  pixels.fill(255);
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    clearRect: vi.fn(),
+    fillRect: vi.fn(),
+    getImageData: vi.fn(() => ({ data: pixels })),
+    measureText: vi.fn(() => ({ width: 40 })),
+  } as unknown as CanvasRenderingContext2D);
+});
 
 function buildNode(id: string, x: number, y: number): NodeInstance {
   return {
@@ -43,6 +56,16 @@ function buildNode(id: string, x: number, y: number): NodeInstance {
       deviceInfo: { isBound: false },
       dataBindings: [],
     },
+    connectionPorts: [
+      {
+        id: "process-port",
+        name: "Process port",
+        role: "bidirectional",
+        category: "process-piping",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 1, y: 0 },
+      },
+    ],
   };
 }
 
@@ -107,6 +130,8 @@ interface InputHarness {
   restoreExternalSpatialPreviews: ReturnType<typeof vi.fn>;
   getWorldPosition: () => { x: number; y: number };
   isSelectionRectVisible: () => boolean;
+  getConnectionPortOverlayCount: () => number;
+  getConnectionPortMarkerPosition: () => { x: number; y: number } | null;
   setMode: (mode: EditorModeValue) => void;
   setTool: (tool: EditorToolValue) => void;
   setSelectedIds: (ids: string[]) => void;
@@ -138,6 +163,7 @@ function createHarness(
     pipeEditActive?: boolean;
     activeStage?: boolean;
     onPipeEditCommit?: (getHandle: () => InputHandle) => void;
+    connectionPortOverlays?: boolean;
   } = {},
 ): InputHarness {
   const content = document.createElement("div");
@@ -220,6 +246,15 @@ function createHarness(
   const gridLayer = { batchDraw: vi.fn() } as unknown as Konva.Layer;
   const worldLayer = { batchDraw: worldBatchDraw } as unknown as Konva.Layer;
   const uiLayer = { batchDraw: uiBatchDraw } as unknown as Konva.Layer;
+  const connectionPortOverlaysGroup = new Konva.Group({ listening: false });
+  const connectionPortOverlays = options.connectionPortOverlays
+    ? createConnectionPortOverlays({
+        group: connectionPortOverlaysGroup,
+        worldLayer,
+        nodeIdToNode,
+        getUiTheme: () => DEFAULT_STAGE_UI_THEME,
+      })
+    : null;
 
   const snapGuides = {
     hide: vi.fn(),
@@ -284,6 +319,13 @@ function createHarness(
   } as unknown as ViewTransformHandle;
 
   const onNodesVisualPatch = vi.fn<(patches: VisualPatch) => void>((patches) => {
+    if (connectionPortOverlays) {
+      for (const { id, patch } of patches) {
+        const node = nodeIdToNode.get(id);
+        if (node) nodeIdToNode.set(id, { ...node, visual: { ...node.visual, ...patch } });
+      }
+      connectionPortOverlays.refresh();
+    }
     options.onPatch?.(patches);
   });
 
@@ -311,6 +353,7 @@ function createHarness(
       },
       isAlive: () => true,
       getLifecycleGeneration: () => 0,
+      onSelectionApplied: connectionPortOverlays?.setSelection,
     });
     selection.setSelection(selectedIds);
   }
@@ -396,6 +439,9 @@ function createHarness(
     restoreExternalSpatialPreviews,
     getWorldPosition: () => worldPosition,
     isSelectionRectVisible: () => selectionRectVisible,
+    getConnectionPortOverlayCount: () => connectionPortOverlaysGroup.getChildren().length,
+    getConnectionPortMarkerPosition: () =>
+      connectionPortOverlaysGroup.findOne(".connection-port-marker")?.position() ?? null,
     setMode: (nextMode) => {
       mode = nextMode;
     },
@@ -521,6 +567,42 @@ describe("pipe input terminal protocol", () => {
 });
 
 describe("node drag preview protocol", () => {
+  it("shows selected instance ports from real input and clears them on an empty-canvas click", () => {
+    const harness = createHarness({
+      selectedIds: [],
+      useSelectionLifecycle: true,
+      connectionPortOverlays: true,
+    });
+    expect(harness.getConnectionPortOverlayCount()).toBe(0);
+
+    harness.setHit("a");
+    harness.mouseDown(10, 20);
+    harness.mouseUp(10, 20);
+    expect(harness.getConnectionPortOverlayCount()).toBe(3);
+
+    harness.setHit(null);
+    harness.mouseDown(300, 300);
+    harness.mouseUp(300, 300);
+    expect(harness.getConnectionPortOverlayCount()).toBe(0);
+  });
+
+  it("synchronizes the selected port position after a real drag is committed to the document", () => {
+    const harness = createHarness({
+      selectedIds: ["a"],
+      useSelectionLifecycle: true,
+      connectionPortOverlays: true,
+    });
+    expect(harness.getConnectionPortMarkerPosition()).toEqual({ x: 50, y: 35 });
+
+    harness.setHit("a");
+    harness.mouseDown(10, 20);
+    harness.mouseMove(20, 30);
+    harness.mouseUp(20, 30);
+
+    expect(harness.onNodesVisualPatch).toHaveBeenCalledWith([{ id: "a", patch: { x: 20, y: 30 } }]);
+    expect(harness.getConnectionPortMarkerPosition()).toEqual({ x: 60, y: 45 });
+  });
+
   it("preserves a newly armed drag through its matching selection echo", () => {
     const harness = createHarness({ selectedIds: ["b"], useSelectionLifecycle: true });
     harness.setHit("a");

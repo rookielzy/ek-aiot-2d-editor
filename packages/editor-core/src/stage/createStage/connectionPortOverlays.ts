@@ -1,0 +1,184 @@
+import Konva from "konva";
+
+import { projectConnectionPortPose } from "../../geometry/connectionPortProjection";
+import type { ConnectionPort, NodeInstance } from "../../types/schema";
+import type { StageUiTheme } from "../types";
+import type {
+  ConnectionPortClarificationCandidate,
+  ConnectionPortOverlayContext,
+  ConnectionPortOverlayTarget,
+} from "./publicTypes";
+
+const DIRECTION_LENGTH = 18;
+
+interface VisiblePort {
+  node: NodeInstance;
+  port: ConnectionPort;
+  availability: NonNullable<ConnectionPortOverlayTarget["availability"]>;
+  label?: string;
+}
+
+export interface ConnectionPortOverlaysHandle {
+  setSelection(nodeIds: readonly string[]): void;
+  setConnectionContext(context: ConnectionPortOverlayContext | null): void;
+  setClarificationCandidates(
+    candidates: readonly ConnectionPortClarificationCandidate[] | null,
+  ): void;
+  refresh(): void;
+  clear(): void;
+}
+
+export function createConnectionPortOverlays(params: {
+  group: Konva.Group;
+  worldLayer: Konva.Layer;
+  nodeIdToNode: ReadonlyMap<string, NodeInstance>;
+  getUiTheme: () => StageUiTheme;
+}): ConnectionPortOverlaysHandle {
+  let selectedNodeIds: readonly string[] = [];
+  let connectionContext: ConnectionPortOverlayContext | null = null;
+  let clarificationCandidates: readonly ConnectionPortClarificationCandidate[] = [];
+
+  function collectNodePorts(
+    target: ConnectionPortOverlayTarget,
+    visiblePorts: Map<string, VisiblePort>,
+  ): void {
+    const node = params.nodeIdToNode.get(target.nodeId);
+    if (!node?.visual.visible || !node.connectionPorts?.length) return;
+    for (const port of node.connectionPorts) {
+      if (target.portId && target.portId !== port.id) continue;
+      visiblePorts.set(`${node.id}\u0000${port.id}`, {
+        node,
+        port,
+        availability: target.availability ?? "available",
+        ...(target.label === undefined ? {} : { label: target.label }),
+      });
+    }
+  }
+
+  function collectVisiblePorts(): VisiblePort[] {
+    const visiblePorts = new Map<string, VisiblePort>();
+    for (const nodeId of selectedNodeIds) collectNodePorts({ nodeId }, visiblePorts);
+    for (const target of connectionContext?.targets ?? []) collectNodePorts(target, visiblePorts);
+    for (const candidate of clarificationCandidates) {
+      collectNodePorts(
+        {
+          nodeId: candidate.nodeId,
+          portId: candidate.portId,
+          label: candidate.label,
+          availability: candidate.availability,
+        },
+        visiblePorts,
+      );
+    }
+    return [...visiblePorts.values()];
+  }
+
+  function formatDetails(item: VisiblePort): string {
+    return [
+      ...(item.label === undefined ? [] : [item.label]),
+      item.port.name,
+      `role: ${item.port.role}`,
+      `category: ${item.port.category}`,
+      `medium: ${item.port.medium ?? "any"}`,
+      item.availability,
+    ].join(" | ");
+  }
+
+  function renderPort(item: VisiblePort): void {
+    const pose = projectConnectionPortPose(item.port, item.node.visual);
+    const theme = params.getUiTheme();
+    const unavailable = item.availability !== "available";
+    const color = unavailable ? theme.borderMuted : theme.accent;
+    const directionEnd = {
+      x: pose.position.x + pose.direction.x * DIRECTION_LENGTH,
+      y: pose.position.y + pose.direction.y * DIRECTION_LENGTH,
+    };
+    const direction = new Konva.Line({
+      name: "connection-port-direction",
+      points: [pose.position.x, pose.position.y, directionEnd.x, directionEnd.y],
+      stroke: color,
+      strokeWidth: 2,
+      strokeScaleEnabled: false,
+      listening: false,
+      opacity: unavailable ? 0.55 : 1,
+    });
+    const marker = new Konva.Circle({
+      name: "connection-port-marker",
+      x: pose.position.x,
+      y: pose.position.y,
+      radius: 6,
+      fill: theme.overlaySurface,
+      stroke: color,
+      strokeWidth: 2,
+      strokeScaleEnabled: false,
+      listening: false,
+      opacity: unavailable ? 0.55 : 1,
+    });
+    if (item.label !== undefined) marker.setAttr("data-label", item.label);
+
+    const details = new Konva.Label({
+      x: directionEnd.x + pose.direction.x * 4,
+      y: directionEnd.y + pose.direction.y * 4,
+      listening: false,
+    });
+    details.add(
+      new Konva.Tag({
+        fill: theme.overlaySurface,
+        stroke: color,
+        strokeWidth: 1,
+        cornerRadius: 3,
+      }),
+    );
+    details.add(
+      new Konva.Text({
+        name: "connection-port-details",
+        text: formatDetails(item),
+        fill: theme.overlayText,
+        fontSize: 12,
+        padding: 5,
+      }),
+    );
+    params.group.add(direction, marker, details);
+  }
+
+  function refresh(): void {
+    params.group.destroyChildren();
+    for (const item of collectVisiblePorts()) renderPort(item);
+    params.worldLayer.batchDraw();
+  }
+
+  function setSelection(nodeIds: readonly string[]): void {
+    selectedNodeIds = [...new Set(nodeIds)];
+    refresh();
+  }
+
+  function setConnectionContext(context: ConnectionPortOverlayContext | null): void {
+    connectionContext = context
+      ? { targets: context.targets.map((target) => ({ ...target })) }
+      : null;
+    refresh();
+  }
+
+  function setClarificationCandidates(
+    candidates: readonly ConnectionPortClarificationCandidate[] | null,
+  ): void {
+    clarificationCandidates = candidates?.map((candidate) => ({ ...candidate })) ?? [];
+    refresh();
+  }
+
+  function clear(): void {
+    selectedNodeIds = [];
+    connectionContext = null;
+    clarificationCandidates = [];
+    params.group.destroyChildren();
+    params.worldLayer.batchDraw();
+  }
+
+  return {
+    setSelection,
+    setConnectionContext,
+    setClarificationCandidates,
+    refresh,
+    clear,
+  };
+}

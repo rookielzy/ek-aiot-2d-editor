@@ -34,6 +34,7 @@ export function createSelection(params: {
   onBeforeSelectionChange: (options: { preserveInputGesture: boolean }) => void;
   isAlive: () => boolean;
   getLifecycleGeneration: () => number;
+  onSelectionApplied?: (selectedNodeIds: readonly string[]) => void;
 }): SelectionHandle {
   let selectedNodeIds: string[] = [];
   let selectionGeneration = 0;
@@ -71,6 +72,7 @@ export function createSelection(params: {
       const selected = set.has(id);
       render.selectionOutline.visible(selected);
     }
+    params.onSelectionApplied?.(nextSelectedNodeIds);
     params.worldLayer.batchDraw();
   }
 

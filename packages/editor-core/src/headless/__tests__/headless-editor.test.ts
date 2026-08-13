@@ -209,6 +209,55 @@ describe("HeadlessEditor document facade", () => {
     ]);
   });
 
+  it("keeps placed port snapshots stable when the session material catalog changes", () => {
+    vi.spyOn(crypto, "randomUUID").mockReturnValue("00000000-0000-4000-8000-000000000002");
+    const editor = createHeadlessEditor();
+    const material = {
+      type: "pump",
+      name: "Pump",
+      category: MaterialCategory.HVAC,
+      thumbnail: "",
+      defaultVisual: { width: 120, height: 80, renderType: "rect" as const },
+      connectionPorts: [
+        {
+          id: "outlet",
+          name: "Discharge",
+          role: "outlet" as const,
+          category: "process-piping",
+          medium: "water",
+          position: { x: 1, y: 0.5 },
+          outward: { x: 1, y: 0 },
+        },
+      ],
+    };
+    editor.setMaterials([material]);
+    const sessionMaterial = editor.getSnapshot().session.materials[0];
+    if (!sessionMaterial) throw new Error("missing session material");
+
+    editor.execute(
+      createAddNodeFromMaterialCommand({
+        material: sessionMaterial,
+        dropWorld: { x: 200, y: 160 },
+      }),
+    );
+    editor.setMaterials([
+      {
+        ...material,
+        connectionPorts: [
+          {
+            ...material.connectionPorts[0]!,
+            name: "Replacement catalog port",
+            position: { x: 0, y: 0.5 },
+          },
+        ],
+      },
+    ]);
+
+    const exported = editor.exportDocument();
+    expect(exported.nodes[0]?.connectionPorts).toEqual(material.connectionPorts);
+    expect(createHeadlessEditor({ initialDocument: exported }).exportDocument()).toEqual(exported);
+  });
+
   it("reconciles selection for changed commands without a hint", () => {
     const editor = createHeadlessEditor({
       initialDocument: buildDocument([buildNode("node-a"), buildNode("node-b")]),

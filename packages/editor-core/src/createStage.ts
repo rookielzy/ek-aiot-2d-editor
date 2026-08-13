@@ -15,6 +15,7 @@ import {
 
 import { normalizeSnappingConfig } from "./stage/createStage/helpers";
 import { createAgentHighlights } from "./stage/createStage/agentHighlights";
+import { createConnectionPortOverlays } from "./stage/createStage/connectionPortOverlays";
 import {
   DEFAULT_POLYGON_SIDES,
   DEFAULT_SNAPPING_THRESHOLD_PX,
@@ -58,6 +59,10 @@ export type { StageSize } from "./stage/types";
 export type {
   CreateStageOptions,
   AgentHighlightCandidate,
+  ConnectionPortAvailability,
+  ConnectionPortClarificationCandidate,
+  ConnectionPortOverlayContext,
+  ConnectionPortOverlayTarget,
   ExportPngOptions,
   StageHandle,
 } from "./stage/createStage/publicTypes";
@@ -134,6 +139,7 @@ export function createStage(
     worldGroup,
     worldBoundsRect,
     nodesGroup,
+    connectionPortOverlaysGroup,
     agentHighlightsGroup,
     pipeDraftLine,
     selectionRect,
@@ -203,6 +209,13 @@ export function createStage(
     transformer,
   });
 
+  const connectionPortOverlays = createConnectionPortOverlays({
+    group: connectionPortOverlaysGroup,
+    worldLayer,
+    nodeIdToNode,
+    getUiTheme: ui.getUiTheme,
+  });
+
   const material = createMaterialResolver({
     resolveMaterialByType: options.resolveMaterialByType,
   });
@@ -222,6 +235,7 @@ export function createStage(
       restorePreviewsForSelectionChange(preserveInputGesture),
     isAlive: () => !stageDestroyed,
     getLifecycleGeneration: () => lifecycleGeneration,
+    onSelectionApplied: connectionPortOverlays.setSelection,
   });
 
   const nodeRenderer = createNodeRenderer({
@@ -388,11 +402,13 @@ export function createStage(
     lifecycleGeneration += 1;
     restoreSpatialPreviews();
     textEditOverlay.finish({ commit: false });
+    connectionPortOverlays.setConnectionContext(null);
   }
 
   function restorePreviewsForContextChange(): void {
     restoreSpatialPreviews();
     textEditOverlay.finish({ commit: false });
+    connectionPortOverlays.setConnectionContext(null);
   }
 
   function restorePreviewsForSelectionChange(preserveInputGesture: boolean): void {
@@ -532,10 +548,11 @@ export function createStage(
 
   function exportPng(options: ExportPngOptions): Promise<Blob> {
     const handles = [...(pipeEdit?.getHandles() ?? [])];
-    if (handles.length === 0) return pngExporter.exportPng(options);
-
     const prevVisibilities = handles.map((handle) => handle.visible());
+    const transientGroups = [connectionPortOverlaysGroup, agentHighlightsGroup];
+    const prevTransientVisibilities = transientGroups.map((group) => group.visible());
     for (const handle of handles) handle.visible(false);
+    for (const group of transientGroups) group.visible(false);
 
     try {
       return pngExporter.exportPng(options);
@@ -543,6 +560,10 @@ export function createStage(
       for (const [index, handle] of handles.entries()) {
         const visible = prevVisibilities[index];
         if (typeof visible === "boolean") handle.visible(visible);
+      }
+      for (const [index, group] of transientGroups.entries()) {
+        const visible = prevTransientVisibilities[index];
+        if (typeof visible === "boolean") group.visible(visible);
       }
       stage.batchDraw();
     }
@@ -571,6 +592,7 @@ export function createStage(
     lifecycleGeneration += 1;
     restorePreviewsForContextChange();
     stageDestroyed = true;
+    connectionPortOverlays.clear();
     if (activeStageId === stageId) activeStageId = 0;
     transformerController?.destroy();
     input?.destroy();
@@ -594,18 +616,26 @@ export function createStage(
       lifecycleGeneration += 1;
       nodeRefresh.setNodes(nodes);
       agentHighlights.refresh();
+      connectionPortOverlays.refresh();
     },
     setSelection: selection.setSelection,
+    setConnectionPortContext: (context) => connectionPortOverlays.setConnectionContext(context),
+    setConnectionPortClarification: (candidates) =>
+      connectionPortOverlays.setClarificationCandidates(candidates),
     setAgentHighlights: agentHighlights.setHighlights,
     clearAgentHighlights: agentHighlights.clear,
     setBindingValues,
-    setUiTheme: ui.setUiTheme,
+    setUiTheme: (theme) => {
+      ui.setUiTheme(theme);
+      connectionPortOverlays.refresh();
+    },
     setUiMessages: ui.setUiMessages,
     refreshMaterialDependentNodes: () => {
       if (stageDestroyed) return;
       lifecycleGeneration += 1;
       nodeRefresh.refreshMaterialDependentNodes();
       agentHighlights.refresh();
+      connectionPortOverlays.refresh();
     },
     clientToWorldPoint: viewTransform.clientToWorldPoint,
     zoomBy,

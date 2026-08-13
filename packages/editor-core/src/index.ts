@@ -69,6 +69,10 @@ export type { StageSize, StageUiMessages, StageUiTheme } from "./stage/types";
 export type {
   CreateStageOptions,
   AgentHighlightCandidate,
+  ConnectionPortAvailability,
+  ConnectionPortClarificationCandidate,
+  ConnectionPortOverlayContext,
+  ConnectionPortOverlayTarget,
   ExportPngOptions,
   StageHandle,
 } from "./stage/createStage/publicTypes";

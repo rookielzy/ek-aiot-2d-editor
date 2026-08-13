@@ -72,6 +72,8 @@ function createStage(): StageHandle {
       }
     }),
     setSelection: vi.fn(),
+    setConnectionPortContext: vi.fn(),
+    setConnectionPortClarification: vi.fn(),
     setAgentHighlights: vi.fn(),
     clearAgentHighlights: vi.fn(),
     setBindingValues: vi.fn((values) => {

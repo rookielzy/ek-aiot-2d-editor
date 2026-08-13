@@ -34,6 +34,26 @@ export interface AgentHighlightCandidate {
   label: string;
 }
 
+export type ConnectionPortAvailability = "available" | "occupied" | "incompatible";
+
+export interface ConnectionPortOverlayTarget {
+  nodeId: string;
+  portId?: string;
+  label?: string;
+  availability?: ConnectionPortAvailability;
+}
+
+export interface ConnectionPortOverlayContext {
+  targets: readonly ConnectionPortOverlayTarget[];
+}
+
+export interface ConnectionPortClarificationCandidate {
+  nodeId: string;
+  portId: string;
+  label: string;
+  availability?: ConnectionPortAvailability;
+}
+
 export interface StageHandle {
   stage: Konva.Stage;
   setMode: (mode: EditorModeValue) => void;
@@ -43,6 +63,10 @@ export interface StageHandle {
   setSnappingConfig: (config: SnappingConfig) => void;
   setNodes: (nodes: NodeInstance[]) => void;
   setSelection: (selectedNodeIds: string[]) => void;
+  setConnectionPortContext: (context: ConnectionPortOverlayContext | null) => void;
+  setConnectionPortClarification: (
+    candidates: readonly ConnectionPortClarificationCandidate[] | null,
+  ) => void;
   setAgentHighlights: (candidates: readonly AgentHighlightCandidate[]) => void;
   clearAgentHighlights: () => void;
   setBindingValues: (bindingValues: BindingValues) => void;

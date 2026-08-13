@@ -35,6 +35,8 @@ function createMockStageHandle(): StageHandle {
     setSnappingConfig: vi.fn(),
     setNodes: vi.fn(),
     setSelection: vi.fn(),
+    setConnectionPortContext: vi.fn(),
+    setConnectionPortClarification: vi.fn(),
     setAgentHighlights: vi.fn(),
     clearAgentHighlights: vi.fn(),
     setBindingValues: vi.fn(),

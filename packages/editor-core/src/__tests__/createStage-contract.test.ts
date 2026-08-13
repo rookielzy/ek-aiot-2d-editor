@@ -4,10 +4,15 @@ interface CreateStageTestSpies {
   stageBatchDraw: ReturnType<typeof vi.fn>;
   stageDestroy: ReturnType<typeof vi.fn>;
   setNodes: ReturnType<typeof vi.fn<(nodes: unknown[]) => void>>;
-  setSelection: ReturnType<typeof vi.fn>;
+  setSelection: ReturnType<typeof vi.fn<(ids: string[]) => void>>;
   setAgentHighlights: ReturnType<typeof vi.fn>;
   clearAgentHighlights: ReturnType<typeof vi.fn>;
   refreshAgentHighlights: ReturnType<typeof vi.fn>;
+  setConnectionPortSelection: ReturnType<typeof vi.fn<(ids: readonly string[]) => void>>;
+  setConnectionPortContext: ReturnType<typeof vi.fn<(context: unknown) => void>>;
+  setConnectionPortClarification: ReturnType<typeof vi.fn<(candidates: unknown[] | null) => void>>;
+  refreshConnectionPortOverlays: ReturnType<typeof vi.fn>;
+  clearConnectionPortOverlays: ReturnType<typeof vi.fn>;
   setBindingValues: ReturnType<typeof vi.fn>;
   setUiTheme: ReturnType<typeof vi.fn>;
   setUiMessages: ReturnType<typeof vi.fn>;
@@ -29,6 +34,7 @@ interface CreateStageTestSpies {
   pipeDraftClear: ReturnType<typeof vi.fn>;
   viewCalls: string[];
   pipeHandleVisible: () => boolean;
+  transientOverlaysVisible: () => boolean;
   modeToolOptions: Record<string, unknown> | null;
   selectionOptions: Record<string, unknown> | null;
   textEditOptions: Record<string, unknown> | null;
@@ -42,6 +48,10 @@ async function setupCreateStageModule(): Promise<{
   ) => {
     setNodes: (nodes: unknown[]) => void;
     setSelection: (ids: string[]) => void;
+    setConnectionPortContext: (context: { targets: Array<{ nodeId: string }> } | null) => void;
+    setConnectionPortClarification: (
+      candidates: Array<{ nodeId: string; portId: string; label: string }> | null,
+    ) => void;
     setAgentHighlights: (candidates: Array<{ targetId: string; label: string }>) => void;
     clearAgentHighlights: () => void;
     setBindingValues: (values: Record<string, unknown>) => void;
@@ -62,6 +72,7 @@ async function setupCreateStageModule(): Promise<{
   vi.resetModules();
 
   let pipeHandleVisible = true;
+  let transientOverlaysVisible = true;
   let draftPoints = [{ x: 0, y: 0 }];
   const spies: CreateStageTestSpies = {
     stageBatchDraw: vi.fn(),
@@ -71,6 +82,11 @@ async function setupCreateStageModule(): Promise<{
     setAgentHighlights: vi.fn(),
     clearAgentHighlights: vi.fn(),
     refreshAgentHighlights: vi.fn(),
+    setConnectionPortSelection: vi.fn(),
+    setConnectionPortContext: vi.fn(),
+    setConnectionPortClarification: vi.fn(),
+    refreshConnectionPortOverlays: vi.fn(),
+    clearConnectionPortOverlays: vi.fn(),
     setBindingValues: vi.fn(),
     setUiTheme: vi.fn(),
     setUiMessages: vi.fn(),
@@ -94,6 +110,7 @@ async function setupCreateStageModule(): Promise<{
     }),
     viewCalls: [],
     pipeHandleVisible: () => pipeHandleVisible,
+    transientOverlaysVisible: () => transientOverlaysVisible,
     modeToolOptions: null,
     selectionOptions: null,
     textEditOptions: null,
@@ -146,6 +163,15 @@ async function setupCreateStageModule(): Promise<{
       setHighlights: spies.setAgentHighlights,
       clear: spies.clearAgentHighlights,
       refresh: spies.refreshAgentHighlights,
+    }),
+  }));
+  vi.doMock("../stage/createStage/connectionPortOverlays", () => ({
+    createConnectionPortOverlays: () => ({
+      setSelection: spies.setConnectionPortSelection,
+      setConnectionContext: spies.setConnectionPortContext,
+      setClarificationCandidates: spies.setConnectionPortClarification,
+      refresh: spies.refreshConnectionPortOverlays,
+      clear: spies.clearConnectionPortOverlays,
     }),
   }));
   vi.doMock("../stage/createStage/input", () => ({
@@ -244,32 +270,48 @@ async function setupCreateStageModule(): Promise<{
         detachTransformer: vi.fn(),
         getSelectedNodeIds: vi.fn(() => []),
         requestSelectionChange: vi.fn(),
-        setSelection: spies.setSelection,
+        setSelection: (ids: string[]) => {
+          spies.setSelection(ids);
+          const onSelectionApplied = options.onSelectionApplied as
+            | ((selectedNodeIds: readonly string[]) => void)
+            | undefined;
+          onSelectionApplied?.(ids);
+        },
         applySelection: vi.fn(),
         applyTransformerForSelection: vi.fn(),
       };
     },
   }));
   vi.doMock("../stage/createStage/scene", () => ({
-    createStageScene: () => ({
-      stage: { batchDraw: spies.stageBatchDraw, destroy: spies.stageDestroy },
-      content: {},
-      gridLayer: { batchDraw: vi.fn() },
-      worldLayer: { batchDraw: vi.fn() },
-      uiLayer: { batchDraw: vi.fn() },
-      background: { fill: vi.fn(), size: vi.fn() },
-      grid: { setGrid: vi.fn() },
-      worldGroup: {
-        scaleX: vi.fn(() => 1),
-      },
-      worldBoundsRect: {},
-      nodesGroup: {},
-      pipeDraftLine: {},
-      selectionRect: {},
-      verticalGuideLine: {},
-      horizontalGuideLine: {},
-      transformer: {},
-    }),
+    createStageScene: () => {
+      const transientGroup = {
+        visible: vi.fn((next?: boolean) => {
+          if (typeof next === "boolean") transientOverlaysVisible = next;
+          return transientOverlaysVisible;
+        }),
+      };
+      return {
+        stage: { batchDraw: spies.stageBatchDraw, destroy: spies.stageDestroy },
+        content: {},
+        gridLayer: { batchDraw: vi.fn() },
+        worldLayer: { batchDraw: vi.fn() },
+        uiLayer: { batchDraw: vi.fn() },
+        background: { fill: vi.fn(), size: vi.fn() },
+        grid: { setGrid: vi.fn() },
+        worldGroup: {
+          scaleX: vi.fn(() => 1),
+        },
+        worldBoundsRect: {},
+        nodesGroup: {},
+        connectionPortOverlaysGroup: transientGroup,
+        agentHighlightsGroup: transientGroup,
+        pipeDraftLine: {},
+        selectionRect: {},
+        verticalGuideLine: {},
+        horizontalGuideLine: {},
+        transformer: {},
+      };
+    },
   }));
   vi.doMock("../stage/createStage/snapGuides", () => ({
     createSnapGuides: () => ({
@@ -331,6 +373,10 @@ async function setupCreateStageModule(): Promise<{
     ) => {
       setNodes: (nodes: unknown[]) => void;
       setSelection: (ids: string[]) => void;
+      setConnectionPortContext: (context: { targets: Array<{ nodeId: string }> } | null) => void;
+      setConnectionPortClarification: (
+        candidates: Array<{ nodeId: string; portId: string; label: string }> | null,
+      ) => void;
       setAgentHighlights: (candidates: Array<{ targetId: string; label: string }>) => void;
       clearAgentHighlights: () => void;
       setBindingValues: (values: Record<string, unknown>) => void;
@@ -374,6 +420,10 @@ describe("createStage contract", () => {
 
     stage.setNodes([]);
     stage.setSelection(["n-1"]);
+    stage.setConnectionPortContext({ targets: [{ nodeId: "n-1" }] });
+    stage.setConnectionPortContext(null);
+    stage.setConnectionPortClarification([{ nodeId: "n-2", portId: "outlet", label: "2" }]);
+    stage.setConnectionPortClarification(null);
     stage.setAgentHighlights([{ targetId: "n-2", label: "2" }]);
     stage.clearAgentHighlights();
     stage.setBindingValues({ "device-1:temp": 25 });
@@ -405,8 +455,20 @@ describe("createStage contract", () => {
 
     expect(spies.setNodes).toHaveBeenCalledWith([]);
     expect(spies.setSelection).toHaveBeenCalledWith(["n-1"]);
+    expect(spies.setConnectionPortSelection).toHaveBeenCalledWith(["n-1"]);
+    expect(spies.setConnectionPortContext).toHaveBeenCalledWith({
+      targets: [{ nodeId: "n-1" }],
+    });
+    expect(spies.setConnectionPortContext).toHaveBeenCalledWith(null);
     expect(spies.setAgentHighlights).toHaveBeenCalledWith([{ targetId: "n-2", label: "2" }]);
+    expect(spies.setConnectionPortClarification).toHaveBeenNthCalledWith(1, [
+      { nodeId: "n-2", portId: "outlet", label: "2" },
+    ]);
+    expect(spies.setConnectionPortClarification).toHaveBeenNthCalledWith(2, null);
+    expect(spies.setConnectionPortClarification).toHaveBeenCalledTimes(2);
     expect(spies.clearAgentHighlights).toHaveBeenCalledTimes(1);
+    expect(spies.refreshConnectionPortOverlays).toHaveBeenCalled();
+    expect(spies.clearConnectionPortOverlays).toHaveBeenCalledTimes(1);
     expect(onSelectionChange).not.toHaveBeenCalled();
     expect(spies.setBindingValues).toHaveBeenCalledWith({ "device-1:temp": 25 });
     expect(spies.setUiTheme).toHaveBeenCalledTimes(1);
@@ -544,20 +606,24 @@ describe("createStage contract", () => {
     let resolveBlob: (blob: Blob) => void = () => {
       throw new Error("export resolver was not captured");
     };
-    spies.exportPng.mockImplementationOnce(
-      () =>
-        new Promise<Blob>((resolve) => {
-          resolveBlob = resolve;
-        }),
-    );
+    spies.exportPng.mockImplementationOnce(() => {
+      expect(spies.pipeHandleVisible()).toBe(false);
+      expect(spies.transientOverlaysVisible()).toBe(false);
+      return new Promise<Blob>((resolve) => {
+        resolveBlob = resolve;
+      });
+    });
     const initialDrawCount = spies.stageBatchDraw.mock.calls.length;
 
     const pending = stage.exportPng({ pixelRatio: 2 });
 
     expect(spies.pipeHandleVisible()).toBe(true);
+    expect(spies.transientOverlaysVisible()).toBe(true);
     expect(spies.stageBatchDraw.mock.calls.length).toBeGreaterThan(initialDrawCount);
 
     resolveBlob(new Blob(["png"]));
     await expect(pending).resolves.toBeInstanceOf(Blob);
+    expect(spies.pipeHandleVisible()).toBe(true);
+    expect(spies.transientOverlaysVisible()).toBe(true);
   });
 });
