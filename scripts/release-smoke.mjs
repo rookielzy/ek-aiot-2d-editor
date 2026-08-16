@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const releaseVersion = process.env.RELEASE_VERSION || "0.2.0";
+const releaseVersion = process.env.RELEASE_VERSION || "0.2.1";
 const temporaryRoot = mkdtempSync(
   join(process.env.RELEASE_SMOKE_TMPDIR || "/tmp", "ek-aiot-release-smoke-"),
 );

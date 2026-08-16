@@ -353,6 +353,14 @@ export interface ReactEditorMessages {
     connectionFailed: string;
     reconnectHint: string;
     reconnect: string;
+    writeLeaseAvailable: string;
+    writeLeaseOwned: string;
+    writeLeaseOther: string;
+    awaitingWriteLease: string;
+    awaitingWriteLeaseHint: string;
+    acquireWriteLease: string;
+    takeoverWriteLease: string;
+    releaseWriteLease: string;
     transportFailureAction: string;
     modelFailureAction: string;
     protocolFailureAction: string;
@@ -735,6 +743,14 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     connectionFailed: "Agent 连接已中断",
     reconnectHint: "重新连接会从最后确认的事件游标继续同步。",
     reconnect: "重新连接",
+    writeLeaseAvailable: "写权限可取得",
+    writeLeaseOwned: "本编辑器持有写权限",
+    writeLeaseOther: "其他编辑器持有写权限",
+    awaitingWriteLease: "等待写入权限",
+    awaitingWriteLeaseHint: "Agent 将在当前会话获得写入权限后自动继续。",
+    acquireWriteLease: "取得写权限",
+    takeoverWriteLease: "接管写权限",
+    releaseWriteLease: "释放写权限",
     transportFailureAction: "连接异常时请重新连接；恢复会从最后确认的事件游标继续。",
     modelFailureAction: "有限自动重试已停止，可重新发送意图。",
     protocolFailureAction: "请检查客户端与服务端的协议兼容性后再继续。",

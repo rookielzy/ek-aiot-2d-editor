@@ -403,6 +403,18 @@ export function AgentWorkspace({
   );
   const turns = groupTimeline(snapshot.timeline);
   const canUndoPartialResults = snapshot.partialTurn ? client.canUndoPartialResults() : false;
+  const writeLeaseLabel =
+    snapshot.writeLease.status === "owned"
+      ? messages.writeLeaseOwned
+      : snapshot.writeLease.status === "other"
+        ? messages.writeLeaseOther
+        : messages.writeLeaseAvailable;
+  const writeLeaseActionLabel =
+    snapshot.writeLease.status === "owned"
+      ? messages.releaseWriteLease
+      : snapshot.writeLease.status === "other"
+        ? messages.takeoverWriteLease
+        : messages.acquireWriteLease;
 
   async function runClientAction(action: () => Promise<unknown>, allowed: boolean): Promise<void> {
     if (!allowed || sending) return;
@@ -468,6 +480,16 @@ export function AgentWorkspace({
     return runClientAction(() => client.start(), snapshot.status === "error");
   }
 
+  function changeWriteLease(): Promise<void> {
+    if (snapshot.writeLease.status === "owned") {
+      return runClientAction(() => client.releaseWriteLease(), ready);
+    }
+    if (snapshot.writeLease.status === "other") {
+      return runClientAction(() => client.takeoverWriteLease(), ready);
+    }
+    return runClientAction(() => client.acquireWriteLease(), ready);
+  }
+
   return (
     <section className="ek-editor-react__agent-workspace" data-testid="agent-workspace">
       <header className="ek-editor-react__agent-header">
@@ -486,6 +508,19 @@ export function AgentWorkspace({
           {messages[snapshot.status]}
         </span>
       </header>
+
+      <div className="ek-editor-react__agent-write-lease" data-testid="agent-write-lease">
+        <span>{writeLeaseLabel}</span>
+        <button
+          type="button"
+          data-testid="agent-write-lease-action"
+          disabled={!ready || sending}
+          title={writeLeaseActionLabel}
+          onClick={() => void changeWriteLease()}
+        >
+          {writeLeaseActionLabel}
+        </button>
+      </div>
 
       {snapshot.status === "error" ? (
         <section
@@ -677,6 +712,16 @@ export function AgentWorkspace({
               {messages.rejectAction}
             </button>
           </div>
+        </section>
+      ) : null}
+
+      {snapshot.activeTurn?.status === "awaiting_write_lease" ? (
+        <section
+          className="ek-editor-react__agent-safety-panel"
+          data-testid="agent-write-lease-waiting"
+        >
+          <strong>{messages.awaitingWriteLease}</strong>
+          <p>{messages.awaitingWriteLeaseHint}</p>
         </section>
       ) : null}
 
