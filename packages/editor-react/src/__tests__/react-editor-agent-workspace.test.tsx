@@ -283,6 +283,97 @@ describe("ReactEditorShell Agent workspace", () => {
     await act(async () => mounted.root.unmount());
   });
 
+  it("在写工具等待时可以取得、释放和接管写权限", async () => {
+    const mounted = await renderShell({ agent: createAgentConfig() });
+    const client = agentMocks.clients[0];
+    if (!client) throw new Error("Agent client was not created");
+    const conversation = {
+      id: "conversation-1",
+      title: "设备布局",
+      status: "active" as const,
+      updatedAt: "2026-08-10T00:00:00.000Z",
+      lastUsedAt: "2026-08-10T00:00:00.000Z",
+    };
+
+    client.updateSnapshot({
+      status: "ready",
+      activeConversationId: conversation.id,
+      activeTurn: {
+        id: "turn-1",
+        conversationId: conversation.id,
+        status: "awaiting_write_lease",
+      },
+      conversations: [conversation],
+      writeLease: { status: "none" },
+      timeline: [],
+    });
+
+    await click(mounted.container, "agent-tab");
+    expect(
+      mounted.container.querySelector('[data-testid="agent-write-lease"]')?.textContent,
+    ).toContain("写权限可取得");
+    expect(
+      mounted.container.querySelector('[data-testid="agent-write-lease-waiting"]')?.textContent,
+    ).toContain("Agent 将在当前会话获得写入权限后自动继续。");
+    expect(queryButton(mounted.container, "agent-write-lease-action").textContent).toBe(
+      "取得写权限",
+    );
+    await click(mounted.container, "agent-write-lease-action");
+    expect(client.acquireWriteLease).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      client.updateSnapshot({
+        status: "ready",
+        activeConversationId: conversation.id,
+        activeTurn: { id: "turn-1", conversationId: conversation.id, status: "running" },
+        conversations: [conversation],
+        writeLease: {
+          status: "owned",
+          ownerId: "editor-1",
+          fencingToken: 1,
+          renewedAt: "2026-08-10T00:00:00.000Z",
+          expiresAt: "2099-08-10T00:01:00.000Z",
+        },
+        timeline: [],
+      });
+    });
+    expect(
+      mounted.container.querySelector('[data-testid="agent-write-lease"]')?.textContent,
+    ).toContain("本编辑器持有写权限");
+    expect(queryButton(mounted.container, "agent-write-lease-action").textContent).toBe(
+      "释放写权限",
+    );
+    await click(mounted.container, "agent-write-lease-action");
+    expect(client.releaseWriteLease).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      client.updateSnapshot({
+        status: "ready",
+        activeConversationId: conversation.id,
+        activeTurn: { id: "turn-1", conversationId: conversation.id, status: "running" },
+        conversations: [conversation],
+        writeLease: {
+          status: "other",
+          ownerId: "editor-2",
+          fencingToken: 2,
+          renewedAt: "2026-08-10T00:00:00.000Z",
+          expiresAt: "2099-08-10T00:01:00.000Z",
+        },
+        timeline: [],
+      });
+    });
+    expect(
+      mounted.container.querySelector('[data-testid="agent-write-lease"]')?.textContent,
+    ).toContain("其他编辑器持有写权限");
+    expect(queryButton(mounted.container, "agent-write-lease-action").textContent).toBe(
+      "接管写权限",
+    );
+    await click(mounted.container, "agent-write-lease-action");
+    expect(client.takeoverWriteLease).toHaveBeenCalledOnce();
+
+    await act(async () => mounted.root.unmount());
+  });
+
   it("显示编号高亮候选并等待用户显式澄清目标", async () => {
     const mounted = await renderShell({ agent: createAgentConfig() });
     const client = agentMocks.clients[0];
