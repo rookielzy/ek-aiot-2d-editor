@@ -1,6 +1,6 @@
 {
   "name": "@ek-aiot/2d-editor-react",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "files": [
     "dist"
@@ -28,8 +28,8 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@ek-aiot/2d-editor-agent": "workspace:0.2.0",
-    "@ek-aiot/2d-editor-core": "workspace:0.2.0"
+    "@ek-aiot/2d-editor-agent": "workspace:0.2.1",
+    "@ek-aiot/2d-editor-core": "workspace:0.2.1"
   },
   "peerDependencies": {
     "konva": "^10.2.0",

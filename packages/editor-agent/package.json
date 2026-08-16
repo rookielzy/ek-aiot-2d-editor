@@ -1,6 +1,6 @@
 {
   "name": "@ek-aiot/2d-editor-agent",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "files": [
     "dist"
@@ -25,7 +25,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@ek-aiot/agent-protocol": "workspace:0.2.0"
+    "@ek-aiot/agent-protocol": "workspace:0.2.1"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",
