@@ -112,8 +112,10 @@ type AddNodeFromMaterialParams = {
 
 type StageCancelCallback = () => void;
 type StageCancelSlot = { current: StageCancelCallback | null };
+type StageToolSetter = (tool: EditorTool) => boolean;
 
 const controllerStageCancelSlots = new WeakMap<EditorController, StageCancelSlot>();
+const controllerStageToolSetters = new WeakMap<EditorController, StageToolSetter>();
 const controllerControlDraftCoordinators = new WeakMap<EditorController, ControlDraftCoordinator>();
 const COMMAND_NO_OP = Object.freeze({ status: "no-op" } as const);
 
@@ -453,6 +455,16 @@ export function registerEditorControllerStageCancel(
 // Package-private lifecycle entry point; it intentionally is not re-exported from the package root.
 export function cancelEditorControllerStagePreview(controller: EditorController): void {
   getControllerStageCancelSlot(controller).current?.();
+}
+
+// Package-private stage request path: the stage owns cleanup for its completed interaction.
+export function setEditorControllerActiveToolFromStage(
+  controller: EditorController,
+  tool: EditorTool,
+): boolean {
+  const setTool = controllerStageToolSetters.get(controller);
+  if (!setTool) throw new TypeError("Unknown editor controller");
+  return setTool(tool);
 }
 
 function getControllerControlDraftCoordinator(
@@ -920,6 +932,11 @@ export function createEditorController(
     actions,
   };
   controllerStageCancelSlots.set(controller, stageCancelSlot);
+  controllerStageToolSetters.set(controller, (tool) => {
+    if (facade.getSnapshot().session.activeTool === tool) return false;
+    controlDraftCoordinator.cancelActive();
+    return facade.setActiveTool(tool);
+  });
   controllerControlDraftCoordinators.set(controller, controlDraftCoordinator);
   return controller;
 }

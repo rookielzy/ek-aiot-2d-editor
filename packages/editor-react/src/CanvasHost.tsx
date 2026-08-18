@@ -16,7 +16,10 @@ import {
 import type { CSSProperties, DragEvent } from "react";
 import { useEffect, useMemo, useRef } from "react";
 
-import { registerEditorControllerStageCancel } from "./controller/editorController";
+import {
+  registerEditorControllerStageCancel,
+  setEditorControllerActiveToolFromStage,
+} from "./controller/editorController";
 import { useEditorController, useEditorSnapshot } from "./hooks/useEditorController";
 import { getMaterialDragPayload } from "./utils/materialDnd";
 import { syncStageFromControllerSnapshot, type StageSyncAppliedState } from "./utils/stageSync";
@@ -176,7 +179,7 @@ export function CanvasHost(props: CanvasHostProps) {
       },
       onToolRequest: (tool: EditorTool) => {
         if (modeRef.current !== EditorMode.EDIT) return;
-        controllerRef.current.actions.setActiveTool(tool);
+        setEditorControllerActiveToolFromStage(controllerRef.current, tool);
       },
     } as const;
   }, []);

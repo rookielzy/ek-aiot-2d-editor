@@ -459,7 +459,6 @@ describe("editor-react CanvasHost stage bridge", () => {
       .spyOn(controller.actions, "addPipeFromWorldPoints")
       .mockReturnValue({ status: "changed", output: { pipeId: "pipe-1" } });
     const patchPipeSpy = vi.spyOn(controller.actions, "patchPipeFromWorldPoints");
-    const toolSpy = vi.spyOn(controller.actions, "setActiveTool");
 
     const container = document.createElement("div");
     document.body.appendChild(container);
@@ -535,10 +534,12 @@ describe("editor-react CanvasHost stage bridge", () => {
       ],
     });
 
+    vi.mocked(stage.cancelActivePreview).mockClear();
     await act(async () => {
       lastOptions.onToolRequest?.(EditorTool.DRAW_PIPE);
     });
-    expect(toolSpy).toHaveBeenCalledWith(EditorTool.DRAW_PIPE);
+    expect(controller.getSnapshot().session.activeTool).toBe(EditorTool.DRAW_PIPE);
+    expect(stage.cancelActivePreview).not.toHaveBeenCalled();
 
     raf.restore();
   });
