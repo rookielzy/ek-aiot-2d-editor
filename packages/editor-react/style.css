@@ -303,6 +303,32 @@
   color: var(--ek-react-danger);
 }
 
+.ek-editor-react__agent-write-lease {
+  display: flex;
+  min-width: 0;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--ek-react-panel-border);
+  padding: 0.375rem 0.625rem;
+  color: var(--ek-react-text-muted);
+  font-size: 0.75rem;
+}
+
+.ek-editor-react__agent-write-lease > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ek-editor-react__agent-write-lease > button {
+  min-height: 2.75rem;
+  flex: 0 0 auto;
+  padding: 0.375rem 0.625rem;
+  color: var(--ek-react-accent);
+  font-weight: 650;
+}
+
 .ek-editor-react__agent-connection-recovery {
   display: flex;
   flex: 0 0 auto;
