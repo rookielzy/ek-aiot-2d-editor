@@ -5,6 +5,7 @@ import {
   createStage,
   type EditorTool,
   type MaterialItem,
+  type CreateTopologyConnectionCommitPayload,
   type MoveNodesCommandInput,
   type NodeInstance,
   type PipePoint,
@@ -175,6 +176,11 @@ export function CanvasHost(props: CanvasHostProps) {
           id: payload.id,
           pointsWorld: payload.pointsWorld,
         });
+        if (result.status !== "changed") syncLatestCanonical({ nodes: true });
+      },
+      onTopologyConnectionCreateCommit: (payload: CreateTopologyConnectionCommitPayload) => {
+        if (modeRef.current !== EditorMode.EDIT) return;
+        const result = controllerRef.current.actions.createTopologyConnection(payload);
         if (result.status !== "changed") syncLatestCanonical({ nodes: true });
       },
       onToolRequest: (tool: EditorTool) => {

@@ -25,6 +25,10 @@ export interface ConnectionPortOverlaysHandle {
     candidates: readonly ConnectionPortClarificationCandidate[] | null,
   ): void;
   refresh(): void;
+  resolvePortAtWorldPoint(
+    point: { x: number; y: number },
+    radius: number,
+  ): { nodeId: string; portId: string; availability: VisiblePort["availability"] } | null;
   clear(): void;
 }
 
@@ -88,7 +92,16 @@ export function createConnectionPortOverlays(params: {
     const pose = projectConnectionPortPose(item.port, item.node.visual);
     const theme = params.getUiTheme();
     const unavailable = item.availability !== "available";
-    const color = unavailable ? theme.borderMuted : theme.accent;
+    const color =
+      item.availability === "available"
+        ? theme.accent
+        : item.availability === "occupied"
+          ? theme.borderMuted
+          : item.availability === "invalid-direction"
+            ? theme.warning
+            : item.availability === "incompatible-category"
+              ? "#dc2626"
+              : "#7c3aed";
     const directionEnd = {
       x: pose.position.x + pose.direction.x * DIRECTION_LENGTH,
       y: pose.position.y + pose.direction.y * DIRECTION_LENGTH,
@@ -113,6 +126,11 @@ export function createConnectionPortOverlays(params: {
       strokeScaleEnabled: false,
       listening: false,
       opacity: unavailable ? 0.55 : 1,
+    });
+    marker.setAttrs({
+      "data-node-id": item.node.id,
+      "data-port-id": item.port.id,
+      "data-availability": item.availability,
     });
     if (item.label !== undefined) marker.setAttr("data-label", item.label);
 
@@ -166,6 +184,41 @@ export function createConnectionPortOverlays(params: {
     refresh();
   }
 
+  function resolvePortAtWorldPoint(
+    point: { x: number; y: number },
+    radius: number,
+  ): { nodeId: string; portId: string; availability: VisiblePort["availability"] } | null {
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(radius)) {
+      return null;
+    }
+    const maximumDistance = Math.max(0, radius);
+    let nearest:
+      | {
+          nodeId: string;
+          portId: string;
+          availability: VisiblePort["availability"];
+          distance: number;
+        }
+      | undefined;
+    for (const item of collectVisiblePorts()) {
+      const pose = projectConnectionPortPose(item.port, item.node.visual);
+      const distance = Math.hypot(point.x - pose.position.x, point.y - pose.position.y);
+      if (distance > maximumDistance || (nearest && nearest.distance <= distance)) continue;
+      nearest = {
+        nodeId: item.node.id,
+        portId: item.port.id,
+        availability: item.availability,
+        distance,
+      };
+    }
+    if (!nearest) return null;
+    return {
+      nodeId: nearest.nodeId,
+      portId: nearest.portId,
+      availability: nearest.availability,
+    };
+  }
+
   function clear(): void {
     selectedNodeIds = [];
     connectionContext = null;
@@ -179,6 +232,7 @@ export function createConnectionPortOverlays(params: {
     setConnectionContext,
     setClarificationCandidates,
     refresh,
+    resolvePortAtWorldPoint,
     clear,
   };
 }

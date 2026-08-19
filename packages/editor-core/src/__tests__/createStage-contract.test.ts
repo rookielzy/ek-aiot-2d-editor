@@ -32,6 +32,7 @@ interface CreateStageTestSpies {
   textDiscard: ReturnType<typeof vi.fn>;
   textRefreshPosition: ReturnType<typeof vi.fn>;
   pipeDraftClear: ReturnType<typeof vi.fn>;
+  topologyDraftOptions: Record<string, unknown> | null;
   viewCalls: string[];
   pipeHandleVisible: () => boolean;
   transientOverlaysVisible: () => boolean;
@@ -47,6 +48,7 @@ async function setupCreateStageModule(): Promise<{
     options?: Record<string, unknown>,
   ) => {
     setNodes: (nodes: unknown[]) => void;
+    setTopologicalConnections: (connections: unknown[]) => void;
     setSelection: (ids: string[]) => void;
     setConnectionPortContext: (context: { targets: Array<{ nodeId: string }> } | null) => void;
     setConnectionPortClarification: (
@@ -108,6 +110,7 @@ async function setupCreateStageModule(): Promise<{
     pipeDraftClear: vi.fn(() => {
       draftPoints = [];
     }),
+    topologyDraftOptions: null,
     viewCalls: [],
     pipeHandleVisible: () => pipeHandleVisible,
     transientOverlaysVisible: () => transientOverlaysVisible,
@@ -254,6 +257,17 @@ async function setupCreateStageModule(): Promise<{
       };
     },
   }));
+  vi.doMock("../stage/createStage/topologyConnectionDraft", () => ({
+    createTopologyConnectionDraft: (options: Record<string, unknown>) => {
+      spies.topologyDraftOptions = options;
+      return {
+        activate: vi.fn(),
+        isVisible: vi.fn(() => false),
+        refresh: vi.fn(),
+        clear: vi.fn(),
+      };
+    },
+  }));
   vi.doMock("../stage/createStage/pipeSnap", () => ({
     createPipeSnap: () => ({}),
   }));
@@ -306,6 +320,7 @@ async function setupCreateStageModule(): Promise<{
         connectionPortOverlaysGroup: transientGroup,
         agentHighlightsGroup: transientGroup,
         pipeDraftLine: {},
+        topologyConnectionDraftLine: transientGroup,
         selectionRect: {},
         verticalGuideLine: {},
         horizontalGuideLine: {},
@@ -372,6 +387,7 @@ async function setupCreateStageModule(): Promise<{
       options?: Record<string, unknown>,
     ) => {
       setNodes: (nodes: unknown[]) => void;
+      setTopologicalConnections: (connections: unknown[]) => void;
       setSelection: (ids: string[]) => void;
       setConnectionPortContext: (context: { targets: Array<{ nodeId: string }> } | null) => void;
       setConnectionPortClarification: (
@@ -408,6 +424,7 @@ describe("createStage contract", () => {
     const onNodeTextPatch = vi.fn();
     const onPipeDrawCommit = vi.fn();
     const onPipeEditCommit = vi.fn();
+    const onTopologyConnectionCreateCommit = vi.fn();
     const onToolRequest = vi.fn();
 
     const stage = createStage(container as HTMLDivElement, {
@@ -415,10 +432,12 @@ describe("createStage contract", () => {
       onNodeTextPatch,
       onPipeDrawCommit,
       onPipeEditCommit,
+      onTopologyConnectionCreateCommit,
       onToolRequest,
     });
 
     stage.setNodes([]);
+    stage.setTopologicalConnections([]);
     stage.setSelection(["n-1"]);
     stage.setConnectionPortContext({ targets: [{ nodeId: "n-1" }] });
     stage.setConnectionPortContext(null);
@@ -485,6 +504,7 @@ describe("createStage contract", () => {
     expect(spies.selectionOptions?.onSelectionChange).toBe(onSelectionChange);
     expect(spies.textEditOptions?.onNodeTextPatch).toBe(onNodeTextPatch);
     expect(spies.pipeEditOptions?.onCommit).toBe(onPipeEditCommit);
+    expect(spies.topologyDraftOptions?.onCommit).toBe(onTopologyConnectionCreateCommit);
   });
 
   it("组合 public restore、canonical discard 与 destroy owner lifecycle", async () => {

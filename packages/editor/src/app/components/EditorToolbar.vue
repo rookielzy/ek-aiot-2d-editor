@@ -212,11 +212,26 @@ function onZoomOut(): void {
         >
           {{ toolbarMessages.pipeEdit }}
         </button>
+        <button
+          type="button"
+          :class="
+            store.activeTool === EditorTool.CONNECT_TOPOLOGY
+              ? toolbarToolButtonActiveClass
+              : ui.buttonSecondaryToolbar
+          "
+          :title="toolbarMessages.topologyConnect"
+          @click="store.setActiveTool(EditorTool.CONNECT_TOPOLOGY)"
+        >
+          {{ toolbarMessages.topologyConnect }}
+        </button>
         <div v-if="store.activeTool === EditorTool.DRAW_PIPE" :class="toolbarHintClass">
           {{ toolbarMessages.drawPipeHint }}
         </div>
         <div v-if="store.activeTool === EditorTool.EDIT_PIPE" :class="toolbarHintClass">
           {{ toolbarMessages.editPipeHint }}
+        </div>
+        <div v-if="store.activeTool === EditorTool.CONNECT_TOPOLOGY" :class="toolbarHintClass">
+          {{ toolbarMessages.topologyConnectHint }}
         </div>
         <button
           type="button"

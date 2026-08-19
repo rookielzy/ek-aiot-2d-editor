@@ -145,6 +145,7 @@ function createMockStageHandle(): StageHandle {
     setCanvasConfig: vi.fn(),
     setSnappingConfig: vi.fn(),
     setNodes: vi.fn(),
+    setTopologicalConnections: vi.fn(),
     setSelection: vi.fn(),
     setConnectionPortContext: vi.fn(),
     setConnectionPortClarification: vi.fn(),

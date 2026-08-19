@@ -7,10 +7,12 @@ import type { PipeDraftHandle } from "../pipeDraft";
 import type { PipeEditHandle } from "../pipeEdit";
 import type { RuntimeDisplayHandle } from "../runtimeDisplay";
 import type { SelectionHandle } from "../selection";
+import type { TopologyConnectionDraftHandle } from "../topologyConnectionDraft";
 
 function attachFixture(
   modeTool: ReturnType<typeof createModeTool>,
   restorePreviewsForContextChange: () => void,
+  topologyConnectionDraft?: TopologyConnectionDraftHandle,
 ): void {
   modeTool.attach({
     selection: {
@@ -33,6 +35,7 @@ function attachFixture(
     uiLayerBatchDraw: vi.fn(),
     getInput: () => ({ updateCursor: vi.fn() }) as unknown as InputHandle,
     restorePreviewsForContextChange,
+    topologyConnectionDraft,
   });
 }
 
@@ -87,6 +90,24 @@ describe("mode and tool preview lifecycle", () => {
 
     expect(restore).toHaveBeenCalledTimes(1);
     expect(modeTool.getTool()).toBe(EditorTool.SELECT);
+  });
+
+  it("reactivates the topology connection tool when edit mode resumes", () => {
+    const modeTool = createModeTool({
+      initialMode: EditorMode.EDIT,
+      initialTool: EditorTool.CONNECT_TOPOLOGY,
+      isAlive: () => true,
+      getLifecycleGeneration: () => 0,
+    });
+    const topologyConnectionDraft = {
+      activate: vi.fn(),
+    } as unknown as TopologyConnectionDraftHandle;
+    attachFixture(modeTool, vi.fn(), topologyConnectionDraft);
+
+    modeTool.setMode(EditorMode.PREVIEW);
+    modeTool.setMode(EditorMode.EDIT);
+
+    expect(topologyConnectionDraft.activate).toHaveBeenCalledTimes(1);
   });
 
   it.each(["canonical refresh", "destroy"])(

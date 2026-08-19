@@ -184,7 +184,19 @@ export function createNodeRenderUpdate(params: {
     return true;
   }
 
+  function updateConnectionRouteRender(render: NodeRenderRef, node: NodeInstance): boolean {
+    if (!(render.primaryShape instanceof Konva.Line)) return false;
+    const geometry = node.geometryData;
+    if (!geometry || geometry.kind !== "connection_route") return false;
+    render.primaryShape.points(geometry.points.flatMap((point) => [point.x, point.y]));
+    render.primaryShape.stroke(node.visual.stroke);
+    render.primaryShape.strokeWidth(node.visual.strokeWidth);
+    render.primaryShape.hitStrokeWidth(Math.max(16, node.visual.strokeWidth));
+    return true;
+  }
+
   function updatePrimaryShape(render: NodeRenderRef, node: NodeInstance): boolean {
+    if (node.type === "connection_route") return updateConnectionRouteRender(render, node);
     const renderType = params.resolveRenderTypeForNodeType(node.type);
     if (renderType === null) return updateMissingMaterialNodeRender(render, node);
     if (renderType === "rect") return updateRectNodeRender(render, node);
@@ -229,6 +241,13 @@ export function createNodeRenderUpdate(params: {
 
   function shouldRecreateNodeRender(prev: NodeInstance, next: NodeInstance): boolean {
     if (prev.type !== next.type) return true;
+
+    if (prev.type === "connection_route") {
+      return (
+        prev.geometryData?.kind !== "connection_route" ||
+        next.geometryData?.kind !== "connection_route"
+      );
+    }
 
     const prevRenderType = params.resolveRenderTypeForNodeType(prev.type);
     const nextRenderType = params.resolveRenderTypeForNodeType(next.type);

@@ -138,6 +138,26 @@ export function createNodeRenderer(params: {
       bindings: node.businessData.dataBindings,
     });
 
+    if (node.type === "connection_route") {
+      const geometry = node.geometryData;
+      if (!geometry || geometry.kind !== "connection_route") return null;
+      const points = geometry.points.flatMap((point) => [point.x, point.y]);
+      const line = new Konva.Line({
+        x: 0,
+        y: 0,
+        points,
+        stroke: node.visual.stroke,
+        strokeWidth: node.visual.strokeWidth,
+        lineJoin: "round",
+        lineCap: "round",
+        listening: true,
+        hitStrokeWidth: Math.max(16, node.visual.strokeWidth),
+      });
+      group.add(line);
+      group.add(selectionOutline);
+      return { group, primaryShape: line, selectionOutline, bindingTextRefs };
+    }
+
     const renderType = params.resolveRenderTypeForNodeType(node.type);
     if (renderType === null) {
       const warningFrame = new Konva.Rect({

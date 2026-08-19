@@ -37,6 +37,7 @@ import {
   createSetRuntimeHttpDatasetEnabledCommand,
   createStepNodeLayersCommand,
   createTransformNodesCommand,
+  createTopologyConnectionCommand,
   createUpdateNodeDataBindingCommand,
   createUpdateNodeVisualRuleCommand,
   createUpdatePipeGeometryCommand,
@@ -85,6 +86,8 @@ import {
   type ResolvedHistoryTarget,
   type ResolvedHistoryTargets,
   type TransformNodesCommandInput,
+  type CreateTopologyConnectionCommandInput,
+  type CreateTopologyConnectionCommandOutput,
   type UpdatePipeGeometryCommandInput,
 } from "@ek-aiot/2d-editor-core";
 
@@ -258,6 +261,9 @@ export type EditorControllerActions = {
   sendSelectedBackward: () => CommandResult;
 
   addPipeFromWorldPoints: (params: AddPipeCommandInput) => CommandResult<AddPipeCommandOutput>;
+  createTopologyConnection: (
+    params: CreateTopologyConnectionCommandInput,
+  ) => CommandResult<CreateTopologyConnectionCommandOutput>;
   patchPipeFromWorldPoints: (params: UpdatePipeGeometryCommandInput) => CommandResult;
   patchPipeGeometryStyle: (params: {
     readonly id: string;
@@ -888,6 +894,22 @@ export function createEditorController(
     addPipeFromWorldPoints: (params) =>
       executeCreatedCommand(() =>
         createAddPipeCommand({ ...params, points: params.points.map((point) => ({ ...point })) }),
+      ),
+    createTopologyConnection: (params) =>
+      executeCreatedCommand(() =>
+        createTopologyConnectionCommand({
+          source: { ...params.source },
+          target: { ...params.target },
+          ...(params.routeMode ? { routeMode: params.routeMode } : {}),
+          ...(params.waypoints
+            ? {
+                waypoints: params.waypoints.map((waypoint) => ({
+                  id: waypoint.id,
+                  position: { ...waypoint.position },
+                })),
+              }
+            : {}),
+        }),
       ),
     patchPipeFromWorldPoints: (params) =>
       executeCreatedCommand(() =>

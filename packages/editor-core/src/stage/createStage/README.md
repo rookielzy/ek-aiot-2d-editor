@@ -10,12 +10,13 @@
 | `scene.ts`                                             | 创建 Stage、grid/world/ui layers、world group、选择框、guides 和 Transformer |
 | `viewTransform.ts`                                     | 缩放、平移、坐标转换、reset 和 fit-to-canvas                                 |
 | `input.ts`、`inputPointerMove.ts`                      | 指针/键盘输入、框选、拖拽、平移和取消终态                                    |
-| `modeTool.ts`                                          | edit/preview/display 与 select/draw-pipe/edit-pipe 的切换                    |
+| `modeTool.ts`                                          | edit/preview/display 与各独立画布工具的切换                                  |
 | `selection.ts`                                         | 稳定选择集合、Transformer 目标和 selection preview                           |
 | `nodeTree.ts`、`nodeRefresh.ts`、`nodeRenderUpdate.ts` | 节点增删、快照刷新、渲染属性更新与预览冲突处理                               |
 | `nodeTheme.ts`、`stageUi.ts`                           | 节点状态和舞台辅助 UI 的主题/文案更新                                        |
 | `materialResolver.ts`                                  | 解析节点对应物料及缺失状态                                                   |
 | `pipeDraft.ts`、`pipeSnap.ts`、`pipeAnchors.ts`        | 自由/正交管线绘制、端点吸附和锚点                                            |
+| `topologyConnectionDraft.ts`                           | 拓扑连接端口命中、候选状态、路径预览和稳定 ID 提交载荷                       |
 | `pipeEdit*.ts`                                         | 管线顶点拖拽、双击、preview、commit 和 restore                               |
 | `runtimeDisplay.ts`、`runtimeVisualRules.ts`           | DISPLAY 模式视觉规则、blink 和管线流动动画                                   |
 | `snapGuides.ts`                                        | 节点拖动时的吸附线                                                           |

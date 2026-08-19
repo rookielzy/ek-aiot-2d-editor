@@ -40,6 +40,7 @@ export interface EditorMessages {
     select: string;
     pipeDraw: string;
     pipeEdit: string;
+    topologyConnect: string;
     dataSources: string;
     undo: string;
     redo: string;
@@ -55,6 +56,7 @@ export interface EditorMessages {
     exportPng: string;
     drawPipeHint: string;
     editPipeHint: string;
+    topologyConnectHint: string;
   };
   dataSources: {
     title: string;

@@ -1,6 +1,14 @@
 import type Konva from "konva";
 
-import type { CanvasConfig, MaterialItem, NodeInstance, PipePoint } from "../../types/schema";
+import type {
+  CanvasConfig,
+  MaterialItem,
+  NodeInstance,
+  PipePoint,
+  TopologicalConnection,
+  TopologicalConnectionEndpoint,
+} from "../../types/schema";
+import type { ConnectionRouteWaypoint } from "../../geometry/connectionRouter";
 import type {
   EditorMode as EditorModeValue,
   EditorTool as EditorToolValue,
@@ -21,8 +29,16 @@ export interface CreateStageOptions {
   onNodeTextPatch?: (payload: { id: string; text: string }) => void;
   onPipeDrawCommit?: (payload: { pointsWorld: PipePoint[] }) => void;
   onPipeEditCommit?: (payload: { id: string; pointsWorld: PipePoint[] }) => void;
+  onTopologyConnectionCreateCommit?: (payload: CreateTopologyConnectionCommitPayload) => void;
   onToolRequest?: (tool: EditorToolValue) => void;
   resolveMaterialByType?: (type: string) => MaterialItem | null;
+}
+
+export interface CreateTopologyConnectionCommitPayload {
+  source: TopologicalConnectionEndpoint;
+  target: TopologicalConnectionEndpoint;
+  routeMode: "orthogonal" | "free";
+  waypoints: readonly ConnectionRouteWaypoint[];
 }
 
 export interface ExportPngOptions {
@@ -34,7 +50,12 @@ export interface AgentHighlightCandidate {
   label: string;
 }
 
-export type ConnectionPortAvailability = "available" | "occupied" | "incompatible";
+export type ConnectionPortAvailability =
+  | "available"
+  | "occupied"
+  | "invalid-direction"
+  | "incompatible-category"
+  | "incompatible-medium";
 
 export interface ConnectionPortOverlayTarget {
   nodeId: string;
@@ -62,6 +83,7 @@ export interface StageHandle {
   setCanvasConfig: (canvas: CanvasConfig) => void;
   setSnappingConfig: (config: SnappingConfig) => void;
   setNodes: (nodes: NodeInstance[]) => void;
+  setTopologicalConnections: (connections: TopologicalConnection[]) => void;
   setSelection: (selectedNodeIds: string[]) => void;
   setConnectionPortContext: (context: ConnectionPortOverlayContext | null) => void;
   setConnectionPortClarification: (

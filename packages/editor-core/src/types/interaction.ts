@@ -10,6 +10,7 @@ export const EditorTool = {
   SELECT: "select",
   DRAW_PIPE: "draw-pipe",
   EDIT_PIPE: "edit-pipe",
+  CONNECT_TOPOLOGY: "connect-topology",
 } as const;
 
 export type EditorTool = (typeof EditorTool)[keyof typeof EditorTool];

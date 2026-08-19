@@ -1,4 +1,9 @@
-import { CanvasSizeMode, type CanvasConfig, type NodeInstance } from "./types/schema";
+import {
+  CanvasSizeMode,
+  type CanvasConfig,
+  type NodeInstance,
+  type TopologicalConnection,
+} from "./types/schema";
 import { EditorMode, EditorTool, type SnappingConfig } from "./types/interaction";
 import type { BindingValues } from "./types/runtime";
 import { MIN_NODE_SIZE } from "./utils/render";
@@ -48,6 +53,7 @@ import { createSelection } from "./stage/createStage/selection";
 import { createStageScene } from "./stage/createStage/scene";
 import { createSnapGuides } from "./stage/createStage/snapGuides";
 import { createStageUi } from "./stage/createStage/stageUi";
+import { createTopologyConnectionDraft } from "./stage/createStage/topologyConnectionDraft";
 import { createViewTransform } from "./stage/createStage/viewTransform";
 import type {
   CreateStageOptions,
@@ -63,6 +69,7 @@ export type {
   ConnectionPortClarificationCandidate,
   ConnectionPortOverlayContext,
   ConnectionPortOverlayTarget,
+  CreateTopologyConnectionCommitPayload,
   ExportPngOptions,
   StageHandle,
 } from "./stage/createStage/publicTypes";
@@ -142,6 +149,7 @@ export function createStage(
     connectionPortOverlaysGroup,
     agentHighlightsGroup,
     pipeDraftLine,
+    topologyConnectionDraftLine,
     selectionRect,
     verticalGuideLine,
     horizontalGuideLine,
@@ -157,6 +165,7 @@ export function createStage(
 
   const nodeIdToRender = new Map<string, NodeRenderRef>();
   const nodeIdToNode = new Map<string, NodeInstance>();
+  let topologicalConnections: TopologicalConnection[] = [];
 
   const agentHighlights = createAgentHighlights({
     group: agentHighlightsGroup,
@@ -334,6 +343,19 @@ export function createStage(
     },
   });
 
+  const topologyConnectionDraft = createTopologyConnectionDraft({
+    previewLine: topologyConnectionDraftLine,
+    connectionPortOverlays,
+    nodeIdToNode,
+    getTopologicalConnections: () => topologicalConnections,
+    getMode: modeTool.getMode,
+    getTool: modeTool.getTool,
+    getWorldScale: () => worldGroup.scaleX(),
+    requestWorldDraw: () => worldLayer.batchDraw(),
+    requestToolChange: modeTool.requestToolChange,
+    onCommit: options.onTopologyConnectionCreateCommit,
+  });
+
   pipeEdit = createPipeEdit({
     worldGroup,
     worldLayer,
@@ -368,7 +390,8 @@ export function createStage(
     return (
       (transformerController?.getActiveTargetIds().length ?? 0) > 0 ||
       pipeEdit?.hasDrag() === true ||
-      pipeDraft.hasPoints()
+      pipeDraft.hasPoints() ||
+      topologyConnectionDraft.isVisible()
     );
   }
 
@@ -376,6 +399,7 @@ export function createStage(
     transformerController?.restore();
     pipeEdit?.restoreDrag();
     if (pipeDraft.hasPoints()) pipeDraft.clear();
+    if (topologyConnectionDraft.isVisible()) topologyConnectionDraft.clear();
     snapGuides.hide();
   }
 
@@ -389,6 +413,7 @@ export function createStage(
     transformerController?.discard();
     pipeEdit?.discardDrag();
     if (pipeDraft.hasPoints()) pipeDraft.clear();
+    if (topologyConnectionDraft.isVisible()) topologyConnectionDraft.clear();
     snapGuides.hide();
   }
 
@@ -444,6 +469,7 @@ export function createStage(
     snapGuides,
     pipeDraft,
     pipeEdit,
+    topologyConnectionDraft,
     textEditOverlay,
     requestSelectionChange: selection.requestSelectionChange,
     requestToolChange: modeTool.requestToolChange,
@@ -477,6 +503,7 @@ export function createStage(
     uiLayerBatchDraw: () => uiLayer.batchDraw(),
     getInput: () => input,
     restorePreviewsForContextChange,
+    topologyConnectionDraft,
   });
 
   ui.attach({
@@ -549,7 +576,11 @@ export function createStage(
   function exportPng(options: ExportPngOptions): Promise<Blob> {
     const handles = [...(pipeEdit?.getHandles() ?? [])];
     const prevVisibilities = handles.map((handle) => handle.visible());
-    const transientGroups = [connectionPortOverlaysGroup, agentHighlightsGroup];
+    const transientGroups = [
+      connectionPortOverlaysGroup,
+      agentHighlightsGroup,
+      topologyConnectionDraftLine,
+    ];
     const prevTransientVisibilities = transientGroups.map((group) => group.visible());
     for (const handle of handles) handle.visible(false);
     for (const group of transientGroups) group.visible(false);
@@ -617,6 +648,16 @@ export function createStage(
       nodeRefresh.setNodes(nodes);
       agentHighlights.refresh();
       connectionPortOverlays.refresh();
+      if (modeTool.getTool() === EditorTool.CONNECT_TOPOLOGY) topologyConnectionDraft.activate();
+    },
+    setTopologicalConnections: (connections) => {
+      if (stageDestroyed) return;
+      topologicalConnections = connections.map((connection) => ({
+        ...connection,
+        source: { ...connection.source },
+        target: { ...connection.target },
+      }));
+      topologyConnectionDraft.refresh();
     },
     setSelection: selection.setSelection,
     setConnectionPortContext: (context) => connectionPortOverlays.setConnectionContext(context),

@@ -157,6 +157,9 @@ export function syncStageFromControllerSnapshot(params: {
     ? getDetachedProjectionDocument().nodes
     : previousApplied.appliedNodes;
   if (shouldSetNodes) stage.setNodes(appliedNodes);
+  if (documentChanged) {
+    stage.setTopologicalConnections(getDetachedProjectionDocument().topologicalConnections);
+  }
 
   const selectionChanged = !previousApplied || previousApplied.selectionSource !== selection;
   const appliedSelection = selectionChanged ? [...selection] : previousApplied.appliedSelection;

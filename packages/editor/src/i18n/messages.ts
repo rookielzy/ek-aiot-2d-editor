@@ -14,6 +14,7 @@ export const ZH_CN_MESSAGES = {
     select: "选择",
     pipeDraw: "管道",
     pipeEdit: "编辑",
+    topologyConnect: "拓扑连接",
     dataSources: "数据源",
     undo: "撤销",
     redo: "重做",
@@ -29,6 +30,7 @@ export const ZH_CN_MESSAGES = {
     exportPng: "导出 PNG",
     drawPipeHint: "Enter/双击完成 / Esc 取消 / Shift：临时自由",
     editPipeHint: "正交默认 / Shift 临时自由 / 双击线段插点 / 双击点删点 / Esc 回到选择",
+    topologyConnectHint: "从可用出口开始，在兼容且空闲的入口结束 / Esc 取消",
   },
   dataSources: {
     title: "HTTP 数据源",
@@ -414,6 +416,7 @@ export const EN_US_MESSAGES = {
     select: "Select",
     pipeDraw: "Pipe",
     pipeEdit: "Edit",
+    topologyConnect: "Topology",
     dataSources: "Data Sources",
     undo: "Undo",
     redo: "Redo",
@@ -430,6 +433,8 @@ export const EN_US_MESSAGES = {
     drawPipeHint: "Enter/double-click to finish / Esc to cancel / Shift: temporary free mode",
     editPipeHint:
       "Orthogonal by default / Shift for temporary free mode / Double-click segment to add point / Double-click point to remove / Esc back to select",
+    topologyConnectHint:
+      "Start at an available outlet and finish at a compatible free inlet / Esc to cancel",
   },
   dataSources: {
     title: "HTTP Data Sources",

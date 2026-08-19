@@ -182,6 +182,11 @@ onMounted(() => {
       const result = store.patchPipeFromWorldPoints(payload);
       if (result.status !== "changed") recoverCanonical();
     },
+    onTopologyConnectionCreateCommit: (payload) => {
+      if (!editable.value) return;
+      const result = store.createTopologyConnection(payload);
+      if (result.status !== "changed") recoverCanonical();
+    },
     onToolRequest: (tool) => {
       if (!editable.value) return;
       store.setActiveTool(tool);

@@ -84,6 +84,7 @@ function createStage(): StageHandle {
         node.visual.x = 999;
       }
     }),
+    setTopologicalConnections: vi.fn(),
     setSelection: vi.fn(),
     setConnectionPortContext: vi.fn(),
     setConnectionPortClarification: vi.fn(),

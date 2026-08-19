@@ -57,14 +57,17 @@ export function setActiveTool(state: HeadlessSessionMutableState, tool: EditorTo
   if (
     tool !== EditorTool.SELECT &&
     tool !== EditorTool.DRAW_PIPE &&
-    tool !== EditorTool.EDIT_PIPE
+    tool !== EditorTool.EDIT_PIPE &&
+    tool !== EditorTool.CONNECT_TOPOLOGY
   ) {
     return false;
   }
   if (tool === state.activeTool) return false;
 
   state.activeTool = tool;
-  if (tool === EditorTool.DRAW_PIPE) state.selectedNodeIds = Object.freeze([]);
+  if (tool === EditorTool.DRAW_PIPE || tool === EditorTool.CONNECT_TOPOLOGY) {
+    state.selectedNodeIds = Object.freeze([]);
+  }
   invalidateHeadlessSessionSnapshot(state);
   return true;
 }

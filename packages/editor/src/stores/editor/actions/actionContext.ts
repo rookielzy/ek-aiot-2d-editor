@@ -37,6 +37,7 @@ import {
   createSetRuntimeHttpDatasetEnabledCommand,
   createStepNodeLayersCommand,
   createTransformNodesCommand,
+  createTopologyConnectionCommand,
   createUpdateCanvasSettingsCommand,
   createUpdateNodeDataBindingCommand,
   createUpdateNodeVisualRuleCommand,
@@ -53,6 +54,7 @@ import {
   type HeadlessEditor,
   type HeadlessHotkeyAction,
   type JsonValue,
+  type CreateTopologyConnectionCommandInput,
   type ResolvedHistoryTarget,
   type UpdateCanvasSettingsInput,
 } from "@ek-aiot/2d-editor-core";
@@ -487,6 +489,8 @@ export function createEditorActions(context: EditorActionContext) {
           }),
         params.history ? { history: params.history } : {},
       ),
+    createTopologyConnection: (params: CreateTopologyConnectionCommandInput) =>
+      execute(context, () => createTopologyConnectionCommand(clone(params))),
     patchPipeFromWorldPoints: (params: { id: string; pointsWorld: PipePoint[] }) =>
       execute(context, () =>
         createUpdatePipeGeometryCommand({ id: params.id, pointsWorld: clone(params.pointsWorld) }),

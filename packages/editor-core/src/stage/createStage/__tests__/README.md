@@ -6,6 +6,7 @@
 - `modeTool-preview-lifecycle.test.ts`：模式/工具切换、同步回声和 preview 恢复。
 - `nodeRefresh-preview-conflict.test.ts`：外部快照与空间/文字 preview 冲突、destroy 后 no-op。
 - `pipeDraft-terminal.test.ts`：管线完成清理顺序、有限点校验、回调异常和工具失效。
+- `topologyConnection-input-protocol.test.ts`：拓扑端口命中、候选状态、稳定 ID 提交载荷、取消与异常清理。
 - `pipeEdit-preview-protocol.test.ts`：顶点编辑 baseline、changed/no-op、restore 和过期状态丢弃。
 - `selection-preview-lifecycle.test.ts`：选择去重、重排 no-op、旧目标取消和宿主同步回声。
 - `viewTransform-preview-lifecycle.test.ts`：wheel/blur 前的预览恢复与文字编辑边界。

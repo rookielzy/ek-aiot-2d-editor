@@ -128,6 +128,28 @@ describe("connection port overlays", () => {
     expect(draw).toHaveBeenCalled();
   });
 
+  it.each([
+    "available",
+    "occupied",
+    "invalid-direction",
+    "incompatible-category",
+    "incompatible-medium",
+  ] as const)("preserves the %s status on a hittable stable port endpoint", (availability) => {
+    const { group, handle } = createHarness();
+
+    handle.setConnectionContext({
+      targets: [{ nodeId: "pump-1", portId: "outlet", availability }],
+    });
+
+    const marker = group.findOne(".connection-port-marker");
+    expect(marker?.getAttr("data-availability")).toBe(availability);
+    expect(handle.resolvePortAtWorldPoint({ x: 220, y: 90 }, 8)).toEqual({
+      nodeId: "pump-1",
+      portId: "outlet",
+      availability,
+    });
+  });
+
   it("does not invent ports for instances without a non-empty document snapshot", () => {
     const node = buildNode();
     delete node.connectionPorts;

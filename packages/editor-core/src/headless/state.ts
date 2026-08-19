@@ -40,7 +40,8 @@ function normalizeInitialTool(tool: EditorToolValue | undefined): EditorToolValu
   if (
     tool === EditorTool.SELECT ||
     tool === EditorTool.DRAW_PIPE ||
-    tool === EditorTool.EDIT_PIPE
+    tool === EditorTool.EDIT_PIPE ||
+    tool === EditorTool.CONNECT_TOPOLOGY
   ) {
     return tool;
   }

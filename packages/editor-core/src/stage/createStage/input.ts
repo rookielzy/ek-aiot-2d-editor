@@ -18,6 +18,7 @@ import type { TextEditOverlayHandle } from "../textEditOverlay";
 import type { PipeDraftHandle } from "./pipeDraft";
 import type { PipeEditHandle } from "./pipeEdit";
 import type { SnapGuidesHandle } from "./snapGuides";
+import type { TopologyConnectionDraftHandle } from "./topologyConnectionDraft";
 import { createPointerMoveHandlers, type InputPointerState } from "./inputPointerMove";
 import type { ViewTransformHandle } from "./viewTransform";
 
@@ -66,6 +67,7 @@ export function createInput(params: {
   snapGuides: SnapGuidesHandle;
   pipeDraft: PipeDraftHandle;
   pipeEdit: PipeEditHandle | null;
+  topologyConnectionDraft?: TopologyConnectionDraftHandle;
   textEditOverlay: TextEditOverlayHandle;
 
   requestSelectionChange: (selectedNodeIds: string[]) => boolean;
@@ -126,7 +128,11 @@ export function createInput(params: {
       return;
     }
 
-    if (isEditMode() && params.getTool() === EditorTool.DRAW_PIPE) {
+    if (
+      isEditMode() &&
+      (params.getTool() === EditorTool.DRAW_PIPE ||
+        params.getTool() === EditorTool.CONNECT_TOPOLOGY)
+    ) {
       params.content.style.cursor = "crosshair";
       return;
     }
@@ -265,6 +271,10 @@ export function createInput(params: {
           params.requestToolChange(EditorTool.SELECT);
           return;
         }
+        if (activeTool === EditorTool.CONNECT_TOPOLOGY) {
+          params.topologyConnectionDraft?.cancel();
+          return;
+        }
       }
       cancelSpatialInputGesture();
       return;
@@ -348,12 +358,20 @@ export function createInput(params: {
   function onPointerCancel(event: Event): void {
     if (!hasSpatialPreview()) return;
     preventDefault(event);
+    if (params.getTool() === EditorTool.CONNECT_TOPOLOGY) {
+      params.topologyConnectionDraft?.cancel();
+      return;
+    }
     cancelSpatialInputGesture();
   }
 
   function onWindowBlur(): void {
     spacePressed = false;
-    cancelSpatialInputGesture();
+    if (params.getTool() === EditorTool.CONNECT_TOPOLOGY) {
+      params.topologyConnectionDraft?.cancel();
+    } else {
+      cancelSpatialInputGesture();
+    }
     updateCursor();
   }
 
@@ -405,6 +423,17 @@ export function createInput(params: {
     if (!isEditMode()) return;
 
     const tool = params.getTool();
+    if (tool === EditorTool.CONNECT_TOPOLOGY) {
+      resetSelectionGesture();
+      resetNodeDragGesture();
+      const pointer = setPointerPositions(event);
+      if (!pointer) return;
+      preventDefault(event);
+      const pointerWorld = viewportPointerToWorld(pointer);
+      if (!pointerWorld) return;
+      params.topologyConnectionDraft?.onPointerDownWorld(pointerWorld);
+      return;
+    }
     if (tool === EditorTool.DRAW_PIPE) {
       resetSelectionGesture();
       resetNodeDragGesture();
@@ -575,18 +604,33 @@ export function createInput(params: {
     params.uiLayer.batchDraw();
   }
 
+  function onTopologyPointerMove(event: MouseEvent): void {
+    if (!isEditMode() || params.getTool() !== EditorTool.CONNECT_TOPOLOGY) return;
+    const pointer = setPointerPositions(event);
+    if (!pointer) return;
+    const pointerWorld = viewportPointerToWorld(pointer);
+    if (!pointerWorld) return;
+    params.topologyConnectionDraft?.onPointerMoveWorld(pointerWorld);
+  }
+
   function onWheel(event: WheelEvent): void {
     if (event.ctrlKey) return;
     preventDefault(event);
+    const shouldReactivateTopologyDraft =
+      isEditMode() && params.getTool() === EditorTool.CONNECT_TOPOLOGY;
     cancelSpatialInputGesture();
     const pointer = setPointerPositions(event);
-    if (!pointer) return;
+    if (!pointer) {
+      if (shouldReactivateTopologyDraft) params.topologyConnectionDraft?.activate();
+      return;
+    }
 
     params.viewTransform.zoomAroundViewportPoint({
       anchor: pointer,
       multiplier: event.deltaY < 0 ? params.zoomScaleBy : 1 / params.zoomScaleBy,
     });
     params.refreshActiveTextPosition?.();
+    if (shouldReactivateTopologyDraft) params.topologyConnectionDraft?.activate();
   }
 
   params.content.addEventListener("mouseenter", onMouseEnter);
@@ -594,6 +638,7 @@ export function createInput(params: {
   params.content.addEventListener("contextmenu", onContextMenu);
   params.content.addEventListener("mousedown", onMouseDown);
   params.content.addEventListener("mousemove", onMouseMove);
+  params.content.addEventListener("mousemove", onTopologyPointerMove);
   params.content.addEventListener("mousemove", onSelectionMouseMove);
   params.content.addEventListener("mouseup", onMouseUp);
   params.content.addEventListener("dblclick", onDoubleClick);
@@ -618,6 +663,7 @@ export function createInput(params: {
     params.content.removeEventListener("contextmenu", onContextMenu);
     params.content.removeEventListener("mousedown", onMouseDown);
     params.content.removeEventListener("mousemove", onMouseMove);
+    params.content.removeEventListener("mousemove", onTopologyPointerMove);
     params.content.removeEventListener("mousemove", onSelectionMouseMove);
     params.content.removeEventListener("mouseup", onMouseUp);
     params.content.removeEventListener("dblclick", onDoubleClick);

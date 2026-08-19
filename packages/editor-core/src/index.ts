@@ -100,6 +100,7 @@ export type {
   ConnectionPortClarificationCandidate,
   ConnectionPortOverlayContext,
   ConnectionPortOverlayTarget,
+  CreateTopologyConnectionCommitPayload,
   ExportPngOptions,
   StageHandle,
 } from "./stage/createStage/publicTypes";

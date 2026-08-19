@@ -90,6 +90,7 @@ function createMockStageHandle(): StageHandle {
     setCanvasConfig: vi.fn(),
     setSnappingConfig: vi.fn(),
     setNodes: vi.fn(),
+    setTopologicalConnections: vi.fn(),
     setSelection: vi.fn(),
     setConnectionPortContext: vi.fn(),
     setConnectionPortClarification: vi.fn(),
@@ -371,6 +372,11 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
     await click(buttonByText(container, "管道"));
     expect(setToolSpy).toHaveBeenCalledWith(EditorTool.DRAW_PIPE);
     expect(buttonByText(container, "管道").getAttribute("aria-pressed")).toBe("true");
+
+    await click(buttonByText(container, "拓扑连接"));
+    expect(setToolSpy).toHaveBeenCalledWith(EditorTool.CONNECT_TOPOLOGY);
+    expect(buttonByText(container, "拓扑连接").getAttribute("aria-pressed")).toBe("true");
+    expect(container.textContent).toContain("从可用出口开始");
   });
 
   it("display mode 隐藏编辑组，但保留视图和 PNG 控制", async () => {

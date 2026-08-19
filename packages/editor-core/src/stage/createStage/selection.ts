@@ -113,7 +113,7 @@ export function createSelection(params: {
     }
 
     const renderType = params.resolveRenderTypeForNodeType(model.type);
-    if (renderType === "pipe_path") {
+    if (renderType === "pipe_path" || model.type === "connection_route") {
       detachTransformer();
       return;
     }
@@ -171,7 +171,12 @@ export function createSelection(params: {
 
   function requestSelectionChange(nextSelectedNodeIds: string[]): boolean {
     if (!params.isAlive() || !isEditMode()) return false;
-    if (params.getTool() === EditorTool.DRAW_PIPE) return false;
+    if (
+      params.getTool() === EditorTool.DRAW_PIPE ||
+      params.getTool() === EditorTool.CONNECT_TOPOLOGY
+    ) {
+      return false;
+    }
     const normalizedIds = normalizeSelection(nextSelectedNodeIds);
     if (hasSameSelectionSet(normalizedIds)) return true;
 

@@ -11,6 +11,7 @@ import type { PipeDraftHandle } from "./pipeDraft";
 import type { PipeEditHandle } from "./pipeEdit";
 import type { RuntimeDisplayHandle } from "./runtimeDisplay";
 import type { SelectionHandle } from "./selection";
+import type { TopologyConnectionDraftHandle } from "./topologyConnectionDraft";
 
 export interface ModeToolHandle {
   getMode: () => EditorModeValue;
@@ -28,6 +29,7 @@ export interface ModeToolHandle {
     uiLayerBatchDraw: () => void;
     getInput: () => InputHandle | null;
     restorePreviewsForContextChange: () => void;
+    topologyConnectionDraft?: TopologyConnectionDraftHandle;
   }) => void;
 }
 
@@ -57,6 +59,7 @@ export function createModeTool(params: {
     uiLayerBatchDraw: () => void;
     getInput: () => InputHandle | null;
     restorePreviewsForContextChange: () => void;
+    topologyConnectionDraft?: TopologyConnectionDraftHandle;
   } | null = null;
 
   function getMode(): EditorModeValue {
@@ -93,6 +96,9 @@ export function createModeTool(params: {
     deps.runtimeDisplay.syncPipeFlowState();
     deps.runtimeDisplay.syncRuntimeNodeStyles();
     deps.runtimeDisplay.refreshBindingTexts();
+    if (mode === EditorMode.EDIT && tool === EditorTool.CONNECT_TOPOLOGY) {
+      deps.topologyConnectionDraft?.activate();
+    }
     deps.worldLayerBatchDraw();
     deps.uiLayerBatchDraw();
     deps.getInput()?.updateCursor();
@@ -131,11 +137,15 @@ export function createModeTool(params: {
 
     tool = nextTool;
 
-    if (tool === EditorTool.DRAW_PIPE) deps.selection.detachTransformer();
-    else deps.selection.applyTransformerForSelection();
+    if (tool === EditorTool.DRAW_PIPE || tool === EditorTool.CONNECT_TOPOLOGY) {
+      deps.selection.detachTransformer();
+    } else {
+      deps.selection.applyTransformerForSelection();
+    }
 
     deps.getPipeEdit()?.syncHandles();
     deps.getInput()?.updateCursor();
+    if (tool === EditorTool.CONNECT_TOPOLOGY) deps.topologyConnectionDraft?.activate();
 
     if (canCommitDraft) {
       params.onPipeDrawCommit?.({ pointsWorld: draftPointsWorld });
@@ -184,6 +194,7 @@ export function createModeTool(params: {
     uiLayerBatchDraw: () => void;
     getInput: () => InputHandle | null;
     restorePreviewsForContextChange: () => void;
+    topologyConnectionDraft?: TopologyConnectionDraftHandle;
   }): void {
     deps = nextDeps;
   }

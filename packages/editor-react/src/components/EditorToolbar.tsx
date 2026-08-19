@@ -250,12 +250,28 @@ export function EditorToolbar({
             >
               {messages.toolbar.pipeEdit}
             </button>
+            <button
+              type="button"
+              className={toolButtonClass(EditorTool.CONNECT_TOPOLOGY)}
+              title={messages.toolbar.topologyConnect}
+              aria-pressed={activeTool === EditorTool.CONNECT_TOPOLOGY}
+              onClick={() => {
+                controller.actions.setActiveTool(EditorTool.CONNECT_TOPOLOGY);
+              }}
+            >
+              {messages.toolbar.topologyConnect}
+            </button>
 
             {activeTool === EditorTool.DRAW_PIPE ? (
               <span className="ek-editor-react__toolbar-hint">{messages.toolbar.drawPipeHint}</span>
             ) : null}
             {activeTool === EditorTool.EDIT_PIPE ? (
               <span className="ek-editor-react__toolbar-hint">{messages.toolbar.editPipeHint}</span>
+            ) : null}
+            {activeTool === EditorTool.CONNECT_TOPOLOGY ? (
+              <span className="ek-editor-react__toolbar-hint">
+                {messages.toolbar.topologyConnectHint}
+              </span>
             ) : null}
 
             <button

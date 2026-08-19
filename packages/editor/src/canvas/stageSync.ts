@@ -108,17 +108,16 @@ function effectiveSelection(snapshot: StageSyncSnapshot): readonly string[] {
   return snapshot.mode === EditorMode.EDIT ? snapshot.selectedNodeIds : EMPTY_SELECTION;
 }
 
-function detachCanvasAndNodes(
+function detachDocument(
   snapshot: StageSyncSnapshot,
   projection: ControlDraftStageProjection,
-): { canvas: CanvasConfig; nodes: NodeInstance[] } {
-  const document = cloneEditorDocument({
+): ReturnType<typeof cloneEditorDocument> {
+  return cloneEditorDocument({
     schemaVersion: snapshot.document.schemaVersion,
     topologicalConnections: snapshot.document.topologicalConnections,
     canvas: projection.canvas,
     nodes: projection.nodes,
   });
-  return { canvas: document.canvas, nodes: document.nodes };
 }
 
 function detachSnapping(snapping: SnappingConfig): SnappingConfig {
@@ -167,9 +166,8 @@ export function syncStage(params: {
   const shouldSetNodes =
     params.forceNodes || documentChanged || previousApplied?.nodesSource !== projection.nodes;
 
-  let detachedDocument: { canvas: CanvasConfig; nodes: NodeInstance[] } | null = null;
-  const getDetachedDocument = () =>
-    (detachedDocument ??= detachCanvasAndNodes(snapshot, projection));
+  let detachedDocument: ReturnType<typeof cloneEditorDocument> | null = null;
+  const getDetachedDocument = () => (detachedDocument ??= detachDocument(snapshot, projection));
   const appliedCanvas = shouldSetCanvas
     ? getDetachedDocument().canvas
     : (previousApplied?.appliedCanvas as CanvasConfig);
@@ -209,6 +207,9 @@ export function syncStage(params: {
   if (!previousApplied || previousApplied.tool !== tool) stage.setTool(tool);
   if (shouldSetCanvas) stage.setCanvasConfig(appliedCanvas);
   if (shouldSetNodes) stage.setNodes(appliedNodes);
+  if (documentChanged) {
+    stage.setTopologicalConnections(getDetachedDocument().topologicalConnections);
+  }
   if (snappingChanged) stage.setSnappingConfig(appliedSnapping);
   if (selectionChanged) stage.setSelection(appliedSelection);
   if (bindingValuesChanged) stage.setBindingValues(appliedBindingValues);

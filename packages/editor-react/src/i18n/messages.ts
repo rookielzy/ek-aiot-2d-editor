@@ -15,6 +15,7 @@ export interface ReactEditorMessages {
     select: string;
     pipeDraw: string;
     pipeEdit: string;
+    topologyConnect: string;
     dataSources: string;
     undo: string;
     redo: string;
@@ -31,6 +32,7 @@ export interface ReactEditorMessages {
     pngRatio: string;
     drawPipeHint: string;
     editPipeHint: string;
+    topologyConnectHint: string;
   };
   dataSources: {
     title: string;
@@ -404,6 +406,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     select: "选择",
     pipeDraw: "管道",
     pipeEdit: "编辑",
+    topologyConnect: "拓扑连接",
     dataSources: "数据源",
     undo: "撤销",
     redo: "重做",
@@ -420,6 +423,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     pngRatio: "PNG 倍率",
     drawPipeHint: "Enter/双击完成 / Esc 取消 / Shift：临时自由",
     editPipeHint: "正交默认 / Shift 临时自由 / 双击线段插点 / 双击点删点 / Esc 回到选择",
+    topologyConnectHint: "从可用出口开始，在兼容且空闲的入口结束 / Esc 取消",
   },
   dataSources: {
     title: "HTTP 数据源",

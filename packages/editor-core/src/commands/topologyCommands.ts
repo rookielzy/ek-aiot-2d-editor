@@ -18,8 +18,12 @@ import { issueDocumentCommand } from "./commandIssuer";
 import { allocateCommandIdentity } from "./contentCommandSupport";
 import { normalizePipeWorldPoints } from "./pipeCommands";
 import type { DocumentCommand } from "./types";
-
-const FIRST_ENABLED_CONNECTION_CATEGORY = "process-piping";
+import {
+  canEndTopologyConnection,
+  canStartTopologyConnection,
+  haveCompatibleConnectionCategories,
+  haveCompatibleConnectionMedia,
+} from "./topologyCompatibility";
 
 export interface CreateTopologyConnectionCommandInput {
   readonly source: TopologicalConnectionEndpoint;
@@ -241,7 +245,7 @@ export function createTopologyConnectionCommand(
       });
     }
 
-    if (source.port.role !== "outlet" && source.port.role !== "bidirectional") {
+    if (!canStartTopologyConnection(source.port)) {
       return domainError("invalid_port_direction", "Topology source port cannot be a source", {
         endpoint: "source",
         nodeId: source.node.id,
@@ -249,7 +253,7 @@ export function createTopologyConnectionCommand(
         role: source.port.role,
       });
     }
-    if (target.port.role !== "inlet" && target.port.role !== "bidirectional") {
+    if (!canEndTopologyConnection(target.port)) {
       return domainError("invalid_port_direction", "Topology target port cannot be a target", {
         endpoint: "target",
         nodeId: target.node.id,
@@ -257,10 +261,7 @@ export function createTopologyConnectionCommand(
         role: target.port.role,
       });
     }
-    if (
-      source.port.category !== target.port.category ||
-      source.port.category !== FIRST_ENABLED_CONNECTION_CATEGORY
-    ) {
+    if (!haveCompatibleConnectionCategories(source.port, target.port)) {
       return domainError(
         "incompatible_connection_category",
         "Topology endpoint connection categories are incompatible",
@@ -270,10 +271,10 @@ export function createTopologyConnectionCommand(
         },
       );
     }
-    if (source.port.medium && target.port.medium && source.port.medium !== target.port.medium) {
+    if (!haveCompatibleConnectionMedia(source.port, target.port)) {
       return domainError("incompatible_medium", "Topology endpoint media are incompatible", {
-        sourceMedium: source.port.medium,
-        targetMedium: target.port.medium,
+        sourceMedium: source.port.medium ?? "any",
+        targetMedium: target.port.medium ?? "any",
       });
     }
 
