@@ -120,10 +120,17 @@ export {
   createUpdatePipeGeometryCommand,
   createUpdatePipeStyleCommand,
 } from "./pipeCommands";
-export { createTopologyConnectionCommand } from "./topologyCommands";
+export {
+  createReconnectTopologyConnectionCommand,
+  createRerouteConnectionCommand,
+  createTopologyConnectionCommand,
+} from "./topologyCommands";
 export type {
   CreateTopologyConnectionCommandInput,
   CreateTopologyConnectionCommandOutput,
+  ReconnectTopologyConnectionCommandInput,
+  RerouteConnectionCommandInput,
+  UpdateTopologyConnectionCommandOutput,
 } from "./topologyCommands";
 export type {
   AddPipeCommandInput,

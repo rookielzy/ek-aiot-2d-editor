@@ -36,6 +36,10 @@ describe("editor index export parity", () => {
     expect(editorIndex.mapRuntimeDatasetResponse).toBe(core.mapRuntimeDatasetResponse);
     expect(editorIndex.buildRuntimeDatasetFetchRequest).toBe(core.buildRuntimeDatasetFetchRequest);
     expect(editorIndex.createTopologyConnectionCommand).toBe(core.createTopologyConnectionCommand);
+    expect(editorIndex.createReconnectTopologyConnectionCommand).toBe(
+      core.createReconnectTopologyConnectionCommand,
+    );
+    expect(editorIndex.createRerouteConnectionCommand).toBe(core.createRerouteConnectionCommand);
 
     expect(editorIndex.parseBindingValuesServerMessageV1).toBe(
       core.parseBindingValuesServerMessageV1,

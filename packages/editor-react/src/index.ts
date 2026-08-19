@@ -42,6 +42,8 @@ export {
   ConnectionPortRole,
   ConnectionRouteMode,
   connectionRouter,
+  createReconnectTopologyConnectionCommand,
+  createRerouteConnectionCommand,
   createTopologyConnectionCommand,
   projectConnectionPortPose,
 } from "@ek-aiot/2d-editor-core";
@@ -73,8 +75,11 @@ export type {
   CreateTopologyConnectionCommandOutput,
   DocumentCommandDomainError,
   NodeGeometryData,
+  ReconnectTopologyConnectionCommandInput,
+  RerouteConnectionCommandInput,
   TopologicalConnection,
   TopologicalConnectionEndpoint,
+  UpdateTopologyConnectionCommandOutput,
 } from "@ek-aiot/2d-editor-core";
 
 export { EditorControllerProvider } from "./controller/editorControllerContext";

@@ -57,6 +57,8 @@ describe("public api exports", () => {
     expect(core.CommandManager).toBeTypeOf("function");
     expect(core.createHeadlessEditor).toBeTypeOf("function");
     expect(core.createTopologyConnectionCommand).toBeTypeOf("function");
+    expect(core.createReconnectTopologyConnectionCommand).toBeTypeOf("function");
+    expect(core.createRerouteConnectionCommand).toBeTypeOf("function");
     for (const name of [...CONTENT_COMMAND_FACTORY_NAMES, ...SPATIAL_COMMAND_FACTORY_NAMES]) {
       expect(core[name]).toBeTypeOf("function");
     }

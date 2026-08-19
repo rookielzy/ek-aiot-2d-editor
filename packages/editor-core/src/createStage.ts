@@ -22,6 +22,10 @@ import { normalizeSnappingConfig } from "./stage/createStage/helpers";
 import { createAgentHighlights } from "./stage/createStage/agentHighlights";
 import { createConnectionPortOverlays } from "./stage/createStage/connectionPortOverlays";
 import {
+  createConnectionRouteEdit,
+  type ConnectionRouteEditHandle,
+} from "./stage/createStage/connectionRouteEdit";
+import {
   DEFAULT_POLYGON_SIDES,
   DEFAULT_SNAPPING_THRESHOLD_PX,
   DEFAULT_STAGE_UI_MESSAGES,
@@ -69,9 +73,12 @@ export type {
   ConnectionPortClarificationCandidate,
   ConnectionPortOverlayContext,
   ConnectionPortOverlayTarget,
+  ConnectionRerouteRequestPayload,
+  ConnectionRouteWaypointsCommitPayload,
   CreateTopologyConnectionCommitPayload,
   ExportPngOptions,
   StageHandle,
+  TopologyReconnectCommitPayload,
 } from "./stage/createStage/publicTypes";
 
 let stageSeq = 0;
@@ -161,6 +168,7 @@ export function createStage(
 
   let input: ReturnType<typeof createInput> | null = null;
   let pipeEdit: PipeEditHandle | null = null;
+  let connectionRouteEdit: ConnectionRouteEditHandle | null = null;
   let transformerController: TransformerControllerHandle | null = null;
 
   const nodeIdToRender = new Map<string, NodeRenderRef>();
@@ -189,7 +197,10 @@ export function createStage(
     minZoomScale: MIN_ZOOM_SCALE,
     maxZoomScale: MAX_ZOOM_SCALE,
     zoomScaleBy: ZOOM_SCALE_BY,
-    onScaleChange: () => pipeEdit?.applyHandleScale(),
+    onScaleChange: () => {
+      pipeEdit?.applyHandleScale();
+      connectionRouteEdit?.applyHandleScale();
+    },
   });
 
   const snapGuides = createSnapGuides({
@@ -239,7 +250,10 @@ export function createStage(
     worldLayer,
     resolveRenderTypeForNodeType: material.resolveRenderTypeForNodeType,
     onSelectionChange: options.onSelectionChange,
-    syncPipeEditHandles: () => pipeEdit?.syncHandles(),
+    syncPipeEditHandles: () => {
+      pipeEdit?.syncHandles();
+      connectionRouteEdit?.syncHandles();
+    },
     onBeforeSelectionChange: ({ preserveInputGesture }) =>
       restorePreviewsForSelectionChange(preserveInputGesture),
     isAlive: () => !stageDestroyed,
@@ -374,6 +388,21 @@ export function createStage(
     onCommit: options.onPipeEditCommit,
   });
 
+  connectionRouteEdit = createConnectionRouteEdit({
+    worldGroup,
+    worldLayer,
+    nodeIdToRender,
+    nodeIdToNode,
+    connectionPortOverlays,
+    getTopologicalConnections: () => topologicalConnections,
+    getMode: modeTool.getMode,
+    getSelectedNodeIds: selection.getSelectedNodeIds,
+    getUiTheme: ui.getUiTheme,
+    handleRadius: PIPE_VERTEX_HANDLE_RADIUS,
+    onReconnectCommit: options.onTopologyReconnectCommit,
+    onWaypointsCommit: options.onConnectionRouteWaypointsCommit,
+  });
+
   transformerController = attachTransformerHandlers({
     transformer,
     nodeIdToRender,
@@ -390,6 +419,7 @@ export function createStage(
     return (
       (transformerController?.getActiveTargetIds().length ?? 0) > 0 ||
       pipeEdit?.hasDrag() === true ||
+      connectionRouteEdit?.hasDrag() === true ||
       pipeDraft.hasPoints() ||
       topologyConnectionDraft.isVisible()
     );
@@ -398,6 +428,7 @@ export function createStage(
   function restoreExternalSpatialPreviews(): void {
     transformerController?.restore();
     pipeEdit?.restoreDrag();
+    connectionRouteEdit?.restoreDrag();
     if (pipeDraft.hasPoints()) pipeDraft.clear();
     if (topologyConnectionDraft.isVisible()) topologyConnectionDraft.clear();
     snapGuides.hide();
@@ -412,6 +443,7 @@ export function createStage(
     input?.discardSpatialGesture();
     transformerController?.discard();
     pipeEdit?.discardDrag();
+    connectionRouteEdit?.discardDrag();
     if (pipeDraft.hasPoints()) pipeDraft.clear();
     if (topologyConnectionDraft.isVisible()) topologyConnectionDraft.clear();
     snapGuides.hide();
@@ -469,6 +501,7 @@ export function createStage(
     snapGuides,
     pipeDraft,
     pipeEdit,
+    connectionRouteEdit,
     topologyConnectionDraft,
     textEditOverlay,
     requestSelectionChange: selection.requestSelectionChange,
@@ -637,8 +670,14 @@ export function createStage(
 
   return {
     stage,
-    setMode: modeTool.setMode,
-    setTool: modeTool.setTool,
+    setMode: (mode) => {
+      modeTool.setMode(mode);
+      connectionRouteEdit?.syncHandles();
+    },
+    setTool: (tool) => {
+      modeTool.setTool(tool);
+      connectionRouteEdit?.syncHandles();
+    },
     setSize,
     setCanvasConfig,
     setSnappingConfig,
@@ -646,6 +685,7 @@ export function createStage(
       if (stageDestroyed) return;
       lifecycleGeneration += 1;
       nodeRefresh.setNodes(nodes);
+      connectionRouteEdit?.syncHandles();
       agentHighlights.refresh();
       connectionPortOverlays.refresh();
       if (modeTool.getTool() === EditorTool.CONNECT_TOPOLOGY) topologyConnectionDraft.activate();
@@ -658,6 +698,7 @@ export function createStage(
         target: { ...connection.target },
       }));
       topologyConnectionDraft.refresh();
+      connectionRouteEdit?.syncHandles();
     },
     setSelection: selection.setSelection,
     setConnectionPortContext: (context) => connectionPortOverlays.setConnectionContext(context),
@@ -668,6 +709,7 @@ export function createStage(
     setBindingValues,
     setUiTheme: (theme) => {
       ui.setUiTheme(theme);
+      connectionRouteEdit?.applyHandleTheme();
       connectionPortOverlays.refresh();
     },
     setUiMessages: ui.setUiMessages,

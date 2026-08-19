@@ -30,6 +30,9 @@ export interface CreateStageOptions {
   onPipeDrawCommit?: (payload: { pointsWorld: PipePoint[] }) => void;
   onPipeEditCommit?: (payload: { id: string; pointsWorld: PipePoint[] }) => void;
   onTopologyConnectionCreateCommit?: (payload: CreateTopologyConnectionCommitPayload) => void;
+  onTopologyReconnectCommit?: (payload: TopologyReconnectCommitPayload) => void;
+  onConnectionRouteWaypointsCommit?: (payload: ConnectionRouteWaypointsCommitPayload) => void;
+  onConnectionRerouteRequest?: (payload: ConnectionRerouteRequestPayload) => void;
   onToolRequest?: (tool: EditorToolValue) => void;
   resolveMaterialByType?: (type: string) => MaterialItem | null;
 }
@@ -40,6 +43,20 @@ export interface CreateTopologyConnectionCommitPayload {
   routeMode: "orthogonal" | "free";
   waypoints: readonly ConnectionRouteWaypoint[];
 }
+
+export interface TopologyReconnectCommitPayload {
+  connectionId: string;
+  endpoint: "source" | "target";
+  replacement: TopologicalConnectionEndpoint;
+}
+
+export interface ConnectionRouteWaypointsCommitPayload {
+  connectionId: string;
+  routeMode: "orthogonal" | "free";
+  waypoints: readonly ConnectionRouteWaypoint[];
+}
+
+export type ConnectionRerouteRequestPayload = ConnectionRouteWaypointsCommitPayload;
 
 export interface ExportPngOptions {
   pixelRatio: number;

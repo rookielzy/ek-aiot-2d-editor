@@ -922,6 +922,25 @@
   color: var(--ek-react-accent-text);
 }
 
+.ek-editor-react__button--active {
+  border-color: var(--ek-react-accent);
+  background: var(--ek-react-accent-soft);
+}
+
+.ek-editor-react__connection-route-mode,
+.ek-editor-react__connection-route-reroute {
+  min-height: 2.75rem;
+}
+
+.ek-editor-react__connection-route-stat {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .ek-editor-react__button--danger {
   border-color: transparent;
   color: var(--ek-react-danger);

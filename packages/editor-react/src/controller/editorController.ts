@@ -21,7 +21,9 @@ import {
   createRemoveRuntimeHttpDatasetCommand,
   createReorderNodeLayersCommand,
   createReorderRuntimeHttpDatasetCommand,
+  createReconnectTopologyConnectionCommand,
   createReplaceDocumentCommand,
+  createRerouteConnectionCommand,
   createSetCanvasBackgroundColorCommand,
   createSetCanvasFixedSizeCommand,
   createSetCanvasSizeModeCommand,
@@ -78,6 +80,8 @@ import {
   type MaterialItem,
   type MoveNodesCommandInput,
   type NodeInstance,
+  type ReconnectTopologyConnectionCommandInput,
+  type RerouteConnectionCommandInput,
   type PatchNodesAppearanceCommandInput,
   type PasteNodesCommandOutput,
   type PipeStylePatch,
@@ -264,6 +268,8 @@ export type EditorControllerActions = {
   createTopologyConnection: (
     params: CreateTopologyConnectionCommandInput,
   ) => CommandResult<CreateTopologyConnectionCommandOutput>;
+  reconnectTopologyConnection: (params: ReconnectTopologyConnectionCommandInput) => CommandResult;
+  rerouteConnection: (params: RerouteConnectionCommandInput) => CommandResult;
   patchPipeFromWorldPoints: (params: UpdatePipeGeometryCommandInput) => CommandResult;
   patchPipeGeometryStyle: (params: {
     readonly id: string;
@@ -900,6 +906,29 @@ export function createEditorController(
         createTopologyConnectionCommand({
           source: { ...params.source },
           target: { ...params.target },
+          ...(params.routeMode ? { routeMode: params.routeMode } : {}),
+          ...(params.waypoints
+            ? {
+                waypoints: params.waypoints.map((waypoint) => ({
+                  id: waypoint.id,
+                  position: { ...waypoint.position },
+                })),
+              }
+            : {}),
+        }),
+      ),
+    reconnectTopologyConnection: (params) =>
+      executeCreatedCommand(() =>
+        createReconnectTopologyConnectionCommand({
+          connectionId: params.connectionId,
+          endpoint: params.endpoint,
+          replacement: { ...params.replacement },
+        }),
+      ),
+    rerouteConnection: (params) =>
+      executeCreatedCommand(() =>
+        createRerouteConnectionCommand({
+          connectionId: params.connectionId,
           ...(params.routeMode ? { routeMode: params.routeMode } : {}),
           ...(params.waypoints
             ? {

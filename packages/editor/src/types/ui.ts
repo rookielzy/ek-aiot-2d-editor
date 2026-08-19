@@ -361,6 +361,14 @@ export interface EditorMessages {
     speedBindingKeyPlaceholder: string;
     speedBindingKeyHint: string;
   };
+  connectionRoute: {
+    title: string;
+    mode: string;
+    orthogonal: string;
+    free: string;
+    waypoints: string;
+    reroute: string;
+  };
   ruleCommon: {
     keyHint: string;
     readonly: string;

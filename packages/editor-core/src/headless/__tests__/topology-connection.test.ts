@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createHeadlessEditor,
+  createReconnectTopologyConnectionCommand,
+  createRerouteConnectionCommand,
   createTopologyConnectionCommand,
   EditorSchemaVersion,
   parseEditorDocumentJson,
@@ -100,6 +102,12 @@ function buildConnectedDocument(): EditorDocument {
   );
   if (result.status !== "changed") throw new Error("Expected connected document fixture");
   return editor.exportDocument();
+}
+
+function addReconnectTarget(document: EditorDocument): void {
+  document.nodes.push(
+    buildDevice({ id: "tank-2", x: 240, role: "inlet", portId: "inlet", outwardX: -1 }),
+  );
 }
 
 describe("topology connection through HeadlessEditor", () => {
@@ -407,6 +415,200 @@ describe("topology connection through HeadlessEditor", () => {
         details: {
           blockingObstacleIds: ["blocker"],
           conflictingWaypointIds: waypointIds,
+        },
+      },
+    });
+    expect(editor.getSnapshot()).toBe(before);
+  });
+
+  it("reconnects one endpoint and reroutes as one undoable command", () => {
+    const document = buildConnectedDocument();
+    addReconnectTarget(document);
+    const editor = createHeadlessEditor({ initialDocument: document });
+    const before = editor.exportDocument();
+    const connection = before.topologicalConnections[0]!;
+    const routeBefore = before.nodes.find((node) => node.id === connection.routeNodeId)!;
+
+    const result = editor.execute(
+      createReconnectTopologyConnectionCommand({
+        connectionId: connection.id,
+        endpoint: "target",
+        replacement: { nodeId: "tank-2", portId: "inlet" },
+      }),
+    );
+
+    expect(result).toMatchObject({
+      status: "changed",
+      output: {
+        connectionId: connection.id,
+        routeNodeId: connection.routeNodeId,
+        affectedConnectionIds: [connection.id],
+        affectedRouteNodeIds: [connection.routeNodeId],
+      },
+    });
+    const after = editor.exportDocument();
+    expect(after.topologicalConnections[0]).toEqual({
+      ...connection,
+      target: { nodeId: "tank-2", portId: "inlet" },
+    });
+    expect(after.nodes.find((node) => node.id === connection.routeNodeId)).toMatchObject({
+      id: routeBefore.id,
+      geometryData: {
+        kind: "connection_route",
+        connectionId: connection.id,
+        mode: "free",
+        waypoints: [{ id: "waypoint-1", position: { x: 100, y: 60 } }],
+      },
+    });
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(before);
+    expect(editor.redo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(after);
+  });
+
+  it.each([
+    ["port_occupied", { nodeId: "pump", portId: "discharge" }],
+    ["endpoint_not_found", { nodeId: "missing", portId: "inlet" }],
+  ] as const)("rejects reconnect with %s without changing state", (code, replacement) => {
+    const editor = createHeadlessEditor({ initialDocument: buildConnectedDocument() });
+    const connectionId = editor.getSnapshot().document.topologicalConnections[0]!.id;
+    const before = editor.getSnapshot();
+
+    expect(
+      editor.execute(
+        createReconnectTopologyConnectionCommand({
+          connectionId,
+          endpoint: "target",
+          replacement,
+        }),
+      ),
+    ).toMatchObject({ status: "failed", domainError: { code } });
+    expect(editor.getSnapshot()).toBe(before);
+  });
+
+  it("rejects an incompatible reconnect without changing state", () => {
+    const document = buildConnectedDocument();
+    addReconnectTarget(document);
+    const reconnectTarget = document.nodes.find((node) => node.id === "tank-2")!;
+    reconnectTarget.connectionPorts![0]!.category = "electrical";
+    const editor = createHeadlessEditor({ initialDocument: document });
+    const connectionId = editor.getSnapshot().document.topologicalConnections[0]!.id;
+    const before = editor.getSnapshot();
+
+    expect(
+      editor.execute(
+        createReconnectTopologyConnectionCommand({
+          connectionId,
+          endpoint: "target",
+          replacement: { nodeId: "tank-2", portId: "inlet" },
+        }),
+      ),
+    ).toMatchObject({
+      status: "failed",
+      domainError: { code: "incompatible_connection_category" },
+    });
+    expect(editor.getSnapshot()).toBe(before);
+  });
+
+  it("switches route mode and replaces ordered user waypoints as one command", () => {
+    const editor = createHeadlessEditor({ initialDocument: buildConnectedDocument() });
+    const before = editor.exportDocument();
+    const connection = before.topologicalConnections[0]!;
+
+    const result = editor.execute(
+      createRerouteConnectionCommand({
+        connectionId: connection.id,
+        routeMode: "orthogonal",
+        waypoints: [
+          { id: "waypoint-a", position: { x: 80, y: -40 } },
+          { id: "waypoint-b", position: { x: 120, y: -40 } },
+        ],
+      }),
+    );
+
+    expect(result).toMatchObject({
+      status: "changed",
+      output: {
+        connectionId: connection.id,
+        routeNodeId: connection.routeNodeId,
+      },
+    });
+    const after = editor.exportDocument();
+    expect(after.topologicalConnections).toEqual(before.topologicalConnections);
+    expect(
+      after.nodes.find((node) => node.id === connection.routeNodeId)?.geometryData,
+    ).toMatchObject({
+      kind: "connection_route",
+      mode: "orthogonal",
+      waypoints: [
+        { id: "waypoint-a", position: { x: 80, y: -40 } },
+        { id: "waypoint-b", position: { x: 120, y: -40 } },
+      ],
+    });
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(before);
+    expect(editor.redo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(after);
+  });
+
+  it("reroutes only the projection while preserving topology and route constraints", () => {
+    const document = buildConnectedDocument();
+    const connection = document.topologicalConnections[0]!;
+    const routeNode = document.nodes.find((node) => node.id === connection.routeNodeId)!;
+    if (routeNode.geometryData?.kind !== "connection_route") throw new Error("Expected route");
+    routeNode.geometryData.points = [
+      { x: 0, y: 0 },
+      { x: 1, y: 1 },
+    ];
+    const editor = createHeadlessEditor({ initialDocument: document });
+    const before = editor.exportDocument();
+
+    expect(
+      editor.execute(createRerouteConnectionCommand({ connectionId: connection.id })),
+    ).toMatchObject({
+      status: "changed",
+      output: { connectionId: connection.id, routeNodeId: connection.routeNodeId },
+    });
+
+    const after = editor.exportDocument();
+    expect(after.topologicalConnections).toEqual(before.topologicalConnections);
+    const rerouted = after.nodes.find((node) => node.id === connection.routeNodeId)!;
+    expect(rerouted.geometryData?.points).not.toEqual([
+      { x: 0, y: 0 },
+      { x: 1, y: 1 },
+    ]);
+    expect(rerouted.geometryData).toMatchObject({
+      kind: "connection_route",
+      mode: "free",
+      waypoints: [{ id: "waypoint-1", position: { x: 100, y: 60 } }],
+      clearance: 8,
+      leadLength: 16,
+    });
+  });
+
+  it("keeps the original route when edited waypoints conflict with an obstacle", () => {
+    const document = buildConnectedDocument();
+    document.nodes.push(buildObstacle("blocker", 80, 40, 40, 40));
+    const editor = createHeadlessEditor({ initialDocument: document });
+    const connectionId = document.topologicalConnections[0]!.id;
+    const before = editor.getSnapshot();
+
+    expect(
+      editor.execute(
+        createRerouteConnectionCommand({
+          connectionId,
+          waypoints: [{ id: "blocked-waypoint", position: { x: 100, y: 60 } }],
+        }),
+      ),
+    ).toMatchObject({
+      status: "failed",
+      domainError: {
+        code: "invalid_route_input",
+        details: {
+          blockingObstacleIds: ["blocker"],
+          conflictingWaypointIds: ["blocked-waypoint"],
         },
       },
     });

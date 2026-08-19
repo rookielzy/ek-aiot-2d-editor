@@ -17,6 +17,7 @@ import type { TextEditOverlayHandle } from "../textEditOverlay";
 
 import type { PipeDraftHandle } from "./pipeDraft";
 import type { PipeEditHandle } from "./pipeEdit";
+import type { ConnectionRouteEditHandle } from "./connectionRouteEdit";
 import type { SnapGuidesHandle } from "./snapGuides";
 import type { TopologyConnectionDraftHandle } from "./topologyConnectionDraft";
 import { createPointerMoveHandlers, type InputPointerState } from "./inputPointerMove";
@@ -67,6 +68,7 @@ export function createInput(params: {
   snapGuides: SnapGuidesHandle;
   pipeDraft: PipeDraftHandle;
   pipeEdit: PipeEditHandle | null;
+  connectionRouteEdit?: ConnectionRouteEditHandle | null;
   topologyConnectionDraft?: TopologyConnectionDraftHandle;
   textEditOverlay: TextEditOverlayHandle;
 
@@ -268,6 +270,7 @@ export function createInput(params: {
         }
         if (activeTool === EditorTool.EDIT_PIPE) {
           params.pipeEdit?.restoreDrag();
+          params.connectionRouteEdit?.restoreDrag();
           params.requestToolChange(EditorTool.SELECT);
           return;
         }
@@ -317,6 +320,7 @@ export function createInput(params: {
       if (event.key === "Escape") {
         preventDefault(event);
         params.pipeEdit?.restoreDrag();
+        params.connectionRouteEdit?.restoreDrag();
         params.requestToolChange(EditorTool.SELECT);
         return;
       }
@@ -457,6 +461,18 @@ export function createInput(params: {
     const hit = params.stage.getIntersection(pointer);
     if (isTransformerHit(hit)) return;
 
+    const connectionRoutePointerWorld = viewportPointerToWorld(pointer);
+    if (
+      connectionRoutePointerWorld &&
+      params.connectionRouteEdit?.startDragFromHit({
+        hit,
+        pointerWorld: connectionRoutePointerWorld,
+      })
+    ) {
+      preventDefault(event);
+      return;
+    }
+
     if (tool === EditorTool.EDIT_PIPE) {
       const pointerWorld = viewportPointerToWorld(pointer);
       if (!pointerWorld) return;
@@ -511,6 +527,7 @@ export function createInput(params: {
     snapGuides: params.snapGuides,
     pipeDraft: params.pipeDraft,
     pipeEdit: params.pipeEdit,
+    connectionRouteEdit: params.connectionRouteEdit,
     requestSelectionChange: params.requestSelectionChange,
     onNodesVisualPatch: params.onNodesVisualPatch,
     dragThreshold: params.dragThreshold,
@@ -542,6 +559,18 @@ export function createInput(params: {
 
     const hit = params.stage.getIntersection(pointer);
     if (isTransformerHit(hit)) return;
+
+    const connectionRoutePointerWorld = viewportPointerToWorld(pointer);
+    if (
+      connectionRoutePointerWorld &&
+      params.connectionRouteEdit?.onDoubleClickWorld({
+        hit,
+        pointerWorld: connectionRoutePointerWorld,
+      })
+    ) {
+      preventDefault(event);
+      return;
+    }
 
     if (tool === EditorTool.EDIT_PIPE) {
       const pointerWorld = viewportPointerToWorld(pointer);

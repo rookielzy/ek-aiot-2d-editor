@@ -6,6 +6,7 @@ import {
   type EditorTool,
   type MaterialItem,
   type CreateTopologyConnectionCommitPayload,
+  type ConnectionRouteWaypointsCommitPayload,
   type MoveNodesCommandInput,
   type NodeInstance,
   type PipePoint,
@@ -13,6 +14,7 @@ import {
   type StageUiMessages,
   type StageUiTheme,
   type TransformNodesCommandInput,
+  type TopologyReconnectCommitPayload,
 } from "@ek-aiot/2d-editor-core";
 import type { CSSProperties, DragEvent } from "react";
 import { useEffect, useMemo, useRef } from "react";
@@ -181,6 +183,21 @@ export function CanvasHost(props: CanvasHostProps) {
       onTopologyConnectionCreateCommit: (payload: CreateTopologyConnectionCommitPayload) => {
         if (modeRef.current !== EditorMode.EDIT) return;
         const result = controllerRef.current.actions.createTopologyConnection(payload);
+        if (result.status !== "changed") syncLatestCanonical({ nodes: true });
+      },
+      onTopologyReconnectCommit: (payload: TopologyReconnectCommitPayload) => {
+        if (modeRef.current !== EditorMode.EDIT) return;
+        const result = controllerRef.current.actions.reconnectTopologyConnection(payload);
+        if (result.status !== "changed") syncLatestCanonical({ nodes: true });
+      },
+      onConnectionRouteWaypointsCommit: (payload: ConnectionRouteWaypointsCommitPayload) => {
+        if (modeRef.current !== EditorMode.EDIT) return;
+        const result = controllerRef.current.actions.rerouteConnection(payload);
+        if (result.status !== "changed") syncLatestCanonical({ nodes: true });
+      },
+      onConnectionRerouteRequest: (payload: ConnectionRouteWaypointsCommitPayload) => {
+        if (modeRef.current !== EditorMode.EDIT) return;
+        const result = controllerRef.current.actions.rerouteConnection(payload);
         if (result.status !== "changed") syncLatestCanonical({ nodes: true });
       },
       onToolRequest: (tool: EditorTool) => {

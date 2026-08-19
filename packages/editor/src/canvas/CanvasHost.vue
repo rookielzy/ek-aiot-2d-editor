@@ -187,6 +187,25 @@ onMounted(() => {
       const result = store.createTopologyConnection(payload);
       if (result.status !== "changed") recoverCanonical();
     },
+    onTopologyReconnectCommit: (payload) => {
+      if (!editable.value) return;
+      const result = store.reconnectTopologyConnection(payload);
+      if (result.status !== "changed") recoverCanonical();
+    },
+    onConnectionRouteWaypointsCommit: (payload) => {
+      if (!editable.value) return;
+      const result = store.rerouteConnection({
+        connectionId: payload.connectionId,
+        routeMode: payload.routeMode,
+        waypoints: payload.waypoints,
+      });
+      if (result.status !== "changed") recoverCanonical();
+    },
+    onConnectionRerouteRequest: (payload) => {
+      if (!editable.value) return;
+      const result = store.rerouteConnection(payload);
+      if (result.status !== "changed") recoverCanonical();
+    },
     onToolRequest: (tool) => {
       if (!editable.value) return;
       store.setActiveTool(tool);

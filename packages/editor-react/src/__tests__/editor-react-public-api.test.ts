@@ -42,6 +42,8 @@ describe("editor-react public api", () => {
     expect(record.resolveReactEditorMaterials).toBeTypeOf("function");
     expect(record.MaterialMergeStrategy).toBeTypeOf("object");
     expect(record.createTopologyConnectionCommand).toBeTypeOf("function");
+    expect(record.createReconnectTopologyConnectionCommand).toBeTypeOf("function");
+    expect(record.createRerouteConnectionCommand).toBeTypeOf("function");
 
     const forbidden = [
       "EditorShell",

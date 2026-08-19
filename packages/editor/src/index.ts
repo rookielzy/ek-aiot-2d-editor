@@ -45,6 +45,8 @@ export {
   DEFAULT_CONNECTION_ROUTE_LEAD_LENGTH,
   ConnectionRouteMode,
   connectionRouter,
+  createReconnectTopologyConnectionCommand,
+  createRerouteConnectionCommand,
   createTopologyConnectionCommand,
   projectConnectionPortPose,
 } from "@ek-aiot/2d-editor-core";
@@ -70,6 +72,9 @@ export type {
   CreateTopologyConnectionCommandInput,
   CreateTopologyConnectionCommandOutput,
   DocumentCommandDomainError,
+  ReconnectTopologyConnectionCommandInput,
+  RerouteConnectionCommandInput,
+  UpdateTopologyConnectionCommandOutput,
 } from "@ek-aiot/2d-editor-core";
 export type {
   DeepPartial,

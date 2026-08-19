@@ -9,9 +9,12 @@ import {
   type ConnectionRouteWaypoint,
 } from "../geometry/connectionRouter";
 import type {
+  ConnectionRouteGeometryData,
   ConnectionPort,
+  EditorDocument,
   NodeInstance,
   PipePoint,
+  TopologicalConnection,
   TopologicalConnectionEndpoint,
 } from "../types/schema";
 import { issueDocumentCommand } from "./commandIssuer";
@@ -33,6 +36,26 @@ export interface CreateTopologyConnectionCommandInput {
 }
 
 export type CreateTopologyConnectionCommandOutput = {
+  readonly connectionId: string;
+  readonly routeNodeId: string;
+  readonly affectedNodeIds: string[];
+  readonly affectedConnectionIds: string[];
+  readonly affectedRouteNodeIds: string[];
+};
+
+export interface ReconnectTopologyConnectionCommandInput {
+  readonly connectionId: string;
+  readonly endpoint: "source" | "target";
+  readonly replacement: TopologicalConnectionEndpoint;
+}
+
+export interface RerouteConnectionCommandInput {
+  readonly connectionId: string;
+  readonly routeMode?: "orthogonal" | "free";
+  readonly waypoints?: readonly ConnectionRouteWaypoint[];
+}
+
+export type UpdateTopologyConnectionCommandOutput = {
   readonly connectionId: string;
   readonly routeNodeId: string;
   readonly affectedNodeIds: string[];
@@ -133,10 +156,19 @@ function collectHardObstacles(nodes: readonly NodeInstance[]): ConnectionRouteHa
     .map((node) => ({ id: node.id, bounds: projectNodeBounds(node) }));
 }
 
-function collectSoftRoutes(nodes: readonly NodeInstance[]): ConnectionRouteSoftRoute[] {
+function collectSoftRoutes(
+  nodes: readonly NodeInstance[],
+  excludedConnectionId?: string,
+): ConnectionRouteSoftRoute[] {
   return nodes.flatMap((node) => {
     const geometry = node.geometryData;
-    if (node.type !== "connection_route" || geometry?.kind !== "connection_route") return [];
+    if (
+      node.type !== "connection_route" ||
+      geometry?.kind !== "connection_route" ||
+      geometry.connectionId === excludedConnectionId
+    ) {
+      return [];
+    }
     return [
       {
         connectionId: geometry.connectionId,
@@ -144,6 +176,207 @@ function collectSoftRoutes(nodes: readonly NodeInstance[]): ConnectionRouteSoftR
       },
     ];
   });
+}
+
+function routeConnection(params: {
+  readonly document: EditorDocument;
+  readonly source: { readonly node: NodeInstance; readonly port: ConnectionPort };
+  readonly target: { readonly node: NodeInstance; readonly port: ConnectionPort };
+  readonly connectionId?: string;
+  readonly routeMode: "orthogonal" | "free";
+  readonly waypoints: readonly ConnectionRouteWaypoint[];
+  readonly clearance: number;
+  readonly leadLength: number;
+}) {
+  let sourcePose;
+  let targetPose;
+  try {
+    sourcePose = projectConnectionPortPose(params.source.port, params.source.node.visual);
+    targetPose = projectConnectionPortPose(params.target.port, params.target.node.visual);
+  } catch {
+    const endpoint = (() => {
+      try {
+        projectConnectionPortPose(params.source.port, params.source.node.visual);
+        return "target";
+      } catch {
+        return "source";
+      }
+    })();
+    const invalid = endpoint === "source" ? params.source : params.target;
+    return domainError("invalid_route_input", "Connection port transform is not routable", {
+      endpoint,
+      nodeId: invalid.node.id,
+      portId: invalid.port.id,
+      blockingObstacleIds: [],
+      conflictingWaypointIds: [],
+    });
+  }
+
+  const route = connectionRouter.route({
+    source: { ...sourcePose, ownerObstacleId: params.source.node.id },
+    target: { ...targetPose, ownerObstacleId: params.target.node.id },
+    mode: params.routeMode,
+    waypoints: params.waypoints,
+    hardObstacles: collectHardObstacles(params.document.nodes),
+    softRoutes: collectSoftRoutes(params.document.nodes, params.connectionId),
+    options: { clearance: params.clearance, leadLength: params.leadLength },
+  });
+  if (!route.ok) {
+    return domainError(route.error.code, route.error.message, {
+      blockingObstacleIds: route.error.details.blockingObstacleIds,
+      conflictingWaypointIds: route.error.details.conflictingWaypointIds,
+    });
+  }
+  return { route };
+}
+
+function validateTopologyEndpoints(params: {
+  readonly document: EditorDocument;
+  readonly sourceEndpoint: TopologicalConnectionEndpoint;
+  readonly targetEndpoint: TopologicalConnectionEndpoint;
+  readonly ignoredConnectionId?: string;
+}) {
+  const source = findPort(params.document.nodes, params.sourceEndpoint);
+  const target = findPort(params.document.nodes, params.targetEndpoint);
+  if (!source || !target) {
+    const endpoint = source ? "target" : "source";
+    const missing = source ? params.targetEndpoint : params.sourceEndpoint;
+    return domainError("endpoint_not_found", `Topology ${endpoint} endpoint was not found`, {
+      endpoint,
+      nodeId: missing.nodeId,
+      portId: missing.portId,
+    });
+  }
+
+  for (const [endpointName, endpoint] of [
+    ["source", params.sourceEndpoint],
+    ["target", params.targetEndpoint],
+  ] as const) {
+    const occupiedByConnectionId = findOccupyingConnectionId(
+      params.document.topologicalConnections.filter(
+        (connection) => connection.id !== params.ignoredConnectionId,
+      ),
+      endpoint,
+    );
+    if (occupiedByConnectionId) {
+      return domainError("port_occupied", `Topology ${endpointName} port is already occupied`, {
+        endpoint: endpointName,
+        nodeId: endpoint.nodeId,
+        portId: endpoint.portId,
+        occupiedByConnectionId,
+      });
+    }
+  }
+  if (
+    params.sourceEndpoint.nodeId === params.targetEndpoint.nodeId &&
+    params.sourceEndpoint.portId === params.targetEndpoint.portId
+  ) {
+    return domainError("port_occupied", "Topology target port is already used as the source", {
+      endpoint: "target",
+      nodeId: params.targetEndpoint.nodeId,
+      portId: params.targetEndpoint.portId,
+    });
+  }
+  if (!canStartTopologyConnection(source.port)) {
+    return domainError("invalid_port_direction", "Topology source port cannot be a source", {
+      endpoint: "source",
+      nodeId: source.node.id,
+      portId: source.port.id,
+      role: source.port.role,
+    });
+  }
+  if (!canEndTopologyConnection(target.port)) {
+    return domainError("invalid_port_direction", "Topology target port cannot be a target", {
+      endpoint: "target",
+      nodeId: target.node.id,
+      portId: target.port.id,
+      role: target.port.role,
+    });
+  }
+  if (!haveCompatibleConnectionCategories(source.port, target.port)) {
+    return domainError(
+      "incompatible_connection_category",
+      "Topology endpoint connection categories are incompatible",
+      {
+        sourceCategory: source.port.category,
+        targetCategory: target.port.category,
+      },
+    );
+  }
+  if (!haveCompatibleConnectionMedia(source.port, target.port)) {
+    return domainError("incompatible_medium", "Topology endpoint media are incompatible", {
+      sourceMedium: source.port.medium ?? "any",
+      targetMedium: target.port.medium ?? "any",
+    });
+  }
+  return { source, target };
+}
+
+function findConnectionRoute(
+  document: EditorDocument,
+  connectionId: string,
+):
+  | {
+      connection: TopologicalConnection;
+      routeNode: NodeInstance;
+      geometry: ConnectionRouteGeometryData;
+    }
+  | ReturnType<typeof domainError> {
+  const connection = document.topologicalConnections.find(
+    (candidate) => candidate.id === connectionId,
+  );
+  if (!connection) {
+    return domainError("connection_not_found", "Topology connection was not found", {
+      connectionId,
+    });
+  }
+  const routeNode = document.nodes.find((node) => node.id === connection.routeNodeId);
+  if (
+    !routeNode ||
+    routeNode.type !== "connection_route" ||
+    routeNode.geometryData?.kind !== "connection_route" ||
+    routeNode.geometryData.connectionId !== connection.id
+  ) {
+    return domainError(
+      "route_not_found_for_connection",
+      "Connection route was not found for topology connection",
+      { connectionId, routeNodeId: connection.routeNodeId },
+    );
+  }
+  return { connection, routeNode, geometry: routeNode.geometryData };
+}
+
+function updateRouteNode(params: {
+  readonly routeNode: NodeInstance;
+  readonly geometry: ConnectionRouteGeometryData;
+  readonly routeMode: "orthogonal" | "free";
+  readonly waypoints: readonly ConnectionRouteWaypoint[];
+  readonly points: readonly PipePoint[];
+}): NodeInstance | undefined {
+  const projected = normalizePipeWorldPoints(params.points);
+  if (!projected) return undefined;
+  return {
+    ...params.routeNode,
+    visual: { ...params.routeNode.visual, ...projected.visual },
+    geometryData: {
+      ...params.geometry,
+      mode: params.routeMode,
+      waypoints: params.waypoints.map((waypoint) => ({
+        id: waypoint.id,
+        position: { ...waypoint.position },
+      })),
+      points: projected.localPoints.map((point) => ({ ...point })),
+    },
+  };
+}
+
+function replaceNode(document: EditorDocument, node: NodeInstance): void {
+  const index = document.nodes.findIndex((candidate) => candidate.id === node.id);
+  if (index >= 0) document.nodes[index] = node;
+}
+
+function uniqueIds(ids: readonly string[]): string[] {
+  return [...new Set(ids)];
 }
 
 function buildRouteNode(params: {
@@ -351,6 +584,152 @@ export function createTopologyConnectionCommand(
         affectedNodeIds: [value.source.nodeId, value.target.nodeId, value.routeNodeId],
         affectedConnectionIds: [value.connectionId],
         affectedRouteNodeIds: [value.routeNodeId],
+      },
+      selectionHint,
+      redoSelectionHint: selectionHint,
+    };
+  });
+}
+
+export function createReconnectTopologyConnectionCommand(
+  input: ReconnectTopologyConnectionCommandInput,
+): DocumentCommand<UpdateTopologyConnectionCommandOutput> {
+  const intent = {
+    connectionId: input.connectionId,
+    endpoint: input.endpoint,
+    replacement: { ...input.replacement },
+  };
+
+  return issueDocumentCommand({ type: "topology.connection.reconnect" }, intent, (draft, value) => {
+    const located = findConnectionRoute(draft, value.connectionId);
+    if ("domainError" in located) return located;
+    const { connection, routeNode, geometry } = located;
+    const sourceEndpoint =
+      value.endpoint === "source" ? value.replacement : { ...connection.source };
+    const targetEndpoint =
+      value.endpoint === "target" ? value.replacement : { ...connection.target };
+    const endpoints = validateTopologyEndpoints({
+      document: draft,
+      sourceEndpoint,
+      targetEndpoint,
+      ignoredConnectionId: connection.id,
+    });
+    if ("domainError" in endpoints) return endpoints;
+
+    const routed = routeConnection({
+      document: draft,
+      source: endpoints.source,
+      target: endpoints.target,
+      connectionId: connection.id,
+      routeMode: geometry.mode,
+      waypoints: geometry.waypoints,
+      clearance: geometry.clearance,
+      leadLength: geometry.leadLength,
+    });
+    if ("domainError" in routed) return routed;
+    const nextRouteNode = updateRouteNode({
+      routeNode,
+      geometry,
+      routeMode: geometry.mode,
+      waypoints: geometry.waypoints,
+      points: routed.route.points,
+    });
+    if (!nextRouteNode) {
+      return domainError("invalid_route_input", "Connection route did not contain a usable path", {
+        blockingObstacleIds: [],
+        conflictingWaypointIds: [],
+      });
+    }
+
+    const previousEndpoint = connection[value.endpoint];
+    connection[value.endpoint] = { ...value.replacement };
+    replaceNode(draft, nextRouteNode);
+    const selectionHint = { kind: "replace" as const, nodeIds: [connection.routeNodeId] };
+    return {
+      output: {
+        connectionId: connection.id,
+        routeNodeId: connection.routeNodeId,
+        affectedNodeIds: uniqueIds([
+          previousEndpoint.nodeId,
+          value.replacement.nodeId,
+          sourceEndpoint.nodeId,
+          targetEndpoint.nodeId,
+          connection.routeNodeId,
+        ]),
+        affectedConnectionIds: [connection.id],
+        affectedRouteNodeIds: [connection.routeNodeId],
+      },
+      selectionHint,
+      redoSelectionHint: selectionHint,
+    };
+  });
+}
+
+export function createRerouteConnectionCommand(
+  input: RerouteConnectionCommandInput,
+): DocumentCommand<UpdateTopologyConnectionCommandOutput> {
+  const intent = {
+    connectionId: input.connectionId,
+    routeMode: input.routeMode ?? null,
+    waypoints:
+      input.waypoints?.map((waypoint) => ({
+        id: waypoint.id,
+        position: { ...waypoint.position },
+      })) ?? null,
+  };
+
+  return issueDocumentCommand({ type: "topology.connection.reroute" }, intent, (draft, value) => {
+    const located = findConnectionRoute(draft, value.connectionId);
+    if ("domainError" in located) return located;
+    const { connection, routeNode, geometry } = located;
+    const endpoints = validateTopologyEndpoints({
+      document: draft,
+      sourceEndpoint: connection.source,
+      targetEndpoint: connection.target,
+      ignoredConnectionId: connection.id,
+    });
+    if ("domainError" in endpoints) return endpoints;
+
+    const routeMode = value.routeMode ?? geometry.mode;
+    const waypoints = value.waypoints ?? geometry.waypoints;
+    const routed = routeConnection({
+      document: draft,
+      source: endpoints.source,
+      target: endpoints.target,
+      connectionId: connection.id,
+      routeMode,
+      waypoints,
+      clearance: geometry.clearance,
+      leadLength: geometry.leadLength,
+    });
+    if ("domainError" in routed) return routed;
+    const nextRouteNode = updateRouteNode({
+      routeNode,
+      geometry,
+      routeMode,
+      waypoints,
+      points: routed.route.points,
+    });
+    if (!nextRouteNode) {
+      return domainError("invalid_route_input", "Connection route did not contain a usable path", {
+        blockingObstacleIds: [],
+        conflictingWaypointIds: [],
+      });
+    }
+
+    replaceNode(draft, nextRouteNode);
+    const selectionHint = { kind: "replace" as const, nodeIds: [connection.routeNodeId] };
+    return {
+      output: {
+        connectionId: connection.id,
+        routeNodeId: connection.routeNodeId,
+        affectedNodeIds: uniqueIds([
+          connection.source.nodeId,
+          connection.target.nodeId,
+          connection.routeNodeId,
+        ]),
+        affectedConnectionIds: [connection.id],
+        affectedRouteNodeIds: [connection.routeNodeId],
       },
       selectionHint,
       redoSelectionHint: selectionHint,

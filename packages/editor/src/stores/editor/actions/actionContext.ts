@@ -19,7 +19,9 @@ import {
   createRemoveRuntimeHttpDatasetCommand,
   createReorderNodeLayersCommand,
   createReorderRuntimeHttpDatasetCommand,
+  createReconnectTopologyConnectionCommand,
   createReplaceDocumentCommand,
+  createRerouteConnectionCommand,
   createSetCanvasBackgroundColorCommand,
   createSetCanvasFixedSizeCommand,
   createSetCanvasSizeModeCommand,
@@ -55,6 +57,8 @@ import {
   type HeadlessHotkeyAction,
   type JsonValue,
   type CreateTopologyConnectionCommandInput,
+  type ReconnectTopologyConnectionCommandInput,
+  type RerouteConnectionCommandInput,
   type ResolvedHistoryTarget,
   type UpdateCanvasSettingsInput,
 } from "@ek-aiot/2d-editor-core";
@@ -491,6 +495,10 @@ export function createEditorActions(context: EditorActionContext) {
       ),
     createTopologyConnection: (params: CreateTopologyConnectionCommandInput) =>
       execute(context, () => createTopologyConnectionCommand(clone(params))),
+    reconnectTopologyConnection: (params: ReconnectTopologyConnectionCommandInput) =>
+      execute(context, () => createReconnectTopologyConnectionCommand(clone(params))),
+    rerouteConnection: (params: RerouteConnectionCommandInput) =>
+      execute(context, () => createRerouteConnectionCommand(clone(params))),
     patchPipeFromWorldPoints: (params: { id: string; pointsWorld: PipePoint[] }) =>
       execute(context, () =>
         createUpdatePipeGeometryCommand({ id: params.id, pointsWorld: clone(params.pointsWorld) }),

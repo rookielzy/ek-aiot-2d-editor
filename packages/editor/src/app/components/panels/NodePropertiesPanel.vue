@@ -11,6 +11,7 @@ import NodeAppearancePanel from "./node/NodeAppearancePanel.vue";
 import NodeBusinessPanel from "./node/NodeBusinessPanel.vue";
 import NodeGeometryPanel from "./node/NodeGeometryPanel.vue";
 import PipeStylePanel from "./node/PipeStylePanel.vue";
+import ConnectionRoutePanel from "./node/ConnectionRoutePanel.vue";
 
 const props = defineProps<{
   editable: boolean;
@@ -42,7 +43,7 @@ const selectedRenderType = computed(() => {
 const selectedMaterialWarning = computed(() => {
   const node = selectedNode.value;
   if (!node) return null;
-  if (!requiresMaterialDefinition(node.type)) return null;
+  if (node.type === "connection_route" || !requiresMaterialDefinition(node.type)) return null;
 
   const material = store.materials.find((item) => item.type === node.type) ?? null;
   if (material) return null;
@@ -76,18 +77,25 @@ const selectedMaterialWarning = computed(() => {
         :node="selectedNode"
         :editable="props.editable"
       />
+      <ConnectionRoutePanel
+        v-if="selectedNode.type === 'connection_route'"
+        :node="selectedNode"
+        :editable="props.editable"
+      />
       <NodeAppearancePanel
+        v-if="selectedNode.type !== 'connection_route'"
         :node="selectedNode"
         :render-type="selectedRenderType"
         :editable="props.editable"
       />
       <NodeGeometryPanel
+        v-if="selectedNode.type !== 'connection_route'"
         :node="selectedNode"
         :render-type="selectedRenderType"
         :editable="props.editable"
       />
       <NodeBusinessPanel
-        v-if="selectedRenderType !== 'pipe_path'"
+        v-if="selectedRenderType !== 'pipe_path' && selectedNode.type !== 'connection_route'"
         :node="selectedNode"
         :render-type="selectedRenderType"
         :editable="props.editable"

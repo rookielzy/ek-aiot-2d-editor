@@ -12,6 +12,7 @@ import { resolveSnapOffset, type SnapReferenceRect } from "../snapping";
 import type { NodeRenderRef, Rect } from "../types";
 
 import { isValidRect, unionRects, type DragSession, type DragStartPosition } from "./helpers";
+import type { ConnectionRouteEditHandle } from "./connectionRouteEdit";
 import type { PipeDraftHandle } from "./pipeDraft";
 import type { PipeEditHandle } from "./pipeEdit";
 import type { SnapGuidesHandle } from "./snapGuides";
@@ -60,6 +61,7 @@ export function createPointerMoveHandlers(params: {
   snapGuides: SnapGuidesHandle;
   pipeDraft: PipeDraftHandle;
   pipeEdit: PipeEditHandle | null;
+  connectionRouteEdit?: ConnectionRouteEditHandle | null;
 
   requestSelectionChange: (selectedNodeIds: string[]) => boolean;
   onNodesVisualPatch?: (
@@ -243,7 +245,9 @@ export function createPointerMoveHandlers(params: {
       return;
     }
 
-    const edit = params.pipeEdit;
+    const edit = params.connectionRouteEdit?.hasDrag()
+      ? params.connectionRouteEdit
+      : params.pipeEdit;
     if (edit && edit.hasDrag()) {
       params.preventDefault(event);
 
@@ -399,7 +403,8 @@ export function createPointerMoveHandlers(params: {
       !state.nodeDragPointerStart &&
       !state.nodeDragSession &&
       !state.selectionPointerStart &&
-      !params.pipeEdit?.hasDrag()
+      !params.pipeEdit?.hasDrag() &&
+      !params.connectionRouteEdit?.hasDrag()
     ) {
       return;
     }
@@ -416,7 +421,9 @@ export function createPointerMoveHandlers(params: {
       return;
     }
 
-    const edit = params.pipeEdit;
+    const edit = params.connectionRouteEdit?.hasDrag()
+      ? params.connectionRouteEdit
+      : params.pipeEdit;
     if (edit && edit.hasDrag()) {
       params.preventDefault(event);
 

@@ -270,6 +270,14 @@ export interface ReactEditorMessages {
     speedBindingKeyPlaceholder: string;
     speedBindingKeyHint: string;
   };
+  connectionRoute: {
+    title: string;
+    mode: string;
+    orthogonal: string;
+    free: string;
+    waypoints: string;
+    reroute: string;
+  };
   ruleCommon: {
     keyHint: string;
     readonly: string;
@@ -662,6 +670,14 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     speedBindingKeyPlaceholder: "如 CHILLER_01:flow_rate_speed",
     speedBindingKeyHint: "仅绑定值模式需要",
   },
+  connectionRoute: {
+    title: "连接路径",
+    mode: "路线模式",
+    orthogonal: "正交",
+    free: "自由",
+    waypoints: "途经点",
+    reroute: "重新布线",
+  },
   ruleCommon: {
     keyHint: "键格式：deviceId:propertyId",
     readonly: "当前模式只读，不能修改规则",
@@ -854,6 +870,10 @@ export function resolveReactEditorMessages(
     pipeStyle: {
       ...DEFAULT_REACT_EDITOR_MESSAGES.pipeStyle,
       ...override.pipeStyle,
+    },
+    connectionRoute: {
+      ...DEFAULT_REACT_EDITOR_MESSAGES.connectionRoute,
+      ...override.connectionRoute,
     },
     ruleCommon: {
       ...DEFAULT_REACT_EDITOR_MESSAGES.ruleCommon,

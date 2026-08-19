@@ -336,6 +336,14 @@ export const ZH_CN_MESSAGES = {
     speedBindingKeyPlaceholder: "如 CHILLER_01:flow_rate_speed",
     speedBindingKeyHint: "仅绑定值模式需要",
   },
+  connectionRoute: {
+    title: "连接路径",
+    mode: "路线模式",
+    orthogonal: "正交",
+    free: "自由",
+    waypoints: "途经点",
+    reroute: "重新布线",
+  },
   ruleCommon: {
     keyHint: "键格式：deviceId:propertyId",
     readonly: "当前模式只读，不能修改规则",
@@ -751,6 +759,14 @@ export const EN_US_MESSAGES = {
     speedBindingKeyPlaceholder: "e.g. CHILLER_01:flow_rate_speed",
     speedBindingKeyHint: "Required only in value mode",
   },
+  connectionRoute: {
+    title: "Connection Route",
+    mode: "Route Mode",
+    orthogonal: "Orthogonal",
+    free: "Free",
+    waypoints: "Waypoints",
+    reroute: "Reroute",
+  },
   ruleCommon: {
     keyHint: "key: deviceId:propertyId",
     readonly: "Current mode is read-only; rules cannot be edited",
@@ -847,6 +863,7 @@ export function resolveEditorMessages(
   const dataBindings = override.dataBindings ?? {};
   const dataBindingCard = override.dataBindingCard ?? {};
   const pipeStyle = override.pipeStyle ?? {};
+  const connectionRoute = override.connectionRoute ?? {};
   const ruleCommon = override.ruleCommon ?? {};
   const colorRules = override.colorRules ?? {};
   const weakeningRules = override.weakeningRules ?? {};
@@ -870,6 +887,7 @@ export function resolveEditorMessages(
     dataBindings: { ...base.dataBindings, ...dataBindings },
     dataBindingCard: { ...base.dataBindingCard, ...dataBindingCard },
     pipeStyle: { ...base.pipeStyle, ...pipeStyle },
+    connectionRoute: { ...base.connectionRoute, ...connectionRoute },
     ruleCommon: { ...base.ruleCommon, ...ruleCommon },
     colorRules: { ...base.colorRules, ...colorRules },
     weakeningRules: { ...base.weakeningRules, ...weakeningRules },

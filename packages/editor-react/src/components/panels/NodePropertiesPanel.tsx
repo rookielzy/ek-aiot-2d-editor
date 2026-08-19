@@ -13,6 +13,7 @@ import { NodeAppearancePanel } from "./node/NodeAppearancePanel";
 import { NodeBusinessPanel } from "./node/NodeBusinessPanel";
 import { NodeGeometryPanel } from "./node/NodeGeometryPanel";
 import { PipeStylePanel } from "./node/PipeStylePanel";
+import { ConnectionRoutePanel } from "./node/ConnectionRoutePanel";
 import { HelperText, PanelCard, PanelSectionTitle } from "./panelShared";
 
 export type NodePropertiesPanelProps = {
@@ -37,6 +38,7 @@ export function NodePropertiesPanel({ editable, messages }: NodePropertiesPanelP
   const renderType = selectedNode ? resolveRenderType(selectedNode, snapshot.materials) : null;
   const showMissingMaterial =
     selectedNode &&
+    selectedNode.type !== "connection_route" &&
     requiresMaterialDefinition(selectedNode.type) &&
     !snapshot.materials.some((item) => item.type === selectedNode.type);
 
@@ -69,19 +71,27 @@ export function NodePropertiesPanel({ editable, messages }: NodePropertiesPanelP
               <PipeStylePanel node={selectedNode} editable={editable} messages={messages} />
             ) : null}
 
-            <NodeAppearancePanel
-              node={selectedNode}
-              renderType={renderType}
-              editable={editable}
-              messages={messages}
-            />
-            <NodeGeometryPanel
-              node={selectedNode}
-              renderType={renderType}
-              editable={editable}
-              messages={messages}
-            />
-            {renderType !== "pipe_path" ? (
+            {selectedNode.type === "connection_route" ? (
+              <ConnectionRoutePanel node={selectedNode} editable={editable} messages={messages} />
+            ) : null}
+
+            {selectedNode.type !== "connection_route" ? (
+              <>
+                <NodeAppearancePanel
+                  node={selectedNode}
+                  renderType={renderType}
+                  editable={editable}
+                  messages={messages}
+                />
+                <NodeGeometryPanel
+                  node={selectedNode}
+                  renderType={renderType}
+                  editable={editable}
+                  messages={messages}
+                />
+              </>
+            ) : null}
+            {renderType !== "pipe_path" && selectedNode.type !== "connection_route" ? (
               <NodeBusinessPanel
                 node={selectedNode}
                 renderType={renderType}

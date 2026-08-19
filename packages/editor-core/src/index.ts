@@ -100,9 +100,12 @@ export type {
   ConnectionPortClarificationCandidate,
   ConnectionPortOverlayContext,
   ConnectionPortOverlayTarget,
+  ConnectionRerouteRequestPayload,
+  ConnectionRouteWaypointsCommitPayload,
   CreateTopologyConnectionCommitPayload,
   ExportPngOptions,
   StageHandle,
+  TopologyReconnectCommitPayload,
 } from "./stage/createStage/publicTypes";
 
 export {
