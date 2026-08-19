@@ -36,11 +36,33 @@ export type {
   TopologicalConnectionEndpoint,
 } from "./types/schema";
 
-export { projectConnectionPortPose } from "@ek-aiot/2d-editor-core";
+export {
+  CONNECTION_ROUTER_GEOMETRY_EPSILON,
+  DEFAULT_CONNECTION_ROUTE_CLEARANCE,
+  DEFAULT_CONNECTION_ROUTE_LEAD_LENGTH,
+  ConnectionRouteMode,
+  connectionRouter,
+  projectConnectionPortPose,
+} from "@ek-aiot/2d-editor-core";
 export type {
   ConnectionPortNodeTransform,
   ConnectionPortProjectionInput,
   ConnectionPortWorldPose,
+  ConnectionRouteBounds,
+  ConnectionRouteCrossing,
+  ConnectionRouteDiagnostics,
+  ConnectionRouteEndpoint,
+  ConnectionRouteError,
+  ConnectionRouteErrorDetails,
+  ConnectionRouteFailure,
+  ConnectionRouteHardObstacle,
+  ConnectionRouteInput,
+  ConnectionRouteResult,
+  ConnectionRouteSoftRoute,
+  ConnectionRouteSuccess,
+  ConnectionRouteWaypoint,
+  ConnectionRouter,
+  ConnectionRoutingOptions,
 } from "@ek-aiot/2d-editor-core";
 export type {
   DeepPartial,

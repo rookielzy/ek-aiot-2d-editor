@@ -5,6 +5,30 @@ export type {
   ConnectionPortProjectionInput,
   ConnectionPortWorldPose,
 } from "../geometry/connectionPortProjection";
+export {
+  CONNECTION_ROUTER_GEOMETRY_EPSILON,
+  DEFAULT_CONNECTION_ROUTE_CLEARANCE,
+  DEFAULT_CONNECTION_ROUTE_LEAD_LENGTH,
+  ConnectionRouteMode,
+  connectionRouter,
+} from "../geometry/connectionRouter";
+export type {
+  ConnectionRouteBounds,
+  ConnectionRouteCrossing,
+  ConnectionRouteDiagnostics,
+  ConnectionRouteEndpoint,
+  ConnectionRouteError,
+  ConnectionRouteErrorDetails,
+  ConnectionRouteFailure,
+  ConnectionRouteHardObstacle,
+  ConnectionRouteInput,
+  ConnectionRouteResult,
+  ConnectionRouteSoftRoute,
+  ConnectionRouteSuccess,
+  ConnectionRouteWaypoint,
+  ConnectionRouter,
+  ConnectionRoutingOptions,
+} from "../geometry/connectionRouter";
 
 export { createHeadlessEditor } from "./editor";
 export type {

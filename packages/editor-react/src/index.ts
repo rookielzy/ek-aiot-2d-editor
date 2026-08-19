@@ -35,7 +35,15 @@ export type {
   ReactEditorToolHighlightPort,
 } from "./agent/editorToolPort";
 
-export { ConnectionPortRole, projectConnectionPortPose } from "@ek-aiot/2d-editor-core";
+export {
+  CONNECTION_ROUTER_GEOMETRY_EPSILON,
+  DEFAULT_CONNECTION_ROUTE_CLEARANCE,
+  DEFAULT_CONNECTION_ROUTE_LEAD_LENGTH,
+  ConnectionPortRole,
+  ConnectionRouteMode,
+  connectionRouter,
+  projectConnectionPortPose,
+} from "@ek-aiot/2d-editor-core";
 export type { DocumentChangeEvent } from "@ek-aiot/2d-editor-core";
 export type {
   ConnectionPort,
@@ -43,6 +51,21 @@ export type {
   ConnectionPortProjectionInput,
   ConnectionPortRole as ConnectionPortRoleType,
   ConnectionPortWorldPose,
+  ConnectionRouteBounds,
+  ConnectionRouteCrossing,
+  ConnectionRouteDiagnostics,
+  ConnectionRouteEndpoint,
+  ConnectionRouteError,
+  ConnectionRouteErrorDetails,
+  ConnectionRouteFailure,
+  ConnectionRouteHardObstacle,
+  ConnectionRouteInput,
+  ConnectionRouteResult,
+  ConnectionRouteSoftRoute,
+  ConnectionRouteSuccess,
+  ConnectionRouteWaypoint,
+  ConnectionRouter,
+  ConnectionRoutingOptions,
   TopologicalConnection,
   TopologicalConnectionEndpoint,
 } from "@ek-aiot/2d-editor-core";
