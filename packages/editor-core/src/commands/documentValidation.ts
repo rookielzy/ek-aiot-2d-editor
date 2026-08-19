@@ -16,6 +16,7 @@ import type {
   RuntimeHttpDatasetEntry,
   RuntimeHttpDatasetMapping,
   RuntimeVisualRule,
+  TopologicalConnection,
 } from "../types/schema";
 
 type JsonPrimitive = string | number | boolean | null;
@@ -889,6 +890,72 @@ function parseDataBindingItem(value: JsonValue, path: string): DataBindingItem {
   };
 }
 
+function parseFinitePoint(value: JsonValue, path: string): { x: number; y: number } {
+  const point = requireObject(value, path);
+  return {
+    x: requireFiniteNumber(requireField(point, "x", path), pathKey(path, "x")),
+    y: requireFiniteNumber(requireField(point, "y", path), pathKey(path, "y")),
+  };
+}
+
+function parseConnectionRouteGeometry(
+  value: JsonValue,
+  path: string,
+): Extract<NonNullable<NodeInstance["geometryData"]>, { kind: "connection_route" }> {
+  const geometry = requireObject(value, path);
+  const kindPath = pathKey(path, "kind");
+  const kind = requireString(requireField(geometry, "kind", path), kindPath);
+  if (kind !== "connection_route") invalidValue(kindPath, '"connection_route"');
+
+  const connectionIdPath = pathKey(path, "connectionId");
+  const connectionId = requireNonBlankId(
+    requireField(geometry, "connectionId", path),
+    connectionIdPath,
+  );
+  const modePath = pathKey(path, "mode");
+  const mode = requireString(requireField(geometry, "mode", path), modePath);
+  if (mode !== "orthogonal" && mode !== "free") {
+    invalidValue(modePath, '"orthogonal"|"free"');
+  }
+
+  const waypointsPath = pathKey(path, "waypoints");
+  const waypoints = requireArray(requireField(geometry, "waypoints", path), waypointsPath).map(
+    (waypointValue, index) => {
+      const waypointPath = pathIndex(waypointsPath, index);
+      const waypoint = requireObject(waypointValue, waypointPath);
+      return {
+        id: requireNonBlankId(
+          requireField(waypoint, "id", waypointPath),
+          pathKey(waypointPath, "id"),
+        ),
+        position: parseFinitePoint(
+          requireField(waypoint, "position", waypointPath),
+          pathKey(waypointPath, "position"),
+        ),
+      };
+    },
+  );
+  assertUniqueIds(waypoints, waypointsPath);
+
+  const pointsPath = pathKey(path, "points");
+  const points = requireArray(requireField(geometry, "points", path), pointsPath).map(
+    (point, index) => parseFinitePoint(point, pathIndex(pointsPath, index)),
+  );
+  if (points.length < 2) outOfRange(pointsPath, "length >= 2");
+
+  const clearancePath = pathKey(path, "clearance");
+  const clearance = requireFiniteNumber(requireField(geometry, "clearance", path), clearancePath);
+  if (clearance < 0) outOfRange(clearancePath, ">= 0");
+  const leadLengthPath = pathKey(path, "leadLength");
+  const leadLength = requireFiniteNumber(
+    requireField(geometry, "leadLength", path),
+    leadLengthPath,
+  );
+  if (leadLength <= 0) outOfRange(leadLengthPath, "> 0");
+
+  return { kind: "connection_route", connectionId, mode, waypoints, points, clearance, leadLength };
+}
+
 function parseNodeInstance(value: JsonValue, path: string, parsePorts: boolean): NodeInstance {
   const obj = requireObject(value, path);
 
@@ -907,7 +974,9 @@ function parseNodeInstance(value: JsonValue, path: string, parsePorts: boolean):
   const geometryDataPath = pathKey(path, "geometryData");
   let geometryData: NodeInstance["geometryData"] = undefined;
 
-  if (geometryDataValue !== undefined) {
+  if (geometryDataValue !== undefined && type === "connection_route") {
+    geometryData = parseConnectionRouteGeometry(geometryDataValue, geometryDataPath);
+  } else if (geometryDataValue !== undefined) {
     if (type !== "pipe_path") invalidValue(geometryDataPath, `only allowed for type="pipe_path"`);
 
     const geometryObj = requireObject(geometryDataValue, geometryDataPath);
@@ -1016,7 +1085,7 @@ function parseNodeInstance(value: JsonValue, path: string, parsePorts: boolean):
       flowSpeed,
       flowSpeedBindingKey,
     };
-  } else if (type === "pipe_path") {
+  } else if (type === "pipe_path" || type === "connection_route") {
     missingField(geometryDataPath);
   }
 
@@ -1156,6 +1225,146 @@ function parseNodeInstance(value: JsonValue, path: string, parsePorts: boolean):
   return node;
 }
 
+function parseTopologyEndpoint(value: JsonValue, path: string): TopologicalConnection["source"] {
+  const endpoint = requireObject(value, path);
+  return {
+    nodeId: requireNonBlankId(requireField(endpoint, "nodeId", path), pathKey(path, "nodeId")),
+    portId: requireNonBlankId(requireField(endpoint, "portId", path), pathKey(path, "portId")),
+  };
+}
+
+function parseTopologicalConnection(value: JsonValue, path: string): TopologicalConnection {
+  const connection = requireObject(value, path);
+  return {
+    id: requireNonBlankId(requireField(connection, "id", path), pathKey(path, "id")),
+    source: parseTopologyEndpoint(
+      requireField(connection, "source", path),
+      pathKey(path, "source"),
+    ),
+    target: parseTopologyEndpoint(
+      requireField(connection, "target", path),
+      pathKey(path, "target"),
+    ),
+    routeNodeId: requireNonBlankId(
+      requireField(connection, "routeNodeId", path),
+      pathKey(path, "routeNodeId"),
+    ),
+  };
+}
+
+function invalidTopology(path: string, detail: string): never {
+  fail("invalid-document", path, `Invalid topology: ${path} (${detail})`);
+}
+
+function validateTopologyIntegrity(
+  nodes: readonly NodeInstance[],
+  connections: readonly TopologicalConnection[],
+): void {
+  const nodesById = new Map(nodes.map((node) => [node.id, node]));
+  const connectionsById = new Map(connections.map((connection) => [connection.id, connection]));
+  const occupiedPorts = new Set<string>();
+  const occupiedRouteNodes = new Set<string>();
+
+  const resolvePort = (endpoint: TopologicalConnection["source"], path: string): ConnectionPort => {
+    const node = nodesById.get(endpoint.nodeId);
+    if (!node) invalidTopology(pathKey(path, "nodeId"), `node "${endpoint.nodeId}" was not found`);
+    const port = node.connectionPorts?.find((candidate) => candidate.id === endpoint.portId);
+    if (!port) {
+      invalidTopology(
+        pathKey(path, "portId"),
+        `port "${endpoint.portId}" was not found on node "${endpoint.nodeId}"`,
+      );
+    }
+    return port;
+  };
+
+  connections.forEach((connection, index) => {
+    const path = pathIndex("topologicalConnections", index);
+    const sourcePath = pathKey(path, "source");
+    const targetPath = pathKey(path, "target");
+    const source = resolvePort(connection.source, sourcePath);
+    const target = resolvePort(connection.target, targetPath);
+
+    for (const [endpoint, endpointPath] of [
+      [connection.source, sourcePath],
+      [connection.target, targetPath],
+    ] as const) {
+      const occupancyKey = `${endpoint.nodeId}\u0000${endpoint.portId}`;
+      if (occupiedPorts.has(occupancyKey)) {
+        invalidTopology(endpointPath, `port "${endpoint.portId}" is occupied more than once`);
+      }
+      occupiedPorts.add(occupancyKey);
+    }
+
+    if (
+      source.role !== ConnectionPortRole.OUTLET &&
+      source.role !== ConnectionPortRole.BIDIRECTIONAL
+    ) {
+      invalidTopology(sourcePath, `source port role "${source.role}" cannot be a source`);
+    }
+    if (
+      target.role !== ConnectionPortRole.INLET &&
+      target.role !== ConnectionPortRole.BIDIRECTIONAL
+    ) {
+      invalidTopology(targetPath, `target port role "${target.role}" cannot be a target`);
+    }
+    if (source.category !== target.category) {
+      invalidTopology(
+        targetPath,
+        `connection categories "${source.category}" and "${target.category}" differ`,
+      );
+    }
+    if (source.medium && target.medium && source.medium !== target.medium) {
+      invalidTopology(
+        targetPath,
+        `connection media "${source.medium}" and "${target.medium}" differ`,
+      );
+    }
+
+    const routePath = pathKey(path, "routeNodeId");
+    if (occupiedRouteNodes.has(connection.routeNodeId)) {
+      invalidTopology(
+        routePath,
+        `route node "${connection.routeNodeId}" is referenced more than once`,
+      );
+    }
+    occupiedRouteNodes.add(connection.routeNodeId);
+    const routeNode = nodesById.get(connection.routeNodeId);
+    if (!routeNode || routeNode.type !== "connection_route") {
+      invalidTopology(routePath, `connection route node "${connection.routeNodeId}" was not found`);
+    }
+    const routeGeometry = routeNode.geometryData;
+    if (routeGeometry?.kind !== "connection_route") {
+      invalidTopology(
+        routePath,
+        `node "${connection.routeNodeId}" has no connection route geometry`,
+      );
+    }
+    if (routeGeometry.connectionId !== connection.id) {
+      invalidTopology(
+        routePath,
+        `route back-reference does not match connection "${connection.id}"`,
+      );
+    }
+  });
+
+  nodes.forEach((node, index) => {
+    if (node.type !== "connection_route") return;
+    const geometry = node.geometryData;
+    const path = pathKey(pathKey(pathIndex("nodes", index), "geometryData"), "connectionId");
+    if (geometry?.kind !== "connection_route") {
+      invalidTopology(path, `node "${node.id}" has no connection route geometry`);
+    }
+    const connection = connectionsById.get(geometry.connectionId);
+    if (!connection) {
+      invalidTopology(path, `connection "${geometry.connectionId}" was not found`);
+    }
+    if (connection.routeNodeId !== node.id) {
+      invalidTopology(path, `connection "${geometry.connectionId}" points to another route node`);
+    }
+  });
+}
+
 export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidationResult {
   try {
     const root = value as JsonValue;
@@ -1175,15 +1384,16 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
     );
     assertUniqueIds(nodes, "nodes");
     const runtimeDatasets = parseRuntimeHttpDatasets(getField(root, "runtimeDatasets"));
-    let topologicalConnections: [] = [];
+    let topologicalConnections: TopologicalConnection[] = [];
     if (schemaVersion === EditorSchemaVersion) {
       const topologyPath = "topologicalConnections";
       const topology = requireArray(requireField(root, topologyPath, ""), topologyPath);
-      if (topology.length > 0) {
-        outOfRange(topologyPath, "must be empty until topology entities are supported");
-      }
-      topologicalConnections = [];
+      topologicalConnections = topology.map((connection, index) =>
+        parseTopologicalConnection(connection, pathIndex(topologyPath, index)),
+      );
+      assertUniqueIds(topologicalConnections, topologyPath);
     }
+    validateTopologyIntegrity(nodes, topologicalConnections);
 
     const document: EditorDocument = {
       schemaVersion: EditorSchemaVersion,

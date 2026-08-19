@@ -387,7 +387,8 @@ describe("pipe commands", () => {
     expect(events).toHaveBeenCalledTimes(2);
 
     expect(manager.undo()).toEqual({ status: "changed" });
-    expect(manager.getSnapshot().document.nodes[0]?.geometryData?.dashed).toBe(false);
+    const undoneGeometry = manager.getSnapshot().document.nodes[0]?.geometryData;
+    expect(undoneGeometry?.kind === "pipe_path" ? undoneGeometry.dashed : undefined).toBe(false);
     expect(manager.undo()).toEqual({ status: "changed" });
     expect(manager.getSnapshot().document.nodes[0]?.visual).toMatchObject({
       x: 10,
@@ -397,7 +398,8 @@ describe("pipe commands", () => {
     });
     expect(manager.redo()).toEqual({ status: "changed" });
     expect(manager.redo()).toEqual({ status: "changed" });
-    expect(manager.getSnapshot().document.nodes[0]?.geometryData?.dashed).toBe(true);
+    const redoneGeometry = manager.getSnapshot().document.nodes[0]?.geometryData;
+    expect(redoneGeometry?.kind === "pipe_path" ? redoneGeometry.dashed : undefined).toBe(true);
     expect(events.mock.calls.map(([event]) => [event.operation, event.commandType])).toEqual([
       ["execute", "pipe.update-geometry"],
       ["execute", "pipe.update-style"],

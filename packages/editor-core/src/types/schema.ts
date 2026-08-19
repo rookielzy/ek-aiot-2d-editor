@@ -260,6 +260,23 @@ export interface PipeGeometryData {
   flowSpeedBindingKey?: string;
 }
 
+export interface ConnectionRouteWaypointData {
+  id: string;
+  position: PipePoint;
+}
+
+export interface ConnectionRouteGeometryData {
+  kind: "connection_route";
+  connectionId: string;
+  mode: "orthogonal" | "free";
+  waypoints: ConnectionRouteWaypointData[];
+  points: PipePoint[];
+  clearance: number;
+  leadLength: number;
+}
+
+export type NodeGeometryData = PipeGeometryData | ConnectionRouteGeometryData;
+
 export const CanvasSizeMode = {
   FIT: "fit",
   FIXED: "fixed",
@@ -341,7 +358,7 @@ export interface NodeInstance {
     stroke: string;
     strokeWidth: number;
   };
-  geometryData?: PipeGeometryData;
+  geometryData?: NodeGeometryData;
   connectionPorts?: ConnectionPort[];
   runtimeStyle?: NodeRuntimeStyle;
   businessData: {

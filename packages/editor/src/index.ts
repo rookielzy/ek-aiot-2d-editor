@@ -22,10 +22,13 @@ export type {
   CanvasGridConfig,
   ConnectionPort,
   ConnectionPortRole as ConnectionPortRoleType,
+  ConnectionRouteGeometryData,
+  ConnectionRouteWaypointData,
   DataBindingItem,
   EditorDocument,
   MaterialItem,
   NodeInstance,
+  NodeGeometryData,
   RuntimeHttpDataset,
   RuntimeHttpDatasetEntry,
   RuntimeHttpDatasetMapping,
@@ -42,6 +45,7 @@ export {
   DEFAULT_CONNECTION_ROUTE_LEAD_LENGTH,
   ConnectionRouteMode,
   connectionRouter,
+  createTopologyConnectionCommand,
   projectConnectionPortPose,
 } from "@ek-aiot/2d-editor-core";
 export type {
@@ -63,6 +67,9 @@ export type {
   ConnectionRouteWaypoint,
   ConnectionRouter,
   ConnectionRoutingOptions,
+  CreateTopologyConnectionCommandInput,
+  CreateTopologyConnectionCommandOutput,
+  DocumentCommandDomainError,
 } from "@ek-aiot/2d-editor-core";
 export type {
   DeepPartial,

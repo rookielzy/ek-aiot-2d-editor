@@ -71,6 +71,12 @@ export interface DocumentCommandSelectionHint {
   readonly nodeIds: ReadonlyNodeIdList;
 }
 
+export interface DocumentCommandDomainError {
+  readonly code: string;
+  readonly message: string;
+  readonly details: { readonly [key: string]: AnyReadonlyJsonValue };
+}
+
 export const DocumentCommandFailureReason = {
   INVALID_COMMAND: "invalid-command",
   EXECUTION_ERROR: "execution-error",
@@ -98,6 +104,7 @@ export type DocumentCommandExecutionResult<TOutput extends JsonValue = JsonValue
       readonly status: "failed";
       readonly reason: DocumentCommandFailureReason;
       readonly message: string;
+      readonly domainError?: DocumentCommandDomainError;
     };
 
 interface DocumentChangeEventBase {

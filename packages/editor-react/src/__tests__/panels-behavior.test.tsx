@@ -359,7 +359,8 @@ describe("React sidebar panels behavior", () => {
     );
     if (!(flowCheckbox instanceof HTMLInputElement)) throw new Error("Missing flow checkbox");
     await click(flowCheckbox);
-    expect(controller.getSnapshot().singleSelectedNode?.geometryData?.flowEnabled).toBe(true);
+    const geometry = controller.getSnapshot().singleSelectedNode?.geometryData;
+    expect(geometry?.kind === "pipe_path" ? geometry.flowEnabled : undefined).toBe(true);
 
     await act(async () => {
       controller.actions.setSelectedNodeIds(["n1"]);

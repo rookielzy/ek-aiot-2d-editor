@@ -2,9 +2,11 @@ import { EditorSchemaVersion } from "../types/schema";
 import type {
   CanvasConfig,
   ConnectionPort,
+  ConnectionRouteGeometryData,
   DataBindingItem,
   EditorDocument,
   NodeInstance,
+  PipeGeometryData,
   RuntimeHttpDataset,
   RuntimeHttpDatasetEntry,
   RuntimeHttpDatasetMapping,
@@ -69,7 +71,7 @@ function getDefaultVisualStyleForType(type: string): {
     };
   }
 
-  if (type === "pipe_path") {
+  if (type === "pipe_path" || type === "connection_route") {
     return {
       fill: DEFAULT_UNKNOWN_FILL,
       stroke: DEFAULT_STROKE_COLOR,
@@ -416,10 +418,8 @@ export function cloneRuntimeVisualRule(rule: DeepReadonly<RuntimeVisualRule>): R
   };
 }
 
-function clonePipeGeometryData(
-  geometry: DeepReadonly<NonNullable<NodeInstance["geometryData"]>>,
-): NonNullable<NodeInstance["geometryData"]> {
-  const next: NonNullable<NodeInstance["geometryData"]> = {
+function clonePipeGeometryData(geometry: DeepReadonly<PipeGeometryData>): PipeGeometryData {
+  const next: PipeGeometryData = {
     kind: "pipe_path",
     points: geometry.points.map((point) => ({ x: point.x, y: point.y })),
     cornerRadius: geometry.cornerRadius,
@@ -527,6 +527,23 @@ export function cloneTopologicalConnections(
   }));
 }
 
+function cloneConnectionRouteGeometryData(
+  geometry: DeepReadonly<ConnectionRouteGeometryData>,
+): ConnectionRouteGeometryData {
+  return {
+    kind: "connection_route",
+    connectionId: geometry.connectionId,
+    mode: geometry.mode,
+    waypoints: geometry.waypoints.map((waypoint) => ({
+      id: waypoint.id,
+      position: { x: waypoint.position.x, y: waypoint.position.y },
+    })),
+    points: geometry.points.map((point) => ({ x: point.x, y: point.y })),
+    clearance: geometry.clearance,
+    leadLength: geometry.leadLength,
+  };
+}
+
 export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstance {
   const next: NodeInstance = {
     id: node.id,
@@ -555,6 +572,8 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
 
   if (node.geometryData?.kind === "pipe_path") {
     next.geometryData = clonePipeGeometryData(node.geometryData);
+  } else if (node.geometryData?.kind === "connection_route") {
+    next.geometryData = cloneConnectionRouteGeometryData(node.geometryData);
   }
   const connectionPorts = cloneConnectionPorts(node.connectionPorts);
   if (connectionPorts.length > 0) next.connectionPorts = connectionPorts;

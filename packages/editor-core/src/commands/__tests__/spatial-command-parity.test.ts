@@ -33,6 +33,7 @@ const SPATIAL_PRODUCTION_MODULES = [
   "geometryCommands.ts",
   "layerCommands.ts",
   "pipeCommands.ts",
+  "topologyCommands.ts",
   "clipboardCommands.ts",
 ] as const;
 

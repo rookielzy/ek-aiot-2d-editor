@@ -26,6 +26,7 @@ export const SPATIAL_COMMAND_FACTORY_NAMES = [
   "createAddPipeCommand",
   "createUpdatePipeGeometryCommand",
   "createUpdatePipeStyleCommand",
+  "createTopologyConnectionCommand",
   "createPasteNodesCommand",
   "createDeleteNodesCommand",
 ] as const;

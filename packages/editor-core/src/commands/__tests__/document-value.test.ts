@@ -449,7 +449,9 @@ describe("canonical EditorDocument operations", () => {
     const input = buildTypedDocument();
     const node = input.nodes[0];
     const dataset = input.runtimeDatasets?.[0];
-    if (!node || !node.geometryData || !dataset) throw new Error("Expected complete fixture");
+    if (!node || node.geometryData?.kind !== "pipe_path" || !dataset) {
+      throw new Error("Expected complete fixture");
+    }
 
     node.runtimeStyle = { visualRules: [] };
     node.geometryData.flowEnabled = undefined;
@@ -608,7 +610,13 @@ describe("readonly document snapshots", () => {
     const sourceRule = sourceNode?.runtimeStyle?.visualRules?.[0];
     const sourceBinding = sourceNode?.businessData.dataBindings[0];
     const sourceDataset = source.runtimeDatasets?.[0];
-    if (!sourceNode || !sourceGeometry || !sourceRule || !sourceBinding || !sourceDataset) {
+    if (
+      !sourceNode ||
+      sourceGeometry?.kind !== "pipe_path" ||
+      !sourceRule ||
+      !sourceBinding ||
+      !sourceDataset
+    ) {
       throw new Error("Expected complete fixture");
     }
 
@@ -620,7 +628,7 @@ describe("readonly document snapshots", () => {
     const snapshotDataset = snapshot.runtimeDatasets?.[0];
     if (
       !snapshotNode ||
-      !snapshotGeometry ||
+      snapshotGeometry?.kind !== "pipe_path" ||
       !snapshotRule ||
       !snapshotBinding ||
       !snapshotDataset

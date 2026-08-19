@@ -154,6 +154,42 @@ describe("CommandManager execute", () => {
     expect(now).not.toHaveBeenCalled();
   });
 
+  it("隔离并冻结结构化领域错误，丢弃 executor 对 draft 的修改", () => {
+    const manager = new CommandManager(buildDocument());
+    const before = manager.getSnapshot();
+    const command = issueDocumentCommand({ type: "topology.reject" }, {}, (draft) => {
+      draft.canvas.grid.size = 99;
+      return {
+        domainError: {
+          code: "port_occupied",
+          message: "Port is occupied",
+          details: { nodeId: "node-1", portId: "outlet", conflicts: ["connection-1"] },
+        },
+      };
+    });
+
+    const result = manager.execute(command);
+
+    expect(result).toEqual({
+      status: "failed",
+      reason: "execution-error",
+      message: "Port is occupied",
+      domainError: {
+        code: "port_occupied",
+        message: "Port is occupied",
+        details: { nodeId: "node-1", portId: "outlet", conflicts: ["connection-1"] },
+      },
+    });
+    if (result.status !== "failed" || !result.domainError) {
+      throw new Error("Expected domain failure");
+    }
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(Object.isFrozen(result.domainError)).toBe(true);
+    expectAllReachableContainersFrozen(result.domainError.details);
+    expect(manager.getSnapshot()).toBe(before);
+    expect(manager.getSnapshot().document.canvas.grid.size).toBe(24);
+  });
+
   it.each([
     [
       "normalization throws",

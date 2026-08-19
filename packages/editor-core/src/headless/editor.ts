@@ -6,6 +6,7 @@ import {
 import {
   CommandManager,
   formatListenerErrorMessage,
+  readNavigationSelectionHint,
   type CommandManagerLifecycleResult,
   type CommandManagerExecuteOptions,
   type CommandManagerListenerError,
@@ -383,7 +384,9 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
       "redo",
       () => manager.redo(),
       (result, document) => {
-        if (result.status === "changed") coordinateSelection(document, undefined);
+        if (result.status === "changed") {
+          coordinateSelection(document, readNavigationSelectionHint(result));
+        }
       },
     );
   }
@@ -405,7 +408,9 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
       "redo",
       () => manager.redoResolved(target),
       (result, document) => {
-        if (result.status === "changed") coordinateSelection(document, undefined);
+        if (result.status === "changed") {
+          coordinateSelection(document, readNavigationSelectionHint(result));
+        }
       },
     );
   }

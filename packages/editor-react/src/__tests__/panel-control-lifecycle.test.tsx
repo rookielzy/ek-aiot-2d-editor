@@ -361,7 +361,8 @@ describe("panel control draft lifecycle", () => {
       id: "pipe",
       patch: { flowBindingKey: "flow.next" },
     });
-    expect(controller.exportDocument().nodes[0]?.geometryData?.flowActiveValues).toBeUndefined();
+    const geometry = controller.exportDocument().nodes[0]?.geometryData;
+    expect(geometry?.kind === "pipe_path" ? geometry.flowActiveValues : undefined).toBeUndefined();
   });
 
   it("device fields commit independently from latest canonical siblings", async () => {

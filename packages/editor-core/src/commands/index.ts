@@ -36,6 +36,7 @@ export type {
   DeepReadonly,
   DocumentChangeEvent,
   DocumentCommand,
+  DocumentCommandDomainError,
   DocumentCommandChangeEvent,
   DocumentCommandExecutionResult,
   DocumentCommandHistoryMetadata,
@@ -119,6 +120,11 @@ export {
   createUpdatePipeGeometryCommand,
   createUpdatePipeStyleCommand,
 } from "./pipeCommands";
+export { createTopologyConnectionCommand } from "./topologyCommands";
+export type {
+  CreateTopologyConnectionCommandInput,
+  CreateTopologyConnectionCommandOutput,
+} from "./topologyCommands";
 export type {
   AddPipeCommandInput,
   AddPipeCommandOutput,

@@ -19,6 +19,7 @@ import type {
   AnyReadonlyJsonValue,
   DocumentChangeEvent,
   DocumentCommand,
+  DocumentCommandDomainError,
   DocumentCommandExecutionResult,
   DocumentCommandFailureReason,
   DocumentCommandHistoryMetadata,
@@ -105,6 +106,7 @@ function prepareInitialDocument(initialDocument: unknown): EditorDocument {
 interface PreparedCommandOutcome {
   readonly output?: AnyReadonlyJsonValue;
   readonly selectionHint?: DocumentCommandSelectionHint;
+  readonly redoSelectionHint?: DocumentCommandSelectionHint;
 }
 
 type CommandManagerMutationPhase = "idle" | "preparing" | "dispatching";
@@ -116,8 +118,14 @@ type CommandOutcomePreparationResult =
 function commandFailure<TOutput extends JsonValue>(
   reason: DocumentCommandFailureReason,
   message: string,
+  domainError?: DocumentCommandDomainError,
 ): DocumentCommandExecutionResult<TOutput> {
-  return Object.freeze({ status: "failed" as const, reason, message });
+  return Object.freeze({
+    status: "failed" as const,
+    reason,
+    message,
+    ...(domainError ? { domainError } : {}),
+  });
 }
 
 function commandNoOp<TOutput extends JsonValue>(): DocumentCommandExecutionResult<TOutput> {
@@ -168,8 +176,21 @@ function navigationNoOp(): CommandManagerNavigationResult {
   return Object.freeze({ status: "no-op" as const });
 }
 
-function navigationChanged(): CommandManagerNavigationResult {
-  return Object.freeze({ status: "changed" as const });
+const navigationSelectionHints = new WeakMap<object, DocumentCommandSelectionHint>();
+
+function navigationChanged(
+  selectionHint?: DocumentCommandSelectionHint,
+): CommandManagerNavigationResult {
+  const result = Object.freeze({ status: "changed" as const });
+  if (selectionHint) navigationSelectionHints.set(result, selectionHint);
+  return result;
+}
+
+/** Package-private metadata bridge for the HeadlessEditor session coordinator. */
+export function readNavigationSelectionHint(
+  result: CommandManagerNavigationResult,
+): DocumentCommandSelectionHint | undefined {
+  return navigationSelectionHints.get(result);
 }
 
 function lifecycleFailure(message: string): CommandManagerLifecycleResult {
@@ -322,6 +343,83 @@ function prepareSelectionHint(value: unknown): CommandOutcomePreparationResult {
   };
 }
 
+type DomainErrorPreparationResult =
+  | { readonly ok: true; readonly value?: DocumentCommandDomainError }
+  | { readonly ok: false; readonly message: string };
+
+function prepareCommandDomainError(outcome: unknown): DomainErrorPreparationResult {
+  if (typeof outcome !== "object" || outcome === null || Array.isArray(outcome)) {
+    return { ok: false, message: "Command executor returned an invalid outcome" };
+  }
+  const prototype = Object.getPrototypeOf(outcome) as object | null;
+  if (prototype !== Object.prototype && prototype !== null) {
+    return { ok: false, message: "Command executor returned an invalid outcome" };
+  }
+
+  let domainError: unknown;
+  try {
+    domainError = Reflect.get(outcome, "domainError");
+  } catch {
+    return { ok: false, message: "Could not inspect command outcome" };
+  }
+  if (domainError === undefined) return { ok: true };
+
+  let output: unknown;
+  let selectionHint: unknown;
+  let redoSelectionHint: unknown;
+  try {
+    output = Reflect.get(outcome, "output");
+    selectionHint = Reflect.get(outcome, "selectionHint");
+    redoSelectionHint = Reflect.get(outcome, "redoSelectionHint");
+  } catch {
+    return { ok: false, message: "Could not inspect command outcome" };
+  }
+  if (output !== undefined || selectionHint !== undefined || redoSelectionHint !== undefined) {
+    return {
+      ok: false,
+      message: "Invalid command outcome: domain errors cannot include output or selection hints",
+    };
+  }
+
+  const isolatedError = cloneAndFreezeJsonValue(domainError);
+  if (!isolatedError.ok) {
+    return {
+      ok: false,
+      message: invalidJsonValueMessage("output", isolatedError.error),
+    };
+  }
+  const error = isolatedError.value;
+  if (typeof error !== "object" || error === null || Array.isArray(error)) {
+    return { ok: false, message: "Invalid command domain error: expected an object" };
+  }
+  const errorObject = error as { readonly [key: string]: AnyReadonlyJsonValue };
+  const keys = Object.keys(errorObject);
+  if (
+    keys.length !== 3 ||
+    !keys.includes("code") ||
+    !keys.includes("message") ||
+    !keys.includes("details")
+  ) {
+    return {
+      ok: false,
+      message: "Invalid command domain error: expected only code, message and details",
+    };
+  }
+  const code = errorObject.code;
+  const message = errorObject.message;
+  const details = errorObject.details;
+  if (typeof code !== "string" || code.trim().length === 0) {
+    return { ok: false, message: "Invalid command domain error code" };
+  }
+  if (typeof message !== "string" || message.trim().length === 0) {
+    return { ok: false, message: "Invalid command domain error message" };
+  }
+  if (typeof details !== "object" || details === null || Array.isArray(details)) {
+    return { ok: false, message: "Invalid command domain error details" };
+  }
+  return { ok: true, value: errorObject as unknown as DocumentCommandDomainError };
+}
+
 function prepareCommandOutcome(outcome: unknown): CommandOutcomePreparationResult {
   if (typeof outcome !== "object" || outcome === null || Array.isArray(outcome)) {
     return { ok: false, message: "Command executor returned an invalid outcome" };
@@ -330,10 +428,12 @@ function prepareCommandOutcome(outcome: unknown): CommandOutcomePreparationResul
   let prototype: object | null;
   let output: unknown;
   let selectionHint: unknown;
+  let redoSelectionHint: unknown;
   try {
     prototype = Object.getPrototypeOf(outcome) as object | null;
     output = Reflect.get(outcome, "output");
     selectionHint = Reflect.get(outcome, "selectionHint");
+    redoSelectionHint = Reflect.get(outcome, "redoSelectionHint");
   } catch {
     return { ok: false, message: "Could not inspect command outcome" };
   }
@@ -356,12 +456,17 @@ function prepareCommandOutcome(outcome: unknown): CommandOutcomePreparationResul
 
   const preparedHint = prepareSelectionHint(selectionHint);
   if (!preparedHint.ok) return preparedHint;
+  const preparedRedoHint = prepareSelectionHint(redoSelectionHint);
+  if (!preparedRedoHint.ok) return preparedRedoHint;
 
   return {
     ok: true,
     value: {
       ...(frozenOutput === undefined ? {} : { output: frozenOutput }),
       ...preparedHint.value,
+      ...(preparedRedoHint.value.selectionHint
+        ? { redoSelectionHint: preparedRedoHint.value.selectionHint }
+        : {}),
     },
   };
 }
@@ -457,6 +562,18 @@ export class CommandManager {
         return commandFailure("execution-error", "Command executor failed");
       }
 
+      const preparedDomainError = prepareCommandDomainError(outcome);
+      if (!preparedDomainError.ok) {
+        return commandFailure("execution-error", preparedDomainError.message);
+      }
+      if (preparedDomainError.value) {
+        return commandFailure(
+          "execution-error",
+          preparedDomainError.value.message,
+          preparedDomainError.value,
+        );
+      }
+
       let normalized: EditorDocument;
       try {
         normalized = normalizeEditorDocument(draft);
@@ -517,6 +634,7 @@ export class CommandManager {
           commandType: command.type,
           merge: command.merge,
           history: preparedHistory.history,
+          selectionHint: preparedOutcome.value.redoSelectionHint,
           committedAt,
           forceNewChain: this.#pendingMergeBreak,
         });
@@ -625,13 +743,15 @@ export class CommandManager {
     const redoCount = this.#history.countRedoBatch(batchId);
     if (redoCount === 0) return navigationNoOp();
 
+    let selectionHint: DocumentCommandSelectionHint | undefined;
     for (let index = 0; index < redoCount; index += 1) {
       const result = this.#navigate("redo");
       if (result.status !== "changed") {
         throw new Error("Command history changed during batch redo");
       }
+      selectionHint = readNavigationSelectionHint(result);
     }
-    return navigationChanged();
+    return navigationChanged(selectionHint);
   }
 
   #navigate(operation: "undo" | "redo"): CommandManagerNavigationResult {
@@ -668,7 +788,7 @@ export class CommandManager {
       );
       this.#mutationPhase = "dispatching";
       this.#dispatchListeners(operation, event);
-      return navigationChanged();
+      return navigationChanged(operation === "redo" ? candidate.selectionHint : undefined);
     } finally {
       this.#pendingMergeBreak = false;
       this.#mutationPhase = "idle";

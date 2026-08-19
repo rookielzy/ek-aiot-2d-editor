@@ -8,7 +8,7 @@
 - 当前 canonical 版本：`EditorSchemaVersion = 2`
 - 导入时：`parseEditorDocumentJson()` 接受 v1 或 v2；v1 会迁移为没有端口快照且
   `topologicalConnections: []` 的 canonical v2
-- v2 必须显式包含 `topologicalConnections`；本阶段仅接受空集合，非空拓扑实体由后续能力提供
+- v2 必须显式包含 `topologicalConnections`；没有拓扑时使用空集合
 
 ## 顶层文档：`EditorDocument`
 
@@ -17,7 +17,7 @@
 - `schemaVersion: 2`
 - `canvas: CanvasConfig`
 - `nodes: NodeInstance[]`
-- `topologicalConnections: TopologicalConnection[]`（本阶段必须为空）
+- `topologicalConnections: TopologicalConnection[]`
 - `runtimeDatasets?: RuntimeHttpDataset[]`
 
 刻意不包含（导出不污染编辑器临时态）：
@@ -50,8 +50,9 @@
   - 文本节点：作为文本内容（可双击编辑）
   - 其它节点：作为实例名（当前主要用于展示/默认值）
 - `geometryData?`：
-  - 仅当 `type="pipe_path"` 时允许
-  - 当 `type="pipe_path"` 时必填（否则导入报错）
+  - 当 `type="pipe_path"` 时为 `PipeGeometryData`
+  - 当 `type="connection_route"` 时为 `ConnectionRouteGeometryData`
+  - 上述两种节点均要求 geometry 与 node type 一致且必填
 - `connectionPorts?: ConnectionPort[]`：从物料端口定义复制到实例的稳定端口快照
 
 ### `ConnectionPort`
@@ -78,7 +79,7 @@
 - 可见性：`opacity/visible`
 - 外观：`fill/stroke/strokeWidth`
 
-### `geometryData`（仅 `pipe_path`）
+### `PipeGeometryData`（仅 `pipe_path`）
 
 用于描述管道的折线路径与样式开关。
 
@@ -119,6 +120,31 @@
 - `arrowEnd -> false`
 - `flowEnabled -> false`
 - `flowSpeedMode -> fixed`
+
+### `ConnectionRouteGeometryData`（仅 `connection_route`）
+
+连接路径是拓扑连接的一对一视觉投影，与自由绘制的 `pipe_path` 语义独立：
+
+- `kind`：固定为 `"connection_route"`
+- `connectionId`：反向引用唯一的拓扑连接
+- `mode`：`"orthogonal" | "free"`
+- `waypoints`：按序保存 `{ id, position: { x, y } }` 世界坐标途经点
+- `points`：至少两个有限的 node-local canonical 路径点
+- `clearance`：非负安全间距；首版默认 `8`
+- `leadLength`：正数端口引出长度；首版默认 `16`
+
+连接路径节点的 `visual.x/y/width/height` 由路由器返回的世界路径投影得到。自动拐点保存在
+`points` 中并可重新生成；只有 `waypoints`、mode 和路由参数属于持久路线约束。
+
+## 拓扑连接：`TopologicalConnection`
+
+- `id`：非空且在 `topologicalConnections` 内唯一
+- `source` / `target`：明确的 `{ nodeId, portId }` 引用
+- `routeNodeId`：引用唯一的 `connection_route` 节点
+
+导入要求连接与路径双向一对一引用一致。source 只允许 `outlet | bidirectional`，target 只允许
+`inlet | bidirectional`；端口不可重复占用，category 必须相同，两个显式 medium 必须相同。
+省略 medium 的端口按 category 级通用端口处理。视觉 `pipe_path` 不参与这些拓扑约束。
 
 ### `runtimeStyle?`（运行态视觉规则配置；导入/导出可复现）
 

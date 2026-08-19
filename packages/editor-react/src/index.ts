@@ -42,6 +42,7 @@ export {
   ConnectionPortRole,
   ConnectionRouteMode,
   connectionRouter,
+  createTopologyConnectionCommand,
   projectConnectionPortPose,
 } from "@ek-aiot/2d-editor-core";
 export type { DocumentChangeEvent } from "@ek-aiot/2d-editor-core";
@@ -66,6 +67,12 @@ export type {
   ConnectionRouteWaypoint,
   ConnectionRouter,
   ConnectionRoutingOptions,
+  ConnectionRouteGeometryData,
+  ConnectionRouteWaypointData,
+  CreateTopologyConnectionCommandInput,
+  CreateTopologyConnectionCommandOutput,
+  DocumentCommandDomainError,
+  NodeGeometryData,
   TopologicalConnection,
   TopologicalConnectionEndpoint,
 } from "@ek-aiot/2d-editor-core";

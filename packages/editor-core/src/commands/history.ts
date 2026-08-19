@@ -1,5 +1,9 @@
 import type { CommittedEditorDocument } from "./documentValue";
-import type { DocumentCommandHistoryMetadata, DocumentCommandMergeDescriptor } from "./types";
+import type {
+  DocumentCommandHistoryMetadata,
+  DocumentCommandMergeDescriptor,
+  DocumentCommandSelectionHint,
+} from "./types";
 
 export const HISTORY_LIMIT = 50;
 export const HISTORY_MERGE_WINDOW_MS = 800;
@@ -12,6 +16,7 @@ interface CommandHistoryEntry {
   readonly merge?: DocumentCommandMergeDescriptor;
   readonly history?: DocumentCommandHistoryMetadata;
   readonly startsBatch?: boolean;
+  selectionHint?: DocumentCommandSelectionHint;
   committedAt: number;
 }
 
@@ -21,6 +26,7 @@ interface CommandHistoryAppendInput {
   readonly commandType: string;
   readonly merge?: DocumentCommandMergeDescriptor;
   readonly history?: DocumentCommandHistoryMetadata;
+  readonly selectionHint?: DocumentCommandSelectionHint;
   readonly committedAt: number;
   readonly forceNewChain?: boolean;
 }
@@ -28,6 +34,7 @@ interface CommandHistoryAppendInput {
 interface CommandHistoryNavigationCandidate {
   readonly document: CommittedEditorDocument;
   readonly commandType: string;
+  readonly selectionHint?: DocumentCommandSelectionHint;
 }
 
 export interface ResolvedHistoryTarget {
@@ -118,6 +125,7 @@ export class CommandHistoryLedger {
     if (shouldMerge) {
       this.#future.length = 0;
       anchor.after = input.after;
+      anchor.selectionHint = input.selectionHint;
       anchor.committedAt = input.committedAt;
       return "merged";
     }
@@ -135,6 +143,7 @@ export class CommandHistoryLedger {
       committedAt: input.committedAt,
       ...(merge ? { merge } : {}),
       ...(history ? { history } : {}),
+      ...(input.selectionHint ? { selectionHint: input.selectionHint } : {}),
       ...(startsBatch ? { startsBatch: true } : {}),
     };
     this.#nextEntryId += 1;
@@ -227,6 +236,7 @@ export class CommandHistoryLedger {
     return {
       document: entry.after,
       commandType: entry.commandType,
+      ...(entry.selectionHint ? { selectionHint: entry.selectionHint } : {}),
     };
   }
 

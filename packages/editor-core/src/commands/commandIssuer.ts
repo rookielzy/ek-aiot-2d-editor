@@ -3,6 +3,7 @@ import { cloneAndFreezeJsonValue } from "./documentValue";
 import type {
   AnyReadonlyJsonValue,
   DocumentCommand,
+  DocumentCommandDomainError,
   DocumentCommandSelectionHint,
   JsonValue,
   ReadonlyJsonValue,
@@ -13,6 +14,8 @@ export type DocumentCommandMetadata = Pick<DocumentCommand, "type" | "merge">;
 export interface InternalDocumentCommandOutcome<TOutput extends JsonValue = JsonValue> {
   readonly output?: TOutput;
   readonly selectionHint?: DocumentCommandSelectionHint;
+  readonly redoSelectionHint?: DocumentCommandSelectionHint;
+  readonly domainError?: DocumentCommandDomainError;
 }
 
 type InternalReadonlyCommandIntent<TIntent extends JsonValue> = JsonValue extends TIntent
