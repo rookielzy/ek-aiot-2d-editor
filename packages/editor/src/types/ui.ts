@@ -369,6 +369,19 @@ export interface EditorMessages {
     waypoints: string;
     reroute: string;
   };
+  visualConnectionPromotion: {
+    title: string;
+    sourceNode: string;
+    sourcePort: string;
+    targetNode: string;
+    targetPort: string;
+    selectNode: string;
+    selectPort: string;
+    mode: string;
+    orthogonal: string;
+    free: string;
+    promote: string;
+  };
   ruleCommon: {
     keyHint: string;
     readonly: string;

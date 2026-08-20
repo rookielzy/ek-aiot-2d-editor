@@ -18,6 +18,7 @@ describe("editor store command catalog", () => {
       "setGridOpacity",
       "setGridStrokeWidth",
       "addNodeFromMaterial",
+      "promoteVisualConnection",
       "deleteSelectedNodes",
       "dispatchHotkeyAction",
       "importDocument",

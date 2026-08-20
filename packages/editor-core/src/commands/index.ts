@@ -121,6 +121,7 @@ export {
   createUpdatePipeStyleCommand,
 } from "./pipeCommands";
 export {
+  createPromoteVisualConnectionCommand,
   createReconnectTopologyConnectionCommand,
   createRerouteConnectionCommand,
   createTopologyConnectionCommand,
@@ -128,10 +129,21 @@ export {
 export type {
   CreateTopologyConnectionCommandInput,
   CreateTopologyConnectionCommandOutput,
+  PromoteVisualConnectionCommandInput,
+  PromoteVisualConnectionCommandOutput,
   ReconnectTopologyConnectionCommandInput,
   RerouteConnectionCommandInput,
   UpdateTopologyConnectionCommandOutput,
 } from "./topologyCommands";
+export {
+  classifyTopologyConnectionPort,
+  FIRST_ENABLED_CONNECTION_CATEGORY,
+} from "./topologyCompatibility";
+export type {
+  TopologyConnectionPortAvailability,
+  TopologyConnectionPortCandidate,
+  TopologyConnectionPortDescriptor,
+} from "./topologyCompatibility";
 export type {
   AddPipeCommandInput,
   AddPipeCommandOutput,

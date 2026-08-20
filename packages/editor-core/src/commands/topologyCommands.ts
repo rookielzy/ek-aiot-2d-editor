@@ -43,6 +43,15 @@ export type CreateTopologyConnectionCommandOutput = {
   readonly affectedRouteNodeIds: string[];
 };
 
+export interface PromoteVisualConnectionCommandInput extends CreateTopologyConnectionCommandInput {
+  readonly visualPipeNodeId: string;
+}
+
+export type PromoteVisualConnectionCommandOutput = CreateTopologyConnectionCommandOutput & {
+  readonly visualPipeNodeId: string;
+  readonly removedNodeIds: string[];
+};
+
 export interface ReconnectTopologyConnectionCommandInput {
   readonly connectionId: string;
   readonly endpoint: "source" | "target";
@@ -80,6 +89,10 @@ type CreateTopologyConnectionIntent = {
   readonly target: TopologyEndpointIntent;
   readonly routeMode: "orthogonal" | "free";
   readonly waypoints: TopologyWaypointIntent[];
+};
+
+type PromoteVisualConnectionIntent = CreateTopologyConnectionIntent & {
+  readonly visualPipeNodeId: string;
 };
 
 function findPort(
@@ -656,6 +669,98 @@ export function createTopologyConnectionCommand(
         affectedNodeIds: [value.source.nodeId, value.target.nodeId, value.routeNodeId],
         affectedConnectionIds: [value.connectionId],
         affectedRouteNodeIds: [value.routeNodeId],
+      },
+      selectionHint,
+      redoSelectionHint: selectionHint,
+    };
+  });
+}
+
+export function createPromoteVisualConnectionCommand(
+  input: PromoteVisualConnectionCommandInput,
+): DocumentCommand<PromoteVisualConnectionCommandOutput> {
+  const intent: PromoteVisualConnectionIntent = {
+    visualPipeNodeId: input.visualPipeNodeId,
+    connectionId: allocateCommandIdentity("Topology connection ID"),
+    routeNodeId: allocateCommandIdentity("Connection route node ID"),
+    source: { ...input.source },
+    target: { ...input.target },
+    routeMode: input.routeMode ?? ConnectionRouteMode.ORTHOGONAL,
+    waypoints:
+      input.waypoints?.map((waypoint) => ({
+        id: waypoint.id,
+        position: { ...waypoint.position },
+      })) ?? [],
+  };
+
+  return issueDocumentCommand({ type: "topology.connection.promote" }, intent, (draft, value) => {
+    const visualPipe = draft.nodes.find((node) => node.id === value.visualPipeNodeId);
+    if (
+      !visualPipe ||
+      visualPipe.type !== "pipe_path" ||
+      visualPipe.geometryData?.kind !== "pipe_path"
+    ) {
+      return domainError("visual_pipe_not_found", "Visual pipe was not found", {
+        visualPipeNodeId: value.visualPipeNodeId,
+      });
+    }
+
+    const endpoints = validateTopologyEndpoints({
+      document: draft,
+      sourceEndpoint: value.source,
+      targetEndpoint: value.target,
+    });
+    if ("domainError" in endpoints) return endpoints;
+
+    const routed = routeConnection({
+      document: draft,
+      source: endpoints.source,
+      target: endpoints.target,
+      routeMode: value.routeMode,
+      waypoints: value.waypoints,
+      clearance: DEFAULT_CONNECTION_ROUTE_CLEARANCE,
+      leadLength: DEFAULT_CONNECTION_ROUTE_LEAD_LENGTH,
+    });
+    if ("domainError" in routed) return routed;
+
+    const routeNode = buildRouteNode({
+      routeNodeId: value.routeNodeId,
+      connectionId: value.connectionId,
+      routeMode: value.routeMode,
+      waypoints: value.waypoints,
+      points: routed.route.points,
+      zIndex: draft.nodes.reduce((maximum, node) => Math.max(maximum, node.visual.zIndex), -1) + 1,
+    });
+    if (!routeNode) {
+      return domainError("invalid_route_input", "Connection route did not contain a usable path", {
+        blockingObstacleIds: [],
+        conflictingWaypointIds: [],
+      });
+    }
+
+    draft.topologicalConnections.push({
+      id: value.connectionId,
+      source: { ...value.source },
+      target: { ...value.target },
+      routeNodeId: value.routeNodeId,
+    });
+    draft.nodes = draft.nodes.filter((node) => node.id !== value.visualPipeNodeId);
+    draft.nodes.push(routeNode);
+    const selectionHint = { kind: "replace" as const, nodeIds: [value.routeNodeId] };
+    return {
+      output: {
+        visualPipeNodeId: value.visualPipeNodeId,
+        connectionId: value.connectionId,
+        routeNodeId: value.routeNodeId,
+        affectedNodeIds: uniqueIds([
+          value.visualPipeNodeId,
+          value.source.nodeId,
+          value.target.nodeId,
+          value.routeNodeId,
+        ]),
+        affectedConnectionIds: [value.connectionId],
+        affectedRouteNodeIds: [value.routeNodeId],
+        removedNodeIds: [value.visualPipeNodeId],
       },
       selectionHint,
       redoSelectionHint: selectionHint,

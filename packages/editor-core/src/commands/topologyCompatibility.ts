@@ -1,9 +1,4 @@
-import type {
-  ConnectionPort,
-  NodeInstance,
-  TopologicalConnection,
-  TopologicalConnectionEndpoint,
-} from "../types/schema";
+import type { ConnectionPort, NodeInstance, TopologicalConnectionEndpoint } from "../types/schema";
 
 export const FIRST_ENABLED_CONNECTION_CATEGORY = "process-piping";
 
@@ -14,9 +9,23 @@ export type TopologyConnectionPortAvailability =
   | "incompatible-category"
   | "incompatible-medium";
 
+export type TopologyConnectionPortDescriptor = Readonly<
+  Pick<ConnectionPort, "id" | "role" | "category" | "medium">
+>;
+
+export type TopologyConnectionPortCandidate = {
+  readonly node: Readonly<Pick<NodeInstance, "id">>;
+  readonly port: TopologyConnectionPortDescriptor;
+};
+
+type TopologyConnectionOccupancy = {
+  readonly source: Readonly<TopologicalConnectionEndpoint>;
+  readonly target: Readonly<TopologicalConnectionEndpoint>;
+};
+
 export function isTopologyPortOccupied(
-  connections: readonly TopologicalConnection[],
-  endpoint: TopologicalConnectionEndpoint,
+  connections: readonly TopologyConnectionOccupancy[],
+  endpoint: Readonly<TopologicalConnectionEndpoint>,
 ): boolean {
   return connections.some((connection) =>
     [connection.source, connection.target].some(
@@ -25,17 +34,17 @@ export function isTopologyPortOccupied(
   );
 }
 
-export function canStartTopologyConnection(port: ConnectionPort): boolean {
+export function canStartTopologyConnection(port: TopologyConnectionPortDescriptor): boolean {
   return port.role === "outlet" || port.role === "bidirectional";
 }
 
-export function canEndTopologyConnection(port: ConnectionPort): boolean {
+export function canEndTopologyConnection(port: TopologyConnectionPortDescriptor): boolean {
   return port.role === "inlet" || port.role === "bidirectional";
 }
 
 export function haveCompatibleConnectionCategories(
-  source: ConnectionPort,
-  target: ConnectionPort,
+  source: TopologyConnectionPortDescriptor,
+  target: TopologyConnectionPortDescriptor,
 ): boolean {
   return (
     source.category === target.category && source.category === FIRST_ENABLED_CONNECTION_CATEGORY
@@ -43,16 +52,16 @@ export function haveCompatibleConnectionCategories(
 }
 
 export function haveCompatibleConnectionMedia(
-  source: ConnectionPort,
-  target: ConnectionPort,
+  source: TopologyConnectionPortDescriptor,
+  target: TopologyConnectionPortDescriptor,
 ): boolean {
   return !source.medium || !target.medium || source.medium === target.medium;
 }
 
 export function classifyTopologyConnectionPort(params: {
-  candidate: { node: NodeInstance; port: ConnectionPort };
-  connections: readonly TopologicalConnection[];
-  source?: { node: NodeInstance; port: ConnectionPort };
+  candidate: TopologyConnectionPortCandidate;
+  connections: readonly TopologyConnectionOccupancy[];
+  source?: TopologyConnectionPortCandidate;
 }): TopologyConnectionPortAvailability {
   const candidateEndpoint = { nodeId: params.candidate.node.id, portId: params.candidate.port.id };
   if (isTopologyPortOccupied(params.connections, candidateEndpoint)) return "occupied";

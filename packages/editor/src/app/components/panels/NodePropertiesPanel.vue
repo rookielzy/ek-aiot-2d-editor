@@ -12,6 +12,7 @@ import NodeBusinessPanel from "./node/NodeBusinessPanel.vue";
 import NodeGeometryPanel from "./node/NodeGeometryPanel.vue";
 import PipeStylePanel from "./node/PipeStylePanel.vue";
 import ConnectionRoutePanel from "./node/ConnectionRoutePanel.vue";
+import VisualConnectionPromotionPanel from "./node/VisualConnectionPromotionPanel.vue";
 
 const props = defineProps<{
   editable: boolean;
@@ -74,6 +75,11 @@ const selectedMaterialWarning = computed(() => {
       </div>
       <PipeStylePanel
         v-if="selectedRenderType === 'pipe_path'"
+        :node="selectedNode"
+        :editable="props.editable"
+      />
+      <VisualConnectionPromotionPanel
+        v-if="selectedNode.type === 'pipe_path'"
         :node="selectedNode"
         :editable="props.editable"
       />

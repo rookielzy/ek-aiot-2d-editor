@@ -125,6 +125,90 @@ describe("parseEditorDocumentJson", () => {
     expect(result.value.nodes[0]).not.toHaveProperty("connectionPorts");
   });
 
+  it("不会按几何位置批量升级 v1 视觉管道", () => {
+    const legacy = buildValidDocument();
+    legacy.schemaVersion = 1;
+    delete legacy.topologicalConnections;
+    const nodes = legacy.nodes as Array<Record<string, unknown>>;
+    nodes.push(
+      {
+        id: "visual-pipe-a",
+        type: "pipe_path",
+        name: "Visual pipe A",
+        visual: {
+          x: 120,
+          y: 80,
+          width: 240,
+          height: 8,
+          rotation: 0,
+          zIndex: 2,
+          scaleX: 1,
+          scaleY: 1,
+          opacity: 1,
+          visible: true,
+          fill: "#000000",
+          stroke: "#0f172a",
+          strokeWidth: 4,
+        },
+        geometryData: {
+          kind: "pipe_path",
+          points: [
+            { x: 0, y: 4 },
+            { x: 240, y: 4 },
+          ],
+          cornerRadius: 0,
+          dashed: false,
+          arrowStart: false,
+          arrowEnd: false,
+        },
+        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+      },
+      {
+        id: "visual-pipe-b",
+        type: "pipe_path",
+        name: "Visual pipe B",
+        visual: {
+          x: 120,
+          y: 80,
+          width: 240,
+          height: 8,
+          rotation: 0,
+          zIndex: 3,
+          scaleX: 1,
+          scaleY: 1,
+          opacity: 1,
+          visible: true,
+          fill: "#000000",
+          stroke: "#0f172a",
+          strokeWidth: 4,
+        },
+        geometryData: {
+          kind: "pipe_path",
+          points: [
+            { x: 0, y: 4 },
+            { x: 240, y: 4 },
+          ],
+          cornerRadius: 0,
+          dashed: false,
+          arrowStart: false,
+          arrowEnd: false,
+        },
+        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+      },
+    );
+
+    const result = parseEditorDocumentJson(JSON.stringify(legacy));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.value.topologicalConnections).toEqual([]);
+    expect(
+      result.value.nodes.filter((node) => node.type === "pipe_path").map((node) => node.id),
+    ).toEqual(["visual-pipe-a", "visual-pipe-b"]);
+    expect(result.value.nodes.some((node) => node.type === "connection_route")).toBe(false);
+    expect(parseEditorDocumentJson(JSON.stringify(result.value))).toEqual(result);
+  });
+
   it("round-trip 保留并规范化 v2 实例端口快照", () => {
     const input = buildValidDocument();
     const node = (input.nodes as Array<Record<string, unknown>>)[0];

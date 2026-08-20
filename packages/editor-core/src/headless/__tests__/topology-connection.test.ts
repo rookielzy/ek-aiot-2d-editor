@@ -5,6 +5,7 @@ import {
   createHeadlessEditor,
   createMoveNodesCommand,
   createNudgeNodesCommand,
+  createPromoteVisualConnectionCommand,
   createReconnectTopologyConnectionCommand,
   createRerouteConnectionCommand,
   createTopologyConnectionCommand,
@@ -76,6 +77,41 @@ function buildDocument(): EditorDocument {
       buildDevice({ id: "tank", x: 160, role: "inlet", portId: "inlet", outwardX: -1 }),
     ],
     topologicalConnections: [],
+  };
+}
+
+function buildVisualPipe(id = "visual-pipe"): NodeInstance {
+  return {
+    id,
+    type: "pipe_path",
+    name: "Visual pipe",
+    visual: {
+      x: 40,
+      y: 16,
+      width: 120,
+      height: 8,
+      rotation: 0,
+      zIndex: 1,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#000000",
+      stroke: "#0f172a",
+      strokeWidth: 4,
+    },
+    geometryData: {
+      kind: "pipe_path",
+      points: [
+        { x: 0, y: 4 },
+        { x: 120, y: 4 },
+      ],
+      cornerRadius: 0,
+      dashed: false,
+      arrowStart: false,
+      arrowEnd: false,
+    },
+    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
   };
 }
 
@@ -517,6 +553,123 @@ describe("topology connection through HeadlessEditor", () => {
       ),
     ).toMatchObject({ status: "failed", domainError: { code: "port_occupied" } });
     expect(editor.getSnapshot()).toBe(afterRedo);
+  });
+
+  it("promotes one resolved visual pipe into topology and a route in one history entry", () => {
+    vi.spyOn(crypto, "randomUUID")
+      .mockReturnValueOnce("00000000-0000-4000-8000-000000000201")
+      .mockReturnValueOnce("00000000-0000-4000-8000-000000000202");
+    const document = buildDocument();
+    document.nodes.push(buildVisualPipe());
+    const editor = createHeadlessEditor({ initialDocument: document });
+    const before = editor.exportDocument();
+    const listener = vi.fn();
+    const documentListener = vi.fn();
+    editor.subscribe(listener);
+    editor.subscribeDocumentChanges(documentListener);
+
+    const result = editor.execute(
+      createPromoteVisualConnectionCommand({
+        visualPipeNodeId: "visual-pipe",
+        source: { nodeId: "pump", portId: "discharge" },
+        target: { nodeId: "tank", portId: "inlet" },
+        routeMode: "free",
+        waypoints: [{ id: "explicit-waypoint", position: { x: 100, y: 60 } }],
+      }),
+    );
+
+    expect(result).toEqual({
+      status: "changed",
+      output: {
+        visualPipeNodeId: "visual-pipe",
+        connectionId: "00000000-0000-4000-8000-000000000201",
+        routeNodeId: "00000000-0000-4000-8000-000000000202",
+        affectedNodeIds: ["visual-pipe", "pump", "tank", "00000000-0000-4000-8000-000000000202"],
+        affectedConnectionIds: ["00000000-0000-4000-8000-000000000201"],
+        affectedRouteNodeIds: ["00000000-0000-4000-8000-000000000202"],
+        removedNodeIds: ["visual-pipe"],
+      },
+      selectionHint: {
+        kind: "replace",
+        nodeIds: ["00000000-0000-4000-8000-000000000202"],
+      },
+    });
+
+    const after = editor.exportDocument();
+    expect(after.nodes.some((node) => node.id === "visual-pipe")).toBe(false);
+    expect(after.topologicalConnections).toEqual([
+      {
+        id: "00000000-0000-4000-8000-000000000201",
+        source: { nodeId: "pump", portId: "discharge" },
+        target: { nodeId: "tank", portId: "inlet" },
+        routeNodeId: "00000000-0000-4000-8000-000000000202",
+      },
+    ]);
+    expect(
+      after.nodes.find((node) => node.id === "00000000-0000-4000-8000-000000000202"),
+    ).toMatchObject({
+      type: "connection_route",
+      geometryData: {
+        kind: "connection_route",
+        connectionId: "00000000-0000-4000-8000-000000000201",
+        mode: "free",
+        waypoints: [{ id: "explicit-waypoint", position: { x: 100, y: 60 } }],
+      },
+    });
+    expect(editor.getSnapshot()).toMatchObject({
+      documentRevision: 1,
+      capabilities: { canUndo: true, canRedo: false },
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(documentListener).toHaveBeenCalledTimes(1);
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(before);
+    expect(editor.undo()).toEqual({ status: "no-op" });
+    expect(editor.redo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(after);
+  });
+
+  it.each([
+    ["missing visual pipe", "missing-pipe", "visual_pipe_not_found"],
+    ["non-pipe target", "pump", "visual_pipe_not_found"],
+  ] as const)("rejects promotion for a %s without changing state", (_label, pipeId, code) => {
+    const document = buildDocument();
+    document.nodes.push(buildVisualPipe());
+    const editor = createHeadlessEditor({ initialDocument: document });
+    const before = editor.getSnapshot();
+
+    expect(
+      editor.execute(
+        createPromoteVisualConnectionCommand({
+          visualPipeNodeId: pipeId,
+          source: { nodeId: "pump", portId: "discharge" },
+          target: { nodeId: "tank", portId: "inlet" },
+        }),
+      ),
+    ).toMatchObject({ status: "failed", domainError: { code } });
+    expect(editor.getSnapshot()).toBe(before);
+  });
+
+  it("keeps the visual pipe when promotion routing fails", () => {
+    const document = buildDocument();
+    document.nodes.push(buildVisualPipe(), buildObstacle("blocker", 44, 0, 8, 40));
+    const editor = createHeadlessEditor({ initialDocument: document });
+    const before = editor.getSnapshot();
+
+    expect(
+      editor.execute(
+        createPromoteVisualConnectionCommand({
+          visualPipeNodeId: "visual-pipe",
+          source: { nodeId: "pump", portId: "discharge" },
+          target: { nodeId: "tank", portId: "inlet" },
+        }),
+      ),
+    ).toMatchObject({
+      status: "failed",
+      domainError: { code: "route_not_found" },
+    });
+    expect(editor.getSnapshot()).toBe(before);
   });
 
   it("returns endpoint_not_found without changing any observable state", () => {

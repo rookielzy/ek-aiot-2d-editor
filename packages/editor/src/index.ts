@@ -44,7 +44,9 @@ export {
   DEFAULT_CONNECTION_ROUTE_CLEARANCE,
   DEFAULT_CONNECTION_ROUTE_LEAD_LENGTH,
   ConnectionRouteMode,
+  classifyTopologyConnectionPort,
   connectionRouter,
+  createPromoteVisualConnectionCommand,
   createReconnectTopologyConnectionCommand,
   createRerouteConnectionCommand,
   createTopologyConnectionCommand,
@@ -72,8 +74,13 @@ export type {
   CreateTopologyConnectionCommandInput,
   CreateTopologyConnectionCommandOutput,
   DocumentCommandDomainError,
+  PromoteVisualConnectionCommandInput,
+  PromoteVisualConnectionCommandOutput,
   ReconnectTopologyConnectionCommandInput,
   RerouteConnectionCommandInput,
+  TopologyConnectionPortAvailability,
+  TopologyConnectionPortCandidate,
+  TopologyConnectionPortDescriptor,
   UpdateTopologyConnectionCommandOutput,
 } from "@ek-aiot/2d-editor-core";
 export type {

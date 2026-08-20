@@ -14,6 +14,7 @@ import {
   createPasteNodesCommand,
   createPatchNodeLayersCommand,
   createPatchNodesAppearanceCommand,
+  createPromoteVisualConnectionCommand,
   createRemoveNodeDataBindingCommand,
   createRemoveNodeVisualRuleCommand,
   createRemoveRuntimeHttpDatasetCommand,
@@ -57,6 +58,7 @@ import {
   type HeadlessEditor,
   type HeadlessHotkeyAction,
   type JsonValue,
+  type PromoteVisualConnectionCommandInput,
   type CreateTopologyConnectionCommandInput,
   type ReconnectTopologyConnectionCommandInput,
   type RerouteConnectionCommandInput,
@@ -496,6 +498,8 @@ export function createEditorActions(context: EditorActionContext) {
       ),
     createTopologyConnection: (params: CreateTopologyConnectionCommandInput) =>
       execute(context, () => createTopologyConnectionCommand(clone(params))),
+    promoteVisualConnection: (params: PromoteVisualConnectionCommandInput) =>
+      execute(context, () => createPromoteVisualConnectionCommand(clone(params))),
     reconnectTopologyConnection: (params: ReconnectTopologyConnectionCommandInput) =>
       execute(context, () => createReconnectTopologyConnectionCommand(clone(params))),
     rerouteConnection: (params: RerouteConnectionCommandInput) =>

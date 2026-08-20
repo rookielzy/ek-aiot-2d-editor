@@ -344,6 +344,19 @@ export const ZH_CN_MESSAGES = {
     waypoints: "途经点",
     reroute: "重新布线",
   },
+  visualConnectionPromotion: {
+    title: "升级连接",
+    sourceNode: "源节点",
+    sourcePort: "源端口",
+    targetNode: "目标节点",
+    targetPort: "目标端口",
+    selectNode: "请选择节点",
+    selectPort: "请选择端口",
+    mode: "路线模式",
+    orthogonal: "正交",
+    free: "自由",
+    promote: "升级连接",
+  },
   ruleCommon: {
     keyHint: "键格式：deviceId:propertyId",
     readonly: "当前模式只读，不能修改规则",
@@ -767,6 +780,19 @@ export const EN_US_MESSAGES = {
     waypoints: "Waypoints",
     reroute: "Reroute",
   },
+  visualConnectionPromotion: {
+    title: "Promote Connection",
+    sourceNode: "Source node",
+    sourcePort: "Source port",
+    targetNode: "Target node",
+    targetPort: "Target port",
+    selectNode: "Select a node",
+    selectPort: "Select a port",
+    mode: "Route mode",
+    orthogonal: "Orthogonal",
+    free: "Free",
+    promote: "Promote connection",
+  },
   ruleCommon: {
     keyHint: "key: deviceId:propertyId",
     readonly: "Current mode is read-only; rules cannot be edited",
@@ -864,6 +890,7 @@ export function resolveEditorMessages(
   const dataBindingCard = override.dataBindingCard ?? {};
   const pipeStyle = override.pipeStyle ?? {};
   const connectionRoute = override.connectionRoute ?? {};
+  const visualConnectionPromotion = override.visualConnectionPromotion ?? {};
   const ruleCommon = override.ruleCommon ?? {};
   const colorRules = override.colorRules ?? {};
   const weakeningRules = override.weakeningRules ?? {};
@@ -888,6 +915,10 @@ export function resolveEditorMessages(
     dataBindingCard: { ...base.dataBindingCard, ...dataBindingCard },
     pipeStyle: { ...base.pipeStyle, ...pipeStyle },
     connectionRoute: { ...base.connectionRoute, ...connectionRoute },
+    visualConnectionPromotion: {
+      ...base.visualConnectionPromotion,
+      ...visualConnectionPromotion,
+    },
     ruleCommon: { ...base.ruleCommon, ...ruleCommon },
     colorRules: { ...base.colorRules, ...colorRules },
     weakeningRules: { ...base.weakeningRules, ...weakeningRules },
