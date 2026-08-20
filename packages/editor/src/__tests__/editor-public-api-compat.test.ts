@@ -39,6 +39,7 @@ describe("editor public api compatibility", () => {
     expect(editor.findRuntimeDatasetKeyConflicts).toBeTypeOf("function");
     expect(editor.mergeRuntimeDatasetBindingValues).toBeTypeOf("function");
     expect(editor.createRuntimeHttpDatasetConnector).toBeTypeOf("function");
+    expect(editor.createTopologyBranchCommand).toBeTypeOf("function");
     expect(editor.createTopologyConnectionCommand).toBeTypeOf("function");
     expect(editor.createReconnectTopologyConnectionCommand).toBeTypeOf("function");
     expect(editor.createRerouteConnectionCommand).toBeTypeOf("function");

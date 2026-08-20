@@ -56,6 +56,7 @@ describe("public api exports", () => {
   it("公开受控 document writer 并移除 legacy writable API", () => {
     expect(core.CommandManager).toBeTypeOf("function");
     expect(core.createHeadlessEditor).toBeTypeOf("function");
+    expect(core.createTopologyBranchCommand).toBeTypeOf("function");
     expect(core.createTopologyConnectionCommand).toBeTypeOf("function");
     expect(core.createReconnectTopologyConnectionCommand).toBeTypeOf("function");
     expect(core.createRerouteConnectionCommand).toBeTypeOf("function");

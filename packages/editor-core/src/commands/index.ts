@@ -124,15 +124,20 @@ export {
   createPromoteVisualConnectionCommand,
   createReconnectTopologyConnectionCommand,
   createRerouteConnectionCommand,
+  createTopologyBranchCommand,
   createTopologyConnectionCommand,
 } from "./topologyCommands";
 export type {
+  CreateTopologyBranchCommandInput,
+  CreateTopologyBranchCommandOutput,
+  CreateTopologyBranchConnectionInput,
   CreateTopologyConnectionCommandInput,
   CreateTopologyConnectionCommandOutput,
   PromoteVisualConnectionCommandInput,
   PromoteVisualConnectionCommandOutput,
   ReconnectTopologyConnectionCommandInput,
   RerouteConnectionCommandInput,
+  TopologyBranchEndpointInput,
   UpdateTopologyConnectionCommandOutput,
 } from "./topologyCommands";
 export {

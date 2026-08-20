@@ -12,13 +12,23 @@ import type {
   ConnectionRouteGeometryData,
   ConnectionPort,
   EditorDocument,
+  MaterialItem,
   NodeInstance,
   PipePoint,
   TopologicalConnection,
   TopologicalConnectionEndpoint,
 } from "../types/schema";
 import { issueDocumentCommand } from "./commandIssuer";
-import { allocateCommandIdentity } from "./contentCommandSupport";
+import {
+  allocateCommandIdentity,
+  commandInputTypeError,
+  type JsonIntentProjection,
+} from "./contentCommandSupport";
+import {
+  buildNodeFromProjectedMaterial,
+  projectNodeDropWorld,
+  projectNodeMaterial,
+} from "./nodeCommands";
 import { normalizePipeWorldPoints } from "./pipeCommands";
 import type { DocumentCommand } from "./types";
 import {
@@ -38,6 +48,39 @@ export interface CreateTopologyConnectionCommandInput {
 export type CreateTopologyConnectionCommandOutput = {
   readonly connectionId: string;
   readonly routeNodeId: string;
+  readonly affectedNodeIds: string[];
+  readonly affectedConnectionIds: string[];
+  readonly affectedRouteNodeIds: string[];
+};
+
+export type TopologyBranchEndpointInput =
+  | {
+      readonly kind: "fitting";
+      readonly portId: string;
+    }
+  | {
+      readonly kind: "external";
+      readonly nodeId: string;
+      readonly portId: string;
+    };
+
+export interface CreateTopologyBranchConnectionInput {
+  readonly source: TopologyBranchEndpointInput;
+  readonly target: TopologyBranchEndpointInput;
+  readonly routeMode?: "orthogonal" | "free";
+  readonly waypoints?: readonly ConnectionRouteWaypoint[];
+}
+
+export interface CreateTopologyBranchCommandInput {
+  readonly fittingMaterial: MaterialItem;
+  readonly dropWorld: Readonly<PipePoint>;
+  readonly connections: readonly CreateTopologyBranchConnectionInput[];
+}
+
+export type CreateTopologyBranchCommandOutput = {
+  readonly fittingNodeId: string;
+  readonly connectionIds: string[];
+  readonly routeNodeIds: string[];
   readonly affectedNodeIds: string[];
   readonly affectedConnectionIds: string[];
   readonly affectedRouteNodeIds: string[];
@@ -93,6 +136,33 @@ type CreateTopologyConnectionIntent = {
 
 type PromoteVisualConnectionIntent = CreateTopologyConnectionIntent & {
   readonly visualPipeNodeId: string;
+};
+
+type TopologyBranchEndpointIntent =
+  | {
+      readonly kind: "fitting";
+      readonly portId: string;
+    }
+  | {
+      readonly kind: "external";
+      readonly nodeId: string;
+      readonly portId: string;
+    };
+
+type CreateTopologyBranchConnectionIntent = {
+  readonly connectionId: string;
+  readonly routeNodeId: string;
+  readonly source: TopologyBranchEndpointIntent;
+  readonly target: TopologyBranchEndpointIntent;
+  readonly routeMode: "orthogonal" | "free";
+  readonly waypoints: TopologyWaypointIntent[];
+};
+
+type CreateTopologyBranchIntent = {
+  readonly fittingNodeId: string;
+  readonly fittingMaterial: JsonIntentProjection<ReturnType<typeof projectNodeMaterial>>;
+  readonly dropWorld: ReturnType<typeof projectNodeDropWorld>;
+  readonly connections: CreateTopologyBranchConnectionIntent[];
 };
 
 function findPort(
@@ -504,6 +574,146 @@ function buildRouteNode(params: {
     },
     businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
   };
+}
+
+function resolveTopologyBranchEndpoint(
+  endpoint: TopologyBranchEndpointIntent,
+  fittingNodeId: string,
+): TopologicalConnectionEndpoint {
+  return endpoint.kind === "fitting"
+    ? { nodeId: fittingNodeId, portId: endpoint.portId }
+    : { nodeId: endpoint.nodeId, portId: endpoint.portId };
+}
+
+export function createTopologyBranchCommand(
+  input: CreateTopologyBranchCommandInput,
+): DocumentCommand<CreateTopologyBranchCommandOutput> {
+  if (input.connections.length === 0) {
+    throw commandInputTypeError("topology branch connections", "expected at least one connection");
+  }
+  const intent: CreateTopologyBranchIntent = {
+    fittingNodeId: allocateCommandIdentity("Topology fitting node ID"),
+    fittingMaterial: projectNodeMaterial(input.fittingMaterial),
+    dropWorld: projectNodeDropWorld(input.dropWorld),
+    connections: input.connections.map((connection) => ({
+      connectionId: allocateCommandIdentity("Topology branch connection ID"),
+      routeNodeId: allocateCommandIdentity("Topology branch route node ID"),
+      source: { ...connection.source },
+      target: { ...connection.target },
+      routeMode: connection.routeMode ?? ConnectionRouteMode.ORTHOGONAL,
+      waypoints:
+        connection.waypoints?.map((waypoint) => ({
+          id: waypoint.id,
+          position: { ...waypoint.position },
+        })) ?? [],
+    })),
+  };
+
+  return issueDocumentCommand({ type: "topology.branch.create" }, intent, (draft, value) => {
+    if (value.dropWorld.x === null || value.dropWorld.y === null) {
+      return domainError("invalid_route_input", "Topology fitting placement is not finite", {
+        fittingMaterialType: value.fittingMaterial.type,
+        blockingObstacleIds: [],
+        conflictingWaypointIds: [],
+      });
+    }
+
+    const fittingNode = buildNodeFromProjectedMaterial({
+      nodeId: value.fittingNodeId,
+      material: value.fittingMaterial,
+      dropWorld: { x: value.dropWorld.x, y: value.dropWorld.y },
+      zIndex: draft.nodes.reduce((maximum, node) => Math.max(maximum, node.visual.zIndex), -1) + 1,
+      textMultiFallback: "Multiline Text",
+    });
+    const plannedDocument: EditorDocument = {
+      ...draft,
+      nodes: [...draft.nodes, fittingNode],
+      topologicalConnections: [...draft.topologicalConnections],
+    };
+    const routeNodeIds: string[] = [];
+    const connectionIds: string[] = [];
+    const externalNodeIds: string[] = [];
+
+    for (const [connectionIndex, connection] of value.connections.entries()) {
+      if (connection.source.kind === connection.target.kind) {
+        return domainError(
+          "invalid_topology_document",
+          "A topology branch connection must join the fitting to an external endpoint",
+          { connectionIndex: String(connectionIndex) },
+        );
+      }
+      const sourceEndpoint = resolveTopologyBranchEndpoint(connection.source, value.fittingNodeId);
+      const targetEndpoint = resolveTopologyBranchEndpoint(connection.target, value.fittingNodeId);
+      const endpoints = validateTopologyEndpoints({
+        document: plannedDocument,
+        sourceEndpoint,
+        targetEndpoint,
+      });
+      if ("domainError" in endpoints) return endpoints;
+
+      const routed = routeConnection({
+        document: plannedDocument,
+        source: endpoints.source,
+        target: endpoints.target,
+        routeMode: connection.routeMode,
+        waypoints: connection.waypoints,
+        clearance: DEFAULT_CONNECTION_ROUTE_CLEARANCE,
+        leadLength: DEFAULT_CONNECTION_ROUTE_LEAD_LENGTH,
+      });
+      if ("domainError" in routed) return routed;
+
+      const routeNode = buildRouteNode({
+        routeNodeId: connection.routeNodeId,
+        connectionId: connection.connectionId,
+        routeMode: connection.routeMode,
+        waypoints: connection.waypoints,
+        points: routed.route.points,
+        zIndex:
+          plannedDocument.nodes.reduce(
+            (maximum, node) => Math.max(maximum, node.visual.zIndex),
+            -1,
+          ) + 1,
+      });
+      if (!routeNode) {
+        return domainError(
+          "invalid_route_input",
+          "Connection route did not contain a usable path",
+          { blockingObstacleIds: [], conflictingWaypointIds: [] },
+        );
+      }
+
+      plannedDocument.topologicalConnections.push({
+        id: connection.connectionId,
+        source: sourceEndpoint,
+        target: targetEndpoint,
+        routeNodeId: connection.routeNodeId,
+      });
+      plannedDocument.nodes.push(routeNode);
+      connectionIds.push(connection.connectionId);
+      routeNodeIds.push(connection.routeNodeId);
+      if (connection.source.kind === "external") externalNodeIds.push(connection.source.nodeId);
+      if (connection.target.kind === "external") externalNodeIds.push(connection.target.nodeId);
+    }
+
+    draft.nodes = plannedDocument.nodes;
+    draft.topologicalConnections = plannedDocument.topologicalConnections;
+    const selectionHint = {
+      kind: "replace" as const,
+      nodeIds: [value.fittingNodeId, ...routeNodeIds],
+    };
+    return {
+      output: {
+        fittingNodeId: value.fittingNodeId,
+        connectionIds,
+        routeNodeIds,
+        affectedNodeIds: uniqueIds([value.fittingNodeId, ...externalNodeIds, ...routeNodeIds]),
+        affectedConnectionIds: connectionIds,
+        affectedRouteNodeIds: routeNodeIds,
+      },
+      selectionHint,
+      redoSelectionHint: selectionHint,
+    };
+  });
 }
 
 export function createTopologyConnectionCommand(
