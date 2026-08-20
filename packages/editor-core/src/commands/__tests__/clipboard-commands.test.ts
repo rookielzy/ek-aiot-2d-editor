@@ -109,7 +109,11 @@ describe("clipboard commands", () => {
 
     expect(manager.execute(command)).toEqual({
       status: "changed",
-      output: { nodeIds: ["node-a", "node-b"] },
+      output: {
+        nodeIds: ["node-a", "node-b"],
+        connectionIds: [],
+        routeNodeIds: [],
+      },
       selectionHint: { kind: "replace", nodeIds: ["node-a", "node-b"] },
     });
     expect(manager.getSnapshot().document.nodes.slice(-2)).toMatchObject([
@@ -173,6 +177,11 @@ describe("clipboard commands", () => {
     );
     expect(manager.execute(createDeleteNodesCommand({ targetIds: ["node-collision"] }))).toEqual({
       status: "changed",
+      output: {
+        nodeIds: ["node-collision"],
+        connectionIds: [],
+        routeNodeIds: [],
+      },
     });
     expect(manager.undo()).toEqual({ status: "changed" });
     const before = manager.getSnapshot();
@@ -260,7 +269,14 @@ describe("clipboard commands", () => {
     });
 
     expect(command).toEqual({ type: "node.delete" });
-    expect(manager.execute(command)).toEqual({ status: "changed" });
+    expect(manager.execute(command)).toEqual({
+      status: "changed",
+      output: {
+        nodeIds: ["node-a", "node-c"],
+        connectionIds: [],
+        routeNodeIds: [],
+      },
+    });
     expect(manager.getSnapshot().document.nodes.map((node) => node.id)).toEqual(["node-b"]);
     expect(manager.getSnapshot()).toMatchObject({ documentRevision: 1, canUndo: true });
     expect(manager.undo()).toEqual({ status: "changed" });
@@ -278,7 +294,11 @@ describe("clipboard commands", () => {
   });
 
   it("exports public paste/delete factories through commands and the package root", () => {
-    const output: PasteNodesCommandOutput = { nodeIds: ["node-copy"] };
+    const output: PasteNodesCommandOutput = {
+      nodeIds: ["node-copy"],
+      connectionIds: [],
+      routeNodeIds: [],
+    };
     expect(output.nodeIds).toEqual(["node-copy"]);
     for (const name of ["createPasteNodesCommand", "createDeleteNodesCommand"]) {
       expect(commandApi).toHaveProperty(name);

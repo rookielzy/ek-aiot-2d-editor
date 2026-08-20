@@ -103,7 +103,10 @@ describe("HeadlessEditor document facade", () => {
       revision: 0,
       documentRevision: 0,
       document: { schemaVersion: EditorSchemaVersion, nodes: [] },
-      session: { selectedNodeIds: [], clipboard: { nodes: [], pasteCount: 0 } },
+      session: {
+        selectedNodeIds: [],
+        clipboard: { nodes: [], topologicalConnections: [], pasteCount: 0 },
+      },
     });
 
     const invalid = buildDocument();
@@ -266,6 +269,11 @@ describe("HeadlessEditor document facade", () => {
 
     expect(editor.execute(createDeleteNodesCommand({ targetIds: ["node-a"] }))).toEqual({
       status: "changed",
+      output: {
+        nodeIds: ["node-a"],
+        connectionIds: [],
+        routeNodeIds: [],
+      },
     });
     expect(editor.getSnapshot().session.selectedNodeIds).toEqual(["node-b"]);
     expect(editor.getSnapshot().revision).toBe(1);

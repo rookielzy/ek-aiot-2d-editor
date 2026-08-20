@@ -339,7 +339,14 @@ describe("editor controller command catalog", () => {
     expect(controller.getSnapshot().selectedNodeIds).toEqual(pasted.output.nodeIds);
     expect(documentListener).toHaveBeenCalledTimes(eventsBeforePaste + 1);
 
-    expect(controller.actions.deleteSelectedNodes()).toEqual({ status: "changed" });
+    expect(controller.actions.deleteSelectedNodes()).toEqual({
+      status: "changed",
+      output: {
+        nodeIds: pasted.output.nodeIds,
+        connectionIds: [],
+        routeNodeIds: [],
+      },
+    });
     expect(controller.getSnapshot().selectedNodeIds).toEqual([]);
   });
 

@@ -42,7 +42,8 @@ export type {
   HeadlessEditorSnapshot,
 } from "./editor";
 
-export type { CopySelectedNodesResult } from "./clipboard";
+export { selectClipboardSubgraph } from "./clipboard";
+export type { ClipboardSubgraph, CopySelectedNodesResult } from "./clipboard";
 export type {
   CreateHeadlessSessionOptions,
   HeadlessSessionClipboardSnapshot,

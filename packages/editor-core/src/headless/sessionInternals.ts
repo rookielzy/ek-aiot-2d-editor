@@ -1,10 +1,11 @@
 import { cloneAndFreezeJsonValue } from "../commands/documentValue";
 import type { DeepReadonly } from "../commands/types";
 import type { EditorTool, SnappingConfig } from "../types/interaction";
-import type { MaterialItem, NodeInstance } from "../types/schema";
+import type { MaterialItem, NodeInstance, TopologicalConnection } from "../types/schema";
 
 export interface HeadlessSessionClipboardSnapshot {
   readonly nodes: readonly DeepReadonly<NodeInstance>[];
+  readonly topologicalConnections: readonly DeepReadonly<TopologicalConnection>[];
   readonly pasteCount: number;
 }
 

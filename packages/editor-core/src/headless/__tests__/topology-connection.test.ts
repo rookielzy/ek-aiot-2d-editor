@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  createDeleteNodesCommand,
   createHeadlessEditor,
   createMoveNodesCommand,
   createNudgeNodesCommand,
@@ -175,6 +176,113 @@ function addReconnectTarget(document: EditorDocument): void {
 }
 
 describe("topology connection through HeadlessEditor", () => {
+  it("cascades route and endpoint deletion with complete affected IDs through history", () => {
+    const connected = buildMultiConnectedDocument();
+    const [firstConnection, secondConnection] = connected.topologicalConnections;
+    if (!firstConnection || !secondConnection) throw new Error("Expected connected fixtures");
+    const editor = createHeadlessEditor({ initialDocument: connected });
+
+    editor.setSelectedNodeIds([firstConnection.routeNodeId]);
+    expect(
+      editor.execute(createDeleteNodesCommand({ targetIds: [firstConnection.routeNodeId] })),
+    ).toEqual({
+      status: "changed",
+      output: {
+        nodeIds: [firstConnection.routeNodeId],
+        connectionIds: [firstConnection.id],
+        routeNodeIds: [firstConnection.routeNodeId],
+      },
+    });
+    expect(editor.exportDocument().topologicalConnections).toEqual([secondConnection]);
+    expect(editor.getSnapshot().session.selectedNodeIds).toEqual([]);
+
+    const afterRouteDelete = editor.exportDocument();
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(connected);
+    expect(editor.redo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(afterRouteDelete);
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.execute(createDeleteNodesCommand({ targetIds: ["pump"] }))).toEqual({
+      status: "changed",
+      output: {
+        nodeIds: ["pump", firstConnection.routeNodeId, secondConnection.routeNodeId],
+        connectionIds: [firstConnection.id, secondConnection.id],
+        routeNodeIds: [firstConnection.routeNodeId, secondConnection.routeNodeId],
+      },
+    });
+    expect(editor.exportDocument()).toMatchObject({
+      topologicalConnections: [],
+      nodes: [{ id: "tank" }, { id: "tank-2" }],
+    });
+  });
+
+  it("copies only internal topology and remaps a detached subgraph through paste history", () => {
+    const connected = buildConnectedDocument();
+    const originalConnection = connected.topologicalConnections[0]!;
+    const originalRoute = connected.nodes.find(
+      (node) => node.id === originalConnection.routeNodeId,
+    )!;
+    const editor = createHeadlessEditor({ initialDocument: connected });
+
+    editor.setSelectedNodeIds(["pump"]);
+    expect(editor.copySelectedNodes()).toEqual({ status: "copied", changed: true });
+    expect(editor.getSnapshot().session.clipboard.topologicalConnections).toEqual([]);
+    expect(editor.pasteClipboard().status).toBe("changed");
+    expect(editor.exportDocument().topologicalConnections).toEqual([originalConnection]);
+    expect(editor.undo()).toEqual({ status: "changed" });
+
+    editor.setSelectedNodeIds(["pump", "tank"]);
+    expect(editor.copySelectedNodes()).toEqual({ status: "copied", changed: true });
+    expect(editor.getSnapshot().session.clipboard).toMatchObject({
+      pasteCount: 0,
+      topologicalConnections: [originalConnection],
+    });
+
+    const listener = vi.fn();
+    editor.subscribe(listener);
+    const result = editor.pasteClipboard();
+    expect(result.status).toBe("changed");
+    if (result.status !== "changed") throw new Error("Expected changed paste");
+    expect(result.output).toMatchObject({ connectionIds: [expect.any(String)] });
+    expect(result.output?.nodeIds).toHaveLength(3);
+    expect(result.output?.routeNodeIds).toHaveLength(1);
+    expect(result.selectionHint?.nodeIds).toEqual(result.output?.nodeIds);
+
+    const pasted = editor.exportDocument();
+    const copiedConnection = pasted.topologicalConnections.find(
+      (connection) => connection.id !== originalConnection.id,
+    )!;
+    const copiedRoute = pasted.nodes.find((node) => node.id === copiedConnection.routeNodeId)!;
+    expect(copiedConnection).toMatchObject({
+      id: result.output?.connectionIds[0],
+      routeNodeId: result.output?.routeNodeIds[0],
+    });
+    expect([copiedConnection.source.nodeId, copiedConnection.target.nodeId]).not.toContain("pump");
+    expect([copiedConnection.source.nodeId, copiedConnection.target.nodeId]).not.toContain("tank");
+    expect(copiedRoute.geometryData).toMatchObject({
+      kind: "connection_route",
+      connectionId: copiedConnection.id,
+      waypoints: [
+        {
+          id: expect.not.stringMatching(/^waypoint-1$/),
+          position: { x: 124, y: 84 },
+        },
+      ],
+    });
+    expect(copiedRoute.visual).toMatchObject({
+      x: originalRoute.visual.x + 24,
+      y: originalRoute.visual.y + 24,
+    });
+    expect(editor.getSnapshot()).toMatchObject({ documentRevision: 3, revision: 7 });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(connected);
+    expect(editor.redo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(pasted);
+  });
+
   it("reroutes a connected device transform in one undoable document change", () => {
     const editor = createHeadlessEditor({
       initialDocument: buildConnectedDocument({

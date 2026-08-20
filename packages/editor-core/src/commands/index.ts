@@ -169,6 +169,7 @@ export type {
 export { createDeleteNodesCommand, createPasteNodesCommand } from "./clipboardCommands";
 export type {
   DeleteNodesCommandInput,
+  DeleteNodesCommandOutput,
   PasteNodesCommandInput,
   PasteNodesCommandOutput,
 } from "./clipboardCommands";

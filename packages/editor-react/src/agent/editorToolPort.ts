@@ -24,6 +24,7 @@ import {
   createStepNodeLayersCommand,
   createTransformNodesCommand,
   createUpdateCanvasSettingsCommand,
+  selectClipboardSubgraph,
   type DocumentCommandExecutionResult,
   type DeepReadonly,
   type EditorDocument,
@@ -124,15 +125,9 @@ function executeControllerCommand(
     );
   }
   if (command.kind === "nodes.duplicate") {
-    const targetIds = new Set(command.targetIds);
-    const sourceNodes = controller
-      .getSnapshot()
-      .document.nodes.filter((node) => targetIds.has(node.id));
+    const source = selectClipboardSubgraph(controller.getSnapshot().document, command.targetIds);
     return normalizeCommandResult(
-      controller.actions.execute(
-        createPasteNodesCommand({ nodes: sourceNodes, pasteCount: 0 }),
-        options,
-      ),
+      controller.actions.execute(createPasteNodesCommand({ ...source, pasteCount: 0 }), options),
     );
   }
   if (command.kind === "nodes.delete") {

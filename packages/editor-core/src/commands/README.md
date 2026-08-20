@@ -145,10 +145,10 @@ Command；整份文档替换通过 `createReplaceDocumentCommand` 计为一个 C
 
 ### Clipboard：2 个
 
-| Factory                    | `command.type` | 功能                               |
-| -------------------------- | -------------- | ---------------------------------- |
-| `createPasteNodesCommand`  | `node.paste`   | 粘贴节点，返回新节点 ID 并替换选择 |
-| `createDeleteNodesCommand` | `node.delete`  | 删除目标节点                       |
+| Factory                    | `command.type` | 功能                                           |
+| -------------------------- | -------------- | ---------------------------------------------- |
+| `createPasteNodesCommand`  | `node.paste`   | 粘贴节点与内部拓扑，返回各类新 ID 并替换选择   |
+| `createDeleteNodesCommand` | `node.delete`  | 删除目标节点，并级联删除关联拓扑连接与连接路径 |
 
 ## 历史合并
 

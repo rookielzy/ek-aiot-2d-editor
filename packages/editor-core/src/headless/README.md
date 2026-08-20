@@ -9,7 +9,7 @@
 - `state.ts`、`sessionInternals.ts`：会话默认值、规范化、冻结快照和 identity 缓存。
 - `selection.ts`：选择去重、按当前文档过滤，以及工具切换时的选择协调。
 - `materials.ts`、`snapping.ts`：物料目录和吸附配置的会话 mutation。
-- `clipboard.ts`：隔离复制选中节点并生成粘贴输入。
+- `clipboard.ts`：隔离复制选区内部拓扑子图并生成粘贴输入。
 - `selectors.ts`：从文档历史与会话状态派生 `canUndo`、`canPaste` 等能力。
 - `hotkeys.ts`：快捷键解析、guard、action dispatch 和 window listener 生命周期。
 - `index.ts`：headless 子模块公开入口。

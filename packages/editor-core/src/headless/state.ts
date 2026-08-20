@@ -56,7 +56,11 @@ export function createHeadlessSessionState(
     selectedNodeIds: normalizeInitialSelectedNodeIds(options.selectedNodeIds),
     activeTool: normalizeInitialTool(options.activeTool),
     snapping: normalizeSnappingConfig(options.snapping),
-    clipboard: Object.freeze({ nodes: Object.freeze([]), pasteCount: 0 }),
+    clipboard: Object.freeze({
+      nodes: Object.freeze([]),
+      topologicalConnections: Object.freeze([]),
+      pasteCount: 0,
+    }),
   };
 
   if (Array.isArray(options.materials)) setMaterials(state, options.materials);

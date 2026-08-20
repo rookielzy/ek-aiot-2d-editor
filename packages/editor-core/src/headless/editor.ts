@@ -477,6 +477,7 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
     try {
       command = createPasteNodesCommand({
         nodes: clipboard.nodes,
+        topologicalConnections: clipboard.topologicalConnections,
         pasteCount: clipboard.pasteCount,
       });
     } catch {

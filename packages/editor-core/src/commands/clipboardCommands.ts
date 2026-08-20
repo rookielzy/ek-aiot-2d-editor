@@ -1,4 +1,8 @@
-import { EditorSchemaVersion, type NodeInstance } from "../types/schema";
+import {
+  EditorSchemaVersion,
+  type NodeInstance,
+  type TopologicalConnection,
+} from "../types/schema";
 import { issueDocumentCommand } from "./commandIssuer";
 import {
   allocateUniqueCommandIdentity,
@@ -27,22 +31,33 @@ const VALIDATION_CANVAS = {
 } as const;
 
 type PasteNodeIntentValue = JsonIntentProjection<NodeInstance>;
+type PasteConnectionIntentValue = JsonIntentProjection<TopologicalConnection>;
 
 export interface PasteNodesCommandInput {
   readonly nodes: readonly DeepReadonly<NodeInstance>[];
+  readonly topologicalConnections?: readonly DeepReadonly<TopologicalConnection>[];
   readonly pasteCount: number;
 }
 
 export type PasteNodesCommandOutput = {
   readonly nodeIds: string[];
+  readonly connectionIds: string[];
+  readonly routeNodeIds: string[];
 };
 
 export interface DeleteNodesCommandInput {
   readonly targetIds: readonly string[];
 }
 
+export type DeleteNodesCommandOutput = {
+  readonly nodeIds: string[];
+  readonly connectionIds: string[];
+  readonly routeNodeIds: string[];
+};
+
 type PasteNodesIntent = {
   readonly nodes: PasteNodeIntentValue[];
+  readonly topologicalConnections: PasteConnectionIntentValue[];
 };
 
 type DeleteNodesIntent = {
@@ -60,65 +75,107 @@ function requirePasteOffset(pasteCount: number): number {
   return offset;
 }
 
-function requireCanonicalClipboardNodes(
+function requireCanonicalClipboardSubgraph(
   nodes: readonly DeepReadonly<NodeInstance>[],
-): NodeInstance[] {
+  topologicalConnections: readonly DeepReadonly<TopologicalConnection>[],
+): Pick<ReturnType<typeof normalizeEditorDocument>, "nodes" | "topologicalConnections"> {
   if (!Array.isArray(nodes)) {
     throw commandInputTypeError("clipboard nodes", "expected an array");
   }
+  if (!Array.isArray(topologicalConnections)) {
+    throw commandInputTypeError("clipboard topology", "expected an array");
+  }
 
-  const isolated = cloneAndFreezeJsonValue(nodes as unknown);
+  const isolated = cloneAndFreezeJsonValue({ nodes, topologicalConnections } as unknown);
   if (!isolated.ok) {
     throw commandInputTypeError(
-      "clipboard nodes",
+      "clipboard subgraph",
       `${isolated.error.category} at ${isolated.error.path}: ${isolated.error.message}`,
     );
   }
+  const isolatedSubgraph = isolated.value as unknown as {
+    readonly nodes: NodeInstance[];
+    readonly topologicalConnections: TopologicalConnection[];
+  };
 
   const validation = validateEditorDocument({
     schemaVersion: EditorSchemaVersion,
-    topologicalConnections: [],
+    topologicalConnections: isolatedSubgraph.topologicalConnections,
     canvas: VALIDATION_CANVAS,
-    nodes: isolated.value,
+    nodes: isolatedSubgraph.nodes,
   });
   if (!validation.ok) {
     throw commandInputTypeError(
-      "clipboard nodes",
+      "clipboard subgraph",
       `${validation.error.category} at ${validation.error.path}: ${validation.error.message}`,
     );
   }
 
-  return normalizeEditorDocument(validation.value).nodes;
+  const normalized = normalizeEditorDocument(validation.value);
+  return {
+    nodes: normalized.nodes,
+    topologicalConnections: normalized.topologicalConnections,
+  };
 }
 
 export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNodesIntent {
-  const nodes = requireCanonicalClipboardNodes(input.nodes);
+  const canonical = requireCanonicalClipboardSubgraph(
+    input.nodes,
+    input.topologicalConnections ?? [],
+  );
   const offset = requirePasteOffset(input.pasteCount);
-  if (nodes.length === 0) return { nodes: [] };
+  if (canonical.nodes.length === 0) return { nodes: [], topologicalConnections: [] };
 
-  const unavailableNodeIds = new Set(nodes.map((node) => node.id));
-  const clones = nodes.map((sourceNode) => {
+  const identityMap = new Map<string, string>();
+  const unavailableIds = new Set<string>();
+  for (const node of canonical.nodes) {
+    unavailableIds.add(node.id);
+    for (const binding of node.businessData.dataBindings) unavailableIds.add(binding.id);
+    for (const rule of node.runtimeStyle?.visualRules ?? []) unavailableIds.add(rule.id);
+    if (node.geometryData?.kind === "connection_route") {
+      unavailableIds.add(node.geometryData.connectionId);
+      for (const waypoint of node.geometryData.waypoints) unavailableIds.add(waypoint.id);
+    }
+  }
+  for (const connection of canonical.topologicalConnections) unavailableIds.add(connection.id);
+
+  const remapIdentity = (sourceId: string, label: string): string => {
+    const existing = identityMap.get(sourceId);
+    if (existing) return existing;
+    const mapped = allocateUniqueCommandIdentity(label, unavailableIds);
+    identityMap.set(sourceId, mapped);
+    return mapped;
+  };
+
+  const clones = canonical.nodes.map((sourceNode) => {
     const clone = cloneNodeInstance(sourceNode);
-    clone.id = allocateUniqueCommandIdentity("Pasted node ID", unavailableNodeIds);
-
-    const unavailableBindingIds = new Set(
-      sourceNode.businessData.dataBindings.map((binding) => binding.id),
-    );
+    clone.id = remapIdentity(sourceNode.id, "Pasted node ID");
     clone.businessData.dataBindings = clone.businessData.dataBindings.map((binding) => ({
       ...binding,
-      id: allocateUniqueCommandIdentity("Pasted binding ID", unavailableBindingIds),
+      id: remapIdentity(binding.id, "Pasted binding ID"),
     }));
 
     if (clone.runtimeStyle?.visualRules) {
-      const unavailableRuleIds = new Set(
-        sourceNode.runtimeStyle?.visualRules?.map((rule) => rule.id) ?? [],
-      );
       clone.runtimeStyle = {
         visualRules: clone.runtimeStyle.visualRules.map((rule) => ({
           ...rule,
-          id: allocateUniqueCommandIdentity("Pasted visual rule ID", unavailableRuleIds),
+          id: remapIdentity(rule.id, "Pasted visual rule ID"),
         })),
       };
+    }
+
+    if (clone.geometryData?.kind === "connection_route") {
+      clone.geometryData.connectionId = remapIdentity(
+        clone.geometryData.connectionId,
+        "Pasted connection ID",
+      );
+      clone.geometryData.waypoints = clone.geometryData.waypoints.map((waypoint) => ({
+        id: remapIdentity(waypoint.id, "Pasted waypoint ID"),
+        position: {
+          x: waypoint.position.x + offset,
+          y: waypoint.position.y + offset,
+        },
+      }));
     }
 
     clone.visual = {
@@ -129,15 +186,34 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
     return clone;
   });
 
-  return { nodes: clones };
+  const topologicalConnections = canonical.topologicalConnections.map((connection) => ({
+    id: remapIdentity(connection.id, "Pasted connection ID"),
+    source: {
+      nodeId: remapIdentity(connection.source.nodeId, "Pasted node ID"),
+      portId: connection.source.portId,
+    },
+    target: {
+      nodeId: remapIdentity(connection.target.nodeId, "Pasted node ID"),
+      portId: connection.target.portId,
+    },
+    routeNodeId: remapIdentity(connection.routeNodeId, "Pasted node ID"),
+  }));
+
+  return { nodes: clones, topologicalConnections };
 }
 
-function hasValidPastePlan(nodes: readonly DeepReadonly<NodeInstance>[]): boolean {
+function hasValidPastePlan(intent: DeepReadonly<PasteNodesIntent>): boolean {
+  const { nodes, topologicalConnections } = intent;
   if (nodes.length === 0 || !hasValidIdentityNamespace(nodes)) return false;
-  return nodes.every(
-    (node) =>
-      hasValidIdentityNamespace(node.businessData.dataBindings) &&
-      hasValidIdentityNamespace(node.runtimeStyle?.visualRules ?? []),
+  return (
+    hasValidIdentityNamespace(topologicalConnections) &&
+    nodes.every(
+      (node) =>
+        hasValidIdentityNamespace(node.businessData.dataBindings) &&
+        hasValidIdentityNamespace(node.runtimeStyle?.visualRules ?? []) &&
+        (node.geometryData?.kind !== "connection_route" ||
+          hasValidIdentityNamespace(node.geometryData.waypoints)),
+    )
   );
 }
 
@@ -149,7 +225,7 @@ export function resolveNodesWithPastedNodes(
   nodes: readonly NodeInstance[],
   intent: DeepReadonly<PasteNodesIntent>,
 ): NodeInstance[] | undefined {
-  if (!hasValidPastePlan(intent.nodes)) return undefined;
+  if (!hasValidPastePlan(intent)) return undefined;
 
   const existingNodeIds = new Set(nodes.map((node) => node.id));
   if (intent.nodes.some((node) => existingNodeIds.has(node.id))) return undefined;
@@ -166,18 +242,70 @@ export function resolveNodesWithPastedNodes(
   return [...nodes, ...pastedNodes];
 }
 
+function resolveDocumentWithPastedSubgraph(
+  nodes: readonly NodeInstance[],
+  topologicalConnections: readonly TopologicalConnection[],
+  intent: DeepReadonly<PasteNodesIntent>,
+): { nodes: NodeInstance[]; topologicalConnections: TopologicalConnection[] } | undefined {
+  const nextNodes = resolveNodesWithPastedNodes(nodes, intent);
+  if (!nextNodes) return undefined;
+  const existingConnectionIds = new Set(topologicalConnections.map((connection) => connection.id));
+  if (
+    intent.topologicalConnections.some((connection) => existingConnectionIds.has(connection.id))
+  ) {
+    return undefined;
+  }
+  return {
+    nodes: nextNodes,
+    topologicalConnections: [
+      ...topologicalConnections,
+      ...intent.topologicalConnections.map((connection) => ({
+        id: connection.id,
+        source: { ...connection.source },
+        target: { ...connection.target },
+        routeNodeId: connection.routeNodeId,
+      })),
+    ],
+  };
+}
+
 function projectDeleteNodesIntent(input: DeleteNodesCommandInput): DeleteNodesIntent {
   return { targetIds: canonicalizeCommandTargetIds(input.targetIds) };
 }
 
-export function resolveNodesWithDeletedTargets(
+function resolveDocumentWithDeletedTargets(
   nodes: readonly NodeInstance[],
+  topologicalConnections: readonly TopologicalConnection[],
   intent: DeepReadonly<DeleteNodesIntent>,
-): NodeInstance[] | undefined {
+):
+  | {
+      nodes: NodeInstance[];
+      topologicalConnections: TopologicalConnection[];
+      output: DeleteNodesCommandOutput;
+    }
+  | undefined {
   if (intent.targetIds.length === 0) return undefined;
   const targetIds = new Set(intent.targetIds);
-  const nextNodes = nodes.filter((node) => !targetIds.has(node.id));
-  return nextNodes.length === nodes.length ? undefined : nextNodes;
+  const removedConnections = topologicalConnections.filter(
+    (connection) =>
+      targetIds.has(connection.source.nodeId) ||
+      targetIds.has(connection.target.nodeId) ||
+      targetIds.has(connection.routeNodeId),
+  );
+  const connectionIds = removedConnections.map((connection) => connection.id);
+  const removedConnectionIds = new Set(connectionIds);
+  const routeNodeIds = removedConnections.map((connection) => connection.routeNodeId);
+  const removedNodeIds = new Set([...targetIds, ...routeNodeIds]);
+  const nodeIds = nodes.filter((node) => removedNodeIds.has(node.id)).map((node) => node.id);
+  if (nodeIds.length === 0 && connectionIds.length === 0) return undefined;
+
+  return {
+    nodes: nodes.filter((node) => !removedNodeIds.has(node.id)),
+    topologicalConnections: topologicalConnections.filter(
+      (connection) => !removedConnectionIds.has(connection.id),
+    ),
+    output: { nodeIds, connectionIds, routeNodeIds },
+  };
 }
 
 export function createPasteNodesCommand(
@@ -185,22 +313,39 @@ export function createPasteNodesCommand(
 ): DocumentCommand<PasteNodesCommandOutput> {
   const intent = projectPasteNodesIntent(input);
   return issueDocumentCommand({ type: "node.paste" }, intent, (draft, frozenIntent) => {
-    const nextNodes = resolveNodesWithPastedNodes(draft.nodes, frozenIntent);
-    if (!nextNodes) return {};
+    const nextDocument = resolveDocumentWithPastedSubgraph(
+      draft.nodes,
+      draft.topologicalConnections,
+      frozenIntent,
+    );
+    if (!nextDocument) return {};
     const nodeIds = frozenIntent.nodes.map((node) => node.id);
-    draft.nodes = nextNodes;
+    const connectionIds = frozenIntent.topologicalConnections.map((connection) => connection.id);
+    const routeNodeIds = frozenIntent.topologicalConnections.map(
+      (connection) => connection.routeNodeId,
+    );
+    draft.nodes = nextDocument.nodes;
+    draft.topologicalConnections = nextDocument.topologicalConnections;
     return {
-      output: { nodeIds },
+      output: { nodeIds, connectionIds, routeNodeIds },
       selectionHint: { kind: "replace", nodeIds },
     };
   });
 }
 
-export function createDeleteNodesCommand(input: DeleteNodesCommandInput): DocumentCommand {
+export function createDeleteNodesCommand(
+  input: DeleteNodesCommandInput,
+): DocumentCommand<DeleteNodesCommandOutput> {
   const intent = projectDeleteNodesIntent(input);
   return issueDocumentCommand({ type: "node.delete" }, intent, (draft, frozenIntent) => {
-    const nextNodes = resolveNodesWithDeletedTargets(draft.nodes, frozenIntent);
-    if (nextNodes) draft.nodes = nextNodes;
-    return {};
+    const nextDocument = resolveDocumentWithDeletedTargets(
+      draft.nodes,
+      draft.topologicalConnections,
+      frozenIntent,
+    );
+    if (!nextDocument) return {};
+    draft.nodes = nextDocument.nodes;
+    draft.topologicalConnections = nextDocument.topologicalConnections;
+    return { output: nextDocument.output };
   });
 }

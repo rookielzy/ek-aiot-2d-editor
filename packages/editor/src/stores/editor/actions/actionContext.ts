@@ -40,6 +40,7 @@ import {
   createStepNodeLayersCommand,
   createTransformNodesCommand,
   createTopologyConnectionCommand,
+  selectClipboardSubgraph,
   createUpdateCanvasSettingsCommand,
   createUpdateNodeDataBindingCommand,
   createUpdateNodeVisualRuleCommand,
@@ -174,13 +175,13 @@ export function createEditorActions(context: EditorActionContext) {
       targetIds: readonly string[];
       history?: DocumentCommandHistoryMetadata;
     }) => {
-      const targetIds = new Set(params.targetIds);
-      const sourceNodes = context.editor
-        .getSnapshot()
-        .document.nodes.filter((node) => targetIds.has(node.id));
+      const source = selectClipboardSubgraph(
+        context.editor.getSnapshot().document,
+        params.targetIds,
+      );
       return execute(
         context,
-        () => createPasteNodesCommand({ nodes: sourceNodes, pasteCount: 0 }),
+        () => createPasteNodesCommand({ ...source, pasteCount: 0 }),
         params.history ? { history: params.history } : {},
       );
     },

@@ -98,7 +98,7 @@ describe("headless session state", () => {
       selectedNodeIds: [],
       activeTool: EditorTool.SELECT,
       snapping: { enabled: false, thresholdPx: 6 },
-      clipboard: { nodes: [], pasteCount: 0 },
+      clipboard: { nodes: [], topologicalConnections: [], pasteCount: 0 },
     });
     expect(snapshot).not.toHaveProperty("nodes");
     expect(snapshot).not.toHaveProperty("canvas");
@@ -124,7 +124,7 @@ describe("headless session state", () => {
       selectedNodeIds: ["node-a", "node-b"],
       activeTool: EditorTool.SELECT,
       snapping: { enabled: false, thresholdPx: 6 },
-      clipboard: { nodes: [], pasteCount: 0 },
+      clipboard: { nodes: [], topologicalConnections: [], pasteCount: 0 },
     });
     expect(getHeadlessSessionSnapshot(state).materials[0]?.defaultVisual).toMatchObject({
       width: 8,
@@ -235,6 +235,6 @@ describe("headless session state", () => {
     expect(copySelectedNodes(state, document)).toEqual({ status: "no-op", changed: false });
     expect(incrementClipboardPasteCount(state)).toBe(false);
     expect(getHeadlessSessionSnapshot(state)).toBe(before);
-    expect(before.clipboard).toEqual({ nodes: [], pasteCount: 0 });
+    expect(before.clipboard).toEqual({ nodes: [], topologicalConnections: [], pasteCount: 0 });
   });
 });
