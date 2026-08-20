@@ -93,14 +93,19 @@ function buildObstacle(
   return node;
 }
 
-function buildConnectedDocument(): EditorDocument {
+function buildConnectedDocument(
+  waypoint: { id: string; position: { x: number; y: number } } = {
+    id: "waypoint-1",
+    position: { x: 100, y: 60 },
+  },
+): EditorDocument {
   const editor = createHeadlessEditor({ initialDocument: buildDocument() });
   const result = editor.execute(
     createTopologyConnectionCommand({
       source: { nodeId: "pump", portId: "discharge" },
       target: { nodeId: "tank", portId: "inlet" },
       routeMode: "free",
-      waypoints: [{ id: "waypoint-1", position: { x: 100, y: 60 } }],
+      waypoints: [waypoint],
     }),
   );
   if (result.status !== "changed") throw new Error("Expected connected document fixture");
@@ -171,7 +176,12 @@ function addReconnectTarget(document: EditorDocument): void {
 
 describe("topology connection through HeadlessEditor", () => {
   it("reroutes a connected device transform in one undoable document change", () => {
-    const editor = createHeadlessEditor({ initialDocument: buildConnectedDocument() });
+    const editor = createHeadlessEditor({
+      initialDocument: buildConnectedDocument({
+        id: "waypoint-1",
+        position: { x: 100, y: 100 },
+      }),
+    });
     const before = editor.exportDocument();
     const connectionBefore = before.topologicalConnections[0]!;
     const routeBefore = before.nodes.find((node) => node.id === connectionBefore.routeNodeId)!;
@@ -182,7 +192,7 @@ describe("topology connection through HeadlessEditor", () => {
 
     expect(
       editor.execute(
-        createTransformNodesCommand([{ id: "pump", patch: { x: 20, y: 10, rotation: 90 } }]),
+        createTransformNodesCommand([{ id: "pump", patch: { x: 20, y: 10, rotation: 37 } }]),
       ),
     ).toEqual({ status: "changed" });
 
@@ -194,13 +204,13 @@ describe("topology connection through HeadlessEditor", () => {
       kind: "connection_route",
       connectionId: connectionBefore.id,
       mode: "free",
-      waypoints: [{ id: "waypoint-1", position: { x: 100, y: 60 } }],
+      waypoints: [{ id: "waypoint-1", position: { x: 100, y: 100 } }],
     });
     if (routeAfter.geometryData?.kind !== "connection_route") {
       throw new Error("Expected transformed connection route");
     }
-    expect(routeAfter.visual.x + routeAfter.geometryData.points[0]!.x).toBeCloseTo(0);
-    expect(routeAfter.visual.y + routeAfter.geometryData.points[0]!.y).toBeCloseTo(50);
+    expect(routeAfter.visual.x + routeAfter.geometryData.points[0]!.x).toBeCloseTo(39.9091, 4);
+    expect(routeAfter.visual.y + routeAfter.geometryData.points[0]!.y).toBeCloseTo(50.04531, 4);
     expect(editor.getSnapshot()).toMatchObject({
       documentRevision: 1,
       capabilities: { canUndo: true, canRedo: false },

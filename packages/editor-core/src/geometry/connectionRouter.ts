@@ -258,6 +258,46 @@ function addScaled(
   };
 }
 
+function resolveLeadPoint(
+  endpoint: ConnectionRouteEndpoint,
+  leadLength: number,
+  obstacles: readonly ExpandedObstacle[],
+): PipePoint {
+  const nominalLead = addScaled(endpoint.position, endpoint.direction, leadLength);
+  const owner = obstacles.find((obstacle) => obstacle.id === endpoint.ownerObstacleId);
+  if (
+    !owner ||
+    !pointInsideObstacle(endpoint.position, owner) ||
+    !pointInsideObstacle(nominalLead, owner)
+  ) {
+    return nominalLead;
+  }
+
+  const directionLength = Math.hypot(endpoint.direction.x, endpoint.direction.y);
+  const direction = {
+    x: endpoint.direction.x / directionLength,
+    y: endpoint.direction.y / directionLength,
+  };
+  const exitDistances: number[] = [];
+  if (direction.x > CONNECTION_ROUTER_GEOMETRY_EPSILON) {
+    exitDistances.push((owner.right - endpoint.position.x) / direction.x);
+  } else if (direction.x < -CONNECTION_ROUTER_GEOMETRY_EPSILON) {
+    exitDistances.push((owner.left - endpoint.position.x) / direction.x);
+  }
+  if (direction.y > CONNECTION_ROUTER_GEOMETRY_EPSILON) {
+    exitDistances.push((owner.bottom - endpoint.position.y) / direction.y);
+  } else if (direction.y < -CONNECTION_ROUTER_GEOMETRY_EPSILON) {
+    exitDistances.push((owner.top - endpoint.position.y) / direction.y);
+  }
+  const exitDistance = Math.min(...exitDistances.filter((distance) => distance > 0));
+  if (!Number.isFinite(exitDistance)) return nominalLead;
+  return addScaled(
+    endpoint.position,
+    endpoint.direction,
+    Math.max(leadLength, exitDistance + CONNECTION_ROUTER_GEOMETRY_EPSILON),
+  );
+}
+
 function samePoint(left: Readonly<PipePoint>, right: Readonly<PipePoint>): boolean {
   return (
     Math.abs(left.x - right.x) <= CONNECTION_ROUTER_GEOMETRY_EPSILON &&
@@ -680,8 +720,8 @@ function findRoute(
   const obstacles = input.hardObstacles
     .map((obstacle) => expandObstacle(obstacle, clearance))
     .sort((left, right) => left.id.localeCompare(right.id));
-  const sourceLead = addScaled(input.source.position, input.source.direction, leadLength);
-  const targetLead = addScaled(input.target.position, input.target.direction, leadLength);
+  const sourceLead = resolveLeadPoint(input.source, leadLength, obstacles);
+  const targetLead = resolveLeadPoint(input.target, leadLength, obstacles);
   const sourceLeadBlockers = segmentBlockers(
     input.source.position,
     sourceLead,
