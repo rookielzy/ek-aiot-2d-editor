@@ -66,6 +66,11 @@ export interface ConnectionRouteDiagnostics {
   readonly crossings: ConnectionRouteCrossing[];
 }
 
+export interface ConnectionRouteCrossingInput {
+  readonly points: readonly Readonly<PipePoint>[];
+  readonly softRoutes: readonly ConnectionRouteSoftRoute[];
+}
+
 export interface ConnectionRouteSuccess {
   readonly ok: true;
   readonly points: PipePoint[];
@@ -92,6 +97,7 @@ export type ConnectionRouteResult = ConnectionRouteSuccess | ConnectionRouteFail
 
 export interface ConnectionRouter {
   route(input: ConnectionRouteInput): ConnectionRouteResult;
+  diagnoseCrossings(input: ConnectionRouteCrossingInput): ConnectionRouteCrossing[];
 }
 
 interface ExpandedObstacle {
@@ -784,5 +790,8 @@ export const connectionRouter: ConnectionRouter = {
     if (invalidInput) return invalidInput;
 
     return findRoute(input, input.mode ?? ConnectionRouteMode.ORTHOGONAL, clearance, leadLength);
+  },
+  diagnoseCrossings(input) {
+    return collectCrossings(input.points, input.softRoutes);
   },
 };

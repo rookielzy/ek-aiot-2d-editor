@@ -21,6 +21,7 @@ import {
 import { normalizeSnappingConfig } from "./stage/createStage/helpers";
 import { createAgentHighlights } from "./stage/createStage/agentHighlights";
 import { createConnectionPortOverlays } from "./stage/createStage/connectionPortOverlays";
+import { createConnectionRouteCrossingRenderer } from "./stage/createStage/connectionRouteCrossings";
 import {
   createConnectionRouteEdit,
   type ConnectionRouteEditHandle,
@@ -153,6 +154,7 @@ export function createStage(
     worldGroup,
     worldBoundsRect,
     nodesGroup,
+    routeCrossingsGroup,
     connectionPortOverlaysGroup,
     agentHighlightsGroup,
     pipeDraftLine,
@@ -325,6 +327,11 @@ export function createStage(
     nodeIdToNode,
     detachTransformer: selection.detachTransformer,
     renderUpdate: nodeRenderUpdate,
+  });
+
+  const connectionRouteCrossings = createConnectionRouteCrossingRenderer({
+    group: routeCrossingsGroup,
+    getBackgroundColor: () => canvasConfig.backgroundColor,
   });
 
   const runtimeDisplay = createRuntimeDisplay({
@@ -572,6 +579,7 @@ export function createStage(
     grid.setGrid(canvas.grid);
 
     worldSize = viewTransform.setWorldSize(getWorldSize(canvas, stageSize));
+    connectionRouteCrossings.sync([...nodeIdToNode.values()], topologicalConnections);
     viewTransform.clampWorldGroupPosition();
     gridLayer.batchDraw();
     worldLayer.batchDraw();
@@ -685,6 +693,7 @@ export function createStage(
       if (stageDestroyed) return;
       lifecycleGeneration += 1;
       nodeRefresh.setNodes(nodes);
+      connectionRouteCrossings.sync(nodes, topologicalConnections);
       connectionRouteEdit?.syncHandles();
       agentHighlights.refresh();
       connectionPortOverlays.refresh();
@@ -697,6 +706,7 @@ export function createStage(
         source: { ...connection.source },
         target: { ...connection.target },
       }));
+      connectionRouteCrossings.sync([...nodeIdToNode.values()], topologicalConnections);
       topologyConnectionDraft.refresh();
       connectionRouteEdit?.syncHandles();
     },

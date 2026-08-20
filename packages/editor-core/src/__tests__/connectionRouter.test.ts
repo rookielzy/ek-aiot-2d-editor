@@ -194,6 +194,52 @@ describe("connectionRouter", () => {
     });
   });
 
+  it("为既有路线稳定诊断多交叉和端点附近交叉", () => {
+    const points = [
+      { x: 0, y: 50 },
+      { x: 100, y: 50 },
+    ];
+    const softRoutes = [
+      {
+        connectionId: "connection-z",
+        points: [
+          { x: 99, y: 0 },
+          { x: 99, y: 100 },
+        ],
+      },
+      {
+        connectionId: "connection-a",
+        points: [
+          { x: 25, y: 0 },
+          { x: 25, y: 50 },
+          { x: 25, y: 100 },
+        ],
+      },
+    ];
+
+    const first = connectionRouter.diagnoseCrossings({ points, softRoutes });
+    const second = connectionRouter.diagnoseCrossings({
+      points,
+      softRoutes: [...softRoutes].reverse(),
+    });
+
+    expect(first).toEqual(second);
+    expect(first).toEqual([
+      {
+        connectionId: "connection-a",
+        point: { x: 25, y: 50 },
+        routeSegmentIndex: 0,
+        softRouteSegmentIndex: 0,
+      },
+      {
+        connectionId: "connection-z",
+        point: { x: 99, y: 50 },
+        routeSegmentIndex: 0,
+        softRouteSegmentIndex: 0,
+      },
+    ]);
+  });
+
   it.each([
     ["orthogonal" as const, true],
     ["free" as const, false],

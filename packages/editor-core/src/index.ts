@@ -77,6 +77,7 @@ export {
 export type {
   ConnectionRouteBounds,
   ConnectionRouteCrossing,
+  ConnectionRouteCrossingInput,
   ConnectionRouteDiagnostics,
   ConnectionRouteEndpoint,
   ConnectionRouteError,

@@ -13,6 +13,7 @@ interface CreateStageTestSpies {
   setConnectionPortClarification: ReturnType<typeof vi.fn<(candidates: unknown[] | null) => void>>;
   refreshConnectionPortOverlays: ReturnType<typeof vi.fn>;
   clearConnectionPortOverlays: ReturnType<typeof vi.fn>;
+  syncConnectionRouteCrossings: ReturnType<typeof vi.fn>;
   setBindingValues: ReturnType<typeof vi.fn>;
   setUiTheme: ReturnType<typeof vi.fn>;
   setUiMessages: ReturnType<typeof vi.fn>;
@@ -89,6 +90,7 @@ async function setupCreateStageModule(): Promise<{
     setConnectionPortClarification: vi.fn(),
     refreshConnectionPortOverlays: vi.fn(),
     clearConnectionPortOverlays: vi.fn(),
+    syncConnectionRouteCrossings: vi.fn(),
     setBindingValues: vi.fn(),
     setUiTheme: vi.fn(),
     setUiMessages: vi.fn(),
@@ -176,6 +178,9 @@ async function setupCreateStageModule(): Promise<{
       refresh: spies.refreshConnectionPortOverlays,
       clear: spies.clearConnectionPortOverlays,
     }),
+  }));
+  vi.doMock("../stage/createStage/connectionRouteCrossings", () => ({
+    createConnectionRouteCrossingRenderer: () => ({ sync: spies.syncConnectionRouteCrossings }),
   }));
   vi.doMock("../stage/createStage/input", () => ({
     createInput: () => ({
@@ -317,6 +322,7 @@ async function setupCreateStageModule(): Promise<{
         },
         worldBoundsRect: {},
         nodesGroup: {},
+        routeCrossingsGroup: {},
         connectionPortOverlaysGroup: transientGroup,
         agentHighlightsGroup: transientGroup,
         pipeDraftLine: {},
@@ -487,6 +493,7 @@ describe("createStage contract", () => {
     expect(spies.setConnectionPortClarification).toHaveBeenCalledTimes(2);
     expect(spies.clearAgentHighlights).toHaveBeenCalledTimes(1);
     expect(spies.refreshConnectionPortOverlays).toHaveBeenCalled();
+    expect(spies.syncConnectionRouteCrossings).toHaveBeenCalledTimes(2);
     expect(spies.clearConnectionPortOverlays).toHaveBeenCalledTimes(1);
     expect(onSelectionChange).not.toHaveBeenCalled();
     expect(spies.setBindingValues).toHaveBeenCalledWith({ "device-1:temp": 25 });
@@ -607,6 +614,7 @@ describe("createStage contract", () => {
     });
     expect(spies.viewCalls[0]).toBe("restore");
     expect(spies.viewCalls.at(-1)).toBe("refresh-text");
+    expect(spies.syncConnectionRouteCrossings).toHaveBeenCalledTimes(1);
 
     for (const invoke of [
       () => stage.zoomBy(1.1),
