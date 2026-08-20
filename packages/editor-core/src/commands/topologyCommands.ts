@@ -375,6 +375,49 @@ function replaceNode(document: EditorDocument, node: NodeInstance): void {
   if (index >= 0) document.nodes[index] = node;
 }
 
+function resolveExistingConnectionRoute(params: {
+  readonly document: EditorDocument;
+  readonly connection: TopologicalConnection;
+  readonly routeNode: NodeInstance;
+  readonly geometry: ConnectionRouteGeometryData;
+  readonly routeMode: "orthogonal" | "free";
+  readonly waypoints: readonly ConnectionRouteWaypoint[];
+}) {
+  const endpoints = validateTopologyEndpoints({
+    document: params.document,
+    sourceEndpoint: params.connection.source,
+    targetEndpoint: params.connection.target,
+    ignoredConnectionId: params.connection.id,
+  });
+  if ("domainError" in endpoints) return endpoints;
+
+  const routed = routeConnection({
+    document: params.document,
+    source: endpoints.source,
+    target: endpoints.target,
+    connectionId: params.connection.id,
+    routeMode: params.routeMode,
+    waypoints: params.waypoints,
+    clearance: params.geometry.clearance,
+    leadLength: params.geometry.leadLength,
+  });
+  if ("domainError" in routed) return routed;
+  const nextRouteNode = updateRouteNode({
+    routeNode: params.routeNode,
+    geometry: params.geometry,
+    routeMode: params.routeMode,
+    waypoints: params.waypoints,
+    points: routed.route.points,
+  });
+  if (!nextRouteNode) {
+    return domainError("invalid_route_input", "Connection route did not contain a usable path", {
+      blockingObstacleIds: [],
+      conflictingWaypointIds: [],
+    });
+  }
+  return { nextRouteNode };
+}
+
 export function rerouteConnectionsForTransformedNodes(
   document: EditorDocument,
   transformedNodeIds: readonly string[],
@@ -390,39 +433,16 @@ export function rerouteConnectionsForTransformedNodes(
     const located = findConnectionRoute(document, connection.id);
     if ("domainError" in located) return located;
     const { routeNode, geometry } = located;
-    const endpoints = validateTopologyEndpoints({
+    const rerouted = resolveExistingConnectionRoute({
       document,
-      sourceEndpoint: connection.source,
-      targetEndpoint: connection.target,
-      ignoredConnectionId: connection.id,
-    });
-    if ("domainError" in endpoints) return endpoints;
-
-    const routed = routeConnection({
-      document,
-      source: endpoints.source,
-      target: endpoints.target,
-      connectionId: connection.id,
-      routeMode: geometry.mode,
-      waypoints: geometry.waypoints,
-      clearance: geometry.clearance,
-      leadLength: geometry.leadLength,
-    });
-    if ("domainError" in routed) return routed;
-    const nextRouteNode = updateRouteNode({
+      connection,
       routeNode,
       geometry,
       routeMode: geometry.mode,
       waypoints: geometry.waypoints,
-      points: routed.route.points,
     });
-    if (!nextRouteNode) {
-      return domainError("invalid_route_input", "Connection route did not contain a usable path", {
-        blockingObstacleIds: [],
-        conflictingWaypointIds: [],
-      });
-    }
-    replaceNode(document, nextRouteNode);
+    if ("domainError" in rerouted) return rerouted;
+    replaceNode(document, rerouted.nextRouteNode);
   }
   return undefined;
 }
@@ -734,42 +754,18 @@ export function createRerouteConnectionCommand(
     const located = findConnectionRoute(draft, value.connectionId);
     if ("domainError" in located) return located;
     const { connection, routeNode, geometry } = located;
-    const endpoints = validateTopologyEndpoints({
-      document: draft,
-      sourceEndpoint: connection.source,
-      targetEndpoint: connection.target,
-      ignoredConnectionId: connection.id,
-    });
-    if ("domainError" in endpoints) return endpoints;
-
     const routeMode = value.routeMode ?? geometry.mode;
     const waypoints = value.waypoints ?? geometry.waypoints;
-    const routed = routeConnection({
+    const rerouted = resolveExistingConnectionRoute({
       document: draft,
-      source: endpoints.source,
-      target: endpoints.target,
-      connectionId: connection.id,
-      routeMode,
-      waypoints,
-      clearance: geometry.clearance,
-      leadLength: geometry.leadLength,
-    });
-    if ("domainError" in routed) return routed;
-    const nextRouteNode = updateRouteNode({
+      connection,
       routeNode,
       geometry,
       routeMode,
       waypoints,
-      points: routed.route.points,
     });
-    if (!nextRouteNode) {
-      return domainError("invalid_route_input", "Connection route did not contain a usable path", {
-        blockingObstacleIds: [],
-        conflictingWaypointIds: [],
-      });
-    }
-
-    replaceNode(draft, nextRouteNode);
+    if ("domainError" in rerouted) return rerouted;
+    replaceNode(draft, rerouted.nextRouteNode);
     const selectionHint = { kind: "replace" as const, nodeIds: [connection.routeNodeId] };
     return {
       output: {
