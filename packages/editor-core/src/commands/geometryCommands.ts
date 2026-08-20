@@ -1,4 +1,4 @@
-import type { MaterialItem, NodeInstance } from "../types/schema";
+import type { EditorDocument, MaterialItem, NodeInstance } from "../types/schema";
 import { fallbackRenderTypeForNodeType, shouldKeepRatioForRenderType } from "../utils/render";
 import { issueDocumentCommand } from "./commandIssuer";
 import {
@@ -9,6 +9,7 @@ import {
   type ProjectedVisualNodePatch,
   type RawVisualNodePatch,
 } from "./spatialCommandSupport";
+import { rerouteConnectionsForTransformedNodes } from "./topologyCommands";
 import type { DeepReadonly, DocumentCommand } from "./types";
 
 export type AlignKind = "left" | "right" | "top" | "bottom" | "hcenter" | "vcenter";
@@ -103,6 +104,20 @@ const MOVE_FIELDS = ["x", "y"] as const;
 const TRANSFORM_FIELDS = ["x", "y", "width", "height", "rotation", "scaleX", "scaleY"] as const;
 const APPEARANCE_FIELDS = ["opacity", "fill", "stroke", "strokeWidth"] as const;
 
+function applySpatialNodeUpdate(
+  draft: EditorDocument,
+  nextNodes: NodeInstance[] | undefined,
+):
+  | Exclude<ReturnType<typeof rerouteConnectionsForTransformedNodes>, undefined>
+  | Record<string, never> {
+  if (!nextNodes) return {};
+  const transformedNodeIds = nextNodes.flatMap((node, index) =>
+    node === draft.nodes[index] ? [] : [node.id],
+  );
+  draft.nodes = nextNodes;
+  return rerouteConnectionsForTransformedNodes(draft, transformedNodeIds) ?? {};
+}
+
 function createFinalVisualCommand(
   type:
     | "node.visual.move"
@@ -115,6 +130,9 @@ function createFinalVisualCommand(
   const intent: FinalVisualCommandIntent = { patches: projectVisualPatches(patches, fields) };
   return issueDocumentCommand({ type }, intent, (draft, frozenIntent) => {
     const nextNodes = resolveNodesWithVisualPatches(draft.nodes, frozenIntent.patches);
+    if (type === "node.visual.move" || type === "node.visual.transform") {
+      return applySpatialNodeUpdate(draft, nextNodes);
+    }
     if (nextNodes) draft.nodes = nextNodes;
     return {};
   });
@@ -223,8 +241,7 @@ export function createNudgeNodesCommand(
     intent,
     (draft, frozenIntent) => {
       const nextNodes = resolveNodesWithNudge(draft.nodes, frozenIntent.targetIds, frozenIntent);
-      if (nextNodes) draft.nodes = nextNodes;
-      return {};
+      return applySpatialNodeUpdate(draft, nextNodes);
     },
   );
 }
@@ -477,8 +494,7 @@ export function createAlignNodesCommand(input: AlignNodesCommandInput): Document
       frozenIntent.targetIds,
       frozenIntent.kind,
     );
-    if (nextNodes) draft.nodes = nextNodes;
-    return {};
+    return applySpatialNodeUpdate(draft, nextNodes);
   });
 }
 
@@ -496,8 +512,7 @@ export function createDistributeNodesCommand(input: DistributeNodesCommandInput)
         frozenIntent.targetIds,
         frozenIntent.kind,
       );
-      if (nextNodes) draft.nodes = nextNodes;
-      return {};
+      return applySpatialNodeUpdate(draft, nextNodes);
     },
   );
 }
@@ -519,8 +534,7 @@ export function createMatchNodeSizesCommand(input: MatchNodeSizesCommandInput): 
         frozenIntent.keepRatioDecisions,
         frozenIntent.kind,
       );
-      if (nextNodes) draft.nodes = nextNodes;
-      return {};
+      return applySpatialNodeUpdate(draft, nextNodes);
     },
   );
 }

@@ -2,9 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createHeadlessEditor,
+  createMoveNodesCommand,
+  createNudgeNodesCommand,
   createReconnectTopologyConnectionCommand,
   createRerouteConnectionCommand,
   createTopologyConnectionCommand,
+  createTransformNodesCommand,
   EditorSchemaVersion,
   parseEditorDocumentJson,
   type EditorDocument,
@@ -104,6 +107,62 @@ function buildConnectedDocument(): EditorDocument {
   return editor.exportDocument();
 }
 
+function buildMultiConnectedDocument(
+  options: { blockSecondMovedPort?: boolean } = {},
+): EditorDocument {
+  const document = buildDocument();
+  if (options.blockSecondMovedPort) {
+    document.nodes[0]!.connectionPorts![0]!.position.y = 0.25;
+  }
+  document.nodes[0]!.connectionPorts!.push({
+    id: "drain",
+    name: "drain",
+    role: "outlet",
+    category: "process-piping",
+    medium: "water",
+    position: { x: 1, y: 0.75 },
+    outward: { x: 1, y: 0 },
+  });
+  const secondTank = buildDevice({
+    id: "tank-2",
+    x: 160,
+    role: "inlet",
+    portId: "inlet",
+    outwardX: -1,
+  });
+  secondTank.visual.y = 120;
+  document.nodes.push(secondTank);
+  if (options.blockSecondMovedPort) {
+    document.nodes.push(buildObstacle("blocker", 79, 29, 2, 2));
+  }
+  const editor = createHeadlessEditor({ initialDocument: document });
+  for (const [sourcePortId, targetNodeId] of [
+    ["discharge", "tank"],
+    ["drain", "tank-2"],
+  ] as const) {
+    const result = editor.execute(
+      createTopologyConnectionCommand({
+        source: { nodeId: "pump", portId: sourcePortId },
+        target: { nodeId: targetNodeId, portId: "inlet" },
+        routeMode: "free",
+      }),
+    );
+    if (result.status !== "changed") throw new Error("Expected multi-connected fixture");
+  }
+  return editor.exportDocument();
+}
+
+function routeWorldStart(document: EditorDocument, routeNodeId: string): { x: number; y: number } {
+  const route = document.nodes.find((node) => node.id === routeNodeId);
+  if (route?.geometryData?.kind !== "connection_route") {
+    throw new Error(`Expected connection route ${routeNodeId}`);
+  }
+  return {
+    x: route.visual.x + route.geometryData.points[0]!.x,
+    y: route.visual.y + route.geometryData.points[0]!.y,
+  };
+}
+
 function addReconnectTarget(document: EditorDocument): void {
   document.nodes.push(
     buildDevice({ id: "tank-2", x: 240, role: "inlet", portId: "inlet", outwardX: -1 }),
@@ -111,6 +170,147 @@ function addReconnectTarget(document: EditorDocument): void {
 }
 
 describe("topology connection through HeadlessEditor", () => {
+  it("reroutes a connected device transform in one undoable document change", () => {
+    const editor = createHeadlessEditor({ initialDocument: buildConnectedDocument() });
+    const before = editor.exportDocument();
+    const connectionBefore = before.topologicalConnections[0]!;
+    const routeBefore = before.nodes.find((node) => node.id === connectionBefore.routeNodeId)!;
+    const listener = vi.fn();
+    const documentListener = vi.fn();
+    editor.subscribe(listener);
+    editor.subscribeDocumentChanges(documentListener);
+
+    expect(
+      editor.execute(
+        createTransformNodesCommand([{ id: "pump", patch: { x: 20, y: 10, rotation: 90 } }]),
+      ),
+    ).toEqual({ status: "changed" });
+
+    const after = editor.exportDocument();
+    expect(after.topologicalConnections).toEqual(before.topologicalConnections);
+    const routeAfter = after.nodes.find((node) => node.id === connectionBefore.routeNodeId)!;
+    expect(routeAfter.id).toBe(routeBefore.id);
+    expect(routeAfter.geometryData).toMatchObject({
+      kind: "connection_route",
+      connectionId: connectionBefore.id,
+      mode: "free",
+      waypoints: [{ id: "waypoint-1", position: { x: 100, y: 60 } }],
+    });
+    if (routeAfter.geometryData?.kind !== "connection_route") {
+      throw new Error("Expected transformed connection route");
+    }
+    expect(routeAfter.visual.x + routeAfter.geometryData.points[0]!.x).toBeCloseTo(0);
+    expect(routeAfter.visual.y + routeAfter.geometryData.points[0]!.y).toBeCloseTo(50);
+    expect(editor.getSnapshot()).toMatchObject({
+      documentRevision: 1,
+      capabilities: { canUndo: true, canRedo: false },
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(documentListener).toHaveBeenCalledTimes(1);
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(before);
+    expect(editor.redo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(after);
+  });
+
+  it("reroutes a mirrored connected device through its projected port pose", () => {
+    const editor = createHeadlessEditor({ initialDocument: buildConnectedDocument() });
+    const before = editor.exportDocument();
+    const connection = before.topologicalConnections[0]!;
+
+    expect(
+      editor.execute(createTransformNodesCommand([{ id: "pump", patch: { scaleX: -1 } }])),
+    ).toEqual({ status: "changed" });
+
+    const after = editor.exportDocument();
+    expect(after.nodes.find((node) => node.id === "pump")?.visual.scaleX).toBe(-1);
+    const route = after.nodes.find((node) => node.id === connection.routeNodeId)!;
+    if (route.geometryData?.kind !== "connection_route") {
+      throw new Error("Expected mirrored connection route");
+    }
+    expect(route.visual.x + route.geometryData.points[0]!.x).toBeCloseTo(-40);
+    expect(route.visual.y + route.geometryData.points[0]!.y).toBeCloseTo(20);
+    expect(after.topologicalConnections).toEqual(before.topologicalConnections);
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(before);
+    expect(editor.redo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(after);
+  });
+
+  it("reroutes every connection of a moved device in one history entry", () => {
+    const editor = createHeadlessEditor({ initialDocument: buildMultiConnectedDocument() });
+    const before = editor.exportDocument();
+    const routeNodeIds = before.topologicalConnections.map((connection) => connection.routeNodeId);
+
+    expect(
+      editor.execute(createMoveNodesCommand([{ id: "pump", patch: { x: 20, y: 20 } }])),
+    ).toEqual({ status: "changed" });
+
+    const after = editor.exportDocument();
+    expect(after.topologicalConnections).toEqual(before.topologicalConnections);
+    expect(after.topologicalConnections.map((connection) => connection.routeNodeId)).toEqual(
+      routeNodeIds,
+    );
+    expect(routeWorldStart(after, routeNodeIds[0]!)).toEqual({ x: 60, y: 40 });
+    expect(routeWorldStart(after, routeNodeIds[1]!)).toEqual({ x: 60, y: 50 });
+    expect(editor.getSnapshot()).toMatchObject({
+      documentRevision: 1,
+      capabilities: { canUndo: true, canRedo: false },
+    });
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(before);
+    expect(editor.undo()).toEqual({ status: "no-op" });
+    expect(editor.redo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(after);
+  });
+
+  it("rolls back a multi-connection move when one transformed route is blocked", () => {
+    const editor = createHeadlessEditor({
+      initialDocument: buildMultiConnectedDocument({ blockSecondMovedPort: true }),
+    });
+    const listener = vi.fn();
+    const documentListener = vi.fn();
+    editor.subscribe(listener);
+    editor.subscribeDocumentChanges(documentListener);
+    const before = editor.getSnapshot();
+
+    expect(
+      editor.execute(createMoveNodesCommand([{ id: "pump", patch: { x: 40 } }])),
+    ).toMatchObject({
+      status: "failed",
+      reason: "execution-error",
+      domainError: {
+        code: "route_not_found",
+        details: { blockingObstacleIds: ["blocker"] },
+      },
+    });
+
+    expect(editor.getSnapshot()).toBe(before);
+    expect(editor.getSnapshot()).toMatchObject({
+      documentRevision: 0,
+      capabilities: { canUndo: false, canRedo: false },
+    });
+    expect(listener).not.toHaveBeenCalled();
+    expect(documentListener).not.toHaveBeenCalled();
+  });
+
+  it("reroutes a connected device moved by a spatial geometry command", () => {
+    const editor = createHeadlessEditor({ initialDocument: buildConnectedDocument() });
+    const connection = editor.getSnapshot().document.topologicalConnections[0]!;
+
+    expect(editor.execute(createNudgeNodesCommand(["pump"], { dx: 5, dy: -5 }))).toEqual({
+      status: "changed",
+    });
+
+    expect(routeWorldStart(editor.exportDocument(), connection.routeNodeId)).toEqual({
+      x: 45,
+      y: 15,
+    });
+  });
+
   it("creates one connection and its canonical route in one history entry", () => {
     vi.spyOn(crypto, "randomUUID")
       .mockReturnValueOnce("00000000-0000-4000-8000-000000000101")

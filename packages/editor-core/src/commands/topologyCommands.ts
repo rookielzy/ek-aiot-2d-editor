@@ -375,6 +375,58 @@ function replaceNode(document: EditorDocument, node: NodeInstance): void {
   if (index >= 0) document.nodes[index] = node;
 }
 
+export function rerouteConnectionsForTransformedNodes(
+  document: EditorDocument,
+  transformedNodeIds: readonly string[],
+): ReturnType<typeof domainError> | undefined {
+  const transformedNodeIdSet = new Set(transformedNodeIds);
+  const affectedConnections = document.topologicalConnections.filter(
+    (connection) =>
+      transformedNodeIdSet.has(connection.source.nodeId) ||
+      transformedNodeIdSet.has(connection.target.nodeId),
+  );
+
+  for (const connection of affectedConnections) {
+    const located = findConnectionRoute(document, connection.id);
+    if ("domainError" in located) return located;
+    const { routeNode, geometry } = located;
+    const endpoints = validateTopologyEndpoints({
+      document,
+      sourceEndpoint: connection.source,
+      targetEndpoint: connection.target,
+      ignoredConnectionId: connection.id,
+    });
+    if ("domainError" in endpoints) return endpoints;
+
+    const routed = routeConnection({
+      document,
+      source: endpoints.source,
+      target: endpoints.target,
+      connectionId: connection.id,
+      routeMode: geometry.mode,
+      waypoints: geometry.waypoints,
+      clearance: geometry.clearance,
+      leadLength: geometry.leadLength,
+    });
+    if ("domainError" in routed) return routed;
+    const nextRouteNode = updateRouteNode({
+      routeNode,
+      geometry,
+      routeMode: geometry.mode,
+      waypoints: geometry.waypoints,
+      points: routed.route.points,
+    });
+    if (!nextRouteNode) {
+      return domainError("invalid_route_input", "Connection route did not contain a usable path", {
+        blockingObstacleIds: [],
+        conflictingWaypointIds: [],
+      });
+    }
+    replaceNode(document, nextRouteNode);
+  }
+  return undefined;
+}
+
 function uniqueIds(ids: readonly string[]): string[] {
   return [...new Set(ids)];
 }

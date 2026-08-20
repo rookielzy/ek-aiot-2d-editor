@@ -28,7 +28,7 @@ type VisualPatchOperation =
     }
   | { readonly field: "visible"; readonly value: boolean }
   | { readonly field: "fill" | "stroke"; readonly value: string }
-  | { readonly field: "scaleX" | "scaleY" };
+  | { readonly field: "scaleX" | "scaleY"; readonly value: number };
 
 export type ProjectedVisualNodePatch = {
   readonly id: string;
@@ -81,7 +81,7 @@ function projectOperation(field: VisualField, value: unknown): VisualPatchOperat
       return typeof value === "string" && value.length > 0 ? { field, value } : undefined;
     case "scaleX":
     case "scaleY":
-      return typeof value === "number" ? { field } : undefined;
+      return typeof value === "number" && Number.isFinite(value) ? { field, value } : undefined;
   }
 }
 
@@ -209,12 +209,14 @@ export function resolveNodesWithVisualPatches(
           }
           break;
         case "scaleX":
-        case "scaleY":
-          if (!isPipe && nextVisual[operation.field] !== 1) {
-            nextVisual[operation.field] = 1;
+        case "scaleY": {
+          const value = operation.value < 0 ? -1 : 1;
+          if (!isPipe && nextVisual[operation.field] !== value) {
+            nextVisual[operation.field] = value;
             visualChanged = true;
           }
           break;
+        }
       }
     }
 
