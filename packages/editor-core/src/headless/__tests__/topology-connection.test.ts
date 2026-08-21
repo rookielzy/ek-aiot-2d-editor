@@ -393,6 +393,31 @@ describe("topology connection through HeadlessEditor", () => {
     expect(editor.exportDocument()).toEqual(after);
   });
 
+  it("reroutes a resized connected device through its projected port pose", () => {
+    const editor = createHeadlessEditor({ initialDocument: buildConnectedDocument() });
+    const before = editor.exportDocument();
+    const connection = before.topologicalConnections[0]!;
+
+    expect(
+      editor.execute(
+        createTransformNodesCommand([{ id: "pump", patch: { width: 80, height: 60 } }]),
+      ),
+    ).toEqual({ status: "changed" });
+
+    const after = editor.exportDocument();
+    expect(after.topologicalConnections).toEqual(before.topologicalConnections);
+    expect(routeWorldStart(after, connection.routeNodeId)).toEqual({ x: 80, y: 30 });
+    expect(editor.getSnapshot()).toMatchObject({
+      documentRevision: 1,
+      capabilities: { canUndo: true, canRedo: false },
+    });
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(before);
+    expect(editor.redo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(after);
+  });
+
   it("reroutes every connection of a moved device in one history entry", () => {
     const editor = createHeadlessEditor({ initialDocument: buildMultiConnectedDocument() });
     const before = editor.exportDocument();

@@ -90,13 +90,19 @@ describe("complete manual topology workflow acceptance", () => {
       ).status,
     ).toBe("changed");
     const originalConnection = editor.exportDocument().topologicalConnections[0]!;
+    const originalRoute = worldRoutePoints(editor.exportDocument(), originalConnection.routeNodeId);
 
     expect(
       editor.execute(
         createTransformNodesCommand([{ id: "pump", patch: { rotation: 37, x: 20, y: 10 } }]),
       ).status,
     ).toBe("changed");
-    expect(editor.exportDocument().topologicalConnections).toEqual([originalConnection]);
+    const transformed = editor.exportDocument();
+    expect(transformed.topologicalConnections).toEqual([originalConnection]);
+    const transformedRoute = worldRoutePoints(transformed, originalConnection.routeNodeId);
+    expect(transformedRoute).not.toEqual(originalRoute);
+    expect(transformedRoute[0]!.x).toBeCloseTo(39.9091, 4);
+    expect(transformedRoute[0]!.y).toBeCloseTo(50.04531, 4);
 
     editor.setSelectedNodeIds(["pump", "tank"]);
     expect(editor.copySelectedNodes()).toEqual({ status: "copied", changed: true });
