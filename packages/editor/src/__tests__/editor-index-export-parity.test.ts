@@ -3,11 +3,35 @@ import { describe, expect, it } from "vitest";
 import * as core from "@ek-aiot/2d-editor-core";
 
 import * as editorIndex from "../index";
+import type {
+  ConnectionRerouteRequestPayload,
+  ConnectionRouteWaypointsCommitPayload,
+  CreateStageOptions,
+  CreateTopologyConnectionCommitPayload,
+  TopologyReconnectCommitPayload,
+} from "../index";
 import * as protocolV1 from "../runtime/protocolV1";
 import * as protocolV1Client from "../runtime/protocolV1Client";
 import * as requiredBindingKeys from "../runtime/requiredBindingKeys";
 
 describe("editor index export parity", () => {
+  it("exposes canonical topology stage intents to hosts", () => {
+    const observed: Array<
+      | CreateTopologyConnectionCommitPayload
+      | TopologyReconnectCommitPayload
+      | ConnectionRouteWaypointsCommitPayload
+      | ConnectionRerouteRequestPayload
+    > = [];
+    const options: CreateStageOptions = {
+      onTopologyConnectionCreateCommit: (payload) => observed.push(payload),
+      onTopologyReconnectCommit: (payload) => observed.push(payload),
+      onConnectionRouteWaypointsCommit: (payload) => observed.push(payload),
+      onConnectionRerouteRequest: (payload) => observed.push(payload),
+    };
+
+    expect(options).toBeDefined();
+  });
+
   it("保留 editor 壳层导出并确保 runtime 导出与 core 单源一致", () => {
     expect(editorIndex.EditorShell).toBeDefined();
     expect(editorIndex.createEditorStore).toBeTypeOf("function");
@@ -33,6 +57,10 @@ describe("editor index export parity", () => {
     expect(editorIndex.createRuntimeHttpDatasetConnector).toBe(
       core.createRuntimeHttpDatasetConnector,
     );
+    expect(editorIndex.createStage).toBe(core.createStage);
+    expect(editorIndex.createPromoteVisualConnectionCommand).toBe(
+      core.createPromoteVisualConnectionCommand,
+    );
     expect(editorIndex.mapRuntimeDatasetResponse).toBe(core.mapRuntimeDatasetResponse);
     expect(editorIndex.buildRuntimeDatasetFetchRequest).toBe(core.buildRuntimeDatasetFetchRequest);
     expect(editorIndex.createTopologyBranchCommand).toBe(core.createTopologyBranchCommand);
@@ -41,6 +69,8 @@ describe("editor index export parity", () => {
       core.createReconnectTopologyConnectionCommand,
     );
     expect(editorIndex.createRerouteConnectionCommand).toBe(core.createRerouteConnectionCommand);
+    expect(editorIndex.classifyTopologyConnectionPort).toBe(core.classifyTopologyConnectionPort);
+    expect(editorIndex.FIRST_ENABLED_CONNECTION_CATEGORY).toBe("process-piping");
 
     expect(editorIndex.parseBindingValuesServerMessageV1).toBe(
       core.parseBindingValuesServerMessageV1,

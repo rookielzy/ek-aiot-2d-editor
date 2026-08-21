@@ -55,6 +55,9 @@
   - 上述两种节点均要求 geometry 与 node type 一致且必填
 - `connectionPorts?: ConnectionPort[]`：从物料端口定义复制到实例的稳定端口快照
 
+实例快照是文档拓扑的权威来源。session 中的 material 目录只决定新实例的初始快照；后续
+material 定义变化不会修改、补全或重新解释已保存节点的端口。更新既有端口必须经过显式迁移。
+
 ### `ConnectionPort`
 
 `MaterialItem.connectionPorts?` 与 `NodeInstance.connectionPorts?` 使用同一契约：
@@ -345,7 +348,7 @@ JSONPath filter、通配符或表达式。
           "id": "supply",
           "name": "供水口",
           "role": "outlet",
-          "category": "water",
+          "category": "process-piping",
           "medium": "chilled-water",
           "position": { "x": 1, "y": 0.5 },
           "outward": { "x": 1, "y": 0 }

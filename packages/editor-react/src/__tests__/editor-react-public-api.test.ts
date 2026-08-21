@@ -2,7 +2,10 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import * as core from "@ek-aiot/2d-editor-core";
+
 import * as api from "../index";
+import type { CreateStageOptions, CreateTopologyConnectionCommitPayload } from "../index";
 
 function collectSourceFiles(dir: string): string[] {
   const files: string[] = [];
@@ -20,6 +23,15 @@ function collectSourceFiles(dir: string): string[] {
 }
 
 describe("editor-react public api", () => {
+  it("exposes canonical topology stage intents to React hosts", () => {
+    const observed: CreateTopologyConnectionCommitPayload[] = [];
+    const options: CreateStageOptions = {
+      onTopologyConnectionCreateCommit: (payload) => observed.push(payload),
+    };
+
+    expect(options).toBeDefined();
+  });
+
   it("暴露 React shell/toolbar/hotkeys/controller 入口，并保持 Vue/Pinia-free", () => {
     const record = api as Record<string, unknown>;
 
@@ -27,6 +39,14 @@ describe("editor-react public api", () => {
     expect(record.EditorToolbar).toBeTypeOf("function");
     expect(record.CanvasHost).toBeTypeOf("function");
     expect(record.createEditorController).toBeTypeOf("function");
+    expect(record.createStage).toBe(core.createStage);
+    expect(record.classifyTopologyConnectionPort).toBe(core.classifyTopologyConnectionPort);
+    expect(record.createPromoteVisualConnectionCommand).toBe(
+      core.createPromoteVisualConnectionCommand,
+    );
+    expect(record.createTopologyBranchCommand).toBe(core.createTopologyBranchCommand);
+    expect(record.EditorSchemaVersion).toBe(core.EditorSchemaVersion);
+    expect(record.FIRST_ENABLED_CONNECTION_CATEGORY).toBe("process-piping");
     expect(record.createReactEditorToolPort).toBeTypeOf("function");
     expect(record.EditorControllerProvider).toBeTypeOf("function");
     expect(record.useEditorController).toBeTypeOf("function");

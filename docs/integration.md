@@ -430,6 +430,34 @@ const useEditorBStore = createEditorStore("editor-b");
 - 宿主若同时使用 `<EditorShell store-id="editor-a" />`，两边会绑定到同一实例 store
 - 不需要额外创建私有 Pinia；仍使用宿主 app 已注入的 Pinia
 
+### 5.6 Schema v2 与拓扑连接集成
+
+宿主导入 JSON 时应先调用 `parseEditorDocumentJson()`。它接受 v1 与 v2，成功结果始终是
+canonical v2：v1 的视觉 `pipe_path` 原样保留，节点不会被猜测性补充端口，且
+`topologicalConnections` 初始化为空集合。导出始终写出 v2。
+
+`MaterialItem.connectionPorts` 只为新实例提供默认端口定义。实例创建时会把有效定义复制到
+`NodeInstance.connectionPorts`；从此文档内的实例快照是端口几何、兼容性和拓扑解析的唯一
+权威来源。宿主替换运行时 material 目录不会回写或重新解释既有实例，端口升级必须作为显式
+文档迁移完成。
+
+视觉连接与拓扑连接是两套并存的领域对象：
+
+- `pipe_path` / `pipes.create(points)` 保存世界坐标折线，不保存端口引用，设备变换后不跟随。
+- `TopologicalConnection` 保存明确的 `{ nodeId, portId }` 两端事实；其 `connection_route` 是
+  一对一、可重新生成的路径投影。
+- 空间接近、视觉重合和路径交叉都不会创建拓扑。视觉管道只有通过
+  `createPromoteVisualConnectionCommand()` 并明确指定两端端口，才能原子升级。
+
+宿主可从 `@ek-aiot/2d-editor`、`@ek-aiot/2d-editor-core` 或
+`@ek-aiot/2d-editor-react` 根入口取得同一套 v2 类型、`ConnectionRouter` 结果、拓扑命令与
+stage callback payload。写操作统一通过 HeadlessEditor/Store 的命令边界执行；失败的拓扑命令
+不会改变 document revision、history、selection 或 clipboard，也不会发送 document change。
+
+当前唯一允许创建的连接类别是导出的 `FIRST_ENABLED_CONNECTION_CATEGORY`，值为
+`"process-piping"`。类型模型仍保留结构化 category 以便后续扩展，但 electrical/data 在具备
+各自兼容、路由与呈现规则前不可创建。
+
 ## 6. 样式（Tailwind / 非 Tailwind）
 
 编辑器 UI 使用 Tailwind class。

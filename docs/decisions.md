@@ -60,13 +60,10 @@
   - 编辑器组件：`packages/editor/src/app/**`
   - playground 示例：`apps/playground/src/styles/tailwind.css`
 
-## D6：Schema 版本策略：保持 `schemaVersion=1`（v1 扩字段）
+## D6：Schema 版本策略（已被 v2 拓扑文档演进取代）
 
-- 结论：`EditorSchemaVersion` 保持为 `1`；不做 v1→v2 migration
-- 动机：
-  - 当前能力通过可选字段扩展即可承载（pipe + runtime 规则）
-  - 避免引入版本迁移链路与外部联动成本
-- 代价：
-  - 外部不能用版本号判断字段集变化；需按字段 presence 适配
-- 未来：
-  - 若要升 `schemaVersion=2`，需同步 codec/migration/docs（另起里程碑）
+- 原结论：早期 pipe + runtime 规则阶段保持 `schemaVersion=1`。
+- 取代原因：端口快照、独立拓扑连接与一对一连接路径需要可判别的文档边界。
+- 当前结论：`EditorSchemaVersion = 2`；codec 接受 v1/v2，把 v1 迁移为无端口快照、空拓扑
+  集合的 canonical v2，且不会从视觉管道推断拓扑。
+- 当前契约：见 `docs/schema.md`、ADR-0058 与 ADR-0059。

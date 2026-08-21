@@ -4,7 +4,13 @@ import { describe, expect, it, vi } from "vitest";
 
 const mocked = vi.hoisted(() => {
   return {
-    storeMap: new Map<string, { addNodeFromMaterial: ReturnType<typeof vi.fn> }>(),
+    storeMap: new Map<
+      string,
+      {
+        addNodeFromMaterial: ReturnType<typeof vi.fn>;
+        resetDocument: ReturnType<typeof vi.fn>;
+      }
+    >(),
   };
 });
 
@@ -44,6 +50,7 @@ vi.mock("@ek-aiot/2d-editor", async () => {
 
       const store = {
         addNodeFromMaterial: vi.fn(() => ({ status: "changed", changed: true, nodeId: "demo" })),
+        resetDocument: vi.fn(() => ({ status: "applied", documentChanged: true })),
       };
       mocked.storeMap.set(storeId, store);
       return store;
@@ -59,6 +66,21 @@ vi.mock("@ek-aiot/2d-editor", async () => {
     EditorThemeMode: { SYSTEM: "system", LIGHT: "light", DARK: "dark" },
     MaterialCategory: { HVAC: "hvac", SENSOR: "sensor", BASIC_SHAPE: "basic_shape" },
     MaterialMergeStrategy: { APPEND: "append", REPLACE: "replace" },
+    createBuiltinMaterials: () =>
+      ["pump", "air_receiver_tank", "valve"].map((type) => ({
+        type,
+        name: type,
+        category: "hvac",
+        thumbnail: "",
+        defaultVisual: { width: 160, height: 120, renderType: "rect" },
+      })),
+    parseEditorDocumentJson: (raw: string) => {
+      const value = JSON.parse(raw);
+      return {
+        ok: true,
+        value: { ...value, schemaVersion: 2, topologicalConnections: [] },
+      };
+    },
   };
 });
 
@@ -103,6 +125,20 @@ describe("playground core migration smoke", () => {
         materialType: "rect",
         dropWorld: { x: 160, y: 120 },
       });
+
+      findButtonByText(root, "Load topology fixture").click();
+      expect(mocked.storeMap.get("playground-main")?.resetDocument).toHaveBeenCalledWith(
+        expect.objectContaining({
+          schemaVersion: 2,
+          nodes: expect.arrayContaining([
+            expect.objectContaining({ id: "pump", connectionPorts: expect.any(Array) }),
+            expect.objectContaining({ id: "tank", connectionPorts: expect.any(Array) }),
+          ]),
+          topologicalConnections: [],
+        }),
+        "playground-topology-fixture:pump-tank",
+        "replace",
+      );
 
       const modeSelect = root.querySelectorAll<HTMLSelectElement>("select")[0];
       if (!modeSelect) throw new Error("Mode select not found");

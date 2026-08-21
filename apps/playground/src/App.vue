@@ -24,9 +24,15 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
 import { createPlaygroundAgentConfig } from "./fakeAgent";
 import { createHttpAgentConfig } from "./httpAgentTransport";
+import {
+  TOPOLOGY_FIXTURE_OPTIONS,
+  createProcessTopologyMaterials,
+  createTopologyFixtureDocument,
+  type TopologyFixtureId,
+} from "./topologyFixtures";
 
 type LayoutControlValue = "auto" | EditorLayoutType;
-type MaterialsPreset = "builtin-only" | "brand-complete" | "brand-missing";
+type MaterialsPreset = "builtin-only" | "brand-complete" | "brand-missing" | "process-topology";
 
 const mode = ref<EditorModeType>(EditorMode.EDIT);
 const theme = ref<EditorThemeModeType>(EditorThemeMode.SYSTEM);
@@ -38,6 +44,7 @@ const multiInstance = ref(false);
 const controlsDrawerOpen = ref(false);
 const materialStrategy = ref<MaterialMergeStrategyType>(MaterialMergeStrategy.APPEND);
 const materialsPreset = ref<MaterialsPreset>("builtin-only");
+const topologyFixtureId = ref<TopologyFixtureId>("pump-tank");
 const tempInInput = ref("12.3");
 const tempOutInput = ref("7.1");
 const emptyBindingValues: BindingValues = {};
@@ -197,6 +204,18 @@ function addDemoDatasetToMainStore(): void {
   });
 }
 
+function loadTopologyFixture(): void {
+  mode.value = EditorMode.EDIT;
+  multiInstance.value = false;
+  materialStrategy.value = MaterialMergeStrategy.APPEND;
+  materialsPreset.value = "process-topology";
+  mainEditorStore.resetDocument(
+    createTopologyFixtureDocument(topologyFixtureId.value),
+    `playground-topology-fixture:${topologyFixtureId.value}`,
+    "replace",
+  );
+}
+
 function addDemoNodeToLeftStore(): void {
   addDemoNode(leftEditorStore);
 }
@@ -221,6 +240,7 @@ const runtimeDatasetVariables = computed<RuntimeDatasetVariableValues>(() => ({
 
 const runtimeMaterials = computed<MaterialItem[]>(() => {
   if (materialsPreset.value === "brand-complete") return brandCompleteMaterials;
+  if (materialsPreset.value === "process-topology") return createProcessTopologyMaterials();
   return [];
 });
 
@@ -298,11 +318,15 @@ const behaviorHints = computed<string[]>(() => {
   } else if (materialsPreset.value === "brand-complete") {
     hints.push("materialsPreset=brand-complete；提供 `brand_pump` 自定义 svg 物料");
     hints.push("演示步骤：切到 replace，拖入 `Brand Pump`，再把 preset 改成 brand-missing");
-  } else {
+  } else if (materialsPreset.value === "brand-missing") {
     hints.push(
       "materialsPreset=brand-missing；runtime materials 为空，用于复现 missing material warning",
     );
     hints.push("若画布已有 `brand_pump` 节点，此时应出现 Canvas 告警占位与右侧 warning");
+  } else {
+    hints.push(
+      `materialsPreset=process-topology；fixture=${topologyFixtureId.value}；仅启用 process-piping`,
+    );
   }
 
   return hints;
@@ -425,6 +449,7 @@ const behaviorHints = computed<string[]>(() => {
                     <option value="builtin-only">builtin-only</option>
                     <option value="brand-complete">brand-complete</option>
                     <option value="brand-missing">brand-missing</option>
+                    <option value="process-topology">process-topology</option>
                   </select>
                 </label>
 
@@ -507,6 +532,28 @@ const behaviorHints = computed<string[]>(() => {
               <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
                 `replace + brand-missing`：已有 `brand_pump` 节点应显示 missing material warning
               </div>
+            </div>
+
+            <div v-if="!multiInstance" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label class="block text-xs font-medium text-slate-700">
+                <div class="mb-1">topology fixture</div>
+                <select v-model="topologyFixtureId" :class="playgroundInputClass">
+                  <option
+                    v-for="fixture in TOPOLOGY_FIXTURE_OPTIONS"
+                    :key="fixture.id"
+                    :value="fixture.id"
+                  >
+                    {{ fixture.label }}
+                  </option>
+                </select>
+              </label>
+              <button
+                type="button"
+                :class="playgroundActionButtonClass"
+                @click="loadTopologyFixture"
+              >
+                Load topology fixture
+              </button>
             </div>
 
             <div class="flex flex-wrap items-center gap-2">

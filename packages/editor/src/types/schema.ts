@@ -12,6 +12,7 @@ export {
 export type {
   CanvasConfig,
   CanvasGridConfig,
+  CanvasSnappingConfig,
   ConnectionPort,
   ConnectionPortRole as ConnectionPortRoleType,
   ConnectionRouteGeometryData,
@@ -19,6 +20,7 @@ export type {
   DataBindingItem,
   EditorDocument,
   EditorSchemaVersion as EditorSchemaVersionType,
+  HexColor,
   MaterialCategory as MaterialCategoryType,
   MaterialItem,
   MaterialRenderType,
