@@ -828,6 +828,32 @@ describe("HeadlessEditor instance connection-port labels", () => {
       domainError: { code: ConnectionPortCommandErrorCode.OCCUPIED_PORT },
     });
     expect(editor.getSnapshot()).toBe(before);
+  });
+
+  it("atomically moves an occupied port and reroutes its connection through one history entry", () => {
+    const source = buildNode("source", { ports: [buildPort("supply", "Supply")] });
+    const target = buildNode("target", { ports: [buildPort("return", "Return")] });
+    source.connectionPorts![0]!.role = "outlet";
+    source.connectionPorts![0]!.position = { x: 1, y: 0.5 };
+    target.connectionPorts![0]!.role = "inlet";
+    target.connectionPorts![0]!.position = { x: 0, y: 0.5 };
+    target.visual.x = 320;
+    const editor = createHeadlessEditor({ initialDocument: buildDocument([source, target]) });
+    expect(
+      editor.execute(
+        createTopologyConnectionCommand({
+          source: { nodeId: "source", portId: "supply" },
+          target: { nodeId: "target", portId: "return" },
+        }),
+      ),
+    ).toMatchObject({ status: "changed" });
+    const before = editor.exportDocument();
+    const connection = before.topologicalConnections[0]!;
+    const routeBefore = before.nodes.find((node) => node.id === connection.routeNodeId)!;
+    const listener = vi.fn();
+    const documentListener = vi.fn();
+    editor.subscribe(listener);
+    editor.subscribeDocumentChanges(documentListener);
 
     expect(
       editor.execute(
@@ -838,10 +864,148 @@ describe("HeadlessEditor instance connection-port labels", () => {
         }),
       ),
     ).toMatchObject({
-      status: "failed",
-      domainError: { code: ConnectionPortCommandErrorCode.OCCUPIED_PORT },
+      status: "changed",
+      output: {
+        nodeId: "source",
+        portId: "supply",
+        affectedConnectionIds: [connection.id],
+        affectedRouteNodeIds: [connection.routeNodeId],
+      },
     });
+
+    const after = editor.exportDocument();
+    expect(after.nodes.find((node) => node.id === "source")?.connectionPorts?.[0]).toMatchObject({
+      position: { x: 0.75, y: 0.25 },
+      outward: { x: 1, y: 0 },
+    });
+    const routeAfter = after.nodes.find((node) => node.id === connection.routeNodeId)!;
+    expect(routeAfter.id).toBe(routeBefore.id);
+    expect(routeAfter.geometryData).not.toEqual(routeBefore.geometryData);
+    expect(editor.getSnapshot()).toMatchObject({
+      documentRevision: 2,
+      capabilities: { canUndo: true, canRedo: false },
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(documentListener).toHaveBeenCalledTimes(1);
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(before);
+    expect(editor.redo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(after);
+  });
+
+  it("atomically redirects an occupied port and preserves its position", () => {
+    const source = buildNode("source", { ports: [buildPort("supply", "Supply")] });
+    const target = buildNode("target", { ports: [buildPort("return", "Return")] });
+    source.connectionPorts![0]!.role = "outlet";
+    source.connectionPorts![0]!.position = { x: 1, y: 0.5 };
+    target.connectionPorts![0]!.role = "inlet";
+    target.connectionPorts![0]!.position = { x: 0, y: 0.5 };
+    target.visual.x = 320;
+    const editor = createHeadlessEditor({ initialDocument: buildDocument([source, target]) });
+    expect(
+      editor.execute(
+        createTopologyConnectionCommand({
+          source: { nodeId: "source", portId: "supply" },
+          target: { nodeId: "target", portId: "return" },
+        }),
+      ),
+    ).toMatchObject({ status: "changed" });
+    const before = editor.exportDocument();
+    const connection = before.topologicalConnections[0]!;
+
+    expect(
+      editor.execute(
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: "source",
+          portId: "supply",
+          patch: { outward: { x: 0, y: 2 } },
+        }),
+      ),
+    ).toMatchObject({
+      status: "changed",
+      output: {
+        affectedConnectionIds: [connection.id],
+        affectedRouteNodeIds: [connection.routeNodeId],
+      },
+    });
+
+    const after = editor.exportDocument();
+    expect(after.nodes.find((node) => node.id === "source")?.connectionPorts?.[0]).toMatchObject({
+      position: { x: 1, y: 0.5 },
+      outward: { x: 0, y: 1 },
+    });
+    expect(
+      after.nodes.find((node) => node.id === connection.routeNodeId)?.geometryData,
+    ).not.toEqual(before.nodes.find((node) => node.id === connection.routeNodeId)?.geometryData);
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(before);
+    expect(editor.redo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument()).toEqual(after);
+  });
+
+  it("rolls back an occupied port geometry update when no route can be generated", () => {
+    const source = buildNode("source", { ports: [buildPort("supply", "Supply")] });
+    const target = buildNode("target", { ports: [buildPort("return", "Return")] });
+    const blocker = buildNode("blocker");
+    source.connectionPorts![0]!.role = "outlet";
+    source.connectionPorts![0]!.position = { x: 1, y: 0.5 };
+    target.connectionPorts![0]!.role = "inlet";
+    target.connectionPorts![0]!.position = { x: 0, y: 0.5 };
+    target.visual.x = 320;
+    blocker.visual.x = 119;
+    blocker.visual.y = 19;
+    blocker.visual.width = 2;
+    blocker.visual.height = 2;
+    const editor = createHeadlessEditor({
+      initialDocument: buildDocument([source, target, blocker]),
+      initialSession: { selectedNodeIds: ["source"] },
+    });
+    expect(
+      editor.execute(
+        createTopologyConnectionCommand({
+          source: { nodeId: "source", portId: "supply" },
+          target: { nodeId: "target", portId: "return" },
+        }),
+      ),
+    ).toMatchObject({ status: "changed" });
+    expect(editor.setSelectedNodeIds(["source"])).toBe(true);
+    expect(editor.copySelectedNodes()).toMatchObject({ status: "copied" });
+    const before = editor.getSnapshot();
+    const listener = vi.fn();
+    const documentListener = vi.fn();
+    editor.subscribe(listener);
+    editor.subscribeDocumentChanges(documentListener);
+
+    expect(
+      editor.execute(
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: "source",
+          portId: "supply",
+          patch: { position: { x: 1, y: 0.25 } },
+        }),
+      ),
+    ).toMatchObject({
+      status: "failed",
+      reason: "execution-error",
+      domainError: {
+        code: "route_not_found",
+        details: { blockingObstacleIds: ["blocker"] },
+      },
+    });
+
     expect(editor.getSnapshot()).toBe(before);
+    expect(editor.getSnapshot()).toMatchObject({
+      documentRevision: 1,
+      session: {
+        selectedNodeIds: ["source"],
+        clipboard: { nodes: [expect.objectContaining({ id: "source" })] },
+      },
+      capabilities: { canUndo: true, canRedo: false },
+    });
+    expect(listener).not.toHaveBeenCalled();
+    expect(documentListener).not.toHaveBeenCalled();
   });
 
   it("deletes material-snapshot and author-created ports with one undoable history entry", () => {

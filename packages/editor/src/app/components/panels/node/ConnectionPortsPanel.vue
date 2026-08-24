@@ -77,9 +77,7 @@ const nameDraft = ref("");
 const descriptionDraft = ref("");
 const nameEditing = ref(false);
 const descriptionEditing = ref(false);
-const geometryEnabled = computed(
-  () => active.value && selectedPort.value !== null && !selectedPortOccupied.value,
-);
+const geometryEnabled = computed(() => active.value && selectedPort.value !== null);
 const geometryTargetKey = computed(
   () => `connection-port:${props.node.id}:${selectedPort.value?.id ?? "none"}`,
 );
@@ -130,7 +128,7 @@ function createGeometryProjection(field: GeometryField, raw: string) {
 function commitGeometry(field: GeometryField, raw: string) {
   const port = selectedPort.value;
   const patch = resolveGeometryPatch(field, raw);
-  if (!port || !patch || selectedPortOccupied.value) return { status: "failed" as const };
+  if (!port || !patch) return { status: "failed" as const };
   return store.patchInstanceConnectionPort({
     nodeId: props.node.id,
     portId: port.id,
@@ -575,7 +573,6 @@ function onDescriptionInput(event: Event): void {
               min="0"
               max="100"
               :class="ui.inputCompact"
-              :disabled="selectedPortOccupied"
               :value="positionXValue"
               @input="onPositionXInput"
               @blur="positionXDraft.onBlur"
@@ -590,7 +587,6 @@ function onDescriptionInput(event: Event): void {
               min="0"
               max="100"
               :class="ui.inputCompact"
-              :disabled="selectedPortOccupied"
               :value="positionYValue"
               @input="onPositionYInput"
               @blur="positionYDraft.onBlur"
@@ -603,7 +599,6 @@ function onDescriptionInput(event: Event): void {
               data-testid="connection-port-direction-angle"
               type="number"
               :class="ui.inputCompact"
-              :disabled="selectedPortOccupied"
               :value="angleValue"
               @input="onAngleInput"
               @blur="angleDraft.onBlur"

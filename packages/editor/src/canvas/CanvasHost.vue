@@ -209,7 +209,17 @@ onMounted(() => {
       const result = store.rerouteConnection(payload);
       if (result.status !== "changed") recoverCanonical();
     },
-    onConnectionPortEditIntent: (intent) => emit("connection-port-edit-intent", intent),
+    onConnectionPortEditIntent: (intent) => {
+      if (editable.value && intent.kind === "update-geometry") {
+        const result = store.patchInstanceConnectionPort({
+          nodeId: intent.nodeId,
+          portId: intent.portId,
+          patch: intent.patch,
+        });
+        if (result.status !== "changed") recoverCanonical();
+      }
+      emit("connection-port-edit-intent", intent);
+    },
     onToolRequest: (tool) => {
       if (!editable.value) return;
       store.setActiveTool(tool);

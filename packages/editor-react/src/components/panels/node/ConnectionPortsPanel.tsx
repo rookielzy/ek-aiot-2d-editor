@@ -128,7 +128,7 @@ export function ConnectionPortsPanel({
   const canonicalAngle = selectedPort
     ? (connectionPortOutwardToAngle(selectedPort.outward) ?? 0)
     : 0;
-  const geometryEnabled = active && selectedPort !== null && !selectedPortOccupied;
+  const geometryEnabled = active && selectedPort !== null;
   const geometryTargetKey = `connection-port:${node.id}:${selectedPort?.id ?? "none"}`;
   type GeometryField = "x" | "y" | "angle";
 
@@ -162,7 +162,7 @@ export function ConnectionPortsPanel({
 
   function commitGeometry(field: GeometryField, raw: string) {
     const patch = resolveGeometryPatch(field, raw);
-    if (!selectedPort || !patch || selectedPortOccupied) return { status: "failed" as const };
+    if (!selectedPort || !patch) return { status: "failed" as const };
     return controller.actions.patchInstanceConnectionPort({
       nodeId: node.id,
       portId: selectedPort.id,
@@ -544,7 +544,6 @@ export function ConnectionPortsPanel({
                     type="number"
                     min={0}
                     max={100}
-                    disabled={selectedPortOccupied}
                     value={positionXDraft.value}
                     onFocus={positionXDraft.onFocus}
                     onChange={(event) => positionXDraft.onInput(event.target.value)}
@@ -559,7 +558,6 @@ export function ConnectionPortsPanel({
                     type="number"
                     min={0}
                     max={100}
-                    disabled={selectedPortOccupied}
                     value={positionYDraft.value}
                     onFocus={positionYDraft.onFocus}
                     onChange={(event) => positionYDraft.onInput(event.target.value)}
@@ -572,7 +570,6 @@ export function ConnectionPortsPanel({
                   <input
                     data-testid="connection-port-direction-angle"
                     type="number"
-                    disabled={selectedPortOccupied}
                     value={angleDraft.value}
                     onFocus={angleDraft.onFocus}
                     onChange={(event) => angleDraft.onInput(event.target.value)}

@@ -71,6 +71,7 @@ export interface AgentHighlightCandidate {
 export type ConnectionPortAvailability =
   | "available"
   | "occupied"
+  | "invalid-route"
   | "invalid-direction"
   | "incompatible-category"
   | "incompatible-medium";

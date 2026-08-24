@@ -1,7 +1,7 @@
 import Konva from "konva";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { NodeInstance } from "../../../types/schema";
+import type { NodeInstance, TopologicalConnection } from "../../../types/schema";
 import { DEFAULT_STAGE_UI_THEME } from "../constants";
 import { createConnectionPortOverlays } from "../connectionPortOverlays";
 
@@ -52,10 +52,82 @@ function buildNode(overrides: Partial<NodeInstance["visual"]> = {}): NodeInstanc
   };
 }
 
-function createHarness(node = buildNode(), options: { scale?: number; occupied?: boolean } = {}) {
+function buildConnectedProjection(blocked = false): {
+  nodes: NodeInstance[];
+  connections: TopologicalConnection[];
+} {
+  const source = buildNode();
+  const target = buildNode({ x: 400 });
+  target.id = "tank-1";
+  target.name = "Tank";
+  target.connectionPorts![0] = {
+    ...target.connectionPorts![0]!,
+    id: "inlet",
+    name: "Inlet",
+    role: "inlet",
+    position: { x: 0, y: 0.5 },
+    outward: { x: -1, y: 0 },
+  };
+  const route: NodeInstance = {
+    id: "route-1",
+    type: "connection_route",
+    name: "Connection route",
+    visual: {
+      x: 220,
+      y: 90,
+      width: 180,
+      height: 1,
+      rotation: 0,
+      zIndex: 1,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#000000",
+      stroke: "#0f172a",
+      strokeWidth: 4,
+    },
+    geometryData: {
+      kind: "connection_route",
+      connectionId: "connection-1",
+      mode: "orthogonal",
+      waypoints: [],
+      points: [
+        { x: 0, y: 0 },
+        { x: 180, y: 0 },
+      ],
+      clearance: 12,
+      leadLength: 24,
+    },
+    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+  };
+  const blocker = buildNode({ x: 189, y: 69, width: 2, height: 2 });
+  blocker.id = "blocker";
+  blocker.name = "Blocker";
+  delete blocker.connectionPorts;
+  return {
+    nodes: [source, target, route, ...(blocked ? [blocker] : [])],
+    connections: [
+      {
+        id: "connection-1",
+        source: { nodeId: "pump-1", portId: "outlet" },
+        target: { nodeId: "tank-1", portId: "inlet" },
+        routeNodeId: "route-1",
+      },
+    ],
+  };
+}
+
+function createHarness(
+  node = buildNode(),
+  options: { scale?: number; occupied?: boolean; connected?: boolean; blocked?: boolean } = {},
+) {
   const group = new Konva.Group({ listening: false });
   const worldLayer = { batchDraw: vi.fn() } as unknown as Konva.Layer;
-  const nodeIdToNode = new Map([[node.id, node]]);
+  const projection = options.connected
+    ? buildConnectedProjection(options.blocked)
+    : { nodes: [node], connections: [] };
+  const nodeIdToNode = new Map(projection.nodes.map((candidate) => [candidate.id, candidate]));
   const handle = createConnectionPortOverlays({
     group,
     worldLayer,
@@ -63,6 +135,7 @@ function createHarness(node = buildNode(), options: { scale?: number; occupied?:
     getUiTheme: () => DEFAULT_STAGE_UI_THEME,
     getWorldScale: () => options.scale ?? 1,
     isPortOccupied: () => options.occupied ?? false,
+    getTopologicalConnections: () => projection.connections,
   });
   return { group, handle, nodeIdToNode, worldLayer };
 }
@@ -176,9 +249,75 @@ describe("connection port overlays", () => {
     expect(marker?.getAttr("radius")).toBe(3);
     expect(details?.getAttr("text")).toContain("Discharge");
     expect(details?.getParent()?.scale()).toEqual({ x: 0.5, y: 0.5 });
+    expect(group.findOne(".connection-port-direction-handle")).not.toBeUndefined();
+    expect(handle.resolveEditHandleAtWorldPoint({ x: 220, y: 90 }, 5)).toEqual({
+      nodeId: "pump-1",
+      portId: "outlet",
+      kind: "position",
+    });
 
     handle.setEditTarget({ nodeId: "pump-1" });
     expect(group.findOne(".connection-port-details")).toBeUndefined();
+  });
+
+  it("renders and clears a valid routed preview for occupied-port geometry", () => {
+    const { group, handle } = createHarness(buildNode(), { occupied: true, connected: true });
+    handle.setEditTarget({ nodeId: "pump-1", selectedPortId: "outlet" });
+
+    expect(
+      handle.setGeometryPreview({
+        nodeId: "pump-1",
+        portId: "outlet",
+        position: { x: 0.75, y: 0.25 },
+      }),
+    ).toMatchObject({ status: "valid", connectionId: "connection-1", routeNodeId: "route-1" });
+    const preview = group.findOne(".connection-port-route-preview");
+    expect(preview).not.toBeUndefined();
+    expect(preview?.getAttr("data-route-valid")).toBe(true);
+    expect(preview?.getAttr("data-connection-id")).toBe("connection-1");
+    expect(preview?.listening()).toBe(false);
+    expect(preview?.getAttr("points")).not.toEqual([220, 90, 400, 90]);
+
+    handle.setGeometryPreview(null);
+    expect(group.findOne(".connection-port-route-preview")).toBeUndefined();
+    expect(group.findOne(".connection-port-marker")?.position()).toEqual({ x: 220, y: 90 });
+  });
+
+  it("keeps the port under manipulation and marks an unroutable preview invalid", () => {
+    const { group, handle } = createHarness(buildNode(), {
+      occupied: true,
+      connected: true,
+      blocked: true,
+    });
+    handle.setEditTarget({ nodeId: "pump-1", selectedPortId: "outlet" });
+
+    expect(
+      handle.setGeometryPreview({
+        nodeId: "pump-1",
+        portId: "outlet",
+        position: { x: 0.75, y: 0.25 },
+      }),
+    ).toMatchObject({
+      status: "invalid",
+      connectionId: "connection-1",
+      routeNodeId: "route-1",
+      domainError: {
+        code: "route_not_found",
+        details: { blockingObstacleIds: ["blocker"] },
+      },
+    });
+    expect(group.findOne(".connection-port-marker")?.position()).toEqual({ x: 190, y: 70 });
+    expect(group.findOne(".connection-port-marker")?.getAttr("data-availability")).toBe(
+      "invalid-route",
+    );
+    expect(group.findOne(".connection-port-route-preview")?.getAttr("data-route-valid")).toBe(
+      false,
+    );
+    expect(group.findOne(".connection-port-route-preview")?.getAttr("dash")).toEqual([6, 4]);
+
+    handle.setGeometryPreview(null);
+    expect(group.findOne(".connection-port-marker")?.position()).toEqual({ x: 220, y: 90 });
+    expect(group.findOne(".connection-port-marker")?.getAttr("data-availability")).toBe("occupied");
   });
 
   it("renders only transient draft geometry for an empty editable object", () => {

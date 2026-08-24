@@ -7,7 +7,7 @@ import {
   type EditorMode as EditorModeValue,
   type EditorTool as EditorToolValue,
 } from "../../../types/interaction";
-import type { NodeInstance } from "../../../types/schema";
+import type { NodeInstance, TopologicalConnection } from "../../../types/schema";
 import type { NodeRenderRef } from "../../types";
 import type { PipeDraftHandle } from "../pipeDraft";
 import type { PipeEditHandle } from "../pipeEdit";
@@ -169,7 +169,10 @@ interface InputHarness {
   isSelectionRectVisible: () => boolean;
   getConnectionPortOverlayCount: () => number;
   getConnectionPortMarkerPosition: () => { x: number; y: number } | null;
+  getConnectionPortMarkerAvailability: () => string | null;
   getConnectionPortDirectionHandlePosition: () => { x: number; y: number } | null;
+  getConnectionPortRoutePreviewValidity: () => boolean | null;
+  replaceNodeA: () => void;
   setMode: (mode: EditorModeValue) => void;
   setTool: (tool: EditorToolValue) => void;
   setSelectedIds: (ids: string[]) => void;
@@ -215,6 +218,8 @@ function createHarness(
     nodeAPortOutward?: { x: number; y: number };
     viewportScale?: number;
     portOccupied?: boolean;
+    connectedPortRoute?: "valid" | "blocked";
+    connectionPortIntentError?: Error;
     realKonvaStage?: boolean;
   } = {},
 ): InputHarness {
@@ -254,6 +259,65 @@ function createHarness(
   if (options.nodeAPortOutward) {
     nodes.a.connectionPorts![0]!.outward = options.nodeAPortOutward;
   }
+  const topologicalConnections: TopologicalConnection[] = [];
+  const routeNodes: NodeInstance[] = [];
+  if (options.connectedPortRoute) {
+    nodes.a.connectionPorts![0]!.role = "outlet";
+    nodes.b.visual.x = 200;
+    nodes.b.visual.y = 20;
+    nodes.b.connectionPorts![0] = {
+      ...nodes.b.connectionPorts![0]!,
+      role: "inlet",
+      position: { x: 0, y: 0.5 },
+      outward: { x: -1, y: 0 },
+    };
+    routeNodes.push({
+      id: "route-1",
+      type: "connection_route",
+      name: "Connection route",
+      visual: {
+        x: 50,
+        y: 35,
+        width: 150,
+        height: 1,
+        rotation: 0,
+        zIndex: 1,
+        scaleX: 1,
+        scaleY: 1,
+        opacity: 1,
+        visible: true,
+        fill: "#000000",
+        stroke: "#0f172a",
+        strokeWidth: 4,
+      },
+      geometryData: {
+        kind: "connection_route",
+        connectionId: "connection-1",
+        mode: "orthogonal",
+        waypoints: [],
+        points: [
+          { x: 0, y: 0 },
+          { x: 150, y: 0 },
+        ],
+        clearance: 12,
+        leadLength: 24,
+      },
+      businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    });
+    topologicalConnections.push({
+      id: "connection-1",
+      source: { nodeId: "a", portId: "process-port" },
+      target: { nodeId: "b", portId: "process-port" },
+      routeNodeId: "route-1",
+    });
+    if (options.connectedPortRoute === "blocked") {
+      const blocker = buildNode("blocker", 19, 24);
+      blocker.visual.width = 2;
+      blocker.visual.height = 2;
+      delete blocker.connectionPorts;
+      routeNodes.push(blocker);
+    }
+  }
   const renders = {
     a: createRender(worldGroup, nodes.a, useRealKonvaStage),
     b: createRender(worldGroup, nodes.b, useRealKonvaStage),
@@ -265,6 +329,7 @@ function createHarness(
   const nodeIdToNode = new Map<string, NodeInstance>([
     ["a", nodes.a],
     ["b", nodes.b],
+    ...routeNodes.map((node) => [node.id, node] as const),
   ]);
 
   let selectedIds = [...(options.selectedIds ?? ["a", "b"])];
@@ -329,7 +394,8 @@ function createHarness(
         nodeIdToNode,
         getUiTheme: () => DEFAULT_STAGE_UI_THEME,
         getWorldScale: () => viewportScale,
-        isPortOccupied: () => options.portOccupied ?? false,
+        isPortOccupied: () => options.portOccupied ?? topologicalConnections.length > 0,
+        getTopologicalConnections: () => topologicalConnections,
       })
     : null;
   if (options.connectionPortEditTarget) {
@@ -387,7 +453,9 @@ function createHarness(
     onDoubleClickWorld: vi.fn(() => false),
   } satisfies PipeEditHandle;
   const restoreExternalSpatialPreviews = vi.fn();
-  const onConnectionPortEditIntent = vi.fn();
+  const onConnectionPortEditIntent = vi.fn(() => {
+    if (options.connectionPortIntentError) throw options.connectionPortIntentError;
+  });
   const textEditStart = vi.fn();
   const textEditOverlay = {
     isActive: vi.fn(() => false),
@@ -551,8 +619,19 @@ function createHarness(
     getConnectionPortOverlayCount: () => connectionPortOverlaysGroup.getChildren().length,
     getConnectionPortMarkerPosition: () =>
       connectionPortOverlaysGroup.findOne(".connection-port-marker")?.position() ?? null,
+    getConnectionPortMarkerAvailability: () =>
+      connectionPortOverlaysGroup
+        .findOne(".connection-port-marker")
+        ?.getAttr("data-availability") ?? null,
     getConnectionPortDirectionHandlePosition: () =>
       connectionPortOverlaysGroup.findOne(".connection-port-direction-handle")?.position() ?? null,
+    getConnectionPortRoutePreviewValidity: () =>
+      connectionPortOverlaysGroup
+        .findOne(".connection-port-route-preview")
+        ?.getAttr("data-route-valid") ?? null,
+    replaceNodeA: () => {
+      nodeIdToNode.set("a", structuredClone(nodes.a));
+    },
     setMode: (nextMode) => {
       mode = nextMode;
     },
@@ -1330,7 +1409,7 @@ describe("connection-port edit input", () => {
     expect(intent.patch.outward.y).toBeCloseTo(Math.sin(radians));
   });
 
-  it("does not start geometry dragging for an occupied port", () => {
+  it("drags occupied-port geometry through the same stable stage intent", () => {
     const harness = createHarness({
       selectedIds: ["a"],
       connectionPortOverlays: true,
@@ -1344,10 +1423,97 @@ describe("connection-port edit input", () => {
 
     expect(harness.onConnectionPortEditIntent).toHaveBeenCalledTimes(1);
     expect(harness.onConnectionPortEditIntent).toHaveBeenCalledWith({
-      kind: "select",
+      kind: "update-geometry",
       nodeId: "a",
       portId: "process-port",
+      patch: { position: { x: 0.25, y: 1 / 6 } },
     });
+  });
+
+  it("commits one valid routed preview after restoring canonical render state", () => {
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", selectedPortId: "process-port" },
+      connectedPortRoute: "valid",
+      realKonvaStage: true,
+    });
+
+    harness.mouseDown(50, 35);
+    harness.mouseMove(30, 30);
+    expect(harness.getConnectionPortMarkerPosition()).toEqual({ x: 30, y: 30 });
+    expect(harness.getConnectionPortRoutePreviewValidity()).toBe(true);
+    harness.mouseUp(30, 30);
+    harness.callContentMouseUp(30, 30);
+
+    expect(harness.onConnectionPortEditIntent).toHaveBeenCalledTimes(1);
+    expect(harness.onConnectionPortEditIntent).toHaveBeenCalledWith({
+      kind: "update-geometry",
+      nodeId: "a",
+      portId: "process-port",
+      patch: { position: { x: 0.5, y: 1 / 3 } },
+    });
+    expect(harness.getConnectionPortMarkerPosition()).toEqual({ x: 50, y: 35 });
+    expect(harness.getConnectionPortRoutePreviewValidity()).toBeNull();
+  });
+
+  it("restores an invalid routed preview without emitting a terminal intent", () => {
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", selectedPortId: "process-port" },
+      connectedPortRoute: "blocked",
+      realKonvaStage: true,
+    });
+
+    harness.mouseDown(50, 35);
+    harness.mouseMove(20, 25);
+    expect(harness.getConnectionPortMarkerPosition()).toEqual({ x: 20, y: 25 });
+    expect(harness.getConnectionPortMarkerAvailability()).toBe("invalid-route");
+    expect(harness.getConnectionPortRoutePreviewValidity()).toBe(false);
+    harness.mouseUp(20, 25);
+
+    expect(harness.onConnectionPortEditIntent).not.toHaveBeenCalled();
+    expect(harness.getConnectionPortMarkerPosition()).toEqual({ x: 50, y: 35 });
+    expect(harness.getConnectionPortMarkerAvailability()).toBe("occupied");
+    expect(harness.getConnectionPortRoutePreviewValidity()).toBeNull();
+  });
+
+  it("drops a late terminal after the canonical target changes during a routed preview", () => {
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", selectedPortId: "process-port" },
+      connectedPortRoute: "valid",
+    });
+
+    harness.mouseDown(50, 35);
+    harness.mouseMove(30, 30);
+    harness.replaceNodeA();
+    harness.mouseUp(30, 30);
+
+    expect(harness.onConnectionPortEditIntent).not.toHaveBeenCalled();
+    expect(harness.getConnectionPortRoutePreviewValidity()).toBeNull();
+  });
+
+  it("cleans the routed preview before a throwing terminal callback and cannot emit twice", () => {
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", selectedPortId: "process-port" },
+      connectedPortRoute: "valid",
+      connectionPortIntentError: new Error("host failed"),
+      realKonvaStage: true,
+    });
+
+    harness.mouseDown(50, 35);
+    harness.mouseMove(30, 30);
+    expect(() => harness.mouseUp(30, 30)).toThrow("host failed");
+    expect(harness.getConnectionPortMarkerPosition()).toEqual({ x: 50, y: 35 });
+    expect(harness.getConnectionPortRoutePreviewValidity()).toBeNull();
+
+    harness.callContentMouseUp(30, 30);
+    expect(harness.onConnectionPortEditIntent).toHaveBeenCalledTimes(1);
   });
 
   it("does not emit a terminal intent when geometry did not change", () => {

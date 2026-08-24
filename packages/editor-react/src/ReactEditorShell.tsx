@@ -178,29 +178,20 @@ function ReactEditorShellContent({
     [connectionPortEditTarget, onStageHandleChange],
   );
 
-  const onConnectionPortEditIntent = useCallback(
-    (intent: ConnectionPortEditIntent) => {
-      if (intent.kind === "select") {
-        setConnectionPortEditTarget({ nodeId: intent.nodeId, selectedPortId: intent.portId });
-      } else if (intent.kind === "place") {
-        setConnectionPortEditTarget({
-          nodeId: intent.nodeId,
-          placement: { position: { ...intent.position }, outward: { ...intent.outward } },
-        });
-      } else if (intent.kind === "cancel-placement") {
-        setConnectionPortEditTarget({ nodeId: intent.nodeId });
-      } else if (intent.kind === "update-geometry") {
-        controller.actions.patchInstanceConnectionPort({
-          nodeId: intent.nodeId,
-          portId: intent.portId,
-          patch: intent.patch,
-        });
-      } else {
-        setConnectionPortEditTarget(null);
-      }
-    },
-    [controller],
-  );
+  const onConnectionPortEditIntent = useCallback((intent: ConnectionPortEditIntent) => {
+    if (intent.kind === "select") {
+      setConnectionPortEditTarget({ nodeId: intent.nodeId, selectedPortId: intent.portId });
+    } else if (intent.kind === "place") {
+      setConnectionPortEditTarget({
+        nodeId: intent.nodeId,
+        placement: { position: { ...intent.position }, outward: { ...intent.outward } },
+      });
+    } else if (intent.kind === "cancel-placement") {
+      setConnectionPortEditTarget({ nodeId: intent.nodeId });
+    } else if (intent.kind !== "update-geometry") {
+      setConnectionPortEditTarget(null);
+    }
+  }, []);
 
   const getStageHandle = useCallback((): StageHandle => {
     const handle = stageRef.current;

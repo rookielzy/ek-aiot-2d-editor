@@ -402,9 +402,9 @@ describe("Vue connection ports panel", () => {
     expect(roleSelect.disabled).toBe(true);
     expect(categorySelect.disabled).toBe(true);
     expect(mediumSelect.disabled).toBe(true);
-    expect(positionXInput.disabled).toBe(true);
-    expect(positionYInput.disabled).toBe(true);
-    expect(angleInput.disabled).toBe(true);
+    expect(positionXInput.disabled).toBe(false);
+    expect(positionYInput.disabled).toBe(false);
+    expect(angleInput.disabled).toBe(false);
     expect(container.textContent).toContain(messages.nodeBusiness.occupiedPortSemanticsLocked);
     const occupiedPortItem = container.querySelector('[data-port-id="supply"]');
     expect(occupiedPortItem?.getAttribute("data-occupied")).toBe("true");

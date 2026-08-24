@@ -305,13 +305,7 @@ function onConnectionPortEditIntent(intent: ConnectionPortEditIntent): void {
     };
   } else if (intent.kind === "cancel-placement") {
     connectionPortEditTarget.value = { nodeId: intent.nodeId };
-  } else if (intent.kind === "update-geometry") {
-    store.patchInstanceConnectionPort({
-      nodeId: intent.nodeId,
-      portId: intent.portId,
-      patch: intent.patch,
-    });
-  } else {
+  } else if (intent.kind !== "update-geometry") {
     connectionPortEditTarget.value = null;
   }
 }

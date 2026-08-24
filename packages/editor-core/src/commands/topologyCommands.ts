@@ -38,6 +38,8 @@ import {
   haveCompatibleConnectionMedia,
 } from "./topologyCompatibility";
 
+type TopologyProjectionDocument = Pick<EditorDocument, "nodes" | "topologicalConnections">;
+
 export interface CreateTopologyConnectionCommandInput {
   readonly source: TopologicalConnectionEndpoint;
   readonly target: TopologicalConnectionEndpoint;
@@ -262,7 +264,7 @@ function collectSoftRoutes(
 }
 
 function routeConnection(params: {
-  readonly document: EditorDocument;
+  readonly document: TopologyProjectionDocument;
   readonly source: { readonly node: NodeInstance; readonly port: ConnectionPort };
   readonly target: { readonly node: NodeInstance; readonly port: ConnectionPort };
   readonly connectionId?: string;
@@ -314,7 +316,7 @@ function routeConnection(params: {
 }
 
 function validateTopologyEndpoints(params: {
-  readonly document: EditorDocument;
+  readonly document: TopologyProjectionDocument;
   readonly sourceEndpoint: TopologicalConnectionEndpoint;
   readonly targetEndpoint: TopologicalConnectionEndpoint;
   readonly ignoredConnectionId?: string;
@@ -396,7 +398,7 @@ function validateTopologyEndpoints(params: {
 }
 
 function findConnectionRoute(
-  document: EditorDocument,
+  document: TopologyProjectionDocument,
   connectionId: string,
 ):
   | {
@@ -459,7 +461,7 @@ function replaceNode(document: EditorDocument, node: NodeInstance): void {
 }
 
 function resolveExistingConnectionRoute(params: {
-  readonly document: EditorDocument;
+  readonly document: TopologyProjectionDocument;
   readonly connection: TopologicalConnection;
   readonly routeNode: NodeInstance;
   readonly geometry: ConnectionRouteGeometryData;
@@ -501,6 +503,115 @@ function resolveExistingConnectionRoute(params: {
   return { nextRouteNode };
 }
 
+export type ConnectionPortGeometryRoutePreviewResult =
+  | { status: "unoccupied" }
+  | {
+      status: "valid";
+      connectionId: string;
+      routeNodeId: string;
+      points: PipePoint[];
+    }
+  | {
+      status: "invalid";
+      connectionId: string;
+      routeNodeId: string;
+      points: PipePoint[];
+      domainError: ReturnType<typeof domainError>["domainError"];
+    };
+
+function connectionRouteWorldPoints(routeNode: NodeInstance): PipePoint[] {
+  if (routeNode.geometryData?.kind !== "connection_route") return [];
+  return routeNode.geometryData.points.map((point) => projectNodePoint(routeNode, point));
+}
+
+export function previewConnectionRouteForPortGeometry(params: {
+  readonly nodes: readonly NodeInstance[];
+  readonly topologicalConnections: readonly TopologicalConnection[];
+  readonly endpoint: TopologicalConnectionEndpoint;
+  readonly patch: { readonly position?: PipePoint; readonly outward?: PipePoint };
+}): ConnectionPortGeometryRoutePreviewResult {
+  const connection = params.topologicalConnections.find(
+    (candidate) =>
+      (candidate.source.nodeId === params.endpoint.nodeId &&
+        candidate.source.portId === params.endpoint.portId) ||
+      (candidate.target.nodeId === params.endpoint.nodeId &&
+        candidate.target.portId === params.endpoint.portId),
+  );
+  if (!connection) return { status: "unoccupied" };
+
+  const canonicalDocument: TopologyProjectionDocument = {
+    nodes: [...params.nodes],
+    topologicalConnections: [...params.topologicalConnections],
+  };
+  const located = findConnectionRoute(canonicalDocument, connection.id);
+  if ("domainError" in located) {
+    return {
+      status: "invalid",
+      connectionId: connection.id,
+      routeNodeId: connection.routeNodeId,
+      points: [],
+      domainError: located.domainError,
+    };
+  }
+
+  const nodeIndex = canonicalDocument.nodes.findIndex(
+    (candidate) => candidate.id === params.endpoint.nodeId,
+  );
+  const node = canonicalDocument.nodes[nodeIndex];
+  const portIndex = node?.connectionPorts?.findIndex(
+    (candidate) => candidate.id === params.endpoint.portId,
+  );
+  const port = portIndex === undefined ? undefined : node?.connectionPorts?.[portIndex];
+  if (!node || portIndex === undefined || portIndex < 0 || !port) {
+    return {
+      status: "invalid",
+      connectionId: connection.id,
+      routeNodeId: connection.routeNodeId,
+      points: connectionRouteWorldPoints(located.routeNode),
+      domainError: domainError("invalid_route_input", "Connection port was not found", {
+        nodeId: params.endpoint.nodeId,
+        portId: params.endpoint.portId,
+      }).domainError,
+    };
+  }
+
+  const nextPorts = [...(node.connectionPorts ?? [])];
+  nextPorts.splice(portIndex, 1, {
+    ...port,
+    ...(params.patch.position ? { position: { ...params.patch.position } } : {}),
+    ...(params.patch.outward ? { outward: { ...params.patch.outward } } : {}),
+  });
+  const nextNodes = [...canonicalDocument.nodes];
+  nextNodes.splice(nodeIndex, 1, { ...node, connectionPorts: nextPorts });
+  const projectedDocument: TopologyProjectionDocument = {
+    nodes: nextNodes,
+    topologicalConnections: canonicalDocument.topologicalConnections,
+  };
+  const rerouted = resolveExistingConnectionRoute({
+    document: projectedDocument,
+    connection: located.connection,
+    routeNode: located.routeNode,
+    geometry: located.geometry,
+    routeMode: located.geometry.mode,
+    waypoints: located.geometry.waypoints,
+  });
+  if ("domainError" in rerouted) {
+    return {
+      status: "invalid",
+      connectionId: connection.id,
+      routeNodeId: connection.routeNodeId,
+      points: connectionRouteWorldPoints(located.routeNode),
+      domainError: rerouted.domainError,
+    };
+  }
+  return {
+    status: "valid",
+    connectionId: connection.id,
+    routeNodeId: connection.routeNodeId,
+    points: connectionRouteWorldPoints(rerouted.nextRouteNode),
+  };
+}
+
 export function rerouteConnectionsForTransformedNodes(
   document: EditorDocument,
   transformedNodeIds: readonly string[],
@@ -528,6 +639,39 @@ export function rerouteConnectionsForTransformedNodes(
     replaceNode(document, rerouted.nextRouteNode);
   }
   return undefined;
+}
+
+export function rerouteConnectionForEndpoint(
+  document: EditorDocument,
+  endpoint: TopologicalConnectionEndpoint,
+):
+  | { affectedConnectionIds: string[]; affectedRouteNodeIds: string[] }
+  | ReturnType<typeof domainError> {
+  const connection = document.topologicalConnections.find(
+    (candidate) =>
+      (candidate.source.nodeId === endpoint.nodeId &&
+        candidate.source.portId === endpoint.portId) ||
+      (candidate.target.nodeId === endpoint.nodeId && candidate.target.portId === endpoint.portId),
+  );
+  if (!connection) return { affectedConnectionIds: [], affectedRouteNodeIds: [] };
+
+  const located = findConnectionRoute(document, connection.id);
+  if ("domainError" in located) return located;
+  const { routeNode, geometry } = located;
+  const rerouted = resolveExistingConnectionRoute({
+    document,
+    connection,
+    routeNode,
+    geometry,
+    routeMode: geometry.mode,
+    waypoints: geometry.waypoints,
+  });
+  if ("domainError" in rerouted) return rerouted;
+  replaceNode(document, rerouted.nextRouteNode);
+  return {
+    affectedConnectionIds: [connection.id],
+    affectedRouteNodeIds: [connection.routeNodeId],
+  };
 }
 
 function uniqueIds(ids: readonly string[]): string[] {

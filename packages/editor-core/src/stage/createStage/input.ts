@@ -50,6 +50,7 @@ interface ConnectionPortGeometryDragSession {
   latestPointerWorld: PipePoint;
   latestShiftKey: boolean;
   previewPatch: { position?: PipePoint; outward?: PipePoint } | null;
+  previewRoutable: boolean;
 }
 
 function preventDefault(event: { cancelable: boolean; preventDefault: () => void }): void {
@@ -518,11 +519,12 @@ export function createInput(params: {
     session.latestShiftKey = shiftKey;
     if (!patch) return false;
     session.previewPatch = patch;
-    params.connectionPortOverlays?.setGeometryPreview({
+    const routePreview = params.connectionPortOverlays?.setGeometryPreview({
       nodeId: session.node.id,
       portId: session.port.id,
       ...patch,
     });
+    session.previewRoutable = routePreview?.status !== "invalid";
     return true;
   }
 
@@ -557,9 +559,12 @@ export function createInput(params: {
     const pointer = setPointerPositions(event);
     const pointerWorld = pointer ? viewportPointerToWorld(pointer) : null;
     if (pointerWorld) updateConnectionPortGeometryDrag(pointerWorld, event.shiftKey);
+    if (connectionPortGeometryDrag !== session) return true;
     const patch = session.previewPatch;
+    const previewRoutable = session.previewRoutable;
     restoreConnectionPortGeometryDrag();
-    if (!patch || !connectionPortGeometryPatchChanged(session, patch)) return true;
+    if (!patch || !previewRoutable || !connectionPortGeometryPatchChanged(session, patch))
+      return true;
     params.onConnectionPortEditIntent?.({
       kind: "update-geometry",
       nodeId: session.node.id,
@@ -634,6 +639,7 @@ export function createInput(params: {
           latestPointerWorld: pointerWorld,
           latestShiftKey: event.shiftKey,
           previewPatch: null,
+          previewRoutable: true,
         };
         return;
       }

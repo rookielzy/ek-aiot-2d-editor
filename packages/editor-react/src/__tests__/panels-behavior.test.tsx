@@ -485,6 +485,18 @@ describe("React sidebar panels behavior", () => {
       container.querySelector<HTMLSelectElement>('[data-testid="connection-port-existing-medium"]')
         ?.disabled,
     ).toBe(true);
+    expect(
+      container.querySelector<HTMLInputElement>('[data-testid="connection-port-position-x"]')
+        ?.disabled,
+    ).toBe(false);
+    expect(
+      container.querySelector<HTMLInputElement>('[data-testid="connection-port-position-y"]')
+        ?.disabled,
+    ).toBe(false);
+    expect(
+      container.querySelector<HTMLInputElement>('[data-testid="connection-port-direction-angle"]')
+        ?.disabled,
+    ).toBe(false);
     expect(container.textContent).toContain(
       DEFAULT_REACT_EDITOR_MESSAGES.nodeBusiness.occupiedPortSemanticsLocked,
     );

@@ -252,6 +252,7 @@ export function createStage(
           (connection.source.nodeId === nodeId && connection.source.portId === portId) ||
           (connection.target.nodeId === nodeId && connection.target.portId === portId),
       ),
+    getTopologicalConnections: () => topologicalConnections,
   });
   refreshConnectionPortOverlaysForScale = connectionPortOverlays.refresh;
 

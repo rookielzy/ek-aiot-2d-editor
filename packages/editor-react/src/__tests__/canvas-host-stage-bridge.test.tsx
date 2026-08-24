@@ -682,6 +682,68 @@ describe("editor-react CanvasHost stage bridge", () => {
     raf.restore();
   });
 
+  it("端口几何 command 被拒绝时只尝试一次并恢复 canonical nodes", async () => {
+    const raf = installMockRaf();
+    const stage = createMockStageHandle();
+    let lastOptions: CreateStageOptions = {};
+    vi.mocked(createStage).mockImplementation((_container, options) => {
+      lastOptions = options ?? {};
+      return stage;
+    });
+    const node = createRectNode({ id: "n1" });
+    node.connectionPorts = [
+      {
+        id: "supply",
+        name: "Supply",
+        role: "outlet",
+        category: "process-piping",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 1, y: 0 },
+      },
+    ];
+    const controller = createEditorController({ initialDocument: createDoc({ nodes: [node] }) });
+    const patchPort = vi.spyOn(controller.actions, "patchInstanceConnectionPort").mockReturnValue({
+      status: "failed",
+      reason: "execution-error",
+      message: "blocked",
+      domainError: { code: "route_not_found", message: "blocked", details: {} },
+    });
+    const onConnectionPortEditIntent = vi.fn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <EditorControllerProvider controller={controller}>
+          <CanvasHost onConnectionPortEditIntent={onConnectionPortEditIntent} />
+        </EditorControllerProvider>,
+      );
+    });
+    raf.flush();
+    vi.mocked(stage.setNodes).mockClear();
+    const revision = controller.getSnapshot().documentRevision;
+
+    await act(async () => {
+      lastOptions.onConnectionPortEditIntent?.({
+        kind: "update-geometry",
+        nodeId: "n1",
+        portId: "supply",
+        patch: { position: { x: 0.25, y: 0.75 } },
+      });
+    });
+
+    expect(patchPort).toHaveBeenCalledOnce();
+    expect(onConnectionPortEditIntent).toHaveBeenCalledOnce();
+    expect(controller.getSnapshot().documentRevision).toBe(revision);
+    expect(stage.setNodes).toHaveBeenCalledOnce();
+    expect(vi.mocked(stage.setNodes).mock.calls[0]?.[0][0]?.connectionPorts?.[0]?.position).toEqual(
+      { x: 1, y: 0.5 },
+    );
+
+    await act(async () => root.unmount());
+    raf.restore();
+  });
+
   it("controller context mutation：在 facade 状态改变前同步取消当前 Stage preview", async () => {
     const raf = installMockRaf();
     const stage = createMockStageHandle();

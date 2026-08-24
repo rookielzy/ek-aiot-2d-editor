@@ -15,6 +15,7 @@ import {
 } from "./contentCommandSupport";
 import { FIRST_ENABLED_CONNECTION_CATEGORY } from "./topologyCompatibility";
 import { isTopologyPortOccupied } from "./topologyCompatibility";
+import { rerouteConnectionForEndpoint } from "./topologyCommands";
 import type { DocumentCommand } from "./types";
 
 export const ConnectionPortCommandErrorCode = {
@@ -58,6 +59,8 @@ export type UpdateInstanceConnectionPortCommandInput = {
 export type UpdateInstanceConnectionPortCommandOutput = {
   readonly nodeId: string;
   readonly portId: string;
+  readonly affectedConnectionIds?: string[];
+  readonly affectedRouteNodeIds?: string[];
 };
 
 export type AddInstanceConnectionPortDefinition = {
@@ -502,16 +505,14 @@ export function createUpdateInstanceConnectionPortCommand(
         frozenIntent.patch.medium !== undefined;
       const changesGeometry =
         frozenIntent.patch.position !== undefined || frozenIntent.patch.outward !== undefined;
-      if (
-        (changesCompatibility || changesGeometry) &&
-        isTopologyPortOccupied(draft.topologicalConnections, {
-          nodeId: frozenIntent.nodeId,
-          portId: frozenIntent.portId,
-        })
-      ) {
+      const occupied = isTopologyPortOccupied(draft.topologicalConnections, {
+        nodeId: frozenIntent.nodeId,
+        portId: frozenIntent.portId,
+      });
+      if (changesCompatibility && occupied) {
         return domainError(
           ConnectionPortCommandErrorCode.OCCUPIED_PORT,
-          "Occupied connection-port semantics and geometry cannot be changed",
+          "Occupied connection-port semantics cannot be changed",
           { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
         );
       }
@@ -552,7 +553,26 @@ export function createUpdateInstanceConnectionPortCommand(
       const nextNodes = [...draft.nodes];
       nextNodes.splice(nodeIndex, 1, { ...node, connectionPorts: nextPorts });
       draft.nodes = nextNodes;
-      return { output: { nodeId: node.id, portId: port.id } };
+      const rerouted =
+        changesGeometry && occupied
+          ? rerouteConnectionForEndpoint(draft, {
+              nodeId: frozenIntent.nodeId,
+              portId: frozenIntent.portId,
+            })
+          : { affectedConnectionIds: [], affectedRouteNodeIds: [] };
+      if ("domainError" in rerouted) return rerouted;
+      return {
+        output: {
+          nodeId: node.id,
+          portId: port.id,
+          ...(rerouted.affectedConnectionIds.length > 0
+            ? {
+                affectedConnectionIds: rerouted.affectedConnectionIds,
+                affectedRouteNodeIds: rerouted.affectedRouteNodeIds,
+              }
+            : {}),
+        },
+      };
     },
   );
 }

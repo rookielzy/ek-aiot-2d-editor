@@ -208,11 +208,9 @@ describe("CanvasHost transform recovery", () => {
     setActivePinia(pinia);
     const storeId = `canvas-port-geometry-${crypto.randomUUID()}`;
     const store = createEditorStore(storeId)();
-    const editorDocument = createDocument();
-    editorDocument.nodes = editorDocument.nodes.filter((node) => node.id === "device");
-    editorDocument.topologicalConnections = [];
-    expect(store.resetDocument(editorDocument, "test")).toMatchObject({ status: "applied" });
+    expect(store.resetDocument(createDocument(), "test")).toMatchObject({ status: "applied" });
     store.setSelectedNodeIds(["device"]);
+    const patchPort = vi.spyOn(store, "patchInstanceConnectionPort");
     const stage = createStageHandle();
     createStageMock.mockReturnValue(stage);
     vi.stubGlobal(
@@ -240,11 +238,74 @@ describe("CanvasHost transform recovery", () => {
     });
 
     expect(store.documentRevision).toBe(revision + 1);
+    expect(patchPort).toHaveBeenCalledOnce();
     expect(store.nodes[0]?.connectionPorts?.[0]).toMatchObject({
       position: { x: 0.25, y: 0.75 },
       outward: { x: 1, y: 0 },
     });
+    expect(store.exportDocument().topologicalConnections).toEqual([
+      expect.objectContaining({ id: "connection", routeNodeId: "route" }),
+    ]);
+    expect(store.nodes.find((node) => node.id === "route")?.geometryData).toMatchObject({
+      kind: "connection_route",
+      connectionId: "connection",
+    });
     expect(store.exportDocument().nodes[0]?.connectionPorts?.[0]).not.toHaveProperty("angle");
+    app.unmount();
+    vi.unstubAllGlobals();
+  });
+
+  it("restores canonical port and route nodes after a rejected port-geometry command", () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const storeId = `canvas-port-geometry-recovery-${crypto.randomUUID()}`;
+    const store = createEditorStore(storeId)();
+    expect(store.resetDocument(createDocument(), "test")).toMatchObject({ status: "applied" });
+    store.setSelectedNodeIds(["device"]);
+    const patchPort = vi.spyOn(store, "patchInstanceConnectionPort").mockReturnValue({
+      status: "failed",
+      reason: "execution-error",
+      message: "blocked",
+      domainError: { code: "route_not_found", message: "blocked", details: {} },
+    });
+    const stage = createStageHandle();
+    createStageMock.mockReturnValue(stage);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    const container = document.createElement("div");
+    const app = createApp(EditorShell, { storeId });
+    app.use(pinia);
+    app.mount(container);
+    const options = createStageMock.mock.calls[createStageMock.mock.calls.length - 1]?.[1] as
+      | CreateStageOptions
+      | undefined;
+    if (!options) throw new Error("Missing Stage options");
+    const revision = store.documentRevision;
+    vi.mocked(stage.setNodes).mockClear();
+
+    options.onConnectionPortEditIntent?.({
+      kind: "update-geometry",
+      nodeId: "device",
+      portId: "outlet",
+      patch: { position: { x: 0.25, y: 0.75 } },
+    });
+
+    expect(patchPort).toHaveBeenCalledOnce();
+    expect(store.documentRevision).toBe(revision);
+    expect(stage.setNodes).toHaveBeenCalledOnce();
+    const recoveredNodes = vi.mocked(stage.setNodes).mock.calls[0]?.[0];
+    expect(
+      recoveredNodes?.find((node) => node.id === "device")?.connectionPorts?.[0]?.position,
+    ).toEqual({ x: 1, y: 0.5 });
+    expect(recoveredNodes?.find((node) => node.id === "route")?.geometryData?.points).toEqual([
+      { x: 0, y: 4 },
+      { x: 110, y: 4 },
+    ]);
     app.unmount();
     vi.unstubAllGlobals();
   });

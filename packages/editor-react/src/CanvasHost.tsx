@@ -207,6 +207,14 @@ export function CanvasHost(props: CanvasHostProps) {
         if (result.status !== "changed") syncLatestCanonical({ nodes: true });
       },
       onConnectionPortEditIntent: (intent: ConnectionPortEditIntent) => {
+        if (modeRef.current === EditorMode.EDIT && intent.kind === "update-geometry") {
+          const result = controllerRef.current.actions.patchInstanceConnectionPort({
+            nodeId: intent.nodeId,
+            portId: intent.portId,
+            patch: intent.patch,
+          });
+          if (result.status !== "changed") syncLatestCanonical({ nodes: true });
+        }
         connectionPortEditIntentRef.current?.(intent);
       },
       onToolRequest: (tool: EditorTool) => {
