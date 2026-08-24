@@ -325,6 +325,8 @@ export interface EditorMessages {
     mediumUnspecified: string;
     mediumWater: string;
     unavailableHistoricalValue: string;
+    occupiedPortStatus: string;
+    deletePort: string;
     occupiedPortSemanticsLocked: string;
     positionX: string;
     positionY: string;

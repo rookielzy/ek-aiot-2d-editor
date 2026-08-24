@@ -71,6 +71,11 @@ export function ConnectionPortsPanel({
         portId: selectedPort.id,
       })
     : false;
+  const isPortOccupied = (portId: string) =>
+    isTopologyPortOccupied(snapshot.document.topologicalConnections, {
+      nodeId: node.id,
+      portId,
+    });
   const [nameDraft, setNameDraft] = useState("");
   const [descriptionDraft, setDescriptionDraft] = useState("");
   const nameEditingRef = useRef(false);
@@ -290,6 +295,20 @@ export function ConnectionPortsPanel({
     onEditTargetChange({ nodeId: node.id, selectedPortId: result.output?.portId });
   }
 
+  function deleteSelectedPort(): void {
+    if (!selectedPort || selectedPortOccupied) return;
+    const result = controller.actions.deleteInstanceConnectionPort({
+      nodeId: node.id,
+      portId: selectedPort.id,
+    });
+    if (result.status !== "changed") return;
+    const nextPort = ports.find((port) => port.id !== selectedPort.id);
+    onEditTargetChange({
+      nodeId: node.id,
+      ...(nextPort ? { selectedPortId: nextPort.id } : {}),
+    });
+  }
+
   return (
     <PanelCard className="ek-editor-react__connection-ports">
       <div className="ek-editor-react__row-field">
@@ -466,10 +485,15 @@ export function ConnectionPortsPanel({
                   .filter(Boolean)
                   .join(" ")}
                 data-conflict={duplicateNames.get(port.name.trim())! > 1 || undefined}
+                data-port-id={port.id}
+                data-occupied={isPortOccupied(port.id) || undefined}
                 onClick={() => onEditTargetChange({ nodeId: node.id, selectedPortId: port.id })}
               >
                 {port.name}
                 {duplicateNames.get(port.name.trim())! > 1 ? ` (${msg.nameConflict})` : ""}
+                {duplicateNames.get(port.name.trim())! <= 1 && isPortOccupied(port.id)
+                  ? ` (${msg.occupiedPortStatus})`
+                  : ""}
               </button>
             ))}
           </div>
@@ -618,6 +642,19 @@ export function ConnectionPortsPanel({
               {selectedPortOccupied ? (
                 <HelperText warning>{msg.occupiedPortSemanticsLocked}</HelperText>
               ) : null}
+              <div className="ek-editor-react__row-field">
+                <span />
+                <button
+                  type="button"
+                  className="ek-editor-react__button ek-editor-react__button--compact"
+                  disabled={selectedPortOccupied}
+                  title={msg.deletePort}
+                  data-testid="connection-port-delete"
+                  onClick={deleteSelectedPort}
+                >
+                  {msg.deletePort}
+                </button>
+              </div>
             </>
           ) : null}
         </div>

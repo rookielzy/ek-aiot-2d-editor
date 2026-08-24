@@ -82,6 +82,17 @@ export type AddInstanceConnectionPortCommandOutput = {
   readonly portId: string;
 };
 
+export type DeleteInstanceConnectionPortCommandInput = {
+  readonly nodeId: string;
+  readonly portId: string;
+  readonly objectRenderType?: MaterialRenderType | null;
+};
+
+export type DeleteInstanceConnectionPortCommandOutput = {
+  readonly nodeId: string;
+  readonly portId: string;
+};
+
 type UpdateInstanceConnectionPortIntent = {
   nodeId: string;
   portId: string;
@@ -110,6 +121,12 @@ type AddInstanceConnectionPortIntent = {
     outward: { x: number; y: number };
   };
   allowedMediumIds: string[];
+  objectRenderType: MaterialRenderType | null;
+};
+
+type DeleteInstanceConnectionPortIntent = {
+  nodeId: string;
+  portId: string;
   objectRenderType: MaterialRenderType | null;
 };
 
@@ -536,6 +553,70 @@ export function createUpdateInstanceConnectionPortCommand(
       nextNodes.splice(nodeIndex, 1, { ...node, connectionPorts: nextPorts });
       draft.nodes = nextNodes;
       return { output: { nodeId: node.id, portId: port.id } };
+    },
+  );
+}
+
+export function createDeleteInstanceConnectionPortCommand(
+  input: DeleteInstanceConnectionPortCommandInput,
+): DocumentCommand<DeleteInstanceConnectionPortCommandOutput> {
+  const intent: DeleteInstanceConnectionPortIntent = {
+    nodeId: requireNonBlankIdentity(input.nodeId, "Object ID"),
+    portId: requireNonBlankIdentity(input.portId, "Connection port ID"),
+    objectRenderType: input.objectRenderType ?? null,
+  };
+
+  return issueDocumentCommand(
+    { type: "connection-port.delete-instance" },
+    intent,
+    (draft, frozenIntent) => {
+      const nodeIndex = draft.nodes.findIndex((node) => node.id === frozenIntent.nodeId);
+      const node = draft.nodes[nodeIndex];
+      if (!node) {
+        return domainError(
+          ConnectionPortCommandErrorCode.OBJECT_NOT_FOUND,
+          "Connection-port owner was not found",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+      if (!isInstanceConnectionPortEditableNode(node, frozenIntent.objectRenderType)) {
+        return domainError(
+          ConnectionPortCommandErrorCode.INELIGIBLE_OBJECT,
+          "Object cannot own editable instance connection ports",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+
+      const portIndex = node.connectionPorts?.findIndex((port) => port.id === frozenIntent.portId);
+      if (portIndex === undefined || portIndex < 0) {
+        return domainError(
+          ConnectionPortCommandErrorCode.PORT_NOT_FOUND,
+          "Connection port was not found",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+      if (
+        isTopologyPortOccupied(draft.topologicalConnections, {
+          nodeId: frozenIntent.nodeId,
+          portId: frozenIntent.portId,
+        })
+      ) {
+        return domainError(
+          ConnectionPortCommandErrorCode.OCCUPIED_PORT,
+          "Occupied connection port cannot be deleted",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+
+      const nextPorts = [...(node.connectionPorts ?? [])];
+      nextPorts.splice(portIndex, 1);
+      const nextNode = { ...node };
+      if (nextPorts.length > 0) nextNode.connectionPorts = nextPorts;
+      else delete nextNode.connectionPorts;
+      const nextNodes = [...draft.nodes];
+      nextNodes.splice(nodeIndex, 1, nextNode);
+      draft.nodes = nextNodes;
+      return { output: { nodeId: node.id, portId: frozenIntent.portId } };
     },
   );
 }

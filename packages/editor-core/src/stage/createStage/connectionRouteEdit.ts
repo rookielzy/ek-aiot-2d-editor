@@ -100,6 +100,7 @@ export function createConnectionRouteEdit(params: {
   getTopologicalConnections: () => readonly TopologicalConnection[];
   getMode: () => EditorModeValue;
   getSelectedNodeIds: () => string[];
+  isInteractionSuppressed?: () => boolean;
   getUiTheme: () => StageUiTheme;
   handleRadius: number;
   onReconnectCommit?: (payload: TopologyReconnectCommitPayload) => void;
@@ -109,6 +110,8 @@ export function createConnectionRouteEdit(params: {
   const descriptors: HandleDescriptor[] = [];
   let handleNodeId: string | null = null;
   let drag: DragState | null = null;
+
+  const isInteractionSuppressed = () => params.isInteractionSuppressed?.() === true;
 
   function getSelectedContext(): RouteContext | null {
     const selected = params.getSelectedNodeIds();
@@ -170,7 +173,7 @@ export function createConnectionRouteEdit(params: {
 
   function syncHandles(): void {
     const context = getSelectedContext();
-    if (params.getMode() !== EditorMode.EDIT || !context) {
+    if (params.getMode() !== EditorMode.EDIT || isInteractionSuppressed() || !context) {
       if (handles.length > 0) {
         clearHandles();
         params.worldLayer.batchDraw();
@@ -317,6 +320,7 @@ export function createConnectionRouteEdit(params: {
   }
 
   function startDragFromHit(input: { hit: Konva.Node | null; pointerWorld: PipePoint }): boolean {
+    if (isInteractionSuppressed()) return false;
     const context = getSelectedContext();
     const descriptor = resolveHandleHit(input.hit);
     if (params.getMode() !== EditorMode.EDIT || !context || !descriptor) return false;
@@ -336,6 +340,10 @@ export function createConnectionRouteEdit(params: {
   }
 
   function updateDrag(input: { pointerWorld: PipePoint; shiftKey?: boolean }): void {
+    if (isInteractionSuppressed()) {
+      restoreDrag();
+      return;
+    }
     if (!drag) return;
     drag.pointerWorld = { ...input.pointerWorld };
     let previewPoint = input.pointerWorld;
@@ -370,6 +378,10 @@ export function createConnectionRouteEdit(params: {
   }
 
   function commitDrag(input: { pointerWorld: PipePoint | null; shiftKey?: boolean }): void {
+    if (isInteractionSuppressed()) {
+      restoreDrag();
+      return;
+    }
     const active = drag;
     if (!active) return;
     drag = null;
@@ -437,6 +449,7 @@ export function createConnectionRouteEdit(params: {
   }
 
   function onDoubleClickWorld(input: { hit: Konva.Node | null; pointerWorld: PipePoint }): boolean {
+    if (isInteractionSuppressed()) return false;
     const context = getSelectedContext();
     const geometry = context?.node.geometryData;
     if (!context || geometry?.kind !== "connection_route" || !params.onWaypointsCommit)

@@ -406,6 +406,16 @@ describe("Vue connection ports panel", () => {
     expect(positionYInput.disabled).toBe(true);
     expect(angleInput.disabled).toBe(true);
     expect(container.textContent).toContain(messages.nodeBusiness.occupiedPortSemanticsLocked);
+    const occupiedPortItem = container.querySelector('[data-port-id="supply"]');
+    expect(occupiedPortItem?.getAttribute("data-occupied")).toBe("true");
+    expect(occupiedPortItem?.textContent).toContain("已占用");
+    const deletePortButton = container.querySelector('[data-testid="connection-port-delete"]');
+    if (!(deletePortButton instanceof HTMLButtonElement)) {
+      throw new Error("Missing delete port button");
+    }
+    expect(deletePortButton.disabled).toBe(true);
+    expect(nameInput.disabled).toBe(false);
+    expect(descriptionInput.disabled).toBe(false);
 
     const semanticRevision = store.documentRevision;
     nameInput.focus();
@@ -418,6 +428,16 @@ describe("Vue connection ports panel", () => {
     await nextTick();
     expect(store.documentRevision).toBe(semanticRevision);
     expect(nameInput.value).toBe("Chilled supply");
+
+    click(container.querySelector('[data-port-id="return"]'));
+    await nextTick();
+    expect(deletePortButton.disabled).toBe(false);
+    const deleteRevision = store.documentRevision;
+    click(deletePortButton);
+    await nextTick();
+    expect(store.documentRevision).toBe(deleteRevision + 1);
+    expect(store.nodes[0]?.connectionPorts?.map(({ id }) => id)).toEqual(["supply"]);
+    expect(target.value).toEqual({ nodeId: "equipment", selectedPortId: "supply" });
 
     click(
       [...container.querySelectorAll("button")].find((button) =>

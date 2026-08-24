@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Check, Pencil, Plus, X } from "@lucide/vue";
+import { Check, Pencil, Plus, Trash2, X } from "@lucide/vue";
 import {
   connectionPortAngleToOutward,
   connectionPortOutwardToAngle,
@@ -56,15 +56,15 @@ const selectedPort = computed(() =>
       null)
     : null,
 );
-const selectedPortOccupied = computed(() => {
-  const port = selectedPort.value;
-  if (!port) return false;
-  void store.documentRevision;
-  return isTopologyPortOccupied(store.exportDocument().topologicalConnections, {
+function isPortOccupied(portId: string): boolean {
+  return isTopologyPortOccupied(store.document.topologicalConnections, {
     nodeId: props.node.id,
-    portId: port.id,
+    portId,
   });
-});
+}
+const selectedPortOccupied = computed(() =>
+  selectedPort.value ? isPortOccupied(selectedPort.value.id) : false,
+);
 const duplicateNames = computed(() => {
   const counts = new Map<string, number>();
   for (const port of ports.value) {
@@ -295,6 +295,18 @@ function done(): void {
   uiRuntime.setConnectionPortEditTarget(null);
 }
 
+function deleteSelectedPort(): void {
+  const port = selectedPort.value;
+  if (!port || selectedPortOccupied.value) return;
+  const result = store.deleteInstanceConnectionPort({ nodeId: props.node.id, portId: port.id });
+  if (result.status !== "changed") return;
+  const nextPort = ports.value.find((candidate) => candidate.id !== port.id);
+  uiRuntime.setConnectionPortEditTarget({
+    nodeId: props.node.id,
+    ...(nextPort ? { selectedPortId: nextPort.id } : {}),
+  });
+}
+
 function commit(field: "name" | "description"): void {
   const port = selectedPort.value;
   const editing = field === "name" ? nameEditing : descriptionEditing;
@@ -521,11 +533,16 @@ function onDescriptionInput(event: Event): void {
               : 'border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)]'
           "
           :data-conflict="duplicateNames.get(port.name.trim())! > 1 || undefined"
+          :data-port-id="port.id"
+          :data-occupied="isPortOccupied(port.id) || undefined"
           @click="selectPort(port.id)"
         >
           <span>{{ port.name }}</span>
           <span v-if="duplicateNames.get(port.name.trim())! > 1" :class="ui.warningText">
             {{ messages.nameConflict }}
+          </span>
+          <span v-else-if="isPortOccupied(port.id)" :class="ui.warningText">
+            {{ messages.occupiedPortStatus }}
           </span>
         </button>
       </div>
@@ -672,6 +689,19 @@ function onDescriptionInput(event: Event): void {
         </label>
         <div v-if="selectedPortOccupied" :class="ui.warningText">
           {{ messages.occupiedPortSemanticsLocked }}
+        </div>
+        <div class="flex justify-end">
+          <button
+            type="button"
+            :class="ui.buttonSecondaryCompact"
+            :disabled="selectedPortOccupied"
+            :title="messages.deletePort"
+            data-testid="connection-port-delete"
+            @click="deleteSelectedPort"
+          >
+            <Trash2 :size="13" aria-hidden="true" />
+            {{ messages.deletePort }}
+          </button>
         </div>
       </div>
     </template>

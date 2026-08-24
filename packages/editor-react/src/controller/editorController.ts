@@ -9,6 +9,7 @@ import {
   createAddRuntimeHttpDatasetCommand,
   createAlignNodesCommand,
   createDeleteNodesCommand,
+  createDeleteInstanceConnectionPortCommand,
   createDistributeNodesCommand,
   createDuplicateRuntimeHttpDatasetCommand,
   createHeadlessEditor,
@@ -50,6 +51,7 @@ import {
   cloneMaterialItem,
   type AddNodeDataBindingCommandOutput,
   type AddInstanceConnectionPortCommandOutput,
+  type DeleteInstanceConnectionPortCommandOutput,
   type AddInstanceConnectionPortDefinition,
   type AddNodeFromMaterialCommandOutput,
   type AddNodeVisualRuleCommandOutput,
@@ -213,6 +215,10 @@ export type EditorControllerActions = {
     readonly patch: UpdateInstanceConnectionPortPatch;
     readonly catalog?: ConnectionPortCatalog;
   }) => CommandResult;
+  deleteInstanceConnectionPort: (params: {
+    readonly nodeId: string;
+    readonly portId: string;
+  }) => CommandResult<DeleteInstanceConnectionPortCommandOutput>;
   addInstanceConnectionPort: (params: {
     readonly nodeId: string;
     readonly port: AddInstanceConnectionPortDefinition;
@@ -815,6 +821,20 @@ export function createEditorController(
           portId: params.portId,
           patch: { ...params.patch },
           catalog: params.catalog,
+          objectRenderType: material?.defaultVisual.renderType ?? null,
+        }),
+      );
+    },
+    deleteInstanceConnectionPort: (params) => {
+      const snapshot = facade.getSnapshot();
+      const node = snapshot.document.nodes.find((candidate) => candidate.id === params.nodeId);
+      const material = snapshot.session.materials.find(
+        (candidate) => candidate.type === node?.type,
+      );
+      return executeCreatedCommand(() =>
+        createDeleteInstanceConnectionPortCommand({
+          nodeId: params.nodeId,
+          portId: params.portId,
           objectRenderType: material?.defaultVisual.renderType ?? null,
         }),
       );

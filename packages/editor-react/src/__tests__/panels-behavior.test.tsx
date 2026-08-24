@@ -488,6 +488,25 @@ describe("React sidebar panels behavior", () => {
     expect(container.textContent).toContain(
       DEFAULT_REACT_EDITOR_MESSAGES.nodeBusiness.occupiedPortSemanticsLocked,
     );
+    const occupiedPortItem = container.querySelector('[data-port-id="supply"]');
+    expect(occupiedPortItem?.getAttribute("data-occupied")).toBe("true");
+    expect(occupiedPortItem?.textContent).toContain("已占用");
+    const deletePortButton = container.querySelector('[data-testid="connection-port-delete"]');
+    if (!(deletePortButton instanceof HTMLButtonElement)) {
+      throw new Error("Missing delete port button");
+    }
+    expect(deletePortButton.disabled).toBe(true);
+    expect(nameInput.disabled).toBe(false);
+    expect(descriptionInput.disabled).toBe(false);
+
+    await click(container.querySelector('[data-port-id="legacy"]'));
+    expect(deletePortButton.disabled).toBe(false);
+    const deleteRevision = controller.getSnapshot().documentRevision;
+    await click(deletePortButton);
+    expect(controller.getSnapshot().documentRevision).toBe(deleteRevision + 1);
+    expect(
+      controller.getSnapshot().singleSelectedNode?.connectionPorts?.map(({ id }) => id),
+    ).toEqual(["supply"]);
 
     await click(
       [...container.querySelectorAll("button")].find((button) => button.textContent === "完成") ??

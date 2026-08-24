@@ -107,7 +107,7 @@ function routeNode(): NodeInstance {
   };
 }
 
-function createHarness() {
+function createHarness(options: { connectionPortEditActive?: boolean } = {}) {
   const container = document.createElement("div");
   document.body.append(container);
   const stage = new Konva.Stage({ container, width: 800, height: 600 });
@@ -174,6 +174,7 @@ function createHarness() {
     getTopologicalConnections: () => [connection],
     getMode: () => EditorMode.EDIT,
     getSelectedNodeIds: () => [route.id],
+    isInteractionSuppressed: () => options.connectionPortEditActive === true,
     getUiTheme: () => DEFAULT_STAGE_UI_THEME,
     handleRadius: 6,
     onReconnectCommit,
@@ -331,5 +332,27 @@ describe("connection route Konva input protocol", () => {
       routeMode: "free",
       waypoints: [],
     });
+  });
+
+  it("keeps the route visible but disables route editing during connection-port editing", () => {
+    const harness = createHarness({ connectionPortEditActive: true });
+
+    expect(harness.routeRender.group.isVisible()).toBe(true);
+    expect(harness.routeRender.primaryShape.isVisible()).toBe(true);
+    expect(harness.edit.getHandles()).toHaveLength(0);
+    expect(
+      harness.edit.startDragFromHit({
+        hit: harness.routeRender.primaryShape,
+        pointerWorld: { x: 50, y: 35 },
+      }),
+    ).toBe(false);
+    expect(
+      harness.edit.onDoubleClickWorld({
+        hit: harness.routeRender.primaryShape,
+        pointerWorld: { x: 60, y: 35 },
+      }),
+    ).toBe(false);
+    expect(harness.onReconnectCommit).not.toHaveBeenCalled();
+    expect(harness.onWaypointsCommit).not.toHaveBeenCalled();
   });
 });

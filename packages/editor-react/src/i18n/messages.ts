@@ -234,6 +234,8 @@ export interface ReactEditorMessages {
     mediumUnspecified: string;
     mediumWater: string;
     unavailableHistoricalValue: string;
+    occupiedPortStatus: string;
+    deletePort: string;
     occupiedPortSemanticsLocked: string;
     positionX: string;
     positionY: string;
@@ -668,7 +670,9 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     mediumUnspecified: "未指定",
     mediumWater: "水",
     unavailableHistoricalValue: "{value}（不可用历史值）",
-    occupiedPortSemanticsLocked: "端口已连接，请先断开后再修改角色、类别或介质",
+    occupiedPortStatus: "已占用",
+    deletePort: "删除端口",
+    occupiedPortSemanticsLocked: "端口已连接，请先断开后再修改角色、类别、介质或删除端口",
     positionX: "X (%)",
     positionY: "Y (%)",
     directionAngle: "方向 (°)",

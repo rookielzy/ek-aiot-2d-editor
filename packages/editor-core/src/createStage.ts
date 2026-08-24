@@ -421,6 +421,7 @@ export function createStage(
     getTopologicalConnections: () => topologicalConnections,
     getMode: modeTool.getMode,
     getSelectedNodeIds: selection.getSelectedNodeIds,
+    isInteractionSuppressed: () => connectionPortEditTarget !== null,
     getUiTheme: ui.getUiTheme,
     handleRadius: PIPE_VERTEX_HANDLE_RADIUS,
     onReconnectCommit: options.onTopologyReconnectCommit,
@@ -505,6 +506,7 @@ export function createStage(
     connectionPortEditTarget = target ? { ...target } : null;
     transformer.listening(connectionPortEditTarget === null);
     connectionPortOverlays.setEditTarget(connectionPortEditTarget);
+    connectionRouteEdit?.syncHandles();
     input?.updateCursor();
   }
 
@@ -526,6 +528,7 @@ export function createStage(
       transformer.listening(true);
       connectionPortOverlays.setEditTarget(null);
     }
+    connectionRouteEdit?.syncHandles();
     input?.updateCursor();
     options.onConnectionPortEditIntent?.(intent);
   }

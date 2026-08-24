@@ -6,6 +6,7 @@ import {
   createAddPipeCommand,
   createAddRuntimeHttpDatasetCommand,
   createAlignNodesCommand,
+  createDeleteInstanceConnectionPortCommand,
   createDeleteNodesCommand,
   createDistributeNodesCommand,
   createDuplicateRuntimeHttpDatasetCommand,
@@ -299,6 +300,20 @@ export function createEditorActions(context: EditorActionContext) {
           portId: params.portId,
           patch: { ...params.patch },
           catalog: params.catalog,
+          objectRenderType: material?.defaultVisual.renderType ?? null,
+        }),
+      );
+    },
+    deleteInstanceConnectionPort: (params: { nodeId: string; portId: string }) => {
+      const snapshot = context.editor.getSnapshot();
+      const node = snapshot.document.nodes.find((candidate) => candidate.id === params.nodeId);
+      const material = snapshot.session.materials.find(
+        (candidate) => candidate.type === node?.type,
+      );
+      return execute(context, () =>
+        createDeleteInstanceConnectionPortCommand({
+          nodeId: params.nodeId,
+          portId: params.portId,
           objectRenderType: material?.defaultVisual.renderType ?? null,
         }),
       );
