@@ -159,6 +159,7 @@ export type {
 export {
   classifyTopologyConnectionPort,
   FIRST_ENABLED_CONNECTION_CATEGORY,
+  isTopologyPortOccupied,
 } from "./topologyCompatibility";
 export type {
   TopologyConnectionPortAvailability,

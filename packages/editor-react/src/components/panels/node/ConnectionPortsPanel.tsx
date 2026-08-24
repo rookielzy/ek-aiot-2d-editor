@@ -1,11 +1,17 @@
 import {
+  createDefaultConnectionPortCatalog,
+  FIRST_ENABLED_CONNECTION_CATEGORY,
   isInstanceConnectionPortEditableNode,
+  isTopologyPortOccupied,
+  resolveConnectionPortCatalog,
+  type ConnectionPortCatalog,
   type ConnectionPortRoleType,
   type ConnectionPortEditTarget,
   type DeepReadonly,
   type NodeInstance,
+  type UpdateInstanceConnectionPortPatch,
 } from "@ek-aiot/2d-editor-core";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useEditorController } from "../../../hooks/useEditorController";
 import type { ReactEditorMessages } from "../../../i18n/messages";
@@ -15,6 +21,7 @@ export type ConnectionPortsPanelProps = {
   node: DeepReadonly<NodeInstance>;
   editable: boolean;
   messages: ReactEditorMessages;
+  connectionPortCatalog?: ConnectionPortCatalog;
   editTarget: ConnectionPortEditTarget | null;
   onEditTargetChange: (target: ConnectionPortEditTarget | null) => void;
 };
@@ -23,20 +30,42 @@ export function ConnectionPortsPanel({
   node,
   editable,
   messages,
+  connectionPortCatalog,
   editTarget,
   onEditTargetChange,
 }: ConnectionPortsPanelProps) {
   const controller = useEditorController();
+  const msg = messages.nodeBusiness;
+  const catalog = useMemo(
+    () =>
+      connectionPortCatalog
+        ? resolveConnectionPortCatalog(connectionPortCatalog)
+        : createDefaultConnectionPortCatalog({
+            processPipingLabel: msg.categoryProcessPiping,
+            waterLabel: msg.mediumWater,
+          }),
+    [connectionPortCatalog, msg.categoryProcessPiping, msg.mediumWater],
+  );
+  const authoringCategory = catalog.categories.find(
+    ({ id }) => id === FIRST_ENABLED_CONNECTION_CATEGORY,
+  )!;
+  const snapshot = controller.getSnapshot();
   const ports = node.connectionPorts ?? [];
-  const objectRenderType = controller
-    .getSnapshot()
-    .session.materials.find((material) => material.type === node.type)?.defaultVisual.renderType;
+  const objectRenderType = snapshot.session.materials.find(
+    (material) => material.type === node.type,
+  )?.defaultVisual.renderType;
   const available =
     editable && isInstanceConnectionPortEditableNode(node, objectRenderType ?? null);
   const active = available && editTarget?.nodeId === node.id;
   const selectedPort = active
     ? (ports.find((port) => port.id === editTarget.selectedPortId) ?? null)
     : null;
+  const selectedPortOccupied = selectedPort
+    ? isTopologyPortOccupied(snapshot.document.topologicalConnections, {
+        nodeId: node.id,
+        portId: selectedPort.id,
+      })
+    : false;
   const [nameDraft, setNameDraft] = useState("");
   const [descriptionDraft, setDescriptionDraft] = useState("");
   const nameEditingRef = useRef(false);
@@ -46,11 +75,10 @@ export function ConnectionPortsPanel({
   const [newPortName, setNewPortName] = useState("");
   const [newPortDescription, setNewPortDescription] = useState("");
   const [newPortRole, setNewPortRole] = useState<ConnectionPortRoleType | "">("");
-  const [newPortMedium, setNewPortMedium] = useState<"" | "water">("");
+  const [newPortMedium, setNewPortMedium] = useState("");
   const [newPortX, setNewPortX] = useState(50);
   const [newPortY, setNewPortY] = useState(50);
   const [newPortAngle, setNewPortAngle] = useState(0);
-  const msg = messages.nodeBusiness;
   const duplicateNames = new Map<string, number>();
   for (const port of ports) {
     const name = port.name.trim();
@@ -104,6 +132,7 @@ export function ConnectionPortsPanel({
       nodeId: node.id,
       portId: selectedPort.id,
       patch: field === "name" ? { name: value } : { description: value },
+      catalog,
     });
     if (result.status === "changed") {
       if (field === "name") setNameDraft(value.trim());
@@ -111,6 +140,20 @@ export function ConnectionPortsPanel({
     } else {
       resetDrafts();
     }
+  }
+
+  function unavailableHistoricalValue(value: string): string {
+    return msg.unavailableHistoricalValue.replace("{value}", value);
+  }
+
+  function patchSemantics(patch: UpdateInstanceConnectionPortPatch): void {
+    if (!selectedPort || selectedPortOccupied) return;
+    controller.actions.patchInstanceConnectionPort({
+      nodeId: node.id,
+      portId: selectedPort.id,
+      catalog,
+      patch,
+    });
   }
 
   function cancel(field: "name" | "description"): void {
@@ -151,6 +194,7 @@ export function ConnectionPortsPanel({
     const outwardY = Math.sin(radians);
     const result = controller.actions.addInstanceConnectionPort({
       nodeId: node.id,
+      catalog,
       port: {
         name: newPortName,
         description: newPortDescription,
@@ -258,17 +302,21 @@ export function ConnectionPortsPanel({
                   </label>
                   <div>
                     <FieldLabel>{msg.portCategory}</FieldLabel>
-                    <div>process-piping</div>
+                    <div>{authoringCategory.label}</div>
                   </div>
                   <label>
                     <FieldLabel>{msg.portMedium}</FieldLabel>
                     <select
                       data-testid="connection-port-medium"
                       value={newPortMedium}
-                      onChange={(event) => setNewPortMedium(event.target.value as "" | "water")}
+                      onChange={(event) => setNewPortMedium(event.target.value)}
                     >
                       <option value="">{msg.mediumUnspecified}</option>
-                      <option value="water">{msg.mediumWater}</option>
+                      {catalog.media.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.label}
+                        </option>
+                      ))}
                     </select>
                   </label>
                   <div className="ek-editor-react__field-grid ek-editor-react__field-grid--3">
@@ -385,6 +433,67 @@ export function ConnectionPortsPanel({
                   onKeyDown={(event) => onKeyDown("description", event)}
                 />
               </label>
+              <label>
+                <FieldLabel>{msg.portRole}</FieldLabel>
+                <select
+                  data-testid="connection-port-existing-role"
+                  value={selectedPort.role}
+                  disabled={selectedPortOccupied}
+                  onChange={(event) =>
+                    patchSemantics({ role: event.target.value as ConnectionPortRoleType })
+                  }
+                >
+                  <option value="inlet">{msg.roleInlet}</option>
+                  <option value="outlet">{msg.roleOutlet}</option>
+                  <option value="bidirectional">{msg.roleBidirectional}</option>
+                </select>
+              </label>
+              <label>
+                <FieldLabel>{msg.portCategory}</FieldLabel>
+                <select
+                  data-testid="connection-port-existing-category"
+                  value={selectedPort.category}
+                  disabled={selectedPortOccupied}
+                  onChange={(event) => patchSemantics({ category: event.target.value })}
+                >
+                  {selectedPort.category !== FIRST_ENABLED_CONNECTION_CATEGORY ? (
+                    <option value={selectedPort.category} disabled>
+                      {unavailableHistoricalValue(
+                        catalog.categories.find(({ id }) => id === selectedPort.category)?.label ??
+                          selectedPort.category,
+                      )}
+                    </option>
+                  ) : null}
+                  <option value={FIRST_ENABLED_CONNECTION_CATEGORY}>
+                    {authoringCategory.label}
+                  </option>
+                </select>
+              </label>
+              <label>
+                <FieldLabel>{msg.portMedium}</FieldLabel>
+                <select
+                  data-testid="connection-port-existing-medium"
+                  value={selectedPort.medium ?? ""}
+                  disabled={selectedPortOccupied}
+                  onChange={(event) => patchSemantics({ medium: event.target.value || null })}
+                >
+                  {selectedPort.medium &&
+                  !catalog.media.some(({ id }) => id === selectedPort.medium) ? (
+                    <option value={selectedPort.medium} disabled>
+                      {unavailableHistoricalValue(selectedPort.medium)}
+                    </option>
+                  ) : null}
+                  <option value="">{msg.mediumUnspecified}</option>
+                  {catalog.media.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {selectedPortOccupied ? (
+                <HelperText warning>{msg.occupiedPortSemanticsLocked}</HelperText>
+              ) : null}
             </>
           ) : null}
         </div>

@@ -4,7 +4,7 @@
 
 - 一个 Vue 组件：`EditorShell`
 - 一套可序列化的数据结构：`EditorDocument`（JSON 可导入导出）
-- 一组运行态输入：`mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy / agent`
+- 一组运行态输入：`mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy / connectionPortCatalog / agent`
 - 一个默认 Pinia store：`useEditorStore()`（默认 id = `editor`）
 - 一个 store factory：`createEditorStore(storeId)`（多实例隔离）
 
@@ -291,7 +291,48 @@ const messages = {
 - 若某个节点 `type` 需要依赖 material 才能解析（典型如 custom `image/svg`），而当前 runtime materials 未覆盖该 `type`，Canvas 会显示 warning placeholder，右侧属性区也会提示缺失 material
 - 这属于 `replace` 的预期严格语义，不会自动回退到内置物料
 
-### 4.11 组合使用示例
+### 4.11 `connectionPortCatalog`
+
+- 类型：`ConnectionPortCatalog`
+- 默认：`createDefaultConnectionPortCatalog()`；介质选项只有“未指定”和稳定 ID `water`
+- 语义：宿主拥有的运行态连接端口作者目录；Vue 与 React 使用同一 core 契约
+
+目录项把写入文档的稳定 `id` 与本地化 `label` 分开：
+
+```ts
+import type { ConnectionPortCatalog } from "@ek-aiot/2d-editor";
+
+const connectionPortCatalog = {
+  categories: [{ id: "process-piping", label: "工艺管道" }],
+  media: [
+    { id: "water", label: "水" },
+    { id: "steam", label: "蒸汽" },
+  ],
+} satisfies ConnectionPortCatalog;
+```
+
+Vue 使用 `<EditorShell :connection-port-catalog="connectionPortCatalog" />`；React 使用
+`<ReactEditorShell connectionPortCatalog={connectionPortCatalog} />`。两者只会把
+`process-piping`、`water`、`steam` 等 ID 写入 `NodeInstance.connectionPorts`，不会写入 label。
+
+作者与历史值规则：
+
+- “未指定”不是目录 ID，也不使用特殊字符串；选择它会省略 `ConnectionPort.medium`。
+- 宿主未传目录时，壳层按当前 locale 生成 label，但可选介质 ID 仍只有 `water`。
+- 首期新增端口和显式类别修改只允许 `process-piping`。目录可以为其他历史类别提供 label，
+  但这些类别仍是只读历史值，不会因此启用兼容、路由或作者能力。
+- 文档中的 category/medium ID 若不在当前目录，属性区会保留并标记为不可用历史值；它不会
+  出现在新增选项中。编辑名称、描述或其他字段不会改写该 ID；用户只有显式选择当前有效项
+  （介质也可选“未指定”）才会替换它。
+- 空 ID、重复 ID、空 label、缺少 `process-piping` 的目录会被
+  `resolveConnectionPortCatalog()` 以有界 `TypeError` 拒绝。core 命令另以稳定 domain error
+  拒绝无效角色、未启用类别或目录外介质。
+
+`connectionPortCatalog` 只控制作者选择。它不参与 `parseEditorDocumentJson()`，不自动改写
+实例端口快照，也不是 material 或 schema migration 机制；连接兼容性始终由 core 对文档中
+持久化的 category/medium ID 做确定性判断。
+
+### 4.12 组合使用示例
 
 下面这段示例把 V5 新增 runtime props 串在一起：
 
@@ -304,6 +345,7 @@ import {
   MaterialCategory,
   MaterialMergeStrategy,
   type DeepPartial,
+  type ConnectionPortCatalog,
   type EditorMessages,
   type MaterialItem,
 } from "@ek-aiot/2d-editor";
@@ -327,6 +369,11 @@ const brandMaterials: MaterialItem[] = [
     },
   },
 ];
+
+const connectionPortCatalog = {
+  categories: [{ id: "process-piping", label: "Process piping" }],
+  media: [{ id: "water", label: "Water" }],
+} satisfies ConnectionPortCatalog;
 </script>
 
 <template>
@@ -337,6 +384,7 @@ const brandMaterials: MaterialItem[] = [
       :locale="EditorLocale.EN_US"
       :messages="messages"
       :materials="brandMaterials"
+      :connection-port-catalog="connectionPortCatalog"
       :material-merge-strategy="MaterialMergeStrategy.APPEND"
     />
   </div>
@@ -347,7 +395,8 @@ const brandMaterials: MaterialItem[] = [
 
 - `theme / locale / messages`：控制 editor chrome、默认文案、内置物料名与提示反馈
 - `materials / materialMergeStrategy`：控制当前实例的运行期物料集合
-- 这两组都属于 runtime-only 输入；若宿主要切整套 runtime 组合，建议把 `storeId` 策略想清楚，必要时 remount `EditorShell`
+- `connectionPortCatalog`：控制端口作者选项和本地化 label，不改变文档中的既有端口快照
+- 这些配置都属于 runtime-only 输入；若宿主要切整套 runtime 组合，建议把 `storeId` 策略想清楚，必要时 remount `EditorShell`
 
 ## 5. 常见用法
 
@@ -439,7 +488,7 @@ canonical v2：v1 的视觉 `pipe_path` 原样保留，节点不会被猜测性�
 `MaterialItem.connectionPorts` 只为新实例提供默认端口定义。实例创建时会把有效定义复制到
 `NodeInstance.connectionPorts`；从此文档内的实例快照是端口几何、兼容性和拓扑解析的唯一
 权威来源。宿主替换运行时 material 目录不会回写或重新解释既有实例，端口升级必须作为显式
-文档迁移完成。
+文档命令完成；`connectionPortCatalog` 同样不参与导入、迁移或快照重写。
 
 视觉连接与拓扑连接是两套并存的领域对象：
 

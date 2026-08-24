@@ -2,10 +2,15 @@
 import { computed, ref, watch } from "vue";
 import { Check, Pencil, Plus, X } from "@lucide/vue";
 import {
+  createDefaultConnectionPortCatalog,
+  FIRST_ENABLED_CONNECTION_CATEGORY,
   isInstanceConnectionPortEditableNode,
+  isTopologyPortOccupied,
+  resolveConnectionPortCatalog,
   type ConnectionPortRoleType,
   type DeepReadonly,
   type NodeInstance,
+  type UpdateInstanceConnectionPortPatch,
 } from "@ek-aiot/2d-editor-core";
 
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
@@ -16,6 +21,17 @@ const props = defineProps<{ node: DeepReadonly<NodeInstance>; editable: boolean 
 const store = useEditorScopedStore();
 const uiRuntime = useEditorUiRuntime();
 const messages = computed(() => uiRuntime.messages.nodeBusiness);
+const catalog = computed(() =>
+  uiRuntime.connectionPortCatalog
+    ? resolveConnectionPortCatalog(uiRuntime.connectionPortCatalog)
+    : createDefaultConnectionPortCatalog({
+        processPipingLabel: messages.value.categoryProcessPiping,
+        waterLabel: messages.value.mediumWater,
+      }),
+);
+const authoringCategory = computed(
+  () => catalog.value.categories.find(({ id }) => id === FIRST_ENABLED_CONNECTION_CATEGORY)!,
+);
 const ports = computed(() => props.node.connectionPorts ?? []);
 const objectRenderType = computed(
   () =>
@@ -35,6 +51,15 @@ const selectedPort = computed(() =>
       null)
     : null,
 );
+const selectedPortOccupied = computed(() => {
+  const port = selectedPort.value;
+  if (!port) return false;
+  void store.documentRevision;
+  return isTopologyPortOccupied(store.exportDocument().topologicalConnections, {
+    nodeId: props.node.id,
+    portId: port.id,
+  });
+});
 const duplicateNames = computed(() => {
   const counts = new Map<string, number>();
   for (const port of ports.value) {
@@ -54,7 +79,7 @@ const placementProposal = computed(() =>
 const newPortName = ref("");
 const newPortDescription = ref("");
 const newPortRole = ref<ConnectionPortRoleType | "">("");
-const newPortMedium = ref<"" | "water">("");
+const newPortMedium = ref("");
 const newPortX = ref(50);
 const newPortY = ref(50);
 const newPortAngle = ref(0);
@@ -132,6 +157,7 @@ function confirmPlacement(): void {
   const outwardY = Math.sin(radians);
   const result = store.addInstanceConnectionPort({
     nodeId: props.node.id,
+    catalog: catalog.value,
     port: {
       name: newPortName.value,
       description: newPortDescription.value,
@@ -169,6 +195,7 @@ function commit(field: "name" | "description"): void {
   const result = store.patchInstanceConnectionPort({
     nodeId: props.node.id,
     portId: port.id,
+    catalog: catalog.value,
     patch: field === "name" ? { name: value } : { description: value },
   });
   if (result.status === "changed") {
@@ -177,6 +204,42 @@ function commit(field: "name" | "description"): void {
     return;
   }
   resetDrafts();
+}
+
+function unavailableHistoricalValue(value: string): string {
+  return messages.value.unavailableHistoricalValue.replace("{value}", value);
+}
+
+function commitSemanticPatch(patch: UpdateInstanceConnectionPortPatch, event: Event): void {
+  const port = selectedPort.value;
+  if (!port || selectedPortOccupied.value) return;
+  const result = store.patchInstanceConnectionPort({
+    nodeId: props.node.id,
+    portId: port.id,
+    catalog: catalog.value,
+    patch,
+  });
+  if (result.status === "changed" || result.status === "no-op") return;
+  const select = event.target;
+  if (!(select instanceof HTMLSelectElement)) return;
+  if (Object.prototype.hasOwnProperty.call(patch, "role")) select.value = port.role;
+  if (Object.prototype.hasOwnProperty.call(patch, "category")) select.value = port.category;
+  if (Object.prototype.hasOwnProperty.call(patch, "medium")) select.value = port.medium ?? "";
+}
+
+function onExistingRoleChange(event: Event): void {
+  const select = event.target as HTMLSelectElement;
+  commitSemanticPatch({ role: select.value as ConnectionPortRoleType }, event);
+}
+
+function onExistingCategoryChange(event: Event): void {
+  const select = event.target as HTMLSelectElement;
+  commitSemanticPatch({ category: select.value }, event);
+}
+
+function onExistingMediumChange(event: Event): void {
+  const select = event.target as HTMLSelectElement;
+  commitSemanticPatch({ medium: select.value || null }, event);
 }
 
 function cancel(field: "name" | "description"): void {
@@ -271,7 +334,7 @@ function onDescriptionInput(event: Event): void {
           </label>
           <div>
             <div :class="ui.fieldLabel">{{ messages.portCategory }}</div>
-            <div class="text-xs">process-piping</div>
+            <div class="text-xs">{{ authoringCategory.label }}</div>
           </div>
           <label class="block">
             <div :class="ui.fieldLabel">{{ messages.portMedium }}</div>
@@ -281,7 +344,9 @@ function onDescriptionInput(event: Event): void {
               data-testid="connection-port-medium"
             >
               <option value="">{{ messages.mediumUnspecified }}</option>
-              <option value="water">{{ messages.mediumWater }}</option>
+              <option v-for="item in catalog.media" :key="item.id" :value="item.id">
+                {{ item.label }}
+              </option>
             </select>
           </label>
           <div class="grid grid-cols-3 gap-2">
@@ -387,6 +452,73 @@ function onDescriptionInput(event: Event): void {
             @keydown="onKeydown('description', $event)"
           />
         </label>
+        <label class="block">
+          <div :class="ui.fieldLabel">{{ messages.portRole }}</div>
+          <select
+            data-testid="connection-port-existing-role"
+            :class="ui.inputCompact"
+            :value="selectedPort.role"
+            :disabled="selectedPortOccupied"
+            @change="onExistingRoleChange"
+          >
+            <option value="inlet">{{ messages.roleInlet }}</option>
+            <option value="outlet">{{ messages.roleOutlet }}</option>
+            <option value="bidirectional">{{ messages.roleBidirectional }}</option>
+          </select>
+        </label>
+        <label class="block">
+          <div :class="ui.fieldLabel">{{ messages.portCategory }}</div>
+          <select
+            data-testid="connection-port-existing-category"
+            :class="ui.inputCompact"
+            :value="selectedPort.category"
+            :disabled="selectedPortOccupied"
+            @change="onExistingCategoryChange"
+          >
+            <option
+              v-if="selectedPort.category !== FIRST_ENABLED_CONNECTION_CATEGORY"
+              :value="selectedPort.category"
+              disabled
+            >
+              {{
+                unavailableHistoricalValue(
+                  catalog.categories.find(({ id }) => id === selectedPort?.category)?.label ??
+                    selectedPort.category,
+                )
+              }}
+            </option>
+            <option :value="FIRST_ENABLED_CONNECTION_CATEGORY">
+              {{ authoringCategory.label }}
+            </option>
+          </select>
+        </label>
+        <label class="block">
+          <div :class="ui.fieldLabel">{{ messages.portMedium }}</div>
+          <select
+            data-testid="connection-port-existing-medium"
+            :class="ui.inputCompact"
+            :value="selectedPort.medium ?? ''"
+            :disabled="selectedPortOccupied"
+            @change="onExistingMediumChange"
+          >
+            <option
+              v-if="
+                selectedPort.medium && !catalog.media.some(({ id }) => id === selectedPort?.medium)
+              "
+              :value="selectedPort.medium"
+              disabled
+            >
+              {{ unavailableHistoricalValue(selectedPort.medium) }}
+            </option>
+            <option value="">{{ messages.mediumUnspecified }}</option>
+            <option v-for="item in catalog.media" :key="item.id" :value="item.id">
+              {{ item.label }}
+            </option>
+          </select>
+        </label>
+        <div v-if="selectedPortOccupied" :class="ui.warningText">
+          {{ messages.occupiedPortSemanticsLocked }}
+        </div>
       </div>
     </template>
   </div>

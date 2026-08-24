@@ -59,6 +59,7 @@ import {
   type AlignKind,
   type BindingValues,
   type CanvasSizeMode,
+  type ConnectionPortCatalog,
   type CommandManagerLifecycleResult,
   type CommandManagerExecuteOptions,
   type CommandManagerNavigationResult,
@@ -210,10 +211,12 @@ export type EditorControllerActions = {
     readonly nodeId: string;
     readonly portId: string;
     readonly patch: UpdateInstanceConnectionPortPatch;
+    readonly catalog?: ConnectionPortCatalog;
   }) => CommandResult;
   addInstanceConnectionPort: (params: {
     readonly nodeId: string;
     readonly port: AddInstanceConnectionPortDefinition;
+    readonly catalog?: ConnectionPortCatalog;
   }) => CommandResult<AddInstanceConnectionPortCommandOutput>;
 
   addNodeDataBinding: (params: {
@@ -811,6 +814,7 @@ export function createEditorController(
           nodeId: params.nodeId,
           portId: params.portId,
           patch: { ...params.patch },
+          catalog: params.catalog,
           objectRenderType: material?.defaultVisual.renderType ?? null,
         }),
       );
@@ -826,6 +830,7 @@ export function createEditorController(
           nodeId: params.nodeId,
           existingPortIds: node?.connectionPorts?.map((port) => port.id) ?? [],
           port: structuredClone(params.port),
+          catalog: params.catalog,
           objectRenderType: material?.defaultVisual.renderType ?? null,
         }),
       );

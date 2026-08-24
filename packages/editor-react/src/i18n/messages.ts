@@ -229,9 +229,12 @@ export interface ReactEditorMessages {
     roleOutlet: string;
     roleBidirectional: string;
     portCategory: string;
+    categoryProcessPiping: string;
     portMedium: string;
     mediumUnspecified: string;
     mediumWater: string;
+    unavailableHistoricalValue: string;
+    occupiedPortSemanticsLocked: string;
     positionX: string;
     positionY: string;
     directionAngle: string;
@@ -660,9 +663,12 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     roleOutlet: "出口",
     roleBidirectional: "双向",
     portCategory: "连接类别",
+    categoryProcessPiping: "工艺管道",
     portMedium: "介质",
     mediumUnspecified: "未指定",
     mediumWater: "水",
+    unavailableHistoricalValue: "{value}（不可用历史值）",
+    occupiedPortSemanticsLocked: "端口已连接，请先断开后再修改角色、类别或介质",
     positionX: "X (%)",
     positionY: "Y (%)",
     directionAngle: "方向 (°)",

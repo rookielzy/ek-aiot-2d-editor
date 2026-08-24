@@ -57,6 +57,7 @@ import {
   type CommandManagerExecuteOptions,
   type AlignKind,
   type AddInstanceConnectionPortDefinition,
+  type ConnectionPortCatalog,
   type DistributeKind,
   type HeadlessEditor,
   type HeadlessHotkeyAction,
@@ -285,6 +286,7 @@ export function createEditorActions(context: EditorActionContext) {
       nodeId: string;
       portId: string;
       patch: UpdateInstanceConnectionPortPatch;
+      catalog?: ConnectionPortCatalog;
     }) => {
       const snapshot = context.editor.getSnapshot();
       const node = snapshot.document.nodes.find((candidate) => candidate.id === params.nodeId);
@@ -296,6 +298,7 @@ export function createEditorActions(context: EditorActionContext) {
           nodeId: params.nodeId,
           portId: params.portId,
           patch: { ...params.patch },
+          catalog: params.catalog,
           objectRenderType: material?.defaultVisual.renderType ?? null,
         }),
       );
@@ -303,6 +306,7 @@ export function createEditorActions(context: EditorActionContext) {
     addInstanceConnectionPort: (params: {
       nodeId: string;
       port: AddInstanceConnectionPortDefinition;
+      catalog?: ConnectionPortCatalog;
     }) => {
       const snapshot = context.editor.getSnapshot();
       const node = snapshot.document.nodes.find((candidate) => candidate.id === params.nodeId);
@@ -314,6 +318,7 @@ export function createEditorActions(context: EditorActionContext) {
           nodeId: params.nodeId,
           existingPortIds: node?.connectionPorts?.map((port) => port.id) ?? [],
           port: clone(params.port),
+          catalog: params.catalog,
           objectRenderType: material?.defaultVisual.renderType ?? null,
         }),
       );

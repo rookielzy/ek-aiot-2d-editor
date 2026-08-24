@@ -6,6 +6,7 @@ import {
 } from "@ek-aiot/2d-editor-agent";
 import {
   type BindingValues,
+  type ConnectionPortCatalog,
   type ConnectionPortEditIntent,
   type ConnectionPortEditTarget,
   type DocumentChangeEvent,
@@ -22,6 +23,8 @@ import {
   type RuntimeDatasetVariableValues,
   type RuntimeHttpDataset,
   type RuntimeHttpDatasetConnectorError,
+  createDefaultConnectionPortCatalog,
+  resolveConnectionPortCatalog,
 } from "@ek-aiot/2d-editor-core";
 import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -87,6 +90,7 @@ export type ReactEditorShellProps = {
   layout?: EditorLayoutType;
   bindingValues?: BindingValues;
   materials?: MaterialItem[];
+  connectionPortCatalog?: ConnectionPortCatalog;
   materialMergeStrategy?: MaterialMergeStrategyValue;
   hotkeys?: boolean;
   messages?: DeepPartial<ReactEditorMessages>;
@@ -116,6 +120,7 @@ type ReactEditorShellContentProps = Pick<
   | "runtimeDatasetVariables"
   | "onRuntimeDatasetError"
   | "onRuntimeDatasetConflict"
+  | "connectionPortCatalog"
 > & {
   messages: ReactEditorMessages;
   baseBindingValues?: BindingValues;
@@ -137,6 +142,7 @@ function ReactEditorShellContent({
   runtimeDatasetVariables: runtimeDatasetVariablesProp,
   onRuntimeDatasetError,
   onRuntimeDatasetConflict,
+  connectionPortCatalog,
   baseBindingValues,
   agentConfig,
 }: ReactEditorShellContentProps) {
@@ -380,6 +386,7 @@ function ReactEditorShellContent({
                   <RightSidebar
                     editable={editable}
                     messages={messages}
+                    connectionPortCatalog={connectionPortCatalog}
                     connectionPortEditTarget={connectionPortEditTarget}
                     onConnectionPortEditTargetChange={setConnectionPortEditTarget}
                   />
@@ -400,6 +407,7 @@ function ReactEditorShellContent({
               <RightSidebar
                 editable={editable}
                 messages={messages}
+                connectionPortCatalog={connectionPortCatalog}
                 connectionPortEditTarget={connectionPortEditTarget}
                 onConnectionPortEditTargetChange={setConnectionPortEditTarget}
               />
@@ -428,6 +436,16 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
   onDocumentChangeRef.current = props.onDocumentChange;
 
   const messages = useMemo(() => resolveReactEditorMessages(props.messages), [props.messages]);
+  const connectionPortCatalog = useMemo(
+    () =>
+      props.connectionPortCatalog
+        ? resolveConnectionPortCatalog(props.connectionPortCatalog)
+        : createDefaultConnectionPortCatalog({
+            processPipingLabel: messages.nodeBusiness.categoryProcessPiping,
+            waterLabel: messages.nodeBusiness.mediumWater,
+          }),
+    [props.connectionPortCatalog, messages],
+  );
   const resolvedAgent = useMemo(() => {
     if (props.agent == null) return resolveAgentClientConfig<EditorDocument>(props.agent);
     return resolveAgentClientConfig<EditorDocument>({
@@ -515,6 +533,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
         canvasStyle={props.canvasStyle}
         hotkeys={props.hotkeys}
         messages={messages}
+        connectionPortCatalog={connectionPortCatalog}
         uiTheme={props.uiTheme}
         uiMessages={props.uiMessages}
         onStageHandleChange={props.onStageHandleChange}

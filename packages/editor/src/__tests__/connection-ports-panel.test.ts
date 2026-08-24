@@ -4,9 +4,18 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   EditorSchemaVersion,
+  type ConnectionPortCatalog,
   type ConnectionPortEditTarget,
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
+
+const CUSTOM_CATALOG: ConnectionPortCatalog = {
+  categories: [
+    { id: "process-piping", label: "主机工艺管道" },
+    { id: "known-history", label: "主机历史回路" },
+  ],
+  media: [{ id: "steam", label: "主机蒸汽" }],
+};
 import ConnectionPortsPanel from "../app/components/panels/node/ConnectionPortsPanel.vue";
 import { provideEditorUiRuntime } from "../app/editorUiRuntimeContext";
 import { resolveEditorUiThemeTokens, toEditorCssVars } from "../app/resolveEditorUiTheme";
@@ -14,9 +23,9 @@ import { resolveEditorMessages } from "../i18n/messages";
 import { createEditorStore } from "../stores/editor.store";
 import { provideEditorStore } from "../stores/editorStoreContext";
 
-function buildNode(): NodeInstance {
+function buildNode(id = "equipment"): NodeInstance {
   return {
-    id: "equipment",
+    id,
     type: "rect",
     name: "Equipment",
     visual: {
@@ -137,6 +146,7 @@ describe("Vue connection ports panel", () => {
     role.dispatchEvent(new Event("change", { bubbles: true }));
     const medium = container.querySelector('[data-testid="connection-port-medium"]');
     if (!(medium instanceof HTMLSelectElement)) throw new Error("Missing medium select");
+    expect([...medium.options].map(({ value }) => value)).toEqual(["", "water"]);
     medium.value = "water";
     medium.dispatchEvent(new Event("change", { bubbles: true }));
     await nextTick();
@@ -162,11 +172,17 @@ describe("Vue connection ports panel", () => {
   it("enters, selects, commits once, cancels, and exits through canonical shell state", async () => {
     setActivePinia(createPinia());
     const store = createEditorStore(`connection-ports-${crypto.randomUUID()}`)();
+    const historicalNode = buildNode();
+    historicalNode.connectionPorts![0]!.category = "missing-category";
+    historicalNode.connectionPorts![0]!.medium = "missing-medium";
+    const targetNode = buildNode("target");
+    targetNode.connectionPorts = [targetNode.connectionPorts![1]!];
+    targetNode.visual.x = 320;
     store.resetDocument(
       {
         schemaVersion: EditorSchemaVersion,
         canvas: store.exportDocument().canvas,
-        nodes: [buildNode()],
+        nodes: [historicalNode, targetNode],
         topologicalConnections: [],
       },
       "test",
@@ -185,6 +201,7 @@ describe("Vue connection ports panel", () => {
           messages,
           themeTokens,
           cssVars: toEditorCssVars(themeTokens),
+          connectionPortCatalog: CUSTOM_CATALOG,
           get connectionPortEditTarget() {
             return target.value;
           },
@@ -211,6 +228,25 @@ describe("Vue connection ports panel", () => {
     await nextTick();
     expect(target.value).toEqual({ nodeId: "equipment", selectedPortId: "supply" });
 
+    const categorySelect = container.querySelector(
+      '[data-testid="connection-port-existing-category"]',
+    );
+    const mediumSelect = container.querySelector('[data-testid="connection-port-existing-medium"]');
+    if (!(categorySelect instanceof HTMLSelectElement)) {
+      throw new Error("Missing existing category select");
+    }
+    if (!(mediumSelect instanceof HTMLSelectElement)) {
+      throw new Error("Missing existing medium select");
+    }
+    expect(categorySelect.value).toBe("missing-category");
+    expect(categorySelect.selectedOptions[0]?.disabled).toBe(true);
+    expect(categorySelect.textContent).toContain("主机工艺管道");
+    expect(categorySelect.textContent).toContain("missing-category");
+    expect(mediumSelect.value).toBe("missing-medium");
+    expect(mediumSelect.selectedOptions[0]?.disabled).toBe(true);
+    expect(mediumSelect.textContent).toContain("主机蒸汽");
+    expect(mediumSelect.textContent).toContain("missing-medium");
+
     const nameInput = container.querySelector('[data-testid="connection-port-name"]');
     if (!(nameInput instanceof HTMLInputElement)) throw new Error("Missing name input");
     const revision = store.documentRevision;
@@ -226,6 +262,10 @@ describe("Vue connection ports panel", () => {
     expect(patchPort.mock.results[0]?.value).toMatchObject({ status: "changed" });
     expect(store.documentRevision).toBe(revision + 1);
     expect(store.nodes[0]?.connectionPorts?.[0]?.name).toBe("Chilled supply");
+    expect(store.nodes[0]?.connectionPorts?.[0]).toMatchObject({
+      category: "missing-category",
+      medium: "missing-medium",
+    });
 
     const descriptionInput = container.querySelector('[data-testid="connection-port-description"]');
     if (!(descriptionInput instanceof HTMLInputElement)) {
@@ -252,6 +292,47 @@ describe("Vue connection ports panel", () => {
     expect(store.documentRevision).toBe(stableRevision);
     expect(nameInput.value).toBe("Chilled supply");
 
+    const roleSelect = container.querySelector('[data-testid="connection-port-existing-role"]');
+    if (!(roleSelect instanceof HTMLSelectElement)) {
+      throw new Error("Missing existing role select");
+    }
+    roleSelect.value = "inlet";
+    roleSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    expect(store.nodes[0]?.connectionPorts?.[0]?.role).toBe("inlet");
+
+    mediumSelect.value = "steam";
+    mediumSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    expect(store.nodes[0]?.connectionPorts?.[0]?.medium).toBe("steam");
+    expect(JSON.stringify(store.exportDocument())).not.toContain("主机蒸汽");
+
+    categorySelect.value = "process-piping";
+    categorySelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    expect(store.nodes[0]?.connectionPorts?.[0]?.category).toBe("process-piping");
+
+    mediumSelect.value = "";
+    mediumSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    expect(store.nodes[0]?.connectionPorts?.[0]).not.toHaveProperty("medium");
+
+    roleSelect.value = "outlet";
+    roleSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    expect(
+      store.createTopologyConnection({
+        source: { nodeId: "equipment", portId: "supply" },
+        target: { nodeId: "target", portId: "return" },
+      }),
+    ).toMatchObject({ status: "changed" });
+    await nextTick();
+    expect(roleSelect.disabled).toBe(true);
+    expect(categorySelect.disabled).toBe(true);
+    expect(mediumSelect.disabled).toBe(true);
+    expect(container.textContent).toContain(messages.nodeBusiness.occupiedPortSemanticsLocked);
+
+    const semanticRevision = store.documentRevision;
     nameInput.focus();
     nameInput.value = "cancelled";
     nameInput.dispatchEvent(new Event("input", { bubbles: true }));
@@ -260,7 +341,7 @@ describe("Vue connection ports panel", () => {
     );
     nameInput.blur();
     await nextTick();
-    expect(store.documentRevision).toBe(stableRevision);
+    expect(store.documentRevision).toBe(semanticRevision);
     expect(nameInput.value).toBe("Chilled supply");
 
     click(

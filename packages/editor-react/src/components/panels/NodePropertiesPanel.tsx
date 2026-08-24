@@ -2,6 +2,7 @@ import {
   fallbackRenderTypeForNodeType,
   requiresMaterialDefinition,
   type DeepReadonly,
+  type ConnectionPortCatalog,
   type ConnectionPortEditTarget,
   type MaterialRenderType,
   type NodeInstance,
@@ -20,6 +21,7 @@ import { HelperText, PanelCard, PanelSectionTitle } from "./panelShared";
 export type NodePropertiesPanelProps = {
   editable: boolean;
   messages: ReactEditorMessages;
+  connectionPortCatalog?: ConnectionPortCatalog;
   connectionPortEditTarget?: ConnectionPortEditTarget | null;
   onConnectionPortEditTargetChange?: (target: ConnectionPortEditTarget | null) => void;
 };
@@ -36,6 +38,7 @@ function resolveRenderType(
 export function NodePropertiesPanel({
   editable,
   messages,
+  connectionPortCatalog,
   connectionPortEditTarget = null,
   onConnectionPortEditTargetChange = () => undefined,
 }: NodePropertiesPanelProps) {
@@ -105,6 +108,7 @@ export function NodePropertiesPanel({
                 renderType={renderType}
                 editable={editable}
                 messages={messages}
+                connectionPortCatalog={connectionPortCatalog}
                 connectionPortEditTarget={connectionPortEditTarget}
                 onConnectionPortEditTargetChange={onConnectionPortEditTargetChange}
               />

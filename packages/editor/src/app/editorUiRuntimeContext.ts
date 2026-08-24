@@ -1,7 +1,7 @@
 import { inject, provide, type InjectionKey } from "vue";
 
 import type { EditorCssVars, EditorUiThemeTokens } from "./resolveEditorUiTheme";
-import type { ConnectionPortEditTarget } from "@ek-aiot/2d-editor-core";
+import type { ConnectionPortCatalog, ConnectionPortEditTarget } from "@ek-aiot/2d-editor-core";
 import type {
   EditorLocale,
   EditorMessages,
@@ -16,6 +16,7 @@ export interface EditorUiRuntime {
   messages: EditorMessages;
   themeTokens: EditorUiThemeTokens;
   cssVars: EditorCssVars;
+  connectionPortCatalog?: ConnectionPortCatalog;
   connectionPortEditTarget: ConnectionPortEditTarget | null;
   setConnectionPortEditTarget: (target: ConnectionPortEditTarget | null) => void;
 }

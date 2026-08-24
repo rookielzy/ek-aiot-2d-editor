@@ -1,5 +1,6 @@
 import { isTextNodeType } from "../utils/nodeTypes";
 import { fallbackRenderTypeForNodeType } from "../utils/render";
+import { resolveConnectionPortCatalog, type ConnectionPortCatalog } from "../connectionPortCatalog";
 import {
   ConnectionPortRole,
   type ConnectionPort,
@@ -13,6 +14,7 @@ import {
   requireNonBlankIdentity,
 } from "./contentCommandSupport";
 import { FIRST_ENABLED_CONNECTION_CATEGORY } from "./topologyCompatibility";
+import { isTopologyPortOccupied } from "./topologyCompatibility";
 import type { DocumentCommand } from "./types";
 
 export const ConnectionPortCommandErrorCode = {
@@ -21,6 +23,9 @@ export const ConnectionPortCommandErrorCode = {
   PORT_NOT_FOUND: "port_not_found",
   INVALID_PORT_INPUT: "invalid_port_input",
   DUPLICATE_PORT_NAME: "duplicate_port_name",
+  OCCUPIED_PORT: "occupied_port",
+  UNSUPPORTED_CATEGORY: "unsupported_category",
+  UNSUPPORTED_MEDIUM: "unsupported_medium",
 } as const;
 
 export type ConnectionPortCommandErrorCode =
@@ -35,12 +40,16 @@ export interface InstanceConnectionPortEditableNode {
 export type UpdateInstanceConnectionPortPatch = {
   readonly name?: string;
   readonly description?: string | null;
+  readonly role?: ConnectionPortRoleValue;
+  readonly category?: string;
+  readonly medium?: string | null;
 };
 
 export type UpdateInstanceConnectionPortCommandInput = {
   readonly nodeId: string;
   readonly portId: string;
   readonly patch: UpdateInstanceConnectionPortPatch;
+  readonly catalog?: ConnectionPortCatalog;
   readonly objectRenderType?: MaterialRenderType | null;
 };
 
@@ -62,6 +71,7 @@ export type AddInstanceConnectionPortCommandInput = {
   readonly nodeId: string;
   readonly existingPortIds: readonly string[];
   readonly port: AddInstanceConnectionPortDefinition;
+  readonly catalog?: ConnectionPortCatalog;
   readonly objectRenderType?: MaterialRenderType | null;
 };
 
@@ -73,7 +83,14 @@ export type AddInstanceConnectionPortCommandOutput = {
 type UpdateInstanceConnectionPortIntent = {
   nodeId: string;
   portId: string;
-  patch: { name?: string; description?: string | null };
+  patch: {
+    name?: string;
+    description?: string | null;
+    role?: string;
+    category?: string;
+    medium?: string | null;
+  };
+  allowedMediumIds: string[];
   objectRenderType: MaterialRenderType | null;
 };
 
@@ -88,6 +105,7 @@ type AddInstanceConnectionPortIntent = {
     position: { x: number; y: number };
     outward: { x: number; y: number };
   };
+  allowedMediumIds: string[];
   objectRenderType: MaterialRenderType | null;
 };
 
@@ -116,6 +134,14 @@ function projectAddPort(
   };
 }
 
+function isValidRole(role: string): role is ConnectionPortRoleValue {
+  return (
+    role === ConnectionPortRole.INLET ||
+    role === ConnectionPortRole.OUTLET ||
+    role === ConnectionPortRole.BIDIRECTIONAL
+  );
+}
+
 function isValidAddPort(port: AddInstanceConnectionPortIntent["port"]): boolean {
   const positionValid =
     Number.isFinite(port.position.x) &&
@@ -128,17 +154,7 @@ function isValidAddPort(port: AddInstanceConnectionPortIntent["port"]): boolean 
     Number.isFinite(port.outward.x) &&
     Number.isFinite(port.outward.y) &&
     Math.hypot(port.outward.x, port.outward.y) > 0;
-  const roleValid =
-    port.role === ConnectionPortRole.INLET ||
-    port.role === ConnectionPortRole.OUTLET ||
-    port.role === ConnectionPortRole.BIDIRECTIONAL;
-  return (
-    port.name.length > 0 &&
-    positionValid &&
-    outwardValid &&
-    roleValid &&
-    (port.medium === undefined || port.medium === "water")
-  );
+  return port.name.length > 0 && positionValid && outwardValid && isValidRole(port.role);
 }
 
 export function createAddInstanceConnectionPortCommand(
@@ -147,10 +163,12 @@ export function createAddInstanceConnectionPortCommand(
   const existingPortIds = new Set(
     input.existingPortIds.map((portId) => requireNonBlankIdentity(portId, "Connection port ID")),
   );
+  const catalog = resolveConnectionPortCatalog(input.catalog);
   const intent: AddInstanceConnectionPortIntent = {
     nodeId: requireNonBlankIdentity(input.nodeId, "Object ID"),
     portId: allocateUniqueCommandIdentity("Connection port ID", existingPortIds),
     port: projectAddPort(input.port),
+    allowedMediumIds: catalog.media.map(({ id }) => id),
     objectRenderType: input.objectRenderType ?? null,
   };
 
@@ -178,6 +196,16 @@ export function createAddInstanceConnectionPortCommand(
         return domainError(
           ConnectionPortCommandErrorCode.INVALID_PORT_INPUT,
           "Connection port definition is invalid",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+      if (
+        frozenIntent.port.medium !== undefined &&
+        !frozenIntent.allowedMediumIds.includes(frozenIntent.port.medium)
+      ) {
+        return domainError(
+          ConnectionPortCommandErrorCode.UNSUPPORTED_MEDIUM,
+          "Connection port medium is not available for authoring",
           { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
         );
       }
@@ -252,10 +280,11 @@ function projectPatch(
     throw commandInputTypeError("Connection port patch", "expected an object");
   }
   const keys = Object.keys(patch);
-  if (keys.some((key) => key !== "name" && key !== "description")) {
+  const allowedKeys = new Set(["name", "description", "role", "category", "medium"]);
+  if (keys.some((key) => !allowedKeys.has(key))) {
     throw commandInputTypeError(
       "Connection port patch",
-      "expected only name and description fields",
+      "expected only name, description, role, category, and medium fields",
     );
   }
 
@@ -273,16 +302,30 @@ function projectPatch(
     const description = patch.description?.trim() ?? "";
     projected.description = description.length > 0 ? description : null;
   }
+  if (Object.prototype.hasOwnProperty.call(patch, "role")) {
+    projected.role = typeof patch.role === "string" ? patch.role : "";
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, "category")) {
+    projected.category = typeof patch.category === "string" ? patch.category : "";
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, "medium")) {
+    if (patch.medium !== null && typeof patch.medium !== "string") {
+      throw commandInputTypeError("Connection port medium", "expected a string or null");
+    }
+    projected.medium = patch.medium;
+  }
   return projected;
 }
 
 export function createUpdateInstanceConnectionPortCommand(
   input: UpdateInstanceConnectionPortCommandInput,
 ): DocumentCommand<UpdateInstanceConnectionPortCommandOutput> {
+  const catalog = resolveConnectionPortCatalog(input.catalog);
   const intent: UpdateInstanceConnectionPortIntent = {
     nodeId: requireNonBlankIdentity(input.nodeId, "Object ID"),
     portId: requireNonBlankIdentity(input.portId, "Connection port ID"),
     patch: projectPatch(input.patch),
+    allowedMediumIds: catalog.media.map(({ id }) => id),
     objectRenderType: input.objectRenderType ?? null,
   };
 
@@ -338,13 +381,69 @@ export function createUpdateInstanceConnectionPortCommand(
         );
       }
 
-      const nextPort = { ...port, name: nextName };
+      if (frozenIntent.patch.role !== undefined && !isValidRole(frozenIntent.patch.role)) {
+        return domainError(
+          ConnectionPortCommandErrorCode.INVALID_PORT_INPUT,
+          "Connection port role is invalid",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+      if (
+        frozenIntent.patch.category !== undefined &&
+        frozenIntent.patch.category !== FIRST_ENABLED_CONNECTION_CATEGORY
+      ) {
+        return domainError(
+          ConnectionPortCommandErrorCode.UNSUPPORTED_CATEGORY,
+          "Connection port category is not enabled for authoring",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+      if (
+        frozenIntent.patch.medium !== undefined &&
+        frozenIntent.patch.medium !== null &&
+        !frozenIntent.allowedMediumIds.includes(frozenIntent.patch.medium)
+      ) {
+        return domainError(
+          ConnectionPortCommandErrorCode.UNSUPPORTED_MEDIUM,
+          "Connection port medium is not available for authoring",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+      const changesCompatibility =
+        frozenIntent.patch.role !== undefined ||
+        frozenIntent.patch.category !== undefined ||
+        frozenIntent.patch.medium !== undefined;
+      if (
+        changesCompatibility &&
+        isTopologyPortOccupied(draft.topologicalConnections, {
+          nodeId: frozenIntent.nodeId,
+          portId: frozenIntent.portId,
+        })
+      ) {
+        return domainError(
+          ConnectionPortCommandErrorCode.OCCUPIED_PORT,
+          "Occupied connection-port semantics cannot be changed",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+
+      const nextPort: ConnectionPort = { ...port, name: nextName };
       if (Object.prototype.hasOwnProperty.call(frozenIntent.patch, "description")) {
         if (frozenIntent.patch.description === null) {
           delete nextPort.description;
         } else {
           nextPort.description = frozenIntent.patch.description;
         }
+      }
+      if (frozenIntent.patch.role !== undefined) {
+        nextPort.role = frozenIntent.patch.role as ConnectionPortRoleValue;
+      }
+      if (frozenIntent.patch.category !== undefined) {
+        nextPort.category = frozenIntent.patch.category;
+      }
+      if (Object.prototype.hasOwnProperty.call(frozenIntent.patch, "medium")) {
+        if (frozenIntent.patch.medium === null) delete nextPort.medium;
+        else nextPort.medium = frozenIntent.patch.medium;
       }
 
       const nextPorts = [...(node.connectionPorts ?? [])];

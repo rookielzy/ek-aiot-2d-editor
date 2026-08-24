@@ -1,5 +1,6 @@
 import type {
   ConnectionPortEditTarget,
+  ConnectionPortCatalog,
   DeepReadonly,
   MaterialRenderType,
   NodeInstance,
@@ -17,6 +18,7 @@ export type NodeBusinessPanelProps = {
   renderType: MaterialRenderType | null;
   editable: boolean;
   messages: ReactEditorMessages;
+  connectionPortCatalog?: ConnectionPortCatalog;
   connectionPortEditTarget: ConnectionPortEditTarget | null;
   onConnectionPortEditTargetChange: (target: ConnectionPortEditTarget | null) => void;
 };
@@ -26,6 +28,7 @@ export function NodeBusinessPanel({
   renderType,
   editable,
   messages,
+  connectionPortCatalog,
   connectionPortEditTarget,
   onConnectionPortEditTargetChange,
 }: NodeBusinessPanelProps) {
@@ -36,6 +39,7 @@ export function NodeBusinessPanel({
         node={node}
         editable={editable}
         messages={messages}
+        connectionPortCatalog={connectionPortCatalog}
         editTarget={connectionPortEditTarget}
         onEditTargetChange={onConnectionPortEditTargetChange}
       />

@@ -320,9 +320,12 @@ export interface EditorMessages {
     roleOutlet: string;
     roleBidirectional: string;
     portCategory: string;
+    categoryProcessPiping: string;
     portMedium: string;
     mediumUnspecified: string;
     mediumWater: string;
+    unavailableHistoricalValue: string;
+    occupiedPortSemanticsLocked: string;
     positionX: string;
     positionY: string;
     directionAngle: string;

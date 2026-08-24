@@ -17,11 +17,20 @@ import {
   EditorSchemaVersion,
   createDefaultCanvasConfig,
   createStage,
+  type ConnectionPortCatalog,
   type EditorDocument,
   type MaterialItem,
   type NodeInstance,
   type StageHandle,
 } from "@ek-aiot/2d-editor-core";
+
+const CUSTOM_CONNECTION_PORT_CATALOG: ConnectionPortCatalog = {
+  categories: [
+    { id: "process-piping", label: "主机工艺管道" },
+    { id: "known-history", label: "主机历史回路" },
+  ],
+  media: [{ id: "steam", label: "主机蒸汽" }],
+};
 
 import { ReactEditorShell } from "../ReactEditorShell";
 import { CanvasSettingsPanel } from "../components/panels/CanvasSettingsPanel";
@@ -305,7 +314,8 @@ describe("React sidebar panels behavior", () => {
         id: "supply",
         name: "Supply",
         role: "outlet",
-        category: "process-piping",
+        category: "missing-category",
+        medium: "missing-medium",
         position: { x: 1, y: 0.5 },
         outward: { x: 1, y: 0 },
       },
@@ -318,8 +328,11 @@ describe("React sidebar panels behavior", () => {
         outward: { x: -1, y: 0 },
       },
     ];
+    const target = createRectNode("target");
+    target.connectionPorts = [{ ...node.connectionPorts[1]!, id: "return" }];
+    target.visual.x = 320;
     const controller = createEditorController({
-      initialDocument: createDoc([node]),
+      initialDocument: createDoc([node, target]),
       initialSession: { materials: createBuiltinMaterials(), selectedNodeIds: ["equipment"] },
     });
     const patchPort = vi.spyOn(controller.actions, "patchInstanceConnectionPort");
@@ -332,6 +345,7 @@ describe("React sidebar panels behavior", () => {
         <NodePropertiesPanel
           editable
           messages={DEFAULT_REACT_EDITOR_MESSAGES}
+          connectionPortCatalog={CUSTOM_CONNECTION_PORT_CATALOG}
           connectionPortEditTarget={target}
           onConnectionPortEditTargetChange={setTarget}
         />
@@ -351,6 +365,23 @@ describe("React sidebar panels behavior", () => {
     );
     expect(container.querySelectorAll('[data-conflict="true"]')).toHaveLength(2);
 
+    const categorySelect = container.querySelector(
+      '[data-testid="connection-port-existing-category"]',
+    );
+    const mediumSelect = container.querySelector('[data-testid="connection-port-existing-medium"]');
+    if (!(categorySelect instanceof HTMLSelectElement)) {
+      throw new Error("Missing existing category select");
+    }
+    if (!(mediumSelect instanceof HTMLSelectElement)) {
+      throw new Error("Missing existing medium select");
+    }
+    expect(categorySelect.value).toBe("missing-category");
+    expect(categorySelect.selectedOptions[0]?.disabled).toBe(true);
+    expect(categorySelect.textContent).toContain("主机工艺管道");
+    expect(mediumSelect.value).toBe("missing-medium");
+    expect(mediumSelect.selectedOptions[0]?.disabled).toBe(true);
+    expect(mediumSelect.textContent).toContain("主机蒸汽");
+
     const nameInput = container.querySelector('[data-testid="connection-port-name"]');
     if (!(nameInput instanceof HTMLInputElement)) throw new Error("Missing port name input");
     const revision = controller.getSnapshot().documentRevision;
@@ -365,6 +396,10 @@ describe("React sidebar panels behavior", () => {
     expect(controller.getSnapshot().singleSelectedNode?.connectionPorts?.[0]?.name).toBe(
       "Chilled supply",
     );
+    expect(controller.getSnapshot().singleSelectedNode?.connectionPorts?.[0]).toMatchObject({
+      category: "missing-category",
+      medium: "missing-medium",
+    });
 
     const descriptionInput = container.querySelector('[data-testid="connection-port-description"]');
     if (!(descriptionInput instanceof HTMLInputElement)) {
@@ -390,6 +425,69 @@ describe("React sidebar panels behavior", () => {
     expect(controller.getSnapshot().documentRevision).toBe(stableRevision);
     expect(patchPort).toHaveBeenCalledTimes(3);
     expect(nameInput.value).toBe("Chilled supply");
+
+    const roleSelect = container.querySelector('[data-testid="connection-port-existing-role"]');
+    if (!(roleSelect instanceof HTMLSelectElement)) {
+      throw new Error("Missing existing role select");
+    }
+    await act(async () => {
+      roleSelect.value = "inlet";
+      roleSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(controller.getSnapshot().singleSelectedNode?.connectionPorts?.[0]?.role).toBe("inlet");
+
+    await act(async () => {
+      mediumSelect.value = "steam";
+      mediumSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(controller.getSnapshot().singleSelectedNode?.connectionPorts?.[0]?.medium).toBe("steam");
+    expect(JSON.stringify(controller.exportDocument())).not.toContain("主机蒸汽");
+
+    await act(async () => {
+      categorySelect.value = "process-piping";
+      categorySelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(controller.getSnapshot().singleSelectedNode?.connectionPorts?.[0]?.category).toBe(
+      "process-piping",
+    );
+
+    await act(async () => {
+      mediumSelect.value = "";
+      mediumSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(controller.getSnapshot().singleSelectedNode?.connectionPorts?.[0]).not.toHaveProperty(
+      "medium",
+    );
+
+    await act(async () => {
+      roleSelect.value = "outlet";
+      roleSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      expect(
+        controller.actions.createTopologyConnection({
+          source: { nodeId: "equipment", portId: "supply" },
+          target: { nodeId: "target", portId: "return" },
+        }),
+      ).toMatchObject({ status: "changed" });
+      controller.actions.setSelectedNodeIds(["equipment"]);
+    });
+    expect(
+      container.querySelector<HTMLSelectElement>('[data-testid="connection-port-existing-role"]')
+        ?.disabled,
+    ).toBe(true);
+    expect(
+      container.querySelector<HTMLSelectElement>(
+        '[data-testid="connection-port-existing-category"]',
+      )?.disabled,
+    ).toBe(true);
+    expect(
+      container.querySelector<HTMLSelectElement>('[data-testid="connection-port-existing-medium"]')
+        ?.disabled,
+    ).toBe(true);
+    expect(container.textContent).toContain(
+      DEFAULT_REACT_EDITOR_MESSAGES.nodeBusiness.occupiedPortSemanticsLocked,
+    );
 
     await click(
       [...container.querySelectorAll("button")].find((button) => button.textContent === "完成") ??
@@ -453,6 +551,9 @@ describe("React sidebar panels behavior", () => {
       role.value = "inlet";
       role.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    const medium = container.querySelector('[data-testid="connection-port-medium"]');
+    if (!(medium instanceof HTMLSelectElement)) throw new Error("Missing medium select");
+    expect([...medium.options].map(({ value }) => value)).toEqual(["", "water"]);
     await click(confirm);
 
     expect(controller.getSnapshot().documentRevision).toBe(1);

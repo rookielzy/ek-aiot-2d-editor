@@ -6,6 +6,16 @@ export { DEFAULT_MATERIAL_ICON_URLS, createBuiltinMaterials } from "./materials/
 export { cloneMaterialItem } from "./materials/materialContract";
 export type { BuiltinMaterialIconName, BuiltinMaterialLabels } from "./materials/builtin";
 
+export {
+  createDefaultConnectionPortCatalog,
+  resolveConnectionPortCatalog,
+} from "./connectionPortCatalog";
+export type {
+  ConnectionPortCatalog,
+  ConnectionPortCatalogItem,
+  DefaultConnectionPortCatalogLabels,
+} from "./connectionPortCatalog";
+
 export { EditorLayout, EditorMode, EditorTool } from "./types/interaction";
 export {
   CanvasSizeMode,

@@ -64,6 +64,10 @@ describe("editor index export parity", () => {
     expect(editorIndex.createUpdateInstanceConnectionPortCommand).toBe(
       core.createUpdateInstanceConnectionPortCommand,
     );
+    expect(editorIndex.createDefaultConnectionPortCatalog).toBe(
+      core.createDefaultConnectionPortCatalog,
+    );
+    expect(editorIndex.resolveConnectionPortCatalog).toBe(core.resolveConnectionPortCatalog);
     expect(editorIndex.isInstanceConnectionPortEditableNode).toBe(
       core.isInstanceConnectionPortEditableNode,
     );

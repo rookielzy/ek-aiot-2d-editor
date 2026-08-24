@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ConnectionPortCommandErrorCode,
   createAddInstanceConnectionPortCommand,
+  createDefaultConnectionPortCatalog,
   createHeadlessEditor,
+  createTopologyConnectionCommand,
   createUpdateInstanceConnectionPortCommand,
   EditorSchemaVersion,
   parseEditorDocumentJson,
@@ -11,6 +13,17 @@ import {
   type EditorDocument,
   type NodeInstance,
 } from "../../index";
+
+const CUSTOM_CATALOG = {
+  categories: [
+    { id: "process-piping", label: "工艺管道" },
+    { id: "historical-loop", label: "历史回路" },
+  ],
+  media: [
+    { id: "water", label: "水" },
+    { id: "steam", label: "蒸汽" },
+  ],
+} as const;
 
 function buildPort(id: string, name: string, description?: string): ConnectionPort {
   return {
@@ -261,7 +274,7 @@ describe("HeadlessEditor instance connection-port labels", () => {
       "zero direction",
       { name: "Port 1", role: "inlet", position: { x: 0.5, y: 0.5 }, outward: { x: 0, y: 0 } },
     ],
-  ] as const)("rejects %s add input without changing the document", (_label, port) => {
+  ] as const)("rejects %s add input without changing the document", (label, port) => {
     const editor = createHeadlessEditor({
       initialDocument: buildDocument([buildNode("equipment")]),
     });
@@ -276,7 +289,12 @@ describe("HeadlessEditor instance connection-port labels", () => {
       ),
     ).toMatchObject({
       status: "failed",
-      domainError: { code: ConnectionPortCommandErrorCode.INVALID_PORT_INPUT },
+      domainError: {
+        code:
+          label === "unsupported medium"
+            ? ConnectionPortCommandErrorCode.UNSUPPORTED_MEDIUM
+            : ConnectionPortCommandErrorCode.INVALID_PORT_INPUT,
+      },
     });
     expect(editor.getSnapshot()).toBe(snapshot);
   });
@@ -487,5 +505,223 @@ describe("HeadlessEditor instance connection-port labels", () => {
       ),
     ).toMatchObject({ status: "changed" });
     expect(labels(editor)?.map(({ name }) => name)).toEqual(["Resolved", "Legacy"]);
+  });
+
+  it("adds a custom catalog medium by stable ID and omits an unspecified medium", () => {
+    const editor = createHeadlessEditor({
+      initialDocument: buildDocument([buildNode("equipment")]),
+    });
+
+    expect(
+      editor.execute(
+        createAddInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          existingPortIds: [],
+          catalog: CUSTOM_CATALOG,
+          port: {
+            name: "Steam supply",
+            role: "outlet",
+            medium: "steam",
+            position: { x: 1, y: 0.5 },
+            outward: { x: 1, y: 0 },
+          },
+        }),
+      ),
+    ).toMatchObject({ status: "changed" });
+    expect(editor.exportDocument().nodes[0]?.connectionPorts?.[0]).toMatchObject({
+      medium: "steam",
+    });
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(
+      editor.execute(
+        createAddInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          existingPortIds: [],
+          catalog: createDefaultConnectionPortCatalog(),
+          port: {
+            name: "Generic supply",
+            role: "outlet",
+            medium: null,
+            position: { x: 1, y: 0.5 },
+            outward: { x: 1, y: 0 },
+          },
+        }),
+      ),
+    ).toMatchObject({ status: "changed" });
+    expect(editor.exportDocument().nodes[0]?.connectionPorts?.[0]).not.toHaveProperty("medium");
+  });
+
+  it("updates unoccupied semantics as independent undoable commands while preserving history IDs", () => {
+    const historicalPort = buildPort("legacy", "Legacy");
+    historicalPort.category = "historical-loop";
+    historicalPort.medium = "retired-fluid";
+    const editor = createHeadlessEditor({
+      initialDocument: buildDocument([buildNode("equipment", { ports: [historicalPort] })]),
+    });
+
+    expect(
+      editor.execute(
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          portId: "legacy",
+          catalog: CUSTOM_CATALOG,
+          patch: { description: "Preserve taxonomy" },
+        }),
+      ),
+    ).toMatchObject({ status: "changed" });
+    expect(editor.exportDocument().nodes[0]?.connectionPorts?.[0]).toMatchObject({
+      category: "historical-loop",
+      medium: "retired-fluid",
+    });
+
+    expect(
+      editor.execute(
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          portId: "legacy",
+          catalog: CUSTOM_CATALOG,
+          patch: { role: "outlet" },
+        }),
+      ),
+    ).toMatchObject({ status: "changed" });
+    expect(
+      editor.execute(
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          portId: "legacy",
+          catalog: CUSTOM_CATALOG,
+          patch: { medium: "steam" },
+        }),
+      ),
+    ).toMatchObject({ status: "changed" });
+    expect(
+      editor.execute(
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          portId: "legacy",
+          catalog: CUSTOM_CATALOG,
+          patch: { category: "process-piping" },
+        }),
+      ),
+    ).toMatchObject({ status: "changed" });
+    expect(editor.getSnapshot()).toMatchObject({ revision: 4, documentRevision: 4 });
+    expect(editor.exportDocument().nodes[0]?.connectionPorts?.[0]).toMatchObject({
+      role: "outlet",
+      category: "process-piping",
+      medium: "steam",
+    });
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument().nodes[0]?.connectionPorts?.[0]?.category).toBe(
+      "historical-loop",
+    );
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument().nodes[0]?.connectionPorts?.[0]?.medium).toBe("retired-fluid");
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument().nodes[0]?.connectionPorts?.[0]?.role).toBe("bidirectional");
+    expect(editor.redo()).toEqual({ status: "changed" });
+    expect(editor.exportDocument().nodes[0]?.connectionPorts?.[0]?.role).toBe("outlet");
+  });
+
+  it("clears medium without a placeholder and treats equal semantics as a no-op", () => {
+    const port = buildPort("supply", "Supply");
+    port.role = "outlet";
+    port.medium = "water";
+    const editor = createHeadlessEditor({
+      initialDocument: buildDocument([buildNode("equipment", { ports: [port] })]),
+    });
+
+    const before = editor.getSnapshot();
+    expect(
+      editor.execute(
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          portId: "supply",
+          patch: { role: "outlet", category: "process-piping", medium: "water" },
+        }),
+      ),
+    ).toEqual({ status: "no-op" });
+    expect(editor.getSnapshot()).toBe(before);
+
+    expect(
+      editor.execute(
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          portId: "supply",
+          patch: { medium: null },
+        }),
+      ),
+    ).toMatchObject({ status: "changed" });
+    expect(editor.exportDocument().nodes[0]?.connectionPorts?.[0]).not.toHaveProperty("medium");
+  });
+
+  it.each([
+    ["invalid role", { role: "source" }, ConnectionPortCommandErrorCode.INVALID_PORT_INPUT],
+    [
+      "unsupported category",
+      { category: "electrical" },
+      ConnectionPortCommandErrorCode.UNSUPPORTED_CATEGORY,
+    ],
+    [
+      "unsupported medium",
+      { medium: "retired-fluid" },
+      ConnectionPortCommandErrorCode.UNSUPPORTED_MEDIUM,
+    ],
+    ["empty medium placeholder", { medium: "" }, ConnectionPortCommandErrorCode.UNSUPPORTED_MEDIUM],
+  ] as const)("rejects %s semantic edits atomically", (_label, patch, code) => {
+    const editor = createHeadlessEditor({
+      initialDocument: buildDocument([
+        buildNode("equipment", { ports: [buildPort("supply", "Supply")] }),
+      ]),
+      initialSession: { selectedNodeIds: ["equipment"] },
+    });
+    const before = editor.getSnapshot();
+
+    expect(
+      editor.execute(
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          portId: "supply",
+          catalog: CUSTOM_CATALOG,
+          patch: patch as Parameters<typeof createUpdateInstanceConnectionPortCommand>[0]["patch"],
+        }),
+      ),
+    ).toMatchObject({ status: "failed", domainError: { code } });
+    expect(editor.getSnapshot()).toBe(before);
+  });
+
+  it("rejects semantic edits on an occupied port without observable effects", () => {
+    const source = buildNode("source", { ports: [buildPort("supply", "Supply")] });
+    const target = buildNode("target", { ports: [buildPort("return", "Return")] });
+    source.connectionPorts![0]!.role = "outlet";
+    source.connectionPorts![0]!.position = { x: 1, y: 0.5 };
+    target.connectionPorts![0]!.role = "inlet";
+    target.connectionPorts![0]!.position = { x: 0, y: 0.5 };
+    target.visual.x = 320;
+    const editor = createHeadlessEditor({ initialDocument: buildDocument([source, target]) });
+    expect(
+      editor.execute(
+        createTopologyConnectionCommand({
+          source: { nodeId: "source", portId: "supply" },
+          target: { nodeId: "target", portId: "return" },
+        }),
+      ),
+    ).toMatchObject({ status: "changed" });
+    const before = editor.getSnapshot();
+
+    expect(
+      editor.execute(
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: "source",
+          portId: "supply",
+          patch: { role: "outlet" },
+        }),
+      ),
+    ).toMatchObject({
+      status: "failed",
+      domainError: { code: ConnectionPortCommandErrorCode.OCCUPIED_PORT },
+    });
+    expect(editor.getSnapshot()).toBe(before);
   });
 });

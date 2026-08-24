@@ -54,11 +54,16 @@ import { useResolvedEditorTheme } from "./composables/useResolvedEditorTheme";
 import { provideEditorUiRuntime } from "./editorUiRuntimeContext";
 import { resolveEditorUiThemeTokens, toEditorCssVars } from "./resolveEditorUiTheme";
 import type {
+  ConnectionPortCatalog,
   ConnectionPortEditIntent,
   ConnectionPortEditTarget,
   RuntimeDatasetKeyConflict,
   RuntimeDatasetVariableValues,
   RuntimeHttpDatasetConnectorError,
+} from "@ek-aiot/2d-editor-core";
+import {
+  createDefaultConnectionPortCatalog,
+  resolveConnectionPortCatalog,
 } from "@ek-aiot/2d-editor-core";
 
 const props = withDefaults(
@@ -73,6 +78,7 @@ const props = withDefaults(
     locale?: EditorLocaleValue;
     messages?: DeepPartial<EditorMessages>;
     materials?: MaterialItem[];
+    connectionPortCatalog?: ConnectionPortCatalog | null;
     materialMergeStrategy?: MaterialMergeStrategyValue;
     agent?: EditorAgentConfigInput | null;
   }>(),
@@ -87,6 +93,7 @@ const props = withDefaults(
     locale: EditorLocale.ZH_CN,
     messages: () => ({}),
     materials: () => [],
+    connectionPortCatalog: null,
     materialMergeStrategy: MaterialMergeStrategy.APPEND,
     agent: null,
   },
@@ -145,6 +152,14 @@ const agentWorkspaceEnabled = computed(
 );
 const resolvedTheme = useResolvedEditorTheme(() => props.theme);
 const resolvedMessages = computed(() => resolveEditorMessages(props.locale, props.messages));
+const resolvedConnectionPortCatalog = computed(() =>
+  props.connectionPortCatalog
+    ? resolveConnectionPortCatalog(props.connectionPortCatalog)
+    : createDefaultConnectionPortCatalog({
+        processPipingLabel: resolvedMessages.value.nodeBusiness.categoryProcessPiping,
+        waterLabel: resolvedMessages.value.nodeBusiness.mediumWater,
+      }),
+);
 const resolvedThemeTokens = computed(() => resolveEditorUiThemeTokens(resolvedTheme.value));
 const resolvedCssVars = computed(() => toEditorCssVars(resolvedThemeTokens.value));
 const builtinMaterials = computed(() => createBuiltinMaterials(resolvedMessages.value.materials));
@@ -253,6 +268,9 @@ provideEditorUiRuntime({
   },
   get cssVars() {
     return resolvedCssVars.value;
+  },
+  get connectionPortCatalog() {
+    return resolvedConnectionPortCatalog.value;
   },
   get connectionPortEditTarget() {
     return connectionPortEditTarget.value;

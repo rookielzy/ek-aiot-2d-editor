@@ -47,6 +47,8 @@ describe("editor-react public api", () => {
     expect(record.createUpdateInstanceConnectionPortCommand).toBe(
       core.createUpdateInstanceConnectionPortCommand,
     );
+    expect(record.createDefaultConnectionPortCatalog).toBe(core.createDefaultConnectionPortCatalog);
+    expect(record.resolveConnectionPortCatalog).toBe(core.resolveConnectionPortCatalog);
     expect(record.isInstanceConnectionPortEditableNode).toBe(
       core.isInstanceConnectionPortEditableNode,
     );

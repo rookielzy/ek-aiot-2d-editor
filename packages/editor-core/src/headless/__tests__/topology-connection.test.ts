@@ -816,6 +816,22 @@ describe("topology connection through HeadlessEditor", () => {
     ).toBe("changed");
   });
 
+  it("compares host-authored custom medium IDs without consulting the UI catalog", () => {
+    const document = buildDocument();
+    document.nodes[0]!.connectionPorts![0]!.medium = "steam";
+    document.nodes[1]!.connectionPorts![0]!.medium = "steam";
+    const editor = createHeadlessEditor({ initialDocument: document });
+
+    expect(
+      editor.execute(
+        createTopologyConnectionCommand({
+          source: { nodeId: "pump", portId: "discharge" },
+          target: { nodeId: "tank", portId: "inlet" },
+        }),
+      ).status,
+    ).toBe("changed");
+  });
+
   it("rejects using the same bidirectional port as both endpoints", () => {
     const document = buildDocument();
     document.nodes[0]!.connectionPorts![0]!.role = "bidirectional";
