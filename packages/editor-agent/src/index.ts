@@ -46,6 +46,7 @@ export type {
   AgentHighlightCandidate,
   AgentHighlightRequest,
   EditorToolCanvasSettings,
+  EditorToolConnectionPort,
   EditorToolCommand,
   EditorToolCommandResult,
   EditorToolHistoryTarget,
@@ -54,6 +55,7 @@ export type {
   EditorToolPort,
   EditorToolSnapshot,
 } from "./tool-port";
+export { createEditorToolConnectionPortObservation } from "./tool-port";
 
 export { createEditorToolExecutor } from "./editor-tool-executor";
 export type { CreateEditorToolExecutorOptions } from "./editor-tool-executor";

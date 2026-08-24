@@ -71,6 +71,8 @@ function projectNode(node: EditorToolNode, fields: readonly string[]): Record<st
     else if (field === "runtimeStyle" && node.runtimeStyle)
       projected.runtimeStyle = structuredClone(node.runtimeStyle);
     else if (field === "businessData") projected.businessData = structuredClone(node.businessData);
+    else if (field === "connectionPorts" && node.connectionPorts)
+      projected.connectionPorts = structuredClone(node.connectionPorts);
   }
   return projected;
 }

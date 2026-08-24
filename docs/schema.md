@@ -57,6 +57,9 @@
 
 实例快照是文档拓扑的权威来源。session 中的 material 目录只决定新实例的初始快照；后续
 material 定义变化不会修改、补全或重新解释已保存节点的端口。更新既有端口必须经过显式迁移。
+物料来源端口与文档作者新增端口进入实例后使用完全相同的数据形状，不保存来源、目录 label、
+草稿、角度、占用或 editor mode。删除物料来源端口后，导出、重载和替换 session material
+目录都不会自动恢复它。
 
 ### `ConnectionPort`
 
@@ -68,6 +71,11 @@ material 定义变化不会修改、补全或重新解释已保存节点的端�
 - `role`：`"inlet" | "outlet" | "bidirectional"`
 - `position`：节点局部归一化坐标 `{ x, y }`，每轴范围均为 `0..1`
 - `outward`：非零有限向量；导入后会规范化为单位向量
+
+端口 ID 只在所属节点内稳定，完整拓扑端点身份是 `(nodeId, portId)`。复制节点会生成新的
+`nodeId` 并保留对象本地 `portId`；复制内部拓扑时只重映射 endpoint 的 `nodeId`。因此副本端口
+仍可与原端口对应，但不会与原节点形成同一完整身份。端口名称不是身份；旧 v2 文档中的重名
+端口和当前目录中缺失的历史 medium 会按原值 round trip，不会在导入时自动改名、清空或补来源。
 
 公开纯函数 `projectConnectionPortPose(port, node.visual)` 会应用节点尺寸、正负缩放（含镜像）、
 角度制旋转和平移，返回端口世界位置与单位方向；该函数不依赖 Konva、DOM 或 session 物料目录。

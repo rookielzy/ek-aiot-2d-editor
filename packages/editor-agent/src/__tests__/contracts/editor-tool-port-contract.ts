@@ -11,7 +11,9 @@ export interface EditorToolPortContractHarness<TDocument> {
 
 export interface EditorToolPortContractOptions<TDocument> {
   name: string;
-  createHarness(): EditorToolPortContractHarness<TDocument>;
+  createHarness(options?: {
+    includeObservedTopology?: boolean;
+  }): EditorToolPortContractHarness<TDocument>;
 }
 
 export function defineEditorToolPortContract<TDocument>(
@@ -19,7 +21,7 @@ export function defineEditorToolPortContract<TDocument>(
 ): void {
   describe(`${options.name} EditorToolPort contract`, () => {
     it("supports the bounded catalog v3 read and clarification surface", () => {
-      const harness = options.createHarness();
+      const harness = options.createHarness({ includeObservedTopology: true });
       const executor = createEditorToolExecutor({ port: harness.port });
       const revision = harness.port.getSnapshot().documentRevision;
 
@@ -29,7 +31,7 @@ export function defineEditorToolPortContract<TDocument>(
           name: "workspace.get_summary",
           arguments: {},
         }),
-      ).toMatchObject({ status: "noop", data: { documentRevision: revision, nodeCount: 3 } });
+      ).toMatchObject({ status: "noop", data: { documentRevision: revision, nodeCount: 4 } });
       expect(
         executor.execute({
           toolCallId: "canvas",
@@ -41,9 +43,53 @@ export function defineEditorToolPortContract<TDocument>(
         executor.execute({
           toolCallId: "nodes",
           name: "nodes.get",
-          arguments: { targetIds: ["node-1"], fields: ["id", "visual"] },
+          arguments: {
+            targetIds: ["node-1", "node-2"],
+            fields: ["id", "connectionPorts"],
+          },
         }),
-      ).toMatchObject({ status: "noop", data: { total: 1 } });
+      ).toMatchObject({
+        status: "noop",
+        data: {
+          total: 2,
+          items: [
+            {
+              id: "node-1",
+              connectionPorts: [
+                {
+                  nodeId: "node-1",
+                  portId: "author-outlet",
+                  name: "Author outlet",
+                  description: "Created on this instance",
+                  role: "outlet",
+                  category: "process-piping",
+                  medium: "water",
+                  worldPosition: { x: 90, y: 40 },
+                  worldDirection: { x: 1, y: 0 },
+                  occupied: true,
+                  occupiedByConnectionId: "connection-1",
+                },
+              ],
+            },
+            {
+              id: "node-2",
+              connectionPorts: [
+                {
+                  nodeId: "node-2",
+                  portId: "material-inlet",
+                  name: "Material inlet",
+                  role: "inlet",
+                  category: "process-piping",
+                  worldPosition: { x: 120, y: 40 },
+                  worldDirection: { x: -1, y: 0 },
+                  occupied: true,
+                  occupiedByConnectionId: "connection-1",
+                },
+              ],
+            },
+          ],
+        },
+      });
       expect(
         executor.execute({
           toolCallId: "selection",

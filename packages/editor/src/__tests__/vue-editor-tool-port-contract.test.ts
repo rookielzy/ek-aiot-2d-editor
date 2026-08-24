@@ -25,24 +25,80 @@ function node(id: string, type: string, name: string, x: number): NodeInstance {
       stroke: "#0f172a",
       strokeWidth: 2,
     },
+    ...(id === "node-1"
+      ? {
+          connectionPorts: [
+            {
+              id: "author-outlet",
+              name: "Author outlet",
+              description: "Created on this instance",
+              role: "outlet" as const,
+              category: "process-piping",
+              medium: "water",
+              position: { x: 1, y: 0.5 },
+              outward: { x: 1, y: 0 },
+            },
+          ],
+        }
+      : id === "node-2"
+        ? {
+            connectionPorts: [
+              {
+                id: "material-inlet",
+                name: "Material inlet",
+                role: "inlet" as const,
+                category: "process-piping",
+                position: { x: 0, y: 0.5 },
+                outward: { x: -1, y: 0 },
+              },
+            ],
+          }
+        : {}),
     businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
   };
 }
 
+function routeNode(): NodeInstance {
+  const route = node("route-1", "connection_route", "Connection route", 90);
+  route.geometryData = {
+    kind: "connection_route",
+    connectionId: "connection-1",
+    mode: "free",
+    waypoints: [],
+    points: [
+      { x: 0, y: 0 },
+      { x: 30, y: 0 },
+    ],
+    clearance: 8,
+    leadLength: 16,
+  };
+  return route;
+}
+
 defineEditorToolPortContract({
   name: "Vue",
-  createHarness: () => {
+  createHarness: ({ includeObservedTopology = false } = {}) => {
     setActivePinia(createPinia());
     const store = createEditorStore(`vue-tool-port-${crypto.randomUUID()}`)();
     store.resetDocument(
       {
         schemaVersion: EditorSchemaVersion,
-        topologicalConnections: [],
+        topologicalConnections: includeObservedTopology
+          ? [
+              {
+                id: "connection-1",
+                source: { nodeId: "node-1", portId: "author-outlet" },
+                target: { nodeId: "node-2", portId: "material-inlet" },
+                routeNodeId: "route-1",
+              },
+            ]
+          : [],
         canvas: structuredClone(store.document.canvas),
         nodes: [
           node("node-1", "device", "Pump", 10),
           node("node-2", "device", "Pump", 120),
           node("text-1", "text_single", "Title", 240),
+          ...(includeObservedTopology ? [routeNode()] : []),
         ],
       },
       "EditorToolPort contract fixture",

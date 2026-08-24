@@ -1,4 +1,5 @@
 import {
+  createEditorToolConnectionPortObservation,
   type AgentClientToolPort,
   type AgentHighlightCandidate,
   type AgentHighlightRequest,
@@ -24,6 +25,7 @@ import {
   createStepNodeLayersCommand,
   createTransformNodesCommand,
   createUpdateCanvasSettingsCommand,
+  projectConnectionPortPose,
   selectClipboardSubgraph,
   type DocumentCommandExecutionResult,
   type DeepReadonly,
@@ -253,13 +255,28 @@ export function createReactEditorToolPort(
     getSnapshot: () => {
       const snapshot = options.controller.getSnapshot();
       const history = options.controller.actions.getResolvedHistoryTargets();
+      const document = snapshot.document;
       return {
         documentRevision: snapshot.documentRevision,
         snapshotRevision: snapshot.revision,
-        nodes: snapshot.document.nodes,
+        nodes: document.nodes.map(({ connectionPorts, ...node }) => ({
+          ...node,
+          ...(connectionPorts === undefined
+            ? {}
+            : {
+                connectionPorts: connectionPorts.map((port) =>
+                  createEditorToolConnectionPortObservation({
+                    nodeId: node.id,
+                    port,
+                    worldPose: projectConnectionPortPose(port, node.visual),
+                    topologicalConnections: document.topologicalConnections,
+                  }),
+                ),
+              }),
+        })),
         selectedNodeIds: snapshot.selectedNodeIds,
         materials: snapshot.materials,
-        canvas: snapshot.document.canvas,
+        canvas: document.canvas,
         snapping: { enabled: snapshot.session.snapping.enabled },
         history: {
           canUndo: snapshot.capabilities.canUndo,

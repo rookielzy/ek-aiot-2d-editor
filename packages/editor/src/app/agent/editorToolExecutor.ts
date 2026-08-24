@@ -1,4 +1,5 @@
 import {
+  createEditorToolConnectionPortObservation,
   createEditorToolExecutor as createSharedEditorToolExecutor,
   type AgentClientToolPort,
   type AgentHighlightCandidate,
@@ -7,7 +8,10 @@ import {
   type EditorToolCommandResult,
   type EditorToolPort,
 } from "@ek-aiot/2d-editor-agent";
-import type { DocumentCommandExecutionResult } from "@ek-aiot/2d-editor-core";
+import {
+  projectConnectionPortPose,
+  type DocumentCommandExecutionResult,
+} from "@ek-aiot/2d-editor-core";
 
 import type { EditorStore } from "../../stores/editor.store";
 import type { EditorDocument } from "../../types/schema";
@@ -205,13 +209,28 @@ export function createVueEditorToolPort(
   return {
     getSnapshot: () => {
       const history = options.store.getResolvedHistoryTargets();
+      const document = options.store.document;
       return {
         documentRevision: options.store.documentRevision,
         snapshotRevision: options.store.revision,
-        nodes: options.store.document.nodes,
+        nodes: document.nodes.map(({ connectionPorts, ...node }) => ({
+          ...node,
+          ...(connectionPorts === undefined
+            ? {}
+            : {
+                connectionPorts: connectionPorts.map((port) =>
+                  createEditorToolConnectionPortObservation({
+                    nodeId: node.id,
+                    port,
+                    worldPose: projectConnectionPortPose(port, node.visual),
+                    topologicalConnections: document.topologicalConnections,
+                  }),
+                ),
+              }),
+        })),
         selectedNodeIds: options.store.selectedNodeIds,
         materials: options.store.materials,
-        canvas: options.store.document.canvas,
+        canvas: document.canvas,
         snapping: { enabled: options.store.snapping.enabled },
         history: {
           canUndo: options.store.canUndo,

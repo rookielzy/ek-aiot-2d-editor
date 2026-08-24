@@ -580,14 +580,25 @@ describe("HeadlessEditor instance connection-port labels", () => {
   });
 
   it("preserves legacy duplicate names, allows description edits, and resolves one explicitly", () => {
+    const legacyPorts = [buildPort("a", "Legacy"), buildPort("b", "Legacy")];
+    legacyPorts[0]!.medium = "retired-fluid";
     const editor = createHeadlessEditor({
       initialDocument: buildDocument([
         buildNode("equipment", {
-          ports: [buildPort("a", "Legacy"), buildPort("b", "Legacy")],
+          ports: legacyPorts,
         }),
       ]),
     });
     expect(labels(editor)?.map(({ name }) => name)).toEqual(["Legacy", "Legacy"]);
+
+    const exported = editor.exportDocument();
+    const parsed = parseEditorDocumentJson(JSON.stringify(exported));
+    expect(parsed).toEqual({ ok: true, value: exported });
+    if (!parsed.ok) throw new Error("Expected legacy port document to parse");
+    const reloaded = createHeadlessEditor({ initialDocument: parsed.value });
+    expect(reloaded.exportDocument().nodes[0]?.connectionPorts).toEqual(legacyPorts);
+    expect(reloaded.exportDocument().nodes[0]?.connectionPorts?.[0]?.medium).toBe("retired-fluid");
+    expect(reloaded.exportDocument().nodes[0]?.connectionPorts?.[1]).not.toHaveProperty("medium");
 
     expect(
       editor.execute(

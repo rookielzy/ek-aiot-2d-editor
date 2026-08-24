@@ -12,6 +12,60 @@ export interface AgentHighlightRequest {
   candidates: readonly AgentHighlightCandidate[];
 }
 
+export interface EditorToolConnectionPort {
+  nodeId: string;
+  portId: string;
+  name: string;
+  description?: string;
+  role: "inlet" | "outlet" | "bidirectional";
+  category: string;
+  medium?: string;
+  worldPosition: { x: number; y: number };
+  worldDirection: { x: number; y: number };
+  occupied: boolean;
+  occupiedByConnectionId?: string;
+}
+
+export function createEditorToolConnectionPortObservation(params: {
+  nodeId: string;
+  port: Readonly<{
+    id: string;
+    name: string;
+    description?: string;
+    role: EditorToolConnectionPort["role"];
+    category: string;
+    medium?: string;
+  }>;
+  worldPose: Readonly<{
+    position: Readonly<{ x: number; y: number }>;
+    direction: Readonly<{ x: number; y: number }>;
+  }>;
+  topologicalConnections: readonly Readonly<{
+    id: string;
+    source: Readonly<{ nodeId: string; portId: string }>;
+    target: Readonly<{ nodeId: string; portId: string }>;
+  }>[];
+}): EditorToolConnectionPort {
+  const occupiedBy = params.topologicalConnections.find((connection) =>
+    [connection.source, connection.target].some(
+      (endpoint) => endpoint.nodeId === params.nodeId && endpoint.portId === params.port.id,
+    ),
+  );
+  return {
+    nodeId: params.nodeId,
+    portId: params.port.id,
+    name: params.port.name,
+    ...(params.port.description === undefined ? {} : { description: params.port.description }),
+    role: params.port.role,
+    category: params.port.category,
+    ...(params.port.medium === undefined ? {} : { medium: params.port.medium }),
+    worldPosition: { ...params.worldPose.position },
+    worldDirection: { ...params.worldPose.direction },
+    occupied: occupiedBy !== undefined,
+    ...(occupiedBy === undefined ? {} : { occupiedByConnectionId: occupiedBy.id }),
+  };
+}
+
 export interface EditorToolNode {
   id: string;
   type: string;
@@ -33,6 +87,7 @@ export interface EditorToolNode {
   };
   geometryData?: unknown;
   runtimeStyle?: unknown;
+  connectionPorts?: readonly EditorToolConnectionPort[];
   businessData: unknown;
 }
 

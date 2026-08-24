@@ -456,7 +456,7 @@ describe("Agent protocol v1", () => {
       name: "nodes.get",
       arguments: {
         targetIds: ["node-1", "node-2"],
-        fields: ["id", "name", "type", "visual", "businessData"],
+        fields: ["id", "name", "type", "visual", "businessData", "connectionPorts"],
         cursor: "2",
         limit: 10,
       },
@@ -810,6 +810,10 @@ describe("Agent protocol v1", () => {
     "document.import",
     "document.reset",
     "editor.set_mode",
+    "ports.create",
+    "ports.update",
+    "ports.move",
+    "ports.delete",
   ])("keeps %s outside the model editor tool catalog", (name) => {
     expect(() =>
       parseAgentEditorToolCall({
@@ -835,6 +839,21 @@ describe("Agent protocol v1", () => {
             type: "device",
             bounds: { x: 10, y: 20, width: 80, height: 40 },
             visible: true,
+            connectionPorts: [
+              {
+                nodeId: "node-1",
+                portId: "discharge",
+                name: "Discharge",
+                description: "Primary chilled-water outlet",
+                role: "outlet",
+                category: "process-piping",
+                medium: "water",
+                worldPosition: { x: 90, y: 40 },
+                worldDirection: { x: 1, y: 0 },
+                occupied: true,
+                occupiedByConnectionId: "connection-1",
+              },
+            ],
           },
         ],
         total: 1,

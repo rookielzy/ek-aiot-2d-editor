@@ -490,6 +490,11 @@ canonical v2：v1 的视觉 `pipe_path` 原样保留，节点不会被猜测性�
 权威来源。宿主替换运行时 material 目录不会回写或重新解释既有实例，端口升级必须作为显式
 文档命令完成；`connectionPortCatalog` 同样不参与导入、迁移或快照重写。
 
+实例端口不保存来源、catalog label、草稿、角度、占用或 editor mode。拓扑端点使用完整
+`{ nodeId, portId }` 身份：复制对象只生成新 `nodeId`，保留对象本地 `portId`；复制子图也只
+复制两端对象都在选区内的拓扑连接。已删除的物料快照端口、旧 v2 的重名端口以及当前目录中
+缺失的历史 medium 都以文档值为准，导出、导入和重载不会自动修复、重命名或补齐。
+
 视觉连接与拓扑连接是两套并存的领域对象：
 
 - `pipe_path` / `pipes.create(points)` 保存世界坐标折线，不保存端口引用，设备变换后不跟随。
@@ -900,3 +905,8 @@ DEEPSEEK_API_KEY=... pnpm test:agent-server:deepseek-smoke
 Document Commit。该能力只创建独立的视觉连接：不提供自动寻路、拓扑连接、拐点或管道专有
 样式编辑、批量创建、设备或数据绑定以及运行时流动配置。宿主的 Agent 客户端与服务端必须同时
 支持工具目录版本 3；版本不匹配时能力协商失败，编辑器不会显示 Agent 入口。
+
+同一 v3 观察接口的 `nodes.get` 可请求 `connectionPorts` 详情，取得端口名称、描述、角色、
+类别、可选介质、世界位置与方向、占用连接，以及稳定的 `{ nodeId, portId }`。观察不区分端口
+来自物料快照还是文档作者。此能力保持只读：工具目录不包含端口 create、update、move 或
+delete 工具，也不会因此提升工具目录版本。

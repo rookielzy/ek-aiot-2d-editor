@@ -293,9 +293,23 @@ describe("topology connection through HeadlessEditor", () => {
     expect(copiedConnection).toMatchObject({
       id: result.output?.connectionIds[0],
       routeNodeId: result.output?.routeNodeIds[0],
+      source: { portId: originalConnection.source.portId },
+      target: { portId: originalConnection.target.portId },
     });
     expect([copiedConnection.source.nodeId, copiedConnection.target.nodeId]).not.toContain("pump");
     expect([copiedConnection.source.nodeId, copiedConnection.target.nodeId]).not.toContain("tank");
+    const originalSource = connected.nodes.find(
+      (node) => node.id === originalConnection.source.nodeId,
+    )!;
+    const originalTarget = connected.nodes.find(
+      (node) => node.id === originalConnection.target.nodeId,
+    )!;
+    const copiedSource = pasted.nodes.find((node) => node.id === copiedConnection.source.nodeId)!;
+    const copiedTarget = pasted.nodes.find((node) => node.id === copiedConnection.target.nodeId)!;
+    expect(copiedSource.id).not.toBe(originalSource.id);
+    expect(copiedTarget.id).not.toBe(originalTarget.id);
+    expect(copiedSource.connectionPorts).toEqual(originalSource.connectionPorts);
+    expect(copiedTarget.connectionPorts).toEqual(originalTarget.connectionPorts);
     expect(copiedRoute.geometryData).toMatchObject({
       kind: "connection_route",
       connectionId: copiedConnection.id,

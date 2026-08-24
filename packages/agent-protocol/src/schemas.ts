@@ -524,6 +524,7 @@ const nodeDetailFields = [
   "geometryData",
   "runtimeStyle",
   "businessData",
+  "connectionPorts",
 ] as const;
 
 const worldBoundsSchema = {
@@ -1139,6 +1140,44 @@ export function isPersistentCanvasToolCall(
   return isPersistentCanvasToolName(toolCall.name);
 }
 
+const worldPointSchema = {
+  type: "object",
+  properties: {
+    x: { type: "number" },
+    y: { type: "number" },
+  },
+  required: ["x", "y"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const connectionPortProjectionSchema = {
+  type: "object",
+  properties: {
+    nodeId: { type: "string", minLength: 1 },
+    portId: { type: "string", minLength: 1 },
+    name: { type: "string", minLength: 1 },
+    description: { type: "string" },
+    role: { enum: ["inlet", "outlet", "bidirectional"] },
+    category: { type: "string", minLength: 1 },
+    medium: { type: "string", minLength: 1 },
+    worldPosition: worldPointSchema,
+    worldDirection: worldPointSchema,
+    occupied: { type: "boolean" },
+    occupiedByConnectionId: { type: "string", minLength: 1 },
+  },
+  required: [
+    "nodeId",
+    "portId",
+    "name",
+    "role",
+    "category",
+    "worldPosition",
+    "worldDirection",
+    "occupied",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 const nodeProjectionSchema = {
   type: "object",
   properties: {
@@ -1151,6 +1190,10 @@ const nodeProjectionSchema = {
     geometryData: { type: "object", additionalProperties: true },
     runtimeStyle: { type: "object", additionalProperties: true },
     businessData: { type: "object", additionalProperties: true },
+    connectionPorts: {
+      type: "array",
+      items: connectionPortProjectionSchema,
+    },
   },
   additionalProperties: false,
 } as const satisfies JSONSchema;
