@@ -25,12 +25,18 @@ type VisualPatch = Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>
 beforeEach(() => {
   const pixels = new Uint8ClampedArray(400);
   pixels.fill(255);
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-    clearRect: vi.fn(),
-    fillRect: vi.fn(),
-    getImageData: vi.fn(() => ({ data: pixels })),
-    measureText: vi.fn(() => ({ width: 40 })),
-  } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
+    this: HTMLCanvasElement,
+  ) {
+    return new Proxy(
+      {
+        canvas: this,
+        getImageData: vi.fn(() => ({ data: pixels })),
+        measureText: vi.fn(() => ({ width: 40 })),
+      },
+      { get: (target, property) => Reflect.get(target, property) ?? vi.fn() },
+    ) as unknown as CanvasRenderingContext2D;
+  });
 });
 
 function buildNode(id: string, x: number, y: number): NodeInstance {
@@ -70,7 +76,35 @@ function buildNode(id: string, x: number, y: number): NodeInstance {
   };
 }
 
-function createRender(worldGroup: Konva.Group, node: NodeInstance): NodeRenderRef {
+function createRender(
+  worldGroup: Konva.Group,
+  node: NodeInstance,
+  useRealKonvaNodes: boolean,
+): NodeRenderRef {
+  if (useRealKonvaNodes) {
+    const group = new Konva.Group({
+      id: node.id,
+      x: node.visual.x,
+      y: node.visual.y,
+      rotation: node.visual.rotation,
+      scaleX: node.visual.scaleX,
+      scaleY: node.visual.scaleY,
+    });
+    const primaryShape = new Konva.Rect({
+      width: node.visual.width,
+      height: node.visual.height,
+      listening: true,
+    });
+    const selectionOutline = new Konva.Rect({
+      width: node.visual.width,
+      height: node.visual.height,
+      visible: false,
+    });
+    group.add(primaryShape, selectionOutline);
+    worldGroup.add(group);
+    return { group, primaryShape, selectionOutline, bindingTextRefs: [] };
+  }
+
   let x = node.visual.x;
   let y = node.visual.y;
   const group = {
@@ -112,6 +146,7 @@ function createRender(worldGroup: Konva.Group, node: NodeInstance): NodeRenderRe
 
 interface InputHarness {
   content: HTMLDivElement;
+  stage: Konva.Stage;
   handle: InputHandle;
   nodeIdToRender: Map<string, NodeRenderRef>;
   renders: Record<"a" | "b", NodeRenderRef>;
@@ -147,9 +182,11 @@ interface InputHarness {
 }
 
 const inputHandles: InputHandle[] = [];
+const stages: Konva.Stage[] = [];
 
 afterEach(() => {
   for (const handle of inputHandles.splice(0)) handle.destroy();
+  for (const stage of stages.splice(0)) stage.destroy();
 });
 
 function createHarness(
@@ -178,22 +215,36 @@ function createHarness(
     nodeAPortOutward?: { x: number; y: number };
     viewportScale?: number;
     portOccupied?: boolean;
+    realKonvaStage?: boolean;
   } = {},
 ): InputHarness {
-  const content = document.createElement("div");
-  document.body.append(content);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const useRealKonvaStage = options.realKonvaStage === true;
+  const realStage = useRealKonvaStage
+    ? new Konva.Stage({ container, width: 800, height: 600 })
+    : null;
+  if (realStage) stages.push(realStage);
+  const content = realStage?.content ?? container;
   const contentAddEventListener = vi.spyOn(content, "addEventListener");
 
   let worldPosition = { x: 0, y: 0 };
   const viewportScale = options.viewportScale ?? 1;
-  const worldGroup = {
-    scaleX: () => viewportScale,
-    position: (next?: { x: number; y: number }) => {
-      if (next) worldPosition = next;
-      return worldPosition;
-    },
-    getParent: () => null,
-  } as unknown as Konva.Group;
+  const realWorldLayer = realStage ? new Konva.Layer() : null;
+  const worldGroup = realWorldLayer
+    ? new Konva.Group({ scaleX: viewportScale, scaleY: viewportScale })
+    : ({
+        scaleX: () => viewportScale,
+        position: (next?: { x: number; y: number }) => {
+          if (next) worldPosition = next;
+          return worldPosition;
+        },
+        getParent: () => null,
+      } as unknown as Konva.Group);
+  if (realStage && realWorldLayer) {
+    realStage.add(realWorldLayer);
+    realWorldLayer.add(worldGroup);
+  }
   const nodes = {
     a: buildNode("a", 10, 20),
     b: buildNode("b", 80, 100),
@@ -204,8 +255,8 @@ function createHarness(
     nodes.a.connectionPorts![0]!.outward = options.nodeAPortOutward;
   }
   const renders = {
-    a: createRender(worldGroup, nodes.a),
-    b: createRender(worldGroup, nodes.b),
+    a: createRender(worldGroup, nodes.a, useRealKonvaStage),
+    b: createRender(worldGroup, nodes.b, useRealKonvaStage),
   };
   const nodeIdToRender = new Map<string, NodeRenderRef>([
     ["a", renders.a],
@@ -227,14 +278,18 @@ function createHarness(
     return true;
   });
 
-  const stage = {
-    setPointersPositions: vi.fn(),
-    getPointerPosition: vi.fn(() => ({ x: 0, y: 0 })),
-    getIntersection: vi.fn(() => hit),
-  } as unknown as Konva.Stage;
-  stage.setPointersPositions = vi.fn((event: MouseEvent | WheelEvent) => {
-    stage.getPointerPosition = vi.fn(() => ({ x: event.clientX, y: event.clientY }));
-  });
+  const stage =
+    realStage ??
+    ({
+      setPointersPositions: vi.fn(),
+      getPointerPosition: vi.fn(() => ({ x: 0, y: 0 })),
+      getIntersection: vi.fn(() => hit),
+    } as unknown as Konva.Stage);
+  if (!realStage) {
+    stage.setPointersPositions = vi.fn((event: MouseEvent | WheelEvent) => {
+      stage.getPointerPosition = vi.fn(() => ({ x: event.clientX, y: event.clientY }));
+    });
+  }
 
   const worldBatchDraw = vi.fn();
   const uiBatchDraw = vi.fn();
@@ -263,9 +318,10 @@ function createHarness(
     size: vi.fn(),
   } as unknown as Konva.Rect;
   const gridLayer = { batchDraw: vi.fn() } as unknown as Konva.Layer;
-  const worldLayer = { batchDraw: worldBatchDraw } as unknown as Konva.Layer;
+  const worldLayer = realWorldLayer ?? ({ batchDraw: worldBatchDraw } as unknown as Konva.Layer);
   const uiLayer = { batchDraw: uiBatchDraw } as unknown as Konva.Layer;
   const connectionPortOverlaysGroup = new Konva.Group({ listening: false });
+  if (realWorldLayer) worldGroup.add(connectionPortOverlaysGroup);
   const connectionPortOverlays = options.connectionPortOverlays
     ? createConnectionPortOverlays({
         group: connectionPortOverlaysGroup,
@@ -439,16 +495,24 @@ function createHarness(
     y: number,
     mouseOptions: { button?: number; shiftKey?: boolean } = {},
   ): void {
-    content.dispatchEvent(
-      new MouseEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        clientX: x,
-        clientY: y,
-        button: mouseOptions.button ?? 0,
-        shiftKey: mouseOptions.shiftKey ?? false,
-      }),
-    );
+    const event = new MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      clientX: x,
+      clientY: y,
+      button: mouseOptions.button ?? 0,
+      shiftKey: mouseOptions.shiftKey ?? false,
+    });
+    if (!realStage) {
+      content.dispatchEvent(event);
+      return;
+    }
+    const listener = contentAddEventListener.mock.calls.find(
+      ([eventType]) => eventType === type,
+    )?.[1];
+    if (!listener) throw new Error(`${type} listener was not registered`);
+    if (typeof listener === "function") listener.call(content, event);
+    else listener.handleEvent(event);
   }
 
   function callContentMouseUp(x: number, y: number): void {
@@ -466,6 +530,7 @@ function createHarness(
 
   return {
     content,
+    stage,
     handle,
     nodeIdToRender,
     renders,
@@ -1046,6 +1111,127 @@ describe("connection-port edit input", () => {
       portId: "process-port",
       patch: { position: { x: 0.25, y: 0.75 } },
     });
+  });
+
+  it("covers geometry hit resolution with real Konva pointer state", () => {
+    const visual = { scaleX: -2, scaleY: 0.5, rotation: 90 };
+    const viewportScale = 2;
+    const initialRadians = (30 * Math.PI) / 180;
+    const transform = { x: 10, y: 20, width: 40, height: 30, ...visual };
+    const canonicalPort = {
+      position: { x: 1, y: 0.5 },
+      outward: { x: Math.cos(initialRadians), y: Math.sin(initialRadians) },
+    };
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", selectedPortId: "process-port" },
+      nodeAVisual: visual,
+      nodeAPortOutward: canonicalPort.outward,
+      viewportScale,
+      realKonvaStage: true,
+    });
+    const pose = projectConnectionPortPose(canonicalPort, transform);
+    const positionHandle = harness.getConnectionPortMarkerPosition();
+    const directionHandle = harness.getConnectionPortDirectionHandlePosition();
+    expect(positionHandle).toEqual(pose.position);
+    expect(directionHandle).not.toBeNull();
+    expect(vi.isMockFunction(harness.stage.setPointersPositions)).toBe(false);
+
+    function drag(
+      start: { x: number; y: number },
+      target: { x: number; y: number },
+      shiftKey = false,
+    ): void {
+      harness.mouseDown(start.x * viewportScale, start.y * viewportScale);
+      harness.mouseMove(target.x * viewportScale, target.y * viewportScale, { shiftKey });
+      harness.mouseUp(target.x * viewportScale, target.y * viewportScale, { shiftKey });
+    }
+
+    const transformedTarget = projectConnectionPortPose(
+      { ...canonicalPort, position: { x: 0.25, y: 0.75 } },
+      transform,
+    ).position;
+    drag(positionHandle!, transformedTarget);
+    expect(harness.stage.getPointerPosition()).toEqual({
+      x: transformedTarget.x * viewportScale,
+      y: transformedTarget.y * viewportScale,
+    });
+    expect(harness.onConnectionPortEditIntent).toHaveBeenLastCalledWith({
+      kind: "update-geometry",
+      nodeId: "a",
+      portId: "process-port",
+      patch: { position: { x: 0.25, y: 0.75 } },
+    });
+
+    harness.onConnectionPortEditIntent.mockClear();
+    const outsideTarget = projectConnectionPortPose(
+      { ...canonicalPort, position: { x: -1, y: 2 } },
+      transform,
+    ).position;
+    drag(positionHandle!, outsideTarget);
+    expect(harness.onConnectionPortEditIntent).toHaveBeenLastCalledWith({
+      kind: "update-geometry",
+      nodeId: "a",
+      portId: "process-port",
+      patch: { position: { x: 0, y: 1 } },
+    });
+
+    const snappedDirections = [
+      [0, { x: 1, y: 0 }],
+      [45, { x: Math.SQRT1_2, y: Math.SQRT1_2 }],
+      [90, { x: 0, y: 1 }],
+      [135, { x: -Math.SQRT1_2, y: Math.SQRT1_2 }],
+      [180, { x: -1, y: 0 }],
+      [225, { x: -Math.SQRT1_2, y: -Math.SQRT1_2 }],
+      [270, { x: 0, y: -1 }],
+      [315, { x: Math.SQRT1_2, y: -Math.SQRT1_2 }],
+    ] as const;
+    for (const [degrees, expected] of snappedDirections) {
+      harness.onConnectionPortEditIntent.mockClear();
+      const radians = ((degrees + 10) * Math.PI) / 180;
+      const projectedDirection = projectConnectionPortPose(
+        {
+          position: canonicalPort.position,
+          outward: { x: Math.cos(radians), y: Math.sin(radians) },
+        },
+        transform,
+      ).direction;
+      drag(directionHandle!, {
+        x: pose.position.x + projectedDirection.x * 30,
+        y: pose.position.y + projectedDirection.y * 30,
+      });
+      const intent = harness.onConnectionPortEditIntent.mock.calls[0]?.[0];
+      if (intent?.kind !== "update-geometry" || !intent.patch.outward) {
+        throw new Error(`Missing real Konva direction intent for ${degrees} degrees`);
+      }
+      expect(intent.patch.outward.x).toBeCloseTo(expected.x);
+      expect(intent.patch.outward.y).toBeCloseTo(expected.y);
+    }
+
+    harness.onConnectionPortEditIntent.mockClear();
+    const freeRadians = (20 * Math.PI) / 180;
+    const freeDirection = projectConnectionPortPose(
+      {
+        position: canonicalPort.position,
+        outward: { x: Math.cos(freeRadians), y: Math.sin(freeRadians) },
+      },
+      transform,
+    ).direction;
+    drag(
+      directionHandle!,
+      {
+        x: pose.position.x + freeDirection.x * 30,
+        y: pose.position.y + freeDirection.y * 30,
+      },
+      true,
+    );
+    const freeIntent = harness.onConnectionPortEditIntent.mock.calls[0]?.[0];
+    if (freeIntent?.kind !== "update-geometry" || !freeIntent.patch.outward) {
+      throw new Error("Missing real Konva free-angle intent");
+    }
+    expect(freeIntent.patch.outward.x).toBeCloseTo(Math.cos(freeRadians));
+    expect(freeIntent.patch.outward.y).toBeCloseTo(Math.sin(freeRadians));
   });
 
   it("clamps a position drag to the complete local rectangle", () => {
