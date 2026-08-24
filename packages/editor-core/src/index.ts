@@ -61,7 +61,11 @@ export type {
   TopologicalConnectionEndpoint,
 } from "./types/schema";
 
-export { projectConnectionPortPose } from "./geometry/connectionPortProjection";
+export {
+  deriveInitialConnectionPortOutward,
+  projectConnectionPortPose,
+  unprojectConnectionPortPosition,
+} from "./geometry/connectionPortProjection";
 export type {
   ConnectionPortNodeTransform,
   ConnectionPortProjectionInput,
@@ -101,6 +105,7 @@ export type {
   ConnectionPortClarificationCandidate,
   ConnectionPortEditIntent,
   ConnectionPortEditTarget,
+  ConnectionPortPlacementProposal,
   ConnectionPortOverlayContext,
   ConnectionPortOverlayTarget,
   ConnectionRerouteRequestPayload,

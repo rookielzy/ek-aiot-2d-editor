@@ -1,8 +1,18 @@
 import { isTextNodeType } from "../utils/nodeTypes";
 import { fallbackRenderTypeForNodeType } from "../utils/render";
-import type { MaterialRenderType } from "../types/schema";
+import {
+  ConnectionPortRole,
+  type ConnectionPort,
+  type ConnectionPortRole as ConnectionPortRoleValue,
+  type MaterialRenderType,
+} from "../types/schema";
 import { issueDocumentCommand } from "./commandIssuer";
-import { commandInputTypeError, requireNonBlankIdentity } from "./contentCommandSupport";
+import {
+  allocateUniqueCommandIdentity,
+  commandInputTypeError,
+  requireNonBlankIdentity,
+} from "./contentCommandSupport";
+import { FIRST_ENABLED_CONNECTION_CATEGORY } from "./topologyCompatibility";
 import type { DocumentCommand } from "./types";
 
 export const ConnectionPortCommandErrorCode = {
@@ -39,10 +49,45 @@ export type UpdateInstanceConnectionPortCommandOutput = {
   readonly portId: string;
 };
 
+export type AddInstanceConnectionPortDefinition = {
+  readonly name: string;
+  readonly description?: string | null;
+  readonly role: ConnectionPortRoleValue;
+  readonly medium?: string | null;
+  readonly position: { readonly x: number; readonly y: number };
+  readonly outward: { readonly x: number; readonly y: number };
+};
+
+export type AddInstanceConnectionPortCommandInput = {
+  readonly nodeId: string;
+  readonly existingPortIds: readonly string[];
+  readonly port: AddInstanceConnectionPortDefinition;
+  readonly objectRenderType?: MaterialRenderType | null;
+};
+
+export type AddInstanceConnectionPortCommandOutput = {
+  readonly nodeId: string;
+  readonly portId: string;
+};
+
 type UpdateInstanceConnectionPortIntent = {
   nodeId: string;
   portId: string;
   patch: { name?: string; description?: string | null };
+  objectRenderType: MaterialRenderType | null;
+};
+
+type AddInstanceConnectionPortIntent = {
+  nodeId: string;
+  portId: string;
+  port: {
+    name: string;
+    description?: string;
+    role: string;
+    medium?: string;
+    position: { x: number; y: number };
+    outward: { x: number; y: number };
+  };
   objectRenderType: MaterialRenderType | null;
 };
 
@@ -52,6 +97,131 @@ function domainError(
   details: { nodeId: string; portId?: string; name?: string },
 ) {
   return { domainError: { code, message, details } };
+}
+
+function projectAddPort(
+  port: AddInstanceConnectionPortDefinition,
+): AddInstanceConnectionPortIntent["port"] {
+  if (typeof port !== "object" || port === null || Array.isArray(port)) {
+    throw commandInputTypeError("Connection port", "expected an object");
+  }
+  const description = port.description?.trim() ?? "";
+  return {
+    name: typeof port.name === "string" ? port.name.trim() : "",
+    ...(description.length > 0 ? { description } : {}),
+    role: port.role,
+    ...(port.medium == null ? {} : { medium: port.medium }),
+    position: { x: port.position?.x, y: port.position?.y },
+    outward: { x: port.outward?.x, y: port.outward?.y },
+  };
+}
+
+function isValidAddPort(port: AddInstanceConnectionPortIntent["port"]): boolean {
+  const positionValid =
+    Number.isFinite(port.position.x) &&
+    Number.isFinite(port.position.y) &&
+    port.position.x >= 0 &&
+    port.position.x <= 1 &&
+    port.position.y >= 0 &&
+    port.position.y <= 1;
+  const outwardValid =
+    Number.isFinite(port.outward.x) &&
+    Number.isFinite(port.outward.y) &&
+    Math.hypot(port.outward.x, port.outward.y) > 0;
+  const roleValid =
+    port.role === ConnectionPortRole.INLET ||
+    port.role === ConnectionPortRole.OUTLET ||
+    port.role === ConnectionPortRole.BIDIRECTIONAL;
+  return (
+    port.name.length > 0 &&
+    positionValid &&
+    outwardValid &&
+    roleValid &&
+    (port.medium === undefined || port.medium === "water")
+  );
+}
+
+export function createAddInstanceConnectionPortCommand(
+  input: AddInstanceConnectionPortCommandInput,
+): DocumentCommand<AddInstanceConnectionPortCommandOutput> {
+  const existingPortIds = new Set(
+    input.existingPortIds.map((portId) => requireNonBlankIdentity(portId, "Connection port ID")),
+  );
+  const intent: AddInstanceConnectionPortIntent = {
+    nodeId: requireNonBlankIdentity(input.nodeId, "Object ID"),
+    portId: allocateUniqueCommandIdentity("Connection port ID", existingPortIds),
+    port: projectAddPort(input.port),
+    objectRenderType: input.objectRenderType ?? null,
+  };
+
+  return issueDocumentCommand(
+    { type: "connection-port.add-instance" },
+    intent,
+    (draft, frozenIntent) => {
+      const nodeIndex = draft.nodes.findIndex((node) => node.id === frozenIntent.nodeId);
+      const node = draft.nodes[nodeIndex];
+      if (!node) {
+        return domainError(
+          ConnectionPortCommandErrorCode.OBJECT_NOT_FOUND,
+          "Connection-port owner was not found",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+      if (!isInstanceConnectionPortEditableNode(node, frozenIntent.objectRenderType)) {
+        return domainError(
+          ConnectionPortCommandErrorCode.INELIGIBLE_OBJECT,
+          "Object cannot own editable instance connection ports",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+      if (!isValidAddPort(frozenIntent.port)) {
+        return domainError(
+          ConnectionPortCommandErrorCode.INVALID_PORT_INPUT,
+          "Connection port definition is invalid",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+      if (node.connectionPorts?.some((port) => port.id === frozenIntent.portId)) {
+        return domainError(
+          ConnectionPortCommandErrorCode.INVALID_PORT_INPUT,
+          "Connection port identity collides within its object",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+      if (
+        node.connectionPorts?.some((candidate) => candidate.name.trim() === frozenIntent.port.name)
+      ) {
+        return domainError(
+          ConnectionPortCommandErrorCode.DUPLICATE_PORT_NAME,
+          "Connection port name must be unique within its object",
+          {
+            nodeId: frozenIntent.nodeId,
+            portId: frozenIntent.portId,
+            name: frozenIntent.port.name,
+          },
+        );
+      }
+
+      const magnitude = Math.hypot(frozenIntent.port.outward.x, frozenIntent.port.outward.y);
+      const port: ConnectionPort = {
+        id: frozenIntent.portId,
+        ...frozenIntent.port,
+        role: frozenIntent.port.role as ConnectionPortRoleValue,
+        category: FIRST_ENABLED_CONNECTION_CATEGORY,
+        outward: {
+          x: frozenIntent.port.outward.x / magnitude,
+          y: frozenIntent.port.outward.y / magnitude,
+        },
+      };
+      const nextNodes = [...draft.nodes];
+      nextNodes.splice(nodeIndex, 1, {
+        ...node,
+        connectionPorts: [...(node.connectionPorts ?? []), port],
+      });
+      draft.nodes = nextNodes;
+      return { output: { nodeId: node.id, portId: port.id } };
+    },
+  );
 }
 
 export function isInstanceConnectionPortEditableNode(

@@ -14,6 +14,7 @@ import type { PipeEditHandle } from "../pipeEdit";
 import type { SnapGuidesHandle } from "../snapGuides";
 import type { TextEditOverlayHandle } from "../../textEditOverlay";
 import type { ViewTransformHandle } from "../viewTransform";
+import { projectConnectionPortPose } from "../../../geometry/connectionPortProjection";
 import { DEFAULT_STAGE_UI_THEME } from "../constants";
 import { createInput, type InputHandle } from "../input";
 import { createConnectionPortOverlays } from "../connectionPortOverlays";
@@ -165,7 +166,14 @@ function createHarness(
     activeStage?: boolean;
     onPipeEditCommit?: (getHandle: () => InputHandle) => void;
     connectionPortOverlays?: boolean;
-    connectionPortEditTarget?: { nodeId: string; selectedPortId?: string };
+    connectionPortEditTarget?: {
+      nodeId: string;
+      selectedPortId?: string;
+      placement?:
+        | "placing"
+        | { position: { x: number; y: number }; outward: { x: number; y: number } };
+    };
+    nodeAVisual?: Partial<NodeInstance["visual"]>;
   } = {},
 ): InputHarness {
   const content = document.createElement("div");
@@ -186,6 +194,7 @@ function createHarness(
     b: buildNode("b", 80, 100),
   };
   if (options.nodeAType) nodes.a.type = options.nodeAType;
+  if (options.nodeAVisual) nodes.a.visual = { ...nodes.a.visual, ...options.nodeAVisual };
   const renders = {
     a: createRender(worldGroup, nodes.a),
     b: createRender(worldGroup, nodes.b),
@@ -901,6 +910,65 @@ describe("node drag preview protocol", () => {
 });
 
 describe("connection-port edit input", () => {
+  it("places one transient proposal inside the target and ignores outside clicks", () => {
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", placement: "placing" },
+    });
+
+    harness.mouseDown(20, 35);
+    harness.mouseDown(100, 100);
+
+    expect(harness.onConnectionPortEditIntent).toHaveBeenCalledTimes(1);
+    expect(harness.onConnectionPortEditIntent).toHaveBeenCalledWith({
+      kind: "place",
+      nodeId: "a",
+      position: { x: 0.25, y: 0.5 },
+      outward: { x: -1, y: 0 },
+    });
+    expect(harness.onNodesVisualPatch).not.toHaveBeenCalled();
+  });
+
+  it("cancels placement on Escape before exiting the bound edit target", () => {
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", placement: "placing" },
+    });
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" }),
+    );
+
+    expect(harness.onConnectionPortEditIntent).toHaveBeenCalledWith({
+      kind: "cancel-placement",
+      nodeId: "a",
+    });
+  });
+
+  it("uses inverse object transforms for a mirrored, scaled, and rotated placement", () => {
+    const visual = { scaleX: -2, scaleY: 0.5, rotation: 90 };
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", placement: "placing" },
+      nodeAVisual: visual,
+    });
+    const world = projectConnectionPortPose(
+      { position: { x: 0.25, y: 0.75 }, outward: { x: 1, y: 0 } },
+      { x: 10, y: 20, width: 40, height: 30, ...visual },
+    ).position;
+
+    harness.mouseDown(world.x, world.y);
+
+    const proposal = harness.onConnectionPortEditIntent.mock.calls[0]?.[0];
+    expect(proposal).toMatchObject({ kind: "place", nodeId: "a" });
+    if (proposal?.kind !== "place") throw new Error("Missing placement proposal");
+    expect(proposal.position.x).toBeCloseTo(0.25);
+    expect(proposal.position.y).toBeCloseTo(0.75);
+    expect(proposal.outward).toEqual({ x: -1, y: 0 });
+  });
+
   it("selects the same node/port identity through a real pointer hit and suppresses node gestures", () => {
     const harness = createHarness({
       selectedIds: ["a"],

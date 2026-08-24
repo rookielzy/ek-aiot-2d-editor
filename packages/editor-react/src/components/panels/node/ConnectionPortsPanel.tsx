@@ -1,5 +1,6 @@
 import {
   isInstanceConnectionPortEditableNode,
+  type ConnectionPortRoleType,
   type ConnectionPortEditTarget,
   type DeepReadonly,
   type NodeInstance,
@@ -31,9 +32,7 @@ export function ConnectionPortsPanel({
     .getSnapshot()
     .session.materials.find((material) => material.type === node.type)?.defaultVisual.renderType;
   const available =
-    editable &&
-    ports.length > 0 &&
-    isInstanceConnectionPortEditableNode(node, objectRenderType ?? null);
+    editable && isInstanceConnectionPortEditableNode(node, objectRenderType ?? null);
   const active = available && editTarget?.nodeId === node.id;
   const selectedPort = active
     ? (ports.find((port) => port.id === editTarget.selectedPortId) ?? null)
@@ -42,6 +41,15 @@ export function ConnectionPortsPanel({
   const [descriptionDraft, setDescriptionDraft] = useState("");
   const nameEditingRef = useRef(false);
   const descriptionEditingRef = useRef(false);
+  const placement = active ? editTarget?.placement : undefined;
+  const placementProposal = typeof placement === "object" ? placement : null;
+  const [newPortName, setNewPortName] = useState("");
+  const [newPortDescription, setNewPortDescription] = useState("");
+  const [newPortRole, setNewPortRole] = useState<ConnectionPortRoleType | "">("");
+  const [newPortMedium, setNewPortMedium] = useState<"" | "water">("");
+  const [newPortX, setNewPortX] = useState(50);
+  const [newPortY, setNewPortY] = useState(50);
+  const [newPortAngle, setNewPortAngle] = useState(0);
   const msg = messages.nodeBusiness;
   const duplicateNames = new Map<string, number>();
   for (const port of ports) {
@@ -55,6 +63,26 @@ export function ConnectionPortsPanel({
     nameEditingRef.current = false;
     descriptionEditingRef.current = false;
   }, [selectedPort?.id, selectedPort?.name, selectedPort?.description]);
+
+  useEffect(() => {
+    if (!placementProposal) return;
+    const names = new Set(ports.map((port) => port.name.trim()));
+    let index = 1;
+    let candidate = msg.defaultPortName.replace("{index}", String(index));
+    while (names.has(candidate)) {
+      index += 1;
+      candidate = msg.defaultPortName.replace("{index}", String(index));
+    }
+    setNewPortName(candidate);
+    setNewPortDescription("");
+    setNewPortRole("");
+    setNewPortMedium("");
+    setNewPortX(placementProposal.position.x * 100);
+    setNewPortY(placementProposal.position.y * 100);
+    const angle =
+      (Math.atan2(placementProposal.outward.y, placementProposal.outward.x) * 180) / Math.PI;
+    setNewPortAngle(angle < 0 ? angle + 360 : angle);
+  }, [placementProposal, msg.defaultPortName, node.connectionPorts]);
 
   if (!available) return null;
 
@@ -105,6 +133,40 @@ export function ConnectionPortsPanel({
     }
   }
 
+  const draftValid =
+    newPortName.trim().length > 0 &&
+    newPortRole !== "" &&
+    Number.isFinite(newPortX) &&
+    newPortX >= 0 &&
+    newPortX <= 100 &&
+    Number.isFinite(newPortY) &&
+    newPortY >= 0 &&
+    newPortY <= 100 &&
+    Number.isFinite(newPortAngle);
+
+  function confirmPlacement(): void {
+    if (!placementProposal || !draftValid) return;
+    const radians = (newPortAngle * Math.PI) / 180;
+    const outwardX = Math.cos(radians);
+    const outwardY = Math.sin(radians);
+    const result = controller.actions.addInstanceConnectionPort({
+      nodeId: node.id,
+      port: {
+        name: newPortName,
+        description: newPortDescription,
+        role: newPortRole,
+        medium: newPortMedium || null,
+        position: { x: newPortX / 100, y: newPortY / 100 },
+        outward: {
+          x: Math.abs(outwardX) < 1e-12 ? 0 : outwardX,
+          y: Math.abs(outwardY) < 1e-12 ? 0 : outwardY,
+        },
+      },
+    });
+    if (result.status !== "changed") return;
+    onEditTargetChange({ nodeId: node.id, selectedPortId: result.output?.portId });
+  }
+
   return (
     <PanelCard className="ek-editor-react__connection-ports">
       <div className="ek-editor-react__row-field">
@@ -116,7 +178,12 @@ export function ConnectionPortsPanel({
           <button
             type="button"
             className="ek-editor-react__button ek-editor-react__button--compact"
-            onClick={() => onEditTargetChange({ nodeId: node.id, selectedPortId: ports[0]?.id })}
+            onClick={() =>
+              onEditTargetChange({
+                nodeId: node.id,
+                ...(ports[0] ? { selectedPortId: ports[0].id } : {}),
+              })
+            }
           >
             {msg.editPorts}
           </button>
@@ -133,6 +200,133 @@ export function ConnectionPortsPanel({
 
       {active ? (
         <div className="ek-editor-react__panel-stack">
+          <div className="ek-editor-react__row-field">
+            <span />
+            <button
+              type="button"
+              className="ek-editor-react__button ek-editor-react__button--compact"
+              aria-label={msg.addPort}
+              title={msg.addPort}
+              data-testid="connection-port-add"
+              onClick={() => onEditTargetChange({ nodeId: node.id, placement: "placing" })}
+            >
+              <span aria-hidden="true">+</span>
+            </button>
+          </div>
+
+          {placement ? (
+            <div
+              className="ek-editor-react__panel-stack"
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return;
+                event.preventDefault();
+                onEditTargetChange({ nodeId: node.id });
+              }}
+            >
+              {placement === "placing" ? (
+                <HelperText>{msg.placePortHint}</HelperText>
+              ) : (
+                <>
+                  <label>
+                    <FieldLabel>{msg.portName}</FieldLabel>
+                    <input
+                      value={newPortName}
+                      onChange={(event) => setNewPortName(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    <FieldLabel>{msg.portDescription}</FieldLabel>
+                    <input
+                      value={newPortDescription}
+                      onChange={(event) => setNewPortDescription(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    <FieldLabel>{msg.portRole}</FieldLabel>
+                    <select
+                      data-testid="connection-port-role"
+                      value={newPortRole}
+                      onChange={(event) =>
+                        setNewPortRole(event.target.value as ConnectionPortRoleType | "")
+                      }
+                    >
+                      <option value="">{msg.selectRole}</option>
+                      <option value="inlet">{msg.roleInlet}</option>
+                      <option value="outlet">{msg.roleOutlet}</option>
+                      <option value="bidirectional">{msg.roleBidirectional}</option>
+                    </select>
+                  </label>
+                  <div>
+                    <FieldLabel>{msg.portCategory}</FieldLabel>
+                    <div>process-piping</div>
+                  </div>
+                  <label>
+                    <FieldLabel>{msg.portMedium}</FieldLabel>
+                    <select
+                      data-testid="connection-port-medium"
+                      value={newPortMedium}
+                      onChange={(event) => setNewPortMedium(event.target.value as "" | "water")}
+                    >
+                      <option value="">{msg.mediumUnspecified}</option>
+                      <option value="water">{msg.mediumWater}</option>
+                    </select>
+                  </label>
+                  <div className="ek-editor-react__field-grid ek-editor-react__field-grid--3">
+                    <label>
+                      <FieldLabel>{msg.positionX}</FieldLabel>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={newPortX}
+                        onChange={(event) => setNewPortX(event.target.valueAsNumber)}
+                      />
+                    </label>
+                    <label>
+                      <FieldLabel>{msg.positionY}</FieldLabel>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={newPortY}
+                        onChange={(event) => setNewPortY(event.target.valueAsNumber)}
+                      />
+                    </label>
+                    <label>
+                      <FieldLabel>{msg.directionAngle}</FieldLabel>
+                      <input
+                        type="number"
+                        value={newPortAngle}
+                        onChange={(event) => setNewPortAngle(event.target.valueAsNumber)}
+                      />
+                    </label>
+                  </div>
+                </>
+              )}
+              <div className="ek-editor-react__button-grid">
+                <button
+                  type="button"
+                  className="ek-editor-react__button"
+                  data-testid="connection-port-cancel"
+                  onClick={() => onEditTargetChange({ nodeId: node.id })}
+                >
+                  <span aria-hidden="true">x</span> {msg.cancel}
+                </button>
+                {placement !== "placing" ? (
+                  <button
+                    type="button"
+                    className="ek-editor-react__button ek-editor-react__button--primary"
+                    disabled={!draftValid}
+                    data-testid="connection-port-confirm"
+                    onClick={confirmPlacement}
+                  >
+                    {msg.confirm}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
           <div className="ek-editor-react__button-grid">
             {ports.map((port) => (
               <button

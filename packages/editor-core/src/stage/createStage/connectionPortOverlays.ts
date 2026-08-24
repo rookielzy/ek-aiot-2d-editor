@@ -19,6 +19,7 @@ interface VisiblePort {
   label?: string;
   selected: boolean;
   showDetails: boolean;
+  draft: boolean;
 }
 
 export interface ConnectionPortOverlaysHandle {
@@ -65,6 +66,7 @@ export function createConnectionPortOverlays(params: {
         ...(target.label === undefined ? {} : { label: target.label }),
         selected: presentation.selected === true,
         showDetails: presentation.showDetails !== false,
+        draft: false,
       });
     }
   }
@@ -101,6 +103,23 @@ export function createConnectionPortOverlays(params: {
             showDetails: port.id === editTarget.selectedPortId,
           },
         );
+      }
+      if (node && typeof editTarget.placement === "object") {
+        visiblePorts.set(`${node.id}\u0000__draft__`, {
+          node,
+          port: {
+            id: "__draft__",
+            name: "",
+            role: "bidirectional",
+            category: "process-piping",
+            position: { ...editTarget.placement.position },
+            outward: { ...editTarget.placement.outward },
+          },
+          availability: "available",
+          selected: true,
+          showDetails: false,
+          draft: true,
+        });
       }
     }
     return [...visiblePorts.values()];
@@ -163,6 +182,7 @@ export function createConnectionPortOverlays(params: {
       "data-port-id": item.port.id,
       "data-availability": item.availability,
       "data-selected": item.selected,
+      "data-draft": item.draft || undefined,
     });
     if (item.label !== undefined) marker.setAttr("data-label", item.label);
 
@@ -244,6 +264,7 @@ export function createConnectionPortOverlays(params: {
         }
       | undefined;
     for (const item of collectVisiblePorts()) {
+      if (item.draft) continue;
       const pose = projectConnectionPortPose(item.port, item.node.visual);
       const distance = Math.hypot(point.x - pose.position.x, point.y - pose.position.y);
       if (distance > maximumDistance || (nearest && nearest.distance <= distance)) continue;

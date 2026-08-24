@@ -77,6 +77,7 @@ export type {
   ConnectionPortClarificationCandidate,
   ConnectionPortEditIntent,
   ConnectionPortEditTarget,
+  ConnectionPortPlacementProposal,
   ConnectionPortOverlayContext,
   ConnectionPortOverlayTarget,
   ConnectionRerouteRequestPayload,
@@ -510,6 +511,15 @@ export function createStage(
   function emitConnectionPortEditIntent(intent: ConnectionPortEditIntent): void {
     if (intent.kind === "select") {
       connectionPortEditTarget = { nodeId: intent.nodeId, selectedPortId: intent.portId };
+      connectionPortOverlays.setEditTarget(connectionPortEditTarget);
+    } else if (intent.kind === "place") {
+      connectionPortEditTarget = {
+        nodeId: intent.nodeId,
+        placement: { position: { ...intent.position }, outward: { ...intent.outward } },
+      };
+      connectionPortOverlays.setEditTarget(connectionPortEditTarget);
+    } else if (intent.kind === "cancel-placement") {
+      connectionPortEditTarget = { nodeId: intent.nodeId };
       connectionPortOverlays.setEditTarget(connectionPortEditTarget);
     } else {
       connectionPortEditTarget = null;

@@ -213,11 +213,28 @@ export interface ReactEditorMessages {
     connectionPorts: string;
     portCount: string;
     editPorts: string;
+    addPort: string;
+    cancel: string;
+    confirm: string;
+    placePortHint: string;
+    defaultPortName: string;
     done: string;
     portName: string;
     portDescription: string;
     portId: string;
     nameConflict: string;
+    portRole: string;
+    selectRole: string;
+    roleInlet: string;
+    roleOutlet: string;
+    roleBidirectional: string;
+    portCategory: string;
+    portMedium: string;
+    mediumUnspecified: string;
+    mediumWater: string;
+    positionX: string;
+    positionY: string;
+    directionAngle: string;
   };
   deviceBinding: {
     title: string;
@@ -627,11 +644,28 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     connectionPorts: "连接端口",
     portCount: "共 {count} 个",
     editPorts: "编辑端口",
+    addPort: "新增端口",
+    cancel: "取消",
+    confirm: "确认",
+    placePortHint: "在对象范围内单击以放置端口",
+    defaultPortName: "端口 {index}",
     done: "完成",
     portName: "名称",
     portDescription: "描述",
     portId: "端口 ID",
     nameConflict: "名称冲突",
+    portRole: "角色",
+    selectRole: "请选择角色",
+    roleInlet: "入口",
+    roleOutlet: "出口",
+    roleBidirectional: "双向",
+    portCategory: "连接类别",
+    portMedium: "介质",
+    mediumUnspecified: "未指定",
+    mediumWater: "水",
+    positionX: "X (%)",
+    positionY: "Y (%)",
+    directionAngle: "方向 (°)",
   },
   deviceBinding: {
     title: "设备绑定",

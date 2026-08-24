@@ -89,10 +89,18 @@ export interface ConnectionPortOverlayContext {
 export interface ConnectionPortEditTarget {
   nodeId: string;
   selectedPortId?: string;
+  placement?: "placing" | ConnectionPortPlacementProposal;
+}
+
+export interface ConnectionPortPlacementProposal {
+  position: PipePoint;
+  outward: PipePoint;
 }
 
 export type ConnectionPortEditIntent =
   | { kind: "select"; nodeId: string; portId: string }
+  | ({ kind: "place"; nodeId: string } & ConnectionPortPlacementProposal)
+  | { kind: "cancel-placement"; nodeId: string }
   | {
       kind: "exit";
       nodeId: string;

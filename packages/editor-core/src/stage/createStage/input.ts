@@ -2,6 +2,10 @@ import Konva from "konva";
 
 import type { NodeInstance, PipePoint } from "../../types/schema";
 import {
+  deriveInitialConnectionPortOutward,
+  unprojectConnectionPortPosition,
+} from "../../geometry/connectionPortProjection";
+import {
   EditorMode,
   EditorTool,
   type EditorMode as EditorModeValue,
@@ -278,6 +282,13 @@ export function createInput(params: {
       !isEditableTarget(event.target)
     ) {
       preventDefault(event);
+      if (connectionPortEditTarget.placement) {
+        params.onConnectionPortEditIntent?.({
+          kind: "cancel-placement",
+          nodeId: connectionPortEditTarget.nodeId,
+        });
+        return;
+      }
       params.onConnectionPortEditIntent?.({
         kind: "exit",
         reason: "escape",
@@ -460,6 +471,19 @@ export function createInput(params: {
       preventDefault(event);
       const pointerWorld = viewportPointerToWorld(pointer);
       if (!pointerWorld) return;
+      if (connectionPortEditTarget.placement === "placing") {
+        const node = params.nodeIdToNode.get(connectionPortEditTarget.nodeId);
+        if (!node) return;
+        const position = unprojectConnectionPortPosition(pointerWorld, node.visual);
+        if (!position) return;
+        params.onConnectionPortEditIntent?.({
+          kind: "place",
+          nodeId: node.id,
+          position,
+          outward: deriveInitialConnectionPortOutward(position),
+        });
+        return;
+      }
       const scale = Math.abs(params.worldGroup.scaleX()) || 1;
       const hit = params.connectionPortOverlays?.resolvePortAtWorldPoint(pointerWorld, 10 / scale);
       if (hit?.nodeId === connectionPortEditTarget.nodeId) {

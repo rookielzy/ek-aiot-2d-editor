@@ -399,6 +399,73 @@ describe("React sidebar panels behavior", () => {
     await act(async () => root.unmount());
   });
 
+  it("从空对象的一次性放置草稿创建第一个连接端口", async () => {
+    const node = createRectNode("equipment");
+    const controller = createEditorController({
+      initialDocument: createDoc([node]),
+      initialSession: { materials: createBuiltinMaterials(), selectedNodeIds: ["equipment"] },
+    });
+
+    function Harness() {
+      const [target, setTarget] = useState<
+        import("@ek-aiot/2d-editor-core").ConnectionPortEditTarget | null
+      >(null);
+      return (
+        <>
+          <NodePropertiesPanel
+            editable
+            messages={DEFAULT_REACT_EDITOR_MESSAGES}
+            connectionPortEditTarget={target}
+            onConnectionPortEditTargetChange={setTarget}
+          />
+          <button
+            data-testid="supply-placement"
+            onClick={() =>
+              setTarget({
+                nodeId: "equipment",
+                placement: { position: { x: 0.75, y: 0.5 }, outward: { x: 1, y: 0 } },
+              })
+            }
+          />
+        </>
+      );
+    }
+
+    const { container, root } = await render(
+      <EditorControllerProvider controller={controller}>
+        <Harness />
+      </EditorControllerProvider>,
+    );
+    expect(container.textContent).toContain("共 0 个");
+    await click(
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "编辑端口",
+      ) ?? null,
+    );
+    await click(container.querySelector('[data-testid="supply-placement"]'));
+
+    const confirm = container.querySelector('[data-testid="connection-port-confirm"]');
+    expect(confirm).toBeInstanceOf(HTMLButtonElement);
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    const role = container.querySelector('[data-testid="connection-port-role"]');
+    if (!(role instanceof HTMLSelectElement)) throw new Error("Missing role select");
+    await act(async () => {
+      role.value = "inlet";
+      role.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await click(confirm);
+
+    expect(controller.getSnapshot().documentRevision).toBe(1);
+    expect(controller.getSnapshot().singleSelectedNode?.connectionPorts?.[0]).toMatchObject({
+      name: "端口 1",
+      role: "inlet",
+      category: "process-piping",
+      position: { x: 0.75, y: 0.5 },
+      outward: { x: 1, y: 0 },
+    });
+    await act(async () => root.unmount());
+  });
+
   it("多选面板按有效选中数量启用动作，并执行 layer/visibility controller actions", async () => {
     const controller = createEditorController({
       initialDocument: createDoc([

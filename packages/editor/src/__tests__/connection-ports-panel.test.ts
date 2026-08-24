@@ -62,6 +62,103 @@ function click(button: Element | null): void {
 }
 
 describe("Vue connection ports panel", () => {
+  it("creates the first port from a transient placement draft and cancels without mutation", async () => {
+    setActivePinia(createPinia());
+    const store = createEditorStore(`connection-port-add-${crypto.randomUUID()}`)();
+    const emptyNode = buildNode();
+    delete emptyNode.connectionPorts;
+    store.resetDocument(
+      {
+        schemaVersion: EditorSchemaVersion,
+        canvas: store.exportDocument().canvas,
+        nodes: [emptyNode],
+        topologicalConnections: [],
+      },
+      "test",
+    );
+    const target = ref<ConnectionPortEditTarget | null>(null);
+    const messages = resolveEditorMessages("zh-CN", {});
+    const themeTokens = resolveEditorUiThemeTokens("light");
+    const root = defineComponent({
+      setup() {
+        provideEditorStore(store);
+        provideEditorUiRuntime({
+          themeMode: "light",
+          resolvedTheme: "light",
+          locale: "zh-CN",
+          messages,
+          themeTokens,
+          cssVars: toEditorCssVars(themeTokens),
+          get connectionPortEditTarget() {
+            return target.value;
+          },
+          setConnectionPortEditTarget(nextTarget) {
+            target.value = nextTarget;
+          },
+        });
+        return () => {
+          const node = store.nodes.find((candidate) => candidate.id === "equipment");
+          return node ? h(ConnectionPortsPanel, { node, editable: true }) : null;
+        };
+      },
+    });
+    const container = document.createElement("div");
+    const app = createApp(root);
+    app.mount(container);
+
+    expect(container.textContent).toContain("共 0 个");
+    click(
+      [...container.querySelectorAll("button")].find((button) =>
+        button.textContent?.includes("编辑端口"),
+      ) ?? null,
+    );
+    await nextTick();
+    click(container.querySelector('[data-testid="connection-port-add"]'));
+    await nextTick();
+    expect(target.value).toEqual({ nodeId: "equipment", placement: "placing" });
+
+    const stableRevision = store.documentRevision;
+    click(container.querySelector('[data-testid="connection-port-cancel"]'));
+    await nextTick();
+    expect(store.documentRevision).toBe(stableRevision);
+    expect(store.nodes[0]?.connectionPorts).toBeUndefined();
+
+    target.value = {
+      nodeId: "equipment",
+      placement: { position: { x: 0.25, y: 0.5 }, outward: { x: -1, y: 0 } },
+    };
+    await nextTick();
+    const confirm = container.querySelector('[data-testid="connection-port-confirm"]');
+    expect(confirm).toBeInstanceOf(HTMLButtonElement);
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    const role = container.querySelector('[data-testid="connection-port-role"]');
+    if (!(role instanceof HTMLSelectElement)) throw new Error("Missing role select");
+    role.value = "outlet";
+    role.dispatchEvent(new Event("change", { bubbles: true }));
+    const medium = container.querySelector('[data-testid="connection-port-medium"]');
+    if (!(medium instanceof HTMLSelectElement)) throw new Error("Missing medium select");
+    medium.value = "water";
+    medium.dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    click(confirm);
+    await nextTick();
+
+    expect(store.documentRevision).toBe(stableRevision + 1);
+    expect(store.nodes[0]?.connectionPorts?.[0]).toMatchObject({
+      name: "端口 1",
+      role: "outlet",
+      category: "process-piping",
+      medium: "water",
+      position: { x: 0.25, y: 0.5 },
+      outward: { x: -1, y: 0 },
+    });
+    expect(target.value).toEqual({
+      nodeId: "equipment",
+      selectedPortId: store.nodes[0]?.connectionPorts?.[0]?.id,
+    });
+    app.unmount();
+  });
+
   it("enters, selects, commits once, cancels, and exits through canonical shell state", async () => {
     setActivePinia(createPinia());
     const store = createEditorStore(`connection-ports-${crypto.randomUUID()}`)();

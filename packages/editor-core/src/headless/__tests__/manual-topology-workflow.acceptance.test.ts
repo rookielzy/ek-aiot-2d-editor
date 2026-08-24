@@ -4,6 +4,7 @@ import {
   classifyTopologyConnectionPort,
   connectionRouter,
   createAddPipeCommand,
+  createAddInstanceConnectionPortCommand,
   createHeadlessEditor,
   createTopologyConnectionCommand,
   createTransformNodesCommand,
@@ -27,6 +28,51 @@ function worldRoutePoints(document: ReturnType<typeof createPumpTankFixture>, ro
 }
 
 describe("complete manual topology workflow acceptance", () => {
+  it("uses a document-authored first port immediately in the existing topology flow", () => {
+    vi.spyOn(crypto, "randomUUID")
+      .mockReturnValueOnce("00000000-0000-4000-8000-000000000900")
+      .mockReturnValueOnce("00000000-0000-4000-8000-000000000901")
+      .mockReturnValueOnce("00000000-0000-4000-8000-000000000902");
+    const document = createPumpTankFixture();
+    const pump = document.nodes.find((node) => node.id === "pump")!;
+    delete pump.connectionPorts;
+    const editor = createHeadlessEditor({ initialDocument: document });
+
+    const addResult = editor.execute(
+      createAddInstanceConnectionPortCommand({
+        nodeId: "pump",
+        existingPortIds: [],
+        objectRenderType: "svg",
+        port: {
+          name: "Discharge",
+          role: "outlet",
+          medium: "water",
+          position: { x: 1, y: 0.5 },
+          outward: { x: 1, y: 0 },
+        },
+      }),
+    );
+    expect(addResult).toMatchObject({
+      status: "changed",
+      output: { nodeId: "pump", portId: "00000000-0000-4000-8000-000000000900" },
+    });
+    if (addResult.status !== "changed") throw new Error("Expected first port creation");
+
+    expect(
+      editor.execute(
+        createTopologyConnectionCommand({
+          source: { nodeId: "pump", portId: addResult.output?.portId ?? "" },
+          target: { nodeId: "tank", portId: "inlet" },
+        }),
+      ),
+    ).toMatchObject({ status: "changed" });
+    expect(editor.getSnapshot()).toMatchObject({ revision: 2, documentRevision: 2 });
+    expect(editor.exportDocument().topologicalConnections[0]?.source).toEqual({
+      nodeId: "pump",
+      portId: "00000000-0000-4000-8000-000000000900",
+    });
+  });
+
   it("creates the shared right-facing pump to left-facing tank connection once", () => {
     vi.spyOn(crypto, "randomUUID")
       .mockReturnValueOnce("00000000-0000-4000-8000-000000000901")

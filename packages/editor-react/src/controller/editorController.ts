@@ -3,6 +3,7 @@ import {
   EditorMode,
   createAddNodeDataBindingCommand,
   createAddNodeFromMaterialCommand,
+  createAddInstanceConnectionPortCommand,
   createAddNodeVisualRuleCommand,
   createAddPipeCommand,
   createAddRuntimeHttpDatasetCommand,
@@ -48,6 +49,8 @@ import {
   createUpdateRuntimeHttpDatasetCommand,
   cloneMaterialItem,
   type AddNodeDataBindingCommandOutput,
+  type AddInstanceConnectionPortCommandOutput,
+  type AddInstanceConnectionPortDefinition,
   type AddNodeFromMaterialCommandOutput,
   type AddNodeVisualRuleCommandOutput,
   type AddPipeCommandInput,
@@ -208,6 +211,10 @@ export type EditorControllerActions = {
     readonly portId: string;
     readonly patch: UpdateInstanceConnectionPortPatch;
   }) => CommandResult;
+  addInstanceConnectionPort: (params: {
+    readonly nodeId: string;
+    readonly port: AddInstanceConnectionPortDefinition;
+  }) => CommandResult<AddInstanceConnectionPortCommandOutput>;
 
   addNodeDataBinding: (params: {
     readonly nodeId: string;
@@ -804,6 +811,21 @@ export function createEditorController(
           nodeId: params.nodeId,
           portId: params.portId,
           patch: { ...params.patch },
+          objectRenderType: material?.defaultVisual.renderType ?? null,
+        }),
+      );
+    },
+    addInstanceConnectionPort: (params) => {
+      const snapshot = facade.getSnapshot();
+      const node = snapshot.document.nodes.find((candidate) => candidate.id === params.nodeId);
+      const material = snapshot.session.materials.find(
+        (candidate) => candidate.type === node?.type,
+      );
+      return executeCreatedCommand(() =>
+        createAddInstanceConnectionPortCommand({
+          nodeId: params.nodeId,
+          existingPortIds: node?.connectionPorts?.map((port) => port.id) ?? [],
+          port: structuredClone(params.port),
           objectRenderType: material?.defaultVisual.renderType ?? null,
         }),
       );

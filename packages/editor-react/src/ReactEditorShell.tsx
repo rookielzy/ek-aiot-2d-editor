@@ -173,9 +173,18 @@ function ReactEditorShellContent({
   );
 
   const onConnectionPortEditIntent = useCallback((intent: ConnectionPortEditIntent) => {
-    setConnectionPortEditTarget(
-      intent.kind === "select" ? { nodeId: intent.nodeId, selectedPortId: intent.portId } : null,
-    );
+    if (intent.kind === "select") {
+      setConnectionPortEditTarget({ nodeId: intent.nodeId, selectedPortId: intent.portId });
+    } else if (intent.kind === "place") {
+      setConnectionPortEditTarget({
+        nodeId: intent.nodeId,
+        placement: { position: { ...intent.position }, outward: { ...intent.outward } },
+      });
+    } else if (intent.kind === "cancel-placement") {
+      setConnectionPortEditTarget({ nodeId: intent.nodeId });
+    } else {
+      setConnectionPortEditTarget(null);
+    }
   }, []);
 
   const getStageHandle = useCallback((): StageHandle => {

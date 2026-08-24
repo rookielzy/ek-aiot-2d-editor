@@ -1,6 +1,7 @@
 import {
   createAddNodeDataBindingCommand,
   createAddNodeFromMaterialCommand,
+  createAddInstanceConnectionPortCommand,
   createAddNodeVisualRuleCommand,
   createAddPipeCommand,
   createAddRuntimeHttpDatasetCommand,
@@ -55,6 +56,7 @@ import {
   type DocumentLifecycleType,
   type CommandManagerExecuteOptions,
   type AlignKind,
+  type AddInstanceConnectionPortDefinition,
   type DistributeKind,
   type HeadlessEditor,
   type HeadlessHotkeyAction,
@@ -294,6 +296,24 @@ export function createEditorActions(context: EditorActionContext) {
           nodeId: params.nodeId,
           portId: params.portId,
           patch: { ...params.patch },
+          objectRenderType: material?.defaultVisual.renderType ?? null,
+        }),
+      );
+    },
+    addInstanceConnectionPort: (params: {
+      nodeId: string;
+      port: AddInstanceConnectionPortDefinition;
+    }) => {
+      const snapshot = context.editor.getSnapshot();
+      const node = snapshot.document.nodes.find((candidate) => candidate.id === params.nodeId);
+      const material = snapshot.session.materials.find(
+        (candidate) => candidate.type === node?.type,
+      );
+      return execute(context, () =>
+        createAddInstanceConnectionPortCommand({
+          nodeId: params.nodeId,
+          existingPortIds: node?.connectionPorts?.map((port) => port.id) ?? [],
+          port: clone(params.port),
           objectRenderType: material?.defaultVisual.renderType ?? null,
         }),
       );

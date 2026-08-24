@@ -69,11 +69,15 @@ export {
 export type { UpdateCanvasSettingsInput } from "./canvasCommands";
 export {
   ConnectionPortCommandErrorCode,
+  createAddInstanceConnectionPortCommand,
   createUpdateInstanceConnectionPortCommand,
   isInstanceConnectionPortEditableNode,
 } from "./connectionPortCommands";
 export type {
   ConnectionPortCommandErrorCode as ConnectionPortCommandErrorCodeType,
+  AddInstanceConnectionPortCommandInput,
+  AddInstanceConnectionPortCommandOutput,
+  AddInstanceConnectionPortDefinition,
   InstanceConnectionPortEditableNode,
   UpdateInstanceConnectionPortCommandInput,
   UpdateInstanceConnectionPortCommandOutput,

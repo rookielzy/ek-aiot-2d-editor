@@ -180,4 +180,24 @@ describe("connection port overlays", () => {
     handle.setEditTarget({ nodeId: "pump-1" });
     expect(group.findOne(".connection-port-details")).toBeUndefined();
   });
+
+  it("renders only transient draft geometry for an empty editable object", () => {
+    const node = buildNode({ x: 20, y: 30, width: 100, height: 40, rotation: 90 });
+    delete node.connectionPorts;
+    const { group, handle } = createHarness(node);
+
+    handle.setEditTarget({
+      nodeId: "pump-1",
+      placement: { position: { x: 0.25, y: 0.5 }, outward: { x: -1, y: 0 } },
+    });
+
+    const marker = group.findOne(".connection-port-marker");
+    expect(marker?.getAttr("data-draft")).toBe(true);
+    expect(marker?.position().x).toBeCloseTo(0);
+    expect(marker?.position().y).toBeCloseTo(55);
+    expect(group.findOne(".connection-port-details")).toBeUndefined();
+
+    handle.setEditTarget({ nodeId: "pump-1", placement: "placing" });
+    expect(group.getChildren()).toHaveLength(0);
+  });
 });

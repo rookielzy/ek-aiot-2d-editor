@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { projectConnectionPortPose } from "../index";
+import {
+  deriveInitialConnectionPortOutward,
+  projectConnectionPortPose,
+  unprojectConnectionPortPosition,
+} from "../index";
 
 describe("projectConnectionPortPose", () => {
   it("按尺寸、缩放、镜像、旋转和平移投影端口世界姿态", () => {
@@ -56,5 +60,55 @@ describe("projectConnectionPortPose", () => {
 
     expect(pose.direction.x).toBeCloseTo(2 / Math.sqrt(5));
     expect(pose.direction.y).toBeCloseTo(1 / Math.sqrt(5));
+  });
+});
+
+describe("connection-port placement geometry", () => {
+  it("逆转旋转、镜像和缩放得到稳定的归一化局部落点", () => {
+    const transform = {
+      x: 20,
+      y: 30,
+      width: 100,
+      height: 40,
+      scaleX: -2,
+      scaleY: 1.5,
+      rotation: 90,
+    };
+    const world = projectConnectionPortPose(
+      { position: { x: 0.25, y: 0.75 }, outward: { x: 1, y: 0 } },
+      transform,
+    ).position;
+
+    expect(unprojectConnectionPortPosition(world, transform)).toEqual({ x: 0.25, y: 0.75 });
+    expect(unprojectConnectionPortPosition({ x: 1000, y: 1000 }, transform)).toBeNull();
+  });
+
+  it.each([
+    [
+      { x: 0.1, y: 0.5 },
+      { x: -1, y: 0 },
+    ],
+    [
+      { x: 0.9, y: 0.5 },
+      { x: 1, y: 0 },
+    ],
+    [
+      { x: 0.5, y: 0.1 },
+      { x: 0, y: -1 },
+    ],
+    [
+      { x: 0.5, y: 0.9 },
+      { x: 0, y: 1 },
+    ],
+    [
+      { x: 0, y: 0 },
+      { x: -1, y: 0 },
+    ],
+    [
+      { x: 0.5, y: 0.5 },
+      { x: -1, y: 0 },
+    ],
+  ] as const)("为局部落点 %j 选择确定性的最近边方向", (position, expected) => {
+    expect(deriveInitialConnectionPortOutward(position)).toEqual(expected);
   });
 });

@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   ConnectionPortCommandErrorCode,
+  createAddInstanceConnectionPortCommand,
   createHeadlessEditor,
   createUpdateInstanceConnectionPortCommand,
   EditorSchemaVersion,
+  parseEditorDocumentJson,
   type ConnectionPort,
   type EditorDocument,
   type NodeInstance,
@@ -78,6 +80,207 @@ function labels(editor: ReturnType<typeof createHeadlessEditor>, nodeId = "equip
 }
 
 describe("HeadlessEditor instance connection-port labels", () => {
+  it("adds the first complete instance port with an issued stable identity", () => {
+    const issuedPortId = "7aa60ce6-a51c-4c7d-a70c-f3dcf214aa9d";
+    const random = vi
+      .spyOn(globalThis.crypto, "randomUUID")
+      .mockReturnValue(issuedPortId as ReturnType<typeof crypto.randomUUID>);
+    const editor = createHeadlessEditor({
+      initialDocument: buildDocument([buildNode("equipment")]),
+      initialSession: { selectedNodeIds: ["equipment"] },
+    });
+    const listener = vi.fn();
+    editor.subscribe(listener);
+
+    const command = createAddInstanceConnectionPortCommand({
+      nodeId: "equipment",
+      existingPortIds: [],
+      port: {
+        name: "  Supply  ",
+        description: "  Primary loop  ",
+        role: "outlet",
+        medium: "water",
+        position: { x: 0.25, y: 0.75 },
+        outward: { x: 3, y: 4 },
+      },
+    });
+    expect(random).toHaveBeenCalledTimes(1);
+    random.mockRestore();
+
+    expect(editor.execute(command)).toEqual({
+      status: "changed",
+      output: { nodeId: "equipment", portId: issuedPortId },
+    });
+    expect(editor.getSnapshot().document.nodes[0]?.connectionPorts).toEqual([
+      {
+        id: issuedPortId,
+        name: "Supply",
+        description: "Primary loop",
+        role: "outlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 0.25, y: 0.75 },
+        outward: { x: 0.6, y: 0.8 },
+      },
+    ]);
+    expect(editor.getSnapshot()).toMatchObject({
+      revision: 1,
+      documentRevision: 1,
+      session: { selectedNodeIds: ["equipment"] },
+      capabilities: { canUndo: true },
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.getSnapshot().document.nodes[0]?.connectionPorts).toBeUndefined();
+    expect(editor.redo()).toEqual({ status: "changed" });
+    expect(editor.getSnapshot().document.nodes[0]?.connectionPorts?.[0]?.id).toBe(issuedPortId);
+
+    const exported = editor.exportDocument();
+    expect(exported.schemaVersion).toBe(2);
+    expect(parseEditorDocumentJson(JSON.stringify(exported))).toEqual({
+      ok: true,
+      value: exported,
+    });
+  });
+
+  it("retries an issued identity collision and rejects a duplicate local name atomically", () => {
+    const existing = buildPort("collision", "Port 1");
+    vi.spyOn(globalThis.crypto, "randomUUID")
+      .mockReturnValueOnce("collision" as ReturnType<typeof crypto.randomUUID>)
+      .mockReturnValueOnce("collision-safe" as ReturnType<typeof crypto.randomUUID>);
+    const editor = createHeadlessEditor({
+      initialDocument: buildDocument([buildNode("equipment", { ports: [existing] })]),
+    });
+    const snapshot = editor.getSnapshot();
+
+    expect(
+      editor.execute(
+        createAddInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          existingPortIds: ["collision"],
+          port: {
+            name: "Other",
+            role: "inlet",
+            position: { x: 0, y: 0.5 },
+            outward: { x: -1, y: 0 },
+          },
+        }),
+      ),
+    ).toMatchObject({
+      status: "changed",
+      output: { nodeId: "equipment", portId: "collision-safe" },
+    });
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(editor.getSnapshot().document).toEqual(snapshot.document);
+
+    expect(
+      editor.execute(
+        createAddInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          existingPortIds: ["collision"],
+          port: {
+            name: " Port 1 ",
+            role: "outlet",
+            position: { x: 1, y: 0.5 },
+            outward: { x: 1, y: 0 },
+          },
+        }),
+      ),
+    ).toMatchObject({
+      status: "failed",
+      domainError: { code: ConnectionPortCommandErrorCode.DUPLICATE_PORT_NAME },
+    });
+    expect(editor.getSnapshot().document).toEqual(snapshot.document);
+  });
+
+  it.each([
+    [
+      "missing object",
+      "missing",
+      buildNode("equipment"),
+      ConnectionPortCommandErrorCode.OBJECT_NOT_FOUND,
+    ],
+    [
+      "ineligible object",
+      "text",
+      buildNode("text", { type: "text_single" }),
+      ConnectionPortCommandErrorCode.INELIGIBLE_OBJECT,
+    ],
+  ] as const)("rejects add for %s without observable effects", (_label, nodeId, node, code) => {
+    const editor = createHeadlessEditor({
+      initialDocument: buildDocument([node]),
+      initialSession: { selectedNodeIds: [node.id] },
+    });
+    const listener = vi.fn();
+    editor.subscribe(listener);
+    const snapshot = editor.getSnapshot();
+
+    expect(
+      editor.execute(
+        createAddInstanceConnectionPortCommand({
+          nodeId,
+          existingPortIds: node.connectionPorts?.map((port) => port.id) ?? [],
+          port: {
+            name: "Port 1",
+            role: "inlet",
+            position: { x: 0.5, y: 0.5 },
+            outward: { x: -1, y: 0 },
+          },
+        }),
+      ),
+    ).toMatchObject({ status: "failed", domainError: { code } });
+    expect(editor.getSnapshot()).toBe(snapshot);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "blank name",
+      { name: "   ", role: "inlet", position: { x: 0.5, y: 0.5 }, outward: { x: 1, y: 0 } },
+    ],
+    [
+      "invalid role",
+      { name: "Port 1", role: "source", position: { x: 0.5, y: 0.5 }, outward: { x: 1, y: 0 } },
+    ],
+    [
+      "unsupported medium",
+      {
+        name: "Port 1",
+        role: "inlet",
+        medium: "steam",
+        position: { x: 0.5, y: 0.5 },
+        outward: { x: 1, y: 0 },
+      },
+    ],
+    [
+      "outside position",
+      { name: "Port 1", role: "inlet", position: { x: 1.1, y: 0.5 }, outward: { x: 1, y: 0 } },
+    ],
+    [
+      "zero direction",
+      { name: "Port 1", role: "inlet", position: { x: 0.5, y: 0.5 }, outward: { x: 0, y: 0 } },
+    ],
+  ] as const)("rejects %s add input without changing the document", (_label, port) => {
+    const editor = createHeadlessEditor({
+      initialDocument: buildDocument([buildNode("equipment")]),
+    });
+    const snapshot = editor.getSnapshot();
+    expect(
+      editor.execute(
+        createAddInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          existingPortIds: [],
+          port: port as Parameters<typeof createAddInstanceConnectionPortCommand>[0]["port"],
+        }),
+      ),
+    ).toMatchObject({
+      status: "failed",
+      domainError: { code: ConnectionPortCommandErrorCode.INVALID_PORT_INPUT },
+    });
+    expect(editor.getSnapshot()).toBe(snapshot);
+  });
+
   it("trims and updates a port name and description through one public command", () => {
     const editor = createHeadlessEditor({
       initialDocument: buildDocument([

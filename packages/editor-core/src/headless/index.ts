@@ -1,5 +1,9 @@
 export * from "../commands";
-export { projectConnectionPortPose } from "../geometry/connectionPortProjection";
+export {
+  deriveInitialConnectionPortOutward,
+  projectConnectionPortPose,
+  unprojectConnectionPortPosition,
+} from "../geometry/connectionPortProjection";
 export type {
   ConnectionPortNodeTransform,
   ConnectionPortProjectionInput,

@@ -278,8 +278,18 @@ function onCanvasReady(handle: StageHandle): void {
 }
 
 function onConnectionPortEditIntent(intent: ConnectionPortEditIntent): void {
-  connectionPortEditTarget.value =
-    intent.kind === "select" ? { nodeId: intent.nodeId, selectedPortId: intent.portId } : null;
+  if (intent.kind === "select") {
+    connectionPortEditTarget.value = { nodeId: intent.nodeId, selectedPortId: intent.portId };
+  } else if (intent.kind === "place") {
+    connectionPortEditTarget.value = {
+      nodeId: intent.nodeId,
+      placement: { position: { ...intent.position }, outward: { ...intent.outward } },
+    };
+  } else if (intent.kind === "cancel-placement") {
+    connectionPortEditTarget.value = { nodeId: intent.nodeId };
+  } else {
+    connectionPortEditTarget.value = null;
+  }
 }
 
 function showPropertiesWorkspace(): void {

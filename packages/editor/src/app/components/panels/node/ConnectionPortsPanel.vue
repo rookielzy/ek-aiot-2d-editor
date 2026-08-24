@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Check, Pencil } from "@lucide/vue";
+import { Check, Pencil, Plus, X } from "@lucide/vue";
 import {
   isInstanceConnectionPortEditableNode,
+  type ConnectionPortRoleType,
   type DeepReadonly,
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
@@ -23,7 +24,6 @@ const objectRenderType = computed(
 const available = computed(
   () =>
     props.editable &&
-    ports.value.length > 0 &&
     isInstanceConnectionPortEditableNode(props.node, objectRenderType.value ?? null),
 );
 const active = computed(
@@ -47,6 +47,51 @@ const nameDraft = ref("");
 const descriptionDraft = ref("");
 const nameEditing = ref(false);
 const descriptionEditing = ref(false);
+const placement = computed(() => uiRuntime.connectionPortEditTarget?.placement);
+const placementProposal = computed(() =>
+  typeof placement.value === "object" ? placement.value : null,
+);
+const newPortName = ref("");
+const newPortDescription = ref("");
+const newPortRole = ref<ConnectionPortRoleType | "">("");
+const newPortMedium = ref<"" | "water">("");
+const newPortX = ref(50);
+const newPortY = ref(50);
+const newPortAngle = ref(0);
+const draftValid = computed(
+  () =>
+    newPortName.value.trim().length > 0 &&
+    newPortRole.value !== "" &&
+    Number.isFinite(newPortX.value) &&
+    newPortX.value >= 0 &&
+    newPortX.value <= 100 &&
+    Number.isFinite(newPortY.value) &&
+    newPortY.value >= 0 &&
+    newPortY.value <= 100 &&
+    Number.isFinite(newPortAngle.value),
+);
+
+function nextDefaultName(): string {
+  const names = new Set(ports.value.map((port) => port.name.trim()));
+  for (let index = 1; ; index += 1) {
+    const candidate = messages.value.defaultPortName.replace("{index}", String(index));
+    if (!names.has(candidate)) return candidate;
+  }
+}
+
+function resetNewPortDraft(): void {
+  newPortName.value = nextDefaultName();
+  newPortDescription.value = "";
+  newPortRole.value = "";
+  newPortMedium.value = "";
+  const proposal = placementProposal.value;
+  newPortX.value = proposal ? proposal.position.x * 100 : 50;
+  newPortY.value = proposal ? proposal.position.y * 100 : 50;
+  newPortAngle.value = proposal
+    ? (Math.atan2(proposal.outward.y, proposal.outward.x) * 180) / Math.PI
+    : 0;
+  if (newPortAngle.value < 0) newPortAngle.value += 360;
+}
 
 function resetDrafts(): void {
   nameDraft.value = selectedPort.value?.name ?? "";
@@ -56,11 +101,54 @@ function resetDrafts(): void {
 }
 
 watch(selectedPort, resetDrafts, { immediate: true });
+watch(placementProposal, (proposal, previous) => {
+  if (proposal && proposal !== previous) resetNewPortDraft();
+});
 
 function enter(): void {
   const firstPort = ports.value[0];
-  if (!available.value || !firstPort) return;
-  uiRuntime.setConnectionPortEditTarget({ nodeId: props.node.id, selectedPortId: firstPort.id });
+  if (!available.value) return;
+  uiRuntime.setConnectionPortEditTarget({
+    nodeId: props.node.id,
+    ...(firstPort ? { selectedPortId: firstPort.id } : {}),
+  });
+}
+
+function startPlacement(): void {
+  if (!active.value) return;
+  resetNewPortDraft();
+  uiRuntime.setConnectionPortEditTarget({ nodeId: props.node.id, placement: "placing" });
+}
+
+function cancelPlacement(): void {
+  if (!active.value) return;
+  uiRuntime.setConnectionPortEditTarget({ nodeId: props.node.id });
+}
+
+function confirmPlacement(): void {
+  if (!placementProposal.value || !draftValid.value || newPortRole.value === "") return;
+  const radians = (newPortAngle.value * Math.PI) / 180;
+  const outwardX = Math.cos(radians);
+  const outwardY = Math.sin(radians);
+  const result = store.addInstanceConnectionPort({
+    nodeId: props.node.id,
+    port: {
+      name: newPortName.value,
+      description: newPortDescription.value,
+      role: newPortRole.value,
+      medium: newPortMedium.value || null,
+      position: { x: newPortX.value / 100, y: newPortY.value / 100 },
+      outward: {
+        x: Math.abs(outwardX) < 1e-12 ? 0 : outwardX,
+        y: Math.abs(outwardY) < 1e-12 ? 0 : outwardY,
+      },
+    },
+  });
+  if (result.status !== "changed") return;
+  uiRuntime.setConnectionPortEditTarget({
+    nodeId: props.node.id,
+    selectedPortId: result.output?.portId,
+  });
 }
 
 function selectPort(portId: string): void {
@@ -142,6 +230,111 @@ function onDescriptionInput(event: Event): void {
     </div>
 
     <template v-if="active">
+      <div class="mt-2 flex items-center justify-end gap-1">
+        <button
+          type="button"
+          :class="[ui.buttonSecondaryCompact, 'grid h-8 w-8 place-items-center p-0']"
+          :title="messages.addPort"
+          :aria-label="messages.addPort"
+          data-testid="connection-port-add"
+          @click="startPlacement"
+        >
+          <Plus :size="15" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div v-if="placement" class="mt-2 space-y-2" @keydown.esc.prevent="cancelPlacement">
+        <div v-if="placement === 'placing'" class="text-xs text-[var(--ek-text-muted)]">
+          {{ messages.placePortHint }}
+        </div>
+        <template v-else>
+          <label class="block">
+            <div :class="ui.fieldLabel">{{ messages.portName }}</div>
+            <input v-model="newPortName" :class="ui.inputCompact" />
+          </label>
+          <label class="block">
+            <div :class="ui.fieldLabel">{{ messages.portDescription }}</div>
+            <input v-model="newPortDescription" :class="ui.inputCompact" />
+          </label>
+          <label class="block">
+            <div :class="ui.fieldLabel">{{ messages.portRole }}</div>
+            <select
+              v-model="newPortRole"
+              :class="ui.inputCompact"
+              data-testid="connection-port-role"
+            >
+              <option value="">{{ messages.selectRole }}</option>
+              <option value="inlet">{{ messages.roleInlet }}</option>
+              <option value="outlet">{{ messages.roleOutlet }}</option>
+              <option value="bidirectional">{{ messages.roleBidirectional }}</option>
+            </select>
+          </label>
+          <div>
+            <div :class="ui.fieldLabel">{{ messages.portCategory }}</div>
+            <div class="text-xs">process-piping</div>
+          </div>
+          <label class="block">
+            <div :class="ui.fieldLabel">{{ messages.portMedium }}</div>
+            <select
+              v-model="newPortMedium"
+              :class="ui.inputCompact"
+              data-testid="connection-port-medium"
+            >
+              <option value="">{{ messages.mediumUnspecified }}</option>
+              <option value="water">{{ messages.mediumWater }}</option>
+            </select>
+          </label>
+          <div class="grid grid-cols-3 gap-2">
+            <label>
+              <div :class="ui.fieldLabel">{{ messages.positionX }}</div>
+              <input
+                v-model.number="newPortX"
+                type="number"
+                min="0"
+                max="100"
+                :class="ui.inputCompact"
+              />
+            </label>
+            <label>
+              <div :class="ui.fieldLabel">{{ messages.positionY }}</div>
+              <input
+                v-model.number="newPortY"
+                type="number"
+                min="0"
+                max="100"
+                :class="ui.inputCompact"
+              />
+            </label>
+            <label>
+              <div :class="ui.fieldLabel">{{ messages.directionAngle }}</div>
+              <input v-model.number="newPortAngle" type="number" :class="ui.inputCompact" />
+            </label>
+          </div>
+        </template>
+        <div class="flex justify-end gap-2">
+          <button
+            type="button"
+            :class="ui.buttonSecondaryCompact"
+            data-testid="connection-port-cancel"
+            @click="cancelPlacement"
+          >
+            <X :size="13" aria-hidden="true" />
+            {{ messages.cancel }}
+          </button>
+          <button
+            v-if="placement !== 'placing'"
+            type="button"
+            :class="ui.buttonPrimary"
+            :disabled="!draftValid"
+            data-testid="connection-port-confirm"
+            @click="confirmPlacement"
+          >
+            <Check :size="13" aria-hidden="true" />
+            {{ messages.confirm }}
+          </button>
+        </div>
+      </div>
+
       <div class="mt-2 grid gap-1">
         <button
           v-for="port in ports"

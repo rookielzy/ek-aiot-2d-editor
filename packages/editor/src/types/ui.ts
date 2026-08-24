@@ -304,11 +304,28 @@ export interface EditorMessages {
     connectionPorts: string;
     portCount: string;
     editPorts: string;
+    addPort: string;
+    cancel: string;
+    confirm: string;
+    placePortHint: string;
+    defaultPortName: string;
     done: string;
     portName: string;
     portDescription: string;
     portId: string;
     nameConflict: string;
+    portRole: string;
+    selectRole: string;
+    roleInlet: string;
+    roleOutlet: string;
+    roleBidirectional: string;
+    portCategory: string;
+    portMedium: string;
+    mediumUnspecified: string;
+    mediumWater: string;
+    positionX: string;
+    positionY: string;
+    directionAngle: string;
   };
   deviceBinding: {
     title: string;
