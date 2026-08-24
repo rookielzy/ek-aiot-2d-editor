@@ -1,6 +1,7 @@
 import {
   cloneEditorDocument,
   type CanvasConfig,
+  type ConnectionPort,
   type DataBindingItem,
   type DeepReadonly,
   type EditorDocument,
@@ -12,6 +13,7 @@ type NodeAppearancePatch = Partial<
   Pick<NodeInstance["visual"], "fill" | "stroke" | "strokeWidth" | "opacity" | "visible">
 >;
 type PipeVisualPatch = Partial<Pick<NodeInstance["visual"], "stroke" | "strokeWidth">>;
+type ConnectionPortGeometryPatch = Partial<Pick<ConnectionPort, "position" | "outward">>;
 
 /** JSON-shaped descriptions only; no callbacks or Stage/Konva instances cross this boundary. */
 export type ControlDraftProjectionDescriptor =
@@ -27,6 +29,12 @@ export type ControlDraftProjectionDescriptor =
       readonly nodeId: string;
       readonly visualPatch?: PipeVisualPatch;
       readonly geometryPatch?: PipeStylePatch;
+    }
+  | {
+      readonly kind: "connection-port-geometry";
+      readonly nodeId: string;
+      readonly portId: string;
+      readonly patch: ConnectionPortGeometryPatch;
     }
   | {
       readonly kind: "data-binding-relative-visual";
@@ -183,6 +191,27 @@ function applyBinding(
   return true;
 }
 
+function applyConnectionPortGeometry(
+  node: NodeInstance,
+  portId: string,
+  patch: ConnectionPortGeometryPatch,
+): boolean {
+  const port = node.connectionPorts?.find((candidate) => candidate.id === portId);
+  if (!port) return false;
+  const keys = Object.keys(patch) as Array<keyof ConnectionPortGeometryPatch>;
+  if (keys.length === 0) return false;
+  for (const key of keys) {
+    const point = patch[key];
+    if (!point || !finite(point.x) || !finite(point.y)) return false;
+    if (key === "position" && (point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1)) {
+      return false;
+    }
+    if (key === "outward" && Math.hypot(point.x, point.y) === 0) return false;
+    port[key] = { ...point };
+  }
+  return true;
+}
+
 export function createControlDraftStageProjection(
   document: DeepReadonly<EditorDocument>,
   descriptor: ControlDraftProjectionDescriptor,
@@ -206,6 +235,10 @@ export function createControlDraftStageProjection(
       );
     case "pipe-style":
       return projectNode(document, descriptor.nodeId, (node) => applyPipe(node, descriptor));
+    case "connection-port-geometry":
+      return projectNode(document, descriptor.nodeId, (node) =>
+        applyConnectionPortGeometry(node, descriptor.portId, descriptor.patch),
+      );
     case "data-binding-relative-visual":
       return projectNode(document, descriptor.nodeId, (node) =>
         applyBinding(node, descriptor.bindingId, descriptor.patch),

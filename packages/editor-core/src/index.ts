@@ -72,6 +72,10 @@ export type {
 } from "./types/schema";
 
 export {
+  connectionPortAngleToOutward,
+  connectionPortOutwardToAngle,
+  connectionPortPercentToPosition,
+  connectionPortPositionToPercent,
   deriveInitialConnectionPortOutward,
   projectConnectionPortPose,
   unprojectConnectionPortPosition,

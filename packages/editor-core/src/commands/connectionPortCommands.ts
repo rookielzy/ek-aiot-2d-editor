@@ -43,6 +43,8 @@ export type UpdateInstanceConnectionPortPatch = {
   readonly role?: ConnectionPortRoleValue;
   readonly category?: string;
   readonly medium?: string | null;
+  readonly position?: { readonly x: number; readonly y: number };
+  readonly outward?: { readonly x: number; readonly y: number };
 };
 
 export type UpdateInstanceConnectionPortCommandInput = {
@@ -89,6 +91,8 @@ type UpdateInstanceConnectionPortIntent = {
     role?: string;
     category?: string;
     medium?: string | null;
+    position?: { x: number | null; y: number | null };
+    outward?: { x: number | null; y: number | null };
   };
   allowedMediumIds: string[];
   objectRenderType: MaterialRenderType | null;
@@ -139,6 +143,18 @@ function isValidRole(role: string): role is ConnectionPortRoleValue {
     role === ConnectionPortRole.INLET ||
     role === ConnectionPortRole.OUTLET ||
     role === ConnectionPortRole.BIDIRECTIONAL
+  );
+}
+
+function isFinitePoint(point: {
+  x: number | null;
+  y: number | null;
+}): point is { x: number; y: number } {
+  return (
+    typeof point.x === "number" &&
+    Number.isFinite(point.x) &&
+    typeof point.y === "number" &&
+    Number.isFinite(point.y)
   );
 }
 
@@ -280,11 +296,19 @@ function projectPatch(
     throw commandInputTypeError("Connection port patch", "expected an object");
   }
   const keys = Object.keys(patch);
-  const allowedKeys = new Set(["name", "description", "role", "category", "medium"]);
+  const allowedKeys = new Set([
+    "name",
+    "description",
+    "role",
+    "category",
+    "medium",
+    "position",
+    "outward",
+  ]);
   if (keys.some((key) => !allowedKeys.has(key))) {
     throw commandInputTypeError(
       "Connection port patch",
-      "expected only name, description, role, category, and medium fields",
+      "expected only name, description, role, category, medium, position, and outward fields",
     );
   }
 
@@ -313,6 +337,22 @@ function projectPatch(
       throw commandInputTypeError("Connection port medium", "expected a string or null");
     }
     projected.medium = patch.medium;
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, "position")) {
+    projected.position = patch.position
+      ? {
+          x: Number.isFinite(patch.position.x) ? patch.position.x : null,
+          y: Number.isFinite(patch.position.y) ? patch.position.y : null,
+        }
+      : { x: null, y: null };
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, "outward")) {
+    projected.outward = patch.outward
+      ? {
+          x: Number.isFinite(patch.outward.x) ? patch.outward.x : null,
+          y: Number.isFinite(patch.outward.y) ? patch.outward.y : null,
+        }
+      : { x: null, y: null };
   }
   return projected;
 }
@@ -409,12 +449,44 @@ export function createUpdateInstanceConnectionPortCommand(
           { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
         );
       }
+      if (
+        frozenIntent.patch.position !== undefined &&
+        (!isFinitePoint(frozenIntent.patch.position) ||
+          frozenIntent.patch.position.x < 0 ||
+          frozenIntent.patch.position.x > 1 ||
+          frozenIntent.patch.position.y < 0 ||
+          frozenIntent.patch.position.y > 1)
+      ) {
+        return domainError(
+          ConnectionPortCommandErrorCode.INVALID_PORT_INPUT,
+          "Connection port position is invalid",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+      const outwardMagnitude =
+        frozenIntent.patch.outward === undefined || !isFinitePoint(frozenIntent.patch.outward)
+          ? undefined
+          : Math.hypot(frozenIntent.patch.outward.x, frozenIntent.patch.outward.y);
+      if (
+        frozenIntent.patch.outward !== undefined &&
+        (!isFinitePoint(frozenIntent.patch.outward) ||
+          !Number.isFinite(outwardMagnitude) ||
+          outwardMagnitude === 0)
+      ) {
+        return domainError(
+          ConnectionPortCommandErrorCode.INVALID_PORT_INPUT,
+          "Connection port outward direction is invalid",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
       const changesCompatibility =
         frozenIntent.patch.role !== undefined ||
         frozenIntent.patch.category !== undefined ||
         frozenIntent.patch.medium !== undefined;
+      const changesGeometry =
+        frozenIntent.patch.position !== undefined || frozenIntent.patch.outward !== undefined;
       if (
-        changesCompatibility &&
+        (changesCompatibility || changesGeometry) &&
         isTopologyPortOccupied(draft.topologicalConnections, {
           nodeId: frozenIntent.nodeId,
           portId: frozenIntent.portId,
@@ -422,7 +494,7 @@ export function createUpdateInstanceConnectionPortCommand(
       ) {
         return domainError(
           ConnectionPortCommandErrorCode.OCCUPIED_PORT,
-          "Occupied connection-port semantics cannot be changed",
+          "Occupied connection-port semantics and geometry cannot be changed",
           { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
         );
       }
@@ -444,6 +516,18 @@ export function createUpdateInstanceConnectionPortCommand(
       if (Object.prototype.hasOwnProperty.call(frozenIntent.patch, "medium")) {
         if (frozenIntent.patch.medium === null) delete nextPort.medium;
         else nextPort.medium = frozenIntent.patch.medium;
+      }
+      if (frozenIntent.patch.position !== undefined) {
+        nextPort.position = {
+          x: frozenIntent.patch.position.x as number,
+          y: frozenIntent.patch.position.y as number,
+        };
+      }
+      if (frozenIntent.patch.outward !== undefined && outwardMagnitude !== undefined) {
+        nextPort.outward = {
+          x: frozenIntent.patch.outward.x / outwardMagnitude,
+          y: frozenIntent.patch.outward.y / outwardMagnitude,
+        };
       }
 
       const nextPorts = [...(node.connectionPorts ?? [])];

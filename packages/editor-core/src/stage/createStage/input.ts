@@ -1,9 +1,12 @@
 import Konva from "konva";
 
-import type { NodeInstance, PipePoint } from "../../types/schema";
+import type { ConnectionPort, NodeInstance, PipePoint } from "../../types/schema";
 import {
   deriveInitialConnectionPortOutward,
+  projectConnectionPortPose,
+  unprojectConnectionPortOutward,
   unprojectConnectionPortPosition,
+  unprojectConnectionPortPositionClamped,
 } from "../../geometry/connectionPortProjection";
 import {
   EditorMode,
@@ -38,6 +41,15 @@ export interface InputHandle {
   restoreSpatialGesture: () => void;
   discardSpatialGesture: () => void;
   destroy: () => void;
+}
+
+interface ConnectionPortGeometryDragSession {
+  node: NodeInstance;
+  port: ConnectionPort;
+  kind: "position" | "outward";
+  latestPointerWorld: PipePoint;
+  latestShiftKey: boolean;
+  previewPatch: { position?: PipePoint; outward?: PipePoint } | null;
 }
 
 function preventDefault(event: { cancelable: boolean; preventDefault: () => void }): void {
@@ -97,6 +109,7 @@ export function createInput(params: {
   let spacePressed = false;
   let selectionDragActive = false;
   let destroyed = false;
+  let connectionPortGeometryDrag: ConnectionPortGeometryDragSession | null = null;
   const state: InputPointerState = {
     panning: false,
     lastPointerPosition: null,
@@ -230,7 +243,12 @@ export function createInput(params: {
   }
 
   function hasSpatialInputGesture(): boolean {
-    return hasNodeDragGesture() || state.selectionPointerStart !== null || state.panning;
+    return (
+      hasNodeDragGesture() ||
+      connectionPortGeometryDrag !== null ||
+      state.selectionPointerStart !== null ||
+      state.panning
+    );
   }
 
   function hasSpatialPreview(): boolean {
@@ -238,12 +256,14 @@ export function createInput(params: {
   }
 
   function restoreSpatialGesture(): void {
+    restoreConnectionPortGeometryDrag();
     restoreNodeDragGesture();
     resetSelectionGesture();
     stopPanning();
   }
 
   function discardSpatialGesture(): void {
+    restoreConnectionPortGeometryDrag();
     discardNodeDragGesture();
     resetSelectionGesture();
     stopPanning();
@@ -275,6 +295,16 @@ export function createInput(params: {
 
   function onKeyDown(event: KeyboardEvent): void {
     const connectionPortEditTarget = params.getConnectionPortEditTarget?.();
+    if (
+      event.key === "Escape" &&
+      params.isActiveStage() &&
+      connectionPortGeometryDrag &&
+      !isEditableTarget(event.target)
+    ) {
+      preventDefault(event);
+      restoreConnectionPortGeometryDrag();
+      return;
+    }
     if (
       event.key === "Escape" &&
       params.isActiveStage() &&
@@ -333,6 +363,11 @@ export function createInput(params: {
     if (!isEditMode()) return;
     if (!params.isActiveStage()) return;
 
+    if (event.key === "Shift" && connectionPortGeometryDrag?.kind === "outward") {
+      updateConnectionPortGeometryDrag(connectionPortGeometryDrag.latestPointerWorld, true);
+      return;
+    }
+
     const tool = params.getTool();
 
     if (tool === EditorTool.DRAW_PIPE) {
@@ -379,6 +414,11 @@ export function createInput(params: {
     if (isEditableTarget(event.target)) return;
     if (!isEditMode()) return;
     if (!params.isActiveStage()) return;
+
+    if (connectionPortGeometryDrag?.kind === "outward") {
+      updateConnectionPortGeometryDrag(connectionPortGeometryDrag.latestPointerWorld, false);
+      return;
+    }
 
     const tool = params.getTool();
     if (tool === EditorTool.DRAW_PIPE) {
@@ -438,6 +478,97 @@ export function createInput(params: {
     return { x: world.x, y: world.y };
   }
 
+  function restoreConnectionPortGeometryDrag(): void {
+    if (!connectionPortGeometryDrag) return;
+    connectionPortGeometryDrag = null;
+    params.connectionPortOverlays?.setGeometryPreview(null);
+  }
+
+  function updateConnectionPortGeometryDrag(pointerWorld: PipePoint, shiftKey: boolean): boolean {
+    const session = connectionPortGeometryDrag;
+    if (!session) return false;
+    const target = params.getConnectionPortEditTarget?.();
+    if (
+      !target ||
+      target.nodeId !== session.node.id ||
+      target.selectedPortId !== session.port.id ||
+      params.nodeIdToNode.get(session.node.id) !== session.node
+    ) {
+      restoreConnectionPortGeometryDrag();
+      return false;
+    }
+
+    let patch: ConnectionPortGeometryDragSession["previewPatch"] = null;
+    if (session.kind === "position") {
+      const position = unprojectConnectionPortPositionClamped(pointerWorld, session.node.visual);
+      if (position) patch = { position };
+    } else {
+      const pose = projectConnectionPortPose(session.port, session.node.visual);
+      const outward = unprojectConnectionPortOutward(
+        { x: pointerWorld.x - pose.position.x, y: pointerWorld.y - pose.position.y },
+        session.node.visual,
+      );
+      if (outward) {
+        const angle = Math.atan2(outward.y, outward.x);
+        const resolvedAngle = shiftKey ? angle : Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
+        patch = { outward: { x: Math.cos(resolvedAngle), y: Math.sin(resolvedAngle) } };
+      }
+    }
+    session.latestPointerWorld = pointerWorld;
+    session.latestShiftKey = shiftKey;
+    if (!patch) return false;
+    session.previewPatch = patch;
+    params.connectionPortOverlays?.setGeometryPreview({
+      nodeId: session.node.id,
+      portId: session.port.id,
+      ...patch,
+    });
+    return true;
+  }
+
+  function connectionPortGeometryPatchChanged(
+    session: ConnectionPortGeometryDragSession,
+    patch: NonNullable<ConnectionPortGeometryDragSession["previewPatch"]>,
+  ): boolean {
+    const point = patch.position ?? patch.outward;
+    const canonical = patch.position ? session.port.position : session.port.outward;
+    return Boolean(
+      point &&
+      (Math.abs(point.x - canonical.x) > Number.EPSILON ||
+        Math.abs(point.y - canonical.y) > Number.EPSILON),
+    );
+  }
+
+  function onConnectionPortGeometryMouseMove(event: MouseEvent): boolean {
+    if (!connectionPortGeometryDrag) return false;
+    preventDefault(event);
+    const pointer = setPointerPositions(event);
+    if (!pointer) return true;
+    const pointerWorld = viewportPointerToWorld(pointer);
+    if (!pointerWorld) return true;
+    updateConnectionPortGeometryDrag(pointerWorld, event.shiftKey);
+    return true;
+  }
+
+  function onConnectionPortGeometryMouseUp(event: MouseEvent): boolean {
+    const session = connectionPortGeometryDrag;
+    if (!session) return false;
+    preventDefault(event);
+    const pointer = setPointerPositions(event);
+    const pointerWorld = pointer ? viewportPointerToWorld(pointer) : null;
+    if (pointerWorld) updateConnectionPortGeometryDrag(pointerWorld, event.shiftKey);
+    const patch = session.previewPatch;
+    restoreConnectionPortGeometryDrag();
+    if (!patch || !connectionPortGeometryPatchChanged(session, patch)) return true;
+    params.onConnectionPortEditIntent?.({
+      kind: "update-geometry",
+      nodeId: session.node.id,
+      portId: session.port.id,
+      patch,
+    });
+    return true;
+  }
+
   function onMouseDown(event: MouseEvent): void {
     if (params.textEditOverlay.isActive()) return;
     if (state.panning) return;
@@ -485,6 +616,27 @@ export function createInput(params: {
         return;
       }
       const scale = Math.abs(params.worldGroup.scaleX()) || 1;
+      const editHandle = params.connectionPortOverlays?.resolveEditHandleAtWorldPoint(
+        pointerWorld,
+        10 / scale,
+      );
+      if (
+        editHandle?.nodeId === connectionPortEditTarget.nodeId &&
+        editHandle.portId === connectionPortEditTarget.selectedPortId
+      ) {
+        const node = params.nodeIdToNode.get(editHandle.nodeId);
+        const port = node?.connectionPorts?.find((candidate) => candidate.id === editHandle.portId);
+        if (!node || !port) return;
+        connectionPortGeometryDrag = {
+          node,
+          port,
+          kind: editHandle.kind,
+          latestPointerWorld: pointerWorld,
+          latestShiftKey: event.shiftKey,
+          previewPatch: null,
+        };
+        return;
+      }
       const hit = params.connectionPortOverlays?.resolvePortAtWorldPoint(pointerWorld, 10 / scale);
       if (hit?.nodeId === connectionPortEditTarget.nodeId) {
         params.onConnectionPortEditIntent?.({
@@ -576,7 +728,7 @@ export function createInput(params: {
     }
   }
 
-  const { onMouseMove, onMouseUp } = createPointerMoveHandlers({
+  const pointerMoveHandlers = createPointerMoveHandlers({
     stage: params.stage,
     worldGroup: params.worldGroup,
     gridLayer: params.gridLayer,
@@ -610,6 +762,16 @@ export function createInput(params: {
     resetNodeDragGesture,
     restoreNodeDragGesture,
   });
+
+  function onMouseMove(event: MouseEvent): void {
+    if (onConnectionPortGeometryMouseMove(event)) return;
+    pointerMoveHandlers.onMouseMove(event);
+  }
+
+  function onMouseUp(event: MouseEvent): void {
+    if (onConnectionPortGeometryMouseUp(event)) return;
+    pointerMoveHandlers.onMouseUp(event);
+  }
 
   function onDoubleClick(event: MouseEvent): void {
     if (!isEditMode()) return;

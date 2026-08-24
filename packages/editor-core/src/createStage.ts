@@ -521,7 +521,7 @@ export function createStage(
     } else if (intent.kind === "cancel-placement") {
       connectionPortEditTarget = { nodeId: intent.nodeId };
       connectionPortOverlays.setEditTarget(connectionPortEditTarget);
-    } else {
+    } else if (intent.kind === "exit") {
       connectionPortEditTarget = null;
       transformer.listening(true);
       connectionPortOverlays.setEditTarget(null);

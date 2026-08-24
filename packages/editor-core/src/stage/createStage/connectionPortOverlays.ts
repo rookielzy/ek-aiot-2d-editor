@@ -2,6 +2,7 @@ import Konva from "konva";
 
 import { projectConnectionPortPose } from "../../geometry/connectionPortProjection";
 import type { ConnectionPort, NodeInstance } from "../../types/schema";
+import type { PipePoint } from "../../types/schema";
 import type { StageUiTheme } from "../types";
 import type {
   ConnectionPortClarificationCandidate,
@@ -34,6 +35,13 @@ export interface ConnectionPortOverlaysHandle {
     point: { x: number; y: number },
     radius: number,
   ): { nodeId: string; portId: string; availability: VisiblePort["availability"] } | null;
+  resolveEditHandleAtWorldPoint(
+    point: PipePoint,
+    radius: number,
+  ): { nodeId: string; portId: string; kind: "position" | "outward" } | null;
+  setGeometryPreview(
+    preview: { nodeId: string; portId: string; position?: PipePoint; outward?: PipePoint } | null,
+  ): void;
   clear(): void;
 }
 
@@ -49,6 +57,12 @@ export function createConnectionPortOverlays(params: {
   let connectionContext: ConnectionPortOverlayContext | null = null;
   let clarificationCandidates: readonly ConnectionPortClarificationCandidate[] = [];
   let editTarget: ConnectionPortEditTarget | null = null;
+  let geometryPreview: {
+    nodeId: string;
+    portId: string;
+    position?: PipePoint;
+    outward?: PipePoint;
+  } | null = null;
 
   function collectNodePorts(
     target: ConnectionPortOverlayTarget,
@@ -57,7 +71,15 @@ export function createConnectionPortOverlays(params: {
   ): void {
     const node = params.nodeIdToNode.get(target.nodeId);
     if (!node?.visual.visible || !node.connectionPorts?.length) return;
-    for (const port of node.connectionPorts) {
+    for (const canonicalPort of node.connectionPorts) {
+      const port =
+        geometryPreview?.nodeId === node.id && geometryPreview.portId === canonicalPort.id
+          ? {
+              ...canonicalPort,
+              ...(geometryPreview.position ? { position: geometryPreview.position } : {}),
+              ...(geometryPreview.outward ? { outward: geometryPreview.outward } : {}),
+            }
+          : canonicalPort;
       if (target.portId && target.portId !== port.id) continue;
       visiblePorts.set(`${node.id}\u0000${port.id}`, {
         node,
@@ -186,8 +208,29 @@ export function createConnectionPortOverlays(params: {
     });
     if (item.label !== undefined) marker.setAttr("data-label", item.label);
 
+    const directionHandle =
+      item.selected && !item.draft && item.availability === "available"
+        ? new Konva.Circle({
+            name: "connection-port-direction-handle",
+            x: directionEnd.x,
+            y: directionEnd.y,
+            radius: 5 * screenUnit,
+            fill: theme.overlaySurface,
+            stroke: color,
+            strokeWidth: 2,
+            strokeScaleEnabled: false,
+            listening: false,
+          })
+        : null;
+    directionHandle?.setAttrs({
+      "data-node-id": item.node.id,
+      "data-port-id": item.port.id,
+      "data-handle-kind": "outward",
+    });
+
     if (!item.showDetails) {
       params.group.add(direction, marker);
+      if (directionHandle) params.group.add(directionHandle);
       return;
     }
     const details = new Konva.Label({
@@ -214,7 +257,9 @@ export function createConnectionPortOverlays(params: {
         padding: 5,
       }),
     );
-    params.group.add(direction, marker, details);
+    params.group.add(direction, marker);
+    if (directionHandle) params.group.add(directionHandle);
+    params.group.add(details);
   }
 
   function refresh(): void {
@@ -244,7 +289,48 @@ export function createConnectionPortOverlays(params: {
 
   function setEditTarget(target: ConnectionPortEditTarget | null): void {
     editTarget = target ? { ...target } : null;
+    geometryPreview = null;
     refresh();
+  }
+
+  function setGeometryPreview(
+    preview: { nodeId: string; portId: string; position?: PipePoint; outward?: PipePoint } | null,
+  ): void {
+    geometryPreview = preview
+      ? {
+          ...preview,
+          ...(preview.position ? { position: { ...preview.position } } : {}),
+          ...(preview.outward ? { outward: { ...preview.outward } } : {}),
+        }
+      : null;
+    refresh();
+  }
+
+  function resolveEditHandleAtWorldPoint(
+    point: PipePoint,
+    radius: number,
+  ): { nodeId: string; portId: string; kind: "position" | "outward" } | null {
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(radius)) {
+      return null;
+    }
+    const maximumDistance = Math.max(0, radius);
+    for (const item of collectVisiblePorts()) {
+      if (!item.selected || item.draft || item.availability !== "available") continue;
+      const pose = projectConnectionPortPose(item.port, item.node.visual);
+      const worldScale = Math.abs(params.getWorldScale?.() ?? 1);
+      const screenUnit = worldScale > 0 && Number.isFinite(worldScale) ? 1 / worldScale : 1;
+      const directionEnd = {
+        x: pose.position.x + pose.direction.x * DIRECTION_LENGTH * screenUnit,
+        y: pose.position.y + pose.direction.y * DIRECTION_LENGTH * screenUnit,
+      };
+      if (Math.hypot(point.x - directionEnd.x, point.y - directionEnd.y) <= maximumDistance) {
+        return { nodeId: item.node.id, portId: item.port.id, kind: "outward" };
+      }
+      if (Math.hypot(point.x - pose.position.x, point.y - pose.position.y) <= maximumDistance) {
+        return { nodeId: item.node.id, portId: item.port.id, kind: "position" };
+      }
+    }
+    return null;
   }
 
   function resolvePortAtWorldPoint(
@@ -288,6 +374,7 @@ export function createConnectionPortOverlays(params: {
     connectionContext = null;
     clarificationCandidates = [];
     editTarget = null;
+    geometryPreview = null;
     params.group.destroyChildren();
     params.worldLayer.batchDraw();
   }
@@ -299,6 +386,8 @@ export function createConnectionPortOverlays(params: {
     setEditTarget,
     refresh,
     resolvePortAtWorldPoint,
+    resolveEditHandleAtWorldPoint,
+    setGeometryPreview,
     clear,
   };
 }

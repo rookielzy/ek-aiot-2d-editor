@@ -1,4 +1,8 @@
 import {
+  connectionPortAngleToOutward,
+  connectionPortOutwardToAngle,
+  connectionPortPercentToPosition,
+  connectionPortPositionToPercent,
   createDefaultConnectionPortCatalog,
   FIRST_ENABLED_CONNECTION_CATEGORY,
   isInstanceConnectionPortEditableNode,
@@ -14,6 +18,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useEditorController } from "../../../hooks/useEditorController";
+import { useControlDraftSession } from "../../../hooks/useControlDraftSession";
 import type { ReactEditorMessages } from "../../../i18n/messages";
 import { FieldLabel, HelperText, PanelCard } from "../panelShared";
 
@@ -111,6 +116,80 @@ export function ConnectionPortsPanel({
       (Math.atan2(placementProposal.outward.y, placementProposal.outward.x) * 180) / Math.PI;
     setNewPortAngle(angle < 0 ? angle + 360 : angle);
   }, [placementProposal, msg.defaultPortName, node.connectionPorts]);
+
+  const canonicalPositionPercent = selectedPort
+    ? (connectionPortPositionToPercent(selectedPort.position) ?? { x: 0, y: 0 })
+    : { x: 0, y: 0 };
+  const canonicalAngle = selectedPort
+    ? (connectionPortOutwardToAngle(selectedPort.outward) ?? 0)
+    : 0;
+  const geometryEnabled = active && selectedPort !== null && !selectedPortOccupied;
+  const geometryTargetKey = `connection-port:${node.id}:${selectedPort?.id ?? "none"}`;
+  type GeometryField = "x" | "y" | "angle";
+
+  function resolveGeometryPatch(
+    field: GeometryField,
+    raw: string,
+  ): Pick<UpdateInstanceConnectionPortPatch, "position" | "outward"> | null {
+    const value = raw.trim().length > 0 ? Number(raw) : Number.NaN;
+    if (field === "angle") {
+      const outward = connectionPortAngleToOutward(value);
+      return outward ? { outward } : null;
+    }
+    const position = connectionPortPercentToPosition({
+      x: field === "x" ? value : canonicalPositionPercent.x,
+      y: field === "y" ? value : canonicalPositionPercent.y,
+    });
+    return position ? { position } : null;
+  }
+
+  function createGeometryProjection(field: GeometryField, raw: string) {
+    const patch = resolveGeometryPatch(field, raw) ?? {
+      position: { x: Number.NaN, y: Number.NaN },
+    };
+    return {
+      kind: "connection-port-geometry" as const,
+      nodeId: node.id,
+      portId: selectedPort?.id ?? "",
+      patch,
+    };
+  }
+
+  function commitGeometry(field: GeometryField, raw: string) {
+    const patch = resolveGeometryPatch(field, raw);
+    if (!selectedPort || !patch || selectedPortOccupied) return { status: "failed" as const };
+    return controller.actions.patchInstanceConnectionPort({
+      nodeId: node.id,
+      portId: selectedPort.id,
+      catalog,
+      patch,
+    });
+  }
+
+  const positionXDraft = useControlDraftSession({
+    targetKey: geometryTargetKey,
+    fieldKey: "connection-port.position.x",
+    enabled: geometryEnabled,
+    canonicalValue: String(canonicalPositionPercent.x),
+    createProjection: (raw) => createGeometryProjection("x", raw),
+    commit: (raw) => commitGeometry("x", raw),
+  });
+  const positionYDraft = useControlDraftSession({
+    targetKey: geometryTargetKey,
+    fieldKey: "connection-port.position.y",
+    enabled: geometryEnabled,
+    canonicalValue: String(canonicalPositionPercent.y),
+    createProjection: (raw) => createGeometryProjection("y", raw),
+    commit: (raw) => commitGeometry("y", raw),
+  });
+  const angleDraft = useControlDraftSession({
+    targetKey: geometryTargetKey,
+    fieldKey: "connection-port.outward",
+    enabled: geometryEnabled,
+    canonicalValue: String(canonicalAngle),
+    createProjection: (raw) => createGeometryProjection("angle", raw),
+    commit: (raw) => commitGeometry("angle", raw),
+  });
 
   if (!available) return null;
 
@@ -433,6 +512,51 @@ export function ConnectionPortsPanel({
                   onKeyDown={(event) => onKeyDown("description", event)}
                 />
               </label>
+              <div className="ek-editor-react__field-grid ek-editor-react__field-grid--3">
+                <label>
+                  <FieldLabel>{msg.positionX}</FieldLabel>
+                  <input
+                    data-testid="connection-port-position-x"
+                    type="number"
+                    min={0}
+                    max={100}
+                    disabled={selectedPortOccupied}
+                    value={positionXDraft.value}
+                    onFocus={positionXDraft.onFocus}
+                    onChange={(event) => positionXDraft.onInput(event.target.value)}
+                    onBlur={positionXDraft.onBlur}
+                    onKeyDown={positionXDraft.onKeyDown}
+                  />
+                </label>
+                <label>
+                  <FieldLabel>{msg.positionY}</FieldLabel>
+                  <input
+                    data-testid="connection-port-position-y"
+                    type="number"
+                    min={0}
+                    max={100}
+                    disabled={selectedPortOccupied}
+                    value={positionYDraft.value}
+                    onFocus={positionYDraft.onFocus}
+                    onChange={(event) => positionYDraft.onInput(event.target.value)}
+                    onBlur={positionYDraft.onBlur}
+                    onKeyDown={positionYDraft.onKeyDown}
+                  />
+                </label>
+                <label>
+                  <FieldLabel>{msg.directionAngle}</FieldLabel>
+                  <input
+                    data-testid="connection-port-direction-angle"
+                    type="number"
+                    disabled={selectedPortOccupied}
+                    value={angleDraft.value}
+                    onFocus={angleDraft.onFocus}
+                    onChange={(event) => angleDraft.onInput(event.target.value)}
+                    onBlur={angleDraft.onBlur}
+                    onKeyDown={angleDraft.onKeyDown}
+                  />
+                </label>
+              </div>
               <label>
                 <FieldLabel>{msg.portRole}</FieldLabel>
                 <select

@@ -497,6 +497,151 @@ describe("React sidebar panels behavior", () => {
     await act(async () => root.unmount());
   });
 
+  it("连接端口几何输入只预览并在首个终点提交一次", async () => {
+    const node = createRectNode("equipment");
+    node.connectionPorts = [
+      {
+        id: "supply",
+        name: "Supply",
+        role: "outlet",
+        category: "process-piping",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 1, y: 0 },
+      },
+    ];
+    const controller = createEditorController({
+      initialDocument: createDoc([node]),
+      initialSession: { materials: createBuiltinMaterials(), selectedNodeIds: ["equipment"] },
+    });
+    const patchPort = vi.spyOn(controller.actions, "patchInstanceConnectionPort");
+
+    function Harness() {
+      const [target, setTarget] = useState<
+        import("@ek-aiot/2d-editor-core").ConnectionPortEditTarget | null
+      >(null);
+      return (
+        <NodePropertiesPanel
+          editable
+          messages={DEFAULT_REACT_EDITOR_MESSAGES}
+          connectionPortEditTarget={target}
+          onConnectionPortEditTargetChange={setTarget}
+        />
+      );
+    }
+
+    const { container, root } = await render(
+      <EditorControllerProvider controller={controller}>
+        <Harness />
+      </EditorControllerProvider>,
+    );
+    await click(
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "编辑端口",
+      ) ?? null,
+    );
+    const xInput = container.querySelector('[data-testid="connection-port-position-x"]');
+    const yInput = container.querySelector('[data-testid="connection-port-position-y"]');
+    const angleInput = container.querySelector('[data-testid="connection-port-direction-angle"]');
+    if (!(xInput instanceof HTMLInputElement)) throw new Error("Missing port X input");
+    if (!(yInput instanceof HTMLInputElement)) throw new Error("Missing port Y input");
+    if (!(angleInput instanceof HTMLInputElement)) throw new Error("Missing port angle input");
+    expect([xInput.value, yInput.value, angleInput.value]).toEqual(["100", "50", "0"]);
+
+    const revision = controller.getSnapshot().documentRevision;
+    await act(async () => xInput.focus());
+    await changeInput(xInput, "25");
+    expect(controller.getSnapshot().document.nodes[0]?.connectionPorts?.[0]?.position.x).toBe(1);
+    expect(
+      controller.getSnapshot().stageProjection.nodes[0]?.connectionPorts?.[0]?.position.x,
+    ).toBe(0.25);
+    await act(async () => {
+      xInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      xInput.blur();
+    });
+    expect(controller.getSnapshot().documentRevision).toBe(revision + 1);
+    expect(controller.getSnapshot().document.nodes[0]?.connectionPorts?.[0]).toMatchObject({
+      position: { x: 0.25, y: 0.5 },
+      outward: { x: 1, y: 0 },
+    });
+    expect(patchPort).toHaveBeenCalledTimes(1);
+
+    const stableRevision = controller.getSnapshot().documentRevision;
+    await act(async () => yInput.focus());
+    await changeInput(yInput, "101");
+    await act(async () => yInput.blur());
+    expect(controller.getSnapshot().documentRevision).toBe(stableRevision);
+    expect(yInput.value).toBe("50");
+
+    await act(async () => angleInput.focus());
+    await changeInput(angleInput, "90");
+    expect(controller.getSnapshot().document.nodes[0]?.connectionPorts?.[0]?.outward).toEqual({
+      x: 1,
+      y: 0,
+    });
+    expect(
+      controller.getSnapshot().stageProjection.nodes[0]?.connectionPorts?.[0]?.outward,
+    ).toEqual({ x: 0, y: 1 });
+    await act(async () => {
+      angleInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      angleInput.blur();
+    });
+    expect(controller.getSnapshot().documentRevision).toBe(stableRevision);
+    expect(angleInput.value).toBe("0");
+
+    await act(async () => angleInput.focus());
+    await changeInput(angleInput, "90");
+    await act(async () => {
+      angleInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      angleInput.blur();
+    });
+    expect(controller.getSnapshot().documentRevision).toBe(stableRevision + 1);
+    expect(controller.getSnapshot().document.nodes[0]?.connectionPorts?.[0]?.outward).toEqual({
+      x: 0,
+      y: 1,
+    });
+    expect(patchPort).toHaveBeenCalledTimes(2);
+    await act(async () => root.unmount());
+  });
+
+  it("把 canonical stage 端口几何 intent 桥接到一次 core command", async () => {
+    const node = createRectNode("equipment");
+    node.connectionPorts = [
+      {
+        id: "supply",
+        name: "Supply",
+        role: "outlet",
+        category: "process-piping",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 1, y: 0 },
+      },
+    ];
+    const controller = createEditorController({
+      initialDocument: createDoc([node]),
+      initialSession: { materials: createBuiltinMaterials(), selectedNodeIds: ["equipment"] },
+    });
+    const view = await render(<ReactEditorShell controller={controller} />);
+    const options = vi.mocked(createStage).mock.calls.at(-1)?.[1];
+    if (!options) throw new Error("Missing stage options");
+    const revision = controller.getSnapshot().documentRevision;
+
+    await act(async () => {
+      options.onConnectionPortEditIntent?.({
+        kind: "update-geometry",
+        nodeId: "equipment",
+        portId: "supply",
+        patch: { outward: { x: 0, y: 2 } },
+      });
+    });
+
+    expect(controller.getSnapshot().documentRevision).toBe(revision + 1);
+    expect(controller.getSnapshot().document.nodes[0]?.connectionPorts?.[0]).toMatchObject({
+      position: { x: 1, y: 0.5 },
+      outward: { x: 0, y: 1 },
+    });
+    expect(controller.exportDocument().nodes[0]?.connectionPorts?.[0]).not.toHaveProperty("angle");
+    await act(async () => view.root.unmount());
+  });
+
   it("从空对象的一次性放置草稿创建第一个连接端口", async () => {
     const node = createRectNode("equipment");
     const controller = createEditorController({

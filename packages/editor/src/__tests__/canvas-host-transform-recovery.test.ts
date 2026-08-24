@@ -12,6 +12,7 @@ import {
 } from "@ek-aiot/2d-editor-core";
 
 import CanvasHost from "../canvas/CanvasHost.vue";
+import EditorShell from "../app/EditorShell.vue";
 import { resolveEditorMessages } from "../i18n/messages";
 import { provideEditorUiRuntime } from "../app/editorUiRuntimeContext";
 import { resolveEditorUiThemeTokens, toEditorCssVars } from "../app/resolveEditorUiTheme";
@@ -198,6 +199,52 @@ describe("CanvasHost transform recovery", () => {
       { x: 110, y: 4 },
     ]);
 
+    app.unmount();
+    vi.unstubAllGlobals();
+  });
+
+  it("bridges a canonical stage port-geometry intent through one core command", () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const storeId = `canvas-port-geometry-${crypto.randomUUID()}`;
+    const store = createEditorStore(storeId)();
+    const editorDocument = createDocument();
+    editorDocument.nodes = editorDocument.nodes.filter((node) => node.id === "device");
+    editorDocument.topologicalConnections = [];
+    expect(store.resetDocument(editorDocument, "test")).toMatchObject({ status: "applied" });
+    store.setSelectedNodeIds(["device"]);
+    const stage = createStageHandle();
+    createStageMock.mockReturnValue(stage);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    const container = document.createElement("div");
+    const app = createApp(EditorShell, { storeId });
+    app.use(pinia);
+    app.mount(container);
+    const options = createStageMock.mock.calls[createStageMock.mock.calls.length - 1]?.[1] as
+      | CreateStageOptions
+      | undefined;
+    if (!options) throw new Error("Missing Stage options");
+    const revision = store.documentRevision;
+
+    options.onConnectionPortEditIntent?.({
+      kind: "update-geometry",
+      nodeId: "device",
+      portId: "outlet",
+      patch: { position: { x: 0.25, y: 0.75 } },
+    });
+
+    expect(store.documentRevision).toBe(revision + 1);
+    expect(store.nodes[0]?.connectionPorts?.[0]).toMatchObject({
+      position: { x: 0.25, y: 0.75 },
+      outward: { x: 1, y: 0 },
+    });
+    expect(store.exportDocument().nodes[0]?.connectionPorts?.[0]).not.toHaveProperty("angle");
     app.unmount();
     vi.unstubAllGlobals();
   });

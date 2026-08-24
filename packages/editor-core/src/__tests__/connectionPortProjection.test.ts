@@ -1,10 +1,39 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  connectionPortAngleToOutward,
+  connectionPortOutwardToAngle,
+  connectionPortPercentToPosition,
+  connectionPortPositionToPercent,
   deriveInitialConnectionPortOutward,
   projectConnectionPortPose,
   unprojectConnectionPortPosition,
 } from "../index";
+
+describe("connection-port property geometry", () => {
+  it.each([
+    [0, { x: 1, y: 0 }],
+    [90, { x: 0, y: 1 }],
+    [180, { x: -1, y: 0 }],
+    [270, { x: 0, y: -1 }],
+    [450, { x: 0, y: 1 }],
+  ] as const)("converts %s local screen degrees to a unit outward vector", (angle, expected) => {
+    expect(connectionPortAngleToOutward(angle)).toEqual(expected);
+  });
+
+  it("normalizes a finite outward vector to local screen degrees", () => {
+    expect(connectionPortOutwardToAngle({ x: 4, y: 4 })).toBeCloseTo(45);
+    expect(connectionPortOutwardToAngle({ x: 0, y: -3 })).toBe(270);
+    expect(connectionPortOutwardToAngle({ x: 0, y: 0 })).toBeNull();
+  });
+
+  it("converts validated local percentages without changing coordinate axes", () => {
+    expect(connectionPortPercentToPosition({ x: 25, y: 75 })).toEqual({ x: 0.25, y: 0.75 });
+    expect(connectionPortPositionToPercent({ x: 0.25, y: 0.75 })).toEqual({ x: 25, y: 75 });
+    expect(connectionPortPercentToPosition({ x: -1, y: 50 })).toBeNull();
+    expect(connectionPortPercentToPosition({ x: Number.NaN, y: 50 })).toBeNull();
+  });
+});
 
 describe("projectConnectionPortPose", () => {
   it("按尺寸、缩放、镜像、旋转和平移投影端口世界姿态", () => {

@@ -100,6 +100,12 @@ export interface ConnectionPortPlacementProposal {
 export type ConnectionPortEditIntent =
   | { kind: "select"; nodeId: string; portId: string }
   | ({ kind: "place"; nodeId: string } & ConnectionPortPlacementProposal)
+  | {
+      kind: "update-geometry";
+      nodeId: string;
+      portId: string;
+      patch: { position?: PipePoint; outward?: PipePoint };
+    }
   | { kind: "cancel-placement"; nodeId: string }
   | {
       kind: "exit";

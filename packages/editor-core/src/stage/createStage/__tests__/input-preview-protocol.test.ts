@@ -134,13 +134,14 @@ interface InputHarness {
   isSelectionRectVisible: () => boolean;
   getConnectionPortOverlayCount: () => number;
   getConnectionPortMarkerPosition: () => { x: number; y: number } | null;
+  getConnectionPortDirectionHandlePosition: () => { x: number; y: number } | null;
   setMode: (mode: EditorModeValue) => void;
   setTool: (tool: EditorToolValue) => void;
   setSelectedIds: (ids: string[]) => void;
   setHit: (id: "a" | "b" | null) => void;
   mouseDown: (x: number, y: number, options?: { button?: number }) => void;
-  mouseMove: (x: number, y: number) => void;
-  mouseUp: (x: number, y: number) => void;
+  mouseMove: (x: number, y: number, options?: { shiftKey?: boolean }) => void;
+  mouseUp: (x: number, y: number, options?: { shiftKey?: boolean }) => void;
   doubleClick: (x: number, y: number) => void;
   callContentMouseUp: (x: number, y: number) => void;
 }
@@ -174,6 +175,9 @@ function createHarness(
         | { position: { x: number; y: number }; outward: { x: number; y: number } };
     };
     nodeAVisual?: Partial<NodeInstance["visual"]>;
+    nodeAPortOutward?: { x: number; y: number };
+    viewportScale?: number;
+    portOccupied?: boolean;
   } = {},
 ): InputHarness {
   const content = document.createElement("div");
@@ -181,8 +185,9 @@ function createHarness(
   const contentAddEventListener = vi.spyOn(content, "addEventListener");
 
   let worldPosition = { x: 0, y: 0 };
+  const viewportScale = options.viewportScale ?? 1;
   const worldGroup = {
-    scaleX: () => 1,
+    scaleX: () => viewportScale,
     position: (next?: { x: number; y: number }) => {
       if (next) worldPosition = next;
       return worldPosition;
@@ -195,6 +200,9 @@ function createHarness(
   };
   if (options.nodeAType) nodes.a.type = options.nodeAType;
   if (options.nodeAVisual) nodes.a.visual = { ...nodes.a.visual, ...options.nodeAVisual };
+  if (options.nodeAPortOutward) {
+    nodes.a.connectionPorts![0]!.outward = options.nodeAPortOutward;
+  }
   const renders = {
     a: createRender(worldGroup, nodes.a),
     b: createRender(worldGroup, nodes.b),
@@ -264,8 +272,8 @@ function createHarness(
         worldLayer,
         nodeIdToNode,
         getUiTheme: () => DEFAULT_STAGE_UI_THEME,
-        getWorldScale: () => 1,
-        isPortOccupied: () => false,
+        getWorldScale: () => viewportScale,
+        isPortOccupied: () => options.portOccupied ?? false,
       })
     : null;
   if (options.connectionPortEditTarget) {
@@ -330,7 +338,10 @@ function createHarness(
     start: textEditStart,
   } as unknown as TextEditOverlayHandle;
   const viewTransform = {
-    viewportToWorld: vi.fn((point: { x: number; y: number }) => point),
+    viewportToWorld: vi.fn((point: { x: number; y: number }) => ({
+      x: point.x / viewportScale,
+      y: point.y / viewportScale,
+    })),
     zoomAroundViewportPoint: vi.fn(),
     syncGridViewTransform: vi.fn(),
   } as unknown as ViewTransformHandle;
@@ -422,9 +433,21 @@ function createHarness(
   });
   inputHandles.push(handle);
 
-  function dispatchMouse(type: string, x: number, y: number, button = 0): void {
+  function dispatchMouse(
+    type: string,
+    x: number,
+    y: number,
+    mouseOptions: { button?: number; shiftKey?: boolean } = {},
+  ): void {
     content.dispatchEvent(
-      new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button }),
+      new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: x,
+        clientY: y,
+        button: mouseOptions.button ?? 0,
+        shiftKey: mouseOptions.shiftKey ?? false,
+      }),
     );
   }
 
@@ -463,6 +486,8 @@ function createHarness(
     getConnectionPortOverlayCount: () => connectionPortOverlaysGroup.getChildren().length,
     getConnectionPortMarkerPosition: () =>
       connectionPortOverlaysGroup.findOne(".connection-port-marker")?.position() ?? null,
+    getConnectionPortDirectionHandlePosition: () =>
+      connectionPortOverlaysGroup.findOne(".connection-port-direction-handle")?.position() ?? null,
     setMode: (nextMode) => {
       mode = nextMode;
     },
@@ -476,9 +501,9 @@ function createHarness(
     setHit: (id) => {
       hit = id ? renders[id].group : null;
     },
-    mouseDown: (x, y, mouseOptions) => dispatchMouse("mousedown", x, y, mouseOptions?.button ?? 0),
-    mouseMove: (x, y) => dispatchMouse("mousemove", x, y),
-    mouseUp: (x, y) => dispatchMouse("mouseup", x, y),
+    mouseDown: (x, y, mouseOptions) => dispatchMouse("mousedown", x, y, mouseOptions),
+    mouseMove: (x, y, mouseOptions) => dispatchMouse("mousemove", x, y, mouseOptions),
+    mouseUp: (x, y, mouseOptions) => dispatchMouse("mouseup", x, y, mouseOptions),
     doubleClick: (x, y) => dispatchMouse("dblclick", x, y),
     callContentMouseUp,
   };
@@ -988,6 +1013,188 @@ describe("connection-port edit input", () => {
     });
     expect(harness.onNodesVisualPatch).not.toHaveBeenCalled();
     expect(harness.textEditStart).not.toHaveBeenCalled();
+  });
+
+  it("drags position through inverse object and viewport transforms and commits once", () => {
+    const visual = { scaleX: -2, scaleY: 0.5, rotation: 90 };
+    const viewportScale = 2;
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", selectedPortId: "process-port" },
+      nodeAVisual: visual,
+      viewportScale,
+    });
+    const transform = { x: 10, y: 20, width: 40, height: 30, ...visual };
+    const start = projectConnectionPortPose(
+      { position: { x: 1, y: 0.5 }, outward: { x: 1, y: 0 } },
+      transform,
+    ).position;
+    const target = projectConnectionPortPose(
+      { position: { x: 0.25, y: 0.75 }, outward: { x: 1, y: 0 } },
+      transform,
+    ).position;
+
+    harness.mouseDown(start.x * viewportScale, start.y * viewportScale);
+    harness.mouseMove(target.x * viewportScale, target.y * viewportScale);
+    harness.mouseUp(target.x * viewportScale, target.y * viewportScale);
+
+    expect(harness.onConnectionPortEditIntent).toHaveBeenCalledTimes(1);
+    expect(harness.onConnectionPortEditIntent).toHaveBeenCalledWith({
+      kind: "update-geometry",
+      nodeId: "a",
+      portId: "process-port",
+      patch: { position: { x: 0.25, y: 0.75 } },
+    });
+  });
+
+  it("clamps a position drag to the complete local rectangle", () => {
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", selectedPortId: "process-port" },
+    });
+
+    harness.mouseDown(50, 35);
+    harness.mouseMove(-100, -100);
+    harness.mouseUp(-100, -100);
+
+    expect(harness.onConnectionPortEditIntent).toHaveBeenCalledWith({
+      kind: "update-geometry",
+      nodeId: "a",
+      portId: "process-port",
+      patch: { position: { x: 0, y: 0 } },
+    });
+  });
+
+  it.each([
+    [0, { x: 1, y: 0 }],
+    [45, { x: Math.SQRT1_2, y: Math.SQRT1_2 }],
+    [90, { x: 0, y: 1 }],
+    [135, { x: -Math.SQRT1_2, y: Math.SQRT1_2 }],
+    [180, { x: -1, y: 0 }],
+    [225, { x: -Math.SQRT1_2, y: -Math.SQRT1_2 }],
+    [270, { x: 0, y: -1 }],
+    [315, { x: Math.SQRT1_2, y: -Math.SQRT1_2 }],
+  ] as const)("snaps a direction drag near %s degrees", (degrees, expected) => {
+    const initialRadians = (30 * Math.PI) / 180;
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", selectedPortId: "process-port" },
+      nodeAPortOutward: { x: Math.cos(initialRadians), y: Math.sin(initialRadians) },
+    });
+    const start = harness.getConnectionPortDirectionHandlePosition();
+    expect(start).not.toBeNull();
+    const radians = ((degrees + 10) * Math.PI) / 180;
+    const direction = projectConnectionPortPose(
+      {
+        position: { x: 1, y: 0.5 },
+        outward: { x: Math.cos(radians), y: Math.sin(radians) },
+      },
+      { x: 10, y: 20, width: 40, height: 30, scaleX: 1, scaleY: 1, rotation: 0 },
+    ).direction;
+    const target = { x: 50 + direction.x * 30, y: 35 + direction.y * 30 };
+
+    harness.mouseDown(start!.x, start!.y);
+    harness.mouseMove(target.x, target.y);
+    harness.mouseUp(target.x, target.y);
+
+    const intent = harness.onConnectionPortEditIntent.mock.calls[0]?.[0];
+    expect(intent).toMatchObject({
+      kind: "update-geometry",
+      nodeId: "a",
+      portId: "process-port",
+    });
+    if (intent?.kind !== "update-geometry" || !intent.patch.outward) {
+      throw new Error("Missing direction intent");
+    }
+    expect(intent.patch.outward.x).toBeCloseTo(expected.x);
+    expect(intent.patch.outward.y).toBeCloseTo(expected.y);
+  });
+
+  it("uses Shift as the temporary free-angle gesture", () => {
+    const initialRadians = (15 * Math.PI) / 180;
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", selectedPortId: "process-port" },
+      nodeAPortOutward: { x: Math.cos(initialRadians), y: Math.sin(initialRadians) },
+    });
+    const start = harness.getConnectionPortDirectionHandlePosition();
+    const radians = (30 * Math.PI) / 180;
+    const direction = projectConnectionPortPose(
+      {
+        position: { x: 1, y: 0.5 },
+        outward: { x: Math.cos(radians), y: Math.sin(radians) },
+      },
+      { x: 10, y: 20, width: 40, height: 30, scaleX: 1, scaleY: 1, rotation: 0 },
+    ).direction;
+    const target = { x: 50 + direction.x * 30, y: 35 + direction.y * 30 };
+
+    harness.mouseDown(start!.x, start!.y);
+    harness.mouseMove(target.x, target.y, { shiftKey: true });
+    harness.mouseUp(target.x, target.y, { shiftKey: true });
+
+    const intent = harness.onConnectionPortEditIntent.mock.calls[0]?.[0];
+    if (intent?.kind !== "update-geometry" || !intent.patch.outward) {
+      throw new Error("Missing free direction intent");
+    }
+    expect(intent.patch.outward.x).toBeCloseTo(Math.cos(radians));
+    expect(intent.patch.outward.y).toBeCloseTo(Math.sin(radians));
+  });
+
+  it("does not start geometry dragging for an occupied port", () => {
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", selectedPortId: "process-port" },
+      portOccupied: true,
+    });
+
+    harness.mouseDown(50, 35);
+    harness.mouseMove(20, 25);
+    harness.mouseUp(20, 25);
+
+    expect(harness.onConnectionPortEditIntent).toHaveBeenCalledTimes(1);
+    expect(harness.onConnectionPortEditIntent).toHaveBeenCalledWith({
+      kind: "select",
+      nodeId: "a",
+      portId: "process-port",
+    });
+  });
+
+  it("does not emit a terminal intent when geometry did not change", () => {
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", selectedPortId: "process-port" },
+    });
+    const directionHandle = harness.getConnectionPortDirectionHandlePosition();
+
+    harness.mouseDown(directionHandle!.x, directionHandle!.y);
+    harness.mouseUp(directionHandle!.x, directionHandle!.y);
+
+    expect(harness.onConnectionPortEditIntent).not.toHaveBeenCalled();
+  });
+
+  it("cancels a geometry preview on Escape and ignores the late mouseup", () => {
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", selectedPortId: "process-port" },
+    });
+
+    harness.mouseDown(50, 35);
+    harness.mouseMove(20, 25);
+    expect(harness.getConnectionPortMarkerPosition()).toEqual({ x: 20, y: 25 });
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    harness.mouseUp(20, 25);
+
+    expect(harness.getConnectionPortMarkerPosition()).toEqual({ x: 50, y: 35 });
+    expect(harness.onConnectionPortEditIntent).not.toHaveBeenCalled();
   });
 
   it("emits one Escape exit intent for the active stage", () => {

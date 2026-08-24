@@ -2,6 +2,10 @@
 import { computed, ref, watch } from "vue";
 import { Check, Pencil, Plus, X } from "@lucide/vue";
 import {
+  connectionPortAngleToOutward,
+  connectionPortOutwardToAngle,
+  connectionPortPercentToPosition,
+  connectionPortPositionToPercent,
   createDefaultConnectionPortCatalog,
   FIRST_ENABLED_CONNECTION_CATEGORY,
   isInstanceConnectionPortEditableNode,
@@ -16,6 +20,7 @@ import {
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
+import { useControlDraftSession } from "../../../composables/useControlDraftSession";
 
 const props = defineProps<{ node: DeepReadonly<NodeInstance>; editable: boolean }>();
 const store = useEditorScopedStore();
@@ -72,6 +77,110 @@ const nameDraft = ref("");
 const descriptionDraft = ref("");
 const nameEditing = ref(false);
 const descriptionEditing = ref(false);
+const geometryEnabled = computed(
+  () => active.value && selectedPort.value !== null && !selectedPortOccupied.value,
+);
+const geometryTargetKey = computed(
+  () => `connection-port:${props.node.id}:${selectedPort.value?.id ?? "none"}`,
+);
+const canonicalPositionPercent = computed(() =>
+  selectedPort.value
+    ? (connectionPortPositionToPercent(selectedPort.value.position) ?? { x: 0, y: 0 })
+    : { x: 0, y: 0 },
+);
+const canonicalAngle = computed(() =>
+  selectedPort.value ? (connectionPortOutwardToAngle(selectedPort.value.outward) ?? 0) : 0,
+);
+
+type GeometryField = "x" | "y" | "angle";
+
+function parseDraftNumber(raw: string): number {
+  return raw.trim().length > 0 ? Number(raw) : Number.NaN;
+}
+
+function resolveGeometryPatch(
+  field: GeometryField,
+  raw: string,
+): Pick<UpdateInstanceConnectionPortPatch, "position" | "outward"> | null {
+  const value = parseDraftNumber(raw);
+  if (field === "angle") {
+    const outward = connectionPortAngleToOutward(value);
+    return outward ? { outward } : null;
+  }
+  const percent = canonicalPositionPercent.value;
+  const position = connectionPortPercentToPosition({
+    x: field === "x" ? value : percent.x,
+    y: field === "y" ? value : percent.y,
+  });
+  return position ? { position } : null;
+}
+
+function createGeometryProjection(field: GeometryField, raw: string) {
+  const patch = resolveGeometryPatch(field, raw) ?? {
+    position: { x: Number.NaN, y: Number.NaN },
+  };
+  return {
+    kind: "connection-port-geometry" as const,
+    nodeId: props.node.id,
+    portId: selectedPort.value?.id ?? "",
+    patch,
+  };
+}
+
+function commitGeometry(field: GeometryField, raw: string) {
+  const port = selectedPort.value;
+  const patch = resolveGeometryPatch(field, raw);
+  if (!port || !patch || selectedPortOccupied.value) return { status: "failed" as const };
+  return store.patchInstanceConnectionPort({
+    nodeId: props.node.id,
+    portId: port.id,
+    catalog: catalog.value,
+    patch,
+  });
+}
+
+const positionXDraft = useControlDraftSession({
+  targetKey: geometryTargetKey,
+  fieldKey: "connection-port.position.x",
+  enabled: geometryEnabled,
+  canonicalValue: computed(() => String(canonicalPositionPercent.value.x)),
+  createProjection: (raw) => createGeometryProjection("x", raw),
+  commit: (raw) => commitGeometry("x", raw),
+});
+const positionYDraft = useControlDraftSession({
+  targetKey: geometryTargetKey,
+  fieldKey: "connection-port.position.y",
+  enabled: geometryEnabled,
+  canonicalValue: computed(() => String(canonicalPositionPercent.value.y)),
+  createProjection: (raw) => createGeometryProjection("y", raw),
+  commit: (raw) => commitGeometry("y", raw),
+});
+const angleDraft = useControlDraftSession({
+  targetKey: geometryTargetKey,
+  fieldKey: "connection-port.outward",
+  enabled: geometryEnabled,
+  canonicalValue: computed(() => String(canonicalAngle.value)),
+  createProjection: (raw) => createGeometryProjection("angle", raw),
+  commit: (raw) => commitGeometry("angle", raw),
+});
+const positionXValue = computed(() => positionXDraft.value.value);
+const positionYValue = computed(() => positionYDraft.value.value);
+const angleValue = computed(() => angleDraft.value.value);
+
+function onPositionXInput(event: Event): void {
+  const input = event.target as HTMLInputElement;
+  if (!positionXDraft.input(input.value)) input.value = positionXDraft.value.value;
+}
+
+function onPositionYInput(event: Event): void {
+  const input = event.target as HTMLInputElement;
+  if (!positionYDraft.input(input.value)) input.value = positionYDraft.value.value;
+}
+
+function onAngleInput(event: Event): void {
+  const input = event.target as HTMLInputElement;
+  if (!angleDraft.input(input.value)) input.value = angleDraft.value.value;
+}
 const placement = computed(() => uiRuntime.connectionPortEditTarget?.placement);
 const placementProposal = computed(() =>
   typeof placement.value === "object" ? placement.value : null,
@@ -440,6 +549,51 @@ function onDescriptionInput(event: Event): void {
             @keydown="onKeydown('name', $event)"
           />
         </label>
+        <div class="grid grid-cols-3 gap-2">
+          <label>
+            <div :class="ui.fieldLabel">{{ messages.positionX }}</div>
+            <input
+              data-testid="connection-port-position-x"
+              type="number"
+              min="0"
+              max="100"
+              :class="ui.inputCompact"
+              :disabled="selectedPortOccupied"
+              :value="positionXValue"
+              @input="onPositionXInput"
+              @blur="positionXDraft.onBlur"
+              @keydown="positionXDraft.onKeydown"
+            />
+          </label>
+          <label>
+            <div :class="ui.fieldLabel">{{ messages.positionY }}</div>
+            <input
+              data-testid="connection-port-position-y"
+              type="number"
+              min="0"
+              max="100"
+              :class="ui.inputCompact"
+              :disabled="selectedPortOccupied"
+              :value="positionYValue"
+              @input="onPositionYInput"
+              @blur="positionYDraft.onBlur"
+              @keydown="positionYDraft.onKeydown"
+            />
+          </label>
+          <label>
+            <div :class="ui.fieldLabel">{{ messages.directionAngle }}</div>
+            <input
+              data-testid="connection-port-direction-angle"
+              type="number"
+              :class="ui.inputCompact"
+              :disabled="selectedPortOccupied"
+              :value="angleValue"
+              @input="onAngleInput"
+              @blur="angleDraft.onBlur"
+              @keydown="angleDraft.onKeydown"
+            />
+          </label>
+        </div>
         <label class="block">
           <div :class="ui.fieldLabel">{{ messages.portDescription }}</div>
           <input

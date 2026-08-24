@@ -1,5 +1,9 @@
 export * from "../commands";
 export {
+  connectionPortAngleToOutward,
+  connectionPortOutwardToAngle,
+  connectionPortPercentToPosition,
+  connectionPortPositionToPercent,
   deriveInitialConnectionPortOutward,
   projectConnectionPortPose,
   unprojectConnectionPortPosition,

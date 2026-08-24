@@ -92,6 +92,11 @@ function labels(editor: ReturnType<typeof createHeadlessEditor>, nodeId = "equip
     ?.connectionPorts?.map(({ id, name, description }) => ({ id, name, description }));
 }
 
+function port(editor: ReturnType<typeof createHeadlessEditor>, nodeId = "equipment") {
+  return editor.getSnapshot().document.nodes.find((node) => node.id === nodeId)
+    ?.connectionPorts?.[0];
+}
+
 describe("HeadlessEditor instance connection-port labels", () => {
   it("adds the first complete instance port with an issued stable identity", () => {
     const issuedPortId = "7aa60ce6-a51c-4c7d-a70c-f3dcf214aa9d";
@@ -367,6 +372,104 @@ describe("HeadlessEditor instance connection-port labels", () => {
       ),
     ).toEqual({ status: "no-op" });
     expect(editor.getSnapshot()).toBe(snapshot);
+  });
+
+  it("updates unoccupied local geometry as independent undoable commands", () => {
+    const editor = createHeadlessEditor({
+      initialDocument: buildDocument([
+        buildNode("equipment", { ports: [buildPort("supply", "Supply")] }),
+      ]),
+      initialSession: { selectedNodeIds: ["equipment"] },
+    });
+
+    expect(
+      editor.execute(
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          portId: "supply",
+          patch: { position: { x: 0.25, y: 0.75 } },
+        }),
+      ),
+    ).toEqual({ status: "changed", output: { nodeId: "equipment", portId: "supply" } });
+    expect(port(editor)).toMatchObject({
+      position: { x: 0.25, y: 0.75 },
+      outward: { x: 1, y: 0 },
+    });
+
+    expect(
+      editor.execute(
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          portId: "supply",
+          patch: { outward: { x: 3, y: 4 } },
+        }),
+      ),
+    ).toMatchObject({ status: "changed" });
+    expect(port(editor)).toMatchObject({
+      position: { x: 0.25, y: 0.75 },
+      outward: { x: 0.6, y: 0.8 },
+    });
+    expect(editor.getSnapshot()).toMatchObject({ revision: 2, documentRevision: 2 });
+
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(port(editor)).toMatchObject({
+      position: { x: 0.25, y: 0.75 },
+      outward: { x: 1, y: 0 },
+    });
+    expect(editor.undo()).toEqual({ status: "changed" });
+    expect(port(editor)).toMatchObject({ position: { x: 0.5, y: 0.5 } });
+    expect(editor.redo()).toEqual({ status: "changed" });
+    expect(port(editor)).toMatchObject({ position: { x: 0.25, y: 0.75 } });
+  });
+
+  it.each([
+    ["non-finite position", { position: { x: Number.NaN, y: 0.5 } }],
+    ["position below range", { position: { x: -0.01, y: 0.5 } }],
+    ["position above range", { position: { x: 0.5, y: 1.01 } }],
+    ["non-finite direction", { outward: { x: Number.POSITIVE_INFINITY, y: 1 } }],
+    ["zero direction", { outward: { x: 0, y: 0 } }],
+  ] as const)("rejects %s geometry without observable effects", (_label, patch) => {
+    const editor = createHeadlessEditor({
+      initialDocument: buildDocument([
+        buildNode("equipment", { ports: [buildPort("supply", "Supply")] }),
+      ]),
+      initialSession: { selectedNodeIds: ["equipment"] },
+    });
+    const before = editor.getSnapshot();
+
+    expect(
+      editor.execute(
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          portId: "supply",
+          patch,
+        }),
+      ),
+    ).toMatchObject({
+      status: "failed",
+      domainError: { code: ConnectionPortCommandErrorCode.INVALID_PORT_INPUT },
+    });
+    expect(editor.getSnapshot()).toBe(before);
+  });
+
+  it("treats canonical geometry equality as a no-op", () => {
+    const editor = createHeadlessEditor({
+      initialDocument: buildDocument([
+        buildNode("equipment", { ports: [buildPort("supply", "Supply")] }),
+      ]),
+    });
+    const before = editor.getSnapshot();
+
+    expect(
+      editor.execute(
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: "equipment",
+          portId: "supply",
+          patch: { position: { x: 0.5, y: 0.5 }, outward: { x: 2, y: 0 } },
+        }),
+      ),
+    ).toEqual({ status: "no-op" });
+    expect(editor.getSnapshot()).toBe(before);
   });
 
   it.each([
@@ -716,6 +819,20 @@ describe("HeadlessEditor instance connection-port labels", () => {
           nodeId: "source",
           portId: "supply",
           patch: { role: "outlet" },
+        }),
+      ),
+    ).toMatchObject({
+      status: "failed",
+      domainError: { code: ConnectionPortCommandErrorCode.OCCUPIED_PORT },
+    });
+    expect(editor.getSnapshot()).toBe(before);
+
+    expect(
+      editor.execute(
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: "source",
+          portId: "supply",
+          patch: { position: { x: 0.75, y: 0.25 } },
         }),
       ),
     ).toMatchObject({

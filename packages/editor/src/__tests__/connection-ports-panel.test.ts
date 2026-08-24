@@ -22,6 +22,7 @@ import { resolveEditorUiThemeTokens, toEditorCssVars } from "../app/resolveEdito
 import { resolveEditorMessages } from "../i18n/messages";
 import { createEditorStore } from "../stores/editor.store";
 import { provideEditorStore } from "../stores/editorStoreContext";
+import { getEditorStoreRuntime } from "../stores/editorStoreRuntime";
 
 function buildNode(id = "equipment"): NodeInstance {
   return {
@@ -267,6 +268,77 @@ describe("Vue connection ports panel", () => {
       medium: "missing-medium",
     });
 
+    const positionXInput = container.querySelector('[data-testid="connection-port-position-x"]');
+    const positionYInput = container.querySelector('[data-testid="connection-port-position-y"]');
+    const angleInput = container.querySelector('[data-testid="connection-port-direction-angle"]');
+    if (!(positionXInput instanceof HTMLInputElement)) throw new Error("Missing port X input");
+    if (!(positionYInput instanceof HTMLInputElement)) throw new Error("Missing port Y input");
+    if (!(angleInput instanceof HTMLInputElement)) throw new Error("Missing port angle input");
+    expect([positionXInput.value, positionYInput.value, angleInput.value]).toEqual([
+      "100",
+      "50",
+      "0",
+    ]);
+
+    const geometryRevision = store.documentRevision;
+    positionXInput.focus();
+    positionXInput.value = "25";
+    positionXInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await nextTick();
+    expect(store.nodes[0]?.connectionPorts?.[0]?.position.x).toBe(1);
+    expect(
+      getEditorStoreRuntime(store)?.getStageProjection().nodes[0]?.connectionPorts?.[0]?.position.x,
+    ).toBe(0.25);
+    positionXInput.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    positionXInput.blur();
+    await nextTick();
+    expect(store.documentRevision).toBe(geometryRevision + 1);
+    expect(store.nodes[0]?.connectionPorts?.[0]).toMatchObject({
+      position: { x: 0.25, y: 0.5 },
+      outward: { x: 1, y: 0 },
+    });
+
+    const invalidRevision = store.documentRevision;
+    positionYInput.focus();
+    positionYInput.value = "101";
+    positionYInput.dispatchEvent(new Event("input", { bubbles: true }));
+    positionYInput.blur();
+    await nextTick();
+    expect(store.documentRevision).toBe(invalidRevision);
+    expect(positionYInput.value).toBe("50");
+
+    angleInput.focus();
+    angleInput.value = "90";
+    angleInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await nextTick();
+    expect(store.nodes[0]?.connectionPorts?.[0]?.outward).toEqual({ x: 1, y: 0 });
+    expect(
+      getEditorStoreRuntime(store)?.getStageProjection().nodes[0]?.connectionPorts?.[0]?.outward,
+    ).toEqual({ x: 0, y: 1 });
+    angleInput.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    angleInput.blur();
+    await nextTick();
+    expect(store.documentRevision).toBe(invalidRevision);
+    expect(angleInput.value).toBe("0");
+
+    angleInput.focus();
+    angleInput.value = "90";
+    angleInput.dispatchEvent(new Event("input", { bubbles: true }));
+    angleInput.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    angleInput.blur();
+    await nextTick();
+    expect(store.documentRevision).toBe(invalidRevision + 1);
+    expect(store.nodes[0]?.connectionPorts?.[0]).toMatchObject({
+      position: { x: 0.25, y: 0.5 },
+      outward: { x: 0, y: 1 },
+    });
+
     const descriptionInput = container.querySelector('[data-testid="connection-port-description"]');
     if (!(descriptionInput instanceof HTMLInputElement)) {
       throw new Error("Missing description input");
@@ -330,6 +402,9 @@ describe("Vue connection ports panel", () => {
     expect(roleSelect.disabled).toBe(true);
     expect(categorySelect.disabled).toBe(true);
     expect(mediumSelect.disabled).toBe(true);
+    expect(positionXInput.disabled).toBe(true);
+    expect(positionYInput.disabled).toBe(true);
+    expect(angleInput.disabled).toBe(true);
     expect(container.textContent).toContain(messages.nodeBusiness.occupiedPortSemanticsLocked);
 
     const semanticRevision = store.documentRevision;
