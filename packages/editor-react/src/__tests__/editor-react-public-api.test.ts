@@ -44,6 +44,12 @@ describe("editor-react public api", () => {
     expect(record.createPromoteVisualConnectionCommand).toBe(
       core.createPromoteVisualConnectionCommand,
     );
+    expect(record.createUpdateInstanceConnectionPortCommand).toBe(
+      core.createUpdateInstanceConnectionPortCommand,
+    );
+    expect(record.isInstanceConnectionPortEditableNode).toBe(
+      core.isInstanceConnectionPortEditableNode,
+    );
     expect(record.createTopologyBranchCommand).toBe(core.createTopologyBranchCommand);
     expect(record.EditorSchemaVersion).toBe(core.EditorSchemaVersion);
     expect(record.FIRST_ENABLED_CONNECTION_CATEGORY).toBe("process-piping");

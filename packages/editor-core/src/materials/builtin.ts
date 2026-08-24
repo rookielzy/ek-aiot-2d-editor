@@ -1,4 +1,9 @@
-import { MaterialCategory, type MaterialItem } from "../types/schema";
+import {
+  ConnectionPortRole,
+  MaterialCategory,
+  type ConnectionPort,
+  type MaterialItem,
+} from "../types/schema";
 
 export type BuiltinMaterialLabels = {
   rect: string;
@@ -7,7 +12,13 @@ export type BuiltinMaterialLabels = {
   textSingle: string;
   textMulti: string;
   chiller: string;
+  chillerChilledWaterInlet?: string;
+  chillerChilledWaterOutlet?: string;
+  chillerCoolingWaterInlet?: string;
+  chillerCoolingWaterOutlet?: string;
   pump: string;
+  pumpSuction?: string;
+  pumpDischarge?: string;
   coolingTower: string;
   plateHeatExchanger: string;
   airCompressor: string;
@@ -48,6 +59,7 @@ function createSvgMaterial(options: {
   src: string;
   width?: number;
   height?: number;
+  connectionPorts?: readonly ConnectionPort[];
 }): MaterialItem {
   return {
     type: options.type,
@@ -60,6 +72,15 @@ function createSvgMaterial(options: {
       renderType: "svg",
       src: options.src,
     },
+    ...(options.connectionPorts ? { connectionPorts: options.connectionPorts } : {}),
+  };
+}
+
+function waterPort(options: Omit<ConnectionPort, "category" | "medium">): ConnectionPort {
+  return {
+    ...options,
+    category: "process-piping",
+    medium: "water",
   };
 }
 
@@ -105,12 +126,58 @@ export function createBuiltinMaterials(labels: BuiltinMaterialLabels): MaterialI
       name: labels.chiller,
       category: MaterialCategory.HVAC,
       src: DEFAULT_MATERIAL_ICON_URLS.chiller,
+      connectionPorts: [
+        waterPort({
+          id: "chilled-water-inlet",
+          name: labels.chillerChilledWaterInlet ?? "Chilled-water inlet",
+          role: ConnectionPortRole.INLET,
+          position: { x: 0, y: 0.45 },
+          outward: { x: -1, y: 0 },
+        }),
+        waterPort({
+          id: "chilled-water-outlet",
+          name: labels.chillerChilledWaterOutlet ?? "Chilled-water outlet",
+          role: ConnectionPortRole.OUTLET,
+          position: { x: 1, y: 0.45 },
+          outward: { x: 1, y: 0 },
+        }),
+        waterPort({
+          id: "cooling-water-inlet",
+          name: labels.chillerCoolingWaterInlet ?? "Cooling-water inlet",
+          role: ConnectionPortRole.INLET,
+          position: { x: 0, y: 0.72 },
+          outward: { x: -1, y: 0 },
+        }),
+        waterPort({
+          id: "cooling-water-outlet",
+          name: labels.chillerCoolingWaterOutlet ?? "Cooling-water outlet",
+          role: ConnectionPortRole.OUTLET,
+          position: { x: 1, y: 0.72 },
+          outward: { x: 1, y: 0 },
+        }),
+      ],
     }),
     createSvgMaterial({
       type: "pump",
       name: labels.pump,
       category: MaterialCategory.HVAC,
       src: DEFAULT_MATERIAL_ICON_URLS.pump,
+      connectionPorts: [
+        waterPort({
+          id: "suction",
+          name: labels.pumpSuction ?? "Suction",
+          role: ConnectionPortRole.INLET,
+          position: { x: 0, y: 0.63 },
+          outward: { x: -1, y: 0 },
+        }),
+        waterPort({
+          id: "discharge",
+          name: labels.pumpDischarge ?? "Discharge",
+          role: ConnectionPortRole.OUTLET,
+          position: { x: 0.26, y: 0 },
+          outward: { x: 0, y: -1 },
+        }),
+      ],
     }),
     createSvgMaterial({
       type: "cooling_tower",

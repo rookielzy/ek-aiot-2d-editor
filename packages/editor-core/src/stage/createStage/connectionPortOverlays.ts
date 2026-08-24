@@ -5,6 +5,7 @@ import type { ConnectionPort, NodeInstance } from "../../types/schema";
 import type { StageUiTheme } from "../types";
 import type {
   ConnectionPortClarificationCandidate,
+  ConnectionPortEditTarget,
   ConnectionPortOverlayContext,
   ConnectionPortOverlayTarget,
 } from "./publicTypes";
@@ -16,6 +17,8 @@ interface VisiblePort {
   port: ConnectionPort;
   availability: NonNullable<ConnectionPortOverlayTarget["availability"]>;
   label?: string;
+  selected: boolean;
+  showDetails: boolean;
 }
 
 export interface ConnectionPortOverlaysHandle {
@@ -24,6 +27,7 @@ export interface ConnectionPortOverlaysHandle {
   setClarificationCandidates(
     candidates: readonly ConnectionPortClarificationCandidate[] | null,
   ): void;
+  setEditTarget(target: ConnectionPortEditTarget | null): void;
   refresh(): void;
   resolvePortAtWorldPoint(
     point: { x: number; y: number },
@@ -37,14 +41,18 @@ export function createConnectionPortOverlays(params: {
   worldLayer: Konva.Layer;
   nodeIdToNode: ReadonlyMap<string, NodeInstance>;
   getUiTheme: () => StageUiTheme;
+  getWorldScale?: () => number;
+  isPortOccupied?: (nodeId: string, portId: string) => boolean;
 }): ConnectionPortOverlaysHandle {
   let selectedNodeIds: readonly string[] = [];
   let connectionContext: ConnectionPortOverlayContext | null = null;
   let clarificationCandidates: readonly ConnectionPortClarificationCandidate[] = [];
+  let editTarget: ConnectionPortEditTarget | null = null;
 
   function collectNodePorts(
     target: ConnectionPortOverlayTarget,
     visiblePorts: Map<string, VisiblePort>,
+    presentation: { selected?: boolean; showDetails?: boolean } = {},
   ): void {
     const node = params.nodeIdToNode.get(target.nodeId);
     if (!node?.visual.visible || !node.connectionPorts?.length) return;
@@ -55,6 +63,8 @@ export function createConnectionPortOverlays(params: {
         port,
         availability: target.availability ?? "available",
         ...(target.label === undefined ? {} : { label: target.label }),
+        selected: presentation.selected === true,
+        showDetails: presentation.showDetails !== false,
       });
     }
   }
@@ -74,6 +84,25 @@ export function createConnectionPortOverlays(params: {
         visiblePorts,
       );
     }
+    if (editTarget) {
+      const node = params.nodeIdToNode.get(editTarget.nodeId);
+      for (const port of node?.connectionPorts ?? []) {
+        collectNodePorts(
+          {
+            nodeId: editTarget.nodeId,
+            portId: port.id,
+            availability: params.isPortOccupied?.(editTarget.nodeId, port.id)
+              ? "occupied"
+              : "available",
+          },
+          visiblePorts,
+          {
+            selected: port.id === editTarget.selectedPortId,
+            showDetails: port.id === editTarget.selectedPortId,
+          },
+        );
+      }
+    }
     return [...visiblePorts.values()];
   }
 
@@ -92,6 +121,8 @@ export function createConnectionPortOverlays(params: {
     const pose = projectConnectionPortPose(item.port, item.node.visual);
     const theme = params.getUiTheme();
     const unavailable = item.availability !== "available";
+    const worldScale = Math.abs(params.getWorldScale?.() ?? 1);
+    const screenUnit = worldScale > 0 && Number.isFinite(worldScale) ? 1 / worldScale : 1;
     const color =
       item.availability === "available"
         ? theme.accent
@@ -103,8 +134,8 @@ export function createConnectionPortOverlays(params: {
               ? "#dc2626"
               : "#7c3aed";
     const directionEnd = {
-      x: pose.position.x + pose.direction.x * DIRECTION_LENGTH,
-      y: pose.position.y + pose.direction.y * DIRECTION_LENGTH,
+      x: pose.position.x + pose.direction.x * DIRECTION_LENGTH * screenUnit,
+      y: pose.position.y + pose.direction.y * DIRECTION_LENGTH * screenUnit,
     };
     const direction = new Konva.Line({
       name: "connection-port-direction",
@@ -119,7 +150,7 @@ export function createConnectionPortOverlays(params: {
       name: "connection-port-marker",
       x: pose.position.x,
       y: pose.position.y,
-      radius: 6,
+      radius: 6 * screenUnit,
       fill: theme.overlaySurface,
       stroke: color,
       strokeWidth: 2,
@@ -131,13 +162,20 @@ export function createConnectionPortOverlays(params: {
       "data-node-id": item.node.id,
       "data-port-id": item.port.id,
       "data-availability": item.availability,
+      "data-selected": item.selected,
     });
     if (item.label !== undefined) marker.setAttr("data-label", item.label);
 
+    if (!item.showDetails) {
+      params.group.add(direction, marker);
+      return;
+    }
     const details = new Konva.Label({
-      x: directionEnd.x + pose.direction.x * 4,
-      y: directionEnd.y + pose.direction.y * 4,
+      x: directionEnd.x + pose.direction.x * 4 * screenUnit,
+      y: directionEnd.y + pose.direction.y * 4 * screenUnit,
       listening: false,
+      scaleX: screenUnit,
+      scaleY: screenUnit,
     });
     details.add(
       new Konva.Tag({
@@ -184,6 +222,11 @@ export function createConnectionPortOverlays(params: {
     refresh();
   }
 
+  function setEditTarget(target: ConnectionPortEditTarget | null): void {
+    editTarget = target ? { ...target } : null;
+    refresh();
+  }
+
   function resolvePortAtWorldPoint(
     point: { x: number; y: number },
     radius: number,
@@ -223,6 +266,7 @@ export function createConnectionPortOverlays(params: {
     selectedNodeIds = [];
     connectionContext = null;
     clarificationCandidates = [];
+    editTarget = null;
     params.group.destroyChildren();
     params.worldLayer.batchDraw();
   }
@@ -231,6 +275,7 @@ export function createConnectionPortOverlays(params: {
     setSelection,
     setConnectionContext,
     setClarificationCandidates,
+    setEditTarget,
     refresh,
     resolvePortAtWorldPoint,
     clear,

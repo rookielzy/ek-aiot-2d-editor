@@ -108,7 +108,13 @@ export interface ReactEditorMessages {
     textSingle: string;
     textMulti: string;
     chiller?: string;
+    chillerChilledWaterInlet?: string;
+    chillerChilledWaterOutlet?: string;
+    chillerCoolingWaterInlet?: string;
+    chillerCoolingWaterOutlet?: string;
     pump?: string;
+    pumpSuction?: string;
+    pumpDischarge?: string;
     coolingTower?: string;
     plateHeatExchanger?: string;
     airCompressor?: string;
@@ -204,6 +210,14 @@ export interface ReactEditorMessages {
   };
   nodeBusiness: {
     title: string;
+    connectionPorts: string;
+    portCount: string;
+    editPorts: string;
+    done: string;
+    portName: string;
+    portDescription: string;
+    portId: string;
+    nameConflict: string;
   };
   deviceBinding: {
     title: string;
@@ -507,7 +521,13 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     textSingle: "单行文本",
     textMulti: "多行文本",
     chiller: "主机",
+    chillerChilledWaterInlet: "冷冻水入口",
+    chillerChilledWaterOutlet: "冷冻水出口",
+    chillerCoolingWaterInlet: "冷却水入口",
+    chillerCoolingWaterOutlet: "冷却水出口",
     pump: "水泵",
+    pumpSuction: "吸入口",
+    pumpDischarge: "排出口",
     coolingTower: "冷却塔",
     plateHeatExchanger: "板换",
     airCompressor: "空压机",
@@ -604,6 +624,14 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
   },
   nodeBusiness: {
     title: "业务属性",
+    connectionPorts: "连接端口",
+    portCount: "共 {count} 个",
+    editPorts: "编辑端口",
+    done: "完成",
+    portName: "名称",
+    portDescription: "描述",
+    portId: "端口 ID",
+    nameConflict: "名称冲突",
   },
   deviceBinding: {
     title: "设备绑定",

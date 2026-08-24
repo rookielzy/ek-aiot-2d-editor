@@ -7,6 +7,7 @@ import {
 import { EditorMode, EditorTool, type SnappingConfig } from "./types/interaction";
 import type { BindingValues } from "./types/runtime";
 import { MIN_NODE_SIZE } from "./utils/render";
+import { isInstanceConnectionPortEditableNode } from "./commands/connectionPortCommands";
 import type { NodeRenderRef, StageSize } from "./stage/types";
 import { getWorldSize } from "./stage/math";
 import { createPngExporter } from "./stage/exportPng";
@@ -62,6 +63,8 @@ import { createTopologyConnectionDraft } from "./stage/createStage/topologyConne
 import { createViewTransform } from "./stage/createStage/viewTransform";
 import type {
   CreateStageOptions,
+  ConnectionPortEditIntent,
+  ConnectionPortEditTarget,
   ExportPngOptions,
   StageHandle,
 } from "./stage/createStage/publicTypes";
@@ -72,6 +75,8 @@ export type {
   AgentHighlightCandidate,
   ConnectionPortAvailability,
   ConnectionPortClarificationCandidate,
+  ConnectionPortEditIntent,
+  ConnectionPortEditTarget,
   ConnectionPortOverlayContext,
   ConnectionPortOverlayTarget,
   ConnectionRerouteRequestPayload,
@@ -176,6 +181,8 @@ export function createStage(
   const nodeIdToRender = new Map<string, NodeRenderRef>();
   const nodeIdToNode = new Map<string, NodeInstance>();
   let topologicalConnections: TopologicalConnection[] = [];
+  let connectionPortEditTarget: ConnectionPortEditTarget | null = null;
+  let refreshConnectionPortOverlaysForScale = (): void => {};
 
   const agentHighlights = createAgentHighlights({
     group: agentHighlightsGroup,
@@ -202,6 +209,7 @@ export function createStage(
     onScaleChange: () => {
       pipeEdit?.applyHandleScale();
       connectionRouteEdit?.applyHandleScale();
+      refreshConnectionPortOverlaysForScale();
     },
   });
 
@@ -236,7 +244,15 @@ export function createStage(
     worldLayer,
     nodeIdToNode,
     getUiTheme: ui.getUiTheme,
+    getWorldScale: () => worldGroup.scaleX(),
+    isPortOccupied: (nodeId, portId) =>
+      topologicalConnections.some(
+        (connection) =>
+          (connection.source.nodeId === nodeId && connection.source.portId === portId) ||
+          (connection.target.nodeId === nodeId && connection.target.portId === portId),
+      ),
   });
+  refreshConnectionPortOverlaysForScale = connectionPortOverlays.refresh;
 
   const material = createMaterialResolver({
     resolveMaterialByType: options.resolveMaterialByType,
@@ -481,6 +497,37 @@ export function createStage(
     textEditOverlay.finish({ commit: false });
   }
 
+  function setConnectionPortEditTarget(target: ConnectionPortEditTarget | null): void {
+    if (stageDestroyed) return;
+    restoreSpatialPreviews();
+    textEditOverlay.finish({ commit: false });
+    connectionPortEditTarget = target ? { ...target } : null;
+    transformer.listening(connectionPortEditTarget === null);
+    connectionPortOverlays.setEditTarget(connectionPortEditTarget);
+    input?.updateCursor();
+  }
+
+  function emitConnectionPortEditIntent(intent: ConnectionPortEditIntent): void {
+    if (intent.kind === "select") {
+      connectionPortEditTarget = { nodeId: intent.nodeId, selectedPortId: intent.portId };
+      connectionPortOverlays.setEditTarget(connectionPortEditTarget);
+    } else {
+      connectionPortEditTarget = null;
+      transformer.listening(true);
+      connectionPortOverlays.setEditTarget(null);
+    }
+    input?.updateCursor();
+    options.onConnectionPortEditIntent?.(intent);
+  }
+
+  function exitConnectionPortEdit(
+    reason: Extract<ConnectionPortEditIntent, { kind: "exit" }>["reason"],
+  ): void {
+    const target = connectionPortEditTarget;
+    if (!target) return;
+    emitConnectionPortEditIntent({ kind: "exit", nodeId: target.nodeId, reason });
+  }
+
   input = createInput({
     stageId,
     activateStage: () => {
@@ -511,6 +558,9 @@ export function createStage(
     connectionRouteEdit,
     topologyConnectionDraft,
     textEditOverlay,
+    connectionPortOverlays,
+    getConnectionPortEditTarget: () => connectionPortEditTarget,
+    onConnectionPortEditIntent: emitConnectionPortEditIntent,
     requestSelectionChange: selection.requestSelectionChange,
     requestToolChange: modeTool.requestToolChange,
     onNodesVisualPatch: options.onNodesVisualPatch,
@@ -680,6 +730,7 @@ export function createStage(
     stage,
     setMode: (mode) => {
       modeTool.setMode(mode);
+      if (mode !== EditorMode.EDIT) exitConnectionPortEdit("mode-change");
       connectionRouteEdit?.syncHandles();
     },
     setTool: (tool) => {
@@ -693,6 +744,18 @@ export function createStage(
       if (stageDestroyed) return;
       lifecycleGeneration += 1;
       nodeRefresh.setNodes(nodes);
+      if (connectionPortEditTarget) {
+        const targetNode = nodeIdToNode.get(connectionPortEditTarget.nodeId);
+        if (
+          !targetNode ||
+          !isInstanceConnectionPortEditableNode(
+            targetNode,
+            material.resolveRenderTypeForNodeType(targetNode.type),
+          )
+        ) {
+          exitConnectionPortEdit("target-lost");
+        }
+      }
       connectionRouteCrossings.sync(nodes, topologicalConnections);
       connectionRouteEdit?.syncHandles();
       agentHighlights.refresh();
@@ -709,11 +772,21 @@ export function createStage(
       connectionRouteCrossings.sync([...nodeIdToNode.values()], topologicalConnections);
       topologyConnectionDraft.refresh();
       connectionRouteEdit?.syncHandles();
+      connectionPortOverlays.refresh();
     },
-    setSelection: selection.setSelection,
+    setSelection: (selectedNodeIds) => {
+      if (
+        connectionPortEditTarget &&
+        (selectedNodeIds.length !== 1 || selectedNodeIds[0] !== connectionPortEditTarget.nodeId)
+      ) {
+        exitConnectionPortEdit("selection-change");
+      }
+      selection.setSelection(selectedNodeIds);
+    },
     setConnectionPortContext: (context) => connectionPortOverlays.setConnectionContext(context),
     setConnectionPortClarification: (candidates) =>
       connectionPortOverlays.setClarificationCandidates(candidates),
+    setConnectionPortEditTarget,
     setAgentHighlights: agentHighlights.setHighlights,
     clearAgentHighlights: agentHighlights.clear,
     setBindingValues,

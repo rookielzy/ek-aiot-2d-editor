@@ -1,0 +1,188 @@
+import { isTextNodeType } from "../utils/nodeTypes";
+import { fallbackRenderTypeForNodeType } from "../utils/render";
+import type { MaterialRenderType } from "../types/schema";
+import { issueDocumentCommand } from "./commandIssuer";
+import { commandInputTypeError, requireNonBlankIdentity } from "./contentCommandSupport";
+import type { DocumentCommand } from "./types";
+
+export const ConnectionPortCommandErrorCode = {
+  OBJECT_NOT_FOUND: "object_not_found",
+  INELIGIBLE_OBJECT: "ineligible_object",
+  PORT_NOT_FOUND: "port_not_found",
+  INVALID_PORT_INPUT: "invalid_port_input",
+  DUPLICATE_PORT_NAME: "duplicate_port_name",
+} as const;
+
+export type ConnectionPortCommandErrorCode =
+  (typeof ConnectionPortCommandErrorCode)[keyof typeof ConnectionPortCommandErrorCode];
+
+export interface InstanceConnectionPortEditableNode {
+  readonly type: string;
+  readonly visual: { readonly width: number; readonly height: number };
+  readonly geometryData?: { readonly kind: string };
+}
+
+export type UpdateInstanceConnectionPortPatch = {
+  readonly name?: string;
+  readonly description?: string | null;
+};
+
+export type UpdateInstanceConnectionPortCommandInput = {
+  readonly nodeId: string;
+  readonly portId: string;
+  readonly patch: UpdateInstanceConnectionPortPatch;
+  readonly objectRenderType?: MaterialRenderType | null;
+};
+
+export type UpdateInstanceConnectionPortCommandOutput = {
+  readonly nodeId: string;
+  readonly portId: string;
+};
+
+type UpdateInstanceConnectionPortIntent = {
+  nodeId: string;
+  portId: string;
+  patch: { name?: string; description?: string | null };
+  objectRenderType: MaterialRenderType | null;
+};
+
+function domainError(
+  code: ConnectionPortCommandErrorCode,
+  message: string,
+  details: { nodeId: string; portId?: string; name?: string },
+) {
+  return { domainError: { code, message, details } };
+}
+
+export function isInstanceConnectionPortEditableNode(
+  node: InstanceConnectionPortEditableNode,
+  objectRenderType: MaterialRenderType | null = null,
+): boolean {
+  if (!Number.isFinite(node.visual.width) || !Number.isFinite(node.visual.height)) return false;
+  if (node.visual.width <= 0 || node.visual.height <= 0) return false;
+  if (isTextNodeType(node.type)) return false;
+  if (node.type === "pipe_path" || node.type === "connection_route" || node.type === "group") {
+    return false;
+  }
+  if (node.geometryData !== undefined) return false;
+  const renderType = fallbackRenderTypeForNodeType(node.type) ?? objectRenderType;
+  return (
+    renderType === "rect" ||
+    renderType === "circle" ||
+    renderType === "polygon" ||
+    renderType === "image" ||
+    renderType === "svg"
+  );
+}
+
+function projectPatch(
+  patch: UpdateInstanceConnectionPortPatch,
+): UpdateInstanceConnectionPortIntent["patch"] {
+  if (typeof patch !== "object" || patch === null || Array.isArray(patch)) {
+    throw commandInputTypeError("Connection port patch", "expected an object");
+  }
+  const keys = Object.keys(patch);
+  if (keys.some((key) => key !== "name" && key !== "description")) {
+    throw commandInputTypeError(
+      "Connection port patch",
+      "expected only name and description fields",
+    );
+  }
+
+  const projected: UpdateInstanceConnectionPortIntent["patch"] = {};
+  if (Object.prototype.hasOwnProperty.call(patch, "name")) {
+    if (typeof patch.name !== "string") {
+      throw commandInputTypeError("Connection port name", "expected a string");
+    }
+    projected.name = patch.name.trim();
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, "description")) {
+    if (patch.description !== null && typeof patch.description !== "string") {
+      throw commandInputTypeError("Connection port description", "expected a string or null");
+    }
+    const description = patch.description?.trim() ?? "";
+    projected.description = description.length > 0 ? description : null;
+  }
+  return projected;
+}
+
+export function createUpdateInstanceConnectionPortCommand(
+  input: UpdateInstanceConnectionPortCommandInput,
+): DocumentCommand<UpdateInstanceConnectionPortCommandOutput> {
+  const intent: UpdateInstanceConnectionPortIntent = {
+    nodeId: requireNonBlankIdentity(input.nodeId, "Object ID"),
+    portId: requireNonBlankIdentity(input.portId, "Connection port ID"),
+    patch: projectPatch(input.patch),
+    objectRenderType: input.objectRenderType ?? null,
+  };
+
+  return issueDocumentCommand(
+    { type: "connection-port.update-instance" },
+    intent,
+    (draft, frozenIntent) => {
+      const nodeIndex = draft.nodes.findIndex((node) => node.id === frozenIntent.nodeId);
+      const node = draft.nodes[nodeIndex];
+      if (!node) {
+        return domainError(
+          ConnectionPortCommandErrorCode.OBJECT_NOT_FOUND,
+          "Connection-port owner was not found",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+      if (!isInstanceConnectionPortEditableNode(node, frozenIntent.objectRenderType)) {
+        return domainError(
+          ConnectionPortCommandErrorCode.INELIGIBLE_OBJECT,
+          "Object cannot own editable instance connection ports",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+
+      const portIndex = node.connectionPorts?.findIndex((port) => port.id === frozenIntent.portId);
+      const port = portIndex === undefined ? undefined : node.connectionPorts?.[portIndex];
+      if (portIndex === undefined || portIndex < 0 || !port) {
+        return domainError(
+          ConnectionPortCommandErrorCode.PORT_NOT_FOUND,
+          "Connection port was not found",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+
+      const nextName = frozenIntent.patch.name ?? port.name;
+      if (nextName.length === 0) {
+        return domainError(
+          ConnectionPortCommandErrorCode.INVALID_PORT_INPUT,
+          "Connection port name must not be blank",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId },
+        );
+      }
+      if (
+        nextName !== port.name &&
+        node.connectionPorts?.some(
+          (candidate) => candidate.id !== port.id && candidate.name.trim() === nextName,
+        )
+      ) {
+        return domainError(
+          ConnectionPortCommandErrorCode.DUPLICATE_PORT_NAME,
+          "Connection port name must be unique within its object",
+          { nodeId: frozenIntent.nodeId, portId: frozenIntent.portId, name: nextName },
+        );
+      }
+
+      const nextPort = { ...port, name: nextName };
+      if (Object.prototype.hasOwnProperty.call(frozenIntent.patch, "description")) {
+        if (frozenIntent.patch.description === null) {
+          delete nextPort.description;
+        } else {
+          nextPort.description = frozenIntent.patch.description;
+        }
+      }
+
+      const nextPorts = [...(node.connectionPorts ?? [])];
+      nextPorts.splice(portIndex, 1, nextPort);
+      const nextNodes = [...draft.nodes];
+      nextNodes.splice(nodeIndex, 1, { ...node, connectionPorts: nextPorts });
+      draft.nodes = nextNodes;
+      return { output: { nodeId: node.id, portId: port.id } };
+    },
+  );
+}

@@ -141,6 +141,8 @@ describe("visual connection promotion panel", () => {
           messages: resolveEditorMessages("zh-CN", {}),
           themeTokens,
           cssVars: toEditorCssVars(themeTokens),
+          connectionPortEditTarget: null,
+          setConnectionPortEditTarget: () => undefined,
         });
         return () => h(VisualConnectionPromotionPanel, { node: pipeProp, editable: true });
       },

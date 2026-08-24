@@ -33,6 +33,15 @@ describe("Vue builtin materials", () => {
 
     const englishMaterials = createBuiltinMaterials(EN_US_MESSAGES.materials);
     expect(englishMaterials.find((material) => material.type === "chiller")?.name).toBe("Chiller");
+    expect(
+      englishMaterials.find((material) => material.type === "chiller")?.connectionPorts?.[0]?.name,
+    ).toBe("Chilled-water inlet");
+    expect(
+      englishMaterials.find((material) => material.type === "chiller")?.connectionPorts?.[3]?.name,
+    ).toBe("Cooling-water outlet");
+    expect(
+      englishMaterials.find((material) => material.type === "pump")?.connectionPorts?.[1]?.name,
+    ).toBe("Discharge");
     expect(englishMaterials.find((material) => material.type === "flow_meter")?.name).toBe(
       "Flow Meter",
     );

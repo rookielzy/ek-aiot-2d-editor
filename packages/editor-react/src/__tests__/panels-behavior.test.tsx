@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -112,6 +112,7 @@ function createMockStageHandle(): StageHandle {
     setSelection: vi.fn(),
     setConnectionPortContext: vi.fn(),
     setConnectionPortClarification: vi.fn(),
+    setConnectionPortEditTarget: vi.fn(),
     setAgentHighlights: vi.fn(),
     clearAgentHighlights: vi.fn(),
     setBindingValues: vi.fn(),
@@ -294,6 +295,107 @@ describe("React sidebar panels behavior", () => {
     });
     expect(controller.getSnapshot().singleSelectedNode?.visual.x).toBe(42);
 
+    await act(async () => root.unmount());
+  });
+
+  it("连接端口面板进入同一身份并让标签终点只提交一次", async () => {
+    const node = createRectNode("equipment");
+    node.connectionPorts = [
+      {
+        id: "supply",
+        name: "Supply",
+        role: "outlet",
+        category: "process-piping",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 1, y: 0 },
+      },
+      {
+        id: "legacy",
+        name: "Supply",
+        role: "inlet",
+        category: "process-piping",
+        position: { x: 0, y: 0.5 },
+        outward: { x: -1, y: 0 },
+      },
+    ];
+    const controller = createEditorController({
+      initialDocument: createDoc([node]),
+      initialSession: { materials: createBuiltinMaterials(), selectedNodeIds: ["equipment"] },
+    });
+    const patchPort = vi.spyOn(controller.actions, "patchInstanceConnectionPort");
+
+    function Harness() {
+      const [target, setTarget] = useState<
+        import("@ek-aiot/2d-editor-core").ConnectionPortEditTarget | null
+      >(null);
+      return (
+        <NodePropertiesPanel
+          editable
+          messages={DEFAULT_REACT_EDITOR_MESSAGES}
+          connectionPortEditTarget={target}
+          onConnectionPortEditTargetChange={setTarget}
+        />
+      );
+    }
+
+    const { container, root } = await render(
+      <EditorControllerProvider controller={controller}>
+        <Harness />
+      </EditorControllerProvider>,
+    );
+    expect(container.textContent).toContain("共 2 个");
+    await click(
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "编辑端口",
+      ) ?? null,
+    );
+    expect(container.querySelectorAll('[data-conflict="true"]')).toHaveLength(2);
+
+    const nameInput = container.querySelector('[data-testid="connection-port-name"]');
+    if (!(nameInput instanceof HTMLInputElement)) throw new Error("Missing port name input");
+    const revision = controller.getSnapshot().documentRevision;
+    await act(async () => nameInput.focus());
+    await changeInput(nameInput, "  Chilled supply  ");
+    await act(async () => {
+      nameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      nameInput.blur();
+    });
+    expect(controller.getSnapshot().documentRevision).toBe(revision + 1);
+    expect(patchPort).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().singleSelectedNode?.connectionPorts?.[0]?.name).toBe(
+      "Chilled supply",
+    );
+
+    const descriptionInput = container.querySelector('[data-testid="connection-port-description"]');
+    if (!(descriptionInput instanceof HTMLInputElement)) {
+      throw new Error("Missing port description input");
+    }
+    const descriptionRevision = controller.getSnapshot().documentRevision;
+    await act(async () => descriptionInput.focus());
+    await changeInput(descriptionInput, "  Primary loop  ");
+    await act(async () => descriptionInput.blur());
+    expect(controller.getSnapshot().documentRevision).toBe(descriptionRevision + 1);
+    expect(patchPort).toHaveBeenCalledTimes(2);
+    expect(controller.getSnapshot().singleSelectedNode?.connectionPorts?.[0]?.description).toBe(
+      "Primary loop",
+    );
+
+    const stableRevision = controller.getSnapshot().documentRevision;
+    await act(async () => nameInput.focus());
+    await changeInput(nameInput, "   ");
+    await act(async () => {
+      nameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      nameInput.blur();
+    });
+    expect(controller.getSnapshot().documentRevision).toBe(stableRevision);
+    expect(patchPort).toHaveBeenCalledTimes(3);
+    expect(nameInput.value).toBe("Chilled supply");
+
+    await click(
+      [...container.querySelectorAll("button")].find((button) => button.textContent === "完成") ??
+        null,
+    );
+    expect(container.querySelector('[data-testid="connection-port-name"]')).toBeNull();
     await act(async () => root.unmount());
   });
 

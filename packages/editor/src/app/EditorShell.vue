@@ -54,6 +54,8 @@ import { useResolvedEditorTheme } from "./composables/useResolvedEditorTheme";
 import { provideEditorUiRuntime } from "./editorUiRuntimeContext";
 import { resolveEditorUiThemeTokens, toEditorCssVars } from "./resolveEditorUiTheme";
 import type {
+  ConnectionPortEditIntent,
+  ConnectionPortEditTarget,
   RuntimeDatasetKeyConflict,
   RuntimeDatasetVariableValues,
   RuntimeHttpDatasetConnectorError,
@@ -113,6 +115,7 @@ const agentRuntime = shallowRef<EditorAgentRuntime | null>(null);
 const pendingAgentHighlights = shallowRef<Parameters<StageHandle["setAgentHighlights"]>[0] | null>(
   null,
 );
+const connectionPortEditTarget = shallowRef<ConnectionPortEditTarget | null>(null);
 
 const agentHighlightPort = {
   show(request: { candidates: readonly { targetId: string; label: string }[] }): void {
@@ -251,6 +254,13 @@ provideEditorUiRuntime({
   get cssVars() {
     return resolvedCssVars.value;
   },
+  get connectionPortEditTarget() {
+    return connectionPortEditTarget.value;
+  },
+  setConnectionPortEditTarget(target) {
+    connectionPortEditTarget.value = target ? { ...target } : null;
+    stageHandle.value?.setConnectionPortEditTarget(connectionPortEditTarget.value);
+  },
 });
 
 watch(
@@ -263,7 +273,13 @@ watch(
 
 function onCanvasReady(handle: StageHandle): void {
   stageHandle.value = handle;
+  handle.setConnectionPortEditTarget(connectionPortEditTarget.value);
   if (pendingAgentHighlights.value) handle.setAgentHighlights(pendingAgentHighlights.value);
+}
+
+function onConnectionPortEditIntent(intent: ConnectionPortEditIntent): void {
+  connectionPortEditTarget.value =
+    intent.kind === "select" ? { nodeId: intent.nodeId, selectedPortId: intent.portId } : null;
 }
 
 function showPropertiesWorkspace(): void {
@@ -331,6 +347,13 @@ onBeforeUnmount(() => {
   agentRuntime.value?.dispose();
   disposeEditorOwner(store, owner);
 });
+
+watch(
+  () => props.mode,
+  (mode) => {
+    if (mode !== EditorMode.EDIT) connectionPortEditTarget.value = null;
+  },
+);
 </script>
 
 <template>
@@ -362,7 +385,9 @@ onBeforeUnmount(() => {
             class="h-full w-full"
             :mode="props.mode"
             :binding-values="resolvedBindingValues"
+            :connection-port-edit-target="connectionPortEditTarget"
             @ready="onCanvasReady"
+            @connection-port-edit-intent="onConnectionPortEditIntent"
           />
           <button
             v-if="agentWorkspaceEnabled"

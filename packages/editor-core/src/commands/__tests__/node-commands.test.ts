@@ -382,6 +382,7 @@ describe("node content commands", () => {
     expect(commandApi).toHaveProperty("createAddNodeFromMaterialCommand");
     expect(commandApi).toHaveProperty("createSetNodeTextCommand");
     expect(commandApi).toHaveProperty("createSetNodesNameCommand");
+    expect(commandApi).toHaveProperty("createUpdateInstanceConnectionPortCommand");
     expect(commandApi).toHaveProperty("createSetNodeDeviceInfoCommand");
     expect(commandApi).not.toHaveProperty("resolveNodesWithAddedMaterial");
     expect(commandApi).not.toHaveProperty("resolveNodesWithText");
@@ -389,6 +390,7 @@ describe("node content commands", () => {
     expect(packageRoot).toHaveProperty("createAddNodeFromMaterialCommand");
     expect(packageRoot).toHaveProperty("createSetNodeTextCommand");
     expect(packageRoot).toHaveProperty("createSetNodesNameCommand");
+    expect(packageRoot).toHaveProperty("createUpdateInstanceConnectionPortCommand");
     expect(packageRoot).toHaveProperty("createSetNodeDeviceInfoCommand");
   });
 });

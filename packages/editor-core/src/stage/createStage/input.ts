@@ -20,6 +20,8 @@ import type { PipeEditHandle } from "./pipeEdit";
 import type { ConnectionRouteEditHandle } from "./connectionRouteEdit";
 import type { SnapGuidesHandle } from "./snapGuides";
 import type { TopologyConnectionDraftHandle } from "./topologyConnectionDraft";
+import type { ConnectionPortOverlaysHandle } from "./connectionPortOverlays";
+import type { ConnectionPortEditIntent, ConnectionPortEditTarget } from "./publicTypes";
 import { createPointerMoveHandlers, type InputPointerState } from "./inputPointerMove";
 import type { ViewTransformHandle } from "./viewTransform";
 
@@ -71,6 +73,9 @@ export function createInput(params: {
   connectionRouteEdit?: ConnectionRouteEditHandle | null;
   topologyConnectionDraft?: TopologyConnectionDraftHandle;
   textEditOverlay: TextEditOverlayHandle;
+  connectionPortOverlays?: ConnectionPortOverlaysHandle | null;
+  getConnectionPortEditTarget?: () => ConnectionPortEditTarget | null;
+  onConnectionPortEditIntent?: (intent: ConnectionPortEditIntent) => void;
 
   requestSelectionChange: (selectedNodeIds: string[]) => boolean;
   requestToolChange: (tool: EditorToolValue) => boolean;
@@ -127,6 +132,11 @@ export function createInput(params: {
 
     if (spacePressed) {
       params.content.style.cursor = "grab";
+      return;
+    }
+
+    if (isEditMode() && params.getConnectionPortEditTarget?.()) {
+      params.content.style.cursor = "pointer";
       return;
     }
 
@@ -260,6 +270,21 @@ export function createInput(params: {
   }
 
   function onKeyDown(event: KeyboardEvent): void {
+    const connectionPortEditTarget = params.getConnectionPortEditTarget?.();
+    if (
+      event.key === "Escape" &&
+      params.isActiveStage() &&
+      connectionPortEditTarget &&
+      !isEditableTarget(event.target)
+    ) {
+      preventDefault(event);
+      params.onConnectionPortEditIntent?.({
+        kind: "exit",
+        reason: "escape",
+        nodeId: connectionPortEditTarget.nodeId,
+      });
+      return;
+    }
     if (event.key === "Escape" && params.isActiveStage() && hasSpatialPreview()) {
       preventDefault(event);
       if (isEditMode()) {
@@ -426,6 +451,27 @@ export function createInput(params: {
     if (spacePressed) return;
     if (!isEditMode()) return;
 
+    const connectionPortEditTarget = params.getConnectionPortEditTarget?.();
+    if (connectionPortEditTarget) {
+      resetSelectionGesture();
+      resetNodeDragGesture();
+      const pointer = setPointerPositions(event);
+      if (!pointer) return;
+      preventDefault(event);
+      const pointerWorld = viewportPointerToWorld(pointer);
+      if (!pointerWorld) return;
+      const scale = Math.abs(params.worldGroup.scaleX()) || 1;
+      const hit = params.connectionPortOverlays?.resolvePortAtWorldPoint(pointerWorld, 10 / scale);
+      if (hit?.nodeId === connectionPortEditTarget.nodeId) {
+        params.onConnectionPortEditIntent?.({
+          kind: "select",
+          nodeId: hit.nodeId,
+          portId: hit.portId,
+        });
+      }
+      return;
+    }
+
     const tool = params.getTool();
     if (tool === EditorTool.CONNECT_TOPOLOGY) {
       resetSelectionGesture();
@@ -546,6 +592,10 @@ export function createInput(params: {
     if (state.panning) return;
     if (event.button !== 0) return;
     if (params.textEditOverlay.isActive()) return;
+    if (params.getConnectionPortEditTarget?.()) {
+      preventDefault(event);
+      return;
+    }
 
     const tool = params.getTool();
     if (tool === EditorTool.DRAW_PIPE) {

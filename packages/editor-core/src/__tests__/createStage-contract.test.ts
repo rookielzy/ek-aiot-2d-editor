@@ -11,6 +11,7 @@ interface CreateStageTestSpies {
   setConnectionPortSelection: ReturnType<typeof vi.fn<(ids: readonly string[]) => void>>;
   setConnectionPortContext: ReturnType<typeof vi.fn<(context: unknown) => void>>;
   setConnectionPortClarification: ReturnType<typeof vi.fn<(candidates: unknown[] | null) => void>>;
+  setConnectionPortEditTarget: ReturnType<typeof vi.fn<(target: unknown) => void>>;
   refreshConnectionPortOverlays: ReturnType<typeof vi.fn>;
   clearConnectionPortOverlays: ReturnType<typeof vi.fn>;
   syncConnectionRouteCrossings: ReturnType<typeof vi.fn>;
@@ -55,6 +56,9 @@ async function setupCreateStageModule(): Promise<{
     setConnectionPortClarification: (
       candidates: Array<{ nodeId: string; portId: string; label: string }> | null,
     ) => void;
+    setConnectionPortEditTarget: (
+      target: { nodeId: string; selectedPortId?: string } | null,
+    ) => void;
     setAgentHighlights: (candidates: Array<{ targetId: string; label: string }>) => void;
     clearAgentHighlights: () => void;
     setBindingValues: (values: Record<string, unknown>) => void;
@@ -88,6 +92,7 @@ async function setupCreateStageModule(): Promise<{
     setConnectionPortSelection: vi.fn(),
     setConnectionPortContext: vi.fn(),
     setConnectionPortClarification: vi.fn(),
+    setConnectionPortEditTarget: vi.fn(),
     refreshConnectionPortOverlays: vi.fn(),
     clearConnectionPortOverlays: vi.fn(),
     syncConnectionRouteCrossings: vi.fn(),
@@ -175,6 +180,7 @@ async function setupCreateStageModule(): Promise<{
       setSelection: spies.setConnectionPortSelection,
       setConnectionContext: spies.setConnectionPortContext,
       setClarificationCandidates: spies.setConnectionPortClarification,
+      setEditTarget: spies.setConnectionPortEditTarget,
       refresh: spies.refreshConnectionPortOverlays,
       clear: spies.clearConnectionPortOverlays,
     }),
@@ -330,7 +336,7 @@ async function setupCreateStageModule(): Promise<{
         selectionRect: {},
         verticalGuideLine: {},
         horizontalGuideLine: {},
-        transformer: {},
+        transformer: { listening: vi.fn() },
       };
     },
   }));
@@ -399,6 +405,9 @@ async function setupCreateStageModule(): Promise<{
       setConnectionPortClarification: (
         candidates: Array<{ nodeId: string; portId: string; label: string }> | null,
       ) => void;
+      setConnectionPortEditTarget: (
+        target: { nodeId: string; selectedPortId?: string } | null,
+      ) => void;
       setAgentHighlights: (candidates: Array<{ targetId: string; label: string }>) => void;
       clearAgentHighlights: () => void;
       setBindingValues: (values: Record<string, unknown>) => void;
@@ -449,6 +458,8 @@ describe("createStage contract", () => {
     stage.setConnectionPortContext(null);
     stage.setConnectionPortClarification([{ nodeId: "n-2", portId: "outlet", label: "2" }]);
     stage.setConnectionPortClarification(null);
+    stage.setConnectionPortEditTarget({ nodeId: "n-1", selectedPortId: "outlet" });
+    stage.setConnectionPortEditTarget(null);
     stage.setAgentHighlights([{ targetId: "n-2", label: "2" }]);
     stage.clearAgentHighlights();
     stage.setBindingValues({ "device-1:temp": 25 });
@@ -491,6 +502,11 @@ describe("createStage contract", () => {
     ]);
     expect(spies.setConnectionPortClarification).toHaveBeenNthCalledWith(2, null);
     expect(spies.setConnectionPortClarification).toHaveBeenCalledTimes(2);
+    expect(spies.setConnectionPortEditTarget).toHaveBeenNthCalledWith(1, {
+      nodeId: "n-1",
+      selectedPortId: "outlet",
+    });
+    expect(spies.setConnectionPortEditTarget).toHaveBeenNthCalledWith(2, null);
     expect(spies.clearAgentHighlights).toHaveBeenCalledTimes(1);
     expect(spies.refreshConnectionPortOverlays).toHaveBeenCalled();
     expect(spies.syncConnectionRouteCrossings).toHaveBeenCalledTimes(2);

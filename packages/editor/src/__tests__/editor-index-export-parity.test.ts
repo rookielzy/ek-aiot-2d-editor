@@ -61,6 +61,12 @@ describe("editor index export parity", () => {
     expect(editorIndex.createPromoteVisualConnectionCommand).toBe(
       core.createPromoteVisualConnectionCommand,
     );
+    expect(editorIndex.createUpdateInstanceConnectionPortCommand).toBe(
+      core.createUpdateInstanceConnectionPortCommand,
+    );
+    expect(editorIndex.isInstanceConnectionPortEditableNode).toBe(
+      core.isInstanceConnectionPortEditableNode,
+    );
     expect(editorIndex.mapRuntimeDatasetResponse).toBe(core.mapRuntimeDatasetResponse);
     expect(editorIndex.buildRuntimeDatasetFetchRequest).toBe(core.buildRuntimeDatasetFetchRequest);
     expect(editorIndex.createTopologyBranchCommand).toBe(core.createTopologyBranchCommand);

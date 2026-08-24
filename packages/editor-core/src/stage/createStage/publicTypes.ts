@@ -33,6 +33,7 @@ export interface CreateStageOptions {
   onTopologyReconnectCommit?: (payload: TopologyReconnectCommitPayload) => void;
   onConnectionRouteWaypointsCommit?: (payload: ConnectionRouteWaypointsCommitPayload) => void;
   onConnectionRerouteRequest?: (payload: ConnectionRerouteRequestPayload) => void;
+  onConnectionPortEditIntent?: (intent: ConnectionPortEditIntent) => void;
   onToolRequest?: (tool: EditorToolValue) => void;
   resolveMaterialByType?: (type: string) => MaterialItem | null;
 }
@@ -85,6 +86,19 @@ export interface ConnectionPortOverlayContext {
   targets: readonly ConnectionPortOverlayTarget[];
 }
 
+export interface ConnectionPortEditTarget {
+  nodeId: string;
+  selectedPortId?: string;
+}
+
+export type ConnectionPortEditIntent =
+  | { kind: "select"; nodeId: string; portId: string }
+  | {
+      kind: "exit";
+      nodeId: string;
+      reason: "escape" | "selection-change" | "mode-change" | "target-lost";
+    };
+
 export interface ConnectionPortClarificationCandidate {
   nodeId: string;
   portId: string;
@@ -106,6 +120,7 @@ export interface StageHandle {
   setConnectionPortClarification: (
     candidates: readonly ConnectionPortClarificationCandidate[] | null,
   ) => void;
+  setConnectionPortEditTarget: (target: ConnectionPortEditTarget | null) => void;
   setAgentHighlights: (candidates: readonly AgentHighlightCandidate[]) => void;
   clearAgentHighlights: () => void;
   setBindingValues: (bindingValues: BindingValues) => void;

@@ -123,6 +123,7 @@ function createStageHandle(): StageHandle {
     setSelection: vi.fn(),
     setConnectionPortContext: vi.fn(),
     setConnectionPortClarification: vi.fn(),
+    setConnectionPortEditTarget: vi.fn(),
     setAgentHighlights: vi.fn(),
     clearAgentHighlights: vi.fn(),
     setBindingValues: vi.fn(),
@@ -173,6 +174,8 @@ describe("CanvasHost transform recovery", () => {
           messages: resolveEditorMessages("zh-CN", {}),
           themeTokens,
           cssVars: toEditorCssVars(themeTokens),
+          connectionPortEditTarget: null,
+          setConnectionPortEditTarget: vi.fn(),
         });
         return () => h(CanvasHost, { mode: EditorMode.EDIT, bindingValues: {} });
       },

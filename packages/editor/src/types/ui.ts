@@ -121,7 +121,13 @@ export interface EditorMessages {
     textSingle: string;
     textMulti: string;
     chiller: string;
+    chillerChilledWaterInlet?: string;
+    chillerChilledWaterOutlet?: string;
+    chillerCoolingWaterInlet?: string;
+    chillerCoolingWaterOutlet?: string;
     pump: string;
+    pumpSuction?: string;
+    pumpDischarge?: string;
     coolingTower: string;
     plateHeatExchanger?: string;
     airCompressor?: string;
@@ -295,6 +301,14 @@ export interface EditorMessages {
   };
   nodeBusiness: {
     title: string;
+    connectionPorts: string;
+    portCount: string;
+    editPorts: string;
+    done: string;
+    portName: string;
+    portDescription: string;
+    portId: string;
+    nameConflict: string;
   };
   deviceBinding: {
     title: string;

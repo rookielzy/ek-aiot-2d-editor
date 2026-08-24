@@ -13,7 +13,13 @@ const MATERIAL_LABELS: BuiltinMaterialLabels = {
   textSingle: "单行文本",
   textMulti: "多行文本",
   chiller: "主机",
+  chillerChilledWaterInlet: "冷冻水入口",
+  chillerChilledWaterOutlet: "冷冻水出口",
+  chillerCoolingWaterInlet: "冷却水入口",
+  chillerCoolingWaterOutlet: "冷却水出口",
   pump: "水泵",
+  pumpSuction: "吸入口",
+  pumpDischarge: "排出口",
   coolingTower: "冷却塔",
   plateHeatExchanger: "板换",
   airCompressor: "空压机",
@@ -78,5 +84,67 @@ describe("builtin materials", () => {
       expect(material.defaultVisual.renderType).toBe("svg");
       expect(material.defaultVisual.src).toMatch(/\.svg$/);
     }
+
+    expect(
+      materials.filter((material) => material.connectionPorts?.length).map(({ type }) => type),
+    ).toEqual(["chiller", "pump"]);
+    expect(materials.find(({ type }) => type === "chiller")?.connectionPorts).toEqual([
+      {
+        id: "chilled-water-inlet",
+        name: "冷冻水入口",
+        role: "inlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 0, y: 0.45 },
+        outward: { x: -1, y: 0 },
+      },
+      {
+        id: "chilled-water-outlet",
+        name: "冷冻水出口",
+        role: "outlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 1, y: 0.45 },
+        outward: { x: 1, y: 0 },
+      },
+      {
+        id: "cooling-water-inlet",
+        name: "冷却水入口",
+        role: "inlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 0, y: 0.72 },
+        outward: { x: -1, y: 0 },
+      },
+      {
+        id: "cooling-water-outlet",
+        name: "冷却水出口",
+        role: "outlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 1, y: 0.72 },
+        outward: { x: 1, y: 0 },
+      },
+    ]);
+    expect(materials.find(({ type }) => type === "pump")?.connectionPorts).toEqual([
+      {
+        id: "suction",
+        name: "吸入口",
+        role: "inlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 0, y: 0.63 },
+        outward: { x: -1, y: 0 },
+      },
+      {
+        id: "discharge",
+        name: "排出口",
+        role: "outlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 0.26, y: 0 },
+        outward: { x: 0, y: -1 },
+      },
+    ]);
   });
 });

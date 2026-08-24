@@ -1,0 +1,179 @@
+import { createPinia, setActivePinia } from "pinia";
+import { createApp, defineComponent, h, nextTick, ref } from "vue";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  EditorSchemaVersion,
+  type ConnectionPortEditTarget,
+  type NodeInstance,
+} from "@ek-aiot/2d-editor-core";
+import ConnectionPortsPanel from "../app/components/panels/node/ConnectionPortsPanel.vue";
+import { provideEditorUiRuntime } from "../app/editorUiRuntimeContext";
+import { resolveEditorUiThemeTokens, toEditorCssVars } from "../app/resolveEditorUiTheme";
+import { resolveEditorMessages } from "../i18n/messages";
+import { createEditorStore } from "../stores/editor.store";
+import { provideEditorStore } from "../stores/editorStoreContext";
+
+function buildNode(): NodeInstance {
+  return {
+    id: "equipment",
+    type: "rect",
+    name: "Equipment",
+    visual: {
+      x: 0,
+      y: 0,
+      width: 120,
+      height: 80,
+      rotation: 0,
+      zIndex: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#ffffff",
+      stroke: "#000000",
+      strokeWidth: 1,
+    },
+    connectionPorts: [
+      {
+        id: "supply",
+        name: "Supply",
+        role: "outlet",
+        category: "process-piping",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 1, y: 0 },
+      },
+      {
+        id: "return",
+        name: "Return",
+        role: "inlet",
+        category: "process-piping",
+        position: { x: 0, y: 0.5 },
+        outward: { x: -1, y: 0 },
+      },
+    ],
+    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+  };
+}
+
+function click(button: Element | null): void {
+  if (!(button instanceof HTMLButtonElement)) throw new Error("Missing button");
+  button.click();
+}
+
+describe("Vue connection ports panel", () => {
+  it("enters, selects, commits once, cancels, and exits through canonical shell state", async () => {
+    setActivePinia(createPinia());
+    const store = createEditorStore(`connection-ports-${crypto.randomUUID()}`)();
+    store.resetDocument(
+      {
+        schemaVersion: EditorSchemaVersion,
+        canvas: store.exportDocument().canvas,
+        nodes: [buildNode()],
+        topologicalConnections: [],
+      },
+      "test",
+    );
+    const target = ref<ConnectionPortEditTarget | null>(null);
+    const patchPort = vi.spyOn(store, "patchInstanceConnectionPort");
+    const messages = resolveEditorMessages("zh-CN", {});
+    const themeTokens = resolveEditorUiThemeTokens("light");
+    const root = defineComponent({
+      setup() {
+        provideEditorStore(store);
+        provideEditorUiRuntime({
+          themeMode: "light",
+          resolvedTheme: "light",
+          locale: "zh-CN",
+          messages,
+          themeTokens,
+          cssVars: toEditorCssVars(themeTokens),
+          get connectionPortEditTarget() {
+            return target.value;
+          },
+          setConnectionPortEditTarget(nextTarget) {
+            target.value = nextTarget;
+          },
+        });
+        return () => {
+          const node = store.nodes.find((candidate) => candidate.id === "equipment");
+          return node ? h(ConnectionPortsPanel, { node, editable: true }) : null;
+        };
+      },
+    });
+    const container = document.createElement("div");
+    const app = createApp(root);
+    app.mount(container);
+
+    expect(container.textContent).toContain("共 2 个");
+    click(
+      [...container.querySelectorAll("button")].find((button) =>
+        button.textContent?.includes("编辑端口"),
+      ) ?? null,
+    );
+    await nextTick();
+    expect(target.value).toEqual({ nodeId: "equipment", selectedPortId: "supply" });
+
+    const nameInput = container.querySelector('[data-testid="connection-port-name"]');
+    if (!(nameInput instanceof HTMLInputElement)) throw new Error("Missing name input");
+    const revision = store.documentRevision;
+    nameInput.focus();
+    nameInput.value = "  Chilled supply  ";
+    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    nameInput.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    nameInput.blur();
+    await nextTick();
+    expect(patchPort).toHaveBeenCalledTimes(1);
+    expect(patchPort.mock.results[0]?.value).toMatchObject({ status: "changed" });
+    expect(store.documentRevision).toBe(revision + 1);
+    expect(store.nodes[0]?.connectionPorts?.[0]?.name).toBe("Chilled supply");
+
+    const descriptionInput = container.querySelector('[data-testid="connection-port-description"]');
+    if (!(descriptionInput instanceof HTMLInputElement)) {
+      throw new Error("Missing description input");
+    }
+    const descriptionRevision = store.documentRevision;
+    descriptionInput.focus();
+    descriptionInput.value = "  Primary loop  ";
+    descriptionInput.dispatchEvent(new Event("input", { bubbles: true }));
+    descriptionInput.dispatchEvent(new FocusEvent("blur", { bubbles: true }));
+    await nextTick();
+    expect(store.documentRevision).toBe(descriptionRevision + 1);
+    expect(store.nodes[0]?.connectionPorts?.[0]?.description).toBe("Primary loop");
+
+    const stableRevision = store.documentRevision;
+    nameInput.focus();
+    nameInput.value = "   ";
+    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    nameInput.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    nameInput.blur();
+    await nextTick();
+    expect(store.documentRevision).toBe(stableRevision);
+    expect(nameInput.value).toBe("Chilled supply");
+
+    nameInput.focus();
+    nameInput.value = "cancelled";
+    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    nameInput.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    nameInput.blur();
+    await nextTick();
+    expect(store.documentRevision).toBe(stableRevision);
+    expect(nameInput.value).toBe("Chilled supply");
+
+    click(
+      [...container.querySelectorAll("button")].find((button) =>
+        button.textContent?.includes("完成"),
+      ) ?? null,
+    );
+    await nextTick();
+    expect(target.value).toBeNull();
+    expect(container.querySelector('[data-testid="connection-port-name"]')).toBeNull();
+    app.unmount();
+  });
+});

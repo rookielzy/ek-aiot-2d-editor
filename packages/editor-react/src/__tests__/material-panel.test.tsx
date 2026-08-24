@@ -74,6 +74,12 @@ describe("MaterialPanel", () => {
 
     const materials = createBuiltinMaterials(legacyMaterialMessages);
     expect(materials.find((material) => material.type === "chiller")?.name).toBe("主机");
+    expect(materials.find((material) => material.type === "chiller")?.connectionPorts).toHaveLength(
+      4,
+    );
+    expect(materials.find((material) => material.type === "pump")?.connectionPorts?.[0]?.name).toBe(
+      "吸入口",
+    );
   });
 
   it("渲染 controller materials，并在 edit mode 写入 material dnd payload", async () => {

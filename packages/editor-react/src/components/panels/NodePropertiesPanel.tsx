@@ -2,6 +2,7 @@ import {
   fallbackRenderTypeForNodeType,
   requiresMaterialDefinition,
   type DeepReadonly,
+  type ConnectionPortEditTarget,
   type MaterialRenderType,
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
@@ -19,6 +20,8 @@ import { HelperText, PanelCard, PanelSectionTitle } from "./panelShared";
 export type NodePropertiesPanelProps = {
   editable: boolean;
   messages: ReactEditorMessages;
+  connectionPortEditTarget?: ConnectionPortEditTarget | null;
+  onConnectionPortEditTargetChange?: (target: ConnectionPortEditTarget | null) => void;
 };
 
 function resolveRenderType(
@@ -30,7 +33,12 @@ function resolveRenderType(
   return fallbackRenderTypeForNodeType(node.type);
 }
 
-export function NodePropertiesPanel({ editable, messages }: NodePropertiesPanelProps) {
+export function NodePropertiesPanel({
+  editable,
+  messages,
+  connectionPortEditTarget = null,
+  onConnectionPortEditTargetChange = () => undefined,
+}: NodePropertiesPanelProps) {
   const snapshot = useEditorSnapshot();
   const msg = messages.sidebar;
 
@@ -97,6 +105,8 @@ export function NodePropertiesPanel({ editable, messages }: NodePropertiesPanelP
                 renderType={renderType}
                 editable={editable}
                 messages={messages}
+                connectionPortEditTarget={connectionPortEditTarget}
+                onConnectionPortEditTargetChange={onConnectionPortEditTargetChange}
               />
             ) : null}
           </>

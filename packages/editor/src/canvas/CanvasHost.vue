@@ -9,16 +9,19 @@ import { getEditorStoreRuntime } from "../stores/editorStoreRuntime";
 import { EditorMode, type EditorMode as EditorModeValue } from "../types/interaction";
 import type { BindingValues } from "../types/runtime";
 import type { MaterialItem } from "../types/schema";
+import type { ConnectionPortEditIntent, ConnectionPortEditTarget } from "@ek-aiot/2d-editor-core";
 import { createStage, type StageHandle } from "./createStage";
 import { classifyStageVisualPatches, syncStage, type StageSyncAppliedState } from "./stageSync";
 
 const props = defineProps<{
   mode: EditorModeValue;
   bindingValues: BindingValues;
+  connectionPortEditTarget?: ConnectionPortEditTarget | null;
 }>();
 
 const emit = defineEmits<{
   (e: "ready", handle: StageHandle): void;
+  (e: "connection-port-edit-intent", intent: ConnectionPortEditIntent): void;
 }>();
 
 const store = useEditorScopedStore();
@@ -206,6 +209,7 @@ onMounted(() => {
       const result = store.rerouteConnection(payload);
       if (result.status !== "changed") recoverCanonical();
     },
+    onConnectionPortEditIntent: (intent) => emit("connection-port-edit-intent", intent),
     onToolRequest: (tool) => {
       if (!editable.value) return;
       store.setActiveTool(tool);
@@ -214,6 +218,7 @@ onMounted(() => {
   unregisterStage = runtime?.registerStage(owner, stageHandle.cancelActivePreview) ?? null;
   emit("ready", stageHandle);
   syncLatestCanonical();
+  stageHandle.setConnectionPortEditTarget(props.connectionPortEditTarget ?? null);
   enableResizeObserver();
 });
 
@@ -242,6 +247,11 @@ watch(
       runtime?.cancelOwnerStagePreviews(owner);
     }
   },
+);
+
+watch(
+  () => props.connectionPortEditTarget,
+  (target) => stageHandle?.setConnectionPortEditTarget(target ?? null),
 );
 
 onBeforeUnmount(() => {

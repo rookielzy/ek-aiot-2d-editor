@@ -99,6 +99,8 @@ export type {
   AgentHighlightCandidate,
   ConnectionPortAvailability,
   ConnectionPortClarificationCandidate,
+  ConnectionPortEditIntent,
+  ConnectionPortEditTarget,
   ConnectionPortOverlayContext,
   ConnectionPortOverlayTarget,
   ConnectionRerouteRequestPayload,

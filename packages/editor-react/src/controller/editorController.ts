@@ -41,6 +41,7 @@ import {
   createTransformNodesCommand,
   createTopologyConnectionCommand,
   createUpdateNodeDataBindingCommand,
+  createUpdateInstanceConnectionPortCommand,
   createUpdateNodeVisualRuleCommand,
   createUpdatePipeGeometryCommand,
   createUpdatePipeStyleCommand,
@@ -93,6 +94,7 @@ import {
   type CreateTopologyConnectionCommandInput,
   type CreateTopologyConnectionCommandOutput,
   type UpdatePipeGeometryCommandInput,
+  type UpdateInstanceConnectionPortPatch,
 } from "@ek-aiot/2d-editor-core";
 
 import {
@@ -201,6 +203,11 @@ export type EditorControllerActions = {
     readonly deviceName: string;
   }) => CommandResult;
   patchNodeText: (params: { readonly id: string; readonly text: string }) => CommandResult;
+  patchInstanceConnectionPort: (params: {
+    readonly nodeId: string;
+    readonly portId: string;
+    readonly patch: UpdateInstanceConnectionPortPatch;
+  }) => CommandResult;
 
   addNodeDataBinding: (params: {
     readonly nodeId: string;
@@ -786,6 +793,21 @@ export function createEditorController(
       ),
     patchNodeText: (params) =>
       executeCreatedCommand(() => createSetNodeTextCommand(params.id, params.text)),
+    patchInstanceConnectionPort: (params) => {
+      const snapshot = facade.getSnapshot();
+      const node = snapshot.document.nodes.find((candidate) => candidate.id === params.nodeId);
+      const material = snapshot.session.materials.find(
+        (candidate) => candidate.type === node?.type,
+      );
+      return executeCreatedCommand(() =>
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: params.nodeId,
+          portId: params.portId,
+          patch: { ...params.patch },
+          objectRenderType: material?.defaultVisual.renderType ?? null,
+        }),
+      );
+    },
 
     addNodeDataBinding: (params) =>
       executeCreatedCommand(() => createAddNodeDataBindingCommand({ ...params })),

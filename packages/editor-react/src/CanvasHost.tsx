@@ -7,6 +7,8 @@ import {
   type MaterialItem,
   type CreateTopologyConnectionCommitPayload,
   type ConnectionRouteWaypointsCommitPayload,
+  type ConnectionPortEditIntent,
+  type ConnectionPortEditTarget,
   type MoveNodesCommandInput,
   type NodeInstance,
   type PipePoint,
@@ -33,6 +35,8 @@ export type CanvasHostProps = {
   uiTheme?: StageUiTheme;
   uiMessages?: StageUiMessages;
   onStageHandleChange?: (handle: StageHandle | null) => void;
+  connectionPortEditTarget?: ConnectionPortEditTarget | null;
+  onConnectionPortEditIntent?: (intent: ConnectionPortEditIntent) => void;
 };
 
 function clampSize(value: number): number {
@@ -106,6 +110,8 @@ export function CanvasHost(props: CanvasHostProps) {
 
   const stageHandleChangeRef = useRef(props.onStageHandleChange);
   stageHandleChangeRef.current = props.onStageHandleChange;
+  const connectionPortEditIntentRef = useRef(props.onConnectionPortEditIntent);
+  connectionPortEditIntentRef.current = props.onConnectionPortEditIntent;
 
   const controllerRef = useRef(controller);
   controllerRef.current = controller;
@@ -200,6 +206,9 @@ export function CanvasHost(props: CanvasHostProps) {
         const result = controllerRef.current.actions.rerouteConnection(payload);
         if (result.status !== "changed") syncLatestCanonical({ nodes: true });
       },
+      onConnectionPortEditIntent: (intent: ConnectionPortEditIntent) => {
+        connectionPortEditIntentRef.current?.(intent);
+      },
       onToolRequest: (tool: EditorTool) => {
         if (modeRef.current !== EditorMode.EDIT) return;
         setEditorControllerActiveToolFromStage(controllerRef.current, tool);
@@ -268,6 +277,10 @@ export function CanvasHost(props: CanvasHostProps) {
       appliedRef.current = null;
     };
   }, [controller]);
+
+  useEffect(() => {
+    stageRef.current?.setConnectionPortEditTarget(props.connectionPortEditTarget ?? null);
+  }, [props.connectionPortEditTarget]);
 
   useEffect(() => {
     appliedRef.current =

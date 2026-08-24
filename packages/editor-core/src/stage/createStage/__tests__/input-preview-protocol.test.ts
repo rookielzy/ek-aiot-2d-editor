@@ -128,6 +128,7 @@ interface InputHarness {
   pipeEditCommitDrag: ReturnType<typeof vi.fn>;
   requestToolChange: ReturnType<typeof vi.fn>;
   restoreExternalSpatialPreviews: ReturnType<typeof vi.fn>;
+  onConnectionPortEditIntent: ReturnType<typeof vi.fn>;
   getWorldPosition: () => { x: number; y: number };
   isSelectionRectVisible: () => boolean;
   getConnectionPortOverlayCount: () => number;
@@ -164,6 +165,7 @@ function createHarness(
     activeStage?: boolean;
     onPipeEditCommit?: (getHandle: () => InputHandle) => void;
     connectionPortOverlays?: boolean;
+    connectionPortEditTarget?: { nodeId: string; selectedPortId?: string };
   } = {},
 ): InputHarness {
   const content = document.createElement("div");
@@ -253,8 +255,13 @@ function createHarness(
         worldLayer,
         nodeIdToNode,
         getUiTheme: () => DEFAULT_STAGE_UI_THEME,
+        getWorldScale: () => 1,
+        isPortOccupied: () => false,
       })
     : null;
+  if (options.connectionPortEditTarget) {
+    connectionPortOverlays?.setEditTarget(options.connectionPortEditTarget);
+  }
 
   const snapGuides = {
     hide: vi.fn(),
@@ -307,6 +314,7 @@ function createHarness(
     onDoubleClickWorld: vi.fn(() => false),
   } satisfies PipeEditHandle;
   const restoreExternalSpatialPreviews = vi.fn();
+  const onConnectionPortEditIntent = vi.fn();
   const textEditStart = vi.fn();
   const textEditOverlay = {
     isActive: vi.fn(() => false),
@@ -384,6 +392,9 @@ function createHarness(
     pipeDraft,
     pipeEdit,
     textEditOverlay,
+    connectionPortOverlays,
+    getConnectionPortEditTarget: () => options.connectionPortEditTarget ?? null,
+    onConnectionPortEditIntent,
     requestSelectionChange: (ids) => {
       if (selection) return selection.requestSelectionChange(ids);
       options.onSelectionRequest?.(ids, () => {
@@ -437,6 +448,7 @@ function createHarness(
     pipeEditCommitDrag,
     requestToolChange,
     restoreExternalSpatialPreviews,
+    onConnectionPortEditIntent,
     getWorldPosition: () => worldPosition,
     isSelectionRectVisible: () => selectionRectVisible,
     getConnectionPortOverlayCount: () => connectionPortOverlaysGroup.getChildren().length,
@@ -885,5 +897,51 @@ describe("node drag preview protocol", () => {
 
     expect(harness.renders.a.group.position()).toEqual({ x: 10, y: 20 });
     expect(harness.onNodesVisualPatch).not.toHaveBeenCalled();
+  });
+});
+
+describe("connection-port edit input", () => {
+  it("selects the same node/port identity through a real pointer hit and suppresses node gestures", () => {
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a" },
+    });
+
+    harness.mouseDown(50, 35);
+    harness.mouseMove(90, 75);
+    harness.mouseUp(90, 75);
+    harness.doubleClick(20, 25);
+
+    expect(harness.onConnectionPortEditIntent).toHaveBeenCalledWith({
+      kind: "select",
+      nodeId: "a",
+      portId: "process-port",
+    });
+    expect(harness.onNodesVisualPatch).not.toHaveBeenCalled();
+    expect(harness.textEditStart).not.toHaveBeenCalled();
+  });
+
+  it("emits one Escape exit intent for the active stage", () => {
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", selectedPortId: "process-port" },
+    });
+    const event = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "Escape",
+    });
+
+    window.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(harness.onConnectionPortEditIntent).toHaveBeenCalledTimes(1);
+    expect(harness.onConnectionPortEditIntent).toHaveBeenCalledWith({
+      kind: "exit",
+      reason: "escape",
+      nodeId: "a",
+    });
   });
 });

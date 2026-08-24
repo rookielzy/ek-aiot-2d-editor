@@ -6,6 +6,8 @@ import {
 } from "@ek-aiot/2d-editor-agent";
 import {
   type BindingValues,
+  type ConnectionPortEditIntent,
+  type ConnectionPortEditTarget,
   type DocumentChangeEvent,
   type EditorDocument,
   EditorLayout,
@@ -148,6 +150,8 @@ function ReactEditorShellContent({
     null,
   );
   const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
+  const [connectionPortEditTarget, setConnectionPortEditTarget] =
+    useState<ConnectionPortEditTarget | null>(null);
   const [activeRightWorkspace, setActiveRightWorkspace] = useState<"properties" | "agent">(
     "properties",
   );
@@ -160,12 +164,19 @@ function ReactEditorShellContent({
   const setStageHandle = useCallback(
     (handle: StageHandle | null) => {
       stageRef.current = handle;
+      handle?.setConnectionPortEditTarget(connectionPortEditTarget);
       const pendingHighlights = pendingAgentHighlightsRef.current;
       if (handle && pendingHighlights) handle.setAgentHighlights(pendingHighlights);
       onStageHandleChange?.(handle);
     },
-    [onStageHandleChange],
+    [connectionPortEditTarget, onStageHandleChange],
   );
+
+  const onConnectionPortEditIntent = useCallback((intent: ConnectionPortEditIntent) => {
+    setConnectionPortEditTarget(
+      intent.kind === "select" ? { nodeId: intent.nodeId, selectedPortId: intent.portId } : null,
+    );
+  }, []);
 
   const getStageHandle = useCallback((): StageHandle => {
     const handle = stageRef.current;
@@ -276,6 +287,10 @@ function ReactEditorShellContent({
   }, [dataSourcesOpen, editable]);
 
   useEffect(() => {
+    if (!editable) setConnectionPortEditTarget(null);
+  }, [editable]);
+
+  useEffect(() => {
     if (agentWorkspaceEnabled) return;
     setActiveRightWorkspace("properties");
     agentHighlight.clear();
@@ -318,6 +333,8 @@ function ReactEditorShellContent({
               uiTheme={uiTheme}
               uiMessages={uiMessages}
               onStageHandleChange={setStageHandle}
+              connectionPortEditTarget={connectionPortEditTarget}
+              onConnectionPortEditIntent={onConnectionPortEditIntent}
             />
           </main>
           {fullLayout ? (
@@ -351,7 +368,12 @@ function ReactEditorShellContent({
                   className="ek-editor-react__right-workspace-content"
                   hidden={activeRightWorkspace !== "properties"}
                 >
-                  <RightSidebar editable={editable} messages={messages} />
+                  <RightSidebar
+                    editable={editable}
+                    messages={messages}
+                    connectionPortEditTarget={connectionPortEditTarget}
+                    onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+                  />
                 </div>
                 <div
                   className="ek-editor-react__right-workspace-content"
@@ -366,7 +388,12 @@ function ReactEditorShellContent({
                 </div>
               </aside>
             ) : (
-              <RightSidebar editable={editable} messages={messages} />
+              <RightSidebar
+                editable={editable}
+                messages={messages}
+                connectionPortEditTarget={connectionPortEditTarget}
+                onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+              />
             )
           ) : null}
         </div>

@@ -52,7 +52,7 @@ function buildNode(overrides: Partial<NodeInstance["visual"]> = {}): NodeInstanc
   };
 }
 
-function createHarness(node = buildNode()) {
+function createHarness(node = buildNode(), options: { scale?: number; occupied?: boolean } = {}) {
   const group = new Konva.Group({ listening: false });
   const worldLayer = { batchDraw: vi.fn() } as unknown as Konva.Layer;
   const nodeIdToNode = new Map([[node.id, node]]);
@@ -61,6 +61,8 @@ function createHarness(node = buildNode()) {
     worldLayer,
     nodeIdToNode,
     getUiTheme: () => DEFAULT_STAGE_UI_THEME,
+    getWorldScale: () => options.scale ?? 1,
+    isPortOccupied: () => options.occupied ?? false,
   });
   return { group, handle, nodeIdToNode, worldLayer };
 }
@@ -160,5 +162,22 @@ describe("connection port overlays", () => {
     handle.setClarificationCandidates([{ nodeId: "pump-1", portId: "outlet", label: "1" }]);
 
     expect(group.getChildren()).toHaveLength(0);
+  });
+
+  it("renders an edit target with one selected identity and a screen-stable handle", () => {
+    const { group, handle } = createHarness(buildNode(), { scale: 2, occupied: true });
+
+    handle.setEditTarget({ nodeId: "pump-1", selectedPortId: "outlet" });
+
+    const marker = group.findOne(".connection-port-marker");
+    const details = group.findOne(".connection-port-details");
+    expect(marker?.getAttr("data-selected")).toBe(true);
+    expect(marker?.getAttr("data-availability")).toBe("occupied");
+    expect(marker?.getAttr("radius")).toBe(3);
+    expect(details?.getAttr("text")).toContain("Discharge");
+    expect(details?.getParent()?.scale()).toEqual({ x: 0.5, y: 0.5 });
+
+    handle.setEditTarget({ nodeId: "pump-1" });
+    expect(group.findOne(".connection-port-details")).toBeUndefined();
   });
 });

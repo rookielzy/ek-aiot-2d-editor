@@ -43,6 +43,7 @@ import {
   createTopologyConnectionCommand,
   selectClipboardSubgraph,
   createUpdateCanvasSettingsCommand,
+  createUpdateInstanceConnectionPortCommand,
   createUpdateNodeDataBindingCommand,
   createUpdateNodeVisualRuleCommand,
   createUpdatePipeGeometryCommand,
@@ -64,6 +65,7 @@ import {
   type RerouteConnectionCommandInput,
   type ResolvedHistoryTarget,
   type UpdateCanvasSettingsInput,
+  type UpdateInstanceConnectionPortPatch,
 } from "@ek-aiot/2d-editor-core";
 
 import { ZH_CN_MESSAGES } from "../../../i18n/messages";
@@ -276,6 +278,25 @@ export function createEditorActions(context: EditorActionContext) {
     patchNodeText: (params: { id: string; text: string }) => {
       const input = { ...params };
       return execute(context, () => createSetNodeTextCommand(input.id, input.text));
+    },
+    patchInstanceConnectionPort: (params: {
+      nodeId: string;
+      portId: string;
+      patch: UpdateInstanceConnectionPortPatch;
+    }) => {
+      const snapshot = context.editor.getSnapshot();
+      const node = snapshot.document.nodes.find((candidate) => candidate.id === params.nodeId);
+      const material = snapshot.session.materials.find(
+        (candidate) => candidate.type === node?.type,
+      );
+      return execute(context, () =>
+        createUpdateInstanceConnectionPortCommand({
+          nodeId: params.nodeId,
+          portId: params.portId,
+          patch: { ...params.patch },
+          objectRenderType: material?.defaultVisual.renderType ?? null,
+        }),
+      );
     },
     setNodesText: (params: {
       targetIds: readonly string[];

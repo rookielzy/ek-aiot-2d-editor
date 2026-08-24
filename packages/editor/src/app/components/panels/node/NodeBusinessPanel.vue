@@ -6,6 +6,7 @@ import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import type { MaterialRenderType, NodeInstance } from "../../../../types/schema";
 
 import DataBindingsPanel from "./DataBindingsPanel.vue";
+import ConnectionPortsPanel from "./ConnectionPortsPanel.vue";
 import DeviceBindingForm from "./DeviceBindingForm.vue";
 import NodeBlinkRulesPanel from "./NodeBlinkRulesPanel.vue";
 import NodeColorRulesPanel from "./NodeColorRulesPanel.vue";
@@ -23,6 +24,7 @@ const nodeBusinessMessages = computed(() => uiRuntime.messages.nodeBusiness);
 
 <template>
   <div class="pt-4" :class="ui.sectionTitle">{{ nodeBusinessMessages.title }}</div>
+  <ConnectionPortsPanel :node="node" :editable="editable" />
   <DeviceBindingForm :node="node" :editable="editable" />
   <NodeColorRulesPanel :node="node" :render-type="renderType" :editable="editable" />
   <NodeWeakeningRulesPanel :node="node" :editable="editable" />

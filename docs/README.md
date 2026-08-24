@@ -77,6 +77,7 @@ pnpm typecheck
 - `@ek-aiot/2d-editor-react`：ESM only；`react/react-dom/konva` 为 peerDependencies；不依赖 Vue/Pinia/Vue shell
 - `@ek-aiot/2d-editor-core`：ESM only；`konva` 为 peerDependency；不包含 Vue/Pinia/UI 壳层
 - 端口以 `NodeInstance.connectionPorts` 快照为权威；视觉管道与拓扑连接独立；当前仅允许创建 `process-piping`
+- 内置可连接物料当前包括主机和水泵：主机分别提供冷冻水、冷却水两组 `water` 入口/出口，水泵提供吸入口/排出口；其他内置物料暂不声明连接端口
 
 ## 需求来源
 
