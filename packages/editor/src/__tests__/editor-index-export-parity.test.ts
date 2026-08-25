@@ -4,6 +4,9 @@ import * as core from "@ek-aiot/2d-editor-core";
 
 import * as editorIndex from "../index";
 import type {
+  ConnectionPortCatalog,
+  ConnectionPortEditIntent,
+  ConnectionPortPlacementProposal,
   ConnectionRerouteRequestPayload,
   ConnectionRouteWaypointsCommitPayload,
   CreateStageOptions,
@@ -30,6 +33,34 @@ describe("editor index export parity", () => {
     };
 
     expect(options).toBeDefined();
+  });
+
+  it("exposes canonical instance-port commands, stage intents and catalog contracts", () => {
+    const observed: Array<ConnectionPortEditIntent | ConnectionPortPlacementProposal> = [];
+    const options: CreateStageOptions = {
+      onConnectionPortEditIntent: (intent) => observed.push(intent),
+    };
+    const catalog: ConnectionPortCatalog = {
+      categories: [{ id: "process-piping", label: "Process piping" }],
+      media: [
+        { id: "water", label: "Water" },
+        { id: "steam", label: "Steam" },
+      ],
+    };
+
+    expect(options).toBeDefined();
+    expect(editorIndex.createAddInstanceConnectionPortCommand).toBe(
+      core.createAddInstanceConnectionPortCommand,
+    );
+    expect(editorIndex.createUpdateInstanceConnectionPortCommand).toBe(
+      core.createUpdateInstanceConnectionPortCommand,
+    );
+    expect(editorIndex.createDeleteInstanceConnectionPortCommand).toBe(
+      core.createDeleteInstanceConnectionPortCommand,
+    );
+    expect(editorIndex.resolveConnectionPortCatalog(catalog)).toEqual(
+      core.resolveConnectionPortCatalog(catalog),
+    );
   });
 
   it("保留 editor 壳层导出并确保 runtime 导出与 core 单源一致", () => {
@@ -60,9 +91,6 @@ describe("editor index export parity", () => {
     expect(editorIndex.createStage).toBe(core.createStage);
     expect(editorIndex.createPromoteVisualConnectionCommand).toBe(
       core.createPromoteVisualConnectionCommand,
-    );
-    expect(editorIndex.createUpdateInstanceConnectionPortCommand).toBe(
-      core.createUpdateInstanceConnectionPortCommand,
     );
     expect(editorIndex.createDefaultConnectionPortCatalog).toBe(
       core.createDefaultConnectionPortCatalog,

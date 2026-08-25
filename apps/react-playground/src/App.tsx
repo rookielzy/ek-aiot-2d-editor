@@ -8,6 +8,7 @@ import {
   EditorLayout,
   EditorMode,
   type BindingValues,
+  type ConnectionPortCatalog,
   type EditorLayoutType,
   type EditorModeType,
 } from "@ek-aiot/2d-editor-core";
@@ -34,6 +35,14 @@ type DocumentStatus = {
   revision: number;
   source: string;
 };
+
+const connectionPortCatalog = {
+  categories: [{ id: "process-piping", label: "工艺管道" }],
+  media: [
+    { id: "water", label: "水" },
+    { id: "steam", label: "蒸汽" },
+  ],
+} satisfies ConnectionPortCatalog;
 
 function createInitialDocumentStatus(): DocumentStatus {
   return {
@@ -309,6 +318,7 @@ export function App() {
           hotkeys={hotkeys}
           bindingValues={bindingValues}
           materials={runtimeMaterials}
+          connectionPortCatalog={connectionPortCatalog}
           materialMergeStrategy={materialMergeStrategy}
           onDocumentChange={handleDocumentChange}
         />

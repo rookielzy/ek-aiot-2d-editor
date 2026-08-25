@@ -39,6 +39,19 @@ playground 已把 `/api/runtime` 代理到 `http://127.0.0.1:5177`，并向
 迁移。编辑器工具栏继续分别提供拓扑连接、视觉管道绘制/编辑、undo/redo、copy/paste/delete；
 `connection_route` 右侧面板提供 route mode、途经点和重新布线入口。
 
+## 实例端口编辑冒烟
+
+Vue playground 向 `EditorShell` 传入包含 `water` 与 `steam` 的宿主端口目录。按下面顺序完成
+端口工作流，不需要额外浏览器 E2E 框架：
+
+1. 点击 `Add demo node` 创建无端口矩形，单选后从右侧进入 `Edit Ports`。
+2. 点击 `Add`，在矩形内放置草稿，选择角色与介质后确认；选择端口并逐项修改名称、描述、
+   X/Y 和方向，逐项 undo/redo。
+3. 为另一个矩形补兼容端口并创建拓扑；拖动已连接端口观察合法 route 预览与一次提交。
+4. 加载 `硬障碍无解` fixture，拖动已连接端口制造无解预览，确认松手后端口与 route 恢复。
+5. 删除 connection route 显式断开，再删除端口；复制已连接子图，确认副本只含内部连接。
+6. 导出并重新导入 JSON，确认自定义端口保留、已删除端口不恢复；切到 `display` 确认无写入口。
+
 ## 说明
 
 - 该应用会渲染 `<EditorShell />`（见 `src/App.vue`）

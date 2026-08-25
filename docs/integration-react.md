@@ -40,6 +40,7 @@ import {
   EditorMode,
   EditorSchemaVersion,
   type BindingValues,
+  type ConnectionPortCatalog,
   type EditorDocument,
   type MaterialItem,
 } from "@ek-aiot/2d-editor-core";
@@ -60,6 +61,13 @@ const doc: EditorDocument = {
 
 const bindingValues: BindingValues = {};
 const materials: MaterialItem[] = [];
+const connectionPortCatalog = {
+  categories: [{ id: "process-piping", label: "工艺管道" }],
+  media: [
+    { id: "water", label: "水" },
+    { id: "steam", label: "蒸汽" },
+  ],
+} satisfies ConnectionPortCatalog;
 
 export function ReactEditorPage() {
   return (
@@ -71,6 +79,7 @@ export function ReactEditorPage() {
         hotkeys
         bindingValues={bindingValues}
         materials={materials}
+        connectionPortCatalog={connectionPortCatalog}
         materialMergeStrategy="append"
       />
     </div>
@@ -79,6 +88,11 @@ export function ReactEditorPage() {
 ```
 
 `ReactEditorShell` 会渲染 toolbar、MaterialPanel、CanvasHost 和 RightSidebar。编辑态默认 `full` 布局；`display` 模式在 `layout` 未显式传入时默认解析为 `canvas-only`。
+
+`connectionPortCatalog` 与 Vue 壳层使用同一个 core 契约。文档只保存稳定 category/medium ID，
+不保存宿主 label；未传目录时默认只提供 `process-piping`、未指定介质和 `water`。目录中已删除
+但仍存在于文档的历史值会保留并标记为不可用，不会在打开文档时自动清空。目录只控制作者
+选项，不参与 schema parse，也不会把物料端口定义重新同步到实例。
 
 本仓库可通过 React playground 验证完整壳层：
 
@@ -150,6 +164,15 @@ export function ReactCorePage(): JSX.Element {
 - `ResizeObserver` 监听容器尺寸并调用 `stage.setSize`
 - React state 变化时调用 `setMode / setTool / setCanvasConfig / setNodes / setSelection / setBindingValues`
 - Stage callbacks（selection / visual patch / text patch / pipe draw / pipe edit / tool request）回流为 React state patch
+- 实例端口编辑由受控 `setConnectionPortEditTarget(...)`、
+  `setConnectionPortOverlayContext(...)` 与 `onConnectionPortEditIntent` 桥接；intent 只包含稳定
+  对象/端口身份和作者输入，不包含自动生成的 route points
+
+自建壳层应把端口 intent 委托给根入口导出的
+`createAddInstanceConnectionPortCommand()`、`createUpdateInstanceConnectionPortCommand()` 和
+`createDeleteInstanceConnectionPortCommand()`，并在 command failed/no-op 后把最新 canonical nodes
+重新同步给 stage。不要直接修改 `NodeInstance.connectionPorts`。`preview/display` 必须把端口编辑
+target 设为 `null`，并拒绝合成 intent 绕过只读边界。
 
 ## 5. callbacks -> React state patch
 
@@ -320,16 +343,22 @@ pnpm dev:react
 
 1. 首屏可见 toolbar、material panel、canvas、right sidebar。
 2. 拖入宿主物料，选择节点并修改外观/几何。
-3. 选择管道，修改样式和 flow 设置。
-4. 切换 `display + auto`，确认布局变成 `canvas-only`。
-5. 修改 runtime values，确认绑定文本、颜色规则、管道流动变化。
-6. 导入/导出 JSON，导出 PNG。
+3. 选择无端口矩形，进入 `Edit Ports`，放置端口，补全角色和介质并确认；选择、修改名称、
+   描述、X/Y 和方向后逐项 undo/redo。
+4. 为第二个对象补端口并创建拓扑；拖动已连接端口验证合法 route 预览与提交，再制造无解预览
+   并确认恢复 canonical 状态。
+5. 显式删除 connection route 后删除端口；复制已连接子图，确认副本端口与内部拓扑独立。
+6. 切换 `display + auto`，确认布局变成 `canvas-only` 且没有端口写入口。
+7. 修改 runtime values，确认绑定文本、颜色规则和管道流动变化。
+8. 导入/导出 JSON，确认自定义/已删除端口 round trip，再导出 PNG。
 
 ## 12. 阶段边界与后续迁移
 
 当前 React 推荐路径已经是 `@ek-aiot/2d-editor-react` full shell。`docs/examples/react-core/*` 保留给自定义 React 壳层或只使用 core 的高级场景。
 
-后续阶段（Unit 5/6）会补齐 headless 能力。建议现在就把 React 宿主中的“bridge 纯函数”与“UI 壳层”分离，后续迁移成本最低。
+HeadlessEditor 已提供与 Vue/React 壳层同源的命令、历史和 codec 能力。React 宿主仍应把
+“bridge 纯函数”与“UI 壳层”分离，让自定义 UI 只投递 serializable intent，并以 canonical
+document 作为持久化边界。
 
 ## 13. CRA/Webpack 5 验收清单
 

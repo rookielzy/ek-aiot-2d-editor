@@ -5,7 +5,13 @@ import { describe, expect, it } from "vitest";
 import * as core from "@ek-aiot/2d-editor-core";
 
 import * as api from "../index";
-import type { CreateStageOptions, CreateTopologyConnectionCommitPayload } from "../index";
+import type {
+  ConnectionPortCatalog,
+  ConnectionPortEditIntent,
+  ConnectionPortPlacementProposal,
+  CreateStageOptions,
+  CreateTopologyConnectionCommitPayload,
+} from "../index";
 
 function collectSourceFiles(dir: string): string[] {
   const files: string[] = [];
@@ -32,6 +38,34 @@ describe("editor-react public api", () => {
     expect(options).toBeDefined();
   });
 
+  it("exposes canonical instance-port commands, stage intents and catalog contracts", () => {
+    const observed: Array<ConnectionPortEditIntent | ConnectionPortPlacementProposal> = [];
+    const options: CreateStageOptions = {
+      onConnectionPortEditIntent: (intent) => observed.push(intent),
+    };
+    const catalog: ConnectionPortCatalog = {
+      categories: [{ id: "process-piping", label: "Process piping" }],
+      media: [
+        { id: "water", label: "Water" },
+        { id: "steam", label: "Steam" },
+      ],
+    };
+
+    expect(options).toBeDefined();
+    expect(api.createAddInstanceConnectionPortCommand).toBe(
+      core.createAddInstanceConnectionPortCommand,
+    );
+    expect(api.createUpdateInstanceConnectionPortCommand).toBe(
+      core.createUpdateInstanceConnectionPortCommand,
+    );
+    expect(api.createDeleteInstanceConnectionPortCommand).toBe(
+      core.createDeleteInstanceConnectionPortCommand,
+    );
+    expect(api.resolveConnectionPortCatalog(catalog)).toEqual(
+      core.resolveConnectionPortCatalog(catalog),
+    );
+  });
+
   it("暴露 React shell/toolbar/hotkeys/controller 入口，并保持 Vue/Pinia-free", () => {
     const record = api as Record<string, unknown>;
 
@@ -43,9 +77,6 @@ describe("editor-react public api", () => {
     expect(record.classifyTopologyConnectionPort).toBe(core.classifyTopologyConnectionPort);
     expect(record.createPromoteVisualConnectionCommand).toBe(
       core.createPromoteVisualConnectionCommand,
-    );
-    expect(record.createUpdateInstanceConnectionPortCommand).toBe(
-      core.createUpdateInstanceConnectionPortCommand,
     );
     expect(record.createDefaultConnectionPortCatalog).toBe(core.createDefaultConnectionPortCatalog);
     expect(record.resolveConnectionPortCatalog).toBe(core.resolveConnectionPortCatalog);

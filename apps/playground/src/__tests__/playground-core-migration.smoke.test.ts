@@ -27,6 +27,7 @@ vi.mock("@ek-aiot/2d-editor", async () => {
       theme: { type: String, default: "system" },
       locale: { type: String, default: "zh-CN" },
       materials: { type: Array, default: () => [] },
+      connectionPortCatalog: { type: Object, default: null },
       materialMergeStrategy: { type: String, default: "append" },
       storeId: { type: String, required: true },
       agent: { type: Object, default: null },
@@ -39,6 +40,9 @@ vi.mock("@ek-aiot/2d-editor", async () => {
           "data-layout": props.layout ?? "auto",
           "data-store-id": props.storeId,
           "data-agent-document-ref": props.agent?.documentRef ?? "none",
+          "data-connection-port-media": props.connectionPortCatalog?.media
+            ?.map(({ id }: { id: string }) => id)
+            .join(","),
         });
     },
   });
@@ -117,6 +121,7 @@ describe("playground core migration smoke", () => {
       expect(shells[0]?.dataset.mode).toBe("edit");
       expect(shells[0]?.dataset.storeId).toBe("playground-main");
       expect(shells[0]?.dataset.agentDocumentRef).toBe("playground-document-main");
+      expect(shells[0]?.dataset.connectionPortMedia).toBe("water,steam");
 
       findButtonByText(root, "Playground 控制").click();
       await nextTick();
@@ -160,6 +165,10 @@ describe("playground core migration smoke", () => {
       expect(shells.map((node) => node.dataset.agentDocumentRef)).toEqual([
         "playground-document-a",
         "playground-document-b",
+      ]);
+      expect(shells.map((node) => node.dataset.connectionPortMedia)).toEqual([
+        "water,steam",
+        "water,steam",
       ]);
 
       findButtonByText(root, "Add demo node A").click();

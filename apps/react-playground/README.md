@@ -28,9 +28,12 @@ pnpm dev
 ## 手动冒烟清单
 
 1. 首屏可见 toolbar、物料面板、canvas、右侧栏。
-2. 拖入一个宿主物料，选择节点并修改外观/几何。
-3. 选择管道节点，修改线宽、虚线、箭头、流动配置。
-4. 切换 `display + auto`，确认布局解析为 `canvas-only` 且运行态值显示。
-5. 修改 runtime inputs，确认 display 模式的绑定文本、颜色规则和管道流动随值变化。
-6. 切换 `append / replace` 和 material preset，确认物料列表和自定义 SVG 节点可用。
-7. 导入/导出 JSON，导出 PNG。
+2. 选择默认无端口矩形，进入 `Edit Ports`，放置草稿并补全角色与 `water/steam` 介质后确认。
+3. 选择端口并逐项修改名称、描述、X/Y 和方向，逐项 undo/redo；为第二个对象补端口并创建拓扑。
+4. 拖动已连接端口观察合法 route 预览与一次提交；制造无解预览并确认恢复 canonical 状态。
+5. 删除 connection route 显式断开，再删除端口；复制已连接子图，确认只复制内部拓扑。
+6. 导出并重新导入 JSON，确认自定义端口保留、已删除端口不恢复。
+7. 切换 `display + auto`，确认布局解析为 `canvas-only`、运行态值显示且无端口写入口。
+8. 修改 runtime inputs，确认 display 模式的绑定文本、颜色规则和管道流动随值变化。
+9. 切换 `append / replace` 和 material preset，确认物料列表和自定义 SVG 节点可用。
+10. 选择管道节点，修改线宽、虚线、箭头、流动配置，并导出 PNG。

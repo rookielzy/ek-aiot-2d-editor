@@ -10,6 +10,7 @@ import {
   MaterialMergeStrategy,
   type BindingRuntimeValue,
   type BindingValues,
+  type ConnectionPortCatalog,
   type EditorLayoutType,
   type EditorStore,
   type EditorLocaleType,
@@ -62,6 +63,13 @@ const playgroundActionButtonClass =
   "min-h-11 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 transition hover:border-slate-400 hover:bg-slate-50";
 const playgroundInputClass =
   "min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
+const connectionPortCatalog = {
+  categories: [{ id: "process-piping", label: "工艺管道" }],
+  media: [
+    { id: "water", label: "水" },
+    { id: "steam", label: "蒸汽" },
+  ],
+} satisfies ConnectionPortCatalog;
 const mainEditorStore = createEditorStore(mainStoreId)();
 const leftEditorStore = createEditorStore(leftStoreId)();
 const rightEditorStore = createEditorStore(rightStoreId)();
@@ -674,6 +682,7 @@ const behaviorHints = computed<string[]>(() => {
           :theme="theme"
           :locale="locale"
           :materials="runtimeMaterials"
+          :connection-port-catalog="connectionPortCatalog"
           :material-merge-strategy="materialStrategy"
           :store-id="mainStoreId"
           :agent="mainAgentConfig"
@@ -698,6 +707,7 @@ const behaviorHints = computed<string[]>(() => {
               :theme="theme"
               :locale="locale"
               :materials="runtimeMaterials"
+              :connection-port-catalog="connectionPortCatalog"
               :material-merge-strategy="materialStrategy"
               :store-id="leftStoreId"
               :agent="leftAgentConfig"
@@ -722,6 +732,7 @@ const behaviorHints = computed<string[]>(() => {
               :theme="theme"
               :locale="locale"
               :materials="runtimeMaterials"
+              :connection-port-catalog="connectionPortCatalog"
               :material-merge-strategy="materialStrategy"
               :store-id="rightStoreId"
               :agent="rightAgentConfig"

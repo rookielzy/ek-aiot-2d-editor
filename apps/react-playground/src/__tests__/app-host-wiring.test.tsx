@@ -15,6 +15,10 @@ type CapturedShellProps = {
   layout?: string;
   hotkeys?: boolean;
   bindingValues?: BindingValues;
+  connectionPortCatalog?: {
+    categories: Array<{ id: string; label: string }>;
+    media: Array<{ id: string; label: string }>;
+  };
   materials?: Array<{ type: string }>;
   materialMergeStrategy?: string;
   onDocumentChange?: (event: DocumentChangeEvent) => void;
@@ -118,6 +122,13 @@ describe("react playground App host wiring", () => {
       "react_pump",
       "react_sensor",
     ]);
+    expect(props.connectionPortCatalog).toEqual({
+      categories: [{ id: "process-piping", label: "工艺管道" }],
+      media: [
+        { id: "water", label: "水" },
+        { id: "steam", label: "蒸汽" },
+      ],
+    });
     expect(props.bindingValues?.["AHU-1:temp_in"]).toBe(22.4);
     expect(getByTestId(container, "resolved-layout").textContent).toContain(EditorLayout.FULL);
 
