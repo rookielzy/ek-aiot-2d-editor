@@ -580,7 +580,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
     });
     expect(competitor).toMatchObject({
       status: "rejected",
-      writeLease: renewed.writeLease,
+      writeLease: { ownerId: "owner-1", fencingToken },
     });
     expect(
       (await ownerApplication.listEvents("document-1")).filter(
