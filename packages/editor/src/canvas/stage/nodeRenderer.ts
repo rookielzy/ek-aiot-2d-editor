@@ -254,7 +254,7 @@ export function createNodeRenderer(params: {
         y: 0,
         width,
         height,
-        image: new Image(),
+        image: new globalThis.Image(),
         listening: false,
       });
       const statusStrokeRect = new Konva.Rect({

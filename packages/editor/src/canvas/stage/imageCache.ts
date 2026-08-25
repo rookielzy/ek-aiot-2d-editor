@@ -19,7 +19,7 @@ export function createImageCache(): ImageCacheHandle {
     if (existingPromise) return existingPromise;
 
     const promise = new Promise<HTMLImageElement>((resolve, reject) => {
-      const img = new Image();
+      const img = new globalThis.Image();
       img.decoding = "async";
       img.crossOrigin = "anonymous";
       img.onload = () => {
