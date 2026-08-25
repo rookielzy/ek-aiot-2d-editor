@@ -123,6 +123,11 @@ const pendingAgentHighlights = shallowRef<Parameters<StageHandle["setAgentHighli
   null,
 );
 const connectionPortEditTarget = shallowRef<ConnectionPortEditTarget | null>(null);
+const unsubscribePortEditDocumentChanges = store.subscribeDocumentChanges((event) => {
+  if (event.kind === "lifecycle" || event.commandType === "document.replace") {
+    connectionPortEditTarget.value = null;
+  }
+});
 
 const agentHighlightPort = {
   show(request: { candidates: readonly { targetId: string; label: string }[] }): void {
@@ -372,6 +377,7 @@ useGlobalHotkeys({
 });
 
 onBeforeUnmount(() => {
+  unsubscribePortEditDocumentChanges();
   agentRuntime.value?.dispose();
   disposeEditorOwner(store, owner);
 });

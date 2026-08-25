@@ -65,6 +65,7 @@ let stageMaterials: readonly MaterialItem[] = [];
 let unregisterStage: (() => void) | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let resizeRaf = 0;
+let stageActive = false;
 
 function syncLatestCanonical(force: { canvas?: boolean; nodes?: boolean } = {}): void {
   applied = syncStage({
@@ -101,7 +102,7 @@ function scheduleResize(): void {
   resizeRaf = requestAnimationFrame(() => {
     resizeRaf = 0;
     const container = containerRef.value;
-    if (!container || !stageHandle) return;
+    if (!stageActive || !container || !stageHandle) return;
     stageHandle.setSize({
       width: Math.max(1, Math.round(container.clientWidth)),
       height: Math.max(1, Math.round(container.clientHeight)),
@@ -147,6 +148,7 @@ function onCanvasDrop(event: DragEvent): void {
 onMounted(() => {
   const container = containerRef.value;
   if (!container) return;
+  stageActive = true;
   stageHandle = createStage(container, {
     mode: props.mode,
     uiTheme: stageUiTheme.value,
@@ -154,11 +156,11 @@ onMounted(() => {
     resolveMaterialByType: (type) =>
       stageMaterials.find((material) => material.type === type) ?? null,
     onSelectionChange: (ids) => {
-      if (!editable.value) return;
+      if (!stageActive || !editable.value) return;
       store.setSelectedNodeIds(ids);
     },
     onNodesVisualPatch: (patches) => {
-      if (!editable.value) return;
+      if (!stageActive || !editable.value) return;
       const intent = classifyStageVisualPatches(patches);
       if (!intent) return recoverCanonical();
       const result =
@@ -168,12 +170,12 @@ onMounted(() => {
       if (result.status !== "changed") recoverCanonical();
     },
     onNodeTextPatch: (payload) => {
-      if (!editable.value) return;
+      if (!stageActive || !editable.value) return;
       const result = store.patchNodeText(payload);
       if (result.status !== "changed") recoverCanonical();
     },
     onPipeDrawCommit: ({ pointsWorld }) => {
-      if (!editable.value) return;
+      if (!stageActive || !editable.value) return;
       const result = store.addPipeFromWorldPoints({
         points: pointsWorld,
         name: defaultMessages.value.pipeName,
@@ -181,22 +183,22 @@ onMounted(() => {
       if (result.status !== "changed") recoverCanonical();
     },
     onPipeEditCommit: (payload) => {
-      if (!editable.value) return;
+      if (!stageActive || !editable.value) return;
       const result = store.patchPipeFromWorldPoints(payload);
       if (result.status !== "changed") recoverCanonical();
     },
     onTopologyConnectionCreateCommit: (payload) => {
-      if (!editable.value) return;
+      if (!stageActive || !editable.value) return;
       const result = store.createTopologyConnection(payload);
       if (result.status !== "changed") recoverCanonical();
     },
     onTopologyReconnectCommit: (payload) => {
-      if (!editable.value) return;
+      if (!stageActive || !editable.value) return;
       const result = store.reconnectTopologyConnection(payload);
       if (result.status !== "changed") recoverCanonical();
     },
     onConnectionRouteWaypointsCommit: (payload) => {
-      if (!editable.value) return;
+      if (!stageActive || !editable.value) return;
       const result = store.rerouteConnection({
         connectionId: payload.connectionId,
         routeMode: payload.routeMode,
@@ -205,23 +207,33 @@ onMounted(() => {
       if (result.status !== "changed") recoverCanonical();
     },
     onConnectionRerouteRequest: (payload) => {
-      if (!editable.value) return;
+      if (!stageActive || !editable.value) return;
       const result = store.rerouteConnection(payload);
       if (result.status !== "changed") recoverCanonical();
     },
     onConnectionPortEditIntent: (intent) => {
-      if (editable.value && intent.kind === "update-geometry") {
-        const result = store.patchInstanceConnectionPort({
+      if (!stageActive || !editable.value) return;
+      if (intent.kind !== "update-geometry") {
+        emit("connection-port-edit-intent", intent);
+        return;
+      }
+      try {
+        store.patchInstanceConnectionPort({
           nodeId: intent.nodeId,
           portId: intent.portId,
           patch: intent.patch,
         });
-        if (result.status !== "changed") recoverCanonical();
+      } catch {
+        // The final canonical sync below also handles command exceptions.
       }
-      emit("connection-port-edit-intent", intent);
+      try {
+        emit("connection-port-edit-intent", intent);
+      } finally {
+        syncLatestCanonical({ nodes: true });
+      }
     },
     onToolRequest: (tool) => {
-      if (!editable.value) return;
+      if (!stageActive || !editable.value) return;
       store.setActiveTool(tool);
     },
   });
@@ -265,6 +277,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  stageActive = false;
   disableResizeObserver();
   runtime?.cancelOwnerControlDrafts(owner);
   stageHandle?.cancelActivePreview();

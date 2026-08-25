@@ -49,6 +49,8 @@ async function setupCreateStageModule(): Promise<{
     container: HTMLDivElement,
     options?: Record<string, unknown>,
   ) => {
+    setMode: (mode: string) => void;
+    setTool: (tool: string) => void;
     setNodes: (nodes: unknown[]) => void;
     setTopologicalConnections: (connections: unknown[]) => void;
     setSelection: (ids: string[]) => void;
@@ -81,6 +83,8 @@ async function setupCreateStageModule(): Promise<{
   let pipeHandleVisible = true;
   let transientOverlaysVisible = true;
   let draftPoints = [{ x: 0, y: 0 }];
+  let currentMode = "edit";
+  let currentTool = "select";
   const spies: CreateStageTestSpies = {
     stageBatchDraw: vi.fn(),
     stageDestroy: vi.fn(),
@@ -206,11 +210,15 @@ async function setupCreateStageModule(): Promise<{
     createModeTool: (options: Record<string, unknown>) => {
       spies.modeToolOptions = options;
       return {
-        getMode: vi.fn(() => "edit"),
-        getTool: vi.fn(() => "select"),
+        getMode: vi.fn(() => currentMode),
+        getTool: vi.fn(() => currentTool),
         requestToolChange: vi.fn(),
-        setMode: vi.fn(),
-        setTool: vi.fn(),
+        setMode: vi.fn((mode: string) => {
+          currentMode = mode;
+        }),
+        setTool: vi.fn((tool: string) => {
+          currentTool = tool;
+        }),
         attach: vi.fn(),
       };
     },
@@ -398,6 +406,8 @@ async function setupCreateStageModule(): Promise<{
       container: HTMLDivElement,
       options?: Record<string, unknown>,
     ) => {
+      setMode: (mode: string) => void;
+      setTool: (tool: string) => void;
       setNodes: (nodes: unknown[]) => void;
       setTopologicalConnections: (connections: unknown[]) => void;
       setSelection: (ids: string[]) => void;
@@ -562,6 +572,27 @@ describe("createStage contract", () => {
     stage.destroy();
     expect(spies.transformerDestroy).toHaveBeenCalledTimes(1);
     expect(spies.stageDestroy).toHaveBeenCalledTimes(1);
+  });
+
+  it("工具或模式终止会话后，迟到与重入 target 不能在 readonly stage 复活", async () => {
+    const { createStage, spies } = await setupCreateStageModule();
+    const intents: unknown[] = [];
+    const stage = createStage(document.createElement("div"), {
+      onConnectionPortEditIntent: (intent: unknown) => {
+        intents.push(intent);
+        stage.setConnectionPortEditTarget({ nodeId: "stale", selectedPortId: "port" });
+      },
+    });
+
+    stage.setConnectionPortEditTarget({ nodeId: "device", selectedPortId: "outlet" });
+    stage.setTool("draw_pipe");
+
+    expect(intents).toEqual([{ kind: "exit", nodeId: "device", reason: "tool-change" }]);
+    expect(spies.setConnectionPortEditTarget).toHaveBeenLastCalledWith(null);
+
+    stage.setMode("display");
+    stage.setConnectionPortEditTarget({ nodeId: "late", selectedPortId: "port" });
+    expect(spies.setConnectionPortEditTarget).toHaveBeenLastCalledWith(null);
   });
 
   it("fresh destroy 先取消所有 active previews，再按 owner lifecycle 幂等销毁", async () => {

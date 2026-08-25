@@ -207,15 +207,25 @@ export function CanvasHost(props: CanvasHostProps) {
         if (result.status !== "changed") syncLatestCanonical({ nodes: true });
       },
       onConnectionPortEditIntent: (intent: ConnectionPortEditIntent) => {
-        if (modeRef.current === EditorMode.EDIT && intent.kind === "update-geometry") {
-          const result = controllerRef.current.actions.patchInstanceConnectionPort({
+        if (modeRef.current !== EditorMode.EDIT) return;
+        if (intent.kind !== "update-geometry") {
+          connectionPortEditIntentRef.current?.(intent);
+          return;
+        }
+        try {
+          controllerRef.current.actions.patchInstanceConnectionPort({
             nodeId: intent.nodeId,
             portId: intent.portId,
             patch: intent.patch,
           });
-          if (result.status !== "changed") syncLatestCanonical({ nodes: true });
+        } catch {
+          // The final canonical sync below also handles command exceptions.
         }
-        connectionPortEditIntentRef.current?.(intent);
+        try {
+          connectionPortEditIntentRef.current?.(intent);
+        } finally {
+          syncLatestCanonical({ nodes: true });
+        }
       },
       onToolRequest: (tool: EditorTool) => {
         if (modeRef.current !== EditorMode.EDIT) return;
@@ -227,6 +237,8 @@ export function CanvasHost(props: CanvasHostProps) {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
+    let active = true;
+    const isCurrentStage = () => active && controllerRef.current === controller;
 
     const stage = createStage(container, {
       mode: snapshot.mode,
@@ -236,7 +248,39 @@ export function CanvasHost(props: CanvasHostProps) {
         const material = materialsRef.current.find((item) => item.type === type);
         return material ? cloneResolvedMaterial(material) : null;
       },
-      ...stageCallbacks,
+      onSelectionChange: (ids) => {
+        if (isCurrentStage()) stageCallbacks.onSelectionChange(ids);
+      },
+      onNodesVisualPatch: (patches) => {
+        if (isCurrentStage()) stageCallbacks.onNodesVisualPatch(patches);
+      },
+      onNodeTextPatch: (payload) => {
+        if (isCurrentStage()) stageCallbacks.onNodeTextPatch(payload);
+      },
+      onPipeDrawCommit: (payload) => {
+        if (isCurrentStage()) stageCallbacks.onPipeDrawCommit(payload);
+      },
+      onPipeEditCommit: (payload) => {
+        if (isCurrentStage()) stageCallbacks.onPipeEditCommit(payload);
+      },
+      onTopologyConnectionCreateCommit: (payload) => {
+        if (isCurrentStage()) stageCallbacks.onTopologyConnectionCreateCommit(payload);
+      },
+      onTopologyReconnectCommit: (payload) => {
+        if (isCurrentStage()) stageCallbacks.onTopologyReconnectCommit(payload);
+      },
+      onConnectionRouteWaypointsCommit: (payload) => {
+        if (isCurrentStage()) stageCallbacks.onConnectionRouteWaypointsCommit(payload);
+      },
+      onConnectionRerouteRequest: (payload) => {
+        if (isCurrentStage()) stageCallbacks.onConnectionRerouteRequest(payload);
+      },
+      onConnectionPortEditIntent: (intent) => {
+        if (isCurrentStage()) stageCallbacks.onConnectionPortEditIntent(intent);
+      },
+      onToolRequest: (tool) => {
+        if (isCurrentStage()) stageCallbacks.onToolRequest(tool);
+      },
     });
 
     stageRef.current = stage;
@@ -254,9 +298,8 @@ export function CanvasHost(props: CanvasHostProps) {
       resizeRaf = requestAnimationFrame(() => {
         resizeRaf = 0;
         const currentContainer = containerRef.current;
-        const currentStage = stageRef.current;
-        if (!currentContainer || !currentStage) return;
-        currentStage.setSize({
+        if (!isCurrentStage() || !currentContainer) return;
+        stage.setSize({
           width: clampSize(currentContainer.clientWidth),
           height: clampSize(currentContainer.clientHeight),
         });
@@ -272,6 +315,7 @@ export function CanvasHost(props: CanvasHostProps) {
     }
 
     return () => {
+      active = false;
       stage.cancelActivePreview();
       unregisterStageCancel();
       resizeObserver?.disconnect();

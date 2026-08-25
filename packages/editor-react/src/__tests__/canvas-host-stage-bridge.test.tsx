@@ -740,6 +740,95 @@ describe("editor-react CanvasHost stage bridge", () => {
       { x: 1, y: 0.5 },
     );
 
+    patchPort.mockImplementationOnce(() => {
+      throw new Error("controller rejected");
+    });
+    vi.mocked(stage.setNodes).mockClear();
+    await act(async () => {
+      lastOptions.onConnectionPortEditIntent?.({
+        kind: "update-geometry",
+        nodeId: "n1",
+        portId: "supply",
+        patch: { position: { x: 0.5, y: 0.5 } },
+      });
+    });
+    expect(stage.setNodes).toHaveBeenCalledOnce();
+
+    await act(async () => controller.setMode(EditorMode.DISPLAY));
+    onConnectionPortEditIntent.mockClear();
+    await act(async () => {
+      lastOptions.onConnectionPortEditIntent?.({
+        kind: "select",
+        nodeId: "n1",
+        portId: "supply",
+      });
+    });
+    expect(onConnectionPortEditIntent).not.toHaveBeenCalled();
+
+    await act(async () => root.unmount());
+    lastOptions.onConnectionPortEditIntent?.({
+      kind: "select",
+      nodeId: "n1",
+      portId: "supply",
+    });
+    expect(onConnectionPortEditIntent).not.toHaveBeenCalled();
+    raf.restore();
+  });
+
+  it("controller replacement：旧 Stage 的迟到端口终止不能写入新 controller", async () => {
+    const raf = installMockRaf();
+    const stages = [createMockStageHandle(), createMockStageHandle()];
+    const options: CreateStageOptions[] = [];
+    vi.mocked(createStage).mockImplementation((_container, nextOptions) => {
+      options.push(nextOptions ?? {});
+      return stages[options.length - 1] ?? createMockStageHandle();
+    });
+    const nodeA = createRectNode({ id: "n1" });
+    nodeA.connectionPorts = [
+      {
+        id: "supply",
+        name: "Supply",
+        role: "outlet",
+        category: "process-piping",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 1, y: 0 },
+      },
+    ];
+    const controllerA = createEditorController({
+      initialDocument: createDoc({ nodes: [nodeA] }),
+    });
+    const controllerB = createEditorController({
+      initialDocument: createDoc({ nodes: [structuredClone(nodeA)] }),
+    });
+    const patchB = vi.spyOn(controllerB.actions, "patchInstanceConnectionPort");
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(
+        <EditorControllerProvider controller={controllerA}>
+          <CanvasHost />
+        </EditorControllerProvider>,
+      );
+    });
+    const oldOptions = options[0];
+    await act(async () => {
+      root.render(
+        <EditorControllerProvider controller={controllerB}>
+          <CanvasHost />
+        </EditorControllerProvider>,
+      );
+    });
+
+    oldOptions?.onConnectionPortEditIntent?.({
+      kind: "update-geometry",
+      nodeId: "n1",
+      portId: "supply",
+      patch: { position: { x: 0.25, y: 0.75 } },
+    });
+
+    expect(patchB).not.toHaveBeenCalled();
     await act(async () => root.unmount());
     raf.restore();
   });

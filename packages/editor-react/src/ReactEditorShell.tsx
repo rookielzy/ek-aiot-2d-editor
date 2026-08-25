@@ -306,6 +306,15 @@ function ReactEditorShellContent({
   }, [editable]);
 
   useEffect(() => {
+    setConnectionPortEditTarget(null);
+    return controller.subscribeDocumentChanges((event) => {
+      if (event.kind === "lifecycle" || event.commandType === "document.replace") {
+        setConnectionPortEditTarget(null);
+      }
+    });
+  }, [controller]);
+
+  useEffect(() => {
     if (agentWorkspaceEnabled) return;
     setActiveRightWorkspace("properties");
     agentHighlight.clear();

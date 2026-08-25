@@ -673,6 +673,50 @@ describe("React sidebar panels behavior", () => {
     await act(async () => view.root.unmount());
   });
 
+  it("文档替换时清除保留同 node id 的端口编辑会话", async () => {
+    const node = createRectNode("equipment");
+    node.connectionPorts = [
+      {
+        id: "supply",
+        name: "Supply",
+        role: "outlet",
+        category: "process-piping",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 1, y: 0 },
+      },
+    ];
+    const controller = createEditorController({ initialDocument: createDoc([node]) });
+    const view = await render(<ReactEditorShell controller={controller} />);
+    const options = vi.mocked(createStage).mock.calls.at(-1)?.[1];
+    const stage = vi.mocked(createStage).mock.results.at(-1)?.value;
+    if (!options || !stage) throw new Error("Missing stage bridge");
+
+    await act(async () => {
+      options.onConnectionPortEditIntent?.({
+        kind: "select",
+        nodeId: "equipment",
+        portId: "supply",
+      });
+    });
+    expect(stage.setConnectionPortEditTarget).toHaveBeenLastCalledWith({
+      nodeId: "equipment",
+      selectedPortId: "supply",
+    });
+    vi.mocked(stage.setConnectionPortEditTarget).mockClear();
+    const replacement = structuredClone(node);
+    replacement.name = "Replacement equipment";
+
+    await act(async () => {
+      controller.resetDocument(createDoc([replacement]), {
+        lifecycleType: "replace",
+        reason: "host document changed",
+      });
+    });
+
+    expect(stage.setConnectionPortEditTarget).toHaveBeenLastCalledWith(null);
+    await act(async () => view.root.unmount());
+  });
+
   it("从空对象的一次性放置草稿创建第一个连接端口", async () => {
     const node = createRectNode("equipment");
     const controller = createEditorController({

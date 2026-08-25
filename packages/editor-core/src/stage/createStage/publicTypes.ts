@@ -111,7 +111,7 @@ export type ConnectionPortEditIntent =
   | {
       kind: "exit";
       nodeId: string;
-      reason: "escape" | "selection-change" | "mode-change" | "target-lost";
+      reason: "escape" | "selection-change" | "mode-change" | "tool-change" | "target-lost";
     };
 
 export interface ConnectionPortClarificationCandidate {

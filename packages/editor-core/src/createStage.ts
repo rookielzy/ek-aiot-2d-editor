@@ -183,6 +183,7 @@ export function createStage(
   const nodeIdToNode = new Map<string, NodeInstance>();
   let topologicalConnections: TopologicalConnection[] = [];
   let connectionPortEditTarget: ConnectionPortEditTarget | null = null;
+  let connectionPortExitInProgress = false;
   let refreshConnectionPortOverlaysForScale = (): void => {};
 
   const agentHighlights = createAgentHighlights({
@@ -504,7 +505,11 @@ export function createStage(
     if (stageDestroyed) return;
     restoreSpatialPreviews();
     textEditOverlay.finish({ commit: false });
-    connectionPortEditTarget = target ? { ...target } : null;
+    const canEditConnectionPorts =
+      !connectionPortExitInProgress &&
+      modeTool.getMode() === EditorMode.EDIT &&
+      modeTool.getTool() === EditorTool.SELECT;
+    connectionPortEditTarget = target && canEditConnectionPorts ? { ...target } : null;
     transformer.listening(connectionPortEditTarget === null);
     connectionPortOverlays.setEditTarget(connectionPortEditTarget);
     connectionRouteEdit?.syncHandles();
@@ -512,6 +517,8 @@ export function createStage(
   }
 
   function emitConnectionPortEditIntent(intent: ConnectionPortEditIntent): void {
+    const isExit = intent.kind === "exit";
+    if (isExit) connectionPortExitInProgress = true;
     if (intent.kind === "select") {
       connectionPortEditTarget = { nodeId: intent.nodeId, selectedPortId: intent.portId };
       connectionPortOverlays.setEditTarget(connectionPortEditTarget);
@@ -531,7 +538,11 @@ export function createStage(
     }
     connectionRouteEdit?.syncHandles();
     input?.updateCursor();
-    options.onConnectionPortEditIntent?.(intent);
+    try {
+      options.onConnectionPortEditIntent?.(intent);
+    } finally {
+      if (isExit) connectionPortExitInProgress = false;
+    }
   }
 
   function exitConnectionPortEdit(
@@ -574,6 +585,7 @@ export function createStage(
     textEditOverlay,
     connectionPortOverlays,
     getConnectionPortEditTarget: () => connectionPortEditTarget,
+    getLifecycleGeneration: () => lifecycleGeneration,
     onConnectionPortEditIntent: emitConnectionPortEditIntent,
     requestSelectionChange: selection.requestSelectionChange,
     requestToolChange: modeTool.requestToolChange,
@@ -749,6 +761,7 @@ export function createStage(
     },
     setTool: (tool) => {
       modeTool.setTool(tool);
+      if (tool !== EditorTool.SELECT) exitConnectionPortEdit("tool-change");
       connectionRouteEdit?.syncHandles();
     },
     setSize,

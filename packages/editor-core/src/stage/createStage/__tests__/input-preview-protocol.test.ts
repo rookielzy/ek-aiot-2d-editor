@@ -168,11 +168,13 @@ interface InputHarness {
   getWorldPosition: () => { x: number; y: number };
   isSelectionRectVisible: () => boolean;
   getConnectionPortOverlayCount: () => number;
+  getConnectionPortDetailCount: () => number;
   getConnectionPortMarkerPosition: () => { x: number; y: number } | null;
   getConnectionPortMarkerAvailability: () => string | null;
   getConnectionPortDirectionHandlePosition: () => { x: number; y: number } | null;
   getConnectionPortRoutePreviewValidity: () => boolean | null;
   replaceNodeA: () => void;
+  advanceLifecycle: () => void;
   setMode: (mode: EditorModeValue) => void;
   setTool: (tool: EditorToolValue) => void;
   setSelectedIds: (ids: string[]) => void;
@@ -232,6 +234,7 @@ function createHarness(
   if (realStage) stages.push(realStage);
   const content = realStage?.content ?? container;
   const contentAddEventListener = vi.spyOn(content, "addEventListener");
+  let lifecycleGeneration = 0;
 
   let worldPosition = { x: 0, y: 0 };
   const viewportScale = options.viewportScale ?? 1;
@@ -538,6 +541,7 @@ function createHarness(
     textEditOverlay,
     connectionPortOverlays,
     getConnectionPortEditTarget: () => options.connectionPortEditTarget ?? null,
+    getLifecycleGeneration: () => lifecycleGeneration,
     onConnectionPortEditIntent,
     requestSelectionChange: (ids) => {
       if (selection) return selection.requestSelectionChange(ids);
@@ -617,6 +621,8 @@ function createHarness(
     getWorldPosition: () => worldPosition,
     isSelectionRectVisible: () => selectionRectVisible,
     getConnectionPortOverlayCount: () => connectionPortOverlaysGroup.getChildren().length,
+    getConnectionPortDetailCount: () =>
+      connectionPortOverlaysGroup.find(".connection-port-details").length,
     getConnectionPortMarkerPosition: () =>
       connectionPortOverlaysGroup.findOne(".connection-port-marker")?.position() ?? null,
     getConnectionPortMarkerAvailability: () =>
@@ -631,6 +637,9 @@ function createHarness(
         ?.getAttr("data-route-valid") ?? null,
     replaceNodeA: () => {
       nodeIdToNode.set("a", structuredClone(nodes.a));
+    },
+    advanceLifecycle: () => {
+      lifecycleGeneration += 1;
     },
     setMode: (nextMode) => {
       mode = nextMode;
@@ -1079,6 +1088,18 @@ describe("node drag preview protocol", () => {
 });
 
 describe("connection-port edit input", () => {
+  it("shows port metadata on hover while editing", () => {
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a" },
+    });
+
+    expect(harness.getConnectionPortDetailCount()).toBe(0);
+    harness.mouseMove(50, 35);
+    expect(harness.getConnectionPortDetailCount()).toBe(1);
+  });
+
   it("places one transient proposal inside the target and ignores outside clicks", () => {
     const harness = createHarness({
       selectedIds: ["a"],
@@ -1490,6 +1511,23 @@ describe("connection-port edit input", () => {
     harness.mouseDown(50, 35);
     harness.mouseMove(30, 30);
     harness.replaceNodeA();
+    harness.mouseUp(30, 30);
+
+    expect(harness.onConnectionPortEditIntent).not.toHaveBeenCalled();
+    expect(harness.getConnectionPortRoutePreviewValidity()).toBeNull();
+  });
+
+  it("drops a late terminal after the stage lifecycle advances", () => {
+    const harness = createHarness({
+      selectedIds: ["a"],
+      connectionPortOverlays: true,
+      connectionPortEditTarget: { nodeId: "a", selectedPortId: "process-port" },
+      connectedPortRoute: "valid",
+    });
+
+    harness.mouseDown(50, 35);
+    harness.mouseMove(30, 30);
+    harness.advanceLifecycle();
     harness.mouseUp(30, 30);
 
     expect(harness.onConnectionPortEditIntent).not.toHaveBeenCalled();

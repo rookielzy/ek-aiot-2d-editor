@@ -1,4 +1,4 @@
-import { createApp, defineComponent, h } from "vue";
+import { createApp, defineComponent, h, nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it, vi } from "vitest";
 
@@ -251,6 +251,51 @@ describe("CanvasHost transform recovery", () => {
       connectionId: "connection",
     });
     expect(store.exportDocument().nodes[0]?.connectionPorts?.[0]).not.toHaveProperty("angle");
+    const revisionAfterCommit = store.documentRevision;
+    app.unmount();
+    options.onConnectionPortEditIntent?.({
+      kind: "update-geometry",
+      nodeId: "device",
+      portId: "outlet",
+      patch: { position: { x: 0.5, y: 0.5 } },
+    });
+    expect(patchPort).toHaveBeenCalledOnce();
+    expect(store.documentRevision).toBe(revisionAfterCommit);
+    vi.unstubAllGlobals();
+  });
+
+  it("ignores synthetic port intents while readonly", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const storeId = `canvas-port-readonly-${crypto.randomUUID()}`;
+    const store = createEditorStore(storeId)();
+    expect(store.resetDocument(createDocument(), "test")).toMatchObject({ status: "applied" });
+    const stage = createStageHandle();
+    createStageMock.mockReturnValue(stage);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    const app = createApp(EditorShell, { storeId, mode: EditorMode.DISPLAY });
+    app.use(pinia);
+    app.mount(document.createElement("div"));
+    const options = createStageMock.mock.calls[createStageMock.mock.calls.length - 1]?.[1] as
+      | CreateStageOptions
+      | undefined;
+    if (!options) throw new Error("Missing Stage options");
+    vi.mocked(stage.setConnectionPortEditTarget).mockClear();
+
+    options.onConnectionPortEditIntent?.({
+      kind: "select",
+      nodeId: "device",
+      portId: "outlet",
+    });
+    await nextTick();
+
+    expect(stage.setConnectionPortEditTarget).not.toHaveBeenCalled();
     app.unmount();
     vi.unstubAllGlobals();
   });
@@ -306,6 +351,65 @@ describe("CanvasHost transform recovery", () => {
       { x: 0, y: 4 },
       { x: 110, y: 4 },
     ]);
+
+    patchPort.mockImplementationOnce(() => {
+      throw new Error("store rejected");
+    });
+    vi.mocked(stage.setNodes).mockClear();
+    expect(() =>
+      options.onConnectionPortEditIntent?.({
+        kind: "update-geometry",
+        nodeId: "device",
+        portId: "outlet",
+        patch: { position: { x: 0.5, y: 0.5 } },
+      }),
+    ).not.toThrow();
+    expect(stage.setNodes).toHaveBeenCalledOnce();
+    app.unmount();
+    vi.unstubAllGlobals();
+  });
+
+  it("clears the shell port-edit target when the document lifecycle is replaced", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const storeId = `canvas-port-document-replace-${crypto.randomUUID()}`;
+    const store = createEditorStore(storeId)();
+    expect(store.resetDocument(createDocument(), "test")).toMatchObject({ status: "applied" });
+    const stage = createStageHandle();
+    createStageMock.mockReturnValue(stage);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    const app = createApp(EditorShell, { storeId });
+    app.use(pinia);
+    app.mount(document.createElement("div"));
+    const options = createStageMock.mock.calls[createStageMock.mock.calls.length - 1]?.[1] as
+      | CreateStageOptions
+      | undefined;
+    if (!options) throw new Error("Missing Stage options");
+
+    options.onConnectionPortEditIntent?.({
+      kind: "select",
+      nodeId: "device",
+      portId: "outlet",
+    });
+    await nextTick();
+    expect(stage.setConnectionPortEditTarget).toHaveBeenLastCalledWith({
+      nodeId: "device",
+      selectedPortId: "outlet",
+    });
+    vi.mocked(stage.setConnectionPortEditTarget).mockClear();
+
+    const replacement = createDocument();
+    replacement.nodes[0]!.name = "Replacement device";
+    store.resetDocument(replacement, "host document changed");
+    await nextTick();
+
+    expect(stage.setConnectionPortEditTarget).toHaveBeenLastCalledWith(null);
     app.unmount();
     vi.unstubAllGlobals();
   });

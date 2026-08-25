@@ -46,6 +46,7 @@ export interface InputHandle {
 interface ConnectionPortGeometryDragSession {
   node: NodeInstance;
   port: ConnectionPort;
+  lifecycleGeneration: number;
   kind: "position" | "outward";
   latestPointerWorld: PipePoint;
   latestShiftKey: boolean;
@@ -92,6 +93,7 @@ export function createInput(params: {
   textEditOverlay: TextEditOverlayHandle;
   connectionPortOverlays?: ConnectionPortOverlaysHandle | null;
   getConnectionPortEditTarget?: () => ConnectionPortEditTarget | null;
+  getLifecycleGeneration?: () => number;
   onConnectionPortEditIntent?: (intent: ConnectionPortEditIntent) => void;
 
   requestSelectionChange: (selectedNodeIds: string[]) => boolean;
@@ -448,6 +450,7 @@ export function createInput(params: {
 
   function onWindowBlur(): void {
     spacePressed = false;
+    params.connectionPortOverlays?.setHoveredPort(null);
     if (params.getTool() === EditorTool.CONNECT_TOPOLOGY) {
       params.topologyConnectionDraft?.cancel();
     } else {
@@ -464,6 +467,7 @@ export function createInput(params: {
 
   function onMouseLeave(): void {
     isMouseOver = false;
+    params.connectionPortOverlays?.setHoveredPort(null);
     stopPanning();
     updateCursor();
   }
@@ -490,6 +494,8 @@ export function createInput(params: {
     if (!session) return false;
     const target = params.getConnectionPortEditTarget?.();
     if (
+      destroyed ||
+      (params.getLifecycleGeneration?.() ?? 0) !== session.lifecycleGeneration ||
       !target ||
       target.nodeId !== session.node.id ||
       target.selectedPortId !== session.port.id ||
@@ -635,6 +641,7 @@ export function createInput(params: {
         connectionPortGeometryDrag = {
           node,
           port,
+          lifecycleGeneration: params.getLifecycleGeneration?.() ?? 0,
           kind: editHandle.kind,
           latestPointerWorld: pointerWorld,
           latestShiftKey: event.shiftKey,
@@ -771,6 +778,22 @@ export function createInput(params: {
 
   function onMouseMove(event: MouseEvent): void {
     if (onConnectionPortGeometryMouseMove(event)) return;
+    const connectionPortEditTarget = params.getConnectionPortEditTarget?.();
+    if (connectionPortEditTarget) {
+      const pointer = setPointerPositions(event);
+      const pointerWorld = pointer ? viewportPointerToWorld(pointer) : null;
+      const scale = Math.abs(params.worldGroup.scaleX()) || 1;
+      const hit = pointerWorld
+        ? params.connectionPortOverlays?.resolvePortAtWorldPoint(pointerWorld, 10 / scale)
+        : null;
+      params.connectionPortOverlays?.setHoveredPort(
+        hit?.nodeId === connectionPortEditTarget.nodeId
+          ? { nodeId: hit.nodeId, portId: hit.portId }
+          : null,
+      );
+    } else {
+      params.connectionPortOverlays?.setHoveredPort(null);
+    }
     pointerMoveHandlers.onMouseMove(event);
   }
 

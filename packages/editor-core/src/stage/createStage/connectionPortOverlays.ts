@@ -40,6 +40,7 @@ export interface ConnectionPortOverlaysHandle {
     candidates: readonly ConnectionPortClarificationCandidate[] | null,
   ): void;
   setEditTarget(target: ConnectionPortEditTarget | null): void;
+  setHoveredPort(target: { nodeId: string; portId: string } | null): void;
   refresh(): void;
   resolvePortAtWorldPoint(
     point: { x: number; y: number },
@@ -68,6 +69,7 @@ export function createConnectionPortOverlays(params: {
   let connectionContext: ConnectionPortOverlayContext | null = null;
   let clarificationCandidates: readonly ConnectionPortClarificationCandidate[] = [];
   let editTarget: ConnectionPortEditTarget | null = null;
+  let hoveredPort: { nodeId: string; portId: string } | null = null;
   let geometryPreview: {
     nodeId: string;
     portId: string;
@@ -139,7 +141,9 @@ export function createConnectionPortOverlays(params: {
           visiblePorts,
           {
             selected: port.id === editTarget.selectedPortId,
-            showDetails: port.id === editTarget.selectedPortId,
+            showDetails:
+              port.id === editTarget.selectedPortId ||
+              (hoveredPort?.nodeId === editTarget.nodeId && hoveredPort.portId === port.id),
           },
         );
       }
@@ -175,7 +179,7 @@ export function createConnectionPortOverlays(params: {
     ].join(" | ");
   }
 
-  function renderPort(item: VisiblePort): void {
+  function renderPort(item: VisiblePort, detailStackIndex = 0): void {
     const pose = projectConnectionPortPose(item.port, item.node.visual);
     const theme = params.getUiTheme();
     const unavailable = item.availability !== "available";
@@ -254,7 +258,7 @@ export function createConnectionPortOverlays(params: {
     }
     const details = new Konva.Label({
       x: directionEnd.x + pose.direction.x * 4 * screenUnit,
-      y: directionEnd.y + pose.direction.y * 4 * screenUnit,
+      y: directionEnd.y + pose.direction.y * 4 * screenUnit + detailStackIndex * 28 * screenUnit,
       listening: false,
       scaleX: screenUnit,
       scaleY: screenUnit,
@@ -305,7 +309,14 @@ export function createConnectionPortOverlays(params: {
   function refresh(): void {
     params.group.destroyChildren();
     renderRoutePreview();
-    for (const item of collectVisiblePorts()) renderPort(item);
+    const detailStacks = new Map<string, number>();
+    for (const item of collectVisiblePorts()) {
+      const pose = projectConnectionPortPose(item.port, item.node.visual);
+      const detailKey = `${pose.position.x}:${pose.position.y}:${pose.direction.x}:${pose.direction.y}`;
+      const detailStackIndex = item.showDetails ? (detailStacks.get(detailKey) ?? 0) : 0;
+      if (item.showDetails) detailStacks.set(detailKey, detailStackIndex + 1);
+      renderPort(item, detailStackIndex);
+    }
     params.worldLayer.batchDraw();
   }
 
@@ -329,9 +340,22 @@ export function createConnectionPortOverlays(params: {
   }
 
   function setEditTarget(target: ConnectionPortEditTarget | null): void {
+    if (!target || target.nodeId !== editTarget?.nodeId) hoveredPort = null;
     editTarget = target ? { ...target } : null;
     geometryPreview = null;
     routePreview = null;
+    refresh();
+  }
+
+  function setHoveredPort(target: { nodeId: string; portId: string } | null): void {
+    const nextTarget =
+      target && target.nodeId === editTarget?.nodeId
+        ? { nodeId: target.nodeId, portId: target.portId }
+        : null;
+    if (nextTarget?.nodeId === hoveredPort?.nodeId && nextTarget?.portId === hoveredPort?.portId) {
+      return;
+    }
+    hoveredPort = nextTarget;
     refresh();
   }
 
@@ -425,6 +449,7 @@ export function createConnectionPortOverlays(params: {
     connectionContext = null;
     clarificationCandidates = [];
     editTarget = null;
+    hoveredPort = null;
     geometryPreview = null;
     routePreview = null;
     params.group.destroyChildren();
@@ -436,6 +461,7 @@ export function createConnectionPortOverlays(params: {
     setConnectionContext,
     setClarificationCandidates,
     setEditTarget,
+    setHoveredPort,
     refresh,
     resolvePortAtWorldPoint,
     resolveEditHandleAtWorldPoint,

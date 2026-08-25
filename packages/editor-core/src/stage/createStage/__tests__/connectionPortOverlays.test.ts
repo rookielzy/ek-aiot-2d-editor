@@ -260,6 +260,26 @@ describe("connection port overlays", () => {
     expect(group.findOne(".connection-port-details")).toBeUndefined();
   });
 
+  it("shows hovered metadata and deterministically separates overlapping detail labels", () => {
+    const node = buildNode();
+    node.connectionPorts!.push({
+      ...node.connectionPorts![0]!,
+      id: "standby-outlet",
+      name: "Standby discharge",
+    });
+    const { group, handle } = createHarness(node);
+
+    handle.setEditTarget({ nodeId: "pump-1", selectedPortId: "outlet" });
+    handle.setHoveredPort({ nodeId: "pump-1", portId: "standby-outlet" });
+
+    const details = group.find(".connection-port-details");
+    expect(details).toHaveLength(2);
+    expect(details[0]?.getParent()?.y()).not.toBe(details[1]?.getParent()?.y());
+
+    handle.setHoveredPort(null);
+    expect(group.find(".connection-port-details")).toHaveLength(1);
+  });
+
   it("renders and clears a valid routed preview for occupied-port geometry", () => {
     const { group, handle } = createHarness(buildNode(), { occupied: true, connected: true });
     handle.setEditTarget({ nodeId: "pump-1", selectedPortId: "outlet" });
