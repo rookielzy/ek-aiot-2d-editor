@@ -198,13 +198,13 @@ importers:
   packages/editor:
     dependencies:
       '@ek-aiot/2d-editor-agent':
-        specifier: workspace:0.2.2
+        specifier: workspace:0.2.3
         version: link:../editor-agent
       '@ek-aiot/2d-editor-core':
-        specifier: workspace:0.2.2
+        specifier: workspace:0.2.3
         version: link:../editor-core
       '@ek-aiot/agent-protocol':
-        specifier: workspace:0.2.2
+        specifier: workspace:0.2.3
         version: link:../agent-protocol
       '@lucide/vue':
         specifier: ^1.27.0
@@ -265,7 +265,7 @@ importers:
   packages/editor-agent:
     dependencies:
       '@ek-aiot/agent-protocol':
-        specifier: workspace:0.2.2
+        specifier: workspace:0.2.3
         version: link:../agent-protocol
     devDependencies:
       '@types/node':
@@ -305,10 +305,10 @@ importers:
   packages/editor-react:
     dependencies:
       '@ek-aiot/2d-editor-agent':
-        specifier: workspace:0.2.2
+        specifier: workspace:0.2.3
         version: link:../editor-agent
       '@ek-aiot/2d-editor-core':
-        specifier: workspace:0.2.2
+        specifier: workspace:0.2.3
         version: link:../editor-core
     devDependencies:
       '@types/node':
