@@ -1,6 +1,8 @@
 import {
+  DORMANT_PERSISTENT_CANVAS_TOOL_NAMES,
   agentEditorToolCallSchema,
   agentPlanToolCallSchema,
+  dormantAgentEditorToolCallSchema,
   isPersistentCanvasToolName,
   parseAgentEditorToolCall,
   parseAgentPlanToolCall,
@@ -40,6 +42,7 @@ interface AccumulatedToolCall {
 const DOMAIN_TOOL_SCHEMAS = [
   ...agentPlanToolCallSchema.anyOf,
   ...agentEditorToolCallSchema.anyOf,
+  ...dormantAgentEditorToolCallSchema.anyOf,
 ] as unknown as readonly DomainToolSchema[];
 
 const DOMAIN_TOOL_SCHEMA_BY_NAME = new Map(
@@ -48,6 +51,13 @@ const DOMAIN_TOOL_SCHEMA_BY_NAME = new Map(
 
 function providerToolName(domainName: string): string {
   return domainName.replaceAll(".", "__");
+}
+
+function isProviderPersistentCanvasToolName(name: string): boolean {
+  return (
+    isPersistentCanvasToolName(name as AgentEditorToolCall["name"]) ||
+    (DORMANT_PERSISTENT_CANVAS_TOOL_NAMES as readonly string[]).includes(name)
+  );
 }
 
 const DOMAIN_TOOL_NAME_BY_PROVIDER_NAME = new Map(
@@ -196,7 +206,7 @@ function requestMessages(input: AgentModelInput): JsonRecord[] {
 
 function modelToolArguments(toolCall: { name: string; arguments: object }): object {
   const argumentsValue = structuredClone(toolCall.arguments) as Record<string, unknown>;
-  if (isPersistentCanvasToolName(toolCall.name as AgentEditorToolCall["name"])) {
+  if (isProviderPersistentCanvasToolName(toolCall.name)) {
     delete argumentsValue.fencingToken;
   }
   return argumentsValue;
@@ -204,10 +214,7 @@ function modelToolArguments(toolCall: { name: string; arguments: object }): obje
 
 function modelToolParameters(name: string, schema: DomainToolSchema): JsonRecord {
   const parameters = structuredClone(schema.properties.arguments);
-  if (
-    !name.startsWith("plan.") &&
-    isPersistentCanvasToolName(name as AgentEditorToolCall["name"])
-  ) {
+  if (!name.startsWith("plan.") && isProviderPersistentCanvasToolName(name)) {
     if (isRecord(parameters.properties)) delete parameters.properties.fencingToken;
     if (Array.isArray(parameters.required)) {
       parameters.required = parameters.required.filter((key) => key !== "fencingToken");
@@ -297,7 +304,7 @@ function completedToolCalls(
       try {
         if (domainName.startsWith("plan.")) return parseAgentPlanToolCall(value);
         if (!isRecord(argumentsValue)) throw protocolError();
-        if (!isPersistentCanvasToolName(domainName as AgentEditorToolCall["name"])) {
+        if (!isProviderPersistentCanvasToolName(domainName)) {
           return parseAgentEditorToolCall(value);
         }
         const parsed = parseAgentEditorToolCall({

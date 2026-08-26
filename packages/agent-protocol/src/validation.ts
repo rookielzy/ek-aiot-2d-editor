@@ -21,6 +21,12 @@ import {
   type AgentPlanToolCall,
   type AgentStreamItem,
 } from "./schemas.js";
+import {
+  agentEditorToolCallV4Schema,
+  agentEditorToolResultV4Schema,
+  type AgentEditorToolCallV4,
+  type AgentEditorToolResultV4,
+} from "./topology-schemas.js";
 
 const ajv = new Ajv({ allErrors: true, strict: true });
 addFormats(ajv, ["date-time"]);
@@ -31,6 +37,8 @@ const validateEventSubscriptionRequest = ajv.compile(agentEventSubscriptionReque
 const validateEvent = ajv.compile(agentEventSchema);
 const validateEditorToolCall = ajv.compile(agentEditorToolCallSchema);
 const validateEditorToolResult = ajv.compile(agentEditorToolResultSchema);
+const validateEditorToolCallV4 = ajv.compile(agentEditorToolCallV4Schema);
+const validateEditorToolResultV4 = ajv.compile(agentEditorToolResultV4Schema);
 const validatePlanToolCall = ajv.compile(agentPlanToolCallSchema);
 const validateStreamItem = ajv.compile(agentStreamItemSchema);
 
@@ -85,6 +93,14 @@ export function parseAgentEditorToolCall(value: unknown): AgentEditorToolCall {
 
 export function parseAgentEditorToolResult(value: unknown): AgentEditorToolResult {
   return parseWithSchema(value, "Agent editor tool result", validateEditorToolResult);
+}
+
+export function parseAgentEditorToolCallV4(value: unknown): AgentEditorToolCallV4 {
+  return parseWithSchema(value, "Agent editor tool call v4", validateEditorToolCallV4);
+}
+
+export function parseAgentEditorToolResultV4(value: unknown): AgentEditorToolResultV4 {
+  return parseWithSchema(value, "Agent editor tool result v4", validateEditorToolResultV4);
 }
 
 export function parseAgentPlanToolCall(value: unknown): AgentPlanToolCall {

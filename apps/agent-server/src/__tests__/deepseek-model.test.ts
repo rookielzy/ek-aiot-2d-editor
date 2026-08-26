@@ -261,6 +261,55 @@ describe("DeepSeekModelAdapter", () => {
     expect(pipeTool.function.parameters.properties).not.toHaveProperty("fencingToken");
   });
 
+  it("projects dormant topology contracts only when explicitly requested", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(
+        streamResponse([
+          'data: {"choices":[{"delta":{"content":"Ready."},"finish_reason":"stop"}]}\n\n',
+          "data: [DONE]\n\n",
+        ]),
+      );
+    const modelInput = input();
+    modelInput.context.toolCatalog = [
+      "pipes.create",
+      "connections.find",
+      "connections.create",
+      "connections.create_branch",
+    ];
+
+    await expect(
+      createDeepSeekModel({ apiKey: "server-secret", fetch }).generate(modelInput, {
+        emit: async () => undefined,
+      }),
+    ).resolves.toMatchObject({ status: "completed" });
+
+    const [, init] = fetch.mock.calls[0] ?? [];
+    const body = JSON.parse(String(init?.body));
+    expect(body.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual([
+      "pipes__create",
+      "connections__find",
+      "connections__create",
+      "connections__create_branch",
+    ]);
+    const createParameters = body.tools.find(
+      (tool: { function?: { name?: string } }) => tool.function?.name === "connections__create",
+    )?.function.parameters;
+    expect(createParameters).toMatchObject({
+      type: "object",
+      properties: {
+        source: expect.objectContaining({ required: ["nodeId", "portId"] }),
+        target: expect.objectContaining({ required: ["nodeId", "portId"] }),
+        expectedRevision: { type: "integer", minimum: 0 },
+      },
+      required: ["source", "target", "expectedRevision"],
+      additionalProperties: false,
+    });
+    expect(createParameters.properties).not.toHaveProperty("points");
+    expect(createParameters.properties).not.toHaveProperty("fencingToken");
+    expect(createParameters.required).not.toContain("fencingToken");
+  });
+
   it("classifies an interrupted stream as retryable without joining partial output", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()

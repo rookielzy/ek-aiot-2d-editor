@@ -15,6 +15,7 @@ export {
   agentEventSchema,
   agentEditorToolCallSchema,
   agentEditorToolResultSchema,
+  connectionPortProjectionSchema,
   agentExecutionReceiptSchema,
   agentPlanToolCallSchema,
   agentStreamItemSchema,
@@ -27,6 +28,8 @@ export {
   conversationSelectCommandSchema,
   canvasGetSettingsToolCallSchema,
   canvasUpdateSettingsToolCallSchema,
+  clarificationCandidateSchema,
+  clarificationDataSchema,
   historyGetSummaryToolCallSchema,
   historyRedoToolCallSchema,
   historyUndoToolCallSchema,
@@ -68,6 +71,8 @@ export {
   writeLeaseRenewCommandSchema,
   writeLeaseSchema,
   writeLeaseTakeoverCommandSchema,
+  worldBoundsSchema,
+  worldPointSchema,
 } from "./schemas.js";
 export type {
   AgentCapabilities,
@@ -93,6 +98,47 @@ export type {
   ReadOnlyEditorToolName,
 } from "./schemas.js";
 
+export {
+  DORMANT_AGENT_TOOL_CATALOG_VERSION,
+  DORMANT_PERSISTENT_CANVAS_TOOL_NAMES,
+  DORMANT_READ_ONLY_EDITOR_TOOL_NAMES,
+  agentEditorToolCallV4Schema,
+  agentEditorToolResultV4Schema,
+  connectionsCreateBranchToolCallSchema,
+  connectionsCreateToolCallSchema,
+  connectionsFindToolCallSchema,
+  connectionsGetToolCallSchema,
+  connectionsPromoteToolCallSchema,
+  connectionsReconnectToolCallSchema,
+  connectionsRerouteToolCallSchema,
+  dormantAgentEditorToolCallSchema,
+  dormantAgentEditorToolResultSchema,
+  pagedTopologicalConnectionResultDataSchema,
+  topologicalConnectionProjectionSchema,
+  topologyBranchConnectionArgumentSchema,
+  topologyBranchEndpointSchema,
+  topologyBranchResultDataSchema,
+  topologyClarificationCandidateSchema,
+  topologyClarificationDataSchema,
+  topologyEndpointSchema,
+  topologyMutationResultDataSchema,
+  topologyMutationToolResultSchema,
+  topologyObservationToolResultSchema,
+  topologyBranchToolResultSchema,
+  topologyToolErrorDataSchema,
+  topologyToolErrorDetailsSchema,
+  topologyToolErrorSchema,
+  topologyWaypointArgumentSchema,
+  topologyWaypointProjectionSchema,
+  topologyWorldPointSchema,
+} from "./topology-schemas.js";
+export type {
+  AgentEditorToolCallV4,
+  AgentEditorToolResultV4,
+  DormantAgentEditorToolCall,
+  DormantAgentEditorToolResult,
+} from "./topology-schemas.js";
+
 export { agentToolAffectedObjectCount, persistentCanvasToolTargetIds } from "./tool-impact.js";
 
 export {
@@ -103,7 +149,9 @@ export {
   parseAgentEventSubscriptionRequest,
   parseAgentEvent,
   parseAgentEditorToolCall,
+  parseAgentEditorToolCallV4,
   parseAgentEditorToolResult,
+  parseAgentEditorToolResultV4,
   parseAgentPlanToolCall,
   parseAgentStreamItem,
 } from "./validation.js";

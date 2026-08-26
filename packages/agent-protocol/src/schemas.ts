@@ -527,7 +527,7 @@ const nodeDetailFields = [
   "connectionPorts",
 ] as const;
 
-const worldBoundsSchema = {
+export const worldBoundsSchema = {
   type: "object",
   properties: {
     x: { type: "number" },
@@ -1140,7 +1140,7 @@ export function isPersistentCanvasToolCall(
   return isPersistentCanvasToolName(toolCall.name);
 }
 
-const worldPointSchema = {
+export const worldPointSchema = {
   type: "object",
   properties: {
     x: { type: "number" },
@@ -1150,7 +1150,7 @@ const worldPointSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
-const connectionPortProjectionSchema = {
+export const connectionPortProjectionSchema = {
   type: "object",
   properties: {
     nodeId: { type: "string", minLength: 1 },
@@ -1222,7 +1222,25 @@ const pagedNodeResultDataSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
-const clarificationDataSchema = {
+export const clarificationCandidateSchema = {
+  type: "object",
+  properties: {
+    candidateId: { type: "string", minLength: 1 },
+    targetId: { type: "string", minLength: 1 },
+    portId: { type: "string", minLength: 1 },
+    label: { type: "string", minLength: 1 },
+    role: { enum: ["inlet", "outlet", "bidirectional"] },
+    category: { type: "string", minLength: 1 },
+    medium: { type: "string", minLength: 1 },
+    occupied: { type: "boolean" },
+    occupiedByConnectionId: { type: "string", minLength: 1 },
+    worldPosition: worldPointSchema,
+  },
+  required: ["candidateId", "targetId", "label"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const clarificationDataSchema = {
   type: "object",
   properties: {
     documentRevision: { type: "integer", minimum: 0 },
@@ -1230,16 +1248,7 @@ const clarificationDataSchema = {
       type: "array",
       minItems: 2,
       maxItems: 50,
-      items: {
-        type: "object",
-        properties: {
-          candidateId: { type: "string", minLength: 1 },
-          targetId: { type: "string", minLength: 1 },
-          label: { type: "string", minLength: 1 },
-        },
-        required: ["candidateId", "targetId", "label"],
-        additionalProperties: false,
-      },
+      items: clarificationCandidateSchema,
     },
   },
   required: ["documentRevision", "candidates"],
