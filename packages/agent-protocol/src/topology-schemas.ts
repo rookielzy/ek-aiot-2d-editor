@@ -19,11 +19,6 @@ export const DORMANT_PERSISTENT_CANVAS_TOOL_NAMES = [
 
 const nonEmptyStringSchema = { type: "string", minLength: 1 } as const;
 const documentRevisionSchema = { type: "integer", minimum: 0 } as const;
-const fencingTokenSchema = {
-  type: "integer",
-  minimum: 1,
-  maximum: Number.MAX_SAFE_INTEGER,
-} as const;
 
 export const topologyWorldPointSchema = worldPointSchema;
 
@@ -57,9 +52,8 @@ const routeArgumentProperties = {
   waypoints: topologyWaypointsArgumentSchema,
 } as const;
 
-const executionArgumentProperties = {
+const writeArgumentProperties = {
   expectedRevision: documentRevisionSchema,
-  fencingToken: fencingTokenSchema,
 } as const;
 
 const toolCallProperties = {
@@ -67,7 +61,7 @@ const toolCallProperties = {
 } as const;
 
 const toolCallRequired = ["toolCallId", "name", "arguments"] as const;
-const executionArgumentsRequired = ["expectedRevision", "fencingToken"] as const;
+const writeArgumentsRequired = ["expectedRevision"] as const;
 const paginationProperties = {
   cursor: nonEmptyStringSchema,
   limit: { type: "integer", minimum: 1, maximum: 50 },
@@ -158,9 +152,9 @@ export const connectionsCreateToolCallSchema = {
         source: topologyEndpointSchema,
         target: topologyEndpointSchema,
         ...routeArgumentProperties,
-        ...executionArgumentProperties,
+        ...writeArgumentProperties,
       },
-      required: ["source", "target", ...executionArgumentsRequired],
+      required: ["source", "target", ...writeArgumentsRequired],
       additionalProperties: false,
     },
   },
@@ -180,9 +174,9 @@ export const connectionsPromoteToolCallSchema = {
         source: topologyEndpointSchema,
         target: topologyEndpointSchema,
         ...routeArgumentProperties,
-        ...executionArgumentProperties,
+        ...writeArgumentProperties,
       },
-      required: ["visualPipeNodeId", "source", "target", ...executionArgumentsRequired],
+      required: ["visualPipeNodeId", "source", "target", ...writeArgumentsRequired],
       additionalProperties: false,
     },
   },
@@ -202,9 +196,9 @@ export const connectionsReconnectToolCallSchema = {
         endpoint: { enum: ["source", "target"] },
         replacement: topologyEndpointSchema,
         ...routeArgumentProperties,
-        ...executionArgumentProperties,
+        ...writeArgumentProperties,
       },
-      required: ["connectionId", "endpoint", "replacement", ...executionArgumentsRequired],
+      required: ["connectionId", "endpoint", "replacement", ...writeArgumentsRequired],
       additionalProperties: false,
     },
   },
@@ -222,9 +216,9 @@ export const connectionsRerouteToolCallSchema = {
       properties: {
         connectionId: nonEmptyStringSchema,
         ...routeArgumentProperties,
-        ...executionArgumentProperties,
+        ...writeArgumentProperties,
       },
-      required: ["connectionId", ...executionArgumentsRequired],
+      required: ["connectionId", ...writeArgumentsRequired],
       additionalProperties: false,
     },
   },
@@ -283,14 +277,9 @@ export const connectionsCreateBranchToolCallSchema = {
           maxItems: 20,
           items: topologyBranchConnectionArgumentSchema,
         },
-        ...executionArgumentProperties,
+        ...writeArgumentProperties,
       },
-      required: [
-        "fittingMaterialType",
-        "worldPosition",
-        "connections",
-        ...executionArgumentsRequired,
-      ],
+      required: ["fittingMaterialType", "worldPosition", "connections", ...writeArgumentsRequired],
       additionalProperties: false,
     },
   },

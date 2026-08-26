@@ -15,10 +15,7 @@ import {
 const endpoint = (nodeId: string, portId: string) => ({ nodeId, portId });
 const waypoint = (x: number, y: number) => ({ worldPosition: { x, y } });
 
-const execution = {
-  expectedRevision: 7,
-  fencingToken: 11,
-} as const;
+const writeRevision = { expectedRevision: 7 } as const;
 
 const topologyCalls = [
   {
@@ -53,7 +50,7 @@ const topologyCalls = [
       target: endpoint("tank-1", "inlet"),
       routeMode: "orthogonal",
       waypoints: [waypoint(120, 80)],
-      ...execution,
+      ...writeRevision,
     },
   },
   {
@@ -65,7 +62,7 @@ const topologyCalls = [
       target: endpoint("tank-1", "inlet"),
       routeMode: "free",
       waypoints: [],
-      ...execution,
+      ...writeRevision,
     },
   },
   {
@@ -77,7 +74,7 @@ const topologyCalls = [
       replacement: endpoint("tank-2", "inlet"),
       routeMode: "orthogonal",
       waypoints: [waypoint(240, 80)],
-      ...execution,
+      ...writeRevision,
     },
   },
   {
@@ -87,7 +84,7 @@ const topologyCalls = [
       connectionId: "connection-1",
       routeMode: "free",
       waypoints: [waypoint(180, 100), waypoint(220, 100)],
-      ...execution,
+      ...writeRevision,
     },
   },
   {
@@ -112,7 +109,7 @@ const topologyCalls = [
           waypoints: [waypoint(240, 160)],
         },
       ],
-      ...execution,
+      ...writeRevision,
     },
   },
 ] as const;
@@ -155,7 +152,8 @@ describe("dormant Agent tool catalog v4 contracts", () => {
           { x: 0, y: 0 },
           { x: 100, y: 0 },
         ],
-        ...execution,
+        ...writeRevision,
+        fencingToken: 11,
       },
     } as const;
 
@@ -170,7 +168,7 @@ describe("dormant Agent tool catalog v4 contracts", () => {
       arguments: {
         source: { nodeId: "pump-1" },
         target: endpoint("tank-1", "inlet"),
-        ...execution,
+        ...writeRevision,
       },
     },
     {
@@ -179,7 +177,7 @@ describe("dormant Agent tool catalog v4 contracts", () => {
       arguments: {
         source: { query: { name: "pump" } },
         target: endpoint("tank-1", "inlet"),
-        ...execution,
+        ...writeRevision,
       },
     },
     {
@@ -191,7 +189,7 @@ describe("dormant Agent tool catalog v4 contracts", () => {
           { x: 0, y: 0 },
           { x: 100, y: 0 },
         ],
-        ...execution,
+        ...writeRevision,
       },
     },
     {
@@ -202,18 +200,18 @@ describe("dormant Agent tool catalog v4 contracts", () => {
         endpoint: "target",
         replacement: endpoint("tank-2", "inlet"),
         patch: [{ path: "/topologicalConnections/0/target", value: "tank-2" }],
-        ...execution,
+        ...writeRevision,
       },
     },
     {
       toolCallId: "missing-revision",
       name: "connections.reroute",
-      arguments: { connectionId: "connection-1", fencingToken: 11 },
+      arguments: { connectionId: "connection-1" },
     },
     {
-      toolCallId: "missing-fencing",
+      toolCallId: "model-provided-fencing",
       name: "connections.reroute",
-      arguments: { connectionId: "connection-1", expectedRevision: 7 },
+      arguments: { connectionId: "connection-1", ...writeRevision, fencingToken: 11 },
     },
     {
       toolCallId: "too-many-waypoints",
@@ -221,7 +219,7 @@ describe("dormant Agent tool catalog v4 contracts", () => {
       arguments: {
         connectionId: "connection-1",
         waypoints: Array.from({ length: 21 }, (_, index) => waypoint(index, 20)),
-        ...execution,
+        ...writeRevision,
       },
     },
     {
@@ -236,7 +234,7 @@ describe("dormant Agent tool catalog v4 contracts", () => {
             target: { kind: "external", nodeId: "tank-1", portId: "inlet" },
           },
         ],
-        ...execution,
+        ...writeRevision,
       },
     },
     {
