@@ -261,7 +261,7 @@ describe("DeepSeekModelAdapter", () => {
     expect(pipeTool.function.parameters.properties).not.toHaveProperty("fencingToken");
   });
 
-  it("projects dormant topology contracts only when explicitly requested", async () => {
+  it("does not project dormant topology contracts from the active v3 provider map", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()
       .mockResolvedValue(
@@ -288,26 +288,7 @@ describe("DeepSeekModelAdapter", () => {
     const body = JSON.parse(String(init?.body));
     expect(body.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual([
       "pipes__create",
-      "connections__find",
-      "connections__create",
-      "connections__create_branch",
     ]);
-    const createParameters = body.tools.find(
-      (tool: { function?: { name?: string } }) => tool.function?.name === "connections__create",
-    )?.function.parameters;
-    expect(createParameters).toMatchObject({
-      type: "object",
-      properties: {
-        source: expect.objectContaining({ required: ["nodeId", "portId"] }),
-        target: expect.objectContaining({ required: ["nodeId", "portId"] }),
-        expectedRevision: { type: "integer", minimum: 0 },
-      },
-      required: ["source", "target", "expectedRevision"],
-      additionalProperties: false,
-    });
-    expect(createParameters.properties).not.toHaveProperty("points");
-    expect(createParameters.properties).not.toHaveProperty("fencingToken");
-    expect(createParameters.required).not.toContain("fencingToken");
   });
 
   it("classifies an interrupted stream as retryable without joining partial output", async () => {

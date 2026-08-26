@@ -17,6 +17,6 @@
 
 ## Answer
 
-新增独立的 dormant Agent v4 原生 JSON Schema 与显式 parser，覆盖两项拓扑观察工具、五项写工具、端口/连接投影、分页、增强澄清、成功结果和结构化错误。默认协议 envelope 仍为 1，默认工具目录仍为 v3；DeepSeek 仅在测试显式请求时投影 dormant schema，并继续隐藏服务端 fencing token。现有 v3 parser、opaque clarification candidate 和 `pipes.create(points)` 保持兼容。
+新增独立的 dormant Agent v4 原生 JSON Schema 与显式 parser，覆盖两项拓扑观察工具、五项写工具、端口/连接投影、分页、增强澄清、成功结果和结构化错误。默认协议 envelope 仍为 1，默认工具目录仍为 v3；DeepSeek provider 不会投影 dormant schema，模型因而不能提供服务端 fencing token。现有 v3 parser、opaque clarification candidate 和 `pipes.create(points)` 保持兼容。
 
 验证通过：全仓测试、typecheck、lint（0 errors）以及本次变更文件的 Prettier check。全仓 Prettier check 仍被 17 个既有 `.agents/skills/**` 文件阻塞。
