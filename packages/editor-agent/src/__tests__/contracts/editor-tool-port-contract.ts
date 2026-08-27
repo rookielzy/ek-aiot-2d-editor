@@ -14,6 +14,7 @@ export interface EditorToolPortContractOptions<TDocument> {
   createHarness(options?: {
     includeObservedTopology?: boolean;
     includeTopologyMutationTargets?: boolean;
+    includeTopologyBranchTargets?: boolean;
   }): EditorToolPortContractHarness<TDocument>;
 }
 
@@ -467,6 +468,107 @@ export function defineEditorToolPortContract<TDocument>(
       expect(executor.canUndoBatch?.(batchId)).toBe(true);
       expect(executor.undoBatch?.(batchId)).toBe(true);
       expect(harness.port.getSnapshot().topologicalConnections).toEqual([]);
+    });
+
+    it("creates a pump, tee, and two-tank branch atomically through HeadlessEditor", () => {
+      const harness = options.createHarness({ includeTopologyBranchTargets: true });
+      const executor = createEditorToolExecutor({ port: harness.port });
+      const batchId = "topology-branch-batch";
+      const beforeRevision = harness.port.getSnapshot().documentRevision;
+
+      const result = executor.execute(
+        {
+          toolCallId: "topology-branch",
+          name: "connections.create_branch",
+          arguments: {
+            fittingMaterialType: "process_tee",
+            worldPosition: { x: 140, y: 100 },
+            connections: [
+              {
+                source: { kind: "external", nodeId: "pump", portId: "discharge" },
+                target: { kind: "fitting", portId: "inlet" },
+              },
+              {
+                source: { kind: "fitting", portId: "outlet-a" },
+                target: { kind: "external", nodeId: "tank-a", portId: "inlet" },
+              },
+              {
+                source: { kind: "fitting", portId: "outlet-b" },
+                target: { kind: "external", nodeId: "tank-b", portId: "inlet" },
+              },
+            ],
+            expectedRevision: beforeRevision,
+          },
+        },
+        { batchId },
+      );
+
+      expect(result).toMatchObject({
+        status: "changed",
+        data: {
+          previousDocumentRevision: beforeRevision,
+          documentRevision: beforeRevision + 1,
+          fittingNodeId: expect.any(String),
+          connectionIds: [expect.any(String), expect.any(String), expect.any(String)],
+          routeNodeIds: [expect.any(String), expect.any(String), expect.any(String)],
+          affectedConnectionIds: [expect.any(String), expect.any(String), expect.any(String)],
+          affectedRouteNodeIds: [expect.any(String), expect.any(String), expect.any(String)],
+        },
+      });
+      expect(harness.port.getSnapshot().topologicalConnections).toHaveLength(3);
+      expect(executor.canUndoBatch?.(batchId)).toBe(true);
+      expect(executor.undoBatch?.(batchId)).toBe(true);
+      expect(harness.port.getSnapshot().topologicalConnections).toEqual([]);
+      expect(
+        harness.port
+          .getSnapshot()
+          .nodes.map((node) => node.id)
+          .sort(),
+      ).toEqual(["pump", "tank-a", "tank-b"]);
+    });
+
+    it("rejects a missing fitting material without changing the branch document", () => {
+      const harness = options.createHarness({ includeTopologyBranchTargets: true });
+      const executor = createEditorToolExecutor({ port: harness.port });
+      const beforeRevision = harness.port.getSnapshot().documentRevision;
+      const beforeDocument = harness.port.exportDocument();
+
+      expect(
+        executor.execute(
+          {
+            toolCallId: "topology-branch-missing-material",
+            name: "connections.create_branch",
+            arguments: {
+              fittingMaterialType: "missing-tee",
+              worldPosition: { x: 140, y: 100 },
+              connections: [
+                {
+                  source: { kind: "external", nodeId: "pump", portId: "discharge" },
+                  target: { kind: "fitting", portId: "inlet" },
+                },
+                {
+                  source: { kind: "fitting", portId: "outlet-a" },
+                  target: { kind: "external", nodeId: "tank-a", portId: "inlet" },
+                },
+              ],
+              expectedRevision: beforeRevision,
+            },
+          },
+          { batchId: "topology-branch-missing-material-batch" },
+        ),
+      ).toMatchObject({
+        status: "failed",
+        data: {
+          documentRevision: beforeRevision,
+          error: {
+            code: "fitting_material_not_found",
+            details: { fittingMaterialType: "missing-tee" },
+          },
+        },
+      });
+      expect(harness.port.getSnapshot().documentRevision).toBe(beforeRevision);
+      expect(harness.port.exportDocument()).toEqual(beforeDocument);
+      expect(executor.canUndoBatch?.("topology-branch-missing-material-batch")).toBe(false);
     });
 
     it("reroutes an existing connection without changing its topology identity or endpoints", () => {

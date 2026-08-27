@@ -734,7 +734,8 @@ export function createEditorToolExecutor<TDocument>(
         | "connections.create"
         | "connections.promote"
         | "connections.reconnect"
-        | "connections.reroute";
+        | "connections.reroute"
+        | "connections.create_branch";
     }
   >;
   type SupportedTopologyMutationToolResult = Extract<
@@ -744,11 +745,14 @@ export function createEditorToolExecutor<TDocument>(
         | "connections.create"
         | "connections.promote"
         | "connections.reconnect"
-        | "connections.reroute";
+        | "connections.reroute"
+        | "connections.create_branch";
     }
   >;
 
-  function topologyWaypoints(toolCall: SupportedTopologyMutationToolCall) {
+  function topologyWaypoints(
+    toolCall: Exclude<SupportedTopologyMutationToolCall, { name: "connections.create_branch" }>,
+  ) {
     return toolCall.arguments.waypoints?.map((waypoint, index) => ({
       id: `${toolCall.toolCallId}:waypoint:${index + 1}`,
       position: { ...waypoint.worldPosition },
@@ -814,6 +818,14 @@ export function createEditorToolExecutor<TDocument>(
       }) as SupportedTopologyMutationToolResult;
     }
     const output = execution.status === "changed" ? execution.output : undefined;
+    const branchData =
+      toolCall.name === "connections.create_branch"
+        ? {
+            fittingNodeId: output?.fittingNodeId ?? "",
+            connectionIds: [...(output?.connectionIds ?? [])],
+            routeNodeIds: [...(output?.routeNodeIds ?? [])],
+          }
+        : {};
     return parseAgentEditorToolResultV4({
       toolCallId: toolCall.toolCallId,
       name: toolCall.name,
@@ -825,6 +837,7 @@ export function createEditorToolExecutor<TDocument>(
         affectedNodeIds: [...(output?.affectedNodeIds ?? [])],
         affectedConnectionIds: [...(output?.affectedConnectionIds ?? [])],
         affectedRouteNodeIds: [...(output?.affectedRouteNodeIds ?? [])],
+        ...branchData,
       },
     }) as SupportedTopologyMutationToolResult;
   }
@@ -936,6 +949,40 @@ export function createEditorToolExecutor<TDocument>(
         failed: "拓扑连接重新布线失败。",
       },
     ) as Extract<DormantAgentEditorToolResult, { name: "connections.reroute" }>;
+  }
+
+  function createTopologyBranch(
+    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.create_branch" }>,
+    context: AgentClientToolExecutionContext,
+  ): Extract<DormantAgentEditorToolResult, { name: "connections.create_branch" }> {
+    return executeTopologyMutation(
+      toolCall,
+      context,
+      (batchId) => ({
+        kind: "connections.create_branch",
+        batchId,
+        fittingMaterialType: toolCall.arguments.fittingMaterialType,
+        worldPosition: { ...toolCall.arguments.worldPosition },
+        connections: toolCall.arguments.connections.map((connection, connectionIndex) => ({
+          source: { ...connection.source },
+          target: { ...connection.target },
+          ...(connection.routeMode === undefined ? {} : { routeMode: connection.routeMode }),
+          ...(connection.waypoints === undefined
+            ? {}
+            : {
+                waypoints: connection.waypoints.map((waypoint, waypointIndex) => ({
+                  id: `${toolCall.toolCallId}:connection:${connectionIndex + 1}:waypoint:${waypointIndex + 1}`,
+                  position: { ...waypoint.worldPosition },
+                })),
+              }),
+        })),
+      }),
+      {
+        changed: "拓扑分支已创建。",
+        noop: "拓扑分支未发生变化。",
+        failed: "拓扑分支创建失败。",
+      },
+    ) as Extract<DormantAgentEditorToolResult, { name: "connections.create_branch" }>;
   }
 
   function getSelection(
@@ -1697,7 +1744,8 @@ export function createEditorToolExecutor<TDocument>(
           | "connections.create"
           | "connections.promote"
           | "connections.reconnect"
-          | "connections.reroute";
+          | "connections.reroute"
+          | "connections.create_branch";
       }
     >,
     context?: AgentClientToolExecutionContext,
@@ -1710,7 +1758,8 @@ export function createEditorToolExecutor<TDocument>(
         | "connections.create"
         | "connections.promote"
         | "connections.reconnect"
-        | "connections.reroute";
+        | "connections.reroute"
+        | "connections.create_branch";
     }
   >;
   function execute(
@@ -1735,6 +1784,10 @@ export function createEditorToolExecutor<TDocument>(
     if (toolCall.name === "connections.reroute") {
       options.port.breakHistoryMerge();
       return rerouteTopologyConnection(toolCall, context);
+    }
+    if (toolCall.name === "connections.create_branch") {
+      options.port.breakHistoryMerge();
+      return createTopologyBranch(toolCall, context);
     }
     if (toolCall.name.startsWith("connections.")) {
       throw new Error(`Unsupported dormant editor tool: ${toolCall.name}`);

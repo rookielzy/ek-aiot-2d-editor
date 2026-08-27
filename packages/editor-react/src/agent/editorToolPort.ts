@@ -13,6 +13,7 @@ import {
   createAddNodeFromMaterialCommand,
   createAddPipeCommand,
   createAlignNodesCommand,
+  createTopologyBranchCommand,
   createTopologyConnectionCommand,
   createDeleteNodesCommand,
   createDistributeNodesCommand,
@@ -91,6 +92,19 @@ function normalizeCommandResult(result: DocumentCommandExecutionResult): EditorT
     Array.isArray(rawOutput.nodeIds) &&
     rawOutput.nodeIds.every((id) => typeof id === "string")
       ? { nodeIds: rawOutput.nodeIds }
+      : {}),
+    ...("fittingNodeId" in rawOutput && typeof rawOutput.fittingNodeId === "string"
+      ? { fittingNodeId: rawOutput.fittingNodeId }
+      : {}),
+    ...("connectionIds" in rawOutput &&
+    Array.isArray(rawOutput.connectionIds) &&
+    rawOutput.connectionIds.every((id) => typeof id === "string")
+      ? { connectionIds: rawOutput.connectionIds }
+      : {}),
+    ...("routeNodeIds" in rawOutput &&
+    Array.isArray(rawOutput.routeNodeIds) &&
+    rawOutput.routeNodeIds.every((id) => typeof id === "string")
+      ? { routeNodeIds: rawOutput.routeNodeIds }
       : {}),
     ...("affectedNodeIds" in rawOutput &&
     Array.isArray(rawOutput.affectedNodeIds) &&
@@ -174,6 +188,45 @@ function executeControllerCommand(
                   position: { ...waypoint.position },
                 })),
               }),
+        }),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "connections.create_branch") {
+    const material = controller
+      .getSnapshot()
+      .materials.find((candidate) => candidate.type === command.fittingMaterialType);
+    if (!material) {
+      return {
+        status: "failed",
+        reason: "invalid-command",
+        message: "Fitting material was not found",
+        domainError: {
+          code: "fitting_material_not_found",
+          message: "Fitting material was not found",
+          details: { fittingMaterialType: command.fittingMaterialType },
+        },
+      };
+    }
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createTopologyBranchCommand({
+          fittingMaterial: detachMaterial(material),
+          dropWorld: { ...command.worldPosition },
+          connections: command.connections.map((connection) => ({
+            source: { ...connection.source },
+            target: { ...connection.target },
+            ...(connection.routeMode === undefined ? {} : { routeMode: connection.routeMode }),
+            ...(connection.waypoints === undefined
+              ? {}
+              : {
+                  waypoints: connection.waypoints.map((waypoint) => ({
+                    id: waypoint.id,
+                    position: { ...waypoint.position },
+                  })),
+                }),
+          })),
         }),
         options,
       ),

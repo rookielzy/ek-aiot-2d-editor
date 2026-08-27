@@ -42,6 +42,7 @@ import {
   createSetRuntimeHttpDatasetEnabledCommand,
   createStepNodeLayersCommand,
   createTransformNodesCommand,
+  createTopologyBranchCommand,
   createTopologyConnectionCommand,
   selectClipboardSubgraph,
   createUpdateCanvasSettingsCommand,
@@ -64,6 +65,8 @@ import {
   type HeadlessHotkeyAction,
   type JsonValue,
   type PromoteVisualConnectionCommandInput,
+  type CreateTopologyBranchConnectionInput,
+  type CreateTopologyBranchCommandOutput,
   type CreateTopologyConnectionCommandInput,
   type ReconnectTopologyConnectionCommandInput,
   type RerouteConnectionCommandInput,
@@ -567,6 +570,38 @@ export function createEditorActions(context: EditorActionContext) {
         context,
         () => createTopologyConnectionCommand(clone(input)),
         history ? { history } : {},
+      );
+    },
+    createTopologyBranch: (params: {
+      fittingMaterialType: string;
+      dropWorld: { x: number; y: number };
+      connections: readonly CreateTopologyBranchConnectionInput[];
+      history?: DocumentCommandHistoryMetadata;
+    }): DocumentCommandExecutionResult<CreateTopologyBranchCommandOutput> => {
+      const material = context.editor
+        .getSnapshot()
+        .session.materials.find((item) => item.type === params.fittingMaterialType);
+      if (!material) {
+        return {
+          status: "failed",
+          reason: "invalid-command",
+          message: "Fitting material was not found",
+          domainError: {
+            code: "fitting_material_not_found",
+            message: "Fitting material was not found",
+            details: { fittingMaterialType: params.fittingMaterialType },
+          },
+        };
+      }
+      return execute(
+        context,
+        () =>
+          createTopologyBranchCommand({
+            fittingMaterial: clone(material),
+            dropWorld: { ...params.dropWorld },
+            connections: clone(params.connections),
+          }),
+        params.history ? { history: params.history } : {},
       );
     },
     promoteVisualConnection: (

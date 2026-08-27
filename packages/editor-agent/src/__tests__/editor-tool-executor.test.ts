@@ -538,6 +538,97 @@ describe("shared EditorToolExecutor", () => {
     expect(breakHistoryMerge).toHaveBeenCalledOnce();
   });
 
+  it("creates a resolved topology branch through one persistent command", () => {
+    let documentRevision = 7;
+    const breakHistoryMerge = vi.fn();
+    const executeCommand = vi.fn((command: EditorToolCommand): EditorToolCommandResult => {
+      expect(command).toEqual({
+        kind: "connections.create_branch",
+        batchId: "branch-batch",
+        fittingMaterialType: "process_tee",
+        worldPosition: { x: 300, y: 220 },
+        connections: [
+          {
+            source: { kind: "external", nodeId: "pump", portId: "discharge" },
+            target: { kind: "fitting", portId: "inlet" },
+          },
+          {
+            source: { kind: "fitting", portId: "outlet-a" },
+            target: { kind: "external", nodeId: "tank-a", portId: "inlet" },
+            routeMode: "free",
+            waypoints: [
+              {
+                id: "create-branch:connection:2:waypoint:1",
+                position: { x: 480, y: 120 },
+              },
+            ],
+          },
+        ],
+      });
+      documentRevision += 1;
+      return {
+        status: "changed",
+        output: {
+          fittingNodeId: "tee-1",
+          connectionIds: ["connection-1", "connection-2"],
+          routeNodeIds: ["route-1", "route-2"],
+          affectedNodeIds: ["tee-1", "pump", "tank-a", "route-1", "route-2"],
+          affectedConnectionIds: ["connection-1", "connection-2"],
+          affectedRouteNodeIds: ["route-1", "route-2"],
+        },
+      } as EditorToolCommandResult;
+    });
+    const port = topologyMutationPort({
+      getDocumentRevision: () => documentRevision,
+      executeCommand,
+    });
+    port.breakHistoryMerge = breakHistoryMerge;
+    const executor = createEditorToolExecutor({ port });
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "create-branch",
+          name: "connections.create_branch",
+          arguments: {
+            fittingMaterialType: "process_tee",
+            worldPosition: { x: 300, y: 220 },
+            connections: [
+              {
+                source: { kind: "external", nodeId: "pump", portId: "discharge" },
+                target: { kind: "fitting", portId: "inlet" },
+              },
+              {
+                source: { kind: "fitting", portId: "outlet-a" },
+                target: { kind: "external", nodeId: "tank-a", portId: "inlet" },
+                routeMode: "free",
+                waypoints: [{ worldPosition: { x: 480, y: 120 } }],
+              },
+            ],
+            expectedRevision: 7,
+          },
+        },
+        { batchId: "branch-batch" },
+      ),
+    ).toEqual({
+      toolCallId: "create-branch",
+      name: "connections.create_branch",
+      status: "changed",
+      summary: "拓扑分支已创建。",
+      data: {
+        previousDocumentRevision: 7,
+        documentRevision: 8,
+        fittingNodeId: "tee-1",
+        connectionIds: ["connection-1", "connection-2"],
+        routeNodeIds: ["route-1", "route-2"],
+        affectedNodeIds: ["tee-1", "pump", "tank-a", "route-1", "route-2"],
+        affectedConnectionIds: ["connection-1", "connection-2"],
+        affectedRouteNodeIds: ["route-1", "route-2"],
+      },
+    });
+    expect(breakHistoryMerge).toHaveBeenCalledOnce();
+  });
+
   it("promotes an explicitly resolved visual pipe through one persistent command", () => {
     let documentRevision = 8;
     const executeCommand = vi.fn((command: EditorToolCommand): EditorToolCommandResult => {

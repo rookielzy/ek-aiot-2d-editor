@@ -161,13 +161,110 @@ function material(): MaterialItem {
   };
 }
 
+function branchNode(params: {
+  id: string;
+  x: number;
+  y: number;
+  role: "inlet" | "outlet";
+  portId: string;
+  outwardX: number;
+}): NodeInstance {
+  const value = node(params.id, "device", params.id, params.x);
+  value.visual.y = params.y;
+  value.visual.width = 40;
+  value.connectionPorts = [
+    {
+      id: params.portId,
+      name: params.portId,
+      role: params.role,
+      category: "process-piping",
+      medium: "water",
+      position: { x: params.role === "outlet" ? 1 : 0, y: 0.5 },
+      outward: { x: params.outwardX, y: 0 },
+    },
+  ];
+  return value;
+}
+
+function teeMaterial(): MaterialItem {
+  return {
+    type: "process_tee",
+    name: "Tee",
+    category: "hvac",
+    thumbnail: "",
+    defaultVisual: { width: 40, height: 40, renderType: "rect" },
+    connectionPorts: [
+      {
+        id: "inlet",
+        name: "Inlet",
+        role: "inlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 0, y: 0.5 },
+        outward: { x: -1, y: 0 },
+      },
+      {
+        id: "outlet-a",
+        name: "Outlet A",
+        role: "outlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 1, y: 0.25 },
+        outward: { x: 1, y: 0 },
+      },
+      {
+        id: "outlet-b",
+        name: "Outlet B",
+        role: "outlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 1, y: 0.75 },
+        outward: { x: 1, y: 0 },
+      },
+    ],
+  };
+}
+
 function createHarness({
   includeObservedTopology = false,
   includeTopologyMutationTargets = false,
+  includeTopologyBranchTargets = false,
 } = {}) {
   const controller = createEditorController({
-    initialDocument: document(includeObservedTopology, includeTopologyMutationTargets),
-    initialSession: { materials: [material()] },
+    initialDocument: includeTopologyBranchTargets
+      ? {
+          ...document(),
+          nodes: [
+            branchNode({
+              id: "pump",
+              x: 0,
+              y: 80,
+              role: "outlet",
+              portId: "discharge",
+              outwardX: 1,
+            }),
+            branchNode({
+              id: "tank-a",
+              x: 240,
+              y: 0,
+              role: "inlet",
+              portId: "inlet",
+              outwardX: -1,
+            }),
+            branchNode({
+              id: "tank-b",
+              x: 240,
+              y: 160,
+              role: "inlet",
+              portId: "inlet",
+              outwardX: -1,
+            }),
+          ],
+        }
+      : document(includeObservedTopology, includeTopologyMutationTargets),
+    initialSession: {
+      materials: [material(), ...(includeTopologyBranchTargets ? [teeMaterial()] : [])],
+    },
   });
   const highlightRequests: Array<{
     toolCallId: string;

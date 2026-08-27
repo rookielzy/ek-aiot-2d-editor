@@ -236,6 +236,17 @@ export interface EditorToolTopologyWaypoint {
   position: { x: number; y: number };
 }
 
+export type EditorToolTopologyBranchEndpoint =
+  | { kind: "fitting"; portId: string }
+  | { kind: "external"; nodeId: string; portId: string };
+
+export interface EditorToolTopologyBranchConnection {
+  source: EditorToolTopologyBranchEndpoint;
+  target: EditorToolTopologyBranchEndpoint;
+  routeMode?: "orthogonal" | "free";
+  waypoints?: readonly EditorToolTopologyWaypoint[];
+}
+
 export interface EditorToolCommandDomainError {
   code: string;
   message: string;
@@ -246,6 +257,9 @@ export interface EditorToolCommandOutput {
   nodeId?: string;
   pipeId?: string;
   nodeIds?: readonly string[];
+  fittingNodeId?: string;
+  connectionIds?: readonly string[];
+  routeNodeIds?: readonly string[];
   affectedNodeIds?: readonly string[];
   affectedConnectionIds?: readonly string[];
   affectedRouteNodeIds?: readonly string[];
@@ -292,6 +306,12 @@ export type EditorToolCommand =
       connectionId: string;
       routeMode?: "orthogonal" | "free";
       waypoints?: readonly EditorToolTopologyWaypoint[];
+    })
+  | (EditorToolCommandBase & {
+      kind: "connections.create_branch";
+      fittingMaterialType: string;
+      worldPosition: { x: number; y: number };
+      connections: readonly EditorToolTopologyBranchConnection[];
     })
   | (EditorToolCommandBase & {
       kind: "nodes.duplicate";
@@ -425,7 +445,8 @@ export interface EditorToolExecutorPort<
           | "connections.create"
           | "connections.promote"
           | "connections.reconnect"
-          | "connections.reroute";
+          | "connections.reroute"
+          | "connections.create_branch";
       }
     >,
     context?: AgentClientToolExecutionContext,
@@ -438,7 +459,8 @@ export interface EditorToolExecutorPort<
         | "connections.create"
         | "connections.promote"
         | "connections.reconnect"
-        | "connections.reroute";
+        | "connections.reroute"
+        | "connections.create_branch";
     }
   >;
 }

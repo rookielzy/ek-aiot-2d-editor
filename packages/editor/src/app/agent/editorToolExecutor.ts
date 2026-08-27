@@ -39,6 +39,7 @@ type VueEditorToolStore = Pick<
   | "addNodeFromMaterial"
   | "addPipeFromWorldPoints"
   | "createTopologyConnection"
+  | "createTopologyBranch"
   | "promoteVisualConnection"
   | "reconnectTopologyConnection"
   | "rerouteConnection"
@@ -108,6 +109,19 @@ function normalizeCommandResult(result: DocumentCommandExecutionResult): EditorT
     rawOutput.nodeIds.every((id) => typeof id === "string")
       ? { nodeIds: rawOutput.nodeIds }
       : {}),
+    ...("fittingNodeId" in rawOutput && typeof rawOutput.fittingNodeId === "string"
+      ? { fittingNodeId: rawOutput.fittingNodeId }
+      : {}),
+    ...("connectionIds" in rawOutput &&
+    Array.isArray(rawOutput.connectionIds) &&
+    rawOutput.connectionIds.every((id) => typeof id === "string")
+      ? { connectionIds: rawOutput.connectionIds }
+      : {}),
+    ...("routeNodeIds" in rawOutput &&
+    Array.isArray(rawOutput.routeNodeIds) &&
+    rawOutput.routeNodeIds.every((id) => typeof id === "string")
+      ? { routeNodeIds: rawOutput.routeNodeIds }
+      : {}),
     ...("affectedNodeIds" in rawOutput &&
     Array.isArray(rawOutput.affectedNodeIds) &&
     rawOutput.affectedNodeIds.every((id) => typeof id === "string")
@@ -172,6 +186,28 @@ function executeStoreCommand(
                 position: { ...waypoint.position },
               })),
             }),
+        history,
+      }),
+    );
+  }
+  if (command.kind === "connections.create_branch") {
+    return normalizeCommandResult(
+      store.createTopologyBranch({
+        fittingMaterialType: command.fittingMaterialType,
+        dropWorld: { ...command.worldPosition },
+        connections: command.connections.map((connection) => ({
+          source: { ...connection.source },
+          target: { ...connection.target },
+          ...(connection.routeMode === undefined ? {} : { routeMode: connection.routeMode }),
+          ...(connection.waypoints === undefined
+            ? {}
+            : {
+                waypoints: connection.waypoints.map((waypoint) => ({
+                  id: waypoint.id,
+                  position: { ...waypoint.position },
+                })),
+              }),
+        })),
         history,
       }),
     );

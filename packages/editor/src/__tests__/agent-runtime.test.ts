@@ -22,7 +22,12 @@ import {
 } from "@ek-aiot/2d-editor-agent";
 import type { EditorToolExecutor } from "../app/agent/editorToolExecutor";
 import { createEditorStore } from "../stores/editor.store";
-import { EditorSchemaVersion, type EditorDocument } from "../types/schema";
+import {
+  EditorSchemaVersion,
+  type EditorDocument,
+  type MaterialItem,
+  type NodeInstance,
+} from "../types/schema";
 
 type EditorAgentConfig = AgentClientConfig<EditorDocument>;
 
@@ -160,7 +165,288 @@ function createEvent(
   };
 }
 
+function createBranchDevice(params: {
+  id: string;
+  x: number;
+  y: number;
+  role: "inlet" | "outlet";
+  portId: string;
+  outwardX: number;
+}): NodeInstance {
+  return {
+    id: params.id,
+    type: "device",
+    name: params.id,
+    visual: {
+      x: params.x,
+      y: params.y,
+      width: 40,
+      height: 40,
+      rotation: 0,
+      zIndex: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#ffffff",
+      stroke: "#0f172a",
+      strokeWidth: 1,
+    },
+    connectionPorts: [
+      {
+        id: params.portId,
+        name: params.portId,
+        role: params.role,
+        category: "process-piping",
+        medium: "water",
+        position: { x: params.role === "outlet" ? 1 : 0, y: 0.5 },
+        outward: { x: params.outwardX, y: 0 },
+      },
+    ],
+    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+  };
+}
+
+function createBranchMaterials(): MaterialItem[] {
+  return [
+    {
+      type: "rect",
+      name: "Rectangle",
+      category: "basic_shape",
+      thumbnail: "rect.svg",
+      defaultVisual: { width: 40, height: 40, renderType: "rect" },
+    },
+    {
+      type: "process_tee",
+      name: "Tee",
+      category: "hvac",
+      thumbnail: "",
+      defaultVisual: { width: 40, height: 40, renderType: "rect" },
+      connectionPorts: [
+        {
+          id: "inlet",
+          name: "Inlet",
+          role: "inlet",
+          category: "process-piping",
+          medium: "water",
+          position: { x: 0, y: 0.5 },
+          outward: { x: -1, y: 0 },
+        },
+        {
+          id: "outlet-a",
+          name: "Outlet A",
+          role: "outlet",
+          category: "process-piping",
+          medium: "water",
+          position: { x: 1, y: 0.25 },
+          outward: { x: 1, y: 0 },
+        },
+        {
+          id: "outlet-b",
+          name: "Outlet B",
+          role: "outlet",
+          category: "process-piping",
+          medium: "water",
+          position: { x: 1, y: 0.75 },
+          outward: { x: 1, y: 0 },
+        },
+      ],
+    },
+  ];
+}
+
+function setupBranchRuntimeStore() {
+  setActivePinia(createPinia());
+  const store = createEditorStore(`agent-runtime-branch-${crypto.randomUUID()}`)();
+  store.resetDocument(
+    {
+      schemaVersion: EditorSchemaVersion,
+      topologicalConnections: [],
+      canvas: structuredClone(store.document.canvas),
+      nodes: [
+        createBranchDevice({
+          id: "pump",
+          x: 0,
+          y: 80,
+          role: "outlet",
+          portId: "discharge",
+          outwardX: 1,
+        }),
+        createBranchDevice({
+          id: "tank-a",
+          x: 240,
+          y: 0,
+          role: "inlet",
+          portId: "inlet",
+          outwardX: -1,
+        }),
+        createBranchDevice({
+          id: "tank-b",
+          x: 240,
+          y: 160,
+          role: "inlet",
+          portId: "inlet",
+          outwardX: -1,
+        }),
+      ],
+    },
+    "Agent topology branch runtime fixture",
+  );
+  store.setMaterials(createBranchMaterials());
+  return store;
+}
+
+function branchConnections(lastPortId = "inlet") {
+  return [
+    {
+      source: { kind: "external" as const, nodeId: "pump", portId: "discharge" },
+      target: { kind: "fitting" as const, portId: "inlet" },
+    },
+    {
+      source: { kind: "fitting" as const, portId: "outlet-a" },
+      target: { kind: "external" as const, nodeId: "tank-a", portId: "inlet" },
+    },
+    {
+      source: { kind: "fitting" as const, portId: "outlet-b" },
+      target: { kind: "external" as const, nodeId: "tank-b", portId: lastPortId },
+    },
+  ];
+}
+
 describe("shared Agent client with Vue editor tools", () => {
+  it("clarifies branch candidates before one resolved pump, tee, and two-tank write", () => {
+    const store = setupBranchRuntimeStore();
+    const highlight = { show: vi.fn(), clear: vi.fn() };
+    const executor = createEditorToolExecutor({ store, highlight });
+    const beforeRevision = store.documentRevision;
+
+    expect(
+      executor.execute({
+        toolCallId: "branch-candidates",
+        name: "connections.find",
+        arguments: {
+          query: { endpointNodeIds: ["pump", "tank-a", "tank-b"] },
+          resolveTarget: true,
+        },
+      }),
+    ).toMatchObject({
+      status: "needs_clarification",
+      data: {
+        documentRevision: beforeRevision,
+        candidates: [
+          { candidateId: "candidate-1", targetId: "tank-a", portId: "inlet" },
+          { candidateId: "candidate-2", targetId: "tank-b", portId: "inlet" },
+        ],
+      },
+    });
+    expect(store.documentRevision).toBe(beforeRevision);
+    expect(highlight.show).toHaveBeenCalledOnce();
+
+    expect(
+      executor.execute({
+        toolCallId: "branch-unique-port",
+        name: "connections.find",
+        arguments: {
+          query: { endpointNodeIds: ["pump", "tank-a"] },
+          resolveTarget: true,
+        },
+      }),
+    ).toMatchObject({
+      status: "noop",
+      data: {
+        documentRevision: beforeRevision,
+        items: [
+          {
+            source: { nodeId: "pump", portId: "discharge" },
+            target: { nodeId: "tank-a", portId: "inlet" },
+          },
+        ],
+      },
+    });
+
+    const result = executor.execute(
+      {
+        toolCallId: "branch-create",
+        name: "connections.create_branch",
+        arguments: {
+          fittingMaterialType: "process_tee",
+          worldPosition: { x: 140, y: 100 },
+          connections: branchConnections(),
+          expectedRevision: beforeRevision,
+        },
+      },
+      { batchId: "branch-success-batch" },
+    );
+    expect(result).toMatchObject({
+      status: "changed",
+      data: {
+        previousDocumentRevision: beforeRevision,
+        documentRevision: beforeRevision + 1,
+        fittingNodeId: expect.any(String),
+        connectionIds: [expect.any(String), expect.any(String), expect.any(String)],
+        routeNodeIds: [expect.any(String), expect.any(String), expect.any(String)],
+      },
+    });
+    expect(store.document.topologicalConnections).toHaveLength(3);
+  });
+
+  it("keeps a failed branch atomic without rolling back an earlier batch effect", () => {
+    const store = setupBranchRuntimeStore();
+    const executor = createEditorToolExecutor({
+      store,
+      highlight: { show: vi.fn(), clear: vi.fn() },
+    });
+    const batchId = "branch-partial-batch";
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "branch-prior-effect",
+          name: "nodes.create",
+          arguments: {
+            materialType: "rect",
+            worldPosition: { x: 360, y: 260 },
+            expectedRevision: store.documentRevision,
+            fencingToken: 1,
+          },
+        },
+        { batchId },
+      ),
+    ).toMatchObject({ status: "changed" });
+    const revisionAfterPriorEffect = store.documentRevision;
+    const documentAfterPriorEffect = store.exportDocument();
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "branch-internal-failure",
+          name: "connections.create_branch",
+          arguments: {
+            fittingMaterialType: "process_tee",
+            worldPosition: { x: 140, y: 100 },
+            connections: branchConnections("missing-inlet"),
+            expectedRevision: revisionAfterPriorEffect,
+          },
+        },
+        { batchId },
+      ),
+    ).toMatchObject({
+      status: "failed",
+      data: {
+        documentRevision: revisionAfterPriorEffect,
+        error: {
+          code: "endpoint_not_found",
+          details: { nodeId: "tank-b", portId: "missing-inlet" },
+        },
+      },
+    });
+    expect(store.documentRevision).toBe(revisionAfterPriorEffect);
+    expect(store.exportDocument()).toEqual(documentAfterPriorEffect);
+    expect(store.document.topologicalConnections).toEqual([]);
+    expect(store.nodes.some((node) => node.type === "process_tee")).toBe(false);
+    expect(executor.canUndoBatch?.(batchId)).toBe(true);
+  });
+
   it("restores the most recently selected available conversation after refresh", async () => {
     const transport = new FakeAgentTransport();
     transport.durableItems.push(

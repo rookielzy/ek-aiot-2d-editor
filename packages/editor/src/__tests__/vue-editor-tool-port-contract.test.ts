@@ -3,7 +3,71 @@ import { createPinia, setActivePinia } from "pinia";
 import { defineEditorToolPortContract } from "../../../editor-agent/src/__tests__/contracts/editor-tool-port-contract";
 import { createVueEditorToolPort } from "../app/agent/editorToolExecutor";
 import { createEditorStore } from "../stores/editor.store";
-import { EditorSchemaVersion, type NodeInstance } from "../types/schema";
+import { EditorSchemaVersion, type MaterialItem, type NodeInstance } from "../types/schema";
+
+function branchNode(params: {
+  id: string;
+  x: number;
+  y: number;
+  role: "inlet" | "outlet";
+  portId: string;
+  outwardX: number;
+}): NodeInstance {
+  const value = node(params.id, "device", params.id, params.x);
+  value.visual.y = params.y;
+  value.visual.width = 40;
+  value.connectionPorts = [
+    {
+      id: params.portId,
+      name: params.portId,
+      role: params.role,
+      category: "process-piping",
+      medium: "water",
+      position: { x: params.role === "outlet" ? 1 : 0, y: 0.5 },
+      outward: { x: params.outwardX, y: 0 },
+    },
+  ];
+  return value;
+}
+
+function teeMaterial(): MaterialItem {
+  return {
+    type: "process_tee",
+    name: "Tee",
+    category: "hvac",
+    thumbnail: "",
+    defaultVisual: { width: 40, height: 40, renderType: "rect" },
+    connectionPorts: [
+      {
+        id: "inlet",
+        name: "Inlet",
+        role: "inlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 0, y: 0.5 },
+        outward: { x: -1, y: 0 },
+      },
+      {
+        id: "outlet-a",
+        name: "Outlet A",
+        role: "outlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 1, y: 0.25 },
+        outward: { x: 1, y: 0 },
+      },
+      {
+        id: "outlet-b",
+        name: "Outlet B",
+        role: "outlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 1, y: 0.75 },
+        outward: { x: 1, y: 0 },
+      },
+    ],
+  };
+}
 
 function node(id: string, type: string, name: string, x: number): NodeInstance {
   return {
@@ -110,6 +174,7 @@ defineEditorToolPortContract({
   createHarness: ({
     includeObservedTopology = false,
     includeTopologyMutationTargets = false,
+    includeTopologyBranchTargets = false,
   } = {}) => {
     setActivePinia(createPinia());
     const store = createEditorStore(`vue-tool-port-${crypto.randomUUID()}`)();
@@ -127,15 +192,42 @@ defineEditorToolPortContract({
             ]
           : [],
         canvas: structuredClone(store.document.canvas),
-        nodes: [
-          node("node-1", "device", "Pump", 10),
-          node("node-2", "device", "Pump", 120),
-          node("text-1", "text_single", "Title", 240),
-          ...(includeTopologyMutationTargets
-            ? [node("node-3", "device", "Replacement target", 360), visualPipeNode()]
-            : []),
-          ...(includeObservedTopology ? [routeNode()] : []),
-        ],
+        nodes: includeTopologyBranchTargets
+          ? [
+              branchNode({
+                id: "pump",
+                x: 0,
+                y: 80,
+                role: "outlet",
+                portId: "discharge",
+                outwardX: 1,
+              }),
+              branchNode({
+                id: "tank-a",
+                x: 240,
+                y: 0,
+                role: "inlet",
+                portId: "inlet",
+                outwardX: -1,
+              }),
+              branchNode({
+                id: "tank-b",
+                x: 240,
+                y: 160,
+                role: "inlet",
+                portId: "inlet",
+                outwardX: -1,
+              }),
+            ]
+          : [
+              node("node-1", "device", "Pump", 10),
+              node("node-2", "device", "Pump", 120),
+              node("text-1", "text_single", "Title", 240),
+              ...(includeTopologyMutationTargets
+                ? [node("node-3", "device", "Replacement target", 360), visualPipeNode()]
+                : []),
+              ...(includeObservedTopology ? [routeNode()] : []),
+            ],
       },
       "EditorToolPort contract fixture",
     );
@@ -147,6 +239,7 @@ defineEditorToolPortContract({
         thumbnail: "rect.svg",
         defaultVisual: { width: 100, height: 60, renderType: "rect" },
       },
+      ...(includeTopologyBranchTargets ? [teeMaterial()] : []),
     ]);
     const highlightRequests: Array<{
       toolCallId: string;
