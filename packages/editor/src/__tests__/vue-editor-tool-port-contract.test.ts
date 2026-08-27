@@ -53,7 +53,21 @@ function node(id: string, type: string, name: string, x: number): NodeInstance {
               },
             ],
           }
-        : {}),
+        : id === "node-3"
+          ? {
+              connectionPorts: [
+                {
+                  id: "replacement-inlet",
+                  name: "Replacement inlet",
+                  role: "inlet" as const,
+                  category: "process-piping",
+                  medium: "water",
+                  position: { x: 0, y: 0.5 },
+                  outward: { x: -1, y: 0 },
+                },
+              ],
+            }
+          : {}),
     businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
   };
 }
@@ -75,9 +89,28 @@ function routeNode(): NodeInstance {
   return route;
 }
 
+function visualPipeNode(): NodeInstance {
+  const pipe = node("visual-pipe", "pipe_path", "Visual pipe", 90);
+  pipe.geometryData = {
+    kind: "pipe_path",
+    points: [
+      { x: 0, y: 20 },
+      { x: 30, y: 20 },
+    ],
+    cornerRadius: 0,
+    dashed: false,
+    arrowStart: false,
+    arrowEnd: false,
+  };
+  return pipe;
+}
+
 defineEditorToolPortContract({
   name: "Vue",
-  createHarness: ({ includeObservedTopology = false } = {}) => {
+  createHarness: ({
+    includeObservedTopology = false,
+    includeTopologyMutationTargets = false,
+  } = {}) => {
     setActivePinia(createPinia());
     const store = createEditorStore(`vue-tool-port-${crypto.randomUUID()}`)();
     store.resetDocument(
@@ -98,6 +131,9 @@ defineEditorToolPortContract({
           node("node-1", "device", "Pump", 10),
           node("node-2", "device", "Pump", 120),
           node("text-1", "text_single", "Title", 240),
+          ...(includeTopologyMutationTargets
+            ? [node("node-3", "device", "Replacement target", 360), visualPipeNode()]
+            : []),
           ...(includeObservedTopology ? [routeNode()] : []),
         ],
       },

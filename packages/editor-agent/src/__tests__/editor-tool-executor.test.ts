@@ -4,6 +4,7 @@ import {
   createEditorToolExecutor,
   createEditorToolTopologicalConnectionObservation,
   type EditorToolCommandResult,
+  type EditorToolCommand,
   type EditorToolPort,
 } from "../index";
 
@@ -312,6 +313,20 @@ describe("shared EditorToolExecutor", () => {
 
     expect(
       executor.execute({
+        toolCallId: "connection-invalid-cursor",
+        name: "connections.find",
+        arguments: { cursor: "not-a-cursor" },
+      }),
+    ).toMatchObject({
+      status: "failed",
+      data: {
+        documentRevision: 12,
+        error: { code: "invalid_route_input", details: {} },
+      },
+    });
+
+    expect(
+      executor.execute({
         toolCallId: "connection-spatial-near-miss",
         name: "connections.find",
         arguments: { query: { intersects: { x: 140, y: 80, width: 10, height: 10 } } },
@@ -433,7 +448,329 @@ describe("shared EditorToolExecutor", () => {
     expect(port.getSnapshot().documentRevision).toBe(12);
     expect(port.getSnapshot().history.canUndo).toBe(false);
   });
+
+  it("executes a resolved topology create through one persistent command", () => {
+    let documentRevision = 4;
+    const breakHistoryMerge = vi.fn();
+    const executeCommand = vi.fn((command: EditorToolCommand): EditorToolCommandResult => {
+      expect(command).toEqual({
+        kind: "connections.create",
+        batchId: "topology-batch",
+        source: { nodeId: "source", portId: "outlet" },
+        target: { nodeId: "target", portId: "inlet" },
+        routeMode: "free",
+        waypoints: [
+          {
+            id: "create-connection:waypoint:1",
+            position: { x: 140, y: 100 },
+          },
+        ],
+      });
+      documentRevision += 1;
+      return {
+        status: "changed",
+        output: {
+          affectedNodeIds: ["source", "target", "route-1"],
+          affectedConnectionIds: ["connection-1"],
+          affectedRouteNodeIds: ["route-1"],
+        },
+      } as EditorToolCommandResult;
+    });
+    const port = {
+      getSnapshot: () => ({
+        documentRevision,
+        snapshotRevision: documentRevision,
+        nodes: [
+          toolNode("source", "Source", 0, [
+            connectionPort("source", "outlet", "Outlet", "outlet", 80, 20, "water", false),
+          ]),
+          toolNode("target", "Target", 220, [
+            connectionPort("target", "inlet", "Inlet", "inlet", 220, 20, "water", false),
+          ]),
+        ],
+        topologicalConnections: [],
+        selectedNodeIds: [],
+        materials: [],
+        canvas: toolCanvas,
+        snapping: { enabled: false },
+        history: { canUndo: false, canRedo: false, undoTarget: null, redoTarget: null },
+      }),
+      executeCommand,
+      breakHistoryMerge,
+      exportDocument: () => ({ id: "document-1" }),
+      restoreDocument: vi.fn(() => true),
+      rollbackLatestBatchEntry: vi.fn(() => false),
+      canUndoBatch: vi.fn(() => false),
+      undoBatch: vi.fn(() => false),
+      showHighlights: vi.fn(),
+      clearHighlights: vi.fn(),
+    } satisfies EditorToolPort<{ id: string }>;
+    const executor = createEditorToolExecutor({ port });
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "create-connection",
+          name: "connections.create",
+          arguments: {
+            source: { nodeId: "source", portId: "outlet" },
+            target: { nodeId: "target", portId: "inlet" },
+            routeMode: "free",
+            waypoints: [{ worldPosition: { x: 140, y: 100 } }],
+            expectedRevision: 4,
+          },
+        },
+        { batchId: "topology-batch" },
+      ),
+    ).toEqual({
+      toolCallId: "create-connection",
+      name: "connections.create",
+      status: "changed",
+      summary: "拓扑连接已创建。",
+      data: {
+        previousDocumentRevision: 4,
+        documentRevision: 5,
+        affectedNodeIds: ["source", "target", "route-1"],
+        affectedConnectionIds: ["connection-1"],
+        affectedRouteNodeIds: ["route-1"],
+      },
+    });
+    expect(breakHistoryMerge).toHaveBeenCalledOnce();
+  });
+
+  it("promotes an explicitly resolved visual pipe through one persistent command", () => {
+    let documentRevision = 8;
+    const executeCommand = vi.fn((command: EditorToolCommand): EditorToolCommandResult => {
+      expect(command).toEqual({
+        kind: "connections.promote",
+        batchId: "promote-batch",
+        visualPipeNodeId: "visual-pipe",
+        source: { nodeId: "source", portId: "outlet" },
+        target: { nodeId: "target", portId: "inlet" },
+      });
+      documentRevision += 1;
+      return {
+        status: "changed",
+        output: {
+          affectedNodeIds: ["visual-pipe", "source", "target", "route-2"],
+          affectedConnectionIds: ["connection-2"],
+          affectedRouteNodeIds: ["route-2"],
+        },
+      } as EditorToolCommandResult;
+    });
+    const port = topologyMutationPort({
+      getDocumentRevision: () => documentRevision,
+      executeCommand,
+    });
+    const executor = createEditorToolExecutor({ port });
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "promote-connection",
+          name: "connections.promote",
+          arguments: {
+            visualPipeNodeId: "visual-pipe",
+            source: { nodeId: "source", portId: "outlet" },
+            target: { nodeId: "target", portId: "inlet" },
+            expectedRevision: 8,
+          },
+        },
+        { batchId: "promote-batch" },
+      ),
+    ).toMatchObject({
+      status: "changed",
+      data: {
+        previousDocumentRevision: 8,
+        documentRevision: 9,
+        affectedNodeIds: ["visual-pipe", "source", "target", "route-2"],
+        affectedConnectionIds: ["connection-2"],
+        affectedRouteNodeIds: ["route-2"],
+      },
+    });
+  });
+
+  it("reconnects one resolved endpoint and preserves explicit route intent", () => {
+    let documentRevision = 12;
+    const executeCommand = vi.fn((command: EditorToolCommand): EditorToolCommandResult => {
+      expect(command).toEqual({
+        kind: "connections.reconnect",
+        batchId: "reconnect-batch",
+        connectionId: "connection-1",
+        endpoint: "target",
+        replacement: { nodeId: "target-2", portId: "inlet" },
+        routeMode: "free",
+        waypoints: [{ id: "reconnect-connection:waypoint:1", position: { x: 160, y: 120 } }],
+      });
+      documentRevision += 1;
+      return {
+        status: "changed",
+        output: {
+          affectedNodeIds: ["source", "target", "target-2", "route-1"],
+          affectedConnectionIds: ["connection-1"],
+          affectedRouteNodeIds: ["route-1"],
+        },
+      } as EditorToolCommandResult;
+    });
+    const executor = createEditorToolExecutor({
+      port: topologyMutationPort({ getDocumentRevision: () => documentRevision, executeCommand }),
+    });
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "reconnect-connection",
+          name: "connections.reconnect",
+          arguments: {
+            connectionId: "connection-1",
+            endpoint: "target",
+            replacement: { nodeId: "target-2", portId: "inlet" },
+            routeMode: "free",
+            waypoints: [{ worldPosition: { x: 160, y: 120 } }],
+            expectedRevision: 12,
+          },
+        },
+        { batchId: "reconnect-batch" },
+      ),
+    ).toMatchObject({
+      status: "changed",
+      data: {
+        previousDocumentRevision: 12,
+        documentRevision: 13,
+        affectedConnectionIds: ["connection-1"],
+        affectedRouteNodeIds: ["route-1"],
+      },
+    });
+  });
+
+  it("returns structured route details when rerouting has no persistent effect", () => {
+    const executeCommand = vi.fn((command: EditorToolCommand): EditorToolCommandResult => {
+      expect(command).toEqual({
+        kind: "connections.reroute",
+        batchId: "reroute-batch",
+        connectionId: "connection-1",
+        routeMode: "orthogonal",
+        waypoints: [{ id: "reroute-connection:waypoint:1", position: { x: 140, y: 80 } }],
+      });
+      return {
+        status: "failed",
+        reason: "execution-error",
+        message: "Connection route was not found",
+        domainError: {
+          code: "route_not_found",
+          message: "Connection route was not found",
+          details: {
+            blockingObstacleIds: ["obstacle-1"],
+            conflictingWaypointIds: ["reroute-connection:waypoint:1"],
+          },
+        },
+      };
+    });
+    const executor = createEditorToolExecutor({
+      port: topologyMutationPort({ getDocumentRevision: () => 20, executeCommand }),
+    });
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "reroute-connection",
+          name: "connections.reroute",
+          arguments: {
+            connectionId: "connection-1",
+            routeMode: "orthogonal",
+            waypoints: [{ worldPosition: { x: 140, y: 80 } }],
+            expectedRevision: 20,
+          },
+        },
+        { batchId: "reroute-batch" },
+      ),
+    ).toEqual({
+      toolCallId: "reroute-connection",
+      name: "connections.reroute",
+      status: "failed",
+      summary: "拓扑连接重新布线失败。",
+      data: {
+        documentRevision: 20,
+        error: {
+          code: "route_not_found",
+          message: "Connection route was not found",
+          details: {
+            blockingObstacleIds: ["obstacle-1"],
+            conflictingWaypointIds: ["reroute-connection:waypoint:1"],
+          },
+        },
+      },
+    });
+  });
+
+  it("rejects a topology write without an execution batch before invoking the port", () => {
+    const executeCommand = vi.fn<() => EditorToolCommandResult>(() => ({ status: "no-op" }));
+    const executor = createEditorToolExecutor({
+      port: topologyMutationPort({ getDocumentRevision: () => 20, executeCommand }),
+    });
+
+    expect(
+      executor.execute({
+        toolCallId: "reroute-without-batch",
+        name: "connections.reroute",
+        arguments: {
+          connectionId: "connection-1",
+          expectedRevision: 20,
+        },
+      }),
+    ).toEqual({
+      toolCallId: "reroute-without-batch",
+      name: "connections.reroute",
+      status: "failed",
+      summary: "持久拓扑写入缺少执行批次。",
+      data: {
+        documentRevision: 20,
+        error: {
+          code: "missing_execution_batch",
+          message: "Execution Batch is required.",
+          details: {},
+        },
+      },
+    });
+    expect(executeCommand).not.toHaveBeenCalled();
+  });
 });
+
+function topologyMutationPort(params: {
+  getDocumentRevision: () => number;
+  executeCommand: (command: EditorToolCommand) => EditorToolCommandResult;
+}): EditorToolPort<{ id: string }> {
+  return {
+    getSnapshot: () => ({
+      documentRevision: params.getDocumentRevision(),
+      snapshotRevision: params.getDocumentRevision(),
+      nodes: [
+        toolNode("source", "Source", 0, [
+          connectionPort("source", "outlet", "Outlet", "outlet", 80, 20, "water", false),
+        ]),
+        toolNode("target", "Target", 220, [
+          connectionPort("target", "inlet", "Inlet", "inlet", 220, 20, "water", false),
+        ]),
+        toolNode("visual-pipe", "Visual Pipe", 80),
+      ],
+      topologicalConnections: [],
+      selectedNodeIds: [],
+      materials: [],
+      canvas: toolCanvas,
+      snapping: { enabled: false },
+      history: { canUndo: false, canRedo: false, undoTarget: null, redoTarget: null },
+    }),
+    executeCommand: params.executeCommand,
+    breakHistoryMerge: vi.fn(),
+    exportDocument: () => ({ id: "document-1" }),
+    restoreDocument: vi.fn(() => true),
+    rollbackLatestBatchEntry: vi.fn(() => false),
+    canUndoBatch: vi.fn(() => false),
+    undoBatch: vi.fn(() => false),
+    showHighlights: vi.fn(),
+    clearHighlights: vi.fn(),
+  };
+}
 
 const toolCanvas = {
   sizeMode: "fit" as const,

@@ -101,6 +101,8 @@ export interface ReconnectTopologyConnectionCommandInput {
   readonly connectionId: string;
   readonly endpoint: "source" | "target";
   readonly replacement: TopologicalConnectionEndpoint;
+  readonly routeMode?: ConnectionRouteMode;
+  readonly waypoints?: readonly ConnectionRouteWaypoint[];
 }
 
 export interface RerouteConnectionCommandInput {
@@ -1129,6 +1131,12 @@ export function createReconnectTopologyConnectionCommand(
     connectionId: input.connectionId,
     endpoint: input.endpoint,
     replacement: { ...input.replacement },
+    routeMode: input.routeMode ?? null,
+    waypoints:
+      input.waypoints?.map((waypoint) => ({
+        id: waypoint.id,
+        position: { ...waypoint.position },
+      })) ?? null,
   };
 
   return issueDocumentCommand({ type: "topology.connection.reconnect" }, intent, (draft, value) => {
@@ -1139,6 +1147,8 @@ export function createReconnectTopologyConnectionCommand(
       value.endpoint === "source" ? value.replacement : { ...connection.source };
     const targetEndpoint =
       value.endpoint === "target" ? value.replacement : { ...connection.target };
+    const routeMode = value.routeMode ?? geometry.mode;
+    const waypoints = value.waypoints ?? geometry.waypoints;
     const endpoints = validateTopologyEndpoints({
       document: draft,
       sourceEndpoint,
@@ -1152,8 +1162,8 @@ export function createReconnectTopologyConnectionCommand(
       source: endpoints.source,
       target: endpoints.target,
       connectionId: connection.id,
-      routeMode: geometry.mode,
-      waypoints: geometry.waypoints,
+      routeMode,
+      waypoints,
       clearance: geometry.clearance,
       leadLength: geometry.leadLength,
     });
@@ -1161,8 +1171,8 @@ export function createReconnectTopologyConnectionCommand(
     const nextRouteNode = updateRouteNode({
       routeNode,
       geometry,
-      routeMode: geometry.mode,
-      waypoints: geometry.waypoints,
+      routeMode,
+      waypoints,
       points: routed.route.points,
     });
     if (!nextRouteNode) {

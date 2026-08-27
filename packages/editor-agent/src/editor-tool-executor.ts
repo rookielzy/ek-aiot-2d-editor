@@ -13,6 +13,7 @@ import {
 } from "@ek-aiot/agent-protocol";
 import type {
   AgentClientToolExecutionContext,
+  EditorToolCommand,
   EditorToolCommandResult,
   EditorToolConnectionPort,
   EditorToolMaterial,
@@ -426,7 +427,11 @@ export function createEditorToolExecutor<TDocument>(
         summary: "分页游标无效。",
         data: {
           documentRevision: snapshot().documentRevision,
-          error: { code: "invalid_route_input", message: "Pagination cursor is invalid." },
+          error: {
+            code: "invalid_route_input",
+            message: "Pagination cursor is invalid.",
+            details: {},
+          },
         },
       }) as DormantAgentEditorToolResult;
     }
@@ -720,6 +725,217 @@ export function createEditorToolExecutor<TDocument>(
         return connection ? [connection] : [];
       }),
     );
+  }
+
+  type SupportedTopologyMutationToolCall = Extract<
+    DormantAgentEditorToolCall,
+    {
+      name:
+        | "connections.create"
+        | "connections.promote"
+        | "connections.reconnect"
+        | "connections.reroute";
+    }
+  >;
+  type SupportedTopologyMutationToolResult = Extract<
+    DormantAgentEditorToolResult,
+    {
+      name:
+        | "connections.create"
+        | "connections.promote"
+        | "connections.reconnect"
+        | "connections.reroute";
+    }
+  >;
+
+  function topologyWaypoints(toolCall: SupportedTopologyMutationToolCall) {
+    return toolCall.arguments.waypoints?.map((waypoint, index) => ({
+      id: `${toolCall.toolCallId}:waypoint:${index + 1}`,
+      position: { ...waypoint.worldPosition },
+    }));
+  }
+
+  function executeTopologyMutation(
+    toolCall: SupportedTopologyMutationToolCall,
+    context: AgentClientToolExecutionContext,
+    createCommand: (batchId: string) => EditorToolCommand,
+    summaries: { changed: string; noop: string; failed: string },
+  ): SupportedTopologyMutationToolResult {
+    const beforeRevision = snapshot().documentRevision;
+    if (toolCall.arguments.expectedRevision !== beforeRevision) {
+      return parseAgentEditorToolResultV4({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "revision_conflict",
+        summary: `目标基于 revision ${toolCall.arguments.expectedRevision}，当前文档为 ${beforeRevision}。`,
+        data: {
+          documentRevision: beforeRevision,
+          error: {
+            code: "stale_revision",
+            message: "Resolved topology targets are stale.",
+            details: {},
+          },
+        },
+      }) as SupportedTopologyMutationToolResult;
+    }
+    if (!context.batchId) {
+      return parseAgentEditorToolResultV4({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: "持久拓扑写入缺少执行批次。",
+        data: {
+          documentRevision: beforeRevision,
+          error: {
+            code: "missing_execution_batch",
+            message: "Execution Batch is required.",
+            details: {},
+          },
+        },
+      }) as SupportedTopologyMutationToolResult;
+    }
+
+    const execution = options.port.executeCommand(createCommand(context.batchId));
+    const documentRevision = snapshot().documentRevision;
+    if (execution.status === "failed") {
+      return parseAgentEditorToolResultV4({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: summaries.failed,
+        data: {
+          documentRevision,
+          error: execution.domainError ?? {
+            code: "topology_command_failed",
+            message: execution.message,
+            details: {},
+          },
+        },
+      }) as SupportedTopologyMutationToolResult;
+    }
+    const output = execution.status === "changed" ? execution.output : undefined;
+    return parseAgentEditorToolResultV4({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: execution.status === "changed" ? "changed" : "noop",
+      summary: execution.status === "changed" ? summaries.changed : summaries.noop,
+      data: {
+        previousDocumentRevision: beforeRevision,
+        documentRevision,
+        affectedNodeIds: [...(output?.affectedNodeIds ?? [])],
+        affectedConnectionIds: [...(output?.affectedConnectionIds ?? [])],
+        affectedRouteNodeIds: [...(output?.affectedRouteNodeIds ?? [])],
+      },
+    }) as SupportedTopologyMutationToolResult;
+  }
+
+  function createTopologyConnection(
+    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.create" }>,
+    context: AgentClientToolExecutionContext,
+  ): Extract<DormantAgentEditorToolResult, { name: "connections.create" }> {
+    return executeTopologyMutation(
+      toolCall,
+      context,
+      (batchId) => ({
+        kind: "connections.create",
+        batchId,
+        source: { ...toolCall.arguments.source },
+        target: { ...toolCall.arguments.target },
+        ...(toolCall.arguments.routeMode === undefined
+          ? {}
+          : { routeMode: toolCall.arguments.routeMode }),
+        ...(toolCall.arguments.waypoints === undefined
+          ? {}
+          : { waypoints: topologyWaypoints(toolCall) }),
+      }),
+      {
+        changed: "拓扑连接已创建。",
+        noop: "拓扑连接未发生变化。",
+        failed: "拓扑连接创建失败。",
+      },
+    ) as Extract<DormantAgentEditorToolResult, { name: "connections.create" }>;
+  }
+
+  function promoteVisualConnection(
+    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.promote" }>,
+    context: AgentClientToolExecutionContext,
+  ): Extract<DormantAgentEditorToolResult, { name: "connections.promote" }> {
+    return executeTopologyMutation(
+      toolCall,
+      context,
+      (batchId) => ({
+        kind: "connections.promote",
+        batchId,
+        visualPipeNodeId: toolCall.arguments.visualPipeNodeId,
+        source: { ...toolCall.arguments.source },
+        target: { ...toolCall.arguments.target },
+        ...(toolCall.arguments.routeMode === undefined
+          ? {}
+          : { routeMode: toolCall.arguments.routeMode }),
+        ...(toolCall.arguments.waypoints === undefined
+          ? {}
+          : { waypoints: topologyWaypoints(toolCall) }),
+      }),
+      {
+        changed: "视觉连接已升级为拓扑连接。",
+        noop: "视觉连接升级未发生变化。",
+        failed: "视觉连接升级失败。",
+      },
+    ) as Extract<DormantAgentEditorToolResult, { name: "connections.promote" }>;
+  }
+
+  function reconnectTopologyConnection(
+    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.reconnect" }>,
+    context: AgentClientToolExecutionContext,
+  ): Extract<DormantAgentEditorToolResult, { name: "connections.reconnect" }> {
+    return executeTopologyMutation(
+      toolCall,
+      context,
+      (batchId) => ({
+        kind: "connections.reconnect",
+        batchId,
+        connectionId: toolCall.arguments.connectionId,
+        endpoint: toolCall.arguments.endpoint,
+        replacement: { ...toolCall.arguments.replacement },
+        ...(toolCall.arguments.routeMode === undefined
+          ? {}
+          : { routeMode: toolCall.arguments.routeMode }),
+        ...(toolCall.arguments.waypoints === undefined
+          ? {}
+          : { waypoints: topologyWaypoints(toolCall) }),
+      }),
+      {
+        changed: "拓扑连接端点已重连。",
+        noop: "拓扑连接端点未发生变化。",
+        failed: "拓扑连接重连失败。",
+      },
+    ) as Extract<DormantAgentEditorToolResult, { name: "connections.reconnect" }>;
+  }
+
+  function rerouteTopologyConnection(
+    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.reroute" }>,
+    context: AgentClientToolExecutionContext,
+  ): Extract<DormantAgentEditorToolResult, { name: "connections.reroute" }> {
+    return executeTopologyMutation(
+      toolCall,
+      context,
+      (batchId) => ({
+        kind: "connections.reroute",
+        batchId,
+        connectionId: toolCall.arguments.connectionId,
+        ...(toolCall.arguments.routeMode === undefined
+          ? {}
+          : { routeMode: toolCall.arguments.routeMode }),
+        ...(toolCall.arguments.waypoints === undefined
+          ? {}
+          : { waypoints: topologyWaypoints(toolCall) }),
+      }),
+      {
+        changed: "拓扑连接已重新布线。",
+        noop: "拓扑连接路线未发生变化。",
+        failed: "拓扑连接重新布线失败。",
+      },
+    ) as Extract<DormantAgentEditorToolResult, { name: "connections.reroute" }>;
   }
 
   function getSelection(
@@ -1474,10 +1690,29 @@ export function createEditorToolExecutor<TDocument>(
   function execute(
     candidate: Extract<
       DormantAgentEditorToolCall,
-      { name: "connections.find" | "connections.get" }
+      {
+        name:
+          | "connections.find"
+          | "connections.get"
+          | "connections.create"
+          | "connections.promote"
+          | "connections.reconnect"
+          | "connections.reroute";
+      }
     >,
     context?: AgentClientToolExecutionContext,
-  ): Extract<DormantAgentEditorToolResult, { name: "connections.find" | "connections.get" }>;
+  ): Extract<
+    DormantAgentEditorToolResult,
+    {
+      name:
+        | "connections.find"
+        | "connections.get"
+        | "connections.create"
+        | "connections.promote"
+        | "connections.reconnect"
+        | "connections.reroute";
+    }
+  >;
   function execute(
     candidate: AgentEditorToolCallV4,
     context: AgentClientToolExecutionContext = {},
@@ -1485,6 +1720,22 @@ export function createEditorToolExecutor<TDocument>(
     const toolCall = parseAgentEditorToolCallV4(candidate);
     if (toolCall.name === "connections.find") return findConnections(toolCall);
     if (toolCall.name === "connections.get") return getConnections(toolCall);
+    if (toolCall.name === "connections.create") {
+      options.port.breakHistoryMerge();
+      return createTopologyConnection(toolCall, context);
+    }
+    if (toolCall.name === "connections.promote") {
+      options.port.breakHistoryMerge();
+      return promoteVisualConnection(toolCall, context);
+    }
+    if (toolCall.name === "connections.reconnect") {
+      options.port.breakHistoryMerge();
+      return reconnectTopologyConnection(toolCall, context);
+    }
+    if (toolCall.name === "connections.reroute") {
+      options.port.breakHistoryMerge();
+      return rerouteTopologyConnection(toolCall, context);
+    }
     if (toolCall.name.startsWith("connections.")) {
       throw new Error(`Unsupported dormant editor tool: ${toolCall.name}`);
     }

@@ -557,14 +557,54 @@ export function createEditorActions(context: EditorActionContext) {
           }),
         params.history ? { history: params.history } : {},
       ),
-    createTopologyConnection: (params: CreateTopologyConnectionCommandInput) =>
-      execute(context, () => createTopologyConnectionCommand(clone(params))),
-    promoteVisualConnection: (params: PromoteVisualConnectionCommandInput) =>
-      execute(context, () => createPromoteVisualConnectionCommand(clone(params))),
-    reconnectTopologyConnection: (params: ReconnectTopologyConnectionCommandInput) =>
-      execute(context, () => createReconnectTopologyConnectionCommand(clone(params))),
-    rerouteConnection: (params: RerouteConnectionCommandInput) =>
-      execute(context, () => createRerouteConnectionCommand(clone(params))),
+    createTopologyConnection: (
+      params: CreateTopologyConnectionCommandInput & {
+        history?: DocumentCommandHistoryMetadata;
+      },
+    ) => {
+      const { history, ...input } = params;
+      return execute(
+        context,
+        () => createTopologyConnectionCommand(clone(input)),
+        history ? { history } : {},
+      );
+    },
+    promoteVisualConnection: (
+      params: PromoteVisualConnectionCommandInput & {
+        history?: DocumentCommandHistoryMetadata;
+      },
+    ) => {
+      const { history, ...input } = params;
+      return execute(
+        context,
+        () => createPromoteVisualConnectionCommand(clone(input)),
+        history ? { history } : {},
+      );
+    },
+    reconnectTopologyConnection: (
+      params: ReconnectTopologyConnectionCommandInput & {
+        history?: DocumentCommandHistoryMetadata;
+      },
+    ) => {
+      const { history, ...input } = params;
+      return execute(
+        context,
+        () => createReconnectTopologyConnectionCommand(clone(input)),
+        history ? { history } : {},
+      );
+    },
+    rerouteConnection: (
+      params: RerouteConnectionCommandInput & {
+        history?: DocumentCommandHistoryMetadata;
+      },
+    ) => {
+      const { history, ...input } = params;
+      return execute(
+        context,
+        () => createRerouteConnectionCommand(clone(input)),
+        history ? { history } : {},
+      );
+    },
     patchPipeFromWorldPoints: (params: { id: string; pointsWorld: PipePoint[] }) =>
       execute(context, () =>
         createUpdatePipeGeometryCommand({ id: params.id, pointsWorld: clone(params.pointsWorld) }),

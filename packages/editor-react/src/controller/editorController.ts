@@ -992,6 +992,15 @@ export function createEditorController(
           connectionId: params.connectionId,
           endpoint: params.endpoint,
           replacement: { ...params.replacement },
+          ...(params.routeMode ? { routeMode: params.routeMode } : {}),
+          ...(params.waypoints
+            ? {
+                waypoints: params.waypoints.map((waypoint) => ({
+                  id: waypoint.id,
+                  position: { ...waypoint.position },
+                })),
+              }
+            : {}),
         }),
       ),
     rerouteConnection: (params) =>

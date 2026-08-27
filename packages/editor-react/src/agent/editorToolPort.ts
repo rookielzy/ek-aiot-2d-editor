@@ -13,12 +13,16 @@ import {
   createAddNodeFromMaterialCommand,
   createAddPipeCommand,
   createAlignNodesCommand,
+  createTopologyConnectionCommand,
   createDeleteNodesCommand,
   createDistributeNodesCommand,
   createMoveNodesCommand,
   createPasteNodesCommand,
   createPatchNodesAppearanceCommand,
+  createPromoteVisualConnectionCommand,
+  createReconnectTopologyConnectionCommand,
   createReorderNodeLayersCommand,
+  createRerouteConnectionCommand,
   createSetNodeVisibleCommand,
   createSetNodesNameCommand,
   createSetNodesTextCommand,
@@ -56,7 +60,20 @@ export type ReactEditorToolExecutor = AgentClientToolPort<EditorDocument>;
 
 function normalizeCommandResult(result: DocumentCommandExecutionResult): EditorToolCommandResult {
   if (result.status === "failed") {
-    return { status: "failed", reason: result.reason, message: result.message };
+    return {
+      status: "failed",
+      reason: result.reason,
+      message: result.message,
+      ...(result.domainError === undefined
+        ? {}
+        : {
+            domainError: {
+              code: result.domainError.code,
+              message: result.domainError.message,
+              details: structuredClone(result.domainError.details),
+            },
+          }),
+    };
   }
   if (result.status === "no-op") return { status: "no-op" };
   const rawOutput = result.output;
@@ -74,6 +91,21 @@ function normalizeCommandResult(result: DocumentCommandExecutionResult): EditorT
     Array.isArray(rawOutput.nodeIds) &&
     rawOutput.nodeIds.every((id) => typeof id === "string")
       ? { nodeIds: rawOutput.nodeIds }
+      : {}),
+    ...("affectedNodeIds" in rawOutput &&
+    Array.isArray(rawOutput.affectedNodeIds) &&
+    rawOutput.affectedNodeIds.every((id) => typeof id === "string")
+      ? { affectedNodeIds: rawOutput.affectedNodeIds }
+      : {}),
+    ...("affectedConnectionIds" in rawOutput &&
+    Array.isArray(rawOutput.affectedConnectionIds) &&
+    rawOutput.affectedConnectionIds.every((id) => typeof id === "string")
+      ? { affectedConnectionIds: rawOutput.affectedConnectionIds }
+      : {}),
+    ...("affectedRouteNodeIds" in rawOutput &&
+    Array.isArray(rawOutput.affectedRouteNodeIds) &&
+    rawOutput.affectedRouteNodeIds.every((id) => typeof id === "string")
+      ? { affectedRouteNodeIds: rawOutput.affectedRouteNodeIds }
       : {}),
   };
   return Object.keys(output).length > 0 ? { status: "changed", output } : { status: "changed" };
@@ -122,6 +154,87 @@ function executeControllerCommand(
         createAddPipeCommand({
           points: command.points.map((point) => ({ ...point })),
           ...(command.name === undefined ? {} : { name: command.name }),
+        }),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "connections.create") {
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createTopologyConnectionCommand({
+          source: { ...command.source },
+          target: { ...command.target },
+          ...(command.routeMode === undefined ? {} : { routeMode: command.routeMode }),
+          ...(command.waypoints === undefined
+            ? {}
+            : {
+                waypoints: command.waypoints.map((waypoint) => ({
+                  id: waypoint.id,
+                  position: { ...waypoint.position },
+                })),
+              }),
+        }),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "connections.reroute") {
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createRerouteConnectionCommand({
+          connectionId: command.connectionId,
+          ...(command.routeMode === undefined ? {} : { routeMode: command.routeMode }),
+          ...(command.waypoints === undefined
+            ? {}
+            : {
+                waypoints: command.waypoints.map((waypoint) => ({
+                  id: waypoint.id,
+                  position: { ...waypoint.position },
+                })),
+              }),
+        }),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "connections.reconnect") {
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createReconnectTopologyConnectionCommand({
+          connectionId: command.connectionId,
+          endpoint: command.endpoint,
+          replacement: { ...command.replacement },
+          ...(command.routeMode === undefined ? {} : { routeMode: command.routeMode }),
+          ...(command.waypoints === undefined
+            ? {}
+            : {
+                waypoints: command.waypoints.map((waypoint) => ({
+                  id: waypoint.id,
+                  position: { ...waypoint.position },
+                })),
+              }),
+        }),
+        options,
+      ),
+    );
+  }
+  if (command.kind === "connections.promote") {
+    return normalizeCommandResult(
+      controller.actions.execute(
+        createPromoteVisualConnectionCommand({
+          visualPipeNodeId: command.visualPipeNodeId,
+          source: { ...command.source },
+          target: { ...command.target },
+          ...(command.routeMode === undefined ? {} : { routeMode: command.routeMode }),
+          ...(command.waypoints === undefined
+            ? {}
+            : {
+                waypoints: command.waypoints.map((waypoint) => ({
+                  id: waypoint.id,
+                  position: { ...waypoint.position },
+                })),
+              }),
         }),
         options,
       ),

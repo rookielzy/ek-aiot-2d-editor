@@ -13,6 +13,7 @@ export interface EditorToolPortContractOptions<TDocument> {
   name: string;
   createHarness(options?: {
     includeObservedTopology?: boolean;
+    includeTopologyMutationTargets?: boolean;
   }): EditorToolPortContractHarness<TDocument>;
 }
 
@@ -430,6 +431,244 @@ export function defineEditorToolPortContract<TDocument>(
           { batchId: "history-navigation" },
         ),
       ).toMatchObject({ status: "changed" });
+    });
+
+    it("creates topology through the real HeadlessEditor boundary and supports batch undo", () => {
+      const harness = options.createHarness();
+      const executor = createEditorToolExecutor({ port: harness.port });
+      const batchId = "topology-create-batch";
+      const beforeRevision = harness.port.getSnapshot().documentRevision;
+
+      const result = executor.execute(
+        {
+          toolCallId: "topology-create",
+          name: "connections.create",
+          arguments: {
+            source: { nodeId: "node-1", portId: "author-outlet" },
+            target: { nodeId: "node-2", portId: "material-inlet" },
+            routeMode: "free",
+            expectedRevision: beforeRevision,
+          },
+        },
+        { batchId },
+      );
+
+      expect(result).toMatchObject({
+        status: "changed",
+        data: {
+          previousDocumentRevision: beforeRevision,
+          documentRevision: beforeRevision + 1,
+          affectedNodeIds: expect.arrayContaining(["node-1", "node-2"]),
+          affectedConnectionIds: [expect.any(String)],
+          affectedRouteNodeIds: [expect.any(String)],
+        },
+      });
+      expect(harness.port.getSnapshot().topologicalConnections).toHaveLength(1);
+      expect(executor.canUndoBatch?.(batchId)).toBe(true);
+      expect(executor.undoBatch?.(batchId)).toBe(true);
+      expect(harness.port.getSnapshot().topologicalConnections).toEqual([]);
+    });
+
+    it("reroutes an existing connection without changing its topology identity or endpoints", () => {
+      const harness = options.createHarness({ includeObservedTopology: true });
+      const executor = createEditorToolExecutor({ port: harness.port });
+      const beforeRevision = harness.port.getSnapshot().documentRevision;
+      const beforeConnection = harness.port.getSnapshot().topologicalConnections?.[0];
+
+      expect(
+        executor.execute(
+          {
+            toolCallId: "topology-reroute",
+            name: "connections.reroute",
+            arguments: {
+              connectionId: "connection-1",
+              routeMode: "orthogonal",
+              expectedRevision: beforeRevision,
+            },
+          },
+          { batchId: "topology-reroute-batch" },
+        ),
+      ).toMatchObject({
+        status: "changed",
+        data: {
+          previousDocumentRevision: beforeRevision,
+          documentRevision: beforeRevision + 1,
+          affectedConnectionIds: ["connection-1"],
+          affectedRouteNodeIds: ["route-1"],
+        },
+      });
+      expect(harness.port.getSnapshot().topologicalConnections?.[0]).toMatchObject({
+        id: beforeConnection?.id,
+        source: beforeConnection?.source,
+        target: beforeConnection?.target,
+        routeNodeId: beforeConnection?.routeNodeId,
+        routeMode: "orthogonal",
+      });
+    });
+
+    it("reconnects one endpoint and route intent atomically through HeadlessEditor", () => {
+      const harness = options.createHarness({
+        includeObservedTopology: true,
+        includeTopologyMutationTargets: true,
+      });
+      const executor = createEditorToolExecutor({ port: harness.port });
+      const beforeRevision = harness.port.getSnapshot().documentRevision;
+
+      expect(
+        executor.execute(
+          {
+            toolCallId: "topology-reconnect",
+            name: "connections.reconnect",
+            arguments: {
+              connectionId: "connection-1",
+              endpoint: "target",
+              replacement: { nodeId: "node-3", portId: "replacement-inlet" },
+              routeMode: "orthogonal",
+              waypoints: [{ worldPosition: { x: 225, y: 100 } }],
+              expectedRevision: beforeRevision,
+            },
+          },
+          { batchId: "topology-reconnect-batch" },
+        ),
+      ).toMatchObject({
+        status: "changed",
+        data: {
+          previousDocumentRevision: beforeRevision,
+          documentRevision: beforeRevision + 1,
+          affectedConnectionIds: ["connection-1"],
+          affectedRouteNodeIds: ["route-1"],
+        },
+      });
+      expect(harness.port.getSnapshot().topologicalConnections?.[0]).toMatchObject({
+        id: "connection-1",
+        source: { nodeId: "node-1", portId: "author-outlet" },
+        target: { nodeId: "node-3", portId: "replacement-inlet" },
+        routeNodeId: "route-1",
+        routeMode: "orthogonal",
+        waypoints: [
+          {
+            waypointId: "topology-reconnect:waypoint:1",
+            worldPosition: { x: 225, y: 100 },
+          },
+        ],
+      });
+    });
+
+    it("promotes a resolved visual pipe atomically and restores it with batch undo", () => {
+      const harness = options.createHarness({ includeTopologyMutationTargets: true });
+      const executor = createEditorToolExecutor({ port: harness.port });
+      const batchId = "topology-promote-batch";
+      const beforeRevision = harness.port.getSnapshot().documentRevision;
+
+      expect(
+        executor.execute(
+          {
+            toolCallId: "topology-promote",
+            name: "connections.promote",
+            arguments: {
+              visualPipeNodeId: "visual-pipe",
+              source: { nodeId: "node-1", portId: "author-outlet" },
+              target: { nodeId: "node-2", portId: "material-inlet" },
+              expectedRevision: beforeRevision,
+            },
+          },
+          { batchId },
+        ),
+      ).toMatchObject({
+        status: "changed",
+        data: {
+          previousDocumentRevision: beforeRevision,
+          documentRevision: beforeRevision + 1,
+          affectedNodeIds: expect.arrayContaining(["visual-pipe", "node-1", "node-2"]),
+          affectedConnectionIds: [expect.any(String)],
+          affectedRouteNodeIds: [expect.any(String)],
+        },
+      });
+      expect(harness.port.getSnapshot().nodes.some((node) => node.id === "visual-pipe")).toBe(
+        false,
+      );
+      expect(harness.port.getSnapshot().topologicalConnections).toHaveLength(1);
+
+      expect(executor.undoBatch?.(batchId)).toBe(true);
+      expect(harness.port.getSnapshot().nodes.some((node) => node.id === "visual-pipe")).toBe(true);
+      expect(harness.port.getSnapshot().topologicalConnections).toEqual([]);
+    });
+
+    it("keeps topology unchanged for stale, occupied, and missing write targets", () => {
+      const harness = options.createHarness({ includeObservedTopology: true });
+      const executor = createEditorToolExecutor({ port: harness.port });
+      const beforeRevision = harness.port.getSnapshot().documentRevision;
+      const beforeDocument = harness.port.exportDocument();
+
+      expect(
+        executor.execute(
+          {
+            toolCallId: "topology-stale",
+            name: "connections.reroute",
+            arguments: {
+              connectionId: "connection-1",
+              expectedRevision: beforeRevision + 1,
+            },
+          },
+          { batchId: "topology-failure-batch" },
+        ),
+      ).toMatchObject({
+        status: "revision_conflict",
+        data: { error: { code: "stale_revision", details: {} } },
+      });
+      expect(
+        executor.execute(
+          {
+            toolCallId: "topology-occupied",
+            name: "connections.create",
+            arguments: {
+              source: { nodeId: "node-1", portId: "author-outlet" },
+              target: { nodeId: "node-2", portId: "material-inlet" },
+              expectedRevision: beforeRevision,
+            },
+          },
+          { batchId: "topology-failure-batch" },
+        ),
+      ).toMatchObject({
+        status: "failed",
+        data: {
+          documentRevision: beforeRevision,
+          error: {
+            code: "port_occupied",
+            details: {
+              endpoint: "source",
+              nodeId: "node-1",
+              portId: "author-outlet",
+              occupiedByConnectionId: "connection-1",
+            },
+          },
+        },
+      });
+      expect(
+        executor.execute(
+          {
+            toolCallId: "topology-missing",
+            name: "connections.reroute",
+            arguments: {
+              connectionId: "missing-connection",
+              expectedRevision: beforeRevision,
+            },
+          },
+          { batchId: "topology-failure-batch" },
+        ),
+      ).toMatchObject({
+        status: "failed",
+        data: {
+          documentRevision: beforeRevision,
+          error: {
+            code: "connection_not_found",
+            details: { connectionId: "missing-connection" },
+          },
+        },
+      });
+      expect(harness.port.getSnapshot().documentRevision).toBe(beforeRevision);
+      expect(harness.port.exportDocument()).toEqual(beforeDocument);
+      expect(executor.canUndoBatch?.("topology-failure-batch")).toBe(false);
     });
   });
 }

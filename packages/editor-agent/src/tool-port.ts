@@ -231,6 +231,26 @@ interface EditorToolCommandBase {
   batchId: string;
 }
 
+export interface EditorToolTopologyWaypoint {
+  id: string;
+  position: { x: number; y: number };
+}
+
+export interface EditorToolCommandDomainError {
+  code: string;
+  message: string;
+  details: Readonly<Record<string, unknown>>;
+}
+
+export interface EditorToolCommandOutput {
+  nodeId?: string;
+  pipeId?: string;
+  nodeIds?: readonly string[];
+  affectedNodeIds?: readonly string[];
+  affectedConnectionIds?: readonly string[];
+  affectedRouteNodeIds?: readonly string[];
+}
+
 export type EditorToolCommand =
   | { kind: "selection.set"; targetIds: readonly string[] }
   | (EditorToolCommandBase & {
@@ -243,6 +263,35 @@ export type EditorToolCommand =
       kind: "pipes.create";
       points: readonly { x: number; y: number }[];
       name?: string;
+    })
+  | (EditorToolCommandBase & {
+      kind: "connections.create";
+      source: { nodeId: string; portId: string };
+      target: { nodeId: string; portId: string };
+      routeMode?: "orthogonal" | "free";
+      waypoints?: readonly EditorToolTopologyWaypoint[];
+    })
+  | (EditorToolCommandBase & {
+      kind: "connections.promote";
+      visualPipeNodeId: string;
+      source: { nodeId: string; portId: string };
+      target: { nodeId: string; portId: string };
+      routeMode?: "orthogonal" | "free";
+      waypoints?: readonly EditorToolTopologyWaypoint[];
+    })
+  | (EditorToolCommandBase & {
+      kind: "connections.reconnect";
+      connectionId: string;
+      endpoint: "source" | "target";
+      replacement: { nodeId: string; portId: string };
+      routeMode?: "orthogonal" | "free";
+      waypoints?: readonly EditorToolTopologyWaypoint[];
+    })
+  | (EditorToolCommandBase & {
+      kind: "connections.reroute";
+      connectionId: string;
+      routeMode?: "orthogonal" | "free";
+      waypoints?: readonly EditorToolTopologyWaypoint[];
     })
   | (EditorToolCommandBase & {
       kind: "nodes.duplicate";
@@ -317,10 +366,15 @@ export type EditorToolCommand =
 export type EditorToolCommandResult =
   | {
       status: "changed";
-      output?: { nodeId?: string; pipeId?: string; nodeIds?: readonly string[] };
+      output?: EditorToolCommandOutput;
     }
   | { status: "no-op" }
-  | { status: "failed"; reason: string; message: string };
+  | {
+      status: "failed";
+      reason: string;
+      message: string;
+      domainError?: EditorToolCommandDomainError;
+    };
 
 export interface EditorToolPort<TDocument = unknown> {
   getSnapshot(): EditorToolSnapshot;
@@ -364,8 +418,27 @@ export interface EditorToolExecutorPort<
   execute(
     candidate: Extract<
       DormantAgentEditorToolCall,
-      { name: "connections.find" | "connections.get" }
+      {
+        name:
+          | "connections.find"
+          | "connections.get"
+          | "connections.create"
+          | "connections.promote"
+          | "connections.reconnect"
+          | "connections.reroute";
+      }
     >,
     context?: AgentClientToolExecutionContext,
-  ): Extract<DormantAgentEditorToolResult, { name: "connections.find" | "connections.get" }>;
+  ): Extract<
+    DormantAgentEditorToolResult,
+    {
+      name:
+        | "connections.find"
+        | "connections.get"
+        | "connections.create"
+        | "connections.promote"
+        | "connections.reconnect"
+        | "connections.reroute";
+    }
+  >;
 }

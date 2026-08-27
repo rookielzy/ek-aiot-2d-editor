@@ -38,6 +38,10 @@ type VueEditorToolStore = Pick<
   | "setSelectedNodeIds"
   | "addNodeFromMaterial"
   | "addPipeFromWorldPoints"
+  | "createTopologyConnection"
+  | "promoteVisualConnection"
+  | "reconnectTopologyConnection"
+  | "rerouteConnection"
   | "duplicateNodes"
   | "deleteNodes"
   | "moveNodes"
@@ -72,7 +76,20 @@ export type CreateEditorToolExecutorOptions = CreateEditorToolPortOptions;
 
 function normalizeCommandResult(result: DocumentCommandExecutionResult): EditorToolCommandResult {
   if (result.status === "failed") {
-    return { status: "failed", reason: result.reason, message: result.message };
+    return {
+      status: "failed",
+      reason: result.reason,
+      message: result.message,
+      ...(result.domainError === undefined
+        ? {}
+        : {
+            domainError: {
+              code: result.domainError.code,
+              message: result.domainError.message,
+              details: structuredClone(result.domainError.details),
+            },
+          }),
+    };
   }
   if (result.status === "no-op") return { status: "no-op" };
   const rawOutput = result.output;
@@ -90,6 +107,21 @@ function normalizeCommandResult(result: DocumentCommandExecutionResult): EditorT
     Array.isArray(rawOutput.nodeIds) &&
     rawOutput.nodeIds.every((id) => typeof id === "string")
       ? { nodeIds: rawOutput.nodeIds }
+      : {}),
+    ...("affectedNodeIds" in rawOutput &&
+    Array.isArray(rawOutput.affectedNodeIds) &&
+    rawOutput.affectedNodeIds.every((id) => typeof id === "string")
+      ? { affectedNodeIds: rawOutput.affectedNodeIds }
+      : {}),
+    ...("affectedConnectionIds" in rawOutput &&
+    Array.isArray(rawOutput.affectedConnectionIds) &&
+    rawOutput.affectedConnectionIds.every((id) => typeof id === "string")
+      ? { affectedConnectionIds: rawOutput.affectedConnectionIds }
+      : {}),
+    ...("affectedRouteNodeIds" in rawOutput &&
+    Array.isArray(rawOutput.affectedRouteNodeIds) &&
+    rawOutput.affectedRouteNodeIds.every((id) => typeof id === "string")
+      ? { affectedRouteNodeIds: rawOutput.affectedRouteNodeIds }
       : {}),
   };
   return Object.keys(output).length > 0 ? { status: "changed", output } : { status: "changed" };
@@ -122,6 +154,79 @@ function executeStoreCommand(
       store.addPipeFromWorldPoints({
         points: command.points.map((point) => ({ ...point })),
         name: command.name,
+        history,
+      }),
+    );
+  }
+  if (command.kind === "connections.create") {
+    return normalizeCommandResult(
+      store.createTopologyConnection({
+        source: { ...command.source },
+        target: { ...command.target },
+        ...(command.routeMode === undefined ? {} : { routeMode: command.routeMode }),
+        ...(command.waypoints === undefined
+          ? {}
+          : {
+              waypoints: command.waypoints.map((waypoint) => ({
+                id: waypoint.id,
+                position: { ...waypoint.position },
+              })),
+            }),
+        history,
+      }),
+    );
+  }
+  if (command.kind === "connections.reroute") {
+    return normalizeCommandResult(
+      store.rerouteConnection({
+        connectionId: command.connectionId,
+        ...(command.routeMode === undefined ? {} : { routeMode: command.routeMode }),
+        ...(command.waypoints === undefined
+          ? {}
+          : {
+              waypoints: command.waypoints.map((waypoint) => ({
+                id: waypoint.id,
+                position: { ...waypoint.position },
+              })),
+            }),
+        history,
+      }),
+    );
+  }
+  if (command.kind === "connections.reconnect") {
+    return normalizeCommandResult(
+      store.reconnectTopologyConnection({
+        connectionId: command.connectionId,
+        endpoint: command.endpoint,
+        replacement: { ...command.replacement },
+        ...(command.routeMode === undefined ? {} : { routeMode: command.routeMode }),
+        ...(command.waypoints === undefined
+          ? {}
+          : {
+              waypoints: command.waypoints.map((waypoint) => ({
+                id: waypoint.id,
+                position: { ...waypoint.position },
+              })),
+            }),
+        history,
+      }),
+    );
+  }
+  if (command.kind === "connections.promote") {
+    return normalizeCommandResult(
+      store.promoteVisualConnection({
+        visualPipeNodeId: command.visualPipeNodeId,
+        source: { ...command.source },
+        target: { ...command.target },
+        ...(command.routeMode === undefined ? {} : { routeMode: command.routeMode }),
+        ...(command.waypoints === undefined
+          ? {}
+          : {
+              waypoints: command.waypoints.map((waypoint) => ({
+                id: waypoint.id,
+                position: { ...waypoint.position },
+              })),
+            }),
         history,
       }),
     );

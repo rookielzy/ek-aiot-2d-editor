@@ -416,6 +416,28 @@ describe("dormant Agent tool catalog v4 contracts", () => {
     });
   });
 
+  it.each([
+    ["connections.promote", "visual_pipe_not_found", { visualPipeNodeId: "visual-pipe" }],
+    ["connections.reroute", "missing_execution_batch", {}],
+  ] as const)("accepts the %s structured failure code", (name, code, details) => {
+    const result = {
+      toolCallId: `failure-${code}`,
+      name,
+      status: "failed",
+      summary: "拓扑写入失败。",
+      data: {
+        documentRevision: 7,
+        error: {
+          code,
+          message: "Topology mutation failed.",
+          details,
+        },
+      },
+    } as const;
+
+    expect(parseAgentEditorToolResultV4(result)).toEqual(result);
+  });
+
   it("keeps the existing opaque clarification result compatible", () => {
     const result = {
       toolCallId: "nodes-find",

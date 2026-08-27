@@ -59,7 +59,21 @@ function node(id: string, type: string, name: string, x: number): NodeInstance {
               },
             ],
           }
-        : {}),
+        : id === "node-3"
+          ? {
+              connectionPorts: [
+                {
+                  id: "replacement-inlet",
+                  name: "Replacement inlet",
+                  role: "inlet" as const,
+                  category: "process-piping",
+                  medium: "water",
+                  position: { x: 0, y: 0.5 },
+                  outward: { x: -1, y: 0 },
+                },
+              ],
+            }
+          : {}),
     businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
   };
 }
@@ -81,7 +95,26 @@ function routeNode(): NodeInstance {
   return route;
 }
 
-function document(includeObservedTopology = false): EditorDocument {
+function visualPipeNode(): NodeInstance {
+  const pipe = node("visual-pipe", "pipe_path", "Visual pipe", 90);
+  pipe.geometryData = {
+    kind: "pipe_path",
+    points: [
+      { x: 0, y: 20 },
+      { x: 30, y: 20 },
+    ],
+    cornerRadius: 0,
+    dashed: false,
+    arrowStart: false,
+    arrowEnd: false,
+  };
+  return pipe;
+}
+
+function document(
+  includeObservedTopology = false,
+  includeTopologyMutationTargets = false,
+): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
     topologicalConnections: includeObservedTopology
@@ -110,6 +143,9 @@ function document(includeObservedTopology = false): EditorDocument {
       node("node-1", "device", "Pump", 10),
       node("node-2", "device", "Pump", 120),
       node("text-1", "text_single", "Title", 240),
+      ...(includeTopologyMutationTargets
+        ? [node("node-3", "device", "Replacement target", 360), visualPipeNode()]
+        : []),
       ...(includeObservedTopology ? [routeNode()] : []),
     ],
   };
@@ -125,9 +161,12 @@ function material(): MaterialItem {
   };
 }
 
-function createHarness({ includeObservedTopology = false } = {}) {
+function createHarness({
+  includeObservedTopology = false,
+  includeTopologyMutationTargets = false,
+} = {}) {
   const controller = createEditorController({
-    initialDocument: document(includeObservedTopology),
+    initialDocument: document(includeObservedTopology, includeTopologyMutationTargets),
     initialSession: { materials: [material()] },
   });
   const highlightRequests: Array<{
