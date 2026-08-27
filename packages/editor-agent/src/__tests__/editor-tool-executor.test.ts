@@ -2,11 +2,42 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createEditorToolExecutor,
+  createEditorToolTopologicalConnectionObservation,
   type EditorToolCommandResult,
   type EditorToolPort,
 } from "../index";
 
 describe("shared EditorToolExecutor", () => {
+  it("keeps route waypoints in world space while transforming route drawing points", () => {
+    expect(
+      createEditorToolTopologicalConnectionObservation({
+        connection: {
+          id: "connection-1",
+          source: { nodeId: "source", portId: "outlet" },
+          target: { nodeId: "target", portId: "inlet" },
+          routeNodeId: "route-1",
+        },
+        route: {
+          visual: { x: 100, y: 50, rotation: 0, scaleX: 2, scaleY: 3 },
+          geometry: {
+            mode: "free",
+            waypoints: [{ id: "waypoint-1", position: { x: 160, y: 80 } }],
+            points: [
+              { x: 0, y: 0 },
+              { x: 30, y: 10 },
+            ],
+          },
+        },
+      }),
+    ).toMatchObject({
+      waypoints: [{ waypointId: "waypoint-1", worldPosition: { x: 160, y: 80 } }],
+      routeWorldPoints: [
+        { x: 100, y: 50 },
+        { x: 160, y: 80 },
+      ],
+    });
+  });
+
   it("reads the workspace exclusively through a framework-neutral EditorToolPort", () => {
     const executeCommand = vi.fn<() => EditorToolCommandResult>(() => ({ status: "no-op" }));
     const port = {
@@ -213,7 +244,8 @@ describe("shared EditorToolExecutor", () => {
             waypoints: [],
             routeWorldPoints: [
               { x: 80, y: 60 },
-              { x: 220, y: 60 },
+              { x: 80, y: 120 },
+              { x: 220, y: 120 },
             ],
           },
           {
@@ -277,6 +309,14 @@ describe("shared EditorToolExecutor", () => {
         total: 1,
       },
     });
+
+    expect(
+      executor.execute({
+        toolCallId: "connection-spatial-near-miss",
+        name: "connections.find",
+        arguments: { query: { intersects: { x: 140, y: 80, width: 10, height: 10 } } },
+      }),
+    ).toMatchObject({ status: "noop", data: { documentRevision: 12, items: [], total: 0 } });
 
     expect(
       executor.execute({

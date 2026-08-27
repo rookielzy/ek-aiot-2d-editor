@@ -19,4 +19,4 @@
 
 共享 Agent executor 现可从 Vue 与 React 的真实文档快照中观察端口和拓扑连接；节点端口支持完整字段投影，`connections.find/get` 支持过滤、空间查询、字段投影和分页。`resolveTarget` 会仅从存在、空闲、方向正确且类别/介质兼容的端口生成组合：唯一组合返回明确端点，多个组合进入既有 opaque clarification 生命周期并显示编号端口覆盖层，无组合返回空结果。服务端解析会保留原工具调用并返回所选 nodeId/portId，revision 变化继续沿用既有过期与高亮清理机制。
 
-验证通过：全仓 1204 个测试、typecheck、lint（0 errors）以及本次变更文件的 Prettier check。PostgreSQL clarification 集成测试已补充端口解析断言，但当前 Node 20 环境无法启动 Testcontainers；仓库要求 Node >=22.12.0。全仓 Prettier check 仍被 17 个既有 `.agents/skills/**` 文件阻塞。
+验证通过：全仓 1205 个测试、typecheck、lint（0 errors）以及本次变更文件的 Prettier check。PostgreSQL clarification 集成测试已补充端口解析断言，但当前 Node 20 环境无法启动 Testcontainers；仓库要求 Node >=22.12.0。全仓 Prettier check 仍被 17 个既有 `.agents/skills/**` 文件阻塞。

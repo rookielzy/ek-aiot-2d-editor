@@ -129,18 +129,49 @@ function routeIntersects(
   connection: EditorToolTopologicalConnection,
   area: { x: number; y: number; width: number; height: number },
 ): boolean {
-  if (connection.routeWorldPoints.length === 0) return false;
-  const xs = connection.routeWorldPoints.map((point) => point.x);
-  const ys = connection.routeWorldPoints.map((point) => point.y);
-  const left = Math.min(...xs);
-  const right = Math.max(...xs);
-  const top = Math.min(...ys);
-  const bottom = Math.max(...ys);
+  const left = Math.min(area.x, area.x + area.width);
+  const right = Math.max(area.x, area.x + area.width);
+  const top = Math.min(area.y, area.y + area.height);
+  const bottom = Math.max(area.y, area.y + area.height);
+  const pointInside = (point: Readonly<{ x: number; y: number }>) =>
+    point.x >= left && point.x <= right && point.y >= top && point.y <= bottom;
+  if (connection.routeWorldPoints.some(pointInside)) return true;
+
+  return connection.routeWorldPoints.slice(1).some((end, index) => {
+    const start = connection.routeWorldPoints[index];
+    if (!start) return false;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    let minimum = 0;
+    let maximum = 1;
+    for (const [direction, distance] of [
+      [-dx, start.x - left],
+      [dx, right - start.x],
+      [-dy, start.y - top],
+      [dy, bottom - start.y],
+    ] as const) {
+      if (direction === 0) {
+        if (distance < 0) return false;
+        continue;
+      }
+      const ratio = distance / direction;
+      if (direction < 0) minimum = Math.max(minimum, ratio);
+      else maximum = Math.min(maximum, ratio);
+      if (minimum > maximum) return false;
+    }
+    return true;
+  });
+}
+
+function haveCompatiblePortSemantics(
+  source: EditorToolConnectionPort,
+  target: EditorToolConnectionPort,
+): boolean {
   return (
-    left <= area.x + area.width &&
-    right >= area.x &&
-    top <= area.y + area.height &&
-    bottom >= area.y
+    (source.role === "outlet" || source.role === "bidirectional") &&
+    (target.role === "inlet" || target.role === "bidirectional") &&
+    source.category === target.category &&
+    (source.medium === undefined || target.medium === undefined || source.medium === target.medium)
   );
 }
 
@@ -455,12 +486,7 @@ export function createEditorToolExecutor<TDocument>(
       !targetPort.occupied ||
       sourcePort.occupiedByConnectionId !== connection.id ||
       targetPort.occupiedByConnectionId !== connection.id ||
-      (sourcePort.role !== "outlet" && sourcePort.role !== "bidirectional") ||
-      (targetPort.role !== "inlet" && targetPort.role !== "bidirectional") ||
-      sourcePort.category !== targetPort.category ||
-      (sourcePort.medium !== undefined &&
-        targetPort.medium !== undefined &&
-        sourcePort.medium !== targetPort.medium)
+      !haveCompatiblePortSemantics(sourcePort, targetPort)
     ) {
       return undefined;
     }
@@ -493,14 +519,7 @@ export function createEditorToolExecutor<TDocument>(
     for (const source of sources) {
       for (const target of targets) {
         if (source.node.id === target.node.id) continue;
-        if (source.port.category !== target.port.category) continue;
-        if (
-          source.port.medium !== undefined &&
-          target.port.medium !== undefined &&
-          source.port.medium !== target.port.medium
-        ) {
-          continue;
-        }
+        if (!haveCompatiblePortSemantics(source.port, target.port)) continue;
         if (
           source.port.role === "bidirectional" &&
           target.port.role === "bidirectional" &&
