@@ -22,7 +22,7 @@ export function defineEditorToolPortContract<TDocument>(
   options: EditorToolPortContractOptions<TDocument>,
 ): void {
   describe(`${options.name} EditorToolPort contract`, () => {
-    it("supports the bounded catalog v3 read and clarification surface", () => {
+    it("supports the bounded catalog v4 read and clarification surface", () => {
       const harness = options.createHarness({ includeObservedTopology: true });
       const executor = createEditorToolExecutor({ port: harness.port });
       const revision = harness.port.getSnapshot().documentRevision;
@@ -177,7 +177,7 @@ export function defineEditorToolPortContract<TDocument>(
       ).toThrow();
     });
 
-    it("executes the complete catalog v3 mutation surface with stable revisions and one batch", () => {
+    it("executes the complete catalog v4 mutation surface with stable revisions and one batch", () => {
       const harness = options.createHarness();
       const executor = createEditorToolExecutor({ port: harness.port });
       const batchId = "contract-batch";
@@ -449,6 +449,7 @@ export function defineEditorToolPortContract<TDocument>(
             target: { nodeId: "node-2", portId: "material-inlet" },
             routeMode: "free",
             expectedRevision: beforeRevision,
+            fencingToken: 1,
           },
         },
         { batchId },
@@ -498,6 +499,7 @@ export function defineEditorToolPortContract<TDocument>(
               },
             ],
             expectedRevision: beforeRevision,
+            fencingToken: 1,
           },
         },
         { batchId },
@@ -552,6 +554,7 @@ export function defineEditorToolPortContract<TDocument>(
                 },
               ],
               expectedRevision: beforeRevision,
+              fencingToken: 1,
             },
           },
           { batchId: "topology-branch-missing-material-batch" },
@@ -586,6 +589,7 @@ export function defineEditorToolPortContract<TDocument>(
               connectionId: "connection-1",
               routeMode: "orthogonal",
               expectedRevision: beforeRevision,
+              fencingToken: 1,
             },
           },
           { batchId: "topology-reroute-batch" },
@@ -628,6 +632,7 @@ export function defineEditorToolPortContract<TDocument>(
               routeMode: "orthogonal",
               waypoints: [{ worldPosition: { x: 225, y: 100 } }],
               expectedRevision: beforeRevision,
+              fencingToken: 1,
             },
           },
           { batchId: "topology-reconnect-batch" },
@@ -672,6 +677,7 @@ export function defineEditorToolPortContract<TDocument>(
               source: { nodeId: "node-1", portId: "author-outlet" },
               target: { nodeId: "node-2", portId: "material-inlet" },
               expectedRevision: beforeRevision,
+              fencingToken: 1,
             },
           },
           { batchId },
@@ -710,6 +716,7 @@ export function defineEditorToolPortContract<TDocument>(
             arguments: {
               connectionId: "connection-1",
               expectedRevision: beforeRevision + 1,
+              fencingToken: 1,
             },
           },
           { batchId: "topology-failure-batch" },
@@ -727,6 +734,7 @@ export function defineEditorToolPortContract<TDocument>(
               source: { nodeId: "node-1", portId: "author-outlet" },
               target: { nodeId: "node-2", portId: "material-inlet" },
               expectedRevision: beforeRevision,
+              fencingToken: 1,
             },
           },
           { batchId: "topology-failure-batch" },
@@ -754,6 +762,7 @@ export function defineEditorToolPortContract<TDocument>(
             arguments: {
               connectionId: "missing-connection",
               expectedRevision: beforeRevision,
+              fencingToken: 1,
             },
           },
           { batchId: "topology-failure-batch" },

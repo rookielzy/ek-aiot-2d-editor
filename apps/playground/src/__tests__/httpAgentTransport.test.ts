@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { AgentEventSubscriber } from "@ek-aiot/agent-protocol";
+import { AGENT_TOOL_CATALOG_VERSION, type AgentEventSubscriber } from "@ek-aiot/agent-protocol";
 
 import { createHttpAgentTransport } from "../httpAgentTransport";
 
 const capabilities = {
   protocolVersion: 1,
-  toolCatalogVersion: 3,
+  toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
   capabilities: { rawReasoning: true },
 } as const;
 

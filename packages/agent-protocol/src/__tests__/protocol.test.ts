@@ -91,7 +91,7 @@ describe("Agent protocol v1", () => {
       }),
     ).toEqual({
       protocolVersion: 1,
-      toolCatalogVersion: 3,
+      toolCatalogVersion: 4,
       capabilities: { rawReasoning: true },
     });
   });
@@ -1090,7 +1090,12 @@ describe("Agent protocol v1", () => {
       commandType: "tool.resolve_clarification",
       documentRef: "document-1",
       conversationId: "conversation-1",
-      payload: { turnId: "turn-1", toolCallId: "observe-3", candidateId: "candidate-2" },
+      payload: {
+        turnId: "turn-1",
+        toolCallId: "observe-3",
+        candidateId: "candidate-2",
+        documentRevision: 7,
+      },
     } as const;
 
     expect(parseAgentCommand(resultCommand)).toEqual(resultCommand);

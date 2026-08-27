@@ -67,7 +67,7 @@ flowchart LR
 
 ### 3.1 协议层
 
-`@ek-aiot/agent-protocol` 是跨进程契约的唯一事实源。当前 Agent 协议版本为 `1`，工具目录版本为 `3`。包内 Schema 同时用于：
+`@ek-aiot/agent-protocol` 是跨进程契约的唯一事实源。当前 Agent 协议版本为 `1`，工具目录版本为 `4`。包内 Schema 同时用于：
 
 - 校验客户端命令、服务端事件和流式条目；
 - 推导 TypeScript 判别联合；
@@ -90,7 +90,7 @@ flowchart LR
 
 1. `@ek-aiot/2d-editor-agent` 的 `AgentClient` 订阅事件流，通过 plain snapshot 与 subscription 契约公开会话、活动回合、时间线、计划、确认、澄清、预算和租约投影；共享风险策略、恢复和执行协调也位于此包；
 2. `EditorAgentRuntime` 是 Vue 响应式绑定，只把共享客户端快照投影为只读 ref，并把启停与组件生命周期连接起来；
-3. 共享 `EditorToolExecutor` 依赖框架无关的 `EditorToolPort` 执行工具目录版本 3；Vue 适配器只把端口快照和 targeted commands 映射到 `EditorStore` 或 `HeadlessEditor` 的公开能力。
+3. 共享 `EditorToolExecutor` 依赖框架无关的 `EditorToolPort` 执行工具目录版本 4，包括视觉管道和工艺管道拓扑读写；Vue 适配器只把端口快照和 targeted commands 映射到 `EditorStore` 或 `HeadlessEditor` 的公开能力。
 
 Agent 临时高亮属于独立覆盖层，不进入 `EditorDocument`，也不改变用户 selection。所有持久画布状态仍遵守现有编辑器边界：Pinia 只保存可序列化 JSON，Konva 实例只存在于 canvas 层。
 

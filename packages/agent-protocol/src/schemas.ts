@@ -1,7 +1,21 @@
 import type { FromSchema, JSONSchema } from "json-schema-to-ts";
 
+import {
+  worldBoundsSchema,
+  worldPointSchema,
+  writeLeaseFencingTokenSchema,
+} from "./schema-primitives.js";
+import {
+  TOPOLOGY_PERSISTENT_CANVAS_TOOL_NAMES,
+  TOPOLOGY_READ_ONLY_EDITOR_TOOL_NAMES,
+  activeTopologyAgentEditorToolCallSchema,
+  topologyAgentEditorToolResultSchema,
+} from "./topology-schemas.js";
+
+export { worldBoundsSchema, worldPointSchema } from "./schema-primitives.js";
+
 export const AGENT_PROTOCOL_VERSION = 1 as const;
-export const AGENT_TOOL_CATALOG_VERSION = 3 as const;
+export const AGENT_TOOL_CATALOG_VERSION = 4 as const;
 export const PERSISTENT_CANVAS_TOOL_NAMES = [
   "nodes.create",
   "pipes.create",
@@ -19,6 +33,7 @@ export const PERSISTENT_CANVAS_TOOL_NAMES = [
   "canvas.update_settings",
   "history.undo",
   "history.redo",
+  ...TOPOLOGY_PERSISTENT_CANVAS_TOOL_NAMES,
 ] as const;
 export const READ_ONLY_EDITOR_TOOL_NAMES = [
   "workspace.get_summary",
@@ -28,6 +43,7 @@ export const READ_ONLY_EDITOR_TOOL_NAMES = [
   "selection.get",
   "materials.list",
   "history.get_summary",
+  ...TOPOLOGY_READ_ONLY_EDITOR_TOOL_NAMES,
 ] as const;
 export const DEFAULT_MODEL_CONTINUATIONS = 24 as const;
 export const DEFAULT_TOOL_CALLS = 60 as const;
@@ -314,12 +330,6 @@ export const turnContinueCommandSchema = {
 } as const satisfies JSONSchema;
 
 const writeLeaseOwnerIdSchema = { type: "string", minLength: 1 } as const;
-const writeLeaseFencingTokenSchema = {
-  type: "integer",
-  minimum: 1,
-  maximum: Number.MAX_SAFE_INTEGER,
-} as const;
-
 export const writeLeaseSchema = {
   type: "object",
   properties: {
@@ -526,18 +536,6 @@ const nodeDetailFields = [
   "businessData",
   "connectionPorts",
 ] as const;
-
-export const worldBoundsSchema = {
-  type: "object",
-  properties: {
-    x: { type: "number" },
-    y: { type: "number" },
-    width: { type: "number", minimum: 0 },
-    height: { type: "number", minimum: 0 },
-  },
-  required: ["x", "y", "width", "height"],
-  additionalProperties: false,
-} as const satisfies JSONSchema;
 
 export const nodesFindToolCallSchema = {
   type: "object",
@@ -1110,10 +1108,13 @@ export const agentEditorToolCallSchema = {
     canvasUpdateSettingsToolCallSchema,
     historyUndoToolCallSchema,
     historyRedoToolCallSchema,
+    ...activeTopologyAgentEditorToolCallSchema.anyOf,
   ],
 } as const satisfies JSONSchema;
 
 export type AgentEditorToolCall = FromSchema<typeof agentEditorToolCallSchema>;
+export const agentEditorToolCallV4Schema = agentEditorToolCallSchema;
+export type AgentEditorToolCallV4 = AgentEditorToolCall;
 export type ReadOnlyEditorToolName = (typeof READ_ONLY_EDITOR_TOOL_NAMES)[number];
 export type ReadOnlyEditorToolCall = Extract<AgentEditorToolCall, { name: ReadOnlyEditorToolName }>;
 export type PersistentCanvasToolName = (typeof PERSISTENT_CANVAS_TOOL_NAMES)[number];
@@ -1139,16 +1140,6 @@ export function isPersistentCanvasToolCall(
 ): toolCall is PersistentCanvasToolCall {
   return isPersistentCanvasToolName(toolCall.name);
 }
-
-export const worldPointSchema = {
-  type: "object",
-  properties: {
-    x: { type: "number" },
-    y: { type: "number" },
-  },
-  required: ["x", "y"],
-  additionalProperties: false,
-} as const satisfies JSONSchema;
 
 export const connectionPortProjectionSchema = {
   type: "object",
@@ -1394,7 +1385,7 @@ const editorToolResultDataSchema = {
   ],
 } as const satisfies JSONSchema;
 
-export const agentEditorToolResultSchema = {
+const legacyAgentEditorToolResultSchema = {
   type: "object",
   properties: {
     toolCallId: { type: "string", minLength: 1 },
@@ -1429,7 +1420,13 @@ export const agentEditorToolResultSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+export const agentEditorToolResultSchema = {
+  anyOf: [legacyAgentEditorToolResultSchema, ...topologyAgentEditorToolResultSchema.anyOf],
+} as const satisfies JSONSchema;
+
 export type AgentEditorToolResult = FromSchema<typeof agentEditorToolResultSchema>;
+export const agentEditorToolResultV4Schema = agentEditorToolResultSchema;
+export type AgentEditorToolResultV4 = AgentEditorToolResult;
 
 export const actionProposalSchema = {
   type: "object",
@@ -1559,6 +1556,7 @@ export const toolResolveClarificationCommandSchema = {
         turnId: turnTargetSchema,
         toolCallId: { type: "string", minLength: 1 },
         candidateId: { type: "string", minLength: 1 },
+        documentRevision: { type: "integer", minimum: 0 },
       },
       required: ["turnId", "toolCallId", "candidateId"],
       additionalProperties: false,

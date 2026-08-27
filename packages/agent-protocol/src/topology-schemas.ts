@@ -1,15 +1,17 @@
 import type { FromSchema, JSONSchema } from "json-schema-to-ts";
 
 import {
-  agentEditorToolCallSchema,
-  agentEditorToolResultSchema,
   worldBoundsSchema,
   worldPointSchema,
-} from "./schemas.js";
+  writeLeaseFencingTokenSchema,
+} from "./schema-primitives.js";
 
-export const DORMANT_AGENT_TOOL_CATALOG_VERSION = 4 as const;
-export const DORMANT_READ_ONLY_EDITOR_TOOL_NAMES = ["connections.find", "connections.get"] as const;
-export const DORMANT_PERSISTENT_CANVAS_TOOL_NAMES = [
+export const TOPOLOGY_AGENT_TOOL_CATALOG_VERSION = 4 as const;
+export const TOPOLOGY_READ_ONLY_EDITOR_TOOL_NAMES = [
+  "connections.find",
+  "connections.get",
+] as const;
+export const TOPOLOGY_PERSISTENT_CANVAS_TOOL_NAMES = [
   "connections.create",
   "connections.promote",
   "connections.reconnect",
@@ -287,7 +289,7 @@ export const connectionsCreateBranchToolCallSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
-export const dormantAgentEditorToolCallSchema = {
+export const topologyModelToolCallSchema = {
   anyOf: [
     connectionsFindToolCallSchema,
     connectionsGetToolCallSchema,
@@ -299,12 +301,100 @@ export const dormantAgentEditorToolCallSchema = {
   ],
 } as const satisfies JSONSchema;
 
-export const agentEditorToolCallV4Schema = {
-  anyOf: [...agentEditorToolCallSchema.anyOf, ...dormantAgentEditorToolCallSchema.anyOf],
+const activeConnectionsCreateToolCallSchema = {
+  ...connectionsCreateToolCallSchema,
+  properties: {
+    ...connectionsCreateToolCallSchema.properties,
+    arguments: {
+      ...connectionsCreateToolCallSchema.properties.arguments,
+      properties: {
+        ...connectionsCreateToolCallSchema.properties.arguments.properties,
+        fencingToken: writeLeaseFencingTokenSchema,
+      },
+      required: [...connectionsCreateToolCallSchema.properties.arguments.required, "fencingToken"],
+    },
+  },
 } as const satisfies JSONSchema;
 
-export type DormantAgentEditorToolCall = FromSchema<typeof dormantAgentEditorToolCallSchema>;
-export type AgentEditorToolCallV4 = FromSchema<typeof agentEditorToolCallV4Schema>;
+const activeConnectionsPromoteToolCallSchema = {
+  ...connectionsPromoteToolCallSchema,
+  properties: {
+    ...connectionsPromoteToolCallSchema.properties,
+    arguments: {
+      ...connectionsPromoteToolCallSchema.properties.arguments,
+      properties: {
+        ...connectionsPromoteToolCallSchema.properties.arguments.properties,
+        fencingToken: writeLeaseFencingTokenSchema,
+      },
+      required: [...connectionsPromoteToolCallSchema.properties.arguments.required, "fencingToken"],
+    },
+  },
+} as const satisfies JSONSchema;
+
+const activeConnectionsReconnectToolCallSchema = {
+  ...connectionsReconnectToolCallSchema,
+  properties: {
+    ...connectionsReconnectToolCallSchema.properties,
+    arguments: {
+      ...connectionsReconnectToolCallSchema.properties.arguments,
+      properties: {
+        ...connectionsReconnectToolCallSchema.properties.arguments.properties,
+        fencingToken: writeLeaseFencingTokenSchema,
+      },
+      required: [
+        ...connectionsReconnectToolCallSchema.properties.arguments.required,
+        "fencingToken",
+      ],
+    },
+  },
+} as const satisfies JSONSchema;
+
+const activeConnectionsRerouteToolCallSchema = {
+  ...connectionsRerouteToolCallSchema,
+  properties: {
+    ...connectionsRerouteToolCallSchema.properties,
+    arguments: {
+      ...connectionsRerouteToolCallSchema.properties.arguments,
+      properties: {
+        ...connectionsRerouteToolCallSchema.properties.arguments.properties,
+        fencingToken: writeLeaseFencingTokenSchema,
+      },
+      required: [...connectionsRerouteToolCallSchema.properties.arguments.required, "fencingToken"],
+    },
+  },
+} as const satisfies JSONSchema;
+
+const activeConnectionsCreateBranchToolCallSchema = {
+  ...connectionsCreateBranchToolCallSchema,
+  properties: {
+    ...connectionsCreateBranchToolCallSchema.properties,
+    arguments: {
+      ...connectionsCreateBranchToolCallSchema.properties.arguments,
+      properties: {
+        ...connectionsCreateBranchToolCallSchema.properties.arguments.properties,
+        fencingToken: writeLeaseFencingTokenSchema,
+      },
+      required: [
+        ...connectionsCreateBranchToolCallSchema.properties.arguments.required,
+        "fencingToken",
+      ],
+    },
+  },
+} as const satisfies JSONSchema;
+
+export const activeTopologyAgentEditorToolCallSchema = {
+  anyOf: [
+    connectionsFindToolCallSchema,
+    connectionsGetToolCallSchema,
+    activeConnectionsCreateToolCallSchema,
+    activeConnectionsPromoteToolCallSchema,
+    activeConnectionsReconnectToolCallSchema,
+    activeConnectionsRerouteToolCallSchema,
+    activeConnectionsCreateBranchToolCallSchema,
+  ],
+} as const satisfies JSONSchema;
+
+export type TopologyModelToolCall = FromSchema<typeof topologyModelToolCallSchema>;
 
 export const topologyWaypointProjectionSchema = {
   type: "object",
@@ -529,7 +619,7 @@ export const topologyObservationToolResultSchema = {
       type: "object",
       properties: {
         ...topologyResultEnvelopeProperties,
-        name: { enum: DORMANT_READ_ONLY_EDITOR_TOOL_NAMES },
+        name: { enum: TOPOLOGY_READ_ONLY_EDITOR_TOOL_NAMES },
         status: { const: "noop" },
         data: pagedTopologicalConnectionResultDataSchema,
       },
@@ -540,7 +630,7 @@ export const topologyObservationToolResultSchema = {
       type: "object",
       properties: {
         ...topologyResultEnvelopeProperties,
-        name: { enum: DORMANT_READ_ONLY_EDITOR_TOOL_NAMES },
+        name: { enum: TOPOLOGY_READ_ONLY_EDITOR_TOOL_NAMES },
         status: { const: "needs_clarification" },
         data: topologyClarificationDataSchema,
       },
@@ -551,7 +641,7 @@ export const topologyObservationToolResultSchema = {
       type: "object",
       properties: {
         ...topologyResultEnvelopeProperties,
-        name: { enum: DORMANT_READ_ONLY_EDITOR_TOOL_NAMES },
+        name: { enum: TOPOLOGY_READ_ONLY_EDITOR_TOOL_NAMES },
         status: { enum: topologyFailureStatuses },
         data: topologyToolErrorDataSchema,
       },
@@ -640,7 +730,7 @@ export const topologyBranchToolResultSchema = {
   ],
 } as const satisfies JSONSchema;
 
-export const dormantAgentEditorToolResultSchema = {
+export const topologyAgentEditorToolResultSchema = {
   anyOf: [
     topologyObservationToolResultSchema,
     topologyMutationToolResultSchema,
@@ -648,9 +738,19 @@ export const dormantAgentEditorToolResultSchema = {
   ],
 } as const satisfies JSONSchema;
 
-export const agentEditorToolResultV4Schema = {
-  anyOf: [agentEditorToolResultSchema, ...dormantAgentEditorToolResultSchema.anyOf],
-} as const satisfies JSONSchema;
+export type TopologyAgentEditorToolResult = FromSchema<typeof topologyAgentEditorToolResultSchema>;
 
-export type DormantAgentEditorToolResult = FromSchema<typeof dormantAgentEditorToolResultSchema>;
-export type AgentEditorToolResultV4 = FromSchema<typeof agentEditorToolResultV4Schema>;
+/** @deprecated The topology catalog is active in v4. */
+export const DORMANT_AGENT_TOOL_CATALOG_VERSION = TOPOLOGY_AGENT_TOOL_CATALOG_VERSION;
+/** @deprecated Use TOPOLOGY_READ_ONLY_EDITOR_TOOL_NAMES. */
+export const DORMANT_READ_ONLY_EDITOR_TOOL_NAMES = TOPOLOGY_READ_ONLY_EDITOR_TOOL_NAMES;
+/** @deprecated Use TOPOLOGY_PERSISTENT_CANVAS_TOOL_NAMES. */
+export const DORMANT_PERSISTENT_CANVAS_TOOL_NAMES = TOPOLOGY_PERSISTENT_CANVAS_TOOL_NAMES;
+/** @deprecated Use topologyModelToolCallSchema. */
+export const dormantAgentEditorToolCallSchema = topologyModelToolCallSchema;
+/** @deprecated Use TopologyModelToolCall. */
+export type DormantAgentEditorToolCall = TopologyModelToolCall;
+/** @deprecated Use topologyAgentEditorToolResultSchema. */
+export const dormantAgentEditorToolResultSchema = topologyAgentEditorToolResultSchema;
+/** @deprecated Use TopologyAgentEditorToolResult. */
+export type DormantAgentEditorToolResult = TopologyAgentEditorToolResult;

@@ -903,10 +903,21 @@ DEEPSEEK_API_KEY=... pnpm test:agent-server:deepseek-smoke
 工具目录版本 3 在该 MVP 基线上增加 `pipes.create`。Agent 可以用 2 至 50 个按序世界坐标点和
 可选名称创建一条正交或自由折线管道，创建结果进入当前执行批次并遵守写租约、执行回执和
 Document Commit。该能力只创建独立的视觉连接：不提供自动寻路、拓扑连接、拐点或管道专有
-样式编辑、批量创建、设备或数据绑定以及运行时流动配置。宿主的 Agent 客户端与服务端必须同时
-支持工具目录版本 3；版本不匹配时能力协商失败，编辑器不会显示 Agent 入口。
+样式编辑、批量创建、设备或数据绑定以及运行时流动配置。
 
 同一 v3 观察接口的 `nodes.get` 可请求 `connectionPorts` 详情，取得端口名称、描述、角色、
 类别、可选介质、世界位置与方向、占用连接，以及稳定的 `{ nodeId, portId }`。观察不区分端口
 来自物料快照还是文档作者。此能力保持只读：工具目录不包含端口 create、update、move 或
 delete 工具，也不会因此提升工具目录版本。
+
+工具目录版本 4 保留上述视觉管道语义，并增加 `connections.find`、`connections.get` 两项拓扑
+观察工具，以及 `connections.create`、`connections.promote`、`connections.reconnect`、
+`connections.reroute`、`connections.create_branch` 五项拓扑写工具。模型参数使用稳定的
+`{ nodeId, portId }` 端点和显式 `routeMode` / `waypoints` 路线意图；server 注入写租约 fencing，
+不把该字段暴露给模型。拓扑写复用风险评估、Action Proposal、Execution Batch、Document Commit
+与 Execution Receipt；批次后续操作失败时保留已提交效果，复合分支自身失败则保持零效果。
+
+v4 首期只写入 `process-piping` 类别；电气和数据连接返回结构化领域错误。运行时流向反转不改变
+设计态 source/target，`pipes.create(points)` 仍只创建视觉管道。宿主 Agent 客户端与服务端必须
+同时支持工具目录版本 4；版本不匹配时能力协商失败，编辑器不会显示 Agent 入口。协议 envelope
+版本仍为 1。

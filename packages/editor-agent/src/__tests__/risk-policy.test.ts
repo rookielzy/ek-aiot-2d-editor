@@ -25,6 +25,54 @@ function moveTool(
 }
 
 describe("Agent Risk Policy", () => {
+  it("counts topology endpoint, connection, route, and fitting effects", () => {
+    const create = {
+      toolCallId: "create-connection",
+      name: "connections.create",
+      arguments: {
+        source: { nodeId: "pump", portId: "out" },
+        target: { nodeId: "tank", portId: "in" },
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    } as const satisfies AgentEditorToolCall;
+    const branch = {
+      toolCallId: "create-branch",
+      name: "connections.create_branch",
+      arguments: {
+        fittingMaterialType: "fitting.tee",
+        worldPosition: { x: 200, y: 120 },
+        connections: [
+          {
+            source: { kind: "external", nodeId: "pump", portId: "out" },
+            target: { kind: "fitting", portId: "in" },
+          },
+          {
+            source: { kind: "fitting", portId: "out-a" },
+            target: { kind: "external", nodeId: "tank-a", portId: "in" },
+          },
+          {
+            source: { kind: "fitting", portId: "out-b" },
+            target: { kind: "external", nodeId: "tank-b", portId: "in" },
+          },
+        ],
+        expectedRevision: 7,
+        fencingToken: 11,
+      },
+    } as const satisfies AgentEditorToolCall;
+
+    expect(
+      evaluateAgentToolRisk(create, { documentObjectCount: 20, documentRevision: 7 }),
+    ).toMatchObject({ affectedObjectCount: 4, targetIds: ["pump", "tank"], decision: "auto" });
+    expect(
+      evaluateAgentToolRisk(branch, { documentObjectCount: 20, documentRevision: 7 }),
+    ).toMatchObject({
+      affectedObjectCount: 10,
+      targetIds: ["pump", "tank-a", "tank-b"],
+      decision: "approval_required",
+    });
+  });
+
   it.each([
     [9, 100, "auto"],
     [10, 100, "approval_required"],

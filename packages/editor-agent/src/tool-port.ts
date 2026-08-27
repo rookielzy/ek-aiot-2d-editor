@@ -1,9 +1,4 @@
-import type {
-  AgentEditorToolCall,
-  AgentEditorToolResult,
-  DormantAgentEditorToolCall,
-  DormantAgentEditorToolResult,
-} from "@ek-aiot/agent-protocol";
+import type { AgentEditorToolCall, AgentEditorToolResult } from "@ek-aiot/agent-protocol";
 
 export interface AgentHighlightCandidate {
   candidateId: string;
@@ -428,39 +423,4 @@ export interface AgentClientToolPort<TDocument = unknown> {
   clearHighlights(): void;
 }
 
-export interface EditorToolExecutorPort<
-  TDocument = unknown,
-> extends AgentClientToolPort<TDocument> {
-  execute(
-    candidate: AgentEditorToolCall,
-    context?: AgentClientToolExecutionContext,
-  ): AgentEditorToolResult;
-  execute(
-    candidate: Extract<
-      DormantAgentEditorToolCall,
-      {
-        name:
-          | "connections.find"
-          | "connections.get"
-          | "connections.create"
-          | "connections.promote"
-          | "connections.reconnect"
-          | "connections.reroute"
-          | "connections.create_branch";
-      }
-    >,
-    context?: AgentClientToolExecutionContext,
-  ): Extract<
-    DormantAgentEditorToolResult,
-    {
-      name:
-        | "connections.find"
-        | "connections.get"
-        | "connections.create"
-        | "connections.promote"
-        | "connections.reconnect"
-        | "connections.reroute"
-        | "connections.create_branch";
-    }
-  >;
-}
+export type EditorToolExecutorPort<TDocument = unknown> = AgentClientToolPort<TDocument>;

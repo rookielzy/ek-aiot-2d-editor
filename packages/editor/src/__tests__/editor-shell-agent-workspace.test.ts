@@ -3,6 +3,7 @@ import { createApp, h, nextTick, ref } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  AGENT_TOOL_CATALOG_VERSION,
   type AgentCapabilities,
   type AgentCommand,
   type AgentCommandAcceptance,
@@ -34,7 +35,7 @@ vi.mock("../app/components/datasets/DataSourcesDrawer.vue", () => ({
 
 const capabilities: AgentCapabilities = {
   protocolVersion: 1,
-  toolCatalogVersion: 3,
+  toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
   capabilities: { rawReasoning: true },
 };
 
@@ -1076,6 +1077,7 @@ describe("EditorShell Agent workspace", () => {
   it("shows editor tool details and resolves a highlighted clarification candidate", async () => {
     const transport = new FakeAgentTransport();
     const mounted = mountEditorShell({ agent: createAgentConfig(transport) });
+    const documentRevision = createEditorStore()(mounted.pinia).documentRevision;
     await flushAgentStart();
     mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
     await nextTick();
@@ -1096,8 +1098,8 @@ describe("EditorShell Agent workspace", () => {
         status: "noop",
         summary: "工作区包含 2 个节点。",
         data: {
-          documentRevision: 4,
-          snapshotRevision: 4,
+          documentRevision,
+          snapshotRevision: documentRevision,
           nodeCount: 2,
           selectedCount: 0,
           materialCount: 16,
@@ -1112,7 +1114,7 @@ describe("EditorShell Agent workspace", () => {
         status: "needs_clarification",
         summary: "找到 2 个循环泵，请确认目标。",
         data: {
-          documentRevision: 4,
+          documentRevision,
           candidates: [
             { candidateId: "candidate-1", targetId: "pump-1", label: "1. 循环泵" },
             { candidateId: "candidate-2", targetId: "pump-2", label: "2. 循环泵" },
@@ -1137,6 +1139,7 @@ describe("EditorShell Agent workspace", () => {
           turnId: "turn-1",
           toolCallId: "find-pump",
           candidateId: "candidate-2",
+          documentRevision,
         },
       });
     });

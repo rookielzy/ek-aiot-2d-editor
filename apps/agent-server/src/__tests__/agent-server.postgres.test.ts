@@ -2649,6 +2649,24 @@ describeDatabase("Agent server PostgreSQL application", () => {
     await expect(
       application.execute({
         protocolVersion: 1,
+        commandId: "resolve-stale-clarification",
+        commandType: "tool.resolve_clarification",
+        documentRef: "document-observe",
+        conversationId: "conversation-observe",
+        payload: {
+          turnId: acceptance.turnId,
+          toolCallId: "editor-find",
+          candidateId: "candidate-2",
+          documentRevision: 8,
+        },
+      }),
+    ).resolves.toMatchObject({
+      status: "rejected",
+      reason: "Clarification candidates belong to a different document revision.",
+    });
+    await expect(
+      application.execute({
+        protocolVersion: 1,
         commandId: "resolve-clarification",
         commandType: "tool.resolve_clarification",
         documentRef: "document-observe",
@@ -2657,6 +2675,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
           turnId: acceptance.turnId,
           toolCallId: "editor-find",
           candidateId: "candidate-2",
+          documentRevision: 7,
         },
       }),
     ).resolves.toMatchObject({ status: "accepted", turnId: acceptance.turnId });

@@ -1,15 +1,12 @@
 import {
   isPersistentCanvasToolCall,
-  parseAgentEditorToolCall,
   parseAgentEditorToolCallV4,
   parseAgentEditorToolResult,
   parseAgentEditorToolResultV4,
   type AgentEditorToolCall,
-  type AgentEditorToolCallV4,
   type AgentEditorToolResult,
-  type AgentEditorToolResultV4,
-  type DormantAgentEditorToolCall,
-  type DormantAgentEditorToolResult,
+  type TopologyModelToolCall,
+  type TopologyAgentEditorToolResult,
 } from "@ek-aiot/agent-protocol";
 import type {
   AgentClientToolExecutionContext,
@@ -415,9 +412,9 @@ export function createEditorToolExecutor<TDocument>(
   }
 
   function connectionPage(
-    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.find" | "connections.get" }>,
+    toolCall: Extract<TopologyModelToolCall, { name: "connections.find" | "connections.get" }>,
     connections: readonly EditorToolTopologicalConnection[],
-  ): DormantAgentEditorToolResult {
+  ): TopologyAgentEditorToolResult {
     const offset = pageOffset(toolCall.arguments.cursor);
     if (offset === undefined) {
       return parseAgentEditorToolResultV4({
@@ -433,7 +430,7 @@ export function createEditorToolExecutor<TDocument>(
             details: {},
           },
         },
-      }) as DormantAgentEditorToolResult;
+      }) as TopologyAgentEditorToolResult;
     }
     const limit = toolCall.arguments.limit ?? 20;
     const items = connections
@@ -453,12 +450,12 @@ export function createEditorToolExecutor<TDocument>(
         total: connections.length,
         ...(nextOffset < connections.length ? { nextCursor: String(nextOffset) } : {}),
       },
-    }) as DormantAgentEditorToolResult;
+    }) as TopologyAgentEditorToolResult;
   }
 
   function connectionEndpointCandidate(
     connection: EditorToolTopologicalConnection,
-    query: Extract<DormantAgentEditorToolCall, { name: "connections.find" }>["arguments"]["query"],
+    query: Extract<TopologyModelToolCall, { name: "connections.find" }>["arguments"]["query"],
   ) {
     const endpoints = [connection.source, connection.target];
     const endpoint =
@@ -499,7 +496,7 @@ export function createEditorToolExecutor<TDocument>(
   }
 
   function compatibleFreePortPairs(
-    query: Extract<DormantAgentEditorToolCall, { name: "connections.find" }>["arguments"]["query"],
+    query: Extract<TopologyModelToolCall, { name: "connections.find" }>["arguments"]["query"],
   ): CompatiblePortPair[] {
     const requestedNodeIds = query?.endpointNodeIds ? new Set(query.endpointNodeIds) : undefined;
     const requestedPortIds = query?.endpointPortIds ? new Set(query.endpointPortIds) : undefined;
@@ -545,8 +542,8 @@ export function createEditorToolExecutor<TDocument>(
   }
 
   function resolveFreePortPair(
-    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.find" }>,
-  ): DormantAgentEditorToolResult {
+    toolCall: Extract<TopologyModelToolCall, { name: "connections.find" }>,
+  ): TopologyAgentEditorToolResult {
     const pairs = compatibleFreePortPairs(toolCall.arguments.query);
     if (pairs.length > 50) {
       return parseAgentEditorToolResultV4({
@@ -561,7 +558,7 @@ export function createEditorToolExecutor<TDocument>(
             message: "Port clarification is limited to 50 candidates.",
           },
         },
-      }) as DormantAgentEditorToolResult;
+      }) as TopologyAgentEditorToolResult;
     }
     if (pairs.length > 1) {
       const firstPair = pairs[0];
@@ -601,7 +598,7 @@ export function createEditorToolExecutor<TDocument>(
         status: "needs_clarification",
         summary: `找到 ${candidates.length} 个兼容的空闲端口组合，需要选择目标。`,
         data: { documentRevision: snapshot().documentRevision, candidates },
-      }) as DormantAgentEditorToolResult;
+      }) as TopologyAgentEditorToolResult;
     }
 
     const items = pairs.map(({ sourcePort, targetPort }) => ({
@@ -618,12 +615,12 @@ export function createEditorToolExecutor<TDocument>(
         items,
         total: items.length,
       },
-    }) as DormantAgentEditorToolResult;
+    }) as TopologyAgentEditorToolResult;
   }
 
   function findConnections(
-    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.find" }>,
-  ): DormantAgentEditorToolResult {
+    toolCall: Extract<TopologyModelToolCall, { name: "connections.find" }>,
+  ): TopologyAgentEditorToolResult {
     const { query = {}, resolveTarget = false } = toolCall.arguments;
     const resolvesFreePorts =
       resolveTarget &&
@@ -672,7 +669,7 @@ export function createEditorToolExecutor<TDocument>(
               message: "Port clarification is limited to 50 candidates.",
             },
           },
-        }) as DormantAgentEditorToolResult;
+        }) as TopologyAgentEditorToolResult;
       }
       if (resolved.length > 1) {
         const candidates = resolved.map(
@@ -702,7 +699,7 @@ export function createEditorToolExecutor<TDocument>(
           status: "needs_clarification",
           summary: `找到 ${candidates.length} 个符合条件的连接端口，需要选择目标。`,
           data: { documentRevision: snapshot().documentRevision, candidates },
-        }) as DormantAgentEditorToolResult;
+        }) as TopologyAgentEditorToolResult;
       }
       return connectionPage(
         toolCall,
@@ -713,8 +710,8 @@ export function createEditorToolExecutor<TDocument>(
   }
 
   function getConnections(
-    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.get" }>,
-  ): DormantAgentEditorToolResult {
+    toolCall: Extract<TopologyModelToolCall, { name: "connections.get" }>,
+  ): TopologyAgentEditorToolResult {
     const connectionsById = new Map(
       (snapshot().topologicalConnections ?? []).map((connection) => [connection.id, connection]),
     );
@@ -728,7 +725,7 @@ export function createEditorToolExecutor<TDocument>(
   }
 
   type SupportedTopologyMutationToolCall = Extract<
-    DormantAgentEditorToolCall,
+    TopologyModelToolCall,
     {
       name:
         | "connections.create"
@@ -739,7 +736,7 @@ export function createEditorToolExecutor<TDocument>(
     }
   >;
   type SupportedTopologyMutationToolResult = Extract<
-    DormantAgentEditorToolResult,
+    TopologyAgentEditorToolResult,
     {
       name:
         | "connections.create"
@@ -843,9 +840,9 @@ export function createEditorToolExecutor<TDocument>(
   }
 
   function createTopologyConnection(
-    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.create" }>,
+    toolCall: Extract<TopologyModelToolCall, { name: "connections.create" }>,
     context: AgentClientToolExecutionContext,
-  ): Extract<DormantAgentEditorToolResult, { name: "connections.create" }> {
+  ): Extract<TopologyAgentEditorToolResult, { name: "connections.create" }> {
     return executeTopologyMutation(
       toolCall,
       context,
@@ -866,13 +863,13 @@ export function createEditorToolExecutor<TDocument>(
         noop: "拓扑连接未发生变化。",
         failed: "拓扑连接创建失败。",
       },
-    ) as Extract<DormantAgentEditorToolResult, { name: "connections.create" }>;
+    ) as Extract<TopologyAgentEditorToolResult, { name: "connections.create" }>;
   }
 
   function promoteVisualConnection(
-    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.promote" }>,
+    toolCall: Extract<TopologyModelToolCall, { name: "connections.promote" }>,
     context: AgentClientToolExecutionContext,
-  ): Extract<DormantAgentEditorToolResult, { name: "connections.promote" }> {
+  ): Extract<TopologyAgentEditorToolResult, { name: "connections.promote" }> {
     return executeTopologyMutation(
       toolCall,
       context,
@@ -894,13 +891,13 @@ export function createEditorToolExecutor<TDocument>(
         noop: "视觉连接升级未发生变化。",
         failed: "视觉连接升级失败。",
       },
-    ) as Extract<DormantAgentEditorToolResult, { name: "connections.promote" }>;
+    ) as Extract<TopologyAgentEditorToolResult, { name: "connections.promote" }>;
   }
 
   function reconnectTopologyConnection(
-    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.reconnect" }>,
+    toolCall: Extract<TopologyModelToolCall, { name: "connections.reconnect" }>,
     context: AgentClientToolExecutionContext,
-  ): Extract<DormantAgentEditorToolResult, { name: "connections.reconnect" }> {
+  ): Extract<TopologyAgentEditorToolResult, { name: "connections.reconnect" }> {
     return executeTopologyMutation(
       toolCall,
       context,
@@ -922,13 +919,13 @@ export function createEditorToolExecutor<TDocument>(
         noop: "拓扑连接端点未发生变化。",
         failed: "拓扑连接重连失败。",
       },
-    ) as Extract<DormantAgentEditorToolResult, { name: "connections.reconnect" }>;
+    ) as Extract<TopologyAgentEditorToolResult, { name: "connections.reconnect" }>;
   }
 
   function rerouteTopologyConnection(
-    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.reroute" }>,
+    toolCall: Extract<TopologyModelToolCall, { name: "connections.reroute" }>,
     context: AgentClientToolExecutionContext,
-  ): Extract<DormantAgentEditorToolResult, { name: "connections.reroute" }> {
+  ): Extract<TopologyAgentEditorToolResult, { name: "connections.reroute" }> {
     return executeTopologyMutation(
       toolCall,
       context,
@@ -948,13 +945,13 @@ export function createEditorToolExecutor<TDocument>(
         noop: "拓扑连接路线未发生变化。",
         failed: "拓扑连接重新布线失败。",
       },
-    ) as Extract<DormantAgentEditorToolResult, { name: "connections.reroute" }>;
+    ) as Extract<TopologyAgentEditorToolResult, { name: "connections.reroute" }>;
   }
 
   function createTopologyBranch(
-    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.create_branch" }>,
+    toolCall: Extract<TopologyModelToolCall, { name: "connections.create_branch" }>,
     context: AgentClientToolExecutionContext,
-  ): Extract<DormantAgentEditorToolResult, { name: "connections.create_branch" }> {
+  ): Extract<TopologyAgentEditorToolResult, { name: "connections.create_branch" }> {
     return executeTopologyMutation(
       toolCall,
       context,
@@ -982,7 +979,7 @@ export function createEditorToolExecutor<TDocument>(
         noop: "拓扑分支未发生变化。",
         failed: "拓扑分支创建失败。",
       },
-    ) as Extract<DormantAgentEditorToolResult, { name: "connections.create_branch" }>;
+    ) as Extract<TopologyAgentEditorToolResult, { name: "connections.create_branch" }>;
   }
 
   function getSelection(
@@ -1732,40 +1729,8 @@ export function createEditorToolExecutor<TDocument>(
 
   function execute(
     candidate: AgentEditorToolCall,
-    context?: AgentClientToolExecutionContext,
-  ): AgentEditorToolResult;
-  function execute(
-    candidate: Extract<
-      DormantAgentEditorToolCall,
-      {
-        name:
-          | "connections.find"
-          | "connections.get"
-          | "connections.create"
-          | "connections.promote"
-          | "connections.reconnect"
-          | "connections.reroute"
-          | "connections.create_branch";
-      }
-    >,
-    context?: AgentClientToolExecutionContext,
-  ): Extract<
-    DormantAgentEditorToolResult,
-    {
-      name:
-        | "connections.find"
-        | "connections.get"
-        | "connections.create"
-        | "connections.promote"
-        | "connections.reconnect"
-        | "connections.reroute"
-        | "connections.create_branch";
-    }
-  >;
-  function execute(
-    candidate: AgentEditorToolCallV4,
     context: AgentClientToolExecutionContext = {},
-  ): AgentEditorToolResultV4 {
+  ): AgentEditorToolResult {
     const toolCall = parseAgentEditorToolCallV4(candidate);
     if (toolCall.name === "connections.find") return findConnections(toolCall);
     if (toolCall.name === "connections.get") return getConnections(toolCall);
@@ -1789,10 +1754,7 @@ export function createEditorToolExecutor<TDocument>(
       options.port.breakHistoryMerge();
       return createTopologyBranch(toolCall, context);
     }
-    if (toolCall.name.startsWith("connections.")) {
-      throw new Error(`Unsupported dormant editor tool: ${toolCall.name}`);
-    }
-    const activeToolCall = parseAgentEditorToolCall(toolCall);
+    const activeToolCall = toolCall;
     if (isPersistentCanvasToolCall(activeToolCall)) options.port.breakHistoryMerge();
     if (activeToolCall.name === "workspace.get_summary") return workspaceSummary(activeToolCall);
     if (activeToolCall.name === "canvas.get_settings") return canvasSettings(activeToolCall);

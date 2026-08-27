@@ -8,6 +8,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AGENT_TOOL_CATALOG_VERSION } from "@ek-aiot/agent-protocol";
+
 import {
   EditorSchemaVersion,
   createDefaultCanvasConfig,
@@ -59,7 +61,7 @@ import { createEditorController } from "../controller/editorController";
 
 const capabilities = {
   protocolVersion: 1,
-  toolCatalogVersion: 3,
+  toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
   capabilities: { rawReasoning: true },
 } as const;
 

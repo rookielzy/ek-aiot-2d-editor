@@ -261,7 +261,7 @@ describe("DeepSeekModelAdapter", () => {
     expect(pipeTool.function.parameters.properties).not.toHaveProperty("fencingToken");
   });
 
-  it("does not project dormant topology contracts from the active v3 provider map", async () => {
+  it("projects requested active topology tools with domain descriptions and no fencing", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()
       .mockResolvedValue(
@@ -288,7 +288,18 @@ describe("DeepSeekModelAdapter", () => {
     const body = JSON.parse(String(init?.body));
     expect(body.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual([
       "pipes__create",
+      "connections__find",
+      "connections__create",
+      "connections__create_branch",
     ]);
+    const createTool = body.tools.find(
+      (tool: { function: { name: string } }) => tool.function.name === "connections__create",
+    ).function;
+    expect(createTool.description).toContain("nodeId and portId");
+    expect(createTool.description).toContain("route intent");
+    expect(createTool.description).toContain("structured domain error");
+    expect(createTool.parameters.properties).not.toHaveProperty("fencingToken");
+    expect(createTool.parameters.required).not.toContain("fencingToken");
   });
 
   it("classifies an interrupted stream as retryable without joining partial output", async () => {

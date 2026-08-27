@@ -45,6 +45,11 @@ export const AGENT_TOOL_BASE_RISKS: Readonly<Record<PersistentCanvasToolName, Ag
     "canvas.update_settings": "auto",
     "history.undo": "auto",
     "history.redo": "auto",
+    "connections.create": "auto",
+    "connections.promote": "auto",
+    "connections.reconnect": "auto",
+    "connections.reroute": "auto",
+    "connections.create_branch": "auto",
   });
 
 function expectedRevision(toolCall: PersistentCanvasToolCall): number {
@@ -56,7 +61,10 @@ function impactSummary(toolCall: PersistentCanvasToolCall, affected: number): st
   if (
     toolCall.name === "nodes.create" ||
     toolCall.name === "pipes.create" ||
-    toolCall.name === "nodes.duplicate"
+    toolCall.name === "nodes.duplicate" ||
+    toolCall.name === "connections.create" ||
+    toolCall.name === "connections.promote" ||
+    toolCall.name === "connections.create_branch"
   ) {
     return `将创建 ${affected} 个对象。`;
   }

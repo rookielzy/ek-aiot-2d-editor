@@ -114,33 +114,56 @@ const topologyCalls = [
   },
 ] as const;
 
-describe("dormant Agent tool catalog v4 contracts", () => {
-  it("defines the complete future catalog without activating it", () => {
+describe("active Agent tool catalog v4 contracts", () => {
+  it("keeps the v4 compatibility alias aligned with the active catalog", () => {
     expect(AGENT_PROTOCOL_VERSION).toBe(1);
-    expect(AGENT_TOOL_CATALOG_VERSION).toBe(3);
+    expect(AGENT_TOOL_CATALOG_VERSION).toBe(4);
     expect(DORMANT_AGENT_TOOL_CATALOG_VERSION).toBe(4);
 
-    const v3Names = agentEditorToolCallSchema.anyOf.map((schema) => schema.properties.name.const);
-    const v4Names = agentEditorToolCallV4Schema.anyOf.map((schema) => schema.properties.name.const);
+    expect(agentEditorToolCallV4Schema).toBe(agentEditorToolCallSchema);
+  });
 
-    expect(v4Names).toEqual([
-      ...v3Names,
-      "connections.find",
-      "connections.get",
-      "connections.create",
-      "connections.promote",
-      "connections.reconnect",
-      "connections.reroute",
-      "connections.create_branch",
-    ]);
+  it("activates catalog v4 through the default parser with server fencing on writes", () => {
+    expect(AGENT_PROTOCOL_VERSION).toBe(1);
+    expect(AGENT_TOOL_CATALOG_VERSION).toBe(4);
+    expect(agentEditorToolCallSchema.anyOf.map((schema) => schema.properties.name.const)).toEqual(
+      expect.arrayContaining([
+        "connections.find",
+        "connections.get",
+        "connections.create",
+        "connections.promote",
+        "connections.reconnect",
+        "connections.reroute",
+        "connections.create_branch",
+      ]),
+    );
+
+    for (const toolCall of topologyCalls) {
+      const activeCall =
+        toolCall.name.startsWith("connections.") && !toolCall.name.match(/\.(find|get)$/)
+          ? {
+              ...toolCall,
+              arguments: { ...toolCall.arguments, fencingToken: 11 },
+            }
+          : toolCall;
+      expect(parseAgentEditorToolCall(activeCall)).toEqual(activeCall);
+    }
   });
 
   it.each(topologyCalls)("accepts the $name runtime contract", (toolCall) => {
-    expect(parseAgentEditorToolCallV4(toolCall)).toEqual(toolCall);
+    const runtimeCall =
+      toolCall.name === "connections.find" || toolCall.name === "connections.get"
+        ? toolCall
+        : { ...toolCall, arguments: { ...toolCall.arguments, fencingToken: 11 } };
+    expect(parseAgentEditorToolCallV4(runtimeCall)).toEqual(runtimeCall);
   });
 
-  it.each(topologyCalls)("keeps $name outside the active v3 parser", (toolCall) => {
-    expect(() => parseAgentEditorToolCall(toolCall)).toThrowError(/Agent editor tool call/);
+  it.each(topologyCalls)("accepts $name through the default active parser", (toolCall) => {
+    const runtimeCall =
+      toolCall.name === "connections.find" || toolCall.name === "connections.get"
+        ? toolCall
+        : { ...toolCall, arguments: { ...toolCall.arguments, fencingToken: 11 } };
+    expect(parseAgentEditorToolCall(runtimeCall)).toEqual(runtimeCall);
   });
 
   it("keeps pipes.create compatible as a visual pipe tool", () => {
@@ -207,11 +230,6 @@ describe("dormant Agent tool catalog v4 contracts", () => {
       toolCallId: "missing-revision",
       name: "connections.reroute",
       arguments: { connectionId: "connection-1" },
-    },
-    {
-      toolCallId: "model-provided-fencing",
-      name: "connections.reroute",
-      arguments: { connectionId: "connection-1", ...writeRevision, fencingToken: 11 },
     },
     {
       toolCallId: "too-many-waypoints",

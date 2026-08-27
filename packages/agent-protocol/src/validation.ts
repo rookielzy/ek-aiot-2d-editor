@@ -8,7 +8,9 @@ import {
   agentEventSubscriptionRequestSchema,
   agentEventSchema,
   agentEditorToolCallSchema,
+  agentEditorToolCallV4Schema,
   agentEditorToolResultSchema,
+  agentEditorToolResultV4Schema,
   agentPlanToolCallSchema,
   agentStreamItemSchema,
   type AgentCapabilities,
@@ -17,16 +19,12 @@ import {
   type AgentEventSubscriptionRequest,
   type AgentEvent,
   type AgentEditorToolCall,
+  type AgentEditorToolCallV4,
   type AgentEditorToolResult,
+  type AgentEditorToolResultV4,
   type AgentPlanToolCall,
   type AgentStreamItem,
 } from "./schemas.js";
-import {
-  agentEditorToolCallV4Schema,
-  agentEditorToolResultV4Schema,
-  type AgentEditorToolCallV4,
-  type AgentEditorToolResultV4,
-} from "./topology-schemas.js";
 
 const ajv = new Ajv({ allErrors: true, strict: true });
 addFormats(ajv, ["date-time"]);

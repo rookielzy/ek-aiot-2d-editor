@@ -10,6 +10,7 @@ import {
   isPersistentCanvasToolName,
   parseAgentEvent,
   parseAgentEditorToolCall,
+  parseAgentEditorToolResult,
   persistentCanvasToolTargetIds,
   type AgentCommand,
   type AgentCommandAcceptance,
@@ -1174,7 +1175,7 @@ export function createPostgresAgentApplication(
           .forUpdate()
           .execute();
         for (const toolCall of pendingToolCalls) {
-          const result: AgentEditorToolResult = {
+          const result = parseAgentEditorToolResult({
             toolCallId: toolCall.tool_call_id,
             name: toolCall.name,
             status: "revision_conflict",
@@ -1186,7 +1187,7 @@ export function createPostgresAgentApplication(
                 message: "The document revision changed outside this Agent execution batch.",
               },
             },
-          };
+          });
           await transaction
             .updateTable("agent_editor_tool_calls")
             .set({ status: "failed", result, updated_at: occurredAt })
@@ -1750,7 +1751,7 @@ export function createPostgresAgentApplication(
             payload: { status: "awaiting_tool_result" },
           });
         } else {
-          const result: AgentEditorToolResult = {
+          const result = parseAgentEditorToolResult({
             toolCallId: toolCallRow.tool_call_id,
             name: toolCallRow.name,
             status: decision === "expired" ? "revision_conflict" : "rejected",
@@ -1763,7 +1764,7 @@ export function createPostgresAgentApplication(
                 message: reason ?? "Action Proposal was not approved.",
               },
             },
-          };
+          });
           await transaction
             .updateTable("agent_editor_tool_calls")
             .set({ status: "failed", result, updated_at: occurredAt })
@@ -2332,13 +2333,27 @@ export function createPostgresAgentApplication(
             reason: "Agent turn is not awaiting this clarification choice.",
           });
         }
-        const resolvedResult: AgentEditorToolResult = {
+        const clarificationRevision = resultDocumentRevision(toolCall.result);
+        if (
+          command.payload.documentRevision !== undefined &&
+          command.payload.documentRevision !== clarificationRevision
+        ) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            turnId: command.payload.turnId,
+            reason: "Clarification candidates belong to a different document revision.",
+          });
+        }
+        const resolvedResult = parseAgentEditorToolResult({
           toolCallId: toolCall.tool_call_id,
           name: toolCall.name,
           status: "noop",
           summary: `用户选择了 ${candidate.label}。`,
           data: {
-            documentRevision: resultDocumentRevision(toolCall.result),
+            documentRevision: clarificationRevision,
             targetIds: [candidate.targetId],
             ...(candidate.portId === undefined
               ? {}
@@ -2346,7 +2361,7 @@ export function createPostgresAgentApplication(
                   resolvedPorts: [{ nodeId: candidate.targetId, portId: candidate.portId }],
                 }),
           },
-        };
+        });
         await transaction
           .updateTable("agent_editor_tool_calls")
           .set({ status: "completed", result: resolvedResult, updated_at: occurredAt })

@@ -57,6 +57,23 @@ const DOMAIN_TOOL_NAME_BY_PROVIDER_NAME = new Map(
   ]),
 );
 
+const TOPOLOGY_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze({
+  "connections.find":
+    "Find topological connections and inspect explicit nodeId and portId endpoints, route references, route mode, and user waypoints. Visual pipes are excluded. Failures use structured domain errors.",
+  "connections.get":
+    "Get topological connections by stable connection IDs, including explicit nodeId and portId endpoints and requested route intent fields. Visual pipes are excluded. Failures use structured domain errors.",
+  "connections.create":
+    "Create one process-piping topological connection between resolved nodeId and portId endpoints. Supply only route intent through routeMode and optional waypoints; the editor owns routing. Occupancy, compatibility, stale revision, and routing failures return a structured domain error without effects.",
+  "connections.promote":
+    "Atomically replace one resolved visual pipe with a process-piping topological connection between explicit nodeId and portId endpoints. Supply route intent, never generated bends. A structured domain error leaves the visual pipe unchanged.",
+  "connections.reconnect":
+    "Reconnect one source or target of a stable topological connection to a resolved nodeId and portId. Optional route intent is rerouted by the editor. A structured domain error preserves the existing endpoint and route.",
+  "connections.reroute":
+    "Change only the route intent of a stable topological connection using routeMode and optional ordered waypoints. Design nodeId and portId endpoints never change. Invalid or impossible routes return a structured domain error without effects.",
+  "connections.create_branch":
+    "Atomically create one resolved process-piping fitting and all binary connections to explicit external nodeId and portId endpoints. Each connection carries only route intent. Any structured domain error leaves the entire branch with zero effects.",
+});
+
 export interface CreateDeepSeekModelOptions {
   apiKey: string;
   baseUrl?: string;
@@ -225,7 +242,7 @@ function requestTools(toolCatalog: readonly string[]): JsonRecord[] {
         type: "function",
         function: {
           name: providerToolName(name),
-          description: `Agent tool ${name}`,
+          description: TOPOLOGY_TOOL_DESCRIPTIONS[name] ?? `Agent tool ${name}`,
           parameters: modelToolParameters(name, schema),
         },
       },

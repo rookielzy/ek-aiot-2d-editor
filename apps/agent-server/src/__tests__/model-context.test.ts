@@ -87,13 +87,17 @@ describe("Model Context Projection", () => {
     expect(projection.systemConstraints).toContain("one state-changing editor tool");
     expect(projection.toolCatalog).toContain("workspace.get_summary");
     expect(projection.toolCatalog).toContain("nodes.set_name");
-    expect(projection.toolCatalog).not.toContain("connections.find");
-    expect(projection.toolCatalog).not.toContain("connections.get");
-    expect(projection.toolCatalog).not.toContain("connections.create");
-    expect(projection.toolCatalog).not.toContain("connections.promote");
-    expect(projection.toolCatalog).not.toContain("connections.reconnect");
-    expect(projection.toolCatalog).not.toContain("connections.reroute");
-    expect(projection.toolCatalog).not.toContain("connections.create_branch");
+    expect(projection.toolCatalog).toEqual(
+      expect.arrayContaining([
+        "connections.find",
+        "connections.get",
+        "connections.create",
+        "connections.promote",
+        "connections.reconnect",
+        "connections.reroute",
+        "connections.create_branch",
+      ]),
+    );
     expect(projection.rollingSummary.coveredEventCursor).toBe("2");
     expect(projection.recentMessages).toEqual([
       { role: "assistant", content: "I found the title node.", eventCursor: "3" },

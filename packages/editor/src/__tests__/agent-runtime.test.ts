@@ -373,6 +373,7 @@ describe("shared Agent client with Vue editor tools", () => {
           worldPosition: { x: 140, y: 100 },
           connections: branchConnections(),
           expectedRevision: beforeRevision,
+          fencingToken: 1,
         },
       },
       { batchId: "branch-success-batch" },
@@ -426,6 +427,7 @@ describe("shared Agent client with Vue editor tools", () => {
             worldPosition: { x: 140, y: 100 },
             connections: branchConnections("missing-inlet"),
             expectedRevision: revisionAfterPriorEffect,
+            fencingToken: 1,
           },
         },
         { batchId },
@@ -927,6 +929,7 @@ describe("shared Agent client with Vue editor tools", () => {
     };
     const toolPort: EditorToolExecutor = {
       execute: vi.fn(() => result),
+      getDocumentRevision: () => 7,
       getDocumentNodeCount: () => 0,
       clearHighlights: vi.fn(),
     };
@@ -993,7 +996,12 @@ describe("shared Agent client with Vue editor tools", () => {
     expect(transport.commands[transport.commands.length - 1]).toMatchObject({
       commandId: "clarification-command",
       commandType: "tool.resolve_clarification",
-      payload: { turnId: "turn-1", toolCallId: "tool-find", candidateId: "candidate-2" },
+      payload: {
+        turnId: "turn-1",
+        toolCallId: "tool-find",
+        candidateId: "candidate-2",
+        documentRevision: 7,
+      },
     });
     expect(runtime.getSnapshot().pendingClarification).toBeUndefined();
     expect(toolPort.clearHighlights).toHaveBeenCalledTimes(2);
@@ -1553,6 +1561,114 @@ describe("shared Agent client with Vue editor tools", () => {
     runtime.dispose();
   });
 
+  it("commits an active topology reroute before sending its Execution Receipt", async () => {
+    const store = setupBranchRuntimeStore();
+    const executor = createEditorToolExecutor({
+      store,
+      highlight: { show: vi.fn(), clear: vi.fn() },
+    });
+    expect(
+      executor.execute(
+        {
+          toolCallId: "seed-topology-connection",
+          name: "connections.create",
+          arguments: {
+            source: { nodeId: "pump", portId: "discharge" },
+            target: { nodeId: "tank-a", portId: "inlet" },
+            expectedRevision: store.documentRevision,
+            fencingToken: 41,
+          },
+        },
+        { batchId: "seed-topology-batch" },
+      ),
+    ).toMatchObject({ status: "changed" });
+    const connectionId = store.document.topologicalConnections[0]?.id;
+    if (!connectionId) throw new Error("Expected the seeded topology connection.");
+    const routeNodeId = store.document.topologicalConnections[0]?.routeNodeId;
+    if (!routeNodeId) throw new Error("Expected the seeded topology route.");
+
+    const transport = new FakeAgentTransport();
+    const config = createCompleteConfig(transport);
+    const commitAgentDocument = vi.fn(async (request: AgentDocumentCommitRequest) => ({
+      commitId: `commit-${request.toolCallId}`,
+      revision: request.afterRevision,
+    }));
+    config.documentCommitAdapter = { commitAgentDocument };
+    const ids = ["bootstrap", "batch-reroute", "receipt-reroute"];
+    const runtime = createAgentClient({
+      config,
+      toolPort: executor,
+      ownerId: "editor-owner",
+      clock: () => new Date("2026-07-30T08:00:00.000Z"),
+      createId: () => ids.shift() ?? "unexpected",
+    });
+    await runtime.start();
+    transport.emit(
+      createEvent("reroute-conversation", "cursor-reroute-conversation", "conversation.created", {
+        title: "拓扑重路由",
+      }),
+    );
+    transport.emit(
+      createEvent("reroute-selected", "cursor-reroute-selected", "conversation.selected", {}),
+    );
+    transport.emit(
+      createEvent("lease-reroute", "cursor-lease-reroute", "write_lease.acquired", {
+        ownerId: "editor-owner",
+        fencingToken: 41,
+        renewedAt: "2026-07-30T07:59:50.000Z",
+        expiresAt: "2026-07-30T08:00:30.000Z",
+      }),
+    );
+    const beforeRevision = store.documentRevision;
+    transport.emit(
+      createEvent("reroute-request", "cursor-reroute-request", "tool_call.requested", {
+        summary: "调整工艺管道路线。",
+        argumentsHash: "c".repeat(64),
+        toolCall: {
+          toolCallId: "reroute-1",
+          name: "connections.reroute",
+          arguments: {
+            connectionId,
+            routeMode: "free",
+            waypoints: [{ worldPosition: { x: 120, y: 20 } }],
+            expectedRevision: beforeRevision,
+            fencingToken: 41,
+          },
+        },
+      }),
+    );
+
+    await vi.waitFor(() =>
+      expect(transport.commands[transport.commands.length - 1]).toMatchObject({
+        commandId: "receipt-reroute",
+        commandType: "tool.receipt",
+        payload: {
+          receipt: {
+            toolCallId: "reroute-1",
+            batchId: "batch-reroute",
+            beforeRevision,
+            afterRevision: beforeRevision + 1,
+          },
+        },
+      }),
+    );
+    expect(commitAgentDocument).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolCallId: "reroute-1",
+        batchId: "batch-reroute",
+        fencingToken: 41,
+        beforeRevision,
+        afterRevision: beforeRevision + 1,
+      }),
+    );
+    expect(store.nodes.find((node) => node.id === routeNodeId)?.geometryData).toMatchObject({
+      kind: "connection_route",
+      mode: "free",
+      waypoints: [{ position: { x: 120, y: 20 } }],
+    });
+    runtime.dispose();
+  });
+
   it("commits a geometry write before exposing its new revision through an Execution Receipt", async () => {
     setActivePinia(createPinia());
     const store = createEditorStore(`agent-runtime-geometry-${crypto.randomUUID()}`)();
@@ -1983,28 +2099,11 @@ describe("shared Agent client with Vue editor tools", () => {
   });
 
   it("projects committed effects and the failed remainder of a partially completed turn", async () => {
-    setActivePinia(createPinia());
-    const store = createEditorStore(`agent-runtime-partial-${crypto.randomUUID()}`)();
-    store.setMaterials([
-      {
-        type: "text_multi",
-        name: "多行文本",
-        category: "basic_shape",
-        thumbnail: "text.svg",
-        defaultVisual: { width: 120, height: 48, renderType: "text" },
-      },
-    ]);
-    const realExecutor = createEditorToolExecutor({
+    const store = setupBranchRuntimeStore();
+    const executor = createEditorToolExecutor({
       store,
       highlight: { show: vi.fn(), clear: vi.fn() },
     });
-    const execute = vi
-      .fn<EditorToolExecutor["execute"]>()
-      .mockImplementationOnce((toolCall, context) => realExecutor.execute(toolCall, context))
-      .mockImplementationOnce(() => {
-        throw new Error("second step failed");
-      });
-    const executor: EditorToolExecutor = { ...realExecutor, execute };
     const transport = new FakeAgentTransport();
     const config = createCompleteConfig(transport);
     config.documentCommitAdapter = {
@@ -2014,6 +2113,7 @@ describe("shared Agent client with Vue editor tools", () => {
       })),
     };
     const ids = ["bootstrap", "batch-partial", "receipt-first", "result-second"];
+    const partialStartRevision = store.documentRevision;
     const runtime = createAgentClient({
       config,
       toolPort: executor,
@@ -2045,15 +2145,15 @@ describe("shared Agent client with Vue editor tools", () => {
     );
     transport.emit(
       createEvent("partial-first-request", "cursor-partial-first", "tool_call.requested", {
-        summary: "创建标题。",
+        summary: "移动泵。",
         argumentsHash: "1".repeat(64),
         toolCall: {
           toolCallId: "partial-first",
-          name: "nodes.create",
+          name: "nodes.move",
           arguments: {
-            materialType: "text_multi",
-            worldPosition: { x: 160, y: 90 },
-            expectedRevision: 0,
+            targetIds: ["pump"],
+            delta: { x: 16, y: 0 },
+            expectedRevision: partialStartRevision,
             fencingToken: 41,
           },
         },
@@ -2073,8 +2173,8 @@ describe("shared Agent client with Vue editor tools", () => {
         {
           effect: {
             toolCallId: "partial-first",
-            name: "nodes.create",
-            summary: "创建标题。",
+            name: "nodes.move",
+            summary: "移动泵。",
           },
           committedEffectCount: 1,
         },
@@ -2085,15 +2185,15 @@ describe("shared Agent client with Vue editor tools", () => {
     );
     transport.emit(
       createEvent("partial-second-request", "cursor-partial-second", "tool_call.requested", {
-        summary: "再创建一个标题。",
+        summary: "调整不存在的连接路线。",
         argumentsHash: "2".repeat(64),
         toolCall: {
           toolCallId: "partial-second",
-          name: "nodes.create",
+          name: "connections.reroute",
           arguments: {
-            materialType: "text_multi",
-            worldPosition: { x: 320, y: 90 },
-            expectedRevision: 1,
+            connectionId: "missing-connection",
+            routeMode: "orthogonal",
+            expectedRevision: partialStartRevision + 1,
             fencingToken: 41,
           },
         },
@@ -2106,6 +2206,7 @@ describe("shared Agent client with Vue editor tools", () => {
           result: {
             toolCallId: "partial-second",
             status: "failed",
+            data: { error: { code: "connection_not_found" } },
           },
         },
       }),
@@ -2117,17 +2218,17 @@ describe("shared Agent client with Vue editor tools", () => {
         "turn.partially_completed",
         {
           status: "partially_completed",
-          completed: [{ toolCallId: "partial-first", name: "nodes.create", summary: "创建标题。" }],
+          completed: [{ toolCallId: "partial-first", name: "nodes.move", summary: "移动泵。" }],
           incomplete: [
             {
               toolCallId: "partial-second",
-              name: "nodes.create",
-              summary: "再创建一个标题。",
+              name: "connections.reroute",
+              summary: "调整不存在的连接路线。",
             },
           ],
           error: {
-            code: "editor_tool_execution_failed",
-            message: "second step failed",
+            code: "connection_not_found",
+            message: "拓扑连接不存在。",
           },
         },
         "document-1",
@@ -2141,17 +2242,17 @@ describe("shared Agent client with Vue editor tools", () => {
       id: "turn-1",
       conversationId: "conversation-1",
       batchId: "batch-partial",
-      completed: [{ toolCallId: "partial-first", name: "nodes.create", summary: "创建标题。" }],
+      completed: [{ toolCallId: "partial-first", name: "nodes.move", summary: "移动泵。" }],
       incomplete: [
         {
           toolCallId: "partial-second",
-          name: "nodes.create",
-          summary: "再创建一个标题。",
+          name: "connections.reroute",
+          summary: "调整不存在的连接路线。",
         },
       ],
       error: {
-        code: "editor_tool_execution_failed",
-        message: "second step failed",
+        code: "connection_not_found",
+        message: "拓扑连接不存在。",
       },
     });
     expect(runtime.getSnapshot().timeline).toContainEqual(
@@ -2162,7 +2263,9 @@ describe("shared Agent client with Vue editor tools", () => {
         committedEffectCount: 1,
       }),
     );
-    expect(store.nodes).toHaveLength(1);
+    expect(store.nodes).toHaveLength(3);
+    expect(store.nodes.find((node) => node.id === "pump")?.visual.x).toBe(16);
+    expect(store.document.topologicalConnections).toEqual([]);
     runtime.dispose();
   });
 
@@ -2702,7 +2805,7 @@ describe("shared Agent client with Vue editor tools", () => {
     runtime.dispose();
   });
 
-  it("invalidates stale target clarification when the document revision changes", async () => {
+  it("invalidates stale target clarification instead of resolving an old candidate", async () => {
     const transport = new FakeAgentTransport();
     const staleResult: AgentEditorToolResult = {
       toolCallId: "tool-stale",
@@ -2736,10 +2839,12 @@ describe("shared Agent client with Vue editor tools", () => {
       },
     };
     const clearHighlights = vi.fn();
+    let documentRevision = 7;
     const runtime = createAgentClient({
       config: createCompleteConfig(transport),
       toolPort: {
         execute: vi.fn(() => staleResult),
+        getDocumentRevision: () => documentRevision,
         getDocumentNodeCount: () => 0,
         clearHighlights,
       },
@@ -2761,7 +2866,8 @@ describe("shared Agent client with Vue editor tools", () => {
     );
     await Promise.resolve();
 
-    await expect(runtime.invalidateClarification(8)).resolves.toBe(true);
+    documentRevision = 8;
+    await expect(runtime.resolveClarification("candidate-1")).resolves.toBe(true);
     expect(transport.commands[transport.commands.length - 1]).toMatchObject({
       commandId: "stale-result",
       commandType: "tool.result",

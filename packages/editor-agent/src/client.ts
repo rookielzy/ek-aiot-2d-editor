@@ -1960,6 +1960,12 @@ export function createAgentClient<TDocument = unknown>(
     ) {
       return false;
     }
+    const cached = editorToolRuns.get(pending.toolCallId);
+    const observedRevision = cached?.result.data.documentRevision;
+    const currentRevision = options.toolPort?.getDocumentRevision?.() ?? observedRevision;
+    if (currentRevision !== undefined && observedRevision !== currentRevision) {
+      return invalidateClarification(currentRevision);
+    }
     const accepted = await sendManagementCommand({
       protocolVersion: AGENT_PROTOCOL_VERSION,
       commandId: createId(),
@@ -1970,6 +1976,7 @@ export function createAgentClient<TDocument = unknown>(
         turnId: pending.turnId,
         toolCallId: pending.toolCallId,
         candidateId,
+        ...(currentRevision === undefined ? {} : { documentRevision: currentRevision }),
       },
     });
     if (accepted) clearToolAttention();

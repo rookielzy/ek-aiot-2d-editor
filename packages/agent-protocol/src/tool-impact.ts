@@ -3,13 +3,52 @@ import { isPersistentCanvasToolCall } from "./schemas.js";
 import type { AgentEditorToolCall } from "./schemas.js";
 
 export function persistentCanvasToolTargetIds(toolCall: AgentEditorToolCall): string[] {
-  if (!isPersistentCanvasToolCall(toolCall) || !("targetIds" in toolCall.arguments)) return [];
-  return [...toolCall.arguments.targetIds].sort();
+  if (!isPersistentCanvasToolCall(toolCall)) return [];
+  if ("targetIds" in toolCall.arguments) return [...toolCall.arguments.targetIds].sort();
+  if (toolCall.name === "connections.create") {
+    return [
+      ...new Set([toolCall.arguments.source.nodeId, toolCall.arguments.target.nodeId]),
+    ].sort();
+  }
+  if (toolCall.name === "connections.promote") {
+    return [
+      ...new Set([
+        toolCall.arguments.visualPipeNodeId,
+        toolCall.arguments.source.nodeId,
+        toolCall.arguments.target.nodeId,
+      ]),
+    ].sort();
+  }
+  if (toolCall.name === "connections.reconnect") {
+    return [toolCall.arguments.connectionId, toolCall.arguments.replacement.nodeId].sort();
+  }
+  if (toolCall.name === "connections.reroute") return [toolCall.arguments.connectionId];
+  if (toolCall.name === "connections.create_branch") {
+    return [
+      ...new Set(
+        toolCall.arguments.connections.flatMap((connection) =>
+          [connection.source, connection.target].flatMap((endpoint) =>
+            endpoint.kind === "external" ? [endpoint.nodeId] : [],
+          ),
+        ),
+      ),
+    ].sort();
+  }
+  return [];
 }
 
 export function agentToolAffectedObjectCount(toolCall: AgentEditorToolCall): number {
   if (!isPersistentCanvasToolCall(toolCall)) return 0;
-  return toolCall.name === "nodes.create" || toolCall.name === "pipes.create"
-    ? 1
-    : persistentCanvasToolTargetIds(toolCall).length;
+  if (toolCall.name === "nodes.create" || toolCall.name === "pipes.create") return 1;
+  const targetCount = persistentCanvasToolTargetIds(toolCall).length;
+  if (toolCall.name === "connections.create" || toolCall.name === "connections.promote") {
+    return targetCount + 2;
+  }
+  if (toolCall.name === "connections.reconnect" || toolCall.name === "connections.reroute") {
+    return targetCount + 1;
+  }
+  if (toolCall.name === "connections.create_branch") {
+    return targetCount + 1 + toolCall.arguments.connections.length * 2;
+  }
+  return targetCount;
 }
