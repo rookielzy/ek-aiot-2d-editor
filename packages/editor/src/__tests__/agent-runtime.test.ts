@@ -2426,17 +2426,36 @@ describe("shared Agent client with Vue editor tools", () => {
       data: {
         documentRevision: 7,
         candidates: [
-          { candidateId: "candidate-1", targetId: "pump-1", label: "1. 泵" },
-          { candidateId: "candidate-2", targetId: "pump-2", label: "2. 泵" },
+          {
+            candidateId: "candidate-1",
+            targetId: "pump-1",
+            portId: "outlet-a",
+            label: "1. A 回路出水口",
+            role: "outlet",
+            category: "process-piping",
+            occupied: false,
+            worldPosition: { x: 80, y: 40 },
+          },
+          {
+            candidateId: "candidate-2",
+            targetId: "pump-1",
+            portId: "outlet-b",
+            label: "2. B 回路出水口",
+            role: "outlet",
+            category: "process-piping",
+            occupied: false,
+            worldPosition: { x: 80, y: 80 },
+          },
         ],
       },
     };
+    const clearHighlights = vi.fn();
     const runtime = createAgentClient({
       config: createCompleteConfig(transport),
       toolPort: {
         execute: vi.fn(() => staleResult),
         getDocumentNodeCount: () => 0,
-        clearHighlights: vi.fn(),
+        clearHighlights,
       },
       createId: (() => {
         const ids = ["bootstrap", "initial-result", "stale-result"];
@@ -2470,6 +2489,7 @@ describe("shared Agent client with Vue editor tools", () => {
       },
     });
     expect(runtime.getSnapshot().pendingClarification).toBeUndefined();
+    expect(clearHighlights).toHaveBeenCalled();
     runtime.dispose();
   });
 

@@ -1,5 +1,7 @@
 import {
+  projectAgentHighlightCandidates,
   resolveAgentClientConfig,
+  type AgentHighlightCandidate,
   type AgentClientConfig,
   type AgentClientConfigInput,
   type AgentDiagnosticReceiver,
@@ -152,9 +154,7 @@ function ReactEditorShellContent({
   const dataSourcesTriggerRef = useRef<HTMLElement | null>(null);
   const previousRuntimeKeysRef = useRef<Set<string>>(new Set());
   const runtimeAppliedRef = useRef(false);
-  const pendingAgentHighlightsRef = useRef<Parameters<StageHandle["setAgentHighlights"]>[0] | null>(
-    null,
-  );
+  const pendingAgentHighlightsRef = useRef<readonly AgentHighlightCandidate[] | null>(null);
   const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
   const [connectionPortEditTarget, setConnectionPortEditTarget] =
     useState<ConnectionPortEditTarget | null>(null);
@@ -172,7 +172,11 @@ function ReactEditorShellContent({
       stageRef.current = handle;
       handle?.setConnectionPortEditTarget(connectionPortEditTarget);
       const pendingHighlights = pendingAgentHighlightsRef.current;
-      if (handle && pendingHighlights) handle.setAgentHighlights(pendingHighlights);
+      if (handle && pendingHighlights) {
+        const projected = projectAgentHighlightCandidates(pendingHighlights);
+        handle.setAgentHighlights(projected.nodes);
+        handle.setConnectionPortClarification(projected.ports.length > 0 ? projected.ports : null);
+      }
       onStageHandleChange?.(handle);
     },
     [connectionPortEditTarget, onStageHandleChange],
@@ -230,13 +234,18 @@ function ReactEditorShellContent({
   const agentHighlight = useMemo<ReactEditorToolHighlightPort>(
     () => ({
       show(request) {
-        const candidates = request.candidates.map(({ targetId, label }) => ({ targetId, label }));
+        const candidates = request.candidates.map((candidate) => ({ ...candidate }));
+        const projected = projectAgentHighlightCandidates(candidates);
         pendingAgentHighlightsRef.current = candidates;
-        stageRef.current?.setAgentHighlights(candidates);
+        stageRef.current?.setAgentHighlights(projected.nodes);
+        stageRef.current?.setConnectionPortClarification(
+          projected.ports.length > 0 ? projected.ports : null,
+        );
       },
       clear() {
         pendingAgentHighlightsRef.current = null;
         stageRef.current?.clearAgentHighlights();
+        stageRef.current?.setConnectionPortClarification(null);
       },
     }),
     [],

@@ -1357,6 +1357,20 @@ const editorToolResultDataSchema = {
           uniqueItems: true,
           items: { type: "string", minLength: 1 },
         },
+        resolvedPorts: {
+          type: "array",
+          maxItems: 50,
+          uniqueItems: true,
+          items: {
+            type: "object",
+            properties: {
+              nodeId: { type: "string", minLength: 1 },
+              portId: { type: "string", minLength: 1 },
+            },
+            required: ["nodeId", "portId"],
+            additionalProperties: false,
+          },
+        },
         selectionHint: {
           type: "object",
           properties: {

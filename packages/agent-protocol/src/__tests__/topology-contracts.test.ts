@@ -434,4 +434,21 @@ describe("dormant Agent tool catalog v4 contracts", () => {
     expect(parseAgentEditorToolResult(result)).toEqual(result);
     expect(parseAgentEditorToolResultV4(result)).toEqual(result);
   });
+
+  it("resolves an opaque port candidate back to its stable node and port identity", () => {
+    const result = {
+      toolCallId: "nodes-find-ports",
+      name: "nodes.find",
+      status: "noop",
+      summary: "用户选择了 2. B 回路出水口。",
+      data: {
+        documentRevision: 7,
+        targetIds: ["pump-1"],
+        resolvedPorts: [{ nodeId: "pump-1", portId: "discharge-b" }],
+      },
+    } as const;
+
+    expect(parseAgentEditorToolResult(result)).toEqual(result);
+    expect(parseAgentEditorToolResultV4(result)).toEqual(result);
+  });
 });

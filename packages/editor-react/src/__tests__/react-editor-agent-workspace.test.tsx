@@ -2,20 +2,32 @@ import type {
   AgentClient,
   AgentClientSnapshot,
   CreateAgentClientOptions,
+  EditorToolExecutorPort,
 } from "@ek-aiot/2d-editor-agent";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { EditorDocument, MaterialItem } from "@ek-aiot/2d-editor-core";
+import {
+  EditorSchemaVersion,
+  createDefaultCanvasConfig,
+  type EditorDocument,
+  type MaterialItem,
+  type NodeInstance,
+  type StageHandle,
+} from "@ek-aiot/2d-editor-core";
 
 const agentMocks = vi.hoisted(() => ({
   clients: [] as ControlledAgentClient[],
   createOptions: [] as CreateAgentClientOptions<EditorDocument>[],
+  stageHandle: null as StageHandle | null,
 }));
 
 vi.mock("../CanvasHost", () => ({
-  CanvasHost: () => <main data-testid="canvas-host" />,
+  CanvasHost: (props: { onStageHandleChange?: (handle: StageHandle | null) => void }) => {
+    props.onStageHandleChange?.(agentMocks.stageHandle);
+    return <main data-testid="canvas-host" />;
+  },
 }));
 vi.mock("../components/EditorToolbar", () => ({
   EditorToolbar: () => <header data-testid="editor-toolbar" />,
@@ -163,6 +175,12 @@ async function setInput(element: HTMLInputElement | HTMLTextAreaElement, value: 
 beforeEach(() => {
   agentMocks.clients.length = 0;
   agentMocks.createOptions.length = 0;
+  agentMocks.stageHandle = {
+    setConnectionPortEditTarget: vi.fn(),
+    setAgentHighlights: vi.fn(),
+    clearAgentHighlights: vi.fn(),
+    setConnectionPortClarification: vi.fn(),
+  } as unknown as StageHandle;
 });
 
 afterEach(() => {
@@ -412,6 +430,36 @@ describe("ReactEditorShell Agent workspace", () => {
     await act(async () => candidates[1]?.click());
     expect(client.resolveClarification).toHaveBeenCalledWith("candidate-2");
 
+    await act(async () => mounted.root.unmount());
+  });
+
+  it("把拓扑澄清候选映射为编号端口覆盖层并在清理时移除", async () => {
+    const controller = createEditorController({ initialDocument: topologyClarificationDocument() });
+    const mounted = await renderShell({ controller, agent: createAgentConfig() });
+    const options = agentMocks.createOptions[0];
+    const stage = agentMocks.stageHandle;
+    if (!options?.toolPort || !stage) throw new Error("Missing Agent tool port or stage handle");
+    const executor = options.toolPort as EditorToolExecutorPort<EditorDocument>;
+
+    expect(
+      executor.execute({
+        toolCallId: "clarify-ports",
+        name: "connections.find",
+        arguments: {
+          query: { endpointNodeIds: ["pump-a", "pump-b", "tank-a"] },
+          resolveTarget: true,
+        },
+      }),
+    ).toMatchObject({ status: "needs_clarification" });
+    expect(stage.setAgentHighlights).toHaveBeenLastCalledWith([]);
+    expect(stage.setConnectionPortClarification).toHaveBeenLastCalledWith([
+      { nodeId: "pump-a", portId: "outlet", label: "1" },
+      { nodeId: "pump-b", portId: "outlet", label: "2" },
+    ]);
+
+    executor.clearHighlights();
+    expect(stage.clearAgentHighlights).toHaveBeenCalled();
+    expect(stage.setConnectionPortClarification).toHaveBeenLastCalledWith(null);
     await act(async () => mounted.root.unmount());
   });
 
@@ -869,3 +917,55 @@ describe("ReactEditorShell Agent workspace", () => {
     expect(secondClient?.dispose).toHaveBeenCalledOnce();
   });
 });
+
+function topologyClarificationDocument(): EditorDocument {
+  const device = (
+    id: string,
+    name: string,
+    x: number,
+    y: number,
+    role: "inlet" | "outlet",
+  ): NodeInstance => ({
+    id,
+    type: "device",
+    name,
+    visual: {
+      x,
+      y,
+      width: 80,
+      height: 40,
+      rotation: 0,
+      zIndex: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#ffffff",
+      stroke: "#0f172a",
+      strokeWidth: 2,
+    },
+    connectionPorts: [
+      {
+        id: role === "outlet" ? "outlet" : "inlet",
+        name: role === "outlet" ? "Outlet" : "Inlet",
+        role,
+        category: "process-piping",
+        medium: "water",
+        position: { x: role === "outlet" ? 1 : 0, y: 0.5 },
+        outward: { x: role === "outlet" ? 1 : -1, y: 0 },
+      },
+    ],
+    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+  });
+  return {
+    schemaVersion: EditorSchemaVersion,
+    canvas: createDefaultCanvasConfig(),
+    nodes: [
+      device("pump-a", "Pump A", 0, 0, "outlet"),
+      device("pump-b", "Pump B", 0, 80, "outlet"),
+      device("tank-a", "Tank A", 220, 0, "inlet"),
+      device("tank-b", "Tank B", 220, 80, "inlet"),
+    ],
+    topologicalConnections: [],
+  };
+}

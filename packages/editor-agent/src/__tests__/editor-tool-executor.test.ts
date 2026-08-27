@@ -132,4 +132,334 @@ describe("shared EditorToolExecutor", () => {
     });
     expect(executeCommand).not.toHaveBeenCalled();
   });
+
+  it("observes topology with bounded projections and port clarification without canvas effects", () => {
+    const executeCommand = vi.fn<() => EditorToolCommandResult>(() => ({ status: "no-op" }));
+    const showHighlights = vi.fn();
+    const port = {
+      getSnapshot: () => ({
+        documentRevision: 12,
+        snapshotRevision: 18,
+        nodes: [
+          toolNode("pump-a", "Pump A", 0, [
+            connectionPort("pump-a", "outlet", "Outlet A", "outlet", 80, 20, "water"),
+          ]),
+          toolNode("pump-b", "Pump B", 0, [
+            connectionPort("pump-b", "outlet", "Outlet B", "outlet", 80, 60, "water"),
+          ]),
+          toolNode("tank-a", "Tank A", 220, [
+            connectionPort("tank-a", "inlet", "Inlet A", "inlet", 220, 20, "water"),
+          ]),
+          toolNode("tank-b", "Tank B", 220, [
+            connectionPort("tank-b", "inlet", "Inlet B", "inlet", 220, 60, "water"),
+          ]),
+          toolNode("source-free", "Free Pump", 0, [
+            connectionPort(
+              "source-free",
+              "outlet",
+              "Free outlet",
+              "outlet",
+              80,
+              140,
+              "water",
+              false,
+            ),
+          ]),
+          toolNode("target-free-a", "Free Tank A", 220, [
+            connectionPort(
+              "target-free-a",
+              "inlet",
+              "Free inlet A",
+              "inlet",
+              220,
+              140,
+              "water",
+              false,
+            ),
+          ]),
+          toolNode("target-free-b", "Free Tank B", 220, [
+            connectionPort(
+              "target-free-b",
+              "inlet",
+              "Free inlet B",
+              "inlet",
+              220,
+              180,
+              "water",
+              false,
+            ),
+          ]),
+          toolNode("visual-pipe", "Visual Pipe", 90),
+        ],
+        topologicalConnections: [
+          {
+            id: "connection-a",
+            source: { nodeId: "pump-a", portId: "outlet" },
+            target: { nodeId: "tank-a", portId: "inlet" },
+            routeNodeId: "route-a",
+            routeMode: "orthogonal" as const,
+            waypoints: [{ waypointId: "waypoint-a", worldPosition: { x: 140, y: 20 } }],
+            routeWorldPoints: [
+              { x: 80, y: 20 },
+              { x: 220, y: 20 },
+            ],
+          },
+          {
+            id: "connection-b",
+            source: { nodeId: "pump-b", portId: "outlet" },
+            target: { nodeId: "tank-b", portId: "inlet" },
+            routeNodeId: "route-b",
+            routeMode: "free" as const,
+            waypoints: [],
+            routeWorldPoints: [
+              { x: 80, y: 60 },
+              { x: 220, y: 60 },
+            ],
+          },
+          {
+            id: "connection-invalid",
+            source: { nodeId: "pump-a", portId: "missing" },
+            target: { nodeId: "tank-a", portId: "inlet" },
+            routeNodeId: "route-invalid",
+            routeMode: "orthogonal" as const,
+            waypoints: [],
+            routeWorldPoints: [
+              { x: 80, y: 100 },
+              { x: 220, y: 100 },
+            ],
+          },
+        ],
+        selectedNodeIds: [],
+        materials: [],
+        canvas: toolCanvas,
+        snapping: { enabled: false },
+        history: { canUndo: false, canRedo: false, undoTarget: null, redoTarget: null },
+      }),
+      executeCommand,
+      breakHistoryMerge: vi.fn(),
+      exportDocument: () => ({ id: "document-1" }),
+      restoreDocument: vi.fn(() => true),
+      rollbackLatestBatchEntry: vi.fn(() => false),
+      canUndoBatch: vi.fn(() => false),
+      undoBatch: vi.fn(() => false),
+      showHighlights,
+      clearHighlights: vi.fn(),
+    } satisfies EditorToolPort<{ id: string }>;
+    const executor = createEditorToolExecutor({ port });
+
+    expect(
+      executor.execute({
+        toolCallId: "connection-page",
+        name: "connections.find",
+        arguments: {
+          query: { intersects: { x: 70, y: 10, width: 160, height: 20 } },
+          fields: ["id", "source", "target", "routeNodeId", "routeMode", "waypoints"],
+          limit: 1,
+        },
+      }),
+    ).toEqual({
+      toolCallId: "connection-page",
+      name: "connections.find",
+      status: "noop",
+      summary: "找到 1 条拓扑连接，返回 1 条。",
+      data: {
+        documentRevision: 12,
+        items: [
+          {
+            id: "connection-a",
+            source: { nodeId: "pump-a", portId: "outlet" },
+            target: { nodeId: "tank-a", portId: "inlet" },
+            routeNodeId: "route-a",
+            routeMode: "orthogonal",
+            waypoints: [{ waypointId: "waypoint-a", worldPosition: { x: 140, y: 20 } }],
+          },
+        ],
+        total: 1,
+      },
+    });
+
+    expect(
+      executor.execute({
+        toolCallId: "connection-get",
+        name: "connections.get",
+        arguments: { connectionIds: ["connection-b", "missing"], fields: ["id", "source"] },
+      }),
+    ).toMatchObject({
+      status: "noop",
+      data: {
+        documentRevision: 12,
+        total: 1,
+        items: [{ id: "connection-b", source: { nodeId: "pump-b", portId: "outlet" } }],
+      },
+    });
+
+    expect(
+      executor.execute({
+        toolCallId: "connection-clarify",
+        name: "connections.find",
+        arguments: {
+          query: { endpointNodeIds: ["source-free", "target-free-a", "target-free-b"] },
+          resolveTarget: true,
+        },
+      }),
+    ).toMatchObject({
+      status: "needs_clarification",
+      data: {
+        documentRevision: 12,
+        candidates: [
+          {
+            candidateId: "candidate-1",
+            targetId: "target-free-a",
+            portId: "inlet",
+            role: "inlet",
+            category: "process-piping",
+            medium: "water",
+            occupied: false,
+            worldPosition: { x: 220, y: 140 },
+          },
+          {
+            candidateId: "candidate-2",
+            targetId: "target-free-b",
+            portId: "inlet",
+            role: "inlet",
+            category: "process-piping",
+            medium: "water",
+            occupied: false,
+            worldPosition: { x: 220, y: 180 },
+          },
+        ],
+      },
+    });
+    expect(showHighlights).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolCallId: "connection-clarify",
+        documentRevision: 12,
+        candidates: expect.arrayContaining([
+          expect.objectContaining({ targetId: "target-free-a", portId: "inlet" }),
+          expect.objectContaining({ targetId: "target-free-b", portId: "inlet" }),
+        ]),
+      }),
+    );
+    expect(
+      executor.execute({
+        toolCallId: "connection-unique-pair",
+        name: "connections.find",
+        arguments: {
+          query: { endpointNodeIds: ["source-free", "target-free-a"] },
+          resolveTarget: true,
+        },
+      }),
+    ).toMatchObject({
+      status: "noop",
+      data: {
+        documentRevision: 12,
+        items: [
+          {
+            source: { nodeId: "source-free", portId: "outlet" },
+            target: { nodeId: "target-free-a", portId: "inlet" },
+          },
+        ],
+        total: 1,
+      },
+    });
+    expect(
+      executor.execute({
+        toolCallId: "connection-no-free-pair",
+        name: "connections.find",
+        arguments: {
+          query: { endpointNodeIds: ["pump-a", "target-free-a"] },
+          resolveTarget: true,
+        },
+      }),
+    ).toMatchObject({ status: "noop", data: { documentRevision: 12, items: [], total: 0 } });
+    expect(
+      executor.execute({
+        toolCallId: "connection-empty",
+        name: "connections.find",
+        arguments: { query: { connectionIds: ["visual-pipe"] }, resolveTarget: true },
+      }),
+    ).toMatchObject({ status: "noop", data: { documentRevision: 12, items: [], total: 0 } });
+    expect(
+      executor.execute({
+        toolCallId: "connection-invalid",
+        name: "connections.find",
+        arguments: {
+          query: { connectionIds: ["connection-invalid"] },
+          resolveTarget: true,
+        },
+      }),
+    ).toMatchObject({ status: "noop", data: { documentRevision: 12, items: [], total: 0 } });
+    expect(executeCommand).not.toHaveBeenCalled();
+    expect(port.getSnapshot().documentRevision).toBe(12);
+    expect(port.getSnapshot().history.canUndo).toBe(false);
+  });
 });
+
+const toolCanvas = {
+  sizeMode: "fit" as const,
+  fixedSize: { width: 1920, height: 1080 },
+  backgroundColor: "#ffffff",
+  grid: {
+    enabled: true,
+    size: 20,
+    color: "#d1d5db",
+    opacity: 0.5,
+    strokeWidth: 1,
+  },
+};
+
+function connectionPort(
+  nodeId: string,
+  portId: string,
+  name: string,
+  role: "inlet" | "outlet" | "bidirectional",
+  x: number,
+  y: number,
+  medium?: string,
+  occupied = true,
+) {
+  return {
+    nodeId,
+    portId,
+    name,
+    role,
+    category: "process-piping",
+    ...(medium === undefined ? {} : { medium }),
+    worldPosition: { x, y },
+    worldDirection: { x: role === "inlet" ? -1 : 1, y: 0 },
+    occupied,
+    ...(occupied
+      ? { occupiedByConnectionId: nodeId.endsWith("a") ? "connection-a" : "connection-b" }
+      : {}),
+  };
+}
+
+function toolNode(
+  id: string,
+  name: string,
+  x: number,
+  connectionPorts?: ReturnType<typeof connectionPort>[],
+) {
+  return {
+    id,
+    type: id === "visual-pipe" ? "pipe_path" : "device",
+    name,
+    visual: {
+      x,
+      y: 0,
+      width: 80,
+      height: 80,
+      rotation: 0,
+      zIndex: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#ffffff",
+      stroke: "#0f172a",
+      strokeWidth: 2,
+    },
+    ...(connectionPorts === undefined ? {} : { connectionPorts }),
+    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+  };
+}

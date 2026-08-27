@@ -54,8 +54,14 @@ export type {
   EditorToolNode,
   EditorToolPort,
   EditorToolSnapshot,
+  EditorToolExecutorPort,
+  EditorToolTopologicalConnection,
 } from "./tool-port";
-export { createEditorToolConnectionPortObservation } from "./tool-port";
+export {
+  createEditorToolConnectionPortObservation,
+  createEditorToolTopologicalConnectionObservation,
+  projectAgentHighlightCandidates,
+} from "./tool-port";
 
 export { createEditorToolExecutor } from "./editor-tool-executor";
 export type { CreateEditorToolExecutorOptions } from "./editor-tool-executor";

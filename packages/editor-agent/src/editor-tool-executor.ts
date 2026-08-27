@@ -1,17 +1,25 @@
 import {
   isPersistentCanvasToolCall,
   parseAgentEditorToolCall,
+  parseAgentEditorToolCallV4,
   parseAgentEditorToolResult,
+  parseAgentEditorToolResultV4,
   type AgentEditorToolCall,
+  type AgentEditorToolCallV4,
   type AgentEditorToolResult,
+  type AgentEditorToolResultV4,
+  type DormantAgentEditorToolCall,
+  type DormantAgentEditorToolResult,
 } from "@ek-aiot/agent-protocol";
 import type {
   AgentClientToolExecutionContext,
-  AgentClientToolPort,
   EditorToolCommandResult,
+  EditorToolConnectionPort,
   EditorToolMaterial,
   EditorToolNode,
   EditorToolPort,
+  EditorToolExecutorPort,
+  EditorToolTopologicalConnection,
 } from "./tool-port";
 
 export interface CreateEditorToolExecutorOptions<TDocument> {
@@ -19,6 +27,14 @@ export interface CreateEditorToolExecutorOptions<TDocument> {
 }
 
 const DEFAULT_NODE_FIELDS = ["id", "name", "type", "bounds", "visible"] as const;
+const DEFAULT_CONNECTION_FIELDS = ["id", "source", "target", "routeNodeId"] as const;
+
+interface CompatiblePortPair {
+  sourceNode: EditorToolNode;
+  sourcePort: EditorToolConnectionPort;
+  targetNode: EditorToolNode;
+  targetPort: EditorToolConnectionPort;
+}
 
 function nodeBounds(node: EditorToolNode): {
   x: number;
@@ -93,6 +109,41 @@ function projectMaterial(
   return projected;
 }
 
+function projectConnection(
+  connection: EditorToolTopologicalConnection,
+  fields: readonly string[],
+): Record<string, unknown> {
+  const projected: Record<string, unknown> = {};
+  for (const field of fields) {
+    if (field === "id") projected.id = connection.id;
+    else if (field === "source") projected.source = { ...connection.source };
+    else if (field === "target") projected.target = { ...connection.target };
+    else if (field === "routeNodeId") projected.routeNodeId = connection.routeNodeId;
+    else if (field === "routeMode") projected.routeMode = connection.routeMode;
+    else if (field === "waypoints") projected.waypoints = structuredClone(connection.waypoints);
+  }
+  return projected;
+}
+
+function routeIntersects(
+  connection: EditorToolTopologicalConnection,
+  area: { x: number; y: number; width: number; height: number },
+): boolean {
+  if (connection.routeWorldPoints.length === 0) return false;
+  const xs = connection.routeWorldPoints.map((point) => point.x);
+  const ys = connection.routeWorldPoints.map((point) => point.y);
+  const left = Math.min(...xs);
+  const right = Math.max(...xs);
+  const top = Math.min(...ys);
+  const bottom = Math.max(...ys);
+  return (
+    left <= area.x + area.width &&
+    right >= area.x &&
+    top <= area.y + area.height &&
+    bottom >= area.y
+  );
+}
+
 function pageOffset(cursor: string | undefined): number | undefined {
   if (cursor === undefined) return 0;
   if (!/^(0|[1-9]\d*)$/.test(cursor)) return undefined;
@@ -117,7 +168,7 @@ function areHistoryTargetsEqual(
 
 export function createEditorToolExecutor<TDocument>(
   options: CreateEditorToolExecutorOptions<TDocument>,
-): AgentClientToolPort<TDocument> {
+): EditorToolExecutorPort<TDocument> {
   const snapshot = () => options.port.getSnapshot();
   function findNodes(
     toolCall: Extract<AgentEditorToolCall, { name: "nodes.find" }>,
@@ -329,6 +380,327 @@ export function createEditorToolExecutor<TDocument>(
       return node ? [node] : [];
     });
     return nodePage(toolCall, nodes, toolCall.arguments.fields ?? DEFAULT_NODE_FIELDS);
+  }
+
+  function connectionPage(
+    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.find" | "connections.get" }>,
+    connections: readonly EditorToolTopologicalConnection[],
+  ): DormantAgentEditorToolResult {
+    const offset = pageOffset(toolCall.arguments.cursor);
+    if (offset === undefined) {
+      return parseAgentEditorToolResultV4({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: "分页游标无效。",
+        data: {
+          documentRevision: snapshot().documentRevision,
+          error: { code: "invalid_route_input", message: "Pagination cursor is invalid." },
+        },
+      }) as DormantAgentEditorToolResult;
+    }
+    const limit = toolCall.arguments.limit ?? 20;
+    const items = connections
+      .slice(offset, offset + limit)
+      .map((connection) =>
+        projectConnection(connection, toolCall.arguments.fields ?? DEFAULT_CONNECTION_FIELDS),
+      );
+    const nextOffset = offset + items.length;
+    return parseAgentEditorToolResultV4({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: "noop",
+      summary: `找到 ${connections.length} 条拓扑连接，返回 ${items.length} 条。`,
+      data: {
+        documentRevision: snapshot().documentRevision,
+        items,
+        total: connections.length,
+        ...(nextOffset < connections.length ? { nextCursor: String(nextOffset) } : {}),
+      },
+    }) as DormantAgentEditorToolResult;
+  }
+
+  function connectionEndpointCandidate(
+    connection: EditorToolTopologicalConnection,
+    query: Extract<DormantAgentEditorToolCall, { name: "connections.find" }>["arguments"]["query"],
+  ) {
+    const endpoints = [connection.source, connection.target];
+    const endpoint =
+      endpoints.find(
+        (candidate) =>
+          (!query?.endpointNodeIds || query.endpointNodeIds.includes(candidate.nodeId)) &&
+          (!query?.endpointPortIds || query.endpointPortIds.includes(candidate.portId)),
+      ) ?? connection.source;
+    const node = snapshot().nodes.find((candidate) => candidate.id === endpoint.nodeId);
+    const observedPort = node?.connectionPorts?.find(
+      (candidate) => candidate.portId === endpoint.portId,
+    );
+    if (!observedPort) return undefined;
+    const sourceNode = snapshot().nodes.find(
+      (candidate) => candidate.id === connection.source.nodeId,
+    );
+    const targetNode = snapshot().nodes.find(
+      (candidate) => candidate.id === connection.target.nodeId,
+    );
+    const sourcePort = sourceNode?.connectionPorts?.find(
+      (candidate) => candidate.portId === connection.source.portId,
+    );
+    const targetPort = targetNode?.connectionPorts?.find(
+      (candidate) => candidate.portId === connection.target.portId,
+    );
+    if (
+      !sourcePort ||
+      !targetPort ||
+      !sourcePort.occupied ||
+      !targetPort.occupied ||
+      sourcePort.occupiedByConnectionId !== connection.id ||
+      targetPort.occupiedByConnectionId !== connection.id ||
+      (sourcePort.role !== "outlet" && sourcePort.role !== "bidirectional") ||
+      (targetPort.role !== "inlet" && targetPort.role !== "bidirectional") ||
+      sourcePort.category !== targetPort.category ||
+      (sourcePort.medium !== undefined &&
+        targetPort.medium !== undefined &&
+        sourcePort.medium !== targetPort.medium)
+    ) {
+      return undefined;
+    }
+    return { connection, observedPort, sourceNode, targetNode };
+  }
+
+  function compatibleFreePortPairs(
+    query: Extract<DormantAgentEditorToolCall, { name: "connections.find" }>["arguments"]["query"],
+  ): CompatiblePortPair[] {
+    const requestedNodeIds = query?.endpointNodeIds ? new Set(query.endpointNodeIds) : undefined;
+    const requestedPortIds = query?.endpointPortIds ? new Set(query.endpointPortIds) : undefined;
+    const ports = snapshot().nodes.flatMap((node) =>
+      (node.connectionPorts ?? [])
+        .filter(
+          (port) =>
+            !port.occupied &&
+            (!requestedNodeIds || requestedNodeIds.has(node.id)) &&
+            (!requestedPortIds || requestedPortIds.has(port.portId)),
+        )
+        .map((port) => ({ node, port })),
+    );
+    const sources = ports.filter(
+      ({ port }) => port.role === "outlet" || port.role === "bidirectional",
+    );
+    const targets = ports.filter(
+      ({ port }) => port.role === "inlet" || port.role === "bidirectional",
+    );
+    const pairs: CompatiblePortPair[] = [];
+
+    for (const source of sources) {
+      for (const target of targets) {
+        if (source.node.id === target.node.id) continue;
+        if (source.port.category !== target.port.category) continue;
+        if (
+          source.port.medium !== undefined &&
+          target.port.medium !== undefined &&
+          source.port.medium !== target.port.medium
+        ) {
+          continue;
+        }
+        if (
+          source.port.role === "bidirectional" &&
+          target.port.role === "bidirectional" &&
+          `${source.node.id}\0${source.port.portId}` > `${target.node.id}\0${target.port.portId}`
+        ) {
+          continue;
+        }
+        pairs.push({
+          sourceNode: source.node,
+          sourcePort: source.port,
+          targetNode: target.node,
+          targetPort: target.port,
+        });
+        if (pairs.length > 50) return pairs;
+      }
+    }
+    return pairs;
+  }
+
+  function resolveFreePortPair(
+    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.find" }>,
+  ): DormantAgentEditorToolResult {
+    const pairs = compatibleFreePortPairs(toolCall.arguments.query);
+    if (pairs.length > 50) {
+      return parseAgentEditorToolResultV4({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "rejected",
+        summary: "候选端口组合超过 50 个，请收紧查询条件。",
+        data: {
+          documentRevision: snapshot().documentRevision,
+          error: {
+            code: "too_many_target_candidates",
+            message: "Port clarification is limited to 50 candidates.",
+          },
+        },
+      }) as DormantAgentEditorToolResult;
+    }
+    if (pairs.length > 1) {
+      const firstPair = pairs[0];
+      if (!firstPair) throw new Error("Expected at least two compatible port pairs.");
+      const sharedSource = pairs.every(
+        ({ sourcePort }) =>
+          sourcePort.nodeId === firstPair.sourcePort.nodeId &&
+          sourcePort.portId === firstPair.sourcePort.portId,
+      );
+      const sharedTarget = pairs.every(
+        ({ targetPort }) =>
+          targetPort.nodeId === firstPair.targetPort.nodeId &&
+          targetPort.portId === firstPair.targetPort.portId,
+      );
+      const candidates = pairs.map((pair, index) => {
+        const port = sharedSource || !sharedTarget ? pair.targetPort : pair.sourcePort;
+        return {
+          candidateId: `candidate-${index + 1}`,
+          targetId: port.nodeId,
+          portId: port.portId,
+          label: `${index + 1}. ${pair.sourceNode.name} / ${pair.sourcePort.name} -> ${pair.targetNode.name} / ${pair.targetPort.name}`,
+          role: port.role,
+          category: port.category,
+          ...(port.medium === undefined ? {} : { medium: port.medium }),
+          occupied: port.occupied,
+          worldPosition: { ...port.worldPosition },
+        };
+      });
+      options.port.showHighlights({
+        toolCallId: toolCall.toolCallId,
+        documentRevision: snapshot().documentRevision,
+        candidates,
+      });
+      return parseAgentEditorToolResultV4({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "needs_clarification",
+        summary: `找到 ${candidates.length} 个兼容的空闲端口组合，需要选择目标。`,
+        data: { documentRevision: snapshot().documentRevision, candidates },
+      }) as DormantAgentEditorToolResult;
+    }
+
+    const items = pairs.map(({ sourcePort, targetPort }) => ({
+      source: { nodeId: sourcePort.nodeId, portId: sourcePort.portId },
+      target: { nodeId: targetPort.nodeId, portId: targetPort.portId },
+    }));
+    return parseAgentEditorToolResultV4({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: "noop",
+      summary: items.length === 1 ? "已解析唯一的兼容空闲端口组合。" : "没有兼容的空闲端口组合。",
+      data: {
+        documentRevision: snapshot().documentRevision,
+        items,
+        total: items.length,
+      },
+    }) as DormantAgentEditorToolResult;
+  }
+
+  function findConnections(
+    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.find" }>,
+  ): DormantAgentEditorToolResult {
+    const { query = {}, resolveTarget = false } = toolCall.arguments;
+    const resolvesFreePorts =
+      resolveTarget &&
+      (query.endpointNodeIds !== undefined || query.endpointPortIds !== undefined) &&
+      query.connectionIds === undefined &&
+      query.routeNodeIds === undefined &&
+      query.intersects === undefined;
+    if (resolvesFreePorts) return resolveFreePortPair(toolCall);
+
+    const requestedConnectionIds = query.connectionIds ? new Set(query.connectionIds) : undefined;
+    const matches = (snapshot().topologicalConnections ?? []).filter((connection) => {
+      const endpoints = [connection.source, connection.target];
+      if (requestedConnectionIds && !requestedConnectionIds.has(connection.id)) return false;
+      if (
+        query.endpointNodeIds &&
+        !endpoints.some((endpoint) => query.endpointNodeIds?.includes(endpoint.nodeId))
+      ) {
+        return false;
+      }
+      if (
+        query.endpointPortIds &&
+        !endpoints.some((endpoint) => query.endpointPortIds?.includes(endpoint.portId))
+      ) {
+        return false;
+      }
+      if (query.routeNodeIds && !query.routeNodeIds.includes(connection.routeNodeId)) return false;
+      if (query.intersects && !routeIntersects(connection, query.intersects)) return false;
+      return true;
+    });
+
+    if (resolveTarget) {
+      const resolved = matches.flatMap((connection) => {
+        const candidate = connectionEndpointCandidate(connection, query);
+        return candidate ? [candidate] : [];
+      });
+      if (resolved.length > 50) {
+        return parseAgentEditorToolResultV4({
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "rejected",
+          summary: `候选端口有 ${resolved.length} 个，请收紧查询条件。`,
+          data: {
+            documentRevision: snapshot().documentRevision,
+            error: {
+              code: "too_many_target_candidates",
+              message: "Port clarification is limited to 50 candidates.",
+            },
+          },
+        }) as DormantAgentEditorToolResult;
+      }
+      if (resolved.length > 1) {
+        const candidates = resolved.map(
+          ({ connection, observedPort, sourceNode, targetNode }, index) => ({
+            candidateId: `candidate-${index + 1}`,
+            targetId: observedPort.nodeId,
+            portId: observedPort.portId,
+            label: `${index + 1}. ${sourceNode?.name ?? connection.source.nodeId} -> ${targetNode?.name ?? connection.target.nodeId}`,
+            role: observedPort.role,
+            category: observedPort.category,
+            ...(observedPort.medium === undefined ? {} : { medium: observedPort.medium }),
+            occupied: observedPort.occupied,
+            ...(observedPort.occupiedByConnectionId === undefined
+              ? {}
+              : { occupiedByConnectionId: observedPort.occupiedByConnectionId }),
+            worldPosition: { ...observedPort.worldPosition },
+          }),
+        );
+        options.port.showHighlights({
+          toolCallId: toolCall.toolCallId,
+          documentRevision: snapshot().documentRevision,
+          candidates,
+        });
+        return parseAgentEditorToolResultV4({
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "needs_clarification",
+          summary: `找到 ${candidates.length} 个符合条件的连接端口，需要选择目标。`,
+          data: { documentRevision: snapshot().documentRevision, candidates },
+        }) as DormantAgentEditorToolResult;
+      }
+      return connectionPage(
+        toolCall,
+        resolved.map(({ connection }) => connection),
+      );
+    }
+    return connectionPage(toolCall, matches);
+  }
+
+  function getConnections(
+    toolCall: Extract<DormantAgentEditorToolCall, { name: "connections.get" }>,
+  ): DormantAgentEditorToolResult {
+    const connectionsById = new Map(
+      (snapshot().topologicalConnections ?? []).map((connection) => [connection.id, connection]),
+    );
+    return connectionPage(
+      toolCall,
+      toolCall.arguments.connectionIds.flatMap((id) => {
+        const connection = connectionsById.get(id);
+        return connection ? [connection] : [];
+      }),
+    );
   }
 
   function getSelection(
@@ -1078,37 +1450,54 @@ export function createEditorToolExecutor<TDocument>(
 
   function execute(
     candidate: AgentEditorToolCall,
+    context?: AgentClientToolExecutionContext,
+  ): AgentEditorToolResult;
+  function execute(
+    candidate: Extract<
+      DormantAgentEditorToolCall,
+      { name: "connections.find" | "connections.get" }
+    >,
+    context?: AgentClientToolExecutionContext,
+  ): Extract<DormantAgentEditorToolResult, { name: "connections.find" | "connections.get" }>;
+  function execute(
+    candidate: AgentEditorToolCallV4,
     context: AgentClientToolExecutionContext = {},
-  ): AgentEditorToolResult {
-    const toolCall = parseAgentEditorToolCall(candidate);
-    if (isPersistentCanvasToolCall(toolCall)) options.port.breakHistoryMerge();
-    if (toolCall.name === "workspace.get_summary") return workspaceSummary(toolCall);
-    if (toolCall.name === "canvas.get_settings") return canvasSettings(toolCall);
-    if (toolCall.name === "nodes.find") return findNodes(toolCall);
-    if (toolCall.name === "nodes.get") return getNodes(toolCall);
-    if (toolCall.name === "selection.get") return getSelection(toolCall);
-    if (toolCall.name === "materials.list") return listMaterials(toolCall);
-    if (toolCall.name === "history.get_summary") return historySummary(toolCall);
-    if (toolCall.name === "selection.set") return setSelection(toolCall);
-    if (toolCall.name === "nodes.create") return createNode(toolCall, context);
-    if (toolCall.name === "pipes.create") return createPipe(toolCall, context);
-    if (toolCall.name === "nodes.duplicate") return duplicateNodes(toolCall, context);
-    if (toolCall.name === "nodes.delete") return deleteNodes(toolCall, context);
+  ): AgentEditorToolResultV4 {
+    const toolCall = parseAgentEditorToolCallV4(candidate);
+    if (toolCall.name === "connections.find") return findConnections(toolCall);
+    if (toolCall.name === "connections.get") return getConnections(toolCall);
+    if (toolCall.name.startsWith("connections.")) {
+      throw new Error(`Unsupported dormant editor tool: ${toolCall.name}`);
+    }
+    const activeToolCall = parseAgentEditorToolCall(toolCall);
+    if (isPersistentCanvasToolCall(activeToolCall)) options.port.breakHistoryMerge();
+    if (activeToolCall.name === "workspace.get_summary") return workspaceSummary(activeToolCall);
+    if (activeToolCall.name === "canvas.get_settings") return canvasSettings(activeToolCall);
+    if (activeToolCall.name === "nodes.find") return findNodes(activeToolCall);
+    if (activeToolCall.name === "nodes.get") return getNodes(activeToolCall);
+    if (activeToolCall.name === "selection.get") return getSelection(activeToolCall);
+    if (activeToolCall.name === "materials.list") return listMaterials(activeToolCall);
+    if (activeToolCall.name === "history.get_summary") return historySummary(activeToolCall);
+    if (activeToolCall.name === "selection.set") return setSelection(activeToolCall);
+    if (activeToolCall.name === "nodes.create") return createNode(activeToolCall, context);
+    if (activeToolCall.name === "pipes.create") return createPipe(activeToolCall, context);
+    if (activeToolCall.name === "nodes.duplicate") return duplicateNodes(activeToolCall, context);
+    if (activeToolCall.name === "nodes.delete") return deleteNodes(activeToolCall, context);
     if (
-      toolCall.name === "nodes.set_name" ||
-      toolCall.name === "nodes.set_text" ||
-      toolCall.name === "nodes.set_appearance" ||
-      toolCall.name === "nodes.set_visibility"
+      activeToolCall.name === "nodes.set_name" ||
+      activeToolCall.name === "nodes.set_text" ||
+      activeToolCall.name === "nodes.set_appearance" ||
+      activeToolCall.name === "nodes.set_visibility"
     ) {
-      return modifyNodeContent(toolCall, context);
+      return modifyNodeContent(activeToolCall, context);
     }
-    if (toolCall.name === "canvas.update_settings") {
-      return updateCanvasSettings(toolCall, context);
+    if (activeToolCall.name === "canvas.update_settings") {
+      return updateCanvasSettings(activeToolCall, context);
     }
-    if (toolCall.name === "history.undo" || toolCall.name === "history.redo") {
-      return navigateHistory(toolCall, context);
+    if (activeToolCall.name === "history.undo" || activeToolCall.name === "history.redo") {
+      return navigateHistory(activeToolCall, context);
     }
-    return arrangeNodes(toolCall, context);
+    return arrangeNodes(activeToolCall, context);
   }
 
   return {

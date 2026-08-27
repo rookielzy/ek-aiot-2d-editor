@@ -129,6 +129,7 @@ function clarificationCandidates(result: AgentEditorToolResult): Array<{
   candidateId: string;
   targetId: string;
   label: string;
+  portId?: string;
 }> {
   return "candidates" in result.data ? result.data.candidates : [];
 }
@@ -2339,6 +2340,11 @@ export function createPostgresAgentApplication(
           data: {
             documentRevision: resultDocumentRevision(toolCall.result),
             targetIds: [candidate.targetId],
+            ...(candidate.portId === undefined
+              ? {}
+              : {
+                  resolvedPorts: [{ nodeId: candidate.targetId, portId: candidate.portId }],
+                }),
           },
         };
         await transaction

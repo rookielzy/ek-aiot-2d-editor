@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
 import { Bot, PanelRight } from "@lucide/vue";
+import {
+  projectAgentHighlightCandidates,
+  type AgentHighlightCandidate,
+} from "@ek-aiot/2d-editor-agent";
 
 import { resolveEditorMessages } from "../i18n/messages";
 import { createBuiltinMaterials } from "../materials";
@@ -119,9 +123,7 @@ const resolvedAgentConfig = shallowRef<ResolvedEditorAgentConfig>(
   resolveEditorAgentConfig(props.agent),
 );
 const agentRuntime = shallowRef<EditorAgentRuntime | null>(null);
-const pendingAgentHighlights = shallowRef<Parameters<StageHandle["setAgentHighlights"]>[0] | null>(
-  null,
-);
+const pendingAgentHighlights = shallowRef<readonly AgentHighlightCandidate[] | null>(null);
 const connectionPortEditTarget = shallowRef<ConnectionPortEditTarget | null>(null);
 const unsubscribePortEditDocumentChanges = store.subscribeDocumentChanges((event) => {
   if (event.kind === "lifecycle" || event.commandType === "document.replace") {
@@ -129,15 +131,23 @@ const unsubscribePortEditDocumentChanges = store.subscribeDocumentChanges((event
   }
 });
 
+function applyAgentHighlights(candidates: readonly AgentHighlightCandidate[]): void {
+  const projected = projectAgentHighlightCandidates(candidates);
+  pendingAgentHighlights.value = candidates.map((candidate) => ({ ...candidate }));
+  stageHandle.value?.setAgentHighlights(projected.nodes);
+  stageHandle.value?.setConnectionPortClarification(
+    projected.ports.length > 0 ? projected.ports : null,
+  );
+}
+
 const agentHighlightPort = {
-  show(request: { candidates: readonly { targetId: string; label: string }[] }): void {
-    const candidates = request.candidates.map(({ targetId, label }) => ({ targetId, label }));
-    pendingAgentHighlights.value = candidates;
-    stageHandle.value?.setAgentHighlights(candidates);
+  show(request: { candidates: readonly AgentHighlightCandidate[] }): void {
+    applyAgentHighlights(request.candidates);
   },
   clear(): void {
     pendingAgentHighlights.value = null;
     stageHandle.value?.clearAgentHighlights();
+    stageHandle.value?.setConnectionPortClarification(null);
   },
 };
 
@@ -297,7 +307,7 @@ watch(
 function onCanvasReady(handle: StageHandle): void {
   stageHandle.value = handle;
   handle.setConnectionPortEditTarget(connectionPortEditTarget.value);
-  if (pendingAgentHighlights.value) handle.setAgentHighlights(pendingAgentHighlights.value);
+  if (pendingAgentHighlights.value) applyAgentHighlights(pendingAgentHighlights.value);
 }
 
 function onConnectionPortEditIntent(intent: ConnectionPortEditIntent): void {
@@ -322,11 +332,7 @@ function showPropertiesWorkspace(): void {
 
 function showAgentWorkspace(): void {
   const candidates = agentRuntime.value?.state.value.pendingClarification?.candidates;
-  if (candidates) {
-    const highlights = candidates.map(({ targetId, label }) => ({ targetId, label }));
-    pendingAgentHighlights.value = highlights;
-    stageHandle.value?.setAgentHighlights(highlights);
-  }
+  if (candidates) applyAgentHighlights(candidates);
   activeRightWorkspace.value = "agent";
 }
 

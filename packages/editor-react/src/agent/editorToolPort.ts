@@ -1,5 +1,6 @@
 import {
   createEditorToolConnectionPortObservation,
+  createEditorToolTopologicalConnectionObservation,
   type AgentClientToolPort,
   type AgentHighlightCandidate,
   type AgentHighlightRequest,
@@ -256,6 +257,7 @@ export function createReactEditorToolPort(
       const snapshot = options.controller.getSnapshot();
       const history = options.controller.actions.getResolvedHistoryTargets();
       const document = snapshot.document;
+      const nodesById = new Map(document.nodes.map((node) => [node.id, node]));
       return {
         documentRevision: snapshot.documentRevision,
         snapshotRevision: snapshot.revision,
@@ -274,6 +276,17 @@ export function createReactEditorToolPort(
                 ),
               }),
         })),
+        topologicalConnections: document.topologicalConnections.flatMap((connection) => {
+          const routeNode = nodesById.get(connection.routeNodeId);
+          const geometry = routeNode?.geometryData;
+          if (!routeNode || geometry?.kind !== "connection_route") return [];
+          return [
+            createEditorToolTopologicalConnectionObservation({
+              connection,
+              route: { visual: routeNode.visual, geometry },
+            }),
+          ];
+        }),
         selectedNodeIds: snapshot.selectedNodeIds,
         materials: snapshot.materials,
         canvas: document.canvas,

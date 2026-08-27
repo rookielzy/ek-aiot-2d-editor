@@ -1,15 +1,47 @@
-import type { AgentEditorToolCall, AgentEditorToolResult } from "@ek-aiot/agent-protocol";
+import type {
+  AgentEditorToolCall,
+  AgentEditorToolResult,
+  DormantAgentEditorToolCall,
+  DormantAgentEditorToolResult,
+} from "@ek-aiot/agent-protocol";
 
 export interface AgentHighlightCandidate {
   candidateId: string;
   targetId: string;
   label: string;
+  portId?: string;
+  role?: EditorToolConnectionPort["role"];
+  category?: string;
+  medium?: string;
+  occupied?: boolean;
+  occupiedByConnectionId?: string;
+  worldPosition?: { x: number; y: number };
 }
 
 export interface AgentHighlightRequest {
   toolCallId: string;
   documentRevision: number;
   candidates: readonly AgentHighlightCandidate[];
+}
+
+export function projectAgentHighlightCandidates(candidates: readonly AgentHighlightCandidate[]): {
+  nodes: Array<{ targetId: string; label: string }>;
+  ports: Array<{ nodeId: string; portId: string; label: string }>;
+} {
+  const nodes: Array<{ targetId: string; label: string }> = [];
+  const ports: Array<{ nodeId: string; portId: string; label: string }> = [];
+  for (const candidate of candidates) {
+    if (candidate.portId === undefined) {
+      nodes.push({ targetId: candidate.targetId, label: candidate.label });
+    } else {
+      ports.push({
+        nodeId: candidate.targetId,
+        portId: candidate.portId,
+        label: String(ports.length + 1),
+      });
+    }
+  }
+  return { nodes, ports };
 }
 
 export interface EditorToolConnectionPort {
@@ -99,6 +131,66 @@ export interface EditorToolMaterial {
   defaultVisual: unknown;
 }
 
+export interface EditorToolTopologicalConnection {
+  id: string;
+  source: { nodeId: string; portId: string };
+  target: { nodeId: string; portId: string };
+  routeNodeId: string;
+  routeMode: "orthogonal" | "free";
+  waypoints: readonly {
+    waypointId: string;
+    worldPosition: { x: number; y: number };
+  }[];
+  routeWorldPoints: readonly { x: number; y: number }[];
+}
+
+export function createEditorToolTopologicalConnectionObservation(params: {
+  connection: Readonly<{
+    id: string;
+    source: Readonly<{ nodeId: string; portId: string }>;
+    target: Readonly<{ nodeId: string; portId: string }>;
+    routeNodeId: string;
+  }>;
+  route: Readonly<{
+    visual: Readonly<{
+      x: number;
+      y: number;
+      rotation: number;
+      scaleX: number;
+      scaleY: number;
+    }>;
+    geometry: Readonly<{
+      mode: "orthogonal" | "free";
+      waypoints: readonly Readonly<{ id: string; position: Readonly<{ x: number; y: number }> }>[];
+      points: readonly Readonly<{ x: number; y: number }>[];
+    }>;
+  }>;
+}): EditorToolTopologicalConnection {
+  const radians = (params.route.visual.rotation * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const toWorldPoint = (point: Readonly<{ x: number; y: number }>) => {
+    const x = point.x * params.route.visual.scaleX;
+    const y = point.y * params.route.visual.scaleY;
+    return {
+      x: params.route.visual.x + x * cos - y * sin,
+      y: params.route.visual.y + x * sin + y * cos,
+    };
+  };
+  return {
+    id: params.connection.id,
+    source: { ...params.connection.source },
+    target: { ...params.connection.target },
+    routeNodeId: params.connection.routeNodeId,
+    routeMode: params.route.geometry.mode,
+    waypoints: params.route.geometry.waypoints.map((waypoint) => ({
+      waypointId: waypoint.id,
+      worldPosition: { ...waypoint.position },
+    })),
+    routeWorldPoints: params.route.geometry.points.map(toWorldPoint),
+  };
+}
+
 export interface EditorToolCanvasSettings {
   sizeMode: "fit" | "fixed";
   fixedSize: { width: number; height: number };
@@ -122,6 +214,7 @@ export interface EditorToolSnapshot {
   documentRevision: number;
   snapshotRevision: number;
   nodes: readonly EditorToolNode[];
+  topologicalConnections?: readonly EditorToolTopologicalConnection[];
   selectedNodeIds: readonly string[];
   materials: readonly EditorToolMaterial[];
   canvas: EditorToolCanvasSettings;
@@ -259,4 +352,20 @@ export interface AgentClientToolPort<TDocument = unknown> {
   canUndoBatch?(batchId: string): boolean;
   undoBatch?(batchId: string): boolean;
   clearHighlights(): void;
+}
+
+export interface EditorToolExecutorPort<
+  TDocument = unknown,
+> extends AgentClientToolPort<TDocument> {
+  execute(
+    candidate: AgentEditorToolCall,
+    context?: AgentClientToolExecutionContext,
+  ): AgentEditorToolResult;
+  execute(
+    candidate: Extract<
+      DormantAgentEditorToolCall,
+      { name: "connections.find" | "connections.get" }
+    >,
+    context?: AgentClientToolExecutionContext,
+  ): Extract<DormantAgentEditorToolResult, { name: "connections.find" | "connections.get" }>;
 }

@@ -1,11 +1,13 @@
 import {
   createEditorToolConnectionPortObservation,
+  createEditorToolTopologicalConnectionObservation,
   createEditorToolExecutor as createSharedEditorToolExecutor,
   type AgentClientToolPort,
   type AgentHighlightCandidate,
   type AgentHighlightRequest,
   type EditorToolCommand,
   type EditorToolCommandResult,
+  type EditorToolExecutorPort,
   type EditorToolPort,
 } from "@ek-aiot/2d-editor-agent";
 import {
@@ -210,6 +212,7 @@ export function createVueEditorToolPort(
     getSnapshot: () => {
       const history = options.store.getResolvedHistoryTargets();
       const document = options.store.document;
+      const nodesById = new Map(document.nodes.map((node) => [node.id, node]));
       return {
         documentRevision: options.store.documentRevision,
         snapshotRevision: options.store.revision,
@@ -228,6 +231,17 @@ export function createVueEditorToolPort(
                 ),
               }),
         })),
+        topologicalConnections: document.topologicalConnections.flatMap((connection) => {
+          const routeNode = nodesById.get(connection.routeNodeId);
+          const geometry = routeNode?.geometryData;
+          if (!routeNode || geometry?.kind !== "connection_route") return [];
+          return [
+            createEditorToolTopologicalConnectionObservation({
+              connection,
+              route: { visual: routeNode.visual, geometry },
+            }),
+          ];
+        }),
         selectedNodeIds: options.store.selectedNodeIds,
         materials: options.store.materials,
         canvas: document.canvas,
@@ -256,6 +270,6 @@ export function createVueEditorToolPort(
 
 export function createEditorToolExecutor(
   options: CreateEditorToolExecutorOptions,
-): EditorToolExecutor {
+): EditorToolExecutorPort<EditorDocument> {
   return createSharedEditorToolExecutor({ port: createVueEditorToolPort(options) });
 }

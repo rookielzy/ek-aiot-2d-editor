@@ -111,6 +111,47 @@ export function defineEditorToolPortContract<TDocument>(
           arguments: {},
         }),
       ).toMatchObject({ status: "noop", data: { canUndo: false, canRedo: false } });
+      expect(
+        executor.execute({
+          toolCallId: "connections-find",
+          name: "connections.find",
+          arguments: {
+            query: {
+              endpointNodeIds: ["node-1"],
+              endpointPortIds: ["author-outlet"],
+              routeNodeIds: ["route-1"],
+              intersects: { x: 80, y: 20, width: 80, height: 40 },
+            },
+            fields: ["id", "source", "target", "routeNodeId", "routeMode", "waypoints"],
+          },
+        }),
+      ).toMatchObject({
+        status: "noop",
+        data: {
+          documentRevision: revision,
+          total: 1,
+          items: [
+            {
+              id: "connection-1",
+              source: { nodeId: "node-1", portId: "author-outlet" },
+              target: { nodeId: "node-2", portId: "material-inlet" },
+              routeNodeId: "route-1",
+              routeMode: "free",
+              waypoints: [],
+            },
+          ],
+        },
+      });
+      expect(
+        executor.execute({
+          toolCallId: "connections-get",
+          name: "connections.get",
+          arguments: { connectionIds: ["connection-1"], fields: ["id", "routeNodeId"] },
+        }),
+      ).toMatchObject({
+        status: "noop",
+        data: { total: 1, items: [{ id: "connection-1", routeNodeId: "route-1" }] },
+      });
 
       expect(
         executor.execute({

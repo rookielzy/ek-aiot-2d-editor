@@ -2573,7 +2573,16 @@ describeDatabase("Agent server PostgreSQL application", () => {
         documentRevision: 7,
         candidates: [
           { candidateId: "candidate-1", targetId: "pump-1", label: "1. 循环泵" },
-          { candidateId: "candidate-2", targetId: "pump-2", label: "2. 循环泵" },
+          {
+            candidateId: "candidate-2",
+            targetId: "pump-2",
+            portId: "outlet-b",
+            label: "2. B 回路出水口",
+            role: "outlet",
+            category: "process-piping",
+            occupied: false,
+            worldPosition: { x: 80, y: 80 },
+          },
         ],
       },
     };
@@ -2599,8 +2608,12 @@ describeDatabase("Agent server PostgreSQL application", () => {
             toolCallId: "editor-find",
             name: "nodes.find",
             status: "noop",
-            summary: "用户选择了 2. 循环泵。",
-            data: { documentRevision: 7, targetIds: ["pump-2"] },
+            summary: "用户选择了 2. B 回路出水口。",
+            data: {
+              documentRevision: 7,
+              targetIds: ["pump-2"],
+              resolvedPorts: [{ nodeId: "pump-2", portId: "outlet-b" }],
+            },
           },
         ]);
         return { status: "completed", reply: "已选择第二个循环泵。" };
