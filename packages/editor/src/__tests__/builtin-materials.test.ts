@@ -51,7 +51,7 @@ describe("Vue builtin materials", () => {
   });
 
   it("为旧版自定义文案补齐新增设备名称", () => {
-    const legacyMaterialMessages: EditorMessages["materials"] = {
+    const legacyMaterialMessages: Partial<EditorMessages["materials"]> = {
       title: "Materials",
       rect: "Rectangle",
       circle: "Circle",

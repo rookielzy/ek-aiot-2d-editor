@@ -115,6 +115,15 @@ export interface EditorMessages {
   };
   materials: {
     title: string;
+    layersTitle: string;
+    layerSearchPlaceholder: string;
+    layerEmpty: string;
+    layerNoResults: string;
+    unnamedObject: string;
+    hiddenObject: string;
+    pipe: string;
+    connectionRoute: string;
+    unknownType: string;
     rect: string;
     circle: string;
     polygon: string;
