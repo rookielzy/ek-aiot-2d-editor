@@ -316,7 +316,7 @@ export function createAgentClient<TDocument = unknown>(
   const partialTurns = new Map<string, AgentPartialTurnSummary>();
   const deletedConversationIds = new Set<string>();
   const seenEventIds = new Set<string>();
-  const conversationSettingsProjectionVersions = new Map<string, number>();
+  const pendingConversationSettingsEvents = new Map<string, boolean>();
   const activeBlocks = new Map<string, ActiveContentBlock & { text: string }>();
   const supersededAttempts = new Map<string, Set<string>>();
   const editorToolRuns = new Map<
@@ -1081,7 +1081,6 @@ export function createAgentClient<TDocument = unknown>(
   function projectConversationEvent(event: AgentEvent): boolean {
     if (event.eventType === "conversation.created") {
       deletedConversationIds.delete(event.conversationId);
-      conversationSettingsProjectionVersions.set(event.conversationId, 0);
       conversations.set(event.conversationId, {
         id: event.conversationId,
         title: event.payload.title,
@@ -1095,10 +1094,9 @@ export function createAgentClient<TDocument = unknown>(
       return true;
     }
     if (event.eventType === "conversation.settings_updated") {
-      conversationSettingsProjectionVersions.set(
-        event.conversationId,
-        (conversationSettingsProjectionVersions.get(event.conversationId) ?? 0) + 1,
-      );
+      if (pendingConversationSettingsEvents.has(event.causationId)) {
+        pendingConversationSettingsEvents.set(event.causationId, true);
+      }
       updateConversation(event.conversationId, {
         settings: { ...event.payload },
         updatedAt: event.occurredAt,
@@ -1139,7 +1137,6 @@ export function createAgentClient<TDocument = unknown>(
     }
     if (event.eventType === "conversation.deleted") {
       deletedConversationIds.add(event.conversationId);
-      conversationSettingsProjectionVersions.delete(event.conversationId);
       conversations.delete(event.conversationId);
       timelines.delete(event.conversationId);
       if (state.value.activeConversationId === event.conversationId) {
@@ -1566,17 +1563,20 @@ export function createAgentClient<TDocument = unknown>(
     ) {
       return false;
     }
-    const projectionVersion = conversationSettingsProjectionVersions.get(conversationId) ?? 0;
+    const commandId = createId();
+    pendingConversationSettingsEvents.set(commandId, false);
     const accepted = await sendManagementCommand({
       protocolVersion: AGENT_PROTOCOL_V2,
-      commandId: createId(),
+      commandId,
       commandType: "conversation.settings.update",
       documentRef: options.config.documentRef,
       conversationId,
       payload: settings,
     });
+    const eventObserved = pendingConversationSettingsEvents.get(commandId) ?? false;
+    pendingConversationSettingsEvents.delete(commandId);
     if (!accepted) return false;
-    if ((conversationSettingsProjectionVersions.get(conversationId) ?? 0) === projectionVersion) {
+    if (!eventObserved) {
       updateConversation(conversationId, { settings: { ...settings } });
       syncState();
     }
@@ -2259,7 +2259,7 @@ export function createAgentClient<TDocument = unknown>(
     disposed = true;
     unsubscribeTransport();
     seenEventIds.clear();
-    conversationSettingsProjectionVersions.clear();
+    pendingConversationSettingsEvents.clear();
     activeBlocks.clear();
     activeTurns.clear();
     partialTurns.clear();

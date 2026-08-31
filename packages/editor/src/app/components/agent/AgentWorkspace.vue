@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, type DeepReadonly } from "vue";
+import { computed, ref, useId, watch, type DeepReadonly } from "vue";
 import type { AgentReasoningEffort } from "@ek-aiot/agent-protocol";
 import {
   Archive,
@@ -127,6 +127,9 @@ const displayedThinkingMode = computed(
 const displayedReasoningEffort = computed(
   () => pendingReasoningEffort.value ?? confirmedSettings.value?.reasoningEffort ?? "high",
 );
+watch(confirmedSettings, () => {
+  settingsError.value = undefined;
+});
 const settingsDisabled = computed(
   () =>
     !ready.value ||

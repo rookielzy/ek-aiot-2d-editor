@@ -225,6 +225,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
       thinking_mode: string;
       reasoning_effort: string;
       settings_events: number;
+      write_leases: number;
       turn_thinking_mode: string;
       turn_reasoning_effort: string;
     }>`
@@ -235,6 +236,10 @@ describeDatabase("Agent server PostgreSQL application", () => {
                where document_ref = 'document-thinking'
                  and event_type = 'conversation.settings_updated'
              ) as settings_events,
+             (
+               select count(*)::integer from agent_write_leases
+               where document_ref = 'document-thinking'
+             ) as write_leases,
              turn.thinking_mode as turn_thinking_mode,
              turn.reasoning_effort as turn_reasoning_effort
       from agent_conversations as conversation
@@ -245,6 +250,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
       thinking_mode: "disabled",
       reasoning_effort: "max",
       settings_events: 1,
+      write_leases: 0,
       turn_thinking_mode: "disabled",
       turn_reasoning_effort: "max",
     });
@@ -261,6 +267,119 @@ describeDatabase("Agent server PostgreSQL application", () => {
     );
     await worker.processTurn(turnAcceptance.turnId!);
     expect(modelInputs).toEqual([{ thinkingMode: "disabled", reasoningEffort: "max" }]);
+  });
+
+  it("orders concurrent settings updates by the durable event stream", async () => {
+    const firstApplication = createApplication({ protocolVersion: 2 });
+    const secondApplication = createApplication({ protocolVersion: 2 });
+    await firstApplication.execute({
+      protocolVersion: 2,
+      commandId: "create-concurrent-settings",
+      commandType: "conversation.create",
+      documentRef: "document-concurrent-settings",
+      conversationId: "conversation-concurrent-settings",
+      payload: {},
+    });
+    const updates = [
+      {
+        protocolVersion: 2 as const,
+        commandId: "concurrent-settings-low",
+        commandType: "conversation.settings.update" as const,
+        documentRef: "document-concurrent-settings",
+        conversationId: "conversation-concurrent-settings",
+        payload: { thinkingMode: "enabled" as const, reasoningEffort: "low" as const },
+      },
+      {
+        protocolVersion: 2 as const,
+        commandId: "concurrent-settings-disabled",
+        commandType: "conversation.settings.update" as const,
+        documentRef: "document-concurrent-settings",
+        conversationId: "conversation-concurrent-settings",
+        payload: { thinkingMode: "disabled" as const, reasoningEffort: "max" as const },
+      },
+    ];
+
+    const acceptances = await Promise.all([
+      firstApplication.execute(updates[0]),
+      secondApplication.execute(updates[1]),
+    ]);
+    expect(acceptances.map((acceptance) => acceptance.status)).toEqual(["accepted", "accepted"]);
+
+    const settingsEvents = (
+      await firstApplication.listEvents("document-concurrent-settings")
+    ).filter((event) => event.eventType === "conversation.settings_updated");
+    expect(settingsEvents).toHaveLength(2);
+    const replayedSettings = settingsEvents.reduce((_, event) => event.payload, {
+      thinkingMode: "enabled",
+      reasoningEffort: "high",
+    } as {
+      thinkingMode: "enabled" | "disabled";
+      reasoningEffort: "low" | "high" | "max";
+    });
+    const persisted = await database
+      .selectFrom("agent_conversations")
+      .select(["thinking_mode", "reasoning_effort"])
+      .where("document_ref", "=", "document-concurrent-settings")
+      .where("conversation_id", "=", "conversation-concurrent-settings")
+      .executeTakeFirstOrThrow();
+    expect(persisted).toEqual({
+      thinking_mode: replayedSettings.thinkingMode,
+      reasoning_effort: replayedSettings.reasoningEffort,
+    });
+  });
+
+  it("serializes a settings update with a concurrent turn start", async () => {
+    const settingsApplication = createApplication({ protocolVersion: 2 });
+    const turnApplication = createApplication({ protocolVersion: 2 });
+    await settingsApplication.execute({
+      protocolVersion: 2,
+      commandId: "create-settings-turn-race",
+      commandType: "conversation.create",
+      documentRef: "document-settings-turn-race",
+      conversationId: "conversation-settings-turn-race",
+      payload: {},
+    });
+
+    const [settingsAcceptance, turnAcceptance] = await Promise.all([
+      settingsApplication.execute({
+        protocolVersion: 2,
+        commandId: "update-settings-turn-race",
+        commandType: "conversation.settings.update",
+        documentRef: "document-settings-turn-race",
+        conversationId: "conversation-settings-turn-race",
+        payload: { thinkingMode: "disabled", reasoningEffort: "max" },
+      }),
+      turnApplication.execute({
+        protocolVersion: 2,
+        commandId: "start-settings-turn-race",
+        commandType: "turn.start",
+        documentRef: "document-settings-turn-race",
+        conversationId: "conversation-settings-turn-race",
+        payload: { content: "Use one settings snapshot." },
+      }),
+    ]);
+    expect(turnAcceptance).toMatchObject({ status: "accepted", turnId: expect.any(String) });
+
+    const turn = await database
+      .selectFrom("agent_turns")
+      .select(["thinking_mode", "reasoning_effort"])
+      .where("turn_id", "=", turnAcceptance.turnId!)
+      .executeTakeFirstOrThrow();
+    const settingsEvents = (
+      await settingsApplication.listEvents("document-settings-turn-race")
+    ).filter((event) => event.eventType === "conversation.settings_updated");
+    if (settingsAcceptance.status === "accepted") {
+      expect(turn).toEqual({ thinking_mode: "disabled", reasoning_effort: "max" });
+      expect(settingsEvents).toHaveLength(1);
+    } else {
+      expect(settingsAcceptance).toMatchObject({
+        status: "rejected",
+        reason: "Agent conversation has an active turn.",
+        turnId: turnAcceptance.turnId,
+      });
+      expect(turn).toEqual({ thinking_mode: "enabled", reasoning_effort: "high" });
+      expect(settingsEvents).toHaveLength(0);
+    }
   });
 
   it("backfills legacy conversations and created events with deployment thinking defaults", async () => {

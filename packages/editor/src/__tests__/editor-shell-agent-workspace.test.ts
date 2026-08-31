@@ -57,6 +57,7 @@ class FakeAgentTransport implements AgentTransport {
   readonly commands: AgentCommand[] = [];
   acceptance: AgentCommandAcceptance = { status: "accepted" };
   settingsError?: Error;
+  settingsBarrier?: Promise<void>;
   subscriber?: AgentEventSubscriber;
   subscriptionRequest?: AgentEventSubscriptionRequest;
   readonly unsubscribe = vi.fn();
@@ -76,6 +77,7 @@ class FakeAgentTransport implements AgentTransport {
     if (command.commandType === "conversation.settings.update") {
       if (this.settingsError) throw this.settingsError;
       if (this.acceptance.status === "rejected") return this.acceptance;
+      await this.settingsBarrier;
       this.emit(
         `management-${++this.eventSequence}`,
         `cursor-${this.eventSequence}`,
@@ -1408,6 +1410,60 @@ describe("EditorShell Agent workspace", () => {
     mounted.app.unmount();
   });
 
+  it("shows pending settings and blocks duplicate updates until acceptance", async () => {
+    const transport = new FakeAgentTransport(thinkingCapabilities);
+    let releaseSettings!: () => void;
+    transport.settingsBarrier = new Promise<void>((resolve) => {
+      releaseSettings = resolve;
+    });
+    const mounted = mountEditorShell({
+      agent: createAgentConfig(transport, "document-1", thinkingCapabilities),
+    });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+    mounted.host
+      .querySelector<HTMLButtonElement>('[data-testid="agent-thinking-settings-button"]')
+      ?.click();
+    await nextTick();
+    const toggle = mounted.host.querySelector<HTMLButtonElement>(
+      '[data-testid="agent-thinking-mode-toggle"]',
+    );
+    const efforts = ["low", "high", "max"].map((effort) =>
+      mounted.host.querySelector<HTMLInputElement>(
+        `[data-testid="agent-reasoning-effort-${effort}"]`,
+      ),
+    );
+
+    toggle?.click();
+    await vi.waitFor(() => {
+      expect(
+        transport.commands.filter(
+          (command) => command.commandType === "conversation.settings.update",
+        ),
+      ).toHaveLength(1);
+      expect(toggle?.getAttribute("aria-checked")).toBe("false");
+      expect(toggle?.disabled).toBe(true);
+      expect(efforts.map((effort) => effort?.disabled)).toEqual([true, true, true]);
+    });
+
+    toggle?.click();
+    efforts[0]?.click();
+    expect(
+      transport.commands.filter(
+        (command) => command.commandType === "conversation.settings.update",
+      ),
+    ).toHaveLength(1);
+
+    releaseSettings();
+    await vi.waitFor(() => {
+      expect(toggle?.getAttribute("aria-checked")).toBe("false");
+      expect(toggle?.disabled).toBe(false);
+      expect(efforts.map((effort) => effort?.disabled)).toEqual([true, true, true]);
+    });
+    mounted.app.unmount();
+  });
+
   it("selects every reasoning effort and preserves the selection while thinking is disabled", async () => {
     const transport = new FakeAgentTransport(thinkingCapabilities);
     const mounted = mountEditorShell({
@@ -1530,6 +1586,97 @@ describe("EditorShell Agent workspace", () => {
       toggle?.click();
       await vi.waitFor(() => {
         expect(toggle?.getAttribute("aria-checked")).toBe("false");
+        expect(
+          mounted.host.querySelector('[data-testid="agent-thinking-settings-error"]'),
+        ).toBeNull();
+      });
+      expect(
+        transport.commands.filter(
+          (command) => command.commandType === "conversation.settings.update",
+        ),
+      ).toHaveLength(2);
+      mounted.app.unmount();
+    },
+  );
+
+  it("clears a settings failure when a durable event confirms new settings", async () => {
+    const transport = new FakeAgentTransport(thinkingCapabilities);
+    transport.acceptance = { status: "rejected", reason: "Settings update rejected." };
+    const mounted = mountEditorShell({
+      agent: createAgentConfig(transport, "document-1", thinkingCapabilities),
+    });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+    mounted.host
+      .querySelector<HTMLButtonElement>('[data-testid="agent-thinking-settings-button"]')
+      ?.click();
+    await nextTick();
+    const toggle = mounted.host.querySelector<HTMLButtonElement>(
+      '[data-testid="agent-thinking-mode-toggle"]',
+    );
+
+    toggle?.click();
+    await vi.waitFor(() => {
+      expect(
+        mounted.host.querySelector('[data-testid="agent-thinking-settings-error"]'),
+      ).not.toBeNull();
+    });
+
+    transport.emit(
+      "external-settings-confirmation",
+      "cursor-external-settings-confirmation",
+      "conversation.settings_updated",
+      { thinkingMode: "disabled", reasoningEffort: "high" },
+      undefined,
+    );
+    await vi.waitFor(() => {
+      expect(toggle?.getAttribute("aria-checked")).toBe("false");
+      expect(
+        mounted.host.querySelector('[data-testid="agent-thinking-settings-error"]'),
+      ).toBeNull();
+    });
+    mounted.app.unmount();
+  });
+
+  it.each(["rejected", "transport"] as const)(
+    "rolls reasoning effort back after a %s failure and allows retry",
+    async (failure) => {
+      const transport = new FakeAgentTransport(thinkingCapabilities);
+      if (failure === "rejected") {
+        transport.acceptance = { status: "rejected", reason: "Settings update rejected." };
+      } else {
+        transport.settingsError = new Error("network unavailable");
+      }
+      const mounted = mountEditorShell({
+        agent: createAgentConfig(transport, "document-1", thinkingCapabilities),
+      });
+      await flushAgentStart();
+      mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+      await nextTick();
+      mounted.host
+        .querySelector<HTMLButtonElement>('[data-testid="agent-thinking-settings-button"]')
+        ?.click();
+      await nextTick();
+      const effort = (value: "low" | "high") =>
+        mounted.host.querySelector<HTMLInputElement>(
+          `[data-testid="agent-reasoning-effort-${value}"]`,
+        );
+
+      effort("low")?.click();
+      await vi.waitFor(() => {
+        expect(effort("high")?.checked).toBe(true);
+        expect(effort("low")?.checked).toBe(false);
+        expect(
+          mounted.host.querySelector('[data-testid="agent-thinking-settings-error"]'),
+        ).not.toBeNull();
+      });
+
+      transport.acceptance = { status: "accepted" };
+      transport.settingsError = undefined;
+      effort("low")?.click();
+      await vi.waitFor(() => {
+        expect(effort("low")?.checked).toBe(true);
         expect(
           mounted.host.querySelector('[data-testid="agent-thinking-settings-error"]'),
         ).toBeNull();
