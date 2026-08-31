@@ -16,7 +16,13 @@ function streamResponse(frames: readonly string[]): Response {
   );
 }
 
-function input(signal = new AbortController().signal): AgentModelInput {
+function input(
+  signal = new AbortController().signal,
+  thinkingSettings: AgentModelInput["thinkingSettings"] = {
+    thinkingMode: "enabled",
+    reasoningEffort: "high",
+  },
+): AgentModelInput {
   return {
     attemptId: "attempt-1",
     turnId: "turn-1",
@@ -24,6 +30,7 @@ function input(signal = new AbortController().signal): AgentModelInput {
     conversationId: "conversation-1",
     userMessage: "Move the title",
     toolResults: [],
+    thinkingSettings,
     context: {
       systemConstraints: "Use only the curated tools.",
       toolCatalog: ["nodes.move"],
@@ -50,6 +57,91 @@ function input(signal = new AbortController().signal): AgentModelInput {
 }
 
 describe("DeepSeekModelAdapter", () => {
+  it.each(["low", "max"] as const)(
+    "sends enabled thinking with the turn's %s reasoning effort",
+    async (reasoningEffort) => {
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValue(
+          streamResponse([
+            'data: {"choices":[{"delta":{"content":"Done."},"finish_reason":"stop"}]}\n\n',
+            "data: [DONE]\n\n",
+          ]),
+        );
+
+      await createDeepSeekModel({ apiKey: "server-secret", fetch }).generate(
+        input(new AbortController().signal, { thinkingMode: "enabled", reasoningEffort }),
+        { emit: async () => undefined },
+      );
+
+      const [, init] = fetch.mock.calls[0] ?? [];
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        thinking: { type: "enabled" },
+        reasoning_effort: reasoningEffort,
+      });
+    },
+  );
+
+  it("sends disabled thinking and omits reasoning_effort", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(
+        streamResponse([
+          'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-disabled","type":"function","function":{"name":"nodes__move","arguments":"{\\"targetIds\\":[\\"title\\"],\\"delta\\":{\\"x\\":1,\\"y\\":0},\\"expectedRevision\\":1}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+          "data: [DONE]\n\n",
+        ]),
+      );
+
+    const modelInput = input(new AbortController().signal, {
+      thinkingMode: "disabled",
+      reasoningEffort: "max",
+    });
+    modelInput.context.activeToolLoop = [
+      {
+        reasoning: "This must not be forwarded in disabled mode.",
+        assistantContent: "I will move it.",
+        assistantToolCalls: [
+          {
+            toolCallId: "call-previous-disabled",
+            name: "nodes.move",
+            arguments: {
+              targetIds: ["title"],
+              delta: { x: 1, y: 0 },
+              expectedRevision: 1,
+            },
+          },
+        ],
+        toolResults: [
+          {
+            toolCallId: "call-previous-disabled",
+            name: "nodes.move",
+            status: "changed",
+            summary: "Moved the title.",
+            data: { documentRevision: 2, targetIds: ["title"] },
+          },
+        ],
+      },
+    ];
+
+    await expect(
+      createDeepSeekModel({ apiKey: "server-secret", fetch }).generate(modelInput, {
+        emit: async () => undefined,
+      }),
+    ).resolves.toMatchObject({
+      status: "continue",
+      toolCalls: [expect.objectContaining({ toolCallId: "call-disabled", name: "nodes.move" })],
+    });
+
+    const [, init] = fetch.mock.calls[0] ?? [];
+    const body = JSON.parse(String(init?.body));
+    expect(body.thinking).toEqual({ type: "disabled" });
+    expect(body).not.toHaveProperty("reasoning_effort");
+    const assistantMessage = body.messages.find(
+      (message: { role?: string }) => message.role === "assistant",
+    );
+    expect(assistantMessage).not.toHaveProperty("reasoning_content");
+  });
+
   it("streams genuine reasoning and assistant content and returns usage", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()

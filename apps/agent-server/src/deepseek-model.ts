@@ -78,7 +78,6 @@ export interface CreateDeepSeekModelOptions {
   apiKey: string;
   baseUrl?: string;
   model?: string;
-  reasoningEffort?: "high" | "max";
   requestTimeoutMs?: number;
   fetch?: typeof globalThis.fetch;
 }
@@ -185,7 +184,9 @@ function requestMessages(input: AgentModelInput): JsonRecord[] {
     messages.push({
       role: "assistant",
       content: loop.assistantContent ?? "",
-      reasoning_content: loop.reasoning ?? "",
+      ...(input.thinkingSettings.thinkingMode === "enabled"
+        ? { reasoning_content: loop.reasoning ?? "" }
+        : {}),
       tool_calls: loop.assistantToolCalls.map((toolCall) => ({
         id: toolCall.toolCallId,
         type: "function",
@@ -373,7 +374,6 @@ export function createDeepSeekModel(options: CreateDeepSeekModelOptions): AgentM
   if (!apiKey) throw new Error("DeepSeek apiKey is required.");
   const baseUrl = (options.baseUrl?.trim() || DEFAULT_BASE_URL).replace(/\/$/, "");
   const model = options.model?.trim() || DEFAULT_MODEL;
-  const reasoningEffort = options.reasoningEffort ?? "high";
   const requestTimeoutMs = options.requestTimeoutMs ?? 120_000;
   const fetch = options.fetch ?? globalThis.fetch;
   if (!Number.isInteger(requestTimeoutMs) || requestTimeoutMs < 1) {
@@ -408,8 +408,10 @@ export function createDeepSeekModel(options: CreateDeepSeekModelOptions): AgentM
               tools: requestTools(input.context.toolCatalog),
               stream: true,
               stream_options: { include_usage: true },
-              thinking: { type: "enabled" },
-              reasoning_effort: reasoningEffort,
+              thinking: { type: input.thinkingSettings.thinkingMode },
+              ...(input.thinkingSettings.thinkingMode === "enabled"
+                ? { reasoning_effort: input.thinkingSettings.reasoningEffort }
+                : {}),
             }),
             signal: requestController.signal,
           });

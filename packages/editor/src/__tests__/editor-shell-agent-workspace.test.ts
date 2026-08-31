@@ -39,20 +39,53 @@ const capabilities: AgentCapabilities = {
   capabilities: { rawReasoning: true },
 };
 
+const thinkingCapabilities: AgentCapabilities = {
+  protocolVersion: 2,
+  toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
+  capabilities: {
+    rawReasoning: true,
+    thinking: {
+      supportedModes: ["enabled", "disabled"],
+      supportedEfforts: ["low", "high", "max"],
+      defaultMode: "enabled",
+      defaultEffort: "high",
+    },
+  },
+};
+
 class FakeAgentTransport implements AgentTransport {
   readonly commands: AgentCommand[] = [];
   acceptance: AgentCommandAcceptance = { status: "accepted" };
+  settingsError?: Error;
   subscriber?: AgentEventSubscriber;
   subscriptionRequest?: AgentEventSubscriptionRequest;
   readonly unsubscribe = vi.fn();
   private eventSequence = 0;
+  readonly capabilities: AgentCapabilities;
+
+  constructor(serverCapabilities: AgentCapabilities = capabilities) {
+    this.capabilities = serverCapabilities;
+  }
 
   async negotiateCapabilities(): Promise<AgentCapabilities> {
-    return capabilities;
+    return this.capabilities;
   }
 
   async sendCommand(command: AgentCommand): Promise<AgentCommandAcceptance> {
     this.commands.push(command);
+    if (command.commandType === "conversation.settings.update") {
+      if (this.settingsError) throw this.settingsError;
+      if (this.acceptance.status === "rejected") return this.acceptance;
+      this.emit(
+        `management-${++this.eventSequence}`,
+        `cursor-${this.eventSequence}`,
+        "conversation.settings_updated",
+        command.payload,
+        undefined,
+        command.conversationId,
+      );
+      return { status: "accepted", conversationId: command.conversationId };
+    }
     if (command.commandType.startsWith("conversation.")) {
       const eventType =
         command.commandType === "conversation.create"
@@ -68,7 +101,17 @@ class FakeAgentTransport implements AgentTransport {
                   : "conversation.deleted";
       const payload =
         command.commandType === "conversation.create"
-          ? { title: "新会话" }
+          ? {
+              title: "新会话",
+              ...(this.capabilities.protocolVersion === 2
+                ? {
+                    settings: {
+                      thinkingMode: this.capabilities.capabilities.thinking?.defaultMode,
+                      reasoningEffort: this.capabilities.capabilities.thinking?.defaultEffort,
+                    },
+                  }
+                : {}),
+            }
           : command.commandType === "conversation.rename"
             ? { title: command.payload.title.trim() }
             : {};
@@ -113,7 +156,7 @@ class FakeAgentTransport implements AgentTransport {
   ): void {
     this.subscriber?.onItem({
       streamItemType: "event",
-      protocolVersion: 1,
+      protocolVersion: this.capabilities.protocolVersion,
       eventId,
       cursor,
       eventType,
@@ -147,11 +190,12 @@ class FakeAgentTransport implements AgentTransport {
 function createAgentConfig(
   transport: AgentTransport,
   documentRef = "document-1",
+  serverCapabilities: AgentCapabilities = capabilities,
 ): EditorAgentConfigInput {
   return {
     documentRef,
     transport,
-    serverCapabilities: capabilities,
+    serverCapabilities,
     documentCommitAdapter: {
       commitAgentDocument: vi.fn(async () => ({ commitId: "commit-1", revision: 1 })),
     },
@@ -1296,6 +1340,137 @@ describe("EditorShell Agent workspace", () => {
       expect(mounted.host.querySelector('[data-testid="agent-delete-confirmation"]')).toBeNull();
     });
 
+    mounted.app.unmount();
+  });
+
+  it("toggles confirmed thinking settings and disables them during an active turn", async () => {
+    const transport = new FakeAgentTransport(thinkingCapabilities);
+    const mounted = mountEditorShell({
+      agent: createAgentConfig(transport, "document-1", thinkingCapabilities),
+    });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+
+    const settingsButton = mounted.host.querySelector<HTMLButtonElement>(
+      '[data-testid="agent-thinking-settings-button"]',
+    );
+    expect(settingsButton).not.toBeNull();
+    settingsButton?.click();
+    await nextTick();
+    expect(
+      mounted.host.querySelector('[data-testid="agent-thinking-settings-panel"]'),
+    ).not.toBeNull();
+
+    mounted.host
+      .querySelector<HTMLButtonElement>('[data-testid="agent-conversation-menu"]')
+      ?.click();
+    await nextTick();
+    expect(mounted.host.querySelector('[data-testid="agent-thinking-settings-panel"]')).toBeNull();
+    expect(mounted.host.querySelectorAll('[data-testid="agent-conversation-item"]')).toHaveLength(
+      1,
+    );
+
+    settingsButton?.click();
+    await nextTick();
+    expect(mounted.host.querySelectorAll('[data-testid="agent-conversation-item"]')).toHaveLength(
+      0,
+    );
+    const toggle = mounted.host.querySelector<HTMLButtonElement>(
+      '[data-testid="agent-thinking-mode-toggle"]',
+    );
+    expect(toggle?.getAttribute("aria-checked")).toBe("true");
+    toggle?.click();
+    await vi.waitFor(() => {
+      expect(
+        transport.commands.filter(
+          (command) => command.commandType === "conversation.settings.update",
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          protocolVersion: 2,
+          payload: { thinkingMode: "disabled", reasoningEffort: "high" },
+        }),
+      ]);
+      expect(toggle?.getAttribute("aria-checked")).toBe("false");
+    });
+
+    transport.emit("turn-active-settings", "cursor-active-settings", "turn.started", {
+      status: "running",
+    });
+    await nextTick();
+    expect(toggle?.disabled).toBe(true);
+    transport.emit("turn-complete-settings", "cursor-complete-settings", "turn.completed", {
+      status: "completed",
+    });
+    await nextTick();
+    expect(toggle?.disabled).toBe(false);
+    mounted.app.unmount();
+  });
+
+  it.each(["rejected", "transport"] as const)(
+    "rolls the thinking toggle back after a %s failure and allows retry",
+    async (failure) => {
+      const transport = new FakeAgentTransport(thinkingCapabilities);
+      if (failure === "rejected") {
+        transport.acceptance = { status: "rejected", reason: "Settings update rejected." };
+      } else {
+        transport.settingsError = new Error("network unavailable");
+      }
+      const mounted = mountEditorShell({
+        agent: createAgentConfig(transport, "document-1", thinkingCapabilities),
+      });
+      await flushAgentStart();
+      mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+      await nextTick();
+      mounted.host
+        .querySelector<HTMLButtonElement>('[data-testid="agent-thinking-settings-button"]')
+        ?.click();
+      await nextTick();
+      const toggle = mounted.host.querySelector<HTMLButtonElement>(
+        '[data-testid="agent-thinking-mode-toggle"]',
+      );
+
+      toggle?.click();
+      await vi.waitFor(() => {
+        expect(toggle?.getAttribute("aria-checked")).toBe("true");
+        expect(toggle?.disabled).toBe(false);
+        expect(
+          mounted.host.querySelector('[data-testid="agent-thinking-settings-panel"]'),
+        ).not.toBeNull();
+        expect(
+          mounted.host.querySelector('[data-testid="agent-thinking-settings-error"]'),
+        ).not.toBeNull();
+      });
+
+      transport.acceptance = { status: "accepted" };
+      transport.settingsError = undefined;
+      toggle?.click();
+      await vi.waitFor(() => {
+        expect(toggle?.getAttribute("aria-checked")).toBe("false");
+        expect(
+          mounted.host.querySelector('[data-testid="agent-thinking-settings-error"]'),
+        ).toBeNull();
+      });
+      expect(
+        transport.commands.filter(
+          (command) => command.commandType === "conversation.settings.update",
+        ),
+      ).toHaveLength(2);
+      mounted.app.unmount();
+    },
+  );
+
+  it("hides thinking settings when the negotiated service does not publish the capability", async () => {
+    const mounted = mountEditorShell({
+      agent: createAgentConfig(new FakeAgentTransport()),
+    });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+
+    expect(mounted.host.querySelector('[data-testid="agent-thinking-settings-button"]')).toBeNull();
+    expect(mounted.host.querySelector('[data-testid="agent-message-form"]')).not.toBeNull();
     mounted.app.unmount();
   });
 

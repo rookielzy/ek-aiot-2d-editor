@@ -6,7 +6,7 @@ import { createAgentDatabase } from "./database.js";
 import { createAgentServerHealth } from "./health.js";
 import { createAgentServerLifecycle, installAgentServerSignalHandlers } from "./lifecycle.js";
 import { migrateAgentDatabase } from "./migrate.js";
-import { createAgentModelFromEnvironment } from "./model-config.js";
+import { createAgentModelFromConfiguration, readAgentModelConfiguration } from "./model-config.js";
 import {
   createJsonOperationalLogger,
   errorName,
@@ -104,7 +104,8 @@ async function runAgentServer(logger: OperationalLogger): Promise<void> {
   });
 
   try {
-    const baseModel = createAgentModelFromEnvironment(process.env);
+    const modelConfiguration = readAgentModelConfiguration(process.env);
+    const baseModel = createAgentModelFromConfiguration(modelConfiguration);
     database = createAgentDatabase(connectionString, {
       connectionTimeoutMs: databaseConnectionTimeoutMs,
     });
@@ -121,16 +122,19 @@ async function runAgentServer(logger: OperationalLogger): Promise<void> {
     });
     const turnWakeupPublisher = createPgBossTurnWakeupPublisher(boss, logger);
     const model = withOperationalModelLogging(baseModel, logger);
-    const turnWorker = createTurnWorker(database, model);
+    const turnWorker = createTurnWorker(database, model, { protocolVersion: 2 });
     const application: AgentServerApplication = createPostgresAgentApplication(database, {
       turnWakeupPublisher,
       turnInterrupter: turnWorker,
+      protocolVersion: 2,
+      conversationSettings: modelConfiguration.conversationSettings,
     });
     server = createAgentServer({
       application,
       health,
       logger,
       resolvePrincipal: resolveTrustedProxyAgentPrincipal,
+      conversationSettings: modelConfiguration.conversationSettings,
     });
     installAgentServerSignalHandlers(process, lifecycle);
 
@@ -140,7 +144,7 @@ async function runAgentServer(logger: OperationalLogger): Promise<void> {
 
     while (health.isLive()) {
       try {
-        await migrateAgentDatabase(database);
+        await migrateAgentDatabase(database, modelConfiguration.conversationSettings);
         break;
       } catch (error) {
         logger.error({

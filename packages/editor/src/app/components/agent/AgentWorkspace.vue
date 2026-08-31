@@ -14,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   Send,
+  Settings,
   Square,
   TriangleAlert,
   Trash2,
@@ -42,6 +43,10 @@ const draft = ref("");
 const sending = ref(false);
 const leaseChanging = ref(false);
 const conversationPanelOpen = ref(false);
+const settingsPanelOpen = ref(false);
+const settingsChanging = ref(false);
+const pendingThinkingMode = ref<"enabled" | "disabled">();
+const settingsError = ref<string>();
 const conversationView = ref<"active" | "archived">("active");
 const editingConversationId = ref<string>();
 const editingTitle = ref("");
@@ -105,6 +110,23 @@ const activeConversation = computed(() =>
   props.runtime.state.value.conversations.find(
     (conversation) => conversation.id === props.runtime.state.value.activeConversationId,
   ),
+);
+const settingsCapability = computed(() => {
+  void props.runtime.state.value.status;
+  return props.runtime.getConversationSettingsCommandCapability();
+});
+const confirmedSettings = computed(
+  () => activeConversation.value?.settings ?? settingsCapability.value?.defaultSettings,
+);
+const displayedThinkingMode = computed(
+  () => pendingThinkingMode.value ?? confirmedSettings.value?.thinkingMode ?? "disabled",
+);
+const settingsDisabled = computed(
+  () =>
+    !ready.value ||
+    settingsChanging.value ||
+    Boolean(props.runtime.state.value.activeTurn) ||
+    !activeConversation.value?.settings,
 );
 const visibleConversations = computed(() =>
   props.runtime.state.value.conversations.filter(
@@ -210,6 +232,39 @@ function isCurrentPartialBatch(item: BatchItem): boolean {
     item.status === "partially_completed" &&
     props.runtime.state.value.partialTurn?.batchId === item.batchId
   );
+}
+
+function toggleConversationPanel(): void {
+  conversationPanelOpen.value = !conversationPanelOpen.value;
+  if (conversationPanelOpen.value) settingsPanelOpen.value = false;
+}
+
+function toggleSettingsPanel(): void {
+  settingsPanelOpen.value = !settingsPanelOpen.value;
+  if (settingsPanelOpen.value) conversationPanelOpen.value = false;
+  settingsError.value = undefined;
+}
+
+async function toggleThinkingMode(): Promise<void> {
+  const capability = settingsCapability.value;
+  const settings = confirmedSettings.value;
+  if (!capability || !settings || settingsDisabled.value) return;
+  const thinkingMode = settings.thinkingMode === "enabled" ? "disabled" : "enabled";
+  pendingThinkingMode.value = thinkingMode;
+  settingsChanging.value = true;
+  settingsError.value = undefined;
+  try {
+    const accepted = await capability.update(activeConversation.value!.id, {
+      thinkingMode,
+      reasoningEffort: settings.reasoningEffort,
+    });
+    if (!accepted) settingsError.value = props.messages.thinkingUpdateFailed;
+  } catch {
+    settingsError.value = props.messages.thinkingUpdateFailed;
+  } finally {
+    pendingThinkingMode.value = undefined;
+    settingsChanging.value = false;
+  }
 }
 
 function keepPartialResults(): void {
@@ -398,7 +453,7 @@ async function confirmDelete(): Promise<void> {
         class="flex min-w-0 items-center gap-2 text-left hover:text-[var(--ek-accent)]"
         :aria-expanded="conversationPanelOpen"
         :title="messages.conversations"
-        @click="conversationPanelOpen = !conversationPanelOpen"
+        @click="toggleConversationPanel"
       >
         <Bot :size="17" aria-hidden="true" />
         <h2 class="truncate text-sm font-semibold">
@@ -407,6 +462,18 @@ async function confirmDelete(): Promise<void> {
         <List :size="15" aria-hidden="true" />
       </button>
       <div class="flex items-center gap-2">
+        <button
+          v-if="settingsCapability"
+          type="button"
+          data-testid="agent-thinking-settings-button"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded hover:bg-[var(--ek-accent-soft)]"
+          :aria-label="messages.thinkingSettings"
+          :title="messages.thinkingSettings"
+          :aria-expanded="settingsPanelOpen"
+          @click="toggleSettingsPanel"
+        >
+          <Settings :size="17" aria-hidden="true" />
+        </button>
         <div class="flex items-center gap-1.5 text-xs text-[var(--ek-text-muted)]">
           <span
             class="h-2 w-2 rounded-full"
@@ -427,6 +494,61 @@ async function confirmDelete(): Promise<void> {
         </button>
       </div>
     </header>
+
+    <section
+      v-if="settingsPanelOpen && settingsCapability"
+      data-testid="agent-thinking-settings-panel"
+      class="shrink-0 border-b border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)] px-3 py-2"
+      :aria-label="messages.thinkingSettings"
+    >
+      <div class="flex min-h-11 items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="text-sm font-medium text-[var(--ek-text-primary)]">
+            {{ messages.thinkingMode }}
+          </div>
+          <div class="text-sm text-[var(--ek-text-muted)]">
+            {{
+              displayedThinkingMode === "enabled"
+                ? messages.thinkingEnabled
+                : messages.thinkingDisabled
+            }}
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          data-testid="agent-thinking-mode-toggle"
+          class="relative h-11 w-12 shrink-0 disabled:cursor-not-allowed disabled:opacity-40"
+          :aria-label="messages.thinkingMode"
+          :aria-checked="displayedThinkingMode === 'enabled'"
+          :disabled="settingsDisabled"
+          @click="toggleThinkingMode"
+        >
+          <span
+            class="absolute inset-x-0 top-2 h-7 rounded-full border border-[var(--ek-panel-border)] transition-colors"
+            :class="
+              displayedThinkingMode === 'enabled'
+                ? 'bg-[var(--ek-accent)]'
+                : 'bg-[var(--ek-panel-bg)]'
+            "
+            aria-hidden="true"
+          />
+          <span
+            class="absolute top-3 h-5 w-5 rounded-full bg-white shadow transition-[left]"
+            :class="displayedThinkingMode === 'enabled' ? 'left-6' : 'left-0.5'"
+            aria-hidden="true"
+          />
+        </button>
+      </div>
+      <p
+        v-if="settingsError"
+        role="alert"
+        data-testid="agent-thinking-settings-error"
+        class="mt-1 text-sm text-[var(--ek-danger)]"
+      >
+        {{ settingsError }}
+      </p>
+    </section>
 
     <div
       class="flex min-h-10 shrink-0 items-center justify-between gap-3 border-b border-[var(--ek-panel-border)] px-3 text-xs"

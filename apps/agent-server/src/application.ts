@@ -12,8 +12,9 @@ import {
   parseAgentEditorToolCall,
   parseAgentEditorToolResult,
   persistentCanvasToolTargetIds,
-  type AgentCommandV1,
+  type AgentCommand,
   type AgentCommandAcceptance,
+  type AgentConversationSettings,
   type AgentEvent,
   type ActiveContentBlock,
   type AgentAutonomyBudget,
@@ -55,10 +56,12 @@ export interface CreatePostgresAgentApplicationOptions {
   budgetLimits?: Partial<AgentAutonomyBudget>;
   writeLeaseDurationMs?: number;
   defaultPrincipal?: AgentPrincipal;
+  protocolVersion?: 1 | 2;
+  conversationSettings?: Readonly<AgentConversationSettings>;
 }
 
 export interface PostgresAgentApplication extends AgentServerApplication {
-  execute(command: AgentCommandV1, principal?: AgentPrincipal): Promise<AgentCommandAcceptance>;
+  execute(command: AgentCommand, principal?: AgentPrincipal): Promise<AgentCommandAcceptance>;
   listEvents(
     documentRef: string,
     afterCursor?: string,
@@ -105,7 +108,7 @@ function decodeCursor(cursor: string): string {
   return databaseCursor;
 }
 
-function commandFingerprint(command: AgentCommandV1): string {
+function commandFingerprint(command: AgentCommand): string {
   const canonical = JSON.stringify({
     protocolVersion: command.protocolVersion,
     commandId: command.commandId,
@@ -229,6 +232,7 @@ export async function appendAgentEvent(
     correlationId: string;
     payload: Record<string, unknown>;
   },
+  protocolVersion: 1 | 2 = AGENT_PROTOCOL_VERSION,
 ): Promise<AgentEvent> {
   const inserted = await transaction
     .insertInto("agent_events")
@@ -249,7 +253,7 @@ export async function appendAgentEvent(
 
   return parseAgentEvent({
     streamItemType: "event",
-    protocolVersion: AGENT_PROTOCOL_VERSION,
+    protocolVersion,
     eventId,
     cursor: encodeCursor(inserted.cursor),
     eventType: input.eventType,
@@ -270,6 +274,11 @@ export function createPostgresAgentApplication(
 ): PostgresAgentApplication {
   const clock = options.clock ?? (() => new Date());
   const ids = options.ids ?? defaultIds;
+  const protocolVersion = options.protocolVersion ?? AGENT_PROTOCOL_VERSION;
+  const conversationSettings = options.conversationSettings ?? {
+    thinkingMode: "enabled" as const,
+    reasoningEffort: "high" as const,
+  };
   const writeLeaseDurationMs = options.writeLeaseDurationMs ?? DEFAULT_WRITE_LEASE_DURATION_MS;
   if (!Number.isSafeInteger(writeLeaseDurationMs) || writeLeaseDurationMs < 1) {
     throw new Error("writeLeaseDurationMs must be a positive safe integer.");
@@ -370,11 +379,11 @@ export function createPostgresAgentApplication(
       payload: Record<string, unknown>;
     },
   ): Promise<AgentEvent> {
-    return appendAgentEvent(transaction, ids.eventId(), input);
+    return appendAgentEvent(transaction, ids.eventId(), input, protocolVersion);
   }
 
   async function execute(
-    command: AgentCommandV1,
+    command: AgentCommand,
     principal?: AgentPrincipal,
   ): Promise<AgentCommandAcceptance> {
     const authorizationPrincipal = requestPrincipal(principal);
@@ -448,6 +457,8 @@ export function createPostgresAgentApplication(
             title: "新会话",
             title_source: "placeholder",
             state: "active",
+            thinking_mode: conversationSettings.thinkingMode,
+            reasoning_effort: conversationSettings.reasoningEffort,
             last_used_at: occurredAt,
             created_at: occurredAt,
             updated_at: occurredAt,
@@ -461,7 +472,10 @@ export function createPostgresAgentApplication(
           occurredAt,
           causationId: command.commandId,
           correlationId: command.conversationId,
-          payload: { title: "新会话" },
+          payload: {
+            title: "新会话",
+            ...(protocolVersion === 2 ? { settings: conversationSettings } : {}),
+          },
         });
         await appendEvent(transaction, {
           eventType: "conversation.selected",
@@ -482,7 +496,7 @@ export function createPostgresAgentApplication(
 
       const conversation = await transaction
         .selectFrom("agent_conversations")
-        .select(["conversation_id", "state", "title_source"])
+        .select(["conversation_id", "state", "title_source", "thinking_mode", "reasoning_effort"])
         .where("document_ref", "=", command.documentRef)
         .where("conversation_id", "=", command.conversationId)
         .forUpdate()
@@ -534,6 +548,60 @@ export function createPostgresAgentApplication(
           conversationId: command.conversationId,
         });
       };
+
+      if (command.commandType === "conversation.settings.update") {
+        if (conversation.state !== "active") {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            reason: "Agent conversation is archived.",
+          });
+        }
+        const activeTurn = await transaction
+          .selectFrom("agent_turns")
+          .select("turn_id")
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .where("status", "in", ACTIVE_TURN_STATUSES)
+          .executeTakeFirst();
+        if (activeTurn) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            turnId: activeTurn.turn_id,
+            reason: "Agent conversation has an active turn.",
+          });
+        }
+        await transaction
+          .updateTable("agent_conversations")
+          .set({
+            thinking_mode: command.payload.thinkingMode,
+            reasoning_effort: command.payload.reasoningEffort,
+            updated_at: occurredAt,
+          })
+          .where("document_ref", "=", command.documentRef)
+          .where("conversation_id", "=", command.conversationId)
+          .executeTakeFirstOrThrow();
+        await appendEvent(transaction, {
+          eventType: "conversation.settings_updated",
+          documentRef: command.documentRef,
+          conversationId: command.conversationId,
+          occurredAt,
+          causationId: command.commandId,
+          correlationId: command.conversationId,
+          payload: command.payload,
+        });
+        return saveAcceptance(transaction, command.documentRef, command.commandId, {
+          status: "accepted",
+          commandId: command.commandId,
+          outcome: "accepted",
+          conversationId: command.conversationId,
+        });
+      }
 
       if (command.commandType === "conversation.select") {
         if (conversation.state !== "active") {
@@ -1089,6 +1157,8 @@ export function createPostgresAgentApplication(
             conversation_id: command.conversationId,
             message_id: messageId,
             status: "queued",
+            thinking_mode: conversation.thinking_mode,
+            reasoning_effort: conversation.reasoning_effort,
             generation: 0,
             batch_id: null,
             budget_model_limit: budgetLimits.modelContinuations,
@@ -2455,6 +2525,8 @@ export function createPostgresAgentApplication(
           conversation_id: command.conversationId,
           message_id: messageId,
           status: "queued",
+          thinking_mode: conversation.thinking_mode,
+          reasoning_effort: conversation.reasoning_effort,
           generation: 0,
           batch_id: null,
           budget_model_limit: budgetLimits.modelContinuations,

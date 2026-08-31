@@ -211,6 +211,11 @@ export interface EditorMessages {
     approveAction: string;
     rejectAction: string;
     conversations: string;
+    thinkingSettings: string;
+    thinkingMode: string;
+    thinkingEnabled: string;
+    thinkingDisabled: string;
+    thinkingUpdateFailed: string;
     activeConversations: string;
     archivedConversations: string;
     newConversation: string;

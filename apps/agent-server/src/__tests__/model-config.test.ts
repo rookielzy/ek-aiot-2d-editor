@@ -4,7 +4,22 @@ import { readAgentModelConfiguration } from "../model-config.js";
 
 describe("Agent model server configuration", () => {
   it("uses the fake model unless DeepSeek is explicitly enabled", () => {
-    expect(readAgentModelConfiguration({})).toEqual({ provider: "fake" });
+    expect(readAgentModelConfiguration({})).toEqual({
+      provider: "fake",
+      conversationSettings: { thinkingMode: "enabled", reasoningEffort: "high" },
+    });
+  });
+
+  it("ignores DeepSeek-only settings when the fake model is selected", () => {
+    expect(
+      readAgentModelConfiguration({
+        AGENT_MODEL_PROVIDER: "fake",
+        DEEPSEEK_REASONING_EFFORT: "medium",
+      }),
+    ).toEqual({
+      provider: "fake",
+      conversationSettings: { thinkingMode: "enabled", reasoningEffort: "high" },
+    });
   });
 
   it("reads the DeepSeek credential and thinking configuration only from server environment", () => {
@@ -19,11 +34,10 @@ describe("Agent model server configuration", () => {
       }),
     ).toEqual({
       provider: "deepseek",
+      conversationSettings: { thinkingMode: "enabled", reasoningEffort: "max" },
       apiKey: "server-secret",
       baseUrl: "https://models.example.test/",
       model: "deepseek-v4-pro",
-      thinking: "enabled",
-      reasoningEffort: "max",
       requestTimeoutMs: 45_000,
     });
   });
@@ -34,9 +48,9 @@ describe("Agent model server configuration", () => {
       {
         AGENT_MODEL_PROVIDER: "deepseek",
         DEEPSEEK_API_KEY: "secret",
-        DEEPSEEK_REASONING_EFFORT: "low",
+        DEEPSEEK_REASONING_EFFORT: "medium",
       },
-      "DEEPSEEK_REASONING_EFFORT must be high or max",
+      "DEEPSEEK_REASONING_EFFORT must be low, high, or max",
     ],
     [
       {

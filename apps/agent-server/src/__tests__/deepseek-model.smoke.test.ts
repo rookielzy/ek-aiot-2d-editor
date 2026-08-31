@@ -16,6 +16,7 @@ function smokeInput(attemptId: string, signal: AbortSignal): AgentModelInput {
     userMessage:
       "Call workspace.get_summary exactly once. After its result, briefly report the node count.",
     toolResults: [],
+    thinkingSettings: { thinkingMode: "enabled", reasoningEffort: "high" },
     context: {
       systemConstraints:
         "Use the provided workspace.get_summary tool before answering. Do not call any other tool.",
@@ -59,11 +60,11 @@ describe.skipIf(!smokeEnabled)("DeepSeek V4 Pro smoke", () => {
       apiKey,
       baseUrl: process.env.DEEPSEEK_BASE_URL,
       model: modelName,
-      reasoningEffort,
       requestTimeoutMs: 120_000,
       fetch: inspectingFetch,
     });
     const firstInput = smokeInput("deepseek-smoke-attempt-1", new AbortController().signal);
+    firstInput.thinkingSettings.reasoningEffort = reasoningEffort;
     const firstDeltas: string[] = [];
     const first = await model.generate(firstInput, {
       async emit(delta) {

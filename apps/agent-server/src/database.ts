@@ -11,6 +11,8 @@ import { Pool } from "pg";
 import type {
   AgentCommand,
   AgentCommandAcceptance,
+  AgentReasoningEffort,
+  AgentThinkingMode,
   ActionProposal,
   AgentEditorToolCall,
   AgentEditorToolResult,
@@ -47,6 +49,8 @@ export interface AgentConversationsTable {
   title: string | null;
   title_source: "placeholder" | "generated" | "manual";
   state: "active" | "archived" | "deleted";
+  thinking_mode: AgentThinkingMode;
+  reasoning_effort: AgentReasoningEffort;
   last_used_at: MutableTimestamp;
   created_at: Timestamp;
   updated_at: MutableTimestamp;
@@ -72,6 +76,8 @@ export interface AgentTurnsTable {
     | "completed"
     | "stopped"
     | "failed";
+  thinking_mode: AgentThinkingMode;
+  reasoning_effort: AgentReasoningEffort;
   generation: number;
   batch_id: string | null;
   budget_model_limit: number;

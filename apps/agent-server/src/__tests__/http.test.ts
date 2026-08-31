@@ -2,7 +2,7 @@ import { request as httpRequest } from "node:http";
 
 import { describe, expect, it, vi } from "vitest";
 
-import type { AgentCommandV1 } from "@ek-aiot/agent-protocol";
+import type { AgentCommand } from "@ek-aiot/agent-protocol";
 
 import { AgentDocumentAccessDeniedError, type AgentPrincipal } from "../authorization.js";
 import { createAgentServerHealth } from "../health.js";
@@ -17,8 +17,13 @@ import {
 const PRINCIPAL: AgentPrincipal = { id: "user-1" };
 
 describe("Agent server HTTP boundary", () => {
-  it("keeps the v1 command endpoint closed against v2 settings commands", async () => {
-    const execute = vi.fn();
+  it("publishes v2 thinking defaults and accepts a complete settings command", async () => {
+    const execute = vi.fn().mockResolvedValue({
+      status: "accepted",
+      commandId: "settings-command-1",
+      outcome: "accepted",
+      conversationId: "conversation-1",
+    });
     const server = createAgentServer({
       application: {
         execute,
@@ -30,6 +35,13 @@ describe("Agent server HTTP boundary", () => {
         },
       },
       resolvePrincipal,
+      conversationSettings: { thinkingMode: "enabled", reasoningEffort: "max" },
+    });
+
+    const capabilities = await server.inject({
+      method: "GET",
+      url: "/v1/capabilities",
+      headers: { [PRINCIPAL_HEADER]: PRINCIPAL.id },
     });
 
     const response = await server.inject({
@@ -46,10 +58,86 @@ describe("Agent server HTTP boundary", () => {
       },
     });
 
-    expect(response.statusCode).toBe(400);
-    expect(execute).not.toHaveBeenCalled();
+    expect(capabilities.statusCode).toBe(200);
+    expect(capabilities.json()).toEqual({
+      protocolVersion: 2,
+      toolCatalogVersion: 4,
+      capabilities: {
+        rawReasoning: true,
+        thinking: {
+          supportedModes: ["enabled", "disabled"],
+          supportedEfforts: ["low", "high", "max"],
+          defaultMode: "enabled",
+          defaultEffort: "max",
+        },
+      },
+    });
+    expect(response.statusCode).toBe(202);
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        protocolVersion: 2,
+        commandType: "conversation.settings.update",
+      }),
+      PRINCIPAL,
+    );
     await server.close();
   });
+
+  it.each([
+    {
+      name: "v1 service rejects a v2 command",
+      conversationSettings: undefined,
+      command: {
+        protocolVersion: 2,
+        commandId: "settings-command-on-v1",
+        commandType: "conversation.settings.update",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: { thinkingMode: "disabled", reasoningEffort: "high" },
+      },
+    },
+    {
+      name: "v2 service rejects a v1 command",
+      conversationSettings: { thinkingMode: "enabled", reasoningEffort: "high" } as const,
+      command: {
+        protocolVersion: 1,
+        commandId: "create-command-on-v2",
+        commandType: "conversation.create",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: {},
+      },
+    },
+  ])(
+    "keeps the command boundary version-specific: $name",
+    async ({ conversationSettings, command }) => {
+      const execute = vi.fn();
+      const server = createAgentServer({
+        application: {
+          execute,
+          async listEvents() {
+            return [];
+          },
+          async listActiveContent() {
+            return [];
+          },
+        },
+        resolvePrincipal,
+        ...(conversationSettings ? { conversationSettings } : {}),
+      });
+
+      const response = await server.inject({
+        method: "POST",
+        url: "/v1/commands",
+        headers: { [PRINCIPAL_HEADER]: PRINCIPAL.id },
+        payload: command,
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(execute).not.toHaveBeenCalled();
+      await server.close();
+    },
+  );
 
   it("reports process liveness without requiring an Agent principal", async () => {
     const health = createAgentServerHealth(async () => undefined);
@@ -78,6 +166,44 @@ describe("Agent server HTTP boundary", () => {
 
     expect(response.statusCode).toBe(503);
     expect(response.json()).toEqual({ status: "not_ready", reason: "migrations_pending" });
+    await server.close();
+  });
+
+  it("does not accept Agent commands before migrations complete", async () => {
+    const execute = vi.fn();
+    const health = createAgentServerHealth(async () => undefined);
+    health.markLive();
+    const server = createAgentServer({
+      application: {
+        execute,
+        async listEvents() {
+          return [];
+        },
+        async listActiveContent() {
+          return [];
+        },
+      },
+      health,
+      resolvePrincipal,
+    });
+
+    const response = await server.inject({
+      method: "POST",
+      url: "/v1/commands",
+      headers: { [PRINCIPAL_HEADER]: PRINCIPAL.id },
+      payload: {
+        protocolVersion: 1,
+        commandId: "command-before-migrations",
+        commandType: "conversation.create",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: {},
+      },
+    });
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({ error: "Agent service is not ready." });
+    expect(execute).not.toHaveBeenCalled();
     await server.close();
   });
 
@@ -239,6 +365,7 @@ describe("Agent server HTTP boundary", () => {
     const server = createAgentServer({ application, health, resolvePrincipal });
     const address = await server.listen({ host: "127.0.0.1", port: 0 });
     health.markLive();
+    health.markMigrationsComplete();
     let httpClose: Promise<void> | undefined;
     const startHttpClose = (): Promise<void> => (httpClose ??= server.close());
     const lifecycle = createAgentServerLifecycle({
@@ -280,7 +407,7 @@ describe("Agent server HTTP boundary", () => {
   });
 
   it("accepts a create-conversation command through the shared protocol", async () => {
-    const received: AgentCommandV1[] = [];
+    const received: AgentCommand[] = [];
     const receivedPrincipals: AgentPrincipal[] = [];
     const application: AgentServerApplication = {
       async execute(command, principal) {

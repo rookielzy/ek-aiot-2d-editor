@@ -5,14 +5,19 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 
 import {
   AGENT_PROTOCOL_VERSION,
+  AGENT_PROTOCOL_V2,
   AGENT_TOOL_CATALOG_VERSION,
   agentCapabilitiesV1Schema,
+  agentCapabilitiesV2Schema,
   agentCommandAcceptanceSchema,
   agentCommandV1Schema,
+  agentCommandV2Schema,
   agentEventSubscriptionRequestSchema,
   parseAgentCommandV1,
+  parseAgentCommandV2,
   parseAgentEventSubscriptionRequest,
-  type AgentCommandV1,
+  type AgentCommand,
+  type AgentConversationSettings,
   type AgentCommandAcceptance,
   type ActiveContentBlock,
   type AgentEvent,
@@ -27,7 +32,7 @@ import {
 import { noopOperationalLogger, type OperationalLogger } from "./operational-logger.js";
 
 export interface AgentServerApplication {
-  execute(command: AgentCommandV1, principal: AgentPrincipal): Promise<AgentCommandAcceptance>;
+  execute(command: AgentCommand, principal: AgentPrincipal): Promise<AgentCommandAcceptance>;
   listEvents(
     documentRef: string,
     afterCursor: string | undefined,
@@ -58,6 +63,7 @@ export interface CreateAgentServerOptions {
   health?: AgentServerHealth;
   logger?: OperationalLogger;
   resolvePrincipal?: AgentPrincipalResolver;
+  conversationSettings?: Readonly<AgentConversationSettings>;
 }
 
 const errorResponseSchema = {
@@ -84,6 +90,32 @@ const readinessResponseSchema = {
   },
 } as const;
 
+const agentThinkingCapabilityResponseSchema = {
+  type: agentCapabilitiesV2Schema.properties.capabilities.properties.thinking.type,
+  properties: agentCapabilitiesV2Schema.properties.capabilities.properties.thinking.properties,
+  required: agentCapabilitiesV2Schema.properties.capabilities.properties.thinking.required,
+  additionalProperties:
+    agentCapabilitiesV2Schema.properties.capabilities.properties.thinking.additionalProperties,
+} as const;
+
+const agentCapabilitiesV2ResponseSchema = {
+  type: agentCapabilitiesV2Schema.type,
+  properties: {
+    protocolVersion: agentCapabilitiesV2Schema.properties.protocolVersion,
+    toolCatalogVersion: agentCapabilitiesV2Schema.properties.toolCatalogVersion,
+    capabilities: {
+      type: agentCapabilitiesV2Schema.properties.capabilities.type,
+      properties: {
+        rawReasoning: agentCapabilitiesV2Schema.properties.capabilities.properties.rawReasoning,
+        thinking: agentThinkingCapabilityResponseSchema,
+      },
+      additionalProperties: agentCapabilitiesV2Schema.properties.capabilities.additionalProperties,
+    },
+  },
+  required: agentCapabilitiesV2Schema.required,
+  additionalProperties: agentCapabilitiesV2Schema.additionalProperties,
+} as const;
+
 function acceptanceStatusCode(acceptance: AgentCommandAcceptance): 200 | 202 | 409 {
   if (acceptance.status === "accepted") return 202;
   if (acceptance.status === "duplicate") return 200;
@@ -101,6 +133,9 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
   const logger = options.logger ?? noopOperationalLogger;
   const requestStartedAt = new WeakMap<FastifyRequest, number>();
   const activeEventStreams = new Set<FastifyReply["raw"]>();
+  const protocolVersion = options.conversationSettings ? AGENT_PROTOCOL_V2 : AGENT_PROTOCOL_VERSION;
+  const commandSchema = options.conversationSettings ? agentCommandV2Schema : agentCommandV1Schema;
+  const parseCommand = options.conversationSettings ? parseAgentCommandV2 : parseAgentCommandV1;
 
   server.addHook("onRequest", async (request, reply) => {
     requestStartedAt.set(request, performance.now());
@@ -166,16 +201,49 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
 
   const sendDocumentAccessDenied = async (reply: FastifyReply): Promise<FastifyReply> =>
     reply.code(404).send({ error: "Agent resource is unavailable." });
+  const acceptsAgentRequests = async (reply: FastifyReply): Promise<boolean> => {
+    if (!options.health) return true;
+    const readiness = await options.health.checkReadiness();
+    if (readiness.status === "ready") return true;
+    await reply.code(503).send({ error: "Agent service is not ready." });
+    return false;
+  };
 
   server.get(
     "/v1/capabilities",
     {
       schema: {
-        response: { 200: agentCapabilitiesV1Schema, 401: errorResponseSchema },
+        response: options.conversationSettings
+          ? {
+              200: agentCapabilitiesV2ResponseSchema,
+              401: errorResponseSchema,
+              503: errorResponseSchema,
+            }
+          : {
+              200: agentCapabilitiesV1Schema,
+              401: errorResponseSchema,
+              503: errorResponseSchema,
+            },
       },
     },
     async (request, reply) => {
+      if (!(await acceptsAgentRequests(reply))) return reply;
       if (!(await resolveRequestPrincipal(request, reply))) return reply;
+      if (options.conversationSettings) {
+        return {
+          protocolVersion: AGENT_PROTOCOL_V2,
+          toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
+          capabilities: {
+            rawReasoning: true as const,
+            thinking: {
+              supportedModes: ["enabled", "disabled"] as const,
+              supportedEfforts: ["low", "high", "max"] as const,
+              defaultMode: options.conversationSettings.thinkingMode,
+              defaultEffort: options.conversationSettings.reasoningEffort,
+            },
+          },
+        };
+      }
       return {
         protocolVersion: AGENT_PROTOCOL_VERSION,
         toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
@@ -188,24 +256,23 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
     "/v1/commands",
     {
       schema: {
-        body: agentCommandV1Schema,
+        body: commandSchema,
         response: {
           200: agentCommandAcceptanceSchema,
           202: agentCommandAcceptanceSchema,
           409: agentCommandAcceptanceSchema,
           401: errorResponseSchema,
           404: errorResponseSchema,
+          503: errorResponseSchema,
         },
       },
     },
     async (request, reply) => {
+      if (!(await acceptsAgentRequests(reply))) return reply;
       const principal = await resolveRequestPrincipal(request, reply);
       if (!principal) return reply;
       try {
-        const acceptance = await options.application.execute(
-          parseAgentCommandV1(request.body),
-          principal,
-        );
+        const acceptance = await options.application.execute(parseCommand(request.body), principal);
         return reply.code(acceptanceStatusCode(acceptance)).send(acceptance);
       } catch (error) {
         if (error instanceof AgentDocumentAccessDeniedError) {
@@ -221,10 +288,15 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
     {
       schema: {
         querystring: agentEventSubscriptionRequestSchema,
-        response: { 401: errorResponseSchema, 404: errorResponseSchema },
+        response: {
+          401: errorResponseSchema,
+          404: errorResponseSchema,
+          503: errorResponseSchema,
+        },
       },
     },
     async (request, reply) => {
+      if (!(await acceptsAgentRequests(reply))) return reply;
       const principal = await resolveRequestPrincipal(request, reply);
       if (!principal) return reply;
       const subscriptionRequest = parseAgentEventSubscriptionRequest(request.query);
@@ -301,7 +373,7 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
         if (structureChanged) {
           writeItem({
             streamItemType: "active_content_snapshot",
-            protocolVersion: AGENT_PROTOCOL_VERSION,
+            protocolVersion,
             documentRef: subscriptionRequest.documentRef,
             blocks,
           });
@@ -318,7 +390,7 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
           if (block.text.length > offset && block.text.startsWith(previousText)) {
             writeItem({
               streamItemType: "content_delta",
-              protocolVersion: AGENT_PROTOCOL_VERSION,
+              protocolVersion,
               documentRef: subscriptionRequest.documentRef,
               conversationId: block.conversationId,
               turnId: block.turnId,
@@ -354,7 +426,7 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
         }
         writeItem({
           streamItemType: "active_content_snapshot",
-          protocolVersion: AGENT_PROTOCOL_VERSION,
+          protocolVersion,
           documentRef: subscriptionRequest.documentRef,
           blocks: initialBlocks,
         });

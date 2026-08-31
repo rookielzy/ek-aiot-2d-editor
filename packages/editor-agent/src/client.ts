@@ -117,6 +117,7 @@ export interface AgentConversationSummary {
   status: "active" | "archived";
   updatedAt: string;
   lastUsedAt: string;
+  settings?: Readonly<AgentConversationSettings>;
 }
 
 export interface AgentClientSnapshot {
@@ -315,6 +316,7 @@ export function createAgentClient<TDocument = unknown>(
   const partialTurns = new Map<string, AgentPartialTurnSummary>();
   const deletedConversationIds = new Set<string>();
   const seenEventIds = new Set<string>();
+  const conversationSettingsProjectionVersions = new Map<string, number>();
   const activeBlocks = new Map<string, ActiveContentBlock & { text: string }>();
   const supersededAttempts = new Map<string, Set<string>>();
   const editorToolRuns = new Map<
@@ -1079,14 +1081,28 @@ export function createAgentClient<TDocument = unknown>(
   function projectConversationEvent(event: AgentEvent): boolean {
     if (event.eventType === "conversation.created") {
       deletedConversationIds.delete(event.conversationId);
+      conversationSettingsProjectionVersions.set(event.conversationId, 0);
       conversations.set(event.conversationId, {
         id: event.conversationId,
         title: event.payload.title,
         status: "active",
         updatedAt: event.occurredAt,
         lastUsedAt: event.occurredAt,
+        ...("settings" in event.payload ? { settings: { ...event.payload.settings } } : {}),
       });
       timelines.set(event.conversationId, timelines.get(event.conversationId) ?? []);
+      syncState();
+      return true;
+    }
+    if (event.eventType === "conversation.settings_updated") {
+      conversationSettingsProjectionVersions.set(
+        event.conversationId,
+        (conversationSettingsProjectionVersions.get(event.conversationId) ?? 0) + 1,
+      );
+      updateConversation(event.conversationId, {
+        settings: { ...event.payload },
+        updatedAt: event.occurredAt,
+      });
       syncState();
       return true;
     }
@@ -1123,6 +1139,7 @@ export function createAgentClient<TDocument = unknown>(
     }
     if (event.eventType === "conversation.deleted") {
       deletedConversationIds.add(event.conversationId);
+      conversationSettingsProjectionVersions.delete(event.conversationId);
       conversations.delete(event.conversationId);
       timelines.delete(event.conversationId);
       if (state.value.activeConversationId === event.conversationId) {
@@ -1514,7 +1531,18 @@ export function createAgentClient<TDocument = unknown>(
   }
 
   async function sendManagementCommand(command: AgentCommand): Promise<boolean> {
-    const acceptance = await options.config.transport.sendCommand(command);
+    let acceptance;
+    try {
+      acceptance = await options.config.transport.sendCommand(command);
+    } catch (error) {
+      report({
+        code: "transport_error",
+        severity: "error",
+        message: "Agent conversation command could not be sent.",
+        details: { cause: error instanceof Error ? error.message : String(error) },
+      });
+      return false;
+    }
     if (!rejected(acceptance)) return true;
     report({
       code: "command_rejected",
@@ -1531,13 +1559,15 @@ export function createAgentClient<TDocument = unknown>(
   ): Promise<boolean> {
     const capability = conversationSettingsCommandCapability;
     if (disposed || state.value.status !== "ready" || !capability) return false;
+    if (activeTurns.has(conversationId) || !conversations.has(conversationId)) return false;
     if (
       !capability.supportedModes.includes(settings.thinkingMode) ||
       !capability.supportedEfforts.includes(settings.reasoningEffort)
     ) {
       return false;
     }
-    return sendManagementCommand({
+    const projectionVersion = conversationSettingsProjectionVersions.get(conversationId) ?? 0;
+    const accepted = await sendManagementCommand({
       protocolVersion: AGENT_PROTOCOL_V2,
       commandId: createId(),
       commandType: "conversation.settings.update",
@@ -1545,6 +1575,12 @@ export function createAgentClient<TDocument = unknown>(
       conversationId,
       payload: settings,
     });
+    if (!accepted) return false;
+    if ((conversationSettingsProjectionVersions.get(conversationId) ?? 0) === projectionVersion) {
+      updateConversation(conversationId, { settings: { ...settings } });
+      syncState();
+    }
+    return true;
   }
 
   function activeConversationIdForLease(): string | undefined {
@@ -2223,6 +2259,7 @@ export function createAgentClient<TDocument = unknown>(
     disposed = true;
     unsubscribeTransport();
     seenEventIds.clear();
+    conversationSettingsProjectionVersions.clear();
     activeBlocks.clear();
     activeTurns.clear();
     partialTurns.clear();

@@ -19,6 +19,20 @@ const v1Capabilities: AgentCapabilities = {
   capabilities: { rawReasoning: true },
 };
 
+const v2ThinkingCapabilities: AgentCapabilities = {
+  protocolVersion: 2,
+  toolCatalogVersion: 4,
+  capabilities: {
+    rawReasoning: true,
+    thinking: {
+      supportedModes: ["enabled", "disabled"],
+      supportedEfforts: ["low", "high", "max"],
+      defaultMode: "enabled",
+      defaultEffort: "high",
+    },
+  },
+};
+
 class FakeAgentTransport implements AgentTransport {
   readonly commands: AgentCommand[] = [];
   readonly durableItems: unknown[] = [];
@@ -27,6 +41,7 @@ class FakeAgentTransport implements AgentTransport {
   subscriber?: AgentEventSubscriber;
   unsubscribed = false;
   readonly capabilities: AgentCapabilities;
+  commandBarrier?: Promise<void>;
 
   constructor(capabilities: AgentCapabilities = v1Capabilities) {
     this.capabilities = capabilities;
@@ -41,6 +56,7 @@ class FakeAgentTransport implements AgentTransport {
 
   async sendCommand(command: AgentCommand) {
     this.commands.push(command);
+    await this.commandBarrier;
     return { status: "accepted" as const, conversationId: command.conversationId };
   }
 
@@ -74,6 +90,16 @@ function event(
     correlationId: turnId,
     payload,
   };
+}
+
+function v2Event(
+  eventId: string,
+  cursor: string,
+  eventType: string,
+  payload: object,
+  turnId = "turn-1",
+): Record<string, unknown> {
+  return { ...event(eventId, cursor, eventType, payload, turnId), protocolVersion: 2 };
 }
 
 function config(
@@ -124,19 +150,7 @@ describe("Agent Client Core public lifecycle", () => {
   );
 
   it("exposes and sends conversation settings only after v2 thinking negotiation", async () => {
-    const serverCapabilities: AgentCapabilities = {
-      protocolVersion: 2,
-      toolCatalogVersion: 4,
-      capabilities: {
-        rawReasoning: true,
-        thinking: {
-          supportedModes: ["enabled", "disabled"],
-          supportedEfforts: ["low", "high", "max"],
-          defaultMode: "enabled",
-          defaultEffort: "high",
-        },
-      },
-    };
+    const serverCapabilities = v2ThinkingCapabilities;
     const transport = new FakeAgentTransport(serverCapabilities);
     const client = createAgentClient({ config: config(transport, serverCapabilities) });
 
@@ -157,6 +171,142 @@ describe("Agent Client Core public lifecycle", () => {
       conversationId: "conversation-default",
       payload: { thinkingMode: "disabled", reasoningEffort: "max" },
     });
+    client.dispose();
+  });
+
+  it("projects confirmed settings across acceptance, replay, archive, restore, and deletion", async () => {
+    const transport = new FakeAgentTransport(v2ThinkingCapabilities);
+    transport.durableItems.push(
+      v2Event("created-settings", "1", "conversation.created", {
+        title: "思考设置会话",
+        settings: { thinkingMode: "enabled", reasoningEffort: "high" },
+      }),
+      v2Event("selected-settings", "2", "conversation.selected", {}),
+    );
+    const client = createAgentClient({
+      config: config(transport, v2ThinkingCapabilities),
+    });
+
+    await client.start();
+    expect(client.getSnapshot().conversations[0]?.settings).toEqual({
+      thinkingMode: "enabled",
+      reasoningEffort: "high",
+    });
+
+    await expect(
+      client.getConversationSettingsCommandCapability()?.update("conversation-default", {
+        thinkingMode: "disabled",
+        reasoningEffort: "high",
+      }),
+    ).resolves.toBe(true);
+    expect(client.getSnapshot().conversations[0]?.settings).toEqual({
+      thinkingMode: "disabled",
+      reasoningEffort: "high",
+    });
+
+    transport.subscriber?.onItem(
+      v2Event("updated-settings", "3", "conversation.settings_updated", {
+        thinkingMode: "disabled",
+        reasoningEffort: "high",
+      }),
+    );
+    transport.subscriber?.onItem(v2Event("archived-settings", "4", "conversation.archived", {}));
+    transport.subscriber?.onItem(v2Event("restored-settings", "5", "conversation.restored", {}));
+    expect(client.getSnapshot().conversations[0]?.settings).toEqual({
+      thinkingMode: "disabled",
+      reasoningEffort: "high",
+    });
+
+    transport.subscriber?.onItem(v2Event("deleted-settings", "6", "conversation.deleted", {}));
+    transport.subscriber?.onItem(
+      v2Event("late-settings", "7", "conversation.settings_updated", {
+        thinkingMode: "enabled",
+        reasoningEffort: "max",
+      }),
+    );
+    expect(client.getSnapshot().conversations).toEqual([]);
+    client.dispose();
+  });
+
+  it("does not let an older command acceptance overwrite a newer durable settings event", async () => {
+    const transport = new FakeAgentTransport(v2ThinkingCapabilities);
+    transport.durableItems.push(
+      v2Event("created-settings", "1", "conversation.created", {
+        title: "思考设置会话",
+        settings: { thinkingMode: "enabled", reasoningEffort: "high" },
+      }),
+      v2Event("selected-settings", "2", "conversation.selected", {}),
+    );
+    const client = createAgentClient({
+      config: config(transport, v2ThinkingCapabilities),
+    });
+    await client.start();
+    let releaseCommand!: () => void;
+    transport.commandBarrier = new Promise<void>((resolve) => {
+      releaseCommand = resolve;
+    });
+
+    const update = client
+      .getConversationSettingsCommandCapability()!
+      .update("conversation-default", { thinkingMode: "disabled", reasoningEffort: "high" });
+    await vi.waitFor(() => {
+      expect(transport.commands.at(-1)?.commandType).toBe("conversation.settings.update");
+    });
+    transport.subscriber?.onItem(
+      v2Event("newer-settings", "3", "conversation.settings_updated", {
+        thinkingMode: "enabled",
+        reasoningEffort: "max",
+      }),
+    );
+    releaseCommand();
+
+    await expect(update).resolves.toBe(true);
+    expect(client.getSnapshot().conversations[0]?.settings).toEqual({
+      thinkingMode: "enabled",
+      reasoningEffort: "max",
+    });
+    client.dispose();
+  });
+
+  it("does not send settings while a turn is active and recovers from transport errors", async () => {
+    const transport = new FakeAgentTransport(v2ThinkingCapabilities);
+    transport.durableItems.push(
+      v2Event("created-settings", "1", "conversation.created", {
+        title: "思考设置会话",
+        settings: { thinkingMode: "enabled", reasoningEffort: "high" },
+      }),
+      v2Event("selected-settings", "2", "conversation.selected", {}),
+      v2Event("started-settings", "3", "turn.started", { status: "running" }),
+    );
+    const onDiagnostic = vi.fn();
+    const client = createAgentClient({
+      config: { ...config(transport, v2ThinkingCapabilities), onDiagnostic },
+    });
+    await client.start();
+    const capability = client.getConversationSettingsCommandCapability();
+
+    await expect(
+      capability?.update("conversation-default", {
+        thinkingMode: "disabled",
+        reasoningEffort: "high",
+      }),
+    ).resolves.toBe(false);
+    expect(transport.commands).toEqual([]);
+
+    transport.subscriber?.onItem(
+      v2Event("completed-settings", "4", "turn.completed", { status: "completed" }),
+    );
+    transport.sendCommand = async () => {
+      throw new Error("network unavailable");
+    };
+    await expect(
+      capability?.update("conversation-default", {
+        thinkingMode: "disabled",
+        reasoningEffort: "high",
+      }),
+    ).resolves.toBe(false);
+    expect(client.getSnapshot().conversations[0]?.settings?.thinkingMode).toBe("enabled");
+    expect(onDiagnostic).toHaveBeenCalledWith(expect.objectContaining({ code: "transport_error" }));
     client.dispose();
   });
 

@@ -42,6 +42,10 @@ import {
   up as enforceJsonbArrays,
 } from "../migrations/014-enforce-jsonb-arrays.js";
 import {
+  down as rollbackConversationThinkingSettings,
+  up as applyConversationThinkingSettings,
+} from "../migrations/018-conversation-thinking-settings.js";
+import {
   createPgBossTurnWakeupPublisher,
   ensureTurnWakeupQueue,
   recoverActiveTurnWakeups,
@@ -146,6 +150,178 @@ describeDatabase("Agent server PostgreSQL application", () => {
     await database.deleteFrom("agent_conversations").execute();
     await database.deleteFrom("agent_commands").execute();
     await database.deleteFrom("agent_document_principals").execute();
+  });
+
+  it("persists v2 conversation settings, snapshots turns, and rejects active-turn updates", async () => {
+    const application = createApplication({
+      protocolVersion: 2,
+      conversationSettings: { thinkingMode: "enabled", reasoningEffort: "max" },
+    });
+    await application.execute({
+      protocolVersion: 2,
+      commandId: "create-thinking-conversation",
+      commandType: "conversation.create",
+      documentRef: "document-thinking",
+      conversationId: "conversation-thinking",
+      payload: {},
+    });
+
+    const createdEvents = await application.listEvents("document-thinking");
+    expect(createdEvents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          protocolVersion: 2,
+          eventType: "conversation.created",
+          payload: {
+            title: "新会话",
+            settings: { thinkingMode: "enabled", reasoningEffort: "max" },
+          },
+        }),
+      ]),
+    );
+
+    const updateCommand = {
+      protocolVersion: 2 as const,
+      commandId: "update-thinking-conversation",
+      commandType: "conversation.settings.update" as const,
+      documentRef: "document-thinking",
+      conversationId: "conversation-thinking",
+      payload: { thinkingMode: "disabled" as const, reasoningEffort: "max" as const },
+    };
+    await expect(application.execute(updateCommand)).resolves.toMatchObject({
+      status: "accepted",
+    });
+    await expect(application.execute(updateCommand)).resolves.toMatchObject({
+      status: "duplicate",
+    });
+    await expect(
+      application.execute({
+        ...updateCommand,
+        payload: { thinkingMode: "enabled", reasoningEffort: "max" },
+      }),
+    ).resolves.toMatchObject({ status: "rejected" });
+
+    const turnAcceptance = await application.execute({
+      protocolVersion: 2,
+      commandId: "start-thinking-turn",
+      commandType: "turn.start",
+      documentRef: "document-thinking",
+      conversationId: "conversation-thinking",
+      payload: { content: "Complete without reasoning." },
+    });
+    expect(turnAcceptance.turnId).toBeDefined();
+    await expect(
+      application.execute({
+        protocolVersion: 2,
+        commandId: "update-during-thinking-turn",
+        commandType: "conversation.settings.update",
+        documentRef: "document-thinking",
+        conversationId: "conversation-thinking",
+        payload: { thinkingMode: "enabled", reasoningEffort: "low" },
+      }),
+    ).resolves.toMatchObject({ status: "rejected" });
+
+    const persisted = await sql<{
+      thinking_mode: string;
+      reasoning_effort: string;
+      settings_events: number;
+      turn_thinking_mode: string;
+      turn_reasoning_effort: string;
+    }>`
+      select conversation.thinking_mode,
+             conversation.reasoning_effort,
+             (
+               select count(*)::integer from agent_events
+               where document_ref = 'document-thinking'
+                 and event_type = 'conversation.settings_updated'
+             ) as settings_events,
+             turn.thinking_mode as turn_thinking_mode,
+             turn.reasoning_effort as turn_reasoning_effort
+      from agent_conversations as conversation
+      join agent_turns as turn on turn.conversation_id = conversation.conversation_id
+      where conversation.document_ref = 'document-thinking'
+    `.execute(database);
+    expect(persisted.rows[0]).toEqual({
+      thinking_mode: "disabled",
+      reasoning_effort: "max",
+      settings_events: 1,
+      turn_thinking_mode: "disabled",
+      turn_reasoning_effort: "max",
+    });
+
+    const modelInputs: Array<{ thinkingMode: string; reasoningEffort: string }> = [];
+    const worker = createTurnWorker(
+      database,
+      createFakeAgentModel(async ({ thinkingSettings }, stream) => {
+        modelInputs.push(thinkingSettings);
+        await stream.emit({ kind: "assistant", text: "Done." });
+        return { status: "completed", reply: "Done." };
+      }),
+      { protocolVersion: 2 },
+    );
+    await worker.processTurn(turnAcceptance.turnId!);
+    expect(modelInputs).toEqual([{ thinkingMode: "disabled", reasoningEffort: "max" }]);
+  });
+
+  it("backfills legacy conversations and created events with deployment thinking defaults", async () => {
+    await rollbackConversationThinkingSettings(database);
+    let migrationApplied = false;
+    try {
+      const createdAt = new Date("2026-08-31T00:00:00.000Z");
+      await sql`
+        insert into agent_conversations (
+          document_ref, conversation_id, title, title_source, state,
+          last_used_at, created_at, updated_at, deleted_at
+        ) values (
+          'legacy-document', 'legacy-conversation', 'Legacy', 'manual', 'active',
+          ${createdAt}, ${createdAt}, ${createdAt}, null
+        )
+      `.execute(database);
+      await sql`
+        insert into agent_events (
+          event_id, event_type, document_ref, conversation_id, turn_id, batch_id,
+          occurred_at, causation_id, correlation_id, payload
+        ) values (
+          'legacy-created', 'conversation.created', 'legacy-document', 'legacy-conversation',
+          null, null, ${createdAt}, 'legacy-command', 'legacy-conversation',
+          ${JSON.stringify({ title: "Legacy" })}::jsonb
+        )
+      `.execute(database);
+
+      await applyConversationThinkingSettings(database, {
+        thinkingMode: "disabled",
+        reasoningEffort: "max",
+      });
+      migrationApplied = true;
+
+      const migrated = await sql<{
+        thinking_mode: string;
+        reasoning_effort: string;
+        payload: { title: string; settings: { thinkingMode: string; reasoningEffort: string } };
+      }>`
+          select conversation.thinking_mode,
+                 conversation.reasoning_effort,
+                 event.payload
+          from agent_conversations as conversation
+          join agent_events as event using (document_ref, conversation_id)
+          where conversation.document_ref = 'legacy-document'
+        `.execute(database);
+      expect(migrated.rows[0]).toEqual({
+        thinking_mode: "disabled",
+        reasoning_effort: "max",
+        payload: {
+          title: "Legacy",
+          settings: { thinkingMode: "disabled", reasoningEffort: "max" },
+        },
+      });
+    } finally {
+      if (!migrationApplied) {
+        await applyConversationThinkingSettings(database, {
+          thinkingMode: "enabled",
+          reasoningEffort: "high",
+        });
+      }
+    }
   });
 
   it("atomically claims one unowned document for exactly one Agent principal", async () => {

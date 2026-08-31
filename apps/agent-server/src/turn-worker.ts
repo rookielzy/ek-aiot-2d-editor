@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
-import { sql, type Kysely, type Selectable } from "kysely";
+import { sql, type Kysely, type Selectable, type Transaction } from "kysely";
 
-import { appendAgentEvent } from "./application.js";
+import { appendAgentEvent as appendPersistedAgentEvent } from "./application.js";
 import { AgentDocumentAccessDeniedError } from "./authorization.js";
 import { jsonbValue, type AgentDatabase, type AgentTurnsTable } from "./database.js";
 import { AgentModelError, modelRetryDelay } from "./model-error.js";
@@ -21,6 +21,7 @@ import {
   parseAgentPlanToolCall,
   type AgentEditorToolCall,
   type AgentEditorToolResult,
+  type AgentConversationSettings,
   type AgentPlanStep,
   type AgentPlanToolCall,
   type ReadOnlyEditorToolCall,
@@ -35,6 +36,7 @@ export interface AgentModelInput {
   conversationId: string;
   userMessage: string;
   toolResults: AgentEditorToolResult[];
+  thinkingSettings: AgentConversationSettings;
   context: ModelContextProjection;
   signal: AbortSignal;
 }
@@ -115,6 +117,7 @@ export interface CreateTurnWorkerOptions {
   modelRetryMaxDelayMs?: number;
   sleep?: (milliseconds: number) => Promise<void>;
   modelContext?: ModelContextProjectionOptions;
+  protocolVersion?: 1 | 2;
 }
 
 export function createFakeAgentModel(
@@ -196,6 +199,12 @@ export function createTurnWorker(
 ): TurnWorker {
   const clock = options.clock ?? (() => new Date());
   const eventId = options.eventId ?? randomUUID;
+  const protocolVersion = options.protocolVersion ?? 1;
+  const appendAgentEvent = (
+    transaction: Transaction<AgentDatabase>,
+    persistedEventId: string,
+    input: Parameters<typeof appendPersistedAgentEvent>[2],
+  ) => appendPersistedAgentEvent(transaction, persistedEventId, input, protocolVersion);
   const attemptId = options.attemptId ?? randomUUID;
   const editorToolCallId = options.editorToolCallId ?? randomUUID;
   const maxModelAttempts = options.maxModelAttempts ?? 2;
@@ -864,6 +873,10 @@ export function createTurnWorker(
                 conversationId: turn.conversation_id,
                 userMessage: currentUserMessage,
                 toolResults,
+                thinkingSettings: {
+                  thinkingMode: turn.thinking_mode,
+                  reasoningEffort: turn.reasoning_effort,
+                },
                 context,
                 signal: controller.signal,
               },
