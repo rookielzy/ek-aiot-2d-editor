@@ -56,6 +56,42 @@ function input(
   };
 }
 
+async function completeMoveToolLoop(options: {
+  thinkingSettings: AgentModelInput["thinkingSettings"];
+  toolCallId: string;
+  responses: readonly [readonly string[], readonly string[]];
+}) {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(streamResponse(options.responses[0]))
+    .mockResolvedValueOnce(streamResponse(options.responses[1]));
+  const model = createDeepSeekModel({ apiKey: "server-secret", fetch });
+  const modelInput = input(new AbortController().signal, options.thinkingSettings);
+
+  const first = await model.generate(modelInput, { emit: async () => undefined });
+  if (first.status !== "continue") throw new Error("Expected a tool continuation.");
+  const toolResult = {
+    toolCallId: options.toolCallId,
+    name: "nodes.move" as const,
+    status: "changed" as const,
+    summary: "Moved the title.",
+    data: { documentRevision: 8, targetIds: ["title"] },
+  };
+  modelInput.attemptId = "attempt-2";
+  modelInput.context.activeToolLoop = [
+    {
+      ...(first.reasoning !== undefined ? { reasoning: first.reasoning } : {}),
+      ...(first.reply !== undefined ? { assistantContent: first.reply } : {}),
+      assistantToolCalls: first.toolCalls,
+      toolResults: [toolResult],
+    },
+  ];
+  const second = await model.generate(modelInput, { emit: async () => undefined });
+  const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+
+  return { bodies, second, toolResult };
+}
+
 describe("DeepSeekModelAdapter", () => {
   it.each(["low", "high", "max"] as const)(
     "sends enabled thinking with the turn's %s reasoning effort",
@@ -140,6 +176,34 @@ describe("DeepSeekModelAdapter", () => {
       (message: { role?: string }) => message.role === "assistant",
     );
     expect(assistantMessage).not.toHaveProperty("reasoning_content");
+  });
+
+  it("rejects reasoning content returned for a disabled turn without emitting it", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(
+        streamResponse([
+          'data: {"choices":[{"delta":{"reasoning_content":"Unexpected reasoning."},"finish_reason":null}]}\n\n',
+          'data: {"choices":[{"delta":{"content":"Done."},"finish_reason":"stop"}]}\n\n',
+          "data: [DONE]\n\n",
+        ]),
+      );
+    const emit = vi.fn<AgentModelStream["emit"]>();
+
+    await expect(
+      createDeepSeekModel({ apiKey: "server-secret", fetch }).generate(
+        input(new AbortController().signal, {
+          thinkingMode: "disabled",
+          reasoningEffort: "max",
+        }),
+        { emit },
+      ),
+    ).rejects.toMatchObject({
+      code: "model_protocol_error",
+      retryable: false,
+      message: "The model returned a malformed streaming response.",
+    });
+    expect(emit).not.toHaveBeenCalled();
   });
 
   it("streams genuine reasoning and assistant content and returns usage", async () => {
@@ -296,6 +360,137 @@ describe("DeepSeekModelAdapter", () => {
         role: "tool",
         tool_call_id: "call-previous-move",
         content: JSON.stringify(modelInput.context.activeToolLoop[0]?.toolResults[0]),
+      },
+    ]);
+  });
+
+  it("rejects enabled tool calls that omit genuine reasoning content", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(
+        streamResponse([
+          'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-without-reasoning","type":"function","function":{"name":"nodes__move","arguments":"{\\"targetIds\\":[\\"title\\"],\\"delta\\":{\\"x\\":1,\\"y\\":0},\\"expectedRevision\\":1}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+          "data: [DONE]\n\n",
+        ]),
+      );
+
+    await expect(
+      createDeepSeekModel({ apiKey: "server-secret", fetch }).generate(input(), {
+        emit: async () => undefined,
+      }),
+    ).rejects.toMatchObject({
+      code: "model_protocol_error",
+      retryable: false,
+      message: "The model returned a malformed streaming response.",
+    });
+  });
+
+  it("completes an enabled tool loop with the same effort and genuine reasoning", async () => {
+    const { bodies, second, toolResult } = await completeMoveToolLoop({
+      thinkingSettings: { thinkingMode: "enabled", reasoningEffort: "low" },
+      toolCallId: "call-enabled-loop",
+      responses: [
+        [
+          'data: {"choices":[{"delta":{"reasoning_content":"Inspect the title before moving it."},"finish_reason":null}]}\n\n',
+          'data: {"choices":[{"delta":{"content":"I will move it.","tool_calls":[{"index":0,"id":"call-enabled-loop","type":"function","function":{"name":"nodes__move","arguments":"{\\"targetIds\\":[\\"title\\"],\\"delta\\":{\\"x\\":10,\\"y\\":0},\\"expectedRevision\\":7}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+          "data: [DONE]\n\n",
+        ],
+        [
+          'data: {"choices":[{"delta":{"reasoning_content":"The move succeeded."},"finish_reason":null}]}\n\n',
+          'data: {"choices":[{"delta":{"content":"The title was moved."},"finish_reason":"stop"}]}\n\n',
+          "data: [DONE]\n\n",
+        ],
+      ],
+    });
+
+    expect(second).toEqual({
+      status: "completed",
+      reasoning: "The move succeeded.",
+      reply: "The title was moved.",
+    });
+
+    expect(bodies).toHaveLength(2);
+    expect(bodies.map((body) => body.thinking)).toEqual([{ type: "enabled" }, { type: "enabled" }]);
+    expect(bodies.map((body) => body.reasoning_effort)).toEqual(["low", "low"]);
+    expect(bodies[1]?.tools).toEqual(bodies[0]?.tools);
+    expect(bodies[1]?.messages.slice(-2)).toEqual([
+      {
+        role: "assistant",
+        content: "I will move it.",
+        reasoning_content: "Inspect the title before moving it.",
+        tool_calls: [
+          {
+            id: "call-enabled-loop",
+            type: "function",
+            function: {
+              name: "nodes__move",
+              arguments: '{"targetIds":["title"],"delta":{"x":10,"y":0},"expectedRevision":7}',
+            },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        tool_call_id: "call-enabled-loop",
+        content: JSON.stringify(toolResult),
+      },
+    ]);
+  });
+
+  it("completes a disabled tool loop without reasoning or reasoning effort", async () => {
+    const { bodies, second, toolResult } = await completeMoveToolLoop({
+      thinkingSettings: { thinkingMode: "disabled", reasoningEffort: "max" },
+      toolCallId: "call-disabled-loop",
+      responses: [
+        [
+          'data: {"choices":[{"delta":{"content":"I will move it.","tool_calls":[{"index":0,"id":"call-disabled-loop","type":"function","function":{"name":"nodes__move","arguments":"{\\"targetIds\\":[\\"title\\"],\\"delta\\":{\\"x\\":10,\\"y\\":0},\\"expectedRevision\\":7}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+          "data: [DONE]\n\n",
+        ],
+        [
+          'data: {"choices":[{"delta":{"content":"The title was moved."},"finish_reason":"stop"}]}\n\n',
+          "data: [DONE]\n\n",
+        ],
+      ],
+    });
+
+    expect(second).toEqual({
+      status: "completed",
+      reply: "The title was moved.",
+    });
+
+    expect(bodies).toHaveLength(2);
+    expect(bodies.map((body) => body.thinking)).toEqual([
+      { type: "disabled" },
+      { type: "disabled" },
+    ]);
+    expect(bodies.every((body) => !("reasoning_effort" in body))).toBe(true);
+    expect(bodies[1]?.tools).toEqual(bodies[0]?.tools);
+    expect(
+      bodies.every((body) =>
+        body.messages.every(
+          (message: Record<string, unknown>) => !("reasoning_content" in message),
+        ),
+      ),
+    ).toBe(true);
+    expect(bodies[1]?.messages.slice(-2)).toEqual([
+      {
+        role: "assistant",
+        content: "I will move it.",
+        tool_calls: [
+          {
+            id: "call-disabled-loop",
+            type: "function",
+            function: {
+              name: "nodes__move",
+              arguments: '{"targetIds":["title"],"delta":{"x":10,"y":0},"expectedRevision":7}',
+            },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        tool_call_id: "call-disabled-loop",
+        content: JSON.stringify(toolResult),
       },
     ]);
   });

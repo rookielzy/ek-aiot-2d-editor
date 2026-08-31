@@ -269,6 +269,146 @@ describeDatabase("Agent server PostgreSQL application", () => {
     expect(modelInputs).toEqual([{ thinkingMode: "disabled", reasoningEffort: "max" }]);
   });
 
+  it("keeps one turn snapshot through retry, tool continuation, and a fresh Worker", async () => {
+    const documentRef = "document-frozen-turn-settings";
+    const conversationId = "conversation-frozen-turn-settings";
+    const application = createApplication({
+      protocolVersion: 2,
+      conversationSettings: { thinkingMode: "enabled", reasoningEffort: "low" },
+    });
+    await application.execute({
+      protocolVersion: 2,
+      commandId: "create-frozen-turn-conversation",
+      commandType: "conversation.create",
+      documentRef,
+      conversationId,
+      payload: {},
+    });
+    const oldTurn = await application.execute({
+      protocolVersion: 2,
+      commandId: "start-frozen-turn",
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "Inspect the workspace, then answer." },
+    });
+    if (!oldTurn.turnId) throw new Error("Expected turn.start to return a turnId.");
+
+    const observedSettings: Array<{ thinkingMode: string; reasoningEffort: string }> = [];
+    let generation = 0;
+    const retryingWorker = createTurnWorker(
+      database,
+      createFakeAgentModel((input) => {
+        observedSettings.push(input.thinkingSettings);
+        generation += 1;
+        if (generation === 1) {
+          throw new AgentModelError(
+            "model_service_unavailable",
+            "The model service is temporarily unavailable.",
+            true,
+          );
+        }
+        return {
+          status: "continue",
+          toolCalls: [
+            {
+              toolCallId: "provider-frozen-summary",
+              name: "workspace.get_summary",
+              arguments: {},
+            },
+          ],
+        };
+      }),
+      {
+        protocolVersion: 2,
+        maxModelAttempts: 2,
+        sleep: async () => undefined,
+        editorToolCallId: () => "internal-frozen-summary",
+      },
+    );
+    await expect(retryingWorker.processTurn(oldTurn.turnId)).resolves.toEqual({
+      status: "awaiting_tool_result",
+    });
+    expect(observedSettings).toEqual([
+      { thinkingMode: "enabled", reasoningEffort: "low" },
+      { thinkingMode: "enabled", reasoningEffort: "low" },
+    ]);
+
+    await database
+      .updateTable("agent_conversations")
+      .set({ thinking_mode: "disabled", reasoning_effort: "max" })
+      .where("document_ref", "=", documentRef)
+      .where("conversation_id", "=", conversationId)
+      .executeTakeFirstOrThrow();
+    await application.execute({
+      protocolVersion: 2,
+      commandId: "complete-frozen-summary",
+      commandType: "tool.result",
+      documentRef,
+      conversationId,
+      payload: {
+        turnId: oldTurn.turnId,
+        result: {
+          toolCallId: "internal-frozen-summary",
+          name: "workspace.get_summary",
+          status: "noop",
+          summary: "The workspace contains one title.",
+          data: {
+            documentRevision: 4,
+            snapshotRevision: 4,
+            nodeCount: 1,
+            selectedCount: 0,
+            materialCount: 0,
+          },
+        },
+      },
+    });
+
+    const freshWorkerGenerate = vi.fn(async (input, stream) => {
+      observedSettings.push(input.thinkingSettings);
+      await stream.emit({ kind: "assistant" as const, text: "The workspace is ready." });
+      return { status: "completed" as const, reply: "The workspace is ready." };
+    });
+    const freshWorker = createTurnWorker(database, createFakeAgentModel(freshWorkerGenerate), {
+      protocolVersion: 2,
+    });
+    await expect(freshWorker.processTurn(oldTurn.turnId)).resolves.toEqual({
+      status: "completed",
+    });
+    await expect(freshWorker.processTurn(oldTurn.turnId)).resolves.toEqual({
+      status: "already_terminal",
+    });
+    expect(freshWorkerGenerate).toHaveBeenCalledOnce();
+    expect(observedSettings).toEqual([
+      { thinkingMode: "enabled", reasoningEffort: "low" },
+      { thinkingMode: "enabled", reasoningEffort: "low" },
+      { thinkingMode: "enabled", reasoningEffort: "low" },
+    ]);
+
+    const newTurn = await application.execute({
+      protocolVersion: 2,
+      commandId: "start-new-settings-turn",
+      commandType: "turn.start",
+      documentRef,
+      conversationId,
+      payload: { content: "Answer without thinking." },
+    });
+    if (!newTurn.turnId) throw new Error("Expected the new turn to be accepted.");
+    const newTurnSettings: Array<{ thinkingMode: string; reasoningEffort: string }> = [];
+    await expect(
+      createTurnWorker(
+        database,
+        createFakeAgentModel(async (input, stream) => {
+          newTurnSettings.push(input.thinkingSettings);
+          await stream.emit({ kind: "assistant", text: "Done." });
+          return { status: "completed", reply: "Done." };
+        }),
+        { protocolVersion: 2 },
+      ).processTurn(newTurn.turnId),
+    ).resolves.toEqual({ status: "completed" });
+    expect(newTurnSettings).toEqual([{ thinkingMode: "disabled", reasoningEffort: "max" }]);
+  });
+
   it("orders concurrent settings updates by the durable event stream", async () => {
     const firstApplication = createApplication({ protocolVersion: 2 });
     const secondApplication = createApplication({ protocolVersion: 2 });
@@ -1426,6 +1566,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
     const turnIds = ["turn-active", "turn-new"];
     const messageIds = ["message-initial", "message-steering", "message-new"];
     const application = createApplication({
+      conversationSettings: { thinkingMode: "disabled", reasoningEffort: "max" },
       ids: {
         eventId: () => crypto.randomUUID(),
         turnId: () => turnIds.shift() ?? "unexpected-turn",
@@ -1496,12 +1637,22 @@ describeDatabase("Agent server PostgreSQL application", () => {
     expect(
       await database
         .selectFrom("agent_turns")
-        .select(["turn_id", "status"])
+        .select(["turn_id", "status", "thinking_mode", "reasoning_effort"])
         .orderBy("created_at")
         .execute(),
     ).toEqual([
-      { turn_id: "turn-active", status: "stopped" },
-      { turn_id: "turn-new", status: "queued" },
+      {
+        turn_id: "turn-active",
+        status: "stopped",
+        thinking_mode: "disabled",
+        reasoning_effort: "max",
+      },
+      {
+        turn_id: "turn-new",
+        status: "queued",
+        thinking_mode: "disabled",
+        reasoning_effort: "max",
+      },
     ]);
     expect((await application.listEvents("document-1")).map((event) => event.eventType)).toEqual([
       "conversation.created",
@@ -3595,30 +3746,40 @@ describeDatabase("Agent server PostgreSQL application", () => {
       .set({ batch_id: "batch-model-budget" })
       .where("turn_id", "=", acceptance.turnId)
       .executeTakeFirstOrThrow();
+    const modelSettings: Array<{ thinkingMode: string; reasoningEffort: string }> = [];
     const model = createScriptedAgentModel([
-      {
-        status: "continue",
-        toolCalls: [
-          {
-            toolCallId: "model-budget-plan",
-            name: "plan.replace",
-            arguments: {
-              steps: [{ stepId: "work", title: "执行任务", status: "in_progress" }],
+      (input) => {
+        modelSettings.push(input.thinkingSettings);
+        return {
+          status: "continue",
+          toolCalls: [
+            {
+              toolCallId: "model-budget-plan",
+              name: "plan.replace",
+              arguments: {
+                steps: [{ stepId: "work", title: "执行任务", status: "in_progress" }],
+              },
             },
-          },
-        ],
+          ],
+        };
       },
-      {
-        status: "continue",
-        toolCalls: [
-          {
-            toolCallId: "model-budget-progress",
-            name: "plan.update_step",
-            arguments: { stepId: "work", status: "completed" },
-          },
-        ],
+      (input) => {
+        modelSettings.push(input.thinkingSettings);
+        return {
+          status: "continue",
+          toolCalls: [
+            {
+              toolCallId: "model-budget-progress",
+              name: "plan.update_step",
+              arguments: { stepId: "work", status: "completed" },
+            },
+          ],
+        };
       },
-      { status: "completed", reply: "任务已经完成。" },
+      (input) => {
+        modelSettings.push(input.thinkingSettings);
+        return { status: "completed", reply: "任务已经完成。" };
+      },
     ]);
     const worker = createTurnWorker(database, model);
 
@@ -3688,7 +3849,18 @@ describeDatabase("Agent server PostgreSQL application", () => {
         (event) => event.eventType === "turn.continued",
       ),
     ).toHaveLength(1);
+    await database
+      .updateTable("agent_conversations")
+      .set({ thinking_mode: "disabled", reasoning_effort: "max" })
+      .where("document_ref", "=", "document-model-budget")
+      .where("conversation_id", "=", "conversation-model-budget")
+      .executeTakeFirstOrThrow();
     await expect(worker.processTurn(acceptance.turnId)).resolves.toEqual({ status: "completed" });
+    expect(modelSettings).toEqual([
+      { thinkingMode: "enabled", reasoningEffort: "high" },
+      { thinkingMode: "enabled", reasoningEffort: "high" },
+      { thinkingMode: "enabled", reasoningEffort: "high" },
+    ]);
   });
 
   it("pauses after the last allowed tool call without starting another model continuation", async () => {
@@ -4090,7 +4262,9 @@ describeDatabase("Agent server PostgreSQL application", () => {
       payload: { content: "触发不可重试参数错误" },
     });
     if (!acceptance.turnId) throw new Error("Expected turn.start to return a turnId.");
-    const generate = vi.fn(async () => {
+    const observedSettings: Array<{ thinkingMode: string; reasoningEffort: string }> = [];
+    const generate = vi.fn(async (input) => {
+      observedSettings.push(input.thinkingSettings);
       throw new AgentModelError(
         "model_invalid_parameters",
         "The model request parameters were rejected.",
@@ -4106,6 +4280,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
       }).processTurn(acceptance.turnId),
     ).resolves.toEqual({ status: "failed" });
     expect(generate).toHaveBeenCalledOnce();
+    expect(observedSettings).toEqual([{ thinkingMode: "enabled", reasoningEffort: "high" }]);
     expect(sleep).not.toHaveBeenCalled();
     expect((await application.listEvents("document-invalid-model")).at(-1)).toMatchObject({
       eventType: "turn.failed",

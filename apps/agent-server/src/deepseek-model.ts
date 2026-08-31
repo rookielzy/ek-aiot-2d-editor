@@ -434,6 +434,7 @@ export function createDeepSeekModel(options: CreateDeepSeekModelOptions): AgentM
         if (contentType !== "text/event-stream" || !response.body) throw protocolError();
 
         let reasoning = "";
+        let receivedReasoningContent = false;
         let reply = "";
         let finishReason: string | undefined;
         let usage: AgentModelUsage | undefined;
@@ -465,6 +466,8 @@ export function createDeepSeekModel(options: CreateDeepSeekModelOptions): AgentM
             const reasoningDelta = choice.delta.reasoning_content;
             if (reasoningDelta !== undefined && reasoningDelta !== null) {
               if (typeof reasoningDelta !== "string") throw protocolError();
+              if (input.thinkingSettings.thinkingMode === "disabled") throw protocolError();
+              receivedReasoningContent = true;
               reasoning += reasoningDelta;
               await stream.emit({ kind: "reasoning", text: reasoningDelta });
             }
@@ -491,6 +494,9 @@ export function createDeepSeekModel(options: CreateDeepSeekModelOptions): AgentM
           throw streamInterruptedError();
         }
         if (finishReason === "tool_calls") {
+          if (input.thinkingSettings.thinkingMode === "enabled" && !receivedReasoningContent) {
+            throw protocolError();
+          }
           return {
             status: "continue",
             ...(reasoning ? { reasoning } : {}),
