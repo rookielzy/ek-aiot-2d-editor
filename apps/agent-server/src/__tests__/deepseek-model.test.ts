@@ -57,7 +57,7 @@ function input(
 }
 
 describe("DeepSeekModelAdapter", () => {
-  it.each(["low", "max"] as const)(
+  it.each(["low", "high", "max"] as const)(
     "sends enabled thinking with the turn's %s reasoning effort",
     async (reasoningEffort) => {
       const fetch = vi

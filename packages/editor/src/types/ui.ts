@@ -215,6 +215,10 @@ export interface EditorMessages {
     thinkingMode: string;
     thinkingEnabled: string;
     thinkingDisabled: string;
+    reasoningEffort: string;
+    reasoningEffortLow: string;
+    reasoningEffortHigh: string;
+    reasoningEffortMax: string;
     thinkingUpdateFailed: string;
     activeConversations: string;
     archivedConversations: string;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseAgentEditorToolCall, type AgentEditorToolResult } from "@ek-aiot/agent-protocol";
 
 import { createDeepSeekModel } from "../deepseek-model.js";
+import { readAgentModelConfiguration } from "../model-config.js";
 import type { AgentModelInput, AgentModelStream } from "../turn-worker.js";
 
 const apiKey = process.env.DEEPSEEK_API_KEY?.trim() ?? "";
@@ -46,7 +47,10 @@ function smokeInput(attemptId: string, signal: AbortSignal): AgentModelInput {
 describe.skipIf(!smokeEnabled)("DeepSeek V4 Pro smoke", () => {
   it("returns thinking content and completes a tool loop", async () => {
     const modelName = process.env.DEEPSEEK_MODEL ?? "deepseek-v4-pro";
-    const reasoningEffort = process.env.DEEPSEEK_REASONING_EFFORT === "max" ? "max" : "high";
+    const reasoningEffort = readAgentModelConfiguration({
+      ...process.env,
+      AGENT_MODEL_PROVIDER: "deepseek",
+    }).conversationSettings.reasoningEffort;
     const requestBodies: unknown[] = [];
     const inspectingFetch: typeof globalThis.fetch = async (url, init) => {
       if (typeof init?.body !== "string") {

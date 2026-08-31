@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, type DeepReadonly } from "vue";
+import { computed, ref, useId, type DeepReadonly } from "vue";
+import type { AgentReasoningEffort } from "@ek-aiot/agent-protocol";
 import {
   Archive,
   ArchiveRestore,
@@ -46,7 +47,9 @@ const conversationPanelOpen = ref(false);
 const settingsPanelOpen = ref(false);
 const settingsChanging = ref(false);
 const pendingThinkingMode = ref<"enabled" | "disabled">();
+const pendingReasoningEffort = ref<AgentReasoningEffort>();
 const settingsError = ref<string>();
+const reasoningEffortGroupName = useId();
 const conversationView = ref<"active" | "archived">("active");
 const editingConversationId = ref<string>();
 const editingTitle = ref("");
@@ -121,12 +124,25 @@ const confirmedSettings = computed(
 const displayedThinkingMode = computed(
   () => pendingThinkingMode.value ?? confirmedSettings.value?.thinkingMode ?? "disabled",
 );
+const displayedReasoningEffort = computed(
+  () => pendingReasoningEffort.value ?? confirmedSettings.value?.reasoningEffort ?? "high",
+);
 const settingsDisabled = computed(
   () =>
     !ready.value ||
     settingsChanging.value ||
     Boolean(props.runtime.state.value.activeTurn) ||
     !activeConversation.value?.settings,
+);
+const reasoningEffortDisabled = computed(
+  () => settingsDisabled.value || displayedThinkingMode.value === "disabled",
+);
+const reasoningEffortOptions = computed(() =>
+  [
+    { value: "low" as const, label: props.messages.reasoningEffortLow },
+    { value: "high" as const, label: props.messages.reasoningEffortHigh },
+    { value: "max" as const, label: props.messages.reasoningEffortMax },
+  ].filter((option) => settingsCapability.value?.supportedEfforts.includes(option.value)),
 );
 const visibleConversations = computed(() =>
   props.runtime.state.value.conversations.filter(
@@ -263,6 +279,35 @@ async function toggleThinkingMode(): Promise<void> {
     settingsError.value = props.messages.thinkingUpdateFailed;
   } finally {
     pendingThinkingMode.value = undefined;
+    settingsChanging.value = false;
+  }
+}
+
+async function updateReasoningEffort(reasoningEffort: AgentReasoningEffort): Promise<void> {
+  const capability = settingsCapability.value;
+  const settings = confirmedSettings.value;
+  if (
+    !capability ||
+    !settings ||
+    reasoningEffortDisabled.value ||
+    settings.reasoningEffort === reasoningEffort ||
+    !capability.supportedEfforts.includes(reasoningEffort)
+  ) {
+    return;
+  }
+  pendingReasoningEffort.value = reasoningEffort;
+  settingsChanging.value = true;
+  settingsError.value = undefined;
+  try {
+    const accepted = await capability.update(activeConversation.value!.id, {
+      thinkingMode: settings.thinkingMode,
+      reasoningEffort,
+    });
+    if (!accepted) settingsError.value = props.messages.thinkingUpdateFailed;
+  } catch {
+    settingsError.value = props.messages.thinkingUpdateFailed;
+  } finally {
+    pendingReasoningEffort.value = undefined;
     settingsChanging.value = false;
   }
 }
@@ -540,6 +585,37 @@ async function confirmDelete(): Promise<void> {
           />
         </button>
       </div>
+      <fieldset class="mt-2 min-w-0">
+        <legend class="text-sm font-medium text-[var(--ek-text-primary)]">
+          {{ messages.reasoningEffort }}
+        </legend>
+        <div
+          data-testid="agent-reasoning-effort-group"
+          class="mt-1 grid grid-cols-3 rounded border border-[var(--ek-panel-border)]"
+        >
+          <label
+            v-for="option in reasoningEffortOptions"
+            :key="option.value"
+            class="min-w-0 border-l border-[var(--ek-panel-border)] first:border-l-0"
+          >
+            <input
+              :name="reasoningEffortGroupName"
+              type="radio"
+              class="peer sr-only"
+              :data-testid="`agent-reasoning-effort-${option.value}`"
+              :value="option.value"
+              :checked="displayedReasoningEffort === option.value"
+              :disabled="reasoningEffortDisabled"
+              @change="updateReasoningEffort(option.value)"
+            />
+            <span
+              class="flex min-h-11 min-w-0 cursor-pointer items-center justify-center px-2 text-sm text-[var(--ek-text-muted)] peer-checked:bg-[var(--ek-accent)] peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-[var(--ek-accent)] peer-disabled:cursor-not-allowed peer-disabled:opacity-40"
+            >
+              {{ option.label }}
+            </span>
+          </label>
+        </div>
+      </fieldset>
       <p
         v-if="settingsError"
         role="alert"

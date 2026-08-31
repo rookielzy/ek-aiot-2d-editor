@@ -335,46 +335,49 @@ describe("Agent protocol v1/v2", () => {
     ).toThrowError(/Agent capabilities/);
   });
 
-  it("accepts the complete v2 conversation settings command and events", () => {
-    const settings = { thinkingMode: "enabled", reasoningEffort: "max" } as const;
-    const command = {
-      protocolVersion: 2,
-      commandId: "settings-command-1",
-      commandType: "conversation.settings.update",
-      documentRef: "document-1",
-      conversationId: "conversation-1",
-      payload: settings,
-    } as const;
-    const createdEvent = {
-      streamItemType: "event",
-      protocolVersion: 2,
-      eventId: "conversation-created-1",
-      cursor: "cursor-1",
-      eventType: "conversation.created",
-      documentRef: "document-1",
-      conversationId: "conversation-1",
-      occurredAt: "2026-08-31T08:00:00.000Z",
-      causationId: "conversation-create-1",
-      correlationId: "conversation-1",
-      payload: { title: "设备布局", settings },
-    } as const;
-    const updatedEvent = {
-      ...createdEvent,
-      eventId: "conversation-settings-updated-1",
-      cursor: "cursor-2",
-      eventType: "conversation.settings_updated",
-      causationId: command.commandId,
-      payload: settings,
-    } as const;
+  it.each(["low", "high", "max"] as const)(
+    "accepts complete v2 conversation settings with %s effort",
+    (reasoningEffort) => {
+      const settings = { thinkingMode: "enabled", reasoningEffort } as const;
+      const command = {
+        protocolVersion: 2,
+        commandId: "settings-command-1",
+        commandType: "conversation.settings.update",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: settings,
+      } as const;
+      const createdEvent = {
+        streamItemType: "event",
+        protocolVersion: 2,
+        eventId: "conversation-created-1",
+        cursor: "cursor-1",
+        eventType: "conversation.created",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        occurredAt: "2026-08-31T08:00:00.000Z",
+        causationId: "conversation-create-1",
+        correlationId: "conversation-1",
+        payload: { title: "设备布局", settings },
+      } as const;
+      const updatedEvent = {
+        ...createdEvent,
+        eventId: "conversation-settings-updated-1",
+        cursor: "cursor-2",
+        eventType: "conversation.settings_updated",
+        causationId: command.commandId,
+        payload: settings,
+      } as const;
 
-    expect(parseAgentCommand(command)).toEqual(command);
-    expect(parseAgentCommandV2(command)).toEqual(command);
-    expect(() => parseAgentCommandV1(command)).toThrowError(/Agent command v1/);
-    expect(parseAgentStreamItem(createdEvent)).toEqual(createdEvent);
-    expect(parseAgentStreamItemV2(createdEvent)).toEqual(createdEvent);
-    expect(() => parseAgentStreamItemV1(createdEvent)).toThrowError(/Agent stream item v1/);
-    expect(parseAgentStreamItem(updatedEvent)).toEqual(updatedEvent);
-  });
+      expect(parseAgentCommand(command)).toEqual(command);
+      expect(parseAgentCommandV2(command)).toEqual(command);
+      expect(() => parseAgentCommandV1(command)).toThrowError(/Agent command v1/);
+      expect(parseAgentStreamItem(createdEvent)).toEqual(createdEvent);
+      expect(parseAgentStreamItemV2(createdEvent)).toEqual(createdEvent);
+      expect(() => parseAgentStreamItemV1(createdEvent)).toThrowError(/Agent stream item v1/);
+      expect(parseAgentStreamItem(updatedEvent)).toEqual(updatedEvent);
+    },
+  );
 
   it("does not treat v2 conversation settings as optional v1 fields", () => {
     expect(() =>
@@ -429,6 +432,7 @@ describe("Agent protocol v1/v2", () => {
   it.each([
     { thinkingMode: "automatic", reasoningEffort: "high" },
     { thinkingMode: "enabled", reasoningEffort: "medium" },
+    { thinkingMode: "enabled", reasoningEffort: "xhigh" },
     { thinkingMode: "enabled" },
     { thinkingMode: "enabled", reasoningEffort: "high", provider: "deepseek" },
   ])("rejects invalid v2 conversation settings payload %#", (payload) => {

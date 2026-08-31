@@ -55,9 +55,9 @@ pnpm test:agent-server:oci
 ```
 
 服务端可选配置：`DEEPSEEK_BASE_URL`、`DEEPSEEK_MODEL`（默认
-`deepseek-v4-pro`）、`DEEPSEEK_REASONING_EFFORT`（`high` 或 `max`）和
-`DEEPSEEK_REQUEST_TIMEOUT_MS`。thinking mode 固定启用。凭证只由
-`apps/agent-server` 的进程环境读取。
+`deepseek-v4-pro`）、`DEEPSEEK_REASONING_EFFORT`（`low`、`high` 或 `max`，默认
+`high`）和 `DEEPSEEK_REQUEST_TIMEOUT_MS`。该值用于固化新会话和升级时旧会话的默认思考强度；
+之后用户可按会话修改模式与强度。凭证只由 `apps/agent-server` 的进程环境读取。
 
 ## Agent 回合并发
 

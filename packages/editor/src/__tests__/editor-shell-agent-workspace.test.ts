@@ -1408,6 +1408,88 @@ describe("EditorShell Agent workspace", () => {
     mounted.app.unmount();
   });
 
+  it("selects every reasoning effort and preserves the selection while thinking is disabled", async () => {
+    const transport = new FakeAgentTransport(thinkingCapabilities);
+    const mounted = mountEditorShell({
+      agent: createAgentConfig(transport, "document-1", thinkingCapabilities),
+    });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')?.click();
+    await nextTick();
+    mounted.host
+      .querySelector<HTMLButtonElement>('[data-testid="agent-thinking-settings-button"]')
+      ?.click();
+    await nextTick();
+
+    const effortGroup = mounted.host.querySelector<HTMLElement>(
+      '[data-testid="agent-reasoning-effort-group"]',
+    );
+    const effort = (value: "low" | "high" | "max") =>
+      mounted.host.querySelector<HTMLInputElement>(
+        `[data-testid="agent-reasoning-effort-${value}"]`,
+      );
+    const toggle = mounted.host.querySelector<HTMLButtonElement>(
+      '[data-testid="agent-thinking-mode-toggle"]',
+    );
+
+    expect(effortGroup?.classList.contains("grid-cols-3")).toBe(true);
+    expect(effort("high")?.checked).toBe(true);
+    expect(new Set([effort("low")?.name, effort("high")?.name, effort("max")?.name]).size).toBe(1);
+    for (const [index, reasoningEffort] of (["low", "high", "max"] as const).entries()) {
+      expect(effort(reasoningEffort)?.type).toBe("radio");
+      effort(reasoningEffort)?.click();
+      await vi.waitFor(() => {
+        const settingsCommands = transport.commands.filter(
+          (command) => command.commandType === "conversation.settings.update",
+        );
+        expect(settingsCommands).toHaveLength(index + 1);
+        expect(settingsCommands[settingsCommands.length - 1]?.payload).toEqual({
+          thinkingMode: "enabled",
+          reasoningEffort,
+        });
+      });
+      await nextTick();
+      await vi.waitFor(() => {
+        expect(effort(reasoningEffort)?.checked).toBe(true);
+        expect([
+          effort("low")?.disabled,
+          effort("high")?.disabled,
+          effort("max")?.disabled,
+        ]).toEqual([false, false, false]);
+      });
+    }
+
+    toggle?.click();
+    await vi.waitFor(() => {
+      expect(toggle?.getAttribute("aria-checked")).toBe("false");
+      expect(effort("max")?.checked).toBe(true);
+      expect([effort("low")?.disabled, effort("high")?.disabled, effort("max")?.disabled]).toEqual([
+        true,
+        true,
+        true,
+      ]);
+    });
+    toggle?.click();
+    await vi.waitFor(() => {
+      expect(toggle?.getAttribute("aria-checked")).toBe("true");
+      expect(effort("max")?.checked).toBe(true);
+      expect(effort("max")?.disabled).toBe(false);
+    });
+
+    expect(
+      transport.commands
+        .filter((command) => command.commandType === "conversation.settings.update")
+        .map((command) => command.payload),
+    ).toEqual([
+      { thinkingMode: "enabled", reasoningEffort: "low" },
+      { thinkingMode: "enabled", reasoningEffort: "high" },
+      { thinkingMode: "enabled", reasoningEffort: "max" },
+      { thinkingMode: "disabled", reasoningEffort: "max" },
+      { thinkingMode: "enabled", reasoningEffort: "max" },
+    ]);
+    mounted.app.unmount();
+  });
+
   it.each(["rejected", "transport"] as const)(
     "rolls the thinking toggle back after a %s failure and allows retry",
     async (failure) => {

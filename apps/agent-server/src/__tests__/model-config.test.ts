@@ -22,25 +22,28 @@ describe("Agent model server configuration", () => {
     });
   });
 
-  it("reads the DeepSeek credential and thinking configuration only from server environment", () => {
-    expect(
-      readAgentModelConfiguration({
-        AGENT_MODEL_PROVIDER: "deepseek",
-        DEEPSEEK_API_KEY: " server-secret ",
-        DEEPSEEK_BASE_URL: " https://models.example.test/ ",
-        DEEPSEEK_MODEL: "deepseek-v4-pro",
-        DEEPSEEK_REASONING_EFFORT: "max",
-        DEEPSEEK_REQUEST_TIMEOUT_MS: "45000",
-      }),
-    ).toEqual({
-      provider: "deepseek",
-      conversationSettings: { thinkingMode: "enabled", reasoningEffort: "max" },
-      apiKey: "server-secret",
-      baseUrl: "https://models.example.test/",
-      model: "deepseek-v4-pro",
-      requestTimeoutMs: 45_000,
-    });
-  });
+  it.each(["low", "high", "max"] as const)(
+    "reads DeepSeek's %s default effort only from the server environment",
+    (reasoningEffort) => {
+      expect(
+        readAgentModelConfiguration({
+          AGENT_MODEL_PROVIDER: "deepseek",
+          DEEPSEEK_API_KEY: " server-secret ",
+          DEEPSEEK_BASE_URL: " https://models.example.test/ ",
+          DEEPSEEK_MODEL: "deepseek-v4-pro",
+          DEEPSEEK_REASONING_EFFORT: reasoningEffort,
+          DEEPSEEK_REQUEST_TIMEOUT_MS: "45000",
+        }),
+      ).toEqual({
+        provider: "deepseek",
+        conversationSettings: { thinkingMode: "enabled", reasoningEffort },
+        apiKey: "server-secret",
+        baseUrl: "https://models.example.test/",
+        model: "deepseek-v4-pro",
+        requestTimeoutMs: 45_000,
+      });
+    },
+  );
 
   it.each([
     [{ AGENT_MODEL_PROVIDER: "deepseek" }, "DEEPSEEK_API_KEY is required"],
@@ -49,6 +52,14 @@ describe("Agent model server configuration", () => {
         AGENT_MODEL_PROVIDER: "deepseek",
         DEEPSEEK_API_KEY: "secret",
         DEEPSEEK_REASONING_EFFORT: "medium",
+      },
+      "DEEPSEEK_REASONING_EFFORT must be low, high, or max",
+    ],
+    [
+      {
+        AGENT_MODEL_PROVIDER: "deepseek",
+        DEEPSEEK_API_KEY: "secret",
+        DEEPSEEK_REASONING_EFFORT: "xhigh",
       },
       "DEEPSEEK_REASONING_EFFORT must be low, high, or max",
     ],

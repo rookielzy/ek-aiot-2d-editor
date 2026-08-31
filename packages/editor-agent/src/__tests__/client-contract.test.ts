@@ -149,30 +149,33 @@ describe("Agent Client Core public lifecycle", () => {
     },
   );
 
-  it("exposes and sends conversation settings only after v2 thinking negotiation", async () => {
-    const serverCapabilities = v2ThinkingCapabilities;
-    const transport = new FakeAgentTransport(serverCapabilities);
-    const client = createAgentClient({ config: config(transport, serverCapabilities) });
+  it.each(["low", "high", "max"] as const)(
+    "sends the complete %s effort setting only after v2 thinking negotiation",
+    async (reasoningEffort) => {
+      const serverCapabilities = v2ThinkingCapabilities;
+      const transport = new FakeAgentTransport(serverCapabilities);
+      const client = createAgentClient({ config: config(transport, serverCapabilities) });
 
-    await expect(client.start()).resolves.toBe(true);
-    const capability = client.getConversationSettingsCommandCapability();
-    expect(capability).toBeDefined();
-    await expect(
-      capability?.update("conversation-default", {
-        thinkingMode: "disabled",
-        reasoningEffort: "max",
-      }),
-    ).resolves.toBe(true);
-    expect(transport.commands.at(-1)).toEqual({
-      protocolVersion: 2,
-      commandId: expect.any(String),
-      commandType: "conversation.settings.update",
-      documentRef: "document-1",
-      conversationId: "conversation-default",
-      payload: { thinkingMode: "disabled", reasoningEffort: "max" },
-    });
-    client.dispose();
-  });
+      await expect(client.start()).resolves.toBe(true);
+      const capability = client.getConversationSettingsCommandCapability();
+      expect(capability).toBeDefined();
+      await expect(
+        capability?.update("conversation-default", {
+          thinkingMode: "enabled",
+          reasoningEffort,
+        }),
+      ).resolves.toBe(true);
+      expect(transport.commands.at(-1)).toEqual({
+        protocolVersion: 2,
+        commandId: expect.any(String),
+        commandType: "conversation.settings.update",
+        documentRef: "document-1",
+        conversationId: "conversation-default",
+        payload: { thinkingMode: "enabled", reasoningEffort },
+      });
+      client.dispose();
+    },
+  );
 
   it("projects confirmed settings across acceptance, replay, archive, restore, and deletion", async () => {
     const transport = new FakeAgentTransport(v2ThinkingCapabilities);
@@ -195,26 +198,48 @@ describe("Agent Client Core public lifecycle", () => {
 
     await expect(
       client.getConversationSettingsCommandCapability()?.update("conversation-default", {
+        thinkingMode: "enabled",
+        reasoningEffort: "max",
+      }),
+    ).resolves.toBe(true);
+    expect(client.getSnapshot().conversations[0]?.settings).toEqual({
+      thinkingMode: "enabled",
+      reasoningEffort: "max",
+    });
+
+    await expect(
+      client.getConversationSettingsCommandCapability()?.update("conversation-default", {
         thinkingMode: "disabled",
-        reasoningEffort: "high",
+        reasoningEffort: "max",
       }),
     ).resolves.toBe(true);
     expect(client.getSnapshot().conversations[0]?.settings).toEqual({
       thinkingMode: "disabled",
-      reasoningEffort: "high",
+      reasoningEffort: "max",
     });
 
     transport.subscriber?.onItem(
       v2Event("updated-settings", "3", "conversation.settings_updated", {
         thinkingMode: "disabled",
-        reasoningEffort: "high",
+        reasoningEffort: "max",
       }),
     );
     transport.subscriber?.onItem(v2Event("archived-settings", "4", "conversation.archived", {}));
     transport.subscriber?.onItem(v2Event("restored-settings", "5", "conversation.restored", {}));
     expect(client.getSnapshot().conversations[0]?.settings).toEqual({
       thinkingMode: "disabled",
-      reasoningEffort: "high",
+      reasoningEffort: "max",
+    });
+
+    await expect(
+      client.getConversationSettingsCommandCapability()?.update("conversation-default", {
+        thinkingMode: "enabled",
+        reasoningEffort: "max",
+      }),
+    ).resolves.toBe(true);
+    expect(client.getSnapshot().conversations[0]?.settings).toEqual({
+      thinkingMode: "enabled",
+      reasoningEffort: "max",
     });
 
     transport.subscriber?.onItem(v2Event("deleted-settings", "6", "conversation.deleted", {}));
