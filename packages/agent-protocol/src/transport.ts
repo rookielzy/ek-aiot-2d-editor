@@ -1,12 +1,16 @@
+import { AGENT_TOOL_CATALOG_VERSION } from "./schemas.js";
+import type { AgentProtocolVersion } from "./negotiation.js";
 import type {
-  AgentCapabilities,
   AgentCommand,
   AgentCommandAcceptance,
   AgentEventSubscriptionRequest,
   AgentStreamItem,
 } from "./schemas.js";
 
-export type AgentCapabilityRequirements = AgentCapabilities;
+export interface AgentCapabilityRequirements {
+  supportedProtocolVersions: readonly AgentProtocolVersion[];
+  toolCatalogVersion: typeof AGENT_TOOL_CATALOG_VERSION;
+}
 
 export interface AgentEventSubscriber {
   onItem(item: unknown): void;

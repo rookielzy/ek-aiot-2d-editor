@@ -30,6 +30,48 @@ describe("Agent Client configuration", () => {
     ).toMatchObject({ enabled: true });
   });
 
+  it.each([
+    { protocolVersion: 2, toolCatalogVersion: 4, capabilities: {} },
+    {
+      protocolVersion: 2,
+      toolCatalogVersion: 4,
+      capabilities: {
+        rawReasoning: true,
+        thinking: {
+          supportedModes: ["enabled", "disabled"],
+          supportedEfforts: ["low", "high", "max"],
+          defaultMode: "enabled",
+          defaultEffort: "high",
+        },
+      },
+    },
+  ])("enables a valid v2 capability declaration %#", (serverCapabilities) => {
+    expect(
+      resolveAgentClientConfig({
+        documentRef: "document-1",
+        transport: {} as AgentTransport,
+        serverCapabilities,
+        documentCommitAdapter: { commitAgentDocument: vi.fn() },
+        onDiagnostic: vi.fn(),
+      }),
+    ).toMatchObject({ enabled: true });
+  });
+
+  it("rejects an unknown protocol version before enabling the client", () => {
+    expect(
+      resolveAgentClientConfig({
+        documentRef: "document-1",
+        transport: {} as AgentTransport,
+        serverCapabilities: { protocolVersion: 3, toolCatalogVersion: 4, capabilities: {} },
+        documentCommitAdapter: { commitAgentDocument: vi.fn() },
+        onDiagnostic: vi.fn(),
+      }),
+    ).toMatchObject({
+      enabled: false,
+      diagnostics: [expect.objectContaining({ code: "incompatible_server_capabilities" })],
+    });
+  });
+
   it("returns structured diagnostics for missing and incompatible fields", () => {
     expect(
       resolveAgentClientConfig({

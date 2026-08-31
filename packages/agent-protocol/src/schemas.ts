@@ -14,7 +14,17 @@ import {
 
 export { worldBoundsSchema, worldPointSchema } from "./schema-primitives.js";
 
-export const AGENT_PROTOCOL_VERSION = 1 as const;
+export const AGENT_PROTOCOL_V1 = 1 as const;
+export const AGENT_PROTOCOL_V2 = 2 as const;
+/** @deprecated Use AGENT_PROTOCOL_V1 for v1-only boundaries or a negotiated protocol version. */
+export const AGENT_PROTOCOL_VERSION = AGENT_PROTOCOL_V1;
+export const SUPPORTED_AGENT_PROTOCOL_VERSIONS = [AGENT_PROTOCOL_V1, AGENT_PROTOCOL_V2] as const;
+type SupportedAgentProtocolVersion = (typeof SUPPORTED_AGENT_PROTOCOL_VERSIONS)[number];
+type WithAgentProtocolVersion<T, Version extends SupportedAgentProtocolVersion> = T extends {
+  protocolVersion: unknown;
+}
+  ? Omit<T, "protocolVersion"> & { protocolVersion: Version }
+  : never;
 export const AGENT_TOOL_CATALOG_VERSION = 4 as const;
 export const PERSISTENT_CANVAS_TOOL_NAMES = [
   "nodes.create",
@@ -49,10 +59,10 @@ export const DEFAULT_MODEL_CONTINUATIONS = 24 as const;
 export const DEFAULT_TOOL_CALLS = 60 as const;
 export const DEFAULT_RUNTIME_MS = 600_000 as const;
 
-export const agentCapabilitiesSchema = {
+export const agentCapabilitiesV1Schema = {
   type: "object",
   properties: {
-    protocolVersion: { const: AGENT_PROTOCOL_VERSION },
+    protocolVersion: { const: AGENT_PROTOCOL_V1 },
     toolCatalogVersion: { const: AGENT_TOOL_CATALOG_VERSION },
     capabilities: {
       type: "object",
@@ -67,10 +77,119 @@ export const agentCapabilitiesSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+export const agentThinkingModeSchema = {
+  enum: ["enabled", "disabled"],
+} as const satisfies JSONSchema;
+
+export const agentReasoningEffortSchema = {
+  enum: ["low", "high", "max"],
+} as const satisfies JSONSchema;
+
+export const agentThinkingCapabilitySchema = {
+  type: "object",
+  properties: {
+    supportedModes: {
+      type: "array",
+      items: agentThinkingModeSchema,
+      minItems: 1,
+      uniqueItems: true,
+    },
+    supportedEfforts: {
+      type: "array",
+      items: agentReasoningEffortSchema,
+      minItems: 1,
+      uniqueItems: true,
+    },
+    defaultMode: agentThinkingModeSchema,
+    defaultEffort: agentReasoningEffortSchema,
+  },
+  required: ["supportedModes", "supportedEfforts", "defaultMode", "defaultEffort"],
+  additionalProperties: false,
+  allOf: [
+    {
+      if: { properties: { defaultMode: { const: "enabled" } }, required: ["defaultMode"] },
+      then: {
+        properties: { supportedModes: { type: "array", contains: { const: "enabled" } } },
+      },
+    },
+    {
+      if: { properties: { defaultMode: { const: "disabled" } }, required: ["defaultMode"] },
+      then: {
+        properties: { supportedModes: { type: "array", contains: { const: "disabled" } } },
+      },
+    },
+    {
+      if: { properties: { defaultEffort: { const: "low" } }, required: ["defaultEffort"] },
+      then: {
+        properties: { supportedEfforts: { type: "array", contains: { const: "low" } } },
+      },
+    },
+    {
+      if: { properties: { defaultEffort: { const: "high" } }, required: ["defaultEffort"] },
+      then: {
+        properties: { supportedEfforts: { type: "array", contains: { const: "high" } } },
+      },
+    },
+    {
+      if: { properties: { defaultEffort: { const: "max" } }, required: ["defaultEffort"] },
+      then: {
+        properties: { supportedEfforts: { type: "array", contains: { const: "max" } } },
+      },
+    },
+  ],
+} as const satisfies JSONSchema;
+
+export const agentCapabilitiesV2Schema = {
+  type: "object",
+  properties: {
+    protocolVersion: { const: AGENT_PROTOCOL_V2 },
+    toolCatalogVersion: { const: AGENT_TOOL_CATALOG_VERSION },
+    capabilities: {
+      type: "object",
+      properties: {
+        rawReasoning: { type: "boolean" },
+        thinking: agentThinkingCapabilitySchema,
+      },
+      additionalProperties: false,
+      allOf: [
+        {
+          if: {
+            properties: {
+              thinking: {
+                type: "object",
+                properties: {
+                  supportedModes: { type: "array", contains: { const: "enabled" } },
+                },
+                required: ["supportedModes"],
+              },
+            },
+            required: ["thinking"],
+          },
+          then: {
+            properties: { rawReasoning: { const: true } },
+            required: ["rawReasoning"],
+          },
+        },
+      ],
+    },
+  },
+  required: ["protocolVersion", "toolCatalogVersion", "capabilities"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const agentCapabilitiesSchema = {
+  anyOf: [agentCapabilitiesV1Schema, agentCapabilitiesV2Schema],
+} as const satisfies JSONSchema;
+
+export type AgentCapabilitiesV1 = FromSchema<typeof agentCapabilitiesV1Schema>;
+export type AgentCapabilitiesV2 = FromSchema<typeof agentCapabilitiesV2Schema>;
 export type AgentCapabilities = FromSchema<typeof agentCapabilitiesSchema>;
+export type AgentThinkingCapability = FromSchema<typeof agentThinkingCapabilitySchema>;
+export type AgentThinkingMode = FromSchema<typeof agentThinkingModeSchema>;
+export type AgentReasoningEffort = FromSchema<typeof agentReasoningEffortSchema>;
 
 const commandEnvelopeProperties = {
-  protocolVersion: { const: AGENT_PROTOCOL_VERSION },
+  protocolVersion: { enum: SUPPORTED_AGENT_PROTOCOL_VERSIONS },
   commandId: { type: "string", minLength: 1 },
   documentRef: { type: "string", minLength: 1 },
   conversationId: { type: "string", minLength: 1 },
@@ -90,6 +209,18 @@ const emptyPayloadSchema = {
   properties: {},
   additionalProperties: false,
 } as const;
+
+export const agentConversationSettingsSchema = {
+  type: "object",
+  properties: {
+    thinkingMode: agentThinkingModeSchema,
+    reasoningEffort: agentReasoningEffortSchema,
+  },
+  required: ["thinkingMode", "reasoningEffort"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export type AgentConversationSettings = FromSchema<typeof agentConversationSettingsSchema>;
 
 export const conversationCreateCommandSchema = {
   type: "object",
@@ -159,6 +290,18 @@ export const conversationDeleteCommandSchema = {
     ...commandEnvelopeProperties,
     commandType: { const: "conversation.delete" },
     payload: emptyPayloadSchema,
+  },
+  required: commandEnvelopeRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const conversationSettingsUpdateCommandSchema = {
+  type: "object",
+  properties: {
+    ...commandEnvelopeProperties,
+    protocolVersion: { const: AGENT_PROTOCOL_V2 },
+    commandType: { const: "conversation.settings.update" },
+    payload: agentConversationSettingsSchema,
   },
   required: commandEnvelopeRequired,
   additionalProperties: false,
@@ -1614,6 +1757,7 @@ export const agentCommandSchema = {
     conversationArchiveCommandSchema,
     conversationRestoreCommandSchema,
     conversationDeleteCommandSchema,
+    conversationSettingsUpdateCommandSchema,
     turnStartCommandSchema,
     turnSteerCommandSchema,
     turnStopCommandSchema,
@@ -1634,9 +1778,35 @@ export const agentCommandSchema = {
 } as const satisfies JSONSchema;
 export type AgentCommand = FromSchema<typeof agentCommandSchema>;
 
+export const agentCommandV1Schema = {
+  allOf: [
+    agentCommandSchema,
+    {
+      type: "object",
+      properties: { protocolVersion: { const: AGENT_PROTOCOL_V1 } },
+      required: ["protocolVersion"],
+    },
+  ],
+} as const satisfies JSONSchema;
+export const agentCommandV2Schema = {
+  allOf: [
+    agentCommandSchema,
+    {
+      type: "object",
+      properties: { protocolVersion: { const: AGENT_PROTOCOL_V2 } },
+      required: ["protocolVersion"],
+    },
+  ],
+} as const satisfies JSONSchema;
+export type AgentCommandV1 = WithAgentProtocolVersion<
+  Exclude<AgentCommand, { commandType: "conversation.settings.update" }>,
+  typeof AGENT_PROTOCOL_V1
+>;
+export type AgentCommandV2 = WithAgentProtocolVersion<AgentCommand, typeof AGENT_PROTOCOL_V2>;
+
 const eventEnvelopeProperties = {
   streamItemType: { const: "event" },
-  protocolVersion: { const: AGENT_PROTOCOL_VERSION },
+  protocolVersion: { enum: SUPPORTED_AGENT_PROTOCOL_VERSIONS },
   eventId: { type: "string", minLength: 1 },
   cursor: { type: "string", minLength: 1 },
   documentRef: { type: "string", minLength: 1 },
@@ -1661,10 +1831,11 @@ const eventEnvelopeRequired = [
   "correlationId",
 ] as const;
 
-const conversationCreatedEventSchema = {
+const conversationCreatedEventV1Schema = {
   type: "object",
   properties: {
     ...eventEnvelopeProperties,
+    protocolVersion: { const: AGENT_PROTOCOL_V1 },
     eventType: { const: "conversation.created" },
     payload: {
       type: "object",
@@ -1674,6 +1845,38 @@ const conversationCreatedEventSchema = {
       required: ["title"],
       additionalProperties: false,
     },
+  },
+  required: [...eventEnvelopeRequired, "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const conversationCreatedEventV2Schema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    protocolVersion: { const: AGENT_PROTOCOL_V2 },
+    eventType: { const: "conversation.created" },
+    payload: {
+      type: "object",
+      properties: {
+        title: { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" },
+        settings: agentConversationSettingsSchema,
+      },
+      required: ["title", "settings"],
+      additionalProperties: false,
+    },
+  },
+  required: [...eventEnvelopeRequired, "payload"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const conversationSettingsUpdatedEventSchema = {
+  type: "object",
+  properties: {
+    ...eventEnvelopeProperties,
+    protocolVersion: { const: AGENT_PROTOCOL_V2 },
+    eventType: { const: "conversation.settings_updated" },
+    payload: agentConversationSettingsSchema,
   },
   required: [...eventEnvelopeRequired, "payload"],
   additionalProperties: false,
@@ -2322,7 +2525,9 @@ const writeLeaseReleasedEventSchema = {
 
 export const agentEventSchema = {
   anyOf: [
-    conversationCreatedEventSchema,
+    conversationCreatedEventV1Schema,
+    conversationCreatedEventV2Schema,
+    conversationSettingsUpdatedEventSchema,
     conversationTitleUpdatedEventSchema,
     conversationLifecycleEventSchema,
     userMessageEventSchema,
@@ -2357,11 +2562,40 @@ export const agentEventSchema = {
 
 export type AgentEvent = FromSchema<typeof agentEventSchema>;
 
+export const agentEventV1Schema = {
+  allOf: [
+    agentEventSchema,
+    {
+      type: "object",
+      properties: { protocolVersion: { const: AGENT_PROTOCOL_V1 } },
+      required: ["protocolVersion"],
+    },
+  ],
+} as const satisfies JSONSchema;
+export const agentEventV2Schema = {
+  allOf: [
+    agentEventSchema,
+    {
+      type: "object",
+      properties: { protocolVersion: { const: AGENT_PROTOCOL_V2 } },
+      required: ["protocolVersion"],
+    },
+  ],
+} as const satisfies JSONSchema;
+export type AgentEventV1 = WithAgentProtocolVersion<
+  Exclude<AgentEvent, { protocolVersion: typeof AGENT_PROTOCOL_V2 }>,
+  typeof AGENT_PROTOCOL_V1
+>;
+export type AgentEventV2 = WithAgentProtocolVersion<
+  Exclude<AgentEvent, { protocolVersion: typeof AGENT_PROTOCOL_V1 }>,
+  typeof AGENT_PROTOCOL_V2
+>;
+
 export const contentDeltaSchema = {
   type: "object",
   properties: {
     streamItemType: { const: "content_delta" },
-    protocolVersion: { const: AGENT_PROTOCOL_VERSION },
+    protocolVersion: { enum: SUPPORTED_AGENT_PROTOCOL_VERSIONS },
     documentRef: { type: "string", minLength: 1 },
     conversationId: { type: "string", minLength: 1 },
     turnId: { type: "string", minLength: 1 },
@@ -2404,7 +2638,7 @@ export const activeContentSnapshotSchema = {
   type: "object",
   properties: {
     streamItemType: { const: "active_content_snapshot" },
-    protocolVersion: { const: AGENT_PROTOCOL_VERSION },
+    protocolVersion: { enum: SUPPORTED_AGENT_PROTOCOL_VERSIONS },
     documentRef: { type: "string", minLength: 1 },
     blocks: { type: "array", items: activeContentBlockSchema },
   },
@@ -2420,6 +2654,35 @@ export const agentStreamItemSchema = {
   anyOf: [agentEventSchema, contentDeltaSchema, activeContentSnapshotSchema],
 } as const satisfies JSONSchema;
 export type AgentStreamItem = FromSchema<typeof agentStreamItemSchema>;
+
+export const agentStreamItemV1Schema = {
+  allOf: [
+    agentStreamItemSchema,
+    {
+      type: "object",
+      properties: { protocolVersion: { const: AGENT_PROTOCOL_V1 } },
+      required: ["protocolVersion"],
+    },
+  ],
+} as const satisfies JSONSchema;
+export const agentStreamItemV2Schema = {
+  allOf: [
+    agentStreamItemSchema,
+    {
+      type: "object",
+      properties: { protocolVersion: { const: AGENT_PROTOCOL_V2 } },
+      required: ["protocolVersion"],
+    },
+  ],
+} as const satisfies JSONSchema;
+export type AgentStreamItemV1 = WithAgentProtocolVersion<
+  Exclude<AgentStreamItem, { protocolVersion: typeof AGENT_PROTOCOL_V2 }>,
+  typeof AGENT_PROTOCOL_V1
+>;
+export type AgentStreamItemV2 = WithAgentProtocolVersion<
+  Exclude<AgentStreamItem, { protocolVersion: typeof AGENT_PROTOCOL_V1 }>,
+  typeof AGENT_PROTOCOL_V2
+>;
 
 export const agentCommandAcceptanceSchema = {
   type: "object",

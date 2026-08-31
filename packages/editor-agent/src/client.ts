@@ -1,14 +1,16 @@
 import {
-  AGENT_PROTOCOL_VERSION,
+  AGENT_PROTOCOL_V2,
   AGENT_TOOL_CATALOG_VERSION,
+  SUPPORTED_AGENT_PROTOCOL_VERSIONS,
   isPersistentCanvasToolCall,
-  parseAgentCapabilities,
+  negotiateAgentProtocol,
   parseAgentEditorToolResult,
   parseAgentStreamItem,
   type ActionProposal,
   type ActiveContentBlock,
   type AgentAutonomyBudget,
   type AgentCommand,
+  type AgentConversationSettings,
   type AgentEditorToolCall,
   type AgentEditorToolResult,
   type AgentExecutionReceipt,
@@ -16,7 +18,10 @@ import {
   type AgentEvent,
   type AgentEventSubscription,
   type AgentPlanStep,
+  type AgentProtocolNegotiation,
+  type AgentReasoningEffort,
   type AgentStreamItem,
+  type AgentThinkingMode,
   type AgentWriteLease,
 } from "@ek-aiot/agent-protocol";
 
@@ -173,6 +178,9 @@ export interface AgentPartialTurnSummary {
 export interface AgentClient {
   getSnapshot(): Readonly<AgentClientSnapshot>;
   subscribe(listener: () => void): () => void;
+  getConversationSettingsCommandCapability():
+    | Readonly<AgentConversationSettingsCommandCapability>
+    | undefined;
   start(): Promise<boolean>;
   createConversation(): Promise<string>;
   selectConversation(conversationId: string): Promise<boolean>;
@@ -203,6 +211,13 @@ export interface AgentClient {
   stopAndCreateConversation(): Promise<string | undefined>;
   stopAndArchiveConversation(conversationId: string): Promise<boolean>;
   dispose(): void;
+}
+
+export interface AgentConversationSettingsCommandCapability {
+  supportedModes: readonly AgentThinkingMode[];
+  supportedEfforts: readonly AgentReasoningEffort[];
+  defaultSettings: Readonly<AgentConversationSettings>;
+  update(conversationId: string, settings: AgentConversationSettings): Promise<boolean>;
 }
 
 export interface CreateAgentClientOptions<TDocument = unknown> {
@@ -337,6 +352,10 @@ export function createAgentClient<TDocument = unknown>(
   let writeLeaseExpiryTimer: ReturnType<typeof setTimeout> | undefined;
   let writeLeaseRenewalInFlight = false;
   let startPromise: Promise<boolean> | undefined;
+  let protocolNegotiation: AgentProtocolNegotiation | undefined;
+  let conversationSettingsCommandCapability:
+    | Readonly<AgentConversationSettingsCommandCapability>
+    | undefined;
   let disposed = false;
   let replayCaughtUp = false;
   let documentRevision = options.toolPort?.getDocumentRevision?.() ?? 0;
@@ -350,6 +369,29 @@ export function createAgentClient<TDocument = unknown>(
 
   function report(diagnostic: AgentDiagnostic): void {
     options.config.onDiagnostic(diagnostic);
+  }
+
+  function negotiatedProtocolVersion(): AgentProtocolNegotiation["protocolVersion"] {
+    if (!protocolNegotiation) throw new Error("Agent protocol has not been negotiated.");
+    return protocolNegotiation.protocolVersion;
+  }
+
+  function exposeNegotiatedCapabilities(negotiation: AgentProtocolNegotiation): void {
+    protocolNegotiation = negotiation;
+    if (negotiation.mode !== "v2-thinking") {
+      conversationSettingsCommandCapability = undefined;
+      return;
+    }
+    const thinking = negotiation.serverCapabilities.capabilities.thinking;
+    conversationSettingsCommandCapability = Object.freeze({
+      supportedModes: Object.freeze([...thinking.supportedModes]),
+      supportedEfforts: Object.freeze([...thinking.supportedEfforts]),
+      defaultSettings: Object.freeze({
+        thinkingMode: thinking.defaultMode,
+        reasoningEffort: thinking.defaultEffort,
+      }),
+      update: updateConversationSettings,
+    });
   }
 
   function clearToolAttention(): void {
@@ -764,7 +806,7 @@ export function createAgentClient<TDocument = unknown>(
     if (existing?.decision === "pending") return;
     try {
       const accepted = await sendManagementCommand({
-        protocolVersion: AGENT_PROTOCOL_VERSION,
+        protocolVersion: negotiatedProtocolVersion(),
         commandId: createId(),
         commandType: "tool.request_approval",
         documentRef: options.config.documentRef,
@@ -999,7 +1041,7 @@ export function createAgentClient<TDocument = unknown>(
     if (state.value.activeConversationId === event.conversationId) syncState();
     const accepted = receipt
       ? await sendManagementCommand({
-          protocolVersion: AGENT_PROTOCOL_VERSION,
+          protocolVersion: negotiatedProtocolVersion(),
           commandId,
           commandType: "tool.receipt",
           documentRef: options.config.documentRef,
@@ -1007,7 +1049,7 @@ export function createAgentClient<TDocument = unknown>(
           payload: { turnId: event.turnId, receipt },
         })
       : await sendManagementCommand({
-          protocolVersion: AGENT_PROTOCOL_VERSION,
+          protocolVersion: negotiatedProtocolVersion(),
           commandId,
           commandType: "tool.result",
           documentRef: options.config.documentRef,
@@ -1436,6 +1478,18 @@ export function createAgentClient<TDocument = unknown>(
       });
       return;
     }
+    if (item.protocolVersion !== negotiatedProtocolVersion()) {
+      report({
+        code: "invalid_stream_item",
+        severity: "error",
+        message: "Agent stream item uses a protocol version different from the negotiation.",
+        details: {
+          negotiatedProtocolVersion: negotiatedProtocolVersion(),
+          receivedProtocolVersion: item.protocolVersion,
+        },
+      });
+      return;
+    }
     if (item.documentRef !== options.config.documentRef) {
       report({
         code: "mismatched_document_ref",
@@ -1471,6 +1525,28 @@ export function createAgentClient<TDocument = unknown>(
     return false;
   }
 
+  async function updateConversationSettings(
+    conversationId: string,
+    settings: AgentConversationSettings,
+  ): Promise<boolean> {
+    const capability = conversationSettingsCommandCapability;
+    if (disposed || state.value.status !== "ready" || !capability) return false;
+    if (
+      !capability.supportedModes.includes(settings.thinkingMode) ||
+      !capability.supportedEfforts.includes(settings.reasoningEffort)
+    ) {
+      return false;
+    }
+    return sendManagementCommand({
+      protocolVersion: AGENT_PROTOCOL_V2,
+      commandId: createId(),
+      commandType: "conversation.settings.update",
+      documentRef: options.config.documentRef,
+      conversationId,
+      payload: settings,
+    });
+  }
+
   function activeConversationIdForLease(): string | undefined {
     if (disposed || state.value.status !== "ready") return undefined;
     return state.value.activeConversationId;
@@ -1480,7 +1556,7 @@ export function createAgentClient<TDocument = unknown>(
     const conversationId = activeConversationIdForLease();
     if (!conversationId) return false;
     const acceptance = await options.config.transport.sendCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId: createId(),
       commandType: "write_lease.acquire",
       documentRef: options.config.documentRef,
@@ -1498,7 +1574,7 @@ export function createAgentClient<TDocument = unknown>(
     writeLeaseRenewalInFlight = true;
     try {
       const acceptance = await options.config.transport.sendCommand({
-        protocolVersion: AGENT_PROTOCOL_VERSION,
+        protocolVersion: negotiatedProtocolVersion(),
         commandId: createId(),
         commandType: "write_lease.renew",
         documentRef: options.config.documentRef,
@@ -1519,7 +1595,7 @@ export function createAgentClient<TDocument = unknown>(
     if (!conversationId || lease.status !== "owned") return false;
     stopWriteLeaseRenewal();
     const acceptance = await options.config.transport.sendCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId: createId(),
       commandType: "write_lease.release",
       documentRef: options.config.documentRef,
@@ -1536,7 +1612,7 @@ export function createAgentClient<TDocument = unknown>(
     const conversationId = activeConversationIdForLease();
     if (!conversationId) return false;
     const acceptance = await options.config.transport.sendCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId: createId(),
       commandType: "write_lease.takeover",
       documentRef: options.config.documentRef,
@@ -1564,7 +1640,7 @@ export function createAgentClient<TDocument = unknown>(
         ? "conversation-default"
         : `conversation-${generatedId}`;
     const accepted = await sendManagementCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId:
         conversationId === "conversation-default"
           ? "conversation-create-default"
@@ -1600,7 +1676,7 @@ export function createAgentClient<TDocument = unknown>(
 
   async function selectConversationWithoutGuard(conversationId: string): Promise<boolean> {
     const accepted = await sendManagementCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId: createId(),
       commandType: "conversation.select",
       documentRef: options.config.documentRef,
@@ -1615,7 +1691,7 @@ export function createAgentClient<TDocument = unknown>(
     const normalizedTitle = title.trim();
     if (!normalizedTitle) throw new Error("Agent conversation title cannot be empty.");
     const accepted = await sendManagementCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId: createId(),
       commandType: "conversation.rename",
       documentRef: options.config.documentRef,
@@ -1637,7 +1713,7 @@ export function createAgentClient<TDocument = unknown>(
     commandType: "conversation.archive" | "conversation.restore",
   ): Promise<boolean> {
     const accepted = await sendManagementCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId: createId(),
       commandType,
       documentRef: options.config.documentRef,
@@ -1662,7 +1738,7 @@ export function createAgentClient<TDocument = unknown>(
 
   async function deleteConversation(conversationId: string): Promise<boolean> {
     const accepted = await sendManagementCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId: createId(),
       commandType: "conversation.delete",
       documentRef: options.config.documentRef,
@@ -1687,11 +1763,10 @@ export function createAgentClient<TDocument = unknown>(
     let transportFailed = false;
     try {
       const negotiated = await options.config.transport.negotiateCapabilities({
-        protocolVersion: AGENT_PROTOCOL_VERSION,
+        supportedProtocolVersions: SUPPORTED_AGENT_PROTOCOL_VERSIONS,
         toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
-        capabilities: { rawReasoning: true },
       });
-      parseAgentCapabilities(negotiated);
+      exposeNegotiatedCapabilities(negotiateAgentProtocol(negotiated));
       if (disposed) return false;
       let caughtUp!: () => void;
       let replayFailed!: (error: Error) => void;
@@ -1735,6 +1810,8 @@ export function createAgentClient<TDocument = unknown>(
       return true;
     } catch (error) {
       unsubscribeTransport();
+      protocolNegotiation = undefined;
+      conversationSettingsCommandCapability = undefined;
       if (disposed) return false;
       if (transportFailed) return false;
       state.value.status = "error";
@@ -1771,7 +1848,7 @@ export function createAgentClient<TDocument = unknown>(
     const acceptance = await options.config.transport.sendCommand(
       activeTurn
         ? {
-            protocolVersion: AGENT_PROTOCOL_VERSION,
+            protocolVersion: negotiatedProtocolVersion(),
             commandId: createId(),
             commandType: "turn.steer",
             documentRef: options.config.documentRef,
@@ -1780,7 +1857,7 @@ export function createAgentClient<TDocument = unknown>(
           }
         : partialTurn
           ? {
-              protocolVersion: AGENT_PROTOCOL_VERSION,
+              protocolVersion: negotiatedProtocolVersion(),
               commandId: createId(),
               commandType: "turn.continue",
               documentRef: options.config.documentRef,
@@ -1792,7 +1869,7 @@ export function createAgentClient<TDocument = unknown>(
               },
             }
           : {
-              protocolVersion: AGENT_PROTOCOL_VERSION,
+              protocolVersion: negotiatedProtocolVersion(),
               commandId: createId(),
               commandType: "turn.start",
               documentRef: options.config.documentRef,
@@ -1817,7 +1894,7 @@ export function createAgentClient<TDocument = unknown>(
     activeTurn: AgentTurnSummary,
   ): Promise<boolean> {
     const accepted = await sendManagementCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId: createId(),
       commandType: "turn.stop",
       documentRef: options.config.documentRef,
@@ -1844,7 +1921,7 @@ export function createAgentClient<TDocument = unknown>(
       return false;
     }
     return sendManagementCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId: createId(),
       commandType: "turn.continue",
       documentRef: options.config.documentRef,
@@ -1882,7 +1959,7 @@ export function createAgentClient<TDocument = unknown>(
       `local-interruption:${activeTurn.id}`,
     );
     return sendManagementCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId: createId(),
       commandType: "turn.interrupt",
       documentRef: options.config.documentRef,
@@ -1903,7 +1980,7 @@ export function createAgentClient<TDocument = unknown>(
     const nextDocumentRevision = options.toolPort?.getDocumentRevision?.() ?? documentRevision;
     documentRevision = nextDocumentRevision;
     return sendManagementCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId: createId(),
       commandType: "turn.resume",
       documentRef: options.config.documentRef,
@@ -1967,7 +2044,7 @@ export function createAgentClient<TDocument = unknown>(
       return invalidateClarification(currentRevision);
     }
     const accepted = await sendManagementCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId: createId(),
       commandType: "tool.resolve_clarification",
       documentRef: options.config.documentRef,
@@ -2005,7 +2082,7 @@ export function createAgentClient<TDocument = unknown>(
     const commandId = createId();
     editorToolRuns.set(result.toolCallId, { result, commandId });
     const accepted = await sendManagementCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId,
       commandType: "tool.result",
       documentRef: options.config.documentRef,
@@ -2024,7 +2101,7 @@ export function createAgentClient<TDocument = unknown>(
     const conversationId = state.value.activeConversationId;
     if (!pending || !conversationId) return false;
     return sendManagementCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId: createId(),
       commandType: "tool.resolve_approval",
       documentRef: options.config.documentRef,
@@ -2062,7 +2139,7 @@ export function createAgentClient<TDocument = unknown>(
     const normalizedContent = content.trim();
     if (!normalizedContent) throw new Error("Agent message cannot be empty.");
     return sendManagementCommand({
-      protocolVersion: AGENT_PROTOCOL_VERSION,
+      protocolVersion: negotiatedProtocolVersion(),
       commandId: createId(),
       commandType: "turn.stop_and_start",
       documentRef: options.config.documentRef,
@@ -2133,7 +2210,7 @@ export function createAgentClient<TDocument = unknown>(
     if (lease.status === "owned" && conversationId) {
       void options.config.transport
         .sendCommand({
-          protocolVersion: AGENT_PROTOCOL_VERSION,
+          protocolVersion: negotiatedProtocolVersion(),
           commandId: createId(),
           commandType: "write_lease.release",
           documentRef: options.config.documentRef,
@@ -2158,6 +2235,8 @@ export function createAgentClient<TDocument = unknown>(
     interruptedTurnIds.clear();
     conversations.clear();
     timelines.clear();
+    protocolNegotiation = undefined;
+    conversationSettingsCommandCapability = undefined;
     state.value = {
       status: "disposed",
       conversations: [],
@@ -2173,6 +2252,7 @@ export function createAgentClient<TDocument = unknown>(
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    getConversationSettingsCommandCapability: () => conversationSettingsCommandCapability,
     start,
     createConversation,
     selectConversation,

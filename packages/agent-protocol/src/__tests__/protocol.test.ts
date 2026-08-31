@@ -5,19 +5,25 @@ import {
   AGENT_TOOL_CATALOG_VERSION,
   agentToolAffectedObjectCount,
   isReadOnlyEditorToolCall,
+  negotiateAgentProtocol,
   parseAgentCapabilities,
+  parseAgentCapabilitiesV1,
   parseAgentCommand,
+  parseAgentCommandV1,
+  parseAgentCommandV2,
   parseAgentCommandAcceptance,
   parseAgentEditorToolCall,
   parseAgentEditorToolResult,
   parseAgentEventSubscriptionRequest,
   parseAgentPlanToolCall,
   parseAgentStreamItem,
+  parseAgentStreamItemV1,
+  parseAgentStreamItemV2,
   persistentCanvasToolTargetIds,
   type AgentEditorToolCall,
 } from "../index";
 
-describe("Agent protocol v1", () => {
+describe("Agent protocol v1/v2", () => {
   it("classifies observation tools as read-only without treating selection changes as reads", () => {
     expect(
       isReadOnlyEditorToolCall({
@@ -117,6 +123,398 @@ describe("Agent protocol v1", () => {
     expect(() => parseAgentCapabilities(capabilities)).toThrowError(/Agent capabilities/);
   });
 
+  it("keeps v1 capabilities closed against v2 thinking fields", () => {
+    expect(() =>
+      parseAgentCapabilities({
+        protocolVersion: 1,
+        toolCatalogVersion: 4,
+        capabilities: {
+          rawReasoning: true,
+          thinking: {
+            supportedModes: ["enabled"],
+            supportedEfforts: ["high"],
+            defaultMode: "enabled",
+            defaultEffort: "high",
+          },
+        },
+      }),
+    ).toThrowError(/Agent capabilities/);
+  });
+
+  it.each([
+    { defaultMode: "enabled", defaultEffort: "low" },
+    { defaultMode: "enabled", defaultEffort: "high" },
+    { defaultMode: "enabled", defaultEffort: "max" },
+    { defaultMode: "disabled", defaultEffort: "low" },
+    { defaultMode: "disabled", defaultEffort: "high" },
+    { defaultMode: "disabled", defaultEffort: "max" },
+  ] as const)(
+    "accepts v2 thinking capabilities with $defaultMode and $defaultEffort defaults",
+    ({ defaultMode, defaultEffort }) => {
+      const capabilities = {
+        protocolVersion: 2,
+        toolCatalogVersion: 4,
+        capabilities: {
+          rawReasoning: true,
+          thinking: {
+            supportedModes: ["enabled", "disabled"],
+            supportedEfforts: ["low", "high", "max"],
+            defaultMode,
+            defaultEffort,
+          },
+        },
+      } as const;
+
+      expect(parseAgentCapabilities(capabilities)).toEqual(capabilities);
+      expect(() => parseAgentCapabilitiesV1(capabilities)).toThrowError(/Agent capabilities v1/);
+    },
+  );
+
+  it("accepts a v2 base capability without thinking settings", () => {
+    const capabilities = {
+      protocolVersion: 2,
+      toolCatalogVersion: 4,
+      capabilities: {},
+    } as const;
+
+    expect(parseAgentCapabilities(capabilities)).toEqual(capabilities);
+  });
+
+  it("accepts disabled-only v2 thinking without raw reasoning transport", () => {
+    const capabilities = {
+      protocolVersion: 2,
+      toolCatalogVersion: 4,
+      capabilities: {
+        thinking: {
+          supportedModes: ["disabled"],
+          supportedEfforts: ["high"],
+          defaultMode: "disabled",
+          defaultEffort: "high",
+        },
+      },
+    } as const;
+
+    expect(parseAgentCapabilities(capabilities)).toEqual(capabilities);
+  });
+
+  it.each([
+    {
+      capabilities: {
+        thinking: {
+          supportedModes: [],
+          supportedEfforts: ["high"],
+          defaultMode: "disabled",
+          defaultEffort: "high",
+        },
+      },
+    },
+    {
+      capabilities: {
+        thinking: {
+          supportedModes: ["disabled"],
+          supportedEfforts: [],
+          defaultMode: "disabled",
+          defaultEffort: "high",
+        },
+      },
+    },
+    {
+      capabilities: {
+        thinking: {
+          supportedModes: ["disabled", "disabled"],
+          supportedEfforts: ["high"],
+          defaultMode: "disabled",
+          defaultEffort: "high",
+        },
+      },
+    },
+    {
+      capabilities: {
+        thinking: {
+          supportedModes: ["disabled"],
+          supportedEfforts: ["high", "high"],
+          defaultMode: "disabled",
+          defaultEffort: "high",
+        },
+      },
+    },
+    {
+      capabilities: {
+        rawReasoning: true,
+        thinking: {
+          supportedModes: ["automatic"],
+          supportedEfforts: ["high"],
+          defaultMode: "automatic",
+          defaultEffort: "high",
+        },
+      },
+    },
+    {
+      capabilities: {
+        rawReasoning: true,
+        thinking: {
+          supportedModes: ["enabled"],
+          supportedEfforts: ["medium"],
+          defaultMode: "enabled",
+          defaultEffort: "medium",
+        },
+      },
+    },
+    {
+      capabilities: {
+        rawReasoning: true,
+        thinking: {
+          supportedModes: ["enabled"],
+          supportedEfforts: ["high"],
+          defaultMode: "disabled",
+          defaultEffort: "high",
+        },
+      },
+    },
+    {
+      capabilities: {
+        rawReasoning: true,
+        thinking: {
+          supportedModes: ["enabled"],
+          supportedEfforts: ["high"],
+          defaultMode: "enabled",
+          defaultEffort: "max",
+        },
+      },
+    },
+    {
+      capabilities: {
+        rawReasoning: false,
+        thinking: {
+          supportedModes: ["enabled"],
+          supportedEfforts: ["high"],
+          defaultMode: "enabled",
+          defaultEffort: "high",
+        },
+      },
+    },
+    {
+      capabilities: {
+        thinking: {
+          supportedModes: ["enabled"],
+          supportedEfforts: ["high"],
+          defaultMode: "enabled",
+          defaultEffort: "high",
+        },
+      },
+    },
+    {
+      capabilities: {
+        rawReasoning: true,
+        thinking: {
+          supportedModes: ["enabled"],
+          supportedEfforts: ["high"],
+          defaultMode: "enabled",
+        },
+      },
+    },
+    {
+      capabilities: {
+        rawReasoning: true,
+        thinking: {
+          supportedModes: ["enabled"],
+          supportedEfforts: ["high"],
+          defaultMode: "enabled",
+          defaultEffort: "high",
+          provider: "deepseek",
+        },
+      },
+    },
+  ])("rejects an invalid v2 thinking capability %#", ({ capabilities }) => {
+    expect(() =>
+      parseAgentCapabilities({
+        protocolVersion: 2,
+        toolCatalogVersion: 4,
+        capabilities,
+      }),
+    ).toThrowError(/Agent capabilities/);
+  });
+
+  it("accepts the complete v2 conversation settings command and events", () => {
+    const settings = { thinkingMode: "enabled", reasoningEffort: "max" } as const;
+    const command = {
+      protocolVersion: 2,
+      commandId: "settings-command-1",
+      commandType: "conversation.settings.update",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      payload: settings,
+    } as const;
+    const createdEvent = {
+      streamItemType: "event",
+      protocolVersion: 2,
+      eventId: "conversation-created-1",
+      cursor: "cursor-1",
+      eventType: "conversation.created",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      occurredAt: "2026-08-31T08:00:00.000Z",
+      causationId: "conversation-create-1",
+      correlationId: "conversation-1",
+      payload: { title: "设备布局", settings },
+    } as const;
+    const updatedEvent = {
+      ...createdEvent,
+      eventId: "conversation-settings-updated-1",
+      cursor: "cursor-2",
+      eventType: "conversation.settings_updated",
+      causationId: command.commandId,
+      payload: settings,
+    } as const;
+
+    expect(parseAgentCommand(command)).toEqual(command);
+    expect(parseAgentCommandV2(command)).toEqual(command);
+    expect(() => parseAgentCommandV1(command)).toThrowError(/Agent command v1/);
+    expect(parseAgentStreamItem(createdEvent)).toEqual(createdEvent);
+    expect(parseAgentStreamItemV2(createdEvent)).toEqual(createdEvent);
+    expect(() => parseAgentStreamItemV1(createdEvent)).toThrowError(/Agent stream item v1/);
+    expect(parseAgentStreamItem(updatedEvent)).toEqual(updatedEvent);
+  });
+
+  it("does not treat v2 conversation settings as optional v1 fields", () => {
+    expect(() =>
+      parseAgentCommand({
+        protocolVersion: 1,
+        commandId: "settings-command-1",
+        commandType: "conversation.settings.update",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: { thinkingMode: "enabled", reasoningEffort: "high" },
+      }),
+    ).toThrowError(/Agent command/);
+    expect(() =>
+      parseAgentStreamItem({
+        streamItemType: "event",
+        protocolVersion: 1,
+        eventId: "conversation-created-1",
+        cursor: "cursor-1",
+        eventType: "conversation.created",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        occurredAt: "2026-08-31T08:00:00.000Z",
+        causationId: "conversation-create-1",
+        correlationId: "conversation-1",
+        payload: {
+          title: "设备布局",
+          settings: { thinkingMode: "enabled", reasoningEffort: "high" },
+        },
+      }),
+    ).toThrowError(/Agent stream item/);
+  });
+
+  it("keeps the version-specific stream parsers closed", () => {
+    const v1Event = {
+      streamItemType: "event",
+      protocolVersion: 1,
+      eventId: "conversation-created-v1",
+      cursor: "cursor-v1",
+      eventType: "conversation.created",
+      documentRef: "document-1",
+      conversationId: "conversation-1",
+      occurredAt: "2026-08-31T08:00:00.000Z",
+      causationId: "conversation-create-v1",
+      correlationId: "conversation-1",
+      payload: { title: "v1 会话" },
+    } as const;
+
+    expect(parseAgentStreamItemV1(v1Event)).toEqual(v1Event);
+    expect(() => parseAgentStreamItemV2(v1Event)).toThrowError(/Agent stream item v2/);
+  });
+
+  it.each([
+    { thinkingMode: "automatic", reasoningEffort: "high" },
+    { thinkingMode: "enabled", reasoningEffort: "medium" },
+    { thinkingMode: "enabled" },
+    { thinkingMode: "enabled", reasoningEffort: "high", provider: "deepseek" },
+  ])("rejects invalid v2 conversation settings payload %#", (payload) => {
+    expect(() =>
+      parseAgentCommandV2({
+        protocolVersion: 2,
+        commandId: "settings-command-invalid",
+        commandType: "conversation.settings.update",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload,
+      }),
+    ).toThrowError(/Agent command v2/);
+  });
+
+  it("requires initial settings on a v2 conversation.created event", () => {
+    expect(() =>
+      parseAgentStreamItemV2({
+        streamItemType: "event",
+        protocolVersion: 2,
+        eventId: "conversation-created-v2",
+        cursor: "cursor-v2",
+        eventType: "conversation.created",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        occurredAt: "2026-08-31T08:00:00.000Z",
+        causationId: "conversation-create-v2",
+        correlationId: "conversation-1",
+        payload: { title: "v2 会话" },
+      }),
+    ).toThrowError(/Agent stream item v2/);
+  });
+
+  it.each([
+    {
+      capabilities: {
+        protocolVersion: 1,
+        toolCatalogVersion: 4,
+        capabilities: { rawReasoning: true },
+      },
+      mode: "v1-base",
+      supportsConversationSettings: false,
+    },
+    {
+      capabilities: { protocolVersion: 2, toolCatalogVersion: 4, capabilities: {} },
+      mode: "v2-base",
+      supportsConversationSettings: false,
+    },
+    {
+      capabilities: {
+        protocolVersion: 2,
+        toolCatalogVersion: 4,
+        capabilities: {
+          rawReasoning: true,
+          thinking: {
+            supportedModes: ["enabled", "disabled"],
+            supportedEfforts: ["low", "high", "max"],
+            defaultMode: "enabled",
+            defaultEffort: "high",
+          },
+        },
+      },
+      mode: "v2-thinking",
+      supportsConversationSettings: true,
+    },
+  ] as const)("negotiates $mode without changing tool catalog v4", (expected) => {
+    expect(negotiateAgentProtocol(expected.capabilities)).toMatchObject({
+      mode: expected.mode,
+      protocolVersion: expected.capabilities.protocolVersion,
+      toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
+      supportsConversationSettings: expected.supportsConversationSettings,
+    });
+  });
+
+  it("lets a v1-only client reject v2 and lets upgraded clients reject unknown versions", () => {
+    expect(() =>
+      negotiateAgentProtocol({ protocolVersion: 2, toolCatalogVersion: 4, capabilities: {} }, [1]),
+    ).toThrowError(/does not support Agent protocol v2/);
+    expect(() =>
+      negotiateAgentProtocol(
+        { protocolVersion: 3, toolCatalogVersion: 4, capabilities: {} },
+        [1, 2],
+      ),
+    ).toThrowError(/Agent capabilities/);
+  });
+
   it("accepts a versioned send-message command", () => {
     const command = {
       protocolVersion: 1,
@@ -128,6 +526,8 @@ describe("Agent protocol v1", () => {
     } as const;
 
     expect(parseAgentCommand(command)).toEqual(command);
+    expect(parseAgentCommandV1(command)).toEqual(command);
+    expect(() => parseAgentCommandV2(command)).toThrowError(/Agent command v2/);
   });
 
   it.each([

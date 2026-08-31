@@ -12,7 +12,7 @@ import {
   parseAgentEditorToolCall,
   parseAgentEditorToolResult,
   persistentCanvasToolTargetIds,
-  type AgentCommand,
+  type AgentCommandV1,
   type AgentCommandAcceptance,
   type AgentEvent,
   type ActiveContentBlock,
@@ -58,7 +58,7 @@ export interface CreatePostgresAgentApplicationOptions {
 }
 
 export interface PostgresAgentApplication extends AgentServerApplication {
-  execute(command: AgentCommand, principal?: AgentPrincipal): Promise<AgentCommandAcceptance>;
+  execute(command: AgentCommandV1, principal?: AgentPrincipal): Promise<AgentCommandAcceptance>;
   listEvents(
     documentRef: string,
     afterCursor?: string,
@@ -105,7 +105,7 @@ function decodeCursor(cursor: string): string {
   return databaseCursor;
 }
 
-function commandFingerprint(command: AgentCommand): string {
+function commandFingerprint(command: AgentCommandV1): string {
   const canonical = JSON.stringify({
     protocolVersion: command.protocolVersion,
     commandId: command.commandId,
@@ -374,7 +374,7 @@ export function createPostgresAgentApplication(
   }
 
   async function execute(
-    command: AgentCommand,
+    command: AgentCommandV1,
     principal?: AgentPrincipal,
   ): Promise<AgentCommandAcceptance> {
     const authorizationPrincipal = requestPrincipal(principal);

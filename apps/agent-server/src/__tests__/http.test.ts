@@ -2,7 +2,7 @@ import { request as httpRequest } from "node:http";
 
 import { describe, expect, it, vi } from "vitest";
 
-import type { AgentCommand } from "@ek-aiot/agent-protocol";
+import type { AgentCommandV1 } from "@ek-aiot/agent-protocol";
 
 import { AgentDocumentAccessDeniedError, type AgentPrincipal } from "../authorization.js";
 import { createAgentServerHealth } from "../health.js";
@@ -17,6 +17,40 @@ import {
 const PRINCIPAL: AgentPrincipal = { id: "user-1" };
 
 describe("Agent server HTTP boundary", () => {
+  it("keeps the v1 command endpoint closed against v2 settings commands", async () => {
+    const execute = vi.fn();
+    const server = createAgentServer({
+      application: {
+        execute,
+        async listEvents() {
+          return [];
+        },
+        async listActiveContent() {
+          return [];
+        },
+      },
+      resolvePrincipal,
+    });
+
+    const response = await server.inject({
+      method: "POST",
+      url: "/v1/commands",
+      headers: { [PRINCIPAL_HEADER]: PRINCIPAL.id },
+      payload: {
+        protocolVersion: 2,
+        commandId: "settings-command-1",
+        commandType: "conversation.settings.update",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: { thinkingMode: "enabled", reasoningEffort: "high" },
+      },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(execute).not.toHaveBeenCalled();
+    await server.close();
+  });
+
   it("reports process liveness without requiring an Agent principal", async () => {
     const health = createAgentServerHealth(async () => undefined);
     health.markLive();
@@ -246,7 +280,7 @@ describe("Agent server HTTP boundary", () => {
   });
 
   it("accepts a create-conversation command through the shared protocol", async () => {
-    const received: AgentCommand[] = [];
+    const received: AgentCommandV1[] = [];
     const receivedPrincipals: AgentPrincipal[] = [];
     const application: AgentServerApplication = {
       async execute(command, principal) {

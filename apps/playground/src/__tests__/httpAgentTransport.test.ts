@@ -31,7 +31,12 @@ describe("HTTP/SSE Agent transport", () => {
       fetch: fetchImplementation,
     });
 
-    await expect(transport.negotiateCapabilities(capabilities)).resolves.toEqual(capabilities);
+    await expect(
+      transport.negotiateCapabilities({
+        supportedProtocolVersions: [1, 2],
+        toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
+      }),
+    ).resolves.toEqual(capabilities);
     await expect(
       transport.sendCommand({
         protocolVersion: 1,

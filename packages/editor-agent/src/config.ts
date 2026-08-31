@@ -1,5 +1,5 @@
 import {
-  parseAgentCapabilities,
+  negotiateAgentProtocol,
   type AgentCapabilities,
   type AgentTransport,
 } from "@ek-aiot/agent-protocol";
@@ -79,6 +79,7 @@ export function resolveAgentClientConfig<TDocument = unknown>(
   if (input == null) return { enabled: false, diagnostics: [] };
 
   const diagnostics: AgentDiagnostic[] = [];
+  let serverCapabilities: AgentCapabilities | undefined;
   if (!input.documentRef?.trim()) {
     diagnostics.push(diagnostic("missing_document_ref", "Agent documentRef is required."));
   }
@@ -91,7 +92,7 @@ export function resolveAgentClientConfig<TDocument = unknown>(
     );
   } else {
     try {
-      parseAgentCapabilities(input.serverCapabilities);
+      serverCapabilities = negotiateAgentProtocol(input.serverCapabilities).serverCapabilities;
     } catch (error) {
       diagnostics.push({
         ...diagnostic(
@@ -113,14 +114,16 @@ export function resolveAgentClientConfig<TDocument = unknown>(
     );
   }
 
-  if (diagnostics.length > 0) return { enabled: false, diagnostics };
+  if (diagnostics.length > 0 || serverCapabilities === undefined) {
+    return { enabled: false, diagnostics };
+  }
 
   return {
     enabled: true,
     config: {
       documentRef: input.documentRef as string,
       transport: input.transport as AgentTransport,
-      serverCapabilities: parseAgentCapabilities(input.serverCapabilities),
+      serverCapabilities,
       documentCommitAdapter: input.documentCommitAdapter as DocumentCommitAdapter<TDocument>,
       onDiagnostic: input.onDiagnostic as AgentDiagnosticReceiver,
     },

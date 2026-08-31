@@ -4,6 +4,7 @@ import {
   AGENT_PROTOCOL_VERSION,
   AGENT_TOOL_CATALOG_VERSION,
   type AgentCapabilities,
+  type AgentCapabilityRequirements,
   type AgentCommand,
   type AgentEventSubscriber,
   type AgentEventSubscriptionRequest,
@@ -12,7 +13,7 @@ import {
 
 import { createAgentClient, type AgentClientConfig } from "../index";
 
-const capabilities: AgentCapabilities = {
+const v1Capabilities: AgentCapabilities = {
   protocolVersion: AGENT_PROTOCOL_VERSION,
   toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
   capabilities: { rawReasoning: true },
@@ -22,11 +23,20 @@ class FakeAgentTransport implements AgentTransport {
   readonly commands: AgentCommand[] = [];
   readonly durableItems: unknown[] = [];
   readonly subscriptionRequests: AgentEventSubscriptionRequest[] = [];
+  readonly capabilityRequirements: AgentCapabilityRequirements[] = [];
   subscriber?: AgentEventSubscriber;
   unsubscribed = false;
+  readonly capabilities: AgentCapabilities;
 
-  async negotiateCapabilities(): Promise<AgentCapabilities> {
-    return capabilities;
+  constructor(capabilities: AgentCapabilities = v1Capabilities) {
+    this.capabilities = capabilities;
+  }
+
+  async negotiateCapabilities(
+    requirements: AgentCapabilityRequirements,
+  ): Promise<AgentCapabilities> {
+    this.capabilityRequirements.push(requirements);
+    return this.capabilities;
   }
 
   async sendCommand(command: AgentCommand) {
@@ -66,17 +76,116 @@ function event(
   };
 }
 
-function config(transport: AgentTransport): AgentClientConfig {
+function config(
+  transport: AgentTransport,
+  serverCapabilities: AgentCapabilities = v1Capabilities,
+): AgentClientConfig {
   return {
     documentRef: "document-1",
     transport,
-    serverCapabilities: capabilities,
+    serverCapabilities,
     documentCommitAdapter: { commitAgentDocument: vi.fn() },
     onDiagnostic: vi.fn(),
   };
 }
 
 describe("Agent Client Core public lifecycle", () => {
+  it.each([
+    {
+      serverCapabilities: v1Capabilities,
+      protocolVersion: 1,
+    },
+    {
+      serverCapabilities: {
+        protocolVersion: 2,
+        toolCatalogVersion: 4,
+        capabilities: {},
+      } as const,
+      protocolVersion: 2,
+    },
+  ])(
+    "keeps conversation settings unavailable in protocol v$protocolVersion base mode",
+    async ({ serverCapabilities, protocolVersion }) => {
+      const transport = new FakeAgentTransport(serverCapabilities);
+      const client = createAgentClient({ config: config(transport, serverCapabilities) });
+
+      await expect(client.start()).resolves.toBe(true);
+
+      expect(transport.capabilityRequirements).toEqual([
+        { supportedProtocolVersions: [1, 2], toolCatalogVersion: 4 },
+      ]);
+      expect(client.getConversationSettingsCommandCapability()).toBeUndefined();
+      expect(transport.commands[0]).toMatchObject({
+        protocolVersion,
+        commandType: "conversation.create",
+      });
+      client.dispose();
+    },
+  );
+
+  it("exposes and sends conversation settings only after v2 thinking negotiation", async () => {
+    const serverCapabilities: AgentCapabilities = {
+      protocolVersion: 2,
+      toolCatalogVersion: 4,
+      capabilities: {
+        rawReasoning: true,
+        thinking: {
+          supportedModes: ["enabled", "disabled"],
+          supportedEfforts: ["low", "high", "max"],
+          defaultMode: "enabled",
+          defaultEffort: "high",
+        },
+      },
+    };
+    const transport = new FakeAgentTransport(serverCapabilities);
+    const client = createAgentClient({ config: config(transport, serverCapabilities) });
+
+    await expect(client.start()).resolves.toBe(true);
+    const capability = client.getConversationSettingsCommandCapability();
+    expect(capability).toBeDefined();
+    await expect(
+      capability?.update("conversation-default", {
+        thinkingMode: "disabled",
+        reasoningEffort: "max",
+      }),
+    ).resolves.toBe(true);
+    expect(transport.commands.at(-1)).toEqual({
+      protocolVersion: 2,
+      commandId: expect.any(String),
+      commandType: "conversation.settings.update",
+      documentRef: "document-1",
+      conversationId: "conversation-default",
+      payload: { thinkingMode: "disabled", reasoningEffort: "max" },
+    });
+    client.dispose();
+  });
+
+  it("rejects stream items from a different protocol version than the negotiation", async () => {
+    const serverCapabilities: AgentCapabilities = {
+      protocolVersion: 2,
+      toolCatalogVersion: 4,
+      capabilities: {},
+    };
+    const transport = new FakeAgentTransport(serverCapabilities);
+    const onDiagnostic = vi.fn();
+    const client = createAgentClient({
+      config: { ...config(transport, serverCapabilities), onDiagnostic },
+    });
+
+    await client.start();
+    transport.subscriber?.onItem(
+      event("v1-created-after-v2-negotiation", "cursor-v1", "conversation.created", {
+        title: "错误版本会话",
+      }),
+    );
+
+    expect(client.getSnapshot().cursor).toBeUndefined();
+    expect(onDiagnostic).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "invalid_stream_item" }),
+    );
+    client.dispose();
+  });
+
   it("publishes plain snapshots and disposes one fake transport lifecycle", async () => {
     const transport = new FakeAgentTransport();
     let sequence = 0;

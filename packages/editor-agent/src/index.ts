@@ -3,6 +3,7 @@ export type {
   AgentClient,
   AgentClientSnapshot,
   AgentConversationSummary,
+  AgentConversationSettingsCommandCapability,
   AgentPendingApproval,
   AgentPendingClarification,
   AgentPartialTurnSummary,

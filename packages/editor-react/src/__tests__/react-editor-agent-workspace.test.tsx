@@ -111,6 +111,10 @@ class ControlledAgentClient implements AgentClient {
     return this.snapshot;
   }
 
+  getConversationSettingsCommandCapability(): undefined {
+    return undefined;
+  }
+
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

@@ -3,42 +3,63 @@ import addFormats from "ajv-formats";
 
 import {
   agentCapabilitiesSchema,
+  agentCapabilitiesV1Schema,
   agentCommandAcceptanceSchema,
   agentCommandSchema,
+  agentCommandV1Schema,
+  agentCommandV2Schema,
   agentEventSubscriptionRequestSchema,
   agentEventSchema,
+  agentEventV1Schema,
+  agentEventV2Schema,
   agentEditorToolCallSchema,
   agentEditorToolCallV4Schema,
   agentEditorToolResultSchema,
   agentEditorToolResultV4Schema,
   agentPlanToolCallSchema,
   agentStreamItemSchema,
+  agentStreamItemV1Schema,
+  agentStreamItemV2Schema,
   type AgentCapabilities,
+  type AgentCapabilitiesV1,
   type AgentCommand,
+  type AgentCommandV1,
+  type AgentCommandV2,
   type AgentCommandAcceptance,
   type AgentEventSubscriptionRequest,
   type AgentEvent,
+  type AgentEventV1,
+  type AgentEventV2,
   type AgentEditorToolCall,
   type AgentEditorToolCallV4,
   type AgentEditorToolResult,
   type AgentEditorToolResultV4,
   type AgentPlanToolCall,
   type AgentStreamItem,
+  type AgentStreamItemV1,
+  type AgentStreamItemV2,
 } from "./schemas.js";
 
 const ajv = new Ajv({ allErrors: true, strict: true });
 addFormats(ajv, ["date-time"]);
 const validateCapabilities = ajv.compile(agentCapabilitiesSchema);
+const validateCapabilitiesV1 = ajv.compile(agentCapabilitiesV1Schema);
 const validateCommandAcceptance = ajv.compile(agentCommandAcceptanceSchema);
 const validateCommand = ajv.compile(agentCommandSchema);
+const validateCommandV1 = ajv.compile(agentCommandV1Schema);
+const validateCommandV2 = ajv.compile(agentCommandV2Schema);
 const validateEventSubscriptionRequest = ajv.compile(agentEventSubscriptionRequestSchema);
 const validateEvent = ajv.compile(agentEventSchema);
+const validateEventV1 = ajv.compile(agentEventV1Schema);
+const validateEventV2 = ajv.compile(agentEventV2Schema);
 const validateEditorToolCall = ajv.compile(agentEditorToolCallSchema);
 const validateEditorToolResult = ajv.compile(agentEditorToolResultSchema);
 const validateEditorToolCallV4 = ajv.compile(agentEditorToolCallV4Schema);
 const validateEditorToolResultV4 = ajv.compile(agentEditorToolResultV4Schema);
 const validatePlanToolCall = ajv.compile(agentPlanToolCallSchema);
 const validateStreamItem = ajv.compile(agentStreamItemSchema);
+const validateStreamItemV1 = ajv.compile(agentStreamItemV1Schema);
+const validateStreamItemV2 = ajv.compile(agentStreamItemV2Schema);
 
 export class AgentProtocolValidationError extends Error {
   readonly errors: readonly ErrorObject[];
@@ -65,8 +86,20 @@ export function parseAgentCapabilities(value: unknown): AgentCapabilities {
   return parseWithSchema(value, "Agent capabilities", validateCapabilities);
 }
 
+export function parseAgentCapabilitiesV1(value: unknown): AgentCapabilitiesV1 {
+  return parseWithSchema(value, "Agent capabilities v1", validateCapabilitiesV1);
+}
+
 export function parseAgentCommand(value: unknown): AgentCommand {
   return parseWithSchema(value, "Agent command", validateCommand);
+}
+
+export function parseAgentCommandV1(value: unknown): AgentCommandV1 {
+  return parseWithSchema(value, "Agent command v1", validateCommandV1);
+}
+
+export function parseAgentCommandV2(value: unknown): AgentCommandV2 {
+  return parseWithSchema(value, "Agent command v2", validateCommandV2);
 }
 
 export function parseAgentCommandAcceptance(value: unknown): AgentCommandAcceptance {
@@ -83,6 +116,14 @@ export function parseAgentEventSubscriptionRequest(value: unknown): AgentEventSu
 
 export function parseAgentEvent(value: unknown): AgentEvent {
   return parseWithSchema(value, "Agent event", validateEvent);
+}
+
+export function parseAgentEventV1(value: unknown): AgentEventV1 {
+  return parseWithSchema(value, "Agent event v1", validateEventV1);
+}
+
+export function parseAgentEventV2(value: unknown): AgentEventV2 {
+  return parseWithSchema(value, "Agent event v2", validateEventV2);
 }
 
 export function parseAgentEditorToolCall(value: unknown): AgentEditorToolCall {
@@ -107,4 +148,12 @@ export function parseAgentPlanToolCall(value: unknown): AgentPlanToolCall {
 
 export function parseAgentStreamItem(value: unknown): AgentStreamItem {
   return parseWithSchema(value, "Agent stream item", validateStreamItem);
+}
+
+export function parseAgentStreamItemV1(value: unknown): AgentStreamItemV1 {
+  return parseWithSchema(value, "Agent stream item v1", validateStreamItemV1);
+}
+
+export function parseAgentStreamItemV2(value: unknown): AgentStreamItemV2 {
+  return parseWithSchema(value, "Agent stream item v2", validateStreamItemV2);
 }

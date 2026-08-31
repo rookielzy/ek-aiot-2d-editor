@@ -6,13 +6,13 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import {
   AGENT_PROTOCOL_VERSION,
   AGENT_TOOL_CATALOG_VERSION,
-  agentCapabilitiesSchema,
+  agentCapabilitiesV1Schema,
   agentCommandAcceptanceSchema,
-  agentCommandSchema,
+  agentCommandV1Schema,
   agentEventSubscriptionRequestSchema,
-  parseAgentCommand,
+  parseAgentCommandV1,
   parseAgentEventSubscriptionRequest,
-  type AgentCommand,
+  type AgentCommandV1,
   type AgentCommandAcceptance,
   type ActiveContentBlock,
   type AgentEvent,
@@ -27,7 +27,7 @@ import {
 import { noopOperationalLogger, type OperationalLogger } from "./operational-logger.js";
 
 export interface AgentServerApplication {
-  execute(command: AgentCommand, principal: AgentPrincipal): Promise<AgentCommandAcceptance>;
+  execute(command: AgentCommandV1, principal: AgentPrincipal): Promise<AgentCommandAcceptance>;
   listEvents(
     documentRef: string,
     afterCursor: string | undefined,
@@ -171,7 +171,7 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
     "/v1/capabilities",
     {
       schema: {
-        response: { 200: agentCapabilitiesSchema, 401: errorResponseSchema },
+        response: { 200: agentCapabilitiesV1Schema, 401: errorResponseSchema },
       },
     },
     async (request, reply) => {
@@ -188,7 +188,7 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
     "/v1/commands",
     {
       schema: {
-        body: agentCommandSchema,
+        body: agentCommandV1Schema,
         response: {
           200: agentCommandAcceptanceSchema,
           202: agentCommandAcceptanceSchema,
@@ -203,7 +203,7 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
       if (!principal) return reply;
       try {
         const acceptance = await options.application.execute(
-          parseAgentCommand(request.body),
+          parseAgentCommandV1(request.body),
           principal,
         );
         return reply.code(acceptanceStatusCode(acceptance)).send(acceptance);
