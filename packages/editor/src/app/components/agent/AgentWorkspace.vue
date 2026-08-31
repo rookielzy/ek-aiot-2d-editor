@@ -45,11 +45,13 @@ const sending = ref(false);
 const leaseChanging = ref(false);
 const conversationPanelOpen = ref(false);
 const settingsPanelOpen = ref(false);
+const closeButton = ref<HTMLButtonElement>();
 const settingsChanging = ref(false);
 const pendingThinkingMode = ref<"enabled" | "disabled">();
 const pendingReasoningEffort = ref<AgentReasoningEffort>();
 const settingsError = ref<string>();
 const reasoningEffortGroupName = useId();
+const settingsPanelId = useId();
 const conversationView = ref<"active" | "archived">("active");
 const editingConversationId = ref<string>();
 const editingTitle = ref("");
@@ -485,6 +487,12 @@ async function confirmDelete(): Promise<void> {
     deleteConversationId.value = undefined;
   }
 }
+
+function focusCloseButton(): void {
+  closeButton.value?.focus();
+}
+
+defineExpose({ focusCloseButton });
 </script>
 
 <template>
@@ -493,23 +501,23 @@ async function confirmDelete(): Promise<void> {
     data-testid="agent-workspace"
   >
     <header
-      class="flex h-11 shrink-0 items-center justify-between border-b border-[var(--ek-panel-border)] px-3"
+      class="flex h-11 min-w-0 shrink-0 items-center justify-between overflow-hidden border-b border-[var(--ek-panel-border)] px-3"
     >
       <button
         type="button"
         data-testid="agent-conversation-menu"
-        class="flex min-w-0 items-center gap-2 text-left hover:text-[var(--ek-accent)]"
+        class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-left hover:text-[var(--ek-accent)]"
         :aria-expanded="conversationPanelOpen"
         :title="messages.conversations"
         @click="toggleConversationPanel"
       >
-        <Bot :size="17" aria-hidden="true" />
+        <Bot class="shrink-0" :size="17" aria-hidden="true" />
         <h2 class="truncate text-sm font-semibold">
           {{ activeConversation?.title ?? messages.title }}
         </h2>
-        <List :size="15" aria-hidden="true" />
+        <List class="shrink-0" :size="15" aria-hidden="true" />
       </button>
-      <div class="flex items-center gap-2">
+      <div class="flex shrink-0 items-center gap-1 sm:gap-2">
         <button
           v-if="settingsCapability"
           type="button"
@@ -518,22 +526,25 @@ async function confirmDelete(): Promise<void> {
           :aria-label="messages.thinkingSettings"
           :title="messages.thinkingSettings"
           :aria-expanded="settingsPanelOpen"
+          :aria-controls="settingsPanelId"
           @click="toggleSettingsPanel"
         >
           <Settings :size="17" aria-hidden="true" />
         </button>
-        <div class="flex items-center gap-1.5 text-xs text-[var(--ek-text-muted)]">
+        <div class="flex shrink-0 items-center gap-1.5 text-xs text-[var(--ek-text-muted)]">
           <span
             class="h-2 w-2 rounded-full"
             :class="ready ? 'bg-[var(--ek-success)]' : 'bg-[var(--ek-warning)]'"
             aria-hidden="true"
           />
-          <span>{{ statusLabel }}</span>
+          <span class="sr-only sm:not-sr-only">{{ statusLabel }}</span>
         </div>
         <button
           v-if="closable"
+          ref="closeButton"
           type="button"
-          class="flex h-11 w-11 items-center justify-center rounded hover:bg-[var(--ek-accent-soft)]"
+          data-testid="agent-workspace-close"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded hover:bg-[var(--ek-accent-soft)]"
           :aria-label="messages.close"
           :title="messages.close"
           @click="emit('close')"
@@ -545,9 +556,11 @@ async function confirmDelete(): Promise<void> {
 
     <section
       v-if="settingsPanelOpen && settingsCapability"
+      :id="settingsPanelId"
       data-testid="agent-thinking-settings-panel"
-      class="shrink-0 border-b border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)] px-3 py-2"
+      class="min-w-0 shrink-0 overflow-x-hidden border-b border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)] px-3 py-2"
       :aria-label="messages.thinkingSettings"
+      :aria-busy="settingsChanging"
     >
       <div class="flex min-h-11 items-center justify-between gap-3">
         <div class="min-w-0">
@@ -612,18 +625,21 @@ async function confirmDelete(): Promise<void> {
               @change="updateReasoningEffort(option.value)"
             />
             <span
-              class="flex min-h-11 min-w-0 cursor-pointer items-center justify-center px-2 text-sm text-[var(--ek-text-muted)] peer-checked:bg-[var(--ek-accent)] peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-[var(--ek-accent)] peer-disabled:cursor-not-allowed peer-disabled:opacity-40"
+              class="flex min-h-11 min-w-0 cursor-pointer items-center justify-center break-words px-2 text-center text-sm leading-tight text-[var(--ek-text-muted)] peer-checked:bg-[var(--ek-accent)] peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-[var(--ek-accent)] peer-disabled:cursor-not-allowed peer-disabled:opacity-40"
             >
               {{ option.label }}
             </span>
           </label>
         </div>
       </fieldset>
+      <p v-if="settingsChanging" role="status" aria-live="polite" class="sr-only">
+        {{ messages.thinkingSaving }}
+      </p>
       <p
         v-if="settingsError"
         role="alert"
         data-testid="agent-thinking-settings-error"
-        class="mt-1 text-sm text-[var(--ek-danger)]"
+        class="mt-1 break-words text-sm text-[var(--ek-danger)]"
       >
         {{ settingsError }}
       </p>

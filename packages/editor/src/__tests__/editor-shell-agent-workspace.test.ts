@@ -1429,11 +1429,21 @@ describe("EditorShell Agent workspace", () => {
     const toggle = mounted.host.querySelector<HTMLButtonElement>(
       '[data-testid="agent-thinking-mode-toggle"]',
     );
+    const settingsButton = mounted.host.querySelector<HTMLButtonElement>(
+      '[data-testid="agent-thinking-settings-button"]',
+    );
+    const settingsPanel = mounted.host.querySelector<HTMLElement>(
+      '[data-testid="agent-thinking-settings-panel"]',
+    );
     const efforts = ["low", "high", "max"].map((effort) =>
       mounted.host.querySelector<HTMLInputElement>(
         `[data-testid="agent-reasoning-effort-${effort}"]`,
       ),
     );
+
+    expect(settingsButton?.getAttribute("aria-controls")).toBe(settingsPanel?.id);
+    expect(settingsPanel?.getAttribute("aria-busy")).toBe("false");
+    expect(settingsPanel?.querySelector('[role="status"]')).toBeNull();
 
     toggle?.click();
     await vi.waitFor(() => {
@@ -1445,6 +1455,10 @@ describe("EditorShell Agent workspace", () => {
       expect(toggle?.getAttribute("aria-checked")).toBe("false");
       expect(toggle?.disabled).toBe(true);
       expect(efforts.map((effort) => effort?.disabled)).toEqual([true, true, true]);
+      expect(settingsPanel?.getAttribute("aria-busy")).toBe("true");
+      expect(settingsPanel?.querySelector('[role="status"]')?.textContent).toContain(
+        "正在保存思考设置",
+      );
     });
 
     toggle?.click();
@@ -1460,6 +1474,8 @@ describe("EditorShell Agent workspace", () => {
       expect(toggle?.getAttribute("aria-checked")).toBe("false");
       expect(toggle?.disabled).toBe(false);
       expect(efforts.map((effort) => effort?.disabled)).toEqual([true, true, true]);
+      expect(settingsPanel?.getAttribute("aria-busy")).toBe("false");
+      expect(settingsPanel?.querySelector('[role="status"]')).toBeNull();
     });
     mounted.app.unmount();
   });
@@ -1703,16 +1719,38 @@ describe("EditorShell Agent workspace", () => {
     mounted.app.unmount();
   });
 
-  it("opens Agent as an overlay from the narrow-viewport entry", async () => {
+  it("keeps keyboard focus inside the mobile Agent dialog and restores it on close", async () => {
     const mounted = mountEditorShell({
-      agent: createAgentConfig(new FakeAgentTransport()),
+      agent: createAgentConfig(new FakeAgentTransport(thinkingCapabilities)),
     });
     await flushAgentStart();
 
-    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-mobile-trigger"]')?.click();
+    const trigger = mounted.host.querySelector<HTMLButtonElement>(
+      '[data-testid="agent-mobile-trigger"]',
+    );
+    trigger?.focus();
+    trigger?.click();
     await nextTick();
 
-    expect(document.body.querySelector('[data-testid="agent-mobile-overlay"]')).not.toBeNull();
+    const dialog = document.body.querySelector<HTMLElement>('[data-testid="agent-mobile-overlay"]');
+    const close = dialog?.querySelector<HTMLButtonElement>('[data-testid="agent-workspace-close"]');
+    const firstControl = dialog?.querySelector<HTMLButtonElement>(
+      '[data-testid="agent-conversation-menu"]',
+    );
+    expect(dialog).not.toBeNull();
+    expect(document.activeElement).toBe(close);
+
+    close?.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    expect(document.activeElement).toBe(firstControl);
+    firstControl?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true }),
+    );
+    expect(document.activeElement).toBe(close);
+
+    dialog?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextTick();
+    expect(document.body.querySelector('[data-testid="agent-mobile-overlay"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
 
     mounted.app.unmount();
   });

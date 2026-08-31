@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
 import { Bot, PanelRight } from "@lucide/vue";
 import {
   projectAgentHighlightCandidates,
@@ -119,6 +119,9 @@ const store = createEditorStore(initialStoreId)();
 const owner: EditorOwner = {};
 const activeRightWorkspace = ref<"properties" | "agent">("properties");
 const mobileAgentOpen = ref(false);
+const mobileAgentTrigger = ref<HTMLButtonElement>();
+const mobileAgentDialog = ref<HTMLElement>();
+const mobileAgentWorkspace = ref<{ focusCloseButton(): void }>();
 const resolvedAgentConfig = shallowRef<ResolvedEditorAgentConfig>(
   resolveEditorAgentConfig(props.agent),
 );
@@ -339,11 +342,39 @@ function showAgentWorkspace(): void {
 function openMobileAgent(): void {
   showAgentWorkspace();
   mobileAgentOpen.value = true;
+  void nextTick(() => mobileAgentWorkspace.value?.focusCloseButton());
 }
 
 function closeMobileAgent(): void {
   agentRuntime.value?.clearHighlights();
   mobileAgentOpen.value = false;
+  void nextTick(() => mobileAgentTrigger.value?.focus());
+}
+
+function onMobileAgentKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeMobileAgent();
+    return;
+  }
+  if (event.key !== "Tab") return;
+  const dialog = mobileAgentDialog.value;
+  if (!dialog) return;
+  const controls = Array.from(
+    dialog.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex="-1"])',
+    ),
+  );
+  const first = controls[0];
+  const last = controls[controls.length - 1];
+  if (!first || !last) return;
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 async function getPngBlob(pixelRatio: number): Promise<Blob> {
@@ -431,6 +462,7 @@ watch(
           />
           <button
             v-if="agentWorkspaceEnabled"
+            ref="mobileAgentTrigger"
             type="button"
             data-testid="agent-mobile-trigger"
             :aria-label="resolvedMessages.agentWorkspace.title"
@@ -504,17 +536,20 @@ watch(
 
       <div
         v-if="agentWorkspaceEnabled && mobileAgentOpen && agentRuntime"
+        ref="mobileAgentDialog"
         data-testid="agent-mobile-overlay"
         role="dialog"
         aria-modal="true"
         :aria-label="resolvedMessages.agentWorkspace.title"
-        class="fixed inset-0 z-[100] flex bg-black/40 xl:hidden"
+        class="fixed inset-0 z-[100] flex overflow-hidden bg-black/40 xl:hidden"
         @click.self="closeMobileAgent"
+        @keydown="onMobileAgentKeydown"
       >
         <section
-          class="ml-auto flex h-full w-full max-w-lg flex-col bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-2xl"
+          class="ml-auto flex h-full min-w-0 w-full max-w-lg flex-col bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-2xl"
         >
           <AgentWorkspace
+            ref="mobileAgentWorkspace"
             :runtime="agentRuntime"
             :messages="resolvedMessages.agentWorkspace"
             closable

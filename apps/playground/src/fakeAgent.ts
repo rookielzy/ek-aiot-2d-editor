@@ -1,20 +1,33 @@
 import type { EditorAgentConfigInput } from "@ek-aiot/2d-editor";
 import {
-  AGENT_PROTOCOL_VERSION,
+  AGENT_PROTOCOL_V2,
   AGENT_TOOL_CATALOG_VERSION,
   type AgentCapabilities,
   type AgentCommand,
   type AgentCommandAcceptance,
+  type AgentConversationSettings,
   type AgentEventSubscriber,
   type AgentEventSubscriptionRequest,
   type AgentTransport,
   type AgentWriteLease,
 } from "@ek-aiot/agent-protocol";
 
+const defaultThinkingSettings: AgentConversationSettings = {
+  thinkingMode: "enabled",
+  reasoningEffort: "high",
+};
 const capabilities: AgentCapabilities = {
-  protocolVersion: AGENT_PROTOCOL_VERSION,
+  protocolVersion: AGENT_PROTOCOL_V2,
   toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
-  capabilities: { rawReasoning: true },
+  capabilities: {
+    rawReasoning: true,
+    thinking: {
+      supportedModes: ["enabled", "disabled"],
+      supportedEfforts: ["low", "high", "max"],
+      defaultMode: defaultThinkingSettings.thinkingMode,
+      defaultEffort: defaultThinkingSettings.reasoningEffort,
+    },
+  },
 };
 
 class PlaygroundFakeAgentTransport implements AgentTransport {
@@ -24,6 +37,7 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
   private eventSequence = 0;
   private writeLease: AgentWriteLease | undefined;
   private fencingToken = 0;
+  private readonly conversationSettings = new Map<string, AgentConversationSettings>();
 
   constructor(documentRef: string) {
     this.documentRef = documentRef;
@@ -48,6 +62,12 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
   }
 
   async sendCommand(command: AgentCommand): Promise<AgentCommandAcceptance> {
+    if (command.commandType === "conversation.settings.update") {
+      const settings = { ...command.payload };
+      this.conversationSettings.set(command.conversationId, settings);
+      this.emit(command, undefined, "conversation.settings_updated", settings);
+      return { status: "accepted", conversationId: command.conversationId };
+    }
     if (command.commandType.startsWith("conversation.")) {
       const eventType =
         command.commandType === "conversation.create"
@@ -63,13 +83,19 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
                   : "conversation.deleted";
       const payload =
         command.commandType === "conversation.create"
-          ? { title: "新会话" }
+          ? { title: "新会话", settings: { ...defaultThinkingSettings } }
           : command.commandType === "conversation.rename"
             ? { title: command.payload.title.trim() }
             : {};
+      if (command.commandType === "conversation.create") {
+        this.conversationSettings.set(command.conversationId, { ...defaultThinkingSettings });
+      }
       this.emit(command, undefined, eventType, payload);
       if (command.commandType === "conversation.create") {
         this.emit(command, undefined, "conversation.selected", {});
+      }
+      if (command.commandType === "conversation.delete") {
+        this.conversationSettings.delete(command.conversationId);
       }
       return { status: "accepted", conversationId: command.conversationId };
     }
@@ -201,12 +227,17 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
     });
     this.emit(command, turnId, "turn.queued", { messageId, status: "queued" });
     this.emit(command, turnId, "turn.started", { status: "running" });
-    this.emit(command, turnId, "content_block.completed", {
-      blockId: `fake-reasoning-${command.commandId}`,
-      attemptId: `fake-attempt-${command.commandId}`,
-      kind: "reasoning",
-      text: "我会先识别这条指令涉及的画布目标，再确认需要执行的操作。",
-    });
+    if (
+      (this.conversationSettings.get(command.conversationId) ?? defaultThinkingSettings)
+        .thinkingMode === "enabled"
+    ) {
+      this.emit(command, turnId, "content_block.completed", {
+        blockId: `fake-reasoning-${command.commandId}`,
+        attemptId: `fake-attempt-${command.commandId}`,
+        kind: "reasoning",
+        text: "我会先识别这条指令涉及的画布目标，再确认需要执行的操作。",
+      });
+    }
     this.emit(command, turnId, "tool_call.execution_started", {
       toolCallId: `fake-tool-${command.commandId}`,
       name: "workspace.get_summary",
@@ -235,7 +266,7 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
     const sequence = ++this.eventSequence;
     this.subscriber?.onItem({
       streamItemType: "event",
-      protocolVersion: 1,
+      protocolVersion: AGENT_PROTOCOL_V2,
       eventId: `${this.documentRef}-event-${sequence}`,
       cursor: String(sequence),
       eventType,

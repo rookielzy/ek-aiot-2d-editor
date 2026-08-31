@@ -881,7 +881,38 @@ pnpm dev:agent-server
 DEEPSEEK_API_KEY=... pnpm test:agent-server:deepseek-smoke
 ```
 
-### 10.3 恢复语义
+### 10.3 会话思考设置
+
+思考模式和思考强度是 Agent 会话偏好，不属于 `EditorDocument`、用户全局偏好或单条消息。
+每个会话始终保存完整的 `{ thinkingMode, reasoningEffort }`：模式为 `enabled` 或 `disabled`，
+强度为 `low`、`high` 或 `max`。关闭模式时仍保留强度，重新开启后继续使用原值；计划、工具
+调用、画布操作、回复与错误能力不受影响，既有原始 reasoning 记录也不会被隐藏或改写。
+
+参考服务的新会话默认使用 `enabled`。`DEEPSEEK_REASONING_EFFORT` 决定新会话的默认强度，
+未配置时为 `high`。创建会话时，服务会把当前部署默认值固化到会话及持久事件；数据库升级时
+也会把当时的部署默认值一次性固化到旧会话。之后改变环境变量不会改变既有会话。会话归档、
+恢复、页面刷新和事件重放均保留各自设置。
+
+每个 Agent 回合在创建时再次固化该会话当时的模式和强度。同一回合中的首次模型调用、工具
+继续、预算继续、受限重试、重复唤醒和 Worker 重启都只使用这份回合快照。服务端会拒绝在会话
+存在非终态回合时更新设置，因此多标签页不能绕过 UI 的禁用状态；回合结束后更新只影响之后
+创建的新回合。
+
+设置入口由能力协商控制：
+
+- 升级客户端连接受支持的 v1 服务，或连接未公布 `thinking` capability 的 v2 服务时，基础
+  Agent 仍可正常对话，设置入口隐藏，客户端不会发送设置命令。
+- 合法 v2 `thinking` capability 公布支持的模式、强度和默认值；只有此时客户端才启用完整
+  设置体验。声明支持 `enabled` 时还必须声明 `rawReasoning: true`。
+- 仅支持 v1 的旧客户端会拒绝 v2 服务；v1/v2 之外的未知协议版本继续明确失败，不做猜测性
+  兼容。
+
+供应商参数只由服务端模型适配器拥有。`enabled` 回合的每次 DeepSeek 请求显式发送固化的模式
+和强度；`disabled` 回合显式关闭 thinking 并省略 `reasoning_effort`。供应商拒绝这份固化配置
+时回合明确失败，不会改用其他模式或强度重试；限流或网络故障等现有可重试错误仍可重试，但
+重试必须保持同一回合快照。
+
+### 10.4 恢复语义
 
 - 浏览器断线后，transport 使用最后持久 cursor 重新订阅；服务端先补发事件和活动内容快照，
   再接续实时增量。客户端按 `eventId`、内容 offset 和 `toolCallId` 去重。
@@ -893,7 +924,7 @@ DEEPSEEK_API_KEY=... pnpm test:agent-server:deepseek-smoke
   回合进入 `reconciliation_required`，不会猜测性重试写入。
 - 用户停止只阻止后续模型和工具效果，已经完成 Document Commit 的结果继续可见。
 
-### 10.4 MVP 与管道增量限制
+### 10.5 MVP 与管道增量限制
 
 工具目录版本 2 对应的原 MVP 基线不支持图片输入、画布截图理解或视觉核验；不在 `preview`、
 `display` 模式提供 Agent；不包含管道创建或专用编辑、设备绑定、运行时规则、运行时数据集、
@@ -920,4 +951,4 @@ delete 工具，也不会因此提升工具目录版本。
 v4 首期只写入 `process-piping` 类别；电气和数据连接返回结构化领域错误。运行时流向反转不改变
 设计态 source/target，`pipes.create(points)` 仍只创建视觉管道。宿主 Agent 客户端与服务端必须
 同时支持工具目录版本 4；版本不匹配时能力协商失败，编辑器不会显示 Agent 入口。协议 envelope
-版本仍为 1。
+按能力协商选择 v1 基础 Agent 或 v2 思考设置契约，工具目录版本不因思考设置单独递增。
