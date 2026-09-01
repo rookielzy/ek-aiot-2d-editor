@@ -80,6 +80,14 @@ _Avoid_: TypeScript 接口、Zod Schema、模型参数类型
 DeepSeek V4 Pro 在响应中通过 `reasoning_content` 实际返回、未经另行生成或改写的 reasoning 内容。
 _Avoid_: 推理摘要、工作说明、模拟思考
 
+**思考模式（Thinking Mode）**：
+Agent 会话中决定模型是否生成原始推理记录的用户偏好；关闭时工具、计划、画布操作与回复能力保持可用，执行过程可以不含原始推理记录。调整只影响之后开始的 Agent 回合，不改变运行中的回合或既有记录。
+_Avoid_: 显示推理、隐藏思考、完整 Agent 开关
+
+**思考强度（Reasoning Effort）**：
+思考模式开启时模型用于推理的相对投入等级；关闭思考模式会暂停使用但保留该偏好，且该等级不承诺固定的 token 数、响应时间或结果质量。
+_Avoid_: 推理 token、模型温度、自主运行预算
+
 **模型上下文投影（Model Context Projection）**：
 服务端从持久会话事实和当前工作区中为一次模型调用选取的有限上下文；它不是 Agent 事件流的完整重放。
 _Avoid_: 会话历史、完整事件、工作区摘要
