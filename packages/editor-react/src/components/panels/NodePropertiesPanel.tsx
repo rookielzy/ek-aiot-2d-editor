@@ -14,6 +14,7 @@ import { MultiSelectionPanel } from "./MultiSelectionPanel";
 import { NodeAppearancePanel } from "./node/NodeAppearancePanel";
 import { NodeBusinessPanel } from "./node/NodeBusinessPanel";
 import { NodeGeometryPanel } from "./node/NodeGeometryPanel";
+import { NodeIdentityPanel } from "./node/NodeIdentityPanel";
 import { PipeStylePanel } from "./node/PipeStylePanel";
 import { ConnectionRoutePanel } from "./node/ConnectionRoutePanel";
 import { HelperText, PanelCard, PanelSectionTitle } from "./panelShared";
@@ -67,6 +68,8 @@ export function NodePropertiesPanel({
 
         {snapshot.selectedNodeIds.length === 1 && selectedNode ? (
           <>
+            <NodeIdentityPanel node={selectedNode} editable={editable} messages={messages} />
+
             {showMissingMaterial ? (
               <PanelCard>
                 <HelperText warning>{msg.missingMaterialTitle}</HelperText>

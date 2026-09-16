@@ -127,6 +127,59 @@ function createDocument(nodes: NodeInstance[] = []): EditorDocument {
   };
 }
 
+function createTopologyDocument(): EditorDocument {
+  const source = createRectNode("source");
+  source.connectionPorts = [
+    {
+      id: "outlet",
+      name: "Outlet",
+      role: "outlet",
+      category: "process-piping",
+      position: { x: 1, y: 0.5 },
+      outward: { x: 1, y: 0 },
+    },
+  ];
+  const target = createRectNode("target");
+  target.visual.x = 160;
+  target.connectionPorts = [
+    {
+      id: "inlet",
+      name: "Inlet",
+      role: "inlet",
+      category: "process-piping",
+      position: { x: 0, y: 0.5 },
+      outward: { x: -1, y: 0 },
+    },
+  ];
+  const route = createRectNode("route");
+  route.type = "connection_route";
+  route.name = "连接路径一";
+  route.visual = { ...route.visual, x: 50, width: 110, height: 8, strokeWidth: 4 };
+  route.geometryData = {
+    kind: "connection_route",
+    connectionId: "connection",
+    mode: "orthogonal",
+    waypoints: [],
+    points: [
+      { x: 0, y: 4 },
+      { x: 110, y: 4 },
+    ],
+    clearance: 8,
+    leadLength: 16,
+  };
+  return {
+    ...createDocument([source, target, route]),
+    topologicalConnections: [
+      {
+        id: "connection",
+        source: { nodeId: "source", portId: "outlet" },
+        target: { nodeId: "target", portId: "inlet" },
+        routeNodeId: "route",
+      },
+    ],
+  };
+}
+
 async function render(ui: React.ReactNode): Promise<{ container: HTMLDivElement; root: Root }> {
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -158,6 +211,63 @@ afterEach(async () => {
 });
 
 describe("panel control draft lifecycle", () => {
+  it("node name waits for blur, commits on Enter, and cancels on Escape", async () => {
+    const controller = createEditorController({
+      initialDocument: createDocument([createRectNode("rect")]),
+      initialSession: { selectedNodeIds: ["rect"], materials: createBuiltinMaterials() },
+    });
+    const { container } = await render(
+      <EditorControllerProvider controller={controller}>
+        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+    const name = findInput(container, "名称");
+
+    await act(async () => {
+      name.focus();
+      setNativeValue(name, "冷冻水泵 A");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(controller.exportDocument().nodes[0]?.name).toBe("Rect");
+
+    await act(async () => name.blur());
+    expect(controller.exportDocument().nodes[0]?.name).toBe("冷冻水泵 A");
+
+    await act(async () => {
+      name.focus();
+      setNativeValue(name, "按回车提交");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+      name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      name.blur();
+    });
+    expect(controller.exportDocument().nodes[0]?.name).toBe("按回车提交");
+
+    await act(async () => {
+      name.focus();
+      setNativeValue(name, "应当取消");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+      name.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      name.blur();
+    });
+    expect(controller.exportDocument().nodes[0]?.name).toBe("按回车提交");
+    expect(name.value).toBe("按回车提交");
+  });
+
+  it("shows readonly name editing for a selected connection route", async () => {
+    const controller = createEditorController({
+      initialDocument: createTopologyDocument(),
+      initialSession: { selectedNodeIds: ["route"], materials: createBuiltinMaterials() },
+    });
+    const { container } = await render(
+      <EditorControllerProvider controller={controller}>
+        <NodePropertiesPanel editable={false} messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </EditorControllerProvider>,
+    );
+    const name = findInput(container, "名称");
+    expect(name.value).toBe("连接路径一");
+    expect(name.disabled).toBe(true);
+  });
+
   it("canvas number waits for blur while native color input only projects until change", async () => {
     const controller = createEditorController();
     const { container } = await render(

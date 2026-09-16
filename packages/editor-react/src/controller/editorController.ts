@@ -35,6 +35,7 @@ import {
   createSetGridSizeCommand,
   createSetGridStrokeWidthCommand,
   createSetNodeDeviceInfoCommand,
+  createSetNodesNameCommand,
   createSetNodeTextCommand,
   createSetNodeVisibleCommand,
   createSetNodesVisibleCommand,
@@ -209,6 +210,10 @@ export type EditorControllerActions = {
     readonly deviceName: string;
   }) => CommandResult;
   patchNodeText: (params: { readonly id: string; readonly text: string }) => CommandResult;
+  setNodesName: (params: {
+    readonly targetIds: readonly string[];
+    readonly name: string;
+  }) => CommandResult;
   patchInstanceConnectionPort: (params: {
     readonly nodeId: string;
     readonly portId: string;
@@ -809,6 +814,8 @@ export function createEditorController(
       ),
     patchNodeText: (params) =>
       executeCreatedCommand(() => createSetNodeTextCommand(params.id, params.text)),
+    setNodesName: (params) =>
+      executeCreatedCommand(() => createSetNodesNameCommand(params.targetIds, params.name)),
     patchInstanceConnectionPort: (params) => {
       const snapshot = facade.getSnapshot();
       const node = snapshot.document.nodes.find((candidate) => candidate.id === params.nodeId);

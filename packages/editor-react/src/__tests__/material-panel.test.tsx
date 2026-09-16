@@ -2,7 +2,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { MaterialItem } from "@ek-aiot/2d-editor-core";
+import {
+  EditorSchemaVersion,
+  createDefaultCanvasConfig,
+  type EditorDocument,
+  type MaterialItem,
+  type NodeInstance,
+} from "@ek-aiot/2d-editor-core";
 
 import { MaterialPanel } from "../components/MaterialPanel";
 import { createEditorController } from "../controller/editorController";
@@ -32,8 +38,48 @@ function createMockDataTransfer(): DataTransfer {
   } as unknown as DataTransfer;
 }
 
-async function renderPanel(params: { editable: boolean; materials: MaterialItem[] }) {
-  const controller = createEditorController({ initialSession: { materials: params.materials } });
+function createNode(id: string, name: string, zIndex: number): NodeInstance {
+  return {
+    id,
+    type: "rect",
+    name,
+    visual: {
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 60,
+      rotation: 0,
+      zIndex,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#ffffff",
+      stroke: "#0f172a",
+      strokeWidth: 1,
+    },
+    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+  };
+}
+
+function createDocument(nodes: NodeInstance[]): EditorDocument {
+  return {
+    schemaVersion: EditorSchemaVersion,
+    canvas: createDefaultCanvasConfig(),
+    nodes,
+    topologicalConnections: [],
+  };
+}
+
+async function renderPanel(params: {
+  editable: boolean;
+  materials: MaterialItem[];
+  nodes?: NodeInstance[];
+}) {
+  const controller = createEditorController({
+    initialDocument: createDocument(params.nodes ?? []),
+    initialSession: { materials: params.materials },
+  });
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -46,7 +92,7 @@ async function renderPanel(params: { editable: boolean; materials: MaterialItem[
     );
   });
 
-  return { container, root };
+  return { container, controller, root };
 }
 
 async function dispatchDragStart(element: Element, dataTransfer: DataTransfer): Promise<void> {
@@ -62,6 +108,101 @@ afterEach(() => {
 });
 
 describe("MaterialPanel", () => {
+  it("页签支持关联语义和方向键导航", async () => {
+    const { container, root } = await renderPanel({
+      editable: true,
+      materials: createBuiltinMaterials(),
+    });
+    const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    const [materialsTab, layersTab] = [...tabs];
+    if (!materialsTab || !layersTab) throw new Error("Missing material panel tabs");
+
+    expect(materialsTab.tabIndex).toBe(0);
+    expect(layersTab.tabIndex).toBe(-1);
+    expect(materialsTab.getAttribute("aria-controls")).toBeTruthy();
+    expect(
+      container
+        .querySelector(`#${materialsTab.getAttribute("aria-controls")}`)
+        ?.getAttribute("aria-labelledby"),
+    ).toBe(materialsTab.id);
+
+    materialsTab.focus();
+    await act(async () => {
+      materialsTab.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    });
+    expect(layersTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(layersTab);
+
+    await act(async () => root.unmount());
+  });
+
+  it("图层页按层级展示节点实际名称，并在改名后立即更新", async () => {
+    const { container, controller, root } = await renderPanel({
+      editable: true,
+      materials: createBuiltinMaterials(),
+      nodes: [createNode("back", "背景设备", 1), createNode("front", "前景设备", 9)],
+    });
+
+    const layersTab = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "图层",
+    );
+    if (!(layersTab instanceof HTMLButtonElement)) throw new Error("Missing layers tab");
+    await act(async () => layersTab.click());
+
+    expect(
+      [...container.querySelectorAll<HTMLElement>('[data-testid="layer-item"]')].map(
+        (item) => item.dataset.nodeId,
+      ),
+    ).toEqual(["front", "back"]);
+    expect(container.querySelector('[role="listbox"]')?.getAttribute("aria-multiselectable")).toBe(
+      "true",
+    );
+    expect(container.querySelector('[data-node-id="front"]')?.getAttribute("role")).toBe("option");
+    expect(container.querySelector('[data-node-id="front"]')?.textContent).toContain("前景设备");
+
+    const front = container.querySelector<HTMLButtonElement>('[data-node-id="front"]');
+    const back = container.querySelector<HTMLButtonElement>('[data-node-id="back"]');
+    await act(async () => front?.click());
+    expect(controller.getSnapshot().selectedNodeIds).toEqual(["front"]);
+    await act(async () => {
+      back?.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+    });
+    expect(controller.getSnapshot().selectedNodeIds).toEqual(["front", "back"]);
+
+    await act(async () => {
+      controller.actions.setNodesName({ targetIds: ["front"], name: "冷冻水泵 A" });
+    });
+    expect(container.querySelector('[data-node-id="front"]')?.textContent).toContain("冷冻水泵 A");
+
+    await act(async () => root.unmount());
+  });
+
+  it("图层页为空名称提供回退，并在 readonly 模式仅允许浏览", async () => {
+    const unnamed = createNode("unnamed", "   ", 1);
+    unnamed.visual.visible = false;
+    const { container, controller, root } = await renderPanel({
+      editable: false,
+      materials: createBuiltinMaterials(),
+      nodes: [unnamed],
+    });
+    const layersTab = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "图层",
+    );
+    if (!(layersTab instanceof HTMLButtonElement)) throw new Error("Missing layers tab");
+    await act(async () => layersTab.click());
+
+    const item = container.querySelector<HTMLButtonElement>('[data-node-id="unnamed"]');
+    expect(item?.textContent).toContain("未命名对象");
+    expect(item?.querySelector('[aria-label="已隐藏"]')).not.toBeNull();
+    expect(item?.disabled).toBe(true);
+    await act(async () => item?.click());
+    expect(controller.getSnapshot().selectedNodeIds).toEqual([]);
+
+    await act(async () => root.unmount());
+  });
+
   it("为旧版自定义文案补齐默认设备名称", () => {
     const legacyMaterialMessages: ReactEditorMessages["materials"] = {
       title: "Materials",

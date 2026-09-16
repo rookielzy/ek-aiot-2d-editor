@@ -741,6 +741,35 @@
   padding: 0.75rem;
 }
 
+.ek-editor-react__material-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem;
+  border: 1px solid var(--ek-react-panel-border);
+  border-radius: 0.5rem;
+  background: var(--ek-react-shell-bg);
+  padding: 0.25rem;
+}
+
+.ek-editor-react__material-tabs button {
+  min-height: 2.75rem;
+  cursor: pointer;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--ek-react-text-muted);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.ek-editor-react__material-tabs button:hover,
+.ek-editor-react__material-tabs .ek-editor-react__material-tab--active {
+  background: var(--ek-react-panel-bg);
+  color: var(--ek-react-text-primary);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.08);
+}
+
 .ek-editor-react__canvas-panel {
   min-width: 0;
   flex: 1 1 auto;
@@ -1318,6 +1347,97 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ek-editor-react__layer-list {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-top: 0.5rem;
+}
+
+.ek-editor-react__layer-item {
+  display: flex;
+  width: 100%;
+  min-height: 3rem;
+  min-width: 0;
+  cursor: pointer;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid var(--ek-react-panel-border);
+  border-radius: 0.375rem;
+  background: var(--ek-react-panel-bg);
+  padding: 0.375rem 0.5rem;
+  color: var(--ek-react-text-primary);
+  text-align: left;
+}
+
+.ek-editor-react__layer-item:hover:not(:disabled),
+.ek-editor-react__layer-item[aria-selected="true"] {
+  border-color: var(--ek-react-accent);
+  background: var(--ek-react-accent-soft);
+}
+
+.ek-editor-react__layer-item:disabled {
+  cursor: default;
+}
+
+.ek-editor-react__layer-thumb,
+.ek-editor-react__layer-glyph {
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 auto;
+  border-radius: 0.375rem;
+}
+
+.ek-editor-react__layer-thumb {
+  object-fit: contain;
+}
+
+.ek-editor-react__layer-glyph {
+  display: grid;
+  place-items: center;
+  background: var(--ek-react-shell-bg);
+  color: var(--ek-react-text-muted);
+  font-size: 1rem;
+}
+
+.ek-editor-react__layer-labels {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.ek-editor-react__layer-name,
+.ek-editor-react__layer-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ek-editor-react__layer-name {
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.ek-editor-react__layer-type,
+.ek-editor-react__layer-empty,
+.ek-editor-react__layer-hidden {
+  color: var(--ek-react-text-muted);
+  font-size: 0.6875rem;
+}
+
+.ek-editor-react__layer-empty {
+  padding: 0.75rem 0;
+  text-align: center;
+}
+
+.ek-editor-react__layer-hidden {
+  flex: 0 0 auto;
+  font-size: 1rem;
 }
 
 .ek-editor-react__truncate-title {

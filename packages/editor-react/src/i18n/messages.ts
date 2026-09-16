@@ -102,6 +102,13 @@ export interface ReactEditorMessages {
   };
   materials: {
     title: string;
+    layersTitle?: string;
+    layerEmpty?: string;
+    unnamedObject?: string;
+    hiddenObject?: string;
+    pipe?: string;
+    connectionRoute?: string;
+    unknownType?: string;
     rect: string;
     circle: string;
     polygon: string;
@@ -130,6 +137,7 @@ export interface ReactEditorMessages {
   };
   sidebar: {
     title: string;
+    nodeName?: string;
     emptySelection: string;
     missingMaterialTitle: string;
     missingMaterialBody: string;
@@ -537,6 +545,13 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
   },
   materials: {
     title: "物料",
+    layersTitle: "图层",
+    layerEmpty: "画布中暂无对象",
+    unnamedObject: "未命名对象",
+    hiddenObject: "已隐藏",
+    pipe: "管道",
+    connectionRoute: "连接路径",
+    unknownType: "未知类型",
     rect: "矩形",
     circle: "圆形",
     polygon: "多边形",
@@ -565,6 +580,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
   },
   sidebar: {
     title: "属性",
+    nodeName: "名称",
     emptySelection: "请选择一个图元",
     missingMaterialTitle: "物料缺失",
     missingMaterialBody: "当前节点未在运行时物料集中解析到定义，画布将显示告警占位。",
