@@ -152,6 +152,7 @@ export interface EditorMessages {
   };
   sidebar: {
     title: string;
+    nodeName: string;
     emptySelection: string;
     missingMaterialTitle: string;
     missingMaterialBody: string;

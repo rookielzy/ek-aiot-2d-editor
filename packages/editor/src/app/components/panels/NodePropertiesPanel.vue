@@ -6,6 +6,7 @@ import type { MaterialRenderType, NodeInstance } from "../../../types/schema";
 import { fallbackRenderTypeForNodeType, requiresMaterialDefinition } from "../../../utils/render";
 import { editorUiClassNames as ui } from "../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../editorUiRuntimeContext";
+import { useControlDraftSession } from "../../composables/useControlDraftSession";
 import MultiSelectionPanel from "./MultiSelectionPanel.vue";
 import NodeAppearancePanel from "./node/NodeAppearancePanel.vue";
 import NodeBusinessPanel from "./node/NodeBusinessPanel.vue";
@@ -28,6 +29,19 @@ const selectedNode = computed(() => {
   const node = store.nodes.find((item) => item.id === id);
   return node ? (structuredClone(node) as NodeInstance) : null;
 });
+
+const nameDraft = useControlDraftSession({
+  targetKey: computed(() => `node:${selectedNode.value?.id ?? "none"}`),
+  fieldKey: "identity.name",
+  enabled: computed(() => props.editable && selectedNode.value !== null),
+  canonicalValue: computed(() => selectedNode.value?.name ?? ""),
+  commit: (name) => {
+    const node = selectedNode.value;
+    if (!props.editable || !node) return { status: "no-op" as const };
+    return store.setNodesName({ targetIds: [node.id], name });
+  },
+});
+const nodeName = nameDraft.value;
 
 function resolveRenderTypeForNodeType(type: string): MaterialRenderType | null {
   const material = store.materials.find((m) => m.type === type);
@@ -65,6 +79,19 @@ const selectedMaterialWarning = computed(() => {
       <MultiSelectionPanel :editable="props.editable" />
     </template>
     <template v-else-if="selectedNode">
+      <label :class="ui.card">
+        <div :class="ui.fieldLabel">{{ sidebarMessages.nodeName }}</div>
+        <input
+          data-testid="node-name-input"
+          :class="ui.input"
+          type="text"
+          :disabled="!props.editable"
+          :value="nodeName"
+          @input="nameDraft.onInput(($event.target as HTMLInputElement).value)"
+          @blur="nameDraft.onBlur"
+          @keydown="nameDraft.onKeydown"
+        />
+      </label>
       <div v-if="selectedMaterialWarning" :class="ui.card">
         <div :class="ui.warningText">{{ sidebarMessages.missingMaterialTitle }}</div>
         <div class="mt-1" :class="ui.helperText">{{ sidebarMessages.missingMaterialBody }}</div>

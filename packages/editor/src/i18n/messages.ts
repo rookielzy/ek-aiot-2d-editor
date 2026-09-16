@@ -126,6 +126,7 @@ export const ZH_CN_MESSAGES = {
   },
   sidebar: {
     title: "属性",
+    nodeName: "名称",
     emptySelection: "请选择一个图元",
     missingMaterialTitle: "物料缺失",
     missingMaterialBody: "当前节点未在运行时物料集中解析到定义，画布将显示告警占位。",
@@ -606,6 +607,7 @@ export const EN_US_MESSAGES = {
   },
   sidebar: {
     title: "Properties",
+    nodeName: "Name",
     emptySelection: "Select a node",
     missingMaterialTitle: "Missing Material",
     missingMaterialBody:

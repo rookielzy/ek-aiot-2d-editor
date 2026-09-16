@@ -1,0 +1,221 @@
+import { createPinia, setActivePinia } from "pinia";
+import { createApp, defineComponent, h, nextTick } from "vue";
+import { afterEach, describe, expect, it } from "vitest";
+
+import type { EditorDocument, NodeInstance } from "@ek-aiot/2d-editor-core";
+
+import MaterialPanel from "../app/components/MaterialPanel.vue";
+import NodePropertiesPanel from "../app/components/panels/NodePropertiesPanel.vue";
+import { provideEditorUiRuntime } from "../app/editorUiRuntimeContext";
+import { resolveEditorUiThemeTokens, toEditorCssVars } from "../app/resolveEditorUiTheme";
+import { resolveEditorMessages } from "../i18n/messages";
+import { createEditorStore, type EditorStore } from "../stores/editor.store";
+import { provideEditorOwner, provideEditorStore } from "../stores/editorStoreContext";
+
+function buildNode(id: string, name: string): NodeInstance {
+  return {
+    id,
+    type: "rect",
+    name,
+    visual: {
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 60,
+      rotation: 0,
+      zIndex: 1,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#ffffff",
+      stroke: "#0f172a",
+      strokeWidth: 1,
+    },
+    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+  };
+}
+
+function buildDocument(nodes: NodeInstance[]): EditorDocument {
+  return {
+    schemaVersion: 2,
+    canvas: {
+      sizeMode: "fit",
+      fixedSize: { width: 800, height: 600 },
+      backgroundColor: "#ffffff",
+      grid: {
+        enabled: true,
+        size: 24,
+        color: "#e2e8f0",
+        opacity: 1,
+        strokeWidth: 1,
+      },
+    },
+    nodes,
+    topologicalConnections: [],
+  };
+}
+
+const mountedApps: Array<ReturnType<typeof createApp>> = [];
+
+function buildTopologyDocument(): EditorDocument {
+  const source = buildNode("source", "源设备");
+  source.connectionPorts = [
+    {
+      id: "outlet",
+      name: "出口",
+      role: "outlet",
+      category: "process-piping",
+      position: { x: 1, y: 0.5 },
+      outward: { x: 1, y: 0 },
+    },
+  ];
+  const target = buildNode("target", "目标设备");
+  target.visual.x = 160;
+  target.connectionPorts = [
+    {
+      id: "inlet",
+      name: "入口",
+      role: "inlet",
+      category: "process-piping",
+      position: { x: 0, y: 0.5 },
+      outward: { x: -1, y: 0 },
+    },
+  ];
+  const route = buildNode("route", "连接路径一");
+  route.type = "connection_route";
+  route.visual = { ...route.visual, x: 50, width: 110, height: 8, strokeWidth: 4 };
+  route.geometryData = {
+    kind: "connection_route",
+    connectionId: "connection",
+    mode: "orthogonal",
+    waypoints: [],
+    points: [
+      { x: 0, y: 4 },
+      { x: 110, y: 4 },
+    ],
+    clearance: 8,
+    leadLength: 16,
+  };
+  const document = buildDocument([source, target, route]);
+  document.topologicalConnections = [
+    {
+      id: "connection",
+      source: { nodeId: "source", portId: "outlet" },
+      target: { nodeId: "target", portId: "inlet" },
+      routeNodeId: "route",
+    },
+  ];
+  return document;
+}
+
+function mountEditor(
+  options: { editable?: boolean; document?: EditorDocument; selectedNodeId?: string } = {},
+): {
+  container: HTMLElement;
+  store: EditorStore;
+} {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const store = createEditorStore(`node-name-${crypto.randomUUID()}`)();
+  expect(
+    store.resetDocument(options.document ?? buildDocument([buildNode("node-a", "原名称")]), "test"),
+  ).toMatchObject({ status: "applied" });
+  store.setSelectedNodeIds([options.selectedNodeId ?? "node-a"]);
+
+  const messages = resolveEditorMessages("zh-CN", {});
+  const themeTokens = resolveEditorUiThemeTokens("light");
+  const root = defineComponent({
+    setup() {
+      provideEditorStore(store);
+      provideEditorOwner({});
+      provideEditorUiRuntime({
+        themeMode: "light",
+        resolvedTheme: "light",
+        locale: "zh-CN",
+        messages,
+        themeTokens,
+        cssVars: toEditorCssVars(themeTokens),
+        connectionPortEditTarget: null,
+        setConnectionPortEditTarget: () => undefined,
+      });
+      return () =>
+        h("div", [
+          h(MaterialPanel, { editable: options.editable ?? true }),
+          h(NodePropertiesPanel, { editable: options.editable ?? true }),
+        ]);
+    },
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const app = createApp(root);
+  app.use(pinia);
+  app.mount(container);
+  mountedApps.push(app);
+  return { container, store };
+}
+
+afterEach(() => {
+  for (const app of mountedApps.splice(0)) app.unmount();
+  document.body.replaceChildren();
+});
+
+describe("node name editing", () => {
+  it("commits a custom name on blur and shows it in the layers panel", async () => {
+    const { container, store } = mountEditor();
+    container.querySelector<HTMLButtonElement>('[data-testid="left-panel-tab-layers"]')?.click();
+    await nextTick();
+
+    const input = container.querySelector<HTMLInputElement>('[data-testid="node-name-input"]');
+    expect(input?.value).toBe("原名称");
+    if (!input) throw new Error("Missing node name input");
+
+    input.value = "冷冻水泵 A";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(store.nodes[0]?.name).toBe("原名称");
+
+    input.dispatchEvent(new FocusEvent("blur"));
+    await nextTick();
+
+    expect(store.nodes[0]?.name).toBe("冷冻水泵 A");
+    expect(container.querySelector<HTMLElement>('[data-node-id="node-a"]')?.textContent).toContain(
+      "冷冻水泵 A",
+    );
+  });
+
+  it("commits on Enter and cancels on Escape", async () => {
+    const { container, store } = mountEditor();
+    const input = container.querySelector<HTMLInputElement>('[data-testid="node-name-input"]');
+    if (!input) throw new Error("Missing node name input");
+
+    input.value = "按回车提交";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await nextTick();
+    expect(store.nodes[0]?.name).toBe("按回车提交");
+
+    input.value = "应当取消";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextTick();
+    expect(store.nodes[0]?.name).toBe("按回车提交");
+    expect(input.value).toBe("按回车提交");
+  });
+
+  it("disables name editing in readonly mode", () => {
+    const { container } = mountEditor({ editable: false });
+    expect(
+      container.querySelector<HTMLInputElement>('[data-testid="node-name-input"]')?.disabled,
+    ).toBe(true);
+  });
+
+  it("shows name editing for a selected connection route", () => {
+    const { container } = mountEditor({
+      document: buildTopologyDocument(),
+      selectedNodeId: "route",
+    });
+    expect(
+      container.querySelector<HTMLInputElement>('[data-testid="node-name-input"]')?.value,
+    ).toBe("连接路径一");
+  });
+});
