@@ -2603,7 +2603,7 @@ export function createPostgresAgentApplication(
     return rows.map((row) =>
       parseAgentEvent({
         streamItemType: "event",
-        protocolVersion: AGENT_PROTOCOL_VERSION,
+        protocolVersion,
         eventId: row.event_id,
         cursor: encodeCursor(row.cursor),
         eventType: row.event_type,

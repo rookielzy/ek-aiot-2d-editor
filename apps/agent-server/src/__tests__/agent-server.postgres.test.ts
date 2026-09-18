@@ -4433,54 +4433,62 @@ describeDatabase("Agent server PostgreSQL application", () => {
   });
 
   it("backfills legacy conversation projections and created event titles", async () => {
-    await rollbackConversationManagement(database);
-    await sql`
-      insert into agent_conversations (document_ref, conversation_id, created_at)
-      values ('document-legacy', 'conversation-legacy', '2026-07-30T08:00:00.000Z')
-    `.execute(database);
-    await sql`
-      insert into agent_events (
-        event_id,
-        event_type,
-        document_ref,
-        conversation_id,
-        occurred_at,
-        causation_id,
-        correlation_id,
-        payload
-      ) values (
-        'legacy-conversation-created',
-        'conversation.created',
-        'document-legacy',
-        'conversation-legacy',
-        '2026-07-30T08:00:00.000Z',
-        'legacy-command',
-        'conversation-legacy',
-        '{}'::jsonb
-      )
-    `.execute(database);
-
-    await applyConversationManagement(database);
-
+    const rollback = new Error("Rollback conversation management migration test.");
     await expect(
-      database
-        .selectFrom("agent_conversations")
-        .select(["title", "title_source", "state", "last_used_at", "updated_at"])
-        .executeTakeFirstOrThrow(),
-    ).resolves.toEqual({
-      title: "新会话",
-      title_source: "placeholder",
-      state: "active",
-      last_used_at: new Date("2026-07-30T08:00:00.000Z"),
-      updated_at: new Date("2026-07-30T08:00:00.000Z"),
-    });
-    await expect(
-      database
-        .selectFrom("agent_events")
-        .select("payload")
-        .where("event_id", "=", "legacy-conversation-created")
-        .executeTakeFirstOrThrow(),
-    ).resolves.toEqual({ payload: { title: "新会话" } });
+      database.transaction().execute(async (transaction) => {
+        const migrationDatabase = transaction as unknown as Kysely<AgentDatabase>;
+        await rollbackConversationThinkingSettings(migrationDatabase);
+        await rollbackConversationManagement(migrationDatabase);
+        await sql`
+          insert into agent_conversations (document_ref, conversation_id, created_at)
+          values ('document-legacy', 'conversation-legacy', '2026-07-30T08:00:00.000Z')
+        `.execute(transaction);
+        await sql`
+          insert into agent_events (
+            event_id,
+            event_type,
+            document_ref,
+            conversation_id,
+            occurred_at,
+            causation_id,
+            correlation_id,
+            payload
+          ) values (
+            'legacy-conversation-created',
+            'conversation.created',
+            'document-legacy',
+            'conversation-legacy',
+            '2026-07-30T08:00:00.000Z',
+            'legacy-command',
+            'conversation-legacy',
+            '{}'::jsonb
+          )
+        `.execute(transaction);
+
+        await applyConversationManagement(migrationDatabase);
+
+        await expect(
+          transaction
+            .selectFrom("agent_conversations")
+            .select(["title", "title_source", "state", "last_used_at", "updated_at"])
+            .executeTakeFirstOrThrow(),
+        ).resolves.toEqual({
+          title: "新会话",
+          title_source: "placeholder",
+          state: "active",
+          last_used_at: new Date("2026-07-30T08:00:00.000Z"),
+          updated_at: new Date("2026-07-30T08:00:00.000Z"),
+        });
+        await expect(
+          transaction
+            .selectFrom("agent_events")
+            .select("payload")
+            .where("event_id", "=", "legacy-conversation-created")
+            .executeTakeFirstOrThrow(),
+        ).resolves.toEqual({ payload: { title: "新会话" } });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   });
 
   it("deletes a complete Agent aggregate at the 24-hour retention boundary exactly once", async () => {
