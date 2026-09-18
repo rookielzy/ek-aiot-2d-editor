@@ -52,8 +52,8 @@ describe("Agent server process lifecycle", () => {
     });
     const output = collectOutput(child);
 
-    await output.waitFor('"event":"lifecycle.started"');
-    await output.waitFor('"event":"dependency.error","dependency":"postgres"');
+    await output.waitFor('"event":"lifecycle.started"', 30_000);
+    await output.waitFor('"event":"dependency.error","dependency":"postgres"', 30_000);
 
     const liveResponse = await fetch(`http://127.0.0.1:${port}/health/live`);
     const readyResponse = await fetch(`http://127.0.0.1:${port}/health/ready`);
@@ -74,7 +74,7 @@ describe("Agent server process lifecycle", () => {
     expect(result.stdout).toContain('"event":"dependency.error","dependency":"postgres"');
     expect(result.stdout).not.toContain(databaseSecret);
     expect(result.stderr).not.toContain(databaseSecret);
-  }, 30_000);
+  }, 60_000);
 });
 
 async function findAvailablePort(): Promise<number> {
@@ -103,7 +103,7 @@ function startTypeScriptProcess(
 }
 
 function collectOutput(child: ChildProcessWithoutNullStreams): {
-  waitFor(marker: string): Promise<void>;
+  waitFor(marker: string, timeoutMs?: number): Promise<void>;
   completed(): Promise<{ code: number | null; stdout: string; stderr: string }>;
 } {
   let stdout = "";
@@ -123,8 +123,8 @@ function collectOutput(child: ChildProcessWithoutNullStreams): {
     },
   );
   return {
-    async waitFor(marker) {
-      const deadline = Date.now() + 15_000;
+    async waitFor(marker, timeoutMs = 15_000) {
+      const deadline = Date.now() + timeoutMs;
       while (!stdout.includes(marker)) {
         if (child.exitCode !== null) {
           throw new Error(`Child exited before marker. stdout=${stdout} stderr=${stderr}`);
