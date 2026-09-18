@@ -123,6 +123,7 @@ async function verifyUnavailableDatabase() {
 }
 
 async function verifyReadyServer() {
+  const protocolVersion = 2;
   run("docker", [
     "run",
     "--detach",
@@ -163,12 +164,15 @@ async function verifyReadyServer() {
   assert(capabilities.status === 200, "Capability negotiation failed.");
   const capabilityBody = await capabilities.json();
   assert(
-    capabilityBody.protocolVersion === 1 && capabilityBody.capabilities?.rawReasoning === true,
+    capabilityBody.protocolVersion === protocolVersion &&
+      capabilityBody.capabilities?.rawReasoning === true &&
+      capabilityBody.capabilities?.thinking?.defaultMode === "enabled" &&
+      capabilityBody.capabilities?.thinking?.defaultEffort === "high",
     "Capability response is incompatible.",
   );
 
   await postCommand(origin, headers, {
-    protocolVersion: 1,
+    protocolVersion,
     commandId: "oci-smoke-conversation",
     commandType: "conversation.create",
     documentRef: "oci-smoke-document",
@@ -176,7 +180,7 @@ async function verifyReadyServer() {
     payload: {},
   });
   const turn = await postCommand(origin, headers, {
-    protocolVersion: 1,
+    protocolVersion,
     commandId: "oci-smoke-turn",
     commandType: "turn.start",
     documentRef: "oci-smoke-document",
