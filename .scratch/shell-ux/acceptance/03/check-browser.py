@@ -34,23 +34,45 @@ with sync_playwright() as p:
             }""", index)
             page.mouse.click(point["x"], point["y"])
             page.wait_for_function("({index,id}) => window.shellAcceptance.selection()[index].includes(id)", arg={"index": index, "id": point["id"]})
+        resources = shells.nth(1).get_by_role("button", name="资源面板", exact=True)
+        if resources.get_attribute("aria-expanded") == "false":
+            resources.click()
+        material_tab = shells.nth(1).get_by_role("tab", name="物料", exact=True)
+        material_tab.focus()
+        tab_documents = page.evaluate("window.shellAcceptance.documents()")
+        page.keyboard.press("ArrowRight")
+        expect(shells.nth(1).get_by_role("tab", name="图层", exact=True)).to_be_focused()
+        page.keyboard.press("Delete")
+        assert page.evaluate("window.shellAcceptance.documents()") == tab_documents
+        resources.click()
+        page.mouse.click(point["x"], point["y"])
         page.keyboard.press("Delete")
         page.wait_for_function("n => window.shellAcceptance.documents()[1].nodes.length < n", arg=len(original[1]["nodes"]))
         assert page.evaluate("window.shellAcceptance.documents()[0]") == original[0]
         page.keyboard.press("Control+z")
         page.wait_for_function("n => window.shellAcceptance.documents()[1].nodes.length === n", arg=len(original[1]["nodes"]))
         # Host editable controls must never change either canvas document.
-        page.evaluate("""() => { const input=document.createElement('input'); input.id='host-input'; document.body.prepend(input); }""")
-        page.locator("#host-input").focus()
+        page.evaluate("""() => {
+          for (const tag of ['input', 'textarea', 'div']) {
+            const element = document.createElement(tag); element.id = 'host-' + tag;
+            if (tag === 'div') element.contentEditable = 'true';
+            document.body.prepend(element);
+          }
+        }""")
         before = page.evaluate("window.shellAcceptance.documents()")
-        page.keyboard.press("Delete")
-        page.keyboard.press("Control+z")
-        assert page.evaluate("window.shellAcceptance.documents()") == before
+        for tag in ["input", "textarea", "div"]:
+            page.locator("#host-" + tag).focus()
+            for key in ["Delete", "Control+z", "Control+c", "Control+v"]:
+                page.keyboard.press(key)
+            assert page.evaluate("window.shellAcceptance.documents()") == before
         for index in range(2):
             trigger = shells.nth(index).get_by_role("button", name="数据源", exact=True).first
             trigger.click()
             dialog = page.get_by_role("dialog", name="HTTP 数据源", exact=True)
             expect(dialog).to_be_visible()
+            box = dialog.bounding_box()
+            assert abs(box["y"]) < 1 and abs(box["height"] - 1000) < 1, box
+            assert abs(box["x"] + box["width"] - 1600) < 1, box
             assert dialog.evaluate("e => e.contains(document.activeElement)")
             expected_theme = "dark" if index else "light"
             expected_accent = "#087e72" if index else "#3155ff"
@@ -70,12 +92,13 @@ with sync_playwright() as p:
             saved = page.evaluate(f"window.shellAcceptance.documents()[{index}].runtimeDatasets[0].name")
             name.press("Escape")
             expect(dialog).to_be_visible()
+            box = dialog.bounding_box()
+            assert abs(box["y"]) < 1 and abs(box["height"] - 1000) < 1, box
+            assert abs(box["x"] + box["width"] - 1600) < 1, box
             expect(name).to_have_value(saved)
             assert page.evaluate(f"window.shellAcceptance.documents()[{index}].runtimeDatasets[0].name") == saved
-            close = dialog.get_by_role("button", name="关闭", exact=True)
-            close.focus()
             page.screenshot(path=str(output / f"{framework}-{expected_theme}-sheet.png"))
-            page.keyboard.press("Escape")
+            name.press("Escape")
             expect(dialog).to_have_count(0)
             expect(trigger).to_be_focused()
         # Remove the exact trigger after opening: focus falls back to its own shell.
@@ -87,7 +110,7 @@ with sync_playwright() as p:
         page.keyboard.press("Escape")
         page.wait_for_function("document.activeElement === document.querySelectorAll('.instance')[1].firstElementChild")
         assert not errors, errors
-        results.append({"framework": framework, "two_documents": True, "host_input": True, "modal_hotkeys": True, "tab_trap": True, "draft_escape": True, "focus_restore_and_fallback": True, "portal_theme": True, "errors": errors})
+        results.append({"framework": framework, "two_documents": True, "host_editable_controls": True, "tabs_own_arrows": True, "modal_hotkeys": True, "tab_trap": True, "draft_escape": True, "focus_restore_and_fallback": True, "portal_theme": True, "errors": errors})
         page.close()
     browser.close()
 (output / "browser-results.json").write_text(json.dumps(results, indent=2) + "\n")

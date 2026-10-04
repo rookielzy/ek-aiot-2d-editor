@@ -181,22 +181,37 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
     const controllers = [0, 1].map(() =>
       createEditorController({ initialDocument: createDoc([createRectNode({ id: "n1" })]) }),
     );
-    const shells = (preview = false) => (
+    const shells = (preview = false, multiple = true) => (
       <>
-        {controllers.map((controller, index) => (
+        {controllers.slice(0, multiple ? 2 : 1).map((controller, index) => (
           <ReactEditorShell
             key={index}
             controller={controller}
+            messages={{ shell: { brand: `Editor ${index + 1}` } }}
             mode={preview && index === 1 ? EditorMode.PREVIEW : EditorMode.EDIT}
           />
         ))}
       </>
     );
     const { container, root } = await render(shells());
+    const shell = document.querySelector<HTMLElement>('[role="region"][aria-label="Editor 2"]')!;
+    for (const label of ["Editor 1", "Editor 2"]) {
+      const region = document.querySelector<HTMLElement>(`[role="region"][aria-label="${label}"]`)!;
+      await click(
+        [...region.querySelectorAll('[role="tab"]')].find(
+          (element) => element.textContent?.trim() === "图层",
+        ) ?? null,
+      );
+      const layer = [...region.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
+        (element) => element.textContent?.includes("Rect"),
+      )!;
+      await act(async () => {
+        layer.focus();
+        layer.click();
+      });
+    }
     await act(async () => {
-      for (const call of vi.mocked(createStage).mock.calls.slice(-2))
-        call[1]?.onSelectionChange?.(["n1"]);
-      container.children[1]!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      shell.dispatchEvent(new Event("pointerdown", { bubbles: true }));
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
     });
     expect(controllers[0]!.exportDocument().nodes.map((node) => node.id)).toEqual(["n1"]);
@@ -216,9 +231,7 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
       host.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
     });
     expect(controllers.map((controller) => controller.exportDocument())).toEqual(before);
-    const trigger = container.children[1]!.querySelector<HTMLButtonElement>(
-      'button[aria-label="数据源"]',
-    )!;
+    const trigger = shell.querySelector<HTMLButtonElement>('button[aria-label="数据源"]')!;
     await act(async () => {
       trigger.focus();
       trigger.click();
@@ -253,18 +266,26 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.activeElement).toBe(container.children[1]);
+    expect(document.activeElement).toBe(shell);
     await act(async () =>
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })),
     );
     expect(controllers.map((controller) => controller.exportDocument())).toEqual(before);
     await act(async () => root.render(shells()));
     await act(async () => {
-      container.children[1]!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-      vi.mocked(createStage).mock.calls.at(-1)?.[1]?.onSelectionChange?.(["n1"]);
+      shell.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      [...shell.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+        .find((element) => element.textContent?.includes("Rect"))!
+        .click();
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     });
     expect(controllers[1]!.exportDocument().nodes[0]!.visual.x).toBe(2);
+    await act(async () => root.render(shells(false, false)));
+    await act(async () => {
+      document.querySelector<HTMLElement>('[role="region"][aria-label="Editor 1"]')!.focus();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+    expect(controllers[0]!.exportDocument().nodes[0]!.visual.x).toBe(2);
     const after = controllers.map((controller) => controller.exportDocument());
     await act(async () => root.unmount());
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));

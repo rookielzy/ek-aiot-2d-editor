@@ -527,6 +527,8 @@ watch(
   <div
     ref="shellRoot"
     tabindex="-1"
+    role="region"
+    :aria-label="resolvedMessages.shell.brand"
     class="ek-editor ek-shell"
     :style="[resolvedCssVars, { height: '100%', width: '100%' }]"
     :data-ek-theme="resolvedTheme"

@@ -1,6 +1,5 @@
 import type { RuntimeDatasetVariableValues, RuntimeHttpDataset } from "@ek-aiot/2d-editor-core";
 import { useMemo, useRef, type CSSProperties } from "react";
-import { isEditableTarget } from "@ek-aiot/2d-editor-core";
 import { Sheet, SheetPortal, SheetOverlay, SheetContent, SheetTitle } from "../ui/sheet";
 
 import { useEditorController } from "../../hooks/useEditorController";
@@ -115,165 +114,170 @@ export function DataSourcesDrawer({
       }}
     >
       <SheetPortal>
-        <SheetOverlay
-          className="ek-editor-react ek-editor-react__dataset-drawer-backdrop"
-          style={cssVars}
+        <div
+          className="ek-editor-react"
+          style={{ ...cssVars, display: "contents" }}
           data-ek-theme={theme}
         >
-          <SheetContent
-            aria-modal="true"
-            className="ek-editor-react__dataset-drawer"
-            aria-describedby={undefined}
-            onOpenAutoFocus={(event) => {
-              event.preventDefault();
-              closeButton.current?.focus();
-            }}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              onRestoreFocus();
-            }}
-            onEscapeKeyDown={(event) => {
-              if (isEditableTarget(event.target)) event.preventDefault();
-            }}
-          >
-            <header className="ek-editor-react__dataset-drawer-header">
-              <div className="ek-editor-react__dataset-drawer-title-group">
-                <SheetTitle className="ek-editor-react__panel-title">{copy.title}</SheetTitle>
-                <div className="ek-editor-react__dataset-drawer-meta">
-                  {datasets.length} · {copy.outputKeys}{" "}
-                  {Object.keys(testSession.mergedValues).length}
+          <SheetOverlay className="ek-editor-react__dataset-drawer-backdrop">
+            <SheetContent
+              aria-modal="true"
+              className="ek-editor-react__dataset-drawer"
+              aria-describedby={undefined}
+              onOpenAutoFocus={(event) => {
+                event.preventDefault();
+                closeButton.current?.focus();
+              }}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                onRestoreFocus();
+              }}
+              onEscapeKeyDown={(event) => {
+                // Radix handles Escape in capture, before the field keydown handler.
+                if (drafts.cancelActiveDraft()) event.preventDefault();
+              }}
+            >
+              <header className="ek-editor-react__dataset-drawer-header">
+                <div className="ek-editor-react__dataset-drawer-title-group">
+                  <SheetTitle className="ek-editor-react__panel-title">{copy.title}</SheetTitle>
+                  <div className="ek-editor-react__dataset-drawer-meta">
+                    {datasets.length} · {copy.outputKeys}{" "}
+                    {Object.keys(testSession.mergedValues).length}
+                  </div>
                 </div>
-              </div>
-              <button
-                ref={closeButton}
-                type="button"
-                className="ek-editor-react__button"
-                onClick={onClose}
-              >
-                {copy.close}
-              </button>
-            </header>
+                <button
+                  ref={closeButton}
+                  type="button"
+                  className="ek-editor-react__button"
+                  onClick={onClose}
+                >
+                  {copy.close}
+                </button>
+              </header>
 
-            <div className="ek-editor-react__dataset-drawer-body">
-              <DatasetList
-                datasets={datasets}
-                selectedDatasetId={drafts.selectedDatasetId}
-                conflictKeysByDatasetId={conflictKeysByDatasetId}
-                testStatusByDatasetId={testStatusByDatasetId}
-                editable={editable}
-                messages={messages}
-                onSelect={drafts.selectDataset}
-                onAdd={drafts.addDataset}
-                onSetEnabled={drafts.setDatasetEnabled}
-              />
+              <div className="ek-editor-react__dataset-drawer-body">
+                <DatasetList
+                  datasets={datasets}
+                  selectedDatasetId={drafts.selectedDatasetId}
+                  conflictKeysByDatasetId={conflictKeysByDatasetId}
+                  testStatusByDatasetId={testStatusByDatasetId}
+                  editable={editable}
+                  messages={messages}
+                  onSelect={drafts.selectDataset}
+                  onAdd={drafts.addDataset}
+                  onSetEnabled={drafts.setDatasetEnabled}
+                />
 
-              <main className="ek-editor-react__dataset-main">
-                {!selectedDraft ? (
-                  <div className="ek-editor-react__panel-card ek-editor-react__helper-text">
-                    {copy.empty}
-                  </div>
-                ) : (
-                  <div className="ek-editor-react__dataset-editor-stack">
-                    <section className="ek-editor-react__panel-card">
-                      <div className="ek-editor-react__dataset-name-row">
-                        <label className="ek-editor-react__field ek-editor-react__dataset-name-field">
-                          <span className="ek-editor-react__field-label">{copy.name}</span>
-                          <input
-                            className="ek-editor-react__input"
-                            type="text"
-                            disabled={!editable}
-                            value={selectedDraft.name}
-                            onFocus={() => drafts.onFocus("name")}
-                            onChange={(event) => drafts.onInput("name", event.currentTarget.value)}
-                            onBlur={() => drafts.onBlur("name")}
-                            onKeyDown={(event) => drafts.onKeyDown("name", event)}
-                          />
-                        </label>
+                <main className="ek-editor-react__dataset-main">
+                  {!selectedDraft ? (
+                    <div className="ek-editor-react__panel-card ek-editor-react__helper-text">
+                      {copy.empty}
+                    </div>
+                  ) : (
+                    <div className="ek-editor-react__dataset-editor-stack">
+                      <section className="ek-editor-react__panel-card">
+                        <div className="ek-editor-react__dataset-name-row">
+                          <label className="ek-editor-react__field ek-editor-react__dataset-name-field">
+                            <span className="ek-editor-react__field-label">{copy.name}</span>
+                            <input
+                              className="ek-editor-react__input"
+                              type="text"
+                              disabled={!editable}
+                              value={selectedDraft.name}
+                              onFocus={() => drafts.onFocus("name")}
+                              onChange={(event) =>
+                                drafts.onInput("name", event.currentTarget.value)
+                              }
+                              onBlur={() => drafts.onBlur("name")}
+                              onKeyDown={(event) => drafts.onKeyDown("name", event)}
+                            />
+                          </label>
 
-                        <div className="ek-editor-react__dataset-actions ek-editor-react__dataset-name-actions">
-                          <button
-                            type="button"
-                            className="ek-editor-react__button"
-                            disabled={!editable}
-                            onClick={() => drafts.moveSelectedDataset(-1)}
-                          >
-                            {copy.moveUp}
-                          </button>
-                          <button
-                            type="button"
-                            className="ek-editor-react__button"
-                            disabled={!editable}
-                            onClick={() => drafts.moveSelectedDataset(1)}
-                          >
-                            {copy.moveDown}
-                          </button>
-                          <button
-                            type="button"
-                            className="ek-editor-react__button"
-                            disabled={!editable}
-                            onClick={() => drafts.duplicateSelectedDataset(" Copy")}
-                          >
-                            {copy.duplicate}
-                          </button>
-                          <button
-                            type="button"
-                            className="ek-editor-react__button ek-editor-react__button--danger"
-                            disabled={!editable}
-                            onClick={drafts.removeSelectedDataset}
-                          >
-                            {copy.remove}
-                          </button>
+                          <div className="ek-editor-react__dataset-actions ek-editor-react__dataset-name-actions">
+                            <button
+                              type="button"
+                              className="ek-editor-react__button"
+                              disabled={!editable}
+                              onClick={() => drafts.moveSelectedDataset(-1)}
+                            >
+                              {copy.moveUp}
+                            </button>
+                            <button
+                              type="button"
+                              className="ek-editor-react__button"
+                              disabled={!editable}
+                              onClick={() => drafts.moveSelectedDataset(1)}
+                            >
+                              {copy.moveDown}
+                            </button>
+                            <button
+                              type="button"
+                              className="ek-editor-react__button"
+                              disabled={!editable}
+                              onClick={() => drafts.duplicateSelectedDataset(" Copy")}
+                            >
+                              {copy.duplicate}
+                            </button>
+                            <button
+                              type="button"
+                              className="ek-editor-react__button ek-editor-react__button--danger"
+                              disabled={!editable}
+                              onClick={drafts.removeSelectedDataset}
+                            >
+                              {copy.remove}
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    </section>
+                      </section>
 
-                    <DatasetRequestForm
-                      draft={selectedDraft}
-                      editable={editable}
-                      messages={messages}
-                      onInput={drafts.onInput}
-                      onMethodChange={drafts.onMethodChange}
-                      onIncludeRequiredKeysChange={drafts.onIncludeRequiredKeysChange}
-                      onAddEntry={drafts.addEntry}
-                      onRemoveEntry={drafts.removeEntry}
-                      onFocus={drafts.onFocus}
-                      onBlur={drafts.onBlur}
-                      onKeyDown={drafts.onKeyDown}
-                    />
+                      <DatasetRequestForm
+                        draft={selectedDraft}
+                        editable={editable}
+                        messages={messages}
+                        onInput={drafts.onInput}
+                        onMethodChange={drafts.onMethodChange}
+                        onIncludeRequiredKeysChange={drafts.onIncludeRequiredKeysChange}
+                        onAddEntry={drafts.addEntry}
+                        onRemoveEntry={drafts.removeEntry}
+                        onFocus={drafts.onFocus}
+                        onBlur={drafts.onBlur}
+                        onKeyDown={drafts.onKeyDown}
+                      />
 
-                    <DatasetMappingForm
-                      draft={selectedDraft}
-                      editable={editable}
-                      messages={messages}
-                      onInput={drafts.onInput}
-                      onMappingModeChange={drafts.onMappingModeChange}
-                      onFocus={drafts.onFocus}
-                      onBlur={drafts.onBlur}
-                      onKeyDown={drafts.onKeyDown}
-                    />
+                      <DatasetMappingForm
+                        draft={selectedDraft}
+                        editable={editable}
+                        messages={messages}
+                        onInput={drafts.onInput}
+                        onMappingModeChange={drafts.onMappingModeChange}
+                        onFocus={drafts.onFocus}
+                        onBlur={drafts.onBlur}
+                        onKeyDown={drafts.onKeyDown}
+                      />
 
-                    <DatasetTestPreview
-                      result={selectedResult}
-                      variables={testSession.variables}
-                      placeholderNames={selectedPlaceholders}
-                      requiredKeys={requiredKeys}
-                      mergedValues={testSession.mergedValues}
-                      conflicts={testSession.conflicts}
-                      editable={editable}
-                      testing={selectedResult?.status === "loading"}
-                      messages={messages}
-                      onSetVariable={testSession.setVariable}
-                      onTest={() => {
-                        void testSelectedDataset();
-                      }}
-                      onClearResult={clearSelectedResult}
-                    />
-                  </div>
-                )}
-              </main>
-            </div>
-          </SheetContent>
-        </SheetOverlay>
+                      <DatasetTestPreview
+                        result={selectedResult}
+                        variables={testSession.variables}
+                        placeholderNames={selectedPlaceholders}
+                        requiredKeys={requiredKeys}
+                        mergedValues={testSession.mergedValues}
+                        conflicts={testSession.conflicts}
+                        editable={editable}
+                        testing={selectedResult?.status === "loading"}
+                        messages={messages}
+                        onSetVariable={testSession.setVariable}
+                        onTest={() => {
+                          void testSelectedDataset();
+                        }}
+                        onClearResult={clearSelectedResult}
+                      />
+                    </div>
+                  )}
+                </main>
+              </div>
+            </SheetContent>
+          </SheetOverlay>
+        </div>
       </SheetPortal>
     </Sheet>
   );

@@ -124,9 +124,8 @@ export function useControlDraftSession<
       if (event.key === "Enter") {
         event.preventDefault();
         commit();
-      } else if (event.key === "Escape") {
+      } else if (event.key === "Escape" && cancel()) {
         event.preventDefault();
-        cancel();
       }
     },
     [cancel, commit],

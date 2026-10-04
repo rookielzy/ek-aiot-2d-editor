@@ -484,7 +484,7 @@ export function useRuntimeDatasetDrafts(params: {
       return;
     }
 
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && (token || !coordinator)) {
       if (event.cancelable) event.preventDefault();
       const id = selectedDatasetId.value;
       if (id) {
@@ -522,6 +522,7 @@ export function useRuntimeDatasetDrafts(params: {
     selectedDataset,
     selectedDraft,
     editingKey,
+    cancelActiveDraft: cancelDraft,
     selectDataset,
     addDataset,
     duplicateSelectedDataset,

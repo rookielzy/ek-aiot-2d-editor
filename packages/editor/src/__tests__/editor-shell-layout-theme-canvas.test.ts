@@ -213,23 +213,40 @@ describe("EditorShell layout, theme and real canvas bridge", () => {
       return store;
     });
     createStageMock.mockImplementation(() => createStageHandle());
-    const mounts = stores.map((store) => {
+    const mounts = stores.map((store, index) => {
       const container = document.createElement("div");
       document.body.append(container);
       const state = reactive<{ mode: EditorModeType; layout: EditorLayoutType }>({
         mode: EditorMode.EDIT,
         layout: EditorLayout.FULL,
       });
-      const app = createApp({ render: () => h(EditorShell, { storeId: store.$id, ...state }) });
+      const app = createApp({
+        render: () =>
+          h(EditorShell, {
+            storeId: store.$id,
+            messages: { shell: { brand: `Editor ${index + 1}` } },
+            ...state,
+          }),
+      });
       app.use(pinia);
       app.mount(container);
       return { app, container, state };
     });
     await nextTick();
-    for (const call of createStageMock.mock.calls.slice(-2)) {
-      (call[1] as CreateStageOptions).onSelectionChange?.(["device"]);
+    for (const { container } of mounts) {
+      const tab = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+        (element) => element.textContent?.trim() === "图层",
+      )!;
+      tab.click();
+      await nextTick();
+      const layer = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
+        (element) => element.textContent?.includes("Device"),
+      )!;
+      layer.focus();
+      layer.click();
+      await nextTick();
     }
-    const shell = mounts[1]!.container.firstElementChild as HTMLElement;
+    const shell = document.querySelector<HTMLElement>('[role="region"][aria-label="Editor 2"]')!;
     shell.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
     await nextTick();
@@ -279,19 +296,33 @@ describe("EditorShell layout, theme and real canvas bridge", () => {
     mounts[1]!.state.mode = EditorMode.EDIT;
     await nextTick();
     shell.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-    (createStageMock.mock.calls.at(-1)?.[1] as CreateStageOptions).onSelectionChange?.(["device"]);
+    [...shell.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+      .find((element) => element.textContent?.includes("Device"))!
+      .click();
+    await nextTick();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     await nextTick();
     expect(stores[1]!.exportDocument().nodes.find((node) => node.id === "device")!.visual.x).toBe(
       12,
     );
-    const after = stores.map((store) => store.exportDocument());
+    mounts[1]!.app.unmount();
+    mounts[1]!.container.remove();
+    const firstShell = document.querySelector<HTMLElement>(
+      '[role="region"][aria-label="Editor 1"]',
+    )!;
+    firstShell.focus();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await nextTick();
+    expect(stores[0]!.exportDocument().nodes.find((node) => node.id === "device")!.visual.x).toBe(
+      12,
+    );
+    const afterUnmount = stores.map((store) => store.exportDocument());
     host.remove();
-    mounts.forEach(({ app, container }) => {
+    mounts.slice(0, 1).forEach(({ app, container }) => {
       app.unmount();
       container.remove();
     });
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
-    expect(stores.map((store) => store.exportDocument())).toEqual(after);
+    expect(stores.map((store) => store.exportDocument())).toEqual(afterUnmount);
   });
 });

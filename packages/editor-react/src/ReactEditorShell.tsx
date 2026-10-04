@@ -421,6 +421,8 @@ function ReactEditorShellContent({
     <div
       ref={shellRoot}
       tabIndex={-1}
+      role="region"
+      aria-label={messages.shell.brand}
       className={rootClassName}
       style={{ ...cssVars, ...style }}
       data-ek-theme={resolvedTheme}

@@ -2,7 +2,8 @@
   {
     "framework": "vue",
     "two_documents": true,
-    "host_input": true,
+    "host_editable_controls": true,
+    "tabs_own_arrows": true,
     "modal_hotkeys": true,
     "tab_trap": true,
     "draft_escape": true,
@@ -13,7 +14,8 @@
   {
     "framework": "react",
     "two_documents": true,
-    "host_input": true,
+    "host_editable_controls": true,
+    "tabs_own_arrows": true,
     "modal_hotkeys": true,
     "tab_trap": true,
     "draft_escape": true,

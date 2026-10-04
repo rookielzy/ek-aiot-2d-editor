@@ -507,6 +507,7 @@ export function useRuntimeDatasetDrafts(params: {
     selectedDatasetId,
     selectedDataset,
     selectedDraft,
+    cancelActiveDraft: coordinator.cancelActive,
     selectDataset,
     addDataset,
     duplicateSelectedDataset,

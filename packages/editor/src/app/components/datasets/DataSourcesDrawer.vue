@@ -7,7 +7,6 @@ import {
   SheetContent,
   SheetTitle,
 } from "../../../components/ui/sheet";
-import { isEditableTarget } from "@ek-aiot/2d-editor-core";
 
 import { collectRequiredBindingKeys } from "../../../runtime/requiredBindingKeys";
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
@@ -148,7 +147,7 @@ watch(
             "
             @escape-key-down="
               (event) => {
-                if (isEditableTarget(event.target)) event.preventDefault();
+                if (!event.defaultPrevented && drafts.cancelActiveDraft()) event.preventDefault();
               }
             "
           >
