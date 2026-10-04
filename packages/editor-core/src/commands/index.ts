@@ -178,6 +178,7 @@ export type {
 } from "./pipeCommands";
 export {
   createPatchNodeLayersCommand,
+  getLayerMoveAvailability,
   createReorderNodeLayersCommand,
   createStepNodeLayersCommand,
 } from "./layerCommands";

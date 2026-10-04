@@ -2,7 +2,7 @@ import type { NodeInstance } from "../types/schema";
 import { commandInputTypeError, requireNonBlankIdentity } from "./contentCommandSupport";
 import { issueDocumentCommand } from "./commandIssuer";
 import { canonicalizeCommandTargetIds } from "./spatialCommandSupport";
-import type { DocumentCommand } from "./types";
+import type { DeepReadonly, DocumentCommand } from "./types";
 
 export type LayerReorderKind = "front" | "back";
 export type LayerStepMoveKind = "forward" | "backward";
@@ -77,14 +77,40 @@ export function projectLegacyLayerPatches(patches: readonly LayerPatch[]): Layer
   return projectLayerPatchesInternal(patches, false);
 }
 
-function comparableZIndex(node: NodeInstance): number {
+function comparableZIndex(node: DeepReadonly<NodeInstance>): number {
   return Number.isFinite(node.visual.zIndex) ? node.visual.zIndex : 0;
 }
 
-function getLayerOrderedItems(nodes: readonly NodeInstance[]): LayerOrderedItem[] {
+function getLayerOrderedItems(nodes: readonly DeepReadonly<NodeInstance>[]): LayerOrderedItem[] {
   return nodes
     .map((node, storeIndex) => ({ id: node.id, zIndex: comparableZIndex(node), storeIndex }))
     .sort((left, right) => left.zIndex - right.zIndex || left.storeIndex - right.storeIndex);
+}
+
+/** Whether the existing layer commands can change the selected render order. */
+export function getLayerMoveAvailability(
+  nodes: readonly DeepReadonly<NodeInstance>[],
+  targetIds: readonly string[],
+): { forward: boolean; backward: boolean } {
+  const selected = new Set(targetIds);
+  const ordered = getLayerOrderedItems(nodes);
+  if (!ordered.some((item) => selected.has(item.id))) return { forward: false, backward: false };
+  // Layer commands also normalize zIndex, even when render order stays the same.
+  const needsNormalization = ordered.some((item, index) => item.zIndex !== index);
+  let seenSelected = false;
+  let seenUnselected = false;
+  let forward = needsNormalization;
+  let backward = needsNormalization;
+  for (const item of ordered) {
+    if (selected.has(item.id)) {
+      backward ||= seenUnselected;
+      seenSelected = true;
+    } else {
+      forward ||= seenSelected;
+      seenUnselected = true;
+    }
+  }
+  return { forward, backward };
 }
 
 function effectiveTargetSet(

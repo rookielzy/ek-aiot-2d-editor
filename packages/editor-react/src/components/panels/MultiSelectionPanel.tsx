@@ -1,3 +1,5 @@
+import { Button } from "../ui/button";
+import { getLayerMoveAvailability } from "@ek-aiot/2d-editor-core";
 import type { AlignKind, DistributeKind, MatchSizeKind } from "@ek-aiot/2d-editor-core";
 
 import { useEditorController, useEditorSnapshot } from "../../hooks/useEditorController";
@@ -21,7 +23,9 @@ export function MultiSelectionPanel({ editable, messages }: MultiSelectionPanelP
   const canAlign = editable && effectiveSelectedNodes.length >= 2;
   const canDistribute = editable && effectiveSelectedNodes.length >= 3;
   const canMatchSize = editable && effectiveSelectedNodes.length >= 2;
-  const canLayer = editable && effectiveSelectedNodes.length > 0;
+  const layerMoves = getLayerMoveAvailability(snapshot.document.nodes, snapshot.selectedNodeIds);
+  const canForward = editable && layerMoves.forward;
+  const canBackward = editable && layerMoves.backward;
   const canBatchVisibility = editable && effectiveSelectedNodes.length >= 2;
   const allSelectedVisible =
     canBatchVisibility && effectiveSelectedNodes.every((node) => node.visual.visible);
@@ -44,164 +48,198 @@ export function MultiSelectionPanel({ editable, messages }: MultiSelectionPanelP
   }
 
   return (
-    <div className="ek-editor-react__panel-stack">
+    <div className="ek-property-group ek-editor-react__panel-stack">
       <PanelSectionTitle>{msg.title}</PanelSectionTitle>
       <HelperText>{selectedCountText}</HelperText>
 
       <PanelSectionTitle>{msg.align}</PanelSectionTitle>
       <div className="ek-editor-react__button-grid ek-editor-react__button-grid--3">
-        <button
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
           disabled={!canAlign}
           onClick={() => align("left")}
         >
           {msg.alignLeft}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
           disabled={!canAlign}
           onClick={() => align("hcenter")}
         >
           {msg.alignHCenter}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
           disabled={!canAlign}
           onClick={() => align("right")}
         >
           {msg.alignRight}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
           disabled={!canAlign}
           onClick={() => align("top")}
         >
           {msg.alignTop}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
           disabled={!canAlign}
           onClick={() => align("vcenter")}
         >
           {msg.alignVCenter}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
           disabled={!canAlign}
           onClick={() => align("bottom")}
         >
           {msg.alignBottom}
-        </button>
+        </Button>
       </div>
 
       <PanelSectionTitle>{msg.distribute}</PanelSectionTitle>
       <div className="ek-editor-react__button-grid ek-editor-react__button-grid--2">
-        <button
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
           disabled={!canDistribute}
           onClick={() => distribute("hspace")}
         >
           {msg.distributeHSpace}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
           disabled={!canDistribute}
           onClick={() => distribute("vspace")}
         >
           {msg.distributeVSpace}
-        </button>
+        </Button>
       </div>
 
       <PanelSectionTitle>{msg.size}</PanelSectionTitle>
       <div className="ek-editor-react__button-grid ek-editor-react__button-grid--3">
-        <button
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
           disabled={!canMatchSize}
           onClick={() => matchSize("width")}
         >
           {msg.matchWidth}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
           disabled={!canMatchSize}
           onClick={() => matchSize("height")}
         >
           {msg.matchHeight}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
           disabled={!canMatchSize}
           onClick={() => matchSize("both")}
         >
           {msg.matchBoth}
-        </button>
+        </Button>
       </div>
 
       <PanelSectionTitle>{msg.layer}</PanelSectionTitle>
       <div className="ek-editor-react__button-grid ek-editor-react__button-grid--2">
-        <button
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
-          disabled={!canLayer}
-          onClick={() => canLayer && controller.actions.sendSelectedToBack()}
+          disabled={!canBackward}
+          onClick={() => canBackward && controller.actions.sendSelectedToBack()}
         >
           {msg.sendToBack}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
-          disabled={!canLayer}
-          onClick={() => canLayer && controller.actions.sendSelectedBackward()}
+          disabled={!canBackward}
+          onClick={() => canBackward && controller.actions.sendSelectedBackward()}
         >
           {msg.sendBackward}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
-          disabled={!canLayer}
-          onClick={() => canLayer && controller.actions.bringSelectedForward()}
+          disabled={!canForward}
+          onClick={() => canForward && controller.actions.bringSelectedForward()}
         >
           {msg.bringForward}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
-          disabled={!canLayer}
-          onClick={() => canLayer && controller.actions.bringSelectedToFront()}
+          disabled={!canForward}
+          onClick={() => canForward && controller.actions.bringSelectedToFront()}
         >
           {msg.bringToFront}
-        </button>
+        </Button>
       </div>
 
       <PanelSectionTitle>{msg.visibility}</PanelSectionTitle>
       <div className="ek-editor-react__button-grid ek-editor-react__button-grid--2">
-        <button
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
           disabled={!canBatchVisibility || allSelectedVisible}
           onClick={() => canBatchVisibility && controller.actions.setSelectedNodesVisible(true)}
         >
           {msg.show}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
           disabled={!canBatchVisibility || allSelectedHidden}
           onClick={() => canBatchVisibility && controller.actions.setSelectedNodesVisible(false)}
         >
           {msg.hide}
-        </button>
+        </Button>
       </div>
 
       <HelperText>{msg.helperDistribute}</HelperText>

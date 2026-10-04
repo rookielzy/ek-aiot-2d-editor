@@ -93,7 +93,7 @@ export function NodeAppearancePanel({
   }
 
   return (
-    <section className="ek-editor-react__panel-stack">
+    <section className="ek-property-group ek-editor-react__panel-stack" aria-label={msg.title}>
       <PanelSectionTitle>{msg.title}</PanelSectionTitle>
 
       {canEditFill ? (

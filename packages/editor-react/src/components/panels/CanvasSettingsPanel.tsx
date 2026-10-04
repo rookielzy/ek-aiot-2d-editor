@@ -4,14 +4,7 @@ import { useEditorController, useEditorSnapshot } from "../../hooks/useEditorCon
 import { useControlDraftSession } from "../../hooks/useControlDraftSession";
 import type { ReactEditorMessages } from "../../i18n/messages";
 import { formatNumberForInput, parseFiniteNumber } from "../../utils/numberInput";
-import {
-  FieldLabel,
-  HelperText,
-  PanelCard,
-  PanelSectionTitle,
-  RowField,
-  toNumber,
-} from "./panelShared";
+import { FieldLabel, HelperText, PanelCard, PanelSectionTitle, RowField } from "./panelShared";
 
 export type CanvasSettingsPanelProps = {
   editable: boolean;
@@ -104,7 +97,7 @@ export function CanvasSettingsPanel({ editable, messages }: CanvasSettingsPanelP
   }
 
   return (
-    <section className="ek-editor-react__panel-section">
+    <section className="ek-property-group ek-editor-react__panel-section">
       <PanelSectionTitle>{msg.title}</PanelSectionTitle>
 
       <div
@@ -275,11 +268,10 @@ export function CanvasSettingsPanel({ editable, messages }: CanvasSettingsPanelP
               max={32}
               disabled={!editable}
               value={snapping.thresholdPx}
-              onChange={(event) =>
-                guard(() =>
-                  controller.actions.setSnappingThresholdPx(toNumber(event.currentTarget.value)),
-                )
-              }
+              onChange={(event) => {
+                const value = parseFiniteNumber(event.currentTarget.value);
+                if (editable && value !== null) controller.actions.setSnappingThresholdPx(value);
+              }}
             />
           </label>
           <HelperText>{msg.snappingHintPrimary}</HelperText>

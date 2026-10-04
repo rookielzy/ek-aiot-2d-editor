@@ -1,4 +1,4 @@
-import { computed, reactive, ref, watch, type ComputedRef } from "vue";
+import { computed, onScopeDispose, reactive, ref, watch, type ComputedRef } from "vue";
 
 import type { ControlDraftToken } from "../../stores/editor/controlDraftCoordinator";
 import { useEditorScopedOwner, useEditorScopedStore } from "../../stores/editorStoreContext";
@@ -219,6 +219,8 @@ export function useGeometryDraft(params: {
     if (node) syncDraftFromNode(node);
     else clearDraft();
   });
+
+  onScopeDispose(cancelDraft);
 
   return { draft, keepRatio, onFocus, onInput, onBlur, onKeydown };
 }

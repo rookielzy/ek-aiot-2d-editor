@@ -244,3 +244,62 @@
 .ek-resource-panel .ek-editor-react__layer-list {
   gap: 0.25rem;
 }
+
+/* Property controls use native inputs so draft preview/commit events remain intact. */
+.ek-properties-sidebar {
+  @apply flex flex-col min-h-0 min-w-0 p-0 overflow-hidden text-xs;
+  background: var(--ek-panel-bg);
+  color: var(--ek-text-primary);
+}
+.ek-properties-tabs {
+  @apply flex flex-col flex-1 min-h-0 min-w-0;
+}
+.ek-properties-tabs > .ek-ui-tabs-list {
+  @apply m-2 mb-0;
+}
+.ek-properties-content {
+  @apply p-3;
+  scrollbar-gutter: stable;
+}
+.ek-property-stack,
+.ek-property-group {
+  @apply flex flex-col gap-2 min-w-0 text-xs;
+}
+.ek-properties-content .ek-property-group {
+  @apply gap-2 py-3;
+  border-bottom: 1px solid var(--ek-panel-border);
+}
+.ek-properties-content .ek-property-group:first-child {
+  @apply pt-0;
+}
+.ek-property-identity {
+  @apply block p-0 border-0 bg-transparent;
+}
+.ek-properties-content :is(input:not([type="checkbox"]), select) {
+  @apply w-full min-w-0 h-11 rounded-md px-2 py-1 text-xs;
+  border: 1px solid var(--ek-panel-border);
+  color: var(--ek-text-primary);
+  background: var(--ek-panel-surface);
+}
+.ek-properties-content input[type="checkbox"] {
+  accent-color: var(--ek-accent);
+}
+.ek-properties-content .ek-ui-button {
+  @apply w-full min-w-0 min-h-11 px-1 text-xs;
+}
+.ek-properties-content :is(input, select, button):disabled {
+  @apply cursor-not-allowed opacity-50;
+}
+@container ek-shell (min-width: 64rem) {
+  .ek-properties-content :is(input:not([type="checkbox"]), select) {
+    @apply h-8;
+  }
+  .ek-properties-content .ek-ui-button {
+    @apply min-h-8;
+  }
+}
+
+.ek-properties-content label > div:first-child {
+  @apply text-[0.6875rem] font-normal;
+  color: var(--ek-text-muted);
+}

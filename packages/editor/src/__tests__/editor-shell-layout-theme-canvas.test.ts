@@ -168,8 +168,8 @@ async function mountDatasetShell() {
       (element) => (element.getAttribute("aria-label") ?? element.textContent?.trim()) === name,
     )!;
   const field = (name: string) => {
-    const named = dialog().querySelector<HTMLInputElement>(`[aria-label="${name}"]`);
-    const labeled = [...dialog().querySelectorAll("label")]
+    const named = (dialog() ?? container).querySelector<HTMLInputElement>(`[aria-label="${name}"]`);
+    const labeled = [...(dialog() ?? container).querySelectorAll("label")]
       .find(
         (element) =>
           element.textContent?.trim() === name ||
@@ -201,6 +201,7 @@ async function mountDatasetShell() {
   };
   return {
     store,
+    container,
     state,
     dialog,
     button,
@@ -1051,3 +1052,238 @@ it.each(["edit", "preview", "display"] as const)(
     }
   },
 );
+
+it("edits appearance through the public shell with undo and rejects empty opacity", async () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const store = createEditorStore(`properties-${crypto.randomUUID()}`)();
+  store.resetDocument(createDocument(), "test");
+  createStageMock.mockReturnValue(createStageHandle());
+  const container = document.createElement("div");
+  document.body.append(container);
+  const app = createApp(EditorShell, { storeId: store.$id });
+  app.use(pinia);
+  app.mount(container);
+  await nextTick();
+  const field = (name: string) =>
+    [...container.querySelectorAll("label")]
+      .filter((e) => e.firstElementChild?.textContent?.trim() === name)[0]!
+      .querySelector<HTMLInputElement>("input")!;
+  const edit = async (input: HTMLInputElement, value: string) => {
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await nextTick();
+    input.dispatchEvent(new Event("blur"));
+    await nextTick();
+  };
+  try {
+    store.setSelectedNodeIds(["device"]);
+    await nextTick();
+    await edit(field("透明度"), "0.45");
+    expect(store.exportDocument().nodes[0]!.visual.opacity).toBe(0.45);
+    store.undo();
+    await nextTick();
+    expect(store.exportDocument().nodes[0]!.visual.opacity).toBe(1);
+    store.redo();
+    await nextTick();
+    await edit(field("透明度"), "");
+    expect(store.exportDocument().nodes[0]!.visual.opacity).toBe(0.45);
+    expect(field("透明度").value).toBe("0.45");
+    const fill = field("填充");
+    fill.value = "#225588";
+    fill.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(store.exportDocument().nodes[0]!.visual.fill).toBe("#ffffff");
+    fill.dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    expect(store.exportDocument().nodes[0]!.visual.fill).toBe("#225588");
+    field("边框").click();
+    await nextTick();
+    expect(store.exportDocument().nodes[0]!.visual.strokeWidth).toBe(0);
+    const stroke = field("边框色");
+    stroke.value = "#224466";
+    stroke.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(store.exportDocument().nodes[0]!.visual.strokeWidth).toBe(0);
+    stroke.dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    expect(store.exportDocument().nodes[0]!.visual).toMatchObject({
+      stroke: "#224466",
+      strokeWidth: 2,
+    });
+    const visible = field("显示");
+    visible.click();
+    await nextTick();
+    expect(store.exportDocument().nodes[0]!.visual.visible).toBe(false);
+  } finally {
+    app.unmount();
+    container.remove();
+  }
+});
+
+it("groups canvas and selected properties and disables unavailable batch actions", async () => {
+  const ui = await mountDatasetShell();
+  const button = (name: string) =>
+    [...ui.container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (e) => e.textContent?.trim() === name,
+    )!;
+  try {
+    const doc = createDocument();
+    doc.nodes = doc.nodes.slice(0, 2);
+    doc.topologicalConnections = [];
+    doc.nodes[1]!.visual.zIndex = 1;
+    ui.store.resetDocument(doc, "test");
+    await nextTick();
+    expect(ui.container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
+      "物料",
+    );
+    expect(
+      [...ui.container.querySelectorAll('[role="tab"]')].some((e) => e.textContent === "画布设置"),
+    ).toBe(true);
+    ui.store.setSelectedNodeIds(["device", "target"]);
+    await nextTick();
+    expect(button("水平间距").disabled).toBe(true);
+    expect(button("置顶").disabled).toBe(true);
+    expect(button("置底").disabled).toBe(true);
+    button("左").click();
+    await nextTick();
+    expect(ui.store.exportDocument().nodes.map((n) => n.visual.x)).toEqual([10, 10]);
+    ui.store.undo();
+    await nextTick();
+    expect(ui.store.exportDocument().nodes.map((n) => n.visual.x)).toEqual([10, 160]);
+    button("隐藏").click();
+    await nextTick();
+    expect(ui.store.exportDocument().nodes.every((n) => !n.visual.visible)).toBe(true);
+    expect(button("隐藏").disabled).toBe(true);
+  } finally {
+    ui.dispose();
+  }
+});
+
+it("keeps geometry and identity drafts on their original selection", async () => {
+  const ui = await mountDatasetShell();
+  try {
+    const doc = createDocument();
+    doc.nodes = doc.nodes.slice(0, 2);
+    doc.topologicalConnections = [];
+    ui.store.resetDocument(doc, "test");
+    ui.store.setSelectedNodeIds(["device"]);
+    await nextTick();
+    await ui.input("名称", "Renamed", "Enter");
+    expect(ui.store.exportDocument().nodes[0]!.name).toBe("Renamed");
+    await ui.input("X", "75", "Enter");
+    await ui.input("W", "100", "Enter");
+    await ui.input("角度", "30", "Enter");
+    expect(ui.store.exportDocument().nodes[0]!.visual).toMatchObject({
+      x: 75,
+      width: 100,
+      height: 40,
+      rotation: 30,
+    });
+    ui.store.undo();
+    await nextTick();
+    expect(ui.store.exportDocument().nodes[0]!.visual.rotation).toBe(0);
+    ui.store.redo();
+    await nextTick();
+    const x = await ui.input("X", "999", "draft");
+    ui.store.setSelectedNodeIds(["target"]);
+    await nextTick();
+    x.dispatchEvent(new Event("blur"));
+    await nextTick();
+    expect(ui.store.exportDocument().nodes.map((n) => n.visual.x)).toEqual([75, 160]);
+    expect(ui.field("X").value).toBe("160");
+    await ui.input("名称", "Discarded", "Escape");
+    expect(ui.store.exportDocument().nodes[1]!.name).toBe("Target");
+    ui.state.mode = "preview";
+    await nextTick();
+    expect(ui.field("X").disabled).toBe(true);
+    expect(ui.field("名称").disabled).toBe(true);
+  } finally {
+    ui.dispose();
+  }
+});
+
+it("matches sizes, distributes rotated objects and preserves internal layer order", async () => {
+  const ui = await mountDatasetShell();
+  try {
+    const doc = createDocument();
+    doc.topologicalConnections = [];
+    doc.nodes = [0, 1, 2, 3].map((i) => ({
+      ...structuredClone(doc.nodes[0]!),
+      id: `n${i}`,
+      visual: {
+        ...doc.nodes[0]!.visual,
+        x: [10, 160, 400, 600][i]!,
+        width: i === 1 ? 80 : 40,
+        rotation: i === 1 ? 30 : 0,
+        zIndex: i,
+      },
+    }));
+    ui.store.resetDocument(doc, "test");
+    ui.store.setSelectedNodeIds(["n0", "n1", "n2"]);
+    await nextTick();
+    await ui.click("水平间距");
+    expect(ui.store.exportDocument().nodes.map((n) => n.visual.x)).toEqual([10, 185, 400, 600]);
+    ui.store.undo();
+    await nextTick();
+    await ui.click("等宽");
+    expect(ui.store.exportDocument().nodes.map((n) => n.visual.width)).toEqual([80, 80, 80, 40]);
+    ui.store.undo();
+    await nextTick();
+    ui.store.setSelectedNodeIds(["n0", "n1"]);
+    await nextTick();
+    await ui.click("置顶");
+    expect(ui.store.exportDocument().nodes.map((n) => n.visual.zIndex)).toEqual([2, 3, 0, 1]);
+    expect(ui.button("置顶").disabled).toBe(true);
+    ui.store.undo();
+    await nextTick();
+    expect(ui.store.exportDocument().nodes.map((n) => n.visual.zIndex)).toEqual([0, 1, 2, 3]);
+  } finally {
+    ui.dispose();
+  }
+});
+
+it("shows only applicable fields and preserves the circle ratio", async () => {
+  const ui = await mountDatasetShell();
+  try {
+    const doc = createDocument();
+    doc.nodes[0]!.type = "circle";
+    ui.store.resetDocument(doc, "test");
+    ui.store.setSelectedNodeIds(["device"]);
+    await nextTick();
+    expect(ui.container.textContent).toContain("保持比例：锁定");
+    await ui.input("W", "96", "Enter");
+    expect(ui.store.exportDocument().nodes[0]!.visual).toMatchObject({ width: 96, height: 96 });
+    ui.store.undo();
+    await nextTick();
+    expect(ui.store.exportDocument().nodes[0]!.visual).toMatchObject({ width: 40, height: 40 });
+    ui.store.setSelectedNodeIds(["route"]);
+    await nextTick();
+    expect(ui.container.textContent).toContain("连接路径");
+    expect(ui.container.querySelector('section[aria-label="几何"]')).toBeNull();
+    expect(ui.container.querySelector('section[aria-label="外观"]')).toBeNull();
+    const missing = createDocument();
+    missing.nodes[0]!.type = "missing-material";
+    ui.store.resetDocument(missing, "test");
+    ui.store.setSelectedNodeIds(["device"]);
+    await nextTick();
+    expect(ui.container.textContent).toContain("missing-material");
+    expect(ui.container.querySelector('input[type="color"]')).toBeNull();
+    expect(ui.field("名称").value).toBe("Device");
+    ui.store.setSelectedNodeIds([]);
+    await nextTick();
+    const tab = [...ui.container.querySelectorAll('[role="tab"]')].find(
+      (e) => e.textContent === "属性",
+    )!;
+    tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    await nextTick();
+    expect(ui.container.textContent).toContain("请选择一个图元");
+  } finally {
+    ui.dispose();
+  }
+});

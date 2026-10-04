@@ -568,3 +568,228 @@ it.each(["edit", "preview", "display"] as const)(
     }
   },
 );
+
+it("groups canvas and selected properties and disables unavailable batch actions", async () => {
+  const first = createRectNode({ id: "first", x: 10 });
+  const second = createRectNode({ id: "second", x: 160 });
+  second.visual.zIndex = 1;
+  const controller = createEditorController({ initialDocument: createDoc([first, second]) });
+  const { container, root } = await render(<ReactEditorShell controller={controller} />);
+  const button = (name: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (e) => e.textContent?.trim() === name,
+    )!;
+  try {
+    expect(
+      [...container.querySelectorAll('[role="tab"]')].some((e) => e.textContent === "画布设置"),
+    ).toBe(true);
+    await act(async () => {
+      controller.actions.setSelectedNodeIds(["first", "second"]);
+    });
+    expect(button("水平间距").disabled).toBe(true);
+    expect(button("置顶").disabled).toBe(true);
+    expect(button("置底").disabled).toBe(true);
+    await click(button("左"));
+    expect(controller.exportDocument().nodes.map((n) => n.visual.x)).toEqual([10, 10]);
+    await act(async () => {
+      controller.actions.undo();
+    });
+    expect(controller.exportDocument().nodes.map((n) => n.visual.x)).toEqual([10, 160]);
+    await click(button("隐藏"));
+    expect(controller.exportDocument().nodes.every((n) => !n.visual.visible)).toBe(true);
+    expect(button("隐藏").disabled).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("commits appearance and geometry, cancels old drafts and protects preview", async () => {
+  const controller = createEditorController({
+    initialDocument: createDoc([
+      createRectNode({ id: "first", x: 10 }),
+      createRectNode({ id: "second", x: 160 }),
+    ]),
+  });
+  const { container, root } = await render(<ReactEditorShell controller={controller} />);
+  const field = (name: string) =>
+    [...container.querySelectorAll("label")]
+      .filter((e) => e.firstElementChild?.textContent?.trim() === name)[0]!
+      .querySelector<HTMLInputElement>("input")!;
+  const input = async (name: string, value: string, terminal = "blur") => {
+    const element = field(name);
+    await act(async () => {
+      element.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        element,
+        value,
+      );
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    if (terminal === "blur") await act(async () => element.blur());
+    else if (terminal !== "draft")
+      await act(async () => {
+        element.dispatchEvent(
+          new KeyboardEvent("keydown", { key: terminal, bubbles: true, cancelable: true }),
+        );
+      });
+    return element;
+  };
+  try {
+    await act(async () => {
+      controller.actions.setSelectedNodeIds(["first"]);
+    });
+    await input("名称", "Renamed", "Enter");
+    await input("透明度", "0.45");
+    expect(controller.exportDocument().nodes[0]!).toMatchObject({
+      name: "Renamed",
+      visual: { opacity: 0.45 },
+    });
+    await act(async () => {
+      controller.actions.undo();
+    });
+    expect(controller.exportDocument().nodes[0]!.visual.opacity).toBe(1);
+    await act(async () => {
+      controller.actions.redo();
+    });
+    await input("透明度", "");
+    expect(field("透明度").value).toBe("0.45");
+    await input("填充", "#225588", "draft");
+    expect(controller.exportDocument().nodes[0]!.visual.fill).toBe("#ffffff");
+    await act(async () => {
+      field("填充").dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(controller.exportDocument().nodes[0]!.visual.fill).toBe("#225588");
+    await click(field("边框"));
+    expect(controller.exportDocument().nodes[0]!.visual.strokeWidth).toBe(0);
+    await input("边框色", "#224466", "draft");
+    expect(controller.exportDocument().nodes[0]!.visual.strokeWidth).toBe(0);
+    await act(async () => {
+      field("边框色").dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(controller.exportDocument().nodes[0]!.visual).toMatchObject({
+      stroke: "#224466",
+      strokeWidth: 2,
+    });
+    await input("X", "75", "Enter");
+    await input("W", "100", "Enter");
+    await input("角度", "30", "Enter");
+    expect(controller.exportDocument().nodes[0]!.visual).toMatchObject({
+      x: 75,
+      width: 100,
+      height: 80,
+      rotation: 30,
+    });
+    const x = await input("X", "999", "draft");
+    await act(async () => {
+      controller.actions.setSelectedNodeIds(["second"]);
+    });
+    await act(async () => {
+      x.dispatchEvent(new Event("blur"));
+    });
+    expect(controller.exportDocument().nodes.map((n) => n.visual.x)).toEqual([75, 160]);
+    expect(field("X").value).toBe("160");
+    await input("名称", "Discarded", "Escape");
+    expect(controller.exportDocument().nodes[1]!.name).toBe("Rect");
+    await click(field("显示"));
+    expect(controller.exportDocument().nodes[1]!.visual.visible).toBe(false);
+    await act(async () => {
+      root.render(<ReactEditorShell controller={controller} mode="preview" />);
+    });
+    expect(field("X").disabled).toBe(true);
+    expect(field("名称").disabled).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("matches sizes, distributes rotated objects and preserves internal layer order", async () => {
+  const nodes = [0, 1, 2, 3].map((i) => {
+    const node = createRectNode({ id: `n${i}`, x: [10, 160, 400, 600][i] });
+    node.visual.width = i === 1 ? 80 : 40;
+    node.visual.rotation = i === 1 ? 30 : 0;
+    node.visual.zIndex = i;
+    return node;
+  });
+  const controller = createEditorController({ initialDocument: createDoc(nodes) });
+  const { container, root } = await render(<ReactEditorShell controller={controller} />);
+  const button = (name: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (e) => e.textContent?.trim() === name,
+    )!;
+  try {
+    await act(async () => {
+      controller.actions.setSelectedNodeIds(["n0", "n1", "n2"]);
+    });
+    await click(button("水平间距"));
+    expect(controller.exportDocument().nodes.map((n) => n.visual.x)).toEqual([10, 185, 400, 600]);
+    await act(async () => {
+      controller.actions.undo();
+    });
+    await click(button("等宽"));
+    expect(controller.exportDocument().nodes.map((n) => n.visual.width)).toEqual([80, 80, 80, 40]);
+    await act(async () => {
+      controller.actions.undo();
+      controller.actions.setSelectedNodeIds(["n0", "n1"]);
+    });
+    await click(button("置顶"));
+    expect(controller.exportDocument().nodes.map((n) => n.visual.zIndex)).toEqual([2, 3, 0, 1]);
+    expect(button("置顶").disabled).toBe(true);
+    await act(async () => {
+      controller.actions.undo();
+    });
+    expect(controller.exportDocument().nodes.map((n) => n.visual.zIndex)).toEqual([0, 1, 2, 3]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("preserves the circle ratio and omits missing-material appearance fields", async () => {
+  const circle = createRectNode({ id: "circle" });
+  circle.type = "circle";
+  circle.visual.width = 80;
+  const missing = createRectNode({ id: "missing" });
+  missing.type = "missing-material";
+  const controller = createEditorController({ initialDocument: createDoc([circle, missing]) });
+  const { container, root } = await render(<ReactEditorShell controller={controller} />);
+  try {
+    await act(async () => {
+      controller.actions.setSelectedNodeIds(["circle"]);
+    });
+    expect(container.textContent).toContain("保持比例：锁定");
+    const width = [...container.querySelectorAll("label")]
+      .find((e) => e.firstElementChild?.textContent === "W")!
+      .querySelector("input")!;
+    await act(async () => {
+      width.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(width, "96");
+      width.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => width.blur());
+    expect(controller.exportDocument().nodes[0]!.visual).toMatchObject({ width: 96, height: 96 });
+    await act(async () => {
+      controller.actions.undo();
+    });
+    expect(controller.exportDocument().nodes[0]!.visual).toMatchObject({ width: 80, height: 80 });
+    await act(async () => {
+      controller.actions.setSelectedNodeIds(["missing"]);
+    });
+    expect(container.textContent).toContain("missing-material");
+    expect(container.querySelector('input[type="color"]')).toBeNull();
+    await act(async () => {
+      controller.actions.setSelectedNodeIds([]);
+    });
+    const propertiesTab = [...container.querySelectorAll('[role="tab"]')].find(
+      (e) => e.textContent === "属性",
+    )!;
+    await act(async () => {
+      propertiesTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    });
+    expect(container.textContent).toContain("请选择一个图元");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});

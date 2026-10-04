@@ -363,7 +363,9 @@ export function createEditorActions(context: EditorActionContext) {
       ),
     setNodesAppearance: (params: {
       targetIds: readonly string[];
-      appearance: Partial<Pick<NodeInstance["visual"], "fill" | "stroke" | "opacity">>;
+      appearance: Partial<
+        Pick<NodeInstance["visual"], "fill" | "stroke" | "strokeWidth" | "opacity">
+      >;
       history?: DocumentCommandHistoryMetadata;
     }) =>
       execute(

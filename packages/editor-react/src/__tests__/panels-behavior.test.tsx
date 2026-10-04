@@ -194,9 +194,7 @@ describe("React sidebar panels behavior", () => {
       <ReactEditorShell initialMode={EditorMode.DISPLAY} layout={EditorLayout.FULL} />,
     );
     expect(forced.container.textContent).toContain("物料");
-    const firstInput = forced.container.querySelector(
-      ".ek-editor-react__right-sidebar input, .ek-editor-react__right-sidebar select",
-    );
+    const firstInput = forced.container.querySelector('[role="tabpanel"] select');
     if (!(firstInput instanceof HTMLInputElement || firstInput instanceof HTMLSelectElement)) {
       throw new Error("Missing control");
     }

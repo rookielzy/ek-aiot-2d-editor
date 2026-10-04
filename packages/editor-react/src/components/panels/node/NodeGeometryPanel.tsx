@@ -1,6 +1,8 @@
+import { getLayerMoveAvailability } from "@ek-aiot/2d-editor-core";
+import { Button } from "../../ui/button";
 import type { DeepReadonly, MaterialRenderType, NodeInstance } from "@ek-aiot/2d-editor-core";
 
-import { useEditorController } from "../../../hooks/useEditorController";
+import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
 import { useGeometryDraft, type GeometryField } from "../../../hooks/useGeometryDraft";
 import type { ReactEditorMessages } from "../../../i18n/messages";
 import { FieldLabel, HelperText, PanelSectionTitle } from "../panelShared";
@@ -27,6 +29,10 @@ export function NodeGeometryPanel({
 }: NodeGeometryPanelProps) {
   const controller = useEditorController();
   const msg = messages.nodeGeometry;
+  const snapshot = useEditorSnapshot();
+  const layerMoves = getLayerMoveAvailability(snapshot.document.nodes, [node.id]);
+  const canForward = editable && layerMoves.forward;
+  const canBackward = editable && layerMoves.backward;
 
   const geometryDraft = useGeometryDraft({
     node,
@@ -37,7 +43,7 @@ export function NodeGeometryPanel({
   });
 
   return (
-    <section className="ek-editor-react__panel-stack">
+    <section className="ek-property-group ek-editor-react__panel-stack" aria-label={msg.title}>
       <PanelSectionTitle>{msg.title}</PanelSectionTitle>
       {geometryDraft.keepRatio ? <HelperText>{msg.keepRatioLocked}</HelperText> : null}
 
@@ -76,38 +82,46 @@ export function NodeGeometryPanel({
 
       <PanelSectionTitle>{msg.layer}</PanelSectionTitle>
       <div className="ek-editor-react__button-grid ek-editor-react__button-grid--2">
-        <button
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
-          disabled={!editable}
-          onClick={() => editable && controller.actions.sendSelectedToBack()}
+          disabled={!canBackward}
+          onClick={() => canBackward && controller.actions.sendSelectedToBack()}
         >
           {msg.sendToBack}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
-          disabled={!editable}
-          onClick={() => editable && controller.actions.sendSelectedBackward()}
+          disabled={!canBackward}
+          onClick={() => canBackward && controller.actions.sendSelectedBackward()}
         >
           {msg.sendBackward}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
-          disabled={!editable}
-          onClick={() => editable && controller.actions.bringSelectedForward()}
+          disabled={!canForward}
+          onClick={() => canForward && controller.actions.bringSelectedForward()}
         >
           {msg.bringForward}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="ek-editor-react__button"
-          disabled={!editable}
-          onClick={() => editable && controller.actions.bringSelectedToFront()}
+          disabled={!canForward}
+          onClick={() => canForward && controller.actions.bringSelectedToFront()}
         >
           {msg.bringToFront}
-        </button>
+        </Button>
       </div>
       <HelperText>{msg.helperLayerOrder}</HelperText>
       <HelperText>{msg.helperLayerStep}</HelperText>

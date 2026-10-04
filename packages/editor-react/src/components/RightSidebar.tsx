@@ -1,3 +1,6 @@
+import { useEffect, useState } from "react";
+import { useEditorSnapshot } from "../hooks/useEditorController";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
 import type { ReactEditorMessages } from "../i18n/messages";
 import type { ConnectionPortCatalog, ConnectionPortEditTarget } from "@ek-aiot/2d-editor-core";
 import { CanvasSettingsPanel } from "./panels/CanvasSettingsPanel";
@@ -18,16 +21,33 @@ export function RightSidebar({
   connectionPortEditTarget,
   onConnectionPortEditTargetChange,
 }: RightSidebarProps) {
+  const snapshot = useEditorSnapshot();
+  const selectionKey = JSON.stringify(snapshot.selectedNodeIds);
+  const hasSelection = snapshot.selectedNodeIds.length > 0;
+  const [activeTab, setActiveTab] = useState(hasSelection ? "selection" : "canvas");
+  useEffect(() => {
+    setActiveTab(hasSelection ? "selection" : "canvas");
+  }, [selectionKey, hasSelection]);
   return (
-    <aside className="ek-editor-react__right-sidebar" aria-label={messages.sidebar.title}>
-      <CanvasSettingsPanel editable={editable} messages={messages} />
-      <NodePropertiesPanel
-        editable={editable}
-        messages={messages}
-        connectionPortCatalog={connectionPortCatalog}
-        connectionPortEditTarget={connectionPortEditTarget}
-        onConnectionPortEditTargetChange={onConnectionPortEditTargetChange}
-      />
+    <aside className="ek-properties-sidebar" aria-label={messages.sidebar.title}>
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="ek-properties-tabs">
+        <TabsList aria-label={messages.sidebar.title}>
+          <TabsTrigger value="canvas">{messages.canvasSettings.title}</TabsTrigger>
+          <TabsTrigger value="selection">{messages.sidebar.title}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="canvas" className="ek-properties-content">
+          <CanvasSettingsPanel editable={editable} messages={messages} />
+        </TabsContent>
+        <TabsContent value="selection" className="ek-properties-content">
+          <NodePropertiesPanel
+            editable={editable}
+            messages={messages}
+            connectionPortCatalog={connectionPortCatalog}
+            connectionPortEditTarget={connectionPortEditTarget}
+            onConnectionPortEditTargetChange={onConnectionPortEditTargetChange}
+          />
+        </TabsContent>
+      </Tabs>
     </aside>
   );
 }

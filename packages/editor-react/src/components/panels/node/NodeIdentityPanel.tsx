@@ -3,7 +3,7 @@ import type { DeepReadonly, NodeInstance } from "@ek-aiot/2d-editor-core";
 import { useControlDraftSession } from "../../../hooks/useControlDraftSession";
 import { useEditorController } from "../../../hooks/useEditorController";
 import type { ReactEditorMessages } from "../../../i18n/messages";
-import { FieldLabel, PanelCard } from "../panelShared";
+import { FieldLabel } from "../panelShared";
 
 export type NodeIdentityPanelProps = {
   node: DeepReadonly<NodeInstance>;
@@ -22,7 +22,7 @@ export function NodeIdentityPanel({ node, editable, messages }: NodeIdentityPane
   });
 
   return (
-    <PanelCard muted={!editable}>
+    <div className="ek-property-identity">
       <label className="ek-editor-react__field">
         <FieldLabel>{messages.sidebar.nodeName ?? "名称"}</FieldLabel>
         <input
@@ -37,6 +37,6 @@ export function NodeIdentityPanel({ node, editable, messages }: NodeIdentityPane
           onKeyDown={nameDraft.onKeyDown}
         />
       </label>
-    </PanelCard>
+    </div>
   );
 }

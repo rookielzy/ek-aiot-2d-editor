@@ -68,10 +68,10 @@ const selectedMaterialWarning = computed(() => {
 </script>
 
 <template>
-  <div class="mt-6 text-xs font-semibold text-[var(--ek-text-primary)]">
+  <div class="text-xs font-semibold text-[var(--ek-text-primary)]">
     {{ sidebarMessages.title }}
   </div>
-  <div class="mt-2 space-y-3 text-xs text-[var(--ek-text-primary)]">
+  <div class="ek-property-stack">
     <template v-if="store.selectedNodeIds.length === 0">
       <div class="text-xs text-[var(--ek-text-muted)]">{{ sidebarMessages.emptySelection }}</div>
     </template>
@@ -79,7 +79,7 @@ const selectedMaterialWarning = computed(() => {
       <MultiSelectionPanel :editable="props.editable" />
     </template>
     <template v-else-if="selectedNode">
-      <label :class="ui.card">
+      <label class="ek-property-identity">
         <div :class="ui.fieldLabel">{{ sidebarMessages.nodeName }}</div>
         <input
           data-testid="node-name-input"

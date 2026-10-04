@@ -1,0 +1,132 @@
+[
+  {
+    "framework": "vue",
+    "width": 375,
+    "document_and_canvas": true,
+    "undo_redo": true,
+    "density": 44,
+    "scroll": {
+      "height": 691,
+      "scroll": 1878,
+      "top": 1187
+    },
+    "resize_restore": true,
+    "keyboard_and_preview": true,
+    "errors": []
+  },
+  {
+    "framework": "vue",
+    "width": 768,
+    "document_and_canvas": true,
+    "undo_redo": true,
+    "density": 44,
+    "scroll": {
+      "height": 691,
+      "scroll": 1878,
+      "top": 1187
+    },
+    "resize_restore": true,
+    "keyboard_and_preview": true,
+    "errors": []
+  },
+  {
+    "framework": "vue",
+    "width": 1024,
+    "document_and_canvas": true,
+    "undo_redo": true,
+    "density": 44,
+    "scroll": {
+      "height": 691,
+      "scroll": 1878,
+      "top": 1187
+    },
+    "resize_restore": true,
+    "keyboard_and_preview": true,
+    "errors": []
+  },
+  {
+    "framework": "vue",
+    "width": 1440,
+    "document_and_canvas": true,
+    "undo_redo": true,
+    "density": 32,
+    "scroll": {
+      "height": 695,
+      "scroll": 1746,
+      "top": 1051
+    },
+    "resize_restore": true,
+    "keyboard_and_preview": true,
+    "errors": []
+  },
+  {
+    "framework": "vue",
+    "two_instance_themes": true,
+    "isolated_property_edits": true
+  },
+  {
+    "framework": "react",
+    "width": 375,
+    "document_and_canvas": true,
+    "undo_redo": true,
+    "density": 44,
+    "scroll": {
+      "height": 536,
+      "scroll": 1688,
+      "top": 1152
+    },
+    "resize_restore": true,
+    "keyboard_and_preview": true,
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "width": 768,
+    "document_and_canvas": true,
+    "undo_redo": true,
+    "density": 44,
+    "scroll": {
+      "height": 644,
+      "scroll": 1688,
+      "top": 1044
+    },
+    "resize_restore": true,
+    "keyboard_and_preview": true,
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "width": 1024,
+    "document_and_canvas": true,
+    "undo_redo": true,
+    "density": 44,
+    "scroll": {
+      "height": 644,
+      "scroll": 1688,
+      "top": 1044
+    },
+    "resize_restore": true,
+    "keyboard_and_preview": true,
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "width": 1440,
+    "document_and_canvas": true,
+    "undo_redo": true,
+    "density": 32,
+    "scroll": {
+      "height": 690,
+      "scroll": 1556,
+      "top": 866
+    },
+    "resize_restore": true,
+    "keyboard_and_preview": true,
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "two_instance_themes": true,
+    "isolated_property_edits": true
+  }
+]
