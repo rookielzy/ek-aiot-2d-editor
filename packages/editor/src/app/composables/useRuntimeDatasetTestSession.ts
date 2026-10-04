@@ -102,6 +102,7 @@ export function useRuntimeDatasetTestSession(params: {
   );
   const resultByDatasetId = reactive<Record<string, RuntimeDatasetTestResult>>({});
   const controllerByDatasetId = new Map<string, AbortController>();
+  const signatures = new Map<string, string>();
   const timeoutByController = new Map<AbortController, number>();
 
   function isCurrentController(datasetId: string, controller: AbortController): boolean {
@@ -166,11 +167,17 @@ export function useRuntimeDatasetTestSession(params: {
   function syncStateToDatasets(): void {
     const ids = new Set(params.datasets.value.map((dataset) => dataset.id));
     for (const dataset of params.datasets.value) {
-      resultByDatasetId[dataset.id] = resultByDatasetId[dataset.id] ?? createIdleResult();
+      const signature = JSON.stringify({ request: dataset.request, mapping: dataset.mapping });
+      if (signatures.get(dataset.id) !== signature) {
+        abortController(dataset.id);
+        resultByDatasetId[dataset.id] = createIdleResult();
+      }
+      signatures.set(dataset.id, signature);
     }
 
     for (const id of Object.keys(resultByDatasetId)) {
       if (ids.has(id)) continue;
+      signatures.delete(id);
       delete resultByDatasetId[id];
       abortController(id);
     }
@@ -190,6 +197,10 @@ export function useRuntimeDatasetTestSession(params: {
     localVariables[name] = value;
   }
 
+  function cancelPendingTests(): void {
+    for (const id of [...controllerByDatasetId.keys()]) clearResult(id);
+  }
+
   function clearResult(datasetId: string): void {
     abortController(datasetId);
     resultByDatasetId[datasetId] = createIdleResult();
@@ -201,6 +212,7 @@ export function useRuntimeDatasetTestSession(params: {
   }
 
   async function testDataset(dataset: ReadonlyRuntimeHttpDataset): Promise<void> {
+    abortController(dataset.id);
     const fetcher = params.fetch ?? globalThis.fetch?.bind(globalThis);
     if (!fetcher) {
       resultByDatasetId[dataset.id] = {
@@ -210,7 +222,6 @@ export function useRuntimeDatasetTestSession(params: {
       return;
     }
 
-    abortController(dataset.id);
     const controller = new AbortController();
     controllerByDatasetId.set(dataset.id, controller);
 
@@ -235,7 +246,20 @@ export function useRuntimeDatasetTestSession(params: {
       return;
     }
 
-    const timeout = window.setTimeout(() => controller.abort(), dataset.request.timeoutMs);
+    resultByDatasetId[dataset.id] = { status: "loading", requestUrl: request.request.url };
+    const timeout = window.setTimeout(() => {
+      if (!isCurrentController(dataset.id, controller)) return;
+      resultByDatasetId[dataset.id] = {
+        status: "error",
+        requestUrl: request.request.url,
+        error: {
+          kind: "network",
+          message: `Request timed out after ${runtimeDataset.request.timeoutMs}ms`,
+        },
+      };
+      releaseController(dataset.id, controller);
+      controller.abort();
+    }, runtimeDataset.request.timeoutMs);
     timeoutByController.set(controller, timeout);
 
     try {
@@ -317,7 +341,7 @@ export function useRuntimeDatasetTestSession(params: {
       }
       syncStateToDatasets();
     },
-    { immediate: true, deep: true },
+    { immediate: true, deep: true, flush: "sync" },
   );
   onScopeDispose(clearAllResults);
 
@@ -332,6 +356,7 @@ export function useRuntimeDatasetTestSession(params: {
     hasRunningTest,
     activeDatasetId,
     setVariable,
+    cancelPendingTests,
     clearResult,
     clearAllResults,
     testDataset,

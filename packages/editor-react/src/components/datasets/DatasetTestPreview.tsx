@@ -18,7 +18,6 @@ export type DatasetTestPreviewProps = {
   mergedValues: BindingValues;
   conflicts: readonly RuntimeDatasetKeyConflict[];
   editable: boolean;
-  testing: boolean;
   messages: ReactEditorMessages;
   onSetVariable: (name: string, value: string) => void;
   onTest: () => void;
@@ -43,7 +42,6 @@ export function DatasetTestPreview({
   mergedValues,
   conflicts,
   editable,
-  testing,
   messages,
   onSetVariable,
   onTest,
@@ -73,7 +71,7 @@ export function DatasetTestPreview({
           <button
             type="button"
             className="ek-editor-react__button ek-editor-react__button--primary"
-            disabled={!editable || testing}
+            disabled={!editable}
             onClick={onTest}
           >
             {copy.testDataset}
@@ -81,7 +79,6 @@ export function DatasetTestPreview({
           <button
             type="button"
             className="ek-editor-react__button ek-editor-react__button--compact"
-            disabled={testing}
             onClick={onClearResult}
           >
             {copy.clearResult}
@@ -104,7 +101,7 @@ export function DatasetTestPreview({
                   <input
                     className="ek-editor-react__input ek-editor-react__input--compact"
                     type="text"
-                    disabled={!editable || testing}
+                    disabled={!editable}
                     placeholder={copy.variablePlaceholder}
                     value={variables[name] == null ? "" : String(variables[name])}
                     onChange={(event) => onSetVariable(name, event.currentTarget.value)}

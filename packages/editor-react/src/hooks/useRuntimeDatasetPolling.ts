@@ -46,6 +46,7 @@ export function useRuntimeDatasetPolling(params: {
   const [lastError, setLastError] = useState<RuntimeHttpDatasetConnectorError | null>(null);
   const [running, setRunning] = useState(false);
 
+  const generationRef = useRef(0);
   const connectorRef = useRef<RuntimeHttpDatasetConnector | null>(null);
   const onErrorRef = useRef(params.onError);
   const onConflictRef = useRef(params.onConflict);
@@ -72,6 +73,7 @@ export function useRuntimeDatasetPolling(params: {
   }
 
   function stopConnector(): void {
+    generationRef.current += 1;
     connectorRef.current?.stop();
     connectorRef.current = null;
     setRunning(false);
@@ -100,6 +102,7 @@ export function useRuntimeDatasetPolling(params: {
       return;
     }
 
+    const generation = generationRef.current;
     const connector = createRuntimeHttpDatasetConnector({
       datasets: enabledDatasets,
       keys: requiredKeys,
@@ -107,13 +110,16 @@ export function useRuntimeDatasetPolling(params: {
       minFlushIntervalMs: params.minFlushIntervalMs,
       fetch: fetcher,
       onUpdate: (nextValues) => {
+        if (generationRef.current !== generation) return;
         setValues(nextValues);
       },
       onConflict: (nextConflicts) => {
+        if (generationRef.current !== generation) return;
         setConflicts(nextConflicts);
         onConflictRef.current?.(nextConflicts);
       },
       onError: (error) => {
+        if (generationRef.current !== generation) return;
         setLastError(error);
         onErrorRef.current?.(error);
       },
@@ -124,6 +130,7 @@ export function useRuntimeDatasetPolling(params: {
     setRunning(true);
 
     return () => {
+      generationRef.current += 1;
       connector.stop();
       if (connectorRef.current === connector) connectorRef.current = null;
       setRunning(false);

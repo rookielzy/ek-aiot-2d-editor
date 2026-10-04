@@ -1,4 +1,4 @@
-import { createApp, h } from "vue";
+import { createApp, h, ref } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import Konva from "konva";
 import {
@@ -18,10 +18,30 @@ const stores = ["acceptance-a", "acceptance-b"].map((id) => {
   const document = createTopologyFixtureDocument("pump-tank");
   document.canvas.sizeMode = "fixed";
   document.canvas.fixedSize = { width: 1280, height: 720 };
+  if (query.has("runtime")) {
+    document.nodes[0]!.businessData = {
+      deviceInfo: { isBound: true, deviceId: "probe", deviceName: "Probe" },
+      dataBindings: ["value", "host"].map((propertyId, index) => ({
+        id: propertyId,
+        propertyId,
+        propertyName: propertyId,
+        relativeVisual: {
+          x: 0,
+          y: 30 + index * 30,
+          fontSize: 16,
+          fill: "#000000",
+          fontFamily: "Arial",
+          align: "left" as const,
+          visible: true,
+        },
+        format: { unit: "°C", precision: 0 },
+      })),
+    };
+  }
   store.resetDocument(document, "test");
   return store;
 });
-const mode = (query.get("mode") ?? "edit") as EditorModeType;
+const mode = ref((query.get("mode") ?? "edit") as EditorModeType);
 const multiple = query.has("multiple");
 createApp({
   render: () =>
@@ -32,7 +52,8 @@ createApp({
           h(EditorShell, {
             storeId: store.$id,
             materials: createProcessTopologyMaterials(),
-            mode,
+            mode: mode.value,
+            bindingValues: { "probe:value": -1, "probe:host": 7 },
             theme: index ? "dark" : "light",
             accentColor: index ? "#087e72" : "#3155ff",
           }),
@@ -44,6 +65,9 @@ createApp({
   .mount("#app");
 Object.assign(window, {
   shellAcceptance: {
+    setMode: (value: EditorModeType) => {
+      mode.value = value;
+    },
     documents: () => stores.map((store) => store.exportDocument()),
     selection: () => stores.map((store) => [...store.selectedNodeIds]),
     stages: () => Konva.stages.filter((stage) => stage.container().isConnected),

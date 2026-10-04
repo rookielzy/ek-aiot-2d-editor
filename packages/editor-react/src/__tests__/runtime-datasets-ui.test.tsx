@@ -520,3 +520,177 @@ describe("ReactEditorShell 数据源配置契约", () => {
     }
   });
 });
+
+describe("公开壳层数据源测试会话", () => {
+  it("等待中重测、清除、切换和关闭使旧响应失效", async () => {
+    const pending: Array<(response: Response) => void> = [];
+    const fetchMock = vi.fn<typeof fetch>(() => new Promise((resolve) => pending.push(resolve)));
+    vi.stubGlobal("fetch", fetchMock);
+    const ui = await mountDatasetShell();
+    const respond = async (index: number, text: string, status = 200) => {
+      await act(async () => {
+        pending[index]!(new Response(text, { status }));
+      });
+    };
+    try {
+      await ui.click("数据源");
+      await ui.click("新增数据源");
+      await ui.input("名称", "One");
+      await ui.input("URL", "https://api.test/one");
+      await ui.input("模式", "object");
+      await ui.input("对象路径", "values");
+      await ui.click("测试当前");
+      expect(ui.dialog().textContent).toContain("请求中");
+      expect(ui.button("测试当前").disabled).toBe(false);
+      await ui.click("测试当前");
+      await respond(1, '{"values":{"fresh":2}}');
+      await respond(0, '{"values":{"stale":1}}');
+      expect(ui.dialog().textContent).toContain('"fresh": 2');
+      expect(ui.dialog().textContent).not.toContain('"stale"');
+      await ui.click("测试当前");
+      await ui.click("清空结果");
+      await respond(2, '{"values":{"cleared":3}}');
+      expect(ui.dialog().textContent).not.toContain('"cleared"');
+      await ui.click("测试当前");
+      await ui.click("复制");
+      await respond(3, '{"values":{"switched":4}}');
+      await ui.click("One");
+      expect(ui.dialog().textContent).not.toContain('"switched"');
+      await ui.click("测试当前");
+      await ui.click("关闭");
+      await respond(4, '{"values":{"closed":5}}');
+      await ui.click("数据源");
+      expect(ui.dialog().textContent).not.toContain('"closed"');
+      await ui.click("测试当前");
+      await ui.click("删除");
+      await respond(5, '{"values":{"removed":6}}');
+      expect(ui.dialog().textContent).not.toContain('"removed"');
+      await ui.click("测试当前");
+      await ui.dispose();
+      await respond(6, '{"values":{"unmounted":7}}');
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    } finally {
+      await ui.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("公开壳层测试诊断", () => {
+  it("已提交模板通过请求和映射路径，变量留在会话且错误不显示成功", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response('{"values":{"temperature":24}}'));
+    vi.stubGlobal("fetch", fetchMock);
+    const ui = await mountDatasetShell();
+    try {
+      await ui.click("数据源");
+      await ui.click("新增数据源");
+      await ui.input("URL", "https://api.test/${site}");
+      await ui.input("模式", "object");
+      await ui.input("对象路径", "values");
+      await ui.click("测试当前");
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(ui.dialog().textContent).toContain("request");
+      const canonical = ui.controller.exportDocument();
+      await ui.input("site", "north");
+      expect(ui.controller.exportDocument()).toEqual(canonical);
+      await ui.click("测试当前");
+      await act(async () => {});
+      expect(String(fetchMock.mock.calls[0]![0])).toBe("https://api.test/north");
+      expect(ui.dialog().textContent).toContain('"temperature": 24');
+      expect(ui.dialog().textContent).toContain('{"values":{"temperature":24}}');
+      expect(ui.dialog().textContent).toContain("https://api.test/north");
+      fetchMock.mockResolvedValueOnce(new Response("unavailable", { status: 503 }));
+      await ui.click("测试当前");
+      await act(async () => {});
+      expect(ui.dialog().textContent).toContain("http 503");
+      expect(ui.dialog().textContent).toContain("unavailable");
+      expect(ui.dialog().textContent).not.toContain('"temperature": 24');
+      fetchMock.mockResolvedValueOnce(new Response("not json"));
+      await ui.click("测试当前");
+      await act(async () => {});
+      expect(ui.dialog().textContent).toContain("mapping");
+      fetchMock.mockRejectedValueOnce(new Error("connection failed"));
+      await ui.click("测试当前");
+      await act(async () => {});
+      expect(ui.dialog().textContent).toContain("network");
+      expect(ui.dialog().textContent).toContain("connection failed");
+    } finally {
+      await ui.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("提交新配置后旧请求作废，超时后晚到成功也作废", async () => {
+    let resolveResponse: ((response: Response) => void) | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(
+        () =>
+          new Promise((resolve) => {
+            resolveResponse = resolve;
+          }),
+      ),
+    );
+    const ui = await mountDatasetShell();
+    try {
+      await ui.click("数据源");
+      await ui.click("新增数据源");
+      await ui.input("URL", "https://api.test/one");
+      await ui.input("模式", "object");
+      await ui.input("对象路径", "values");
+      await ui.click("测试当前");
+      await ui.input("URL", "https://api.test/two");
+      await act(async () => resolveResponse!(new Response('{"values":{"obsolete":9}}')));
+      expect(ui.dialog().textContent).not.toContain('"obsolete"');
+      await ui.input("超时（ms）", "100");
+      await ui.click("测试当前");
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      });
+      expect(ui.dialog().textContent).toContain("Request timed out after 100ms");
+      await act(async () => resolveResponse!(new Response('{"values":{"obsolete":9}}')));
+      expect(ui.dialog().textContent).toContain("Request timed out after 100ms");
+      expect(ui.dialog().textContent).not.toContain('"obsolete"');
+    } finally {
+      await ui.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+it("仅启用数据源加入合并预览并保留 key 冲突诊断", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('{"values":{"shared":1,"onlyOne":true}}'))
+      .mockResolvedValueOnce(new Response('{"values":{"shared":2,"onlyCopy":true}}')),
+  );
+  const ui = await mountDatasetShell();
+  const preview = () =>
+    [...ui.dialog().querySelectorAll("div")].find((element) => element.textContent === "合并预览")
+      ?.nextElementSibling?.textContent;
+  try {
+    await ui.click("数据源");
+    await ui.click("新增数据源");
+    await ui.input("名称", "One");
+    await ui.input("URL", "https://api.test/one");
+    await ui.input("模式", "object");
+    await ui.input("对象路径", "values");
+    await ui.click("测试当前");
+    await act(async () => {});
+    await ui.click("复制");
+    await ui.click("测试当前");
+    await act(async () => {});
+    expect(JSON.parse(preview()!)).toEqual({ shared: 2, onlyOne: true, onlyCopy: true });
+    expect(ui.dialog().textContent).toContain("One / One Copy");
+    await act(async () => ui.field("One Copy 启用").click());
+    expect(JSON.parse(preview()!)).toEqual({ shared: 1, onlyOne: true });
+    expect(ui.dialog().textContent).toContain("无冲突");
+  } finally {
+    await ui.dispose();
+    vi.unstubAllGlobals();
+  }
+});

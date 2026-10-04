@@ -13,30 +13,58 @@ import { createDemoMaterials } from "./demoMaterials";
 const query = new URLSearchParams(location.search);
 const sample = createSampleDocument();
 sample.canvas.sizeMode = "fixed";
+if (query.has("runtime")) {
+  sample.nodes[0]!.businessData = {
+    deviceInfo: { isBound: true, deviceId: "probe", deviceName: "Probe" },
+    dataBindings: ["value", "host"].map((propertyId, index) => ({
+      id: propertyId,
+      propertyId,
+      propertyName: propertyId,
+      relativeVisual: {
+        x: 0,
+        y: 30 + index * 30,
+        fontSize: 16,
+        fill: "#000000",
+        fontFamily: "Arial",
+        align: "left" as const,
+        visible: true,
+      },
+      format: { unit: "°C", precision: 0 },
+    })),
+  };
+}
 const controllers = [
   createEditorController({ initialDocument: sample }),
   createEditorController({ initialDocument: sample }),
 ];
-const mode = (query.get("mode") ?? "edit") as EditorModeType;
+let mode = (query.get("mode") ?? "edit") as EditorModeType;
 const multiple = query.has("multiple");
-createRoot(document.getElementById("root")!).render(
-  <main className={multiple ? "acceptance multiple" : "acceptance"}>
-    <button id="host-control">Host control</button>
-    {controllers.slice(0, multiple ? 2 : 1).map((controller, index) => (
-      <section key={index} className="instance">
-        <ReactEditorShell
-          controller={controller}
-          materials={createDemoMaterials("host-hvac")}
-          mode={mode}
-          theme={index ? "dark" : "light"}
-          accentColor={index ? "#087e72" : "#3155ff"}
-        />
-      </section>
-    ))}
-  </main>,
-);
+const root = createRoot(document.getElementById("root")!);
+const renderShell = () =>
+  root.render(
+    <main className={multiple ? "acceptance multiple" : "acceptance"}>
+      <button id="host-control">Host control</button>
+      {controllers.slice(0, multiple ? 2 : 1).map((controller, index) => (
+        <section key={index} className="instance">
+          <ReactEditorShell
+            controller={controller}
+            materials={createDemoMaterials("host-hvac")}
+            mode={mode}
+            bindingValues={{ "probe:value": -1, "probe:host": 7 }}
+            theme={index ? "dark" : "light"}
+            accentColor={index ? "#087e72" : "#3155ff"}
+          />
+        </section>
+      ))}
+    </main>,
+  );
+renderShell();
 Object.assign(window, {
   shellAcceptance: {
+    setMode: (value: EditorModeType) => {
+      mode = value;
+      renderShell();
+    },
     documents: () => controllers.map((controller) => controller.getSnapshot().document),
     selection: () => controllers.map((controller) => [...controller.getSnapshot().selectedNodeIds]),
     stages: () => Konva.stages.filter((stage) => stage.container().isConnected),

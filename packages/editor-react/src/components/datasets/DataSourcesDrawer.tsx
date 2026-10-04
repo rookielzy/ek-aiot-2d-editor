@@ -1,5 +1,5 @@
 import type { RuntimeDatasetVariableValues, RuntimeHttpDataset } from "@ek-aiot/2d-editor-core";
-import { useMemo, useRef, type CSSProperties } from "react";
+import { useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
 import { Sheet, SheetPortal, SheetOverlay, SheetContent, SheetTitle } from "../ui/sheet";
 
 import { useEditorController } from "../../hooks/useEditorController";
@@ -63,6 +63,10 @@ export function DataSourcesDrawer({
     variables,
     setVariable: onSetVariable,
   });
+
+  useLayoutEffect(() => {
+    testSession.cancelPendingTests();
+  }, [open, drafts.selectedDatasetId]);
 
   const selectedDataset =
     datasets.find((dataset) => dataset.id === drafts.selectedDatasetId) ?? null;
@@ -279,7 +283,6 @@ export function DataSourcesDrawer({
                         mergedValues={testSession.mergedValues}
                         conflicts={testSession.conflicts}
                         editable={editable}
-                        testing={selectedResult?.status === "loading"}
                         messages={messages}
                         onSetVariable={testSession.setVariable}
                         onTest={() => {

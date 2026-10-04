@@ -43,7 +43,7 @@ function dataset(id: string, enabled: boolean, url: string): RuntimeHttpDataset 
 
 function PollingProbe(props: Parameters<typeof useRuntimeDatasetPolling>[0]) {
   const state = useRuntimeDatasetPolling(props);
-  return <output data-running={String(state.running)} />;
+  return <output data-running={String(state.running)}>{JSON.stringify(state.values)}</output>;
 }
 
 async function renderProbe(props: Parameters<typeof useRuntimeDatasetPolling>[0]) {
@@ -170,4 +170,30 @@ describe("runtime dataset polling lifecycle", () => {
 
     expect(order.slice(0, 3)).toEqual(["start:first", "stop:first", "start:second"]);
   });
+});
+
+it("停止的 generation 回调不能覆盖当前运行值或发出诊断", async () => {
+  const onError = vi.fn();
+  const onConflict = vi.fn();
+  const base = {
+    enabled: true,
+    datasets: [dataset("active", true, "https://api.test/one")],
+    requiredKeys: [],
+    variables: {},
+    onError,
+    onConflict,
+  };
+  const { rerender } = await renderProbe(base);
+  const old = vi.mocked(createRuntimeHttpDatasetConnector).mock.calls.at(-1)![0];
+  await rerender({ ...base, datasets: [dataset("active", true, "https://api.test/two")] });
+  const current = vi.mocked(createRuntimeHttpDatasetConnector).mock.calls.at(-1)![0];
+  await act(async () => current.onUpdate({ fresh: 2 }));
+  await act(async () => {
+    old.onUpdate({ stale: 1 });
+    old.onConflict?.([{ key: "old", datasetIds: ["a", "b"], datasetNames: ["A", "B"] }]);
+    old.onError?.({ kind: "network", datasetId: "active", datasetName: "active", message: "late" });
+  });
+  expect(document.querySelector("output")?.textContent).toBe('{"fresh":2}');
+  expect(onError).not.toHaveBeenCalled();
+  expect(onConflict).not.toHaveBeenCalled();
 });

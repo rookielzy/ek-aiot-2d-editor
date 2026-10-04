@@ -1,0 +1,25 @@
+[
+  {
+    "framework": "vue",
+    "real_http_post_template_required_keys": true,
+    "error_timeout_clear_close": true,
+    "runtime_dataset_overrides_host": true,
+    "host_binding_retained": true,
+    "canvas_texts": ["value: 24 °C", "host: 7 °C"],
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "real_http_post_template_required_keys": true,
+    "error_timeout_clear_close": true,
+    "runtime_dataset_overrides_host": true,
+    "host_binding_retained": true,
+    "canvas_texts": [
+      "value: 24 °C",
+      "host: 7 °C",
+      "React shell validation\nfull editor surface",
+      "RPM: -- rpm"
+    ],
+    "errors": []
+  }
+]

@@ -21,7 +21,6 @@ const props = defineProps<{
   mergedValues: BindingValues;
   conflicts: readonly RuntimeDatasetKeyConflict[];
   editable: boolean;
-  testing: boolean;
   onSetVariable: (name: string, value: string) => void;
   onTest: () => void;
   onClearResult: () => void;
@@ -60,20 +59,10 @@ const rawText = computed(() => props.result?.rawText ?? "");
         </span>
       </div>
       <div class="flex items-center gap-2">
-        <button
-          type="button"
-          :class="ui.buttonPrimary"
-          :disabled="!editable || testing"
-          @click="onTest"
-        >
+        <button type="button" :class="ui.buttonPrimary" :disabled="!editable" @click="onTest">
           {{ messages.testDataset }}
         </button>
-        <button
-          type="button"
-          :class="ui.buttonSecondaryCompact"
-          :disabled="testing"
-          @click="onClearResult"
-        >
+        <button type="button" :class="ui.buttonSecondaryCompact" @click="onClearResult">
           {{ messages.clearResult }}
         </button>
       </div>
@@ -89,7 +78,7 @@ const rawText = computed(() => props.result?.rawText ?? "");
             <input
               :class="ui.inputCompact"
               type="text"
-              :disabled="!editable || testing"
+              :disabled="!editable"
               :placeholder="messages.variablePlaceholder"
               :value="variables[name] ?? ''"
               @input="onSetVariable(name, ($event.target as HTMLInputElement).value)"

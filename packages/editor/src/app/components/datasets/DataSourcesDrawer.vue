@@ -117,9 +117,15 @@ function clearSelectedResult(): void {
 watch(
   () => drafts.selectedDatasetId.value,
   (id) => {
+    testSession.cancelPendingTests();
     testSession.activeDatasetId.value = id;
   },
-  { immediate: true },
+  { immediate: true, flush: "sync" },
+);
+watch(
+  () => props.open,
+  () => testSession.cancelPendingTests(),
+  { flush: "sync" },
 );
 </script>
 
@@ -293,7 +299,6 @@ watch(
                     :merged-values="testSession.mergedValues.value"
                     :conflicts="testSession.conflicts.value"
                     :editable="editable"
-                    :testing="selectedResult?.status === 'loading'"
                     :on-set-variable="testSession.setVariable"
                     :on-test="testSelectedDataset"
                     :on-clear-result="clearSelectedResult"
