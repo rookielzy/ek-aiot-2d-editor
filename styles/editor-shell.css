@@ -322,3 +322,7 @@
 .ek-binding-field-wide {
   @apply col-span-2;
 }
+
+.ek-properties-content .ek-rule-heading .ek-ui-button {
+  min-width: 2.75rem;
+}

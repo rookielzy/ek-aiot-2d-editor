@@ -272,17 +272,20 @@ function useOpacityDraft() {
     pendingDynamicCase = dynamicPending(ruleRef.value, key);
   }
 
-  function onDraftInput(): void {
-    ruleDrafts.beginCaseField(editingKey.value ?? "case", () => {
+  const {
+    onInput: onDraftInput,
+    onBlur,
+    onCancel,
+    onKeydown,
+  } = ruleDrafts.createCaseEditor({
+    fieldKey: () => editingKey.value ?? "case",
+    restore: () => {
       editingKey.value = null;
       pendingDynamicCase = null;
       syncFromRule(ruleRef.value);
-    });
-  }
-
-  function onBlur(): void {
-    ruleDrafts.commitCaseField(commitCaseDraft);
-  }
+    },
+    commit: commitCaseDraft,
+  });
 
   function commitCaseDraft(): void {
     const pending = pendingDynamicCase;
@@ -347,30 +350,9 @@ function useOpacityDraft() {
     );
   }
 
-  function onCancel(): void {
-    ruleDrafts.cancelCaseField();
-    syncFromRule(ruleRef.value);
-    pendingDynamicCase = null;
-    editingKey.value = null;
-  }
-
-  function onKeydown(event: KeyboardEvent): void {
-    if (event.key === "Enter") {
-      if (event.cancelable) event.preventDefault();
-      const el = event.target;
-      if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) el.blur();
-      return;
-    }
-
-    if (event.key === "Escape") {
-      if (event.cancelable) event.preventDefault();
-      onCancel();
-    }
-  }
-
   function setMode(event: Event): void {
     if ((event.target as HTMLSelectElement).value === ruleRef.value?.mode) return;
-    ruleDrafts.cancelCaseField();
+    onCancel();
     draft.mode = (event.target as HTMLSelectElement).value as RuleMode;
     pendingDynamicCase = null;
     draft.booleanTrue = "0.2";
@@ -622,17 +604,20 @@ function useVisibleDraft() {
     pendingDynamicCase = dynamicPending(ruleRef.value, key);
   }
 
-  function onDraftInput(): void {
-    ruleDrafts.beginCaseField(editingKey.value ?? "case", () => {
+  const {
+    onInput: onDraftInput,
+    onBlur,
+    onCancel,
+    onKeydown,
+  } = ruleDrafts.createCaseEditor({
+    fieldKey: () => editingKey.value ?? "case",
+    restore: () => {
       editingKey.value = null;
       pendingDynamicCase = null;
       syncFromRule(ruleRef.value);
-    });
-  }
-
-  function onBlur(): void {
-    ruleDrafts.commitCaseField(commitCaseDraft);
-  }
+    },
+    commit: commitCaseDraft,
+  });
 
   function commitCaseDraft(): void {
     const pending = pendingDynamicCase;
@@ -697,30 +682,9 @@ function useVisibleDraft() {
     );
   }
 
-  function onCancel(): void {
-    ruleDrafts.cancelCaseField();
-    syncFromRule(ruleRef.value);
-    pendingDynamicCase = null;
-    editingKey.value = null;
-  }
-
-  function onKeydown(event: KeyboardEvent): void {
-    if (event.key === "Enter") {
-      if (event.cancelable) event.preventDefault();
-      const el = event.target;
-      if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) el.blur();
-      return;
-    }
-
-    if (event.key === "Escape") {
-      if (event.cancelable) event.preventDefault();
-      onCancel();
-    }
-  }
-
   function setMode(event: Event): void {
     if ((event.target as HTMLSelectElement).value === ruleRef.value?.mode) return;
-    ruleDrafts.cancelCaseField();
+    onCancel();
     draft.mode = (event.target as HTMLSelectElement).value as RuleMode;
     pendingDynamicCase = null;
     draft.booleanTrue = "show";
@@ -813,7 +777,9 @@ const visible = useVisibleDraft();
 
 <template>
   <div :class="['mt-3', ui.card, !enabled ? 'opacity-60' : '']">
-    <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
+    <div
+      class="ek-binding-heading ek-rule-heading flex flex-wrap items-center justify-between gap-2"
+    >
       <div :class="[ui.sectionTitle, 'shrink-0']">{{ weakeningRulesMessages.title }}</div>
       <div :class="ui.helperText">{{ ruleCommonMessages.keyHint }}</div>
     </div>
@@ -923,7 +889,9 @@ const visible = useVisibleDraft();
           </div>
 
           <div v-else-if="opacity.draft.mode === 'enum'">
-            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
+            <div
+              class="ek-binding-heading ek-rule-heading flex flex-wrap items-center justify-between gap-2"
+            >
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <Button type="button" size="sm" :disabled="!enabled" @click="opacity.addEnumCase">
                 {{ ruleCommonMessages.add }}
@@ -986,7 +954,9 @@ const visible = useVisibleDraft();
           </div>
 
           <div v-else>
-            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
+            <div
+              class="ek-binding-heading ek-rule-heading flex flex-wrap items-center justify-between gap-2"
+            >
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <Button
                 type="button"
@@ -1171,7 +1141,9 @@ const visible = useVisibleDraft();
           </div>
 
           <div v-else-if="visible.draft.mode === 'enum'">
-            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
+            <div
+              class="ek-binding-heading ek-rule-heading flex flex-wrap items-center justify-between gap-2"
+            >
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <Button type="button" size="sm" :disabled="!enabled" @click="visible.addEnumCase">
                 {{ ruleCommonMessages.add }}
@@ -1234,7 +1206,9 @@ const visible = useVisibleDraft();
           </div>
 
           <div v-else>
-            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
+            <div
+              class="ek-binding-heading ek-rule-heading flex flex-wrap items-center justify-between gap-2"
+            >
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <Button
                 type="button"

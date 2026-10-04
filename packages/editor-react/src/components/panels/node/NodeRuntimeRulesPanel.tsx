@@ -205,7 +205,7 @@ function RuleCases({
 
   return (
     <div className="ek-editor-react__panel-stack">
-      <div className="ek-binding-heading">
+      <div className="ek-binding-heading ek-rule-heading">
         <FieldLabel>{msg.cases}</FieldLabel>
         <Button type="button" size="sm" disabled={!enabled} onClick={draft.addCase}>
           {msg.add}

@@ -188,14 +188,40 @@ export function useRuntimeRuleDrafts(params: {
     });
   }
 
+  function createCaseEditor(options: {
+    fieldKey: () => string;
+    restore: () => void;
+    commit: () => void;
+  }) {
+    function onCancel(): void {
+      cancelCaseField();
+      options.restore();
+    }
+    function onKeydown(event: KeyboardEvent): void {
+      if (event.key === "Enter") {
+        if (event.cancelable) event.preventDefault();
+        const element = event.target;
+        if (element instanceof HTMLInputElement || element instanceof HTMLSelectElement)
+          element.blur();
+      } else if (event.key === "Escape") {
+        if (event.cancelable) event.preventDefault();
+        onCancel();
+      }
+    }
+    return {
+      onInput: () => beginCaseField(options.fieldKey(), options.restore),
+      onBlur: () => commitCaseField(options.commit),
+      onCancel,
+      onKeydown,
+    };
+  }
+
   watch([targetKey, params.enabled], cancelCaseField);
   onScopeDispose(cancelCaseField);
   return {
     targetKey,
     createTextField,
     createCaseColorField,
-    beginCaseField,
-    commitCaseField,
-    cancelCaseField,
+    createCaseEditor,
   };
 }

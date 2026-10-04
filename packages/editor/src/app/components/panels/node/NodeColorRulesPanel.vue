@@ -232,17 +232,20 @@ function useRuleDraft(target: RuleTarget) {
     };
   }
 
-  function onDraftInput(): void {
-    ruleDrafts.beginCaseField(editingKey.value ?? "case", () => {
+  const {
+    onInput: onDraftInput,
+    onBlur,
+    onCancel,
+    onKeydown,
+  } = ruleDrafts.createCaseEditor({
+    fieldKey: () => editingKey.value ?? "case",
+    restore: () => {
       editingKey.value = null;
       pendingDynamicCase = null;
       syncFromRule(ruleRef.value);
-    });
-  }
-
-  function onBlur(): void {
-    ruleDrafts.commitCaseField(commitCaseDraft);
-  }
+    },
+    commit: commitCaseDraft,
+  });
 
   function commitCaseDraft(): void {
     const pending = pendingDynamicCase;
@@ -294,30 +297,9 @@ function useRuleDraft(target: RuleTarget) {
     );
   }
 
-  function onCancel(): void {
-    ruleDrafts.cancelCaseField();
-    syncFromRule(ruleRef.value);
-    pendingDynamicCase = null;
-    editingKey.value = null;
-  }
-
-  function onKeydown(event: KeyboardEvent): void {
-    if (event.key === "Enter") {
-      if (event.cancelable) event.preventDefault();
-      const el = event.target;
-      if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) el.blur();
-      return;
-    }
-
-    if (event.key === "Escape") {
-      if (event.cancelable) event.preventDefault();
-      onCancel();
-    }
-  }
-
   function setMode(event: Event): void {
     if ((event.target as HTMLSelectElement).value === ruleRef.value?.mode) return;
-    ruleDrafts.cancelCaseField();
+    onCancel();
     draft.mode = (event.target as HTMLSelectElement).value as RuleMode;
     pendingDynamicCase = null;
     draft.booleanTrue = "#22c55e";
@@ -412,7 +394,9 @@ const showStroke = computed(() => props.renderType !== "text");
 
 <template>
   <div :class="['mt-3', ui.card, !enabled ? 'opacity-60' : '']">
-    <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
+    <div
+      class="ek-binding-heading ek-rule-heading flex flex-wrap items-center justify-between gap-2"
+    >
       <div :class="[ui.sectionTitle, 'shrink-0']">{{ colorRulesMessages.title }}</div>
       <div :class="ui.helperText">{{ ruleCommonMessages.keyHint }}</div>
     </div>
@@ -519,7 +503,9 @@ const showStroke = computed(() => props.renderType !== "text");
           </div>
 
           <div v-else-if="fill.draft.mode === 'enum'">
-            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
+            <div
+              class="ek-binding-heading ek-rule-heading flex flex-wrap items-center justify-between gap-2"
+            >
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <Button type="button" size="sm" :disabled="!enabled" @click="fill.addEnumCase">
                 {{ ruleCommonMessages.add }}
@@ -582,7 +568,9 @@ const showStroke = computed(() => props.renderType !== "text");
           </div>
 
           <div v-else>
-            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
+            <div
+              class="ek-binding-heading ek-rule-heading flex flex-wrap items-center justify-between gap-2"
+            >
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <Button type="button" size="sm" :disabled="!enabled" @click="fill.addThresholdCase">
                 {{ ruleCommonMessages.add }}
@@ -758,7 +746,9 @@ const showStroke = computed(() => props.renderType !== "text");
           </div>
 
           <div v-else-if="stroke.draft.mode === 'enum'">
-            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
+            <div
+              class="ek-binding-heading ek-rule-heading flex flex-wrap items-center justify-between gap-2"
+            >
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <Button type="button" size="sm" :disabled="!enabled" @click="stroke.addEnumCase">
                 {{ ruleCommonMessages.add }}
@@ -821,7 +811,9 @@ const showStroke = computed(() => props.renderType !== "text");
           </div>
 
           <div v-else>
-            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
+            <div
+              class="ek-binding-heading ek-rule-heading flex flex-wrap items-center justify-between gap-2"
+            >
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
               <Button type="button" size="sm" :disabled="!enabled" @click="stroke.addThresholdCase">
                 {{ ruleCommonMessages.add }}
