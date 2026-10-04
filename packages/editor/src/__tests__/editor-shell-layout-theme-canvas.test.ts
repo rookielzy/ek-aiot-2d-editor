@@ -139,7 +139,7 @@ function createStageHandle(): StageHandle {
   };
 }
 
-async function mountDatasetShell() {
+async function mountDatasetShell(ruleMessages?: { show: string; hide: string }) {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -157,7 +157,14 @@ async function mountDatasetShell() {
     mode: EditorMode.EDIT,
     layout: EditorLayout.FULL,
   });
-  const app = createApp({ render: () => h(EditorShell, { storeId: store.$id, ...state }) });
+  const app = createApp({
+    render: () =>
+      h(EditorShell, {
+        storeId: store.$id,
+        ...state,
+        messages: ruleMessages ? { ruleCommon: ruleMessages } : undefined,
+      }),
+  });
   let disposed = false;
   app.use(pinia);
   app.mount(container);
@@ -1402,5 +1409,142 @@ it("commits device points through the public shell and cancels point drafts on u
     expect(button("新增测点").disabled).toBe(true);
   } finally {
     dispose();
+  }
+});
+
+it("configures all runtime targets through the public shell with matching draft and history semantics", async () => {
+  const { store, container, state, dispose, input } = await mountDatasetShell({
+    show: "Shown",
+    hide: "Hidden",
+  });
+  store.resetDocument(createDocument(), "test");
+  const run = async (action: () => void) => {
+    action();
+    await nextTick();
+  };
+  const select = async (ids: string[]) => run(() => store.setSelectedNodeIds(ids));
+  const bind = async () => {
+    await input("设备 ID", "probe", "Enter");
+  };
+  const undo = async () => run(() => store.undo());
+  const preview = async () =>
+    run(() => {
+      state.mode = EditorMode.PREVIEW;
+    });
+  const replaceWithText = async () =>
+    run(() => {
+      const document = createDocument();
+      document.nodes[0]!.type = "text_single";
+      store.resetDocument(document, "test");
+      store.setSelectedNodeIds(["device"]);
+    });
+  const disposeShell = async () => dispose();
+  const edit = async (target: string, name: string, value: string, terminal = "Enter") => {
+    const element = field(target, name);
+    element.focus();
+    element.value = value;
+    element.dispatchEvent(
+      new Event(element instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }),
+    );
+    await nextTick();
+    if (terminal !== "draft")
+      element.dispatchEvent(
+        new KeyboardEvent("keydown", { key: terminal, bubbles: true, cancelable: true }),
+      );
+    await nextTick();
+    return element;
+  };
+
+  const region = (name: string) => {
+    const found = container.querySelector<HTMLElement>(`[role="region"][aria-label="${name}"]`);
+    if (!found) throw new Error(`Missing rule region ${name}`);
+    return found;
+  };
+  const field = (target: string, name: string) => {
+    const found = region(target).querySelector<HTMLInputElement | HTMLSelectElement>(
+      `[aria-label="${name}"]`,
+    );
+    if (!found) throw new Error(`Missing ${target} field ${name}`);
+    return found;
+  };
+  const rule = (target: string) =>
+    store
+      .exportDocument()
+      .nodes[0]!.runtimeStyle?.visualRules?.find((item) => item.target === target);
+  const addCase = async (target: string) => {
+    const button = [...region(target).querySelectorAll("button")].find(
+      (e) => e.textContent?.trim() === "新增",
+    )!;
+    await run(() => button.click());
+  };
+  try {
+    await select(["device"]);
+    expect(field("填充", "填充").disabled).toBe(true);
+    await bind();
+    for (const target of ["填充", "描边", "透明度", "显示", "闪烁"]) {
+      await run(() => field(target, target).click());
+      expect(region(target).textContent).toContain("暂无条件");
+      await edit(target, "测点标识", target === "透明度" ? "temperature" : "alarm");
+    }
+    expect(field("显示", "测点标识").value).toBe("alarm");
+    await edit("填充", "模式", "boolean");
+    expect(rule("fill")?.cases).toEqual([
+      { when: true, value: "#22c55e" },
+      { when: false, value: "#ef4444" },
+    ]);
+    await edit("显示", "模式", "boolean");
+    expect([...field("显示", "假").querySelectorAll("option")].map((e) => e.textContent)).toEqual([
+      "Shown",
+      "Hidden",
+    ]);
+    await edit("显示", "假", "show");
+    expect(rule("visible")?.cases[1]?.value).toBe(true);
+    await edit("描边", "模式", "enum");
+    await addCase("描边");
+    await edit("描边", "条件 1", "running");
+    expect(rule("stroke")?.cases).toEqual([{ when: "running", value: "#22c55e" }]);
+    await edit("透明度", "模式", "threshold");
+    await addCase("透明度");
+    await edit("透明度", "最小值 1", "10");
+    await edit("透明度", "最大值 1", "20");
+    await edit("透明度", "映射值 1", "0.4");
+    expect(rule("opacity")?.cases).toEqual([{ when: { min: 10, max: 20 }, value: 0.4 }]);
+    await edit("透明度", "映射值 1", "");
+    expect(rule("opacity")?.cases[0]?.value).toBe(1);
+    await undo();
+    expect(rule("opacity")?.cases[0]?.value).toBe(0.4);
+    await edit("闪烁", "模式", "boolean");
+    await edit("闪烁", "真值暗相", "0.3");
+    await edit("闪烁", "假值暗相", "");
+    expect(rule("blink")?.cases).toEqual([
+      { when: true, value: 0.3 },
+      { when: false, value: 1 },
+    ]);
+    await edit("描边", "测点标识", "");
+    expect(region("描边").textContent).toContain("测点标识为空则不会命中运行态值");
+    await edit("描边", "测点标识", "alarm");
+    await edit("描边", "模式", "boolean");
+    await edit("描边", "模式", "enum");
+    expect(rule("stroke")?.cases).toEqual([]);
+    expect(rule("stroke")?.propertyId).toBe("alarm");
+    const staleNumber = await edit("透明度", "映射值 1", "0.9", "draft");
+    await undo();
+    await run(() => staleNumber.dispatchEvent(new Event("blur")));
+    expect(rule("opacity")?.cases[0]?.value).toBe(0.4);
+    const old = await edit("填充", "测点标识", "discarded", "draft");
+    await select(["target"]);
+    await run(() => old.dispatchEvent(new Event("blur")));
+    expect(rule("fill")?.propertyId).toBe("alarm");
+    await select(["device"]);
+    await preview();
+    for (const target of ["填充", "描边", "透明度", "显示", "闪烁"]) {
+      expect(field(target, target).disabled).toBe(true);
+      expect(field(target, "测点标识").disabled).toBe(true);
+    }
+    await replaceWithText();
+    expect(container.querySelector('[role="region"][aria-label="描边"]')).toBeNull();
+    expect(field("填充", "填充").disabled).toBe(true);
+  } finally {
+    await disposeShell();
   }
 });

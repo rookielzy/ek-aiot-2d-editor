@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 
+import { Button } from "../../../../components/ui/button";
+
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
@@ -270,7 +272,19 @@ function useOpacityDraft() {
     pendingDynamicCase = dynamicPending(ruleRef.value, key);
   }
 
+  function onDraftInput(): void {
+    ruleDrafts.beginCaseField(editingKey.value ?? "case", () => {
+      editingKey.value = null;
+      pendingDynamicCase = null;
+      syncFromRule(ruleRef.value);
+    });
+  }
+
   function onBlur(): void {
+    ruleDrafts.commitCaseField(commitCaseDraft);
+  }
+
+  function commitCaseDraft(): void {
     const pending = pendingDynamicCase;
     pendingDynamicCase = null;
     editingKey.value = null;
@@ -333,6 +347,13 @@ function useOpacityDraft() {
     );
   }
 
+  function onCancel(): void {
+    ruleDrafts.cancelCaseField();
+    syncFromRule(ruleRef.value);
+    pendingDynamicCase = null;
+    editingKey.value = null;
+  }
+
   function onKeydown(event: KeyboardEvent): void {
     if (event.key === "Enter") {
       if (event.cancelable) event.preventDefault();
@@ -343,13 +364,19 @@ function useOpacityDraft() {
 
     if (event.key === "Escape") {
       if (event.cancelable) event.preventDefault();
-      syncFromRule(ruleRef.value);
-      pendingDynamicCase = null;
+      onCancel();
     }
   }
 
   function setMode(event: Event): void {
+    if ((event.target as HTMLSelectElement).value === ruleRef.value?.mode) return;
+    ruleDrafts.cancelCaseField();
     draft.mode = (event.target as HTMLSelectElement).value as RuleMode;
+    pendingDynamicCase = null;
+    draft.booleanTrue = "0.2";
+    draft.booleanFalse = "1";
+    draft.enumCases = [];
+    draft.thresholdCases = [];
     if (!enabled.value) {
       syncFromRule(ruleRef.value);
       return;
@@ -419,7 +446,9 @@ function useOpacityDraft() {
     onToggleEnabled,
     onFocus,
     onBlur,
+    onDraftInput,
     onKeydown,
+    onCancel,
     setMode,
     addEnumCase,
     removeEnumCase,
@@ -593,7 +622,19 @@ function useVisibleDraft() {
     pendingDynamicCase = dynamicPending(ruleRef.value, key);
   }
 
+  function onDraftInput(): void {
+    ruleDrafts.beginCaseField(editingKey.value ?? "case", () => {
+      editingKey.value = null;
+      pendingDynamicCase = null;
+      syncFromRule(ruleRef.value);
+    });
+  }
+
   function onBlur(): void {
+    ruleDrafts.commitCaseField(commitCaseDraft);
+  }
+
+  function commitCaseDraft(): void {
     const pending = pendingDynamicCase;
     pendingDynamicCase = null;
     editingKey.value = null;
@@ -656,6 +697,13 @@ function useVisibleDraft() {
     );
   }
 
+  function onCancel(): void {
+    ruleDrafts.cancelCaseField();
+    syncFromRule(ruleRef.value);
+    pendingDynamicCase = null;
+    editingKey.value = null;
+  }
+
   function onKeydown(event: KeyboardEvent): void {
     if (event.key === "Enter") {
       if (event.cancelable) event.preventDefault();
@@ -666,13 +714,19 @@ function useVisibleDraft() {
 
     if (event.key === "Escape") {
       if (event.cancelable) event.preventDefault();
-      syncFromRule(ruleRef.value);
-      pendingDynamicCase = null;
+      onCancel();
     }
   }
 
   function setMode(event: Event): void {
+    if ((event.target as HTMLSelectElement).value === ruleRef.value?.mode) return;
+    ruleDrafts.cancelCaseField();
     draft.mode = (event.target as HTMLSelectElement).value as RuleMode;
+    pendingDynamicCase = null;
+    draft.booleanTrue = "show";
+    draft.booleanFalse = "hide";
+    draft.enumCases = [];
+    draft.thresholdCases = [];
     if (!enabled.value) {
       syncFromRule(ruleRef.value);
       return;
@@ -742,7 +796,9 @@ function useVisibleDraft() {
     onToggleEnabled,
     onFocus,
     onBlur,
+    onDraftInput,
     onKeydown,
+    onCancel,
     setMode,
     addEnumCase,
     removeEnumCase,
@@ -757,8 +813,8 @@ const visible = useVisibleDraft();
 
 <template>
   <div :class="['mt-3', ui.card, !enabled ? 'opacity-60' : '']">
-    <div class="flex items-center justify-between">
-      <div :class="ui.fieldLabel">{{ weakeningRulesMessages.title }}</div>
+    <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
+      <div :class="[ui.sectionTitle, 'shrink-0']">{{ weakeningRulesMessages.title }}</div>
       <div :class="ui.helperText">{{ ruleCommonMessages.keyHint }}</div>
     </div>
 
@@ -770,10 +826,11 @@ const visible = useVisibleDraft();
     </div>
 
     <div class="mt-2 space-y-2">
-      <div :class="ui.card">
+      <div :class="ui.card" role="region" :aria-label="weakeningRulesMessages.opacity">
         <div :class="ui.rowCard">
           <div :class="ui.fieldLabel">{{ weakeningRulesMessages.opacity }}</div>
           <input
+            :aria-label="weakeningRulesMessages.opacity"
             type="checkbox"
             :disabled="!enabled"
             :checked="Boolean(opacity.ruleRef.value)"
@@ -785,6 +842,7 @@ const visible = useVisibleDraft();
           <label class="block">
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.propertyId }}</div>
             <input
+              :aria-label="ruleCommonMessages.propertyId"
               :class="[
                 ui.input,
                 opacity.draft.propertyId.trim().length === 0 ? ui.warningBorder : '',
@@ -792,7 +850,7 @@ const visible = useVisibleDraft();
               type="text"
               :placeholder="weakeningRulesMessages.propertyIdPlaceholder"
               :disabled="!enabled"
-              :value="opacity.propertyIdSession.value"
+              :value="opacity.propertyIdSession.value.value"
               @input="opacity.propertyIdSession.onInput(($event.target as HTMLInputElement).value)"
               @blur="opacity.propertyIdSession.onBlur"
               @keydown="opacity.propertyIdSession.onKeydown($event)"
@@ -809,6 +867,7 @@ const visible = useVisibleDraft();
           <label class="block">
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.mode }}</div>
             <select
+              :aria-label="ruleCommonMessages.mode"
               :class="ui.selectCompact"
               :disabled="!enabled"
               :value="opacity.draft.mode"
@@ -824,6 +883,7 @@ const visible = useVisibleDraft();
             <label class="block">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.trueLabel }}</div>
               <input
+                :aria-label="ruleCommonMessages.trueLabel"
                 :class="ui.inputCompact"
                 type="number"
                 min="0"
@@ -832,7 +892,10 @@ const visible = useVisibleDraft();
                 :disabled="!enabled"
                 :value="opacity.draft.booleanTrue"
                 @focus="opacity.onFocus('booleanTrue')"
-                @input="opacity.draft.booleanTrue = ($event.target as HTMLInputElement).value"
+                @input="
+                  opacity.draft.booleanTrue = ($event.target as HTMLInputElement).value;
+                  opacity.onDraftInput();
+                "
                 @blur="opacity.onBlur"
                 @keydown="opacity.onKeydown($event)"
               />
@@ -840,6 +903,7 @@ const visible = useVisibleDraft();
             <label class="block">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.falseLabel }}</div>
               <input
+                :aria-label="ruleCommonMessages.falseLabel"
                 :class="ui.inputCompact"
                 type="number"
                 min="0"
@@ -848,7 +912,10 @@ const visible = useVisibleDraft();
                 :disabled="!enabled"
                 :value="opacity.draft.booleanFalse"
                 @focus="opacity.onFocus('booleanFalse')"
-                @input="opacity.draft.booleanFalse = ($event.target as HTMLInputElement).value"
+                @input="
+                  opacity.draft.booleanFalse = ($event.target as HTMLInputElement).value;
+                  opacity.onDraftInput();
+                "
                 @blur="opacity.onBlur"
                 @keydown="opacity.onKeydown($event)"
               />
@@ -856,36 +923,36 @@ const visible = useVisibleDraft();
           </div>
 
           <div v-else-if="opacity.draft.mode === 'enum'">
-            <div class="flex items-center justify-between">
+            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
-              <button
-                type="button"
-                :class="ui.buttonPrimary"
-                :disabled="!enabled"
-                @click="opacity.addEnumCase"
-              >
+              <Button type="button" size="sm" :disabled="!enabled" @click="opacity.addEnumCase">
                 {{ ruleCommonMessages.add }}
-              </button>
+              </Button>
             </div>
 
             <div class="mt-2 space-y-2">
               <div
                 v-for="(item, index) in opacity.draft.enumCases"
                 :key="index"
-                class="grid grid-cols-[1fr_96px_40px] items-center gap-2"
+                class="grid grid-cols-[minmax(0,1fr)_4.5rem_2.75rem] items-center gap-2"
               >
                 <input
+                  :aria-label="`${ruleCommonMessages.caseWhen} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="text"
                   :placeholder="weakeningRulesMessages.opacityWhenPlaceholder"
                   :disabled="!enabled"
                   :value="item.when"
                   @focus="opacity.onFocus(`enum:${index}:when`)"
-                  @input="item.when = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.when = ($event.target as HTMLInputElement).value;
+                    opacity.onDraftInput();
+                  "
                   @blur="opacity.onBlur"
                   @keydown="opacity.onKeydown($event)"
                 />
                 <input
+                  :aria-label="`${ruleCommonMessages.caseValue} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="number"
                   min="0"
@@ -894,18 +961,22 @@ const visible = useVisibleDraft();
                   :disabled="!enabled"
                   :value="item.value"
                   @focus="opacity.onFocus(`enum:${index}:value`)"
-                  @input="item.value = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.value = ($event.target as HTMLInputElement).value;
+                    opacity.onDraftInput();
+                  "
                   @blur="opacity.onBlur"
                   @keydown="opacity.onKeydown($event)"
                 />
-                <button
+                <Button
                   type="button"
-                  :class="ui.buttonSecondaryCompact"
+                  size="sm"
+                  variant="outline"
                   :disabled="!enabled"
                   @click="opacity.removeEnumCase(index)"
                 >
                   {{ ruleCommonMessages.removeShort }}
-                </button>
+                </Button>
               </div>
 
               <div v-if="opacity.draft.enumCases.length === 0" :class="ui.helperText">
@@ -915,47 +986,56 @@ const visible = useVisibleDraft();
           </div>
 
           <div v-else>
-            <div class="flex items-center justify-between">
+            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
-              <button
+              <Button
                 type="button"
-                :class="ui.buttonPrimary"
+                size="sm"
                 :disabled="!enabled"
                 @click="opacity.addThresholdCase"
               >
                 {{ ruleCommonMessages.add }}
-              </button>
+              </Button>
             </div>
 
             <div class="mt-2 space-y-2">
               <div
                 v-for="(item, index) in opacity.draft.thresholdCases"
                 :key="index"
-                class="grid grid-cols-[1fr_1fr_96px_40px] items-center gap-2"
+                class="grid grid-cols-2 items-center gap-2"
               >
                 <input
+                  :aria-label="`${ruleCommonMessages.minPlaceholder} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="number"
                   :placeholder="ruleCommonMessages.minPlaceholder"
                   :disabled="!enabled"
                   :value="item.min"
                   @focus="opacity.onFocus(`thr:${index}:min`)"
-                  @input="item.min = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.min = ($event.target as HTMLInputElement).value;
+                    opacity.onDraftInput();
+                  "
                   @blur="opacity.onBlur"
                   @keydown="opacity.onKeydown($event)"
                 />
                 <input
+                  :aria-label="`${ruleCommonMessages.maxPlaceholder} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="number"
                   :placeholder="ruleCommonMessages.maxPlaceholder"
                   :disabled="!enabled"
                   :value="item.max"
                   @focus="opacity.onFocus(`thr:${index}:max`)"
-                  @input="item.max = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.max = ($event.target as HTMLInputElement).value;
+                    opacity.onDraftInput();
+                  "
                   @blur="opacity.onBlur"
                   @keydown="opacity.onKeydown($event)"
                 />
                 <input
+                  :aria-label="`${ruleCommonMessages.caseValue} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="number"
                   min="0"
@@ -964,18 +1044,22 @@ const visible = useVisibleDraft();
                   :disabled="!enabled"
                   :value="item.value"
                   @focus="opacity.onFocus(`thr:${index}:value`)"
-                  @input="item.value = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.value = ($event.target as HTMLInputElement).value;
+                    opacity.onDraftInput();
+                  "
                   @blur="opacity.onBlur"
                   @keydown="opacity.onKeydown($event)"
                 />
-                <button
+                <Button
                   type="button"
-                  :class="ui.buttonSecondaryCompact"
+                  size="sm"
+                  variant="outline"
                   :disabled="!enabled"
                   @click="opacity.removeThresholdCase(index)"
                 >
                   {{ ruleCommonMessages.removeShort }}
-                </button>
+                </Button>
               </div>
 
               <div v-if="opacity.draft.thresholdCases.length === 0" :class="ui.helperText">
@@ -986,10 +1070,11 @@ const visible = useVisibleDraft();
         </div>
       </div>
 
-      <div :class="ui.card">
+      <div :class="ui.card" role="region" :aria-label="weakeningRulesMessages.visible">
         <div :class="ui.rowCard">
           <div :class="ui.fieldLabel">{{ weakeningRulesMessages.visible }}</div>
           <input
+            :aria-label="weakeningRulesMessages.visible"
             type="checkbox"
             :disabled="!enabled"
             :checked="Boolean(visible.ruleRef.value)"
@@ -1001,6 +1086,7 @@ const visible = useVisibleDraft();
           <label class="block">
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.propertyId }}</div>
             <input
+              :aria-label="ruleCommonMessages.propertyId"
               :class="[
                 ui.input,
                 visible.draft.propertyId.trim().length === 0 ? ui.warningBorder : '',
@@ -1008,7 +1094,7 @@ const visible = useVisibleDraft();
               type="text"
               :placeholder="weakeningRulesMessages.propertyIdPlaceholder"
               :disabled="!enabled"
-              :value="visible.propertyIdSession.value"
+              :value="visible.propertyIdSession.value.value"
               @input="visible.propertyIdSession.onInput(($event.target as HTMLInputElement).value)"
               @blur="visible.propertyIdSession.onBlur"
               @keydown="visible.propertyIdSession.onKeydown($event)"
@@ -1025,6 +1111,7 @@ const visible = useVisibleDraft();
           <label class="block">
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.mode }}</div>
             <select
+              :aria-label="ruleCommonMessages.mode"
               :class="ui.selectCompact"
               :disabled="!enabled"
               :value="visible.draft.mode"
@@ -1040,6 +1127,7 @@ const visible = useVisibleDraft();
             <label class="block">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.trueLabel }}</div>
               <select
+                :aria-label="ruleCommonMessages.trueLabel"
                 :class="ui.selectCompact"
                 :disabled="!enabled"
                 :value="visible.draft.booleanTrue"
@@ -1047,7 +1135,9 @@ const visible = useVisibleDraft();
                 @change="
                   visible.draft.booleanTrue = ($event.target as HTMLSelectElement).value as
                     | 'show'
-                    | 'hide'
+                    | 'hide';
+                  visible.onDraftInput();
+                  visible.onBlur();
                 "
                 @blur="visible.onBlur"
                 @keydown="visible.onKeydown($event)"
@@ -1059,6 +1149,7 @@ const visible = useVisibleDraft();
             <label class="block">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.falseLabel }}</div>
               <select
+                :aria-label="ruleCommonMessages.falseLabel"
                 :class="ui.selectCompact"
                 :disabled="!enabled"
                 :value="visible.draft.booleanFalse"
@@ -1066,7 +1157,9 @@ const visible = useVisibleDraft();
                 @change="
                   visible.draft.booleanFalse = ($event.target as HTMLSelectElement).value as
                     | 'show'
-                    | 'hide'
+                    | 'hide';
+                  visible.onDraftInput();
+                  visible.onBlur();
                 "
                 @blur="visible.onBlur"
                 @keydown="visible.onKeydown($event)"
@@ -1078,42 +1171,44 @@ const visible = useVisibleDraft();
           </div>
 
           <div v-else-if="visible.draft.mode === 'enum'">
-            <div class="flex items-center justify-between">
+            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
-              <button
-                type="button"
-                :class="ui.buttonPrimary"
-                :disabled="!enabled"
-                @click="visible.addEnumCase"
-              >
+              <Button type="button" size="sm" :disabled="!enabled" @click="visible.addEnumCase">
                 {{ ruleCommonMessages.add }}
-              </button>
+              </Button>
             </div>
 
             <div class="mt-2 space-y-2">
               <div
                 v-for="(item, index) in visible.draft.enumCases"
                 :key="index"
-                class="grid grid-cols-[1fr_96px_40px] items-center gap-2"
+                class="grid grid-cols-[minmax(0,1fr)_4.5rem_2.75rem] items-center gap-2"
               >
                 <input
+                  :aria-label="`${ruleCommonMessages.caseWhen} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="text"
                   :placeholder="weakeningRulesMessages.visibleWhenPlaceholder"
                   :disabled="!enabled"
                   :value="item.when"
                   @focus="visible.onFocus(`enum:${index}:when`)"
-                  @input="item.when = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.when = ($event.target as HTMLInputElement).value;
+                    visible.onDraftInput();
+                  "
                   @blur="visible.onBlur"
                   @keydown="visible.onKeydown($event)"
                 />
                 <select
+                  :aria-label="`${ruleCommonMessages.caseValue} ${index + 1}`"
                   :class="ui.selectCompactInline"
                   :disabled="!enabled"
                   :value="item.value"
                   @focus="visible.onFocus(`enum:${index}:value`)"
                   @change="
-                    item.value = ($event.target as HTMLSelectElement).value as 'show' | 'hide'
+                    item.value = ($event.target as HTMLSelectElement).value as 'show' | 'hide';
+                    visible.onDraftInput();
+                    visible.onBlur();
                   "
                   @blur="visible.onBlur"
                   @keydown="visible.onKeydown($event)"
@@ -1121,14 +1216,15 @@ const visible = useVisibleDraft();
                   <option value="show">{{ ruleCommonMessages.show }}</option>
                   <option value="hide">{{ ruleCommonMessages.hide }}</option>
                 </select>
-                <button
+                <Button
                   type="button"
-                  :class="ui.buttonSecondaryCompact"
+                  size="sm"
+                  variant="outline"
                   :disabled="!enabled"
                   @click="visible.removeEnumCase(index)"
                 >
                   {{ ruleCommonMessages.removeShort }}
-                </button>
+                </Button>
               </div>
 
               <div v-if="visible.draft.enumCases.length === 0" :class="ui.helperText">
@@ -1138,53 +1234,64 @@ const visible = useVisibleDraft();
           </div>
 
           <div v-else>
-            <div class="flex items-center justify-between">
+            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
-              <button
+              <Button
                 type="button"
-                :class="ui.buttonPrimary"
+                size="sm"
                 :disabled="!enabled"
                 @click="visible.addThresholdCase"
               >
                 {{ ruleCommonMessages.add }}
-              </button>
+              </Button>
             </div>
 
             <div class="mt-2 space-y-2">
               <div
                 v-for="(item, index) in visible.draft.thresholdCases"
                 :key="index"
-                class="grid grid-cols-[1fr_1fr_96px_40px] items-center gap-2"
+                class="grid grid-cols-2 items-center gap-2"
               >
                 <input
+                  :aria-label="`${ruleCommonMessages.minPlaceholder} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="number"
                   :placeholder="ruleCommonMessages.minPlaceholder"
                   :disabled="!enabled"
                   :value="item.min"
                   @focus="visible.onFocus(`thr:${index}:min`)"
-                  @input="item.min = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.min = ($event.target as HTMLInputElement).value;
+                    visible.onDraftInput();
+                  "
                   @blur="visible.onBlur"
                   @keydown="visible.onKeydown($event)"
                 />
                 <input
+                  :aria-label="`${ruleCommonMessages.maxPlaceholder} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="number"
                   :placeholder="ruleCommonMessages.maxPlaceholder"
                   :disabled="!enabled"
                   :value="item.max"
                   @focus="visible.onFocus(`thr:${index}:max`)"
-                  @input="item.max = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.max = ($event.target as HTMLInputElement).value;
+                    visible.onDraftInput();
+                  "
                   @blur="visible.onBlur"
                   @keydown="visible.onKeydown($event)"
                 />
                 <select
+                  :aria-label="`${ruleCommonMessages.caseValue} ${index + 1}`"
                   :class="ui.selectCompactInline"
                   :disabled="!enabled"
                   :value="item.value"
                   @focus="visible.onFocus(`thr:${index}:value`)"
                   @change="
-                    item.value = ($event.target as HTMLSelectElement).value as 'show' | 'hide'
+                    item.value = ($event.target as HTMLSelectElement).value as 'show' | 'hide';
+                    visible.onDraftInput();
+                    visible.onBlur();
                   "
                   @blur="visible.onBlur"
                   @keydown="visible.onKeydown($event)"
@@ -1192,14 +1299,15 @@ const visible = useVisibleDraft();
                   <option value="show">{{ ruleCommonMessages.show }}</option>
                   <option value="hide">{{ ruleCommonMessages.hide }}</option>
                 </select>
-                <button
+                <Button
                   type="button"
-                  :class="ui.buttonSecondaryCompact"
+                  size="sm"
+                  variant="outline"
                   :disabled="!enabled"
                   @click="visible.removeThresholdCase(index)"
                 >
                   {{ ruleCommonMessages.removeShort }}
-                </button>
+                </Button>
               </div>
 
               <div v-if="visible.draft.thresholdCases.length === 0" :class="ui.helperText">

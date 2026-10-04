@@ -15,6 +15,7 @@ import {
   type RuntimeRuleValueKind,
 } from "../../../hooks/useRuntimeRuleDrafts";
 import type { ReactEditorMessages } from "../../../i18n/messages";
+import { Button } from "../../ui/button";
 import { FieldLabel, HelperText, PanelCard, PanelSectionTitle, RowField } from "../panelShared";
 
 type Target = RuntimeVisualRuleTargetType;
@@ -62,7 +63,9 @@ function RuleDraftInput({
   step,
   compact = true,
   onCommit,
+  ariaLabel,
 }: {
+  ariaLabel?: string;
   nodeId: string;
   rule: ReadonlyRuntimeRule;
   fieldKey: string;
@@ -92,6 +95,7 @@ function RuleDraftInput({
 
   return (
     <input
+      aria-label={ariaLabel}
       className={
         compact
           ? "ek-editor-react__input ek-editor-react__input--compact-inline"
@@ -121,7 +125,11 @@ function RuleValueInput({
   value,
   enabled,
   onCommit,
+  ariaLabel,
+  messages,
 }: {
+  ariaLabel: string;
+  messages: ReactEditorMessages;
   nodeId: string;
   rule: ReadonlyRuntimeRule;
   caseIndex: number;
@@ -145,13 +153,14 @@ function RuleValueInput({
   if (valueKind === "visible") {
     return (
       <select
+        aria-label={ariaLabel}
         className="ek-editor-react__select ek-editor-react__select--compact"
         disabled={!enabled}
         value={value === "hide" ? "hide" : "show"}
         onChange={(event) => enabled && onCommit(event.currentTarget.value)}
       >
-        <option value="show">显示</option>
-        <option value="hide">隐藏</option>
+        <option value="show">{messages.ruleCommon.show}</option>
+        <option value="hide">{messages.ruleCommon.hide}</option>
       </select>
     );
   }
@@ -159,6 +168,7 @@ function RuleValueInput({
   const color = valueKind === "color";
   return (
     <input
+      aria-label={ariaLabel}
       className="ek-editor-react__input ek-editor-react__input--compact-inline"
       type={color ? "color" : "number"}
       min={color ? undefined : 0}
@@ -195,16 +205,11 @@ function RuleCases({
 
   return (
     <div className="ek-editor-react__panel-stack">
-      <div className="ek-editor-react__split-row">
+      <div className="ek-binding-heading">
         <FieldLabel>{msg.cases}</FieldLabel>
-        <button
-          type="button"
-          className="ek-editor-react__button ek-editor-react__button--primary"
-          disabled={!enabled}
-          onClick={draft.addCase}
-        >
+        <Button type="button" size="sm" disabled={!enabled} onClick={draft.addCase}>
           {msg.add}
-        </button>
+        </Button>
       </div>
 
       {rule.cases.length === 0 ? <HelperText>{msg.emptyCases}</HelperText> : null}
@@ -221,6 +226,7 @@ function RuleCases({
             <RuleDraftInput
               nodeId={nodeId}
               rule={rule}
+              ariaLabel={`${msg.caseWhen} ${index + 1}`}
               fieldKey={`case.${index}.when`}
               canonicalValue={String(item.when)}
               enabled={enabled}
@@ -232,6 +238,7 @@ function RuleCases({
               <RuleDraftInput
                 nodeId={nodeId}
                 rule={rule}
+                ariaLabel={`${msg.minPlaceholder} ${index + 1}`}
                 fieldKey={`case.${index}.min`}
                 canonicalValue={thresholdBound(item, "min")}
                 enabled={enabled}
@@ -242,6 +249,7 @@ function RuleCases({
               <RuleDraftInput
                 nodeId={nodeId}
                 rule={rule}
+                ariaLabel={`${msg.maxPlaceholder} ${index + 1}`}
                 fieldKey={`case.${index}.max`}
                 canonicalValue={thresholdBound(item, "max")}
                 enabled={enabled}
@@ -253,6 +261,8 @@ function RuleCases({
           ) : null}
 
           <RuleValueInput
+            ariaLabel={`${msg.caseValue} ${index + 1}`}
+            messages={messages}
             nodeId={nodeId}
             rule={rule}
             caseIndex={index}
@@ -261,14 +271,15 @@ function RuleCases({
             enabled={enabled}
             onCommit={(value) => draft.commitCaseField(index, "value", value)}
           />
-          <button
+          <Button
             type="button"
-            className="ek-editor-react__button ek-editor-react__button--compact"
+            size="sm"
+            variant="outline"
             disabled={!enabled}
             onClick={() => draft.removeCase(index)}
           >
             {msg.removeShort}
-          </button>
+          </Button>
         </div>
       ))}
     </div>
@@ -315,101 +326,118 @@ function RuntimeRuleTargetEditor({
   const disabled = !enabled;
 
   return (
-    <PanelCard>
-      <RowField>
-        <FieldLabel>{label}</FieldLabel>
-        <input
-          type="checkbox"
-          disabled={disabled}
-          checked={Boolean(rule)}
-          onChange={(event) => ruleDraft.onToggleEnabled(event.currentTarget.checked)}
-        />
-      </RowField>
+    <section role="region" aria-label={label}>
+      <PanelCard>
+        <RowField>
+          <FieldLabel>{label}</FieldLabel>
+          <input
+            aria-label={label}
+            type="checkbox"
+            disabled={disabled}
+            checked={Boolean(rule)}
+            onChange={(event) => ruleDraft.onToggleEnabled(event.currentTarget.checked)}
+          />
+        </RowField>
 
-      {rule ? (
-        <div className="ek-editor-react__panel-stack">
-          <label className="ek-editor-react__field">
-            <FieldLabel>{msg.propertyId}</FieldLabel>
-            <RuleDraftInput
-              nodeId={node.id}
-              rule={rule}
-              fieldKey="propertyId"
-              canonicalValue={rule.propertyId}
-              enabled={enabled}
-              placeholder={runtimeMsg.propertyIdPlaceholder}
-              compact={false}
-              onCommit={ruleDraft.commitPropertyId}
-            />
-            {rule.propertyId.trim().length === 0 ? (
-              <HelperText warning>{msg.propertyIdEmptyWarning}</HelperText>
+        {rule ? (
+          <div className="ek-editor-react__panel-stack">
+            <label className="ek-editor-react__field">
+              <FieldLabel>{msg.propertyId}</FieldLabel>
+              <RuleDraftInput
+                nodeId={node.id}
+                rule={rule}
+                ariaLabel={msg.propertyId}
+                fieldKey="propertyId"
+                canonicalValue={rule.propertyId}
+                enabled={enabled}
+                placeholder={runtimeMsg.propertyIdPlaceholder}
+                compact={false}
+                onCommit={ruleDraft.commitPropertyId}
+              />
+              {rule.propertyId.trim().length === 0 ? (
+                <HelperText warning>{msg.propertyIdEmptyWarning}</HelperText>
+              ) : null}
+            </label>
+
+            <label className="ek-editor-react__field">
+              <FieldLabel>{msg.mode}</FieldLabel>
+              <select
+                className="ek-editor-react__select ek-editor-react__select--compact"
+                disabled={disabled}
+                aria-label={msg.mode}
+                value={rule.mode}
+                onChange={(event) => {
+                  const mode = event.currentTarget.value;
+                  if (mode === "boolean" || mode === "enum" || mode === "threshold") {
+                    ruleDraft.onModeChange(mode);
+                  }
+                }}
+              >
+                <option value="boolean">{msg.modeBoolean}</option>
+                <option value="enum">{msg.modeEnum}</option>
+                <option value="threshold">{msg.modeThreshold}</option>
+              </select>
+            </label>
+
+            {rule.mode === "boolean" ? (
+              <div className="ek-editor-react__field-grid ek-editor-react__field-grid--2">
+                {[true, false].map((truthy) => {
+                  const caseIndex = rule.cases.findIndex((item) => item.when === truthy);
+                  const item = rule.cases[caseIndex];
+                  return (
+                    <label key={String(truthy)} className="ek-editor-react__field">
+                      <FieldLabel>
+                        {target === "blink"
+                          ? truthy
+                            ? runtimeMsg.trueDim
+                            : runtimeMsg.falseDim
+                          : truthy
+                            ? msg.trueLabel
+                            : msg.falseLabel}
+                      </FieldLabel>
+                      <RuleValueInput
+                        ariaLabel={
+                          target === "blink"
+                            ? truthy
+                              ? runtimeMsg.trueDim
+                              : runtimeMsg.falseDim
+                            : truthy
+                              ? msg.trueLabel
+                              : msg.falseLabel
+                        }
+                        messages={messages}
+                        nodeId={node.id}
+                        rule={rule}
+                        caseIndex={caseIndex}
+                        valueKind={ruleDraft.valueKind}
+                        value={
+                          item
+                            ? stringifyRuleCaseValue(item.value)
+                            : defaultRuleValue(target, truthy)
+                        }
+                        enabled={enabled && caseIndex >= 0}
+                        onCommit={(value) => ruleDraft.commitCaseField(caseIndex, "value", value)}
+                      />
+                    </label>
+                  );
+                })}
+              </div>
             ) : null}
-          </label>
 
-          <label className="ek-editor-react__field">
-            <FieldLabel>{msg.mode}</FieldLabel>
-            <select
-              className="ek-editor-react__select ek-editor-react__select--compact"
-              disabled={disabled}
-              value={rule.mode}
-              onChange={(event) => {
-                const mode = event.currentTarget.value;
-                if (mode === "boolean" || mode === "enum" || mode === "threshold") {
-                  ruleDraft.onModeChange(mode);
-                }
-              }}
-            >
-              <option value="boolean">{msg.modeBoolean}</option>
-              <option value="enum">{msg.modeEnum}</option>
-              <option value="threshold">{msg.modeThreshold}</option>
-            </select>
-          </label>
-
-          {rule.mode === "boolean" ? (
-            <div className="ek-editor-react__field-grid ek-editor-react__field-grid--2">
-              {[true, false].map((truthy) => {
-                const caseIndex = rule.cases.findIndex((item) => item.when === truthy);
-                const item = rule.cases[caseIndex];
-                return (
-                  <label key={String(truthy)} className="ek-editor-react__field">
-                    <FieldLabel>
-                      {target === "blink"
-                        ? truthy
-                          ? runtimeMsg.trueDim
-                          : runtimeMsg.falseDim
-                        : truthy
-                          ? msg.trueLabel
-                          : msg.falseLabel}
-                    </FieldLabel>
-                    <RuleValueInput
-                      nodeId={node.id}
-                      rule={rule}
-                      caseIndex={caseIndex}
-                      valueKind={ruleDraft.valueKind}
-                      value={
-                        item ? stringifyRuleCaseValue(item.value) : defaultRuleValue(target, truthy)
-                      }
-                      enabled={enabled && caseIndex >= 0}
-                      onCommit={(value) => ruleDraft.commitCaseField(caseIndex, "value", value)}
-                    />
-                  </label>
-                );
-              })}
-            </div>
-          ) : null}
-
-          {rule.mode === "enum" || rule.mode === "threshold" ? (
-            <RuleCases
-              nodeId={node.id}
-              rule={rule}
-              valueKind={ruleDraft.valueKind}
-              enabled={enabled}
-              messages={messages}
-              draft={ruleDraft}
-            />
-          ) : null}
-        </div>
-      ) : null}
-    </PanelCard>
+            {rule.mode === "enum" || rule.mode === "threshold" ? (
+              <RuleCases
+                nodeId={node.id}
+                rule={rule}
+                valueKind={ruleDraft.valueKind}
+                enabled={enabled}
+                messages={messages}
+                draft={ruleDraft}
+              />
+            ) : null}
+          </div>
+        ) : null}
+      </PanelCard>
+    </section>
   );
 }
 

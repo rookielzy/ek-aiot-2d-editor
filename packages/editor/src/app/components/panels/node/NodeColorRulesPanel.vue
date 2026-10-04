@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 
+import { Button } from "../../../../components/ui/button";
+
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
@@ -230,7 +232,19 @@ function useRuleDraft(target: RuleTarget) {
     };
   }
 
+  function onDraftInput(): void {
+    ruleDrafts.beginCaseField(editingKey.value ?? "case", () => {
+      editingKey.value = null;
+      pendingDynamicCase = null;
+      syncFromRule(ruleRef.value);
+    });
+  }
+
   function onBlur(): void {
+    ruleDrafts.commitCaseField(commitCaseDraft);
+  }
+
+  function commitCaseDraft(): void {
     const pending = pendingDynamicCase;
     pendingDynamicCase = null;
     editingKey.value = null;
@@ -280,6 +294,13 @@ function useRuleDraft(target: RuleTarget) {
     );
   }
 
+  function onCancel(): void {
+    ruleDrafts.cancelCaseField();
+    syncFromRule(ruleRef.value);
+    pendingDynamicCase = null;
+    editingKey.value = null;
+  }
+
   function onKeydown(event: KeyboardEvent): void {
     if (event.key === "Enter") {
       if (event.cancelable) event.preventDefault();
@@ -290,13 +311,19 @@ function useRuleDraft(target: RuleTarget) {
 
     if (event.key === "Escape") {
       if (event.cancelable) event.preventDefault();
-      syncFromRule(ruleRef.value);
-      pendingDynamicCase = null;
+      onCancel();
     }
   }
 
   function setMode(event: Event): void {
+    if ((event.target as HTMLSelectElement).value === ruleRef.value?.mode) return;
+    ruleDrafts.cancelCaseField();
     draft.mode = (event.target as HTMLSelectElement).value as RuleMode;
+    pendingDynamicCase = null;
+    draft.booleanTrue = "#22c55e";
+    draft.booleanFalse = "#ef4444";
+    draft.enumCases = [];
+    draft.thresholdCases = [];
     if (!enabled.value) {
       syncFromRule(ruleRef.value);
       return;
@@ -366,7 +393,9 @@ function useRuleDraft(target: RuleTarget) {
     onToggleEnabled,
     onFocus,
     onBlur,
+    onDraftInput,
     onKeydown,
+    onCancel,
     setMode,
     addEnumCase,
     removeEnumCase,
@@ -383,8 +412,8 @@ const showStroke = computed(() => props.renderType !== "text");
 
 <template>
   <div :class="['mt-3', ui.card, !enabled ? 'opacity-60' : '']">
-    <div class="flex items-center justify-between">
-      <div :class="ui.fieldLabel">{{ colorRulesMessages.title }}</div>
+    <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
+      <div :class="[ui.sectionTitle, 'shrink-0']">{{ colorRulesMessages.title }}</div>
       <div :class="ui.helperText">{{ ruleCommonMessages.keyHint }}</div>
     </div>
 
@@ -396,10 +425,11 @@ const showStroke = computed(() => props.renderType !== "text");
     </div>
 
     <div class="mt-2 space-y-2">
-      <div :class="ui.card">
+      <div :class="ui.card" role="region" :aria-label="colorRulesMessages.fill">
         <div :class="ui.rowCard">
           <div :class="ui.fieldLabel">{{ colorRulesMessages.fill }}</div>
           <input
+            :aria-label="colorRulesMessages.fill"
             type="checkbox"
             :disabled="!enabled"
             :checked="Boolean(fill.ruleRef.value)"
@@ -411,11 +441,12 @@ const showStroke = computed(() => props.renderType !== "text");
           <label class="block">
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.propertyId }}</div>
             <input
+              :aria-label="ruleCommonMessages.propertyId"
               :class="[ui.input, fill.draft.propertyId.trim().length === 0 ? ui.warningBorder : '']"
               type="text"
               :placeholder="colorRulesMessages.propertyIdPlaceholder"
               :disabled="!enabled"
-              :value="fill.propertyIdSession.value"
+              :value="fill.propertyIdSession.value.value"
               @input="fill.propertyIdSession.onInput(($event.target as HTMLInputElement).value)"
               @blur="fill.propertyIdSession.onBlur"
               @keydown="fill.propertyIdSession.onKeydown($event)"
@@ -432,6 +463,7 @@ const showStroke = computed(() => props.renderType !== "text");
           <label class="block">
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.mode }}</div>
             <select
+              :aria-label="ruleCommonMessages.mode"
               :class="ui.selectCompact"
               :disabled="!enabled"
               :value="fill.draft.mode"
@@ -447,76 +479,100 @@ const showStroke = computed(() => props.renderType !== "text");
             <label class="block">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.trueLabel }}</div>
               <input
+                :aria-label="ruleCommonMessages.trueLabel"
                 :class="ui.inputCompact"
                 type="color"
                 :disabled="!enabled"
                 :value="fill.draft.booleanTrue"
                 @focus="fill.onFocus('booleanTrue')"
-                @input="fill.draft.booleanTrue = ($event.target as HTMLInputElement).value"
+                @input="
+                  fill.draft.booleanTrue = ($event.target as HTMLInputElement).value;
+                  fill.onDraftInput();
+                "
                 @blur="fill.onBlur"
+                @keydown="fill.onKeydown($event)"
+                @keyup="fill.onKeydown($event)"
+                @pointercancel="fill.onCancel"
+                @change="fill.onBlur"
               />
             </label>
             <label class="block">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.falseLabel }}</div>
               <input
+                :aria-label="ruleCommonMessages.falseLabel"
                 :class="ui.inputCompact"
                 type="color"
                 :disabled="!enabled"
                 :value="fill.draft.booleanFalse"
                 @focus="fill.onFocus('booleanFalse')"
-                @input="fill.draft.booleanFalse = ($event.target as HTMLInputElement).value"
+                @input="
+                  fill.draft.booleanFalse = ($event.target as HTMLInputElement).value;
+                  fill.onDraftInput();
+                "
                 @blur="fill.onBlur"
+                @keydown="fill.onKeydown($event)"
+                @keyup="fill.onKeydown($event)"
+                @pointercancel="fill.onCancel"
+                @change="fill.onBlur"
               />
             </label>
           </div>
 
           <div v-else-if="fill.draft.mode === 'enum'">
-            <div class="flex items-center justify-between">
+            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
-              <button
-                type="button"
-                :class="ui.buttonPrimary"
-                :disabled="!enabled"
-                @click="fill.addEnumCase"
-              >
+              <Button type="button" size="sm" :disabled="!enabled" @click="fill.addEnumCase">
                 {{ ruleCommonMessages.add }}
-              </button>
+              </Button>
             </div>
 
             <div class="mt-2 space-y-2">
               <div
                 v-for="(item, index) in fill.draft.enumCases"
                 :key="index"
-                class="grid grid-cols-[1fr_72px_40px] items-center gap-2"
+                class="grid grid-cols-[minmax(0,1fr)_4.5rem_2.75rem] items-center gap-2"
               >
                 <input
+                  :aria-label="`${ruleCommonMessages.caseWhen} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="text"
                   :placeholder="colorRulesMessages.fillWhenPlaceholder"
                   :disabled="!enabled"
                   :value="item.when"
                   @focus="fill.onFocus(`enum:${index}:when`)"
-                  @input="item.when = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.when = ($event.target as HTMLInputElement).value;
+                    fill.onDraftInput();
+                  "
                   @blur="fill.onBlur"
                   @keydown="fill.onKeydown($event)"
                 />
                 <input
+                  :aria-label="`${ruleCommonMessages.caseValue} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="color"
                   :disabled="!enabled"
                   :value="item.value"
                   @focus="fill.onFocus(`enum:${index}:value`)"
-                  @input="item.value = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.value = ($event.target as HTMLInputElement).value;
+                    fill.onDraftInput();
+                  "
                   @blur="fill.onBlur"
+                  @keydown="fill.onKeydown($event)"
+                  @keyup="fill.onKeydown($event)"
+                  @pointercancel="fill.onCancel"
+                  @change="fill.onBlur"
                 />
-                <button
+                <Button
                   type="button"
-                  :class="ui.buttonSecondaryCompact"
+                  size="sm"
+                  variant="outline"
                   :disabled="!enabled"
                   @click="fill.removeEnumCase(index)"
                 >
                   {{ ruleCommonMessages.removeShort }}
-                </button>
+                </Button>
               </div>
 
               <div v-if="fill.draft.enumCases.length === 0" :class="ui.helperText">
@@ -526,63 +582,75 @@ const showStroke = computed(() => props.renderType !== "text");
           </div>
 
           <div v-else>
-            <div class="flex items-center justify-between">
+            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
-              <button
-                type="button"
-                :class="ui.buttonPrimary"
-                :disabled="!enabled"
-                @click="fill.addThresholdCase"
-              >
+              <Button type="button" size="sm" :disabled="!enabled" @click="fill.addThresholdCase">
                 {{ ruleCommonMessages.add }}
-              </button>
+              </Button>
             </div>
 
             <div class="mt-2 space-y-2">
               <div
                 v-for="(item, index) in fill.draft.thresholdCases"
                 :key="index"
-                class="grid grid-cols-[1fr_1fr_72px_40px] items-center gap-2"
+                class="grid grid-cols-2 items-center gap-2"
               >
                 <input
+                  :aria-label="`${ruleCommonMessages.minPlaceholder} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="number"
                   :placeholder="ruleCommonMessages.minPlaceholder"
                   :disabled="!enabled"
                   :value="item.min"
                   @focus="fill.onFocus(`thr:${index}:min`)"
-                  @input="item.min = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.min = ($event.target as HTMLInputElement).value;
+                    fill.onDraftInput();
+                  "
                   @blur="fill.onBlur"
                   @keydown="fill.onKeydown($event)"
                 />
                 <input
+                  :aria-label="`${ruleCommonMessages.maxPlaceholder} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="number"
                   :placeholder="ruleCommonMessages.maxPlaceholder"
                   :disabled="!enabled"
                   :value="item.max"
                   @focus="fill.onFocus(`thr:${index}:max`)"
-                  @input="item.max = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.max = ($event.target as HTMLInputElement).value;
+                    fill.onDraftInput();
+                  "
                   @blur="fill.onBlur"
                   @keydown="fill.onKeydown($event)"
                 />
                 <input
+                  :aria-label="`${ruleCommonMessages.caseValue} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="color"
                   :disabled="!enabled"
                   :value="item.value"
                   @focus="fill.onFocus(`thr:${index}:value`)"
-                  @input="item.value = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.value = ($event.target as HTMLInputElement).value;
+                    fill.onDraftInput();
+                  "
                   @blur="fill.onBlur"
+                  @keydown="fill.onKeydown($event)"
+                  @keyup="fill.onKeydown($event)"
+                  @pointercancel="fill.onCancel"
+                  @change="fill.onBlur"
                 />
-                <button
+                <Button
                   type="button"
-                  :class="ui.buttonSecondaryCompact"
+                  size="sm"
+                  variant="outline"
                   :disabled="!enabled"
                   @click="fill.removeThresholdCase(index)"
                 >
                   {{ ruleCommonMessages.removeShort }}
-                </button>
+                </Button>
               </div>
 
               <div v-if="fill.draft.thresholdCases.length === 0" :class="ui.helperText">
@@ -593,10 +661,11 @@ const showStroke = computed(() => props.renderType !== "text");
         </div>
       </div>
 
-      <div v-if="showStroke" :class="ui.card">
+      <div v-if="showStroke" :class="ui.card" role="region" :aria-label="colorRulesMessages.stroke">
         <div :class="ui.rowCard">
           <div :class="ui.fieldLabel">{{ colorRulesMessages.stroke }}</div>
           <input
+            :aria-label="colorRulesMessages.stroke"
             type="checkbox"
             :disabled="!enabled"
             :checked="Boolean(stroke.ruleRef.value)"
@@ -608,6 +677,7 @@ const showStroke = computed(() => props.renderType !== "text");
           <label class="block">
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.propertyId }}</div>
             <input
+              :aria-label="ruleCommonMessages.propertyId"
               :class="[
                 ui.input,
                 stroke.draft.propertyId.trim().length === 0 ? ui.warningBorder : '',
@@ -615,7 +685,7 @@ const showStroke = computed(() => props.renderType !== "text");
               type="text"
               :placeholder="colorRulesMessages.propertyIdPlaceholder"
               :disabled="!enabled"
-              :value="stroke.propertyIdSession.value"
+              :value="stroke.propertyIdSession.value.value"
               @input="stroke.propertyIdSession.onInput(($event.target as HTMLInputElement).value)"
               @blur="stroke.propertyIdSession.onBlur"
               @keydown="stroke.propertyIdSession.onKeydown($event)"
@@ -632,6 +702,7 @@ const showStroke = computed(() => props.renderType !== "text");
           <label class="block">
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.mode }}</div>
             <select
+              :aria-label="ruleCommonMessages.mode"
               :class="ui.selectCompact"
               :disabled="!enabled"
               :value="stroke.draft.mode"
@@ -647,76 +718,100 @@ const showStroke = computed(() => props.renderType !== "text");
             <label class="block">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.trueLabel }}</div>
               <input
+                :aria-label="ruleCommonMessages.trueLabel"
                 :class="ui.inputCompact"
                 type="color"
                 :disabled="!enabled"
                 :value="stroke.draft.booleanTrue"
                 @focus="stroke.onFocus('booleanTrue')"
-                @input="stroke.draft.booleanTrue = ($event.target as HTMLInputElement).value"
+                @input="
+                  stroke.draft.booleanTrue = ($event.target as HTMLInputElement).value;
+                  stroke.onDraftInput();
+                "
                 @blur="stroke.onBlur"
+                @keydown="stroke.onKeydown($event)"
+                @keyup="stroke.onKeydown($event)"
+                @pointercancel="stroke.onCancel"
+                @change="stroke.onBlur"
               />
             </label>
             <label class="block">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.falseLabel }}</div>
               <input
+                :aria-label="ruleCommonMessages.falseLabel"
                 :class="ui.inputCompact"
                 type="color"
                 :disabled="!enabled"
                 :value="stroke.draft.booleanFalse"
                 @focus="stroke.onFocus('booleanFalse')"
-                @input="stroke.draft.booleanFalse = ($event.target as HTMLInputElement).value"
+                @input="
+                  stroke.draft.booleanFalse = ($event.target as HTMLInputElement).value;
+                  stroke.onDraftInput();
+                "
                 @blur="stroke.onBlur"
+                @keydown="stroke.onKeydown($event)"
+                @keyup="stroke.onKeydown($event)"
+                @pointercancel="stroke.onCancel"
+                @change="stroke.onBlur"
               />
             </label>
           </div>
 
           <div v-else-if="stroke.draft.mode === 'enum'">
-            <div class="flex items-center justify-between">
+            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
-              <button
-                type="button"
-                :class="ui.buttonPrimary"
-                :disabled="!enabled"
-                @click="stroke.addEnumCase"
-              >
+              <Button type="button" size="sm" :disabled="!enabled" @click="stroke.addEnumCase">
                 {{ ruleCommonMessages.add }}
-              </button>
+              </Button>
             </div>
 
             <div class="mt-2 space-y-2">
               <div
                 v-for="(item, index) in stroke.draft.enumCases"
                 :key="index"
-                class="grid grid-cols-[1fr_72px_40px] items-center gap-2"
+                class="grid grid-cols-[minmax(0,1fr)_4.5rem_2.75rem] items-center gap-2"
               >
                 <input
+                  :aria-label="`${ruleCommonMessages.caseWhen} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="text"
                   :placeholder="colorRulesMessages.strokeWhenPlaceholder"
                   :disabled="!enabled"
                   :value="item.when"
                   @focus="stroke.onFocus(`enum:${index}:when`)"
-                  @input="item.when = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.when = ($event.target as HTMLInputElement).value;
+                    stroke.onDraftInput();
+                  "
                   @blur="stroke.onBlur"
                   @keydown="stroke.onKeydown($event)"
                 />
                 <input
+                  :aria-label="`${ruleCommonMessages.caseValue} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="color"
                   :disabled="!enabled"
                   :value="item.value"
                   @focus="stroke.onFocus(`enum:${index}:value`)"
-                  @input="item.value = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.value = ($event.target as HTMLInputElement).value;
+                    stroke.onDraftInput();
+                  "
                   @blur="stroke.onBlur"
+                  @keydown="stroke.onKeydown($event)"
+                  @keyup="stroke.onKeydown($event)"
+                  @pointercancel="stroke.onCancel"
+                  @change="stroke.onBlur"
                 />
-                <button
+                <Button
                   type="button"
-                  :class="ui.buttonSecondaryCompact"
+                  size="sm"
+                  variant="outline"
                   :disabled="!enabled"
                   @click="stroke.removeEnumCase(index)"
                 >
                   {{ ruleCommonMessages.removeShort }}
-                </button>
+                </Button>
               </div>
 
               <div v-if="stroke.draft.enumCases.length === 0" :class="ui.helperText">
@@ -726,63 +821,75 @@ const showStroke = computed(() => props.renderType !== "text");
           </div>
 
           <div v-else>
-            <div class="flex items-center justify-between">
+            <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
               <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
-              <button
-                type="button"
-                :class="ui.buttonPrimary"
-                :disabled="!enabled"
-                @click="stroke.addThresholdCase"
-              >
+              <Button type="button" size="sm" :disabled="!enabled" @click="stroke.addThresholdCase">
                 {{ ruleCommonMessages.add }}
-              </button>
+              </Button>
             </div>
 
             <div class="mt-2 space-y-2">
               <div
                 v-for="(item, index) in stroke.draft.thresholdCases"
                 :key="index"
-                class="grid grid-cols-[1fr_1fr_72px_40px] items-center gap-2"
+                class="grid grid-cols-2 items-center gap-2"
               >
                 <input
+                  :aria-label="`${ruleCommonMessages.minPlaceholder} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="number"
                   :placeholder="ruleCommonMessages.minPlaceholder"
                   :disabled="!enabled"
                   :value="item.min"
                   @focus="stroke.onFocus(`thr:${index}:min`)"
-                  @input="item.min = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.min = ($event.target as HTMLInputElement).value;
+                    stroke.onDraftInput();
+                  "
                   @blur="stroke.onBlur"
                   @keydown="stroke.onKeydown($event)"
                 />
                 <input
+                  :aria-label="`${ruleCommonMessages.maxPlaceholder} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="number"
                   :placeholder="ruleCommonMessages.maxPlaceholder"
                   :disabled="!enabled"
                   :value="item.max"
                   @focus="stroke.onFocus(`thr:${index}:max`)"
-                  @input="item.max = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.max = ($event.target as HTMLInputElement).value;
+                    stroke.onDraftInput();
+                  "
                   @blur="stroke.onBlur"
                   @keydown="stroke.onKeydown($event)"
                 />
                 <input
+                  :aria-label="`${ruleCommonMessages.caseValue} ${index + 1}`"
                   :class="ui.inputCompactInline"
                   type="color"
                   :disabled="!enabled"
                   :value="item.value"
                   @focus="stroke.onFocus(`thr:${index}:value`)"
-                  @input="item.value = ($event.target as HTMLInputElement).value"
+                  @input="
+                    item.value = ($event.target as HTMLInputElement).value;
+                    stroke.onDraftInput();
+                  "
                   @blur="stroke.onBlur"
+                  @keydown="stroke.onKeydown($event)"
+                  @keyup="stroke.onKeydown($event)"
+                  @pointercancel="stroke.onCancel"
+                  @change="stroke.onBlur"
                 />
-                <button
+                <Button
                   type="button"
-                  :class="ui.buttonSecondaryCompact"
+                  size="sm"
+                  variant="outline"
                   :disabled="!enabled"
                   @click="stroke.removeThresholdCase(index)"
                 >
                   {{ ruleCommonMessages.removeShort }}
-                </button>
+                </Button>
               </div>
 
               <div v-if="stroke.draft.thresholdCases.length === 0" :class="ui.helperText">

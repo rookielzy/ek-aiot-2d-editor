@@ -1,6 +1,9 @@
-import { computed, type ComputedRef } from "vue";
+import { computed, onScopeDispose, watch, type ComputedRef } from "vue";
 
 import type { RuntimeVisualRule } from "../../types/schema";
+import type { ControlDraftToken } from "../../stores/editor/controlDraftCoordinator";
+import { useEditorScopedOwner, useEditorScopedStore } from "../../stores/editorStoreContext";
+import { getEditorStoreRuntime } from "../../stores/editorStoreRuntime";
 import { useControlDraftSession } from "./useControlDraftSession";
 
 export type RuntimeRuleCaseIdentity = {
@@ -92,6 +95,10 @@ export function useRuntimeRuleDrafts(params: {
   rule: ComputedRef<RuntimeVisualRule | null>;
   enabled: ComputedRef<boolean>;
 }) {
+  const store = useEditorScopedStore();
+  const owner = useEditorScopedOwner();
+  const coordinator = getEditorStoreRuntime(store)?.controlDraftCoordinator;
+  let caseToken: ControlDraftToken | null = null;
   const targetKey = computed(() => {
     const nodeId = params.nodeId.value ?? "missing";
     const ruleId = params.rule.value?.id ?? "missing";
@@ -144,5 +151,51 @@ export function useRuntimeRuleDrafts(params: {
     });
   }
 
-  return { targetKey, createTextField, createCaseColorField };
+  function cancelCaseField(): void {
+    if (caseToken) coordinator?.cancel(caseToken);
+    caseToken = null;
+  }
+
+  // Existing case editors keep their typed drafts and semantic case identity. Register their
+  // input with the same owner/revision lifecycle as text fields so late terminals are inert.
+  function beginCaseField(fieldKey: string, restore: () => void): void {
+    if (!params.enabled.value || !coordinator) return;
+    if (caseToken && coordinator.isActive(caseToken)) return;
+    caseToken = coordinator.begin({
+      owner,
+      targetKey: targetKey.value,
+      fieldKey,
+      changed: true,
+      restore: () => {
+        caseToken = null;
+        restore();
+      },
+    });
+  }
+
+  function commitCaseField(commit: () => void): void {
+    const token = caseToken;
+    caseToken = null;
+    if (!token) return;
+    if (!params.enabled.value) {
+      coordinator?.cancel(token);
+      return;
+    }
+    coordinator?.commit(token, () => {
+      const before = store.revision;
+      commit();
+      return { status: store.revision === before ? "no-op" : "changed" };
+    });
+  }
+
+  watch([targetKey, params.enabled], cancelCaseField);
+  onScopeDispose(cancelCaseField);
+  return {
+    targetKey,
+    createTextField,
+    createCaseColorField,
+    beginCaseField,
+    commitCaseField,
+    cancelCaseField,
+  };
 }

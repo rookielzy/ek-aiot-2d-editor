@@ -135,14 +135,14 @@ function setCaseValue(rule: RuntimeVisualRule, caseIndex: number, raw: string): 
     case "stroke": {
       const item = rule.cases[caseIndex];
       if (!item) return false;
-      item.value = normalizeColor(raw);
+      item.value = normalizeColor(raw, rule.mode !== "boolean" || item.when === true);
       return true;
     }
     case "opacity":
     case "blink": {
       const item = rule.cases[caseIndex];
       if (!item) return false;
-      item.value = normalizeNumber(raw);
+      item.value = normalizeNumber(raw, rule.mode === "boolean" && item.when === true);
       return true;
     }
     case "visible": {

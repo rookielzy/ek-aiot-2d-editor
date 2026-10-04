@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 
+import { Button } from "../../../../components/ui/button";
+
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
@@ -240,7 +242,19 @@ function onFocus(key: string): void {
   };
 }
 
+function onDraftInput(): void {
+  ruleDrafts.beginCaseField(editingKey.value ?? "case", () => {
+    editingKey.value = null;
+    pendingDynamicCase = null;
+    syncFromRule(ruleRef.value);
+  });
+}
+
 function onBlur(): void {
+  ruleDrafts.commitCaseField(commitCaseDraft);
+}
+
+function commitCaseDraft(): void {
   const pending = pendingDynamicCase;
   pendingDynamicCase = null;
   editingKey.value = null;
@@ -306,6 +320,13 @@ function onBlur(): void {
   commit();
 }
 
+function onCancel(): void {
+  ruleDrafts.cancelCaseField();
+  syncFromRule(ruleRef.value);
+  pendingDynamicCase = null;
+  editingKey.value = null;
+}
+
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === "Enter") {
     if (event.cancelable) event.preventDefault();
@@ -316,13 +337,19 @@ function onKeydown(event: KeyboardEvent): void {
 
   if (event.key === "Escape") {
     if (event.cancelable) event.preventDefault();
-    syncFromRule(ruleRef.value);
-    pendingDynamicCase = null;
+    onCancel();
   }
 }
 
 function setMode(event: Event): void {
+  if ((event.target as HTMLSelectElement).value === ruleRef.value?.mode) return;
+  ruleDrafts.cancelCaseField();
   draft.mode = (event.target as HTMLSelectElement).value as RuleMode;
+  pendingDynamicCase = null;
+  draft.booleanTrue = "0.2";
+  draft.booleanFalse = "1";
+  draft.enumCases = [];
+  draft.thresholdCases = [];
   if (!enabled.value) {
     syncFromRule(ruleRef.value);
     return;
@@ -388,8 +415,8 @@ watch(enabled, (next) => {
 
 <template>
   <div :class="['mt-3', ui.card, !enabled ? 'opacity-60' : '']">
-    <div class="flex items-center justify-between">
-      <div :class="ui.fieldLabel">{{ blinkRulesMessages.title }}</div>
+    <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
+      <div :class="[ui.sectionTitle, 'shrink-0']">{{ blinkRulesMessages.title }}</div>
       <div :class="ui.helperText">{{ ruleCommonMessages.keyHint }}</div>
     </div>
 
@@ -400,10 +427,11 @@ watch(enabled, (next) => {
       {{ ruleCommonMessages.readonly }}
     </div>
 
-    <div :class="['mt-2', ui.card]">
+    <div role="region" :aria-label="blinkRulesMessages.blink" :class="['mt-2', ui.card]">
       <div :class="ui.rowCard">
         <div :class="ui.fieldLabel">{{ blinkRulesMessages.blink }}</div>
         <input
+          :aria-label="blinkRulesMessages.blink"
           type="checkbox"
           :disabled="!enabled"
           :checked="Boolean(ruleRef)"
@@ -415,11 +443,12 @@ watch(enabled, (next) => {
         <label class="block">
           <div :class="ui.fieldLabel">{{ ruleCommonMessages.propertyId }}</div>
           <input
+            :aria-label="ruleCommonMessages.propertyId"
             :class="[ui.input, draft.propertyId.trim().length === 0 ? ui.warningBorder : '']"
             type="text"
             :placeholder="blinkRulesMessages.propertyIdPlaceholder"
             :disabled="!enabled"
-            :value="propertyIdSession.value"
+            :value="propertyIdSession.value.value"
             @input="propertyIdSession.onInput(($event.target as HTMLInputElement).value)"
             @blur="propertyIdSession.onBlur"
             @keydown="propertyIdSession.onKeydown($event)"
@@ -432,6 +461,7 @@ watch(enabled, (next) => {
         <label class="block">
           <div :class="ui.fieldLabel">{{ ruleCommonMessages.mode }}</div>
           <select
+            :aria-label="ruleCommonMessages.mode"
             :class="ui.selectCompact"
             :disabled="!enabled"
             :value="draft.mode"
@@ -447,6 +477,7 @@ watch(enabled, (next) => {
           <label class="block">
             <div :class="ui.fieldLabel">{{ blinkRulesMessages.trueDim }}</div>
             <input
+              :aria-label="blinkRulesMessages.trueDim"
               :class="ui.inputCompact"
               type="number"
               min="0"
@@ -455,7 +486,10 @@ watch(enabled, (next) => {
               :disabled="!enabled"
               :value="draft.booleanTrue"
               @focus="onFocus('booleanTrue')"
-              @input="draft.booleanTrue = ($event.target as HTMLInputElement).value"
+              @input="
+                draft.booleanTrue = ($event.target as HTMLInputElement).value;
+                onDraftInput();
+              "
               @blur="onBlur"
               @keydown="onKeydown($event)"
             />
@@ -463,6 +497,7 @@ watch(enabled, (next) => {
           <label class="block">
             <div :class="ui.fieldLabel">{{ blinkRulesMessages.falseDim }}</div>
             <input
+              :aria-label="blinkRulesMessages.falseDim"
               :class="ui.inputCompact"
               type="number"
               min="0"
@@ -471,7 +506,10 @@ watch(enabled, (next) => {
               :disabled="!enabled"
               :value="draft.booleanFalse"
               @focus="onFocus('booleanFalse')"
-              @input="draft.booleanFalse = ($event.target as HTMLInputElement).value"
+              @input="
+                draft.booleanFalse = ($event.target as HTMLInputElement).value;
+                onDraftInput();
+              "
               @blur="onBlur"
               @keydown="onKeydown($event)"
             />
@@ -479,36 +517,36 @@ watch(enabled, (next) => {
         </div>
 
         <div v-else-if="draft.mode === 'enum'">
-          <div class="flex items-center justify-between">
+          <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
-            <button
-              type="button"
-              :class="ui.buttonPrimary"
-              :disabled="!enabled"
-              @click="addEnumCase"
-            >
+            <Button type="button" size="sm" :disabled="!enabled" @click="addEnumCase">
               {{ ruleCommonMessages.add }}
-            </button>
+            </Button>
           </div>
 
           <div class="mt-2 space-y-2">
             <div
               v-for="(item, index) in draft.enumCases"
               :key="index"
-              class="grid grid-cols-[1fr_96px_40px] items-center gap-2"
+              class="grid grid-cols-[minmax(0,1fr)_4.5rem_2.75rem] items-center gap-2"
             >
               <input
+                :aria-label="`${ruleCommonMessages.caseWhen} ${index + 1}`"
                 :class="ui.inputCompactInline"
                 type="text"
                 :placeholder="blinkRulesMessages.whenPlaceholder"
                 :disabled="!enabled"
                 :value="item.when"
                 @focus="onFocus(`enum:${index}:when`)"
-                @input="item.when = ($event.target as HTMLInputElement).value"
+                @input="
+                  item.when = ($event.target as HTMLInputElement).value;
+                  onDraftInput();
+                "
                 @blur="onBlur"
                 @keydown="onKeydown($event)"
               />
               <input
+                :aria-label="`${ruleCommonMessages.caseValue} ${index + 1}`"
                 :class="ui.inputCompactInline"
                 type="number"
                 min="0"
@@ -517,18 +555,22 @@ watch(enabled, (next) => {
                 :disabled="!enabled"
                 :value="item.value"
                 @focus="onFocus(`enum:${index}:value`)"
-                @input="item.value = ($event.target as HTMLInputElement).value"
+                @input="
+                  item.value = ($event.target as HTMLInputElement).value;
+                  onDraftInput();
+                "
                 @blur="onBlur"
                 @keydown="onKeydown($event)"
               />
-              <button
+              <Button
                 type="button"
-                :class="ui.buttonSecondaryCompact"
+                size="sm"
+                variant="outline"
                 :disabled="!enabled"
                 @click="removeEnumCase(index)"
               >
                 {{ ruleCommonMessages.removeShort }}
-              </button>
+              </Button>
             </div>
 
             <div v-if="draft.enumCases.length === 0" :class="ui.helperText">
@@ -538,47 +580,51 @@ watch(enabled, (next) => {
         </div>
 
         <div v-else>
-          <div class="flex items-center justify-between">
+          <div class="ek-binding-heading flex flex-wrap items-center justify-between gap-2">
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.cases }}</div>
-            <button
-              type="button"
-              :class="ui.buttonPrimary"
-              :disabled="!enabled"
-              @click="addThresholdCase"
-            >
+            <Button type="button" size="sm" :disabled="!enabled" @click="addThresholdCase">
               {{ ruleCommonMessages.add }}
-            </button>
+            </Button>
           </div>
 
           <div class="mt-2 space-y-2">
             <div
               v-for="(item, index) in draft.thresholdCases"
               :key="index"
-              class="grid grid-cols-[1fr_1fr_96px_40px] items-center gap-2"
+              class="grid grid-cols-2 items-center gap-2"
             >
               <input
+                :aria-label="`${ruleCommonMessages.minPlaceholder} ${index + 1}`"
                 :class="ui.inputCompactInline"
                 type="number"
                 :placeholder="ruleCommonMessages.minPlaceholder"
                 :disabled="!enabled"
                 :value="item.min"
                 @focus="onFocus(`thr:${index}:min`)"
-                @input="item.min = ($event.target as HTMLInputElement).value"
+                @input="
+                  item.min = ($event.target as HTMLInputElement).value;
+                  onDraftInput();
+                "
                 @blur="onBlur"
                 @keydown="onKeydown($event)"
               />
               <input
+                :aria-label="`${ruleCommonMessages.maxPlaceholder} ${index + 1}`"
                 :class="ui.inputCompactInline"
                 type="number"
                 :placeholder="ruleCommonMessages.maxPlaceholder"
                 :disabled="!enabled"
                 :value="item.max"
                 @focus="onFocus(`thr:${index}:max`)"
-                @input="item.max = ($event.target as HTMLInputElement).value"
+                @input="
+                  item.max = ($event.target as HTMLInputElement).value;
+                  onDraftInput();
+                "
                 @blur="onBlur"
                 @keydown="onKeydown($event)"
               />
               <input
+                :aria-label="`${ruleCommonMessages.caseValue} ${index + 1}`"
                 :class="ui.inputCompactInline"
                 type="number"
                 min="0"
@@ -587,18 +633,22 @@ watch(enabled, (next) => {
                 :disabled="!enabled"
                 :value="item.value"
                 @focus="onFocus(`thr:${index}:value`)"
-                @input="item.value = ($event.target as HTMLInputElement).value"
+                @input="
+                  item.value = ($event.target as HTMLInputElement).value;
+                  onDraftInput();
+                "
                 @blur="onBlur"
                 @keydown="onKeydown($event)"
               />
-              <button
+              <Button
                 type="button"
-                :class="ui.buttonSecondaryCompact"
+                size="sm"
+                variant="outline"
                 :disabled="!enabled"
                 @click="removeThresholdCase(index)"
               >
                 {{ ruleCommonMessages.removeShort }}
-              </button>
+              </Button>
             </div>
 
             <div v-if="draft.thresholdCases.length === 0" :class="ui.helperText">

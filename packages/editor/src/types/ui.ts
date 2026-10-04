@@ -461,6 +461,8 @@ export interface EditorMessages {
     add: string;
     removeShort: string;
     emptyCases: string;
+    caseWhen: string;
+    caseValue: string;
     minPlaceholder: string;
     maxPlaceholder: string;
     trueLabel: string;

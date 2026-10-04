@@ -347,6 +347,8 @@ export interface ReactEditorMessages {
     add: string;
     removeShort: string;
     emptyCases: string;
+    caseWhen: string;
+    caseValue: string;
     minPlaceholder: string;
     maxPlaceholder: string;
     trueLabel: string;
@@ -803,6 +805,8 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     add: "新增",
     removeShort: "删",
     emptyCases: "暂无条件",
+    caseWhen: "条件",
+    caseValue: "映射值",
     minPlaceholder: "最小值",
     maxPlaceholder: "最大值",
     trueLabel: "真",

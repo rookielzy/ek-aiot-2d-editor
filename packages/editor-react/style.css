@@ -885,11 +885,11 @@
 }
 
 .ek-editor-react__rule-case-grid--enum {
-  grid-template-columns: minmax(0, 1fr) 4.5rem 2.5rem;
+  grid-template-columns: minmax(0, 1fr) 4.5rem 2.75rem;
 }
 
 .ek-editor-react__rule-case-grid--threshold {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 4.5rem 2.5rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .ek-editor-react__input,
