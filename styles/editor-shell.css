@@ -326,3 +326,21 @@
 .ek-properties-content .ek-rule-heading .ek-ui-button {
   min-width: 2.75rem;
 }
+
+.ek-shell-document-menu {
+  @apply z-50 flex flex-col gap-1 rounded-md border p-1 shadow-lg;
+  min-width: 10rem;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+  color: var(--ek-text-primary);
+}
+.ek-shell-document-menu [role="menuitem"] {
+  @apply rounded px-3 py-2 text-left text-xs outline-none;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.ek-shell-document-menu [role="menuitem"][data-highlighted] {
+  background: var(--ek-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--ek-accent);
+}

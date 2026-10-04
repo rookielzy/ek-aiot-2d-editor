@@ -13,6 +13,15 @@ import { buildExportFilename, buildPngFilename } from "../utils/filename";
 import { editorUiClassNames as ui } from "../editorUiClassNames";
 import { useEditorUiRuntime } from "../editorUiRuntimeContext";
 
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "../../components/ui/dropdown-menu";
+
+import ToolbarAvailability from "./ToolbarAvailability.vue";
+
 const ZOOM_STEP_MULTIPLIER = 1.05;
 
 const props = defineProps<{
@@ -62,12 +71,48 @@ function truncateMessage(text: string): string {
   return `${text.slice(0, limit - 1)}…`;
 }
 
+type ToolbarActionResult =
+  | ReturnType<typeof store.undo>
+  | ReturnType<typeof store.copySelectedNodes>
+  | ReturnType<typeof store.pasteClipboard>
+  | ReturnType<typeof store.deleteSelectedNodes>;
+
+function runEditorAction(action: () => ToolbarActionResult): void {
+  clearIoMessage();
+  const result = action();
+  if (result.status === "failed") {
+    setIoMessage({ kind: "error", text: truncateMessage(result.message) });
+  }
+}
+
+function onViewAction(action: () => void): void {
+  clearIoMessage();
+  try {
+    action();
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : feedbackMessages.value.exportPngUnknownDetail;
+    setIoMessage({
+      kind: "error",
+      text: truncateMessage(`${feedbackMessages.value.exportPngFailedFallback}: ${detail}`),
+    });
+  }
+}
+
 function onExportJson(): void {
   clearIoMessage();
-  const doc = store.exportDocument();
-  const json = JSON.stringify(doc, null, 2);
-  downloadJson(buildExportFilename(), json);
-  setIoMessage({ kind: "success", text: feedbackMessages.value.exportJsonSuccess });
+  try {
+    const doc = store.exportDocument();
+    downloadJson(buildExportFilename(), JSON.stringify(doc, null, 2));
+    setIoMessage({ kind: "success", text: feedbackMessages.value.exportJsonSuccess });
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : feedbackMessages.value.exportJsonUnknownDetail;
+    setIoMessage({
+      kind: "error",
+      text: truncateMessage(`${feedbackMessages.value.exportJsonFailedFallback}: ${detail}`),
+    });
+  }
 }
 
 function onImportJsonClick(): void {
@@ -109,18 +154,14 @@ async function onImportFileChange(event: Event): Promise<void> {
   if (!ok) return;
 
   const result = store.importDocument(parsed.value);
-  if (result.status === "changed") {
+  if (result.status !== "failed") {
     setIoMessage({ kind: "success", text: feedbackMessages.value.importSuccess });
     return;
   }
 
   setIoMessage({
     kind: "error",
-    text: truncateMessage(
-      result.status === "failed"
-        ? `${feedbackMessages.value.importFailedPrefix}: ${result.message}`
-        : feedbackMessages.value.importFailedPrefix,
-    ),
+    text: truncateMessage(`${feedbackMessages.value.importFailedPrefix}: ${result.message}`),
   });
 }
 
@@ -149,22 +190,22 @@ async function onExportPng(): Promise<void> {
 }
 
 function onZoomIn(): void {
-  props.zoomBy(ZOOM_STEP_MULTIPLIER);
+  onViewAction(() => props.zoomBy(ZOOM_STEP_MULTIPLIER));
 }
 
 function onZoomOut(): void {
-  props.zoomBy(1 / ZOOM_STEP_MULTIPLIER);
+  onViewAction(() => props.zoomBy(1 / ZOOM_STEP_MULTIPLIER));
 }
 </script>
 
 <template>
   <header
-    class="flex h-12 items-center justify-between border-b border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3"
+    class="flex min-h-12 flex-wrap items-center gap-2 justify-between border-b border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-3"
   >
     <div class="text-sm font-semibold text-[var(--ek-text-primary)]">
       {{ shellMessages.brand }}
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex min-w-0 flex-wrap items-center gap-2">
       <div class="text-xs text-[var(--ek-text-muted)]">
         {{ shellMessages.nodesCount }}: {{ nodesCount }}
       </div>
@@ -184,6 +225,7 @@ function onZoomOut(): void {
               ? toolbarToolButtonActiveClass
               : ui.buttonSecondaryToolbar
           "
+          :aria-pressed="store.activeTool === EditorTool.SELECT"
           :title="toolbarMessages.select"
           @click="store.setActiveTool(EditorTool.SELECT)"
         >
@@ -196,6 +238,7 @@ function onZoomOut(): void {
               ? toolbarToolButtonActiveClass
               : ui.buttonSecondaryToolbar
           "
+          :aria-pressed="store.activeTool === EditorTool.DRAW_PIPE"
           :title="toolbarMessages.pipeDraw"
           @click="store.setActiveTool(EditorTool.DRAW_PIPE)"
         >
@@ -208,6 +251,7 @@ function onZoomOut(): void {
               ? toolbarToolButtonActiveClass
               : ui.buttonSecondaryToolbar
           "
+          :aria-pressed="store.activeTool === EditorTool.EDIT_PIPE"
           :title="toolbarMessages.pipeEdit"
           @click="store.setActiveTool(EditorTool.EDIT_PIPE)"
         >
@@ -220,6 +264,7 @@ function onZoomOut(): void {
               ? toolbarToolButtonActiveClass
               : ui.buttonSecondaryToolbar
           "
+          :aria-pressed="store.activeTool === EditorTool.CONNECT_TOPOLOGY"
           :title="toolbarMessages.topologyConnect"
           @click="store.setActiveTool(EditorTool.CONNECT_TOPOLOGY)"
         >
@@ -234,51 +279,75 @@ function onZoomOut(): void {
         <div v-if="store.activeTool === EditorTool.CONNECT_TOPOLOGY" :class="toolbarHintClass">
           {{ toolbarMessages.topologyConnectHint }}
         </div>
-        <button
-          type="button"
-          :class="ui.buttonSecondaryToolbar"
-          :disabled="!store.canUndo"
-          :title="toolbarMessages.undo"
-          @click="store.undo()"
-        >
-          {{ toolbarMessages.undo }}
-        </button>
-        <button
-          type="button"
-          :class="ui.buttonSecondaryToolbar"
-          :disabled="!store.canRedo"
-          :title="toolbarMessages.redo"
-          @click="store.redo()"
-        >
-          {{ toolbarMessages.redo }}
-        </button>
-        <button
-          type="button"
-          :class="ui.buttonSecondaryToolbar"
+        <ToolbarAvailability :disabled="!store.canUndo" :reason="toolbarMessages.noUndo">
+          <button
+            type="button"
+            :class="ui.buttonSecondaryToolbar"
+            :disabled="!store.canUndo"
+            :title="!store.canUndo ? toolbarMessages.noUndo : toolbarMessages.undo"
+            @click="runEditorAction(() => store.undo())"
+          >
+            {{ toolbarMessages.undo }}
+          </button>
+        </ToolbarAvailability>
+        <ToolbarAvailability :disabled="!store.canRedo" :reason="toolbarMessages.noRedo">
+          <button
+            type="button"
+            :class="ui.buttonSecondaryToolbar"
+            :disabled="!store.canRedo"
+            :title="!store.canRedo ? toolbarMessages.noRedo : toolbarMessages.redo"
+            @click="runEditorAction(() => store.redo())"
+          >
+            {{ toolbarMessages.redo }}
+          </button>
+        </ToolbarAvailability>
+        <ToolbarAvailability
           :disabled="store.selectedNodeIds.length === 0"
-          :title="toolbarMessages.copy"
-          @click="store.copySelectedNodes()"
+          :reason="toolbarMessages.noSelection"
         >
-          {{ toolbarMessages.copy }}
-        </button>
-        <button
-          type="button"
-          :class="ui.buttonSecondaryToolbar"
-          :disabled="!store.canPaste"
-          :title="toolbarMessages.paste"
-          @click="store.pasteClipboard()"
-        >
-          {{ toolbarMessages.paste }}
-        </button>
-        <button
-          type="button"
-          :class="ui.buttonSecondaryToolbar"
+          <button
+            type="button"
+            :class="ui.buttonSecondaryToolbar"
+            :disabled="store.selectedNodeIds.length === 0"
+            :title="
+              store.selectedNodeIds.length === 0
+                ? toolbarMessages.noSelection
+                : toolbarMessages.copy
+            "
+            @click="runEditorAction(() => store.copySelectedNodes())"
+          >
+            {{ toolbarMessages.copy }}
+          </button>
+        </ToolbarAvailability>
+        <ToolbarAvailability :disabled="!store.canPaste" :reason="toolbarMessages.emptyClipboard">
+          <button
+            type="button"
+            :class="ui.buttonSecondaryToolbar"
+            :disabled="!store.canPaste"
+            :title="!store.canPaste ? toolbarMessages.emptyClipboard : toolbarMessages.paste"
+            @click="runEditorAction(() => store.pasteClipboard())"
+          >
+            {{ toolbarMessages.paste }}
+          </button>
+        </ToolbarAvailability>
+        <ToolbarAvailability
           :disabled="store.selectedNodeIds.length === 0"
-          :title="toolbarMessages.delete"
-          @click="store.deleteSelectedNodes()"
+          :reason="toolbarMessages.noSelection"
         >
-          {{ toolbarMessages.delete }}
-        </button>
+          <button
+            type="button"
+            :class="ui.buttonSecondaryToolbar"
+            :disabled="store.selectedNodeIds.length === 0"
+            :title="
+              store.selectedNodeIds.length === 0
+                ? toolbarMessages.noSelection
+                : toolbarMessages.delete
+            "
+            @click="runEditorAction(() => store.deleteSelectedNodes())"
+          >
+            {{ toolbarMessages.delete }}
+          </button>
+        </ToolbarAvailability>
         <button
           type="button"
           :class="ui.buttonSecondaryToolbar"
@@ -309,7 +378,7 @@ function onZoomOut(): void {
           type="button"
           :class="ui.buttonSecondaryToolbar"
           :title="toolbarMessages.resetView"
-          @click="props.resetView()"
+          @click="onViewAction(props.resetView)"
         >
           {{ toolbarMessages.resetView }}
         </button>
@@ -317,21 +386,29 @@ function onZoomOut(): void {
           type="button"
           :class="ui.buttonSecondaryToolbar"
           :title="toolbarMessages.fitToWorld"
-          @click="props.fitToWorld()"
+          @click="onViewAction(props.fitToWorld)"
         >
           {{ toolbarMessages.fitToWorld }}
         </button>
       </template>
-      <template v-if="!readonlyMode">
-        <button type="button" :class="ui.buttonSecondaryToolbar" @click="onImportJsonClick">
-          {{ toolbarMessages.importJson }}
-        </button>
-        <button type="button" :class="ui.buttonSecondaryToolbar" @click="onExportJson">
-          {{ toolbarMessages.exportJson }}
-        </button>
-      </template>
+      <DropdownMenu v-if="!readonlyMode">
+        <DropdownMenuTrigger as-child>
+          <button type="button" :class="ui.buttonSecondaryToolbar">
+            {{ toolbarMessages.document }}
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent class="ek-shell-document-menu" :side-offset="4" align="end">
+          <DropdownMenuItem as-child @select="onImportJsonClick">
+            <button type="button">{{ toolbarMessages.importJson }}</button>
+          </DropdownMenuItem>
+          <DropdownMenuItem as-child @select="onExportJson">
+            <button type="button">{{ toolbarMessages.exportJson }}</button>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <select
         :class="ui.buttonSecondaryToolbar"
+        :aria-label="toolbarMessages.pngRatio"
         :value="pngPixelRatio"
         :disabled="exportingPng"
         @change="onPngPixelRatioChange"
@@ -350,6 +427,7 @@ function onZoomOut(): void {
       </button>
       <div
         v-if="ioMessage"
+        :role="ioMessage.kind === 'error' ? 'alert' : 'status'"
         class="ml-2 max-w-80 truncate text-[11px] font-medium"
         :class="ioMessage.kind === 'error' ? 'text-[var(--ek-danger)]' : 'text-[var(--ek-success)]'"
         :title="ioMessage.text"

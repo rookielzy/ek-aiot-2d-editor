@@ -44,6 +44,12 @@ export interface EditorMessages {
     system: string;
   };
   toolbar: {
+    document: string;
+    pngRatio: string;
+    noSelection: string;
+    emptyClipboard: string;
+    noUndo: string;
+    noRedo: string;
     select: string;
     pipeDraw: string;
     pipeEdit: string;
@@ -503,6 +509,8 @@ export interface EditorMessages {
     importOverwriteConfirm: string;
     importSuccess: string;
     exportJsonSuccess: string;
+    exportJsonFailedFallback: string;
+    exportJsonUnknownDetail: string;
     exportPngSuccess: string;
     exportPngFailedFallback: string;
     exportPngBlobFailed: string;

@@ -1,3 +1,4 @@
+import { createV1VisualPipeFixtureJson } from "../../../editor-core/src/headless/manualTopologyFixtures";
 import { createApp, nextTick, reactive, h } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it, vi } from "vitest";
@@ -16,6 +17,9 @@ import {
 
 import EditorShell from "../app/EditorShell.vue";
 import { createEditorStore } from "../stores/editor.store";
+
+vi.mock("../app/utils/download", () => ({ downloadJson: vi.fn(), downloadBlob: vi.fn() }));
+import { downloadJson, downloadBlob } from "../app/utils/download";
 
 const createStageMock = vi.hoisted(() => vi.fn());
 
@@ -139,7 +143,10 @@ function createStageHandle(): StageHandle {
   };
 }
 
-async function mountDatasetShell(ruleMessages?: { show: string; hide: string }) {
+async function mountDatasetShell(
+  ruleMessages?: { show: string; hide: string },
+  feedbackMessages?: { exportJsonFailedFallback: string },
+) {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -162,7 +169,10 @@ async function mountDatasetShell(ruleMessages?: { show: string; hide: string }) 
       h(EditorShell, {
         storeId: store.$id,
         ...state,
-        messages: ruleMessages ? { ruleCommon: ruleMessages } : undefined,
+        messages:
+          ruleMessages || feedbackMessages
+            ? { ruleCommon: ruleMessages, feedback: feedbackMessages }
+            : undefined,
       }),
   });
   let disposed = false;
@@ -1842,5 +1852,140 @@ it("commits pipe color and width through appearance commands and cancels invalid
   } finally {
     app.unmount();
     container.remove();
+  }
+});
+
+it.each([1, 2])(
+  "imports v%s, edits with clipboard/history and exports through the public shell",
+  async (version) => {
+    const ui = await mountDatasetShell(undefined, {
+      exportJsonFailedFallback: "JSON download failed",
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const doc = createDocument();
+    doc.nodes = [doc.nodes[0]!];
+    doc.topologicalConnections = [];
+    const source: EditorDocument =
+      version === 1 ? JSON.parse(createV1VisualPipeFixtureJson()) : doc;
+    const selectedId = source.nodes[0]!.id;
+    const input = ui.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const load = async (text: string) => {
+      Object.defineProperty(input, "files", {
+        configurable: true,
+        value: [{ text: async () => text }],
+      });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await nextTick();
+    };
+    try {
+      await load(JSON.stringify(source));
+      expect(ui.store.exportDocument().nodes).toHaveLength(1);
+      expect(ui.store.exportDocument().schemaVersion).toBe(2);
+      expect(ui.store.exportDocument().topologicalConnections).toEqual([]);
+      await load(JSON.stringify(source));
+      expect(ui.container.querySelector('[role="status"]')?.textContent).toContain("导入成功");
+      expect(ui.button("复制").disabled).toBe(true);
+      const unavailable = ui.container.querySelector<HTMLElement>(
+        '[role="note"][aria-label="请先选择图元"]',
+      )!;
+      unavailable.focus();
+      expect(document.activeElement).toBe(unavailable);
+      ui.store.setSelectedNodeIds([selectedId]);
+      await nextTick();
+      await ui.click("复制");
+      expect(ui.button("粘贴").disabled).toBe(false);
+      await ui.click("粘贴");
+      expect(ui.store.exportDocument().nodes).toHaveLength(2);
+      await ui.click("撤销");
+      expect(ui.store.exportDocument().nodes).toHaveLength(1);
+      await ui.click("重做");
+      expect(ui.store.exportDocument().nodes).toHaveLength(2);
+      ui.store.setSelectedNodeIds([selectedId]);
+      await nextTick();
+      await ui.click("删除");
+      expect(ui.store.exportDocument().nodes).toHaveLength(1);
+      await ui.click("撤销");
+      const edited = ui.store.exportDocument();
+      await ui.click("文档");
+      await nextTick();
+      const item = [...ui.container.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (element) => element.textContent?.trim() === "导出 JSON",
+      )!;
+      item.click();
+      await nextTick();
+      expect(JSON.parse(vi.mocked(downloadJson).mock.lastCall![1])).toEqual(edited);
+      vi.mocked(downloadJson).mockImplementationOnce(() => {
+        throw new Error("Download unavailable");
+      });
+      await ui.click("文档");
+      await nextTick();
+      [...ui.container.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+        .find((element) => element.textContent?.trim() === "导出 JSON")!
+        .click();
+      await nextTick();
+      expect(ui.container.querySelector('[role="alert"]')?.textContent).toContain(
+        "JSON download failed: Download unavailable",
+      );
+      await load("invalid json");
+      expect(ui.store.exportDocument()).toEqual(edited);
+      expect(ui.container.querySelector('[role="alert"]')?.textContent).toContain("导入失败");
+    } finally {
+      ui.dispose();
+      vi.restoreAllMocks();
+    }
+  },
+);
+
+it("keeps tool state, display permissions and PNG pending/error feedback at the shell boundary", async () => {
+  const ui = await mountDatasetShell();
+  const stage = createStageMock.mock.results[createStageMock.mock.results.length - 1]!
+    .value as StageHandle;
+  try {
+    await ui.click("管道");
+    expect(ui.button("管道").getAttribute("aria-pressed")).toBe("true");
+    await ui.click("编辑");
+    expect(ui.button("编辑").getAttribute("aria-pressed")).toBe("true");
+    await ui.click("拓扑连接");
+    expect(ui.button("拓扑连接").getAttribute("aria-pressed")).toBe("true");
+    ui.state.mode = EditorMode.DISPLAY;
+    ui.state.layout = EditorLayout.CANVAS_ONLY;
+    await nextTick();
+    expect(ui.button("文档")).toBeUndefined();
+    expect(ui.button("删除")).toBeUndefined();
+    await ui.click("放大");
+    expect(stage.zoomBy).toHaveBeenCalledWith(1.05);
+    const ratio = ui.container.querySelector<HTMLSelectElement>('[aria-label="PNG 倍率"]')!;
+    ratio.value = "3";
+    ratio.dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    let resolve!: (value: Blob) => void;
+    vi.mocked(stage.exportPng).mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolve = r;
+        }),
+    );
+    await ui.click("导出 PNG");
+    expect(ui.button("导出 PNG").disabled).toBe(true);
+    expect(ratio.disabled).toBe(true);
+    const blob = new Blob(["png"], { type: "image/png" });
+    resolve(blob);
+    await new Promise((r) => setTimeout(r, 0));
+    await nextTick();
+    expect(stage.exportPng).toHaveBeenCalledWith({ pixelRatio: 3 });
+    expect(downloadBlob).toHaveBeenLastCalledWith(
+      expect.stringMatching(/ek-aiot-2d-editor.*\.png$/),
+      blob,
+    );
+    expect(ui.container.querySelector('[role="status"]')?.textContent).toContain("已导出 PNG");
+    vi.mocked(stage.exportPng).mockRejectedValueOnce(new Error("CORS required"));
+    await ui.click("导出 PNG");
+    await new Promise((r) => setTimeout(r, 0));
+    await nextTick();
+    expect(ui.button("导出 PNG").disabled).toBe(false);
+    expect(ui.container.querySelector('[role="alert"]')?.textContent).toContain("CORS required");
+  } finally {
+    ui.dispose();
   }
 });

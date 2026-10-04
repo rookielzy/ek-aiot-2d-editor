@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import packageJsonText from "../../package.json?raw";
 import viteConfigText from "../../vite.config.ts?raw";
 import buildStyleScriptText from "../../scripts/build-style.mjs?raw";
+import sharedBuildStyleScriptText from "../../../../scripts/build-editor-style.mjs?raw";
 
 type PackageJsonShape = {
   name?: string;
@@ -53,7 +54,8 @@ describe("editor-react bundle externalization", () => {
     expect(packageJson.scripts?.["build:style"]).toContain("build-style.mjs");
     expect(packageJson.scripts?.build).toContain("build:style");
 
-    expect(buildStyleScriptText).toContain("style.css");
-    expect(buildStyleScriptText).toContain("dist");
+    expect(buildStyleScriptText).toContain("build-editor-style.mjs");
+    expect(sharedBuildStyleScriptText).toContain("style.css");
+    expect(sharedBuildStyleScriptText).toContain("dist");
   });
 });

@@ -19,6 +19,11 @@ export interface ReactEditorMessages {
     system: string;
   };
   toolbar: {
+    document: string;
+    noSelection: string;
+    emptyClipboard: string;
+    noUndo: string;
+    noRedo: string;
     select: string;
     pipeDraw: string;
     pipeEdit: string;
@@ -101,6 +106,8 @@ export interface ReactEditorMessages {
     importOverwriteConfirm: string;
     importSuccess: string;
     exportJsonSuccess: string;
+    exportJsonFailedFallback: string;
+    exportJsonUnknownDetail: string;
     exportPngSuccess: string;
     exportPngFailedFallback: string;
     exportPngUnknownDetail: string;
@@ -489,6 +496,11 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     system: "跟随系统",
   },
   toolbar: {
+    document: "文档",
+    noSelection: "请先选择图元",
+    emptyClipboard: "请先复制图元",
+    noUndo: "没有可撤销的操作",
+    noRedo: "没有可重做的操作",
     select: "选择",
     pipeDraw: "管道",
     pipeEdit: "编辑",
@@ -571,6 +583,8 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     importOverwriteConfirm: "导入会覆盖当前画布与节点，是否继续？",
     importSuccess: "导入成功",
     exportJsonSuccess: "已导出 JSON",
+    exportJsonFailedFallback: "JSON 导出失败",
+    exportJsonUnknownDetail: "发生未知 JSON 导出错误",
     exportPngSuccess: "已导出 PNG",
     exportPngFailedFallback: "导出失败",
     exportPngUnknownDetail: "发生未知导出错误",

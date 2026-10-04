@@ -1,3 +1,4 @@
+import { createV1VisualPipeFixtureJson } from "../../../editor-core/src/headless/manualTopologyFixtures";
 import { StrictMode, act } from "react";
 import type { ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -417,6 +418,11 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
       </EditorControllerProvider>,
     );
 
+    await act(async () => {
+      buttonByText(container, "文档").dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
     await click(buttonByText(container, "导出 JSON"));
     expect(downloadJson).toHaveBeenCalledTimes(1);
     expect(vi.mocked(downloadJson).mock.calls[0]?.[1]).toContain('\n  "schemaVersion"');
@@ -643,3 +649,90 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
     expect(dispatchSpy).not.toHaveBeenCalled();
   });
 });
+
+it.each([1, 2])(
+  "public shell imports v%s and exports real clipboard/history edits",
+  async (version) => {
+    const controller = createEditorController({ initialDocument: createDoc() });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { container, root } = await render(
+      <ReactEditorShell
+        controller={controller}
+        messages={{ feedback: { exportJsonFailedFallback: "JSON download failed" } }}
+      />,
+    );
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const source: EditorDocument =
+      version === 1
+        ? JSON.parse(createV1VisualPipeFixtureJson())
+        : createDoc([createRectNode({ id: "imported" })]);
+    const selectedId = source.nodes[0]!.id;
+    const load = async (text: string) => {
+      Object.defineProperty(input, "files", {
+        configurable: true,
+        value: [new File([text], "doc.json")],
+      });
+      await act(async () => {
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await flushPromises();
+    };
+    try {
+      await load(JSON.stringify(source));
+      await load(JSON.stringify(source));
+      expect(container.querySelector('[role="status"]')?.textContent).toContain("导入成功");
+      expect(controller.exportDocument().schemaVersion).toBe(2);
+      expect(controller.exportDocument().topologicalConnections).toEqual([]);
+      expect(buttonByText(container, "复制").disabled).toBe(true);
+      const unavailable = container.querySelector<HTMLElement>(
+        '[role="note"][aria-label="请先选择图元"]',
+      )!;
+      await act(async () => unavailable.focus());
+      expect(document.activeElement).toBe(unavailable);
+      await act(async () => {
+        controller.actions.setSelectedNodeIds([selectedId]);
+      });
+      await click(buttonByText(container, "复制"));
+      expect(buttonByText(container, "粘贴").disabled).toBe(false);
+      await click(buttonByText(container, "粘贴"));
+      expect(controller.exportDocument().nodes).toHaveLength(2);
+      await click(buttonByText(container, "撤销"));
+      expect(controller.exportDocument().nodes).toHaveLength(1);
+      await click(buttonByText(container, "重做"));
+      expect(controller.exportDocument().nodes).toHaveLength(2);
+      await act(async () => {
+        controller.actions.setSelectedNodeIds([selectedId]);
+      });
+      await click(buttonByText(container, "删除"));
+      expect(controller.exportDocument().nodes).toHaveLength(1);
+      await click(buttonByText(container, "撤销"));
+      const edited = controller.exportDocument();
+      await act(async () => {
+        buttonByText(container, "文档").dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+        );
+      });
+      await click(buttonByText(container, "导出 JSON"));
+      expect(JSON.parse(vi.mocked(downloadJson).mock.lastCall![1])).toEqual(edited);
+      vi.mocked(downloadJson).mockImplementationOnce(() => {
+        throw new Error("Download unavailable");
+      });
+      await act(async () => {
+        buttonByText(container, "文档").dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+        );
+      });
+      await click(buttonByText(container, "导出 JSON"));
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        "JSON download failed: Download unavailable",
+      );
+      await load("bad json");
+      expect(controller.exportDocument()).toEqual(edited);
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain("导入失败");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.restoreAllMocks();
+    }
+  },
+);

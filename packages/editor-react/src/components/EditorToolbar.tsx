@@ -8,6 +8,15 @@ import { DEFAULT_REACT_EDITOR_MESSAGES } from "../i18n/messages";
 import { downloadBlob, downloadJson } from "../utils/download";
 import { buildExportFilename, buildPngFilename } from "../utils/filename";
 
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "./ui/dropdown-menu";
+
+import { ToolbarAvailability } from "./ToolbarAvailability";
+
 const ZOOM_STEP_MULTIPLIER = 1.05;
 const FEEDBACK_LIMIT = 160;
 const PNG_PIXEL_RATIOS = [1, 2, 3] as const;
@@ -100,10 +109,17 @@ export function EditorToolbar({
 
   function onExportJson(): void {
     clearIoMessage();
-    const doc = controller.exportDocument();
-    const json = JSON.stringify(doc, null, 2);
-    downloadJson(buildExportFilename(), json);
-    setIoMessage({ kind: "success", text: messages.feedback.exportJsonSuccess });
+    try {
+      const doc = controller.exportDocument();
+      downloadJson(buildExportFilename(), JSON.stringify(doc, null, 2));
+      setIoMessage({ kind: "success", text: messages.feedback.exportJsonSuccess });
+    } catch (error) {
+      setErrorFeedback(
+        messages.feedback.exportJsonFailedFallback,
+        error,
+        messages.feedback.exportJsonUnknownDetail,
+      );
+    }
   }
 
   function onImportJsonClick(): void {
@@ -276,51 +292,84 @@ export function EditorToolbar({
               </span>
             ) : null}
 
-            <button
-              type="button"
-              className="ek-editor-react__toolbar-button"
-              title={messages.toolbar.undo}
+            <ToolbarAvailability
               disabled={!snapshot.capabilities.canUndo}
-              onClick={() => runEditorAction(controller.actions.undo)}
+              reason={messages.toolbar.noUndo}
             >
-              {messages.toolbar.undo}
-            </button>
-            <button
-              type="button"
-              className="ek-editor-react__toolbar-button"
-              title={messages.toolbar.redo}
+              <button
+                type="button"
+                className="ek-editor-react__toolbar-button"
+                title={
+                  !snapshot.capabilities.canUndo ? messages.toolbar.noUndo : messages.toolbar.undo
+                }
+                disabled={!snapshot.capabilities.canUndo}
+                onClick={() => runEditorAction(controller.actions.undo)}
+              >
+                {messages.toolbar.undo}
+              </button>
+            </ToolbarAvailability>
+            <ToolbarAvailability
               disabled={!snapshot.capabilities.canRedo}
-              onClick={() => runEditorAction(controller.actions.redo)}
+              reason={messages.toolbar.noRedo}
             >
-              {messages.toolbar.redo}
-            </button>
-            <button
-              type="button"
-              className="ek-editor-react__toolbar-button"
-              title={messages.toolbar.copy}
+              <button
+                type="button"
+                className="ek-editor-react__toolbar-button"
+                title={
+                  !snapshot.capabilities.canRedo ? messages.toolbar.noRedo : messages.toolbar.redo
+                }
+                disabled={!snapshot.capabilities.canRedo}
+                onClick={() => runEditorAction(controller.actions.redo)}
+              >
+                {messages.toolbar.redo}
+              </button>
+            </ToolbarAvailability>
+            <ToolbarAvailability
               disabled={selectedCount === 0}
-              onClick={() => runEditorAction(controller.actions.copySelectedNodes)}
+              reason={messages.toolbar.noSelection}
             >
-              {messages.toolbar.copy}
-            </button>
-            <button
-              type="button"
-              className="ek-editor-react__toolbar-button"
-              title={messages.toolbar.paste}
+              <button
+                type="button"
+                className="ek-editor-react__toolbar-button"
+                title={selectedCount === 0 ? messages.toolbar.noSelection : messages.toolbar.copy}
+                disabled={selectedCount === 0}
+                onClick={() => runEditorAction(controller.actions.copySelectedNodes)}
+              >
+                {messages.toolbar.copy}
+              </button>
+            </ToolbarAvailability>
+            <ToolbarAvailability
               disabled={!snapshot.capabilities.canPaste}
-              onClick={() => runEditorAction(controller.actions.pasteClipboard)}
+              reason={messages.toolbar.emptyClipboard}
             >
-              {messages.toolbar.paste}
-            </button>
-            <button
-              type="button"
-              className="ek-editor-react__toolbar-button"
-              title={messages.toolbar.delete}
+              <button
+                type="button"
+                className="ek-editor-react__toolbar-button"
+                title={
+                  !snapshot.capabilities.canPaste
+                    ? messages.toolbar.emptyClipboard
+                    : messages.toolbar.paste
+                }
+                disabled={!snapshot.capabilities.canPaste}
+                onClick={() => runEditorAction(controller.actions.pasteClipboard)}
+              >
+                {messages.toolbar.paste}
+              </button>
+            </ToolbarAvailability>
+            <ToolbarAvailability
               disabled={selectedCount === 0}
-              onClick={() => runEditorAction(controller.actions.deleteSelectedNodes)}
+              reason={messages.toolbar.noSelection}
             >
-              {messages.toolbar.delete}
-            </button>
+              <button
+                type="button"
+                className="ek-editor-react__toolbar-button"
+                title={selectedCount === 0 ? messages.toolbar.noSelection : messages.toolbar.delete}
+                disabled={selectedCount === 0}
+                onClick={() => runEditorAction(controller.actions.deleteSelectedNodes)}
+              >
+                {messages.toolbar.delete}
+              </button>
+            </ToolbarAvailability>
             {onOpenDataSources ? (
               <button
                 type="button"
@@ -371,22 +420,21 @@ export function EditorToolbar({
           </>
         ) : null}
         {!readonlyMode ? (
-          <>
-            <button
-              type="button"
-              className="ek-editor-react__toolbar-button"
-              onClick={onImportJsonClick}
-            >
-              {messages.toolbar.importJson}
-            </button>
-            <button
-              type="button"
-              className="ek-editor-react__toolbar-button"
-              onClick={onExportJson}
-            >
-              {messages.toolbar.exportJson}
-            </button>
-          </>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="ek-editor-react__toolbar-button">
+                {messages.toolbar.document}
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="ek-shell-document-menu" sideOffset={4} align="end">
+              <DropdownMenuItem asChild onSelect={onImportJsonClick}>
+                <button type="button">{messages.toolbar.importJson}</button>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild onSelect={onExportJson}>
+                <button type="button">{messages.toolbar.exportJson}</button>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         ) : null}
 
         <label className="ek-editor-react__toolbar-select-label">
@@ -424,6 +472,7 @@ export function EditorToolbar({
                 ? "ek-editor-react__toolbar-feedback--error"
                 : "ek-editor-react__toolbar-feedback--success",
             ].join(" ")}
+            role={ioMessage.kind === "error" ? "alert" : "status"}
             title={ioMessage.text}
           >
             {ioMessage.text}

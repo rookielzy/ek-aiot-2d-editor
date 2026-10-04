@@ -1,0 +1,28 @@
+[
+  {
+    "framework": "vue",
+    "versions": [
+      1,
+      2
+    ],
+    "pngRatios": [
+      1,
+      2,
+      3
+    ],
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "versions": [
+      1,
+      2
+    ],
+    "pngRatios": [
+      1,
+      2,
+      3
+    ],
+    "errors": []
+  }
+]
