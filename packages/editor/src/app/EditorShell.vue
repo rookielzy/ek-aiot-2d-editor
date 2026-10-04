@@ -88,6 +88,8 @@ import type {
   RuntimeHttpDatasetConnectorError,
 } from "@ek-aiot/2d-editor-core";
 import {
+  createShellHotkeyScope,
+  restoreShellFocus,
   createDefaultConnectionPortCatalog,
   resolveConnectionPortCatalog,
 } from "@ek-aiot/2d-editor-core";
@@ -135,6 +137,8 @@ const emit = defineEmits<{
 
 const stageHandle = ref<StageHandle | null>(null);
 const dataSourcesOpen = ref(false);
+let dataSourcesTrigger: HTMLElement | null = null;
+let hotkeyScope: ReturnType<typeof createShellHotkeyScope> | undefined;
 const runtimeDatasetSessionVariables = reactive<Record<string, string>>({});
 // Store identity is deliberately captured during setup. A live storeId switch would break the
 // existing same-Pinia/same-ID ownership contract.
@@ -466,7 +470,14 @@ function fitToWorld(): void {
 
 function openDataSources(): void {
   if (!editable.value) return;
+  dataSourcesTrigger =
+    document.activeElement instanceof HTMLElement ? document.activeElement : null;
   dataSourcesOpen.value = true;
+}
+
+function restoreDataSourcesFocus(): void {
+  restoreShellFocus(dataSourcesTrigger, shellRoot.value ?? null);
+  dataSourcesTrigger = null;
 }
 
 function closeDataSources(): void {
@@ -479,10 +490,25 @@ function setRuntimeDatasetSessionVariable(name: string, value: string): void {
 
 useGlobalHotkeys({
   store,
-  enabled: () => editable.value && props.hotkeys,
+  enabled: () =>
+    editable.value &&
+    props.hotkeys &&
+    !dataSourcesOpen.value &&
+    !mobileAgentOpen.value &&
+    (hotkeyScope?.enabled() ?? false),
+});
+
+onMounted(() => {
+  if (shellRoot.value) hotkeyScope = createShellHotkeyScope(shellRoot.value);
+});
+
+watch([() => props.mode, () => props.layout], () => {
+  dataSourcesOpen.value = false;
+  mobileAgentOpen.value = false;
 });
 
 onBeforeUnmount(() => {
+  hotkeyScope?.dispose();
   shellResizeObserver?.disconnect();
   unsubscribePortEditDocumentChanges();
   agentRuntime.value?.dispose();
@@ -500,6 +526,7 @@ watch(
 <template>
   <div
     ref="shellRoot"
+    tabindex="-1"
     class="ek-editor ek-shell"
     :style="[resolvedCssVars, { height: '100%', width: '100%' }]"
     :data-ek-theme="resolvedTheme"
@@ -664,6 +691,7 @@ watch(
           :variables="runtimeDatasetVariables"
           :on-set-variable="setRuntimeDatasetSessionVariable"
           @close="closeDataSources"
+          @restore-focus="restoreDataSourcesFocus"
         />
 
         <div

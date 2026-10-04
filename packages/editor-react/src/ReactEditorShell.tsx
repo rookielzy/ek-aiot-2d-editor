@@ -25,6 +25,8 @@ import {
   type RuntimeDatasetVariableValues,
   type RuntimeHttpDataset,
   type RuntimeHttpDatasetConnectorError,
+  createShellHotkeyScope,
+  restoreShellFocus,
   createDefaultConnectionPortCatalog,
   resolveConnectionPortCatalog,
 } from "@ek-aiot/2d-editor-core";
@@ -224,7 +226,22 @@ function ReactEditorShellContent({
     Record<string, string>
   >({});
 
-  useEditorHotkeys({ enabled: hotkeys });
+  const hotkeyScope = useRef<ReturnType<typeof createShellHotkeyScope> | null>(null);
+  useEffect(() => {
+    if (!shellRoot.current) return;
+    const scope = createShellHotkeyScope(shellRoot.current);
+    hotkeyScope.current = scope;
+    return () => {
+      scope.dispose();
+      hotkeyScope.current = null;
+    };
+  }, []);
+  useEditorHotkeys({
+    enabled: () => hotkeys && !dataSourcesOpen && (hotkeyScope.current?.enabled() ?? false),
+  });
+  useEffect(() => {
+    setDataSourcesOpen(false);
+  }, [layout, snapshot.mode]);
 
   const setStageHandle = useCallback(
     (handle: StageHandle | null) => {
@@ -356,13 +373,10 @@ function ReactEditorShellContent({
     controller.setBindingValues(next);
   }, [controller, baseBindingValues, runtimeDatasetPolling.values]);
 
-  useEffect(() => {
-    if (dataSourcesOpen) return;
-    const trigger = dataSourcesTriggerRef.current;
-    if (!trigger) return;
+  function restoreDataSourcesFocus(): void {
+    restoreShellFocus(dataSourcesTriggerRef.current, shellRoot.current);
     dataSourcesTriggerRef.current = null;
-    trigger.focus();
-  }, [dataSourcesOpen]);
+  }
 
   useEffect(() => {
     if (editable || !dataSourcesOpen) return;
@@ -406,6 +420,7 @@ function ReactEditorShellContent({
   return (
     <div
       ref={shellRoot}
+      tabIndex={-1}
       className={rootClassName}
       style={{ ...cssVars, ...style }}
       data-ek-theme={resolvedTheme}
@@ -592,6 +607,9 @@ function ReactEditorShellContent({
             messages={messages}
             onSetVariable={setRuntimeDatasetSessionVariable}
             onClose={closeDataSources}
+            onRestoreFocus={restoreDataSourcesFocus}
+            theme={resolvedTheme}
+            cssVars={cssVars}
           />
         </div>
       </TooltipProvider>

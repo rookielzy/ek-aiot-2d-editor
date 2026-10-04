@@ -23,6 +23,7 @@ vi.mock("@ek-aiot/2d-editor-core", async (importOriginal) => {
 
 import {
   EditorSchemaVersion,
+  EditorMode,
   createDefaultCanvasConfig,
   createStage,
   createWindowHotkeysController,
@@ -175,5 +176,100 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
       root.unmount();
     });
     expect(stage.destroy).toHaveBeenCalledOnce();
+  });
+  it("only the active shell changes its document and restores focus after its modal", async () => {
+    const controllers = [0, 1].map(() =>
+      createEditorController({ initialDocument: createDoc([createRectNode({ id: "n1" })]) }),
+    );
+    const shells = (preview = false) => (
+      <>
+        {controllers.map((controller, index) => (
+          <ReactEditorShell
+            key={index}
+            controller={controller}
+            mode={preview && index === 1 ? EditorMode.PREVIEW : EditorMode.EDIT}
+          />
+        ))}
+      </>
+    );
+    const { container, root } = await render(shells());
+    await act(async () => {
+      for (const call of vi.mocked(createStage).mock.calls.slice(-2))
+        call[1]?.onSelectionChange?.(["n1"]);
+      container.children[1]!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    });
+    expect(controllers[0]!.exportDocument().nodes.map((node) => node.id)).toEqual(["n1"]);
+    expect(controllers[1]!.exportDocument().nodes).toEqual([]);
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }),
+      );
+    });
+    expect(controllers[1]!.exportDocument().nodes.map((node) => node.id)).toEqual(["n1"]);
+    const host = document.createElement("input");
+    document.body.append(host);
+    await act(async () => host.focus());
+    const before = controllers.map((controller) => controller.exportDocument());
+    await act(async () => {
+      host.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+      host.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    });
+    expect(controllers.map((controller) => controller.exportDocument())).toEqual(before);
+    const trigger = container.children[1]!.querySelector<HTMLButtonElement>(
+      'button[aria-label="数据源"]',
+    )!;
+    await act(async () => {
+      trigger.focus();
+      trigger.click();
+    });
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog!.contains(document.activeElement)).toBe(true);
+    await act(async () => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Delete", bubbles: true }),
+      );
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }),
+      );
+    });
+    expect(controllers.map((controller) => controller.exportDocument())).toEqual(before);
+    await act(async () => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    await act(async () => {
+      trigger.click();
+    });
+    await act(async () => root.render(shells(true)));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(container.children[1]);
+    await act(async () =>
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })),
+    );
+    expect(controllers.map((controller) => controller.exportDocument())).toEqual(before);
+    await act(async () => root.render(shells()));
+    await act(async () => {
+      container.children[1]!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      vi.mocked(createStage).mock.calls.at(-1)?.[1]?.onSelectionChange?.(["n1"]);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+    expect(controllers[1]!.exportDocument().nodes[0]!.visual.x).toBe(2);
+    const after = controllers.map((controller) => controller.exportDocument());
+    await act(async () => root.unmount());
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    expect(controllers.map((controller) => controller.exportDocument())).toEqual(after);
+    container.remove();
+    host.remove();
   });
 });

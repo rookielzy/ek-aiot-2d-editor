@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed, watch, ref } from "vue";
+import {
+  Sheet,
+  SheetPortal,
+  SheetOverlay,
+  SheetContent,
+  SheetTitle,
+} from "../../../components/ui/sheet";
+import { isEditableTarget } from "@ek-aiot/2d-editor-core";
 
 import { collectRequiredBindingKeys } from "../../../runtime/requiredBindingKeys";
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
@@ -22,13 +30,15 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
+  restoreFocus: [];
 }>();
 
+const closeButton = ref<HTMLButtonElement>();
 const store = useEditorScopedStore();
 const uiRuntime = useEditorUiRuntime();
 const messages = computed(() => uiRuntime.messages.dataSources);
 const datasets = computed(() => store.runtimeDatasets);
-const enabled = computed(() => props.editable);
+const enabled = computed(() => props.editable && props.open);
 const requiredKeys = computed(() => collectRequiredBindingKeys(store.exportDocument()));
 
 const drafts = useRuntimeDatasetDrafts({
@@ -103,143 +113,178 @@ watch(
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="open"
-      class="ek-editor"
-      :style="[uiRuntime.cssVars, { display: 'contents' }]"
-      :data-ek-theme="uiRuntime.resolvedTheme"
-    >
-      <div class="fixed inset-0 z-50 flex justify-end bg-black/25">
-        <div
-          class="flex h-full w-full max-w-5xl flex-col border-l border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-2xl"
-          :style="uiRuntime.cssVars"
-        >
-          <header
-            class="flex h-12 shrink-0 items-center justify-between border-b border-[var(--ek-panel-border)] px-3"
+  <Sheet
+    :open="open"
+    @update:open="
+      (value) => {
+        if (!value) emit('close');
+      }
+    "
+  >
+    <SheetPortal>
+      <div
+        v-if="open"
+        class="ek-editor"
+        :style="[uiRuntime.cssVars, { display: 'contents' }]"
+        :data-ek-theme="uiRuntime.resolvedTheme"
+      >
+        <SheetOverlay class="fixed inset-0 z-50 flex justify-end bg-black/25">
+          <SheetContent
+            aria-modal="true"
+            :aria-describedby="undefined"
+            class="flex h-full w-full max-w-5xl flex-col border-l border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-2xl"
+            :style="uiRuntime.cssVars"
+            @open-auto-focus="
+              (event) => {
+                event.preventDefault();
+                closeButton?.focus();
+              }
+            "
+            @close-auto-focus="
+              (event) => {
+                event.preventDefault();
+                emit('restoreFocus');
+              }
+            "
+            @escape-key-down="
+              (event) => {
+                if (isEditableTarget(event.target)) event.preventDefault();
+              }
+            "
           >
-            <div class="flex min-w-0 items-center gap-3">
-              <div :class="ui.sectionTitle">{{ messages.title }}</div>
-              <div class="truncate text-[11px] text-[var(--ek-text-muted)]">
-                {{ datasets.length }} · {{ messages.outputKeys }}
-                {{ Object.keys(testSession.mergedValues.value).length }}
+            <header
+              class="flex h-12 shrink-0 items-center justify-between border-b border-[var(--ek-panel-border)] px-3"
+            >
+              <div class="flex min-w-0 items-center gap-3">
+                <SheetTitle :class="ui.sectionTitle">{{ messages.title }}</SheetTitle>
+                <div class="truncate text-[11px] text-[var(--ek-text-muted)]">
+                  {{ datasets.length }} · {{ messages.outputKeys }}
+                  {{ Object.keys(testSession.mergedValues.value).length }}
+                </div>
               </div>
-            </div>
-            <button type="button" :class="ui.buttonSecondaryToolbar" @click="emit('close')">
-              {{ messages.close }}
-            </button>
-          </header>
+              <button
+                ref="closeButton"
+                type="button"
+                :class="ui.buttonSecondaryToolbar"
+                @click="emit('close')"
+              >
+                {{ messages.close }}
+              </button>
+            </header>
 
-          <div class="flex min-h-0 flex-1 flex-col md:flex-row">
-            <DatasetList
-              :datasets="datasets"
-              :selected-dataset-id="drafts.selectedDatasetId.value"
-              :conflict-keys-by-dataset-id="conflictKeysByDatasetId"
-              :test-status-by-dataset-id="testStatusByDatasetId"
-              :editable="editable"
-              :on-select="drafts.selectDataset"
-              :on-add="drafts.addDataset"
-              :on-set-enabled="drafts.setDatasetEnabled"
-            />
+            <div class="flex min-h-0 flex-1 flex-col md:flex-row">
+              <DatasetList
+                :datasets="datasets"
+                :selected-dataset-id="drafts.selectedDatasetId.value"
+                :conflict-keys-by-dataset-id="conflictKeysByDatasetId"
+                :test-status-by-dataset-id="testStatusByDatasetId"
+                :editable="editable"
+                :on-select="drafts.selectDataset"
+                :on-add="drafts.addDataset"
+                :on-set-enabled="drafts.setDatasetEnabled"
+              />
 
-            <main class="min-h-0 flex-1 overflow-auto p-3">
-              <div v-if="!selectedDraft" :class="[ui.card, ui.helperText]">
-                {{ messages.empty }}
-              </div>
+              <main class="min-h-0 flex-1 overflow-auto p-3">
+                <div v-if="!selectedDraft" :class="[ui.card, ui.helperText]">
+                  {{ messages.empty }}
+                </div>
 
-              <div v-else class="space-y-3">
-                <section :class="ui.card">
-                  <div class="flex flex-wrap items-start justify-between gap-3">
-                    <label class="block min-w-64 flex-1">
-                      <div :class="ui.fieldLabel">{{ messages.name }}</div>
-                      <input
-                        :class="ui.input"
-                        type="text"
-                        :disabled="!editable"
-                        :value="selectedDraft.name"
-                        @focus="drafts.onFocus('name')"
-                        @input="drafts.setField('name', ($event.target as HTMLInputElement).value)"
-                        @blur="drafts.onBlur"
-                        @keydown="drafts.onKeydown"
-                      />
-                    </label>
+                <div v-else class="space-y-3">
+                  <section :class="ui.card">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                      <label class="block min-w-64 flex-1">
+                        <div :class="ui.fieldLabel">{{ messages.name }}</div>
+                        <input
+                          :class="ui.input"
+                          type="text"
+                          :disabled="!editable"
+                          :value="selectedDraft.name"
+                          @focus="drafts.onFocus('name')"
+                          @input="
+                            drafts.setField('name', ($event.target as HTMLInputElement).value)
+                          "
+                          @blur="drafts.onBlur"
+                          @keydown="drafts.onKeydown"
+                        />
+                      </label>
 
-                    <div class="flex flex-wrap gap-2 pt-5">
-                      <button
-                        type="button"
-                        :class="ui.buttonSecondary"
-                        :disabled="!editable"
-                        @click="drafts.moveSelectedDataset(-1)"
-                      >
-                        {{ messages.moveUp }}
-                      </button>
-                      <button
-                        type="button"
-                        :class="ui.buttonSecondary"
-                        :disabled="!editable"
-                        @click="drafts.moveSelectedDataset(1)"
-                      >
-                        {{ messages.moveDown }}
-                      </button>
-                      <button
-                        type="button"
-                        :class="ui.buttonSecondary"
-                        :disabled="!editable"
-                        @click="drafts.duplicateSelectedDataset(' Copy')"
-                      >
-                        {{ messages.duplicate }}
-                      </button>
-                      <button
-                        type="button"
-                        :class="ui.buttonDangerText"
-                        :disabled="!editable"
-                        @click="drafts.removeSelectedDataset"
-                      >
-                        {{ messages.remove }}
-                      </button>
+                      <div class="flex flex-wrap gap-2 pt-5">
+                        <button
+                          type="button"
+                          :class="ui.buttonSecondary"
+                          :disabled="!editable"
+                          @click="drafts.moveSelectedDataset(-1)"
+                        >
+                          {{ messages.moveUp }}
+                        </button>
+                        <button
+                          type="button"
+                          :class="ui.buttonSecondary"
+                          :disabled="!editable"
+                          @click="drafts.moveSelectedDataset(1)"
+                        >
+                          {{ messages.moveDown }}
+                        </button>
+                        <button
+                          type="button"
+                          :class="ui.buttonSecondary"
+                          :disabled="!editable"
+                          @click="drafts.duplicateSelectedDataset(' Copy')"
+                        >
+                          {{ messages.duplicate }}
+                        </button>
+                        <button
+                          type="button"
+                          :class="ui.buttonDangerText"
+                          :disabled="!editable"
+                          @click="drafts.removeSelectedDataset"
+                        >
+                          {{ messages.remove }}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                </section>
+                  </section>
 
-                <DatasetRequestForm
-                  :draft="selectedDraft"
-                  :editable="editable"
-                  :on-set-field="drafts.setField"
-                  :on-set-entry-field="drafts.setEntryField"
-                  :on-add-entry="drafts.addEntry"
-                  :on-remove-entry="drafts.removeEntry"
-                  :on-focus="drafts.onFocus"
-                  :on-blur="drafts.onBlur"
-                  :on-keydown="drafts.onKeydown"
-                />
+                  <DatasetRequestForm
+                    :draft="selectedDraft"
+                    :editable="editable"
+                    :on-set-field="drafts.setField"
+                    :on-set-entry-field="drafts.setEntryField"
+                    :on-add-entry="drafts.addEntry"
+                    :on-remove-entry="drafts.removeEntry"
+                    :on-focus="drafts.onFocus"
+                    :on-blur="drafts.onBlur"
+                    :on-keydown="drafts.onKeydown"
+                  />
 
-                <DatasetMappingForm
-                  :draft="selectedDraft"
-                  :editable="editable"
-                  :on-set-field="drafts.setField"
-                  :on-focus="drafts.onFocus"
-                  :on-blur="drafts.onBlur"
-                  :on-keydown="drafts.onKeydown"
-                />
+                  <DatasetMappingForm
+                    :draft="selectedDraft"
+                    :editable="editable"
+                    :on-set-field="drafts.setField"
+                    :on-focus="drafts.onFocus"
+                    :on-blur="drafts.onBlur"
+                    :on-keydown="drafts.onKeydown"
+                  />
 
-                <DatasetTestPreview
-                  :result="selectedResult"
-                  :variables="testVariables"
-                  :placeholder-names="selectedPlaceholders"
-                  :required-keys="requiredKeys"
-                  :merged-values="testSession.mergedValues.value"
-                  :conflicts="testSession.conflicts.value"
-                  :editable="editable"
-                  :testing="selectedResult?.status === 'loading'"
-                  :on-set-variable="testSession.setVariable"
-                  :on-test="testSelectedDataset"
-                  :on-clear-result="clearSelectedResult"
-                />
-              </div>
-            </main>
-          </div>
-        </div>
+                  <DatasetTestPreview
+                    :result="selectedResult"
+                    :variables="testVariables"
+                    :placeholder-names="selectedPlaceholders"
+                    :required-keys="requiredKeys"
+                    :merged-values="testSession.mergedValues.value"
+                    :conflicts="testSession.conflicts.value"
+                    :editable="editable"
+                    :testing="selectedResult?.status === 'loading'"
+                    :on-set-variable="testSession.setVariable"
+                    :on-test="testSelectedDataset"
+                    :on-clear-result="clearSelectedResult"
+                  />
+                </div>
+              </main>
+            </div>
+          </SheetContent>
+        </SheetOverlay>
       </div>
-    </div>
-  </Teleport>
+    </SheetPortal>
+  </Sheet>
 </template>

@@ -1,0 +1,24 @@
+[
+  {
+    "framework": "vue",
+    "two_documents": true,
+    "host_input": true,
+    "modal_hotkeys": true,
+    "tab_trap": true,
+    "draft_escape": true,
+    "focus_restore_and_fallback": true,
+    "portal_theme": true,
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "two_documents": true,
+    "host_input": true,
+    "modal_hotkeys": true,
+    "tab_trap": true,
+    "draft_escape": true,
+    "focus_restore_and_fallback": true,
+    "portal_theme": true,
+    "errors": []
+  }
+]

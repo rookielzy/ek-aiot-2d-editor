@@ -179,16 +179,16 @@ describe("React HTTP data sources UI", () => {
     }
     await act(async () => dataSourcesTrigger.focus());
     await click(dataSourcesTrigger);
-    expect(container.textContent).toContain("HTTP 数据源");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("HTTP 数据源");
 
     await click(
-      [...container.querySelectorAll("button")].find(
+      [...document.querySelectorAll("button")].find(
         (button) => button.textContent === "新增数据源",
       ) ?? null,
     );
     expect(controller.exportDocument().runtimeDatasets).toHaveLength(1);
 
-    const drawer = container.querySelector(".ek-editor-react__dataset-drawer");
+    const drawer = document.querySelector('[role="dialog"]');
     if (!(drawer instanceof HTMLElement)) throw new Error("Missing drawer");
 
     const nameInput = drawer.querySelector(".ek-editor-react__dataset-name-field input");
@@ -233,6 +233,7 @@ describe("React HTTP data sources UI", () => {
       [...drawer.querySelectorAll("button")].find((button) => button.textContent === "关闭") ??
         null,
     );
+    await waitForTimers();
     expect(document.activeElement).toBe(dataSourcesTrigger);
 
     await act(async () => root.unmount());

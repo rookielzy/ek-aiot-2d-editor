@@ -40,6 +40,9 @@ function DrawerHarness({ controller }: { controller: ReturnType<typeof createEdi
       messages={DEFAULT_REACT_EDITOR_MESSAGES}
       onSetVariable={() => {}}
       onClose={() => {}}
+      onRestoreFocus={() => {}}
+      theme="light"
+      cssVars={{}}
     />
   );
 }
@@ -89,7 +92,7 @@ async function renderDrawer(datasets = [dataset("one", "One"), dataset("two", "T
       </EditorControllerProvider>,
     );
   });
-  return { container, controller, root };
+  return { container: document.querySelector<HTMLElement>('[role="dialog"]')!, controller, root };
 }
 
 function setNativeValue(input: HTMLInputElement | HTMLSelectElement, value: string): void {

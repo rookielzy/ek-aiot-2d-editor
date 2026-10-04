@@ -1,9 +1,13 @@
-import { createApp, nextTick } from "vue";
+import { createApp, nextTick, reactive, h } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   EditorSchemaVersion,
+  EditorMode,
+  EditorLayout,
+  type EditorModeType,
+  type EditorLayoutType,
   createDefaultCanvasConfig,
   type CreateStageOptions,
   type EditorDocument,
@@ -192,5 +196,102 @@ describe("EditorShell layout, theme and real canvas bridge", () => {
     expect(store.exportDocument()).toEqual(documentBefore);
     app.unmount();
     expect(stage.destroy).toHaveBeenCalledOnce();
+  });
+  it("only the active shell changes its document and restores focus after its modal", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const stores = [0, 1].map(() => {
+      const store = createEditorStore(`ownership-${crypto.randomUUID()}`)();
+      store.resetDocument(createDocument(), "test");
+      return store;
+    });
+    createStageMock.mockImplementation(() => createStageHandle());
+    const mounts = stores.map((store) => {
+      const container = document.createElement("div");
+      document.body.append(container);
+      const state = reactive<{ mode: EditorModeType; layout: EditorLayoutType }>({
+        mode: EditorMode.EDIT,
+        layout: EditorLayout.FULL,
+      });
+      const app = createApp({ render: () => h(EditorShell, { storeId: store.$id, ...state }) });
+      app.use(pinia);
+      app.mount(container);
+      return { app, container, state };
+    });
+    await nextTick();
+    for (const call of createStageMock.mock.calls.slice(-2)) {
+      (call[1] as CreateStageOptions).onSelectionChange?.(["device"]);
+    }
+    const shell = mounts[1]!.container.firstElementChild as HTMLElement;
+    shell.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    await nextTick();
+    expect(stores[0]!.exportDocument().nodes.map((node) => node.id)).toContain("device");
+    expect(stores[1]!.exportDocument().nodes.map((node) => node.id)).not.toContain("device");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    await nextTick();
+    expect(stores[1]!.exportDocument().nodes.map((node) => node.id)).toContain("device");
+    const host = document.createElement("input");
+    document.body.append(host);
+    host.focus();
+    const before = stores.map((store) => store.exportDocument());
+    host.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    host.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    expect(stores.map((store) => store.exportDocument())).toEqual(before);
+    const trigger = shell.querySelector<HTMLButtonElement>('button[aria-label="数据源"]')!;
+    trigger.focus();
+    trigger.click();
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog!.contains(document.activeElement)).toBe(true);
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Delete", bubbles: true }),
+    );
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }),
+    );
+    expect(stores.map((store) => store.exportDocument())).toEqual(before);
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    trigger.click();
+    await nextTick();
+    mounts[1]!.state.mode = EditorMode.PREVIEW;
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(shell);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    expect(stores.map((store) => store.exportDocument())).toEqual(before);
+    mounts[1]!.state.mode = EditorMode.EDIT;
+    await nextTick();
+    shell.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    (createStageMock.mock.calls.at(-1)?.[1] as CreateStageOptions).onSelectionChange?.(["device"]);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await nextTick();
+    expect(stores[1]!.exportDocument().nodes.find((node) => node.id === "device")!.visual.x).toBe(
+      12,
+    );
+    const after = stores.map((store) => store.exportDocument());
+    host.remove();
+    mounts.forEach(({ app, container }) => {
+      app.unmount();
+      container.remove();
+    });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    expect(stores.map((store) => store.exportDocument())).toEqual(after);
   });
 });

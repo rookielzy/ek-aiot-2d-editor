@@ -221,3 +221,5 @@ export {
   shouldKeepRatioForRenderType,
 } from "./utils/render";
 export { isEditableTarget } from "./utils/dom";
+
+export { createShellHotkeyScope, restoreShellFocus } from "./utils/shellHotkeyScope";
