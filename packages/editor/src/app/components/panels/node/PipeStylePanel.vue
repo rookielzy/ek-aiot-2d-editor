@@ -159,7 +159,8 @@ const stroke = useControlDraftSession({
     nodeId: props.node.id,
     visualPatch: { stroke: color },
   }),
-  commit: (color) => store.patchNodesVisual([{ id: props.node.id, patch: { stroke: color } }]),
+  commit: (color) =>
+    store.setNodesAppearance({ targetIds: [props.node.id], appearance: { stroke: color } }),
 });
 const strokeWidth = useControlDraftSession({
   targetKey,
@@ -167,11 +168,12 @@ const strokeWidth = useControlDraftSession({
   enabled: editableRef,
   canonicalValue: computed(() => String(props.node.visual.strokeWidth)),
   commit: (raw) => {
-    const value = Number(raw);
-    return Number.isFinite(value)
-      ? store.patchNodesVisual([
-          { id: props.node.id, patch: { strokeWidth: Math.max(1, Math.min(16, value)) } },
-        ])
+    const value = parseFiniteNumber(raw);
+    return value !== null
+      ? store.setNodesAppearance({
+          targetIds: [props.node.id],
+          appearance: { strokeWidth: Math.max(1, Math.min(16, value)) },
+        })
       : { status: "no-op" as const };
   },
 });
@@ -360,6 +362,7 @@ function patchFlowEnabled(event: Event): void {
       <select
         :class="ui.select"
         :disabled="!directionConfigEnabled"
+        :aria-label="pipeStyleMessages.speedMode"
         :value="speedMode"
         @change="patchFlowSpeedMode"
       >
@@ -379,6 +382,9 @@ function patchFlowEnabled(event: Event): void {
         max="2000"
         step="1"
         :disabled="!directionConfigEnabled"
+        :aria-label="
+          speedMode === 'value' ? pipeStyleMessages.maxSpeedLabel : pipeStyleMessages.speedLabel
+        "
         :value="flowSpeed.value.value"
         @input="flowSpeed.onInput(($event.target as HTMLInputElement).value)"
         @blur="flowSpeed.onBlur"
@@ -394,6 +400,7 @@ function patchFlowEnabled(event: Event): void {
         type="text"
         :placeholder="pipeStyleMessages.speedBindingKeyPlaceholder"
         :disabled="!directionConfigEnabled || speedMode !== 'value'"
+        :aria-label="pipeStyleMessages.speedBindingKey"
         :value="flowSpeedBindingKey.value.value"
         @input="flowSpeedBindingKey.onInput(($event.target as HTMLInputElement).value)"
         @blur="flowSpeedBindingKey.onBlur"

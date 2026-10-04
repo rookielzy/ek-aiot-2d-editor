@@ -387,6 +387,7 @@ export function ConnectionPortsPanel({
                     <FieldLabel>{msg.portRole}</FieldLabel>
                     <select
                       data-testid="connection-port-role"
+                      aria-label={msg.portRole}
                       value={newPortRole}
                       onChange={(event) =>
                         setNewPortRole(event.target.value as ConnectionPortRoleType | "")
@@ -406,6 +407,7 @@ export function ConnectionPortsPanel({
                     <FieldLabel>{msg.portMedium}</FieldLabel>
                     <select
                       data-testid="connection-port-medium"
+                      aria-label={msg.portMedium}
                       value={newPortMedium}
                       onChange={(event) => setNewPortMedium(event.target.value)}
                     >
@@ -582,6 +584,7 @@ export function ConnectionPortsPanel({
                 <FieldLabel>{msg.portRole}</FieldLabel>
                 <select
                   data-testid="connection-port-existing-role"
+                  aria-label={msg.portRole}
                   value={selectedPort.role}
                   disabled={selectedPortOccupied}
                   onChange={(event) =>
@@ -597,6 +600,7 @@ export function ConnectionPortsPanel({
                 <FieldLabel>{msg.portCategory}</FieldLabel>
                 <select
                   data-testid="connection-port-existing-category"
+                  aria-label={msg.portCategory}
                   value={selectedPort.category}
                   disabled={selectedPortOccupied}
                   onChange={(event) => patchSemantics({ category: event.target.value })}
@@ -618,6 +622,7 @@ export function ConnectionPortsPanel({
                 <FieldLabel>{msg.portMedium}</FieldLabel>
                 <select
                   data-testid="connection-port-existing-medium"
+                  aria-label={msg.portMedium}
                   value={selectedPort.medium ?? ""}
                   disabled={selectedPortOccupied}
                   onChange={(event) => patchSemantics({ medium: event.target.value || null })}

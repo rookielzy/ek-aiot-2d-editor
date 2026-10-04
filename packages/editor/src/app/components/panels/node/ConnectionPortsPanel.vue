@@ -444,6 +444,7 @@ function onDescriptionInput(event: Event): void {
               v-model="newPortRole"
               :class="ui.inputCompact"
               data-testid="connection-port-role"
+              :aria-label="messages.portRole"
             >
               <option value="">{{ messages.selectRole }}</option>
               <option value="inlet">{{ messages.roleInlet }}</option>
@@ -461,6 +462,7 @@ function onDescriptionInput(event: Event): void {
               v-model="newPortMedium"
               :class="ui.inputCompact"
               data-testid="connection-port-medium"
+              :aria-label="messages.portMedium"
             >
               <option value="">{{ messages.mediumUnspecified }}</option>
               <option v-for="item in catalog.media" :key="item.id" :value="item.id">
@@ -622,6 +624,7 @@ function onDescriptionInput(event: Event): void {
           <div :class="ui.fieldLabel">{{ messages.portRole }}</div>
           <select
             data-testid="connection-port-existing-role"
+            :aria-label="messages.portRole"
             :class="ui.inputCompact"
             :value="selectedPort.role"
             :disabled="selectedPortOccupied"
@@ -636,6 +639,7 @@ function onDescriptionInput(event: Event): void {
           <div :class="ui.fieldLabel">{{ messages.portCategory }}</div>
           <select
             data-testid="connection-port-existing-category"
+            :aria-label="messages.portCategory"
             :class="ui.inputCompact"
             :value="selectedPort.category"
             :disabled="selectedPortOccupied"
@@ -662,6 +666,7 @@ function onDescriptionInput(event: Event): void {
           <div :class="ui.fieldLabel">{{ messages.portMedium }}</div>
           <select
             data-testid="connection-port-existing-medium"
+            :aria-label="messages.portMedium"
             :class="ui.inputCompact"
             :value="selectedPort.medium ?? ''"
             :disabled="selectedPortOccupied"

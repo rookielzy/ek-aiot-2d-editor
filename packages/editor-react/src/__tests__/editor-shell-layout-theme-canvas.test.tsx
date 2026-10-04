@@ -1103,3 +1103,215 @@ it("configures all runtime targets through the public shell with matching draft 
     await disposeShell();
   }
 });
+
+it("requires explicit endpoints to promote a visual pipe, reroutes and undoes each command", async () => {
+  const controller = createEditorController({ initialDocument: createPromotionDocument() });
+  const before = controller.exportDocument();
+  const { container, root } = await render(<ReactEditorShell controller={controller} />);
+  const button = (text: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (e) => e.textContent?.trim() === text,
+    )!;
+  const select = async (name: string, value: string) => {
+    const field = container.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
+    expect(field).not.toBeNull();
+    await act(async () => {
+      field.value = value;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+  try {
+    await act(async () => controller.actions.setSelectedNodeIds(["pipe"]));
+    expect(button("升级连接")).toBeDefined();
+    expect(button("升级连接").disabled).toBe(true);
+    await select("promotion-source-node", "source");
+    await select("promotion-source-port", "out");
+    await select("promotion-target-node", "target");
+    expect(button("升级连接").disabled).toBe(true);
+    await select("promotion-target-port", "in");
+    await click(button("升级连接"));
+    const promoted = controller.exportDocument();
+    expect(promoted.nodes.some((n) => n.id === "pipe")).toBe(false);
+    expect(promoted.topologicalConnections).toMatchObject([
+      { source: { nodeId: "source", portId: "out" }, target: { nodeId: "target", portId: "in" } },
+    ]);
+    expect(controller.getSnapshot().singleSelectedNode?.type).toBe("connection_route");
+    expect(container.textContent).not.toContain("透明度");
+    await click(button("自由"));
+    expect(controller.getSnapshot().singleSelectedNode?.geometryData).toMatchObject({
+      kind: "connection_route",
+      mode: "free",
+    });
+    await act(async () => controller.actions.undo());
+    expect(controller.exportDocument()).toEqual(promoted);
+    await act(async () => controller.actions.undo());
+    expect(controller.exportDocument()).toEqual(before);
+    expect(controller.actions.undo().status).toBe("no-op");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+function createPromotionDocument(): EditorDocument {
+  const source = createRectNode({ id: "source", x: 20 });
+  source.connectionPorts = [
+    {
+      id: "out",
+      name: "Outlet",
+      role: "outlet",
+      category: "process-piping",
+      position: { x: 1, y: 0.5 },
+      outward: { x: 1, y: 0 },
+    },
+  ];
+  const target = createRectNode({ id: "target", x: 300 });
+  target.connectionPorts = [
+    {
+      id: "in",
+      name: "Inlet",
+      role: "inlet",
+      category: "process-piping",
+      position: { x: 0, y: 0.5 },
+      outward: { x: -1, y: 0 },
+    },
+  ];
+  const pipe: NodeInstance = {
+    ...createRectNode({ id: "pipe", x: 140 }),
+    type: "pipe_path",
+    geometryData: {
+      kind: "pipe_path",
+      points: [
+        { x: 0, y: 40 },
+        { x: 160, y: 40 },
+      ],
+      cornerRadius: 8,
+      dashed: true,
+      arrowStart: false,
+      arrowEnd: true,
+    },
+  };
+  return createDoc([source, target, pipe]);
+}
+
+it("shows routing diagnostics without changing the route or adding history", async () => {
+  const controller = createEditorController({ initialDocument: createPromotionDocument() });
+  const result = controller.actions.promoteVisualConnection({
+    visualPipeNodeId: "pipe",
+    source: { nodeId: "source", portId: "out" },
+    target: { nodeId: "target", portId: "in" },
+    routeMode: "free",
+  });
+  expect(result.status).toBe("changed");
+  const document = controller.exportDocument();
+  const route = document.nodes.find((n) => n.type === "connection_route")!;
+  if (route.geometryData?.kind !== "connection_route") throw new Error("Missing route");
+  route.geometryData.waypoints = [{ id: "blocked", position: { x: 50, y: 40 } }];
+  controller.resetDocument(document, { lifecycleType: "reset", reason: "test" });
+  controller.actions.setSelectedNodeIds([route.id]);
+  const { container, root } = await render(<ReactEditorShell controller={controller} />);
+  try {
+    const before = controller.exportDocument();
+    const button = [...container.querySelectorAll("button")].find(
+      (e) => e.textContent?.trim() === "重新布线",
+    )!;
+    await click(button);
+    expect(container.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+    expect(controller.exportDocument()).toEqual(before);
+    expect(controller.actions.undo().status).toBe("no-op");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("reports promotion routing failure and keeps the visual pipe and history", async () => {
+  const doc = createPromotionDocument();
+  const blocker = createRectNode({ id: "blocker", x: 144 });
+  blocker.visual = { ...blocker.visual, y: -20, width: 8, height: 120 };
+  doc.nodes.push(blocker);
+  const controller = createEditorController({ initialDocument: doc });
+  controller.actions.setSelectedNodeIds(["pipe"]);
+  const { container, root } = await render(<ReactEditorShell controller={controller} />);
+  try {
+    const before = controller.exportDocument();
+    for (const [name, value] of [
+      ["source-node", "source"],
+      ["source-port", "out"],
+      ["target-node", "target"],
+      ["target-port", "in"],
+    ]) {
+      const field = container.querySelector<HTMLSelectElement>(`select[name="promotion-${name}"]`)!;
+      await act(async () => {
+        field.value = value!;
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    }
+    await click(
+      [...container.querySelectorAll("button")].find((e) => e.textContent?.trim() === "升级连接")!,
+    );
+    expect(container.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+    expect(controller.exportDocument()).toEqual(before);
+    expect(controller.actions.undo().status).toBe("no-op");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("edits stable port facts through the shell and retains unavailable historical values", async () => {
+  const doc = createPromotionDocument();
+  const node = doc.nodes[0]!;
+  node.connectionPorts![0]!.category = "legacy-category";
+  node.connectionPorts![0]!.medium = "legacy-medium";
+  const controller = createEditorController({ initialDocument: doc });
+  controller.actions.setSelectedNodeIds([node.id]);
+  const { container, root } = await render(<ReactEditorShell controller={controller} />);
+  const settle = async (action: () => void) => {
+    await act(async () => action());
+  };
+  const exportDoc = () => controller.exportDocument();
+  const button = (name: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (e) => e.textContent?.trim() === name,
+    )!;
+  try {
+    await settle(() => button("编辑端口").click());
+    const category = container.querySelector<HTMLSelectElement>('select[aria-label="连接类别"]')!;
+    const medium = container.querySelector<HTMLSelectElement>('select[aria-label="介质"]')!;
+    expect(category.selectedOptions[0]?.textContent).toContain("不可用历史值");
+    expect(medium.selectedOptions[0]?.textContent).toContain("不可用历史值");
+    expect(category.selectedOptions[0]?.disabled).toBe(true);
+    expect(medium.selectedOptions[0]?.disabled).toBe(true);
+    const id = exportDoc().nodes[0]!.connectionPorts![0]!.id;
+    const input = container.querySelector<HTMLInputElement>(
+      '[data-testid="connection-port-name"]',
+    )!;
+    const value = "Renamed port";
+    await settle(() => {
+      input.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle(() => input.blur());
+
+    expect(exportDoc().nodes[0]!.connectionPorts![0]).toMatchObject({
+      id,
+      name: "Renamed port",
+      category: "legacy-category",
+      medium: "legacy-medium",
+    });
+    await settle(() => {
+      category.value = "process-piping";
+      category.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(exportDoc().nodes[0]!.connectionPorts![0]).toMatchObject({
+      id,
+      category: "process-piping",
+      medium: "legacy-medium",
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});

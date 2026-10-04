@@ -1548,3 +1548,299 @@ it("configures all runtime targets through the public shell with matching draft 
     await disposeShell();
   }
 });
+
+it("shows routing diagnostics without changing the route or adding history", async () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const store = createEditorStore(`route-diagnostics-${crypto.randomUUID()}`)();
+  const document = createDocument();
+  const route = document.nodes.find((n) => n.id === "route")!;
+  if (route.geometryData?.kind !== "connection_route") throw new Error("Missing route");
+  route.geometryData.waypoints = [{ id: "blocked", position: { x: 30, y: 40 } }];
+  store.resetDocument(document, "test");
+  store.setSelectedNodeIds(["route"]);
+  createStageMock.mockReturnValue(createStageHandle());
+  const container = window.document.createElement("div");
+  window.document.body.append(container);
+  const app = createApp(EditorShell, { storeId: store.$id });
+  app.use(pinia);
+  app.mount(container);
+  await nextTick();
+  try {
+    const before = store.exportDocument();
+    const button = [...container.querySelectorAll("button")].find(
+      (e) => e.textContent?.trim() === "重新布线",
+    )!;
+    button.click();
+    await nextTick();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+    expect(store.exportDocument()).toEqual(before);
+    expect(store.undo().status).toBe("no-op");
+  } finally {
+    app.unmount();
+    container.remove();
+  }
+});
+
+it.each([false, true])(
+  "promotes explicitly selected endpoints and preserves the pipe on routing failure (blocked=%s)",
+  async (blocked) => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const store = createEditorStore(`promotion-${crypto.randomUUID()}`)();
+    const doc = createDocument();
+    doc.topologicalConnections = [];
+    doc.nodes = doc.nodes.filter((n) => n.id !== "route");
+    doc.nodes.push({
+      ...structuredClone(doc.nodes[0]!),
+      id: "pipe",
+      type: "pipe_path",
+      name: "Visual pipe",
+      connectionPorts: undefined,
+      visual: { ...doc.nodes[0]!.visual, x: 50, width: 110, height: 8 },
+      geometryData: {
+        kind: "pipe_path",
+        points: [
+          { x: 0, y: 4 },
+          { x: 110, y: 4 },
+        ],
+        cornerRadius: 8,
+        dashed: true,
+        arrowStart: false,
+        arrowEnd: true,
+      },
+    });
+    if (blocked)
+      doc.nodes.push({
+        ...structuredClone(doc.nodes[0]!),
+        id: "blocker",
+        connectionPorts: undefined,
+        visual: { ...doc.nodes[0]!.visual, x: 54, y: -20, width: 8, height: 120 },
+      });
+    store.resetDocument(doc, "test");
+    store.setSelectedNodeIds(["pipe"]);
+    createStageMock.mockReturnValue(createStageHandle());
+    const container = document.createElement("div");
+    document.body.append(container);
+    const app = createApp(EditorShell, { storeId: store.$id });
+    app.use(pinia);
+    app.mount(container);
+    await nextTick();
+    const button = (name: string) =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (e) => e.textContent?.trim() === name,
+      )!;
+    const select = async (name: string, value: string) => {
+      const input = container.querySelector<HTMLSelectElement>(`select[name="promotion-${name}"]`)!;
+      input.value = value;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await nextTick();
+    };
+    try {
+      const before = store.exportDocument();
+      expect(button("升级连接").disabled).toBe(true);
+      await select("source-node", "device");
+      await select("source-port", "outlet");
+      await select("target-node", "target");
+      expect(button("升级连接").disabled).toBe(true);
+      await select("target-port", "inlet");
+      button("升级连接").click();
+      await nextTick();
+      if (blocked) {
+        expect(container.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+        expect(store.exportDocument()).toEqual(before);
+        expect(store.undo().status).toBe("no-op");
+      } else {
+        const promoted = store.exportDocument();
+        expect(promoted.nodes.some((n) => n.id === "pipe")).toBe(false);
+        expect(promoted.topologicalConnections).toMatchObject([
+          {
+            source: { nodeId: "device", portId: "outlet" },
+            target: { nodeId: "target", portId: "inlet" },
+          },
+        ]);
+        expect(container.textContent).not.toContain("透明度");
+        button("自由").click();
+        await nextTick();
+        const route = store.exportDocument().nodes.find((n) => n.type === "connection_route")!;
+        expect(route.geometryData).toMatchObject({ mode: "free", waypoints: [] });
+        store.undo();
+        await nextTick();
+        expect(store.exportDocument()).toEqual(promoted);
+        store.undo();
+        await nextTick();
+        expect(store.exportDocument()).toEqual(before);
+        expect(store.undo().status).toBe("no-op");
+      }
+    } finally {
+      app.unmount();
+      container.remove();
+    }
+  },
+);
+
+it("edits stable port facts through the shell and retains unavailable historical values", async () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const store = createEditorStore(`ports-${crypto.randomUUID()}`)();
+  const doc = createDocument();
+  doc.nodes = doc.nodes.filter((n) => n.id !== "route");
+  doc.topologicalConnections = [];
+  const node = doc.nodes[0]!;
+  node.connectionPorts![0]!.category = "legacy-category";
+  node.connectionPorts![0]!.medium = "legacy-medium";
+  store.resetDocument(doc, "test");
+  store.setSelectedNodeIds([node.id]);
+  createStageMock.mockReturnValue(createStageHandle());
+  const container = document.createElement("div");
+  document.body.append(container);
+  const app = createApp(EditorShell, { storeId: store.$id });
+  app.use(pinia);
+  app.mount(container);
+  await nextTick();
+  const settle = async (action: () => void) => {
+    action();
+    await nextTick();
+  };
+  const exportDoc = () => store.exportDocument();
+  const button = (name: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (e) => e.textContent?.trim() === name,
+    )!;
+  try {
+    await settle(() => button("编辑端口").click());
+    const category = container.querySelector<HTMLSelectElement>('select[aria-label="连接类别"]')!;
+    const medium = container.querySelector<HTMLSelectElement>('select[aria-label="介质"]')!;
+    expect(category.selectedOptions[0]?.textContent).toContain("不可用历史值");
+    expect(medium.selectedOptions[0]?.textContent).toContain("不可用历史值");
+    expect(category.selectedOptions[0]?.disabled).toBe(true);
+    expect(medium.selectedOptions[0]?.disabled).toBe(true);
+    const id = exportDoc().nodes[0]!.connectionPorts![0]!.id;
+    const input = container.querySelector<HTMLInputElement>(
+      '[data-testid="connection-port-name"]',
+    )!;
+    const value = "Renamed port";
+    await settle(() => {
+      input.focus();
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+
+    expect(exportDoc().nodes[0]!.connectionPorts![0]).toMatchObject({
+      id,
+      name: "Renamed port",
+      category: "legacy-category",
+      medium: "legacy-medium",
+    });
+    await settle(() => {
+      category.value = "process-piping";
+      category.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(exportDoc().nodes[0]!.connectionPorts![0]).toMatchObject({
+      id,
+      category: "process-piping",
+      medium: "legacy-medium",
+    });
+  } finally {
+    app.unmount();
+    container.remove();
+  }
+});
+
+it("commits pipe color and width through appearance commands and cancels invalid drafts", async () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const store = createEditorStore(`pipe-style-${crypto.randomUUID()}`)();
+  const doc = createDocument();
+  const node = {
+    ...doc.nodes[2]!,
+    id: "pipe",
+    type: "pipe_path",
+    geometryData: {
+      kind: "pipe_path" as const,
+      points: [
+        { x: 0, y: 4 },
+        { x: 110, y: 4 },
+      ],
+      cornerRadius: 8,
+      dashed: false,
+      arrowStart: false,
+      arrowEnd: false,
+    },
+  };
+  store.resetDocument({ ...doc, nodes: [node], topologicalConnections: [] }, "test");
+  store.setSelectedNodeIds(["pipe"]);
+  createStageMock.mockReturnValue(createStageHandle());
+  const container = document.createElement("div");
+  document.body.append(container);
+  const app = createApp(EditorShell, { storeId: store.$id });
+  app.use(pinia);
+  app.mount(container);
+  await nextTick();
+  const field = (name: string) =>
+    [...container.querySelectorAll("label")]
+      .find((e) => e.firstElementChild?.textContent?.trim() === name)!
+      .querySelector<HTMLInputElement>("input")!;
+  try {
+    const color = field("颜色");
+    color.focus();
+    color.value = "#225588";
+    color.dispatchEvent(new Event("input", { bubbles: true }));
+    await nextTick();
+    expect(store.exportDocument().nodes[0]!.visual.stroke).toBe("#0f172a");
+    color.dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    expect(store.exportDocument().nodes[0]!.visual.stroke).toBe("#225588");
+    const width = field("线宽");
+    width.focus();
+    width.value = "7";
+    width.dispatchEvent(new Event("input", { bubbles: true }));
+    await nextTick();
+    width.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await nextTick();
+    expect(store.exportDocument().nodes[0]!.visual.strokeWidth).toBe(7);
+    width.value = "";
+    width.dispatchEvent(new Event("input", { bubbles: true }));
+    width.dispatchEvent(new Event("blur"));
+    await nextTick();
+    expect(store.exportDocument().nodes[0]!.visual.strokeWidth).toBe(7);
+    store.undo();
+    await nextTick();
+    expect(store.exportDocument().nodes[0]!.visual.strokeWidth).toBe(4);
+    store.undo();
+    await nextTick();
+    expect(store.exportDocument().nodes[0]!.visual.stroke).toBe("#0f172a");
+  } finally {
+    app.unmount();
+    container.remove();
+  }
+});

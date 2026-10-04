@@ -326,6 +326,19 @@ export interface ReactEditorMessages {
     speedBindingKeyPlaceholder: string;
     speedBindingKeyHint: string;
   };
+  visualConnectionPromotion: {
+    title: string;
+    sourceNode: string;
+    sourcePort: string;
+    targetNode: string;
+    targetPort: string;
+    selectNode: string;
+    selectPort: string;
+    mode: string;
+    orthogonal: string;
+    free: string;
+    promote: string;
+  };
   connectionRoute: {
     title: string;
     mode: string;
@@ -784,6 +797,19 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     speedBindingKeyPlaceholder: "如 CHILLER_01:flow_rate_speed",
     speedBindingKeyHint: "仅绑定值模式需要",
   },
+  visualConnectionPromotion: {
+    title: "升级连接",
+    sourceNode: "源节点",
+    sourcePort: "源端口",
+    targetNode: "目标节点",
+    targetPort: "目标端口",
+    selectNode: "请选择节点",
+    selectPort: "请选择端口",
+    mode: "路线模式",
+    orthogonal: "正交",
+    free: "自由",
+    promote: "升级连接",
+  },
   connectionRoute: {
     title: "连接路径",
     mode: "路线模式",
@@ -986,6 +1012,10 @@ export function resolveReactEditorMessages(
     pipeStyle: {
       ...DEFAULT_REACT_EDITOR_MESSAGES.pipeStyle,
       ...override.pipeStyle,
+    },
+    visualConnectionPromotion: {
+      ...DEFAULT_REACT_EDITOR_MESSAGES.visualConnectionPromotion,
+      ...override.visualConnectionPromotion,
     },
     connectionRoute: {
       ...DEFAULT_REACT_EDITOR_MESSAGES.connectionRoute,

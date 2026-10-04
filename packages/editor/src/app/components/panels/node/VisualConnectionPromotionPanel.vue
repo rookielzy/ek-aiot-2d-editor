@@ -159,6 +159,7 @@ function promote(): void {
       <div :class="ui.fieldLabel">{{ messages.sourceNode }}</div>
       <select
         name="promotion-source-node"
+        :aria-label="messages.sourceNode"
         :class="ui.input"
         :disabled="!editable"
         :value="sourceNodeId"
@@ -175,6 +176,7 @@ function promote(): void {
       <div :class="ui.fieldLabel">{{ messages.sourcePort }}</div>
       <select
         name="promotion-source-port"
+        :aria-label="messages.sourcePort"
         :class="ui.input"
         :disabled="!editable || !sourceNodeId"
         :value="sourcePortId"
@@ -191,6 +193,7 @@ function promote(): void {
       <div :class="ui.fieldLabel">{{ messages.targetNode }}</div>
       <select
         name="promotion-target-node"
+        :aria-label="messages.targetNode"
         :class="ui.input"
         :disabled="!editable || !sourcePortId"
         :value="targetNodeId"
@@ -207,6 +210,7 @@ function promote(): void {
       <div :class="ui.fieldLabel">{{ messages.targetPort }}</div>
       <select
         name="promotion-target-port"
+        :aria-label="messages.targetPort"
         :class="ui.input"
         :disabled="!editable || !targetNodeId"
         :value="targetPortId"

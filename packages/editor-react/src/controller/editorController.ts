@@ -26,6 +26,7 @@ import {
   createReconnectTopologyConnectionCommand,
   createReplaceDocumentCommand,
   createRerouteConnectionCommand,
+  createPromoteVisualConnectionCommand,
   createSetCanvasBackgroundColorCommand,
   createSetCanvasFixedSizeCommand,
   createSetCanvasSizeModeCommand,
@@ -90,6 +91,8 @@ import {
   type NodeInstance,
   type ReconnectTopologyConnectionCommandInput,
   type RerouteConnectionCommandInput,
+  type PromoteVisualConnectionCommandInput,
+  type PromoteVisualConnectionCommandOutput,
   type PatchNodesAppearanceCommandInput,
   type PasteNodesCommandOutput,
   type PipeStylePatch,
@@ -297,6 +300,9 @@ export type EditorControllerActions = {
     params: CreateTopologyConnectionCommandInput,
   ) => CommandResult<CreateTopologyConnectionCommandOutput>;
   reconnectTopologyConnection: (params: ReconnectTopologyConnectionCommandInput) => CommandResult;
+  promoteVisualConnection: (
+    params: PromoteVisualConnectionCommandInput,
+  ) => CommandResult<PromoteVisualConnectionCommandOutput>;
   rerouteConnection: (params: RerouteConnectionCommandInput) => CommandResult;
   patchPipeFromWorldPoints: (params: UpdatePipeGeometryCommandInput) => CommandResult;
   patchPipeGeometryStyle: (params: {
@@ -1010,6 +1016,8 @@ export function createEditorController(
             : {}),
         }),
       ),
+    promoteVisualConnection: (params) =>
+      executeCreatedCommand(() => createPromoteVisualConnectionCommand(params)),
     rerouteConnection: (params) =>
       executeCreatedCommand(() =>
         createRerouteConnectionCommand({

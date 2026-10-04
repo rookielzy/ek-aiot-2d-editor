@@ -1,6 +1,7 @@
+import { useState } from "react";
 import type { DeepReadonly, NodeInstance } from "@ek-aiot/2d-editor-core";
 
-import { useEditorController } from "../../../hooks/useEditorController";
+import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
 import type { ReactEditorMessages } from "../../../i18n/messages";
 import { FieldLabel, PanelSectionTitle } from "../panelShared";
 
@@ -12,16 +13,26 @@ export type ConnectionRoutePanelProps = {
 
 export function ConnectionRoutePanel({ node, editable, messages }: ConnectionRoutePanelProps) {
   const controller = useEditorController();
+  const snapshot = useEditorSnapshot();
+  const [error, setError] = useState<{
+    document: typeof snapshot.document;
+    message: string;
+  } | null>(null);
   const geometry = node.geometryData?.kind === "connection_route" ? node.geometryData : null;
   if (!geometry) return null;
   const msg = messages.connectionRoute;
 
-  const setMode = (mode: "orthogonal" | "free") => {
-    if (!editable || geometry.mode === mode) return;
-    controller.actions.rerouteConnection({
+  const reroute = (mode?: "orthogonal" | "free") => {
+    if (!editable || (mode && geometry.mode === mode)) return;
+    const result = controller.actions.rerouteConnection({
       connectionId: geometry.connectionId,
-      routeMode: mode,
+      ...(mode ? { routeMode: mode } : {}),
     });
+    setError(
+      result.status === "failed"
+        ? { document: snapshot.document, message: result.domainError?.message ?? result.message }
+        : null,
+    );
   };
 
   return (
@@ -46,7 +57,7 @@ export function ConnectionRoutePanel({ node, editable, messages }: ConnectionRou
               .join(" ")}
             disabled={!editable}
             aria-pressed={geometry.mode === mode}
-            onClick={() => setMode(mode)}
+            onClick={() => reroute(mode)}
           >
             {mode === "orthogonal" ? msg.orthogonal : msg.free}
           </button>
@@ -56,13 +67,16 @@ export function ConnectionRoutePanel({ node, editable, messages }: ConnectionRou
         <FieldLabel>{msg.waypoints}</FieldLabel>
         <span>{geometry.waypoints.length}</span>
       </div>
+      {error?.document === snapshot.document ? (
+        <div role="alert" className="ek-editor-react__warning-text">
+          {error.message}
+        </div>
+      ) : null}
       <button
         type="button"
         className="ek-editor-react__button ek-editor-react__connection-route-reroute"
         disabled={!editable}
-        onClick={() =>
-          controller.actions.rerouteConnection({ connectionId: geometry.connectionId })
-        }
+        onClick={() => reroute()}
       >
         {msg.reroute}
       </button>

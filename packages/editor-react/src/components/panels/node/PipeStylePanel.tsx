@@ -211,6 +211,7 @@ export function PipeStylePanel({ node, editable, messages }: PipeStylePanelProps
           <select
             className="ek-editor-react__select"
             disabled={!draft.directionConfigEnabled}
+            aria-label={msg.speedMode}
             value={speedMode}
             onChange={(event) =>
               patchPipeStyle({
@@ -232,6 +233,7 @@ export function PipeStylePanel({ node, editable, messages }: PipeStylePanelProps
             max={2000}
             step={1}
             disabled={!draft.directionConfigEnabled}
+            aria-label={speedMode === "value" ? msg.maxSpeedLabel : msg.speedLabel}
             value={draft.speedDraft.speed}
             onFocus={() => draft.onSpeedFocus("speed")}
             onChange={(event) => draft.onSpeedInput("speed", event.currentTarget.value)}
@@ -248,6 +250,7 @@ export function PipeStylePanel({ node, editable, messages }: PipeStylePanelProps
             type="text"
             placeholder={msg.speedBindingKeyPlaceholder}
             disabled={!draft.directionConfigEnabled || speedMode !== "value"}
+            aria-label={msg.speedBindingKey}
             value={draft.speedDraft.speedBindingKey}
             onFocus={() => draft.onSpeedFocus("speedBindingKey")}
             onChange={(event) => draft.onSpeedInput("speedBindingKey", event.currentTarget.value)}

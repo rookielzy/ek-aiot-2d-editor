@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RefreshCw } from "@lucide/vue";
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance } from "../../../../types/schema";
@@ -15,6 +15,13 @@ const props = defineProps<{
 const store = useEditorScopedStore();
 const uiRuntime = useEditorUiRuntime();
 const messages = computed(() => uiRuntime.messages.connectionRoute);
+const errorMessage = ref("");
+watch(
+  () => props.node,
+  () => {
+    errorMessage.value = "";
+  },
+);
 const geometry = computed(() =>
   props.node.geometryData?.kind === "connection_route" ? props.node.geometryData : null,
 );
@@ -22,13 +29,17 @@ const geometry = computed(() =>
 function setMode(mode: "orthogonal" | "free"): void {
   const route = geometry.value;
   if (!props.editable || !route || route.mode === mode) return;
-  store.rerouteConnection({ connectionId: route.connectionId, routeMode: mode });
+  const result = store.rerouteConnection({ connectionId: route.connectionId, routeMode: mode });
+  errorMessage.value =
+    result.status === "failed" ? (result.domainError?.message ?? result.message) : "";
 }
 
 function reroute(): void {
   const route = geometry.value;
   if (!props.editable || !route) return;
-  store.rerouteConnection({ connectionId: route.connectionId });
+  const result = store.rerouteConnection({ connectionId: route.connectionId });
+  errorMessage.value =
+    result.status === "failed" ? (result.domainError?.message ?? result.message) : "";
 }
 </script>
 
@@ -60,6 +71,7 @@ function reroute(): void {
         geometry.waypoints.length
       }}</span>
     </div>
+    <div v-if="errorMessage" role="alert" :class="ui.warningText">{{ errorMessage }}</div>
     <button
       type="button"
       class="flex min-h-11 w-full min-w-0 items-center justify-center gap-2"

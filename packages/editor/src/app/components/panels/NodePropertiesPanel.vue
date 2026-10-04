@@ -107,11 +107,13 @@ const selectedMaterialWarning = computed(() => {
       />
       <VisualConnectionPromotionPanel
         v-if="selectedNode.type === 'pipe_path'"
+        :key="selectedNode.id"
         :node="selectedNode"
         :editable="props.editable"
       />
       <ConnectionRoutePanel
         v-if="selectedNode.type === 'connection_route'"
+        :key="selectedNode.id"
         :node="selectedNode"
         :editable="props.editable"
       />

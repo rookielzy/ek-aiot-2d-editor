@@ -16,6 +16,7 @@ import { NodeBusinessPanel } from "./node/NodeBusinessPanel";
 import { NodeGeometryPanel } from "./node/NodeGeometryPanel";
 import { NodeIdentityPanel } from "./node/NodeIdentityPanel";
 import { PipeStylePanel } from "./node/PipeStylePanel";
+import { VisualConnectionPromotionPanel } from "./node/VisualConnectionPromotionPanel";
 import { ConnectionRoutePanel } from "./node/ConnectionRoutePanel";
 import { HelperText, PanelCard, PanelSectionTitle } from "./panelShared";
 
@@ -85,8 +86,22 @@ export function NodePropertiesPanel({
               <PipeStylePanel node={selectedNode} editable={editable} messages={messages} />
             ) : null}
 
+            {selectedNode.type === "pipe_path" ? (
+              <VisualConnectionPromotionPanel
+                key={selectedNode.id}
+                node={selectedNode}
+                editable={editable}
+                messages={messages}
+              />
+            ) : null}
+
             {selectedNode.type === "connection_route" ? (
-              <ConnectionRoutePanel node={selectedNode} editable={editable} messages={messages} />
+              <ConnectionRoutePanel
+                key={selectedNode.id}
+                node={selectedNode}
+                editable={editable}
+                messages={messages}
+              />
             ) : null}
 
             {selectedNode.type !== "connection_route" ? (
