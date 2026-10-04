@@ -66,6 +66,7 @@ Object.assign(window, {
       renderShell();
     },
     documents: () => controllers.map((controller) => controller.getSnapshot().document),
+    history: () => controllers.map((controller) => controller.actions.getResolvedHistoryTargets()),
     selection: () => controllers.map((controller) => [...controller.getSnapshot().selectedNodeIds]),
     stages: () => Konva.stages.filter((stage) => stage.container().isConnected),
   },

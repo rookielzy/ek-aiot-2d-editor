@@ -123,6 +123,9 @@ export interface EditorMessages {
   materials: {
     title: string;
     layersTitle: string;
+    materialSearchPlaceholder: string;
+    materialEmpty: string;
+    materialNoResults: string;
     layerSearchPlaceholder: string;
     layerEmpty: string;
     layerNoResults: string;

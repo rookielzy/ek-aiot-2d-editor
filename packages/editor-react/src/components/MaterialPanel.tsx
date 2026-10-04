@@ -1,4 +1,12 @@
-import { useId, useMemo, useState, type DragEvent, type MouseEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useId,
+  useMemo,
+  useState,
+  type DragEvent,
+  type MouseEvent,
+} from "react";
 
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
 import { useEditorController, useEditorSnapshot } from "../hooks/useEditorController";
@@ -15,6 +23,12 @@ export function MaterialPanel({ editable, messages }: MaterialPanelProps) {
   const snapshot = useEditorSnapshot();
   const materialMessages = messages.materials;
   const [activeTab, setActiveTab] = useState<"materials" | "layers">("materials");
+  const [layerSearch, setLayerSearch] = useState("");
+  const layerListRef = useRef<HTMLDivElement>(null);
+  const [materialSearch, setMaterialSearch] = useState("");
+  const filteredMaterials = snapshot.materials.filter((material) =>
+    material.name.toLocaleLowerCase().includes(materialSearch.trim().toLocaleLowerCase()),
+  );
   const instanceId = useId().replaceAll(":", "");
   const materialsTabId = `ek-materials-tab-${instanceId}`;
   const layersTabId = `ek-layers-tab-${instanceId}`;
@@ -31,6 +45,17 @@ export function MaterialPanel({ editable, messages }: MaterialPanelProps) {
         .map(({ node }) => node),
     [snapshot.document.nodes],
   );
+
+  const filteredLayerNodes = layerNodes.filter((node) =>
+    node.name.toLocaleLowerCase().includes(layerSearch.trim().toLocaleLowerCase()),
+  );
+  useEffect(() => {
+    if (activeTab !== "layers" || snapshot.selectedNodeIds.length !== 1) return;
+    const selected = [
+      ...(layerListRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? []),
+    ].find((element) => element.dataset.nodeId === snapshot.selectedNodeIds[0]);
+    selected?.scrollIntoView?.({ block: "nearest" });
+  }, [activeTab, snapshot.selectedNodeIds, layerSearch]);
 
   function resolveNodeTypeName(nodeType: string): string {
     const material = snapshot.materials.find((item) => item.type === nodeType);
@@ -72,7 +97,10 @@ export function MaterialPanel({ editable, messages }: MaterialPanelProps) {
       onValueChange={(value) => setActiveTab(value as "materials" | "layers")}
       asChild
     >
-      <aside className="ek-editor-react__material-panel" aria-label={materialMessages.title}>
+      <aside
+        className="ek-editor-react__material-panel ek-resource-panel"
+        aria-label={materialMessages.title}
+      >
         <TabsList aria-label={materialMessages.title}>
           <TabsTrigger
             value="materials"
@@ -97,46 +125,81 @@ export function MaterialPanel({ editable, messages }: MaterialPanelProps) {
         <TabsContent value="materials" asChild>
           <div
             id={materialsPanelId}
-            className="ek-editor-react__material-list"
+            className="ek-resource-content"
             role="tabpanel"
             aria-labelledby={materialsTabId}
           >
-            {snapshot.materials.map((material) => (
-              <div
-                key={material.type}
-                className="ek-editor-react__material-card"
-                draggable={editable}
-                aria-disabled={!editable}
-                aria-label={material.name}
-                onDragStart={(event) => onMaterialDragStart(material.type, event)}
-              >
-                {material.thumbnail ? (
-                  <img
-                    className="ek-editor-react__material-thumb"
-                    src={material.thumbnail}
-                    alt={material.name}
-                    draggable={false}
-                  />
-                ) : null}
-                <span className="ek-editor-react__material-name">{material.name}</span>
-              </div>
-            ))}
+            <div className="ek-resource-search">
+              <input
+                type="search"
+                aria-label={materialMessages.materialSearchPlaceholder ?? "搜索物料"}
+                placeholder={materialMessages.materialSearchPlaceholder ?? "搜索物料"}
+                value={materialSearch}
+                onChange={(event) => setMaterialSearch(event.target.value)}
+              />
+            </div>
+            <div className="ek-editor-react__material-list ek-resource-list">
+              {filteredMaterials.length === 0 ? (
+                <div role="status" className="ek-editor-react__layer-empty">
+                  {snapshot.materials.length === 0
+                    ? (materialMessages.materialEmpty ?? "暂无可用物料")
+                    : (materialMessages.materialNoResults ?? "没有匹配的物料")}
+                </div>
+              ) : null}
+              {filteredMaterials.map((material) => (
+                <div
+                  key={material.type}
+                  className="ek-editor-react__material-card ek-resource-material"
+                  draggable={editable}
+                  aria-disabled={!editable}
+                  aria-label={material.name}
+                  onDragStart={(event) => onMaterialDragStart(material.type, event)}
+                >
+                  {material.thumbnail ? (
+                    <img
+                      className="ek-editor-react__material-thumb"
+                      src={material.thumbnail}
+                      alt={material.name}
+                      draggable={false}
+                    />
+                  ) : null}
+                  <span className="ek-editor-react__material-name">{material.name}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </TabsContent>
         <TabsContent value="layers" asChild>
-          <div id={layersPanelId} role="tabpanel" aria-labelledby={layersTabId}>
+          <div
+            className="ek-resource-content"
+            id={layersPanelId}
+            role="tabpanel"
+            aria-labelledby={layersTabId}
+          >
+            <div className="ek-resource-search">
+              <input
+                type="search"
+                aria-label={materialMessages.layerSearchPlaceholder ?? "搜索画布对象"}
+                placeholder={materialMessages.layerSearchPlaceholder ?? "搜索画布对象"}
+                value={layerSearch}
+                onChange={(event) => setLayerSearch(event.target.value)}
+              />
+            </div>
             <div
-              className="ek-editor-react__layer-list"
+              ref={layerListRef}
+              className="ek-editor-react__layer-list ek-resource-list"
               role="listbox"
               aria-label={materialMessages.layersTitle ?? "图层"}
               aria-multiselectable="true"
             >
-              {layerNodes.length === 0 ? (
+              {filteredLayerNodes.length === 0 ? (
                 <div className="ek-editor-react__layer-empty">
-                  {materialMessages.layerEmpty ?? "画布中暂无对象"}
+                  {layerNodes.length === 0
+                    ? (materialMessages.layerEmpty ?? "画布中暂无对象")
+                    : (materialMessages.layerNoResults ?? "没有匹配的画布对象")}
                 </div>
               ) : (
-                layerNodes.map((node) => {
+                filteredLayerNodes.map((node) => {
                   const material = snapshot.materials.find((item) => item.type === node.type);
                   const selected = snapshot.selectedNodeIds.includes(node.id);
                   return (
@@ -146,7 +209,7 @@ export function MaterialPanel({ editable, messages }: MaterialPanelProps) {
                       role="option"
                       data-testid="layer-item"
                       data-node-id={node.id}
-                      className="ek-editor-react__layer-item"
+                      className="ek-editor-react__layer-item ek-resource-layer"
                       aria-selected={selected}
                       disabled={!editable}
                       onClick={(event) => onLayerClick(node.id, event)}

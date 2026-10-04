@@ -110,6 +110,11 @@ export interface ReactEditorMessages {
   materials: {
     title: string;
     layersTitle?: string;
+    materialSearchPlaceholder?: string;
+    materialEmpty?: string;
+    materialNoResults?: string;
+    layerSearchPlaceholder?: string;
+    layerNoResults?: string;
     layerEmpty?: string;
     unnamedObject?: string;
     hiddenObject?: string;
@@ -560,6 +565,11 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
   materials: {
     title: "物料",
     layersTitle: "图层",
+    materialSearchPlaceholder: "搜索物料",
+    materialEmpty: "暂无可用物料",
+    materialNoResults: "没有匹配的物料",
+    layerSearchPlaceholder: "搜索画布对象",
+    layerNoResults: "没有匹配的画布对象",
     layerEmpty: "画布中暂无对象",
     unnamedObject: "未命名对象",
     hiddenObject: "已隐藏",

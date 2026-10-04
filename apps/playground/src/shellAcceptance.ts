@@ -69,6 +69,7 @@ Object.assign(window, {
       mode.value = value;
     },
     documents: () => stores.map((store) => store.exportDocument()),
+    history: () => stores.map((store) => store.getResolvedHistoryTargets()),
     selection: () => stores.map((store) => [...store.selectedNodeIds]),
     stages: () => Konva.stages.filter((stage) => stage.container().isConnected),
   },

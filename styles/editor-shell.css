@@ -58,6 +58,7 @@
 }
 .ek-shell-panel--left {
   @apply left-14;
+  width: min(19rem, calc(100% - 6.5rem));
   border-right: 1px solid var(--ek-panel-border);
 }
 .ek-shell-panel--right {
@@ -195,4 +196,51 @@
 }
 .ek-ui-tabs-content[hidden] {
   @apply hidden;
+}
+
+.ek-shell-panel-body > .ek-resource-panel {
+  @apply flex flex-col min-h-0 overflow-hidden p-0;
+}
+.ek-resource-panel > .ek-resource-content {
+  @apply flex flex-col flex-1 min-h-0 overflow-hidden;
+}
+.ek-resource-panel > .ek-resource-content[hidden] {
+  @apply hidden;
+}
+.ek-resource-search {
+  @apply flex-none p-3;
+  border-bottom: 1px solid var(--ek-panel-border);
+}
+.ek-resource-search input {
+  @apply h-11 w-full rounded py-2 px-2 text-xs;
+  border: 1px solid var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+  color: var(--ek-text-primary);
+}
+.ek-resource-search input::placeholder {
+  color: var(--ek-text-muted);
+}
+.ek-resource-panel .ek-resource-list {
+  @apply flex-1 min-h-0 overflow-y-auto p-3 m-0;
+}
+.ek-resource-panel .ek-resource-material {
+  @apply min-h-11 rounded p-2;
+  background: var(--ek-panel-surface);
+}
+.ek-resource-panel .ek-resource-layer {
+  @apply min-h-14 rounded p-2;
+  background: var(--ek-panel-surface);
+}
+.ek-resource-layer img,
+.ek-resource-layer .ek-editor-react__layer-glyph {
+  @apply h-6 w-6;
+}
+.ek-resource-panel .ek-resource-layer[aria-selected="true"],
+.ek-resource-panel .ek-resource-layer:hover:not(:disabled) {
+  background: var(--ek-accent-soft);
+}
+
+.ek-resource-panel .ek-editor-react__material-list,
+.ek-resource-panel .ek-editor-react__layer-list {
+  gap: 0.25rem;
 }

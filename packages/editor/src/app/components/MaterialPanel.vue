@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/tabs";
-import { EyeOff, Search, Shapes } from "@lucide/vue";
+import { EyeOff, Shapes } from "@lucide/vue";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 
 import { setMaterialDragPayload } from "../../materials/dnd";
@@ -17,6 +17,11 @@ const store = useEditorScopedStore();
 const uiRuntime = useEditorUiRuntime();
 const activeTab = ref<"materials" | "layers">("materials");
 const layerSearch = ref("");
+const materialSearch = ref("");
+const filteredMaterials = computed(() => {
+  const query = materialSearch.value.trim().toLocaleLowerCase();
+  return store.materials.filter((material) => material.name.toLocaleLowerCase().includes(query));
+});
 const layerItemElements = useTemplateRef<HTMLElement[]>("layerItems");
 const layerNodes = computed(() =>
   store.nodes
@@ -34,7 +39,7 @@ const filteredLayerNodes = computed(() => {
 });
 const selectedNodeIdSet = computed(() => new Set(store.selectedNodeIds));
 
-watch([activeTab, () => store.selectedNodeIds], async ([tab, selectedNodeIds]) => {
+watch([activeTab, () => store.selectedNodeIds, layerSearch], async ([tab, selectedNodeIds]) => {
   const selectedNodeId = selectedNodeIds.length === 1 ? selectedNodeIds[0] : null;
   if (tab !== "layers" || !selectedNodeId) return;
   await nextTick();
@@ -90,7 +95,7 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
 <template>
   <Tabs v-model="activeTab" :unmount-on-hide="false" as-child>
     <aside
-      class="flex min-h-0 w-60 shrink-0 flex-col border-r border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)]"
+      class="ek-resource-panel flex min-h-0 w-60 shrink-0 flex-col border-r border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)]"
     >
       <TabsList :aria-label="uiRuntime.messages.materials.title">
         <TabsTrigger
@@ -108,29 +113,55 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
       </TabsList>
 
       <TabsContent value="materials" as-child>
-        <div class="min-h-0 flex-1 overflow-y-auto p-3">
-          <div class="space-y-1">
+        <div class="ek-resource-content">
+          <div class="ek-resource-search">
+            <label class="relative block">
+              <input
+                v-model="materialSearch"
+                type="search"
+                :aria-label="uiRuntime.messages.materials.materialSearchPlaceholder"
+                :placeholder="uiRuntime.messages.materials.materialSearchPlaceholder"
+                class="h-11 w-full rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)] py-2 px-2 text-xs text-[var(--ek-text-primary)] placeholder:text-[var(--ek-text-muted)]"
+              />
+            </label>
+          </div>
+          <div class="ek-resource-list">
             <div
-              v-for="m in store.materials"
-              :key="m.type"
-              :class="[
-                ui.card,
-                'text-xs text-[var(--ek-text-primary)]',
-                editable ? 'cursor-grab active:cursor-grabbing' : 'cursor-not-allowed opacity-60',
-              ]"
-              :draggable="editable"
-              @dragstart="editable ? onMaterialDragStart(m, $event) : undefined"
+              v-if="filteredMaterials.length === 0"
+              :class="[ui.card, ui.helperText, 'text-center']"
+              role="status"
             >
-              <div class="flex items-center gap-2">
-                <img
-                  v-if="m.thumbnail"
-                  :src="m.thumbnail"
-                  :alt="m.name"
-                  class="h-6 w-6 shrink-0 rounded object-contain"
-                  draggable="false"
-                />
-                <div class="min-w-0 flex-1 truncate">
-                  {{ m.name }}
+              {{
+                store.materials.length === 0
+                  ? uiRuntime.messages.materials.materialEmpty
+                  : uiRuntime.messages.materials.materialNoResults
+              }}
+            </div>
+            <div v-else class="space-y-1">
+              <div
+                v-for="m in filteredMaterials"
+                :key="m.type"
+                :class="[
+                  ui.card,
+                  'ek-resource-material text-xs text-[var(--ek-text-primary)]',
+                  editable ? 'cursor-grab active:cursor-grabbing' : 'cursor-not-allowed opacity-60',
+                ]"
+                :draggable="editable"
+                :aria-label="m.name"
+                :aria-disabled="!editable"
+                @dragstart="editable ? onMaterialDragStart(m, $event) : undefined"
+              >
+                <div class="flex items-center gap-2">
+                  <img
+                    v-if="m.thumbnail"
+                    :src="m.thumbnail"
+                    :alt="m.name"
+                    class="h-6 w-6 shrink-0 rounded object-contain"
+                    draggable="false"
+                  />
+                  <div class="min-w-0 flex-1 truncate">
+                    {{ m.name }}
+                  </div>
                 </div>
               </div>
             </div>
@@ -138,26 +169,21 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
         </div>
       </TabsContent>
       <TabsContent value="layers" as-child>
-        <div class="flex min-h-0 flex-1 flex-col">
-          <div class="shrink-0 border-b border-[var(--ek-panel-border)] p-3">
+        <div class="ek-resource-content">
+          <div class="ek-resource-search">
             <label class="relative block">
-              <Search
-                :size="15"
-                class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--ek-text-muted)]"
-                aria-hidden="true"
-              />
               <input
                 v-model="layerSearch"
                 type="search"
                 data-testid="layer-search"
                 :aria-label="uiRuntime.messages.materials.layerSearchPlaceholder"
                 :placeholder="uiRuntime.messages.materials.layerSearchPlaceholder"
-                class="h-11 w-full rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)] py-2 pl-8 pr-2 text-xs text-[var(--ek-text-primary)] placeholder:text-[var(--ek-text-muted)]"
+                class="h-11 w-full rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)] py-2 px-2 text-xs text-[var(--ek-text-primary)] placeholder:text-[var(--ek-text-muted)]"
               />
             </label>
           </div>
 
-          <div class="min-h-0 flex-1 overflow-y-auto p-3">
+          <div class="ek-resource-list">
             <div
               v-if="filteredLayerNodes.length === 0"
               :class="[ui.card, ui.helperText, 'text-center']"
@@ -181,7 +207,7 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
                 :disabled="!editable"
                 :class="[
                   ui.card,
-                  'min-h-14 w-full text-left text-xs text-[var(--ek-text-primary)]',
+                  'ek-resource-layer w-full text-left text-xs text-[var(--ek-text-primary)]',
                   selectedNodeIdSet.has(node.id)
                     ? 'border-[var(--ek-accent)] bg-[var(--ek-accent-soft)]'
                     : editable
@@ -196,12 +222,12 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
                     v-if="resolveNodeMaterial(node.type)?.thumbnail"
                     :src="resolveNodeMaterial(node.type)?.thumbnail"
                     :alt="resolveNodeTypeName(node.type)"
-                    class="h-8 w-8 shrink-0 rounded object-contain"
+                    class="h-6 w-6 shrink-0 rounded object-contain"
                     draggable="false"
                   />
                   <span
                     v-else
-                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-[var(--ek-panel-bg)] text-[var(--ek-text-muted)]"
+                    class="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[var(--ek-panel-bg)] text-[var(--ek-text-muted)]"
                   >
                     <Shapes :size="16" aria-hidden="true" />
                   </span>

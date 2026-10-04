@@ -294,3 +294,277 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
     host.remove();
   });
 });
+
+it("searches materials by configured names without changing the document", async () => {
+  const controller = createEditorController({ initialDocument: createDoc() });
+  const { container, root } = await render(
+    <ReactEditorShell
+      controller={controller}
+      messages={{
+        materials: {
+          rect: "Rectangle",
+          materialSearchPlaceholder: "Find materials",
+          materialNoResults: "No matching materials",
+        },
+      }}
+    />,
+  );
+  try {
+    const before = controller.exportDocument();
+    const search = container.querySelector<HTMLInputElement>('input[aria-label="Find materials"]');
+    expect(search).not.toBeNull();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        search,
+        "  RECTANGLE  ",
+      );
+      search!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(
+      [...container.querySelectorAll('[draggable="true"]')].map((e) =>
+        e.getAttribute("aria-label"),
+      ),
+    ).toEqual(["Rectangle"]);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        search,
+        "unmatched",
+      );
+      search!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(container.textContent).toContain("No matching materials");
+    expect(controller.exportDocument()).toEqual(before);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("searches layers and applies Shift selection to the real document", async () => {
+  const first = createRectNode({ id: "first" });
+  first.name = "Upper";
+  first.visual.zIndex = 10;
+  const second = createRectNode({ id: "second" });
+  second.name = "Lower";
+  const controller = createEditorController({ initialDocument: createDoc([second, first]) });
+  const { container, root } = await render(<ReactEditorShell controller={controller} />);
+  try {
+    await click(
+      [...container.querySelectorAll('[role="tab"]')].find((e) => e.textContent === "图层") ?? null,
+    );
+    const options = () => [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+    expect(options().map((e) => e.textContent?.includes("Upper"))).toEqual([true, false]);
+    await click(options()[0]!);
+    await act(async () =>
+      options()[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })),
+    );
+    expect(controller.getSnapshot().selectedNodeIds).toEqual(["first", "second"]);
+    expect(options().map((e) => e.getAttribute("aria-selected"))).toEqual(["true", "true"]);
+    const search = container.querySelector<HTMLInputElement>('input[aria-label="搜索画布对象"]');
+    expect(search).not.toBeNull();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        search,
+        "lower",
+      );
+      search!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(options()).toHaveLength(1);
+    await click(options()[0]!);
+    expect(controller.getSnapshot().selectedNodeIds).toEqual(["second"]);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        search,
+        "unmatched",
+      );
+      search!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(container.textContent).toContain("没有匹配的画布对象");
+    expect(controller.exportDocument().nodes).toEqual([second, first]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it.each(["append", "replace"] as const)(
+  "creates undoable host materials through the shell (%s)",
+  async (materialMergeStrategy) => {
+    const controller = createEditorController({
+      initialDocument: createDoc([createRectNode({ id: "existing" })]),
+    });
+    const stage = createMockStageHandle();
+    vi.mocked(stage.clientToWorldPoint).mockReturnValue({ x: 300, y: 220 });
+    vi.mocked(createStage).mockReturnValue(stage);
+    const { container, root } = await render(
+      <ReactEditorShell
+        controller={controller}
+        materialMergeStrategy={materialMergeStrategy}
+        materials={[
+          {
+            type: "rect",
+            name: "Host rectangle",
+            category: "sensor",
+            thumbnail: "",
+            defaultVisual: { width: 80, height: 60, renderType: "rect" },
+          },
+          {
+            type: "host_sensor",
+            name: "Host sensor",
+            category: "sensor",
+            thumbnail: "",
+            defaultVisual: { width: 40, height: 40, renderType: "rect" },
+          },
+        ]}
+      />,
+    );
+    const settle = async (action: () => void) => {
+      await act(async () => {
+        action();
+      });
+    };
+    const getDocument = () => controller.exportDocument();
+    const selection = () => [...controller.getSnapshot().selectedNodeIds];
+    const history = () => controller.actions.getResolvedHistoryTargets();
+    const undo = () => controller.actions.undo();
+    const redo = () => controller.actions.redo();
+    const canvas = vi.mocked(createStage).mock.calls.at(-1)![0] as HTMLElement;
+    try {
+      const before = getDocument();
+      const cards = () => [...container.querySelectorAll<HTMLElement>('[draggable="true"]')];
+      expect(cards().filter((e) => e.getAttribute("aria-label") === "Host rectangle")).toHaveLength(
+        1,
+      );
+      expect(cards().some((e) => e.getAttribute("aria-label") === "矩形")).toBe(false);
+      expect(cards().some((e) => e.getAttribute("aria-label") === "圆形")).toBe(
+        materialMergeStrategy === "append",
+      );
+      const data = new Map<string, string>();
+      const dataTransfer = {
+        setData: (key: string, value: string) => data.set(key, value),
+        getData: (key: string) => data.get(key) ?? "",
+        effectAllowed: "none",
+      };
+      const drag = (target: HTMLElement, type: string) => {
+        const event = new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          clientX: 500,
+          clientY: 400,
+        });
+        Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+        target.dispatchEvent(event);
+      };
+      const drop = async () => {
+        await settle(() =>
+          drag(
+            cards().find((e) => e.getAttribute("aria-label") === "Host rectangle")!,
+            "dragstart",
+          ),
+        );
+        await settle(() => drag(canvas, "drop"));
+        await settle(() =>
+          drag(cards().find((e) => e.getAttribute("aria-label") === "Host rectangle")!, "dragend"),
+        );
+      };
+      await drop();
+      const added = getDocument().nodes.at(-1)!;
+      expect(getDocument().nodes).toHaveLength(before.nodes.length + 1);
+      expect(added.type).toBe("rect");
+      expect(added.visual).toMatchObject({ x: 260, y: 190, width: 80, height: 60 });
+      expect(selection()).toEqual([added.id]);
+      expect(history().undoTarget?.commandType).toBe("node.add-from-material");
+      await settle(undo);
+      expect(getDocument()).toEqual(before);
+      await settle(redo);
+      expect(getDocument().nodes.at(-1)?.id).toBe(added.id);
+      const resourceButton = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="资源面板"]',
+      )!;
+      await settle(() => resourceButton.click());
+      await settle(() => resourceButton.click());
+      await drop();
+      expect(getDocument().nodes).toHaveLength(before.nodes.length + 2);
+      await settle(() =>
+        [...container.querySelectorAll<HTMLElement>('[role="tab"]')]
+          .find((e) => e.textContent?.trim() === "图层")!
+          .click(),
+      );
+      const options = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+      await settle(() => options[0]!.click());
+      await settle(() =>
+        options[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })),
+      );
+      expect(selection()).toHaveLength(2);
+      expect(options.slice(0, 2).map((e) => e.getAttribute("aria-selected"))).toEqual([
+        "true",
+        "true",
+      ]);
+      await settle(() =>
+        options[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })),
+      );
+      expect(selection()).toHaveLength(1);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  },
+);
+
+it.each(["edit", "preview", "display"] as const)(
+  "explains empty/missing materials and protects creation (%s)",
+  async (mode) => {
+    const node = createRectNode({ id: "missing" });
+    node.type = "missing-material";
+    const controller = createEditorController({ initialDocument: createDoc([node]) });
+    const { container, root } = await render(
+      <ReactEditorShell
+        controller={controller}
+        materials={[]}
+        materialMergeStrategy="replace"
+        mode={mode}
+        layout="full"
+      />,
+    );
+    const settle = async (action: () => void) => {
+      await act(async () => {
+        action();
+      });
+    };
+    const getDocument = () => controller.exportDocument();
+    const selection = () => [...controller.getSnapshot().selectedNodeIds];
+    const canvas = vi.mocked(createStage).mock.calls.at(-1)![0] as HTMLElement;
+    try {
+      expect(container.textContent).toContain("暂无可用物料");
+      await settle(() =>
+        [...container.querySelectorAll<HTMLElement>('[role="tab"]')]
+          .find((e) => e.textContent?.trim() === "图层")!
+          .click(),
+      );
+      const missing = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
+        (e) => e.textContent?.includes("未知类型"),
+      )!;
+      expect(missing).toBeDefined();
+      expect(missing.disabled).toBe(mode !== "edit");
+      await settle(() => missing.click());
+      expect(selection()).toHaveLength(mode === "edit" ? 1 : 0);
+      const before = getDocument();
+      const event = new MouseEvent("drop", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 300,
+        clientY: 220,
+      });
+      Object.defineProperty(event, "dataTransfer", { value: { getData: () => "rect" } });
+      await settle(() => canvas.dispatchEvent(event));
+      expect(getDocument()).toEqual(before);
+      await settle(() =>
+        controller.resetDocument(createDoc(), { lifecycleType: "reset", reason: "test" }),
+      );
+      expect(container.textContent).toContain("画布中暂无对象");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  },
+);

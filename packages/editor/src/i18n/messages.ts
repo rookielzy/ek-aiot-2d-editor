@@ -97,6 +97,9 @@ export const ZH_CN_MESSAGES = {
   materials: {
     title: "物料",
     layersTitle: "图层",
+    materialSearchPlaceholder: "搜索物料",
+    materialEmpty: "暂无可用物料",
+    materialNoResults: "没有匹配的物料",
     layerSearchPlaceholder: "搜索画布对象",
     layerEmpty: "画布中暂无对象",
     layerNoResults: "没有匹配的画布对象",
@@ -585,6 +588,9 @@ export const EN_US_MESSAGES = {
   materials: {
     title: "Materials",
     layersTitle: "Layers",
+    materialSearchPlaceholder: "Search materials",
+    materialEmpty: "No materials available",
+    materialNoResults: "No matching materials",
     layerSearchPlaceholder: "Search canvas objects",
     layerEmpty: "No canvas objects",
     layerNoResults: "No matching canvas objects",
