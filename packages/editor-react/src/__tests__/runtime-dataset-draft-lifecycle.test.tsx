@@ -131,9 +131,7 @@ function labeledInput(container: Element, text: string): HTMLInputElement {
 }
 
 function nameInput(container: Element): HTMLInputElement {
-  const input = container.querySelector(".ek-editor-react__dataset-name-field input");
-  if (!(input instanceof HTMLInputElement)) throw new Error("Missing dataset name input");
-  return input;
+  return labeledInput(container, "名称");
 }
 
 afterEach(async () => {
@@ -180,18 +178,12 @@ describe("runtime dataset draft lifecycle", () => {
     expect(nameInput(container).value).toBe("One");
 
     await inputText(nameInput(container), "Switch-canceled");
-    const secondItem = [...container.querySelectorAll(".ek-editor-react__dataset-item")].find(
-      (item) => item.textContent?.includes("Two"),
-    );
+    const secondItem = container.querySelector('button[aria-label="Two"]');
     await click(secondItem ?? null);
     expect(patchDataset).toHaveBeenCalledTimes(2);
     expect(nameInput(container).value).toBe("Two");
 
-    await click(
-      [...container.querySelectorAll(".ek-editor-react__dataset-item")].find((item) =>
-        item.textContent?.includes("One"),
-      ) ?? null,
-    );
+    await click(container.querySelector('button[aria-label="One"]'));
     await inputText(nameInput(container), "Undo-canceled");
     await act(async () => {
       controller.actions.undo();

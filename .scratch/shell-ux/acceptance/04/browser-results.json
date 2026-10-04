@@ -1,0 +1,26 @@
+[
+  {
+    "framework": "vue",
+    "config_fields": true,
+    "real_http_request": true,
+    "crud_selection_history": true,
+    "pointer_draft_cancellation": true,
+    "outside_dismiss_cancellation": true,
+    "widths": [375, 768, 1024, 1440],
+    "themes": ["light", "dark"],
+    "focus_trap_restore": true,
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "config_fields": true,
+    "real_http_request": true,
+    "crud_selection_history": true,
+    "pointer_draft_cancellation": true,
+    "outside_dismiss_cancellation": true,
+    "widths": [375, 768, 1024, 1440],
+    "themes": ["light", "dark"],
+    "focus_trap_restore": true,
+    "errors": []
+  }
+]

@@ -61,6 +61,18 @@ const testSession = useRuntimeDatasetTestSession({
 
 const selectedDataset = computed(() => drafts.selectedDataset.value);
 const selectedDraft = computed(() => drafts.selectedDraft.value);
+const selectedIndex = computed(() =>
+  datasets.value.findIndex((dataset) => dataset.id === drafts.selectedDatasetId.value),
+);
+
+function cancelBeforeDiscreteAction(event: PointerEvent): void {
+  if (!(event.target instanceof Element)) return;
+  if (event.target.closest('button, select, input[type="checkbox"]')) drafts.cancelActiveDraft();
+}
+
+function cancelBeforeOverlayDismiss(event: PointerEvent): void {
+  if (event.target === event.currentTarget) drafts.cancelActiveDraft();
+}
 const testVariables = computed(() => testSession.variables.value);
 const selectedResult = computed(() => {
   const id = drafts.selectedDatasetId.value;
@@ -127,11 +139,14 @@ watch(
         :style="[uiRuntime.cssVars, { display: 'contents' }]"
         :data-ek-theme="uiRuntime.resolvedTheme"
       >
-        <SheetOverlay class="fixed inset-0 z-50 flex justify-end bg-black/25">
+        <SheetOverlay
+          class="fixed inset-0 z-50 flex justify-end bg-black/25"
+          @pointerdown.capture="cancelBeforeOverlayDismiss"
+        >
           <SheetContent
             aria-modal="true"
             :aria-describedby="undefined"
-            class="flex h-full w-full max-w-5xl flex-col border-l border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-2xl"
+            class="flex h-full w-full max-w-5xl flex-col border-l border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-xs text-[var(--ek-text-primary)] shadow-2xl"
             :style="uiRuntime.cssVars"
             @open-auto-focus="
               (event) => {
@@ -150,6 +165,8 @@ watch(
                 if (!event.defaultPrevented && drafts.cancelActiveDraft()) event.preventDefault();
               }
             "
+            @pointerdown.capture="cancelBeforeDiscreteAction"
+            @pointer-down-outside="drafts.cancelActiveDraft()"
           >
             <header
               class="flex h-12 shrink-0 items-center justify-between border-b border-[var(--ek-panel-border)] px-3"
@@ -183,7 +200,7 @@ watch(
                 :on-set-enabled="drafts.setDatasetEnabled"
               />
 
-              <main class="min-h-0 flex-1 overflow-auto p-3">
+              <main class="min-h-0 min-w-0 flex-1 overflow-auto p-3">
                 <div v-if="!selectedDraft" :class="[ui.card, ui.helperText]">
                   {{ messages.empty }}
                 </div>
@@ -191,7 +208,7 @@ watch(
                 <div v-else class="space-y-3">
                   <section :class="ui.card">
                     <div class="flex flex-wrap items-start justify-between gap-3">
-                      <label class="block min-w-64 flex-1">
+                      <label class="block min-w-0 flex-1 basis-64">
                         <div :class="ui.fieldLabel">{{ messages.name }}</div>
                         <input
                           :class="ui.input"
@@ -211,7 +228,7 @@ watch(
                         <button
                           type="button"
                           :class="ui.buttonSecondary"
-                          :disabled="!editable"
+                          :disabled="!editable || selectedIndex <= 0"
                           @click="drafts.moveSelectedDataset(-1)"
                         >
                           {{ messages.moveUp }}
@@ -219,7 +236,7 @@ watch(
                         <button
                           type="button"
                           :class="ui.buttonSecondary"
-                          :disabled="!editable"
+                          :disabled="!editable || selectedIndex >= datasets.length - 1"
                           @click="drafts.moveSelectedDataset(1)"
                         >
                           {{ messages.moveDown }}
@@ -234,7 +251,10 @@ watch(
                         </button>
                         <button
                           type="button"
-                          :class="ui.buttonDangerText"
+                          :class="[
+                            ui.buttonDangerText,
+                            'rounded border-0 bg-transparent px-2 py-1',
+                          ]"
                           :disabled="!editable"
                           @click="drafts.removeSelectedDataset"
                         >

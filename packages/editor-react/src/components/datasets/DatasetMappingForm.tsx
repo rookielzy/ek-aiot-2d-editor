@@ -55,13 +55,14 @@ export function DatasetMappingForm({
   }
 
   return (
-    <section className="ek-editor-react__panel-card">
+    <section className="ek-editor-react__panel-card" aria-label={copy.mapping}>
       <div className="ek-editor-react__panel-title">{copy.mapping}</div>
 
       <div className="ek-editor-react__field-grid ek-editor-react__field-grid--3">
         <label className="ek-editor-react__field">
           <span className="ek-editor-react__field-label">{copy.mode}</span>
           <select
+            aria-label={copy.mode}
             className="ek-editor-react__select"
             disabled={!editable}
             value={draft.mappingMode}

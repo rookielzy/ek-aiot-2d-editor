@@ -139,7 +139,286 @@ function createStageHandle(): StageHandle {
   };
 }
 
+async function mountDatasetShell() {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const store = createEditorStore(`dataset-contract-${crypto.randomUUID()}`)();
+  createStageMock.mockReturnValue(createStageHandle());
+  const container = document.createElement("div");
+  document.body.append(container);
+  const state = reactive<{ mode: EditorModeType; layout: EditorLayoutType }>({
+    mode: EditorMode.EDIT,
+    layout: EditorLayout.FULL,
+  });
+  const app = createApp({ render: () => h(EditorShell, { storeId: store.$id, ...state }) });
+  let disposed = false;
+  app.use(pinia);
+  app.mount(container);
+  await nextTick();
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const button = (name: string) =>
+    [...(dialog() ?? container).querySelectorAll<HTMLButtonElement>("button")].find(
+      (element) => (element.getAttribute("aria-label") ?? element.textContent?.trim()) === name,
+    )!;
+  const field = (name: string) => {
+    const named = dialog().querySelector<HTMLInputElement>(`[aria-label="${name}"]`);
+    const labeled = [...dialog().querySelectorAll("label")]
+      .find(
+        (element) =>
+          element.textContent?.trim() === name ||
+          element.firstElementChild?.textContent?.trim() === name,
+      )
+      ?.querySelector<HTMLInputElement>("input, select, textarea");
+    if (!named && !labeled) throw new Error(`Missing field ${name}`);
+    return (named ?? labeled)!;
+  };
+  const click = async (name: string) => {
+    button(name).click();
+    await nextTick();
+  };
+  const input = async (name: string, value: string, terminal = "blur") => {
+    const element = field(name);
+    element.focus();
+    element.value = value;
+    element.dispatchEvent(
+      new Event(element instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }),
+    );
+    await nextTick();
+    if (terminal === "blur") element.blur();
+    else if (terminal !== "draft")
+      element.dispatchEvent(
+        new KeyboardEvent("keydown", { key: terminal, bubbles: true, cancelable: true }),
+      );
+    await nextTick();
+    return element;
+  };
+  return {
+    store,
+    state,
+    dialog,
+    button,
+    field,
+    click,
+    input,
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      app.unmount();
+      container.remove();
+    },
+  };
+}
+
+describe("EditorShell 数据源配置契约", () => {
+  it("所有请求和映射字段进入真实文档，复制、排序和删除保持明确选择", async () => {
+    const ui = await mountDatasetShell();
+    try {
+      await ui.click("数据源");
+      expect(ui.dialog().textContent).toContain("暂无数据源");
+      await ui.click("新增数据源");
+      await ui.input("名称", "North", "Enter");
+      await ui.input("URL", "https://api.test/north");
+      await ui.input("keys 参数名", "points");
+      await ui.input("轮询间隔（ms）", "7000");
+      await ui.input("超时（ms）", "4500");
+      await ui.input("JSON Body", '{"site":"north"}', "Enter");
+      await ui.click("新增 Query");
+      await ui.input("Query Key 1", "site");
+      await ui.input("Query Value 1", "north");
+      await ui.click("新增 Header");
+      await ui.input("Headers Key 1", "Accept");
+      await ui.input("Headers Value 1", "application/json");
+      await ui.input("模式", "array");
+      await ui.input("数组路径", "data.rows");
+      await ui.input("键字段", "point");
+      await ui.input("值字段", "reading");
+      expect(ui.store.exportDocument().runtimeDatasets?.[0]).toMatchObject({
+        name: "North",
+        request: {
+          method: "POST",
+          url: "https://api.test/north",
+          requiredKeysParamName: "points",
+          intervalMs: 7000,
+          timeoutMs: 4500,
+          bodyJson: '{"site":"north"}',
+          query: [{ key: "site", value: "north", enabled: true }],
+          headers: [{ key: "Accept", value: "application/json", enabled: true }],
+        },
+        mapping: {
+          mode: "array",
+          arrayPath: "data.rows",
+          keyField: "point",
+          valueField: "reading",
+        },
+      });
+      await ui.input("模式", "object");
+      await ui.input("对象路径", "data.values");
+      expect(ui.store.exportDocument().runtimeDatasets?.[0]?.mapping).toEqual({
+        mode: "object",
+        objectPath: "data.values",
+      });
+      await ui.input("方法", "GET");
+      expect(ui.store.exportDocument().runtimeDatasets?.[0]?.request.method).toBe("GET");
+      expect(ui.store.exportDocument().runtimeDatasets?.[0]?.request.bodyJson).toBeUndefined();
+      await ui.click("复制");
+      expect(ui.field("名称").value).toBe("North Copy");
+      expect(ui.button("下移").disabled).toBe(true);
+      await ui.click("上移");
+      expect(ui.store.exportDocument().runtimeDatasets?.map((item) => item.name)).toEqual([
+        "North Copy",
+        "North",
+      ]);
+      expect(ui.button("North Copy").getAttribute("aria-pressed")).toBe("true");
+      await ui.click("删除");
+      expect(ui.field("名称").value).toBe("North");
+      await ui.click("删除");
+      expect(ui.dialog().textContent).toContain("暂无数据源");
+      ui.store.undo();
+      await nextTick();
+      expect(ui.field("名称").value).toBe("North");
+    } finally {
+      ui.dispose();
+    }
+  });
+
+  it("输入取消、非法值、启停及撤销重做不产生迟到的字段提交", async () => {
+    const ui = await mountDatasetShell();
+    try {
+      await ui.click("数据源");
+      await ui.click("新增数据源");
+      await ui.input("名称", "Canonical");
+      await ui.input("名称", "Canceled", "Escape");
+      ui.field("名称").blur();
+      await nextTick();
+      expect(ui.field("名称").value).toBe("Canonical");
+      await ui.input("名称", "   ");
+      expect(ui.field("名称").value).toBe("Canonical");
+      await ui.input("轮询间隔（ms）", "");
+      expect(ui.field("轮询间隔（ms）").value).toBe("5000");
+      const before = ui.store.exportDocument();
+      const late = await ui.input("名称", "Canceled by toggle", "draft");
+      const toggle = ui.field("Canonical 启用");
+      toggle.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      late.blur();
+      toggle.click();
+      await nextTick();
+      expect(ui.store.exportDocument().runtimeDatasets?.[0]).toMatchObject({
+        name: "Canonical",
+        enabled: false,
+      });
+      ui.store.undo();
+      await nextTick();
+      expect(ui.store.exportDocument()).toEqual(before);
+      ui.store.redo();
+      await nextTick();
+      const undoLate = await ui.input("名称", "Undo-canceled", "draft");
+      ui.store.undo();
+      await nextTick();
+      undoLate.blur();
+      expect(ui.store.exportDocument()).toEqual(before);
+      const permissionLate = await ui.input("URL", "https://never.test", "draft");
+      ui.state.mode = EditorMode.PREVIEW;
+      await nextTick();
+      permissionLate.blur();
+      expect(ui.dialog()).toBeNull();
+      expect(ui.store.exportDocument()).toEqual(before);
+      ui.state.mode = EditorMode.EDIT;
+      ui.state.layout = EditorLayout.CANVAS_ONLY;
+      await nextTick();
+      await ui.click("数据源");
+      expect(ui.dialog()).not.toBeNull();
+      ui.state.mode = EditorMode.DISPLAY;
+      await nextTick();
+      expect(ui.dialog()).toBeNull();
+      expect(ui.store.exportDocument()).toEqual(before);
+    } finally {
+      ui.dispose();
+    }
+  });
+
+  it("切换目标、关闭、替换文档和卸载后，旧控件的 blur 不修改文档", async () => {
+    const ui = await mountDatasetShell();
+    try {
+      await ui.click("数据源");
+      await ui.click("新增数据源");
+      await ui.input("名称", "One");
+      await ui.click("新增数据源");
+      await ui.input("名称", "Two");
+      const switched = await ui.input("名称", "Discarded", "draft");
+      await ui.click("One");
+      switched.blur();
+      await nextTick();
+      expect(ui.field("名称").value).toBe("One");
+      const before = ui.store.exportDocument();
+      const closed = await ui.input("URL", "https://discarded.test", "draft");
+      ui.button("关闭").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      closed.blur();
+      await ui.click("关闭");
+      expect(ui.store.exportDocument()).toEqual(before);
+      await ui.click("数据源");
+      const replaced = await ui.input("名称", "Replace-canceled", "draft");
+      ui.store.resetDocument(before, "test");
+      await nextTick();
+      replaced.blur();
+      expect(ui.store.exportDocument()).toEqual(before);
+      const detached = await ui.input("名称", "Unmount-canceled", "draft");
+      ui.dispose();
+      detached.blur();
+      expect(ui.store.exportDocument()).toEqual(before);
+    } finally {
+      ui.dispose();
+    }
+  });
+});
+
 describe("EditorShell layout, theme and real canvas bridge", () => {
+  it("离散操作取消名称草稿后仍修改所选数据源，且只产生一次历史项", async () => {
+    const ui = await mountDatasetShell();
+    try {
+      await ui.click("数据源");
+      await ui.click("新增数据源");
+      const original = ui.store.exportDocument();
+      const name = await ui.input("名称", "Canceled", "draft");
+      ui.field("携带画布所需 keys").click();
+      await nextTick();
+      expect(ui.store.exportDocument().runtimeDatasets?.[0]).toMatchObject({
+        name: "HTTP Dataset",
+        request: { includeRequiredKeys: false },
+      });
+      name.blur();
+      ui.store.undo();
+      expect(ui.store.exportDocument()).toEqual(original);
+    } finally {
+      ui.dispose();
+    }
+  });
+  it("通过公开壳层提交 JSON body，Enter 只产生一次可撤销修改", async () => {
+    const ui = await mountDatasetShell();
+    try {
+      await ui.click("数据源");
+      await ui.click("新增数据源");
+      const body = await ui.input("JSON Body", '{"site":"north"}', "Enter");
+      expect(ui.store.exportDocument().runtimeDatasets?.[0]?.request.bodyJson).toBe(
+        '{"site":"north"}',
+      );
+      body.blur();
+      ui.store.undo();
+      expect(ui.store.exportDocument().runtimeDatasets?.[0]?.request.bodyJson).toBe("{}");
+      ui.store.redo();
+      expect(ui.store.exportDocument().runtimeDatasets?.[0]?.request.bodyJson).toBe(
+        '{"site":"north"}',
+      );
+    } finally {
+      ui.dispose();
+    }
+  });
   it("selects the loaded document and keeps shell state out of it", async () => {
     vi.stubGlobal(
       "ResizeObserver",

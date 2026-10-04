@@ -633,7 +633,7 @@ function parseRuntimeHttpDataset(value: JsonValue, path: string): RuntimeHttpDat
       url: requireString(requireField(requestObj, "url", requestPath), pathKey(requestPath, "url")),
       query,
       headers,
-      bodyJson,
+      ...(bodyJson === undefined ? {} : { bodyJson }),
       includeRequiredKeys: requireBoolean(
         requireField(requestObj, "includeRequiredKeys", requestPath),
         pathKey(requestPath, "includeRequiredKeys"),

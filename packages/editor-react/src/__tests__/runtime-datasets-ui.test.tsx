@@ -13,6 +13,8 @@ vi.mock("@ek-aiot/2d-editor-core", async (importOriginal) => {
 import {
   EditorLayout,
   EditorMode,
+  type EditorMode as EditorModeType,
+  type EditorLayout as EditorLayoutType,
   EditorSchemaVersion,
   RuntimeHttpDatasetMethod,
   createDefaultCanvasConfig,
@@ -140,6 +142,87 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+async function mountDatasetShell() {
+  const controller = createEditorController();
+  let mode: EditorModeType = EditorMode.EDIT;
+  let layout: EditorLayoutType = EditorLayout.FULL;
+  let disposed = false;
+  const { container, root } = await render(
+    <ReactEditorShell controller={controller} mode={mode} layout={layout} />,
+  );
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const button = (name: string) =>
+    [...(dialog() ?? container).querySelectorAll<HTMLButtonElement>("button")].find(
+      (element) => (element.getAttribute("aria-label") ?? element.textContent?.trim()) === name,
+    )!;
+  const field = (name: string) => {
+    const named = dialog().querySelector<HTMLInputElement>(`[aria-label="${name}"]`);
+    const labeled = [...dialog().querySelectorAll("label")]
+      .find(
+        (element) =>
+          element.textContent?.trim() === name ||
+          element.firstElementChild?.textContent?.trim() === name,
+      )
+      ?.querySelector<HTMLInputElement>("input, select, textarea");
+    if (!named && !labeled) throw new Error(`Missing field ${name}`);
+    return (named ?? labeled)!;
+  };
+  const input = async (name: string, value: string, terminal = "blur") => {
+    const element = field(name);
+    await act(async () => {
+      element.focus();
+      setNativeValue(element, value);
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+      element.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      if (terminal === "blur") element.blur();
+      else if (terminal !== "draft")
+        element.dispatchEvent(
+          new KeyboardEvent("keydown", { key: terminal, bubbles: true, cancelable: true }),
+        );
+    });
+    return element;
+  };
+  const rerender = async () => {
+    await act(async () => {
+      root.render(<ReactEditorShell controller={controller} mode={mode} layout={layout} />);
+    });
+  };
+  return {
+    controller,
+    dialog,
+    button,
+    field,
+    input,
+    click: (name: string) => click(button(name)),
+    undo: async () => {
+      await act(async () => {
+        controller.actions.undo();
+      });
+    },
+    redo: async () => {
+      await act(async () => {
+        controller.actions.redo();
+      });
+    },
+    setMode: async (value: EditorModeType) => {
+      mode = value;
+      await rerender();
+    },
+    setLayout: async (value: EditorLayoutType) => {
+      layout = value;
+      await rerender();
+    },
+    dispose: async () => {
+      if (disposed) return;
+      disposed = true;
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
+}
+
 describe("React HTTP data sources UI", () => {
   it("每个 document revision 只生成一份 connector canonical input", async () => {
     const controller = createEditorController();
@@ -191,7 +274,11 @@ describe("React HTTP data sources UI", () => {
     const drawer = document.querySelector('[role="dialog"]');
     if (!(drawer instanceof HTMLElement)) throw new Error("Missing drawer");
 
-    const nameInput = drawer.querySelector(".ek-editor-react__dataset-name-field input");
+    const control = (name: string) =>
+      [...drawer.querySelectorAll("label")]
+        .find((label) => label.firstElementChild?.textContent?.trim() === name)
+        ?.querySelector("input, select, textarea");
+    const nameInput = control("名称");
     if (!(nameInput instanceof HTMLInputElement)) throw new Error("Missing name input");
     await act(async () => {
       nameInput.focus();
@@ -200,7 +287,7 @@ describe("React HTTP data sources UI", () => {
     await blur(nameInput);
     expect(controller.exportDocument().runtimeDatasets?.[0]?.name).toBe("Runtime API");
 
-    const urlInput = drawer.querySelector(".ek-editor-react__dataset-request-grid input");
+    const urlInput = control("URL");
     if (!(urlInput instanceof HTMLInputElement)) throw new Error("Missing URL input");
     await act(async () => {
       urlInput.focus();
@@ -208,7 +295,7 @@ describe("React HTTP data sources UI", () => {
     await changeInput(urlInput, "https://api.test/values/${site}");
     await blur(urlInput);
 
-    const mappingSelect = drawer.querySelectorAll("select")[1];
+    const mappingSelect = control("模式");
     if (!(mappingSelect instanceof HTMLSelectElement)) throw new Error("Missing mapping select");
     await act(async () => {
       mappingSelect.focus();
@@ -216,7 +303,7 @@ describe("React HTTP data sources UI", () => {
     await changeInput(mappingSelect, "object");
     await blur(mappingSelect);
 
-    const variableInput = drawer.querySelector(".ek-editor-react__dataset-variable-grid input");
+    const variableInput = control("site");
     if (!(variableInput instanceof HTMLInputElement)) throw new Error("Missing variable input");
     await changeInput(variableInput, "north");
 
@@ -265,5 +352,171 @@ describe("React HTTP data sources UI", () => {
     });
 
     await act(async () => root.unmount());
+  });
+});
+
+describe("ReactEditorShell 数据源配置契约", () => {
+  it("所有请求和映射字段进入真实文档，复制、排序和删除保持明确选择", async () => {
+    const ui = await mountDatasetShell();
+    try {
+      await ui.click("数据源");
+      expect(ui.dialog().textContent).toContain("暂无数据源");
+      await ui.click("新增数据源");
+      await ui.input("名称", "North", "Enter");
+      await ui.input("URL", "https://api.test/north");
+      await ui.input("keys 参数名", "points");
+      await ui.input("轮询间隔（ms）", "7000");
+      await ui.input("超时（ms）", "4500");
+      await ui.input("JSON Body", '{"site":"north"}', "Enter");
+      await ui.click("新增 Query");
+      await ui.input("Query Key 1", "site");
+      await ui.input("Query Value 1", "north");
+      await ui.click("新增 Header");
+      await ui.input("Headers Key 1", "Accept");
+      await ui.input("Headers Value 1", "application/json");
+      await ui.input("模式", "array");
+      await ui.input("数组路径", "data.rows");
+      await ui.input("键字段", "point");
+      await ui.input("值字段", "reading");
+      expect(ui.controller.exportDocument().runtimeDatasets?.[0]).toMatchObject({
+        name: "North",
+        request: {
+          method: "POST",
+          url: "https://api.test/north",
+          requiredKeysParamName: "points",
+          intervalMs: 7000,
+          timeoutMs: 4500,
+          bodyJson: '{"site":"north"}',
+          query: [{ key: "site", value: "north", enabled: true }],
+          headers: [{ key: "Accept", value: "application/json", enabled: true }],
+        },
+        mapping: {
+          mode: "array",
+          arrayPath: "data.rows",
+          keyField: "point",
+          valueField: "reading",
+        },
+      });
+      await ui.input("模式", "object");
+      await ui.input("对象路径", "data.values");
+      expect(ui.controller.exportDocument().runtimeDatasets?.[0]?.mapping).toEqual({
+        mode: "object",
+        objectPath: "data.values",
+      });
+      await ui.input("方法", "GET");
+      expect(ui.controller.exportDocument().runtimeDatasets?.[0]?.request.method).toBe("GET");
+      expect(ui.controller.exportDocument().runtimeDatasets?.[0]?.request.bodyJson).toBeUndefined();
+      await ui.click("复制");
+      expect(ui.field("名称").value).toBe("North Copy");
+      expect(ui.button("下移").disabled).toBe(true);
+      await ui.click("上移");
+      expect(ui.controller.exportDocument().runtimeDatasets?.map((item) => item.name)).toEqual([
+        "North Copy",
+        "North",
+      ]);
+      expect(ui.button("North Copy").getAttribute("aria-pressed")).toBe("true");
+      await ui.click("删除");
+      expect(ui.field("名称").value).toBe("North");
+      await ui.click("删除");
+      expect(ui.dialog().textContent).toContain("暂无数据源");
+      await ui.undo();
+      await act(async () => {});
+      expect(ui.field("名称").value).toBe("North");
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("输入取消、非法值、启停及撤销重做不产生迟到的字段提交", async () => {
+    const ui = await mountDatasetShell();
+    try {
+      await ui.click("数据源");
+      await ui.click("新增数据源");
+      await ui.input("名称", "Canonical");
+      await ui.input("名称", "Canceled", "Escape");
+      ui.field("名称").blur();
+      await act(async () => {});
+      expect(ui.field("名称").value).toBe("Canonical");
+      await ui.input("名称", "   ");
+      expect(ui.field("名称").value).toBe("Canonical");
+      await ui.input("轮询间隔（ms）", "");
+      expect(ui.field("轮询间隔（ms）").value).toBe("5000");
+      const before = ui.controller.exportDocument();
+      const late = await ui.input("名称", "Canceled by toggle", "draft");
+      const toggle = ui.field("Canonical 启用");
+      await act(async () => {
+        toggle.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        late.blur();
+        toggle.click();
+      });
+      await act(async () => {});
+      expect(ui.controller.exportDocument().runtimeDatasets?.[0]).toMatchObject({
+        name: "Canonical",
+        enabled: false,
+      });
+      await ui.undo();
+      await act(async () => {});
+      expect(ui.controller.exportDocument()).toEqual(before);
+      await ui.redo();
+      await act(async () => {});
+      const undoLate = await ui.input("名称", "Undo-canceled", "draft");
+      await ui.undo();
+      await act(async () => {});
+      undoLate.blur();
+      expect(ui.controller.exportDocument()).toEqual(before);
+      const permissionLate = await ui.input("URL", "https://never.test", "draft");
+      await ui.setMode(EditorMode.PREVIEW);
+      await act(async () => {});
+      permissionLate.blur();
+      expect(ui.dialog()).toBeNull();
+      expect(ui.controller.exportDocument()).toEqual(before);
+      await ui.setMode(EditorMode.EDIT);
+      await ui.setLayout(EditorLayout.CANVAS_ONLY);
+      await act(async () => {});
+      await ui.click("数据源");
+      expect(ui.dialog()).not.toBeNull();
+      await ui.setMode(EditorMode.DISPLAY);
+      expect(ui.dialog()).toBeNull();
+      expect(ui.controller.exportDocument()).toEqual(before);
+    } finally {
+      await ui.dispose();
+    }
+  });
+  it("切换目标、关闭、替换文档和卸载后，旧控件的 blur 不修改文档", async () => {
+    const ui = await mountDatasetShell();
+    try {
+      await ui.click("数据源");
+      await ui.click("新增数据源");
+      await ui.input("名称", "One");
+      await ui.click("新增数据源");
+      await ui.input("名称", "Two");
+      const switched = await ui.input("名称", "Discarded", "draft");
+      await ui.click("One");
+      switched.blur();
+      await act(async () => {});
+      expect(ui.field("名称").value).toBe("One");
+      const before = ui.controller.exportDocument();
+      const closed = await ui.input("URL", "https://discarded.test", "draft");
+      await act(async () => {
+        ui.button("关闭").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        closed.blur();
+      });
+      await ui.click("关闭");
+      expect(ui.controller.exportDocument()).toEqual(before);
+      await ui.click("数据源");
+      const replaced = await ui.input("名称", "Replace-canceled", "draft");
+      await act(async () => {
+        ui.controller.resetDocument(before, { lifecycleType: "reset", reason: "test" });
+      });
+      await act(async () => {});
+      replaced.blur();
+      expect(ui.controller.exportDocument()).toEqual(before);
+      const detached = await ui.input("名称", "Unmount-canceled", "draft");
+      await ui.dispose();
+      detached.blur();
+      expect(ui.controller.exportDocument()).toEqual(before);
+    } finally {
+      await ui.dispose();
+    }
   });
 });

@@ -164,9 +164,9 @@ function buildDatasetFromDraft(params: {
       url: params.draft.url,
       query: buildEntriesFromDraft(params.draft.query),
       headers: buildEntriesFromDraft(params.draft.headers),
-      bodyJson: method === RuntimeHttpDatasetMethodValue.POST ? params.draft.bodyJson : undefined,
+      ...(method === RuntimeHttpDatasetMethodValue.POST ? { bodyJson: params.draft.bodyJson } : {}),
       includeRequiredKeys: params.draft.includeRequiredKeys,
-      requiredKeysParamName: params.draft.requiredKeysParamName,
+      requiredKeysParamName: params.draft.requiredKeysParamName.trim(),
       intervalMs: parsePositiveInteger(params.draft.intervalMs, params.previous.request.intervalMs),
       timeoutMs: parsePositiveInteger(params.draft.timeoutMs, params.previous.request.timeoutMs),
     },
@@ -287,6 +287,7 @@ export function useRuntimeDatasetDrafts(params: {
   }
 
   function selectDataset(datasetId: string): void {
+    if (!resolveDatasets().some((dataset) => dataset.id === datasetId)) return;
     cancelDraft();
     selectedDatasetId.value = datasetId;
   }
@@ -321,7 +322,8 @@ export function useRuntimeDatasetDrafts(params: {
     const fallbackId = datasets[index + 1]?.id ?? datasets[index - 1]?.id ?? null;
 
     cancelDraft();
-    params.removeDataset(selectedId);
+    const result = normalizeActionResult(params.removeDataset(selectedId));
+    if (result.status !== "changed") return;
     selectedDatasetId.value = fallbackId;
     editingKey.value = null;
     syncFromFreshDatasets();
@@ -356,6 +358,10 @@ export function useRuntimeDatasetDrafts(params: {
       rollbackDraft(datasetId);
       return { status: "no-op" };
     }
+    if (!draft.name.trim()) {
+      rollbackDraft(datasetId);
+      return { status: "no-op" };
+    }
 
     const result = normalizeActionResult(
       params.patchDataset(buildDatasetFromDraft({ draft, previous })),
@@ -365,7 +371,8 @@ export function useRuntimeDatasetDrafts(params: {
   }
 
   function setField(field: RuntimeDatasetDraftField, value: string | boolean): void {
-    const draft = selectedDraft.value;
+    if (!params.enabled.value) return;
+    let draft = selectedDraft.value;
     if (!draft) return;
 
     if (field === "includeRequiredKeys") {
@@ -374,6 +381,8 @@ export function useRuntimeDatasetDrafts(params: {
         return;
       }
       cancelDraft();
+      draft = selectedDraft.value;
+      if (!draft) return;
       draft.includeRequiredKeys = Boolean(value);
       commitDraft(draft.id);
       return;
@@ -388,6 +397,8 @@ export function useRuntimeDatasetDrafts(params: {
         return;
       }
       cancelDraft();
+      draft = selectedDraft.value;
+      if (!draft) return;
       draft.method =
         value === RuntimeHttpDatasetMethodValue.GET
           ? RuntimeHttpDatasetMethodValue.GET
@@ -403,6 +414,8 @@ export function useRuntimeDatasetDrafts(params: {
           return;
         }
         cancelDraft();
+        draft = selectedDraft.value;
+        if (!draft) return;
         draft.mappingMode = value;
         commitDraft(draft.id);
       }
@@ -411,6 +424,8 @@ export function useRuntimeDatasetDrafts(params: {
 
     if (typeof value !== "string") return;
     beginDraft(draft.id, field);
+    draft = selectedDraft.value;
+    if (!draft) return;
     draft[field] = value;
   }
 
@@ -420,9 +435,10 @@ export function useRuntimeDatasetDrafts(params: {
     field: RuntimeDatasetDraftEntryField;
     value: string | boolean;
   }): void {
-    const draft = selectedDraft.value;
+    if (!params.enabled.value) return;
+    let draft = selectedDraft.value;
     if (!draft) return;
-    const entry = draft[paramsInput.target].find((item) => item.id === paramsInput.entryId);
+    let entry = draft[paramsInput.target].find((item) => item.id === paramsInput.entryId);
     if (!entry) return;
 
     if (paramsInput.field === "enabled") {
@@ -431,6 +447,9 @@ export function useRuntimeDatasetDrafts(params: {
         return;
       }
       cancelDraft();
+      draft = selectedDraft.value;
+      entry = draft?.[paramsInput.target].find((item) => item.id === paramsInput.entryId);
+      if (!draft || !entry) return;
       entry.enabled = Boolean(paramsInput.value);
       commitDraft(draft.id);
       return;
@@ -438,21 +457,31 @@ export function useRuntimeDatasetDrafts(params: {
 
     if (typeof paramsInput.value !== "string") return;
     beginDraft(draft.id, `${paramsInput.target}:${paramsInput.entryId}:${paramsInput.field}`);
+    entry = selectedDraft.value?.[paramsInput.target].find(
+      (item) => item.id === paramsInput.entryId,
+    );
+    if (!entry) return;
     entry[paramsInput.field] = paramsInput.value;
   }
 
   function addEntry(target: RuntimeDatasetEntryTarget): void {
+    if (!params.enabled.value) return;
+    cancelDraft();
     const draft = selectedDraft.value;
     if (!draft) return;
-    cancelDraft();
-    draft[target].push({ id: crypto.randomUUID(), key: "", value: "", enabled: true });
+    const keys = new Set(draft[target].map((entry) => entry.key));
+    let key = "key";
+    let suffix = 2;
+    while (keys.has(key)) key = `key${suffix++}`;
+    draft[target].push({ id: crypto.randomUUID(), key, value: "", enabled: true });
     commitDraft(draft.id);
   }
 
   function removeEntry(target: RuntimeDatasetEntryTarget, entryId: string): void {
+    if (!params.enabled.value) return;
+    cancelDraft();
     const draft = selectedDraft.value;
     if (!draft) return;
-    cancelDraft();
     draft[target] = draft[target].filter((entry) => entry.id !== entryId);
     commitDraft(draft.id);
   }
@@ -465,11 +494,12 @@ export function useRuntimeDatasetDrafts(params: {
   function onBlur(): void {
     const current = token;
     editingKey.value = null;
-    if (!current || !coordinator) {
+    if (!coordinator) {
       const selectedId = selectedDatasetId.value;
       if (selectedId) commitDraft(selectedId);
       return;
     }
+    if (!current) return;
     const result = coordinator.commit(current, () =>
       commitDraft(current.targetKey.slice("runtimeDataset:".length)),
     );
@@ -480,7 +510,12 @@ export function useRuntimeDatasetDrafts(params: {
     if (event.key === "Enter") {
       if (event.cancelable) event.preventDefault();
       const target = event.target;
-      if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) target.blur();
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLSelectElement ||
+        target instanceof HTMLTextAreaElement
+      )
+        target.blur();
       return;
     }
 
@@ -497,7 +532,8 @@ export function useRuntimeDatasetDrafts(params: {
   watch(
     params.datasets,
     (datasets) => {
-      if (editingKey.value !== null) return;
+      cancelDraft();
+      editingKey.value = null;
       syncDrafts(datasets);
     },
     { immediate: true, deep: true },

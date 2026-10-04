@@ -26,13 +26,14 @@ function onInput(field: RuntimeDatasetDraftField, event: Event): void {
 </script>
 
 <template>
-  <section :class="ui.card">
+  <section :class="ui.card" :aria-label="messages.mapping">
     <div :class="ui.sectionTitle">{{ messages.mapping }}</div>
 
     <div class="mt-3 grid grid-cols-1 gap-2 md:grid-cols-3">
       <label class="block">
         <div :class="ui.fieldLabel">{{ messages.mode }}</div>
         <select
+          :aria-label="messages.mode"
           :class="ui.select"
           :disabled="!editable"
           :value="draft.mappingMode"

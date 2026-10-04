@@ -1,5 +1,4 @@
 import type { RuntimeHttpDataset } from "@ek-aiot/2d-editor-core";
-import type { KeyboardEvent } from "react";
 
 import type { ReactEditorMessages } from "../../i18n/messages";
 
@@ -29,12 +28,6 @@ function outputCount(
 ): string {
   const conflicts = conflictKeysByDatasetId[dataset.id]?.length ?? 0;
   return conflicts > 0 ? `${messages.conflicts}: ${conflicts}` : messages.noConflicts;
-}
-
-function onItemKeyDown(event: KeyboardEvent<HTMLDivElement>, onSelect: () => void): void {
-  if (event.key !== "Enter" && event.key !== " ") return;
-  event.preventDefault();
-  onSelect();
 }
 
 export function DatasetList({
@@ -83,12 +76,14 @@ export function DatasetList({
                   ]
                     .filter(Boolean)
                     .join(" ")}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onSelect(dataset.id)}
-                  onKeyDown={(event) => onItemKeyDown(event, () => onSelect(dataset.id))}
                 >
-                  <div className="ek-editor-react__dataset-item-main">
+                  <button
+                    type="button"
+                    className="ek-editor-react__dataset-select"
+                    aria-label={dataset.name || dataset.id}
+                    aria-pressed={selected}
+                    onClick={() => onSelect(dataset.id)}
+                  >
                     <div className="ek-editor-react__dataset-item-copy">
                       <div className="ek-editor-react__truncate-title">
                         {dataset.name || dataset.id}
@@ -98,23 +93,23 @@ export function DatasetList({
                         {outputCount(copy, dataset, conflictKeysByDatasetId)}
                       </div>
                     </div>
-                    <input
-                      type="checkbox"
-                      disabled={!editable}
-                      checked={dataset.enabled}
-                      title={dataset.enabled ? copy.enabled : copy.disabled}
-                      onClick={(event) => event.stopPropagation()}
-                      onChange={(event) => onSetEnabled(dataset.id, event.currentTarget.checked)}
-                    />
-                  </div>
-                  <span
-                    className={[
-                      "ek-editor-react__dataset-status",
-                      `ek-editor-react__dataset-status--${status}`,
-                    ].join(" ")}
-                  >
-                    {statusLabel(copy, status)}
-                  </span>
+                    <span
+                      className={[
+                        "ek-editor-react__dataset-status",
+                        `ek-editor-react__dataset-status--${status}`,
+                      ].join(" ")}
+                    >
+                      {statusLabel(copy, status)}
+                    </span>
+                  </button>
+                  <input
+                    type="checkbox"
+                    aria-label={`${dataset.name || dataset.id} ${copy.enabled}`}
+                    disabled={!editable}
+                    checked={dataset.enabled}
+                    title={dataset.enabled ? copy.enabled : copy.disabled}
+                    onChange={(event) => onSetEnabled(dataset.id, event.currentTarget.checked)}
+                  />
                 </div>
               );
             })}

@@ -43,6 +43,7 @@ function DatasetEntryRow(props: {
   datasetId: string;
   target: RuntimeDatasetEntryTarget;
   entry: RuntimeDatasetDraftEntry;
+  index: number;
   editable: boolean;
   messages: ReactEditorMessages;
   onRemove: () => void;
@@ -79,6 +80,7 @@ function DatasetEntryRow(props: {
         type="text"
         disabled={!props.editable}
         placeholder={copy.key}
+        aria-label={`${entryTargetTitle(copy, props.target)} ${copy.key} ${props.index + 1}`}
         value={entryDraft.draft.key}
         onFocus={() => entryDraft.onFocus("key")}
         onChange={(event) => onInput("key", event)}
@@ -90,6 +92,7 @@ function DatasetEntryRow(props: {
         type="text"
         disabled={!props.editable}
         placeholder={copy.value}
+        aria-label={`${entryTargetTitle(copy, props.target)} ${copy.value} ${props.index + 1}`}
         value={entryDraft.draft.value}
         onFocus={() => entryDraft.onFocus("value")}
         onChange={(event) => onInput("value", event)}
@@ -99,6 +102,7 @@ function DatasetEntryRow(props: {
       <button
         type="button"
         className="ek-editor-react__button ek-editor-react__button--danger ek-editor-react__button--compact"
+        aria-label={`${entryTargetTitle(copy, props.target)} ${props.index + 1} ${copy.removeEntry}`}
         disabled={!props.editable}
         onClick={props.onRemove}
       >
@@ -145,12 +149,13 @@ export function DatasetRequestForm({
           </button>
         </div>
         <div className="ek-editor-react__dataset-entry-stack">
-          {draft[target].map((entry) => (
+          {draft[target].map((entry, index) => (
             <DatasetEntryRow
               key={entry.id}
               datasetId={draft.id}
               target={target}
               entry={entry}
+              index={index}
               editable={editable}
               messages={messages}
               onRemove={() => onRemoveEntry(target, entry.id)}
@@ -162,7 +167,7 @@ export function DatasetRequestForm({
   }
 
   return (
-    <section className="ek-editor-react__panel-card">
+    <section className="ek-editor-react__panel-card" aria-label={copy.request}>
       <div className="ek-editor-react__dataset-section-bar">
         <div className="ek-editor-react__panel-title">{copy.request}</div>
         <label className="ek-editor-react__dataset-check-label">
@@ -180,6 +185,7 @@ export function DatasetRequestForm({
         <label className="ek-editor-react__field">
           <span className="ek-editor-react__field-label">{copy.method}</span>
           <select
+            aria-label={copy.method}
             className="ek-editor-react__select"
             disabled={!editable}
             value={draft.method}
@@ -259,6 +265,7 @@ export function DatasetRequestForm({
         <label className="ek-editor-react__field">
           <span className="ek-editor-react__field-label">{copy.bodyJson}</span>
           <textarea
+            aria-label={copy.bodyJson}
             className="ek-editor-react__textarea"
             disabled={!editable}
             value={draft.bodyJson}

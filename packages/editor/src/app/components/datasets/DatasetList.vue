@@ -30,7 +30,8 @@ function outputCount(dataset: ReadonlyRuntimeHttpDataset): string {
 
 <template>
   <aside
-    class="flex min-h-0 w-full flex-col border-b border-[var(--ek-panel-border)] md:w-64 md:border-b-0 md:border-r"
+    :aria-label="messages.title"
+    class="flex max-h-64 min-h-0 w-full shrink-0 flex-col border-b border-[var(--ek-panel-border)] md:max-h-none md:w-64 md:border-b-0 md:border-r"
   >
     <div class="flex items-center justify-between gap-2 p-3">
       <div :class="ui.sectionTitle">{{ messages.title }}</div>
@@ -45,20 +46,24 @@ function outputCount(dataset: ReadonlyRuntimeHttpDataset): string {
       </div>
 
       <div v-else class="space-y-2">
-        <button
+        <div
           v-for="dataset in datasets"
           :key="dataset.id"
-          type="button"
-          class="block w-full rounded border p-2 text-left"
+          class="flex w-full items-start gap-2 rounded border p-2 text-left"
           :class="
             dataset.id === selectedDatasetId
               ? 'border-[var(--ek-accent)] bg-[var(--ek-accent-soft)]'
               : 'border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)] hover:bg-[var(--ek-accent-soft)]'
           "
-          @click="onSelect(dataset.id)"
         >
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
+          <button
+            type="button"
+            class="min-w-0 flex-1 border-0 bg-transparent p-0 text-left text-[var(--ek-text-primary)]"
+            :aria-label="dataset.name || dataset.id"
+            :aria-pressed="dataset.id === selectedDatasetId"
+            @click="onSelect(dataset.id)"
+          >
+            <div>
               <div class="truncate text-xs font-semibold text-[var(--ek-text-primary)]">
                 {{ dataset.name || dataset.id }}
               </div>
@@ -66,37 +71,37 @@ function outputCount(dataset: ReadonlyRuntimeHttpDataset): string {
                 {{ dataset.request.method }} · {{ outputCount(dataset) }}
               </div>
             </div>
-            <input
-              class="mt-0.5"
-              type="checkbox"
-              :disabled="!editable"
-              :checked="dataset.enabled"
-              :title="dataset.enabled ? messages.enabled : messages.disabled"
-              @click.stop
-              @change="onSetEnabled(dataset.id, ($event.target as HTMLInputElement).checked)"
-            />
-          </div>
-          <div
-            class="mt-2 inline-flex rounded px-2 py-0.5 text-[11px] font-medium"
-            :class="
-              testStatusByDatasetId[dataset.id] === 'error'
-                ? 'bg-[var(--ek-danger)]/10 text-[var(--ek-danger)]'
-                : testStatusByDatasetId[dataset.id] === 'success'
-                  ? 'bg-[var(--ek-success)]/10 text-[var(--ek-success)]'
-                  : 'bg-[var(--ek-panel-bg)] text-[var(--ek-text-muted)]'
-            "
-          >
-            {{
-              testStatusByDatasetId[dataset.id] === "loading"
-                ? messages.loading
-                : testStatusByDatasetId[dataset.id] === "success"
-                  ? messages.success
-                  : testStatusByDatasetId[dataset.id] === "error"
-                    ? messages.error
-                    : messages.idle
-            }}
-          </div>
-        </button>
+            <div
+              class="mt-2 inline-flex rounded px-2 py-0.5 text-[11px] font-medium"
+              :class="
+                testStatusByDatasetId[dataset.id] === 'error'
+                  ? 'bg-[var(--ek-danger)]/10 text-[var(--ek-danger)]'
+                  : testStatusByDatasetId[dataset.id] === 'success'
+                    ? 'bg-[var(--ek-success)]/10 text-[var(--ek-success)]'
+                    : 'bg-[var(--ek-panel-bg)] text-[var(--ek-text-muted)]'
+              "
+            >
+              {{
+                testStatusByDatasetId[dataset.id] === "loading"
+                  ? messages.loading
+                  : testStatusByDatasetId[dataset.id] === "success"
+                    ? messages.success
+                    : testStatusByDatasetId[dataset.id] === "error"
+                      ? messages.error
+                      : messages.idle
+              }}
+            </div>
+          </button>
+          <input
+            class="mt-0.5 shrink-0"
+            type="checkbox"
+            :aria-label="`${dataset.name || dataset.id} ${messages.enabled}`"
+            :disabled="!editable"
+            :checked="dataset.enabled"
+            :title="dataset.enabled ? messages.enabled : messages.disabled"
+            @change="onSetEnabled(dataset.id, ($event.target as HTMLInputElement).checked)"
+          />
+        </div>
       </div>
     </div>
   </aside>

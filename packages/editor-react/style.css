@@ -1060,6 +1060,7 @@
   min-height: 0;
   width: 100%;
   max-height: 16rem;
+  flex-shrink: 0;
   flex-direction: column;
   border-bottom: 1px solid var(--ek-react-panel-border);
 }
@@ -1090,7 +1091,9 @@
 }
 
 .ek-editor-react__dataset-item {
-  display: block;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
   width: 100%;
   min-width: 0;
   cursor: pointer;
@@ -1101,10 +1104,23 @@
   text-align: left;
 }
 
-.ek-editor-react__dataset-item:hover,
-.ek-editor-react__dataset-item:focus-visible {
+.ek-editor-react__dataset-item:hover {
   border-color: var(--ek-react-accent);
   outline: none;
+}
+
+.ek-editor-react__dataset-select {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.5rem;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .ek-editor-react__dataset-item--active {
@@ -1173,9 +1189,11 @@
   min-width: 0;
   flex-direction: column;
   gap: 0.75rem;
+  flex-wrap: wrap;
 }
 
 .ek-editor-react__dataset-name-field {
+  min-width: 0;
   flex: 1 1 auto;
 }
 
@@ -1540,6 +1558,10 @@
 
   .ek-editor-react__dataset-name-actions {
     padding-top: 1.25rem;
+  }
+
+  .ek-editor-react__dataset-name-field {
+    flex-basis: 16rem;
   }
 
   .ek-editor-react__dataset-request-grid {

@@ -105,6 +105,7 @@ export function DataSourcesDrawer({
   }
 
   const copy = messages.dataSources;
+  const selectedIndex = datasets.findIndex((dataset) => dataset.id === drafts.selectedDatasetId);
 
   return (
     <Sheet
@@ -119,11 +120,26 @@ export function DataSourcesDrawer({
           style={{ ...cssVars, display: "contents" }}
           data-ek-theme={theme}
         >
-          <SheetOverlay className="ek-editor-react__dataset-drawer-backdrop">
+          <SheetOverlay
+            className="ek-editor-react__dataset-drawer-backdrop"
+            onPointerDownCapture={(event) => {
+              if (event.target === event.currentTarget) drafts.cancelActiveDraft();
+            }}
+          >
             <SheetContent
               aria-modal="true"
               className="ek-editor-react__dataset-drawer"
               aria-describedby={undefined}
+              onPointerDownCapture={(event) => {
+                if (
+                  event.target instanceof Element &&
+                  event.target.closest('button, select, input[type="checkbox"]')
+                )
+                  drafts.cancelActiveDraft();
+              }}
+              onPointerDownOutside={() => {
+                drafts.cancelActiveDraft();
+              }}
               onOpenAutoFocus={(event) => {
                 event.preventDefault();
                 closeButton.current?.focus();
@@ -197,7 +213,7 @@ export function DataSourcesDrawer({
                             <button
                               type="button"
                               className="ek-editor-react__button"
-                              disabled={!editable}
+                              disabled={!editable || selectedIndex <= 0}
                               onClick={() => drafts.moveSelectedDataset(-1)}
                             >
                               {copy.moveUp}
@@ -205,7 +221,7 @@ export function DataSourcesDrawer({
                             <button
                               type="button"
                               className="ek-editor-react__button"
-                              disabled={!editable}
+                              disabled={!editable || selectedIndex >= datasets.length - 1}
                               onClick={() => drafts.moveSelectedDataset(1)}
                             >
                               {copy.moveDown}

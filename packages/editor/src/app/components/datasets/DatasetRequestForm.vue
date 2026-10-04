@@ -63,7 +63,7 @@ function onEntryEnabled(target: RuntimeDatasetEntryTarget, entryId: string, even
 </script>
 
 <template>
-  <section :class="ui.card">
+  <section :class="ui.card" :aria-label="messages.request">
     <div class="flex items-center justify-between">
       <div :class="ui.sectionTitle">{{ messages.request }}</div>
       <label :class="['flex items-center gap-2 text-[11px]', ui.fieldLabel]">
@@ -81,6 +81,7 @@ function onEntryEnabled(target: RuntimeDatasetEntryTarget, entryId: string, even
       <label class="block">
         <div :class="ui.fieldLabel">{{ messages.method }}</div>
         <select
+          :aria-label="messages.method"
           :class="ui.select"
           :disabled="!editable"
           :value="draft.method"
@@ -154,7 +155,7 @@ function onEntryEnabled(target: RuntimeDatasetEntryTarget, entryId: string, even
       </label>
     </div>
 
-    <div class="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+    <div class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
       <div>
         <div class="mb-2 flex items-center justify-between">
           <div :class="ui.fieldLabel">{{ messages.query }}</div>
@@ -168,10 +169,15 @@ function onEntryEnabled(target: RuntimeDatasetEntryTarget, entryId: string, even
           </button>
         </div>
         <div class="space-y-2">
-          <div v-for="entry in draft.query" :key="entry.id" :class="ui.rowCard">
+          <div
+            v-for="(entry, index) in draft.query"
+            :key="entry.id"
+            class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-1 rounded border border-[var(--ek-panel-border)] p-2"
+          >
             <input
               class="mr-1"
               type="checkbox"
+              :aria-label="`${messages.query} ${entry.key || messages.key} ${messages.enabled}`"
               :disabled="!editable"
               :checked="entry.enabled"
               @change="onEntryEnabled('query', entry.id, $event)"
@@ -182,6 +188,7 @@ function onEntryEnabled(target: RuntimeDatasetEntryTarget, entryId: string, even
               type="text"
               :disabled="!editable"
               :placeholder="messages.key"
+              :aria-label="`${messages.query} ${messages.key} ${index + 1}`"
               :value="entry.key"
               @focus="onFocus(`query:${entry.id}:key`)"
               @input="onEntryInput('query', entry.id, 'key', $event)"
@@ -193,6 +200,7 @@ function onEntryEnabled(target: RuntimeDatasetEntryTarget, entryId: string, even
               type="text"
               :disabled="!editable"
               :placeholder="messages.value"
+              :aria-label="`${messages.query} ${messages.value} ${index + 1}`"
               :value="entry.value"
               @focus="onFocus(`query:${entry.id}:value`)"
               @input="onEntryInput('query', entry.id, 'value', $event)"
@@ -201,7 +209,8 @@ function onEntryEnabled(target: RuntimeDatasetEntryTarget, entryId: string, even
             />
             <button
               type="button"
-              :class="ui.buttonDangerText"
+              :class="[ui.buttonDangerText, 'rounded border-0 bg-transparent px-1 py-1']"
+              :aria-label="`${messages.query} ${index + 1} ${messages.removeEntry}`"
               :disabled="!editable"
               @click="onRemoveEntry('query', entry.id)"
             >
@@ -224,10 +233,15 @@ function onEntryEnabled(target: RuntimeDatasetEntryTarget, entryId: string, even
           </button>
         </div>
         <div class="space-y-2">
-          <div v-for="entry in draft.headers" :key="entry.id" :class="ui.rowCard">
+          <div
+            v-for="(entry, index) in draft.headers"
+            :key="entry.id"
+            class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-1 rounded border border-[var(--ek-panel-border)] p-2"
+          >
             <input
               class="mr-1"
               type="checkbox"
+              :aria-label="`${messages.headers} ${entry.key || messages.key} ${messages.enabled}`"
               :disabled="!editable"
               :checked="entry.enabled"
               @change="onEntryEnabled('headers', entry.id, $event)"
@@ -238,6 +252,7 @@ function onEntryEnabled(target: RuntimeDatasetEntryTarget, entryId: string, even
               type="text"
               :disabled="!editable"
               :placeholder="messages.key"
+              :aria-label="`${messages.headers} ${messages.key} ${index + 1}`"
               :value="entry.key"
               @focus="onFocus(`headers:${entry.id}:key`)"
               @input="onEntryInput('headers', entry.id, 'key', $event)"
@@ -249,6 +264,7 @@ function onEntryEnabled(target: RuntimeDatasetEntryTarget, entryId: string, even
               type="text"
               :disabled="!editable"
               :placeholder="messages.value"
+              :aria-label="`${messages.headers} ${messages.value} ${index + 1}`"
               :value="entry.value"
               @focus="onFocus(`headers:${entry.id}:value`)"
               @input="onEntryInput('headers', entry.id, 'value', $event)"
@@ -257,7 +273,8 @@ function onEntryEnabled(target: RuntimeDatasetEntryTarget, entryId: string, even
             />
             <button
               type="button"
-              :class="ui.buttonDangerText"
+              :class="[ui.buttonDangerText, 'rounded border-0 bg-transparent px-1 py-1']"
+              :aria-label="`${messages.headers} ${index + 1} ${messages.removeEntry}`"
               :disabled="!editable"
               @click="onRemoveEntry('headers', entry.id)"
             >
@@ -271,13 +288,19 @@ function onEntryEnabled(target: RuntimeDatasetEntryTarget, entryId: string, even
     <label v-if="draft.method === 'POST'" class="mt-3 block">
       <div :class="ui.fieldLabel">{{ messages.bodyJson }}</div>
       <textarea
+        :aria-label="messages.bodyJson"
         class="mt-1 min-h-24 w-full resize-y rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)] px-2 py-1 font-mono text-[11px] text-[var(--ek-text-primary)] placeholder:text-[var(--ek-text-muted)] disabled:cursor-not-allowed disabled:opacity-60"
         :disabled="!editable"
         :value="draft.bodyJson"
         @focus="onFocus('bodyJson')"
         @input="onFieldInput('bodyJson', $event)"
         @blur="onBlur"
-        @keydown.stop
+        @keydown="
+          (event) => {
+            if (event.key === 'Enter' && event.shiftKey) event.stopPropagation();
+            else onKeydown(event);
+          }
+        "
       />
     </label>
   </section>
