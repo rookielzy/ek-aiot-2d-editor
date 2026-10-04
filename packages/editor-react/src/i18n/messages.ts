@@ -10,6 +10,13 @@ export interface ReactEditorMessages {
   shell: {
     brand: string;
     nodesCount: string;
+    resources: string;
+    properties: string;
+    collapse: string;
+    theme: string;
+    light: string;
+    dark: string;
+    system: string;
   };
   toolbar: {
     select: string;
@@ -453,6 +460,13 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
   shell: {
     brand: "2D Editor",
     nodesCount: "图元",
+    resources: "资源面板",
+    properties: "属性面板",
+    collapse: "收起面板",
+    theme: "主题",
+    light: "浅色",
+    dark: "深色",
+    system: "跟随系统",
   },
   toolbar: {
     select: "选择",

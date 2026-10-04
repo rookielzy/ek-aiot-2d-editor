@@ -1,13 +1,6 @@
-import {
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent,
-  type KeyboardEvent,
-  type MouseEvent,
-} from "react";
+import { useId, useMemo, useState, type DragEvent, type MouseEvent } from "react";
 
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
 import { useEditorController, useEditorSnapshot } from "../hooks/useEditorController";
 import type { ReactEditorMessages } from "../i18n/messages";
 import { setMaterialDragPayload } from "../utils/materialDnd";
@@ -27,8 +20,6 @@ export function MaterialPanel({ editable, messages }: MaterialPanelProps) {
   const layersTabId = `ek-layers-tab-${instanceId}`;
   const materialsPanelId = `ek-materials-panel-${instanceId}`;
   const layersPanelId = `ek-layers-panel-${instanceId}`;
-  const materialsTabRef = useRef<HTMLButtonElement>(null);
-  const layersTabRef = useRef<HTMLButtonElement>(null);
   const layerNodes = useMemo(
     () =>
       snapshot.document.nodes
@@ -68,28 +59,6 @@ export function MaterialPanel({ editable, messages }: MaterialPanelProps) {
     controller.actions.setSelectedNodeIds(selectedIds);
   }
 
-  function activateTab(tab: "materials" | "layers", focus: boolean): void {
-    setActiveTab(tab);
-    if (focus) {
-      const target = tab === "materials" ? materialsTabRef.current : layersTabRef.current;
-      target?.focus();
-    }
-  }
-
-  function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>): void {
-    let nextTab: "materials" | "layers" | null = null;
-    if (event.key === "Home") nextTab = "materials";
-    else if (event.key === "End") nextTab = "layers";
-    else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      nextTab = activeTab === "materials" ? "layers" : "materials";
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      nextTab = activeTab === "materials" ? "layers" : "materials";
-    }
-    if (!nextTab) return;
-    event.preventDefault();
-    activateTab(nextTab, true);
-  }
-
   function onMaterialDragStart(materialType: string, event: DragEvent<HTMLDivElement>): void {
     if (!editable) return;
     const dataTransfer = event.dataTransfer;
@@ -98,129 +67,126 @@ export function MaterialPanel({ editable, messages }: MaterialPanelProps) {
   }
 
   return (
-    <aside className="ek-editor-react__material-panel" aria-label={materialMessages.title}>
-      <div className="ek-editor-react__material-tabs" role="tablist">
-        <button
-          ref={materialsTabRef}
-          id={materialsTabId}
-          type="button"
-          role="tab"
-          className={activeTab === "materials" ? "ek-editor-react__material-tab--active" : ""}
-          aria-selected={activeTab === "materials"}
-          aria-controls={materialsPanelId}
-          tabIndex={activeTab === "materials" ? 0 : -1}
-          onClick={() => activateTab("materials", false)}
-          onKeyDown={onTabKeyDown}
-        >
-          {materialMessages.title}
-        </button>
-        <button
-          ref={layersTabRef}
-          id={layersTabId}
-          type="button"
-          role="tab"
-          className={activeTab === "layers" ? "ek-editor-react__material-tab--active" : ""}
-          aria-selected={activeTab === "layers"}
-          aria-controls={layersPanelId}
-          tabIndex={activeTab === "layers" ? 0 : -1}
-          onClick={() => activateTab("layers", false)}
-          onKeyDown={onTabKeyDown}
-        >
-          {materialMessages.layersTitle ?? "图层"}
-        </button>
-      </div>
-
-      {activeTab === "materials" ? (
-        <div
-          id={materialsPanelId}
-          className="ek-editor-react__material-list"
-          role="tabpanel"
-          aria-labelledby={materialsTabId}
-        >
-          {snapshot.materials.map((material) => (
-            <div
-              key={material.type}
-              className="ek-editor-react__material-card"
-              draggable={editable}
-              aria-disabled={!editable}
-              aria-label={material.name}
-              onDragStart={(event) => onMaterialDragStart(material.type, event)}
-            >
-              {material.thumbnail ? (
-                <img
-                  className="ek-editor-react__material-thumb"
-                  src={material.thumbnail}
-                  alt={material.name}
-                  draggable={false}
-                />
-              ) : null}
-              <span className="ek-editor-react__material-name">{material.name}</span>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div id={layersPanelId} role="tabpanel" aria-labelledby={layersTabId}>
-          <div
-            className="ek-editor-react__layer-list"
-            role="listbox"
-            aria-label={materialMessages.layersTitle ?? "图层"}
-            aria-multiselectable="true"
+    <Tabs
+      value={activeTab}
+      onValueChange={(value) => setActiveTab(value as "materials" | "layers")}
+      asChild
+    >
+      <aside className="ek-editor-react__material-panel" aria-label={materialMessages.title}>
+        <TabsList aria-label={materialMessages.title}>
+          <TabsTrigger
+            value="materials"
+            tabIndex={activeTab === "materials" ? 0 : -1}
+            onClick={() => setActiveTab("materials")}
+            id={materialsTabId}
+            aria-controls={materialsPanelId}
           >
-            {layerNodes.length === 0 ? (
-              <div className="ek-editor-react__layer-empty">
-                {materialMessages.layerEmpty ?? "画布中暂无对象"}
+            {materialMessages.title}
+          </TabsTrigger>
+          <TabsTrigger
+            value="layers"
+            tabIndex={activeTab === "layers" ? 0 : -1}
+            onClick={() => setActiveTab("layers")}
+            id={layersTabId}
+            aria-controls={layersPanelId}
+          >
+            {materialMessages.layersTitle}
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="materials" asChild>
+          <div
+            id={materialsPanelId}
+            className="ek-editor-react__material-list"
+            role="tabpanel"
+            aria-labelledby={materialsTabId}
+          >
+            {snapshot.materials.map((material) => (
+              <div
+                key={material.type}
+                className="ek-editor-react__material-card"
+                draggable={editable}
+                aria-disabled={!editable}
+                aria-label={material.name}
+                onDragStart={(event) => onMaterialDragStart(material.type, event)}
+              >
+                {material.thumbnail ? (
+                  <img
+                    className="ek-editor-react__material-thumb"
+                    src={material.thumbnail}
+                    alt={material.name}
+                    draggable={false}
+                  />
+                ) : null}
+                <span className="ek-editor-react__material-name">{material.name}</span>
               </div>
-            ) : (
-              layerNodes.map((node) => {
-                const material = snapshot.materials.find((item) => item.type === node.type);
-                const selected = snapshot.selectedNodeIds.includes(node.id);
-                return (
-                  <button
-                    key={node.id}
-                    type="button"
-                    role="option"
-                    data-testid="layer-item"
-                    data-node-id={node.id}
-                    className="ek-editor-react__layer-item"
-                    aria-selected={selected}
-                    disabled={!editable}
-                    onClick={(event) => onLayerClick(node.id, event)}
-                  >
-                    {material?.thumbnail ? (
-                      <img
-                        className="ek-editor-react__layer-thumb"
-                        src={material.thumbnail}
-                        alt={resolveNodeTypeName(node.type)}
-                        draggable={false}
-                      />
-                    ) : (
-                      <span className="ek-editor-react__layer-glyph" aria-hidden="true">
-                        ◇
-                      </span>
-                    )}
-                    <span className="ek-editor-react__layer-labels">
-                      <span className="ek-editor-react__layer-name">
-                        {resolveNodeName(node.name)}
-                      </span>
-                      <span className="ek-editor-react__layer-type">
-                        {resolveNodeTypeName(node.type)}
-                      </span>
-                    </span>
-                    {!node.visual.visible ? (
-                      <span
-                        className="ek-editor-react__layer-hidden"
-                        aria-label={materialMessages.hiddenObject ?? "已隐藏"}
-                      >
-                        ◌
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })
-            )}
+            ))}
           </div>
-        </div>
-      )}
-    </aside>
+        </TabsContent>
+        <TabsContent value="layers" asChild>
+          <div id={layersPanelId} role="tabpanel" aria-labelledby={layersTabId}>
+            <div
+              className="ek-editor-react__layer-list"
+              role="listbox"
+              aria-label={materialMessages.layersTitle ?? "图层"}
+              aria-multiselectable="true"
+            >
+              {layerNodes.length === 0 ? (
+                <div className="ek-editor-react__layer-empty">
+                  {materialMessages.layerEmpty ?? "画布中暂无对象"}
+                </div>
+              ) : (
+                layerNodes.map((node) => {
+                  const material = snapshot.materials.find((item) => item.type === node.type);
+                  const selected = snapshot.selectedNodeIds.includes(node.id);
+                  return (
+                    <button
+                      key={node.id}
+                      type="button"
+                      role="option"
+                      data-testid="layer-item"
+                      data-node-id={node.id}
+                      className="ek-editor-react__layer-item"
+                      aria-selected={selected}
+                      disabled={!editable}
+                      onClick={(event) => onLayerClick(node.id, event)}
+                    >
+                      {material?.thumbnail ? (
+                        <img
+                          className="ek-editor-react__layer-thumb"
+                          src={material.thumbnail}
+                          alt={resolveNodeTypeName(node.type)}
+                          draggable={false}
+                        />
+                      ) : (
+                        <span className="ek-editor-react__layer-glyph" aria-hidden="true">
+                          ◇
+                        </span>
+                      )}
+                      <span className="ek-editor-react__layer-labels">
+                        <span className="ek-editor-react__layer-name">
+                          {resolveNodeName(node.name)}
+                        </span>
+                        <span className="ek-editor-react__layer-type">
+                          {resolveNodeTypeName(node.type)}
+                        </span>
+                      </span>
+                      {!node.visual.visible ? (
+                        <span
+                          className="ek-editor-react__layer-hidden"
+                          aria-label={materialMessages.hiddenObject ?? "已隐藏"}
+                        >
+                          ◌
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </TabsContent>
+      </aside>
+    </Tabs>
   );
 }

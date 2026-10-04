@@ -17,6 +17,7 @@ const ZOOM_STEP_MULTIPLIER = 1.05;
 
 const props = defineProps<{
   mode: EditorModeValue;
+  showViewControls?: boolean;
   getPngBlob: (pixelRatio: number) => Promise<Blob>;
   zoomBy: (multiplier: number) => void;
   resetView: () => void;
@@ -287,38 +288,40 @@ function onZoomOut(): void {
           {{ toolbarMessages.dataSources }}
         </button>
       </template>
-      <button
-        type="button"
-        :class="ui.buttonSecondaryToolbar"
-        :title="toolbarMessages.zoomIn"
-        @click="onZoomIn"
-      >
-        {{ toolbarMessages.zoomIn }}
-      </button>
-      <button
-        type="button"
-        :class="ui.buttonSecondaryToolbar"
-        :title="toolbarMessages.zoomOut"
-        @click="onZoomOut"
-      >
-        {{ toolbarMessages.zoomOut }}
-      </button>
-      <button
-        type="button"
-        :class="ui.buttonSecondaryToolbar"
-        :title="toolbarMessages.resetView"
-        @click="props.resetView()"
-      >
-        {{ toolbarMessages.resetView }}
-      </button>
-      <button
-        type="button"
-        :class="ui.buttonSecondaryToolbar"
-        :title="toolbarMessages.fitToWorld"
-        @click="props.fitToWorld()"
-      >
-        {{ toolbarMessages.fitToWorld }}
-      </button>
+      <template v-if="props.showViewControls !== false">
+        <button
+          type="button"
+          :class="ui.buttonSecondaryToolbar"
+          :title="toolbarMessages.zoomIn"
+          @click="onZoomIn"
+        >
+          {{ toolbarMessages.zoomIn }}
+        </button>
+        <button
+          type="button"
+          :class="ui.buttonSecondaryToolbar"
+          :title="toolbarMessages.zoomOut"
+          @click="onZoomOut"
+        >
+          {{ toolbarMessages.zoomOut }}
+        </button>
+        <button
+          type="button"
+          :class="ui.buttonSecondaryToolbar"
+          :title="toolbarMessages.resetView"
+          @click="props.resetView()"
+        >
+          {{ toolbarMessages.resetView }}
+        </button>
+        <button
+          type="button"
+          :class="ui.buttonSecondaryToolbar"
+          :title="toolbarMessages.fitToWorld"
+          @click="props.fitToWorld()"
+        >
+          {{ toolbarMessages.fitToWorld }}
+        </button>
+      </template>
       <template v-if="!readonlyMode">
         <button type="button" :class="ui.buttonSecondaryToolbar" @click="onImportJsonClick">
           {{ toolbarMessages.importJson }}

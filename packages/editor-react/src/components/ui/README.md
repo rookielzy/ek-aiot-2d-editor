@@ -1,0 +1,8 @@
+# Shell primitives
+
+Button, Tabs and Tooltip source is adapted from the MIT-licensed shadcn/ui
+new-york registry: https://ui.shadcn.com/r/styles/new-york/{button,tabs,tooltip}.json.
+Retrieved 2026-10-04. Radix owns keyboard navigation and accessibility behavior.
+Presentational classes use shared Tailwind utilities in styles/editor-shell.css,
+compiled with each editor's scope and instance tokens.
+Tooltips stay within the owning shell DOM to inherit theme and stylesheet scope.

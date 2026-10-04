@@ -27,6 +27,7 @@ type ToolbarActionResult =
   | ReturnType<EditorController["actions"]["deleteSelectedNodes"]>;
 
 export type EditorToolbarProps = {
+  showViewControls?: boolean;
   className?: string;
   messages?: ReactEditorMessages;
   getPngBlob: (pixelRatio: PngPixelRatio) => Promise<Blob>;
@@ -55,6 +56,7 @@ function isPngPixelRatio(value: number): value is PngPixelRatio {
 }
 
 export function EditorToolbar({
+  showViewControls = true,
   className,
   messages = DEFAULT_REACT_EDITOR_MESSAGES,
   getPngBlob,
@@ -332,39 +334,42 @@ export function EditorToolbar({
           </>
         ) : null}
 
-        <button
-          type="button"
-          className="ek-editor-react__toolbar-button"
-          title={messages.toolbar.zoomIn}
-          onClick={() => onViewAction(() => zoomBy(ZOOM_STEP_MULTIPLIER))}
-        >
-          {messages.toolbar.zoomIn}
-        </button>
-        <button
-          type="button"
-          className="ek-editor-react__toolbar-button"
-          title={messages.toolbar.zoomOut}
-          onClick={() => onViewAction(() => zoomBy(1 / ZOOM_STEP_MULTIPLIER))}
-        >
-          {messages.toolbar.zoomOut}
-        </button>
-        <button
-          type="button"
-          className="ek-editor-react__toolbar-button"
-          title={messages.toolbar.resetView}
-          onClick={() => onViewAction(resetView)}
-        >
-          {messages.toolbar.resetView}
-        </button>
-        <button
-          type="button"
-          className="ek-editor-react__toolbar-button"
-          title={messages.toolbar.fitToWorld}
-          onClick={() => onViewAction(fitToWorld)}
-        >
-          {messages.toolbar.fitToWorld}
-        </button>
-
+        {showViewControls ? (
+          <>
+            <button
+              type="button"
+              className="ek-editor-react__toolbar-button"
+              title={messages.toolbar.zoomIn}
+              onClick={() => onViewAction(() => zoomBy(ZOOM_STEP_MULTIPLIER))}
+            >
+              {messages.toolbar.zoomIn}
+            </button>
+            <button
+              type="button"
+              className="ek-editor-react__toolbar-button"
+              title={messages.toolbar.zoomOut}
+              onClick={() => onViewAction(() => zoomBy(1 / ZOOM_STEP_MULTIPLIER))}
+            >
+              {messages.toolbar.zoomOut}
+            </button>
+            <button
+              type="button"
+              className="ek-editor-react__toolbar-button"
+              title={messages.toolbar.resetView}
+              onClick={() => onViewAction(resetView)}
+            >
+              {messages.toolbar.resetView}
+            </button>
+            <button
+              type="button"
+              className="ek-editor-react__toolbar-button"
+              title={messages.toolbar.fitToWorld}
+              onClick={() => onViewAction(fitToWorld)}
+            >
+              {messages.toolbar.fitToWorld}
+            </button>
+          </>
+        ) : null}
         {!readonlyMode ? (
           <>
             <button

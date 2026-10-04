@@ -35,6 +35,13 @@ export interface EditorMessages {
   shell: {
     brand: string;
     nodesCount: string;
+    resources: string;
+    properties: string;
+    collapse: string;
+    theme: string;
+    light: string;
+    dark: string;
+    system: string;
   };
   toolbar: {
     select: string;

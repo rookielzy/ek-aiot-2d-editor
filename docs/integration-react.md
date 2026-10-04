@@ -369,3 +369,20 @@ document 作为持久化边界。
 3. 容器 resize 后画布同步更新，无裁切。
 4. `exportPng` 可导出；跨域失败时错误语义可识别并可排查。
 5. connectors 为可选项：不接入 runtime 时，静态文档渲染不受影响。
+
+## 方案 A 壳层与实例主题
+
+`ReactEditorShell` 提供窄图标导航、可折叠资源和属性面板、真实画布与浮动视角工具。窄容器通过导航重新打开覆盖面板。现有 `mode / layout`、物料、messages、数据源和可选 Agent 语义保持不变。
+
+```tsx
+import "@ek-aiot/2d-editor-react/style.css";
+
+<ReactEditorShell theme="system" accentColor="#3155ff" />;
+<ReactEditorShell theme="dark" accentColor="#087e72" />;
+```
+
+`theme` 为 `light | dark | system`，默认 `system`，监听系统亮暗变化。导航内的选择只作用于当前实例；宿主修改 `theme` 后重新应用输入。`accentColor` 接受 CSS 颜色并只覆盖壳层强调色。`uiTheme` 继续专门覆盖 Stage 辅助 UI，未提供时由壳层亮暗主题提供默认值；主题不修改图纸或业务色。
+
+主题和侧栏状态不进入文档或历史。样式必须从包的 `style.css` 引入，无需 Tailwind 或库源码扫描；样式作用域限制在编辑器内，提示也留在所属实例中继承主题。
+
+浏览器验收入口 `/shell-acceptance.html` 消费包构建产物和 `dist/style.css`，支持 `?multiple`、`?mode=preview` 和 `?mode=display`。

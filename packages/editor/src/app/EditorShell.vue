@@ -1,6 +1,25 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
-import { Bot, PanelRight } from "@lucide/vue";
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onBeforeUnmount,
+  reactive,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
+import {
+  Bot,
+  PanelRight,
+  Shapes,
+  Database,
+  ChevronLeft,
+  Plus,
+  Minus,
+  RotateCcw,
+  Maximize,
+} from "@lucide/vue";
 import {
   projectAgentHighlightCandidates,
   type AgentHighlightCandidate,
@@ -48,6 +67,9 @@ import {
   type ResolvedEditorAgentConfig,
 } from "./agent";
 import AgentWorkspace from "./components/agent/AgentWorkspace.vue";
+import ShellTool from "./components/ShellTool.vue";
+import { TooltipProvider } from "../components/ui/tooltip";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
 import EditorToolbar from "./components/EditorToolbar.vue";
 import DataSourcesDrawer from "./components/datasets/DataSourcesDrawer.vue";
 import MaterialPanel from "./components/MaterialPanel.vue";
@@ -79,6 +101,7 @@ const props = withDefaults(
     runtimeDatasetVariables?: RuntimeDatasetVariableValues;
     storeId?: string | null;
     theme?: EditorThemeModeValue;
+    accentColor?: string;
     locale?: EditorLocaleValue;
     messages?: DeepPartial<EditorMessages>;
     materials?: MaterialItem[];
@@ -94,6 +117,7 @@ const props = withDefaults(
     runtimeDatasetVariables: () => ({}),
     storeId: null,
     theme: EditorThemeMode.SYSTEM,
+    accentColor: undefined,
     locale: EditorLocale.ZH_CN,
     messages: () => ({}),
     materials: () => [],
@@ -168,7 +192,50 @@ const agentWorkspaceEnabled = computed(
     props.mode === EditorMode.EDIT &&
     resolvedLayout.value === EditorLayout.FULL,
 );
-const resolvedTheme = useResolvedEditorTheme(() => props.theme);
+const themeMode = ref(props.theme);
+watch(
+  () => props.theme,
+  (theme) => {
+    themeMode.value = theme;
+  },
+);
+const resolvedTheme = useResolvedEditorTheme(() => themeMode.value);
+const shellRoot = ref<HTMLElement>();
+const resourcesOpen = ref(true);
+const propertiesOpen = ref(true);
+let shellResizeObserver: ResizeObserver | undefined;
+let narrowShell = false;
+onMounted(() => {
+  const syncResponsivePanelState = () => {
+    const width = shellRoot.value?.clientWidth ?? 0;
+    if (width === 0) return;
+    const narrow = width < 1024;
+    if (narrow !== narrowShell) {
+      resourcesOpen.value = !narrow;
+      propertiesOpen.value = !narrow;
+      narrowShell = narrow;
+    }
+  };
+  syncResponsivePanelState();
+  if (typeof ResizeObserver === "undefined") return;
+  shellResizeObserver = new ResizeObserver(syncResponsivePanelState);
+  if (shellRoot.value) shellResizeObserver.observe(shellRoot.value);
+});
+function closePanel(panel: "resources" | "properties"): void {
+  if (panel === "resources") resourcesOpen.value = false;
+  else propertiesOpen.value = false;
+  void nextTick(() =>
+    shellRoot.value?.querySelector<HTMLButtonElement>(`[data-shell-toggle="${panel}"]`)?.focus(),
+  );
+}
+function toggleResources(): void {
+  resourcesOpen.value = !resourcesOpen.value;
+  if (narrowShell && resourcesOpen.value) propertiesOpen.value = false;
+}
+function toggleProperties(): void {
+  propertiesOpen.value = !propertiesOpen.value;
+  if (narrowShell && propertiesOpen.value) resourcesOpen.value = false;
+}
 const resolvedMessages = computed(() => resolveEditorMessages(props.locale, props.messages));
 const resolvedConnectionPortCatalog = computed(() =>
   props.connectionPortCatalog
@@ -178,7 +245,9 @@ const resolvedConnectionPortCatalog = computed(() =>
         waterLabel: resolvedMessages.value.nodeBusiness.mediumWater,
       }),
 );
-const resolvedThemeTokens = computed(() => resolveEditorUiThemeTokens(resolvedTheme.value));
+const resolvedThemeTokens = computed(() =>
+  resolveEditorUiThemeTokens(resolvedTheme.value, props.accentColor),
+);
 const resolvedCssVars = computed(() => toEditorCssVars(resolvedThemeTokens.value));
 const builtinMaterials = computed(() => createBuiltinMaterials(resolvedMessages.value.materials));
 const canonicalDocument = computed(() => {
@@ -270,7 +339,7 @@ const resolvedBindingValues = computed<BindingValues>(() => ({
 
 provideEditorUiRuntime({
   get themeMode() {
-    return props.theme;
+    return themeMode.value;
   },
   get resolvedTheme() {
     return resolvedTheme.value;
@@ -414,6 +483,7 @@ useGlobalHotkeys({
 });
 
 onBeforeUnmount(() => {
+  shellResizeObserver?.disconnect();
   unsubscribePortEditDocumentChanges();
   agentRuntime.value?.dispose();
   disposeEditorOwner(store, owner);
@@ -429,134 +499,197 @@ watch(
 
 <template>
   <div
-    class="ek-editor"
+    ref="shellRoot"
+    class="ek-editor ek-shell"
     :style="[resolvedCssVars, { height: '100%', width: '100%' }]"
     :data-ek-theme="resolvedTheme"
     :data-ek-locale="props.locale"
   >
-    <div class="flex h-full w-full flex-col bg-[var(--ek-shell-bg)] text-[var(--ek-text-primary)]">
-      <EditorToolbar
-        :mode="props.mode"
-        :get-png-blob="getPngBlob"
-        :zoom-by="zoomBy"
-        :reset-view="resetView"
-        :fit-to-world="fitToWorld"
-        @open-data-sources="openDataSources"
-      />
-
-      <div class="flex min-h-0 flex-1 overflow-hidden">
-        <MaterialPanel
-          v-if="resolvedLayout === EditorLayout.FULL"
-          :editable="editable"
-          :class="agentWorkspaceEnabled ? 'hidden xl:block' : undefined"
-        />
-
-        <main class="relative min-w-0 flex-1">
-          <CanvasHost
-            class="h-full w-full"
+    <TooltipProvider :delay-duration="300">
+      <div class="ek-shell-frame">
+        <div class="ek-shell-toolbar">
+          <EditorToolbar
             :mode="props.mode"
-            :binding-values="resolvedBindingValues"
-            :connection-port-edit-target="connectionPortEditTarget"
-            @ready="onCanvasReady"
-            @connection-port-edit-intent="onConnectionPortEditIntent"
+            :get-png-blob="getPngBlob"
+            :zoom-by="zoomBy"
+            :reset-view="resetView"
+            :fit-to-world="fitToWorld"
+            :show-view-controls="false"
+            @open-data-sources="openDataSources"
           />
-          <button
-            v-if="agentWorkspaceEnabled"
-            ref="mobileAgentTrigger"
-            type="button"
-            data-testid="agent-mobile-trigger"
-            :aria-label="resolvedMessages.agentWorkspace.title"
-            :title="resolvedMessages.agentWorkspace.title"
-            class="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow xl:hidden"
-            @click="openMobileAgent"
+        </div>
+        <div class="ek-shell-workarea">
+          <nav
+            v-if="resolvedLayout === EditorLayout.FULL"
+            class="ek-shell-rail"
+            :aria-label="resolvedMessages.shell.brand"
           >
-            <Bot :size="19" aria-hidden="true" />
-          </button>
-        </main>
+            <ShellTool
+              :label="resolvedMessages.shell.resources"
+              data-shell-toggle="resources"
+              :aria-expanded="resourcesOpen"
+              @click="toggleResources"
+              ><Shapes :size="18"
+            /></ShellTool>
+            <ShellTool
+              :label="resolvedMessages.shell.properties"
+              data-shell-toggle="properties"
+              :aria-expanded="propertiesOpen"
+              @click="toggleProperties"
+              ><PanelRight :size="18"
+            /></ShellTool>
+            <ShellTool
+              v-if="editable"
+              :label="resolvedMessages.toolbar.dataSources"
+              @click="openDataSources"
+              ><Database :size="18"
+            /></ShellTool>
+            <span class="ek-shell-rail-spacer" />
+            <select
+              v-model="themeMode"
+              class="ek-shell-theme"
+              :aria-label="resolvedMessages.shell.theme"
+            >
+              <option value="light">{{ resolvedMessages.shell.light }}</option>
+              <option value="dark">{{ resolvedMessages.shell.dark }}</option>
+              <option value="system">{{ resolvedMessages.shell.system }}</option>
+            </select>
+          </nav>
+          <section
+            v-if="resolvedLayout === EditorLayout.FULL"
+            :hidden="!resourcesOpen"
+            class="ek-shell-panel ek-shell-panel--left"
+            :aria-label="resolvedMessages.shell.resources"
+          >
+            <header class="ek-shell-panel-heading">
+              {{ resolvedMessages.shell.resources
+              }}<ShellTool :label="resolvedMessages.shell.collapse" @click="closePanel('resources')"
+                ><ChevronLeft :size="16"
+              /></ShellTool>
+            </header>
+            <div class="ek-shell-panel-body"><MaterialPanel :editable="editable" /></div>
+          </section>
+          <main class="ek-shell-canvas">
+            <CanvasHost
+              class="h-full w-full"
+              :mode="props.mode"
+              :binding-values="resolvedBindingValues"
+              :connection-port-edit-target="connectionPortEditTarget"
+              @ready="onCanvasReady"
+              @connection-port-edit-intent="onConnectionPortEditIntent"
+            />
+            <div
+              class="ek-shell-view-tools"
+              role="toolbar"
+              :aria-label="resolvedMessages.toolbar.resetView"
+            >
+              <ShellTool :label="resolvedMessages.toolbar.zoomOut" @click="zoomBy(1 / 1.05)"
+                ><Minus :size="18"
+              /></ShellTool>
+              <ShellTool :label="resolvedMessages.toolbar.zoomIn" @click="zoomBy(1.05)"
+                ><Plus :size="18"
+              /></ShellTool>
+              <ShellTool :label="resolvedMessages.toolbar.resetView" @click="resetView"
+                ><RotateCcw :size="18"
+              /></ShellTool>
+              <ShellTool :label="resolvedMessages.toolbar.fitToWorld" @click="fitToWorld"
+                ><Maximize :size="18"
+              /></ShellTool>
+            </div>
+            <button
+              v-if="agentWorkspaceEnabled"
+              ref="mobileAgentTrigger"
+              type="button"
+              data-testid="agent-mobile-trigger"
+              :aria-label="resolvedMessages.agentWorkspace.title"
+              :title="resolvedMessages.agentWorkspace.title"
+              class="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow xl:hidden"
+              @click="openMobileAgent"
+            >
+              <Bot :size="19" aria-hidden="true" />
+            </button>
+          </main>
+          <section
+            v-if="resolvedLayout === EditorLayout.FULL"
+            :hidden="!propertiesOpen"
+            class="ek-shell-panel ek-shell-panel--right"
+            :aria-label="resolvedMessages.shell.properties"
+          >
+            <header class="ek-shell-panel-heading">
+              {{ resolvedMessages.shell.properties
+              }}<ShellTool
+                :label="resolvedMessages.shell.collapse"
+                @click="closePanel('properties')"
+                ><ChevronLeft :size="16"
+              /></ShellTool>
+            </header>
+            <div class="ek-shell-panel-body">
+              <RightSidebar v-if="!agentWorkspaceEnabled" :editable="editable" embedded />
+              <Tabs
+                v-else
+                v-model="activeRightWorkspace"
+                :unmount-on-hide="false"
+                class="flex min-h-0 flex-1 flex-col"
+                @update:model-value="
+                  activeRightWorkspace === 'properties'
+                    ? showPropertiesWorkspace()
+                    : showAgentWorkspace()
+                "
+              >
+                <TabsList :aria-label="resolvedMessages.agentWorkspace.title">
+                  <TabsTrigger value="properties" @click="showPropertiesWorkspace">{{
+                    resolvedMessages.agentWorkspace.properties
+                  }}</TabsTrigger>
+                  <TabsTrigger value="agent" data-testid="agent-tab" @click="showAgentWorkspace">{{
+                    resolvedMessages.agentWorkspace.title
+                  }}</TabsTrigger>
+                </TabsList>
+                <TabsContent value="properties"
+                  ><RightSidebar :editable="editable" embedded
+                /></TabsContent>
+                <TabsContent value="agent"
+                  ><AgentWorkspace
+                    v-if="agentRuntime"
+                    :runtime="agentRuntime"
+                    :messages="resolvedMessages.agentWorkspace"
+                /></TabsContent>
+              </Tabs>
+            </div>
+          </section>
+        </div>
 
-        <RightSidebar
-          v-if="resolvedLayout === EditorLayout.FULL && !agentWorkspaceEnabled"
+        <DataSourcesDrawer
+          :open="dataSourcesOpen && editable"
           :editable="editable"
+          :variables="runtimeDatasetVariables"
+          :on-set-variable="setRuntimeDatasetSessionVariable"
+          @close="closeDataSources"
         />
-        <aside
-          v-else-if="agentWorkspaceEnabled"
-          class="hidden min-h-0 w-[min(32rem,40vw)] shrink-0 flex-col border-l border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] xl:flex"
+
+        <div
+          v-if="agentWorkspaceEnabled && mobileAgentOpen && agentRuntime"
+          ref="mobileAgentDialog"
+          data-testid="agent-mobile-overlay"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="resolvedMessages.agentWorkspace.title"
+          class="fixed inset-0 z-[100] flex overflow-hidden bg-black/40 xl:hidden"
+          @click.self="closeMobileAgent"
+          @keydown="onMobileAgentKeydown"
         >
-          <div
-            class="grid h-11 shrink-0 grid-cols-2 border-b border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)] p-1"
+          <section
+            class="ml-auto flex h-full min-w-0 w-full max-w-lg flex-col bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-2xl"
           >
-            <button
-              type="button"
-              class="flex min-h-9 items-center justify-center gap-2 rounded text-xs font-medium"
-              :class="
-                activeRightWorkspace === 'properties'
-                  ? 'bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-sm'
-                  : 'text-[var(--ek-text-muted)] hover:text-[var(--ek-text-primary)]'
-              "
-              @click="showPropertiesWorkspace"
-            >
-              <PanelRight :size="16" aria-hidden="true" />
-              {{ resolvedMessages.agentWorkspace.properties }}
-            </button>
-            <button
-              type="button"
-              data-testid="agent-tab"
-              class="flex min-h-9 items-center justify-center gap-2 rounded text-xs font-medium"
-              :class="
-                activeRightWorkspace === 'agent'
-                  ? 'bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-sm'
-                  : 'text-[var(--ek-text-muted)] hover:text-[var(--ek-text-primary)]'
-              "
-              @click="showAgentWorkspace"
-            >
-              <Bot :size="16" aria-hidden="true" />
-              {{ resolvedMessages.agentWorkspace.title }}
-            </button>
-          </div>
-          <RightSidebar
-            v-if="activeRightWorkspace === 'properties'"
-            :editable="editable"
-            embedded
-          />
-          <AgentWorkspace
-            v-else-if="agentRuntime"
-            :runtime="agentRuntime"
-            :messages="resolvedMessages.agentWorkspace"
-          />
-        </aside>
+            <AgentWorkspace
+              ref="mobileAgentWorkspace"
+              :runtime="agentRuntime"
+              :messages="resolvedMessages.agentWorkspace"
+              closable
+              @close="closeMobileAgent"
+            />
+          </section>
+        </div>
       </div>
-
-      <DataSourcesDrawer
-        :open="dataSourcesOpen && editable"
-        :editable="editable"
-        :variables="runtimeDatasetVariables"
-        :on-set-variable="setRuntimeDatasetSessionVariable"
-        @close="closeDataSources"
-      />
-
-      <div
-        v-if="agentWorkspaceEnabled && mobileAgentOpen && agentRuntime"
-        ref="mobileAgentDialog"
-        data-testid="agent-mobile-overlay"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="resolvedMessages.agentWorkspace.title"
-        class="fixed inset-0 z-[100] flex overflow-hidden bg-black/40 xl:hidden"
-        @click.self="closeMobileAgent"
-        @keydown="onMobileAgentKeydown"
-      >
-        <section
-          class="ml-auto flex h-full min-w-0 w-full max-w-lg flex-col bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-2xl"
-        >
-          <AgentWorkspace
-            ref="mobileAgentWorkspace"
-            :runtime="agentRuntime"
-            :messages="resolvedMessages.agentWorkspace"
-            closable
-            @close="closeMobileAgent"
-          />
-        </section>
-      </div>
-    </div>
+    </TooltipProvider>
   </div>
 </template>

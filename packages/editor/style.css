@@ -9,3 +9,5 @@
   height: 100%;
   width: 100%;
 }
+
+@import "../../styles/editor-shell.css";

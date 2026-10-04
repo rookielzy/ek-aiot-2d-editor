@@ -105,7 +105,7 @@ function onVisibleChange(event: Event): void {
       :class="ui.inputCompact"
       type="color"
       :disabled="!editable"
-      :value="fill.value"
+      :value="fill.value.value"
     />
   </label>
 
@@ -127,7 +127,7 @@ function onVisibleChange(event: Event): void {
         :class="ui.inputCompact"
         type="color"
         :disabled="!editable"
-        :value="stroke.value"
+        :value="stroke.value.value"
       />
     </label>
   </div>
@@ -151,7 +151,7 @@ function onVisibleChange(event: Event): void {
       max="1"
       step="0.05"
       :disabled="!editable"
-      :value="opacity.value"
+      :value="opacity.value.value"
       @input="opacity.onInput(($event.target as HTMLInputElement).value)"
       @blur="opacity.onBlur"
       @keydown="opacity.onKeydown"

@@ -21,13 +21,13 @@ export interface EditorUiThemeTokens {
 export type EditorCssVars = Record<string, string>;
 
 const LIGHT_THEME_TOKENS: EditorUiThemeTokens = {
-  shellBg: "#f8fafc",
+  shellBg: "#f8f9fb",
   panelBg: "#ffffff",
-  panelBorder: "#e2e8f0",
+  panelBorder: "#e9e9ee",
   panelSurface: "#ffffff",
-  textPrimary: "#0f172a",
-  textMuted: "#64748b",
-  accent: "#2563eb",
+  textPrimary: "#17191d",
+  textMuted: "#707580",
+  accent: "#3155ff",
   accentHover: "#1d4ed8",
   accentSoft: "rgba(37, 99, 235, 0.12)",
   accentText: "#ffffff",
@@ -35,40 +35,40 @@ const LIGHT_THEME_TOKENS: EditorUiThemeTokens = {
   danger: "#dc2626",
   warning: "#d97706",
   canvas: {
-    accent: "#2563eb",
+    accent: "#3155ff",
     accentSoftFill: "rgba(37, 99, 235, 0.12)",
-    borderMuted: "#94a3b8",
+    borderMuted: "#a1aaba",
     overlaySurface: "#ffffff",
-    overlayText: "#0f172a",
+    overlayText: "#17191d",
     placeholderFill: "#f1f5f9",
     warning: "#d97706",
-    worldBoundsStroke: "#94a3b8",
+    worldBoundsStroke: "#a1aaba",
   },
 };
 
 const DARK_THEME_TOKENS: EditorUiThemeTokens = {
-  shellBg: "#020617",
-  panelBg: "#0f172a",
-  panelBorder: "#334155",
-  panelSurface: "#111827",
-  textPrimary: "#e2e8f0",
-  textMuted: "#94a3b8",
+  shellBg: "#151a23",
+  panelBg: "#1a1e28",
+  panelBorder: "#303748",
+  panelSurface: "#242936",
+  textPrimary: "#edf0f6",
+  textMuted: "#a1aaba",
   accent: "#60a5fa",
   accentHover: "#3b82f6",
   accentSoft: "rgba(96, 165, 250, 0.18)",
-  accentText: "#0f172a",
+  accentText: "#17191d",
   success: "#34d399",
   danger: "#f87171",
   warning: "#fbbf24",
   canvas: {
     accent: "#60a5fa",
     accentSoftFill: "rgba(96, 165, 250, 0.18)",
-    borderMuted: "#64748b",
-    overlaySurface: "#0f172a",
-    overlayText: "#e2e8f0",
+    borderMuted: "#707580",
+    overlaySurface: "#17191d",
+    overlayText: "#e9e9ee",
     placeholderFill: "#1e293b",
     warning: "#fbbf24",
-    worldBoundsStroke: "#64748b",
+    worldBoundsStroke: "#707580",
   },
 };
 
@@ -106,8 +106,17 @@ function cloneThemeTokens(theme: EditorUiThemeTokens): EditorUiThemeTokens {
 
 export function resolveEditorUiThemeTokens(
   resolvedTheme: ResolvedEditorTheme,
+  accentColor?: string,
 ): EditorUiThemeTokens {
-  return cloneThemeTokens(resolvedTheme === "dark" ? DARK_THEME_TOKENS : LIGHT_THEME_TOKENS);
+  const tokens = cloneThemeTokens(
+    resolvedTheme === "dark" ? DARK_THEME_TOKENS : LIGHT_THEME_TOKENS,
+  );
+  if (accentColor) {
+    tokens.accent = accentColor;
+    tokens.accentHover = accentColor;
+    tokens.accentSoft = `color-mix(in srgb, ${accentColor} 12%, transparent)`;
+  }
+  return tokens;
 }
 
 export function toEditorCssVars(tokens: EditorUiThemeTokens): EditorCssVars {

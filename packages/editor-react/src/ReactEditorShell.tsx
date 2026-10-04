@@ -31,6 +31,15 @@ import {
 import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { ShellTool } from "./components/ShellTool";
+import { TooltipProvider } from "./components/ui/tooltip";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "./components/ui/tabs";
+import {
+  useResolvedShellTheme,
+  resolveEditorUiThemeTokens,
+  toEditorCssVars,
+  type EditorThemeMode,
+} from "./theme";
 import { CanvasHost, type CanvasHostProps } from "./CanvasHost";
 import { ReactAgentRuntime } from "./agent/ReactAgentRuntime";
 import type { ReactEditorToolHighlightPort } from "./agent/editorToolPort";
@@ -77,6 +86,8 @@ function areBindingValuesEqual(a: BindingValues, b: BindingValues): boolean {
 }
 
 export type ReactEditorShellProps = {
+  theme?: EditorThemeMode;
+  accentColor?: string;
   className?: string;
   style?: CSSProperties;
   canvasClassName?: string;
@@ -109,6 +120,8 @@ export type ReactEditorShellProps = {
 
 type ReactEditorShellContentProps = Pick<
   ReactEditorShellProps,
+  | "theme"
+  | "accentColor"
   | "className"
   | "style"
   | "canvasClassName"
@@ -130,6 +143,8 @@ type ReactEditorShellContentProps = Pick<
 };
 
 function ReactEditorShellContent({
+  theme = "system",
+  accentColor,
   className,
   style,
   canvasClassName,
@@ -151,6 +166,50 @@ function ReactEditorShellContent({
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
   const stageRef = useRef<StageHandle | null>(null);
+  const shellRoot = useRef<HTMLDivElement>(null);
+  const narrowShell = useRef(false);
+  const [resourcesOpen, setResourcesOpen] = useState(true);
+  const [propertiesOpen, setPropertiesOpen] = useState(true);
+  const [themeMode, setThemeMode] = useState(theme);
+  useEffect(() => {
+    setThemeMode(theme);
+  }, [theme]);
+  const resolvedTheme = useResolvedShellTheme(themeMode);
+  const themeTokens = useMemo(
+    () => resolveEditorUiThemeTokens(resolvedTheme, accentColor),
+    [resolvedTheme, accentColor],
+  );
+  const cssVars = toEditorCssVars(themeTokens) as CSSProperties;
+  useEffect(() => {
+    const syncResponsivePanelState = () => {
+      const width = shellRoot.current?.clientWidth ?? 0;
+      if (!width) return;
+      const narrow = width < 1024;
+      if (narrow !== narrowShell.current) {
+        setResourcesOpen(!narrow);
+        setPropertiesOpen(!narrow);
+        narrowShell.current = narrow;
+      }
+    };
+    syncResponsivePanelState();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncResponsivePanelState);
+    if (shellRoot.current) observer.observe(shellRoot.current);
+    return () => observer.disconnect();
+  }, []);
+  function closePanel(panel: "resources" | "properties") {
+    if (panel === "resources") setResourcesOpen(false);
+    else setPropertiesOpen(false);
+    shellRoot.current?.querySelector<HTMLButtonElement>(`[data-shell-toggle="${panel}"]`)?.focus();
+  }
+  function toggleResources() {
+    setResourcesOpen(!resourcesOpen);
+    if (narrowShell.current && !resourcesOpen) setPropertiesOpen(false);
+  }
+  function toggleProperties() {
+    setPropertiesOpen(!propertiesOpen);
+    if (narrowShell.current && !propertiesOpen) setResourcesOpen(false);
+  }
   const dataSourcesTriggerRef = useRef<HTMLElement | null>(null);
   const previousRuntimeKeysRef = useRef<Set<string>>(new Set());
   const runtimeAppliedRef = useRef(false);
@@ -225,7 +284,7 @@ function ReactEditorShellContent({
     [getStageHandle],
   );
 
-  const rootClassName = ["ek-editor-react", className].filter(Boolean).join(" ");
+  const rootClassName = ["ek-editor-react", "ek-shell", className].filter(Boolean).join(" ");
   const resolvedLayout =
     layout ?? (snapshot.mode === "display" ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL);
   const editable = snapshot.mode === "edit";
@@ -345,106 +404,197 @@ function ReactEditorShellContent({
   }
 
   return (
-    <div className={rootClassName} style={style}>
-      <div className="ek-editor-react__frame">
-        <EditorToolbar
-          messages={messages}
-          getPngBlob={getPngBlob}
-          zoomBy={zoomBy}
-          resetView={resetView}
-          fitToWorld={fitToWorld}
-          onOpenDataSources={openDataSources}
-        />
-
-        <div className="ek-editor-react__body">
-          {fullLayout ? <MaterialPanel editable={editable} messages={messages} /> : null}
-          {children ? <aside className="ek-editor-react__side-slot">{children}</aside> : null}
-          <main className="ek-editor-react__canvas-panel">
-            <CanvasHost
-              className={canvasClassName}
-              style={canvasStyle}
-              uiTheme={uiTheme}
-              uiMessages={uiMessages}
-              onStageHandleChange={setStageHandle}
-              connectionPortEditTarget={connectionPortEditTarget}
-              onConnectionPortEditIntent={onConnectionPortEditIntent}
+    <div
+      ref={shellRoot}
+      className={rootClassName}
+      style={{ ...cssVars, ...style }}
+      data-ek-theme={resolvedTheme}
+    >
+      <TooltipProvider delayDuration={300}>
+        <div className="ek-shell-frame">
+          <div className="ek-shell-toolbar">
+            <EditorToolbar
+              messages={messages}
+              getPngBlob={getPngBlob}
+              zoomBy={zoomBy}
+              resetView={resetView}
+              fitToWorld={fitToWorld}
+              showViewControls={false}
+              onOpenDataSources={openDataSources}
             />
-          </main>
-          {fullLayout ? (
-            agentWorkspaceEnabled && agentConfig ? (
-              <aside className="ek-editor-react__right-workspace">
-                <div
-                  className="ek-editor-react__right-workspace-tabs"
-                  role="tablist"
-                  aria-label={messages.agentWorkspace.title}
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeRightWorkspace === "properties"}
-                    data-testid="properties-tab"
-                    onClick={() => setActiveRightWorkspace("properties")}
-                  >
-                    {messages.agentWorkspace.properties}
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeRightWorkspace === "agent"}
-                    data-testid="agent-tab"
-                    onClick={() => setActiveRightWorkspace("agent")}
-                  >
-                    {messages.agentWorkspace.agent}
-                  </button>
-                </div>
-                <div
-                  className="ek-editor-react__right-workspace-content"
-                  hidden={activeRightWorkspace !== "properties"}
-                >
-                  <RightSidebar
-                    editable={editable}
-                    messages={messages}
-                    connectionPortCatalog={connectionPortCatalog}
-                    connectionPortEditTarget={connectionPortEditTarget}
-                    onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+          </div>
+          <div className="ek-shell-workarea">
+            {fullLayout ? (
+              <nav className="ek-shell-rail" aria-label={messages.shell.brand}>
+                <ShellTool
+                  label={messages.shell.resources}
+                  data-shell-toggle="resources"
+                  icon="resources"
+                  aria-expanded={resourcesOpen}
+                  onClick={toggleResources}
+                />
+                <ShellTool
+                  label={messages.shell.properties}
+                  data-shell-toggle="properties"
+                  icon="properties"
+                  aria-expanded={propertiesOpen}
+                  onClick={toggleProperties}
+                />
+                {editable ? (
+                  <ShellTool
+                    label={messages.toolbar.dataSources}
+                    icon="data"
+                    onClick={openDataSources}
                   />
-                </div>
-                <div
-                  className="ek-editor-react__right-workspace-content"
-                  hidden={activeRightWorkspace !== "agent"}
+                ) : null}
+                <span className="ek-shell-rail-spacer" />
+                <select
+                  className="ek-shell-theme"
+                  aria-label={messages.shell.theme}
+                  value={themeMode}
+                  onChange={(event) => setThemeMode(event.target.value as EditorThemeMode)}
                 >
-                  <ReactAgentRuntime
-                    config={agentConfig}
-                    controller={controller}
-                    highlight={agentHighlight}
-                    messages={messages.agentWorkspace}
+                  <option value="light">{messages.shell.light}</option>
+                  <option value="dark">{messages.shell.dark}</option>
+                  <option value="system">{messages.shell.system}</option>
+                </select>
+              </nav>
+            ) : null}
+            {fullLayout ? (
+              <section
+                className="ek-shell-panel ek-shell-panel--left"
+                hidden={!resourcesOpen}
+                aria-label={messages.shell.resources}
+              >
+                <header className="ek-shell-panel-heading">
+                  {messages.shell.resources}
+                  <ShellTool
+                    label={messages.shell.collapse}
+                    icon="close"
+                    onClick={() => closePanel("resources")}
                   />
+                </header>
+                <div className="ek-shell-panel-body">
+                  <MaterialPanel editable={editable} messages={messages} />
                 </div>
-              </aside>
-            ) : (
-              <RightSidebar
-                editable={editable}
-                messages={messages}
-                connectionPortCatalog={connectionPortCatalog}
+              </section>
+            ) : null}
+            {children ? <aside className="ek-editor-react__side-slot">{children}</aside> : null}
+            <main className="ek-shell-canvas">
+              <CanvasHost
+                className={canvasClassName}
+                style={canvasStyle}
+                uiTheme={uiTheme ?? themeTokens.canvas}
+                uiMessages={uiMessages}
+                onStageHandleChange={setStageHandle}
                 connectionPortEditTarget={connectionPortEditTarget}
-                onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+                onConnectionPortEditIntent={onConnectionPortEditIntent}
               />
-            )
-          ) : null}
-        </div>
+              <div
+                className="ek-shell-view-tools"
+                role="toolbar"
+                aria-label={messages.toolbar.resetView}
+              >
+                <ShellTool
+                  label={messages.toolbar.zoomOut}
+                  icon="minus"
+                  onClick={() => zoomBy(1 / 1.05)}
+                />
+                <ShellTool
+                  label={messages.toolbar.zoomIn}
+                  icon="plus"
+                  onClick={() => zoomBy(1.05)}
+                />
+                <ShellTool label={messages.toolbar.resetView} icon="reset" onClick={resetView} />
+                <ShellTool label={messages.toolbar.fitToWorld} icon="fit" onClick={fitToWorld} />
+              </div>
+            </main>
+            {fullLayout ? (
+              <section
+                className="ek-shell-panel ek-shell-panel--right"
+                hidden={!propertiesOpen}
+                aria-label={messages.shell.properties}
+              >
+                <header className="ek-shell-panel-heading">
+                  {messages.shell.properties}
+                  <ShellTool
+                    label={messages.shell.collapse}
+                    icon="close"
+                    onClick={() => closePanel("properties")}
+                  />
+                </header>
+                <div className="ek-shell-panel-body">
+                  {fullLayout ? (
+                    agentWorkspaceEnabled && agentConfig ? (
+                      <Tabs
+                        value={activeRightWorkspace}
+                        onValueChange={(value) =>
+                          setActiveRightWorkspace(value as "properties" | "agent")
+                        }
+                        className="ek-shell-panel-body"
+                      >
+                        <TabsList aria-label={messages.agentWorkspace.title}>
+                          <TabsTrigger value="properties" data-testid="properties-tab">
+                            {messages.agentWorkspace.properties}
+                          </TabsTrigger>
+                          <TabsTrigger value="agent" data-testid="agent-tab">
+                            {messages.agentWorkspace.agent}
+                          </TabsTrigger>
+                        </TabsList>
+                        <TabsContent
+                          value="properties"
+                          forceMount
+                          hidden={activeRightWorkspace !== "properties"}
+                        >
+                          <RightSidebar
+                            editable={editable}
+                            messages={messages}
+                            connectionPortCatalog={connectionPortCatalog}
+                            connectionPortEditTarget={connectionPortEditTarget}
+                            onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+                          />
+                        </TabsContent>
+                        <TabsContent
+                          value="agent"
+                          forceMount
+                          hidden={activeRightWorkspace !== "agent"}
+                        >
+                          <ReactAgentRuntime
+                            config={agentConfig}
+                            controller={controller}
+                            highlight={agentHighlight}
+                            messages={messages.agentWorkspace}
+                          />
+                        </TabsContent>
+                      </Tabs>
+                    ) : (
+                      <RightSidebar
+                        editable={editable}
+                        messages={messages}
+                        connectionPortCatalog={connectionPortCatalog}
+                        connectionPortEditTarget={connectionPortEditTarget}
+                        onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+                      />
+                    )
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
+          </div>
 
-        <DataSourcesDrawer
-          open={dataSourcesOpen && editable}
-          editable={editable}
-          datasets={runtimeDatasets}
-          datasetsRevision={snapshot.documentRevision}
-          requiredKeys={requiredBindingKeys}
-          variables={runtimeDatasetVariables}
-          messages={messages}
-          onSetVariable={setRuntimeDatasetSessionVariable}
-          onClose={closeDataSources}
-        />
-      </div>
+          <DataSourcesDrawer
+            open={dataSourcesOpen && editable}
+            editable={editable}
+            datasets={runtimeDatasets}
+            datasetsRevision={snapshot.documentRevision}
+            requiredKeys={requiredBindingKeys}
+            variables={runtimeDatasetVariables}
+            messages={messages}
+            onSetVariable={setRuntimeDatasetSessionVariable}
+            onClose={closeDataSources}
+          />
+        </div>
+      </TooltipProvider>
     </div>
   );
 }
@@ -545,6 +695,8 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
   return (
     <EditorControllerProvider controller={controller}>
       <ReactEditorShellContent
+        theme={props.theme}
+        accentColor={props.accentColor}
         className={props.className}
         style={props.style}
         canvasClassName={props.canvasClassName}

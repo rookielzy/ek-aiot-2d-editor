@@ -1,0 +1,198 @@
+:root {
+  --background: var(--ek-panel-bg);
+  --foreground: var(--ek-text-primary);
+  --primary: var(--ek-accent);
+  --primary-foreground: var(--ek-accent-text);
+  --secondary: var(--ek-panel-surface);
+  --secondary-foreground: var(--ek-text-primary);
+  --muted: var(--ek-shell-bg);
+  --muted-foreground: var(--ek-text-muted);
+  --accent: var(--ek-accent-soft);
+  --accent-foreground: var(--ek-text-primary);
+  --border: var(--ek-panel-border);
+  --input: var(--ek-panel-border);
+  --ring: var(--ek-accent);
+}
+
+:root.ek-shell {
+  @apply relative isolate overflow-hidden;
+  container: ek-shell / inline-size;
+  color: var(--ek-text-primary);
+  background: var(--ek-shell-bg);
+  font-family: "Segoe UI", "Noto Sans SC", sans-serif;
+}
+*,
+*::before,
+*::after {
+  @apply box-border;
+}
+.ek-shell-frame {
+  @apply flex flex-col w-full h-full min-h-0;
+}
+.ek-shell-toolbar {
+  @apply flex-none min-w-0 overflow-x-auto;
+  background: var(--ek-panel-bg);
+  border-bottom: 1px solid var(--ek-panel-border);
+}
+.ek-shell-workarea {
+  @apply flex relative flex-1 min-h-0 min-w-0 overflow-hidden;
+}
+.ek-shell-rail {
+  @apply flex flex-none flex-col items-center gap-2 w-14 py-3 px-1.5;
+  border-right: 1px solid var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+  z-index: 20;
+}
+.ek-shell-rail-spacer {
+  @apply flex-1;
+}
+.ek-shell-panel {
+  @apply absolute top-0 bottom-0 flex flex-col min-h-0;
+  z-index: 15;
+  width: min(19rem, calc(100% - 3.5rem));
+  background: var(--ek-panel-bg);
+  box-shadow: 0 8px 24px #0002;
+}
+.ek-shell-panel[hidden] {
+  @apply hidden;
+}
+.ek-shell-panel--left {
+  @apply left-14;
+  border-right: 1px solid var(--ek-panel-border);
+}
+.ek-shell-panel--right {
+  @apply right-0;
+  border-left: 1px solid var(--ek-panel-border);
+}
+.ek-shell-panel-heading {
+  @apply flex flex-none items-center justify-between min-h-11 py-1 px-3 text-xs font-semibold;
+  border-bottom: 1px solid var(--ek-panel-border);
+}
+.ek-shell-panel-body {
+  @apply flex flex-col flex-1 min-h-0 overflow-auto;
+}
+.ek-shell-panel-body > aside {
+  @apply w-full min-w-0 max-h-none h-full flex-1 border-0;
+}
+.ek-shell-canvas {
+  @apply relative flex-1 min-w-0 min-h-0 overflow-hidden;
+}
+.ek-shell-view-tools {
+  @apply absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1 p-1.5 rounded-xl;
+  z-index: 10;
+  border: 1px solid var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+  box-shadow: 0 4px 16px #0001;
+}
+.ek-shell-theme {
+  @apply w-11 h-11 rounded-lg text-xs;
+  border: 1px solid var(--ek-panel-border);
+  color: var(--ek-text-primary);
+  background: var(--ek-panel-bg);
+}
+.ek-ui-button {
+  @apply inline-flex justify-center items-center gap-2 flex-none border-0 rounded-lg cursor-pointer text-[0.8125rem] font-medium whitespace-nowrap bg-transparent;
+  font: inherit;
+  color: var(--ek-text-primary);
+}
+.ek-ui-button--primary {
+  color: var(--ek-accent-text);
+  background: var(--ek-accent);
+}
+.ek-ui-button--icon {
+  @apply w-11 h-11;
+}
+.ek-ui-button--default {
+  @apply min-h-9 py-2 px-4;
+}
+.ek-ui-button--small {
+  @apply min-h-8 py-1.5 px-3;
+}
+.ek-ui-button--large {
+  @apply min-h-11 py-2 px-8;
+}
+.ek-ui-button:hover,
+.ek-ui-button[aria-expanded="true"] {
+  background: var(--ek-accent-soft);
+  color: var(--ek-accent);
+}
+.ek-ui-button:disabled {
+  @apply opacity-50 cursor-not-allowed;
+}
+:is(button, select, input, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--ek-accent);
+  outline-offset: 2px;
+}
+.ek-ui-tooltip {
+  @apply rounded-md py-1.5 px-3 text-xs;
+  z-index: 150;
+  border: 1px solid var(--ek-panel-border);
+  background: var(--ek-text-primary);
+  color: var(--ek-panel-bg);
+  box-shadow: 0 4px 12px #0002;
+}
+.ek-ui-tabs-list {
+  @apply flex items-center gap-1 p-1 flex-none rounded-lg;
+  background: var(--ek-shell-bg);
+}
+.ek-ui-tabs-trigger {
+  @apply inline-flex flex-1 items-center justify-center min-h-9 py-1.5 px-3 border-0 rounded-md text-xs font-medium bg-transparent cursor-pointer;
+  color: var(--ek-text-muted);
+}
+.ek-ui-tabs-trigger[data-state="active"] {
+  color: var(--ek-text-primary);
+  background: var(--ek-panel-bg);
+  box-shadow: 0 1px 3px #0001;
+}
+.ek-ui-tabs-content {
+  @apply min-h-0 flex-1 overflow-auto;
+}
+.ek-shell-sr-only {
+  @apply absolute overflow-hidden whitespace-nowrap border-0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  clip: rect(0, 0, 0, 0);
+}
+@container ek-shell (min-width: 64rem) {
+  .ek-shell-panel {
+    @apply static flex-none shadow-none;
+  }
+  .ek-shell-panel--left {
+    width: 15rem;
+  }
+  .ek-shell-panel--right {
+    width: 19rem;
+  }
+  .ek-ui-button--icon {
+    @apply w-10 h-10;
+  }
+}
+@container ek-shell (min-width: 90rem) {
+  .ek-shell-panel--left {
+    width: 17rem;
+  }
+  .ek-shell-panel--right {
+    width: 21rem;
+  }
+}
+
+.ek-ui-button--destructive {
+  background: var(--ek-danger);
+  color: #fff;
+}
+.ek-ui-button--outline {
+  border: 1px solid var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+}
+.ek-ui-button--secondary {
+  background: var(--ek-panel-surface);
+}
+.ek-ui-button--link {
+  @apply underline;
+  color: var(--ek-accent);
+}
+.ek-ui-tabs-content[hidden] {
+  @apply hidden;
+}

@@ -126,7 +126,7 @@ function onSnappingThresholdInput(event: Event): void {
           type="number"
           min="1"
           :disabled="!editable"
-          :value="fixedWidth.value"
+          :value="fixedWidth.value.value"
           @input="fixedWidth.onInput(($event.target as HTMLInputElement).value)"
           @blur="fixedWidth.onBlur"
           @keydown="fixedWidth.onKeydown"
@@ -139,7 +139,7 @@ function onSnappingThresholdInput(event: Event): void {
           type="number"
           min="1"
           :disabled="!editable"
-          :value="fixedHeight.value"
+          :value="fixedHeight.value.value"
           @input="fixedHeight.onInput(($event.target as HTMLInputElement).value)"
           @blur="fixedHeight.onBlur"
           @keydown="fixedHeight.onKeydown"
@@ -154,7 +154,7 @@ function onSnappingThresholdInput(event: Event): void {
         :class="ui.inputCompact"
         type="color"
         :disabled="!editable"
-        :value="backgroundColor.value"
+        :value="backgroundColor.value.value"
       />
     </label>
 
@@ -177,7 +177,7 @@ function onSnappingThresholdInput(event: Event): void {
             type="number"
             min="4"
             :disabled="!editable"
-            :value="gridSize.value"
+            :value="gridSize.value.value"
             @input="gridSize.onInput(($event.target as HTMLInputElement).value)"
             @blur="gridSize.onBlur"
             @keydown="gridSize.onKeydown"
@@ -190,7 +190,7 @@ function onSnappingThresholdInput(event: Event): void {
             :class="ui.inputCompact"
             type="color"
             :disabled="!editable"
-            :value="gridColor.value"
+            :value="gridColor.value.value"
           />
         </label>
         <label class="block">
@@ -202,7 +202,7 @@ function onSnappingThresholdInput(event: Event): void {
             max="1"
             step="0.05"
             :disabled="!editable"
-            :value="gridOpacity.value"
+            :value="gridOpacity.value.value"
             @input="gridOpacity.onInput(($event.target as HTMLInputElement).value)"
             @blur="gridOpacity.onBlur"
             @keydown="gridOpacity.onKeydown"
@@ -216,7 +216,7 @@ function onSnappingThresholdInput(event: Event): void {
             min="1"
             step="1"
             :disabled="!editable"
-            :value="gridStrokeWidth.value"
+            :value="gridStrokeWidth.value.value"
             @input="gridStrokeWidth.onInput(($event.target as HTMLInputElement).value)"
             @blur="gridStrokeWidth.onBlur"
             @keydown="gridStrokeWidth.onKeydown"

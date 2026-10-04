@@ -131,6 +131,7 @@ describe("MaterialPanel", () => {
       materialsTab.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
       );
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(layersTab.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(layersTab);

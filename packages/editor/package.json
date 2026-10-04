@@ -21,7 +21,7 @@
   },
   "scripts": {
     "build": "vite build && vue-tsc -p tsconfig.build.json && pnpm build:style",
-    "build:style": "node ./scripts/build-style.mjs",
+    "build:style": "node ./scripts/build-style.mjs . .ek-editor",
     "prepack": "pnpm build",
     "typecheck": "vue-tsc -b",
     "test": "vitest run",
@@ -32,8 +32,13 @@
     "@ek-aiot/2d-editor-core": "workspace:0.2.5",
     "@ek-aiot/agent-protocol": "workspace:0.2.5",
     "@lucide/vue": "^1.27.0",
+    "@vueuse/core": "^15.0.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "dompurify": "^3.4.13",
-    "markdown-it": "^15.0.0"
+    "markdown-it": "^15.0.0",
+    "reka-ui": "^2.10.5",
+    "tailwind-merge": "^3.7.0"
   },
   "peerDependencies": {
     "konva": "^10.2.0",

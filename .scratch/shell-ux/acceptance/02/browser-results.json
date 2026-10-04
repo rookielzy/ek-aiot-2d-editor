@@ -1,0 +1,114 @@
+[
+  {
+    "framework": "vue",
+    "width": 375,
+    "overflow": false,
+    "view": {
+      "width": 301,
+      "height": 796,
+      "scale": 1.0671875,
+      "position": {
+        "x": 0,
+        "y": 13.8125
+      }
+    }
+  },
+  {
+    "framework": "vue",
+    "width": 768,
+    "overflow": false,
+    "view": {
+      "width": 694,
+      "height": 796,
+      "scale": 1.0671875,
+      "position": {
+        "x": 0,
+        "y": 13.8125
+      }
+    }
+  },
+  {
+    "framework": "vue",
+    "width": 1024,
+    "overflow": false,
+    "view": {
+      "width": 950,
+      "height": 796,
+      "scale": 1.0671875,
+      "position": {
+        "x": 0,
+        "y": 13.8125
+      }
+    }
+  },
+  {
+    "framework": "vue",
+    "width": 1440,
+    "overflow": false,
+    "view": {
+      "width": 822,
+      "height": 796,
+      "scale": 1.0671875,
+      "position": {
+        "x": 0,
+        "y": 13.8125
+      }
+    }
+  },
+  {
+    "framework": "react",
+    "width": 375,
+    "overflow": false,
+    "view": {
+      "width": 301,
+      "height": 641,
+      "scale": 1.0671875,
+      "position": {
+        "x": 0,
+        "y": 0
+      }
+    }
+  },
+  {
+    "framework": "react",
+    "width": 768,
+    "overflow": false,
+    "view": {
+      "width": 694,
+      "height": 749,
+      "scale": 1.0671875,
+      "position": {
+        "x": 0,
+        "y": 0
+      }
+    }
+  },
+  {
+    "framework": "react",
+    "width": 1024,
+    "overflow": false,
+    "view": {
+      "width": 950,
+      "height": 749,
+      "scale": 1.0671875,
+      "position": {
+        "x": 0,
+        "y": 0
+      }
+    }
+  },
+  {
+    "framework": "react",
+    "width": 1440,
+    "overflow": false,
+    "view": {
+      "width": 822,
+      "height": 791,
+      "scale": 1.0671875,
+      "position": {
+        "x": 0,
+        "y": 11.3125
+      }
+    }
+  }
+]

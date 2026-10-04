@@ -13,6 +13,9 @@ export default defineConfig({
       "@ek-aiot/2d-editor-agent": fileURLToPath(
         new URL("../../packages/editor-agent/src/index.ts", import.meta.url),
       ),
+      "@ek-aiot/2d-editor/style.css": fileURLToPath(
+        new URL("../../packages/editor/dist/style.css", import.meta.url),
+      ),
       "@ek-aiot/2d-editor": fileURLToPath(
         new URL("../../packages/editor/src/index.ts", import.meta.url),
       ),

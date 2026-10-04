@@ -9,6 +9,13 @@ export const ZH_CN_MESSAGES = {
   shell: {
     brand: "2D Editor",
     nodesCount: "图元",
+    resources: "资源面板",
+    properties: "属性面板",
+    collapse: "收起面板",
+    theme: "主题",
+    light: "浅色",
+    dark: "深色",
+    system: "跟随系统",
   },
   toolbar: {
     select: "选择",
@@ -488,6 +495,13 @@ export const EN_US_MESSAGES = {
   shell: {
     brand: "2D Editor",
     nodesCount: "Nodes",
+    resources: "Resources panel",
+    properties: "Properties panel",
+    collapse: "Collapse panel",
+    theme: "Theme",
+    light: "Light",
+    dark: "Dark",
+    system: "System",
   },
   toolbar: {
     select: "Select",

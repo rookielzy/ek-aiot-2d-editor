@@ -190,6 +190,8 @@ const runtimeDatasetVariables: RuntimeDatasetVariableValues = {
 - 主题切换后，图纸内容仍以当前 `EditorDocument` 与运行态业务规则为准
 - 若你希望图纸背景或节点静态颜色跟随宿主主题变化，需要由宿主显式改文档数据，而不是依赖 `theme` 自动映射
 
+`accentColor?: string` 接受 CSS 颜色，覆盖该实例壳层的强调色。两端默认跟随系统，导航底部可选择浅色、深色或跟随系统；宿主更新 `theme` 时重新应用该输入。主题选择和侧栏折叠不写入文档。强调色只调整壳层；Stage 的辅助 UI 颜色由已解析主题提供，图纸背景和业务色继续由文档决定。
+
 ### 4.7 `locale`
 
 - 类型：`"zh-CN" | "en-US"`
@@ -516,7 +518,7 @@ stage callback payload。写操作统一通过 HeadlessEditor/Store 的命令边
 
 编辑器 UI 使用 Tailwind class。
 
-你有两种选择：
+默认完整壳层采用方案 A，含窄导航、资源、属性和浮动视角工具。侧栏可折叠，窄容器以覆盖面板重新打开；`mode / layout` 权限语义保持不变。所有宿主都需要引入预编译样式：
 
 ### 6.1 外部项目（不使用 Tailwind）：直接引入预构建 CSS（推荐）
 
@@ -532,39 +534,9 @@ import "@ek-aiot/2d-editor/style.css";
 - 无需配置 Tailwind 扫描
 - 该 CSS 已做 `.ek-editor` 作用域隔离，尽量避免影响宿主全局样式
 
-### 6.2 外部项目（已使用 Tailwind）：扫描生成 CSS（可选）
+### 6.2 外部项目（已使用 Tailwind）
 
-按你的 Tailwind 版本选择一种方式：
-
-1. Tailwind v4：在入口 CSS 里追加 `@source`（示例）
-
-```css
-@source "./node_modules/@ek-aiot/2d-editor/dist/**/*.js";
-@import "tailwindcss";
-```
-
-2. Tailwind v3/v4：在 `tailwind.config.*` 增加 `content`（示例）
-
-```js
-export default {
-  content: [
-    "./index.html",
-    "./src/**/*.{ts,tsx,vue}",
-    "./node_modules/@ek-aiot/2d-editor/dist/**/*.js",
-  ],
-};
-```
-
-> 注意：不同工程的路径/构建产物后缀可能不同；原则是“把编辑器组件里出现的 class 字符串扫描进去”。
-
-### 6.3 本仓库（workspace 源码联调）：扫描源码（playground 参考）
-
-参考：`apps/playground/src/styles/tailwind.css`
-
-```css
-@source "../../packages/editor/src/**/*.{ts,tsx,vue}";
-@import "tailwindcss";
-```
+同样引入 `@ek-aiot/2d-editor/style.css`，不需要扫描库源码。仅扫描 class 无法生成壳层和 primitives 的完整样式。包样式不含全局 reset，提示和现有数据源弹层使用所属实例的主题与作用域。
 
 ## 7. 多实例与状态隔离
 
