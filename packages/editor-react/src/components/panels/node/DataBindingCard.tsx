@@ -1,3 +1,4 @@
+import { Button } from "../../ui/button";
 import type { DataBindingItem, DeepReadonly } from "@ek-aiot/2d-editor-core";
 
 import {
@@ -6,7 +7,7 @@ import {
 } from "../../../hooks/useDataBindingDrafts";
 import { useEditorController } from "../../../hooks/useEditorController";
 import type { ReactEditorMessages } from "../../../i18n/messages";
-import { FieldLabel, PanelCard, RowField } from "../panelShared";
+import { FieldLabel, RowField } from "../panelShared";
 
 type ReadonlyDataBinding = DeepReadonly<DataBindingItem>;
 
@@ -39,7 +40,9 @@ function TextField({
 }) {
   const isColor = spec.type === "color";
   return (
-    <label className="ek-editor-react__field">
+    <label
+      className={`ek-editor-react__field ${spec.field === "fontFamily" ? "ek-binding-field-wide" : ""}`}
+    >
       <FieldLabel>{spec.label}</FieldLabel>
       <input
         className={
@@ -101,26 +104,28 @@ export function DataBindingCard({
   ];
 
   return (
-    <PanelCard>
-      <div className="ek-editor-react__split-row">
+    <section className="ek-binding-card ek-editor-react__panel-card" aria-label={title}>
+      <div className="ek-binding-heading">
         <div className="ek-editor-react__truncate-title">{title}</div>
-        <button
+        <Button
           type="button"
-          className="ek-editor-react__button ek-editor-react__button--danger"
+          size="sm"
+          variant="ghost"
           disabled={!enabled}
           onClick={() => onRemove(binding.id)}
         >
           {msg.remove}
-        </button>
+        </Button>
       </div>
 
-      <div className="ek-editor-react__field-grid ek-editor-react__field-grid--2">
+      <div className="ek-binding-fields">
         {specs.map((spec) => (
           <TextField key={spec.field} spec={spec} enabled={enabled} draft={draft} />
         ))}
         <label className="ek-editor-react__field">
           <FieldLabel>{msg.align}</FieldLabel>
           <select
+            aria-label={msg.align}
             className="ek-editor-react__select"
             disabled={!enabled}
             value={draft.draft.align}
@@ -141,6 +146,6 @@ export function DataBindingCard({
           />
         </RowField>
       </div>
-    </PanelCard>
+    </section>
   );
 }

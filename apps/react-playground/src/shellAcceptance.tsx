@@ -4,7 +4,7 @@ import {
   ReactEditorShell,
   createEditorController,
 } from "../../../packages/editor-react/dist/index.js";
-import type { EditorModeType } from "@ek-aiot/2d-editor-core";
+import type { EditorModeType, BindingValues, EditorDocument } from "@ek-aiot/2d-editor-core";
 import "../../../packages/editor-react/dist/style.css";
 import { createSampleDocument } from "./sampleDocument";
 import "./shellAcceptance.css";
@@ -39,6 +39,7 @@ const controllers = [
 ];
 let mode = (query.get("mode") ?? "edit") as EditorModeType;
 const multiple = query.has("multiple");
+let bindingValues: BindingValues = { "probe:value": -1, "probe:host": 7 };
 const root = createRoot(document.getElementById("root")!);
 const renderShell = () =>
   root.render(
@@ -50,8 +51,8 @@ const renderShell = () =>
             controller={controller}
             materials={createDemoMaterials("host-hvac")}
             mode={mode}
-            bindingValues={{ "probe:value": -1, "probe:host": 7 }}
-            theme={index ? "dark" : "light"}
+            bindingValues={bindingValues}
+            theme={index || query.has("dark") ? "dark" : "light"}
             accentColor={index ? "#087e72" : "#3155ff"}
           />
         </section>
@@ -65,6 +66,13 @@ Object.assign(window, {
       mode = value;
       renderShell();
     },
+    setBindingValues: (values: BindingValues) => {
+      bindingValues = values;
+      renderShell();
+    },
+    select: (ids: string[]) => controllers[0]!.actions.setSelectedNodeIds(ids),
+    replaceDocument: (document: EditorDocument) =>
+      controllers[0]!.resetDocument(document, { lifecycleType: "reset", reason: "test" }),
     documents: () => controllers.map((controller) => controller.getSnapshot().document),
     history: () => controllers.map((controller) => controller.actions.getResolvedHistoryTargets()),
     selection: () => controllers.map((controller) => [...controller.getSnapshot().selectedNodeIds]),

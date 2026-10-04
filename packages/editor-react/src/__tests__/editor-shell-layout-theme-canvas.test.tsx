@@ -793,3 +793,154 @@ it("preserves the circle ratio and omits missing-material appearance fields", as
     container.remove();
   }
 });
+
+it("commits device points through the public shell and cancels point drafts on undo", async () => {
+  const controller = createEditorController({
+    initialDocument: createDoc([
+      createRectNode({ id: "device" }),
+      createRectNode({ id: "target" }),
+    ]),
+  });
+  const { container, root } = await render(<ReactEditorShell controller={controller} />);
+  const tick = async () => {
+    await act(async () => {});
+  };
+  const store = {
+    exportDocument: controller.exportDocument,
+    setSelectedNodeIds: async (ids: string[]) => {
+      await act(async () => {
+        controller.actions.setSelectedNodeIds(ids);
+      });
+    },
+    undo: async () => {
+      await act(async () => {
+        controller.actions.undo();
+      });
+    },
+  };
+  const field = (name: string) =>
+    [
+      ...(name.startsWith("设备")
+        ? container
+        : container.querySelector('[aria-label="动态测点挂载"]')!
+      ).querySelectorAll("label"),
+    ]
+      .find((e) => e.firstElementChild?.textContent?.trim() === name)!
+      .querySelector<HTMLInputElement>("input")!;
+  const button = (name: string) =>
+    [
+      ...(name === "删除"
+        ? container.querySelector('[aria-label="动态测点挂载"]')!
+        : container
+      ).querySelectorAll<HTMLButtonElement>("button"),
+    ].find((e) => e.textContent?.trim() === name)!;
+  const edit = async (name: string, value: string, terminal = "Enter") => {
+    const input = field(name);
+    await act(async () => {
+      input.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    if (terminal !== "draft")
+      await act(async () => {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", { key: terminal, bubbles: true, cancelable: true }),
+        );
+      });
+    return input;
+  };
+  try {
+    await store.setSelectedNodeIds(["device"]);
+    await tick();
+    expect(button("新增测点").disabled).toBe(true);
+    await edit("设备 ID", " probe ");
+    await edit("设备名称", " Probe ");
+    expect(store.exportDocument().nodes[0]!.businessData.deviceInfo).toEqual({
+      isBound: true,
+      deviceId: "probe",
+      deviceName: "Probe",
+    });
+    await click(button("新增测点"));
+    await tick();
+    await edit("测点标识", "temperature");
+    await edit("测点名称", "Temperature");
+    await edit("单位", "°C");
+    await edit("前缀", "T=");
+    await edit("精度", "2");
+    const point = () => store.exportDocument().nodes[0]!.businessData.dataBindings[0]!;
+    expect(point().format).toMatchObject({ unit: "°C", precision: 2, prefix: "T=" });
+    const old = await edit("测点名称", "Discarded", "draft");
+    await store.undo();
+    await tick();
+    await act(async () => {
+      old.dispatchEvent(new Event("blur"));
+    });
+    await tick();
+    expect(point().propertyName).toBe("Temperature");
+    expect(point().format.precision).toBe(1);
+    await edit("精度", "");
+    expect(point().format.precision).toBe(1);
+    await click(button("删除"));
+    await tick();
+    expect(store.exportDocument().nodes[0]!.businessData.dataBindings).toHaveLength(0);
+    await store.undo();
+    await tick();
+    expect(point().propertyId).toBe("temperature");
+    for (const [name, value] of [
+      ["X", "12"],
+      ["Y", "-30"],
+      ["字号", "18"],
+      ["字体", "Verdana"],
+      ["后缀", "!"],
+    ])
+      await edit(name!, value!);
+    const align = container.querySelector<HTMLSelectElement>('[aria-label="动态测点挂载"] select')!;
+    await act(async () => {
+      align.value = "right";
+      align.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await tick();
+    expect(point().relativeVisual).toMatchObject({
+      x: 12,
+      y: -30,
+      fontSize: 18,
+      fontFamily: "Verdana",
+      align: "right",
+      visible: true,
+    });
+    expect(point().format.suffix).toBe("!");
+    const color = await edit("颜色", "#224466", "draft");
+    expect(point().relativeVisual.fill).toBe("#0f172a");
+    await act(async () => {
+      color.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await tick();
+    expect(point().relativeVisual.fill).toBe("#224466");
+    const oldName = await edit("测点名称", "Wrong target", "draft");
+    await store.setSelectedNodeIds(["target"]);
+    await tick();
+    await act(async () => {
+      oldName.dispatchEvent(new Event("blur"));
+    });
+    await tick();
+    expect(point().propertyName).toBe("Temperature");
+    expect(store.exportDocument().nodes[1]!.businessData.dataBindings).toHaveLength(0);
+    await store.setSelectedNodeIds(["device"]);
+    await tick();
+    await edit("设备 ID", "");
+    expect(button("新增测点").disabled).toBe(true);
+    expect(field("测点名称").disabled).toBe(true);
+    expect(point().propertyId).toBe("temperature");
+    await store.undo();
+    await tick();
+    await act(async () => {
+      root.render(<ReactEditorShell controller={controller} mode="preview" />);
+    });
+    await tick();
+    expect(field("设备 ID").disabled).toBe(true);
+    expect(button("新增测点").disabled).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});

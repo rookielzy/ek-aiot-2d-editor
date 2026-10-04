@@ -3,8 +3,9 @@ import type { DeepReadonly, NodeInstance } from "@ek-aiot/2d-editor-core";
 import { useEditorController } from "../../../hooks/useEditorController";
 import { useDataBindingDrafts } from "../../../hooks/useDataBindingDrafts";
 import type { ReactEditorMessages } from "../../../i18n/messages";
+import { Button } from "../../ui/button";
 import { DataBindingCard } from "./DataBindingCard";
-import { FieldLabel, HelperText, PanelCard } from "../panelShared";
+import { FieldLabel, HelperText } from "../panelShared";
 
 export type DataBindingsPanelProps = {
   node: DeepReadonly<NodeInstance>;
@@ -28,17 +29,12 @@ export function DataBindingsPanel({ node, editable, messages }: DataBindingsPane
   });
 
   return (
-    <PanelCard muted={!enabled}>
-      <div className="ek-editor-react__split-row">
+    <section className="ek-property-group ek-editor-react__panel-stack" aria-label={msg.title}>
+      <div className="ek-binding-heading">
         <FieldLabel>{msg.title}</FieldLabel>
-        <button
-          type="button"
-          className="ek-editor-react__button ek-editor-react__button--primary"
-          disabled={!enabled}
-          onClick={drafts.onAdd}
-        >
+        <Button type="button" size="sm" disabled={!enabled} onClick={drafts.onAdd}>
           {msg.add}
-        </button>
+        </Button>
       </div>
 
       {!node.businessData.deviceInfo.isBound ? (
@@ -61,6 +57,6 @@ export function DataBindingsPanel({ node, editable, messages }: DataBindingsPane
           />
         ))}
       </div>
-    </PanelCard>
+    </section>
   );
 }

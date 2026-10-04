@@ -28,7 +28,7 @@ const { deviceId, deviceName } = useDeviceDraft({
 </script>
 
 <template>
-  <div :class="[ui.card, !editable ? 'opacity-60' : '']">
+  <section class="ek-property-group" :aria-label="deviceBindingMessages.title">
     <div class="flex items-center justify-between">
       <div :class="ui.fieldLabel">{{ deviceBindingMessages.title }}</div>
       <div
@@ -49,6 +49,7 @@ const { deviceId, deviceName } = useDeviceDraft({
         <input
           :class="ui.input"
           type="text"
+          :aria-label="deviceBindingMessages.deviceId"
           :placeholder="deviceBindingMessages.deviceIdPlaceholder"
           :disabled="!editable"
           :value="deviceId.value"
@@ -73,5 +74,5 @@ const { deviceId, deviceName } = useDeviceDraft({
         />
       </label>
     </div>
-  </div>
+  </section>
 </template>

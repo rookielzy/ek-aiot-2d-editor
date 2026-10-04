@@ -5,6 +5,8 @@ import {
   EditorShell,
   createEditorStore,
   type EditorModeType,
+  type BindingValues,
+  type EditorDocument,
 } from "../../../packages/editor/dist/index.js";
 import "../../../packages/editor/dist/style.css";
 import { createTopologyFixtureDocument, createProcessTopologyMaterials } from "./topologyFixtures";
@@ -43,6 +45,7 @@ const stores = ["acceptance-a", "acceptance-b"].map((id) => {
 });
 const mode = ref((query.get("mode") ?? "edit") as EditorModeType);
 const multiple = query.has("multiple");
+const bindingValues = ref<BindingValues>({ "probe:value": -1, "probe:host": 7 });
 createApp({
   render: () =>
     h("main", { class: multiple ? "acceptance multiple" : "acceptance" }, [
@@ -53,8 +56,8 @@ createApp({
             storeId: store.$id,
             materials: createProcessTopologyMaterials(),
             mode: mode.value,
-            bindingValues: { "probe:value": -1, "probe:host": 7 },
-            theme: index ? "dark" : "light",
+            bindingValues: bindingValues.value,
+            theme: index || query.has("dark") ? "dark" : "light",
             accentColor: index ? "#087e72" : "#3155ff",
           }),
         ]),
@@ -68,6 +71,11 @@ Object.assign(window, {
     setMode: (value: EditorModeType) => {
       mode.value = value;
     },
+    setBindingValues: (values: BindingValues) => {
+      bindingValues.value = values;
+    },
+    select: (ids: string[]) => stores[0]!.setSelectedNodeIds(ids),
+    replaceDocument: (document: EditorDocument) => stores[0]!.resetDocument(document, "test"),
     documents: () => stores.map((store) => store.exportDocument()),
     history: () => stores.map((store) => store.getResolvedHistoryTargets()),
     selection: () => stores.map((store) => [...store.selectedNodeIds]),

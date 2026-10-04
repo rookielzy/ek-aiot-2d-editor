@@ -303,3 +303,22 @@
   @apply text-[0.6875rem] font-normal;
   color: var(--ek-text-muted);
 }
+
+.ek-binding-heading {
+  @apply flex items-center justify-between gap-2 min-w-0;
+}
+.ek-binding-heading .ek-ui-button {
+  @apply w-auto shrink-0;
+}
+.ek-binding-card {
+  @apply flex flex-col gap-2 min-w-0;
+}
+.ek-binding-fields {
+  @apply grid grid-cols-2 gap-2 min-w-0;
+}
+.ek-binding-fields > label {
+  @apply min-w-0;
+}
+.ek-binding-field-wide {
+  @apply col-span-2;
+}

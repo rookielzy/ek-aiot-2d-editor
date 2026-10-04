@@ -3,7 +3,7 @@ import type { DeepReadonly, NodeInstance } from "@ek-aiot/2d-editor-core";
 import { useEditorController } from "../../../hooks/useEditorController";
 import { useDeviceDraft, type DeviceField } from "../../../hooks/useDeviceDraft";
 import type { ReactEditorMessages } from "../../../i18n/messages";
-import { FieldLabel, HelperText, PanelCard } from "../panelShared";
+import { FieldLabel, HelperText } from "../panelShared";
 
 export type DeviceBindingFormProps = {
   node: DeepReadonly<NodeInstance>;
@@ -33,7 +33,7 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
   });
 
   return (
-    <PanelCard muted={!editable}>
+    <section className="ek-property-group ek-editor-react__panel-stack" aria-label={msg.title}>
       <div className="ek-editor-react__split-row">
         <FieldLabel>{msg.title}</FieldLabel>
         <span
@@ -53,6 +53,7 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
           <input
             className="ek-editor-react__input"
             type="text"
+            aria-label={msg[item.labelKey]}
             disabled={!editable}
             placeholder={
               item.field === "deviceId" ? msg.deviceIdPlaceholder : msg.deviceNamePlaceholder
@@ -66,6 +67,6 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
           {item.field === "deviceId" ? <HelperText>{msg.deviceIdHelper}</HelperText> : null}
         </label>
       ))}
-    </PanelCard>
+    </section>
   );
 }
