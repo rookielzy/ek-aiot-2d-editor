@@ -4,6 +4,7 @@ import Konva from "konva";
 import {
   ReactEditorShell,
   createEditorController,
+  type ReactEditorShellPanels,
 } from "../../../packages/editor-react/dist/index.js";
 import type { EditorModeType, BindingValues, EditorDocument } from "@ek-aiot/2d-editor-core";
 import "../../../packages/editor-react/dist/style.css";
@@ -41,6 +42,8 @@ const controllers = [
 let mode = (query.get("mode") ?? "edit") as EditorModeType;
 const multiple = query.has("multiple");
 const agents = ["agent-a", "agent-b"].map((id) => createAgentWorkspaceFixture<EditorDocument>(id));
+const hostCalls = [0, 0];
+let panels: ReactEditorShellPanels = {};
 let bindingValues: BindingValues = { "probe:value": -1, "probe:host": 7 };
 const root = createRoot(document.getElementById("root")!);
 const renderShell = () =>
@@ -51,6 +54,55 @@ const renderShell = () =>
         <section key={index} className="instance">
           <ReactEditorShell
             controller={controller}
+            panels={query.has("extensions") ? panels : undefined}
+            onPanelsChange={(value) => {
+              panels = value;
+              renderShell();
+            }}
+            messages={
+              query.has("extensions") && index
+                ? {
+                    shell: {
+                      resources: "Resources panel",
+                      properties: "Properties panel",
+                      brand: "Editor B",
+                    },
+                  }
+                : undefined
+            }
+            toolbarActions={
+              query.has("extensions")
+                ? [
+                    {
+                      id: "publish",
+                      label: index ? "Host publish" : "宿主发布",
+                      disabled: (context) => !context.selectedNodes.length,
+                      onInvoke: () => {
+                        hostCalls[index]! += 1;
+                      },
+                    },
+                  ]
+                : undefined
+            }
+            renderPropertiesExtension={
+              query.has("extensions")
+                ? (context) => (
+                    <button
+                      disabled={!context.editable || !context.selectedNodes.length}
+                      onClick={() =>
+                        context.edit((actions) =>
+                          actions.setNodesName({
+                            targetIds: context.selectedNodeIds,
+                            name: "Host name",
+                          }),
+                        )
+                      }
+                    >
+                      {index ? "Host rename" : "宿主重命名"}
+                    </button>
+                  )
+                : undefined
+            }
             materials={createDemoMaterials("host-hvac")}
             mode={mode}
             agent={query.has("agent") ? agents[index]!.config : undefined}
@@ -66,6 +118,11 @@ renderShell();
 Object.assign(window, {
   shellAcceptance: {
     agents,
+    hostCalls,
+    setPanels: (value: ReactEditorShellPanels) => {
+      panels = value;
+      renderShell();
+    },
     revisions: () => controllers.map((controller) => controller.getSnapshot().documentRevision),
     setMode: (value: EditorModeType) => {
       mode = value;

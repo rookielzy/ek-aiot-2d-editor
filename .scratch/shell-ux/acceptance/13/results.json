@@ -1,0 +1,36 @@
+[
+  {
+    "framework": "vue",
+    "collapsedWidth": 1366,
+    "restoredWidth": 822,
+    "extensionColors": [
+      {
+        "color": "rgb(23, 25, 29)",
+        "background": "rgb(255, 255, 255)"
+      },
+      {
+        "color": "rgb(237, 240, 246)",
+        "background": "rgb(36, 41, 54)"
+      }
+    ],
+    "widths": [375, 768, 1024, 1440],
+    "pageErrors": []
+  },
+  {
+    "framework": "react",
+    "collapsedWidth": 1366,
+    "restoredWidth": 822,
+    "extensionColors": [
+      {
+        "color": "rgb(23, 25, 29)",
+        "background": "rgb(255, 255, 255)"
+      },
+      {
+        "color": "rgb(237, 240, 246)",
+        "background": "rgb(36, 41, 54)"
+      }
+    ],
+    "widths": [375, 768, 1024, 1440],
+    "pageErrors": []
+  }
+]

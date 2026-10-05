@@ -16,6 +16,11 @@ import {
 } from "@ek-aiot/2d-editor-core";
 
 import EditorShell from "../app/EditorShell.vue";
+import type {
+  EditorToolbarAction,
+  EditorShellContext,
+  EditorShellPanels,
+} from "../app/hostExtensions";
 import { createEditorStore } from "../stores/editor.store";
 
 vi.mock("../app/utils/download", () => ({ downloadJson: vi.fn(), downloadBlob: vi.fn() }));
@@ -146,6 +151,10 @@ function createStageHandle(): StageHandle {
 async function mountDatasetShell(
   ruleMessages?: { show: string; hide: string },
   feedbackMessages?: { exportJsonFailedFallback: string },
+  toolbarActions?: readonly EditorToolbarAction[],
+  extension?: (context: EditorShellContext) => ReturnType<typeof h>,
+  panels?: EditorShellPanels,
+  appearance?: { locale: "zh-CN" | "en-US"; theme: "light" | "dark" },
 ) {
   vi.stubGlobal(
     "ResizeObserver",
@@ -164,16 +173,26 @@ async function mountDatasetShell(
     mode: EditorMode.EDIT,
     layout: EditorLayout.FULL,
   });
+  const panelState = reactive({ panels });
+  const panelsChanged = vi.fn();
   const app = createApp({
     render: () =>
-      h(EditorShell, {
-        storeId: store.$id,
-        ...state,
-        messages:
-          ruleMessages || feedbackMessages
-            ? { ruleCommon: ruleMessages, feedback: feedbackMessages }
-            : undefined,
-      }),
+      h(
+        EditorShell,
+        {
+          storeId: store.$id,
+          toolbarActions,
+          panels: panelState.panels,
+          "onUpdate:panels": panelsChanged,
+          ...appearance,
+          ...state,
+          messages:
+            ruleMessages || feedbackMessages
+              ? { ruleCommon: ruleMessages, feedback: feedbackMessages }
+              : undefined,
+        },
+        extension ? { propertiesExtension: extension } : undefined,
+      ),
   });
   let disposed = false;
   app.use(pinia);
@@ -220,6 +239,8 @@ async function mountDatasetShell(
     store,
     container,
     state,
+    panelState,
+    panelsChanged,
     dialog,
     button,
     field,
@@ -1987,5 +2008,200 @@ it("keeps tool state, display permissions and PNG pending/error feedback at the 
     expect(ui.container.querySelector('[role="alert"]')?.textContent).toContain("CORS required");
   } finally {
     ui.dispose();
+  }
+});
+
+describe("host toolbar contract", () => {
+  it("calls the host with current selection, disables unavailable actions and respects mode", async () => {
+    const invoke = vi.fn();
+    const shell = await mountDatasetShell(undefined, undefined, [
+      {
+        id: "publish",
+        label: "Host publish",
+        disabled: (context) => !context.selectedNodes.length,
+        onInvoke: invoke,
+      },
+    ]);
+    try {
+      expect(shell.button("Host publish").disabled).toBe(true);
+      await shell.click("Host publish");
+      expect(invoke).not.toHaveBeenCalled();
+      shell.store.resetDocument(createDocument(), "test");
+      shell.store.setSelectedNodeIds(["device"]);
+      await nextTick();
+      await shell.click("Host publish");
+      expect(invoke).toHaveBeenCalledOnce();
+      expect(invoke.mock.calls[0]![0].selectedNodes[0].id).toBe("device");
+      expect(invoke.mock.calls[0]![0].editable).toBe(true);
+      shell.state.mode = "preview";
+      await nextTick();
+      expect(shell.button("Host publish")).toBeUndefined();
+    } finally {
+      shell.dispose();
+    }
+  });
+});
+
+describe("host properties and panels contract", () => {
+  it("extends default properties using real history and restores focus on a controlled hide", async () => {
+    const shell = await mountDatasetShell(
+      undefined,
+      undefined,
+      undefined,
+      (context) =>
+        h(
+          "button",
+          {
+            disabled: !context.editable || !context.selectedNodes.length,
+            onClick: () =>
+              context.edit((store) =>
+                store.setNodesName({ targetIds: context.selectedNodeIds, name: "Host name" }),
+              ),
+          },
+          `Rename ${context.selectedNodes[0]?.name ?? "selection"}`,
+        ),
+      { resources: false, properties: true },
+    );
+    try {
+      shell.store.resetDocument(createDocument(), "test");
+      shell.store.setSelectedNodeIds(["device"]);
+      await nextTick();
+      expect(shell.button("资源面板").getAttribute("aria-expanded")).toBe("false");
+      await shell.click("资源面板");
+      expect(shell.panelsChanged).toHaveBeenLastCalledWith({ resources: true, properties: true });
+      expect(shell.button("资源面板").getAttribute("aria-expanded")).toBe("false");
+      const rename = shell.button("Rename Device");
+      rename.focus();
+      rename.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+      await nextTick();
+      expect(shell.store.exportDocument().nodes).toHaveLength(3);
+      await shell.click("Rename Device");
+      expect(shell.store.exportDocument().nodes[0]!.name).toBe("Host name");
+      shell.store.undo();
+      await nextTick();
+      expect(shell.store.exportDocument().nodes[0]!.name).toBe("Device");
+      shell.button("Rename Device").focus();
+      shell.panelState.panels = { resources: false, properties: false };
+      await nextTick();
+      expect(document.activeElement).toBe(shell.button("属性面板"));
+      shell.panelState.panels = { resources: false, properties: true };
+      await nextTick();
+      expect(shell.button("属性面板").getAttribute("aria-expanded")).toBe("true");
+      shell.state.mode = "preview";
+      await nextTick();
+      expect(shell.button("Rename Device").disabled).toBe(true);
+    } finally {
+      shell.dispose();
+    }
+  });
+});
+
+describe("host extension instance isolation", () => {
+  it("keeps language, theme, callbacks and real edits scoped to the owning shell", async () => {
+    const invoked = vi.fn();
+    const actions: EditorToolbarAction[] = [
+      {
+        id: "inspect",
+        modes: ["edit", "preview"],
+        label: (context) => `${context.messages.toolbar.exportPng} ${context.theme}`,
+        onInvoke: invoked,
+      },
+    ];
+    const extension = (context: EditorShellContext) =>
+      h(
+        "button",
+        {
+          onClick: () =>
+            context.edit((store) =>
+              store.setNodesName({ targetIds: context.selectedNodeIds, name: "Only first" }),
+            ),
+        },
+        `Host ${context.locale} ${context.selectedNodes.length}`,
+      );
+    const first = await mountDatasetShell(undefined, undefined, actions, extension, undefined, {
+      locale: "zh-CN",
+      theme: "light",
+    });
+    const second = await mountDatasetShell(undefined, undefined, actions, extension, undefined, {
+      locale: "en-US",
+      theme: "dark",
+    });
+    try {
+      for (const shell of [first, second]) {
+        shell.store.resetDocument(createDocument(), "test");
+      }
+      first.store.setSelectedNodeIds(["device", "target"]);
+      await nextTick();
+      const hostAction = first.button("导出 PNG light");
+      expect(second.button("Export PNG dark")).toBeDefined();
+      await first.click("Host zh-CN 2");
+      expect(
+        first.store
+          .exportDocument()
+          .nodes.slice(0, 2)
+          .map((node) => node.name),
+      ).toEqual(["Only first", "Only first"]);
+      expect(second.store.exportDocument().nodes[0]!.name).toBe("Device");
+      hostAction.click();
+      await nextTick();
+      expect(invoked.mock.calls[0]![0].selectedNodeIds).toEqual(["device", "target"]);
+      first.state.mode = "preview";
+      await nextTick();
+      await first.click("导出 PNG light");
+      expect(invoked.mock.calls[1]![0].editable).toBe(false);
+      expect(second.button("Host en-US 0")).toBeDefined();
+    } finally {
+      first.dispose();
+      second.dispose();
+    }
+  });
+});
+
+it("guards host edits using the live shell mode even when an extension forgets to disable its button", async () => {
+  let savedEdit: EditorShellContext["edit"] | undefined;
+  const shell = await mountDatasetShell(
+    undefined,
+    undefined,
+    [
+      {
+        id: "readonly",
+        label: "Read-only host action",
+        modes: ["edit", "preview", "display"],
+        onInvoke: (context) =>
+          context.edit((store) =>
+            store.setNodesName({ targetIds: ["device"], name: "Unexpected" }),
+          ),
+      },
+    ],
+    (context) => {
+      savedEdit ??= context.edit;
+      return h(
+        "button",
+        {
+          onClick: () =>
+            savedEdit!((store) => store.setNodesName({ targetIds: ["device"], name: "Guarded" })),
+        },
+        "Unguarded host button",
+      );
+    },
+  );
+  try {
+    shell.store.resetDocument(createDocument(), "test");
+    shell.state.mode = "preview";
+    await nextTick();
+    await shell.click("Unguarded host button");
+    await shell.click("Read-only host action");
+    expect(shell.store.exportDocument().nodes[0]!.name).toBe("Device");
+    expect(shell.store.canUndo).toBe(false);
+    shell.state.mode = "edit";
+    await nextTick();
+    await shell.click("Unguarded host button");
+    expect(shell.store.exportDocument().nodes[0]!.name).toBe("Guarded");
+    shell.state.mode = "display";
+    shell.state.layout = "full";
+    await nextTick();
+    expect(savedEdit!((store) => store.deleteSelectedNodes())).toBeUndefined();
+  } finally {
+    shell.dispose();
   }
 });

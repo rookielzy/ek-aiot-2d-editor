@@ -924,3 +924,82 @@ v4 首期只写入 `process-piping` 类别；电气和数据连接返回结构�
 设计态 source/target，`pipes.create(points)` 仍只创建视觉管道。宿主 Agent 客户端与服务端必须
 同时支持工具目录版本 4；版本不匹配时能力协商失败，编辑器不会显示 Agent 入口。协议 envelope
 按能力协商选择 v1 基础 Agent 或 v2 思考设置契约，工具目录版本不因思考设置单独递增。
+
+## 有限宿主扩展（新版壳层 API）
+
+完整 `EditorShell` 提供 `toolbarActions`、`propertiesExtension` 具名插槽和 `panels`。
+不传它们即可使用完整默认壳层；扩展内容追加在内置属性之后，不替换画布、物料或属性编辑器。
+公开类型为 `EditorToolbarAction`、`EditorShellContext` 和 `EditorShellPanels`。
+
+```vue
+<script setup lang="ts">
+import { ref } from "vue";
+import {
+  EditorShell,
+  createEditorStore,
+  type EditorToolbarAction,
+  type EditorShellPanels,
+} from "@ek-aiot/2d-editor";
+import "@ek-aiot/2d-editor/style.css";
+
+// 在已安装 Pinia 的宿主 setup 内取得与壳层相同 ID 的 store。
+const store = createEditorStore("business-editor")();
+const panels = ref<EditorShellPanels>({ resources: true, properties: true });
+const actions: EditorToolbarAction[] = [
+  {
+    id: "publish",
+    label: (context) => (context.locale === "en-US" ? "Publish" : "发布"),
+    disabled: (context) => !context.selectedNodes.length,
+    onInvoke: (context) => publishDocument(context.document),
+  },
+];
+function publishDocument(document: ReturnType<typeof store.exportDocument>) {
+  console.log("交给宿主业务流程", document);
+}
+</script>
+
+<template>
+  <EditorShell
+    store-id="business-editor"
+    v-model:panels="panels"
+    :toolbar-actions="actions"
+    locale="zh-CN"
+    theme="dark"
+    accent-color="#087e72"
+  >
+    <template #propertiesExtension="context">
+      <button
+        :disabled="!context.editable || context.selectedNodes.length !== 1"
+        @click="
+          context.edit((store) =>
+            store.setNodesName({ targetIds: context.selectedNodeIds, name: '业务设备' }),
+          )
+        "
+      >
+        重命名 {{ context.selectedNodes[0]?.name ?? "所选对象" }}
+      </button>
+    </template>
+  </EditorShell>
+</template>
+```
+
+上下文包含当前 `document`、`selectedNodeIds`、`selectedNodes`、`mode`、`editable`、实例
+`locale/messages/theme` 及 `edit` 编辑入口。无选择时两个选择数组为空，多选时按选择顺序提供所有对象。
+投影用于读取；修改使用 `context.edit((store) => store.someAction(...))`，在调用时检查所属壳层当前 mode，再委托原有 store actions；非 edit 或壳层卸载后返回 undefined，不调用操作。此入口用于同步修改，异步业务完成后应重新调用 edit。由既有 actions 保留校验、草稿协调和历史语义。
+工具栏动作默认仅在 `edit` 出现；查看类业务动作可通过 `modes: ["edit", "preview", "display"]`
+显式开放。`disabled` 可为布尔值或上下文函数，禁用时不会调用 `onInvoke`。标签由宿主提供，可依据实例语言生成。
+属性插槽在完整布局的预览/展示模式仍可呈现，宿主需依据 `editable` 禁用编辑控件；即使宿主忘记禁用控件，`edit` 也会阻止预览/展示模式的修改。
+扩展区继承所属实例主题、焦点样式和控件样式，区内键盘事件不会触发画布快捷键。
+自建 Portal/Teleport 弹层时应保留实例主题作用域并管理焦点和可访问名称。
+
+`panels.resources/properties` 的每个已传字段为受控可见状态。导航按钮和折叠按钮通过
+`update:panels` 请求下一份完整状态；使用 `v-model:panels` 即可同时支持宿主和用户切换。
+未传字段使用壳层内部状态及窄屏自动折叠；受控字段优先于响应式默认值。
+隐藏焦点所在面板会回焦到所属导航按钮，画布依据实际容器重新测量，不修改文档或视角。
+`layout="canvas-only"` 仍决定是否呈现面板，显隐不能代替权限控制。
+
+迁移时继续用 `storeId` 对应 `createEditorStore(id)`，将额外业务工具栏移入 `toolbarActions`，
+将额外属性 UI 移入 `propertiesExtension`。主题、语言、messages、materials、append/replace、bindingValues、
+数据源和 Agent 诊断保持既有接入方式。无需保留一套旧壳层组合实现。
+可运行的构建产物宿主示例：playground 的 `/shell-acceptance.html?extensions&multiple`，
+两实例使用不同语言、主题和强调色，动作计数与文档修改各自独立。

@@ -31,7 +31,7 @@ import {
   resolveConnectionPortCatalog,
 } from "@ek-aiot/2d-editor-core";
 import type { CSSProperties, ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ShellTool } from "./components/ShellTool";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -69,6 +69,13 @@ import {
   resolveReactEditorMaterials,
   type MaterialMergeStrategy as MaterialMergeStrategyValue,
 } from "./materials/resolve";
+
+import type {
+  ReactEditorShellContext,
+  ReactEditorToolbarAction,
+  ReactEditorShellPanels,
+} from "./hostExtensions";
+import { Button } from "./components/ui/button";
 
 const EMPTY_MATERIALS: readonly MaterialItem[] = [];
 const EMPTY_BINDING_VALUES: BindingValues = {};
@@ -117,12 +124,16 @@ export type ReactEditorShellProps = {
   agent?: ReactEditorAgentConfigInput | null;
   onAgentDiagnostic?: AgentDiagnosticReceiver;
   onStageHandleChange?: CanvasHostProps["onStageHandleChange"];
-  children?: ReactNode;
+  toolbarActions?: readonly ReactEditorToolbarAction[];
+  renderPropertiesExtension?: (context: ReactEditorShellContext) => ReactNode;
+  panels?: ReactEditorShellPanels;
+  onPanelsChange?: (panels: Required<ReactEditorShellPanels>) => void;
 };
 
 type ReactEditorShellContentProps = Pick<
   ReactEditorShellProps,
   | "theme"
+  | "mode"
   | "accentColor"
   | "className"
   | "style"
@@ -132,7 +143,10 @@ type ReactEditorShellContentProps = Pick<
   | "uiTheme"
   | "uiMessages"
   | "onStageHandleChange"
-  | "children"
+  | "toolbarActions"
+  | "renderPropertiesExtension"
+  | "panels"
+  | "onPanelsChange"
   | "layout"
   | "runtimeDatasetVariables"
   | "onRuntimeDatasetError"
@@ -146,6 +160,7 @@ type ReactEditorShellContentProps = Pick<
 
 function ReactEditorShellContent({
   theme = "system",
+  mode,
   accentColor,
   className,
   style,
@@ -156,7 +171,10 @@ function ReactEditorShellContent({
   uiTheme,
   uiMessages,
   onStageHandleChange,
-  children,
+  toolbarActions,
+  renderPropertiesExtension,
+  panels,
+  onPanelsChange,
   layout,
   runtimeDatasetVariables: runtimeDatasetVariablesProp,
   onRuntimeDatasetError,
@@ -167,13 +185,44 @@ function ReactEditorShellContent({
 }: ReactEditorShellContentProps) {
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const shellMode = mode ?? snapshot.mode;
   const stageRef = useRef<StageHandle | null>(null);
   const shellRoot = useRef<HTMLDivElement>(null);
   const narrowShell = useRef(false);
   const [mobileAgentOpen, setMobileAgentOpen] = useState(false);
   const mobileAgentTrigger = useRef<HTMLButtonElement>(null);
-  const [resourcesOpen, setResourcesOpen] = useState(true);
-  const [propertiesOpen, setPropertiesOpen] = useState(true);
+  const [localResourcesOpen, setResourcesOpen] = useState(true);
+  const [localPropertiesOpen, setPropertiesOpen] = useState(true);
+  const resourcesOpen = panels?.resources ?? localResourcesOpen;
+  const propertiesOpen = panels?.properties ?? localPropertiesOpen;
+  function requestPanels(change: ReactEditorShellPanels): void {
+    if (change.resources !== undefined) setResourcesOpen(change.resources);
+    if (change.properties !== undefined) setPropertiesOpen(change.properties);
+    onPanelsChange?.({
+      resources: change.resources ?? resourcesOpen,
+      properties: change.properties ?? propertiesOpen,
+    });
+  }
+  const previousPanels = useRef({ resources: resourcesOpen, properties: propertiesOpen });
+  useLayoutEffect(() => {
+    const current = { resources: resourcesOpen, properties: propertiesOpen };
+    for (const panel of ["resources", "properties"] as const) {
+      const element = shellRoot.current?.querySelector(`[data-shell-panel="${panel}"]`);
+      if (
+        !current[panel] &&
+        previousPanels.current[panel] &&
+        element?.contains(document.activeElement)
+      ) {
+        restoreShellFocus(
+          shellRoot.current?.querySelector<HTMLElement>(`[data-shell-toggle="${panel}"]`) ?? null,
+          shellRoot.current,
+        );
+      }
+    }
+    previousPanels.current = current;
+  }, [resourcesOpen, propertiesOpen]);
   const [themeMode, setThemeMode] = useState(theme);
   useEffect(() => {
     setThemeMode(theme);
@@ -203,17 +252,20 @@ function ReactEditorShellContent({
     return () => observer.disconnect();
   }, []);
   function closePanel(panel: "resources" | "properties") {
-    if (panel === "resources") setResourcesOpen(false);
-    else setPropertiesOpen(false);
+    requestPanels({ [panel]: false });
     shellRoot.current?.querySelector<HTMLButtonElement>(`[data-shell-toggle="${panel}"]`)?.focus();
   }
   function toggleResources() {
-    setResourcesOpen(!resourcesOpen);
-    if (narrowShell.current && !resourcesOpen) setPropertiesOpen(false);
+    requestPanels({
+      resources: !resourcesOpen,
+      ...(narrowShell.current && !resourcesOpen ? { properties: false } : {}),
+    });
   }
   function toggleProperties() {
-    setPropertiesOpen(!propertiesOpen);
-    if (narrowShell.current && !propertiesOpen) setResourcesOpen(false);
+    requestPanels({
+      properties: !propertiesOpen,
+      ...(narrowShell.current && !propertiesOpen ? { resources: false } : {}),
+    });
   }
   const dataSourcesTriggerRef = useRef<HTMLElement | null>(null);
   const previousRuntimeKeysRef = useRef<Set<string>>(new Set());
@@ -307,8 +359,8 @@ function ReactEditorShellContent({
 
   const rootClassName = ["ek-editor-react", "ek-shell", className].filter(Boolean).join(" ");
   const resolvedLayout =
-    layout ?? (snapshot.mode === "display" ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL);
-  const editable = snapshot.mode === "edit";
+    layout ?? (shellMode === "display" ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL);
+  const editable = shellMode === "edit";
   const fullLayout = resolvedLayout === EditorLayout.FULL;
   const agentWorkspaceEnabled = Boolean(agentConfig && editable && fullLayout);
   const agentHighlight = useMemo<ReactEditorToolHighlightPort>(
@@ -345,6 +397,35 @@ function ReactEditorShellContent({
     () => collectRequiredBindingKeys(runtimeDocument),
     [runtimeDocument],
   );
+  const edit = useCallback<ReactEditorShellContext["edit"]>(
+    (operation) => {
+      if (
+        (modeRef.current ?? controller.getSnapshot().mode) !== "edit" ||
+        !shellRoot.current?.isConnected
+      )
+        return undefined;
+      return operation(controller.actions);
+    },
+    [controller],
+  );
+  const extensionContext: ReactEditorShellContext = {
+    edit,
+    document: runtimeDocument,
+    selectedNodeIds: snapshot.selectedNodeIds,
+    selectedNodes: snapshot.selectedNodeIds.flatMap((id) =>
+      runtimeDocument.nodes.filter((node) => node.id === id),
+    ),
+    mode: shellMode,
+    editable,
+    messages,
+    theme: resolvedTheme,
+  };
+  const visibleToolbarActions = (toolbarActions ?? []).filter((action) =>
+    (action.modes ?? ["edit"]).includes(shellMode),
+  );
+  const actionDisabled = (action: ReactEditorToolbarAction, context = extensionContext) =>
+    typeof action.disabled === "function" ? action.disabled(context) : Boolean(action.disabled);
+  const propertyExtension = renderPropertiesExtension?.(extensionContext);
   const runtimeDatasets = runtimeDocument.runtimeDatasets ?? EMPTY_RUNTIME_DATASETS;
   const runtimeDatasetPolling = useRuntimeDatasetPolling({
     enabled: snapshot.mode === "display",
@@ -462,7 +543,38 @@ function ReactEditorShellContent({
               fitToWorld={fitToWorld}
               showViewControls={false}
               onOpenDataSources={openDataSources}
-            />
+            >
+              {visibleToolbarActions.map((action) => (
+                <Button
+                  key={action.id}
+                  type="button"
+                  variant="outline"
+                  disabled={actionDisabled(action)}
+                  onKeyDown={(event) => event.stopPropagation()}
+                  onClick={() => {
+                    const current = controller.getSnapshot();
+                    const currentMode = modeRef.current ?? current.mode;
+                    if (!(action.modes ?? ["edit"]).includes(currentMode)) return;
+                    const document = controller.exportDocument();
+                    const context: ReactEditorShellContext = {
+                      ...extensionContext,
+                      document,
+                      mode: currentMode,
+                      editable: currentMode === "edit",
+                      selectedNodeIds: current.selectedNodeIds,
+                      selectedNodes: current.selectedNodeIds.flatMap((id) =>
+                        document.nodes.filter((node) => node.id === id),
+                      ),
+                    };
+                    if (!actionDisabled(action, context)) action.onInvoke(context);
+                  }}
+                >
+                  {typeof action.label === "function"
+                    ? action.label(extensionContext)
+                    : action.label}
+                </Button>
+              ))}
+            </EditorToolbar>
           </div>
           <div className="ek-shell-workarea">
             {fullLayout ? (
@@ -505,6 +617,7 @@ function ReactEditorShellContent({
               <section
                 className="ek-shell-panel ek-shell-panel--left"
                 hidden={!resourcesOpen}
+                data-shell-panel="resources"
                 aria-label={messages.shell.resources}
               >
                 <header className="ek-shell-panel-heading">
@@ -520,7 +633,6 @@ function ReactEditorShellContent({
                 </div>
               </section>
             ) : null}
-            {children ? <aside className="ek-editor-react__side-slot">{children}</aside> : null}
             <main className="ek-shell-canvas">
               <CanvasHost
                 className={canvasClassName}
@@ -570,6 +682,7 @@ function ReactEditorShellContent({
               <section
                 className="ek-shell-panel ek-shell-panel--right"
                 hidden={!propertiesOpen}
+                data-shell-panel="properties"
                 aria-label={messages.shell.properties}
               >
                 <header className="ek-shell-panel-heading">
@@ -604,6 +717,7 @@ function ReactEditorShellContent({
                           hidden={activeRightWorkspace !== "properties"}
                         >
                           <RightSidebar
+                            extension={propertyExtension}
                             editable={editable}
                             messages={messages}
                             connectionPortCatalog={connectionPortCatalog}
@@ -633,6 +747,7 @@ function ReactEditorShellContent({
                       </Tabs>
                     ) : (
                       <RightSidebar
+                        extension={propertyExtension}
                         editable={editable}
                         messages={messages}
                         connectionPortCatalog={connectionPortCatalog}
@@ -729,7 +844,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
 
   const controller = props.controller ?? ownedController;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (props.mode !== undefined) controller.setMode(props.mode);
   }, [controller, props.mode]);
 
@@ -763,6 +878,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
     <EditorControllerProvider controller={controller}>
       <ReactEditorShellContent
         theme={props.theme}
+        mode={props.mode}
         accentColor={props.accentColor}
         className={props.className}
         style={props.style}
@@ -780,9 +896,11 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
         onRuntimeDatasetConflict={props.onRuntimeDatasetConflict}
         baseBindingValues={baseBindingValues}
         agentConfig={agentConfig}
-      >
-        {props.children}
-      </ReactEditorShellContent>
+        toolbarActions={props.toolbarActions}
+        renderPropertiesExtension={props.renderPropertiesExtension}
+        panels={props.panels}
+        onPanelsChange={props.onPanelsChange}
+      />
     </EditorControllerProvider>
   );
 }

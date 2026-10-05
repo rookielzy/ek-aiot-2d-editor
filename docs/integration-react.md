@@ -386,3 +386,79 @@ import "@ek-aiot/2d-editor-react/style.css";
 主题和侧栏状态不进入文档或历史。样式必须从包的 `style.css` 引入，无需 Tailwind 或库源码扫描；样式作用域限制在编辑器内，提示也留在所属实例中继承主题。
 
 浏览器验收入口 `/shell-acceptance.html` 消费包构建产物和 `dist/style.css`，支持 `?multiple`、`?mode=preview` 和 `?mode=display`。
+
+## 有限宿主扩展（新版壳层 API）
+
+`ReactEditorShell` 支持 `toolbarActions`、`renderPropertiesExtension` 和 `panels/onPanelsChange`。
+不传扩展项即可使用完整默认壳层。公开类型为 `ReactEditorToolbarAction`、
+`ReactEditorShellContext` 和 `ReactEditorShellPanels`，框架 UI 类型不会进入 core。
+
+```tsx
+import { useState } from "react";
+import {
+  ReactEditorShell,
+  createEditorController,
+  type ReactEditorShellPanels,
+} from "@ek-aiot/2d-editor-react";
+import "@ek-aiot/2d-editor-react/style.css";
+
+export function BusinessEditor() {
+  const [controller] = useState(() => createEditorController());
+  const [panels, setPanels] = useState<ReactEditorShellPanels>({
+    resources: true,
+    properties: true,
+  });
+  return (
+    <ReactEditorShell
+      controller={controller}
+      theme="dark"
+      accentColor="#087e72"
+      panels={panels}
+      onPanelsChange={setPanels}
+      toolbarActions={[
+        {
+          id: "publish",
+          label: "发布",
+          disabled: (context) => !context.selectedNodes.length,
+          onInvoke: (context) => console.log("交给宿主业务流程", context.document),
+        },
+      ]}
+      renderPropertiesExtension={(context) => (
+        <button
+          disabled={!context.editable || context.selectedNodes.length !== 1}
+          onClick={() =>
+            context.edit((actions) =>
+              actions.setNodesName({
+                targetIds: context.selectedNodeIds,
+                name: "业务设备",
+              }),
+            )
+          }
+        >
+          重命名 {context.selectedNodes[0]?.name ?? "所选对象"}
+        </button>
+      )}
+    />
+  );
+}
+```
+
+回调上下文包含当前 `document`、`selectedNodeIds`、`selectedNodes`、`mode`、`editable`、实例
+`messages/theme` 和 `edit` 编辑入口。无选择返回空数组，多选提供全部对象，内容追加在内置属性之后。
+render 回调应保持纯渲染；需要 hooks 时返回宿主组件。通过 `context.edit((actions) => actions.someAction(...))` 在调用时检查当前 mode，再委托原有 controller.actions。非 edit 或壳层卸载后返回 undefined，不调用操作。此入口用于同步修改，异步业务完成后需重新调用 edit。既有 actions 保留校验、草稿协调和历史语义，避免直接修改投影。
+工具栏动作默认仅在 `edit` 显示；查看类业务动作可通过 `modes: ["edit", "preview", "display"]`
+开放其他模式。`disabled` 支持布尔值或上下文函数，禁用动作不调用 `onInvoke`。
+标签为宿主提供的字符串或上下文函数，React 继续通过 `messages` 配置语言。
+属性扩展在完整布局的预览/展示模式仍可显示，宿主按 `editable` 禁用编辑控件；即使宿主未禁用控件，`edit` 也会阻止预览/展示模式的修改。
+扩展区继承实例主题和焦点样式，区内按键不会触发画布快捷键；自建 Portal 弹层需继承实例主题并管理焦点及可访问名称。
+
+每个已传 `panels.resources/properties` 字段为受控可见状态，导航/折叠按钮用 `onPanelsChange`
+请求下一份完整状态。未传字段保持内部状态与窄屏自动折叠；已传字段优先。
+隐藏焦点所在面板会回焦至所属导航按钮，画布根据实际容器更新尺寸，保留文档与视角。
+`layout="canvas-only"` 仍决定面板是否存在。面板显隐不能代替 mode 权限。
+
+迁移：原有 `controller` 直接传给完整壳层，业务按钮移至 `toolbarActions`；原先通用侧栏
+`children` 已移除，业务属性内容移至 `renderPropertiesExtension`。画布单独组合仍使用 `CanvasHost`
+和 `EditorControllerProvider`。主题、messages、物料及 append/replace、绑定值与数据源/Agent 诊断配置保持原义。
+可运行的构建产物示例为 React playground 的 `/shell-acceptance.html?extensions&multiple`，
+两实例分别使用中文/英文扩展区、浅色/深色及不同强调色。

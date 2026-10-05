@@ -95,8 +95,13 @@ import {
   resolveConnectionPortCatalog,
 } from "@ek-aiot/2d-editor-core";
 
+import type { EditorShellContext, EditorToolbarAction, EditorShellPanels } from "./hostExtensions";
+import { Button } from "../components/ui/button";
+
 const props = withDefaults(
   defineProps<{
+    toolbarActions?: readonly EditorToolbarAction[];
+    panels?: EditorShellPanels;
     mode?: EditorModeValue;
     layout?: EditorLayoutValue | null;
     hotkeys?: boolean;
@@ -113,6 +118,8 @@ const props = withDefaults(
     agent?: EditorAgentConfigInput | null;
   }>(),
   {
+    toolbarActions: () => [],
+    panels: undefined,
     mode: EditorMode.EDIT,
     layout: null,
     hotkeys: true,
@@ -129,12 +136,14 @@ const props = withDefaults(
     agent: null,
   },
 );
+defineSlots<{ propertiesExtension?: (context: EditorShellContext) => unknown }>();
 const agentComposerState = reactive({ draft: "", sending: false });
 
 const emit = defineEmits<{
   (e: "runtime-dataset-error", error: RuntimeHttpDatasetConnectorError): void;
   (e: "runtime-dataset-conflict", conflicts: RuntimeDatasetKeyConflict[]): void;
   (e: "agent-diagnostic", diagnostic: AgentDiagnostic): void;
+  (e: "update:panels", panels: Required<EditorShellPanels>): void;
 }>();
 
 const stageHandle = ref<StageHandle | null>(null);
@@ -206,8 +215,34 @@ watch(
 );
 const resolvedTheme = useResolvedEditorTheme(() => themeMode.value);
 const shellRoot = ref<HTMLElement>();
-const resourcesOpen = ref(true);
-const propertiesOpen = ref(true);
+const localResourcesOpen = ref(true);
+const localPropertiesOpen = ref(true);
+const resourcesOpen = computed(() => props.panels?.resources ?? localResourcesOpen.value);
+const propertiesOpen = computed(() => props.panels?.properties ?? localPropertiesOpen.value);
+function requestPanels(change: EditorShellPanels): void {
+  if (change.resources !== undefined) localResourcesOpen.value = change.resources;
+  if (change.properties !== undefined) localPropertiesOpen.value = change.properties;
+  emit("update:panels", {
+    resources: change.resources ?? resourcesOpen.value,
+    properties: change.properties ?? propertiesOpen.value,
+  });
+}
+watch(
+  [resourcesOpen, propertiesOpen],
+  ([resources, properties], previous) => {
+    for (const [index, panel] of (["resources", "properties"] as const).entries()) {
+      const open = panel === "resources" ? resources : properties;
+      const element = shellRoot.value?.querySelector(`[data-shell-panel="${panel}"]`);
+      if (!open && previous[index] && element?.contains(document.activeElement)) {
+        restoreShellFocus(
+          shellRoot.value?.querySelector<HTMLElement>(`[data-shell-toggle="${panel}"]`) ?? null,
+          shellRoot.value ?? null,
+        );
+      }
+    }
+  },
+  { flush: "post" },
+);
 let shellResizeObserver: ResizeObserver | undefined;
 let narrowShell = false;
 onMounted(() => {
@@ -216,8 +251,8 @@ onMounted(() => {
     if (width === 0) return;
     const narrow = width < 1024;
     if (narrow !== narrowShell) {
-      resourcesOpen.value = !narrow;
-      propertiesOpen.value = !narrow;
+      localResourcesOpen.value = !narrow;
+      localPropertiesOpen.value = !narrow;
       narrowShell = narrow;
       mobileAgentOpen.value = false;
     }
@@ -228,19 +263,22 @@ onMounted(() => {
   if (shellRoot.value) shellResizeObserver.observe(shellRoot.value);
 });
 function closePanel(panel: "resources" | "properties"): void {
-  if (panel === "resources") resourcesOpen.value = false;
-  else propertiesOpen.value = false;
+  requestPanels({ [panel]: false });
   void nextTick(() =>
     shellRoot.value?.querySelector<HTMLButtonElement>(`[data-shell-toggle="${panel}"]`)?.focus(),
   );
 }
 function toggleResources(): void {
-  resourcesOpen.value = !resourcesOpen.value;
-  if (narrowShell && resourcesOpen.value) propertiesOpen.value = false;
+  requestPanels({
+    resources: !resourcesOpen.value,
+    ...(narrowShell && !resourcesOpen.value ? { properties: false } : {}),
+  });
 }
 function toggleProperties(): void {
-  propertiesOpen.value = !propertiesOpen.value;
-  if (narrowShell && propertiesOpen.value) resourcesOpen.value = false;
+  requestPanels({
+    properties: !propertiesOpen.value,
+    ...(narrowShell && !propertiesOpen.value ? { resources: false } : {}),
+  });
 }
 const resolvedMessages = computed(() => resolveEditorMessages(props.locale, props.messages));
 const resolvedConnectionPortCatalog = computed(() =>
@@ -260,6 +298,37 @@ const canonicalDocument = computed(() => {
   void store.documentRevision;
   return store.exportDocument();
 });
+const edit: EditorShellContext["edit"] = (operation) => {
+  if (!editable.value || !shellRoot.value?.isConnected) return undefined;
+  return operation(store);
+};
+const extensionContext = computed<EditorShellContext>(() => ({
+  edit,
+  document: canonicalDocument.value,
+  selectedNodeIds: [...store.selectedNodeIds],
+  selectedNodes: store.selectedNodeIds.flatMap((id) =>
+    canonicalDocument.value.nodes.filter((node) => node.id === id),
+  ),
+  mode: props.mode,
+  editable: editable.value,
+  locale: props.locale,
+  messages: resolvedMessages.value,
+  theme: resolvedTheme.value,
+}));
+const visibleToolbarActions = computed(() =>
+  (props.toolbarActions ?? []).filter((action) =>
+    (action.modes ?? [EditorMode.EDIT]).includes(props.mode),
+  ),
+);
+function actionDisabled(action: EditorToolbarAction): boolean {
+  return typeof action.disabled === "function"
+    ? action.disabled(extensionContext.value)
+    : Boolean(action.disabled);
+}
+function invokeAction(action: EditorToolbarAction): void {
+  if (!visibleToolbarActions.value.includes(action) || actionDisabled(action)) return;
+  action.onInvoke(extensionContext.value);
+}
 const runtimeDatasets = computed(() => canonicalDocument.value.runtimeDatasets ?? []);
 const runtimeDatasetVariables = computed<RuntimeDatasetVariableValues>(() => ({
   ...props.runtimeDatasetVariables,
@@ -523,7 +592,21 @@ watch(
             :fit-to-world="fitToWorld"
             :show-view-controls="false"
             @open-data-sources="openDataSources"
-          />
+          >
+            <Button
+              v-for="action in visibleToolbarActions"
+              :key="action.id"
+              type="button"
+              variant="outline"
+              :disabled="actionDisabled(action)"
+              @keydown.stop
+              @click="invokeAction(action)"
+            >
+              {{
+                typeof action.label === "function" ? action.label(extensionContext) : action.label
+              }}
+            </Button>
+          </EditorToolbar>
         </div>
         <div class="ek-shell-workarea">
           <nav
@@ -565,6 +648,7 @@ watch(
           <section
             v-if="resolvedLayout === EditorLayout.FULL"
             :hidden="!resourcesOpen"
+            data-shell-panel="resources"
             class="ek-shell-panel ek-shell-panel--left"
             :aria-label="resolvedMessages.shell.resources"
           >
@@ -619,6 +703,7 @@ watch(
           <section
             v-if="resolvedLayout === EditorLayout.FULL"
             :hidden="!propertiesOpen"
+            data-shell-panel="properties"
             class="ek-shell-panel ek-shell-panel--right"
             :aria-label="resolvedMessages.shell.properties"
           >
@@ -631,7 +716,11 @@ watch(
               /></ShellTool>
             </header>
             <div class="ek-shell-panel-body">
-              <RightSidebar v-if="!agentWorkspaceEnabled" :editable="editable" embedded />
+              <RightSidebar v-if="!agentWorkspaceEnabled" :editable="editable" embedded>
+                <template v-if="$slots.propertiesExtension" #extension
+                  ><slot name="propertiesExtension" v-bind="extensionContext"
+                /></template>
+              </RightSidebar>
               <Tabs
                 v-else
                 v-model="activeRightWorkspace"
@@ -652,8 +741,11 @@ watch(
                   }}</TabsTrigger>
                 </TabsList>
                 <TabsContent value="properties"
-                  ><RightSidebar :editable="editable" embedded
-                /></TabsContent>
+                  ><RightSidebar :editable="editable" embedded>
+                    <template v-if="$slots.propertiesExtension" #extension
+                      ><slot name="propertiesExtension" v-bind="extensionContext"
+                    /></template> </RightSidebar
+                ></TabsContent>
                 <TabsContent value="agent"
                   ><AgentWorkspace
                     v-if="agentRuntime"

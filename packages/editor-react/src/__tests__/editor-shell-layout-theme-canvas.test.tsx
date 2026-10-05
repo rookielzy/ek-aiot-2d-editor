@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -1310,6 +1310,322 @@ it("edits stable port facts through the shell and retains unavailable historical
       category: "process-piping",
       medium: "legacy-medium",
     });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+describe("host toolbar contract", () => {
+  it("calls the host with current selection, disables unavailable actions and respects mode", async () => {
+    const controller = createEditorController({
+      initialDocument: createDoc([createRectNode({ id: "n1" })]),
+    });
+    const invoke = vi.fn();
+    const actions = [
+      {
+        id: "publish",
+        label: "Host publish",
+        disabled: (context: import("../hostExtensions").ReactEditorShellContext) =>
+          !context.selectedNodes.length,
+        onInvoke: invoke,
+      },
+    ];
+    const { container, root } = await render(
+      <ReactEditorShell controller={controller} toolbarActions={actions} />,
+    );
+    const button = () =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (b) => b.textContent === "Host publish",
+      );
+    try {
+      expect(button()!.disabled).toBe(true);
+      await click(button()!);
+      expect(invoke).not.toHaveBeenCalled();
+      await act(async () => {
+        controller.actions.setSelectedNodeIds(["n1"]);
+      });
+      await click(button()!);
+      expect(invoke).toHaveBeenCalledOnce();
+      expect(invoke.mock.calls[0]![0].selectedNodes[0].id).toBe("n1");
+      expect(invoke.mock.calls[0]![0].editable).toBe(true);
+      await act(async () => {
+        controller.setMode("preview");
+      });
+      expect(button()).toBeUndefined();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
+
+describe("host properties and panels contract", () => {
+  it("extends default properties using real history and restores focus on a controlled hide", async () => {
+    const controller = createEditorController({
+      initialDocument: createDoc([createRectNode({ id: "n1" })]),
+    });
+    controller.actions.setSelectedNodeIds(["n1"]);
+    const panelsChanged = vi.fn();
+    const extension = (context: import("../hostExtensions").ReactEditorShellContext) => (
+      <button
+        disabled={!context.editable || !context.selectedNodes.length}
+        onClick={() =>
+          context.edit((actions) =>
+            actions.setNodesName({
+              targetIds: context.selectedNodeIds,
+              name: "Host name",
+            }),
+          )
+        }
+      >
+        Rename {context.selectedNodes[0]?.name ?? "selection"}
+      </button>
+    );
+    const { container, root } = await render(
+      <ReactEditorShell
+        controller={controller}
+        onPanelsChange={panelsChanged}
+        panels={{ resources: false, properties: true }}
+        renderPropertiesExtension={extension}
+      />,
+    );
+    const button = (name: string) =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name,
+      )!;
+    try {
+      expect(button("资源面板").getAttribute("aria-expanded")).toBe("false");
+      await click(button("资源面板"));
+      expect(panelsChanged).toHaveBeenLastCalledWith({ resources: true, properties: true });
+      expect(button("资源面板").getAttribute("aria-expanded")).toBe("false");
+      button("Rename Rect").focus();
+      await act(async () => {
+        button("Rename Rect").dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Delete", bubbles: true }),
+        );
+      });
+      expect(controller.exportDocument().nodes).toHaveLength(1);
+      await click(button("Rename Rect"));
+      expect(controller.exportDocument().nodes[0]!.name).toBe("Host name");
+      await act(async () => {
+        controller.actions.undo();
+      });
+      expect(controller.exportDocument().nodes[0]!.name).toBe("Rect");
+      button("Rename Rect").focus();
+      await act(async () => {
+        root.render(
+          <ReactEditorShell
+            controller={controller}
+            panels={{ resources: false, properties: false }}
+            renderPropertiesExtension={extension}
+          />,
+        );
+      });
+      expect(document.activeElement).toBe(button("属性面板"));
+      await act(async () => {
+        root.render(
+          <ReactEditorShell
+            controller={controller}
+            onPanelsChange={panelsChanged}
+            panels={{ resources: false, properties: true }}
+            renderPropertiesExtension={extension}
+          />,
+        );
+      });
+      expect(button("属性面板").getAttribute("aria-expanded")).toBe("true");
+      await act(async () => {
+        controller.setMode("preview");
+      });
+      expect(button("Rename Rect").disabled).toBe(true);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
+
+describe("host extension instance isolation", () => {
+  it("keeps messages, theme, callbacks and real edits scoped to the owning shell", async () => {
+    const first = createEditorController({
+      initialDocument: createDoc([createRectNode({ id: "n1" }), createRectNode({ id: "n2" })]),
+    });
+    const second = createEditorController({
+      initialDocument: createDoc([createRectNode({ id: "n1" })]),
+    });
+    first.actions.setSelectedNodeIds(["n2", "n1"]);
+    const invoked = vi.fn();
+    const actions: import("../hostExtensions").ReactEditorToolbarAction[] = [
+      {
+        id: "inspect",
+        modes: ["edit", "preview"],
+        label: (context) => `${context.messages.toolbar.exportPng} ${context.theme}`,
+        onInvoke: invoked,
+      },
+    ];
+    const extension = (context: import("../hostExtensions").ReactEditorShellContext) => (
+      <button
+        onClick={() =>
+          context.edit((actions) =>
+            actions.setNodesName({
+              targetIds: context.selectedNodeIds,
+              name: "Only first",
+            }),
+          )
+        }
+      >
+        Host {context.theme} {context.selectedNodes.length}
+      </button>
+    );
+    const { container, root } = await render(
+      <>
+        <ReactEditorShell
+          controller={first}
+          theme="light"
+          toolbarActions={actions}
+          renderPropertiesExtension={extension}
+        />
+        <ReactEditorShell
+          controller={second}
+          theme="dark"
+          messages={{ toolbar: { exportPng: "Export PNG" } }}
+          toolbarActions={actions}
+          renderPropertiesExtension={extension}
+        />
+      </>,
+    );
+    const button = (text: string) =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === text)!;
+    try {
+      expect(button("Export PNG dark")).toBeDefined();
+      await click(button("Host light 2"));
+      expect(first.exportDocument().nodes.map((node) => node.name)).toEqual([
+        "Only first",
+        "Only first",
+      ]);
+      expect(second.exportDocument().nodes[0]!.name).toBe("Rect");
+      await click(button("导出 PNG light"));
+      expect(invoked.mock.calls[0]![0].selectedNodes.map((node: NodeInstance) => node.id)).toEqual([
+        "n2",
+        "n1",
+      ]);
+      expect(invoked.mock.calls[0]![0].selectedNodeIds).toEqual(["n2", "n1"]);
+      await act(async () => {
+        first.setMode("preview");
+      });
+      await click(button("导出 PNG light"));
+      expect(invoked.mock.calls[1]![0].editable).toBe(false);
+      expect(button("Host dark 0")).toBeDefined();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
+
+it("guards host edits using the live shell mode even when an extension forgets to disable its button", async () => {
+  const controller = createEditorController({
+    initialDocument: createDoc([createRectNode({ id: "n1" })]),
+  });
+  let savedEdit: import("../hostExtensions").ReactEditorShellContext["edit"] | undefined;
+  const { container, root } = await render(
+    <ReactEditorShell
+      controller={controller}
+      layout="full"
+      toolbarActions={[
+        {
+          id: "readonly",
+          label: "Read-only host action",
+          modes: ["edit", "preview", "display"],
+          onInvoke: (context) =>
+            context.edit((actions) =>
+              actions.setNodesName({ targetIds: ["n1"], name: "Unexpected" }),
+            ),
+        },
+      ]}
+      renderPropertiesExtension={(context) => {
+        savedEdit ??= context.edit;
+        return (
+          <button
+            onClick={() =>
+              savedEdit!((actions) => actions.setNodesName({ targetIds: ["n1"], name: "Guarded" }))
+            }
+          >
+            Unguarded host button
+          </button>
+        );
+      }}
+    />,
+  );
+  try {
+    await act(async () => {
+      controller.setMode("preview");
+    });
+    await click(
+      [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === "Unguarded host button",
+      )!,
+    );
+    await click(
+      [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === "Read-only host action",
+      )!,
+    );
+    expect(controller.exportDocument().nodes[0]!.name).toBe("Rect");
+    expect(controller.getSnapshot().capabilities.canUndo).toBe(false);
+    await act(async () => {
+      controller.setMode("edit");
+    });
+    await click(
+      [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === "Unguarded host button",
+      )!,
+    );
+    expect(controller.exportDocument().nodes[0]!.name).toBe("Guarded");
+    await act(async () => {
+      controller.setMode("display");
+    });
+    expect(savedEdit!((actions) => actions.deleteSelectedNodes())).toBeUndefined();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("applies a controlled mode before host layout effects can invoke an old extension", async () => {
+  const controller = createEditorController({
+    initialDocument: createDoc([createRectNode({ id: "n1" })]),
+  });
+  let savedEdit: import("../hostExtensions").ReactEditorShellContext["edit"] | undefined;
+  const invoke = vi.fn();
+  function Host({ mode }: { mode: "edit" | "preview" }) {
+    useLayoutEffect(() => {
+      if (mode !== "preview") return;
+      [...document.querySelectorAll("button")]
+        .find((b) => b.textContent === "Old host action")
+        ?.click();
+      savedEdit?.((actions) => actions.setNodesName({ targetIds: ["n1"], name: "Unexpected" }));
+    }, [mode]);
+    return (
+      <ReactEditorShell
+        controller={controller}
+        mode={mode}
+        toolbarActions={[{ id: "old", label: "Old host action", onInvoke: invoke }]}
+        renderPropertiesExtension={(context) => {
+          savedEdit ??= context.edit;
+          return <span>Host properties</span>;
+        }}
+      />
+    );
+  }
+  const { container, root } = await render(<Host mode="edit" />);
+  try {
+    await act(async () => {
+      root.render(<Host mode="preview" />);
+    });
+    expect(invoke).not.toHaveBeenCalled();
+    expect(controller.exportDocument().nodes[0]!.name).toBe("Rect");
+    expect(controller.getSnapshot().capabilities.canUndo).toBe(false);
   } finally {
     await act(async () => root.unmount());
     container.remove();

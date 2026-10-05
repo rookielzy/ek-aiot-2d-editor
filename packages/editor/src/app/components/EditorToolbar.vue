@@ -425,6 +425,7 @@ function onZoomOut(): void {
       >
         {{ toolbarMessages.exportPng }}
       </button>
+      <slot />
       <div
         v-if="ioMessage"
         :role="ioMessage.kind === 'error' ? 'alert' : 'status'"

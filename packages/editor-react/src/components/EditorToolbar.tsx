@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { EditorMode, EditorTool, parseEditorDocumentJson } from "@ek-aiot/2d-editor-core";
 import { useRef, useState, type ChangeEvent } from "react";
 
@@ -36,6 +37,7 @@ type ToolbarActionResult =
   | ReturnType<EditorController["actions"]["deleteSelectedNodes"]>;
 
 export type EditorToolbarProps = {
+  children?: ReactNode;
   showViewControls?: boolean;
   className?: string;
   messages?: ReactEditorMessages;
@@ -65,6 +67,7 @@ function isPngPixelRatio(value: number): value is PngPixelRatio {
 }
 
 export function EditorToolbar({
+  children,
   showViewControls = true,
   className,
   messages = DEFAULT_REACT_EDITOR_MESSAGES,
@@ -464,6 +467,7 @@ export function EditorToolbar({
           {messages.toolbar.exportPng}
         </button>
 
+        {children}
         {ioMessage ? (
           <span
             className={[

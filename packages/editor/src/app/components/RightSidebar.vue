@@ -49,5 +49,8 @@ watch(
         <NodePropertiesPanel v-if="activeTab === 'selection'" :editable="editable" />
       </TabsContent>
     </Tabs>
+    <div v-if="$slots.extension" class="ek-shell-properties-extension" @keydown.stop>
+      <slot name="extension" />
+    </div>
   </aside>
 </template>

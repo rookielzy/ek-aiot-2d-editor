@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { useEditorSnapshot } from "../hooks/useEditorController";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
@@ -7,6 +8,7 @@ import { CanvasSettingsPanel } from "./panels/CanvasSettingsPanel";
 import { NodePropertiesPanel } from "./panels/NodePropertiesPanel";
 
 export type RightSidebarProps = {
+  extension?: ReactNode;
   editable: boolean;
   messages: ReactEditorMessages;
   connectionPortCatalog?: ConnectionPortCatalog;
@@ -15,6 +17,7 @@ export type RightSidebarProps = {
 };
 
 export function RightSidebar({
+  extension,
   editable,
   messages,
   connectionPortCatalog,
@@ -48,6 +51,14 @@ export function RightSidebar({
           />
         </TabsContent>
       </Tabs>
+      {extension != null ? (
+        <div
+          className="ek-shell-properties-extension"
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          {extension}
+        </div>
+      ) : null}
     </aside>
   );
 }

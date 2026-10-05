@@ -1,3 +1,8 @@
+export type {
+  ReactEditorShellContext,
+  ReactEditorToolbarAction,
+  ReactEditorShellPanels,
+} from "./hostExtensions";
 export type { EditorThemeMode } from "./theme";
 export { ReactEditorShell } from "./ReactEditorShell";
 export type { ReactEditorAgentConfigInput, ReactEditorShellProps } from "./ReactEditorShell";

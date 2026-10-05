@@ -1,3 +1,8 @@
+export type {
+  EditorShellContext,
+  EditorToolbarAction,
+  EditorShellPanels,
+} from "./app/hostExtensions";
 export { default as EditorShell } from "./app/EditorShell.vue";
 export { createEditorStore, DEFAULT_EDITOR_STORE_ID, useEditorStore } from "./stores/editor.store";
 export { materials as builtinMaterials, createBuiltinMaterials } from "./materials";

@@ -168,15 +168,13 @@
 
 .ek-editor-react__material-panel,
 .ek-editor-react__right-sidebar,
-.ek-editor-react__side-slot,
 .ek-editor-react__right-workspace {
   width: 100%;
   overflow: auto;
   background: var(--ek-react-panel-bg);
 }
 
-.ek-editor-react__material-panel,
-.ek-editor-react__side-slot {
+.ek-editor-react__material-panel {
   max-height: 12rem;
   border-bottom: 1px solid var(--ek-react-panel-border);
 }
@@ -1501,14 +1499,6 @@
     min-width: 12rem;
     max-height: none;
     flex: 0 0 auto;
-    border-right: 1px solid var(--ek-react-panel-border);
-    border-bottom: 0;
-  }
-
-  .ek-editor-react__side-slot {
-    width: min(20rem, 40%);
-    min-width: 12rem;
-    max-height: none;
     border-right: 1px solid var(--ek-react-panel-border);
     border-bottom: 0;
   }

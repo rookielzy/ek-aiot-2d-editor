@@ -433,3 +433,24 @@
 .ek-ui-tabs-content[hidden] {
   display: none;
 }
+
+.ek-shell-properties-extension {
+  @apply flex-none min-w-0 p-3 text-xs;
+  border-top: 1px solid var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+  color: var(--ek-text-primary);
+}
+.ek-shell-properties-extension :is(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+  background: var(--ek-panel-surface);
+  border: 1px solid var(--ek-panel-border);
+  border-radius: 0.375rem;
+  min-height: 2.75rem;
+  max-width: 100%;
+  padding: 0.5rem;
+}
+.ek-shell-properties-extension :disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

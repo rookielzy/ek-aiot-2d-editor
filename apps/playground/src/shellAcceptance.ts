@@ -8,6 +8,8 @@ import {
   type EditorModeType,
   type BindingValues,
   type EditorDocument,
+  type EditorShellContext,
+  type EditorShellPanels,
 } from "../../../packages/editor/dist/index.js";
 import "../../../packages/editor/dist/style.css";
 import { createTopologyFixtureDocument, createProcessTopologyMaterials } from "./topologyFixtures";
@@ -47,6 +49,20 @@ const stores = ["acceptance-a", "acceptance-b"].map((id) => {
 const mode = ref((query.get("mode") ?? "edit") as EditorModeType);
 const multiple = query.has("multiple");
 const agents = ["agent-a", "agent-b"].map((id) => createAgentWorkspaceFixture<EditorDocument>(id));
+const hostCalls = [0, 0];
+const panels = ref<EditorShellPanels>({});
+const extension = (context: EditorShellContext) =>
+  h(
+    "button",
+    {
+      disabled: !context.editable || !context.selectedNodes.length,
+      onClick: () =>
+        context.edit((store) =>
+          store.setNodesName({ targetIds: context.selectedNodeIds, name: "Host name" }),
+        ),
+    },
+    context.locale === "en-US" ? "Host rename" : "宿主重命名",
+  );
 const bindingValues = ref<BindingValues>({ "probe:value": -1, "probe:host": 7 });
 createApp({
   render: () =>
@@ -54,15 +70,36 @@ createApp({
       h("button", { id: "host-control" }, "Host control"),
       ...stores.slice(0, multiple ? 2 : 1).map((store, index) =>
         h("section", { class: "instance" }, [
-          h(EditorShell, {
-            storeId: store.$id,
-            materials: createProcessTopologyMaterials(),
-            mode: mode.value,
-            agent: query.has("agent") ? agents[index]!.config : undefined,
-            bindingValues: bindingValues.value,
-            theme: index || query.has("dark") ? "dark" : "light",
-            accentColor: index ? "#087e72" : "#3155ff",
-          }),
+          h(
+            EditorShell,
+            {
+              panels: query.has("extensions") ? panels.value : undefined,
+              "onUpdate:panels": (value: EditorShellPanels) => {
+                panels.value = value;
+              },
+              locale: query.has("extensions") && index ? "en-US" : "zh-CN",
+              toolbarActions: query.has("extensions")
+                ? [
+                    {
+                      id: "publish",
+                      label: index ? "Host publish" : "宿主发布",
+                      disabled: (context: EditorShellContext) => !context.selectedNodes.length,
+                      onInvoke: () => {
+                        hostCalls[index]! += 1;
+                      },
+                    },
+                  ]
+                : undefined,
+              storeId: store.$id,
+              materials: createProcessTopologyMaterials(),
+              mode: mode.value,
+              agent: query.has("agent") ? agents[index]!.config : undefined,
+              bindingValues: bindingValues.value,
+              theme: index || query.has("dark") ? "dark" : "light",
+              accentColor: index ? "#087e72" : "#3155ff",
+            },
+            query.has("extensions") ? { propertiesExtension: extension } : undefined,
+          ),
         ]),
       ),
     ]),
@@ -72,6 +109,10 @@ createApp({
 Object.assign(window, {
   shellAcceptance: {
     agents,
+    hostCalls,
+    setPanels: (value: EditorShellPanels) => {
+      panels.value = value;
+    },
     revisions: () => stores.map((store) => store.documentRevision),
     setMode: (value: EditorModeType) => {
       mode.value = value;
