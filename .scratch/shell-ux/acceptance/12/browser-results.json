@@ -1,0 +1,24 @@
+[
+  {
+    "framework": "vue",
+    "widths": [
+      375,
+      768,
+      1024,
+      1440
+    ],
+    "realCommits": 2,
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "widths": [
+      375,
+      768,
+      1024,
+      1440
+    ],
+    "realCommits": 2,
+    "errors": []
+  }
+]

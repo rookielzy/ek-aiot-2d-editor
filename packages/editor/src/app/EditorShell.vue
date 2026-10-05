@@ -68,6 +68,7 @@ import {
 } from "./agent";
 import AgentWorkspace from "./components/agent/AgentWorkspace.vue";
 import ShellTool from "./components/ShellTool.vue";
+import { Sheet, SheetPortal, SheetOverlay, SheetContent, SheetTitle } from "../components/ui/sheet";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
 import EditorToolbar from "./components/EditorToolbar.vue";
@@ -148,7 +149,6 @@ const owner: EditorOwner = {};
 const activeRightWorkspace = ref<"properties" | "agent">("properties");
 const mobileAgentOpen = ref(false);
 const mobileAgentTrigger = ref<HTMLButtonElement>();
-const mobileAgentDialog = ref<HTMLElement>();
 const mobileAgentWorkspace = ref<{ focusCloseButton(): void }>();
 const resolvedAgentConfig = shallowRef<ResolvedEditorAgentConfig>(
   resolveEditorAgentConfig(props.agent),
@@ -218,6 +218,7 @@ onMounted(() => {
       resourcesOpen.value = !narrow;
       propertiesOpen.value = !narrow;
       narrowShell = narrow;
+      mobileAgentOpen.value = false;
     }
   };
   syncResponsivePanelState();
@@ -421,33 +422,7 @@ function openMobileAgent(): void {
 function closeMobileAgent(): void {
   agentRuntime.value?.clearHighlights();
   mobileAgentOpen.value = false;
-  void nextTick(() => mobileAgentTrigger.value?.focus());
-}
-
-function onMobileAgentKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape") {
-    event.preventDefault();
-    closeMobileAgent();
-    return;
-  }
-  if (event.key !== "Tab") return;
-  const dialog = mobileAgentDialog.value;
-  if (!dialog) return;
-  const controls = Array.from(
-    dialog.querySelectorAll<HTMLElement>(
-      'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex="-1"])',
-    ),
-  );
-  const first = controls[0];
-  const last = controls[controls.length - 1];
-  if (!first || !last) return;
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault();
-    first.focus();
-  }
+  void nextTick(() => restoreShellFocus(mobileAgentTrigger.value ?? null, shellRoot.value ?? null));
 }
 
 async function getPngBlob(pixelRatio: number): Promise<Blob> {
@@ -632,7 +607,7 @@ watch(
               data-testid="agent-mobile-trigger"
               :aria-label="resolvedMessages.agentWorkspace.title"
               :title="resolvedMessages.agentWorkspace.title"
-              class="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow xl:hidden"
+              class="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow ek-agent-mobile-trigger"
               @click="openMobileAgent"
             >
               <Bot :size="19" aria-hidden="true" />
@@ -696,29 +671,54 @@ watch(
           @restore-focus="restoreDataSourcesFocus"
         />
 
-        <div
-          v-if="agentWorkspaceEnabled && mobileAgentOpen && agentRuntime"
-          ref="mobileAgentDialog"
-          data-testid="agent-mobile-overlay"
-          role="dialog"
-          aria-modal="true"
-          :aria-label="resolvedMessages.agentWorkspace.title"
-          class="fixed inset-0 z-[100] flex overflow-hidden bg-black/40 xl:hidden"
-          @click.self="closeMobileAgent"
-          @keydown="onMobileAgentKeydown"
+        <Sheet
+          :open="agentWorkspaceEnabled && mobileAgentOpen"
+          @update:open="
+            (value) => {
+              if (!value) closeMobileAgent();
+            }
+          "
         >
-          <section
-            class="ml-auto flex h-full min-w-0 w-full max-w-lg flex-col bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow-2xl"
-          >
-            <AgentWorkspace
-              ref="mobileAgentWorkspace"
-              :runtime="agentRuntime"
-              :messages="resolvedMessages.agentWorkspace"
-              closable
-              @close="closeMobileAgent"
-            />
-          </section>
-        </div>
+          <SheetPortal>
+            <div
+              class="ek-editor"
+              :style="[resolvedCssVars, { display: 'contents' }]"
+              :data-ek-theme="resolvedTheme"
+            >
+              <SheetOverlay class="ek-agent-mobile-backdrop">
+                <SheetContent
+                  data-testid="agent-mobile-overlay"
+                  class="ek-agent-mobile-content"
+                  :aria-describedby="undefined"
+                  @open-auto-focus="
+                    (event) => {
+                      event.preventDefault();
+                      mobileAgentWorkspace?.focusCloseButton();
+                    }
+                  "
+                  @close-auto-focus="
+                    (event) => {
+                      event.preventDefault();
+                      restoreShellFocus(mobileAgentTrigger ?? null, shellRoot ?? null);
+                    }
+                  "
+                >
+                  <SheetTitle class="ek-shell-sr-only">{{
+                    resolvedMessages.agentWorkspace.title
+                  }}</SheetTitle>
+                  <AgentWorkspace
+                    v-if="agentRuntime"
+                    ref="mobileAgentWorkspace"
+                    :runtime="agentRuntime"
+                    :messages="resolvedMessages.agentWorkspace"
+                    closable
+                    @close="closeMobileAgent"
+                  />
+                </SheetContent>
+              </SheetOverlay>
+            </div>
+          </SheetPortal>
+        </Sheet>
       </div>
     </TooltipProvider>
   </div>

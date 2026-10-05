@@ -24,7 +24,9 @@ export function createShellHotkeyScope(root: HTMLElement) {
       const focus = document.activeElement;
       return (
         state.active === root &&
-        !document.querySelector('[role="dialog"][aria-modal="true"]') &&
+        !document.querySelector(
+          '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]',
+        ) &&
         !(focus instanceof Element && focus.closest('[role="menu"], [role="tablist"]'))
       );
     },

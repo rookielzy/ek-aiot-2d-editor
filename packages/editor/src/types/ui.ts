@@ -228,6 +228,10 @@ export interface EditorMessages {
     approveAction: string;
     rejectAction: string;
     conversations: string;
+    emptyTimeline: string;
+    connectionFailed: string;
+    reconnectHint: string;
+    reconnect: string;
     thinkingSettings: string;
     thinkingMode: string;
     thinkingEnabled: string;

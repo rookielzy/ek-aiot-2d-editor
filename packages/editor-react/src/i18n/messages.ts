@@ -404,6 +404,27 @@ export interface ReactEditorMessages {
     archivedConversations: string;
     newConversation: string;
     emptyConversations: string;
+    close: string;
+    stopAndStart: string;
+    deleteConversationTitle: string;
+    deleteConversationBody: string;
+    cancel: string;
+    confirmDelete: string;
+    switchConversationTitle: string;
+    switchConversationBody: string;
+    stayCurrent: string;
+    stopAndSwitch: string;
+    thinkingSettings: string;
+    thinkingMode: string;
+    thinkingEnabled: string;
+    thinkingDisabled: string;
+    reasoningEffort: string;
+    reasoningEffortLow: string;
+    reasoningEffortHigh: string;
+    reasoningEffortMax: string;
+    thinkingSaving: string;
+    thinkingUpdateFailed: string;
+
     renameConversation: string;
     archiveConversation: string;
     restoreConversation: string;
@@ -874,14 +895,35 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     valueHelper: "值：透明度/暗相倍率范围 0..1",
   },
   agentWorkspace: {
-    title: "Agent 工作区",
+    title: "Agent",
     properties: "属性",
     agent: "Agent",
     conversations: "Agent 会话",
-    activeConversations: "进行中",
+    activeConversations: "活动",
     archivedConversations: "已归档",
-    newConversation: "新建",
+    newConversation: "新建会话",
     emptyConversations: "暂无会话",
+    close: "关闭 Agent",
+    stopAndStart: "停止并开始新回合",
+    deleteConversationTitle: "删除此会话？",
+    deleteConversationBody: "会话轨迹将被删除，已经产生的画布效果不会改变。",
+    cancel: "取消",
+    confirmDelete: "确认删除",
+    switchConversationTitle: "停止当前回合后切换？",
+    switchConversationBody: "当前回合不能在隐藏会话中继续。已完成的内容和画布效果会保留。",
+    stayCurrent: "留在当前会话",
+    stopAndSwitch: "停止并切换",
+    thinkingSettings: "思考设置",
+    thinkingMode: "思考模式",
+    thinkingEnabled: "已开启",
+    thinkingDisabled: "已关闭",
+    reasoningEffort: "思考强度",
+    reasoningEffortLow: "低",
+    reasoningEffortHigh: "高",
+    reasoningEffortMax: "最高",
+    thinkingSaving: "正在保存思考设置",
+    thinkingUpdateFailed: "思考设置保存失败，请重试。",
+
     renameConversation: "重命名会话",
     archiveConversation: "归档会话",
     restoreConversation: "恢复会话",
@@ -893,7 +935,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     save: "保存",
     emptyTimeline: "发送一条意图开始协作",
     executionTrace: "执行过程",
-    rawReasoning: "原始 reasoning",
+    rawReasoning: "模型原始推理",
     plan: "执行计划",
     version: "版本",
     arguments: "参数",
@@ -907,8 +949,8 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     approvalRequired: "此操作需要确认",
     approvalTargets: "目标",
     revision: "revision",
-    approveAction: "批准此提案",
-    rejectAction: "拒绝",
+    approveAction: "批准操作",
+    rejectAction: "拒绝操作",
     resumeOnLatestRevision: "基于最新画布继续",
     completedEffects: "已提交效果",
     incompleteEffects: "未完成效果",
@@ -935,7 +977,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     continueTurn: "继续原回合",
     inputPlaceholder: "描述希望 Agent 完成的画布工作",
     send: "发送",
-    stop: "停止回合",
+    stop: "停止当前回合",
     idle: "待连接",
     connecting: "连接中",
     ready: "已连接",

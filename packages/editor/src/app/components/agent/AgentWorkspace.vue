@@ -26,6 +26,7 @@ import {
 
 import type { EditorMessages } from "../../../types/ui";
 import type { AgentTimelineItem, EditorAgentRuntime } from "../../agent";
+import { Sheet, SheetOverlay, SheetContent, SheetTitle } from "../../../components/ui/sheet";
 import AgentFormattedReply from "./AgentFormattedReply.vue";
 
 const props = withDefaults(
@@ -40,6 +41,17 @@ const emit = defineEmits<{
   (event: "close"): void;
 }>();
 
+const workspaceRoot = ref<HTMLElement>();
+let confirmationTrigger: HTMLElement | null = null;
+function rememberConfirmationFocus(): void {
+  confirmationTrigger =
+    document.activeElement instanceof HTMLElement ? document.activeElement : null;
+}
+function restoreConfirmationFocus(event: Event): void {
+  event.preventDefault();
+  if (confirmationTrigger?.isConnected) confirmationTrigger.focus();
+  else workspaceRoot.value?.focus();
+}
 const draft = ref("");
 const sending = ref(false);
 const leaseChanging = ref(false);
@@ -497,7 +509,9 @@ defineExpose({ focusCloseButton });
 
 <template>
   <section
-    class="relative flex min-h-0 flex-1 flex-col bg-[var(--ek-panel-bg)]"
+    ref="workspaceRoot"
+    tabindex="-1"
+    class="ek-agent-workspace relative flex min-h-0 flex-1 flex-col bg-[var(--ek-panel-bg)]"
     data-testid="agent-workspace"
   >
     <header
@@ -813,7 +827,27 @@ defineExpose({ focusCloseButton });
       </div>
     </section>
 
+    <section
+      v-if="runtime.state.value.status === 'error'"
+      role="alert"
+      class="shrink-0 border-b border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)] p-3 text-sm"
+    >
+      <strong>{{ messages.connectionFailed }}</strong>
+      <p class="mt-1 text-[var(--ek-text-muted)]">{{ messages.reconnectHint }}</p>
+      <button
+        type="button"
+        data-testid="agent-reconnect"
+        class="mt-2 min-h-11 rounded px-3 text-[var(--ek-accent)]"
+        :disabled="sending"
+        @click="runtime.start()"
+      >
+        {{ messages.reconnect }}
+      </button>
+    </section>
     <div class="min-h-0 flex-1 overflow-y-auto p-3" aria-live="polite">
+      <p v-if="turns.length === 0" class="text-center text-sm text-[var(--ek-text-muted)]">
+        {{ messages.emptyTimeline }}
+      </p>
       <div class="space-y-3">
         <div v-for="turn in turns" :key="turn.id" class="space-y-3">
           <div
@@ -1192,7 +1226,7 @@ defineExpose({ focusCloseButton });
     <section
       v-if="runtime.state.value.pendingClarification"
       data-testid="agent-clarification"
-      class="shrink-0 border-t border-[var(--ek-panel-border)] bg-[var(--ek-warning)]/5 p-3"
+      class="max-h-[45%] shrink-0 overflow-y-auto border-t border-[var(--ek-panel-border)] bg-[var(--ek-warning)]/5 p-3"
     >
       <div class="text-xs font-medium text-[var(--ek-text-primary)]">
         {{ messages.clarification }}
@@ -1229,7 +1263,14 @@ defineExpose({ focusCloseButton });
           :disabled="!ready || sending"
           :aria-label="messages.title"
           class="max-h-32 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-base leading-5 text-[var(--ek-text-primary)] outline-none disabled:cursor-not-allowed disabled:opacity-60 xl:text-sm"
-          @keydown.enter.exact.prevent="sendMessage"
+          @keydown.enter.exact="
+            (event) => {
+              if (!event.isComposing) {
+                event.preventDefault();
+                void sendMessage();
+              }
+            }
+          "
         />
         <button
           v-if="runtime.state.value.activeTurn"
@@ -1267,75 +1308,73 @@ defineExpose({ focusCloseButton });
       </div>
     </form>
 
-    <div
-      v-if="pendingNavigation"
-      data-testid="agent-switch-confirmation"
-      class="absolute inset-0 z-20 flex items-center justify-center bg-black/45 p-4"
-      role="alertdialog"
-      aria-modal="true"
-      :aria-label="messages.switchConversationTitle"
+    <Sheet
+      :open="Boolean(pendingNavigation)"
+      @update:open="
+        (value) => {
+          if (!value) pendingNavigation = undefined;
+        }
+      "
     >
-      <div
-        class="w-full max-w-sm rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] p-4 shadow-xl"
-      >
-        <h3 class="text-sm font-semibold">{{ messages.switchConversationTitle }}</h3>
-        <p class="mt-2 text-sm leading-6 text-[var(--ek-text-muted)]">
-          {{ messages.switchConversationBody }}
-        </p>
-        <div class="mt-4 flex flex-wrap justify-end gap-2">
-          <button
-            type="button"
-            data-testid="agent-stay-current"
-            class="min-h-11 rounded border border-[var(--ek-panel-border)] px-3 text-sm"
-            @click="pendingNavigation = undefined"
-          >
-            {{ messages.stayCurrent }}
-          </button>
-          <button
-            type="button"
-            data-testid="agent-stop-and-switch"
-            class="min-h-11 rounded bg-[var(--ek-danger)] px-3 text-sm font-medium text-white"
-            @click="stopAndSwitchConversation"
-          >
-            {{ messages.stopAndSwitch }}
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <div
-      v-if="deleteConversation"
-      data-testid="agent-delete-confirmation"
-      class="absolute inset-0 z-20 flex items-center justify-center bg-black/45 p-4"
-      role="alertdialog"
-      aria-modal="true"
-      :aria-label="messages.deleteConversationTitle"
+      <SheetOverlay class="ek-agent-confirmation-backdrop">
+        <SheetContent
+          role="alertdialog"
+          data-testid="agent-switch-confirmation"
+          class="ek-agent-confirmation"
+          :aria-describedby="undefined"
+          @open-auto-focus="rememberConfirmationFocus"
+          @close-auto-focus="restoreConfirmationFocus"
+        >
+          <SheetTitle>{{ messages.switchConversationTitle }}</SheetTitle>
+          <p>{{ messages.switchConversationBody }}</p>
+          <div>
+            <button
+              type="button"
+              data-testid="agent-stay-current"
+              @click="pendingNavigation = undefined"
+            >
+              {{ messages.stayCurrent }}
+            </button>
+            <button
+              type="button"
+              data-testid="agent-stop-and-switch"
+              @click="stopAndSwitchConversation"
+            >
+              {{ messages.stopAndSwitch }}
+            </button>
+          </div>
+        </SheetContent>
+      </SheetOverlay>
+    </Sheet>
+    <Sheet
+      :open="Boolean(deleteConversation)"
+      @update:open="
+        (value) => {
+          if (!value) deleteConversationId = undefined;
+        }
+      "
     >
-      <div
-        class="w-full max-w-sm rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] p-4 shadow-xl"
-      >
-        <h3 class="text-sm font-semibold">{{ messages.deleteConversationTitle }}</h3>
-        <p class="mt-2 text-sm leading-6 text-[var(--ek-text-muted)]">
-          {{ messages.deleteConversationBody }}
-        </p>
-        <div class="mt-4 flex justify-end gap-2">
-          <button
-            type="button"
-            class="min-h-10 rounded border border-[var(--ek-panel-border)] px-3 text-sm"
-            @click="deleteConversationId = undefined"
-          >
-            {{ messages.cancel }}
-          </button>
-          <button
-            type="button"
-            data-testid="agent-confirm-delete"
-            class="min-h-10 rounded bg-[var(--ek-danger)] px-3 text-sm font-medium text-white"
-            @click="confirmDelete"
-          >
-            {{ messages.confirmDelete }}
-          </button>
-        </div>
-      </div>
-    </div>
+      <SheetOverlay class="ek-agent-confirmation-backdrop">
+        <SheetContent
+          role="alertdialog"
+          data-testid="agent-delete-confirmation"
+          class="ek-agent-confirmation"
+          :aria-describedby="undefined"
+          @open-auto-focus="rememberConfirmationFocus"
+          @close-auto-focus="restoreConfirmationFocus"
+        >
+          <SheetTitle>{{ messages.deleteConversationTitle }}</SheetTitle>
+          <p>{{ messages.deleteConversationBody }}</p>
+          <div>
+            <button type="button" @click="deleteConversationId = undefined">
+              {{ messages.cancel }}
+            </button>
+            <button type="button" data-testid="agent-confirm-delete" @click="confirmDelete">
+              {{ messages.confirmDelete }}
+            </button>
+          </div>
+        </SheetContent>
+      </SheetOverlay>
+    </Sheet>
   </section>
 </template>

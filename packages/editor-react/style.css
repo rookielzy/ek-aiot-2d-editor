@@ -1573,3 +1573,165 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.ek-editor-react__agent-workspace {
+  min-width: 0;
+  flex: 1;
+  background: var(--ek-panel-bg);
+}
+.ek-editor-react__agent-header > button:first-child {
+  flex: 1;
+}
+.ek-editor-react__agent-settings {
+  flex: 0 0 auto;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--ek-panel-border);
+}
+.ek-editor-react__agent-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.ek-editor-react__agent-setting-row p {
+  color: var(--ek-text-muted);
+  margin: 0.25rem 0;
+}
+.ek-editor-react__agent-setting-row [role="switch"] {
+  position: relative;
+  width: 3rem;
+  height: 2.75rem;
+  background: transparent;
+}
+.ek-editor-react__agent-setting-row [role="switch"]::before {
+  content: "";
+  position: absolute;
+  inset: 0.5rem 0;
+  border: 1px solid var(--ek-panel-border);
+  border-radius: 1rem;
+  background: var(--ek-panel-surface);
+}
+.ek-editor-react__agent-setting-row [aria-checked="true"]::before {
+  background: var(--ek-accent);
+}
+.ek-editor-react__agent-setting-row [role="switch"] span {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.25rem;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  background: white;
+}
+.ek-editor-react__agent-setting-row [aria-checked="true"] span {
+  left: 1.5rem;
+}
+.ek-editor-react__agent-efforts {
+  display: flex;
+  margin-top: 0.25rem;
+  border: 1px solid var(--ek-panel-border);
+  border-radius: 0.25rem;
+}
+.ek-editor-react__agent-efforts label {
+  flex: 1;
+  position: relative;
+}
+.ek-editor-react__agent-efforts input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.ek-editor-react__agent-efforts span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.ek-editor-react__agent-efforts input:checked + span {
+  background: var(--ek-accent);
+  color: var(--ek-accent-text);
+}
+.ek-editor-react__agent-efforts input:focus-visible + span {
+  outline: 2px solid var(--ek-accent);
+  outline-offset: -2px;
+}
+.ek-editor-react__agent-efforts input:disabled + span {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.ek-editor-react__agent-settings [role="alert"] {
+  color: var(--ek-danger);
+}
+.ek-editor-react__agent-timeline {
+  overflow-wrap: anywhere;
+  scrollbar-gutter: stable;
+}
+.ek-editor-react__agent-composer textarea {
+  resize: none;
+  min-height: 2.75rem;
+  max-height: 8rem;
+  font-size: 1rem;
+}
+
+.ek-editor-react__agent-composer > .ek-editor-react__agent-composer-body {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--ek-panel-border);
+  border-radius: 0.25rem;
+  background: var(--ek-panel-surface);
+}
+.ek-editor-react__agent-composer-body textarea {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0.5rem 0.25rem;
+}
+.ek-editor-react__agent-composer-body > div {
+  display: flex;
+  gap: 0.5rem;
+}
+.ek-editor-react__agent-composer-body button {
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ek-editor-react__agent-header > button:not(:first-child) {
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  flex: 0 0 auto;
+  justify-content: center;
+}
+.ek-editor-react__agent-header {
+  height: 2.75rem;
+  padding: 0 0.75rem;
+}
+.ek-editor-react__agent-write-lease {
+  min-height: 2.5rem;
+  padding: 0 0.75rem;
+}
+.ek-editor-react__agent-write-lease > button {
+  min-height: 2rem;
+  padding: 0 0.5rem;
+}
+.ek-editor-react__agent-status {
+  font-size: 0.75rem;
+}
+.ek-editor-react__agent-workspace fieldset {
+  padding: 0;
+  border: 0;
+  margin: 0.5rem 0 0;
+}
+.ek-editor-react__agent-conversations {
+  max-height: 40%;
+  overflow: auto;
+}

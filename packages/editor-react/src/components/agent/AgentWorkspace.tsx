@@ -1,13 +1,17 @@
 import type {
   AgentClient,
+  AgentConversationSettingsCommandCapability,
   AgentConversationSummary,
   AgentTimelineItem,
 } from "@ek-aiot/2d-editor-agent";
-import { useCallback, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useCallback, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 
 import type { ReactEditorMessages } from "../../i18n/messages";
+import { Sheet, SheetOverlay, SheetContent, SheetTitle } from "../ui/sheet";
 import { AgentFormattedReply } from "./AgentFormattedReply";
 
+type AgentConversationSettings = AgentConversationSettingsCommandCapability["defaultSettings"];
+type AgentReasoningEffort = AgentConversationSettingsCommandCapability["supportedEfforts"][number];
 type AgentWorkspaceMessages = ReactEditorMessages["agentWorkspace"];
 type UserTimelineItem = Extract<AgentTimelineItem, { kind: "user" }>;
 type AssistantTimelineItem = Extract<AgentTimelineItem, { kind: "assistant" }>;
@@ -18,6 +22,33 @@ interface TimelineTurn {
   userItems: UserTimelineItem[];
   assistantItems: AssistantTimelineItem[];
   traceItems: TraceTimelineItem[];
+}
+
+function AgentIcon({ kind }: { kind: "bot" | "settings" | "send" | "stop" | "newTurn" | "close" }) {
+  const paths = {
+    bot: "M8 4h4v4 M4 8h16v12H4z M8 13v2 M16 13v2 M1 13h3 M20 13h3",
+    settings:
+      "M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
+    send: "M22 2L9 15 M22 2l-7 20-6-7-7-6z",
+    stop: "M5 5h14v14H5z",
+    newTurn: "M3 3h18v14H9l-6 4z M12 7v6 M9 10h6",
+    close: "M6 6l12 12 M6 18L18 6",
+  };
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={paths[kind]} />
+    </svg>
+  );
 }
 
 function groupTimeline(timeline: readonly AgentTimelineItem[]): TimelineTurn[] {
@@ -276,13 +307,15 @@ function TimelineItem({
 function ConversationItem({
   conversation,
   active,
-  activeTurn,
+  onNavigate,
+  onDelete,
   client,
   messages,
 }: {
   conversation: AgentConversationSummary;
   active: boolean;
-  activeTurn: boolean;
+  onNavigate: (action: { kind: "select" | "archive"; conversationId: string }) => void;
+  onDelete: (conversationId: string) => void;
   client: AgentClient;
   messages: AgentWorkspaceMessages;
 }) {
@@ -291,8 +324,7 @@ function ConversationItem({
 
   async function select(): Promise<void> {
     if (active || conversation.status === "archived") return;
-    if (activeTurn) await client.stopAndSelectConversation(conversation.id);
-    else await client.selectConversation(conversation.id);
+    onNavigate({ kind: "select", conversationId: conversation.id });
   }
 
   async function submitRename(event: FormEvent): Promise<void> {
@@ -302,8 +334,7 @@ function ConversationItem({
   }
 
   async function archive(): Promise<void> {
-    if (active && activeTurn) await client.stopAndArchiveConversation(conversation.id);
-    else await client.archiveConversation(conversation.id);
+    onNavigate({ kind: "archive", conversationId: conversation.id });
   }
 
   return (
@@ -371,7 +402,7 @@ function ConversationItem({
           data-testid="agent-delete-conversation"
           className="ek-editor-react__agent-danger-action"
           title={messages.deleteConversation}
-          onClick={() => void client.deleteConversation(conversation.id)}
+          onClick={() => onDelete(conversation.id)}
         >
           {messages.delete}
         </button>
@@ -383,13 +414,30 @@ function ConversationItem({
 export function AgentWorkspace({
   client,
   messages,
+  onClose,
 }: {
+  onClose?: () => void;
   client: AgentClient;
   messages: AgentWorkspaceMessages;
 }) {
+  const workspaceRoot = useRef<HTMLElement>(null);
+  const confirmationTrigger = useRef<HTMLElement | null>(null);
+  function rememberConfirmationFocus(): void {
+    confirmationTrigger.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+  function restoreConfirmationFocus(event: Event): void {
+    event.preventDefault();
+    if (confirmationTrigger.current?.isConnected) confirmationTrigger.current.focus();
+    else workspaceRoot.current?.focus();
+  }
   const subscribe = useCallback((listener: () => void) => client.subscribe(listener), [client]);
   const getSnapshot = useCallback(() => client.getSnapshot(), [client]);
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const [pendingNavigation, setPendingNavigation] = useState<
+    { kind: "create" } | { kind: "select" | "archive"; conversationId: string }
+  >();
+  const [deleteConversationId, setDeleteConversationId] = useState<string>();
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [conversationsOpen, setConversationsOpen] = useState(false);
@@ -397,7 +445,32 @@ export function AgentWorkspace({
   const activeConversation = snapshot.conversations.find(
     (conversation) => conversation.id === snapshot.activeConversationId,
   );
+  const settingsCapability = client.getConversationSettingsCommandCapability();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pendingSettings, setPendingSettings] = useState<AgentConversationSettings>();
+  const [settingsError, setSettingsError] = useState(false);
+  const settingsId = useId();
+  const effortName = useId();
+  const confirmedSettings = activeConversation?.settings ?? settingsCapability?.defaultSettings;
+  const settings = pendingSettings ?? confirmedSettings;
   const ready = snapshot.status === "ready";
+  const settingsDisabled =
+    !ready ||
+    Boolean(pendingSettings) ||
+    Boolean(snapshot.activeTurn) ||
+    !activeConversation?.settings;
+  async function updateSettings(next: AgentConversationSettings): Promise<void> {
+    if (!settingsCapability || !activeConversation || settingsDisabled) return;
+    setPendingSettings(next);
+    setSettingsError(false);
+    try {
+      if (!(await settingsCapability.update(activeConversation.id, next))) setSettingsError(true);
+    } catch {
+      setSettingsError(true);
+    } finally {
+      setPendingSettings(undefined);
+    }
+  }
   const visibleConversations = snapshot.conversations.filter(
     (conversation) => conversation.status === conversationView,
   );
@@ -447,13 +520,38 @@ export function AgentWorkspace({
     }
   }
 
-  async function createConversation(): Promise<void> {
-    if (snapshot.activeTurn && snapshot.activeTurn.status !== "stopping") {
-      await client.stopAndCreateConversation();
-    } else {
-      await client.createConversation();
+  async function navigate(
+    action: NonNullable<typeof pendingNavigation>,
+    stop = false,
+  ): Promise<void> {
+    if (!ready || sending) return;
+    if (
+      snapshot.activeTurn &&
+      (action.kind !== "archive" || action.conversationId === snapshot.activeConversationId) &&
+      !stop
+    ) {
+      setPendingNavigation(action);
+      return;
     }
-    setConversationView("active");
+    setSending(true);
+    try {
+      const accepted =
+        action.kind === "create"
+          ? Boolean(await (stop ? client.stopAndCreateConversation() : client.createConversation()))
+          : action.kind === "select"
+            ? await (stop
+                ? client.stopAndSelectConversation(action.conversationId)
+                : client.selectConversation(action.conversationId))
+            : await (stop
+                ? client.stopAndArchiveConversation(action.conversationId)
+                : client.archiveConversation(action.conversationId));
+      if (accepted) {
+        setPendingNavigation(undefined);
+        if (action.kind === "create") setConversationView("active");
+      }
+    } finally {
+      setSending(false);
+    }
   }
 
   function resolveClarification(candidateId: string): Promise<void> {
@@ -491,23 +589,123 @@ export function AgentWorkspace({
   }
 
   return (
-    <section className="ek-editor-react__agent-workspace" data-testid="agent-workspace">
+    <section
+      ref={workspaceRoot}
+      tabIndex={-1}
+      className="ek-agent-workspace ek-editor-react__agent-workspace"
+      data-testid="agent-workspace"
+    >
       <header className="ek-editor-react__agent-header">
         <button
           type="button"
           data-testid="agent-conversation-menu"
           aria-expanded={conversationsOpen}
-          onClick={() => setConversationsOpen((open) => !open)}
+          onClick={() => {
+            setConversationsOpen((open) => !open);
+            setSettingsOpen(false);
+          }}
         >
+          <AgentIcon kind="bot" />
           <span>{activeConversation?.title ?? messages.title}</span>
           <span aria-hidden="true">▾</span>
         </button>
+        {settingsCapability ? (
+          <button
+            type="button"
+            data-testid="agent-thinking-settings-button"
+            aria-label={messages.thinkingSettings}
+            aria-expanded={settingsOpen}
+            aria-controls={settingsId}
+            onClick={() => {
+              setSettingsOpen(!settingsOpen);
+              setConversationsOpen(false);
+              setSettingsError(false);
+            }}
+          >
+            <AgentIcon kind="settings" />
+          </button>
+        ) : null}
+        {onClose ? (
+          <button
+            type="button"
+            data-testid="agent-workspace-close"
+            aria-label={messages.close}
+            onClick={onClose}
+          >
+            <AgentIcon kind="close" />
+          </button>
+        ) : null}
         <span
+          role="status"
           className={`ek-editor-react__agent-status ek-editor-react__agent-status--${snapshot.status}`}
         >
           {messages[snapshot.status]}
         </span>
       </header>
+
+      {settingsOpen && settingsCapability && settings ? (
+        <section
+          id={settingsId}
+          className="ek-editor-react__agent-settings"
+          aria-label={messages.thinkingSettings}
+          aria-busy={Boolean(pendingSettings)}
+        >
+          <div className="ek-editor-react__agent-setting-row">
+            <div>
+              <strong>{messages.thinkingMode}</strong>
+              <p>
+                {settings.thinkingMode === "enabled"
+                  ? messages.thinkingEnabled
+                  : messages.thinkingDisabled}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              data-testid="agent-thinking-mode-toggle"
+              aria-label={messages.thinkingMode}
+              aria-checked={settings.thinkingMode === "enabled"}
+              disabled={settingsDisabled}
+              onClick={() =>
+                void updateSettings({
+                  ...settings,
+                  thinkingMode: settings.thinkingMode === "enabled" ? "disabled" : "enabled",
+                })
+              }
+            >
+              <span aria-hidden="true" />
+            </button>
+          </div>
+          <fieldset>
+            <legend>{messages.reasoningEffort}</legend>
+            <div className="ek-editor-react__agent-efforts">
+              {(["low", "high", "max"] as AgentReasoningEffort[])
+                .filter((effort) => settingsCapability.supportedEfforts.includes(effort))
+                .map((effort) => (
+                  <label key={effort}>
+                    <input
+                      type="radio"
+                      name={effortName}
+                      value={effort}
+                      checked={settings.reasoningEffort === effort}
+                      disabled={settingsDisabled || settings.thinkingMode === "disabled"}
+                      onChange={() => void updateSettings({ ...settings, reasoningEffort: effort })}
+                    />
+                    <span>
+                      {effort === "low"
+                        ? messages.reasoningEffortLow
+                        : effort === "high"
+                          ? messages.reasoningEffortHigh
+                          : messages.reasoningEffortMax}
+                    </span>
+                  </label>
+                ))}
+            </div>
+          </fieldset>
+          {pendingSettings ? <p role="status">{messages.thinkingSaving}</p> : null}
+          {settingsError ? <p role="alert">{messages.thinkingUpdateFailed}</p> : null}
+        </section>
+      ) : null}
 
       <div className="ek-editor-react__agent-write-lease" data-testid="agent-write-lease">
         <span>{writeLeaseLabel}</span>
@@ -571,7 +769,7 @@ export function AgentWorkspace({
               type="button"
               data-testid="agent-new-conversation"
               disabled={!ready}
-              onClick={() => void createConversation()}
+              onClick={() => void navigate({ kind: "create" })}
             >
               {messages.newConversation}
             </button>
@@ -585,7 +783,8 @@ export function AgentWorkspace({
                   key={conversation.id}
                   conversation={conversation}
                   active={conversation.id === snapshot.activeConversationId}
-                  activeTurn={Boolean(snapshot.activeTurn)}
+                  onNavigate={(action) => void navigate(action)}
+                  onDelete={setDeleteConversationId}
                   client={client}
                   messages={messages}
                 />
@@ -730,31 +929,151 @@ export function AgentWorkspace({
         data-testid="agent-message-form"
         onSubmit={(event) => void send(event)}
       >
-        <textarea
-          data-testid="agent-message-input"
-          value={draft}
-          rows={3}
-          placeholder={messages.inputPlaceholder}
-          disabled={!ready || sending}
-          onChange={(event) => setDraft(event.currentTarget.value)}
-        />
-        <div>
-          {snapshot.activeTurn ? (
+        <div className="ek-editor-react__agent-composer-body">
+          <textarea
+            data-testid="agent-message-input"
+            value={draft}
+            rows={2}
+            aria-label={messages.title}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.ctrlKey &&
+                !event.altKey &&
+                !event.metaKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
+            placeholder={messages.inputPlaceholder}
+            disabled={!ready || sending}
+            onChange={(event) => setDraft(event.currentTarget.value)}
+          />
+          <div>
+            {snapshot.activeTurn ? (
+              <button
+                type="button"
+                data-testid="agent-stop-turn"
+                className="ek-editor-react__agent-stop"
+                aria-label={messages.stop}
+                title={messages.stop}
+                disabled={!ready || sending || snapshot.activeTurn.status === "stopping"}
+                onClick={() => void stop()}
+              >
+                <AgentIcon kind="stop" />
+              </button>
+            ) : null}
+            {snapshot.activeTurn ? (
+              <button
+                type="button"
+                data-testid="agent-stop-and-start-turn"
+                aria-label={messages.stopAndStart}
+                title={messages.stopAndStart}
+                disabled={!ready || sending || !draft.trim()}
+                onClick={() =>
+                  void runClientAction(
+                    async () => {
+                      if (await client.stopAndStartNewTurn(draft.trim())) setDraft("");
+                    },
+                    ready && Boolean(draft.trim()),
+                  )
+                }
+              >
+                <AgentIcon kind="newTurn" />
+              </button>
+            ) : null}
             <button
-              type="button"
-              data-testid="agent-stop-turn"
-              className="ek-editor-react__agent-stop"
-              disabled={!ready || sending}
-              onClick={() => void stop()}
+              type="submit"
+              aria-label={messages.send}
+              title={messages.send}
+              disabled={!ready || sending || !draft.trim()}
             >
-              {messages.stop}
+              <AgentIcon kind="send" />
             </button>
-          ) : null}
-          <button type="submit" disabled={!ready || sending || !draft.trim()}>
-            {messages.send}
-          </button>
+          </div>
         </div>
       </form>
+      <Sheet
+        open={Boolean(pendingNavigation)}
+        onOpenChange={(open) => {
+          if (!open) setPendingNavigation(undefined);
+        }}
+      >
+        <SheetOverlay className="ek-agent-confirmation-backdrop">
+          <SheetContent
+            role="alertdialog"
+            data-testid="agent-switch-confirmation"
+            className="ek-agent-confirmation"
+            aria-describedby={undefined}
+            onOpenAutoFocus={rememberConfirmationFocus}
+            onCloseAutoFocus={restoreConfirmationFocus}
+          >
+            <SheetTitle>{messages.switchConversationTitle}</SheetTitle>
+            <p>{messages.switchConversationBody}</p>
+            <div>
+              <button
+                type="button"
+                data-testid="agent-stay-current"
+                onClick={() => setPendingNavigation(undefined)}
+              >
+                {messages.stayCurrent}
+              </button>
+              <button
+                type="button"
+                data-testid="agent-stop-and-switch"
+                disabled={sending}
+                onClick={() => pendingNavigation && void navigate(pendingNavigation, true)}
+              >
+                {messages.stopAndSwitch}
+              </button>
+            </div>
+          </SheetContent>
+        </SheetOverlay>
+      </Sheet>
+      <Sheet
+        open={Boolean(deleteConversationId)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteConversationId(undefined);
+        }}
+      >
+        <SheetOverlay className="ek-agent-confirmation-backdrop">
+          <SheetContent
+            role="alertdialog"
+            data-testid="agent-delete-confirmation"
+            className="ek-agent-confirmation"
+            aria-describedby={undefined}
+            onOpenAutoFocus={rememberConfirmationFocus}
+            onCloseAutoFocus={restoreConfirmationFocus}
+          >
+            <SheetTitle>{messages.deleteConversationTitle}</SheetTitle>
+            <p>{messages.deleteConversationBody}</p>
+            <div>
+              <button type="button" onClick={() => setDeleteConversationId(undefined)}>
+                {messages.cancel}
+              </button>
+              <button
+                type="button"
+                data-testid="agent-confirm-delete"
+                disabled={sending}
+                onClick={() =>
+                  void runClientAction(async () => {
+                    if (
+                      deleteConversationId &&
+                      (await client.deleteConversation(deleteConversationId))
+                    )
+                      setDeleteConversationId(undefined);
+                  }, ready)
+                }
+              >
+                {messages.confirmDelete}
+              </button>
+            </div>
+          </SheetContent>
+        </SheetOverlay>
+      </Sheet>
     </section>
   );
 }

@@ -1,3 +1,4 @@
+import { createAgentWorkspaceFixture } from "../../../test-support/agentWorkspaceFixture";
 import { createApp, h, ref } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import Konva from "konva";
@@ -45,6 +46,7 @@ const stores = ["acceptance-a", "acceptance-b"].map((id) => {
 });
 const mode = ref((query.get("mode") ?? "edit") as EditorModeType);
 const multiple = query.has("multiple");
+const agents = ["agent-a", "agent-b"].map((id) => createAgentWorkspaceFixture<EditorDocument>(id));
 const bindingValues = ref<BindingValues>({ "probe:value": -1, "probe:host": 7 });
 createApp({
   render: () =>
@@ -56,6 +58,7 @@ createApp({
             storeId: store.$id,
             materials: createProcessTopologyMaterials(),
             mode: mode.value,
+            agent: query.has("agent") ? agents[index]!.config : undefined,
             bindingValues: bindingValues.value,
             theme: index || query.has("dark") ? "dark" : "light",
             accentColor: index ? "#087e72" : "#3155ff",
@@ -68,6 +71,8 @@ createApp({
   .mount("#app");
 Object.assign(window, {
   shellAcceptance: {
+    agents,
+    revisions: () => stores.map((store) => store.documentRevision),
     setMode: (value: EditorModeType) => {
       mode.value = value;
     },

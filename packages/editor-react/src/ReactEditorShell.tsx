@@ -170,6 +170,8 @@ function ReactEditorShellContent({
   const stageRef = useRef<StageHandle | null>(null);
   const shellRoot = useRef<HTMLDivElement>(null);
   const narrowShell = useRef(false);
+  const [mobileAgentOpen, setMobileAgentOpen] = useState(false);
+  const mobileAgentTrigger = useRef<HTMLButtonElement>(null);
   const [resourcesOpen, setResourcesOpen] = useState(true);
   const [propertiesOpen, setPropertiesOpen] = useState(true);
   const [themeMode, setThemeMode] = useState(theme);
@@ -191,6 +193,7 @@ function ReactEditorShellContent({
         setResourcesOpen(!narrow);
         setPropertiesOpen(!narrow);
         narrowShell.current = narrow;
+        setMobileAgentOpen(false);
       }
     };
     syncResponsivePanelState();
@@ -237,7 +240,8 @@ function ReactEditorShellContent({
     };
   }, []);
   useEditorHotkeys({
-    enabled: () => hotkeys && !dataSourcesOpen && (hotkeyScope.current?.enabled() ?? false),
+    enabled: () =>
+      hotkeys && !dataSourcesOpen && !mobileAgentOpen && (hotkeyScope.current?.enabled() ?? false),
   });
   useEffect(() => {
     setDataSourcesOpen(false);
@@ -399,8 +403,28 @@ function ReactEditorShellContent({
   useEffect(() => {
     if (agentWorkspaceEnabled) return;
     setActiveRightWorkspace("properties");
+    setMobileAgentOpen(false);
     agentHighlight.clear();
   }, [agentHighlight, agentWorkspaceEnabled]);
+
+  function showRightWorkspace(value: "properties" | "agent"): void {
+    setActiveRightWorkspace(value);
+    if (value === "properties") {
+      stageRef.current?.clearAgentHighlights();
+      stageRef.current?.setConnectionPortClarification(null);
+    } else if (pendingAgentHighlightsRef.current) {
+      const projected = projectAgentHighlightCandidates(pendingAgentHighlightsRef.current);
+      stageRef.current?.setAgentHighlights(projected.nodes);
+      stageRef.current?.setConnectionPortClarification(
+        projected.ports.length ? projected.ports : null,
+      );
+    }
+  }
+  function closeMobileAgent(): void {
+    setMobileAgentOpen(false);
+    stageRef.current?.clearAgentHighlights();
+    stageRef.current?.setConnectionPortClarification(null);
+  }
 
   function openDataSources(): void {
     if (!editable) return;
@@ -525,6 +549,22 @@ function ReactEditorShellContent({
                 <ShellTool label={messages.toolbar.resetView} icon="reset" onClick={resetView} />
                 <ShellTool label={messages.toolbar.fitToWorld} icon="fit" onClick={fitToWorld} />
               </div>
+              {agentWorkspaceEnabled ? (
+                <button
+                  ref={mobileAgentTrigger}
+                  type="button"
+                  className="ek-agent-mobile-trigger"
+                  data-testid="agent-mobile-trigger"
+                  aria-label={messages.agentWorkspace.title}
+                  title={messages.agentWorkspace.title}
+                  onClick={() => {
+                    showRightWorkspace("agent");
+                    setMobileAgentOpen(true);
+                  }}
+                >
+                  Agent
+                </button>
+              ) : null}
             </main>
             {fullLayout ? (
               <section
@@ -546,7 +586,7 @@ function ReactEditorShellContent({
                       <Tabs
                         value={activeRightWorkspace}
                         onValueChange={(value) =>
-                          setActiveRightWorkspace(value as "properties" | "agent")
+                          showRightWorkspace(value as "properties" | "agent")
                         }
                         className="ek-shell-panel-body"
                       >
@@ -581,6 +621,13 @@ function ReactEditorShellContent({
                             controller={controller}
                             highlight={agentHighlight}
                             messages={messages.agentWorkspace}
+                            mobileOpen={mobileAgentOpen}
+                            onMobileClose={closeMobileAgent}
+                            onRestoreFocus={() =>
+                              restoreShellFocus(mobileAgentTrigger.current, shellRoot.current)
+                            }
+                            theme={resolvedTheme}
+                            cssVars={cssVars}
                           />
                         </TabsContent>
                       </Tabs>

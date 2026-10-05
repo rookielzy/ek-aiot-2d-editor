@@ -1,3 +1,4 @@
+import { createAgentWorkspaceFixture } from "../../../test-support/agentWorkspaceFixture";
 import { createRoot } from "react-dom/client";
 import Konva from "konva";
 import {
@@ -39,6 +40,7 @@ const controllers = [
 ];
 let mode = (query.get("mode") ?? "edit") as EditorModeType;
 const multiple = query.has("multiple");
+const agents = ["agent-a", "agent-b"].map((id) => createAgentWorkspaceFixture<EditorDocument>(id));
 let bindingValues: BindingValues = { "probe:value": -1, "probe:host": 7 };
 const root = createRoot(document.getElementById("root")!);
 const renderShell = () =>
@@ -51,6 +53,7 @@ const renderShell = () =>
             controller={controller}
             materials={createDemoMaterials("host-hvac")}
             mode={mode}
+            agent={query.has("agent") ? agents[index]!.config : undefined}
             bindingValues={bindingValues}
             theme={index || query.has("dark") ? "dark" : "light"}
             accentColor={index ? "#087e72" : "#3155ff"}
@@ -62,6 +65,8 @@ const renderShell = () =>
 renderShell();
 Object.assign(window, {
   shellAcceptance: {
+    agents,
+    revisions: () => controllers.map((controller) => controller.getSnapshot().documentRevision),
     setMode: (value: EditorModeType) => {
       mode = value;
       renderShell();

@@ -1,3 +1,5 @@
+import type { EditorDocument } from "../types/schema";
+import { createAgentWorkspaceFixture } from "../../../../test-support/agentWorkspaceFixture";
 import { createPinia } from "pinia";
 import { createApp, h, nextTick, ref } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -206,6 +208,7 @@ function createAgentConfig(
 }
 
 function mountEditorShell(options?: {
+  storeId?: string;
   agent?: EditorAgentConfigInput;
   mode?: EditorMode;
   layout?: EditorLayout;
@@ -218,6 +221,7 @@ function mountEditorShell(options?: {
     render: () =>
       h(EditorShell, {
         agent: agent.value,
+        storeId: options?.storeId,
         mode: options?.mode,
         layout: options?.layout,
         onAgentDiagnostic: options?.onDiagnostic,
@@ -769,7 +773,9 @@ describe("EditorShell Agent workspace", () => {
 
     mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-stay-current"]')?.click();
     await nextTick();
-    expect(mounted.host.querySelector('[data-testid="agent-switch-confirmation"]')).toBeNull();
+    await vi.waitFor(() =>
+      expect(mounted.host.querySelector('[data-testid="agent-switch-confirmation"]')).toBeNull(),
+    );
     conversationTwo?.click();
     await nextTick();
     mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-stop-and-switch"]')?.click();
@@ -1749,9 +1755,115 @@ describe("EditorShell Agent workspace", () => {
 
     dialog?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await nextTick();
-    expect(document.body.querySelector('[data-testid="agent-mobile-overlay"]')).toBeNull();
+    await vi.waitFor(() =>
+      expect(document.body.querySelector('[data-testid="agent-mobile-overlay"]')).toBeNull(),
+    );
     expect(document.activeElement).toBe(trigger);
 
+    mounted.app.unmount();
+  });
+
+  it("public shell sends and steers, commits a real pipe before its receipt, and keeps the runtime across panel changes", async () => {
+    const fixture = createAgentWorkspaceFixture<EditorDocument>("document-integrated");
+    fixture.holdCommits();
+    const mounted = mountEditorShell({ agent: fixture.config, storeId: "integrated-agent" });
+    const store = createEditorStore("integrated-agent")(mounted.pinia);
+    await vi.waitFor(() =>
+      expect(
+        fixture.commands.some((command) => command.commandType === "conversation.create"),
+      ).toBe(true),
+    );
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')!.click();
+    await nextTick();
+    const input = mounted.host.querySelector<HTMLTextAreaElement>(
+      '[data-testid="agent-message-input"]',
+    )!;
+    const send = async (content: string) => {
+      input.value = content;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await nextTick();
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    };
+    await send("创建管道");
+    await vi.waitFor(() =>
+      expect(fixture.commands.some((command) => command.commandType === "turn.start")).toBe(true),
+    );
+    await send("保持位置");
+    await vi.waitFor(() =>
+      expect(fixture.commands.some((command) => command.commandType === "turn.steer")).toBe(true),
+    );
+    mounted.host
+      .querySelector<HTMLButtonElement>('[data-testid="agent-write-lease-action"]')!
+      .click();
+    await vi.waitFor(() =>
+      expect(
+        fixture.commands.some((command) => command.commandType === "write_lease.acquire"),
+      ).toBe(true),
+    );
+    fixture.requestPipe(store.documentRevision);
+    await vi.waitFor(() => expect(fixture.commits).toHaveLength(1));
+    expect(store.exportDocument().nodes[0]).toMatchObject({
+      name: "Agent 管道",
+      type: "pipe_path",
+    });
+    expect(
+      fixture.commands.filter((command) => command.commandType === "tool.receipt"),
+    ).toHaveLength(0);
+    fixture.confirmCommit();
+    await vi.waitFor(() =>
+      expect(
+        fixture.commands.filter((command) => command.commandType === "tool.receipt"),
+      ).toHaveLength(1),
+    );
+    expect(fixture.commits[0]?.document).toEqual(store.exportDocument());
+    const tabs = mounted.host.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    tabs[0]!.click();
+    await nextTick();
+    tabs[1]!.click();
+    await nextTick();
+    mounted.host.querySelector<HTMLButtonElement>('[data-shell-toggle="properties"]')!.click();
+    await nextTick();
+    mounted.host.querySelector<HTMLButtonElement>('[data-shell-toggle="properties"]')!.click();
+    await nextTick();
+    expect(fixture.commands.some((command) => command.commandType === "turn.stop")).toBe(false);
+    expect(fixture.state().subscriptions).toBe(1);
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-stop-turn"]')!.click();
+    await vi.waitFor(() =>
+      expect(fixture.commands.some((command) => command.commandType === "turn.stop")).toBe(true),
+    );
+    expect(store.exportDocument().nodes).toHaveLength(1);
+    mounted.app.unmount();
+    expect(fixture.state().unsubscribes).toBe(1);
+    expect(fixture.diagnostics).toEqual([]);
+  });
+
+  it("shows an empty conversation and lets the user reconnect after Transport disconnects", async () => {
+    const fixture = createAgentWorkspaceFixture<EditorDocument>("document-reconnect");
+    const mounted = mountEditorShell({ agent: fixture.config });
+    await flushAgentStart();
+    mounted.host.querySelector<HTMLButtonElement>('[data-testid="agent-tab"]')!.click();
+    await nextTick();
+    await vi.waitFor(() =>
+      expect(
+        mounted.host.querySelector<HTMLTextAreaElement>('[data-testid="agent-message-input"]')
+          ?.disabled,
+      ).toBe(false),
+    );
+    expect(mounted.host.textContent).toContain("发送一条意图开始协作");
+    fixture.disconnect();
+    await nextTick();
+    const reconnect = mounted.host.querySelector<HTMLButtonElement>(
+      '[data-testid="agent-reconnect"]',
+    );
+    expect(reconnect).not.toBeNull();
+    reconnect!.click();
+    await vi.waitFor(() => expect(fixture.state().subscriptions).toBe(2));
+    expect(
+      mounted.host.querySelector<HTMLTextAreaElement>('[data-testid="agent-message-input"]')
+        ?.disabled,
+    ).toBe(false);
     mounted.app.unmount();
   });
 

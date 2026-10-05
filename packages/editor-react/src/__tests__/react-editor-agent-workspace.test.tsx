@@ -1,6 +1,7 @@
 import type {
   AgentClient,
   AgentClientSnapshot,
+  AgentConversationSettingsCommandCapability,
   CreateAgentClientOptions,
   EditorToolExecutorPort,
 } from "@ek-aiot/2d-editor-agent";
@@ -103,7 +104,9 @@ class ControlledAgentClient implements AgentClient {
   readonly clearHighlights = vi.fn();
   readonly stopAndStartNewTurn = vi.fn(async () => true);
   readonly stopAndSelectConversation = vi.fn(async () => true);
-  readonly stopAndCreateConversation = vi.fn(async () => "conversation-new");
+  readonly stopAndCreateConversation = vi.fn(
+    async (): Promise<string | undefined> => "conversation-new",
+  );
   readonly stopAndArchiveConversation = vi.fn(async () => true);
   readonly dispose = vi.fn();
 
@@ -111,8 +114,10 @@ class ControlledAgentClient implements AgentClient {
     return this.snapshot;
   }
 
-  getConversationSettingsCommandCapability(): undefined {
-    return undefined;
+  settingsCapability?: AgentConversationSettingsCommandCapability;
+
+  getConversationSettingsCommandCapability() {
+    return this.settingsCapability;
   }
 
   subscribe(listener: () => void): () => void {
@@ -820,6 +825,10 @@ describe("ReactEditorShell Agent workspace", () => {
     await click(mounted.container, "agent-conversation-menu");
 
     await click(mounted.container, "agent-new-conversation");
+    expect(client.stopAndCreateConversation).not.toHaveBeenCalled();
+    await click(mounted.container, "agent-stay-current");
+    await click(mounted.container, "agent-new-conversation");
+    await click(mounted.container, "agent-stop-and-switch");
     expect(client.stopAndCreateConversation).toHaveBeenCalledOnce();
 
     const second = mounted.container.querySelector<HTMLElement>(
@@ -830,6 +839,8 @@ describe("ReactEditorShell Agent workspace", () => {
         ?.querySelector<HTMLButtonElement>('[data-testid="agent-conversation-select"]')
         ?.click(),
     );
+    expect(client.stopAndSelectConversation).not.toHaveBeenCalled();
+    await click(mounted.container, "agent-stop-and-switch");
     expect(client.stopAndSelectConversation).toHaveBeenCalledWith("conversation-2");
 
     const current = mounted.container.querySelector<HTMLElement>(
@@ -855,6 +866,7 @@ describe("ReactEditorShell Agent workspace", () => {
         ?.querySelector<HTMLButtonElement>('[data-testid="agent-archive-conversation"]')
         ?.click(),
     );
+    await click(mounted.container, "agent-stop-and-switch");
     expect(client.stopAndArchiveConversation).toHaveBeenCalledWith("conversation-1");
 
     await click(mounted.container, "agent-show-archived");
@@ -872,8 +884,99 @@ describe("ReactEditorShell Agent workspace", () => {
         ?.querySelector<HTMLButtonElement>('[data-testid="agent-delete-conversation"]')
         ?.click(),
     );
+    expect(client.deleteConversation).not.toHaveBeenCalled();
+    await click(mounted.container, "agent-confirm-delete");
     expect(client.deleteConversation).toHaveBeenCalledWith("conversation-3");
 
+    await act(async () => mounted.root.unmount());
+  });
+
+  it("停止并切换被拒绝时保留确认入口，允许用户重试或留下", async () => {
+    const mounted = await renderShell({ agent: createAgentConfig() });
+    const client = agentMocks.clients[0]!;
+    client.stopAndCreateConversation.mockResolvedValueOnce(undefined);
+    await act(async () =>
+      client.updateSnapshot({
+        ...emptySnapshot,
+        activeTurn: { id: "turn-1", conversationId: "conversation-1", status: "running" },
+      }),
+    );
+    await click(mounted.container, "agent-tab");
+    await click(mounted.container, "agent-conversation-menu");
+    await click(mounted.container, "agent-new-conversation");
+    await click(mounted.container, "agent-stop-and-switch");
+    expect(mounted.container.querySelector('[role="alertdialog"]')).not.toBeNull();
+    await click(mounted.container, "agent-stay-current");
+    await act(async () => mounted.root.unmount());
+  });
+
+  it("思考设置按会话能力更新，保存失败恢复确认值，活动回合禁用设置", async () => {
+    const mounted = await renderShell({ agent: createAgentConfig() });
+    const client = agentMocks.clients[0]!;
+    const update = vi.fn(async () => false);
+    client.settingsCapability = {
+      supportedModes: ["enabled", "disabled"],
+      supportedEfforts: ["low", "high", "max"],
+      defaultSettings: { thinkingMode: "enabled", reasoningEffort: "high" },
+      update,
+    };
+    const conversation = {
+      id: "conversation-1",
+      title: "当前会话",
+      status: "active" as const,
+      updatedAt: "2026-10-05T00:00:00Z",
+      lastUsedAt: "2026-10-05T00:00:00Z",
+      settings: { thinkingMode: "enabled" as const, reasoningEffort: "high" as const },
+    };
+    await act(async () =>
+      client.updateSnapshot({
+        ...emptySnapshot,
+        activeConversationId: conversation.id,
+        conversations: [conversation],
+      }),
+    );
+    await click(mounted.container, "agent-tab");
+    await click(mounted.container, "agent-thinking-settings-button");
+    await click(mounted.container, "agent-thinking-mode-toggle");
+    expect(update).toHaveBeenCalledWith(conversation.id, {
+      thinkingMode: "disabled",
+      reasoningEffort: "high",
+    });
+    expect(
+      queryButton(mounted.container, "agent-thinking-mode-toggle").getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(mounted.container.querySelector('[role="alert"]')?.textContent).toContain(
+      "思考设置保存失败",
+    );
+    await act(async () =>
+      client.updateSnapshot({
+        ...emptySnapshot,
+        activeConversationId: conversation.id,
+        conversations: [conversation],
+        activeTurn: { id: "turn-1", conversationId: conversation.id, status: "running" },
+      }),
+    );
+    expect(queryButton(mounted.container, "agent-thinking-mode-toggle").disabled).toBe(true);
+    await act(async () => mounted.root.unmount());
+  });
+
+  it("窄屏 Agent 抽屉关闭后回焦，不停止或重建活动回合", async () => {
+    const mounted = await renderShell({ agent: createAgentConfig() });
+    const client = agentMocks.clients[0]!;
+    await act(async () =>
+      client.updateSnapshot({
+        ...emptySnapshot,
+        activeTurn: { id: "turn-1", conversationId: "conversation-1", status: "running" },
+      }),
+    );
+    await click(mounted.container, "agent-mobile-trigger");
+    const dialog = document.querySelector('[role="dialog"][aria-label="Agent"]');
+    expect(dialog).not.toBeNull();
+    await click(dialog as HTMLElement, "agent-workspace-close");
+    expect(queryButton(mounted.container, "agent-mobile-trigger")).toBe(document.activeElement);
+    expect(client.stopTurn).not.toHaveBeenCalled();
+    expect(client.dispose).not.toHaveBeenCalled();
+    expect(agentMocks.clients).toHaveLength(1);
     await act(async () => mounted.root.unmount());
   });
 
