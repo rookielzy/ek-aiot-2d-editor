@@ -114,6 +114,7 @@ with sync_playwright() as p:
                 page.keyboard.press('Delete')
                 page.keyboard.press('Control+z')
                 assert page.evaluate('window.shellAcceptance.documents()[0]') == snapshot
+                dialog.get_by_role('textbox', name='Agent').fill('窄屏草稿')
                 page.screenshot(path=str(output / f'{framework}-agent-{width}.png'))
                 page.keyboard.press('Escape')
                 expect(dialog).to_have_count(0)
@@ -121,6 +122,31 @@ with sync_playwright() as p:
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
         assert page.evaluate('window.shellAcceptance.agents[0].state().subscriptions') == 1
         assert not page.evaluate("window.shellAcceptance.agents[0].commands.some(c => c.commandType === 'turn.stop')")
+        # One composer per instance survives responsive presentation changes and pending sends.
+        assert composer.input_value() == '窄屏草稿'
+        page.evaluate("""() => {
+          const transport = window.shellAcceptance.agents[0].config.transport;
+          const send = transport.sendCommand.bind(transport);
+          transport.sendCommand = async command => {
+            if (command.commandType === 'turn.steer') {
+              await new Promise(resolve => { window.releaseAgentSend = resolve; });
+            }
+            return send(command);
+          };
+        }""")
+        composer.press('Enter')
+        expect(composer).to_be_disabled()
+        page.set_viewport_size({'width': 375, 'height': 1000})
+        shell.get_by_role('button', name='Agent', exact=True).click()
+        dialog = page.get_by_role('dialog', name='Agent', exact=True)
+        expect(dialog.get_by_role('textbox', name='Agent')).to_be_disabled()
+        assert dialog.get_by_role('textbox', name='Agent').input_value() == '窄屏草稿'
+        page.set_viewport_size({'width': 1440, 'height': 1000})
+        expect(dialog).to_have_count(0)
+        expect(composer).to_be_disabled()
+        page.evaluate('window.releaseAgentSend()')
+        expect(composer).to_be_enabled()
+        expect(composer).to_have_value('')
         shell.get_by_role('button', name='选择目标: 1. 候选对象 / 端口 0 -> 候选对象 / 端口 0').click()
         page.wait_for_function("window.shellAcceptance.agents[0].commands.some(c => c.commandType === 'tool.resolve_clarification')")
         expect(shell.get_by_role('button', name='选择目标: 1. 候选对象 / 端口 0 -> 候选对象 / 端口 0')).to_have_count(0)

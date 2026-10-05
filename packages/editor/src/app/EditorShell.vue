@@ -129,6 +129,7 @@ const props = withDefaults(
     agent: null,
   },
 );
+const agentComposerState = reactive({ draft: "", sending: false });
 
 const emit = defineEmits<{
   (e: "runtime-dataset-error", error: RuntimeHttpDatasetConnectorError): void;
@@ -299,6 +300,8 @@ watch(
       ? resolvedAgentConfig.value.config
       : null,
   (config, _previousConfig, onCleanup) => {
+    agentComposerState.draft = "";
+    agentComposerState.sending = false;
     if (!config) {
       agentRuntime.value = null;
       activeRightWorkspace.value = "properties";
@@ -654,6 +657,7 @@ watch(
                 <TabsContent value="agent"
                   ><AgentWorkspace
                     v-if="agentRuntime"
+                    :composer-state="agentComposerState"
                     :runtime="agentRuntime"
                     :messages="resolvedMessages.agentWorkspace"
                 /></TabsContent>
@@ -709,6 +713,7 @@ watch(
                   <AgentWorkspace
                     v-if="agentRuntime"
                     ref="mobileAgentWorkspace"
+                    :composer-state="agentComposerState"
                     :runtime="agentRuntime"
                     :messages="resolvedMessages.agentWorkspace"
                     closable

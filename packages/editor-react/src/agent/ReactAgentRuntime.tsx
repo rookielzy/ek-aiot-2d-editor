@@ -8,7 +8,7 @@ import type { EditorDocument } from "@ek-aiot/2d-editor-core";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { Sheet, SheetPortal, SheetOverlay, SheetContent, SheetTitle } from "../components/ui/sheet";
-import { AgentWorkspace } from "../components/agent/AgentWorkspace";
+import { AgentWorkspace, useAgentComposer } from "../components/agent/AgentWorkspace";
 import type { EditorController } from "../controller/editorController";
 import type { ReactEditorMessages } from "../i18n/messages";
 import { createReactEditorToolPort, type ReactEditorToolHighlightPort } from "./editorToolPort";
@@ -36,8 +36,12 @@ export function ReactAgentRuntime({
 }) {
   const mobileContent = useRef<HTMLDivElement>(null);
   const [client, setClient] = useState<AgentClient | null>(null);
+  const composerState = useAgentComposer();
+  const { setDraft, setSending } = composerState;
 
   useEffect(() => {
+    setDraft("");
+    setSending(false);
     const runtime = createAgentClient<EditorDocument>({
       config,
       toolPort: createEditorToolExecutor({
@@ -56,11 +60,11 @@ export function ReactAgentRuntime({
       highlight.clear();
       setClient((current) => (current === runtime ? null : current));
     };
-  }, [config, controller, highlight]);
+  }, [config, controller, highlight, setDraft, setSending]);
 
   return client ? (
     <>
-      <AgentWorkspace client={client} messages={messages} />
+      <AgentWorkspace client={client} messages={messages} composerState={composerState} />
       <Sheet
         open={mobileOpen}
         onOpenChange={(open) => {
@@ -91,7 +95,12 @@ export function ReactAgentRuntime({
                 }}
               >
                 <SheetTitle className="ek-shell-sr-only">{messages.title}</SheetTitle>
-                <AgentWorkspace client={client} messages={messages} onClose={onMobileClose} />
+                <AgentWorkspace
+                  client={client}
+                  messages={messages}
+                  composerState={composerState}
+                  onClose={onMobileClose}
+                />
               </SheetContent>
             </SheetOverlay>
           </div>

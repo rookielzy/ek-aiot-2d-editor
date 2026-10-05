@@ -6,6 +6,7 @@
 
 - 全仓测试：1,386 passed，65 skipped（现有服务集成测试配置）。
 - `pnpm typecheck`、`pnpm lint`（0 errors、18 既有 warnings）、修改文件 Prettier check、`pnpm -r --workspace-concurrency=1 build`。
+- 审查修正后再次通过目标测试：React 17、Vue 35；类型检查、两端构建和跨断点浏览器验收通过。
 - 公共壳层测试覆盖真实会话发送/转向、租约、管道写入、commit 确认后 receipt、切页签/折叠不停止、不重建 client、卸载清理、设置失败和导航拒绝。
 
 ## 浏览器
@@ -24,8 +25,10 @@ python3 .scratch/shell-ux/acceptance/12/check-browser.py --vue http://127.0.0.1:
 
 ## Standards
 
-待独立审查。
+审查发现 1 项：设计与架构文档仍声明 React Agent UI 未实现。已同步双端支持、工作区生命周期与 React 代码导航；未发现需阻断的 baseline smell。
 
 ## Spec
 
-待独立审查。
+审查发现 1 项：桌面与窄屏组件各自保存草稿和发送状态，跨断点后可能丢失输入并允许重复发送。已把 composer 状态提升到所属实例共享；浏览器增加跨断点草稿保留与 Transport pending 时两入口同时禁用断言。确认弹层仍由当前展示入口管理，切换展示不会提交确认动作。
+
+两轴各发现 1 项，均已修正；Standards 最严重项为文档基线矛盾，Spec 最严重项为响应式切换的草稿与发送状态分离。

@@ -20,10 +20,10 @@
 flowchart LR
   User["用户"] --> UI["AgentWorkspace"]
 
-  subgraph Editor["packages/editor"]
-    UI --> Binding["EditorAgentRuntime\nVue 响应式绑定"]
-    Binding --> Adapter["Vue EditorToolPort 适配器"]
-    Adapter --> Store["EditorStore / HeadlessEditor"]
+  subgraph Editor["packages/editor / packages/editor-react"]
+    UI --> Binding["EditorAgentRuntime\nVue / React 响应式绑定"]
+    Binding --> Adapter["Vue / React EditorToolPort 适配器"]
+    Adapter --> Store["EditorStore / EditorController / HeadlessEditor"]
     Store --> Document["EditorDocument"]
   end
 
@@ -89,7 +89,7 @@ flowchart LR
 客户端内部有三个边界：
 
 1. `@ek-aiot/2d-editor-agent` 的 `AgentClient` 订阅事件流，通过 plain snapshot 与 subscription 契约公开会话、活动回合、时间线、计划、确认、澄清、预算和租约投影；共享风险策略、恢复和执行协调也位于此包；
-2. `EditorAgentRuntime` 是 Vue 响应式绑定，只把共享客户端快照投影为只读 ref，并把启停与组件生命周期连接起来；
+2. Vue 的 `EditorAgentRuntime` 将共享客户端快照投影为只读 ref，React 的 `ReactAgentRuntime` 创建客户端并由工作区订阅 plain snapshot；两端均把启停与组件生命周期连接起来；
 3. 共享 `EditorToolExecutor` 依赖框架无关的 `EditorToolPort` 执行工具目录版本 4，包括视觉管道和工艺管道拓扑读写；Vue 适配器只把端口快照和 targeted commands 映射到 `EditorStore` 或 `HeadlessEditor` 的公开能力。
 
 Agent 临时高亮属于独立覆盖层，不进入 `EditorDocument`，也不改变用户 selection。所有持久画布状态仍遵守现有编辑器边界：Pinia 只保存可序列化 JSON，Konva 实例只存在于 canvas 层。
@@ -225,11 +225,11 @@ sequenceDiagram
 
 ## 8. 当前实现边界
 
-截至 2026-08-10，协议包、共享 Agent 客户端核心、Vue Agent UI 与响应式绑定、语义工具执行器、风险/确认/澄清、写租约、执行回执、PostgreSQL 事件与投影、pg-boss worker、HTTP/SSE 参考传输、Fake Model 和 DeepSeek 适配器均已在仓库中落地并有测试覆盖。
+截至 2026-10-05，协议包、共享 Agent 客户端核心、Vue 与 React Agent UI 及响应式绑定、语义工具执行器、风险/确认/澄清、写租约、执行回执、PostgreSQL 事件与投影、pg-boss worker、HTTP/SSE 参考传输、Fake Model 和 DeepSeek 适配器均已在仓库中落地并有测试覆盖。
 
 以下仍属于明确边界或后续工作：
 
-- Agent 仅在 Vue `EditorShell` 的 `edit + full` 模式启用，React、`preview` 和 `display` 不提供 Agent UI；
+- Vue `EditorShell` 与 React `ReactEditorShell` 均在配置 Agent 且处于 `edit + full` 模式时启用；`preview` 和 `display` 不提供 Agent UI；
 - 参考服务尚未提供认证、授权、多租户隔离、字段脱敏、保留策略和完整生产安全方案；
 - 日志、指标、追踪、告警、容量与灾难恢复目标尚未形成生产实现；
 - 当前参考 SSE 服务通过轮询 PostgreSQL 跟随事件，持久 cursor 仍负责补漏和恢复；
@@ -251,7 +251,7 @@ sequenceDiagram
 | Vue Agent 配置绑定     | [`packages/editor/src/app/agent/editorAgentConfig.ts`](../packages/editor/src/app/agent/editorAgentConfig.ts)                   |
 | Vue 响应式绑定         | [`packages/editor/src/app/agent/editorAgentRuntime.ts`](../packages/editor/src/app/agent/editorAgentRuntime.ts)                 |
 | 画布工具执行器         | [`packages/editor/src/app/agent/editorToolExecutor.ts`](../packages/editor/src/app/agent/editorToolExecutor.ts)                 |
-| Agent UI               | [`packages/editor/src/app/components/agent/AgentWorkspace.vue`](../packages/editor/src/app/components/agent/AgentWorkspace.vue) |
+| Vue Agent UI           | [`packages/editor/src/app/components/agent/AgentWorkspace.vue`](../packages/editor/src/app/components/agent/AgentWorkspace.vue) |
 | 服务端入口             | [`apps/agent-server/src/main.ts`](../apps/agent-server/src/main.ts)                                                             |
 | 命令与状态机           | [`apps/agent-server/src/application.ts`](../apps/agent-server/src/application.ts)                                               |
 | HTTP/SSE               | [`apps/agent-server/src/server.ts`](../apps/agent-server/src/server.ts)                                                         |
@@ -259,6 +259,8 @@ sequenceDiagram
 | 模型上下文投影         | [`apps/agent-server/src/model-context.ts`](../apps/agent-server/src/model-context.ts)                                           |
 | DeepSeek 适配器        | [`apps/agent-server/src/deepseek-model.ts`](../apps/agent-server/src/deepseek-model.ts)                                         |
 | 参考 HTTP Transport    | [`apps/playground/src/httpAgentTransport.ts`](../apps/playground/src/httpAgentTransport.ts)                                     |
+
+React 的对应入口为 [`ReactAgentRuntime.tsx`](../packages/editor-react/src/agent/ReactAgentRuntime.tsx)、[`editorToolPort.ts`](../packages/editor-react/src/agent/editorToolPort.ts) 和 [`AgentWorkspace.tsx`](../packages/editor-react/src/components/agent/AgentWorkspace.tsx)。两端均调用共享客户端、工具执行器与宿主提交边界；窄屏弹层和桌面工作区切换不会创建额外客户端。
 
 ## 10. 本地运行与验证
 

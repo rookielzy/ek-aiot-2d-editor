@@ -13,6 +13,11 @@ import { AgentFormattedReply } from "./AgentFormattedReply";
 type AgentConversationSettings = AgentConversationSettingsCommandCapability["defaultSettings"];
 type AgentReasoningEffort = AgentConversationSettingsCommandCapability["supportedEfforts"][number];
 type AgentWorkspaceMessages = ReactEditorMessages["agentWorkspace"];
+export function useAgentComposer() {
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  return { draft, setDraft, sending, setSending };
+}
 type UserTimelineItem = Extract<AgentTimelineItem, { kind: "user" }>;
 type AssistantTimelineItem = Extract<AgentTimelineItem, { kind: "assistant" }>;
 type TraceTimelineItem = Exclude<AgentTimelineItem, UserTimelineItem | AssistantTimelineItem>;
@@ -415,7 +420,9 @@ export function AgentWorkspace({
   client,
   messages,
   onClose,
+  composerState,
 }: {
+  composerState?: ReturnType<typeof useAgentComposer>;
   onClose?: () => void;
   client: AgentClient;
   messages: AgentWorkspaceMessages;
@@ -438,8 +445,8 @@ export function AgentWorkspace({
     { kind: "create" } | { kind: "select" | "archive"; conversationId: string }
   >();
   const [deleteConversationId, setDeleteConversationId] = useState<string>();
-  const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
+  const localComposer = useAgentComposer();
+  const { draft, setDraft, sending, setSending } = composerState ?? localComposer;
   const [conversationsOpen, setConversationsOpen] = useState(false);
   const [conversationView, setConversationView] = useState<"active" | "archived">("active");
   const activeConversation = snapshot.conversations.find(

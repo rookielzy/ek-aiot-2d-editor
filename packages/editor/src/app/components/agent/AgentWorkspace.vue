@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch, type DeepReadonly } from "vue";
+import { computed, reactive, ref, toRefs, useId, watch, type DeepReadonly } from "vue";
 import type { AgentReasoningEffort } from "@ek-aiot/agent-protocol";
 import {
   Archive,
@@ -34,8 +34,9 @@ const props = withDefaults(
     runtime: EditorAgentRuntime;
     messages: EditorMessages["agentWorkspace"];
     closable?: boolean;
+    composerState?: { draft: string; sending: boolean };
   }>(),
-  { closable: false },
+  { closable: false, composerState: undefined },
 );
 const emit = defineEmits<{
   (event: "close"): void;
@@ -52,8 +53,7 @@ function restoreConfirmationFocus(event: Event): void {
   if (confirmationTrigger?.isConnected) confirmationTrigger.focus();
   else workspaceRoot.value?.focus();
 }
-const draft = ref("");
-const sending = ref(false);
+const { draft, sending } = toRefs(props.composerState ?? reactive({ draft: "", sending: false }));
 const leaseChanging = ref(false);
 const conversationPanelOpen = ref(false);
 const settingsPanelOpen = ref(false);
