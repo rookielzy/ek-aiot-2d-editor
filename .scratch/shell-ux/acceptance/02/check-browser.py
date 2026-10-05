@@ -111,13 +111,14 @@ with sync_playwright() as p:
                 button(page, "收起面板").click()
                 expect(button(page, "资源面板")).to_be_focused()
                 button(page, "属性面板").click()
+                page.get_by_role("tab", name="画布设置", exact=True).click()
                 expect(page.get_by_role("combobox", name="尺寸模式", exact=True)).to_be_visible()
                 button(page, "属性面板").click()
             page.screenshot(path=str(output / f"{framework}-{width}.png"))
             results.append({"framework": framework, "width": width, "overflow": False, "view": page.evaluate(VIEW)})
         page.goto(url + "?multiple")
         page.wait_for_function("window.shellAcceptance?.stages().length === 2")
-        themes = page.locator("[data-ek-theme]")
+        themes = page.get_by_role("region", name="2D Editor", exact=True)
         assert themes.count() == 2
         assert themes.nth(0).get_attribute("data-ek-theme") == "light"
         assert themes.nth(1).get_attribute("data-ek-theme") == "dark"

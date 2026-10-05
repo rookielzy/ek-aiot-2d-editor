@@ -72,7 +72,7 @@ pnpm typecheck
 - `mode/layout/hotkeys/bindingValues/runtimeDatasetVariables/storeId/theme/locale/messages/materials/materialMergeStrategy` 为宿主运行态输入；不进入 `EditorDocument`
 - `runtimeDatasets` 是文档级数据源定义，会进入 `EditorDocument`；真实 token/tenant 等变量值、测试结果和 `bindingValues` 不进入导出 JSON
 - `materials` 输入本身是 runtime-only；解析结果会同步到 `store.materials` 作为运行期工作副本
-- 编辑器 UI 使用 Tailwind class；你可以选择：引入预构建样式 `@ek-aiot/2d-editor/style.css`，或使用 Tailwind 扫描生成样式（见 `./integration.md`）
+- 两套完整壳层均需引入各自包的 `style.css`；无需宿主 Tailwind 或源码扫描（见 `./integration.md` 与 `./integration-react.md`）
 - `@ek-aiot/2d-editor`：ESM only；`vue/pinia/konva` 为 peerDependencies
 - `@ek-aiot/2d-editor-react`：ESM only；`react/react-dom/konva` 为 peerDependencies；不依赖 Vue/Pinia/Vue shell
 - `@ek-aiot/2d-editor-core`：ESM only；`konva` 为 peerDependency；不包含 Vue/Pinia/UI 壳层

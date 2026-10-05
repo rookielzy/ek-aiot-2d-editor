@@ -1,0 +1,54 @@
+[
+  {
+    "framework": "vue",
+    "package": "@ek-aiot/2d-editor",
+    "version": "0.2.5",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./style.css": "./dist/style.css"
+    },
+    "peerDependencies": {
+      "konva": "^10.2.0",
+      "pinia": "^3.0.4",
+      "vue": "^3.5.25"
+    },
+    "sha256": {
+      "dist/index.js": "5937920d423f92809b8aafa731ba18b5dbee2cb25a3225755eef86eabe4256c5",
+      "dist/style.css": "5234b4c38cbec8c72e279b4b37fd782a0187fb9830e7cbacfa27bc2d90731389"
+    },
+    "hostBuildAssets": ["shell-acceptance-B2v_n47V.css", "shell-acceptance-Cg9b7N35.js"],
+    "bundler": "vite@7.3.1",
+    "tailwindInstalled": false,
+    "sourceAliases": false,
+    "viteConfig": "export default {\n  esbuild: { jsx: \"automatic\" },\n  build: { rollupOptions: { input: \"shell-acceptance.html\" } },\n};\n"
+  },
+  {
+    "framework": "react",
+    "package": "@ek-aiot/2d-editor-react",
+    "version": "0.2.5",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./style.css": "./dist/style.css"
+    },
+    "peerDependencies": {
+      "konva": "^10.2.0",
+      "react": "^18.2.0 || ^19.0.0",
+      "react-dom": "^18.2.0 || ^19.0.0"
+    },
+    "sha256": {
+      "dist/index.js": "4a618d3357d748da290e338e70e649949eedfb7645887084fea0b15eed70f4bf",
+      "dist/style.css": "1c6f9797e2a31ecee419df8c67a48e0e6aac86afbaa3e65455f0dffd07653665"
+    },
+    "hostBuildAssets": ["shell-acceptance-B_zWoFq_.js", "shell-acceptance-lPmPE_k8.css"],
+    "bundler": "vite@7.3.1",
+    "tailwindInstalled": false,
+    "sourceAliases": false,
+    "viteConfig": "export default {\n  esbuild: { jsx: \"automatic\" },\n  build: { rollupOptions: { input: \"shell-acceptance.html\" } },\n};\n"
+  }
+]

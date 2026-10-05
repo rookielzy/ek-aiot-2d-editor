@@ -23,6 +23,11 @@ const stores = ["acceptance-a", "acceptance-b"].map((id) => {
   const document = createTopologyFixtureDocument("pump-tank");
   document.canvas.sizeMode = "fixed";
   document.canvas.fixedSize = { width: 1280, height: 720 };
+  if (query.has("empty")) {
+    document.nodes = [];
+    document.topologicalConnections = [];
+    document.runtimeDatasets = [];
+  }
   if (query.has("runtime")) {
     document.nodes[0]!.businessData = {
       deviceInfo: { isBound: true, deviceId: "probe", deviceName: "Probe" },
@@ -67,7 +72,11 @@ const bindingValues = ref<BindingValues>({ "probe:value": -1, "probe:host": 7 })
 createApp({
   render: () =>
     h("main", { class: multiple ? "acceptance multiple" : "acceptance" }, [
-      h("button", { id: "host-control" }, "Host control"),
+      h("form", { id: "host-controls", onSubmit: (event: Event) => event.preventDefault() }, [
+        h("button", { id: "host-control", type: "button" }, "Host control"),
+        h("input", { "aria-label": "Host input", placeholder: "Host input" }),
+        h("select", { "aria-label": "Host select" }, [h("option", "Host option")]),
+      ]),
       ...stores.slice(0, multiple ? 2 : 1).map((store, index) =>
         h("section", { class: "instance" }, [
           h(
@@ -93,6 +102,7 @@ createApp({
               storeId: store.$id,
               materials: createProcessTopologyMaterials(),
               mode: mode.value,
+              layout: query.has("canvas-only") ? "canvas-only" : undefined,
               agent: query.has("agent") ? agents[index]!.config : undefined,
               bindingValues: bindingValues.value,
               theme: index || query.has("dark") ? "dark" : "light",

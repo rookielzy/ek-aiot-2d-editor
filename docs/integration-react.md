@@ -462,3 +462,32 @@ render 回调应保持纯渲染；需要 hooks 时返回宿主组件。通过 `c
 和 `EditorControllerProvider`。主题、messages、物料及 append/replace、绑定值与数据源/Agent 诊断配置保持原义。
 可运行的构建产物示例为 React playground 的 `/shell-acceptance.html?extensions&multiple`，
 两实例分别使用中文/英文扩展区、浅色/深色及不同强调色。
+
+## 发布包验收与旧宿主重新接入
+
+安装 `@ek-aiot/2d-editor-react` 及 peers `react/react-dom/konva`，入口引入
+`@ek-aiot/2d-editor-react/style.css`。包只发布 `dist`，提供 ESM 根导出、类型声明和独立
+CSS 子路径。无需安装 Vue/Pinia、shadcn registry 或 Tailwind；Radix 依赖由发布包处理。
+编辑器容器需明确高度及 `min-width: 0`，每个实例保持稳定且独立的 controller。
+
+重新接入步骤：
+
+1. 删除旧的库源码扫描配置，始终引入包的 `style.css`。
+2. 将已有 controller 传给 `ReactEditorShell`，用 `initialDocument/resetDocument` 接入原有 JSON；完整壳层默认提供方案 A。
+3. 按上节示例把业务按钮移到 `toolbarActions`，把旧侧栏 `children` 改为 `renderPropertiesExtension`。通过 `panels/onPanelsChange` 控制显隐；不提供任意区域替换接口。
+4. 使用 `theme`（默认 `system`）和 `accentColor` 配置实例；Stage 辅助 UI 保持 `uiTheme`，图纸业务色仍来自文档。
+5. 保留 messages、materials/materialMergeStrategy、bindingValues、runtimeDatasetVariables、数据源和 Agent 配置。语言通过 messages 设置，主题、语言及面板状态不进入文档。
+6. 用 `mode` 控制编辑/预览/运行展示权限，用 `layout="canvas-only"` 显式只显示画布；面板隐藏不能代替权限检查。
+
+宿主自建 Portal 需继承实例主题并管理焦点。CSS 不含全局 reset，但不承诺抵御宿主
+针对编辑器的高优先级选择器或 `!important` 覆盖。窄窗口支持折叠与覆盖面板，小屏优先
+预览/展示；完整触屏创作、所有旧壳层 API、跨域图片无 CORS 的 PNG 导出不在承诺内。
+Agent 的认证、传输与持久化仍由宿主负责。
+
+`pnpm build && pnpm test:release` 会在仓库外安装本地候选 tarball，校验公开导出与类型，
+再构建两端独立宿主。没有 workspace source alias 或 Tailwind 配置；候选内部包按本地依赖
+闭包安装，不代表其版本已发布 npm。设置 `RELEASE_BROWSER_DIR` 为尚不存在的绝对目录
+保留宿主，再运行
+`python3 scripts/packaged-acceptance/run.py --consumers <目录> --chrome <Chromium 路径>`
+验证静态生产构建。脚本需要 Python Playwright。
+详见[双端验收记录](../.scratch/shell-ux/acceptance/14/README.md)。

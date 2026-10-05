@@ -1,0 +1,82 @@
+[
+  {
+    "framework": "vue",
+    "width": 375,
+    "native_drag": true,
+    "position_and_history": true,
+    "reopen_and_drop": true,
+    "layer_search_and_shift": true,
+    "readonly": true,
+    "errors": []
+  },
+  {
+    "framework": "vue",
+    "width": 768,
+    "native_drag": true,
+    "position_and_history": true,
+    "reopen_and_drop": true,
+    "layer_search_and_shift": true,
+    "readonly": true,
+    "errors": []
+  },
+  {
+    "framework": "vue",
+    "width": 1024,
+    "native_drag": true,
+    "position_and_history": true,
+    "reopen_and_drop": true,
+    "layer_search_and_shift": true,
+    "readonly": true,
+    "errors": []
+  },
+  {
+    "framework": "vue",
+    "width": 1440,
+    "native_drag": true,
+    "position_and_history": true,
+    "reopen_and_drop": true,
+    "layer_search_and_shift": true,
+    "readonly": true,
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "width": 375,
+    "native_drag": true,
+    "position_and_history": true,
+    "reopen_and_drop": true,
+    "layer_search_and_shift": true,
+    "readonly": true,
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "width": 768,
+    "native_drag": true,
+    "position_and_history": true,
+    "reopen_and_drop": true,
+    "layer_search_and_shift": true,
+    "readonly": true,
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "width": 1024,
+    "native_drag": true,
+    "position_and_history": true,
+    "reopen_and_drop": true,
+    "layer_search_and_shift": true,
+    "readonly": true,
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "width": 1440,
+    "native_drag": true,
+    "position_and_history": true,
+    "reopen_and_drop": true,
+    "layer_search_and_shift": true,
+    "readonly": true,
+    "errors": []
+  }
+]

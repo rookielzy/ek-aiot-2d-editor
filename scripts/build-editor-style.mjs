@@ -91,6 +91,12 @@ function scopeSelectorsPlugin({ scope }) {
   return {
     postcssPlugin: "ek-scope-tailwind-selectors",
     Once(root) {
+      // Published utilities must beat ordinary unlayered host element defaults.
+      // Keep the property initialization layer at low priority, and scope every
+      // resulting selector below so these utilities cannot style host controls.
+      root.walkAtRules("layer", (rule) => {
+        if (rule.params === "utilities" && rule.nodes) rule.replaceWith(...rule.nodes);
+      });
       root.walkRules((rule) => {
         if (!rule.selector) return;
 

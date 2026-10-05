@@ -14,9 +14,25 @@ body {
   height: 100%;
   background: #edf0f4;
 }
-.acceptance #host-control {
-  align-self: flex-start;
-  margin: 0.5rem;
+/* Deliberately global host defaults, loaded after the editor stylesheet. */
+button,
+input,
+select,
+textarea {
+  font-family: monospace;
+  color: #831843;
+  background: #fce7f3;
+  border: 2px dashed #be185d;
+  border-radius: 0;
+}
+#host-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.5rem;
+}
+#host-controls input {
+  width: 8rem;
 }
 .acceptance .instance {
   flex: 1;
@@ -31,9 +47,9 @@ body {
   .acceptance.multiple {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    grid-template-rows: 2.5rem minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
   }
-  .acceptance.multiple #host-control {
+  .acceptance.multiple #host-controls {
     grid-column: 1 / -1;
   }
 }

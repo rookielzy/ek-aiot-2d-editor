@@ -1,0 +1,82 @@
+[
+  {
+    "framework": "vue",
+    "width": 375,
+    "port_placement": true,
+    "stable_id": true,
+    "pipe_canvas": true,
+    "promotion_history": true,
+    "reroute_diagnostic": true,
+    "errors": []
+  },
+  {
+    "framework": "vue",
+    "width": 768,
+    "port_placement": true,
+    "stable_id": true,
+    "pipe_canvas": true,
+    "promotion_history": true,
+    "reroute_diagnostic": true,
+    "errors": []
+  },
+  {
+    "framework": "vue",
+    "width": 1024,
+    "port_placement": true,
+    "stable_id": true,
+    "pipe_canvas": true,
+    "promotion_history": true,
+    "reroute_diagnostic": true,
+    "errors": []
+  },
+  {
+    "framework": "vue",
+    "width": 1440,
+    "port_placement": true,
+    "stable_id": true,
+    "pipe_canvas": true,
+    "promotion_history": true,
+    "reroute_diagnostic": true,
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "width": 375,
+    "port_placement": true,
+    "stable_id": true,
+    "pipe_canvas": true,
+    "promotion_history": true,
+    "reroute_diagnostic": true,
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "width": 768,
+    "port_placement": true,
+    "stable_id": true,
+    "pipe_canvas": true,
+    "promotion_history": true,
+    "reroute_diagnostic": true,
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "width": 1024,
+    "port_placement": true,
+    "stable_id": true,
+    "pipe_canvas": true,
+    "promotion_history": true,
+    "reroute_diagnostic": true,
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "width": 1440,
+    "port_placement": true,
+    "stable_id": true,
+    "pipe_canvas": true,
+    "promotion_history": true,
+    "reroute_diagnostic": true,
+    "errors": []
+  }
+]

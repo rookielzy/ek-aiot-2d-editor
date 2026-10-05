@@ -2,13 +2,19 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildBrowserConsumer } from "./release-browser-consumer.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const releaseVersion = process.env.RELEASE_VERSION || "0.2.4";
+const releaseVersion =
+  process.env.RELEASE_VERSION ||
+  JSON.parse(readFileSync(join(repositoryRoot, "packages/editor/package.json"), "utf8")).version;
 const temporaryRoot = mkdtempSync(
   join(process.env.RELEASE_SMOKE_TMPDIR || "/tmp", "ek-aiot-release-smoke-"),
 );
 const configuredArtifactsDirectory = process.env.RELEASE_ARTIFACTS_DIR;
+const browserRoot = process.env.RELEASE_BROWSER_DIR
+  ? resolve(process.env.RELEASE_BROWSER_DIR)
+  : temporaryRoot;
 const artifactsDirectory = configuredArtifactsDirectory
   ? resolve(repositoryRoot, configuredArtifactsDirectory)
   : join(temporaryRoot, "artifacts");
@@ -22,6 +28,7 @@ const releasePackages = [
 ];
 
 try {
+  if (browserRoot !== temporaryRoot) mkdirSync(browserRoot);
   prepareArtifactsDirectory();
   const sourceManifests = validateSourceManifests();
   const tarballs = packAndValidateTarballs(sourceManifests);
@@ -126,6 +133,17 @@ function packAndValidateTarballs(sourceManifests) {
         entries.includes("package/dist/style.css"),
         `${releasePackage.name} is missing its stylesheet.`,
       );
+      const bundle = run("tar", ["-xOzf", tarball, "package/dist/index.js"]);
+      for (const fixtureMarker of [
+        "shellAcceptance",
+        "createAgentWorkspaceFixture",
+        "prototype-shell-ux",
+      ]) {
+        assert(
+          !bundle.includes(fixtureMarker),
+          `${releasePackage.name} contains acceptance/prototype fixture ${fixtureMarker}.`,
+        );
+      }
     }
 
     const packedManifest = JSON.parse(run("tar", ["-xOzf", tarball, "package/package.json"]));
@@ -169,7 +187,7 @@ function writeNpmCandidatesManifest(tarballs) {
 
 function verifyReactConsumer(tarballs) {
   process.stdout.write("Verifying the React 19 consumer...\n");
-  const consumerDirectory = join(temporaryRoot, "react-consumer");
+  const consumerDirectory = join(browserRoot, "react-consumer");
   mkdirSync(consumerDirectory);
   writeConsumerPackageJson(consumerDirectory, {
     react: "19.2.5",
@@ -179,6 +197,7 @@ function verifyReactConsumer(tarballs) {
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     typescript: "5.9.3",
+    vite: "7.3.1",
     ...tarballDependencies(tarballs, [
       "@ek-aiot/agent-protocol",
       "@ek-aiot/2d-editor-core",
@@ -199,20 +218,26 @@ function verifyReactConsumer(tarballs) {
   writeFileSync(
     join(consumerDirectory, "types.tsx"),
     [
-      'import { ReactEditorShell } from "@ek-aiot/2d-editor-react";',
+      'import { ReactEditorShell, createEditorController } from "@ek-aiot/2d-editor-react";',
       'import type { EditorDocument } from "@ek-aiot/2d-editor-core";',
       "const shell: typeof ReactEditorShell = ReactEditorShell;",
       "const document = null as unknown as EditorDocument;",
       "void shell;",
       "void document;",
+      'const component = <ReactEditorShell controller={createEditorController()} theme="dark" accentColor="#087e72"',
+      "  panels={{ resources: true, properties: false }} onPanelsChange={() => {}}",
+      '  toolbarActions={[{ id: "publish", label: "Publish", onInvoke: context => { void context.document; } }]}',
+      '  renderPropertiesExtension={context => <button onClick={() => context.edit(actions => actions.setNodesName({ targetIds: context.selectedNodeIds, name: "Business" }))}>Rename</button>} />;',
+      "void component;",
     ].join("\n"),
   );
   verifyConsumer(consumerDirectory, "types.tsx", "react-jsx");
+  buildBrowserConsumer(repositoryRoot, consumerDirectory, "react", run);
 }
 
 function verifyVueConsumer(tarballs) {
   process.stdout.write("Verifying the Vue 3 consumer...\n");
-  const consumerDirectory = join(temporaryRoot, "vue-consumer");
+  const consumerDirectory = join(browserRoot, "vue-consumer");
   mkdirSync(consumerDirectory);
   writeConsumerPackageJson(consumerDirectory, {
     vue: "3.5.25",
@@ -220,6 +245,7 @@ function verifyVueConsumer(tarballs) {
     konva: "10.2.0",
     "@types/node": "24.10.1",
     typescript: "5.9.3",
+    vite: "7.3.1",
     ...tarballDependencies(tarballs, [
       "@ek-aiot/agent-protocol",
       "@ek-aiot/2d-editor-core",
@@ -242,13 +268,20 @@ function verifyVueConsumer(tarballs) {
     [
       'import { EditorShell } from "@ek-aiot/2d-editor";',
       'import type { EditorDocument } from "@ek-aiot/2d-editor";',
+      'import type { EditorToolbarAction, EditorShellPanels, EditorShellContext, EditorThemeMode } from "@ek-aiot/2d-editor";',
       "const shell: typeof EditorShell = EditorShell;",
       "const document = null as unknown as EditorDocument;",
       "void shell;",
       "void document;",
+      'const theme: EditorThemeMode = "system";',
+      "const panels: EditorShellPanels = { resources: true, properties: false };",
+      'const actions: EditorToolbarAction[] = [{ id: "publish", label: "Publish", onInvoke: context => { void context.document; } }];',
+      'const rename = (context: EditorShellContext) => context.edit(store => store.setNodesName({ targetIds: context.selectedNodeIds, name: "Business" }));',
+      "void [theme, panels, actions, rename];",
     ].join("\n"),
   );
   verifyConsumer(consumerDirectory, "types.ts");
+  buildBrowserConsumer(repositoryRoot, consumerDirectory, "vue", run);
 }
 
 function writeConsumerPackageJson(consumerDirectory, dependencies) {

@@ -1003,3 +1003,33 @@ function publishDocument(document: ReturnType<typeof store.exportDocument>) {
 数据源和 Agent 诊断保持既有接入方式。无需保留一套旧壳层组合实现。
 可运行的构建产物宿主示例：playground 的 `/shell-acceptance.html?extensions&multiple`，
 两实例使用不同语言、主题和强调色，动作计数与文档修改各自独立。
+
+## 发布包验收与旧宿主重新接入
+
+发布包只携带 `dist`，根导出为 ESM 与类型声明；CSS 是独立的 `./style.css` 子路径。
+宿主安装 `@ek-aiot/2d-editor` 及 peers `vue/pinia/konva`，在应用安装 Pinia 后挂载
+`EditorShell`。不需要自行安装 shadcn-vue、Reka 或 Tailwind；这些依赖由包声明及构建负责。
+完整壳层需要容器的明确高度（例如 `height: 100vh`）和可收缩宽度（`min-width: 0`）。
+
+重新接入步骤：
+
+1. 删除旧的库源码扫描配置，在应用入口引入 `@ek-aiot/2d-editor/style.css`。
+2. 用完整 `EditorShell` 承载方案 A。每个实例使用独立 `storeId`，保留既有 JSON 导入与 store actions；不要把主题或面板状态写入图纸。
+3. 按上节示例把业务按钮迁入 `toolbarActions`、业务属性迁入 `propertiesExtension`；使用 `v-model:panels` 控制显隐。旧壳层区域完全替换不属于新版契约。
+4. 配置 `theme="system"`（默认）及 `accent-color`；图纸和 Stage 辅助 UI 分别继续使用文档字段及 `uiTheme`。
+5. 保留 `materials/materialMergeStrategy`、locale/messages、bindingValues、runtimeDatasetVariables 与可选 Agent 配置。隐藏面板不代替 `mode` 权限。
+6. 以已有文档确认导入、撤销、数据源及 Agent；小屏以预览和运行展示验收。
+
+默认壳层内部菜单、提示和抽屉会继承所属实例主题并协调焦点与快捷键。宿主自建弹层仍需自行
+管理焦点及实例作用域。CSS 隔离保护宿主控件，不能抵御宿主针对编辑器的高优先级选择器或
+`!important` 覆盖。窄窗口支持折叠/覆盖面板，不承诺完整触屏创作。PNG 导出仍受跨域图片
+CORS 限制；Agent 传输、身份及持久化由宿主提供。
+
+维护者运行 `pnpm build && pnpm test:release`，会 pack 五个候选包，在仓库外新建 npm
+消费者，验证根导出、严格类型及 Vue/React 生产构建。两端都只通过包名和 `style.css` 子路径
+接入，无 Tailwind 插件或源码 alias。离线 registry 尚未发布候选依赖时，验收显式安装五个本地
+tarball 中各端需要的依赖闭包，不把本地候选误写成 npm 已发布版本。
+设置 `RELEASE_BROWSER_DIR` 为一个尚不存在的绝对目录可保留两套消费者；随后运行
+`python3 scripts/packaged-acceptance/run.py --consumers <目录> --chrome <Chromium 路径>`，
+在其静态生产构建上完成整链和已有壳层回归。脚本要求 Python Playwright。
+详见[发布集成验收记录](../.scratch/shell-ux/acceptance/14/README.md)。

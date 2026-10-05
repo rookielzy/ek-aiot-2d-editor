@@ -1,0 +1,54 @@
+[
+  {
+    "suite": "packaged",
+    "passed": true
+  },
+  {
+    "suite": "02",
+    "passed": true
+  },
+  {
+    "suite": "03",
+    "passed": true
+  },
+  {
+    "suite": "04",
+    "passed": true
+  },
+  {
+    "suite": "05",
+    "passed": true
+  },
+  {
+    "suite": "06",
+    "passed": true
+  },
+  {
+    "suite": "07",
+    "passed": true
+  },
+  {
+    "suite": "08",
+    "passed": true
+  },
+  {
+    "suite": "09",
+    "passed": true
+  },
+  {
+    "suite": "10",
+    "passed": true
+  },
+  {
+    "suite": "11",
+    "passed": true
+  },
+  {
+    "suite": "12",
+    "passed": true
+  },
+  {
+    "suite": "13",
+    "passed": true
+  }
+]

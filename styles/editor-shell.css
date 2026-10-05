@@ -26,6 +26,13 @@
 *::after {
   @apply box-border;
 }
+:where(button, input, select, textarea) {
+  font-family: inherit;
+  color: inherit;
+  background-color: transparent;
+  border: 0 solid;
+  border-radius: 0;
+}
 .ek-shell-frame {
   @apply flex flex-col w-full h-full min-h-0;
 }

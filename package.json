@@ -17,6 +17,7 @@
     "test:agent-server:deepseek-smoke": "pnpm -C apps/agent-server test:deepseek-smoke",
     "test:agent-server:oci": "node apps/agent-server/scripts/oci-smoke.mjs",
     "test:release": "node scripts/release-smoke.mjs",
+    "test:packaged-browser": "python3 scripts/packaged-acceptance/run.py",
     "test:release-workflow": "node --test scripts/release-workflow.test.mjs",
     "test:react": "pnpm -C apps/react-playground test",
     "test": "pnpm -r test",

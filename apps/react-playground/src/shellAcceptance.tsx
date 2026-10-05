@@ -15,6 +15,11 @@ import { createDemoMaterials } from "./demoMaterials";
 const query = new URLSearchParams(location.search);
 const sample = createSampleDocument();
 sample.canvas.sizeMode = "fixed";
+if (query.has("empty")) {
+  sample.nodes = [];
+  sample.topologicalConnections = [];
+  sample.runtimeDatasets = [];
+}
 if (query.has("runtime")) {
   sample.nodes[0]!.businessData = {
     deviceInfo: { isBound: true, deviceId: "probe", deviceName: "Probe" },
@@ -49,7 +54,15 @@ const root = createRoot(document.getElementById("root")!);
 const renderShell = () =>
   root.render(
     <main className={multiple ? "acceptance multiple" : "acceptance"}>
-      <button id="host-control">Host control</button>
+      <form id="host-controls" onSubmit={(event) => event.preventDefault()}>
+        <button id="host-control" type="button">
+          Host control
+        </button>
+        <input aria-label="Host input" placeholder="Host input" />
+        <select aria-label="Host select">
+          <option>Host option</option>
+        </select>
+      </form>
       {controllers.slice(0, multiple ? 2 : 1).map((controller, index) => (
         <section key={index} className="instance">
           <ReactEditorShell
@@ -105,6 +118,7 @@ const renderShell = () =>
             }
             materials={createDemoMaterials("host-hvac")}
             mode={mode}
+            layout={query.has("canvas-only") ? "canvas-only" : undefined}
             agent={query.has("agent") ? agents[index]!.config : undefined}
             bindingValues={bindingValues}
             theme={index || query.has("dark") ? "dark" : "light"}

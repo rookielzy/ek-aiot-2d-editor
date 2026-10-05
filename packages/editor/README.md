@@ -95,24 +95,18 @@ const bindingValues: BindingValues = {
 </template>
 ```
 
-## 样式（Tailwind / 非 Tailwind）
+## 样式与新版壳层接入
 
-编辑器 UI 使用 Tailwind class。
-
-你有两种选择：
-
-1. **你的项目没有 Tailwind（推荐直接引入预构建样式）**
-
-在入口引入：
+无论宿主是否使用 Tailwind，都在入口引入完整预编译样式：
 
 ```ts
 import "@ek-aiot/2d-editor/style.css";
 ```
 
-说明：该 CSS 已做 `.ek-editor` 作用域隔离，尽量避免影响宿主全局样式。
+CSS 限制在 `.ek-editor` 及所属弹层作用域内，不含全局 reset。宿主无需扫描包源码或
+`dist/**/*.js`；仅扫描工具类无法生成完整的菜单、数据源抽屉和 Agent 样式。
+为编辑器容器设置明确高度，使用独立 `storeId` 区分同页实例。
 
-2. **你的项目已使用 Tailwind（继续走扫描生成 CSS）**
-
-让 Tailwind 扫描编辑器组件生成样式（从 `node_modules` 扫描 `dist/**/*.js`）。
-
-详见：`../../docs/integration.md`
+新版方案 A 使用 `theme/accentColor`、`toolbarActions`、`propertiesExtension` 与
+`panels` 扩展默认壳层；不承诺保留全部旧壳层组合 API。
+详见 [集成与迁移说明](../../docs/integration.md)。
