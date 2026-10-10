@@ -4,8 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "dev": "pnpm --filter @ek-aiot/2d-editor-react build:style && vite",
+    "build": "pnpm --filter @ek-aiot/2d-editor-react build:style && tsc -b && vite build",
     "typecheck": "tsc -b",
     "preview": "vite preview",
     "test": "vitest run",

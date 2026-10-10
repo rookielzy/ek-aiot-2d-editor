@@ -30,11 +30,11 @@ describe("react playground dependency boundary", () => {
     expect(allDependencies["@ek-aiot/2d-editor"]).toBeUndefined();
   });
 
-  it("aliases the React package CSS subpath to source CSS", async () => {
+  it("aliases the React package CSS subpath to compiled CSS", async () => {
     const config = await readFile(join(process.cwd(), "vite.config.ts"), "utf8");
 
     expect(config).toContain('"@ek-aiot/2d-editor-react/style.css"');
-    expect(config).toContain("../../packages/editor-react/style.css");
+    expect(config).toContain("../../packages/editor-react/dist/style.css");
     expect(config).toContain("../../packages/editor-react/src/index.ts");
     expect(config).toContain("../../packages/editor-core/src/index.ts");
     expect(config).toContain('dedupe: ["react", "react-dom"]');

@@ -13,7 +13,7 @@ export default defineConfig({
         new URL("../../packages/editor-agent/src/index.ts", import.meta.url),
       ),
       "@ek-aiot/2d-editor-react/style.css": fileURLToPath(
-        new URL("../../packages/editor-react/style.css", import.meta.url),
+        new URL("../../packages/editor-react/dist/style.css", import.meta.url),
       ),
       "@ek-aiot/2d-editor-react": fileURLToPath(
         new URL("../../packages/editor-react/src/index.ts", import.meta.url),
