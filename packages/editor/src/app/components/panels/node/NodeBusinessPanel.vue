@@ -29,5 +29,9 @@ const nodeBusinessMessages = computed(() => uiRuntime.messages.nodeBusiness);
   <NodeColorRulesPanel :node="node" :render-type="renderType" :editable="editable" />
   <NodeWeakeningRulesPanel :node="node" :editable="editable" />
   <NodeBlinkRulesPanel :node="node" :editable="editable" />
-  <DataBindingsPanel :node="node" :editable="editable" />
+  <DataBindingsPanel
+    :key="`${node.id}:${node.businessData.deviceInfo.deviceId}:${uiRuntime.bindingCatalogEpoch ?? 0}`"
+    :node="node"
+    :editable="editable"
+  />
 </template>

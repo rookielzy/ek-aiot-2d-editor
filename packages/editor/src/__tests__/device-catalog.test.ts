@@ -1,3 +1,5 @@
+import { collectRequiredBindingKeys } from "@ek-aiot/2d-editor-core";
+import { formatBindingRuntimeText } from "../../../editor-core/src/stage/bindingText";
 import { createApp, nextTick, h, shallowReactive } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it, vi } from "vitest";
@@ -171,6 +173,11 @@ async function mountCatalog(catalog?: BindingCatalog) {
     trigger,
     run,
     input,
+    switchDeviceThenSelect: (option: HTMLElement) =>
+      run(() => {
+        store.patchNodeDeviceInfo({ id: "n1", deviceId: "next", deviceName: "Next" });
+        option.click();
+      }),
     snapshot: () => store.exportDocument(),
     undo: () =>
       run(() => {
@@ -461,4 +468,383 @@ describe("catalog draft and readonly boundaries", () => {
       await ui.dispose();
     }
   });
+});
+
+describe("measurement selection through the public shell", () => {
+  it("browses and cancels without an empty binding, then adds complete metadata in one undo step", async () => {
+    const ui = await mountCatalog(
+      createStaticBindingCatalog({
+        devices: [{ deviceId: "old" }],
+        properties: { old: [{ propertyId: "pressure", name: "Pressure", unit: "kPa" }] },
+      }),
+    );
+    const button = (text: string) =>
+      [...ui.container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (item) => item.textContent?.trim() === text,
+      )!;
+    try {
+      const before = structuredClone(ui.snapshot());
+      await ui.click(button("新增测点"));
+      expect(ui.snapshot()).toEqual(before);
+      await ui.click(button("取消"));
+      expect(ui.snapshot()).toEqual(before);
+      await ui.click(button("新增测点"));
+      await ui.click(
+        ui.container.querySelector<HTMLElement>(
+          '[role="listbox"][aria-label="选择测点"] [role="option"]',
+        )!,
+      );
+      const binding = ui.snapshot().nodes[0]!.businessData.dataBindings[1]!;
+      expect(binding).toMatchObject({
+        propertyId: "pressure",
+        propertyName: "Pressure",
+        format: { unit: "kPa", precision: 1 },
+      });
+      await ui.undo();
+      expect(ui.snapshot()).toEqual(before);
+    } finally {
+      await ui.dispose();
+    }
+  });
+});
+
+describe("measurement metadata and lifecycle", () => {
+  it("reselects without changing layout, cancels stale manual blur and preserves custom metadata when absent", async () => {
+    const ui = await mountCatalog(
+      createStaticBindingCatalog({
+        devices: [{ deviceId: "old" }],
+        properties: {
+          old: [{ propertyId: "pressure", name: "Pressure", unit: "kPa" }, { propertyId: "plain" }],
+        },
+      }),
+    );
+    const trigger = () =>
+      ui.container.querySelector<HTMLButtonElement>('button[aria-label="选择测点"]')!;
+    const option = (index: number) =>
+      ui.container.querySelectorAll<HTMLElement>(
+        '[role="listbox"][aria-label="选择测点"] [role="option"]',
+      )[index]!;
+    try {
+      const before = structuredClone(ui.snapshot());
+      const manual = [...ui.container.querySelectorAll<HTMLInputElement>("details input")].find(
+        (field) => field.value === "temperature",
+      )!;
+      await ui.run(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          manual,
+          "stale",
+        );
+        manual.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await ui.click(trigger());
+      await ui.click(option(0));
+      await ui.run(() => {
+        manual.dispatchEvent(new Event("blur", { bubbles: true }));
+        manual.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      });
+      const selected = ui.snapshot().nodes[0]!.businessData.dataBindings[0]!;
+      expect(selected).toMatchObject({
+        propertyId: "pressure",
+        propertyName: "Pressure",
+        format: { unit: "kPa", precision: 2 },
+      });
+      expect(selected.relativeVisual).toEqual(
+        before.nodes[0]!.businessData.dataBindings[0]!.relativeVisual,
+      );
+      await ui.click(trigger());
+      await ui.click(option(1));
+      expect(ui.snapshot().nodes[0]!.businessData.dataBindings[0]).toEqual({
+        ...selected,
+        propertyId: "plain",
+      });
+      await ui.undo();
+      expect(ui.snapshot().nodes[0]!.businessData.dataBindings[0]).toEqual(selected);
+      await ui.undo();
+      expect(ui.snapshot()).toEqual(before);
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("scopes remote searches, pages and exact resolution independently and keeps existing bindings on failure", async () => {
+    let fail = true;
+    const catalog: BindingCatalog = {
+      queryDevices: async () => ({ items: [] }),
+      async queryProperties({ deviceId, search, cursor }) {
+        expect(deviceId).toBe("old");
+        if (search === "offline") throw new Error("offline");
+        if (cursor && fail) throw new Error("next page failed");
+        if (cursor) return { items: [{ propertyId: "p0" }, { propertyId: "last", name: "Last" }] };
+        if (search) return { items: [] };
+        return {
+          items: Array.from({ length: 50 }, (_, i) => ({ propertyId: `p${i}` })),
+          nextCursor: "page2",
+        };
+      },
+    };
+    const ui = await mountCatalog(catalog);
+    const trigger = () =>
+      ui.container.querySelector<HTMLButtonElement>('button[aria-label="选择测点"]')!;
+    const button = (text: string) =>
+      [...ui.container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (item) => item.textContent?.trim() === text,
+      )!;
+    try {
+      const before = structuredClone(ui.snapshot());
+      expect(trigger().textContent).toContain("Temperature");
+      await ui.click(trigger());
+      expect(
+        ui.container.querySelectorAll('[role="listbox"][aria-label="选择测点"] [role="option"]')
+          .length,
+      ).toBeLessThanOrEqual(10);
+      await ui.click(button("加载更多测点"));
+      expect(ui.container.textContent).toContain("测点目录请求失败");
+      expect(ui.snapshot()).toEqual(before);
+      fail = false;
+      await ui.click(button("重试"));
+      expect(
+        ui.container
+          .querySelector('[role="listbox"][aria-label="选择测点"] [role="option"]')
+          ?.getAttribute("aria-setsize"),
+      ).toBe("51");
+      await ui.input("not-found");
+      expect(ui.container.textContent).toContain("没有匹配测点");
+      expect(ui.container.textContent).not.toContain("需重新选择");
+      await ui.input("offline");
+      expect(ui.snapshot()).toEqual(before);
+      expect(trigger().textContent).toContain("Temperature");
+      await ui.setReadonly();
+      expect(trigger().disabled).toBe(true);
+      expect(ui.container.querySelector('[role="combobox"]')).toBeNull();
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("discards old responses on object, document and source changes and on unmount", async () => {
+    const pending: Array<{
+      signal: AbortSignal;
+      finish: (page: { items: { propertyId: string }[] }) => void;
+    }> = [];
+    const catalog: BindingCatalog = {
+      queryDevices: async () => ({ items: [] }),
+      queryProperties: ({ signal }) => new Promise((finish) => pending.push({ signal, finish })),
+    };
+    const ui = await mountCatalog(catalog);
+    const trigger = () =>
+      ui.container.querySelector<HTMLButtonElement>('button[aria-label="选择测点"]')!;
+    try {
+      await ui.click(trigger());
+      await ui.select("n2");
+      expect(pending[0]!.signal.aborted).toBe(true);
+      await ui.run(() => pending[0]!.finish({ items: [{ propertyId: "wrong-object" }] }));
+      await ui.select("n1");
+      await ui.click(trigger());
+      await ui.replace();
+      expect(pending[1]!.signal.aborted).toBe(true);
+      await ui.run(() => pending[1]!.finish({ items: [{ propertyId: "wrong-document" }] }));
+      await ui.click(trigger());
+      await ui.setCatalog(
+        createStaticBindingCatalog({ devices: [], properties: { old: [{ propertyId: "fresh" }] } }),
+      );
+      expect(pending[2]!.signal.aborted).toBe(true);
+      await ui.run(() => pending[2]!.finish({ items: [{ propertyId: "wrong-source" }] }));
+      await ui.click(trigger());
+      expect(
+        ui.container.querySelector('[role="listbox"][aria-label="选择测点"] [role="option"]')
+          ?.textContent,
+      ).toContain("fresh");
+      await ui.setCatalog(catalog);
+      await ui.click(trigger());
+    } finally {
+      await ui.dispose();
+    }
+    expect(pending[pending.length - 1]!.signal.aborted).toBe(true);
+  });
+
+  it("requires an explicit nonempty manual addition and leaves unbound objects unchanged", async () => {
+    const ui = await mountCatalog();
+    const button = (text: string) =>
+      [...ui.container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (item) => item.textContent?.trim() === text,
+      )!;
+    try {
+      const before = structuredClone(ui.snapshot());
+      await ui.click(button("新增测点"));
+      expect(ui.container.textContent).toContain("宿主未提供测点目录");
+      expect(button("确认新增").disabled).toBe(true);
+      const manual = [...ui.container.querySelectorAll<HTMLInputElement>("details input")].find(
+        (field) => field.value === "",
+      )!;
+      await ui.run(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          manual,
+          "manual-property",
+        );
+        manual.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await ui.run(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          manual,
+          "a:b",
+        );
+        manual.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(button("确认新增").disabled).toBe(true);
+      expect(ui.container.textContent).toContain("测点标识不能包含冒号");
+      await ui.run(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          manual,
+          "manual-property",
+        );
+        manual.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(ui.snapshot()).toEqual(before);
+      await ui.click(button("确认新增"));
+      expect(ui.snapshot().nodes[0]!.businessData.dataBindings[1]).toMatchObject({
+        propertyId: "manual-property",
+        propertyName: "新测点",
+        format: { unit: "" },
+      });
+      await ui.undo();
+      expect(ui.snapshot()).toEqual(before);
+      await ui.select("n2");
+      expect(button("新增测点").disabled).toBe(true);
+      expect(ui.container.textContent).toContain("请先绑定设备");
+      expect(
+        ui.container.querySelector<HTMLButtonElement>('button[aria-label="选择测点"]')!.disabled,
+      ).toBe(true);
+    } finally {
+      await ui.dispose();
+    }
+  });
+});
+
+describe("measurement target and device boundaries", () => {
+  it("keeps the device/property runtime key and formatted runtime text after selection", async () => {
+    const ui = await mountCatalog(
+      createStaticBindingCatalog({
+        devices: [],
+        properties: { old: [{ propertyId: "pressure", name: "Pressure", unit: "kPa" }] },
+      }),
+    );
+    try {
+      await ui.click(
+        ui.container.querySelector<HTMLButtonElement>('button[aria-label="选择测点"]')!,
+      );
+      await ui.click(
+        ui.container.querySelector<HTMLElement>(
+          '[role="listbox"][aria-label="选择测点"] [role="option"]',
+        )!,
+      );
+      const doc = ui.snapshot();
+      expect(collectRequiredBindingKeys(doc)).toContain("old:pressure");
+      expect(collectRequiredBindingKeys(doc)).not.toContain("old:temperature");
+      expect(
+        formatBindingRuntimeText({
+          mode: "display",
+          deviceId: "old",
+          binding: doc.nodes[0]!.businessData.dataBindings[0]!,
+          bindingValues: { "old:pressure": 12.345 },
+        }),
+      ).toBe("Pressure: 12.35 kPa");
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("ignores superseded searches and resets candidates, cache and stale drafts on device change", async () => {
+    let finish!: (page: { items: { propertyId: string }[] }) => void;
+    let oldSignal: AbortSignal | undefined;
+    const queries: string[] = [];
+    const catalog: BindingCatalog = {
+      queryDevices: async () => ({ items: [{ deviceId: "next" }] }),
+      queryProperties: async ({ search, signal, deviceId }) => {
+        queries.push(deviceId);
+        if (search === "slow") {
+          oldSignal = signal;
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        }
+        return { items: [{ propertyId: `${deviceId}-${search || "first"}` }] };
+      },
+    };
+    const ui = await mountCatalog(catalog);
+    const trigger = () =>
+      ui.container.querySelector<HTMLButtonElement>('button[aria-label="选择测点"]')!;
+    try {
+      await ui.click(trigger());
+      await ui.input("slow");
+      await ui.input("fast");
+      expect(oldSignal?.aborted).toBe(true);
+      await ui.run(() => finish({ items: [{ propertyId: "stale-search" }] }));
+      expect(ui.container.textContent).not.toContain("stale-search");
+      expect(
+        ui.container.querySelector('[role="listbox"][aria-label="选择测点"] [role="option"]')
+          ?.textContent,
+      ).toContain("old-fast");
+      const search = ui.container.querySelector<HTMLInputElement>('[role="combobox"]')!;
+      await ui.run(() =>
+        search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+      );
+      const manual = [...ui.container.querySelectorAll<HTMLInputElement>("details input")].find(
+        (field) => field.value === "temperature",
+      )!;
+      await ui.run(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          manual,
+          "wrong-device",
+        );
+        manual.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await ui.click(ui.trigger());
+      await ui.click(
+        ui.container.querySelector<HTMLElement>(
+          '[role="listbox"][aria-label="选择设备"] [role="option"]',
+        )!,
+      );
+      await ui.run(() => {
+        manual.dispatchEvent(new Event("blur", { bubbles: true }));
+        manual.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      });
+      expect(ui.snapshot().nodes[0]!.businessData.dataBindings[0]!.propertyId).toBe("temperature");
+      await ui.click(trigger());
+      expect(queries).toContain("next");
+      expect(
+        ui.container.querySelector('[role="listbox"][aria-label="选择测点"] [role="option"]')
+          ?.textContent,
+      ).toContain("next-first");
+      expect(ui.container.textContent).not.toContain("old-fast");
+    } finally {
+      await ui.dispose();
+    }
+  });
+});
+
+it("rejects an old-device addition before the shell has rendered its new device context", async () => {
+  const ui = await mountCatalog(
+    createStaticBindingCatalog({
+      devices: [],
+      properties: {
+        old: [{ propertyId: "old-only" }],
+        next: [{ propertyId: "next-only" }],
+      },
+    }),
+  );
+  try {
+    const before = structuredClone(ui.snapshot().nodes[0]!.businessData.dataBindings);
+    const add = [...ui.container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === "新增测点",
+    )!;
+    await ui.click(add);
+    const oldOption = ui.container.querySelector<HTMLElement>(
+      '[role="listbox"][aria-label="选择测点"] [role="option"]',
+    )!;
+    await ui.switchDeviceThenSelect(oldOption);
+    expect(ui.snapshot().nodes[0]!.businessData.deviceInfo.deviceId).toBe("next");
+    expect(ui.snapshot().nodes[0]!.businessData.dataBindings).toEqual(before);
+  } finally {
+    await ui.dispose();
+  }
 });

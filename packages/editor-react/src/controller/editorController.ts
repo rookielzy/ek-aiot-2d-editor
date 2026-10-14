@@ -237,6 +237,8 @@ export type EditorControllerActions = {
     readonly nodeId: string;
     readonly propertyName?: string;
     readonly fallbackPropertyName?: string;
+    readonly propertyId?: string;
+    readonly unit?: string;
   }) => CommandResult<AddNodeDataBindingCommandOutput>;
   patchNodeDataBinding: (params: {
     readonly nodeId: string;

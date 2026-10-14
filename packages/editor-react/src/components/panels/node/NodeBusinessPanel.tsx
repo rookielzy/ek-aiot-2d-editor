@@ -1,3 +1,5 @@
+import { useContext } from "react";
+import { BindingCatalogContext } from "../../../catalog/BindingCatalogContext";
 import type {
   ConnectionPortEditTarget,
   ConnectionPortCatalog,
@@ -32,6 +34,7 @@ export function NodeBusinessPanel({
   connectionPortEditTarget,
   onConnectionPortEditTargetChange,
 }: NodeBusinessPanelProps) {
+  const { epoch } = useContext(BindingCatalogContext);
   return (
     <section className="ek-editor-react__panel-stack">
       <PanelSectionTitle>{messages.nodeBusiness.title}</PanelSectionTitle>
@@ -50,7 +53,12 @@ export function NodeBusinessPanel({
         editable={editable}
         messages={messages}
       />
-      <DataBindingsPanel node={node} editable={editable} messages={messages} />
+      <DataBindingsPanel
+        key={`${node.id}:${node.businessData.deviceInfo.deviceId}:${epoch}`}
+        node={node}
+        editable={editable}
+        messages={messages}
+      />
     </section>
   );
 }

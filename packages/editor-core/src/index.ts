@@ -234,3 +234,9 @@ export type {
   CatalogPage,
   CatalogResolution,
 } from "./catalog/bindingCatalog";
+
+export {
+  createPropertyCatalogSession,
+  createBindingCatalogPickerSession,
+} from "./catalog/deviceCatalogSession";
+export type { CatalogPickerItem, PropertyCatalogSession } from "./catalog/deviceCatalogSession";

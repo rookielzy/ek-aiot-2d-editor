@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createStaticBindingCatalog,
   createDeviceCatalogSession,
+  createPropertyCatalogSession,
   type BindingCatalog,
 } from "../index";
 
@@ -93,5 +94,70 @@ describe("device catalog session", () => {
       status: "unknown",
     });
     session.dispose();
+  });
+});
+
+describe("device-scoped measurement catalogs", () => {
+  it("shares concurrent retries of the same failed measurement page", async () => {
+    let fail = true;
+    const queryProperties = vi.fn(async () => {
+      if (fail) throw new Error("offline");
+      return { items: [{ propertyId: "temperature" }] };
+    });
+    const session = createPropertyCatalogSession(
+      { queryDevices: async () => ({ items: [] }), queryProperties },
+      "a",
+    );
+    await session.search("");
+    expect(session.getSnapshot().status).toBe("error");
+    fail = false;
+    await Promise.all([session.retry(), session.retry()]);
+    expect(queryProperties).toHaveBeenCalledTimes(2);
+    expect(session.getSnapshot().items).toEqual([{ propertyId: "temperature" }]);
+    session.dispose();
+  });
+
+  it("isolates same identifiers across devices and resolves independently of searched pages", async () => {
+    const catalog = createStaticBindingCatalog({
+      devices: [],
+      properties: {
+        a: [{ propertyId: "temperature", name: "Temperature", unit: "°C" }],
+        b: [{ propertyId: "pressure", name: "Pressure" }],
+      },
+    });
+    const a = createPropertyCatalogSession(catalog, "a");
+    const b = createPropertyCatalogSession(catalog, "b");
+    const signal = new AbortController().signal;
+    await a.search("Temperature");
+    expect(a.getSnapshot().items).toEqual([
+      { propertyId: "temperature", name: "Temperature", unit: "°C" },
+    ]);
+    await b.search("temperature");
+    expect(b.getSnapshot().items).toEqual([]);
+    expect(await a.resolve("temperature", signal)).toMatchObject({
+      status: "found",
+      item: { propertyId: "temperature" },
+    });
+    expect(await b.resolve("temperature", signal)).toEqual({ status: "missing" });
+    const partial = createPropertyCatalogSession(
+      { queryDevices: async () => ({ items: [] }), queryProperties: async () => ({ items: [] }) },
+      "a",
+    );
+    await partial.search("temperature");
+    expect(await partial.resolve("temperature", signal)).toEqual({ status: "unknown" });
+    const failed = createPropertyCatalogSession(
+      {
+        queryDevices: async () => ({ items: [] }),
+        resolveProperty: async () => {
+          throw new Error("offline");
+        },
+      },
+      "a",
+    );
+    expect(await failed.resolve("temperature", signal)).toEqual({ status: "unknown" });
+    a.dispose();
+    b.dispose();
+    partial.dispose();
+    failed.dispose();
   });
 });

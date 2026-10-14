@@ -32,7 +32,12 @@ type RemoveNodeDataBindingIntent = {
 
 export function createDefaultDataBindingWithIdentity(
   bindingId: string,
-  params: { readonly propertyName?: string; readonly fallbackPropertyName?: string } = {},
+  params: {
+    readonly propertyName?: string;
+    readonly fallbackPropertyName?: string;
+    readonly propertyId?: string;
+    readonly unit?: string;
+  } = {},
 ): DataBindingItem {
   const resolvedPropertyName =
     typeof params.propertyName === "string"
@@ -43,7 +48,7 @@ export function createDefaultDataBindingWithIdentity(
 
   return normalizeDataBindingItem({
     id: requireNonBlankIdentity(bindingId, "Binding ID"),
-    propertyId: "",
+    propertyId: params.propertyId ?? "",
     propertyName: resolvedPropertyName,
     relativeVisual: {
       x: 0,
@@ -54,7 +59,7 @@ export function createDefaultDataBindingWithIdentity(
       align: "left",
       visible: true,
     },
-    format: { unit: "", precision: 1 },
+    format: { unit: params.unit ?? "", precision: 1 },
   });
 }
 
@@ -144,6 +149,8 @@ export function createAddNodeDataBindingCommand(input: {
   readonly nodeId: string;
   readonly propertyName?: string;
   readonly fallbackPropertyName?: string;
+  readonly propertyId?: string;
+  readonly unit?: string;
 }): DocumentCommand<AddNodeDataBindingCommandOutput> {
   const nodeId = requireNonBlankIdentity(input.nodeId, "Node ID");
   const bindingId = allocateCommandIdentity("Binding ID");

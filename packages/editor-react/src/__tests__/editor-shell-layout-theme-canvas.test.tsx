@@ -862,7 +862,18 @@ it("commits device points through the public shell and cancels point drafts on u
     });
     await click(button("新增测点"));
     await tick();
-    await edit("测点标识", "temperature");
+    const manualAddition = container.querySelector<HTMLInputElement>(
+      '[aria-label="动态测点挂载"] details input',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        manualAddition,
+        "temperature",
+      );
+      manualAddition.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(button("确认新增"));
+    await tick();
     await edit("测点名称", "Temperature");
     await edit("单位", "°C");
     await edit("前缀", "T=");

@@ -2,6 +2,7 @@ import {
   createStaticBindingCatalog,
   type BindingCatalog,
   type CatalogDevice,
+  type CatalogProperty,
 } from "@ek-aiot/2d-editor-core";
 
 export type CatalogDemoMode = "static" | "remote" | "failure" | "none";
@@ -9,7 +10,34 @@ export function createDemoBindingCatalog(mode: CatalogDemoMode): BindingCatalog 
   if (mode === "none") return undefined;
   if (mode === "static")
     return createStaticBindingCatalog({
+      properties: {
+        "AHU-1": [
+          { propertyId: "temp_in", name: "进水温度", unit: "°C" },
+          { propertyId: "temp_out", name: "出水温度", unit: "°C" },
+          { propertyId: "status", name: "运行状态" },
+        ],
+        DEMO_1: [
+          { propertyId: "temp_in", name: "进水温度", unit: "°C" },
+          { propertyId: "temp_out", name: "出水温度", unit: "°C" },
+        ],
+        TOWER_01: [
+          { propertyId: "temperature", name: "出水温度", unit: "°C" },
+          { propertyId: "pressure", name: "水压", unit: "kPa" },
+          { propertyId: "running", name: "运行状态" },
+        ],
+        TOWER_02: [
+          { propertyId: "temperature", name: "出水温度", unit: "°C" },
+          { propertyId: "running", name: "运行状态" },
+        ],
+        CHILLER_01: [
+          { propertyId: "power", name: "功率", unit: "kW" },
+          { propertyId: "running", name: "运行状态" },
+        ],
+        UNNAMED_01: [{ propertyId: "value" }],
+      },
       devices: [
+        { deviceId: "AHU-1", name: "Supply AHU" },
+        { deviceId: "DEMO_1", name: "演示设备" },
         { deviceId: "TOWER_01", name: "冷却塔" },
         { deviceId: "TOWER_02", name: "冷却塔" },
         { deviceId: "CHILLER_01", name: "主机" },
@@ -20,7 +48,40 @@ export function createDemoBindingCatalog(mode: CatalogDemoMode): BindingCatalog 
   function device(index: number): CatalogDevice {
     return { deviceId: `DEVICE_${String(index).padStart(6, "0")}`, name: `设备 ${index}` };
   }
+  function property(index: number): CatalogProperty {
+    return {
+      propertyId: `POINT_${String(index).padStart(5, "0")}`,
+      name: `测点 ${index}`,
+      unit: "°C",
+    };
+  }
   return {
+    async queryProperties({ deviceId, search, cursor, pageSize, signal }) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      signal.throwIfAborted();
+      if (!/^DEVICE_\d{6}$/.test(deviceId)) return { items: [] };
+      if (fail) {
+        fail = false;
+        throw new Error("演示测点请求失败，重试即可恢复");
+      }
+      const items: CatalogProperty[] = [];
+      const term = search.trim().toLocaleLowerCase();
+      let index = Number(cursor) || 0;
+      while (index < 10_000 && items.length < pageSize) {
+        const item = property(index++);
+        if (`${item.propertyId}\n${item.name}`.toLocaleLowerCase().includes(term)) items.push(item);
+      }
+      return { items, nextCursor: index < 10_000 ? String(index) : undefined };
+    },
+    async resolveProperty({ deviceId, propertyId, signal }) {
+      signal.throwIfAborted();
+      const deviceMatch = /^DEVICE_(\d{6})$/.exec(deviceId);
+      const match = /^POINT_(\d{5})$/.exec(propertyId);
+      const index = match ? Number(match[1]) : -1;
+      return deviceMatch && Number(deviceMatch[1]) < 100_000 && index >= 0 && index < 10_000
+        ? { status: "found", item: property(index) }
+        : { status: "missing" };
+    },
     async queryDevices({ search, cursor, pageSize, signal }) {
       await new Promise<void>((resolve, reject) => {
         const abort = () => {

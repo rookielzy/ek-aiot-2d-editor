@@ -295,6 +295,21 @@ export interface ReactEditorMessages {
     deviceUnknown: string;
   };
   dataBindings: {
+    selectProperty: string;
+    searchProperties: string;
+    loadingProperties: string;
+    moreProperties: string;
+    noMatches: string;
+    noCandidates: string;
+    noCatalog: string;
+    catalogError: string;
+    propertyFound: string;
+    propertyMissing: string;
+    propertyUnknown: string;
+    invalidPropertyId: string;
+    confirmManual: string;
+    cancelSelection: string;
+
     title: string;
     add: string;
     bindDeviceFirst: string;
@@ -810,6 +825,21 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     deviceUnknown: "未验证",
   },
   dataBindings: {
+    selectProperty: "选择测点",
+    searchProperties: "按名称或标识符搜索测点",
+    loadingProperties: "正在加载测点",
+    moreProperties: "加载更多测点",
+    noMatches: "没有匹配测点",
+    noCandidates: "目录暂无测点",
+    noCatalog: "宿主未提供测点目录，请配置目录或使用高级手动绑定",
+    catalogError: "测点目录请求失败",
+    propertyFound: "目录已确认",
+    propertyMissing: "需重新选择",
+    propertyUnknown: "未验证",
+    invalidPropertyId: "测点标识不能包含冒号",
+    confirmManual: "确认新增",
+    cancelSelection: "取消",
+
     title: "动态测点挂载",
     add: "新增测点",
     bindDeviceFirst: "请先绑定设备后再配置测点",

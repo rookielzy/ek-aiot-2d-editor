@@ -1,3 +1,4 @@
+import { PropertyCatalogPicker } from "./PropertyCatalogPicker";
 import { Button } from "../../ui/button";
 import type { DataBindingItem, DeepReadonly } from "@ek-aiot/2d-editor-core";
 
@@ -13,6 +14,7 @@ type ReadonlyDataBinding = DeepReadonly<DataBindingItem>;
 
 export type DataBindingCardProps = {
   nodeId: string;
+  deviceId: string;
   binding: ReadonlyDataBinding;
   enabled: boolean;
   messages: ReactEditorMessages;
@@ -69,6 +71,7 @@ function TextField({
 
 export function DataBindingCard({
   nodeId,
+  deviceId,
   binding,
   enabled,
   messages,
@@ -90,7 +93,6 @@ export function DataBindingCard({
   const msg = messages.dataBindingCard;
   const title = binding.propertyName || binding.propertyId || msg.fallbackTitle;
   const specs: TextFieldSpec[] = [
-    { field: "propertyId", label: msg.propertyId },
     { field: "propertyName", label: msg.propertyName },
     { field: "x", label: "X", type: "number" },
     { field: "y", label: "Y", type: "number" },
@@ -118,6 +120,39 @@ export function DataBindingCard({
         </Button>
       </div>
 
+      <PropertyCatalogPicker
+        deviceId={deviceId}
+        propertyId={binding.propertyId}
+        name={binding.propertyName}
+        editable={enabled}
+        messages={messages}
+        onSelect={(item) => {
+          const node = controller.getSnapshot().singleSelectedNode;
+          if (!enabled || node?.id !== nodeId || node.businessData.deviceInfo.deviceId !== deviceId)
+            return;
+          const current = node.businessData.dataBindings.find((b) => b.id === binding.id);
+          if (!current) return;
+          draft.cancel();
+          controller.actions.patchNodeDataBinding({
+            nodeId,
+            binding: {
+              ...current,
+              propertyId: item.propertyId,
+              propertyName: item.name?.trim() || current.propertyName,
+              relativeVisual: { ...current.relativeVisual },
+              format: { ...current.format, unit: item.unit ?? current.format.unit },
+            },
+          });
+        }}
+      />
+      <details>
+        <summary>{messages.deviceBinding.manualBinding}</summary>
+        <TextField
+          spec={{ field: "propertyId", label: msg.propertyId }}
+          enabled={enabled}
+          draft={draft}
+        />
+      </details>
       <div className="ek-binding-fields">
         {specs.map((spec) => (
           <TextField key={spec.field} spec={spec} enabled={enabled} draft={draft} />

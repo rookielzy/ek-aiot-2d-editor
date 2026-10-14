@@ -861,6 +861,22 @@ describe("React sidebar panels behavior", () => {
         (button) => button.textContent === "新增测点",
       ) ?? null,
     );
+    expect(controller.getSnapshot().singleSelectedNode?.businessData.dataBindings.length).toBe(0);
+    const manual = container.querySelector<HTMLInputElement>(
+      '[aria-label="动态测点挂载"] details input',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        manual,
+        "temperature",
+      );
+      manual.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "确认新增",
+      ) ?? null,
+    );
     expect(controller.getSnapshot().singleSelectedNode?.businessData.dataBindings.length).toBe(1);
 
     const fillRuleCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find(

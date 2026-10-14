@@ -399,6 +399,21 @@ export interface EditorMessages {
     deviceUnknown: string;
   };
   dataBindings: {
+    selectProperty: string;
+    searchProperties: string;
+    loadingProperties: string;
+    moreProperties: string;
+    noMatches: string;
+    noCandidates: string;
+    noCatalog: string;
+    catalogError: string;
+    propertyFound: string;
+    propertyMissing: string;
+    propertyUnknown: string;
+    invalidPropertyId: string;
+    confirmManual: string;
+    cancelSelection: string;
+
     title: string;
     add: string;
     bindDeviceFirst: string;

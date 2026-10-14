@@ -393,7 +393,12 @@ export function createEditorActions(context: EditorActionContext) {
       const input = { nodeId: params.id, deviceId: params.deviceId, deviceName: params.deviceName };
       return execute(context, () => createSetNodeDeviceInfoCommand(input));
     },
-    addNodeDataBinding: (params: { nodeId: string; propertyName?: string }) =>
+    addNodeDataBinding: (params: {
+      nodeId: string;
+      propertyName?: string;
+      propertyId?: string;
+      unit?: string;
+    }) =>
       execute(context, () =>
         createAddNodeDataBindingCommand({
           ...params,

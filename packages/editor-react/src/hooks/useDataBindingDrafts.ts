@@ -273,6 +273,22 @@ export function useDataBindingDraft(params: {
       prefix: prefix.value,
       suffix: suffix.value,
     } satisfies DataBindingDraft,
+    cancel: () => {
+      for (const field of [
+        "propertyId",
+        "propertyName",
+        "x",
+        "y",
+        "fontSize",
+        "fill",
+        "fontFamily",
+        "unit",
+        "precision",
+        "prefix",
+        "suffix",
+      ] as const)
+        sessionFor(field).cancel();
+    },
     onFocus: (field: DataBindingDraftField) => sessionFor(field).begin(),
     onInput: (field: DataBindingDraftField, raw: string) => sessionFor(field).input(raw),
     onBlur: (field: DataBindingDraftField) => sessionFor(field).commit(),

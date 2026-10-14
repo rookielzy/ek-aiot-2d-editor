@@ -1034,7 +1034,7 @@ tarball 中各端需要的依赖闭包，不把本地候选误写成 npm 已发�
 在其静态生产构建上完成整链和已有壳层回归。脚本要求 Python Playwright。
 详见[发布集成验收记录](../.scratch/shell-ux/acceptance/14/README.md)。
 
-## 设备绑定目录
+## 设备与测点绑定目录
 
 `EditorShell` 和 `ReactEditorShell` 均接受 `bindingCatalog?: BindingCatalog | null`。
 类型和 `createStaticBindingCatalog` 由 core、Vue、React 三个包导出。
@@ -1050,6 +1050,10 @@ const bindingCatalog = createStaticBindingCatalog({
     { deviceId: "TOWER_01", name: "冷却塔" },
     { deviceId: "TOWER_02", name: "冷却塔" },
   ],
+  properties: {
+    TOWER_01: [{ propertyId: "temperature", name: "出水温度", unit: "°C" }],
+    TOWER_02: [{ propertyId: "temperature", name: "出水温度", unit: "°C" }],
+  },
 });
 // Vue: <EditorShell :binding-catalog="bindingCatalog" />
 // React: <ReactEditorShell bindingCatalog={bindingCatalog} />
@@ -1070,9 +1074,16 @@ const bindingCatalog = createStaticBindingCatalog({
 `{ status: "found", item }`、`{ status: "missing" }` 或 `{ status: "unknown" }`。
 仅精确解析能确认不存在；缺少解析、请求失败或只在分页中未找到时显示“未验证”。
 本地完整设备目录可以确认缺失。既有绑定始终保留。
-契约同时预留设备范围的 `queryProperties` 和 `resolveProperty`；本票仅接入设备控件。
+测点控件使用 `queryProperties({ deviceId, search, cursor, pageSize, signal })`，
+返回 `{ items: [{ propertyId, name?, unit? }], nextCursor? }`，按当前设备隔离搜索、分页和缓存。
+`resolveProperty({ deviceId, propertyId, signal })` 同样返回上述三态解析结果；
+只有完整目录的精确解析可以显示“需重新选择”，缺少解析能力或失败时保持“未验证”。
 本地适配只有在显式提供完整 `properties` 时才启用测点查询和解析。
 
 选择设备一次提交 ID 及可用名称，可撤销/重做，保留测点、格式和视觉规则。
 无名称时保留自定义名称；设备名称仍可编辑。手填 ID 位于“高级：手动绑定”。
-两个 playground 的“设备目录”控制可切换静态、十万设备远程分页、首次失败和无目录演示。
+新增测点先选择再创建完整绑定，取消和查询失败不留空项，一次选择对应一次撤销。
+名称和单位缺失时使用新增默认值；更换已有测点保留用户显示配置，只更新身份及实际提供的元数据。
+高级手动新增需要显式确认非空、不含冒号的标识符；已有手动编辑继续使用既有草稿提交方式。
+运行时目标仍为当前设备 ID 与测点标识符组成的 `deviceId:propertyId`。
+两个 playground 的“设备目录”控制可切换静态、十万设备及单设备一万测点远程分页、首次失败和无目录演示。
