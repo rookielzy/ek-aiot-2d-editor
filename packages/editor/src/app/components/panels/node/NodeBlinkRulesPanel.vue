@@ -8,6 +8,8 @@ import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance, RuntimeVisualRule } from "../../../../types/schema";
 import { parseFiniteNumber } from "../../../../utils/numberInput";
+import type { CatalogProperty } from "@ek-aiot/2d-editor-core";
+import PropertyCatalogPicker from "./PropertyCatalogPicker.vue";
 import {
   createRuntimeRuleCaseIdentity,
   patchRuntimeRuleDynamicCase,
@@ -31,6 +33,7 @@ const ruleCommonMessages = computed(() => uiRuntime.messages.ruleCommon);
 
 const deviceBound = computed(() => Boolean(props.node.businessData.deviceInfo.isBound));
 const enabled = computed(() => props.editable && deviceBound.value);
+const deviceId = computed(() => props.node.businessData.deviceInfo.deviceId ?? "");
 
 function resolveBlinkRule(): BlinkRule | null {
   const rules = props.node.runtimeStyle?.visualRules ?? [];
@@ -323,6 +326,29 @@ function commitCaseDraft(): void {
   commit();
 }
 
+function selectProperty(item: CatalogProperty): void {
+  if (!enabled.value) return;
+  if (store.selectedNodeIds.length !== 1 || store.selectedNodeIds[0] !== props.node.id) return;
+  const node = store.nodes.find((entry) => entry.id === props.node.id);
+  if (!node || node.businessData.deviceInfo.deviceId !== deviceId.value) return;
+  const rule = node.runtimeStyle?.visualRules?.find(
+    (entry): entry is BlinkRule => entry.target === "blink",
+  );
+  if (!rule) return;
+  propertyIdSession.cancel();
+  onCancel();
+  store.patchNodeVisualRule({
+    nodeId: props.node.id,
+    rule: { ...rule, propertyId: item.propertyId },
+  });
+  const nextNode = store.nodes.find((entry) => entry.id === props.node.id);
+  syncFromRule(
+    nextNode?.runtimeStyle?.visualRules?.find(
+      (entry): entry is BlinkRule => entry.target === "blink",
+    ) ?? null,
+  );
+}
+
 function setMode(event: Event): void {
   if ((event.target as HTMLSelectElement).value === ruleRef.value?.mode) return;
   onCancel();
@@ -424,23 +450,38 @@ watch(enabled, (next) => {
       </div>
 
       <div v-if="ruleRef" class="mt-2 space-y-2">
-        <label class="block">
+        <div class="space-y-1">
           <div :class="ui.fieldLabel">{{ ruleCommonMessages.propertyId }}</div>
-          <input
-            :aria-label="ruleCommonMessages.propertyId"
-            :class="[ui.input, draft.propertyId.trim().length === 0 ? ui.warningBorder : '']"
-            type="text"
-            :placeholder="blinkRulesMessages.propertyIdPlaceholder"
-            :disabled="!enabled"
-            :value="propertyIdSession.value.value"
-            @input="propertyIdSession.onInput(($event.target as HTMLInputElement).value)"
-            @blur="propertyIdSession.onBlur"
-            @keydown="propertyIdSession.onKeydown($event)"
+          <PropertyCatalogPicker
+            :device-id="deviceId"
+            :property-id="ruleRef?.propertyId ?? ''"
+            :name="''"
+            :editable="enabled"
+            :label="ruleCommonMessages.selectProperty"
+            @select="selectProperty"
           />
-          <div v-if="draft.propertyId.trim().length === 0" class="mt-1" :class="ui.warningText">
-            {{ ruleCommonMessages.propertyIdEmptyWarning }}
-          </div>
-        </label>
+          <details>
+            <summary :class="ui.helperText">
+              {{ uiRuntime.messages.deviceBinding.manualBinding }}
+            </summary>
+            <label class="block">
+              <input
+                :aria-label="ruleCommonMessages.propertyId"
+                :class="[ui.input, draft.propertyId.trim().length === 0 ? ui.warningBorder : '']"
+                type="text"
+                :placeholder="blinkRulesMessages.propertyIdPlaceholder"
+                :disabled="!enabled"
+                :value="propertyIdSession.value.value"
+                @input="propertyIdSession.onInput(($event.target as HTMLInputElement).value)"
+                @blur="propertyIdSession.onBlur"
+                @keydown="propertyIdSession.onKeydown($event)"
+              />
+              <div v-if="draft.propertyId.trim().length === 0" class="mt-1" :class="ui.warningText">
+                {{ ruleCommonMessages.propertyIdEmptyWarning }}
+              </div>
+            </label>
+          </details>
+        </div>
 
         <label class="block">
           <div :class="ui.fieldLabel">{{ ruleCommonMessages.mode }}</div>

@@ -8,6 +8,8 @@ import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance, RuntimeVisualRule } from "../../../../types/schema";
 import { parseFiniteNumber } from "../../../../utils/numberInput";
+import type { CatalogProperty } from "@ek-aiot/2d-editor-core";
+import PropertyCatalogPicker from "./PropertyCatalogPicker.vue";
 import {
   createRuntimeRuleCaseIdentity,
   patchRuntimeRuleDynamicCase,
@@ -53,6 +55,7 @@ const weakeningRulesMessages = computed(() => uiRuntime.messages.weakeningRules)
 
 const deviceBound = computed(() => Boolean(props.node.businessData.deviceInfo.isBound));
 const enabled = computed(() => props.editable && deviceBound.value);
+const deviceId = computed(() => props.node.businessData.deviceInfo.deviceId ?? "");
 
 function isOpacityRule(rule: RuntimeVisualRule): rule is OpacityRule {
   return rule.target === "opacity";
@@ -350,6 +353,29 @@ function useOpacityDraft() {
     );
   }
 
+  function selectProperty(item: CatalogProperty): void {
+    if (!enabled.value) return;
+    if (store.selectedNodeIds.length !== 1 || store.selectedNodeIds[0] !== props.node.id) return;
+    const node = store.nodes.find((entry) => entry.id === props.node.id);
+    if (!node || node.businessData.deviceInfo.deviceId !== deviceId.value) return;
+    const rule = node.runtimeStyle?.visualRules?.find(
+      (entry): entry is OpacityRule => entry.target === "opacity",
+    );
+    if (!rule) return;
+    propertyIdSession.cancel();
+    onCancel();
+    store.patchNodeVisualRule({
+      nodeId: props.node.id,
+      rule: { ...rule, propertyId: item.propertyId },
+    });
+    const nextNode = store.nodes.find((entry) => entry.id === props.node.id);
+    syncFromRule(
+      nextNode?.runtimeStyle?.visualRules?.find(
+        (entry): entry is OpacityRule => entry.target === "opacity",
+      ) ?? null,
+    );
+  }
+
   function setMode(event: Event): void {
     if ((event.target as HTMLSelectElement).value === ruleRef.value?.mode) return;
     onCancel();
@@ -431,6 +457,7 @@ function useOpacityDraft() {
     onDraftInput,
     onKeydown,
     onCancel,
+    selectProperty,
     setMode,
     addEnumCase,
     removeEnumCase,
@@ -682,6 +709,29 @@ function useVisibleDraft() {
     );
   }
 
+  function selectProperty(item: CatalogProperty): void {
+    if (!enabled.value) return;
+    if (store.selectedNodeIds.length !== 1 || store.selectedNodeIds[0] !== props.node.id) return;
+    const node = store.nodes.find((entry) => entry.id === props.node.id);
+    if (!node || node.businessData.deviceInfo.deviceId !== deviceId.value) return;
+    const rule = node.runtimeStyle?.visualRules?.find(
+      (entry): entry is VisibleRule => entry.target === "visible",
+    );
+    if (!rule) return;
+    propertyIdSession.cancel();
+    onCancel();
+    store.patchNodeVisualRule({
+      nodeId: props.node.id,
+      rule: { ...rule, propertyId: item.propertyId },
+    });
+    const nextNode = store.nodes.find((entry) => entry.id === props.node.id);
+    syncFromRule(
+      nextNode?.runtimeStyle?.visualRules?.find(
+        (entry): entry is VisibleRule => entry.target === "visible",
+      ) ?? null,
+    );
+  }
+
   function setMode(event: Event): void {
     if ((event.target as HTMLSelectElement).value === ruleRef.value?.mode) return;
     onCancel();
@@ -763,6 +813,7 @@ function useVisibleDraft() {
     onDraftInput,
     onKeydown,
     onCancel,
+    selectProperty,
     setMode,
     addEnumCase,
     removeEnumCase,
@@ -805,30 +856,47 @@ const visible = useVisibleDraft();
         </div>
 
         <div v-if="opacity.ruleRef.value" class="mt-2 space-y-2">
-          <label class="block">
+          <div class="space-y-1">
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.propertyId }}</div>
-            <input
-              :aria-label="ruleCommonMessages.propertyId"
-              :class="[
-                ui.input,
-                opacity.draft.propertyId.trim().length === 0 ? ui.warningBorder : '',
-              ]"
-              type="text"
-              :placeholder="weakeningRulesMessages.propertyIdPlaceholder"
-              :disabled="!enabled"
-              :value="opacity.propertyIdSession.value.value"
-              @input="opacity.propertyIdSession.onInput(($event.target as HTMLInputElement).value)"
-              @blur="opacity.propertyIdSession.onBlur"
-              @keydown="opacity.propertyIdSession.onKeydown($event)"
+            <PropertyCatalogPicker
+              :device-id="deviceId"
+              :property-id="opacity.ruleRef.value?.propertyId ?? ''"
+              :name="''"
+              :editable="enabled"
+              :label="ruleCommonMessages.selectProperty"
+              @select="opacity.selectProperty"
             />
-            <div
-              v-if="opacity.draft.propertyId.trim().length === 0"
-              class="mt-1"
-              :class="ui.warningText"
-            >
-              {{ ruleCommonMessages.propertyIdEmptyWarning }}
-            </div>
-          </label>
+            <details>
+              <summary :class="ui.helperText">
+                {{ uiRuntime.messages.deviceBinding.manualBinding }}
+              </summary>
+              <label class="block">
+                <input
+                  :aria-label="ruleCommonMessages.propertyId"
+                  :class="[
+                    ui.input,
+                    opacity.draft.propertyId.trim().length === 0 ? ui.warningBorder : '',
+                  ]"
+                  type="text"
+                  :placeholder="weakeningRulesMessages.propertyIdPlaceholder"
+                  :disabled="!enabled"
+                  :value="opacity.propertyIdSession.value.value"
+                  @input="
+                    opacity.propertyIdSession.onInput(($event.target as HTMLInputElement).value)
+                  "
+                  @blur="opacity.propertyIdSession.onBlur"
+                  @keydown="opacity.propertyIdSession.onKeydown($event)"
+                />
+                <div
+                  v-if="opacity.draft.propertyId.trim().length === 0"
+                  class="mt-1"
+                  :class="ui.warningText"
+                >
+                  {{ ruleCommonMessages.propertyIdEmptyWarning }}
+                </div>
+              </label>
+            </details>
+          </div>
 
           <label class="block">
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.mode }}</div>
@@ -1053,30 +1121,47 @@ const visible = useVisibleDraft();
         </div>
 
         <div v-if="visible.ruleRef.value" class="mt-2 space-y-2">
-          <label class="block">
+          <div class="space-y-1">
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.propertyId }}</div>
-            <input
-              :aria-label="ruleCommonMessages.propertyId"
-              :class="[
-                ui.input,
-                visible.draft.propertyId.trim().length === 0 ? ui.warningBorder : '',
-              ]"
-              type="text"
-              :placeholder="weakeningRulesMessages.propertyIdPlaceholder"
-              :disabled="!enabled"
-              :value="visible.propertyIdSession.value.value"
-              @input="visible.propertyIdSession.onInput(($event.target as HTMLInputElement).value)"
-              @blur="visible.propertyIdSession.onBlur"
-              @keydown="visible.propertyIdSession.onKeydown($event)"
+            <PropertyCatalogPicker
+              :device-id="deviceId"
+              :property-id="visible.ruleRef.value?.propertyId ?? ''"
+              :name="''"
+              :editable="enabled"
+              :label="ruleCommonMessages.selectProperty"
+              @select="visible.selectProperty"
             />
-            <div
-              v-if="visible.draft.propertyId.trim().length === 0"
-              class="mt-1"
-              :class="ui.warningText"
-            >
-              {{ ruleCommonMessages.propertyIdEmptyWarning }}
-            </div>
-          </label>
+            <details>
+              <summary :class="ui.helperText">
+                {{ uiRuntime.messages.deviceBinding.manualBinding }}
+              </summary>
+              <label class="block">
+                <input
+                  :aria-label="ruleCommonMessages.propertyId"
+                  :class="[
+                    ui.input,
+                    visible.draft.propertyId.trim().length === 0 ? ui.warningBorder : '',
+                  ]"
+                  type="text"
+                  :placeholder="weakeningRulesMessages.propertyIdPlaceholder"
+                  :disabled="!enabled"
+                  :value="visible.propertyIdSession.value.value"
+                  @input="
+                    visible.propertyIdSession.onInput(($event.target as HTMLInputElement).value)
+                  "
+                  @blur="visible.propertyIdSession.onBlur"
+                  @keydown="visible.propertyIdSession.onKeydown($event)"
+                />
+                <div
+                  v-if="visible.draft.propertyId.trim().length === 0"
+                  class="mt-1"
+                  :class="ui.warningText"
+                >
+                  {{ ruleCommonMessages.propertyIdEmptyWarning }}
+                </div>
+              </label>
+            </details>
+          </div>
 
           <label class="block">
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.mode }}</div>

@@ -8,6 +8,7 @@ export function PropertyCatalogPicker(props: {
   name: string;
   editable: boolean;
   adding?: boolean;
+  label?: string;
   messages: ReactEditorMessages;
   onSelect: (item: CatalogProperty) => void;
   onCancel?: () => void;
@@ -26,7 +27,7 @@ export function PropertyCatalogPicker(props: {
         name={props.name}
         editable={props.editable}
         autoOpen={props.adding}
-        label={msg.selectProperty}
+        label={props.label ?? msg.selectProperty}
         messages={{
           ...props.messages.deviceBinding,
           ...msg,

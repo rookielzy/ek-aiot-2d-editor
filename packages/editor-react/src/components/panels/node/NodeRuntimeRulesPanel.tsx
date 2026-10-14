@@ -17,6 +17,7 @@ import {
 import type { ReactEditorMessages } from "../../../i18n/messages";
 import { Button } from "../../ui/button";
 import { FieldLabel, HelperText, PanelCard, PanelSectionTitle, RowField } from "../panelShared";
+import { PropertyCatalogPicker } from "./PropertyCatalogPicker";
 
 type Target = RuntimeVisualRuleTargetType;
 type ReadonlyNode = DeepReadonly<NodeInstance>;
@@ -307,6 +308,7 @@ function RuntimeRuleTargetEditor({
   const msg = messages.ruleCommon;
   const runtimeMsg = messages.runtimeRules;
   const rule = findRule(node, target);
+  const deviceId = node.businessData.deviceInfo.deviceId ?? "";
   const ruleDraft = useRuntimeRuleDraft({
     nodeId: node.id,
     rule,
@@ -341,23 +343,45 @@ function RuntimeRuleTargetEditor({
 
         {rule ? (
           <div className="ek-editor-react__panel-stack">
-            <label className="ek-editor-react__field">
+            <div className="ek-editor-react__field">
               <FieldLabel>{msg.propertyId}</FieldLabel>
-              <RuleDraftInput
-                nodeId={node.id}
-                rule={rule}
-                ariaLabel={msg.propertyId}
-                fieldKey="propertyId"
-                canonicalValue={rule.propertyId}
-                enabled={enabled}
-                placeholder={runtimeMsg.propertyIdPlaceholder}
-                compact={false}
-                onCommit={ruleDraft.commitPropertyId}
+              <PropertyCatalogPicker
+                deviceId={deviceId}
+                propertyId={rule.propertyId}
+                name=""
+                editable={enabled}
+                label={msg.selectProperty}
+                messages={messages}
+                onSelect={(item) => {
+                  if (!enabled) return;
+                  const current = controller.getSnapshot().singleSelectedNode;
+                  if (
+                    !current ||
+                    current.id !== node.id ||
+                    current.businessData.deviceInfo.deviceId !== deviceId
+                  )
+                    return;
+                  ruleDraft.commitPropertyId(item.propertyId);
+                }}
               />
-              {rule.propertyId.trim().length === 0 ? (
-                <HelperText warning>{msg.propertyIdEmptyWarning}</HelperText>
-              ) : null}
-            </label>
+              <details>
+                <summary>{messages.deviceBinding.manualBinding}</summary>
+                <RuleDraftInput
+                  nodeId={node.id}
+                  rule={rule}
+                  ariaLabel={msg.propertyId}
+                  fieldKey="propertyId"
+                  canonicalValue={rule.propertyId}
+                  enabled={enabled}
+                  placeholder={runtimeMsg.propertyIdPlaceholder}
+                  compact={false}
+                  onCommit={ruleDraft.commitPropertyId}
+                />
+                {rule.propertyId.trim().length === 0 ? (
+                  <HelperText warning>{msg.propertyIdEmptyWarning}</HelperText>
+                ) : null}
+              </details>
+            </div>
 
             <label className="ek-editor-react__field">
               <FieldLabel>{msg.mode}</FieldLabel>

@@ -10,6 +10,7 @@ const props = defineProps<{
   name: string;
   editable: boolean;
   adding?: boolean;
+  label?: string;
 }>();
 const emit = defineEmits<{ select: [item: CatalogProperty]; cancel: [] }>();
 const runtime = useEditorUiRuntime();
@@ -30,7 +31,7 @@ function confirm() {
     :name="name"
     :editable="editable"
     :auto-open="adding"
-    :label="msg.selectProperty"
+    :label="label ?? msg.selectProperty"
     @select="select"
   />
   <template v-if="adding">

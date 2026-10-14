@@ -32,6 +32,7 @@ describe("playground process topology fixtures", () => {
       "unroutable",
       "crossing",
       "v1-visual-pipe",
+      "device-rules",
     ]);
 
     for (const fixture of TOPOLOGY_FIXTURE_OPTIONS) {

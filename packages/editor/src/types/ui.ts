@@ -493,6 +493,7 @@ export interface EditorMessages {
     keyHint: string;
     readonly: string;
     propertyId: string;
+    selectProperty: string;
     propertyIdEmptyWarning: string;
     mode: string;
     modeBoolean: string;

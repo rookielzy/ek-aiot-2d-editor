@@ -1,5 +1,6 @@
 import { collectRequiredBindingKeys } from "@ek-aiot/2d-editor-core";
 import { formatBindingRuntimeText } from "../../../editor-core/src/stage/bindingText";
+import { resolveRuntimeVisualRuleOpacity } from "../../../editor-core/src/stage/createStage/runtimeVisualRules";
 import { createApp, nextTick, h, shallowReactive } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it, vi } from "vitest";
@@ -10,6 +11,7 @@ import {
   type BindingCatalog,
   type EditorDocument,
   type NodeInstance,
+  type RuntimeVisualRuleTargetType,
   type StageHandle,
 } from "@ek-aiot/2d-editor-core";
 import EditorShell from "../app/EditorShell.vue";
@@ -847,4 +849,174 @@ it("rejects an old-device addition before the shell has rendered its new device 
   } finally {
     await ui.dispose();
   }
+});
+
+type RuleTarget = RuntimeVisualRuleTargetType;
+function ruleRegion(container: HTMLElement, label: string): HTMLElement {
+  const region = container.querySelector<HTMLElement>(`[role="region"][aria-label="${label}"]`);
+  if (!region) throw new Error(`Missing rule region ${label}`);
+  return region;
+}
+function ruleTrigger(container: HTMLElement, label: string): HTMLButtonElement {
+  const trigger = ruleRegion(container, label).querySelector<HTMLButtonElement>(
+    'button[aria-label="选择规则测点"]',
+  );
+  if (!trigger) throw new Error(`Missing rule picker for ${label}`);
+  return trigger;
+}
+function ruleOption(container: HTMLElement, label: string, index = 0): HTMLElement {
+  const option = ruleRegion(container, label).querySelectorAll<HTMLElement>(
+    '[role="listbox"][aria-label="选择规则测点"] [role="option"]',
+  )[index];
+  if (!option) throw new Error(`Missing rule option ${index} for ${label}`);
+  return option;
+}
+function rulePropertyId(snapshot: EditorDocument, target: RuleTarget): string | undefined {
+  return snapshot.nodes[0]!.runtimeStyle?.visualRules?.find((rule) => rule.target === target)
+    ?.propertyId;
+}
+
+describe("visual rule measurement selection through the public shell", () => {
+  it("selects a measurement for every rule category", async () => {
+    const ui = await mountCatalog(
+      createStaticBindingCatalog({
+        devices: [{ deviceId: "old" }],
+        properties: { old: [{ propertyId: "pressure", name: "Pressure" }] },
+      }),
+    );
+    try {
+      const categories: Array<{ label: string; target: RuleTarget }> = [
+        { label: "填充", target: "fill" },
+        { label: "描边", target: "stroke" },
+        { label: "透明度", target: "opacity" },
+        { label: "显示", target: "visible" },
+        { label: "闪烁", target: "blink" },
+      ];
+      for (const { label } of categories) {
+        const toggle = ruleRegion(ui.container, label).querySelector<HTMLInputElement>(
+          `input[aria-label="${label}"]`,
+        )!;
+        if (!toggle.checked) await ui.click(toggle);
+        await ui.click(ruleTrigger(ui.container, label));
+        await ui.click(ruleOption(ui.container, label));
+      }
+      const rules = ui.snapshot().nodes[0]!.runtimeStyle!.visualRules!;
+      for (const { target } of categories) {
+        expect(rules.find((rule) => rule.target === target)?.propertyId).toBe("pressure");
+      }
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("selects a rule measurement in one undo, preserves the rule cases and drives the runtime effect", async () => {
+    const ui = await mountCatalog(
+      createStaticBindingCatalog({
+        devices: [{ deviceId: "old" }],
+        properties: {
+          old: [{ propertyId: "pressure", name: "Pressure", unit: "kPa" }, { propertyId: "plain" }],
+        },
+      }),
+    );
+    try {
+      const before = structuredClone(ui.snapshot());
+      await ui.click(ruleTrigger(ui.container, "透明度"));
+      await ui.click(ruleOption(ui.container, "透明度"));
+      const selected = ui.snapshot();
+      const rule = selected.nodes[0]!.runtimeStyle!.visualRules!.find(
+        (item) => item.target === "opacity",
+      )!;
+      expect(rule).toEqual({
+        id: "rule",
+        propertyId: "pressure",
+        target: "opacity",
+        mode: "boolean",
+        cases: [
+          { when: true, value: 1 },
+          { when: false, value: 0.3 },
+        ],
+      });
+      expect(selected.nodes[0]!.businessData.dataBindings).toEqual(
+        before.nodes[0]!.businessData.dataBindings,
+      );
+      expect(collectRequiredBindingKeys(selected)).toContain("old:pressure");
+      expect(collectRequiredBindingKeys(selected)).not.toContain("old:running");
+      const node = selected.nodes[0]!;
+      expect(resolveRuntimeVisualRuleOpacity({ "old:pressure": true }, node)).toBe(1);
+      expect(resolveRuntimeVisualRuleOpacity({ "old:pressure": false }, node)).toBe(0.3);
+      await ui.undo();
+      expect(rulePropertyId(ui.snapshot(), "opacity")).toBe("running");
+      ui.store.redo();
+      await nextTick();
+      expect(rulePropertyId(ui.snapshot(), "opacity")).toBe("pressure");
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("browses and cancels without changing the rule, keeps it on failure and marks unresolved selections", async () => {
+    const seenDevices: string[] = [];
+    const catalog: BindingCatalog = {
+      queryDevices: async () => ({ items: [] }),
+      async queryProperties({ deviceId, search }) {
+        seenDevices.push(deviceId);
+        if (search === "boom") throw new Error("offline");
+        return { items: [{ propertyId: "pressure" }, { propertyId: "flow" }] };
+      },
+    };
+    const ui = await mountCatalog(catalog);
+    try {
+      const before = structuredClone(ui.snapshot());
+      await ui.click(ruleTrigger(ui.container, "透明度"));
+      expect(seenDevices).toContain("old");
+      expect(ui.snapshot()).toEqual(before);
+      const search = ruleRegion(ui.container, "透明度").querySelector<HTMLInputElement>(
+        '[role="combobox"]',
+      )!;
+      await ui.run(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          search,
+          "boom",
+        );
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await new Promise((resolve) => setTimeout(resolve, 230));
+      await nextTick();
+      expect(ui.container.textContent).toContain("测点目录请求失败");
+      expect(ui.snapshot()).toEqual(before);
+      const cancel = [...ruleRegion(ui.container, "透明度").querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "取消选择",
+      )!;
+      await ui.click(cancel);
+      expect(ui.snapshot()).toEqual(before);
+      expect(ruleTrigger(ui.container, "透明度").textContent).toContain("running");
+      expect(ruleRegion(ui.container, "透明度").textContent).toContain("未验证");
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("rejects a stale rule selection after the device changes and disables the picker when read-only or unbound", async () => {
+    const catalog: BindingCatalog = {
+      queryDevices: async () => ({ items: [] }),
+      queryProperties: async () => ({ items: [{ propertyId: "old-only" }] }),
+    };
+    const ui = await mountCatalog(catalog);
+    try {
+      await ui.click(ruleTrigger(ui.container, "透明度"));
+      const stale = ruleOption(ui.container, "透明度");
+      await ui.switchDeviceThenSelect(stale);
+      expect(ui.snapshot().nodes[0]!.businessData.deviceInfo.deviceId).toBe("next");
+      expect(rulePropertyId(ui.snapshot(), "opacity")).toBe("running");
+      await ui.select("n2");
+      expect(ui.store.selectedNodeIds).toEqual(["n2"]);
+      expect(ui.container.textContent).toContain("请先绑定设备");
+      expect(ruleTrigger(ui.container, "透明度").disabled).toBe(true);
+      await ui.select("n1");
+      await ui.setReadonly();
+      expect(ruleTrigger(ui.container, "透明度").disabled).toBe(true);
+    } finally {
+      await ui.dispose();
+    }
+  });
 });

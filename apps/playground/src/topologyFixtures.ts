@@ -13,7 +13,8 @@ export type TopologyFixtureId =
   | "branch"
   | "unroutable"
   | "crossing"
-  | "v1-visual-pipe";
+  | "v1-visual-pipe"
+  | "device-rules";
 
 export const TOPOLOGY_FIXTURE_OPTIONS: readonly {
   readonly id: TopologyFixtureId;
@@ -24,6 +25,7 @@ export const TOPOLOGY_FIXTURE_OPTIONS: readonly {
   { id: "unroutable", label: "硬障碍无解" },
   { id: "crossing", label: "非连通交叉" },
   { id: "v1-visual-pipe", label: "v1 视觉管道迁移" },
+  { id: "device-rules", label: "设备规则测点选择" },
 ];
 
 const PROCESS_CATEGORY = "process-piping";
@@ -419,6 +421,61 @@ function createMigratedV1VisualPipeDocument(): EditorDocument {
   return parsed.value;
 }
 
+function createDeviceRulesDocument(): EditorDocument {
+  const node = createNode({ id: "rule-node", materialType: "process_pump", x: 200, y: 190 });
+  node.businessData = {
+    deviceInfo: { isBound: true, deviceId: "DEMO_1", deviceName: "演示设备" },
+    dataBindings: [
+      {
+        id: "rule-temp-in",
+        propertyId: "temp_in",
+        propertyName: "进水温度",
+        relativeVisual: {
+          x: 12,
+          y: 150,
+          fontSize: 14,
+          fill: "#0f172a",
+          fontFamily: "Arial",
+          align: "left",
+          visible: true,
+        },
+        format: { unit: "°C", precision: 1 },
+      },
+    ],
+  };
+  node.runtimeStyle = {
+    visualRules: [
+      {
+        id: "rule-fill-temp-in",
+        propertyId: "temp_in",
+        target: "fill",
+        mode: "threshold",
+        cases: [
+          { when: { max: 18 }, value: "#dbeafe" },
+          { when: { min: 18, max: 26 }, value: "#dcfce7" },
+          { when: { min: 26 }, value: "#fee2e2" },
+        ],
+      },
+      {
+        id: "rule-opacity-temp-out",
+        propertyId: "temp_out",
+        target: "opacity",
+        mode: "threshold",
+        cases: [
+          { when: { max: 10 }, value: 0.5 },
+          { when: { min: 10 }, value: 1 },
+        ],
+      },
+    ],
+  };
+  return {
+    schemaVersion: 2,
+    canvas: createCanvas(),
+    nodes: [node],
+    topologicalConnections: [],
+  };
+}
+
 export function createProcessTopologyMaterials(): MaterialItem[] {
   return PROCESS_TOPOLOGY_MATERIALS.map((processMaterial) => structuredClone(processMaterial));
 }
@@ -436,6 +493,8 @@ export function createTopologyFixtureDocument(id: TopologyFixtureId): EditorDocu
         return createCrossingDocument();
       case "v1-visual-pipe":
         return createMigratedV1VisualPipeDocument();
+      case "device-rules":
+        return createDeviceRulesDocument();
     }
   })();
   return structuredClone(document);

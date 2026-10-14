@@ -389,6 +389,7 @@ export interface ReactEditorMessages {
     keyHint: string;
     readonly: string;
     propertyId: string;
+    selectProperty: string;
     propertyIdEmptyWarning: string;
     mode: string;
     modeBoolean: string;
@@ -919,6 +920,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     keyHint: "键格式：deviceId:propertyId",
     readonly: "当前模式只读，不能修改规则",
     propertyId: "测点标识",
+    selectProperty: "选择规则测点",
     propertyIdEmptyWarning: "测点标识为空则不会命中运行态值",
     mode: "模式",
     modeBoolean: "布尔",
