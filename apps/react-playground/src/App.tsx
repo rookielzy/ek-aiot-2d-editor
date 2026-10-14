@@ -28,6 +28,8 @@ import {
   type RuntimeInputState,
 } from "./sampleDocument";
 
+import { createDemoBindingCatalog, type CatalogDemoMode } from "../../shared/bindingCatalogDemo";
+
 type LayoutControlValue = "auto" | EditorLayoutType;
 
 type DocumentStatus = {
@@ -72,6 +74,8 @@ function formatBindingValues(values: BindingValues): string {
 }
 
 export function App() {
+  const [catalogMode, setCatalogMode] = useState<CatalogDemoMode>("static");
+  const bindingCatalog = useMemo(() => createDemoBindingCatalog(catalogMode), [catalogMode]);
   const [mode, setMode] = useState<EditorModeType>(EditorMode.EDIT);
   const [layoutControl, setLayoutControl] = useState<LayoutControlValue>("auto");
   const [hotkeys, setHotkeys] = useState(true);
@@ -187,6 +191,19 @@ export function App() {
 
           <section className="react-playground__controls" aria-label="React shell host controls">
             <div className="react-playground__control-grid">
+              <label className="react-playground__field">
+                <span>设备目录</span>
+                <select
+                  value={catalogMode}
+                  onChange={(event) => setCatalogMode(event.currentTarget.value as CatalogDemoMode)}
+                >
+                  <option value="static">静态完整目录</option>
+                  <option value="remote">远程分页 · 100,000 设备</option>
+                  <option value="failure">远程首次失败（可重试）</option>
+                  <option value="none">无目录</option>
+                </select>
+              </label>
+
               <label className="react-playground__field">
                 <span>mode</span>
                 <select
@@ -318,6 +335,7 @@ export function App() {
           hotkeys={hotkeys}
           bindingValues={bindingValues}
           materials={runtimeMaterials}
+          bindingCatalog={bindingCatalog}
           connectionPortCatalog={connectionPortCatalog}
           materialMergeStrategy={materialMergeStrategy}
           onDocumentChange={handleDocumentChange}

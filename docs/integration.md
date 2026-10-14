@@ -4,7 +4,7 @@
 
 - 一个 Vue 组件：`EditorShell`
 - 一套可序列化的数据结构：`EditorDocument`（JSON 可导入导出）
-- 一组运行态输入：`mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy / connectionPortCatalog / agent`
+- 一组运行态输入：`mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy / bindingCatalog / connectionPortCatalog / agent`
 - 一个默认 Pinia store：`useEditorStore()`（默认 id = `editor`）
 - 一个 store factory：`createEditorStore(storeId)`（多实例隔离）
 
@@ -1033,3 +1033,46 @@ tarball 中各端需要的依赖闭包，不把本地候选误写成 npm 已发�
 `python3 scripts/packaged-acceptance/run.py --consumers <目录> --chrome <Chromium 路径>`，
 在其静态生产构建上完成整链和已有壳层回归。脚本要求 Python Playwright。
 详见[发布集成验收记录](../.scratch/shell-ux/acceptance/14/README.md)。
+
+## 设备绑定目录
+
+`EditorShell` 和 `ReactEditorShell` 均接受 `bindingCatalog?: BindingCatalog | null`。
+类型和 `createStaticBindingCatalog` 由 core、Vue、React 三个包导出。
+目录独立于 `bindingValues`，服务、缓存和验证状态不会进入文档。
+
+小型**完整**目录可使用本地适配：
+
+```ts
+import { createStaticBindingCatalog } from "@ek-aiot/2d-editor-core";
+
+const bindingCatalog = createStaticBindingCatalog({
+  devices: [
+    { deviceId: "TOWER_01", name: "冷却塔" },
+    { deviceId: "TOWER_02", name: "冷却塔" },
+  ],
+});
+// Vue: <EditorShell :binding-catalog="bindingCatalog" />
+// React: <ReactEditorShell bindingCatalog={bindingCatalog} />
+```
+
+大型目录由宿主实现 `BindingCatalog.queryDevices({ search, cursor, pageSize, signal })`，
+返回 `{ items: [{ deviceId, name? }], nextCursor? }`；按名称和 ID 搜索由服务完成，
+游标是不透明字符串，末页省略 `nextCursor`。宿主应遵守页大小并响应取消信号；
+编辑器也会隔离忽略取消信号的旧响应。请保持目录对象引用稳定，替换引用表示更换来源。
+鉴权、权限和网络请求由宿主负责。
+
+编辑器以 200 ms 防抖查询，每页请求 50 项，虚拟列表最多渲染 10 行。
+成功页面缓存限制为每个来源/对象/文档上下文 32 页；失败不缓存，刷新会重新请求。
+首次加载完成即可使用，继续滚动或“加载更多设备”按需请求后续页。
+切换对象、文档、来源和卸载会取消旧上下文，取消浏览不会修改文档。
+
+可选 `resolveDevice({ deviceId, signal })` 用于独立精确解析，返回
+`{ status: "found", item }`、`{ status: "missing" }` 或 `{ status: "unknown" }`。
+仅精确解析能确认不存在；缺少解析、请求失败或只在分页中未找到时显示“未验证”。
+本地完整设备目录可以确认缺失。既有绑定始终保留。
+契约同时预留设备范围的 `queryProperties` 和 `resolveProperty`；本票仅接入设备控件。
+本地适配只有在显式提供完整 `properties` 时才启用测点查询和解析。
+
+选择设备一次提交 ID 及可用名称，可撤销/重做，保留测点、格式和视觉规则。
+无名称时保留自定义名称；设备名称仍可编辑。手填 ID 位于“高级：手动绑定”。
+两个 playground 的“设备目录”控制可切换静态、十万设备远程分页、首次失败和无目录演示。

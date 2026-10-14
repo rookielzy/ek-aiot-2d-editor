@@ -277,6 +277,22 @@ export interface ReactEditorMessages {
     deviceIdHelper: string;
     deviceName: string;
     deviceNamePlaceholder: string;
+    selectDevice: string;
+    searchDevices: string;
+    manualBinding: string;
+    noCatalog: string;
+    noCandidates: string;
+    noMatches: string;
+    loadingDevices: string;
+    loadingMore: string;
+    catalogError: string;
+    retryCatalog: string;
+    refreshCatalog: string;
+    moreDevices: string;
+    closeCatalog: string;
+    deviceFound: string;
+    deviceMissing: string;
+    deviceUnknown: string;
   };
   dataBindings: {
     title: string;
@@ -776,6 +792,22 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     deviceIdHelper: "用于数据订阅唯一标识",
     deviceName: "设备名称",
     deviceNamePlaceholder: "如 1号冷却塔",
+    selectDevice: "选择设备",
+    searchDevices: "搜索设备名称或 ID",
+    manualBinding: "高级：手动绑定",
+    noCatalog: "宿主未提供设备目录，请配置目录或使用手动绑定。",
+    noCandidates: "目录暂无设备",
+    noMatches: "没有匹配设备",
+    loadingDevices: "正在加载设备…",
+    loadingMore: "正在加载下一页…",
+    catalogError: "设备目录请求失败，原绑定已保留。",
+    retryCatalog: "重试",
+    refreshCatalog: "刷新目录",
+    moreDevices: "加载更多设备",
+    closeCatalog: "取消选择",
+    deviceFound: "已验证",
+    deviceMissing: "设备不存在",
+    deviceUnknown: "未验证",
   },
   dataBindings: {
     title: "动态测点挂载",

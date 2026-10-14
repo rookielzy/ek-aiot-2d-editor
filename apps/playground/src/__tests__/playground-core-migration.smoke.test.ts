@@ -145,7 +145,7 @@ describe("playground core migration smoke", () => {
         "replace",
       );
 
-      const modeSelect = root.querySelectorAll<HTMLSelectElement>("select")[0];
+      const modeSelect = root.querySelector<HTMLSelectElement>('select[aria-label="mode"]');
       if (!modeSelect) throw new Error("Mode select not found");
       modeSelect.value = "display";
       modeSelect.dispatchEvent(new Event("change"));

@@ -227,3 +227,13 @@ export type {
   RuntimeHttpDatasetMapping,
   RuntimeHttpDatasetRequest,
 } from "@ek-aiot/2d-editor-core";
+
+export { createStaticBindingCatalog } from "@ek-aiot/2d-editor-core";
+export type {
+  BindingCatalog,
+  CatalogDevice,
+  CatalogProperty,
+  CatalogQuery,
+  CatalogPage,
+  CatalogResolution,
+} from "@ek-aiot/2d-editor-core";

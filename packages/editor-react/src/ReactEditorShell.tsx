@@ -7,6 +7,7 @@ import {
   type AgentDiagnosticReceiver,
 } from "@ek-aiot/2d-editor-agent";
 import {
+  type BindingCatalog,
   type BindingValues,
   type ConnectionPortCatalog,
   type ConnectionPortEditIntent,
@@ -32,6 +33,8 @@ import {
 } from "@ek-aiot/2d-editor-core";
 import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+
+import { BindingCatalogProvider } from "./catalog/BindingCatalogContext";
 
 import { ShellTool } from "./components/ShellTool";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -112,6 +115,7 @@ export type ReactEditorShellProps = {
   layout?: EditorLayoutType;
   bindingValues?: BindingValues;
   materials?: MaterialItem[];
+  bindingCatalog?: BindingCatalog | null;
   connectionPortCatalog?: ConnectionPortCatalog;
   materialMergeStrategy?: MaterialMergeStrategyValue;
   hotkeys?: boolean;
@@ -876,31 +880,33 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
 
   return (
     <EditorControllerProvider controller={controller}>
-      <ReactEditorShellContent
-        theme={props.theme}
-        mode={props.mode}
-        accentColor={props.accentColor}
-        className={props.className}
-        style={props.style}
-        canvasClassName={props.canvasClassName}
-        canvasStyle={props.canvasStyle}
-        hotkeys={props.hotkeys}
-        messages={messages}
-        connectionPortCatalog={connectionPortCatalog}
-        uiTheme={props.uiTheme}
-        uiMessages={props.uiMessages}
-        onStageHandleChange={props.onStageHandleChange}
-        layout={props.layout}
-        runtimeDatasetVariables={props.runtimeDatasetVariables}
-        onRuntimeDatasetError={props.onRuntimeDatasetError}
-        onRuntimeDatasetConflict={props.onRuntimeDatasetConflict}
-        baseBindingValues={baseBindingValues}
-        agentConfig={agentConfig}
-        toolbarActions={props.toolbarActions}
-        renderPropertiesExtension={props.renderPropertiesExtension}
-        panels={props.panels}
-        onPanelsChange={props.onPanelsChange}
-      />
+      <BindingCatalogProvider catalog={props.bindingCatalog}>
+        <ReactEditorShellContent
+          theme={props.theme}
+          mode={props.mode}
+          accentColor={props.accentColor}
+          className={props.className}
+          style={props.style}
+          canvasClassName={props.canvasClassName}
+          canvasStyle={props.canvasStyle}
+          hotkeys={props.hotkeys}
+          messages={messages}
+          connectionPortCatalog={connectionPortCatalog}
+          uiTheme={props.uiTheme}
+          uiMessages={props.uiMessages}
+          onStageHandleChange={props.onStageHandleChange}
+          layout={props.layout}
+          runtimeDatasetVariables={props.runtimeDatasetVariables}
+          onRuntimeDatasetError={props.onRuntimeDatasetError}
+          onRuntimeDatasetConflict={props.onRuntimeDatasetConflict}
+          baseBindingValues={baseBindingValues}
+          agentConfig={agentConfig}
+          toolbarActions={props.toolbarActions}
+          renderPropertiesExtension={props.renderPropertiesExtension}
+          panels={props.panels}
+          onPanelsChange={props.onPanelsChange}
+        />
+      </BindingCatalogProvider>
     </EditorControllerProvider>
   );
 }

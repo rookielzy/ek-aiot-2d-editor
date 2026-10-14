@@ -81,6 +81,7 @@ import { useResolvedEditorTheme } from "./composables/useResolvedEditorTheme";
 import { provideEditorUiRuntime } from "./editorUiRuntimeContext";
 import { resolveEditorUiThemeTokens, toEditorCssVars } from "./resolveEditorUiTheme";
 import type {
+  BindingCatalog,
   ConnectionPortCatalog,
   ConnectionPortEditIntent,
   ConnectionPortEditTarget,
@@ -113,6 +114,7 @@ const props = withDefaults(
     locale?: EditorLocaleValue;
     messages?: DeepPartial<EditorMessages>;
     materials?: MaterialItem[];
+    bindingCatalog?: BindingCatalog | null;
     connectionPortCatalog?: ConnectionPortCatalog | null;
     materialMergeStrategy?: MaterialMergeStrategyValue;
     agent?: EditorAgentConfigInput | null;
@@ -131,6 +133,7 @@ const props = withDefaults(
     locale: EditorLocale.ZH_CN,
     messages: () => ({}),
     materials: () => [],
+    bindingCatalog: null,
     connectionPortCatalog: null,
     materialMergeStrategy: MaterialMergeStrategy.APPEND,
     agent: null,
@@ -166,8 +169,10 @@ const resolvedAgentConfig = shallowRef<ResolvedEditorAgentConfig>(
 const agentRuntime = shallowRef<EditorAgentRuntime | null>(null);
 const pendingAgentHighlights = shallowRef<readonly AgentHighlightCandidate[] | null>(null);
 const connectionPortEditTarget = shallowRef<ConnectionPortEditTarget | null>(null);
+const bindingCatalogEpoch = ref(0);
 const unsubscribePortEditDocumentChanges = store.subscribeDocumentChanges((event) => {
   if (event.kind === "lifecycle" || event.commandType === "document.replace") {
+    bindingCatalogEpoch.value++;
     connectionPortEditTarget.value = null;
   }
 });
@@ -415,6 +420,12 @@ const resolvedBindingValues = computed<BindingValues>(() => ({
 }));
 
 provideEditorUiRuntime({
+  get bindingCatalog() {
+    return props.bindingCatalog;
+  },
+  get bindingCatalogEpoch() {
+    return bindingCatalogEpoch.value;
+  },
   get themeMode() {
     return themeMode.value;
   },

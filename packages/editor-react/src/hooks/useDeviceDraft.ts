@@ -53,6 +53,10 @@ export function useDeviceDraft(params: {
   }
 
   return {
+    cancel: () => {
+      deviceIdSession.cancel();
+      deviceNameSession.cancel();
+    },
     draft: {
       deviceId: deviceIdSession.value,
       deviceName: deviceNameSession.value,

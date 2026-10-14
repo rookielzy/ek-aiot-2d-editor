@@ -6,6 +6,8 @@ import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance } from "../../../../types/schema";
 import { useDeviceDraft } from "../../../composables/useDeviceDraft";
+import DeviceCatalogPicker from "./DeviceCatalogPicker.vue";
+import type { CatalogDevice } from "@ek-aiot/2d-editor-core";
 
 const props = defineProps<{
   node: NodeInstance;
@@ -25,6 +27,23 @@ const { deviceId, deviceName } = useDeviceDraft({
     return store.patchNodeDeviceInfo({ id: props.node.id, deviceId, deviceName });
   },
 });
+const deviceIdValue = deviceId.value;
+const deviceNameValue = deviceName.value;
+function selectDevice(item: CatalogDevice) {
+  if (
+    !props.editable ||
+    store.selectedNodeIds.length !== 1 ||
+    store.selectedNodeIds[0] !== props.node.id
+  )
+    return;
+  deviceId.cancel();
+  deviceName.cancel();
+  store.patchNodeDeviceInfo({
+    id: props.node.id,
+    deviceId: item.deviceId,
+    deviceName: item.name?.trim() || props.node.businessData.deviceInfo.deviceName || "",
+  });
+}
 </script>
 
 <template>
@@ -44,30 +63,41 @@ const { deviceId, deviceName } = useDeviceDraft({
     </div>
 
     <div class="mt-2 space-y-2">
-      <label class="block">
-        <div :class="ui.fieldLabel">{{ deviceBindingMessages.deviceId }}</div>
-        <input
-          :class="ui.input"
-          type="text"
-          :aria-label="deviceBindingMessages.deviceId"
-          :placeholder="deviceBindingMessages.deviceIdPlaceholder"
-          :disabled="!editable"
-          :value="deviceId.value"
-          @input="deviceId.onInput(($event.target as HTMLInputElement).value)"
-          @blur="deviceId.onBlur"
-          @keydown="deviceId.onKeydown"
-        />
-        <div class="mt-1" :class="ui.helperText">{{ deviceBindingMessages.deviceIdHelper }}</div>
-      </label>
+      <DeviceCatalogPicker
+        :key="`${node.id}:${uiRuntime.bindingCatalogEpoch ?? 0}`"
+        :device-id="node.businessData.deviceInfo.deviceId ?? ''"
+        :name="node.businessData.deviceInfo.deviceName ?? ''"
+        :editable="editable"
+        @select="selectDevice"
+      />
+      <details>
+        <summary :class="ui.helperText">{{ deviceBindingMessages.manualBinding }}</summary>
+        <label class="block">
+          <div :class="ui.fieldLabel">{{ deviceBindingMessages.deviceId }}</div>
+          <input
+            :class="ui.input"
+            type="text"
+            :aria-label="deviceBindingMessages.deviceId"
+            :placeholder="deviceBindingMessages.deviceIdPlaceholder"
+            :disabled="!editable"
+            :value="deviceIdValue"
+            @input="deviceId.onInput(($event.target as HTMLInputElement).value)"
+            @blur="deviceId.onBlur"
+            @keydown="deviceId.onKeydown"
+          />
+          <div class="mt-1" :class="ui.helperText">{{ deviceBindingMessages.deviceIdHelper }}</div>
+        </label>
+      </details>
 
       <label class="block">
         <div :class="ui.fieldLabel">{{ deviceBindingMessages.deviceName }}</div>
         <input
           :class="ui.input"
           type="text"
+          :aria-label="deviceBindingMessages.deviceName"
           :placeholder="deviceBindingMessages.deviceNamePlaceholder"
           :disabled="!editable"
-          :value="deviceName.value"
+          :value="deviceNameValue"
           @input="deviceName.onInput(($event.target as HTMLInputElement).value)"
           @blur="deviceName.onBlur"
           @keydown="deviceName.onKeydown"

@@ -32,6 +32,11 @@ import {
   type TopologyFixtureId,
 } from "./topologyFixtures";
 
+import { createDemoBindingCatalog, type CatalogDemoMode } from "../../shared/bindingCatalogDemo";
+
+const catalogMode = ref<CatalogDemoMode>("static");
+const bindingCatalog = computed(() => createDemoBindingCatalog(catalogMode.value));
+
 type LayoutControlValue = "auto" | EditorLayoutType;
 type MaterialsPreset = "builtin-only" | "brand-complete" | "brand-missing" | "process-topology";
 
@@ -409,8 +414,18 @@ const behaviorHints = computed<string[]>(() => {
             <div class="grid grid-cols-1 gap-4 border-b border-slate-200 pb-5">
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label class="block text-xs font-medium text-slate-700">
+                  <div class="mb-1">设备目录</div>
+                  <select v-model="catalogMode" :class="playgroundInputClass">
+                    <option value="static">静态完整目录</option>
+                    <option value="remote">远程分页 · 100,000 设备</option>
+                    <option value="failure">远程首次失败（可重试）</option>
+                    <option value="none">无目录</option>
+                  </select>
+                </label>
+
+                <label class="block text-xs font-medium text-slate-700">
                   <div class="mb-1">mode</div>
-                  <select v-model="mode" :class="playgroundInputClass">
+                  <select v-model="mode" aria-label="mode" :class="playgroundInputClass">
                     <option :value="EditorMode.EDIT">edit</option>
                     <option :value="EditorMode.PREVIEW">preview</option>
                     <option :value="EditorMode.DISPLAY">display</option>
@@ -682,6 +697,7 @@ const behaviorHints = computed<string[]>(() => {
           :theme="theme"
           :locale="locale"
           :materials="runtimeMaterials"
+          :binding-catalog="bindingCatalog"
           :connection-port-catalog="connectionPortCatalog"
           :material-merge-strategy="materialStrategy"
           :store-id="mainStoreId"
@@ -707,6 +723,7 @@ const behaviorHints = computed<string[]>(() => {
               :theme="theme"
               :locale="locale"
               :materials="runtimeMaterials"
+              :binding-catalog="bindingCatalog"
               :connection-port-catalog="connectionPortCatalog"
               :material-merge-strategy="materialStrategy"
               :store-id="leftStoreId"
@@ -732,6 +749,7 @@ const behaviorHints = computed<string[]>(() => {
               :theme="theme"
               :locale="locale"
               :materials="runtimeMaterials"
+              :binding-catalog="bindingCatalog"
               :connection-port-catalog="connectionPortCatalog"
               :material-merge-strategy="materialStrategy"
               :store-id="rightStoreId"

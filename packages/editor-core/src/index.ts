@@ -223,3 +223,14 @@ export {
 export { isEditableTarget } from "./utils/dom";
 
 export { createShellHotkeyScope, restoreShellFocus } from "./utils/shellHotkeyScope";
+export { createStaticBindingCatalog } from "./catalog/bindingCatalog";
+export { createDeviceCatalogSession } from "./catalog/deviceCatalogSession";
+export type { DeviceCatalogSession, DeviceCatalogSnapshot } from "./catalog/deviceCatalogSession";
+export type {
+  BindingCatalog,
+  CatalogDevice,
+  CatalogProperty,
+  CatalogQuery,
+  CatalogPage,
+  CatalogResolution,
+} from "./catalog/bindingCatalog";

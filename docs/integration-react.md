@@ -491,3 +491,8 @@ Agent 的认证、传输与持久化仍由宿主负责。
 `python3 scripts/packaged-acceptance/run.py --consumers <目录> --chrome <Chromium 路径>`
 验证静态生产构建。脚本需要 Python Playwright。
 详见[双端验收记录](../.scratch/shell-ux/acceptance/14/README.md)。
+
+## 设备绑定目录
+
+`ReactEditorShell` 支持 `bindingCatalog`，与 Vue 使用同一框架无关契约、查询和精确身份解析语义。
+参见 [设备绑定目录接入](./integration.md#设备绑定目录)；可从 React 包导入 `BindingCatalog` 和 `createStaticBindingCatalog`。

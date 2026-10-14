@@ -381,6 +381,22 @@ export interface EditorMessages {
     deviceIdHelper: string;
     deviceName: string;
     deviceNamePlaceholder: string;
+    selectDevice: string;
+    searchDevices: string;
+    manualBinding: string;
+    noCatalog: string;
+    noCandidates: string;
+    noMatches: string;
+    loadingDevices: string;
+    loadingMore: string;
+    catalogError: string;
+    retryCatalog: string;
+    refreshCatalog: string;
+    moreDevices: string;
+    closeCatalog: string;
+    deviceFound: string;
+    deviceMissing: string;
+    deviceUnknown: string;
   };
   dataBindings: {
     title: string;
