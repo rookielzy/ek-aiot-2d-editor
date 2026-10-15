@@ -21,7 +21,7 @@ import {
   type EditorModeType,
   type EditorThemeModeType,
 } from "@ek-aiot/2d-editor";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 
 import { createPlaygroundAgentConfig } from "./fakeAgent";
 import { createHttpAgentConfig } from "./httpAgentTransport";
@@ -32,10 +32,29 @@ import {
   type TopologyFixtureId,
 } from "./topologyFixtures";
 
-import { createDemoBindingCatalog, type CatalogDemoMode } from "../../shared/bindingCatalogDemo";
+import {
+  createCatalogDemoStats,
+  createDemoBindingCatalog,
+  type CatalogDemoFailure,
+  type CatalogDemoMode,
+} from "../../shared/bindingCatalogDemo";
+
+/** "auto" keeps each mode's deterministic default; the rest override the emulated service policy. */
+type CatalogDelayControl = "auto" | "0" | "150" | "800";
+type CatalogFailureControl = "auto" | CatalogDemoFailure;
 
 const catalogMode = ref<CatalogDemoMode>("static");
-const bindingCatalog = computed(() => createDemoBindingCatalog(catalogMode.value));
+const catalogDelay = ref<CatalogDelayControl>("auto");
+const catalogFailure = ref<CatalogFailureControl>("auto");
+// Stable across catalog re-creation so the counters describe the whole acceptance session.
+const catalogStats = reactive(createCatalogDemoStats());
+const bindingCatalog = computed(() =>
+  createDemoBindingCatalog(catalogMode.value, {
+    delayMs: catalogDelay.value === "auto" ? undefined : Number(catalogDelay.value),
+    failure: catalogFailure.value === "auto" ? undefined : catalogFailure.value,
+    stats: catalogStats,
+  }),
+);
 
 type LayoutControlValue = "auto" | EditorLayoutType;
 type MaterialsPreset = "builtin-only" | "brand-complete" | "brand-missing" | "process-topology";
@@ -323,6 +342,12 @@ const behaviorHints = computed<string[]>(() => {
     );
   }
 
+  if (catalogMode.value === "remote" || catalogMode.value === "failure") {
+    hints.push(
+      "远程目录：用“远程延迟（模拟）”“目录错误”切换模拟延迟与失败重试；本抽屉里的“设备请求 / 测点请求 / 模拟远程等待”统计显示请求量受页大小与操作范围约束，不会为了本地过滤下载全部目录",
+    );
+  }
+
   if (multiInstance.value) {
     hints.push(
       `multi-instance=true；左右实例使用 \`${leftStoreId}\` / \`${rightStoreId}\` 独立 store`,
@@ -437,6 +462,26 @@ const behaviorHints = computed<string[]>(() => {
                 </label>
 
                 <label class="block text-xs font-medium text-slate-700">
+                  <div class="mb-1">远程延迟（模拟）</div>
+                  <select v-model="catalogDelay" :class="playgroundInputClass">
+                    <option value="auto">auto（默认 150ms）</option>
+                    <option value="0">0ms（本地即时）</option>
+                    <option value="150">150ms</option>
+                    <option value="800">800ms（慢速网络）</option>
+                  </select>
+                </label>
+
+                <label class="block text-xs font-medium text-slate-700">
+                  <div class="mb-1">目录错误</div>
+                  <select v-model="catalogFailure" :class="playgroundInputClass">
+                    <option value="auto">auto（failure 模式首次失败）</option>
+                    <option value="none">不注入错误</option>
+                    <option value="first">首次请求失败（可重试）</option>
+                    <option value="always">每次请求都失败</option>
+                  </select>
+                </label>
+
+                <label class="block text-xs font-medium text-slate-700">
                   <div class="mb-1">mode</div>
                   <select v-model="mode" aria-label="mode" :class="playgroundInputClass">
                     <option :value="EditorMode.EDIT">edit</option>
@@ -527,6 +572,26 @@ const behaviorHints = computed<string[]>(() => {
                 <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
                   <span class="font-medium text-slate-800">locale：</span>
                   <span>{{ locale }}</span>
+                </div>
+                <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                  <span class="font-medium text-slate-800">设备请求：</span>
+                  <span data-catalog-stats="device">
+                    {{ catalogStats.deviceRequests }} 次 / {{ catalogStats.devicePages }} 页 /
+                    {{ catalogStats.deviceItems }} 项
+                  </span>
+                </div>
+                <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                  <span class="font-medium text-slate-800">测点请求：</span>
+                  <span data-catalog-stats="property">
+                    {{ catalogStats.propertyRequests }} 次 / {{ catalogStats.propertyPages }} 页 /
+                    {{ catalogStats.propertyItems }} 项
+                  </span>
+                </div>
+                <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                  <span class="font-medium text-slate-800">模拟远程等待 / 错误：</span>
+                  <span data-catalog-stats="remote">
+                    {{ catalogStats.emulatedWaitMs }}ms / {{ catalogStats.errors }} 次
+                  </span>
                 </div>
               </div>
             </div>

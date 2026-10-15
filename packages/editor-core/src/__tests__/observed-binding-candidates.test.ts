@@ -50,6 +50,48 @@ describe("observed binding index", () => {
   });
 });
 
+describe("observed index at acceptance scale", () => {
+  it("keeps a large key set stable across high-frequency value churn without rebuilding", () => {
+    const values: Record<string, number> = {};
+    for (let device = 0; device < 1_000; device++)
+      for (let point = 0; point < 100; point++) values[`DEVICE_${device}:POINT_${point}`] = 0;
+    expect(Object.keys(values)).toHaveLength(100_000);
+    const index = createObservedBindingIndex({ limit: 500 });
+    expect(index.replaceKeys(Object.keys(values))).toBe(true);
+    expect(index.revision).toBe(1);
+    expect(index.size).toBe(500);
+    expect(index.truncated).toBe(true);
+
+    const signature = observedBindingKeySignature(values);
+    let rebuilds = 0;
+    for (let tick = 0; tick < 5; tick++) {
+      // Values churn constantly; the key set never changes, so the index must not rebuild.
+      values[`DEVICE_${tick}:POINT_0`] = tick;
+      if (index.replaceKeys(Object.keys(values))) rebuilds++;
+    }
+    expect(rebuilds).toBe(0);
+    expect(index.revision).toBe(1);
+    expect(observedBindingKeySignature(values)).toBe(signature);
+  });
+
+  it("keeps the merged catalog and observed list bounded on the first page", async () => {
+    const observed = createObservedBindingIndex({ limit: 500 });
+    const keys: string[] = [];
+    for (let device = 0; device < 2_000; device++) keys.push(`SEEN_${device}:POINT`);
+    observed.replaceKeys(keys);
+    const catalog = createStaticBindingCatalog({
+      devices: [{ deviceId: "CAT", name: "Catalog" }],
+    });
+    const session = createBindingCatalogPickerSession(catalog, undefined, observed);
+    await session.search("");
+    // One catalog page plus the bounded observed set, never the full 2,000 identities.
+    expect(session.getSnapshot().items.length).toBeLessThanOrEqual(50 + 500);
+    expect(observed.size).toBe(500);
+    expect(session.observedCount()).toBe(500);
+    session.dispose();
+  });
+});
+
 describe("picker session observed candidates", () => {
   function observedIndex(keys: readonly string[]) {
     const index = createObservedBindingIndex();

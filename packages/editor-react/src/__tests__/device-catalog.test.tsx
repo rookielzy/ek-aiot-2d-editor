@@ -10,6 +10,10 @@ import {
   createStaticBindingCatalog,
   type BindingCatalog,
   type BindingValues,
+  type CatalogDevice,
+  type CatalogPage,
+  type CatalogProperty,
+  type CatalogResolution,
   type DeepReadonly,
   type EditorDocument,
   type NodeInstance,
@@ -1497,6 +1501,127 @@ describe("device switch binding validation through the public shell", () => {
       await ui.flush();
       expect(ui.snapshot().nodes[0]!.businessData.deviceInfo.deviceId).toBe("next");
       expect(bindingRegion(ui.container).textContent).toContain("需重新选择");
+    } finally {
+      await ui.dispose();
+    }
+  });
+});
+
+describe("catalog race isolation across the public shell surfaces", () => {
+  it("keeps a slow search, a fast search and an abort-ignoring host isolated for device, measurement, rule and validation", async () => {
+    const pendingDevice: Array<{
+      signal: AbortSignal;
+      finish: (page: CatalogPage<CatalogDevice>) => void;
+    }> = [];
+    const pendingProperty: Array<{
+      signal: AbortSignal;
+      finish: (page: CatalogPage<CatalogProperty>) => void;
+    }> = [];
+    const pendingValidation: Array<{
+      deviceId: string;
+      propertyId: string;
+      settle: (result: CatalogResolution<CatalogProperty>) => void;
+    }> = [];
+    const catalog: BindingCatalog = {
+      queryDevices({ search, signal }) {
+        if (search === "slow")
+          return new Promise<CatalogPage<CatalogDevice>>((finish) =>
+            pendingDevice.push({ signal, finish }),
+          );
+        if (search === "fast")
+          return Promise.resolve({ items: [{ deviceId: "dev-fast", name: "Fast" }] });
+        return Promise.resolve({ items: [{ deviceId: "old", name: "Old" }] });
+      },
+      queryProperties({ search, signal }) {
+        if (search === "slow")
+          return new Promise<CatalogPage<CatalogProperty>>((finish) =>
+            pendingProperty.push({ signal, finish }),
+          );
+        if (search === "fast") return Promise.resolve({ items: [{ propertyId: "fast-point" }] });
+        return Promise.resolve({ items: [{ propertyId: "point-old" }] });
+      },
+      resolveProperty({ deviceId, propertyId }) {
+        return new Promise<CatalogResolution<CatalogProperty>>((settle) =>
+          pendingValidation.push({ deviceId, propertyId, settle }),
+        );
+      },
+    };
+    const ui = await mountCatalog(catalog);
+    const inputField = async (field: HTMLInputElement, value: string) => {
+      await ui.run(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          field,
+          value,
+        );
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 230));
+      });
+    };
+    const field = () => ui.container.querySelector<HTMLInputElement>('[role="combobox"]')!;
+    const optionIn = (label: string) =>
+      ui.container.querySelector<HTMLElement>(
+        `[role="listbox"][aria-label="${label}"] [role="option"]`,
+      )!;
+    try {
+      await ui.flush();
+
+      // Device: the fast search aborts the slow one, and the slow page never surfaces.
+      await ui.click(ui.trigger());
+      await inputField(field(), "slow");
+      await inputField(field(), "fast");
+      expect(pendingDevice[0]!.signal.aborted).toBe(true);
+      expect(optionIn("选择设备").textContent).toContain("dev-fast");
+      await ui.run(() => pendingDevice[0]!.finish({ items: [{ deviceId: "dev-stale" }] }));
+      expect(ui.container.textContent).not.toContain("dev-stale");
+      await ui.click(optionIn("选择设备"));
+      expect(ui.snapshot().nodes[0]!.businessData.deviceInfo.deviceId).toBe("dev-fast");
+
+      // Measurement: the same isolation on the device-scoped property query.
+      const measurementTrigger = ui.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="选择测点"]',
+      )!;
+      await ui.click(measurementTrigger);
+      await inputField(field(), "slow");
+      await inputField(field(), "fast");
+      expect(pendingProperty[0]!.signal.aborted).toBe(true);
+      expect(optionIn("选择测点").textContent).toContain("fast-point");
+      await ui.run(() => pendingProperty[0]!.finish({ items: [{ propertyId: "stale-point" }] }));
+      expect(ui.container.textContent).not.toContain("stale-point");
+      await ui.click(optionIn("选择测点"));
+      expect(ui.snapshot().nodes[0]!.businessData.dataBindings[0]!.propertyId).toBe("fast-point");
+
+      // Rule: the rule picker shares the same query boundary and therefore the same isolation.
+      await ui.click(ruleTrigger(ui.container, "透明度"));
+      const ruleField = () =>
+        ruleRegion(ui.container, "透明度").querySelector<HTMLInputElement>('[role="combobox"]')!;
+      await inputField(ruleField(), "slow");
+      await inputField(ruleField(), "fast");
+      expect(pendingProperty[1]!.signal.aborted).toBe(true);
+      expect(ruleOption(ui.container, "透明度").textContent).toContain("fast-point");
+      await ui.run(() => pendingProperty[1]!.finish({ items: [{ propertyId: "stale-rule" }] }));
+      expect(ruleRegion(ui.container, "透明度").textContent).not.toContain("stale-rule");
+      await ui.click(ruleOption(ui.container, "透明度"));
+      expect(rulePropertyId(ui.snapshot(), "opacity")).toBe("fast-point");
+
+      // Validation: drain the bounded queue so the current device's own answers confirm, and assert
+      // the previous device's authoritative answers never surface for the new device.
+      expect(pendingValidation.some((call) => call.deviceId === "old")).toBe(true);
+      for (let round = 0; round < 12 && pendingValidation.length > 0; round++) {
+        const batch = pendingValidation.splice(0);
+        for (const call of batch) {
+          call.settle(
+            call.deviceId === "old"
+              ? { status: "missing" }
+              : { status: "found", item: { propertyId: call.propertyId } },
+          );
+        }
+        await ui.flush();
+      }
+      expect(ui.snapshot().nodes[0]!.businessData.deviceInfo.deviceId).toBe("dev-fast");
+      expect(ui.container.textContent).toContain("目录已确认");
+      expect(ui.container.textContent).not.toContain("需重新选择");
     } finally {
       await ui.dispose();
     }
