@@ -397,6 +397,9 @@ export interface EditorMessages {
     deviceFound: string;
     deviceMissing: string;
     deviceUnknown: string;
+    observedBadge: string;
+    observedIncomplete: string;
+    noCandidatesHint: string;
   };
   dataBindings: {
     selectProperty: string;
@@ -410,6 +413,9 @@ export interface EditorMessages {
     propertyFound: string;
     propertyMissing: string;
     propertyUnknown: string;
+    observedBadge: string;
+    observedIncomplete: string;
+    noCandidatesHint: string;
     invalidPropertyId: string;
     confirmManual: string;
     cancelSelection: string;

@@ -90,7 +90,9 @@ import type {
   RuntimeHttpDatasetConnectorError,
 } from "@ek-aiot/2d-editor-core";
 import {
+  createObservedBindingIndex,
   createShellHotkeyScope,
+  observedBindingKeySignature,
   restoreShellFocus,
   createDefaultConnectionPortCatalog,
   resolveConnectionPortCatalog,
@@ -418,6 +420,38 @@ const resolvedBindingValues = computed<BindingValues>(() => ({
   ...props.bindingValues,
   ...runtimeDatasetPolling.values.value,
 }));
+// Edit-time successful data source responses published by the data sources drawer.
+const observedBindingValues = ref<BindingValues>({});
+function setObservedBindingValues(values: BindingValues): void {
+  observedBindingValues.value = values;
+}
+// Observed identities come only from host binding values and edit-time responses; display-mode
+// polling values are not candidates.
+const observedBindingSource = computed<BindingValues>(() => ({
+  ...props.bindingValues,
+  ...observedBindingValues.value,
+}));
+const observedBindingSignature = computed(() =>
+  observedBindingKeySignature(observedBindingSource.value),
+);
+const observedBindingIndex = shallowRef(createObservedBindingIndex());
+watch(
+  observedBindingSignature,
+  () => {
+    const index = createObservedBindingIndex();
+    index.replaceKeys(Object.keys(observedBindingSource.value));
+    observedBindingIndex.value = index;
+  },
+  { immediate: true, flush: "sync" },
+);
+// A new document discards edit-time observation context; host values still arrive via props.
+watch(
+  bindingCatalogEpoch,
+  () => {
+    observedBindingValues.value = {};
+  },
+  { flush: "sync" },
+);
 
 provideEditorUiRuntime({
   get bindingCatalog() {
@@ -425,6 +459,9 @@ provideEditorUiRuntime({
   },
   get bindingCatalogEpoch() {
     return bindingCatalogEpoch.value;
+  },
+  get observedBindingIndex() {
+    return observedBindingIndex.value;
   },
   get themeMode() {
     return themeMode.value;
@@ -774,6 +811,7 @@ watch(
           :editable="editable"
           :variables="runtimeDatasetVariables"
           :on-set-variable="setRuntimeDatasetSessionVariable"
+          :on-observed-binding-values-change="setObservedBindingValues"
           @close="closeDataSources"
           @restore-focus="restoreDataSourcesFocus"
         />

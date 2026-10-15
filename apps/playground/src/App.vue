@@ -243,6 +243,8 @@ const bindingValues = computed<BindingValues>(() => {
   return {
     "DEMO_1:temp_in": parseDemoBindingValue(tempInInput.value),
     "DEMO_1:temp_out": parseDemoBindingValue(tempOutInput.value),
+    // Observed-only identity: not in the demo catalog, so it shows up as an unverified candidate.
+    "FIELD_01:pressure": 42,
   };
 });
 
@@ -307,8 +309,12 @@ const behaviorHints = computed<string[]>(() => {
     hints.push(
       "bindingValues=true；通过抽屉里的 demo 按钮创建首个节点后，display 下会吃 `DEMO_1:*` 实时值",
     );
+    hints.push(
+      "观测候选：`FIELD_01:pressure` 不在目录中，设备/测点候选里会以“数据源观测”标注，且提示列表可能不完整",
+    );
   } else {
     hints.push("bindingValues=false；display 下仍回退 `--`");
+    hints.push("观测候选：无宿主值且目录为空时可观察“完全无候选”提示");
   }
 
   if (multiInstance.value) {

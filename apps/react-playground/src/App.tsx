@@ -96,7 +96,9 @@ export function App() {
   const initialDocument = useMemo(() => createSampleDocument(), [sampleVersion]);
   const runtimeMaterials = useMemo(() => createDemoMaterials(materialPreset), [materialPreset]);
   const bindingValues = useMemo<BindingValues>(() => {
-    return bindingValuesEnabled ? createRuntimeBindingValues(runtimeInputs) : {};
+    if (!bindingValuesEnabled) return {};
+    // Observed-only identity: not in the demo catalog, so it shows up as an unverified candidate.
+    return { ...createRuntimeBindingValues(runtimeInputs), "FIELD_01:pressure": 42 };
   }, [bindingValuesEnabled, runtimeInputs]);
 
   const layout = layoutControl === "auto" ? undefined : layoutControl;

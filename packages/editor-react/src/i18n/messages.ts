@@ -293,6 +293,9 @@ export interface ReactEditorMessages {
     deviceFound: string;
     deviceMissing: string;
     deviceUnknown: string;
+    observedBadge: string;
+    observedIncomplete: string;
+    noCandidatesHint: string;
   };
   dataBindings: {
     selectProperty: string;
@@ -306,6 +309,9 @@ export interface ReactEditorMessages {
     propertyFound: string;
     propertyMissing: string;
     propertyUnknown: string;
+    observedBadge: string;
+    observedIncomplete: string;
+    noCandidatesHint: string;
     invalidPropertyId: string;
     confirmManual: string;
     cancelSelection: string;
@@ -824,6 +830,9 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     deviceFound: "已验证",
     deviceMissing: "设备不存在",
     deviceUnknown: "未验证",
+    observedBadge: "数据源观测",
+    observedIncomplete: "含数据源已返回的观测候选，列表可能不完整",
+    noCandidatesHint: "配置或刷新数据源后，可作为观测候选显示",
   },
   dataBindings: {
     selectProperty: "选择测点",
@@ -837,6 +846,9 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     propertyFound: "目录已确认",
     propertyMissing: "需重新选择",
     propertyUnknown: "未验证",
+    observedBadge: "数据源观测",
+    observedIncomplete: "含数据源已返回的观测候选，列表可能不完整",
+    noCandidatesHint: "配置或刷新数据源后，可作为观测候选显示",
     invalidPropertyId: "测点标识不能包含冒号",
     confirmManual: "确认新增",
     cancelSelection: "取消",

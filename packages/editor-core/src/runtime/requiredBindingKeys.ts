@@ -1,17 +1,5 @@
 import type { EditorDocument } from "../types/schema";
-
-function isProtocolV1BindingKey(key: string): boolean {
-  if (key.length === 0) return false;
-  if (key !== key.trim()) return false;
-
-  const first = key.indexOf(":");
-  const last = key.lastIndexOf(":");
-
-  if (first <= 0 || first >= key.length - 1) return false;
-  if (first !== last) return false;
-
-  return true;
-}
+import { isProtocolV1BindingKey } from "./bindingKey";
 
 function buildDevicePropertyKey(params: { deviceId?: string; propertyId: string }): string | null {
   const deviceId = typeof params.deviceId === "string" ? params.deviceId.trim() : "";

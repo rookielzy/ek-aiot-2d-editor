@@ -6,6 +6,7 @@ import type {
   CatalogPage,
   CatalogResolution,
 } from "./bindingCatalog";
+import type { ObservedBindingIndex } from "./observedBindingCandidates";
 
 export interface CatalogSnapshot<T> {
   readonly items: readonly T[];
@@ -163,28 +164,61 @@ export interface CatalogPickerItem {
   readonly id: string;
   readonly name?: string;
   readonly unit?: string;
+  /** Where the candidate came from; observed entries are unverified identities. */
+  readonly source?: "catalog" | "observed";
 }
+/**
+ * Device and measurement pickers share one query boundary. Observed candidates are injected as a
+ * supplementary local source: they never replace catalog metadata and never claim verification.
+ */
 export function createBindingCatalogPickerSession(
   catalog: BindingCatalog | null | undefined,
   propertyDeviceId?: string,
+  observed?: ObservedBindingIndex | null,
 ) {
   function project(item: CatalogDevice | CatalogProperty): CatalogPickerItem {
     return {
       id: "deviceId" in item ? item.deviceId : item.propertyId,
       name: item.name,
       unit: "unit" in item ? item.unit : undefined,
+      source: "catalog",
     };
   }
   const property = propertyDeviceId !== undefined;
-  return createCatalogSession<CatalogPickerItem>(
+  const catalogQuery =
     catalog && (!property || catalog.queryProperties)
-      ? async (query) => {
+      ? async (query: CatalogQuery): Promise<CatalogPage<CatalogPickerItem>> => {
           const page = property
             ? await catalog.queryProperties!({ ...query, deviceId: propertyDeviceId! })
             : await catalog.queryDevices(query);
           return { ...page, items: page.items.map(project) };
         }
-      : undefined,
+      : undefined;
+  const observedIds = (): readonly string[] =>
+    observed ? (property ? observed.propertyIds(propertyDeviceId!) : observed.deviceIds()) : [];
+  const observedItems = observedIds();
+  // Observed identities are appended to the first page only; later catalog pages merge over them,
+  // so catalog metadata wins while an observed identity is never dropped by a page miss.
+  const query =
+    catalogQuery || observedItems.length > 0
+      ? async (input: CatalogQuery): Promise<CatalogPage<CatalogPickerItem>> => {
+          const page: CatalogPage<CatalogPickerItem> = catalogQuery
+            ? await catalogQuery(input)
+            : { items: [] };
+          if (input.cursor !== undefined) return page;
+          const search = input.search.trim().toLocaleLowerCase();
+          const seen = new Set(page.items.map((item) => item.id));
+          const items = [...page.items];
+          for (const id of observedIds()) {
+            if (seen.has(id) || !id.toLocaleLowerCase().includes(search)) continue;
+            seen.add(id);
+            items.push({ id, source: "observed" });
+          }
+          return { ...page, items };
+        }
+      : undefined;
+  const session = createCatalogSession<CatalogPickerItem>(
+    query,
     async (id, signal) => {
       const result = property
         ? await catalog?.resolveProperty?.({ deviceId: propertyDeviceId!, propertyId: id, signal })
@@ -195,6 +229,12 @@ export function createBindingCatalogPickerSession(
     },
     (item) => item.id,
   );
+  return {
+    ...session,
+    /** Whether this picker has any candidate source (catalog query or observed identities). */
+    hasQuery: query !== undefined,
+    observedCount: () => observedIds().length,
+  };
 }
 export type DeviceCatalogSnapshot = CatalogSnapshot<CatalogDevice>;
 export type DeviceCatalogSession = ReturnType<typeof createDeviceCatalogSession>;

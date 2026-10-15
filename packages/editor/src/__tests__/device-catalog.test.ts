@@ -16,6 +16,7 @@ import {
 } from "@ek-aiot/2d-editor-core";
 import EditorShell from "../app/EditorShell.vue";
 import { createEditorStore } from "../stores/editor.store";
+import type { BindingValues } from "../types/runtime";
 const stage = vi.hoisted(() => vi.fn());
 vi.mock("../canvas/createStage", async (original) => ({
   ...(await original<typeof import("../canvas/createStage")>()),
@@ -117,7 +118,7 @@ function createStageHandle(): StageHandle {
   };
 }
 
-async function mountCatalog(catalog?: BindingCatalog) {
+async function mountCatalog(catalog?: BindingCatalog, bindingValues?: BindingValues) {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -137,6 +138,7 @@ async function mountCatalog(catalog?: BindingCatalog) {
   document.body.append(container);
   const props = shallowReactive({
     bindingCatalog: catalog,
+    bindingValues: bindingValues ?? {},
     mode: "edit" as "edit" | "preview",
     layout: "full" as const,
   });
@@ -198,6 +200,10 @@ async function mountCatalog(catalog?: BindingCatalog) {
     setCatalog: (source?: BindingCatalog) =>
       run(() => {
         props.bindingCatalog = source;
+      }),
+    setBindingValues: (values: BindingValues) =>
+      run(() => {
+        props.bindingValues = values;
       }),
     dispose: () => {
       app.unmount();
@@ -1016,6 +1022,189 @@ describe("visual rule measurement selection through the public shell", () => {
       await ui.setReadonly();
       expect(ruleTrigger(ui.container, "透明度").disabled).toBe(true);
     } finally {
+      await ui.dispose();
+    }
+  });
+});
+
+describe("observed binding candidates through the public shell", () => {
+  it("offers host binding values as observed candidates without any catalog", async () => {
+    const ui = await mountCatalog(undefined, {
+      "DEMO_1:temp_out": 7.1,
+      "DEMO_1:temp_in": 12.3,
+      "not-a-key": 1,
+      "two:colons:here": 2,
+      " spaced:key": 3,
+    });
+    try {
+      await ui.click(ui.trigger());
+      const options = ui.container.querySelectorAll<HTMLElement>(
+        '[role="listbox"][aria-label="选择设备"] [role="option"]',
+      );
+      expect(options).toHaveLength(1);
+      expect(options[0]!.textContent).toContain("DEMO_1");
+      expect(options[0]!.querySelector("[data-observed-badge]")).not.toBeNull();
+      expect(ui.container.querySelector("[data-observed-notice]")).not.toBeNull();
+      expect(ui.container.textContent).not.toContain("宿主未提供设备目录");
+      const before = structuredClone(ui.snapshot());
+      await ui.click(options[0]!);
+      expect(ui.snapshot().nodes[0]!.businessData.deviceInfo).toEqual({
+        isBound: true,
+        deviceId: "DEMO_1",
+        deviceName: "Custom",
+      });
+      // Observation proves the identity was received but never claims verification.
+      expect(ui.container.textContent).toContain("未验证");
+      await ui.undo();
+      expect(ui.snapshot()).toEqual(before);
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("merges catalog metadata with observed-only devices and drops them when the source changes", async () => {
+    const catalog = createStaticBindingCatalog({
+      devices: [
+        { deviceId: "CAT", name: "CatalogDevice" },
+        { deviceId: "DEMO_1", name: "演示设备" },
+      ],
+    });
+    const ui = await mountCatalog(catalog, {
+      "DEMO_1:temp_in": 1,
+      "GHOST:pressure": 2,
+    });
+    try {
+      await ui.click(ui.trigger());
+      const options = ui.container.querySelectorAll<HTMLElement>(
+        '[role="listbox"][aria-label="选择设备"] [role="option"]',
+      );
+      expect(options).toHaveLength(3);
+      // Same identity keeps catalog metadata and provenance even though it was also observed.
+      expect(options[1]!.textContent).toContain("演示设备");
+      expect(options[1]!.querySelector("[data-observed-badge]")).toBeNull();
+      // An observed-only identity is unverified and labeled.
+      expect(options[2]!.textContent).toContain("GHOST");
+      expect(options[2]!.querySelector("[data-observed-badge]")).not.toBeNull();
+      await ui.setBindingValues({});
+      await ui.click(ui.trigger());
+      const after = ui.container.querySelectorAll<HTMLElement>(
+        '[role="listbox"][aria-label="选择设备"] [role="option"]',
+      );
+      expect(after).toHaveLength(2);
+      expect(ui.container.textContent).not.toContain("GHOST");
+      expect(ui.container.querySelector("[data-observed-notice]")).toBeNull();
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("selects an observed measurement over a partial catalog and keeps custom metadata", async () => {
+    const catalog: BindingCatalog = {
+      queryDevices: async () => ({ items: [{ deviceId: "old" }] }),
+      queryProperties: async () => ({
+        items: [{ propertyId: "temperature", name: "Temperature" }],
+      }),
+    };
+    const ui = await mountCatalog(catalog, { "old:pressure": 3, "old:temperature": 1 });
+    const trigger = ui.container.querySelector<HTMLButtonElement>('button[aria-label="选择测点"]')!;
+    try {
+      const before = structuredClone(ui.snapshot());
+      await ui.click(trigger);
+      const options = ui.container.querySelectorAll<HTMLElement>(
+        '[role="listbox"][aria-label="选择测点"] [role="option"]',
+      );
+      expect(options).toHaveLength(2);
+      expect(options[0]!.textContent).toContain("Temperature");
+      expect(options[0]!.querySelector("[data-observed-badge]")).toBeNull();
+      expect(options[1]!.textContent).toContain("pressure");
+      expect(ui.container.querySelector("[data-observed-notice]")).not.toBeNull();
+      await ui.click(options[1]!);
+      const binding = ui.snapshot().nodes[0]!.businessData.dataBindings[0]!;
+      expect(binding.propertyId).toBe("pressure");
+      // No observed metadata is invented; the existing custom name/unit and layout are preserved.
+      expect(binding.propertyName).toBe("Temperature");
+      expect(binding.format.unit).toBe("°C");
+      expect(binding.relativeVisual).toEqual(
+        before.nodes[0]!.businessData.dataBindings[0]!.relativeVisual,
+      );
+      await ui.undo();
+      expect(ui.snapshot()).toEqual(before);
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("keeps observed candidates stable across value churn and clears them on document replace", async () => {
+    const ui = await mountCatalog(undefined, { "DEMO_1:temp_out": 1 });
+    try {
+      await ui.click(ui.trigger());
+      const first = ui.container.querySelector<HTMLElement>(
+        '[role="listbox"][aria-label="选择设备"] [role="option"]',
+      )!;
+      expect(first.textContent).toContain("DEMO_1");
+      // Same key set with a new value does not rebuild the session, so the picker stays open.
+      await ui.setBindingValues({ "DEMO_1:temp_out": 99 });
+      expect(ui.container.textContent).toContain("DEMO_1");
+      await ui.setBindingValues({});
+      await ui.click(ui.trigger());
+      expect(ui.container.textContent).toContain("宿主未提供设备目录");
+      expect(ui.container.querySelector("[data-observed-badge]")).toBeNull();
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("turns a successful edit-time data source test response into observed candidates", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ values: { "GHOST:pressure": 1 } }), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const ui = await mountCatalog(undefined);
+    try {
+      await ui.run(() => {
+        ui.store.addRuntimeHttpDataset({ name: "Runtime API" });
+      });
+      const dataset = ui.snapshot().runtimeDatasets![0]!;
+      await ui.run(() => {
+        ui.store.patchRuntimeHttpDataset({
+          dataset: {
+            ...dataset,
+            request: {
+              ...dataset.request,
+              method: "GET",
+              url: "https://api.test/live",
+              includeRequiredKeys: true,
+              requiredKeysParamName: "keys",
+            },
+            mapping: { mode: "object", objectPath: "values" },
+          },
+        });
+      });
+      await ui.click(ui.container.querySelector<HTMLButtonElement>('button[aria-label="数据源"]')!);
+      const drawer = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      await ui.click(
+        [...drawer.querySelectorAll<HTMLButtonElement>("button")].find(
+          (button) => button.textContent?.trim() === "测试当前",
+        )!,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await nextTick();
+      await ui.click(
+        [...drawer.querySelectorAll<HTMLButtonElement>("button")].find(
+          (button) => button.textContent?.trim() === "关闭",
+        )!,
+      );
+      await ui.click(ui.trigger());
+      expect(ui.container.textContent).toContain("GHOST");
+      expect(ui.container.querySelector("[data-observed-notice]")).not.toBeNull();
+      // A document switch discards the edit-time observation context.
+      await ui.replace();
+      await ui.click(ui.trigger());
+      expect(ui.container.textContent).not.toContain("GHOST");
+      expect(ui.container.textContent).toContain("宿主未提供设备目录");
+    } finally {
+      vi.unstubAllGlobals();
       await ui.dispose();
     }
   });

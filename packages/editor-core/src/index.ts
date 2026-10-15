@@ -240,3 +240,10 @@ export {
   createBindingCatalogPickerSession,
 } from "./catalog/deviceCatalogSession";
 export type { CatalogPickerItem, PropertyCatalogSession } from "./catalog/deviceCatalogSession";
+
+export {
+  createObservedBindingIndex,
+  observedBindingKeySignature,
+  DEFAULT_OBSERVED_BINDING_LIMIT,
+} from "./catalog/observedBindingCandidates";
+export type { ObservedBindingIndex } from "./catalog/observedBindingCandidates";

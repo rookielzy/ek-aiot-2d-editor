@@ -30,6 +30,8 @@ import {
   restoreShellFocus,
   createDefaultConnectionPortCatalog,
   resolveConnectionPortCatalog,
+  createObservedBindingIndex,
+  observedBindingKeySignature,
 } from "@ek-aiot/2d-editor-core";
 import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -159,6 +161,7 @@ type ReactEditorShellContentProps = Pick<
 > & {
   messages: ReactEditorMessages;
   baseBindingValues?: BindingValues;
+  onObservedBindingValuesChange: (values: BindingValues) => void;
   agentConfig?: AgentClientConfig<EditorDocument>;
 };
 
@@ -185,6 +188,7 @@ function ReactEditorShellContent({
   onRuntimeDatasetConflict,
   connectionPortCatalog,
   baseBindingValues,
+  onObservedBindingValuesChange,
   agentConfig,
 }: ReactEditorShellContentProps) {
   const controller = useEditorController();
@@ -774,6 +778,7 @@ function ReactEditorShellContent({
             variables={runtimeDatasetVariables}
             messages={messages}
             onSetVariable={setRuntimeDatasetSessionVariable}
+            onObservedValuesChange={onObservedBindingValuesChange}
             onClose={closeDataSources}
             onRestoreFocus={restoreDataSourcesFocus}
             theme={resolvedTheme}
@@ -878,9 +883,37 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
       ? (props.initialBindingValues ?? EMPTY_BINDING_VALUES)
       : undefined);
 
+  // Host values plus edit-time successful data source responses published by the drawer.
+  const [observedBindingValues, setObservedBindingValues] =
+    useState<BindingValues>(EMPTY_BINDING_VALUES);
+  const observedBindingSource = useMemo<BindingValues>(
+    () => ({ ...(baseBindingValues ?? EMPTY_BINDING_VALUES), ...observedBindingValues }),
+    [baseBindingValues, observedBindingValues],
+  );
+  const observedBindingSignature = useMemo(
+    () => observedBindingKeySignature(observedBindingSource),
+    [observedBindingSource],
+  );
+  const observedBindingValuesRef = useRef(observedBindingSource);
+  observedBindingValuesRef.current = observedBindingSource;
+  // Memoized on the key signature so value churn never rebuilds observed candidates.
+  const observedBindingIndex = useMemo(() => {
+    const index = createObservedBindingIndex();
+    index.replaceKeys(Object.keys(observedBindingValuesRef.current));
+    return index;
+  }, [observedBindingSignature]);
+  // A new document discards edit-time observation context; host values still arrive via props.
+  useEffect(() => {
+    return controller.subscribeDocumentChanges((event) => {
+      if (event.kind === "lifecycle" || event.commandType === "document.replace") {
+        setObservedBindingValues(EMPTY_BINDING_VALUES);
+      }
+    });
+  }, [controller]);
+
   return (
     <EditorControllerProvider controller={controller}>
-      <BindingCatalogProvider catalog={props.bindingCatalog}>
+      <BindingCatalogProvider catalog={props.bindingCatalog} observed={observedBindingIndex}>
         <ReactEditorShellContent
           theme={props.theme}
           mode={props.mode}
@@ -900,6 +933,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
           onRuntimeDatasetError={props.onRuntimeDatasetError}
           onRuntimeDatasetConflict={props.onRuntimeDatasetConflict}
           baseBindingValues={baseBindingValues}
+          onObservedBindingValuesChange={setObservedBindingValues}
           agentConfig={agentConfig}
           toolbarActions={props.toolbarActions}
           renderPropertiesExtension={props.renderPropertiesExtension}

@@ -33,8 +33,14 @@ const msg = computed(() => {
     deviceUnknown: property.propertyUnknown,
   };
 });
-let session = createBindingCatalogPickerSession(runtime.bindingCatalog, props.propertyDeviceId);
+let session = createBindingCatalogPickerSession(
+  runtime.bindingCatalog,
+  props.propertyDeviceId,
+  runtime.observedBindingIndex,
+);
 const state = shallowRef(session.getSnapshot());
+const hasQuery = shallowRef(session.hasQuery);
+const observedCount = shallowRef(session.observedCount());
 let unsubscribe = session.subscribe(() => {
   state.value = session.getSnapshot();
 });
@@ -69,14 +75,20 @@ function resolve() {
 }
 watch(() => props.selectedId, resolve, { immediate: true, flush: "sync" });
 watch(
-  () => [runtime.bindingCatalog, props.propertyDeviceId],
+  () => [runtime.bindingCatalog, props.propertyDeviceId, runtime.observedBindingIndex],
   () => {
     clearTimeout(timer);
     resolver?.abort();
     unsubscribe();
     session.dispose();
     open.value = false;
-    session = createBindingCatalogPickerSession(runtime.bindingCatalog, props.propertyDeviceId);
+    session = createBindingCatalogPickerSession(
+      runtime.bindingCatalog,
+      props.propertyDeviceId,
+      runtime.observedBindingIndex,
+    );
+    hasQuery.value = session.hasQuery;
+    observedCount.value = session.observedCount();
     state.value = session.getSnapshot();
     unsubscribe = session.subscribe(() => {
       state.value = session.getSnapshot();
@@ -225,14 +237,7 @@ function refresh() {
         @input="input(($event.target as HTMLInputElement).value)"
         @keydown="searchKey"
       />
-      <div
-        v-if="
-          !runtime.bindingCatalog ||
-          (propertyDeviceId !== undefined && !runtime.bindingCatalog.queryProperties)
-        "
-        role="status"
-        :class="ui.helperText"
-      >
+      <div v-if="!hasQuery" role="status" :class="ui.helperText">
         {{ msg.noCatalog }}
       </div>
       <template v-else>
@@ -251,6 +256,22 @@ function refresh() {
           :class="ui.helperText"
         >
           {{ query.trim() ? msg.noMatches : msg.noCandidates }}
+        </div>
+        <div
+          v-if="current && state.status === 'ready' && !items.length && !query.trim()"
+          role="status"
+          :class="ui.helperText"
+          data-no-candidates-hint
+        >
+          {{ msg.noCandidatesHint }}
+        </div>
+        <div
+          v-if="current && observedCount > 0"
+          role="status"
+          :class="ui.helperText"
+          data-observed-notice
+        >
+          {{ msg.observedIncomplete }}
         </div>
         <div
           :id="id"
@@ -282,6 +303,14 @@ function refresh() {
               <div class="truncate">{{ item.name || item.id }}</div>
               <div v-if="item.name" class="truncate" :class="ui.helperText">
                 {{ item.id }}
+              </div>
+              <div
+                v-if="item.source === 'observed'"
+                class="truncate"
+                :class="ui.helperText"
+                data-observed-badge
+              >
+                {{ msg.observedBadge }}
               </div>
             </div>
           </div>

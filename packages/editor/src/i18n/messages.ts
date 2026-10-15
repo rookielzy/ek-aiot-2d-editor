@@ -372,6 +372,9 @@ export const ZH_CN_MESSAGES = {
     deviceFound: "已验证",
     deviceMissing: "设备不存在",
     deviceUnknown: "未验证",
+    observedBadge: "数据源观测",
+    observedIncomplete: "含数据源已返回的观测候选，列表可能不完整",
+    noCandidatesHint: "配置或刷新数据源后，可作为观测候选显示",
   },
   dataBindings: {
     selectProperty: "选择测点",
@@ -385,6 +388,9 @@ export const ZH_CN_MESSAGES = {
     propertyFound: "目录已确认",
     propertyMissing: "需重新选择",
     propertyUnknown: "未验证",
+    observedBadge: "数据源观测",
+    observedIncomplete: "含数据源已返回的观测候选，列表可能不完整",
+    noCandidatesHint: "配置或刷新数据源后，可作为观测候选显示",
     invalidPropertyId: "测点标识不能包含冒号",
     confirmManual: "确认新增",
     cancelSelection: "取消",
@@ -920,6 +926,10 @@ export const EN_US_MESSAGES = {
     deviceFound: "Verified",
     deviceMissing: "Device does not exist",
     deviceUnknown: "Unverified",
+    observedBadge: "Observed",
+    observedIncomplete:
+      "Includes candidates observed from the data source; the list may be incomplete",
+    noCandidatesHint: "Configure or refresh the data source to surface observed candidates",
   },
   dataBindings: {
     selectProperty: "Select measurement",
@@ -933,6 +943,10 @@ export const EN_US_MESSAGES = {
     propertyFound: "Confirmed by catalog",
     propertyMissing: "Select again",
     propertyUnknown: "Unverified",
+    observedBadge: "Observed",
+    observedIncomplete:
+      "Includes candidates observed from the data source; the list may be incomplete",
+    noCandidatesHint: "Configure or refresh the data source to surface observed candidates",
     invalidPropertyId: "Measurement IDs cannot contain a colon",
     confirmManual: "Confirm addition",
     cancelSelection: "Cancel",

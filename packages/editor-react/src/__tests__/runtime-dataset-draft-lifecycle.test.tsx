@@ -39,6 +39,7 @@ function DrawerHarness({ controller }: { controller: ReturnType<typeof createEdi
       variables={{}}
       messages={DEFAULT_REACT_EDITOR_MESSAGES}
       onSetVariable={() => {}}
+      onObservedValuesChange={() => {}}
       onClose={() => {}}
       onRestoreFocus={() => {}}
       theme="light"

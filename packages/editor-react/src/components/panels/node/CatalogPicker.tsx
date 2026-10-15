@@ -36,10 +36,10 @@ export function CatalogPicker({
   messages: ReactEditorMessages["deviceBinding"];
   onSelect: (item: CatalogPickerItem) => void;
 }) {
-  const { catalog, scope } = useContext(BindingCatalogContext);
+  const { catalog, scope, observed } = useContext(BindingCatalogContext);
   const session = useMemo(
-    () => createBindingCatalogPickerSession(catalog, propertyDeviceId),
-    [catalog, scope, propertyDeviceId],
+    () => createBindingCatalogPickerSession(catalog, propertyDeviceId, observed),
+    [catalog, scope, propertyDeviceId, observed],
   );
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   const [resolutionRevision, setResolutionRevision] = useState(0);
@@ -203,7 +203,7 @@ export function CatalogPicker({
               }
             }}
           />
-          {!catalog || (propertyDeviceId !== undefined && !catalog.queryProperties) ? (
+          {!session.hasQuery ? (
             <span role="status">{msg.noCatalog}</span>
           ) : (
             <>
@@ -225,6 +225,16 @@ export function CatalogPicker({
               )}
               {current && state.status === "ready" && !items.length && (
                 <span role="status">{query.trim() ? msg.noMatches : msg.noCandidates}</span>
+              )}
+              {current && state.status === "ready" && !items.length && !query.trim() && (
+                <span role="status" data-no-candidates-hint>
+                  {msg.noCandidatesHint}
+                </span>
+              )}
+              {current && session.observedCount() > 0 && (
+                <span role="status" data-observed-notice>
+                  {msg.observedIncomplete}
+                </span>
               )}
               <div
                 ref={list}
@@ -266,6 +276,9 @@ export function CatalogPicker({
                     >
                       <div>{item.name || item.id}</div>
                       {item.name && <small>{item.id}</small>}
+                      {item.source === "observed" && (
+                        <small data-observed-badge>{msg.observedBadge}</small>
+                      )}
                     </div>
                   ))}
                 </div>

@@ -1,4 +1,4 @@
-import type { BindingCatalog } from "@ek-aiot/2d-editor-core";
+import type { BindingCatalog, ObservedBindingIndex } from "@ek-aiot/2d-editor-core";
 import { createContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { useEditorController } from "../hooks/useEditorController";
 
@@ -6,13 +6,16 @@ export const BindingCatalogContext = createContext<{
   catalog?: BindingCatalog | null;
   epoch: number;
   scope?: object;
+  observed?: ObservedBindingIndex | null;
 }>({ epoch: 0 });
 
 export function BindingCatalogProvider({
   catalog,
+  observed,
   children,
 }: {
   catalog?: BindingCatalog | null;
+  observed?: ObservedBindingIndex | null;
   children: ReactNode;
 }) {
   const controller = useEditorController();
@@ -24,7 +27,7 @@ export function BindingCatalogProvider({
     });
   }, [controller]);
   return (
-    <BindingCatalogContext.Provider value={{ catalog, epoch, scope: controller }}>
+    <BindingCatalogContext.Provider value={{ catalog, epoch, scope: controller, observed }}>
       {children}
     </BindingCatalogContext.Provider>
   );

@@ -9,11 +9,13 @@ import {
   EditorSchemaVersion,
   createStaticBindingCatalog,
   type BindingCatalog,
+  type BindingValues,
   type DeepReadonly,
   type EditorDocument,
   type NodeInstance,
   type RuntimeVisualRuleTargetType,
   type StageHandle,
+  RuntimeHttpDatasetMethod,
   createStage,
 } from "@ek-aiot/2d-editor-core";
 import { ReactEditorShell } from "../ReactEditorShell";
@@ -190,7 +192,7 @@ describe("device catalog through ReactEditorShell", () => {
   });
 });
 
-async function mountCatalog(catalog?: BindingCatalog) {
+async function mountCatalog(catalog?: BindingCatalog, initialBindingValues?: BindingValues) {
   vi.mocked(createStage).mockReturnValue(createMockStageHandle());
   const node = createRectNode("n1");
   node.businessData.deviceInfo = { isBound: true, deviceId: "old", deviceName: "Custom" };
@@ -198,7 +200,23 @@ async function mountCatalog(catalog?: BindingCatalog) {
     initialDocument: createDoc([node, createRectNode("n2")]),
     initialSession: { selectedNodeIds: ["n1"] },
   });
-  const view = await render(<ReactEditorShell controller={controller} bindingCatalog={catalog} />);
+  let catalogSource = catalog;
+  let bindingValues: BindingValues = initialBindingValues ?? {};
+  const view = await render(
+    <ReactEditorShell
+      controller={controller}
+      bindingCatalog={catalogSource}
+      bindingValues={bindingValues}
+    />,
+  );
+  const renderShell = () =>
+    view.root.render(
+      <ReactEditorShell
+        controller={controller}
+        bindingCatalog={catalogSource}
+        bindingValues={bindingValues}
+      />,
+    );
   const run = async (action: () => void) => {
     await act(async () => action());
   };
@@ -215,6 +233,7 @@ async function mountCatalog(catalog?: BindingCatalog) {
   };
   return {
     container: view.container,
+    controller,
     click,
     input,
     run,
@@ -247,9 +266,15 @@ async function mountCatalog(catalog?: BindingCatalog) {
         ),
       ),
     setCatalog: (source?: BindingCatalog) =>
-      run(() =>
-        view.root.render(<ReactEditorShell controller={controller} bindingCatalog={source} />),
-      ),
+      run(() => {
+        catalogSource = source;
+        renderShell();
+      }),
+    setBindingValues: (values: BindingValues) =>
+      run(() => {
+        bindingValues = values;
+        renderShell();
+      }),
     dispose: () =>
       run(() => {
         view.root.unmount();
@@ -1020,6 +1045,182 @@ describe("visual rule measurement selection through the public shell", () => {
       await ui.select("n1");
       await ui.setReadonly();
       expect(ruleTrigger(ui.container, "透明度").disabled).toBe(true);
+    } finally {
+      await ui.dispose();
+    }
+  });
+});
+
+describe("observed binding candidates through the public shell", () => {
+  it("offers host binding values as observed candidates without any catalog", async () => {
+    const ui = await mountCatalog(undefined, {
+      "DEMO_1:temp_out": 7.1,
+      "DEMO_1:temp_in": 12.3,
+      "not-a-key": 1,
+      "two:colons:here": 2,
+      " spaced:key": 3,
+    });
+    try {
+      await ui.click(ui.trigger());
+      const options = ui.container.querySelectorAll<HTMLElement>(
+        '[role="listbox"][aria-label="选择设备"] [role="option"]',
+      );
+      expect(options).toHaveLength(1);
+      expect(options[0]!.textContent).toContain("DEMO_1");
+      expect(options[0]!.querySelector("[data-observed-badge]")).not.toBeNull();
+      expect(ui.container.querySelector("[data-observed-notice]")).not.toBeNull();
+      expect(ui.container.textContent).not.toContain("宿主未提供设备目录");
+      const before = structuredClone(ui.exportDocument());
+      await ui.click(options[0]!);
+      expect(ui.snapshot().nodes[0]!.businessData.deviceInfo).toEqual({
+        isBound: true,
+        deviceId: "DEMO_1",
+        deviceName: "Custom",
+      });
+      expect(ui.container.textContent).toContain("未验证");
+      await ui.undo();
+      expect(ui.exportDocument()).toEqual(before);
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("merges catalog metadata with observed-only devices and drops them when the source changes", async () => {
+    const catalog = createStaticBindingCatalog({
+      devices: [
+        { deviceId: "CAT", name: "CatalogDevice" },
+        { deviceId: "DEMO_1", name: "演示设备" },
+      ],
+    });
+    const ui = await mountCatalog(catalog, { "DEMO_1:temp_in": 1, "GHOST:pressure": 2 });
+    try {
+      await ui.click(ui.trigger());
+      const options = ui.container.querySelectorAll<HTMLElement>(
+        '[role="listbox"][aria-label="选择设备"] [role="option"]',
+      );
+      expect(options).toHaveLength(3);
+      expect(options[1]!.textContent).toContain("演示设备");
+      expect(options[1]!.querySelector("[data-observed-badge]")).toBeNull();
+      expect(options[2]!.textContent).toContain("GHOST");
+      expect(options[2]!.querySelector("[data-observed-badge]")).not.toBeNull();
+      await ui.setBindingValues({});
+      await ui.click(ui.trigger());
+      const after = ui.container.querySelectorAll<HTMLElement>(
+        '[role="listbox"][aria-label="选择设备"] [role="option"]',
+      );
+      expect(after).toHaveLength(2);
+      expect(ui.container.textContent).not.toContain("GHOST");
+      expect(ui.container.querySelector("[data-observed-notice]")).toBeNull();
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("selects an observed measurement over a partial catalog and keeps custom metadata", async () => {
+    const catalog: BindingCatalog = {
+      queryDevices: async () => ({ items: [{ deviceId: "old" }] }),
+      queryProperties: async () => ({
+        items: [{ propertyId: "temperature", name: "Temperature" }],
+      }),
+    };
+    const ui = await mountCatalog(catalog, { "old:pressure": 3, "old:temperature": 1 });
+    const trigger = ui.container.querySelector<HTMLButtonElement>('button[aria-label="选择测点"]')!;
+    try {
+      const before = structuredClone(ui.exportDocument());
+      await ui.click(trigger);
+      const options = ui.container.querySelectorAll<HTMLElement>(
+        '[role="listbox"][aria-label="选择测点"] [role="option"]',
+      );
+      expect(options).toHaveLength(2);
+      expect(options[0]!.textContent).toContain("Temperature");
+      expect(options[0]!.querySelector("[data-observed-badge]")).toBeNull();
+      expect(options[1]!.textContent).toContain("pressure");
+      expect(ui.container.querySelector("[data-observed-notice]")).not.toBeNull();
+      await ui.click(options[1]!);
+      const binding = ui.exportDocument().nodes[0]!.businessData.dataBindings[0]!;
+      expect(binding.propertyId).toBe("pressure");
+      expect(binding.propertyName).toBe("Temperature");
+      expect(binding.format.unit).toBe("°C");
+      expect(binding.relativeVisual).toEqual(
+        before.nodes[0]!.businessData.dataBindings[0]!.relativeVisual,
+      );
+      await ui.undo();
+      expect(ui.exportDocument()).toEqual(before);
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("keeps observed candidates stable across value churn and clears them on document replace", async () => {
+    const ui = await mountCatalog(undefined, { "DEMO_1:temp_out": 1 });
+    try {
+      await ui.click(ui.trigger());
+      expect(
+        ui.container.querySelector<HTMLElement>(
+          '[role="listbox"][aria-label="选择设备"] [role="option"]',
+        )!.textContent,
+      ).toContain("DEMO_1");
+      await ui.setBindingValues({ "DEMO_1:temp_out": 99 });
+      expect(ui.container.textContent).toContain("DEMO_1");
+      await ui.setBindingValues({});
+      await ui.click(ui.trigger());
+      expect(ui.container.textContent).toContain("宿主未提供设备目录");
+      expect(ui.container.querySelector("[data-observed-badge]")).toBeNull();
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("turns a successful edit-time data source test response into observed candidates", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ values: { "GHOST:pressure": 1 } }), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const ui = await mountCatalog(undefined);
+    try {
+      await ui.run(() => {
+        ui.controller.actions.addRuntimeHttpDataset({ name: "Runtime API" });
+      });
+      const dataset = ui.exportDocument().runtimeDatasets![0]!;
+      await ui.run(() => {
+        ui.controller.actions.patchRuntimeHttpDataset({
+          dataset: {
+            ...dataset,
+            request: {
+              ...dataset.request,
+              method: RuntimeHttpDatasetMethod.GET,
+              url: "https://api.test/live",
+              includeRequiredKeys: true,
+              requiredKeysParamName: "keys",
+            },
+            mapping: { mode: "object", objectPath: "values" },
+          },
+        });
+      });
+      await ui.click(
+        [...ui.container.querySelectorAll("button")].find(
+          (button) => button.textContent === "数据源",
+        )!,
+      );
+      const drawer = document.querySelector('[role="dialog"]')!;
+      await ui.click(
+        [...drawer.querySelectorAll("button")].find((button) => button.textContent === "测试当前")!,
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      await ui.click(
+        [...drawer.querySelectorAll("button")].find((button) => button.textContent === "关闭")!,
+      );
+      await ui.click(ui.trigger());
+      expect(ui.container.textContent).toContain("GHOST");
+      expect(ui.container.querySelector("[data-observed-notice]")).not.toBeNull();
+      // A document switch discards the edit-time observation context.
+      await ui.replace();
+      await ui.click(ui.trigger());
+      expect(ui.container.textContent).not.toContain("GHOST");
+      expect(ui.container.textContent).toContain("宿主未提供设备目录");
     } finally {
       await ui.dispose();
     }

@@ -1,5 +1,9 @@
-import type { RuntimeDatasetVariableValues, RuntimeHttpDataset } from "@ek-aiot/2d-editor-core";
-import { useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
+import type {
+  BindingValues,
+  RuntimeDatasetVariableValues,
+  RuntimeHttpDataset,
+} from "@ek-aiot/2d-editor-core";
+import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
 import { Sheet, SheetPortal, SheetOverlay, SheetContent, SheetTitle } from "../ui/sheet";
 
 import { useEditorController } from "../../hooks/useEditorController";
@@ -20,6 +24,7 @@ export type DataSourcesDrawerProps = {
   variables: RuntimeDatasetVariableValues;
   messages: ReactEditorMessages;
   onSetVariable: (name: string, value: string) => void;
+  onObservedValuesChange: (values: BindingValues) => void;
   onClose: () => void;
   onRestoreFocus: () => void;
   theme: string;
@@ -35,6 +40,7 @@ export function DataSourcesDrawer({
   variables,
   messages,
   onSetVariable,
+  onObservedValuesChange,
   onClose,
   onRestoreFocus,
   theme,
@@ -67,6 +73,13 @@ export function DataSourcesDrawer({
   useLayoutEffect(() => {
     testSession.cancelPendingTests();
   }, [open, drafts.selectedDatasetId]);
+
+  // Successful edit-time test responses become observed binding candidates for the pickers.
+  const observedValues = testSession.mergedValues;
+  useEffect(() => {
+    onObservedValuesChange(observedValues);
+  }, [onObservedValuesChange, observedValues]);
+  useEffect(() => () => onObservedValuesChange({}), [onObservedValuesChange]);
 
   const selectedDataset =
     datasets.find((dataset) => dataset.id === drafts.selectedDatasetId) ?? null;

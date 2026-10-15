@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch, ref } from "vue";
+import { computed, watch, ref, onScopeDispose } from "vue";
 import {
   Sheet,
   SheetPortal,
@@ -19,12 +19,14 @@ import DatasetMappingForm from "./DatasetMappingForm.vue";
 import DatasetRequestForm from "./DatasetRequestForm.vue";
 import DatasetTestPreview from "./DatasetTestPreview.vue";
 import type { RuntimeDatasetVariableValues } from "@ek-aiot/2d-editor-core";
+import type { BindingValues } from "../../../types/runtime";
 
 const props = defineProps<{
   open: boolean;
   editable: boolean;
   variables: RuntimeDatasetVariableValues;
   onSetVariable: (name: string, value: string) => void;
+  onObservedBindingValuesChange: (values: BindingValues) => void;
 }>();
 
 const emit = defineEmits<{
@@ -127,6 +129,13 @@ watch(
   () => testSession.cancelPendingTests(),
   { flush: "sync" },
 );
+// Successful edit-time test responses become observed binding candidates for the pickers.
+watch(
+  () => testSession.mergedValues.value,
+  (values) => props.onObservedBindingValuesChange(values),
+  { immediate: true, flush: "sync" },
+);
+onScopeDispose(() => props.onObservedBindingValuesChange({}));
 </script>
 
 <template>

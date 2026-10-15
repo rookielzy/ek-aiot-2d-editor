@@ -5,6 +5,7 @@ import type {
   BindingCatalog,
   ConnectionPortCatalog,
   ConnectionPortEditTarget,
+  ObservedBindingIndex,
 } from "@ek-aiot/2d-editor-core";
 import type {
   EditorLocale,
@@ -22,6 +23,7 @@ export interface EditorUiRuntime {
   cssVars: EditorCssVars;
   bindingCatalog?: BindingCatalog | null;
   bindingCatalogEpoch?: number;
+  observedBindingIndex?: ObservedBindingIndex | null;
   connectionPortCatalog?: ConnectionPortCatalog;
   connectionPortEditTarget: ConnectionPortEditTarget | null;
   setConnectionPortEditTarget: (target: ConnectionPortEditTarget | null) => void;
