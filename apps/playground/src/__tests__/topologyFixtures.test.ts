@@ -33,6 +33,7 @@ describe("playground process topology fixtures", () => {
       "crossing",
       "v1-visual-pipe",
       "device-rules",
+      "binding-validation",
     ]);
 
     for (const fixture of TOPOLOGY_FIXTURE_OPTIONS) {

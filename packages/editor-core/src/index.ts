@@ -238,6 +238,8 @@ export type {
 export {
   createPropertyCatalogSession,
   createBindingCatalogPickerSession,
+  toCatalogPickerItem,
+  projectCatalogResolution,
 } from "./catalog/deviceCatalogSession";
 export type { CatalogPickerItem, PropertyCatalogSession } from "./catalog/deviceCatalogSession";
 
@@ -247,3 +249,13 @@ export {
   DEFAULT_OBSERVED_BINDING_LIMIT,
 } from "./catalog/observedBindingCandidates";
 export type { ObservedBindingIndex } from "./catalog/observedBindingCandidates";
+
+export {
+  createBindingValidationSession,
+  DEFAULT_BINDING_VALIDATION_CONCURRENCY,
+  DEFAULT_BINDING_VALIDATION_CACHE_LIMIT,
+} from "./catalog/bindingValidation";
+export type {
+  BindingValidationRequest,
+  BindingValidationSession,
+} from "./catalog/bindingValidation";

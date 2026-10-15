@@ -3,6 +3,7 @@ import { inject, provide, type InjectionKey } from "vue";
 import type { EditorCssVars, EditorUiThemeTokens } from "./resolveEditorUiTheme";
 import type {
   BindingCatalog,
+  BindingValidationSession,
   ConnectionPortCatalog,
   ConnectionPortEditTarget,
   ObservedBindingIndex,
@@ -24,6 +25,7 @@ export interface EditorUiRuntime {
   bindingCatalog?: BindingCatalog | null;
   bindingCatalogEpoch?: number;
   observedBindingIndex?: ObservedBindingIndex | null;
+  bindingValidation?: BindingValidationSession | null;
   connectionPortCatalog?: ConnectionPortCatalog;
   connectionPortEditTarget: ConnectionPortEditTarget | null;
   setConnectionPortEditTarget: (target: ConnectionPortEditTarget | null) => void;

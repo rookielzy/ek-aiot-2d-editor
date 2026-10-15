@@ -202,6 +202,7 @@ export function App() {
                   <option value="static">静态完整目录</option>
                   <option value="remote">远程分页 · 100,000 设备</option>
                   <option value="failure">远程首次失败（可重试）</option>
+                  <option value="validation">切换设备验证（存在 / 缺失 / 未验证）</option>
                   <option value="none">无目录</option>
                 </select>
               </label>

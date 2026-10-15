@@ -192,10 +192,15 @@ describe("device catalog through ReactEditorShell", () => {
   });
 });
 
-async function mountCatalog(catalog?: BindingCatalog, initialBindingValues?: BindingValues) {
+async function mountCatalog(
+  catalog?: BindingCatalog,
+  initialBindingValues?: BindingValues,
+  configure?: (node: NodeInstance) => void,
+) {
   vi.mocked(createStage).mockReturnValue(createMockStageHandle());
   const node = createRectNode("n1");
   node.businessData.deviceInfo = { isBound: true, deviceId: "old", deviceName: "Custom" };
+  configure?.(node);
   const controller = createEditorController({
     initialDocument: createDoc([node, createRectNode("n2")]),
     initialSession: { selectedNodeIds: ["n1"] },
@@ -220,6 +225,11 @@ async function mountCatalog(catalog?: BindingCatalog, initialBindingValues?: Bin
   const run = async (action: () => void) => {
     await act(async () => action());
   };
+  const flush = async () => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
   const click = async (element: HTMLElement) => run(() => element.click());
   const input = async (value: string) => {
     const field = view.container.querySelector<HTMLInputElement>('[role="combobox"]')!;
@@ -237,6 +247,7 @@ async function mountCatalog(catalog?: BindingCatalog, initialBindingValues?: Bin
     click,
     input,
     run,
+    flush,
     trigger: () =>
       view.container.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!,
     switchDeviceThenSelect: (option: HTMLElement) =>
@@ -1221,6 +1232,271 @@ describe("observed binding candidates through the public shell", () => {
       await ui.click(ui.trigger());
       expect(ui.container.textContent).not.toContain("GHOST");
       expect(ui.container.textContent).toContain("宿主未提供设备目录");
+    } finally {
+      await ui.dispose();
+    }
+  });
+});
+
+describe("device switch binding validation through the public shell", () => {
+  function bindingRegion(container: HTMLElement): HTMLElement {
+    const region = container.querySelector<HTMLElement>('section[aria-label="Temperature"]');
+    if (!region) throw new Error("Missing measurement binding region");
+    return region;
+  }
+  function withFillRule(propertyId: string): (node: NodeInstance) => void {
+    return (node) => {
+      node.runtimeStyle = {
+        visualRules: [
+          ...(node.runtimeStyle?.visualRules ?? []),
+          {
+            id: "rule-fill",
+            propertyId,
+            target: "fill",
+            mode: "boolean",
+            cases: [
+              { when: true, value: "#22c55e" },
+              { when: false, value: "#ef4444" },
+            ],
+          },
+        ],
+      };
+    };
+  }
+
+  it("keeps every binding, rule and display config and merges the request shared by two references", async () => {
+    const calls: Array<{ deviceId: string; propertyId: string }> = [];
+    const catalog: BindingCatalog = {
+      queryDevices: async () => ({
+        items: [
+          { deviceId: "old", name: "Old" },
+          { deviceId: "next", name: "Next" },
+        ],
+      }),
+      queryProperties: async () => ({ items: [] }),
+      async resolveProperty({ deviceId, propertyId }) {
+        calls.push({ deviceId, propertyId });
+        return { status: "found", item: { propertyId } };
+      },
+    };
+    const ui = await mountCatalog(catalog, undefined, (node) => {
+      node.runtimeStyle!.visualRules![0]!.propertyId = "temperature";
+    });
+    try {
+      const before = structuredClone(ui.snapshot());
+      await ui.run(() =>
+        ui.controller.actions.patchNodeDeviceInfo({
+          id: "n1",
+          deviceId: "next",
+          deviceName: "Next",
+        }),
+      );
+      await ui.flush();
+      expect(bindingRegion(ui.container).textContent).toContain("目录已确认");
+      expect(ruleRegion(ui.container, "透明度").textContent).toContain("目录已确认");
+      expect(
+        calls.filter((call) => call.deviceId === "next" && call.propertyId === "temperature"),
+      ).toHaveLength(1);
+      const after = ui.snapshot();
+      expect(after.nodes[0]!.businessData.deviceInfo).toEqual({
+        isBound: true,
+        deviceId: "next",
+        deviceName: "Next",
+      });
+      expect(after.nodes[0]!.businessData.dataBindings).toEqual(
+        before.nodes[0]!.businessData.dataBindings,
+      );
+      expect(after.nodes[0]!.runtimeStyle).toEqual(before.nodes[0]!.runtimeStyle);
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("shows found, confirmed-missing and unverified for the switched device", async () => {
+    const catalog: BindingCatalog = {
+      queryDevices: async () => ({
+        items: [
+          { deviceId: "old", name: "Old" },
+          { deviceId: "next", name: "Next" },
+        ],
+      }),
+      queryProperties: async () => ({ items: [] }),
+      async resolveProperty({ deviceId, propertyId }) {
+        if (deviceId !== "next") return { status: "found", item: { propertyId } };
+        if (propertyId === "temperature") return { status: "found", item: { propertyId } };
+        if (propertyId === "running") return { status: "missing" };
+        throw new Error("offline");
+      },
+    };
+    const ui = await mountCatalog(catalog, undefined, withFillRule("alarm"));
+    try {
+      const before = structuredClone(ui.snapshot());
+      await ui.flush();
+      expect(bindingRegion(ui.container).textContent).toContain("目录已确认");
+      await ui.run(() =>
+        ui.controller.actions.patchNodeDeviceInfo({
+          id: "n1",
+          deviceId: "next",
+          deviceName: "Next",
+        }),
+      );
+      await ui.flush();
+      expect(bindingRegion(ui.container).textContent).toContain("目录已确认");
+      expect(ruleRegion(ui.container, "透明度").textContent).toContain("需重新选择");
+      expect(ruleRegion(ui.container, "填充").textContent).toContain("未验证");
+      const after = ui.snapshot();
+      expect(after.nodes[0]!.businessData.dataBindings).toEqual(
+        before.nodes[0]!.businessData.dataBindings,
+      );
+      expect(after.nodes[0]!.runtimeStyle).toEqual(before.nodes[0]!.runtimeStyle);
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("never turns an empty searched page or no match into confirmed absence", async () => {
+    const catalog: BindingCatalog = {
+      queryDevices: async () => ({ items: [{ deviceId: "old" }] }),
+      queryProperties: async () => ({ items: [] }),
+      async resolveProperty({ propertyId }) {
+        return propertyId === "temperature"
+          ? { status: "found", item: { propertyId } }
+          : { status: "missing" };
+      },
+    };
+    const ui = await mountCatalog(catalog);
+    try {
+      await ui.flush();
+      expect(bindingRegion(ui.container).textContent).toContain("目录已确认");
+      expect(ruleRegion(ui.container, "透明度").textContent).toContain("需重新选择");
+      const trigger = ui.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="选择测点"]',
+      )!;
+      await ui.click(trigger);
+      expect(ui.container.textContent).toContain("目录暂无测点");
+      await ui.input("zzz");
+      expect(ui.container.textContent).toContain("没有匹配测点");
+      // A page miss is not authoritative absence, so the binding stays confirmed.
+      expect(bindingRegion(ui.container).textContent).toContain("目录已确认");
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("keeps validation aligned with the document across device switch undo and redo", async () => {
+    const catalog: BindingCatalog = {
+      queryDevices: async () => ({
+        items: [
+          { deviceId: "old", name: "Old" },
+          { deviceId: "next", name: "Next" },
+        ],
+      }),
+      queryProperties: async () => ({ items: [] }),
+      async resolveProperty({ deviceId, propertyId }) {
+        return deviceId === "next"
+          ? { status: "missing" }
+          : { status: "found", item: { propertyId } };
+      },
+    };
+    const ui = await mountCatalog(catalog);
+    try {
+      const before = structuredClone(ui.snapshot());
+      await ui.flush();
+      expect(bindingRegion(ui.container).textContent).toContain("目录已确认");
+      await ui.run(() =>
+        ui.controller.actions.patchNodeDeviceInfo({
+          id: "n1",
+          deviceId: "next",
+          deviceName: "Next",
+        }),
+      );
+      await ui.flush();
+      expect(bindingRegion(ui.container).textContent).toContain("需重新选择");
+      expect(ui.snapshot().nodes[0]!.businessData.dataBindings).toEqual(
+        before.nodes[0]!.businessData.dataBindings,
+      );
+      await ui.undo();
+      await ui.flush();
+      expect(ui.snapshot().nodes[0]!.businessData.deviceInfo.deviceId).toBe("old");
+      expect(bindingRegion(ui.container).textContent).toContain("目录已确认");
+      await ui.redo();
+      await ui.flush();
+      expect(ui.snapshot().nodes[0]!.businessData.deviceInfo.deviceId).toBe("next");
+      expect(bindingRegion(ui.container).textContent).toContain("需重新选择");
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("shows the same existence states for an advanced manual identifier", async () => {
+    const catalog: BindingCatalog = {
+      queryDevices: async () => ({ items: [{ deviceId: "old" }] }),
+      queryProperties: async () => ({ items: [] }),
+      async resolveProperty({ propertyId }) {
+        return propertyId === "ghost"
+          ? { status: "unknown" }
+          : { status: "found", item: { propertyId } };
+      },
+    };
+    const ui = await mountCatalog(catalog);
+    try {
+      const manual = [...ui.container.querySelectorAll<HTMLInputElement>("details input")].find(
+        (field) => field.value === "temperature",
+      )!;
+      await ui.run(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          manual,
+          "ghost",
+        );
+        manual.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await ui.run(() => {
+        manual.dispatchEvent(new Event("blur", { bubbles: true }));
+        manual.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      });
+      await ui.flush();
+      expect(ui.snapshot().nodes[0]!.businessData.dataBindings[0]!.propertyId).toBe("ghost");
+      // A partial/incomplete resolver result is "unverified", never "missing".
+      expect(bindingRegion(ui.container).textContent).toContain("未验证");
+    } finally {
+      await ui.dispose();
+    }
+  });
+
+  it("does not let a late previous-device validation overwrite the current device", async () => {
+    const pending: Array<{ deviceId: string; settle: (found: boolean) => void }> = [];
+    const catalog: BindingCatalog = {
+      queryDevices: async () => ({ items: [{ deviceId: "old" }, { deviceId: "next" }] }),
+      queryProperties: async () => ({ items: [] }),
+      resolveProperty({ deviceId, propertyId }) {
+        return new Promise((resolve) => {
+          pending.push({
+            deviceId,
+            settle: (found) =>
+              resolve(found ? { status: "found", item: { propertyId } } : { status: "missing" }),
+          });
+        });
+      },
+    };
+    const ui = await mountCatalog(catalog);
+    try {
+      await ui.flush();
+      await ui.run(() =>
+        ui.controller.actions.patchNodeDeviceInfo({
+          id: "n1",
+          deviceId: "next",
+          deviceName: "Next",
+        }),
+      );
+      await ui.flush();
+      for (const item of pending.filter((entry) => entry.deviceId === "next")) item.settle(false);
+      await ui.flush();
+      expect(bindingRegion(ui.container).textContent).toContain("需重新选择");
+      // The host ignored our abort; the stale "old" response must not overwrite the new device.
+      for (const item of pending.filter((entry) => entry.deviceId === "old")) item.settle(true);
+      await ui.flush();
+      expect(ui.snapshot().nodes[0]!.businessData.deviceInfo.deviceId).toBe("next");
+      expect(bindingRegion(ui.container).textContent).toContain("需重新选择");
     } finally {
       await ui.dispose();
     }

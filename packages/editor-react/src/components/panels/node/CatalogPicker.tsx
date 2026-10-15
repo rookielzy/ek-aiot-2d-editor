@@ -1,5 +1,6 @@
 import {
   createBindingCatalogPickerSession,
+  projectCatalogResolution,
   type CatalogPickerItem,
   type CatalogResolution,
 } from "@ek-aiot/2d-editor-core";
@@ -36,7 +37,7 @@ export function CatalogPicker({
   messages: ReactEditorMessages["deviceBinding"];
   onSelect: (item: CatalogPickerItem) => void;
 }) {
-  const { catalog, scope, observed } = useContext(BindingCatalogContext);
+  const { catalog, scope, observed, validation } = useContext(BindingCatalogContext);
   const session = useMemo(
     () => createBindingCatalogPickerSession(catalog, propertyDeviceId, observed),
     [catalog, scope, propertyDeviceId, observed],
@@ -71,12 +72,19 @@ export function CatalogPicker({
   useEffect(() => {
     const request = new AbortController();
     setResolution({ status: "unknown" });
-    if (selectedId)
-      void session.resolve(selectedId, request.signal).then((result) => {
+    if (selectedId) {
+      const shared = propertyDeviceId !== undefined ? validation : undefined;
+      const pending = shared
+        ? shared
+            .resolve({ deviceId: propertyDeviceId!, propertyId: selectedId })
+            .then(projectCatalogResolution)
+        : session.resolve(selectedId, request.signal);
+      void pending.then((result) => {
         if (!request.signal.aborted) setResolution(result);
       });
+    }
     return () => request.abort();
-  }, [session, selectedId, resolutionRevision]);
+  }, [session, validation, propertyDeviceId, selectedId, resolutionRevision]);
   useLayoutEffect(() => {
     if (open) search.current?.focus();
   }, [open]);
@@ -139,6 +147,7 @@ export function CatalogPicker({
             setActive(0);
             setScroll(0);
             void session.search("");
+            setResolutionRevision((value) => value + 1);
           }
         }}
       >
@@ -302,6 +311,7 @@ export function CatalogPicker({
                   setActive(0);
                   setScroll(0);
                   if (list.current) list.current.scrollTop = 0;
+                  if (propertyDeviceId !== undefined) validation?.invalidate(propertyDeviceId);
                   void session.search(query, true);
                   setResolutionRevision((value) => value + 1);
                 }}

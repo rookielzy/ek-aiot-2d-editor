@@ -167,6 +167,22 @@ export interface CatalogPickerItem {
   /** Where the candidate came from; observed entries are unverified identities. */
   readonly source?: "catalog" | "observed";
 }
+export function toCatalogPickerItem(item: CatalogDevice | CatalogProperty): CatalogPickerItem {
+  return {
+    id: "deviceId" in item ? item.deviceId : item.propertyId,
+    name: item.name,
+    unit: "unit" in item ? item.unit : undefined,
+    source: "catalog",
+  };
+}
+/** Projects an exact catalog resolution into the picker's presentation shape. */
+export function projectCatalogResolution(
+  result: CatalogResolution<CatalogProperty>,
+): CatalogResolution<CatalogPickerItem> {
+  return result.status === "found"
+    ? { status: "found", item: toCatalogPickerItem(result.item) }
+    : { status: result.status };
+}
 /**
  * Device and measurement pickers share one query boundary. Observed candidates are injected as a
  * supplementary local source: they never replace catalog metadata and never claim verification.
@@ -176,14 +192,7 @@ export function createBindingCatalogPickerSession(
   propertyDeviceId?: string,
   observed?: ObservedBindingIndex | null,
 ) {
-  function project(item: CatalogDevice | CatalogProperty): CatalogPickerItem {
-    return {
-      id: "deviceId" in item ? item.deviceId : item.propertyId,
-      name: item.name,
-      unit: "unit" in item ? item.unit : undefined,
-      source: "catalog",
-    };
-  }
+  const project = toCatalogPickerItem;
   const property = propertyDeviceId !== undefined;
   const catalogQuery =
     catalog && (!property || catalog.queryProperties)

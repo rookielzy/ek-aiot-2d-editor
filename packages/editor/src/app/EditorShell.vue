@@ -91,6 +91,7 @@ import type {
 } from "@ek-aiot/2d-editor-core";
 import {
   createObservedBindingIndex,
+  createBindingValidationSession,
   createShellHotkeyScope,
   observedBindingKeySignature,
   restoreShellFocus,
@@ -172,6 +173,19 @@ const agentRuntime = shallowRef<EditorAgentRuntime | null>(null);
 const pendingAgentHighlights = shallowRef<readonly AgentHighlightCandidate[] | null>(null);
 const connectionPortEditTarget = shallowRef<ConnectionPortEditTarget | null>(null);
 const bindingCatalogEpoch = ref(0);
+// Exact existence checks for already configured identifiers, shared across every picker so a
+// measurement referenced by a binding and a rule resolves once. Transient: never written to the document.
+const bindingValidation = shallowRef(createBindingValidationSession(props.bindingCatalog));
+watch(
+  () => props.bindingCatalog,
+  (catalog) => {
+    bindingValidation.value.dispose();
+    bindingValidation.value = createBindingValidationSession(catalog);
+  },
+);
+watch(bindingCatalogEpoch, () => {
+  bindingValidation.value.invalidate();
+});
 const unsubscribePortEditDocumentChanges = store.subscribeDocumentChanges((event) => {
   if (event.kind === "lifecycle" || event.commandType === "document.replace") {
     bindingCatalogEpoch.value++;
@@ -463,6 +477,9 @@ provideEditorUiRuntime({
   get observedBindingIndex() {
     return observedBindingIndex.value;
   },
+  get bindingValidation() {
+    return bindingValidation.value;
+  },
   get themeMode() {
     return themeMode.value;
   },
@@ -607,6 +624,7 @@ onBeforeUnmount(() => {
   shellResizeObserver?.disconnect();
   unsubscribePortEditDocumentChanges();
   agentRuntime.value?.dispose();
+  bindingValidation.value.dispose();
   disposeEditorOwner(store, owner);
 });
 

@@ -2,6 +2,7 @@
 import { computed, onMounted, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from "vue";
 import {
   createBindingCatalogPickerSession,
+  projectCatalogResolution,
   type CatalogPickerItem,
   type CatalogResolution,
 } from "@ek-aiot/2d-editor-core";
@@ -68,10 +69,16 @@ function resolve() {
   resolver = new AbortController();
   const request = resolver;
   resolution.value = { status: "unknown" };
-  if (props.selectedId)
-    void session.resolve(props.selectedId, request.signal).then((result) => {
-      if (!request.signal.aborted) resolution.value = result;
-    });
+  if (!props.selectedId) return;
+  const validation = props.propertyDeviceId === undefined ? undefined : runtime.bindingValidation;
+  const pending = validation
+    ? validation
+        .resolve({ deviceId: props.propertyDeviceId!, propertyId: props.selectedId })
+        .then(projectCatalogResolution)
+    : session.resolve(props.selectedId, request.signal);
+  void pending.then((result) => {
+    if (!request.signal.aborted) resolution.value = result;
+  });
 }
 watch(() => props.selectedId, resolve, { immediate: true, flush: "sync" });
 watch(
@@ -127,6 +134,7 @@ async function toggle() {
   active.value = 0;
   scroll.value = 0;
   void session.search("");
+  resolve();
   await nextTick();
   searchInput.value?.focus();
 }
@@ -189,6 +197,8 @@ function refresh() {
   active.value = 0;
   scroll.value = 0;
   if (list.value) list.value.scrollTop = 0;
+  if (props.propertyDeviceId !== undefined)
+    runtime.bindingValidation?.invalidate(props.propertyDeviceId);
   void session.search(query.value, true);
   resolve();
 }

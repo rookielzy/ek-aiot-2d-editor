@@ -317,6 +317,12 @@ const behaviorHints = computed<string[]>(() => {
     hints.push("观测候选：无宿主值且目录为空时可观察“完全无候选”提示");
   }
 
+  if (catalogMode.value === "validation") {
+    hints.push(
+      "切换设备验证：加载“切换设备绑定验证”fixture，把设备改成 `SWITCH_1`，可见 `temp_in` 目录已确认、`temp_out` 需重新选择、`alarm` 未验证；自定义名称/单位/布局与规则配置保持不变",
+    );
+  }
+
   if (multiInstance.value) {
     hints.push(
       `multi-instance=true；左右实例使用 \`${leftStoreId}\` / \`${rightStoreId}\` 独立 store`,
@@ -425,6 +431,7 @@ const behaviorHints = computed<string[]>(() => {
                     <option value="static">静态完整目录</option>
                     <option value="remote">远程分页 · 100,000 设备</option>
                     <option value="failure">远程首次失败（可重试）</option>
+                    <option value="validation">切换设备验证（存在 / 缺失 / 未验证）</option>
                     <option value="none">无目录</option>
                   </select>
                 </label>
