@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { createV1VisualPipeFixtureJson } from "../../../editor-core/src/headless/manualTopologyFixtures";
 import { createApp, nextTick, reactive, h } from "vue";
 import { createPinia, setActivePinia } from "pinia";
@@ -165,7 +166,7 @@ async function mountDatasetShell(
   );
   const pinia = createPinia();
   setActivePinia(pinia);
-  const store = createEditorStore(`dataset-contract-${crypto.randomUUID()}`)();
+  const store = createEditorStore(`dataset-contract-${createUuid()}`)();
   createStageMock.mockReturnValue(createStageHandle());
   const container = document.createElement("div");
   document.body.append(container);
@@ -468,7 +469,7 @@ describe("EditorShell layout, theme and real canvas bridge", () => {
     );
     const pinia = createPinia();
     setActivePinia(pinia);
-    const storeId = `shell-layout-${crypto.randomUUID()}`;
+    const storeId = `shell-layout-${createUuid()}`;
     const store = createEditorStore(storeId)();
     store.resetDocument(createDocument(), "test");
     const documentBefore = store.exportDocument();
@@ -526,7 +527,7 @@ describe("EditorShell layout, theme and real canvas bridge", () => {
     const pinia = createPinia();
     setActivePinia(pinia);
     const stores = [0, 1].map(() => {
-      const store = createEditorStore(`ownership-${crypto.randomUUID()}`)();
+      const store = createEditorStore(`ownership-${createUuid()}`)();
       store.resetDocument(createDocument(), "test");
       return store;
     });
@@ -839,7 +840,7 @@ it("searches localized materials without changing the document", async () => {
   );
   const pinia = createPinia();
   setActivePinia(pinia);
-  const store = createEditorStore(`resources-${crypto.randomUUID()}`)();
+  const store = createEditorStore(`resources-${createUuid()}`)();
   const stage = createStageHandle();
   createStageMock.mockReturnValue(stage);
   const container = document.createElement("div");
@@ -885,7 +886,7 @@ it.each(["append", "replace"] as const)(
     );
     const pinia = createPinia();
     setActivePinia(pinia);
-    const store = createEditorStore(`material-drop-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`material-drop-${createUuid()}`)();
     store.resetDocument(createDocument(), "test");
     const stage = createStageHandle();
     vi.mocked(stage.clientToWorldPoint).mockReturnValue({ x: 300, y: 220 });
@@ -1030,7 +1031,7 @@ it.each(["edit", "preview", "display"] as const)(
     );
     const pinia = createPinia();
     setActivePinia(pinia);
-    const store = createEditorStore(`missing-material-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`missing-material-${createUuid()}`)();
     const doc = createDocument();
     doc.nodes[0]!.type = "missing-material";
     store.resetDocument(doc, "test");
@@ -1101,7 +1102,7 @@ it("edits appearance through the public shell with undo and rejects empty opacit
   );
   const pinia = createPinia();
   setActivePinia(pinia);
-  const store = createEditorStore(`properties-${crypto.randomUUID()}`)();
+  const store = createEditorStore(`properties-${createUuid()}`)();
   store.resetDocument(createDocument(), "test");
   createStageMock.mockReturnValue(createStageHandle());
   const container = document.createElement("div");
@@ -1597,7 +1598,7 @@ it("shows routing diagnostics without changing the route or adding history", asy
   );
   const pinia = createPinia();
   setActivePinia(pinia);
-  const store = createEditorStore(`route-diagnostics-${crypto.randomUUID()}`)();
+  const store = createEditorStore(`route-diagnostics-${createUuid()}`)();
   const document = createDocument();
   const route = document.nodes.find((n) => n.id === "route")!;
   if (route.geometryData?.kind !== "connection_route") throw new Error("Missing route");
@@ -1639,7 +1640,7 @@ it.each([false, true])(
     );
     const pinia = createPinia();
     setActivePinia(pinia);
-    const store = createEditorStore(`promotion-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`promotion-${createUuid()}`)();
     const doc = createDocument();
     doc.topologicalConnections = [];
     doc.nodes = doc.nodes.filter((n) => n.id !== "route");
@@ -1741,7 +1742,7 @@ it("edits stable port facts through the shell and retains unavailable historical
   );
   const pinia = createPinia();
   setActivePinia(pinia);
-  const store = createEditorStore(`ports-${crypto.randomUUID()}`)();
+  const store = createEditorStore(`ports-${createUuid()}`)();
   const doc = createDocument();
   doc.nodes = doc.nodes.filter((n) => n.id !== "route");
   doc.topologicalConnections = [];
@@ -1817,7 +1818,7 @@ it("commits pipe color and width through appearance commands and cancels invalid
   );
   const pinia = createPinia();
   setActivePinia(pinia);
-  const store = createEditorStore(`pipe-style-${crypto.randomUUID()}`)();
+  const store = createEditorStore(`pipe-style-${createUuid()}`)();
   const doc = createDocument();
   const node = {
     ...doc.nodes[2]!,

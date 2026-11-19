@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { createApp, h, type Component } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it, vi } from "vitest";
@@ -24,7 +25,7 @@ describe("panel control lifecycle wiring", () => {
 
   it("makes pipe terminal handlers inert after Escape, global/owner cancellation, and unmount", () => {
     setActivePinia(createPinia());
-    const store = createEditorStore(`pipe-draft-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`pipe-draft-${createUuid()}`)();
     const runtime = getEditorStoreRuntime(store);
     if (!runtime) throw new Error("Missing editor store runtime");
     const owner = {};

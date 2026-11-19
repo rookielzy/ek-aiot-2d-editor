@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import type {
   DataBindingItem,
   NodeInstance,
@@ -110,7 +111,7 @@ export function normalizeDataBindingItem(
       ? (raw.format as Partial<DataBindingItem["format"]>)
       : {};
 
-  const id = typeof raw.id === "string" && raw.id.length > 0 ? raw.id : crypto.randomUUID();
+  const id = typeof raw.id === "string" && raw.id.length > 0 ? raw.id : createUuid();
   const propertyId = typeof raw.propertyId === "string" ? raw.propertyId.trim() : "";
   const propertyName = typeof raw.propertyName === "string" ? raw.propertyName.trim() : "";
 

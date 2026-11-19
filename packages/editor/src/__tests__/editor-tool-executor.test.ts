@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it, vi } from "vitest";
 
@@ -31,7 +32,7 @@ function createNode(id: string, name: string, x: number): NodeInstance {
 
 function createHarness() {
   setActivePinia(createPinia());
-  const store = createEditorStore(`agent-tools-${crypto.randomUUID()}`)();
+  const store = createEditorStore(`agent-tools-${createUuid()}`)();
   const canvas = structuredClone(store.exportDocument().canvas);
   store.resetDocument(
     {

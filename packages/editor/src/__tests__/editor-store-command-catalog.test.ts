@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it } from "vitest";
 
@@ -6,7 +7,7 @@ import { createEditorStore } from "../stores/editor.store";
 describe("editor store command catalog", () => {
   it("keeps persistent actions command-backed and returns their result union", () => {
     setActivePinia(createPinia());
-    const store = createEditorStore(`catalog-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`catalog-${createUuid()}`)();
 
     const persistentActions = [
       "setCanvasSizeMode",
@@ -33,7 +34,7 @@ describe("editor store command catalog", () => {
 
   it("does not expose legacy history or ambiguous document mutation actions", () => {
     setActivePinia(createPinia());
-    const store = createEditorStore(`negative-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`negative-${createUuid()}`)();
     expect("history" in store).toBe(false);
     expect("checkpointHistory" in store).toBe(false);
     expect("applyDocument" in store).toBe(false);

@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 
@@ -1568,7 +1569,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
     const application = createApplication({
       conversationSettings: { thinkingMode: "disabled", reasoningEffort: "max" },
       ids: {
-        eventId: () => crypto.randomUUID(),
+        eventId: createUuid,
         turnId: () => turnIds.shift() ?? "unexpected-turn",
         messageId: () => messageIds.shift() ?? "unexpected-message",
       },

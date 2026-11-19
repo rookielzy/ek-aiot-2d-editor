@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { createPinia, setActivePinia } from "pinia";
 import { createApp, defineComponent, h, nextTick } from "vue";
 import { afterEach, describe, expect, it } from "vitest";
@@ -117,7 +118,7 @@ function mountEditor(
 } {
   const pinia = createPinia();
   setActivePinia(pinia);
-  const store = createEditorStore(`node-name-${crypto.randomUUID()}`)();
+  const store = createEditorStore(`node-name-${createUuid()}`)();
   expect(
     store.resetDocument(options.document ?? buildDocument([buildNode("node-a", "原名称")]), "test"),
   ).toMatchObject({ status: "applied" });

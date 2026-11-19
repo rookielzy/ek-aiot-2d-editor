@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,7 +11,7 @@ describe("store stage projection", () => {
   });
 
   it("shares a JSON-only preview between hosts without changing the canonical document", () => {
-    const store = createEditorStore(`projection-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`projection-${createUuid()}`)();
     const runtime = getEditorStoreRuntime(store);
     if (!runtime) throw new Error("Missing editor store runtime");
     const coordinator = runtime.controlDraftCoordinator;
@@ -34,7 +35,7 @@ describe("store stage projection", () => {
   });
 
   it("clears the projection as part of a changed commit and owner cleanup is local", () => {
-    const store = createEditorStore(`projection-commit-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`projection-commit-${createUuid()}`)();
     const runtime = getEditorStoreRuntime(store);
     if (!runtime) throw new Error("Missing editor store runtime");
     const ownerA = {};

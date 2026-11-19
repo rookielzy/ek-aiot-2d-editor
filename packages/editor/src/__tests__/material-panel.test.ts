@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { createPinia, setActivePinia } from "pinia";
 import { createApp, defineComponent, h, nextTick } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -68,7 +69,7 @@ function mountPanel(options: { nodes: NodeInstance[]; editable?: boolean }): {
 } {
   const pinia = createPinia();
   setActivePinia(pinia);
-  const store = createEditorStore(`material-panel-${crypto.randomUUID()}`)();
+  const store = createEditorStore(`material-panel-${createUuid()}`)();
   expect(store.resetDocument(buildDocument(options.nodes), "test")).toMatchObject({
     status: "applied",
   });

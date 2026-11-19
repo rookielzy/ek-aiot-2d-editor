@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it } from "vitest";
 
@@ -6,7 +7,7 @@ import { createEditorStore } from "../stores/editor.store";
 describe("editor store notifications", () => {
   it("updates projections before forwarding one document event", () => {
     setActivePinia(createPinia());
-    const store = createEditorStore(`events-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`events-${createUuid()}`)();
     const seen: number[] = [];
     store.subscribeDocumentChanges((event) => {
       seen.push(event.revision);

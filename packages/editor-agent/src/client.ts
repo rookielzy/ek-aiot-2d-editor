@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import {
   AGENT_PROTOCOL_V2,
   AGENT_TOOL_CATALOG_VERSION,
@@ -230,10 +231,6 @@ export interface CreateAgentClientOptions<TDocument = unknown> {
   writeLeaseRenewIntervalMs?: number;
 }
 
-function defaultCreateId(): string {
-  return globalThis.crypto.randomUUID();
-}
-
 function rejected(acceptance: { status: string; outcome?: string }): boolean {
   return acceptance.status === "rejected" || acceptance.outcome === "rejected";
 }
@@ -342,8 +339,8 @@ export function createAgentClient<TDocument = unknown>(
       timeline: AgentTimelineItem[];
     }
   >();
-  const createId = options.createId ?? defaultCreateId;
-  const ownerId = options.ownerId ?? defaultCreateId();
+  const createId = options.createId ?? createUuid;
+  const ownerId = options.ownerId ?? createUuid();
   const clock = options.clock ?? (() => new Date());
   const writeLeaseRenewIntervalMs = options.writeLeaseRenewIntervalMs ?? 10_000;
   if (!Number.isSafeInteger(writeLeaseRenewIntervalMs) || writeLeaseRenewIntervalMs < 1) {

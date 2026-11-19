@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { computed, createApp, h, nextTick, ref, type Component } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it, vi } from "vitest";
@@ -124,7 +125,7 @@ describe("useRuntimeDatasetDrafts", () => {
 
   it("切换、全局取消与失焦不会让旧 dataset field 草稿延迟提交", async () => {
     setActivePinia(createPinia());
-    const store = createEditorStore(`dataset-draft-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`dataset-draft-${createUuid()}`)();
     const runtime = getEditorStoreRuntime(store);
     if (!runtime) throw new Error("Missing editor store runtime");
     const owner = {};

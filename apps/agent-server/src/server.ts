@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createUuid } from "@ek-aiot/uuid";
 import { performance } from "node:perf_hooks";
 
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
@@ -126,7 +126,7 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
   const server = Fastify({
     forceCloseConnections: false,
     logger: false,
-    genReqId: () => randomUUID(),
+    genReqId: createUuid,
     requestIdHeader: false,
   });
   const eventPollIntervalMs = options.eventPollIntervalMs ?? 250;

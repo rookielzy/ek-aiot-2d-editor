@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { createPinia, setActivePinia } from "pinia";
 import { createApp, defineComponent, h, nextTick, ref } from "vue";
 import { describe, expect, it, vi } from "vitest";
@@ -74,7 +75,7 @@ function click(button: Element | null): void {
 describe("Vue connection ports panel", () => {
   it("creates the first port from a transient placement draft and cancels without mutation", async () => {
     setActivePinia(createPinia());
-    const store = createEditorStore(`connection-port-add-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`connection-port-add-${createUuid()}`)();
     const emptyNode = buildNode();
     delete emptyNode.connectionPorts;
     store.resetDocument(
@@ -172,7 +173,7 @@ describe("Vue connection ports panel", () => {
 
   it("enters, selects, commits once, cancels, and exits through canonical shell state", async () => {
     setActivePinia(createPinia());
-    const store = createEditorStore(`connection-ports-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`connection-ports-${createUuid()}`)();
     const historicalNode = buildNode();
     historicalNode.connectionPorts![0]!.category = "missing-category";
     historicalNode.connectionPorts![0]!.medium = "missing-medium";

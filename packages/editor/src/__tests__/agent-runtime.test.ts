@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 
@@ -257,7 +258,7 @@ function createBranchMaterials(): MaterialItem[] {
 
 function setupBranchRuntimeStore() {
   setActivePinia(createPinia());
-  const store = createEditorStore(`agent-runtime-branch-${crypto.randomUUID()}`)();
+  const store = createEditorStore(`agent-runtime-branch-${createUuid()}`)();
   store.resetDocument(
     {
       schemaVersion: EditorSchemaVersion,
@@ -1022,7 +1023,7 @@ describe("shared Agent client with Vue editor tools", () => {
 
   it("gates a large write on its exact Action Proposal before using the normal commit chain", async () => {
     setActivePinia(createPinia());
-    const store = createEditorStore(`agent-runtime-approval-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`agent-runtime-approval-${createUuid()}`)();
     const document = store.exportDocument();
     document.nodes = Array.from({ length: 10 }, (_, index) => ({
       id: `node-${String(index + 1)}`,
@@ -1431,7 +1432,7 @@ describe("shared Agent client with Vue editor tools", () => {
 
   it("commits one optimistic nodes.create effect before sending its Execution Receipt", async () => {
     setActivePinia(createPinia());
-    const store = createEditorStore(`agent-runtime-create-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`agent-runtime-create-${createUuid()}`)();
     store.setMaterials([
       {
         type: "text_multi",
@@ -1671,7 +1672,7 @@ describe("shared Agent client with Vue editor tools", () => {
 
   it("commits a geometry write before exposing its new revision through an Execution Receipt", async () => {
     setActivePinia(createPinia());
-    const store = createEditorStore(`agent-runtime-geometry-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`agent-runtime-geometry-${createUuid()}`)();
     const canvas = structuredClone(store.exportDocument().canvas);
     store.resetDocument(
       {
@@ -1787,7 +1788,7 @@ describe("shared Agent client with Vue editor tools", () => {
 
   it("commits content, canvas, and resolved history tools with one execution batch", async () => {
     setActivePinia(createPinia());
-    const store = createEditorStore(`agent-runtime-content-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`agent-runtime-content-${createUuid()}`)();
     const document = store.exportDocument();
     document.nodes = [
       {
@@ -2023,7 +2024,7 @@ describe("shared Agent client with Vue editor tools", () => {
 
   it("restores the last confirmed document when a nodes.create commit definitely fails", async () => {
     setActivePinia(createPinia());
-    const store = createEditorStore(`agent-runtime-rollback-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`agent-runtime-rollback-${createUuid()}`)();
     store.setMaterials([
       {
         type: "text_multi",
@@ -2390,7 +2391,7 @@ describe("shared Agent client with Vue editor tools", () => {
 
   it("keeps committed history after a later commit failure and undoes the top batch", async () => {
     setActivePinia(createPinia());
-    const store = createEditorStore(`agent-runtime-partial-undo-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`agent-runtime-partial-undo-${createUuid()}`)();
     store.setMaterials([
       {
         type: "text_multi",
