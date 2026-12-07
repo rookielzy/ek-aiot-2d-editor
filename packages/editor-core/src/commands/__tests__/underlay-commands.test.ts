@@ -145,6 +145,24 @@ describe("canvas underlay commands", () => {
       { ...a3Landscape, pageSize: { width: 10, height: Number.NaN } },
       "pageSize.height",
     ],
+    [
+      "null pageSize",
+      (() => {
+        const invalid = { ...a3Landscape };
+        Reflect.set(invalid, "pageSize", null);
+        return invalid;
+      })(),
+      "underlay.pageSize",
+    ],
+    [
+      "missing pageSize",
+      (() => {
+        const invalid = { ...a3Landscape };
+        Reflect.deleteProperty(invalid, "pageSize");
+        return invalid;
+      })(),
+      "underlay.pageSize",
+    ],
     ["opacity above 1", { ...a3Landscape, opacity: 2 }, "underlay.opacity"],
   ])("rejects set input with %s before it reaches the document", (_label, input, path) => {
     expect(() => createSetCanvasUnderlayCommand(input)).toThrow(TypeError);

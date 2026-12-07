@@ -1,6 +1,7 @@
-import type { NodeInstance } from "../types/schema";
+import type { NodeInstance, PipePoint } from "../types/schema";
 import { MIN_NODE_SIZE } from "../utils/render";
 import { commandInputTypeError, requireNonBlankIdentity } from "./contentCommandSupport";
+import type { DeepReadonly } from "./types";
 
 const MAX_STROKE_WIDTH = 16;
 
@@ -226,4 +227,30 @@ export function resolveNodesWithVisualPatches(
   });
 
   return changed ? nextNodes : undefined;
+}
+
+export function projectNodeWorldPoint(
+  node: DeepReadonly<NodeInstance>,
+  point: Readonly<PipePoint>,
+): PipePoint {
+  const { x, y, rotation, scaleX, scaleY } = node.visual;
+  const radians = (rotation * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const scaledX = point.x * scaleX;
+  const scaledY = point.y * scaleY;
+  return {
+    x: x + scaledX * cos - scaledY * sin,
+    y: y + scaledX * sin + scaledY * cos,
+  };
+}
+
+export function projectNodeWorldCorners(node: DeepReadonly<NodeInstance>): PipePoint[] {
+  const { width, height } = node.visual;
+  return [
+    { x: 0, y: 0 },
+    { x: width, y: 0 },
+    { x: width, y: height },
+    { x: 0, y: height },
+  ].map((corner) => projectNodeWorldPoint(node, corner));
 }

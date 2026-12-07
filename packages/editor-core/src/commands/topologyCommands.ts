@@ -29,6 +29,7 @@ import {
   projectNodeDropWorld,
   projectNodeMaterial,
 } from "./nodeCommands";
+import { projectNodeWorldCorners, projectNodeWorldPoint } from "./spatialCommandSupport";
 import { normalizePipeWorldPoints } from "./pipeCommands";
 import type { DocumentCommand } from "./types";
 import {
@@ -197,31 +198,8 @@ function domainError(code: string, message: string, details: { [key: string]: st
   return { domainError: { code, message, details } };
 }
 
-function rotate(point: Readonly<PipePoint>, degrees: number): PipePoint {
-  const radians = (degrees * Math.PI) / 180;
-  const cos = Math.cos(radians);
-  const sin = Math.sin(radians);
-  return {
-    x: point.x * cos - point.y * sin,
-    y: point.x * sin + point.y * cos,
-  };
-}
-
-function projectNodePoint(node: NodeInstance, point: Readonly<PipePoint>): PipePoint {
-  const projected = rotate(
-    { x: point.x * node.visual.scaleX, y: point.y * node.visual.scaleY },
-    node.visual.rotation,
-  );
-  return { x: node.visual.x + projected.x, y: node.visual.y + projected.y };
-}
-
 function projectNodeBounds(node: NodeInstance): ConnectionRouteHardObstacle["bounds"] {
-  const corners = [
-    { x: 0, y: 0 },
-    { x: node.visual.width, y: 0 },
-    { x: node.visual.width, y: node.visual.height },
-    { x: 0, y: node.visual.height },
-  ].map((point) => projectNodePoint(node, point));
+  const corners = projectNodeWorldCorners(node);
   const xs = corners.map((point) => point.x);
   const ys = corners.map((point) => point.y);
   const x = Math.min(...xs);
@@ -259,7 +237,7 @@ function collectSoftRoutes(
     return [
       {
         connectionId: geometry.connectionId,
-        points: geometry.points.map((point) => projectNodePoint(node, point)),
+        points: geometry.points.map((point) => projectNodeWorldPoint(node, point)),
       },
     ];
   });
@@ -523,7 +501,7 @@ export type ConnectionPortGeometryRoutePreviewResult =
 
 function connectionRouteWorldPoints(routeNode: NodeInstance): PipePoint[] {
   if (routeNode.geometryData?.kind !== "connection_route") return [];
-  return routeNode.geometryData.points.map((point) => projectNodePoint(routeNode, point));
+  return routeNode.geometryData.points.map((point) => projectNodeWorldPoint(routeNode, point));
 }
 
 export function previewConnectionRouteForPortGeometry(params: {

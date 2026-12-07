@@ -1,17 +1,18 @@
-import { resolveUnderlayWorldSize } from "../geometry/canvasUnderlay";
+import { resolveUnderlayWorldSize, type UnderlaySize } from "../geometry/canvasUnderlay";
 import { CanvasSizeMode, CanvasUnderlayKind } from "../types/schema";
 import type { CanvasUnderlay, NodeInstance } from "../types/schema";
 import { issueDocumentCommand } from "./commandIssuer";
 import { projectClampedNumber, type JsonIntentProjection } from "./contentCommandSupport";
 import { cloneCanvasUnderlay } from "./documentOperations";
 import { decodeCanvasUnderlayValue } from "./documentValidation";
+import { projectNodeWorldCorners } from "./spatialCommandSupport";
 import type { DeepReadonly, DocumentCommand } from "./types";
 
 export interface SetCanvasUnderlayInput {
   readonly src: string;
   readonly page: number;
   /** 应用页面旋转后的 CropBox 尺寸，单位 pt。 */
-  readonly pageSize: { readonly width: number; readonly height: number };
+  readonly pageSize: UnderlaySize;
   readonly fileName?: string;
   readonly opacity?: number;
   readonly visible?: boolean;
@@ -27,57 +28,66 @@ type SetCanvasUnderlayIntent = { readonly underlay: JsonIntentProjection<CanvasU
 // 允许旋转三角函数带来的浮点尾差，避免贴边节点被误报越界。
 const OUT_OF_BOUNDS_EPSILON = 1e-6;
 
-function isNodeInsideCanvas(
-  node: DeepReadonly<NodeInstance>,
-  size: { readonly width: number; readonly height: number },
-): boolean {
-  const { x, y, width, height, rotation, scaleX, scaleY } = node.visual;
-  const radians = (rotation * Math.PI) / 180;
-  const cos = Math.cos(radians);
-  const sin = Math.sin(radians);
-  const corners = [
-    [0, 0],
-    [width, 0],
-    [width, height],
-    [0, height],
-  ] as const;
-  return corners.every(([localX, localY]) => {
-    const scaledX = localX * scaleX;
-    const scaledY = localY * scaleY;
-    const worldX = x + scaledX * cos - scaledY * sin;
-    const worldY = y + scaledX * sin + scaledY * cos;
-    return (
+function isNodeInsideCanvas(node: DeepReadonly<NodeInstance>, size: UnderlaySize): boolean {
+  return projectNodeWorldCorners(node).every(
+    ({ x: worldX, y: worldY }) =>
       worldX >= -OUT_OF_BOUNDS_EPSILON &&
       worldY >= -OUT_OF_BOUNDS_EPSILON &&
       worldX <= size.width + OUT_OF_BOUNDS_EPSILON &&
-      worldY <= size.height + OUT_OF_BOUNDS_EPSILON
-    );
-  });
+      worldY <= size.height + OUT_OF_BOUNDS_EPSILON,
+  );
 }
 
 function collectOutOfBoundsNodeIds(
   nodes: readonly DeepReadonly<NodeInstance>[],
-  size: { readonly width: number; readonly height: number },
+  size: UnderlaySize,
 ): string[] {
   return nodes.filter((node) => !isNodeInsideCanvas(node, size)).map((node) => node.id);
+}
+
+function isValidPositiveSize(size: UnderlaySize | null | undefined): size is UnderlaySize {
+  return (
+    typeof size === "object" &&
+    size !== null &&
+    !Array.isArray(size) &&
+    typeof size.width === "number" &&
+    Number.isFinite(size.width) &&
+    size.width > 0 &&
+    typeof size.height === "number" &&
+    Number.isFinite(size.height) &&
+    size.height > 0
+  );
 }
 
 export function createSetCanvasUnderlayCommand(
   input: SetCanvasUnderlayInput,
 ): DocumentCommand<SetCanvasUnderlayCommandOutput> {
-  const worldSize = resolveUnderlayWorldSize(input.pageSize);
-  const underlay: CanvasUnderlay = {
-    kind: CanvasUnderlayKind.PDF,
-    src: input.src,
-    page: input.page,
-    pageSize: { width: input.pageSize.width, height: input.pageSize.height },
-    width: worldSize.width,
-    height: worldSize.height,
-    opacity: input.opacity ?? 1,
-    visible: input.visible ?? true,
-  };
-  if (input.fileName !== undefined) underlay.fileName = input.fileName;
-  const decoded = decodeCanvasUnderlayValue(underlay);
+  const rawPageSize = typeof input === "object" && input !== null ? input.pageSize : undefined;
+  const validPageSize = isValidPositiveSize(rawPageSize);
+  const worldSize = validPageSize ? resolveUnderlayWorldSize(rawPageSize) : { width: 1, height: 1 };
+  const candidate: Partial<CanvasUnderlay> =
+    typeof input === "object" && input !== null
+      ? {
+          kind: CanvasUnderlayKind.PDF,
+          src: input.src,
+          page: input.page,
+          width: worldSize.width,
+          height: worldSize.height,
+          opacity: input.opacity ?? 1,
+          visible: input.visible ?? true,
+        }
+      : {};
+  if (typeof input === "object" && input !== null) {
+    if (validPageSize) {
+      candidate.pageSize = { width: rawPageSize.width, height: rawPageSize.height };
+    } else if ("pageSize" in input) {
+      candidate.pageSize = rawPageSize;
+    }
+    if (input.fileName !== undefined) candidate.fileName = input.fileName;
+  }
+  const decoded = decodeCanvasUnderlayValue(
+    typeof input === "object" && input !== null ? candidate : input,
+  );
   if (!decoded.ok) {
     throw new TypeError(
       `Invalid canvas underlay at ${decoded.error.path}: ${decoded.error.message}`,

@@ -60,10 +60,10 @@
   - 编辑器组件：`packages/editor/src/app/**`
   - playground 示例：`apps/playground/src/styles/tailwind.css`
 
-## D6：Schema 版本策略（已被 v2 拓扑文档演进取代）
+## D6：Schema 版本策略（已演进至 v3）
 
-- 原结论：早期 pipe + runtime 规则阶段保持 `schemaVersion=1`。
-- 取代原因：端口快照、独立拓扑连接与一对一连接路径需要可判别的文档边界。
-- 当前结论：`EditorSchemaVersion = 2`；codec 接受 v1/v2，把 v1 迁移为无端口快照、空拓扑
-  集合的 canonical v2，且不会从视觉管道推断拓扑。
-- 当前契约：见 `docs/schema.md`、ADR-0058 与 ADR-0059。
+- 演进历程：
+  - v1 → v2：端口快照、独立拓扑连接与一对一连接路径需要可判别的文档边界（ADR-0058、ADR-0059）。
+  - v2 → v3：引入画布底图 `canvas.underlay`；为了防止旧版编辑器静默丢弃未知字段导致数据丢失，将 canonical 版本升至 v3（ADR-0072、ADR-0075）。
+- 当前结论：`EditorSchemaVersion = 3`；codec 接受 v1/v2/v3，把 v1 迁移为无端口快照、空拓扑集合且无底图的 canonical v3，把 v2 迁移为保留拓扑与端口、无底图的 canonical v3，且不会从视觉管道推断拓扑；导出始终为 v3。
+- 当前契约：见 `docs/schema.md`、ADR-0058、ADR-0059、ADR-0072 与 ADR-0075。

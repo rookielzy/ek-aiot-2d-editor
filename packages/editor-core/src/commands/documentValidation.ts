@@ -1,3 +1,4 @@
+import { UNDERLAY_MAX_WORLD_SIZE } from "../geometry/canvasUnderlay";
 import {
   CanvasSizeMode,
   CanvasUnderlayKind,
@@ -160,10 +161,14 @@ function requireString(value: JsonValue, path: string): string {
   return value;
 }
 
+function requireNonBlankVerbatimString(value: JsonValue, path: string): string {
+  const raw = requireString(value, path);
+  if (raw.trim().length === 0) outOfRange(path, "non-empty string");
+  return raw;
+}
+
 function requireNonBlankId(value: JsonValue, path: string): string {
-  const id = requireString(value, path);
-  if (id.trim().length === 0) outOfRange(path, "non-empty string");
-  return id;
+  return requireNonBlankVerbatimString(value, path);
 }
 
 function requireBoolean(value: JsonValue, path: string): boolean {
@@ -736,8 +741,7 @@ function parseCanvasUnderlay(value: JsonValue, path: string): CanvasUnderlay {
   const pageSizeObj = requireObject(field("pageSize"), pageSizePath);
   const underlay: CanvasUnderlay = {
     kind: CanvasUnderlayKind.PDF,
-    // src 是不透明引用，保留原值不做 trim。
-    src: requireNonBlankId(field("src"), pathKey(path, "src")),
+    src: requireNonBlankVerbatimString(field("src"), pathKey(path, "src")),
     page: requirePageNumber(field("page"), pathKey(path, "page")),
     pageSize: {
       width: requirePositiveFiniteNumber(
@@ -749,8 +753,8 @@ function parseCanvasUnderlay(value: JsonValue, path: string): CanvasUnderlay {
         pathKey(pageSizePath, "height"),
       ),
     },
-    width: requireIntInRange(field("width"), pathKey(path, "width"), 1, 16384),
-    height: requireIntInRange(field("height"), pathKey(path, "height"), 1, 16384),
+    width: requireIntInRange(field("width"), pathKey(path, "width"), 1, UNDERLAY_MAX_WORLD_SIZE),
+    height: requireIntInRange(field("height"), pathKey(path, "height"), 1, UNDERLAY_MAX_WORLD_SIZE),
     opacity: requireNumberInRange(field("opacity"), pathKey(path, "opacity"), 0, 1),
     visible: requireBoolean(field("visible"), pathKey(path, "visible")),
   };

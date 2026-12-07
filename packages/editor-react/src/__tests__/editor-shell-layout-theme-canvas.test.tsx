@@ -1684,7 +1684,7 @@ it("guards canvas underlay mutations through the live shell mode and supports un
     await act(async () => {
       controller.setMode(EditorMode.EDIT);
     });
-    let setResult: unknown;
+    let setResult: ReturnType<typeof controller.actions.setCanvasUnderlay> | undefined;
     await act(async () => {
       setResult = savedEdit!((actions) => actions.setCanvasUnderlay(sampleUnderlay));
     });
@@ -1706,7 +1706,7 @@ it("guards canvas underlay mutations through the live shell mode and supports un
         fileName: "floor-1.pdf",
       },
     });
-    let updateResult: unknown;
+    let updateResult: ReturnType<typeof controller.actions.updateCanvasUnderlay> | undefined;
     await act(async () => {
       updateResult = savedEdit!((actions) =>
         actions.updateCanvasUnderlay({ opacity: 0.4, visible: false }),
@@ -1728,7 +1728,7 @@ it("guards canvas underlay mutations through the live shell mode and supports un
     await act(async () => {
       controller.setMode(EditorMode.EDIT);
     });
-    let removeResult: unknown;
+    let removeResult: ReturnType<typeof controller.actions.removeCanvasUnderlay> | undefined;
     await act(async () => {
       removeResult = savedEdit!((actions) => actions.removeCanvasUnderlay());
     });
@@ -1736,14 +1736,14 @@ it("guards canvas underlay mutations through the live shell mode and supports un
     expect(controller.exportDocument().canvas).not.toHaveProperty("underlay");
     expect(controller.exportDocument().canvas.fixedSize).toEqual({ width: 1587, height: 1123 });
 
-    let undo1: unknown;
+    let undo1: ReturnType<typeof controller.actions.undo> | undefined;
     await act(async () => {
       undo1 = controller.actions.undo();
     });
     expect(undo1).toEqual({ status: "changed" });
     expect(controller.exportDocument()).toEqual(afterUpdate);
-    let undo2: unknown;
-    let undo3: unknown;
+    let undo2: ReturnType<typeof controller.actions.undo> | undefined;
+    let undo3: ReturnType<typeof controller.actions.undo> | undefined;
     await act(async () => {
       undo2 = controller.actions.undo();
       undo3 = controller.actions.undo();

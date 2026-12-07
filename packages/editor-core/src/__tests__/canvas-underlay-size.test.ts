@@ -37,4 +37,15 @@ describe("resolveUnderlayWorldSize", () => {
       Math.min(Math.abs(height - exactHeightForWidth), Math.abs(width - exactWidthForHeight)),
     ).toBeLessThanOrEqual(0.5);
   });
+
+  it.each([
+    ["zero width", { width: 0, height: 100 }, "pageSize.width"],
+    ["negative width", { width: -10, height: 100 }, "pageSize.width"],
+    ["NaN width", { width: Number.NaN, height: 100 }, "pageSize.width"],
+    ["infinite height", { width: 100, height: Number.POSITIVE_INFINITY }, "pageSize.height"],
+    ["zero height", { width: 100, height: 0 }, "pageSize.height"],
+  ])("rejects invalid %s with a path-aware TypeError", (_label, pageSize, path) => {
+    expect(() => resolveUnderlayWorldSize(pageSize)).toThrow(TypeError);
+    expect(() => resolveUnderlayWorldSize(pageSize)).toThrow(path);
+  });
 });
