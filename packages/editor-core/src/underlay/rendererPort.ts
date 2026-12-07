@@ -43,6 +43,14 @@ export type UnderlaySource = string | ArrayBuffer | Uint8Array;
 /** 宿主可选的底图引用解析函数（ADR-0076）。 */
 export type ResolveUnderlaySrc = (src: string) => Promise<string | ArrayBuffer>;
 
+/** 宿主可选底图上传函数的返回值（ADR-0076）。 */
+export interface UploadUnderlayResult {
+  readonly src: string;
+}
+
+/** 宿主可选的底图文件上传函数（ADR-0076）。 */
+export type UploadUnderlay = (file: File) => Promise<UploadUnderlayResult>;
+
 export interface UnderlayOpenOptions {
   readonly signal?: AbortSignal;
 }

@@ -12,6 +12,8 @@ import {
   type EditorLayoutType,
   type EditorModeType,
 } from "@ek-aiot/2d-editor-core";
+import { createPdfUnderlayRenderer } from "@ek-aiot/2d-editor-pdf";
+import pdfWorkerSrc from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
 
 import {
@@ -35,6 +37,13 @@ import {
   type CatalogDemoMode,
   type CatalogDemoStats,
 } from "../../shared/bindingCatalogDemo";
+import {
+  SAMPLE_FLOORPLAN_FILE_NAME,
+  SAMPLE_FLOORPLAN_PDF_URL,
+  createDemoUnderlayHostStorage,
+  createSampleFloorplanDocument,
+  type UnderlayDemoStorageMode,
+} from "../../shared/underlayDemo";
 
 type LayoutControlValue = "auto" | EditorLayoutType;
 /** "auto" keeps each mode's deterministic default; the rest override the emulated service policy. */
@@ -76,6 +85,9 @@ const connectionPortCatalog = {
     { id: "steam", label: "蒸汽" },
   ],
 } satisfies ConnectionPortCatalog;
+
+const underlayRenderer = createPdfUnderlayRenderer({ workerSrc: pdfWorkerSrc });
+const demoUnderlayStorage = createDemoUnderlayHostStorage();
 
 function createInitialDocumentStatus(): DocumentStatus {
   return {
@@ -131,12 +143,30 @@ export function App() {
     MaterialMergeStrategy.APPEND,
   );
   const [sampleVersion, setSampleVersion] = useState(0);
+  const [documentPreset, setDocumentPreset] = useState<"sample" | "floorplan">("sample");
+  const [underlayStorageMode, setUnderlayStorageMode] =
+    useState<UnderlayDemoStorageMode>("data-url");
   const [documentStatus, setDocumentStatus] = useState<DocumentStatus>(() =>
     createInitialDocumentStatus(),
   );
   const [controlsDrawerOpen, setControlsDrawerOpen] = useState(false);
 
-  const initialDocument = useMemo(() => createSampleDocument(), [sampleVersion]);
+  const initialDocument = useMemo(
+    () =>
+      documentPreset === "floorplan"
+        ? createSampleFloorplanDocument({
+            deviceId: "AHU-1",
+            deviceName: "1# 冷水主机",
+            tempInPropertyId: "temp_in",
+            tempOutPropertyId: "temp_out",
+          })
+        : createSampleDocument(),
+    [documentPreset, sampleVersion],
+  );
+  const uploadUnderlay =
+    underlayStorageMode === "host-upload" ? demoUnderlayStorage.uploadUnderlay : undefined;
+  const resolveUnderlaySrc =
+    underlayStorageMode === "host-upload" ? demoUnderlayStorage.resolveUnderlaySrc : undefined;
   const runtimeMaterials = useMemo(() => createDemoMaterials(materialPreset), [materialPreset]);
   const bindingValues = useMemo<BindingValues>(() => {
     if (!bindingValuesEnabled) return {};
@@ -179,11 +209,23 @@ export function App() {
   }, [closeControlsDrawer, controlsDrawerOpen]);
 
   const resetSampleDocument = useCallback(() => {
+    setDocumentPreset("sample");
     setSampleVersion((current) => current + 1);
     setDocumentStatus((current) => ({
       ...createInitialDocumentStatus(),
       revision: current.revision + 1,
       source: "reset",
+    }));
+  }, []);
+
+  const loadSampleFloorplanDocument = useCallback(() => {
+    setMode(EditorMode.EDIT);
+    setDocumentPreset("floorplan");
+    setSampleVersion((current) => current + 1);
+    setDocumentStatus((current) => ({
+      nodeCount: 3,
+      revision: current.revision + 1,
+      source: "floorplan",
     }));
   }, []);
 
@@ -341,6 +383,20 @@ export function App() {
                 </select>
               </label>
 
+              <label className="react-playground__field">
+                <span>底图存储模式</span>
+                <select
+                  data-testid="underlay-storage-mode"
+                  value={underlayStorageMode}
+                  onChange={(event) =>
+                    setUnderlayStorageMode(event.currentTarget.value as UnderlayDemoStorageMode)
+                  }
+                >
+                  <option value="data-url">内嵌 dataURL（无 uploadUnderlay）</option>
+                  <option value="host-upload">模拟宿主上传（uploadUnderlay + resolve）</option>
+                </select>
+              </label>
+
               <label className="react-playground__toggle">
                 <input
                   data-testid="hotkeys-toggle"
@@ -398,6 +454,22 @@ export function App() {
               >
                 Reset sample
               </button>
+              <button
+                className="react-playground__button"
+                data-testid="load-sample-floorplan"
+                type="button"
+                onClick={loadSampleFloorplanDocument}
+              >
+                Load sample floorplan
+              </button>
+              <a
+                className="react-playground__button"
+                data-testid="download-sample-floorplan"
+                href={SAMPLE_FLOORPLAN_PDF_URL}
+                download={SAMPLE_FLOORPLAN_FILE_NAME}
+              >
+                下载示例平面图 PDF
+              </a>
             </div>
 
             <CatalogStatsReadout stats={catalogStats} active={controlsDrawerOpen} />
@@ -418,6 +490,9 @@ export function App() {
           bindingCatalog={bindingCatalog}
           connectionPortCatalog={connectionPortCatalog}
           materialMergeStrategy={materialMergeStrategy}
+          underlayRenderer={underlayRenderer}
+          uploadUnderlay={uploadUnderlay}
+          resolveUnderlaySrc={resolveUnderlaySrc}
           onDocumentChange={handleDocumentChange}
         />
       </section>

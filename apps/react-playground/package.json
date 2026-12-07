@@ -13,8 +13,10 @@
   },
   "dependencies": {
     "@ek-aiot/2d-editor-core": "workspace:*",
+    "@ek-aiot/2d-editor-pdf": "workspace:*",
     "@ek-aiot/2d-editor-react": "workspace:*",
     "konva": "^10.2.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.2.5",
     "react-dom": "^19.2.5"
   },

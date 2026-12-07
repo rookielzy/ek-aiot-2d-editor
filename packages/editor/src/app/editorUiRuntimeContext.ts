@@ -7,6 +7,7 @@ import type {
   ConnectionPortCatalog,
   ConnectionPortEditTarget,
   ObservedBindingIndex,
+  UnderlayImportSnapshot,
 } from "@ek-aiot/2d-editor-core";
 import type {
   EditorLocale,
@@ -14,6 +15,14 @@ import type {
   EditorThemeMode,
   ResolvedEditorTheme,
 } from "../types/ui";
+
+export interface EditorUnderlayUiRuntime {
+  readonly enabled: boolean;
+  readonly snapshot: UnderlayImportSnapshot;
+  readonly importFile: (file: File) => Promise<boolean>;
+  readonly removeUnderlay: () => void;
+  readonly clearFeedback: () => void;
+}
 
 export interface EditorUiRuntime {
   themeMode: EditorThemeMode;
@@ -29,6 +38,7 @@ export interface EditorUiRuntime {
   connectionPortCatalog?: ConnectionPortCatalog;
   connectionPortEditTarget: ConnectionPortEditTarget | null;
   setConnectionPortEditTarget: (target: ConnectionPortEditTarget | null) => void;
+  underlay?: EditorUnderlayUiRuntime | null;
 }
 
 const editorUiRuntimeKey: InjectionKey<EditorUiRuntime> = Symbol("EditorUiRuntime");

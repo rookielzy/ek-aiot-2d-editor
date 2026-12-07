@@ -19,6 +19,7 @@ type ConnectionPortGeometryPatch = Partial<Pick<ConnectionPort, "position" | "ou
 export type ControlDraftProjectionDescriptor =
   | { readonly kind: "canvas-background"; readonly color: string }
   | { readonly kind: "canvas-grid-color"; readonly color: string }
+  | { readonly kind: "canvas-underlay-opacity"; readonly opacity: number }
   | {
       readonly kind: "node-appearance";
       readonly nodeId: string;
@@ -227,6 +228,12 @@ export function createControlDraftStageProjection(
       return projectCanvas(document, (canvas) => {
         if (typeof descriptor.color !== "string") return false;
         canvas.grid.color = descriptor.color;
+        return true;
+      });
+    case "canvas-underlay-opacity":
+      return projectCanvas(document, (canvas) => {
+        if (!canvas.underlay || !finite(descriptor.opacity)) return false;
+        canvas.underlay.opacity = Math.min(1, Math.max(0, descriptor.opacity));
         return true;
       });
     case "node-appearance":

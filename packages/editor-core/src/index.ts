@@ -94,7 +94,22 @@ export type {
   UnderlayRenderer,
   UnderlayRendererErrorCode as UnderlayRendererErrorCodeType,
   UnderlaySource,
+  UploadUnderlay,
+  UploadUnderlayResult,
 } from "./underlay/rendererPort";
+export {
+  UNDERLAY_DATA_URL_WARNING_BYTES,
+  createUnderlayImportSession,
+} from "./underlay/importSession";
+export type {
+  CreateUnderlayImportSessionOptions,
+  UnderlayImportError,
+  UnderlayImportErrorCode,
+  UnderlayImportNotice,
+  UnderlayImportPendingPageSelection,
+  UnderlayImportSession,
+  UnderlayImportSnapshot,
+} from "./underlay/importSession";
 export {
   connectionPortAngleToOutward,
   connectionPortOutwardToAngle,

@@ -282,13 +282,18 @@
 .ek-property-identity {
   @apply block p-0 border-0 bg-transparent;
 }
-.ek-properties-content :is(input:not([type="checkbox"]), select) {
+.ek-properties-content
+  :is(input:not([type="checkbox"]):not([type="range"]):not([type="file"]), select) {
   @apply w-full min-w-0 h-11 rounded-md px-2 py-1 text-xs;
   border: 1px solid var(--ek-panel-border);
   color: var(--ek-text-primary);
   background: var(--ek-panel-surface);
 }
 .ek-properties-content input[type="checkbox"] {
+  accent-color: var(--ek-accent);
+}
+.ek-properties-content input[type="range"] {
+  @apply w-full min-w-0 cursor-pointer;
   accent-color: var(--ek-accent);
 }
 .ek-properties-content .ek-ui-button {
@@ -298,7 +303,8 @@
   @apply cursor-not-allowed opacity-50;
 }
 @container ek-shell (min-width: 64rem) {
-  .ek-properties-content :is(input:not([type="checkbox"]), select) {
+  .ek-properties-content
+    :is(input:not([type="checkbox"]):not([type="range"]):not([type="file"]), select) {
     @apply h-8;
   }
   .ek-properties-content .ek-ui-button {
@@ -460,4 +466,60 @@
 .ek-shell-properties-extension :disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.ek-underlay-dialog-backdrop {
+  @apply fixed inset-0 flex items-center justify-center p-4;
+  z-index: 120;
+  background: #0006;
+}
+.ek-underlay-dialog {
+  @apply flex flex-col gap-3 rounded-lg p-4 text-xs shadow-xl;
+  width: min(100%, 22rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  border: 1px solid var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+  color: var(--ek-text-primary);
+}
+.ek-underlay-dialog-title {
+  @apply text-sm font-semibold;
+  color: var(--ek-text-primary);
+}
+.ek-underlay-dialog-description {
+  @apply text-xs leading-relaxed break-words;
+  color: var(--ek-text-muted);
+}
+.ek-underlay-dialog-input {
+  @apply mt-1 h-10 w-full rounded-md px-2.5 text-xs;
+  border: 1px solid var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+  color: var(--ek-text-primary);
+}
+.ek-underlay-dialog-error {
+  @apply text-[11px] font-medium;
+  color: var(--ek-danger);
+}
+.ek-underlay-dialog-actions {
+  @apply flex flex-wrap items-center justify-end gap-2 pt-1;
+}
+.ek-underlay-dialog-btn {
+  @apply min-h-9 rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer;
+  border: 1px solid var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+  color: var(--ek-text-primary);
+}
+.ek-underlay-dialog-btn:hover:not(:disabled) {
+  background: var(--ek-accent-soft);
+}
+.ek-underlay-dialog-btn--primary {
+  border-color: var(--ek-accent);
+  background: var(--ek-accent);
+  color: var(--ek-accent-text);
+}
+.ek-underlay-dialog-btn--primary:hover:not(:disabled) {
+  background: var(--ek-accent-hover);
+}
+.ek-underlay-dialog-btn:disabled {
+  @apply cursor-not-allowed opacity-50;
 }

@@ -7,6 +7,7 @@ import {
   reactive,
   ref,
   shallowRef,
+  toRaw,
   watch,
 } from "vue";
 import {
@@ -75,6 +76,7 @@ import EditorToolbar from "./components/EditorToolbar.vue";
 import DataSourcesDrawer from "./components/datasets/DataSourcesDrawer.vue";
 import MaterialPanel from "./components/MaterialPanel.vue";
 import RightSidebar from "./components/RightSidebar.vue";
+import UnderlayPageDialog from "./components/panels/UnderlayPageDialog.vue";
 import { useGlobalHotkeys } from "./composables/useGlobalHotkeys";
 import { useRuntimeDatasetPolling } from "./composables/useRuntimeDatasetPolling";
 import { useResolvedEditorTheme } from "./composables/useResolvedEditorTheme";
@@ -85,14 +87,18 @@ import type {
   ConnectionPortCatalog,
   ConnectionPortEditIntent,
   ConnectionPortEditTarget,
+  ResolveUnderlaySrc,
   RuntimeDatasetKeyConflict,
   RuntimeDatasetVariableValues,
   RuntimeHttpDatasetConnectorError,
+  UnderlayRenderer,
+  UploadUnderlay,
 } from "@ek-aiot/2d-editor-core";
 import {
   createObservedBindingIndex,
   createBindingValidationSession,
   createShellHotkeyScope,
+  createUnderlayImportSession,
   observedBindingKeySignature,
   restoreShellFocus,
   createDefaultConnectionPortCatalog,
@@ -121,6 +127,9 @@ const props = withDefaults(
     connectionPortCatalog?: ConnectionPortCatalog | null;
     materialMergeStrategy?: MaterialMergeStrategyValue;
     agent?: EditorAgentConfigInput | null;
+    underlayRenderer?: UnderlayRenderer | null;
+    uploadUnderlay?: UploadUnderlay | null;
+    resolveUnderlaySrc?: ResolveUnderlaySrc | null;
   }>(),
   {
     toolbarActions: () => [],
@@ -140,6 +149,9 @@ const props = withDefaults(
     connectionPortCatalog: null,
     materialMergeStrategy: MaterialMergeStrategy.APPEND,
     agent: null,
+    underlayRenderer: null,
+    uploadUnderlay: null,
+    resolveUnderlaySrc: null,
   },
 );
 defineSlots<{ propertiesExtension?: (context: EditorShellContext) => unknown }>();
@@ -190,6 +202,8 @@ const unsubscribePortEditDocumentChanges = store.subscribeDocumentChanges((event
   if (event.kind === "lifecycle" || event.commandType === "document.replace") {
     bindingCatalogEpoch.value++;
     connectionPortEditTarget.value = null;
+    underlayImportSession.cancelInFlight();
+    underlayImportSession.clearFeedback();
   }
 });
 
@@ -322,6 +336,62 @@ const canonicalDocument = computed(() => {
 const edit: EditorShellContext["edit"] = (operation) => {
   if (!editable.value || !shellRoot.value?.isConnected) return undefined;
   return operation(store);
+};
+let shellMounted = true;
+let underlayDialogTrigger: HTMLElement | null = null;
+const underlayImportSession = createUnderlayImportSession({
+  getRenderer: () => (props.underlayRenderer ? toRaw(props.underlayRenderer) : null),
+  getUploadUnderlay: () => props.uploadUnderlay,
+  isEditable: () => editable.value && Boolean(shellRoot.value?.isConnected),
+  applyUnderlay: (input) => edit((editorStore) => editorStore.setCanvasUnderlay(input)),
+  onApplied: () => {
+    void nextTick(() => {
+      if (shellMounted) stageHandle.value?.fitToWorld();
+    });
+  },
+});
+const underlayImportSnapshot = shallowRef(underlayImportSession.getSnapshot());
+const unsubscribeUnderlayImport = underlayImportSession.subscribe(() => {
+  underlayImportSnapshot.value = underlayImportSession.getSnapshot();
+});
+const underlayPageDialogOpen = computed(
+  () => underlayImportSnapshot.value.pendingPageSelection !== null,
+);
+watch(underlayPageDialogOpen, (open, previousOpen) => {
+  if (open && !previousOpen) {
+    underlayDialogTrigger =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  } else if (!open && previousOpen) {
+    const trigger = underlayDialogTrigger;
+    underlayDialogTrigger = null;
+    void nextTick(() => restoreShellFocus(trigger, shellRoot.value ?? null));
+  }
+});
+watch(
+  () => props.underlayRenderer,
+  (renderer) => {
+    if (!renderer) {
+      underlayImportSession.cancelInFlight();
+      underlayImportSession.clearFeedback();
+    }
+  },
+);
+const underlayUiRuntime = {
+  get enabled() {
+    return Boolean(props.underlayRenderer);
+  },
+  get snapshot() {
+    return underlayImportSnapshot.value;
+  },
+  importFile: (file: File) => underlayImportSession.startImport(file),
+  removeUnderlay: () => {
+    underlayImportSession.cancelInFlight();
+    underlayImportSession.clearFeedback();
+    edit((editorStore) => editorStore.removeCanvasUnderlay());
+  },
+  clearFeedback: () => {
+    underlayImportSession.clearFeedback();
+  },
 };
 const extensionContext = computed<EditorShellContext>(() => ({
   edit,
@@ -508,6 +578,9 @@ provideEditorUiRuntime({
     connectionPortEditTarget.value = target ? { ...target } : null;
     stageHandle.value?.setConnectionPortEditTarget(connectionPortEditTarget.value);
   },
+  get underlay() {
+    return underlayUiRuntime;
+  },
 });
 
 watch(
@@ -607,6 +680,7 @@ useGlobalHotkeys({
     props.hotkeys &&
     !dataSourcesOpen.value &&
     !mobileAgentOpen.value &&
+    !underlayPageDialogOpen.value &&
     (hotkeyScope?.enabled() ?? false),
 });
 
@@ -620,6 +694,9 @@ watch([() => props.mode, () => props.layout], () => {
 });
 
 onBeforeUnmount(() => {
+  shellMounted = false;
+  unsubscribeUnderlayImport();
+  underlayImportSession.dispose();
   hotkeyScope?.dispose();
   shellResizeObserver?.disconnect();
   unsubscribePortEditDocumentChanges();
@@ -631,7 +708,10 @@ onBeforeUnmount(() => {
 watch(
   () => props.mode,
   (mode) => {
-    if (mode !== EditorMode.EDIT) connectionPortEditTarget.value = null;
+    if (mode !== EditorMode.EDIT) {
+      connectionPortEditTarget.value = null;
+      underlayImportSession.cancelInFlight();
+    }
   },
 );
 </script>
@@ -732,6 +812,8 @@ watch(
               :mode="props.mode"
               :binding-values="resolvedBindingValues"
               :connection-port-edit-target="connectionPortEditTarget"
+              :underlay-renderer="props.underlayRenderer"
+              :resolve-underlay-src="props.resolveUnderlaySrc"
               @ready="onCanvasReady"
               @connection-port-edit-intent="onConnectionPortEditIntent"
             />
@@ -832,6 +914,13 @@ watch(
           :on-observed-binding-values-change="setObservedBindingValues"
           @close="closeDataSources"
           @restore-focus="restoreDataSourcesFocus"
+        />
+
+        <UnderlayPageDialog
+          :pending="underlayImportSnapshot.pendingPageSelection"
+          :messages="resolvedMessages.canvasSettings"
+          @confirm="underlayImportSession.confirmPage"
+          @cancel="underlayImportSession.cancelPageSelection"
         />
 
         <Sheet

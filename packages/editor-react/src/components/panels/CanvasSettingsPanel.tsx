@@ -1,4 +1,10 @@
-import { CanvasSizeMode } from "@ek-aiot/2d-editor-core";
+import {
+  CanvasSizeMode,
+  type UnderlayImportError,
+  type UnderlayImportNotice,
+  type UnderlayImportSnapshot,
+} from "@ek-aiot/2d-editor-core";
+import { useRef, type ChangeEvent } from "react";
 
 import { useEditorController, useEditorSnapshot } from "../../hooks/useEditorController";
 import { useControlDraftSession } from "../../hooks/useControlDraftSession";
@@ -6,14 +12,63 @@ import type { ReactEditorMessages } from "../../i18n/messages";
 import { formatNumberForInput, parseFiniteNumber } from "../../utils/numberInput";
 import { FieldLabel, HelperText, PanelCard, PanelSectionTitle, RowField } from "./panelShared";
 
+export type CanvasUnderlayPanelControls = {
+  readonly enabled: boolean;
+  readonly snapshot: UnderlayImportSnapshot;
+  readonly importFile: (file: File) => Promise<boolean>;
+  readonly removeUnderlay: () => void;
+};
+
 export type CanvasSettingsPanelProps = {
   editable: boolean;
   messages: ReactEditorMessages;
+  underlayControls?: CanvasUnderlayPanelControls | null;
 };
 
 const NO_OP_RESULT = Object.freeze({ status: "no-op" } as const);
 
-export function CanvasSettingsPanel({ editable, messages }: CanvasSettingsPanelProps) {
+function formatUnderlayError(
+  error: UnderlayImportError,
+  msg: ReactEditorMessages["canvasSettings"],
+): string {
+  switch (error.code) {
+    case "password-required":
+      return msg.underlayErrorPasswordRequired;
+    case "corrupted":
+      return msg.underlayErrorCorrupted;
+    case "not-pdf":
+      return msg.underlayErrorNotPdf;
+    case "upload-failed":
+      return error.detail
+        ? `${msg.underlayErrorUploadFailed} (${error.detail})`
+        : msg.underlayErrorUploadFailed;
+    case "read-failed":
+      return error.detail
+        ? `${msg.underlayErrorReadFailed} (${error.detail})`
+        : msg.underlayErrorReadFailed;
+    case "command-failed":
+      return error.detail
+        ? `${msg.underlayErrorLoadFailed} (${error.detail})`
+        : msg.underlayErrorLoadFailed;
+    case "load-failed":
+    default:
+      return msg.underlayErrorLoadFailed;
+  }
+}
+
+function formatUnderlayNotice(
+  notice: UnderlayImportNotice,
+  msg: ReactEditorMessages["canvasSettings"],
+): string {
+  if (notice.code === "large-file") return msg.underlayLargeFileWarning;
+  return msg.underlayOutOfBoundsWarning.replace("{count}", String(notice.count));
+}
+
+export function CanvasSettingsPanel({
+  editable,
+  messages,
+  underlayControls,
+}: CanvasSettingsPanelProps) {
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
   const canvas = snapshot.document.canvas;
@@ -90,6 +145,58 @@ export function CanvasSettingsPanel({ editable, messages }: CanvasSettingsPanelP
       return value === null ? NO_OP_RESULT : controller.actions.setGridStrokeWidth(value);
     },
   });
+  const underlay = canvas.underlay;
+  const underlayEnabled = Boolean(underlayControls?.enabled);
+  const underlayImportSnapshot = underlayControls?.snapshot ?? null;
+  const underlayImporting =
+    underlayImportSnapshot?.status === "opening" || underlayImportSnapshot?.status === "uploading";
+  const underlayFileInputRef = useRef<HTMLInputElement | null>(null);
+  const underlayOpacityDraft = useControlDraftSession({
+    targetKey: "canvas",
+    fieldKey: "underlay.opacity",
+    enabled: editable && Boolean(underlay),
+    canonicalValue: formatNumberForInput(underlay?.opacity ?? 1),
+    createProjection: (raw) => {
+      const parsed = parseFiniteNumber(raw);
+      return {
+        kind: "canvas-underlay-opacity",
+        opacity: parsed ?? underlay?.opacity ?? 1,
+      };
+    },
+    commit: (raw) => {
+      const value = parseFiniteNumber(raw);
+      return value === null
+        ? NO_OP_RESULT
+        : controller.actions.updateCanvasUnderlay({ opacity: value });
+    },
+  });
+  const parsedUnderlayOpacity = parseFiniteNumber(underlayOpacityDraft.value);
+  const underlayOpacityPercent = Math.round(
+    (parsedUnderlayOpacity === null ? 1 : Math.min(1, Math.max(0, parsedUnderlayOpacity))) * 100,
+  );
+  const underlayDisplayName =
+    underlay?.fileName && underlay.fileName.trim().length > 0
+      ? underlay.fileName.trim()
+      : msg.underlayUnnamedFile;
+  const underlayPageText = msg.underlayPageSummary.replace("{page}", String(underlay?.page ?? 1));
+  const underlayErrorMessage = underlayImportSnapshot?.error
+    ? formatUnderlayError(underlayImportSnapshot.error, msg)
+    : null;
+  const underlayNoticeMessages = (underlayImportSnapshot?.notices ?? []).map((notice) =>
+    formatUnderlayNotice(notice, msg),
+  );
+
+  function handleUnderlaySelectClick(): void {
+    if (!editable || !underlayEnabled) return;
+    underlayFileInputRef.current?.click();
+  }
+
+  function handleUnderlayFileChange(event: ChangeEvent<HTMLInputElement>): void {
+    const file = event.currentTarget.files?.[0] ?? null;
+    event.currentTarget.value = "";
+    if (!file || !editable || !underlayEnabled) return;
+    void underlayControls?.importFile(file);
+  }
 
   function guard(action: () => void): void {
     if (!editable) return;
@@ -173,6 +280,141 @@ export function CanvasSettingsPanel({ editable, messages }: CanvasSettingsPanelP
             onChange={() => {}}
           />
         </label>
+
+        {underlayEnabled ? (
+          <PanelCard className="ek-editor-react__underlay-card">
+            <div data-testid="canvas-underlay-section" className="ek-editor-react__underlay-body">
+              <FieldLabel>{msg.underlayTitle}</FieldLabel>
+
+              <input
+                ref={underlayFileInputRef}
+                className="ek-editor-react__hidden-input"
+                type="file"
+                accept=".pdf,application/pdf"
+                hidden
+                disabled={!editable}
+                data-testid="underlay-file-input"
+                onChange={handleUnderlayFileChange}
+              />
+
+              {!underlay ? (
+                <button
+                  type="button"
+                  className="ek-editor-react__button"
+                  data-testid="underlay-import-button"
+                  disabled={!editable}
+                  onClick={handleUnderlaySelectClick}
+                >
+                  {msg.underlayImport}
+                </button>
+              ) : (
+                <>
+                  <div className="ek-editor-react__underlay-meta">
+                    <div
+                      className="ek-editor-react__underlay-file-name"
+                      title={underlayDisplayName}
+                      data-testid="underlay-file-name"
+                    >
+                      {underlayDisplayName}
+                    </div>
+                    <div className="ek-editor-react__underlay-submeta">
+                      <span data-testid="underlay-page-summary">{underlayPageText}</span>
+                      <span>
+                        {underlay.width} × {underlay.height}
+                      </span>
+                    </div>
+                  </div>
+
+                  <RowField>
+                    <FieldLabel>{msg.underlayVisible}</FieldLabel>
+                    <input
+                      type="checkbox"
+                      data-testid="underlay-visible-toggle"
+                      disabled={!editable}
+                      checked={underlay.visible}
+                      onChange={(event) => {
+                        const checked = event.currentTarget.checked;
+                        guard(() => controller.actions.updateCanvasUnderlay({ visible: checked }));
+                      }}
+                    />
+                  </RowField>
+
+                  <label className="ek-editor-react__field">
+                    <div className="ek-editor-react__split-row">
+                      <FieldLabel>{msg.underlayOpacity}</FieldLabel>
+                      <span
+                        className="ek-editor-react__helper-text"
+                        data-testid="underlay-opacity-value"
+                      >
+                        {underlayOpacityPercent}%
+                      </span>
+                    </div>
+                    <input
+                      ref={underlayOpacityDraft.rangeInputRef}
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      className="ek-editor-react__underlay-range"
+                      data-testid="underlay-opacity-slider"
+                      disabled={!editable}
+                      value={underlayOpacityDraft.value}
+                      onChange={() => {}}
+                    />
+                  </label>
+
+                  <div className="ek-editor-react__button-grid ek-editor-react__button-grid--2">
+                    <button
+                      type="button"
+                      className="ek-editor-react__button"
+                      data-testid="underlay-replace-button"
+                      disabled={!editable}
+                      onClick={handleUnderlaySelectClick}
+                    >
+                      {msg.underlayReplace}
+                    </button>
+                    <button
+                      type="button"
+                      className="ek-editor-react__button ek-editor-react__button--danger-outline"
+                      data-testid="underlay-remove-button"
+                      disabled={!editable}
+                      onClick={() => guard(() => underlayControls?.removeUnderlay())}
+                    >
+                      {msg.underlayRemove}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {underlayImporting ? (
+                <div role="status" className="ek-editor-react__helper-text">
+                  {msg.underlayImporting}
+                </div>
+              ) : null}
+
+              {underlayErrorMessage ? (
+                <div
+                  role="alert"
+                  className="ek-editor-react__underlay-error"
+                  data-testid="underlay-error"
+                >
+                  {underlayErrorMessage}
+                </div>
+              ) : null}
+
+              {underlayNoticeMessages.map((noticeText, index) => (
+                <div
+                  key={index}
+                  role="status"
+                  className="ek-editor-react__warning-text"
+                  data-testid="underlay-notice"
+                >
+                  {noticeText}
+                </div>
+              ))}
+            </div>
+          </PanelCard>
+        ) : null}
 
         <PanelCard>
           <RowField>

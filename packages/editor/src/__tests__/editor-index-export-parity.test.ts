@@ -132,5 +132,9 @@ describe("editor index export parity", () => {
     expect(editorIndex.createUpdateCanvasUnderlayCommand).toBe(
       core.createUpdateCanvasUnderlayCommand,
     );
+    expect(editorIndex.UNDERLAY_DATA_URL_WARNING_BYTES).toBe(core.UNDERLAY_DATA_URL_WARNING_BYTES);
+    expect(editorIndex.UnderlayRendererErrorCode).toBe(core.UnderlayRendererErrorCode);
+    expect(editorIndex.UnderlayRendererError).toBe(core.UnderlayRendererError);
+    expect(editorIndex.isUnderlayRendererError).toBe(core.isUnderlayRendererError);
   });
 });

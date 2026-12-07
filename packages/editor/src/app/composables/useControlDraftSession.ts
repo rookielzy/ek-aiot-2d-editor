@@ -31,6 +31,7 @@ export type ControlDraftSession<TValue extends string, TResult extends ControlDr
   readonly onBlur: () => void;
   readonly onKeydown: (event: KeyboardEvent) => void;
   readonly colorInputRef: (element: Element | ComponentPublicInstance | null) => void;
+  readonly rangeInputRef: (element: Element | ComponentPublicInstance | null) => void;
 };
 
 function unwrap<TValue>(value: TValue | Ref<TValue>): TValue {
@@ -51,6 +52,7 @@ export function useControlDraftSession<
   const active = ref(false);
   let token: ControlDraftToken | null = null;
   let detachNative: (() => void) | null = null;
+  let attachedElement: HTMLInputElement | null = null;
 
   const restore = (): void => {
     token = null;
@@ -113,9 +115,12 @@ export function useControlDraftSession<
     }
   };
   const colorInputRef = (element: Element | ComponentPublicInstance | null): void => {
+    if (element === attachedElement) return;
     detachNative?.();
     detachNative = null;
+    attachedElement = null;
     if (!(element instanceof HTMLInputElement)) return;
+    attachedElement = element;
     const onInput = () => input(element.value as TValue);
     const onCommit = () => commit();
     const onCancel = () => cancel();
@@ -138,6 +143,38 @@ export function useControlDraftSession<
       element.removeEventListener("lostpointercapture", onCancel);
     };
   };
+  const rangeInputRef = (element: Element | ComponentPublicInstance | null): void => {
+    if (element === attachedElement) return;
+    detachNative?.();
+    detachNative = null;
+    attachedElement = null;
+    if (!(element instanceof HTMLInputElement)) return;
+    attachedElement = element;
+    const onInput = () => input(element.value as TValue);
+    const onCommit = () => commit();
+    const onCancel = () => cancel();
+    const onKeydownNative = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCancel();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        onCommit();
+      }
+    };
+    element.addEventListener("input", onInput);
+    element.addEventListener("change", onCommit);
+    element.addEventListener("blur", onCommit);
+    element.addEventListener("keydown", onKeydownNative);
+    element.addEventListener("pointercancel", onCancel);
+    detachNative = () => {
+      element.removeEventListener("input", onInput);
+      element.removeEventListener("change", onCommit);
+      element.removeEventListener("blur", onCommit);
+      element.removeEventListener("keydown", onKeydownNative);
+      element.removeEventListener("pointercancel", onCancel);
+    };
+  };
 
   watch(
     () => [
@@ -154,6 +191,7 @@ export function useControlDraftSession<
   onScopeDispose(() => {
     detachNative?.();
     detachNative = null;
+    attachedElement = null;
     cancel();
   });
 
@@ -168,5 +206,6 @@ export function useControlDraftSession<
     onBlur: () => commit(),
     onKeydown,
     colorInputRef,
+    rangeInputRef,
   };
 }

@@ -21,6 +21,9 @@ export default defineConfig({
       "@ek-aiot/2d-editor-core": fileURLToPath(
         new URL("../../packages/editor-core/src/index.ts", import.meta.url),
       ),
+      "@ek-aiot/2d-editor-pdf": fileURLToPath(
+        new URL("../../packages/editor-pdf/src/index.ts", import.meta.url),
+      ),
     },
     dedupe: ["react", "react-dom"],
   },

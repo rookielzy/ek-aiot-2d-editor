@@ -21,6 +21,9 @@ type CapturedShellProps = {
   };
   materials?: Array<{ type: string }>;
   materialMergeStrategy?: string;
+  underlayRenderer?: { open: unknown };
+  uploadUnderlay?: unknown;
+  resolveUnderlaySrc?: unknown;
   onDocumentChange?: (event: DocumentChangeEvent) => void;
 };
 
@@ -130,6 +133,7 @@ describe("react playground App host wiring", () => {
       ],
     });
     expect(props.bindingValues?.["AHU-1:temp_in"]).toBe(22.4);
+    expect(props.underlayRenderer?.open).toBeTypeOf("function");
     expect(getByTestId(container, "resolved-layout").textContent).toContain(EditorLayout.FULL);
 
     await act(async () => root.unmount());

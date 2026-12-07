@@ -7,6 +7,7 @@ import {
   type AgentDiagnosticReceiver,
 } from "@ek-aiot/2d-editor-agent";
 import {
+  DEFAULT_STAGE_UI_MESSAGES,
   type BindingCatalog,
   type BindingValues,
   type ConnectionPortCatalog,
@@ -18,15 +19,22 @@ import {
   type EditorLayoutType,
   type EditorMode,
   type MaterialItem,
+  type ResolveUnderlaySrc,
   collectRequiredBindingKeys,
   type StageHandle,
   type StageUiMessages,
   type StageUiTheme,
+  type StageUnderlayUiMessages,
   type RuntimeDatasetKeyConflict,
   type RuntimeDatasetVariableValues,
   type RuntimeHttpDataset,
   type RuntimeHttpDatasetConnectorError,
+  type UnderlayImportSession,
+  type UnderlayImportSnapshot,
+  type UnderlayRenderer,
+  type UploadUnderlay,
   createShellHotkeyScope,
+  createUnderlayImportSession,
   restoreShellFocus,
   createDefaultConnectionPortCatalog,
   resolveConnectionPortCatalog,
@@ -53,6 +61,8 @@ import type { ReactEditorToolHighlightPort } from "./agent/editorToolPort";
 import { EditorToolbar } from "./components/EditorToolbar";
 import { MaterialPanel } from "./components/MaterialPanel";
 import { RightSidebar } from "./components/RightSidebar";
+import type { CanvasUnderlayPanelControls } from "./components/panels/CanvasSettingsPanel";
+import { UnderlayPageDialog } from "./components/panels/UnderlayPageDialog";
 import { DataSourcesDrawer } from "./components/datasets/DataSourcesDrawer";
 import {
   createEditorController,
@@ -134,6 +144,9 @@ export type ReactEditorShellProps = {
   renderPropertiesExtension?: (context: ReactEditorShellContext) => ReactNode;
   panels?: ReactEditorShellPanels;
   onPanelsChange?: (panels: Required<ReactEditorShellPanels>) => void;
+  underlayRenderer?: UnderlayRenderer | null;
+  uploadUnderlay?: UploadUnderlay | null;
+  resolveUnderlaySrc?: ResolveUnderlaySrc | null;
 };
 
 type ReactEditorShellContentProps = Pick<
@@ -158,6 +171,9 @@ type ReactEditorShellContentProps = Pick<
   | "onRuntimeDatasetError"
   | "onRuntimeDatasetConflict"
   | "connectionPortCatalog"
+  | "underlayRenderer"
+  | "uploadUnderlay"
+  | "resolveUnderlaySrc"
 > & {
   messages: ReactEditorMessages;
   baseBindingValues?: BindingValues;
@@ -187,6 +203,9 @@ function ReactEditorShellContent({
   onRuntimeDatasetError,
   onRuntimeDatasetConflict,
   connectionPortCatalog,
+  underlayRenderer,
+  uploadUnderlay,
+  resolveUnderlaySrc,
   baseBindingValues,
   onObservedBindingValuesChange,
   agentConfig,
@@ -288,6 +307,17 @@ function ReactEditorShellContent({
   const [runtimeDatasetSessionVariables, setRuntimeDatasetSessionVariables] = useState<
     Record<string, string>
   >({});
+  const [underlayImportSnapshot, setUnderlayImportSnapshot] = useState<UnderlayImportSnapshot>({
+    status: "idle",
+    pendingPageSelection: null,
+    error: null,
+    notices: [],
+  });
+  const [pendingUnderlayFitNonce, setPendingUnderlayFitNonce] = useState(0);
+  const underlayImportSessionRef = useRef<UnderlayImportSession | null>(null);
+  const underlayDialogTriggerRef = useRef<HTMLElement | null>(null);
+  const prevUnderlayDialogOpenRef = useRef(false);
+  const underlayPageDialogOpen = underlayImportSnapshot.pendingPageSelection !== null;
 
   const hotkeyScope = useRef<ReturnType<typeof createShellHotkeyScope> | null>(null);
   useEffect(() => {
@@ -301,7 +331,11 @@ function ReactEditorShellContent({
   }, []);
   useEditorHotkeys({
     enabled: () =>
-      hotkeys && !dataSourcesOpen && !mobileAgentOpen && (hotkeyScope.current?.enabled() ?? false),
+      hotkeys &&
+      !dataSourcesOpen &&
+      !mobileAgentOpen &&
+      !underlayPageDialogOpen &&
+      (hotkeyScope.current?.enabled() ?? false),
   });
   useEffect(() => {
     setDataSourcesOpen(false);
@@ -416,6 +450,103 @@ function ReactEditorShellContent({
     },
     [controller],
   );
+  const underlayRendererRef = useRef(underlayRenderer);
+  underlayRendererRef.current = underlayRenderer;
+  const uploadUnderlayRef = useRef(uploadUnderlay);
+  uploadUnderlayRef.current = uploadUnderlay;
+  const editRef = useRef(edit);
+  editRef.current = edit;
+  const editableRef = useRef(editable);
+  editableRef.current = editable;
+
+  useEffect(() => {
+    const session = createUnderlayImportSession({
+      getRenderer: () => underlayRendererRef.current,
+      getUploadUnderlay: () => uploadUnderlayRef.current,
+      isEditable: () => editableRef.current && Boolean(shellRoot.current?.isConnected),
+      applyUnderlay: (input) => editRef.current((actions) => actions.setCanvasUnderlay(input)),
+      onApplied: () => {
+        setPendingUnderlayFitNonce((nonce) => nonce + 1);
+      },
+    });
+    underlayImportSessionRef.current = session;
+    setUnderlayImportSnapshot(session.getSnapshot());
+    const unsubscribe = session.subscribe(() => {
+      setUnderlayImportSnapshot(session.getSnapshot());
+    });
+    return () => {
+      unsubscribe();
+      session.dispose();
+      if (underlayImportSessionRef.current === session) {
+        underlayImportSessionRef.current = null;
+      }
+    };
+  }, [controller]);
+
+  useEffect(() => {
+    if (pendingUnderlayFitNonce === 0) return;
+    stageRef.current?.fitToWorld();
+  }, [pendingUnderlayFitNonce]);
+
+  useEffect(() => {
+    const wasOpen = prevUnderlayDialogOpenRef.current;
+    if (underlayPageDialogOpen && !wasOpen) {
+      underlayDialogTriggerRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    } else if (!underlayPageDialogOpen && wasOpen) {
+      restoreShellFocus(underlayDialogTriggerRef.current, shellRoot.current);
+      underlayDialogTriggerRef.current = null;
+    }
+    prevUnderlayDialogOpenRef.current = underlayPageDialogOpen;
+  }, [underlayPageDialogOpen]);
+
+  useEffect(() => {
+    if (underlayRenderer) return;
+    underlayImportSessionRef.current?.cancelInFlight();
+    underlayImportSessionRef.current?.clearFeedback();
+  }, [underlayRenderer]);
+
+  const underlayControls = useMemo<CanvasUnderlayPanelControls>(
+    () => ({
+      enabled: Boolean(underlayRenderer),
+      snapshot: underlayImportSnapshot,
+      importFile: (file) =>
+        underlayImportSessionRef.current?.startImport(file) ?? Promise.resolve(false),
+      removeUnderlay: () => {
+        underlayImportSessionRef.current?.cancelInFlight();
+        underlayImportSessionRef.current?.clearFeedback();
+        editRef.current((actions) => actions.removeCanvasUnderlay());
+      },
+    }),
+    [underlayImportSnapshot, underlayRenderer],
+  );
+
+  const resolvedStageUiMessages = useMemo<StageUiMessages>(() => {
+    const baseUnderlay: StageUnderlayUiMessages = {
+      loading: messages.canvasSettings.underlayStageLoading,
+      rendererUnavailable: messages.canvasSettings.underlayStageRendererUnavailable,
+      passwordRequired: messages.canvasSettings.underlayStagePasswordRequired,
+      corrupted: messages.canvasSettings.underlayStageCorrupted,
+      notPdf: messages.canvasSettings.underlayStageNotPdf,
+      loadFailed: messages.canvasSettings.underlayStageLoadFailed,
+    };
+    const base: StageUiMessages = {
+      ...DEFAULT_STAGE_UI_MESSAGES,
+      materialWarning: {
+        title: messages.sidebar.missingMaterialTitle,
+        typePrefix: messages.sidebar.missingMaterialTypePrefix,
+      },
+      underlay: baseUnderlay,
+    };
+    if (!uiMessages) return base;
+    return {
+      ...base,
+      ...uiMessages,
+      materialWarning: { ...base.materialWarning, ...uiMessages.materialWarning },
+      exportPng: { ...base.exportPng, ...uiMessages.exportPng },
+      underlay: { ...baseUnderlay, ...uiMessages.underlay },
+    };
+  }, [messages, uiMessages]);
   const extensionContext: ReactEditorShellContext = {
     edit,
     document: runtimeDocument,
@@ -477,7 +608,10 @@ function ReactEditorShellContent({
   }, [dataSourcesOpen, editable]);
 
   useEffect(() => {
-    if (!editable) setConnectionPortEditTarget(null);
+    if (!editable) {
+      setConnectionPortEditTarget(null);
+      underlayImportSessionRef.current?.cancelInFlight();
+    }
   }, [editable]);
 
   useEffect(() => {
@@ -485,6 +619,8 @@ function ReactEditorShellContent({
     return controller.subscribeDocumentChanges((event) => {
       if (event.kind === "lifecycle" || event.commandType === "document.replace") {
         setConnectionPortEditTarget(null);
+        underlayImportSessionRef.current?.cancelInFlight();
+        underlayImportSessionRef.current?.clearFeedback();
       }
     });
   }, [controller]);
@@ -646,7 +782,9 @@ function ReactEditorShellContent({
                 className={canvasClassName}
                 style={canvasStyle}
                 uiTheme={uiTheme ?? themeTokens.canvas}
-                uiMessages={uiMessages}
+                uiMessages={resolvedStageUiMessages}
+                underlayRenderer={underlayRenderer}
+                resolveUnderlaySrc={resolveUnderlaySrc}
                 onStageHandleChange={setStageHandle}
                 connectionPortEditTarget={connectionPortEditTarget}
                 onConnectionPortEditIntent={onConnectionPortEditIntent}
@@ -731,6 +869,7 @@ function ReactEditorShellContent({
                             connectionPortCatalog={connectionPortCatalog}
                             connectionPortEditTarget={connectionPortEditTarget}
                             onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+                            underlayControls={underlayControls}
                           />
                         </TabsContent>
                         <TabsContent
@@ -761,6 +900,7 @@ function ReactEditorShellContent({
                         connectionPortCatalog={connectionPortCatalog}
                         connectionPortEditTarget={connectionPortEditTarget}
                         onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+                        underlayControls={underlayControls}
                       />
                     )
                   ) : null}
@@ -783,6 +923,13 @@ function ReactEditorShellContent({
             onRestoreFocus={restoreDataSourcesFocus}
             theme={resolvedTheme}
             cssVars={cssVars}
+          />
+
+          <UnderlayPageDialog
+            pending={underlayImportSnapshot.pendingPageSelection}
+            messages={messages.canvasSettings}
+            onConfirm={(page) => underlayImportSessionRef.current?.confirmPage(page)}
+            onCancel={() => underlayImportSessionRef.current?.cancelPageSelection()}
           />
         </div>
       </TooltipProvider>
@@ -939,6 +1086,9 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
           renderPropertiesExtension={props.renderPropertiesExtension}
           panels={props.panels}
           onPanelsChange={props.onPanelsChange}
+          underlayRenderer={props.underlayRenderer}
+          uploadUnderlay={props.uploadUnderlay}
+          resolveUnderlaySrc={props.resolveUnderlaySrc}
         />
       </BindingCatalogProvider>
     </EditorControllerProvider>

@@ -31,6 +31,9 @@ vi.mock("@ek-aiot/2d-editor", async () => {
       materialMergeStrategy: { type: String, default: "append" },
       storeId: { type: String, required: true },
       agent: { type: Object, default: null },
+      underlayRenderer: { type: Object, default: null },
+      uploadUnderlay: { type: Function, default: null },
+      resolveUnderlaySrc: { type: Function, default: null },
     },
     setup(props) {
       return () =>
@@ -40,6 +43,7 @@ vi.mock("@ek-aiot/2d-editor", async () => {
           "data-layout": props.layout ?? "auto",
           "data-store-id": props.storeId,
           "data-agent-document-ref": props.agent?.documentRef ?? "none",
+          "data-has-underlay-renderer": String(Boolean(props.underlayRenderer)),
           "data-connection-port-media": props.connectionPortCatalog?.media
             ?.map(({ id }: { id: string }) => id)
             .join(","),
@@ -122,6 +126,7 @@ describe("playground core migration smoke", () => {
       expect(shells[0]?.dataset.mode).toBe("edit");
       expect(shells[0]?.dataset.storeId).toBe("playground-main");
       expect(shells[0]?.dataset.agentDocumentRef).toBe("playground-document-main");
+      expect(shells[0]?.dataset.hasUnderlayRenderer).toBe("true");
       expect(shells[0]?.dataset.connectionPortMedia).toBe("water,steam");
 
       findButtonByText(root, "Playground 控制").click();

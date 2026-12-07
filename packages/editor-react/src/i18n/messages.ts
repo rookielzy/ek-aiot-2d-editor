@@ -181,6 +181,35 @@ export interface ReactEditorMessages {
     snappingHintPrimary: string;
     snappingHintGrid: string;
     snappingHintBindings: string;
+    underlayTitle: string;
+    underlayImport: string;
+    underlayImporting: string;
+    underlayReplace: string;
+    underlayRemove: string;
+    underlayVisible: string;
+    underlayOpacity: string;
+    underlayPageSummary: string;
+    underlayUnnamedFile: string;
+    underlayPageDialogTitle: string;
+    underlayPageDialogDescription: string;
+    underlayPageInputLabel: string;
+    underlayPageInvalid: string;
+    underlayPageCancel: string;
+    underlayPageConfirm: string;
+    underlayLargeFileWarning: string;
+    underlayOutOfBoundsWarning: string;
+    underlayErrorPasswordRequired: string;
+    underlayErrorCorrupted: string;
+    underlayErrorNotPdf: string;
+    underlayErrorLoadFailed: string;
+    underlayErrorUploadFailed: string;
+    underlayErrorReadFailed: string;
+    underlayStageLoading: string;
+    underlayStageRendererUnavailable: string;
+    underlayStagePasswordRequired: string;
+    underlayStageCorrupted: string;
+    underlayStageNotPdf: string;
+    underlayStageLoadFailed: string;
   };
   multiSelection: {
     title: string;
@@ -718,6 +747,35 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     snappingHintGrid:
       "网格吸附依赖“网格”已开启；对象吸附支持节点 bbox 边/中线（管道点位不吸附管道）",
     snappingHintBindings: "业务测点文本不参与吸附边界",
+    underlayTitle: "底图",
+    underlayImport: "导入 PDF",
+    underlayImporting: "正在导入底图…",
+    underlayReplace: "替换",
+    underlayRemove: "移除",
+    underlayVisible: "显示底图",
+    underlayOpacity: "透明度",
+    underlayPageSummary: "第 {page} 页",
+    underlayUnnamedFile: "未命名 PDF",
+    underlayPageDialogTitle: "选择底图页码",
+    underlayPageDialogDescription: "“{fileName}”共 {count} 页，请选择要导入的页面。",
+    underlayPageInputLabel: "页码（1–{count}）",
+    underlayPageInvalid: "请输入 1 到 {count} 之间的整数页码",
+    underlayPageCancel: "取消",
+    underlayPageConfirm: "确认导入",
+    underlayLargeFileWarning: "文件超过 10 MB，当前以内嵌方式保存，可能导致文档体积较大。",
+    underlayOutOfBoundsWarning: "有 {count} 个节点位于新画布范围外，原有位置已保留。",
+    underlayErrorPasswordRequired: "PDF 受密码保护，无法导入。",
+    underlayErrorCorrupted: "PDF 文件已损坏，无法读取。",
+    underlayErrorNotPdf: "所选文件不是有效的 PDF 文件。",
+    underlayErrorLoadFailed: "PDF 加载失败，请重试。",
+    underlayErrorUploadFailed: "底图上传失败，文档未修改。",
+    underlayErrorReadFailed: "无法读取所选文件，文档未修改。",
+    underlayStageLoading: "底图加载中...",
+    underlayStageRendererUnavailable: "未配置 PDF 底图渲染器",
+    underlayStagePasswordRequired: "底图受密码保护，无法加载",
+    underlayStageCorrupted: "底图文件已损坏，无法加载",
+    underlayStageNotPdf: "底图文件不是有效的 PDF",
+    underlayStageLoadFailed: "底图加载失败",
   },
   multiSelection: {
     title: "多选",

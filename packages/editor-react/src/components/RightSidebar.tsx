@@ -4,7 +4,10 @@ import { useEditorSnapshot } from "../hooks/useEditorController";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
 import type { ReactEditorMessages } from "../i18n/messages";
 import type { ConnectionPortCatalog, ConnectionPortEditTarget } from "@ek-aiot/2d-editor-core";
-import { CanvasSettingsPanel } from "./panels/CanvasSettingsPanel";
+import {
+  CanvasSettingsPanel,
+  type CanvasUnderlayPanelControls,
+} from "./panels/CanvasSettingsPanel";
 import { NodePropertiesPanel } from "./panels/NodePropertiesPanel";
 
 export type RightSidebarProps = {
@@ -14,6 +17,7 @@ export type RightSidebarProps = {
   connectionPortCatalog?: ConnectionPortCatalog;
   connectionPortEditTarget?: ConnectionPortEditTarget | null;
   onConnectionPortEditTargetChange?: (target: ConnectionPortEditTarget | null) => void;
+  underlayControls?: CanvasUnderlayPanelControls | null;
 };
 
 export function RightSidebar({
@@ -23,6 +27,7 @@ export function RightSidebar({
   connectionPortCatalog,
   connectionPortEditTarget,
   onConnectionPortEditTargetChange,
+  underlayControls,
 }: RightSidebarProps) {
   const snapshot = useEditorSnapshot();
   const selectionKey = JSON.stringify(snapshot.selectedNodeIds);
@@ -39,7 +44,11 @@ export function RightSidebar({
           <TabsTrigger value="selection">{messages.sidebar.title}</TabsTrigger>
         </TabsList>
         <TabsContent value="canvas" className="ek-properties-content">
-          <CanvasSettingsPanel editable={editable} messages={messages} />
+          <CanvasSettingsPanel
+            editable={editable}
+            messages={messages}
+            underlayControls={underlayControls}
+          />
         </TabsContent>
         <TabsContent value="selection" className="ek-properties-content">
           <NodePropertiesPanel

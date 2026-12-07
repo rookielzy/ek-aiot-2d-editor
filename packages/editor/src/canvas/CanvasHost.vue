@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from "vue";
 
 import { useEditorUiRuntime } from "../app/editorUiRuntimeContext";
 import { getMaterialDragPayload } from "../materials/dnd";
@@ -9,7 +9,12 @@ import { getEditorStoreRuntime } from "../stores/editorStoreRuntime";
 import { EditorMode, type EditorMode as EditorModeValue } from "../types/interaction";
 import type { BindingValues } from "../types/runtime";
 import type { MaterialItem } from "../types/schema";
-import type { ConnectionPortEditIntent, ConnectionPortEditTarget } from "@ek-aiot/2d-editor-core";
+import type {
+  ConnectionPortEditIntent,
+  ConnectionPortEditTarget,
+  ResolveUnderlaySrc,
+  UnderlayRenderer,
+} from "@ek-aiot/2d-editor-core";
 import { createStage, type StageHandle } from "./createStage";
 import { classifyStageVisualPatches, syncStage, type StageSyncAppliedState } from "./stageSync";
 
@@ -17,6 +22,8 @@ const props = defineProps<{
   mode: EditorModeValue;
   bindingValues: BindingValues;
   connectionPortEditTarget?: ConnectionPortEditTarget | null;
+  underlayRenderer?: UnderlayRenderer | null;
+  resolveUnderlaySrc?: ResolveUnderlaySrc | null;
 }>();
 
 const emit = defineEmits<{
@@ -55,6 +62,14 @@ const stageUiMessages = computed(() => ({
     canvasTooLarge: uiRuntime.messages.feedback.exportPngCanvasTooLarge,
     corsRequired: uiRuntime.messages.feedback.exportPngCorsRequired,
     unknownDetail: uiRuntime.messages.feedback.exportPngUnknownDetail,
+  },
+  underlay: {
+    loading: uiRuntime.messages.canvasSettings.underlayStageLoading,
+    rendererUnavailable: uiRuntime.messages.canvasSettings.underlayStageRendererUnavailable,
+    passwordRequired: uiRuntime.messages.canvasSettings.underlayStagePasswordRequired,
+    corrupted: uiRuntime.messages.canvasSettings.underlayStageCorrupted,
+    notPdf: uiRuntime.messages.canvasSettings.underlayStageNotPdf,
+    loadFailed: uiRuntime.messages.canvasSettings.underlayStageLoadFailed,
   },
 }));
 
@@ -113,8 +128,10 @@ function scheduleResize(): void {
 function enableResizeObserver(): void {
   const container = containerRef.value;
   if (!container || resizeObserver) return;
-  resizeObserver = new ResizeObserver(scheduleResize);
-  resizeObserver.observe(container);
+  if (typeof ResizeObserver !== "undefined") {
+    resizeObserver = new ResizeObserver(scheduleResize);
+    resizeObserver.observe(container);
+  }
   scheduleResize();
 }
 
@@ -145,14 +162,35 @@ function onCanvasDrop(event: DragEvent): void {
   if (result.status !== "changed") recoverCanonical();
 }
 
-onMounted(() => {
+function teardownStage(): void {
+  stageActive = false;
+  disableResizeObserver();
+  runtime?.cancelOwnerControlDrafts(owner);
+  stageHandle?.cancelActivePreview();
+  unregisterStage?.();
+  unregisterStage = null;
+  stageHandle?.destroy();
+  stageHandle = null;
+  applied = null;
+  stageMaterials = [];
+}
+
+function mountStage(): void {
   const container = containerRef.value;
   if (!container) return;
   stageActive = true;
+  const resolveUnderlaySrc: ResolveUnderlaySrc | undefined = props.resolveUnderlaySrc
+    ? (src) => {
+        const resolver = props.resolveUnderlaySrc;
+        return resolver ? resolver(src) : Promise.resolve(src);
+      }
+    : undefined;
   stageHandle = createStage(container, {
     mode: props.mode,
     uiTheme: stageUiTheme.value,
     uiMessages: stageUiMessages.value,
+    underlayRenderer: props.underlayRenderer ? toRaw(props.underlayRenderer) : undefined,
+    resolveUnderlaySrc,
     resolveMaterialByType: (type) =>
       stageMaterials.find((material) => material.type === type) ?? null,
     onSelectionChange: (ids) => {
@@ -242,6 +280,16 @@ onMounted(() => {
   syncLatestCanonical();
   stageHandle.setConnectionPortEditTarget(props.connectionPortEditTarget ?? null);
   enableResizeObserver();
+}
+
+onMounted(() => {
+  mountStage();
+});
+
+watch([() => props.underlayRenderer, () => Boolean(props.resolveUnderlaySrc)], () => {
+  if (!containerRef.value) return;
+  teardownStage();
+  mountStage();
 });
 
 watch(
@@ -277,16 +325,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
-  stageActive = false;
-  disableResizeObserver();
-  runtime?.cancelOwnerControlDrafts(owner);
-  stageHandle?.cancelActivePreview();
-  unregisterStage?.();
-  unregisterStage = null;
-  stageHandle?.destroy();
-  stageHandle = null;
-  applied = null;
-  stageMaterials = [];
+  teardownStage();
 });
 </script>
 

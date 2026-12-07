@@ -822,8 +822,57 @@
 }
 
 .ek-editor-react__warning-text {
-  color: #b45309;
+  color: var(--ek-react-warning);
   font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.ek-editor-react__underlay-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ek-editor-react__underlay-meta {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.ek-editor-react__underlay-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ek-react-text-primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.ek-editor-react__underlay-submeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.5rem;
+  color: var(--ek-react-text-muted);
+  font-size: 0.6875rem;
+}
+
+.ek-editor-react__underlay-range {
+  width: 100%;
+  min-width: 0;
+  cursor: pointer;
+  accent-color: var(--ek-react-accent);
+}
+
+.ek-editor-react__underlay-error {
+  color: var(--ek-react-danger);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .ek-editor-react__panel-card {
@@ -974,6 +1023,10 @@
 
 .ek-editor-react__button--danger {
   border-color: transparent;
+  color: var(--ek-react-danger);
+}
+
+.ek-editor-react__button--danger-outline {
   color: var(--ek-react-danger);
 }
 

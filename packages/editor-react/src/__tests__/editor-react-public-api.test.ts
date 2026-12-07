@@ -108,6 +108,10 @@ describe("editor-react public api", () => {
     expect(record.createSetCanvasUnderlayCommand).toBe(core.createSetCanvasUnderlayCommand);
     expect(record.createRemoveCanvasUnderlayCommand).toBe(core.createRemoveCanvasUnderlayCommand);
     expect(record.createUpdateCanvasUnderlayCommand).toBe(core.createUpdateCanvasUnderlayCommand);
+    expect(record.UNDERLAY_DATA_URL_WARNING_BYTES).toBe(core.UNDERLAY_DATA_URL_WARNING_BYTES);
+    expect(record.UnderlayRendererErrorCode).toBe(core.UnderlayRendererErrorCode);
+    expect(record.UnderlayRendererError).toBe(core.UnderlayRendererError);
+    expect(record.isUnderlayRendererError).toBe(core.isUnderlayRendererError);
 
     const forbidden = [
       "EditorShell",

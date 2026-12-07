@@ -12,11 +12,13 @@ import {
   type MoveNodesCommandInput,
   type NodeInstance,
   type PipePoint,
+  type ResolveUnderlaySrc,
   type StageHandle,
   type StageUiMessages,
   type StageUiTheme,
   type TransformNodesCommandInput,
   type TopologyReconnectCommitPayload,
+  type UnderlayRenderer,
 } from "@ek-aiot/2d-editor-core";
 import type { CSSProperties, DragEvent } from "react";
 import { useEffect, useMemo, useRef } from "react";
@@ -37,6 +39,8 @@ export type CanvasHostProps = {
   onStageHandleChange?: (handle: StageHandle | null) => void;
   connectionPortEditTarget?: ConnectionPortEditTarget | null;
   onConnectionPortEditIntent?: (intent: ConnectionPortEditIntent) => void;
+  underlayRenderer?: UnderlayRenderer | null;
+  resolveUnderlaySrc?: ResolveUnderlaySrc | null;
 };
 
 function clampSize(value: number): number {
@@ -112,6 +116,10 @@ export function CanvasHost(props: CanvasHostProps) {
   stageHandleChangeRef.current = props.onStageHandleChange;
   const connectionPortEditIntentRef = useRef(props.onConnectionPortEditIntent);
   connectionPortEditIntentRef.current = props.onConnectionPortEditIntent;
+  const resolveUnderlaySrcRef = useRef(props.resolveUnderlaySrc ?? undefined);
+  resolveUnderlaySrcRef.current = props.resolveUnderlaySrc ?? undefined;
+  const hasResolveUnderlaySrc = Boolean(props.resolveUnderlaySrc);
+  const underlayRenderer = props.underlayRenderer ?? undefined;
 
   const controllerRef = useRef(controller);
   controllerRef.current = controller;
@@ -240,10 +248,19 @@ export function CanvasHost(props: CanvasHostProps) {
     let active = true;
     const isCurrentStage = () => active && controllerRef.current === controller;
 
+    const resolveUnderlaySrc: ResolveUnderlaySrc | undefined = hasResolveUnderlaySrc
+      ? (src) => {
+          const resolver = resolveUnderlaySrcRef.current;
+          return resolver ? resolver(src) : Promise.resolve(src);
+        }
+      : undefined;
+
     const stage = createStage(container, {
       mode: snapshot.mode,
       uiTheme: resolvedUiTheme,
       uiMessages: resolvedUiMessages,
+      underlayRenderer,
+      resolveUnderlaySrc,
       resolveMaterialByType: (type) => {
         const material = materialsRef.current.find((item) => item.type === type);
         return material ? cloneResolvedMaterial(material) : null;
@@ -328,7 +345,7 @@ export function CanvasHost(props: CanvasHostProps) {
       stageRef.current = null;
       appliedRef.current = null;
     };
-  }, [controller]);
+  }, [controller, underlayRenderer, hasResolveUnderlaySrc]);
 
   useEffect(() => {
     stageRef.current?.setConnectionPortEditTarget(props.connectionPortEditTarget ?? null);
@@ -344,7 +361,7 @@ export function CanvasHost(props: CanvasHostProps) {
         previousApplied: appliedRef.current,
         materialsRef,
       }) ?? null;
-  }, [snapshot, resolvedUiTheme, resolvedUiMessages]);
+  }, [snapshot, resolvedUiTheme, resolvedUiMessages, underlayRenderer, hasResolveUnderlaySrc]);
 
   const rootClassName = ["ek-editor-react-canvas-host", props.className].filter(Boolean).join(" ");
 

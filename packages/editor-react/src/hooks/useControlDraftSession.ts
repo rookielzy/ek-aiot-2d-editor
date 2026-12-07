@@ -32,6 +32,7 @@ export type ControlDraftSession<TValue extends string, TResult extends ControlDr
   readonly onBlur: () => void;
   readonly onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void;
   readonly colorInputRef: (element: HTMLInputElement | null) => void;
+  readonly rangeInputRef: (element: HTMLInputElement | null) => void;
 };
 
 type NativeColorListeners = {
@@ -51,6 +52,7 @@ export function useControlDraftSession<
   const canonicalValueRef = useRef(options.canonicalValue);
   const optionsRef = useRef(options);
   const colorListenersRef = useRef<NativeColorListeners | null>(null);
+  const rangeListenersRef = useRef<NativeColorListeners | null>(null);
 
   valueRef.current = value;
   canonicalValueRef.current = options.canonicalValue;
@@ -178,6 +180,56 @@ export function useControlDraftSession<
     [begin, cancel, commit, detachColorListeners, input],
   );
 
+  const detachRangeListeners = useCallback(() => {
+    rangeListenersRef.current?.detach();
+    rangeListenersRef.current = null;
+  }, []);
+
+  const rangeInputRef = useCallback(
+    (element: HTMLInputElement | null): void => {
+      detachRangeListeners();
+      if (!element) return;
+
+      const onInput = (): void => {
+        input(element.value as TValue);
+      };
+      const onChange = (): void => {
+        commit();
+      };
+      const onBlur = (): void => {
+        commit();
+      };
+      const onKeyDownNative = (event: KeyboardEvent): void => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          cancel();
+        } else if (event.key === "Enter") {
+          event.preventDefault();
+          commit();
+        }
+      };
+      const onPointerCancel = (): void => {
+        cancel();
+      };
+
+      element.addEventListener("input", onInput);
+      element.addEventListener("change", onChange);
+      element.addEventListener("blur", onBlur);
+      element.addEventListener("keydown", onKeyDownNative);
+      element.addEventListener("pointercancel", onPointerCancel);
+
+      const detach = (): void => {
+        element.removeEventListener("input", onInput);
+        element.removeEventListener("change", onChange);
+        element.removeEventListener("blur", onBlur);
+        element.removeEventListener("keydown", onKeyDownNative);
+        element.removeEventListener("pointercancel", onPointerCancel);
+      };
+      rangeListenersRef.current = { detach };
+    },
+    [cancel, commit, detachRangeListeners, input],
+  );
+
   useEffect(() => {
     cancel();
     const canonicalValue = options.canonicalValue;
@@ -193,10 +245,13 @@ export function useControlDraftSession<
   ]);
 
   useEffect(() => {
-    const listeners = colorListenersRef.current;
+    const colorListeners = colorListenersRef.current;
+    const rangeListeners = rangeListenersRef.current;
     return () => {
-      listeners?.detach();
-      if (colorListenersRef.current === listeners) colorListenersRef.current = null;
+      colorListeners?.detach();
+      if (colorListenersRef.current === colorListeners) colorListenersRef.current = null;
+      rangeListeners?.detach();
+      if (rangeListenersRef.current === rangeListeners) rangeListenersRef.current = null;
       const token = tokenRef.current;
       if (token) coordinator.cancel(token);
     };
@@ -220,5 +275,6 @@ export function useControlDraftSession<
     },
     onKeyDown,
     colorInputRef,
+    rangeInputRef,
   };
 }

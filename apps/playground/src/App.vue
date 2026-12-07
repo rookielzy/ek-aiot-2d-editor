@@ -21,6 +21,8 @@ import {
   type EditorModeType,
   type EditorThemeModeType,
 } from "@ek-aiot/2d-editor";
+import { createPdfUnderlayRenderer } from "@ek-aiot/2d-editor-pdf";
+import pdfWorkerSrc from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 
 import { createPlaygroundAgentConfig } from "./fakeAgent";
@@ -38,6 +40,13 @@ import {
   type CatalogDemoFailure,
   type CatalogDemoMode,
 } from "../../shared/bindingCatalogDemo";
+import {
+  SAMPLE_FLOORPLAN_FILE_NAME,
+  SAMPLE_FLOORPLAN_PDF_URL,
+  createDemoUnderlayHostStorage,
+  createSampleFloorplanDocument,
+  type UnderlayDemoStorageMode,
+} from "../../shared/underlayDemo";
 
 /** "auto" keeps each mode's deterministic default; the rest override the emulated service policy. */
 type CatalogDelayControl = "auto" | "0" | "150" | "800";
@@ -70,6 +79,15 @@ const controlsDrawerOpen = ref(false);
 const materialStrategy = ref<MaterialMergeStrategyType>(MaterialMergeStrategy.APPEND);
 const materialsPreset = ref<MaterialsPreset>("builtin-only");
 const topologyFixtureId = ref<TopologyFixtureId>("pump-tank");
+const underlayStorageMode = ref<UnderlayDemoStorageMode>("data-url");
+const underlayRenderer = createPdfUnderlayRenderer({ workerSrc: pdfWorkerSrc });
+const demoUnderlayStorage = createDemoUnderlayHostStorage();
+const uploadUnderlay = computed(() =>
+  underlayStorageMode.value === "host-upload" ? demoUnderlayStorage.uploadUnderlay : null,
+);
+const resolveUnderlaySrc = computed(() =>
+  underlayStorageMode.value === "host-upload" ? demoUnderlayStorage.resolveUnderlaySrc : null,
+);
 const tempInInput = ref("12.3");
 const tempOutInput = ref("7.1");
 const emptyBindingValues: BindingValues = {};
@@ -244,6 +262,23 @@ function loadTopologyFixture(): void {
   mainEditorStore.resetDocument(
     createTopologyFixtureDocument(topologyFixtureId.value),
     `playground-topology-fixture:${topologyFixtureId.value}`,
+    "replace",
+  );
+}
+
+function loadSampleFloorplanFixture(): void {
+  mode.value = EditorMode.EDIT;
+  multiInstance.value = false;
+  materialStrategy.value = MaterialMergeStrategy.APPEND;
+  materialsPreset.value = "builtin-only";
+  mainEditorStore.resetDocument(
+    createSampleFloorplanDocument({
+      deviceId: "DEMO_1",
+      deviceName: "1# 冷水主机",
+      tempInPropertyId: "temp_in",
+      tempOutPropertyId: "temp_out",
+    }),
+    "playground-sample-floorplan",
     "replace",
   );
 }
@@ -534,6 +569,18 @@ const behaviorHints = computed<string[]>(() => {
                   </select>
                 </label>
 
+                <label class="block text-xs font-medium text-slate-700">
+                  <div class="mb-1">底图存储模式</div>
+                  <select
+                    v-model="underlayStorageMode"
+                    data-testid="underlay-storage-mode"
+                    :class="playgroundInputClass"
+                  >
+                    <option value="data-url">内嵌 dataURL（无 uploadUnderlay）</option>
+                    <option value="host-upload">模拟宿主上传（uploadUnderlay + resolve）</option>
+                  </select>
+                </label>
+
                 <label
                   class="flex min-h-11 items-center gap-3 rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700"
                 >
@@ -662,6 +709,23 @@ const behaviorHints = computed<string[]>(() => {
                 v-if="!multiInstance"
                 type="button"
                 :class="playgroundActionButtonClass"
+                data-testid="load-sample-floorplan"
+                @click="loadSampleFloorplanFixture"
+              >
+                Load sample floorplan
+              </button>
+              <a
+                :href="SAMPLE_FLOORPLAN_PDF_URL"
+                :download="SAMPLE_FLOORPLAN_FILE_NAME"
+                :class="playgroundActionButtonClass"
+                data-testid="download-sample-floorplan"
+              >
+                下载示例平面图 PDF
+              </a>
+              <button
+                v-if="!multiInstance"
+                type="button"
+                :class="playgroundActionButtonClass"
                 @click="addDemoNodeToMainStore"
               >
                 Add demo node
@@ -780,6 +844,9 @@ const behaviorHints = computed<string[]>(() => {
           :material-merge-strategy="materialStrategy"
           :store-id="mainStoreId"
           :agent="mainAgentConfig"
+          :underlay-renderer="underlayRenderer"
+          :upload-underlay="uploadUnderlay"
+          :resolve-underlay-src="resolveUnderlaySrc"
         />
       </div>
 
@@ -806,6 +873,9 @@ const behaviorHints = computed<string[]>(() => {
               :material-merge-strategy="materialStrategy"
               :store-id="leftStoreId"
               :agent="leftAgentConfig"
+              :underlay-renderer="underlayRenderer"
+              :upload-underlay="uploadUnderlay"
+              :resolve-underlay-src="resolveUnderlaySrc"
             />
           </div>
         </section>
@@ -832,6 +902,9 @@ const behaviorHints = computed<string[]>(() => {
               :material-merge-strategy="materialStrategy"
               :store-id="rightStoreId"
               :agent="rightAgentConfig"
+              :underlay-renderer="underlayRenderer"
+              :upload-underlay="uploadUnderlay"
+              :resolve-underlay-src="resolveUnderlaySrc"
             />
           </div>
         </section>
