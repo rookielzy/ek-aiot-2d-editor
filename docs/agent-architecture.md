@@ -127,7 +127,7 @@ flowchart TD
 - **Execution Receipt**：证明某个 `toolCallId` 已经产生或确定没有产生效果；
 - **Document Commit**：宿主已经持久保存该画布变化的确认。
 
-术语的完整定义见根目录 [`CONTEXT.md`](../CONTEXT.md)。
+术语的完整定义见根目录 [`GLOSSARY.md`](../GLOSSARY.md)。
 
 ## 5. 一次 Agent 回合如何运行
 
@@ -297,6 +297,6 @@ pnpm format:check
 
 - [对话式 Agent 完整设计](./agent-design.md)：产品行为、状态、失败恢复和验收基线；
 - [Agent 集成指南](./integration.md#10-对话式-agent-集成)：宿主配置、Transport 与 Document Commit 示例；
-- [`CONTEXT.md`](../CONTEXT.md)：Agent 领域术语；
+- [`GLOSSARY.md`](../GLOSSARY.md)：Agent 领域术语；
 - [`docs/adr/`](./adr/)：关键取舍及其决策过程；
 - [编辑器技术架构](./architecture.md)：Store、Canvas、Runtime 与宿主边界。

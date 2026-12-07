@@ -6,7 +6,7 @@
 
 最近更新：2026-10-05（Vue 与 React 可选 Agent 工作区统一）
 
-本文将 `CONTEXT.md` 与 `docs/adr/0001` 至 `0057` 的决策收敛为一份实现基线。ADR 保留决策过程；本文定义当前有效方案。标记为 superseded 的视觉方案不属于 MVP。
+本文将 `GLOSSARY.md` 与 `docs/adr/0001` 至 `0057` 的决策收敛为一份实现基线。ADR 保留决策过程；本文定义当前有效方案。标记为 superseded 的视觉方案不属于 MVP。
 
 ## 1. 目标
 
