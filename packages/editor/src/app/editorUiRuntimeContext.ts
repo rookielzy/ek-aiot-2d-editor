@@ -21,7 +21,6 @@ export interface EditorUnderlayUiRuntime {
   readonly snapshot: UnderlayImportSnapshot;
   readonly importFile: (file: File) => Promise<boolean>;
   readonly removeUnderlay: () => void;
-  readonly clearFeedback: () => void;
 }
 
 export interface EditorUiRuntime {

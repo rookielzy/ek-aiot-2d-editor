@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 import type { UnderlayImportPendingPageSelection } from "@ek-aiot/2d-editor-core";
 
 import type { EditorMessages } from "../../../types/ui";
@@ -14,12 +14,51 @@ const emit = defineEmits<{
   (e: "cancel"): void;
 }>();
 
+const titleId = `ek-underlay-page-dialog-title-${useId()}`;
+const dialogRef = ref<HTMLFormElement | null>(null);
 const inputRef = ref<HTMLInputElement | null>(null);
 const pageInput = ref("1");
 
+function onWindowKeydown(event: KeyboardEvent): void {
+  if (!props.pending) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    emit("cancel");
+    return;
+  }
+  if (event.key === "Tab") {
+    const dialog = dialogRef.value;
+    if (!dialog) return;
+    const focusables = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'input:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    );
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (!first || !last) return;
+    const active = document.activeElement;
+    if (event.shiftKey) {
+      if (active === first || !dialog.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !dialog.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+}
+
 watch(
   () => props.pending,
-  (next) => {
+  (next, previous) => {
+    if (next && !previous) {
+      window.addEventListener("keydown", onWindowKeydown, true);
+    } else if (!next && previous) {
+      window.removeEventListener("keydown", onWindowKeydown, true);
+    }
     if (!next) return;
     pageInput.value = String(next.defaultPage);
     void nextTick(() => {
@@ -29,6 +68,10 @@ watch(
   },
   { immediate: true },
 );
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onWindowKeydown, true);
+});
 
 const parsedPage = computed<number | null>(() => {
   if (!props.pending) return null;
@@ -65,14 +108,6 @@ function onSubmit(): void {
   if (parsedPage.value === null) return;
   emit("confirm", parsedPage.value);
 }
-
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape") {
-    event.preventDefault();
-    event.stopPropagation();
-    emit("cancel");
-  }
-}
 </script>
 
 <template>
@@ -81,18 +116,18 @@ function onKeydown(event: KeyboardEvent): void {
     class="ek-underlay-dialog-backdrop"
     data-testid="underlay-page-dialog-backdrop"
     @click.self="emit('cancel')"
-    @keydown="onKeydown"
   >
     <form
+      ref="dialogRef"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="ek-underlay-page-dialog-title"
+      :aria-labelledby="titleId"
       class="ek-underlay-dialog"
       data-testid="underlay-page-dialog"
       @submit.prevent="onSubmit"
-      @keydown.stop="onKeydown"
+      @keydown.stop
     >
-      <h2 id="ek-underlay-page-dialog-title" class="ek-underlay-dialog-title">
+      <h2 :id="titleId" class="ek-underlay-dialog-title">
         {{ messages.underlayPageDialogTitle }}
       </h2>
       <p class="ek-underlay-dialog-description">{{ descriptionText }}</p>

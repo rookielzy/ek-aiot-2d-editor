@@ -36,6 +36,54 @@ export interface UnderlayImportError {
   readonly detail?: string;
 }
 
+export interface UnderlayImportFeedbackMessages {
+  readonly underlayErrorPasswordRequired: string;
+  readonly underlayErrorCorrupted: string;
+  readonly underlayErrorNotPdf: string;
+  readonly underlayErrorLoadFailed: string;
+  readonly underlayErrorUploadFailed: string;
+  readonly underlayErrorReadFailed: string;
+  readonly underlayLargeFileWarning: string;
+  readonly underlayOutOfBoundsWarning: string;
+}
+
+export function formatUnderlayImportError(
+  error: UnderlayImportError,
+  messages: UnderlayImportFeedbackMessages,
+): string {
+  switch (error.code) {
+    case "password-required":
+      return messages.underlayErrorPasswordRequired;
+    case "corrupted":
+      return messages.underlayErrorCorrupted;
+    case "not-pdf":
+      return messages.underlayErrorNotPdf;
+    case "upload-failed":
+      return error.detail
+        ? `${messages.underlayErrorUploadFailed} (${error.detail})`
+        : messages.underlayErrorUploadFailed;
+    case "read-failed":
+      return error.detail
+        ? `${messages.underlayErrorReadFailed} (${error.detail})`
+        : messages.underlayErrorReadFailed;
+    case "command-failed":
+      return error.detail
+        ? `${messages.underlayErrorLoadFailed} (${error.detail})`
+        : messages.underlayErrorLoadFailed;
+    case "load-failed":
+    default:
+      return messages.underlayErrorLoadFailed;
+  }
+}
+
+export function formatUnderlayImportNotice(
+  notice: UnderlayImportNotice,
+  messages: UnderlayImportFeedbackMessages,
+): string {
+  if (notice.code === "large-file") return messages.underlayLargeFileWarning;
+  return messages.underlayOutOfBoundsWarning.replace("{count}", String(notice.count));
+}
+
 export interface UnderlayImportSnapshot {
   readonly status: "idle" | "opening" | "selecting-page" | "uploading";
   readonly pendingPageSelection: UnderlayImportPendingPageSelection | null;

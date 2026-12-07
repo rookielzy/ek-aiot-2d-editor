@@ -36,6 +36,8 @@ describe("public api exports", () => {
     expect(core.isUnderlayRendererError).toBeTypeOf("function");
     expect(core.UNDERLAY_DATA_URL_WARNING_BYTES).toBe(10 * 1024 * 1024);
     expect(core.createUnderlayImportSession).toBeTypeOf("function");
+    expect(core.formatUnderlayImportError).toBeTypeOf("function");
+    expect(core.formatUnderlayImportNotice).toBeTypeOf("function");
   });
 
   it("不暴露 UI、dnd 或 store 相关符号", () => {

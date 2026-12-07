@@ -1,5 +1,5 @@
 import type { UnderlayImportPendingPageSelection } from "@ek-aiot/2d-editor-core";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import type { ReactEditorMessages } from "../../i18n/messages";
 
@@ -10,17 +10,27 @@ export type UnderlayPageDialogProps = {
   onCancel: () => void;
 };
 
-export function UnderlayPageDialog({
+type UnderlayPageDialogModalProps = {
+  pending: UnderlayImportPendingPageSelection;
+  messages: ReactEditorMessages["canvasSettings"];
+  onConfirm: (page: number) => void;
+  onCancel: () => void;
+};
+
+function UnderlayPageDialogModal({
   pending,
   messages,
   onConfirm,
   onCancel,
-}: UnderlayPageDialogProps) {
+}: UnderlayPageDialogModalProps) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLFormElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const [pageInput, setPageInput] = useState("1");
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
+  const [pageInput, setPageInput] = useState(() => String(pending.defaultPage));
 
   useEffect(() => {
-    if (!pending) return;
     setPageInput(String(pending.defaultPage));
     const input = inputRef.current;
     if (input) {
@@ -29,7 +39,42 @@ export function UnderlayPageDialog({
     }
   }, [pending]);
 
-  if (!pending) return null;
+  useEffect(() => {
+    const handleWindowKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        onCancelRef.current();
+        return;
+      }
+      if (event.key === "Tab") {
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+        const focusables = Array.from(
+          dialog.querySelectorAll<HTMLElement>(
+            'input:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (!first || !last) return;
+        const active = document.activeElement;
+        if (event.shiftKey) {
+          if (active === first || !dialog.contains(active)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !dialog.contains(active)) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleWindowKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", handleWindowKeyDown, true);
+    };
+  }, []);
 
   const trimmed = pageInput.trim();
   const parsedPage = /^\d+$/.test(trimmed) ? Number(trimmed) : null;
@@ -58,14 +103,6 @@ export function UnderlayPageDialog({
     onConfirm(validPage);
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLElement>): void {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      onCancel();
-    }
-  }
-
   return (
     <div
       className="ek-underlay-dialog-backdrop"
@@ -73,21 +110,20 @@ export function UnderlayPageDialog({
       onClick={(event) => {
         if (event.target === event.currentTarget) onCancel();
       }}
-      onKeyDown={handleKeyDown}
     >
       <form
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="ek-underlay-page-dialog-title"
+        aria-labelledby={titleId}
         className="ek-underlay-dialog"
         data-testid="underlay-page-dialog"
         onSubmit={handleSubmit}
         onKeyDown={(event) => {
           event.stopPropagation();
-          handleKeyDown(event);
         }}
       >
-        <h2 id="ek-underlay-page-dialog-title" className="ek-underlay-dialog-title">
+        <h2 id={titleId} className="ek-underlay-dialog-title">
           {messages.underlayPageDialogTitle}
         </h2>
         <p className="ek-underlay-dialog-description">{descriptionText}</p>
@@ -134,5 +170,22 @@ export function UnderlayPageDialog({
         </div>
       </form>
     </div>
+  );
+}
+
+export function UnderlayPageDialog({
+  pending,
+  messages,
+  onConfirm,
+  onCancel,
+}: UnderlayPageDialogProps) {
+  if (!pending) return null;
+  return (
+    <UnderlayPageDialogModal
+      pending={pending}
+      messages={messages}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />
   );
 }

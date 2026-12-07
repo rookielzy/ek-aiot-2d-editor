@@ -204,6 +204,8 @@ const unsubscribePortEditDocumentChanges = store.subscribeDocumentChanges((event
     connectionPortEditTarget.value = null;
     underlayImportSession.cancelInFlight();
     underlayImportSession.clearFeedback();
+  } else if (event.operation === "undo" || event.operation === "redo") {
+    underlayImportSession.clearFeedback();
   }
 });
 
@@ -357,16 +359,17 @@ const unsubscribeUnderlayImport = underlayImportSession.subscribe(() => {
 const underlayPageDialogOpen = computed(
   () => underlayImportSnapshot.value.pendingPageSelection !== null,
 );
-watch(underlayPageDialogOpen, (open, previousOpen) => {
-  if (open && !previousOpen) {
-    underlayDialogTrigger =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  } else if (!open && previousOpen) {
-    const trigger = underlayDialogTrigger;
-    underlayDialogTrigger = null;
-    void nextTick(() => restoreShellFocus(trigger, shellRoot.value ?? null));
-  }
-});
+watch(
+  underlayPageDialogOpen,
+  (open, previousOpen) => {
+    if (!open && previousOpen) {
+      const trigger = underlayDialogTrigger;
+      underlayDialogTrigger = null;
+      restoreShellFocus(trigger, shellRoot.value ?? null);
+    }
+  },
+  { flush: "post" },
+);
 watch(
   () => props.underlayRenderer,
   (renderer) => {
@@ -383,14 +386,15 @@ const underlayUiRuntime = {
   get snapshot() {
     return underlayImportSnapshot.value;
   },
-  importFile: (file: File) => underlayImportSession.startImport(file),
+  importFile: (file: File) => {
+    underlayDialogTrigger =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return underlayImportSession.startImport(file);
+  },
   removeUnderlay: () => {
     underlayImportSession.cancelInFlight();
     underlayImportSession.clearFeedback();
     edit((editorStore) => editorStore.removeCanvasUnderlay());
-  },
-  clearFeedback: () => {
-    underlayImportSession.clearFeedback();
   },
 };
 const extensionContext = computed<EditorShellContext>(() => ({

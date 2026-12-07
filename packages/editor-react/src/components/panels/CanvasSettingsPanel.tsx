@@ -1,7 +1,7 @@
 import {
   CanvasSizeMode,
-  type UnderlayImportError,
-  type UnderlayImportNotice,
+  formatUnderlayImportError,
+  formatUnderlayImportNotice,
   type UnderlayImportSnapshot,
 } from "@ek-aiot/2d-editor-core";
 import { useRef, type ChangeEvent } from "react";
@@ -26,43 +26,6 @@ export type CanvasSettingsPanelProps = {
 };
 
 const NO_OP_RESULT = Object.freeze({ status: "no-op" } as const);
-
-function formatUnderlayError(
-  error: UnderlayImportError,
-  msg: ReactEditorMessages["canvasSettings"],
-): string {
-  switch (error.code) {
-    case "password-required":
-      return msg.underlayErrorPasswordRequired;
-    case "corrupted":
-      return msg.underlayErrorCorrupted;
-    case "not-pdf":
-      return msg.underlayErrorNotPdf;
-    case "upload-failed":
-      return error.detail
-        ? `${msg.underlayErrorUploadFailed} (${error.detail})`
-        : msg.underlayErrorUploadFailed;
-    case "read-failed":
-      return error.detail
-        ? `${msg.underlayErrorReadFailed} (${error.detail})`
-        : msg.underlayErrorReadFailed;
-    case "command-failed":
-      return error.detail
-        ? `${msg.underlayErrorLoadFailed} (${error.detail})`
-        : msg.underlayErrorLoadFailed;
-    case "load-failed":
-    default:
-      return msg.underlayErrorLoadFailed;
-  }
-}
-
-function formatUnderlayNotice(
-  notice: UnderlayImportNotice,
-  msg: ReactEditorMessages["canvasSettings"],
-): string {
-  if (notice.code === "large-file") return msg.underlayLargeFileWarning;
-  return msg.underlayOutOfBoundsWarning.replace("{count}", String(notice.count));
-}
 
 export function CanvasSettingsPanel({
   editable,
@@ -180,10 +143,10 @@ export function CanvasSettingsPanel({
       : msg.underlayUnnamedFile;
   const underlayPageText = msg.underlayPageSummary.replace("{page}", String(underlay?.page ?? 1));
   const underlayErrorMessage = underlayImportSnapshot?.error
-    ? formatUnderlayError(underlayImportSnapshot.error, msg)
+    ? formatUnderlayImportError(underlayImportSnapshot.error, msg)
     : null;
   const underlayNoticeMessages = (underlayImportSnapshot?.notices ?? []).map((notice) =>
-    formatUnderlayNotice(notice, msg),
+    formatUnderlayImportNotice(notice, msg),
   );
 
   function handleUnderlaySelectClick(): void {

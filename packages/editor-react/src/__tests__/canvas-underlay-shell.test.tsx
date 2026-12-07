@@ -505,6 +505,17 @@ describe("ReactEditorShell canvas underlay management", () => {
     );
     expect(notices.some((text) => text.includes("1") && text.includes("范围外"))).toBe(true);
 
+    // Undo clears stale underlay notices; redo keeps notice cleared.
+    await act(async () => {
+      controller.actions.undo();
+    });
+    expect(container.querySelectorAll('[data-testid="underlay-notice"]')).toHaveLength(0);
+    await act(async () => {
+      controller.actions.redo();
+    });
+    expect(controller.exportDocument().canvas.underlay?.src).toBe("res://plan-2");
+    expect(container.querySelectorAll('[data-testid="underlay-notice"]')).toHaveLength(0);
+
     // Preview mode disables underlay controls.
     await rerender(
       <ReactEditorShell
@@ -652,5 +663,51 @@ describe("ReactEditorShell canvas underlay management", () => {
       container.querySelector('[data-testid="canvas-underlay-section"]')?.textContent,
     ).toContain("Import PDF");
     expect(capturedOptions?.uiMessages?.underlay?.loading).toBe("Loading underlay...");
+  });
+
+  it("restores focus to trigger on Escape cancel and resets page input when dialog reopens", async () => {
+    vi.mocked(createStage).mockReturnValue(createStageHandle());
+    const renderer: UnderlayRenderer = {
+      open: vi.fn(async () => createFakeDoc({ pageCount: 3 })),
+    };
+
+    const { container } = await renderShell(<ReactEditorShell underlayRenderer={renderer} />);
+    const importButton = container.querySelector<HTMLButtonElement>(
+      '[data-testid="underlay-import-button"]',
+    )!;
+    importButton.focus();
+    await selectFileOnInput(container, createFakeFile("multi.pdf"));
+
+    await vi.waitFor(() => {
+      expect(container.querySelector('[data-testid="underlay-page-dialog"]')).not.toBeNull();
+    });
+    const pageInput = container.querySelector<HTMLInputElement>(
+      '[data-testid="underlay-page-input"]',
+    )!;
+    await act(async () => {
+      setNativeValue(pageInput, "9");
+      pageInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(
+      container.querySelector('[data-testid="underlay-page-dialog"] [role="alert"]'),
+    ).not.toBeNull();
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(container.querySelector('[data-testid="underlay-page-dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(importButton);
+
+    // Reopening starts cleanly at page 1 with no stale validation alert.
+    await selectFileOnInput(container, createFakeFile("multi.pdf"));
+    await vi.waitFor(() => {
+      expect(container.querySelector('[data-testid="underlay-page-dialog"]')).not.toBeNull();
+    });
+    expect(
+      container.querySelector<HTMLInputElement>('[data-testid="underlay-page-input"]')?.value,
+    ).toBe("1");
+    expect(
+      container.querySelector('[data-testid="underlay-page-dialog"] [role="alert"]'),
+    ).toBeNull();
   });
 });

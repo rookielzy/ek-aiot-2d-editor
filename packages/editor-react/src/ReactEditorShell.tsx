@@ -490,10 +490,7 @@ function ReactEditorShellContent({
 
   useEffect(() => {
     const wasOpen = prevUnderlayDialogOpenRef.current;
-    if (underlayPageDialogOpen && !wasOpen) {
-      underlayDialogTriggerRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    } else if (!underlayPageDialogOpen && wasOpen) {
+    if (!underlayPageDialogOpen && wasOpen) {
       restoreShellFocus(underlayDialogTriggerRef.current, shellRoot.current);
       underlayDialogTriggerRef.current = null;
     }
@@ -510,8 +507,11 @@ function ReactEditorShellContent({
     () => ({
       enabled: Boolean(underlayRenderer),
       snapshot: underlayImportSnapshot,
-      importFile: (file) =>
-        underlayImportSessionRef.current?.startImport(file) ?? Promise.resolve(false),
+      importFile: (file) => {
+        underlayDialogTriggerRef.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        return underlayImportSessionRef.current?.startImport(file) ?? Promise.resolve(false);
+      },
       removeUnderlay: () => {
         underlayImportSessionRef.current?.cancelInFlight();
         underlayImportSessionRef.current?.clearFeedback();
@@ -620,6 +620,8 @@ function ReactEditorShellContent({
       if (event.kind === "lifecycle" || event.commandType === "document.replace") {
         setConnectionPortEditTarget(null);
         underlayImportSessionRef.current?.cancelInFlight();
+        underlayImportSessionRef.current?.clearFeedback();
+      } else if (event.operation === "undo" || event.operation === "redo") {
         underlayImportSessionRef.current?.clearFeedback();
       }
     });

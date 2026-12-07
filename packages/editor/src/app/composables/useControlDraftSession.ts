@@ -114,7 +114,10 @@ export function useControlDraftSession<
       cancel();
     }
   };
-  const colorInputRef = (element: Element | ComponentPublicInstance | null): void => {
+  const attachNativeInputRef = (
+    element: Element | ComponentPublicInstance | null,
+    mode: "color" | "range",
+  ): void => {
     if (element === attachedElement) return;
     detachNative?.();
     detachNative = null;
@@ -124,56 +127,36 @@ export function useControlDraftSession<
     const onInput = () => input(element.value as TValue);
     const onCommit = () => commit();
     const onCancel = () => cancel();
-    const onKeyup = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCancel();
-      else if (event.key === "Enter" || event.key === " ") onCommit();
-    };
-    element.addEventListener("input", onInput);
-    element.addEventListener("change", onCommit);
-    element.addEventListener("blur", onCommit);
-    element.addEventListener("keyup", onKeyup);
-    element.addEventListener("pointercancel", onCancel);
-    element.addEventListener("lostpointercapture", onCancel);
-    detachNative = () => {
-      element.removeEventListener("input", onInput);
-      element.removeEventListener("change", onCommit);
-      element.removeEventListener("blur", onCommit);
-      element.removeEventListener("keyup", onKeyup);
-      element.removeEventListener("pointercancel", onCancel);
-      element.removeEventListener("lostpointercapture", onCancel);
-    };
-  };
-  const rangeInputRef = (element: Element | ComponentPublicInstance | null): void => {
-    if (element === attachedElement) return;
-    detachNative?.();
-    detachNative = null;
-    attachedElement = null;
-    if (!(element instanceof HTMLInputElement)) return;
-    attachedElement = element;
-    const onInput = () => input(element.value as TValue);
-    const onCommit = () => commit();
-    const onCancel = () => cancel();
-    const onKeydownNative = (event: KeyboardEvent) => {
+    const onKeyEvent = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        event.preventDefault();
+        if (mode === "range") event.preventDefault();
         onCancel();
-      } else if (event.key === "Enter") {
-        event.preventDefault();
+      } else if (event.key === "Enter" || (mode === "color" && event.key === " ")) {
+        if (mode === "range") event.preventDefault();
         onCommit();
       }
     };
+    const keyEventName = mode === "color" ? "keyup" : "keydown";
     element.addEventListener("input", onInput);
     element.addEventListener("change", onCommit);
     element.addEventListener("blur", onCommit);
-    element.addEventListener("keydown", onKeydownNative);
+    element.addEventListener(keyEventName, onKeyEvent);
     element.addEventListener("pointercancel", onCancel);
+    if (mode === "color") element.addEventListener("lostpointercapture", onCancel);
     detachNative = () => {
       element.removeEventListener("input", onInput);
       element.removeEventListener("change", onCommit);
       element.removeEventListener("blur", onCommit);
-      element.removeEventListener("keydown", onKeydownNative);
+      element.removeEventListener(keyEventName, onKeyEvent);
       element.removeEventListener("pointercancel", onCancel);
+      if (mode === "color") element.removeEventListener("lostpointercapture", onCancel);
     };
+  };
+  const colorInputRef = (element: Element | ComponentPublicInstance | null): void => {
+    attachNativeInputRef(element, "color");
+  };
+  const rangeInputRef = (element: Element | ComponentPublicInstance | null): void => {
+    attachNativeInputRef(element, "range");
   };
 
   watch(

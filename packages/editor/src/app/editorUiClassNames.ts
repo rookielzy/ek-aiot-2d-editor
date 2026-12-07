@@ -22,6 +22,8 @@ export const editorUiClassNames = {
     "h-8 w-full rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)] px-2 text-[var(--ek-text-primary)] disabled:cursor-not-allowed disabled:opacity-60",
   buttonSecondary:
     "rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)] px-2 py-1 text-xs font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60",
+  buttonDangerSecondary:
+    "rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)] px-2 py-1 text-xs font-medium text-[var(--ek-danger)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60",
   buttonSecondaryCompact:
     "rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-surface)] px-2 py-1 text-[11px] font-medium text-[var(--ek-text-primary)] hover:bg-[var(--ek-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60",
   buttonSecondaryToolbar:

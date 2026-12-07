@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { parseFiniteNumber } from "../../../utils/numberInput";
-import type { UnderlayImportError, UnderlayImportNotice } from "@ek-aiot/2d-editor-core";
+import { formatUnderlayImportError, formatUnderlayImportNotice } from "@ek-aiot/2d-editor-core";
 
 import { editorUiClassNames as ui } from "../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../editorUiRuntimeContext";
@@ -121,46 +121,15 @@ const underlayPageText = computed(() => {
   return canvasSettingsMessages.value.underlayPageSummary.replace("{page}", String(page));
 });
 
-function formatUnderlayError(error: UnderlayImportError): string {
-  const msg = canvasSettingsMessages.value;
-  switch (error.code) {
-    case "password-required":
-      return msg.underlayErrorPasswordRequired;
-    case "corrupted":
-      return msg.underlayErrorCorrupted;
-    case "not-pdf":
-      return msg.underlayErrorNotPdf;
-    case "upload-failed":
-      return error.detail
-        ? `${msg.underlayErrorUploadFailed} (${error.detail})`
-        : msg.underlayErrorUploadFailed;
-    case "read-failed":
-      return error.detail
-        ? `${msg.underlayErrorReadFailed} (${error.detail})`
-        : msg.underlayErrorReadFailed;
-    case "command-failed":
-      return error.detail
-        ? `${msg.underlayErrorLoadFailed} (${error.detail})`
-        : msg.underlayErrorLoadFailed;
-    case "load-failed":
-    default:
-      return msg.underlayErrorLoadFailed;
-  }
-}
-
-function formatUnderlayNotice(notice: UnderlayImportNotice): string {
-  const msg = canvasSettingsMessages.value;
-  if (notice.code === "large-file") return msg.underlayLargeFileWarning;
-  return msg.underlayOutOfBoundsWarning.replace("{count}", String(notice.count));
-}
-
 const underlayErrorMessage = computed(() => {
   const error = underlayImportSnapshot.value?.error;
-  return error ? formatUnderlayError(error) : null;
+  return error ? formatUnderlayImportError(error, canvasSettingsMessages.value) : null;
 });
 
 const underlayNoticeMessages = computed(() =>
-  (underlayImportSnapshot.value?.notices ?? []).map(formatUnderlayNotice),
+  (underlayImportSnapshot.value?.notices ?? []).map((notice) =>
+    formatUnderlayImportNotice(notice, canvasSettingsMessages.value),
+  ),
 );
 
 function onUnderlaySelectClick(): void {
@@ -358,7 +327,7 @@ function onSnappingThresholdInput(event: Event): void {
             </button>
             <button
               type="button"
-              :class="[ui.buttonSecondary, ui.statusDanger]"
+              :class="ui.buttonDangerSecondary"
               data-testid="underlay-remove-button"
               :disabled="!editable"
               @click="onUnderlayRemoveClick"

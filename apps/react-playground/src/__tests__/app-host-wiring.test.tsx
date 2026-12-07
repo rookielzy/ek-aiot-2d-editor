@@ -4,6 +4,9 @@ import {
   type BindingValues,
   type DocumentChangeEvent,
   type EditorDocument,
+  type ResolveUnderlaySrc,
+  type UnderlayRenderer,
+  type UploadUnderlay,
 } from "@ek-aiot/2d-editor-core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -21,9 +24,9 @@ type CapturedShellProps = {
   };
   materials?: Array<{ type: string }>;
   materialMergeStrategy?: string;
-  underlayRenderer?: { open: unknown };
-  uploadUnderlay?: unknown;
-  resolveUnderlaySrc?: unknown;
+  underlayRenderer?: UnderlayRenderer;
+  uploadUnderlay?: UploadUnderlay;
+  resolveUnderlaySrc?: ResolveUnderlaySrc;
   onDocumentChange?: (event: DocumentChangeEvent) => void;
 };
 

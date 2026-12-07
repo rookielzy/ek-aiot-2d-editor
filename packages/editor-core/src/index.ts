@@ -100,11 +100,14 @@ export type {
 export {
   UNDERLAY_DATA_URL_WARNING_BYTES,
   createUnderlayImportSession,
+  formatUnderlayImportError,
+  formatUnderlayImportNotice,
 } from "./underlay/importSession";
 export type {
   CreateUnderlayImportSessionOptions,
   UnderlayImportError,
   UnderlayImportErrorCode,
+  UnderlayImportFeedbackMessages,
   UnderlayImportNotice,
   UnderlayImportPendingPageSelection,
   UnderlayImportSession,
