@@ -1,6 +1,8 @@
 dist
 node_modules
 .vite
+.agents
+.scratch
 pnpm-lock.yaml
 _bak
 需求文档.md

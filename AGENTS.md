@@ -1,55 +1,37 @@
 # Repository Guidelines
 
-（仓库贡献指南）
+## Workspace 结构与模块归属
 
-## 项目结构与模块组织
+- `packages/editor-core/`（`@ek-aiot/2d-editor-core`）：框架无关核心单源
+  - `src/types/schema.ts`、`src/utils/editorDocumentCodec.ts`、`src/commands/documentValidation.ts`：文档 Schema 与导入校验
+  - `src/commands/`、`src/headless/`：可撤销命令与 `HeadlessEditor`
+  - `src/createStage.ts`、`src/stage/`：Konva Stage 渲染与画布交互引擎
+  - `src/runtime/`、`src/catalog/`：`bindingValues` 协议、connectors、绑定目录
+- `packages/editor/`（`@ek-aiot/2d-editor`，ESM-only）：Vue 3 + Pinia 壳层（`src/app/EditorShell.vue`、`src/stores/editor.store.ts`、`src/stores/editor/actions/actionContext.ts`）；核心类型与能力薄 re-export 自 `editor-core`
+- `packages/editor-react/`（`@ek-aiot/2d-editor-react`）：React 壳层（`src/ReactEditorShell.tsx`、`src/controller/editorController.ts`），与 Vue 壳层保持体验一致（ADR-0069）
+- `packages/editor-agent/`、`packages/agent-protocol/`、`packages/uuid/`：Agent 客户端核心、原生 JSON Schema 协议与 UUID 工具
+- `apps/playground/`（Vue）、`apps/react-playground/`（React）、`apps/agent-server/`、`apps/http-dataset-server/`：本地演示与参考服务
 
-- `packages/editor/`：发布包 `@ek-aiot/2d-editor`（ESM-only）；源码在 `packages/editor/src/`
-  - `app/`：UI 壳层/面板/components/composables
-  - `canvas/`：Konva canvas engine（stage/host/交互）
-  - `stores/`：Pinia stores 与 actions
-  - `runtime/`：`bindingValues` 协议 + connectors（`runtime/connectors/*`）
-  - `types/`：Schema/Runtime/UI/Interaction 类型
-- `apps/playground/`：本地联调/演示应用（Vite）；开发入口
-- `docs/`：文档入口 `docs/README.md`；集成细节见 `docs/integration.md`
-- 资源：`packages/editor/src/materials/assets/`、各包 `public/`
+## 架构边界与模式守卫
 
-## 构建、测试与本地开发命令
+- 文档与 Pinia / Controller state 只存可序列化 JSON；Konva 实例仅存在于 stage/canvas 层
+- `HeadlessEditor` 与核心命令与模式无关；只读及非 edit 模式的实时写守卫位于双壳层 `context.edit`（`EditorShell.vue` / `ReactEditorShell.tsx`）与面板 `editable` 边界
+- 编辑器 UI 使用 Tailwind class；使用方需引入预构建样式（`@ek-aiot/2d-editor/style.css`）或扫描包源码
 
-前置：Node `>=22`；Corepack：`corepack enable`。
+## 开发、测试与验证
 
-- `pnpm i`：安装 workspace 依赖
-- `pnpm dev`：启动 playground（脚本指向 `apps/playground`）
-- `pnpm build`：递归构建（`pnpm -r build`）
-- `pnpm typecheck`：`vue-tsc -b`
-- `pnpm lint`：ESLint 扫描全仓库（flat config）
-- `pnpm format` / `pnpm format:check`：Prettier 写入/校验
+前置：Node `>= 22.12`、Corepack（`corepack enable`）；完整脚本列表见根 `package.json`。如遇 `Ignored build scripts: esbuild`，执行 `pnpm approve-builds`。
 
-如遇 `Ignored build scripts: esbuild`，执行 `pnpm approve-builds`。
+- 全仓已配置 Vitest：单包运行 `pnpm -C <package-dir> test`，全仓运行 `pnpm test`
+- 合并与提交前最小验证：受影响包测试、`pnpm typecheck`（跨 10 个 workspace 项目）、`pnpm lint`、`pnpm format:check`；修改 `editor-core` 时必须运行全仓 `pnpm typecheck`，避免下游包与 playground 类型回归
+- 重型 `pnpm typecheck` 与全量 `vitest` 建议串行运行，避免 CPU 竞争触发性能用例超时
 
-## 代码风格与命名规范
+## 代码风格、提交与文档入口
 
-- TypeScript `strict`；禁止 `any`（`@typescript-eslint/no-explicit-any`）
-- 格式化以 Prettier 为准：分号、双引号、`trailingComma: all`、`printWidth=100`
-- 命名建议：组件 `PascalCase.vue`；composable `useXxx.ts`；store `*.store.ts`
-
-## 测试指南
-
-当前未配置 Vitest/Jest/Playwright/Cypress。提交前最小验证：
-
-- `pnpm typecheck`、`pnpm lint`、`pnpm format:check`
-- `pnpm dev`（playground 冒烟，覆盖 UI/交互主链路）
-
-## Commit 与 Pull Request
-
-- Commit message：Conventional Commits（`feat:`/`fix:`/`refactor(scope):`/`docs:`）
-- PR：说明变更点；关联 issue/PRD（如 `prd/`）；UI 变更附截图/GIF
-- 合并前确保通过：`pnpm lint`、`pnpm format:check`、`pnpm typecheck`
-
-## 架构与集成提示
-
-- Pinia state 只存可序列化 JSON；Konva 实例仅存在于 canvas 层
-- 编辑器 UI 使用 Tailwind class；本包不产出 CSS；使用方需扫描 `packages/editor/src/**`
+- TypeScript `strict`；禁止 `any`（ESLint `@typescript-eslint/no-explicit-any` 强制）；`unknown` 仅用于不可信输入解码/校验边界、类型守卫与错误捕获，已知具体类型的变量与返回值写明精确类型
+- 格式化规则以 `.prettierrc.json` 为准；组件 `PascalCase.vue`/`PascalCase.tsx`、composable/hook `useXxx.ts`、store `*.store.ts`
+- Commit message 使用 Conventional Commits（`feat:`/`fix:`/`refactor(scope):`/`docs:`）
+- 文档指针：总入口 `docs/README.md`；维护与约束 `docs/contributing.md`；架构与决策 `docs/architecture.md`、`docs/decisions.md`；文档 Schema `docs/schema.md`；领域术语与 ADR 见 `GLOSSARY.md` 与 `docs/adr/`
 
 ## Agent skills
 
