@@ -31,6 +31,9 @@ describe("public api exports", () => {
     expect(core.mergeRuntimeDatasetBindingValues).toBeTypeOf("function");
     expect(core.createRuntimeHttpDatasetConnector).toBeTypeOf("function");
     expect(core.createDefaultCanvasConfig).toBeTypeOf("function");
+    expect(core.UnderlayRendererErrorCode).toBeDefined();
+    expect(core.UnderlayRendererError).toBeTypeOf("function");
+    expect(core.isUnderlayRendererError).toBeTypeOf("function");
   });
 
   it("不暴露 UI、dnd 或 store 相关符号", () => {

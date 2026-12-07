@@ -60,6 +60,7 @@ import { createStageScene } from "./stage/createStage/scene";
 import { createSnapGuides } from "./stage/createStage/snapGuides";
 import { createStageUi } from "./stage/createStage/stageUi";
 import { createTopologyConnectionDraft } from "./stage/createStage/topologyConnectionDraft";
+import { createCanvasUnderlay } from "./stage/createStage/underlay";
 import { createViewTransform } from "./stage/createStage/viewTransform";
 import type {
   CreateStageOptions,
@@ -156,6 +157,7 @@ export function createStage(
     worldLayer,
     uiLayer,
     background,
+    underlayGroup,
     grid,
     worldGroup,
     worldBoundsRect,
@@ -198,6 +200,7 @@ export function createStage(
     stage,
     content,
     background,
+    underlayGroup,
     grid,
     gridLayer,
     worldLayer,
@@ -239,6 +242,16 @@ export function createStage(
     verticalGuideLine,
     horizontalGuideLine,
     transformer,
+  });
+
+  const underlay = createCanvasUnderlay({
+    group: underlayGroup,
+    gridLayer,
+    renderer: options.underlayRenderer,
+    resolveUnderlaySrc: options.resolveUnderlaySrc,
+    getUiTheme: ui.getUiTheme,
+    getUiMessages: ui.getUiMessages,
+    isStageDestroyed: () => stageDestroyed,
   });
 
   const connectionPortOverlays = createConnectionPortOverlays({
@@ -628,6 +641,7 @@ export function createStage(
     worldLayer,
     uiLayer,
     getPipeEdit: () => pipeEdit,
+    underlay,
   });
 
   function setBindingValues(nextBindingValues: BindingValues): void {
@@ -649,10 +663,12 @@ export function createStage(
   }
 
   function setCanvasConfig(canvas: CanvasConfig): void {
+    if (stageDestroyed) return;
     restoreSpatialPreviews();
     canvasConfig = canvas;
     background.fill(canvas.backgroundColor);
     grid.setGrid(canvas.grid);
+    underlay.setUnderlay(canvas.underlay);
 
     worldSize = viewTransform.setWorldSize(getWorldSize(canvas, stageSize));
     connectionRouteCrossings.sync([...nodeIdToNode.values()], topologicalConnections);
@@ -740,6 +756,7 @@ export function createStage(
     lifecycleGeneration += 1;
     restorePreviewsForContextChange();
     stageDestroyed = true;
+    underlay.destroy();
     connectionPortOverlays.clear();
     if (activeStageId === stageId) activeStageId = 0;
     transformerController?.destroy();

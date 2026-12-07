@@ -10,6 +10,7 @@ export interface StageSceneHandle {
   worldLayer: Konva.Layer;
   uiLayer: Konva.Layer;
   background: Konva.Rect;
+  underlayGroup: Konva.Group;
   grid: ReturnType<typeof createGridShape>;
   worldGroup: Konva.Group;
   worldBoundsRect: Konva.Rect;
@@ -55,8 +56,18 @@ export function createStageScene(params: {
     listening: false,
   });
 
+  const underlayGroup = new Konva.Group({
+    name: "canvas-underlay-world",
+    x: 0,
+    y: 0,
+    scaleX: 1,
+    scaleY: 1,
+    listening: false,
+  });
+
   const grid = createGridShape(params.getStageSize);
   gridLayer.add(background);
+  gridLayer.add(underlayGroup);
   gridLayer.add(grid.shape);
 
   const worldGroup = new Konva.Group({
@@ -189,6 +200,7 @@ export function createStageScene(params: {
     worldLayer,
     uiLayer,
     background,
+    underlayGroup,
     grid,
     worldGroup,
     worldBoundsRect,

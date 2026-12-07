@@ -1,4 +1,4 @@
-import type { StageUiMessages, StageUiTheme } from "../types";
+import type { StageUiMessages, StageUiTheme, StageUnderlayUiMessages } from "../types";
 
 export const MIN_ZOOM_SCALE = 0.1;
 export const MAX_ZOOM_SCALE = 5;
@@ -25,6 +25,15 @@ export const DEFAULT_STAGE_UI_THEME: StageUiTheme = {
   worldBoundsStroke: "#94a3b8",
 };
 
+export const DEFAULT_STAGE_UNDERLAY_UI_MESSAGES: StageUnderlayUiMessages = {
+  loading: "底图加载中...",
+  rendererUnavailable: "未配置 PDF 底图渲染器",
+  passwordRequired: "底图受密码保护，无法加载",
+  corrupted: "底图文件已损坏，无法加载",
+  notPdf: "底图文件不是有效的 PDF",
+  loadFailed: "底图加载失败",
+};
+
 export const DEFAULT_STAGE_UI_MESSAGES: StageUiMessages = {
   textSingleFallback: "单行文本",
   textMultiFallback: "多行文本\n双击编辑",
@@ -39,4 +48,5 @@ export const DEFAULT_STAGE_UI_MESSAGES: StageUiMessages = {
     corsRequired: "图片包含跨域资源，需配置 CORS",
     unknownDetail: "发生未知导出错误",
   },
+  underlay: { ...DEFAULT_STAGE_UNDERLAY_UI_MESSAGES },
 };

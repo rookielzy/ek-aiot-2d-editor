@@ -133,6 +133,7 @@ function detachMessages(messages: StageUiMessages): StageUiMessages {
     ...messages,
     materialWarning: { ...messages.materialWarning },
     exportPng: { ...messages.exportPng },
+    ...(messages.underlay ? { underlay: { ...messages.underlay } } : {}),
   };
 }
 

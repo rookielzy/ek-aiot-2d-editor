@@ -43,6 +43,7 @@ export function createViewTransform(params: {
   stage: Konva.Stage;
   content: HTMLDivElement;
   background: Konva.Rect;
+  underlayGroup?: Konva.Group;
   grid: GridShapeHandle;
   gridLayer: Konva.Layer;
   worldLayer: Konva.Layer;
@@ -76,10 +77,11 @@ export function createViewTransform(params: {
   }
 
   function syncGridViewTransform(): void {
-    params.grid.setViewTransform({
-      scale: params.worldGroup.scaleX(),
-      position: params.worldGroup.position(),
-    });
+    const scale = params.worldGroup.scaleX();
+    const position = params.worldGroup.position();
+    params.underlayGroup?.scale({ x: scale, y: scale });
+    params.underlayGroup?.position(position);
+    params.grid.setViewTransform({ scale, position });
   }
 
   function viewportToWorld(point: { x: number; y: number }): { x: number; y: number } {

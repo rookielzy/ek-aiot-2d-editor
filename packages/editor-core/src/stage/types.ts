@@ -18,6 +18,15 @@ export interface StageUiTheme {
   worldBoundsStroke: string;
 }
 
+export interface StageUnderlayUiMessages {
+  loading: string;
+  rendererUnavailable: string;
+  passwordRequired: string;
+  corrupted: string;
+  notPdf: string;
+  loadFailed: string;
+}
+
 export interface StageUiMessages {
   textSingleFallback: string;
   textMultiFallback: string;
@@ -32,6 +41,7 @@ export interface StageUiMessages {
     corsRequired: string;
     unknownDetail: string;
   };
+  underlay?: StageUnderlayUiMessages;
 }
 
 export interface Rect {

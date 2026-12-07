@@ -15,6 +15,7 @@ import type {
   SnappingConfig,
 } from "../../types/interaction";
 import type { BindingValues } from "../../types/runtime";
+import type { ResolveUnderlaySrc, UnderlayRenderer } from "../../underlay/rendererPort";
 
 import type { StageSize, StageUiMessages, StageUiTheme } from "../types";
 
@@ -22,6 +23,8 @@ export interface CreateStageOptions {
   mode?: EditorModeValue;
   uiTheme?: StageUiTheme;
   uiMessages?: StageUiMessages;
+  underlayRenderer?: UnderlayRenderer;
+  resolveUnderlaySrc?: ResolveUnderlaySrc;
   onSelectionChange?: (selectedNodeIds: string[]) => void;
   onNodesVisualPatch?: (
     patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,

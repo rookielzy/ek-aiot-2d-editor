@@ -3,6 +3,7 @@ import Konva from "konva";
 import type { StageUiMessages, StageUiTheme } from "../types";
 import type { TextEditOverlayHandle } from "../textEditOverlay";
 
+import { DEFAULT_STAGE_UNDERLAY_UI_MESSAGES } from "./constants";
 import type { NodeThemeHandle } from "./nodeTheme";
 import type { PipeEditHandle } from "./pipeEdit";
 
@@ -18,6 +19,7 @@ export interface StageUiHandle {
     worldLayer: Konva.Layer;
     uiLayer: Konva.Layer;
     getPipeEdit: () => PipeEditHandle | null;
+    underlay?: { refreshTheme: () => void; refreshMessages: () => void };
   }) => void;
 }
 
@@ -40,6 +42,7 @@ export function createStageUi(params: {
     worldLayer: Konva.Layer;
     uiLayer: Konva.Layer;
     getPipeEdit: () => PipeEditHandle | null;
+    underlay?: { refreshTheme: () => void; refreshMessages: () => void };
   } | null = null;
 
   function getUiTheme(): StageUiTheme {
@@ -67,6 +70,7 @@ export function createStageUi(params: {
     applyThemeToStageHelpers();
     deps?.nodeTheme.applyThemeToNodeHelperArtifacts();
     deps?.textEditOverlay.refreshTheme();
+    deps?.underlay?.refreshTheme();
     deps?.worldLayer.batchDraw();
     deps?.uiLayer.batchDraw();
   }
@@ -100,9 +104,13 @@ export function createStageUi(params: {
         corsRequired: nextMessages.exportPng.corsRequired,
         unknownDetail: nextMessages.exportPng.unknownDetail,
       },
+      underlay: nextMessages.underlay
+        ? { ...nextMessages.underlay }
+        : { ...DEFAULT_STAGE_UNDERLAY_UI_MESSAGES },
     };
     deps?.nodeTheme.refreshTextNodeFallbacks();
     deps?.nodeTheme.refreshMissingMaterialWarnings();
+    deps?.underlay?.refreshMessages();
   }
 
   function attach(nextDeps: {
@@ -111,11 +119,13 @@ export function createStageUi(params: {
     worldLayer: Konva.Layer;
     uiLayer: Konva.Layer;
     getPipeEdit: () => PipeEditHandle | null;
+    underlay?: { refreshTheme: () => void; refreshMessages: () => void };
   }): void {
     deps = nextDeps;
     applyUiTheme();
     nextDeps.nodeTheme.refreshTextNodeFallbacks();
     nextDeps.nodeTheme.refreshMissingMaterialWarnings();
+    nextDeps.underlay?.refreshMessages();
   }
 
   return {

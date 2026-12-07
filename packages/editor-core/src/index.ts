@@ -81,6 +81,21 @@ export {
 } from "./geometry/canvasUnderlay";
 export type { UnderlaySize } from "./geometry/canvasUnderlay";
 export {
+  UnderlayRendererError,
+  UnderlayRendererErrorCode,
+  isUnderlayRendererError,
+} from "./underlay/rendererPort";
+export type {
+  ResolveUnderlaySrc,
+  UnderlayDocument,
+  UnderlayOpenOptions,
+  UnderlayRenderPageOptions,
+  UnderlayRenderRegion,
+  UnderlayRenderer,
+  UnderlayRendererErrorCode as UnderlayRendererErrorCodeType,
+  UnderlaySource,
+} from "./underlay/rendererPort";
+export {
   connectionPortAngleToOutward,
   connectionPortOutwardToAngle,
   connectionPortPercentToPosition,
@@ -120,7 +135,12 @@ export type {
   ConnectionRoutingOptions,
 } from "./geometry/connectionRouter";
 
-export type { StageSize, StageUiMessages, StageUiTheme } from "./stage/types";
+export type {
+  StageSize,
+  StageUiMessages,
+  StageUiTheme,
+  StageUnderlayUiMessages,
+} from "./stage/types";
 export type {
   CreateStageOptions,
   AgentHighlightCandidate,

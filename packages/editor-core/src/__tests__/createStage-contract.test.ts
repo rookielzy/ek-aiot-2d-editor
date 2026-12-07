@@ -330,6 +330,7 @@ async function setupCreateStageModule(): Promise<{
         worldLayer: { batchDraw: vi.fn() },
         uiLayer: { batchDraw: vi.fn() },
         background: { fill: vi.fn(), size: vi.fn() },
+        underlayGroup: {},
         grid: { setGrid: vi.fn() },
         worldGroup: {
           scaleX: vi.fn(() => 1),
@@ -351,6 +352,14 @@ async function setupCreateStageModule(): Promise<{
   vi.doMock("../stage/createStage/snapGuides", () => ({
     createSnapGuides: () => ({
       hide: spies.hideGuides,
+    }),
+  }));
+  vi.doMock("../stage/createStage/underlay", () => ({
+    createCanvasUnderlay: () => ({
+      setUnderlay: vi.fn(),
+      refreshTheme: vi.fn(),
+      refreshMessages: vi.fn(),
+      destroy: vi.fn(),
     }),
   }));
   vi.doMock("../stage/createStage/stageUi", () => ({
