@@ -470,7 +470,7 @@ function createHarness(
       y: point.y / viewportScale,
     })),
     zoomAroundViewportPoint: vi.fn(),
-    syncGridViewTransform: vi.fn(),
+    syncGridLayerViewTransform: vi.fn(),
   } as unknown as ViewTransformHandle;
 
   const onNodesVisualPatch = vi.fn<(patches: VisualPatch) => void>((patches) => {

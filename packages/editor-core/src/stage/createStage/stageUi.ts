@@ -6,6 +6,16 @@ import type { TextEditOverlayHandle } from "../textEditOverlay";
 import { DEFAULT_STAGE_UNDERLAY_UI_MESSAGES } from "./constants";
 import type { NodeThemeHandle } from "./nodeTheme";
 import type { PipeEditHandle } from "./pipeEdit";
+import type { CanvasUnderlayHandle } from "./underlay";
+
+export interface StageUiAttachDeps {
+  nodeTheme: NodeThemeHandle;
+  textEditOverlay: TextEditOverlayHandle;
+  worldLayer: Konva.Layer;
+  uiLayer: Konva.Layer;
+  getPipeEdit: () => PipeEditHandle | null;
+  underlay: CanvasUnderlayHandle;
+}
 
 export interface StageUiHandle {
   getUiTheme: () => StageUiTheme;
@@ -13,14 +23,7 @@ export interface StageUiHandle {
   setUiTheme: (theme: StageUiTheme) => void;
   setUiMessages: (messages: StageUiMessages) => void;
   applyUiTheme: () => void;
-  attach: (deps: {
-    nodeTheme: NodeThemeHandle;
-    textEditOverlay: TextEditOverlayHandle;
-    worldLayer: Konva.Layer;
-    uiLayer: Konva.Layer;
-    getPipeEdit: () => PipeEditHandle | null;
-    underlay?: { refreshTheme: () => void; refreshMessages: () => void };
-  }) => void;
+  attach: (deps: StageUiAttachDeps) => void;
 }
 
 export function createStageUi(params: {
@@ -36,14 +39,7 @@ export function createStageUi(params: {
   let stageUiTheme: StageUiTheme = params.initialTheme;
   let stageUiMessages: StageUiMessages = params.initialMessages;
 
-  let deps: {
-    nodeTheme: NodeThemeHandle;
-    textEditOverlay: TextEditOverlayHandle;
-    worldLayer: Konva.Layer;
-    uiLayer: Konva.Layer;
-    getPipeEdit: () => PipeEditHandle | null;
-    underlay?: { refreshTheme: () => void; refreshMessages: () => void };
-  } | null = null;
+  let deps: StageUiAttachDeps | null = null;
 
   function getUiTheme(): StageUiTheme {
     return stageUiTheme;
@@ -70,7 +66,7 @@ export function createStageUi(params: {
     applyThemeToStageHelpers();
     deps?.nodeTheme.applyThemeToNodeHelperArtifacts();
     deps?.textEditOverlay.refreshTheme();
-    deps?.underlay?.refreshTheme();
+    deps?.underlay.refreshTheme();
     deps?.worldLayer.batchDraw();
     deps?.uiLayer.batchDraw();
   }
@@ -110,22 +106,15 @@ export function createStageUi(params: {
     };
     deps?.nodeTheme.refreshTextNodeFallbacks();
     deps?.nodeTheme.refreshMissingMaterialWarnings();
-    deps?.underlay?.refreshMessages();
+    deps?.underlay.refreshMessages();
   }
 
-  function attach(nextDeps: {
-    nodeTheme: NodeThemeHandle;
-    textEditOverlay: TextEditOverlayHandle;
-    worldLayer: Konva.Layer;
-    uiLayer: Konva.Layer;
-    getPipeEdit: () => PipeEditHandle | null;
-    underlay?: { refreshTheme: () => void; refreshMessages: () => void };
-  }): void {
+  function attach(nextDeps: StageUiAttachDeps): void {
     deps = nextDeps;
     applyUiTheme();
     nextDeps.nodeTheme.refreshTextNodeFallbacks();
     nextDeps.nodeTheme.refreshMissingMaterialWarnings();
-    nextDeps.underlay?.refreshMessages();
+    nextDeps.underlay.refreshMessages();
   }
 
   return {

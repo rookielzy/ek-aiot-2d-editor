@@ -58,10 +58,6 @@ function classifyUnderlayError(error: unknown): UnderlayRendererErrorCode {
   return UnderlayRendererErrorCode.LOAD_FAILED;
 }
 
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
-}
-
 function resolveUnderlayMessages(messages: StageUiMessages): StageUnderlayUiMessages {
   return messages.underlay ?? DEFAULT_STAGE_UNDERLAY_UI_MESSAGES;
 }
@@ -158,6 +154,17 @@ export function createCanvasUnderlay(params: {
     controller.abort();
   }
 
+  function resetActiveResources(): number {
+    loadGeneration += 1;
+    abortActiveLoad();
+    disposeDocument(activeDocument);
+    activeDocument = null;
+    releaseCanvas(baseCanvas);
+    baseCanvas = null;
+    baseImage.image(undefined);
+    return loadGeneration;
+  }
+
   function getDimensionLimit(): ProbedCanvasDimensionLimit {
     cachedDimensionLimit ??= probeDeviceCanvasDimensionLimit();
     return cachedDimensionLimit;
@@ -250,11 +257,7 @@ export function createCanvasUnderlay(params: {
       if (isStale()) return;
 
       openedDoc = await renderer.open(resolvedSource, { signal });
-      if (isStale()) {
-        disposeDocument(openedDoc);
-        openedDoc = null;
-        return;
-      }
+      if (isStale()) return;
 
       if (
         !Number.isInteger(underlay.page) ||
@@ -268,11 +271,7 @@ export function createCanvasUnderlay(params: {
       }
 
       const pageSize = await openedDoc.getPageSize(underlay.page);
-      if (isStale()) {
-        disposeDocument(openedDoc);
-        openedDoc = null;
-        return;
-      }
+      if (isStale()) return;
 
       if (
         !Number.isFinite(pageSize.width) ||
@@ -307,13 +306,7 @@ export function createCanvasUnderlay(params: {
         scale,
         signal,
       });
-      if (isStale()) {
-        disposeDocument(openedDoc);
-        openedDoc = null;
-        releaseCanvas(renderCanvas);
-        renderCanvas = null;
-        return;
-      }
+      if (isStale()) return;
 
       if (activeAbortController?.signal === signal) {
         activeAbortController = null;
@@ -329,15 +322,7 @@ export function createCanvasUnderlay(params: {
       applyVisualState();
       params.gridLayer.batchDraw();
     } catch (error) {
-      if (openedDoc) {
-        disposeDocument(openedDoc);
-        openedDoc = null;
-      }
-      if (renderCanvas) {
-        releaseCanvas(renderCanvas);
-        renderCanvas = null;
-      }
-      if (isStale() || isAbortError(error)) return;
+      if (isStale()) return;
       if (activeAbortController?.signal === signal) {
         activeAbortController = null;
       }
@@ -346,6 +331,15 @@ export function createCanvasUnderlay(params: {
       errorCode = classifyUnderlayError(error);
       applyVisualState();
       params.gridLayer.batchDraw();
+    } finally {
+      if (openedDoc) {
+        disposeDocument(openedDoc);
+        openedDoc = null;
+      }
+      if (renderCanvas) {
+        releaseCanvas(renderCanvas);
+        renderCanvas = null;
+      }
     }
   }
 
@@ -353,17 +347,11 @@ export function createCanvasUnderlay(params: {
     if (params.isStageDestroyed()) return;
 
     if (!nextUnderlay) {
-      loadGeneration += 1;
-      abortActiveLoad();
-      disposeDocument(activeDocument);
-      activeDocument = null;
-      releaseCanvas(baseCanvas);
-      baseCanvas = null;
+      resetActiveResources();
       currentKey = null;
       currentUnderlay = null;
       status = "empty";
       errorCode = null;
-      baseImage.image(undefined);
       applyVisualState();
       params.gridLayer.batchDraw();
       return;
@@ -375,17 +363,11 @@ export function createCanvasUnderlay(params: {
     };
 
     if (!params.renderer) {
-      loadGeneration += 1;
-      abortActiveLoad();
-      disposeDocument(activeDocument);
-      activeDocument = null;
-      releaseCanvas(baseCanvas);
-      baseCanvas = null;
+      resetActiveResources();
       currentKey = renderKeyFor(nextSnapshot);
       currentUnderlay = nextSnapshot;
       status = "no-renderer";
       errorCode = null;
-      baseImage.image(undefined);
       applyVisualState();
       params.gridLayer.batchDraw();
       return;
@@ -399,14 +381,7 @@ export function createCanvasUnderlay(params: {
       return;
     }
 
-    loadGeneration += 1;
-    const generation = loadGeneration;
-    abortActiveLoad();
-    disposeDocument(activeDocument);
-    activeDocument = null;
-    releaseCanvas(baseCanvas);
-    baseCanvas = null;
-    baseImage.image(undefined);
+    const generation = resetActiveResources();
     currentKey = nextKey;
     currentUnderlay = nextSnapshot;
     status = "loading";
@@ -419,36 +394,24 @@ export function createCanvasUnderlay(params: {
     void loadBaseBitmap(generation, nextSnapshot, abortController.signal);
   }
 
-  function refreshTheme(): void {
-    if (params.isStageDestroyed() || status === "empty" || status === "ready") return;
-    applyVisualState();
-    params.gridLayer.batchDraw();
-  }
-
-  function refreshMessages(): void {
+  function refreshPlaceholderVisual(): void {
     if (params.isStageDestroyed() || status === "empty" || status === "ready") return;
     applyVisualState();
     params.gridLayer.batchDraw();
   }
 
   function destroy(): void {
-    loadGeneration += 1;
-    abortActiveLoad();
-    disposeDocument(activeDocument);
-    activeDocument = null;
-    releaseCanvas(baseCanvas);
-    baseCanvas = null;
+    resetActiveResources();
     currentKey = null;
     currentUnderlay = null;
     status = "empty";
     errorCode = null;
-    baseImage.image(undefined);
   }
 
   return {
     setUnderlay,
-    refreshTheme,
-    refreshMessages,
+    refreshTheme: refreshPlaceholderVisual,
+    refreshMessages: refreshPlaceholderVisual,
     destroy,
   };
 }

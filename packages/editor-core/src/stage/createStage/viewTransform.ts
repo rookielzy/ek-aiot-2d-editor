@@ -14,7 +14,7 @@ export interface ViewTransformHandle {
   setStageSize: (size: StageSize) => StageSize;
   setWorldSize: (size: StageSize) => StageSize;
 
-  syncGridViewTransform: () => void;
+  syncGridLayerViewTransform: () => void;
 
   zoomAroundViewportPoint: (params: {
     anchor: { x: number; y: number };
@@ -43,7 +43,7 @@ export function createViewTransform(params: {
   stage: Konva.Stage;
   content: HTMLDivElement;
   background: Konva.Rect;
-  underlayGroup?: Konva.Group;
+  underlayGroup: Konva.Group;
   grid: GridShapeHandle;
   gridLayer: Konva.Layer;
   worldLayer: Konva.Layer;
@@ -76,11 +76,11 @@ export function createViewTransform(params: {
     return nextWorldSize;
   }
 
-  function syncGridViewTransform(): void {
+  function syncGridLayerViewTransform(): void {
     const scale = params.worldGroup.scaleX();
     const position = params.worldGroup.position();
-    params.underlayGroup?.scale({ x: scale, y: scale });
-    params.underlayGroup?.position(position);
+    params.underlayGroup.scale({ x: scale, y: scale });
+    params.underlayGroup.position(position);
     params.grid.setViewTransform({ scale, position });
   }
 
@@ -144,7 +144,7 @@ export function createViewTransform(params: {
     params.worldGroup.scale({ x: next.scale, y: next.scale });
     params.worldGroup.position(next.position);
     params.onScaleChange?.();
-    syncGridViewTransform();
+    syncGridLayerViewTransform();
     params.gridLayer.batchDraw();
     params.worldLayer.batchDraw();
   }
@@ -159,7 +159,7 @@ export function createViewTransform(params: {
     params.worldGroup.scale({ x: next.scale, y: next.scale });
     params.worldGroup.position(next.position);
     params.onScaleChange?.();
-    syncGridViewTransform();
+    syncGridLayerViewTransform();
   }
 
   function zoomAroundViewportPoint(input: {
@@ -228,7 +228,7 @@ export function createViewTransform(params: {
   return {
     setStageSize,
     setWorldSize,
-    syncGridViewTransform,
+    syncGridLayerViewTransform,
     zoomAroundViewportPoint,
     viewportToWorld,
     worldToViewportX,

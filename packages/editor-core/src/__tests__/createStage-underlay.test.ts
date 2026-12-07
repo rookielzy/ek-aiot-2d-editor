@@ -753,6 +753,11 @@ describe("createStage underlay rendering contract", () => {
         expectedMessage: "Failed to load underlay",
       },
       {
+        name: "resolve-timeout-abort",
+        resolveError: Object.assign(new Error("Request timed out"), { name: "AbortError" }),
+        expectedMessage: "Failed to load underlay",
+      },
+      {
         name: "page-out-of-range",
         pageCount: 1,
         expectedMessage: "Failed to load underlay",

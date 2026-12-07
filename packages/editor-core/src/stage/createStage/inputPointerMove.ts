@@ -222,7 +222,7 @@ export function createPointerMoveHandlers(params: {
       });
 
       params.worldGroup.position(next);
-      params.viewTransform.syncGridViewTransform();
+      params.viewTransform.syncGridLayerViewTransform();
       params.gridLayer.batchDraw();
       params.worldLayer.batchDraw();
       return;
