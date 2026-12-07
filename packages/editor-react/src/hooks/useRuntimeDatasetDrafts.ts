@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import {
   RuntimeHttpDatasetMethod,
   type AddRuntimeHttpDatasetCommandOutput,
@@ -446,7 +447,7 @@ export function useRuntimeDatasetDrafts(params: {
         suffix += 1;
       }
       dataset.request[target].push({
-        id: crypto.randomUUID(),
+        id: createUuid(),
         key,
         value: "",
         enabled: true,

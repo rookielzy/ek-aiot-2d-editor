@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { createApp, defineComponent, h, nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it } from "vitest";
@@ -124,7 +125,7 @@ describe("visual connection promotion panel", () => {
   it("requires the user to select every endpoint ID before promotion", async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
-    const store = createEditorStore(`visual-promotion-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`visual-promotion-${createUuid()}`)();
     expect(store.resetDocument(buildDocument(), "test")).toMatchObject({ status: "applied" });
     const pipe = store.nodes.find((node) => node.id === "visual-pipe");
     if (!pipe) throw new Error("Missing visual pipe fixture");

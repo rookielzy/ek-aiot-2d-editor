@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it } from "vitest";
 
@@ -5,7 +6,7 @@ import { createEditorStore } from "../stores/editor.store";
 
 describe("editor store facade", () => {
   it("shares one facade in a Pinia and isolates the same store id across Pinia instances", () => {
-    const definition = createEditorStore(`facade-${crypto.randomUUID()}`);
+    const definition = createEditorStore(`facade-${createUuid()}`);
     const firstPinia = createPinia();
     setActivePinia(firstPinia);
     const first = definition();
@@ -21,7 +22,7 @@ describe("editor store facade", () => {
 
   it("keeps canonical document outside JSON Pinia state", () => {
     setActivePinia(createPinia());
-    const store = createEditorStore(`state-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`state-${createUuid()}`)();
     const before = store.exportDocument();
     store.$patch({ nodes: [] } as never);
     expect(JSON.parse(JSON.stringify(store.$state))).toEqual({ projectionRevision: 0 });

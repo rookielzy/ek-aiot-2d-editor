@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createUuid } from "@ek-aiot/uuid";
 import { isDeepStrictEqual } from "node:util";
 
 import { sql, type Kysely, type Selectable, type Transaction } from "kysely";
@@ -198,15 +198,15 @@ export function createTurnWorker(
   options: CreateTurnWorkerOptions = {},
 ): TurnWorker {
   const clock = options.clock ?? (() => new Date());
-  const eventId = options.eventId ?? randomUUID;
+  const eventId = options.eventId ?? createUuid;
   const protocolVersion = options.protocolVersion ?? 1;
   const appendAgentEvent = (
     transaction: Transaction<AgentDatabase>,
     persistedEventId: string,
     input: Parameters<typeof appendPersistedAgentEvent>[2],
   ) => appendPersistedAgentEvent(transaction, persistedEventId, input, protocolVersion);
-  const attemptId = options.attemptId ?? randomUUID;
-  const editorToolCallId = options.editorToolCallId ?? randomUUID;
+  const attemptId = options.attemptId ?? createUuid;
+  const editorToolCallId = options.editorToolCallId ?? createUuid;
   const maxModelAttempts = options.maxModelAttempts ?? 2;
   const modelRetryBaseDelayMs = options.modelRetryBaseDelayMs ?? 250;
   const modelRetryMaxDelayMs = options.modelRetryMaxDelayMs ?? 2_000;

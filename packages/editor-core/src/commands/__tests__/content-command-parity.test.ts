@@ -306,7 +306,7 @@ describe("content command static boundaries", () => {
       for (const token of forbidden) expect(source).not.toContain(token);
       expect(source).not.toContain("crypto.randomUUID");
     }
-    const support = readFileSync(resolve("src/commands/contentCommandSupport.ts"), "utf8");
+    const support = readFileSync(resolve("../uuid/uuid.mjs"), "utf8");
     expect(support.match(/crypto\.randomUUID/g)).toHaveLength(1);
   });
 });

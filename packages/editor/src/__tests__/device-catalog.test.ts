@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { collectRequiredBindingKeys } from "@ek-aiot/2d-editor-core";
 import { formatBindingRuntimeText } from "../../../editor-core/src/stage/bindingText";
 import { resolveRuntimeVisualRuleOpacity } from "../../../editor-core/src/stage/createStage/runtimeVisualRules";
@@ -136,7 +137,7 @@ async function mountCatalog(
   );
   const pinia = createPinia();
   setActivePinia(pinia);
-  const store = createEditorStore(`catalog-${crypto.randomUUID()}`)();
+  const store = createEditorStore(`catalog-${createUuid()}`)();
   const node = createRectNode("n1");
   node.businessData.deviceInfo = { isBound: true, deviceId: "old", deviceName: "Custom" };
   configure?.(node);

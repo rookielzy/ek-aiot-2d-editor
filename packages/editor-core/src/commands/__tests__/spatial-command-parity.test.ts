@@ -268,7 +268,7 @@ describe("spatial command catalog boundaries", () => {
       expect(source).not.toMatch(forbiddenRuntime);
       expect(source).not.toContain("crypto.randomUUID");
     }
-    const identitySupport = readFileSync(resolve("src/commands/contentCommandSupport.ts"), "utf8");
+    const identitySupport = readFileSync(resolve("../uuid/uuid.mjs"), "utf8");
     expect(identitySupport.match(/crypto\.randomUUID/g)).toHaveLength(1);
   });
 });

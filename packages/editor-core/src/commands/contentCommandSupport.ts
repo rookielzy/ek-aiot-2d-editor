@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import type { JsonPrimitive } from "./types";
 
 const MAX_IDENTITY_ALLOCATION_ATTEMPTS = 1024;
@@ -22,7 +23,7 @@ export function requireNonBlankIdentity(value: unknown, label: string): string {
 }
 
 export function allocateCommandIdentity(label: string): string {
-  return requireNonBlankIdentity(crypto.randomUUID(), label);
+  return requireNonBlankIdentity(createUuid(), label);
 }
 
 export function allocateUniqueCommandIdentity(label: string, unavailableIds: Set<string>): string {

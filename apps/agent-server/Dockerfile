@@ -8,6 +8,7 @@ RUN corepack enable
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/agent-server/package.json apps/agent-server/package.json
+COPY packages/uuid/package.json packages/uuid/package.json
 COPY packages/agent-protocol/package.json packages/agent-protocol/package.json
 
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
@@ -15,6 +16,7 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
       --filter @ek-aiot/agent-protocol \
       --filter @ek-aiot/agent-server
 
+COPY packages/uuid packages/uuid
 COPY apps/agent-server apps/agent-server
 COPY packages/agent-protocol packages/agent-protocol
 

@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import {
   computed,
   getCurrentInstance,
@@ -473,7 +474,7 @@ export function useRuntimeDatasetDrafts(params: {
     let key = "key";
     let suffix = 2;
     while (keys.has(key)) key = `key${suffix++}`;
-    draft[target].push({ id: crypto.randomUUID(), key, value: "", enabled: true });
+    draft[target].push({ id: createUuid(), key, value: "", enabled: true });
     commitDraft(draft.id);
   }
 

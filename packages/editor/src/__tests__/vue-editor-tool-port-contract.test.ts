@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { createPinia, setActivePinia } from "pinia";
 
 import { defineEditorToolPortContract } from "../../../editor-agent/src/__tests__/contracts/editor-tool-port-contract";
@@ -177,7 +178,7 @@ defineEditorToolPortContract({
     includeTopologyBranchTargets = false,
   } = {}) => {
     setActivePinia(createPinia());
-    const store = createEditorStore(`vue-tool-port-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`vue-tool-port-${createUuid()}`)();
     store.resetDocument(
       {
         schemaVersion: EditorSchemaVersion,

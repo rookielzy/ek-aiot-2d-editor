@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { ZH_CN_MESSAGES } from "../../i18n/messages";
 import {
   CanvasSizeMode,
@@ -33,7 +34,7 @@ export function createDefaultDataBindingItem(
   } = {},
 ): DataBindingItem {
   return normalizeDataBindingItem({
-    id: crypto.randomUUID(),
+    id: createUuid(),
     propertyId: "",
     propertyName: params.propertyName ?? ZH_CN_MESSAGES.defaults.newBindingName,
     relativeVisual: {
@@ -58,7 +59,7 @@ function createDemoDataBindings(params: { type: string }): DataBindingItem[] {
   const yOffset = params.type === "circle" ? -18 : -20;
   return [
     {
-      id: crypto.randomUUID(),
+      id: createUuid(),
       propertyId: "temp_in",
       propertyName: "Temp In",
       relativeVisual: {
@@ -77,7 +78,7 @@ function createDemoDataBindings(params: { type: string }): DataBindingItem[] {
       },
     },
     {
-      id: crypto.randomUUID(),
+      id: createUuid(),
       propertyId: "temp_out",
       propertyName: "Temp Out",
       relativeVisual: {
@@ -99,7 +100,7 @@ function createDemoDataBindings(params: { type: string }): DataBindingItem[] {
 }
 
 export function createDemoNode(params: { index: number }): NodeInstance {
-  const id = crypto.randomUUID();
+  const id = createUuid();
   const type = params.index % 2 === 0 ? "rect" : "circle";
   const size = type === "circle" ? 120 : 160;
   const x = 120 + params.index * 24;
@@ -153,7 +154,7 @@ export function createNodeFromMaterial(params: {
   const textMultiFallback = params.textMultiFallback ?? ZH_CN_MESSAGES.defaults.textMultiFallback;
 
   return {
-    id: crypto.randomUUID(),
+    id: createUuid(),
     type: params.material.type,
     name: getDefaultTextContent({
       materialType: params.material.type,

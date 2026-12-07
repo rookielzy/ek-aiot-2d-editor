@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createUuid } from "@ek-aiot/uuid";
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import { sql, type Kysely, type Transaction } from "kysely";
@@ -71,9 +72,9 @@ export interface PostgresAgentApplication extends AgentServerApplication {
 }
 
 const defaultIds: AgentIdGenerator = {
-  eventId: randomUUID,
-  messageId: randomUUID,
-  turnId: randomUUID,
+  eventId: createUuid,
+  messageId: createUuid,
+  turnId: createUuid,
 };
 
 const POSTGRES_CURSOR_PREFIX = "postgres:";

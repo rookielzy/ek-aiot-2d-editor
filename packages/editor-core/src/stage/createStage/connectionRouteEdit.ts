@@ -1,5 +1,6 @@
 import Konva from "konva";
 
+import { allocateCommandIdentity } from "../../commands/contentCommandSupport";
 import {
   canEndTopologyConnection,
   canStartTopologyConnection,
@@ -498,7 +499,7 @@ export function createConnectionRouteEdit(params: {
       position: { ...waypoint.position },
     }));
     waypoints.splice(insertionIndex, 0, {
-      id: crypto.randomUUID(),
+      id: allocateCommandIdentity("Waypoint ID"),
       position: { ...nearest.projected },
     });
     params.onWaypointsCommit({

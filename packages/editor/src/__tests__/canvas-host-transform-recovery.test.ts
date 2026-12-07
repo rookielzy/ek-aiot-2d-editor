@@ -1,3 +1,4 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { createApp, defineComponent, h, nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it, vi } from "vitest";
@@ -145,7 +146,7 @@ describe("CanvasHost transform recovery", () => {
   it("restores committed device and connection route nodes after a failed visual commit", () => {
     const pinia = createPinia();
     setActivePinia(pinia);
-    const store = createEditorStore(`canvas-transform-recovery-${crypto.randomUUID()}`)();
+    const store = createEditorStore(`canvas-transform-recovery-${createUuid()}`)();
     expect(store.resetDocument(createDocument(), "test")).toMatchObject({ status: "applied" });
     vi.spyOn(store, "moveNodes").mockReturnValue({
       status: "failed",
@@ -206,7 +207,7 @@ describe("CanvasHost transform recovery", () => {
   it("bridges a canonical stage port-geometry intent through one core command", () => {
     const pinia = createPinia();
     setActivePinia(pinia);
-    const storeId = `canvas-port-geometry-${crypto.randomUUID()}`;
+    const storeId = `canvas-port-geometry-${createUuid()}`;
     const store = createEditorStore(storeId)();
     expect(store.resetDocument(createDocument(), "test")).toMatchObject({ status: "applied" });
     store.setSelectedNodeIds(["device"]);
@@ -267,7 +268,7 @@ describe("CanvasHost transform recovery", () => {
   it("ignores synthetic port intents while readonly", async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
-    const storeId = `canvas-port-readonly-${crypto.randomUUID()}`;
+    const storeId = `canvas-port-readonly-${createUuid()}`;
     const store = createEditorStore(storeId)();
     expect(store.resetDocument(createDocument(), "test")).toMatchObject({ status: "applied" });
     const stage = createStageHandle();
@@ -303,7 +304,7 @@ describe("CanvasHost transform recovery", () => {
   it("restores canonical port and route nodes after a rejected port-geometry command", () => {
     const pinia = createPinia();
     setActivePinia(pinia);
-    const storeId = `canvas-port-geometry-recovery-${crypto.randomUUID()}`;
+    const storeId = `canvas-port-geometry-recovery-${createUuid()}`;
     const store = createEditorStore(storeId)();
     expect(store.resetDocument(createDocument(), "test")).toMatchObject({ status: "applied" });
     store.setSelectedNodeIds(["device"]);
@@ -372,7 +373,7 @@ describe("CanvasHost transform recovery", () => {
   it("clears the shell port-edit target when the document lifecycle is replaced", async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
-    const storeId = `canvas-port-document-replace-${crypto.randomUUID()}`;
+    const storeId = `canvas-port-document-replace-${createUuid()}`;
     const store = createEditorStore(storeId)();
     expect(store.resetDocument(createDocument(), "test")).toMatchObject({ status: "applied" });
     const stage = createStageHandle();
