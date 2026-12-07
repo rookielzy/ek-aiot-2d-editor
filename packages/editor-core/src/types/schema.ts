@@ -296,12 +296,37 @@ export interface CanvasSnappingConfig {
   enabled: boolean;
 }
 
+export const CanvasUnderlayKind = {
+  PDF: "pdf",
+} as const;
+
+export type CanvasUnderlayKind = (typeof CanvasUnderlayKind)[keyof typeof CanvasUnderlayKind];
+
+/** 画布底图：画布自身携带的一页外部图纸，绘制在所有画布对象之下（ADR-0072）。 */
+export interface CanvasUnderlay {
+  kind: CanvasUnderlayKind;
+  /** 不透明引用：URL、宿主资源 id 或 dataURL（ADR-0076）。 */
+  src: string;
+  /** 从 1 开始的页码。 */
+  page: number;
+  /** 应用页面旋转后的 CropBox 尺寸，单位 pt。 */
+  pageSize: { width: number; height: number };
+  /** 底图以世界坐标 (0,0) 为原点绘制的世界尺寸，`1..16384`。 */
+  width: number;
+  height: number;
+  opacity: number;
+  visible: boolean;
+  /** 仅用于界面展示。 */
+  fileName?: string;
+}
+
 export interface CanvasConfig {
   sizeMode: CanvasSizeMode;
   fixedSize: { width: number; height: number };
   backgroundColor: string;
   grid: CanvasGridConfig;
   snapping?: CanvasSnappingConfig;
+  underlay?: CanvasUnderlay;
 }
 
 export interface MaterialItem {
@@ -383,7 +408,7 @@ export interface TopologicalConnection {
   routeNodeId: string;
 }
 
-export const EditorSchemaVersion = 2 as const;
+export const EditorSchemaVersion = 3 as const;
 export type EditorSchemaVersion = typeof EditorSchemaVersion;
 
 export interface EditorDocument {

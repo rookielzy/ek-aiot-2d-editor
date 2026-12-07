@@ -17,6 +17,7 @@ import {
   createPatchNodeLayersCommand,
   createPatchNodesAppearanceCommand,
   createPromoteVisualConnectionCommand,
+  createRemoveCanvasUnderlayCommand,
   createRemoveNodeDataBindingCommand,
   createRemoveNodeVisualRuleCommand,
   createRemoveRuntimeHttpDatasetCommand,
@@ -28,6 +29,7 @@ import {
   createSetCanvasBackgroundColorCommand,
   createSetCanvasFixedSizeCommand,
   createSetCanvasSizeModeCommand,
+  createSetCanvasUnderlayCommand,
   createSetGridColorCommand,
   createSetGridEnabledCommand,
   createSetGridOpacityCommand,
@@ -46,6 +48,7 @@ import {
   createTopologyConnectionCommand,
   selectClipboardSubgraph,
   createUpdateCanvasSettingsCommand,
+  createUpdateCanvasUnderlayCommand,
   createUpdateInstanceConnectionPortCommand,
   createUpdateNodeDataBindingCommand,
   createUpdateNodeVisualRuleCommand,
@@ -71,7 +74,9 @@ import {
   type ReconnectTopologyConnectionCommandInput,
   type RerouteConnectionCommandInput,
   type ResolvedHistoryTarget,
+  type SetCanvasUnderlayInput,
   type UpdateCanvasSettingsInput,
+  type UpdateCanvasUnderlayInput,
   type UpdateInstanceConnectionPortPatch,
 } from "@ek-aiot/2d-editor-core";
 
@@ -136,6 +141,11 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () => createSetCanvasFixedSizeCommand(width, height)),
     setCanvasBackgroundColor: (color: string) =>
       execute(context, () => createSetCanvasBackgroundColorCommand(color)),
+    setCanvasUnderlay: (input: SetCanvasUnderlayInput) =>
+      execute(context, () => createSetCanvasUnderlayCommand(clone(input))),
+    removeCanvasUnderlay: () => execute(context, () => createRemoveCanvasUnderlayCommand()),
+    updateCanvasUnderlay: (input: UpdateCanvasUnderlayInput) =>
+      execute(context, () => createUpdateCanvasUnderlayCommand(clone(input))),
     setGridEnabled: (enabled: boolean) =>
       execute(context, () => createSetGridEnabledCommand(enabled)),
     setGridSize: (size: number) => execute(context, () => createSetGridSizeCommand(size)),

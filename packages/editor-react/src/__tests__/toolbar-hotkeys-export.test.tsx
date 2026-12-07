@@ -650,7 +650,7 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
   });
 });
 
-it.each([1, 2])(
+it.each([1, 2, 3])(
   "public shell imports v%s and exports real clipboard/history edits",
   async (version) => {
     const controller = createEditorController({ initialDocument: createDoc() });
@@ -662,11 +662,14 @@ it.each([1, 2])(
       />,
     );
     const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
-    const source: EditorDocument =
+    const v3Doc = createDoc([createRectNode({ id: "imported" })]);
+    const source: Record<string, unknown> =
       version === 1
         ? JSON.parse(createV1VisualPipeFixtureJson())
-        : createDoc([createRectNode({ id: "imported" })]);
-    const selectedId = source.nodes[0]!.id;
+        : version === 2
+          ? { ...v3Doc, schemaVersion: 2 }
+          : { ...v3Doc };
+    const selectedId = (source.nodes as EditorDocument["nodes"])[0]!.id;
     const load = async (text: string) => {
       Object.defineProperty(input, "files", {
         configurable: true,
@@ -681,7 +684,7 @@ it.each([1, 2])(
       await load(JSON.stringify(source));
       await load(JSON.stringify(source));
       expect(container.querySelector('[role="status"]')?.textContent).toContain("导入成功");
-      expect(controller.exportDocument().schemaVersion).toBe(2);
+      expect(controller.exportDocument().schemaVersion).toBe(3);
       expect(controller.exportDocument().topologicalConnections).toEqual([]);
       expect(buttonByText(container, "复制").disabled).toBe(true);
       const unavailable = container.querySelector<HTMLElement>(

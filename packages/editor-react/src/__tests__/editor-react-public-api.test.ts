@@ -103,6 +103,11 @@ describe("editor-react public api", () => {
     expect(record.createTopologyConnectionCommand).toBeTypeOf("function");
     expect(record.createReconnectTopologyConnectionCommand).toBeTypeOf("function");
     expect(record.createRerouteConnectionCommand).toBeTypeOf("function");
+    expect(record.CanvasUnderlayKind).toBe(core.CanvasUnderlayKind);
+    expect(record.resolveUnderlayWorldSize).toBe(core.resolveUnderlayWorldSize);
+    expect(record.createSetCanvasUnderlayCommand).toBe(core.createSetCanvasUnderlayCommand);
+    expect(record.createRemoveCanvasUnderlayCommand).toBe(core.createRemoveCanvasUnderlayCommand);
+    expect(record.createUpdateCanvasUnderlayCommand).toBe(core.createUpdateCanvasUnderlayCommand);
 
     const forbidden = [
       "EditorShell",

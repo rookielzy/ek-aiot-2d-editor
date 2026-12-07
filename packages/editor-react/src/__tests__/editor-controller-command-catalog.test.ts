@@ -93,6 +93,17 @@ describe("editor controller command catalog", () => {
     expect(controller.actions.setCanvasSizeMode("fixed")).toEqual({ status: "changed" });
     expect(controller.actions.setCanvasFixedSize(1024, 768)).toEqual({ status: "changed" });
     expect(controller.actions.setCanvasBackgroundColor("#111111")).toEqual({ status: "changed" });
+    expect(
+      controller.actions.setCanvasUnderlay({
+        src: "asset://floor-1.pdf",
+        page: 1,
+        pageSize: { width: 1190.55, height: 841.89 },
+      }),
+    ).toEqual({ status: "changed", output: { outOfBoundsNodeIds: [] } });
+    expect(controller.actions.updateCanvasUnderlay({ opacity: 0.5, visible: false })).toEqual({
+      status: "changed",
+    });
+    expect(controller.actions.removeCanvasUnderlay()).toEqual({ status: "changed" });
     expect(controller.actions.setGridEnabled(false)).toEqual({ status: "changed" });
     expect(controller.actions.setGridSize(32)).toEqual({ status: "changed" });
     expect(controller.actions.setGridColor("#222222")).toEqual({ status: "changed" });
@@ -103,6 +114,9 @@ describe("editor controller command catalog", () => {
       "canvas.set-size-mode",
       "canvas.set-fixed-size",
       "canvas.set-background",
+      "canvas.underlay.set",
+      "canvas.underlay.update",
+      "canvas.underlay.remove",
       "canvas.set-grid-enabled",
       "canvas.set-grid-size",
       "canvas.set-grid-color",

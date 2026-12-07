@@ -41,6 +41,7 @@ describe("editor thin re-export contract", () => {
     expect(interactionTypes.EditorLayout).toBe(core.EditorLayout);
     expect(interactionTypes.EditorTool).toBe(core.EditorTool);
     expect(schemaTypes.CanvasSizeMode).toBe(core.CanvasSizeMode);
+    expect(schemaTypes.CanvasUnderlayKind).toBe(core.CanvasUnderlayKind);
     expect(schemaTypes.MaterialCategory).toBe(core.MaterialCategory);
     expect(schemaTypes.EditorSchemaVersion).toBe(core.EditorSchemaVersion);
 

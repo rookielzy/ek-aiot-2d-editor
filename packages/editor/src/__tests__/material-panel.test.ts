@@ -3,7 +3,11 @@ import { createPinia, setActivePinia } from "pinia";
 import { createApp, defineComponent, h, nextTick } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { EditorDocument, NodeInstance } from "@ek-aiot/2d-editor-core";
+import {
+  EditorSchemaVersion,
+  type EditorDocument,
+  type NodeInstance,
+} from "@ek-aiot/2d-editor-core";
 
 import MaterialPanel from "../app/components/MaterialPanel.vue";
 import { provideEditorUiRuntime } from "../app/editorUiRuntimeContext";
@@ -43,7 +47,7 @@ function buildNode(
 
 function buildDocument(nodes: NodeInstance[]): EditorDocument {
   return {
-    schemaVersion: 2,
+    schemaVersion: EditorSchemaVersion,
     canvas: {
       sizeMode: "fit",
       fixedSize: { width: 800, height: 600 },

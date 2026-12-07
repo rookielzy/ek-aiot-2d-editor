@@ -1884,7 +1884,7 @@ it("commits pipe color and width through appearance commands and cancels invalid
   }
 });
 
-it.each([1, 2])(
+it.each([1, 2, 3])(
   "imports v%s, edits with clipboard/history and exports through the public shell",
   async (version) => {
     const ui = await mountDatasetShell(undefined, {
@@ -1894,9 +1894,13 @@ it.each([1, 2])(
     const doc = createDocument();
     doc.nodes = [doc.nodes[0]!];
     doc.topologicalConnections = [];
-    const source: EditorDocument =
-      version === 1 ? JSON.parse(createV1VisualPipeFixtureJson()) : doc;
-    const selectedId = source.nodes[0]!.id;
+    const source: Record<string, unknown> =
+      version === 1
+        ? JSON.parse(createV1VisualPipeFixtureJson())
+        : version === 2
+          ? { ...doc, schemaVersion: 2 }
+          : { ...doc };
+    const selectedId = (source.nodes as EditorDocument["nodes"])[0]!.id;
     const input = ui.container.querySelector<HTMLInputElement>('input[type="file"]')!;
     const load = async (text: string) => {
       Object.defineProperty(input, "files", {
@@ -1910,7 +1914,7 @@ it.each([1, 2])(
     try {
       await load(JSON.stringify(source));
       expect(ui.store.exportDocument().nodes).toHaveLength(1);
-      expect(ui.store.exportDocument().schemaVersion).toBe(2);
+      expect(ui.store.exportDocument().schemaVersion).toBe(3);
       expect(ui.store.exportDocument().topologicalConnections).toEqual([]);
       await load(JSON.stringify(source));
       expect(ui.container.querySelector('[role="status"]')?.textContent).toContain("导入成功");
@@ -2209,6 +2213,86 @@ it("guards host edits using the live shell mode even when an extension forgets t
     shell.state.layout = "full";
     await nextTick();
     expect(savedEdit!((store) => store.deleteSelectedNodes())).toBeUndefined();
+  } finally {
+    shell.dispose();
+  }
+});
+
+it("guards canvas underlay mutations through the live shell mode and supports undo/redo in edit mode", async () => {
+  let savedEdit: EditorShellContext["edit"] | undefined;
+  const sampleUnderlay = {
+    src: "asset://floor-1.pdf",
+    page: 1,
+    pageSize: { width: 1190.55, height: 841.89 },
+    fileName: "floor-1.pdf",
+  };
+  const replacementUnderlay = {
+    src: "asset://floor-2.pdf",
+    page: 2,
+    pageSize: { width: 595.28, height: 841.89 },
+  };
+  const shell = await mountDatasetShell(undefined, undefined, undefined, (context) => {
+    savedEdit ??= context.edit;
+    return h("span", "Underlay host extension");
+  });
+  try {
+    shell.store.resetDocument(createDocument(), "test");
+    const initial = shell.store.exportDocument();
+    const initialRevision = shell.store.documentRevision;
+
+    shell.state.mode = EditorMode.PREVIEW;
+    await nextTick();
+    expect(savedEdit!((store) => store.setCanvasUnderlay(sampleUnderlay))).toBeUndefined();
+    expect(shell.store.exportDocument()).toEqual(initial);
+    expect(shell.store.documentRevision).toBe(initialRevision);
+    expect(shell.store.canUndo).toBe(false);
+
+    shell.state.mode = EditorMode.EDIT;
+    await nextTick();
+    expect(savedEdit!((store) => store.setCanvasUnderlay(sampleUnderlay))).toEqual({
+      status: "changed",
+      output: { outOfBoundsNodeIds: [] },
+    });
+    expect(shell.store.exportDocument().canvas).toMatchObject({
+      sizeMode: "fixed",
+      fixedSize: { width: 1587, height: 1123 },
+      underlay: {
+        kind: "pdf",
+        src: "asset://floor-1.pdf",
+        page: 1,
+        width: 1587,
+        height: 1123,
+        opacity: 1,
+        visible: true,
+        fileName: "floor-1.pdf",
+      },
+    });
+    expect(
+      savedEdit!((store) => store.updateCanvasUnderlay({ opacity: 0.4, visible: false })),
+    ).toEqual({ status: "changed" });
+    const afterUpdate = shell.store.exportDocument();
+    const revisionAfterUpdate = shell.store.documentRevision;
+
+    shell.state.mode = EditorMode.DISPLAY;
+    shell.state.layout = EditorLayout.FULL;
+    await nextTick();
+    expect(savedEdit!((store) => store.setCanvasUnderlay(replacementUnderlay))).toBeUndefined();
+    expect(savedEdit!((store) => store.updateCanvasUnderlay({ opacity: 1 }))).toBeUndefined();
+    expect(savedEdit!((store) => store.removeCanvasUnderlay())).toBeUndefined();
+    expect(shell.store.exportDocument()).toEqual(afterUpdate);
+    expect(shell.store.documentRevision).toBe(revisionAfterUpdate);
+
+    shell.state.mode = EditorMode.EDIT;
+    await nextTick();
+    expect(savedEdit!((store) => store.removeCanvasUnderlay())).toEqual({ status: "changed" });
+    expect(shell.store.exportDocument().canvas).not.toHaveProperty("underlay");
+    expect(shell.store.exportDocument().canvas.fixedSize).toEqual({ width: 1587, height: 1123 });
+
+    expect(shell.store.undo()).toEqual({ status: "changed" });
+    expect(shell.store.exportDocument()).toEqual(afterUpdate);
+    expect(shell.store.undo()).toEqual({ status: "changed" });
+    expect(shell.store.undo()).toEqual({ status: "changed" });
+    expect(shell.store.exportDocument()).toEqual(initial);
   } finally {
     shell.dispose();
   }

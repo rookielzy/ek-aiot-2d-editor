@@ -230,7 +230,7 @@ describe("complete manual topology workflow acceptance", () => {
       ).status,
     ).toBe("changed");
     expect(editor.exportDocument()).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       topologicalConnections: [],
       nodes: [
         {

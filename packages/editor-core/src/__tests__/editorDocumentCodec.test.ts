@@ -111,7 +111,7 @@ function buildRuntimeDataset(): Record<string, unknown> {
 }
 
 describe("parseEditorDocumentJson", () => {
-  it("将 v1 文档迁移为无端口快照且空拓扑集合的 canonical v2", () => {
+  it("将 v1 文档迁移为无端口快照且空拓扑集合的 canonical v3", () => {
     const legacy = buildValidDocument();
     legacy.schemaVersion = 1;
     delete legacy.topologicalConnections;
@@ -120,7 +120,7 @@ describe("parseEditorDocumentJson", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    expect(result.value.schemaVersion).toBe(2);
+    expect(result.value.schemaVersion).toBe(3);
     expect(result.value.topologicalConnections).toEqual([]);
     expect(result.value.nodes[0]).not.toHaveProperty("connectionPorts");
   });

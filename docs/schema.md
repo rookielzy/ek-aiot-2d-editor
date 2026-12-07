@@ -5,16 +5,18 @@
 
 ## Schema 版本
 
-- 当前 canonical 版本：`EditorSchemaVersion = 2`
-- 导入时：`parseEditorDocumentJson()` 接受 v1 或 v2；v1 会迁移为没有端口快照且
-  `topologicalConnections: []` 的 canonical v2
-- v2 必须显式包含 `topologicalConnections`；没有拓扑时使用空集合
+- 当前 canonical 版本：`EditorSchemaVersion = 3`
+- 导入时：`parseEditorDocumentJson()` 接受 v1、v2 或 v3；导出始终是 canonical v3
+  - v1 会迁移为没有端口快照、`topologicalConnections: []` 且没有 `canvas.underlay` 的 v3
+  - v2 会迁移为没有 `canvas.underlay` 的 v3（v2 文档中的 `canvas.underlay` 与其他未知字段一样被丢弃）
+- v2、v3 必须显式包含 `topologicalConnections`；没有拓扑时使用空集合
+- 引入画布底图时升到 v3（ADR-0075）：旧版编辑器会明确拒绝 v3 文档，而不是在重新保存时悄悄丢弃底图
 
 ## 顶层文档：`EditorDocument`
 
 字段：
 
-- `schemaVersion: 2`
+- `schemaVersion: 3`
 - `canvas: CanvasConfig`
 - `nodes: NodeInstance[]`
 - `topologicalConnections: TopologicalConnection[]`
@@ -39,6 +41,41 @@
   - `color`
   - `opacity`
   - `strokeWidth`
+- `snapping?`：`{ enabled }`
+- `underlay?: CanvasUnderlay`：画布底图（见下节）
+
+### 画布底图：`CanvasUnderlay`
+
+画布自身携带的一页外部图纸，是画布属性而不是画布对象（ADR-0072）：每份文档最多一张，不能被
+选择、移动或组织。文档只保存引用和尺寸元数据，文件本身由宿主负责（ADR-0076）。
+
+- `kind: "pdf"`
+- `src: string`：不透明引用（URL、宿主资源 id 或 dataURL），非空；按原值保存，不做 trim
+- `page: number`：从 1 开始的整数页码
+- `pageSize: { width, height }`：应用页面旋转后的 CropBox 尺寸，单位 pt，正数
+- `width/height`：底图绘制的世界尺寸，整数 `1..16384`；底图始终以世界坐标 (0,0) 为原点按此尺寸
+  绘制，之后修改 `fixedSize` 或 `sizeMode` 不会拉伸底图
+- `opacity: number`：`0..1`
+- `visible: boolean`
+- `fileName?: string`：仅用于界面展示
+
+世界尺寸由公开纯函数 `resolveUnderlayWorldSize(pageSize)` 计算：`pageSize × 96/72` 后取整；任一边
+超过 16384 时等比缩小到上限以内（长边恰为 16384），每边至少为 1，宽高比误差不超过取整误差。
+
+底图只通过以下可撤销命令修改：
+
+- `createSetCanvasUnderlayCommand({ src, page, pageSize, fileName?, opacity?, visible? })`
+  （`canvas.underlay.set`）：设置或替换底图，同时把 `sizeMode` 设为 `fixed`、`fixedSize` 设为底图
+  世界尺寸，只产生一次 revision 和一条历史记录。已有节点的世界坐标不变；输出
+  `{ outOfBoundsNodeIds }` 列出外接框（含旋转与缩放）不完全位于新画布内的节点。非法输入在
+  创建命令时抛出带路径的 `TypeError`。
+- `createRemoveCanvasUnderlayCommand()`（`canvas.underlay.remove`）：移除底图，不改变画布尺寸。
+- `createUpdateCanvasUnderlayCommand({ opacity?, visible? })`（`canvas.underlay.update`）：修改透明度
+  （截断到 `0..1`）或显示状态；没有底图时为 no-op。
+
+其他画布设置命令、复制粘贴和删除节点都不会携带或丢失底图。底图命令本身与模式无关，Vue
+`EditorStore` 与 React `EditorController` 分别暴露对应的 `setCanvasUnderlay`、
+`removeCanvasUnderlay`、`updateCanvasUnderlay` action，只读和非 edit 模式由壳层现有的模式守卫拒绝。
 
 ## 节点：`NodeInstance`
 
@@ -323,6 +360,10 @@ JSONPath filter、通配符或表达式。
   - `canvas.grid.size`：`4..512`
   - `canvas.grid.opacity`：`0..1`
   - `canvas.grid.strokeWidth`：`1..8`
+  - `canvas.underlay`（仅 v3）：`kind` 为 `"pdf"`；`src` 非空；`page` 为 `>= 1` 的整数；
+    `pageSize.width/height` 为正数；`width/height` 为 `1..16384` 的整数；`opacity` 为 `0..1`；
+    `visible` 为布尔值；`fileName` 可选，存在时为字符串。错误路径形如
+    `canvas.underlay.opacity`、`canvas.underlay.pageSize.width`
   - `binding.format.precision`：`0..6`
   - `runtimeDatasets[].request.method`：`GET | POST`
   - `runtimeDatasets[].request.intervalMs/timeoutMs`：正数
@@ -334,7 +375,7 @@ JSONPath filter、通配符或表达式。
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "canvas": {
     "sizeMode": "fit",
     "fixedSize": { "width": 1920, "height": 1080 },

@@ -123,5 +123,14 @@ describe("editor index export parity", () => {
     expect(editorIndex.createRuntimeHttpDatasetConnector).toBe(
       core.createRuntimeHttpDatasetConnector,
     );
+    expect(editorIndex.CanvasUnderlayKind).toBe(core.CanvasUnderlayKind);
+    expect(editorIndex.resolveUnderlayWorldSize).toBe(core.resolveUnderlayWorldSize);
+    expect(editorIndex.createSetCanvasUnderlayCommand).toBe(core.createSetCanvasUnderlayCommand);
+    expect(editorIndex.createRemoveCanvasUnderlayCommand).toBe(
+      core.createRemoveCanvasUnderlayCommand,
+    );
+    expect(editorIndex.createUpdateCanvasUnderlayCommand).toBe(
+      core.createUpdateCanvasUnderlayCommand,
+    );
   });
 });

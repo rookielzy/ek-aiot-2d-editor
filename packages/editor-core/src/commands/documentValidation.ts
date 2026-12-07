@@ -1,11 +1,13 @@
 import {
   CanvasSizeMode,
+  CanvasUnderlayKind,
   ConnectionPortRole,
   EditorSchemaVersion,
   RuntimeHttpDatasetMethod,
 } from "../types/schema";
 import type {
   CanvasConfig,
+  CanvasUnderlay,
   ConnectionPort,
   DataBindingItem,
   EditorDocument,
@@ -716,7 +718,64 @@ function requireBindingAlign(
   invalidValue(path, `"left"|"center"|"right"`);
 }
 
-function parseCanvas(value: JsonValue, path: string): CanvasConfig {
+function requirePageNumber(value: JsonValue, path: string): number {
+  const page = requireFiniteNumber(value, path);
+  if (!Number.isInteger(page)) invalidType(path, "integer");
+  if (page < 1) outOfRange(path, ">= 1");
+  return page;
+}
+
+function parseCanvasUnderlay(value: JsonValue, path: string): CanvasUnderlay {
+  const obj = requireObject(value, path);
+  const field = (key: string): JsonValue => requireField(obj, key, path);
+  const kindPath = pathKey(path, "kind");
+  if (requireString(field("kind"), kindPath) !== CanvasUnderlayKind.PDF) {
+    invalidValue(kindPath, `"${CanvasUnderlayKind.PDF}"`);
+  }
+  const pageSizePath = pathKey(path, "pageSize");
+  const pageSizeObj = requireObject(field("pageSize"), pageSizePath);
+  const underlay: CanvasUnderlay = {
+    kind: CanvasUnderlayKind.PDF,
+    // src 是不透明引用，保留原值不做 trim。
+    src: requireNonBlankId(field("src"), pathKey(path, "src")),
+    page: requirePageNumber(field("page"), pathKey(path, "page")),
+    pageSize: {
+      width: requirePositiveFiniteNumber(
+        requireField(pageSizeObj, "width", pageSizePath),
+        pathKey(pageSizePath, "width"),
+      ),
+      height: requirePositiveFiniteNumber(
+        requireField(pageSizeObj, "height", pageSizePath),
+        pathKey(pageSizePath, "height"),
+      ),
+    },
+    width: requireIntInRange(field("width"), pathKey(path, "width"), 1, 16384),
+    height: requireIntInRange(field("height"), pathKey(path, "height"), 1, 16384),
+    opacity: requireNumberInRange(field("opacity"), pathKey(path, "opacity"), 0, 1),
+    visible: requireBoolean(field("visible"), pathKey(path, "visible")),
+  };
+  const fileName = getField(obj, "fileName");
+  if (fileName !== undefined)
+    underlay.fileName = requireString(fileName, pathKey(path, "fileName"));
+  return underlay;
+}
+
+export type CanvasUnderlayValidationResult =
+  | { ok: true; value: CanvasUnderlay }
+  | { ok: false; error: EditorDocumentValidationError };
+
+export function decodeCanvasUnderlayValue(
+  value: unknown,
+  path = "underlay",
+): CanvasUnderlayValidationResult {
+  try {
+    return { ok: true, value: parseCanvasUnderlay(value as JsonValue, path) };
+  } catch (error) {
+    return validationFailure(error);
+  }
+}
+
+function parseCanvas(value: JsonValue, path: string, parseUnderlay: boolean): CanvasConfig {
   const obj = requireObject(value, path);
 
   const sizeModePath = pathKey(path, "sizeMode");
@@ -797,6 +856,10 @@ function parseCanvas(value: JsonValue, path: string): CanvasConfig {
     },
   };
   if (snapping) canvas.snapping = snapping;
+  const underlayValue = parseUnderlay ? getField(obj, "underlay") : undefined;
+  if (underlayValue !== undefined) {
+    canvas.underlay = parseCanvasUnderlay(underlayValue, pathKey(path, "underlay"));
+  }
   return canvas;
 }
 
@@ -1372,20 +1435,25 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
 
     const schemaVersionValue = requireField(root, "schemaVersion", "");
     const schemaVersion = requireFiniteNumber(schemaVersionValue, "schemaVersion");
-    if (schemaVersion !== 1 && schemaVersion !== EditorSchemaVersion) {
+    if (schemaVersion !== 1 && schemaVersion !== 2 && schemaVersion !== EditorSchemaVersion) {
       fail("unsupported-schema", "schemaVersion", `Unsupported schemaVersion: ${schemaVersion}`);
     }
+    const hasTopology = schemaVersion >= 2;
 
-    const canvas = parseCanvas(requireField(root, "canvas", ""), "canvas");
+    const canvas = parseCanvas(
+      requireField(root, "canvas", ""),
+      "canvas",
+      schemaVersion === EditorSchemaVersion,
+    );
     const nodesValue = requireField(root, "nodes", "");
     const nodesArray = requireArray(nodesValue, "nodes");
     const nodes = nodesArray.map((node, index) =>
-      parseNodeInstance(node, pathIndex("nodes", index), schemaVersion === EditorSchemaVersion),
+      parseNodeInstance(node, pathIndex("nodes", index), hasTopology),
     );
     assertUniqueIds(nodes, "nodes");
     const runtimeDatasets = parseRuntimeHttpDatasets(getField(root, "runtimeDatasets"));
     let topologicalConnections: TopologicalConnection[] = [];
-    if (schemaVersion === EditorSchemaVersion) {
+    if (hasTopology) {
       const topologyPath = "topologicalConnections";
       const topology = requireArray(requireField(root, topologyPath, ""), topologyPath);
       topologicalConnections = topology.map((connection, index) =>

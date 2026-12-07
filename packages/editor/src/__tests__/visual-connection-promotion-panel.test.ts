@@ -9,7 +9,7 @@ import { resolveEditorUiThemeTokens, toEditorCssVars } from "../app/resolveEdito
 import { resolveEditorMessages } from "../i18n/messages";
 import { createEditorStore } from "../stores/editor.store";
 import { provideEditorStore } from "../stores/editorStoreContext";
-import type { EditorDocument, NodeInstance } from "../types/schema";
+import { EditorSchemaVersion, type EditorDocument, type NodeInstance } from "../types/schema";
 
 function buildNode(
   id: string,
@@ -89,7 +89,7 @@ function buildPipe(): NodeInstance {
 
 function buildDocument(): EditorDocument {
   return {
-    schemaVersion: 2,
+    schemaVersion: EditorSchemaVersion,
     canvas: {
       sizeMode: "fit",
       fixedSize: { width: 400, height: 240 },

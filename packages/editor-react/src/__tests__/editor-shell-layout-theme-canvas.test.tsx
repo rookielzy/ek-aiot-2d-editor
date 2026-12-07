@@ -1642,3 +1642,117 @@ it("applies a controlled mode before host layout effects can invoke an old exten
     container.remove();
   }
 });
+
+it("guards canvas underlay mutations through the live shell mode and supports undo/redo in edit mode", async () => {
+  const controller = createEditorController({
+    initialDocument: createDoc([createRectNode({ id: "n1" })]),
+  });
+  const sampleUnderlay = {
+    src: "asset://floor-1.pdf",
+    page: 1,
+    pageSize: { width: 1190.55, height: 841.89 },
+    fileName: "floor-1.pdf",
+  };
+  const replacementUnderlay = {
+    src: "asset://floor-2.pdf",
+    page: 2,
+    pageSize: { width: 595.28, height: 841.89 },
+  };
+  let savedEdit: import("../hostExtensions").ReactEditorShellContext["edit"] | undefined;
+  const { container, root } = await render(
+    <ReactEditorShell
+      controller={controller}
+      layout="full"
+      renderPropertiesExtension={(context) => {
+        savedEdit ??= context.edit;
+        return <span>Underlay host extension</span>;
+      }}
+    />,
+  );
+  try {
+    const initial = controller.exportDocument();
+    const initialRevision = controller.getSnapshot().documentRevision;
+
+    await act(async () => {
+      controller.setMode(EditorMode.PREVIEW);
+    });
+    expect(savedEdit!((actions) => actions.setCanvasUnderlay(sampleUnderlay))).toBeUndefined();
+    expect(controller.exportDocument()).toEqual(initial);
+    expect(controller.getSnapshot().documentRevision).toBe(initialRevision);
+    expect(controller.getSnapshot().capabilities.canUndo).toBe(false);
+
+    await act(async () => {
+      controller.setMode(EditorMode.EDIT);
+    });
+    let setResult: unknown;
+    await act(async () => {
+      setResult = savedEdit!((actions) => actions.setCanvasUnderlay(sampleUnderlay));
+    });
+    expect(setResult).toEqual({
+      status: "changed",
+      output: { outOfBoundsNodeIds: [] },
+    });
+    expect(controller.exportDocument().canvas).toMatchObject({
+      sizeMode: "fixed",
+      fixedSize: { width: 1587, height: 1123 },
+      underlay: {
+        kind: "pdf",
+        src: "asset://floor-1.pdf",
+        page: 1,
+        width: 1587,
+        height: 1123,
+        opacity: 1,
+        visible: true,
+        fileName: "floor-1.pdf",
+      },
+    });
+    let updateResult: unknown;
+    await act(async () => {
+      updateResult = savedEdit!((actions) =>
+        actions.updateCanvasUnderlay({ opacity: 0.4, visible: false }),
+      );
+    });
+    expect(updateResult).toEqual({ status: "changed" });
+    const afterUpdate = controller.exportDocument();
+    const revisionAfterUpdate = controller.getSnapshot().documentRevision;
+
+    await act(async () => {
+      controller.setMode(EditorMode.DISPLAY);
+    });
+    expect(savedEdit!((actions) => actions.setCanvasUnderlay(replacementUnderlay))).toBeUndefined();
+    expect(savedEdit!((actions) => actions.updateCanvasUnderlay({ opacity: 1 }))).toBeUndefined();
+    expect(savedEdit!((actions) => actions.removeCanvasUnderlay())).toBeUndefined();
+    expect(controller.exportDocument()).toEqual(afterUpdate);
+    expect(controller.getSnapshot().documentRevision).toBe(revisionAfterUpdate);
+
+    await act(async () => {
+      controller.setMode(EditorMode.EDIT);
+    });
+    let removeResult: unknown;
+    await act(async () => {
+      removeResult = savedEdit!((actions) => actions.removeCanvasUnderlay());
+    });
+    expect(removeResult).toEqual({ status: "changed" });
+    expect(controller.exportDocument().canvas).not.toHaveProperty("underlay");
+    expect(controller.exportDocument().canvas.fixedSize).toEqual({ width: 1587, height: 1123 });
+
+    let undo1: unknown;
+    await act(async () => {
+      undo1 = controller.actions.undo();
+    });
+    expect(undo1).toEqual({ status: "changed" });
+    expect(controller.exportDocument()).toEqual(afterUpdate);
+    let undo2: unknown;
+    let undo3: unknown;
+    await act(async () => {
+      undo2 = controller.actions.undo();
+      undo3 = controller.actions.undo();
+    });
+    expect(undo2).toEqual({ status: "changed" });
+    expect(undo3).toEqual({ status: "changed" });
+    expect(controller.exportDocument()).toEqual(initial);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});

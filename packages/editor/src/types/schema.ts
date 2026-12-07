@@ -1,5 +1,6 @@
 export {
   CanvasSizeMode,
+  CanvasUnderlayKind,
   ConnectionPortRole,
   EditorSchemaVersion,
   MaterialCategory,
@@ -13,6 +14,8 @@ export type {
   CanvasConfig,
   CanvasGridConfig,
   CanvasSnappingConfig,
+  CanvasUnderlay,
+  CanvasUnderlayKind as CanvasUnderlayKindType,
   ConnectionPort,
   ConnectionPortRole as ConnectionPortRoleType,
   ConnectionRouteGeometryData,

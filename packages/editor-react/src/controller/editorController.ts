@@ -18,6 +18,7 @@ import {
   createNudgeNodesCommand,
   createPatchNodeLayersCommand,
   createPatchNodesAppearanceCommand,
+  createRemoveCanvasUnderlayCommand,
   createRemoveNodeDataBindingCommand,
   createRemoveNodeVisualRuleCommand,
   createRemoveRuntimeHttpDatasetCommand,
@@ -30,6 +31,7 @@ import {
   createSetCanvasBackgroundColorCommand,
   createSetCanvasFixedSizeCommand,
   createSetCanvasSizeModeCommand,
+  createSetCanvasUnderlayCommand,
   createSetGridColorCommand,
   createSetGridEnabledCommand,
   createSetGridOpacityCommand,
@@ -44,6 +46,7 @@ import {
   createStepNodeLayersCommand,
   createTransformNodesCommand,
   createTopologyConnectionCommand,
+  createUpdateCanvasUnderlayCommand,
   createUpdateNodeDataBindingCommand,
   createUpdateInstanceConnectionPortCommand,
   createUpdateNodeVisualRuleCommand,
@@ -100,9 +103,12 @@ import {
   type RuntimeVisualRule,
   type ResolvedHistoryTarget,
   type ResolvedHistoryTargets,
+  type SetCanvasUnderlayCommandOutput,
+  type SetCanvasUnderlayInput,
   type TransformNodesCommandInput,
   type CreateTopologyConnectionCommandInput,
   type CreateTopologyConnectionCommandOutput,
+  type UpdateCanvasUnderlayInput,
   type UpdatePipeGeometryCommandInput,
   type UpdateInstanceConnectionPortPatch,
 } from "@ek-aiot/2d-editor-core";
@@ -198,6 +204,11 @@ export type EditorControllerActions = {
   setCanvasSizeMode: (mode: CanvasSizeMode) => CommandResult;
   setCanvasFixedSize: (width: number, height: number) => CommandResult;
   setCanvasBackgroundColor: (color: string) => CommandResult;
+  setCanvasUnderlay: (
+    input: SetCanvasUnderlayInput,
+  ) => CommandResult<SetCanvasUnderlayCommandOutput>;
+  removeCanvasUnderlay: () => CommandResult;
+  updateCanvasUnderlay: (input: UpdateCanvasUnderlayInput) => CommandResult;
   setGridEnabled: (enabled: boolean) => CommandResult;
   setGridSize: (size: number) => CommandResult;
   setGridColor: (color: string) => CommandResult;
@@ -788,6 +799,16 @@ export function createEditorController(
       executeCreatedCommand(() => createSetCanvasFixedSizeCommand(width, height)),
     setCanvasBackgroundColor: (color) =>
       executeCreatedCommand(() => createSetCanvasBackgroundColorCommand(color)),
+    setCanvasUnderlay: (input) =>
+      executeCreatedCommand(() =>
+        createSetCanvasUnderlayCommand({
+          ...input,
+          pageSize: { ...input.pageSize },
+        }),
+      ),
+    removeCanvasUnderlay: () => executeCreatedCommand(() => createRemoveCanvasUnderlayCommand()),
+    updateCanvasUnderlay: (input) =>
+      executeCreatedCommand(() => createUpdateCanvasUnderlayCommand({ ...input })),
     setGridEnabled: (enabled) => executeCreatedCommand(() => createSetGridEnabledCommand(enabled)),
     setGridSize: (size) => executeCreatedCommand(() => createSetGridSizeCommand(size)),
     setGridColor: (color) => executeCreatedCommand(() => createSetGridColorCommand(color)),

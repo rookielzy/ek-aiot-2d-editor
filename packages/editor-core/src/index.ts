@@ -19,6 +19,7 @@ export type {
 export { EditorLayout, EditorMode, EditorTool } from "./types/interaction";
 export {
   CanvasSizeMode,
+  CanvasUnderlayKind,
   ConnectionPortRole,
   EditorSchemaVersion,
   MaterialCategory,
@@ -40,6 +41,8 @@ export type {
   CanvasConfig,
   CanvasGridConfig,
   CanvasSnappingConfig,
+  CanvasUnderlay,
+  CanvasUnderlayKind as CanvasUnderlayKindType,
   ConnectionPort,
   ConnectionPortRole as ConnectionPortRoleType,
   ConnectionRouteGeometryData,
@@ -71,6 +74,12 @@ export type {
   TopologicalConnectionEndpoint,
 } from "./types/schema";
 
+export {
+  UNDERLAY_MAX_WORLD_SIZE,
+  UNDERLAY_PX_PER_PT,
+  resolveUnderlayWorldSize,
+} from "./geometry/canvasUnderlay";
+export type { UnderlaySize } from "./geometry/canvasUnderlay";
 export {
   connectionPortAngleToOutward,
   connectionPortOutwardToAngle,

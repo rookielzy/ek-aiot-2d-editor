@@ -68,6 +68,16 @@ export {
 } from "./canvasCommands";
 export type { UpdateCanvasSettingsInput } from "./canvasCommands";
 export {
+  createRemoveCanvasUnderlayCommand,
+  createSetCanvasUnderlayCommand,
+  createUpdateCanvasUnderlayCommand,
+} from "./underlayCommands";
+export type {
+  SetCanvasUnderlayCommandOutput,
+  SetCanvasUnderlayInput,
+  UpdateCanvasUnderlayInput,
+} from "./underlayCommands";
+export {
   ConnectionPortCommandErrorCode,
   createAddInstanceConnectionPortCommand,
   createDeleteInstanceConnectionPortCommand,

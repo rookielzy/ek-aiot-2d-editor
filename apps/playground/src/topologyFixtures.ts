@@ -1,4 +1,5 @@
 import {
+  EditorSchemaVersion,
   createBuiltinMaterials,
   parseEditorDocumentJson,
   type ConnectionPort,
@@ -289,7 +290,7 @@ function createCanvas(): EditorDocument["canvas"] {
 
 function createPumpTankDocument(): EditorDocument {
   return {
-    schemaVersion: 2,
+    schemaVersion: EditorSchemaVersion,
     canvas: createCanvas(),
     nodes: [
       createNode({ id: "pump", materialType: "process_pump", x: 80, y: 160 }),
@@ -305,7 +306,7 @@ function createPumpTankDocument(): EditorDocument {
 
 function createBranchDocument(): EditorDocument {
   return {
-    schemaVersion: 2,
+    schemaVersion: EditorSchemaVersion,
     canvas: createCanvas(),
     nodes: [
       createNode({ id: "pump", materialType: "process_pump", x: 40, y: 200 }),
@@ -331,7 +332,7 @@ function createCrossingDocument(): EditorDocument {
   const horizontalRouteId = "route-horizontal";
   const verticalRouteId = "route-vertical";
   return {
-    schemaVersion: 2,
+    schemaVersion: EditorSchemaVersion,
     canvas: createCanvas(),
     nodes: [
       createNode({
@@ -471,7 +472,7 @@ function createDeviceRulesDocument(): EditorDocument {
     ],
   };
   return {
-    schemaVersion: 2,
+    schemaVersion: EditorSchemaVersion,
     canvas: createCanvas(),
     nodes: [node],
     topologicalConnections: [],
@@ -551,7 +552,7 @@ function createBindingValidationDocument(): EditorDocument {
     ],
   };
   return {
-    schemaVersion: 2,
+    schemaVersion: EditorSchemaVersion,
     canvas: createCanvas(),
     nodes: [node],
     topologicalConnections: [],

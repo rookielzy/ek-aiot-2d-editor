@@ -233,6 +233,7 @@ export function createUpdateCanvasSettingsCommand(
       ...(settings.snappingEnabled !== null || current.snapping
         ? { snapping: { enabled: nextSnappingEnabled } }
         : {}),
+      ...(current.underlay ? { underlay: current.underlay } : {}),
     };
     return {};
   });

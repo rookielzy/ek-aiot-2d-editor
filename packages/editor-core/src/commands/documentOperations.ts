@@ -1,6 +1,7 @@
 import { EditorSchemaVersion } from "../types/schema";
 import type {
   CanvasConfig,
+  CanvasUnderlay,
   ConnectionPort,
   ConnectionRouteGeometryData,
   DataBindingItem,
@@ -464,6 +465,22 @@ export function cloneCanvasConfig(canvas: DeepReadonly<CanvasConfig>): CanvasCon
     },
   };
   if (canvas.snapping) next.snapping = { enabled: canvas.snapping.enabled };
+  if (canvas.underlay) next.underlay = cloneCanvasUnderlay(canvas.underlay);
+  return next;
+}
+
+export function cloneCanvasUnderlay(underlay: DeepReadonly<CanvasUnderlay>): CanvasUnderlay {
+  const next: CanvasUnderlay = {
+    kind: underlay.kind,
+    src: underlay.src,
+    page: underlay.page,
+    pageSize: { width: underlay.pageSize.width, height: underlay.pageSize.height },
+    width: underlay.width,
+    height: underlay.height,
+    opacity: underlay.opacity,
+    visible: underlay.visible,
+  };
+  if (underlay.fileName !== undefined) next.fileName = underlay.fileName;
   return next;
 }
 

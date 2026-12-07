@@ -9,10 +9,10 @@ import {
 } from "../sampleDocument";
 
 describe("react playground sample document", () => {
-  it("creates a serializable schema v2 document with representative nodes", () => {
+  it("creates a serializable schema v3 document with representative nodes", () => {
     const doc = createSampleDocument();
 
-    expect(doc.schemaVersion).toBe(2);
+    expect(doc.schemaVersion).toBe(3);
     expect(doc.topologicalConnections).toEqual([]);
     expect(doc.nodes.length).toBeGreaterThanOrEqual(4);
     expect(doc.nodes.map((node) => node.type)).toEqual(
