@@ -38,6 +38,12 @@ export function createAbortError(reason?: unknown): Error {
   return error;
 }
 
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw createAbortError(signal.reason);
+  }
+}
+
 function decodeBase64ToBytes(encoded: string): Uint8Array {
   const normalized = encoded.replace(/\s+/g, "");
   try {
@@ -97,9 +103,7 @@ export async function loadUnderlaySourceBytes(
   source: UnderlaySource,
   signal?: AbortSignal,
 ): Promise<Uint8Array> {
-  if (signal?.aborted) {
-    throw createAbortError(signal.reason);
-  }
+  throwIfAborted(signal);
 
   if (source instanceof Uint8Array) {
     // Copy so PDF.js worker transfer cannot detach or mutate the caller's buffer.
@@ -140,9 +144,7 @@ export async function loadUnderlaySourceBytes(
   try {
     response = await globalThis.fetch(trimmed, { signal });
   } catch (error) {
-    if (signal?.aborted) {
-      throw createAbortError(signal.reason);
-    }
+    throwIfAborted(signal);
     throw new UnderlayRendererError(
       UnderlayRendererErrorCode.LOAD_FAILED,
       "Failed to load PDF underlay",
@@ -159,14 +161,10 @@ export async function loadUnderlaySourceBytes(
 
   try {
     const buffer = await response.arrayBuffer();
-    if (signal?.aborted) {
-      throw createAbortError(signal.reason);
-    }
+    throwIfAborted(signal);
     return new Uint8Array(buffer);
   } catch (error) {
-    if (signal?.aborted) {
-      throw createAbortError(signal.reason);
-    }
+    throwIfAborted(signal);
     throw new UnderlayRendererError(
       UnderlayRendererErrorCode.LOAD_FAILED,
       "Failed to read PDF underlay response body",

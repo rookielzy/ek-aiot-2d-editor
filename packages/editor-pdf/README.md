@@ -49,7 +49,6 @@ import {
   createHeadlessEditor,
   createSetCanvasUnderlayCommand,
   createStage,
-  resolveUnderlayWorldSize,
 } from "@ek-aiot/2d-editor-core";
 import { createPdfUnderlayRenderer } from "@ek-aiot/2d-editor-pdf";
 
@@ -66,24 +65,19 @@ const stage = createStage(container, {
   },
 });
 
-// 导入示例：打开 PDF，读取应用旋转后的 CropBox 尺寸（pt），再写入画布底图
+// 导入示例：打开 PDF，读取应用旋转后的 CropBox 尺寸（pt），再写入画布底图并同步给舞台
 const doc = await underlayRenderer.open(pdfBytes);
 try {
   const pageSize = await doc.getPageSize(1);
-  const worldSize = resolveUnderlayWorldSize(pageSize);
   editor.execute(
     createSetCanvasUnderlayCommand({
-      kind: "pdf",
       src: uploadedSrc,
       page: 1,
       pageSize,
-      width: worldSize.width,
-      height: worldSize.height,
-      opacity: 1,
-      visible: true,
       fileName: "floorplan.pdf",
     }),
   );
+  stage.setCanvasConfig(editor.getSnapshot().document.canvas);
 } finally {
   await doc.dispose();
 }

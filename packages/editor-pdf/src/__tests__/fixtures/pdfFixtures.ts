@@ -216,6 +216,20 @@ export function createCorruptedPdf(): Uint8Array {
   );
 }
 
+/**
+ * Corrupted PDF whose malformed /Encrypt dictionary triggers a worker FormatError
+ * (which PDF.js MessageHandler wraps inside UnknownErrorException).
+ */
+export function createCorruptedEncryptPdf(): Uint8Array {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] >>",
+    "<< /Filter /UnknownBrokenFilter /V 99 >>",
+  ];
+  return buildPdfFromObjects(objects, ["/Root 1 0 R", "/Encrypt 4 0 R"]);
+}
+
 /** Plain text payload that is not a PDF file. */
 export function createNotPdfTextBytes(): Uint8Array {
   return encodeAscii("Hello world, this is plain text, not a PDF document.");

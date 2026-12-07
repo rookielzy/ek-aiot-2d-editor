@@ -15,7 +15,6 @@ import {
   PDFWorker,
   PasswordException,
   RenderingCancelledException,
-  ResponseException,
   VerbosityLevel,
   getDocument,
   type PDFDocumentLoadingTask,
@@ -23,7 +22,33 @@ import {
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 import { createAbortGuardedContext } from "./guardedCanvasContext";
-import { createAbortError, hasPdfHeader, loadUnderlaySourceBytes } from "./sourceLoader";
+import {
+  createAbortError,
+  hasPdfHeader,
+  loadUnderlaySourceBytes,
+  throwIfAborted,
+} from "./sourceLoader";
+
+const WHITE_BACKGROUND = "#ffffff";
+
+/**
+ * Worker-side parse/decode exception names in pdfjs-dist that indicate a corrupted PDF.
+ * PDF.js MessageHandler wraps non-InvalidPDFException worker errors (such as FormatError)
+ * inside UnknownErrorException with `details: "<ErrorName>: ..."`.
+ */
+const CORRUPTED_PDF_ERROR_NAMES = new Set<string>([
+  "InvalidPDFException",
+  "FormatError",
+  "MissingDataException",
+  "ParserEOFException",
+  "XRefEntryException",
+  "XRefParseException",
+  "JpegError",
+  "DNLMarkerError",
+  "EOIMarkerError",
+  "Jbig2Error",
+  "JpxError",
+]);
 
 export interface CreatePdfUnderlayRendererOptions {
   /**
@@ -46,6 +71,18 @@ function resolveWorkerSrc(options: CreatePdfUnderlayRendererOptions | undefined)
   return normalized;
 }
 
+function isWrappedCorruptedPdfError(error: unknown, errorName: string | undefined): boolean {
+  if (errorName !== "UnknownErrorException" || typeof error !== "object" || error === null) {
+    return false;
+  }
+  const details = (error as { details?: unknown }).details;
+  if (typeof details !== "string") {
+    return false;
+  }
+  const wrappedName = details.split(":", 1)[0]?.trim();
+  return wrappedName !== undefined && CORRUPTED_PDF_ERROR_NAMES.has(wrappedName);
+}
+
 function classifyPdfJsError(error: unknown): UnderlayRendererError {
   if (error instanceof UnderlayRendererError) {
     return error;
@@ -64,25 +101,12 @@ function classifyPdfJsError(error: unknown): UnderlayRendererError {
 
   if (
     error instanceof InvalidPDFException ||
-    errorName === "InvalidPDFException" ||
-    errorName === "FormatError"
+    (errorName !== undefined && CORRUPTED_PDF_ERROR_NAMES.has(errorName)) ||
+    isWrappedCorruptedPdfError(error, errorName)
   ) {
     return new UnderlayRendererError(
       UnderlayRendererErrorCode.CORRUPTED,
       errorMessage ?? "PDF document is corrupted",
-      { cause: error },
-    );
-  }
-
-  if (
-    error instanceof ResponseException ||
-    errorName === "ResponseException" ||
-    errorName === "MissingPDFException" ||
-    errorName === "UnexpectedResponseException"
-  ) {
-    return new UnderlayRendererError(
-      UnderlayRendererErrorCode.LOAD_FAILED,
-      errorMessage ?? "Failed to load PDF document",
       { cause: error },
     );
   }
@@ -107,20 +131,9 @@ async function destroyTaskAndWorker(
   }
 }
 
-const WHITE_BACKGROUND = "#ffffff";
-
-function assertValidRenderOptions(options: UnderlayRenderPageOptions, pageCount: number): void {
-  if (!Number.isInteger(options.page) || options.page < 1 || options.page > pageCount) {
-    throw new RangeError(`PDF page ${options.page} is out of range (1..${pageCount})`);
-  }
-  if (!Number.isFinite(options.scale) || options.scale <= 0) {
-    throw new RangeError(`Invalid render scale: expected a positive finite number`);
-  }
-  if (!options.canvas || typeof options.canvas.getContext !== "function") {
-    throw new TypeError("renderPage requires a valid HTMLCanvasElement");
-  }
-  if (options.region !== undefined) {
-    assertValidRegion(options.region);
+function assertValidPage(page: number, pageCount: number): void {
+  if (!Number.isInteger(page) || page < 1 || page > pageCount) {
+    throw new RangeError(`PDF page ${page} is out of range (1..${pageCount})`);
   }
 }
 
@@ -134,6 +147,19 @@ function assertValidRegion(region: UnderlayRenderRegion): void {
     region.height <= 0
   ) {
     throw new RangeError("Invalid render region: expected finite coordinates and positive size");
+  }
+}
+
+function assertValidRenderOptions(options: UnderlayRenderPageOptions, pageCount: number): void {
+  assertValidPage(options.page, pageCount);
+  if (!Number.isFinite(options.scale) || options.scale <= 0) {
+    throw new RangeError("Invalid render scale: expected a positive finite number");
+  }
+  if (!options.canvas || typeof options.canvas.getContext !== "function") {
+    throw new TypeError("renderPage requires a valid HTMLCanvasElement");
+  }
+  if (options.region !== undefined) {
+    assertValidRegion(options.region);
   }
 }
 
@@ -160,18 +186,12 @@ function createPdfUnderlayDocument(
     }
   }
 
-  function assertValidPage(page: number): void {
-    if (!Number.isInteger(page) || page < 1 || page > pageCount) {
-      throw new RangeError(`PDF page ${page} is out of range (1..${pageCount})`);
-    }
-  }
-
   return {
     pageCount,
 
     async getPageSize(page: number): Promise<UnderlaySize> {
       assertNotDisposed();
-      assertValidPage(page);
+      assertValidPage(page, pageCount);
       let pdfPage;
       try {
         pdfPage = await pdfDocument.getPage(page);
@@ -200,9 +220,7 @@ function createPdfUnderlayDocument(
 
     async renderPage(options: UnderlayRenderPageOptions): Promise<void> {
       const { signal, canvas, scale, region, page } = options;
-      if (signal?.aborted) {
-        throw createAbortError(signal.reason);
-      }
+      throwIfAborted(signal);
       assertNotDisposed();
       assertValidRenderOptions(options, pageCount);
 
@@ -210,15 +228,11 @@ function createPdfUnderlayDocument(
       try {
         pdfPage = await pdfDocument.getPage(page);
       } catch (error) {
-        if (signal?.aborted) {
-          throw createAbortError(signal.reason);
-        }
+        throwIfAborted(signal);
         assertNotDisposed();
         throw classifyPdfJsError(error);
       }
-      if (signal?.aborted) {
-        throw createAbortError(signal.reason);
-      }
+      throwIfAborted(signal);
       assertNotDisposed();
 
       const targetCtx = canvas.getContext("2d");
@@ -226,9 +240,7 @@ function createPdfUnderlayDocument(
         throw new Error("Unable to acquire 2D rendering context from target canvas");
       }
 
-      if (signal?.aborted) {
-        throw createAbortError(signal.reason);
-      }
+      throwIfAborted(signal);
 
       const offsetX = region ? -region.x * scale : 0;
       const offsetY = region ? -region.y * scale : 0;
@@ -245,6 +257,11 @@ function createPdfUnderlayDocument(
       targetCtx.setTransform(1, 0, 0, 1, 0, 0);
       targetCtx.fillStyle = WHITE_BACKGROUND;
       targetCtx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Always clip to the rotated CropBox viewport so MediaBox content outside CropBox never leaks.
+      targetCtx.beginPath();
+      targetCtx.rect(offsetX, offsetY, viewport.width, viewport.height);
+      targetCtx.clip();
 
       if (region) {
         targetCtx.beginPath();
@@ -274,17 +291,11 @@ function createPdfUnderlayDocument(
 
       try {
         await renderTask.promise;
-        if (signal?.aborted) {
-          throw createAbortError(signal.reason);
-        }
+        throwIfAborted(signal);
         assertNotDisposed();
       } catch (error) {
-        if (signal?.aborted) {
-          throw createAbortError(signal.reason);
-        }
-        if (disposed) {
-          throw new Error("PDF underlay document has been disposed");
-        }
+        throwIfAborted(signal);
+        assertNotDisposed();
         if (cancelled || isRenderingCancelledError(error)) {
           throw createAbortError(signal?.reason);
         }
@@ -324,9 +335,7 @@ export function createPdfUnderlayRenderer(
     ): Promise<UnderlayDocument> {
       const signal = openOptions?.signal;
       const bytes = await loadUnderlaySourceBytes(source, signal);
-      if (signal?.aborted) {
-        throw createAbortError(signal.reason);
-      }
+      throwIfAborted(signal);
 
       if (!hasPdfHeader(bytes)) {
         throw new UnderlayRendererError(
@@ -371,9 +380,7 @@ export function createPdfUnderlayRenderer(
         return createPdfUnderlayDocument(pdfDocument, loadingTask, worker);
       } catch (error) {
         await cleanup();
-        if (signal?.aborted) {
-          throw createAbortError(signal.reason);
-        }
+        throwIfAborted(signal);
         throw classifyPdfJsError(error);
       } finally {
         signal?.removeEventListener("abort", onAbort);

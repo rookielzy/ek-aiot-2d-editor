@@ -12,6 +12,7 @@ import {
 import { createPdfUnderlayRenderer } from "../index";
 import { createTestCanvas, readPixelRgba } from "./helpers/testCanvas";
 import {
+  createCorruptedEncryptPdf,
   createCorruptedPdf,
   createCroppedPdf,
   createCroppedRotated90Pdf,
@@ -67,6 +68,86 @@ async function expectUnderlayErrorCode(
     expect(error).toBeInstanceOf(UnderlayRendererError);
     expect((error as UnderlayRendererError).code).toBe(expectedCode);
   }
+}
+
+const SPY_DRAW_METHODS = new Set<string | symbol>([
+  "fillRect",
+  "strokeRect",
+  "clearRect",
+  "fill",
+  "stroke",
+  "drawImage",
+  "putImageData",
+  "fillText",
+  "strokeText",
+]);
+
+function createHeavyVectorPdf(): Uint8Array {
+  const heavyOps: string[] = [];
+  for (let i = 0; i < 4000; i += 1) {
+    const x = (i * 7) % 190;
+    const y = (i * 13) % 90;
+    heavyOps.push(`0.8 0.1 0.1 rg ${x} ${y} 4 4 re f`);
+  }
+  return createPdfFixture([{ mediaBox: [0, 0, 200, 100], content: heavyOps.join("\n") }]);
+}
+
+function createDrawSpiedCanvas(params: {
+  width: number;
+  height: number;
+  triggerAtDrawCount: number;
+  isStopped: () => boolean;
+  onTrigger: () => void;
+}): {
+  canvas: HTMLCanvasElement;
+  getDrawsBeforeStop: () => number;
+  getDrawsAfterStop: () => number;
+} {
+  const targetCanvas = createTestCanvas(params.width, params.height);
+  const realCtx = targetCanvas.getContext("2d")!;
+  let drawsBeforeStop = 0;
+  let drawsAfterStop = 0;
+
+  const spiedCtx = new Proxy(realCtx, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (typeof value !== "function") {
+        return value;
+      }
+      return (...args: unknown[]) => {
+        if (SPY_DRAW_METHODS.has(prop)) {
+          if (params.isStopped()) {
+            drawsAfterStop += 1;
+          } else {
+            drawsBeforeStop += 1;
+            if (drawsBeforeStop === params.triggerAtDrawCount) {
+              params.onTrigger();
+            }
+          }
+        }
+        return Reflect.apply(value, target, args);
+      };
+    },
+    set(target, prop, value) {
+      return Reflect.set(target, prop, value, target);
+    },
+  });
+
+  const canvas = new Proxy(targetCanvas, {
+    get(target, prop) {
+      if (prop === "getContext") {
+        return () => spiedCtx;
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+
+  return {
+    canvas,
+    getDrawsBeforeStop: () => drawsBeforeStop,
+    getDrawsAfterStop: () => drawsAfterStop,
+  };
 }
 
 describe("createPdfUnderlayRenderer", () => {
@@ -165,9 +246,13 @@ describe("createPdfUnderlayRenderer", () => {
       UnderlayRendererErrorCode.PASSWORD_REQUIRED,
     );
 
-    // 2. Corrupted PDF (valid %PDF- header, broken structure or zero pages)
+    // 2. Corrupted PDF (valid %PDF- header, broken structure, worker FormatError, or zero pages)
     await expectUnderlayErrorCode(
       renderer.open(createCorruptedPdf()),
+      UnderlayRendererErrorCode.CORRUPTED,
+    );
+    await expectUnderlayErrorCode(
+      renderer.open(createCorruptedEncryptPdf()),
       UnderlayRendererErrorCode.CORRUPTED,
     );
     await expectUnderlayErrorCode(
@@ -289,13 +374,26 @@ describe("createPdfUnderlayRenderer", () => {
     expect(readPixelRgba(clippedCanvas, 50, 100)).toEqual([0, 0, 255, 255]);
     expect(readPixelRgba(clippedCanvas, 130, 100)).toEqual([255, 255, 255, 255]);
 
-    // CropBox excludes blue border outside CropBox and renders red top-left inside CropBox
+    // CropBox excludes blue border outside CropBox and renders red top-left inside CropBox,
+    // including when the canvas is larger than CropBox or region extends outside CropBox
     const croppedDoc = await renderer.open(createCroppedPdf());
     openedDocs.push(croppedDoc);
-    const croppedCanvas = createTestCanvas(200, 150);
+    const croppedCanvas = createTestCanvas(240, 190);
     await croppedDoc.renderPage({ page: 1, canvas: croppedCanvas, scale: 1 });
     expect(readPixelRgba(croppedCanvas, 25, 25)).toEqual([255, 0, 0, 255]);
     expect(readPixelRgba(croppedCanvas, 175, 125)).toEqual([255, 255, 255, 255]);
+    expect(readPixelRgba(croppedCanvas, 220, 170)).toEqual([255, 255, 255, 255]);
+
+    const overExtendedRegionCanvas = createTestCanvas(240, 170);
+    await croppedDoc.renderPage({
+      page: 1,
+      canvas: overExtendedRegionCanvas,
+      scale: 1,
+      region: { x: -20, y: -10, width: 240, height: 170 },
+    });
+    expect(readPixelRgba(overExtendedRegionCanvas, 5, 5)).toEqual([255, 255, 255, 255]);
+    expect(readPixelRgba(overExtendedRegionCanvas, 45, 35)).toEqual([255, 0, 0, 255]);
+    expect(readPixelRgba(overExtendedRegionCanvas, 230, 165)).toEqual([255, 255, 255, 255]);
 
     // Default OCG visibility: ON layer renders green, OFF layer is omitted (stays white)
     const ocgPdf = createPdfFixture([
@@ -340,74 +438,22 @@ describe("createPdfUnderlayRenderer", () => {
 
     // Mid-render abort: heavy vector stream so multiple draw calls occur; abort mid-flight and
     // verify no further draw calls ever reach the target canvas after abort().
-    const heavyOps: string[] = [];
-    for (let i = 0; i < 4000; i += 1) {
-      const x = (i * 7) % 190;
-      const y = (i * 13) % 90;
-      heavyOps.push(`0.8 0.1 0.1 rg ${x} ${y} 4 4 re f`);
-    }
-    const heavyDoc = await renderer.open(
-      createPdfFixture([{ mediaBox: [0, 0, 200, 100], content: heavyOps.join("\n") }]),
-    );
+    const heavyDoc = await renderer.open(createHeavyVectorPdf());
     openedDocs.push(heavyDoc);
 
-    const targetCanvas = createTestCanvas(200, 100);
-    const realCtx = targetCanvas.getContext("2d")!;
     const abortController = new AbortController();
-    let drawCountBeforeAbort = 0;
-    let drawCountAfterAbort = 0;
-
-    const DRAW_METHODS = new Set<string | symbol>([
-      "fillRect",
-      "strokeRect",
-      "clearRect",
-      "fill",
-      "stroke",
-      "drawImage",
-      "putImageData",
-      "fillText",
-      "strokeText",
-    ]);
-
-    const spiedCtx = new Proxy(realCtx, {
-      get(target, prop) {
-        const value = Reflect.get(target, prop, target);
-        if (typeof value !== "function") {
-          return value;
-        }
-        return (...args: unknown[]) => {
-          if (DRAW_METHODS.has(prop)) {
-            if (abortController.signal.aborted) {
-              drawCountAfterAbort += 1;
-            } else {
-              drawCountBeforeAbort += 1;
-              if (drawCountBeforeAbort === 5) {
-                abortController.abort();
-              }
-            }
-          }
-          return Reflect.apply(value, target, args);
-        };
-      },
-      set(target, prop, value) {
-        return Reflect.set(target, prop, value, target);
-      },
-    });
-
-    const spyCanvas = new Proxy(targetCanvas, {
-      get(target, prop) {
-        if (prop === "getContext") {
-          return () => spiedCtx;
-        }
-        const value = Reflect.get(target, prop, target);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
+    const spied = createDrawSpiedCanvas({
+      width: 200,
+      height: 100,
+      triggerAtDrawCount: 5,
+      isStopped: () => abortController.signal.aborted,
+      onTrigger: () => abortController.abort(),
     });
 
     await expect(
       heavyDoc.renderPage({
         page: 1,
-        canvas: spyCanvas,
+        canvas: spied.canvas,
         scale: 1,
         signal: abortController.signal,
       }),
@@ -416,8 +462,8 @@ describe("createPdfUnderlayRenderer", () => {
     // Wait a tick to ensure no delayed PDF.js chunk writes after rejection.
     await new Promise((resolve) => setTimeout(resolve, 25));
 
-    expect(drawCountBeforeAbort).toBeGreaterThanOrEqual(5);
-    expect(drawCountAfterAbort).toBe(0);
+    expect(spied.getDrawsBeforeStop()).toBeGreaterThanOrEqual(5);
+    expect(spied.getDrawsAfterStop()).toBe(0);
   });
 
   it("reclaims document and worker resources on dispose and failed open, and allows repeated dispose safely", async () => {
@@ -445,68 +491,25 @@ describe("createPdfUnderlayRenderer", () => {
     expect(destroyWorkerSpy).toHaveBeenCalledTimes(1);
 
     // Disposing while a render is in-flight aborts rendering and stops writing to canvas
-    const heavyOps: string[] = [];
-    for (let i = 0; i < 4000; i += 1) {
-      heavyOps.push(`0.2 0.4 0.8 rg ${(i * 5) % 190} ${(i * 11) % 90} 4 4 re f`);
-    }
-    const heavyDoc = await renderer.open(
-      createPdfFixture([{ mediaBox: [0, 0, 200, 100], content: heavyOps.join("\n") }]),
-    );
-    const targetCanvas = createTestCanvas(200, 100);
-    const realCtx = targetCanvas.getContext("2d")!;
+    const heavyDoc = await renderer.open(createHeavyVectorPdf());
     let disposedDuringRender = false;
-    let writesAfterDispose = 0;
-    let writesBeforeDispose = 0;
     let disposeCallPromise: Promise<void> | undefined;
-
-    const DRAW_METHODS = new Set<string | symbol>([
-      "fillRect",
-      "strokeRect",
-      "clearRect",
-      "fill",
-      "stroke",
-      "drawImage",
-      "putImageData",
-      "fillText",
-      "strokeText",
-    ]);
-
-    const spiedCtx = new Proxy(realCtx, {
-      get(target, prop) {
-        const value = Reflect.get(target, prop, target);
-        if (typeof value !== "function") return value;
-        return (...args: unknown[]) => {
-          if (DRAW_METHODS.has(prop)) {
-            if (disposedDuringRender) {
-              writesAfterDispose += 1;
-            } else {
-              writesBeforeDispose += 1;
-              if (writesBeforeDispose === 5) {
-                disposedDuringRender = true;
-                disposeCallPromise = Promise.resolve(heavyDoc.dispose());
-              }
-            }
-          }
-          return Reflect.apply(value, target, args);
-        };
-      },
-      set(target, prop, value) {
-        return Reflect.set(target, prop, value, target);
-      },
-    });
-    const spyCanvas = new Proxy(targetCanvas, {
-      get(target, prop) {
-        if (prop === "getContext") return () => spiedCtx;
-        const value = Reflect.get(target, prop, target);
-        return typeof value === "function" ? value.bind(target) : value;
+    const spied = createDrawSpiedCanvas({
+      width: 200,
+      height: 100,
+      triggerAtDrawCount: 5,
+      isStopped: () => disposedDuringRender,
+      onTrigger: () => {
+        disposedDuringRender = true;
+        disposeCallPromise = Promise.resolve(heavyDoc.dispose());
       },
     });
 
-    await expect(heavyDoc.renderPage({ page: 1, canvas: spyCanvas, scale: 1 })).rejects.toThrow(
+    await expect(heavyDoc.renderPage({ page: 1, canvas: spied.canvas, scale: 1 })).rejects.toThrow(
       /disposed/i,
     );
     await disposeCallPromise;
-    expect(writesBeforeDispose).toBeGreaterThanOrEqual(5);
-    expect(writesAfterDispose).toBe(0);
+    expect(spied.getDrawsBeforeStop()).toBeGreaterThanOrEqual(5);
+    expect(spied.getDrawsAfterStop()).toBe(0);
   });
 });
