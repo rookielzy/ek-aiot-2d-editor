@@ -3957,7 +3957,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
 
   it("aborts a model call when it consumes the remaining runtime budget", async () => {
     const application = createApplication({
-      budgetLimits: { modelContinuations: 24, toolCalls: 60, runtimeMs: 10 },
+      budgetLimits: { modelContinuations: 24, toolCalls: 60, runtimeMs: 150 },
     });
     await application.execute({
       protocolVersion: 1,
@@ -3991,7 +3991,7 @@ describeDatabase("Agent server PostgreSQL application", () => {
     expect((await application.listEvents("document-hard-timeout")).at(-1)).toMatchObject({
       eventType: "turn.waiting",
       payload: {
-        budget: { exhausted: "runtime_ms", used: expect.any(Number), limit: 10 },
+        budget: { exhausted: "runtime_ms", used: expect.any(Number), limit: 150 },
       },
     });
   });
