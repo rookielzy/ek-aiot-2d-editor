@@ -22,6 +22,7 @@ const artifactsDirectory = configuredArtifactsDirectory
 const releasePackages = [
   { name: "@ek-aiot/agent-protocol", directory: "packages/agent-protocol" },
   { name: "@ek-aiot/2d-editor-core", directory: "packages/editor-core" },
+  { name: "@ek-aiot/2d-editor-pdf", directory: "packages/editor-pdf" },
   { name: "@ek-aiot/2d-editor-agent", directory: "packages/editor-agent" },
   { name: "@ek-aiot/2d-editor", directory: "packages/editor", style: true },
   { name: "@ek-aiot/2d-editor-react", directory: "packages/editor-react", style: true },
@@ -33,6 +34,7 @@ try {
   const sourceManifests = validateSourceManifests();
   const tarballs = packAndValidateTarballs(sourceManifests);
   writeNpmCandidatesManifest(tarballs);
+  verifyPdfConsumer(tarballs);
   verifyReactConsumer(tarballs);
   verifyVueConsumer(tarballs);
   process.stdout.write(
@@ -183,6 +185,38 @@ function writeNpmCandidatesManifest(tarballs) {
     join(artifactsDirectory, "npm-candidates.json"),
     `${JSON.stringify(manifest, null, 2)}\n`,
   );
+}
+
+function verifyPdfConsumer(tarballs) {
+  process.stdout.write("Verifying the PDF underlay renderer consumer...\n");
+  const consumerDirectory = join(temporaryRoot, "pdf-consumer");
+  mkdirSync(consumerDirectory);
+  writeConsumerPackageJson(consumerDirectory, {
+    konva: "10.2.0",
+    "@types/node": "24.10.1",
+    typescript: "5.9.3",
+    ...tarballDependencies(tarballs, ["@ek-aiot/2d-editor-core", "@ek-aiot/2d-editor-pdf"]),
+  });
+  writeFileSync(
+    join(consumerDirectory, "runtime.mjs"),
+    [
+      'import { createPdfUnderlayRenderer } from "@ek-aiot/2d-editor-pdf";',
+      'if (typeof createPdfUnderlayRenderer !== "function") process.exit(1);',
+      'const renderer = createPdfUnderlayRenderer({ workerSrc: "/pdf.worker.min.mjs" });',
+      'if (typeof renderer.open !== "function") process.exit(1);',
+    ].join("\n"),
+  );
+  writeFileSync(
+    join(consumerDirectory, "types.ts"),
+    [
+      'import type { UnderlayRenderer } from "@ek-aiot/2d-editor-core";',
+      'import { createPdfUnderlayRenderer, type CreatePdfUnderlayRendererOptions } from "@ek-aiot/2d-editor-pdf";',
+      'const options: CreatePdfUnderlayRendererOptions = { workerSrc: "/pdf.worker.min.mjs" };',
+      "const renderer: UnderlayRenderer = createPdfUnderlayRenderer(options);",
+      "void renderer;",
+    ].join("\n"),
+  );
+  verifyConsumer(consumerDirectory, "types.ts");
 }
 
 function verifyReactConsumer(tarballs) {

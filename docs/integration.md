@@ -1026,9 +1026,9 @@ function publishDocument(document: ReturnType<typeof store.exportDocument>) {
 `!important` 覆盖。窄窗口支持折叠/覆盖面板，不承诺完整触屏创作。PNG 导出仍受跨域图片
 CORS 限制；Agent 传输、身份及持久化由宿主提供。
 
-维护者运行 `pnpm build && pnpm test:release`，会 pack 五个候选包，在仓库外新建 npm
+维护者运行 `pnpm build && pnpm test:release`，会 pack 六个候选包，在仓库外新建 npm
 消费者，验证根导出、严格类型及 Vue/React 生产构建。两端都只通过包名和 `style.css` 子路径
-接入，无 Tailwind 插件或源码 alias。离线 registry 尚未发布候选依赖时，验收显式安装五个本地
+接入，无 Tailwind 插件或源码 alias。离线 registry 尚未发布候选依赖时，验收显式安装六个本地
 tarball 中各端需要的依赖闭包，不把本地候选误写成 npm 已发布版本。
 设置 `RELEASE_BROWSER_DIR` 为一个尚不存在的绝对目录可保留两套消费者；随后运行
 `python3 scripts/packaged-acceptance/run.py --consumers <目录> --chrome <Chromium 路径>`，

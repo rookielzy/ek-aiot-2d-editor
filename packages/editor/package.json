@@ -1,6 +1,6 @@
 {
   "name": "@ek-aiot/2d-editor",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "type": "module",
   "files": [
     "dist"
@@ -28,9 +28,9 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@ek-aiot/2d-editor-agent": "workspace:0.2.5",
-    "@ek-aiot/2d-editor-core": "workspace:0.2.5",
-    "@ek-aiot/agent-protocol": "workspace:0.2.5",
+    "@ek-aiot/2d-editor-agent": "workspace:0.3.0",
+    "@ek-aiot/2d-editor-core": "workspace:0.3.0",
+    "@ek-aiot/agent-protocol": "workspace:0.3.0",
     "@lucide/vue": "^1.27.0",
     "@vueuse/core": "^15.0.0",
     "class-variance-authority": "^0.7.1",

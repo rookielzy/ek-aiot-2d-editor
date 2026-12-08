@@ -225,13 +225,13 @@ importers:
   packages/editor:
     dependencies:
       '@ek-aiot/2d-editor-agent':
-        specifier: workspace:0.2.5
+        specifier: workspace:0.3.0
         version: link:../editor-agent
       '@ek-aiot/2d-editor-core':
-        specifier: workspace:0.2.5
+        specifier: workspace:0.3.0
         version: link:../editor-core
       '@ek-aiot/agent-protocol':
-        specifier: workspace:0.2.5
+        specifier: workspace:0.3.0
         version: link:../agent-protocol
       '@lucide/vue':
         specifier: ^1.27.0
@@ -310,7 +310,7 @@ importers:
   packages/editor-agent:
     dependencies:
       '@ek-aiot/agent-protocol':
-        specifier: workspace:0.2.5
+        specifier: workspace:0.3.0
         version: link:../agent-protocol
     devDependencies:
       '@ek-aiot/uuid':
@@ -356,7 +356,7 @@ importers:
   packages/editor-pdf:
     dependencies:
       '@ek-aiot/2d-editor-core':
-        specifier: workspace:0.2.5
+        specifier: workspace:0.3.0
         version: link:../editor-core
       pdfjs-dist:
         specifier: ^6.5.438
@@ -378,10 +378,10 @@ importers:
   packages/editor-react:
     dependencies:
       '@ek-aiot/2d-editor-agent':
-        specifier: workspace:0.2.5
+        specifier: workspace:0.3.0
         version: link:../editor-agent
       '@ek-aiot/2d-editor-core':
-        specifier: workspace:0.2.5
+        specifier: workspace:0.3.0
         version: link:../editor-core
       '@radix-ui/react-dialog':
         specifier: ^1.1.23
