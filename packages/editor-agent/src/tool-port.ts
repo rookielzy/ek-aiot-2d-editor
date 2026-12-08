@@ -186,6 +186,14 @@ export function createEditorToolTopologicalConnectionObservation(params: {
   };
 }
 
+export interface EditorToolCanvasUnderlay {
+  kind: "pdf";
+  width: number;
+  height: number;
+  page: number;
+  visible: boolean;
+}
+
 export interface EditorToolCanvasSettings {
   sizeMode: "fit" | "fixed";
   fixedSize: { width: number; height: number };
@@ -196,6 +204,47 @@ export interface EditorToolCanvasSettings {
     color: string;
     opacity: number;
     strokeWidth: number;
+  };
+  underlay?: EditorToolCanvasUnderlay;
+}
+
+export function createEditorToolCanvasSettingsObservation(
+  canvas: Readonly<{
+    sizeMode: "fit" | "fixed";
+    fixedSize: Readonly<{ width: number; height: number }>;
+    backgroundColor: string;
+    grid: Readonly<{
+      enabled: boolean;
+      size: number;
+      color: string;
+      opacity: number;
+      strokeWidth: number;
+    }>;
+    underlay?: Readonly<EditorToolCanvasUnderlay>;
+  }>,
+): EditorToolCanvasSettings {
+  return {
+    sizeMode: canvas.sizeMode,
+    fixedSize: { width: canvas.fixedSize.width, height: canvas.fixedSize.height },
+    backgroundColor: canvas.backgroundColor,
+    grid: {
+      enabled: canvas.grid.enabled,
+      size: canvas.grid.size,
+      color: canvas.grid.color,
+      opacity: canvas.grid.opacity,
+      strokeWidth: canvas.grid.strokeWidth,
+    },
+    ...(canvas.underlay === undefined
+      ? {}
+      : {
+          underlay: {
+            kind: canvas.underlay.kind,
+            width: canvas.underlay.width,
+            height: canvas.underlay.height,
+            page: canvas.underlay.page,
+            visible: canvas.underlay.visible,
+          },
+        }),
   };
 }
 

@@ -7,7 +7,10 @@ import {
 import { createEditorToolExecutor } from "@ek-aiot/2d-editor-agent";
 import { describe, expect, it, vi } from "vitest";
 
-import { defineEditorToolPortContract } from "../../../editor-agent/src/__tests__/contracts/editor-tool-port-contract";
+import {
+  defineEditorToolPortContract,
+  type EditorToolPortContractUnderlayFixture,
+} from "../../../editor-agent/src/__tests__/contracts/editor-tool-port-contract";
 import { createReactEditorToolPort } from "../agent/editorToolPort";
 import { createEditorController } from "../controller/editorController";
 
@@ -229,39 +232,70 @@ function createHarness({
   includeObservedTopology = false,
   includeTopologyMutationTargets = false,
   includeTopologyBranchTargets = false,
+  underlay,
+}: {
+  includeObservedTopology?: boolean;
+  includeTopologyMutationTargets?: boolean;
+  includeTopologyBranchTargets?: boolean;
+  underlay?: EditorToolPortContractUnderlayFixture;
 } = {}) {
+  const baseDocument = includeTopologyBranchTargets
+    ? {
+        ...document(),
+        nodes: [
+          branchNode({
+            id: "pump",
+            x: 0,
+            y: 80,
+            role: "outlet",
+            portId: "discharge",
+            outwardX: 1,
+          }),
+          branchNode({
+            id: "tank-a",
+            x: 240,
+            y: 0,
+            role: "inlet",
+            portId: "inlet",
+            outwardX: -1,
+          }),
+          branchNode({
+            id: "tank-b",
+            x: 240,
+            y: 160,
+            role: "inlet",
+            portId: "inlet",
+            outwardX: -1,
+          }),
+        ],
+      }
+    : document(includeObservedTopology, includeTopologyMutationTargets);
+  const initialDocument: EditorDocument = underlay
+    ? {
+        ...baseDocument,
+        canvas: {
+          ...baseDocument.canvas,
+          sizeMode: "fixed",
+          fixedSize: { width: underlay.width, height: underlay.height },
+          underlay: {
+            kind: "pdf",
+            src: underlay.src,
+            page: underlay.page,
+            pageSize: {
+              width: (underlay.width * 72) / 96,
+              height: (underlay.height * 72) / 96,
+            },
+            width: underlay.width,
+            height: underlay.height,
+            opacity: underlay.opacity ?? 1,
+            visible: underlay.visible,
+            ...(underlay.fileName === undefined ? {} : { fileName: underlay.fileName }),
+          },
+        },
+      }
+    : baseDocument;
   const controller = createEditorController({
-    initialDocument: includeTopologyBranchTargets
-      ? {
-          ...document(),
-          nodes: [
-            branchNode({
-              id: "pump",
-              x: 0,
-              y: 80,
-              role: "outlet",
-              portId: "discharge",
-              outwardX: 1,
-            }),
-            branchNode({
-              id: "tank-a",
-              x: 240,
-              y: 0,
-              role: "inlet",
-              portId: "inlet",
-              outwardX: -1,
-            }),
-            branchNode({
-              id: "tank-b",
-              x: 240,
-              y: 160,
-              role: "inlet",
-              portId: "inlet",
-              outwardX: -1,
-            }),
-          ],
-        }
-      : document(includeObservedTopology, includeTopologyMutationTargets),
+    initialDocument,
     initialSession: {
       materials: [material(), ...(includeTopologyBranchTargets ? [teeMaterial()] : [])],
     },

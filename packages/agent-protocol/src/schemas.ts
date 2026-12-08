@@ -661,6 +661,7 @@ export const canvasGetSettingsToolCallSchema = {
           "backgroundColor",
           "grid",
           "snapping",
+          "underlay",
         ]),
       },
       additionalProperties: false,
@@ -1407,6 +1408,25 @@ const editorToolErrorDataSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+export const canvasUnderlaySummarySchema = {
+  type: "object",
+  properties: {
+    kind: { const: "pdf" },
+    width: { type: "integer", minimum: 1, maximum: 16384 },
+    height: { type: "integer", minimum: 1, maximum: 16384 },
+    page: { type: "integer", minimum: 1 },
+    visible: { type: "boolean" },
+  },
+  required: ["kind", "width", "height", "page", "visible"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export type CanvasUnderlaySummary = FromSchema<typeof canvasUnderlaySummarySchema>;
+
+const nullableCanvasUnderlaySummarySchema = {
+  anyOf: [canvasUnderlaySummarySchema, { type: "null" }],
+} as const satisfies JSONSchema;
+
 const editorToolResultDataSchema = {
   anyOf: [
     {
@@ -1417,6 +1437,7 @@ const editorToolResultDataSchema = {
         nodeCount: { type: "integer", minimum: 0 },
         selectedCount: { type: "integer", minimum: 0 },
         materialCount: { type: "integer", minimum: 0 },
+        underlay: nullableCanvasUnderlaySummarySchema,
       },
       required: [
         "documentRevision",
@@ -1449,6 +1470,7 @@ const editorToolResultDataSchema = {
               required: ["enabled"],
               additionalProperties: false,
             },
+            underlay: nullableCanvasUnderlaySummarySchema,
           },
           additionalProperties: false,
         },

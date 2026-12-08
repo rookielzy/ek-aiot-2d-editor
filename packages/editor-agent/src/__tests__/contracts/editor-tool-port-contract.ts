@@ -9,13 +9,31 @@ export interface EditorToolPortContractHarness<TDocument> {
   highlightRequests: readonly AgentHighlightRequest[];
 }
 
+export interface EditorToolPortContractUnderlayFixture {
+  src: string;
+  page: number;
+  width: number;
+  height: number;
+  visible: boolean;
+  opacity?: number;
+  fileName?: string;
+}
+
 export interface EditorToolPortContractOptions<TDocument> {
   name: string;
   createHarness(options?: {
     includeObservedTopology?: boolean;
     includeTopologyMutationTargets?: boolean;
     includeTopologyBranchTargets?: boolean;
+    underlay?: EditorToolPortContractUnderlayFixture;
   }): EditorToolPortContractHarness<TDocument>;
+}
+
+function readExportedCanvasUnderlay(document: unknown): unknown {
+  if (!document || typeof document !== "object" || !("canvas" in document)) return undefined;
+  const canvas = (document as { canvas?: unknown }).canvas;
+  if (!canvas || typeof canvas !== "object" || !("underlay" in canvas)) return undefined;
+  return (canvas as { underlay?: unknown }).underlay;
 }
 
 export function defineEditorToolPortContract<TDocument>(
@@ -780,6 +798,184 @@ export function defineEditorToolPortContract<TDocument>(
       expect(harness.port.getSnapshot().documentRevision).toBe(beforeRevision);
       expect(harness.port.exportDocument()).toEqual(beforeDocument);
       expect(executor.canUndoBatch?.("topology-failure-batch")).toBe(false);
+    });
+
+    it("exposes sanitized underlay metadata without src and preserves underlay across canvas.update_settings", () => {
+      const noUnderlayHarness = options.createHarness();
+      const noUnderlayExecutor = createEditorToolExecutor({ port: noUnderlayHarness.port });
+      expect(noUnderlayHarness.port.getSnapshot().canvas).not.toHaveProperty("underlay");
+      expect(
+        noUnderlayExecutor.execute({
+          toolCallId: "summary-no-underlay",
+          name: "workspace.get_summary",
+          arguments: {},
+        }),
+      ).toMatchObject({ status: "noop", data: { underlay: null } });
+      expect(
+        noUnderlayExecutor.execute({
+          toolCallId: "settings-no-underlay",
+          name: "canvas.get_settings",
+          arguments: { fields: ["underlay"] },
+        }),
+      ).toMatchObject({ status: "noop", data: { settings: { underlay: null } } });
+
+      const secretSrc = "data:application/pdf;base64,SENSITIVE_FLOORPLAN_PAYLOAD";
+      const harness = options.createHarness({
+        underlay: {
+          src: secretSrc,
+          page: 3,
+          width: 1123,
+          height: 794,
+          visible: false,
+          opacity: 0.6,
+          fileName: "floor-3-secret.pdf",
+        },
+      });
+      const executor = createEditorToolExecutor({ port: harness.port });
+      const initialExportedUnderlay = structuredClone(
+        readExportedCanvasUnderlay(harness.port.exportDocument()),
+      );
+      expect(initialExportedUnderlay).toMatchObject({
+        kind: "pdf",
+        src: secretSrc,
+        page: 3,
+        width: 1123,
+        height: 794,
+        visible: false,
+        opacity: 0.6,
+        fileName: "floor-3-secret.pdf",
+      });
+
+      const snapshot = harness.port.getSnapshot();
+      expect(snapshot.canvas.underlay).toEqual({
+        kind: "pdf",
+        width: 1123,
+        height: 794,
+        page: 3,
+        visible: false,
+      });
+      expect(JSON.stringify(snapshot.canvas)).not.toContain("src");
+      expect(JSON.stringify(snapshot.canvas)).not.toContain(secretSrc);
+      expect(JSON.stringify(snapshot.canvas)).not.toContain("floor-3-secret.pdf");
+
+      const summary = executor.execute({
+        toolCallId: "summary-with-underlay",
+        name: "workspace.get_summary",
+        arguments: {},
+      });
+      expect(summary).toMatchObject({
+        status: "noop",
+        summary: expect.stringContaining("隐藏"),
+        data: {
+          documentRevision: snapshot.documentRevision,
+          underlay: {
+            kind: "pdf",
+            width: 1123,
+            height: 794,
+            page: 3,
+            visible: false,
+          },
+        },
+      });
+      expect(JSON.stringify(summary)).not.toContain("src");
+      expect(JSON.stringify(summary)).not.toContain(secretSrc);
+
+      const settings = executor.execute({
+        toolCallId: "settings-with-underlay",
+        name: "canvas.get_settings",
+        arguments: {},
+      });
+      expect(settings).toMatchObject({
+        status: "noop",
+        data: {
+          documentRevision: snapshot.documentRevision,
+          settings: {
+            underlay: {
+              kind: "pdf",
+              width: 1123,
+              height: 794,
+              page: 3,
+              visible: false,
+            },
+          },
+        },
+      });
+      expect(JSON.stringify(settings)).not.toContain("src");
+      expect(JSON.stringify(settings)).not.toContain(secretSrc);
+
+      const batchId = "underlay-preserve-batch";
+      const updateResult = executor.execute(
+        {
+          toolCallId: "update-canvas-keep-underlay",
+          name: "canvas.update_settings",
+          arguments: {
+            settings: {
+              fixedSize: { width: 2400, height: 1600 },
+              backgroundColor: "#0f172a",
+              grid: { enabled: false, size: 32, color: "#334155", opacity: 0.25, strokeWidth: 2 },
+              snapping: { enabled: true },
+            },
+            expectedRevision: harness.port.getSnapshot().documentRevision,
+            fencingToken: 1,
+          },
+        },
+        { batchId },
+      );
+      expect(updateResult).toMatchObject({ status: "changed" });
+      expect(readExportedCanvasUnderlay(harness.port.exportDocument())).toEqual(
+        initialExportedUnderlay,
+      );
+      expect(
+        executor.execute({
+          toolCallId: "settings-after-resize",
+          name: "canvas.get_settings",
+          arguments: {},
+        }),
+      ).toMatchObject({
+        status: "noop",
+        data: {
+          settings: {
+            sizeMode: "fixed",
+            fixedSize: { width: 2400, height: 1600 },
+            backgroundColor: "#0f172a",
+            grid: { enabled: false, size: 32, color: "#334155", opacity: 0.25, strokeWidth: 2 },
+            snapping: { enabled: true },
+            underlay: {
+              kind: "pdf",
+              width: 1123,
+              height: 794,
+              page: 3,
+              visible: false,
+            },
+          },
+        },
+      });
+
+      const revisionBeforeRejected = harness.port.getSnapshot().documentRevision;
+      const docBeforeRejected = harness.port.exportDocument();
+      expect(() =>
+        executor.execute(
+          {
+            toolCallId: "reject-underlay-mutation",
+            name: "canvas.update_settings",
+            arguments: {
+              settings: {
+                underlay: { visible: true },
+              },
+              expectedRevision: revisionBeforeRejected,
+              fencingToken: 1,
+            },
+          } as unknown as AgentEditorToolCall,
+          { batchId },
+        ),
+      ).toThrowError(/Agent editor tool call/);
+      expect(harness.port.getSnapshot().documentRevision).toBe(revisionBeforeRejected);
+      expect(harness.port.exportDocument()).toEqual(docBeforeRejected);
+
+      expect(executor.undoBatch?.(batchId)).toBe(true);
+      expect(readExportedCanvasUnderlay(harness.port.exportDocument())).toEqual(
+        initialExportedUnderlay,
+      );
     });
   });
 }

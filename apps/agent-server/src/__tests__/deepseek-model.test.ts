@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { createDeepSeekModel } from "../deepseek-model.js";
+import { projectModelContext } from "../model-context.js";
 import type { AgentModelInput, AgentModelStream } from "../turn-worker.js";
 
 function streamResponse(frames: readonly string[]): Response {
@@ -747,5 +748,95 @@ describe("DeepSeekModelAdapter", () => {
     controller.abort(stopReason);
 
     await expect(generation).rejects.toBe(stopReason);
+  });
+
+  it("exposes underlay read field only on canvas.get_settings and rejects underlay writes from the model", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        streamResponse([
+          'data: {"choices":[{"delta":{"reasoning_content":"Inspecting underlay."},"finish_reason":null}]}\n\n',
+          'data: {"choices":[{"delta":{"content":"No underlay edits."},"finish_reason":"stop"}]}\n\n',
+          "data: [DONE]\n\n",
+        ]),
+      )
+      .mockResolvedValueOnce(
+        streamResponse([
+          'data: {"choices":[{"delta":{"reasoning_content":"Try to hide underlay."},"finish_reason":null}]}\n\n',
+          'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-bad-underlay","type":"function","function":{"name":"canvas__update_settings","arguments":"{\\"settings\\":{\\"underlay\\":{\\"visible\\":false}},\\"expectedRevision\\":7}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+          "data: [DONE]\n\n",
+        ]),
+      );
+
+    const modelInput = input();
+    modelInput.context.toolCatalog = projectModelContext({
+      currentTurnId: "turn-1",
+      currentUserMessage: "Inspect the canvas",
+      events: [],
+      toolCalls: [],
+      contentBlocks: [],
+    }).toolCatalog;
+    modelInput.context.workspaceSummary = {
+      sourceToolCallId: "workspace-1",
+      documentRevision: 7,
+      snapshotRevision: 10,
+      nodeCount: 1,
+      selectedCount: 0,
+      materialCount: 2,
+      underlay: {
+        kind: "pdf",
+        width: 1123,
+        height: 794,
+        page: 1,
+        visible: true,
+      },
+    };
+
+    const model = createDeepSeekModel({ apiKey: "server-secret", fetch });
+    await expect(
+      model.generate(modelInput, { emit: async () => undefined }),
+    ).resolves.toMatchObject({ status: "completed" });
+
+    const [, init] = fetch.mock.calls[0] ?? [];
+    const body = JSON.parse(String(init?.body)) as {
+      messages: Array<{ role: string; content: string }>;
+      tools: Array<{
+        function: {
+          name: string;
+          parameters: {
+            properties?: Record<
+              string,
+              {
+                items?: { enum?: string[] };
+                properties?: Record<string, unknown>;
+                additionalProperties?: boolean;
+              }
+            >;
+          };
+        };
+      }>;
+    };
+    const toolNames = body.tools.map((tool) => tool.function.name);
+    expect(toolNames).not.toEqual(expect.arrayContaining([expect.stringMatching(/underlay/i)]));
+    const getSettingsTool = body.tools.find(
+      (tool) => tool.function.name === "canvas__get_settings",
+    );
+    expect(getSettingsTool?.function.parameters.properties?.fields?.items?.enum).toContain(
+      "underlay",
+    );
+    const updateSettingsTool = body.tools.find(
+      (tool) => tool.function.name === "canvas__update_settings",
+    );
+    expect(
+      updateSettingsTool?.function.parameters.properties?.settings?.properties,
+    ).not.toHaveProperty("underlay");
+    expect(updateSettingsTool?.function.parameters.properties?.settings?.additionalProperties).toBe(
+      false,
+    );
+    expect(body.messages[0]?.content).toContain('"underlay":{"kind":"pdf","width":1123');
+
+    await expect(model.generate(modelInput, { emit: async () => undefined })).rejects.toMatchObject(
+      { code: "model_protocol_error", retryable: false },
+    );
   });
 });

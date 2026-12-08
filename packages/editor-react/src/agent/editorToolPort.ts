@@ -1,4 +1,5 @@
 import {
+  createEditorToolCanvasSettingsObservation,
   createEditorToolConnectionPortObservation,
   createEditorToolTopologicalConnectionObservation,
   type AgentClientToolPort,
@@ -455,7 +456,7 @@ export function createReactEditorToolPort(
         }),
         selectedNodeIds: snapshot.selectedNodeIds,
         materials: snapshot.materials,
-        canvas: document.canvas,
+        canvas: createEditorToolCanvasSettingsObservation(document.canvas),
         snapping: { enabled: snapshot.session.snapping.enabled },
         history: {
           canUndo: snapshot.capabilities.canUndo,

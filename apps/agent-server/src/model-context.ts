@@ -6,6 +6,7 @@ import {
   type AgentEditorToolResult,
   type AgentEvent,
   type AgentPlanToolCall,
+  type CanvasUnderlaySummary,
   type PersistentCanvasToolCall,
 } from "@ek-aiot/agent-protocol";
 
@@ -109,6 +110,7 @@ export interface WorkspaceSummaryContext {
   nodeCount: number;
   selectedCount: number;
   materialCount: number;
+  underlay?: CanvasUnderlaySummary | null;
 }
 
 export interface ActiveModelToolLoop {
@@ -280,6 +282,37 @@ function historicalFacts(source: ModelContextProjectionSource, limit: number): M
     .map(({ fact }) => fact);
 }
 
+function projectWorkspaceUnderlay(value: unknown): CanvasUnderlaySummary | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) return undefined;
+  const candidate = value as Record<string, unknown>;
+  if (
+    candidate.kind === "pdf" &&
+    typeof candidate.width === "number" &&
+    Number.isInteger(candidate.width) &&
+    candidate.width >= 1 &&
+    candidate.width <= 16384 &&
+    typeof candidate.height === "number" &&
+    Number.isInteger(candidate.height) &&
+    candidate.height >= 1 &&
+    candidate.height <= 16384 &&
+    typeof candidate.page === "number" &&
+    Number.isInteger(candidate.page) &&
+    candidate.page >= 1 &&
+    typeof candidate.visible === "boolean"
+  ) {
+    return {
+      kind: "pdf",
+      width: candidate.width,
+      height: candidate.height,
+      page: candidate.page,
+      visible: candidate.visible,
+    };
+  }
+  return undefined;
+}
+
 function workspaceSummary(source: ModelContextProjectionSource): WorkspaceSummaryContext | null {
   const candidates = source.toolCalls
     .filter(
@@ -299,6 +332,7 @@ function workspaceSummary(source: ModelContextProjectionSource): WorkspaceSummar
       typeof data.selectedCount === "number" &&
       typeof data.materialCount === "number"
     ) {
+      const underlay = projectWorkspaceUnderlay(data.underlay);
       return {
         sourceToolCallId: candidate.internalToolCallId,
         documentRevision: data.documentRevision,
@@ -306,6 +340,7 @@ function workspaceSummary(source: ModelContextProjectionSource): WorkspaceSummar
         nodeCount: data.nodeCount,
         selectedCount: data.selectedCount,
         materialCount: data.materialCount,
+        ...(underlay === undefined ? {} : { underlay }),
       };
     }
   }

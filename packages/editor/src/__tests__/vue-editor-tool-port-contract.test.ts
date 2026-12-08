@@ -176,9 +176,11 @@ defineEditorToolPortContract({
     includeObservedTopology = false,
     includeTopologyMutationTargets = false,
     includeTopologyBranchTargets = false,
+    underlay,
   } = {}) => {
     setActivePinia(createPinia());
     const store = createEditorStore(`vue-tool-port-${createUuid()}`)();
+    const baseCanvas = structuredClone(store.document.canvas);
     store.resetDocument(
       {
         schemaVersion: EditorSchemaVersion,
@@ -192,7 +194,27 @@ defineEditorToolPortContract({
               },
             ]
           : [],
-        canvas: structuredClone(store.document.canvas),
+        canvas: underlay
+          ? {
+              ...baseCanvas,
+              sizeMode: "fixed",
+              fixedSize: { width: underlay.width, height: underlay.height },
+              underlay: {
+                kind: "pdf",
+                src: underlay.src,
+                page: underlay.page,
+                pageSize: {
+                  width: (underlay.width * 72) / 96,
+                  height: (underlay.height * 72) / 96,
+                },
+                width: underlay.width,
+                height: underlay.height,
+                opacity: underlay.opacity ?? 1,
+                visible: underlay.visible,
+                ...(underlay.fileName === undefined ? {} : { fileName: underlay.fileName }),
+              },
+            }
+          : baseCanvas,
         nodes: includeTopologyBranchTargets
           ? [
               branchNode({

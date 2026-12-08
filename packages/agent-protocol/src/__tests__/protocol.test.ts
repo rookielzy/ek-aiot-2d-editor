@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   AGENT_PROTOCOL_VERSION,
   AGENT_TOOL_CATALOG_VERSION,
+  PERSISTENT_CANVAS_TOOL_NAMES,
+  READ_ONLY_EDITOR_TOOL_NAMES,
+  agentEditorToolCallSchema,
   agentToolAffectedObjectCount,
+  canvasUpdateSettingsToolCallSchema,
   isReadOnlyEditorToolCall,
   negotiateAgentProtocol,
   parseAgentCapabilities,
@@ -844,7 +848,7 @@ describe("Agent protocol v1/v2", () => {
     {
       toolCallId: "observe-2",
       name: "canvas.get_settings",
-      arguments: { fields: ["sizeMode", "fixedSize", "backgroundColor", "grid"] },
+      arguments: { fields: ["sizeMode", "fixedSize", "backgroundColor", "grid", "underlay"] },
     },
     {
       toolCallId: "observe-3",
@@ -1218,6 +1222,12 @@ describe("Agent protocol v1/v2", () => {
     "ports.update",
     "ports.move",
     "ports.delete",
+    "canvas.set_underlay",
+    "canvas.import_underlay",
+    "canvas.replace_underlay",
+    "canvas.remove_underlay",
+    "canvas.update_underlay",
+    "underlay.set",
   ])("keeps %s outside the model editor tool catalog", (name) => {
     expect(() =>
       parseAgentEditorToolCall({
@@ -1226,6 +1236,126 @@ describe("Agent protocol v1/v2", () => {
         arguments: {},
       }),
     ).toThrowError(/Agent editor tool call/);
+  });
+
+  it("exposes no underlay write tools and rejects underlay in canvas.update_settings", () => {
+    const allCatalogToolNames = agentEditorToolCallSchema.anyOf.map(
+      (schema) => schema.properties.name.const,
+    );
+    expect([...PERSISTENT_CANVAS_TOOL_NAMES, ...READ_ONLY_EDITOR_TOOL_NAMES]).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/underlay/i)]),
+    );
+    expect(allCatalogToolNames).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/underlay/i)]),
+    );
+    expect(
+      canvasUpdateSettingsToolCallSchema.properties.arguments.properties.settings.properties,
+    ).not.toHaveProperty("underlay");
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "canvas-update-underlay-rejected",
+        name: "canvas.update_settings",
+        arguments: {
+          settings: {
+            backgroundColor: "#ffffff",
+            underlay: { visible: false },
+          },
+          expectedRevision: 7,
+          fencingToken: 11,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+  });
+
+  it("accepts sanitized underlay metadata in workspace.get_summary and canvas.get_settings results without src", () => {
+    const summaryWithUnderlay = {
+      toolCallId: "summary-with-underlay",
+      name: "workspace.get_summary",
+      status: "noop",
+      summary: "工作区包含 2 个节点，当前选择 0 个，含 PDF 底图（1123×794，第 2 页，可见）。",
+      data: {
+        documentRevision: 7,
+        snapshotRevision: 12,
+        nodeCount: 2,
+        selectedCount: 0,
+        materialCount: 4,
+        underlay: {
+          kind: "pdf",
+          width: 1123,
+          height: 794,
+          page: 2,
+          visible: true,
+        },
+      },
+    } as const;
+    const summaryWithoutUnderlay = {
+      ...summaryWithUnderlay,
+      toolCallId: "summary-without-underlay",
+      data: {
+        ...summaryWithUnderlay.data,
+        underlay: null,
+      },
+    } as const;
+    const settingsWithUnderlay = {
+      toolCallId: "settings-with-underlay",
+      name: "canvas.get_settings",
+      status: "noop",
+      summary: "读取 1 个画布设置字段。",
+      data: {
+        documentRevision: 7,
+        settings: {
+          underlay: {
+            kind: "pdf",
+            width: 1123,
+            height: 794,
+            page: 2,
+            visible: false,
+          },
+        },
+      },
+    } as const;
+    const settingsWithoutUnderlay = {
+      ...settingsWithUnderlay,
+      toolCallId: "settings-without-underlay",
+      data: {
+        documentRevision: 7,
+        settings: {
+          underlay: null,
+        },
+      },
+    } as const;
+
+    expect(parseAgentEditorToolResult(summaryWithUnderlay)).toEqual(summaryWithUnderlay);
+    expect(parseAgentEditorToolResult(summaryWithoutUnderlay)).toEqual(summaryWithoutUnderlay);
+    expect(parseAgentEditorToolResult(settingsWithUnderlay)).toEqual(settingsWithUnderlay);
+    expect(parseAgentEditorToolResult(settingsWithoutUnderlay)).toEqual(settingsWithoutUnderlay);
+
+    expect(() =>
+      parseAgentEditorToolResult({
+        ...summaryWithUnderlay,
+        data: {
+          ...summaryWithUnderlay.data,
+          underlay: {
+            ...summaryWithUnderlay.data.underlay,
+            src: "data:application/pdf;base64,JVBERi0xLjQ=",
+          },
+        },
+      }),
+    ).toThrowError(/Agent editor tool result/);
+    expect(() =>
+      parseAgentEditorToolResult({
+        ...settingsWithUnderlay,
+        data: {
+          documentRevision: 7,
+          settings: {
+            underlay: {
+              ...settingsWithUnderlay.data.settings.underlay,
+              src: "https://internal.example/floorplan.pdf?token=secret",
+            },
+          },
+        },
+      }),
+    ).toThrowError(/Agent editor tool result/);
   });
 
   it("accepts bounded structured editor tool results", () => {

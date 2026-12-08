@@ -47,6 +47,7 @@ export type {
   AgentHighlightCandidate,
   AgentHighlightRequest,
   EditorToolCanvasSettings,
+  EditorToolCanvasUnderlay,
   EditorToolConnectionPort,
   EditorToolCommand,
   EditorToolCommandResult,
@@ -59,6 +60,7 @@ export type {
   EditorToolTopologicalConnection,
 } from "./tool-port";
 export {
+  createEditorToolCanvasSettingsObservation,
   createEditorToolConnectionPortObservation,
   createEditorToolTopologicalConnectionObservation,
   projectAgentHighlightCandidates,

@@ -1,4 +1,5 @@
 import {
+  createEditorToolCanvasSettingsObservation,
   createEditorToolConnectionPortObservation,
   createEditorToolTopologicalConnectionObservation,
   createEditorToolExecutor as createSharedEditorToolExecutor,
@@ -385,7 +386,7 @@ export function createVueEditorToolPort(
         }),
         selectedNodeIds: options.store.selectedNodeIds,
         materials: options.store.materials,
-        canvas: document.canvas,
+        canvas: createEditorToolCanvasSettingsObservation(document.canvas),
         snapping: { enabled: options.store.snapping.enabled },
         history: {
           canUndo: options.store.canUndo,

@@ -404,6 +404,129 @@ describe("Model Context Projection", () => {
     expect(JSON.stringify(projection.workspaceSummary).length).toBeLessThan(300);
   });
 
+  it("projects bounded underlay metadata in workspaceSummary without leaking src", () => {
+    const secretSrc = "data:application/pdf;base64,SERVER_CONTEXT_SECRET";
+    const projectionWithUnderlay = projectModelContext({
+      currentTurnId: "turn-current",
+      currentUserMessage: "Is there a floorplan underlay?",
+      events: [
+        event(
+          10,
+          "user_message.created",
+          { content: "Is there a floorplan underlay?" },
+          "turn-current",
+        ),
+      ],
+      toolCalls: [
+        toolCall({
+          turnId: "turn-recent",
+          call: {
+            toolCallId: "workspace-underlay",
+            name: "workspace.get_summary",
+            arguments: {},
+          },
+          result: {
+            toolCallId: "workspace-underlay",
+            name: "workspace.get_summary",
+            status: "noop",
+            summary: "summary with underlay",
+            data: {
+              documentRevision: 11,
+              snapshotRevision: 16,
+              nodeCount: 8,
+              selectedCount: 1,
+              materialCount: 5,
+              underlay: {
+                kind: "pdf",
+                width: 1123,
+                height: 794,
+                page: 2,
+                visible: true,
+                src: secretSrc,
+              } as unknown as {
+                kind: "pdf";
+                width: number;
+                height: number;
+                page: number;
+                visible: boolean;
+              },
+            },
+          },
+          sequence: 1,
+        }),
+      ],
+      contentBlocks: [],
+    });
+
+    expect(projectionWithUnderlay.workspaceSummary).toEqual({
+      sourceToolCallId: "workspace-underlay",
+      documentRevision: 11,
+      snapshotRevision: 16,
+      nodeCount: 8,
+      selectedCount: 1,
+      materialCount: 5,
+      underlay: {
+        kind: "pdf",
+        width: 1123,
+        height: 794,
+        page: 2,
+        visible: true,
+      },
+    });
+    expect(JSON.stringify(projectionWithUnderlay.workspaceSummary)).not.toContain("src");
+    expect(JSON.stringify(projectionWithUnderlay.workspaceSummary)).not.toContain(secretSrc);
+    expect(JSON.stringify(projectionWithUnderlay.workspaceSummary).length).toBeLessThan(300);
+
+    const projectionWithoutUnderlay = projectModelContext({
+      currentTurnId: "turn-current",
+      currentUserMessage: "Is there a floorplan underlay?",
+      events: [
+        event(
+          10,
+          "user_message.created",
+          { content: "Is there a floorplan underlay?" },
+          "turn-current",
+        ),
+      ],
+      toolCalls: [
+        toolCall({
+          turnId: "turn-recent",
+          call: {
+            toolCallId: "workspace-no-underlay",
+            name: "workspace.get_summary",
+            arguments: {},
+          },
+          result: {
+            toolCallId: "workspace-no-underlay",
+            name: "workspace.get_summary",
+            status: "noop",
+            summary: "summary without underlay",
+            data: {
+              documentRevision: 12,
+              snapshotRevision: 17,
+              nodeCount: 8,
+              selectedCount: 1,
+              materialCount: 5,
+              underlay: null,
+            },
+          },
+          sequence: 2,
+        }),
+      ],
+      contentBlocks: [],
+    });
+
+    expect(projectionWithoutUnderlay.workspaceSummary).toEqual({
+      sourceToolCallId: "workspace-no-underlay",
+      documentRevision: 12,
+      snapshotRevision: 17,
+      nodeCount: 8,
+      selectedCount: 1,
+      materialCount: 5,
+      underlay: null,
+    });
+  });
+
   it("trims lower-priority history before recent messages and never omits the current intent", () => {
     const events = Array.from({ length: 12 }, (_, index) =>
       event(index + 1, "user_message.created", {

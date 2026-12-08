@@ -1,6 +1,8 @@
+import type { AgentEditorToolCall } from "@ek-aiot/agent-protocol";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  createEditorToolCanvasSettingsObservation,
   createEditorToolExecutor,
   createEditorToolTopologicalConnectionObservation,
   type EditorToolCommandResult,
@@ -130,6 +132,26 @@ describe("shared EditorToolExecutor", () => {
         nodeCount: 1,
         selectedCount: 0,
         materialCount: 0,
+        underlay: null,
+      },
+    });
+    expect(
+      executor.execute({
+        toolCallId: "canvas-settings-default",
+        name: "canvas.get_settings",
+        arguments: {},
+      }),
+    ).toMatchObject({
+      status: "noop",
+      data: {
+        documentRevision: 7,
+        settings: {
+          sizeMode: "fit",
+          fixedSize: { width: 1920, height: 1080 },
+          backgroundColor: "#ffffff",
+          snapping: { enabled: false },
+          underlay: null,
+        },
       },
     });
     expect(
@@ -829,6 +851,187 @@ describe("shared EditorToolExecutor", () => {
         },
       },
     });
+    expect(executeCommand).not.toHaveBeenCalled();
+  });
+
+  it("reports sanitized canvas underlay metadata in workspace.get_summary and canvas.get_settings without leaking src", () => {
+    const secretSrc = "data:application/pdf;base64,TOP_SECRET_FLOORPLAN_BYTES";
+    const observedWithoutUnderlay = createEditorToolCanvasSettingsObservation(toolCanvas);
+    expect(observedWithoutUnderlay).not.toHaveProperty("underlay");
+
+    const observedWithUnderlay = createEditorToolCanvasSettingsObservation({
+      ...toolCanvas,
+      underlay: {
+        kind: "pdf",
+        src: secretSrc,
+        page: 3,
+        pageSize: { width: 842, height: 595 },
+        width: 1123,
+        height: 794,
+        opacity: 0.75,
+        visible: false,
+        fileName: "confidential-plant.pdf",
+      } as unknown as NonNullable<
+        Parameters<typeof createEditorToolCanvasSettingsObservation>[0]["underlay"]
+      >,
+    });
+    expect(observedWithUnderlay.underlay).toEqual({
+      kind: "pdf",
+      width: 1123,
+      height: 794,
+      page: 3,
+      visible: false,
+    });
+    expect(JSON.stringify(observedWithUnderlay)).not.toContain("src");
+    expect(JSON.stringify(observedWithUnderlay)).not.toContain(secretSrc);
+    expect(JSON.stringify(observedWithUnderlay)).not.toContain("confidential-plant.pdf");
+
+    const executeCommand = vi.fn<() => EditorToolCommandResult>(() => ({ status: "no-op" }));
+    const port = {
+      getSnapshot: () => ({
+        documentRevision: 9,
+        snapshotRevision: 14,
+        nodes: [],
+        selectedNodeIds: [],
+        materials: [],
+        canvas: {
+          ...toolCanvas,
+          // Simulate an unsanitized custom EditorToolPort passing extra underlay properties.
+          underlay: {
+            kind: "pdf" as const,
+            src: secretSrc,
+            page: 2,
+            pageSize: { width: 842, height: 595 },
+            width: 1123,
+            height: 794,
+            opacity: 0.8,
+            visible: true,
+            fileName: "confidential-plant.pdf",
+          },
+        },
+        snapping: { enabled: true },
+        history: { canUndo: false, canRedo: false, undoTarget: null, redoTarget: null },
+      }),
+      executeCommand,
+      breakHistoryMerge: vi.fn(),
+      exportDocument: () => ({ id: "doc-underlay" }),
+      restoreDocument: vi.fn(() => true),
+      rollbackLatestBatchEntry: vi.fn(() => false),
+      canUndoBatch: vi.fn(() => false),
+      undoBatch: vi.fn(() => false),
+      showHighlights: vi.fn(),
+      clearHighlights: vi.fn(),
+    } satisfies EditorToolPort<{ id: string }>;
+
+    const executor = createEditorToolExecutor({ port });
+
+    const summaryResult = executor.execute({
+      toolCallId: "summary-underlay",
+      name: "workspace.get_summary",
+      arguments: {},
+    });
+    expect(summaryResult).toEqual({
+      toolCallId: "summary-underlay",
+      name: "workspace.get_summary",
+      status: "noop",
+      summary: "工作区包含 0 个节点，当前选择 0 个，含 PDF 底图（1123×794，第 2 页，可见）。",
+      data: {
+        documentRevision: 9,
+        snapshotRevision: 14,
+        nodeCount: 0,
+        selectedCount: 0,
+        materialCount: 0,
+        underlay: {
+          kind: "pdf",
+          width: 1123,
+          height: 794,
+          page: 2,
+          visible: true,
+        },
+      },
+    });
+    expect(JSON.stringify(summaryResult)).not.toContain("src");
+    expect(JSON.stringify(summaryResult)).not.toContain(secretSrc);
+
+    const defaultSettingsResult = executor.execute({
+      toolCallId: "settings-underlay-default",
+      name: "canvas.get_settings",
+      arguments: {},
+    });
+    expect(defaultSettingsResult).toMatchObject({
+      status: "noop",
+      data: {
+        documentRevision: 9,
+        settings: {
+          underlay: {
+            kind: "pdf",
+            width: 1123,
+            height: 794,
+            page: 2,
+            visible: true,
+          },
+        },
+      },
+    });
+    expect(JSON.stringify(defaultSettingsResult)).not.toContain("src");
+    expect(JSON.stringify(defaultSettingsResult)).not.toContain(secretSrc);
+
+    const projectedUnderlayResult = executor.execute({
+      toolCallId: "settings-underlay-only",
+      name: "canvas.get_settings",
+      arguments: { fields: ["underlay"] },
+    });
+    expect(projectedUnderlayResult).toEqual({
+      toolCallId: "settings-underlay-only",
+      name: "canvas.get_settings",
+      status: "noop",
+      summary: "读取 1 个画布设置字段。",
+      data: {
+        documentRevision: 9,
+        settings: {
+          underlay: {
+            kind: "pdf",
+            width: 1123,
+            height: 794,
+            page: 2,
+            visible: true,
+          },
+        },
+      },
+    });
+
+    const withoutUnderlayField = executor.execute({
+      toolCallId: "settings-bg-only",
+      name: "canvas.get_settings",
+      arguments: { fields: ["backgroundColor"] },
+    });
+    expect(withoutUnderlayField).toEqual({
+      toolCallId: "settings-bg-only",
+      name: "canvas.get_settings",
+      status: "noop",
+      summary: "读取 1 个画布设置字段。",
+      data: {
+        documentRevision: 9,
+        settings: { backgroundColor: "#ffffff" },
+      },
+    });
+
+    expect(() =>
+      executor.execute(
+        {
+          toolCallId: "update-underlay-forbidden",
+          name: "canvas.update_settings",
+          arguments: {
+            settings: {
+              underlay: { visible: false },
+            },
+            expectedRevision: 9,
+            fencingToken: 1,
+          },
+        } as unknown as AgentEditorToolCall,
+        { batchId: "batch-forbidden" },
+      ),
+    ).toThrowError(/Agent editor tool call/);
     expect(executeCommand).not.toHaveBeenCalled();
   });
 });

@@ -188,6 +188,7 @@ describe("EditorToolExecutor", () => {
         nodeCount: 3,
         selectedCount: 2,
         materialCount: 2,
+        underlay: null,
       },
     });
     expect(

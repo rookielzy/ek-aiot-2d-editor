@@ -5,11 +5,13 @@ import {
   parseAgentEditorToolResultV4,
   type AgentEditorToolCall,
   type AgentEditorToolResult,
+  type CanvasUnderlaySummary,
   type TopologyModelToolCall,
   type TopologyAgentEditorToolResult,
 } from "@ek-aiot/agent-protocol";
 import type {
   AgentClientToolExecutionContext,
+  EditorToolCanvasUnderlay,
   EditorToolCommand,
   EditorToolCommandResult,
   EditorToolConnectionPort,
@@ -171,6 +173,19 @@ function haveCompatiblePortSemantics(
     source.category === target.category &&
     (source.medium === undefined || target.medium === undefined || source.medium === target.medium)
   );
+}
+
+function projectCanvasUnderlay(
+  underlay: Readonly<EditorToolCanvasUnderlay> | undefined,
+): CanvasUnderlaySummary | null {
+  if (!underlay) return null;
+  return {
+    kind: underlay.kind,
+    width: underlay.width,
+    height: underlay.height,
+    page: underlay.page,
+    visible: underlay.visible,
+  };
 }
 
 function pageOffset(cursor: string | undefined): number | undefined {
@@ -353,19 +368,24 @@ export function createEditorToolExecutor<TDocument>(
   function workspaceSummary(
     toolCall: Extract<AgentEditorToolCall, { name: "workspace.get_summary" }>,
   ): AgentEditorToolResult {
-    const nodeCount = snapshot().nodes.length;
-    const selectedCount = snapshot().selectedNodeIds.length;
+    const current = snapshot();
+    const nodeCount = current.nodes.length;
+    const selectedCount = current.selectedNodeIds.length;
+    const underlay = projectCanvasUnderlay(current.canvas.underlay);
     return parseAgentEditorToolResult({
       toolCallId: toolCall.toolCallId,
       name: toolCall.name,
       status: "noop",
-      summary: `工作区包含 ${nodeCount} 个节点，当前选择 ${selectedCount} 个。`,
+      summary: underlay
+        ? `工作区包含 ${nodeCount} 个节点，当前选择 ${selectedCount} 个，含 ${underlay.kind.toUpperCase()} 底图（${underlay.width}×${underlay.height}，第 ${underlay.page} 页，${underlay.visible ? "可见" : "隐藏"}）。`
+        : `工作区包含 ${nodeCount} 个节点，当前选择 ${selectedCount} 个。`,
       data: {
-        documentRevision: snapshot().documentRevision,
-        snapshotRevision: snapshot().snapshotRevision,
+        documentRevision: current.documentRevision,
+        snapshotRevision: current.snapshotRevision,
         nodeCount,
         selectedCount,
-        materialCount: snapshot().materials.length,
+        materialCount: current.materials.length,
+        underlay,
       },
     });
   }
@@ -379,8 +399,10 @@ export function createEditorToolExecutor<TDocument>(
       "backgroundColor",
       "grid",
       "snapping",
+      "underlay",
     ];
-    const canvas = snapshot().canvas;
+    const current = snapshot();
+    const canvas = current.canvas;
     const settings: Record<string, unknown> = {};
     for (const field of fields) {
       if (field === "sizeMode") settings.sizeMode = canvas.sizeMode;
@@ -388,7 +410,9 @@ export function createEditorToolExecutor<TDocument>(
       else if (field === "backgroundColor") settings.backgroundColor = canvas.backgroundColor;
       else if (field === "grid") settings.grid = structuredClone(canvas.grid);
       else if (field === "snapping") {
-        settings.snapping = { enabled: snapshot().snapping.enabled };
+        settings.snapping = { enabled: current.snapping.enabled };
+      } else if (field === "underlay") {
+        settings.underlay = projectCanvasUnderlay(canvas.underlay);
       }
     }
     return parseAgentEditorToolResult({
@@ -396,7 +420,7 @@ export function createEditorToolExecutor<TDocument>(
       name: toolCall.name,
       status: "noop",
       summary: `读取 ${fields.length} 个画布设置字段。`,
-      data: { documentRevision: snapshot().documentRevision, settings },
+      data: { documentRevision: current.documentRevision, settings },
     });
   }
 
