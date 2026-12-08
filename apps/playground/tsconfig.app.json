@@ -11,7 +11,9 @@
       "@ek-aiot/2d-editor/*": ["../../packages/editor/src/*"],
       "@ek-aiot/2d-editor-core": ["../../packages/editor-core/src/index.ts"],
       "@ek-aiot/2d-editor-core/*": ["../../packages/editor-core/src/*"],
-      "@ek-aiot/2d-editor-pdf": ["../../packages/editor-pdf/src/index.ts"]
+      "@ek-aiot/2d-editor-pdf": ["../../packages/editor-pdf/src/index.ts"],
+      "@ek-aiot/2d-editor-packaged/style.css": ["../../packages/editor/style.css"],
+      "@ek-aiot/2d-editor-packaged": ["../../packages/editor/src/index.ts"]
     },
 
     /* Linting */

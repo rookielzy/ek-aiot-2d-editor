@@ -18,6 +18,12 @@ export default defineConfig({
       "@ek-aiot/2d-editor-react": fileURLToPath(
         new URL("../../packages/editor-react/src/index.ts", import.meta.url),
       ),
+      "@ek-aiot/2d-editor-react-packaged/style.css": fileURLToPath(
+        new URL("../../packages/editor-react/dist/style.css", import.meta.url),
+      ),
+      "@ek-aiot/2d-editor-react-packaged": fileURLToPath(
+        new URL("../../packages/editor-react/dist/index.js", import.meta.url),
+      ),
       "@ek-aiot/2d-editor-core": fileURLToPath(
         new URL("../../packages/editor-core/src/index.ts", import.meta.url),
       ),

@@ -14,7 +14,9 @@
       "@ek-aiot/2d-editor-react/style.css": ["../../packages/editor-react/style.css"],
       "@ek-aiot/2d-editor-react": ["../../packages/editor-react/src/index.ts"],
       "@ek-aiot/2d-editor-core": ["../../packages/editor-core/src/index.ts"],
-      "@ek-aiot/2d-editor-pdf": ["../../packages/editor-pdf/src/index.ts"]
+      "@ek-aiot/2d-editor-pdf": ["../../packages/editor-pdf/src/index.ts"],
+      "@ek-aiot/2d-editor-react-packaged/style.css": ["../../packages/editor-react/style.css"],
+      "@ek-aiot/2d-editor-react-packaged": ["../../packages/editor-react/src/index.ts"]
     },
 
     "moduleResolution": "bundler",

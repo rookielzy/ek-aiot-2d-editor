@@ -5,9 +5,9 @@ import {
   ReactEditorShell,
   createEditorController,
   type ReactEditorShellPanels,
-} from "../../../packages/editor-react/dist/index.js";
+} from "@ek-aiot/2d-editor-react-packaged";
 import type { EditorModeType, BindingValues, EditorDocument } from "@ek-aiot/2d-editor-core";
-import "../../../packages/editor-react/dist/style.css";
+import "@ek-aiot/2d-editor-react-packaged/style.css";
 import { createSampleDocument } from "./sampleDocument";
 import "./shellAcceptance.css";
 import { createDemoMaterials } from "./demoMaterials";

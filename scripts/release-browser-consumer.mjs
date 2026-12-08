@@ -16,13 +16,11 @@ export function buildBrowserConsumer(repositoryRoot, consumerDirectory, framewor
     writeFileSync(join(consumerDirectory, target), text);
   };
   copy(`apps/${app}/shell-acceptance.html`, "shell-acceptance.html");
+  const packagedPackageName = `${packageName}-packaged`;
   copy(`apps/${app}/src/shellAcceptance.${extension}`, `src/shellAcceptance.${extension}`, [
     ["../../../test-support/agentWorkspaceFixture", "./agentWorkspaceFixture"],
-    [`../../../packages/${vue ? "editor" : "editor-react"}/dist/index.js`, packageName],
-    [
-      `../../../packages/${vue ? "editor" : "editor-react"}/dist/style.css`,
-      `${packageName}/style.css`,
-    ],
+    [`${packagedPackageName}/style.css`, `${packageName}/style.css`],
+    [packagedPackageName, packageName],
   ]);
   copy(`apps/${app}/src/shellAcceptance.css`, "src/shellAcceptance.css");
   for (const fixture of vue ? ["topologyFixtures"] : ["sampleDocument", "demoMaterials"]) {

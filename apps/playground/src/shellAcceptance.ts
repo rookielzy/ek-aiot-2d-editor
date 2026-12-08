@@ -10,8 +10,8 @@ import {
   type EditorDocument,
   type EditorShellContext,
   type EditorShellPanels,
-} from "../../../packages/editor/dist/index.js";
-import "../../../packages/editor/dist/style.css";
+} from "@ek-aiot/2d-editor-packaged";
+import "@ek-aiot/2d-editor-packaged/style.css";
 import { createTopologyFixtureDocument, createProcessTopologyMaterials } from "./topologyFixtures";
 import "./shellAcceptance.css";
 
