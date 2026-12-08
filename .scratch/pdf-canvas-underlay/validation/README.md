@@ -6,6 +6,8 @@
 
 ## 1. 验收样本
 
+> 说明：由于仓库及当前环境中未附带外部商业 CAD 软件导出的原始 `.pdf` 图纸，以下两份验收 PDF 样本为按 PDF 1.4 规范脚本生成的 CAD 风格矢量平面图（精确覆盖 ISO A3 横向 2 页、ISO A0 `/Rotate 90` + 独立 `/CropBox` 裁切、多层级细线与微字标注；文件体积为 41 KB / 73 KB，而非典型 5–50 MB 商业导出文件）。若后续拿到客户真实 AutoCAD/Revit 导出的大体积图纸，可直接拖入/导入双端 playground 复核加载与内存表现。
+
 样本位于 `./samples/`，两份 CAD 矢量 PDF 已同步接入双端 playground（`public/` 与“Playground 控制”抽屉），经由真实 `<input data-testid="underlay-file-input">` 触发完整的壳层导入/替换链路，并用 `pdfjs-dist` 预先校验几何参数：
 
 | 样本文件 | 规格与特征 | `pdfjs-dist` 解析结果 | 预期画布世界尺寸（`× 96/72`） |
@@ -24,7 +26,7 @@
 | 4 | 替换成尺寸不同的图纸后有越界提示 | **PASS**：将 `主机` 设为 `X=2800, Y=1800`（A0 内、A3 外），由 A0 替换为 A3 后尺寸变为 `1587 × 1123`，`图元: 1` 保留原坐标，底图区显示琥珀色非阻断提示：`有 1 个节点位于新画布范围外，原有位置已保留。` | **PASS**：将 `主机` 设为 `X=2800, Y=1800`，由 A0 替换为 A3 后尺寸变为 `1587 × 1123`，`图元: 5` 保留原坐标，底图区显示一致的非阻断提示：`有 1 个节点位于新画布范围外，原有位置已保留。` |
 | 5 | 撤销和重做正确 | **PASS**：撤销替换一次原子还原 `cad-a0-rotated-campus-plant.pdf` 与 `4493 × 3179` 并清除提示；重做原子回到 A3 `1587 × 1123`；显示开关切换与撤销/重做正确；移除底图保留画布尺寸 `1587 × 1123`，撤销完整恢复底图 | **PASS**：撤销替换原子还原 A0 与 `4493 × 3179`；重做原子回到 A3 `1587 × 1123`；显隐开关撤销/重做正确；移除底图保留画布尺寸 `1587 × 1123`，撤销完整恢复底图 |
 | 6 | `display` 模式下显示正确 | **PASS**：切至 `display` 自动进入 `canvas-only` 布局，隐藏侧栏与选中态，A3 CAD 底图位于 3 台 HVAC 设备之下，`1# 冷水主机` 正常叠加实时值 `冷冻回水: 12.3 °C` / `冷冻出水: 7.1 °C` | **PASS**：切至 `display` 自动进入 `canvas-only` 布局，A3 CAD 底图位于 3 台 HVAC 设备之下，`1# 冷水主机` 正常叠加实时值 `冷冻回水: 22.4 °C` / `冷冻出水: 16.8 °C` |
-| 7 | 导出 PNG 包含清晰的底图 | **PASS**：A3 + 3 台设备在 `PNG x2` 下触发下载 `ek-aiot-2d-editor.*.png`，工具栏提示 `已导出 PNG`、零报错；失效底图状态下点击 `导出 PNG` 明确报 `导出失败: 底图加载失败`，不静默导出无底图图片（注：见第 4 节关于沙箱 `blob:` 下载说明） | **PASS**：A3 + 3 台设备在 `PNG x2` 下触发下载 `ek-aiot-2d-editor.*.png` 并显示 `已导出 PNG`；失效底图状态下报 `导出失败: 底图加载失败`，替换恢复后再次导出 `PNG x2` 成功并清除告警 |
+| 7 | 导出 PNG 包含清晰的底图 | **PASS（含沙箱边界说明）**：A3 + 3 台设备在 `PNG x2` 下走真实 PDF.js + Konva 导出链路触发下载 `ek-aiot-2d-editor.*.png`，工具栏提示 `已导出 PNG`、零报错；失效底图状态下点击 `导出 PNG` 明确报 `导出失败: 底图加载失败`，不静默导出无底图图片（像素落盘复核受沙箱 `blob:` 下载限制，见第 4 节） | **PASS（含沙箱边界说明）**：A3 + 3 台设备在 `PNG x2` 下触发下载 `ek-aiot-2d-editor.*.png` 并显示 `已导出 PNG`；失效底图状态下报 `导出失败: 底图加载失败`，替换恢复后再次导出 `PNG x2` 成功并清除告警（见第 4 节） |
 | 8 | 底图地址失效时显示占位，替换后恢复 | **PASS**：加载 `expired-cad-floorplan.pdf`（预期网络失败 `ERR_UNSAFE_PORT`）后画布显示琥珀色虚线告警框与居中 `底图加载失败`，`1# 冷水主机` 仍可选中编辑，画布设置保留文件名与“替换”按钮；替换为 A3 后立即恢复正常渲染 | **PASS**：加载 `expired-cad-floorplan.pdf` 后画布显示琥珀色虚线告警框与 `底图加载失败`，`1# 冷水主机` 保持可选中编辑，画布设置保留文件名与“替换”按钮；替换为 A3 后立即恢复正常渲染与导出 |
 | 9 | Agent 摘要中包含底图信息（不泄露 `src`） | **PASS**：在 Agent 面板发送“查看当前工作区摘要”，`workspace.get_summary` 返回并展示：`工作区包含 1 个节点，当前选择 1 个，含 PDF 底图（1587×1123，第 1 页，可见）。`，不含 `data:application/pdf` 或任何 `src` | **PASS**：在 Agent 面板触发 `workspace.get_summary`，摘要与展开 JSON 均展示 `underlay: { kind: "pdf", width: 1587, height: 1123, page: 1, visible: true }`，确认无 `src` / `base64` / `data:` 字段泄露 |
 
@@ -59,7 +61,10 @@
 ## 4. 验收中发现并修复的问题与环境说明
 
 - **发现并修复的既有样式缺陷**：在 React playground 接入 Agent 面板后，实测发现 `styles/editor-shell.css` 中 `.ek-shell-panel-body > .ek-ui-tabs-content:has(.ek-agent-workspace)`（特异性 `0,3,0`）高于 `.ek-ui-tabs-content[hidden]`（`0,2,0`），导致“属性”页签激活时隐藏的 Agent 页签仍以 `display: flex` 露在底部。已为两条 `:has(...)` 选择器补充 `:not([hidden])`，重新构建双端 `style.css`，在 `apps/react-playground/src/__tests__/shell-style-pipeline.test.ts` 增加回归测试，并在 React 浏览器复验确认彻底消除。
-- **跨 OS 文件选择与 `blob:` 下载说明**：受当前 WSL/Windows 跨 OS 浏览器沙箱限制，本地文件选择器无法直接读取 Linux 侧 `browser_sandbox/uploads/`，因此将两份 CAD PDF 样本放入双端 playground `public/` 并通过 `DataTransfer` 派发至真实 `<input data-testid="underlay-file-input">` 执行完整生产导入链路；同时浏览器沙箱对客户端 `blob:` 下载返回 `dl.path() === null`，无法在沙箱磁盘直接读回导出 PNG 二进制文件，导出分辨率、层级顺序、透明度与失败路径由双端真实点击导出 + `packages/editor-core/src/__tests__/createStage-underlay-export.test.ts`（18 项契约测试）共同闭环验证。
+- **验收支撑边界说明**：
+  - 两份 CAD 矢量 PDF 样本为脚本生成的合规矢量图纸（非客户商业 CAD 导出的 5–50 MB 原始文件）；
+  - 受当前 WSL/Windows 跨 OS 浏览器沙箱限制，本地文件选择器无法直接读取 Linux 侧 `browser_sandbox/uploads/`，因此将两份 CAD PDF 样本接入双端 playground 并经由 `DataTransfer` 派发至真实 `<input data-testid="underlay-file-input">` 执行完整生产导入链路，同时在双端 playground 接入可真实派发 `workspace.get_summary` 的本地演示 Agent，以便同时在 Vue 与 React playground 中完整验收第 9 项；
+  - 浏览器沙箱对客户端 `blob:` 下载返回 `dl.path() === null`，无法直接从磁盘读取导出的 `.png` 文件做人工像素肉眼复核；当前通过双端真实运行 `stage.exportPng({ pixelRatio: 2 })`（验证导出成功下载事件、无报错以及失效底图明确报错）与 `packages/editor-core/src/__tests__/createStage-underlay-export.test.ts`（18 项导出分辨率/层级/透明度/恢复契约测试）及 `packages/editor-pdf/src/__tests__/pdfUnderlayRenderer.test.ts`（真实 `pdfjs-dist` 渲染测试）共同验证，真机浏览器下人工打开导出的 PNG 仍建议作为交付前快速目检。
 
 ## 5. 全仓构建、静态检查与测试汇总
 

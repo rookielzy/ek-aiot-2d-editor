@@ -3,26 +3,40 @@ import {
   CanvasUnderlayKind,
   EditorSchemaVersion,
   resolveUnderlayWorldSize,
+  type CanvasConfig,
+  type DataBindingItem,
   type EditorDocument,
+  type NodeInstance,
   type ResolveUnderlaySrc,
+  type UnderlaySize,
   type UploadUnderlay,
 } from "@ek-aiot/2d-editor-core";
 
 export type UnderlayDemoStorageMode = "data-url" | "host-upload";
 
+export interface UnderlayPdfSample {
+  readonly url: string;
+  readonly fileName: string;
+}
+
 export const SAMPLE_FLOORPLAN_PDF_URL = "/sample-floorplan.pdf";
 export const SAMPLE_FLOORPLAN_FILE_NAME = "sample-floorplan.pdf";
 export const SAMPLE_FLOORPLAN_PAGE_SIZE = Object.freeze({ width: 842, height: 595 });
 
-export const CAD_A3_LANDSCAPE_PDF_URL = "/cad-a3-landscape-chiller-plant.pdf";
-export const CAD_A3_LANDSCAPE_FILE_NAME = "cad-a3-landscape-chiller-plant.pdf";
 export const CAD_A3_LANDSCAPE_PAGE_SIZE = Object.freeze({ width: 1190.55, height: 841.89 });
+export const CAD_A3_LANDSCAPE_PDF_SAMPLE: UnderlayPdfSample = Object.freeze({
+  url: "/cad-a3-landscape-chiller-plant.pdf",
+  fileName: "cad-a3-landscape-chiller-plant.pdf",
+});
+export const CAD_A0_ROTATED_PDF_SAMPLE: UnderlayPdfSample = Object.freeze({
+  url: "/cad-a0-rotated-campus-plant.pdf",
+  fileName: "cad-a0-rotated-campus-plant.pdf",
+});
 
-export const CAD_A0_ROTATED_PDF_URL = "/cad-a0-rotated-campus-plant.pdf";
-export const CAD_A0_ROTATED_FILE_NAME = "cad-a0-rotated-campus-plant.pdf";
-
-export const BROKEN_UNDERLAY_PDF_URL = "http://127.0.0.1:1/expired-cad-floorplan.pdf";
-export const BROKEN_UNDERLAY_FILE_NAME = "expired-cad-floorplan.pdf";
+export const BROKEN_UNDERLAY_PDF_SAMPLE: UnderlayPdfSample = Object.freeze({
+  url: "http://127.0.0.1:1/expired-cad-floorplan.pdf",
+  fileName: "expired-cad-floorplan.pdf",
+});
 
 const HOST_UNDERLAY_PREFIX = "playground-underlay://";
 
@@ -55,99 +69,127 @@ export function createDemoUnderlayHostStorage(): DemoUnderlayHostStorage {
   };
 }
 
+function createFloorplanCanvasConfig(
+  sample: UnderlayPdfSample,
+  pageSize: UnderlaySize,
+): CanvasConfig {
+  const worldSize = resolveUnderlayWorldSize(pageSize);
+  return {
+    sizeMode: CanvasSizeMode.FIXED,
+    fixedSize: { width: worldSize.width, height: worldSize.height },
+    backgroundColor: "#f8fafc",
+    grid: {
+      enabled: true,
+      size: 24,
+      color: "#cbd5e1",
+      opacity: 0.45,
+      strokeWidth: 1,
+    },
+    underlay: {
+      kind: CanvasUnderlayKind.PDF,
+      src: sample.url,
+      page: 1,
+      pageSize: { ...pageSize },
+      width: worldSize.width,
+      height: worldSize.height,
+      opacity: 1,
+      visible: true,
+      fileName: sample.fileName,
+    },
+  };
+}
+
+function createFloorplanChillerNode(options: {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly deviceId: string;
+  readonly deviceName: string;
+  readonly dataBindings: DataBindingItem[];
+}): NodeInstance {
+  return {
+    id: options.id,
+    type: "chiller",
+    name: options.deviceName,
+    visual: {
+      x: options.x,
+      y: options.y,
+      width: 210,
+      height: 96,
+      rotation: 0,
+      zIndex: 1,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#ffffff",
+      stroke: "#0f766e",
+      strokeWidth: 2,
+    },
+    businessData: {
+      deviceInfo: {
+        isBound: true,
+        deviceId: options.deviceId,
+        deviceName: options.deviceName,
+      },
+      dataBindings: options.dataBindings,
+    },
+  };
+}
+
 export function createSampleFloorplanDocument(options: {
   readonly deviceId: string;
   readonly deviceName: string;
   readonly tempInPropertyId: string;
   readonly tempOutPropertyId: string;
 }): EditorDocument {
-  const worldSize = resolveUnderlayWorldSize(SAMPLE_FLOORPLAN_PAGE_SIZE);
   return {
     schemaVersion: EditorSchemaVersion,
     topologicalConnections: [],
-    canvas: {
-      sizeMode: CanvasSizeMode.FIXED,
-      fixedSize: { width: worldSize.width, height: worldSize.height },
-      backgroundColor: "#f8fafc",
-      grid: {
-        enabled: true,
-        size: 24,
-        color: "#cbd5e1",
-        opacity: 0.45,
-        strokeWidth: 1,
-      },
-      underlay: {
-        kind: CanvasUnderlayKind.PDF,
-        src: SAMPLE_FLOORPLAN_PDF_URL,
-        page: 1,
-        pageSize: { ...SAMPLE_FLOORPLAN_PAGE_SIZE },
-        width: worldSize.width,
-        height: worldSize.height,
-        opacity: 1,
-        visible: true,
-        fileName: SAMPLE_FLOORPLAN_FILE_NAME,
-      },
-    },
+    canvas: createFloorplanCanvasConfig(
+      { url: SAMPLE_FLOORPLAN_PDF_URL, fileName: SAMPLE_FLOORPLAN_FILE_NAME },
+      SAMPLE_FLOORPLAN_PAGE_SIZE,
+    ),
     nodes: [
-      {
+      createFloorplanChillerNode({
         id: "floorplan-chiller-01",
-        type: "chiller",
-        name: "1# 冷水主机",
-        visual: {
-          x: 232,
-          y: 288,
-          width: 210,
-          height: 96,
-          rotation: 0,
-          zIndex: 1,
-          scaleX: 1,
-          scaleY: 1,
-          opacity: 1,
-          visible: true,
-          fill: "#ffffff",
-          stroke: "#0f766e",
-          strokeWidth: 2,
-        },
-        businessData: {
-          deviceInfo: {
-            isBound: true,
-            deviceId: options.deviceId,
-            deviceName: options.deviceName,
+        x: 232,
+        y: 288,
+        deviceId: options.deviceId,
+        deviceName: options.deviceName,
+        dataBindings: [
+          {
+            id: "fp-chiller-temp-in",
+            propertyId: options.tempInPropertyId,
+            propertyName: "冷冻回水",
+            relativeVisual: {
+              x: -14,
+              y: 104,
+              fontSize: 13,
+              fill: "#0f172a",
+              fontFamily: "Inter, sans-serif",
+              align: "left",
+              visible: true,
+            },
+            format: { unit: "°C", precision: 1 },
           },
-          dataBindings: [
-            {
-              id: "fp-chiller-temp-in",
-              propertyId: options.tempInPropertyId,
-              propertyName: "冷冻回水",
-              relativeVisual: {
-                x: -14,
-                y: 104,
-                fontSize: 13,
-                fill: "#0f172a",
-                fontFamily: "Inter, sans-serif",
-                align: "left",
-                visible: true,
-              },
-              format: { unit: "°C", precision: 1 },
+          {
+            id: "fp-chiller-temp-out",
+            propertyId: options.tempOutPropertyId,
+            propertyName: "冷冻出水",
+            relativeVisual: {
+              x: 122,
+              y: 104,
+              fontSize: 13,
+              fill: "#0369a1",
+              fontFamily: "Inter, sans-serif",
+              align: "left",
+              visible: true,
             },
-            {
-              id: "fp-chiller-temp-out",
-              propertyId: options.tempOutPropertyId,
-              propertyName: "冷冻出水",
-              relativeVisual: {
-                x: 122,
-                y: 104,
-                fontSize: 13,
-                fill: "#0369a1",
-                fontFamily: "Inter, sans-serif",
-                align: "left",
-                visible: true,
-              },
-              format: { unit: "°C", precision: 1 },
-            },
-          ],
-        },
-      },
+            format: { unit: "°C", precision: 1 },
+          },
+        ],
+      }),
       {
         id: "floorplan-pump-01",
         type: "pump",
@@ -204,62 +246,19 @@ export function createBrokenUnderlayDocument(options: {
   readonly deviceId: string;
   readonly deviceName: string;
 }): EditorDocument {
-  const worldSize = resolveUnderlayWorldSize(CAD_A3_LANDSCAPE_PAGE_SIZE);
   return {
     schemaVersion: EditorSchemaVersion,
     topologicalConnections: [],
-    canvas: {
-      sizeMode: CanvasSizeMode.FIXED,
-      fixedSize: { width: worldSize.width, height: worldSize.height },
-      backgroundColor: "#f8fafc",
-      grid: {
-        enabled: true,
-        size: 24,
-        color: "#cbd5e1",
-        opacity: 0.45,
-        strokeWidth: 1,
-      },
-      underlay: {
-        kind: CanvasUnderlayKind.PDF,
-        src: BROKEN_UNDERLAY_PDF_URL,
-        page: 1,
-        pageSize: { ...CAD_A3_LANDSCAPE_PAGE_SIZE },
-        width: worldSize.width,
-        height: worldSize.height,
-        opacity: 1,
-        visible: true,
-        fileName: BROKEN_UNDERLAY_FILE_NAME,
-      },
-    },
+    canvas: createFloorplanCanvasConfig(BROKEN_UNDERLAY_PDF_SAMPLE, CAD_A3_LANDSCAPE_PAGE_SIZE),
     nodes: [
-      {
+      createFloorplanChillerNode({
         id: "broken-doc-chiller-01",
-        type: "chiller",
-        name: options.deviceName,
-        visual: {
-          x: 260,
-          y: 320,
-          width: 210,
-          height: 96,
-          rotation: 0,
-          zIndex: 1,
-          scaleX: 1,
-          scaleY: 1,
-          opacity: 1,
-          visible: true,
-          fill: "#ffffff",
-          stroke: "#0f766e",
-          strokeWidth: 2,
-        },
-        businessData: {
-          deviceInfo: {
-            isBound: true,
-            deviceId: options.deviceId,
-            deviceName: options.deviceName,
-          },
-          dataBindings: [],
-        },
-      },
+        x: 260,
+        y: 320,
+        deviceId: options.deviceId,
+        deviceName: options.deviceName,
+        dataBindings: [],
+      }),
     ],
   };
 }
@@ -268,14 +267,14 @@ export function createBrokenUnderlayDocument(options: {
  * Fetches a local playground acceptance PDF and feeds it into the shell's real
  * `<input data-testid="underlay-file-input">` so the full import/replace pipeline executes.
  */
-export async function dispatchDemoUnderlayPdfFile(url: string, fileName: string): Promise<boolean> {
+export async function dispatchDemoUnderlayPdfFile(sample: UnderlayPdfSample): Promise<boolean> {
   const input = document.querySelector<HTMLInputElement>('[data-testid="underlay-file-input"]');
   if (!input) return false;
 
-  const response = await fetch(url);
+  const response = await fetch(sample.url);
   if (!response.ok) return false;
   const bytes = await response.arrayBuffer();
-  const file = new File([bytes], fileName, { type: "application/pdf" });
+  const file = new File([bytes], sample.fileName, { type: "application/pdf" });
 
   if (typeof DataTransfer === "function") {
     const dt = new DataTransfer();

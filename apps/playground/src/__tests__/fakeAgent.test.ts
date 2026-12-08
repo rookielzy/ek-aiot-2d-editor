@@ -8,7 +8,7 @@ import {
   type AgentTransport,
 } from "@ek-aiot/agent-protocol";
 
-import { createPlaygroundAgentConfig } from "../fakeAgent";
+import { createPlaygroundAgentConfig } from "../../../shared/fakeAgent";
 
 describe("playground Fake Agent transport", () => {
   it("exposes the v2 thinking experience and completes a disabled tool turn without reasoning", async () => {

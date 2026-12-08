@@ -5,9 +5,9 @@ import sampleFloorplanRaw from "../../public/sample-floorplan.pdf?raw";
 import cadA3Raw from "../../public/cad-a3-landscape-chiller-plant.pdf?raw";
 import cadA0Raw from "../../public/cad-a0-rotated-campus-plant.pdf?raw";
 import {
-  BROKEN_UNDERLAY_FILE_NAME,
-  CAD_A0_ROTATED_FILE_NAME,
-  CAD_A3_LANDSCAPE_FILE_NAME,
+  BROKEN_UNDERLAY_PDF_SAMPLE,
+  CAD_A0_ROTATED_PDF_SAMPLE,
+  CAD_A3_LANDSCAPE_PDF_SAMPLE,
   SAMPLE_FLOORPLAN_PDF_URL,
   createBrokenUnderlayDocument,
   createDemoUnderlayHostStorage,
@@ -79,11 +79,11 @@ describe("playground sample floorplan demo", () => {
     if (!parsed.ok) return;
     expect(parsed.value.canvas.underlay).toMatchObject({
       kind: "pdf",
-      fileName: BROKEN_UNDERLAY_FILE_NAME,
+      fileName: BROKEN_UNDERLAY_PDF_SAMPLE.fileName,
       width: 1587,
       height: 1123,
     });
-    expect(parsed.value.canvas.underlay?.src).toContain("http://127.0.0.1:1/");
+    expect(parsed.value.canvas.underlay?.src).toBe(BROKEN_UNDERLAY_PDF_SAMPLE.url);
   });
 
   it("dispatches a fetched PDF File onto the real underlay file input", async () => {
@@ -102,15 +102,12 @@ describe("playground sample floorplan demo", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     try {
-      const dispatched = await dispatchDemoUnderlayPdfFile(
-        `/${CAD_A3_LANDSCAPE_FILE_NAME}`,
-        CAD_A3_LANDSCAPE_FILE_NAME,
-      );
+      const dispatched = await dispatchDemoUnderlayPdfFile(CAD_A3_LANDSCAPE_PDF_SAMPLE);
       expect(dispatched).toBe(true);
-      expect(fetchMock).toHaveBeenCalledWith(`/${CAD_A3_LANDSCAPE_FILE_NAME}`);
+      expect(fetchMock).toHaveBeenCalledWith(CAD_A3_LANDSCAPE_PDF_SAMPLE.url);
       expect(onChange).toHaveBeenCalledTimes(1);
-      expect(input.files?.[0]?.name).toBe(CAD_A3_LANDSCAPE_FILE_NAME);
-      expect(CAD_A0_ROTATED_FILE_NAME).toBe("cad-a0-rotated-campus-plant.pdf");
+      expect(input.files?.[0]?.name).toBe(CAD_A3_LANDSCAPE_PDF_SAMPLE.fileName);
+      expect(CAD_A0_ROTATED_PDF_SAMPLE.fileName).toBe("cad-a0-rotated-campus-plant.pdf");
     } finally {
       input.remove();
     }

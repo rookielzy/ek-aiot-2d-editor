@@ -182,7 +182,7 @@ pnpm approve-builds
 - **未传 `workerSrc`**：`@ek-aiot/2d-editor-pdf` 不猜测打包器路径，必须显式传入非空 `workerSrc`。
 - **路径失效或 MIME 类型不对**：确认静态托管返回的是 JS 模块（`text/javascript`）而非 SPA fallback 的 `index.html`（200 HTML）。Vite 推荐 `import pdfWorkerSrc from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url"`。
 - **跨源或 CSP 拦截**：浏览器对模块 Worker 有同源与 `worker-src` / `script-src` 策略限制；请将 worker 文件与宿主同源部署，或在 CSP 中放行 `worker-src 'self'`（及使用 `blob:` 时放行相应源）。
-- **版本不匹配**：手动拷贝静态 `pdf.worker.min.mjs` 时，必须确保它与宿主/包安装的 `pdfjs-dist` 主版本完全一致。
+- **版本不匹配**：手动拷贝静态 `pdf.worker.min.mjs` 时，必须确保它与宿主/包安装的 `pdfjs-dist` 完整版本（`major.minor.patch`）完全一致，否则 PDF.js 会拒绝初始化。
 
 代码落点：`packages/editor-pdf/src/createPdfUnderlayRenderer.ts`
 

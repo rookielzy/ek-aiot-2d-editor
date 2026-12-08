@@ -1177,7 +1177,7 @@ export const underlayRenderer = createPdfUnderlayRenderer({ workerSrc });
 文档只保存不透明引用 `canvas.underlay.src`、页码与尺寸元数据，文件上传、鉴权和持久化由宿主负责（ADR-0076）：
 
 - `uploadUnderlay(file: File) => Promise<{ src: string }>`：用户导入或替换 PDF 时由壳层调用，返回写入文档的引用（URL 或资源 ID）。
-- `resolveUnderlaySrc(src: string) => Promise<string | ArrayBuffer>`：画布加载和导出 PNG 重渲染底图时调用，可把资源 ID 换为临时签名地址，或附带鉴权头拉取后直接返回 `ArrayBuffer`。未传时，`src` 会直接作为 URL 或 dataURL 交给渲染器。
+- `resolveUnderlaySrc(src: string) => Promise<string | ArrayBuffer>`：画布打开/加载底图时调用，可把资源 ID 换为临时签名地址，或附带鉴权头拉取后直接返回 `ArrayBuffer`（后续随缩放高清重渲染与导出 PNG 重渲染直接复用已打开的 `UnderlayDocument` 句柄，不会重复调用）。未传时，`src` 会直接作为 URL 或 dataURL 交给渲染器。
 
 相关类型（`UnderlayRenderer`、`UploadUnderlay`、`ResolveUnderlaySrc`）与阈值常量
 `UNDERLAY_DATA_URL_WARNING_BYTES` 同时由 `@ek-aiot/2d-editor-core`、`@ek-aiot/2d-editor` 与

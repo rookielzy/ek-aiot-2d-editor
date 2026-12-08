@@ -38,10 +38,8 @@ import {
   type CatalogDemoStats,
 } from "../../shared/bindingCatalogDemo";
 import {
-  CAD_A0_ROTATED_FILE_NAME,
-  CAD_A0_ROTATED_PDF_URL,
-  CAD_A3_LANDSCAPE_FILE_NAME,
-  CAD_A3_LANDSCAPE_PDF_URL,
+  CAD_A0_ROTATED_PDF_SAMPLE,
+  CAD_A3_LANDSCAPE_PDF_SAMPLE,
   SAMPLE_FLOORPLAN_FILE_NAME,
   SAMPLE_FLOORPLAN_PDF_URL,
   createBrokenUnderlayDocument,
@@ -49,6 +47,7 @@ import {
   createSampleFloorplanDocument,
   dispatchDemoUnderlayPdfFile,
   type UnderlayDemoStorageMode,
+  type UnderlayPdfSample,
 } from "../../shared/underlayDemo";
 import { createPlaygroundAgentConfig } from "../../shared/fakeAgent";
 
@@ -259,10 +258,10 @@ export function App() {
     }));
   }, []);
 
-  const importAcceptanceCadPdf = useCallback((url: string, fileName: string) => {
+  const importAcceptanceCadPdf = useCallback((sample: UnderlayPdfSample) => {
     setMode(EditorMode.EDIT);
     setControlsDrawerOpen(false);
-    void dispatchDemoUnderlayPdfFile(url, fileName);
+    void dispatchDemoUnderlayPdfFile(sample);
   }, []);
 
   return (
@@ -510,9 +509,7 @@ export function App() {
                 className="react-playground__button"
                 data-testid="import-cad-a3-pdf"
                 type="button"
-                onClick={() =>
-                  importAcceptanceCadPdf(CAD_A3_LANDSCAPE_PDF_URL, CAD_A3_LANDSCAPE_FILE_NAME)
-                }
+                onClick={() => importAcceptanceCadPdf(CAD_A3_LANDSCAPE_PDF_SAMPLE)}
               >
                 导入 A3 横向 CAD
               </button>
@@ -520,9 +517,7 @@ export function App() {
                 className="react-playground__button"
                 data-testid="import-cad-a0-pdf"
                 type="button"
-                onClick={() =>
-                  importAcceptanceCadPdf(CAD_A0_ROTATED_PDF_URL, CAD_A0_ROTATED_FILE_NAME)
-                }
+                onClick={() => importAcceptanceCadPdf(CAD_A0_ROTATED_PDF_SAMPLE)}
               >
                 导入 A0 旋转 CAD
               </button>

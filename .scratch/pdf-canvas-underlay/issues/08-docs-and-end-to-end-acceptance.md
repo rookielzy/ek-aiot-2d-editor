@@ -46,3 +46,9 @@
 - **全仓验证**：
   - `pnpm format:check`、`pnpm lint`（0 errors）、`pnpm build`（11/11）、`pnpm typecheck`（11/11）、`pnpm exec tsc -p docs/examples/react-core/tsconfig.json --noEmit` 全部通过；
   - 串行全仓测试 `pnpm -r --workspace-concurrency=1 test` 11/11 项目通过（共 1664 passed / 0 failed；本功能引入回归 0 项，既有失败 0 项，仅 `apps/agent-server` 2 个外部 PG/DeepSeek 环境测试按条件跳过）。
+
+2026-12-07：已按双轴 code-review 意见完成修复并回归验证：
+- 修复 `docs/integration.md` 中 `resolveUnderlaySrc` 调用时机描述（仅打开/加载底图时调用，后续高清重渲染与 PNG 导出复用已打开的 `UnderlayDocument` 句柄），并修复 `docs/faq.md` 中静态 `pdf.worker.min.mjs` 需与 `pdfjs-dist` 完整 `major.minor.patch` 版本一致的说明；
+- 移除 `apps/react-playground/src/__tests__/app-host-wiring.test.tsx` 中已知具体类型上的 `unknown`，改用精确 `ReactEditorAgentConfigInput`；
+- 删除单行中转文件 `apps/playground/src/fakeAgent.ts`，由 Vue playground 与单测直接引入 `apps/shared/fakeAgent.ts`；在 `apps/shared/underlayDemo.ts` 抽取 `UnderlayPdfSample` 类型及公共画布/冷机节点构造辅助函数，同步对齐 `broken-underlay-doc.json` 节点宽度；
+- 在 [validation/README.md](../validation/README.md) 中透明披露两份 CAD PDF 样本为脚本生成的合规矢量样本，以及沙箱限制下 `blob:` 导出 PNG 未落盘读回像素的边界说明。

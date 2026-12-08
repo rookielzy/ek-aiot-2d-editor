@@ -25,7 +25,6 @@ import { createPdfUnderlayRenderer } from "@ek-aiot/2d-editor-pdf";
 import pdfWorkerSrc from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 
-import { createPlaygroundAgentConfig } from "./fakeAgent";
 import { createHttpAgentConfig } from "./httpAgentTransport";
 import {
   TOPOLOGY_FIXTURE_OPTIONS,
@@ -34,6 +33,7 @@ import {
   type TopologyFixtureId,
 } from "./topologyFixtures";
 
+import { createPlaygroundAgentConfig } from "../../shared/fakeAgent";
 import {
   createCatalogDemoStats,
   createDemoBindingCatalog,
@@ -41,10 +41,8 @@ import {
   type CatalogDemoMode,
 } from "../../shared/bindingCatalogDemo";
 import {
-  CAD_A0_ROTATED_FILE_NAME,
-  CAD_A0_ROTATED_PDF_URL,
-  CAD_A3_LANDSCAPE_FILE_NAME,
-  CAD_A3_LANDSCAPE_PDF_URL,
+  CAD_A0_ROTATED_PDF_SAMPLE,
+  CAD_A3_LANDSCAPE_PDF_SAMPLE,
   SAMPLE_FLOORPLAN_FILE_NAME,
   SAMPLE_FLOORPLAN_PDF_URL,
   createBrokenUnderlayDocument,
@@ -52,6 +50,7 @@ import {
   createSampleFloorplanDocument,
   dispatchDemoUnderlayPdfFile,
   type UnderlayDemoStorageMode,
+  type UnderlayPdfSample,
 } from "../../shared/underlayDemo";
 
 /** "auto" keeps each mode's deterministic default; the rest override the emulated service policy. */
@@ -303,11 +302,11 @@ function loadBrokenUnderlayFixture(): void {
   );
 }
 
-async function importAcceptanceCadPdf(url: string, fileName: string): Promise<void> {
+async function importAcceptanceCadPdf(sample: UnderlayPdfSample): Promise<void> {
   mode.value = EditorMode.EDIT;
   multiInstance.value = false;
   controlsDrawerOpen.value = false;
-  await dispatchDemoUnderlayPdfFile(url, fileName);
+  await dispatchDemoUnderlayPdfFile(sample);
 }
 
 function addDemoNodeToLeftStore(): void {
@@ -754,9 +753,7 @@ const behaviorHints = computed<string[]>(() => {
                 type="button"
                 :class="playgroundActionButtonClass"
                 data-testid="import-cad-a3-pdf"
-                @click="
-                  void importAcceptanceCadPdf(CAD_A3_LANDSCAPE_PDF_URL, CAD_A3_LANDSCAPE_FILE_NAME)
-                "
+                @click="void importAcceptanceCadPdf(CAD_A3_LANDSCAPE_PDF_SAMPLE)"
               >
                 导入 A3 横向 CAD
               </button>
@@ -765,9 +762,7 @@ const behaviorHints = computed<string[]>(() => {
                 type="button"
                 :class="playgroundActionButtonClass"
                 data-testid="import-cad-a0-pdf"
-                @click="
-                  void importAcceptanceCadPdf(CAD_A0_ROTATED_PDF_URL, CAD_A0_ROTATED_FILE_NAME)
-                "
+                @click="void importAcceptanceCadPdf(CAD_A0_ROTATED_PDF_SAMPLE)"
               >
                 导入 A0 旋转 CAD
               </button>
