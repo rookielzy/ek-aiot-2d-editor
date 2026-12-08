@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 3,
+  "canvas": {
+    "sizeMode": "fixed",
+    "fixedSize": {
+      "width": 1587,
+      "height": 1123
+    },
+    "backgroundColor": "#f8fafc",
+    "grid": {
+      "enabled": true,
+      "size": 24,
+      "color": "#cbd5e1",
+      "opacity": 0.45,
+      "strokeWidth": 1
+    },
+    "underlay": {
+      "kind": "pdf",
+      "src": "http://127.0.0.1:1/expired-cad-floorplan.pdf",
+      "page": 1,
+      "pageSize": {
+        "width": 1190.55,
+        "height": 841.89
+      },
+      "width": 1587,
+      "height": 1123,
+      "opacity": 1,
+      "visible": true,
+      "fileName": "expired-cad-floorplan.pdf"
+    }
+  },
+  "nodes": [
+    {
+      "id": "broken-doc-chiller-01",
+      "type": "chiller",
+      "name": "1# 冷水主机",
+      "visual": {
+        "x": 260,
+        "y": 320,
+        "width": 200,
+        "height": 96,
+        "rotation": 0,
+        "zIndex": 1,
+        "scaleX": 1,
+        "scaleY": 1,
+        "opacity": 1,
+        "visible": true,
+        "fill": "#ffffff",
+        "stroke": "#0f766e",
+        "strokeWidth": 2
+      },
+      "businessData": {
+        "deviceInfo": {
+          "isBound": true,
+          "deviceId": "CHILLER_01",
+          "deviceName": "1# 冷水主机"
+        },
+        "dataBindings": []
+      }
+    }
+  ],
+  "topologicalConnections": []
+}

@@ -41,10 +41,16 @@ import {
   type CatalogDemoMode,
 } from "../../shared/bindingCatalogDemo";
 import {
+  CAD_A0_ROTATED_FILE_NAME,
+  CAD_A0_ROTATED_PDF_URL,
+  CAD_A3_LANDSCAPE_FILE_NAME,
+  CAD_A3_LANDSCAPE_PDF_URL,
   SAMPLE_FLOORPLAN_FILE_NAME,
   SAMPLE_FLOORPLAN_PDF_URL,
+  createBrokenUnderlayDocument,
   createDemoUnderlayHostStorage,
   createSampleFloorplanDocument,
+  dispatchDemoUnderlayPdfFile,
   type UnderlayDemoStorageMode,
 } from "../../shared/underlayDemo";
 
@@ -281,6 +287,27 @@ function loadSampleFloorplanFixture(): void {
     "playground-sample-floorplan",
     "replace",
   );
+}
+
+function loadBrokenUnderlayFixture(): void {
+  mode.value = EditorMode.EDIT;
+  multiInstance.value = false;
+  controlsDrawerOpen.value = false;
+  mainEditorStore.resetDocument(
+    createBrokenUnderlayDocument({
+      deviceId: "DEMO_1",
+      deviceName: "1# 冷水主机",
+    }),
+    "playground-broken-underlay",
+    "replace",
+  );
+}
+
+async function importAcceptanceCadPdf(url: string, fileName: string): Promise<void> {
+  mode.value = EditorMode.EDIT;
+  multiInstance.value = false;
+  controlsDrawerOpen.value = false;
+  await dispatchDemoUnderlayPdfFile(url, fileName);
 }
 
 function addDemoNodeToLeftStore(): void {
@@ -722,6 +749,37 @@ const behaviorHints = computed<string[]>(() => {
               >
                 下载示例平面图 PDF
               </a>
+              <button
+                v-if="!multiInstance"
+                type="button"
+                :class="playgroundActionButtonClass"
+                data-testid="import-cad-a3-pdf"
+                @click="
+                  void importAcceptanceCadPdf(CAD_A3_LANDSCAPE_PDF_URL, CAD_A3_LANDSCAPE_FILE_NAME)
+                "
+              >
+                导入 A3 横向 CAD
+              </button>
+              <button
+                v-if="!multiInstance"
+                type="button"
+                :class="playgroundActionButtonClass"
+                data-testid="import-cad-a0-pdf"
+                @click="
+                  void importAcceptanceCadPdf(CAD_A0_ROTATED_PDF_URL, CAD_A0_ROTATED_FILE_NAME)
+                "
+              >
+                导入 A0 旋转 CAD
+              </button>
+              <button
+                v-if="!multiInstance"
+                type="button"
+                :class="playgroundActionButtonClass"
+                data-testid="load-broken-underlay"
+                @click="loadBrokenUnderlayFixture"
+              >
+                加载失效底图样本
+              </button>
               <button
                 v-if="!multiInstance"
                 type="button"

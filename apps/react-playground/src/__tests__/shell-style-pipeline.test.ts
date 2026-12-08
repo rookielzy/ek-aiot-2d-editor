@@ -28,8 +28,9 @@ it("compiles shared shell layout declarations through the playground Vite pipeli
     const css = parse(result!.code);
     const declarations = (selector: string) => {
       const values: Record<string, string> = {};
-      css.walkRules(selector, (rule) => {
+      css.walkRules((rule) => {
         if (rule.parent?.type !== "root") return;
+        if (!rule.selectors.includes(selector)) return;
         rule.walkDecls((declaration) => {
           values[declaration.prop] = declaration.value;
         });
@@ -59,6 +60,20 @@ it("compiles shared shell layout declarations through the playground Vite pipeli
     expect(declarations(".ek-editor-react .ek-shell-canvas")).toMatchObject({
       position: "relative",
       flex: "1",
+    });
+    expect(
+      declarations(
+        ".ek-editor-react .ek-shell-panel-body > .ek-ui-tabs-content:has(.ek-agent-workspace)",
+      ),
+    ).toEqual({});
+    expect(
+      declarations(
+        ".ek-editor-react .ek-shell-panel-body > .ek-ui-tabs-content:not([hidden]):has(.ek-agent-workspace)",
+      ),
+    ).toMatchObject({
+      display: "flex",
+      "flex-direction": "column",
+      overflow: "hidden",
     });
     css.walkAtRules("apply", () => {
       throw new Error("Uncompiled Tailwind @apply reached the browser");

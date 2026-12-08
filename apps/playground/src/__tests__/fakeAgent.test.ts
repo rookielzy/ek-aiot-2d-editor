@@ -88,14 +88,67 @@ describe("playground Fake Agent transport", () => {
           event.eventType === "content_block.completed" && event.payload.kind === "reasoning",
       ),
     ).toBe(false);
-    expect(events.map((event) => event.eventType)).toEqual(
+    const requested = events.find((event) => event.eventType === "tool_call.requested");
+    expect(requested?.payload).toMatchObject({
+      toolCall: {
+        name: "workspace.get_summary",
+        arguments: {},
+      },
+    });
+    if (!requested || requested.eventType !== "tool_call.requested") {
+      throw new Error("Expected tool_call.requested event for workspace.get_summary");
+    }
+
+    await execute({
+      protocolVersion: 2,
+      commandId: "submit-summary-result",
+      commandType: "tool.result",
+      documentRef: "document-thinking-demo",
+      conversationId: "conversation-thinking-demo",
+      payload: {
+        turnId: requested.turnId,
+        result: {
+          toolCallId: requested.payload.toolCall.toolCallId,
+          name: "workspace.get_summary",
+          status: "noop",
+          summary: "工作区包含 2 个节点，当前选择 0 个，含 PDF 底图（1587×1123，第 1 页，可见）。",
+          data: {
+            documentRevision: 3,
+            snapshotRevision: 3,
+            nodeCount: 2,
+            selectedCount: 0,
+            materialCount: 12,
+            underlay: {
+              kind: "pdf",
+              width: 1587,
+              height: 1123,
+              page: 1,
+              visible: true,
+            },
+          },
+        },
+      },
+    });
+
+    const completedEvents = items.filter(
+      (item): item is Extract<AgentStreamItem, { streamItemType: "event" }> =>
+        item.streamItemType === "event",
+    );
+    expect(completedEvents.map((event) => event.eventType)).toEqual(
       expect.arrayContaining([
-        "tool_call.execution_started",
+        "tool_call.requested",
         "tool_call.completed",
         "content_block.completed",
         "turn.completed",
       ]),
     );
+    const reply = completedEvents.find(
+      (event) =>
+        event.eventType === "content_block.completed" && event.payload.kind === "assistant",
+    );
+    expect(
+      reply && reply.eventType === "content_block.completed" ? reply.payload.text : "",
+    ).toContain("1587×1123");
     subscription.unsubscribe();
   });
 });

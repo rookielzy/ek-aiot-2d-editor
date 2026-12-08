@@ -4,7 +4,7 @@
 
 - 一个 Vue 组件：`EditorShell`
 - 一套可序列化的数据结构：`EditorDocument`（JSON 可导入导出）
-- 一组运行态输入：`mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy / bindingCatalog / connectionPortCatalog / agent`
+- 一组运行态输入：`mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy / bindingCatalog / connectionPortCatalog / underlayRenderer / uploadUnderlay / resolveUnderlaySrc / agent`
 - 一个默认 Pinia store：`useEditorStore()`（默认 id = `editor`）
 - 一个 store factory：`createEditorStore(storeId)`（多实例隔离）
 
@@ -481,11 +481,12 @@ const useEditorBStore = createEditorStore("editor-b");
 - 宿主若同时使用 `<EditorShell store-id="editor-a" />`，两边会绑定到同一实例 store
 - 不需要额外创建私有 Pinia；仍使用宿主 app 已注入的 Pinia
 
-### 5.6 Schema v2 与拓扑连接集成
+### 5.6 Schema v3、迁移与拓扑连接集成
 
-宿主导入 JSON 时应先调用 `parseEditorDocumentJson()`。它接受 v1 与 v2，成功结果始终是
-canonical v2：v1 的视觉 `pipe_path` 原样保留，节点不会被猜测性补充端口，且
-`topologicalConnections` 初始化为空集合。导出始终写出 v2。
+宿主导入 JSON 时应先调用 `parseEditorDocumentJson()`。当前 canonical 版本为 `EditorSchemaVersion = 3`：
+导入接受 v1、v2 与 v3，成功结果始终是 canonical v3；导出始终写出 v3。v1 的视觉 `pipe_path` 原样保留、
+节点不会被猜测性补充端口且 `topologicalConnections` 初始化为空集合；v1 与 v2 文档迁移为不含
+`canvas.underlay` 的 v3（详见 [画布底图接入](#画布底图接入) 与 `./schema.md`）。
 
 `MaterialItem.connectionPorts` 只为新实例提供默认端口定义。实例创建时会把有效定义复制到
 `NodeInstance.connectionPorts`；从此文档内的实例快照是端口几何、兼容性和拓扑解析的唯一
@@ -1127,3 +1128,123 @@ const bindingCatalog = createStaticBindingCatalog({
 切换设备验证和无目录演示。“远程延迟（模拟）”“目录错误”可分别切换模拟延迟与失败策略（首次/每次）；
 抽屉里的“设备请求 / 测点请求 / 模拟远程等待”统计显示请求量受页大小与操作范围约束。以上演示均为
 确定性本地服务，不依赖任何生产凭证。
+
+## 画布底图接入
+
+画布底图（CAD 导出的 PDF 平面图）是画布属性而不是画布对象（ADR-0072）：每份文档最多一张，绘制在背景色之上、
+网格与全部画布对象之下，不能被选中或拖动，且在 `edit / preview / display` 三种模式下保持一致显示，缩放
+`0.1–5×` 时自动按可见区域高清重渲染（ADR-0073）。PDF 渲染能力位于可选包 `@ek-aiot/2d-editor-pdf`（ADR-0074），
+不需要底图的宿主不安装、不传入 `underlayRenderer` 即可零成本关闭入口。
+
+### 1. 安装依赖并创建 PDF 渲染器
+
+在宿主项目中安装可选渲染包与 `pdfjs-dist`（显式声明 `pdfjs-dist` 以便打包器直接解析其 worker 模块路径）：
+
+```bash
+pnpm add @ek-aiot/2d-editor-pdf pdfjs-dist
+```
+
+创建适配器时必须显式传入非空 `workerSrc`（字符串或 `URL`），否则 `createPdfUnderlayRenderer()` 会抛出
+`TypeError`；该包不会猜测打包器路径。
+
+Vite 工程推荐通过 `?url` 引入与当前依赖版本匹配的 worker：
+
+```ts
+import { createPdfUnderlayRenderer } from "@ek-aiot/2d-editor-pdf";
+import pdfWorkerSrc from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+
+export const underlayRenderer = createPdfUnderlayRenderer({
+  workerSrc: pdfWorkerSrc,
+});
+```
+
+非 Vite 工程（Webpack 5 / 静态资源部署）可使用原生资产 URL 或将 `pdfjs-dist/legacy/build/pdf.worker.min.mjs`
+复制到同源静态目录后传入地址：
+
+```ts
+import { createPdfUnderlayRenderer } from "@ek-aiot/2d-editor-pdf";
+
+// 方式 A：由打包器处理模块资源 URL
+const workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url);
+// 方式 B：构建阶段复制到宿主静态目录，确保与已安装 pdfjs-dist 版本一致
+// const workerSrc = "/assets/pdf.worker.min.mjs";
+
+export const underlayRenderer = createPdfUnderlayRenderer({ workerSrc });
+```
+
+### 2. 接入 `uploadUnderlay` 与 `resolveUnderlaySrc`
+
+文档只保存不透明引用 `canvas.underlay.src`、页码与尺寸元数据，文件上传、鉴权和持久化由宿主负责（ADR-0076）：
+
+- `uploadUnderlay(file: File) => Promise<{ src: string }>`：用户导入或替换 PDF 时由壳层调用，返回写入文档的引用（URL 或资源 ID）。
+- `resolveUnderlaySrc(src: string) => Promise<string | ArrayBuffer>`：画布加载和导出 PNG 重渲染底图时调用，可把资源 ID 换为临时签名地址，或附带鉴权头拉取后直接返回 `ArrayBuffer`。未传时，`src` 会直接作为 URL 或 dataURL 交给渲染器。
+
+相关类型（`UnderlayRenderer`、`UploadUnderlay`、`ResolveUnderlaySrc`）与阈值常量
+`UNDERLAY_DATA_URL_WARNING_BYTES` 同时由 `@ek-aiot/2d-editor-core`、`@ek-aiot/2d-editor` 与
+`@ek-aiot/2d-editor-react` 导出。
+
+```vue
+<script setup lang="ts">
+import { EditorShell, type ResolveUnderlaySrc, type UploadUnderlay } from "@ek-aiot/2d-editor";
+import { createPdfUnderlayRenderer } from "@ek-aiot/2d-editor-pdf";
+import pdfWorkerSrc from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+
+const underlayRenderer = createPdfUnderlayRenderer({ workerSrc: pdfWorkerSrc });
+
+const uploadUnderlay: UploadUnderlay = async (file) => {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch("/api/assets/underlays", { method: "POST", body: form });
+  if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
+  const { assetId } = (await res.json()) as { assetId: string };
+  return { src: `asset://${assetId}` };
+};
+
+const resolveUnderlaySrc: ResolveUnderlaySrc = async (src) => {
+  if (!src.startsWith("asset://")) return src;
+  const assetId = encodeURIComponent(src.slice("asset://".length));
+  const res = await fetch(`/api/assets/underlays/${assetId}`, { credentials: "include" });
+  if (!res.ok) throw new Error(`Resolve underlay failed: ${res.status}`);
+  return await res.arrayBuffer();
+};
+</script>
+
+<template>
+  <div class="h-screen w-screen">
+    <EditorShell
+      :underlay-renderer="underlayRenderer"
+      :upload-underlay="uploadUnderlay"
+      :resolve-underlay-src="resolveUnderlaySrc"
+    />
+  </div>
+</template>
+```
+
+运行与交互边界：
+
+- 请保持 `underlayRenderer` 引用稳定（例如模块级单例），避免每次渲染重建并重复加载底图。
+- 未传 `underlayRenderer` 时，画布设置中不显示“底图”入口；打开已有 `canvas.underlay` 的文档时，画布会显示“未配置底图渲染器”占位并保留文档引用，不影响其他编辑，但导出 PNG 会明确报错而不会静默丢失底图。
+- 导入、替换、移除和透明度/显隐修改只在 `mode="edit"` 下开放，且均走可撤销命令；`preview` / `display` 保持只读显示与高清重渲染。
+- 底图加载失败（例如地址失效、404 或跨域被拒）时，画布显示告警占位、保留原引用且不阻断编辑，作者在 `edit` 模式下替换底图即可恢复。
+
+### 3. 不接入 `uploadUnderlay` 时的 dataURL 退回策略与代价
+
+当宿主传入了 `underlayRenderer` 但省略 `uploadUnderlay` 时，壳层会自动退回把 PDF 编码为内嵌
+`data:application/pdf;base64,...` 写入 `canvas.underlay.src`。这便于 playground 或小型无后端场景开箱即用，但有以下代价：
+
+- **体积膨胀约 33%**：base64 编码会显著放大原始 PDF 体积（CAD 平面图常见 5–50 MB，编码后文档 JSON 可达数十 MB）。
+- **序列化与传输开销**：导出 JSON、宿主保存接口请求体以及浏览器内存中的撤销/重做历史快照都会携带该 `src` 字符串。
+- **超阈值提示不阻断**：退回 dataURL 且文件大于 `10 MB`（`UNDERLAY_DATA_URL_WARNING_BYTES`）时，界面会展示非阻断体积提示，但仍允许导入。
+- **Agent 上下文隔离**：即便使用 dataURL，Agent 的工作区摘要与 `canvas.get_settings` 也仅暴露尺寸、页码和可见性，绝不泄露 `src`。
+
+生产宿主处理真实 CAD 图纸时，建议始终接入 `uploadUnderlay` + `resolveUnderlaySrc`，让文档只保留轻量引用。
+
+### 4. Schema v3 对旧版编辑器的影响
+
+引入 `canvas.underlay` 将 canonical `EditorSchemaVersion` 提升为 `3`（ADR-0075）：
+
+- **向后兼容旧文档**：当前版本 `parseEditorDocumentJson()` 接受 v1、v2 与 v3，自动把 v1/v2 迁移为不含 `canvas.underlay` 的 canonical v3；导出始终写出 `schemaVersion: 3`。
+- **旧版编辑器明确拒绝 v3**：仍停留在 v1/v2 的旧版编辑器打开 v3 文档时会直接校验失败并报错，而不会在加载时悄悄丢弃 `canvas.underlay` 并在下次保存时破坏图纸数据。
+- **升级顺序建议**：如果同一份文档在多个前端应用（例如编辑端、大屏展示端、后端校验工具）之间流转，请先将所有消费方升级到支持 schema v3 的编辑器包版本，再在生产环境写出并分发 v3 文档。
+
+详细字段与校验规则见 `./schema.md#画布底图canvasunderlay`；常见问题排查（worker 加载失败、CORS、文档变大等）见 `./faq.md`。

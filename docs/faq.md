@@ -59,10 +59,10 @@
 
 排查：
 
-- 看错误信息里的 path（例如 `nodes[3].visual.width`）
-- 确认 `schemaVersion` 与当前实现一致（`EditorSchemaVersion = 1`）
+- 看错误信息里的 path（例如 `nodes[3].visual.width`、`canvas.underlay.opacity`）
+- 确认 `schemaVersion` 与当前实现兼容：当前 `EditorSchemaVersion = 3`，导入接受 v1/v2/v3 并迁移导出为 v3；旧版（v1/v2）编辑器会明确拒绝 v3 文档，需先升级编辑器包
 
-代码落点：`packages/editor/src/utils/editorDocumentCodec.ts`
+代码落点：`packages/editor-core/src/utils/editorDocumentCodec.ts`
 
 ## 5) `Ignored build scripts: esbuild`
 
@@ -170,3 +170,61 @@ pnpm approve-builds
 
 - 若同一应用里需要不同的一整套 runtime materials，使用不同 `storeId`
 - 若同一应用里需要不同 locale 的 builtin material labels，使用不同 `storeId` 或在切换时 remount `EditorShell`
+
+## 13) PDF 底图加载失败：worker 加载失败 / 初始化报错
+
+现象：
+
+- 调用 `createPdfUnderlayRenderer` 时立即抛出 `TypeError`，或导入/打开 PDF 底图时一直加载失败，控制台出现 worker 404、`Failed to fetch dynamically imported module`、`SecurityError`、CSP 拒绝或 `API version does not match Worker version`
+
+原因与排查：
+
+- **未传 `workerSrc`**：`@ek-aiot/2d-editor-pdf` 不猜测打包器路径，必须显式传入非空 `workerSrc`。
+- **路径失效或 MIME 类型不对**：确认静态托管返回的是 JS 模块（`text/javascript`）而非 SPA fallback 的 `index.html`（200 HTML）。Vite 推荐 `import pdfWorkerSrc from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url"`。
+- **跨源或 CSP 拦截**：浏览器对模块 Worker 有同源与 `worker-src` / `script-src` 策略限制；请将 worker 文件与宿主同源部署，或在 CSP 中放行 `worker-src 'self'`（及使用 `blob:` 时放行相应源）。
+- **版本不匹配**：手动拷贝静态 `pdf.worker.min.mjs` 时，必须确保它与宿主/包安装的 `pdfjs-dist` 主版本完全一致。
+
+代码落点：`packages/editor-pdf/src/createPdfUnderlayRenderer.ts`
+
+## 14) PDF 底图跨域加载失败（CORS）或地址失效
+
+现象：
+
+- 打开带底图的文档时，画布底图区域显示告警占位（“底图加载失败”），控制台出现 `CORS`、`Failed to fetch` 或 HTTP 401/403/404；文档仍可继续编辑，但导出 PNG 时报错
+
+原因：
+
+- `@ek-aiot/2d-editor-pdf` 在加载 URL 字符串 `src` 时通过浏览器 `fetch(url)` 拉取 PDF 二进制字节；如果目标存储桶/CDN 未返回允许宿主来源的 `Access-Control-Allow-Origin` 响应头，或签名链接已过期、需要鉴权头，就会触发 `load-failed`。
+
+解决：
+
+- 为承载 PDF 的对象存储或 CDN 配置正确的 CORS 响应头（必要时含预检与鉴权头）；
+- 或接入宿主 `resolveUnderlaySrc(src)`：在其中向同源后端代理发起带鉴权的 `fetch` 并返回 `ArrayBuffer`，或换取短时效可跨域访问的签名 URL；
+- 若文档指向的历史地址已永久失效，可在 `edit` 模式下于画布设置中点击“替换”重新选择图纸，文档即可恢复正常显示与导出。
+
+代码落点：`packages/editor-pdf/src/sourceLoader.ts`、`packages/editor-core/src/stage/createStage/underlay.ts`
+
+## 15) 导入 PDF 底图后文档 JSON 变得很大
+
+现象：
+
+- 导出 JSON、保存接口请求体明显变大，甚至在导入大于 10 MB 的 PDF 时收到体积提醒
+
+原因：
+
+- 宿主未向 `EditorShell` / `ReactEditorShell` 传入 `uploadUnderlay`，壳层按退回策略把整个 PDF 编码为 `data:application/pdf;base64,...` 内嵌进 `canvas.underlay.src`（base64 会比原文件膨胀约 33%）。
+
+解决：
+
+- 接入 `uploadUnderlay(file) => Promise<{ src }>`，将 PDF 上传到宿主文件/对象存储，仅把轻量 URL 或资源 ID 写入文档；
+- 如需鉴权或资源 ID 换址，配合接入 `resolveUnderlaySrc(src)`（见 `docs/integration.md#画布底图接入` 与 `docs/integration-react.md#画布底图接入pdf-平面图`）。
+
+## 16) 为什么画布设置里看不到“底图”入口，或打开文档显示“未配置底图渲染器”
+
+原因：
+
+- 宿主未向 `EditorShell` / `ReactEditorShell` 传入 `underlayRenderer`。PDF 渲染是显式接入的可选能力（ADR-0074）：未传渲染器时，导入入口隐藏；若文档已包含 `canvas.underlay`，画布会显示“未配置底图渲染器”占位并保留原引用，且导出 PNG 会明确报错而不静默导出无底图图片。
+
+解决：
+
+- 安装 `@ek-aiot/2d-editor-pdf` 与 `pdfjs-dist`，创建 `createPdfUnderlayRenderer({ workerSrc })` 并传给壳层的 `underlayRenderer` prop。

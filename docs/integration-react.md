@@ -9,6 +9,7 @@
 | `@ek-aiot/2d-editor-core`  | 框架无关引擎层（browser-first） | `createStage`、schema/runtime types、bindingValues protocol/connectors、codec/utils、默认设备物料图标库 | Vue UI、Pinia store、dnd 协议、`types/ui` |
 | `@ek-aiot/2d-editor`       | Vue 壳层                        | `EditorShell`、Pinia store、现成面板与交互壳层                                                          | React 壳层                                |
 | `@ek-aiot/2d-editor-react` | React 壳层                      | `ReactEditorShell`、controller/hooks、toolbar、MaterialPanel、RightSidebar、CSS 出口                    | Vue/Pinia 壳层、自定义业务后端连接        |
+| `@ek-aiot/2d-editor-pdf`   | 可选 PDF 底图渲染包（ESM-only） | `createPdfUnderlayRenderer`（基于 `pdfjs-dist` 实现 `UnderlayRenderer` 端口）                           | 打包器 worker 自动猜测、文件上传/持久化   |
 
 如果你在 Vue 项目里直接使用组件，请走 `docs/integration.md`。如果你在 React 项目中需要完整编辑器 UX，优先使用 `@ek-aiot/2d-editor-react`。只有在你要自建 React UI/状态管理时，才直接使用 `@ek-aiot/2d-editor-core`。
 
@@ -495,4 +496,90 @@ Agent 的认证、传输与持久化仍由宿主负责。
 ## 设备绑定目录
 
 `ReactEditorShell` 支持 `bindingCatalog`，与 Vue 使用同一框架无关契约、查询和精确身份解析语义。
-参见 [设备绑定目录接入](./integration.md#设备绑定目录)；可从 React 包导入 `BindingCatalog` 和 `createStaticBindingCatalog`。
+参见 [设备绑定目录接入](./integration.md#设备与测点绑定目录)；可从 React 包导入 `BindingCatalog` 和 `createStaticBindingCatalog`。
+
+## 画布底图接入（PDF 平面图）
+
+React 壳层与 Vue 壳层共享同一套画布底图契约、渲染引擎、缩放高清重渲染和导出 PNG 重渲染语义（ADR-0069、ADR-0072 至 ADR-0076）。
+不需要 PDF 底图的宿主无需安装 `@ek-aiot/2d-editor-pdf`，不传 `underlayRenderer` 时不承担体积成本，画布设置中也不会显示底图入口。
+
+### 1. 安装依赖与配置 worker
+
+```bash
+pnpm add @ek-aiot/2d-editor-pdf pdfjs-dist
+```
+
+使用 `createPdfUnderlayRenderer({ workerSrc })` 创建适配器时必须显式提供非空 `workerSrc`（字符串或 `URL`）。
+Vite 工程通过 `?url` 引入；Webpack 5 / CRA 可使用 `new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url)`
+或将与当前 `pdfjs-dist` 同版本的 `pdf.worker.min.mjs` 复制到静态目录并传入同源 URL。
+
+### 2. 在 `ReactEditorShell` 中接入渲染器与宿主资源扩展
+
+```tsx
+import {
+  ReactEditorShell,
+  type ResolveUnderlaySrc,
+  type UploadUnderlay,
+} from "@ek-aiot/2d-editor-react";
+import "@ek-aiot/2d-editor-react/style.css";
+import { createPdfUnderlayRenderer } from "@ek-aiot/2d-editor-pdf";
+import pdfWorkerSrc from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+
+// 模块级单例，避免 React 重渲染时重复初始化并重新加载底图
+const underlayRenderer = createPdfUnderlayRenderer({ workerSrc: pdfWorkerSrc });
+
+const uploadUnderlay: UploadUnderlay = async (file) => {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch("/api/assets/underlays", { method: "POST", body: form });
+  if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
+  const { assetId } = (await res.json()) as { assetId: string };
+  return { src: `asset://${assetId}` };
+};
+
+const resolveUnderlaySrc: ResolveUnderlaySrc = async (src) => {
+  if (!src.startsWith("asset://")) return src;
+  const assetId = encodeURIComponent(src.slice("asset://".length));
+  const res = await fetch(`/api/assets/underlays/${assetId}`, { credentials: "include" });
+  if (!res.ok) throw new Error(`Resolve underlay failed: ${res.status}`);
+  return await res.arrayBuffer();
+};
+
+export function FloorplanEditorPage() {
+  return (
+    <div style={{ width: "100vw", height: "100vh" }}>
+      <ReactEditorShell
+        underlayRenderer={underlayRenderer}
+        uploadUnderlay={uploadUnderlay}
+        resolveUnderlaySrc={resolveUnderlaySrc}
+      />
+    </div>
+  );
+}
+```
+
+如果使用高级路径（直接调用 `createStage` / `CanvasHost`），把 `underlayRenderer` 和 `resolveUnderlaySrc`
+直接传给 `createStage(container, { ..., underlayRenderer, resolveUnderlaySrc })` 或 `<CanvasHost>`；
+自建导入表单还可复用 `@ek-aiot/2d-editor-core` 导出的 `createUnderlayImportSession`、`createSetCanvasUnderlayCommand`、
+`createUpdateCanvasUnderlayCommand` 与 `createRemoveCanvasUnderlayCommand`。
+
+### 3. dataURL 退回策略与代价
+
+省略 `uploadUnderlay` 时，`ReactEditorShell` 会退回到将选中的 PDF 转为内嵌
+`data:application/pdf;base64,...` 写入 `canvas.underlay.src`（未传 `resolveUnderlaySrc` 时也会直接消费 URL 或 dataURL）：
+
+- base64 编码会让文件体积膨胀约 33%，导出 JSON、持久化请求体与内存撤销历史都会随之增大；
+- 文件超过 `10 MB`（`UNDERLAY_DATA_URL_WARNING_BYTES`）时界面会给出非阻断提示但不阻止导入；
+- Agent 摘要与画布设置查询只暴露底图尺寸、页码和可见性，不暴露 `src`。
+
+生产环境承载真实 CAD 平面图（通常 5–50 MB）时，建议始终提供 `uploadUnderlay` 与 `resolveUnderlaySrc`。
+
+### 4. Schema v3 对旧版编辑器的影响
+
+引入底图后 canonical `EditorSchemaVersion` 为 `3`（ADR-0075）：
+
+- 当前 `parseEditorDocumentJson()` 支持导入 v1、v2、v3，并统一迁移/导出为 v3（v1/v2 迁移后不含 `canvas.underlay`）；
+- 旧版（v1/v2）编辑器或校验器会明确拒绝 v3 文档，防止打开后再保存时悄悄丢弃底图；
+- 宿主在编辑端、展示端和服务端之间共享文档时，需先升级全部消费端再分发 v3 文档。
+
+更多细节见 [Vue 集成指南 · 画布底图接入](./integration.md#画布底图接入)、[数据结构与 Schema](./schema.md#画布底图canvasunderlay) 与 [FAQ](./faq.md)。

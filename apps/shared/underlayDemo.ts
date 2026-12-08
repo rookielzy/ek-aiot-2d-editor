@@ -14,6 +14,16 @@ export const SAMPLE_FLOORPLAN_PDF_URL = "/sample-floorplan.pdf";
 export const SAMPLE_FLOORPLAN_FILE_NAME = "sample-floorplan.pdf";
 export const SAMPLE_FLOORPLAN_PAGE_SIZE = Object.freeze({ width: 842, height: 595 });
 
+export const CAD_A3_LANDSCAPE_PDF_URL = "/cad-a3-landscape-chiller-plant.pdf";
+export const CAD_A3_LANDSCAPE_FILE_NAME = "cad-a3-landscape-chiller-plant.pdf";
+export const CAD_A3_LANDSCAPE_PAGE_SIZE = Object.freeze({ width: 1190.55, height: 841.89 });
+
+export const CAD_A0_ROTATED_PDF_URL = "/cad-a0-rotated-campus-plant.pdf";
+export const CAD_A0_ROTATED_FILE_NAME = "cad-a0-rotated-campus-plant.pdf";
+
+export const BROKEN_UNDERLAY_PDF_URL = "http://127.0.0.1:1/expired-cad-floorplan.pdf";
+export const BROKEN_UNDERLAY_FILE_NAME = "expired-cad-floorplan.pdf";
+
 const HOST_UNDERLAY_PREFIX = "playground-underlay://";
 
 export interface DemoUnderlayHostStorage {
@@ -188,4 +198,96 @@ export function createSampleFloorplanDocument(options: {
       },
     ],
   };
+}
+
+export function createBrokenUnderlayDocument(options: {
+  readonly deviceId: string;
+  readonly deviceName: string;
+}): EditorDocument {
+  const worldSize = resolveUnderlayWorldSize(CAD_A3_LANDSCAPE_PAGE_SIZE);
+  return {
+    schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
+    canvas: {
+      sizeMode: CanvasSizeMode.FIXED,
+      fixedSize: { width: worldSize.width, height: worldSize.height },
+      backgroundColor: "#f8fafc",
+      grid: {
+        enabled: true,
+        size: 24,
+        color: "#cbd5e1",
+        opacity: 0.45,
+        strokeWidth: 1,
+      },
+      underlay: {
+        kind: CanvasUnderlayKind.PDF,
+        src: BROKEN_UNDERLAY_PDF_URL,
+        page: 1,
+        pageSize: { ...CAD_A3_LANDSCAPE_PAGE_SIZE },
+        width: worldSize.width,
+        height: worldSize.height,
+        opacity: 1,
+        visible: true,
+        fileName: BROKEN_UNDERLAY_FILE_NAME,
+      },
+    },
+    nodes: [
+      {
+        id: "broken-doc-chiller-01",
+        type: "chiller",
+        name: options.deviceName,
+        visual: {
+          x: 260,
+          y: 320,
+          width: 210,
+          height: 96,
+          rotation: 0,
+          zIndex: 1,
+          scaleX: 1,
+          scaleY: 1,
+          opacity: 1,
+          visible: true,
+          fill: "#ffffff",
+          stroke: "#0f766e",
+          strokeWidth: 2,
+        },
+        businessData: {
+          deviceInfo: {
+            isBound: true,
+            deviceId: options.deviceId,
+            deviceName: options.deviceName,
+          },
+          dataBindings: [],
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * Fetches a local playground acceptance PDF and feeds it into the shell's real
+ * `<input data-testid="underlay-file-input">` so the full import/replace pipeline executes.
+ */
+export async function dispatchDemoUnderlayPdfFile(url: string, fileName: string): Promise<boolean> {
+  const input = document.querySelector<HTMLInputElement>('[data-testid="underlay-file-input"]');
+  if (!input) return false;
+
+  const response = await fetch(url);
+  if (!response.ok) return false;
+  const bytes = await response.arrayBuffer();
+  const file = new File([bytes], fileName, { type: "application/pdf" });
+
+  if (typeof DataTransfer === "function") {
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+  } else {
+    Object.defineProperty(input, "files", {
+      value: [file],
+      configurable: true,
+    });
+  }
+
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
 }

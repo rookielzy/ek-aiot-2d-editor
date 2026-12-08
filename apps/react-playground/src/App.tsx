@@ -38,12 +38,19 @@ import {
   type CatalogDemoStats,
 } from "../../shared/bindingCatalogDemo";
 import {
+  CAD_A0_ROTATED_FILE_NAME,
+  CAD_A0_ROTATED_PDF_URL,
+  CAD_A3_LANDSCAPE_FILE_NAME,
+  CAD_A3_LANDSCAPE_PDF_URL,
   SAMPLE_FLOORPLAN_FILE_NAME,
   SAMPLE_FLOORPLAN_PDF_URL,
+  createBrokenUnderlayDocument,
   createDemoUnderlayHostStorage,
   createSampleFloorplanDocument,
+  dispatchDemoUnderlayPdfFile,
   type UnderlayDemoStorageMode,
 } from "../../shared/underlayDemo";
+import { createPlaygroundAgentConfig } from "../../shared/fakeAgent";
 
 type LayoutControlValue = "auto" | EditorLayoutType;
 /** "auto" keeps each mode's deterministic default; the rest override the emulated service policy. */
@@ -143,7 +150,9 @@ export function App() {
     MaterialMergeStrategy.APPEND,
   );
   const [sampleVersion, setSampleVersion] = useState(0);
-  const [documentPreset, setDocumentPreset] = useState<"sample" | "floorplan">("sample");
+  const [documentPreset, setDocumentPreset] = useState<"sample" | "floorplan" | "broken-underlay">(
+    "sample",
+  );
   const [underlayStorageMode, setUnderlayStorageMode] =
     useState<UnderlayDemoStorageMode>("data-url");
   const [documentStatus, setDocumentStatus] = useState<DocumentStatus>(() =>
@@ -151,22 +160,31 @@ export function App() {
   );
   const [controlsDrawerOpen, setControlsDrawerOpen] = useState(false);
 
-  const initialDocument = useMemo(
-    () =>
-      documentPreset === "floorplan"
-        ? createSampleFloorplanDocument({
-            deviceId: "AHU-1",
-            deviceName: "1# 冷水主机",
-            tempInPropertyId: "temp_in",
-            tempOutPropertyId: "temp_out",
-          })
-        : createSampleDocument(),
-    [documentPreset, sampleVersion],
-  );
+  const initialDocument = useMemo(() => {
+    if (documentPreset === "floorplan") {
+      return createSampleFloorplanDocument({
+        deviceId: "AHU-1",
+        deviceName: "1# 冷水主机",
+        tempInPropertyId: "temp_in",
+        tempOutPropertyId: "temp_out",
+      });
+    }
+    if (documentPreset === "broken-underlay") {
+      return createBrokenUnderlayDocument({
+        deviceId: "AHU-1",
+        deviceName: "1# 冷水主机",
+      });
+    }
+    return createSampleDocument();
+  }, [documentPreset, sampleVersion]);
   const uploadUnderlay =
     underlayStorageMode === "host-upload" ? demoUnderlayStorage.uploadUnderlay : undefined;
   const resolveUnderlaySrc =
     underlayStorageMode === "host-upload" ? demoUnderlayStorage.resolveUnderlaySrc : undefined;
+  const agentConfig = useMemo(
+    () => createPlaygroundAgentConfig("react-playground-document-main"),
+    [sampleVersion],
+  );
   const runtimeMaterials = useMemo(() => createDemoMaterials(materialPreset), [materialPreset]);
   const bindingValues = useMemo<BindingValues>(() => {
     if (!bindingValuesEnabled) return {};
@@ -227,6 +245,24 @@ export function App() {
       revision: current.revision + 1,
       source: "floorplan",
     }));
+  }, []);
+
+  const loadBrokenUnderlayDocument = useCallback(() => {
+    setMode(EditorMode.EDIT);
+    setDocumentPreset("broken-underlay");
+    setSampleVersion((current) => current + 1);
+    setControlsDrawerOpen(false);
+    setDocumentStatus((current) => ({
+      nodeCount: 1,
+      revision: current.revision + 1,
+      source: "broken-underlay",
+    }));
+  }, []);
+
+  const importAcceptanceCadPdf = useCallback((url: string, fileName: string) => {
+    setMode(EditorMode.EDIT);
+    setControlsDrawerOpen(false);
+    void dispatchDemoUnderlayPdfFile(url, fileName);
   }, []);
 
   return (
@@ -470,6 +506,34 @@ export function App() {
               >
                 下载示例平面图 PDF
               </a>
+              <button
+                className="react-playground__button"
+                data-testid="import-cad-a3-pdf"
+                type="button"
+                onClick={() =>
+                  importAcceptanceCadPdf(CAD_A3_LANDSCAPE_PDF_URL, CAD_A3_LANDSCAPE_FILE_NAME)
+                }
+              >
+                导入 A3 横向 CAD
+              </button>
+              <button
+                className="react-playground__button"
+                data-testid="import-cad-a0-pdf"
+                type="button"
+                onClick={() =>
+                  importAcceptanceCadPdf(CAD_A0_ROTATED_PDF_URL, CAD_A0_ROTATED_FILE_NAME)
+                }
+              >
+                导入 A0 旋转 CAD
+              </button>
+              <button
+                className="react-playground__button"
+                data-testid="load-broken-underlay"
+                type="button"
+                onClick={loadBrokenUnderlayDocument}
+              >
+                加载失效底图样本
+              </button>
             </div>
 
             <CatalogStatsReadout stats={catalogStats} active={controlsDrawerOpen} />
@@ -493,6 +557,7 @@ export function App() {
           underlayRenderer={underlayRenderer}
           uploadUnderlay={uploadUnderlay}
           resolveUnderlaySrc={resolveUnderlaySrc}
+          agent={agentConfig}
           onDocumentChange={handleDocumentChange}
         />
       </section>

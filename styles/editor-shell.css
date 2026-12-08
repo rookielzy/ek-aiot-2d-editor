@@ -437,8 +437,8 @@
   background: var(--ek-danger);
   color: white;
 }
-.ek-shell-panel-body > .ek-ui-tabs-content:has(.ek-agent-workspace),
-.ek-ui-tabs-content:has(> .ek-agent-workspace) {
+.ek-shell-panel-body > .ek-ui-tabs-content:not([hidden]):has(.ek-agent-workspace),
+.ek-ui-tabs-content:not([hidden]):has(> .ek-agent-workspace) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
