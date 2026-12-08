@@ -9,7 +9,6 @@ import {
   type ResolveUnderlaySrc,
   type UnderlayDocument,
   type UnderlayRenderer,
-  type UnderlayRenderRegion,
   type UnderlaySource,
 } from "../../underlay/rendererPort";
 import type { StageSize, StageUiMessages, StageUiTheme, StageUnderlayUiMessages } from "../types";
@@ -22,44 +21,26 @@ import {
 } from "../underlayCanvasLimits";
 
 import { DEFAULT_STAGE_UNDERLAY_UI_MESSAGES } from "./constants";
+import {
+  isHighResTileSharperThanBase,
+  isUnderlayRenderableForHighRes,
+  planHighResRender,
+  resolveDevicePixelRatio,
+  viewportEquals,
+  type HighResPlacement,
+  type HighResRenderPlan,
+  type UnderlayViewTransform,
+  type ViewportSnapshot,
+} from "./underlayHighResPlan";
 
 type UnderlayViewStatus = "empty" | "loading" | "ready" | "error" | "no-renderer";
 
-interface UnderlayViewTransform {
-  readonly scale: number;
-  readonly position: { readonly x: number; readonly y: number };
-}
-
-interface ViewportSnapshot {
-  readonly scale: number;
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-  readonly dpr: number;
-}
-
-interface HighResPlacement {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-  readonly crop: {
-    readonly x: number;
-    readonly y: number;
-    readonly width: number;
-    readonly height: number;
-  };
-}
-
-interface HighResRenderPlan {
-  readonly worldX: number;
-  readonly worldY: number;
-  readonly worldWidth: number;
-  readonly worldHeight: number;
-  readonly region: UnderlayRenderRegion;
-  readonly desiredWidth: number;
-  readonly desiredHeight: number;
+interface ReadyHighResPlanContext {
+  readonly underlay: CanvasUnderlay;
+  readonly doc: UnderlayDocument;
+  readonly baseCanvas: HTMLCanvasElement;
+  readonly viewport: ViewportSnapshot;
+  readonly plan: HighResRenderPlan;
 }
 
 const LOADING_PLACEHOLDER_FILL = "#ffffff";
@@ -125,114 +106,6 @@ function resolveErrorMessage(
 function resolveStatusFontSize(width: number, height: number): number {
   const minSide = Math.min(width, height);
   return Math.max(12, Math.min(28, Math.round(minSide * 0.04)));
-}
-
-function resolveDevicePixelRatio(): number {
-  return typeof window !== "undefined" &&
-    Number.isFinite(window.devicePixelRatio) &&
-    window.devicePixelRatio > 0
-    ? window.devicePixelRatio
-    : 1;
-}
-
-function viewportEquals(a: ViewportSnapshot, b: ViewportSnapshot | null): boolean {
-  return (
-    b !== null &&
-    a.scale === b.scale &&
-    a.x === b.x &&
-    a.y === b.y &&
-    a.width === b.width &&
-    a.height === b.height &&
-    a.dpr === b.dpr
-  );
-}
-
-function isUnderlayRenderableForHighRes(underlay: CanvasUnderlay | null): boolean {
-  return underlay !== null && underlay.visible && underlay.opacity > 0;
-}
-
-function planHighResRender(params: {
-  underlay: CanvasUnderlay;
-  pageSize: UnderlaySize;
-  baseCanvas: HTMLCanvasElement;
-  viewport: ViewportSnapshot;
-}): HighResRenderPlan | null {
-  const { underlay, pageSize, baseCanvas, viewport } = params;
-  if (
-    baseCanvas.width <= 0 ||
-    baseCanvas.height <= 0 ||
-    !Number.isFinite(viewport.scale) ||
-    viewport.scale <= 0 ||
-    !Number.isFinite(viewport.x) ||
-    !Number.isFinite(viewport.y) ||
-    viewport.width <= 0 ||
-    viewport.height <= 0
-  ) {
-    return null;
-  }
-
-  const targetPxPerWorld = viewport.scale * viewport.dpr;
-  if (
-    Math.round(underlay.width * targetPxPerWorld) <= baseCanvas.width &&
-    Math.round(underlay.height * targetPxPerWorld) <= baseCanvas.height
-  ) {
-    return null;
-  }
-
-  const worldPerPt = Math.min(underlay.width / pageSize.width, underlay.height / pageSize.height);
-  if (!Number.isFinite(worldPerPt) || worldPerPt <= 0) {
-    return null;
-  }
-
-  const pdfWorldWidth = pageSize.width * worldPerPt;
-  const pdfWorldHeight = pageSize.height * worldPerPt;
-  const viewLeft = -viewport.x / viewport.scale;
-  const viewTop = -viewport.y / viewport.scale;
-  const viewRight = (viewport.width - viewport.x) / viewport.scale;
-  const viewBottom = (viewport.height - viewport.y) / viewport.scale;
-
-  const worldLeft = Math.max(0, viewLeft);
-  const worldTop = Math.max(0, viewTop);
-  const worldRight = Math.min(pdfWorldWidth, viewRight);
-  const worldBottom = Math.min(pdfWorldHeight, viewBottom);
-  const worldWidth = worldRight - worldLeft;
-  const worldHeight = worldBottom - worldTop;
-  if (
-    !Number.isFinite(worldWidth) ||
-    !Number.isFinite(worldHeight) ||
-    worldWidth <= 0 ||
-    worldHeight <= 0
-  ) {
-    return null;
-  }
-
-  const regionX = Math.max(0, Math.min(pageSize.width, worldLeft / worldPerPt));
-  const regionY = Math.max(0, Math.min(pageSize.height, worldTop / worldPerPt));
-  const regionWidth = Math.min(pageSize.width - regionX, worldWidth / worldPerPt);
-  const regionHeight = Math.min(pageSize.height - regionY, worldHeight / worldPerPt);
-  if (
-    !Number.isFinite(regionWidth) ||
-    !Number.isFinite(regionHeight) ||
-    regionWidth <= 0 ||
-    regionHeight <= 0
-  ) {
-    return null;
-  }
-
-  return {
-    worldX: worldLeft,
-    worldY: worldTop,
-    worldWidth,
-    worldHeight,
-    region: {
-      x: regionX,
-      y: regionY,
-      width: regionWidth,
-      height: regionHeight,
-    },
-    desiredWidth: Math.max(1, Math.round(worldWidth * targetPxPerWorld)),
-    desiredHeight: Math.max(1, Math.round(worldHeight * targetPxPerWorld)),
-  };
 }
 
 export function createCanvasUnderlay(params: {
@@ -380,7 +253,41 @@ export function createCanvasUnderlay(params: {
     return cachedDimensionLimit;
   }
 
-  function flushAsyncUnderlayDraw(): void {
+  function resolveReadyHighResPlan(
+    expectedLoadGeneration?: number,
+  ): ReadyHighResPlanContext | null {
+    if (
+      params.isStageDestroyed() ||
+      (expectedLoadGeneration !== undefined && expectedLoadGeneration !== loadGeneration) ||
+      status !== "ready" ||
+      !currentUnderlay ||
+      !activeDocument ||
+      !activePageSize ||
+      !baseCanvas ||
+      !isUnderlayRenderableForHighRes(currentUnderlay)
+    ) {
+      return null;
+    }
+
+    const viewport = captureViewportSnapshot();
+    const plan = planHighResRender({
+      underlay: currentUnderlay,
+      pageSize: activePageSize,
+      baseCanvas,
+      viewport,
+    });
+    if (!plan) return null;
+
+    return {
+      underlay: currentUnderlay,
+      doc: activeDocument,
+      baseCanvas,
+      viewport,
+      plan,
+    };
+  }
+
+  function flushHighResDraw(): void {
     if (Konva.autoDrawEnabled) {
       params.gridLayer.draw();
     } else {
@@ -473,15 +380,16 @@ export function createCanvasUnderlay(params: {
     );
   }
 
-  async function renderHighResTile(
-    loadGen: number,
-    hiResGen: number,
-    underlay: CanvasUnderlay,
-    doc: UnderlayDocument,
-    currentBaseCanvas: HTMLCanvasElement,
-    plan: HighResRenderPlan,
-    signal: AbortSignal,
-  ): Promise<void> {
+  async function renderHighResTile(input: {
+    loadGen: number;
+    hiResGen: number;
+    underlay: CanvasUnderlay;
+    doc: UnderlayDocument;
+    baseCanvas: HTMLCanvasElement;
+    plan: HighResRenderPlan;
+    signal: AbortSignal;
+  }): Promise<void> {
+    const { loadGen, hiResGen, underlay, doc, plan, signal } = input;
     let renderCanvas: HTMLCanvasElement | null = null;
     const isStale = (): boolean =>
       params.isStageDestroyed() ||
@@ -508,11 +416,14 @@ export function createCanvasUnderlay(params: {
 
       const renderedWidthPx = Math.min(allocated.width, plan.region.width * renderScale);
       const renderedHeightPx = Math.min(allocated.height, plan.region.height * renderScale);
-      const baseCoverageWidthPx = (plan.worldWidth / underlay.width) * currentBaseCanvas.width;
-      const baseCoverageHeightPx = (plan.worldHeight / underlay.height) * currentBaseCanvas.height;
       if (
-        Math.round(renderedWidthPx) <= Math.round(baseCoverageWidthPx) &&
-        Math.round(renderedHeightPx) <= Math.round(baseCoverageHeightPx)
+        !isHighResTileSharperThanBase({
+          renderedWidthPx,
+          renderedHeightPx,
+          plan,
+          underlay,
+          baseCanvas: input.baseCanvas,
+        })
       ) {
         return;
       }
@@ -543,7 +454,7 @@ export function createCanvasUnderlay(params: {
       };
 
       applyVisualState();
-      flushAsyncUnderlayDraw();
+      flushHighResDraw();
     } catch {
       // Keep the base bitmap intact if a high-res pass is cancelled or fails.
     } finally {
@@ -559,68 +470,30 @@ export function createCanvasUnderlay(params: {
 
   function scheduleHighResRender(): void {
     clearHighResTimer();
-    if (
-      params.isStageDestroyed() ||
-      status !== "ready" ||
-      !currentUnderlay ||
-      !activeDocument ||
-      !activePageSize ||
-      !baseCanvas ||
-      !isUnderlayRenderableForHighRes(currentUnderlay)
-    ) {
-      return;
-    }
-
-    const viewport = captureViewportSnapshot();
-    const previewPlan = planHighResRender({
-      underlay: currentUnderlay,
-      pageSize: activePageSize,
-      baseCanvas,
-      viewport,
-    });
-    if (!previewPlan) return;
+    if (!resolveReadyHighResPlan()) return;
 
     const scheduledLoadGeneration = loadGeneration;
     highResDebounceTimer = setTimeout(() => {
       highResDebounceTimer = null;
-      if (
-        params.isStageDestroyed() ||
-        scheduledLoadGeneration !== loadGeneration ||
-        status !== "ready" ||
-        !currentUnderlay ||
-        !activeDocument ||
-        !activePageSize ||
-        !baseCanvas ||
-        !isUnderlayRenderableForHighRes(currentUnderlay)
-      ) {
-        return;
-      }
+      const ready = resolveReadyHighResPlan(scheduledLoadGeneration);
+      if (!ready) return;
 
-      const latestViewport = captureViewportSnapshot();
-      lastViewportSnapshot = latestViewport;
-      const plan = planHighResRender({
-        underlay: currentUnderlay,
-        pageSize: activePageSize,
-        baseCanvas,
-        viewport: latestViewport,
-      });
-      if (!plan) return;
-
+      lastViewportSnapshot = ready.viewport;
       highResGeneration += 1;
       const hiResGen = highResGeneration;
       abortActiveHighResRender();
 
       const abortController = new AbortController();
       activeHighResAbortController = abortController;
-      void renderHighResTile(
-        scheduledLoadGeneration,
+      void renderHighResTile({
+        loadGen: scheduledLoadGeneration,
         hiResGen,
-        currentUnderlay,
-        activeDocument,
-        baseCanvas,
-        plan,
-        abortController.signal,
-      );
+        underlay: ready.underlay,
+        doc: ready.doc,
+        baseCanvas: ready.baseCanvas,
+        plan: ready.plan,
+        signal: abortController.signal,
+      });
     }, UNDERLAY_HIGH_RES_DEBOUNCE_MS);
   }
 
@@ -721,7 +594,7 @@ export function createCanvasUnderlay(params: {
       lastViewportSnapshot = captureViewportSnapshot();
 
       applyVisualState();
-      flushAsyncUnderlayDraw();
+      params.gridLayer.batchDraw();
       scheduleHighResRender();
     } catch (error) {
       if (isStale()) return;
@@ -732,7 +605,7 @@ export function createCanvasUnderlay(params: {
       status = "error";
       errorCode = classifyUnderlayError(error);
       applyVisualState();
-      flushAsyncUnderlayDraw();
+      params.gridLayer.batchDraw();
     } finally {
       if (openedDoc) {
         disposeDocument(openedDoc);

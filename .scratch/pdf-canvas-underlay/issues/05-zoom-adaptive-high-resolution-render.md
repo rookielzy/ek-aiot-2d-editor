@@ -30,11 +30,12 @@
 - `packages/editor-core`：
   - `src/stage/underlayCanvasLimits.ts`：抽象公共有界离屏 canvas 分配器 `allocateBoundedBitmapCanvas`，保持基础位图 4096 px 与设备上限约束不变，新增 `UNDERLAY_DEVICE_CANVAS_PROBE_CEILING`（16384）与 `allocateUnderlayHighResBitmapCanvas` 约束高清图单轴尺寸与面积上限。
   - `src/stage/createStage/viewTransform.ts`、`src/createStage.ts`：在 `syncGridLayerViewTransform()` 增加可选 `onViewportChange` 钩子并接入 `underlay.handleViewportChange`，覆盖缩放（`wheel`/`zoomBy`/`resetView`/`fitToWorld`）、平移和 `setSize` 视口变化。
-  - `src/stage/createStage/underlay.ts`：在 `.canvas-underlay` 内位于基础位图之上新增 `listening: false` 的高清图层 `.canvas-underlay-hires-image`；交互开始立即取消待触发防抖定时器、通过 `AbortSignal` 取消在途高清渲染并释放旧高清 canvas（`width = 0; height = 0`），交互停止 150 ms 后按 `scale × devicePixelRatio` 计算可见区域与底图交集并渲染高清图覆盖到精确世界坐标位置；目标分辨率不超过基础位图（或受上限裁剪后不高于基础位图）时跳过；隐藏、`opacity === 0`、替换、移除、销毁时停止并清理高清渲染，恢复显示或正透明度时重新调度；半透明（`0 < opacity < 1`）时避免基础位图与高清图双重 alpha 叠加重影；异步高清渲染完成时立即触发 `gridLayer.draw()`（保留交互过程中的 `batchDraw` 节流）。
-  - 新增契约测试 `src/__tests__/createStage-underlay-highres.test.ts`（6 组用例），使用假渲染器与 Vitest 假计时器覆盖 150 ms 防抖时机、平移/缩放/视口变化交集、跳过条件、取消与单高清图替换、设备 canvas 尺寸/面积上限、隐藏/透明度为 0/替换/移除/销毁清理、三模式一致性与 display 管道流动 RAF 动画不受影响，并确认最大缩放保持 5×。
+  - `src/stage/createStage/underlayHighResPlan.ts`、`src/stage/createStage/underlay.ts`：拆分纯视口/PDF 几何规划逻辑（`planHighResRender`、`isHighResTileSharperThanBase`）与舞台底图控制器；在 `.canvas-underlay` 内位于基础位图之上新增 `listening: false` 的高清图层 `.canvas-underlay-hires-image`；交互开始立即取消待触发防抖定时器、通过 `AbortSignal` 取消在途高清渲染并释放旧高清 canvas（`width = 0; height = 0`），交互停止 150 ms 后按 `scale × devicePixelRatio` 计算可见区域与底图交集并渲染高清图覆盖到精确世界坐标位置；目标分辨率不超过基础位图（或受上限裁剪后不高于基础位图）时跳过；隐藏、`opacity === 0`、替换、移除、销毁时停止并清理高清渲染，恢复显示或正透明度时重新调度；半透明（`0 < opacity < 1`）时避免基础位图与高清图双重 alpha 叠加重影；高清渲染完成时立即触发 `gridLayer.draw()`（保留交互与基础位图渲染的 `batchDraw` 节流）。
+  - 抽取共享舞台底图测试辅助 `src/__tests__/helpers/underlayStageTestHelpers.ts`，新增契约测试 `src/__tests__/createStage-underlay-highres.test.ts`（21 个单场景用例），使用假渲染器与 Vitest 假计时器覆盖 150 ms 防抖时机、平移/缩放/视口变化交集、跳过条件、大图（>4096 px）基础位图截断后 0.5× 跳过与 1× 触发高清、取消与单高清图替换、设备 canvas 尺寸/面积上限、隐藏/透明度为 0/替换/移除/销毁清理、三模式一致性与 display 管道流动 RAF 动画不受影响，并确认最大缩放保持 5×。
 - 全仓验证：
-  - `packages/editor-core` 全量测试 77 文件 / 804 用例通过，包构建通过；串行全仓测试 11/11 项目全部通过；`pnpm typecheck` 11/11 通过；`pnpm lint` 0 errors；`pnpm format:check` 通过。
-- 真实浏览器验证（Vue Playground `http://localhost:5173/`，加载矢量 CAD 平面图 `sample-floorplan.pdf`，1440×900，0 控制台错误）：
-  - 0.1× 缩放：整图清晰缩小居中，无伪影；
-  - 1× 缩放：基础位图清晰展示全部 CAD 标注与设备；
-  - 5× 缩放与平移（edit / preview / display 三模式及 50% 透明度）：交互后 400 ms 首帧即清晰呈现矢量 CAD 文字、细线与圆弧，对齐零偏移，50% 透明度无重影，最大缩放锁定 5×；连续 5 次 5× 平移重渲染无卡顿与内存失控迹象（单高清 canvas 策略在 646×717 视口下将高清离屏位图稳定限制在单张视口像素量级，旧 canvas 立即清零释放；注：受 `webview_browser` 隔离 worker 限制未读取 `performance.memory` 数值）。
+  - `packages/editor-core` 全量测试 77 文件 / 819 用例通过，包构建通过；串行全仓测试 11/11 项目全部通过；`pnpm typecheck` 11/11 通过；`pnpm lint` 0 errors；`pnpm format:check` 通过。
+- 真实浏览器验证（Vue Playground `http://localhost:5173/`，加载内置矢量 CAD 机房平面图 `sample-floorplan.pdf`，1440×900，0 控制台错误）：
+  - 0.1× 缩放（[05-zoom-0.1x.png](../screenshots/05-zoom-0.1x.png)）：整图清晰缩小居中，无伪影；
+  - 1× 缩放（[05-zoom-1x.png](../screenshots/05-zoom-1x.png)）：基础位图清晰展示全部 CAD 标注与设备；
+  - 5× 缩放与平移（[05-zoom-5x.png](../screenshots/05-zoom-5x.png)、[05-zoom-5x-panned.png](../screenshots/05-zoom-5x-panned.png)、50% 透明度 [05-zoom-5x-opacity-50.png](../screenshots/05-zoom-5x-opacity-50.png)、display 模式 [05-zoom-5x-display.png](../screenshots/05-zoom-5x-display.png)）：交互后 400 ms 首帧即清晰呈现矢量 CAD 文字、细线与圆弧，对齐零偏移，50% 透明度无重影，最大缩放锁定 5×；连续 5 次 5× 平移重渲染无卡顿与内存失控迹象。
+  - 说明：受 `webview_browser` 沙箱不支持 `page.evaluate` 及跨 OS 文件上传目录隔离限制，交互式浏览器验收未直接读取 Chromium `performance.memory` 数值，也未上传独立 A0 本地文件；A0/大图（`8000 × 6000` 世界尺寸，基础位图截断 4096 px）0.5× 跳过与 1× 高清渲染及旧 canvas 清零释放均已在 `createStage-underlay-highres.test.ts` 中覆盖。

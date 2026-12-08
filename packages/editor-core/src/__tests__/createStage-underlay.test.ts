@@ -12,7 +12,6 @@ import { createStage } from "../createStage";
 import { EditorMode } from "../types/interaction";
 import {
   CanvasSizeMode,
-  CanvasUnderlayKind,
   type CanvasConfig,
   type CanvasUnderlay,
   type NodeInstance,
@@ -27,120 +26,33 @@ import {
   type UnderlayRenderPageOptions,
   type UnderlaySource,
 } from "../underlay/rendererPort";
+import {
+  createStageContainer,
+  createTestCanvasConfig,
+  createTestUnderlay,
+  flushMicrotasks,
+  installUnderlayCanvasMock,
+  mockStageContentBounds,
+  type CanvasMockLimits,
+  type UnderlayCanvasMockState,
+} from "./helpers/underlayStageTestHelpers";
 
-interface RecordedCanvasFill {
-  canvas: HTMLCanvasElement;
-  fillStyle: string | CanvasGradient | CanvasPattern;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-const recordedFills: RecordedCanvasFill[] = [];
-
-interface CanvasMockLimits {
-  maxDimension?: number;
-  maxArea?: number;
-}
-
-let mockCanvasLimits: CanvasMockLimits = {};
+let canvasMock!: UnderlayCanvasMockState;
 
 beforeEach(() => {
-  recordedFills.length = 0;
-  mockCanvasLimits = {};
-  const paintedCanvases = new WeakSet<HTMLCanvasElement>();
-  const emptyPixels = new Uint8ClampedArray(4);
-  const paintedPixels = new Uint8ClampedArray([255, 255, 255, 255]);
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
-    this: HTMLCanvasElement,
-  ) {
-    if (
-      mockCanvasLimits.maxDimension !== undefined &&
-      (this.width > mockCanvasLimits.maxDimension || this.height > mockCanvasLimits.maxDimension)
-    ) {
-      return null;
-    }
-    if (
-      mockCanvasLimits.maxArea !== undefined &&
-      this.width * this.height > mockCanvasLimits.maxArea
-    ) {
-      return null;
-    }
-    const state = { fillStyle: "#000000" as string | CanvasGradient | CanvasPattern };
-    return new Proxy(
-      {
-        canvas: this,
-        getImageData: vi.fn(() => ({
-          data: paintedCanvases.has(this) ? paintedPixels : emptyPixels,
-        })),
-        measureText: vi.fn(() => ({ width: 40 })),
-        fillRect: vi.fn((x: number, y: number, width: number, height: number) => {
-          paintedCanvases.add(this);
-          recordedFills.push({
-            canvas: this,
-            fillStyle: state.fillStyle,
-            x,
-            y,
-            width,
-            height,
-          });
-        }),
-      },
-      {
-        get: (target, property) => {
-          if (property === "fillStyle") return state.fillStyle;
-          return Reflect.get(target, property) ?? vi.fn();
-        },
-        set: (target, property, value: unknown) => {
-          if (property === "fillStyle") {
-            state.fillStyle = value as string | CanvasGradient | CanvasPattern;
-            return true;
-          }
-          return Reflect.set(target, property, value);
-        },
-      },
-    ) as unknown as CanvasRenderingContext2D;
-  });
+  canvasMock = installUnderlayCanvasMock();
 });
 
 function createContainer(width = 800, height = 600): HTMLDivElement {
-  const container = document.createElement("div");
-  Object.defineProperty(container, "clientWidth", { value: width, configurable: true });
-  Object.defineProperty(container, "clientHeight", { value: height, configurable: true });
-  document.body.append(container);
-  return container;
+  return createStageContainer(width, height);
 }
 
 function createUnderlay(overrides: Partial<CanvasUnderlay> = {}): CanvasUnderlay {
-  return {
-    kind: CanvasUnderlayKind.PDF,
-    src: "https://example.test/floorplan.pdf",
-    page: 1,
-    pageSize: { width: 720, height: 540 },
-    width: 960,
-    height: 720,
-    opacity: 0.75,
-    visible: true,
-    fileName: "floorplan.pdf",
-    ...overrides,
-  };
+  return createTestUnderlay({ opacity: 0.75, ...overrides });
 }
 
 function createCanvasConfig(overrides: Partial<CanvasConfig> = {}): CanvasConfig {
-  return {
-    sizeMode: CanvasSizeMode.FIXED,
-    fixedSize: { width: 960, height: 720 },
-    backgroundColor: "#1e293b",
-    grid: {
-      enabled: true,
-      size: 24,
-      color: "#cbd5e1",
-      opacity: 1,
-      strokeWidth: 1,
-    },
-    ...overrides,
-  };
+  return createTestCanvasConfig(overrides);
 }
 
 function createRectNode(id: string, x: number, y: number): NodeInstance {
@@ -168,28 +80,6 @@ function createRectNode(id: string, x: number, y: number): NodeInstance {
       dataBindings: [],
     },
   };
-}
-
-function mockStageContentBounds(content: HTMLDivElement, width = 800, height = 600): void {
-  Object.defineProperty(content, "clientWidth", { value: width, configurable: true });
-  Object.defineProperty(content, "clientHeight", { value: height, configurable: true });
-  vi.spyOn(content, "getBoundingClientRect").mockReturnValue({
-    x: 0,
-    y: 0,
-    left: 0,
-    top: 0,
-    width,
-    height,
-    right: width,
-    bottom: height,
-    toJSON: () => ({}),
-  });
-}
-
-async function flushMicrotasks(rounds = 8): Promise<void> {
-  for (let i = 0; i < rounds; i += 1) {
-    await Promise.resolve();
-  }
 }
 
 describe("underlay renderer port public contract", () => {
@@ -281,7 +171,7 @@ describe("createStage underlay rendering contract", () => {
     expect(renderCalls[0]?.page).toBe(1);
     expect(imageNode?.image()).toBe(renderCalls[0]?.canvas);
 
-    const whiteBackingFill = recordedFills.find(
+    const whiteBackingFill = canvasMock.recordedFills.find(
       (entry) =>
         entry.canvas === renderCalls[0]?.canvas &&
         entry.fillStyle === "#ffffff" &&
@@ -519,7 +409,7 @@ describe("createStage underlay rendering contract", () => {
       imageWidth: number;
       imageHeight: number;
     }> => {
-      mockCanvasLimits = limits;
+      canvasMock.setLimits(limits);
       let captured: { width: number; height: number; scale: number } | null = null;
       const renderer: UnderlayRenderer = {
         open: async () => ({
