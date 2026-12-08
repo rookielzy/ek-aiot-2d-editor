@@ -19,140 +19,22 @@ import {
   createTestCanvasConfig,
   createTestUnderlay,
   flushMicrotasks,
+  installUnderlayCanvasMock,
   mockStageContentBounds,
   panStage,
+  type CanvasMockLimits,
+  type RecordedCanvasOp,
 } from "./helpers/underlayStageTestHelpers";
-
-interface RecordedCanvasOp {
-  readonly kind: "fill" | "fillRect" | "drawImage" | "stroke";
-  readonly targetCanvas: HTMLCanvasElement;
-  readonly fillStyle?: string | CanvasGradient | CanvasPattern;
-  readonly strokeStyle?: string | CanvasGradient | CanvasPattern;
-  readonly globalAlpha: number;
-  readonly image?: CanvasImageSource;
-  readonly imageWidth?: number;
-  readonly imageHeight?: number;
-}
 
 interface ExportCanvasSpyState {
   readonly ops: RecordedCanvasOp[];
   readonly exportedCanvases: Array<{ canvas: HTMLCanvasElement; width: number; height: number }>;
-  setLimits: (limits: { maxDimension?: number; maxArea?: number }) => void;
+  setLimits: (limits: CanvasMockLimits) => void;
 }
 
 function installExportCanvasSpy(): ExportCanvasSpyState {
-  const ops: RecordedCanvasOp[] = [];
+  const baseMock = installUnderlayCanvasMock();
   const exportedCanvases: Array<{ canvas: HTMLCanvasElement; width: number; height: number }> = [];
-  let limits: { maxDimension?: number; maxArea?: number } = {};
-  const paintedCanvases = new WeakSet<HTMLCanvasElement>();
-  const emptyPixels = new Uint8ClampedArray(4);
-  const paintedPixels = new Uint8ClampedArray([255, 255, 255, 255]);
-
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
-    this: HTMLCanvasElement,
-  ) {
-    if (
-      limits.maxDimension !== undefined &&
-      (this.width > limits.maxDimension || this.height > limits.maxDimension)
-    ) {
-      return null;
-    }
-    if (limits.maxArea !== undefined && this.width * this.height > limits.maxArea) {
-      return null;
-    }
-
-    const state = {
-      fillStyle: "#000000" as string | CanvasGradient | CanvasPattern,
-      strokeStyle: "#000000" as string | CanvasGradient | CanvasPattern,
-      globalAlpha: 1,
-    };
-    const stack: Array<typeof state> = [];
-
-    return new Proxy(
-      {
-        canvas: this,
-        save: vi.fn(() => {
-          stack.push({ ...state });
-        }),
-        restore: vi.fn(() => {
-          const prev = stack.pop();
-          if (prev) {
-            state.fillStyle = prev.fillStyle;
-            state.strokeStyle = prev.strokeStyle;
-            state.globalAlpha = prev.globalAlpha;
-          }
-        }),
-        getImageData: vi.fn(() => ({
-          data: paintedCanvases.has(this) ? paintedPixels : emptyPixels,
-        })),
-        measureText: vi.fn(() => ({ width: 40 })),
-        fill: vi.fn(() => {
-          paintedCanvases.add(this);
-          ops.push({
-            kind: "fill",
-            targetCanvas: this,
-            fillStyle: state.fillStyle,
-            globalAlpha: state.globalAlpha,
-          });
-        }),
-        fillRect: vi.fn(() => {
-          paintedCanvases.add(this);
-          ops.push({
-            kind: "fillRect",
-            targetCanvas: this,
-            fillStyle: state.fillStyle,
-            globalAlpha: state.globalAlpha,
-          });
-        }),
-        drawImage: vi.fn((image: CanvasImageSource) => {
-          paintedCanvases.add(this);
-          const dims =
-            image instanceof HTMLCanvasElement
-              ? { imageWidth: image.width, imageHeight: image.height }
-              : {};
-          ops.push({
-            kind: "drawImage",
-            targetCanvas: this,
-            globalAlpha: state.globalAlpha,
-            image,
-            ...dims,
-          });
-        }),
-        stroke: vi.fn(() => {
-          paintedCanvases.add(this);
-          ops.push({
-            kind: "stroke",
-            targetCanvas: this,
-            strokeStyle: state.strokeStyle,
-            globalAlpha: state.globalAlpha,
-          });
-        }),
-      },
-      {
-        get: (target, property) => {
-          if (property === "fillStyle") return state.fillStyle;
-          if (property === "strokeStyle") return state.strokeStyle;
-          if (property === "globalAlpha") return state.globalAlpha;
-          return Reflect.get(target, property) ?? vi.fn();
-        },
-        set: (target, property, value: unknown) => {
-          if (property === "fillStyle") {
-            state.fillStyle = value as string | CanvasGradient | CanvasPattern;
-            return true;
-          }
-          if (property === "strokeStyle") {
-            state.strokeStyle = value as string | CanvasGradient | CanvasPattern;
-            return true;
-          }
-          if (property === "globalAlpha") {
-            state.globalAlpha = Number(value);
-            return true;
-          }
-          return Reflect.set(target, property, value);
-        },
-      },
-    ) as unknown as CanvasRenderingContext2D;
-  });
 
   vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (
     this: HTMLCanvasElement,
@@ -164,11 +46,9 @@ function installExportCanvasSpy(): ExportCanvasSpyState {
   });
 
   return {
-    ops,
+    ops: baseMock.recordedOps,
     exportedCanvases,
-    setLimits(nextLimits) {
-      limits = nextLimits;
-    },
+    setLimits: baseMock.setLimits,
   };
 }
 

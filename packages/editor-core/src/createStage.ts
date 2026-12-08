@@ -66,7 +66,6 @@ import type {
   CreateStageOptions,
   ConnectionPortEditIntent,
   ConnectionPortEditTarget,
-  ExportPngOptions,
   StageHandle,
 } from "./stage/createStage/publicTypes";
 
@@ -727,10 +726,6 @@ export function createStage(
     isStageDestroyed: () => stageDestroyed,
   });
 
-  function exportPng(options: ExportPngOptions): Promise<Blob> {
-    return pngExporter.exportPng(options);
-  }
-
   function zoomBy(multiplier: number): void {
     restoreSpatialPreviews();
     viewTransform.zoomBy(multiplier);
@@ -850,7 +845,7 @@ export function createStage(
     resetView,
     fitToWorld,
     cancelActivePreview,
-    exportPng,
+    exportPng: pngExporter.exportPng,
     destroy,
   };
 }

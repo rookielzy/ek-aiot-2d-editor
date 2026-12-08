@@ -31,3 +31,10 @@
 - `packages/editor` 与 `packages/editor-react`：
   - 补齐中英文 `feedback.exportPngUnderlayRenderFailed` 并透传至 `stage` 的 `uiMessages.exportPng.underlayRenderFailed`，更新双壳层测试。
 - 全仓验证：`editor-core` / `editor` / `editor-react` 构建通过；`pnpm typecheck` 11/11 通过；`pnpm lint` 0 errors；`pnpm format:check` 通过；全仓串行 `pnpm -r --workspace-concurrency=1 test` 11/11 项目全部通过。
+
+2026-12-07：已按双轴 code-review 意见补充清理并回归验证：
+- 在 `packages/editor-core/src/stage/underlayCanvasLimits.ts` 抽取精确尺寸离屏 canvas 分配器 `allocateUnderlayExactBitmapCanvas`（统一 `UNDERLAY_PAGE_BACKING_FILL` 并复用像素回读探测以覆盖 WebKit 静默失败边界）；
+- 在 `underlay.ts` 提取 `resolveExportTargetDimensions` 消除尺寸校验重复，移除 `createStage.ts` 的 `exportPng` 中转函数；
+- 在 `packages/editor-react/src/ReactEditorShell.tsx` 补齐 `exportPng.unknownDetail` 透传以保持双壳层一致（ADR-0069）；
+- 在 `createStage-contract.test.ts` 为捕获的 `createPngExporter` 入参补充精确类型，并在 `underlayStageTestHelpers.ts` 复用公共 canvas mock。
+- 回归验证：`editor-core`（78 文件全通过）、`editor`（35 文件全通过）、`editor-react`（27 文件全通过 + 构建通过）、`pnpm typecheck`（11/11）、`pnpm lint`（0 errors）与 `pnpm format:check` 全部通过。

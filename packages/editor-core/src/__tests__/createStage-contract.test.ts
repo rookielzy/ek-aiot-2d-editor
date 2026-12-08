@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 
+interface VisibleToggleNode {
+  visible: (next?: boolean) => boolean;
+}
+
+interface CapturedPngExporterOptions {
+  setGridViewTransform?: (view: { scale: number; position: { x: number; y: number } }) => void;
+  getTransientHiddenNodes?: () => readonly VisibleToggleNode[];
+  prepareUnderlayExport?: (...args: unknown[]) => unknown;
+}
+
 interface CreateStageTestSpies {
   stageBatchDraw: ReturnType<typeof vi.fn>;
   stageDestroy: ReturnType<typeof vi.fn>;
@@ -25,7 +35,7 @@ interface CreateStageTestSpies {
   runtimeDestroy: ReturnType<typeof vi.fn>;
   hideGuides: ReturnType<typeof vi.fn>;
   exportPng: ReturnType<typeof vi.fn>;
-  pngExporterOptions: Record<string, unknown> | null;
+  pngExporterOptions: CapturedPngExporterOptions | null;
   underlayPrepareExport: ReturnType<typeof vi.fn>;
   gridSetViewTransform: ReturnType<typeof vi.fn>;
   transformerRestore: ReturnType<typeof vi.fn>;
@@ -141,7 +151,7 @@ async function setupCreateStageModule(): Promise<{
     getWorldSize: () => ({ width: 640, height: 480 }),
   }));
   vi.doMock("../stage/exportPng", () => ({
-    createPngExporter: (options: Record<string, unknown>) => {
+    createPngExporter: (options: CapturedPngExporterOptions) => {
       spies.pngExporterOptions = options;
       return { exportPng: spies.exportPng };
     },
@@ -699,9 +709,7 @@ describe("createStage contract", () => {
     const { createStage, spies } = await setupCreateStageModule();
     const stage = createStage(document.createElement("div"));
 
-    const getTransientHiddenNodes = spies.pngExporterOptions?.getTransientHiddenNodes as
-      | (() => Array<{ visible: (next?: boolean) => boolean }>)
-      | undefined;
+    const getTransientHiddenNodes = spies.pngExporterOptions?.getTransientHiddenNodes;
     expect(typeof getTransientHiddenNodes).toBe("function");
     expect(spies.pngExporterOptions?.setGridViewTransform).toBe(spies.gridSetViewTransform);
     expect(spies.pngExporterOptions?.prepareUnderlayExport).toBe(spies.underlayPrepareExport);

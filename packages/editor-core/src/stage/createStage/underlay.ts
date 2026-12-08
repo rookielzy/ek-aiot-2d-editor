@@ -15,6 +15,7 @@ import type { StageSize, StageUiMessages, StageUiTheme, StageUnderlayUiMessages 
 import {
   UNDERLAY_DEVICE_CANVAS_PROBE_CEILING,
   allocateUnderlayBaseBitmapCanvas,
+  allocateUnderlayExactBitmapCanvas,
   allocateUnderlayHighResBitmapCanvas,
   probeDeviceCanvasDimensionLimit,
   type ProbedCanvasDimensionLimit,
@@ -105,6 +106,20 @@ function resolveUnderlayRenderFailedMessage(messages: StageUiMessages["exportPng
     DEFAULT_STAGE_UI_MESSAGES.exportPng.underlayRenderFailed ??
     messages.unknownDetail
   );
+}
+
+function resolveExportTargetDimensions(params: {
+  underlay: CanvasUnderlay;
+  pixelRatio: number;
+  maxExportCanvasSize: number;
+  tooLargeMessage: string;
+}): { width: number; height: number } {
+  const width = Math.max(1, Math.round(params.underlay.width * params.pixelRatio));
+  const height = Math.max(1, Math.round(params.underlay.height * params.pixelRatio));
+  if (width > params.maxExportCanvasSize || height > params.maxExportCanvasSize) {
+    throw new Error(params.tooLargeMessage);
+  }
+  return { width, height };
 }
 
 function resolveErrorMessage(
@@ -737,11 +752,12 @@ export function createCanvasUnderlay(params: {
     const { pixelRatio, maxExportCanvasSize } = options;
 
     if (currentUnderlay && currentUnderlay.visible) {
-      const initialTargetWidth = Math.max(1, Math.round(currentUnderlay.width * pixelRatio));
-      const initialTargetHeight = Math.max(1, Math.round(currentUnderlay.height * pixelRatio));
-      if (initialTargetWidth > maxExportCanvasSize || initialTargetHeight > maxExportCanvasSize) {
-        throw new Error(params.getUiMessages().exportPng.canvasTooLarge);
-      }
+      resolveExportTargetDimensions({
+        underlay: currentUnderlay,
+        pixelRatio,
+        maxExportCanvasSize,
+        tooLargeMessage: params.getUiMessages().exportPng.canvasTooLarge,
+      });
     }
 
     while (status === "loading" && activeLoadPromise) {
@@ -762,11 +778,12 @@ export function createCanvasUnderlay(params: {
     const exportMessages = uiMessages.exportPng;
     const underlayMessages = resolveUnderlayMessages(uiMessages);
 
-    const targetWidth = Math.max(1, Math.round(currentUnderlay.width * pixelRatio));
-    const targetHeight = Math.max(1, Math.round(currentUnderlay.height * pixelRatio));
-    if (targetWidth > maxExportCanvasSize || targetHeight > maxExportCanvasSize) {
-      throw new Error(exportMessages.canvasTooLarge);
-    }
+    const { width: targetWidth, height: targetHeight } = resolveExportTargetDimensions({
+      underlay: currentUnderlay,
+      pixelRatio,
+      maxExportCanvasSize,
+      tooLargeMessage: exportMessages.canvasTooLarge,
+    });
 
     if (status === "no-renderer") {
       throw new Error(underlayMessages.rendererUnavailable);
@@ -788,21 +805,15 @@ export function createCanvasUnderlay(params: {
       throw new Error(resolveUnderlayRenderFailedMessage(exportMessages));
     }
 
-    const exportCanvas = document.createElement("canvas");
-    exportCanvas.width = targetWidth;
-    exportCanvas.height = targetHeight;
-    if (exportCanvas.width !== targetWidth || exportCanvas.height !== targetHeight) {
-      releaseCanvas(exportCanvas);
+    const allocated = allocateUnderlayExactBitmapCanvas({
+      width: targetWidth,
+      height: targetHeight,
+      dimensionLimit: getDimensionLimit(),
+    });
+    if (!allocated) {
       throw new Error(exportMessages.canvasTooLarge);
     }
-    const ctx = exportCanvas.getContext("2d");
-    if (ctx) {
-      ctx.fillStyle = LOADING_PLACEHOLDER_FILL;
-      ctx.fillRect(0, 0, targetWidth, targetHeight);
-    } else if (getDimensionLimit().canProbe) {
-      releaseCanvas(exportCanvas);
-      throw new Error(exportMessages.canvasTooLarge);
-    }
+    const exportCanvas = allocated.canvas;
 
     const abortController = new AbortController();
     activeExportAbortControllers.add(abortController);

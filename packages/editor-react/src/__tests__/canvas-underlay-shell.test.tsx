@@ -657,6 +657,7 @@ describe("ReactEditorShell canvas underlay management", () => {
           },
           feedback: {
             exportPngUnderlayRenderFailed: "Failed to render underlay",
+            exportPngUnknownDetail: "Unknown export error",
           },
         }}
       />,
@@ -669,6 +670,7 @@ describe("ReactEditorShell canvas underlay management", () => {
     expect(capturedOptions?.uiMessages?.exportPng?.underlayRenderFailed).toBe(
       "Failed to render underlay",
     );
+    expect(capturedOptions?.uiMessages?.exportPng?.unknownDetail).toBe("Unknown export error");
   });
 
   it("restores focus to trigger on Escape cancel and resets page input when dialog reopens", async () => {

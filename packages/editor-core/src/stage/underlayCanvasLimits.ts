@@ -1,5 +1,6 @@
 export const UNDERLAY_BASE_BITMAP_MAX_DIMENSION = 4096;
 export const UNDERLAY_DEVICE_CANVAS_PROBE_CEILING = 16384;
+const UNDERLAY_PAGE_BACKING_FILL = "#ffffff";
 
 export interface ProbedCanvasDimensionLimit {
   readonly maxDimension: number;
@@ -25,7 +26,7 @@ function testCanvasAllocation(
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
   try {
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = UNDERLAY_PAGE_BACKING_FILL;
     ctx.fillRect(width - 1, height - 1, 1, 1);
     const sample = ctx.getImageData(width - 1, height - 1, 1, 1);
     return sample.data[3] !== 0 ? ctx : null;
@@ -112,7 +113,7 @@ function allocateBoundedBitmapCanvas(params: {
     canvas.height = height;
     const ctx = canvas.getContext("2d");
     if (ctx) {
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = UNDERLAY_PAGE_BACKING_FILL;
       ctx.fillRect(0, 0, width, height);
     }
     return { canvas, width, height };
@@ -135,7 +136,7 @@ function allocateBoundedBitmapCanvas(params: {
   }
 
   if (acceptedCtx) {
-    acceptedCtx.fillStyle = "#ffffff";
+    acceptedCtx.fillStyle = UNDERLAY_PAGE_BACKING_FILL;
     acceptedCtx.fillRect(0, 0, width, height);
   } else {
     canvas.width = width;
@@ -188,4 +189,47 @@ export function allocateUnderlayHighResBitmapCanvas(params: {
     maxDimension: params.dimensionLimit.maxDimension,
     canProbe: params.dimensionLimit.canProbe,
   });
+}
+
+/**
+ * Allocates an offscreen canvas at exact export pixel dimensions, verifying
+ * backing-store allocation (including silent WebKit drops when probing is
+ * supported) and painting a white backing. Returns `null` if the device cannot
+ * allocate the requested dimensions.
+ */
+export function allocateUnderlayExactBitmapCanvas(params: {
+  width: number;
+  height: number;
+  dimensionLimit: ProbedCanvasDimensionLimit;
+}): AllocatedUnderlayBitmapCanvas | null {
+  const width = Math.max(1, Math.round(params.width));
+  const height = Math.max(1, Math.round(params.height));
+  const canvas = document.createElement("canvas");
+
+  if (!params.dimensionLimit.canProbe) {
+    canvas.width = width;
+    canvas.height = height;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = 0;
+      canvas.height = 0;
+      return null;
+    }
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = UNDERLAY_PAGE_BACKING_FILL;
+      ctx.fillRect(0, 0, width, height);
+    }
+    return { canvas, width, height };
+  }
+
+  const acceptedCtx = testCanvasAllocation(canvas, width, height);
+  if (!acceptedCtx) {
+    canvas.width = 0;
+    canvas.height = 0;
+    return null;
+  }
+
+  acceptedCtx.fillStyle = UNDERLAY_PAGE_BACKING_FILL;
+  acceptedCtx.fillRect(0, 0, width, height);
+  return { canvas, width, height };
 }

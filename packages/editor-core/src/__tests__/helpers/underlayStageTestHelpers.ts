@@ -21,6 +21,17 @@ export interface RecordedCanvasFill {
   height: number;
 }
 
+export interface RecordedCanvasOp {
+  readonly kind: "fill" | "fillRect" | "drawImage" | "stroke";
+  readonly targetCanvas: HTMLCanvasElement;
+  readonly fillStyle?: string | CanvasGradient | CanvasPattern;
+  readonly strokeStyle?: string | CanvasGradient | CanvasPattern;
+  readonly globalAlpha: number;
+  readonly image?: CanvasImageSource;
+  readonly imageWidth?: number;
+  readonly imageHeight?: number;
+}
+
 export interface CanvasMockLimits {
   maxDimension?: number;
   maxArea?: number;
@@ -28,11 +39,13 @@ export interface CanvasMockLimits {
 
 export interface UnderlayCanvasMockState {
   readonly recordedFills: RecordedCanvasFill[];
+  readonly recordedOps: RecordedCanvasOp[];
   setLimits: (limits: CanvasMockLimits) => void;
 }
 
 export function installUnderlayCanvasMock(): UnderlayCanvasMockState {
   const recordedFills: RecordedCanvasFill[] = [];
+  const recordedOps: RecordedCanvasOp[] = [];
   let limits: CanvasMockLimits = {};
   const paintedCanvases = new WeakSet<HTMLCanvasElement>();
   const emptyPixels = new Uint8ClampedArray(4);
@@ -50,14 +63,39 @@ export function installUnderlayCanvasMock(): UnderlayCanvasMockState {
     if (limits.maxArea !== undefined && this.width * this.height > limits.maxArea) {
       return null;
     }
-    const state = { fillStyle: "#000000" as string | CanvasGradient | CanvasPattern };
+    const state = {
+      fillStyle: "#000000" as string | CanvasGradient | CanvasPattern,
+      strokeStyle: "#000000" as string | CanvasGradient | CanvasPattern,
+      globalAlpha: 1,
+    };
+    const stack: Array<typeof state> = [];
     return new Proxy(
       {
         canvas: this,
+        save: vi.fn(() => {
+          stack.push({ ...state });
+        }),
+        restore: vi.fn(() => {
+          const prev = stack.pop();
+          if (prev) {
+            state.fillStyle = prev.fillStyle;
+            state.strokeStyle = prev.strokeStyle;
+            state.globalAlpha = prev.globalAlpha;
+          }
+        }),
         getImageData: vi.fn(() => ({
           data: paintedCanvases.has(this) ? paintedPixels : emptyPixels,
         })),
         measureText: vi.fn(() => ({ width: 40 })),
+        fill: vi.fn(() => {
+          paintedCanvases.add(this);
+          recordedOps.push({
+            kind: "fill",
+            targetCanvas: this,
+            fillStyle: state.fillStyle,
+            globalAlpha: state.globalAlpha,
+          });
+        }),
         fillRect: vi.fn((x: number, y: number, width: number, height: number) => {
           paintedCanvases.add(this);
           recordedFills.push({
@@ -68,16 +106,55 @@ export function installUnderlayCanvasMock(): UnderlayCanvasMockState {
             width,
             height,
           });
+          recordedOps.push({
+            kind: "fillRect",
+            targetCanvas: this,
+            fillStyle: state.fillStyle,
+            globalAlpha: state.globalAlpha,
+          });
+        }),
+        drawImage: vi.fn((image: CanvasImageSource) => {
+          paintedCanvases.add(this);
+          const dims =
+            image instanceof HTMLCanvasElement
+              ? { imageWidth: image.width, imageHeight: image.height }
+              : {};
+          recordedOps.push({
+            kind: "drawImage",
+            targetCanvas: this,
+            globalAlpha: state.globalAlpha,
+            image,
+            ...dims,
+          });
+        }),
+        stroke: vi.fn(() => {
+          paintedCanvases.add(this);
+          recordedOps.push({
+            kind: "stroke",
+            targetCanvas: this,
+            strokeStyle: state.strokeStyle,
+            globalAlpha: state.globalAlpha,
+          });
         }),
       },
       {
         get: (target, property) => {
           if (property === "fillStyle") return state.fillStyle;
+          if (property === "strokeStyle") return state.strokeStyle;
+          if (property === "globalAlpha") return state.globalAlpha;
           return Reflect.get(target, property) ?? vi.fn();
         },
         set: (target, property, value: unknown) => {
           if (property === "fillStyle") {
             state.fillStyle = value as string | CanvasGradient | CanvasPattern;
+            return true;
+          }
+          if (property === "strokeStyle") {
+            state.strokeStyle = value as string | CanvasGradient | CanvasPattern;
+            return true;
+          }
+          if (property === "globalAlpha") {
+            state.globalAlpha = Number(value);
             return true;
           }
           return Reflect.set(target, property, value);
@@ -88,6 +165,7 @@ export function installUnderlayCanvasMock(): UnderlayCanvasMockState {
 
   return {
     recordedFills,
+    recordedOps,
     setLimits(nextLimits: CanvasMockLimits): void {
       limits = nextLimits;
     },

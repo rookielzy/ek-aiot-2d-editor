@@ -539,6 +539,7 @@ function ReactEditorShellContent({
       exportPng: {
         ...DEFAULT_STAGE_UI_MESSAGES.exportPng,
         underlayRenderFailed: messages.feedback.exportPngUnderlayRenderFailed,
+        unknownDetail: messages.feedback.exportPngUnknownDetail,
       },
       underlay: baseUnderlay,
     };
