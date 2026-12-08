@@ -5,21 +5,20 @@ import {
   parseAgentEditorToolResultV4,
   type AgentEditorToolCall,
   type AgentEditorToolResult,
-  type CanvasUnderlaySummary,
   type TopologyModelToolCall,
   type TopologyAgentEditorToolResult,
 } from "@ek-aiot/agent-protocol";
-import type {
-  AgentClientToolExecutionContext,
-  EditorToolCanvasUnderlay,
-  EditorToolCommand,
-  EditorToolCommandResult,
-  EditorToolConnectionPort,
-  EditorToolMaterial,
-  EditorToolNode,
-  EditorToolPort,
-  EditorToolExecutorPort,
-  EditorToolTopologicalConnection,
+import {
+  createEditorToolCanvasUnderlayObservation,
+  type AgentClientToolExecutionContext,
+  type EditorToolCommand,
+  type EditorToolCommandResult,
+  type EditorToolConnectionPort,
+  type EditorToolMaterial,
+  type EditorToolNode,
+  type EditorToolPort,
+  type EditorToolExecutorPort,
+  type EditorToolTopologicalConnection,
 } from "./tool-port";
 
 export interface CreateEditorToolExecutorOptions<TDocument> {
@@ -173,19 +172,6 @@ function haveCompatiblePortSemantics(
     source.category === target.category &&
     (source.medium === undefined || target.medium === undefined || source.medium === target.medium)
   );
-}
-
-function projectCanvasUnderlay(
-  underlay: Readonly<EditorToolCanvasUnderlay> | undefined,
-): CanvasUnderlaySummary | null {
-  if (!underlay) return null;
-  return {
-    kind: underlay.kind,
-    width: underlay.width,
-    height: underlay.height,
-    page: underlay.page,
-    visible: underlay.visible,
-  };
 }
 
 function pageOffset(cursor: string | undefined): number | undefined {
@@ -371,7 +357,9 @@ export function createEditorToolExecutor<TDocument>(
     const current = snapshot();
     const nodeCount = current.nodes.length;
     const selectedCount = current.selectedNodeIds.length;
-    const underlay = projectCanvasUnderlay(current.canvas.underlay);
+    const underlay = current.canvas.underlay
+      ? createEditorToolCanvasUnderlayObservation(current.canvas.underlay)
+      : null;
     return parseAgentEditorToolResult({
       toolCallId: toolCall.toolCallId,
       name: toolCall.name,
@@ -412,7 +400,9 @@ export function createEditorToolExecutor<TDocument>(
       else if (field === "snapping") {
         settings.snapping = { enabled: current.snapping.enabled };
       } else if (field === "underlay") {
-        settings.underlay = projectCanvasUnderlay(canvas.underlay);
+        settings.underlay = canvas.underlay
+          ? createEditorToolCanvasUnderlayObservation(canvas.underlay)
+          : null;
       }
     }
     return parseAgentEditorToolResult({

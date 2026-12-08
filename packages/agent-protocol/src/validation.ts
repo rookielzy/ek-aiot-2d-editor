@@ -20,6 +20,7 @@ import {
   agentStreamItemSchema,
   agentStreamItemV1Schema,
   agentStreamItemV2Schema,
+  canvasUnderlaySummarySchema,
   type AgentCapabilities,
   type AgentCapabilitiesV1,
   type AgentCommand,
@@ -38,6 +39,7 @@ import {
   type AgentStreamItem,
   type AgentStreamItemV1,
   type AgentStreamItemV2,
+  type CanvasUnderlaySummary,
 } from "./schemas.js";
 
 const ajv = new Ajv({ allErrors: true, strict: true });
@@ -60,6 +62,7 @@ const validatePlanToolCall = ajv.compile(agentPlanToolCallSchema);
 const validateStreamItem = ajv.compile(agentStreamItemSchema);
 const validateStreamItemV1 = ajv.compile(agentStreamItemV1Schema);
 const validateStreamItemV2 = ajv.compile(agentStreamItemV2Schema);
+const validateCanvasUnderlaySummary = ajv.compile(canvasUnderlaySummarySchema);
 
 export class AgentProtocolValidationError extends Error {
   readonly errors: readonly ErrorObject[];
@@ -156,4 +159,21 @@ export function parseAgentStreamItemV1(value: unknown): AgentStreamItemV1 {
 
 export function parseAgentStreamItemV2(value: unknown): AgentStreamItemV2 {
   return parseWithSchema(value, "Agent stream item v2", validateStreamItemV2);
+}
+
+export function parseCanvasUnderlaySummary(value: unknown): CanvasUnderlaySummary {
+  return parseWithSchema(value, "Canvas underlay summary", validateCanvasUnderlaySummary);
+}
+
+export function projectCanvasUnderlaySummary(value: unknown): CanvasUnderlaySummary | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const candidate = value as Record<string, unknown>;
+  const projected = {
+    kind: candidate.kind,
+    width: candidate.width,
+    height: candidate.height,
+    page: candidate.page,
+    visible: candidate.visible,
+  };
+  return validateCanvasUnderlaySummary(projected) ? (projected as CanvasUnderlaySummary) : null;
 }

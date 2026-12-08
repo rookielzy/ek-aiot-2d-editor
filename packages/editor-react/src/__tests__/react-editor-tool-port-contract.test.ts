@@ -8,6 +8,7 @@ import { createEditorToolExecutor } from "@ek-aiot/2d-editor-agent";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  createContractCanvasUnderlay,
   defineEditorToolPortContract,
   type EditorToolPortContractUnderlayFixture,
 } from "../../../editor-agent/src/__tests__/contracts/editor-tool-port-contract";
@@ -277,20 +278,7 @@ function createHarness({
           ...baseDocument.canvas,
           sizeMode: "fixed",
           fixedSize: { width: underlay.width, height: underlay.height },
-          underlay: {
-            kind: "pdf",
-            src: underlay.src,
-            page: underlay.page,
-            pageSize: {
-              width: (underlay.width * 72) / 96,
-              height: (underlay.height * 72) / 96,
-            },
-            width: underlay.width,
-            height: underlay.height,
-            opacity: underlay.opacity ?? 1,
-            visible: underlay.visible,
-            ...(underlay.fileName === undefined ? {} : { fileName: underlay.fileName }),
-          },
+          underlay: createContractCanvasUnderlay(underlay),
         },
       }
     : baseDocument;

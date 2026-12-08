@@ -34,3 +34,9 @@
   - `model-context.ts` 在 `WorkspaceSummaryContext` 中保留有界、脱敏的 `underlay` 字段（过滤任何意外 `src`）；在 `model-context.test.ts` 与 `deepseek-model.test.ts` 中验证模型上下文投影与 DeepSeek 工具目录/校验边界。
 - 视觉快照核对：当前仓库尚无已实现的 Agent 视觉快照工具（ADR-0046），按本票约束未新增视觉快照能力。
 - 全仓验证：`agent-protocol` / `editor-agent` / `editor` / `editor-react` 构建通过；`pnpm typecheck` 11/11 通过；`pnpm lint` 0 errors；`pnpm format:check` 通过；串行全仓测试 `pnpm -r --workspace-concurrency=1 test` 11/11 项目全部通过（`agent-protocol` 185/185、`agent-server` 87 passed / 2 external-env files skipped、`editor-agent` 42/42、`editor-core` 837/837、`editor` 249/249、`editor-pdf` 10/10、`editor-react` 218/218、`playground` 17/17、`react-playground` 13/13、`http-dataset-server` 3/3）。
+
+2026-12-07：已按双轴 code-review 意见完成清理并回归验证：
+- 在 `packages/agent-protocol/src/validation.ts` 中基于 `canvasUnderlaySummarySchema` 编译 Ajv 校验器，导出 `parseCanvasUnderlaySummary` 与 `projectCanvasUnderlaySummary`，移除 `apps/agent-server/src/model-context.ts` 中的手写字段校验（遵守 `GLOSSARY.md` 原生 JSON Schema 唯一事实源约束）；
+- 在 `packages/editor-agent/src/tool-port.ts` 中将 `EditorToolCanvasUnderlay` 别名为 `CanvasUnderlaySummary` 并抽取 `createEditorToolCanvasUnderlayObservation`，在 `tool-port.ts` 与 `editor-tool-executor.ts` 中复用同一 5 字段白名单投影；
+- 在 `packages/editor-agent/src/__tests__/contracts/editor-tool-port-contract.ts` 中抽取 `createContractCanvasUnderlay` 供 Vue 与 React 契约测试复用。
+- 回归验证：`agent-protocol` / `editor-agent` / `editor` / `editor-react` 构建与单测、`apps/agent-server` 单测、`pnpm typecheck`（11/11）、`pnpm lint`（0 errors）与 `pnpm format:check` 全部通过。

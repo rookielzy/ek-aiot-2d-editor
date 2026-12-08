@@ -199,6 +199,8 @@ export {
   parseAgentStreamItem,
   parseAgentStreamItemV1,
   parseAgentStreamItemV2,
+  parseCanvasUnderlaySummary,
+  projectCanvasUnderlaySummary,
 } from "./validation.js";
 
 export type {

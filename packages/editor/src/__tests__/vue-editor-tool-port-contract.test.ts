@@ -1,7 +1,10 @@
 import { createUuid } from "@ek-aiot/uuid";
 import { createPinia, setActivePinia } from "pinia";
 
-import { defineEditorToolPortContract } from "../../../editor-agent/src/__tests__/contracts/editor-tool-port-contract";
+import {
+  createContractCanvasUnderlay,
+  defineEditorToolPortContract,
+} from "../../../editor-agent/src/__tests__/contracts/editor-tool-port-contract";
 import { createVueEditorToolPort } from "../app/agent/editorToolExecutor";
 import { createEditorStore } from "../stores/editor.store";
 import { EditorSchemaVersion, type MaterialItem, type NodeInstance } from "../types/schema";
@@ -199,20 +202,7 @@ defineEditorToolPortContract({
               ...baseCanvas,
               sizeMode: "fixed",
               fixedSize: { width: underlay.width, height: underlay.height },
-              underlay: {
-                kind: "pdf",
-                src: underlay.src,
-                page: underlay.page,
-                pageSize: {
-                  width: (underlay.width * 72) / 96,
-                  height: (underlay.height * 72) / 96,
-                },
-                width: underlay.width,
-                height: underlay.height,
-                opacity: underlay.opacity ?? 1,
-                visible: underlay.visible,
-                ...(underlay.fileName === undefined ? {} : { fileName: underlay.fileName }),
-              },
+              underlay: createContractCanvasUnderlay(underlay),
             }
           : baseCanvas,
         nodes: includeTopologyBranchTargets

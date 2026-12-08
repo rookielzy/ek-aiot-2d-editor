@@ -1,4 +1,8 @@
-import type { AgentEditorToolCall, AgentEditorToolResult } from "@ek-aiot/agent-protocol";
+import type {
+  AgentEditorToolCall,
+  AgentEditorToolResult,
+  CanvasUnderlaySummary,
+} from "@ek-aiot/agent-protocol";
 
 export interface AgentHighlightCandidate {
   candidateId: string;
@@ -186,12 +190,18 @@ export function createEditorToolTopologicalConnectionObservation(params: {
   };
 }
 
-export interface EditorToolCanvasUnderlay {
-  kind: "pdf";
-  width: number;
-  height: number;
-  page: number;
-  visible: boolean;
+export type EditorToolCanvasUnderlay = CanvasUnderlaySummary;
+
+export function createEditorToolCanvasUnderlayObservation(
+  underlay: Readonly<EditorToolCanvasUnderlay>,
+): EditorToolCanvasUnderlay {
+  return {
+    kind: underlay.kind,
+    width: underlay.width,
+    height: underlay.height,
+    page: underlay.page,
+    visible: underlay.visible,
+  };
 }
 
 export interface EditorToolCanvasSettings {
@@ -236,15 +246,7 @@ export function createEditorToolCanvasSettingsObservation(
     },
     ...(canvas.underlay === undefined
       ? {}
-      : {
-          underlay: {
-            kind: canvas.underlay.kind,
-            width: canvas.underlay.width,
-            height: canvas.underlay.height,
-            page: canvas.underlay.page,
-            visible: canvas.underlay.visible,
-          },
-        }),
+      : { underlay: createEditorToolCanvasUnderlayObservation(canvas.underlay) }),
   };
 }
 

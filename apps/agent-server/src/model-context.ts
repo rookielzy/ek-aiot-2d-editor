@@ -2,6 +2,7 @@ import {
   agentEditorToolCallSchema,
   agentPlanToolCallSchema,
   isPersistentCanvasToolName,
+  projectCanvasUnderlaySummary,
   type AgentEditorToolCall,
   type AgentEditorToolResult,
   type AgentEvent,
@@ -285,32 +286,7 @@ function historicalFacts(source: ModelContextProjectionSource, limit: number): M
 function projectWorkspaceUnderlay(value: unknown): CanvasUnderlaySummary | null | undefined {
   if (value === undefined) return undefined;
   if (value === null) return null;
-  if (typeof value !== "object" || Array.isArray(value)) return undefined;
-  const candidate = value as Record<string, unknown>;
-  if (
-    candidate.kind === "pdf" &&
-    typeof candidate.width === "number" &&
-    Number.isInteger(candidate.width) &&
-    candidate.width >= 1 &&
-    candidate.width <= 16384 &&
-    typeof candidate.height === "number" &&
-    Number.isInteger(candidate.height) &&
-    candidate.height >= 1 &&
-    candidate.height <= 16384 &&
-    typeof candidate.page === "number" &&
-    Number.isInteger(candidate.page) &&
-    candidate.page >= 1 &&
-    typeof candidate.visible === "boolean"
-  ) {
-    return {
-      kind: "pdf",
-      width: candidate.width,
-      height: candidate.height,
-      page: candidate.page,
-      visible: candidate.visible,
-    };
-  }
-  return undefined;
+  return projectCanvasUnderlaySummary(value) ?? undefined;
 }
 
 function workspaceSummary(source: ModelContextProjectionSource): WorkspaceSummaryContext | null {

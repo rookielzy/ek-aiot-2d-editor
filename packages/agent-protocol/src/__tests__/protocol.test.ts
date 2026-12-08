@@ -23,7 +23,9 @@ import {
   parseAgentStreamItem,
   parseAgentStreamItemV1,
   parseAgentStreamItemV2,
+  parseCanvasUnderlaySummary,
   persistentCanvasToolTargetIds,
+  projectCanvasUnderlaySummary,
   type AgentEditorToolCall,
 } from "../index";
 
@@ -1356,6 +1358,32 @@ describe("Agent protocol v1/v2", () => {
         },
       }),
     ).toThrowError(/Agent editor tool result/);
+
+    expect(parseCanvasUnderlaySummary(summaryWithUnderlay.data.underlay)).toEqual(
+      summaryWithUnderlay.data.underlay,
+    );
+    expect(() =>
+      parseCanvasUnderlaySummary({
+        ...summaryWithUnderlay.data.underlay,
+        src: "data:application/pdf;base64,JVBERi0xLjQ=",
+      }),
+    ).toThrowError(/Canvas underlay summary/);
+    expect(
+      projectCanvasUnderlaySummary({
+        ...summaryWithUnderlay.data.underlay,
+        src: "data:application/pdf;base64,JVBERi0xLjQ=",
+        fileName: "floorplan.pdf",
+      }),
+    ).toEqual(summaryWithUnderlay.data.underlay);
+    expect(
+      projectCanvasUnderlaySummary({
+        kind: "pdf",
+        width: 0,
+        height: 794,
+        page: 1,
+        visible: true,
+      }),
+    ).toBeNull();
   });
 
   it("accepts bounded structured editor tool results", () => {

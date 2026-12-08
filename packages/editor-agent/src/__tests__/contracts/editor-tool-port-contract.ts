@@ -19,6 +19,23 @@ export interface EditorToolPortContractUnderlayFixture {
   fileName?: string;
 }
 
+export function createContractCanvasUnderlay(underlay: EditorToolPortContractUnderlayFixture) {
+  return {
+    kind: "pdf" as const,
+    src: underlay.src,
+    page: underlay.page,
+    pageSize: {
+      width: (underlay.width * 72) / 96,
+      height: (underlay.height * 72) / 96,
+    },
+    width: underlay.width,
+    height: underlay.height,
+    opacity: underlay.opacity ?? 1,
+    visible: underlay.visible,
+    ...(underlay.fileName === undefined ? {} : { fileName: underlay.fileName }),
+  };
+}
+
 export interface EditorToolPortContractOptions<TDocument> {
   name: string;
   createHarness(options?: {
