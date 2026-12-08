@@ -1,4 +1,5 @@
 export const UNDERLAY_BASE_BITMAP_MAX_DIMENSION = 4096;
+export const UNDERLAY_DEVICE_CANVAS_PROBE_CEILING = 16384;
 
 export interface ProbedCanvasDimensionLimit {
   readonly maxDimension: number;
@@ -89,36 +90,24 @@ function clampDimensionsToLimit(
   };
 }
 
-/**
- * Allocates an offscreen canvas for the underlay base bitmap, bounded by both
- * 4096 px and the current device's canvas dimension/area limits, and paints
- * a white backing across it.
- */
-export function allocateUnderlayBaseBitmapCanvas(params: {
-  worldWidth: number;
-  worldHeight: number;
-  devicePixelRatio: number;
-  dimensionLimit: ProbedCanvasDimensionLimit;
+function allocateBoundedBitmapCanvas(params: {
+  desiredWidth: number;
+  desiredHeight: number;
+  maxDimension: number;
+  canProbe: boolean;
 }): AllocatedUnderlayBitmapCanvas {
-  const dpr =
-    Number.isFinite(params.devicePixelRatio) && params.devicePixelRatio > 0
-      ? params.devicePixelRatio
-      : 1;
-  const maxDimension = Math.min(
-    UNDERLAY_BASE_BITMAP_MAX_DIMENSION,
-    Math.max(1, Math.floor(params.dimensionLimit.maxDimension)),
-  );
+  const safeMaxDimension = Math.max(1, Math.floor(params.maxDimension));
   const initial = clampDimensionsToLimit(
-    Math.max(1, params.worldWidth) * dpr,
-    Math.max(1, params.worldHeight) * dpr,
-    maxDimension,
+    Math.max(1, params.desiredWidth),
+    Math.max(1, params.desiredHeight),
+    safeMaxDimension,
   );
 
   const canvas = document.createElement("canvas");
   let width = initial.width;
   let height = initial.height;
 
-  if (!params.dimensionLimit.canProbe) {
+  if (!params.canProbe) {
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext("2d");
@@ -154,4 +143,49 @@ export function allocateUnderlayBaseBitmapCanvas(params: {
   }
 
   return { canvas, width, height };
+}
+
+/**
+ * Allocates an offscreen canvas for the underlay base bitmap, bounded by both
+ * 4096 px and the current device's canvas dimension/area limits, and paints
+ * a white backing across it.
+ */
+export function allocateUnderlayBaseBitmapCanvas(params: {
+  worldWidth: number;
+  worldHeight: number;
+  devicePixelRatio: number;
+  dimensionLimit: ProbedCanvasDimensionLimit;
+}): AllocatedUnderlayBitmapCanvas {
+  const dpr =
+    Number.isFinite(params.devicePixelRatio) && params.devicePixelRatio > 0
+      ? params.devicePixelRatio
+      : 1;
+  const maxDimension = Math.min(
+    UNDERLAY_BASE_BITMAP_MAX_DIMENSION,
+    Math.max(1, Math.floor(params.dimensionLimit.maxDimension)),
+  );
+  return allocateBoundedBitmapCanvas({
+    desiredWidth: Math.max(1, params.worldWidth) * dpr,
+    desiredHeight: Math.max(1, params.worldHeight) * dpr,
+    maxDimension,
+    canProbe: params.dimensionLimit.canProbe,
+  });
+}
+
+/**
+ * Allocates an offscreen canvas for a zoomed high-resolution underlay tile,
+ * bounded by the current device's canvas dimension/area limits, and paints
+ * a white backing across it.
+ */
+export function allocateUnderlayHighResBitmapCanvas(params: {
+  desiredWidth: number;
+  desiredHeight: number;
+  dimensionLimit: ProbedCanvasDimensionLimit;
+}): AllocatedUnderlayBitmapCanvas {
+  return allocateBoundedBitmapCanvas({
+    desiredWidth: params.desiredWidth,
+    desiredHeight: params.desiredHeight,
+    maxDimension: params.dimensionLimit.maxDimension,
+    canProbe: params.dimensionLimit.canProbe,
+  });
 }

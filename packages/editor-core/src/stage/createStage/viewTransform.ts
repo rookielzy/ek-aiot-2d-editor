@@ -55,6 +55,7 @@ export function createViewTransform(params: {
   maxZoomScale: number;
   zoomScaleBy: number;
   onScaleChange?: () => void;
+  onViewportChange?: () => void;
 }): ViewTransformHandle {
   function setStageSize(size: StageSize): StageSize {
     const nextStageSize: StageSize = {
@@ -82,6 +83,7 @@ export function createViewTransform(params: {
     params.underlayGroup.scale({ x: scale, y: scale });
     params.underlayGroup.position(position);
     params.grid.setViewTransform({ scale, position });
+    params.onViewportChange?.();
   }
 
   function viewportToWorld(point: { x: number; y: number }): { x: number; y: number } {

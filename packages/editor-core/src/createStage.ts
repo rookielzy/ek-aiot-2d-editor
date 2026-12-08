@@ -187,6 +187,7 @@ export function createStage(
   let connectionPortEditTarget: ConnectionPortEditTarget | null = null;
   let connectionPortExitInProgress = false;
   let refreshConnectionPortOverlaysForScale = (): void => {};
+  let notifyUnderlayViewportChange = (): void => {};
 
   const agentHighlights = createAgentHighlights({
     group: agentHighlightsGroup,
@@ -215,6 +216,9 @@ export function createStage(
       pipeEdit?.applyHandleScale();
       connectionRouteEdit?.applyHandleScale();
       refreshConnectionPortOverlaysForScale();
+    },
+    onViewportChange: () => {
+      notifyUnderlayViewportChange();
     },
   });
 
@@ -249,10 +253,16 @@ export function createStage(
     gridLayer,
     renderer: options.underlayRenderer,
     resolveUnderlaySrc: options.resolveUnderlaySrc,
+    getStageSize: () => stageSize,
+    getViewTransform: () => ({
+      scale: worldGroup.scaleX(),
+      position: worldGroup.position(),
+    }),
     getUiTheme: ui.getUiTheme,
     getUiMessages: ui.getUiMessages,
     isStageDestroyed: () => stageDestroyed,
   });
+  notifyUnderlayViewportChange = underlay.handleViewportChange;
 
   const connectionPortOverlays = createConnectionPortOverlays({
     group: connectionPortOverlaysGroup,
