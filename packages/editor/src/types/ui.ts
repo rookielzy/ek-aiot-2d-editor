@@ -588,6 +588,7 @@ export interface EditorMessages {
     exportPngInvalidCanvasSize: string;
     exportPngCanvasTooLarge: string;
     exportPngCorsRequired: string;
+    exportPngUnderlayRenderFailed: string;
     exportPngUnknownDetail: string;
     readFileFailedFallback: string;
     canvasNotReady: string;

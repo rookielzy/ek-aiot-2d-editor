@@ -591,6 +591,9 @@ describe("Vue EditorShell canvas underlay management", () => {
       container.querySelector('[data-testid="canvas-underlay-section"]')?.textContent,
     ).toContain("Import PDF");
     expect(getStageOptions()?.uiMessages?.underlay?.loading).toBe("Loading underlay...");
+    expect(getStageOptions()?.uiMessages?.exportPng?.underlayRenderFailed).toBe(
+      "Failed to render underlay",
+    );
   });
 
   it("restores focus to trigger on Escape cancel and resets page input when dialog reopens", async () => {

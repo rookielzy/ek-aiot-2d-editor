@@ -3,7 +3,7 @@ import Konva from "konva";
 import type { StageUiMessages, StageUiTheme } from "../types";
 import type { TextEditOverlayHandle } from "../textEditOverlay";
 
-import { DEFAULT_STAGE_UNDERLAY_UI_MESSAGES } from "./constants";
+import { DEFAULT_STAGE_UI_MESSAGES, DEFAULT_STAGE_UNDERLAY_UI_MESSAGES } from "./constants";
 import type { NodeThemeHandle } from "./nodeTheme";
 import type { PipeEditHandle } from "./pipeEdit";
 import type { CanvasUnderlayHandle } from "./underlay";
@@ -99,6 +99,9 @@ export function createStageUi(params: {
         canvasTooLarge: nextMessages.exportPng.canvasTooLarge,
         corsRequired: nextMessages.exportPng.corsRequired,
         unknownDetail: nextMessages.exportPng.unknownDetail,
+        underlayRenderFailed:
+          nextMessages.exportPng.underlayRenderFailed ??
+          DEFAULT_STAGE_UI_MESSAGES.exportPng.underlayRenderFailed,
       },
       underlay: nextMessages.underlay
         ? { ...nextMessages.underlay }

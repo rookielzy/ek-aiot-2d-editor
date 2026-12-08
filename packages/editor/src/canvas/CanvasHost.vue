@@ -61,6 +61,7 @@ const stageUiMessages = computed(() => ({
     invalidCanvasSize: uiRuntime.messages.feedback.exportPngInvalidCanvasSize,
     canvasTooLarge: uiRuntime.messages.feedback.exportPngCanvasTooLarge,
     corsRequired: uiRuntime.messages.feedback.exportPngCorsRequired,
+    underlayRenderFailed: uiRuntime.messages.feedback.exportPngUnderlayRenderFailed,
     unknownDetail: uiRuntime.messages.feedback.exportPngUnknownDetail,
   },
   underlay: {

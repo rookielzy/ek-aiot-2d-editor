@@ -93,6 +93,10 @@ describe("createPngExporter text terminal", () => {
     const worldGroup = createWorldGroup();
     const selectionRect = createVisibleFlag(true);
     const transformerVisible = createVisibleFlag(true);
+    const pipeHandle = createVisibleFlag(true);
+    const transientOverlay = createVisibleFlag(true);
+    let pipeHandleVisibleDuringCapture: boolean | undefined;
+    let transientOverlayVisibleDuringCapture: boolean | undefined;
     let textActive = true;
     const onNodeTextPatch = vi.fn();
     const finish = vi.fn(() => {
@@ -106,7 +110,14 @@ describe("createPngExporter text terminal", () => {
     const batchDraw = vi.fn();
 
     const exporter = createPngExporter({
-      stage: { toCanvas: vi.fn(() => canvas), batchDraw } as unknown as Konva.Stage,
+      stage: {
+        toCanvas: vi.fn(() => {
+          pipeHandleVisibleDuringCapture = pipeHandle.visible();
+          transientOverlayVisibleDuringCapture = transientOverlay.visible();
+          return canvas;
+        }),
+        batchDraw,
+      } as unknown as Konva.Stage,
       background: { size: vi.fn() } as unknown as Konva.Rect,
       worldGroup: worldGroup as unknown as Konva.Group,
       worldBoundsRect: createVisibleFlag(true) as unknown as Konva.Rect,
@@ -126,6 +137,10 @@ describe("createPngExporter text terminal", () => {
       getSelectedNodeIds: () => ["text-1"],
       applySelection,
       applyTransformerForSelection,
+      getTransientHiddenNodes: () => [
+        pipeHandle as unknown as Konva.Node,
+        transientOverlay as unknown as Konva.Node,
+      ],
       getUiMessages: () => ({
         textSingleFallback: "Single",
         textMultiFallback: "Multi",
@@ -154,6 +169,10 @@ describe("createPngExporter text terminal", () => {
     expect(worldGroup.scale()).toEqual({ x: 2, y: 2 });
     expect(selectionRect.visible()).toBe(true);
     expect(transformerVisible.visible()).toBe(true);
+    expect(pipeHandleVisibleDuringCapture).toBe(false);
+    expect(transientOverlayVisibleDuringCapture).toBe(false);
+    expect(pipeHandle.visible()).toBe(true);
+    expect(transientOverlay.visible()).toBe(true);
     expect(applySelection).toHaveBeenCalledWith(["text-1"]);
     expect(applyTransformerForSelection).toHaveBeenCalledTimes(1);
     expect(batchDraw).toHaveBeenCalledTimes(1);

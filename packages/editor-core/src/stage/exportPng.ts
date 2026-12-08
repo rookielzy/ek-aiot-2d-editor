@@ -2,6 +2,7 @@ import Konva from "konva";
 
 import type { NodeRenderRef, StageSize, StageUiMessages } from "./types";
 import type { TextEditOverlayHandle } from "./textEditOverlay";
+import type { CanvasUnderlayHandle, PreparedUnderlayExport } from "./createStage/underlay";
 
 export interface PngExporterHandle {
   exportPng: (options: { pixelRatio: number }) => Promise<Blob>;
@@ -15,6 +16,32 @@ function clampExportPixelRatio(value: number): number {
   if (ratio <= 1) return 1;
   if (ratio === 2) return 2;
   return 3;
+}
+
+function validateExportDimensions(
+  worldSize: StageSize,
+  pixelRatio: number,
+  messages: StageUiMessages["exportPng"],
+): { exportWidth: number; exportHeight: number } {
+  const exportWidth = Math.trunc(worldSize.width);
+  const exportHeight = Math.trunc(worldSize.height);
+
+  if (!Number.isFinite(exportWidth) || !Number.isFinite(exportHeight)) {
+    throw new Error(messages.invalidCanvasSize);
+  }
+
+  if (exportWidth <= 0 || exportHeight <= 0) {
+    throw new Error(messages.invalidCanvasSize);
+  }
+
+  if (
+    exportWidth * pixelRatio > MAX_EXPORT_CANVAS_SIZE ||
+    exportHeight * pixelRatio > MAX_EXPORT_CANVAS_SIZE
+  ) {
+    throw new Error(messages.canvasTooLarge);
+  }
+
+  return { exportWidth, exportHeight };
 }
 
 function toPngBlob(canvas: HTMLCanvasElement, failedMessage: string): Promise<Blob> {
@@ -46,6 +73,8 @@ function normalizeExportError(error: unknown, messages: StageUiMessages["exportP
 export function createPngExporter(params: {
   stage: Konva.Stage;
   background: Konva.Rect;
+  underlayGroup?: Konva.Group;
+  setGridViewTransform?: (view: { scale: number; position: { x: number; y: number } }) => void;
   worldGroup: Konva.Group;
   worldBoundsRect: Konva.Rect;
   selectionRect: Konva.Rect;
@@ -59,46 +88,69 @@ export function createPngExporter(params: {
   getSelectedNodeIds: () => string[];
   applySelection: (ids: string[]) => void;
   applyTransformerForSelection: () => void;
+  getTransientHiddenNodes?: () => readonly Konva.Node[];
+  prepareUnderlayExport?: CanvasUnderlayHandle["prepareExport"];
   getUiMessages: () => StageUiMessages;
   textEditOverlay: TextEditOverlayHandle;
   isStageDestroyed: () => boolean;
 }): PngExporterHandle {
   async function exportPng(options: { pixelRatio: number }): Promise<Blob> {
     const pixelRatio = clampExportPixelRatio(options.pixelRatio);
-    const messages = params.getUiMessages().exportPng;
+    let messages = params.getUiMessages().exportPng;
 
     if (params.textEditOverlay.isActive()) {
       params.textEditOverlay.finish({ commit: true });
     }
     if (params.isStageDestroyed()) throw new Error(messages.unknownDetail);
 
-    const worldSize = params.getWorldSize();
-    const exportWidth = Math.trunc(worldSize.width);
-    const exportHeight = Math.trunc(worldSize.height);
+    let { exportWidth, exportHeight } = validateExportDimensions(
+      params.getWorldSize(),
+      pixelRatio,
+      messages,
+    );
 
-    if (!Number.isFinite(exportWidth) || !Number.isFinite(exportHeight)) {
-      throw new Error(messages.invalidCanvasSize);
-    }
-
-    if (exportWidth <= 0 || exportHeight <= 0) {
-      throw new Error(messages.invalidCanvasSize);
-    }
-
-    if (
-      exportWidth * pixelRatio > MAX_EXPORT_CANVAS_SIZE ||
-      exportHeight * pixelRatio > MAX_EXPORT_CANVAS_SIZE
-    ) {
-      throw new Error(messages.canvasTooLarge);
+    const preparedResult = params.prepareUnderlayExport?.({
+      pixelRatio,
+      maxExportCanvasSize: MAX_EXPORT_CANVAS_SIZE,
+    });
+    let preparedUnderlay: PreparedUnderlayExport | null;
+    if (preparedResult && "then" in preparedResult) {
+      preparedUnderlay = await preparedResult;
+      messages = params.getUiMessages().exportPng;
+      if (params.isStageDestroyed()) {
+        preparedUnderlay?.restore();
+        throw new Error(messages.unknownDetail);
+      }
+      try {
+        ({ exportWidth, exportHeight } = validateExportDimensions(
+          params.getWorldSize(),
+          pixelRatio,
+          messages,
+        ));
+      } catch (error) {
+        preparedUnderlay?.restore();
+        throw error;
+      }
+    } else {
+      preparedUnderlay = preparedResult ?? null;
     }
 
     const prevAutoDrawEnabled = Konva.autoDrawEnabled;
     const prevStageSize = { ...params.getStageSize() };
     const prevWorldPosition = { ...params.worldGroup.position() };
     const prevWorldScale = { x: params.worldGroup.scaleX(), y: params.worldGroup.scaleY() };
+    const prevUnderlayPosition = params.underlayGroup
+      ? { ...params.underlayGroup.position() }
+      : null;
+    const prevUnderlayScale = params.underlayGroup
+      ? { x: params.underlayGroup.scaleX(), y: params.underlayGroup.scaleY() }
+      : null;
     const prevWorldBoundsVisible = params.worldBoundsRect.visible();
     const prevSelectionRectVisible = params.selectionRect.visible();
     const prevVerticalGuideVisible = params.verticalGuideLine.visible();
     const prevHorizontalGuideVisible = params.horizontalGuideLine.visible();
+    const transientNodes = [...(params.getTransientHiddenNodes?.() ?? [])];
+    const prevTransientVisibilities = transientNodes.map((node) => node.visible());
     const prevSelectedNodeIds = [...params.getSelectedNodeIds()];
 
     let canvas: HTMLCanvasElement;
@@ -113,12 +165,17 @@ export function createPngExporter(params: {
       params.transformer.nodes([]);
       params.transformer.visible(false);
       for (const [, render] of params.nodeIdToRender) render.selectionOutline.visible(false);
+      for (const node of transientNodes) node.visible(false);
 
       params.setStageSize({ width: exportWidth, height: exportHeight });
       params.background.size({ width: exportWidth, height: exportHeight });
 
       params.worldGroup.position({ x: 0, y: 0 });
       params.worldGroup.scale({ x: 1, y: 1 });
+      params.underlayGroup?.position({ x: 0, y: 0 });
+      params.underlayGroup?.scale({ x: 1, y: 1 });
+      params.setGridViewTransform?.({ scale: 1, position: { x: 0, y: 0 } });
+      preparedUnderlay?.mount();
 
       canvas = params.stage.toCanvas({
         x: 0,
@@ -132,8 +189,18 @@ export function createPngExporter(params: {
     } finally {
       Konva.autoDrawEnabled = prevAutoDrawEnabled;
 
+      preparedUnderlay?.restore();
+
       params.worldGroup.position(prevWorldPosition);
       params.worldGroup.scale(prevWorldScale);
+      if (params.underlayGroup && prevUnderlayPosition && prevUnderlayScale) {
+        params.underlayGroup.position(prevUnderlayPosition);
+        params.underlayGroup.scale(prevUnderlayScale);
+      }
+      params.setGridViewTransform?.({
+        scale: prevWorldScale.x,
+        position: prevWorldPosition,
+      });
 
       params.setStageSize(prevStageSize);
       params.background.size(prevStageSize);
@@ -142,6 +209,10 @@ export function createPngExporter(params: {
       params.selectionRect.visible(prevSelectionRectVisible);
       params.verticalGuideLine.visible(prevVerticalGuideVisible);
       params.horizontalGuideLine.visible(prevHorizontalGuideVisible);
+      for (const [index, node] of transientNodes.entries()) {
+        const visible = prevTransientVisibilities[index];
+        if (typeof visible === "boolean") node.visible(visible);
+      }
       params.applySelection(prevSelectedNodeIds);
       params.applyTransformerForSelection();
 

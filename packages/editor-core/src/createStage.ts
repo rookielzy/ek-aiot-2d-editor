@@ -696,6 +696,8 @@ export function createStage(
   const pngExporter = createPngExporter({
     stage,
     background,
+    underlayGroup,
+    setGridViewTransform: grid.setViewTransform,
     worldGroup,
     worldBoundsRect,
     selectionRect,
@@ -711,36 +713,22 @@ export function createStage(
     getSelectedNodeIds: selection.getSelectedNodeIds,
     applySelection: selection.applySelection,
     applyTransformerForSelection: selection.applyTransformerForSelection,
+    getTransientHiddenNodes: () => [
+      ...(pipeEdit?.getHandles() ?? []),
+      ...(connectionRouteEdit?.getHandles() ?? []),
+      connectionPortOverlaysGroup,
+      agentHighlightsGroup,
+      pipeDraftLine,
+      topologyConnectionDraftLine,
+    ],
+    prepareUnderlayExport: underlay.prepareExport,
     getUiMessages: ui.getUiMessages,
     textEditOverlay,
     isStageDestroyed: () => stageDestroyed,
   });
 
   function exportPng(options: ExportPngOptions): Promise<Blob> {
-    const handles = [...(pipeEdit?.getHandles() ?? [])];
-    const prevVisibilities = handles.map((handle) => handle.visible());
-    const transientGroups = [
-      connectionPortOverlaysGroup,
-      agentHighlightsGroup,
-      topologyConnectionDraftLine,
-    ];
-    const prevTransientVisibilities = transientGroups.map((group) => group.visible());
-    for (const handle of handles) handle.visible(false);
-    for (const group of transientGroups) group.visible(false);
-
-    try {
-      return pngExporter.exportPng(options);
-    } finally {
-      for (const [index, handle] of handles.entries()) {
-        const visible = prevVisibilities[index];
-        if (typeof visible === "boolean") handle.visible(visible);
-      }
-      for (const [index, group] of transientGroups.entries()) {
-        const visible = prevTransientVisibilities[index];
-        if (typeof visible === "boolean") group.visible(visible);
-      }
-      stage.batchDraw();
-    }
+    return pngExporter.exportPng(options);
   }
 
   function zoomBy(multiplier: number): void {

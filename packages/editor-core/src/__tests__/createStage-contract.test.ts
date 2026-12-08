@@ -25,6 +25,9 @@ interface CreateStageTestSpies {
   runtimeDestroy: ReturnType<typeof vi.fn>;
   hideGuides: ReturnType<typeof vi.fn>;
   exportPng: ReturnType<typeof vi.fn>;
+  pngExporterOptions: Record<string, unknown> | null;
+  underlayPrepareExport: ReturnType<typeof vi.fn>;
+  gridSetViewTransform: ReturnType<typeof vi.fn>;
   transformerRestore: ReturnType<typeof vi.fn>;
   transformerDiscard: ReturnType<typeof vi.fn>;
   transformerDestroy: ReturnType<typeof vi.fn>;
@@ -110,6 +113,9 @@ async function setupCreateStageModule(): Promise<{
     runtimeDestroy: vi.fn(),
     hideGuides: vi.fn(),
     exportPng: vi.fn(async () => new Blob(["png"])),
+    pngExporterOptions: null,
+    underlayPrepareExport: vi.fn(() => null),
+    gridSetViewTransform: vi.fn(),
     transformerRestore: vi.fn(),
     transformerDiscard: vi.fn(),
     transformerDestroy: vi.fn(),
@@ -135,7 +141,10 @@ async function setupCreateStageModule(): Promise<{
     getWorldSize: () => ({ width: 640, height: 480 }),
   }));
   vi.doMock("../stage/exportPng", () => ({
-    createPngExporter: () => ({ exportPng: spies.exportPng }),
+    createPngExporter: (options: Record<string, unknown>) => {
+      spies.pngExporterOptions = options;
+      return { exportPng: spies.exportPng };
+    },
   }));
   vi.doMock("../stage/imageCache", () => ({
     createImageCache: () => ({
@@ -331,7 +340,7 @@ async function setupCreateStageModule(): Promise<{
         uiLayer: { batchDraw: vi.fn() },
         background: { fill: vi.fn(), size: vi.fn() },
         underlayGroup: {},
-        grid: { setGrid: vi.fn() },
+        grid: { setGrid: vi.fn(), setViewTransform: spies.gridSetViewTransform },
         worldGroup: {
           scaleX: vi.fn(() => 1),
         },
@@ -340,7 +349,7 @@ async function setupCreateStageModule(): Promise<{
         routeCrossingsGroup: {},
         connectionPortOverlaysGroup: transientGroup,
         agentHighlightsGroup: transientGroup,
-        pipeDraftLine: {},
+        pipeDraftLine: transientGroup,
         topologyConnectionDraftLine: transientGroup,
         selectionRect: {},
         verticalGuideLine: {},
@@ -357,6 +366,8 @@ async function setupCreateStageModule(): Promise<{
   vi.doMock("../stage/createStage/underlay", () => ({
     createCanvasUnderlay: () => ({
       setUnderlay: vi.fn(),
+      handleViewportChange: vi.fn(),
+      prepareExport: spies.underlayPrepareExport,
       refreshTheme: vi.fn(),
       refreshMessages: vi.fn(),
       destroy: vi.fn(),
@@ -684,30 +695,27 @@ describe("createStage contract", () => {
     }
   });
 
-  it("在 detached canvas Promise settle 前恢复 pipe handles 与 Stage draw", async () => {
+  it("将瞬态覆盖层、网格视图同步与底图导出准备接入 pngExporter", async () => {
     const { createStage, spies } = await setupCreateStageModule();
     const stage = createStage(document.createElement("div"));
-    let resolveBlob: (blob: Blob) => void = () => {
-      throw new Error("export resolver was not captured");
-    };
-    spies.exportPng.mockImplementationOnce(() => {
-      expect(spies.pipeHandleVisible()).toBe(false);
-      expect(spies.transientOverlaysVisible()).toBe(false);
-      return new Promise<Blob>((resolve) => {
-        resolveBlob = resolve;
-      });
-    });
-    const initialDrawCount = spies.stageBatchDraw.mock.calls.length;
 
-    const pending = stage.exportPng({ pixelRatio: 2 });
+    const getTransientHiddenNodes = spies.pngExporterOptions?.getTransientHiddenNodes as
+      | (() => Array<{ visible: (next?: boolean) => boolean }>)
+      | undefined;
+    expect(typeof getTransientHiddenNodes).toBe("function");
+    expect(spies.pngExporterOptions?.setGridViewTransform).toBe(spies.gridSetViewTransform);
+    expect(spies.pngExporterOptions?.prepareUnderlayExport).toBe(spies.underlayPrepareExport);
 
+    const hiddenNodes = getTransientHiddenNodes?.() ?? [];
+    expect(hiddenNodes.length).toBeGreaterThanOrEqual(5);
+    for (const node of hiddenNodes) node.visible(false);
+    expect(spies.pipeHandleVisible()).toBe(false);
+    expect(spies.transientOverlaysVisible()).toBe(false);
+    for (const node of hiddenNodes) node.visible(true);
     expect(spies.pipeHandleVisible()).toBe(true);
     expect(spies.transientOverlaysVisible()).toBe(true);
-    expect(spies.stageBatchDraw.mock.calls.length).toBeGreaterThan(initialDrawCount);
 
-    resolveBlob(new Blob(["png"]));
-    await expect(pending).resolves.toBeInstanceOf(Blob);
-    expect(spies.pipeHandleVisible()).toBe(true);
-    expect(spies.transientOverlaysVisible()).toBe(true);
+    await expect(stage.exportPng({ pixelRatio: 2 })).resolves.toBeInstanceOf(Blob);
+    expect(spies.exportPng).toHaveBeenCalledWith({ pixelRatio: 2 });
   });
 });

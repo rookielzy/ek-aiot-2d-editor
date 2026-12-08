@@ -20,7 +20,7 @@ import {
   type ProbedCanvasDimensionLimit,
 } from "../underlayCanvasLimits";
 
-import { DEFAULT_STAGE_UNDERLAY_UI_MESSAGES } from "./constants";
+import { DEFAULT_STAGE_UI_MESSAGES, DEFAULT_STAGE_UNDERLAY_UI_MESSAGES } from "./constants";
 import {
   isHighResTileSharperThanBase,
   isUnderlayRenderableForHighRes,
@@ -47,9 +47,22 @@ const LOADING_PLACEHOLDER_FILL = "#ffffff";
 const LOADING_PLACEHOLDER_TEXT_COLOR = "#475569";
 const UNDERLAY_HIGH_RES_DEBOUNCE_MS = 150;
 
+export interface PrepareUnderlayExportOptions {
+  readonly pixelRatio: number;
+  readonly maxExportCanvasSize: number;
+}
+
+export interface PreparedUnderlayExport {
+  mount: () => void;
+  restore: () => void;
+}
+
 export interface CanvasUnderlayHandle {
   setUnderlay: (underlay: CanvasUnderlay | undefined) => void;
   handleViewportChange: () => void;
+  prepareExport: (
+    options: PrepareUnderlayExportOptions,
+  ) => Promise<PreparedUnderlayExport | null> | null;
   refreshTheme: () => void;
   refreshMessages: () => void;
   destroy: () => void;
@@ -84,6 +97,14 @@ function classifyUnderlayError(error: unknown): UnderlayRendererErrorCode {
 
 function resolveUnderlayMessages(messages: StageUiMessages): StageUnderlayUiMessages {
   return messages.underlay ?? DEFAULT_STAGE_UNDERLAY_UI_MESSAGES;
+}
+
+function resolveUnderlayRenderFailedMessage(messages: StageUiMessages["exportPng"]): string {
+  return (
+    messages.underlayRenderFailed ??
+    DEFAULT_STAGE_UI_MESSAGES.exportPng.underlayRenderFailed ??
+    messages.unknownDetail
+  );
 }
 
 function resolveErrorMessage(
@@ -146,6 +167,16 @@ export function createCanvasUnderlay(params: {
     visible: false,
     listening: false,
   });
+  const exportImage = new Konva.Image({
+    name: "canvas-underlay-export-image",
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+    image: undefined,
+    visible: false,
+    listening: false,
+  });
   const placeholderRect = new Konva.Rect({
     name: "canvas-underlay-placeholder",
     x: 0,
@@ -170,6 +201,7 @@ export function createCanvasUnderlay(params: {
   });
   contentGroup.add(baseImage);
   contentGroup.add(highResImage);
+  contentGroup.add(exportImage);
   contentGroup.add(placeholderRect);
   contentGroup.add(placeholderText);
   params.group.add(contentGroup);
@@ -179,6 +211,8 @@ export function createCanvasUnderlay(params: {
   let activeDocument: UnderlayDocument | null = null;
   let activePageSize: UnderlaySize | null = null;
   let activeAbortController: AbortController | null = null;
+  let activeLoadPromise: Promise<void> | null = null;
+  const activeExportAbortControllers = new Set<AbortController>();
   let baseCanvas: HTMLCanvasElement | null = null;
   let highResCanvas: HTMLCanvasElement | null = null;
   let highResPlacement: HighResPlacement | null = null;
@@ -235,16 +269,29 @@ export function createCanvasUnderlay(params: {
     controller.abort();
   }
 
+  function abortActiveExports(): void {
+    if (activeExportAbortControllers.size === 0) return;
+    const controllers = [...activeExportAbortControllers];
+    activeExportAbortControllers.clear();
+    for (const controller of controllers) {
+      controller.abort();
+    }
+  }
+
   function resetActiveResources(): number {
     loadGeneration += 1;
     clearHighResState();
+    abortActiveExports();
     abortActiveLoad();
+    activeLoadPromise = null;
     disposeDocument(activeDocument);
     activeDocument = null;
     activePageSize = null;
     releaseCanvas(baseCanvas);
     baseCanvas = null;
     baseImage.image(undefined);
+    exportImage.image(undefined);
+    exportImage.visible(false);
     return loadGeneration;
   }
 
@@ -296,6 +343,7 @@ export function createCanvasUnderlay(params: {
   }
 
   function applyVisualState(): void {
+    exportImage.visible(false);
     if (!currentUnderlay || status === "empty") {
       contentGroup.visible(false);
       baseImage.visible(false);
@@ -674,7 +722,173 @@ export function createCanvasUnderlay(params: {
 
     const abortController = new AbortController();
     activeAbortController = abortController;
-    void loadBaseBitmap(generation, nextSnapshot, abortController.signal);
+    const loadPromise = loadBaseBitmap(generation, nextSnapshot, abortController.signal);
+    activeLoadPromise = loadPromise;
+    void loadPromise.finally(() => {
+      if (activeLoadPromise === loadPromise) {
+        activeLoadPromise = null;
+      }
+    });
+  }
+
+  async function renderExportUnderlay(
+    options: PrepareUnderlayExportOptions,
+  ): Promise<PreparedUnderlayExport | null> {
+    const { pixelRatio, maxExportCanvasSize } = options;
+
+    if (currentUnderlay && currentUnderlay.visible) {
+      const initialTargetWidth = Math.max(1, Math.round(currentUnderlay.width * pixelRatio));
+      const initialTargetHeight = Math.max(1, Math.round(currentUnderlay.height * pixelRatio));
+      if (initialTargetWidth > maxExportCanvasSize || initialTargetHeight > maxExportCanvasSize) {
+        throw new Error(params.getUiMessages().exportPng.canvasTooLarge);
+      }
+    }
+
+    while (status === "loading" && activeLoadPromise) {
+      await activeLoadPromise;
+      if (params.isStageDestroyed()) {
+        throw new Error(params.getUiMessages().exportPng.unknownDetail);
+      }
+    }
+
+    if (params.isStageDestroyed()) {
+      throw new Error(params.getUiMessages().exportPng.unknownDetail);
+    }
+    if (!currentUnderlay || status === "empty" || !currentUnderlay.visible) {
+      return null;
+    }
+
+    const uiMessages = params.getUiMessages();
+    const exportMessages = uiMessages.exportPng;
+    const underlayMessages = resolveUnderlayMessages(uiMessages);
+
+    const targetWidth = Math.max(1, Math.round(currentUnderlay.width * pixelRatio));
+    const targetHeight = Math.max(1, Math.round(currentUnderlay.height * pixelRatio));
+    if (targetWidth > maxExportCanvasSize || targetHeight > maxExportCanvasSize) {
+      throw new Error(exportMessages.canvasTooLarge);
+    }
+
+    if (status === "no-renderer") {
+      throw new Error(underlayMessages.rendererUnavailable);
+    }
+    if (status === "error") {
+      throw new Error(resolveErrorMessage(errorCode, underlayMessages));
+    }
+    if (status !== "ready" || !activeDocument || !activePageSize) {
+      throw new Error(resolveUnderlayRenderFailedMessage(exportMessages));
+    }
+
+    const startedLoadGeneration = loadGeneration;
+    const underlay = currentUnderlay;
+    const doc = activeDocument;
+    const pageSize = activePageSize;
+
+    const scale = Math.min(targetWidth / pageSize.width, targetHeight / pageSize.height);
+    if (!Number.isFinite(scale) || scale <= 0) {
+      throw new Error(resolveUnderlayRenderFailedMessage(exportMessages));
+    }
+
+    const exportCanvas = document.createElement("canvas");
+    exportCanvas.width = targetWidth;
+    exportCanvas.height = targetHeight;
+    if (exportCanvas.width !== targetWidth || exportCanvas.height !== targetHeight) {
+      releaseCanvas(exportCanvas);
+      throw new Error(exportMessages.canvasTooLarge);
+    }
+    const ctx = exportCanvas.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = LOADING_PLACEHOLDER_FILL;
+      ctx.fillRect(0, 0, targetWidth, targetHeight);
+    } else if (getDimensionLimit().canProbe) {
+      releaseCanvas(exportCanvas);
+      throw new Error(exportMessages.canvasTooLarge);
+    }
+
+    const abortController = new AbortController();
+    activeExportAbortControllers.add(abortController);
+    try {
+      await doc.renderPage({
+        page: underlay.page,
+        canvas: exportCanvas,
+        scale,
+        signal: abortController.signal,
+      });
+    } catch {
+      releaseCanvas(exportCanvas);
+      const latestMessages = params.getUiMessages().exportPng;
+      if (params.isStageDestroyed()) {
+        throw new Error(latestMessages.unknownDetail);
+      }
+      throw new Error(resolveUnderlayRenderFailedMessage(latestMessages));
+    } finally {
+      activeExportAbortControllers.delete(abortController);
+    }
+
+    if (params.isStageDestroyed()) {
+      releaseCanvas(exportCanvas);
+      throw new Error(params.getUiMessages().exportPng.unknownDetail);
+    }
+    if (loadGeneration !== startedLoadGeneration || !currentUnderlay) {
+      releaseCanvas(exportCanvas);
+      throw new Error(resolveUnderlayRenderFailedMessage(params.getUiMessages().exportPng));
+    }
+    if (!currentUnderlay.visible) {
+      releaseCanvas(exportCanvas);
+      return null;
+    }
+
+    let released = false;
+    let mounted = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      releaseCanvas(exportCanvas);
+    };
+
+    return {
+      mount(): void {
+        if (released || params.isStageDestroyed()) return;
+        mounted = true;
+        const activeUnderlay = currentUnderlay ?? underlay;
+        contentGroup.visible(true);
+        contentGroup.opacity(activeUnderlay.opacity);
+        baseImage.visible(false);
+        highResImage.visible(false);
+        placeholderRect.visible(false);
+        placeholderText.visible(false);
+        exportImage.x(0);
+        exportImage.y(0);
+        exportImage.width(activeUnderlay.width);
+        exportImage.height(activeUnderlay.height);
+        exportImage.image(exportCanvas);
+        exportImage.visible(true);
+      },
+      restore(): void {
+        if (mounted && !params.isStageDestroyed()) {
+          mounted = false;
+          exportImage.image(undefined);
+          exportImage.visible(false);
+          applyVisualState();
+        } else {
+          mounted = false;
+        }
+        release();
+      },
+    };
+  }
+
+  function prepareExport(
+    options: PrepareUnderlayExportOptions,
+  ): Promise<PreparedUnderlayExport | null> | null {
+    if (
+      params.isStageDestroyed() ||
+      !currentUnderlay ||
+      status === "empty" ||
+      !currentUnderlay.visible
+    ) {
+      return null;
+    }
+    return renderExportUnderlay(options);
   }
 
   function refreshPlaceholderVisual(): void {
@@ -694,6 +908,7 @@ export function createCanvasUnderlay(params: {
   return {
     setUnderlay,
     handleViewportChange,
+    prepareExport,
     refreshTheme: refreshPlaceholderVisual,
     refreshMessages: refreshPlaceholderVisual,
     destroy,

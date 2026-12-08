@@ -536,6 +536,10 @@ function ReactEditorShellContent({
         title: messages.sidebar.missingMaterialTitle,
         typePrefix: messages.sidebar.missingMaterialTypePrefix,
       },
+      exportPng: {
+        ...DEFAULT_STAGE_UI_MESSAGES.exportPng,
+        underlayRenderFailed: messages.feedback.exportPngUnderlayRenderFailed,
+      },
       underlay: baseUnderlay,
     };
     if (!uiMessages) return base;

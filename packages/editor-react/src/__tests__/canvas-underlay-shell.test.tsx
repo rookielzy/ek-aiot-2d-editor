@@ -655,6 +655,9 @@ describe("ReactEditorShell canvas underlay management", () => {
             underlayImport: "Import PDF",
             underlayStageLoading: "Loading underlay...",
           },
+          feedback: {
+            exportPngUnderlayRenderFailed: "Failed to render underlay",
+          },
         }}
       />,
     );
@@ -663,6 +666,9 @@ describe("ReactEditorShell canvas underlay management", () => {
       container.querySelector('[data-testid="canvas-underlay-section"]')?.textContent,
     ).toContain("Import PDF");
     expect(capturedOptions?.uiMessages?.underlay?.loading).toBe("Loading underlay...");
+    expect(capturedOptions?.uiMessages?.exportPng?.underlayRenderFailed).toBe(
+      "Failed to render underlay",
+    );
   });
 
   it("restores focus to trigger on Escape cancel and resets page input when dialog reopens", async () => {

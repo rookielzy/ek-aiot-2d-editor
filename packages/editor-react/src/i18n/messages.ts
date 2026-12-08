@@ -110,6 +110,7 @@ export interface ReactEditorMessages {
     exportJsonUnknownDetail: string;
     exportPngSuccess: string;
     exportPngFailedFallback: string;
+    exportPngUnderlayRenderFailed: string;
     exportPngUnknownDetail: string;
     readFileFailedFallback: string;
     canvasNotReady: string;
@@ -675,6 +676,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     exportJsonUnknownDetail: "发生未知 JSON 导出错误",
     exportPngSuccess: "已导出 PNG",
     exportPngFailedFallback: "导出失败",
+    exportPngUnderlayRenderFailed: "底图渲染失败",
     exportPngUnknownDetail: "发生未知导出错误",
     readFileFailedFallback: "无法读取文件",
     canvasNotReady: "画布未就绪",

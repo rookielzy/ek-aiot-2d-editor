@@ -47,6 +47,7 @@ export const DEFAULT_STAGE_UI_MESSAGES: StageUiMessages = {
     canvasTooLarge: "画布过大或倍率过高",
     corsRequired: "图片包含跨域资源，需配置 CORS",
     unknownDetail: "发生未知导出错误",
+    underlayRenderFailed: "底图渲染失败",
   },
   underlay: { ...DEFAULT_STAGE_UNDERLAY_UI_MESSAGES },
 };

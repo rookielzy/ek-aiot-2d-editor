@@ -40,6 +40,7 @@ export interface StageUiMessages {
     canvasTooLarge: string;
     corsRequired: string;
     unknownDetail: string;
+    underlayRenderFailed?: string;
   };
   underlay?: StageUnderlayUiMessages;
 }
