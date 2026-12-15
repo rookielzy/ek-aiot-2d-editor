@@ -276,10 +276,6 @@ export function createPostgresAgentApplication(
   const clock = options.clock ?? (() => new Date());
   const ids = options.ids ?? defaultIds;
   const protocolVersion = options.protocolVersion ?? AGENT_PROTOCOL_VERSION;
-  const conversationSettings = options.conversationSettings ?? {
-    thinkingMode: "enabled" as const,
-    reasoningEffort: "high" as const,
-  };
   const writeLeaseDurationMs = options.writeLeaseDurationMs ?? DEFAULT_WRITE_LEASE_DURATION_MS;
   if (!Number.isSafeInteger(writeLeaseDurationMs) || writeLeaseDurationMs < 1) {
     throw new Error("writeLeaseDurationMs must be a positive safe integer.");
@@ -303,6 +299,39 @@ export function createPostgresAgentApplication(
       throw new Error(`budgetLimits.${key} must be a positive integer within protocol limits.`);
     }
   }
+  for (const key of ["modelContinuations", "toolCalls"] as const) {
+    const value = options.conversationSettings?.[key];
+    if (
+      value !== undefined &&
+      (!Number.isSafeInteger(value) || value < 1 || value > budgetLimits[key])
+    ) {
+      throw new Error(
+        `conversationSettings.${key} must be a positive integer within server limits.`,
+      );
+    }
+  }
+  const conversationSettings = {
+    thinkingMode: options.conversationSettings?.thinkingMode ?? "enabled",
+    reasoningEffort: options.conversationSettings?.reasoningEffort ?? "high",
+    modelContinuations: Math.min(
+      options.conversationSettings?.modelContinuations ?? budgetLimits.modelContinuations,
+      budgetLimits.modelContinuations,
+    ),
+    toolCalls: Math.min(
+      options.conversationSettings?.toolCalls ?? budgetLimits.toolCalls,
+      budgetLimits.toolCalls,
+    ),
+  } as const;
+  const protocolConversationSettings = {
+    thinkingMode: conversationSettings.thinkingMode,
+    reasoningEffort: conversationSettings.reasoningEffort,
+    ...(options.conversationSettings?.modelContinuations === undefined
+      ? {}
+      : { modelContinuations: conversationSettings.modelContinuations }),
+    ...(options.conversationSettings?.toolCalls === undefined
+      ? {}
+      : { toolCalls: conversationSettings.toolCalls }),
+  } as const;
 
   const requestPrincipal = (principal?: AgentPrincipal): AgentPrincipal => {
     const resolvedPrincipal = principal ?? options.defaultPrincipal;
@@ -460,6 +489,8 @@ export function createPostgresAgentApplication(
             state: "active",
             thinking_mode: conversationSettings.thinkingMode,
             reasoning_effort: conversationSettings.reasoningEffort,
+            budget_model_limit: conversationSettings.modelContinuations,
+            budget_tool_limit: conversationSettings.toolCalls,
             last_used_at: occurredAt,
             created_at: occurredAt,
             updated_at: occurredAt,
@@ -475,7 +506,7 @@ export function createPostgresAgentApplication(
           correlationId: command.conversationId,
           payload: {
             title: "新会话",
-            ...(protocolVersion === 2 ? { settings: conversationSettings } : {}),
+            ...(protocolVersion === 2 ? { settings: protocolConversationSettings } : {}),
           },
         });
         await appendEvent(transaction, {
@@ -497,7 +528,15 @@ export function createPostgresAgentApplication(
 
       const conversation = await transaction
         .selectFrom("agent_conversations")
-        .select(["conversation_id", "state", "title_source", "thinking_mode", "reasoning_effort"])
+        .select([
+          "conversation_id",
+          "state",
+          "title_source",
+          "thinking_mode",
+          "reasoning_effort",
+          "budget_model_limit",
+          "budget_tool_limit",
+        ])
         .where("document_ref", "=", command.documentRef)
         .where("conversation_id", "=", command.conversationId)
         .forUpdate()
@@ -577,11 +616,48 @@ export function createPostgresAgentApplication(
             reason: "Agent conversation has an active turn.",
           });
         }
+        const modelContinuations =
+          command.payload.modelContinuations ?? conversation.budget_model_limit;
+        const toolCalls = command.payload.toolCalls ?? conversation.budget_tool_limit;
+        if (
+          !Number.isSafeInteger(modelContinuations) ||
+          !Number.isSafeInteger(toolCalls) ||
+          modelContinuations < 1 ||
+          toolCalls < 1
+        ) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            reason: "Autonomy budget values must be positive integers.",
+          });
+        }
+        if (
+          modelContinuations > budgetLimits.modelContinuations ||
+          toolCalls > budgetLimits.toolCalls
+        ) {
+          return saveAcceptance(transaction, command.documentRef, command.commandId, {
+            status: "rejected",
+            commandId: command.commandId,
+            outcome: "rejected",
+            conversationId: command.conversationId,
+            reason: "Requested autonomy budget exceeds the server limit.",
+          });
+        }
+        const nextSettings = {
+          thinkingMode: command.payload.thinkingMode,
+          reasoningEffort: command.payload.reasoningEffort,
+          modelContinuations,
+          toolCalls,
+        } as const;
         await transaction
           .updateTable("agent_conversations")
           .set({
-            thinking_mode: command.payload.thinkingMode,
-            reasoning_effort: command.payload.reasoningEffort,
+            thinking_mode: nextSettings.thinkingMode,
+            reasoning_effort: nextSettings.reasoningEffort,
+            budget_model_limit: nextSettings.modelContinuations,
+            budget_tool_limit: nextSettings.toolCalls,
             updated_at: occurredAt,
           })
           .where("document_ref", "=", command.documentRef)
@@ -1162,9 +1238,12 @@ export function createPostgresAgentApplication(
             reasoning_effort: conversation.reasoning_effort,
             generation: 0,
             batch_id: null,
-            budget_model_limit: budgetLimits.modelContinuations,
+            budget_model_limit: Math.min(
+              conversation.budget_model_limit,
+              budgetLimits.modelContinuations,
+            ),
             budget_model_used: 0,
-            budget_tool_limit: budgetLimits.toolCalls,
+            budget_tool_limit: Math.min(conversation.budget_tool_limit, budgetLimits.toolCalls),
             budget_tool_used: 0,
             budget_runtime_limit_ms: budgetLimits.runtimeMs,
             budget_runtime_used_ms: 0,
@@ -2530,9 +2609,12 @@ export function createPostgresAgentApplication(
           reasoning_effort: conversation.reasoning_effort,
           generation: 0,
           batch_id: null,
-          budget_model_limit: budgetLimits.modelContinuations,
+          budget_model_limit: Math.min(
+            conversation.budget_model_limit,
+            budgetLimits.modelContinuations,
+          ),
           budget_model_used: 0,
-          budget_tool_limit: budgetLimits.toolCalls,
+          budget_tool_limit: Math.min(conversation.budget_tool_limit, budgetLimits.toolCalls),
           budget_tool_used: 0,
           budget_runtime_limit_ms: budgetLimits.runtimeMs,
           budget_runtime_used_ms: 0,

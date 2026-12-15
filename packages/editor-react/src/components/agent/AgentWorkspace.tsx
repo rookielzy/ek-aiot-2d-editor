@@ -478,6 +478,13 @@ export function AgentWorkspace({
       setPendingSettings(undefined);
     }
   }
+  async function updateBudget(
+    key: "modelContinuations" | "toolCalls",
+    value: number,
+  ): Promise<void> {
+    if (!settings || !Number.isSafeInteger(value) || value < 1) return;
+    await updateSettings({ ...settings, [key]: value });
+  }
   const visibleConversations = snapshot.conversations.filter(
     (conversation) => conversation.status === conversationView,
   );
@@ -709,6 +716,40 @@ export function AgentWorkspace({
                 ))}
             </div>
           </fieldset>
+          <div className="ek-editor-react__agent-setting-budgets">
+            <label>
+              <span>{messages.modelContinuationsLimit}</span>
+              <input
+                type="number"
+                min={1}
+                max={settingsCapability.defaultSettings.modelContinuations ?? 24}
+                value={
+                  settings.modelContinuations ??
+                  settingsCapability.defaultSettings.modelContinuations ??
+                  24
+                }
+                disabled={settingsDisabled}
+                data-testid="agent-model-continuations-limit"
+                onChange={(event) =>
+                  void updateBudget("modelContinuations", event.currentTarget.valueAsNumber)
+                }
+              />
+            </label>
+            <label>
+              <span>{messages.toolCallsLimit}</span>
+              <input
+                type="number"
+                min={1}
+                max={settingsCapability.defaultSettings.toolCalls ?? 60}
+                value={settings.toolCalls ?? settingsCapability.defaultSettings.toolCalls ?? 60}
+                disabled={settingsDisabled}
+                data-testid="agent-tool-calls-limit"
+                onChange={(event) =>
+                  void updateBudget("toolCalls", event.currentTarget.valueAsNumber)
+                }
+              />
+            </label>
+          </div>
           {pendingSettings ? <p role="status">{messages.thinkingSaving}</p> : null}
           {settingsError ? <p role="alert">{messages.thinkingUpdateFailed}</p> : null}
         </section>

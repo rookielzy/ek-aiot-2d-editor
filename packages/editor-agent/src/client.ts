@@ -2,6 +2,8 @@ import { createUuid } from "@ek-aiot/uuid";
 import {
   AGENT_PROTOCOL_V2,
   AGENT_TOOL_CATALOG_VERSION,
+  DEFAULT_MODEL_CONTINUATIONS,
+  DEFAULT_TOOL_CALLS,
   SUPPORTED_AGENT_PROTOCOL_VERSIONS,
   isPersistentCanvasToolCall,
   negotiateAgentProtocol,
@@ -388,6 +390,8 @@ export function createAgentClient<TDocument = unknown>(
       defaultSettings: Object.freeze({
         thinkingMode: thinking.defaultMode,
         reasoningEffort: thinking.defaultEffort,
+        modelContinuations: DEFAULT_MODEL_CONTINUATIONS,
+        toolCalls: DEFAULT_TOOL_CALLS,
       }),
       update: updateConversationSettings,
     });
@@ -1095,7 +1099,10 @@ export function createAgentClient<TDocument = unknown>(
         pendingConversationSettingsEvents.set(event.causationId, true);
       }
       updateConversation(event.conversationId, {
-        settings: { ...event.payload },
+        settings: {
+          ...conversations.get(event.conversationId)?.settings,
+          ...event.payload,
+        },
         updatedAt: event.occurredAt,
       });
       syncState();

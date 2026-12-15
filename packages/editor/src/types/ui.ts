@@ -240,6 +240,8 @@ export interface EditorMessages {
     reasoningEffortLow: string;
     reasoningEffortHigh: string;
     reasoningEffortMax: string;
+    modelContinuationsLimit: string;
+    toolCallsLimit: string;
     thinkingSaving: string;
     thinkingUpdateFailed: string;
     activeConversations: string;

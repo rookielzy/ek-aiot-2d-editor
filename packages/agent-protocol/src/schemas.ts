@@ -215,6 +215,14 @@ export const agentConversationSettingsSchema = {
   properties: {
     thinkingMode: agentThinkingModeSchema,
     reasoningEffort: agentReasoningEffortSchema,
+    // Optional for backwards-compatible v2 clients. Servers persist effective
+    // values and apply their own hard budget limits when a turn starts.
+    modelContinuations: {
+      type: "integer",
+      minimum: 1,
+      maximum: DEFAULT_MODEL_CONTINUATIONS,
+    },
+    toolCalls: { type: "integer", minimum: 1, maximum: DEFAULT_TOOL_CALLS },
   },
   required: ["thinkingMode", "reasoningEffort"],
   additionalProperties: false,

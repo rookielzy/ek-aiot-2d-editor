@@ -329,6 +329,38 @@ async function updateReasoningEffort(reasoningEffort: AgentReasoningEffort): Pro
   }
 }
 
+async function updateBudget(key: "modelContinuations" | "toolCalls", value: number): Promise<void> {
+  const capability = settingsCapability.value;
+  const settings = confirmedSettings.value;
+  if (
+    !capability ||
+    !settings ||
+    settingsDisabled.value ||
+    !Number.isSafeInteger(value) ||
+    value < 1
+  ) {
+    return;
+  }
+  settingsChanging.value = true;
+  settingsError.value = undefined;
+  try {
+    const accepted = await capability.update(activeConversation.value!.id, {
+      ...settings,
+      [key]: value,
+    });
+    if (!accepted) settingsError.value = props.messages.thinkingUpdateFailed;
+  } catch {
+    settingsError.value = props.messages.thinkingUpdateFailed;
+  } finally {
+    settingsChanging.value = false;
+  }
+}
+
+function updateBudgetFromEvent(key: "modelContinuations" | "toolCalls", event: Event): void {
+  if (!(event.target instanceof HTMLInputElement)) return;
+  void updateBudget(key, event.target.valueAsNumber);
+}
+
 function keepPartialResults(): void {
   props.runtime.keepPartialResults();
 }
@@ -646,6 +678,40 @@ defineExpose({ focusCloseButton });
           </label>
         </div>
       </fieldset>
+      <div class="mt-2 grid grid-cols-2 gap-2">
+        <label class="min-w-0 text-sm text-[var(--ek-text-primary)]">
+          <span class="block truncate">{{ messages.modelContinuationsLimit }}</span>
+          <input
+            type="number"
+            min="1"
+            :max="settingsCapability?.defaultSettings.modelContinuations ?? 24"
+            :value="
+              confirmedSettings?.modelContinuations ??
+              settingsCapability?.defaultSettings.modelContinuations ??
+              24
+            "
+            :disabled="settingsDisabled"
+            data-testid="agent-model-continuations-limit"
+            class="mt-1 min-h-9 w-full rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-2"
+            @change="updateBudgetFromEvent('modelContinuations', $event)"
+          />
+        </label>
+        <label class="min-w-0 text-sm text-[var(--ek-text-primary)]">
+          <span class="block truncate">{{ messages.toolCallsLimit }}</span>
+          <input
+            type="number"
+            min="1"
+            :max="settingsCapability?.defaultSettings.toolCalls ?? 60"
+            :value="
+              confirmedSettings?.toolCalls ?? settingsCapability?.defaultSettings.toolCalls ?? 60
+            "
+            :disabled="settingsDisabled"
+            data-testid="agent-tool-calls-limit"
+            class="mt-1 min-h-9 w-full rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] px-2"
+            @change="updateBudgetFromEvent('toolCalls', $event)"
+          />
+        </label>
+      </div>
       <p v-if="settingsChanging" role="status" aria-live="polite" class="sr-only">
         {{ messages.thinkingSaving }}
       </p>

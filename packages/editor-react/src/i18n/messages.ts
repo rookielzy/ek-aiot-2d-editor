@@ -490,6 +490,8 @@ export interface ReactEditorMessages {
     reasoningEffortLow: string;
     reasoningEffortHigh: string;
     reasoningEffortMax: string;
+    modelContinuationsLimit: string;
+    toolCallsLimit: string;
     thinkingSaving: string;
     thinkingUpdateFailed: string;
 
@@ -1057,6 +1059,8 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     reasoningEffortLow: "低",
     reasoningEffortHigh: "高",
     reasoningEffortMax: "最高",
+    modelContinuationsLimit: "对话轮次上限",
+    toolCallsLimit: "工具调用上限",
     thinkingSaving: "正在保存思考设置",
     thinkingUpdateFailed: "思考设置保存失败，请重试。",
 

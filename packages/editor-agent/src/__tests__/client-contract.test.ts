@@ -185,6 +185,28 @@ describe("Agent Client Core public lifecycle", () => {
     },
   );
 
+  it("sends manually configured conversation autonomy budgets", async () => {
+    const transport = new FakeAgentTransport(v2ThinkingCapabilities);
+    const client = createAgentClient({ config: config(transport, v2ThinkingCapabilities) });
+
+    await expect(client.start()).resolves.toBe(true);
+    await expect(
+      client.getConversationSettingsCommandCapability()?.update("conversation-default", {
+        thinkingMode: "enabled",
+        reasoningEffort: "high",
+        modelContinuations: 8,
+        toolCalls: 20,
+      }),
+    ).resolves.toBe(true);
+    expect(transport.commands.at(-1)?.payload).toEqual({
+      thinkingMode: "enabled",
+      reasoningEffort: "high",
+      modelContinuations: 8,
+      toolCalls: 20,
+    });
+    client.dispose();
+  });
+
   it("projects confirmed settings across acceptance, replay, archive, restore, and deletion", async () => {
     const transport = new FakeAgentTransport(v2ThinkingCapabilities);
     transport.durableItems.push(

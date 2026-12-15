@@ -385,6 +385,25 @@ describe("Agent protocol v1/v2", () => {
     },
   );
 
+  it("accepts optional conversation autonomy budgets", () => {
+    const settings = {
+      thinkingMode: "enabled",
+      reasoningEffort: "high",
+      modelContinuations: 8,
+      toolCalls: 20,
+    } as const;
+    expect(
+      parseAgentCommandV2({
+        protocolVersion: 2,
+        commandId: "settings-budget-command",
+        commandType: "conversation.settings.update",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: settings,
+      }),
+    ).toMatchObject({ payload: settings });
+  });
+
   it("does not treat v2 conversation settings as optional v1 fields", () => {
     expect(() =>
       parseAgentCommand({

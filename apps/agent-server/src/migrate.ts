@@ -21,6 +21,7 @@ import * as sequentialReadToolsMigration from "./migrations/015-sequential-read-
 import * as agentDocumentPrincipalsMigration from "./migrations/016-agent-document-principals.js";
 import * as agentRetentionMigration from "./migrations/017-agent-retention.js";
 import * as conversationThinkingSettingsMigration from "./migrations/018-conversation-thinking-settings.js";
+import * as conversationAutonomyBudgetsMigration from "./migrations/019-conversation-autonomy-budgets.js";
 
 function createMigrationProvider(
   conversationSettings: Readonly<AgentConversationSettings>,
@@ -50,6 +51,7 @@ function createMigrationProvider(
             conversationThinkingSettingsMigration.up(database, conversationSettings),
           down: conversationThinkingSettingsMigration.down,
         },
+        "019_conversation_autonomy_budgets": conversationAutonomyBudgetsMigration,
       };
     },
   };

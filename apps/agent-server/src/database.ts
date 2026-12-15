@@ -51,6 +51,8 @@ export interface AgentConversationsTable {
   state: "active" | "archived" | "deleted";
   thinking_mode: AgentThinkingMode;
   reasoning_effort: AgentReasoningEffort;
+  budget_model_limit: number;
+  budget_tool_limit: number;
   last_used_at: MutableTimestamp;
   created_at: Timestamp;
   updated_at: MutableTimestamp;
