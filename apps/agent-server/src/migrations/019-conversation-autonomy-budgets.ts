@@ -20,9 +20,9 @@ export async function up<Database>(database: Kysely<Database>): Promise<void> {
       alter column budget_model_limit set not null,
       alter column budget_tool_limit set not null,
       add constraint agent_conversations_budget_model_limit_check
-        check (budget_model_limit between 1 and ${DEFAULT_MODEL_CONTINUATIONS}),
+        check (budget_model_limit between 1 and ${sql.lit(DEFAULT_MODEL_CONTINUATIONS)}),
       add constraint agent_conversations_budget_tool_limit_check
-        check (budget_tool_limit between 1 and ${DEFAULT_TOOL_CALLS})
+        check (budget_tool_limit between 1 and ${sql.lit(DEFAULT_TOOL_CALLS)})
   `.execute(database);
 }
 
