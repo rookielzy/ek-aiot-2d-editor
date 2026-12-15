@@ -100,8 +100,10 @@ Agent 回合唤醒任务和清理任务完成后同样保留 24 小时，之后�
 普通日志采用固定字段白名单，不记录 Cookie、API key、完整 prompt、原始 reasoning、完整
 `EditorDocument`、请求/响应 body、HTTP headers、数据库错误消息或 stack。
 
-Playground 的 Vite 代理会把 `/api/agent` 转发到 `127.0.0.1:5178`。不设置
-`VITE_AGENT_SERVER_URL` 时，playground 继续使用 Fake Transport。
+Vue 与 React Playground 的 Vite 代理会把 `/api/agent` 转发到 `127.0.0.1:5178`（可通过
+`AGENT_SERVER_PROXY_TARGET` 覆盖），并注入本地调试用的 `X-Authenticated-User-Id`（默认为
+`playground-dev`，可通过 `AGENT_DEV_USER_ID` 覆盖）。不设置 `VITE_AGENT_SERVER_URL` 时，
+playground 继续使用 Fake Transport。
 
 固定 PostgreSQL 容器验收需要 Docker：
 

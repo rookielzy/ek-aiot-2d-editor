@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { AGENT_TOOL_CATALOG_VERSION, type AgentEventSubscriber } from "@ek-aiot/agent-protocol";
 
-import { createHttpAgentTransport } from "../httpAgentTransport";
+import { createHttpAgentConfig, createHttpAgentTransport } from "../httpAgentTransport";
 
 const capabilities = {
   protocolVersion: 1,
@@ -185,6 +185,193 @@ describe("HTTP/SSE Agent transport", () => {
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(subscriber.onError).not.toHaveBeenCalled();
+    subscription.unsubscribe();
+  });
+
+  it("returns the mutated revision from createHttpAgentConfig commitAgentDocument", async () => {
+    const config = createHttpAgentConfig("playground-document-main", "/api/agent/v1");
+    const commit = await config.documentCommitAdapter?.commitAgentDocument({
+      documentRef: "playground-document-main",
+      toolCallId: "tool-call-1",
+      batchId: "batch-1",
+      fencingToken: 1,
+      expectedRevision: 2,
+      beforeRevision: 2,
+      afterRevision: 3,
+      document: {
+        schemaVersion: 3,
+        canvas: {
+          sizeMode: "fixed",
+          fixedSize: { width: 1920, height: 1080 },
+          backgroundColor: "#ffffff",
+          grid: {
+            enabled: true,
+            size: 20,
+            color: "#e2e8f0",
+            opacity: 1,
+            strokeWidth: 1,
+          },
+        },
+        nodes: [],
+        topologicalConnections: [],
+      },
+    });
+    expect(commit).toEqual({
+      commitId: "reference-commit-playground-document-main-tool-call-1",
+      revision: 3,
+    });
+  });
+
+  it("claims an unclaimed document on initial 404 event subscription and retries SSE", async () => {
+    const v2Capabilities = {
+      protocolVersion: 2,
+      toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
+      capabilities: {
+        rawReasoning: true,
+        thinking: {
+          supportedModes: ["enabled", "disabled"],
+          supportedEfforts: ["low", "high", "max"],
+          defaultMode: "enabled",
+          defaultEffort: "high",
+        },
+      },
+    } as const;
+    const createdEvent = {
+      streamItemType: "event",
+      protocolVersion: 2,
+      eventId: "event-1",
+      cursor: "postgres:1",
+      eventType: "conversation.created",
+      documentRef: "document-new",
+      conversationId: "conv-1",
+      occurredAt: "2026-12-15T02:30:00.000Z",
+      causationId: "cmd-1",
+      correlationId: "conv-1",
+      payload: {
+        title: "新会话",
+        settings: { thinkingMode: "enabled", reasoningEffort: "high" },
+      },
+    } as const;
+    const ids = ["cmd-1", "conv-1"];
+    const fetchImplementation = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(v2Capabilities))
+      .mockResolvedValueOnce(
+        Response.json({ error: "Agent resource is unavailable." }, { status: 404 }),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            status: "accepted",
+            commandId: "cmd-1",
+            outcome: "accepted",
+            conversationId: "conv-1",
+          },
+          { status: 202 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(
+                new TextEncoder().encode(
+                  `id: postgres:1\nevent: agent-stream-item\ndata: ${JSON.stringify(createdEvent)}\n\nevent: agent-caught-up\ndata: {}\n\n`,
+                ),
+              );
+              controller.close();
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+      );
+    const transport = createHttpAgentTransport({
+      baseUrl: "http://agent.example/v1",
+      fetch: fetchImplementation,
+      reconnectDelayMs: 1000,
+      createId: () => ids.shift() ?? "unexpected-id",
+    });
+
+    await transport.negotiateCapabilities({
+      supportedProtocolVersions: [1, 2],
+      toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
+    });
+    const subscriber: AgentEventSubscriber = {
+      onItem: vi.fn(),
+      onError: vi.fn(),
+      onCaughtUp: vi.fn(),
+    };
+
+    const subscription = transport.subscribe({ documentRef: "document-new" }, subscriber);
+    await vi.waitFor(() => expect(subscriber.onCaughtUp).toHaveBeenCalledOnce());
+    expect(subscriber.onItem).toHaveBeenCalledWith(createdEvent);
+    expect(subscriber.onError).not.toHaveBeenCalled();
+    expect(fetchImplementation).toHaveBeenNthCalledWith(
+      3,
+      "http://agent.example/v1/commands",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          protocolVersion: 2,
+          commandId: "cmd-1",
+          commandType: "conversation.create",
+          documentRef: "document-new",
+          conversationId: "conv-1",
+          payload: {},
+        }),
+      }),
+    );
+    subscription.unsubscribe();
+  });
+
+  it("reports a fatal error when claiming a 404 document is denied by another owner", async () => {
+    const fetchImplementation = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ error: "Agent resource is unavailable." }, { status: 404 }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ error: "Agent resource is unavailable." }, { status: 404 }),
+      );
+    const transport = createHttpAgentTransport({
+      baseUrl: "http://agent.example/v1",
+      fetch: fetchImplementation,
+      createId: () => "id-1",
+    });
+    const subscriber: AgentEventSubscriber = {
+      onItem: vi.fn(),
+      onError: vi.fn(),
+      onCaughtUp: vi.fn(),
+    };
+
+    const subscription = transport.subscribe({ documentRef: "document-other" }, subscriber);
+    await vi.waitFor(() => expect(subscriber.onError).toHaveBeenCalledOnce());
+    expect(fetchImplementation).toHaveBeenCalledTimes(2);
+    subscription.unsubscribe();
+  });
+
+  it("does not attempt to claim a document when a cursor-resumed subscription returns 404", async () => {
+    const fetchImplementation = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ error: "Agent resource is unavailable." }, { status: 404 }),
+      );
+    const transport = createHttpAgentTransport({
+      baseUrl: "http://agent.example/v1",
+      fetch: fetchImplementation,
+    });
+    const subscriber: AgentEventSubscriber = {
+      onItem: vi.fn(),
+      onError: vi.fn(),
+      onCaughtUp: vi.fn(),
+    };
+
+    const subscription = transport.subscribe(
+      { documentRef: "document-expired", afterCursor: "postgres:5" },
+      subscriber,
+    );
+    await vi.waitFor(() => expect(subscriber.onError).toHaveBeenCalledOnce());
+    expect(fetchImplementation).toHaveBeenCalledTimes(1);
     subscription.unsubscribe();
   });
 });

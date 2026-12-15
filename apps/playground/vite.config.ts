@@ -3,6 +3,10 @@ import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 
+const agentServerProxyTarget =
+  process.env.AGENT_SERVER_PROXY_TARGET?.trim() || "http://127.0.0.1:5178";
+const agentDevUserId = process.env.AGENT_DEV_USER_ID?.trim() || "playground-dev";
+
 export default defineConfig({
   plugins: [vue(), tailwindcss()],
   resolve: {
@@ -37,9 +41,14 @@ export default defineConfig({
   server: {
     proxy: {
       "/api/agent": {
-        target: "http://127.0.0.1:5178",
+        target: agentServerProxyTarget,
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api\/agent/, ""),
+        configure: (proxy) => {
+          proxy.on("proxyReq", (proxyReq) => {
+            proxyReq.setHeader("x-authenticated-user-id", agentDevUserId);
+          });
+        },
       },
       "/api/runtime": {
         target: "http://127.0.0.1:5177",

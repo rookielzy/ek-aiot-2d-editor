@@ -50,6 +50,7 @@ import {
   type UnderlayPdfSample,
 } from "../../shared/underlayDemo";
 import { createPlaygroundAgentConfig } from "../../shared/fakeAgent";
+import { createHttpAgentConfig } from "../../shared/httpAgentTransport";
 
 type LayoutControlValue = "auto" | EditorLayoutType;
 /** "auto" keeps each mode's deterministic default; the rest override the emulated service policy. */
@@ -180,10 +181,12 @@ export function App() {
     underlayStorageMode === "host-upload" ? demoUnderlayStorage.uploadUnderlay : undefined;
   const resolveUnderlaySrc =
     underlayStorageMode === "host-upload" ? demoUnderlayStorage.resolveUnderlaySrc : undefined;
-  const agentConfig = useMemo(
-    () => createPlaygroundAgentConfig("react-playground-document-main"),
-    [sampleVersion],
-  );
+  const agentConfig = useMemo(() => {
+    const agentServerUrl = import.meta.env.VITE_AGENT_SERVER_URL?.trim();
+    return agentServerUrl
+      ? createHttpAgentConfig("react-playground-document-main", agentServerUrl)
+      : createPlaygroundAgentConfig("react-playground-document-main");
+  }, [sampleVersion]);
   const runtimeMaterials = useMemo(() => createDemoMaterials(materialPreset), [materialPreset]);
   const bindingValues = useMemo<BindingValues>(() => {
     if (!bindingValuesEnabled) return {};

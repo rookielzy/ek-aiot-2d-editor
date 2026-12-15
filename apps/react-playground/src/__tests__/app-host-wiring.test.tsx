@@ -257,4 +257,42 @@ describe("react playground App host wiring", () => {
 
     await act(async () => root.unmount());
   });
+
+  it("uses the HTTP Agent transport when VITE_AGENT_SERVER_URL is configured", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({
+        protocolVersion: 2,
+        toolCatalogVersion: 4,
+        capabilities: {
+          rawReasoning: true,
+          thinking: {
+            supportedModes: ["enabled", "disabled"],
+            supportedEfforts: ["low", "high", "max"],
+            defaultMode: "enabled",
+            defaultEffort: "high",
+          },
+        },
+      }),
+    );
+    vi.stubEnv("VITE_AGENT_SERVER_URL", "/api/agent/v1");
+    try {
+      const { root } = await renderApp();
+      const agent = lastShellProps().agent;
+      expect(agent && typeof agent === "object" ? agent.documentRef : undefined).toBe(
+        "react-playground-document-main",
+      );
+      await agent?.transport?.negotiateCapabilities({
+        supportedProtocolVersions: [1, 2],
+        toolCatalogVersion: 4,
+      });
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/agent/v1/capabilities",
+        expect.objectContaining({ headers: { accept: "application/json" } }),
+      );
+      await act(async () => root.unmount());
+    } finally {
+      vi.unstubAllEnvs();
+      fetchSpy.mockRestore();
+    }
+  });
 });

@@ -2,6 +2,10 @@ import { fileURLToPath, URL } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+const agentServerProxyTarget =
+  process.env.AGENT_SERVER_PROXY_TARGET?.trim() || "http://127.0.0.1:5178";
+const agentDevUserId = process.env.AGENT_DEV_USER_ID?.trim() || "playground-dev";
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -34,6 +38,18 @@ export default defineConfig({
     dedupe: ["react", "react-dom"],
   },
   server: {
+    proxy: {
+      "/api/agent": {
+        target: agentServerProxyTarget,
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/agent/, ""),
+        configure: (proxy) => {
+          proxy.on("proxyReq", (proxyReq) => {
+            proxyReq.setHeader("x-authenticated-user-id", agentDevUserId);
+          });
+        },
+      },
+    },
     fs: {
       allow: [fileURLToPath(new URL("../../", import.meta.url))],
     },
