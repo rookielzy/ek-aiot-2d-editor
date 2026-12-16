@@ -55,8 +55,8 @@ export const READ_ONLY_EDITOR_TOOL_NAMES = [
   "history.get_summary",
   ...TOPOLOGY_READ_ONLY_EDITOR_TOOL_NAMES,
 ] as const;
-export const DEFAULT_MODEL_CONTINUATIONS = 24 as const;
-export const DEFAULT_TOOL_CALLS = 60 as const;
+export const DEFAULT_MODEL_CONTINUATIONS = 50 as const;
+export const DEFAULT_TOOL_CALLS = 200 as const;
 export const DEFAULT_RUNTIME_MS = 600_000 as const;
 
 export const agentCapabilitiesV1Schema = {

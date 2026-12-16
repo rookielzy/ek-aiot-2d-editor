@@ -22,6 +22,7 @@ import * as agentDocumentPrincipalsMigration from "./migrations/016-agent-docume
 import * as agentRetentionMigration from "./migrations/017-agent-retention.js";
 import * as conversationThinkingSettingsMigration from "./migrations/018-conversation-thinking-settings.js";
 import * as conversationAutonomyBudgetsMigration from "./migrations/019-conversation-autonomy-budgets.js";
+import * as conversationAutonomyBudgetLimitsMigration from "./migrations/020-conversation-autonomy-budget-limits.js";
 
 function createMigrationProvider(
   conversationSettings: Readonly<AgentConversationSettings>,
@@ -52,6 +53,7 @@ function createMigrationProvider(
           down: conversationThinkingSettingsMigration.down,
         },
         "019_conversation_autonomy_budgets": conversationAutonomyBudgetsMigration,
+        "020_conversation_autonomy_budget_limits": conversationAutonomyBudgetLimitsMigration,
       };
     },
   };
