@@ -684,11 +684,11 @@ defineExpose({ focusCloseButton });
           <input
             type="number"
             min="1"
-            :max="settingsCapability?.defaultSettings.modelContinuations ?? 24"
+            :max="settingsCapability?.defaultSettings.modelContinuations ?? 50"
             :value="
               confirmedSettings?.modelContinuations ??
               settingsCapability?.defaultSettings.modelContinuations ??
-              24
+              50
             "
             :disabled="settingsDisabled"
             data-testid="agent-model-continuations-limit"
@@ -701,9 +701,9 @@ defineExpose({ focusCloseButton });
           <input
             type="number"
             min="1"
-            :max="settingsCapability?.defaultSettings.toolCalls ?? 60"
+            :max="settingsCapability?.defaultSettings.toolCalls ?? 200"
             :value="
-              confirmedSettings?.toolCalls ?? settingsCapability?.defaultSettings.toolCalls ?? 60
+              confirmedSettings?.toolCalls ?? settingsCapability?.defaultSettings.toolCalls ?? 200
             "
             :disabled="settingsDisabled"
             data-testid="agent-tool-calls-limit"

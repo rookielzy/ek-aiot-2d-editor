@@ -722,11 +722,11 @@ export function AgentWorkspace({
               <input
                 type="number"
                 min={1}
-                max={settingsCapability.defaultSettings.modelContinuations ?? 24}
+                max={settingsCapability.defaultSettings.modelContinuations ?? 50}
                 value={
                   settings.modelContinuations ??
                   settingsCapability.defaultSettings.modelContinuations ??
-                  24
+                  50
                 }
                 disabled={settingsDisabled}
                 data-testid="agent-model-continuations-limit"
@@ -740,8 +740,8 @@ export function AgentWorkspace({
               <input
                 type="number"
                 min={1}
-                max={settingsCapability.defaultSettings.toolCalls ?? 60}
-                value={settings.toolCalls ?? settingsCapability.defaultSettings.toolCalls ?? 60}
+                max={settingsCapability.defaultSettings.toolCalls ?? 200}
+                value={settings.toolCalls ?? settingsCapability.defaultSettings.toolCalls ?? 200}
                 disabled={settingsDisabled}
                 data-testid="agent-tool-calls-limit"
                 onChange={(event) =>

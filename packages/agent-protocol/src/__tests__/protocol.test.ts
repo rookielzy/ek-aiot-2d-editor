@@ -818,7 +818,7 @@ describe("Agent protocol v1/v2", () => {
       payload: {
         turnId: "turn-1",
         batchId: "batch-1",
-        budget: { modelContinuations: 24, toolCalls: 60, runtimeMs: 600_000 },
+        budget: { modelContinuations: 50, toolCalls: 200, runtimeMs: 600_000 },
       },
     } as const;
 
@@ -828,7 +828,7 @@ describe("Agent protocol v1/v2", () => {
         ...command,
         payload: {
           ...command.payload,
-          budget: { ...command.payload.budget, modelContinuations: 25 },
+          budget: { ...command.payload.budget, modelContinuations: 51 },
         },
       }),
     ).toThrowError(/Agent command/);
