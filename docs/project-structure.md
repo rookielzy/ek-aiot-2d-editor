@@ -12,9 +12,14 @@
 ├─ packages/
 │  ├─ editor/              # 发布包：@ek-aiot/2d-editor（Vue 壳层，ESM only）
 │  ├─ editor-react/        # 发布包：@ek-aiot/2d-editor-react（React 壳层，ESM only）
-│  └─ editor-core/         # 发布包：@ek-aiot/2d-editor-core（引擎层，ESM only）
+│  ├─ editor-core/         # 发布包：@ek-aiot/2d-editor-core（引擎层，ESM only）
+│  ├─ editor-pdf/          # 发布包：@ek-aiot/2d-editor-pdf（可选 PDF 底图渲染包）
+│  ├─ editor-agent/        # 发布包：@ek-aiot/2d-editor-agent（Agent 客户端核心）
+│  └─ agent-protocol/      # 发布包：@ek-aiot/agent-protocol（Agent 原生 JSON Schema 协议）
+├─ scripts/
+│  └─ local-data-source-server.mjs # 标准 IoT HTTP JSON 本地模拟服务（pnpm dev:data-source-server）
 ├─ docs/                   # 项目文档（本目录）
-│  └─ examples/react-core/ # React 文档片段源（可类型检查）
+│  └─ examples/react-core/ # React core-only 文档片段源（可类型检查）
 ├─ research/               # 过程文档：深读/调研记录
 ├─ plans/                  # 过程文档：方案/计划
 ├─ README.md               # 仓库入口（命令 + 关键约束 + docs 指针）
@@ -109,9 +114,15 @@
   - `packages/editor/src/materials/index.ts`、`packages/editor-react/src/materials/index.ts`（本地化适配）
   - `packages/editor/src/materials/dnd.ts`（Drag&Drop payload 协议）
 
+- 数据源与运行时：
+  - `packages/editor-core/src/data-sources/*`（核心数据源服务 `CoreDataService`、请求校验、标准 IoT 设备响应校验、剪贴板/引用分析与 2D 运行态桥接）
+  - `packages/editor-core/src/commands/dataSourceCommands.ts`（数据源连接、标准接口与节点设备绑定可撤销命令）
+  - `packages/editor-core/src/runtime/*`（绑定键校验、`collectRequiredBindingKeys`）
+
 ## 常用命令（根目录）
 
 - 开发：`pnpm dev`
 - React playground：`pnpm dev:react`
+- 本地标准 IoT 数据源服务：`pnpm dev:data-source-server`
 - 构建：`pnpm build`
 - 质量：`pnpm lint`、`pnpm typecheck`、`pnpm format:check`

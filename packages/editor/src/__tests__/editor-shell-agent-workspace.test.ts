@@ -31,8 +31,8 @@ vi.mock("../app/components/MaterialPanel.vue", () => ({
 vi.mock("../app/components/RightSidebar.vue", () => ({
   default: { template: '<aside data-testid="properties-panel" />' },
 }));
-vi.mock("../app/components/datasets/DataSourcesDrawer.vue", () => ({
-  default: { template: '<div data-testid="data-sources-drawer" />' },
+vi.mock("../app/components/dataSources/DataSourcesPanel.vue", () => ({
+  default: { template: '<div data-testid="data-sources-panel" />' },
 }));
 
 const capabilities: AgentCapabilities = {

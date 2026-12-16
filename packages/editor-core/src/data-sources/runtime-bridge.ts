@@ -1,0 +1,289 @@
+import type { CatalogProperty } from "../catalog/bindingCatalog";
+import type { DeepReadonly } from "../commands/types";
+import { isProtocolV1BindingKey } from "../runtime/bindingKey";
+import type {
+  BindingRuntimeValue,
+  BindingValues,
+  NodeBindingEnumLabels,
+  NodeBindingValues,
+} from "../types/runtime";
+import type { DataDeviceRealtimeState } from "./device-realtime";
+import { DATA_DEVICE_RUNNING_STATUS_KEY, type DataDeviceRealtimeItem } from "./device-response";
+import type { DataParameterType, DataParameterValue, EditorDataSources } from "./types";
+
+export interface ProjectDataSourceRuntimeValuesInput {
+  readonly snapshot: { readonly dataSources: DeepReadonly<EditorDataSources> };
+  readonly realtimeByConnectionId?:
+    | ReadonlyMap<string, DataDeviceRealtimeState>
+    | Readonly<Record<string, DataDeviceRealtimeState>>;
+  readonly getRealtimeState?: (connectionId: string) => DataDeviceRealtimeState | undefined;
+  readonly hostBindingValues?: BindingValues;
+}
+
+export interface ProjectedDataSourceRuntimeValues {
+  readonly bindingValues: BindingValues;
+  readonly nodeBindingValues: NodeBindingValues;
+  readonly nodeEnumLabels: NodeBindingEnumLabels;
+}
+
+export interface DiscoveredDeviceRealtimeProperty {
+  readonly key: string;
+  readonly label: string;
+  readonly source: "runningStatus" | "data";
+  readonly valueType: DataParameterType;
+  readonly unit: string | null;
+  readonly enumEntries: readonly {
+    readonly value: DataParameterValue;
+    readonly desc: string;
+  }[];
+}
+
+export interface DeviceRealtimeCatalogProperty extends CatalogProperty {
+  readonly source: "runningStatus" | "data";
+  readonly valueType: DataParameterType;
+  readonly enumEntries: readonly {
+    readonly value: DataParameterValue;
+    readonly desc: string;
+  }[];
+}
+
+function resolveRealtimeState(
+  input: ProjectDataSourceRuntimeValuesInput,
+  connectionId: string,
+): DataDeviceRealtimeState | undefined {
+  if (input.getRealtimeState) {
+    return input.getRealtimeState(connectionId);
+  }
+  const byId = input.realtimeByConnectionId;
+  if (!byId) return undefined;
+  if (byId instanceof Map) {
+    return byId.get(connectionId);
+  }
+  const record = byId as Readonly<Record<string, DataDeviceRealtimeState>>;
+  return Object.prototype.hasOwnProperty.call(record, connectionId)
+    ? record[connectionId]
+    : undefined;
+}
+
+function collectConnectionIds(input: ProjectDataSourceRuntimeValuesInput): string[] {
+  const ids = new Set<string>(Object.keys(input.snapshot.dataSources.connections));
+  const byId = input.realtimeByConnectionId;
+  if (byId instanceof Map) {
+    for (const key of byId.keys()) ids.add(key);
+  } else if (byId) {
+    for (const key of Object.keys(byId)) ids.add(key);
+  }
+  return [...ids].sort((left, right) => left.localeCompare(right));
+}
+
+function defineSafeProperty<T, V extends T>(
+  target: Record<string, T>,
+  key: string,
+  value: V,
+): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+}
+
+/**
+ * Projects `deviceRealtime` channel snapshots + optional host `bindingValues`
+ * into flat `bindingValues` (for pipe flow & manual bindings), node-scoped
+ * `nodeBindingValues` (isolating same-`deviceId` devices across connections),
+ * and node-scoped `nodeEnumLabels` (human-readable labels for text overlays).
+ */
+export function projectDataSourceRuntimeValues(
+  input: ProjectDataSourceRuntimeValuesInput,
+): ProjectedDataSourceRuntimeValues {
+  const bindingValues: BindingValues = {};
+  const hostValues = input.hostBindingValues;
+  if (hostValues) {
+    for (const key of Object.keys(hostValues)) {
+      defineSafeProperty(bindingValues, key, hostValues[key]!);
+    }
+  }
+
+  for (const connectionId of collectConnectionIds(input)) {
+    const state = resolveRealtimeState(input, connectionId);
+    if (!state || state.status !== "ready") continue;
+    for (const device of state.records) {
+      const statusKey = `${device.deviceId}:${DATA_DEVICE_RUNNING_STATUS_KEY}`;
+      if (isProtocolV1BindingKey(statusKey)) {
+        defineSafeProperty(bindingValues, statusKey, device.runningStatus);
+      }
+      for (const field of device.data) {
+        if (field.key === DATA_DEVICE_RUNNING_STATUS_KEY) continue;
+        const key = `${device.deviceId}:${field.key}`;
+        if (isProtocolV1BindingKey(key)) {
+          defineSafeProperty(bindingValues, key, field.value);
+        }
+      }
+    }
+  }
+
+  const nodeBindingValues: Record<string, Readonly<Record<string, BindingRuntimeValue>>> = {};
+  const nodeEnumLabels: Record<string, Readonly<Record<string, string>>> = {};
+
+  const hostKeysByDeviceId = new Map<string, Array<{ prop: string; value: BindingRuntimeValue }>>();
+  if (hostValues) {
+    for (const key of Object.keys(hostValues)) {
+      const separator = key.indexOf(":");
+      if (separator <= 0 || separator === key.length - 1) continue;
+      const deviceId = key.slice(0, separator);
+      const prop = key.slice(separator + 1);
+      let entries = hostKeysByDeviceId.get(deviceId);
+      if (!entries) {
+        entries = [];
+        hostKeysByDeviceId.set(deviceId, entries);
+      }
+      entries.push({ prop, value: hostValues[key]! });
+    }
+  }
+
+  const sortedNodeIds = Object.keys(input.snapshot.dataSources.bindings).sort((left, right) =>
+    left.localeCompare(right),
+  );
+  for (const nodeId of sortedNodeIds) {
+    const binding = input.snapshot.dataSources.bindings[nodeId];
+    if (!binding) continue;
+
+    // Emit an authoritative entry for every bound node (even when its connection is
+    // non-ready or lacks the device) so stage rendering never falls back to another
+    // connection's values in flat `bindingValues`.
+    const values: Record<string, BindingRuntimeValue> = {};
+    const hostEntries = hostKeysByDeviceId.get(binding.deviceId);
+    if (hostEntries) {
+      for (const entry of hostEntries) {
+        defineSafeProperty(values, entry.prop, entry.value);
+      }
+    }
+
+    const state = resolveRealtimeState(input, binding.connectionId);
+    const device =
+      state &&
+      state.status === "ready" &&
+      Object.prototype.hasOwnProperty.call(state.recordsByDeviceId, binding.deviceId)
+        ? state.recordsByDeviceId[binding.deviceId]
+        : undefined;
+
+    if (device) {
+      defineSafeProperty(values, DATA_DEVICE_RUNNING_STATUS_KEY, device.runningStatus);
+      const labels: Record<string, string> = {};
+      const statusLabel = device.runningStatusEnum.find(
+        (entry) => entry.value === device.runningStatus,
+      )?.desc;
+      if (statusLabel !== undefined) {
+        defineSafeProperty(labels, DATA_DEVICE_RUNNING_STATUS_KEY, statusLabel);
+      }
+
+      for (const field of device.data) {
+        if (field.key === DATA_DEVICE_RUNNING_STATUS_KEY) continue;
+        defineSafeProperty(values, field.key, field.value);
+        if (field.value !== null && field.valueEnum) {
+          const enumLabel = field.valueEnum.find((entry) => entry.value === field.value)?.desc;
+          if (enumLabel !== undefined) {
+            defineSafeProperty(labels, field.key, enumLabel);
+          }
+        }
+      }
+
+      if (Object.keys(labels).length > 0) {
+        defineSafeProperty(nodeEnumLabels, nodeId, labels);
+      }
+    }
+
+    defineSafeProperty(nodeBindingValues, nodeId, values);
+  }
+
+  return {
+    bindingValues,
+    nodeBindingValues,
+    nodeEnumLabels,
+  };
+}
+
+/**
+ * Lists the bindable properties exposed by one `deviceRealtime` record, putting
+ * `runningStatus` first followed by every non-colliding field in `device.data`.
+ */
+export function discoverDeviceRealtimeProperties(
+  device: DataDeviceRealtimeItem,
+): readonly DiscoveredDeviceRealtimeProperty[] {
+  const properties: DiscoveredDeviceRealtimeProperty[] = [
+    {
+      key: DATA_DEVICE_RUNNING_STATUS_KEY,
+      label: "Running status",
+      source: "runningStatus",
+      valueType: "number",
+      unit: null,
+      enumEntries: device.runningStatusEnum.map((entry) => ({
+        value: entry.value,
+        desc: entry.desc,
+      })),
+    },
+  ];
+  for (const field of device.data) {
+    if (field.key === DATA_DEVICE_RUNNING_STATUS_KEY) continue;
+    properties.push({
+      key: field.key,
+      label: field.desc,
+      source: "data",
+      valueType: field.valueType,
+      unit: field.unit ?? null,
+      enumEntries: field.valueEnum
+        ? field.valueEnum.map((entry) => ({ value: entry.value, desc: entry.desc }))
+        : [],
+    });
+  }
+  return properties;
+}
+
+/**
+ * Projects discovered `deviceRealtime` properties into 2D `CatalogProperty`
+ * entries suitable for `PropertyCatalogPicker` (carrying `unit`, `valueType`,
+ * and `enumEntries` metadata).
+ */
+export function deviceRealtimeToCatalogProperties(
+  device: DataDeviceRealtimeItem,
+  options: { readonly runningStatusLabel?: string } = {},
+): DeviceRealtimeCatalogProperty[] {
+  return discoverDeviceRealtimeProperties(device).map((property): DeviceRealtimeCatalogProperty => {
+    const name =
+      property.key === DATA_DEVICE_RUNNING_STATUS_KEY
+        ? (options.runningStatusLabel ?? property.label)
+        : property.label || property.key;
+    return {
+      propertyId: property.key,
+      name,
+      ...(property.unit ? { unit: property.unit } : {}),
+      source: property.source,
+      valueType: property.valueType,
+      enumEntries: property.enumEntries,
+    };
+  });
+}
+
+/**
+ * Returns deterministic sorted connection IDs referenced by durable node device
+ * bindings whose connection has a configured `deviceRealtime` endpoint.
+ */
+export function collectBoundDataConnectionIds(snapshot: {
+  readonly dataSources: DeepReadonly<EditorDataSources>;
+}): string[] {
+  const ids = new Set<string>();
+  for (const binding of Object.values(snapshot.dataSources.bindings)) {
+    const connection = Object.prototype.hasOwnProperty.call(
+      snapshot.dataSources.connections,
+      binding.connectionId,
+    )
+      ? snapshot.dataSources.connections[binding.connectionId]
+      : undefined;
+    if (connection?.deviceEndpoints?.deviceRealtime) {
+      ids.add(binding.connectionId);
+    }
+  }
+  return [...ids].sort((left, right) => left.localeCompare(right));
+}

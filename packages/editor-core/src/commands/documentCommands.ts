@@ -1,4 +1,4 @@
-import type { EditorDocument, RuntimeHttpDataset } from "../types/schema";
+import type { EditorDocument } from "../types/schema";
 import { issueDocumentCommand } from "./commandIssuer";
 import type { JsonIntentProjection } from "./contentCommandSupport";
 import { cloneEditorDocument, normalizeEditorDocument } from "./documentOperations";
@@ -14,11 +14,7 @@ export interface DocumentReplacementTarget {
   canvas: EditorDocument["canvas"];
   nodes: EditorDocument["nodes"];
   topologicalConnections: EditorDocument["topologicalConnections"];
-  runtimeDatasets?: RuntimeHttpDataset[];
-}
-
-export interface DocumentReplacementAssignmentOptions {
-  readonly keepEmptyRuntimeDatasets?: boolean;
+  dataSources: EditorDocument["dataSources"];
 }
 
 function invalidReplacementDocument(path: string, message: string): TypeError {
@@ -48,7 +44,6 @@ export function prepareDocumentReplacement(value: unknown): EditorDocument {
 export function assignDocumentReplacement(
   target: DocumentReplacementTarget,
   replacement: DeepReadonly<EditorDocument>,
-  options: DocumentReplacementAssignmentOptions = {},
 ): void {
   // The replacement has already passed schema validation and issuer isolation.
   const next = cloneEditorDocument(replacement);
@@ -56,18 +51,14 @@ export function assignDocumentReplacement(
   target.canvas = next.canvas;
   target.nodes = next.nodes;
   target.topologicalConnections = next.topologicalConnections;
-  if (next.runtimeDatasets) {
-    target.runtimeDatasets = next.runtimeDatasets;
-  } else if (options.keepEmptyRuntimeDatasets) {
-    target.runtimeDatasets = [];
-  } else {
-    delete target.runtimeDatasets;
-  }
+  target.dataSources = next.dataSources;
 }
 
 export function createReplaceDocumentCommand(document: EditorDocument): DocumentCommand {
   const intent: DocumentReplacementIntent = {
-    replacement: prepareDocumentReplacement(document),
+    replacement: prepareDocumentReplacement(
+      document,
+    ) as unknown as JsonIntentProjection<EditorDocument>,
   };
   return issueDocumentCommand({ type: "document.replace" }, intent, (draft, frozenIntent) => {
     assignDocumentReplacement(draft, frozenIntent.replacement);

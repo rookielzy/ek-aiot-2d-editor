@@ -1,4 +1,8 @@
-import { EditorSchemaVersion, createDefaultCanvasConfig } from "@ek-aiot/2d-editor-core";
+import {
+  EditorSchemaVersion,
+  createDefaultCanvasConfig,
+  createEmptyDataSources,
+} from "@ek-aiot/2d-editor-core";
 import { StrictMode, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -57,6 +61,7 @@ async function renderProbe() {
       topologicalConnections: [],
       canvas: createDefaultCanvasConfig(),
       nodes: [],
+      dataSources: createEmptyDataSources(),
     },
   });
   const container = document.createElement("div");

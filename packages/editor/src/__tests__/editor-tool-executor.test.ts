@@ -38,6 +38,7 @@ function createHarness() {
     {
       schemaVersion: EditorSchemaVersion,
       topologicalConnections: [],
+      dataSources: { connections: {}, bindings: {} },
       canvas,
       nodes: [
         createNode("pump-1", "循环泵", 10),

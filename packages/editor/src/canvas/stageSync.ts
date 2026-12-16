@@ -3,9 +3,12 @@ import {
   EditorMode,
   EditorTool,
   cloneEditorDocument,
+  type BindingRuntimeValue,
   type BindingValues,
   type CanvasConfig,
   type MaterialItem,
+  type NodeBindingEnumLabels,
+  type NodeBindingValues,
   type NodeInstance,
   type ReadonlyEditorDocument,
   type SnappingConfig,
@@ -26,6 +29,8 @@ export interface StageSyncSnapshot {
   readonly selectedNodeIds: readonly string[];
   readonly snapping: SnappingConfig;
   readonly bindingValues: BindingValues;
+  readonly nodeBindingValues?: NodeBindingValues;
+  readonly nodeEnumLabels?: NodeBindingEnumLabels;
   readonly materials: readonly MaterialItem[];
 }
 
@@ -37,6 +42,8 @@ export interface StageSyncAppliedState {
   readonly nodesSource: readonly NodeInstance[] | ControlDraftStageProjection["nodes"];
   readonly snappingSource: SnappingConfig;
   readonly bindingValuesSource: BindingValues;
+  readonly nodeBindingValuesSource?: NodeBindingValues;
+  readonly nodeEnumLabelsSource?: NodeBindingEnumLabels;
   readonly materialsSource: readonly MaterialItem[];
   readonly selectedNodeIdsSource: readonly string[];
   readonly mode: EditorMode;
@@ -47,6 +54,8 @@ export interface StageSyncAppliedState {
   readonly appliedNodes: NodeInstance[];
   readonly appliedSnapping: SnappingConfig;
   readonly appliedBindingValues: BindingValues;
+  readonly appliedNodeBindingValues?: NodeBindingValues;
+  readonly appliedNodeEnumLabels?: NodeBindingEnumLabels;
   readonly appliedMaterials: MaterialItem[];
   readonly appliedSelection: string[];
   readonly appliedUiTheme: StageUiTheme;
@@ -115,9 +124,32 @@ function detachDocument(
   return cloneEditorDocument({
     schemaVersion: snapshot.document.schemaVersion,
     topologicalConnections: snapshot.document.topologicalConnections,
+    dataSources: snapshot.document.dataSources,
     canvas: projection.canvas,
     nodes: projection.nodes,
   });
+}
+
+function detachNodeBindingValues(
+  nodeBindingValues: NodeBindingValues | undefined,
+): NodeBindingValues | undefined {
+  if (!nodeBindingValues) return undefined;
+  const output: Record<string, Readonly<Record<string, BindingRuntimeValue>>> = {};
+  for (const [nodeId, entries] of Object.entries(nodeBindingValues)) {
+    output[nodeId] = { ...entries };
+  }
+  return output;
+}
+
+function detachNodeEnumLabels(
+  nodeEnumLabels: NodeBindingEnumLabels | undefined,
+): NodeBindingEnumLabels | undefined {
+  if (!nodeEnumLabels) return undefined;
+  const output: Record<string, Readonly<Record<string, string>>> = {};
+  for (const [nodeId, entries] of Object.entries(nodeEnumLabels)) {
+    output[nodeId] = { ...entries };
+  }
+  return output;
 }
 
 function detachSnapping(snapping: SnappingConfig): SnappingConfig {
@@ -177,7 +209,10 @@ export function syncStage(params: {
     : (previousApplied?.appliedNodes as NodeInstance[]);
   const snappingChanged = !previousApplied || previousApplied.snappingSource !== snapshot.snapping;
   const bindingValuesChanged =
-    !previousApplied || previousApplied.bindingValuesSource !== snapshot.bindingValues;
+    !previousApplied ||
+    previousApplied.bindingValuesSource !== snapshot.bindingValues ||
+    previousApplied.nodeBindingValuesSource !== snapshot.nodeBindingValues ||
+    previousApplied.nodeEnumLabelsSource !== snapshot.nodeEnumLabels;
   const materialsChanged =
     !previousApplied || previousApplied.materialsSource !== snapshot.materials;
   const selectionChanged = !previousApplied || previousApplied.selectedNodeIdsSource !== selection;
@@ -190,6 +225,12 @@ export function syncStage(params: {
   const appliedBindingValues = bindingValuesChanged
     ? { ...snapshot.bindingValues }
     : (previousApplied?.appliedBindingValues as BindingValues);
+  const appliedNodeBindingValues = bindingValuesChanged
+    ? detachNodeBindingValues(snapshot.nodeBindingValues)
+    : previousApplied?.appliedNodeBindingValues;
+  const appliedNodeEnumLabels = bindingValuesChanged
+    ? detachNodeEnumLabels(snapshot.nodeEnumLabels)
+    : previousApplied?.appliedNodeEnumLabels;
   const appliedMaterials = materialsChanged
     ? detachMaterials(snapshot.materials)
     : (previousApplied?.appliedMaterials as MaterialItem[]);
@@ -213,7 +254,15 @@ export function syncStage(params: {
   }
   if (snappingChanged) stage.setSnappingConfig(appliedSnapping);
   if (selectionChanged) stage.setSelection(appliedSelection);
-  if (bindingValuesChanged) stage.setBindingValues(appliedBindingValues);
+  if (bindingValuesChanged) {
+    if (appliedNodeEnumLabels !== undefined) {
+      stage.setBindingValues(appliedBindingValues, appliedNodeBindingValues, appliedNodeEnumLabels);
+    } else if (appliedNodeBindingValues !== undefined) {
+      stage.setBindingValues(appliedBindingValues, appliedNodeBindingValues);
+    } else {
+      stage.setBindingValues(appliedBindingValues);
+    }
+  }
   if (uiThemeChanged) stage.setUiTheme(appliedUiTheme);
   if (uiMessagesChanged) stage.setUiMessages(appliedUiMessages);
   if (materialsChanged) stage.refreshMaterialDependentNodes();
@@ -226,6 +275,8 @@ export function syncStage(params: {
     nodesSource: projection.nodes,
     snappingSource: snapshot.snapping,
     bindingValuesSource: snapshot.bindingValues,
+    nodeBindingValuesSource: snapshot.nodeBindingValues,
+    nodeEnumLabelsSource: snapshot.nodeEnumLabels,
     materialsSource: snapshot.materials,
     selectedNodeIdsSource: selection,
     mode: snapshot.mode,
@@ -236,6 +287,8 @@ export function syncStage(params: {
     appliedNodes,
     appliedSnapping,
     appliedBindingValues,
+    appliedNodeBindingValues,
+    appliedNodeEnumLabels,
     appliedMaterials,
     appliedSelection,
     appliedUiTheme,

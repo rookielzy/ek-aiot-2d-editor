@@ -14,6 +14,7 @@ import { AGENT_TOOL_CATALOG_VERSION } from "@ek-aiot/agent-protocol";
 import {
   EditorSchemaVersion,
   createDefaultCanvasConfig,
+  createEmptyDataSources,
   type EditorDocument,
   type MaterialItem,
   type NodeInstance,
@@ -41,8 +42,8 @@ vi.mock("../components/MaterialPanel", () => ({
 vi.mock("../components/RightSidebar", () => ({
   RightSidebar: () => <aside data-testid="properties-panel" />,
 }));
-vi.mock("../components/datasets/DataSourcesDrawer", () => ({
-  DataSourcesDrawer: () => <div data-testid="data-sources-drawer" />,
+vi.mock("../components/dataSources/DataSourcesPanel", () => ({
+  DataSourcesPanel: () => <div data-testid="data-sources-panel" />,
 }));
 vi.mock("@ek-aiot/2d-editor-agent", async (importOriginal) => {
   const original = await importOriginal<typeof import("@ek-aiot/2d-editor-agent")>();
@@ -1076,5 +1077,6 @@ function topologyClarificationDocument(): EditorDocument {
       device("tank-b", "Tank B", 220, 80, "inlet"),
     ],
     topologicalConnections: [],
+    dataSources: createEmptyDataSources(),
   };
 }

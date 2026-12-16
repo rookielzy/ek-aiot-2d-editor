@@ -6,6 +6,7 @@ import {
   EditorSchemaVersion,
   cloneEditorDocument,
   createDefaultCanvasConfig,
+  createEmptyDataSources,
   type EditorDocument,
   type MaterialItem,
   type NodeInstance,
@@ -49,6 +50,7 @@ function createDocument(): EditorDocument {
     topologicalConnections: [],
     canvas: createDefaultCanvasConfig(),
     nodes: [createNode()],
+    dataSources: createEmptyDataSources(),
   };
 }
 

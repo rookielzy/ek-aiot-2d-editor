@@ -25,6 +25,7 @@ import {
   EditorSchemaVersion,
   EditorMode,
   createDefaultCanvasConfig,
+  createEmptyDataSources,
   createStage,
   createWindowHotkeysController,
   type EditorDocument,
@@ -69,6 +70,7 @@ function createDoc(nodes: NodeInstance[] = []): EditorDocument {
     topologicalConnections: [],
     canvas: createDefaultCanvasConfig(),
     nodes,
+    dataSources: createEmptyDataSources(),
   };
 }
 
@@ -231,12 +233,19 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
       host.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
     });
     expect(controllers.map((controller) => controller.exportDocument())).toEqual(before);
-    const trigger = shell.querySelector<HTMLButtonElement>('button[aria-label="数据源"]')!;
+    const dataRailButton = shell.querySelector<HTMLButtonElement>('button[aria-label="数据源"]')!;
     await act(async () => {
-      trigger.focus();
-      trigger.click();
+      dataRailButton.focus();
+      dataRailButton.click();
     });
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
+    const newConnectionButton = [...shell.querySelectorAll<HTMLButtonElement>("button")].find(
+      (element) => element.textContent?.trim() === "新建连接",
+    )!;
+    await act(async () => {
+      newConnectionButton.focus();
+      newConnectionButton.click();
+    });
+    const dialog = shell.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
     expect(dialog).not.toBeNull();
     expect(dialog!.contains(document.activeElement)).toBe(true);
     await act(async () => {
@@ -256,16 +265,17 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.activeElement).toBe(trigger);
+    expect(shell.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(newConnectionButton);
     await act(async () => {
-      trigger.click();
+      newConnectionButton.click();
     });
+    expect(shell.querySelector('[role="dialog"]')).not.toBeNull();
     await act(async () => root.render(shells(true)));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(shell.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(shell);
     await act(async () =>
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })),

@@ -4,8 +4,12 @@ import type { EditorCssVars, EditorUiThemeTokens } from "./resolveEditorUiTheme"
 import type {
   BindingCatalog,
   BindingValidationSession,
+  BindingValues,
   ConnectionPortCatalog,
   ConnectionPortEditTarget,
+  CoreDataService,
+  DataCredentialDescriptor,
+  DataServiceState,
   ObservedBindingIndex,
   UnderlayImportSnapshot,
 } from "@ek-aiot/2d-editor-core";
@@ -23,6 +27,15 @@ export interface EditorUnderlayUiRuntime {
   readonly removeUnderlay: () => void;
 }
 
+export interface EditorDataSourcesUiRuntime {
+  readonly service: CoreDataService;
+  readonly state: DataServiceState;
+  readonly revision: string;
+  readonly credentials: readonly DataCredentialDescriptor[];
+  readonly openDataSourcesPanel: () => void;
+  readonly publishObservedBindingValues: (values: BindingValues) => void;
+}
+
 export interface EditorUiRuntime {
   themeMode: EditorThemeMode;
   resolvedTheme: ResolvedEditorTheme;
@@ -38,6 +51,7 @@ export interface EditorUiRuntime {
   connectionPortEditTarget: ConnectionPortEditTarget | null;
   setConnectionPortEditTarget: (target: ConnectionPortEditTarget | null) => void;
   underlay?: EditorUnderlayUiRuntime | null;
+  dataSources?: EditorDataSourcesUiRuntime | null;
 }
 
 const editorUiRuntimeKey: InjectionKey<EditorUiRuntime> = Symbol("EditorUiRuntime");

@@ -79,6 +79,7 @@ function documentWith(nodes: NodeInstance[]): EditorDocument {
       },
     },
     nodes,
+    dataSources: { connections: {}, bindings: {} },
   };
 }
 

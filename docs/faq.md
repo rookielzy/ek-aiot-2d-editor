@@ -59,8 +59,8 @@
 
 排查：
 
-- 看错误信息里的 path（例如 `nodes[3].visual.width`、`canvas.underlay.opacity`）
-- 确认 `schemaVersion` 与当前实现兼容：当前 `EditorSchemaVersion = 3`，导入接受 v1/v2/v3 并迁移导出为 v3；旧版（v1/v2）编辑器会明确拒绝 v3 文档，需先升级编辑器包
+- 看错误信息里的 path（例如 `nodes[3].visual.width`、`canvas.underlay.opacity`、`dataSources.connections.conn-1.baseUrl`）
+- 确认 `schemaVersion` 与当前实现兼容：当前 `EditorSchemaVersion = 4`，导入接受 v1/v2/v3/v4 并迁移导出为 canonical v4（旧版 v1–v3 的 `runtimeDatasets` 会在迁移时忽略并初始化为空 `dataSources`）；旧版（v1/v2/v3）编辑器会明确拒绝 v4 文档，需先升级编辑器包
 
 代码落点：`packages/editor-core/src/utils/editorDocumentCodec.ts`
 

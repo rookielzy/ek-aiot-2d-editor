@@ -263,6 +263,7 @@ function setupBranchRuntimeStore() {
     {
       schemaVersion: EditorSchemaVersion,
       topologicalConnections: [],
+      dataSources: { connections: {}, bindings: {} },
       canvas: structuredClone(store.document.canvas),
       nodes: [
         createBranchDevice({
@@ -1529,6 +1530,7 @@ describe("shared Agent client with Vue editor tools", () => {
     });
     expect(Object.keys(committedRequest?.document ?? {}).sort()).toEqual([
       "canvas",
+      "dataSources",
       "nodes",
       "schemaVersion",
       "topologicalConnections",
@@ -1678,6 +1680,7 @@ describe("shared Agent client with Vue editor tools", () => {
       {
         schemaVersion: EditorSchemaVersion,
         topologicalConnections: [],
+        dataSources: { connections: {}, bindings: {} },
         canvas,
         nodes: [
           {
@@ -2567,6 +2570,7 @@ describe("shared Agent client with Vue editor tools", () => {
       exportDocument: () => ({
         schemaVersion: EditorSchemaVersion,
         topologicalConnections: [],
+        dataSources: { connections: {}, bindings: {} },
         canvas: {
           sizeMode: "fit",
           fixedSize: { width: 1920, height: 1080 },

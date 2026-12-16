@@ -15,8 +15,8 @@ pnpm add vue pinia konva
 
 ## 包职责边界（editor vs core）
 
-- `@ek-aiot/2d-editor`：Vue 壳层（`EditorShell`、Pinia store、`types/ui`、主题/i18n）
-- `@ek-aiot/2d-editor-core`：引擎与协议能力（`createStage`、`types/runtime/schema/interaction`、runtime connectors、codec/utils）
+- `@ek-aiot/2d-editor`：Vue 壳层（`EditorShell`、Pinia store、左侧数据源面板与原生 `<dialog>` 表单、`types/ui`、主题/i18n）
+- `@ek-aiot/2d-editor-core`：引擎与协议能力（`createStage`、`CoreDataService`、`types/runtime/schema/interaction`、`data-sources`、codec/utils）
 
 本包内部的 stage/types/runtime/utils 已收敛为对 core 的薄封装 re-export，用于保证 Vue 壳层与 core 能力源单一且行为一致。
 
@@ -56,28 +56,28 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 </script>
 ```
 
-## HTTP 数据源配置
+## 数据源与宿主请求执行器（Schema v4）
 
-编辑态顶部工具栏提供“数据源”入口，可配置多个 HTTP dataset 并保存到导出 JSON 的
-`runtimeDatasets` 字段。测试请求时填写的 `${token}`、`${tenant}` 等变量真实值只存在于当前
-UI 会话，不会进入 Pinia document state 或导出 JSON。
+编辑态可通过左侧图标栏或顶部工具栏的“数据源”入口打开左侧数据源面板，管理保存到 `EditorDocument.dataSources` 的 HTTP JSON 连接（`connections`）及标准 `deviceList` / `deviceRealtime` 接口，并在节点右侧“设备绑定”中通过虚拟化 `DeviceSelect` 绑定设备（`bindings`）。
 
-Vue `EditorShell mode="display"` 会自动轮询当前 store 文档中的 enabled HTTP datasets。宿主只需通过
-`runtimeDatasetVariables` 注入 `${token}`、`${tenant}` 等真实变量值；这些变量不会进入导出 JSON。
+核心包与文档不内置 `fetch`、不保存明文密钥。宿主向 `EditorShell` 注入 `dataRequestExecutor`、`dataCredentials`（`{ ref, label, available }`）、`dataAuthRevision`（令牌刷新后递增以恢复 401/403 暂停通道）与 `dataMaxResponseBytes`；切到 `mode="display"` 时自动订阅已绑定连接的 `deviceRealtime`，并与宿主 `bindingValues` 叠加：
 
 ```vue
 <EditorShell
   mode="display"
-  :runtime-dataset-variables="{ tenant: 'acme', token: 'runtime-token' }"
+  :data-request-executor="dataRequestExecutor"
+  :data-credentials="[{ ref: 'plant-bearer', label: 'Plant Bearer', available: true }]"
+  :data-auth-revision="authRevision"
 />
 ```
 
 说明：
 
-- `mode="preview"`：只读预览；保留 pan/zoom/export PNG
-- `mode="display"`：运行态只读；默认 `canvas-only`；可通过 `bindingValues` 或 HTTP datasets 显示真实值
+- `mode="preview"`：只读预览；不联网，保留 pan/zoom/export PNG
+- `mode="display"`：运行态只读；默认 `canvas-only`；通过数据源 `deviceRealtime` 与宿主 `bindingValues` 显示真实值
 - `layout="canvas-only"`：隐藏左右面板
 - `hotkeys`：仅对 `edit` 生效
+- 详细协议与参考 `fetch` 执行器实现见 `../../docs/data-protocol.md` 与 `../../docs/integration.md`
 
 ```vue
 <script setup lang="ts">

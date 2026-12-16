@@ -12,22 +12,21 @@
 pnpm dev
 ```
 
-HTTP 数据源联调时，另起一个终端启动示例服务：
+HTTP JSON 数据源联调时，另起一个终端启动本地标准 IoT 示例服务：
 
 ```bash
-pnpm dev:http-dataset-server
+pnpm dev:data-source-server
 ```
 
-playground 已把 `/api/runtime` 代理到 `http://127.0.0.1:5177`，并向
-`EditorShell` 注入了下面这组 `runtimeDatasetVariables`。点击 `Add HTTP dataset` 后，切到
-`display` 即可触发轮询；也可以打开“数据源”直接测试请求：
+playground 已把 `/local-api` 代理到 `http://127.0.0.1:4310`（去除 `/local-api` 前缀），并向
+`EditorShell` 注入了基于浏览器 `fetch` 的参考 `dataRequestExecutor`、`dataCredentials`
+（`local-bearer` / `local-api-key`）与 `dataAuthRevision`。
 
-```json
-{
-  "tenant": "demo",
-  "token": "demo-token"
-}
-```
+在左下角打开 `Playground 控制` 点击 `Add demo data source`，即可写入一条指向 `/local-api`
+并配齐 `deviceList`（`/api/devices`）与 `deviceRealtime`（`/api/devices/realtime`）的示例连接；
+随后可在左侧“数据源”面板测试接口、在节点右侧“设备绑定”中选择设备，并切到 `display` 查看实时值。
+如需测试 `?scenario=auth-required` 的认证暂停与恢复，可在连接中选用宿主凭证或点击
+`Bump authRevision`。
 
 ## 人工拓扑验收
 

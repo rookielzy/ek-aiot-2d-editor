@@ -1,6 +1,7 @@
 import {
   EditorSchemaVersion,
   createBuiltinMaterials,
+  createEmptyDataSources,
   parseEditorDocumentJson,
   type ConnectionPort,
   type EditorDocument,
@@ -301,6 +302,7 @@ function createPumpTankDocument(): EditorDocument {
       ]),
     ],
     topologicalConnections: [],
+    dataSources: createEmptyDataSources(),
   };
 }
 
@@ -316,6 +318,7 @@ function createBranchDocument(): EditorDocument {
       createNode({ id: "valve", materialType: "process_valve", x: 350, y: 390 }),
     ],
     topologicalConnections: [],
+    dataSources: createEmptyDataSources(),
   };
 }
 
@@ -404,6 +407,7 @@ function createCrossingDocument(): EditorDocument {
         routeNodeId: verticalRouteId,
       },
     ],
+    dataSources: createEmptyDataSources(),
   };
 }
 
@@ -476,6 +480,7 @@ function createDeviceRulesDocument(): EditorDocument {
     canvas: createCanvas(),
     nodes: [node],
     topologicalConnections: [],
+    dataSources: createEmptyDataSources(),
   };
 }
 
@@ -556,6 +561,7 @@ function createBindingValidationDocument(): EditorDocument {
     canvas: createCanvas(),
     nodes: [node],
     topologicalConnections: [],
+    dataSources: createEmptyDataSources(),
   };
 }
 

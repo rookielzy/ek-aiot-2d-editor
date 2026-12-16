@@ -117,6 +117,7 @@ function projectCanvas(
     topologicalConnections: document.topologicalConnections,
     canvas: document.canvas,
     nodes: [],
+    dataSources: document.dataSources,
   }).canvas;
   if (!apply(canvas)) return null;
   freezeReachableContainers(canvas);
@@ -136,6 +137,7 @@ function projectNode(
     topologicalConnections: document.topologicalConnections,
     canvas: document.canvas,
     nodes: [sourceNode],
+    dataSources: document.dataSources,
   }).nodes[0];
   if (!node) return null;
   if (!apply(node)) return null;

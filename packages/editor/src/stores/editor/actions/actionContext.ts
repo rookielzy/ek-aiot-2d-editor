@@ -4,12 +4,14 @@ import {
   createAddInstanceConnectionPortCommand,
   createAddNodeVisualRuleCommand,
   createAddPipeCommand,
-  createAddRuntimeHttpDatasetCommand,
   createAlignNodesCommand,
+  createClearNodeDeviceBindingCommand,
+  createCreateDataConnectionCommand,
+  createDeleteDataConnectionCommand,
   createDeleteInstanceConnectionPortCommand,
   createDeleteNodesCommand,
   createDistributeNodesCommand,
-  createDuplicateRuntimeHttpDatasetCommand,
+  createDuplicateDataConnectionCommand,
   createMatchNodeSizesCommand,
   createMoveNodesCommand,
   createNudgeNodesCommand,
@@ -20,12 +22,11 @@ import {
   createRemoveCanvasUnderlayCommand,
   createRemoveNodeDataBindingCommand,
   createRemoveNodeVisualRuleCommand,
-  createRemoveRuntimeHttpDatasetCommand,
   createReorderNodeLayersCommand,
-  createReorderRuntimeHttpDatasetCommand,
   createReconnectTopologyConnectionCommand,
   createReplaceDocumentCommand,
   createRerouteConnectionCommand,
+  createSaveDataDeviceEndpointCommand,
   createSetCanvasBackgroundColorCommand,
   createSetCanvasFixedSizeCommand,
   createSetCanvasSizeModeCommand,
@@ -35,13 +36,13 @@ import {
   createSetGridOpacityCommand,
   createSetGridSizeCommand,
   createSetGridStrokeWidthCommand,
+  createSetNodeDeviceBindingCommand,
   createSetNodeDeviceInfoCommand,
   createSetNodeTextCommand,
   createSetNodeVisibleCommand,
   createSetNodesNameCommand,
   createSetNodesTextCommand,
   createSetNodesVisibleCommand,
-  createSetRuntimeHttpDatasetEnabledCommand,
   createStepNodeLayersCommand,
   createTransformNodesCommand,
   createTopologyBranchCommand,
@@ -49,16 +50,20 @@ import {
   selectClipboardSubgraph,
   createUpdateCanvasSettingsCommand,
   createUpdateCanvasUnderlayCommand,
+  createUpdateDataConnectionCommand,
   createUpdateInstanceConnectionPortCommand,
   createUpdateNodeDataBindingCommand,
   createUpdateNodeVisualRuleCommand,
   createUpdatePipeGeometryCommand,
   createUpdatePipeStyleCommand,
-  createUpdateRuntimeHttpDatasetCommand,
+  type ClearNodeDeviceBindingCommandInput,
+  type CreateDataConnectionCommandInput,
+  type DeleteDataConnectionCommandInput,
   type DocumentCommand,
   type DocumentCommandExecutionResult,
   type DocumentCommandHistoryMetadata,
   type DocumentLifecycleType,
+  type DuplicateDataConnectionCommandInput,
   type CommandManagerExecuteOptions,
   type AlignKind,
   type AddInstanceConnectionPortDefinition,
@@ -67,6 +72,7 @@ import {
   type HeadlessEditor,
   type HeadlessHotkeyAction,
   type JsonValue,
+  type PasteNodesCommandOutput,
   type PromoteVisualConnectionCommandInput,
   type CreateTopologyBranchConnectionInput,
   type CreateTopologyBranchCommandOutput,
@@ -74,9 +80,12 @@ import {
   type ReconnectTopologyConnectionCommandInput,
   type RerouteConnectionCommandInput,
   type ResolvedHistoryTarget,
+  type SaveDataDeviceEndpointCommandInput,
   type SetCanvasUnderlayInput,
+  type SetNodeDeviceBindingCommandInput,
   type UpdateCanvasSettingsInput,
   type UpdateCanvasUnderlayInput,
+  type UpdateDataConnectionCommandInput,
   type UpdateInstanceConnectionPortPatch,
 } from "@ek-aiot/2d-editor-core";
 
@@ -88,7 +97,6 @@ import type {
   NodeInstance,
   PipeGeometryData,
   PipePoint,
-  RuntimeHttpDataset,
   RuntimeVisualRule,
 } from "../../../types/schema";
 import type { EditorTool } from "../../../types/interaction";
@@ -98,6 +106,7 @@ export interface EditorActionContext {
   readonly isDisposed: () => boolean;
   readonly cancelAllStagePreviews: () => void;
   readonly cancelAllControlDrafts: () => boolean;
+  readonly notifyCopiedBoundDevices?: (deviceIds: readonly string[]) => void;
 }
 
 function failed<TOutput extends JsonValue = JsonValue>(
@@ -188,10 +197,17 @@ export function createEditorActions(context: EditorActionContext) {
       context.isDisposed()
         ? Object.freeze({ status: "no-op", changed: false } as const)
         : context.editor.copySelectedNodes(),
-    pasteClipboard: () =>
-      context.isDisposed()
-        ? failed("Editor store has been disposed")
-        : context.editor.pasteClipboard(),
+    pasteClipboard: () => {
+      if (context.isDisposed()) {
+        return failed<PasteNodesCommandOutput>("Editor store has been disposed");
+      }
+      cancelTransientInteractions(context);
+      const result = context.editor.pasteClipboard();
+      if (result.status === "changed" && result.output?.copiedBoundDeviceIds?.length) {
+        context.notifyCopiedBoundDevices?.(result.output.copiedBoundDeviceIds);
+      }
+      return result;
+    },
     duplicateNodes: (params: {
       targetIds: readonly string[];
       history?: DocumentCommandHistoryMetadata;
@@ -200,11 +216,15 @@ export function createEditorActions(context: EditorActionContext) {
         context.editor.getSnapshot().document,
         params.targetIds,
       );
-      return execute(
+      const result = execute(
         context,
         () => createPasteNodesCommand({ ...source, pasteCount: 0 }),
         params.history ? { history: params.history } : {},
       );
+      if (result.status === "changed" && result.output?.copiedBoundDeviceIds?.length) {
+        context.notifyCopiedBoundDevices?.(result.output.copiedBoundDeviceIds);
+      }
+      return result;
     },
     deleteNodes: (params: {
       targetIds: readonly string[];
@@ -268,6 +288,13 @@ export function createEditorActions(context: EditorActionContext) {
     dispatchHotkeyAction: (action: HeadlessHotkeyAction) => {
       if (context.isDisposed()) return;
       cancelTransientInteractions(context);
+      if (action.kind === "paste-clipboard") {
+        const result = context.editor.pasteClipboard();
+        if (result.status === "changed" && result.output?.copiedBoundDeviceIds?.length) {
+          context.notifyCopiedBoundDevices?.(result.output.copiedBoundDeviceIds);
+        }
+        return;
+      }
       context.editor.dispatchHotkeyAction(action);
     },
     addNodeFromMaterial: (params: {
@@ -429,30 +456,20 @@ export function createEditorActions(context: EditorActionContext) {
       ),
     removeNodeVisualRule: (params: { nodeId: string; ruleId: string }) =>
       execute(context, () => createRemoveNodeVisualRuleCommand({ ...params })),
-    addRuntimeHttpDataset: (params: { name?: string; fallbackName?: string } = {}) =>
-      execute(context, () => createAddRuntimeHttpDatasetCommand({ ...params })),
-    patchRuntimeHttpDataset: (params: { dataset: RuntimeHttpDataset }) =>
-      execute(context, () =>
-        createUpdateRuntimeHttpDatasetCommand({ dataset: clone(params.dataset) }),
-      ),
-    duplicateRuntimeHttpDataset: (params: { datasetId: string; nameSuffix?: string }) => {
-      const sourceDataset = context.editor
-        .getSnapshot()
-        .document.runtimeDatasets?.find((dataset) => dataset.id === params.datasetId);
-      if (!sourceDataset) return failed<{ datasetId: string }>("Runtime dataset was not found");
-      return execute(context, () =>
-        createDuplicateRuntimeHttpDatasetCommand({
-          sourceDataset: clone(sourceDataset),
-          nameSuffix: params.nameSuffix,
-        }),
-      );
-    },
-    removeRuntimeHttpDataset: (params: { datasetId: string }) =>
-      execute(context, () => createRemoveRuntimeHttpDatasetCommand({ ...params })),
-    setRuntimeHttpDatasetEnabled: (params: { datasetId: string; enabled: boolean }) =>
-      execute(context, () => createSetRuntimeHttpDatasetEnabledCommand({ ...params })),
-    reorderRuntimeHttpDataset: (params: { datasetId: string; toIndex: number }) =>
-      execute(context, () => createReorderRuntimeHttpDatasetCommand({ ...params })),
+    createDataConnection: (input: CreateDataConnectionCommandInput) =>
+      execute(context, () => createCreateDataConnectionCommand(clone(input))),
+    updateDataConnection: (input: UpdateDataConnectionCommandInput) =>
+      execute(context, () => createUpdateDataConnectionCommand(clone(input))),
+    duplicateDataConnection: (input: DuplicateDataConnectionCommandInput) =>
+      execute(context, () => createDuplicateDataConnectionCommand(clone(input))),
+    deleteDataConnection: (input: DeleteDataConnectionCommandInput) =>
+      execute(context, () => createDeleteDataConnectionCommand(clone(input))),
+    saveDataDeviceEndpoint: (input: SaveDataDeviceEndpointCommandInput) =>
+      execute(context, () => createSaveDataDeviceEndpointCommand(clone(input))),
+    setNodeDeviceBinding: (input: SetNodeDeviceBindingCommandInput) =>
+      execute(context, () => createSetNodeDeviceBindingCommand(clone(input))),
+    clearNodeDeviceBinding: (input: ClearNodeDeviceBindingCommandInput) =>
+      execute(context, () => createClearNodeDeviceBindingCommand(clone(input))),
     alignNodes: (params: {
       targetIds: readonly string[];
       kind: AlignKind;

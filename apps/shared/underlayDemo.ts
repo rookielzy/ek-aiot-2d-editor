@@ -2,6 +2,7 @@ import {
   CanvasSizeMode,
   CanvasUnderlayKind,
   EditorSchemaVersion,
+  createEmptyDataSources,
   resolveUnderlayWorldSize,
   type CanvasConfig,
   type DataBindingItem,
@@ -146,6 +147,7 @@ export function createSampleFloorplanDocument(options: {
   return {
     schemaVersion: EditorSchemaVersion,
     topologicalConnections: [],
+    dataSources: createEmptyDataSources(),
     canvas: createFloorplanCanvasConfig(
       { url: SAMPLE_FLOORPLAN_PDF_URL, fileName: SAMPLE_FLOORPLAN_FILE_NAME },
       SAMPLE_FLOORPLAN_PAGE_SIZE,
@@ -249,6 +251,7 @@ export function createBrokenUnderlayDocument(options: {
   return {
     schemaVersion: EditorSchemaVersion,
     topologicalConnections: [],
+    dataSources: createEmptyDataSources(),
     canvas: createFloorplanCanvasConfig(BROKEN_UNDERLAY_PDF_SAMPLE, CAD_A3_LANDSCAPE_PAGE_SIZE),
     nodes: [
       createFloorplanChillerNode({

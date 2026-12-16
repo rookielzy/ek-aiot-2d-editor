@@ -1,7 +1,29 @@
+import type {
+  DataDeviceRealtimeDeviceState,
+  DataNodeDeviceRealtimeState,
+  DataNodeDeviceRealtimeSubscriber,
+  NodeDeviceBinding,
+} from "@ek-aiot/2d-editor-core";
+
 import type { EditorStore } from "../stores/editor.store";
 import type { EditorDocument, NodeInstance } from "../types/schema";
 import type { EditorMode } from "../types/interaction";
 import type { EditorLocale, EditorMessages } from "../types/ui";
+
+/** Read-only live data & binding telemetry facet exposed by the shell to host extensions. */
+export interface EditorShellDataService {
+  readonly getDeviceRealtime: (
+    connectionId: string,
+    deviceId: string,
+  ) => DataDeviceRealtimeDeviceState;
+  readonly getNodeDeviceRealtime: (nodeId: string) => DataNodeDeviceRealtimeState;
+  readonly subscribeNodeDeviceRealtime: (
+    nodeId: string,
+    subscriber: DataNodeDeviceRealtimeSubscriber,
+  ) => () => void;
+  readonly listNodeDeviceBindings: () => NodeDeviceBinding[];
+  readonly findBoundNodeIdsByDevice: (connectionId: string, deviceId: string) => string[];
+}
 
 /** Instance-local read context. Run synchronous edits through the live mode guard. */
 export type EditorShellContext = {
@@ -14,6 +36,7 @@ export type EditorShellContext = {
   readonly locale: EditorLocale;
   readonly messages: EditorMessages;
   readonly theme: "light" | "dark";
+  readonly dataService: EditorShellDataService;
 };
 
 export type EditorToolbarAction = {

@@ -10,13 +10,14 @@ import {
   createAddNodeDataBindingCommand,
   createAddNodeFromMaterialCommand,
   createAddNodeVisualRuleCommand,
-  createAddRuntimeHttpDatasetCommand,
-  createDuplicateRuntimeHttpDatasetCommand,
+  createClearNodeDeviceBindingCommand,
+  createCreateDataConnectionCommand,
+  createDeleteDataConnectionCommand,
+  createDuplicateDataConnectionCommand,
   createRemoveNodeDataBindingCommand,
   createRemoveNodeVisualRuleCommand,
-  createRemoveRuntimeHttpDatasetCommand,
-  createReorderRuntimeHttpDatasetCommand,
   createReplaceDocumentCommand,
+  createSaveDataDeviceEndpointCommand,
   createSetCanvasBackgroundColorCommand,
   createSetCanvasFixedSizeCommand,
   createSetCanvasSizeModeCommand,
@@ -25,17 +26,17 @@ import {
   createSetGridOpacityCommand,
   createSetGridSizeCommand,
   createSetGridStrokeWidthCommand,
+  createSetNodeDeviceBindingCommand,
   createSetNodeDeviceInfoCommand,
   createSetNodeTextCommand,
-  createSetRuntimeHttpDatasetEnabledCommand,
+  createUpdateDataConnectionCommand,
   createUpdateNodeDataBindingCommand,
   createUpdateNodeVisualRuleCommand,
-  createUpdateRuntimeHttpDatasetCommand,
 } from "../index";
 import {
   buildComplexContentDocument,
   buildContentBinding,
-  buildContentDataset,
+  buildContentConnection,
   buildContentMaterial,
   buildContentReplacementDocument,
   CONTENT_COMMAND_FACTORY_NAMES,
@@ -48,7 +49,7 @@ const COMMAND_MODULES = [
   "nodeCommands.ts",
   "bindingCommands.ts",
   "runtimeStyleCommands.ts",
-  "runtimeDatasetCommands.ts",
+  "dataSourceCommands.ts",
   "documentCommands.ts",
 ] as const;
 
@@ -79,17 +80,15 @@ describe("content command manager sequence", () => {
     const material = buildContentMaterial();
     const binding = updatedBinding(CONTENT_COMMAND_IDS.binding);
     const rule = updatedRule(CONTENT_COMMAND_IDS.rule);
-    const datasetUpdate = buildContentDataset("dataset-seed");
-    datasetUpdate.name = "Updated Dataset";
+    const connectionUpdate = buildContentConnection("conn-seed");
+    connectionUpdate.name = "Updated Connection";
     const replacement = buildContentReplacementDocument();
     const random = mockContentCommandUuidSequence([
       CONTENT_COMMAND_IDS.node,
       CONTENT_COMMAND_IDS.binding,
       CONTENT_COMMAND_IDS.rule,
-      CONTENT_COMMAND_IDS.dataset,
-      CONTENT_COMMAND_IDS.datasetCopy,
-      CONTENT_COMMAND_IDS.queryCopy,
-      CONTENT_COMMAND_IDS.headerCopy,
+      CONTENT_COMMAND_IDS.connection,
+      CONTENT_COMMAND_IDS.connectionCopy,
     ]);
     const commands = [
       createSetCanvasSizeModeCommand("fixed"),
@@ -125,24 +124,50 @@ describe("content command manager sequence", () => {
         nodeId: CONTENT_COMMAND_IDS.node,
         ruleId: CONTENT_COMMAND_IDS.rule,
       }),
-      createAddRuntimeHttpDatasetCommand({ name: "Mixed Dataset" }),
-      createUpdateRuntimeHttpDatasetCommand({ dataset: datasetUpdate }),
-      createDuplicateRuntimeHttpDatasetCommand({ sourceDataset: datasetUpdate }),
-      createSetRuntimeHttpDatasetEnabledCommand({
-        datasetId: CONTENT_COMMAND_IDS.datasetCopy,
-        enabled: false,
+      createCreateDataConnectionCommand({
+        connection: {
+          name: "Mixed Connection",
+          baseUrl: "https://example.com/mixed",
+          auth: { kind: "none" },
+          headers: {},
+          timeoutMs: 10_000,
+        },
       }),
-      createReorderRuntimeHttpDatasetCommand({
-        datasetId: CONTENT_COMMAND_IDS.datasetCopy,
-        toIndex: 3,
+      createUpdateDataConnectionCommand({
+        connectionId: "conn-seed",
+        connection: {
+          name: connectionUpdate.name,
+          baseUrl: connectionUpdate.baseUrl,
+          auth: connectionUpdate.auth,
+          headers: connectionUpdate.headers,
+          timeoutMs: connectionUpdate.timeoutMs,
+          deviceEndpoints: connectionUpdate.deviceEndpoints,
+        },
       }),
-      createRemoveRuntimeHttpDatasetCommand({ datasetId: CONTENT_COMMAND_IDS.dataset }),
+      createDuplicateDataConnectionCommand({ connectionId: "conn-seed" }),
+      createSaveDataDeviceEndpointCommand({
+        connectionId: CONTENT_COMMAND_IDS.connection,
+        kind: "deviceList",
+        request: {
+          method: "GET",
+          readOnly: true,
+          path: "/api/devices",
+          parameters: [],
+        },
+      }),
+      createSetNodeDeviceBindingCommand({
+        nodeId: CONTENT_COMMAND_IDS.node,
+        connectionId: "conn-seed",
+        deviceId: "pump-01",
+      }),
+      createClearNodeDeviceBindingCommand({ nodeId: CONTENT_COMMAND_IDS.node }),
+      createDeleteDataConnectionCommand({ connectionId: CONTENT_COMMAND_IDS.connectionCopy }),
       createReplaceDocumentCommand(replacement),
     ];
     const commandTypes = commands.map((command) => command.type);
-    expect(new Set(commandTypes).size).toBe(24);
+    expect(new Set(commandTypes).size).toBe(25);
     expect(commands.every((command) => command.merge === undefined)).toBe(true);
-    expect(random).toHaveBeenCalledTimes(7);
+    expect(random).toHaveBeenCalledTimes(5);
 
     material.name = "Mutated Material";
     material.defaultVisual.width = 999;
@@ -150,10 +175,10 @@ describe("content command manager sequence", () => {
     binding.relativeVisual.fill = "#000000";
     rule.propertyId = "mutated-rule";
     rule.cases = [{ when: false, value: "#000000" }];
-    datasetUpdate.name = "Mutated Dataset";
-    datasetUpdate.request.query[0]!.key = "mutated-query";
+    connectionUpdate.name = "Mutated Connection";
+    connectionUpdate.headers["X-Site"] = "mutated";
     replacement.nodes[0]!.name = "Mutated Replacement";
-    replacement.runtimeDatasets![0]!.request.url = "https://mutated.example.com";
+    replacement.dataSources.connections["conn-imported"]!.baseUrl = "https://mutated.example.com";
     random.mockClear();
 
     const manager = new CommandManager(buildComplexContentDocument());
@@ -192,11 +217,12 @@ describe("content command manager sequence", () => {
         .find((node) => node.id === CONTENT_COMMAND_IDS.node)
         ?.runtimeStyle?.visualRules?.find((item) => item.id === CONTENT_COMMAND_IDS.rule),
     ).toMatchObject({ propertyId: "alarm", cases: [{ when: true, value: "#ef4444" }] });
-    expect(
-      expectedDocuments[19]?.runtimeDatasets?.find((item) => item.id === "dataset-seed"),
-    ).toMatchObject({ name: "Updated Dataset", request: { query: [{ key: "site" }] } });
-    expect(expectedDocuments[24]?.runtimeDatasets?.[0]?.request.url).toBe(
-      "https://example.com/dataset-imported",
+    expect(expectedDocuments[19]?.dataSources.connections["conn-seed"]).toMatchObject({
+      name: "Updated Connection",
+      headers: { "X-Site": "plant-a" },
+    });
+    expect(expectedDocuments[25]?.dataSources.connections["conn-imported"]?.baseUrl).toBe(
+      "https://example.com/conn-imported",
     );
 
     for (let index = commands.length - 1; index >= 0; index -= 1) {
@@ -246,7 +272,8 @@ describe("content command manager sequence", () => {
     expect(manager.undo()).toEqual({ status: "changed" });
     events.mockClear();
     const before = manager.getSnapshot();
-    mockContentCommandUuidSequence(["node-seed", "binding-seed", "rule-collision", "dataset-seed"]);
+    const seedConnection = document.dataSources.connections["conn-seed"]!;
+    mockContentCommandUuidSequence(["node-seed", "binding-seed", "rule-collision"]);
     const noOps = [
       createSetGridSizeCommand(document.canvas.grid.size),
       createSetNodeTextCommand("node-missing", "Missing"),
@@ -261,8 +288,18 @@ describe("content command manager sequence", () => {
         nodeId: "node-seed",
         target: RuntimeVisualRuleTarget.FILL,
       }),
-      createRemoveRuntimeHttpDatasetCommand({ datasetId: "dataset-missing" }),
-      createAddRuntimeHttpDatasetCommand(),
+      createUpdateDataConnectionCommand({
+        connectionId: "conn-seed",
+        connection: {
+          name: seedConnection.name,
+          baseUrl: seedConnection.baseUrl,
+          auth: seedConnection.auth,
+          headers: seedConnection.headers,
+          timeoutMs: seedConnection.timeoutMs,
+          deviceEndpoints: seedConnection.deviceEndpoints,
+        },
+      }),
+      createClearNodeDeviceBindingCommand({ nodeId: "node-missing" }),
       createReplaceDocumentCommand(document),
     ];
 

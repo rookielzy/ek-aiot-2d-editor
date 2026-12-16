@@ -395,7 +395,7 @@ describe("CommandManager execute", () => {
     now.mockClear();
     const before = manager.getSnapshot();
     const command = issueDocumentCommand(metadata, {}, (draft) => {
-      draft.runtimeDatasets = [];
+      draft.dataSources = { connections: {}, bindings: {} };
       const outcome = {};
       Object.defineProperty(outcome, "output", { get: outputGetter });
       return outcome;

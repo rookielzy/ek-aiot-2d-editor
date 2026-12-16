@@ -30,7 +30,6 @@ import { resolveEditorMessages } from "../i18n/messages";
 import { createBuiltinMaterials } from "../materials";
 import { resolveEditorMaterials } from "../materials/resolve";
 import CanvasHost from "../canvas/CanvasHost.vue";
-import { collectRequiredBindingKeys } from "../runtime/requiredBindingKeys";
 import type { StageHandle } from "../canvas/createStage";
 import { createEditorStore } from "../stores/editor.store";
 import {
@@ -38,7 +37,7 @@ import {
   provideEditorOwner,
   provideEditorStore,
 } from "../stores/editorStoreContext";
-import type { EditorOwner } from "../stores/editorStoreRuntime";
+import { getEditorStoreRuntime, type EditorOwner } from "../stores/editorStoreRuntime";
 import {
   EditorLayout,
   EditorMode,
@@ -73,12 +72,13 @@ import { Sheet, SheetPortal, SheetOverlay, SheetContent, SheetTitle } from "../c
 import { TooltipProvider } from "../components/ui/tooltip";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
 import EditorToolbar from "./components/EditorToolbar.vue";
-import DataSourcesDrawer from "./components/datasets/DataSourcesDrawer.vue";
+import DataSourcesPanel from "./components/dataSources/DataSourcesPanel.vue";
+import { formatMessage } from "./components/dataSources/dataSourceMessages";
 import MaterialPanel from "./components/MaterialPanel.vue";
 import RightSidebar from "./components/RightSidebar.vue";
 import UnderlayPageDialog from "./components/panels/UnderlayPageDialog.vue";
+import { useDataSourcesService } from "./composables/useDataSourcesService";
 import { useGlobalHotkeys } from "./composables/useGlobalHotkeys";
-import { useRuntimeDatasetPolling } from "./composables/useRuntimeDatasetPolling";
 import { useResolvedEditorTheme } from "./composables/useResolvedEditorTheme";
 import { provideEditorUiRuntime } from "./editorUiRuntimeContext";
 import { resolveEditorUiThemeTokens, toEditorCssVars } from "./resolveEditorUiTheme";
@@ -87,10 +87,9 @@ import type {
   ConnectionPortCatalog,
   ConnectionPortEditIntent,
   ConnectionPortEditTarget,
+  DataCredentialDescriptor,
+  DataRequestExecutor,
   ResolveUnderlaySrc,
-  RuntimeDatasetKeyConflict,
-  RuntimeDatasetVariableValues,
-  RuntimeHttpDatasetConnectorError,
   UnderlayRenderer,
   UploadUnderlay,
 } from "@ek-aiot/2d-editor-core";
@@ -116,7 +115,10 @@ const props = withDefaults(
     layout?: EditorLayoutValue | null;
     hotkeys?: boolean;
     bindingValues?: BindingValues;
-    runtimeDatasetVariables?: RuntimeDatasetVariableValues;
+    dataRequestExecutor?: DataRequestExecutor | null;
+    dataCredentials?: readonly DataCredentialDescriptor[];
+    dataAuthRevision?: number | string;
+    dataMaxResponseBytes?: number;
     storeId?: string | null;
     theme?: EditorThemeModeValue;
     accentColor?: string;
@@ -138,7 +140,10 @@ const props = withDefaults(
     layout: null,
     hotkeys: true,
     bindingValues: () => ({}),
-    runtimeDatasetVariables: () => ({}),
+    dataRequestExecutor: null,
+    dataCredentials: () => [],
+    dataAuthRevision: 0,
+    dataMaxResponseBytes: undefined,
     storeId: null,
     theme: EditorThemeMode.SYSTEM,
     accentColor: undefined,
@@ -158,17 +163,20 @@ defineSlots<{ propertiesExtension?: (context: EditorShellContext) => unknown }>(
 const agentComposerState = reactive({ draft: "", sending: false });
 
 const emit = defineEmits<{
-  (e: "runtime-dataset-error", error: RuntimeHttpDatasetConnectorError): void;
-  (e: "runtime-dataset-conflict", conflicts: RuntimeDatasetKeyConflict[]): void;
   (e: "agent-diagnostic", diagnostic: AgentDiagnostic): void;
   (e: "update:panels", panels: Required<EditorShellPanels>): void;
 }>();
 
 const stageHandle = ref<StageHandle | null>(null);
-const dataSourcesOpen = ref(false);
-let dataSourcesTrigger: HTMLElement | null = null;
+const leftPanelView = ref<"resources" | "data">("resources");
+const dataModalOpen = ref(false);
+watch(leftPanelView, (view) => {
+  if (view !== "data") {
+    dataModalOpen.value = false;
+  }
+});
+const copiedBoundDeviceNotice = ref<string | null>(null);
 let hotkeyScope: ReturnType<typeof createShellHotkeyScope> | undefined;
-const runtimeDatasetSessionVariables = reactive<Record<string, string>>({});
 // Store identity is deliberately captured during setup. A live storeId switch would break the
 // existing same-Pinia/same-ID ownership contract.
 const initialStoreId = props.storeId;
@@ -202,12 +210,19 @@ const unsubscribePortEditDocumentChanges = store.subscribeDocumentChanges((event
   if (event.kind === "lifecycle" || event.commandType === "document.replace") {
     bindingCatalogEpoch.value++;
     connectionPortEditTarget.value = null;
+    copiedBoundDeviceNotice.value = null;
     underlayImportSession.cancelInFlight();
     underlayImportSession.clearFeedback();
   } else if (event.operation === "undo" || event.operation === "redo") {
     underlayImportSession.clearFeedback();
   }
 });
+const unsubscribeCopiedBoundDevices =
+  getEditorStoreRuntime(store)?.subscribeCopiedBoundDevices((deviceIds) => {
+    copiedBoundDeviceNotice.value = formatMessage(resolvedMessages.value.dataSources.copyNotice, {
+      devices: deviceIds.join(", "),
+    });
+  }) ?? (() => undefined);
 
 function applyAgentHighlights(candidates: readonly AgentHighlightCandidate[]): void {
   const projected = projectAgentHighlightCandidates(candidates);
@@ -301,14 +316,43 @@ onMounted(() => {
 });
 function closePanel(panel: "resources" | "properties"): void {
   requestPanels({ [panel]: false });
-  void nextTick(() =>
-    shellRoot.value?.querySelector<HTMLButtonElement>(`[data-shell-toggle="${panel}"]`)?.focus(),
-  );
+  const targetToggle = panel === "resources" && leftPanelView.value === "data" ? "data" : panel;
+  void nextTick(() => {
+    const button =
+      shellRoot.value?.querySelector<HTMLButtonElement>(`[data-shell-toggle="${targetToggle}"]`) ??
+      shellRoot.value?.querySelector<HTMLButtonElement>(`[data-shell-toggle="${panel}"]`);
+    button?.focus();
+  });
 }
 function toggleResources(): void {
+  if (resourcesOpen.value && leftPanelView.value === "data") {
+    leftPanelView.value = "resources";
+    return;
+  }
+  leftPanelView.value = "resources";
   requestPanels({
     resources: !resourcesOpen.value,
     ...(narrowShell && !resourcesOpen.value ? { properties: false } : {}),
+  });
+}
+function toggleDataSources(): void {
+  if (!editable.value) return;
+  if (resourcesOpen.value && leftPanelView.value === "data") {
+    requestPanels({ resources: false });
+    return;
+  }
+  leftPanelView.value = "data";
+  requestPanels({
+    resources: true,
+    ...(narrowShell ? { properties: false } : {}),
+  });
+}
+function openDataSourcesPanel(): void {
+  if (!editable.value) return;
+  leftPanelView.value = "data";
+  requestPanels({
+    resources: true,
+    ...(narrowShell ? { properties: false } : {}),
   });
 }
 function toggleProperties(): void {
@@ -397,6 +441,22 @@ const underlayUiRuntime = {
     edit((editorStore) => editorStore.removeCanvasUnderlay());
   },
 };
+const dataSourcesRuntime = useDataSourcesService({
+  store,
+  mode: () => props.mode,
+  hostBindingValues: () => props.bindingValues,
+  executor: () => props.dataRequestExecutor,
+  credentials: () => props.dataCredentials,
+  authRevision: () => props.dataAuthRevision,
+  maxResponseBytes: () => props.dataMaxResponseBytes,
+});
+const connectionCount = computed(() => Object.keys(store.dataSources.connections).length);
+const showLeftPanel = computed(
+  () =>
+    resolvedLayout.value === EditorLayout.FULL ||
+    (editable.value && leftPanelView.value === "data" && resourcesOpen.value),
+);
+
 const extensionContext = computed<EditorShellContext>(() => ({
   edit,
   document: canonicalDocument.value,
@@ -409,6 +469,7 @@ const extensionContext = computed<EditorShellContext>(() => ({
   locale: props.locale,
   messages: resolvedMessages.value,
   theme: resolvedTheme.value,
+  dataService: dataSourcesRuntime.shellDataService,
 }));
 const visibleToolbarActions = computed(() =>
   (props.toolbarActions ?? []).filter((action) =>
@@ -424,12 +485,6 @@ function invokeAction(action: EditorToolbarAction): void {
   if (!visibleToolbarActions.value.includes(action) || actionDisabled(action)) return;
   action.onInvoke(extensionContext.value);
 }
-const runtimeDatasets = computed(() => canonicalDocument.value.runtimeDatasets ?? []);
-const runtimeDatasetVariables = computed<RuntimeDatasetVariableValues>(() => ({
-  ...props.runtimeDatasetVariables,
-  ...runtimeDatasetSessionVariables,
-}));
-const requiredBindingKeys = computed(() => collectRequiredBindingKeys(canonicalDocument.value));
 const resolvedMaterials = computed(() =>
   resolveEditorMaterials({
     builtinMaterials: builtinMaterials.value,
@@ -492,26 +547,10 @@ watch(
   },
   { immediate: true },
 );
-const runtimeDatasetPolling = useRuntimeDatasetPolling({
-  enabled: computed(() => props.mode === EditorMode.DISPLAY),
-  datasets: runtimeDatasets,
-  requiredKeys: requiredBindingKeys,
-  variables: runtimeDatasetVariables,
-  onError: (error) => {
-    emit("runtime-dataset-error", error);
-  },
-  onConflict: (conflicts) => {
-    emit("runtime-dataset-conflict", conflicts);
-  },
-});
-const resolvedBindingValues = computed<BindingValues>(() => ({
-  ...props.bindingValues,
-  ...runtimeDatasetPolling.values.value,
-}));
-// Edit-time successful data source responses published by the data sources drawer.
+// Edit-time successful data source responses published by the data sources endpoint tester.
 const observedBindingValues = ref<BindingValues>({});
 function setObservedBindingValues(values: BindingValues): void {
-  observedBindingValues.value = values;
+  observedBindingValues.value = { ...observedBindingValues.value, ...values };
 }
 // Observed identities come only from host binding values and edit-time responses; display-mode
 // polling values are not candidates.
@@ -585,6 +624,16 @@ provideEditorUiRuntime({
   get underlay() {
     return underlayUiRuntime;
   },
+  get dataSources() {
+    return {
+      service: dataSourcesRuntime.service,
+      state: dataSourcesRuntime.state.value,
+      revision: dataSourcesRuntime.revision.value,
+      credentials: dataSourcesRuntime.credentials.value,
+      openDataSourcesPanel,
+      publishObservedBindingValues: setObservedBindingValues,
+    };
+  },
 });
 
 watch(
@@ -657,34 +706,15 @@ function fitToWorld(): void {
   stageHandle.value?.fitToWorld();
 }
 
-function openDataSources(): void {
-  if (!editable.value) return;
-  dataSourcesTrigger =
-    document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  dataSourcesOpen.value = true;
-}
-
-function restoreDataSourcesFocus(): void {
-  restoreShellFocus(dataSourcesTrigger, shellRoot.value ?? null);
-  dataSourcesTrigger = null;
-}
-
-function closeDataSources(): void {
-  dataSourcesOpen.value = false;
-}
-
-function setRuntimeDatasetSessionVariable(name: string, value: string): void {
-  runtimeDatasetSessionVariables[name] = value;
-}
-
 useGlobalHotkeys({
   store,
   enabled: () =>
     editable.value &&
     props.hotkeys &&
-    !dataSourcesOpen.value &&
+    !dataModalOpen.value &&
     !mobileAgentOpen.value &&
     !underlayPageDialogOpen.value &&
+    !shellRoot.value?.querySelector("dialog[open]") &&
     (hotkeyScope?.enabled() ?? false),
 });
 
@@ -692,13 +722,32 @@ onMounted(() => {
   if (shellRoot.value) hotkeyScope = createShellHotkeyScope(shellRoot.value);
 });
 
-watch([() => props.mode, () => props.layout], () => {
-  dataSourcesOpen.value = false;
+watch([() => props.mode, () => props.layout], ([mode]) => {
+  if (mode !== EditorMode.EDIT) {
+    const hadDataFocus =
+      dataModalOpen.value ||
+      Boolean(shellRoot.value?.querySelector("dialog[open]")?.contains(document.activeElement)) ||
+      (leftPanelView.value === "data" &&
+        Boolean(
+          shellRoot.value
+            ?.querySelector('[data-panel-view="data"]')
+            ?.contains(document.activeElement),
+        ));
+    dataModalOpen.value = false;
+    leftPanelView.value = "resources";
+    copiedBoundDeviceNotice.value = null;
+    connectionPortEditTarget.value = null;
+    underlayImportSession.cancelInFlight();
+    if (hadDataFocus) {
+      void nextTick(() => restoreShellFocus(null, shellRoot.value ?? null));
+    }
+  }
   mobileAgentOpen.value = false;
 });
 
 onBeforeUnmount(() => {
   shellMounted = false;
+  unsubscribeCopiedBoundDevices();
   unsubscribeUnderlayImport();
   underlayImportSession.dispose();
   hotkeyScope?.dispose();
@@ -709,15 +758,9 @@ onBeforeUnmount(() => {
   disposeEditorOwner(store, owner);
 });
 
-watch(
-  () => props.mode,
-  (mode) => {
-    if (mode !== EditorMode.EDIT) {
-      connectionPortEditTarget.value = null;
-      underlayImportSession.cancelInFlight();
-    }
-  },
-);
+defineExpose({
+  dataService: dataSourcesRuntime.shellDataService,
+});
 </script>
 
 <template>
@@ -741,7 +784,7 @@ watch(
             :reset-view="resetView"
             :fit-to-world="fitToWorld"
             :show-view-controls="false"
-            @open-data-sources="openDataSources"
+            @open-data-sources="toggleDataSources"
           >
             <Button
               v-for="action in visibleToolbarActions"
@@ -767,7 +810,7 @@ watch(
             <ShellTool
               :label="resolvedMessages.shell.resources"
               data-shell-toggle="resources"
-              :aria-expanded="resourcesOpen"
+              :aria-expanded="resourcesOpen && leftPanelView === 'resources'"
               @click="toggleResources"
               ><Shapes :size="18"
             /></ShellTool>
@@ -780,10 +823,18 @@ watch(
             /></ShellTool>
             <ShellTool
               v-if="editable"
+              class="ek-ds-rail-tool"
+              data-shell-toggle="data"
               :label="resolvedMessages.toolbar.dataSources"
-              @click="openDataSources"
-              ><Database :size="18"
-            /></ShellTool>
+              :aria-expanded="resourcesOpen && leftPanelView === 'data'"
+              @click="toggleDataSources"
+              ><Database :size="18" /><span
+                v-if="connectionCount > 0"
+                class="ek-ds-rail-badge"
+                data-testid="data-sources-count-badge"
+                >{{ connectionCount }}</span
+              ></ShellTool
+            >
             <span class="ek-shell-rail-spacer" />
             <select
               v-model="themeMode"
@@ -796,31 +847,64 @@ watch(
             </select>
           </nav>
           <section
-            v-if="resolvedLayout === EditorLayout.FULL"
+            v-if="showLeftPanel"
             :hidden="!resourcesOpen"
             data-shell-panel="resources"
+            :data-panel-view="leftPanelView"
             class="ek-shell-panel ek-shell-panel--left"
-            :aria-label="resolvedMessages.shell.resources"
+            :aria-label="
+              leftPanelView === 'data'
+                ? resolvedMessages.dataSources.panelLabel
+                : resolvedMessages.shell.resources
+            "
           >
             <header class="ek-shell-panel-heading">
-              {{ resolvedMessages.shell.resources
+              {{
+                leftPanelView === "data"
+                  ? resolvedMessages.dataSources.panelLabel
+                  : resolvedMessages.shell.resources
               }}<ShellTool :label="resolvedMessages.shell.collapse" @click="closePanel('resources')"
                 ><ChevronLeft :size="16"
               /></ShellTool>
             </header>
-            <div class="ek-shell-panel-body"><MaterialPanel :editable="editable" /></div>
+            <div class="ek-shell-panel-body">
+              <MaterialPanel v-if="leftPanelView === 'resources'" :editable="editable" />
+              <DataSourcesPanel
+                v-else-if="editable"
+                :editable="editable"
+                @modal-open-change="dataModalOpen = $event"
+              />
+            </div>
           </section>
           <main class="ek-shell-canvas">
             <CanvasHost
               class="h-full w-full"
               :mode="props.mode"
-              :binding-values="resolvedBindingValues"
+              :binding-values="dataSourcesRuntime.resolvedBindingValues.value"
+              :node-binding-values="dataSourcesRuntime.resolvedNodeBindingValues.value"
+              :node-enum-labels="dataSourcesRuntime.resolvedNodeEnumLabels.value"
               :connection-port-edit-target="connectionPortEditTarget"
               :underlay-renderer="props.underlayRenderer"
               :resolve-underlay-src="props.resolveUnderlaySrc"
               @ready="onCanvasReady"
               @connection-port-edit-intent="onConnectionPortEditIntent"
             />
+            <div
+              v-if="copiedBoundDeviceNotice"
+              class="ek-ds-copy-toast"
+              role="status"
+              data-testid="copied-bound-devices-toast"
+            >
+              <span>{{ copiedBoundDeviceNotice }}</span>
+              <button
+                type="button"
+                class="ek-ds-btn ek-ds-btn--ghost ek-ds-btn--icon"
+                :aria-label="resolvedMessages.dataSources.formCancel"
+                @click="copiedBoundDeviceNotice = null"
+              >
+                ×
+              </button>
+            </div>
             <div
               class="ek-shell-view-tools"
               role="toolbar"
@@ -909,16 +993,6 @@ watch(
             </div>
           </section>
         </div>
-
-        <DataSourcesDrawer
-          :open="dataSourcesOpen && editable"
-          :editable="editable"
-          :variables="runtimeDatasetVariables"
-          :on-set-variable="setRuntimeDatasetSessionVariable"
-          :on-observed-binding-values-change="setObservedBindingValues"
-          @close="closeDataSources"
-          @restore-focus="restoreDataSourcesFocus"
-        />
 
         <UnderlayPageDialog
           :pending="underlayImportSnapshot.pendingPageSelection"

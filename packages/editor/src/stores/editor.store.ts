@@ -34,6 +34,7 @@ function createEditorStoreDefinition(storeId: string) {
     const projectionRevision = ref(0);
     const activeStageProjection = shallowRef<ControlDraftStageProjection | null>(null);
     const documentListeners = new Set<(event: DocumentChangeEvent) => void>();
+    const copiedBoundDeviceListeners = new Set<(deviceIds: readonly string[]) => void>();
     const stageRegistrations = createStageRegistrationRegistry();
     let pendingDocumentEvent: DocumentChangeEvent | null = null;
     let disposed = false;
@@ -73,6 +74,24 @@ function createEditorStoreDefinition(storeId: string) {
           canvas: snapshot.value.document.canvas,
           nodes: snapshot.value.document.nodes,
         }),
+      notifyCopiedBoundDevices: (deviceIds: readonly string[]) => {
+        if (disposed || deviceIds.length === 0) return;
+        const frozen = Object.freeze([...deviceIds]);
+        for (const listener of [...copiedBoundDeviceListeners]) {
+          try {
+            listener(frozen);
+          } catch {
+            // Best-effort status notification.
+          }
+        }
+      },
+      subscribeCopiedBoundDevices: (listener: (deviceIds: readonly string[]) => void) => {
+        if (disposed) return () => undefined;
+        copiedBoundDeviceListeners.add(listener);
+        return () => {
+          copiedBoundDeviceListeners.delete(listener);
+        };
+      },
     });
 
     const unsubscribeDocument = editor.subscribeDocumentChanges((event) => {
@@ -98,6 +117,7 @@ function createEditorStoreDefinition(storeId: string) {
       disposed = true;
       pendingDocumentEvent = null;
       documentListeners.clear();
+      copiedBoundDeviceListeners.clear();
       controlDraftCoordinator.cancelActive();
       stageRegistrations.clearStageRegistrations();
       unsubscribeDocument();
@@ -118,7 +138,7 @@ function createEditorStoreDefinition(storeId: string) {
       document: computed(() => snapshot.value.document),
       canvas: computed(() => snapshot.value.document.canvas),
       nodes: computed(() => snapshot.value.document.nodes),
-      runtimeDatasets: computed(() => snapshot.value.document.runtimeDatasets ?? []),
+      dataSources: computed(() => snapshot.value.document.dataSources),
       materials: computed(() => snapshot.value.session.materials),
       selectedNodeIds: computed(() => snapshot.value.session.selectedNodeIds),
       activeTool: computed(() => snapshot.value.session.activeTool),

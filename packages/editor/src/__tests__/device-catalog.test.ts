@@ -14,6 +14,7 @@ import {
   type CatalogPage,
   type CatalogProperty,
   type CatalogResolution,
+  type DataRequestExecutor,
   type EditorDocument,
   type NodeInstance,
   type RuntimeVisualRuleTargetType,
@@ -88,6 +89,7 @@ function createDoc(nodes: NodeInstance[] = []): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
     topologicalConnections: [],
+    dataSources: { connections: {}, bindings: {} },
     canvas: createDefaultCanvasConfig(),
     nodes,
   };
@@ -127,6 +129,7 @@ async function mountCatalog(
   catalog?: BindingCatalog,
   bindingValues?: BindingValues,
   configure?: (node: NodeInstance) => void,
+  dataRequestExecutor?: DataRequestExecutor | null,
 ) {
   vi.stubGlobal(
     "ResizeObserver",
@@ -149,6 +152,7 @@ async function mountCatalog(
   const props = shallowReactive({
     bindingCatalog: catalog,
     bindingValues: bindingValues ?? {},
+    dataRequestExecutor: dataRequestExecutor ?? null,
     mode: "edit" as "edit" | "preview",
     layout: "full" as const,
   });
@@ -422,9 +426,11 @@ describe("catalog selection lifecycle through the public shell", () => {
     try {
       await ui.click(ui.trigger());
       expect(ui.container.textContent).toContain("宿主未提供设备目录");
-      expect(ui.container.querySelector("details summary")?.textContent).toContain(
-        "高级：手动绑定",
-      );
+      expect(
+        [...ui.container.querySelectorAll("details summary")]
+          .map((element) => element.textContent ?? "")
+          .join(" "),
+      ).toContain("高级：手动绑定");
       expect(ui.snapshot().nodes[0]?.businessData.deviceInfo.deviceId).toBe("old");
     } finally {
       await ui.dispose();
@@ -1170,44 +1176,57 @@ describe("observed binding candidates through the public shell", () => {
   });
 
   it("turns a successful edit-time data source test response into observed candidates", async () => {
-    const fetchMock = vi.fn(
-      async () =>
-        new Response(JSON.stringify({ values: { "GHOST:pressure": 1 } }), { status: 200 }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-    const ui = await mountCatalog(undefined);
+    const executor: DataRequestExecutor = vi.fn(async () => ({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([
+        {
+          deviceId: "GHOST",
+          runningStatus: 1,
+          runningStatusEnum: [{ value: 1, desc: "运行中" }],
+          data: [{ key: "pressure", desc: "压力", valueType: "number", value: 1, unit: "kPa" }],
+        },
+      ]),
+    }));
+    const ui = await mountCatalog(undefined, undefined, undefined, executor);
     try {
       await ui.run(() => {
-        ui.store.addRuntimeHttpDataset({ name: "Runtime API" });
-      });
-      const dataset = ui.snapshot().runtimeDatasets![0]!;
-      await ui.run(() => {
-        ui.store.patchRuntimeHttpDataset({
-          dataset: {
-            ...dataset,
-            request: {
-              ...dataset.request,
-              method: "GET",
-              url: "https://api.test/live",
-              includeRequiredKeys: true,
-              requiredKeysParamName: "keys",
+        const created = ui.store.createDataConnection({
+          connection: {
+            name: "Runtime API",
+            baseUrl: "https://api.test",
+            auth: { kind: "none" },
+            headers: {},
+            timeoutMs: 10_000,
+            deviceEndpoints: {
+              deviceRealtime: {
+                method: "GET",
+                readOnly: true,
+                path: "/live",
+                parameters: [],
+              },
             },
-            mapping: { mode: "object", objectPath: "values" },
           },
         });
+        expect(created.status).toBe("changed");
       });
       await ui.click(ui.container.querySelector<HTMLButtonElement>('button[aria-label="数据源"]')!);
-      const drawer = document.querySelector<HTMLElement>('[role="dialog"]')!;
       await ui.click(
-        [...drawer.querySelectorAll<HTMLButtonElement>("button")].find(
-          (button) => button.textContent?.trim() === "测试当前",
+        ui.container.querySelector<HTMLButtonElement>(
+          'button[aria-label="配置 Runtime API 的设备实时数据接口"]',
+        )!,
+      );
+      const dialog = ui.container.querySelector<HTMLElement>('dialog[role="dialog"]')!;
+      await ui.click(
+        [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
+          (button) => button.textContent?.trim() === "运行请求",
         )!,
       );
       await new Promise((resolve) => setTimeout(resolve, 20));
       await nextTick();
       await ui.click(
-        [...drawer.querySelectorAll<HTMLButtonElement>("button")].find(
-          (button) => button.textContent?.trim() === "关闭",
+        [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
+          (button) => button.textContent?.trim() === "关闭请求",
         )!,
       );
       await ui.click(ui.trigger());
@@ -1219,7 +1238,6 @@ describe("observed binding candidates through the public shell", () => {
       expect(ui.container.textContent).not.toContain("GHOST");
       expect(ui.container.textContent).toContain("宿主未提供设备目录");
     } finally {
-      vi.unstubAllGlobals();
       await ui.dispose();
     }
   });

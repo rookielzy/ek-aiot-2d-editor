@@ -4,6 +4,7 @@ import {
   PipeFlowSpeedMode,
   RuntimeVisualRuleMode,
   RuntimeVisualRuleTarget,
+  createEmptyDataSources,
   type BindingRuntimeValue,
   type BindingValues,
   type DataBindingItem,
@@ -91,6 +92,7 @@ function createDataBinding(params: {
 const sampleDocument: EditorDocument = {
   schemaVersion: EditorSchemaVersion,
   topologicalConnections: [],
+  dataSources: createEmptyDataSources(),
   canvas: {
     sizeMode: CanvasSizeMode.FIT,
     fixedSize: {

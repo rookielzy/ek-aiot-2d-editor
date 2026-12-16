@@ -2,13 +2,12 @@
 
 ## TL;DR
 
-- `@ek-aiot/2d-editor-core`：stage/types/runtime/utils 能力源（框架无关）
-- Store（Pinia）：唯一权威状态；只存可序列化 JSON
-- Canvas Engine（Konva）：只管渲染与交互临时态；通过 callback 回流 patch 到 store
-- `CanvasHost`：桥接层；watch store → 推送到 stage；stage → 回调 patch 给 store
-- `mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy`：宿主运行态输入；不进 `EditorDocument`
-- `runtimeDatasets`：文档级 HTTP 数据源定义；进 `EditorDocument`，但真实变量值和运行态
-  `bindingValues` 不进文档
+- `@ek-aiot/2d-editor-core`：stage/types/data-sources/runtime/catalog/utils 能力源（框架无关；零内置 `fetch`、零明文密钥）
+- Store（Pinia，Vue）与 `EditorController`（React）：唯一权威状态；只存可序列化 JSON
+- Canvas Engine（Konva）：只管渲染与交互临时态；通过 callback 回流 patch 到 store/controller
+- `CanvasHost`：桥接层；监听文档快照与运行态遥测 → 推送到 stage；stage → 回调 patch 给 store/controller
+- `mode / layout / hotkeys / bindingValues / dataRequestExecutor / dataCredentials / dataAuthRevision / dataMaxResponseBytes / storeId / theme / locale / messages / materials / materialMergeStrategy`：宿主运行态输入；不进 `EditorDocument`
+- `dataSources`（`connections` + `bindings`）：文档级数据源连接与节点设备绑定定义；进 `EditorDocument`（Schema v4），但明文密钥、测试参数覆盖值、实时遥测与 `bindingValues` 不进文档
 
 ## core 与 editor 分层
 
@@ -31,10 +30,11 @@ flowchart LR
 ## 分层与职责
 
 - Core（框架无关）：`packages/editor-core/src/**`
+  - commands / headless：`packages/editor-core/src/commands/**`、`packages/editor-core/src/headless/**`
+  - data-sources：`packages/editor-core/src/data-sources/**`（`CoreDataService`、校验、查询构造、设备响应校验、2D 运行态桥接）
   - stage：`packages/editor-core/src/createStage.ts` + `packages/editor-core/src/stage/**`
-  - runtime：`packages/editor-core/src/runtime/**`
-  - types：`packages/editor-core/src/types/**`
-  - utils：`packages/editor-core/src/utils/**`
+  - runtime / catalog：`packages/editor-core/src/runtime/**`、`packages/editor-core/src/catalog/**`
+  - types / utils：`packages/editor-core/src/types/**`、`packages/editor-core/src/utils/**`
 - UI（Vue）：`packages/editor/src/app/**`
   - 布局装配：`packages/editor/src/app/EditorShell.vue`
   - 面板组件：`packages/editor/src/app/components/**`
@@ -72,41 +72,34 @@ flowchart LR
   Stage -->|callbacks: selection, nodesVisual, textPatch| Host
   Host -->|edit mode only| Store
   UI -->|import, export JSON| Store
-  UI -->|data source drawer| Store
+  UI -->|data sources panel & modals| Store
   UI -->|export PNG| Stage
 ```
 
 要点：
 
-- Store：唯一“权威状态”（JSON）；可按 `storeId` 解析为 scoped instance
+- Store / Controller：唯一“权威状态”（JSON）；Vue 可按 `storeId` 解析为 scoped instance
 - Stage：Konva 实例 + 手势状态 + 文本编辑 overlay（不可序列化）
 - `bindingValues`：宿主 runtime-only 输入；不进 store，不进 `EditorDocument`
-- `runtimeDatasets`：Pinia/headless document state；导入导出和历史快照会保存定义
-- HTTP dataset 会话变量：只在 Vue data source drawer / 宿主 helper 内存中存在，不进 store/history/export
+- `dataSources`：文档级连接与节点设备绑定状态（Schema v4）；参与导入导出、历史快照、删除级联与剪贴板连接去重
+- 宿主执行器与凭证密钥：由宿主通过 `dataRequestExecutor` / `dataCredentials` / `dataAuthRevision` 注入，绝不进入 store、history 或导出 JSON
 - `storeId`：宿主 runtime-only 输入；仅决定当前 `EditorShell` 绑定哪一个 editor store instance
 - `theme / locale / messages`：宿主 runtime-only 输入；由 `EditorShell` 解析后通过 UI runtime context 下发
 - `materials / materialMergeStrategy`：宿主 runtime-only 输入；解析结果同步到 `store.materials` 工作副本
 - 回流只用 patch（例如 `{id, {x,y,width,height,...}}`），不回传 Konva 实例
-- readonly 的 root-cause 修复点不在 store，而在 `CanvasHost/createStage` 的回流总闸
+- readonly 的 root-cause 修复点不在 store，而在 `CanvasHost/createStage` 与壳层 `context.edit` 的回流总闸
 
-## HTTP 数据源配置
+## 数据源架构（Schema v4，Vue / React 双壳层一致）
 
-Vue 壳层在编辑态顶部工具栏提供“数据源”抽屉，用于配置 document-level HTTP dataset：
+Vue 与 React 壳层在编辑态均通过左侧图标栏与顶部工具栏的“数据源”入口切换左侧 `DataSourcesPanel`，并以壳层根内原生 `<dialog>` 承载连接配置（`DataConnectionForm`）与标准接口测试器（`DataQueryTester`）：
 
-- Store / headless：保存 `runtimeDatasets` 定义，参与 export/import/history/undo/redo
-- Core runtime utilities：负责占位符解析、请求构造、响应映射、冲突检测、multi-dataset 合并
-- Vue drawer：负责表单草稿、测试请求、原始响应、映射值、冲突提示、会话变量输入
-- Vue display runtime：`EditorShell mode="display"` 自动创建 HTTP dataset connector 并轮询
-- React / framework-free runtime：由宿主显式创建 `createRuntimeHttpDatasetConnector`
+- **Store / Controller / Core Commands**：通过 `dataSourceCommands.ts` 维护 `EditorDocument.dataSources = { connections, bindings }`，支持创建/更新/复制/删除连接（引用保护 `data-connection-in-use`）、保存 `deviceList`/`deviceRealtime` 端点、节点绑定/解绑（与 `deviceInfo` 自动同步）、节点删除级联清理及剪贴板连接结构去重。
+- **Core Data Service (`createCoreDataService`)**：框架无关、零 `fetch` 的查询执行与 `deviceRealtime` 调度引擎；仅接收宿主注入的 `DataRequestExecutor`、`DataCredentialDescriptor[]`、`authRevision` 与 `maxResponseBytes`。
+- **编辑态体验**：零后台轮询；测试器验证 `deviceList` / `deviceRealtime` 响应契约并将成功的 `deviceRealtime` 键馈入 `ObservedBindingIndex`；右侧 `DeviceBindingForm` 通过虚拟化 `DeviceSelect` 选择设备，`PropertyCatalogPicker` 通过单次 `deviceRealtime` 读取发现测点名称、单位、类型与枚举。
+- **展示态运行（`display`）**：双壳层仅在 `mode === "display"` 时订阅已绑定连接（及管道流向绑定涉及的连接）的 `deviceRealtime`，由 `projectDataSourceRuntimeValues` 投影为 `(bindingValues, nodeBindingValues, nodeEnumLabels)` 下发给 `StageHandle.setBindingValues()`，与宿主 `bindingValues` 叠加并隔离多连接同名 `deviceId`；离开 `display` 立即退订并恢复宿主 `bindingValues`。
+- **宿主只读遥测入口**：双壳层均通过壳层扩展上下文及实例 ref/expose 暴露只读 `dataService`（`getDeviceRealtime`、`getNodeDeviceRealtime`、`subscribeNodeDeviceRealtime`、`listNodeDeviceBindings`、`findBoundNodeIdsByDevice`）。
 
-边界：
-
-- `EditorShell` 只在 `display` 模式下为 enabled `runtimeDatasets` 自动联网；切回
-  `edit/preview` 会停止轮询
-- `${token}` 等真实变量值只存在于当前测试会话或宿主 runtime，不会进入 `EditorDocument`
-- 数据源输出仍汇总成现有 `bindingValues`，key 继续使用 `deviceId:propertyId`
-
-## 模式层（`mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy`）
+## 模式层（`mode / layout / hotkeys / bindingValues / dataRequestExecutor / dataCredentials / dataAuthRevision / dataMaxResponseBytes / storeId / theme / locale / messages / materials / materialMergeStrategy`）
 
 ### `EditorShell`
 

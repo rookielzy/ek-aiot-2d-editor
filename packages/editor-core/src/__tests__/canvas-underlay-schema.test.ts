@@ -37,13 +37,13 @@ function buildDocumentJson(schemaVersion: number): Record<string, unknown> {
 }
 
 function withUnderlay(value: unknown): Record<string, unknown> {
-  const document = buildDocumentJson(3);
+  const document = buildDocumentJson(EditorSchemaVersion);
   (document.canvas as Record<string, unknown>).underlay = value;
   return document;
 }
 
-describe("canvas underlay schema v3", () => {
-  it.each([1, 2])("migrates a v%i document to canonical v3 without an underlay", (version) => {
+describe("canvas underlay schema v3/v4", () => {
+  it.each([1, 2])("migrates a v%i document to canonical v4 without an underlay", (version) => {
     const legacy = buildDocumentJson(version);
     (legacy.canvas as Record<string, unknown>).underlay = underlay;
 
@@ -52,8 +52,24 @@ describe("canvas underlay schema v3", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.schemaVersion).toBe(EditorSchemaVersion);
-    expect(result.value.schemaVersion).toBe(3);
+    expect(result.value.schemaVersion).toBe(4);
     expect(result.value.canvas).not.toHaveProperty("underlay");
+    expect(result.value.dataSources).toEqual({ connections: {}, bindings: {} });
+  });
+
+  it("preserves v3 canvas underlay while migrating to canonical v4", () => {
+    const v3 = buildDocumentJson(3);
+    (v3.canvas as Record<string, unknown>).underlay = underlay;
+    v3.runtimeDatasets = [{ id: "legacy-ignored" }];
+
+    const result = parseEditorDocumentJson(JSON.stringify(v3));
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.schemaVersion).toBe(4);
+    expect(result.value.canvas.underlay).toEqual(underlay);
+    expect(result.value.dataSources).toEqual({ connections: {}, bindings: {} });
+    expect(result.value).not.toHaveProperty("runtimeDatasets");
   });
 
   it("preserves v2 connection ports and topological connections when migrating to v3", () => {
@@ -168,7 +184,7 @@ describe("canvas underlay schema v3", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.schemaVersion).toBe(3);
+    expect(result.value.schemaVersion).toBe(4);
     expect(result.value.topologicalConnections).toEqual(legacy.topologicalConnections);
     expect(result.value.nodes[0]?.connectionPorts).toHaveLength(1);
     expect(result.value.canvas).not.toHaveProperty("underlay");
@@ -194,7 +210,7 @@ describe("canvas underlay schema v3", () => {
     expect(result.value.canvas.underlay).not.toHaveProperty("fileName");
   });
 
-  it.each([0, 4])("rejects unsupported schemaVersion %i", (version) => {
+  it.each([0, 5])("rejects unsupported schemaVersion %i", (version) => {
     const result = validateEditorDocument(buildDocumentJson(version));
     expect(result).toMatchObject({
       ok: false,

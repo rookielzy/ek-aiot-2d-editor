@@ -1,7 +1,9 @@
 import {
+  DataSourceCommandErrorCode,
   EditorMode,
   EditorSchemaVersion,
   EditorTool,
+  createEmptyDataSources,
   type DocumentChangeEvent,
   type EditorDocument,
   type MaterialItem,
@@ -59,6 +61,7 @@ function createDoc(nodes: NodeInstance[] = []): EditorDocument {
       },
     },
     nodes,
+    dataSources: createEmptyDataSources(),
   };
 }
 
@@ -230,36 +233,65 @@ describe("editor controller command catalog", () => {
       controller.actions.removeNodeVisualRule({ nodeId: "text-1", ruleId: rule.output.ruleId }),
     ).toEqual({ status: "changed" });
 
-    const dataset = controller.actions.addRuntimeHttpDataset({ name: "Metrics" });
-    if (dataset.status !== "changed" || !dataset.output) throw new Error("Missing dataset output");
-    const datasetDraft = controller
-      .exportDocument()
-      .runtimeDatasets?.find((item) => item.id === dataset.output?.datasetId);
-    if (!datasetDraft) throw new Error("Missing dataset");
-    datasetDraft.name = "Updated Metrics";
-    expect(controller.actions.patchRuntimeHttpDataset({ dataset: datasetDraft })).toEqual({
-      status: "changed",
+    const created = controller.actions.createDataConnection({
+      connection: {
+        name: "Plant API",
+        baseUrl: "https://api.example.com",
+        auth: { kind: "none" },
+        headers: {},
+        timeoutMs: 10_000,
+      },
     });
-    const duplicate = controller.actions.duplicateRuntimeHttpDataset({
-      datasetId: dataset.output.datasetId,
-    });
-    if (duplicate.status !== "changed" || !duplicate.output) {
-      throw new Error("Missing duplicate output");
+    if (created.status !== "changed" || !created.output) {
+      throw new Error("Missing created connection output");
+    }
+    const connectionId = created.output.connectionId;
+    expect(
+      controller.actions.updateDataConnection({
+        connectionId,
+        connection: {
+          name: "Plant API Updated",
+          baseUrl: "https://api.example.com/v2",
+          auth: { kind: "none" },
+          headers: { "X-Client": "editor" },
+          timeoutMs: 8_000,
+        },
+      }),
+    ).toEqual({ status: "changed" });
+    const duplicated = controller.actions.duplicateDataConnection({ connectionId });
+    if (duplicated.status !== "changed" || !duplicated.output) {
+      throw new Error("Missing duplicate connection output");
     }
     expect(
-      controller.actions.setRuntimeHttpDatasetEnabled({
-        datasetId: dataset.output.datasetId,
-        enabled: false,
+      controller.actions.saveDataDeviceEndpoint({
+        connectionId,
+        kind: "deviceList",
+        request: { method: "GET", readOnly: true, path: "/api/devices", parameters: [] },
       }),
     ).toEqual({ status: "changed" });
     expect(
-      controller.actions.reorderRuntimeHttpDataset({
-        datasetId: duplicate.output.datasetId,
-        toIndex: 0,
+      controller.actions.saveDataDeviceEndpoint({
+        connectionId,
+        kind: "deviceRealtime",
+        request: { method: "GET", readOnly: true, path: "/api/devices/realtime", parameters: [] },
       }),
     ).toEqual({ status: "changed" });
     expect(
-      controller.actions.removeRuntimeHttpDataset({ datasetId: duplicate.output.datasetId }),
+      controller.actions.setNodeDeviceBinding({
+        nodeId: "text-1",
+        connectionId,
+        deviceId: "pump-01",
+      }),
+    ).toEqual({ status: "changed" });
+    expect(controller.actions.deleteDataConnection({ connectionId })).toMatchObject({
+      status: "failed",
+      domainError: { code: DataSourceCommandErrorCode.CONNECTION_IN_USE },
+    });
+    expect(controller.actions.clearNodeDeviceBinding({ nodeId: "text-1" })).toEqual({
+      status: "changed",
+    });
+    expect(
+      controller.actions.deleteDataConnection({ connectionId: duplicated.output.connectionId }),
     ).toEqual({ status: "changed" });
 
     expect(changedCommandTypes(events)).toEqual([
@@ -271,12 +303,14 @@ describe("editor controller command catalog", () => {
       "node.visual-rule.add",
       "node.visual-rule.update",
       "node.visual-rule.remove",
-      "runtime-dataset.add",
-      "runtime-dataset.update",
-      "runtime-dataset.duplicate",
-      "runtime-dataset.set-enabled",
-      "runtime-dataset.reorder",
-      "runtime-dataset.remove",
+      "data-source.connection.create",
+      "data-source.connection.update",
+      "data-source.connection.duplicate",
+      "data-source.endpoint.save",
+      "data-source.endpoint.save",
+      "data-source.binding.set",
+      "data-source.binding.clear",
+      "data-source.connection.delete",
     ]);
   });
 

@@ -24,6 +24,10 @@ export interface EditorStoreRuntime {
   readonly cancelAllControlDrafts: () => boolean;
   readonly cancelOwnerControlDrafts: (owner: EditorOwner) => boolean;
   readonly getStageProjection: () => ControlDraftStageProjection;
+  readonly notifyCopiedBoundDevices: (deviceIds: readonly string[]) => void;
+  readonly subscribeCopiedBoundDevices: (
+    listener: (deviceIds: readonly string[]) => void,
+  ) => () => void;
 }
 
 const runtimes = new WeakMap<object, EditorStoreRuntime>();

@@ -2,6 +2,7 @@ import {
   EditorMode,
   EditorSchemaVersion,
   createAddNodeFromMaterialCommand,
+  createEmptyDataSources,
   createSetGridSizeCommand,
   type DocumentCommand,
   type EditorDocument,
@@ -28,6 +29,7 @@ function createDoc(): EditorDocument {
       },
     },
     nodes: [],
+    dataSources: createEmptyDataSources(),
   };
 }
 

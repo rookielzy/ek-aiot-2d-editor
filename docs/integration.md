@@ -4,7 +4,7 @@
 
 - 一个 Vue 组件：`EditorShell`
 - 一套可序列化的数据结构：`EditorDocument`（JSON 可导入导出）
-- 一组运行态输入：`mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy / bindingCatalog / connectionPortCatalog / underlayRenderer / uploadUnderlay / resolveUnderlaySrc / agent`
+- 一组运行态输入：`mode / layout / hotkeys / bindingValues / dataRequestExecutor / dataCredentials / dataAuthRevision / dataMaxResponseBytes / storeId / theme / locale / messages / materials / materialMergeStrategy / bindingCatalog / connectionPortCatalog / underlayRenderer / uploadUnderlay / resolveUnderlaySrc / agent`
 - 一个默认 Pinia store：`useEditorStore()`（默认 id = `editor`）
 - 一个 store factory：`createEditorStore(storeId)`（多实例隔离）
 
@@ -101,49 +101,82 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - 也可驱动节点弱化规则（需 node 配置 `runtimeStyle.visualRules`；target=`opacity/visible`；仅 `display` 生效；key 同样是 `deviceId:propertyId`）
 - 也可驱动节点告警闪烁（需 node 配置 `runtimeStyle.visualRules`；target=`blink`；value=dimFactor；仅 `display` 生效；key 同样是 `deviceId:propertyId`）
 - `bindingValues` 属于宿主运行态输入；不进 store，不进 `EditorDocument`
-- 标准 HTTP / WebSocket 接入、payload shape、错误语义，见 `./data-protocol.md`
-- 若当前 store 文档包含 enabled `runtimeDatasets`，`EditorShell mode="display"` 会自动启动 HTTP
-  dataset 轮询；轮询输出会和外部 `bindingValues` 合并，dataset 输出优先
+- 标准 HTTP JSON IoT 数据源架构、宿主执行器契约与 wire contract，见 `./data-protocol.md`
+- 若当前文档已配置 `EditorDocument.dataSources` 并将节点绑定至数据源连接，且宿主传入了 `dataRequestExecutor`，`EditorShell mode="display"` 会自动订阅已绑定连接的 `deviceRealtime`，并与外部 `bindingValues` 叠加（同节点同测点实时接口值优先；多连接同 `deviceId` 自动按节点隔离）
 
-#### 4.4.1 使用文档内 HTTP 数据源配置
+#### 4.4.1 使用文档内数据源与宿主请求执行器（Schema v4）
 
-编辑态顶部工具栏的“数据源”会把 HTTP dataset 定义保存到 `EditorDocument.runtimeDatasets`。
-测试请求时填写的 `${token}`、`${tenant}` 等变量值只存在于当前 UI 会话，不会进入导出 JSON。
+编辑态通过左侧图标栏或顶部工具栏的“数据源”入口打开左侧数据源面板，将连接与标准 `deviceList` / `deviceRealtime` 接口保存到 `EditorDocument.dataSources.connections`，并在节点右侧“设备绑定”中将节点绑定保存到 `EditorDocument.dataSources.bindings`。
 
-Vue `EditorShell` 在 display 模式下会自动轮询当前 store 中的 enabled datasets：
+`@ek-aiot/2d-editor-core` 与文档不内置 `fetch`、不保存明文密钥（ADR-0077）。宿主向 `EditorShell` 注入：
+
+- `dataRequestExecutor`：接收 `DataRequestDescriptor`，在克隆的请求头中按 `credentialRef` 注入认证密钥，执行真实 HTTP 请求并返回 `DataResponseDescriptor`
+- `dataCredentials`：宿主可用凭证描述符列表（`{ ref, label, available }`）
+- `dataAuthRevision`：宿主令牌刷新后递增/变更，触发已暂停的 401/403 实时通道恢复
+- `dataMaxResponseBytes`：单次响应最大字节数（默认 `1_048_576`）
 
 ```vue
 <script setup lang="ts">
-import { EditorShell, type RuntimeDatasetVariableValues } from "@ek-aiot/2d-editor";
+import { ref } from "vue";
+import {
+  EditorShell,
+  type DataCredentialDescriptor,
+  type DataRequestExecutor,
+} from "@ek-aiot/2d-editor";
 
-const runtimeDatasetVariables: RuntimeDatasetVariableValues = {
-  tenant: "acme",
-  token: window.sessionStorage.getItem("runtimeToken") ?? "",
+const authRevision = ref(0);
+const dataCredentials: readonly DataCredentialDescriptor[] = [
+  { ref: "plant-bearer", label: "Plant IoT Bearer", available: true },
+];
+
+const dataRequestExecutor: DataRequestExecutor = async (request) => {
+  const headers: Record<string, string> = { ...request.headers };
+  if (request.auth.kind === "bearer" && request.auth.credentialRef === "plant-bearer") {
+    const token = window.sessionStorage.getItem("plantBearerToken");
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+  const body = request.body !== null ? JSON.stringify(request.body) : undefined;
+  if (body && !Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) {
+    headers["Content-Type"] = "application/json";
+  }
+  const response = await fetch(request.url, {
+    method: request.method,
+    headers,
+    body,
+    signal: request.signal,
+  });
+  const responseHeaders: Record<string, string> = {};
+  response.headers.forEach((value, name) => {
+    responseHeaders[name] = value;
+  });
+  return {
+    status: response.status,
+    body: await response.text(),
+    contentType: response.headers.get("content-type"),
+    headers: responseHeaders,
+  };
 };
 </script>
 
 <template>
   <EditorShell
     mode="display"
-    :runtime-dataset-variables="runtimeDatasetVariables"
-    @runtime-dataset-error="(error) => console.error('[runtime:dataset]', error)"
-    @runtime-dataset-conflict="(conflicts) => console.warn('[runtime:dataset:conflict]', conflicts)"
+    :data-request-executor="dataRequestExecutor"
+    :data-credentials="dataCredentials"
+    :data-auth-revision="authRevision"
   />
 </template>
 ```
 
-也可以继续显式传 `bindingValues`，它会作为基础值；HTTP dataset 输出同 key 时会覆盖基础值。
+也可以继续显式传 `bindingValues`，它会作为宿主基础叠加值；数据源 `deviceRealtime` 返回同测点时覆盖该测点，宿主独有键保留不变。
 
 说明：
 
-- `runtimeDatasetVariables` 的真实值由宿主注入；不要写回 `EditorDocument`
-- 编辑态“数据源”测试面板填写的会话变量只存在于当前页面会话；它会覆盖同名
-  `runtimeDatasetVariables`，便于测试后直接切到 display 预览轮询效果
-- GET dataset 会把 required keys 放到 query；POST dataset 会把 required keys 放到 JSON body
-- 多 dataset 输出同 key 时，运行时按文档顺序合并，后者覆盖前者，并通过
-  `runtime-dataset-conflict` 事件上报
-- React / framework-free core 场景仍使用 `createRuntimeHttpDatasetConnector` 手动接入，见
-  `./integration-react.md`
+- 明文密钥仅保存在宿主侧，通过 `credentialRef` 在执行器中注入；不要写入公共请求头或 `EditorDocument`
+- `edit` / `preview` 模式零后台轮询；测试器“运行请求”的参数覆盖值仅存于当前会话，不写入文档
+- 仅 `GET` 接口在 `display` 模式自动按 5 秒完成间隔轮询；只读 `POST`（需显式确认 `readOnly: true`）仅在手动测试、按需读取或显式刷新时执行
+- 壳层扩展上下文 `EditorShellContext.dataService` 与组件实例 `defineExpose({ dataService })` 均提供只读遥测查询与订阅（`getNodeDeviceRealtime`、`subscribeNodeDeviceRealtime` 等），供宿主自定义弹窗/告警复用
+- React 与 core-only 场景见 `./integration-react.md`
 
 ### 4.5 `storeId`
 
@@ -481,12 +514,13 @@ const useEditorBStore = createEditorStore("editor-b");
 - 宿主若同时使用 `<EditorShell store-id="editor-a" />`，两边会绑定到同一实例 store
 - 不需要额外创建私有 Pinia；仍使用宿主 app 已注入的 Pinia
 
-### 5.6 Schema v3、迁移与拓扑连接集成
+### 5.6 Schema v4、迁移与拓扑连接集成
 
-宿主导入 JSON 时应先调用 `parseEditorDocumentJson()`。当前 canonical 版本为 `EditorSchemaVersion = 3`：
-导入接受 v1、v2 与 v3，成功结果始终是 canonical v3；导出始终写出 v3。v1 的视觉 `pipe_path` 原样保留、
-节点不会被猜测性补充端口且 `topologicalConnections` 初始化为空集合；v1 与 v2 文档迁移为不含
-`canvas.underlay` 的 v3（详见 [画布底图接入](#画布底图接入) 与 `./schema.md`）。
+宿主导入 JSON 时应先调用 `parseEditorDocumentJson()`。当前 canonical 版本为 `EditorSchemaVersion = 4`：
+导入接受 v1、v2、v3 与 v4，成功结果始终是 canonical v4；导出始终写出 v4。v1 的视觉 `pipe_path` 原样保留、
+节点不会被猜测性补充端口且 `topologicalConnections` 初始化为空集合；v1、v2 迁移后不含 `canvas.underlay`，
+v1–v3 迁移后均初始化空 `dataSources: { connections: {}, bindings: {} }`（丢弃旧版 `runtimeDatasets`；详见
+[画布底图接入](#画布底图接入)、`./schema.md` 与 ADR-0077）。
 
 `MaterialItem.connectionPorts` 只为新实例提供默认端口定义。实例创建时会把有效定义复制到
 `NodeInstance.connectionPorts`；从此文档内的实例快照是端口几何、兼容性和拓扑解析的唯一
@@ -555,34 +589,32 @@ import "@ek-aiot/2d-editor/style.css";
 
 Konva 依赖 DOM；若在 SSR 框架中使用，需要确保编辑器只在 client 端渲染（例如 client-only 包装）。
 
-## 9. Runtime 数据接入（connector）
+## 9. Runtime 数据接入（数据源服务与宿主 `bindingValues`）
 
-这一层由宿主负责：
+`@ek-aiot/2d-editor` 与 `@ek-aiot/2d-editor-core` 本身不内置 `fetch` 或 WebSocket 连接，宿主可根据自身系统形态选择以下两种互补模式之一（或同时叠加使用）：
 
-- `EditorShell` 不联网
-- connector 负责建立连接、接收消息、合并为 `bindingValues`
-- 宿主把最新 `bindingValues` 传给 `<EditorShell mode="display" />`
+### 9.1 标准数据源模式（推荐）：向 `EditorShell` 注入 `dataRequestExecutor`
 
-推荐链路：
+当后端实现了标准 HTTP JSON `deviceList` / `deviceRealtime` 接口（见 `./data-protocol.md`）时：
 
-1. 宿主加载 `EditorDocument`
-2. 宿主调用 `collectRequiredBindingKeys(doc)`
-3. 宿主创建 HTTP polling 或 WebSocket connector
-4. connector 在 `onUpdate(values)` 中回写宿主状态
-5. 宿主把该状态传给 `EditorShell`
+1. 在宿主侧实现 `DataRequestExecutor`（参考 `apps/playground/src/dataSourceExecutor.ts`），负责凭 `credentialRef` 注入认证头与调度 HTTP 请求。
+2. 将 `dataRequestExecutor`、`dataCredentials` 与 `dataAuthRevision` 传入 `<EditorShell />`。
+3. 作者在 `edit` 模式左侧“数据源”面板配置连接并绑定设备；运行态切到 `mode="display"` 后，壳层自动订阅已绑定连接的 `deviceRealtime` 并将结果投影至画布。
+4. 宿主若需在自定义弹窗或外部面板读取同一份实时数据，可直接通过 `EditorShellContext.dataService` 或 `editorShellRef.value?.dataService` 调用 `getNodeDeviceRealtime(nodeId)` / `subscribeNodeDeviceRealtime(nodeId, cb)`。
 
-### 9.1 HTTP 轮询示例
+### 9.2 宿主推送模式：自定义传输层 + `collectRequiredBindingKeys(doc)` -> `bindingValues`
+
+如果宿主已有既有 WebSocket / MQTT / SSE / 自定义轮询通道，也可以由宿主自行维护连接并把扁平 `BindingValues` 传给 `<EditorShell mode="display" :binding-values="bindingValues" />`：
 
 ```vue
 <script setup lang="ts">
 import {
   EditorShell,
   collectRequiredBindingKeys,
-  createHttpPollingBindingValuesConnector,
   type BindingValues,
   type EditorDocument,
 } from "@ek-aiot/2d-editor";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 const doc = ref<EditorDocument | null>(null);
 const bindingValues = ref<BindingValues>({});
@@ -591,30 +623,31 @@ const requiredKeys = computed(() => {
   return doc.value ? collectRequiredBindingKeys(doc.value) : [];
 });
 
-const connector = createHttpPollingBindingValuesConnector({
-  url: "/api/runtime/bindings",
-  onUpdate(values) {
-    bindingValues.value = values;
-  },
-  onError(error) {
-    console.error("[binding-values:http]", error);
-  },
-});
+let timer: ReturnType<typeof setInterval> | null = null;
+
+async function pullValues(keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
+  const response = await fetch("/api/host-telemetry/snapshot", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ keys }),
+  });
+  if (!response.ok) return;
+  bindingValues.value = (await response.json()) as BindingValues;
+}
 
 watch(
   requiredKeys,
   (keys) => {
-    connector.setKeys(keys);
+    if (timer) clearInterval(timer);
+    void pullValues(keys);
+    timer = setInterval(() => void pullValues(keys), 3000);
   },
   { immediate: true },
 );
 
-onMounted(() => {
-  connector.start();
-});
-
 onBeforeUnmount(() => {
-  connector.stop();
+  if (timer) clearInterval(timer);
 });
 </script>
 
@@ -625,137 +658,23 @@ onBeforeUnmount(() => {
 </template>
 ```
 
-说明：
+### 9.3 本地联调示例服务
 
-- `doc.value` 代表宿主当前持有的 display 文档
-- 若文档切换，重新计算 `requiredKeys` 即可
-- 服务端最好在首次连接成功后先返回一帧 `snapshot`
+仓库提供标准 IoT 模拟服务 `scripts/local-data-source-server.mjs`：
 
-### 9.2 WebSocket 示例
-
-```ts
-import {
-  collectRequiredBindingKeys,
-  createWebSocketBindingValuesConnector,
-  type BindingValues,
-  type EditorDocument,
-} from "@ek-aiot/2d-editor";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-
-const doc = ref<EditorDocument | null>(null);
-const bindingValues = ref<BindingValues>({});
-
-const requiredKeys = computed(() => {
-  return doc.value ? collectRequiredBindingKeys(doc.value) : [];
-});
-
-const connector = createWebSocketBindingValuesConnector({
-  url: () => "wss://example.com/runtime",
-  onUpdate(values) {
-    bindingValues.value = values;
-  },
-  onError(error) {
-    console.error("[binding-values:ws]", error);
-  },
-});
-
-watch(
-  requiredKeys,
-  (keys) => {
-    connector.setKeys(keys);
-  },
-  { immediate: true },
-);
-
-onMounted(() => {
-  connector.start();
-});
-
-onBeforeUnmount(() => {
-  connector.stop();
-});
+```bash
+pnpm dev:data-source-server
+pnpm dev
 ```
 
-说明：
-
-- connector 建连成功后会自动对当前 keys 发送 `subscribe`
-- `setKeys(nextKeys)` 会触发 `unsubscribe(prev) -> subscribe(next)`
-- 若服务端支持重连恢复，仍建议在重连成功后补一帧 `snapshot`
-
-### 9.3 非标准后端：`parseMessage` 适配
-
-若你的后端返回的不是 v1 标准 message，可在 connector 上自定义 `parseMessage(text)`。
-
-```ts
-import {
-  createHttpPollingBindingValuesConnector,
-  type BindingRuntimeValue,
-  type BindingValues,
-} from "@ek-aiot/2d-editor";
-import { ref } from "vue";
-
-interface LegacyPayload {
-  success: boolean;
-  data: Record<string, BindingRuntimeValue>;
-}
-
-const bindingValues = ref<BindingValues>({});
-
-const connector = createHttpPollingBindingValuesConnector({
-  url: "/api/legacy-runtime",
-  parseMessage(text) {
-    const payload = JSON.parse(text) as LegacyPayload;
-
-    if (!payload.success) {
-      return {
-        v: 1,
-        kind: "error",
-        code: "LEGACY_FAILURE",
-        message: "Legacy backend returned failure",
-      };
-    }
-
-    return {
-      v: 1,
-      kind: "snapshot",
-      values: payload.data,
-    };
-  },
-  onUpdate(values) {
-    bindingValues.value = values;
-  },
-});
-```
-
-适用场景：
-
-- 后端已经有既有 JSON shape，短期内不方便改成 v1 标准
-- 宿主希望在 connector 层统一适配，而不是在业务层手动转换
+默认监听 `http://127.0.0.1:4310`，playground 已将 `/local-api` 代理到该地址；详细路由与 `?scenario=` 故障模拟见 `./data-protocol.md#6-本地标准-iot-模拟服务联调与验收`。
 
 ### 9.4 生命周期与多实例建议
 
-- 一份 display 文档，推荐配一套独立 connector
-- 若同页有多个 `store-id`，推荐每个实例各自维护自己的 connector 与 `bindingValues`
-- `preview/edit` 不消费 runtime 值；connector 一般只在 `display` 场景启用
-- 组件卸载时记得 `stop()`
-- 文档切换、导入新 JSON、display 文档结构变化后，重新计算 `collectRequiredBindingKeys(doc)`
-
-### 9.5 低层 helper
-
-如果你不使用官方 connector，也可以直接复用低层 helper：
-
-```ts
-import {
-  parseBindingValuesServerMessageV1,
-  reduceBindingValuesByServerMessageV1,
-  stringifyBindingValuesClientMessageV1,
-} from "@ek-aiot/2d-editor";
-```
-
-适用场景：
-
-- 你已经有自研网络层
-- 你只想复用协议解析、归约与 WS 订阅消息生成逻辑
+- 保持 `dataRequestExecutor` 引用稳定（模块级单例或组件外创建），避免无谓重设宿主能力。
+- 若同页有多个 `store-id`，每个 `EditorShell` 实例各自持有独立的 `CoreDataService` 与实时订阅。
+- `preview` / `edit` 不自动轮询实时数据；组件卸载时壳层会自动销毁 `CoreDataService` 并中止在途请求。
+- 文档切换、导入新 JSON 后，壳层会自动重置设备读取缓存并重建订阅；若使用宿主自建通道，请同步重新计算 `collectRequiredBindingKeys(doc)`。
 
 ## 10. 对话式 Agent 集成
 
@@ -1018,7 +937,7 @@ function publishDocument(document: ReturnType<typeof store.exportDocument>) {
 2. 用完整 `EditorShell` 承载方案 A。每个实例使用独立 `storeId`，保留既有 JSON 导入与 store actions；不要把主题或面板状态写入图纸。
 3. 按上节示例把业务按钮迁入 `toolbarActions`、业务属性迁入 `propertiesExtension`；使用 `v-model:panels` 控制显隐。旧壳层区域完全替换不属于新版契约。
 4. 配置 `theme="system"`（默认）及 `accent-color`；图纸和 Stage 辅助 UI 分别继续使用文档字段及 `uiTheme`。
-5. 保留 `materials/materialMergeStrategy`、locale/messages、bindingValues、runtimeDatasetVariables 与可选 Agent 配置。隐藏面板不代替 `mode` 权限。
+5. 保留 `materials/materialMergeStrategy`、`locale/messages`、`bindingValues`、`dataRequestExecutor/dataCredentials/dataAuthRevision` 与可选 Agent 配置。隐藏面板不代替 `mode` 权限。
 6. 以已有文档确认导入、撤销、数据源及 Agent；小屏以预览和运行展示验收。
 
 默认壳层内部菜单、提示和抽屉会继承所属实例主题并协调焦点与快捷键。宿主自建弹层仍需自行
@@ -1098,8 +1017,8 @@ const bindingCatalog = createStaticBindingCatalog({
 
 ### 已观测绑定候选（无完整目录时）
 
-除目录外，编辑器会把宿主 `bindingValues` 中的合法 `deviceId:propertyId` 键，以及编辑期数据源
-抽屉里测试成功返回的响应，聚合为已观测绑定候选（界面上以“数据源观测”标注）：设备候选取观测到的
+除目录外，编辑器会把宿主 `bindingValues` 中的合法 `deviceId:propertyId` 键，以及编辑期左侧数据源
+面板中 `deviceRealtime` 测试成功返回的响应，聚合为已观测绑定候选（界面上以“数据源观测”标注）：设备候选取观测到的
 设备 ID，测点候选取当前设备下观测到的测点标识符。已观测绑定候选：
 
 - 与完整目录按身份合并去重，目录元数据优先，同名不同 ID 不合并；目录某页未命中不会丢弃观测身份。
@@ -1239,12 +1158,12 @@ const resolveUnderlaySrc: ResolveUnderlaySrc = async (src) => {
 
 生产宿主处理真实 CAD 图纸时，建议始终接入 `uploadUnderlay` + `resolveUnderlaySrc`，让文档只保留轻量引用。
 
-### 4. Schema v3 对旧版编辑器的影响
+### 4. Schema v3/v4 对旧版编辑器的影响
 
-引入 `canvas.underlay` 将 canonical `EditorSchemaVersion` 提升为 `3`（ADR-0075）：
+引入 `canvas.underlay` 将版本提升为 v3（ADR-0075），随后引入 `dataSources` 将当前 canonical `EditorSchemaVersion` 提升为 `4`（ADR-0077）：
 
-- **向后兼容旧文档**：当前版本 `parseEditorDocumentJson()` 接受 v1、v2 与 v3，自动把 v1/v2 迁移为不含 `canvas.underlay` 的 canonical v3；导出始终写出 `schemaVersion: 3`。
-- **旧版编辑器明确拒绝 v3**：仍停留在 v1/v2 的旧版编辑器打开 v3 文档时会直接校验失败并报错，而不会在加载时悄悄丢弃 `canvas.underlay` 并在下次保存时破坏图纸数据。
-- **升级顺序建议**：如果同一份文档在多个前端应用（例如编辑端、大屏展示端、后端校验工具）之间流转，请先将所有消费方升级到支持 schema v3 的编辑器包版本，再在生产环境写出并分发 v3 文档。
+- **向后兼容旧文档**：当前版本 `parseEditorDocumentJson()` 接受 v1、v2、v3 与 v4，自动把 v1/v2 迁移为不含 `canvas.underlay` 且含空 `dataSources` 的 canonical v4，把 v3 迁移为保留 `canvas.underlay` 且含空 `dataSources` 的 canonical v4；导出始终写出 `schemaVersion: 4`。
+- **旧版编辑器明确拒绝新版本**：仍停留在 v1/v2/v3 的旧版编辑器打开 v4 文档时会直接校验失败并报错，而不会在加载时悄悄丢弃 `canvas.underlay` 或 `dataSources`。
+- **升级顺序建议**：如果同一份文档在多个前端应用（例如编辑端、大屏展示端、后端校验工具）之间流转，请先将所有消费方升级到支持 schema v4 的编辑器包版本，再在生产环境写出并分发 v4 文档。
 
 详细字段与校验规则见 `./schema.md#画布底图canvasunderlay`；常见问题排查（worker 加载失败、CORS、文档变大等）见 `./faq.md`。

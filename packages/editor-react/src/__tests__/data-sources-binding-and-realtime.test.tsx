@@ -1,0 +1,804 @@
+import {
+  EditorMode,
+  EditorSchemaVersion,
+  createDefaultCanvasConfig,
+  createEmptyDataSources,
+  createStage,
+  type DataDeviceListItem,
+  type DataRequestExecutor,
+  type EditorDocument,
+  type NodeInstance,
+  type StageHandle,
+} from "@ek-aiot/2d-editor-core";
+import { act, createRef } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@ek-aiot/2d-editor-core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ek-aiot/2d-editor-core")>();
+  return {
+    ...actual,
+    createStage: vi.fn(),
+  };
+});
+
+import { ReactEditorShell, type ReactEditorShellHandle } from "../ReactEditorShell";
+import { DeviceSelect } from "../components/dataSources/DeviceSelect";
+import { createEditorController } from "../controller/editorController";
+
+function createMockStageHandle(): StageHandle {
+  return {
+    stage: {} as StageHandle["stage"],
+    setMode: vi.fn(),
+    setTool: vi.fn(),
+    setSize: vi.fn(),
+    setCanvasConfig: vi.fn(),
+    setSnappingConfig: vi.fn(),
+    setNodes: vi.fn(),
+    setTopologicalConnections: vi.fn(),
+    setSelection: vi.fn(),
+    setConnectionPortContext: vi.fn(),
+    setConnectionPortClarification: vi.fn(),
+    setConnectionPortEditTarget: vi.fn(),
+    setAgentHighlights: vi.fn(),
+    clearAgentHighlights: vi.fn(),
+    setBindingValues: vi.fn(),
+    setUiTheme: vi.fn(),
+    setUiMessages: vi.fn(),
+    refreshMaterialDependentNodes: vi.fn(),
+    clientToWorldPoint: vi.fn(() => ({ x: 0, y: 0 })),
+    zoomBy: vi.fn(),
+    resetView: vi.fn(),
+    fitToWorld: vi.fn(),
+    exportPng: vi.fn(async () => new Blob()),
+    cancelActivePreview: vi.fn(),
+    destroy: vi.fn(),
+  };
+}
+
+function createNode(id: string, name: string): NodeInstance {
+  return {
+    id,
+    type: "rect",
+    name,
+    visual: {
+      x: 10,
+      y: 20,
+      width: 120,
+      height: 80,
+      rotation: 0,
+      zIndex: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      fill: "#ffffff",
+      stroke: "#0f172a",
+      strokeWidth: 2,
+    },
+    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+  };
+}
+
+function createPipeNode(id: string, flowBindingKey: string): NodeInstance {
+  return {
+    ...createNode(id, "Pipe 1"),
+    type: "pipe_path",
+    geometryData: {
+      kind: "pipe_path",
+      points: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+      ],
+      cornerRadius: 0,
+      dashed: false,
+      arrowStart: false,
+      arrowEnd: false,
+      flowEnabled: true,
+      flowBindingKey,
+    },
+  };
+}
+
+function createDoc(nodes: NodeInstance[] = []): EditorDocument {
+  return {
+    schemaVersion: EditorSchemaVersion,
+    topologicalConnections: [],
+    canvas: createDefaultCanvasConfig(),
+    nodes,
+    dataSources: createEmptyDataSources(),
+  };
+}
+
+function readyConnection(id: string, name: string, baseUrl: string) {
+  return {
+    id,
+    name,
+    baseUrl,
+    auth: { kind: "none" as const },
+    headers: {},
+    timeoutMs: 10_000,
+    deviceEndpoints: {
+      deviceList: { method: "GET" as const, readOnly: true, path: "/devices", parameters: [] },
+      deviceRealtime: { method: "GET" as const, readOnly: true, path: "/realtime", parameters: [] },
+    },
+  };
+}
+
+async function flush(ms = 20): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+}
+
+beforeEach(() => {
+  vi.mocked(createStage).mockReset();
+});
+
+describe("DeviceSelect virtualized combobox", () => {
+  it("virtualizes large lists, filters by name or id, and supports full keyboard navigation", async () => {
+    const items: DataDeviceListItem[] = Array.from({ length: 120 }, (_, i) => ({
+      deviceId: `dev-${String(i + 1).padStart(3, "0")}`,
+      deviceName: `Chiller Unit ${i + 1}`,
+    }));
+    const onSelect = vi.fn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(
+        <DeviceSelect
+          items={items}
+          value={null}
+          label="Search by device name or ID"
+          empty="No matching devices."
+          onSelect={onSelect}
+        />,
+      );
+    });
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Search by device name or ID"]',
+    )!;
+    await act(async () => trigger.click());
+
+    // Virtualized: renders a window instead of all 120 rows
+    const initialOptions = container.querySelectorAll('[role="option"]');
+    expect(initialOptions.length).toBeLessThan(items.length);
+    expect(initialOptions.length).toBeGreaterThan(0);
+
+    // Filter by deviceId substring
+    const search = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        search,
+        "dev-115",
+      );
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+      search.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.querySelectorAll('[role="option"]')).toHaveLength(1);
+    expect(container.textContent).toContain("Chiller Unit 115");
+
+    // Keyboard Enter selects active option and closes
+    await act(async () => {
+      search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onSelect).toHaveBeenCalledWith({ deviceId: "dev-115", deviceName: "Chiller Unit 115" });
+    expect(container.querySelector('[role="listbox"]')).toBeNull();
+
+    // Open again, navigate End / Home / ArrowDown / Escape without selecting
+    await act(async () => trigger.click());
+    const search2 = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    await act(async () => {
+      search2.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+      search2.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+      search2.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+      search2.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(trigger);
+
+    // Dismisses on outside pointerdown and on Tab
+    await act(async () => trigger.click());
+    expect(container.querySelector('[role="listbox"]')).not.toBeNull();
+    await act(async () => {
+      document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    expect(container.querySelector('[role="listbox"]')).toBeNull();
+
+    await act(async () => trigger.click());
+    const search3 = container.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    await act(async () => {
+      search3.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    });
+    expect(container.querySelector('[role="listbox"]')).toBeNull();
+
+    // Opening with a selected item far down a virtualized list scrolls it into the rendered window
+    await act(async () => {
+      root.render(
+        <DeviceSelect
+          items={items}
+          value={items[114]!}
+          label="Search by device name or ID"
+          empty="No matching devices."
+          onSelect={onSelect}
+        />,
+      );
+    });
+    await act(async () => trigger.click());
+    const listbox = container.querySelector<HTMLDivElement>('[role="listbox"]')!;
+    expect(listbox.scrollTop).toBeGreaterThan(0);
+    expect(listbox.textContent).toContain("Chiller Unit 115");
+
+    await act(async () => root.unmount());
+    container.remove();
+  }, 15_000);
+});
+
+describe("DeviceBindingForm, property discovery, display realtime sync, and copy toast", () => {
+  it("binds device via Data Source without persisting deviceName, discovers realtime properties, preserves saved binding on source switch, and shows copy toast", async () => {
+    const stage = createMockStageHandle();
+    vi.mocked(createStage).mockReturnValue(stage);
+
+    const requests: string[] = [];
+    const executor: DataRequestExecutor = vi.fn(async (request) => {
+      requests.push(request.url);
+      if (request.url.startsWith("https://a.example.com/devices")) {
+        return {
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            { deviceId: "pump-01", deviceName: "North Pump 1" },
+            { deviceId: "pump-02", deviceName: "North Pump 2" },
+          ]),
+        };
+      }
+      if (request.url.startsWith("https://b.example.com/devices")) {
+        return {
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([{ deviceId: "pump-01", deviceName: "South Pump 1" }]),
+        };
+      }
+      if (request.url.startsWith("https://a.example.com/realtime")) {
+        return {
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            {
+              deviceId: "pump-01",
+              runningStatus: 42,
+              runningStatusEnum: [
+                { value: 17, desc: "Stopped" },
+                { value: 42, desc: "Running" },
+              ],
+              data: [
+                { key: "temp", desc: "Water Temp", valueType: "number", value: 26.4, unit: "°C" },
+              ],
+            },
+          ]),
+        };
+      }
+      return { status: 404, contentType: "application/json", body: "{}" };
+    });
+
+    const doc = createDoc([createNode("n1", "Pump Node")]);
+    doc.dataSources.connections["conn-a"] = readyConnection(
+      "conn-a",
+      "Source A",
+      "https://a.example.com",
+    );
+    doc.dataSources.connections["conn-b"] = readyConnection(
+      "conn-b",
+      "Source B",
+      "https://b.example.com",
+    );
+
+    const controller = createEditorController({
+      initialDocument: doc,
+      initialSession: { selectedNodeIds: ["n1"] },
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root: Root = createRoot(container);
+
+    await act(async () => {
+      root.render(
+        <ReactEditorShell controller={controller} locale="en-US" dataRequestExecutor={executor} />,
+      );
+    });
+
+    // Zero idle requests before selecting a source
+    expect(requests).toEqual([]);
+
+    // Pick Source A -> one-shot deviceList read
+    const sourceSelect = container.querySelector<HTMLSelectElement>(
+      'select[aria-label="Data source"]',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(
+        sourceSelect,
+        "conn-a",
+      );
+      sourceSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await flush();
+    expect(requests).toEqual(["https://a.example.com/devices"]);
+
+    // Open DeviceSelect and choose pump-01
+    const deviceTrigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Search by device name or ID"]',
+    )!;
+    await act(async () => deviceTrigger.click());
+    const pumpOption = [...container.querySelectorAll<HTMLElement>('[role="option"]')].find((el) =>
+      el.textContent?.includes("North Pump 1"),
+    )!;
+    await act(async () => pumpOption.click());
+
+    // Verify durable binding persisted without deviceName, while summary card shows runtime deviceName
+    expect(controller.exportDocument().dataSources.bindings["n1"]).toEqual({
+      nodeId: "n1",
+      connectionId: "conn-a",
+      deviceId: "pump-01",
+    });
+    expect(controller.exportDocument().nodes[0]?.businessData.deviceInfo).toEqual({
+      isBound: true,
+      deviceId: "pump-01",
+    });
+    expect(container.textContent).toContain("North Pump 1");
+
+    // Switch source dropdown locally to Source B -> keeps saved binding intact & shows switch hint
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(
+        sourceSelect,
+        "conn-b",
+      );
+      sourceSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await flush();
+    expect(controller.exportDocument().dataSources.bindings["n1"]?.connectionId).toBe("conn-a");
+    expect(container.textContent).toContain(
+      "Existing binding is kept until you pick a device from Source B.",
+    );
+
+    // Open Add binding -> one-shot deviceRealtime discovery loads "Water Temp" (°C) + "Running status"
+    const addBindingBtn = [...container.querySelectorAll("button")].find(
+      (btn) => btn.textContent?.trim() === "Add binding",
+    )!;
+    await act(async () => addBindingBtn.click());
+    await flush();
+    expect(requests).toContain("https://a.example.com/realtime");
+
+    const propOptions = [
+      ...container.querySelectorAll<HTMLElement>(
+        '[role="listbox"][aria-label="Select property"] [role="option"]',
+      ),
+    ];
+    expect(propOptions.some((el) => el.textContent?.includes("Running status"))).toBe(true);
+    const tempOption = propOptions.find((el) => el.textContent?.includes("Water Temp"))!;
+    expect(tempOption).toBeDefined();
+    await act(async () => tempOption.click());
+
+    // Verify DataBindingItem received discovered propertyId, name, and unit
+    const createdBinding = controller.exportDocument().nodes[0]?.businessData.dataBindings[0];
+    expect(createdBinding).toMatchObject({
+      propertyId: "temp",
+      propertyName: "Water Temp",
+      format: { unit: "°C" },
+    });
+
+    // Copy + paste node -> non-blocking role="status" toast mentions pump-01
+    await act(async () => {
+      controller.actions.copySelectedNodes();
+      controller.actions.pasteClipboard();
+    });
+    const copyNotice = container.querySelector(".ek-editor-react__copy-notice");
+    expect(copyNotice?.getAttribute("role")).toBe("status");
+    expect(copyNotice?.textContent).toContain("pump-01");
+
+    // Unbind is undoable
+    await act(async () => {
+      controller.actions.setSelectedNodeIds(["n1"]);
+    });
+    const unbindBtn = [...container.querySelectorAll("button")].find(
+      (btn) => btn.textContent?.trim() === "Unbind",
+    )!;
+    await act(async () => unbindBtn.click());
+    expect(controller.exportDocument().dataSources.bindings["n1"]).toBeUndefined();
+    await act(async () => {
+      controller.actions.undo();
+    });
+    expect(controller.exportDocument().dataSources.bindings["n1"]?.deviceId).toBe("pump-01");
+
+    await act(async () => root.unmount());
+    container.remove();
+  }, 15_000);
+
+  it("isolates multi-connection same-deviceId telemetry in DISPLAY mode, preserves host bindingValues on exit, never pollutes ObservedBindingIndex, and exposes dataService facet", async () => {
+    const stage = createMockStageHandle();
+    vi.mocked(createStage).mockReturnValue(stage);
+
+    const executor: DataRequestExecutor = vi.fn(async (request) => {
+      if (request.url.startsWith("https://a.example.com/realtime")) {
+        return {
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            {
+              deviceId: "pump-01",
+              runningStatus: 42,
+              runningStatusEnum: [{ value: 42, desc: "运行中" }],
+              data: [{ key: "temp", desc: "温度", valueType: "number", value: 21.5, unit: "°C" }],
+            },
+          ]),
+        };
+      }
+      if (request.url.startsWith("https://b.example.com/realtime")) {
+        return {
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            {
+              deviceId: "pump-01",
+              runningStatus: 17,
+              runningStatusEnum: [{ value: 17, desc: "停机" }],
+              data: [{ key: "temp", desc: "温度", valueType: "number", value: 88.0, unit: "°C" }],
+            },
+          ]),
+        };
+      }
+      if (request.url.startsWith("https://pipe.example.com/realtime")) {
+        return {
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            {
+              deviceId: "pipe-dev",
+              runningStatus: 1,
+              runningStatusEnum: [{ value: 1, desc: "ON" }],
+              data: [{ key: "flow", desc: "流向", valueType: "boolean", value: true }],
+            },
+          ]),
+        };
+      }
+      return { status: 404, contentType: "application/json", body: "{}" };
+    });
+
+    const n1 = createNode("n1", "North Pump");
+    n1.businessData.deviceInfo = { isBound: true, deviceId: "pump-01" };
+    const n2 = createNode("n2", "South Pump");
+    n2.businessData.deviceInfo = { isBound: true, deviceId: "pump-01" };
+    const pipe = createPipeNode("p1", "pipe-dev:flow");
+
+    const doc = createDoc([n1, n2, pipe]);
+    doc.dataSources.connections["conn-a"] = readyConnection(
+      "conn-a",
+      "Conn A",
+      "https://a.example.com",
+    );
+    doc.dataSources.connections["conn-b"] = readyConnection(
+      "conn-b",
+      "Conn B",
+      "https://b.example.com",
+    );
+    doc.dataSources.connections["conn-pipe"] = readyConnection(
+      "conn-pipe",
+      "Conn Pipe",
+      "https://pipe.example.com",
+    );
+    doc.dataSources.bindings["n1"] = { nodeId: "n1", connectionId: "conn-a", deviceId: "pump-01" };
+    doc.dataSources.bindings["n2"] = { nodeId: "n2", connectionId: "conn-b", deviceId: "pump-01" };
+
+    const controller = createEditorController({ initialDocument: doc });
+    const shellRef = createRef<ReactEditorShellHandle>();
+    const hostValues = { "host:metric": 7 };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    // Start in EDIT mode -> zero realtime requests
+    await act(async () => {
+      root.render(
+        <ReactEditorShell
+          controller={controller}
+          mode={EditorMode.EDIT}
+          bindingValues={hostValues}
+          dataRequestExecutor={executor}
+          shellRef={shellRef}
+        />,
+      );
+    });
+    await flush();
+    expect(executor).not.toHaveBeenCalled();
+
+    // Verify shellRef read-only dataService facet
+    expect(shellRef.current?.dataService.listNodeDeviceBindings()).toHaveLength(2);
+    expect(shellRef.current?.dataService.findBoundNodeIdsByDevice("conn-a", "pump-01")).toEqual([
+      "n1",
+    ]);
+
+    // Switch to DISPLAY mode -> subscribes to conn-a, conn-b, and conn-pipe (pipe flow!)
+    await act(async () => {
+      root.render(
+        <ReactEditorShell
+          controller={controller}
+          mode={EditorMode.DISPLAY}
+          bindingValues={hostValues}
+          dataRequestExecutor={executor}
+          shellRef={shellRef}
+        />,
+      );
+    });
+    await flush(50);
+
+    expect(stage.setBindingValues).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        "host:metric": 7,
+        "pipe-dev:flow": true,
+      }),
+      {
+        n1: { runningStatus: 42, temp: 21.5 },
+        n2: { runningStatus: 17, temp: 88.0 },
+      },
+      {
+        n1: { runningStatus: "运行中" },
+        n2: { runningStatus: "停机" },
+      },
+    );
+    expect(shellRef.current?.dataService.getNodeDeviceRealtime("n1").runningStatus).toBe(42);
+    expect(shellRef.current?.dataService.getNodeDeviceRealtime("n2").runningStatus).toBe(17);
+
+    // Switch back to EDIT mode -> clears node-scoped telemetry, restores host bindingValues,
+    // and display-mode keys MUST NOT leak into ObservedBindingIndex!
+    await act(async () => {
+      root.render(
+        <ReactEditorShell
+          controller={controller}
+          mode={EditorMode.EDIT}
+          bindingValues={hostValues}
+          dataRequestExecutor={executor}
+          shellRef={shellRef}
+        />,
+      );
+    });
+    await flush();
+
+    expect(controller.getSnapshot().bindingValues).toEqual({ "host:metric": 7 });
+    expect(controller.getSnapshot().nodeBindingValues).toEqual({});
+    expect(controller.getSnapshot().nodeEnumLabels).toEqual({});
+    expect(stage.setBindingValues).toHaveBeenLastCalledWith({ "host:metric": 7 });
+
+    // Open manual catalog picker -> should see host:metric ("host"), NOT display-only "pipe-dev"
+    await act(async () => {
+      controller.actions.setSelectedNodeIds(["n1"]);
+    });
+    const devicePickerTrigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="选择设备"]',
+    )!;
+    await act(async () => devicePickerTrigger.click());
+    expect(container.textContent).toContain("host");
+    expect(container.textContent).not.toContain("pipe-dev");
+
+    await act(async () => root.unmount());
+    container.remove();
+  }, 15_000);
+
+  it("preserves saved propertyId on offline/field-omitted degradation, renders binding degradation notices with Open Data sources CTA, exposes dataService on context, and resumes 401 pause on dataAuthRevision change", async () => {
+    const stage = createMockStageHandle();
+    vi.mocked(createStage).mockReturnValue(stage);
+
+    let authAccepted = false;
+    let offlineRealtime = true;
+    const executor: DataRequestExecutor = vi.fn(async (request) => {
+      if (request.url.startsWith("https://secure.example.com/realtime")) {
+        if (!authAccepted) {
+          return { status: 401, contentType: "application/json", body: '{"error":"unauthorized"}' };
+        }
+        return {
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            {
+              deviceId: "pump-01",
+              runningStatus: 42,
+              runningStatusEnum: [{ value: 42, desc: "Running" }],
+              data: [{ key: "temp", desc: "Temp", valueType: "number", value: 30, unit: "°C" }],
+            },
+          ]),
+        };
+      }
+      if (request.url.startsWith("https://degraded.example.com/realtime")) {
+        if (offlineRealtime) {
+          return { status: 503, contentType: "application/json", body: '{"error":"down"}' };
+        }
+        return {
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            {
+              deviceId: "pump-01",
+              runningStatus: 42,
+              runningStatusEnum: [{ value: 42, desc: "Running" }],
+              data: [{ key: "other", desc: "Other", valueType: "number", value: 1 }],
+            },
+          ]),
+        };
+      }
+      if (request.url.startsWith("https://degraded.example.com/devices")) {
+        return {
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([{ deviceId: "pump-99", deviceName: "Other Pump" }]),
+        };
+      }
+      return { status: 404, contentType: "application/json", body: "{}" };
+    });
+
+    const node = createNode("n1", "Pump Node");
+    node.businessData.deviceInfo = { isBound: true, deviceId: "pump-01" };
+    node.businessData.dataBindings = [
+      {
+        id: "b1",
+        propertyId: "legacy_prop",
+        propertyName: "Legacy Prop",
+        relativeVisual: {
+          x: 0,
+          y: 0,
+          fontSize: 12,
+          fill: "#000000",
+          fontFamily: "sans-serif",
+          align: "left",
+          visible: true,
+        },
+        format: { unit: "bar", precision: 1 },
+      },
+    ];
+
+    const doc = createDoc([node]);
+    doc.dataSources.connections["conn-degraded"] = readyConnection(
+      "conn-degraded",
+      "Degraded Source",
+      "https://degraded.example.com",
+    );
+    doc.dataSources.bindings["n1"] = {
+      nodeId: "n1",
+      connectionId: "conn-degraded",
+      deviceId: "pump-01",
+    };
+
+    const controller = createEditorController({
+      initialDocument: doc,
+      initialSession: { selectedNodeIds: ["n1"] },
+    });
+    const seenContextBindings: number[] = [];
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(
+        <ReactEditorShell
+          controller={controller}
+          locale="en-US"
+          dataRequestExecutor={executor}
+          renderPropertiesExtension={(ctx) => {
+            seenContextBindings.push(ctx.dataService.listNodeDeviceBindings().length);
+            return (
+              <div data-testid="ext-count">{ctx.dataService.listNodeDeviceBindings().length}</div>
+            );
+          }}
+        />,
+      );
+    });
+    await flush();
+
+    // Context exposes read-only dataService facet
+    expect(seenContextBindings.at(-1)).toBe(1);
+    expect(container.querySelector('[data-testid="ext-count"]')?.textContent).toBe("1");
+
+    // Saved device missing from latest deviceList -> warning notice while preserving binding
+    expect(container.textContent).toContain(
+      "Saved device pump-01 was not found in the latest device list.",
+    );
+    expect(controller.exportDocument().dataSources.bindings["n1"]?.deviceId).toBe("pump-01");
+
+    // Open PropertyCatalogPicker on saved binding while realtime returns 503 -> preserves saved propertyId
+    const propTrigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Select property"]',
+    )!;
+    await act(async () => propTrigger.click());
+    await flush();
+    expect(container.textContent).toContain("Saved property ID is preserved.");
+    expect(controller.exportDocument().nodes[0]?.businessData.dataBindings[0]?.propertyId).toBe(
+      "legacy_prop",
+    );
+
+    // Retry once realtime returns 200 without legacy_prop -> field-omitted notice, propertyId preserved
+    offlineRealtime = false;
+    const retryButtons = [...container.querySelectorAll("button")].filter(
+      (btn) => btn.textContent?.trim() === "Retry",
+    );
+    await act(async () => retryButtons.at(-1)!.click());
+    await flush();
+    expect(container.textContent).toContain("Property legacy_prop was omitted");
+    expect(controller.exportDocument().nodes[0]?.businessData.dataBindings[0]?.propertyId).toBe(
+      "legacy_prop",
+    );
+
+    // Incomplete endpoints notice -> clicking "Open Data sources" opens left panel data view
+    await act(async () => {
+      controller.actions.saveDataDeviceEndpoint({
+        connectionId: "conn-degraded",
+        kind: "deviceRealtime",
+        request: null,
+      });
+    });
+    expect(container.textContent).toContain(
+      "Data source Degraded Source is missing the Device list or Device realtime data endpoint.",
+    );
+    const openDsBtn = [...container.querySelectorAll("button")].find(
+      (btn) => btn.textContent?.trim() === "Open Data sources",
+    )!;
+    await act(async () => openDsBtn.click());
+    expect(
+      container.querySelector('[data-shell-panel="resources"]')?.getAttribute("data-panel-view"),
+    ).toBe("data");
+
+    // Test 401 auth pause resumed by string dataAuthRevision change in DISPLAY mode
+    const secureDoc = createDoc([createNode("n2", "Secure Pump")]);
+    secureDoc.dataSources.connections["conn-sec"] = {
+      ...readyConnection("conn-sec", "Secure API", "https://secure.example.com"),
+      auth: { kind: "bearer", credentialRef: "tok" },
+    };
+    secureDoc.dataSources.bindings["n2"] = {
+      nodeId: "n2",
+      connectionId: "conn-sec",
+      deviceId: "pump-01",
+    };
+    await act(async () => {
+      controller.resetDocument(secureDoc, { lifecycleType: "replace", reason: "test-auth" });
+    });
+
+    const creds = [{ ref: "tok", label: "Token", available: true }];
+    const shellRef = createRef<ReactEditorShellHandle>();
+    await act(async () => {
+      root.render(
+        <ReactEditorShell
+          controller={controller}
+          mode={EditorMode.DISPLAY}
+          dataRequestExecutor={executor}
+          dataCredentials={creds}
+          dataAuthRevision="rev-1"
+          shellRef={shellRef}
+        />,
+      );
+    });
+    await flush(50);
+    expect(shellRef.current?.dataService.getNodeDeviceRealtime("n2").status).toBe("paused");
+
+    authAccepted = true;
+    await act(async () => {
+      root.render(
+        <ReactEditorShell
+          controller={controller}
+          mode={EditorMode.DISPLAY}
+          dataRequestExecutor={executor}
+          dataCredentials={creds}
+          dataAuthRevision="rev-2"
+          shellRef={shellRef}
+        />,
+      );
+    });
+    await flush(50);
+    expect(shellRef.current?.dataService.getNodeDeviceRealtime("n2").status).toBe("ready");
+    expect(shellRef.current?.dataService.getNodeDeviceRealtime("n2").runningStatus).toBe(42);
+
+    await act(async () => root.unmount());
+    container.remove();
+  }, 15_000);
+});

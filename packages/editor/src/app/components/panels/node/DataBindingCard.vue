@@ -11,10 +11,11 @@ import {
 } from "../../../composables/useDataBindingDrafts";
 
 import PropertyCatalogPicker from "./PropertyCatalogPicker.vue";
-import type { CatalogProperty } from "@ek-aiot/2d-editor-core";
+import { getNodeDeviceBinding, type CatalogProperty } from "@ek-aiot/2d-editor-core";
 const props = defineProps<{
   nodeId: string;
   deviceId: string;
+  connectionId?: string | null;
   binding: DataBindingItem;
   enabled: boolean;
   onRemove: (bindingId: string) => void;
@@ -43,7 +44,10 @@ function select(item: CatalogProperty) {
   )
     return;
   const node = store.nodes.find((n) => n.id === props.nodeId);
-  if (node?.businessData.deviceInfo.deviceId !== props.deviceId) return;
+  const currentDeviceId =
+    getNodeDeviceBinding({ dataSources: store.dataSources }, props.nodeId)?.deviceId ??
+    node?.businessData.deviceInfo.deviceId;
+  if (!node || currentDeviceId !== props.deviceId) return;
   const current = node.businessData.dataBindings.find((b) => b.id === props.binding.id);
   if (!current) return;
   for (const session of Object.values(sessions)) session.cancel();
@@ -95,6 +99,7 @@ const fields = computed<FieldSpec[]>(() => [
     </div>
     <PropertyCatalogPicker
       :device-id="deviceId"
+      :connection-id="connectionId ?? null"
       :property-id="binding.propertyId"
       :name="binding.propertyName"
       :editable="enabled"

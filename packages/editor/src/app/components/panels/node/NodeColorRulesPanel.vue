@@ -8,7 +8,7 @@ import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { MaterialRenderType, NodeInstance, RuntimeVisualRule } from "../../../../types/schema";
 import { parseFiniteNumber } from "../../../../utils/numberInput";
-import type { CatalogProperty } from "@ek-aiot/2d-editor-core";
+import { getNodeDeviceBinding, type CatalogProperty } from "@ek-aiot/2d-editor-core";
 import PropertyCatalogPicker from "./PropertyCatalogPicker.vue";
 import {
   createRuntimeRuleCaseIdentity,
@@ -33,9 +33,17 @@ const uiRuntime = useEditorUiRuntime();
 const colorRulesMessages = computed(() => uiRuntime.messages.colorRules);
 const ruleCommonMessages = computed(() => uiRuntime.messages.ruleCommon);
 
-const deviceBound = computed(() => Boolean(props.node.businessData.deviceInfo.isBound));
+const nodeDataSourceBinding = computed(() => {
+  void store.documentRevision;
+  return getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id);
+});
+const deviceBound = computed(() =>
+  Boolean(nodeDataSourceBinding.value || props.node.businessData.deviceInfo.isBound),
+);
 const enabled = computed(() => props.editable && deviceBound.value);
-const deviceId = computed(() => props.node.businessData.deviceInfo.deviceId ?? "");
+const deviceId = computed(
+  () => nodeDataSourceBinding.value?.deviceId ?? props.node.businessData.deviceInfo.deviceId ?? "",
+);
 
 function resolveRule(target: RuleTarget): Rule | null {
   const rules = props.node.runtimeStyle?.visualRules ?? [];
@@ -304,7 +312,10 @@ function useRuleDraft(target: RuleTarget) {
     if (!enabled.value) return;
     if (store.selectedNodeIds.length !== 1 || store.selectedNodeIds[0] !== props.node.id) return;
     const node = store.nodes.find((entry) => entry.id === props.node.id);
-    if (!node || node.businessData.deviceInfo.deviceId !== deviceId.value) return;
+    const currentDeviceId =
+      getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id)?.deviceId ??
+      node?.businessData.deviceInfo.deviceId;
+    if (!node || currentDeviceId !== deviceId.value) return;
     const rule = node.runtimeStyle?.visualRules?.find(
       (entry): entry is Rule => entry.target === target,
     );
@@ -453,6 +464,7 @@ const showStroke = computed(() => props.renderType !== "text");
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.propertyId }}</div>
             <PropertyCatalogPicker
               :device-id="deviceId"
+              :connection-id="nodeDataSourceBinding?.connectionId ?? null"
               :property-id="fill.ruleRef.value?.propertyId ?? ''"
               :name="''"
               :editable="enabled"
@@ -711,6 +723,7 @@ const showStroke = computed(() => props.renderType !== "text");
             <div :class="ui.fieldLabel">{{ ruleCommonMessages.propertyId }}</div>
             <PropertyCatalogPicker
               :device-id="deviceId"
+              :connection-id="nodeDataSourceBinding?.connectionId ?? null"
               :property-id="stroke.ruleRef.value?.propertyId ?? ''"
               :name="''"
               :editable="enabled"

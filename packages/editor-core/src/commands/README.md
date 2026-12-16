@@ -32,13 +32,12 @@ factory 一共可能产生 **42 个唯一 `command.type`**。
 | Node 节点内容         |          3 |            3 |
 | Data Binding 数据绑定 |          3 |            3 |
 | Runtime Visual Rule   |          3 |            3 |
-| Runtime HTTP Dataset  |          6 |            6 |
+| Data Sources 数据源   |          7 |            7 |
 | Document 文档         |          1 |            1 |
 | Geometry 节点空间操作 |          9 |            8 |
 | Pipe 管线             |          3 |            3 |
 | Layer 图层            |          3 |            5 |
 | Clipboard 剪贴板      |          2 |            2 |
-| **合计**              |     **41** |       **42** |
 
 Factory 数和 type 数不同有两个原因：
 
@@ -94,16 +93,17 @@ Command；整份文档替换通过 `createReplaceDocumentCommand` 计为一个 C
 | `createUpdateNodeVisualRuleCommand` | `node.visual-rule.update` | 替换指定视觉规则                   |
 | `createRemoveNodeVisualRuleCommand` | `node.visual-rule.remove` | 删除指定视觉规则                   |
 
-### Runtime HTTP Dataset：6 个
+### Data Sources：7 个
 
-| Factory                                     | `command.type`                | 功能                          |
-| ------------------------------------------- | ----------------------------- | ----------------------------- |
-| `createAddRuntimeHttpDatasetCommand`        | `runtime-dataset.add`         | 新增数据集，并返回 dataset ID |
-| `createUpdateRuntimeHttpDatasetCommand`     | `runtime-dataset.update`      | 替换数据集配置                |
-| `createDuplicateRuntimeHttpDatasetCommand`  | `runtime-dataset.duplicate`   | 复制数据集，并返回副本 ID     |
-| `createRemoveRuntimeHttpDatasetCommand`     | `runtime-dataset.remove`      | 删除数据集                    |
-| `createSetRuntimeHttpDatasetEnabledCommand` | `runtime-dataset.set-enabled` | 启用或禁用数据集              |
-| `createReorderRuntimeHttpDatasetCommand`    | `runtime-dataset.reorder`     | 调整数据集顺序                |
+| Factory                                | `command.type`                     | 功能                                                    |
+| -------------------------------------- | ---------------------------------- | ------------------------------------------------------- |
+| `createCreateDataConnectionCommand`    | `data-source.connection.create`    | 新增数据源连接，并返回 `connectionId`                   |
+| `createUpdateDataConnectionCommand`    | `data-source.connection.update`    | 更新数据源连接配置                                      |
+| `createDuplicateDataConnectionCommand` | `data-source.connection.duplicate` | 复制数据源连接，并返回新 `connectionId`                 |
+| `createDeleteDataConnectionCommand`    | `data-source.connection.delete`    | 删除未被节点绑定的数据源连接（引用中返回域错误）        |
+| `createSaveDataDeviceEndpointCommand`  | `data-source.endpoint.save`        | 保存或清除标准设备端点（`deviceList`/`deviceRealtime`） |
+| `createSetNodeDeviceBindingCommand`    | `data-source.binding.set`          | 绑定节点到数据源设备并同步 `deviceInfo`                 |
+| `createClearNodeDeviceBindingCommand`  | `data-source.binding.clear`        | 解绑节点数据源设备并重置 `deviceInfo`                   |
 
 ### Document：1 个
 

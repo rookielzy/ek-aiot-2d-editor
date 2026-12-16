@@ -46,6 +46,7 @@ function createDocument(): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
     canvas: createDefaultCanvasConfig(),
+    dataSources: { connections: {}, bindings: {} },
     nodes: [
       {
         id: "device",

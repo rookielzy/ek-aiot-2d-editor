@@ -13,7 +13,7 @@ vi.mock("../utils/download", () => {
 
 vi.mock("../components/MaterialPanel", () => ({ MaterialPanel: () => null }));
 vi.mock("../components/RightSidebar", () => ({ RightSidebar: () => null }));
-vi.mock("../components/datasets/DataSourcesDrawer", () => ({ DataSourcesDrawer: () => null }));
+vi.mock("../components/dataSources/DataSourcesPanel", () => ({ DataSourcesPanel: () => null }));
 
 vi.mock("@ek-aiot/2d-editor-core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@ek-aiot/2d-editor-core")>();
@@ -31,6 +31,7 @@ import {
   EditorSchemaVersion,
   EditorTool,
   createDefaultCanvasConfig,
+  createEmptyDataSources,
   createSetGridSizeCommand,
   createStage,
   createWindowHotkeysController,
@@ -79,6 +80,7 @@ function createDoc(nodes: NodeInstance[] = []): EditorDocument {
     topologicalConnections: [],
     canvas: createDefaultCanvasConfig(),
     nodes,
+    dataSources: createEmptyDataSources(),
   };
 }
 
@@ -650,7 +652,7 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
   });
 });
 
-it.each([1, 2, 3])(
+it.each([1, 2, 3, 4])(
   "public shell imports v%s and exports real clipboard/history edits",
   async (version) => {
     const controller = createEditorController({ initialDocument: createDoc() });
@@ -662,13 +664,15 @@ it.each([1, 2, 3])(
       />,
     );
     const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
-    const v3Doc = createDoc([createRectNode({ id: "imported" })]);
+    const v4Doc = createDoc([createRectNode({ id: "imported" })]);
     const source: Record<string, unknown> =
       version === 1
         ? JSON.parse(createV1VisualPipeFixtureJson())
         : version === 2
-          ? { ...v3Doc, schemaVersion: 2 }
-          : { ...v3Doc };
+          ? { ...v4Doc, schemaVersion: 2 }
+          : version === 3
+            ? { ...v4Doc, schemaVersion: 3 }
+            : { ...v4Doc };
     const selectedId = (source.nodes as EditorDocument["nodes"])[0]!.id;
     const load = async (text: string) => {
       Object.defineProperty(input, "files", {
@@ -684,7 +688,7 @@ it.each([1, 2, 3])(
       await load(JSON.stringify(source));
       await load(JSON.stringify(source));
       expect(container.querySelector('[role="status"]')?.textContent).toContain("导入成功");
-      expect(controller.exportDocument().schemaVersion).toBe(3);
+      expect(controller.exportDocument().schemaVersion).toBe(EditorSchemaVersion);
       expect(controller.exportDocument().topologicalConnections).toEqual([]);
       expect(buttonByText(container, "复制").disabled).toBe(true);
       const unavailable = container.querySelector<HTMLElement>(

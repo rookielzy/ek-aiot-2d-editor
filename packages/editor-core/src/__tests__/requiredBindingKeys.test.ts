@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { createEmptyDataSources } from "../data-sources/defaults";
 import { EditorSchemaVersion, type EditorDocument } from "../types/schema";
 import { collectRequiredBindingKeys } from "../runtime/requiredBindingKeys";
 
@@ -7,6 +8,7 @@ function buildDocument(): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
     topologicalConnections: [],
+    dataSources: createEmptyDataSources(),
     canvas: {
       sizeMode: "fit",
       fixedSize: { width: 1920, height: 1080 },
@@ -179,6 +181,19 @@ describe("collectRequiredBindingKeys", () => {
     const keys = collectRequiredBindingKeys(buildDocument());
     expect(new Set(keys)).toEqual(
       new Set(["dev-1:temp", "dev-1:alarm", "dev-2:flow", "dev-2:speed"]),
+    );
+  });
+
+  it("优先从 dataSources.bindings[node.id] 解析设备 ID", () => {
+    const doc = buildDocument();
+    doc.dataSources.bindings["n-1"] = {
+      nodeId: "n-1",
+      connectionId: "conn-1",
+      deviceId: "ds-dev-9",
+    };
+    const keys = collectRequiredBindingKeys(doc);
+    expect(new Set(keys)).toEqual(
+      new Set(["ds-dev-9:temp", "ds-dev-9:alarm", "dev-2:flow", "dev-2:speed"]),
     );
   });
 

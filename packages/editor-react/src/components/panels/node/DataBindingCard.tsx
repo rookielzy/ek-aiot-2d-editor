@@ -1,6 +1,10 @@
 import { PropertyCatalogPicker } from "./PropertyCatalogPicker";
 import { Button } from "../../ui/button";
-import type { DataBindingItem, DeepReadonly } from "@ek-aiot/2d-editor-core";
+import {
+  getNodeDeviceBinding,
+  type DataBindingItem,
+  type DeepReadonly,
+} from "@ek-aiot/2d-editor-core";
 
 import {
   useDataBindingDraft,
@@ -121,15 +125,21 @@ export function DataBindingCard({
       </div>
 
       <PropertyCatalogPicker
+        nodeId={nodeId}
         deviceId={deviceId}
         propertyId={binding.propertyId}
         name={binding.propertyName}
         editable={enabled}
         messages={messages}
         onSelect={(item) => {
-          const node = controller.getSnapshot().singleSelectedNode;
-          if (!enabled || node?.id !== nodeId || node.businessData.deviceInfo.deviceId !== deviceId)
-            return;
+          const currentSnapshot = controller.getSnapshot();
+          const node = currentSnapshot.singleSelectedNode;
+          const currentDeviceId = node
+            ? (getNodeDeviceBinding(currentSnapshot.document, node.id)?.deviceId ??
+              node.businessData.deviceInfo.deviceId ??
+              "")
+            : "";
+          if (!enabled || node?.id !== nodeId || currentDeviceId !== deviceId) return;
           const current = node.businessData.dataBindings.find((b) => b.id === binding.id);
           if (!current) return;
           draft.cancel();

@@ -1,3 +1,4 @@
+import { createEmptyDataSources } from "../data-sources/defaults";
 import type { ConnectionRouteCrossingInput } from "../geometry/connectionRouter";
 import { EditorSchemaVersion, type EditorDocument, type NodeInstance } from "../types/schema";
 
@@ -66,6 +67,7 @@ export function createPumpTankFixture(): EditorDocument {
       createDevice({ id: "tank", x: 160, role: "inlet", portId: "inlet", outwardX: -1 }),
     ],
     topologicalConnections: [],
+    dataSources: createEmptyDataSources(),
   };
 }
 
@@ -105,6 +107,7 @@ export function createCrossingFixture(): {
       canvas: createCanvas(),
       nodes: [],
       topologicalConnections: [],
+      dataSources: createEmptyDataSources(),
     },
     routes: {
       points: [

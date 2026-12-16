@@ -8,7 +8,7 @@ import { EditorSchemaVersion } from "../../types/schema";
 import * as commandApi from "../index";
 import { CommandManager, createReplaceDocumentCommand, createSetGridSizeCommand } from "../index";
 import { assignDocumentReplacement } from "../documentCommands";
-import { buildDataset, buildDocument, buildNode } from "./command-manager.fixtures";
+import { buildDataConnection, buildDocument, buildNode } from "./command-manager.fixtures";
 import { expectAllReachableContainersFrozen } from "./testAssertions";
 // @ts-expect-error document replacement preparation stays package-private
 import type { prepareDocumentReplacement as LeakedDocumentPreparation } from "../index";
@@ -93,11 +93,7 @@ function buildReplacementDocument(): EditorDocument {
       ],
     },
   };
-  const dataset = buildDataset("dataset-1");
-  dataset.request.query = [{ id: "query-1", key: "site", value: "plant-a", enabled: true }];
-  dataset.request.headers = [
-    { id: "header-1", key: "Authorization", value: "Bearer token", enabled: true },
-  ];
+  const connection = buildDataConnection("conn-1");
 
   return {
     ...buildDocument(32),
@@ -107,7 +103,10 @@ function buildReplacementDocument(): EditorDocument {
       backgroundColor: "#f8fafc",
     },
     nodes: [textNode, buildPipeNode()],
-    runtimeDatasets: [dataset],
+    dataSources: {
+      connections: { [connection.id]: connection },
+      bindings: {},
+    },
   };
 }
 
@@ -196,7 +195,7 @@ describe("document replacement command", () => {
     replacement.nodes[0]!.name = "Mutated";
     replacement.nodes[0]!.businessData.dataBindings[0]!.propertyName = "Mutated";
     replacement.nodes[0]!.runtimeStyle!.visualRules![0]!.propertyId = "mutated";
-    replacement.runtimeDatasets![0]!.request.query[0]!.key = "mutated";
+    replacement.dataSources.connections["conn-1"]!.baseUrl = "https://mutated.example.com";
 
     const manager = new CommandManager(buildDocument());
     expect(manager.execute(command)).toEqual({ status: "changed" });
@@ -235,7 +234,7 @@ describe("document replacement command", () => {
     const current = buildDocument();
     const equivalent: EditorDocument = {
       nodes: current.nodes,
-      runtimeDatasets: [],
+      dataSources: current.dataSources,
       canvas: current.canvas,
       schemaVersion: EditorSchemaVersion,
       topologicalConnections: [],
@@ -246,20 +245,19 @@ describe("document replacement command", () => {
     expect(events).not.toHaveBeenCalled();
   });
 
-  it("clears absent or empty datasets atomically and restores them on undo", () => {
+  it("clears dataSources atomically and restores them on undo", () => {
     const initial = buildReplacementDocument();
     const manager = new CommandManager(initial);
     const replacement = buildDocument(48);
-    replacement.runtimeDatasets = [];
 
     expect(manager.execute(createReplaceDocumentCommand(replacement))).toEqual({
       status: "changed",
     });
-    expect(manager.getSnapshot().document).not.toHaveProperty("runtimeDatasets");
+    expect(manager.getSnapshot().document.dataSources).toEqual({ connections: {}, bindings: {} });
     expect(manager.getSnapshot().document.nodes).toEqual([]);
     expect(manager.getSnapshot().document.canvas.grid.size).toBe(48);
     expect(manager.undo()).toEqual({ status: "changed" });
-    expect(manager.getSnapshot().document.runtimeDatasets?.[0]?.id).toBe("dataset-1");
+    expect(manager.getSnapshot().document.dataSources.connections["conn-1"]?.id).toBe("conn-1");
     expect(manager.getSnapshot().document.nodes.map((node) => node.id)).toEqual([
       "text-1",
       "pipe-1",
@@ -273,7 +271,7 @@ describe("document replacement command", () => {
     const before = manager.getSnapshot();
 
     const unsupported = buildReplacementDocument();
-    Reflect.set(unsupported, "schemaVersion", 4);
+    Reflect.set(unsupported, "schemaVersion", 5);
     const blankId = buildReplacementDocument();
     blankId.nodes[0]!.id = "   ";
     const duplicateId = buildReplacementDocument();

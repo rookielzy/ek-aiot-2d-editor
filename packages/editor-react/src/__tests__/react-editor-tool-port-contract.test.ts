@@ -1,5 +1,6 @@
 import {
   EditorSchemaVersion,
+  createEmptyDataSources,
   type EditorDocument,
   type MaterialItem,
   type NodeInstance,
@@ -152,6 +153,7 @@ function document(
         : []),
       ...(includeObservedTopology ? [routeNode()] : []),
     ],
+    dataSources: createEmptyDataSources(),
   };
 }
 

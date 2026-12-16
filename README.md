@@ -6,9 +6,9 @@
 
 ## 运行时能力
 
-- `EditorShell` 当前支持：
+- `EditorShell` / `ReactEditorShell` 当前支持：
   - `mode / layout / hotkeys / bindingValues / storeId`
-  - `runtimeDatasetVariables`
+  - `dataRequestExecutor / dataCredentials / dataAuthRevision / dataMaxResponseBytes`
   - `theme / locale / messages / materials / materialMergeStrategy`
 - V5 产品通用化能力：
   - `theme`：`light | dark | system`
@@ -24,7 +24,7 @@ Monorepo（`pnpm workspace`）：
 - `packages/editor-core`：发布包 `@ek-aiot/2d-editor-core`（框架无关引擎层，ESM only）
 - `apps/playground`：Vue shell 开发/演示应用（默认 `pnpm dev`）
 - `apps/react-playground`：React shell 开发/演示应用（显式 `pnpm dev:react`）
-- `apps/http-dataset-server`：HTTP 数据源测试/示例服务（显式 `pnpm dev:http-dataset-server`）
+- `scripts/local-data-source-server.mjs`：标准 IoT HTTP JSON 数据源本地测试/示例服务（显式 `pnpm dev:data-source-server`）
 
 ## 开发
 
@@ -35,10 +35,10 @@ pnpm i
 pnpm dev
 ```
 
-HTTP 数据源联调：
+HTTP JSON 数据源联调：
 
 ```bash
-pnpm dev:http-dataset-server
+pnpm dev:data-source-server
 pnpm dev
 ```
 
@@ -74,5 +74,5 @@ pnpm build
 - `packages/editor-react`：`react/react-dom/konva` 均为 `peerDependencies`
 - `packages/editor-core`：`konva` 为 `peerDependencies`，不引入 Vue/Pinia/React UI
 - Pinia store：只存可序列化 JSON；禁止存 Konva 实例
-- `mode / layout / hotkeys / bindingValues / runtimeDatasetVariables / storeId / theme / locale / messages / materials / materialMergeStrategy` 都是宿主运行态输入；不进入 `EditorDocument`
-- 编辑器 UI 使用 Tailwind class；你可以选择：引入预构建样式 `@ek-aiot/2d-editor/style.css`，或使用 Tailwind 扫描生成样式（见 `docs/integration.md`）
+- `mode / layout / hotkeys / bindingValues / dataRequestExecutor / dataCredentials / dataAuthRevision / dataMaxResponseBytes / storeId / theme / locale / messages / materials / materialMergeStrategy` 都是宿主运行态输入；不进入 `EditorDocument`
+- 编辑器 UI 使用预编译作用域样式；宿主直接引入 `@ek-aiot/2d-editor/style.css` 或 `@ek-aiot/2d-editor-react/style.css`（见 `docs/integration.md` / `docs/integration-react.md`）

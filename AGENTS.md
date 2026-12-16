@@ -6,11 +6,11 @@
   - `src/types/schema.ts`、`src/utils/editorDocumentCodec.ts`、`src/commands/documentValidation.ts`：文档 Schema 与导入校验
   - `src/commands/`、`src/headless/`：可撤销命令与 `HeadlessEditor`
   - `src/createStage.ts`、`src/stage/`：Konva Stage 渲染与画布交互引擎
-  - `src/runtime/`、`src/catalog/`：`bindingValues` 协议、connectors、绑定目录
+  - `src/data-sources/`、`src/runtime/`、`src/catalog/`：数据源服务（零内置 `fetch`）与标准 IoT 契约、绑定键收集、绑定目录
 - `packages/editor/`（`@ek-aiot/2d-editor`，ESM-only）：Vue 3 + Pinia 壳层（`src/app/EditorShell.vue`、`src/stores/editor.store.ts`、`src/stores/editor/actions/actionContext.ts`）；核心类型与能力薄 re-export 自 `editor-core`
 - `packages/editor-react/`（`@ek-aiot/2d-editor-react`）：React 壳层（`src/ReactEditorShell.tsx`、`src/controller/editorController.ts`），与 Vue 壳层保持体验一致（ADR-0069）
 - `packages/editor-agent/`、`packages/agent-protocol/`、`packages/uuid/`：Agent 客户端核心、原生 JSON Schema 协议与 UUID 工具
-- `apps/playground/`（Vue）、`apps/react-playground/`（React）、`apps/agent-server/`、`apps/http-dataset-server/`：本地演示与参考服务
+- `apps/playground/`（Vue）、`apps/react-playground/`（React）、`apps/agent-server/`、`scripts/local-data-source-server.mjs`：本地演示与参考服务
 
 ## 架构边界与模式守卫
 

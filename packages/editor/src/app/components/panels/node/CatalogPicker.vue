@@ -5,9 +5,16 @@ import {
   projectCatalogResolution,
   type CatalogPickerItem,
   type CatalogResolution,
+  type DeviceRealtimeCatalogProperty,
 } from "@ek-aiot/2d-editor-core";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
+
+type PickerRowItem = CatalogPickerItem & {
+  readonly realtime?: boolean;
+  readonly valueType?: DeviceRealtimeCatalogProperty["valueType"];
+  readonly enumSummary?: string;
+};
 
 const props = defineProps<{
   selectedId: string;
@@ -16,8 +23,19 @@ const props = defineProps<{
   propertyDeviceId?: string;
   label?: string;
   autoOpen?: boolean;
+  realtimeProperties?: readonly DeviceRealtimeCatalogProperty[];
+  hasRealtimeSource?: boolean;
+  realtimeLoading?: boolean;
+  realtimeError?: string | null;
+  realtimeNotice?: string | null;
 }>();
-const emit = defineEmits<{ select: [item: CatalogPickerItem] }>();
+
+const emit = defineEmits<{
+  select: [item: CatalogPickerItem];
+  open: [];
+  refresh: [];
+}>();
+
 const runtime = useEditorUiRuntime();
 const msg = computed(() => {
   if (props.propertyDeviceId === undefined) return runtime.messages.deviceBinding;
@@ -34,13 +52,15 @@ const msg = computed(() => {
     deviceUnknown: property.propertyUnknown,
   };
 });
+const dsMessages = computed(() => runtime.messages.dataSources);
+
 let session = createBindingCatalogPickerSession(
   runtime.bindingCatalog,
   props.propertyDeviceId,
   runtime.observedBindingIndex,
 );
 const state = shallowRef(session.getSnapshot());
-const hasQuery = shallowRef(session.hasQuery);
+const hasCatalogQuery = shallowRef(session.hasQuery);
 const observedCount = shallowRef(session.observedCount());
 let unsubscribe = session.subscribe(() => {
   state.value = session.getSnapshot();
@@ -57,13 +77,71 @@ const id = useId();
 let live = true;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let resolver: AbortController | undefined;
+
 onMounted(() => {
   if (props.autoOpen && props.editable) void toggle();
 });
-const current = computed(() => state.value.search === query.value.trim());
-const items = computed(() => (current.value ? state.value.items : []));
+
+const hasAnySource = computed(() => Boolean(props.hasRealtimeSource || hasCatalogQuery.value));
+const current = computed(() => !hasCatalogQuery.value || state.value.search === query.value.trim());
+
+const filteredRealtimeItems = computed<PickerRowItem[]>(() => {
+  const source = props.realtimeProperties ?? [];
+  if (source.length === 0) return [];
+  const trimmed = query.value.trim().toLocaleLowerCase();
+  const matched = trimmed
+    ? source.filter(
+        (item) =>
+          item.propertyId.toLocaleLowerCase().includes(trimmed) ||
+          (item.name?.toLocaleLowerCase().includes(trimmed) ?? false) ||
+          (item.unit?.toLocaleLowerCase().includes(trimmed) ?? false) ||
+          item.valueType.toLocaleLowerCase().includes(trimmed),
+      )
+    : source;
+  return matched.map((item) => ({
+    id: item.propertyId,
+    name: item.name,
+    unit: item.unit,
+    source: "catalog",
+    realtime: true,
+    valueType: item.valueType,
+    enumSummary:
+      item.enumEntries.length > 0
+        ? item.enumEntries.map((entry) => `${entry.value}=${entry.desc}`).join(", ")
+        : undefined,
+  }));
+});
+
+const items = computed<readonly PickerRowItem[]>(() => {
+  const leading = filteredRealtimeItems.value;
+  const catalogItems = current.value && hasCatalogQuery.value ? state.value.items : [];
+  if (leading.length === 0) return catalogItems;
+  if (catalogItems.length === 0) return leading;
+  const seen = new Set(leading.map((item) => item.id));
+  return [...leading, ...catalogItems.filter((item) => !seen.has(item.id))];
+});
+
+const effectiveResolution = computed<CatalogResolution<CatalogPickerItem>>(() => {
+  if (props.selectedId && props.realtimeProperties?.length) {
+    const matched = props.realtimeProperties.find((item) => item.propertyId === props.selectedId);
+    if (matched) {
+      return {
+        status: "found",
+        item: {
+          id: matched.propertyId,
+          name: matched.name,
+          unit: matched.unit,
+          source: "catalog",
+        },
+      };
+    }
+  }
+  return resolution.value;
+});
+
 const start = computed(() => Math.max(0, Math.floor(scroll.value / 44) - 2));
 const rows = computed(() => items.value.slice(start.value, start.value + 10));
+
 function resolve() {
   resolver?.abort();
   resolver = new AbortController();
@@ -80,6 +158,7 @@ function resolve() {
     if (!request.signal.aborted) resolution.value = result;
   });
 }
+
 watch(() => props.selectedId, resolve, { immediate: true, flush: "sync" });
 watch(
   () => [runtime.bindingCatalog, props.propertyDeviceId, runtime.observedBindingIndex],
@@ -94,7 +173,7 @@ watch(
       props.propertyDeviceId,
       runtime.observedBindingIndex,
     );
-    hasQuery.value = session.hasQuery;
+    hasCatalogQuery.value = session.hasQuery;
     observedCount.value = session.observedCount();
     state.value = session.getSnapshot();
     unsubscribe = session.subscribe(() => {
@@ -118,12 +197,14 @@ onBeforeUnmount(() => {
   unsubscribe();
   session.dispose();
 });
+
 function close() {
   clearTimeout(timer);
   session.cancel();
   open.value = false;
   trigger.value?.focus();
 }
+
 async function toggle() {
   if (open.value) {
     close();
@@ -133,11 +214,15 @@ async function toggle() {
   query.value = "";
   active.value = 0;
   scroll.value = 0;
-  void session.search("");
+  emit("open");
+  if (hasCatalogQuery.value) {
+    void session.search("");
+  }
   resolve();
   await nextTick();
   searchInput.value?.focus();
 }
+
 function input(value: string) {
   query.value = value;
   active.value = 0;
@@ -145,10 +230,13 @@ function input(value: string) {
   if (list.value) list.value.scrollTop = 0;
   session.cancel();
   clearTimeout(timer);
-  timer = setTimeout(() => {
-    void session.search(value);
-  }, 200);
+  if (hasCatalogQuery.value) {
+    timer = setTimeout(() => {
+      void session.search(value);
+    }, 200);
+  }
 }
+
 function move(index: number) {
   active.value = Math.max(0, Math.min(index, items.value.length - 1));
   if (list.value) {
@@ -157,13 +245,16 @@ function move(index: number) {
     else if (top + 44 > list.value.scrollTop + 220) list.value.scrollTop = top + 44 - 220;
     scroll.value = list.value.scrollTop;
   }
-  if (active.value >= items.value.length - 2) void session.next();
+  if (hasCatalogQuery.value && active.value >= items.value.length - 2) void session.next();
 }
-function select(item: CatalogPickerItem) {
-  if (!live || !props.editable || !current.value || !session.isCurrent(item)) return;
-  emit("select", item);
+
+function select(item: PickerRowItem) {
+  if (!live || !props.editable) return;
+  if (!item.realtime && (!current.value || !session.isCurrent(item))) return;
+  emit("select", { id: item.id, name: item.name, unit: item.unit, source: item.source });
   close();
 }
+
 function keydown(event: KeyboardEvent) {
   if (event.key === "Escape") {
     event.preventDefault();
@@ -172,6 +263,7 @@ function keydown(event: KeyboardEvent) {
   }
   if (event.key === "Tab") close();
 }
+
 function searchKey(event: KeyboardEvent) {
   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     event.preventDefault();
@@ -185,21 +277,30 @@ function searchKey(event: KeyboardEvent) {
     if (item) select(item);
   }
 }
+
 function onScroll(event: Event) {
   const element = event.target as HTMLElement;
   scroll.value = element.scrollTop;
   if (active.value * 44 < element.scrollTop || active.value * 44 >= element.scrollTop + 220)
     active.value = Math.floor(element.scrollTop / 44);
-  if (element.scrollTop + element.clientHeight >= element.scrollHeight - 44) void session.next();
+  if (
+    hasCatalogQuery.value &&
+    element.scrollTop + element.clientHeight >= element.scrollHeight - 44
+  )
+    void session.next();
 }
+
 function refresh() {
   clearTimeout(timer);
   active.value = 0;
   scroll.value = 0;
   if (list.value) list.value.scrollTop = 0;
+  emit("refresh");
   if (props.propertyDeviceId !== undefined)
     runtime.bindingValidation?.invalidate(props.propertyDeviceId);
-  void session.search(query.value, true);
+  if (hasCatalogQuery.value) {
+    void session.search(query.value, true);
+  }
   resolve();
 }
 </script>
@@ -225,12 +326,15 @@ function refresh() {
     </button>
     <div v-if="selectedId" :class="ui.helperText" role="status">
       {{
-        resolution.status === "found"
+        effectiveResolution.status === "found"
           ? msg.deviceFound
-          : resolution.status === "missing"
+          : effectiveResolution.status === "missing"
             ? msg.deviceMissing
             : msg.deviceUnknown
       }}
+    </div>
+    <div v-if="realtimeNotice" :class="ui.helperText" role="status" data-realtime-notice>
+      {{ realtimeNotice }}
     </div>
     <div v-if="open" class="space-y-2" @keydown="keydown">
       <input
@@ -247,28 +351,53 @@ function refresh() {
         @input="input(($event.target as HTMLInputElement).value)"
         @keydown="searchKey"
       />
-      <div v-if="!hasQuery" role="status" :class="ui.helperText">
+      <div v-if="!hasAnySource" role="status" :class="ui.helperText">
         {{ msg.noCatalog }}
       </div>
       <template v-else>
-        <div v-if="!current || state.status === 'loading'" role="status" :class="ui.helperText">
-          {{ msg.loadingDevices }}
+        <div
+          v-if="realtimeLoading || (hasCatalogQuery && (!current || state.status === 'loading'))"
+          role="status"
+          :class="ui.helperText"
+        >
+          {{ realtimeLoading ? dsMessages.realtimeFieldsLoading : msg.loadingDevices }}
         </div>
-        <div v-if="current && state.status === 'error'" role="alert" :class="ui.helperText">
+        <div v-if="realtimeError" role="alert" :class="ui.helperText" data-realtime-error>
+          {{ realtimeError }}
+          <button type="button" :class="ui.buttonSecondaryCompact" @click="refresh">
+            {{ dsMessages.bindingDeviceRetry }}
+          </button>
+        </div>
+        <div
+          v-if="hasCatalogQuery && current && state.status === 'error'"
+          role="alert"
+          :class="ui.helperText"
+        >
           {{ msg.catalogError
           }}<button type="button" :class="ui.buttonSecondaryCompact" @click="session.retry()">
             {{ msg.retryCatalog }}
           </button>
         </div>
         <div
-          v-if="current && state.status === 'ready' && !items.length"
+          v-if="
+            !realtimeLoading &&
+            (!hasCatalogQuery || (current && state.status === 'ready')) &&
+            !items.length
+          "
           role="status"
           :class="ui.helperText"
         >
           {{ query.trim() ? msg.noMatches : msg.noCandidates }}
         </div>
         <div
-          v-if="current && state.status === 'ready' && !items.length && !query.trim()"
+          v-if="
+            !realtimeLoading &&
+            hasCatalogQuery &&
+            current &&
+            state.status === 'ready' &&
+            !items.length &&
+            !query.trim()
+          "
           role="status"
           :class="ui.helperText"
           data-no-candidates-hint
@@ -276,7 +405,7 @@ function refresh() {
           {{ msg.noCandidatesHint }}
         </div>
         <div
-          v-if="current && observedCount > 0"
+          v-if="hasCatalogQuery && current && observedCount > 0"
           role="status"
           :class="ui.helperText"
           data-observed-notice
@@ -310,9 +439,26 @@ function refresh() {
               @mousedown.prevent
               @click="select(item)"
             >
-              <div class="truncate">{{ item.name || item.id }}</div>
-              <div v-if="item.name" class="truncate" :class="ui.helperText">
-                {{ item.id }}
+              <div class="flex items-center justify-between gap-1">
+                <span class="truncate">{{ item.name || item.id }}</span>
+                <span
+                  v-if="item.realtime"
+                  class="shrink-0 text-[10px] text-[var(--ek-accent)]"
+                  data-realtime-badge
+                >
+                  {{ dsMessages.realtimeFieldsBadge }}
+                </span>
+              </div>
+              <div
+                v-if="item.name || item.unit || item.valueType"
+                class="truncate"
+                :class="ui.helperText"
+              >
+                {{
+                  [item.id, item.unit, item.valueType, item.enumSummary]
+                    .filter((part) => Boolean(part))
+                    .join(" · ")
+                }}
               </div>
               <div
                 v-if="item.source === 'observed'"
@@ -325,11 +471,15 @@ function refresh() {
             </div>
           </div>
         </div>
-        <div v-if="state.status === 'loading-more'" role="status" :class="ui.helperText">
+        <div
+          v-if="hasCatalogQuery && state.status === 'loading-more'"
+          role="status"
+          :class="ui.helperText"
+        >
           {{ msg.loadingMore }}
         </div>
         <button
-          v-if="state.nextCursor"
+          v-if="hasCatalogQuery && state.nextCursor"
           type="button"
           :class="ui.buttonSecondaryCompact"
           :disabled="state.status === 'loading-more' || !current"

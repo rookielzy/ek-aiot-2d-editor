@@ -5,6 +5,9 @@ import Konva from "konva";
 import {
   EditorShell,
   createEditorStore,
+  createEmptyDataSources,
+  type DataCredentialDescriptor,
+  type DataRequestExecutor,
   type EditorModeType,
   type BindingValues,
   type EditorDocument,
@@ -26,7 +29,7 @@ const stores = ["acceptance-a", "acceptance-b"].map((id) => {
   if (query.has("empty")) {
     document.nodes = [];
     document.topologicalConnections = [];
-    document.runtimeDatasets = [];
+    document.dataSources = createEmptyDataSources();
   }
   if (query.has("runtime")) {
     document.nodes[0]!.businessData = {
@@ -69,6 +72,50 @@ const extension = (context: EditorShellContext) =>
     context.locale === "en-US" ? "Host rename" : "宿主重命名",
   );
 const bindingValues = ref<BindingValues>({ "probe:value": -1, "probe:host": 7 });
+const acceptanceDataCredentials: readonly DataCredentialDescriptor[] = [
+  { ref: "acceptance-bearer", label: "Acceptance Bearer", available: true },
+  { ref: "acceptance-api-key", label: "Acceptance API Key", available: true },
+];
+const acceptanceCredentialSecrets: Readonly<Record<string, string>> = {
+  "acceptance-bearer": "local-fixture-token",
+  "acceptance-api-key": "local-fixture-key",
+};
+function createBrowserFetchExecutor(): DataRequestExecutor {
+  return async (request) => {
+    const headers: Record<string, string> = { ...request.headers };
+    if (request.auth.kind === "bearer") {
+      const secret = acceptanceCredentialSecrets[request.auth.credentialRef];
+      if (secret) headers.Authorization = `Bearer ${secret}`;
+    } else if (request.auth.kind === "api-key") {
+      const secret = acceptanceCredentialSecrets[request.auth.credentialRef];
+      if (secret) headers[request.auth.headerName] = secret;
+    }
+    let body: string | undefined;
+    if (request.body !== null) {
+      body = JSON.stringify(request.body);
+      if (!Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
+        headers["Content-Type"] = "application/json";
+      }
+    }
+    const response = await fetch(request.url, {
+      method: request.method,
+      headers,
+      body,
+      signal: request.signal,
+    });
+    const responseHeaders: Record<string, string> = {};
+    response.headers.forEach((value, name) => {
+      responseHeaders[name] = value;
+    });
+    return {
+      status: response.status,
+      body: await response.text(),
+      contentType: response.headers.get("content-type"),
+      headers: responseHeaders,
+    };
+  };
+}
+const dataRequestExecutor = createBrowserFetchExecutor();
 createApp({
   render: () =>
     h("main", { class: multiple ? "acceptance multiple" : "acceptance" }, [
@@ -105,6 +152,8 @@ createApp({
               layout: query.has("canvas-only") ? "canvas-only" : undefined,
               agent: query.has("agent") ? agents[index]!.config : undefined,
               bindingValues: bindingValues.value,
+              dataRequestExecutor,
+              dataCredentials: acceptanceDataCredentials,
               theme: index || query.has("dark") ? "dark" : "light",
               accentColor: index ? "#087e72" : "#3155ff",
             },

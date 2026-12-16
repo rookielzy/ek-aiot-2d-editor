@@ -24,6 +24,22 @@ _Avoid_: 完整设备列表、所有测点
 画布对象关联其绑定设备的某个业务测点，以呈现数值或驱动视觉规则的关系；设备身份与测点标识符共同确定数据目标。
 _Avoid_: 连接端口、拓扑连接
 
+**数据源连接（Data Connection）**：
+保存在 `EditorDocument.dataSources.connections` 中的只读 HTTP JSON 服务定义，包含 `baseUrl`、认证方式与凭证引用、非秘密公共请求头、超时以及标准 `deviceList` / `deviceRealtime` 接口配置；不包含明文密钥或实时遥测值。
+_Avoid_: HTTP 数据集、连接器实例、明文凭证配置
+
+**节点设备绑定（Node Device Binding）**：
+保存在 `EditorDocument.dataSources.bindings` 中的持久三元组 `{ nodeId, connectionId, deviceId }`，把可绑定画布节点关联到指定数据源连接下的一台设备；不持久化瞬态 `deviceName` 或实时值。
+_Avoid_: 测点绑定、临时设备缓存、拓扑连接
+
+**宿主请求执行器（Data Request Executor）**：
+由宿主注入给壳层或 `CoreDataService` 的网络执行边界；负责按 `credentialRef` 注入认证密钥、调度真实 HTTP 请求并返回标准化响应描述，使核心引擎与文档保持零 `fetch`、零明文密钥。
+_Avoid_: 内置 fetcher、核心网络层、变量模板替换
+
+**凭证引用（Credential Reference）**：
+数据源连接用于指代宿主托管认证密钥的稳定标识符（`credentialRef`）；文档只保存该引用，真实 Bearer Token 或 API Key 仅保存在宿主侧。
+_Avoid_: 明文 token、变量占位符、密钥字段
+
 **Agent 回合（Agent Turn）**：
 由一条新的用户意图发起，直到 Agent 完成、被停止或被放弃的一段连续协作；确认、重试和断线恢复都续接原回合。
 _Avoid_: 请求、对话轮次、模型调用

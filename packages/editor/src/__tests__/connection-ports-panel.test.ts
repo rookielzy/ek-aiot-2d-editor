@@ -84,6 +84,7 @@ describe("Vue connection ports panel", () => {
         canvas: store.exportDocument().canvas,
         nodes: [emptyNode],
         topologicalConnections: [],
+        dataSources: { connections: {}, bindings: {} },
       },
       "test",
     );
@@ -186,6 +187,7 @@ describe("Vue connection ports panel", () => {
         canvas: store.exportDocument().canvas,
         nodes: [historicalNode, targetNode],
         topologicalConnections: [],
+        dataSources: { connections: {}, bindings: {} },
       },
       "test",
     );

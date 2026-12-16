@@ -11,3 +11,4 @@
 }
 
 @import "../../styles/editor-shell.css";
+@import "./src/styles/data-sources.css";

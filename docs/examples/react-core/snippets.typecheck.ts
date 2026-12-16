@@ -5,24 +5,22 @@ import {
   EditorSchemaVersion,
   EditorTool,
   MaterialCategory,
+  createEmptyDataSources,
   type BindingValues,
+  type DataCredentialDescriptor,
   type EditorDocument,
   type MaterialItem,
   type StageHandle,
 } from "@ek-aiot/2d-editor-core";
 
 import { CanvasHostLike } from "./canvas-host-like";
+import { createDataSourceRuntimeBridge, createFetchDataRequestExecutor } from "./data-sources";
 import {
   createStageBridgeCallbacks,
   createStageBridgeState,
   replaceDocumentInBridgeState,
   syncStageFromBridgeState,
 } from "./stage-bridge";
-import {
-  createHttpDatasetRuntimeBindingBridge,
-  createHttpRuntimeBindingBridge,
-  createWebSocketRuntimeBindingBridge,
-} from "./runtime-connectors";
 
 const exampleMaterials: MaterialItem[] = [
   {
@@ -43,6 +41,7 @@ void exampleMaterials;
 const exampleDocument: EditorDocument = {
   schemaVersion: EditorSchemaVersion,
   topologicalConnections: [],
+  dataSources: createEmptyDataSources(),
   canvas: {
     sizeMode: "fit",
     fixedSize: { width: 1920, height: 1080 },
@@ -77,7 +76,8 @@ const exampleDocument: EditorDocument = {
       },
       businessData: {
         deviceInfo: {
-          isBound: false,
+          isBound: true,
+          deviceId: "pump-1",
         },
         dataBindings: [],
       },
@@ -112,68 +112,82 @@ callbacks.onPipeDrawCommit?.({
 declare const stageHandle: StageHandle;
 syncStageFromBridgeState(stageHandle, null, replacedBridgeState);
 
-const initialValues: BindingValues = {
-  "device-1:temp": 24.5,
+const hostBindingValues: BindingValues = {
+  "pump-1:host_override": 24.5,
 };
 
-const httpBridge = createHttpRuntimeBindingBridge({
-  url: "/api/runtime/bindings",
-  initialDocument: exampleDocument,
-  onUpdate(values) {
-    const merged: BindingValues = {
-      ...initialValues,
-      ...values,
-    };
-    void merged;
+const credentials: readonly DataCredentialDescriptor[] = [
+  { ref: "plant-api-key", label: "Plant IoT Key", available: true },
+];
+
+const executor = createFetchDataRequestExecutor({
+  credentials: {
+    "plant-api-key": "local-fixture-key",
   },
 });
 
-httpBridge.setDocument(exampleDocument);
-httpBridge.stop();
-
-const wsBridge = createWebSocketRuntimeBindingBridge({
-  url: () => "wss://example.com/runtime",
-  initialDocument: exampleDocument,
-  onUpdate(values) {
-    void values;
-  },
-});
-
-wsBridge.stop();
-
-const datasetBridge = createHttpDatasetRuntimeBindingBridge({
-  initialDocument: {
-    ...exampleDocument,
-    runtimeDatasets: [
-      {
-        id: "dataset-1",
-        name: "Runtime API",
-        enabled: true,
-        request: {
-          method: "POST",
-          url: "https://example.com/runtime/${tenant}",
-          query: [],
-          headers: [
-            { id: "header-1", key: "Authorization", value: "Bearer ${token}", enabled: true },
-          ],
-          bodyJson: "{}",
-          includeRequiredKeys: true,
-          requiredKeysParamName: "keys",
-          intervalMs: 5000,
-          timeoutMs: 3000,
+const dataSourceDocument: EditorDocument = {
+  ...exampleDocument,
+  dataSources: {
+    connections: {
+      "conn-1": {
+        id: "conn-1",
+        name: "Plant IoT",
+        baseUrl: "http://127.0.0.1:4310",
+        auth: {
+          kind: "api-key",
+          credentialRef: "plant-api-key",
+          headerName: "X-API-Key",
         },
-        mapping: { mode: "v1" },
+        headers: {},
+        timeoutMs: 10_000,
+        deviceEndpoints: {
+          deviceList: {
+            method: "GET",
+            readOnly: true,
+            path: "/api/devices",
+            parameters: [],
+          },
+          deviceRealtime: {
+            method: "GET",
+            readOnly: true,
+            path: "/api/devices/realtime",
+            parameters: [],
+          },
+        },
       },
-    ],
+    },
+    bindings: {
+      "node-1": {
+        nodeId: "node-1",
+        connectionId: "conn-1",
+        deviceId: "pump-1",
+      },
+    },
   },
-  variables: { tenant: "acme", token: "runtime-token" },
-  onUpdate(values) {
-    void values;
+};
+
+const dataSourceBridge = createDataSourceRuntimeBridge({
+  initialDocument: dataSourceDocument,
+  executor,
+  credentials,
+  authRevision: 0,
+  hostBindingValues,
+  onUpdate(projected) {
+    stageHandle.setBindingValues(
+      projected.bindingValues,
+      projected.nodeBindingValues,
+      projected.nodeEnumLabels,
+    );
   },
 });
 
-datasetBridge.setVariables({ tenant: "acme", token: "next-token" });
-datasetBridge.stop();
+dataSourceBridge.start();
+dataSourceBridge.setDocument(dataSourceDocument);
+dataSourceBridge.setHostBindingValues(hostBindingValues);
+dataSourceBridge.setAuthRevision(1);
+dataSourceBridge.stop();
+dataSourceBridge.dispose();
 
 const hostProps = {
   document: exampleDocument,

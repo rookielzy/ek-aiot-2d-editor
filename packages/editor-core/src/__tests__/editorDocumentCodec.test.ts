@@ -85,43 +85,57 @@ function buildValidDocument(): Record<string, unknown> {
   };
 }
 
-function buildRuntimeDataset(): Record<string, unknown> {
+function buildDataSources(): Record<string, unknown> {
   return {
-    id: "dataset-1",
-    name: "Runtime API",
-    enabled: true,
-    request: {
-      method: "POST",
-      url: "https://example.com/runtime/${tenant}",
-      query: [{ id: "query-1", key: "site", value: "${siteId}", enabled: true }],
-      headers: [{ id: "header-1", key: "Authorization", value: "Bearer ${token}", enabled: true }],
-      bodyJson: '{"keys":"${keys}"}',
-      includeRequiredKeys: true,
-      requiredKeysParamName: "keys",
-      intervalMs: 5000,
-      timeoutMs: 3000,
+    connections: {
+      "conn-1": {
+        id: "conn-1",
+        name: "Plant API",
+        baseUrl: "https://example.com/iot",
+        auth: { kind: "bearer", credentialRef: "plant-token" },
+        headers: { "X-Tenant": "plant-a" },
+        timeoutMs: 8000,
+        deviceEndpoints: {
+          deviceList: {
+            method: "GET",
+            readOnly: true,
+            path: "/api/devices",
+            parameters: [],
+          },
+          deviceRealtime: {
+            method: "GET",
+            readOnly: true,
+            path: "/api/devices/realtime",
+            parameters: [],
+          },
+        },
+      },
     },
-    mapping: {
-      mode: "array",
-      arrayPath: "data.items",
-      keyField: "key",
-      valueField: "value",
+    bindings: {
+      "node-1": {
+        nodeId: "node-1",
+        connectionId: "conn-1",
+        deviceId: "device-1",
+      },
     },
   };
 }
 
 describe("parseEditorDocumentJson", () => {
-  it("将 v1 文档迁移为无端口快照且空拓扑集合的 canonical v3", () => {
+  it("将 v1 文档迁移为无端口快照、空拓扑集合与空 dataSources 的 canonical v4", () => {
     const legacy = buildValidDocument();
     legacy.schemaVersion = 1;
     delete legacy.topologicalConnections;
+    legacy.runtimeDatasets = [{ id: "legacy-ds" }];
 
     const result = parseEditorDocumentJson(JSON.stringify(legacy));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    expect(result.value.schemaVersion).toBe(3);
+    expect(result.value.schemaVersion).toBe(4);
     expect(result.value.topologicalConnections).toEqual([]);
+    expect(result.value.dataSources).toEqual({ connections: {}, bindings: {} });
+    expect(result.value).not.toHaveProperty("runtimeDatasets");
     expect(result.value.nodes[0]).not.toHaveProperty("connectionPorts");
   });
 
@@ -346,7 +360,7 @@ describe("parseEditorDocumentJson", () => {
     expect(result.error).toContain("topologicalConnections");
   });
 
-  it("保留 BOM、首尾空白、未知字段和缺失 optional datasets 的兼容语义", () => {
+  it("保留 BOM、首尾空白、未知字段并初始化 canonical dataSources", () => {
     const doc = buildValidDocument();
     doc.ignored = { nested: true };
 
@@ -354,7 +368,7 @@ describe("parseEditorDocumentJson", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    expect(result.value.runtimeDatasets).toBeUndefined();
+    expect(result.value.dataSources).toEqual({ connections: {}, bindings: {} });
     expect(result.value).not.toHaveProperty("ignored");
   });
 
@@ -372,7 +386,7 @@ describe("parseEditorDocumentJson", () => {
     const node = result.value.nodes[0];
     expect(node?.runtimeStyle?.visualRules?.[0]?.target).toBe("fill");
     expect(node?.businessData.dataBindings[0]?.propertyId).toBe("temp");
-    expect(result.value.runtimeDatasets).toBeUndefined();
+    expect(result.value.dataSources).toEqual({ connections: {}, bindings: {} });
   });
 
   it("解析后的合法文档可直接创建可撤销 replacement command", () => {
@@ -422,35 +436,50 @@ describe("parseEditorDocumentJson", () => {
     expect(parsedRule?.propertyId).toBe("temp");
   });
 
-  it("能解析 runtimeDatasets 并保留请求与映射配置", () => {
+  it("能解析 dataSources 并同步节点 deviceInfo（不保留陈旧 deviceName）", () => {
     const doc = buildValidDocument();
-    doc.runtimeDatasets = [buildRuntimeDataset()];
+    doc.dataSources = buildDataSources();
 
     const result = parseEditorDocumentJson(JSON.stringify(doc));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    expect(result.value.runtimeDatasets).toHaveLength(1);
-    expect(result.value.runtimeDatasets?.[0]).toMatchObject({
-      id: "dataset-1",
-      name: "Runtime API",
-      enabled: true,
-      request: {
-        method: "POST",
-        url: "https://example.com/runtime/${tenant}",
-        includeRequiredKeys: true,
-        requiredKeysParamName: "keys",
-        intervalMs: 5000,
-        timeoutMs: 3000,
-      },
-      mapping: {
-        mode: "array",
-        arrayPath: "data.items",
-        keyField: "key",
-        valueField: "value",
-      },
+    expect(result.value.dataSources.connections["conn-1"]).toMatchObject({
+      id: "conn-1",
+      name: "Plant API",
+      baseUrl: "https://example.com/iot",
+      auth: { kind: "bearer", credentialRef: "plant-token" },
+      headers: { "X-Tenant": "plant-a" },
+      timeoutMs: 8000,
     });
-    expect(result.value.runtimeDatasets?.[0]?.request.headers[0]?.value).toBe("Bearer ${token}");
+    expect(result.value.dataSources.bindings["node-1"]).toEqual({
+      nodeId: "node-1",
+      connectionId: "conn-1",
+      deviceId: "device-1",
+    });
+    expect(result.value.nodes[0]?.businessData.deviceInfo).toEqual({
+      isBound: true,
+      deviceId: "device-1",
+    });
+  });
+
+  it("允许悬空 connectionId 引用以便由 config-problems 提示修复", () => {
+    const doc = buildValidDocument();
+    doc.dataSources = {
+      connections: {},
+      bindings: {
+        "node-1": {
+          nodeId: "node-1",
+          connectionId: "missing-conn",
+          deviceId: "device-1",
+        },
+      },
+    };
+
+    const result = parseEditorDocumentJson(JSON.stringify(doc));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.dataSources.bindings["node-1"]?.connectionId).toBe("missing-conn");
   });
 
   it("缺失必填字段时返回 Missing field 错误", () => {
@@ -475,24 +504,44 @@ describe("parseEditorDocumentJson", () => {
     expect(result.error).toBe("Unsupported schemaVersion: 999");
   });
 
-  it("非法 runtimeDatasets 配置返回可诊断错误", () => {
-    const invalid = buildValidDocument();
-    const dataset = buildRuntimeDataset();
-    invalid.runtimeDatasets = [
-      {
-        ...dataset,
-        request: {
-          ...(dataset.request as Record<string, unknown>),
-          method: "PUT",
+  it("非法 dataSources 配置返回可诊断错误（含保留认证头与绑定多余字段）", () => {
+    const invalidHeader = buildValidDocument();
+    invalidHeader.dataSources = {
+      connections: {
+        "conn-1": {
+          id: "conn-1",
+          name: "Bad Header",
+          baseUrl: "https://example.com/iot",
+          auth: { kind: "none" },
+          headers: { Authorization: "Bearer secret" },
+          timeoutMs: 5000,
         },
       },
-    ];
+      bindings: {},
+    };
+    const headerResult = parseEditorDocumentJson(JSON.stringify(invalidHeader));
+    expect(headerResult.ok).toBe(false);
+    if (!headerResult.ok) {
+      expect(headerResult.error).toContain("dataSources.connections.conn-1.headers");
+    }
 
-    const result = parseEditorDocumentJson(JSON.stringify(invalid));
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-
-    expect(result.error).toContain("runtimeDatasets[0].request.method");
+    const extraBindingKey = buildValidDocument();
+    extraBindingKey.dataSources = {
+      connections: {},
+      bindings: {
+        "node-1": {
+          nodeId: "node-1",
+          connectionId: "conn-1",
+          deviceId: "device-1",
+          deviceName: "Should not persist",
+        },
+      },
+    };
+    const bindingResult = parseEditorDocumentJson(JSON.stringify(extraBindingKey));
+    expect(bindingResult.ok).toBe(false);
+    if (!bindingResult.ok) {
+      expect(bindingResult.error).toContain("dataSources.bindings.node-1.deviceName");
+    }
   });
 
   it("字符串入口适配重复 ID 的路径化诊断", () => {

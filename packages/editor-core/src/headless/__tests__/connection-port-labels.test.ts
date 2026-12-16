@@ -84,6 +84,7 @@ function buildDocument(nodes: NodeInstance[]): EditorDocument {
     },
     nodes,
     topologicalConnections: [],
+    dataSources: { connections: {}, bindings: {} },
   };
 }
 
@@ -157,7 +158,7 @@ describe("HeadlessEditor instance connection-port labels", () => {
     expect(editor.getSnapshot().document.nodes[0]?.connectionPorts?.[0]?.id).toBe(issuedPortId);
 
     const exported = editor.exportDocument();
-    expect(exported.schemaVersion).toBe(3);
+    expect(exported.schemaVersion).toBe(4);
     expect(parseEditorDocumentJson(JSON.stringify(exported))).toEqual({
       ok: true,
       value: exported,

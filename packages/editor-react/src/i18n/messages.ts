@@ -1,3 +1,29 @@
+import {
+  EN_US_DATA_BINDING_MESSAGES,
+  EN_US_DATA_SOURCES_MESSAGES,
+  ZH_CN_DATA_BINDING_MESSAGES,
+  ZH_CN_DATA_SOURCES_MESSAGES,
+  type DataBindingMessages,
+  type DataSourcesMessages,
+} from "./dataSourceMessages";
+
+export {
+  EN_US_DATA_BINDING_MESSAGES,
+  EN_US_DATA_SOURCES_MESSAGES,
+  ZH_CN_DATA_BINDING_MESSAGES,
+  ZH_CN_DATA_SOURCES_MESSAGES,
+  formatDataBindingProblem,
+  formatDataConnectionProblem,
+  formatDataQueryProblem,
+  formatDataQueryRunStatus,
+  formatMessage,
+  formatParameterTypeLabel,
+  type DataBindingMessages,
+  type DataSourcesMessages,
+} from "./dataSourceMessages";
+
+export type ReactEditorLocale = "zh-CN" | "en-US";
+
 export type DeepPartial<T> = {
   [K in keyof T]?: T[K] extends readonly (infer U)[]
     ? readonly U[]
@@ -46,61 +72,8 @@ export interface ReactEditorMessages {
     editPipeHint: string;
     topologyConnectHint: string;
   };
-  dataSources: {
-    title: string;
-    close: string;
-    add: string;
-    duplicate: string;
-    remove: string;
-    empty: string;
-    enabled: string;
-    disabled: string;
-    moveUp: string;
-    moveDown: string;
-    name: string;
-    request: string;
-    method: string;
-    url: string;
-    query: string;
-    headers: string;
-    key: string;
-    value: string;
-    addQuery: string;
-    addHeader: string;
-    removeEntry: string;
-    bodyJson: string;
-    includeRequiredKeys: string;
-    requiredKeysParamName: string;
-    intervalMs: string;
-    timeoutMs: string;
-    mapping: string;
-    mode: string;
-    modeV1: string;
-    modeObject: string;
-    modeArray: string;
-    objectPath: string;
-    arrayPath: string;
-    keyField: string;
-    valueField: string;
-    test: string;
-    testDataset: string;
-    clearResult: string;
-    sessionVariables: string;
-    variablePlaceholder: string;
-    requiredKeys: string;
-    noRequiredKeys: string;
-    rawResponse: string;
-    mappedValues: string;
-    mergedValues: string;
-    conflicts: string;
-    noConflicts: string;
-    requestUrl: string;
-    idle: string;
-    loading: string;
-    success: string;
-    error: string;
-    outputKeys: string;
-  };
+  dataSources: DataSourcesMessages;
+  dataBinding: DataBindingMessages;
   feedback: {
     importFailedPrefix: string;
     importOverwriteConfirm: string;
@@ -614,61 +587,8 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     editPipeHint: "正交默认 / Shift 临时自由 / 双击线段插点 / 双击点删点 / Esc 回到选择",
     topologyConnectHint: "从可用出口开始，在兼容且空闲的入口结束 / Esc 取消",
   },
-  dataSources: {
-    title: "HTTP 数据源",
-    close: "关闭",
-    add: "新增数据源",
-    duplicate: "复制",
-    remove: "删除",
-    empty: "暂无数据源",
-    enabled: "启用",
-    disabled: "停用",
-    moveUp: "上移",
-    moveDown: "下移",
-    name: "名称",
-    request: "请求",
-    method: "方法",
-    url: "URL",
-    query: "Query",
-    headers: "Headers",
-    key: "Key",
-    value: "Value",
-    addQuery: "新增 Query",
-    addHeader: "新增 Header",
-    removeEntry: "删",
-    bodyJson: "JSON Body",
-    includeRequiredKeys: "携带画布所需 keys",
-    requiredKeysParamName: "keys 参数名",
-    intervalMs: "轮询间隔（ms）",
-    timeoutMs: "超时（ms）",
-    mapping: "响应映射",
-    mode: "模式",
-    modeV1: "v1 协议",
-    modeObject: "对象映射",
-    modeArray: "数组映射",
-    objectPath: "对象路径",
-    arrayPath: "数组路径",
-    keyField: "键字段",
-    valueField: "值字段",
-    test: "测试",
-    testDataset: "测试当前",
-    clearResult: "清空结果",
-    sessionVariables: "会话变量",
-    variablePlaceholder: "变量值",
-    requiredKeys: "Required keys",
-    noRequiredKeys: "暂无 required keys",
-    rawResponse: "原始响应",
-    mappedValues: "映射值",
-    mergedValues: "合并预览",
-    conflicts: "Key 冲突",
-    noConflicts: "无冲突",
-    requestUrl: "请求 URL",
-    idle: "未测试",
-    loading: "请求中",
-    success: "成功",
-    error: "失败",
-    outputKeys: "输出 keys",
-  },
+  dataSources: ZH_CN_DATA_SOURCES_MESSAGES,
+  dataBinding: ZH_CN_DATA_BINDING_MESSAGES,
   feedback: {
     importFailedPrefix: "导入失败",
     importOverwriteConfirm: "导入会覆盖当前画布与节点，是否继续？",
@@ -1143,94 +1063,212 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
   },
 } satisfies ReactEditorMessages;
 
+export const ZH_CN_REACT_EDITOR_MESSAGES: ReactEditorMessages = DEFAULT_REACT_EDITOR_MESSAGES;
+
+export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
+  ...DEFAULT_REACT_EDITOR_MESSAGES,
+  shell: {
+    brand: "2D Editor",
+    nodesCount: "Nodes",
+    resources: "Resources panel",
+    properties: "Properties panel",
+    collapse: "Collapse panel",
+    theme: "Theme",
+    light: "Light",
+    dark: "Dark",
+    system: "System",
+  },
+  toolbar: {
+    ...DEFAULT_REACT_EDITOR_MESSAGES.toolbar,
+    document: "Document",
+    noSelection: "Select an object first",
+    emptyClipboard: "Copy an object first",
+    noUndo: "Nothing to undo",
+    noRedo: "Nothing to redo",
+    select: "Select",
+    pipeDraw: "Pipe",
+    pipeEdit: "Edit",
+    topologyConnect: "Topology",
+    dataSources: "Data sources",
+    undo: "Undo",
+    redo: "Redo",
+    copy: "Copy",
+    paste: "Paste",
+    delete: "Delete",
+    zoomIn: "Zoom In",
+    zoomOut: "Zoom Out",
+    resetView: "Reset View",
+    fitToWorld: "Fit to World",
+    importJson: "Import JSON",
+    exportJson: "Export JSON",
+    exportPng: "Export PNG",
+    pngRatio: "PNG scale",
+  },
+  dataSources: EN_US_DATA_SOURCES_MESSAGES,
+  dataBinding: EN_US_DATA_BINDING_MESSAGES,
+  deviceBinding: {
+    ...DEFAULT_REACT_EDITOR_MESSAGES.deviceBinding,
+    title: "Device binding",
+    bound: "Bound",
+    unbound: "Unbound",
+    deviceId: "Device ID",
+    deviceName: "Device name",
+    selectDevice: "Select device",
+    searchDevices: "Search devices by name or ID",
+    manualBinding: "Advanced: manual binding",
+    noCatalog: "No host device catalog is configured. Configure one or use manual binding.",
+    noCandidates: "No devices in catalog",
+    noMatches: "No matching devices",
+    loadingDevices: "Loading devices…",
+    loadingMore: "Loading next page…",
+    catalogError: "Device catalog request failed. Existing binding is preserved.",
+    retryCatalog: "Retry",
+    refreshCatalog: "Refresh catalog",
+    moreDevices: "Load more devices",
+    closeCatalog: "Cancel selection",
+    deviceFound: "Verified",
+    deviceMissing: "Device not found",
+    deviceUnknown: "Unverified",
+    observedBadge: "Observed",
+    observedIncomplete: "Includes observed candidates from data source responses",
+    noCandidatesHint: "Test or refresh a data source to show observed candidates",
+  },
+  dataBindings: {
+    ...DEFAULT_REACT_EDITOR_MESSAGES.dataBindings,
+    selectProperty: "Select property",
+    searchProperties: "Search properties by name or key",
+    loadingProperties: "Loading properties",
+    moreProperties: "Load more properties",
+    noMatches: "No matching properties",
+    noCandidates: "No properties in catalog",
+    noCatalog: "No host property catalog is configured. Configure one or use manual binding.",
+    catalogError: "Property catalog request failed",
+    propertyFound: "Verified",
+    propertyMissing: "Needs re-selection",
+    propertyUnknown: "Unverified",
+    observedBadge: "Observed",
+    observedIncomplete: "Includes observed candidates from data source responses",
+    noCandidatesHint: "Test or refresh a data source to show observed candidates",
+    invalidPropertyId: "Property key cannot contain a colon",
+    confirmManual: "Confirm add",
+    cancelSelection: "Cancel",
+    title: "Data bindings",
+    add: "Add binding",
+    bindDeviceFirst: "Bind a device before configuring data bindings",
+    readonly: "Read-only mode; data bindings cannot be edited",
+    empty: "No data bindings",
+  },
+  defaults: {
+    newBindingName: "New property",
+  },
+};
+
 export function resolveReactEditorMessages(
   override: DeepPartial<ReactEditorMessages> | undefined,
+  locale: ReactEditorLocale = "zh-CN",
 ): ReactEditorMessages {
-  if (!override) return DEFAULT_REACT_EDITOR_MESSAGES;
+  const base = locale === "en-US" ? EN_US_REACT_EDITOR_MESSAGES : DEFAULT_REACT_EDITOR_MESSAGES;
+  if (!override) return base;
 
   return {
     shell: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.shell,
+      ...base.shell,
       ...override.shell,
     },
     toolbar: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.toolbar,
+      ...base.toolbar,
       ...override.toolbar,
     },
     dataSources: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.dataSources,
+      ...base.dataSources,
       ...override.dataSources,
+      connectionProblems: {
+        ...base.dataSources.connectionProblems,
+        ...override.dataSources?.connectionProblems,
+      },
+      queryProblems: {
+        ...base.dataSources.queryProblems,
+        ...override.dataSources?.queryProblems,
+      },
+    },
+    dataBinding: {
+      ...base.dataBinding,
+      ...override.dataBinding,
+      problems: {
+        ...base.dataBinding.problems,
+        ...override.dataBinding?.problems,
+      },
     },
     feedback: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.feedback,
+      ...base.feedback,
       ...override.feedback,
     },
     materials: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.materials,
+      ...base.materials,
       ...override.materials,
     },
     sidebar: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.sidebar,
+      ...base.sidebar,
       ...override.sidebar,
     },
     canvasSettings: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.canvasSettings,
+      ...base.canvasSettings,
       ...override.canvasSettings,
     },
     multiSelection: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.multiSelection,
+      ...base.multiSelection,
       ...override.multiSelection,
     },
     nodeAppearance: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.nodeAppearance,
+      ...base.nodeAppearance,
       ...override.nodeAppearance,
     },
     nodeGeometry: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.nodeGeometry,
+      ...base.nodeGeometry,
       ...override.nodeGeometry,
     },
     nodeBusiness: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.nodeBusiness,
+      ...base.nodeBusiness,
       ...override.nodeBusiness,
     },
     deviceBinding: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.deviceBinding,
+      ...base.deviceBinding,
       ...override.deviceBinding,
     },
     dataBindings: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.dataBindings,
+      ...base.dataBindings,
       ...override.dataBindings,
     },
     dataBindingCard: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.dataBindingCard,
+      ...base.dataBindingCard,
       ...override.dataBindingCard,
     },
     pipeStyle: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.pipeStyle,
+      ...base.pipeStyle,
       ...override.pipeStyle,
     },
     visualConnectionPromotion: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.visualConnectionPromotion,
+      ...base.visualConnectionPromotion,
       ...override.visualConnectionPromotion,
     },
     connectionRoute: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.connectionRoute,
+      ...base.connectionRoute,
       ...override.connectionRoute,
     },
     ruleCommon: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.ruleCommon,
+      ...base.ruleCommon,
       ...override.ruleCommon,
     },
     runtimeRules: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.runtimeRules,
+      ...base.runtimeRules,
       ...override.runtimeRules,
     },
     agentWorkspace: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.agentWorkspace,
+      ...base.agentWorkspace,
       ...override.agentWorkspace,
     },
     defaults: {
-      ...DEFAULT_REACT_EDITOR_MESSAGES.defaults,
+      ...base.defaults,
       ...override.defaults,
     },
   };

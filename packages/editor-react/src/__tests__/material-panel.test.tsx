@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   EditorSchemaVersion,
   createDefaultCanvasConfig,
+  createEmptyDataSources,
   type EditorDocument,
   type MaterialItem,
   type NodeInstance,
@@ -68,6 +69,7 @@ function createDocument(nodes: NodeInstance[]): EditorDocument {
     canvas: createDefaultCanvasConfig(),
     nodes,
     topologicalConnections: [],
+    dataSources: createEmptyDataSources(),
   };
 }
 

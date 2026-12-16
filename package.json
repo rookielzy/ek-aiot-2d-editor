@@ -8,10 +8,10 @@
   "scripts": {
     "dev": "pnpm -C apps/playground dev",
     "dev:agent-server": "pnpm -C apps/agent-server dev",
-    "dev:http-dataset-server": "pnpm -C apps/http-dataset-server dev",
+    "dev:data-source-server": "node scripts/local-data-source-server.mjs",
     "dev:react": "pnpm -C apps/react-playground dev",
     "build:react": "pnpm -C apps/react-playground build",
-    "test:http-dataset-server": "pnpm -C apps/http-dataset-server test",
+    "test:data-source-server": "node --test scripts/local-data-source-server.test.mjs",
     "test:agent-server": "pnpm -C apps/agent-server test",
     "test:agent-server:database": "pnpm -C apps/agent-server test:database",
     "test:agent-server:deepseek-smoke": "pnpm -C apps/agent-server test:deepseek-smoke",

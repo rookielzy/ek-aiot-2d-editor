@@ -18,6 +18,7 @@ import {
   UnderlayRendererError,
   UnderlayRendererErrorCode,
   createDefaultCanvasConfig,
+  createEmptyDataSources,
   createStage,
   type CreateStageOptions,
   type EditorDocument,
@@ -114,6 +115,7 @@ function createDocWithNode(x: number, y: number): EditorDocument {
         businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
       },
     ],
+    dataSources: createEmptyDataSources(),
   };
 }
 
@@ -617,6 +619,7 @@ describe("ReactEditorShell canvas underlay management", () => {
           canvas: createDefaultCanvasConfig(),
           topologicalConnections: [],
           nodes: [],
+          dataSources: createEmptyDataSources(),
         },
         { lifecycleType: "replace", reason: "switch-doc" },
       );

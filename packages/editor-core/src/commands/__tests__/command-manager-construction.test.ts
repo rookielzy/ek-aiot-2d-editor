@@ -95,30 +95,26 @@ describe("CommandManager construction", () => {
       canUndo: false,
       canRedo: false,
     });
-    expect(first.document).not.toHaveProperty("runtimeDatasets");
+    expect(first.document.dataSources.connections["conn-1"]).toMatchObject({
+      id: "conn-1",
+      name: "Primary API",
+      baseUrl: "https://example.com/api",
+    });
     expectAllReachableContainersFrozen(first);
     expect(now).not.toHaveBeenCalled();
     expect(onListenerError).not.toHaveBeenCalled();
 
     initialDocument.canvas.grid.size = 99;
-    initialDocument.runtimeDatasets?.push({
-      id: "late-dataset",
+    initialDocument.dataSources.connections["late-conn"] = {
+      id: "late-conn",
       name: "Late",
-      enabled: true,
-      request: {
-        method: "GET",
-        url: "https://example.com/runtime",
-        query: [],
-        headers: [],
-        includeRequiredKeys: false,
-        requiredKeysParamName: "keys",
-        intervalMs: 1000,
-        timeoutMs: 1000,
-      },
-      mapping: { mode: "v1" },
-    });
+      baseUrl: "https://example.com/late",
+      auth: { kind: "none" },
+      headers: {},
+      timeoutMs: 1000,
+    };
     expect(first.document.canvas.grid.size).toBe(24);
-    expect(first.document).not.toHaveProperty("runtimeDatasets");
+    expect(first.document.dataSources.connections["late-conn"]).toBeUndefined();
   });
 
   it.each([

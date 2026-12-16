@@ -7,6 +7,7 @@ import {
   EditorSchemaVersion,
   EditorTool,
   createDefaultCanvasConfig,
+  createEmptyDataSources,
   type MaterialItem,
   type NodeInstance,
   type StageHandle,
@@ -107,7 +108,13 @@ describe("stage sync readonly adapter boundary", () => {
     const bindingValues = { temperature: 12 };
     const materials = [createMaterial()];
     const snapshot = {
-      document: { schemaVersion: EditorSchemaVersion, topologicalConnections: [], canvas, nodes },
+      document: {
+        schemaVersion: EditorSchemaVersion,
+        topologicalConnections: [],
+        dataSources: createEmptyDataSources(),
+        canvas,
+        nodes,
+      },
       documentRevision: 3,
       projectionRevision: 4,
       mode: EditorMode.EDIT,
@@ -155,7 +162,13 @@ describe("stage sync readonly adapter boundary", () => {
     const canvas = createDefaultCanvasConfig();
     const nodes = [createNode()];
     const snapshot = {
-      document: { schemaVersion: EditorSchemaVersion, topologicalConnections: [], canvas, nodes },
+      document: {
+        schemaVersion: EditorSchemaVersion,
+        topologicalConnections: [],
+        dataSources: createEmptyDataSources(),
+        canvas,
+        nodes,
+      },
       documentRevision: 0,
       projectionRevision: 0,
       mode: EditorMode.EDIT,
@@ -208,6 +221,7 @@ describe("stage sync readonly adapter boundary", () => {
         document: {
           schemaVersion: EditorSchemaVersion,
           topologicalConnections: [],
+          dataSources: createEmptyDataSources(),
           canvas: createDefaultCanvasConfig(),
           nodes: [createNode()],
         },
@@ -231,5 +245,53 @@ describe("stage sync readonly adapter boundary", () => {
     });
 
     expect(order).toEqual(["materials", "nodes"]);
+  });
+
+  it("detaches nodeBindingValues and nodeEnumLabels before passing them to Stage", () => {
+    const stage = createStage();
+    stage.setBindingValues = vi.fn();
+    const bindingValues = { "pump-1:temp": 42 };
+    const nodeBindingValues = { "node-1": { temp: 42, status: 1 } };
+    const nodeEnumLabels = { "node-1": { status: "运行中" } };
+
+    syncStage({
+      stage,
+      snapshot: {
+        document: {
+          schemaVersion: EditorSchemaVersion,
+          topologicalConnections: [],
+          dataSources: createEmptyDataSources(),
+          canvas: createDefaultCanvasConfig(),
+          nodes: [createNode()],
+        },
+        documentRevision: 0,
+        projectionRevision: 0,
+        mode: EditorMode.DISPLAY,
+        activeTool: EditorTool.SELECT,
+        selectedNodeIds: [],
+        snapping: { enabled: true, thresholdPx: 8 },
+        bindingValues,
+        nodeBindingValues,
+        nodeEnumLabels,
+        materials: [],
+      },
+      uiTheme: DEFAULT_STAGE_UI_THEME,
+      uiMessages: DEFAULT_STAGE_UI_MESSAGES,
+      previousApplied: null,
+    });
+
+    const call = vi.mocked(stage.setBindingValues).mock.calls[0];
+    expect(call).toBeDefined();
+    expect(call?.[0]).toEqual({ "pump-1:temp": 42 });
+    expect(call?.[1]).toEqual({ "node-1": { temp: 42, status: 1 } });
+    expect(call?.[2]).toEqual({ "node-1": { status: "运行中" } });
+
+    bindingValues["pump-1:temp"] = 999;
+    nodeBindingValues["node-1"]!.temp = 999;
+    nodeEnumLabels["node-1"]!.status = "故障";
+
+    expect(call?.[0]).toEqual({ "pump-1:temp": 42 });
+    expect(call?.[1]).toEqual({ "node-1": { temp: 42, status: 1 } });
+    expect(call?.[2]).toEqual({ "node-1": { status: "运行中" } });
   });
 });

@@ -5,7 +5,7 @@ import {
   type TopologicalConnection,
 } from "./types/schema";
 import { EditorMode, EditorTool, type SnappingConfig } from "./types/interaction";
-import type { BindingValues } from "./types/runtime";
+import type { BindingValues, NodeBindingEnumLabels, NodeBindingValues } from "./types/runtime";
 import { MIN_NODE_SIZE } from "./utils/render";
 import { isInstanceConnectionPortEditableNode } from "./commands/connectionPortCommands";
 import type { NodeRenderRef, StageSize } from "./stage/types";
@@ -653,8 +653,18 @@ export function createStage(
     underlay,
   });
 
-  function setBindingValues(nextBindingValues: BindingValues): void {
-    runtimeDisplay.setBindingValues(nextBindingValues);
+  function setBindingValues(
+    nextBindingValues: BindingValues,
+    nextNodeBindingValues?: NodeBindingValues,
+    nextNodeEnumLabels?: NodeBindingEnumLabels,
+  ): void {
+    if (nextNodeEnumLabels !== undefined) {
+      runtimeDisplay.setBindingValues(nextBindingValues, nextNodeBindingValues, nextNodeEnumLabels);
+    } else if (nextNodeBindingValues !== undefined) {
+      runtimeDisplay.setBindingValues(nextBindingValues, nextNodeBindingValues);
+    } else {
+      runtimeDisplay.setBindingValues(nextBindingValues);
+    }
   }
 
   function setSize(size: StageSize): void {

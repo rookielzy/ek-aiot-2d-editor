@@ -1,10 +1,19 @@
+import { isBindableDeviceNode } from "../data-sources/bindings";
+import { createEmptyDataSources } from "../data-sources/defaults";
+import { hasControlChars, isUnsafeObjectKey } from "../data-sources/json";
+import type {
+  DataConnection,
+  DataConnectionNameEntry,
+  EditorDataSources,
+  NodeDeviceBinding,
+} from "../data-sources/types";
+import { validateConnectionFields } from "../data-sources/validation";
 import { UNDERLAY_MAX_WORLD_SIZE } from "../geometry/canvasUnderlay";
 import {
   CanvasSizeMode,
   CanvasUnderlayKind,
   ConnectionPortRole,
   EditorSchemaVersion,
-  RuntimeHttpDatasetMethod,
 } from "../types/schema";
 import type {
   CanvasConfig,
@@ -15,9 +24,6 @@ import type {
   NodeInstance,
   PipeFlowControlValue,
   PipeFlowSpeedMode,
-  RuntimeHttpDataset,
-  RuntimeHttpDatasetEntry,
-  RuntimeHttpDatasetMapping,
   RuntimeVisualRule,
   TopologicalConnection,
 } from "../types/schema";
@@ -44,10 +50,6 @@ export interface EditorDocumentValidationError {
 
 export type EditorDocumentValidationResult =
   | { ok: true; value: EditorDocument }
-  | { ok: false; error: EditorDocumentValidationError };
-
-export type RuntimeHttpDatasetValidationResult =
-  | { ok: true; value: RuntimeHttpDataset }
   | { ok: false; error: EditorDocumentValidationError };
 
 export type ConnectionPortsValidationResult =
@@ -185,12 +187,6 @@ function requirePositiveFiniteNumber(value: JsonValue, path: string): number {
   const raw = requireFiniteNumber(value, path);
   if (raw <= 0) outOfRange(path, "> 0");
   return raw;
-}
-
-function requireRuntimeHttpDatasetMethod(value: JsonValue, path: string): RuntimeHttpDatasetMethod {
-  const raw = requireString(value, path);
-  if (raw === RuntimeHttpDatasetMethod.GET || raw === RuntimeHttpDatasetMethod.POST) return raw;
-  invalidValue(path, '"GET"|"POST"');
 }
 
 function requirePipeFlowControlValue(value: JsonValue, path: string): PipeFlowControlValue {
@@ -559,128 +555,147 @@ function parseRuntimeVisualRule(value: JsonValue, path: string): RuntimeVisualRu
   return { id, propertyId, target, mode: "threshold", cases };
 }
 
-function parseRuntimeHttpDatasetEntry(value: JsonValue, path: string): RuntimeHttpDatasetEntry {
-  const obj = requireObject(value, path);
-  const idPath = pathKey(path, "id");
-  const keyPath = pathKey(path, "key");
-  const valuePath = pathKey(path, "value");
-  const enabledPath = pathKey(path, "enabled");
+const ALLOWED_NODE_DEVICE_BINDING_KEYS = new Set(["nodeId", "connectionId", "deviceId"]);
 
-  const id = requireNonBlankId(requireField(obj, "id", path), idPath);
+function parseEditorDataSources(
+  value: JsonValue | undefined,
+  nodes: readonly NodeInstance[],
+): EditorDataSources {
+  if (value === undefined) return createEmptyDataSources();
+  const root = requireObject(value, "dataSources");
 
-  return {
-    id,
-    key: requireString(requireField(obj, "key", path), keyPath),
-    value: requireString(requireField(obj, "value", path), valuePath),
-    enabled: requireBoolean(requireField(obj, "enabled", path), enabledPath),
-  };
-}
+  const legacyQueries = getField(root, "queries");
+  if (legacyQueries !== undefined) {
+    invalidValue("dataSources.queries", "unsupported legacy queries");
+  }
 
-function parseRuntimeHttpDatasetMapping(value: JsonValue, path: string): RuntimeHttpDatasetMapping {
-  const obj = requireObject(value, path);
-  const mode = requireString(requireField(obj, "mode", path), pathKey(path, "mode"));
+  const connectionsValue = requireField(root, "connections", "dataSources");
+  const bindingsValue = requireField(root, "bindings", "dataSources");
+  const connectionsObj = requireObject(connectionsValue, "dataSources.connections");
+  const bindingsObj = requireObject(bindingsValue, "dataSources.bindings");
 
-  if (mode === "v1") return { mode: "v1" };
+  const connections: Record<string, DataConnection> = {};
+  const existingNames: DataConnectionNameEntry[] = [];
+  for (const connectionId of Object.keys(connectionsObj).sort((left, right) =>
+    left.localeCompare(right),
+  )) {
+    const connPath = pathKey("dataSources.connections", connectionId);
+    if (isUnsafeObjectKey(connectionId)) {
+      invalidValue(connPath, "safe connection id");
+    }
+    const rawConn = requireObject(connectionsObj[connectionId]!, connPath);
+    const idValue = requireField(rawConn, "id", connPath);
+    const id = requireString(idValue, pathKey(connPath, "id"));
+    if (id !== connectionId || id.trim().length === 0 || id !== id.trim()) {
+      invalidValue(pathKey(connPath, "id"), `matching non-empty id "${connectionId}"`);
+    }
+    requireObject(requireField(rawConn, "auth", connPath), pathKey(connPath, "auth"));
+    requireObject(requireField(rawConn, "headers", connPath), pathKey(connPath, "headers"));
+    requireFiniteNumber(
+      requireField(rawConn, "timeoutMs", connPath),
+      pathKey(connPath, "timeoutMs"),
+    );
 
-  if (mode === "object") {
-    return {
-      mode: "object",
-      objectPath: requireString(requireField(obj, "objectPath", path), pathKey(path, "objectPath")),
+    const validation = validateConnectionFields(rawConn, {
+      existing: existingNames,
+      connectionId,
+    });
+    if (!validation.ok || !validation.value) {
+      const problem = validation.problems[0];
+      const fieldPath = problem ? pathKey(connPath, problem.field) : connPath;
+      const category =
+        problem?.code === "name-duplicate"
+          ? "duplicate-id"
+          : problem?.code === "timeout-invalid"
+            ? "out-of-range"
+            : "invalid-value";
+      const detail = problem?.message ?? `Invalid data connection ${connectionId}`;
+      fail(category, fieldPath, `${fieldPath}: ${detail}`);
+    }
+
+    const sortedHeaders: Record<string, string> = {};
+    for (const headerName of Object.keys(validation.value.headers).sort((left, right) =>
+      left.localeCompare(right),
+    )) {
+      sortedHeaders[headerName] = validation.value.headers[headerName]!;
+    }
+
+    const connection: DataConnection = {
+      id: connectionId,
+      name: validation.value.name,
+      baseUrl: validation.value.baseUrl,
+      auth: validation.value.auth,
+      headers: sortedHeaders,
+      timeoutMs: validation.value.timeoutMs,
+      ...(validation.value.deviceEndpoints
+        ? { deviceEndpoints: validation.value.deviceEndpoints }
+        : {}),
+    };
+    connections[connectionId] = connection;
+    existingNames.push({ id: connectionId, name: connection.name });
+  }
+
+  const nodesById = new Map(nodes.map((node) => [node.id, node]));
+  const bindings: Record<string, NodeDeviceBinding> = {};
+  for (const nodeId of Object.keys(bindingsObj).sort((left, right) => left.localeCompare(right))) {
+    const bindingPath = pathKey("dataSources.bindings", nodeId);
+    if (isUnsafeObjectKey(nodeId)) {
+      invalidValue(bindingPath, "safe node id");
+    }
+    const rawBinding = requireObject(bindingsObj[nodeId]!, bindingPath);
+    for (const key of Object.keys(rawBinding)) {
+      if (!ALLOWED_NODE_DEVICE_BINDING_KEYS.has(key)) {
+        invalidValue(pathKey(bindingPath, key), "only nodeId, connectionId, and deviceId");
+      }
+    }
+
+    const bindingNodeId = requireString(
+      requireField(rawBinding, "nodeId", bindingPath),
+      pathKey(bindingPath, "nodeId"),
+    );
+    if (
+      bindingNodeId !== nodeId ||
+      bindingNodeId.trim().length === 0 ||
+      bindingNodeId !== bindingNodeId.trim()
+    ) {
+      invalidValue(pathKey(bindingPath, "nodeId"), `matching non-empty nodeId "${nodeId}"`);
+    }
+
+    const node = nodesById.get(nodeId);
+    if (!isBindableDeviceNode(node)) {
+      invalidValue(pathKey(bindingPath, "nodeId"), "existing bindable node");
+    }
+
+    const connectionId = requireString(
+      requireField(rawBinding, "connectionId", bindingPath),
+      pathKey(bindingPath, "connectionId"),
+    );
+    if (
+      connectionId.trim().length === 0 ||
+      connectionId !== connectionId.trim() ||
+      isUnsafeObjectKey(connectionId)
+    ) {
+      invalidValue(pathKey(bindingPath, "connectionId"), "non-empty connectionId");
+    }
+
+    const deviceId = requireString(
+      requireField(rawBinding, "deviceId", bindingPath),
+      pathKey(bindingPath, "deviceId"),
+    );
+    if (deviceId.trim().length === 0 || deviceId !== deviceId.trim() || hasControlChars(deviceId)) {
+      invalidValue(pathKey(bindingPath, "deviceId"), "valid non-empty deviceId");
+    }
+
+    // Dangling connectionId refs are allowed non-fatally here so buildDataConfigProblems
+    // surfaces repairable configuration issues without bricking document import.
+    bindings[nodeId] = {
+      nodeId,
+      connectionId,
+      deviceId,
     };
   }
 
-  if (mode === "array") {
-    return {
-      mode: "array",
-      arrayPath: requireString(requireField(obj, "arrayPath", path), pathKey(path, "arrayPath")),
-      keyField: requireString(requireField(obj, "keyField", path), pathKey(path, "keyField")),
-      valueField: requireString(requireField(obj, "valueField", path), pathKey(path, "valueField")),
-    };
-  }
-
-  invalidValue(pathKey(path, "mode"), '"v1"|"object"|"array"');
-}
-
-function parseRuntimeHttpDataset(value: JsonValue, path: string): RuntimeHttpDataset {
-  const obj = requireObject(value, path);
-  const idPath = pathKey(path, "id");
-  const namePath = pathKey(path, "name");
-  const requestPath = pathKey(path, "request");
-  const requestObj = requireObject(requireField(obj, "request", path), requestPath);
-
-  const id = requireNonBlankId(requireField(obj, "id", path), idPath);
-
-  const queryValue = requireField(requestObj, "query", requestPath);
-  const headersValue = requireField(requestObj, "headers", requestPath);
-  const bodyJsonValue = getField(requestObj, "bodyJson");
-  const bodyJson =
-    bodyJsonValue === undefined
-      ? undefined
-      : requireString(bodyJsonValue, pathKey(requestPath, "bodyJson"));
-  const queryPath = pathKey(requestPath, "query");
-  const query = requireArray(queryValue, queryPath).map((entry, index) =>
-    parseRuntimeHttpDatasetEntry(entry, pathIndex(queryPath, index)),
-  );
-  assertUniqueIds(query, queryPath);
-  const headersPath = pathKey(requestPath, "headers");
-  const headers = requireArray(headersValue, headersPath).map((entry, index) =>
-    parseRuntimeHttpDatasetEntry(entry, pathIndex(headersPath, index)),
-  );
-  assertUniqueIds(headers, headersPath);
-
-  return {
-    id,
-    name: requireString(requireField(obj, "name", path), namePath),
-    enabled: requireBoolean(requireField(obj, "enabled", path), pathKey(path, "enabled")),
-    request: {
-      method: requireRuntimeHttpDatasetMethod(
-        requireField(requestObj, "method", requestPath),
-        pathKey(requestPath, "method"),
-      ),
-      url: requireString(requireField(requestObj, "url", requestPath), pathKey(requestPath, "url")),
-      query,
-      headers,
-      ...(bodyJson === undefined ? {} : { bodyJson }),
-      includeRequiredKeys: requireBoolean(
-        requireField(requestObj, "includeRequiredKeys", requestPath),
-        pathKey(requestPath, "includeRequiredKeys"),
-      ),
-      requiredKeysParamName: requireString(
-        requireField(requestObj, "requiredKeysParamName", requestPath),
-        pathKey(requestPath, "requiredKeysParamName"),
-      ),
-      intervalMs: requirePositiveFiniteNumber(
-        requireField(requestObj, "intervalMs", requestPath),
-        pathKey(requestPath, "intervalMs"),
-      ),
-      timeoutMs: requirePositiveFiniteNumber(
-        requireField(requestObj, "timeoutMs", requestPath),
-        pathKey(requestPath, "timeoutMs"),
-      ),
-    },
-    mapping: parseRuntimeHttpDatasetMapping(
-      requireField(obj, "mapping", path),
-      pathKey(path, "mapping"),
-    ),
-  };
-}
-
-function parseRuntimeHttpDatasets(value: JsonValue | undefined): RuntimeHttpDataset[] | undefined {
-  if (value === undefined) return undefined;
-  const datasetsArray = requireArray(value, "runtimeDatasets");
-  const datasets = datasetsArray.map((dataset, index) =>
-    parseRuntimeHttpDataset(dataset, pathIndex("runtimeDatasets", index)),
-  );
-  assertUniqueIds(datasets, "runtimeDatasets");
-  return datasets;
-}
-
-export function decodeRuntimeHttpDatasetValue(value: unknown): RuntimeHttpDatasetValidationResult {
-  try {
-    return { ok: true, value: parseRuntimeHttpDataset(value as JsonValue, "runtimeDataset") };
-  } catch (error) {
-    return validationFailure(error);
-  }
+  return { connections, bindings };
 }
 
 function parsePipeFlowValueList(
@@ -1439,23 +1454,25 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
 
     const schemaVersionValue = requireField(root, "schemaVersion", "");
     const schemaVersion = requireFiniteNumber(schemaVersionValue, "schemaVersion");
-    if (schemaVersion !== 1 && schemaVersion !== 2 && schemaVersion !== EditorSchemaVersion) {
+    if (
+      schemaVersion !== 1 &&
+      schemaVersion !== 2 &&
+      schemaVersion !== 3 &&
+      schemaVersion !== EditorSchemaVersion
+    ) {
       fail("unsupported-schema", "schemaVersion", `Unsupported schemaVersion: ${schemaVersion}`);
     }
     const hasTopology = schemaVersion >= 2;
+    const hasUnderlay = schemaVersion >= 3;
+    const hasDataSources = schemaVersion >= EditorSchemaVersion;
 
-    const canvas = parseCanvas(
-      requireField(root, "canvas", ""),
-      "canvas",
-      schemaVersion === EditorSchemaVersion,
-    );
+    const canvas = parseCanvas(requireField(root, "canvas", ""), "canvas", hasUnderlay);
     const nodesValue = requireField(root, "nodes", "");
     const nodesArray = requireArray(nodesValue, "nodes");
     const nodes = nodesArray.map((node, index) =>
       parseNodeInstance(node, pathIndex("nodes", index), hasTopology),
     );
     assertUniqueIds(nodes, "nodes");
-    const runtimeDatasets = parseRuntimeHttpDatasets(getField(root, "runtimeDatasets"));
     let topologicalConnections: TopologicalConnection[] = [];
     if (hasTopology) {
       const topologyPath = "topologicalConnections";
@@ -1466,14 +1483,17 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       assertUniqueIds(topologicalConnections, topologyPath);
     }
     validateTopologyIntegrity(nodes, topologicalConnections);
+    const dataSources = hasDataSources
+      ? parseEditorDataSources(getField(root, "dataSources"), nodes)
+      : createEmptyDataSources();
 
     const document: EditorDocument = {
       schemaVersion: EditorSchemaVersion,
       canvas,
       nodes,
       topologicalConnections,
+      dataSources,
     };
-    if (runtimeDatasets && runtimeDatasets.length > 0) document.runtimeDatasets = runtimeDatasets;
 
     return {
       ok: true,

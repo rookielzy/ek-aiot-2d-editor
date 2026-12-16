@@ -76,6 +76,7 @@ function createAcceptanceDocument(): EditorDocument {
       createRect("unselected-external", 640),
     ],
     topologicalConnections: [],
+    dataSources: { connections: {}, bindings: {} },
   };
 }
 

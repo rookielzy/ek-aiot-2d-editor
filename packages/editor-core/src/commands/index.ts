@@ -121,17 +121,27 @@ export {
 } from "./runtimeStyleCommands";
 export type { AddNodeVisualRuleCommandOutput } from "./runtimeStyleCommands";
 export {
-  createAddRuntimeHttpDatasetCommand,
-  createDuplicateRuntimeHttpDatasetCommand,
-  createRemoveRuntimeHttpDatasetCommand,
-  createReorderRuntimeHttpDatasetCommand,
-  createSetRuntimeHttpDatasetEnabledCommand,
-  createUpdateRuntimeHttpDatasetCommand,
-} from "./runtimeDatasetCommands";
+  DataSourceCommandErrorCode,
+  createClearNodeDeviceBindingCommand,
+  createCreateDataConnectionCommand,
+  createDeleteDataConnectionCommand,
+  createDuplicateDataConnectionCommand,
+  createSaveDataDeviceEndpointCommand,
+  createSetNodeDeviceBindingCommand,
+  createUpdateDataConnectionCommand,
+} from "./dataSourceCommands";
 export type {
-  AddRuntimeHttpDatasetCommandOutput,
-  DuplicateRuntimeHttpDatasetCommandOutput,
-} from "./runtimeDatasetCommands";
+  ClearNodeDeviceBindingCommandInput,
+  CreateDataConnectionCommandInput,
+  CreateDataConnectionCommandOutput,
+  DataSourceCommandErrorCode as DataSourceCommandErrorCodeType,
+  DeleteDataConnectionCommandInput,
+  DuplicateDataConnectionCommandInput,
+  DuplicateDataConnectionCommandOutput,
+  SaveDataDeviceEndpointCommandInput,
+  SetNodeDeviceBindingCommandInput,
+  UpdateDataConnectionCommandInput,
+} from "./dataSourceCommands";
 export { createReplaceDocumentCommand } from "./documentCommands";
 export {
   createAlignNodesCommand,

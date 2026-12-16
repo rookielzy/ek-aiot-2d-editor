@@ -1,4 +1,6 @@
 import type { DeepReadonly, ReadonlyEditorDocument } from "../commands/types";
+import { collectClipboardDataSourcesForNodes } from "../data-sources/clipboard";
+import type { EditorDataSources } from "../data-sources/types";
 import type { NodeInstance, TopologicalConnection } from "../types/schema";
 
 import {
@@ -28,10 +30,12 @@ function resolveZIndex(value: number): number {
 export interface ClipboardSubgraph {
   readonly nodes: readonly DeepReadonly<NodeInstance>[];
   readonly topologicalConnections: readonly DeepReadonly<TopologicalConnection>[];
+  readonly dataSources?: DeepReadonly<EditorDataSources>;
 }
 
 export function selectClipboardSubgraph(
-  document: Pick<ReadonlyEditorDocument, "nodes" | "topologicalConnections">,
+  document: Pick<ReadonlyEditorDocument, "nodes" | "topologicalConnections"> &
+    Partial<Pick<ReadonlyEditorDocument, "dataSources">>,
   selectedNodeIds: readonly string[],
 ): ClipboardSubgraph {
   const selectedIds = new Set(selectedNodeIds);
@@ -57,12 +61,26 @@ export function selectClipboardSubgraph(
     })
     .map((item) => item.node);
 
-  return { nodes, topologicalConnections };
+  const dataSourcesFragment = document.dataSources
+    ? collectClipboardDataSourcesForNodes(
+        { dataSources: document.dataSources },
+        nodes.map((node) => node.id),
+      )
+    : undefined;
+  const hasDataSources =
+    dataSourcesFragment !== undefined &&
+    (Object.keys(dataSourcesFragment.bindings).length > 0 ||
+      Object.keys(dataSourcesFragment.connections).length > 0);
+
+  return hasDataSources
+    ? { nodes, topologicalConnections, dataSources: dataSourcesFragment }
+    : { nodes, topologicalConnections };
 }
 
 export function copySelectedNodes(
   state: HeadlessSessionMutableState,
-  document: Pick<ReadonlyEditorDocument, "nodes" | "topologicalConnections">,
+  document: Pick<ReadonlyEditorDocument, "nodes" | "topologicalConnections"> &
+    Partial<Pick<ReadonlyEditorDocument, "dataSources">>,
 ): CopySelectedNodesResult {
   if (state.selectedNodeIds.length === 0) return COPY_NO_OP_RESULT;
 
@@ -73,15 +91,25 @@ export function copySelectedNodes(
   const topologicalConnections = cloneAndFreezeHeadlessSessionValue(
     subgraph.topologicalConnections,
   );
+  const dataSources =
+    subgraph.dataSources !== undefined
+      ? cloneAndFreezeHeadlessSessionValue(subgraph.dataSources)
+      : undefined;
   if (
     state.clipboard.pasteCount === 0 &&
     areHeadlessSessionValuesEqual(state.clipboard.nodes, nodes) &&
-    areHeadlessSessionValuesEqual(state.clipboard.topologicalConnections, topologicalConnections)
+    areHeadlessSessionValuesEqual(state.clipboard.topologicalConnections, topologicalConnections) &&
+    areHeadlessSessionValuesEqual(state.clipboard.dataSources, dataSources)
   ) {
     return copyCompleted(false);
   }
 
-  state.clipboard = Object.freeze({ nodes, topologicalConnections, pasteCount: 0 });
+  state.clipboard = Object.freeze({
+    nodes,
+    topologicalConnections,
+    ...(dataSources !== undefined ? { dataSources } : {}),
+    pasteCount: 0,
+  });
   invalidateHeadlessSessionSnapshot(state);
   return copyCompleted(true);
 }
@@ -93,6 +121,9 @@ export function incrementClipboardPasteCount(state: HeadlessSessionMutableState)
   state.clipboard = Object.freeze({
     nodes: state.clipboard.nodes,
     topologicalConnections: state.clipboard.topologicalConnections,
+    ...(state.clipboard.dataSources !== undefined
+      ? { dataSources: state.clipboard.dataSources }
+      : {}),
     pasteCount: state.clipboard.pasteCount + 1,
   });
   invalidateHeadlessSessionSnapshot(state);

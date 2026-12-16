@@ -3,6 +3,7 @@ import {
   projectCatalogResolution,
   type CatalogPickerItem,
   type CatalogResolution,
+  type DeviceRealtimeCatalogProperty,
 } from "@ek-aiot/2d-editor-core";
 import {
   useContext,
@@ -18,6 +19,20 @@ import { BindingCatalogContext } from "../../../catalog/BindingCatalogContext";
 import type { ReactEditorMessages } from "../../../i18n/messages";
 
 const ROW_HEIGHT = 44;
+
+export type CatalogPickerRealtimeStatus = {
+  readonly kind: "idle" | "loading" | "ready" | "error" | "missing-device" | "field-omitted";
+  readonly message?: string;
+  readonly refreshLabel?: string;
+  readonly retryLabel?: string;
+  readonly onRefresh?: () => void;
+};
+
+type RenderPickerItem = CatalogPickerItem & {
+  readonly realtime?: boolean;
+  readonly valueType?: DeviceRealtimeCatalogProperty["valueType"];
+};
+
 export function CatalogPicker({
   selectedId,
   name,
@@ -27,6 +42,9 @@ export function CatalogPicker({
   propertyDeviceId,
   label,
   autoOpen,
+  realtimeProperties,
+  realtimeStatus,
+  onOpen,
 }: {
   propertyDeviceId?: string;
   label?: string;
@@ -36,6 +54,9 @@ export function CatalogPicker({
   editable: boolean;
   messages: ReactEditorMessages["deviceBinding"];
   onSelect: (item: CatalogPickerItem) => void;
+  realtimeProperties?: readonly DeviceRealtimeCatalogProperty[];
+  realtimeStatus?: CatalogPickerRealtimeStatus | null;
+  onOpen?: () => void;
 }) {
   const { catalog, scope, observed, validation } = useContext(BindingCatalogContext);
   const session = useMemo(
@@ -57,6 +78,9 @@ export function CatalogPicker({
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const id = useId();
   const live = useRef(true);
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
+
   useLayoutEffect(() => {
     live.current = true;
     setOpen(false);
@@ -69,6 +93,7 @@ export function CatalogPicker({
       session.cancel(true);
     };
   }, [session]);
+
   useEffect(() => {
     const request = new AbortController();
     setResolution({ status: "unknown" });
@@ -85,15 +110,18 @@ export function CatalogPicker({
     }
     return () => request.abort();
   }, [session, validation, propertyDeviceId, selectedId, resolutionRevision]);
+
   useLayoutEffect(() => {
     if (open) search.current?.focus();
   }, [open]);
+
   function close() {
     clearTimeout(timer.current);
     session.cancel();
     setOpen(false);
     trigger.current?.focus();
   }
+
   useEffect(() => {
     if (!editable) {
       clearTimeout(timer.current);
@@ -101,16 +129,48 @@ export function CatalogPicker({
       setOpen(false);
     }
   }, [editable, session]);
+
   useEffect(() => {
     if (autoOpen && editable) {
       setOpen(true);
+      onOpenRef.current?.();
       void session.search("");
     }
-  }, [autoOpen, session]);
+  }, [autoOpen, editable, session]);
+
   const current = state.search === query.trim();
-  const items = current ? state.items : [];
+  const filteredRealtime = useMemo<RenderPickerItem[]>(() => {
+    if (!realtimeProperties || realtimeProperties.length === 0) return [];
+    const needle = query.trim().toLowerCase();
+    return realtimeProperties
+      .filter(
+        (prop) =>
+          !needle ||
+          prop.propertyId.toLowerCase().includes(needle) ||
+          (prop.name ?? "").toLowerCase().includes(needle),
+      )
+      .map((prop) => ({
+        id: prop.propertyId,
+        name: prop.name ?? prop.propertyId,
+        unit: prop.unit,
+        source: "catalog" as const,
+        realtime: true,
+        valueType: prop.valueType,
+      }));
+  }, [realtimeProperties, query]);
+
+  const sessionItems = current ? state.items : [];
+  const items = useMemo<readonly RenderPickerItem[]>(() => {
+    if (filteredRealtime.length === 0) return sessionItems;
+    const seen = new Set(filteredRealtime.map((item) => item.id));
+    return [...filteredRealtime, ...sessionItems.filter((item) => !seen.has(item.id))];
+  }, [filteredRealtime, sessionItems]);
+
+  const hasRealtimeSource = Boolean(realtimeStatus);
+  const hasAnySource = session.hasQuery || hasRealtimeSource || filteredRealtime.length > 0;
   const start = Math.max(0, Math.floor(scroll / ROW_HEIGHT) - 2);
   const rows = items.slice(start, start + 10);
+
   function move(index: number) {
     const next = Math.max(0, Math.min(index, items.length - 1));
     setActive(next);
@@ -123,11 +183,23 @@ export function CatalogPicker({
     }
     if (next >= items.length - 2) void session.next();
   }
-  function select(item: CatalogPickerItem) {
-    if (!live.current || !editable || !current || !session.isCurrent(item)) return;
+
+  function select(item: RenderPickerItem) {
+    if (!live.current || !editable) return;
+    if (!item.realtime && (!current || !session.isCurrent(item))) return;
     onSelect(item);
     close();
   }
+
+  const realtimeMatchesSelected = Boolean(
+    selectedId && realtimeProperties?.some((prop) => prop.propertyId === selectedId),
+  );
+  const effectiveResolutionStatus = realtimeMatchesSelected
+    ? "found"
+    : realtimeStatus?.kind === "field-omitted"
+      ? "missing"
+      : resolution.status;
+
   return (
     <div className="ek-editor-react__panel-stack">
       <button
@@ -146,6 +218,7 @@ export function CatalogPicker({
             setQuery("");
             setActive(0);
             setScroll(0);
+            onOpenRef.current?.();
             void session.search("");
             setResolutionRevision((value) => value + 1);
           }
@@ -155,16 +228,40 @@ export function CatalogPicker({
           ? `${name || selectedId}${name ? ` · ${selectedId}` : ""}`
           : (label ?? msg.selectDevice)}
       </button>
-      {selectedId && (
+      {selectedId ? (
         <span className="ek-editor-react__helper-text" role="status">
-          {resolution.status === "found"
+          {effectiveResolutionStatus === "found"
             ? msg.deviceFound
-            : resolution.status === "missing"
+            : effectiveResolutionStatus === "missing"
               ? msg.deviceMissing
               : msg.deviceUnknown}
         </span>
-      )}
-      {open && (
+      ) : null}
+      {realtimeStatus &&
+      (realtimeStatus.kind === "field-omitted" ||
+        realtimeStatus.kind === "missing-device" ||
+        realtimeStatus.kind === "error") &&
+      realtimeStatus.message ? (
+        <div
+          className="ek-editor-react__ds-binding-notice"
+          data-tone={realtimeStatus.kind === "error" ? "error" : undefined}
+          role={realtimeStatus.kind === "error" ? "alert" : "status"}
+        >
+          <p>{realtimeStatus.message}</p>
+          {realtimeStatus.onRefresh ? (
+            <div className="ek-editor-react__ds-binding-notice-actions">
+              <button
+                type="button"
+                className="ek-editor-react__button"
+                onClick={realtimeStatus.onRefresh}
+              >
+                {realtimeStatus.retryLabel ?? msg.retryCatalog}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {open ? (
         <div
           className="ek-editor-react__panel-stack"
           onKeyDown={(event) => {
@@ -212,14 +309,17 @@ export function CatalogPicker({
               }
             }}
           />
-          {!session.hasQuery ? (
+          {!hasAnySource ? (
             <span role="status">{msg.noCatalog}</span>
           ) : (
             <>
-              {(!current || state.status === "loading") && (
+              {realtimeStatus?.kind === "loading" && realtimeStatus.message ? (
+                <span role="status">{realtimeStatus.message}</span>
+              ) : null}
+              {session.hasQuery && (!current || state.status === "loading") ? (
                 <span role="status">{msg.loadingDevices}</span>
-              )}
-              {current && state.status === "error" && (
+              ) : null}
+              {session.hasQuery && current && state.status === "error" ? (
                 <div role="alert">
                   {msg.catalogError}
                   <button
@@ -231,20 +331,26 @@ export function CatalogPicker({
                     {msg.retryCatalog}
                   </button>
                 </div>
-              )}
-              {current && state.status === "ready" && !items.length && (
+              ) : null}
+              {(!session.hasQuery || (current && state.status === "ready")) &&
+              realtimeStatus?.kind !== "loading" &&
+              !items.length ? (
                 <span role="status">{query.trim() ? msg.noMatches : msg.noCandidates}</span>
-              )}
-              {current && state.status === "ready" && !items.length && !query.trim() && (
+              ) : null}
+              {session.hasQuery &&
+              current &&
+              state.status === "ready" &&
+              !items.length &&
+              !query.trim() ? (
                 <span role="status" data-no-candidates-hint>
                   {msg.noCandidatesHint}
                 </span>
-              )}
-              {current && session.observedCount() > 0 && (
+              ) : null}
+              {current && session.observedCount() > 0 ? (
                 <span role="status" data-observed-notice>
                   {msg.observedIncomplete}
                 </span>
-              )}
+              ) : null}
               <div
                 ref={list}
                 id={id}
@@ -274,6 +380,7 @@ export function CatalogPicker({
                       aria-setsize={items.length}
                       className="ek-editor-react__catalog-option"
                       data-active={active === start + offset}
+                      data-realtime-source={item.realtime ? "true" : undefined}
                       style={{
                         position: "absolute",
                         top: (start + offset) * ROW_HEIGHT,
@@ -284,16 +391,24 @@ export function CatalogPicker({
                       onClick={() => select(item)}
                     >
                       <div>{item.name || item.id}</div>
-                      {item.name && <small>{item.id}</small>}
-                      {item.source === "observed" && (
+                      {item.name ? (
+                        <small>
+                          {item.id}
+                          {item.valueType ? ` · ${item.valueType}` : ""}
+                          {item.unit ? ` (${item.unit})` : ""}
+                        </small>
+                      ) : null}
+                      {item.source === "observed" ? (
                         <small data-observed-badge>{msg.observedBadge}</small>
-                      )}
+                      ) : null}
                     </div>
                   ))}
                 </div>
               </div>
-              {state.status === "loading-more" && <span role="status">{msg.loadingMore}</span>}
-              {state.nextCursor && (
+              {state.status === "loading-more" ? (
+                <span role="status">{msg.loadingMore}</span>
+              ) : null}
+              {state.nextCursor ? (
                 <button
                   type="button"
                   disabled={state.status === "loading-more" || !current}
@@ -303,7 +418,7 @@ export function CatalogPicker({
                 >
                   {msg.moreDevices}
                 </button>
-              )}
+              ) : null}
               <button
                 type="button"
                 onClick={() => {
@@ -312,11 +427,12 @@ export function CatalogPicker({
                   setScroll(0);
                   if (list.current) list.current.scrollTop = 0;
                   if (propertyDeviceId !== undefined) validation?.invalidate(propertyDeviceId);
+                  realtimeStatus?.onRefresh?.();
                   void session.search(query, true);
                   setResolutionRevision((value) => value + 1);
                 }}
               >
-                {msg.refreshCatalog}
+                {realtimeStatus?.refreshLabel ?? msg.refreshCatalog}
               </button>
             </>
           )}
@@ -324,7 +440,7 @@ export function CatalogPicker({
             {msg.closeCatalog}
           </button>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

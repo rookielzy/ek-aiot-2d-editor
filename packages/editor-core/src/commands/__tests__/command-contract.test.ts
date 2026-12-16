@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { createEmptyDataSources } from "../../data-sources/defaults";
 import * as packageRoot from "../../index";
 import { EditorSchemaVersion, RuntimeVisualRuleTarget } from "../../types/schema";
 import type { EditorDocument } from "../../types/schema";
@@ -34,7 +35,7 @@ import { CommandManager } from "../index";
 import {
   CONTENT_COMMAND_FACTORY_NAMES,
   buildContentBinding,
-  buildContentDataset,
+  buildContentConnection,
   buildContentMaterial,
   buildContentReplacementDocument,
   buildContentRule,
@@ -194,6 +195,7 @@ function buildDraft(): EditorDocument {
       },
     },
     nodes: [],
+    dataSources: createEmptyDataSources(),
   };
 }
 
@@ -391,15 +393,24 @@ function assertContentFactoryBarrelConsumer(manager: CommandManager): void {
     }),
     commandApi.createUpdateNodeVisualRuleCommand({ nodeId: "node-1", rule: buildContentRule() }),
     commandApi.createRemoveNodeVisualRuleCommand({ nodeId: "node-1", ruleId: "rule-1" }),
-    commandApi.createAddRuntimeHttpDatasetCommand(),
-    commandApi.createUpdateRuntimeHttpDatasetCommand({ dataset: buildContentDataset() }),
-    commandApi.createDuplicateRuntimeHttpDatasetCommand({ sourceDataset: buildContentDataset() }),
-    commandApi.createRemoveRuntimeHttpDatasetCommand({ datasetId: "dataset-1" }),
-    commandApi.createSetRuntimeHttpDatasetEnabledCommand({
-      datasetId: "dataset-1",
-      enabled: false,
+    commandApi.createCreateDataConnectionCommand({ connection: buildContentConnection() }),
+    commandApi.createUpdateDataConnectionCommand({
+      connectionId: "conn-1",
+      connection: buildContentConnection(),
     }),
-    commandApi.createReorderRuntimeHttpDatasetCommand({ datasetId: "dataset-1", toIndex: 0 }),
+    commandApi.createDuplicateDataConnectionCommand({ connectionId: "conn-1" }),
+    commandApi.createDeleteDataConnectionCommand({ connectionId: "conn-1" }),
+    commandApi.createSaveDataDeviceEndpointCommand({
+      connectionId: "conn-1",
+      kind: "deviceList",
+      request: { method: "GET", readOnly: true, path: "/api/devices", parameters: [] },
+    }),
+    commandApi.createSetNodeDeviceBindingCommand({
+      nodeId: "node-1",
+      connectionId: "conn-1",
+      deviceId: "pump-1",
+    }),
+    commandApi.createClearNodeDeviceBindingCommand({ nodeId: "node-1" }),
     commandApi.createReplaceDocumentCommand(buildContentReplacementDocument()),
   ];
 

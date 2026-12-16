@@ -77,6 +77,7 @@ function buildDocument(): EditorDocument {
       buildDevice({ id: "tank", x: 160, role: "inlet", portId: "inlet", outwardX: -1 }),
     ],
     topologicalConnections: [],
+    dataSources: { connections: {}, bindings: {} },
   };
 }
 

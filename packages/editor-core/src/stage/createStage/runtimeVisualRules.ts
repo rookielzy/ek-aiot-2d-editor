@@ -1,5 +1,5 @@
 import type { NodeInstance } from "../../types/schema";
-import type { BindingValues } from "../../types/runtime";
+import type { BindingRuntimeValue, BindingValues } from "../../types/runtime";
 
 import { buildBindingKey } from "../bindingText";
 
@@ -7,22 +7,41 @@ function isHexColor(value: string): boolean {
   return /^#[0-9a-fA-F]{6}$/.test(value);
 }
 
+function resolveRulePropertyValue(
+  bindingValues: BindingValues,
+  node: NodeInstance,
+  propertyId: string,
+  nodeValues?: Readonly<Record<string, BindingRuntimeValue>>,
+): BindingRuntimeValue | undefined {
+  const trimmedPropertyId = propertyId.trim();
+  if (nodeValues !== undefined) {
+    return trimmedPropertyId.length > 0 &&
+      Object.prototype.hasOwnProperty.call(nodeValues, trimmedPropertyId)
+      ? nodeValues[trimmedPropertyId]
+      : undefined;
+  }
+  const bindingKey = buildBindingKey({
+    deviceId: node.businessData.deviceInfo.deviceId,
+    propertyId,
+  });
+  return bindingKey && Object.prototype.hasOwnProperty.call(bindingValues, bindingKey)
+    ? bindingValues[bindingKey]
+    : undefined;
+}
+
 export function resolveRuntimeVisualRuleColor(
   bindingValues: BindingValues,
   node: NodeInstance,
   target: "fill" | "stroke",
+  nodeValues?: Readonly<Record<string, BindingRuntimeValue>>,
 ): string | null {
   const rules = node.runtimeStyle?.visualRules ?? [];
   if (rules.length === 0) return null;
 
-  const deviceId = node.businessData.deviceInfo.deviceId;
-
   for (const rule of rules) {
     if (rule.target !== target) continue;
-    const bindingKey = buildBindingKey({ deviceId, propertyId: rule.propertyId });
-    if (!bindingKey) continue;
-
-    const value = bindingValues[bindingKey];
+    const value = resolveRulePropertyValue(bindingValues, node, rule.propertyId, nodeValues);
+    if (value === undefined) continue;
 
     if (rule.mode === "boolean") {
       if (typeof value !== "boolean") continue;
@@ -35,7 +54,7 @@ export function resolveRuntimeVisualRuleColor(
     }
 
     if (rule.mode === "enum") {
-      if (value === null || value === undefined) continue;
+      if (value === null) continue;
       if (typeof value === "number" && !Number.isFinite(value)) continue;
       if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean")
         continue;
@@ -72,18 +91,15 @@ export function resolveRuntimeVisualRuleColor(
 export function resolveRuntimeVisualRuleOpacity(
   bindingValues: BindingValues,
   node: NodeInstance,
+  nodeValues?: Readonly<Record<string, BindingRuntimeValue>>,
 ): number | null {
   const rules = node.runtimeStyle?.visualRules ?? [];
   if (rules.length === 0) return null;
 
-  const deviceId = node.businessData.deviceInfo.deviceId;
-
   for (const rule of rules) {
     if (rule.target !== "opacity") continue;
-    const bindingKey = buildBindingKey({ deviceId, propertyId: rule.propertyId });
-    if (!bindingKey) continue;
-
-    const value = bindingValues[bindingKey];
+    const value = resolveRulePropertyValue(bindingValues, node, rule.propertyId, nodeValues);
+    if (value === undefined) continue;
 
     if (rule.mode === "boolean") {
       if (typeof value !== "boolean") continue;
@@ -96,7 +112,7 @@ export function resolveRuntimeVisualRuleOpacity(
     }
 
     if (rule.mode === "enum") {
-      if (value === null || value === undefined) continue;
+      if (value === null) continue;
       if (typeof value === "number" && !Number.isFinite(value)) continue;
       if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean")
         continue;
@@ -133,18 +149,15 @@ export function resolveRuntimeVisualRuleOpacity(
 export function resolveRuntimeVisualRuleBlinkDimFactor(
   bindingValues: BindingValues,
   node: NodeInstance,
+  nodeValues?: Readonly<Record<string, BindingRuntimeValue>>,
 ): number | null {
   const rules = node.runtimeStyle?.visualRules ?? [];
   if (rules.length === 0) return null;
 
-  const deviceId = node.businessData.deviceInfo.deviceId;
-
   for (const rule of rules) {
     if (rule.target !== "blink") continue;
-    const bindingKey = buildBindingKey({ deviceId, propertyId: rule.propertyId });
-    if (!bindingKey) continue;
-
-    const value = bindingValues[bindingKey];
+    const value = resolveRulePropertyValue(bindingValues, node, rule.propertyId, nodeValues);
+    if (value === undefined) continue;
 
     if (rule.mode === "boolean") {
       if (typeof value !== "boolean") continue;
@@ -157,7 +170,7 @@ export function resolveRuntimeVisualRuleBlinkDimFactor(
     }
 
     if (rule.mode === "enum") {
-      if (value === null || value === undefined) continue;
+      if (value === null) continue;
       if (typeof value === "number" && !Number.isFinite(value)) continue;
       if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean")
         continue;
@@ -194,18 +207,15 @@ export function resolveRuntimeVisualRuleBlinkDimFactor(
 export function resolveRuntimeVisualRuleVisible(
   bindingValues: BindingValues,
   node: NodeInstance,
+  nodeValues?: Readonly<Record<string, BindingRuntimeValue>>,
 ): boolean | null {
   const rules = node.runtimeStyle?.visualRules ?? [];
   if (rules.length === 0) return null;
 
-  const deviceId = node.businessData.deviceInfo.deviceId;
-
   for (const rule of rules) {
     if (rule.target !== "visible") continue;
-    const bindingKey = buildBindingKey({ deviceId, propertyId: rule.propertyId });
-    if (!bindingKey) continue;
-
-    const value = bindingValues[bindingKey];
+    const value = resolveRulePropertyValue(bindingValues, node, rule.propertyId, nodeValues);
+    if (value === undefined) continue;
 
     if (rule.mode === "boolean") {
       if (typeof value !== "boolean") continue;
@@ -218,7 +228,7 @@ export function resolveRuntimeVisualRuleVisible(
     }
 
     if (rule.mode === "enum") {
-      if (value === null || value === undefined) continue;
+      if (value === null) continue;
       if (typeof value === "number" && !Number.isFinite(value)) continue;
       if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean")
         continue;

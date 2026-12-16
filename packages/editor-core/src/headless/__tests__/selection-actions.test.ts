@@ -50,6 +50,7 @@ function buildDocument(nodeIds: string[]): ReadonlyEditorDocument {
       },
     },
     nodes: nodeIds.map(buildNode),
+    dataSources: { connections: {}, bindings: {} },
   };
 }
 

@@ -11,10 +11,11 @@ import type {
   ConnectionRouteWaypointsCommitPayload,
   CreateStageOptions,
   CreateTopologyConnectionCommitPayload,
+  DataCredentialDescriptor,
+  DataRequestExecutor,
+  EditorShellDataService,
   TopologyReconnectCommitPayload,
 } from "../index";
-import * as protocolV1 from "../runtime/protocolV1";
-import * as protocolV1Client from "../runtime/protocolV1Client";
 import * as requiredBindingKeys from "../runtime/requiredBindingKeys";
 
 describe("editor index export parity", () => {
@@ -63,7 +64,16 @@ describe("editor index export parity", () => {
     );
   });
 
-  it("保留 editor 壳层导出并确保 runtime 导出与 core 单源一致", () => {
+  it("exposes data source runtime types and core single-source helpers", () => {
+    const credentials: DataCredentialDescriptor[] = [
+      { ref: "cred-1", label: "Token", available: true },
+    ];
+    const executor: DataRequestExecutor = async () => ({ status: 200, body: "[]" });
+    const facet: EditorShellDataService | null = null;
+    expect(credentials).toHaveLength(1);
+    expect(executor).toBeTypeOf("function");
+    expect(facet).toBeNull();
+
     expect(editorIndex.EditorShell).toBeDefined();
     expect(editorIndex.createEditorStore).toBeTypeOf("function");
     expect(editorIndex.DEFAULT_EDITOR_STORE_ID).toBeDefined();
@@ -72,22 +82,13 @@ describe("editor index export parity", () => {
     expect(editorIndex.MaterialMergeStrategy).toBeDefined();
     expect("checkpointHistory" in editorIndex).toBe(false);
     expect("applyDocument" in editorIndex).toBe(false);
+    expect("createRuntimeHttpDatasetConnector" in editorIndex).toBe(false);
+    expect("parseBindingValuesServerMessageV1" in editorIndex).toBe(false);
 
-    expect(editorIndex.parseBindingValuesServerMessageV1).toBe(
-      protocolV1.parseBindingValuesServerMessageV1,
-    );
-    expect(editorIndex.reduceBindingValuesByServerMessageV1).toBe(
-      protocolV1.reduceBindingValuesByServerMessageV1,
-    );
-    expect(editorIndex.stringifyBindingValuesClientMessageV1).toBe(
-      protocolV1Client.stringifyBindingValuesClientMessageV1,
-    );
     expect(editorIndex.collectRequiredBindingKeys).toBe(
       requiredBindingKeys.collectRequiredBindingKeys,
     );
-    expect(editorIndex.createRuntimeHttpDatasetConnector).toBe(
-      core.createRuntimeHttpDatasetConnector,
-    );
+    expect(editorIndex.collectRequiredBindingKeys).toBe(core.collectRequiredBindingKeys);
     expect(editorIndex.createStage).toBe(core.createStage);
     expect(editorIndex.createPromoteVisualConnectionCommand).toBe(
       core.createPromoteVisualConnectionCommand,
@@ -99,8 +100,6 @@ describe("editor index export parity", () => {
     expect(editorIndex.isInstanceConnectionPortEditableNode).toBe(
       core.isInstanceConnectionPortEditableNode,
     );
-    expect(editorIndex.mapRuntimeDatasetResponse).toBe(core.mapRuntimeDatasetResponse);
-    expect(editorIndex.buildRuntimeDatasetFetchRequest).toBe(core.buildRuntimeDatasetFetchRequest);
     expect(editorIndex.createTopologyBranchCommand).toBe(core.createTopologyBranchCommand);
     expect(editorIndex.createTopologyConnectionCommand).toBe(core.createTopologyConnectionCommand);
     expect(editorIndex.createReconnectTopologyConnectionCommand).toBe(
@@ -110,19 +109,38 @@ describe("editor index export parity", () => {
     expect(editorIndex.classifyTopologyConnectionPort).toBe(core.classifyTopologyConnectionPort);
     expect(editorIndex.FIRST_ENABLED_CONNECTION_CATEGORY).toBe("process-piping");
 
-    expect(editorIndex.parseBindingValuesServerMessageV1).toBe(
-      core.parseBindingValuesServerMessageV1,
+    expect(editorIndex.CoreDataService).toBe(core.CoreDataService);
+    expect(editorIndex.createCoreDataService).toBe(core.createCoreDataService);
+    expect(editorIndex.createEmptyDataSources).toBe(core.createEmptyDataSources);
+    expect(editorIndex.projectDataSourceRuntimeValues).toBe(core.projectDataSourceRuntimeValues);
+    expect(editorIndex.collectBoundDataConnectionIds).toBe(core.collectBoundDataConnectionIds);
+    expect(editorIndex.deviceRealtimeToCatalogProperties).toBe(
+      core.deviceRealtimeToCatalogProperties,
     );
-    expect(editorIndex.reduceBindingValuesByServerMessageV1).toBe(
-      core.reduceBindingValuesByServerMessageV1,
+    expect(editorIndex.createCreateDataConnectionCommand).toBe(
+      core.createCreateDataConnectionCommand,
     );
-    expect(editorIndex.stringifyBindingValuesClientMessageV1).toBe(
-      core.stringifyBindingValuesClientMessageV1,
+    expect(editorIndex.createUpdateDataConnectionCommand).toBe(
+      core.createUpdateDataConnectionCommand,
     );
-    expect(editorIndex.collectRequiredBindingKeys).toBe(core.collectRequiredBindingKeys);
-    expect(editorIndex.createRuntimeHttpDatasetConnector).toBe(
-      core.createRuntimeHttpDatasetConnector,
+    expect(editorIndex.createDuplicateDataConnectionCommand).toBe(
+      core.createDuplicateDataConnectionCommand,
     );
+    expect(editorIndex.createDeleteDataConnectionCommand).toBe(
+      core.createDeleteDataConnectionCommand,
+    );
+    expect(editorIndex.createSaveDataDeviceEndpointCommand).toBe(
+      core.createSaveDataDeviceEndpointCommand,
+    );
+    expect(editorIndex.createSetNodeDeviceBindingCommand).toBe(
+      core.createSetNodeDeviceBindingCommand,
+    );
+    expect(editorIndex.createClearNodeDeviceBindingCommand).toBe(
+      core.createClearNodeDeviceBindingCommand,
+    );
+    expect(editorIndex.DataSourceCommandErrorCode).toBe(core.DataSourceCommandErrorCode);
+    expect(editorIndex.DATA_DEVICE_ENDPOINT_KINDS).toBe(core.DATA_DEVICE_ENDPOINT_KINDS);
+
     expect(editorIndex.CanvasUnderlayKind).toBe(core.CanvasUnderlayKind);
     expect(editorIndex.resolveUnderlayWorldSize).toBe(core.resolveUnderlayWorldSize);
     expect(editorIndex.createSetCanvasUnderlayCommand).toBe(core.createSetCanvasUnderlayCommand);

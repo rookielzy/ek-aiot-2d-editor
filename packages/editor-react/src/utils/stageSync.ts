@@ -6,6 +6,8 @@ import {
   type BindingValues,
   type CanvasConfig,
   type MaterialItem,
+  type NodeBindingEnumLabels,
+  type NodeBindingValues,
   type NodeInstance,
   type SnappingConfig,
   type StageHandle,
@@ -31,6 +33,8 @@ export type StageSyncAppliedState = {
   snappingSource: StageProjection["snapping"];
   selectionSource: StageProjection["selectedNodeIds"] | typeof EMPTY_SELECTION;
   bindingValuesSource: EditorControllerSnapshot["bindingValues"];
+  nodeBindingValuesSource: EditorControllerSnapshot["nodeBindingValues"];
+  nodeEnumLabelsSource: EditorControllerSnapshot["nodeEnumLabels"];
   materialsSource: StageProjection["materials"];
   uiThemeSource: StageUiTheme;
   uiMessagesSource: StageUiMessages;
@@ -39,6 +43,8 @@ export type StageSyncAppliedState = {
   appliedSnapping: SnappingConfig;
   appliedSelection: string[];
   appliedBindingValues: BindingValues;
+  appliedNodeBindingValues: NodeBindingValues;
+  appliedNodeEnumLabels: NodeBindingEnumLabels;
   appliedMaterials: MaterialItem[];
   appliedUiTheme: StageUiTheme;
   appliedUiMessages: StageUiMessages;
@@ -65,6 +71,26 @@ function detachSnapping(snapping: StageProjection["snapping"]): SnappingConfig {
 
 function detachBindingValues(values: EditorControllerSnapshot["bindingValues"]): BindingValues {
   return { ...values };
+}
+
+function detachNodeBindingValues(
+  values: EditorControllerSnapshot["nodeBindingValues"],
+): NodeBindingValues {
+  const result: Record<string, Readonly<Record<string, BindingValues[string]>>> = {};
+  for (const [nodeId, entries] of Object.entries(values)) {
+    result[nodeId] = { ...entries };
+  }
+  return result;
+}
+
+function detachNodeEnumLabels(
+  labels: EditorControllerSnapshot["nodeEnumLabels"],
+): NodeBindingEnumLabels {
+  const result: Record<string, Readonly<Record<string, string>>> = {};
+  for (const [nodeId, entries] of Object.entries(labels)) {
+    result[nodeId] = { ...entries };
+  }
+  return result;
 }
 
 function detachMaterials(materials: StageProjection["materials"]): MaterialItem[] {
@@ -126,6 +152,7 @@ export function syncStageFromControllerSnapshot(params: {
       topologicalConnections: snapshot.document.topologicalConnections,
       canvas: projection.canvas,
       nodes: projection.nodes,
+      dataSources: snapshot.document.dataSources,
     });
     return detachedProjectionDocument;
   };
@@ -167,11 +194,29 @@ export function syncStageFromControllerSnapshot(params: {
   if (selectionChanged) stage.setSelection(appliedSelection);
 
   const bindingValuesChanged =
-    !previousApplied || previousApplied.bindingValuesSource !== snapshot.bindingValues;
+    !previousApplied ||
+    previousApplied.bindingValuesSource !== snapshot.bindingValues ||
+    previousApplied.nodeBindingValuesSource !== snapshot.nodeBindingValues ||
+    previousApplied.nodeEnumLabelsSource !== snapshot.nodeEnumLabels;
   const appliedBindingValues = bindingValuesChanged
     ? detachBindingValues(snapshot.bindingValues)
     : previousApplied.appliedBindingValues;
-  if (bindingValuesChanged) stage.setBindingValues(appliedBindingValues);
+  const appliedNodeBindingValues = bindingValuesChanged
+    ? detachNodeBindingValues(snapshot.nodeBindingValues)
+    : previousApplied.appliedNodeBindingValues;
+  const appliedNodeEnumLabels = bindingValuesChanged
+    ? detachNodeEnumLabels(snapshot.nodeEnumLabels)
+    : previousApplied.appliedNodeEnumLabels;
+  if (bindingValuesChanged) {
+    const hasNodeScoped =
+      Object.keys(appliedNodeBindingValues).length > 0 ||
+      Object.keys(appliedNodeEnumLabels).length > 0;
+    if (hasNodeScoped) {
+      stage.setBindingValues(appliedBindingValues, appliedNodeBindingValues, appliedNodeEnumLabels);
+    } else {
+      stage.setBindingValues(appliedBindingValues);
+    }
+  }
 
   const uiThemeChanged = !previousApplied || previousApplied.uiThemeSource !== uiTheme;
   const appliedUiTheme = uiThemeChanged ? detachUiTheme(uiTheme) : previousApplied.appliedUiTheme;
@@ -197,6 +242,8 @@ export function syncStageFromControllerSnapshot(params: {
     snappingSource: projection.snapping,
     selectionSource: selection,
     bindingValuesSource: snapshot.bindingValues,
+    nodeBindingValuesSource: snapshot.nodeBindingValues,
+    nodeEnumLabelsSource: snapshot.nodeEnumLabels,
     materialsSource: projection.materials,
     uiThemeSource: uiTheme,
     uiMessagesSource: uiMessages,
@@ -205,6 +252,8 @@ export function syncStageFromControllerSnapshot(params: {
     appliedSnapping,
     appliedSelection,
     appliedBindingValues,
+    appliedNodeBindingValues,
+    appliedNodeEnumLabels,
     appliedMaterials,
     appliedUiTheme,
     appliedUiMessages,

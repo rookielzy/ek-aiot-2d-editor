@@ -9,12 +9,21 @@ import {
   EditorMode,
   type BindingValues,
   type ConnectionPortCatalog,
+  type DataConnection,
+  type EditorDocument,
   type EditorLayoutType,
   type EditorModeType,
 } from "@ek-aiot/2d-editor-core";
 import { createPdfUnderlayRenderer } from "@ek-aiot/2d-editor-pdf";
 import pdfWorkerSrc from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
+
+import {
+  PLAYGROUND_CREDENTIAL_SECRETS,
+  PLAYGROUND_DATA_CREDENTIALS,
+  createFetchDataRequestExecutor,
+  resolveLocalDataSourceBaseUrl,
+} from "./dataSourceExecutor";
 
 import {
   DEMO_MATERIAL_PRESETS,
@@ -95,6 +104,34 @@ const connectionPortCatalog = {
 
 const underlayRenderer = createPdfUnderlayRenderer({ workerSrc: pdfWorkerSrc });
 const demoUnderlayStorage = createDemoUnderlayHostStorage();
+const dataRequestExecutor = createFetchDataRequestExecutor({
+  credentials: PLAYGROUND_CREDENTIAL_SECRETS,
+});
+
+function createDemoDataConnection(): DataConnection {
+  return {
+    id: "local-iot-mock",
+    name: "Local IoT Mock",
+    baseUrl: resolveLocalDataSourceBaseUrl(),
+    auth: { kind: "none" },
+    headers: {},
+    timeoutMs: 10_000,
+    deviceEndpoints: {
+      deviceList: {
+        method: "GET",
+        readOnly: true,
+        path: "/api/devices",
+        parameters: [],
+      },
+      deviceRealtime: {
+        method: "GET",
+        readOnly: true,
+        path: "/api/devices/realtime",
+        parameters: [],
+      },
+    },
+  };
+}
 
 function createInitialDocumentStatus(): DocumentStatus {
   return {
@@ -155,28 +192,41 @@ export function App() {
   );
   const [underlayStorageMode, setUnderlayStorageMode] =
     useState<UnderlayDemoStorageMode>("data-url");
+  const [demoDataSourceEnabled, setDemoDataSourceEnabled] = useState(false);
+  const [dataAuthRevision, setDataAuthRevision] = useState(0);
   const [documentStatus, setDocumentStatus] = useState<DocumentStatus>(() =>
     createInitialDocumentStatus(),
   );
   const [controlsDrawerOpen, setControlsDrawerOpen] = useState(false);
 
-  const initialDocument = useMemo(() => {
-    if (documentPreset === "floorplan") {
-      return createSampleFloorplanDocument({
-        deviceId: "AHU-1",
-        deviceName: "1# 冷水主机",
-        tempInPropertyId: "temp_in",
-        tempOutPropertyId: "temp_out",
-      });
-    }
-    if (documentPreset === "broken-underlay") {
-      return createBrokenUnderlayDocument({
-        deviceId: "AHU-1",
-        deviceName: "1# 冷水主机",
-      });
-    }
-    return createSampleDocument();
-  }, [documentPreset, sampleVersion]);
+  const initialDocument = useMemo<EditorDocument>(() => {
+    const base =
+      documentPreset === "floorplan"
+        ? createSampleFloorplanDocument({
+            deviceId: "AHU-1",
+            deviceName: "1# 冷水主机",
+            tempInPropertyId: "temp_in",
+            tempOutPropertyId: "temp_out",
+          })
+        : documentPreset === "broken-underlay"
+          ? createBrokenUnderlayDocument({
+              deviceId: "AHU-1",
+              deviceName: "1# 冷水主机",
+            })
+          : createSampleDocument();
+    if (!demoDataSourceEnabled) return base;
+    const connection = createDemoDataConnection();
+    return {
+      ...base,
+      dataSources: {
+        connections: {
+          ...base.dataSources.connections,
+          [connection.id]: connection,
+        },
+        bindings: { ...base.dataSources.bindings },
+      },
+    };
+  }, [demoDataSourceEnabled, documentPreset, sampleVersion]);
   const uploadUnderlay =
     underlayStorageMode === "host-upload" ? demoUnderlayStorage.uploadUnderlay : undefined;
   const resolveUnderlaySrc =
@@ -229,6 +279,7 @@ export function App() {
   }, [closeControlsDrawer, controlsDrawerOpen]);
 
   const resetSampleDocument = useCallback(() => {
+    setDemoDataSourceEnabled(false);
     setDocumentPreset("sample");
     setSampleVersion((current) => current + 1);
     setDocumentStatus((current) => ({
@@ -236,6 +287,20 @@ export function App() {
       revision: current.revision + 1,
       source: "reset",
     }));
+  }, []);
+
+  const addDemoDataSource = useCallback(() => {
+    setDemoDataSourceEnabled(true);
+    setSampleVersion((current) => current + 1);
+    setDocumentStatus((current) => ({
+      ...current,
+      revision: current.revision + 1,
+      source: "demo-data-source",
+    }));
+  }, []);
+
+  const bumpDataAuthRevision = useCallback(() => {
+    setDataAuthRevision((current) => current + 1);
   }, []);
 
   const loadSampleFloorplanDocument = useCallback(() => {
@@ -532,6 +597,22 @@ export function App() {
               >
                 加载失效底图样本
               </button>
+              <button
+                className="react-playground__button"
+                data-testid="add-demo-data-source"
+                type="button"
+                onClick={addDemoDataSource}
+              >
+                Add demo data source
+              </button>
+              <button
+                className="react-playground__button"
+                data-testid="bump-auth-revision"
+                type="button"
+                onClick={bumpDataAuthRevision}
+              >
+                Bump authRevision ({dataAuthRevision})
+              </button>
             </div>
 
             <CatalogStatsReadout stats={catalogStats} active={controlsDrawerOpen} />
@@ -548,6 +629,9 @@ export function App() {
           layout={layout}
           hotkeys={hotkeys}
           bindingValues={bindingValues}
+          dataRequestExecutor={dataRequestExecutor}
+          dataCredentials={PLAYGROUND_DATA_CREDENTIALS}
+          dataAuthRevision={dataAuthRevision}
           materials={runtimeMaterials}
           bindingCatalog={bindingCatalog}
           connectionPortCatalog={connectionPortCatalog}

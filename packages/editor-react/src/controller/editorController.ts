@@ -6,12 +6,14 @@ import {
   createAddInstanceConnectionPortCommand,
   createAddNodeVisualRuleCommand,
   createAddPipeCommand,
-  createAddRuntimeHttpDatasetCommand,
   createAlignNodesCommand,
+  createClearNodeDeviceBindingCommand,
+  createCreateDataConnectionCommand,
+  createDeleteDataConnectionCommand,
   createDeleteNodesCommand,
   createDeleteInstanceConnectionPortCommand,
   createDistributeNodesCommand,
-  createDuplicateRuntimeHttpDatasetCommand,
+  createDuplicateDataConnectionCommand,
   createHeadlessEditor,
   createMatchNodeSizesCommand,
   createMoveNodesCommand,
@@ -21,13 +23,12 @@ import {
   createRemoveCanvasUnderlayCommand,
   createRemoveNodeDataBindingCommand,
   createRemoveNodeVisualRuleCommand,
-  createRemoveRuntimeHttpDatasetCommand,
   createReorderNodeLayersCommand,
-  createReorderRuntimeHttpDatasetCommand,
   createReconnectTopologyConnectionCommand,
   createReplaceDocumentCommand,
   createRerouteConnectionCommand,
   createPromoteVisualConnectionCommand,
+  createSaveDataDeviceEndpointCommand,
   createSetCanvasBackgroundColorCommand,
   createSetCanvasFixedSizeCommand,
   createSetCanvasSizeModeCommand,
@@ -37,22 +38,22 @@ import {
   createSetGridOpacityCommand,
   createSetGridSizeCommand,
   createSetGridStrokeWidthCommand,
+  createSetNodeDeviceBindingCommand,
   createSetNodeDeviceInfoCommand,
   createSetNodesNameCommand,
   createSetNodeTextCommand,
   createSetNodeVisibleCommand,
   createSetNodesVisibleCommand,
-  createSetRuntimeHttpDatasetEnabledCommand,
   createStepNodeLayersCommand,
   createTransformNodesCommand,
   createTopologyConnectionCommand,
   createUpdateCanvasUnderlayCommand,
+  createUpdateDataConnectionCommand,
   createUpdateNodeDataBindingCommand,
   createUpdateInstanceConnectionPortCommand,
   createUpdateNodeVisualRuleCommand,
   createUpdatePipeGeometryCommand,
   createUpdatePipeStyleCommand,
-  createUpdateRuntimeHttpDatasetCommand,
   cloneMaterialItem,
   type AddNodeDataBindingCommandOutput,
   type AddInstanceConnectionPortCommandOutput,
@@ -62,24 +63,28 @@ import {
   type AddNodeVisualRuleCommandOutput,
   type AddPipeCommandInput,
   type AddPipeCommandOutput,
-  type AddRuntimeHttpDatasetCommandOutput,
   type AlignKind,
   type BindingValues,
   type CanvasSizeMode,
+  type ClearNodeDeviceBindingCommandInput,
   type ConnectionPortCatalog,
   type CommandManagerLifecycleResult,
   type CommandManagerExecuteOptions,
   type CommandManagerNavigationResult,
   type CommandManagerResetOptions,
   type CopySelectedNodesResult,
+  type CreateDataConnectionCommandInput,
+  type CreateDataConnectionCommandOutput,
   type CreateHeadlessSessionOptions,
   type DataBindingItem,
   type DeepReadonly,
+  type DeleteDataConnectionCommandInput,
   type DistributeKind,
   type DocumentChangeEvent,
   type DocumentCommand,
   type DocumentCommandExecutionResult,
-  type DuplicateRuntimeHttpDatasetCommandOutput,
+  type DuplicateDataConnectionCommandInput,
+  type DuplicateDataConnectionCommandOutput,
   type EditorDocument,
   type EditorTool,
   type HeadlessEditorSnapshot,
@@ -91,6 +96,8 @@ import {
   type MatchSizeKind,
   type MaterialItem,
   type MoveNodesCommandInput,
+  type NodeBindingEnumLabels,
+  type NodeBindingValues,
   type NodeInstance,
   type ReconnectTopologyConnectionCommandInput,
   type RerouteConnectionCommandInput,
@@ -99,16 +106,18 @@ import {
   type PatchNodesAppearanceCommandInput,
   type PasteNodesCommandOutput,
   type PipeStylePatch,
-  type RuntimeHttpDataset,
   type RuntimeVisualRule,
   type ResolvedHistoryTarget,
   type ResolvedHistoryTargets,
+  type SaveDataDeviceEndpointCommandInput,
   type SetCanvasUnderlayCommandOutput,
   type SetCanvasUnderlayInput,
+  type SetNodeDeviceBindingCommandInput,
   type TransformNodesCommandInput,
   type CreateTopologyConnectionCommandInput,
   type CreateTopologyConnectionCommandOutput,
   type UpdateCanvasUnderlayInput,
+  type UpdateDataConnectionCommandInput,
   type UpdatePipeGeometryCommandInput,
   type UpdateInstanceConnectionPortPatch,
 } from "@ek-aiot/2d-editor-core";
@@ -126,6 +135,8 @@ export type EditorControllerDocumentChangeListener = (event: DocumentChangeEvent
 type ReadonlyNode = DeepReadonly<NodeInstance>;
 type ReadonlyMaterial = DeepReadonly<MaterialItem>;
 type ReadonlyBindingValues = DeepReadonly<BindingValues>;
+type ReadonlyNodeBindingValues = DeepReadonly<NodeBindingValues>;
+type ReadonlyNodeBindingEnumLabels = DeepReadonly<NodeBindingEnumLabels>;
 type CommandResult<TOutput extends JsonValue = JsonValue> = DocumentCommandExecutionResult<TOutput>;
 
 type AddNodeFromMaterialParams = {
@@ -161,6 +172,8 @@ export type EditorControllerSnapshot = {
   readonly session: HeadlessEditorSnapshot["session"];
   readonly mode: EditorMode;
   readonly bindingValues: ReadonlyBindingValues;
+  readonly nodeBindingValues: ReadonlyNodeBindingValues;
+  readonly nodeEnumLabels: ReadonlyNodeBindingEnumLabels;
   readonly materials: HeadlessEditorSnapshot["session"]["materials"];
   readonly capabilities: HeadlessEditorSnapshot["capabilities"];
   readonly selectedNodeIds: HeadlessEditorSnapshot["session"]["selectedNodeIds"];
@@ -273,24 +286,17 @@ export type EditorControllerActions = {
     readonly ruleId: string;
   }) => CommandResult;
 
-  addRuntimeHttpDataset: (params?: {
-    readonly name?: string;
-    readonly fallbackName?: string;
-  }) => CommandResult<AddRuntimeHttpDatasetCommandOutput>;
-  patchRuntimeHttpDataset: (params: { readonly dataset: RuntimeHttpDataset }) => CommandResult;
-  duplicateRuntimeHttpDataset: (params: {
-    readonly datasetId: string;
-    readonly nameSuffix?: string;
-  }) => CommandResult<DuplicateRuntimeHttpDatasetCommandOutput>;
-  removeRuntimeHttpDataset: (params: { readonly datasetId: string }) => CommandResult;
-  setRuntimeHttpDatasetEnabled: (params: {
-    readonly datasetId: string;
-    readonly enabled: boolean;
-  }) => CommandResult;
-  reorderRuntimeHttpDataset: (params: {
-    readonly datasetId: string;
-    readonly toIndex: number;
-  }) => CommandResult;
+  createDataConnection: (
+    params: CreateDataConnectionCommandInput,
+  ) => CommandResult<CreateDataConnectionCommandOutput>;
+  updateDataConnection: (params: UpdateDataConnectionCommandInput) => CommandResult;
+  duplicateDataConnection: (
+    params: DuplicateDataConnectionCommandInput,
+  ) => CommandResult<DuplicateDataConnectionCommandOutput>;
+  deleteDataConnection: (params: DeleteDataConnectionCommandInput) => CommandResult;
+  saveDataDeviceEndpoint: (params: SaveDataDeviceEndpointCommandInput) => CommandResult;
+  setNodeDeviceBinding: (params: SetNodeDeviceBindingCommandInput) => CommandResult;
+  clearNodeDeviceBinding: (params: ClearNodeDeviceBindingCommandInput) => CommandResult;
 
   moveNodes: (patches: MoveNodesCommandInput) => CommandResult;
   transformNodes: (patches: TransformNodesCommandInput) => CommandResult;
@@ -339,7 +345,11 @@ export type EditorController = {
     options: CommandManagerResetOptions,
   ) => CommandManagerLifecycleResult;
   setMode: (mode: EditorMode) => boolean;
-  setBindingValues: (values: BindingValues) => boolean;
+  setBindingValues: (
+    values: BindingValues,
+    nodeValues?: NodeBindingValues,
+    nodeEnumLabels?: NodeBindingEnumLabels,
+  ) => boolean;
   setMaterials: (materials: readonly DeepReadonly<MaterialItem>[]) => boolean;
   actions: EditorControllerActions;
 };
@@ -355,6 +365,26 @@ function cloneBindingValues(values: BindingValues | undefined): ReadonlyBindingV
   return Object.freeze({ ...(values ?? {}) });
 }
 
+function cloneNodeBindingValues(values: NodeBindingValues | undefined): ReadonlyNodeBindingValues {
+  if (!values) return Object.freeze({});
+  const result: Record<string, Readonly<Record<string, BindingValues[string]>>> = {};
+  for (const [nodeId, entries] of Object.entries(values)) {
+    result[nodeId] = Object.freeze({ ...entries });
+  }
+  return Object.freeze(result);
+}
+
+function cloneNodeEnumLabels(
+  labels: NodeBindingEnumLabels | undefined,
+): ReadonlyNodeBindingEnumLabels {
+  if (!labels) return Object.freeze({});
+  const result: Record<string, Readonly<Record<string, string>>> = {};
+  for (const [nodeId, entries] of Object.entries(labels)) {
+    result[nodeId] = Object.freeze({ ...entries });
+  }
+  return Object.freeze(result);
+}
+
 function areBindingValuesEqual(left: ReadonlyBindingValues, right: ReadonlyBindingValues): boolean {
   if (left === right) return true;
   const leftKeys = Object.keys(left);
@@ -363,6 +393,30 @@ function areBindingValuesEqual(left: ReadonlyBindingValues, right: ReadonlyBindi
   return leftKeys.every(
     (key) => Object.prototype.hasOwnProperty.call(right, key) && Object.is(left[key], right[key]),
   );
+}
+
+function areNestedRecordsEqual<TValue>(
+  left: Readonly<Record<string, Readonly<Record<string, TValue>>>>,
+  right: Readonly<Record<string, Readonly<Record<string, TValue>>>>,
+): boolean {
+  if (left === right) return true;
+  const leftNodeIds = Object.keys(left);
+  const rightNodeIds = Object.keys(right);
+  if (leftNodeIds.length !== rightNodeIds.length) return false;
+  return leftNodeIds.every((nodeId) => {
+    if (!Object.prototype.hasOwnProperty.call(right, nodeId)) return false;
+    const leftEntry = left[nodeId];
+    const rightEntry = right[nodeId];
+    if (!leftEntry || !rightEntry) return leftEntry === rightEntry;
+    const leftKeys = Object.keys(leftEntry);
+    const rightKeys = Object.keys(rightEntry);
+    if (leftKeys.length !== rightKeys.length) return false;
+    return leftKeys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(rightEntry, key) &&
+        Object.is(leftEntry[key], rightEntry[key]),
+    );
+  });
 }
 
 function cloneMaterial(material: ReadonlyMaterial): MaterialItem {
@@ -421,6 +475,8 @@ function buildSnapshot(
   facadeSnapshot: HeadlessEditorSnapshot,
   mode: EditorMode,
   bindingValues: ReadonlyBindingValues,
+  nodeBindingValues: ReadonlyNodeBindingValues,
+  nodeEnumLabels: ReadonlyNodeBindingEnumLabels,
   stageProjectionRevision: number,
   activeStageProjection: ControlDraftStageProjection | null,
   previousSnapshot?: EditorControllerSnapshot,
@@ -470,6 +526,8 @@ function buildSnapshot(
     session: facadeSnapshot.session,
     mode,
     bindingValues,
+    nodeBindingValues,
+    nodeEnumLabels,
     materials,
     capabilities: facadeSnapshot.capabilities,
     selectedNodeIds: facadeSnapshot.session.selectedNodeIds,
@@ -554,6 +612,8 @@ export function createEditorController(
   });
   let mode = normalizeMode(options.initialMode);
   let bindingValues = cloneBindingValues(options.initialBindingValues);
+  let nodeBindingValues = cloneNodeBindingValues(undefined);
+  let nodeEnumLabels = cloneNodeEnumLabels(undefined);
   let revision = 0;
   let stageProjectionRevision = 0;
   let activeStageProjection: ControlDraftStageProjection | null = null;
@@ -564,6 +624,8 @@ export function createEditorController(
     facade.getSnapshot(),
     mode,
     bindingValues,
+    nodeBindingValues,
+    nodeEnumLabels,
     stageProjectionRevision,
     activeStageProjection,
   );
@@ -589,6 +651,8 @@ export function createEditorController(
       facade.getSnapshot(),
       mode,
       bindingValues,
+      nodeBindingValues,
+      nodeEnumLabels,
       stageProjectionRevision,
       activeStageProjection,
       cachedSnapshot,
@@ -624,6 +688,8 @@ export function createEditorController(
       facade.getSnapshot(),
       mode,
       bindingValues,
+      nodeBindingValues,
+      nodeEnumLabels,
       stageProjectionRevision,
       activeStageProjection,
       cachedSnapshot,
@@ -708,10 +774,24 @@ export function createEditorController(
     return true;
   }
 
-  function setBindingValues(nextValues: BindingValues): boolean {
+  function setBindingValues(
+    nextValues: BindingValues,
+    nextNodeValues?: NodeBindingValues,
+    nextNodeEnumLabels?: NodeBindingEnumLabels,
+  ): boolean {
     const normalized = cloneBindingValues(nextValues);
-    if (areBindingValuesEqual(bindingValues, normalized)) return false;
+    const normalizedNodeValues = cloneNodeBindingValues(nextNodeValues);
+    const normalizedNodeEnumLabels = cloneNodeEnumLabels(nextNodeEnumLabels);
+    if (
+      areBindingValuesEqual(bindingValues, normalized) &&
+      areNestedRecordsEqual(nodeBindingValues, normalizedNodeValues) &&
+      areNestedRecordsEqual(nodeEnumLabels, normalizedNodeEnumLabels)
+    ) {
+      return false;
+    }
     bindingValues = normalized;
+    nodeBindingValues = normalizedNodeValues;
+    nodeEnumLabels = normalizedNodeEnumLabels;
     publishViewState();
     return true;
   }
@@ -906,28 +986,20 @@ export function createEditorController(
     removeNodeVisualRule: (params) =>
       executeCreatedCommand(() => createRemoveNodeVisualRuleCommand({ ...params })),
 
-    addRuntimeHttpDataset: (params = {}) =>
-      executeCreatedCommand(() => createAddRuntimeHttpDatasetCommand({ ...params })),
-    patchRuntimeHttpDataset: (params) =>
-      executeCreatedCommand(() => createUpdateRuntimeHttpDatasetCommand({ ...params })),
-    duplicateRuntimeHttpDataset: (params) => {
-      const sourceDataset = facade
-        .getSnapshot()
-        .document.runtimeDatasets?.find((dataset) => dataset.id === params.datasetId);
-      if (!sourceDataset) return COMMAND_NO_OP;
-      return executeCreatedCommand(() =>
-        createDuplicateRuntimeHttpDatasetCommand({
-          sourceDataset,
-          ...(params.nameSuffix === undefined ? {} : { nameSuffix: params.nameSuffix }),
-        }),
-      );
-    },
-    removeRuntimeHttpDataset: (params) =>
-      executeCreatedCommand(() => createRemoveRuntimeHttpDatasetCommand({ ...params })),
-    setRuntimeHttpDatasetEnabled: (params) =>
-      executeCreatedCommand(() => createSetRuntimeHttpDatasetEnabledCommand({ ...params })),
-    reorderRuntimeHttpDataset: (params) =>
-      executeCreatedCommand(() => createReorderRuntimeHttpDatasetCommand({ ...params })),
+    createDataConnection: (params) =>
+      executeCreatedCommand(() => createCreateDataConnectionCommand(params)),
+    updateDataConnection: (params) =>
+      executeCreatedCommand(() => createUpdateDataConnectionCommand(params)),
+    duplicateDataConnection: (params) =>
+      executeCreatedCommand(() => createDuplicateDataConnectionCommand(params)),
+    deleteDataConnection: (params) =>
+      executeCreatedCommand(() => createDeleteDataConnectionCommand(params)),
+    saveDataDeviceEndpoint: (params) =>
+      executeCreatedCommand(() => createSaveDataDeviceEndpointCommand(params)),
+    setNodeDeviceBinding: (params) =>
+      executeCreatedCommand(() => createSetNodeDeviceBindingCommand(params)),
+    clearNodeDeviceBinding: (params) =>
+      executeCreatedCommand(() => createClearNodeDeviceBindingCommand(params)),
 
     moveNodes: (patches) =>
       executeCreatedCommand(() =>

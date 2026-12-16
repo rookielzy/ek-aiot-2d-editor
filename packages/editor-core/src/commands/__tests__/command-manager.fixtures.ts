@@ -1,5 +1,7 @@
+import { createEmptyDataSources } from "../../data-sources/defaults";
+import type { DataConnection } from "../../data-sources/types";
 import { EditorSchemaVersion } from "../../types/schema";
-import type { EditorDocument, NodeInstance, RuntimeHttpDataset } from "../../types/schema";
+import type { EditorDocument, NodeInstance } from "../../types/schema";
 import { issueDocumentCommand } from "../commandIssuer";
 
 export function buildNode(id: string): NodeInstance {
@@ -28,6 +30,7 @@ export function buildNode(id: string): NodeInstance {
     },
   };
 }
+
 export function buildDocument(gridSize = 24): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
@@ -45,32 +48,51 @@ export function buildDocument(gridSize = 24): EditorDocument {
       },
     },
     nodes: [],
+    dataSources: createEmptyDataSources(),
   };
 }
 
 export function buildNonCanonicalDocument(): EditorDocument {
   return {
     ...buildDocument(),
-    runtimeDatasets: [],
+    dataSources: {
+      connections: {
+        "conn-1": {
+          id: "conn-1",
+          name: "  Primary API  ",
+          baseUrl: "https://example.com/api///",
+          auth: { kind: "none" },
+          headers: {},
+          timeoutMs: 10_000,
+        },
+      },
+      bindings: {},
+    },
   };
 }
 
-export function buildDataset(id: string): RuntimeHttpDataset {
+export function buildDataConnection(id: string): DataConnection {
   return {
     id,
-    name: `Dataset ${id}`,
-    enabled: true,
-    request: {
-      method: "GET",
-      url: `https://example.com/${id}`,
-      query: [],
-      headers: [],
-      includeRequiredKeys: false,
-      requiredKeysParamName: "keys",
-      intervalMs: 5000,
-      timeoutMs: 3000,
+    name: `Connection ${id}`,
+    baseUrl: `https://example.com/${id}`,
+    auth: { kind: "none" },
+    headers: {},
+    timeoutMs: 10_000,
+    deviceEndpoints: {
+      deviceList: {
+        method: "GET",
+        readOnly: true,
+        path: "/api/devices",
+        parameters: [],
+      },
+      deviceRealtime: {
+        method: "GET",
+        readOnly: true,
+        path: "/api/devices/realtime",
+        parameters: [],
+      },
     },
-    mapping: { mode: "v1" },
   };
 }
 

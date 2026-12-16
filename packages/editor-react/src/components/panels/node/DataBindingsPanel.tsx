@@ -1,8 +1,12 @@
 import { useState, useRef, useLayoutEffect } from "react";
 import { PropertyCatalogPicker } from "./PropertyCatalogPicker";
-import type { DeepReadonly, NodeInstance } from "@ek-aiot/2d-editor-core";
+import {
+  getNodeDeviceBinding,
+  type DeepReadonly,
+  type NodeInstance,
+} from "@ek-aiot/2d-editor-core";
 
-import { useEditorController } from "../../../hooks/useEditorController";
+import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
 import type { ReactEditorMessages } from "../../../i18n/messages";
 import { Button } from "../../ui/button";
 import { DataBindingCard } from "./DataBindingCard";
@@ -16,8 +20,12 @@ export type DataBindingsPanelProps = {
 
 export function DataBindingsPanel({ node, editable, messages }: DataBindingsPanelProps) {
   const controller = useEditorController();
+  const snapshot = useEditorSnapshot();
   const msg = messages.dataBindings;
-  const enabled = editable && Boolean(node.businessData.deviceInfo.isBound);
+  const nodeBinding = getNodeDeviceBinding(snapshot.document, node.id);
+  const deviceBound = Boolean(nodeBinding || node.businessData.deviceInfo.isBound);
+  const effectiveDeviceId = nodeBinding?.deviceId ?? node.businessData.deviceInfo.deviceId ?? "";
+  const enabled = editable && deviceBound;
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   const wasAdding = useRef(false);
@@ -41,16 +49,13 @@ export function DataBindingsPanel({ node, editable, messages }: DataBindingsPane
         </Button>
       </div>
 
-      {!node.businessData.deviceInfo.isBound ? (
-        <HelperText>{msg.bindDeviceFirst}</HelperText>
-      ) : null}
-      {node.businessData.deviceInfo.isBound && !editable ? (
-        <HelperText>{msg.readonly}</HelperText>
-      ) : null}
+      {!deviceBound ? <HelperText>{msg.bindDeviceFirst}</HelperText> : null}
+      {deviceBound && !editable ? <HelperText>{msg.readonly}</HelperText> : null}
 
-      {adding && enabled && (
+      {adding && enabled ? (
         <PropertyCatalogPicker
-          deviceId={node.businessData.deviceInfo.deviceId ?? ""}
+          nodeId={node.id}
+          deviceId={effectiveDeviceId}
           propertyId=""
           name=""
           editable={enabled}
@@ -58,12 +63,14 @@ export function DataBindingsPanel({ node, editable, messages }: DataBindingsPane
           messages={messages}
           onCancel={() => setAdding(false)}
           onSelect={(item) => {
-            const current = controller.getSnapshot().singleSelectedNode;
-            if (
-              !enabled ||
-              current?.id !== node.id ||
-              current.businessData.deviceInfo.deviceId !== node.businessData.deviceInfo.deviceId
-            )
+            const currentSnapshot = controller.getSnapshot();
+            const current = currentSnapshot.singleSelectedNode;
+            const currentDeviceId = current
+              ? (getNodeDeviceBinding(currentSnapshot.document, current.id)?.deviceId ??
+                current.businessData.deviceInfo.deviceId ??
+                "")
+              : "";
+            if (!enabled || current?.id !== node.id || currentDeviceId !== effectiveDeviceId)
               return;
             controller.actions.addNodeDataBinding({
               nodeId: node.id,
@@ -74,14 +81,14 @@ export function DataBindingsPanel({ node, editable, messages }: DataBindingsPane
             setAdding(false);
           }}
         />
-      )}
+      ) : null}
       <div className="ek-editor-react__panel-stack">
         {node.businessData.dataBindings.length === 0 ? <HelperText>{msg.empty}</HelperText> : null}
         {node.businessData.dataBindings.map((binding) => (
           <DataBindingCard
             key={binding.id}
             nodeId={node.id}
-            deviceId={node.businessData.deviceInfo.deviceId ?? ""}
+            deviceId={effectiveDeviceId}
             binding={binding}
             enabled={enabled}
             messages={messages}

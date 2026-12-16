@@ -18,6 +18,16 @@ pnpm dev:react
 pnpm dev
 ```
 
+HTTP JSON 数据源联调时，另起一个终端启动本地标准 IoT 示例服务：
+
+```bash
+pnpm dev:data-source-server
+```
+
+React playground 已把 `/local-api` 代理到 `http://127.0.0.1:4310`（去除 `/local-api` 前缀），并向
+`ReactEditorShell` 注入参考 `dataRequestExecutor`、`dataCredentials`（`local-bearer` / `local-api-key`）
+与 `dataAuthRevision`。在 `Playground 控制` 中点击 `Add demo data source` 可载入示例数据源连接。
+
 ## 说明
 
 - 该应用会渲染 `<ReactEditorShell />`（见 `src/App.tsx`）

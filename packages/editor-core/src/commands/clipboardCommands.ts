@@ -1,4 +1,10 @@
 import {
+  applyClipboardDataSourcesWithCandidates,
+  type ClipboardDataConnectionCandidate,
+} from "../data-sources/clipboard";
+import { createEmptyDataSources } from "../data-sources/defaults";
+import type { DataConnection, EditorDataSources, NodeDeviceBinding } from "../data-sources/types";
+import {
   EditorSchemaVersion,
   type NodeInstance,
   type TopologicalConnection,
@@ -32,10 +38,16 @@ const VALIDATION_CANVAS = {
 
 type PasteNodeIntentValue = JsonIntentProjection<NodeInstance>;
 type PasteConnectionIntentValue = JsonIntentProjection<TopologicalConnection>;
+type PasteDataConnectionCandidateIntentValue = {
+  readonly sourceConnection: JsonIntentProjection<DataConnection>;
+  readonly candidateConnectionId: string;
+};
+type PasteDataBindingIntentValue = JsonIntentProjection<NodeDeviceBinding>;
 
 export interface PasteNodesCommandInput {
   readonly nodes: readonly DeepReadonly<NodeInstance>[];
   readonly topologicalConnections?: readonly DeepReadonly<TopologicalConnection>[];
+  readonly dataSources?: DeepReadonly<EditorDataSources>;
   readonly pasteCount: number;
 }
 
@@ -43,6 +55,7 @@ export type PasteNodesCommandOutput = {
   readonly nodeIds: string[];
   readonly connectionIds: string[];
   readonly routeNodeIds: string[];
+  readonly copiedBoundDeviceIds?: string[];
 };
 
 export interface DeleteNodesCommandInput {
@@ -58,6 +71,8 @@ export type DeleteNodesCommandOutput = {
 type PasteNodesIntent = {
   readonly nodes: PasteNodeIntentValue[];
   readonly topologicalConnections: PasteConnectionIntentValue[];
+  readonly clipboardConnections: PasteDataConnectionCandidateIntentValue[];
+  readonly clipboardBindings: PasteDataBindingIntentValue[];
 };
 
 type DeleteNodesIntent = {
@@ -78,7 +93,11 @@ function requirePasteOffset(pasteCount: number): number {
 function requireCanonicalClipboardSubgraph(
   nodes: readonly DeepReadonly<NodeInstance>[],
   topologicalConnections: readonly DeepReadonly<TopologicalConnection>[],
-): Pick<ReturnType<typeof normalizeEditorDocument>, "nodes" | "topologicalConnections"> {
+  dataSources: DeepReadonly<EditorDataSources> | undefined,
+): Pick<
+  ReturnType<typeof normalizeEditorDocument>,
+  "nodes" | "topologicalConnections" | "dataSources"
+> {
   if (!Array.isArray(nodes)) {
     throw commandInputTypeError("clipboard nodes", "expected an array");
   }
@@ -86,7 +105,11 @@ function requireCanonicalClipboardSubgraph(
     throw commandInputTypeError("clipboard topology", "expected an array");
   }
 
-  const isolated = cloneAndFreezeJsonValue({ nodes, topologicalConnections } as unknown);
+  const isolated = cloneAndFreezeJsonValue({
+    nodes,
+    topologicalConnections,
+    ...(dataSources !== undefined ? { dataSources } : {}),
+  } as unknown);
   if (!isolated.ok) {
     throw commandInputTypeError(
       "clipboard subgraph",
@@ -96,6 +119,7 @@ function requireCanonicalClipboardSubgraph(
   const isolatedSubgraph = isolated.value as unknown as {
     readonly nodes: NodeInstance[];
     readonly topologicalConnections: TopologicalConnection[];
+    readonly dataSources?: EditorDataSources;
   };
 
   const validation = validateEditorDocument({
@@ -103,6 +127,7 @@ function requireCanonicalClipboardSubgraph(
     topologicalConnections: isolatedSubgraph.topologicalConnections,
     canvas: VALIDATION_CANVAS,
     nodes: isolatedSubgraph.nodes,
+    dataSources: isolatedSubgraph.dataSources ?? createEmptyDataSources(),
   });
   if (!validation.ok) {
     throw commandInputTypeError(
@@ -115,6 +140,7 @@ function requireCanonicalClipboardSubgraph(
   return {
     nodes: normalized.nodes,
     topologicalConnections: normalized.topologicalConnections,
+    dataSources: normalized.dataSources,
   };
 }
 
@@ -122,9 +148,17 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
   const canonical = requireCanonicalClipboardSubgraph(
     input.nodes,
     input.topologicalConnections ?? [],
+    input.dataSources,
   );
   const offset = requirePasteOffset(input.pasteCount);
-  if (canonical.nodes.length === 0) return { nodes: [], topologicalConnections: [] };
+  if (canonical.nodes.length === 0) {
+    return {
+      nodes: [],
+      topologicalConnections: [],
+      clipboardConnections: [],
+      clipboardBindings: [],
+    };
+  }
 
   const identityMap = new Map<string, string>();
   const unavailableIds = new Set<string>();
@@ -138,6 +172,9 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
     }
   }
   for (const connection of canonical.topologicalConnections) unavailableIds.add(connection.id);
+  for (const dataConnId of Object.keys(canonical.dataSources.connections)) {
+    unavailableIds.add(dataConnId);
+  }
 
   const remapIdentity = (sourceId: string, label: string): string => {
     const existing = identityMap.get(sourceId);
@@ -199,7 +236,35 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
     routeNodeId: remapIdentity(connection.routeNodeId, "Pasted node ID"),
   }));
 
-  return { nodes: clones, topologicalConnections };
+  const clipboardConnections: PasteDataConnectionCandidateIntentValue[] = Object.keys(
+    canonical.dataSources.connections,
+  )
+    .sort((left, right) => left.localeCompare(right))
+    .map((sourceConnId) => ({
+      sourceConnection: canonical.dataSources.connections[
+        sourceConnId
+      ]! as unknown as JsonIntentProjection<DataConnection>,
+      candidateConnectionId: allocateUniqueCommandIdentity(
+        "Pasted data connection ID",
+        unavailableIds,
+      ),
+    }));
+
+  const clipboardBindings: PasteDataBindingIntentValue[] = [];
+  for (const sourceNodeId of Object.keys(canonical.dataSources.bindings).sort((left, right) =>
+    left.localeCompare(right),
+  )) {
+    const binding = canonical.dataSources.bindings[sourceNodeId];
+    const mappedNodeId = identityMap.get(sourceNodeId);
+    if (!binding || !mappedNodeId) continue;
+    clipboardBindings.push({
+      nodeId: mappedNodeId,
+      connectionId: binding.connectionId,
+      deviceId: binding.deviceId,
+    });
+  }
+
+  return { nodes: clones, topologicalConnections, clipboardConnections, clipboardBindings };
 }
 
 function hasValidPastePlan(intent: DeepReadonly<PasteNodesIntent>): boolean {
@@ -326,8 +391,35 @@ export function createPasteNodesCommand(
     );
     draft.nodes = nextDocument.nodes;
     draft.topologicalConnections = nextDocument.topologicalConnections;
+
+    let copiedBoundDeviceIds: string[] = [];
+    if (frozenIntent.clipboardConnections.length > 0 || frozenIntent.clipboardBindings.length > 0) {
+      const merged = applyClipboardDataSourcesWithCandidates(
+        draft.dataSources,
+        frozenIntent.clipboardConnections as readonly ClipboardDataConnectionCandidate[],
+        frozenIntent.clipboardBindings as readonly DeepReadonly<NodeDeviceBinding>[],
+      );
+      draft.dataSources = merged.dataSources;
+      copiedBoundDeviceIds = merged.copiedBoundDeviceIds;
+
+      for (const binding of frozenIntent.clipboardBindings) {
+        const pastedNode = draft.nodes.find((node) => node.id === binding.nodeId);
+        if (pastedNode) {
+          pastedNode.businessData.deviceInfo = {
+            isBound: true,
+            deviceId: binding.deviceId,
+          };
+        }
+      }
+    }
+
     return {
-      output: { nodeIds, connectionIds, routeNodeIds },
+      output: {
+        nodeIds,
+        connectionIds,
+        routeNodeIds,
+        ...(copiedBoundDeviceIds.length > 0 ? { copiedBoundDeviceIds } : {}),
+      },
       selectionHint: { kind: "replace", nodeIds },
     };
   });
@@ -346,6 +438,11 @@ export function createDeleteNodesCommand(
     if (!nextDocument) return {};
     draft.nodes = nextDocument.nodes;
     draft.topologicalConnections = nextDocument.topologicalConnections;
+    for (const removedId of nextDocument.output.nodeIds) {
+      if (Object.prototype.hasOwnProperty.call(draft.dataSources.bindings, removedId)) {
+        delete draft.dataSources.bindings[removedId];
+      }
+    }
     return { output: nextDocument.output };
   });
 }

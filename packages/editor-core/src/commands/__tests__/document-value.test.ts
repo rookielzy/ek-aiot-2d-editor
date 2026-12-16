@@ -49,7 +49,12 @@ function buildDocument(): Record<string, unknown> {
       },
     },
     nodes: [buildNode("node-1", "binding-1", "rule-1")],
-    runtimeDatasets: [buildDataset("dataset-1")],
+    dataSources: {
+      connections: {
+        "conn-1": buildConnection("conn-1"),
+      },
+      bindings: {},
+    },
   };
 }
 
@@ -126,22 +131,22 @@ function buildNode(id: unknown, bindingId: unknown, ruleId: unknown): Record<str
   };
 }
 
-function buildDataset(id: unknown): Record<string, unknown> {
+function buildConnection(id: unknown): Record<string, unknown> {
   return {
     id,
-    name: "Runtime API",
-    enabled: true,
-    request: {
-      method: "GET",
-      url: "https://example.com/runtime",
-      query: [{ id: "entry-1", key: "site", value: "a", enabled: true }],
-      headers: [{ id: "entry-1", key: "Authorization", value: "b", enabled: true }],
-      includeRequiredKeys: false,
-      requiredKeysParamName: "keys",
-      intervalMs: 5000,
-      timeoutMs: 3000,
+    name: `Plant API ${String(id)}`,
+    baseUrl: "https://example.com/iot",
+    auth: { kind: "none" },
+    headers: { "X-Site": "a" },
+    timeoutMs: 5000,
+    deviceEndpoints: {
+      deviceList: {
+        method: "GET",
+        readOnly: true,
+        path: "/api/devices",
+        parameters: [{ name: "site", type: "string", defaultValue: "a", location: "query" }],
+      },
     },
-    mapping: { mode: "v1" },
   };
 }
 
@@ -190,7 +195,7 @@ describe("validateEditorDocument", () => {
       { x: 0, y: 0 },
       { x: 100, y: 50 },
     ]);
-    expect(objectResult.value.runtimeDatasets?.[0]?.request.query[0]?.id).toBe("entry-1");
+    expect(objectResult.value.dataSources.connections["conn-1"]?.headers["X-Site"]).toBe("a");
   });
 
   it.each([
@@ -241,11 +246,6 @@ describe("validateEditorDocument", () => {
   it("合法 ID 保留原始字符串且不静默 trim", () => {
     const input = buildDocument();
     input.nodes = [buildNode(" node-1 ", " binding-1 ", " rule-1 ")];
-    const dataset = buildDataset(" dataset-1 ");
-    const request = dataset.request as Record<string, unknown>;
-    request.query = [{ id: " query-1 ", key: "site", value: "a", enabled: true }];
-    request.headers = [{ id: " header-1 ", key: "Authorization", value: "b", enabled: true }];
-    input.runtimeDatasets = [dataset];
 
     const result = validateEditorDocument(input);
     expect(result.ok).toBe(true);
@@ -254,9 +254,6 @@ describe("validateEditorDocument", () => {
     expect(result.value.nodes[0]?.id).toBe(" node-1 ");
     expect(result.value.nodes[0]?.businessData.dataBindings[0]?.id).toBe(" binding-1 ");
     expect(result.value.nodes[0]?.runtimeStyle?.visualRules?.[0]?.id).toBe(" rule-1 ");
-    expect(result.value.runtimeDatasets?.[0]?.id).toBe(" dataset-1 ");
-    expect(result.value.runtimeDatasets?.[0]?.request.query[0]?.id).toBe(" query-1 ");
-    expect(result.value.runtimeDatasets?.[0]?.request.headers[0]?.id).toBe(" header-1 ");
   });
 
   it.each([
@@ -281,25 +278,18 @@ describe("validateEditorDocument", () => {
     expectFailure(input, `nodes[0].${collection}[0].id`, "out-of-range");
   });
 
-  it.each([
-    ["dataset", "runtimeDatasets[0].id"],
-    ["query", "runtimeDatasets[0].request.query[0].id"],
-    ["headers", "runtimeDatasets[0].request.headers[0].id"],
-  ])("拒绝空白 %s id", (kind, path) => {
+  it("拒绝不匹配或空白 dataSources connection id", () => {
     const input = buildDocument();
-    const dataset = buildDataset(kind === "dataset" ? " " : "dataset-1");
-    const request = dataset.request as Record<string, unknown>;
-    if (kind === "query") {
-      request.query = [{ id: "", key: "site", value: "a", enabled: true }];
-    }
-    if (kind === "headers") {
-      request.headers = [{ id: "   ", key: "Authorization", value: "b", enabled: true }];
-    }
-    input.runtimeDatasets = [dataset];
-    expectFailure(input, path, "out-of-range");
+    input.dataSources = {
+      connections: {
+        "conn-1": buildConnection(" "),
+      },
+      bindings: {},
+    };
+    expectFailure(input, "dataSources.connections.conn-1.id", "invalid-value");
   });
 
-  it("重复 node 和 dataset id 指向第二项并携带首次路径", () => {
+  it("重复 node id 指向第二项并携带首次路径，重复连接名称报错", () => {
     const nodeInput = buildDocument();
     nodeInput.nodes = [
       buildNode("same", "binding-1", "rule-1"),
@@ -308,10 +298,15 @@ describe("validateEditorDocument", () => {
     const duplicateNode = expectFailure(nodeInput, "nodes[1].id", "duplicate-id");
     expect(duplicateNode.error.firstPath).toBe("nodes[0].id");
 
-    const datasetInput = buildDocument();
-    datasetInput.runtimeDatasets = [buildDataset("same"), buildDataset("same")];
-    const duplicateDataset = expectFailure(datasetInput, "runtimeDatasets[1].id", "duplicate-id");
-    expect(duplicateDataset.error.firstPath).toBe("runtimeDatasets[0].id");
+    const connInput = buildDocument();
+    connInput.dataSources = {
+      connections: {
+        "conn-a": { ...buildConnection("conn-a"), name: "Shared Name" },
+        "conn-b": { ...buildConnection("conn-b"), name: "shared name" },
+      },
+      bindings: {},
+    };
+    expectFailure(connInput, "dataSources.connections.conn-b.name", "duplicate-id");
   });
 
   it("node-local ID 只在所属 node 的同类 collection 内唯一", () => {
@@ -350,38 +345,40 @@ describe("validateEditorDocument", () => {
     expect(result.error.firstPath).toBe("nodes[0].runtimeStyle.visualRules[0].id");
   });
 
-  it("query 和 headers 分别校验唯一性，允许跨 collection 复用 ID", () => {
-    const input = buildDocument();
-    expect(validateEditorDocument(input).ok).toBe(true);
+  it("拒绝 dataSources 连接中重复参数或保留认证头", () => {
+    const duplicateParam = buildDocument();
+    duplicateParam.dataSources = {
+      connections: {
+        "conn-1": {
+          ...buildConnection("conn-1"),
+          deviceEndpoints: {
+            deviceList: {
+              method: "GET",
+              readOnly: true,
+              path: "/api/devices",
+              parameters: [
+                { name: "site", type: "string", defaultValue: "a" },
+                { name: "site", type: "string", defaultValue: "b" },
+              ],
+            },
+          },
+        },
+      },
+      bindings: {},
+    };
+    expectFailure(duplicateParam, "dataSources.connections.conn-1.connection", "invalid-value");
 
-    const duplicate = buildDocument();
-    const dataset = buildDataset("dataset-1");
-    const request = dataset.request as Record<string, unknown>;
-    request.query = [
-      { id: "same", key: "a", value: "1", enabled: true },
-      { id: "same", key: "b", value: "2", enabled: true },
-    ];
-    duplicate.runtimeDatasets = [dataset];
-    const result = expectFailure(
-      duplicate,
-      "runtimeDatasets[0].request.query[1].id",
-      "duplicate-id",
-    );
-    expect(result.error.firstPath).toBe("runtimeDatasets[0].request.query[0].id");
-  });
-
-  it("拒绝同一 dataset 内重复 header ID", () => {
-    const input = buildDocument();
-    const dataset = buildDataset("dataset-1");
-    const request = dataset.request as Record<string, unknown>;
-    request.headers = [
-      { id: "same", key: "a", value: "1", enabled: true },
-      { id: "same", key: "b", value: "2", enabled: true },
-    ];
-    input.runtimeDatasets = [dataset];
-
-    const result = expectFailure(input, "runtimeDatasets[0].request.headers[1].id", "duplicate-id");
-    expect(result.error.firstPath).toBe("runtimeDatasets[0].request.headers[0].id");
+    const reservedHeader = buildDocument();
+    reservedHeader.dataSources = {
+      connections: {
+        "conn-1": {
+          ...buildConnection("conn-1"),
+          headers: { Authorization: "Bearer secret" },
+        },
+      },
+      bindings: {},
+    };
+    expectFailure(reservedHeader, "dataSources.connections.conn-1.headers", "invalid-value");
   });
 
   it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
@@ -413,9 +410,11 @@ describe("canonical EditorDocument operations", () => {
         { x: 0, y: 0 },
         { x: 100, y: 50 },
       ]);
-      expect(second.runtimeDatasets?.[0]?.request.query.map((entry) => entry.id)).toEqual([
-        "entry-1",
-      ]);
+      expect(
+        second.dataSources.connections["conn-1"]?.deviceEndpoints?.deviceList?.parameters.map(
+          (entry) => entry.name,
+        ),
+      ).toEqual(["site"]);
       expect(validateEditorDocument(second).ok).toBe(true);
       expect(randomUuid).not.toHaveBeenCalled();
     } finally {
@@ -426,11 +425,6 @@ describe("canonical EditorDocument operations", () => {
   it("normalize 逐字保留各身份命名空间的合法 ID", () => {
     const input = buildDocument();
     input.nodes = [buildNode(" node-1 ", " binding-1 ", " rule-1 ")];
-    const dataset = buildDataset(" dataset-1 ");
-    const request = dataset.request as Record<string, unknown>;
-    request.query = [{ id: " query-1 ", key: "site", value: "a", enabled: true }];
-    request.headers = [{ id: " header-1 ", key: "Authorization", value: "b", enabled: true }];
-    input.runtimeDatasets = [dataset];
 
     const validated = validateEditorDocument(input);
     expect(validated.ok).toBe(true);
@@ -440,16 +434,13 @@ describe("canonical EditorDocument operations", () => {
     expect(normalized.nodes[0]?.id).toBe(" node-1 ");
     expect(normalized.nodes[0]?.businessData.dataBindings[0]?.id).toBe(" binding-1 ");
     expect(normalized.nodes[0]?.runtimeStyle?.visualRules?.[0]?.id).toBe(" rule-1 ");
-    expect(normalized.runtimeDatasets?.[0]?.id).toBe(" dataset-1 ");
-    expect(normalized.runtimeDatasets?.[0]?.request.query[0]?.id).toBe(" query-1 ");
-    expect(normalized.runtimeDatasets?.[0]?.request.headers[0]?.id).toBe(" header-1 ");
   });
 
   it("省略空 collection 和 undefined optional keys", () => {
     const input = buildTypedDocument();
     const node = input.nodes[0];
-    const dataset = input.runtimeDatasets?.[0];
-    if (!node || node.geometryData?.kind !== "pipe_path" || !dataset) {
+    const conn = input.dataSources.connections["conn-1"];
+    if (!node || node.geometryData?.kind !== "pipe_path" || !conn) {
       throw new Error("Expected complete fixture");
     }
 
@@ -465,13 +456,13 @@ describe("canonical EditorDocument operations", () => {
     if (!binding) throw new Error("Expected binding fixture");
     binding.format.prefix = undefined;
     binding.format.suffix = undefined;
-    dataset.request.bodyJson = undefined;
+    conn.deviceEndpoints = {};
 
     const normalized = normalizeEditorDocument(input);
     const normalizedNode = normalized.nodes[0];
     const normalizedGeometry = normalizedNode?.geometryData;
     const normalizedBinding = normalizedNode?.businessData.dataBindings[0];
-    const normalizedDataset = normalized.runtimeDatasets?.[0];
+    const normalizedConn = normalized.dataSources.connections["conn-1"];
 
     expect(normalizedNode).not.toHaveProperty("runtimeStyle");
     expect(normalizedGeometry).not.toHaveProperty("flowEnabled");
@@ -483,10 +474,7 @@ describe("canonical EditorDocument operations", () => {
     expect(normalizedNode?.businessData.deviceInfo).not.toHaveProperty("deviceName");
     expect(normalizedBinding?.format).not.toHaveProperty("prefix");
     expect(normalizedBinding?.format).not.toHaveProperty("suffix");
-    expect(normalizedDataset?.request).not.toHaveProperty("bodyJson");
-
-    const withoutDatasets = normalizeEditorDocument({ ...input, runtimeDatasets: [] });
-    expect(withoutDatasets).not.toHaveProperty("runtimeDatasets");
+    expect(normalizedConn).not.toHaveProperty("deviceEndpoints");
     expect(normalizeEditorDocument(normalized)).toEqual(normalized);
   });
 
@@ -498,7 +486,7 @@ describe("canonical EditorDocument operations", () => {
       canvas: clone.canvas,
       schemaVersion: clone.schemaVersion,
       topologicalConnections: clone.topologicalConnections,
-      ...(clone.runtimeDatasets ? { runtimeDatasets: clone.runtimeDatasets } : {}),
+      dataSources: clone.dataSources,
     };
 
     expect(areEditorDocumentsEqual(document, clone)).toBe(true);
@@ -536,25 +524,17 @@ describe("canonical EditorDocument operations", () => {
     changedPoint.x += 1;
     changedDocuments.push(pipeChanged);
 
-    const datasetChanged = cloneEditorDocument(document);
-    const changedDataset = datasetChanged.runtimeDatasets?.[0];
-    if (!changedDataset) throw new Error("Expected dataset fixture");
-    changedDataset.mapping = { mode: "object", objectPath: "other" };
-    changedDocuments.push(datasetChanged);
+    const dataSourceChanged = cloneEditorDocument(document);
+    const changedConn = dataSourceChanged.dataSources.connections["conn-1"];
+    if (!changedConn) throw new Error("Expected data connection fixture");
+    changedConn.timeoutMs += 1000;
+    changedDocuments.push(dataSourceChanged);
 
     const pointsReordered = cloneEditorDocument(document);
     const geometry = pointsReordered.nodes[0]?.geometryData;
     if (!geometry) throw new Error("Expected pipe fixture");
     geometry.points.reverse();
     changedDocuments.push(pointsReordered);
-
-    const requestEntriesReordered = cloneEditorDocument(document);
-    const query = requestEntriesReordered.runtimeDatasets?.[0]?.request.query;
-    if (!query) throw new Error("Expected dataset fixture");
-    query.push({ id: "entry-2", key: "other", value: "b", enabled: true });
-    const baselineWithEntries = cloneEditorDocument(requestEntriesReordered);
-    baselineWithEntries.runtimeDatasets?.[0]?.request.query.reverse();
-    expect(areEditorDocumentsEqual(requestEntriesReordered, baselineWithEntries)).toBe(false);
 
     for (const changed of changedDocuments) {
       expect(areEditorDocumentsEqual(document, changed)).toBe(false);
@@ -609,13 +589,13 @@ describe("readonly document snapshots", () => {
     const sourceGeometry = sourceNode?.geometryData;
     const sourceRule = sourceNode?.runtimeStyle?.visualRules?.[0];
     const sourceBinding = sourceNode?.businessData.dataBindings[0];
-    const sourceDataset = source.runtimeDatasets?.[0];
+    const sourceConnection = source.dataSources.connections["conn-1"];
     if (
       !sourceNode ||
       sourceGeometry?.kind !== "pipe_path" ||
       !sourceRule ||
       !sourceBinding ||
-      !sourceDataset
+      !sourceConnection
     ) {
       throw new Error("Expected complete fixture");
     }
@@ -625,13 +605,13 @@ describe("readonly document snapshots", () => {
     const snapshotGeometry = snapshotNode?.geometryData;
     const snapshotRule = snapshotNode?.runtimeStyle?.visualRules?.[0];
     const snapshotBinding = snapshotNode?.businessData.dataBindings[0];
-    const snapshotDataset = snapshot.runtimeDatasets?.[0];
+    const snapshotConnection = snapshot.dataSources.connections["conn-1"];
     if (
       !snapshotNode ||
       snapshotGeometry?.kind !== "pipe_path" ||
       !snapshotRule ||
       !snapshotBinding ||
-      !snapshotDataset
+      !snapshotConnection
     ) {
       throw new Error("Expected complete snapshot");
     }
@@ -663,14 +643,13 @@ describe("readonly document snapshots", () => {
       throw new Error("Expected threshold fixture");
     }
     expect(snapshotRule.cases[0]?.when).not.toBe(sourceRule.cases[0]?.when);
-    expect(snapshot.runtimeDatasets).not.toBe(source.runtimeDatasets);
-    expect(snapshotDataset).not.toBe(sourceDataset);
-    expect(snapshotDataset.request).not.toBe(sourceDataset.request);
-    expect(snapshotDataset.request.query).not.toBe(sourceDataset.request.query);
-    expect(snapshotDataset.request.query[0]).not.toBe(sourceDataset.request.query[0]);
-    expect(snapshotDataset.request.headers).not.toBe(sourceDataset.request.headers);
-    expect(snapshotDataset.request.headers[0]).not.toBe(sourceDataset.request.headers[0]);
-    expect(snapshotDataset.mapping).not.toBe(sourceDataset.mapping);
+    expect(snapshot.dataSources).not.toBe(source.dataSources);
+    expect(snapshot.dataSources.connections).not.toBe(source.dataSources.connections);
+    expect(snapshotConnection).not.toBe(sourceConnection);
+    expect(snapshotConnection.headers).not.toBe(sourceConnection.headers);
+    expect(snapshotConnection.deviceEndpoints?.deviceList).not.toBe(
+      sourceConnection.deviceEndpoints?.deviceList,
+    );
     expectAllReachableContainersFrozen(snapshot);
 
     expect(Object.isFrozen(source)).toBe(false);
@@ -686,8 +665,8 @@ describe("readonly document snapshots", () => {
     const sourcePoint = sourceNode?.geometryData?.points[0];
     const sourceBinding = sourceNode?.businessData.dataBindings[0];
     const sourceRule = sourceNode?.runtimeStyle?.visualRules?.[0];
-    const sourceDataset = source.runtimeDatasets?.[0];
-    if (!sourceNode || !sourcePoint || !sourceBinding || !sourceRule || !sourceDataset) {
+    const sourceConnection = source.dataSources.connections["conn-1"];
+    if (!sourceNode || !sourcePoint || !sourceBinding || !sourceRule || !sourceConnection) {
       throw new Error("Expected complete fixture");
     }
 
@@ -695,8 +674,8 @@ describe("readonly document snapshots", () => {
     sourceNode.visual.x = 999;
     sourcePoint.x = 999;
     sourceBinding.format.unit = "changed";
-    sourceDataset.request.query[0]!.value = "changed";
-    sourceDataset.mapping = { mode: "object", objectPath: "changed" };
+    sourceConnection.headers["X-Site"] = "changed";
+    sourceConnection.baseUrl = "https://changed.example.com";
     if (sourceRule.mode === "threshold") sourceRule.cases[0]!.when.min = 999;
     expect(snapshot).toEqual(expected);
 

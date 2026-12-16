@@ -3,6 +3,8 @@ import {
   EditorLayout,
   EditorMode,
   type BindingValues,
+  type DataCredentialDescriptor,
+  type DataRequestExecutor,
   type DocumentChangeEvent,
   type EditorDocument,
   type ResolveUnderlaySrc,
@@ -19,6 +21,9 @@ type CapturedShellProps = {
   layout?: string;
   hotkeys?: boolean;
   bindingValues?: BindingValues;
+  dataRequestExecutor?: DataRequestExecutor | null;
+  dataCredentials?: readonly DataCredentialDescriptor[];
+  dataAuthRevision?: number | string;
   connectionPortCatalog?: {
     categories: Array<{ id: string; label: string }>;
     media: Array<{ id: string; label: string }>;
@@ -138,6 +143,12 @@ describe("react playground App host wiring", () => {
       ],
     });
     expect(props.bindingValues?.["AHU-1:temp_in"]).toBe(22.4);
+    expect(props.dataRequestExecutor).toBeTypeOf("function");
+    expect(props.dataCredentials?.map((item) => item.ref)).toEqual([
+      "local-bearer",
+      "local-api-key",
+    ]);
+    expect(props.dataAuthRevision).toBe(0);
     expect(props.underlayRenderer?.open).toBeTypeOf("function");
     expect(
       props.agent && typeof props.agent === "object" ? props.agent.documentRef : undefined,
@@ -254,6 +265,20 @@ describe("react playground App host wiring", () => {
     );
     expect(getByTestId(container, "document-status").textContent).toContain("nodes: 4");
     expect(getByTestId(container, "document-status").textContent).toContain("source: reset");
+
+    await clickControl(container, "add-demo-data-source");
+    expect(lastShellProps().initialDocument?.dataSources.connections["local-iot-mock"]).toEqual(
+      expect.objectContaining({
+        name: "Local IoT Mock",
+        deviceEndpoints: expect.objectContaining({
+          deviceList: expect.objectContaining({ path: "/api/devices" }),
+          deviceRealtime: expect.objectContaining({ path: "/api/devices/realtime" }),
+        }),
+      }),
+    );
+
+    await clickControl(container, "bump-auth-revision");
+    expect(lastShellProps().dataAuthRevision).toBe(1);
 
     await act(async () => root.unmount());
   });

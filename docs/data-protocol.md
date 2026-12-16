@@ -1,424 +1,206 @@
-# Runtime 数据协议（v1）
+# 数据源与标准 IoT 设备接口协议（Schema v4）
 
-> 面向宿主 / 集成方。说明如何通过 HTTP polling 或 WebSocket 获取 runtime 数据，并把它转换成 `bindingValues` 传给 `EditorShell mode="display"`。
+> 面向宿主应用与服务端对接方。说明 Schema v4 的数据源架构、宿主请求执行器与凭证安全边界、标准 HTTP JSON IoT 设备接口（`deviceList` / `deviceRealtime`）、实时轮询调度与 2D 画布消费契约。
 
-## 1. 目标与边界
+## 1. 架构边界与安全模型
 
-- 目标：统一 runtime 数据的 message shape、key 规范、错误语义与宿主接入方式
-- 适用范围：HTTP polling、WebSocket push、按需订阅 keys
-- 非目标：
-  - 在 edit/preview 模式建立运行态连接
-  - 把 runtime 值写入 store 或导出 JSON
+- **核心零 `fetch`、零明文密钥（ADR-0077）**：`@ek-aiot/2d-editor-core` 与 `EditorDocument` 不包含任何内置网络请求实现或明文密钥。
+- **文档只存非秘密元数据**：`EditorDocument.dataSources` 仅保存连接定义（`baseUrl`、认证方式与 `credentialRef`、非秘密公共请求头、超时、`deviceList`/`deviceRealtime` 端点）以及节点设备绑定 `{ nodeId, connectionId, deviceId }`。
+- **宿主拥有网络执行与密钥注入**：宿主向 Vue `EditorShell`、React `ReactEditorShell` 或 `createCoreDataService` 传入：
+  - `dataRequestExecutor?: DataRequestExecutor | null`：执行已校验的 `DataRequestDescriptor`，按 `request.auth` 与 `credentialRef` 注入认证头并返回 `DataResponseDescriptor`（`{ status, body, contentType, headers }`）。
+  - `dataCredentials?: readonly DataCredentialDescriptor[]`：宿主可用凭证列表（`{ ref, label, available }`），供表单选择与状态展示。
+  - `dataAuthRevision?: number | string`：宿主刷新令牌后递增或变更该值，用于恢复因 HTTP 401/403 暂停的实时通道。
+  - `dataMaxResponseBytes?: number`：单次响应最大字节上限（默认 `1_048_576` = 1 MiB）。
+- **只读与模式隔离**：
+  - `edit` / `preview` 模式 **零后台轮询**，仅在用户显式点击“运行请求”或打开设备/属性选择器时发起单次请求。
+  - `display` 模式自动订阅已绑定连接（以及当画布管道存在流向/速度绑定键时含 `deviceRealtime` 的连接），切回 `edit` / `preview` 立即中止在途请求并清空数据源实时叠加，恢复宿主 `bindingValues`。
+  - `display` 轮询结果 **绝不** 写入 `ObservedBindingIndex`（ADR-0071）；仅宿主 `bindingValues` 与编辑态 `deviceRealtime` 手动测试结果作为观测候选补充。
 
-系统边界：
-
-- Vue `EditorShell mode="display"` 会为文档内 enabled HTTP datasets 自动建立 polling connector
-- 通用 HTTP polling / WebSocket connector 仍由宿主创建、启动、停止、更新订阅 keys
-- `bindingValues` 是宿主运行态输入；不进 store，不进 `EditorDocument`
-- `EditorDocument.runtimeDatasets` 可以保存作者配置的数据源定义；真实变量值与运行态
-  `bindingValues` 仍然只在宿主运行期存在
-
-## 2. 核心类型
+## 2. 宿主请求执行器契约：`DataRequestExecutor`
 
 ```ts
-type BindingRuntimeValue = string | number | boolean | null;
-type BindingValues = Record<string, BindingRuntimeValue>;
+export interface DataRequestDescriptor {
+  method: "GET" | "POST";
+  readOnly: boolean;
+  url: string;
+  headers: Readonly<Record<string, string>>;
+  body: JsonValue | null;
+  auth:
+    | { kind: "none" }
+    | { kind: "bearer"; credentialRef: string }
+    | { kind: "api-key"; credentialRef: string; headerName: string };
+  credentialRef: string | null;
+  timeoutMs: number;
+  maxResponseBytes: number;
+  signal: AbortSignal;
+}
+
+export interface DataResponseDescriptor {
+  status: number;
+  body: string;
+  contentType?: string | null;
+  headers?: Readonly<Record<string, string>>;
+}
+
+export type DataRequestExecutor = (
+  request: DataRequestDescriptor,
+) => Promise<DataResponseDescriptor> | DataResponseDescriptor;
 ```
 
-key 规范：
+宿主实现执行器时应遵循：
 
-- 统一 key：`deviceId:propertyId`
-- 节点测点文本、节点运行态规则：由 `deviceId + propertyId` 结构化生成
-- pipe 方向 / 速度：来自 `flowBindingKey` / `flowSpeedBindingKey`
+1. 克隆 `request.headers` 后再注入 `Authorization: Bearer <secret>` 或 `[request.auth.headerName]: <secret>`，不修改入参对象。
+2. 透传 `request.signal` 给底层 `fetch` / HTTP 客户端以支持超时、取消与模式切换中断。
+3. 当 `request.body !== null` 时序列化为 JSON 字符串并补充 `Content-Type: application/json`。
+4. 参考实现见 `apps/playground/src/dataSourceExecutor.ts`、`apps/react-playground/src/dataSourceExecutor.ts` 与 `docs/examples/react-core/data-sources.ts`。
 
-补充口径：
+## 3. 标准 IoT HTTP JSON Wire Contract
 
-- pipe 在 display 运行时查询时只会 `trim()`，不会做结构化校验
-- 但 WebSocket `subscribe/unsubscribe` 与 `collectRequiredBindingKeys(doc)` 要求 key 满足严格协议格式
-- 因此对接服务端时，仍应统一使用协议合规 key：`deviceId:propertyId`
+一个数据源连接需同时配置 `deviceList` 与 `deviceRealtime` 两项标准接口，才可用于右侧“设备绑定”面板的设备选择。所有响应必须为 JSON（`application/json` 或 `+json`）且由核心 `validateDeviceEndpointResponse()` 严格校验。
 
-## 3. Server Message v1
+### 3.1 设备列表：`deviceList` (`DataDeviceListItem[]`)
 
-服务端向 connector 返回的标准 message shape：
+用于节点绑定时的虚拟化设备下拉选择（`DeviceSelect`）。返回 JSON 数组：
 
 ```ts
-type BindingValuesServerMessageV1 =
-  | { v: 1; kind: "snapshot"; ts?: number; values: BindingValues }
-  | { v: 1; kind: "patch"; ts?: number; values: Record<string, BindingRuntimeValue> }
-  | { v: 1; kind: "error"; ts?: number; message: string; code?: string };
+export interface DataDeviceListItem {
+  deviceId: string; // 非空字符串，数组内唯一
+  deviceName: string; // 非空字符串
+  ext?: Record<string, JsonValue>; // 可选扩展对象
+}
 ```
 
-字段说明：
+> 注意：`deviceList` 仅表达设备目录身份，**不包含** `runningStatus`；实时运行状态由 `deviceRealtime` 承载。
 
-- `v`：协议版本；当前固定为 `1`
-- `kind`：消息类型；只允许 `snapshot` / `patch` / `error`
-- `ts`：可选时间戳；若存在，必须为 finite number
-- `values`：绑定值映射；value 只允许 `string | number | boolean | null`
-- `message`：错误消息；仅 `kind="error"` 使用
-- `code`：可选错误码；仅 `kind="error"` 使用
-
-语义：
-
-- `snapshot`：全量替换当前 `bindingValues`
-- `patch`：按 key merge 覆盖；`null` 只是把该 key 置为 `null`，不是删除 key
-- `error`：错误通知；默认视为非致命，不要求客户端必须断连
-
-解析说明：
-
-- `parseBindingValuesServerMessageV1(text)` 会校验 message shape
-- parser 会校验 value 类型是否合法
-- parser 不校验 `values` 中每个 key 是否满足 `deviceId:propertyId`
-
-示例：snapshot
+示例响应：
 
 ```json
-{
-  "v": 1,
-  "kind": "snapshot",
-  "ts": 1773814800000,
-  "values": {
-    "CHILLER_01:temp_in": 12.3,
-    "CHILLER_01:temp_out": 7.1,
-    "PUMP_01:running": true
+[
+  {
+    "deviceId": "pump-1",
+    "deviceName": "Pump 1",
+    "ext": { "location": "North Pump Room" }
+  },
+  {
+    "deviceId": "chiller-1",
+    "deviceName": "Chiller 1"
   }
-}
+]
 ```
 
-示例：patch
+### 3.2 设备实时数据：`deviceRealtime` (`DataDeviceRealtimeItem[]`)
 
-```json
-{
-  "v": 1,
-  "kind": "patch",
-  "ts": 1773814801000,
-  "values": {
-    "CHILLER_01:temp_out": 6.8,
-    "PUMP_01:running": false
-  }
-}
-```
-
-示例：error
-
-```json
-{
-  "v": 1,
-  "kind": "error",
-  "ts": 1773814802000,
-  "code": "AUTH_EXPIRED",
-  "message": "Token expired"
-}
-```
-
-## 4. WebSocket Client Message v1
-
-WebSocket connector 向服务端发送的订阅消息：
+用于 `display` 模式实时渲染（测点文本、视觉规则、管道流向）以及 `edit` 模式属性发现（`PropertyCatalogPicker`）。返回 JSON 数组：
 
 ```ts
-type BindingValuesClientMessageV1 =
-  | { v: 1; kind: "subscribe"; ts?: number; keys: string[] }
-  | { v: 1; kind: "unsubscribe"; ts?: number; keys: string[] };
-```
+export interface DataDeviceRealtimeField {
+  key: string; // 非空字符串，同一设备内唯一
+  desc: string; // 非空展示描述
+  valueType: "number" | "string" | "boolean";
+  value: string | number | boolean | null; // 非 null 时必须与 valueType 严格匹配（number 必须有限）
+  unit?: string; // 仅 valueType === "number" 时允许提供
+  valueEnum?: readonly { value: string | number | boolean; desc: string }[]; // 可选枚举映射
+  ext?: Record<string, JsonValue>;
+}
 
-校验规则：
-
-- `keys` 必须是非空数组
-- 每个 key 必须是非空字符串
-- 不允许首尾空白
-- 必须恰好一个 `:`
-- `:` 两侧都不能为空
-
-示例：subscribe
-
-```json
-{
-  "v": 1,
-  "kind": "subscribe",
-  "ts": 1773814800000,
-  "keys": ["CHILLER_01:temp_in", "CHILLER_01:temp_out"]
+export interface DataDeviceRealtimeItem {
+  deviceId: string; // 非空字符串，数组内唯一
+  runningStatus: number; // 整数，必须出现在 runningStatusEnum 中
+  runningStatusEnum: readonly { value: number; desc: string }[];
+  observedAt?: string; // 可选 UTC ISO-8601 时间戳（含合法日历日期校验）
+  data: readonly DataDeviceRealtimeField[];
 }
 ```
 
-示例：unsubscribe
+示例响应：
 
 ```json
-{
-  "v": 1,
-  "kind": "unsubscribe",
-  "ts": 1773814860000,
-  "keys": ["CHILLER_01:temp_out"]
-}
-```
-
-## 5. HTTP Polling Transport Contract
-
-官方 HTTP polling connector 的 transport contract：
-
-- method：`POST`
-- request body：`{}` 或 `{ keys: string[] }`
-- response body：`BindingValuesServerMessageV1`
-- headers：默认带 `content-type: application/json`；宿主可额外传入 `headers`
-
-注意：
-
-- 这里的 request body 是 HTTP connector 的 transport contract
-- 它不是 WebSocket 的 `subscribe/unsubscribe` message shape
-
-示例：请求
-
-```http
-POST /api/runtime/bindings
-Content-Type: application/json
-Authorization: Bearer <token>
-
-{
-  "keys": ["CHILLER_01:temp_in", "CHILLER_01:temp_out"]
-}
-```
-
-示例：响应
-
-```json
-{
-  "v": 1,
-  "kind": "snapshot",
-  "ts": 1773814800000,
-  "values": {
-    "CHILLER_01:temp_in": 12.3,
-    "CHILLER_01:temp_out": 7.1
+[
+  {
+    "deviceId": "pump-1",
+    "runningStatus": 42,
+    "runningStatusEnum": [
+      { "value": 17, "desc": "离线" },
+      { "value": 42, "desc": "运行中" }
+    ],
+    "observedAt": "2026-12-15T00:00:00Z",
+    "data": [
+      {
+        "key": "temperature",
+        "desc": "温度",
+        "valueType": "number",
+        "value": 26.4,
+        "unit": "°C"
+      },
+      {
+        "key": "power",
+        "desc": "开关状态",
+        "valueType": "boolean",
+        "value": true,
+        "valueEnum": [
+          { "value": true, "desc": "开启" },
+          { "value": false, "desc": "关闭" }
+        ]
+      }
+    ]
   }
-}
+]
 ```
 
-HTTP connector 错误类型：
+校验失败时（例如顶层不是数组、重复 `deviceId`、`runningStatus` 不在 `runningStatusEnum` 中、非 `number` 字段带有 `unit` 或非法 `observedAt`），服务会返回带精确 JSON 路径的 `response-device-contract` 问题（例如 `$[0].data[1].unit`）。
 
-- `network`
-- `http`
-- `parse`
-- `protocol`
+## 4. 请求构造、调度与错误语义
 
-### 5.1 示例 HTTP 数据源服务
+- **路径与参数安全**：
+  - `baseUrl` 仅接受 `http:` / `https:`，拒绝内嵌凭证、查询串与片段。
+  - `path` 必须为相对路径，拒绝绝对 URL、协议相对地址 `//`、反斜杠与 `.` / `..` 路径穿越。
+  - 参数支持 `string | number | boolean` 与 `auto | path | query | body` 位置；`GET` 拒绝 `body` 参数；`POST` 必须显式确认 `readOnly: true`。
+- **实时通道调度（`CoreDataService`）**：
+  - **并发队列**：全局最大 4 路并发请求，每条连接单飞去重（single-flight）。
+  - **自动轮询**：仅 `GET` 接口在有活跃订阅者（`display` 模式或宿主 `subscribeNodeDeviceRealtime`）时以默认 `5000 ms` 完成间隔轮询（`DEFAULT_DATA_QUERY_REFRESH_INTERVAL_MS`）。
+  - **只读 `POST`**：仅在手动测试、按需读取（`readDeviceEndpoint`）或显式刷新（`refreshDeviceRealtime`）时执行，不自动轮询或重试。
+  - **退避重试**：`GET` 遇到 HTTP 408 / 429 / 5xx、超时或传输失败时按指数退避重试（上限 `60000 ms`，尊重 `Retry-After` 响应头）。
+  - **认证暂停与恢复**：遇到 HTTP 401 / 403 时进入 `status: "paused"` 并停止轮询，直到宿主更新 `dataAuthRevision`（触发 `setHostCapabilities({ authRevision })`）或显式调用 `refreshDeviceRealtime(connectionId)`。
 
-仓库内提供了一个 Node.js 示例服务用于测试 HTTP polling 与编辑器内 HTTP dataset 配置：
+## 5. 与 2D 画布的运行态与编辑态桥接
+
+### 5.1 `display` 模式多连接隔离与宿主叠加
+
+`projectDataSourceRuntimeValues({ snapshot, realtimeByConnectionId, hostBindingValues })` 产出三份视图：
+
+1. **`bindingValues`**（扁平 `deviceId:propertyId` 映射）：以 `hostBindingValues` 为基底，按连接 ID 稳定排序叠加实时值（含 `${deviceId}:runningStatus` 与各 `field.key`），供 `pipe_path` 流向/速度动画及手动绑定节点消费。
+2. **`nodeBindingValues`**（节点作用域 `nodeId -> propertyId -> value`）：为每个通过 `dataSources.bindings[nodeId]` 绑定的节点建立独立映射（先继承同 `deviceId` 的宿主叠加值，再覆盖所属连接的实时值），彻底隔离多个连接存在相同 `deviceId` 时的串值问题。
+3. **`nodeEnumLabels`**（节点作用域枚举展示文案）：保存匹配当前值的 `runningStatusEnum` / `valueEnum` 的 `desc`；测点文本优先展示枚举文案，而视觉规则与管道流向始终对原始类型值求值。
+
+三者通过 `StageHandle.setBindingValues(bindingValues, nodeBindingValues, nodeEnumLabels)` 下发（仅传入 1 个参数时保持完全向后兼容）。
+
+### 5.2 编辑态属性发现与 `collectRequiredBindingKeys(doc)`
+
+- 选中已通过数据源绑定的节点时，打开测点或视觉规则属性选择器会通过单次 `readDeviceEndpoint(connectionId, "deviceRealtime")` 发现 `runningStatus` 与 `device.data[]`（自动携带 `desc`、`unit`、`valueType`、`valueEnum`），并与宿主 `bindingCatalog`、已观测候选合并去重；接口离线或字段缺失时保留已有配置并给出非阻断提示。
+- 若宿主仍通过 `props.bindingValues` 推送数据，可继续调用 `collectRequiredBindingKeys(doc)` 获取文档需要的 `deviceId:propertyId` 集合（已支持优先读取 `doc.dataSources.bindings[node.id]?.deviceId`）。
+
+## 6. 本地标准 IoT 模拟服务（联调与验收）
+
+仓库内置零第三方依赖的 Node ESM 模拟服务 `scripts/local-data-source-server.mjs`：
 
 ```bash
-pnpm dev:http-dataset-server
+pnpm dev:data-source-server
+pnpm test:data-source-server
 ```
 
-默认监听：`http://127.0.0.1:5177`
-
-常用接口：
-
-- `POST /api/runtime/:tenant`：返回 v1 protocol `snapshot`
-- `GET /api/runtime/:tenant?keys=DEMO_1:temp_in,DEMO_1:temp_out`：GET 版 v1 protocol
-- `GET /api/runtime/:tenant/object`：返回 `{ values }`，用于 object mapping
-- `GET /api/runtime/:tenant/array`：返回 `{ points: [{ key, value }] }`，用于 array mapping
-- `GET /api/runtime/:tenant/error`：返回 v1 protocol error
-
-playground 已将 `/api/runtime` 代理到该服务。点击 `Add HTTP dataset` 后，可在“数据源”的测试变量中填：
-
-```json
-{
-  "tenant": "demo",
-  "token": "demo-token"
-}
-```
-
-## 5.2 HTTP Dataset Config Contract
-
-HTTP dataset config 是编辑器内“数据源”抽屉写入 `EditorDocument.runtimeDatasets` 的 authoring
-metadata。它和上面的 HTTP polling connector 不同：
-
-- 支持 `GET` 与 `POST JSON`
-- 支持 URL / query / headers / JSON body 中的 `${name}` 占位符
-- 支持自动携带 `collectRequiredBindingKeys(doc)` 返回的 keys
-- 支持 v1 协议响应，也支持 object / array 结构化映射
-- 支持多个 dataset 顺序合并，后面的 dataset 覆盖前面同名 key
-
-Vue `EditorShell mode="display"` 会自动读取当前 store 文档里的 enabled datasets 并轮询：
-
-```vue
-<EditorShell mode="display" :runtime-dataset-variables="{ tenant: 'demo', token: 'demo-token' }" />
-```
-
-官方 helper：
-
-```ts
-import {
-  collectRequiredBindingKeys,
-  createRuntimeHttpDatasetConnector,
-  type EditorDocument,
-  type RuntimeDatasetVariableValues,
-} from "@ek-aiot/2d-editor";
-
-function createRuntimeBridge(doc: EditorDocument, variables: RuntimeDatasetVariableValues) {
-  return createRuntimeHttpDatasetConnector({
-    datasets: doc.runtimeDatasets ?? [],
-    variables,
-    keys: collectRequiredBindingKeys(doc),
-    onUpdate(values) {
-      // setBindingValues(values)
-    },
-    onError(error) {
-      console.error("[runtime:dataset]", error);
-    },
-    onConflict(conflicts) {
-      console.warn("[runtime:dataset:conflict]", conflicts);
-    },
-  });
-}
-```
-
-占位符缺失属于 request build error；HTTP 非 2xx 属于 http error；响应 shape 不匹配属于
-mapping/protocol error。宿主应把真实 token、tenant、cookie proxy 参数等放在 `variables` 或
-后端代理中，不要把真实值写回 `runtimeDatasets`。
-
-## 6. WebSocket Transport Contract
-
-官方 WebSocket connector 的 transport contract：
-
-- 建立连接后，若 keys 非空，自动发送 `subscribe`
-- 服务端持续推送 `snapshot` / `patch` / `error`
-- `setKeys(nextKeys)` 时：
-  - 先发送 `unsubscribe(prevKeys)`
-  - 再发送 `subscribe(nextKeys)`
-
-默认重连参数：
-
-- `reconnectBaseDelayMs = 500`
-- `reconnectMaxDelayMs = 30000`
-
-重连语义：
-
-- 指数回退
-- `protocol error` 默认只上报错误，不自动断连
-- 真正触发重连的通常是 `close` 或连接建立失败
-
-示例：连接建立后订阅
-
-```json
-{
-  "v": 1,
-  "kind": "subscribe",
-  "ts": 1773814800000,
-  "keys": ["CHILLER_01:temp_in", "CHILLER_01:temp_out"]
-}
-```
-
-示例：服务端 patch
-
-```json
-{
-  "v": 1,
-  "kind": "patch",
-  "ts": 1773814801000,
-  "values": {
-    "CHILLER_01:temp_out": 6.8
-  }
-}
-```
-
-示例：服务端 error
-
-```json
-{
-  "v": 1,
-  "kind": "error",
-  "ts": 1773814802000,
-  "code": "SUBSCRIBE_FORBIDDEN",
-  "message": "Subscription rejected"
-}
-```
-
-WebSocket connector 错误类型：
-
-- `ws`
-- `parse`
-- `protocol`
-- `client`
-
-## 7. 错误语义与刷新建议
-
-统一理解：
-
-- `onError` 是错误上报通道，不等于自动断连、不等于自动清空当前值
-- `error` message 默认只影响错误处理，不会进入 `bindingValues`
-
-重要建议：
-
-- 初次连接成功后，服务端应先补一帧 `snapshot`
-- 重连成功后，服务端也应先补一帧 `snapshot`
-- keys 集合切换后，也建议服务端补一帧 `snapshot`
-
-原因：
-
-- HTTP / WebSocket connector 都会在内部保留当前 `bindingValues`
-- 如果服务端只持续发送 `patch`，旧 key 可能残留
-
-## 8. 按需订阅：`collectRequiredBindingKeys(doc)`
-
-公开 API：
-
-```ts
-import { collectRequiredBindingKeys, type EditorDocument } from "@ek-aiot/2d-editor";
-
-const keys = collectRequiredBindingKeys(doc);
-```
-
-覆盖范围：
-
-- 节点测点文本
-- 节点 `runtimeStyle.visualRules`
-- pipe 方向 key：`flowBindingKey`
-- pipe 速度 key：`flowSpeedBindingKey`
-
-提取规则：
-
-- 去重
-- 稳定顺序
-- 只返回协议合规 key
-- pipe 仅在 `flowEnabled === true` 时收集 flow key
-- 仅在 `flowSpeedMode === "value"` 时收集 speed key
-
-建议使用时机：
-
-- 文档初次载入后
-- 文档切换后
-- 宿主导入新 JSON 后
-- display 文档结构发生变化后
-
-为什么推荐按需订阅：
-
-- 降低“全量订阅 / 全量轮询”的维护成本
-- 减少无效推送
-- 更容易与 WebSocket `subscribe/unsubscribe` 对接
-
-## 9. 节流建议
-
-默认值：
-
-- HTTP connector：`minFlushIntervalMs = 200`
-- WebSocket connector：`minFlushIntervalMs = 200`
-
-说明：
-
-- connector 会先合并更新，再通过 `onUpdate(values)` 抛给宿主
-- stage 收到新的 `bindingValues` 后不会再做二次节流
-
-建议：
-
-- 常规运行态场景：优先保持默认值 `200`
-- 若后端推送很高频，可按场景提高到 `300~500`
-- 不建议每条 patch 都立即直推 UI
-
-## 10. 最小接入链路
-
-推荐链路：
-
-1. 宿主加载 `EditorDocument`
-2. 宿主调用 `collectRequiredBindingKeys(doc)`
-3. 宿主创建 HTTP 或 WebSocket connector
-4. connector 在 `onUpdate` 中回写宿主的 `bindingValues`
-5. 宿主把 `bindingValues` 传给 `<EditorShell mode="display" />`
-
-更完整的 Vue 集成示例见 [integration.md](./integration.md)。
+- 默认监听：`http://127.0.0.1:4310`（可通过 `HOST` / `PORT` 覆盖）
+- CORS：放行 `GET, POST, OPTIONS` 与 `Content-Type, Authorization, X-API-Key`
+- 路由：
+  - `GET /health`：服务健康检查与场景说明
+  - `GET /api/devices`：返回 `DataDeviceListItem[]`（`pump-1`、`pump-2`、`chiller-1`；支持 `?deviceId=` / `?deviceIds=`）
+  - `GET /api/devices/realtime`：返回带细微动态波动的标准 `DataDeviceRealtimeItem[]`
+  - `GET /api/devices/:id`：单设备实时详情（不存在返回 `404`）
+  - `POST /api/query`：只读 POST 查询（`{ endpoint: "deviceList" | "deviceRealtime", deviceId?, deviceIds? }`）
+- 故障与边界场景（`?scenario=`）：
+  - `slow`（默认延迟 1500ms）
+  - `http-500`
+  - `auth-required`（校验 `X-API-Key: local-fixture-key` 或 `Authorization: Bearer local-fixture-token`，不匹配返回 `401`）
+  - `empty`（返回 `200 []`）
+  - `missing-field`（返回契约不合规 JSON 以验证校验提示）
+  - `business-error`（返回 `422`）
+- Vue 与 React playground 的 Vite 开发服务器均已将 `/local-api` 代理至 `http://127.0.0.1:4310`（去除 `/local-api` 前缀）。

@@ -345,8 +345,13 @@ export function createSetNodeDeviceInfoCommand(
     deviceInfo: projectNodeDeviceInfo(input),
   };
   return issueDocumentCommand({ type: "node.set-device-info" }, intent, (draft, frozenIntent) => {
+    const hasNode = draft.nodes.some((node) => node.id === frozenIntent.nodeId);
+    if (!hasNode) return {};
     const nextNodes = resolveNodesWithDeviceInfo(draft.nodes, frozenIntent);
     if (nextNodes) draft.nodes = nextNodes;
+    if (Object.prototype.hasOwnProperty.call(draft.dataSources.bindings, frozenIntent.nodeId)) {
+      delete draft.dataSources.bindings[frozenIntent.nodeId];
+    }
     return {};
   });
 }

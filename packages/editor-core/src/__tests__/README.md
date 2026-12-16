@@ -7,8 +7,7 @@
 
 - **公开 API**：`public-api-exports.test.ts` 验证包根导出存在，并限制内部/旧 API 泄漏。
 - **文档协议**：`editorDocumentCodec.test.ts` 验证 JSON 解码、规范化、未知字段处理和错误诊断。
-- **运行时协议**：`protocolV1*.test.ts`、`requiredBindingKeys.test.ts` 验证消息协议和绑定 key 聚合。
-- **连接与数据集**：`connectors-behavior.test.ts`、`runtime-datasets-*.test.ts` 验证轮询、WebSocket、请求构造、映射与冲突。
+- **运行时绑定与数据源边界**：`requiredBindingKeys.test.ts`、`data-sources-boundary.test.ts` 验证绑定 key 聚合与 `data-sources/` 零网络/零 DOM 边界；数据源详细单测位于 `src/data-sources/__tests__/`。
 - **物料和工具**：`builtin-materials.test.ts`、`nodeTypes-render-dom.test.ts` 验证内置目录和纯工具。
 - **舞台契约**：`createStage-contract.test.ts`、`stage-exportPng-error-messages.test.ts` 验证公共 handle 和导出错误文案。
 - **渲染兼容**：`nodeTypes-render-dom.test.ts` 验证在 jsdom 环境下的节点类型与 DOM 判断。

@@ -2,6 +2,7 @@ import {
   EditorMode,
   EditorSchemaVersion,
   createDefaultCanvasConfig,
+  createEmptyDataSources,
   type EditorDocument,
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
@@ -77,6 +78,7 @@ function createDocument(): EditorDocument {
     topologicalConnections: [],
     canvas: createDefaultCanvasConfig(),
     nodes: [createNode("node-a"), createNode("node-b")],
+    dataSources: createEmptyDataSources(),
   };
 }
 

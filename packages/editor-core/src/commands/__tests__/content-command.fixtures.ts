@@ -1,16 +1,12 @@
 import { vi } from "vitest";
 
-import {
-  EditorSchemaVersion,
-  MaterialCategory,
-  RuntimeHttpDatasetMethod,
-} from "../../types/schema";
+import type { DataConnection } from "../../data-sources/types";
+import { EditorSchemaVersion, MaterialCategory } from "../../types/schema";
 import type {
   DataBindingItem,
   EditorDocument,
   MaterialItem,
   NodeInstance,
-  RuntimeHttpDataset,
   RuntimeVisualRule,
 } from "../../types/schema";
 
@@ -18,10 +14,8 @@ export const CONTENT_COMMAND_IDS = {
   node: "00000000-0000-4000-8000-000000000001",
   binding: "00000000-0000-4000-8000-000000000002",
   rule: "00000000-0000-4000-8000-000000000003",
-  dataset: "00000000-0000-4000-8000-000000000004",
-  datasetCopy: "00000000-0000-4000-8000-000000000005",
-  queryCopy: "00000000-0000-4000-8000-000000000006",
-  headerCopy: "00000000-0000-4000-8000-000000000007",
+  connection: "00000000-0000-4000-8000-000000000004",
+  connectionCopy: "00000000-0000-4000-8000-000000000005",
 } as const;
 
 export const CONTENT_COMMAND_FACTORY_NAMES = [
@@ -42,12 +36,13 @@ export const CONTENT_COMMAND_FACTORY_NAMES = [
   "createAddNodeVisualRuleCommand",
   "createUpdateNodeVisualRuleCommand",
   "createRemoveNodeVisualRuleCommand",
-  "createAddRuntimeHttpDatasetCommand",
-  "createUpdateRuntimeHttpDatasetCommand",
-  "createDuplicateRuntimeHttpDatasetCommand",
-  "createRemoveRuntimeHttpDatasetCommand",
-  "createSetRuntimeHttpDatasetEnabledCommand",
-  "createReorderRuntimeHttpDatasetCommand",
+  "createCreateDataConnectionCommand",
+  "createUpdateDataConnectionCommand",
+  "createDuplicateDataConnectionCommand",
+  "createDeleteDataConnectionCommand",
+  "createSaveDataDeviceEndpointCommand",
+  "createSetNodeDeviceBindingCommand",
+  "createClearNodeDeviceBindingCommand",
   "createReplaceDocumentCommand",
 ] as const;
 
@@ -120,23 +115,28 @@ export function buildContentNode(id = "node-seed"): NodeInstance {
   };
 }
 
-export function buildContentDataset(id = "dataset-seed"): RuntimeHttpDataset {
+export function buildContentConnection(id = "conn-seed"): DataConnection {
   return {
     id,
-    name: `Dataset ${id}`,
-    enabled: true,
-    request: {
-      method: RuntimeHttpDatasetMethod.POST,
-      url: `https://example.com/${id}`,
-      query: [{ id: `${id}-query`, key: "site", value: "plant-a", enabled: true }],
-      headers: [{ id: `${id}-header`, key: "Authorization", value: "Bearer token", enabled: true }],
-      bodyJson: "{}",
-      includeRequiredKeys: true,
-      requiredKeysParamName: "keys",
-      intervalMs: 5000,
-      timeoutMs: 3000,
+    name: `Connection ${id}`,
+    baseUrl: `https://example.com/${id}`,
+    auth: { kind: "none" },
+    headers: { "X-Site": "plant-a" },
+    timeoutMs: 8_000,
+    deviceEndpoints: {
+      deviceList: {
+        method: "GET",
+        readOnly: true,
+        path: "/api/devices",
+        parameters: [],
+      },
+      deviceRealtime: {
+        method: "GET",
+        readOnly: true,
+        path: "/api/devices/realtime",
+        parameters: [],
+      },
     },
-    mapping: { mode: "v1" },
   };
 }
 
@@ -157,7 +157,13 @@ export function buildComplexContentDocument(): EditorDocument {
       },
     },
     nodes: [buildContentNode()],
-    runtimeDatasets: [buildContentDataset(), buildContentDataset("dataset-other")],
+    dataSources: {
+      connections: {
+        "conn-seed": buildContentConnection("conn-seed"),
+        "conn-other": buildContentConnection("conn-other"),
+      },
+      bindings: {},
+    },
   };
 }
 
@@ -185,7 +191,12 @@ export function buildContentReplacementDocument(): EditorDocument {
       },
     },
     nodes: [node],
-    runtimeDatasets: [buildContentDataset("dataset-imported")],
+    dataSources: {
+      connections: {
+        "conn-imported": buildContentConnection("conn-imported"),
+      },
+      bindings: {},
+    },
   };
 }
 

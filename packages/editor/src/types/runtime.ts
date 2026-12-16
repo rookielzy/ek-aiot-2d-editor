@@ -1,1 +1,6 @@
-export type { BindingRuntimeValue, BindingValues } from "@ek-aiot/2d-editor-core";
+export type {
+  BindingRuntimeValue,
+  BindingValues,
+  NodeBindingEnumLabels,
+  NodeBindingValues,
+} from "@ek-aiot/2d-editor-core";

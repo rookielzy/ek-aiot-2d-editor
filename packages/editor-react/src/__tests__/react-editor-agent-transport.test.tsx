@@ -10,7 +10,7 @@ vi.mock("../CanvasHost", () => ({ CanvasHost: () => <main /> }));
 vi.mock("../components/EditorToolbar", () => ({ EditorToolbar: () => <header /> }));
 vi.mock("../components/MaterialPanel", () => ({ MaterialPanel: () => <aside /> }));
 vi.mock("../components/RightSidebar", () => ({ RightSidebar: () => <aside /> }));
-vi.mock("../components/datasets/DataSourcesDrawer", () => ({ DataSourcesDrawer: () => null }));
+vi.mock("../components/dataSources/DataSourcesPanel", () => ({ DataSourcesPanel: () => null }));
 
 describe("ReactEditorShell real Agent Transport boundary", () => {
   it("sends and steers, commits a real pipe before its receipt, and preserves the active turn across panel changes", async () => {

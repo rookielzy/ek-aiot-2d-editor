@@ -54,6 +54,7 @@ function buildDocument(): EditorDocument {
       },
     },
     nodes: [buildNode("node-1")],
+    dataSources: { connections: {}, bindings: {} },
   };
 }
 

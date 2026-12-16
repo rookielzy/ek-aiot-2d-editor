@@ -90,6 +90,7 @@ function createDocWithNode(x: number, y: number): EditorDocument {
     schemaVersion: EditorSchemaVersion,
     canvas: createDefaultCanvasConfig(),
     topologicalConnections: [],
+    dataSources: { connections: {}, bindings: {} },
     nodes: [
       {
         id: "node-out",
@@ -559,6 +560,7 @@ describe("Vue EditorShell canvas underlay management", () => {
         schemaVersion: EditorSchemaVersion,
         canvas: createDefaultCanvasConfig(),
         topologicalConnections: [],
+        dataSources: { connections: {}, bindings: {} },
         nodes: [],
       },
       "switch-doc",

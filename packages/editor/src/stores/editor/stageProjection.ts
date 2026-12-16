@@ -73,6 +73,7 @@ function projectCanvas(
   const canvas = cloneEditorDocument({
     schemaVersion: document.schemaVersion,
     topologicalConnections: document.topologicalConnections,
+    dataSources: document.dataSources,
     canvas: document.canvas,
     nodes: [],
   }).canvas;
@@ -92,6 +93,7 @@ function projectNode(
   const node = cloneEditorDocument({
     schemaVersion: document.schemaVersion,
     topologicalConnections: document.topologicalConnections,
+    dataSources: document.dataSources,
     canvas: document.canvas,
     nodes: [source],
   }).nodes[0];

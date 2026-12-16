@@ -29,6 +29,7 @@ import type {
   ReadonlyEditorDocument,
 } from "../commands/types";
 import type { ResolvedHistoryTarget, ResolvedHistoryTargets } from "../commands/history";
+import { createEmptyDataSources } from "../data-sources/defaults";
 import type { EditorTool as EditorToolValue } from "../types/interaction";
 import { EditorSchemaVersion, type EditorDocument, type MaterialItem } from "../types/schema";
 
@@ -141,6 +142,7 @@ function createDefaultDocument(): EditorDocument {
     topologicalConnections: [],
     canvas: createDefaultCanvasConfig(),
     nodes: [],
+    dataSources: createEmptyDataSources(),
   };
 }
 
@@ -478,6 +480,7 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
       command = createPasteNodesCommand({
         nodes: clipboard.nodes,
         topologicalConnections: clipboard.topologicalConnections,
+        ...(clipboard.dataSources !== undefined ? { dataSources: clipboard.dataSources } : {}),
         pasteCount: clipboard.pasteCount,
       });
     } catch {

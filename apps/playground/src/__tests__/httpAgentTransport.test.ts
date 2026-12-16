@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { AGENT_TOOL_CATALOG_VERSION, type AgentEventSubscriber } from "@ek-aiot/agent-protocol";
+import { EditorSchemaVersion, createEmptyDataSources } from "@ek-aiot/2d-editor-core";
 
 import { createHttpAgentConfig, createHttpAgentTransport } from "../httpAgentTransport";
 
@@ -199,7 +200,7 @@ describe("HTTP/SSE Agent transport", () => {
       beforeRevision: 2,
       afterRevision: 3,
       document: {
-        schemaVersion: 3,
+        schemaVersion: EditorSchemaVersion,
         canvas: {
           sizeMode: "fixed",
           fixedSize: { width: 1920, height: 1080 },
@@ -214,6 +215,7 @@ describe("HTTP/SSE Agent transport", () => {
         },
         nodes: [],
         topologicalConnections: [],
+        dataSources: createEmptyDataSources(),
       },
     });
     expect(commit).toEqual({

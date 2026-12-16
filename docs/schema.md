@@ -5,30 +5,32 @@
 
 ## Schema 版本
 
-- 当前 canonical 版本：`EditorSchemaVersion = 3`
-- 导入时：`parseEditorDocumentJson()` 接受 v1、v2 或 v3；导出始终是 canonical v3
-  - v1 会迁移为没有端口快照、`topologicalConnections: []` 且没有 `canvas.underlay` 的 v3
-  - v2 会迁移为没有 `canvas.underlay` 的 v3（v2 文档中的 `canvas.underlay` 与其他未知字段一样被丢弃）
-- v2、v3 必须显式包含 `topologicalConnections`；没有拓扑时使用空集合
-- 引入画布底图时升到 v3（ADR-0075）：旧版编辑器会明确拒绝 v3 文档，而不是在重新保存时悄悄丢弃底图
+- 当前 canonical 版本：`EditorSchemaVersion = 4`
+- 导入时：`parseEditorDocumentJson()` 接受 v1、v2、v3 或 v4；导出始终是 canonical v4
+  - v1 会迁移为没有端口快照、`topologicalConnections: []`、没有 `canvas.underlay`、且 `dataSources: { connections: {}, bindings: {} }` 的 v4
+  - v2 会迁移为没有 `canvas.underlay`、且 `dataSources: { connections: {}, bindings: {} }` 的 v4
+  - v3 会保留 `canvas.underlay`（如存在）、忽略旧版 `runtimeDatasets` 并迁移为 `dataSources: { connections: {}, bindings: {} }` 的 v4
+  - v4 中若省略 `dataSources` 会规范化为 `{ connections: {}, bindings: {} }`；规范导出始终包含 `dataSources`
+- v2、v3、v4 必须显式包含 `topologicalConnections`；没有拓扑时使用空集合
+- 引入画布底图时升到 v3（ADR-0075）；引入标准数据源与设备绑定模型 `dataSources` 时升到 v4（ADR-0077）：旧版编辑器会明确拒绝 v4 文档，而不是在重新保存时悄悄丢弃 `dataSources`
 
 ## 顶层文档：`EditorDocument`
 
 字段：
 
-- `schemaVersion: 3`
+- `schemaVersion: 4`
 - `canvas: CanvasConfig`
 - `nodes: NodeInstance[]`
 - `topologicalConnections: TopologicalConnection[]`
-- `runtimeDatasets?: RuntimeHttpDataset[]`
+- `dataSources: EditorDataSources`
 
-刻意不包含（导出不污染编辑器临时态）：
+刻意不包含（导出不污染编辑器临时态，且绝不泄露密钥）：
 
 - selection
 - history（undo/redo）
 - clipboard
-- `bindingValues` 真实值
-- HTTP 数据源测试时填写的 token / tenant / cookie 等会话变量真实值
+- `bindingValues` 真实值与实时遥测响应
+- 明文 Bearer Token / API Key 密钥（仅保存 `credentialRef`）、测试参数会话覆盖值与瞬态 `deviceName` 缓存
 
 ## 画布：`CanvasConfig`
 
@@ -277,58 +279,64 @@ material 定义变化不会修改、补全或重新解释已保存节点的端�
 - 运行态真实值 `bindingValues` 不属于 `EditorDocument`
 - 它由宿主在 `display` 模式通过 `bindingKey = deviceId:propertyId` 注入
 
-## HTTP 数据源：`runtimeDatasets?`
+## 数据源与设备绑定：`dataSources`
 
-`runtimeDatasets` 是文档级可选字段，用于保存作者配置的 HTTP 数据源定义。它属于可序列化
-authoring metadata，会随 JSON 导入/导出；但数据源测试变量值、生产环境 token、以及运行态
-`bindingValues` 仍然不进入文档。
+`dataSources` 是 Schema v4 顶层必填字段（ADR-0077），保存文档级 HTTP JSON 数据源连接定义与节点设备绑定关系。文档中绝不保存明文密钥、实时遥测数据、测试参数会话覆盖值或瞬态设备名称缓存。
 
-字段：
+```ts
+interface EditorDataSources {
+  connections: Record<string, DataConnection>;
+  bindings: Record<string, NodeDeviceBinding>;
+}
+```
 
-- `id: string`
-- `name: string`
-- `enabled: boolean`
-- `request: RuntimeHttpDatasetRequest`
-- `mapping: RuntimeHttpDatasetMapping`
+### `DataConnection`
 
-### `RuntimeHttpDatasetRequest`
+保存在 `dataSources.connections[connectionId]` 中（记录键必须等于 `connection.id`）：
+
+- `id: string`：非空且在 `connections` 内唯一（拒绝 `__proto__` / `constructor` / `prototype`）
+- `name: string`：非空且规范化后在 `connections` 内唯一
+- `baseUrl: string`：绝对 `http://` 或 `https://` 地址，不允许嵌入 `user:pass@`、查询字符串 `?`、片段 `#` 或控制字符
+- `auth: DataConnectionAuth`：
+  - `{ kind: "none" }`
+  - `{ kind: "bearer", credentialRef: string }`
+  - `{ kind: "api-key", credentialRef: string, headerName: string }`（`headerName` 默认 `"X-API-Key"`，需为合法 HTTP header token）
+- `headers: Record<string, string>`：随每次请求发送的非秘密公共请求头；禁止包含保留认证头（`authorization`、`cookie`、`proxy-authorization`、`set-cookie`）或与当前 `api-key` `headerName` 冲突（大小写不敏感）
+- `timeoutMs: number`：正整数，范围 `1..600000`（默认 `10000`）
+- `deviceEndpoints?: Partial<Record<"deviceList" | "deviceRealtime", DataDeviceEndpointRequest>>`：标准 IoT 设备列表与实时数据接口配置
+
+### `DataDeviceEndpointRequest` 与 `DataQueryParameterDraft`
 
 - `method: "GET" | "POST"`
-- `url: string`：支持 `${name}` 占位符
-- `query: RuntimeHttpDatasetEntry[]`
-- `headers: RuntimeHttpDatasetEntry[]`
-- `bodyJson?: string`：仅 POST 使用；必须是 JSON object 文本
-- `includeRequiredKeys: boolean`：是否自动携带 `collectRequiredBindingKeys(doc)` 的结果
-- `requiredKeysParamName: string`：默认 `"keys"`
-- `intervalMs: number`
-- `timeoutMs: number`
+- `readOnly: boolean`：`POST` 必须显式为 `true`（仅允许只读查询，禁止用于设备控制，且不会自动轮询）
+- `path: string`：相对路径（禁止绝对 URL、协议相对 `//`、反斜杠 `\`、控制字符及 `.` / `..` 路径穿越片段）
+- `parameters: DataQueryParameterDraft[]`：
+  - `name: string`（唯一且合法标识符）
+  - `type: "string" | "number" | "boolean"`
+  - `location?: "auto" | "path" | "query" | "body"`（`GET` 拒绝 `body`；`path` 占位符 `{name}` 必须与定义双向匹配）
+  - `defaultValue?: string | number | boolean`（可选；类型必须与 `type` 一致）
 
-`RuntimeHttpDatasetEntry`：
+### `NodeDeviceBinding`
 
-- `id: string`
-- `key: string`
-- `value: string`：支持 `${name}` 占位符
-- `enabled: boolean`
+保存在 `dataSources.bindings[nodeId]` 中（封闭三元组，记录键必须等于 `binding.nodeId`）：
 
-### `RuntimeHttpDatasetMapping`
+- `nodeId: string`：必须指向 `nodes` 中已存在且可绑定的节点（禁止绑定 `pipe_path` 与 `connection_route`）
+- `connectionId: string`：非空数据源连接 ID（允许导入时存在悬空 `connectionId`，不阻断打开文档，并在属性面板呈现降级提示与“打开数据源管理”入口）
+- `deviceId: string`：非空设备 ID（不持久化瞬态 `deviceName`）
 
-- `{ mode: "v1" }`：响应体使用 Runtime 数据协议 v1
-- `{ mode: "object", objectPath: string }`：读取对象路径，将对象字段转成 `bindingValues`
-- `{ mode: "array", arrayPath: string, keyField: string, valueField: string }`：读取数组路径，
-  每个元素按 key/value 字段转成 `bindingValues`
+与 `node.businessData.deviceInfo` 的共存与同步规则：
 
-结构化路径是受限的点号路径，例如 `data.values`、`items`、`value`。第一版不支持 JS、
-JSONPath filter、通配符或表达式。
+- 通过 `createSetNodeDeviceBindingCommand` 建立绑定时，自动同步 `node.businessData.deviceInfo = { isBound: true, deviceId }`
+- 通过 `createClearNodeDeviceBindingCommand` 解绑时，删除 `dataSources.bindings[nodeId]` 并重置 `deviceInfo = { isBound: false }`，同时保留节点已配置的 `dataBindings` 与 `runtimeStyle.visualRules`
+- 通过 `createSetNodeDeviceInfoCommand` 手动或从宿主 `bindingCatalog` 绑定时，自动移除该节点的 `dataSources.bindings[nodeId]`，保证每个节点只处于“数据源绑定 / 手动或目录绑定 / 未绑定”三者之一
+- 删除节点会自动级联清理其 `dataSources.bindings[nodeId]`（支持撤销恢复）；复制/粘贴节点子图会自动提取所引用连接并按结构去重合并，保留绑定关系并提示副本仍关联同一设备
+- 正在被 `bindings` 引用的连接无法直接删除（命令返回 `domainError.code = "data-connection-in-use"`）
 
-运行边界：
+运行与安全边界：
 
-- Vue `EditorShell mode="display"` 会为当前 store 文档内 enabled `runtimeDatasets` 自动轮询
-- 宿主通过 `runtimeDatasetVariables` 注入 `${tenant}`、`${token}` 等真实变量值；这些值不进入
-  schema
-- React / framework-free core 场景由宿主读取文档、注入变量、创建官方 helper，并把合并后的
-  `bindingValues` 传给渲染层
-- 多个 enabled dataset 映射出相同 key 时，UI 会提示冲突；运行 helper 合并时按 dataset 顺序
-  后者覆盖前者
+- `@ek-aiot/2d-editor-core` 不内置 `fetch`；宿主向 `EditorShell` / `ReactEditorShell`（或 `createCoreDataService`）注入 `dataRequestExecutor`、`dataCredentials`、`dataAuthRevision`、`dataMaxResponseBytes`
+- 仅 `display` 模式自动订阅已绑定连接的 `deviceRealtime`（`GET` 5s 间隔，`POST` 仅按需）；`edit` / `preview` 零后台轮询
+- 详细接口 wire contract 与调度规则见 `./data-protocol.md`
 
 ## 测点：`DataBindingItem`
 
@@ -360,14 +368,13 @@ JSONPath filter、通配符或表达式。
   - `canvas.grid.size`：`4..512`
   - `canvas.grid.opacity`：`0..1`
   - `canvas.grid.strokeWidth`：`1..8`
-  - `canvas.underlay`（仅 v3）：`kind` 为 `"pdf"`；`src` 非空；`page` 为 `>= 1` 的整数；
+  - `canvas.underlay`（v3/v4）：`kind` 为 `"pdf"`；`src` 非空；`page` 为 `>= 1` 的整数；
     `pageSize.width/height` 为正数；`width/height` 为 `1..16384` 的整数；`opacity` 为 `0..1`；
     `visible` 为布尔值；`fileName` 可选，存在时为字符串。错误路径形如
     `canvas.underlay.opacity`、`canvas.underlay.pageSize.width`
   - `binding.format.precision`：`0..6`
-  - `runtimeDatasets[].request.method`：`GET | POST`
-  - `runtimeDatasets[].request.intervalMs/timeoutMs`：正数
-  - `runtimeDatasets[].mapping.mode`：`v1 | object | array`
+  - `dataSources.connections[id]`：`baseUrl` 必须是无内嵌凭证/无查询串的 HTTP(S) URL；`timeoutMs` 为 `1..600000` 整数；`auth` 必须合法；`headers` 禁止保留认证头与原型污染键；`deviceEndpoints.deviceList` / `deviceRealtime` 校验方法、`POST` 的 `readOnly === true`、相对安全路径及参数定义
+  - `dataSources.bindings[nodeId]`：`nodeId` 必须指向存在且可绑定的节点，`connectionId` 与 `deviceId` 非空（允许悬空 `connectionId` 以降级保留）
 
 ## 示例 JSON（最小可用）
 
@@ -375,7 +382,7 @@ JSONPath filter、通配符或表达式。
 
 ```json
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "canvas": {
     "sizeMode": "fit",
     "fixedSize": { "width": 1920, "height": 1080 },
@@ -502,6 +509,39 @@ JSONPath filter、通配符或表达式。
       "businessData": { "deviceInfo": { "isBound": false }, "dataBindings": [] }
     }
   ],
-  "topologicalConnections": []
+  "topologicalConnections": [],
+  "dataSources": {
+    "connections": {
+      "conn-plant-1": {
+        "id": "conn-plant-1",
+        "name": "Plant IoT",
+        "baseUrl": "https://iot.example.com",
+        "auth": { "kind": "bearer", "credentialRef": "plant-bearer" },
+        "headers": {},
+        "timeoutMs": 10000,
+        "deviceEndpoints": {
+          "deviceList": {
+            "method": "GET",
+            "readOnly": true,
+            "path": "/api/devices",
+            "parameters": []
+          },
+          "deviceRealtime": {
+            "method": "GET",
+            "readOnly": true,
+            "path": "/api/devices/realtime",
+            "parameters": []
+          }
+        }
+      }
+    },
+    "bindings": {
+      "node-uuid-1": {
+        "nodeId": "node-uuid-1",
+        "connectionId": "conn-plant-1",
+        "deviceId": "TOWER_01"
+      }
+    }
+  }
 }
 ```

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, nextTick } from "vue";
+import { getNodeDeviceBinding, type CatalogProperty } from "@ek-aiot/2d-editor-core";
 
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance } from "../../../../types/schema";
 import PropertyCatalogPicker from "./PropertyCatalogPicker.vue";
-import type { CatalogProperty } from "@ek-aiot/2d-editor-core";
 import DataBindingCard from "./DataBindingCard.vue";
 import { Button } from "../../../../components/ui/button";
 
@@ -18,7 +18,17 @@ const props = defineProps<{
 const store = useEditorScopedStore();
 const uiRuntime = useEditorUiRuntime();
 
-const enabled = computed(() => props.editable && props.node.businessData.deviceInfo.isBound);
+const nodeDataSourceBinding = computed(() => {
+  void store.documentRevision;
+  return getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id);
+});
+const deviceBound = computed(() =>
+  Boolean(nodeDataSourceBinding.value || props.node.businessData.deviceInfo.isBound),
+);
+const deviceId = computed(
+  () => nodeDataSourceBinding.value?.deviceId ?? props.node.businessData.deviceInfo.deviceId ?? "",
+);
+const enabled = computed(() => props.editable && deviceBound.value);
 const dataBindingsMessages = computed(() => uiRuntime.messages.dataBindings);
 const adding = ref(false);
 const heading = ref<HTMLDivElement>();
@@ -36,8 +46,14 @@ function select(item: CatalogProperty): void {
     store.selectedNodeIds[0] !== props.node.id
   )
     return;
-  const device = store.nodes.find((node) => node.id === props.node.id)?.businessData.deviceInfo;
-  if (!device?.isBound || device.deviceId !== props.node.businessData.deviceInfo.deviceId) return;
+  const currentNode = store.nodes.find((node) => node.id === props.node.id);
+  const currentBinding = getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id);
+  const currentDeviceId = currentBinding?.deviceId ?? currentNode?.businessData.deviceInfo.deviceId;
+  if (
+    (!currentBinding && !currentNode?.businessData.deviceInfo.isBound) ||
+    currentDeviceId !== deviceId.value
+  )
+    return;
   store.addNodeDataBinding({
     nodeId: props.node.id,
     propertyName: item.name?.trim() || uiRuntime.messages.defaults.newBindingName,
@@ -61,7 +77,7 @@ function onRemove(bindingId: string): void {
       </Button>
     </div>
 
-    <div v-if="!props.node.businessData.deviceInfo.isBound" class="mt-1" :class="ui.helperText">
+    <div v-if="!deviceBound" class="mt-1" :class="ui.helperText">
       {{ dataBindingsMessages.bindDeviceFirst }}
     </div>
     <div v-else-if="!props.editable" class="mt-1" :class="ui.helperText">
@@ -70,7 +86,8 @@ function onRemove(bindingId: string): void {
 
     <PropertyCatalogPicker
       v-if="adding && enabled"
-      :device-id="node.businessData.deviceInfo.deviceId ?? ''"
+      :device-id="deviceId"
+      :connection-id="nodeDataSourceBinding?.connectionId ?? null"
       property-id=""
       name=""
       :editable="enabled"
@@ -88,7 +105,8 @@ function onRemove(bindingId: string): void {
         :key="binding.id"
         :binding="binding"
         :node-id="node.id"
-        :device-id="node.businessData.deviceInfo.deviceId ?? ''"
+        :device-id="deviceId"
+        :connection-id="nodeDataSourceBinding?.connectionId ?? null"
         :enabled="enabled"
         :on-remove="onRemove"
       />

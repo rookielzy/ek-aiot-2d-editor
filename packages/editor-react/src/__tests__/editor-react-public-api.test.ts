@@ -91,9 +91,27 @@ describe("editor-react public api", () => {
     expect(record.useEditorController).toBeTypeOf("function");
     expect(record.useEditorSnapshot).toBeTypeOf("function");
     expect(record.useEditorHotkeys).toBeTypeOf("function");
-    expect(record.createRuntimeHttpDatasetConnector).toBeTypeOf("function");
-    expect(record.RuntimeHttpDatasetMethod).toBeTypeOf("object");
-    expect(record.RuntimeHttpDatasetMappingMode).toBeTypeOf("object");
+    expect(record.createCoreDataService).toBe(core.createCoreDataService);
+    expect(record.CoreDataService).toBe(core.CoreDataService);
+    expect(record.createEmptyDataSources).toBe(core.createEmptyDataSources);
+    expect(record.DataSourceCommandErrorCode).toBe(core.DataSourceCommandErrorCode);
+    expect(record.createCreateDataConnectionCommand).toBe(core.createCreateDataConnectionCommand);
+    expect(record.createUpdateDataConnectionCommand).toBe(core.createUpdateDataConnectionCommand);
+    expect(record.createDuplicateDataConnectionCommand).toBe(
+      core.createDuplicateDataConnectionCommand,
+    );
+    expect(record.createDeleteDataConnectionCommand).toBe(core.createDeleteDataConnectionCommand);
+    expect(record.createSaveDataDeviceEndpointCommand).toBe(
+      core.createSaveDataDeviceEndpointCommand,
+    );
+    expect(record.createSetNodeDeviceBindingCommand).toBe(core.createSetNodeDeviceBindingCommand);
+    expect(record.createClearNodeDeviceBindingCommand).toBe(
+      core.createClearNodeDeviceBindingCommand,
+    );
+    expect(record.projectDataSourceRuntimeValues).toBe(core.projectDataSourceRuntimeValues);
+    expect(record.deviceRealtimeToCatalogProperties).toBe(core.deviceRealtimeToCatalogProperties);
+    expect(record.collectBoundDataConnectionIds).toBe(core.collectBoundDataConnectionIds);
+    expect(record.buildDataSourcesWorkspaceModel).toBe(core.buildDataSourcesWorkspaceModel);
     expect(record.setMaterialDragPayload).toBeTypeOf("function");
     expect(record.getMaterialDragPayload).toBeTypeOf("function");
     expect(record.MATERIAL_DND_MIME_TYPE).toBeTypeOf("string");
@@ -129,6 +147,9 @@ describe("editor-react public api", () => {
       "cancelEditorControllerStagePreview",
       "useGeometryDraft",
       "useRuntimeRuleDraft",
+      "createRuntimeHttpDatasetConnector",
+      "RuntimeHttpDatasetMethod",
+      "RuntimeHttpDatasetMappingMode",
     ];
     for (const key of forbidden) {
       expect(record[key]).toBeUndefined();

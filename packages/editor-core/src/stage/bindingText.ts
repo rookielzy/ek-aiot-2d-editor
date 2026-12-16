@@ -50,15 +50,45 @@ export function formatBindingRuntimeText(params: {
   deviceId?: string;
   binding: DataBindingItem;
   bindingValues: BindingValues;
+  nodeValues?: Readonly<Record<string, BindingRuntimeValue>>;
+  nodeEnumLabels?: Readonly<Record<string, string>>;
 }): string {
-  const { mode, deviceId, binding, bindingValues } = params;
+  const { mode, deviceId, binding, bindingValues, nodeValues, nodeEnumLabels } = params;
   if (mode !== EditorMode.DISPLAY) return formatBindingPreviewText(binding);
 
-  const bindingKey = buildBindingKey({ deviceId, propertyId: binding.propertyId });
-  const valueText = resolveRuntimeValueText({
-    value: bindingKey ? bindingValues[bindingKey] : undefined,
-    precision: binding.format.precision,
-  });
+  const propertyId = binding.propertyId.trim();
+  const hasNodeScope = nodeValues !== undefined;
+  const hasNodeValue =
+    hasNodeScope &&
+    propertyId.length > 0 &&
+    Object.prototype.hasOwnProperty.call(nodeValues, propertyId);
+  const bindingKey = hasNodeScope
+    ? null
+    : buildBindingKey({ deviceId, propertyId: binding.propertyId });
+  const rawValue = hasNodeScope
+    ? hasNodeValue
+      ? nodeValues[propertyId]
+      : undefined
+    : bindingKey && Object.prototype.hasOwnProperty.call(bindingValues, bindingKey)
+      ? bindingValues[bindingKey]
+      : undefined;
+
+  const enumLabel =
+    hasNodeValue &&
+    rawValue !== null &&
+    rawValue !== undefined &&
+    nodeEnumLabels !== undefined &&
+    Object.prototype.hasOwnProperty.call(nodeEnumLabels, propertyId)
+      ? nodeEnumLabels[propertyId]
+      : undefined;
+
+  const valueText =
+    enumLabel !== undefined && enumLabel.trim().length > 0
+      ? enumLabel
+      : resolveRuntimeValueText({
+          value: rawValue,
+          precision: binding.format.precision,
+        });
 
   return `${getPrefix(binding)}${valueText}${getUnit(binding)}${getSuffix(binding)}`;
 }

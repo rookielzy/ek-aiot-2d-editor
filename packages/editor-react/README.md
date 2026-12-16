@@ -75,13 +75,14 @@ export function App() {
 - 提供可订阅的 `createEditorController`（snapshot + subscribe + actions）
 - 提供 React 侧注入与订阅：`EditorControllerProvider`、`useEditorController`、`useEditorSnapshot`
 - 提供 `CanvasHost`，把 controller snapshot 同步到 core `StageHandle`
-- 提供 `ReactEditorShell`、`EditorToolbar` 和 `useEditorHotkeys`
-- Toolbar 覆盖工具切换、undo/redo、内部 clipboard、delete、JSON 导入导出、PNG 导出和视图控制
+- 提供 `ReactEditorShell`、`EditorToolbar`、`DataSourcesPanel`（含原生 `<dialog>` 连接表单、标准接口测试器与虚拟化 `DeviceSelect`）和 `useEditorHotkeys`
+- 支持宿主注入 `dataRequestExecutor`、`dataCredentials`、`dataAuthRevision`、`dataMaxResponseBytes` 及 `shellRef` 只读 `dataService` 入口；`display` 模式下自动订阅已绑定连接的 `deviceRealtime` 并与宿主 `bindingValues` 叠加
+- Toolbar 覆盖工具切换、数据源面板切换、undo/redo、内部 clipboard、delete、JSON 导入导出、PNG 导出和视图控制
 - MaterialPanel 覆盖 React-local 基础物料、宿主物料合并和 material drag payload
-- RightSidebar 覆盖画布/snapping、节点外观/几何、图层、多选、管道样式、设备/数据绑定和运行态规则
+- RightSidebar 覆盖画布/snapping、节点外观/几何、图层、多选、管道样式、数据源设备绑定/属性发现和运行态规则
 - draft 输入遵循 focus/input/blur/Enter/Escape 行为，并在选择或只读态变化时同步回 snapshot
 - 提供稳定的 CSS 出口：`@ek-aiot/2d-editor-react/style.css`
-- 提供 `apps/react-playground` 作为本地浏览器验证面，覆盖 mode/layout/hotkeys/bindingValues/materials/materialMergeStrategy/sample reset
+- 提供 `apps/react-playground` 作为本地浏览器验证面（配合 `pnpm dev:data-source-server` 联调标准 IoT 数据源），覆盖 mode/layout/hotkeys/bindingValues/dataSources/materials/materialMergeStrategy/sample reset
 
 ## 行为边界
 

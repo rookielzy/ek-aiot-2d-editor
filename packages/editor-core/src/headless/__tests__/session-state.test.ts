@@ -53,6 +53,7 @@ function buildDocument(nodes: NodeInstance[]): ReadonlyEditorDocument {
       },
     },
     nodes,
+    dataSources: { connections: {}, bindings: {} },
   };
 }
 

@@ -1,3 +1,5 @@
+import type { EditorDataSources } from "../data-sources/types";
+
 export const MaterialCategory = {
   HVAC: "hvac",
   ELECTRICAL: "electrical",
@@ -15,65 +17,6 @@ export type MaterialRenderType =
   | "polygon"
   | "text"
   | "pipe_path";
-
-export const RuntimeHttpDatasetMethod = {
-  GET: "GET",
-  POST: "POST",
-} as const;
-
-export type RuntimeHttpDatasetMethod =
-  (typeof RuntimeHttpDatasetMethod)[keyof typeof RuntimeHttpDatasetMethod];
-
-export const RuntimeHttpDatasetMappingMode = {
-  V1: "v1",
-  OBJECT: "object",
-  ARRAY: "array",
-} as const;
-
-export type RuntimeHttpDatasetMappingMode =
-  (typeof RuntimeHttpDatasetMappingMode)[keyof typeof RuntimeHttpDatasetMappingMode];
-
-export interface RuntimeHttpDatasetEntry {
-  id: string;
-  key: string;
-  value: string;
-  enabled: boolean;
-}
-
-export type RuntimeHttpDatasetMapping =
-  | {
-      mode: "v1";
-    }
-  | {
-      mode: "object";
-      objectPath: string;
-    }
-  | {
-      mode: "array";
-      arrayPath: string;
-      keyField: string;
-      valueField: string;
-    };
-
-export interface RuntimeHttpDatasetRequest {
-  method: RuntimeHttpDatasetMethod;
-  url: string;
-  query: RuntimeHttpDatasetEntry[];
-  headers: RuntimeHttpDatasetEntry[];
-  bodyJson?: string;
-  includeRequiredKeys: boolean;
-  requiredKeysParamName: string;
-  intervalMs: number;
-  timeoutMs: number;
-}
-
-export interface RuntimeHttpDataset {
-  id: string;
-  name: string;
-  enabled: boolean;
-  request: RuntimeHttpDatasetRequest;
-  mapping: RuntimeHttpDatasetMapping;
-}
 
 export interface PipePoint {
   x: number;
@@ -408,7 +351,7 @@ export interface TopologicalConnection {
   routeNodeId: string;
 }
 
-export const EditorSchemaVersion = 3 as const;
+export const EditorSchemaVersion = 4 as const;
 export type EditorSchemaVersion = typeof EditorSchemaVersion;
 
 export interface EditorDocument {
@@ -416,5 +359,5 @@ export interface EditorDocument {
   canvas: CanvasConfig;
   nodes: NodeInstance[];
   topologicalConnections: TopologicalConnection[];
-  runtimeDatasets?: RuntimeHttpDataset[];
+  dataSources: EditorDataSources;
 }

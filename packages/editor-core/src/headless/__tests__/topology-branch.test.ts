@@ -93,6 +93,7 @@ function buildBranchDocument(): EditorDocument {
       }),
     ],
     topologicalConnections: [],
+    dataSources: { connections: {}, bindings: {} },
   };
 }
 

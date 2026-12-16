@@ -1,3 +1,12 @@
+import {
+  DATA_DEVICE_ENDPOINT_KINDS,
+  type DataConnection,
+  type DataConnectionAuth,
+  type DataDeviceEndpointRequest,
+  type DataQueryParameterDraft,
+  type EditorDataSources,
+  type NodeDeviceBinding,
+} from "../data-sources/types";
 import { EditorSchemaVersion } from "../types/schema";
 import type {
   CanvasConfig,
@@ -8,9 +17,6 @@ import type {
   EditorDocument,
   NodeInstance,
   PipeGeometryData,
-  RuntimeHttpDataset,
-  RuntimeHttpDatasetEntry,
-  RuntimeHttpDatasetMapping,
   RuntimeVisualRule,
 } from "../types/schema";
 import { isTextNodeType } from "../utils/nodeTypes";
@@ -140,108 +146,202 @@ function cloneDeviceInfo(
   return next;
 }
 
-function cloneRuntimeHttpDatasetEntry(
-  entry: DeepReadonly<RuntimeHttpDatasetEntry>,
-): RuntimeHttpDatasetEntry {
+function cloneDataConnectionAuth(auth: DeepReadonly<DataConnectionAuth>): DataConnectionAuth {
+  if (auth.kind === "bearer") {
+    return { kind: "bearer", credentialRef: auth.credentialRef };
+  }
+  if (auth.kind === "api-key") {
+    return { kind: "api-key", credentialRef: auth.credentialRef, headerName: auth.headerName };
+  }
+  return { kind: "none" };
+}
+
+function cloneDataQueryParameterDraft(
+  parameter: DeepReadonly<DataQueryParameterDraft>,
+): DataQueryParameterDraft {
+  const next: DataQueryParameterDraft = {
+    name: parameter.name,
+    type: parameter.type,
+  };
+  if (parameter.location !== undefined) next.location = parameter.location;
+  if (
+    Object.prototype.hasOwnProperty.call(parameter, "defaultValue") &&
+    parameter.defaultValue !== undefined
+  ) {
+    next.defaultValue = parameter.defaultValue;
+  }
+  return next;
+}
+
+function cloneDataDeviceEndpointRequest(
+  request: DeepReadonly<DataDeviceEndpointRequest>,
+): DataDeviceEndpointRequest {
   return {
-    id: entry.id,
-    key: entry.key,
-    value: entry.value,
-    enabled: entry.enabled,
+    method: request.method,
+    readOnly: request.readOnly,
+    path: request.path,
+    parameters: request.parameters.map((parameter) => cloneDataQueryParameterDraft(parameter)),
   };
 }
 
-function cloneRuntimeHttpDatasetMapping(
-  mapping: DeepReadonly<RuntimeHttpDatasetMapping>,
-): RuntimeHttpDatasetMapping {
-  if (mapping.mode === "object") {
+export function cloneDataConnection(connection: DeepReadonly<DataConnection>): DataConnection {
+  const headers: Record<string, string> = {};
+  for (const key of Object.keys(connection.headers).sort((left, right) =>
+    left.localeCompare(right),
+  )) {
+    const value = connection.headers[key];
+    if (typeof value === "string") headers[key] = value;
+  }
+
+  const next: DataConnection = {
+    id: connection.id,
+    name: connection.name,
+    baseUrl: connection.baseUrl,
+    auth: cloneDataConnectionAuth(connection.auth),
+    headers,
+    timeoutMs: connection.timeoutMs,
+  };
+
+  if (connection.deviceEndpoints) {
+    const deviceEndpoints: NonNullable<DataConnection["deviceEndpoints"]> = {};
+    for (const kind of DATA_DEVICE_ENDPOINT_KINDS) {
+      const endpoint = connection.deviceEndpoints[kind];
+      if (endpoint) {
+        deviceEndpoints[kind] = cloneDataDeviceEndpointRequest(endpoint);
+      }
+    }
+    if (Object.keys(deviceEndpoints).length > 0) {
+      next.deviceEndpoints = deviceEndpoints;
+    }
+  }
+
+  return next;
+}
+
+export function cloneNodeDeviceBinding(
+  binding: DeepReadonly<NodeDeviceBinding>,
+): NodeDeviceBinding {
+  return {
+    nodeId: binding.nodeId,
+    connectionId: binding.connectionId,
+    deviceId: binding.deviceId,
+  };
+}
+
+export function cloneEditorDataSources(
+  dataSources: DeepReadonly<EditorDataSources> | undefined,
+): EditorDataSources {
+  const connections: Record<string, DataConnection> = {};
+  const bindings: Record<string, NodeDeviceBinding> = {};
+  if (!dataSources) {
+    return { connections, bindings };
+  }
+
+  for (const key of Object.keys(dataSources.connections).sort((left, right) =>
+    left.localeCompare(right),
+  )) {
+    const connection = dataSources.connections[key];
+    if (connection) {
+      connections[key] = cloneDataConnection(connection);
+    }
+  }
+
+  for (const key of Object.keys(dataSources.bindings).sort((left, right) =>
+    left.localeCompare(right),
+  )) {
+    const binding = dataSources.bindings[key];
+    if (binding) {
+      bindings[key] = cloneNodeDeviceBinding(binding);
+    }
+  }
+
+  return { connections, bindings };
+}
+
+function normalizeDataConnectionAuth(auth: DataConnectionAuth): DataConnectionAuth {
+  if (auth.kind === "bearer") {
+    return { kind: "bearer", credentialRef: auth.credentialRef.trim() };
+  }
+  if (auth.kind === "api-key") {
     return {
-      mode: "object",
-      objectPath: mapping.objectPath,
+      kind: "api-key",
+      credentialRef: auth.credentialRef.trim(),
+      headerName: auth.headerName.trim(),
+    };
+  }
+  return { kind: "none" };
+}
+
+function normalizeDataDeviceEndpointRequest(
+  request: DataDeviceEndpointRequest,
+): DataDeviceEndpointRequest {
+  return {
+    method: request.method,
+    readOnly: request.readOnly,
+    path: request.path.trim(),
+    parameters: request.parameters.map((parameter) => {
+      const next: DataQueryParameterDraft = {
+        name: parameter.name.trim(),
+        type: parameter.type,
+      };
+      if (parameter.location !== undefined) next.location = parameter.location;
+      if (
+        Object.prototype.hasOwnProperty.call(parameter, "defaultValue") &&
+        parameter.defaultValue !== undefined
+      ) {
+        next.defaultValue = parameter.defaultValue;
+      }
+      return next;
+    }),
+  };
+}
+
+export function normalizeEditorDataSources(
+  dataSources: EditorDataSources | undefined,
+): EditorDataSources {
+  const cloned = cloneEditorDataSources(dataSources);
+  const connections: Record<string, DataConnection> = {};
+  const bindings: Record<string, NodeDeviceBinding> = {};
+
+  for (const key of Object.keys(cloned.connections).sort((left, right) =>
+    left.localeCompare(right),
+  )) {
+    const connection = cloned.connections[key];
+    if (!connection) continue;
+    const normalized: DataConnection = {
+      id: connection.id.trim(),
+      name: connection.name.trim(),
+      baseUrl: connection.baseUrl.trim().replace(/\/+$/, ""),
+      auth: normalizeDataConnectionAuth(connection.auth),
+      headers: connection.headers,
+      timeoutMs: connection.timeoutMs,
+    };
+    if (connection.deviceEndpoints) {
+      const endpoints: NonNullable<DataConnection["deviceEndpoints"]> = {};
+      for (const kind of DATA_DEVICE_ENDPOINT_KINDS) {
+        const endpoint = connection.deviceEndpoints[kind];
+        if (endpoint) {
+          endpoints[kind] = normalizeDataDeviceEndpointRequest(endpoint);
+        }
+      }
+      if (Object.keys(endpoints).length > 0) {
+        normalized.deviceEndpoints = endpoints;
+      }
+    }
+    connections[key] = normalized;
+  }
+
+  for (const key of Object.keys(cloned.bindings).sort((left, right) => left.localeCompare(right))) {
+    const binding = cloned.bindings[key];
+    if (!binding) continue;
+    bindings[key] = {
+      nodeId: binding.nodeId.trim(),
+      connectionId: binding.connectionId.trim(),
+      deviceId: binding.deviceId.trim(),
     };
   }
 
-  if (mapping.mode === "array") {
-    return {
-      mode: "array",
-      arrayPath: mapping.arrayPath,
-      keyField: mapping.keyField,
-      valueField: mapping.valueField,
-    };
-  }
-
-  return { mode: "v1" };
-}
-
-export function cloneRuntimeHttpDataset(
-  dataset: DeepReadonly<RuntimeHttpDataset>,
-): RuntimeHttpDataset {
-  const request: RuntimeHttpDataset["request"] = {
-    method: dataset.request.method,
-    url: dataset.request.url,
-    query: dataset.request.query.map((entry) => cloneRuntimeHttpDatasetEntry(entry)),
-    headers: dataset.request.headers.map((entry) => cloneRuntimeHttpDatasetEntry(entry)),
-    includeRequiredKeys: dataset.request.includeRequiredKeys,
-    requiredKeysParamName: dataset.request.requiredKeysParamName,
-    intervalMs: dataset.request.intervalMs,
-    timeoutMs: dataset.request.timeoutMs,
-  };
-  if (typeof dataset.request.bodyJson === "string") request.bodyJson = dataset.request.bodyJson;
-
-  return {
-    id: dataset.id,
-    name: dataset.name,
-    enabled: dataset.enabled,
-    request,
-    mapping: cloneRuntimeHttpDatasetMapping(dataset.mapping),
-  };
-}
-
-function normalizeRuntimeHttpDatasetEntry(entry: RuntimeHttpDatasetEntry): RuntimeHttpDatasetEntry {
-  return {
-    id: entry.id,
-    key: entry.key.trim(),
-    value: entry.value,
-    enabled: entry.enabled,
-  };
-}
-
-export function normalizeRuntimeHttpDataset(dataset: RuntimeHttpDataset): RuntimeHttpDataset {
-  const url = dataset.request.url.trim();
-  const requiredKeysParamName = dataset.request.requiredKeysParamName.trim();
-  const request: RuntimeHttpDataset["request"] = {
-    method: dataset.request.method,
-    url,
-    query: dataset.request.query.map((entry) => normalizeRuntimeHttpDatasetEntry(entry)),
-    headers: dataset.request.headers.map((entry) => normalizeRuntimeHttpDatasetEntry(entry)),
-    includeRequiredKeys: dataset.request.includeRequiredKeys,
-    requiredKeysParamName,
-    intervalMs: dataset.request.intervalMs,
-    timeoutMs: dataset.request.timeoutMs,
-  };
-  if (typeof dataset.request.bodyJson === "string") request.bodyJson = dataset.request.bodyJson;
-
-  return {
-    id: dataset.id,
-    name: dataset.name.trim(),
-    enabled: dataset.enabled,
-    request,
-    mapping: cloneRuntimeHttpDatasetMapping(dataset.mapping),
-  };
-}
-
-export function cloneRuntimeHttpDatasets(
-  datasets: readonly DeepReadonly<RuntimeHttpDataset>[] | undefined,
-): RuntimeHttpDataset[] {
-  if (!Array.isArray(datasets)) return [];
-  return datasets.map((dataset) => cloneRuntimeHttpDataset(dataset));
-}
-
-export function normalizeRuntimeHttpDatasets(
-  datasets: readonly RuntimeHttpDataset[] | undefined,
-): RuntimeHttpDataset[] {
-  if (!Array.isArray(datasets)) return [];
-  return datasets.map((dataset) => normalizeRuntimeHttpDataset(dataset));
+  return { connections, bindings };
 }
 
 function cloneThresholdWhen(when: { readonly min?: number; readonly max?: number }): {
@@ -875,27 +975,37 @@ function normalizeNodeForDocument(node: NodeInstance): NodeInstance {
 }
 
 export function cloneEditorDocument(document: DeepReadonly<EditorDocument>): EditorDocument {
-  const runtimeDatasets = cloneRuntimeHttpDatasets(document.runtimeDatasets);
-  const next: EditorDocument = {
+  return {
     schemaVersion: EditorSchemaVersion,
     canvas: cloneCanvasConfig(document.canvas),
     nodes: document.nodes.map((node) => cloneNodeInstance(node)),
     topologicalConnections: cloneTopologicalConnections(document.topologicalConnections),
+    dataSources: cloneEditorDataSources(document.dataSources),
   };
-  if (runtimeDatasets.length > 0) next.runtimeDatasets = runtimeDatasets;
-  return next;
 }
 
 export function normalizeEditorDocument(document: EditorDocument): EditorDocument {
-  const runtimeDatasets = normalizeRuntimeHttpDatasets(document.runtimeDatasets);
-  const next: EditorDocument = {
+  const dataSources = normalizeEditorDataSources(document.dataSources);
+  const nodes = document.nodes.map((node) => {
+    const normalizedNode = normalizeNodeForDocument(node);
+    const binding = Object.prototype.hasOwnProperty.call(dataSources.bindings, normalizedNode.id)
+      ? dataSources.bindings[normalizedNode.id]
+      : undefined;
+    if (binding) {
+      normalizedNode.businessData.deviceInfo = {
+        isBound: true,
+        deviceId: binding.deviceId,
+      };
+    }
+    return normalizedNode;
+  });
+  return {
     schemaVersion: EditorSchemaVersion,
     canvas: cloneCanvasConfig(document.canvas),
-    nodes: document.nodes.map((node) => normalizeNodeForDocument(node)),
+    nodes,
     topologicalConnections: cloneTopologicalConnections(document.topologicalConnections),
+    dataSources,
   };
-  if (runtimeDatasets.length > 0) next.runtimeDatasets = runtimeDatasets;
-  return next;
 }
 
 function areValueObjectsEqual(a: unknown, b: unknown): boolean {
@@ -944,9 +1054,16 @@ export function areRuntimeVisualRulesEqual(
   return areValueObjectsEqual(a, b);
 }
 
-export function areRuntimeHttpDatasetsEqual(
-  a: DeepReadonly<RuntimeHttpDataset>,
-  b: DeepReadonly<RuntimeHttpDataset>,
+export function areDataConnectionsEqual(
+  a: DeepReadonly<DataConnection>,
+  b: DeepReadonly<DataConnection>,
+): boolean {
+  return areValueObjectsEqual(a, b);
+}
+
+export function areEditorDataSourcesEqual(
+  a: DeepReadonly<EditorDataSources>,
+  b: DeepReadonly<EditorDataSources>,
 ): boolean {
   return areValueObjectsEqual(a, b);
 }

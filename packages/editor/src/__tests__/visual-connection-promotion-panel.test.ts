@@ -110,6 +110,7 @@ function buildDocument(): EditorDocument {
       buildPipe(),
     ],
     topologicalConnections: [],
+    dataSources: { connections: {}, bindings: {} },
   };
 }
 

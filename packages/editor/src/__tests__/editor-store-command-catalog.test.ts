@@ -23,6 +23,13 @@ describe("editor store command catalog", () => {
       "setGridStrokeWidth",
       "addNodeFromMaterial",
       "promoteVisualConnection",
+      "createDataConnection",
+      "updateDataConnection",
+      "duplicateDataConnection",
+      "deleteDataConnection",
+      "saveDataDeviceEndpoint",
+      "setNodeDeviceBinding",
+      "clearNodeDeviceBinding",
       "deleteSelectedNodes",
       "dispatchHotkeyAction",
       "importDocument",
@@ -35,12 +42,16 @@ describe("editor store command catalog", () => {
     expect(store.undo().status).toBe("changed");
   });
 
-  it("does not expose legacy history or ambiguous document mutation actions", () => {
+  it("does not expose legacy history, dataset, or ambiguous document mutation actions", () => {
     setActivePinia(createPinia());
     const store = createEditorStore(`negative-${createUuid()}`)();
     expect("history" in store).toBe(false);
     expect("checkpointHistory" in store).toBe(false);
     expect("applyDocument" in store).toBe(false);
     expect("addDemoNode" in store).toBe(false);
+    expect("runtimeDatasets" in store).toBe(false);
+    expect("addRuntimeHttpDataset" in store).toBe(false);
+    expect("patchRuntimeHttpDataset" in store).toBe(false);
+    expect(store.dataSources).toEqual({ connections: {}, bindings: {} });
   });
 });

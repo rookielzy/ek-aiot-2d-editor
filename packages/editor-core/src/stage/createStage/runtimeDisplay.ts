@@ -2,7 +2,12 @@ import Konva from "konva";
 
 import type { MaterialRenderType, NodeInstance } from "../../types/schema";
 import { EditorMode, type EditorMode as EditorModeValue } from "../../types/interaction";
-import type { BindingRuntimeValue, BindingValues } from "../../types/runtime";
+import type {
+  BindingRuntimeValue,
+  BindingValues,
+  NodeBindingEnumLabels,
+  NodeBindingValues,
+} from "../../types/runtime";
 
 import { formatBindingRuntimeText } from "../bindingText";
 import type { NodeRenderRef } from "../types";
@@ -26,7 +31,11 @@ type FlowMovement = { direction: FlowDirection; speedPxPerS: number };
 type BlinkState = { baseOpacity: number; dimFactor: number };
 
 export interface RuntimeDisplayHandle {
-  setBindingValues: (bindingValues: BindingValues) => void;
+  setBindingValues: (
+    bindingValues: BindingValues,
+    nodeBindingValues?: NodeBindingValues,
+    nodeEnumLabels?: NodeBindingEnumLabels,
+  ) => void;
   syncRuntimeNodeStyles: () => void;
   refreshBindingTexts: () => void;
   syncPipeFlowState: () => void;
@@ -43,6 +52,8 @@ export function createRuntimeDisplay(params: {
 }): RuntimeDisplayHandle {
   let destroyed = false;
   let bindingValues: BindingValues = {};
+  let nodeBindingValues: NodeBindingValues | undefined;
+  let nodeEnumLabels: NodeBindingEnumLabels | undefined;
 
   const pipeFlowOverlayDashTotal = params.pipeFlowOverlayDash.reduce(
     (sum, value) => sum + value,
@@ -232,14 +243,22 @@ export function createRuntimeDisplay(params: {
       const renderType = params.resolveRenderTypeForNodeType(node.type);
       if (!renderType || renderType === "pipe_path") continue;
 
-      const visibleOverride = display ? resolveRuntimeVisualRuleVisible(bindingValues, node) : null;
-      const opacityOverride = display ? resolveRuntimeVisualRuleOpacity(bindingValues, node) : null;
+      const nodeValues =
+        nodeBindingValues && Object.prototype.hasOwnProperty.call(nodeBindingValues, nodeId)
+          ? nodeBindingValues[nodeId]
+          : undefined;
+      const visibleOverride = display
+        ? resolveRuntimeVisualRuleVisible(bindingValues, node, nodeValues)
+        : null;
+      const opacityOverride = display
+        ? resolveRuntimeVisualRuleOpacity(bindingValues, node, nodeValues)
+        : null;
       const visibleBase = visibleOverride ?? node.visual.visible;
       const opacityBase = opacityOverride ?? node.visual.opacity;
 
       let opacityFinal = opacityBase;
       if (display && visibleBase) {
-        const dimFactor = resolveRuntimeVisualRuleBlinkDimFactor(bindingValues, node);
+        const dimFactor = resolveRuntimeVisualRuleBlinkDimFactor(bindingValues, node, nodeValues);
         if (dimFactor !== null && dimFactor < 1) {
           blinkingGroups.set(render.group, { baseOpacity: opacityBase, dimFactor });
           opacityFinal = opacityBase * (blinkPhaseOn ? 1 : dimFactor);
@@ -250,10 +269,10 @@ export function createRuntimeDisplay(params: {
       render.group.opacity(opacityFinal);
 
       const fillOverride = display
-        ? resolveRuntimeVisualRuleColor(bindingValues, node, "fill")
+        ? resolveRuntimeVisualRuleColor(bindingValues, node, "fill", nodeValues)
         : null;
       const strokeOverride = display
-        ? resolveRuntimeVisualRuleColor(bindingValues, node, "stroke")
+        ? resolveRuntimeVisualRuleColor(bindingValues, node, "stroke", nodeValues)
         : null;
 
       if (renderType === "image" || renderType === "svg") {
@@ -301,6 +320,14 @@ export function createRuntimeDisplay(params: {
       if (!node) continue;
 
       const deviceId = node.businessData.deviceInfo.deviceId;
+      const nodeValues =
+        nodeBindingValues && Object.prototype.hasOwnProperty.call(nodeBindingValues, nodeId)
+          ? nodeBindingValues[nodeId]
+          : undefined;
+      const labels =
+        nodeEnumLabels && Object.prototype.hasOwnProperty.call(nodeEnumLabels, nodeId)
+          ? nodeEnumLabels[nodeId]
+          : undefined;
       for (const bindingRef of render.bindingTextRefs) {
         bindingRef.textShape.text(
           formatBindingRuntimeText({
@@ -308,6 +335,8 @@ export function createRuntimeDisplay(params: {
             deviceId,
             binding: bindingRef.binding,
             bindingValues,
+            nodeValues,
+            nodeEnumLabels: labels,
           }),
         );
       }
@@ -316,8 +345,14 @@ export function createRuntimeDisplay(params: {
     params.worldLayer.batchDraw();
   }
 
-  function setBindingValues(nextBindingValues: BindingValues): void {
+  function setBindingValues(
+    nextBindingValues: BindingValues,
+    nextNodeBindingValues?: NodeBindingValues,
+    nextNodeEnumLabels?: NodeBindingEnumLabels,
+  ): void {
     bindingValues = nextBindingValues;
+    nodeBindingValues = nextNodeBindingValues;
+    nodeEnumLabels = nextNodeEnumLabels;
     syncPipeFlowState();
     syncRuntimeNodeStyles();
     refreshBindingTexts();

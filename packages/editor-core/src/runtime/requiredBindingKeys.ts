@@ -1,3 +1,4 @@
+import type { DeepReadonly } from "../commands/types";
 import type { EditorDocument } from "../types/schema";
 import { isProtocolV1BindingKey } from "./bindingKey";
 
@@ -17,13 +18,21 @@ function trimToProtocolKey(value: string | undefined): string | null {
   return isProtocolV1BindingKey(key) ? key : null;
 }
 
-export function collectRequiredBindingKeys(doc: EditorDocument): string[] {
+export function collectRequiredBindingKeys(
+  doc: Pick<DeepReadonly<EditorDocument>, "nodes"> &
+    Partial<Pick<DeepReadonly<EditorDocument>, "dataSources">>,
+): string[] {
   if (!Array.isArray(doc.nodes)) return [];
 
   const out = new Set<string>();
+  const bindings = doc.dataSources?.bindings;
 
   for (const node of doc.nodes) {
-    const deviceId = node.businessData.deviceInfo.deviceId;
+    const dataSourceDeviceId =
+      bindings && Object.prototype.hasOwnProperty.call(bindings, node.id)
+        ? bindings[node.id]?.deviceId
+        : undefined;
+    const deviceId = dataSourceDeviceId ?? node.businessData.deviceInfo.deviceId;
 
     for (const binding of node.businessData.dataBindings) {
       const key = buildDevicePropertyKey({ deviceId, propertyId: binding.propertyId });

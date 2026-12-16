@@ -58,6 +58,7 @@ function buildDocument(nodes: NodeInstance[]): EditorDocument {
     },
     nodes,
     topologicalConnections: [],
+    dataSources: { connections: {}, bindings: {} },
   };
 }
 

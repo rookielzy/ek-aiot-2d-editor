@@ -2,6 +2,7 @@ import {
   EditorMode,
   EditorSchemaVersion,
   EditorTool,
+  createEmptyDataSources,
   createSetGridSizeCommand,
   type EditorDocument,
   type MaterialItem,
@@ -41,6 +42,7 @@ function createDoc(params: { backgroundColor?: string; gridSize?: number } = {})
       },
     },
     nodes: [],
+    dataSources: createEmptyDataSources(),
   };
 }
 

@@ -4,12 +4,12 @@
 
 ## 1. 包定位与边界
 
-| 包                         | 定位                            | 提供能力                                                                                                | 不提供能力                                |
-| -------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `@ek-aiot/2d-editor-core`  | 框架无关引擎层（browser-first） | `createStage`、schema/runtime types、bindingValues protocol/connectors、codec/utils、默认设备物料图标库 | Vue UI、Pinia store、dnd 协议、`types/ui` |
-| `@ek-aiot/2d-editor`       | Vue 壳层                        | `EditorShell`、Pinia store、现成面板与交互壳层                                                          | React 壳层                                |
-| `@ek-aiot/2d-editor-react` | React 壳层                      | `ReactEditorShell`、controller/hooks、toolbar、MaterialPanel、RightSidebar、CSS 出口                    | Vue/Pinia 壳层、自定义业务后端连接        |
-| `@ek-aiot/2d-editor-pdf`   | 可选 PDF 底图渲染包（ESM-only） | `createPdfUnderlayRenderer`（基于 `pdfjs-dist` 实现 `UnderlayRenderer` 端口）                           | 打包器 worker 自动猜测、文件上传/持久化   |
+| 包                         | 定位                            | 提供能力                                                                                                     | 不提供能力                                              |
+| -------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| `@ek-aiot/2d-editor-core`  | 框架无关引擎层（browser-first） | `createStage`、schema/runtime types、`CoreDataService` 与标准 IoT 校验/桥接、codec/utils、默认设备物料图标库 | Vue UI、Pinia store、内置 `fetch`、dnd 协议、`types/ui` |
+| `@ek-aiot/2d-editor`       | Vue 壳层                        | `EditorShell`、Pinia store、现成面板/数据源 UI 与交互壳层                                                    | React 壳层                                              |
+| `@ek-aiot/2d-editor-react` | React 壳层                      | `ReactEditorShell`、controller/hooks、toolbar、MaterialPanel、DataSourcesPanel、RightSidebar、CSS 出口       | Vue/Pinia 壳层、自定义业务后端执行器                    |
+| `@ek-aiot/2d-editor-pdf`   | 可选 PDF 底图渲染包（ESM-only） | `createPdfUnderlayRenderer`（基于 `pdfjs-dist` 实现 `UnderlayRenderer` 端口）                                | 打包器 worker 自动猜测、文件上传/持久化                 |
 
 如果你在 Vue 项目里直接使用组件，请走 `docs/integration.md`。如果你在 React 项目中需要完整编辑器 UX，优先使用 `@ek-aiot/2d-editor-react`。只有在你要自建 React UI/状态管理时，才直接使用 `@ek-aiot/2d-editor-core`。
 
@@ -40,6 +40,7 @@ import {
   EditorLayout,
   EditorMode,
   EditorSchemaVersion,
+  createEmptyDataSources,
   type BindingValues,
   type ConnectionPortCatalog,
   type EditorDocument,
@@ -58,6 +59,7 @@ const doc: EditorDocument = {
   },
   nodes: [],
   topologicalConnections: [],
+  dataSources: createEmptyDataSources(),
 };
 
 const bindingValues: BindingValues = {};
@@ -116,6 +118,7 @@ pnpm dev:react
 import {
   EditorMode,
   EditorSchemaVersion,
+  createEmptyDataSources,
   type BindingValues,
   type EditorDocument,
 } from "@ek-aiot/2d-editor-core";
@@ -139,6 +142,7 @@ const demoDocument: EditorDocument = {
   },
   nodes: [],
   topologicalConnections: [],
+  dataSources: createEmptyDataSources(),
 };
 
 export function ReactCorePage(): JSX.Element {
@@ -226,66 +230,111 @@ const uiMessages: StageUiMessages = {
 };
 ```
 
-## 7. Runtime connectors（可选）
+## 7. 数据源接入（Schema v4：`ReactEditorShell` 与 core-only）
 
-当页面是 `display` 场景，需要把 runtime values 持续推到 `stage.setBindingValues`。可复用：
+### 7.1 `ReactEditorShell` 注入执行器与凭证（推荐）
 
-- `docs/examples/react-core/runtime-connectors.ts`
+`ReactEditorShell` 与 Vue `EditorShell` 共享同一套 Schema v4 数据源契约（ADR-0069、ADR-0077）：核心包不内置 `fetch`，宿主传入 `dataRequestExecutor`、`dataCredentials`、`dataAuthRevision` 与可选 `dataMaxResponseBytes`，并可通过 `shellRef` 或扩展上下文的 `dataService` 只读订阅节点实时数据：
+
+```tsx
+import { useRef, useState } from "react";
+import {
+  EditorMode,
+  ReactEditorShell,
+  type DataCredentialDescriptor,
+  type DataRequestExecutor,
+  type ReactEditorShellHandle,
+} from "@ek-aiot/2d-editor-react";
+import "@ek-aiot/2d-editor-react/style.css";
+
+const credentials: readonly DataCredentialDescriptor[] = [
+  { ref: "plant-api-key", label: "Plant IoT Key", available: true },
+];
+
+const executor: DataRequestExecutor = async (request) => {
+  const headers: Record<string, string> = { ...request.headers };
+  if (request.auth.kind === "api-key" && request.auth.credentialRef === "plant-api-key") {
+    headers[request.auth.headerName] = "local-fixture-key";
+  }
+  const body = request.body !== null ? JSON.stringify(request.body) : undefined;
+  if (body && !Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
+    headers["Content-Type"] = "application/json";
+  }
+  const response = await fetch(request.url, {
+    method: request.method,
+    headers,
+    body,
+    signal: request.signal,
+  });
+  const responseHeaders: Record<string, string> = {};
+  response.headers.forEach((value, name) => {
+    responseHeaders[name] = value;
+  });
+  return {
+    status: response.status,
+    body: await response.text(),
+    contentType: response.headers.get("content-type"),
+    headers: responseHeaders,
+  };
+};
+
+export function DisplayWithDataSources() {
+  const shellRef = useRef<ReactEditorShellHandle>(null);
+  const [authRevision, setAuthRevision] = useState(0);
+
+  return (
+    <ReactEditorShell
+      shellRef={shellRef}
+      mode={EditorMode.DISPLAY}
+      dataRequestExecutor={executor}
+      dataCredentials={credentials}
+      dataAuthRevision={authRevision}
+    />
+  );
+}
+```
+
+### 7.2 Core-only 场景：`createCoreDataService` 运行态桥接
+
+如果自建 React 壳层并直接驱动 `StageHandle`，可复用类型检查通过的参考桥接：
+
+- `docs/examples/react-core/data-sources.ts`
 
 该文件封装了：
 
-- `createHttpRuntimeBindingBridge(...)`
-- `createWebSocketRuntimeBindingBridge(...)`
-- `createHttpDatasetRuntimeBindingBridge(...)`
-
-内部会根据 `collectRequiredBindingKeys(document)` 自动维护订阅 keys。
-
-HTTP 示例：
+- `createFetchDataRequestExecutor(...)`
+- `createDataSourceRuntimeBridge(...)`（组合 `createCoreDataService`、`collectBoundDataConnectionIds` 与 `projectDataSourceRuntimeValues`）
 
 ```ts
-import { createHttpRuntimeBindingBridge } from "./runtime-connectors";
+import { createDataSourceRuntimeBridge, createFetchDataRequestExecutor } from "./data-sources";
 
-const bridge = createHttpRuntimeBindingBridge({
-  url: "/api/runtime/bindings",
+const executor = createFetchDataRequestExecutor({
+  credentials: { "plant-api-key": "local-fixture-key" },
+});
+
+const bridge = createDataSourceRuntimeBridge({
   initialDocument: doc,
-  onUpdate(values) {
-    setBindingValues(values);
-  },
-  onError(error) {
-    console.error("[runtime:http]", error);
+  executor,
+  credentials: [{ ref: "plant-api-key", label: "Plant IoT Key", available: true }],
+  authRevision: 0,
+  hostBindingValues: { "pump-1:host_override": 24.5 },
+  onUpdate(projected) {
+    stage.setBindingValues(
+      projected.bindingValues,
+      projected.nodeBindingValues,
+      projected.nodeEnumLabels,
+    );
   },
 });
 
 bridge.start();
 // 文档切换时：bridge.setDocument(nextDoc)
-// 卸载时：bridge.stop()
+// 令牌刷新后：bridge.setAuthRevision(nextRevision)
+// 离开 display 时：bridge.stop()
+// 卸载时：bridge.dispose()
 ```
 
-如果文档由 Vue 编辑器的“数据源”抽屉配置了 `runtimeDatasets`，React 宿主也可以使用同一个
-core helper。真实变量值仍由宿主注入，不会从文档读取：
-
-```ts
-import { createHttpDatasetRuntimeBindingBridge } from "./runtime-connectors";
-
-const bridge = createHttpDatasetRuntimeBindingBridge({
-  initialDocument: doc,
-  variables: {
-    tenant: "acme",
-    token: authToken,
-  },
-  onUpdate(values) {
-    setBindingValues(values);
-  },
-  onError(error) {
-    console.error("[runtime:dataset]", error);
-  },
-});
-
-bridge.start();
-// 文档切换时：bridge.setDocument(nextDoc)
-// 变量刷新时：bridge.setVariables(nextVariables)
-// 卸载时：bridge.stop()
-```
+本地联调标准 IoT 模拟服务：`pnpm dev:data-source-server`（默认 `http://127.0.0.1:4310`，React playground 已通过 `/local-api` 代理）；详细 wire contract 见 `./data-protocol.md`。
 
 ## 8. 宿主职责清单（React 侧）
 
@@ -477,7 +526,7 @@ CSS 子路径。无需安装 Vue/Pinia、shadcn registry 或 Tailwind；Radix �
 2. 将已有 controller 传给 `ReactEditorShell`，用 `initialDocument/resetDocument` 接入原有 JSON；完整壳层默认提供方案 A。
 3. 按上节示例把业务按钮移到 `toolbarActions`，把旧侧栏 `children` 改为 `renderPropertiesExtension`。通过 `panels/onPanelsChange` 控制显隐；不提供任意区域替换接口。
 4. 使用 `theme`（默认 `system`）和 `accentColor` 配置实例；Stage 辅助 UI 保持 `uiTheme`，图纸业务色仍来自文档。
-5. 保留 messages、materials/materialMergeStrategy、bindingValues、runtimeDatasetVariables、数据源和 Agent 配置。语言通过 messages 设置，主题、语言及面板状态不进入文档。
+5. 保留 `messages`、`materials/materialMergeStrategy`、`bindingValues`、`dataRequestExecutor/dataCredentials/dataAuthRevision` 与可选 Agent 配置。语言通过 `locale` / `messages` 设置，主题、语言及面板状态不进入文档。
 6. 用 `mode` 控制编辑/预览/运行展示权限，用 `layout="canvas-only"` 显式只显示画布；面板隐藏不能代替权限检查。
 
 宿主自建 Portal 需继承实例主题并管理焦点。CSS 不含全局 reset，但不承诺抵御宿主
@@ -574,12 +623,12 @@ export function FloorplanEditorPage() {
 
 生产环境承载真实 CAD 平面图（通常 5–50 MB）时，建议始终提供 `uploadUnderlay` 与 `resolveUnderlaySrc`。
 
-### 4. Schema v3 对旧版编辑器的影响
+### 4. Schema v3/v4 对旧版编辑器的影响
 
-引入底图后 canonical `EditorSchemaVersion` 为 `3`（ADR-0075）：
+引入底图时版本升至 v3（ADR-0075），引入 `dataSources` 后当前 canonical `EditorSchemaVersion` 为 `4`（ADR-0077）：
 
-- 当前 `parseEditorDocumentJson()` 支持导入 v1、v2、v3，并统一迁移/导出为 v3（v1/v2 迁移后不含 `canvas.underlay`）；
-- 旧版（v1/v2）编辑器或校验器会明确拒绝 v3 文档，防止打开后再保存时悄悄丢弃底图；
-- 宿主在编辑端、展示端和服务端之间共享文档时，需先升级全部消费端再分发 v3 文档。
+- 当前 `parseEditorDocumentJson()` 支持导入 v1、v2、v3、v4，并统一迁移/导出为 canonical v4（v1/v2 迁移后不含 `canvas.underlay`；v1–v3 迁移后均初始化空 `dataSources`）；
+- 旧版（v1/v2/v3）编辑器或校验器会明确拒绝 v4 文档，防止打开后再保存时悄悄丢弃底图或数据源配置；
+- 宿主在编辑端、展示端和服务端之间共享文档时，需先升级全部消费端再分发 v4 文档。
 
 更多细节见 [Vue 集成指南 · 画布底图接入](./integration.md#画布底图接入)、[数据结构与 Schema](./schema.md#画布底图canvasunderlay) 与 [FAQ](./faq.md)。

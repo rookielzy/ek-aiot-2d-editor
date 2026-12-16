@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseEditorDocumentJson } from "@ek-aiot/2d-editor";
+import { EditorSchemaVersion, parseEditorDocumentJson } from "@ek-aiot/2d-editor";
 
 import {
   PROCESS_TOPOLOGY_MATERIALS,
@@ -49,7 +49,7 @@ describe("playground process topology fixtures", () => {
   it("keeps the v1 visual pipe fixture topology-free after canonical migration", () => {
     const document = createTopologyFixtureDocument("v1-visual-pipe");
 
-    expect(document.schemaVersion).toBe(3);
+    expect(document.schemaVersion).toBe(EditorSchemaVersion);
     expect(document.topologicalConnections).toEqual([]);
     expect(document.nodes).toEqual([
       expect.objectContaining({

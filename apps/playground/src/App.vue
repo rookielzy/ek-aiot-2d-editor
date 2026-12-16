@@ -16,8 +16,6 @@ import {
   type EditorLocaleType,
   type MaterialItem,
   type MaterialMergeStrategyType,
-  type RuntimeHttpDataset,
-  type RuntimeDatasetVariableValues,
   type EditorModeType,
   type EditorThemeModeType,
 } from "@ek-aiot/2d-editor";
@@ -25,6 +23,12 @@ import { createPdfUnderlayRenderer } from "@ek-aiot/2d-editor-pdf";
 import pdfWorkerSrc from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 
+import {
+  PLAYGROUND_CREDENTIAL_SECRETS,
+  PLAYGROUND_DATA_CREDENTIALS,
+  createFetchDataRequestExecutor,
+  resolveLocalDataSourceBaseUrl,
+} from "./dataSourceExecutor";
 import { createHttpAgentConfig } from "./httpAgentTransport";
 import {
   TOPOLOGY_FIXTURE_OPTIONS,
@@ -197,64 +201,67 @@ function addDemoNodeToMainStore(): void {
   addDemoNode(mainEditorStore);
 }
 
-function addDemoDatasetToMainStore(): void {
-  const existing = mainEditorStore.runtimeDatasets.find(
-    (dataset) => dataset.name === "Playground Runtime API",
+const dataRequestExecutor = createFetchDataRequestExecutor({
+  credentials: PLAYGROUND_CREDENTIAL_SECRETS,
+});
+const dataCredentials = ref([...PLAYGROUND_DATA_CREDENTIALS]);
+const dataAuthRevision = ref(0);
+
+function bumpDataAuthRevision(): void {
+  dataAuthRevision.value += 1;
+}
+
+function addDemoDataSourceToMainStore(): void {
+  const baseUrl = resolveLocalDataSourceBaseUrl();
+  const existing = Object.values(mainEditorStore.dataSources.connections).find(
+    (connection) => connection.name === "Local IoT Mock",
   );
+
+  let connectionId = existing?.id;
   if (existing) {
-    const mutableDataset = structuredClone(existing) as RuntimeHttpDataset;
-    mainEditorStore.patchRuntimeHttpDataset({
-      dataset: {
-        ...mutableDataset,
-        enabled: true,
-        request: {
-          ...mutableDataset.request,
-          method: "POST",
-          url: "/api/runtime/${tenant}",
-          headers: [
-            {
-              id: "header-token",
-              key: "Authorization",
-              value: "Bearer ${token}",
-              enabled: true,
-            },
-          ],
-          bodyJson: '{"scope":"playground"}',
-          includeRequiredKeys: true,
-          requiredKeysParamName: "keys",
-        },
-        mapping: { mode: "v1" },
+    mainEditorStore.updateDataConnection({
+      connectionId: existing.id,
+      connection: {
+        name: existing.name,
+        baseUrl,
+        auth: { kind: "none" },
+        headers: {},
+        timeoutMs: 10_000,
       },
     });
-    return;
+  } else {
+    const result = mainEditorStore.createDataConnection({
+      connection: {
+        name: "Local IoT Mock",
+        baseUrl,
+        auth: { kind: "none" },
+        headers: {},
+        timeoutMs: 10_000,
+      },
+    });
+    connectionId = result.status === "changed" ? result.output?.connectionId : undefined;
   }
 
-  const result = mainEditorStore.addRuntimeHttpDataset({ name: "Playground Runtime API" });
-  const id = result.status === "changed" ? result.output?.datasetId : undefined;
-  if (!id) return;
-  const dataset = mainEditorStore.runtimeDatasets.find((item) => item.id === id);
-  if (!dataset) return;
-  const mutableDataset = structuredClone(dataset) as RuntimeHttpDataset;
-  mainEditorStore.patchRuntimeHttpDataset({
-    dataset: {
-      ...mutableDataset,
-      request: {
-        ...mutableDataset.request,
-        method: "POST",
-        url: "/api/runtime/${tenant}",
-        headers: [
-          {
-            id: "header-token",
-            key: "Authorization",
-            value: "Bearer ${token}",
-            enabled: true,
-          },
-        ],
-        bodyJson: '{"scope":"playground"}',
-        includeRequiredKeys: true,
-        requiredKeysParamName: "keys",
-      },
-      mapping: { mode: "v1" },
+  if (!connectionId) return;
+
+  mainEditorStore.saveDataDeviceEndpoint({
+    connectionId,
+    kind: "deviceList",
+    request: {
+      method: "GET",
+      readOnly: true,
+      path: "/api/devices",
+      parameters: [],
+    },
+  });
+  mainEditorStore.saveDataDeviceEndpoint({
+    connectionId,
+    kind: "deviceRealtime",
+    request: {
+      method: "GET",
+      readOnly: true,
+      path: "/api/devices/realtime",
+      parameters: [],
     },
   });
 }
@@ -327,11 +334,6 @@ const bindingValues = computed<BindingValues>(() => {
     "FIELD_01:pressure": 42,
   };
 });
-
-const runtimeDatasetVariables = computed<RuntimeDatasetVariableValues>(() => ({
-  tenant: "demo",
-  token: "demo-token",
-}));
 
 const runtimeMaterials = computed<MaterialItem[]>(() => {
   if (materialsPreset.value === "brand-complete") return brandCompleteMaterials;
@@ -787,9 +789,10 @@ const behaviorHints = computed<string[]>(() => {
                 v-if="!multiInstance"
                 type="button"
                 :class="playgroundActionButtonClass"
-                @click="addDemoDatasetToMainStore"
+                data-testid="add-demo-data-source"
+                @click="addDemoDataSourceToMainStore"
               >
-                Add HTTP dataset
+                Add demo data source
               </button>
               <template v-else>
                 <button
@@ -807,6 +810,14 @@ const behaviorHints = computed<string[]>(() => {
                   Add demo node B
                 </button>
               </template>
+              <button
+                type="button"
+                :class="playgroundActionButtonClass"
+                data-testid="bump-auth-revision"
+                @click="bumpDataAuthRevision"
+              >
+                Bump authRevision ({{ dataAuthRevision }})
+              </button>
               <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
                 <template v-if="multiInstance">
                   当前 demo 控制目标：`{{ leftStoreId }}` / `{{ rightStoreId }}`
@@ -888,7 +899,9 @@ const behaviorHints = computed<string[]>(() => {
           :layout="layout"
           :hotkeys="hotkeys"
           :binding-values="bindingValues"
-          :runtime-dataset-variables="runtimeDatasetVariables"
+          :data-request-executor="dataRequestExecutor"
+          :data-credentials="dataCredentials"
+          :data-auth-revision="dataAuthRevision"
           :theme="theme"
           :locale="locale"
           :materials="runtimeMaterials"
@@ -917,7 +930,9 @@ const behaviorHints = computed<string[]>(() => {
               :layout="layout"
               :hotkeys="hotkeys"
               :binding-values="bindingValues"
-              :runtime-dataset-variables="runtimeDatasetVariables"
+              :data-request-executor="dataRequestExecutor"
+              :data-credentials="dataCredentials"
+              :data-auth-revision="dataAuthRevision"
               :theme="theme"
               :locale="locale"
               :materials="runtimeMaterials"
@@ -946,7 +961,9 @@ const behaviorHints = computed<string[]>(() => {
               :layout="layout"
               :hotkeys="hotkeys"
               :binding-values="bindingValues"
-              :runtime-dataset-variables="runtimeDatasetVariables"
+              :data-request-executor="dataRequestExecutor"
+              :data-credentials="dataCredentials"
+              :data-auth-revision="dataAuthRevision"
               :theme="theme"
               :locale="locale"
               :materials="runtimeMaterials"

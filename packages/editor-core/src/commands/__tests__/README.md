@@ -9,7 +9,7 @@
 - `command-history-ledger.test.ts`：50 条上限、800ms merge 窗口、redo 清理和 merge barrier。
 - `canvas/node/document/geometry/layer/pipe/clipboard-commands.test.ts`：编辑内容与空间操作。
 - `binding-rule-commands.test.ts`：数据绑定和运行时视觉规则。
-- `runtime-dataset-commands.test.ts`：HTTP 数据集命令。
+- `data-source-commands.test.ts`：数据源连接、标准设备端点、节点绑定、级联删除与剪贴板去重重映射命令。
 - `content-command-parity.test.ts`、`spatial-command-parity.test.ts`：跨领域 catalog、undo/redo/no-op 一致性和静态依赖边界。
 
 `*.fixtures.ts` 负责构造稳定文档夹具，`testAssertions.ts` 集中复用断言。新增 command factory 时，

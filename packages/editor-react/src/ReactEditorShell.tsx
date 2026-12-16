@@ -1,82 +1,96 @@
 import {
   projectAgentHighlightCandidates,
   resolveAgentClientConfig,
-  type AgentHighlightCandidate,
   type AgentClientConfig,
   type AgentClientConfigInput,
   type AgentDiagnosticReceiver,
+  type AgentHighlightCandidate,
 } from "@ek-aiot/2d-editor-agent";
 import {
   DEFAULT_STAGE_UI_MESSAGES,
+  EditorLayout,
+  EditorMode,
+  collectBoundDataConnectionIds,
+  createDefaultConnectionPortCatalog,
+  createObservedBindingIndex,
+  createShellHotkeyScope,
+  createUnderlayImportSession,
+  findBoundNodeIdsByDevice,
+  listNodeDeviceBindings,
+  observedBindingKeySignature,
+  projectDataSourceRuntimeValues,
+  resolveConnectionPortCatalog,
+  restoreShellFocus,
   type BindingCatalog,
+  type BindingRuntimeValue,
   type BindingValues,
   type ConnectionPortCatalog,
   type ConnectionPortEditIntent,
   type ConnectionPortEditTarget,
+  type CoreDataService,
+  type DataCredentialDescriptor,
+  type DataRequestExecutor,
   type DocumentChangeEvent,
   type EditorDocument,
-  EditorLayout,
   type EditorLayoutType,
-  type EditorMode,
   type MaterialItem,
+  type NodeBindingEnumLabels,
+  type NodeBindingValues,
   type ResolveUnderlaySrc,
-  collectRequiredBindingKeys,
   type StageHandle,
   type StageUiMessages,
   type StageUiTheme,
   type StageUnderlayUiMessages,
-  type RuntimeDatasetKeyConflict,
-  type RuntimeDatasetVariableValues,
-  type RuntimeHttpDataset,
-  type RuntimeHttpDatasetConnectorError,
   type UnderlayImportSession,
   type UnderlayImportSnapshot,
   type UnderlayRenderer,
   type UploadUnderlay,
-  createShellHotkeyScope,
-  createUnderlayImportSession,
-  restoreShellFocus,
-  createDefaultConnectionPortCatalog,
-  resolveConnectionPortCatalog,
-  createObservedBindingIndex,
-  observedBindingKeySignature,
 } from "@ek-aiot/2d-editor-core";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { BindingCatalogProvider } from "./catalog/BindingCatalogContext";
-
-import { ShellTool } from "./components/ShellTool";
-import { TooltipProvider } from "./components/ui/tooltip";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "./components/ui/tabs";
-import {
-  useResolvedShellTheme,
-  resolveEditorUiThemeTokens,
-  toEditorCssVars,
-  type EditorThemeMode,
-} from "./theme";
 import { CanvasHost, type CanvasHostProps } from "./CanvasHost";
 import { ReactAgentRuntime } from "./agent/ReactAgentRuntime";
 import type { ReactEditorToolHighlightPort } from "./agent/editorToolPort";
+import { BindingCatalogProvider } from "./catalog/BindingCatalogContext";
 import { EditorToolbar } from "./components/EditorToolbar";
 import { MaterialPanel } from "./components/MaterialPanel";
 import { RightSidebar } from "./components/RightSidebar";
+import { ShellTool } from "./components/ShellTool";
+import { DataSourcesPanel } from "./components/dataSources/DataSourcesPanel";
 import type { CanvasUnderlayPanelControls } from "./components/panels/CanvasSettingsPanel";
 import { UnderlayPageDialog } from "./components/panels/UnderlayPageDialog";
-import { DataSourcesDrawer } from "./components/datasets/DataSourcesDrawer";
+import { Button } from "./components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
+import { TooltipProvider } from "./components/ui/tooltip";
 import {
   createEditorController,
   type CreateEditorControllerOptions,
   type EditorController,
 } from "./controller/editorController";
 import { EditorControllerProvider } from "./controller/editorControllerContext";
+import {
+  DataSourcesContext,
+  type DataSourcesRuntimeContextValue,
+} from "./dataSources/DataSourcesContext";
+import {
+  useDataSourcesService,
+  useDeviceRealtimeSubscriptions,
+} from "./hooks/useDataSourcesService";
 import { useEditorController, useEditorSnapshot } from "./hooks/useEditorController";
 import { useEditorHotkeys } from "./hooks/useEditorHotkeys";
-import { useRuntimeDatasetPolling } from "./hooks/useRuntimeDatasetPolling";
+import type {
+  ReactEditorDataServiceFacet,
+  ReactEditorShellContext,
+  ReactEditorShellPanels,
+  ReactEditorToolbarAction,
+} from "./hostExtensions";
 import {
-  type DeepPartial,
-  type ReactEditorMessages,
+  formatMessage,
   resolveReactEditorMessages,
+  type DeepPartial,
+  type ReactEditorLocale,
+  type ReactEditorMessages,
 } from "./i18n/messages";
 import { createBuiltinMaterials } from "./materials";
 import {
@@ -84,30 +98,23 @@ import {
   resolveReactEditorMaterials,
   type MaterialMergeStrategy as MaterialMergeStrategyValue,
 } from "./materials/resolve";
-
-import type {
-  ReactEditorShellContext,
-  ReactEditorToolbarAction,
-  ReactEditorShellPanels,
-} from "./hostExtensions";
-import { Button } from "./components/ui/button";
+import {
+  resolveEditorUiThemeTokens,
+  toEditorCssVars,
+  useResolvedShellTheme,
+  type EditorThemeMode,
+} from "./theme";
 
 const EMPTY_MATERIALS: readonly MaterialItem[] = [];
-const EMPTY_BINDING_VALUES: BindingValues = {};
-const EMPTY_RUNTIME_DATASETS: RuntimeHttpDataset[] = [];
+const EMPTY_BINDING_VALUES: BindingValues = Object.freeze({});
+const EMPTY_NODE_BINDING_VALUES: NodeBindingValues = Object.freeze({});
+const EMPTY_NODE_ENUM_LABELS: NodeBindingEnumLabels = Object.freeze({});
 
 export type ReactEditorAgentConfigInput = AgentClientConfigInput<EditorDocument>;
 
-function areBindingValuesEqual(a: BindingValues, b: BindingValues): boolean {
-  const aKeys = Object.keys(a);
-  const bKeys = Object.keys(b);
-  if (aKeys.length !== bKeys.length) return false;
-  for (const key of aKeys) {
-    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
-    if (!Object.is(a[key], b[key])) return false;
-  }
-  return true;
-}
+export type ReactEditorShellHandle = {
+  readonly dataService: ReactEditorDataServiceFacet;
+};
 
 export type ReactEditorShellProps = {
   theme?: EditorThemeMode;
@@ -121,7 +128,6 @@ export type ReactEditorShellProps = {
   initialSession?: CreateEditorControllerOptions["initialSession"];
   initialMode?: EditorMode;
   initialBindingValues?: BindingValues;
-  runtimeDatasetVariables?: RuntimeDatasetVariableValues;
   initialMaterials?: MaterialItem[];
   mode?: EditorMode;
   layout?: EditorLayoutType;
@@ -131,12 +137,16 @@ export type ReactEditorShellProps = {
   connectionPortCatalog?: ConnectionPortCatalog;
   materialMergeStrategy?: MaterialMergeStrategyValue;
   hotkeys?: boolean;
+  locale?: ReactEditorLocale;
   messages?: DeepPartial<ReactEditorMessages>;
   uiTheme?: StageUiTheme;
   uiMessages?: StageUiMessages;
   onDocumentChange?: (event: DocumentChangeEvent) => void;
-  onRuntimeDatasetError?: (error: RuntimeHttpDatasetConnectorError) => void;
-  onRuntimeDatasetConflict?: (conflicts: RuntimeDatasetKeyConflict[]) => void;
+  dataRequestExecutor?: DataRequestExecutor | null;
+  dataCredentials?: readonly DataCredentialDescriptor[];
+  dataAuthRevision?: number | string;
+  dataMaxResponseBytes?: number;
+  shellRef?: Ref<ReactEditorShellHandle>;
   agent?: ReactEditorAgentConfigInput | null;
   onAgentDiagnostic?: AgentDiagnosticReceiver;
   onStageHandleChange?: CanvasHostProps["onStageHandleChange"];
@@ -167,19 +177,27 @@ type ReactEditorShellContentProps = Pick<
   | "panels"
   | "onPanelsChange"
   | "layout"
-  | "runtimeDatasetVariables"
-  | "onRuntimeDatasetError"
-  | "onRuntimeDatasetConflict"
   | "connectionPortCatalog"
   | "underlayRenderer"
   | "uploadUnderlay"
   | "resolveUnderlaySrc"
+  | "shellRef"
 > & {
   messages: ReactEditorMessages;
   baseBindingValues?: BindingValues;
-  onObservedBindingValuesChange: (values: BindingValues) => void;
+  dataService: CoreDataService;
+  onObservedBindingValuesMerge: (values: BindingValues) => void;
   agentConfig?: AgentClientConfig<EditorDocument>;
 };
+
+function assignRef<TValue>(ref: Ref<TValue> | undefined, value: TValue | null): void {
+  if (!ref) return;
+  if (typeof ref === "function") {
+    ref(value);
+  } else {
+    (ref as { current: TValue | null }).current = value;
+  }
+}
 
 function ReactEditorShellContent({
   theme = "system",
@@ -199,15 +217,14 @@ function ReactEditorShellContent({
   panels,
   onPanelsChange,
   layout,
-  runtimeDatasetVariables: runtimeDatasetVariablesProp,
-  onRuntimeDatasetError,
-  onRuntimeDatasetConflict,
   connectionPortCatalog,
   underlayRenderer,
   uploadUnderlay,
   resolveUnderlaySrc,
+  shellRef,
   baseBindingValues,
-  onObservedBindingValuesChange,
+  dataService,
+  onObservedBindingValuesMerge,
   agentConfig,
 }: ReactEditorShellContentProps) {
   const controller = useEditorController();
@@ -222,16 +239,25 @@ function ReactEditorShellContent({
   const mobileAgentTrigger = useRef<HTMLButtonElement>(null);
   const [localResourcesOpen, setResourcesOpen] = useState(true);
   const [localPropertiesOpen, setPropertiesOpen] = useState(true);
+  const [leftPanelView, setLeftPanelView] = useState<"resources" | "data">("resources");
+  const [dataModalOpen, setDataModalOpen] = useState(false);
   const resourcesOpen = panels?.resources ?? localResourcesOpen;
   const propertiesOpen = panels?.properties ?? localPropertiesOpen;
-  function requestPanels(change: ReactEditorShellPanels): void {
-    if (change.resources !== undefined) setResourcesOpen(change.resources);
-    if (change.properties !== undefined) setPropertiesOpen(change.properties);
-    onPanelsChange?.({
-      resources: change.resources ?? resourcesOpen,
-      properties: change.properties ?? propertiesOpen,
-    });
-  }
+  const editable = shellMode === EditorMode.EDIT;
+  const effectiveLeftPanelView = editable ? leftPanelView : "resources";
+
+  const requestPanels = useCallback(
+    (change: ReactEditorShellPanels): void => {
+      if (change.resources !== undefined) setResourcesOpen(change.resources);
+      if (change.properties !== undefined) setPropertiesOpen(change.properties);
+      onPanelsChange?.({
+        resources: change.resources ?? resourcesOpen,
+        properties: change.properties ?? propertiesOpen,
+      });
+    },
+    [onPanelsChange, propertiesOpen, resourcesOpen],
+  );
+
   const previousPanels = useRef({ resources: resourcesOpen, properties: propertiesOpen });
   useLayoutEffect(() => {
     const current = { resources: resourcesOpen, properties: propertiesOpen };
@@ -242,14 +268,19 @@ function ReactEditorShellContent({
         previousPanels.current[panel] &&
         element?.contains(document.activeElement)
       ) {
+        const toggleSelector =
+          panel === "resources" && effectiveLeftPanelView === "data"
+            ? '[data-shell-toggle="data"]'
+            : `[data-shell-toggle="${panel}"]`;
         restoreShellFocus(
-          shellRoot.current?.querySelector<HTMLElement>(`[data-shell-toggle="${panel}"]`) ?? null,
+          shellRoot.current?.querySelector<HTMLElement>(toggleSelector) ?? null,
           shellRoot.current,
         );
       }
     }
     previousPanels.current = current;
-  }, [resourcesOpen, propertiesOpen]);
+  }, [resourcesOpen, propertiesOpen, effectiveLeftPanelView]);
+
   const [themeMode, setThemeMode] = useState(theme);
   useEffect(() => {
     setThemeMode(theme);
@@ -260,6 +291,7 @@ function ReactEditorShellContent({
     [resolvedTheme, accentColor],
   );
   const cssVars = toEditorCssVars(themeTokens) as CSSProperties;
+
   useEffect(() => {
     const syncResponsivePanelState = () => {
       const width = shellRoot.current?.clientWidth ?? 0;
@@ -278,35 +310,66 @@ function ReactEditorShellContent({
     if (shellRoot.current) observer.observe(shellRoot.current);
     return () => observer.disconnect();
   }, []);
-  function closePanel(panel: "resources" | "properties") {
+
+  function closePanel(panel: "resources" | "properties"): void {
+    const toggleSelector =
+      panel === "resources" && effectiveLeftPanelView === "data"
+        ? '[data-shell-toggle="data"]'
+        : `[data-shell-toggle="${panel}"]`;
     requestPanels({ [panel]: false });
-    shellRoot.current?.querySelector<HTMLButtonElement>(`[data-shell-toggle="${panel}"]`)?.focus();
+    shellRoot.current?.querySelector<HTMLButtonElement>(toggleSelector)?.focus();
   }
-  function toggleResources() {
+
+  function toggleResources(): void {
+    if (resourcesOpen && effectiveLeftPanelView === "data") {
+      setLeftPanelView("resources");
+      return;
+    }
+    setLeftPanelView("resources");
     requestPanels({
       resources: !resourcesOpen,
       ...(narrowShell.current && !resourcesOpen ? { properties: false } : {}),
     });
   }
-  function toggleProperties() {
+
+  function toggleProperties(): void {
     requestPanels({
       properties: !propertiesOpen,
       ...(narrowShell.current && !propertiesOpen ? { resources: false } : {}),
     });
   }
-  const dataSourcesTriggerRef = useRef<HTMLElement | null>(null);
+
+  const toggleDataSources = useCallback((): void => {
+    if (!editable) return;
+    if (resourcesOpen && effectiveLeftPanelView === "data") {
+      requestPanels({ resources: false });
+      return;
+    }
+    setLeftPanelView("data");
+    requestPanels({
+      resources: true,
+      ...(narrowShell.current ? { properties: false } : {}),
+    });
+  }, [editable, effectiveLeftPanelView, requestPanels, resourcesOpen]);
+
+  const openDataSources = useCallback((): void => {
+    if (!editable) return;
+    setLeftPanelView("data");
+    requestPanels({
+      resources: true,
+      ...(narrowShell.current ? { properties: false } : {}),
+    });
+  }, [editable, requestPanels]);
+
   const previousRuntimeKeysRef = useRef<Set<string>>(new Set());
+  const savedUncontrolledBaseRef = useRef<Map<string, BindingRuntimeValue>>(new Map());
   const runtimeAppliedRef = useRef(false);
   const pendingAgentHighlightsRef = useRef<readonly AgentHighlightCandidate[] | null>(null);
-  const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
   const [connectionPortEditTarget, setConnectionPortEditTarget] =
     useState<ConnectionPortEditTarget | null>(null);
   const [activeRightWorkspace, setActiveRightWorkspace] = useState<"properties" | "agent">(
     "properties",
   );
-  const [runtimeDatasetSessionVariables, setRuntimeDatasetSessionVariables] = useState<
-    Record<string, string>
-  >({});
   const [underlayImportSnapshot, setUnderlayImportSnapshot] = useState<UnderlayImportSnapshot>({
     status: "idle",
     pendingPageSelection: null,
@@ -319,6 +382,11 @@ function ReactEditorShellContent({
   const prevUnderlayDialogOpenRef = useRef(false);
   const underlayPageDialogOpen = underlayImportSnapshot.pendingPageSelection !== null;
 
+  const [copyNoticeDevices, setCopyNoticeDevices] = useState<readonly string[]>([]);
+  const prevBindingNodeIdsRef = useRef<Set<string>>(
+    new Set(Object.keys(controller.getSnapshot().document.dataSources.bindings)),
+  );
+
   const hotkeyScope = useRef<ReturnType<typeof createShellHotkeyScope> | null>(null);
   useEffect(() => {
     if (!shellRoot.current) return;
@@ -329,17 +397,28 @@ function ReactEditorShellContent({
       hotkeyScope.current = null;
     };
   }, []);
+
   useEditorHotkeys({
     enabled: () =>
       hotkeys &&
-      !dataSourcesOpen &&
+      !dataModalOpen &&
       !mobileAgentOpen &&
       !underlayPageDialogOpen &&
       (hotkeyScope.current?.enabled() ?? false),
   });
+
+  const prevEditableRef = useRef(editable);
   useEffect(() => {
-    setDataSourcesOpen(false);
-  }, [layout, snapshot.mode]);
+    if (!editable && prevEditableRef.current) {
+      if (dataModalOpen) {
+        restoreShellFocus(null, shellRoot.current);
+      }
+      setDataModalOpen(false);
+      setLeftPanelView("resources");
+      setCopyNoticeDevices([]);
+    }
+    prevEditableRef.current = editable;
+  }, [editable, dataModalOpen]);
 
   const setStageHandle = useCallback(
     (handle: StageHandle | null) => {
@@ -401,8 +480,7 @@ function ReactEditorShellContent({
 
   const rootClassName = ["ek-editor-react", "ek-shell", className].filter(Boolean).join(" ");
   const resolvedLayout =
-    layout ?? (shellMode === "display" ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL);
-  const editable = shellMode === "edit";
+    layout ?? (shellMode === EditorMode.DISPLAY ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL);
   const fullLayout = resolvedLayout === EditorLayout.FULL;
   const agentWorkspaceEnabled = Boolean(agentConfig && editable && fullLayout);
   const agentHighlight = useMemo<ReactEditorToolHighlightPort>(
@@ -424,32 +502,48 @@ function ReactEditorShellContent({
     }),
     [],
   );
-  const runtimeDatasetVariables = useMemo<RuntimeDatasetVariableValues>(
-    () => ({
-      ...(runtimeDatasetVariablesProp ?? {}),
-      ...runtimeDatasetSessionVariables,
-    }),
-    [runtimeDatasetVariablesProp, runtimeDatasetSessionVariables],
-  );
+
   const runtimeDocument = useMemo(
     () => controller.exportDocument(),
     [controller, snapshot.documentRevision],
   );
-  const requiredBindingKeys = useMemo(
-    () => collectRequiredBindingKeys(runtimeDocument),
-    [runtimeDocument],
+  const connectionCount = Object.keys(snapshot.document.dataSources.connections).length;
+
+  const dataServiceFacet = useMemo<ReactEditorDataServiceFacet>(
+    () => ({
+      getDeviceRealtime: (connectionId, deviceId) =>
+        dataService.getDeviceRealtime(connectionId, deviceId),
+      getNodeDeviceRealtime: (nodeId) => dataService.getNodeDeviceRealtime(nodeId),
+      subscribeNodeDeviceRealtime: (nodeId, subscriber) =>
+        dataService.subscribeNodeDeviceRealtime(nodeId, subscriber),
+      listNodeDeviceBindings: () => listNodeDeviceBindings(controller.getSnapshot().document),
+      findBoundNodeIdsByDevice: (connectionId, deviceId) =>
+        findBoundNodeIdsByDevice(controller.getSnapshot().document, connectionId, deviceId),
+    }),
+    [controller, dataService],
   );
+
+  useEffect(() => {
+    const handle: ReactEditorShellHandle = Object.freeze({ dataService: dataServiceFacet });
+    assignRef(shellRef, handle);
+    return () => {
+      assignRef(shellRef, null);
+    };
+  }, [shellRef, dataServiceFacet]);
+
   const edit = useCallback<ReactEditorShellContext["edit"]>(
     (operation) => {
       if (
-        (modeRef.current ?? controller.getSnapshot().mode) !== "edit" ||
+        (modeRef.current ?? controller.getSnapshot().mode) !== EditorMode.EDIT ||
         !shellRoot.current?.isConnected
-      )
+      ) {
         return undefined;
+      }
       return operation(controller.actions);
     },
     [controller],
   );
+
   const underlayRendererRef = useRef(underlayRenderer);
   underlayRendererRef.current = underlayRenderer;
   const uploadUnderlayRef = useRef(uploadUnderlay);
@@ -552,6 +646,7 @@ function ReactEditorShellContent({
       underlay: { ...baseUnderlay, ...uiMessages.underlay },
     };
   }, [messages, uiMessages]);
+
   const extensionContext: ReactEditorShellContext = {
     edit,
     document: runtimeDocument,
@@ -563,54 +658,107 @@ function ReactEditorShellContent({
     editable,
     messages,
     theme: resolvedTheme,
+    dataService: dataServiceFacet,
   };
   const visibleToolbarActions = (toolbarActions ?? []).filter((action) =>
-    (action.modes ?? ["edit"]).includes(shellMode),
+    (action.modes ?? [EditorMode.EDIT]).includes(shellMode),
   );
   const actionDisabled = (action: ReactEditorToolbarAction, context = extensionContext) =>
     typeof action.disabled === "function" ? action.disabled(context) : Boolean(action.disabled);
   const propertyExtension = renderPropertiesExtension?.(extensionContext);
-  const runtimeDatasets = runtimeDocument.runtimeDatasets ?? EMPTY_RUNTIME_DATASETS;
-  const runtimeDatasetPolling = useRuntimeDatasetPolling({
-    enabled: snapshot.mode === "display",
-    datasets: runtimeDatasets,
-    requiredKeys: requiredBindingKeys,
-    variables: runtimeDatasetVariables,
-    onError: onRuntimeDatasetError,
-    onConflict: onRuntimeDatasetConflict,
-  });
+
+  // Strictly in DISPLAY mode: subscribe to deviceRealtime for bound connections
+  // plus connections with deviceRealtime when any pipe has live flow bindings.
+  const activeRealtimeConnectionIds = useMemo<readonly string[]>(() => {
+    if (shellMode !== EditorMode.DISPLAY) return [];
+    const ids = new Set<string>(collectBoundDataConnectionIds(snapshot.document));
+    const hasBoundPipeFlow = snapshot.document.nodes.some(
+      (node) =>
+        node.geometryData?.kind === "pipe_path" &&
+        node.geometryData.flowEnabled &&
+        (Boolean(node.geometryData.flowBindingKey?.trim()) ||
+          Boolean(node.geometryData.flowSpeedBindingKey?.trim())),
+    );
+    if (hasBoundPipeFlow) {
+      for (const [connectionId, connection] of Object.entries(
+        snapshot.document.dataSources.connections,
+      )) {
+        if (connection.deviceEndpoints?.deviceRealtime) {
+          ids.add(connectionId);
+        }
+      }
+    }
+    return [...ids].sort((left, right) => left.localeCompare(right));
+  }, [shellMode, snapshot.document]);
+
+  const realtimeStates = useDeviceRealtimeSubscriptions(dataService, activeRealtimeConnectionIds);
 
   useEffect(() => {
-    const runtimeValues = runtimeDatasetPolling.values;
-    const runtimeKeys = new Set(Object.keys(runtimeValues));
-    const hasRuntimeValues = runtimeKeys.size > 0;
+    const isDisplay = shellMode === EditorMode.DISPLAY;
+    const hasRealtimeStates = isDisplay && realtimeStates.size > 0;
 
-    if (baseBindingValues === undefined && !runtimeAppliedRef.current && !hasRuntimeValues) return;
+    if (baseBindingValues === undefined && !runtimeAppliedRef.current && !hasRealtimeStates) {
+      return;
+    }
 
-    const current = controller.getSnapshot().bindingValues;
-    const base =
-      baseBindingValues ??
-      Object.fromEntries(
-        Object.entries(current).filter(([key]) => !previousRuntimeKeysRef.current.has(key)),
-      );
-    const next = { ...base, ...runtimeValues };
+    const currentSnapshot = controller.getSnapshot();
+    let resolvedBase: BindingValues;
+    if (baseBindingValues !== undefined) {
+      resolvedBase = baseBindingValues;
+    } else {
+      const reconstructed: BindingValues = {};
+      for (const [key, value] of Object.entries(currentSnapshot.bindingValues)) {
+        if (!previousRuntimeKeysRef.current.has(key)) {
+          reconstructed[key] = value;
+        }
+      }
+      for (const [key, value] of savedUncontrolledBaseRef.current.entries()) {
+        if (!Object.prototype.hasOwnProperty.call(reconstructed, key)) {
+          reconstructed[key] = value;
+        }
+      }
+      resolvedBase = reconstructed;
+    }
 
-    previousRuntimeKeysRef.current = runtimeKeys;
-    runtimeAppliedRef.current = baseBindingValues !== undefined || hasRuntimeValues;
+    if (!hasRealtimeStates) {
+      previousRuntimeKeysRef.current = new Set();
+      savedUncontrolledBaseRef.current = new Map();
+      runtimeAppliedRef.current = baseBindingValues !== undefined;
+      controller.setBindingValues(resolvedBase, EMPTY_NODE_BINDING_VALUES, EMPTY_NODE_ENUM_LABELS);
+      return;
+    }
 
-    if (areBindingValuesEqual(current, next)) return;
-    controller.setBindingValues(next);
-  }, [controller, baseBindingValues, runtimeDatasetPolling.values]);
+    const projected = projectDataSourceRuntimeValues({
+      snapshot: snapshot.document,
+      realtimeByConnectionId: realtimeStates,
+      hostBindingValues: resolvedBase,
+    });
+    const projectedOnly = projectDataSourceRuntimeValues({
+      snapshot: snapshot.document,
+      realtimeByConnectionId: realtimeStates,
+    });
+    const nextRuntimeKeys = new Set(Object.keys(projectedOnly.bindingValues));
+    const nextSavedOverrides = new Map<string, BindingRuntimeValue>();
+    if (baseBindingValues === undefined) {
+      for (const key of nextRuntimeKeys) {
+        if (Object.prototype.hasOwnProperty.call(resolvedBase, key)) {
+          nextSavedOverrides.set(key, resolvedBase[key]!);
+        }
+      }
+    }
+    previousRuntimeKeysRef.current = nextRuntimeKeys;
+    savedUncontrolledBaseRef.current = nextSavedOverrides;
+    runtimeAppliedRef.current =
+      baseBindingValues !== undefined ||
+      nextRuntimeKeys.size > 0 ||
+      Object.keys(projected.nodeBindingValues).length > 0;
 
-  function restoreDataSourcesFocus(): void {
-    restoreShellFocus(dataSourcesTriggerRef.current, shellRoot.current);
-    dataSourcesTriggerRef.current = null;
-  }
-
-  useEffect(() => {
-    if (editable || !dataSourcesOpen) return;
-    setDataSourcesOpen(false);
-  }, [dataSourcesOpen, editable]);
+    controller.setBindingValues(
+      projected.bindingValues,
+      projected.nodeBindingValues,
+      projected.nodeEnumLabels,
+    );
+  }, [controller, baseBindingValues, shellMode, realtimeStates, snapshot.document]);
 
   useEffect(() => {
     if (!editable) {
@@ -621,14 +769,34 @@ function ReactEditorShellContent({
 
   useEffect(() => {
     setConnectionPortEditTarget(null);
+    prevBindingNodeIdsRef.current = new Set(
+      Object.keys(controller.getSnapshot().document.dataSources.bindings),
+    );
     return controller.subscribeDocumentChanges((event) => {
       if (event.kind === "lifecycle" || event.commandType === "document.replace") {
         setConnectionPortEditTarget(null);
+        setCopyNoticeDevices([]);
         underlayImportSessionRef.current?.cancelInFlight();
         underlayImportSessionRef.current?.clearFeedback();
       } else if (event.operation === "undo" || event.operation === "redo") {
         underlayImportSessionRef.current?.clearFeedback();
+      } else if (
+        event.kind === "command" &&
+        event.operation === "execute" &&
+        event.commandType === "node.paste"
+      ) {
+        const previousIds = prevBindingNodeIdsRef.current;
+        const copiedDeviceIds = new Set<string>();
+        for (const [nodeId, binding] of Object.entries(event.document.dataSources.bindings)) {
+          if (!previousIds.has(nodeId)) {
+            copiedDeviceIds.add(binding.deviceId);
+          }
+        }
+        if (copiedDeviceIds.size > 0) {
+          setCopyNoticeDevices([...copiedDeviceIds].sort((a, b) => a.localeCompare(b)));
+        }
       }
+      prevBindingNodeIdsRef.current = new Set(Object.keys(event.document.dataSources.bindings));
     });
   }, [controller]);
 
@@ -652,295 +820,316 @@ function ReactEditorShellContent({
       );
     }
   }
+
   function closeMobileAgent(): void {
     setMobileAgentOpen(false);
     stageRef.current?.clearAgentHighlights();
     stageRef.current?.setConnectionPortClarification(null);
   }
 
-  function openDataSources(): void {
-    if (!editable) return;
-    dataSourcesTriggerRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setDataSourcesOpen(true);
-  }
-
-  function closeDataSources(): void {
-    setDataSourcesOpen(false);
-  }
-
-  function setRuntimeDatasetSessionVariable(name: string, value: string): void {
-    setRuntimeDatasetSessionVariables((current) => ({ ...current, [name]: value }));
-  }
+  const dataSourcesContextValue = useMemo<DataSourcesRuntimeContextValue>(
+    () => ({
+      service: dataService,
+      openDataSources: editable ? openDataSources : null,
+      onObservedValues: onObservedBindingValuesMerge,
+    }),
+    [dataService, editable, openDataSources, onObservedBindingValuesMerge],
+  );
 
   return (
-    <div
-      ref={shellRoot}
-      tabIndex={-1}
-      role="region"
-      aria-label={messages.shell.brand}
-      className={rootClassName}
-      style={{ ...cssVars, ...style }}
-      data-ek-theme={resolvedTheme}
-    >
-      <TooltipProvider delayDuration={300}>
-        <div className="ek-shell-frame">
-          <div className="ek-shell-toolbar">
-            <EditorToolbar
-              messages={messages}
-              getPngBlob={getPngBlob}
-              zoomBy={zoomBy}
-              resetView={resetView}
-              fitToWorld={fitToWorld}
-              showViewControls={false}
-              onOpenDataSources={openDataSources}
-            >
-              {visibleToolbarActions.map((action) => (
-                <Button
-                  key={action.id}
-                  type="button"
-                  variant="outline"
-                  disabled={actionDisabled(action)}
-                  onKeyDown={(event) => event.stopPropagation()}
-                  onClick={() => {
-                    const current = controller.getSnapshot();
-                    const currentMode = modeRef.current ?? current.mode;
-                    if (!(action.modes ?? ["edit"]).includes(currentMode)) return;
-                    const document = controller.exportDocument();
-                    const context: ReactEditorShellContext = {
-                      ...extensionContext,
-                      document,
-                      mode: currentMode,
-                      editable: currentMode === "edit",
-                      selectedNodeIds: current.selectedNodeIds,
-                      selectedNodes: current.selectedNodeIds.flatMap((id) =>
-                        document.nodes.filter((node) => node.id === id),
-                      ),
-                    };
-                    if (!actionDisabled(action, context)) action.onInvoke(context);
-                  }}
-                >
-                  {typeof action.label === "function"
-                    ? action.label(extensionContext)
-                    : action.label}
-                </Button>
-              ))}
-            </EditorToolbar>
-          </div>
-          <div className="ek-shell-workarea">
-            {fullLayout ? (
-              <nav className="ek-shell-rail" aria-label={messages.shell.brand}>
-                <ShellTool
-                  label={messages.shell.resources}
-                  data-shell-toggle="resources"
-                  icon="resources"
-                  aria-expanded={resourcesOpen}
-                  onClick={toggleResources}
-                />
-                <ShellTool
-                  label={messages.shell.properties}
-                  data-shell-toggle="properties"
-                  icon="properties"
-                  aria-expanded={propertiesOpen}
-                  onClick={toggleProperties}
-                />
-                {editable ? (
-                  <ShellTool
-                    label={messages.toolbar.dataSources}
-                    icon="data"
-                    onClick={openDataSources}
-                  />
-                ) : null}
-                <span className="ek-shell-rail-spacer" />
-                <select
-                  className="ek-shell-theme"
-                  aria-label={messages.shell.theme}
-                  value={themeMode}
-                  onChange={(event) => setThemeMode(event.target.value as EditorThemeMode)}
-                >
-                  <option value="light">{messages.shell.light}</option>
-                  <option value="dark">{messages.shell.dark}</option>
-                  <option value="system">{messages.shell.system}</option>
-                </select>
-              </nav>
-            ) : null}
-            {fullLayout ? (
-              <section
-                className="ek-shell-panel ek-shell-panel--left"
-                hidden={!resourcesOpen}
-                data-shell-panel="resources"
-                aria-label={messages.shell.resources}
+    <DataSourcesContext.Provider value={dataSourcesContextValue}>
+      <div
+        ref={shellRoot}
+        tabIndex={-1}
+        role="region"
+        aria-label={messages.shell.brand}
+        className={rootClassName}
+        style={{ ...cssVars, ...style }}
+        data-ek-theme={resolvedTheme}
+      >
+        <TooltipProvider delayDuration={300}>
+          <div className="ek-shell-frame">
+            <div className="ek-shell-toolbar">
+              <EditorToolbar
+                messages={messages}
+                getPngBlob={getPngBlob}
+                zoomBy={zoomBy}
+                resetView={resetView}
+                fitToWorld={fitToWorld}
+                showViewControls={false}
+                onOpenDataSources={toggleDataSources}
               >
-                <header className="ek-shell-panel-heading">
-                  {messages.shell.resources}
+                {visibleToolbarActions.map((action) => (
+                  <Button
+                    key={action.id}
+                    type="button"
+                    variant="outline"
+                    disabled={actionDisabled(action)}
+                    onKeyDown={(event) => event.stopPropagation()}
+                    onClick={() => {
+                      const current = controller.getSnapshot();
+                      const currentMode = modeRef.current ?? current.mode;
+                      if (!(action.modes ?? [EditorMode.EDIT]).includes(currentMode)) return;
+                      const document = controller.exportDocument();
+                      const context: ReactEditorShellContext = {
+                        ...extensionContext,
+                        document,
+                        mode: currentMode,
+                        editable: currentMode === EditorMode.EDIT,
+                        selectedNodeIds: current.selectedNodeIds,
+                        selectedNodes: current.selectedNodeIds.flatMap((id) =>
+                          document.nodes.filter((node) => node.id === id),
+                        ),
+                      };
+                      if (!actionDisabled(action, context)) action.onInvoke(context);
+                    }}
+                  >
+                    {typeof action.label === "function"
+                      ? action.label(extensionContext)
+                      : action.label}
+                  </Button>
+                ))}
+              </EditorToolbar>
+            </div>
+            <div className="ek-shell-workarea">
+              {fullLayout ? (
+                <nav className="ek-shell-rail" aria-label={messages.shell.brand}>
                   <ShellTool
-                    label={messages.shell.collapse}
-                    icon="close"
-                    onClick={() => closePanel("resources")}
+                    label={messages.shell.resources}
+                    data-shell-toggle="resources"
+                    icon="resources"
+                    aria-expanded={resourcesOpen && effectiveLeftPanelView === "resources"}
+                    onClick={toggleResources}
                   />
-                </header>
-                <div className="ek-shell-panel-body">
-                  <MaterialPanel editable={editable} messages={messages} />
-                </div>
-              </section>
-            ) : null}
-            <main className="ek-shell-canvas">
-              <CanvasHost
-                className={canvasClassName}
-                style={canvasStyle}
-                uiTheme={uiTheme ?? themeTokens.canvas}
-                uiMessages={resolvedStageUiMessages}
-                underlayRenderer={underlayRenderer}
-                resolveUnderlaySrc={resolveUnderlaySrc}
-                onStageHandleChange={setStageHandle}
-                connectionPortEditTarget={connectionPortEditTarget}
-                onConnectionPortEditIntent={onConnectionPortEditIntent}
-              />
-              <div
-                className="ek-shell-view-tools"
-                role="toolbar"
-                aria-label={messages.toolbar.resetView}
-              >
-                <ShellTool
-                  label={messages.toolbar.zoomOut}
-                  icon="minus"
-                  onClick={() => zoomBy(1 / 1.05)}
-                />
-                <ShellTool
-                  label={messages.toolbar.zoomIn}
-                  icon="plus"
-                  onClick={() => zoomBy(1.05)}
-                />
-                <ShellTool label={messages.toolbar.resetView} icon="reset" onClick={resetView} />
-                <ShellTool label={messages.toolbar.fitToWorld} icon="fit" onClick={fitToWorld} />
-              </div>
-              {agentWorkspaceEnabled ? (
-                <button
-                  ref={mobileAgentTrigger}
-                  type="button"
-                  className="ek-agent-mobile-trigger"
-                  data-testid="agent-mobile-trigger"
-                  aria-label={messages.agentWorkspace.title}
-                  title={messages.agentWorkspace.title}
-                  onClick={() => {
-                    showRightWorkspace("agent");
-                    setMobileAgentOpen(true);
-                  }}
-                >
-                  Agent
-                </button>
-              ) : null}
-            </main>
-            {fullLayout ? (
-              <section
-                className="ek-shell-panel ek-shell-panel--right"
-                hidden={!propertiesOpen}
-                data-shell-panel="properties"
-                aria-label={messages.shell.properties}
-              >
-                <header className="ek-shell-panel-heading">
-                  {messages.shell.properties}
                   <ShellTool
-                    label={messages.shell.collapse}
-                    icon="close"
-                    onClick={() => closePanel("properties")}
+                    label={messages.shell.properties}
+                    data-shell-toggle="properties"
+                    icon="properties"
+                    aria-expanded={propertiesOpen}
+                    onClick={toggleProperties}
                   />
-                </header>
-                <div className="ek-shell-panel-body">
-                  {fullLayout ? (
-                    agentWorkspaceEnabled && agentConfig ? (
-                      <Tabs
-                        value={activeRightWorkspace}
-                        onValueChange={(value) =>
-                          showRightWorkspace(value as "properties" | "agent")
-                        }
-                        className="ek-shell-panel-body"
-                      >
-                        <TabsList aria-label={messages.agentWorkspace.title}>
-                          <TabsTrigger value="properties" data-testid="properties-tab">
-                            {messages.agentWorkspace.properties}
-                          </TabsTrigger>
-                          <TabsTrigger value="agent" data-testid="agent-tab">
-                            {messages.agentWorkspace.agent}
-                          </TabsTrigger>
-                        </TabsList>
-                        <TabsContent
-                          value="properties"
-                          forceMount
-                          hidden={activeRightWorkspace !== "properties"}
-                        >
-                          <RightSidebar
-                            extension={propertyExtension}
-                            editable={editable}
-                            messages={messages}
-                            connectionPortCatalog={connectionPortCatalog}
-                            connectionPortEditTarget={connectionPortEditTarget}
-                            onConnectionPortEditTargetChange={setConnectionPortEditTarget}
-                            underlayControls={underlayControls}
-                          />
-                        </TabsContent>
-                        <TabsContent
-                          value="agent"
-                          forceMount
-                          hidden={activeRightWorkspace !== "agent"}
-                        >
-                          <ReactAgentRuntime
-                            config={agentConfig}
-                            controller={controller}
-                            highlight={agentHighlight}
-                            messages={messages.agentWorkspace}
-                            mobileOpen={mobileAgentOpen}
-                            onMobileClose={closeMobileAgent}
-                            onRestoreFocus={() =>
-                              restoreShellFocus(mobileAgentTrigger.current, shellRoot.current)
-                            }
-                            theme={resolvedTheme}
-                            cssVars={cssVars}
-                          />
-                        </TabsContent>
-                      </Tabs>
-                    ) : (
-                      <RightSidebar
-                        extension={propertyExtension}
-                        editable={editable}
-                        messages={messages}
-                        connectionPortCatalog={connectionPortCatalog}
-                        connectionPortEditTarget={connectionPortEditTarget}
-                        onConnectionPortEditTargetChange={setConnectionPortEditTarget}
-                        underlayControls={underlayControls}
-                      />
-                    )
+                  {editable ? (
+                    <ShellTool
+                      label={messages.toolbar.dataSources}
+                      data-shell-toggle="data"
+                      icon="data"
+                      badge={connectionCount}
+                      aria-expanded={resourcesOpen && effectiveLeftPanelView === "data"}
+                      onClick={toggleDataSources}
+                    />
                   ) : null}
+                  <span className="ek-shell-rail-spacer" />
+                  <select
+                    className="ek-shell-theme"
+                    aria-label={messages.shell.theme}
+                    value={themeMode}
+                    onChange={(event) => setThemeMode(event.target.value as EditorThemeMode)}
+                  >
+                    <option value="light">{messages.shell.light}</option>
+                    <option value="dark">{messages.shell.dark}</option>
+                    <option value="system">{messages.shell.system}</option>
+                  </select>
+                </nav>
+              ) : null}
+              {fullLayout ? (
+                <section
+                  className="ek-shell-panel ek-shell-panel--left"
+                  hidden={!resourcesOpen}
+                  data-shell-panel="resources"
+                  data-panel-view={effectiveLeftPanelView}
+                  aria-label={
+                    effectiveLeftPanelView === "data"
+                      ? messages.dataSources.panelLabel
+                      : messages.shell.resources
+                  }
+                >
+                  <header className="ek-shell-panel-heading">
+                    {effectiveLeftPanelView === "data"
+                      ? messages.dataSources.panelLabel
+                      : messages.shell.resources}
+                    <ShellTool
+                      label={messages.shell.collapse}
+                      icon="close"
+                      onClick={() => closePanel("resources")}
+                    />
+                  </header>
+                  <div
+                    className="ek-shell-panel-body"
+                    hidden={effectiveLeftPanelView === "data" && editable}
+                  >
+                    <MaterialPanel editable={editable} messages={messages} />
+                  </div>
+                  {effectiveLeftPanelView === "data" && editable ? (
+                    <div className="ek-shell-panel-body">
+                      <DataSourcesPanel
+                        service={dataService}
+                        messages={messages.dataSources}
+                        onModalOpenChange={setDataModalOpen}
+                        onObservedValues={onObservedBindingValuesMerge}
+                      />
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
+              <main className="ek-shell-canvas">
+                <CanvasHost
+                  className={canvasClassName}
+                  style={canvasStyle}
+                  uiTheme={uiTheme ?? themeTokens.canvas}
+                  uiMessages={resolvedStageUiMessages}
+                  underlayRenderer={underlayRenderer}
+                  resolveUnderlaySrc={resolveUnderlaySrc}
+                  onStageHandleChange={setStageHandle}
+                  connectionPortEditTarget={connectionPortEditTarget}
+                  onConnectionPortEditIntent={onConnectionPortEditIntent}
+                />
+                {copyNoticeDevices.length > 0 && editable ? (
+                  <div className="ek-editor-react__copy-notice" role="status">
+                    <span>
+                      {formatMessage(messages.dataBinding.copyNotice, {
+                        devices: copyNoticeDevices.join(", "),
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      className="ek-editor-react__copy-notice-close"
+                      aria-label={messages.dataBinding.dismissNotice}
+                      onClick={() => setCopyNoticeDevices([])}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ) : null}
+                <div
+                  className="ek-shell-view-tools"
+                  role="toolbar"
+                  aria-label={messages.toolbar.resetView}
+                >
+                  <ShellTool
+                    label={messages.toolbar.zoomOut}
+                    icon="minus"
+                    onClick={() => zoomBy(1 / 1.05)}
+                  />
+                  <ShellTool
+                    label={messages.toolbar.zoomIn}
+                    icon="plus"
+                    onClick={() => zoomBy(1.05)}
+                  />
+                  <ShellTool label={messages.toolbar.resetView} icon="reset" onClick={resetView} />
+                  <ShellTool label={messages.toolbar.fitToWorld} icon="fit" onClick={fitToWorld} />
                 </div>
-              </section>
-            ) : null}
+                {agentWorkspaceEnabled ? (
+                  <button
+                    ref={mobileAgentTrigger}
+                    type="button"
+                    className="ek-agent-mobile-trigger"
+                    data-testid="agent-mobile-trigger"
+                    aria-label={messages.agentWorkspace.title}
+                    title={messages.agentWorkspace.title}
+                    onClick={() => {
+                      showRightWorkspace("agent");
+                      setMobileAgentOpen(true);
+                    }}
+                  >
+                    Agent
+                  </button>
+                ) : null}
+              </main>
+              {fullLayout ? (
+                <section
+                  className="ek-shell-panel ek-shell-panel--right"
+                  hidden={!propertiesOpen}
+                  data-shell-panel="properties"
+                  aria-label={messages.shell.properties}
+                >
+                  <header className="ek-shell-panel-heading">
+                    {messages.shell.properties}
+                    <ShellTool
+                      label={messages.shell.collapse}
+                      icon="close"
+                      onClick={() => closePanel("properties")}
+                    />
+                  </header>
+                  <div className="ek-shell-panel-body">
+                    {fullLayout ? (
+                      agentWorkspaceEnabled && agentConfig ? (
+                        <Tabs
+                          value={activeRightWorkspace}
+                          onValueChange={(value) =>
+                            showRightWorkspace(value as "properties" | "agent")
+                          }
+                          className="ek-shell-panel-body"
+                        >
+                          <TabsList aria-label={messages.agentWorkspace.title}>
+                            <TabsTrigger value="properties" data-testid="properties-tab">
+                              {messages.agentWorkspace.properties}
+                            </TabsTrigger>
+                            <TabsTrigger value="agent" data-testid="agent-tab">
+                              {messages.agentWorkspace.agent}
+                            </TabsTrigger>
+                          </TabsList>
+                          <TabsContent
+                            value="properties"
+                            forceMount
+                            hidden={activeRightWorkspace !== "properties"}
+                          >
+                            <RightSidebar
+                              extension={propertyExtension}
+                              editable={editable}
+                              messages={messages}
+                              connectionPortCatalog={connectionPortCatalog}
+                              connectionPortEditTarget={connectionPortEditTarget}
+                              onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+                              underlayControls={underlayControls}
+                            />
+                          </TabsContent>
+                          <TabsContent
+                            value="agent"
+                            forceMount
+                            hidden={activeRightWorkspace !== "agent"}
+                          >
+                            <ReactAgentRuntime
+                              config={agentConfig}
+                              controller={controller}
+                              highlight={agentHighlight}
+                              messages={messages.agentWorkspace}
+                              mobileOpen={mobileAgentOpen}
+                              onMobileClose={closeMobileAgent}
+                              onRestoreFocus={() =>
+                                restoreShellFocus(mobileAgentTrigger.current, shellRoot.current)
+                              }
+                              theme={resolvedTheme}
+                              cssVars={cssVars}
+                            />
+                          </TabsContent>
+                        </Tabs>
+                      ) : (
+                        <RightSidebar
+                          extension={propertyExtension}
+                          editable={editable}
+                          messages={messages}
+                          connectionPortCatalog={connectionPortCatalog}
+                          connectionPortEditTarget={connectionPortEditTarget}
+                          onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+                          underlayControls={underlayControls}
+                        />
+                      )
+                    ) : null}
+                  </div>
+                </section>
+              ) : null}
+            </div>
+
+            <UnderlayPageDialog
+              pending={underlayImportSnapshot.pendingPageSelection}
+              messages={messages.canvasSettings}
+              onConfirm={(page) => underlayImportSessionRef.current?.confirmPage(page)}
+              onCancel={() => underlayImportSessionRef.current?.cancelPageSelection()}
+            />
           </div>
-
-          <DataSourcesDrawer
-            open={dataSourcesOpen && editable}
-            editable={editable}
-            datasets={runtimeDatasets}
-            datasetsRevision={snapshot.documentRevision}
-            requiredKeys={requiredBindingKeys}
-            variables={runtimeDatasetVariables}
-            messages={messages}
-            onSetVariable={setRuntimeDatasetSessionVariable}
-            onObservedValuesChange={onObservedBindingValuesChange}
-            onClose={closeDataSources}
-            onRestoreFocus={restoreDataSourcesFocus}
-            theme={resolvedTheme}
-            cssVars={cssVars}
-          />
-
-          <UnderlayPageDialog
-            pending={underlayImportSnapshot.pendingPageSelection}
-            messages={messages.canvasSettings}
-            onConfirm={(page) => underlayImportSessionRef.current?.confirmPage(page)}
-            onCancel={() => underlayImportSessionRef.current?.cancelPageSelection()}
-          />
-        </div>
-      </TooltipProvider>
-    </div>
+        </TooltipProvider>
+      </div>
+    </DataSourcesContext.Provider>
   );
 }
 
@@ -948,7 +1137,10 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
   const onDocumentChangeRef = useRef(props.onDocumentChange);
   onDocumentChangeRef.current = props.onDocumentChange;
 
-  const messages = useMemo(() => resolveReactEditorMessages(props.messages), [props.messages]);
+  const messages = useMemo(
+    () => resolveReactEditorMessages(props.messages, props.locale),
+    [props.messages, props.locale],
+  );
   const connectionPortCatalog = useMemo(
     () =>
       props.connectionPortCatalog
@@ -1007,6 +1199,14 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
 
   const controller = props.controller ?? ownedController;
 
+  const dataService = useDataSourcesService({
+    controller,
+    executor: props.dataRequestExecutor,
+    credentials: props.dataCredentials,
+    authRevision: props.dataAuthRevision,
+    maxResponseBytes: props.dataMaxResponseBytes,
+  });
+
   useLayoutEffect(() => {
     if (props.mode !== undefined) controller.setMode(props.mode);
   }, [controller, props.mode]);
@@ -1037,9 +1237,13 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
       ? (props.initialBindingValues ?? EMPTY_BINDING_VALUES)
       : undefined);
 
-  // Host values plus edit-time successful data source responses published by the drawer.
+  // Host values plus edit-time successful data source responses published by DataQueryTester.
+  // Display-mode polling NEVER feeds observedBindingIndex (ADR-0071).
   const [observedBindingValues, setObservedBindingValues] =
     useState<BindingValues>(EMPTY_BINDING_VALUES);
+  const mergeObservedBindingValues = useCallback((values: BindingValues) => {
+    setObservedBindingValues((current) => ({ ...current, ...values }));
+  }, []);
   const observedBindingSource = useMemo<BindingValues>(
     () => ({ ...(baseBindingValues ?? EMPTY_BINDING_VALUES), ...observedBindingValues }),
     [baseBindingValues, observedBindingValues],
@@ -1056,6 +1260,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
     index.replaceKeys(Object.keys(observedBindingValuesRef.current));
     return index;
   }, [observedBindingSignature]);
+
   // A new document discards edit-time observation context; host values still arrive via props.
   useEffect(() => {
     return controller.subscribeDocumentChanges((event) => {
@@ -1083,11 +1288,9 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
           uiMessages={props.uiMessages}
           onStageHandleChange={props.onStageHandleChange}
           layout={props.layout}
-          runtimeDatasetVariables={props.runtimeDatasetVariables}
-          onRuntimeDatasetError={props.onRuntimeDatasetError}
-          onRuntimeDatasetConflict={props.onRuntimeDatasetConflict}
           baseBindingValues={baseBindingValues}
-          onObservedBindingValuesChange={setObservedBindingValues}
+          dataService={dataService}
+          onObservedBindingValuesMerge={mergeObservedBindingValues}
           agentConfig={agentConfig}
           toolbarActions={props.toolbarActions}
           renderPropertiesExtension={props.renderPropertiesExtension}
@@ -1096,6 +1299,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
           underlayRenderer={props.underlayRenderer}
           uploadUnderlay={props.uploadUnderlay}
           resolveUnderlaySrc={props.resolveUnderlaySrc}
+          shellRef={props.shellRef}
         />
       </BindingCatalogProvider>
     </EditorControllerProvider>

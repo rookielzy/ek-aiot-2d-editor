@@ -14,7 +14,7 @@ import type {
   EditorTool as EditorToolValue,
   SnappingConfig,
 } from "../../types/interaction";
-import type { BindingValues } from "../../types/runtime";
+import type { BindingValues, NodeBindingEnumLabels, NodeBindingValues } from "../../types/runtime";
 import type { ResolveUnderlaySrc, UnderlayRenderer } from "../../underlay/rendererPort";
 
 import type { StageSize, StageUiMessages, StageUiTheme } from "../types";
@@ -141,7 +141,11 @@ export interface StageHandle {
   setConnectionPortEditTarget: (target: ConnectionPortEditTarget | null) => void;
   setAgentHighlights: (candidates: readonly AgentHighlightCandidate[]) => void;
   clearAgentHighlights: () => void;
-  setBindingValues: (bindingValues: BindingValues) => void;
+  setBindingValues: (
+    bindingValues: BindingValues,
+    nodeBindingValues?: NodeBindingValues,
+    nodeEnumLabels?: NodeBindingEnumLabels,
+  ) => void;
   setUiTheme: (theme: StageUiTheme) => void;
   setUiMessages: (messages: StageUiMessages) => void;
   refreshMaterialDependentNodes: () => void;

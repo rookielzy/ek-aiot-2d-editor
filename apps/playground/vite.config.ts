@@ -6,6 +6,8 @@ import { defineConfig } from "vite";
 const agentServerProxyTarget =
   process.env.AGENT_SERVER_PROXY_TARGET?.trim() || "http://127.0.0.1:5178";
 const agentDevUserId = process.env.AGENT_DEV_USER_ID?.trim() || "playground-dev";
+const dataSourceServerProxyTarget =
+  process.env.DATA_SOURCE_SERVER_PROXY_TARGET?.trim() || "http://127.0.0.1:4310";
 
 export default defineConfig({
   plugins: [vue(), tailwindcss()],
@@ -50,9 +52,10 @@ export default defineConfig({
           });
         },
       },
-      "/api/runtime": {
-        target: "http://127.0.0.1:5177",
+      "/local-api": {
+        target: dataSourceServerProxyTarget,
         changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/local-api/, ""),
       },
     },
     fs: {

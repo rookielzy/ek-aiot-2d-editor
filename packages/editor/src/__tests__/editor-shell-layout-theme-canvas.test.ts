@@ -12,6 +12,8 @@ import {
   type EditorLayoutType,
   createDefaultCanvasConfig,
   type CreateStageOptions,
+  type DataCredentialDescriptor,
+  type DataRequestExecutor,
   type EditorDocument,
   type StageHandle,
 } from "@ek-aiot/2d-editor-core";
@@ -116,6 +118,10 @@ function createDocument(): EditorDocument {
         routeNodeId: "route",
       },
     ],
+    dataSources: {
+      connections: {},
+      bindings: {},
+    },
   };
 }
 
@@ -156,6 +162,10 @@ async function mountDatasetShell(
   extension?: (context: EditorShellContext) => ReturnType<typeof h>,
   panels?: EditorShellPanels,
   appearance?: { locale: "zh-CN" | "en-US"; theme: "light" | "dark" },
+  dataOptions?: {
+    dataRequestExecutor?: DataRequestExecutor | null;
+    dataCredentials?: readonly DataCredentialDescriptor[];
+  },
 ) {
   vi.stubGlobal(
     "ResizeObserver",
@@ -186,6 +196,7 @@ async function mountDatasetShell(
           panels: panelState.panels,
           "onUpdate:panels": panelsChanged,
           ...appearance,
+          ...dataOptions,
           ...state,
           messages:
             ruleMessages || feedbackMessages
@@ -199,7 +210,7 @@ async function mountDatasetShell(
   app.use(pinia);
   app.mount(container);
   await nextTick();
-  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const dialog = () => container.querySelector<HTMLElement>('dialog[role="dialog"]')!;
   const button = (name: string) =>
     [...(dialog() ?? container).querySelectorAll<HTMLButtonElement>("button")].find(
       (element) => (element.getAttribute("aria-label") ?? element.textContent?.trim()) === name,
@@ -257,160 +268,105 @@ async function mountDatasetShell(
 }
 
 describe("EditorShell 数据源配置契约", () => {
-  it("所有请求和映射字段进入真实文档，复制、排序和删除保持明确选择", async () => {
-    const ui = await mountDatasetShell();
+  it("通过左侧数据源视图创建、编辑、复制、删除连接并支持撤销重做", async () => {
+    const ui = await mountDatasetShell(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        dataCredentials: [{ ref: "cred-north", label: "North API Key", available: true }],
+      },
+    );
     try {
       await ui.click("数据源");
-      expect(ui.dialog().textContent).toContain("暂无数据源");
-      await ui.click("新增数据源");
-      await ui.input("名称", "North", "Enter");
-      await ui.input("URL", "https://api.test/north");
-      await ui.input("keys 参数名", "points");
-      await ui.input("轮询间隔（ms）", "7000");
-      await ui.input("超时（ms）", "4500");
-      await ui.input("JSON Body", '{"site":"north"}', "Enter");
-      await ui.click("新增 Query");
-      await ui.input("Query Key 1", "site");
-      await ui.input("Query Value 1", "north");
-      await ui.click("新增 Header");
-      await ui.input("Headers Key 1", "Accept");
-      await ui.input("Headers Value 1", "application/json");
-      await ui.input("模式", "array");
-      await ui.input("数组路径", "data.rows");
-      await ui.input("键字段", "point");
-      await ui.input("值字段", "reading");
-      expect(ui.store.exportDocument().runtimeDatasets?.[0]).toMatchObject({
+      const panel = () => ui.container.querySelector<HTMLElement>('[data-panel-view="data"]');
+      expect(panel()?.textContent).toContain("还没有连接");
+
+      await ui.click("新建连接");
+      expect(ui.dialog()).not.toBeNull();
+      await ui.input("连接名称", "North");
+      await ui.input("服务地址", "https://api.test/north");
+      await ui.input("超时（秒）", "4.5");
+      await ui.input("认证方式", "api-key");
+      await ui.input("凭证", "cred-north");
+      await ui.input("API Key 请求头名称", "X-North-Key");
+      await ui.click("添加请求头");
+      const headerInputs = ui
+        .dialog()
+        .querySelectorAll<HTMLInputElement>(".ek-ds-header-row input");
+      headerInputs[0]!.value = "Accept";
+      headerInputs[0]!.dispatchEvent(new Event("input", { bubbles: true }));
+      headerInputs[1]!.value = "application/json";
+      headerInputs[1]!.dispatchEvent(new Event("input", { bubbles: true }));
+      await nextTick();
+      await ui.click("保存连接");
+
+      const created = Object.values(ui.store.exportDocument().dataSources.connections);
+      expect(created).toHaveLength(1);
+      expect(created[0]).toMatchObject({
         name: "North",
-        request: {
-          method: "POST",
-          url: "https://api.test/north",
-          requiredKeysParamName: "points",
-          intervalMs: 7000,
-          timeoutMs: 4500,
-          bodyJson: '{"site":"north"}',
-          query: [{ key: "site", value: "north", enabled: true }],
-          headers: [{ key: "Accept", value: "application/json", enabled: true }],
-        },
-        mapping: {
-          mode: "array",
-          arrayPath: "data.rows",
-          keyField: "point",
-          valueField: "reading",
-        },
+        baseUrl: "https://api.test/north",
+        timeoutMs: 4500,
+        auth: { kind: "api-key", credentialRef: "cred-north", headerName: "X-North-Key" },
+        headers: { Accept: "application/json" },
       });
-      await ui.input("模式", "object");
-      await ui.input("对象路径", "data.values");
-      expect(ui.store.exportDocument().runtimeDatasets?.[0]?.mapping).toEqual({
-        mode: "object",
-        objectPath: "data.values",
-      });
-      await ui.input("方法", "GET");
-      expect(ui.store.exportDocument().runtimeDatasets?.[0]?.request.method).toBe("GET");
-      expect(ui.store.exportDocument().runtimeDatasets?.[0]?.request.bodyJson).toBeUndefined();
-      await ui.click("复制");
-      expect(ui.field("名称").value).toBe("North Copy");
-      expect(ui.button("下移").disabled).toBe(true);
-      await ui.click("上移");
-      expect(ui.store.exportDocument().runtimeDatasets?.map((item) => item.name)).toEqual([
-        "North Copy",
-        "North",
-      ]);
-      expect(ui.button("North Copy").getAttribute("aria-pressed")).toBe("true");
-      await ui.click("删除");
-      expect(ui.field("名称").value).toBe("North");
-      await ui.click("删除");
-      expect(ui.dialog().textContent).toContain("暂无数据源");
+      expect(
+        ui.container.querySelector('[data-testid="data-sources-count-badge"]')?.textContent,
+      ).toBe("1");
+
+      await ui.click("复制 North");
+      expect(Object.values(ui.store.exportDocument().dataSources.connections)).toHaveLength(2);
+      expect(
+        Object.values(ui.store.exportDocument().dataSources.connections).map((item) => item.name),
+      ).toContain("North 副本");
+
+      const deleteButtons = [...panel()!.querySelectorAll<HTMLButtonElement>("button")].filter(
+        (el) => el.textContent?.trim() === "删除",
+      );
+      deleteButtons[0]!.click();
+      await nextTick();
+      expect(Object.values(ui.store.exportDocument().dataSources.connections)).toHaveLength(1);
+
       ui.store.undo();
       await nextTick();
-      expect(ui.field("名称").value).toBe("North");
+      expect(Object.values(ui.store.exportDocument().dataSources.connections)).toHaveLength(2);
+      ui.store.redo();
+      await nextTick();
+      expect(Object.values(ui.store.exportDocument().dataSources.connections)).toHaveLength(1);
     } finally {
       ui.dispose();
     }
   });
 
-  it("输入取消、非法值、启停及撤销重做不产生迟到的字段提交", async () => {
+  it("离开编辑模式或切换布局时关闭数据源弹窗且未保存草稿不污染文档", async () => {
     const ui = await mountDatasetShell();
     try {
-      await ui.click("数据源");
-      await ui.click("新增数据源");
-      await ui.input("名称", "Canonical");
-      await ui.input("名称", "Canceled", "Escape");
-      ui.field("名称").blur();
-      await nextTick();
-      expect(ui.field("名称").value).toBe("Canonical");
-      await ui.input("名称", "   ");
-      expect(ui.field("名称").value).toBe("Canonical");
-      await ui.input("轮询间隔（ms）", "");
-      expect(ui.field("轮询间隔（ms）").value).toBe("5000");
       const before = ui.store.exportDocument();
-      const late = await ui.input("名称", "Canceled by toggle", "draft");
-      const toggle = ui.field("Canonical 启用");
-      toggle.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-      late.blur();
-      toggle.click();
-      await nextTick();
-      expect(ui.store.exportDocument().runtimeDatasets?.[0]).toMatchObject({
-        name: "Canonical",
-        enabled: false,
-      });
-      ui.store.undo();
-      await nextTick();
-      expect(ui.store.exportDocument()).toEqual(before);
-      ui.store.redo();
-      await nextTick();
-      const undoLate = await ui.input("名称", "Undo-canceled", "draft");
-      ui.store.undo();
-      await nextTick();
-      undoLate.blur();
-      expect(ui.store.exportDocument()).toEqual(before);
-      const permissionLate = await ui.input("URL", "https://never.test", "draft");
+      await ui.click("数据源");
+      await ui.click("新建连接");
+      await ui.input("连接名称", "Draft Only", "draft");
+      expect(ui.dialog()).not.toBeNull();
       ui.state.mode = EditorMode.PREVIEW;
       await nextTick();
-      permissionLate.blur();
       expect(ui.dialog()).toBeNull();
+      expect(ui.container.querySelector('[data-panel-view="data"]')).toBeNull();
       expect(ui.store.exportDocument()).toEqual(before);
+
       ui.state.mode = EditorMode.EDIT;
       ui.state.layout = EditorLayout.CANVAS_ONLY;
       await nextTick();
       await ui.click("数据源");
+      expect(ui.container.querySelector('[data-panel-view="data"]')).not.toBeNull();
+      await ui.click("新建连接");
       expect(ui.dialog()).not.toBeNull();
+
       ui.state.mode = EditorMode.DISPLAY;
       await nextTick();
       expect(ui.dialog()).toBeNull();
-      expect(ui.store.exportDocument()).toEqual(before);
-    } finally {
-      ui.dispose();
-    }
-  });
-
-  it("切换目标、关闭、替换文档和卸载后，旧控件的 blur 不修改文档", async () => {
-    const ui = await mountDatasetShell();
-    try {
-      await ui.click("数据源");
-      await ui.click("新增数据源");
-      await ui.input("名称", "One");
-      await ui.click("新增数据源");
-      await ui.input("名称", "Two");
-      const switched = await ui.input("名称", "Discarded", "draft");
-      await ui.click("One");
-      switched.blur();
-      await nextTick();
-      expect(ui.field("名称").value).toBe("One");
-      const before = ui.store.exportDocument();
-      const closed = await ui.input("URL", "https://discarded.test", "draft");
-      ui.button("关闭").dispatchEvent(new Event("pointerdown", { bubbles: true }));
-      closed.blur();
-      await ui.click("关闭");
-      expect(ui.store.exportDocument()).toEqual(before);
-      await ui.click("数据源");
-      const replaced = await ui.input("名称", "Replace-canceled", "draft");
-      ui.store.resetDocument(before, "test");
-      await nextTick();
-      replaced.blur();
-      expect(ui.store.exportDocument()).toEqual(before);
-      const detached = await ui.input("名称", "Unmount-canceled", "draft");
-      ui.dispose();
-      detached.blur();
+      expect(ui.container.querySelector('[data-panel-view="data"]')).toBeNull();
       expect(ui.store.exportDocument()).toEqual(before);
     } finally {
       ui.dispose();
@@ -419,46 +375,6 @@ describe("EditorShell 数据源配置契约", () => {
 });
 
 describe("EditorShell layout, theme and real canvas bridge", () => {
-  it("离散操作取消名称草稿后仍修改所选数据源，且只产生一次历史项", async () => {
-    const ui = await mountDatasetShell();
-    try {
-      await ui.click("数据源");
-      await ui.click("新增数据源");
-      const original = ui.store.exportDocument();
-      const name = await ui.input("名称", "Canceled", "draft");
-      ui.field("携带画布所需 keys").click();
-      await nextTick();
-      expect(ui.store.exportDocument().runtimeDatasets?.[0]).toMatchObject({
-        name: "HTTP Dataset",
-        request: { includeRequiredKeys: false },
-      });
-      name.blur();
-      ui.store.undo();
-      expect(ui.store.exportDocument()).toEqual(original);
-    } finally {
-      ui.dispose();
-    }
-  });
-  it("通过公开壳层提交 JSON body，Enter 只产生一次可撤销修改", async () => {
-    const ui = await mountDatasetShell();
-    try {
-      await ui.click("数据源");
-      await ui.click("新增数据源");
-      const body = await ui.input("JSON Body", '{"site":"north"}', "Enter");
-      expect(ui.store.exportDocument().runtimeDatasets?.[0]?.request.bodyJson).toBe(
-        '{"site":"north"}',
-      );
-      body.blur();
-      ui.store.undo();
-      expect(ui.store.exportDocument().runtimeDatasets?.[0]?.request.bodyJson).toBe("{}");
-      ui.store.redo();
-      expect(ui.store.exportDocument().runtimeDatasets?.[0]?.request.bodyJson).toBe(
-        '{"site":"north"}',
-      );
-    } finally {
-      ui.dispose();
-    }
-  });
   it("selects the loaded document and keeps shell state out of it", async () => {
     vi.stubGlobal(
       "ResizeObserver",
@@ -581,12 +497,17 @@ describe("EditorShell layout, theme and real canvas bridge", () => {
     host.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
     host.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
     expect(stores.map((store) => store.exportDocument())).toEqual(before);
-    const trigger = shell.querySelector<HTMLButtonElement>('button[aria-label="数据源"]')!;
+    const dataSourcesButton = shell.querySelector<HTMLButtonElement>(
+      'button[aria-label="数据源"]',
+    )!;
+    dataSourcesButton.click();
+    await nextTick();
+    const trigger = shell.querySelector<HTMLButtonElement>("[data-ds-new-button]")!;
     trigger.focus();
     trigger.click();
     await nextTick();
     await new Promise((resolve) => setTimeout(resolve, 30));
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
+    const dialog = shell.querySelector<HTMLElement>('dialog[role="dialog"][aria-modal="true"]');
     expect(dialog).not.toBeNull();
     expect(dialog!.contains(document.activeElement)).toBe(true);
     document.activeElement!.dispatchEvent(
@@ -601,20 +522,25 @@ describe("EditorShell layout, theme and real canvas bridge", () => {
     );
     await nextTick();
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(shell.querySelector('dialog[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
     trigger.click();
     await nextTick();
     mounts[1]!.state.mode = EditorMode.PREVIEW;
     await nextTick();
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(shell.querySelector('dialog[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(shell);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
     expect(stores.map((store) => store.exportDocument())).toEqual(before);
     mounts[1]!.state.mode = EditorMode.EDIT;
     await nextTick();
     shell.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    const layersTab = [...shell.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+      (element) => element.textContent?.trim() === "图层",
+    )!;
+    layersTab.click();
+    await nextTick();
     [...shell.querySelectorAll<HTMLButtonElement>('[role="option"]')]
       .find((element) => element.textContent?.includes("Device"))!
       .click();
@@ -646,188 +572,82 @@ describe("EditorShell layout, theme and real canvas bridge", () => {
   });
 });
 
-describe("公开壳层数据源测试会话", () => {
-  it("等待中重测、清除、切换和关闭使旧响应失效", async () => {
-    const pending: Array<(response: Response) => void> = [];
-    const fetchMock = vi.fn<typeof fetch>(() => new Promise((resolve) => pending.push(resolve)));
-    vi.stubGlobal("fetch", fetchMock);
-    const ui = await mountDatasetShell();
-    const respond = async (index: number, text: string, status = 200) => {
-      pending[index]!(new Response(text, { status }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      await nextTick();
-    };
-    try {
-      await ui.click("数据源");
-      await ui.click("新增数据源");
-      await ui.input("名称", "One");
-      await ui.input("URL", "https://api.test/one");
-      await ui.input("模式", "object");
-      await ui.input("对象路径", "values");
-      await ui.click("测试当前");
-      expect(ui.dialog().textContent).toContain("请求中");
-      expect(ui.button("测试当前").disabled).toBe(false);
-      await ui.click("测试当前");
-      await respond(1, '{"values":{"fresh":2}}');
-      await respond(0, '{"values":{"stale":1}}');
-      expect(ui.dialog().textContent).toContain('"fresh": 2');
-      expect(ui.dialog().textContent).not.toContain('"stale"');
-      await ui.click("测试当前");
-      await ui.click("清空结果");
-      await respond(2, '{"values":{"cleared":3}}');
-      expect(ui.dialog().textContent).not.toContain('"cleared"');
-      await ui.click("测试当前");
-      await ui.click("复制");
-      await respond(3, '{"values":{"switched":4}}');
-      await ui.click("One");
-      expect(ui.dialog().textContent).not.toContain('"switched"');
-      await ui.click("测试当前");
-      await ui.click("关闭");
-      await respond(4, '{"values":{"closed":5}}');
-      await ui.click("数据源");
-      expect(ui.dialog().textContent).not.toContain('"closed"');
-      await ui.click("测试当前");
-      await ui.click("删除");
-      await respond(5, '{"values":{"removed":6}}');
-      expect(ui.dialog().textContent).not.toContain('"removed"');
-      await ui.click("测试当前");
-      await ui.dispose();
-      await respond(6, '{"values":{"unmounted":7}}');
-      expect(document.querySelector('[role="dialog"]')).toBeNull();
-    } finally {
-      await ui.dispose();
-      vi.unstubAllGlobals();
-    }
-  });
-});
-
-describe("公开壳层测试诊断", () => {
-  it("已提交模板通过请求和映射路径，变量留在会话且错误不显示成功", async () => {
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(new Response('{"values":{"temperature":24}}'));
-    vi.stubGlobal("fetch", fetchMock);
-    const ui = await mountDatasetShell();
-    try {
-      await ui.click("数据源");
-      await ui.click("新增数据源");
-      await ui.input("URL", "https://api.test/${site}");
-      await ui.input("模式", "object");
-      await ui.input("对象路径", "values");
-      await ui.click("测试当前");
-      expect(fetchMock).not.toHaveBeenCalled();
-      expect(ui.dialog().textContent).toContain("request");
-      const canonical = ui.store.exportDocument();
-      await ui.input("site", "north");
-      expect(ui.store.exportDocument()).toEqual(canonical);
-      await ui.click("测试当前");
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      await nextTick();
-      expect(String(fetchMock.mock.calls[0]![0])).toBe("https://api.test/north");
-      expect(ui.dialog().textContent).toContain('"temperature": 24');
-      expect(ui.dialog().textContent).toContain('{"values":{"temperature":24}}');
-      expect(ui.dialog().textContent).toContain("https://api.test/north");
-      fetchMock.mockResolvedValueOnce(new Response("unavailable", { status: 503 }));
-      await ui.click("测试当前");
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      await nextTick();
-      expect(ui.dialog().textContent).toContain("http 503");
-      expect(ui.dialog().textContent).toContain("unavailable");
-      expect(ui.dialog().textContent).not.toContain('"temperature": 24');
-      fetchMock.mockResolvedValueOnce(new Response("not json"));
-      await ui.click("测试当前");
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      await nextTick();
-      expect(ui.dialog().textContent).toContain("mapping");
-      fetchMock.mockRejectedValueOnce(new Error("connection failed"));
-      await ui.click("测试当前");
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      await nextTick();
-      expect(ui.dialog().textContent).toContain("network");
-      expect(ui.dialog().textContent).toContain("connection failed");
-    } finally {
-      await ui.dispose();
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("提交新配置后旧请求作废，超时后晚到成功也作废", async () => {
-    let resolveResponse: ((response: Response) => void) | undefined;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(
-        () =>
-          new Promise((resolve) => {
-            resolveResponse = resolve;
-          }),
-      ),
+describe("公开壳层数据源接口测试会话", () => {
+  it("支持标准接口测试、会话覆盖参数不写入文档、取消旧请求与错误诊断", async () => {
+    let callCount = 0;
+    const executor = vi.fn<DataRequestExecutor>(async (request) => {
+      callCount++;
+      if (callCount === 1) {
+        return {
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([{ deviceId: "pump-1", deviceName: "1号泵" }]),
+          headers: { "content-type": "application/json" },
+        };
+      }
+      if (callCount === 2) {
+        return {
+          status: 503,
+          contentType: "text/plain",
+          body: "unavailable",
+          headers: { "content-type": "text/plain" },
+        };
+      }
+      throw new Error(`network failure for ${request.url}`);
+    });
+    const ui = await mountDatasetShell(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { dataRequestExecutor: executor },
     );
-    const ui = await mountDatasetShell();
     try {
       await ui.click("数据源");
-      await ui.click("新增数据源");
-      await ui.input("URL", "https://api.test/one");
-      await ui.input("模式", "object");
-      await ui.input("对象路径", "values");
-      await ui.click("测试当前");
-      await ui.input("URL", "https://api.test/two");
-      resolveResponse!(new Response('{"values":{"obsolete":9}}'));
+      await ui.click("新建连接");
+      await ui.input("连接名称", "Plant API");
+      await ui.input("服务地址", "https://api.test/iot");
+      await ui.click("保存连接");
+
+      await ui.click("配置 Plant API 的设备列表接口");
+      expect(ui.dialog()).not.toBeNull();
+      await ui.input("请求路径", "/devices");
+      await ui.click("添加参数");
+      await ui.input("参数 1 名称", "site");
+      await ui.click("保存接口");
+
+      const canonical = ui.store.exportDocument();
+      const sessionCheckbox = ui.field("覆盖参数 1");
+      sessionCheckbox.checked = true;
+      sessionCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
+      await nextTick();
+      await ui.input("参数 1 测试值", "north");
+      expect(ui.store.exportDocument()).toEqual(canonical);
+
+      await ui.click("运行请求");
       await new Promise((resolve) => setTimeout(resolve, 0));
       await nextTick();
-      expect(ui.dialog().textContent).not.toContain('"obsolete"');
-      await ui.input("超时（ms）", "100");
-      await ui.click("测试当前");
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      await nextTick();
-      expect(ui.dialog().textContent).toContain("Request timed out after 100ms");
-      resolveResponse!(new Response('{"values":{"obsolete":9}}'));
+      expect(executor).toHaveBeenCalledTimes(1);
+      expect(executor.mock.calls[0]![0].url).toBe("https://api.test/iot/devices?site=north");
+      expect(ui.dialog().textContent).toContain("1 条记录");
+      expect(ui.dialog().textContent).toContain("仅当前会话");
+      expect(ui.dialog().textContent).toContain("pump-1");
+
+      await ui.click("运行请求");
       await new Promise((resolve) => setTimeout(resolve, 0));
       await nextTick();
-      expect(ui.dialog().textContent).toContain("Request timed out after 100ms");
-      expect(ui.dialog().textContent).not.toContain('"obsolete"');
+      expect(ui.dialog().textContent).toContain("服务返回 HTTP 503");
+
+      await ui.click("运行请求");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await nextTick();
+      expect(ui.dialog().textContent).toContain("请求失败");
     } finally {
-      await ui.dispose();
-      vi.unstubAllGlobals();
+      ui.dispose();
     }
   });
-});
-
-it("仅启用数据源加入合并预览并保留 key 冲突诊断", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(new Response('{"values":{"shared":1,"onlyOne":true}}'))
-      .mockResolvedValueOnce(new Response('{"values":{"shared":2,"onlyCopy":true}}')),
-  );
-  const ui = await mountDatasetShell();
-  const preview = () =>
-    [...ui.dialog().querySelectorAll("div")].find((element) => element.textContent === "合并预览")
-      ?.nextElementSibling?.textContent;
-  try {
-    await ui.click("数据源");
-    await ui.click("新增数据源");
-    await ui.input("名称", "One");
-    await ui.input("URL", "https://api.test/one");
-    await ui.input("模式", "object");
-    await ui.input("对象路径", "values");
-    await ui.click("测试当前");
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await nextTick();
-    await ui.click("复制");
-    await ui.click("测试当前");
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await nextTick();
-    expect(JSON.parse(preview()!)).toEqual({ shared: 2, onlyOne: true, onlyCopy: true });
-    expect(ui.dialog().textContent).toContain("One / One Copy");
-    ui.field("One Copy 启用").click();
-    await nextTick();
-    expect(JSON.parse(preview()!)).toEqual({ shared: 1, onlyOne: true });
-    expect(ui.dialog().textContent).toContain("无冲突");
-  } finally {
-    await ui.dispose();
-    vi.unstubAllGlobals();
-  }
 });
 
 it("searches localized materials without changing the document", async () => {
@@ -1884,7 +1704,7 @@ it("commits pipe color and width through appearance commands and cancels invalid
   }
 });
 
-it.each([1, 2, 3])(
+it.each([1, 2, 3, 4])(
   "imports v%s, edits with clipboard/history and exports through the public shell",
   async (version) => {
     const ui = await mountDatasetShell(undefined, {
@@ -1894,12 +1714,20 @@ it.each([1, 2, 3])(
     const doc = createDocument();
     doc.nodes = [doc.nodes[0]!];
     doc.topologicalConnections = [];
+    const v3Doc: Record<string, unknown> = {
+      schemaVersion: doc.schemaVersion,
+      canvas: doc.canvas,
+      nodes: doc.nodes,
+      topologicalConnections: doc.topologicalConnections,
+    };
     const source: Record<string, unknown> =
       version === 1
         ? JSON.parse(createV1VisualPipeFixtureJson())
         : version === 2
-          ? { ...doc, schemaVersion: 2 }
-          : { ...doc };
+          ? { ...v3Doc, schemaVersion: 2 }
+          : version === 3
+            ? { ...v3Doc, schemaVersion: 3 }
+            : { ...doc };
     const selectedId = (source.nodes as EditorDocument["nodes"])[0]!.id;
     const input = ui.container.querySelector<HTMLInputElement>('input[type="file"]')!;
     const load = async (text: string) => {
@@ -1914,7 +1742,7 @@ it.each([1, 2, 3])(
     try {
       await load(JSON.stringify(source));
       expect(ui.store.exportDocument().nodes).toHaveLength(1);
-      expect(ui.store.exportDocument().schemaVersion).toBe(3);
+      expect(ui.store.exportDocument().schemaVersion).toBe(EditorSchemaVersion);
       expect(ui.store.exportDocument().topologicalConnections).toEqual([]);
       await load(JSON.stringify(source));
       expect(ui.container.querySelector('[role="status"]')?.textContent).toContain("导入成功");

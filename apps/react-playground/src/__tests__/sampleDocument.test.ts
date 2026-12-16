@@ -1,4 +1,4 @@
-import { collectRequiredBindingKeys } from "@ek-aiot/2d-editor-core";
+import { EditorSchemaVersion, collectRequiredBindingKeys } from "@ek-aiot/2d-editor-core";
 import { describe, expect, it } from "vitest";
 
 import { createDemoMaterials } from "../demoMaterials";
@@ -9,11 +9,12 @@ import {
 } from "../sampleDocument";
 
 describe("react playground sample document", () => {
-  it("creates a serializable schema v3 document with representative nodes", () => {
+  it("creates a serializable schema v4 document with representative nodes", () => {
     const doc = createSampleDocument();
 
-    expect(doc.schemaVersion).toBe(3);
+    expect(doc.schemaVersion).toBe(EditorSchemaVersion);
     expect(doc.topologicalConnections).toEqual([]);
+    expect(doc.dataSources).toEqual({ connections: {}, bindings: {} });
     expect(doc.nodes.length).toBeGreaterThanOrEqual(4);
     expect(doc.nodes.map((node) => node.type)).toEqual(
       expect.arrayContaining(["rect", "text_multi", "pipe_path", "react_pump"]),

@@ -7,8 +7,12 @@ const mocked = vi.hoisted(() => {
     storeMap: new Map<
       string,
       {
+        dataSources: { connections: Record<string, unknown>; bindings: Record<string, unknown> };
         addNodeFromMaterial: ReturnType<typeof vi.fn>;
         resetDocument: ReturnType<typeof vi.fn>;
+        createDataConnection: ReturnType<typeof vi.fn>;
+        updateDataConnection: ReturnType<typeof vi.fn>;
+        saveDataDeviceEndpoint: ReturnType<typeof vi.fn>;
       }
     >(),
   };
@@ -24,6 +28,9 @@ vi.mock("@ek-aiot/2d-editor", async () => {
       layout: { type: String, default: null },
       hotkeys: { type: Boolean, default: true },
       bindingValues: { type: Object, default: () => ({}) },
+      dataRequestExecutor: { type: Function, default: null },
+      dataCredentials: { type: Array, default: () => [] },
+      dataAuthRevision: { type: [Number, String], default: 0 },
       theme: { type: String, default: "system" },
       locale: { type: String, default: "zh-CN" },
       materials: { type: Array, default: () => [] },
@@ -44,6 +51,8 @@ vi.mock("@ek-aiot/2d-editor", async () => {
           "data-store-id": props.storeId,
           "data-agent-document-ref": props.agent?.documentRef ?? "none",
           "data-has-underlay-renderer": String(Boolean(props.underlayRenderer)),
+          "data-has-data-executor": String(typeof props.dataRequestExecutor === "function"),
+          "data-auth-revision": String(props.dataAuthRevision),
           "data-connection-port-media": props.connectionPortCatalog?.media
             ?.map(({ id }: { id: string }) => id)
             .join(","),
@@ -57,8 +66,15 @@ vi.mock("@ek-aiot/2d-editor", async () => {
       if (existing) return existing;
 
       const store = {
+        dataSources: { connections: {}, bindings: {} },
         addNodeFromMaterial: vi.fn(() => ({ status: "changed", changed: true, nodeId: "demo" })),
         resetDocument: vi.fn(() => ({ status: "applied", documentChanged: true })),
+        createDataConnection: vi.fn(() => ({
+          status: "changed",
+          output: { connectionId: "conn-demo" },
+        })),
+        updateDataConnection: vi.fn(() => ({ status: "changed" })),
+        saveDataDeviceEndpoint: vi.fn(() => ({ status: "changed" })),
       };
       mocked.storeMap.set(storeId, store);
       return store;
@@ -71,10 +87,11 @@ vi.mock("@ek-aiot/2d-editor", async () => {
     EditorLayout: { FULL: "full", CANVAS_ONLY: "canvas-only" },
     EditorLocale: { ZH_CN: "zh-CN", EN_US: "en-US" },
     EditorMode: { EDIT: "edit", PREVIEW: "preview", DISPLAY: "display" },
-    EditorSchemaVersion: 3,
+    EditorSchemaVersion: 4,
     EditorThemeMode: { SYSTEM: "system", LIGHT: "light", DARK: "dark" },
     MaterialCategory: { HVAC: "hvac", SENSOR: "sensor", BASIC_SHAPE: "basic_shape" },
     MaterialMergeStrategy: { APPEND: "append", REPLACE: "replace" },
+    createEmptyDataSources: () => ({ connections: {}, bindings: {} }),
     createBuiltinMaterials: () =>
       ["pump", "air_receiver_tank", "valve"].map((type) => ({
         type,
@@ -87,7 +104,12 @@ vi.mock("@ek-aiot/2d-editor", async () => {
       const value = JSON.parse(raw);
       return {
         ok: true,
-        value: { ...value, schemaVersion: 3, topologicalConnections: [] },
+        value: {
+          ...value,
+          schemaVersion: 4,
+          topologicalConnections: [],
+          dataSources: { connections: {}, bindings: {} },
+        },
       };
     },
   };
@@ -127,6 +149,8 @@ describe("playground core migration smoke", () => {
       expect(shells[0]?.dataset.storeId).toBe("playground-main");
       expect(shells[0]?.dataset.agentDocumentRef).toBe("playground-document-main");
       expect(shells[0]?.dataset.hasUnderlayRenderer).toBe("true");
+      expect(shells[0]?.dataset.hasDataExecutor).toBe("true");
+      expect(shells[0]?.dataset.authRevision).toBe("0");
       expect(shells[0]?.dataset.connectionPortMedia).toBe("water,steam");
 
       findButtonByText(root, "Playground 控制").click();
@@ -137,15 +161,26 @@ describe("playground core migration smoke", () => {
         dropWorld: { x: 160, y: 120 },
       });
 
+      findButtonByText(root, "Add demo data source").click();
+      expect(mocked.storeMap.get("playground-main")?.createDataConnection).toHaveBeenCalledOnce();
+      expect(mocked.storeMap.get("playground-main")?.saveDataDeviceEndpoint).toHaveBeenCalledTimes(
+        2,
+      );
+
+      findButtonByText(root, "Bump authRevision").click();
+      await nextTick();
+      expect(getEditorShells(root)[0]?.dataset.authRevision).toBe("1");
+
       findButtonByText(root, "Load topology fixture").click();
       expect(mocked.storeMap.get("playground-main")?.resetDocument).toHaveBeenCalledWith(
         expect.objectContaining({
-          schemaVersion: 3,
+          schemaVersion: 4,
           nodes: expect.arrayContaining([
             expect.objectContaining({ id: "pump", connectionPorts: expect.any(Array) }),
             expect.objectContaining({ id: "tank", connectionPorts: expect.any(Array) }),
           ]),
           topologicalConnections: [],
+          dataSources: { connections: {}, bindings: {} },
         }),
         "playground-topology-fixture:pump-tank",
         "replace",

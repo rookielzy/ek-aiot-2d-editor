@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import {
   createDefaultCanvasConfig,
+  createEmptyDataSources,
   EditorSchemaVersion,
   createStaticBindingCatalog,
   type BindingCatalog,
@@ -14,12 +15,12 @@ import {
   type CatalogPage,
   type CatalogProperty,
   type CatalogResolution,
+  type DataRequestExecutor,
   type DeepReadonly,
   type EditorDocument,
   type NodeInstance,
   type RuntimeVisualRuleTargetType,
   type StageHandle,
-  RuntimeHttpDatasetMethod,
   createStage,
 } from "@ek-aiot/2d-editor-core";
 import { ReactEditorShell } from "../ReactEditorShell";
@@ -91,6 +92,7 @@ function createDoc(nodes: NodeInstance[] = []): EditorDocument {
     topologicalConnections: [],
     canvas: createDefaultCanvasConfig(),
     nodes,
+    dataSources: createEmptyDataSources(),
   };
 }
 
@@ -200,6 +202,7 @@ async function mountCatalog(
   catalog?: BindingCatalog,
   initialBindingValues?: BindingValues,
   configure?: (node: NodeInstance) => void,
+  dataRequestExecutor?: DataRequestExecutor | null,
 ) {
   vi.mocked(createStage).mockReturnValue(createMockStageHandle());
   const node = createRectNode("n1");
@@ -216,6 +219,7 @@ async function mountCatalog(
       controller={controller}
       bindingCatalog={catalogSource}
       bindingValues={bindingValues}
+      dataRequestExecutor={dataRequestExecutor}
     />,
   );
   const renderShell = () =>
@@ -224,6 +228,7 @@ async function mountCatalog(
         controller={controller}
         bindingCatalog={catalogSource}
         bindingValues={bindingValues}
+        dataRequestExecutor={dataRequestExecutor}
       />,
     );
   const run = async (action: () => void) => {
@@ -1187,29 +1192,42 @@ describe("observed binding candidates through the public shell", () => {
   });
 
   it("turns a successful edit-time data source test response into observed candidates", async () => {
-    const fetchMock = vi.fn(
-      async () =>
-        new Response(JSON.stringify({ values: { "GHOST:pressure": 1 } }), { status: 200 }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-    const ui = await mountCatalog(undefined);
+    const executor: DataRequestExecutor = vi.fn(async () => ({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([
+        {
+          deviceId: "GHOST",
+          runningStatus: 1,
+          runningStatusEnum: [{ value: 1, desc: "运行中" }],
+          data: [{ key: "pressure", desc: "压力", valueType: "number", value: 1 }],
+        },
+      ]),
+    }));
+    const ui = await mountCatalog(undefined, undefined, undefined, executor);
     try {
+      let connectionId = "";
       await ui.run(() => {
-        ui.controller.actions.addRuntimeHttpDataset({ name: "Runtime API" });
-      });
-      const dataset = ui.exportDocument().runtimeDatasets![0]!;
-      await ui.run(() => {
-        ui.controller.actions.patchRuntimeHttpDataset({
-          dataset: {
-            ...dataset,
-            request: {
-              ...dataset.request,
-              method: RuntimeHttpDatasetMethod.GET,
-              url: "https://api.test/live",
-              includeRequiredKeys: true,
-              requiredKeysParamName: "keys",
-            },
-            mapping: { mode: "object", objectPath: "values" },
+        const created = ui.controller.actions.createDataConnection({
+          connection: {
+            name: "Runtime API",
+            baseUrl: "https://api.test",
+            auth: { kind: "none" },
+            headers: {},
+            timeoutMs: 10_000,
+          },
+        });
+        if (created.status === "changed" && created.output) {
+          connectionId = created.output.connectionId;
+        }
+        ui.controller.actions.saveDataDeviceEndpoint({
+          connectionId,
+          kind: "deviceRealtime",
+          request: {
+            method: "GET",
+            readOnly: true,
+            path: "/live",
+            parameters: [],
           },
         });
       });
@@ -1218,15 +1236,20 @@ describe("observed binding candidates through the public shell", () => {
           (button) => button.textContent === "数据源",
         )!,
       );
-      const drawer = document.querySelector('[role="dialog"]')!;
       await ui.click(
-        [...drawer.querySelectorAll("button")].find((button) => button.textContent === "测试当前")!,
+        ui.container.querySelector<HTMLButtonElement>(
+          'button[aria-label="配置 Runtime API 的设备实时数据接口"]',
+        )!,
+      );
+      const dialog = ui.container.querySelector<HTMLElement>('[role="dialog"]')!;
+      await ui.click(
+        [...dialog.querySelectorAll("button")].find((button) => button.textContent === "运行请求")!,
       );
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
       });
       await ui.click(
-        [...drawer.querySelectorAll("button")].find((button) => button.textContent === "关闭")!,
+        [...dialog.querySelectorAll("button")].find((button) => button.textContent === "关闭请求")!,
       );
       await ui.click(ui.trigger());
       expect(ui.container.textContent).toContain("GHOST");

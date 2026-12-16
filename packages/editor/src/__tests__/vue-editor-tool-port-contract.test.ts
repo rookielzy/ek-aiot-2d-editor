@@ -187,6 +187,7 @@ defineEditorToolPortContract({
     store.resetDocument(
       {
         schemaVersion: EditorSchemaVersion,
+        dataSources: { connections: {}, bindings: {} },
         topologicalConnections: includeObservedTopology
           ? [
               {

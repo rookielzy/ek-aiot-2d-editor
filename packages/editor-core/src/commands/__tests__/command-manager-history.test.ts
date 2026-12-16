@@ -7,7 +7,7 @@ import type { CommandManagerNavigationResult } from "../commandManager";
 import { HISTORY_LIMIT } from "../history";
 import type { DocumentCommand } from "../types";
 import {
-  buildDataset,
+  buildDataConnection,
   buildDocument,
   buildNode,
   issueGridSizeCommand,
@@ -397,17 +397,20 @@ describe("CommandManager merge and navigation", () => {
     expect(manager.getSnapshot().document.canvas.grid.size).toBe(25);
   });
 
-  it("undo/redo 以 snapshot 恢复完整 canvas/nodes/datasets，并复用同一 ledger entry", () => {
+  it("undo/redo 以 snapshot 恢复完整 canvas/nodes/dataSources，并复用同一 ledger entry", () => {
     const initial = buildDocument();
     initial.nodes = [buildNode("initial")];
-    initial.runtimeDatasets = [buildDataset("initial")];
+    initial.dataSources.connections["conn-initial"] = buildDataConnection("conn-initial");
     const manager = new CommandManager(initial);
     const initialSnapshot = structuredClone(manager.getSnapshot().document);
     const executor = vi.fn((draft: EditorDocument) => {
       draft.canvas.backgroundColor = "#123456";
       draft.canvas.grid.size = 48;
       draft.nodes = [buildNode("changed")];
-      draft.runtimeDatasets = [buildDataset("changed")];
+      draft.dataSources = {
+        connections: { "conn-changed": buildDataConnection("conn-changed") },
+        bindings: {},
+      };
       return {};
     });
     const command = issueDocumentCommand({ type: "document.replace-all" }, {}, executor);

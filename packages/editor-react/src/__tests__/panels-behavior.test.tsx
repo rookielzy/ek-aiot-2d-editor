@@ -16,6 +16,7 @@ import {
   EditorMode,
   EditorSchemaVersion,
   createDefaultCanvasConfig,
+  createEmptyDataSources,
   createStage,
   type ConnectionPortCatalog,
   type EditorDocument,
@@ -95,6 +96,7 @@ function createDoc(nodes: NodeInstance[] = []): EditorDocument {
     topologicalConnections: [],
     canvas: createDefaultCanvasConfig(),
     nodes,
+    dataSources: createEmptyDataSources(),
   };
 }
 

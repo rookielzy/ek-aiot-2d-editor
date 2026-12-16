@@ -1,12 +1,13 @@
-import type {
-  DeepReadonly,
-  MaterialRenderType,
-  NodeInstance,
-  RuntimeVisualRule,
-  RuntimeVisualRuleTargetType,
+import {
+  getNodeDeviceBinding,
+  type DeepReadonly,
+  type MaterialRenderType,
+  type NodeInstance,
+  type RuntimeVisualRule,
+  type RuntimeVisualRuleTargetType,
 } from "@ek-aiot/2d-editor-core";
 
-import { useEditorController } from "../../../hooks/useEditorController";
+import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
 import {
   stringifyRuleCaseValue,
   useRuntimeRuleDraft,
@@ -293,12 +294,14 @@ function findRule(node: ReadonlyNode, target: Target): ReadonlyRuntimeRule | nul
 
 function RuntimeRuleTargetEditor({
   node,
+  deviceId,
   target,
   label,
   enabled,
   messages,
 }: {
   node: ReadonlyNode;
+  deviceId: string;
   target: Target;
   label: string;
   enabled: boolean;
@@ -308,7 +311,6 @@ function RuntimeRuleTargetEditor({
   const msg = messages.ruleCommon;
   const runtimeMsg = messages.runtimeRules;
   const rule = findRule(node, target);
-  const deviceId = node.businessData.deviceInfo.deviceId ?? "";
   const ruleDraft = useRuntimeRuleDraft({
     nodeId: node.id,
     rule,
@@ -346,6 +348,7 @@ function RuntimeRuleTargetEditor({
             <div className="ek-editor-react__field">
               <FieldLabel>{msg.propertyId}</FieldLabel>
               <PropertyCatalogPicker
+                nodeId={node.id}
                 deviceId={deviceId}
                 propertyId={rule.propertyId}
                 name=""
@@ -354,13 +357,14 @@ function RuntimeRuleTargetEditor({
                 messages={messages}
                 onSelect={(item) => {
                   if (!enabled) return;
-                  const current = controller.getSnapshot().singleSelectedNode;
-                  if (
-                    !current ||
-                    current.id !== node.id ||
-                    current.businessData.deviceInfo.deviceId !== deviceId
-                  )
-                    return;
+                  const currentSnapshot = controller.getSnapshot();
+                  const current = currentSnapshot.singleSelectedNode;
+                  const currentDeviceId = current
+                    ? (getNodeDeviceBinding(currentSnapshot.document, current.id)?.deviceId ??
+                      current.businessData.deviceInfo.deviceId ??
+                      "")
+                    : "";
+                  if (!current || current.id !== node.id || currentDeviceId !== deviceId) return;
                   ruleDraft.commitPropertyId(item.propertyId);
                 }}
               />
@@ -471,7 +475,10 @@ export function NodeRuntimeRulesPanel({
   editable,
   messages,
 }: NodeRuntimeRulesPanelProps) {
-  const deviceBound = Boolean(node.businessData.deviceInfo.isBound);
+  const snapshot = useEditorSnapshot();
+  const nodeBinding = getNodeDeviceBinding(snapshot.document, node.id);
+  const deviceBound = Boolean(nodeBinding || node.businessData.deviceInfo.isBound);
+  const deviceId = nodeBinding?.deviceId ?? node.businessData.deviceInfo.deviceId ?? "";
   const enabled = editable && deviceBound;
   const msg = messages.runtimeRules;
   const configs: RuleEditorConfig[] = [
@@ -502,6 +509,7 @@ export function NodeRuntimeRulesPanel({
               ) : null}
               <RuntimeRuleTargetEditor
                 node={node}
+                deviceId={deviceId}
                 target={config.target}
                 label={config.title}
                 enabled={enabled}
