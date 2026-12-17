@@ -833,7 +833,13 @@ export class CoreDataService implements EditorDataService {
       const id = active.connectionId;
       const kind = options.deviceEndpoint;
       const endpoint = kind && getOwnConnection(snapshot, id)?.deviceEndpoints?.[kind];
-      if (endpoint && endpoint.path === draft.path && endpoint.method === (draft.method ?? "GET")) {
+      if (
+        endpoint &&
+        endpoint.path === draft.path &&
+        endpoint.method === (draft.method ?? "GET") &&
+        stableJson(endpoint.parameters) === stableJson(draft.parameters) &&
+        !Object.values(options.overrides ?? {}).some((value) => value != null)
+      ) {
         const sample = this.#editSamples.get(id) ?? { config: dataSourcesRunKey(snapshot, id) };
         if (kind === "deviceList") {
           const records = evaluation.json as unknown as DataDeviceEndpointRecords["deviceList"];

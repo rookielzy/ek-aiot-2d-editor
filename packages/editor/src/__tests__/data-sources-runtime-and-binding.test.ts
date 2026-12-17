@@ -250,7 +250,17 @@ describe("DeviceBindingForm and PropertyCatalogPicker realtime discovery", () =>
         expect(points()[0]?.relativeVisual.x).toBe(21);
         window.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
         await nextTick();
+        const held = new KeyboardEvent("keydown", { key, repeat: true, cancelable: true });
+        window.dispatchEvent(held);
+        expect(held.defaultPrevented).toBe(true);
         expect(points()).toEqual([]);
+        const otherKey = new KeyboardEvent("keydown", {
+          key: "Escape",
+          repeat: true,
+          cancelable: true,
+        });
+        window.dispatchEvent(otherKey);
+        expect(otherKey.defaultPrevented).toBe(false);
         ui.store.undo();
         expect(points()[0]?.relativeVisual.x).toBe(21);
         ui.store.undo();

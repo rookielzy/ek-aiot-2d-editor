@@ -6,6 +6,7 @@ import * as core from "../index";
 
 describe("public api exports", () => {
   it("暴露 core v0.1 约定的 stage/types/runtime/utils 能力", () => {
+    expect(core.buildDataBindingPositionPatch).toBeTypeOf("function");
     expect(core.createStage).toBeTypeOf("function");
     expect(core.DEFAULT_STAGE_UI_THEME).toBeDefined();
     expect(core.DEFAULT_STAGE_UI_MESSAGES).toBeDefined();
@@ -27,6 +28,7 @@ describe("public api exports", () => {
     expect(core.buildDataQueryRequest).toBeTypeOf("function");
     expect(core.evaluateDataResponse).toBeTypeOf("function");
     expect(core.validateDeviceEndpointResponse).toBeTypeOf("function");
+    expect(core.projectEditBindingOverlays).toBeTypeOf("function");
     expect(core.projectDataSourceRuntimeValues).toBeTypeOf("function");
     expect(core.discoverDeviceRealtimeProperties).toBeTypeOf("function");
     expect(core.buildDataSourcesWorkspaceModel).toBeTypeOf("function");

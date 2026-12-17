@@ -28,15 +28,14 @@ export function useEditorHotkeys(options: UseEditorHotkeysOptions = {}): void {
   const controllerRef = useRef<EditorController>(controller);
   controllerRef.current = controller;
 
-  const enabledRef = useRef<UseEditorHotkeysOptions["enabled"]>(options.enabled);
-  enabledRef.current = options.enabled;
-
   useEffect(() => {
     const hotkeysController = createWindowHotkeysController({
       window: options.window,
       enabled: () => {
         const currentSnapshot = controllerRef.current.getSnapshot();
-        return resolveEnabled(enabledRef.current) && currentSnapshot.mode === EditorMode.EDIT;
+        return (
+          resolveEnabled(optionsRef.current.enabled) && currentSnapshot.mode === EditorMode.EDIT
+        );
       },
       getCapabilities: () => controllerRef.current.getSnapshot().capabilities,
       onSelectionKey: (key) => {

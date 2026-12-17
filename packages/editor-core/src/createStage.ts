@@ -299,6 +299,7 @@ export function createStage(
     getPayload: () => editOverlays,
     isEditMode: () => modeTool.getMode() === EditorMode.EDIT,
     group: bindingOverlaysGroup,
+    hasPorts: (id) => !!nodeIdToNode.get(id)?.connectionPorts?.length,
     nodeIdToRender,
     getUiTheme: ui.getUiTheme,
     enabled: () =>

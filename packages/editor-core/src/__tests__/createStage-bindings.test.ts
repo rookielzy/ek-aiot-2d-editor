@@ -11,14 +11,14 @@ beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
     this: HTMLCanvasElement,
   ) {
-    return new Proxy(
-      {
-        canvas: this,
-        getImageData: vi.fn(() => ({ data: pixels })),
-        measureText: vi.fn(() => ({ width: 40 })),
-      },
-      { get: (target, property) => Reflect.get(target, property) ?? vi.fn() },
-    ) as unknown as CanvasRenderingContext2D;
+    const context: Partial<CanvasRenderingContext2D> = {
+      canvas: this,
+      getImageData: () => ({ data: pixels, width: 10, height: 10, colorSpace: "srgb" }),
+      measureText: () => ({ width: 40 }) as TextMetrics,
+    };
+    return new Proxy(context, {
+      get: (target, property) => Reflect.get(target, property) ?? vi.fn(),
+    }) as CanvasRenderingContext2D;
   });
 });
 
@@ -65,7 +65,7 @@ function device(): NodeInstance {
   };
 }
 
-function setup() {
+function setup(withCommit = true) {
   const container = document.createElement("div");
   document.body.append(container);
   const onSelectionChange = vi.fn(),
@@ -75,7 +75,7 @@ function setup() {
   const handle = createStage(container, {
     onSelectionChange,
     onBindingSelectionChange,
-    onBindingPositionCommit,
+    onBindingPositionCommit: withCommit ? onBindingPositionCommit : undefined,
     onNodesVisualPatch,
   });
   onTestFinished(() => {
@@ -107,6 +107,56 @@ afterEach(() => {
 });
 
 describe("Stage measurement points", () => {
+  it("keeps the badge above the top port direction handle", () => {
+    const { handle } = setup();
+    const node = device();
+    node.visual.rotation = 0;
+    node.visual.y = 200;
+    node.businessData.dataBindings = [];
+    node.connectionPorts = [
+      {
+        id: "out",
+        name: "Out",
+        role: "outlet",
+        category: "process-piping",
+        position: { x: 0.25, y: 0 },
+        outward: { x: 0, y: -1 },
+      },
+    ];
+    handle.setNodes([node]);
+    handle.setEditBindingOverlays({ nodeDeviceLabels: { device: "Pump" } });
+    handle.setSelection(["device"]);
+    handle.setConnectionPortEditTarget({ nodeId: "device", selectedPortId: "out" });
+    const badge = handle.stage.findOne(".binding-device")!.getClientRect();
+    const port = handle.stage.findOne(".connection-port-direction-handle")!.getClientRect();
+    expect(badge.y + badge.height + 5).toBeLessThan(port.y);
+  });
+  it("does not drag a replacement node after clearing the point synchronously replaces the document", () => {
+    const { handle, mouse, text, hit, onBindingSelectionChange, onNodesVisualPatch } = setup();
+    mouse("mousedown");
+    mouse("mouseup");
+    onBindingSelectionChange.mockImplementationOnce(() => handle.setNodes([device()]));
+    hit.mockReturnValue(text.getParent()!.findOne<Konva.Rect>("Rect")!);
+    mouse("mousedown");
+    mouse("mousemove", 90, 100);
+    mouse("mouseup", 90, 100);
+    expect(onNodesVisualPatch).not.toHaveBeenCalled();
+  });
+  it("discards a drag on destroy and ignores a late window mouseup", () => {
+    const { handle, mouse, onBindingPositionCommit } = setup();
+    mouse("mousedown");
+    mouse("mousemove", 90, 100);
+    handle.destroy();
+    window.dispatchEvent(new MouseEvent("mouseup", { clientX: 90, clientY: 100 }));
+    expect(onBindingPositionCommit).not.toHaveBeenCalled();
+  });
+  it("restores preview when no host can commit a drag", () => {
+    const { mouse, text } = setup(false);
+    mouse("mousedown");
+    mouse("mousemove", 90, 100);
+    mouse("mouseup", 90, 100);
+    expect(text.position()).toEqual({ x: 5, y: -20 });
+  });
   it("moves the group without changing the point's local position", () => {
     const { mouse, hit, text, onBindingPositionCommit, onNodesVisualPatch } = setup();
     hit.mockReturnValue(text.getParent()!.findOne<Konva.Rect>("Rect")!);

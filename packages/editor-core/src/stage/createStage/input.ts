@@ -780,7 +780,19 @@ export function createInput(params: {
       return;
     }
     params.bindings?.hover(null, resolveNodeIdFromHit(hit));
-    params.bindings?.select(null);
+    if (params.bindings?.getSelected()) {
+      const generation = params.getLifecycleGeneration?.();
+      params.bindings.select(null);
+      if (
+        destroyed ||
+        params.getLifecycleGeneration?.() !== generation ||
+        !isEditMode() ||
+        params.getTool() !== tool ||
+        params.getConnectionPortEditTarget?.() ||
+        params.bindings.getSelected()
+      )
+        return;
+    }
     updateCursor();
 
     const connectionRoutePointerWorld = viewportPointerToWorld(pointer);
@@ -908,12 +920,13 @@ export function createInput(params: {
       if (event.button !== 0) return;
       preventDefault(event);
       moveBinding(setPointerPositions(event));
+      if (!params.onBindingPositionCommit) return restoreBindingDrag();
       const { text, target, origin, active } = bindingDrag;
       bindingDrag = null;
       updateCursor();
       const { x, y } = text.position();
       if (active && (x !== origin.x || y !== origin.y))
-        params.onBindingPositionCommit?.({ ...target, x, y });
+        params.onBindingPositionCommit({ ...target, x, y });
       return;
     }
     if (onConnectionPortGeometryMouseUp(event)) return;

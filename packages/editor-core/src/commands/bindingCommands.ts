@@ -40,6 +40,20 @@ type RemoveNodeDataBindingIntent = {
   readonly bindingId: string;
 };
 
+export function buildDataBindingPositionPatch(
+  nodes: readonly DeepReadonly<NodeInstance>[],
+  { nodeId, bindingId, x, y }: { nodeId: string; bindingId: string; x: number; y: number },
+): { nodeId: string; binding: DataBindingItem } | null {
+  const point = nodes
+    .find((node) => node.id === nodeId)
+    ?.businessData.dataBindings.find((item) => item.id === bindingId);
+  if (!point) return null;
+  const binding = cloneDataBindingItem(point);
+  binding.relativeVisual.x = x;
+  binding.relativeVisual.y = y;
+  return { nodeId, binding };
+}
+
 export function computeNextDataBindingPosition(
   node: DeepReadonly<Pick<NodeInstance, "visual">>,
   existingBindings: readonly DeepReadonly<DataBindingItem>[],

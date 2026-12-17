@@ -2,6 +2,7 @@ import {
   DEFAULT_STAGE_UI_MESSAGES,
   DEFAULT_STAGE_UI_THEME,
   EditorMode,
+  buildDataBindingPositionPatch,
   createStage,
   type EditorTool,
   type MaterialItem,
@@ -292,21 +293,13 @@ export function CanvasHost(props: CanvasHostProps) {
       },
       onBindingPositionCommit(payload) {
         if (!isCurrentStage() || controller.getSnapshot().mode !== EditorMode.EDIT) return;
-        const { nodeId, bindingId, x, y } = payload;
-        const point = controller
-          .getSnapshot()
-          .document.nodes.find((node) => node.id === nodeId)
-          ?.businessData.dataBindings.find((item) => item.id === bindingId);
-        if (!point) return syncLatestCanonical({ nodes: true });
-        const result = controller.actions.patchNodeDataBinding({
-          nodeId,
-          binding: {
-            ...point,
-            format: { ...point.format },
-            relativeVisual: { ...point.relativeVisual, x, y },
-          },
-        });
-        if (result.status !== "changed") syncLatestCanonical({ nodes: true });
+        const patch = buildDataBindingPositionPatch(
+          controller.getSnapshot().document.nodes,
+          payload,
+        );
+        if (!patch) return syncLatestCanonical({ nodes: true });
+        const result = controller.actions.patchNodeDataBinding(patch);
+        if (result.status !== "changed") return syncLatestCanonical({ nodes: true });
         bindingProps.current.onBindingPositionCommit?.(payload);
       },
       onNodesVisualPatch: (patches) => {

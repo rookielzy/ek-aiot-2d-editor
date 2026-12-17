@@ -14,6 +14,7 @@ import type {
   PipeBindingValues,
 } from "../types/runtime";
 import type { MaterialItem } from "../types/schema";
+import { buildDataBindingPositionPatch } from "@ek-aiot/2d-editor-core";
 import type {
   SelectedBindingTarget,
   EditBindingOverlaysPayload,
@@ -232,20 +233,10 @@ function mountStage(): void {
     },
     onBindingPositionCommit(payload) {
       if (!stageActive || !editable.value) return;
-      const { nodeId, bindingId, x, y } = payload;
-      const point = document.value.nodes
-        .find((node) => node.id === nodeId)
-        ?.businessData.dataBindings.find((item) => item.id === bindingId);
-      if (!point) return recoverCanonical();
-      const result = store.patchNodeDataBinding({
-        nodeId,
-        binding: {
-          ...point,
-          format: { ...point.format },
-          relativeVisual: { ...point.relativeVisual, x, y },
-        },
-      });
-      if (result.status !== "changed") recoverCanonical();
+      const patch = buildDataBindingPositionPatch(document.value.nodes, payload);
+      if (!patch) return recoverCanonical();
+      const result = store.patchNodeDataBinding(patch);
+      if (result.status !== "changed") return recoverCanonical();
       emit("binding-position-commit", payload);
     },
     onNodesVisualPatch: (patches) => {

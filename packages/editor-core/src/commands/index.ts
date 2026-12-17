@@ -107,6 +107,7 @@ export type {
   AddNodeFromMaterialCommandOutput,
 } from "./nodeCommands";
 export {
+  buildDataBindingPositionPatch,
   computeNextDataBindingPosition,
   createAddNodeDataBindingCommand,
   createRemoveNodeDataBindingCommand,

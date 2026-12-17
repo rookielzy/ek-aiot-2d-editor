@@ -171,7 +171,19 @@ describe("runtime-bridge multi-connection isolation & property discovery", () =>
       missingBindingIdsByNode: { a: ["b-mode"] },
     });
     expect(service.getDeviceRealtimeState("east").status).toBe("idle");
+    // Testing unsaved parameters must not replace the saved endpoint's sample.
     service.resetDeviceReads();
+    const draft = service.executeQueryDraft(
+      {
+        connectionId: "east",
+        method: "GET",
+        path: "/devices/realtime",
+        parameters: [{ name: "zone", location: "query", type: "string", defaultValue: "south" }],
+      },
+      { deviceEndpoint: "deviceRealtime" },
+    );
+    expect((await draft.result).status).toBe("success");
+    expect(service.getEditRealtimeSample("east")).toBeUndefined();
     expect(projectEditBindingOverlays(snapshot, service)).toEqual({
       nodeDeviceLabels: { a: "pump", b: "pump" },
       editPreviewValues: { a: {}, b: {} },

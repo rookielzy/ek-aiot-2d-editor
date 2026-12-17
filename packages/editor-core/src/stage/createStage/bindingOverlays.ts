@@ -12,6 +12,7 @@ export type BindingOverlaysHandle = ReturnType<typeof createBindingOverlays>;
 export function createBindingOverlays(params: {
   group: Konva.Group;
   nodeIdToRender: Map<string, NodeRenderRef>;
+  hasPorts: (nodeId: string) => boolean;
   getUiTheme: () => StageUiTheme;
   enabled: () => boolean;
   isEditMode: () => boolean;
@@ -95,7 +96,8 @@ export function createBindingOverlays(params: {
     if (text.width() > 160) text.width(160);
     const width = text.width() + 18;
     const x = bounds.x;
-    let y = bounds.y - 34;
+    // Reserve the 18px port direction line plus its handle and label padding.
+    let y = bounds.y - (params.hasPorts(nodeId) ? 56 : 34);
     for (const { textShape } of render.bindingTextRefs) {
       if (!textShape.visible()) continue;
       const rect = textShape.getClientRect();

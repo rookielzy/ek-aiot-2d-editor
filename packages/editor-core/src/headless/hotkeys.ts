@@ -270,7 +270,9 @@ export function createWindowHotkeysController(
   let active = false;
 
   const hasTextSelection = options.hasTextSelection ?? (() => hasWindowTextSelection(targetWindow));
+  let heldDeletion: string | null = null;
   const onKeyDown = (event: KeyboardEvent) => {
+    if (!event.repeat && event.key === heldDeletion) heldDeletion = null;
     if (
       options.onSelectionKey &&
       (event.key === "Delete" || event.key === "Backspace" || event.key === "Escape")
@@ -282,7 +284,8 @@ export function createWindowHotkeysController(
       )
         return;
       // A held Delete must not fall through to deleting the owner after a sub-selection is removed.
-      if (event.repeat || options.onSelectionKey(event.key)) {
+      if ((event.repeat && event.key === heldDeletion) || options.onSelectionKey(event.key)) {
+        if (event.key !== "Escape") heldDeletion = event.key;
         event.preventDefault();
         return;
       }
