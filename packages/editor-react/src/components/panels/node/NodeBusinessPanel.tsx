@@ -1,7 +1,5 @@
-import { useMemo } from "react";
 import {
   getNodeDeviceBinding,
-  type MeasurementField,
   type SelectedBindingTarget,
   type DeepReadonly,
   type NodeInstance,
@@ -25,7 +23,6 @@ export function NodeBusinessPanel({
   messages,
   selectedBinding,
 }: NodeBusinessPanelProps) {
-  const defaults = useMemo(() => new Map<string, MeasurementField>(), [node.id]);
   const snapshot = useEditorSnapshot();
   const nodeBinding = getNodeDeviceBinding(snapshot.document, node.id);
   const effectiveDeviceId = nodeBinding?.deviceId ?? "";
@@ -36,7 +33,6 @@ export function NodeBusinessPanel({
       )}
       <DataBindingsPanel
         selectedBinding={selectedBinding}
-        defaults={defaults}
         key={`${node.id}:${effectiveDeviceId}:${nodeBinding?.connectionId ?? ""}`}
         node={node}
         editable={editable}

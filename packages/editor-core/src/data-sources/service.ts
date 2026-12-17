@@ -1,3 +1,4 @@
+import { MeasurementDefaults } from "./runtime-bridge";
 import type { DeepReadonly } from "../commands/types";
 import {
   DEFAULT_DATA_MAX_RESPONSE_BYTES,
@@ -259,6 +260,7 @@ export class CoreDataService implements EditorDataService {
   readonly #getSnapshot: CoreDataServiceOptions["getSnapshot"];
   readonly #subscribers = new Set<DataServiceSubscriber>();
   readonly #unsubscribeSnapshot: (() => void) | null;
+  readonly measurementDefaults = new MeasurementDefaults();
   readonly #editSamples = new Map<
     string,
     {
@@ -670,6 +672,7 @@ export class CoreDataService implements EditorDataService {
 
   #cancelDeviceRuns(): void {
     this.#editSamples.clear();
+    this.measurementDefaults.clear();
     for (const active of this.#deviceRuns.keys()) {
       this.#cancelDeviceRun(active);
     }

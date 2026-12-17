@@ -1,8 +1,6 @@
 import { useState, useEffect } from "react";
 import {
   projectMeasurementPoints,
-  replaceMeasurementField,
-  type MeasurementField,
   type SelectedBindingTarget,
   getNodeDeviceBinding,
   type DeepReadonly,
@@ -22,7 +20,6 @@ export type DataBindingsPanelProps = {
   node: DeepReadonly<NodeInstance>;
   editable: boolean;
   selectedBinding: SelectedBindingTarget;
-  defaults: Map<string, MeasurementField>;
   messages: ReactEditorMessages;
 };
 
@@ -30,7 +27,6 @@ export function DataBindingsPanel({
   node,
   editable,
   messages,
-  defaults,
   selectedBinding,
 }: DataBindingsPanelProps) {
   const controller = useEditorController();
@@ -54,43 +50,39 @@ export function DataBindingsPanel({
     service
       ?.getEditRealtimeSample(nodeBinding.connectionId)
       ?.records.find((item) => item.deviceId === effectiveDeviceId);
-  const { fields, rows, missing } = projectMeasurementPoints(
+  const model = projectMeasurementPoints(
     device,
     node.businessData.dataBindings,
     messages.dataSources.runningStatusLabel,
     search,
+    selectedBinding?.nodeId === node.id ? selectedBinding.bindingId : undefined,
   );
+  const { fields, rows, missing, selected, occupied, byKey } = model;
   useEffect(() => {
-    for (const field of fields) defaults.set(field.key, field);
-  }, [fields, defaults]);
-  const [repair, setRepair] = useState<SelectedBindingTarget>(null);
-  const selected = node.businessData.dataBindings.find((p) => p.id === selectedBinding?.bindingId);
-  if (selected && nodeBinding) {
-    const occupied = new Set(
-      node.businessData.dataBindings.filter((p) => p.id !== selected.id).map((p) => p.propertyId),
-    );
+    service?.measurementDefaults.remember(node.id, node.businessData.dataBindings, byKey);
+  }, [node, byKey, service]);
+  const [focusFieldTarget, setFocusFieldTarget] = useState<SelectedBindingTarget>(null);
+  if (selected) {
     const deviceName =
-      service?.getDeviceName(nodeBinding.connectionId, nodeBinding.deviceId) ||
-      nodeBinding.deviceId;
+      nodeBinding &&
+      (service?.getDeviceName(nodeBinding.connectionId, nodeBinding.deviceId) ||
+        nodeBinding.deviceId);
     return (
       <MeasurementPointInspector
-        focusField={repair === selectedBinding}
+        focusField={focusFieldTarget === selectedBinding}
         key={selected.id}
         messages={messages}
         nodeId={node.id}
         binding={selected}
         enabled={enabled}
         fields={fields}
-        owner={node.name + " · " + deviceName}
+        owner={deviceName ? node.name + " · " + deviceName : node.name}
         occupied={occupied}
         onBack={() => selectMeasurement(null)}
         onChangeField={(key) => {
-          const field = fields.find((f) => f.key === key);
-          if (!enabled || !field || occupied.has(key)) return;
-          controller.actions.patchNodeDataBinding({
-            nodeId: node.id,
-            binding: replaceMeasurementField(selected, field, defaults.get(selected.propertyId)),
-          });
+          if (!enabled) return;
+          const binding = service?.measurementDefaults.replacement(node.id, model, key);
+          if (binding) controller.actions.patchNodeDataBinding({ nodeId: node.id, binding });
         }}
         onRemove={() => {
           if (enabled)
@@ -142,7 +134,7 @@ export function DataBindingsPanel({
                   disabled={!enabled}
                   onClick={() => {
                     const target = { nodeId: node.id, bindingId: point.id };
-                    setRepair(target);
+                    setFocusFieldTarget(target);
                     selectMeasurement(target);
                   }}
                 >

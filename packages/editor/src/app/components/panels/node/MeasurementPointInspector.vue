@@ -6,11 +6,9 @@ import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { MeasurementField } from "@ek-aiot/2d-editor-core";
 import type { DataBindingItem } from "../../../../types/schema";
-import {
-  useDataBindingDraft,
-  type DataBindingDraftField,
-} from "../../../composables/useDataBindingDrafts";
+import { useDataBindingDraft } from "../../../composables/useDataBindingDrafts";
 
+import MeasurementPointInput, { type FieldSpec } from "./MeasurementPointInput.vue";
 const props = defineProps<{
   nodeId: string;
   fields: readonly MeasurementField[];
@@ -43,14 +41,6 @@ const { sessions, commitDiscrete } = useDataBindingDraft({
       .find((n) => n.id === props.nodeId)
       ?.businessData.dataBindings.find((b) => b.id === props.binding.id) ?? null,
 });
-type FieldSpec = {
-  field: DataBindingDraftField;
-  label: string;
-  type?: string;
-  min?: number;
-  step?: number;
-  wide?: boolean;
-};
 const formatFields = computed<FieldSpec[]>(() => [
   { field: "propertyName", label: msg.value.propertyName },
   { field: "fontSize", label: msg.value.fontSize, type: "number", min: 8, step: 1 },
@@ -149,31 +139,13 @@ const formatExtras = computed<FieldSpec[]>(() => [
     <details>
       <summary class="ek-point-more">{{ msg.more }}</summary>
       <div class="ek-binding-fields">
-        <label
+        <MeasurementPointInput
           v-for="spec in formatExtras"
           :key="spec.field"
-          class="block"
-          :class="spec.wide ? 'ek-binding-field-wide' : ''"
-        >
-          <div :class="ui.fieldLabel">{{ spec.label }}</div>
-          <input
-            :ref="spec.type === 'color' ? sessions[spec.field].colorInputRef : undefined"
-            :class="spec.type === 'color' ? ui.inputCompact : ui.input"
-            :aria-label="spec.label"
-            :type="spec.type ?? 'text'"
-            :min="spec.min"
-            :step="spec.step"
-            :disabled="!enabled"
-            :value="sessions[spec.field].value.value"
-            @input="
-              spec.type !== 'color' &&
-              sessions[spec.field].onInput(($event.target as HTMLInputElement).value)
-            "
-            @blur="spec.type !== 'color' && sessions[spec.field].onBlur()"
-            @keydown="spec.type !== 'color' && sessions[spec.field].onKeydown($event)"
-          />
-        </label>
-
+          :spec="spec"
+          :enabled="enabled"
+          :session="sessions[spec.field]"
+        />
         <label class="block">
           <div :class="ui.fieldLabel">{{ msg.align }}</div>
           <select

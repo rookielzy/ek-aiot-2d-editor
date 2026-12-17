@@ -350,11 +350,10 @@ function projectMeasurementFields(
 ): MeasurementField[] {
   if (!device) return [];
   return discoverDeviceRealtimeProperties(device).map((field) => {
-    const label = field.source === "runningStatus" ? runningStatusLabel : field.label;
-    const unit = field.unit ?? "";
+    const label = field.source === "runningStatus" ? runningStatusLabel : field.label.trim();
+    const unit = field.unit?.trim() ?? "";
     const entry = field.enumEntries.find((item) => item.value === field.value);
-    const sample =
-      entry?.desc ?? (field.value === null ? "--" : [field.value, unit].join(" ").trim());
+    const sample = [entry?.desc ?? field.value ?? "--", unit].join(" ").trim();
     return { key: field.key, label, unit, sample };
   });
 }
@@ -366,6 +365,7 @@ export function projectMeasurementPoints(
   points: readonly Point[],
   runningStatusLabel: string,
   search: string,
+  selectedId?: string,
 ) {
   const fields = projectMeasurementFields(device, runningStatusLabel);
   const byKey = new Map(fields.map((field) => [field.key, field]));
@@ -393,26 +393,56 @@ export function projectMeasurementPoints(
       label: matches.length === 1 ? field.label : field.label + " · " + (index + 1),
     }));
   });
-  return { fields, rows, missing };
+  const selected = points.find((point) => point.id === selectedId);
+  const occupied = new Set(
+    points.filter((point) => point.id !== selectedId).map((point) => point.propertyId),
+  );
+  return { fields, rows, missing, selected, occupied, byKey };
 }
 
-export function replaceMeasurementField(
-  point: Point,
-  field: MeasurementField,
-  previous?: MeasurementField,
-): DataBindingItem {
-  const defaultName = previous?.label ?? point.propertyId;
-  const defaultUnit = previous?.unit ?? "";
-  return {
-    ...point,
-    propertyId: field.key,
-    propertyName: point.propertyName === defaultName ? field.label : point.propertyName,
-    format: {
-      ...point.format,
-      unit: point.format.unit === defaultUnit ? field.unit : point.format.unit,
-    },
-    relativeVisual: { ...point.relativeVisual },
-  };
+// Keep only defaults for attached points. A replacement may be made after leaving the node.
+export class MeasurementDefaults {
+  readonly #fields = new Map<string, Pick<MeasurementField, "label" | "unit">>();
+  clear() {
+    this.#fields.clear();
+  }
+  remember(
+    nodeId: string,
+    points: readonly Point[],
+    fields: ReadonlyMap<string, MeasurementField>,
+  ) {
+    for (const point of points) {
+      const field = fields.get(point.propertyId);
+      if (!field) continue;
+      const id = JSON.stringify([nodeId, point.id, point.propertyId]);
+      if (!this.#fields.has(id)) this.#fields.set(id, { label: field.label, unit: field.unit });
+    }
+  }
+  replacement(
+    nodeId: string,
+    model: ReturnType<typeof projectMeasurementPoints>,
+    key: string,
+  ): DataBindingItem | null {
+    const { selected: point, occupied, byKey } = model;
+    const field = byKey.get(key);
+    if (!point || !field || occupied.has(key) || point.propertyId === key) return null;
+    const previous =
+      this.#fields.get(JSON.stringify([nodeId, point.id, point.propertyId])) ??
+      byKey.get(point.propertyId);
+
+    const defaultName = previous?.label ?? point.propertyId;
+    const defaultUnit = previous?.unit ?? "";
+    return {
+      ...point,
+      propertyId: field.key,
+      propertyName: point.propertyName === defaultName ? field.label : point.propertyName,
+      format: {
+        ...point.format,
+        unit: point.format.unit === defaultUnit ? field.unit : point.format.unit,
+      },
+      relativeVisual: { ...point.relativeVisual },
+    };
+  }
 }
 
 /**

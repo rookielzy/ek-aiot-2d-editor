@@ -1,3 +1,4 @@
+import { measurementResponse } from "../../../../test-support/measurementFixture";
 import {
   EditorMode,
   EditorSchemaVersion,
@@ -381,21 +382,7 @@ describe("Device binding and realtime data", () => {
     const executor: DataRequestExecutor = async (request) => {
       const list = request.url.endsWith("/devices");
       if (!list && fail) return { status: 503, contentType: "application/json", body: "{}" };
-      const data = ["old", "new"].map((deviceId, index) =>
-        list
-          ? { deviceId, deviceName: "Pump " + deviceId }
-          : {
-              deviceId,
-              runningStatus: 1,
-              runningStatusEnum: [{ value: 1, desc: "Running" }],
-              data: [
-                { key: "flow", desc: "Flow", valueType: "number", value: index + 10, unit: "L/s" },
-                index
-                  ? { key: "speed", desc: "Speed", valueType: "number", value: 5, unit: "rpm" }
-                  : { key: "temp", desc: "Temp", valueType: "number", value: 12, unit: "°C" },
-              ],
-            },
-      );
+      const data = measurementResponse(list);
       return { status: 200, contentType: "application/json", body: JSON.stringify(data) };
     };
     const controller = createEditorController({
@@ -434,12 +421,28 @@ describe("Device binding and realtime data", () => {
       await act(async () => {
         checkbox("Temp").click();
       });
+
+      expect(checkbox("Temp").checked).toBe(true);
       const before = points();
+
       await act(async () => {
         controller.actions.setNodeDeviceBinding({ ...binding, deviceId: "new" });
       });
       await flush();
+
+      await act(async () => {
+        controller.actions.setSelectedNodeIds([]);
+      });
+      await act(async () => {
+        controller.actions.setSelectedNodeIds(["n1"]);
+      });
+      await flush();
       expect(checkbox("Flow").checked).toBe(true);
+      expect(checkbox("Speed").parentElement?.textContent).toContain("-- rpm");
+      await act(async () => {
+        controller.actions.setActiveTool("edit-pipe");
+      });
+
       expect(checkbox("Flow").parentElement?.textContent).toContain("11 L/s");
       expect(container.textContent).toContain("Measurements missing from the new device");
       expect(stage.setEditBindingOverlays).toHaveBeenLastCalledWith(
@@ -451,6 +454,7 @@ describe("Device binding and realtime data", () => {
       const picker = container.querySelector<HTMLSelectElement>(
         'select[aria-label="Select measurement"]',
       )!;
+      expect(controller.getSnapshot().stageProjection.activeTool).toBe("select");
       expect(document.activeElement).toBe(picker);
       expect(picker.querySelector<HTMLOptionElement>('option[value="flow"]')?.disabled).toBe(true);
       await act(async () => {

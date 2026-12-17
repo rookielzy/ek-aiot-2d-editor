@@ -179,7 +179,7 @@ export function freezeDeviceRealtimeRecords(records: readonly DataDeviceRealtime
       data: Object.freeze(
         item.data.map((field) =>
           Object.freeze({
-            key: field.key,
+            key: field.key.trim(),
             desc: field.desc,
             valueType: field.valueType,
             value: field.value,

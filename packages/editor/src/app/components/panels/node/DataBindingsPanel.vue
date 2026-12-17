@@ -3,7 +3,6 @@ import { computed, ref, watch, shallowRef } from "vue";
 import { useDeviceEndpoint } from "../../../composables/useDeviceEndpoint";
 import {
   projectMeasurementPoints,
-  replaceMeasurementField,
   type MeasurementField,
   type SelectedBindingTarget,
   getNodeDeviceBinding,
@@ -21,7 +20,6 @@ const props = defineProps<{
   node: NodeInstance;
   editable: boolean;
   selectedBinding: SelectedBindingTarget;
-  defaults: Map<string, MeasurementField>;
 }>();
 
 const store = useEditorScopedStore();
@@ -61,17 +59,22 @@ const model = computed(() => {
     props.node.businessData.dataBindings,
     uiRuntime.messages.dataSources.runningStatusLabel,
     search.value,
+    props.selectedBinding?.nodeId === props.node.id ? props.selectedBinding.bindingId : undefined,
   );
 });
 const fields = computed(() => model.value.fields);
 watch(
-  fields,
-  (items) => {
-    for (const field of items) props.defaults.set(field.key, field);
+  model,
+  ({ byKey }) => {
+    uiRuntime.dataSources?.service.measurementDefaults.remember(
+      props.node.id,
+      props.node.businessData.dataBindings,
+      byKey,
+    );
   },
   { immediate: true },
 );
-const repair = shallowRef<SelectedBindingTarget>(null);
+const focusFieldTarget = shallowRef<SelectedBindingTarget>(null);
 function toggle(field: MeasurementField, bindingId?: string) {
   if (!enabled.value) return;
   const nodeId = props.node.id;
@@ -86,35 +89,26 @@ function toggle(field: MeasurementField, bindingId?: string) {
     });
 }
 
-const selected = computed(() =>
-  props.node.businessData.dataBindings.find((p) => p.id === props.selectedBinding?.bindingId),
-);
-const occupied = computed(
-  () =>
-    new Set(
-      props.node.businessData.dataBindings
-        .filter((p) => p.id !== selected.value?.id)
-        .map((p) => p.propertyId),
-    ),
-);
+const selected = computed(() => model.value.selected);
 const owner = computed(() => {
-  const b = nodeDataSourceBinding.value;
-  const deviceName = b && uiRuntime.dataSources?.service.getDeviceName(b.connectionId, b.deviceId);
-  return props.node.name + " · " + (deviceName || deviceId.value);
+  const binding = nodeDataSourceBinding.value;
+  if (!binding) return props.node.name;
+  const name = uiRuntime.dataSources?.service.getDeviceName(binding.connectionId, binding.deviceId);
+  return props.node.name + " · " + (name || binding.deviceId);
 });
 function select(bindingId?: string, focus = false) {
   const target = bindingId ? { nodeId: props.node.id, bindingId } : null;
-  if (focus) repair.value = target;
+  if (focus) focusFieldTarget.value = target;
   uiRuntime.dataSources?.selectMeasurement(target);
 }
 function changeField(key: string) {
-  const binding = selected.value;
-  const field = fields.value.find((f) => f.key === key);
-  if (!enabled.value || !binding || !field || occupied.value.has(key)) return;
-  store.patchNodeDataBinding({
-    nodeId: props.node.id,
-    binding: replaceMeasurementField(binding, field, props.defaults.get(binding.propertyId)),
-  });
+  if (!enabled.value) return;
+  const binding = uiRuntime.dataSources?.service.measurementDefaults.replacement(
+    props.node.id,
+    model.value,
+    key,
+  );
+  if (binding) store.patchNodeDataBinding({ nodeId: props.node.id, binding });
 }
 function removeSelected() {
   if (enabled.value && selected.value)
@@ -125,13 +119,13 @@ function removeSelected() {
   <MeasurementPointInspector
     v-if="selected"
     :key="selected.id"
-    :focus-field="repair === selectedBinding"
+    :focus-field="focusFieldTarget === selectedBinding"
     :node-id="node.id"
     :binding="selected"
     :enabled="enabled"
     :fields="fields"
     :owner="owner"
-    :occupied="occupied"
+    :occupied="model.occupied"
     :on-back="() => select()"
     :on-change-field="changeField"
     :on-remove="removeSelected"

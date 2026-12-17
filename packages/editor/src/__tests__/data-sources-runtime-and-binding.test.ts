@@ -1,3 +1,4 @@
+import { measurementResponse } from "../../../../test-support/measurementFixture";
 import { createUuid } from "@ek-aiot/uuid";
 import { createApp, h, nextTick, reactive, ref } from "vue";
 import { createPinia, setActivePinia } from "pinia";
@@ -318,21 +319,7 @@ describe("Device binding and realtime data", () => {
     const executor: DataRequestExecutor = async (request) => {
       const list = request.url.endsWith("/devices");
       if (!list && fail) return { status: 503, contentType: "application/json", body: "{}" };
-      const data = ["old", "new"].map((deviceId, index) =>
-        list
-          ? { deviceId, deviceName: "Pump " + deviceId }
-          : {
-              deviceId,
-              runningStatus: 1,
-              runningStatusEnum: [{ value: 1, desc: "Running" }],
-              data: [
-                { key: "flow", desc: "Flow", valueType: "number", value: index + 10, unit: "L/s" },
-                index
-                  ? { key: "speed", desc: "Speed", valueType: "number", value: 5, unit: "rpm" }
-                  : { key: "temp", desc: "Temp", valueType: "number", value: 12, unit: "°C" },
-              ],
-            },
-      );
+      const data = measurementResponse(list);
       return { status: 200, contentType: "application/json", body: JSON.stringify(data) };
     };
     const ui = await mountRuntimeShell({ doc, dataRequestExecutor: executor });
@@ -353,11 +340,24 @@ describe("Device binding and realtime data", () => {
       await nextTick();
       checkbox("Temp").click();
       await nextTick();
+
+      expect(checkbox("Temp").checked).toBe(true);
       const before = points();
+
       store.setNodeDeviceBinding({ ...binding, deviceId: "new" });
       await nextTick();
       await flushAsync();
+
+      store.setSelectedNodeIds([]);
+      await nextTick();
+      store.setSelectedNodeIds(["node-a"]);
+      await nextTick();
+      await flushAsync();
       expect(checkbox("Flow").checked).toBe(true);
+      expect(checkbox("Speed").parentElement?.textContent).toContain("-- rpm");
+      store.setActiveTool("edit-pipe");
+      await nextTick();
+
       expect(checkbox("Flow").parentElement?.textContent).toContain("11 L/s");
       expect(container.textContent).toContain("Measurements missing from the new device");
       expect(stage.setEditBindingOverlays).toHaveBeenLastCalledWith(
@@ -368,6 +368,7 @@ describe("Device binding and realtime data", () => {
       const picker = container.querySelector<HTMLSelectElement>(
         'select[aria-label="Select measurement"]',
       )!;
+      expect(store.activeTool).toBe("select");
       expect(document.activeElement).toBe(picker);
       expect(picker.querySelector<HTMLOptionElement>('option[value="flow"]')?.disabled).toBe(true);
       picker.value = "speed";

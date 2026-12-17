@@ -1,10 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import {
-  type MeasurementField,
-  type SelectedBindingTarget,
-  getNodeDeviceBinding,
-} from "@ek-aiot/2d-editor-core";
+import { type SelectedBindingTarget, getNodeDeviceBinding } from "@ek-aiot/2d-editor-core";
 
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance } from "../../../../types/schema";
@@ -18,7 +14,6 @@ const props = defineProps<{
   selectedBinding: SelectedBindingTarget;
 }>();
 
-const defaults = new Map<string, MeasurementField>();
 const store = useEditorScopedStore();
 const nodeDataSourceBinding = computed(() => {
   void store.documentRevision;
@@ -35,7 +30,6 @@ const nodeDataSourceBinding = computed(() => {
   <DataBindingsPanel
     :key="`${node.id}:${nodeDataSourceBinding?.connectionId ?? ''}:${nodeDataSourceBinding?.deviceId ?? ''}`"
     :selected-binding="selectedBinding"
-    :defaults="defaults"
     :node="node"
     :editable="editable"
   />

@@ -610,6 +610,7 @@ function onConnectionPortEditIntent(intent: ConnectionPortEditIntent): void {
 }
 
 function selectMeasurement(target: SelectedBindingTarget): void {
+  if (target && store.activeTool !== "select") store.setActiveTool("select");
   selectedBinding.value = target;
   if (target && activeRightWorkspace.value !== "properties") showPropertiesWorkspace();
 }

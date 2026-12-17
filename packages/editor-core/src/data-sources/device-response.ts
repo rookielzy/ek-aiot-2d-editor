@@ -102,8 +102,8 @@ function invalidRealtimePath(device: Record<string, unknown>): string | null {
   for (const [index, property] of device.data.entries()) {
     const path = `data[${index}]`;
     if (!isPlainRecord(property)) return path;
-    if (!nonEmptyText(property.key) || keys.has(property.key)) return `${path}.key`;
-    keys.add(property.key);
+    if (!nonEmptyText(property.key) || keys.has(property.key.trim())) return `${path}.key`;
+    keys.add(property.key.trim());
     if (
       property.valueType !== "number" &&
       property.valueType !== "boolean" &&

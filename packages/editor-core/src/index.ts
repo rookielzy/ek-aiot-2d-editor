@@ -216,7 +216,6 @@ export {
   dataQueryProblemMessageValues,
   discoverDeviceRealtimeProperties,
   projectMeasurementPoints,
-  replaceMeasurementField,
   type MeasurementField,
   evaluateDataResponse,
   filterDataConnectionItems,
