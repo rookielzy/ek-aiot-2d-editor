@@ -874,12 +874,8 @@ describe("React sidebar panels behavior", () => {
     });
 
     expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("数据");
-    await click(
-      [...container.querySelectorAll("button")].find(
-        (button) => button.textContent === "新增测点",
-      ) ?? null,
-    );
-    expect(controller.getSnapshot().singleSelectedNode?.businessData.dataBindings.length).toBe(1);
+    expect(container.textContent).toContain("测点加载失败");
+    expect(controller.getSnapshot().singleSelectedNode?.businessData.dataBindings).toEqual([]);
 
     await act(async () => root.unmount());
   });

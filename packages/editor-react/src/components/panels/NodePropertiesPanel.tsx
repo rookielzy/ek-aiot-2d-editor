@@ -93,7 +93,7 @@ function NodeTabs({
         {renderType === "pipe_path" ? (
           <PipeStylePanel {...common} tab="data" />
         ) : (
-          <NodeBusinessPanel {...common} />
+          <NodeBusinessPanel {...common} selectedBinding={selectedBinding ?? null} />
         )}
       </TabsContent>
       <TabsContent value="style" className="ek-property-stack">

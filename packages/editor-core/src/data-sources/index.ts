@@ -145,6 +145,9 @@ export type {
 export {
   collectBoundDataConnectionIds,
   discoverDeviceRealtimeProperties,
+  projectMeasurementPoints,
+  replaceMeasurementField,
+  type MeasurementField,
   projectEditBindingOverlays,
   projectDataSourceRuntimeValues,
 } from "./runtime-bridge";

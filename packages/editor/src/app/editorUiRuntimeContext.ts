@@ -5,6 +5,7 @@ import type {
   ConnectionPortCatalog,
   ConnectionPortEditTarget,
   CoreDataService,
+  SelectedBindingTarget,
   DataCredentialDescriptor,
   DataServiceState,
   UnderlayImportSnapshot,
@@ -25,6 +26,7 @@ export interface EditorUnderlayUiRuntime {
 
 export interface EditorDataSourcesUiRuntime {
   readonly service: CoreDataService;
+  readonly selectMeasurement: (target: SelectedBindingTarget) => void;
   readonly state: DataServiceState;
   readonly revision: string;
   readonly credentials: readonly DataCredentialDescriptor[];

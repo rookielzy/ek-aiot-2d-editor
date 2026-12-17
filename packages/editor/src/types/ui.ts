@@ -641,6 +641,11 @@ export interface EditorMessages {
     confirmManual: string;
     cancelSelection: string;
 
+    missing: string;
+    replace: string;
+    refresh: string;
+    retry: string;
+    loadFailed: string;
     title: string;
     add: string;
     bindDeviceFirst: string;
@@ -648,6 +653,12 @@ export interface EditorMessages {
     empty: string;
   };
   dataBindingCard: {
+    settings: string;
+    back: string;
+    more: string;
+    showLabel: string;
+    attached: string;
+    deletePoint: string;
     fallbackTitle: string;
     remove: string;
     propertyId: string;

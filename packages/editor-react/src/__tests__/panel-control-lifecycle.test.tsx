@@ -486,9 +486,14 @@ describe("panel control draft lifecycle", () => {
     const patchBinding = vi.spyOn(controller.actions, "patchNodeDataBinding");
     const { container } = await render(
       <EditorControllerProvider controller={controller}>
-        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+        <NodePropertiesPanel
+          selectedBinding={{ nodeId: "rect", bindingId: "binding-1" }}
+          editable
+          messages={DEFAULT_REACT_EDITOR_MESSAGES}
+        />
       </EditorControllerProvider>,
     );
+    await act(async () => container.querySelector<HTMLElement>("details summary")!.click());
     const align = [...container.querySelectorAll("select")].find(
       (candidate) => candidate.previousSibling?.textContent === "对齐",
     );
@@ -531,7 +536,11 @@ describe("panel control draft lifecycle", () => {
     const removeBinding = vi.spyOn(controller.actions, "removeNodeDataBinding");
     const { container } = await render(
       <EditorControllerProvider controller={controller}>
-        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+        <NodePropertiesPanel
+          selectedBinding={{ nodeId: "rect", bindingId: "binding-1" }}
+          editable
+          messages={DEFAULT_REACT_EDITOR_MESSAGES}
+        />
       </EditorControllerProvider>,
     );
     const fill = findInput(container, "颜色");
@@ -539,12 +548,8 @@ describe("panel control draft lifecycle", () => {
       setNativeValue(fill, "#abcdef");
       fill.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const bindingCard = [...container.querySelectorAll(".ek-editor-react__panel-card")].find(
-      (candidate) =>
-        candidate.querySelector(".ek-editor-react__truncate-title")?.textContent === "Temperature",
-    );
-    const remove = [...(bindingCard?.querySelectorAll("button") ?? [])].find(
-      (candidate) => candidate.textContent === "删除",
+    const remove = [...container.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent === "删除此测点",
     );
     if (!(remove instanceof HTMLButtonElement)) throw new Error("Missing binding remove");
     await act(async () => remove.click());

@@ -858,6 +858,7 @@ function ReactEditorShellContent({
   const dataSourcesContextValue = useMemo<DataSourcesRuntimeContextValue>(
     () => ({
       service: dataService,
+      selectMeasurement: setSelectedBinding,
       openDataSources: editable ? openDataSources : null,
     }),
     [dataService, editable, openDataSources],

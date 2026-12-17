@@ -571,6 +571,7 @@ provideEditorUiRuntime({
   get dataSources() {
     return {
       service: dataSourcesRuntime.service,
+      selectMeasurement,
       state: dataSourcesRuntime.state.value,
       revision: dataSourcesRuntime.revision.value,
       credentials: dataSourcesRuntime.credentials.value,

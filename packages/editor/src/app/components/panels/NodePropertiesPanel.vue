@@ -178,6 +178,7 @@ const selectedMaterialWarning = computed(() => {
             <NodeBusinessPanel
               v-else
               :key="selectedNode.id"
+              :selected-binding="selectedBinding ?? null"
               :node="selectedNode"
               :editable="editable"
             />

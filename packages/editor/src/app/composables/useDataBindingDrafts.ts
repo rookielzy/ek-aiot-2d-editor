@@ -52,7 +52,7 @@ function createBindingDraft(binding: DataBindingItem): DataBindingDraft {
 
 function patchBindingField(
   binding: DataBindingItem,
-  field: DataBindingDraftField | "propertyId" | "align" | "visible",
+  field: DataBindingDraftField | "showLabel" | "align" | "visible",
   rawValue: string | BindingAlign | boolean,
 ): DataBindingItem {
   const next: DataBindingItem = {
@@ -63,7 +63,9 @@ function patchBindingField(
   const raw = typeof rawValue === "string" ? rawValue : "";
 
   switch (field) {
-    case "propertyId":
+    case "showLabel":
+      next.format.showLabel = Boolean(rawValue);
+      break;
     case "propertyName":
       next[field] = raw.trim();
       break;
@@ -157,7 +159,7 @@ export function useDataBindingDraft(params: {
   >;
 
   function commitDiscrete(
-    ...[field, value]: ["propertyId", string] | ["align", BindingAlign] | ["visible", boolean]
+    ...[field, value]: ["showLabel", boolean] | ["align", BindingAlign] | ["visible", boolean]
   ): void {
     if (!params.enabled.value) return;
     const current = params.resolveFreshBinding();

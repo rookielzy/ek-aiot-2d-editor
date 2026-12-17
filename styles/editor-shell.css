@@ -359,6 +359,31 @@
   color: var(--ek-text-muted);
 }
 
+.ek-point-choice {
+  @apply flex min-h-8 min-w-0 flex-1 items-center gap-2 cursor-pointer;
+}
+.ek-point-name {
+  @apply min-w-0 flex-1 truncate;
+}
+.ek-point-sample {
+  @apply max-w-1/2 truncate text-xs tabular-nums;
+  color: var(--ek-text-muted);
+}
+.ek-point-switch {
+  @apply flex items-center gap-2 self-end min-h-8;
+}
+.ek-point-more {
+  @apply cursor-pointer py-2;
+}
+.ek-ui-button.ek-point-delete {
+  color: var(--ek-danger);
+  border-color: color-mix(in srgb, var(--ek-danger) 40%, transparent);
+}
+.ek-missing-points {
+  @apply flex flex-col gap-2 rounded-md border p-2 text-xs;
+  border-color: color-mix(in srgb, var(--ek-danger) 30%, transparent);
+  background: color-mix(in srgb, var(--ek-danger) 6%, transparent);
+}
 .ek-binding-heading {
   @apply flex items-center justify-between gap-2 min-w-0;
 }

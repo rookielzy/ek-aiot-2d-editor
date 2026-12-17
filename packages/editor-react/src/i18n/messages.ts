@@ -326,6 +326,11 @@ export interface ReactEditorMessages {
     confirmManual: string;
     cancelSelection: string;
 
+    missing: string;
+    replace: string;
+    refresh: string;
+    retry: string;
+    loadFailed: string;
     title: string;
     add: string;
     bindDeviceFirst: string;
@@ -333,6 +338,12 @@ export interface ReactEditorMessages {
     empty: string;
   };
   dataBindingCard: {
+    settings: string;
+    back: string;
+    more: string;
+    showLabel: string;
+    attached: string;
+    deletePoint: string;
     fallbackTitle: string;
     remove: string;
     propertyId: string;
@@ -833,7 +844,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
   dataBindings: {
     selectProperty: "选择测点",
     searchProperties: "按名称或标识符搜索测点",
-    loadingProperties: "正在加载测点",
+    loadingProperties: "正在加载测点…",
     moreProperties: "加载更多测点",
     noMatches: "没有匹配测点",
     noCandidates: "目录暂无测点",
@@ -849,27 +860,38 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     confirmManual: "确认新增",
     cancelSelection: "取消",
 
-    title: "② 挂载测点",
+    missing: "以下测点在新设备中未找到",
+    replace: "更换数据项",
+    refresh: "刷新",
+    retry: "重试",
+    loadFailed: "测点加载失败",
+    title: "② 勾选测点",
     add: "新增测点",
-    bindDeviceFirst: "请先绑定设备后再配置测点",
+    bindDeviceFirst: "先在上方选择一台设备，即可勾选要显示的测点",
     readonly: "当前模式只读，不能修改测点配置",
-    empty: "暂无测点",
+    empty: "设备暂无可用数据项",
   },
   dataBindingCard: {
+    settings: "设置",
+    back: "← 返回组件",
+    more: "更多格式与位置",
+    showLabel: "显示名称",
+    attached: "已挂载",
+    deletePoint: "删除此测点",
     fallbackTitle: "测点",
     remove: "删除",
     propertyId: "测点标识",
-    propertyName: "测点名称",
+    propertyName: "显示名称",
     fontSize: "字号",
     align: "对齐",
     alignLeft: "左",
     alignCenter: "中",
     alignRight: "右",
     color: "颜色",
-    visible: "显示",
+    visible: "画布显示",
     fontFamily: "字体",
     unit: "单位",
-    precision: "精度",
+    precision: "小数精度",
     prefix: "前缀",
     suffix: "后缀",
   },
@@ -1187,17 +1209,23 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     directionAngle: "Direction (°)",
   },
   dataBindingCard: {
+    settings: "Settings",
+    back: "← Back to component",
+    more: "More formatting and position",
+    showLabel: "Show name",
+    attached: "Already attached",
+    deletePoint: "Delete measurement point",
     fallbackTitle: "Binding",
     remove: "Remove",
     propertyId: "Property ID",
-    propertyName: "Property Name",
-    fontSize: "Font Size",
+    propertyName: "Display name",
+    fontSize: "Font size",
     align: "Align",
     alignLeft: "Left",
     alignCenter: "Center",
     alignRight: "Right",
     color: "Color",
-    visible: "Visible",
+    visible: "Show on canvas",
     fontFamily: "Font",
     unit: "Unit",
     precision: "Precision",
@@ -1293,10 +1321,10 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
   dataBindings: {
     ...DEFAULT_REACT_EDITOR_MESSAGES.dataBindings,
     selectProperty: "Select measurement",
-    searchProperties: "Search properties by name or key",
-    loadingProperties: "Loading properties",
+    searchProperties: "Search by name or key",
+    loadingProperties: "Loading measurements…",
     moreProperties: "Load more properties",
-    noMatches: "No matching properties",
+    noMatches: "No matching measurements",
     noCandidates: "No properties in catalog",
     noCatalog: "No host property catalog is configured. Configure one or use manual binding.",
     catalogError: "Property catalog request failed",
@@ -1309,11 +1337,16 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     invalidPropertyId: "Property key cannot contain a colon",
     confirmManual: "Confirm add",
     cancelSelection: "Cancel",
-    title: "② Measurement points",
+    missing: "Measurements missing from the new device",
+    replace: "Replace field",
+    refresh: "Refresh",
+    retry: "Retry",
+    loadFailed: "Could not load measurements.",
+    title: "② Select measurement points",
     add: "Add binding",
-    bindDeviceFirst: "Bind a device before configuring data bindings",
+    bindDeviceFirst: "Select a device above to choose which measurements to show.",
     readonly: "Read-only mode; data bindings cannot be edited",
-    empty: "No data bindings",
+    empty: "No fields available for this device.",
   },
   defaults: {
     newBindingName: "New property",

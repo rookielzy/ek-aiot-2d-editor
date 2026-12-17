@@ -10,7 +10,7 @@ import type {
   PipeBindingValues,
   PipeRuntimeValues,
 } from "../types/runtime";
-import type { NodeInstance, PipeDataFieldBinding } from "../types/schema";
+import type { DataBindingItem, NodeInstance, PipeDataFieldBinding } from "../types/schema";
 import type { DataDeviceRealtimeState } from "./device-realtime";
 import { DATA_DEVICE_RUNNING_STATUS_KEY, type DataDeviceRealtimeItem } from "./device-response";
 import type { DataParameterType, DataParameterValue, EditorDataSources } from "./types";
@@ -335,6 +335,84 @@ export function discoverDeviceRealtimeProperties(
     });
   }
   return properties;
+}
+
+export interface MeasurementField {
+  readonly key: string;
+  readonly label: string;
+  readonly unit: string;
+  readonly sample: string;
+}
+
+function projectMeasurementFields(
+  device: DataDeviceRealtimeItem | null | undefined,
+  runningStatusLabel: string,
+): MeasurementField[] {
+  if (!device) return [];
+  return discoverDeviceRealtimeProperties(device).map((field) => {
+    const label = field.source === "runningStatus" ? runningStatusLabel : field.label;
+    const unit = field.unit ?? "";
+    const entry = field.enumEntries.find((item) => item.value === field.value);
+    const sample =
+      entry?.desc ?? (field.value === null ? "--" : [field.value, unit].join(" ").trim());
+    return { key: field.key, label, unit, sample };
+  });
+}
+
+type Point = DeepReadonly<DataBindingItem>;
+
+export function projectMeasurementPoints(
+  device: DataDeviceRealtimeItem | null | undefined,
+  points: readonly Point[],
+  runningStatusLabel: string,
+  search: string,
+) {
+  const fields = projectMeasurementFields(device, runningStatusLabel);
+  const byKey = new Map(fields.map((field) => [field.key, field]));
+  const attached = new Map<string, Point[]>();
+  const missing: Point[] = [];
+  for (const point of points) {
+    if (!byKey.has(point.propertyId)) {
+      // A failed read or absent device cannot establish that a field is missing.
+      if (device) missing.push(point);
+      continue;
+    }
+    const group = attached.get(point.propertyId) ?? [];
+    group.push(point);
+    attached.set(point.propertyId, group);
+  }
+  const term = search.trim().toLowerCase();
+  const rows = fields.flatMap((field) => {
+    if (!field.key.toLowerCase().includes(term) && !field.label.toLowerCase().includes(term))
+      return [];
+    const matches = attached.get(field.key) ?? [undefined];
+    // Preserve individual access to duplicate points from older documents.
+    return matches.map((point, index) => ({
+      field,
+      point,
+      label: matches.length === 1 ? field.label : field.label + " · " + (index + 1),
+    }));
+  });
+  return { fields, rows, missing };
+}
+
+export function replaceMeasurementField(
+  point: Point,
+  field: MeasurementField,
+  previous?: MeasurementField,
+): DataBindingItem {
+  const defaultName = previous?.label ?? point.propertyId;
+  const defaultUnit = previous?.unit ?? "";
+  return {
+    ...point,
+    propertyId: field.key,
+    propertyName: point.propertyName === defaultName ? field.label : point.propertyName,
+    format: {
+      ...point.format,
+      unit: point.format.unit === defaultUnit ? field.unit : point.format.unit,
+    },
+    relativeVisual: { ...point.relativeVisual },
+  };
 }
 
 /**

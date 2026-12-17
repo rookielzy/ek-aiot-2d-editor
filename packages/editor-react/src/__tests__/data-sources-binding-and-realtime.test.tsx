@@ -371,6 +371,118 @@ describe("Device binding and realtime data", () => {
       container.remove();
     }
   });
+
+  it("keeps matching points on rebind and repairs a missing field in one undo step", async () => {
+    const doc = createDoc([createNode("n1", "Pump")]);
+    doc.dataSources.connections["conn-a"] = readyConnection("conn-a", "Source", "https://a.test");
+    const binding = { nodeId: "n1", connectionId: "conn-a", deviceId: "old" };
+    doc.dataSources.bindings["n1"] = binding;
+    let fail = true;
+    const executor: DataRequestExecutor = async (request) => {
+      const list = request.url.endsWith("/devices");
+      if (!list && fail) return { status: 503, contentType: "application/json", body: "{}" };
+      const data = ["old", "new"].map((deviceId, index) =>
+        list
+          ? { deviceId, deviceName: "Pump " + deviceId }
+          : {
+              deviceId,
+              runningStatus: 1,
+              runningStatusEnum: [{ value: 1, desc: "Running" }],
+              data: [
+                { key: "flow", desc: "Flow", valueType: "number", value: index + 10, unit: "L/s" },
+                index
+                  ? { key: "speed", desc: "Speed", valueType: "number", value: 5, unit: "rpm" }
+                  : { key: "temp", desc: "Temp", valueType: "number", value: 12, unit: "°C" },
+              ],
+            },
+      );
+      return { status: 200, contentType: "application/json", body: JSON.stringify(data) };
+    };
+    const controller = createEditorController({
+      initialDocument: doc,
+      initialSession: { selectedNodeIds: ["n1"] },
+    });
+    const stage = createMockStageHandle();
+    vi.mocked(createStage).mockReturnValue(stage);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <ReactEditorShell
+            controller={controller}
+            locale="en-US"
+            dataRequestExecutor={executor}
+          />,
+        ),
+      );
+      await flush();
+      const points = () => controller.exportDocument().nodes[0]!.businessData.dataBindings;
+      const checkbox = (name: string) =>
+        container.querySelector<HTMLInputElement>(
+          'input[type="checkbox"][aria-label="' + name + '"]',
+        )!;
+      fail = false;
+      await act(async () => {
+        button(container, "Retry").click();
+      });
+      await flush();
+      await act(async () => {
+        checkbox("Flow").click();
+      });
+      await act(async () => {
+        checkbox("Temp").click();
+      });
+      const before = points();
+      await act(async () => {
+        controller.actions.setNodeDeviceBinding({ ...binding, deviceId: "new" });
+      });
+      await flush();
+      expect(checkbox("Flow").checked).toBe(true);
+      expect(checkbox("Flow").parentElement?.textContent).toContain("11 L/s");
+      expect(container.textContent).toContain("Measurements missing from the new device");
+      expect(stage.setEditBindingOverlays).toHaveBeenLastCalledWith(
+        expect.objectContaining({ missingBindingIdsByNode: { n1: [before[1]!.id] } }),
+      );
+      await act(async () => {
+        button(container, "Replace field").click();
+      });
+      const picker = container.querySelector<HTMLSelectElement>(
+        'select[aria-label="Select measurement"]',
+      )!;
+      expect(document.activeElement).toBe(picker);
+      expect(picker.querySelector<HTMLOptionElement>('option[value="flow"]')?.disabled).toBe(true);
+      await act(async () => {
+        picker.value = "speed";
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(points()[1]).toMatchObject({
+        id: before[1]!.id,
+        propertyId: "speed",
+        propertyName: "Speed",
+        format: { unit: "rpm" },
+        relativeVisual: before[1]!.relativeVisual,
+      });
+      expect(stage.setEditBindingOverlays).toHaveBeenLastCalledWith(
+        expect.objectContaining({ missingBindingIdsByNode: {} }),
+      );
+      await act(async () => {
+        controller.actions.undo();
+      });
+      expect(points()).toEqual(before);
+      await act(async () => {
+        button(container, "← Back to component").click();
+      });
+      await act(async () => {
+        button(container, "Remove").click();
+      });
+      expect(points()).toEqual([before[0]]);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
   it.each(["Delete", "Backspace"])(
     "moves a point and removes only that point on %s, with independent undo",
     async (key) => {
@@ -417,6 +529,7 @@ describe("Device binding and realtime data", () => {
         await act(async () => callbacks.onBindingSelectionChange?.(target));
         expect(button(container, "数据").getAttribute("aria-selected")).toBe("true");
         expect(stage.setSelectedBinding).toHaveBeenLastCalledWith(target);
+        expect(button(container, "← 返回组件")).toBeTruthy();
         await act(async () => callbacks.onBindingPositionCommit?.({ ...target, x: 21, y: 12 }));
         const points = () => controller.exportDocument().nodes[0]!.businessData.dataBindings;
         expect(points()[0]?.relativeVisual.x).toBe(21);
@@ -539,6 +652,8 @@ describe("Device binding and realtime data", () => {
     )!;
     await act(async () => pumpOption.click());
 
+    await flush();
+    expect(requests.filter((url) => url.endsWith("/realtime"))).toHaveLength(1);
     // Verify durable binding persisted without deviceName, while summary card shows runtime deviceName
     expect(controller.exportDocument().dataSources.bindings["n1"]).toEqual({
       nodeId: "n1",
@@ -593,27 +708,144 @@ describe("Device binding and realtime data", () => {
     await act(async () => {
       controller.actions.undo();
     });
-    // Click Add binding -> adds a data binding immediately on the bound node
-    const addBindingBtn = [...container.querySelectorAll("button")].find(
-      (btn) => btn.textContent?.trim() === "Add binding",
-    )!;
-    await act(async () => addBindingBtn.click());
-    await flush();
-    expect(controller.exportDocument().nodes[0]?.businessData.dataBindings).toHaveLength(1);
 
+    await flush();
+    const checkbox = (label: string) =>
+      container.querySelector<HTMLInputElement>(
+        'input[type="checkbox"][aria-label="' + label + '"]',
+      );
+    const pointList = () => controller.exportDocument().nodes[0]!.businessData.dataBindings;
+    expect(checkbox("Running status")?.parentElement?.textContent).toContain("Running");
+    expect(checkbox("Water Temp")?.parentElement?.textContent).toContain("26.4 °C");
+    expect(stage.setEditBindingOverlays).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        editPreviewValues: expect.objectContaining({ n1: expect.objectContaining({ temp: 26.4 }) }),
+        editPreviewEnumLabels: expect.objectContaining({
+          n1: expect.objectContaining({ runningStatus: "Running" }),
+        }),
+      }),
+    );
+    const search = container.querySelector<HTMLInputElement>('.ek-node-tabs input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        search,
+        "TEMP",
+      );
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(checkbox("Running status")).toBeNull();
+    await act(async () => {
+      checkbox("Water Temp")!.click();
+    });
+    expect(pointList()[0]).toMatchObject({
+      propertyId: "temp",
+      propertyName: "Water Temp",
+      format: { unit: "°C", showLabel: true },
+    });
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      checkbox("Running status")!.click();
+    });
+    expect(pointList()).toHaveLength(2);
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Settings · Water Temp"]')!
+        .click();
+    });
+    expect(stage.setSelectedBinding).toHaveBeenLastCalledWith({
+      nodeId: "n1",
+      bindingId: pointList()[0]!.id,
+    });
     expect(
-      container.querySelector('select[aria-label="Select measurement"]')?.textContent,
-    ).toContain("Water Temp");
+      container.querySelector<HTMLOptionElement>('option[value="runningStatus"]')?.disabled,
+    ).toBe(true);
+    expect(container.querySelector(".ek-node-tabs details")?.hasAttribute("open")).toBe(false);
+    const editInput = async (label: string, value: string) => {
+      const input = container.querySelector<HTMLInputElement>(
+        '.ek-node-tabs input[aria-label="' + label + '"]',
+      )!;
+      await act(async () => {
+        input.focus();
+      });
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        input.blur();
+      });
+    };
+    await editInput("Display name", "Custom");
+    await act(async () => {
+      checkbox("Show name")!.click();
+    });
+    await editInput("Font size", "18");
+    await editInput("Color", "#654321");
+    await act(async () => {
+      checkbox("Show on canvas")!.click();
+    });
+    await act(async () => {
+      container.querySelector<HTMLElement>(".ek-node-tabs details summary")!.click();
+    });
+    await editInput("Precision", "2");
+    await editInput("Unit", "custom unit");
+    await editInput("X", "15");
+    expect(pointList()[0]).toMatchObject({
+      propertyName: "Custom",
+      format: { showLabel: false, precision: 2 },
+      relativeVisual: { visible: false, fontSize: 18, fill: "#654321", x: 15 },
+    });
+    await act(async () => {
+      button(container, "← Back to component").click();
+    });
+    expect(stage.setSelectedBinding).toHaveBeenLastCalledWith(null);
+
+    expect(pointList()[0]!.relativeVisual.y).not.toBe(pointList()[1]!.relativeVisual.y);
+    await act(async () => {
+      checkbox("Running status")!.click();
+    });
+    expect(pointList()).toHaveLength(1);
+    await act(async () => {
+      controller.actions.undo();
+    });
+    expect(checkbox("Running status")?.checked).toBe(true);
+    await act(async () => {
+      controller.actions.redo();
+    });
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Settings · Water Temp"]')!
+        .click();
+    });
     const field = container.querySelector<HTMLSelectElement>(
       'select[aria-label="Select measurement"]',
     )!;
     await act(async () => {
-      field.value = "temp";
+      field.value = "runningStatus";
       field.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(controller.exportDocument().nodes[0]!.businessData.dataBindings[0]?.propertyId).toBe(
-      "temp",
-    );
+    expect(pointList()[0]).toMatchObject({
+      propertyId: "runningStatus",
+      propertyName: "Custom",
+      format: { unit: "custom unit" },
+    });
+    await act(async () => {
+      button(container, "Delete measurement point").click();
+    });
+    expect(pointList()).toEqual([]);
+    expect(stage.setSelectedBinding).toHaveBeenLastCalledWith(null);
+    await act(async () => {
+      controller.actions.undo();
+    });
+    expect(checkbox("Running status")?.checked).toBe(true);
     // Copy + paste node -> non-blocking role="status" toast mentions pump-01
     await act(async () => {
       controller.actions.copySelectedNodes();

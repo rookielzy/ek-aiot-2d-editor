@@ -284,9 +284,9 @@ export function useDataBindingDraft(params: {
       commitDiscrete((binding) => {
         binding.relativeVisual.align = value === "center" || value === "right" ? value : "left";
       }),
-    onPropertyChange: (key: string) =>
+    onShowLabelChange: (showLabel: boolean) =>
       commitDiscrete((binding) => {
-        binding.propertyId = key;
+        binding.format.showLabel = showLabel;
       }),
     onVisibleChange: (visible: boolean) =>
       commitDiscrete((binding) => {
