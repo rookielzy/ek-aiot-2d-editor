@@ -57,7 +57,8 @@ export function formatBindingRuntimeText(params: {
   nodeEnumLabels?: Readonly<Record<string, string>>;
 }): string {
   const { mode, deviceId, binding, bindingValues, nodeValues, nodeEnumLabels } = params;
-  if (mode !== EditorMode.DISPLAY) return formatBindingPreviewText(binding);
+  if (mode !== EditorMode.DISPLAY && nodeValues === undefined)
+    return formatBindingPreviewText(binding);
 
   const propertyId = binding.propertyId.trim();
   const hasNodeScope = nodeValues !== undefined;

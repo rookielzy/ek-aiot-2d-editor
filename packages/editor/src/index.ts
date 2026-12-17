@@ -153,6 +153,8 @@ export type {
   ConnectionRoutingOptions,
   ConnectionRerouteRequestPayload,
   ConnectionRouteWaypointsCommitPayload,
+  SelectedBindingTarget,
+  EditBindingOverlaysPayload,
   CreateStageOptions,
   CreateTopologyConnectionCommitPayload,
   DefaultConnectionPortCatalogLabels,

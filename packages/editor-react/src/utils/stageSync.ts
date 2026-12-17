@@ -12,6 +12,8 @@ import {
   type PipeBindingValues,
   type PipeRuntimeValues,
   type SnappingConfig,
+  type SelectedBindingTarget,
+  type EditBindingOverlaysPayload,
   type StageHandle,
   type StageUiMessages,
   type StageUiTheme,
@@ -41,6 +43,8 @@ export type StageSyncAppliedState = {
   materialsSource: StageProjection["materials"];
   uiThemeSource: StageUiTheme;
   uiMessagesSource: StageUiMessages;
+  readonly selectedBindingSource: SelectedBindingTarget;
+  readonly editBindingOverlaysSource: EditBindingOverlaysPayload | null;
   appliedCanvas: CanvasConfig;
   appliedNodes: NodeInstance[];
   appliedSnapping: SnappingConfig;
@@ -128,7 +132,9 @@ function detachUiMessages(messages: StageUiMessages): StageUiMessages {
 }
 
 export function syncStageFromControllerSnapshot(params: {
-  stage: StageHandle | null;
+  selectedBinding?: SelectedBindingTarget;
+  editBindingOverlays?: EditBindingOverlaysPayload | null;
+  readonly stage: StageHandle | null;
   snapshot: EditorControllerSnapshot;
   uiTheme: StageUiTheme;
   uiMessages: StageUiMessages;
@@ -209,6 +215,18 @@ export function syncStageFromControllerSnapshot(params: {
   const selectionChanged = !previousApplied || previousApplied.selectionSource !== selection;
   const appliedSelection = selectionChanged ? [...selection] : previousApplied.appliedSelection;
   if (selectionChanged) stage.setSelection(appliedSelection);
+  const selectedBindingSource =
+    snapshot.mode === EditorMode.EDIT && tool === EditorTool.SELECT
+      ? (params.selectedBinding ?? null)
+      : null;
+  if (previousApplied?.selectedBindingSource !== selectedBindingSource) {
+    stage.setSelectedBinding(selectedBindingSource ? { ...selectedBindingSource } : null);
+  }
+  const editBindingOverlaysSource =
+    snapshot.mode === EditorMode.DISPLAY ? null : (params.editBindingOverlays ?? null);
+  if (previousApplied?.editBindingOverlaysSource !== editBindingOverlaysSource) {
+    stage.setEditBindingOverlays(structuredClone(editBindingOverlaysSource));
+  }
 
   const bindingValuesChanged =
     !previousApplied ||
@@ -270,6 +288,8 @@ export function syncStageFromControllerSnapshot(params: {
     nodesSource: projection.nodes,
     snappingSource: projection.snapping,
     selectionSource: selection,
+    selectedBindingSource,
+    editBindingOverlaysSource,
     bindingValuesSource: snapshot.bindingValues,
     nodeBindingValuesSource: snapshot.nodeBindingValues,
     nodeEnumLabelsSource: snapshot.nodeEnumLabels,

@@ -7,6 +7,7 @@ import {
   EditorMode,
   EditorSchemaVersion,
   createDefaultCanvasConfig,
+  type CreateStageOptions,
   type BindingValues,
   type DataRequestExecutor,
   type EditorDocument,
@@ -41,6 +42,8 @@ function createStageHandle(): StageHandle {
     setConnectionPortEditTarget: vi.fn(),
     setAgentHighlights: vi.fn(),
     clearAgentHighlights: vi.fn(),
+    setSelectedBinding: vi.fn(),
+    setEditBindingOverlays: vi.fn(),
     setBindingValues: vi.fn(),
     setUiTheme: vi.fn(),
     setUiMessages: vi.fn(),
@@ -209,6 +212,54 @@ async function mountRuntimeShell(options: {
 }
 
 describe("DeviceBindingForm and PropertyCatalogPicker realtime discovery", () => {
+  it.each(["Delete", "Backspace"])(
+    "moves a point and removes only that point on %s, with independent undo",
+    async (key) => {
+      const doc = createReadyDocument();
+      doc.dataSources.bindings["node-a"] = {
+        nodeId: "node-a",
+        connectionId: "conn-a",
+        deviceId: "pump-01",
+      };
+      doc.nodes[0]!.businessData.dataBindings.push({
+        id: "point",
+        propertyId: "temp",
+        propertyName: "Temp",
+        format: { unit: "°C", precision: 1 },
+        relativeVisual: {
+          x: 0,
+          y: -20,
+          fontSize: 14,
+          fontFamily: "Arial",
+          fill: "#123456",
+          align: "left",
+          visible: true,
+        },
+      });
+      const target = { nodeId: "node-a", bindingId: "point" };
+      const ui = await mountRuntimeShell({ doc });
+      try {
+        const callbacks: CreateStageOptions = createStageMock.mock.lastCall![1];
+        callbacks.onSelectionChange?.([target.nodeId]);
+        callbacks.onBindingSelectionChange?.(target);
+        await nextTick();
+        expect(ui.stage.setSelectedBinding).toHaveBeenLastCalledWith(target);
+        callbacks.onBindingPositionCommit?.({ ...target, x: 21, y: 12 });
+        await nextTick();
+        const points = () => ui.store.exportDocument().nodes[0]!.businessData.dataBindings;
+        expect(points()[0]?.relativeVisual.x).toBe(21);
+        window.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
+        await nextTick();
+        expect(points()).toEqual([]);
+        ui.store.undo();
+        expect(points()[0]?.relativeVisual.x).toBe(21);
+        ui.store.undo();
+        expect(points()[0]?.relativeVisual.x).toBe(0);
+      } finally {
+        ui.dispose();
+      }
+    },
+  );
   it("binds a device via one-shot deviceList without persisting deviceName, preserves binding when switching source locally, supports undoable unbind, and discovers realtime properties", async () => {
     const doc = createReadyDocument();
     let deviceListCalls = 0;
@@ -313,6 +364,9 @@ describe("DeviceBindingForm and PropertyCatalogPicker realtime discovery", () =>
       });
       expect(Object.keys(exportedBinding!).sort()).toEqual(["connectionId", "deviceId", "nodeId"]);
       // Runtime summary card displays cached deviceName + deviceId
+      expect(ui.stage.setEditBindingOverlays).toHaveBeenLastCalledWith(
+        expect.objectContaining({ nodeDeviceLabels: { "node-a": "Chilled Pump #1" } }),
+      );
       expect(ui.container.textContent).toContain("Chilled Pump #1");
       expect(ui.container.textContent).toContain("pump-01");
 

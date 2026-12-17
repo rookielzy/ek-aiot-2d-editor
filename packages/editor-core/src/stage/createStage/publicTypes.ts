@@ -24,12 +24,28 @@ import type { ResolveUnderlaySrc, UnderlayRenderer } from "../../underlay/render
 
 import type { StageSize, StageUiMessages, StageUiTheme } from "../types";
 
+export type SelectedBindingTarget = { readonly nodeId: string; readonly bindingId: string } | null;
+
+export interface EditBindingOverlaysPayload {
+  nodeDeviceLabels?: Readonly<Record<string, string>>;
+  missingBindingIdsByNode?: Readonly<Record<string, readonly string[]>>;
+  editPreviewValues?: NodeBindingValues;
+  editPreviewEnumLabels?: NodeBindingEnumLabels;
+}
+
 export interface CreateStageOptions {
   mode?: EditorModeValue;
   uiTheme?: StageUiTheme;
   uiMessages?: StageUiMessages;
   underlayRenderer?: UnderlayRenderer;
   resolveUnderlaySrc?: ResolveUnderlaySrc;
+  onBindingSelectionChange?: (target: SelectedBindingTarget) => void;
+  onBindingPositionCommit?: (payload: {
+    nodeId: string;
+    bindingId: string;
+    x: number;
+    y: number;
+  }) => void;
   onSelectionChange?: (selectedNodeIds: string[]) => void;
   onNodesVisualPatch?: (
     patches: Array<{ id: string; patch: Partial<NodeInstance["visual"]> }>,
@@ -138,6 +154,8 @@ export interface StageHandle {
   setSnappingConfig: (config: SnappingConfig) => void;
   setNodes: (nodes: NodeInstance[]) => void;
   setTopologicalConnections: (connections: TopologicalConnection[]) => void;
+  setSelectedBinding: (target: SelectedBindingTarget) => void;
+  setEditBindingOverlays: (payload: EditBindingOverlaysPayload | null) => void;
   setSelection: (selectedNodeIds: string[]) => void;
   setConnectionPortContext: (context: ConnectionPortOverlayContext | null) => void;
   setConnectionPortClarification: (

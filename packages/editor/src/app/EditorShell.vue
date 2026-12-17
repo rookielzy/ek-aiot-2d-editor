@@ -83,6 +83,7 @@ import { useResolvedEditorTheme } from "./composables/useResolvedEditorTheme";
 import { provideEditorUiRuntime } from "./editorUiRuntimeContext";
 import { resolveEditorUiThemeTokens, toEditorCssVars } from "./resolveEditorUiTheme";
 import type {
+  SelectedBindingTarget,
   ConnectionPortCatalog,
   ConnectionPortEditIntent,
   ConnectionPortEditTarget,
@@ -93,6 +94,7 @@ import type {
   UploadUnderlay,
 } from "@ek-aiot/2d-editor-core";
 import {
+  projectEditBindingOverlays,
   createShellHotkeyScope,
   createUnderlayImportSession,
   restoreShellFocus,
@@ -185,9 +187,17 @@ const resolvedAgentConfig = shallowRef<ResolvedEditorAgentConfig>(
 );
 const agentRuntime = shallowRef<EditorAgentRuntime | null>(null);
 const pendingAgentHighlights = shallowRef<readonly AgentHighlightCandidate[] | null>(null);
+const editBindingOverlays = computed(() => {
+  if (props.mode === EditorMode.DISPLAY) return null;
+  void dataSourcesRuntime.state.value;
+  void store.documentRevision;
+  return projectEditBindingOverlays(store.document, dataSourcesRuntime.service);
+});
+const selectedBinding = shallowRef<SelectedBindingTarget>(null);
 const connectionPortEditTarget = shallowRef<ConnectionPortEditTarget | null>(null);
 const unsubscribePortEditDocumentChanges = store.subscribeDocumentChanges((event) => {
   if (event.kind === "lifecycle" || event.commandType === "document.replace") {
+    selectedBinding.value = null;
     connectionPortEditTarget.value = null;
     copiedBoundDeviceNotice.value = null;
     underlayImportSession.cancelInFlight();
@@ -639,7 +649,37 @@ function fitToWorld(): void {
   stageHandle.value?.fitToWorld();
 }
 
+watch(
+  () => [
+    store.selectedNodeIds,
+    store.documentRevision,
+    editable.value,
+    connectionPortEditTarget.value,
+    store.activeTool,
+  ],
+  () => {
+    const target = selectedBinding.value;
+    if (!target) return;
+    const ids = store.selectedNodeIds;
+    if (
+      !editable.value ||
+      connectionPortEditTarget.value ||
+      store.activeTool !== "select" ||
+      ids.length !== 1 ||
+      ids[0] !== target.nodeId ||
+      !store.nodes
+        .find((node) => node.id === target.nodeId)
+        ?.businessData.dataBindings.some((point) => point.id === target.bindingId)
+    )
+      selectedBinding.value = null;
+  },
+);
+
 useGlobalHotkeys({
+  selectedBinding: () => selectedBinding.value,
+  clearBinding: () => {
+    selectedBinding.value = null;
+  },
   store,
   enabled: () =>
     editable.value &&
@@ -812,6 +852,8 @@ defineExpose({
             <CanvasHost
               class="h-full w-full"
               :mode="props.mode"
+              :edit-binding-overlays="editBindingOverlays"
+              :selected-binding="selectedBinding"
               :binding-values="dataSourcesRuntime.resolvedBindingValues.value"
               :node-binding-values="dataSourcesRuntime.resolvedNodeBindingValues.value"
               :node-enum-labels="dataSourcesRuntime.resolvedNodeEnumLabels.value"
@@ -819,6 +861,7 @@ defineExpose({
               :connection-port-edit-target="connectionPortEditTarget"
               :underlay-renderer="props.underlayRenderer"
               :resolve-underlay-src="props.resolveUnderlaySrc"
+              @binding-selection-change="selectedBinding = $event"
               @ready="onCanvasReady"
               @connection-port-edit-intent="onConnectionPortEditIntent"
             />

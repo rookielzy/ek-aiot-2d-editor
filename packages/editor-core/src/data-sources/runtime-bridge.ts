@@ -1,3 +1,5 @@
+import type { CoreDataService } from "./service";
+import type { EditBindingOverlaysPayload } from "../stage/createStage/publicTypes";
 import type { DeepReadonly } from "../commands/types";
 import { isProtocolV1BindingKey } from "../runtime/bindingKey";
 import type {
@@ -43,6 +45,42 @@ export interface DiscoveredDeviceRealtimeProperty {
     readonly value: DataParameterValue;
     readonly desc: string;
   }[];
+}
+
+export function projectEditBindingOverlays(
+  snapshot: ProjectDataSourceRuntimeValuesInput["snapshot"],
+  service: Pick<CoreDataService, "getEditRealtimeSample" | "getDeviceName">,
+): EditBindingOverlaysPayload {
+  const { nodeBindingValues, nodeEnumLabels } = projectDataSourceRuntimeValues({
+    snapshot: { dataSources: snapshot.dataSources },
+    getRealtimeState: (id) => service.getEditRealtimeSample(id),
+  });
+  const nodeDeviceLabels: Record<string, string> = {};
+  const missingBindingIdsByNode: Record<string, string[]> = {};
+  for (const { nodeId, connectionId, deviceId } of Object.values(snapshot.dataSources.bindings)) {
+    defineSafeProperty(
+      nodeDeviceLabels,
+      nodeId,
+      service.getDeviceName(connectionId, deviceId) ?? deviceId,
+    );
+  }
+  for (const node of snapshot.nodes ?? []) {
+    if (!Object.prototype.hasOwnProperty.call(nodeBindingValues, node.id)) continue;
+    const values = nodeBindingValues[node.id];
+    // Every actual device record includes runningStatus. No sample means no missing-field verdict.
+    if (!values || !Object.prototype.hasOwnProperty.call(values, DATA_DEVICE_RUNNING_STATUS_KEY))
+      continue;
+    const missing = node.businessData.dataBindings
+      .filter((point) => !Object.prototype.hasOwnProperty.call(values, point.propertyId))
+      .map((point) => point.id);
+    if (missing.length) defineSafeProperty(missingBindingIdsByNode, node.id, missing);
+  }
+  return {
+    nodeDeviceLabels,
+    missingBindingIdsByNode,
+    editPreviewValues: nodeBindingValues,
+    editPreviewEnumLabels: nodeEnumLabels,
+  };
 }
 
 function resolveRealtimeState(

@@ -17,6 +17,7 @@ export interface StageSceneHandle {
   nodesGroup: Konva.Group;
   routeCrossingsGroup: Konva.Group;
   connectionPortOverlaysGroup: Konva.Group;
+  bindingOverlaysGroup: Konva.Group;
   agentHighlightsGroup: Konva.Group;
   pipeDraftLine: Konva.Line;
   topologyConnectionDraftLine: Konva.Line;
@@ -136,6 +137,9 @@ export function createStageScene(params: {
 
   worldLayer.add(worldGroup);
 
+  const bindingOverlaysGroup = new Konva.Group({ listening: false });
+  uiLayer.add(bindingOverlaysGroup);
+
   const selectionRect = new Konva.Rect({
     x: 0,
     y: 0,
@@ -208,6 +212,7 @@ export function createStageScene(params: {
     routeCrossingsGroup,
     connectionPortOverlaysGroup,
     agentHighlightsGroup,
+    bindingOverlaysGroup,
     pipeDraftLine,
     topologyConnectionDraftLine,
     selectionRect,

@@ -15,6 +15,9 @@ import type {
 } from "../types/runtime";
 import type { MaterialItem } from "../types/schema";
 import type {
+  SelectedBindingTarget,
+  EditBindingOverlaysPayload,
+  CreateStageOptions,
   ConnectionPortEditIntent,
   ConnectionPortEditTarget,
   ResolveUnderlaySrc,
@@ -29,12 +32,19 @@ const props = defineProps<{
   nodeBindingValues?: NodeBindingValues;
   nodeEnumLabels?: NodeBindingEnumLabels;
   pipeBindingValues?: PipeBindingValues;
+  selectedBinding?: SelectedBindingTarget;
+  editBindingOverlays?: EditBindingOverlaysPayload | null;
   connectionPortEditTarget?: ConnectionPortEditTarget | null;
   underlayRenderer?: UnderlayRenderer | null;
   resolveUnderlaySrc?: ResolveUnderlaySrc | null;
 }>();
 
 const emit = defineEmits<{
+  (e: "binding-selection-change", target: SelectedBindingTarget): void;
+  (
+    e: "binding-position-commit",
+    payload: Parameters<NonNullable<CreateStageOptions["onBindingPositionCommit"]>>[0],
+  ): void;
   (e: "ready", handle: StageHandle): void;
   (e: "connection-port-edit-intent", intent: ConnectionPortEditIntent): void;
 }>();
@@ -94,6 +104,8 @@ let stageActive = false;
 function syncLatestCanonical(force: { canvas?: boolean; nodes?: boolean } = {}): void {
   applied = syncStage({
     stage: stageHandle,
+    selectedBinding: props.selectedBinding,
+    editBindingOverlays: toRaw(props.editBindingOverlays),
     snapshot: {
       document: document.value,
       documentRevision: documentRevision.value,
@@ -197,6 +209,7 @@ function mountStage(): void {
         return resolver ? resolver(src) : Promise.resolve(src);
       }
     : undefined;
+  let selectingFromStage = false;
   stageHandle = createStage(container, {
     mode: props.mode,
     uiTheme: stageUiTheme.value,
@@ -207,7 +220,33 @@ function mountStage(): void {
       stageMaterials.find((material) => material.type === type) ?? null,
     onSelectionChange: (ids) => {
       if (!stageActive || !editable.value) return;
-      store.setSelectedNodeIds(ids);
+      selectingFromStage = true;
+      try {
+        store.setSelectedNodeIds(ids);
+      } finally {
+        selectingFromStage = false;
+      }
+    },
+    onBindingSelectionChange(target) {
+      if (stageActive && (editable.value || !target)) emit("binding-selection-change", target);
+    },
+    onBindingPositionCommit(payload) {
+      if (!stageActive || !editable.value) return;
+      const { nodeId, bindingId, x, y } = payload;
+      const point = document.value.nodes
+        .find((node) => node.id === nodeId)
+        ?.businessData.dataBindings.find((item) => item.id === bindingId);
+      if (!point) return recoverCanonical();
+      const result = store.patchNodeDataBinding({
+        nodeId,
+        binding: {
+          ...point,
+          format: { ...point.format },
+          relativeVisual: { ...point.relativeVisual, x, y },
+        },
+      });
+      if (result.status !== "changed") recoverCanonical();
+      emit("binding-position-commit", payload);
     },
     onNodesVisualPatch: (patches) => {
       if (!stageActive || !editable.value) return;
@@ -287,7 +326,10 @@ function mountStage(): void {
       store.setActiveTool(tool);
     },
   });
-  unregisterStage = runtime?.registerStage(owner, stageHandle.cancelActivePreview) ?? null;
+  unregisterStage =
+    runtime?.registerStage(owner, () => {
+      if (!selectingFromStage) stageHandle?.cancelActivePreview();
+    }) ?? null;
   emit("ready", stageHandle);
   syncLatestCanonical();
   stageHandle.setConnectionPortEditTarget(props.connectionPortEditTarget ?? null);
@@ -313,6 +355,8 @@ watch(
     snapping,
     activeTool,
     materials,
+    () => props.selectedBinding,
+    () => props.editBindingOverlays,
     () => props.bindingValues,
     () => props.nodeBindingValues,
     () => props.nodeEnumLabels,

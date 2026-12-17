@@ -42,6 +42,8 @@ function createMockStageHandle(): StageHandle {
     setConnectionPortEditTarget: vi.fn(),
     setAgentHighlights: vi.fn(),
     clearAgentHighlights: vi.fn(),
+    setSelectedBinding: vi.fn(),
+    setEditBindingOverlays: vi.fn(),
     setBindingValues: vi.fn(),
     setUiTheme: vi.fn(),
     setUiMessages: vi.fn(),
@@ -241,6 +243,71 @@ describe("DeviceSelect virtualized combobox", () => {
 });
 
 describe("DeviceBindingForm, property discovery, display realtime sync, and copy toast", () => {
+  it.each(["Delete", "Backspace"])(
+    "moves a point and removes only that point on %s, with independent undo",
+    async (key) => {
+      const doc = createDoc([createNode("node-a", "Pump")]);
+      doc.dataSources.connections["conn-a"] = readyConnection(
+        "conn-a",
+        "Source A",
+        "https://a.example.com",
+      );
+      doc.dataSources.bindings["node-a"] = {
+        nodeId: "node-a",
+        connectionId: "conn-a",
+        deviceId: "pump-01",
+      };
+      doc.nodes[0]!.businessData.dataBindings.push({
+        id: "point",
+        propertyId: "temp",
+        propertyName: "Temp",
+        format: { unit: "°C", precision: 1 },
+        relativeVisual: {
+          x: 0,
+          y: -20,
+          fontSize: 14,
+          fontFamily: "Arial",
+          fill: "#123456",
+          align: "left",
+          visible: true,
+        },
+      });
+      const target = { nodeId: "node-a", bindingId: "point" };
+      const stage = createMockStageHandle();
+      vi.mocked(createStage).mockReturnValue(stage);
+      const controller = createEditorController({ initialDocument: doc });
+      const container = document.createElement("div");
+      document.body.append(container);
+      const root = createRoot(container);
+      try {
+        await act(async () => root.render(<ReactEditorShell controller={controller} />));
+        const callbacks = vi.mocked(createStage).mock.calls.at(-1)![1]!;
+        await act(async () => {
+          callbacks.onSelectionChange?.([target.nodeId]);
+          callbacks.onBindingSelectionChange?.(target);
+        });
+        expect(stage.setSelectedBinding).toHaveBeenLastCalledWith(target);
+        await act(async () => callbacks.onBindingPositionCommit?.({ ...target, x: 21, y: 12 }));
+        const points = () => controller.exportDocument().nodes[0]!.businessData.dataBindings;
+        expect(points()[0]?.relativeVisual.x).toBe(21);
+        await act(async () => {
+          window.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
+        });
+        expect(points()).toEqual([]);
+        await act(async () => {
+          controller.actions.undo();
+        });
+        expect(points()[0]?.relativeVisual.x).toBe(21);
+        await act(async () => {
+          controller.actions.undo();
+        });
+        expect(points()[0]?.relativeVisual.x).toBe(0);
+      } finally {
+        await act(async () => root.unmount());
+        container.remove();
+      }
+    },
+  );
   it("binds device via Data Source without persisting deviceName, discovers realtime properties, preserves saved binding on source switch, and shows copy toast", async () => {
     const stage = createMockStageHandle();
     vi.mocked(createStage).mockReturnValue(stage);
@@ -347,6 +414,9 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
       connectionId: "conn-a",
       deviceId: "pump-01",
     });
+    expect(stage.setEditBindingOverlays).toHaveBeenLastCalledWith(
+      expect.objectContaining({ nodeDeviceLabels: { n1: "North Pump 1" } }),
+    );
     expect(container.textContent).toContain("North Pump 1");
 
     // Switch source dropdown locally to Source B -> keeps saved binding intact & shows switch hint

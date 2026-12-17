@@ -25,6 +25,7 @@ import {
 } from "./stage/transformerController";
 
 import { normalizeSnappingConfig } from "./stage/createStage/helpers";
+import { createBindingOverlays } from "./stage/createStage/bindingOverlays";
 import { createAgentHighlights } from "./stage/createStage/agentHighlights";
 import { createConnectionPortOverlays } from "./stage/createStage/connectionPortOverlays";
 import { createConnectionRouteCrossingRenderer } from "./stage/createStage/connectionRouteCrossings";
@@ -68,6 +69,7 @@ import { createTopologyConnectionDraft } from "./stage/createStage/topologyConne
 import { createCanvasUnderlay } from "./stage/createStage/underlay";
 import { createViewTransform } from "./stage/createStage/viewTransform";
 import type {
+  EditBindingOverlaysPayload,
   CreateStageOptions,
   ConnectionPortEditIntent,
   ConnectionPortEditTarget,
@@ -88,6 +90,8 @@ export type {
   ConnectionRerouteRequestPayload,
   ConnectionRouteWaypointsCommitPayload,
   CreateTopologyConnectionCommitPayload,
+  SelectedBindingTarget,
+  EditBindingOverlaysPayload,
   ExportPngOptions,
   StageHandle,
   TopologyReconnectCommitPayload,
@@ -169,6 +173,7 @@ export function createStage(
     routeCrossingsGroup,
     connectionPortOverlaysGroup,
     agentHighlightsGroup,
+    bindingOverlaysGroup,
     pipeDraftLine,
     topologyConnectionDraftLine,
     selectionRect,
@@ -223,6 +228,7 @@ export function createStage(
     },
     onViewportChange: () => {
       notifyUnderlayViewportChange();
+      bindings.refresh();
     },
   });
 
@@ -288,6 +294,22 @@ export function createStage(
     resolveMaterialByType: options.resolveMaterialByType,
   });
 
+  let editOverlays: EditBindingOverlaysPayload | null = null;
+  const bindings = createBindingOverlays({
+    getPayload: () => editOverlays,
+    isEditMode: () => modeTool.getMode() === EditorMode.EDIT,
+    group: bindingOverlaysGroup,
+    nodeIdToRender,
+    getUiTheme: ui.getUiTheme,
+    enabled: () =>
+      !stageDestroyed &&
+      modeTool.getMode() === EditorMode.EDIT &&
+      modeTool.getTool() === EditorTool.SELECT &&
+      !connectionPortEditTarget,
+    applyTransformer: (): void => selection.applyTransformerForSelection(),
+    onChange: options.onBindingSelectionChange,
+  });
+
   const selection = createSelection({
     getMode: modeTool.getMode,
     getTool: modeTool.getTool,
@@ -306,7 +328,11 @@ export function createStage(
       restorePreviewsForSelectionChange(preserveInputGesture),
     isAlive: () => !stageDestroyed,
     getLifecycleGeneration: () => lifecycleGeneration,
-    onSelectionApplied: connectionPortOverlays.setSelection,
+    hasSelectedBinding: () => !!bindings.getSelected(),
+    onSelectionApplied: (ids) => {
+      connectionPortOverlays.setSelection(ids);
+      bindings.setSelection(ids);
+    },
   });
 
   const nodeRenderer = createNodeRenderer({
@@ -381,6 +407,7 @@ export function createStage(
   });
 
   const runtimeDisplay = createRuntimeDisplay({
+    getEditPreview: () => editOverlays,
     nodeIdToRender,
     nodeIdToNode,
     worldLayer,
@@ -516,6 +543,7 @@ export function createStage(
   }
 
   function restorePreviewsForContextChange(): void {
+    bindings.reset();
     restoreSpatialPreviews();
     textEditOverlay.finish({ commit: false });
     connectionPortOverlays.setConnectionContext(null);
@@ -536,6 +564,7 @@ export function createStage(
       modeTool.getMode() === EditorMode.EDIT &&
       modeTool.getTool() === EditorTool.SELECT;
     connectionPortEditTarget = target && canEditConnectionPorts ? { ...target } : null;
+    if (connectionPortEditTarget) bindings.reset();
     transformer.listening(connectionPortEditTarget === null);
     connectionPortOverlays.setEditTarget(connectionPortEditTarget);
     connectionRouteEdit?.syncHandles();
@@ -580,6 +609,8 @@ export function createStage(
   }
 
   input = createInput({
+    bindings,
+    onBindingPositionCommit: options.onBindingPositionCommit,
     stageId,
     activateStage: () => {
       activeStageId = stageId;
@@ -739,6 +770,7 @@ export function createStage(
       ...(connectionRouteEdit?.getHandles() ?? []),
       connectionPortOverlaysGroup,
       agentHighlightsGroup,
+      bindingOverlaysGroup,
       pipeDraftLine,
       topologyConnectionDraftLine,
     ],
@@ -803,6 +835,7 @@ export function createStage(
       if (stageDestroyed) return;
       lifecycleGeneration += 1;
       nodeRefresh.setNodes(nodes);
+      bindings.refresh();
       if (connectionPortEditTarget) {
         const targetNode = nodeIdToNode.get(connectionPortEditTarget.nodeId);
         if (
@@ -848,9 +881,23 @@ export function createStage(
     setConnectionPortEditTarget,
     setAgentHighlights: agentHighlights.setHighlights,
     clearAgentHighlights: agentHighlights.clear,
+    setSelectedBinding(target) {
+      if (stageDestroyed) return;
+      const current = bindings.getSelected();
+      if (current?.nodeId === target?.nodeId && current?.bindingId === target?.bindingId) return;
+      restoreSpatialPreviews();
+      bindings.select(target, false);
+    },
+    setEditBindingOverlays(payload) {
+      if (stageDestroyed) return;
+      editOverlays = payload;
+      runtimeDisplay.refreshBindingTexts();
+      bindings.refresh();
+    },
     setBindingValues,
     setUiTheme: (theme) => {
       ui.setUiTheme(theme);
+      bindings.refresh();
       connectionRouteEdit?.applyHandleTheme();
       connectionPortOverlays.refresh();
     },
@@ -859,6 +906,7 @@ export function createStage(
       if (stageDestroyed) return;
       lifecycleGeneration += 1;
       nodeRefresh.refreshMaterialDependentNodes();
+      bindings.refresh();
       agentHighlights.refresh();
       connectionPortOverlays.refresh();
     },

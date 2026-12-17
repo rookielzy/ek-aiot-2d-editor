@@ -259,6 +259,14 @@ export class CoreDataService implements EditorDataService {
   readonly #getSnapshot: CoreDataServiceOptions["getSnapshot"];
   readonly #subscribers = new Set<DataServiceSubscriber>();
   readonly #unsubscribeSnapshot: (() => void) | null;
+  readonly #editSamples = new Map<
+    string,
+    {
+      config: string;
+      names?: ReadonlyMap<string, string>;
+      realtime?: DataDeviceRealtimeState;
+    }
+  >();
   readonly #deviceRuns = new Map<ActiveRun, string>();
   readonly #realtimeChannels = new Map<string, RealtimeChannel>();
   readonly #realtimeQueue: string[] = [];
@@ -317,6 +325,14 @@ export class CoreDataService implements EditorDataService {
 
   getAuthRevision(): number {
     return this.#hostRevision;
+  }
+
+  getDeviceName(connectionId: string, deviceId: string): string | undefined {
+    return this.#editSamples.get(connectionId)?.names?.get(deviceId);
+  }
+
+  getEditRealtimeSample(connectionId: string): DataDeviceRealtimeState | undefined {
+    return this.#editSamples.get(connectionId)?.realtime;
   }
 
   getDeviceReadRevision(): number {
@@ -653,6 +669,7 @@ export class CoreDataService implements EditorDataService {
   }
 
   #cancelDeviceRuns(): void {
+    this.#editSamples.clear();
     for (const active of this.#deviceRuns.keys()) {
       this.#cancelDeviceRun(active);
     }
@@ -811,6 +828,27 @@ export class CoreDataService implements EditorDataService {
     }
     if (validation?.ok && evaluation.kind === "success") {
       active.receiveDeviceRecords?.(evaluation.json);
+      // Keep validated one-shot reads separate from the display polling channels.
+      const snapshot = this.#getSnapshot();
+      const id = active.connectionId;
+      const kind = options.deviceEndpoint;
+      const endpoint = kind && getOwnConnection(snapshot, id)?.deviceEndpoints?.[kind];
+      if (endpoint && endpoint.path === draft.path && endpoint.method === (draft.method ?? "GET")) {
+        const sample = this.#editSamples.get(id) ?? { config: dataSourcesRunKey(snapshot, id) };
+        if (kind === "deviceList") {
+          const records = evaluation.json as unknown as DataDeviceEndpointRecords["deviceList"];
+          sample.names = new Map(records.map((item) => [item.deviceId, item.deviceName]));
+        } else {
+          const records = evaluation.json as unknown as DataDeviceEndpointRecords["deviceRealtime"];
+          sample.realtime = Object.freeze({
+            ...createIdleDeviceRealtimeState(id, this.#hostRevision),
+            ...freezeDeviceRealtimeRecords(records),
+            status: "ready",
+            receivedAt,
+          });
+        }
+        this.#editSamples.set(id, sample);
+      }
     }
     this.#finish(active, {
       status: "success",
@@ -866,6 +904,7 @@ export class CoreDataService implements EditorDataService {
       this.#current = null;
       this.#publish({ ...this.#state, run: state });
     }
+    if (active.receiveDeviceRecords && outcome.status === "success") this.#publish(this.#state);
     active.resolve(
       Object.freeze({ ...state, status: outcome.status, current, completedAt, elapsedMs }),
     );
@@ -905,6 +944,9 @@ export class CoreDataService implements EditorDataService {
     }
     this.#dataSourcesKey = nextKey;
     this.#configRevision += 1;
+    for (const [id, sample] of this.#editSamples) {
+      if (dataSourcesRunKey(snapshot, id) !== sample.config) this.#editSamples.delete(id);
+    }
     for (const [active, key] of this.#deviceRuns) {
       if (stableJson(getOwnConnection(snapshot, active.connectionId) ?? null) !== key) {
         this.#cancelDeviceRun(active);

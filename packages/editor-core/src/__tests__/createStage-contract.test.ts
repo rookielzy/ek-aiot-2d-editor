@@ -358,6 +358,7 @@ async function setupCreateStageModule(): Promise<{
         nodesGroup: {},
         routeCrossingsGroup: {},
         connectionPortOverlaysGroup: transientGroup,
+        bindingOverlaysGroup: { ...transientGroup, destroyChildren: vi.fn() },
         agentHighlightsGroup: transientGroup,
         pipeDraftLine: transientGroup,
         topologyConnectionDraftLine: transientGroup,

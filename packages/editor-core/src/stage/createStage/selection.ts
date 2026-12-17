@@ -34,6 +34,7 @@ export function createSelection(params: {
   onBeforeSelectionChange: (options: { preserveInputGesture: boolean }) => void;
   isAlive: () => boolean;
   getLifecycleGeneration: () => number;
+  hasSelectedBinding?: () => boolean;
   onSelectionApplied?: (selectedNodeIds: readonly string[]) => void;
 }): SelectionHandle {
   let selectedNodeIds: string[] = [];
@@ -84,7 +85,7 @@ export function createSelection(params: {
   }
 
   function applyTransformerForSelection(): void {
-    if (!isEditMode()) {
+    if (!isEditMode() || params.hasSelectedBinding?.()) {
       detachTransformer();
       return;
     }

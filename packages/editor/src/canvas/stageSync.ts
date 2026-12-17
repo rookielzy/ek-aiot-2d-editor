@@ -14,6 +14,8 @@ import {
   type PipeRuntimeValues,
   type ReadonlyEditorDocument,
   type SnappingConfig,
+  type SelectedBindingTarget,
+  type EditBindingOverlaysPayload,
   type StageHandle,
   type StageUiMessages,
   type StageUiTheme,
@@ -54,6 +56,8 @@ export interface StageSyncAppliedState {
   readonly tool: EditorTool;
   readonly uiThemeSource: StageUiTheme;
   readonly uiMessagesSource: StageUiMessages;
+  readonly selectedBindingSource: SelectedBindingTarget;
+  readonly editBindingOverlaysSource: EditBindingOverlaysPayload | null;
   readonly appliedCanvas: CanvasConfig;
   readonly appliedNodes: NodeInstance[];
   readonly appliedSnapping: SnappingConfig;
@@ -186,6 +190,8 @@ function detachMessages(messages: StageUiMessages): StageUiMessages {
 }
 
 export function syncStage(params: {
+  selectedBinding?: SelectedBindingTarget;
+  editBindingOverlays?: EditBindingOverlaysPayload | null;
   readonly stage: StageHandle | null;
   readonly snapshot: StageSyncSnapshot;
   readonly uiTheme: StageUiTheme;
@@ -274,6 +280,18 @@ export function syncStage(params: {
   }
   if (snappingChanged) stage.setSnappingConfig(appliedSnapping);
   if (selectionChanged) stage.setSelection(appliedSelection);
+  const selectedBindingSource =
+    snapshot.mode === EditorMode.EDIT && tool === EditorTool.SELECT
+      ? (params.selectedBinding ?? null)
+      : null;
+  if (previousApplied?.selectedBindingSource !== selectedBindingSource) {
+    stage.setSelectedBinding(selectedBindingSource ? { ...selectedBindingSource } : null);
+  }
+  const editBindingOverlaysSource =
+    snapshot.mode === EditorMode.DISPLAY ? null : (params.editBindingOverlays ?? null);
+  if (previousApplied?.editBindingOverlaysSource !== editBindingOverlaysSource) {
+    stage.setEditBindingOverlays(structuredClone(editBindingOverlaysSource));
+  }
   if (bindingValuesChanged) {
     if (appliedPipeBindingValues !== undefined) {
       stage.setBindingValues(
@@ -301,6 +319,8 @@ export function syncStage(params: {
     canvasSource: projection.canvas,
     nodesSource: projection.nodes,
     snappingSource: snapshot.snapping,
+    selectedBindingSource,
+    editBindingOverlaysSource,
     bindingValuesSource: snapshot.bindingValues,
     nodeBindingValuesSource: snapshot.nodeBindingValues,
     nodeEnumLabelsSource: snapshot.nodeEnumLabels,

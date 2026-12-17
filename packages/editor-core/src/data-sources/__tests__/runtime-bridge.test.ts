@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  createCoreDataService,
+  projectEditBindingOverlays,
   collectBoundDataConnectionIds,
   discoverDeviceRealtimeProperties,
   projectDataSourceRuntimeValues,
@@ -129,6 +131,55 @@ function createDeviceNode(id: string): NodeInstance {
 }
 
 describe("runtime-bridge multi-connection isolation & property discovery", () => {
+  it("projects only validated one-shot samples for the bound connection, clearing them on reset", async () => {
+    const snapshot = {
+      nodes: [createDeviceNode("a"), createDeviceNode("b")],
+      dataSources: {
+        connections: { east: createConnection("east"), west: createConnection("west") },
+        bindings: {
+          a: { nodeId: "a", connectionId: "east", deviceId: "pump" },
+          b: { nodeId: "b", connectionId: "west", deviceId: "pump" },
+        },
+      },
+    };
+    const service = createCoreDataService({
+      getSnapshot: () => snapshot,
+      executor: async (request) => ({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          request.url.endsWith("/devices")
+            ? [{ deviceId: "pump", deviceName: "East pump" }]
+            : [
+                {
+                  deviceId: "pump",
+                  runningStatus: 1,
+                  runningStatusEnum: [{ value: 1, desc: "Running" }],
+                  data: [{ key: "temp", desc: "Temp", valueType: "number", value: 26.4 }],
+                },
+              ],
+        ),
+      }),
+    });
+    const signal = new AbortController().signal;
+    await service.readDeviceEndpoint("east", "deviceList", signal);
+    await service.readDeviceEndpoint("east", "deviceRealtime", signal);
+    expect(projectEditBindingOverlays(snapshot, service)).toMatchObject({
+      nodeDeviceLabels: { a: "East pump", b: "pump" },
+      editPreviewValues: { a: { temp: 26.4 }, b: {} },
+      editPreviewEnumLabels: { a: { runningStatus: "Running" } },
+      missingBindingIdsByNode: { a: ["b-mode"] },
+    });
+    expect(service.getDeviceRealtimeState("east").status).toBe("idle");
+    service.resetDeviceReads();
+    expect(projectEditBindingOverlays(snapshot, service)).toEqual({
+      nodeDeviceLabels: { a: "pump", b: "pump" },
+      editPreviewValues: { a: {}, b: {} },
+      editPreviewEnumLabels: {},
+      missingBindingIdsByNode: {},
+    });
+    service.dispose();
+  });
   it("isolates nodes bound to the same deviceId across two different connections", () => {
     const dataSources: EditorDataSources = {
       connections: {

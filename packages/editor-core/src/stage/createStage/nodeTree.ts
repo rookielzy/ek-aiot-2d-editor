@@ -30,6 +30,10 @@ export function createNodeTree(params: {
     const render = params.nodeRenderer.createNodeRenderForNode(node);
     if (!render) return null;
     render.group.id(node.id);
+    for (const { bindingId, textShape } of render.bindingTextRefs) {
+      textShape.setAttrs({ nodeId: node.id, bindingId });
+      textShape.moveToTop();
+    }
     return render;
   }
 

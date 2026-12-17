@@ -13,6 +13,9 @@ import {
   type NodeInstance,
   type PipePoint,
   type ResolveUnderlaySrc,
+  type CreateStageOptions,
+  type SelectedBindingTarget,
+  type EditBindingOverlaysPayload,
   type StageHandle,
   type StageUiMessages,
   type StageUiTheme,
@@ -37,6 +40,10 @@ export type CanvasHostProps = {
   uiTheme?: StageUiTheme;
   uiMessages?: StageUiMessages;
   onStageHandleChange?: (handle: StageHandle | null) => void;
+  selectedBinding?: SelectedBindingTarget;
+  editBindingOverlays?: EditBindingOverlaysPayload | null;
+  onBindingSelectionChange?: CreateStageOptions["onBindingSelectionChange"];
+  onBindingPositionCommit?: CreateStageOptions["onBindingPositionCommit"];
   connectionPortEditTarget?: ConnectionPortEditTarget | null;
   onConnectionPortEditIntent?: (intent: ConnectionPortEditIntent) => void;
   underlayRenderer?: UnderlayRenderer | null;
@@ -112,6 +119,8 @@ export function CanvasHost(props: CanvasHostProps) {
   const resolvedUiTheme = props.uiTheme ?? DEFAULT_STAGE_UI_THEME;
   const resolvedUiMessages = props.uiMessages ?? DEFAULT_STAGE_UI_MESSAGES;
 
+  const bindingProps = useRef(props);
+  bindingProps.current = props;
   const stageHandleChangeRef = useRef(props.onStageHandleChange);
   stageHandleChangeRef.current = props.onStageHandleChange;
   const connectionPortEditIntentRef = useRef(props.onConnectionPortEditIntent);
@@ -143,6 +152,8 @@ export function CanvasHost(props: CanvasHostProps) {
     appliedRef.current =
       syncStageFromControllerSnapshot({
         stage: stageRef.current,
+        selectedBinding: bindingProps.current.selectedBinding,
+        editBindingOverlays: bindingProps.current.editBindingOverlays,
         snapshot: controllerRef.current.getSnapshot(),
         uiTheme: uiThemeRef.current,
         uiMessages: uiMessagesRef.current,
@@ -246,6 +257,7 @@ export function CanvasHost(props: CanvasHostProps) {
     const container = containerRef.current;
     if (!container) return;
     let active = true;
+    let selectingFromStage = false;
     const isCurrentStage = () => active && controllerRef.current === controller;
 
     const resolveUnderlaySrc: ResolveUnderlaySrc | undefined = hasResolveUnderlaySrc
@@ -266,7 +278,36 @@ export function CanvasHost(props: CanvasHostProps) {
         return material ? cloneResolvedMaterial(material) : null;
       },
       onSelectionChange: (ids) => {
-        if (isCurrentStage()) stageCallbacks.onSelectionChange(ids);
+        if (!isCurrentStage()) return;
+        selectingFromStage = true;
+        try {
+          stageCallbacks.onSelectionChange(ids);
+        } finally {
+          selectingFromStage = false;
+        }
+      },
+      onBindingSelectionChange(target) {
+        if (isCurrentStage() && (modeRef.current === EditorMode.EDIT || !target))
+          bindingProps.current.onBindingSelectionChange?.(target);
+      },
+      onBindingPositionCommit(payload) {
+        if (!isCurrentStage() || controller.getSnapshot().mode !== EditorMode.EDIT) return;
+        const { nodeId, bindingId, x, y } = payload;
+        const point = controller
+          .getSnapshot()
+          .document.nodes.find((node) => node.id === nodeId)
+          ?.businessData.dataBindings.find((item) => item.id === bindingId);
+        if (!point) return syncLatestCanonical({ nodes: true });
+        const result = controller.actions.patchNodeDataBinding({
+          nodeId,
+          binding: {
+            ...point,
+            format: { ...point.format },
+            relativeVisual: { ...point.relativeVisual, x, y },
+          },
+        });
+        if (result.status !== "changed") syncLatestCanonical({ nodes: true });
+        bindingProps.current.onBindingPositionCommit?.(payload);
       },
       onNodesVisualPatch: (patches) => {
         if (isCurrentStage()) stageCallbacks.onNodesVisualPatch(patches);
@@ -301,10 +342,9 @@ export function CanvasHost(props: CanvasHostProps) {
     });
 
     stageRef.current = stage;
-    const unregisterStageCancel = registerEditorControllerStageCancel(
-      controller,
-      stage.cancelActivePreview,
-    );
+    const unregisterStageCancel = registerEditorControllerStageCancel(controller, () => {
+      if (!selectingFromStage) stage.cancelActivePreview();
+    });
     stageHandleChangeRef.current?.(stage);
 
     let resizeObserver: ResizeObserver | null = null;
@@ -355,13 +395,23 @@ export function CanvasHost(props: CanvasHostProps) {
     appliedRef.current =
       syncStageFromControllerSnapshot({
         stage: stageRef.current,
+        selectedBinding: bindingProps.current.selectedBinding,
+        editBindingOverlays: bindingProps.current.editBindingOverlays,
         snapshot,
         uiTheme: resolvedUiTheme,
         uiMessages: resolvedUiMessages,
         previousApplied: appliedRef.current,
         materialsRef,
       }) ?? null;
-  }, [snapshot, resolvedUiTheme, resolvedUiMessages, underlayRenderer, hasResolveUnderlaySrc]);
+  }, [
+    props.selectedBinding,
+    props.editBindingOverlays,
+    snapshot,
+    resolvedUiTheme,
+    resolvedUiMessages,
+    underlayRenderer,
+    hasResolveUnderlaySrc,
+  ]);
 
   const rootClassName = ["ek-editor-react-canvas-host", props.className].filter(Boolean).join(" ");
 

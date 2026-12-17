@@ -136,6 +136,8 @@ export type {
   ConnectionRouteWaypointData,
   ConnectionRerouteRequestPayload,
   ConnectionRouteWaypointsCommitPayload,
+  SelectedBindingTarget,
+  EditBindingOverlaysPayload,
   CreateStageOptions,
   CreateTopologyBranchCommandInput,
   CreateTopologyBranchCommandOutput,

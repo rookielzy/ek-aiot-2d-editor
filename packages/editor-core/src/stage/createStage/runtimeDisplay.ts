@@ -11,6 +11,7 @@ import type {
 } from "../../types/runtime";
 
 import { formatBindingRuntimeText } from "../bindingText";
+import type { EditBindingOverlaysPayload } from "./publicTypes";
 import type { NodeRenderRef } from "../types";
 
 const PIPE_FLOW_DEFAULT_SPEED_PX_PER_S = 120;
@@ -44,6 +45,7 @@ export function createRuntimeDisplay(params: {
   nodeIdToNode: Map<string, NodeInstance>;
   worldLayer: Konva.Layer;
   getMode: () => EditorModeValue;
+  getEditPreview?: () => EditBindingOverlaysPayload | null;
   pipeFlowOverlayDash: number[];
 }): RuntimeDisplayHandle {
   let destroyed = false;
@@ -207,18 +209,17 @@ export function createRuntimeDisplay(params: {
 
   function refreshBindingTexts(): void {
     const mode = params.getMode();
+    const preview = params.getEditPreview?.();
+    const values = mode === EditorMode.DISPLAY ? nodeBindingValues : preview?.editPreviewValues;
+    const enums = mode === EditorMode.DISPLAY ? nodeEnumLabels : preview?.editPreviewEnumLabels;
     for (const [nodeId, render] of params.nodeIdToRender) {
       const node = params.nodeIdToNode.get(nodeId);
       if (!node) continue;
 
       const nodeValues =
-        nodeBindingValues && Object.prototype.hasOwnProperty.call(nodeBindingValues, nodeId)
-          ? nodeBindingValues[nodeId]
-          : undefined;
+        values && Object.prototype.hasOwnProperty.call(values, nodeId) ? values[nodeId] : undefined;
       const labels =
-        nodeEnumLabels && Object.prototype.hasOwnProperty.call(nodeEnumLabels, nodeId)
-          ? nodeEnumLabels[nodeId]
-          : undefined;
+        enums && Object.prototype.hasOwnProperty.call(enums, nodeId) ? enums[nodeId] : undefined;
       for (const bindingRef of render.bindingTextRefs) {
         bindingRef.textShape.text(
           formatBindingRuntimeText({

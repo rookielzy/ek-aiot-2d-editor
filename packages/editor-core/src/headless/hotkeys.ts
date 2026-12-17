@@ -58,6 +58,7 @@ export interface DispatchHeadlessHotkeyResult extends ResolvedHeadlessHotkey {
 
 export interface CreateWindowHotkeysControllerOptions extends DispatchHeadlessHotkeyOptions {
   window?: Window | null;
+  onSelectionKey?: (key: "Delete" | "Backspace" | "Escape") => boolean;
 }
 
 export interface WindowHotkeysController {
@@ -270,6 +271,22 @@ export function createWindowHotkeysController(
 
   const hasTextSelection = options.hasTextSelection ?? (() => hasWindowTextSelection(targetWindow));
   const onKeyDown = (event: KeyboardEvent) => {
+    if (
+      options.onSelectionKey &&
+      (event.key === "Delete" || event.key === "Backspace" || event.key === "Escape")
+    ) {
+      if (
+        event.defaultPrevented ||
+        options.enabled?.() === false ||
+        (options.isEditableTarget ?? defaultIsEditableTarget)(event.target)
+      )
+        return;
+      // A held Delete must not fall through to deleting the owner after a sub-selection is removed.
+      if (event.repeat || options.onSelectionKey(event.key)) {
+        event.preventDefault();
+        return;
+      }
+    }
     dispatchHeadlessHotkey(event, {
       getCapabilities: options.getCapabilities,
       dispatch: options.dispatch,

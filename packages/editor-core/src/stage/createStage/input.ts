@@ -28,8 +28,14 @@ import type { ConnectionRouteEditHandle } from "./connectionRouteEdit";
 import type { SnapGuidesHandle } from "./snapGuides";
 import type { TopologyConnectionDraftHandle } from "./topologyConnectionDraft";
 import type { ConnectionPortOverlaysHandle } from "./connectionPortOverlays";
-import type { ConnectionPortEditIntent, ConnectionPortEditTarget } from "./publicTypes";
+import type {
+  CreateStageOptions,
+  SelectedBindingTarget,
+  ConnectionPortEditIntent,
+  ConnectionPortEditTarget,
+} from "./publicTypes";
 import { createPointerMoveHandlers, type InputPointerState } from "./inputPointerMove";
+import type { BindingOverlaysHandle } from "./bindingOverlays";
 import type { ViewTransformHandle } from "./viewTransform";
 
 export interface InputHandle {
@@ -59,6 +65,8 @@ function preventDefault(event: { cancelable: boolean; preventDefault: () => void
 }
 
 export function createInput(params: {
+  bindings?: BindingOverlaysHandle;
+  onBindingPositionCommit?: CreateStageOptions["onBindingPositionCommit"];
   stageId: number;
   activateStage: () => void;
   isActiveStage: () => boolean;
@@ -108,6 +116,41 @@ export function createInput(params: {
   dragThreshold: number;
   zoomScaleBy: number;
 }): InputHandle {
+  let bindingDrag: {
+    target: NonNullable<SelectedBindingTarget>;
+    text: Konva.Text;
+    start: PipePoint;
+    origin: PipePoint;
+    inverse: Konva.Transform;
+    active: boolean;
+  } | null = null;
+
+  function moveBinding(pointer: PipePoint | null) {
+    const drag = bindingDrag;
+    if (!drag || !pointer) return;
+    if (
+      !drag.active &&
+      Math.hypot(pointer.x - drag.start.x, pointer.y - drag.start.y) < params.dragThreshold
+    )
+      return;
+    // Inverting the owner's absolute transform includes viewport zoom as well as rotation and scale.
+    const from = drag.inverse.point(drag.start);
+    const to = drag.inverse.point(pointer);
+    const x =
+      Math.abs(to.x - from.x) < 0.05
+        ? drag.origin.x
+        : Math.round((drag.origin.x + to.x - from.x) * 10) / 10;
+    const y =
+      Math.abs(to.y - from.y) < 0.05
+        ? drag.origin.y
+        : Math.round((drag.origin.y + to.y - from.y) * 10) / 10;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    drag.active = true;
+    drag.text.position({ x, y });
+    params.bindings?.refresh();
+    updateCursor();
+  }
+
   let isMouseOver = false;
   let spacePressed = false;
   let selectionDragActive = false;
@@ -145,12 +188,12 @@ export function createInput(params: {
       return;
     }
 
-    if (state.panning) {
+    if (state.panning || bindingDrag?.active) {
       params.content.style.cursor = "grabbing";
       return;
     }
 
-    if (spacePressed) {
+    if (spacePressed || params.bindings?.isHovered()) {
       params.content.style.cursor = "grab";
       return;
     }
@@ -232,6 +275,7 @@ export function createInput(params: {
     }
 
     if (!restoredAny) return;
+    params.bindings?.refresh();
     if (session.targetIds.length === 1 && params.transformer.visible()) {
       params.transformer.forceUpdate();
     }
@@ -247,6 +291,7 @@ export function createInput(params: {
 
   function hasSpatialInputGesture(): boolean {
     return (
+      bindingDrag !== null ||
       hasNodeDragGesture() ||
       connectionPortGeometryDrag !== null ||
       state.selectionPointerStart !== null ||
@@ -258,7 +303,17 @@ export function createInput(params: {
     return hasSpatialInputGesture() || params.hasExternalSpatialPreview?.() === true;
   }
 
+  function restoreBindingDrag() {
+    if (!bindingDrag) return;
+    bindingDrag.text.position(bindingDrag.origin);
+    bindingDrag = null;
+    params.bindings?.hover(null);
+    params.bindings?.refresh();
+    updateCursor();
+  }
+
   function restoreSpatialGesture(): void {
+    restoreBindingDrag();
     restoreConnectionPortGeometryDrag();
     restoreNodeDragGesture();
     resetSelectionGesture();
@@ -266,6 +321,9 @@ export function createInput(params: {
   }
 
   function discardSpatialGesture(): void {
+    restoreBindingDrag();
+    params.bindings?.hover(null);
+    updateCursor();
     restoreConnectionPortGeometryDrag();
     discardNodeDragGesture();
     resetSelectionGesture();
@@ -366,6 +424,11 @@ export function createInput(params: {
     if (!isEditMode()) return;
     if (!params.isActiveStage()) return;
 
+    if (event.key === "Escape" && params.bindings?.getSelected()) {
+      preventDefault(event);
+      params.bindings.select(null);
+      return;
+    }
     if (event.key === "Shift" && connectionPortGeometryDrag?.kind === "outward") {
       updateConnectionPortGeometryDrag(connectionPortGeometryDrag.latestPointerWorld, true);
       return;
@@ -450,6 +513,7 @@ export function createInput(params: {
 
   function onWindowBlur(): void {
     spacePressed = false;
+    params.bindings?.hover(null);
     params.connectionPortOverlays?.setHoveredPort(null);
     if (params.getTool() === EditorTool.CONNECT_TOPOLOGY) {
       params.topologyConnectionDraft?.cancel();
@@ -467,6 +531,7 @@ export function createInput(params: {
 
   function onMouseLeave(): void {
     isMouseOver = false;
+    params.bindings?.hover(null);
     params.connectionPortOverlays?.setHoveredPort(null);
     stopPanning();
     updateCursor();
@@ -582,7 +647,7 @@ export function createInput(params: {
 
   function onMouseDown(event: MouseEvent): void {
     if (params.textEditOverlay.isActive()) return;
-    if (state.panning) return;
+    if (state.panning || bindingDrag) return;
 
     params.activateStage();
 
@@ -695,6 +760,28 @@ export function createInput(params: {
 
     const hit = params.stage.getIntersection(pointer);
     if (isTransformerHit(hit)) return;
+    const binding = params.bindings?.resolve(hit);
+    if (binding) {
+      preventDefault(event);
+      if (!(hit instanceof Konva.Text) || !params.requestSelectionChange([binding.nodeId])) return;
+      const owner = hit.getParent();
+      if (!owner || destroyed || !params.bindings?.resolve(hit)) return;
+      bindingDrag = {
+        target: binding,
+        text: hit,
+        start: pointer,
+        origin: hit.position(),
+        inverse: owner.getAbsoluteTransform().copy().invert(),
+        active: false,
+      };
+      params.bindings.hover(binding);
+      params.bindings.select(binding);
+      updateCursor();
+      return;
+    }
+    params.bindings?.hover(null, resolveNodeIdFromHit(hit));
+    params.bindings?.select(null);
+    updateCursor();
 
     const connectionRoutePointerWorld = viewportPointerToWorld(pointer);
     if (
@@ -777,6 +864,11 @@ export function createInput(params: {
   });
 
   function onMouseMove(event: MouseEvent): void {
+    if (bindingDrag) {
+      preventDefault(event);
+      moveBinding(setPointerPositions(event));
+      return;
+    }
     if (onConnectionPortGeometryMouseMove(event)) return;
     const connectionPortEditTarget = params.getConnectionPortEditTarget?.();
     if (connectionPortEditTarget) {
@@ -794,10 +886,36 @@ export function createInput(params: {
     } else {
       params.connectionPortOverlays?.setHoveredPort(null);
     }
+    if (
+      params.bindings &&
+      isEditMode() &&
+      params.getTool() === EditorTool.SELECT &&
+      !connectionPortEditTarget &&
+      !hasSpatialPreview() &&
+      !params.textEditOverlay.isActive()
+    ) {
+      const pointer = setPointerPositions(event);
+      const hit = pointer ? params.stage.getIntersection(pointer) : null;
+      params.bindings.hover(params.bindings.resolve(hit), resolveNodeIdFromHit(hit));
+      updateCursor();
+    }
     pointerMoveHandlers.onMouseMove(event);
+    if (state.nodeDragActive || params.transformer.isTransforming?.()) params.bindings?.refresh();
   }
 
   function onMouseUp(event: MouseEvent): void {
+    if (bindingDrag) {
+      if (event.button !== 0) return;
+      preventDefault(event);
+      moveBinding(setPointerPositions(event));
+      const { text, target, origin, active } = bindingDrag;
+      bindingDrag = null;
+      updateCursor();
+      const { x, y } = text.position();
+      if (active && (x !== origin.x || y !== origin.y))
+        params.onBindingPositionCommit?.({ ...target, x, y });
+      return;
+    }
     if (onConnectionPortGeometryMouseUp(event)) return;
     pointerMoveHandlers.onMouseUp(event);
   }
@@ -846,6 +964,7 @@ export function createInput(params: {
       return;
     }
 
+    if (params.bindings?.resolve(hit)) return;
     const nodeId = resolveNodeIdFromHit(hit);
     if (!nodeId) return;
 

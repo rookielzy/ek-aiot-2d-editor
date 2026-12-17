@@ -16,6 +16,7 @@ import {
   createUnderlayImportSession,
   findBoundNodeIdsByDevice,
   listNodeDeviceBindings,
+  projectEditBindingOverlays,
   projectDataSourceRuntimeValues,
   resolveConnectionPortCatalog,
   restoreShellFocus,
@@ -35,6 +36,7 @@ import {
   type NodeBindingValues,
   type PipeBindingValues,
   type ResolveUnderlaySrc,
+  type SelectedBindingTarget,
   type StageHandle,
   type StageUiMessages,
   type StageUiTheme,
@@ -45,7 +47,15 @@ import {
   type UploadUnderlay,
 } from "@ek-aiot/2d-editor-core";
 import type { CSSProperties, ReactNode, Ref } from "react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { CanvasHost, type CanvasHostProps } from "./CanvasHost";
 import { ReactAgentRuntime } from "./agent/ReactAgentRuntime";
@@ -360,6 +370,19 @@ function ReactEditorShellContent({
   const savedUncontrolledBaseRef = useRef<Map<string, BindingRuntimeValue>>(new Map());
   const runtimeAppliedRef = useRef(false);
   const pendingAgentHighlightsRef = useRef<readonly AgentHighlightCandidate[] | null>(null);
+  const dataState = useSyncExternalStore(
+    useCallback((listen: () => void) => dataService.subscribe(listen), [dataService]),
+    () => dataService.getState(),
+    () => dataService.getState(),
+  );
+  const editBindingOverlays = useMemo(
+    () =>
+      shellMode === EditorMode.DISPLAY
+        ? null
+        : projectEditBindingOverlays(snapshot.document, dataService),
+    [dataState, snapshot.document, dataService, shellMode],
+  );
+  const [selectedBinding, setSelectedBinding] = useState<SelectedBindingTarget>(null);
   const [connectionPortEditTarget, setConnectionPortEditTarget] =
     useState<ConnectionPortEditTarget | null>(null);
   const [activeRightWorkspace, setActiveRightWorkspace] = useState<"properties" | "agent">(
@@ -393,7 +416,25 @@ function ReactEditorShellContent({
     };
   }, []);
 
+  useEffect(() => {
+    if (!selectedBinding) return;
+    const ids = snapshot.selectedNodeIds;
+    if (
+      !editable ||
+      connectionPortEditTarget ||
+      snapshot.stageProjection.activeTool !== "select" ||
+      ids.length !== 1 ||
+      ids[0] !== selectedBinding.nodeId ||
+      !snapshot.document.nodes
+        .find((node) => node.id === selectedBinding.nodeId)
+        ?.businessData.dataBindings.some((point) => point.id === selectedBinding.bindingId)
+    )
+      setSelectedBinding(null);
+  }, [selectedBinding, editable, connectionPortEditTarget, snapshot]);
+
   useEditorHotkeys({
+    selectedBinding,
+    clearBinding: () => setSelectedBinding(null),
     enabled: () =>
       hotkeys &&
       !dataModalOpen &&
@@ -753,12 +794,14 @@ function ReactEditorShellContent({
   }, [editable]);
 
   useEffect(() => {
+    setSelectedBinding(null);
     setConnectionPortEditTarget(null);
     prevBindingNodeIdsRef.current = new Set(
       Object.keys(controller.getSnapshot().document.dataSources.bindings),
     );
     return controller.subscribeDocumentChanges((event) => {
       if (event.kind === "lifecycle" || event.commandType === "document.replace") {
+        setSelectedBinding(null);
         setConnectionPortEditTarget(null);
         setCopyNoticeDevices([]);
         underlayImportSessionRef.current?.cancelInFlight();
@@ -963,6 +1006,9 @@ function ReactEditorShellContent({
                   underlayRenderer={underlayRenderer}
                   resolveUnderlaySrc={resolveUnderlaySrc}
                   onStageHandleChange={setStageHandle}
+                  editBindingOverlays={editBindingOverlays}
+                  selectedBinding={selectedBinding}
+                  onBindingSelectionChange={setSelectedBinding}
                   connectionPortEditTarget={connectionPortEditTarget}
                   onConnectionPortEditIntent={onConnectionPortEditIntent}
                 />

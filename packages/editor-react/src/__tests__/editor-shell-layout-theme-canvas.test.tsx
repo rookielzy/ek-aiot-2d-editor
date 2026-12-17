@@ -89,6 +89,8 @@ function createMockStageHandle(): StageHandle {
     setConnectionPortEditTarget: vi.fn(),
     setAgentHighlights: vi.fn(),
     clearAgentHighlights: vi.fn(),
+    setSelectedBinding: vi.fn(),
+    setEditBindingOverlays: vi.fn(),
     setBindingValues: vi.fn(),
     setUiTheme: vi.fn(),
     setUiMessages: vi.fn(),
