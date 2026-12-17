@@ -38,7 +38,6 @@ function createNode(): NodeInstance {
       strokeWidth: 2,
     },
     businessData: {
-      deviceInfo: { isBound: false },
       dataBindings: [],
     },
   };

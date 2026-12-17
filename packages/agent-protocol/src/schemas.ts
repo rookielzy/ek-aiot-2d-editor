@@ -684,7 +684,6 @@ const nodeDetailFields = [
   ...nodeSummaryFields,
   "visual",
   "geometryData",
-  "runtimeStyle",
   "businessData",
   "connectionPorts",
 ] as const;
@@ -1331,7 +1330,6 @@ const nodeProjectionSchema = {
     visible: { type: "boolean" },
     visual: { type: "object", additionalProperties: true },
     geometryData: { type: "object", additionalProperties: true },
-    runtimeStyle: { type: "object", additionalProperties: true },
     businessData: { type: "object", additionalProperties: true },
     connectionPorts: {
       type: "array",

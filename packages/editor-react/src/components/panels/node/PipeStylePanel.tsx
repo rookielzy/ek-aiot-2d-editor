@@ -157,21 +157,6 @@ export function PipeStylePanel({ node, editable, messages }: PipeStylePanelProps
         <HelperText>{flowEnabled ? msg.directionHint : msg.enableFlowHint}</HelperText>
 
         <label className="ek-editor-react__field">
-          <FieldLabel>{msg.bindingKey}</FieldLabel>
-          <input
-            className="ek-editor-react__input"
-            type="text"
-            placeholder={msg.bindingKeyPlaceholder}
-            disabled={!draft.directionConfigEnabled}
-            value={draft.flowDraft.bindingKey}
-            onFocus={() => draft.onFlowFocus("bindingKey")}
-            onChange={(event) => draft.onFlowInput("bindingKey", event.currentTarget.value)}
-            onBlur={() => draft.onFlowBlur("bindingKey")}
-            onKeyDown={(event) => draft.onFlowKeyDown("bindingKey", event)}
-          />
-        </label>
-
-        <label className="ek-editor-react__field">
           <FieldLabel>{msg.forwardValues}</FieldLabel>
           <input
             className="ek-editor-react__input"
@@ -241,23 +226,6 @@ export function PipeStylePanel({ node, editable, messages }: PipeStylePanelProps
             onKeyDown={(event) => draft.onSpeedKeyDown("speed", event)}
           />
           <HelperText>{msg.speedValueHint}</HelperText>
-        </label>
-
-        <label className="ek-editor-react__field">
-          <FieldLabel>{msg.speedBindingKey}</FieldLabel>
-          <input
-            className="ek-editor-react__input"
-            type="text"
-            placeholder={msg.speedBindingKeyPlaceholder}
-            disabled={!draft.directionConfigEnabled || speedMode !== "value"}
-            aria-label={msg.speedBindingKey}
-            value={draft.speedDraft.speedBindingKey}
-            onFocus={() => draft.onSpeedFocus("speedBindingKey")}
-            onChange={(event) => draft.onSpeedInput("speedBindingKey", event.currentTarget.value)}
-            onBlur={() => draft.onSpeedBlur("speedBindingKey")}
-            onKeyDown={(event) => draft.onSpeedKeyDown("speedBindingKey", event)}
-          />
-          {speedMode !== "value" ? <HelperText>{msg.speedBindingKeyHint}</HelperText> : null}
         </label>
       </PanelCard>
     </section>

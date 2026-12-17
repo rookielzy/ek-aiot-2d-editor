@@ -9,12 +9,13 @@ import {
 } from "../sampleDocument";
 
 describe("react playground sample document", () => {
-  it("creates a serializable schema v4 document with representative nodes", () => {
+  it("creates a serializable schema v5 document with representative nodes", () => {
     const doc = createSampleDocument();
 
     expect(doc.schemaVersion).toBe(EditorSchemaVersion);
     expect(doc.topologicalConnections).toEqual([]);
-    expect(doc.dataSources).toEqual({ connections: {}, bindings: {} });
+    expect(Object.keys(doc.dataSources.connections)).toEqual(["demo-conn"]);
+    expect(Object.keys(doc.dataSources.bindings).sort()).toEqual(["ahu-card", "react-pump"]);
     expect(doc.nodes.length).toBeGreaterThanOrEqual(4);
     expect(doc.nodes.map((node) => node.type)).toEqual(
       expect.arrayContaining(["rect", "text_multi", "pipe_path", "react_pump"]),
@@ -30,7 +31,6 @@ describe("react playground sample document", () => {
           zIndex: expect.any(Number),
         }),
       );
-      expect(node.businessData.deviceInfo).toBeDefined();
       expect(Array.isArray(node.businessData.dataBindings)).toBe(true);
     }
 

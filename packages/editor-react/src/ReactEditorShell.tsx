@@ -12,16 +12,13 @@ import {
   EditorMode,
   collectBoundDataConnectionIds,
   createDefaultConnectionPortCatalog,
-  createObservedBindingIndex,
   createShellHotkeyScope,
   createUnderlayImportSession,
   findBoundNodeIdsByDevice,
   listNodeDeviceBindings,
-  observedBindingKeySignature,
   projectDataSourceRuntimeValues,
   resolveConnectionPortCatalog,
   restoreShellFocus,
-  type BindingCatalog,
   type BindingRuntimeValue,
   type BindingValues,
   type ConnectionPortCatalog,
@@ -36,6 +33,7 @@ import {
   type MaterialItem,
   type NodeBindingEnumLabels,
   type NodeBindingValues,
+  type PipeBindingValues,
   type ResolveUnderlaySrc,
   type StageHandle,
   type StageUiMessages,
@@ -52,7 +50,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { CanvasHost, type CanvasHostProps } from "./CanvasHost";
 import { ReactAgentRuntime } from "./agent/ReactAgentRuntime";
 import type { ReactEditorToolHighlightPort } from "./agent/editorToolPort";
-import { BindingCatalogProvider } from "./catalog/BindingCatalogContext";
 import { EditorToolbar } from "./components/EditorToolbar";
 import { MaterialPanel } from "./components/MaterialPanel";
 import { RightSidebar } from "./components/RightSidebar";
@@ -109,6 +106,7 @@ const EMPTY_MATERIALS: readonly MaterialItem[] = [];
 const EMPTY_BINDING_VALUES: BindingValues = Object.freeze({});
 const EMPTY_NODE_BINDING_VALUES: NodeBindingValues = Object.freeze({});
 const EMPTY_NODE_ENUM_LABELS: NodeBindingEnumLabels = Object.freeze({});
+const EMPTY_PIPE_BINDING_VALUES: PipeBindingValues = Object.freeze({});
 
 export type ReactEditorAgentConfigInput = AgentClientConfigInput<EditorDocument>;
 
@@ -133,7 +131,6 @@ export type ReactEditorShellProps = {
   layout?: EditorLayoutType;
   bindingValues?: BindingValues;
   materials?: MaterialItem[];
-  bindingCatalog?: BindingCatalog | null;
   connectionPortCatalog?: ConnectionPortCatalog;
   materialMergeStrategy?: MaterialMergeStrategyValue;
   hotkeys?: boolean;
@@ -186,7 +183,6 @@ type ReactEditorShellContentProps = Pick<
   messages: ReactEditorMessages;
   baseBindingValues?: BindingValues;
   dataService: CoreDataService;
-  onObservedBindingValuesMerge: (values: BindingValues) => void;
   agentConfig?: AgentClientConfig<EditorDocument>;
 };
 
@@ -224,7 +220,6 @@ function ReactEditorShellContent({
   shellRef,
   baseBindingValues,
   dataService,
-  onObservedBindingValuesMerge,
   agentConfig,
 }: ReactEditorShellContentProps) {
   const controller = useEditorController();
@@ -671,24 +666,7 @@ function ReactEditorShellContent({
   // plus connections with deviceRealtime when any pipe has live flow bindings.
   const activeRealtimeConnectionIds = useMemo<readonly string[]>(() => {
     if (shellMode !== EditorMode.DISPLAY) return [];
-    const ids = new Set<string>(collectBoundDataConnectionIds(snapshot.document));
-    const hasBoundPipeFlow = snapshot.document.nodes.some(
-      (node) =>
-        node.geometryData?.kind === "pipe_path" &&
-        node.geometryData.flowEnabled &&
-        (Boolean(node.geometryData.flowBindingKey?.trim()) ||
-          Boolean(node.geometryData.flowSpeedBindingKey?.trim())),
-    );
-    if (hasBoundPipeFlow) {
-      for (const [connectionId, connection] of Object.entries(
-        snapshot.document.dataSources.connections,
-      )) {
-        if (connection.deviceEndpoints?.deviceRealtime) {
-          ids.add(connectionId);
-        }
-      }
-    }
-    return [...ids].sort((left, right) => left.localeCompare(right));
+    return collectBoundDataConnectionIds(snapshot.document);
   }, [shellMode, snapshot.document]);
 
   const realtimeStates = useDeviceRealtimeSubscriptions(dataService, activeRealtimeConnectionIds);
@@ -724,7 +702,12 @@ function ReactEditorShellContent({
       previousRuntimeKeysRef.current = new Set();
       savedUncontrolledBaseRef.current = new Map();
       runtimeAppliedRef.current = baseBindingValues !== undefined;
-      controller.setBindingValues(resolvedBase, EMPTY_NODE_BINDING_VALUES, EMPTY_NODE_ENUM_LABELS);
+      controller.setBindingValues(
+        resolvedBase,
+        EMPTY_NODE_BINDING_VALUES,
+        EMPTY_NODE_ENUM_LABELS,
+        EMPTY_PIPE_BINDING_VALUES,
+      );
       return;
     }
 
@@ -751,12 +734,14 @@ function ReactEditorShellContent({
     runtimeAppliedRef.current =
       baseBindingValues !== undefined ||
       nextRuntimeKeys.size > 0 ||
-      Object.keys(projected.nodeBindingValues).length > 0;
+      Object.keys(projected.nodeBindingValues).length > 0 ||
+      Object.keys(projected.pipeBindingValues).length > 0;
 
     controller.setBindingValues(
       projected.bindingValues,
       projected.nodeBindingValues,
       projected.nodeEnumLabels,
+      projected.pipeBindingValues,
     );
   }, [controller, baseBindingValues, shellMode, realtimeStates, snapshot.document]);
 
@@ -831,9 +816,9 @@ function ReactEditorShellContent({
     () => ({
       service: dataService,
       openDataSources: editable ? openDataSources : null,
-      onObservedValues: onObservedBindingValuesMerge,
+      onObservedValues: () => {},
     }),
-    [dataService, editable, openDataSources, onObservedBindingValuesMerge],
+    [dataService, editable, openDataSources],
   );
 
   return (
@@ -965,7 +950,7 @@ function ReactEditorShellContent({
                         service={dataService}
                         messages={messages.dataSources}
                         onModalOpenChange={setDataModalOpen}
-                        onObservedValues={onObservedBindingValuesMerge}
+                        onObservedValues={() => {}}
                       />
                     </div>
                   ) : null}
@@ -1237,71 +1222,35 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
       ? (props.initialBindingValues ?? EMPTY_BINDING_VALUES)
       : undefined);
 
-  // Host values plus edit-time successful data source responses published by DataQueryTester.
-  // Display-mode polling NEVER feeds observedBindingIndex (ADR-0071).
-  const [observedBindingValues, setObservedBindingValues] =
-    useState<BindingValues>(EMPTY_BINDING_VALUES);
-  const mergeObservedBindingValues = useCallback((values: BindingValues) => {
-    setObservedBindingValues((current) => ({ ...current, ...values }));
-  }, []);
-  const observedBindingSource = useMemo<BindingValues>(
-    () => ({ ...(baseBindingValues ?? EMPTY_BINDING_VALUES), ...observedBindingValues }),
-    [baseBindingValues, observedBindingValues],
-  );
-  const observedBindingSignature = useMemo(
-    () => observedBindingKeySignature(observedBindingSource),
-    [observedBindingSource],
-  );
-  const observedBindingValuesRef = useRef(observedBindingSource);
-  observedBindingValuesRef.current = observedBindingSource;
-  // Memoized on the key signature so value churn never rebuilds observed candidates.
-  const observedBindingIndex = useMemo(() => {
-    const index = createObservedBindingIndex();
-    index.replaceKeys(Object.keys(observedBindingValuesRef.current));
-    return index;
-  }, [observedBindingSignature]);
-
-  // A new document discards edit-time observation context; host values still arrive via props.
-  useEffect(() => {
-    return controller.subscribeDocumentChanges((event) => {
-      if (event.kind === "lifecycle" || event.commandType === "document.replace") {
-        setObservedBindingValues(EMPTY_BINDING_VALUES);
-      }
-    });
-  }, [controller]);
-
   return (
     <EditorControllerProvider controller={controller}>
-      <BindingCatalogProvider catalog={props.bindingCatalog} observed={observedBindingIndex}>
-        <ReactEditorShellContent
-          theme={props.theme}
-          mode={props.mode}
-          accentColor={props.accentColor}
-          className={props.className}
-          style={props.style}
-          canvasClassName={props.canvasClassName}
-          canvasStyle={props.canvasStyle}
-          hotkeys={props.hotkeys}
-          messages={messages}
-          connectionPortCatalog={connectionPortCatalog}
-          uiTheme={props.uiTheme}
-          uiMessages={props.uiMessages}
-          onStageHandleChange={props.onStageHandleChange}
-          layout={props.layout}
-          baseBindingValues={baseBindingValues}
-          dataService={dataService}
-          onObservedBindingValuesMerge={mergeObservedBindingValues}
-          agentConfig={agentConfig}
-          toolbarActions={props.toolbarActions}
-          renderPropertiesExtension={props.renderPropertiesExtension}
-          panels={props.panels}
-          onPanelsChange={props.onPanelsChange}
-          underlayRenderer={props.underlayRenderer}
-          uploadUnderlay={props.uploadUnderlay}
-          resolveUnderlaySrc={props.resolveUnderlaySrc}
-          shellRef={props.shellRef}
-        />
-      </BindingCatalogProvider>
+      <ReactEditorShellContent
+        theme={props.theme}
+        mode={props.mode}
+        accentColor={props.accentColor}
+        className={props.className}
+        style={props.style}
+        canvasClassName={props.canvasClassName}
+        canvasStyle={props.canvasStyle}
+        hotkeys={props.hotkeys}
+        messages={messages}
+        connectionPortCatalog={connectionPortCatalog}
+        uiTheme={props.uiTheme}
+        uiMessages={props.uiMessages}
+        onStageHandleChange={props.onStageHandleChange}
+        layout={props.layout}
+        baseBindingValues={baseBindingValues}
+        dataService={dataService}
+        agentConfig={agentConfig}
+        toolbarActions={props.toolbarActions}
+        renderPropertiesExtension={props.renderPropertiesExtension}
+        panels={props.panels}
+        onPanelsChange={props.onPanelsChange}
+        underlayRenderer={props.underlayRenderer}
+        uploadUnderlay={props.uploadUnderlay}
+        resolveUnderlaySrc={props.resolveUnderlaySrc}
+        shellRef={props.shellRef}
+      />
     </EditorControllerProvider>
   );
 }

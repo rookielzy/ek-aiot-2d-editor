@@ -76,7 +76,7 @@ function createNode(id: string, name: string): NodeInstance {
       stroke: "#0f172a",
       strokeWidth: 2,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 
@@ -710,31 +710,13 @@ describe("DataSourcesPanel, DataConnectionForm and DataQueryTester", () => {
       });
       expect(dialog.textContent).toContain("Success");
 
-      // Close tester modal (discard draft) and inspect manual DeviceCatalogPicker for observed device
+      // Close tester modal (discard draft)
       await ui.click(dialog.querySelector("button[data-dialog-dismiss]"));
       const discardBtn = [...dialog.querySelectorAll("button")].find(
         (button) => button.textContent?.trim() === "Discard changes",
       )!;
       await ui.click(discardBtn);
-
-      await act(async () => {
-        ui.controller.actions.setSelectedNodeIds(["n1"]);
-      });
-      const devicePickerTrigger = ui.container.querySelector<HTMLButtonElement>(
-        'button[aria-label="Select device"]',
-      )!;
-      await ui.click(devicePickerTrigger);
-      expect(ui.container.textContent).toContain("observed-pump");
-
-      // Pick the observed device and verify its observed telemetry key appears in PropertyCatalogPicker
-      const observedOption = [...ui.container.querySelectorAll('[role="option"]')].find((option) =>
-        option.textContent?.includes("observed-pump"),
-      )!;
-      await ui.click(observedOption);
-      const bindingsSection = ui.container.querySelector('section[aria-label="Data bindings"]')!;
-      const addBindingBtn = bindingsSection.querySelector("button")!;
-      await ui.click(addBindingBtn);
-      expect(ui.container.textContent).toContain("pressure");
+      expect(ui.container.querySelector('dialog[role="dialog"]')).toBeNull();
     } finally {
       await ui.dispose();
     }

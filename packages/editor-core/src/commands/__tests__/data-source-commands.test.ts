@@ -21,7 +21,6 @@ import {
   createPasteNodesCommand,
   createSaveDataDeviceEndpointCommand,
   createSetNodeDeviceBindingCommand,
-  createSetNodeDeviceInfoCommand,
   createUpdateDataConnectionCommand,
   type DataConnection,
   type DataDeviceEndpointRequest,
@@ -67,19 +66,7 @@ function createDeviceNode(id: string, overrides: Partial<NodeInstance> = {}): No
       stroke: "#334155",
       strokeWidth: 2,
     },
-    runtimeStyle: {
-      visualRules: [
-        {
-          id: "rule-1",
-          propertyId: "runningStatus",
-          target: "stroke",
-          mode: "enum",
-          cases: [{ when: 1, value: "#22c55e" }],
-        },
-      ],
-    },
     businessData: {
-      deviceInfo: { isBound: false },
       dataBindings: [
         {
           id: "bind-1",
@@ -137,7 +124,6 @@ function createPipeNode(id: string): NodeInstance {
       arrowEnd: false,
     },
     businessData: {
-      deviceInfo: { isBound: false },
       dataBindings: [],
     },
   };
@@ -256,7 +242,7 @@ describe("Data source document commands", () => {
       "Plant API Updated copy",
     );
 
-    // Bind node -> syncs deviceInfo without persisting deviceName
+    // Bind node -> records durable binding in dataSources.bindings
     const bindResult = manager.execute(
       createSetNodeDeviceBindingCommand({
         nodeId: "node-1",
@@ -276,31 +262,23 @@ describe("Data source document commands", () => {
       "deviceId",
       "nodeId",
     ]);
-    expect(boundDoc.nodes[0]?.businessData.deviceInfo).toEqual({
-      isBound: true,
-      deviceId: "pump-01",
-    });
 
-    // Clear binding -> resets deviceInfo while preserving dataBindings and visualRules
+    // Clear binding -> atomically deletes binding AND clears dataBindings
     const clearResult = manager.execute(createClearNodeDeviceBindingCommand({ nodeId: "node-1" }));
     expect(clearResult.status).toBe("changed");
     const clearedDoc = manager.getSnapshot().document;
     expect(clearedDoc.dataSources.bindings["node-1"]).toBeUndefined();
-    expect(clearedDoc.nodes[0]?.businessData.deviceInfo).toEqual({ isBound: false });
-    expect(clearedDoc.nodes[0]?.businessData.dataBindings).toHaveLength(1);
-    expect(clearedDoc.nodes[0]?.runtimeStyle?.visualRules).toHaveLength(1);
+    expect(clearedDoc.nodes[0]?.businessData.dataBindings).toEqual([]);
 
-    // Undo clear restores binding and deviceInfo
+    // Single undo restores both binding and dataBindings atomically
     expect(manager.undo().status).toBe("changed");
     expect(manager.getSnapshot().document.dataSources.bindings["node-1"]?.deviceId).toBe("pump-01");
-    expect(manager.getSnapshot().document.nodes[0]?.businessData.deviceInfo).toEqual({
-      isBound: true,
-      deviceId: "pump-01",
-    });
+    expect(manager.getSnapshot().document.nodes[0]?.businessData.dataBindings).toHaveLength(1);
 
-    // Redo clear removes binding again
+    // Redo clear removes binding and dataBindings again
     expect(manager.redo().status).toBe("changed");
     expect(manager.getSnapshot().document.dataSources.bindings["node-1"]).toBeUndefined();
+    expect(manager.getSnapshot().document.nodes[0]?.businessData.dataBindings).toEqual([]);
 
     // Delete unused connection succeeds and undo restores it
     const deleteResult = manager.execute(
@@ -412,38 +390,30 @@ describe("Data source document commands", () => {
     }
   });
 
-  it("removes dataSources.bindings[nodeId] when createSetNodeDeviceInfoCommand runs (even with same deviceId)", () => {
-    const doc = createBaseDocument();
+  it("blocks deleting a connection referenced by pipe flowBinding / flowSpeedBinding", () => {
+    const pipe = createPipeNode("pipe-1");
+    if (pipe.geometryData?.kind === "pipe_path") {
+      pipe.geometryData.flowEnabled = true;
+      pipe.geometryData.flowBinding = {
+        connectionId: "conn-1",
+        deviceId: "pump-01",
+        propertyId: "runningStatus",
+      };
+    }
+    const doc = createBaseDocument([pipe]);
     doc.dataSources.connections["conn-1"] = createSampleConnection();
-    doc.dataSources.bindings["node-1"] = {
-      nodeId: "node-1",
-      connectionId: "conn-1",
-      deviceId: "pump-01",
-    };
-    doc.nodes[0]!.businessData.deviceInfo = { isBound: true, deviceId: "pump-01" };
 
     const manager = new CommandManager(doc);
-    const result = manager.execute(
-      createSetNodeDeviceInfoCommand({
-        nodeId: "node-1",
-        deviceId: "pump-01",
-        deviceName: "",
-      }),
-    );
-    expect(result.status).toBe("changed");
-    expect(manager.getSnapshot().document.dataSources.bindings["node-1"]).toBeUndefined();
-    expect(manager.getSnapshot().document.nodes[0]?.businessData.deviceInfo).toEqual({
-      isBound: true,
-      deviceId: "pump-01",
-    });
-
-    // Undo restores the connection binding
-    expect(manager.undo().status).toBe("changed");
-    expect(manager.getSnapshot().document.dataSources.bindings["node-1"]).toEqual({
-      nodeId: "node-1",
-      connectionId: "conn-1",
-      deviceId: "pump-01",
-    });
+    const result = manager.execute(createDeleteDataConnectionCommand({ connectionId: "conn-1" }));
+    expect(result.status).toBe("failed");
+    if (result.status === "failed") {
+      expect(result.domainError?.code).toBe(DataSourceCommandErrorCode.CONNECTION_IN_USE);
+      expect(result.domainError?.details).toMatchObject({
+        pipeBindingCount: 1,
+        pipeNodeIds: ["pipe-1"],
+      });
+    }
+    expect(manager.getSnapshot().document.dataSources.connections["conn-1"]).toBeDefined();
   });
 
   it("cascades node deletion to dataSources.bindings and restores binding on undo", () => {
@@ -533,7 +503,6 @@ describe("Clipboard dataSources copy/paste/duplicate deduplication & remapping",
       connectionId: "conn-1",
       deviceId: "pump-01",
     };
-    doc.nodes[0]!.businessData.deviceInfo = { isBound: true, deviceId: "pump-01" };
 
     const editor = createHeadlessEditor({ initialDocument: doc });
     editor.setSelectedNodeIds(["node-1"]);
@@ -557,8 +526,6 @@ describe("Clipboard dataSources copy/paste/duplicate deduplication & remapping",
       connectionId: "conn-1",
       deviceId: "pump-01",
     });
-    const pastedNode = nextDoc.nodes.find((node) => node.id === pastedId);
-    expect(pastedNode?.businessData.deviceInfo).toEqual({ isBound: true, deviceId: "pump-01" });
   });
 
   it("extracts only referenced connections, reuses structurally equal cross-doc connections, and duplicates diverged IDs", () => {

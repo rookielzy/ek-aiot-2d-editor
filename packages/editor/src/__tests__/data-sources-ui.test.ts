@@ -79,7 +79,7 @@ function createDocWithNode(): EditorDocument {
           stroke: "#0f172a",
           strokeWidth: 2,
         },
-        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+        businessData: { dataBindings: [] },
       },
     ],
     topologicalConnections: [],
@@ -593,19 +593,6 @@ describe("DataQueryTester", () => {
       ui.store.deleteDataConnection({ connectionId: "conn-1" });
       await nextTick();
       expect(ui.dialog()).toBeNull();
-
-      // Verify edit-time deviceRealtime test response fed ObservedBindingIndex (visible in DeviceCatalogPicker)
-      ui.store.setSelectedNodeIds(["pump-node-1"]);
-      await nextTick();
-      const manualDetails = ui.shell().querySelector<HTMLDetailsElement>("details")!;
-      manualDetails.open = true;
-      await nextTick();
-      const catalogTrigger = [...manualDetails.querySelectorAll<HTMLButtonElement>("button")].find(
-        (el) => el.getAttribute("aria-haspopup") === "listbox",
-      )!;
-      catalogTrigger.click();
-      await flushAsync();
-      expect(document.body.textContent).toContain("pump-1");
     } finally {
       ui.dispose();
     }

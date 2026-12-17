@@ -48,7 +48,7 @@ function buildNode(overrides: Partial<NodeInstance["visual"]> = {}): NodeInstanc
         outward: { x: 1, y: 0 },
       },
     ],
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 
@@ -99,7 +99,7 @@ function buildConnectedProjection(blocked = false): {
       clearance: 12,
       leadLength: 24,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
   const blocker = buildNode({ x: 189, y: 69, width: 2, height: 2 });
   blocker.id = "blocker";

@@ -2,23 +2,19 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { collectClipboardDataSourcesForNodes } from "../../data-sources/clipboard";
+import type { EditorDataSources } from "../../data-sources/types";
 import * as packageRoot from "../../index";
-import type { EditorDocument, NodeInstance, RuntimeVisualRule } from "../../types/schema";
+import type { EditorDocument, NodeInstance } from "../../types/schema";
 import * as commandApi from "../index";
 import type { PasteNodesCommandOutput } from "../index";
 import { CommandManager, createDeleteNodesCommand, createPasteNodesCommand } from "../index";
 import { PASTE_OFFSET_STEP } from "../clipboardCommands";
-import { buildDocument, buildNode as buildFixtureNode } from "./command-manager.fixtures";
-
-function buildRule(id: string): RuntimeVisualRule {
-  return {
-    id,
-    propertyId: "temperature",
-    target: "fill",
-    mode: "threshold",
-    cases: [{ when: { min: 10, max: 20 }, value: "#ff0000" }],
-  };
-}
+import {
+  buildDataConnection,
+  buildDocument,
+  buildNode as buildFixtureNode,
+} from "./command-manager.fixtures";
 
 function buildClipboardNode(
   id: string,
@@ -35,7 +31,6 @@ function buildClipboardNode(
       zIndex: options.zIndex ?? 0,
     },
     businessData: {
-      deviceInfo: { isBound: true, deviceId: "device-1", deviceName: "Device" },
       dataBindings: [
         {
           id: `binding-${id}`,
@@ -54,12 +49,35 @@ function buildClipboardNode(
         },
       ],
     },
-    runtimeStyle: { visualRules: [buildRule(`rule-${id}`)] },
+  };
+}
+
+function buildClipboardDataSources(nodeIds: string[]): EditorDataSources {
+  const conn = buildDataConnection("conn-clip");
+  const bindings: EditorDataSources["bindings"] = {};
+  for (const nodeId of nodeIds) {
+    bindings[nodeId] = { nodeId, connectionId: conn.id, deviceId: "device-1" };
+  }
+  return {
+    connections: { [conn.id]: conn },
+    bindings,
   };
 }
 
 function buildClipboardDocument(nodes: NodeInstance[] = []): EditorDocument {
-  return { ...buildDocument(), nodes };
+  const doc = buildDocument();
+  const conn = buildDataConnection("conn-clip");
+  doc.dataSources.connections[conn.id] = conn;
+  for (const node of nodes) {
+    if (node.businessData.dataBindings.length > 0) {
+      doc.dataSources.bindings[node.id] = {
+        nodeId: node.id,
+        connectionId: conn.id,
+        deviceId: "device-1",
+      };
+    }
+  }
+  return { ...doc, nodes };
 }
 
 function mockRandomUUIDs(values: string[]) {
@@ -82,22 +100,15 @@ describe("clipboard commands", () => {
     const first = buildClipboardNode("source-a", { x: 10, y: 20, zIndex: 7 });
     const second = buildClipboardNode("source-b", { x: 40, y: 50, zIndex: 2 });
     const clipboard = [first, second];
-    const random = mockRandomUUIDs([
-      "node-a",
-      "binding-a",
-      "rule-a",
-      "node-b",
-      "binding-b",
-      "rule-b",
-    ]);
-    const command = createPasteNodesCommand({ nodes: clipboard, pasteCount: 0 });
+    const dataSources = buildClipboardDataSources(["source-a", "source-b"]);
+    const random = mockRandomUUIDs(["node-a", "binding-a", "node-b", "binding-b", "conn-cand"]);
+    const command = createPasteNodesCommand({ nodes: clipboard, dataSources, pasteCount: 0 });
 
-    expect(random).toHaveBeenCalledTimes(6);
+    expect(random).toHaveBeenCalledTimes(5);
     expect(command).toEqual({ type: "node.paste" });
 
     first.visual.x = 900;
     first.businessData.dataBindings[0]!.format.unit = "mutated";
-    first.runtimeStyle!.visualRules![0] = buildRule("mutated-rule");
     clipboard.reverse();
 
     const manager = new CommandManager(
@@ -113,6 +124,7 @@ describe("clipboard commands", () => {
         nodeIds: ["node-a", "node-b"],
         connectionIds: [],
         routeNodeIds: [],
+        copiedBoundDeviceIds: ["device-1"],
       },
       selectionHint: { kind: "replace", nodeIds: ["node-a", "node-b"] },
     });
@@ -121,13 +133,11 @@ describe("clipboard commands", () => {
         id: "node-a",
         visual: { x: 34, y: 44, zIndex: 12 },
         businessData: { dataBindings: [{ id: "binding-a", format: { unit: "C" } }] },
-        runtimeStyle: { visualRules: [{ id: "rule-a", cases: [{ value: "#ff0000" }] }] },
       },
       {
         id: "node-b",
         visual: { x: 64, y: 74, zIndex: 13 },
         businessData: { dataBindings: [{ id: "binding-b" }] },
-        runtimeStyle: { visualRules: [{ id: "rule-b" }] },
       },
     ]);
     expect(manager.getSnapshot()).toMatchObject({ documentRevision: 1, canUndo: true });
@@ -145,9 +155,83 @@ describe("clipboard commands", () => {
     expect(random).not.toHaveBeenCalled();
   });
 
+  it("carries, deduplicates, and remaps pipe flowBinding / flowSpeedBinding connections on paste", () => {
+    const connA = buildDataConnection("conn-shared");
+    connA.baseUrl = "https://source.example.com";
+    const pipeNode: NodeInstance = {
+      ...buildFixtureNode("pipe-src"),
+      type: "pipe_path",
+      name: "Pipe Src",
+      geometryData: {
+        kind: "pipe_path",
+        points: [
+          { x: 0, y: 0 },
+          { x: 100, y: 0 },
+        ],
+        cornerRadius: 0,
+        dashed: false,
+        arrowStart: false,
+        arrowEnd: false,
+        flowEnabled: true,
+        flowBinding: {
+          connectionId: "conn-shared",
+          deviceId: "pump-1",
+          propertyId: "runningStatus",
+        },
+        flowSpeedMode: "value",
+        flowSpeedBinding: {
+          connectionId: "conn-shared",
+          deviceId: "pump-1",
+          propertyId: "flowRate",
+        },
+      },
+    };
+    const sourceDoc = buildDocument();
+    sourceDoc.nodes = [pipeNode];
+    sourceDoc.dataSources.connections[connA.id] = connA;
+
+    const fragment = collectClipboardDataSourcesForNodes(sourceDoc, ["pipe-src"]);
+    expect(Object.keys(fragment.connections)).toEqual(["conn-shared"]);
+
+    // Target document already has a different connection with the same ID -> must allocate new ID and remap pipe bindings.
+    const targetDoc = buildDocument();
+    const conflictingConn = buildDataConnection("conn-shared");
+    conflictingConn.baseUrl = "https://different-target.example.com";
+    targetDoc.dataSources.connections[conflictingConn.id] = conflictingConn;
+
+    mockRandomUUIDs(["pipe-pasted", "conn-remapped"]);
+    const command = createPasteNodesCommand({
+      nodes: [pipeNode],
+      dataSources: fragment,
+      pasteCount: 0,
+    });
+    const manager = new CommandManager(targetDoc);
+    expect(manager.execute(command)).toMatchObject({ status: "changed" });
+
+    const pastedPipe = manager.getSnapshot().document.nodes.find((n) => n.id === "pipe-pasted");
+    expect(pastedPipe?.geometryData).toMatchObject({
+      kind: "pipe_path",
+      flowBinding: {
+        connectionId: "conn-remapped",
+        deviceId: "pump-1",
+        propertyId: "runningStatus",
+      },
+      flowSpeedBinding: {
+        connectionId: "conn-remapped",
+        deviceId: "pump-1",
+        propertyId: "flowRate",
+      },
+    });
+    expect(manager.getSnapshot().document.dataSources.connections["conn-remapped"]).toBeDefined();
+  });
+
   it("freezes the second-paste offset without owning the external paste count", () => {
-    const input = { nodes: [buildClipboardNode("source")], pasteCount: 1 };
-    mockRandomUUIDs(["node-copy", "binding-copy", "rule-copy"]);
+    const input = {
+      nodes: [buildClipboardNode("source")],
+      dataSources: buildClipboardDataSources(["source"]),
+      pasteCount: 1,
+    };
+    mockRandomUUIDs(["node-copy", "binding-copy", "conn-copy"]);
     const command = createPasteNodesCommand(input);
     input.pasteCount = 99;
 
@@ -161,13 +245,13 @@ describe("clipboard commands", () => {
     const random = mockRandomUUIDs([
       "node-a",
       "binding-a",
-      "rule-a",
       "node-collision",
       "binding-b",
-      "rule-b",
+      "conn-cand",
     ]);
     const command = createPasteNodesCommand({
       nodes: [buildClipboardNode("source-a"), buildClipboardNode("source-b")],
+      dataSources: buildClipboardDataSources(["source-a", "source-b"]),
       pasteCount: 0,
     });
     random.mockClear();
@@ -198,23 +282,25 @@ describe("clipboard commands", () => {
 
   it("retries bounded clone-local identity collisions and rejects exhaustion", () => {
     const source = buildClipboardNode("source");
+    const dataSources = buildClipboardDataSources(["source"]);
     const successful = mockRandomUUIDs([
       "source",
       "node-copy",
       "binding-source",
       "binding-copy",
-      "rule-source",
-      "rule-copy",
+      "conn-copy",
     ]);
-    expect(() => createPasteNodesCommand({ nodes: [source], pasteCount: 0 })).not.toThrow();
-    expect(successful).toHaveBeenCalledTimes(6);
+    expect(() =>
+      createPasteNodesCommand({ nodes: [source], dataSources, pasteCount: 0 }),
+    ).not.toThrow();
+    expect(successful).toHaveBeenCalledTimes(5);
     successful.mockRestore();
 
     type UUID = ReturnType<typeof crypto.randomUUID>;
     const exhausted = vi.spyOn(crypto, "randomUUID").mockReturnValue("source" as UUID);
-    expect(() => createPasteNodesCommand({ nodes: [source], pasteCount: 0 })).toThrowError(
-      new TypeError("Invalid Pasted node ID: could not allocate a unique identity"),
-    );
+    expect(() =>
+      createPasteNodesCommand({ nodes: [source], dataSources, pasteCount: 0 }),
+    ).toThrowError(new TypeError("Invalid Pasted node ID: could not allocate a unique identity"));
     expect(exhausted).toHaveBeenCalledTimes(1024);
   });
 

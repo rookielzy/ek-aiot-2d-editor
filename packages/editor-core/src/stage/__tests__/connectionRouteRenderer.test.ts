@@ -63,7 +63,7 @@ function buildConnectionRoute(
       clearance: 8,
       leadLength: 16,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 

@@ -14,7 +14,12 @@ import type {
   EditorTool as EditorToolValue,
   SnappingConfig,
 } from "../../types/interaction";
-import type { BindingValues, NodeBindingEnumLabels, NodeBindingValues } from "../../types/runtime";
+import type {
+  BindingValues,
+  NodeBindingEnumLabels,
+  NodeBindingValues,
+  PipeBindingValues,
+} from "../../types/runtime";
 import type { ResolveUnderlaySrc, UnderlayRenderer } from "../../underlay/rendererPort";
 
 import type { StageSize, StageUiMessages, StageUiTheme } from "../types";
@@ -145,6 +150,7 @@ export interface StageHandle {
     bindingValues: BindingValues,
     nodeBindingValues?: NodeBindingValues,
     nodeEnumLabels?: NodeBindingEnumLabels,
+    pipeBindingValues?: PipeBindingValues,
   ) => void;
   setUiTheme: (theme: StageUiTheme) => void;
   setUiMessages: (messages: StageUiMessages) => void;

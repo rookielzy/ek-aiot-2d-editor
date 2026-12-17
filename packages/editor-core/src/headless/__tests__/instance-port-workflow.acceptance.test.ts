@@ -36,7 +36,7 @@ function createRect(id: string, x: number, connectionPorts?: ConnectionPort[]): 
       strokeWidth: 1,
     },
     ...(connectionPorts?.length ? { connectionPorts } : {}),
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 

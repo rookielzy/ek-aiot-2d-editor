@@ -11,13 +11,6 @@ function buildDevicePropertyKey(params: { deviceId?: string; propertyId: string 
   return isProtocolV1BindingKey(key) ? key : null;
 }
 
-function trimToProtocolKey(value: string | undefined): string | null {
-  if (typeof value !== "string") return null;
-  const key = value.trim();
-  if (key.length === 0) return null;
-  return isProtocolV1BindingKey(key) ? key : null;
-}
-
 export function collectRequiredBindingKeys(
   doc: Pick<DeepReadonly<EditorDocument>, "nodes"> &
     Partial<Pick<DeepReadonly<EditorDocument>, "dataSources">>,
@@ -28,34 +21,33 @@ export function collectRequiredBindingKeys(
   const bindings = doc.dataSources?.bindings;
 
   for (const node of doc.nodes) {
-    const dataSourceDeviceId =
+    const deviceId =
       bindings && Object.prototype.hasOwnProperty.call(bindings, node.id)
         ? bindings[node.id]?.deviceId
         : undefined;
-    const deviceId = dataSourceDeviceId ?? node.businessData.deviceInfo.deviceId;
 
     for (const binding of node.businessData.dataBindings) {
       const key = buildDevicePropertyKey({ deviceId, propertyId: binding.propertyId });
       if (key) out.add(key);
     }
 
-    if (node.type !== "pipe_path") {
-      const rules = node.runtimeStyle?.visualRules ?? [];
-      for (const rule of rules) {
-        const key = buildDevicePropertyKey({ deviceId, propertyId: rule.propertyId });
-        if (key) out.add(key);
-      }
-    }
-
     const geometry = node.geometryData;
     if (!geometry || geometry.kind !== "pipe_path") continue;
     if (geometry.flowEnabled !== true) continue;
 
-    const flowKey = trimToProtocolKey(geometry.flowBindingKey);
-    if (flowKey) out.add(flowKey);
+    if (geometry.flowBinding) {
+      const flowKey = buildDevicePropertyKey({
+        deviceId: geometry.flowBinding.deviceId,
+        propertyId: geometry.flowBinding.propertyId,
+      });
+      if (flowKey) out.add(flowKey);
+    }
 
-    if (geometry.flowSpeedMode === "value") {
-      const speedKey = trimToProtocolKey(geometry.flowSpeedBindingKey);
+    if (geometry.flowSpeedMode === "value" && geometry.flowSpeedBinding) {
+      const speedKey = buildDevicePropertyKey({
+        deviceId: geometry.flowSpeedBinding.deviceId,
+        propertyId: geometry.flowSpeedBinding.propertyId,
+      });
       if (speedKey) out.add(speedKey);
     }
   }

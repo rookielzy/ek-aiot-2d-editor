@@ -83,7 +83,6 @@ import { useResolvedEditorTheme } from "./composables/useResolvedEditorTheme";
 import { provideEditorUiRuntime } from "./editorUiRuntimeContext";
 import { resolveEditorUiThemeTokens, toEditorCssVars } from "./resolveEditorUiTheme";
 import type {
-  BindingCatalog,
   ConnectionPortCatalog,
   ConnectionPortEditIntent,
   ConnectionPortEditTarget,
@@ -94,11 +93,8 @@ import type {
   UploadUnderlay,
 } from "@ek-aiot/2d-editor-core";
 import {
-  createObservedBindingIndex,
-  createBindingValidationSession,
   createShellHotkeyScope,
   createUnderlayImportSession,
-  observedBindingKeySignature,
   restoreShellFocus,
   createDefaultConnectionPortCatalog,
   resolveConnectionPortCatalog,
@@ -125,7 +121,6 @@ const props = withDefaults(
     locale?: EditorLocaleValue;
     messages?: DeepPartial<EditorMessages>;
     materials?: MaterialItem[];
-    bindingCatalog?: BindingCatalog | null;
     connectionPortCatalog?: ConnectionPortCatalog | null;
     materialMergeStrategy?: MaterialMergeStrategyValue;
     agent?: EditorAgentConfigInput | null;
@@ -150,7 +145,6 @@ const props = withDefaults(
     locale: EditorLocale.ZH_CN,
     messages: () => ({}),
     materials: () => [],
-    bindingCatalog: null,
     connectionPortCatalog: null,
     materialMergeStrategy: MaterialMergeStrategy.APPEND,
     agent: null,
@@ -192,23 +186,8 @@ const resolvedAgentConfig = shallowRef<ResolvedEditorAgentConfig>(
 const agentRuntime = shallowRef<EditorAgentRuntime | null>(null);
 const pendingAgentHighlights = shallowRef<readonly AgentHighlightCandidate[] | null>(null);
 const connectionPortEditTarget = shallowRef<ConnectionPortEditTarget | null>(null);
-const bindingCatalogEpoch = ref(0);
-// Exact existence checks for already configured identifiers, shared across every picker so a
-// measurement referenced by a binding and a rule resolves once. Transient: never written to the document.
-const bindingValidation = shallowRef(createBindingValidationSession(props.bindingCatalog));
-watch(
-  () => props.bindingCatalog,
-  (catalog) => {
-    bindingValidation.value.dispose();
-    bindingValidation.value = createBindingValidationSession(catalog);
-  },
-);
-watch(bindingCatalogEpoch, () => {
-  bindingValidation.value.invalidate();
-});
 const unsubscribePortEditDocumentChanges = store.subscribeDocumentChanges((event) => {
   if (event.kind === "lifecycle" || event.commandType === "document.replace") {
-    bindingCatalogEpoch.value++;
     connectionPortEditTarget.value = null;
     copiedBoundDeviceNotice.value = null;
     underlayImportSession.cancelInFlight();
@@ -547,52 +526,7 @@ watch(
   },
   { immediate: true },
 );
-// Edit-time successful data source responses published by the data sources endpoint tester.
-const observedBindingValues = ref<BindingValues>({});
-function setObservedBindingValues(values: BindingValues): void {
-  observedBindingValues.value = { ...observedBindingValues.value, ...values };
-}
-// Observed identities come only from host binding values and edit-time responses; display-mode
-// polling values are not candidates.
-const observedBindingSource = computed<BindingValues>(() => ({
-  ...props.bindingValues,
-  ...observedBindingValues.value,
-}));
-const observedBindingSignature = computed(() =>
-  observedBindingKeySignature(observedBindingSource.value),
-);
-const observedBindingIndex = shallowRef(createObservedBindingIndex());
-watch(
-  observedBindingSignature,
-  () => {
-    const index = createObservedBindingIndex();
-    index.replaceKeys(Object.keys(observedBindingSource.value));
-    observedBindingIndex.value = index;
-  },
-  { immediate: true, flush: "sync" },
-);
-// A new document discards edit-time observation context; host values still arrive via props.
-watch(
-  bindingCatalogEpoch,
-  () => {
-    observedBindingValues.value = {};
-  },
-  { flush: "sync" },
-);
-
 provideEditorUiRuntime({
-  get bindingCatalog() {
-    return props.bindingCatalog;
-  },
-  get bindingCatalogEpoch() {
-    return bindingCatalogEpoch.value;
-  },
-  get observedBindingIndex() {
-    return observedBindingIndex.value;
-  },
-  get bindingValidation() {
-    return bindingValidation.value;
-  },
   get themeMode() {
     return themeMode.value;
   },
@@ -631,7 +565,7 @@ provideEditorUiRuntime({
       revision: dataSourcesRuntime.revision.value,
       credentials: dataSourcesRuntime.credentials.value,
       openDataSourcesPanel,
-      publishObservedBindingValues: setObservedBindingValues,
+      publishObservedBindingValues: () => {},
     };
   },
 });
@@ -754,7 +688,6 @@ onBeforeUnmount(() => {
   shellResizeObserver?.disconnect();
   unsubscribePortEditDocumentChanges();
   agentRuntime.value?.dispose();
-  bindingValidation.value.dispose();
   disposeEditorOwner(store, owner);
 });
 
@@ -883,6 +816,7 @@ defineExpose({
               :binding-values="dataSourcesRuntime.resolvedBindingValues.value"
               :node-binding-values="dataSourcesRuntime.resolvedNodeBindingValues.value"
               :node-enum-labels="dataSourcesRuntime.resolvedNodeEnumLabels.value"
+              :pipe-binding-values="dataSourcesRuntime.resolvedPipeBindingValues.value"
               :connection-port-edit-target="connectionPortEditTarget"
               :underlay-renderer="props.underlayRenderer"
               :resolve-underlay-src="props.resolveUnderlaySrc"

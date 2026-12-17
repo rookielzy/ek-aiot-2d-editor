@@ -41,7 +41,7 @@ function buildNode(
       stroke: "#0f172a",
       strokeWidth: 1,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 

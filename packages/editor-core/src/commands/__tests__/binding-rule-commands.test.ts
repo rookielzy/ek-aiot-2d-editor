@@ -1,17 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 
 import * as packageRoot from "../../index";
-import type { DataBindingItem, NodeInstance, RuntimeVisualRule } from "../../types/schema";
+import type { DataBindingItem, NodeInstance } from "../../types/schema";
 import * as commandApi from "../index";
-import type { AddNodeDataBindingCommandOutput, AddNodeVisualRuleCommandOutput } from "../index";
+import type { AddNodeDataBindingCommandOutput } from "../index";
 import {
   CommandManager,
+  computeNextDataBindingPosition,
   createAddNodeDataBindingCommand,
-  createAddNodeVisualRuleCommand,
   createRemoveNodeDataBindingCommand,
-  createRemoveNodeVisualRuleCommand,
   createUpdateNodeDataBindingCommand,
-  createUpdateNodeVisualRuleCommand,
 } from "../index";
 import { buildDocument, buildNode } from "./command-manager.fixtures";
 
@@ -33,28 +31,10 @@ function buildBinding(id: string, propertyName = "Temperature"): DataBindingItem
   };
 }
 
-function buildRule(id: string, target: RuntimeVisualRule["target"] = "fill"): RuntimeVisualRule {
-  switch (target) {
-    case "fill":
-    case "stroke":
-      return { id, propertyId: "state", target, mode: "enum", cases: [] };
-    case "opacity":
-    case "blink":
-      return { id, propertyId: "state", target, mode: "enum", cases: [] };
-    case "visible":
-      return { id, propertyId: "state", target, mode: "enum", cases: [] };
-  }
-}
-
-function buildBusinessNode(
-  id: string,
-  bindings: DataBindingItem[] = [],
-  rules: RuntimeVisualRule[] = [],
-): NodeInstance {
+function buildBusinessNode(id: string, bindings: DataBindingItem[] = []): NodeInstance {
   const node = buildNode(id);
   node.type = "rect";
   node.businessData.dataBindings = bindings;
-  if (rules.length > 0) node.runtimeStyle = { visualRules: rules };
   return node;
 }
 
@@ -63,18 +43,14 @@ function mockRandomUUID(value: string) {
   return vi.spyOn(crypto, "randomUUID").mockReturnValue(value as UUID);
 }
 
-function assertAddOutputTypes(
-  binding: AddNodeDataBindingCommandOutput,
-  rule: AddNodeVisualRuleCommandOutput,
-) {
+function assertAddOutputTypes(binding: AddNodeDataBindingCommandOutput) {
   const bindingId: string = binding.bindingId;
-  const ruleId: string = rule.ruleId;
-  return { bindingId, ruleId };
+  return { bindingId };
 }
 
 void assertAddOutputTypes;
 
-describe("binding and visual-rule commands", () => {
+describe("data binding commands", () => {
   it("adds a normalized default binding with factory-time identity and stable navigation", () => {
     const random = mockRandomUUID("binding-new");
     const command = createAddNodeDataBindingCommand({
@@ -121,6 +97,51 @@ describe("binding and visual-rule commands", () => {
     expect(random).not.toHaveBeenCalled();
   });
 
+  it("supports showLabel, explicit relativeVisual, and non-overlapping auto placement", () => {
+    const node = buildBusinessNode("node-1");
+    const firstPos = computeNextDataBindingPosition(node, []);
+    expect(firstPos).toEqual({ x: 0, y: -20 });
+
+    const initial = buildDocument();
+    initial.nodes = [node];
+    const manager = new CommandManager(initial);
+
+    const r1 = manager.execute(
+      createAddNodeDataBindingCommand({
+        nodeId: "node-1",
+        propertyId: "temp",
+        propertyName: "Temp",
+        showLabel: false,
+      }),
+    );
+    expect(r1.status).toBe("changed");
+    const r2 = manager.execute(
+      createAddNodeDataBindingCommand({
+        nodeId: "node-1",
+        propertyId: "pressure",
+        propertyName: "Pressure",
+      }),
+    );
+    expect(r2.status).toBe("changed");
+    const r3 = manager.execute(
+      createAddNodeDataBindingCommand({
+        nodeId: "node-1",
+        propertyId: "flow",
+        propertyName: "Flow",
+        relativeVisual: { x: 45, y: 12, fontSize: 16 },
+      }),
+    );
+    expect(r3.status).toBe("changed");
+
+    const bindings = manager.getSnapshot().document.nodes[0]!.businessData.dataBindings;
+    expect(bindings[0]?.format.showLabel).toBe(false);
+    expect(bindings[0]?.relativeVisual.y).toBe(-20);
+    expect(bindings[1]?.relativeVisual.y).not.toBe(-20);
+    expect(bindings[2]?.relativeVisual.x).toBe(45);
+    expect(bindings[2]?.relativeVisual.y).toBe(12);
+    expect(bindings[2]?.relativeVisual.fontSize).toBe(16);
+  });
+
   it("updates a binding with a frozen normalized full replacement and preserves its position", () => {
     const binding = buildBinding("binding-1");
     const replacement: DataBindingItem = {
@@ -139,6 +160,7 @@ describe("binding and visual-rule commands", () => {
         precision: 99,
         prefix: "  P:  ",
         suffix: "   ",
+        showLabel: false,
       },
     };
     const command = createUpdateNodeDataBindingCommand({ nodeId: "node-1", binding: replacement });
@@ -169,7 +191,7 @@ describe("binding and visual-rule commands", () => {
         align: "right",
         visible: true,
       },
-      format: { unit: "kPa", precision: 6, prefix: "P:" },
+      format: { unit: "kPa", precision: 6, prefix: "P:", showLabel: false },
     });
     expect(manager.undo()).toEqual({ status: "changed" });
     expect(manager.redo()).toEqual({ status: "changed" });
@@ -201,183 +223,10 @@ describe("binding and visual-rule commands", () => {
     expect(manager.redo()).toEqual({ status: "changed" });
   });
 
-  it("adds every visual target default and treats duplicate targets as output-free no-ops", () => {
-    const targets: RuntimeVisualRule["target"][] = [
-      "fill",
-      "stroke",
-      "opacity",
-      "visible",
-      "blink",
-    ];
-    for (const target of targets) {
-      const random = mockRandomUUID(`rule-${target}`);
-      const command = createAddNodeVisualRuleCommand({ nodeId: "node-1", target });
-      expect(random).toHaveBeenCalledTimes(1);
-      const initial = buildDocument();
-      initial.nodes = [buildBusinessNode("node-1")];
-      const manager = new CommandManager(initial);
-      random.mockClear();
-
-      expect(manager.execute(command)).toEqual({
-        status: "changed",
-        output: { ruleId: `rule-${target}` },
-      });
-      expect(manager.getSnapshot().document.nodes[0]?.runtimeStyle?.visualRules?.[0]).toEqual({
-        id: `rule-${target}`,
-        propertyId: "",
-        target,
-        mode: "enum",
-        cases: [],
-      });
-      const duplicateCommand = createAddNodeVisualRuleCommand({ nodeId: "node-1", target });
-      expect(random).toHaveBeenCalledTimes(1);
-      random.mockClear();
-      expect(manager.execute(duplicateCommand)).toEqual({ status: "no-op" });
-      expect(manager.undo()).toEqual({ status: "changed" });
-      expect(manager.redo()).toEqual({ status: "changed" });
-      expect(random).not.toHaveBeenCalled();
-      random.mockRestore();
-    }
-  });
-
-  it("normalizes and freezes enum, boolean, and threshold rule replacements", () => {
-    const cases = [
-      { when: "  hot  ", value: 4 },
-      { when: Number.NaN, value: 0.5 },
-      { when: false, value: -2 },
-    ];
-    const opacityRule: RuntimeVisualRule = {
-      id: "rule-opacity",
-      propertyId: "  temp  ",
-      target: "opacity",
-      mode: "enum",
-      cases,
-    };
-    const opacityCommand = createUpdateNodeVisualRuleCommand({
-      nodeId: "node-1",
-      rule: opacityRule,
-    });
-    cases[0]!.value = 0;
-
-    const initial = buildDocument();
-    initial.nodes = [
-      buildBusinessNode(
-        "node-1",
-        [buildBinding("binding")],
-        [
-          buildRule("rule-opacity", "opacity"),
-          buildRule("rule-visible", "visible"),
-          buildRule("rule-fill", "fill"),
-        ],
-      ),
-    ];
-    const manager = new CommandManager(initial);
-    expect(manager.execute(opacityCommand)).toEqual({ status: "changed" });
-    expect(manager.getSnapshot().document.nodes[0]?.runtimeStyle?.visualRules?.[0]).toEqual({
-      id: "rule-opacity",
-      propertyId: "temp",
-      target: "opacity",
-      mode: "enum",
-      cases: [
-        { when: "hot", value: 1 },
-        { when: false, value: 0 },
-      ],
-    });
-
-    expect(
-      manager.execute(
-        createUpdateNodeVisualRuleCommand({
-          nodeId: "node-1",
-          rule: {
-            id: "rule-visible",
-            propertyId: "enabled",
-            target: "visible",
-            mode: "boolean",
-            cases: [
-              { when: true, value: true },
-              { when: false, value: false },
-            ],
-          },
-        }),
-      ),
-    ).toEqual({ status: "changed" });
-    expect(
-      manager.execute(
-        createUpdateNodeVisualRuleCommand({
-          nodeId: "node-1",
-          rule: {
-            id: "rule-fill",
-            propertyId: "value",
-            target: "fill",
-            mode: "threshold",
-            cases: [
-              { when: { min: Number.NaN, max: 10 }, value: "#ff0000" },
-              { when: { min: 10 }, value: "invalid" },
-            ],
-          },
-        }),
-      ),
-    ).toEqual({ status: "changed" });
-    expect(manager.getSnapshot().document.nodes[0]?.runtimeStyle?.visualRules?.[2]).toEqual({
-      id: "rule-fill",
-      propertyId: "value",
-      target: "fill",
-      mode: "threshold",
-      cases: [{ when: { max: 10 }, value: "#ff0000" }],
-    });
-  });
-
-  it("rejects malformed rule replacements before issuing a command", () => {
-    const malformed = {
-      id: "rule-1",
-      propertyId: "state",
-      target: "fill",
-      mode: "unsupported",
-      cases: [],
-    } as unknown as RuntimeVisualRule;
-
-    expect(() =>
-      createUpdateNodeVisualRuleCommand({ nodeId: "node-1", rule: malformed }),
-    ).toThrowError(TypeError);
-  });
-
-  it("removes the final visual rule by deleting runtimeStyle and preserves remaining order", () => {
-    const initial = buildDocument();
-    initial.nodes = [
-      buildBusinessNode(
-        "node-1",
-        [],
-        [buildRule("rule-fill", "fill"), buildRule("rule-visible", "visible")],
-      ),
-    ];
-    const manager = new CommandManager(initial);
-
-    expect(
-      manager.execute(createRemoveNodeVisualRuleCommand({ nodeId: "node-1", ruleId: "rule-fill" })),
-    ).toEqual({ status: "changed" });
-    expect(
-      manager.getSnapshot().document.nodes[0]?.runtimeStyle?.visualRules?.map((rule) => rule.id),
-    ).toEqual(["rule-visible"]);
-    expect(
-      manager.execute(
-        createRemoveNodeVisualRuleCommand({ nodeId: "node-1", ruleId: "rule-visible" }),
-      ),
-    ).toEqual({ status: "changed" });
-    expect(manager.getSnapshot().document.nodes[0]).not.toHaveProperty("runtimeStyle");
-    expect(manager.undo()).toEqual({ status: "changed" });
-    expect(manager.redo()).toEqual({ status: "changed" });
-  });
-
-  it("keeps the exact redo snapshot for missing, collision, equal, and duplicate-target intents", () => {
+  it("keeps the exact redo snapshot for missing, collision, and equal intents", () => {
     const binding = buildBinding("binding-1");
     const initial = buildDocument();
-    initial.nodes = [
-      buildBusinessNode(
-        "node-1",
-        [binding],
-        [buildRule("rule-fill", "fill"), buildRule("rule-stroke", "stroke")],
-      ),
-    ];
+    initial.nodes = [buildBusinessNode("node-1", [binding])];
     const manager = new CommandManager(initial);
     const events = vi.fn();
     manager.subscribeDocumentChanges(events);
@@ -397,21 +246,6 @@ describe("binding and visual-rule commands", () => {
     const bindingCollision = createAddNodeDataBindingCommand({ nodeId: "node-1" });
     random.mockReturnValue("binding-new" as ReturnType<typeof crypto.randomUUID>);
     const missingNodeBindingAdd = createAddNodeDataBindingCommand({ nodeId: "missing" });
-    random.mockReturnValue("rule-new" as ReturnType<typeof crypto.randomUUID>);
-    const duplicateRuleTarget = createAddNodeVisualRuleCommand({
-      nodeId: "node-1",
-      target: "fill",
-    });
-    random.mockReturnValue("rule-fill" as ReturnType<typeof crypto.randomUUID>);
-    const ruleIdentityCollision = createAddNodeVisualRuleCommand({
-      nodeId: "node-1",
-      target: "opacity",
-    });
-    random.mockReturnValue("rule-missing-node" as ReturnType<typeof crypto.randomUUID>);
-    const missingNodeRuleAdd = createAddNodeVisualRuleCommand({
-      nodeId: "missing",
-      target: "opacity",
-    });
     random.mockClear();
     const noOps = [
       bindingCollision,
@@ -419,23 +253,6 @@ describe("binding and visual-rule commands", () => {
       createUpdateNodeDataBindingCommand({ nodeId: "node-1", binding: { ...binding } }),
       createUpdateNodeDataBindingCommand({ nodeId: "missing", binding }),
       createRemoveNodeDataBindingCommand({ nodeId: "node-1", bindingId: "missing" }),
-      duplicateRuleTarget,
-      ruleIdentityCollision,
-      missingNodeRuleAdd,
-      createUpdateNodeVisualRuleCommand({
-        nodeId: "node-1",
-        rule: buildRule("rule-fill", "fill"),
-      }),
-      createUpdateNodeVisualRuleCommand({
-        nodeId: "node-1",
-        rule: { ...buildRule("rule-fill", "stroke"), id: "rule-fill" },
-      }),
-      createUpdateNodeVisualRuleCommand({
-        nodeId: "node-1",
-        rule: buildRule("rule-missing", "opacity"),
-      }),
-      createRemoveNodeVisualRuleCommand({ nodeId: "missing", ruleId: "rule-fill" }),
-      createRemoveNodeVisualRuleCommand({ nodeId: "node-1", ruleId: "missing" }),
     ];
 
     for (const command of noOps) {
@@ -447,16 +264,16 @@ describe("binding and visual-rule commands", () => {
     expect(random).not.toHaveBeenCalled();
   });
 
-  it("exports the six factories through commands and the package root", () => {
+  it("exports binding factories and hides removed visual-rule factories", () => {
+    expect(commandApi).toHaveProperty("computeNextDataBindingPosition");
     expect(commandApi).toHaveProperty("createAddNodeDataBindingCommand");
     expect(commandApi).toHaveProperty("createUpdateNodeDataBindingCommand");
     expect(commandApi).toHaveProperty("createRemoveNodeDataBindingCommand");
-    expect(commandApi).toHaveProperty("createAddNodeVisualRuleCommand");
-    expect(commandApi).toHaveProperty("createUpdateNodeVisualRuleCommand");
-    expect(commandApi).toHaveProperty("createRemoveNodeVisualRuleCommand");
+    expect(commandApi).not.toHaveProperty("createAddNodeVisualRuleCommand");
+    expect(commandApi).not.toHaveProperty("createUpdateNodeVisualRuleCommand");
+    expect(commandApi).not.toHaveProperty("createRemoveNodeVisualRuleCommand");
     expect(commandApi).not.toHaveProperty("resolveNodesWithAddedDataBinding");
-    expect(commandApi).not.toHaveProperty("resolveNodesWithUpdatedVisualRule");
     expect(packageRoot).toHaveProperty("createAddNodeDataBindingCommand");
-    expect(packageRoot).toHaveProperty("createAddNodeVisualRuleCommand");
+    expect(packageRoot).not.toHaveProperty("createAddNodeVisualRuleCommand");
   });
 });

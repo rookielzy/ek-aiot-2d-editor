@@ -37,10 +37,8 @@ export {
   normalizeBusinessData,
   normalizeConnectionPorts,
   normalizeDataBindingItem,
-  normalizeDeviceInfo,
   normalizeEditorDataSources,
   normalizeEditorDocument,
-  normalizeRuntimeStyle,
   normalizeVisualStyleForNode,
 } from "./documentOperations";
 
@@ -59,7 +57,7 @@ export function createDefaultCanvasConfig(): CanvasConfig {
   };
 }
 
-/** Projects an unknown value onto canonical schema v4 and returns path-aware diagnostics. */
+/** Projects an unknown value onto canonical schema v5 and returns path-aware diagnostics. */
 export function validateEditorDocument(value: unknown): EditorDocumentValidationResult {
   return decodeEditorDocumentValue(value);
 }

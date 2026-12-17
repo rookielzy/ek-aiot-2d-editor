@@ -9,11 +9,7 @@ import {
   type JsonIntentProjection,
   requireNonBlankIdentity,
 } from "./contentCommandSupport";
-import {
-  cloneConnectionPorts,
-  normalizeDeviceInfo,
-  normalizeVisualStyleForNode,
-} from "./documentOperations";
+import { cloneConnectionPorts, normalizeVisualStyleForNode } from "./documentOperations";
 import { decodeConnectionPortsValue } from "./documentValidation";
 import type { DeepReadonly, DocumentCommand } from "./types";
 
@@ -41,12 +37,6 @@ export type AddNodeFromMaterialCommandInput = {
 
 export type AddNodeFromMaterialCommandOutput = { readonly nodeId: string };
 
-export type SetNodeDeviceInfoCommandInput = {
-  readonly nodeId: string;
-  readonly deviceId: string;
-  readonly deviceName: string;
-};
-
 export type AddNodeFromMaterialIntent = {
   readonly nodeId: string;
   readonly material: JsonIntentProjection<ProjectedMaterial>;
@@ -67,11 +57,6 @@ export type SetNodesTextIntent = {
 export type SetNodesNameIntent = {
   readonly targetIds: string[];
   readonly name: string;
-};
-
-export type SetNodeDeviceInfoIntent = {
-  readonly nodeId: string;
-  readonly deviceInfo: NodeInstance["businessData"]["deviceInfo"];
 };
 
 function requireObjectField(value: unknown, label: string): Record<string, unknown> {
@@ -167,7 +152,6 @@ export function buildNodeFromProjectedMaterial(params: {
         : params.material.name,
     visual: { ...baseVisual, ...style },
     businessData: {
-      deviceInfo: { isBound: false },
       dataBindings: [],
     },
   };
@@ -208,50 +192,6 @@ export function resolveNodesWithText(
 
   const nextNodes = [...nodes];
   nextNodes.splice(index, 1, { ...node, name: intent.text });
-  return nextNodes;
-}
-
-function deviceInfoEquals(
-  left: NodeInstance["businessData"]["deviceInfo"],
-  right: NodeInstance["businessData"]["deviceInfo"],
-): boolean {
-  return (
-    left.isBound === right.isBound &&
-    left.deviceId === right.deviceId &&
-    left.deviceName === right.deviceName
-  );
-}
-
-export function projectNodeDeviceInfo(params: {
-  readonly deviceId: string;
-  readonly deviceName: string;
-}): NodeInstance["businessData"]["deviceInfo"] {
-  return normalizeDeviceInfo({
-    isBound: true,
-    deviceId: params.deviceId,
-    deviceName: params.deviceName,
-  });
-}
-
-export function resolveNodesWithDeviceInfo(
-  nodes: readonly NodeInstance[],
-  intent: SetNodeDeviceInfoIntent,
-): NodeInstance[] | undefined {
-  const index = nodes.findIndex((node) => node.id === intent.nodeId);
-  if (index < 0) return undefined;
-
-  const node = nodes[index];
-  if (!node || deviceInfoEquals(node.businessData.deviceInfo, intent.deviceInfo)) return undefined;
-
-  const nextNode: NodeInstance = {
-    ...node,
-    businessData: {
-      ...node.businessData,
-      deviceInfo: { ...intent.deviceInfo },
-    },
-  };
-  const nextNodes = [...nodes];
-  nextNodes.splice(index, 1, nextNode);
   return nextNodes;
 }
 
@@ -333,25 +273,6 @@ export function createSetNodesNameCommand(
       return { ...node, name: frozenIntent.name };
     });
     if (changed) draft.nodes = nextNodes;
-    return {};
-  });
-}
-
-export function createSetNodeDeviceInfoCommand(
-  input: SetNodeDeviceInfoCommandInput,
-): DocumentCommand {
-  const intent: SetNodeDeviceInfoIntent = {
-    nodeId: requireNonBlankIdentity(input.nodeId, "Node ID"),
-    deviceInfo: projectNodeDeviceInfo(input),
-  };
-  return issueDocumentCommand({ type: "node.set-device-info" }, intent, (draft, frozenIntent) => {
-    const hasNode = draft.nodes.some((node) => node.id === frozenIntent.nodeId);
-    if (!hasNode) return {};
-    const nextNodes = resolveNodesWithDeviceInfo(draft.nodes, frozenIntent);
-    if (nextNodes) draft.nodes = nextNodes;
-    if (Object.prototype.hasOwnProperty.call(draft.dataSources.bindings, frozenIntent.nodeId)) {
-      delete draft.dataSources.bindings[frozenIntent.nodeId];
-    }
     return {};
   });
 }

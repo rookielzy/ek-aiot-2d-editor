@@ -63,7 +63,7 @@ function createDocument(): EditorDocument {
             outward: { x: 1, y: 0 },
           },
         ],
-        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+        businessData: { dataBindings: [] },
       },
       {
         id: "target",
@@ -80,7 +80,7 @@ function createDocument(): EditorDocument {
             outward: { x: -1, y: 0 },
           },
         ],
-        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+        businessData: { dataBindings: [] },
       },
       {
         id: "route",
@@ -99,7 +99,7 @@ function createDocument(): EditorDocument {
           clearance: 8,
           leadLength: 16,
         },
-        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+        businessData: { dataBindings: [] },
       },
     ],
     topologicalConnections: [

@@ -1,4 +1,4 @@
-import type { EditorDataSources } from "../data-sources/types";
+import type { DataConnectionId, EditorDataSources } from "../data-sources/types";
 
 export const MaterialCategory = {
   HVAC: "hvac",
@@ -53,138 +53,10 @@ export type PipeFlowSpeedMode = (typeof PipeFlowSpeedMode)[keyof typeof PipeFlow
 
 export type HexColor = string;
 
-export const RuntimeVisualRuleTarget = {
-  FILL: "fill",
-  STROKE: "stroke",
-  OPACITY: "opacity",
-  VISIBLE: "visible",
-  BLINK: "blink",
-} as const;
-
-export type RuntimeVisualRuleTarget =
-  (typeof RuntimeVisualRuleTarget)[keyof typeof RuntimeVisualRuleTarget];
-
-export const RuntimeVisualRuleMode = {
-  BOOLEAN: "boolean",
-  ENUM: "enum",
-  THRESHOLD: "threshold",
-} as const;
-
-export type RuntimeVisualRuleMode =
-  (typeof RuntimeVisualRuleMode)[keyof typeof RuntimeVisualRuleMode];
-
-type RuntimeEnumWhen = PipeFlowControlValue;
-type RuntimeThresholdWhen = { min?: number; max?: number };
-
-export type RuntimeVisualRule =
-  | {
-      id: string;
-      propertyId: string;
-      target: "fill";
-      mode: "boolean";
-      cases: Array<{ when: boolean; value: HexColor }>;
-    }
-  | {
-      id: string;
-      propertyId: string;
-      target: "fill";
-      mode: "enum";
-      cases: Array<{ when: RuntimeEnumWhen; value: HexColor }>;
-    }
-  | {
-      id: string;
-      propertyId: string;
-      target: "fill";
-      mode: "threshold";
-      cases: Array<{ when: RuntimeThresholdWhen; value: HexColor }>;
-    }
-  | {
-      id: string;
-      propertyId: string;
-      target: "stroke";
-      mode: "boolean";
-      cases: Array<{ when: boolean; value: HexColor }>;
-    }
-  | {
-      id: string;
-      propertyId: string;
-      target: "stroke";
-      mode: "enum";
-      cases: Array<{ when: RuntimeEnumWhen; value: HexColor }>;
-    }
-  | {
-      id: string;
-      propertyId: string;
-      target: "stroke";
-      mode: "threshold";
-      cases: Array<{ when: RuntimeThresholdWhen; value: HexColor }>;
-    }
-  | {
-      id: string;
-      propertyId: string;
-      target: "opacity";
-      mode: "boolean";
-      cases: Array<{ when: boolean; value: number }>;
-    }
-  | {
-      id: string;
-      propertyId: string;
-      target: "opacity";
-      mode: "enum";
-      cases: Array<{ when: RuntimeEnumWhen; value: number }>;
-    }
-  | {
-      id: string;
-      propertyId: string;
-      target: "opacity";
-      mode: "threshold";
-      cases: Array<{ when: RuntimeThresholdWhen; value: number }>;
-    }
-  | {
-      id: string;
-      propertyId: string;
-      target: "blink";
-      mode: "boolean";
-      cases: Array<{ when: boolean; value: number }>;
-    }
-  | {
-      id: string;
-      propertyId: string;
-      target: "blink";
-      mode: "enum";
-      cases: Array<{ when: RuntimeEnumWhen; value: number }>;
-    }
-  | {
-      id: string;
-      propertyId: string;
-      target: "blink";
-      mode: "threshold";
-      cases: Array<{ when: RuntimeThresholdWhen; value: number }>;
-    }
-  | {
-      id: string;
-      propertyId: string;
-      target: "visible";
-      mode: "boolean";
-      cases: Array<{ when: boolean; value: boolean }>;
-    }
-  | {
-      id: string;
-      propertyId: string;
-      target: "visible";
-      mode: "enum";
-      cases: Array<{ when: RuntimeEnumWhen; value: boolean }>;
-    }
-  | {
-      id: string;
-      propertyId: string;
-      target: "visible";
-      mode: "threshold";
-      cases: Array<{ when: RuntimeThresholdWhen; value: boolean }>;
-    };
-
-export interface NodeRuntimeStyle {
-  visualRules?: RuntimeVisualRule[];
+export interface PipeDataFieldBinding {
+  connectionId: DataConnectionId;
+  deviceId: string;
+  propertyId: string;
 }
 
 export interface PipeGeometryData {
@@ -195,12 +67,12 @@ export interface PipeGeometryData {
   arrowStart: boolean;
   arrowEnd: boolean;
   flowEnabled?: boolean;
-  flowBindingKey?: string;
+  flowBinding?: PipeDataFieldBinding;
   flowActiveValues?: PipeFlowControlValue[];
   flowReverseValues?: PipeFlowControlValue[];
   flowSpeedMode?: PipeFlowSpeedMode;
   flowSpeed?: number;
-  flowSpeedBindingKey?: string;
+  flowSpeedBinding?: PipeDataFieldBinding;
 }
 
 export interface ConnectionRouteWaypointData {
@@ -304,6 +176,7 @@ export interface DataBindingItem {
     precision: number;
     prefix?: string;
     suffix?: string;
+    showLabel?: boolean;
   };
 }
 
@@ -328,13 +201,7 @@ export interface NodeInstance {
   };
   geometryData?: NodeGeometryData;
   connectionPorts?: ConnectionPort[];
-  runtimeStyle?: NodeRuntimeStyle;
   businessData: {
-    deviceInfo: {
-      isBound: boolean;
-      deviceId?: string;
-      deviceName?: string;
-    };
     dataBindings: DataBindingItem[];
   };
 }
@@ -351,7 +218,7 @@ export interface TopologicalConnection {
   routeNodeId: string;
 }
 
-export const EditorSchemaVersion = 4 as const;
+export const EditorSchemaVersion = 5 as const;
 export type EditorSchemaVersion = typeof EditorSchemaVersion;
 
 export interface EditorDocument {

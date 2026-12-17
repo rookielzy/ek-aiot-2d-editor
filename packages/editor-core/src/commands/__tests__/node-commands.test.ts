@@ -7,7 +7,6 @@ import * as commandApi from "../index";
 import {
   CommandManager,
   createAddNodeFromMaterialCommand,
-  createSetNodeDeviceInfoCommand,
   createSetNodeTextCommand,
   createSetNodesNameCommand,
   createSetNodesTextCommand,
@@ -210,15 +209,9 @@ describe("node content commands", () => {
     const initialDocument = buildDocument();
     initialDocument.nodes = [buildRectNode("node-existing")];
     const manager = new CommandManager(initialDocument);
-    expect(
-      manager.execute(
-        createSetNodeDeviceInfoCommand({
-          nodeId: "node-existing",
-          deviceId: "device-1",
-          deviceName: "Device",
-        }),
-      ),
-    ).toEqual({ status: "changed" });
+    expect(manager.execute(createSetNodesNameCommand(["node-existing"], "Renamed"))).toEqual({
+      status: "changed",
+    });
     expect(manager.undo()).toEqual({ status: "changed" });
     const before = manager.getSnapshot();
 
@@ -229,16 +222,6 @@ describe("node content commands", () => {
       }),
       createSetNodeTextCommand("missing", "text"),
       createSetNodeTextCommand("node-existing", "not a text node"),
-      createSetNodeDeviceInfoCommand({
-        nodeId: "missing",
-        deviceId: "device-1",
-        deviceName: "Device",
-      }),
-      createSetNodeDeviceInfoCommand({
-        nodeId: "node-existing",
-        deviceId: "",
-        deviceName: "Ignored",
-      }),
     ];
 
     for (const command of noOps) {
@@ -322,60 +305,11 @@ describe("node content commands", () => {
     });
   });
 
-  it("normalizes and isolates device info, including the unbound shape", () => {
-    const initialDocument = buildDocument();
-    initialDocument.nodes = [buildRectNode("node-1")];
-    const manager = new CommandManager(initialDocument);
-    const events = vi.fn();
-    manager.subscribeDocumentChanges(events);
-    const input = { nodeId: "node-1", deviceId: "  dev-1  ", deviceName: "  Device  " };
-    const command = createSetNodeDeviceInfoCommand(input);
-    input.deviceId = "mutated";
-    input.deviceName = "mutated";
-
-    expect(command).toEqual({ type: "node.set-device-info" });
-    expect(command).not.toHaveProperty("merge");
-    expect(manager.execute(command)).toEqual({ status: "changed" });
-    expect(manager.getSnapshot().document.nodes[0]?.businessData.deviceInfo).toEqual({
-      isBound: true,
-      deviceId: "dev-1",
-      deviceName: "Device",
-    });
-    expect(manager.getSnapshot().documentRevision).toBe(1);
-    expect(events).toHaveBeenCalledTimes(1);
-    expect(manager.undo()).toEqual({ status: "changed" });
-    expect(manager.getSnapshot().document.nodes[0]?.businessData.deviceInfo).toEqual({
-      isBound: false,
-    });
-    expect(manager.redo()).toEqual({ status: "changed" });
-    expect(manager.getSnapshot().document.nodes[0]?.businessData.deviceInfo).toEqual({
-      isBound: true,
-      deviceId: "dev-1",
-      deviceName: "Device",
-    });
-
-    expect(
-      manager.execute(
-        createSetNodeDeviceInfoCommand({
-          nodeId: "node-1",
-          deviceId: "   ",
-          deviceName: "ignored",
-        }),
-      ),
-    ).toEqual({ status: "changed" });
-    expect(manager.getSnapshot().document.nodes[0]?.businessData.deviceInfo).toEqual({
-      isBound: false,
-    });
-  });
-
   it("rejects blank target identities before command issuance", () => {
     expect(() => createSetNodeTextCommand("   ", "text")).toThrowError(TypeError);
     expect(() => createSetNodeTextCommand(42 as unknown as string, "text")).toThrowError(
       "Invalid Node ID: expected a non-blank identity",
     );
-    expect(() =>
-      createSetNodeDeviceInfoCommand({ nodeId: "", deviceId: "device", deviceName: "Device" }),
-    ).toThrowError(TypeError);
   });
 
   it("exports node factories through commands and the package root", () => {
@@ -383,7 +317,7 @@ describe("node content commands", () => {
     expect(commandApi).toHaveProperty("createSetNodeTextCommand");
     expect(commandApi).toHaveProperty("createSetNodesNameCommand");
     expect(commandApi).toHaveProperty("createUpdateInstanceConnectionPortCommand");
-    expect(commandApi).toHaveProperty("createSetNodeDeviceInfoCommand");
+    expect(commandApi).not.toHaveProperty("createSetNodeDeviceInfoCommand");
     expect(commandApi).not.toHaveProperty("resolveNodesWithAddedMaterial");
     expect(commandApi).not.toHaveProperty("resolveNodesWithText");
     expect(commandApi).not.toHaveProperty("resolveNodesWithDeviceInfo");
@@ -391,6 +325,6 @@ describe("node content commands", () => {
     expect(packageRoot).toHaveProperty("createSetNodeTextCommand");
     expect(packageRoot).toHaveProperty("createSetNodesNameCommand");
     expect(packageRoot).toHaveProperty("createUpdateInstanceConnectionPortCommand");
-    expect(packageRoot).toHaveProperty("createSetNodeDeviceInfoCommand");
+    expect(packageRoot).not.toHaveProperty("createSetNodeDeviceInfoCommand");
   });
 });

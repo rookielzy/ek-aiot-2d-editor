@@ -81,14 +81,6 @@ function parseFlowValueList(raw: string): PipeFlowControlValue[] {
   return values;
 }
 
-const flowBindingKey = useControlDraftSession({
-  targetKey,
-  fieldKey: "pipe.flowBindingKey",
-  enabled: directionConfigEnabled,
-  canonicalValue: computed(() => pipeGeometry.value?.flowBindingKey ?? ""),
-  commit: (flowBindingKey) =>
-    store.patchPipeGeometryStyle({ id: props.node.id, patch: { flowBindingKey } }),
-});
 const flowActiveValues = useControlDraftSession({
   targetKey,
   fieldKey: "pipe.flowActiveValues",
@@ -127,18 +119,6 @@ const flowSpeed = useControlDraftSession({
       : store.patchPipeGeometryStyle({ id: props.node.id, patch: { flowSpeed: value } });
   },
 });
-const speedBindingEnabled = computed(
-  () => directionConfigEnabled.value && speedMode.value === "value",
-);
-const flowSpeedBindingKey = useControlDraftSession({
-  targetKey,
-  fieldKey: "pipe.flowSpeedBindingKey",
-  enabled: speedBindingEnabled,
-  canonicalValue: computed(() => pipeGeometry.value?.flowSpeedBindingKey ?? ""),
-  commit: (flowSpeedBindingKey) =>
-    store.patchPipeGeometryStyle({ id: props.node.id, patch: { flowSpeedBindingKey } }),
-});
-
 function patchFlowSpeedMode(event: Event): void {
   if (!directionConfigEnabled.value) return;
   const raw = (event.target as HTMLSelectElement).value;
@@ -305,20 +285,6 @@ function patchFlowEnabled(event: Event): void {
     </div>
 
     <label class="mt-2 block">
-      <div :class="ui.fieldLabel">{{ pipeStyleMessages.bindingKey }}</div>
-      <input
-        :class="ui.input"
-        type="text"
-        :placeholder="pipeStyleMessages.bindingKeyPlaceholder"
-        :disabled="!directionConfigEnabled"
-        :value="flowBindingKey.value.value"
-        @input="flowBindingKey.onInput(($event.target as HTMLInputElement).value)"
-        @blur="flowBindingKey.onBlur"
-        @keydown="flowBindingKey.onKeydown"
-      />
-    </label>
-
-    <label class="mt-2 block">
       <div :class="ui.fieldLabel">{{ pipeStyleMessages.forwardValues }}</div>
       <input
         :class="ui.input"
@@ -391,24 +357,6 @@ function patchFlowEnabled(event: Event): void {
         @keydown="flowSpeed.onKeydown"
       />
       <div class="mt-1" :class="ui.helperText">{{ pipeStyleMessages.speedValueHint }}</div>
-    </label>
-
-    <label class="mt-2 block">
-      <div :class="ui.fieldLabel">{{ pipeStyleMessages.speedBindingKey }}</div>
-      <input
-        :class="ui.input"
-        type="text"
-        :placeholder="pipeStyleMessages.speedBindingKeyPlaceholder"
-        :disabled="!directionConfigEnabled || speedMode !== 'value'"
-        :aria-label="pipeStyleMessages.speedBindingKey"
-        :value="flowSpeedBindingKey.value.value"
-        @input="flowSpeedBindingKey.onInput(($event.target as HTMLInputElement).value)"
-        @blur="flowSpeedBindingKey.onBlur"
-        @keydown="flowSpeedBindingKey.onKeydown"
-      />
-      <div v-if="speedMode !== 'value'" class="mt-1" :class="ui.helperText">
-        {{ pipeStyleMessages.speedBindingKeyHint }}
-      </div>
     </label>
   </div>
 </template>

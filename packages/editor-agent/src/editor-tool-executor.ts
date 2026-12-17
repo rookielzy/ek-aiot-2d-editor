@@ -83,8 +83,6 @@ function projectNode(node: EditorToolNode, fields: readonly string[]): Record<st
     else if (field === "visual") projected.visual = structuredClone(node.visual);
     else if (field === "geometryData" && node.geometryData)
       projected.geometryData = structuredClone(node.geometryData);
-    else if (field === "runtimeStyle" && node.runtimeStyle)
-      projected.runtimeStyle = structuredClone(node.runtimeStyle);
     else if (field === "businessData") projected.businessData = structuredClone(node.businessData);
     else if (field === "connectionPorts" && node.connectionPorts)
       projected.connectionPorts = structuredClone(node.connectionPorts);

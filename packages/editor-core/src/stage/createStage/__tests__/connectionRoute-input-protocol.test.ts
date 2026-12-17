@@ -65,7 +65,7 @@ function device(id: string, x: number, role: "inlet" | "outlet", side: "left" | 
         outward: { x: side === "right" ? 1 : -1, y: 0 },
       },
     ],
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   } satisfies NodeInstance;
 }
 
@@ -103,7 +103,7 @@ function routeNode(): NodeInstance {
       clearance: 8,
       leadLength: 16,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 

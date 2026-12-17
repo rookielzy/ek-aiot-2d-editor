@@ -128,11 +128,6 @@ function createFloorplanChillerNode(options: {
       strokeWidth: 2,
     },
     businessData: {
-      deviceInfo: {
-        isBound: true,
-        deviceId: options.deviceId,
-        deviceName: options.deviceName,
-      },
       dataBindings: options.dataBindings,
     },
   };
@@ -212,7 +207,6 @@ export function createSampleFloorplanDocument(options: {
           strokeWidth: 2,
         },
         businessData: {
-          deviceInfo: { isBound: false },
           dataBindings: [],
         },
       },
@@ -236,7 +230,6 @@ export function createSampleFloorplanDocument(options: {
           strokeWidth: 2,
         },
         businessData: {
-          deviceInfo: { isBound: false },
           dataBindings: [],
         },
       },

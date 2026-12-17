@@ -7,12 +7,10 @@ import {
   type DeepReadonly,
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import { BindingCatalogContext } from "../../../catalog/BindingCatalogContext";
 import { useDataSourcesContext } from "../../../dataSources/DataSourcesContext";
 import { useDeviceEndpoint } from "../../../hooks/useDataSourcesService";
-import { useDeviceDraft, type DeviceField } from "../../../hooks/useDeviceDraft";
 import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
 import {
   formatDataBindingProblem,
@@ -20,19 +18,13 @@ import {
   type ReactEditorMessages,
 } from "../../../i18n/messages";
 import { DeviceSelect } from "../../dataSources/DeviceSelect";
-import { FieldLabel, HelperText } from "../panelShared";
-import { DeviceCatalogPicker } from "./DeviceCatalogPicker";
+import { FieldLabel } from "../panelShared";
 
 export type DeviceBindingFormProps = {
   readonly node: DeepReadonly<NodeInstance>;
   readonly editable: boolean;
   readonly messages: ReactEditorMessages;
 };
-
-const DEVICE_FIELDS: Array<{ field: DeviceField; labelKey: "deviceId" | "deviceName" }> = [
-  { field: "deviceId", labelKey: "deviceId" },
-  { field: "deviceName", labelKey: "deviceName" },
-];
 
 function deviceNameCacheKey(connectionId: string, deviceId: string): string {
   return `${connectionId}\0${deviceId}`;
@@ -42,7 +34,6 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
   const { service, openDataSources } = useDataSourcesContext();
-  const { epoch } = useContext(BindingCatalogContext);
   const msg = messages.deviceBinding;
   const dbMsg = messages.dataBinding;
 
@@ -145,19 +136,6 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
     binding && activeConnection && binding.connectionId !== activeConnection.id,
   );
 
-  const draft = useDeviceDraft({
-    node,
-    editable,
-    commit: (payload) =>
-      controller.actions.patchNodeDeviceInfo({
-        id: payload.nodeId,
-        deviceId: payload.deviceId,
-        deviceName: payload.deviceName,
-      }),
-    resolveFreshNode: () =>
-      controller.getSnapshot().document.nodes.find((item) => item.id === node.id) ?? null,
-  });
-
   function handleSelectDevice(device: DataDeviceListItem): void {
     if (!editable || !activeConnection) return;
     if (
@@ -182,7 +160,6 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
       );
       return;
     }
-    draft.cancel();
     const result = controller.actions.setNodeDeviceBinding({
       nodeId: node.id,
       connectionId: activeConnection.id,
@@ -209,7 +186,6 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
       );
       return;
     }
-    draft.cancel();
     const result = controller.actions.clearNodeDeviceBinding({ nodeId: node.id });
     if (result.status === "failed") {
       setStatusMessage(null);
@@ -220,7 +196,7 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
     setStatusMessage(dbMsg.statusRemoved);
   }
 
-  const isBound = Boolean(binding || node.businessData.deviceInfo.isBound);
+  const isBound = Boolean(binding);
 
   return (
     <section className="ek-property-group ek-editor-react__panel-stack" aria-label={msg.title}>
@@ -430,50 +406,6 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
           </p>
         ) : null}
       </div>
-
-      <details className="ek-editor-react__ds-manual-details">
-        <summary>{msg.manualBinding}</summary>
-        <div className="ek-editor-react__panel-stack">
-          <DeviceCatalogPicker
-            key={`${node.id}:${epoch}`}
-            deviceId={node.businessData.deviceInfo.deviceId ?? ""}
-            name={node.businessData.deviceInfo.deviceName ?? ""}
-            editable={editable}
-            messages={msg}
-            onSelect={(item) => {
-              if (!editable) return;
-              const current = controller.getSnapshot().singleSelectedNode;
-              if (!current || current.id !== node.id) return;
-              draft.cancel();
-              controller.actions.patchNodeDeviceInfo({
-                id: current.id,
-                deviceId: item.deviceId,
-                deviceName: item.name?.trim() || current.businessData.deviceInfo.deviceName || "",
-              });
-            }}
-          />
-          {DEVICE_FIELDS.map((item) => (
-            <label key={item.field} className="ek-editor-react__field">
-              <FieldLabel>{msg[item.labelKey]}</FieldLabel>
-              <input
-                className="ek-editor-react__input"
-                type="text"
-                aria-label={msg[item.labelKey]}
-                disabled={!editable}
-                placeholder={
-                  item.field === "deviceId" ? msg.deviceIdPlaceholder : msg.deviceNamePlaceholder
-                }
-                value={draft.draft[item.field]}
-                onFocus={() => draft.onFocus(item.field)}
-                onChange={(event) => draft.onInput(item.field, event.currentTarget.value)}
-                onBlur={() => draft.onBlur(item.field)}
-                onKeyDown={(event) => draft.onKeyDown(event, item.field)}
-              />
-              {item.field === "deviceId" ? <HelperText>{msg.deviceIdHelper}</HelperText> : null}
-            </label>
-          ))}
-        </div>
-      </details>
     </section>
   );
 }

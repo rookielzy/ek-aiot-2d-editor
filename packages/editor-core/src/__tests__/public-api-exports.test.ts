@@ -29,7 +29,6 @@ describe("public api exports", () => {
     expect(core.validateDeviceEndpointResponse).toBeTypeOf("function");
     expect(core.projectDataSourceRuntimeValues).toBeTypeOf("function");
     expect(core.discoverDeviceRealtimeProperties).toBeTypeOf("function");
-    expect(core.deviceRealtimeToCatalogProperties).toBeTypeOf("function");
     expect(core.buildDataSourcesWorkspaceModel).toBeTypeOf("function");
     expect(core.buildDataConfigProblems).toBeTypeOf("function");
     expect(core.classifyDataConfigProblems).toBeTypeOf("function");

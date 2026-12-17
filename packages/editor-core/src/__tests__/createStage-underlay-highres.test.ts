@@ -862,7 +862,6 @@ describe("createStage zoom-adaptive high-resolution underlay rendering", () => {
           flowSpeed: 120,
         },
         businessData: {
-          deviceInfo: { isBound: false },
           dataBindings: [],
         },
       };

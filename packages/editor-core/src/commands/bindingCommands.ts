@@ -13,6 +13,12 @@ import {
 import type { DeepReadonly, DocumentCommand } from "./types";
 
 const DEFAULT_DATA_BINDING_NAME_FALLBACK = "New Binding";
+const BINDING_DEFAULT_OFFSET_Y = -20;
+const BINDING_ROW_STEP_Y = 22;
+const BINDING_COL_STEP_X = 120;
+const BINDING_OVERLAP_THRESHOLD_X = 90;
+const BINDING_OVERLAP_THRESHOLD_Y = 18;
+const BINDING_ROWS_PER_COLUMN = 4;
 
 export type AddNodeDataBindingCommandOutput = { readonly bindingId: string };
 
@@ -21,14 +27,72 @@ type DataBindingIntentValue = JsonIntentProjection<DataBindingItem>;
 type AddNodeDataBindingIntent = {
   readonly nodeId: string;
   readonly binding: DataBindingIntentValue;
+  readonly autoPosition: boolean;
 };
 
-type UpdateNodeDataBindingIntent = AddNodeDataBindingIntent;
+type UpdateNodeDataBindingIntent = {
+  readonly nodeId: string;
+  readonly binding: DataBindingIntentValue;
+};
 
 type RemoveNodeDataBindingIntent = {
   readonly nodeId: string;
   readonly bindingId: string;
 };
+
+export function computeNextDataBindingPosition(
+  node: DeepReadonly<Pick<NodeInstance, "visual">>,
+  existingBindings: readonly DeepReadonly<DataBindingItem>[],
+): { x: number; y: number } {
+  const isOccupied = (x: number, y: number): boolean =>
+    existingBindings.some(
+      (binding) =>
+        Math.abs(binding.relativeVisual.x - x) < BINDING_OVERLAP_THRESHOLD_X &&
+        Math.abs(binding.relativeVisual.y - y) < BINDING_OVERLAP_THRESHOLD_Y,
+    );
+
+  const height =
+    Number.isFinite(node.visual.height) && node.visual.height > 0 ? node.visual.height : 48;
+  const width =
+    Number.isFinite(node.visual.width) && node.visual.width > 0 ? node.visual.width : 48;
+
+  const candidates: Array<{ x: number; y: number }> = [];
+  // Prefer stacked rows above the node first.
+  for (let row = 0; row < BINDING_ROWS_PER_COLUMN; row += 1) {
+    candidates.push({ x: 0, y: BINDING_DEFAULT_OFFSET_Y - row * BINDING_ROW_STEP_Y });
+  }
+  // Then rows below the node.
+  for (let row = 0; row < BINDING_ROWS_PER_COLUMN; row += 1) {
+    candidates.push({ x: 0, y: Math.round(height + 8 + row * BINDING_ROW_STEP_Y) });
+  }
+  // Then rows to the right of the node.
+  for (let row = 0; row < BINDING_ROWS_PER_COLUMN; row += 1) {
+    candidates.push({ x: Math.round(width + 12), y: row * BINDING_ROW_STEP_Y });
+  }
+  // Additional columns above the node for dense measurement points.
+  for (let col = 1; col <= 6; col += 1) {
+    for (let row = 0; row < BINDING_ROWS_PER_COLUMN; row += 1) {
+      candidates.push({
+        x: col * BINDING_COL_STEP_X,
+        y: BINDING_DEFAULT_OFFSET_Y - row * BINDING_ROW_STEP_Y,
+      });
+    }
+  }
+
+  for (const candidate of candidates) {
+    if (!isOccupied(candidate.x, candidate.y)) {
+      return candidate;
+    }
+  }
+
+  const index = existingBindings.length;
+  const col = Math.floor(index / BINDING_ROWS_PER_COLUMN);
+  const row = index % BINDING_ROWS_PER_COLUMN;
+  return {
+    x: col * BINDING_COL_STEP_X,
+    y: BINDING_DEFAULT_OFFSET_Y - row * BINDING_ROW_STEP_Y,
+  };
+}
 
 export function createDefaultDataBindingWithIdentity(
   bindingId: string,
@@ -37,6 +101,8 @@ export function createDefaultDataBindingWithIdentity(
     readonly fallbackPropertyName?: string;
     readonly propertyId?: string;
     readonly unit?: string;
+    readonly showLabel?: boolean;
+    readonly relativeVisual?: Partial<DataBindingItem["relativeVisual"]>;
   } = {},
 ): DataBindingItem {
   const resolvedPropertyName =
@@ -46,20 +112,25 @@ export function createDefaultDataBindingWithIdentity(
         ? params.fallbackPropertyName
         : DEFAULT_DATA_BINDING_NAME_FALLBACK;
 
+  const rv = params.relativeVisual;
   return normalizeDataBindingItem({
     id: requireNonBlankIdentity(bindingId, "Binding ID"),
     propertyId: params.propertyId ?? "",
     propertyName: resolvedPropertyName,
     relativeVisual: {
-      x: 0,
-      y: -20,
-      fontSize: 13,
-      fill: "#0f172a",
-      fontFamily: "Arial",
-      align: "left",
-      visible: true,
+      x: typeof rv?.x === "number" && Number.isFinite(rv.x) ? rv.x : 0,
+      y: typeof rv?.y === "number" && Number.isFinite(rv.y) ? rv.y : BINDING_DEFAULT_OFFSET_Y,
+      fontSize: typeof rv?.fontSize === "number" && Number.isFinite(rv.fontSize) ? rv.fontSize : 13,
+      fill: typeof rv?.fill === "string" ? rv.fill : "#0f172a",
+      fontFamily: typeof rv?.fontFamily === "string" ? rv.fontFamily : "Arial",
+      align: rv?.align ?? "left",
+      visible: typeof rv?.visible === "boolean" ? rv.visible : true,
     },
-    format: { unit: params.unit ?? "", precision: 1 },
+    format: {
+      unit: params.unit ?? "",
+      precision: 1,
+      ...(typeof params.showLabel === "boolean" ? { showLabel: params.showLabel } : {}),
+    },
   });
 }
 
@@ -86,11 +157,18 @@ export function resolveNodesWithAddedDataBinding(
     return undefined;
   }
 
+  const nextBinding = cloneDataBindingItem(intent.binding);
+  if (intent.autoPosition) {
+    const pos = computeNextDataBindingPosition(node, node.businessData.dataBindings);
+    nextBinding.relativeVisual.x = pos.x;
+    nextBinding.relativeVisual.y = pos.y;
+  }
+
   const nextNode: NodeInstance = {
     ...node,
     businessData: {
       ...node.businessData,
-      dataBindings: [...node.businessData.dataBindings, cloneDataBindingItem(intent.binding)],
+      dataBindings: [...node.businessData.dataBindings, nextBinding],
     },
   };
   return replaceNodeAt(nodes, nodeIndex, nextNode);
@@ -151,12 +229,20 @@ export function createAddNodeDataBindingCommand(input: {
   readonly fallbackPropertyName?: string;
   readonly propertyId?: string;
   readonly unit?: string;
+  readonly showLabel?: boolean;
+  readonly relativeVisual?: Partial<DataBindingItem["relativeVisual"]>;
 }): DocumentCommand<AddNodeDataBindingCommandOutput> {
   const nodeId = requireNonBlankIdentity(input.nodeId, "Node ID");
   const bindingId = allocateCommandIdentity("Binding ID");
+  const hasExplicitPosition =
+    typeof input.relativeVisual?.x === "number" &&
+    Number.isFinite(input.relativeVisual.x) &&
+    typeof input.relativeVisual?.y === "number" &&
+    Number.isFinite(input.relativeVisual.y);
   const intent: AddNodeDataBindingIntent = {
     nodeId,
     binding: createDefaultDataBindingWithIdentity(bindingId, input),
+    autoPosition: !hasExplicitPosition,
   };
 
   return issueDocumentCommand({ type: "node.binding.add" }, intent, (draft, frozenIntent) => {

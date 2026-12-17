@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   collectBoundDataConnectionIds,
-  deviceRealtimeToCatalogProperties,
   discoverDeviceRealtimeProperties,
   projectDataSourceRuntimeValues,
   type DataConnection,
@@ -11,7 +10,6 @@ import {
 } from "../index";
 import { collectRequiredBindingKeys } from "../../runtime/requiredBindingKeys";
 import { formatBindingRuntimeText } from "../../stage/bindingText";
-import { resolveRuntimeVisualRuleColor } from "../../stage/createStage/runtimeVisualRules";
 import { EditorMode } from "../../types/interaction";
 import {
   CanvasSizeMode,
@@ -100,7 +98,7 @@ function createBindingItem(
   };
 }
 
-function createDeviceNode(id: string, deviceId?: string): NodeInstance {
+function createDeviceNode(id: string): NodeInstance {
   return {
     id,
     type: "rect",
@@ -120,32 +118,7 @@ function createDeviceNode(id: string, deviceId?: string): NodeInstance {
       stroke: "#334155",
       strokeWidth: 2,
     },
-    runtimeStyle: {
-      visualRules: [
-        {
-          id: "r-status",
-          propertyId: "runningStatus",
-          target: "stroke",
-          mode: "enum",
-          cases: [
-            { when: 1, value: "#22c55e" },
-            { when: 2, value: "#ef4444" },
-          ],
-        },
-        {
-          id: "r-temp",
-          propertyId: "temp",
-          target: "fill",
-          mode: "threshold",
-          cases: [
-            { when: { min: 50 }, value: "#dc2626" },
-            { when: { max: 49.9 }, value: "#3b82f6" },
-          ],
-        },
-      ],
-    },
     businessData: {
-      deviceInfo: deviceId ? { isBound: true, deviceId } : { isBound: false },
       dataBindings: [
         createBindingItem("b-status", "runningStatus", "Status", "", 0),
         createBindingItem("b-temp", "temp", "Temp", "°C", 1),
@@ -248,15 +221,14 @@ describe("runtime-bridge multi-connection isolation & property discovery", () =>
       mode: "Manual",
     });
 
-    // Text overlay uses enum labels while visual rules use raw typed values!
-    const nodeA = createDeviceNode("node-a", "pump-01");
-    const nodeB = createDeviceNode("node-b", "pump-01");
+    // Text overlay uses enum labels and respects showLabel
+    const nodeA = createDeviceNode("node-a");
+    const nodeB = createDeviceNode("node-b");
 
     const formatNode = (node: NodeInstance) =>
       node.businessData.dataBindings.map((binding) =>
         formatBindingRuntimeText({
           mode: EditorMode.DISPLAY,
-          deviceId: node.businessData.deviceInfo.deviceId,
           binding,
           bindingValues: projected.bindingValues,
           nodeValues: projected.nodeBindingValues[node.id],
@@ -267,43 +239,105 @@ describe("runtime-bridge multi-connection isolation & property discovery", () =>
     expect(formatNode(nodeA)).toEqual(["Status: Running", "Temp: 28.5 °C", "Mode: Automatic"]);
     expect(formatNode(nodeB)).toEqual(["Status: Fault", "Temp: 78.2 °C", "Mode: Manual"]);
 
+    const hiddenLabelBinding: DataBindingItem = {
+      ...nodeA.businessData.dataBindings[1]!,
+      format: { ...nodeA.businessData.dataBindings[1]!.format, showLabel: false },
+    };
     expect(
-      resolveRuntimeVisualRuleColor(
-        projected.bindingValues,
-        nodeA,
-        "stroke",
-        projected.nodeBindingValues[nodeA.id],
-      ),
-    ).toBe("#22c55e");
-    expect(
-      resolveRuntimeVisualRuleColor(
-        projected.bindingValues,
-        nodeA,
-        "fill",
-        projected.nodeBindingValues[nodeA.id],
-      ),
-    ).toBe("#3b82f6");
+      formatBindingRuntimeText({
+        mode: EditorMode.DISPLAY,
+        binding: hiddenLabelBinding,
+        bindingValues: projected.bindingValues,
+        nodeValues: projected.nodeBindingValues["node-a"],
+        nodeEnumLabels: projected.nodeEnumLabels["node-a"],
+      }),
+    ).toBe("28.5 °C");
+  });
 
-    expect(
-      resolveRuntimeVisualRuleColor(
-        projected.bindingValues,
-        nodeB,
-        "stroke",
-        projected.nodeBindingValues[nodeB.id],
-      ),
-    ).toBe("#ef4444");
-    expect(
-      resolveRuntimeVisualRuleColor(
-        projected.bindingValues,
-        nodeB,
-        "fill",
-        projected.nodeBindingValues[nodeB.id],
-      ),
-    ).toBe("#dc2626");
+  it("isolates pipe flowBinding and flowSpeedBinding across connections while preserving host overlay", () => {
+    const dataSources: EditorDataSources = {
+      connections: {
+        "conn-a": createConnection("conn-a"),
+        "conn-b": createConnection("conn-b"),
+      },
+      bindings: {},
+    };
+    const makePipe = (id: string, connectionId: string): NodeInstance => ({
+      id,
+      type: "pipe_path",
+      name: id,
+      visual: {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 10,
+        rotation: 0,
+        zIndex: 1,
+        scaleX: 1,
+        scaleY: 1,
+        opacity: 1,
+        visible: true,
+        fill: "#000000",
+        stroke: "#0f172a",
+        strokeWidth: 4,
+      },
+      geometryData: {
+        kind: "pipe_path",
+        points: [
+          { x: 0, y: 5 },
+          { x: 100, y: 5 },
+        ],
+        cornerRadius: 0,
+        dashed: false,
+        arrowStart: false,
+        arrowEnd: false,
+        flowEnabled: true,
+        flowBinding: { connectionId, deviceId: "pump-01", propertyId: "runningStatus" },
+        flowSpeedMode: "value",
+        flowSpeedBinding: { connectionId, deviceId: "pump-01", propertyId: "speed" },
+      },
+      businessData: { dataBindings: [] },
+    });
+
+    const pipeA = makePipe("pipe-a", "conn-a");
+    const pipeB = makePipe("pipe-b", "conn-b");
+    expect(collectBoundDataConnectionIds({ dataSources, nodes: [pipeA, pipeB] })).toEqual([
+      "conn-a",
+      "conn-b",
+    ]);
+
+    const projected = projectDataSourceRuntimeValues({
+      snapshot: { dataSources, nodes: [pipeA, pipeB] },
+      realtimeByConnectionId: {
+        "conn-a": createReadyState("conn-a", [
+          {
+            deviceId: "pump-01",
+            runningStatus: 1,
+            runningStatusEnum: [],
+            data: [{ key: "speed", desc: "Speed", value: 240, valueType: "number" }],
+          },
+        ]),
+        "conn-b": createReadyState("conn-b", [
+          {
+            deviceId: "pump-01",
+            runningStatus: 0,
+            runningStatusEnum: [],
+            data: [],
+          },
+        ]),
+      },
+      hostBindingValues: {
+        "pump-01:speed": 88,
+      },
+    });
+
+    expect(projected.pipeBindingValues["pipe-a"]).toEqual({ flow: 1, speed: 240 });
+    // conn-b has runningStatus=0, no speed -> falls back to hostBindingValues (88), NOT conn-a (240)
+    expect(projected.pipeBindingValues["pipe-b"]).toEqual({ flow: 0, speed: 88 });
   });
 
   it("falls back to flat bindingValues when nodeBindingValues is omitted (1-arg backwards compatibility)", () => {
-    const node = createDeviceNode("node-manual", "manual-dev");
+    const node = createDeviceNode("node-manual");
     const flatValues = {
       "manual-dev:runningStatus": 1,
       "manual-dev:temp": 60,
@@ -313,17 +347,15 @@ describe("runtime-bridge multi-connection isolation & property discovery", () =>
     const rendered = node.businessData.dataBindings.map((binding) =>
       formatBindingRuntimeText({
         mode: EditorMode.DISPLAY,
-        deviceId: node.businessData.deviceInfo.deviceId,
+        deviceId: "manual-dev",
         binding,
         bindingValues: flatValues,
       }),
     );
     expect(rendered).toEqual(["Status: 1", "Temp: 60.0 °C", "Mode: eco"]);
-    expect(resolveRuntimeVisualRuleColor(flatValues, node, "stroke")).toBe("#22c55e");
-    expect(resolveRuntimeVisualRuleColor(flatValues, node, "fill")).toBe("#dc2626");
   });
 
-  it("discovers properties and projects them to 2D CatalogProperty entries with runningStatus first", () => {
+  it("discovers properties with sample values and runningStatus first", () => {
     const device: DataDeviceRealtimeItem = {
       deviceId: "chiller-01",
       runningStatus: 1,
@@ -339,46 +371,35 @@ describe("runtime-bridge multi-connection isolation & property discovery", () =>
     };
 
     const discovered = discoverDeviceRealtimeProperties(device);
-    expect(discovered.map((item) => item.key)).toEqual(["runningStatus", "powerKw", "alarm"]);
-    expect(discovered[0]).toEqual({
-      key: "runningStatus",
-      label: "Running status",
-      source: "runningStatus",
-      valueType: "number",
-      unit: null,
-      enumEntries: [
-        { value: 0, desc: "Off" },
-        { value: 1, desc: "On" },
-      ],
-    });
-
-    const catalogProps = deviceRealtimeToCatalogProperties(device, {
-      runningStatusLabel: "运行状态",
-    });
-    expect(catalogProps).toEqual([
+    expect(discovered).toEqual([
       {
-        propertyId: "runningStatus",
-        name: "运行状态",
+        key: "runningStatus",
+        label: "Running status",
         source: "runningStatus",
         valueType: "number",
+        unit: null,
+        value: 1,
         enumEntries: [
           { value: 0, desc: "Off" },
           { value: 1, desc: "On" },
         ],
       },
       {
-        propertyId: "powerKw",
-        name: "Active Power",
-        unit: "kW",
+        key: "powerKw",
+        label: "Active Power",
         source: "data",
         valueType: "number",
+        unit: "kW",
+        value: 145.6,
         enumEntries: [],
       },
       {
-        propertyId: "alarm",
-        name: "Alarm Active",
+        key: "alarm",
+        label: "Alarm Active",
         source: "data",
         valueType: "boolean",
+        unit: null,
+        value: false,
         enumEntries: [],
       },
     ]);
@@ -469,7 +490,7 @@ describe("runtime-bridge multi-connection isolation & property discovery", () =>
 
     expect(projectedErr.nodeBindingValues["node-b"]).toEqual({ customHost: 7 });
 
-    const nodeB = createDeviceNode("node-b", "pump-1");
+    const nodeB = createDeviceNode("node-b");
     nodeB.businessData.dataBindings.push(
       createBindingItem("b-pressure", "pressure", "Pressure", "bar", 1),
     );
@@ -483,22 +504,6 @@ describe("runtime-bridge multi-connection isolation & property discovery", () =>
         nodeEnumLabels: projectedErr.nodeEnumLabels["node-b"],
       }),
     ).toBe("Temp: -- °C");
-    expect(
-      resolveRuntimeVisualRuleColor(
-        projectedErr.bindingValues,
-        nodeB,
-        "fill",
-        projectedErr.nodeBindingValues["node-b"],
-      ),
-    ).toBeNull();
-    expect(
-      resolveRuntimeVisualRuleColor(
-        projectedErr.bindingValues,
-        nodeB,
-        "stroke",
-        projectedErr.nodeBindingValues["node-b"],
-      ),
-    ).toBeNull();
 
     // Case 2: conn-b is ready with only temp=12 (no pressure) -> pressure must NOT leak from conn-a
     const recordBPartial: DataDeviceRealtimeItem = {

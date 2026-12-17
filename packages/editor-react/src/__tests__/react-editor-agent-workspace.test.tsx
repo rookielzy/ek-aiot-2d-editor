@@ -1065,7 +1065,7 @@ function topologyClarificationDocument(): EditorDocument {
         outward: { x: role === "outlet" ? 1 : -1, y: 0 },
       },
     ],
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   });
   return {
     schemaVersion: EditorSchemaVersion,

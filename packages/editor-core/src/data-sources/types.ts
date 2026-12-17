@@ -163,5 +163,5 @@ export interface DataConnectionValidationResult {
 
 export interface DataConnectionReferenceCounts {
   bindingCount: number;
-  dataDisplayCount: number;
+  pipeBindingCount: number;
 }

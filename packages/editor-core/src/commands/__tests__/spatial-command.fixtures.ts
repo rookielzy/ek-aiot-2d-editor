@@ -6,7 +6,6 @@ import type {
   MaterialItem,
   NodeInstance,
   PipeGeometryData,
-  RuntimeVisualRule,
 } from "../../types/schema";
 import { buildDocument, buildNode as buildFixtureNode } from "./command-manager.fixtures";
 
@@ -35,18 +34,7 @@ export const SPATIAL_COMMAND_IDS = {
   pipe: "pipe-created",
   pastedNode: "node-pasted",
   pastedBinding: "binding-pasted",
-  pastedRule: "rule-pasted",
 } as const;
-
-function buildRule(id: string): RuntimeVisualRule {
-  return {
-    id,
-    propertyId: "temperature",
-    target: "fill",
-    mode: "threshold",
-    cases: [{ when: { min: 30 }, value: "#dc2626" }],
-  };
-}
 
 function buildSpatialNode(params: {
   readonly id: string;
@@ -107,7 +95,6 @@ export function buildSpatialDocument(): EditorDocument {
     zIndex: 10,
   });
   rect.businessData = {
-    deviceInfo: { isBound: true, deviceId: "device-a", deviceName: "Device A" },
     dataBindings: [
       {
         id: "binding-a",
@@ -126,7 +113,6 @@ export function buildSpatialDocument(): EditorDocument {
       },
     ],
   };
-  rect.runtimeStyle = { visualRules: [buildRule("rule-a")] };
 
   const circle = buildSpatialNode({
     id: "circle-b",
@@ -146,7 +132,13 @@ export function buildSpatialDocument(): EditorDocument {
     height: 50,
     zIndex: 30,
   });
-  return { ...buildDocument(), nodes: [rect, circle, buildSpatialPipeNode(), image] };
+  const doc = buildDocument();
+  doc.dataSources.bindings["rect-a"] = {
+    nodeId: "rect-a",
+    connectionId: "conn-spatial",
+    deviceId: "device-a",
+  };
+  return { ...doc, nodes: [rect, circle, buildSpatialPipeNode(), image] };
 }
 
 export function buildSpatialMaterials(): MaterialItem[] {
@@ -166,7 +158,6 @@ export function buildSpatialClipboardNodes(): NodeInstance[] {
   source.id = "clipboard-source";
   source.visual = { ...source.visual, x: 320, y: 180, zIndex: 4 };
   source.businessData.dataBindings[0]!.id = "clipboard-binding";
-  source.runtimeStyle!.visualRules![0]!.id = "clipboard-rule";
   return [source];
 }
 

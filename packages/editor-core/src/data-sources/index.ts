@@ -130,7 +130,7 @@ export {
 export type {
   DataBindingReference,
   DataConnectionReferenceModel,
-  DataDisplayReference,
+  DataPipeBindingReference,
 } from "./references";
 export { evaluateDataResponse, parseDataIsoDateTime } from "./response";
 export type {
@@ -144,12 +144,10 @@ export type {
 } from "./response";
 export {
   collectBoundDataConnectionIds,
-  deviceRealtimeToCatalogProperties,
   discoverDeviceRealtimeProperties,
   projectDataSourceRuntimeValues,
 } from "./runtime-bridge";
 export type {
-  DeviceRealtimeCatalogProperty,
   DiscoveredDeviceRealtimeProperty,
   ProjectDataSourceRuntimeValuesInput,
   ProjectedDataSourceRuntimeValues,

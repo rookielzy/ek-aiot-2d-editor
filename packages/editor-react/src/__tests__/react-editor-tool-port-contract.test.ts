@@ -79,7 +79,7 @@ function node(id: string, type: string, name: string, x: number): NodeInstance {
               ],
             }
           : {}),
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 

@@ -7,7 +7,12 @@ import { getMaterialDragPayload } from "../materials/dnd";
 import { useEditorScopedOwner, useEditorScopedStore } from "../stores/editorStoreContext";
 import { getEditorStoreRuntime } from "../stores/editorStoreRuntime";
 import { EditorMode, type EditorMode as EditorModeValue } from "../types/interaction";
-import type { BindingValues, NodeBindingEnumLabels, NodeBindingValues } from "../types/runtime";
+import type {
+  BindingValues,
+  NodeBindingEnumLabels,
+  NodeBindingValues,
+  PipeBindingValues,
+} from "../types/runtime";
 import type { MaterialItem } from "../types/schema";
 import type {
   ConnectionPortEditIntent,
@@ -23,6 +28,7 @@ const props = defineProps<{
   bindingValues: BindingValues;
   nodeBindingValues?: NodeBindingValues;
   nodeEnumLabels?: NodeBindingEnumLabels;
+  pipeBindingValues?: PipeBindingValues;
   connectionPortEditTarget?: ConnectionPortEditTarget | null;
   underlayRenderer?: UnderlayRenderer | null;
   resolveUnderlaySrc?: ResolveUnderlaySrc | null;
@@ -100,6 +106,7 @@ function syncLatestCanonical(force: { canvas?: boolean; nodes?: boolean } = {}):
       bindingValues: props.bindingValues,
       nodeBindingValues: props.nodeBindingValues,
       nodeEnumLabels: props.nodeEnumLabels,
+      pipeBindingValues: props.pipeBindingValues,
       materials: materials.value,
     },
     uiTheme: stageUiTheme.value,
@@ -309,6 +316,7 @@ watch(
     () => props.bindingValues,
     () => props.nodeBindingValues,
     () => props.nodeEnumLabels,
+    () => props.pipeBindingValues,
     () => props.mode,
     stageUiTheme,
     stageUiMessages,

@@ -34,7 +34,7 @@ function buildNode(id: string, type = "rect", zIndex = 0): NodeInstance {
       stroke: "#000000",
       strokeWidth: 0,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
   if (type === "pipe_path") {
     node.geometryData = {

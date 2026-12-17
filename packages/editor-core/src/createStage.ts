@@ -5,7 +5,12 @@ import {
   type TopologicalConnection,
 } from "./types/schema";
 import { EditorMode, EditorTool, type SnappingConfig } from "./types/interaction";
-import type { BindingValues, NodeBindingEnumLabels, NodeBindingValues } from "./types/runtime";
+import type {
+  BindingValues,
+  NodeBindingEnumLabels,
+  NodeBindingValues,
+  PipeBindingValues,
+} from "./types/runtime";
 import { MIN_NODE_SIZE } from "./utils/render";
 import { isInstanceConnectionPortEditableNode } from "./commands/connectionPortCommands";
 import type { NodeRenderRef, StageSize } from "./stage/types";
@@ -378,7 +383,6 @@ export function createStage(
   const runtimeDisplay = createRuntimeDisplay({
     nodeIdToRender,
     nodeIdToNode,
-    resolveRenderTypeForNodeType: material.resolveRenderTypeForNodeType,
     worldLayer,
     getMode: modeTool.getMode,
     pipeFlowOverlayDash: PIPE_FLOW_OVERLAY_DASH,
@@ -657,8 +661,16 @@ export function createStage(
     nextBindingValues: BindingValues,
     nextNodeBindingValues?: NodeBindingValues,
     nextNodeEnumLabels?: NodeBindingEnumLabels,
+    nextPipeBindingValues?: PipeBindingValues,
   ): void {
-    if (nextNodeEnumLabels !== undefined) {
+    if (nextPipeBindingValues !== undefined) {
+      runtimeDisplay.setBindingValues(
+        nextBindingValues,
+        nextNodeBindingValues,
+        nextNodeEnumLabels,
+        nextPipeBindingValues,
+      );
+    } else if (nextNodeEnumLabels !== undefined) {
       runtimeDisplay.setBindingValues(nextBindingValues, nextNodeBindingValues, nextNodeEnumLabels);
     } else if (nextNodeBindingValues !== undefined) {
       runtimeDisplay.setBindingValues(nextBindingValues, nextNodeBindingValues);

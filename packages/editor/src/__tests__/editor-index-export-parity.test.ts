@@ -114,9 +114,6 @@ describe("editor index export parity", () => {
     expect(editorIndex.createEmptyDataSources).toBe(core.createEmptyDataSources);
     expect(editorIndex.projectDataSourceRuntimeValues).toBe(core.projectDataSourceRuntimeValues);
     expect(editorIndex.collectBoundDataConnectionIds).toBe(core.collectBoundDataConnectionIds);
-    expect(editorIndex.deviceRealtimeToCatalogProperties).toBe(
-      core.deviceRealtimeToCatalogProperties,
-    );
     expect(editorIndex.createCreateDataConnectionCommand).toBe(
       core.createCreateDataConnectionCommand,
     );

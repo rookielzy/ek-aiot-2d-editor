@@ -40,7 +40,7 @@ function createNode(
       stroke: "#000000",
       strokeWidth: 1,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 
@@ -191,13 +191,6 @@ describe("editor controller command catalog", () => {
     const events: DocumentChangeEvent[] = [];
     controller.subscribeDocumentChanges((event) => events.push(event));
 
-    expect(
-      controller.actions.patchNodeDeviceInfo({
-        id: "text-1",
-        deviceId: "device-1",
-        deviceName: "Device",
-      }),
-    ).toEqual({ status: "changed" });
     expect(controller.actions.patchNodeText({ id: "text-1", text: "Updated" })).toEqual({
       status: "changed",
     });
@@ -217,20 +210,6 @@ describe("editor controller command catalog", () => {
         nodeId: "text-1",
         bindingId: binding.output.bindingId,
       }),
-    ).toEqual({ status: "changed" });
-
-    const rule = controller.actions.addNodeVisualRule({ nodeId: "text-1", target: "fill" });
-    if (rule.status !== "changed" || !rule.output) throw new Error("Missing rule output");
-    const ruleDraft = controller
-      .exportDocument()
-      .nodes[0]?.runtimeStyle?.visualRules?.find((item) => item.id === rule.output?.ruleId);
-    if (!ruleDraft) throw new Error("Missing rule");
-    ruleDraft.propertyId = "temperature";
-    expect(controller.actions.patchNodeVisualRule({ nodeId: "text-1", rule: ruleDraft })).toEqual({
-      status: "changed",
-    });
-    expect(
-      controller.actions.removeNodeVisualRule({ nodeId: "text-1", ruleId: rule.output.ruleId }),
     ).toEqual({ status: "changed" });
 
     const created = controller.actions.createDataConnection({
@@ -295,14 +274,10 @@ describe("editor controller command catalog", () => {
     ).toEqual({ status: "changed" });
 
     expect(changedCommandTypes(events)).toEqual([
-      "node.set-device-info",
       "node.set-text",
       "node.binding.add",
       "node.binding.update",
       "node.binding.remove",
-      "node.visual-rule.add",
-      "node.visual-rule.update",
-      "node.visual-rule.remove",
       "data-source.connection.create",
       "data-source.connection.update",
       "data-source.connection.duplicate",
@@ -416,7 +391,7 @@ describe("editor controller command catalog", () => {
       }),
     ).toEqual({ status: "no-op" });
     expect(
-      controller.actions.patchNodeDeviceInfo({ id: "", deviceId: "d", deviceName: "Device" }),
+      controller.actions.setNodeDeviceBinding({ nodeId: "", connectionId: "c1", deviceId: "d" }),
     ).toMatchObject({ status: "failed", reason: "invalid-command" });
 
     expect(documentListener).toHaveBeenCalledTimes(eventCount);

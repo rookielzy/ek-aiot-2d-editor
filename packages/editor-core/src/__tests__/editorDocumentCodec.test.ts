@@ -132,7 +132,7 @@ describe("parseEditorDocumentJson", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    expect(result.value.schemaVersion).toBe(4);
+    expect(result.value.schemaVersion).toBe(5);
     expect(result.value.topologicalConnections).toEqual([]);
     expect(result.value.dataSources).toEqual({ connections: {}, bindings: {} });
     expect(result.value).not.toHaveProperty("runtimeDatasets");
@@ -384,9 +384,184 @@ describe("parseEditorDocumentJson", () => {
     expect(result.value.nodes).toHaveLength(1);
 
     const node = result.value.nodes[0];
-    expect(node?.runtimeStyle?.visualRules?.[0]?.target).toBe("fill");
+    expect(node).not.toHaveProperty("runtimeStyle");
+    expect(node?.businessData).not.toHaveProperty("deviceInfo");
     expect(node?.businessData.dataBindings[0]?.propertyId).toBe("temp");
     expect(result.value.dataSources).toEqual({ connections: {}, bindings: {} });
+  });
+
+  it("自动将 v4 文档无损迁移到 v5：保留已绑定节点测点并静默剥离历史规则、deviceInfo、孤立测点与旧管道键", () => {
+    const v4Doc = buildValidDocument();
+    v4Doc.schemaVersion = 4;
+    v4Doc.dataSources = buildDataSources();
+    const nodes = v4Doc.nodes as Array<Record<string, unknown>>;
+    // Add an unbound node with orphan dataBindings and a pipe with legacy flowBindingKey
+    nodes.push(
+      {
+        id: "orphan-node",
+        type: "rect",
+        name: "Orphan",
+        visual: {
+          x: 0,
+          y: 0,
+          width: 40,
+          height: 40,
+          rotation: 0,
+          zIndex: 2,
+          scaleX: 1,
+          scaleY: 1,
+          opacity: 1,
+          visible: true,
+          fill: "#ffffff",
+          stroke: "#000000",
+          strokeWidth: 1,
+        },
+        businessData: {
+          deviceInfo: { isBound: true, deviceId: "legacy-manual" },
+          dataBindings: [
+            {
+              id: "orphan-b1",
+              propertyId: "p1",
+              propertyName: "P1",
+              relativeVisual: {
+                x: 0,
+                y: 0,
+                fontSize: 12,
+                fill: "#000000",
+                fontFamily: "Arial",
+                align: "left",
+                visible: true,
+              },
+              format: { unit: "", precision: 0 },
+            },
+          ],
+        },
+      },
+      {
+        id: "legacy-pipe",
+        type: "pipe_path",
+        name: "Legacy Pipe",
+        visual: {
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 10,
+          rotation: 0,
+          zIndex: 3,
+          scaleX: 1,
+          scaleY: 1,
+          opacity: 1,
+          visible: true,
+          fill: "#000000",
+          stroke: "#0f172a",
+          strokeWidth: 4,
+        },
+        geometryData: {
+          kind: "pipe_path",
+          points: [
+            { x: 0, y: 5 },
+            { x: 100, y: 5 },
+          ],
+          cornerRadius: 0,
+          dashed: false,
+          arrowStart: false,
+          arrowEnd: false,
+          flowEnabled: true,
+          flowBindingKey: "dev-1:status",
+          flowActiveValues: [1],
+          flowSpeedMode: "value",
+          flowSpeed: 100,
+          flowSpeedBindingKey: "dev-1:speed",
+        },
+        businessData: { dataBindings: [] },
+      },
+    );
+
+    const result = parseEditorDocumentJson(JSON.stringify(v4Doc));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.value.schemaVersion).toBe(5);
+    expect(result.value.dataSources.connections["conn-1"]).toBeDefined();
+    expect(result.value.dataSources.bindings["node-1"]?.deviceId).toBe("device-1");
+    // Bound node keeps its dataBindings, runtimeStyle and deviceInfo are stripped
+    const boundNode = result.value.nodes.find((n) => n.id === "node-1");
+    expect(boundNode?.businessData.dataBindings).toHaveLength(1);
+    expect(boundNode).not.toHaveProperty("runtimeStyle");
+    expect(boundNode?.businessData).not.toHaveProperty("deviceInfo");
+    // Unbound node's orphan dataBindings are silently stripped
+    const orphanNode = result.value.nodes.find((n) => n.id === "orphan-node");
+    expect(orphanNode?.businessData.dataBindings).toEqual([]);
+    // Pipe legacy string keys are silently stripped while flowEnabled/flowActiveValues/flowSpeed are preserved
+    const pipeNode = result.value.nodes.find((n) => n.id === "legacy-pipe");
+    expect(pipeNode?.geometryData).toMatchObject({
+      kind: "pipe_path",
+      flowEnabled: true,
+      flowActiveValues: [1],
+      flowSpeedMode: "value",
+      flowSpeed: 100,
+    });
+    expect(pipeNode?.geometryData).not.toHaveProperty("flowBindingKey");
+    expect(pipeNode?.geometryData).not.toHaveProperty("flowSpeedBindingKey");
+  });
+
+  it("v5 严格校验管道 flowBinding / flowSpeedBinding 引用连接存在及标识合法性", () => {
+    const doc = buildValidDocument();
+    doc.dataSources = buildDataSources();
+    const pipe: Record<string, unknown> = {
+      id: "pipe-v5",
+      type: "pipe_path",
+      name: "Pipe V5",
+      visual: {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 10,
+        rotation: 0,
+        zIndex: 2,
+        scaleX: 1,
+        scaleY: 1,
+        opacity: 1,
+        visible: true,
+        fill: "#000000",
+        stroke: "#0f172a",
+        strokeWidth: 4,
+      },
+      geometryData: {
+        kind: "pipe_path",
+        points: [
+          { x: 0, y: 5 },
+          { x: 100, y: 5 },
+        ],
+        cornerRadius: 0,
+        dashed: false,
+        arrowStart: false,
+        arrowEnd: false,
+        flowEnabled: true,
+        flowBinding: { connectionId: "missing-conn", deviceId: "dev-1", propertyId: "status" },
+      },
+      businessData: { dataBindings: [] },
+    };
+    (doc.nodes as Array<Record<string, unknown>>).push(pipe);
+
+    const missingConnRes = parseEditorDocumentJson(JSON.stringify(doc));
+    expect(missingConnRes.ok).toBe(false);
+
+    (pipe.geometryData as Record<string, unknown>).flowBinding = {
+      connectionId: "conn-1",
+      deviceId: "bad:device",
+      propertyId: "status",
+    };
+    const colonRes = parseEditorDocumentJson(JSON.stringify(doc));
+    expect(colonRes.ok).toBe(false);
+
+    (pipe.geometryData as Record<string, unknown>).flowBinding = {
+      connectionId: "conn-1",
+      deviceId: "dev-1",
+      propertyId: "status",
+    };
+    const validRes = parseEditorDocumentJson(JSON.stringify(doc));
+    expect(validRes.ok).toBe(true);
   });
 
   it("解析后的合法文档可直接创建可撤销 replacement command", () => {
@@ -408,18 +583,22 @@ describe("parseEditorDocumentJson", () => {
 
   it("严格 decode 后返回 normalized canonical shape", () => {
     const input = buildValidDocument();
+    input.dataSources = buildDataSources();
     const node = (input.nodes as Array<Record<string, unknown>>)[0];
     if (!node) throw new Error("Expected node fixture");
     const businessData = node.businessData as Record<string, unknown>;
     const binding = (businessData.dataBindings as Array<Record<string, unknown>>)[0];
-    const runtimeStyle = node.runtimeStyle as Record<string, unknown>;
-    const rule = (runtimeStyle.visualRules as Array<Record<string, unknown>>)[0];
-    if (!binding || !rule) throw new Error("Expected runtime fixture");
+    if (!binding) throw new Error("Expected runtime fixture");
 
     binding.propertyId = " temp ";
     binding.propertyName = " Temperature ";
-    binding.format = { unit: " C ", precision: 1, prefix: "", suffix: " suffix " };
-    rule.propertyId = " temp ";
+    binding.format = {
+      unit: " C ",
+      precision: 1,
+      prefix: "",
+      suffix: " suffix ",
+      showLabel: false,
+    };
 
     const result = parseEditorDocumentJson(JSON.stringify(input));
     expect(result.ok).toBe(true);
@@ -427,16 +606,16 @@ describe("parseEditorDocumentJson", () => {
 
     const parsedNode = result.value.nodes[0];
     const parsedBinding = parsedNode?.businessData.dataBindings[0];
-    const parsedRule = parsedNode?.runtimeStyle?.visualRules?.[0];
     expect(parsedBinding?.propertyId).toBe("temp");
     expect(parsedBinding?.propertyName).toBe("Temperature");
     expect(parsedBinding?.format.unit).toBe("C");
     expect(parsedBinding?.format).not.toHaveProperty("prefix");
     expect(parsedBinding?.format.suffix).toBe("suffix");
-    expect(parsedRule?.propertyId).toBe("temp");
+    expect(parsedBinding?.format.showLabel).toBe(false);
+    expect(parsedNode).not.toHaveProperty("runtimeStyle");
   });
 
-  it("能解析 dataSources 并同步节点 deviceInfo（不保留陈旧 deviceName）", () => {
+  it("能解析 dataSources 并保留节点绑定（不含历史 deviceInfo）", () => {
     const doc = buildValidDocument();
     doc.dataSources = buildDataSources();
 
@@ -457,10 +636,7 @@ describe("parseEditorDocumentJson", () => {
       connectionId: "conn-1",
       deviceId: "device-1",
     });
-    expect(result.value.nodes[0]?.businessData.deviceInfo).toEqual({
-      isBound: true,
-      deviceId: "device-1",
-    });
+    expect(result.value.nodes[0]?.businessData).not.toHaveProperty("deviceInfo");
   });
 
   it("允许悬空 connectionId 引用以便由 config-problems 提示修复", () => {

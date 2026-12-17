@@ -2,9 +2,6 @@ import {
   CanvasSizeMode,
   EditorSchemaVersion,
   PipeFlowSpeedMode,
-  RuntimeVisualRuleMode,
-  RuntimeVisualRuleTarget,
-  createEmptyDataSources,
   type BindingRuntimeValue,
   type BindingValues,
   type DataBindingItem,
@@ -92,7 +89,22 @@ function createDataBinding(params: {
 const sampleDocument: EditorDocument = {
   schemaVersion: EditorSchemaVersion,
   topologicalConnections: [],
-  dataSources: createEmptyDataSources(),
+  dataSources: {
+    connections: {
+      "demo-conn": {
+        id: "demo-conn",
+        name: "Demo Telemetry",
+        baseUrl: "https://demo.local",
+        auth: { kind: "none" },
+        headers: {},
+        timeoutMs: 10_000,
+      },
+    },
+    bindings: {
+      "ahu-card": { nodeId: "ahu-card", connectionId: "demo-conn", deviceId: "AHU-1" },
+      "react-pump": { nodeId: "react-pump", connectionId: "demo-conn", deviceId: "PUMP-7" },
+    },
+  },
   canvas: {
     sizeMode: CanvasSizeMode.FIT,
     fixedSize: {
@@ -122,37 +134,7 @@ const sampleDocument: EditorDocument = {
         fill: "#e0f2fe",
         stroke: "#0369a1",
       }),
-      runtimeStyle: {
-        visualRules: [
-          {
-            id: "ahu-temp-fill",
-            propertyId: "temp_in",
-            target: RuntimeVisualRuleTarget.FILL,
-            mode: RuntimeVisualRuleMode.THRESHOLD,
-            cases: [
-              { when: { max: 18 }, value: "#dbeafe" },
-              { when: { min: 18, max: 26 }, value: "#dcfce7" },
-              { when: { min: 26 }, value: "#fee2e2" },
-            ],
-          },
-          {
-            id: "ahu-status-stroke",
-            propertyId: "status",
-            target: RuntimeVisualRuleTarget.STROKE,
-            mode: RuntimeVisualRuleMode.BOOLEAN,
-            cases: [
-              { when: true, value: "#15803d" },
-              { when: false, value: "#b91c1c" },
-            ],
-          },
-        ],
-      },
       businessData: {
-        deviceInfo: {
-          isBound: true,
-          deviceId: "AHU-1",
-          deviceName: "Supply AHU",
-        },
         dataBindings: [
           createDataBinding({
             id: "ahu-temp-in",
@@ -199,9 +181,6 @@ const sampleDocument: EditorDocument = {
         strokeWidth: 0,
       }),
       businessData: {
-        deviceInfo: {
-          isBound: false,
-        },
         dataBindings: [],
       },
     },
@@ -218,26 +197,7 @@ const sampleDocument: EditorDocument = {
         fill: "#ffffff",
         stroke: "#14532d",
       }),
-      runtimeStyle: {
-        visualRules: [
-          {
-            id: "pump-rpm-opacity",
-            propertyId: "rpm",
-            target: RuntimeVisualRuleTarget.OPACITY,
-            mode: RuntimeVisualRuleMode.THRESHOLD,
-            cases: [
-              { when: { max: 1 }, value: 0.45 },
-              { when: { min: 1 }, value: 1 },
-            ],
-          },
-        ],
-      },
       businessData: {
-        deviceInfo: {
-          isBound: true,
-          deviceId: "PUMP-7",
-          deviceName: "Primary Pump",
-        },
         dataBindings: [
           createDataBinding({
             id: "pump-rpm",
@@ -278,17 +238,22 @@ const sampleDocument: EditorDocument = {
         arrowStart: false,
         arrowEnd: true,
         flowEnabled: true,
-        flowBindingKey: "LOOP-1:flow",
+        flowBinding: {
+          connectionId: "demo-conn",
+          deviceId: "LOOP-1",
+          propertyId: "flow",
+        },
         flowActiveValues: [true, "running"],
         flowReverseValues: ["reverse"],
         flowSpeedMode: PipeFlowSpeedMode.VALUE,
         flowSpeed: 1,
-        flowSpeedBindingKey: "LOOP-1:speed",
+        flowSpeedBinding: {
+          connectionId: "demo-conn",
+          deviceId: "LOOP-1",
+          propertyId: "speed",
+        },
       },
       businessData: {
-        deviceInfo: {
-          isBound: false,
-        },
         dataBindings: [],
       },
     },

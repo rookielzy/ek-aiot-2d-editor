@@ -1,5 +1,5 @@
 import { createUuid } from "@ek-aiot/uuid";
-import type { DataBindingItem, NodeInstance, RuntimeVisualRule } from "../../types/schema";
+import type { DataBindingItem, NodeInstance } from "../../types/schema";
 import { isTextNodeType } from "../../utils/nodeTypes";
 
 import { clampFloat, clampInt } from "./clamp";
@@ -71,22 +71,6 @@ export function normalizeVisualStyleForNode(params: {
   return { opacity, fill, stroke, strokeWidth };
 }
 
-export function normalizeDeviceInfo(
-  deviceInfo: NodeInstance["businessData"]["deviceInfo"] | null | undefined,
-): NodeInstance["businessData"]["deviceInfo"] {
-  const raw = deviceInfo ?? { isBound: false };
-  const deviceId = typeof raw.deviceId === "string" ? raw.deviceId.trim() : "";
-  const deviceName = typeof raw.deviceName === "string" ? raw.deviceName.trim() : "";
-
-  if (deviceId.length === 0) return { isBound: false };
-
-  return {
-    isBound: true,
-    deviceId,
-    deviceName: deviceName.length > 0 ? deviceName : undefined,
-  };
-}
-
 function isHexColor(value: string): boolean {
   return /^#[0-9a-fA-F]{6}$/.test(value);
 }
@@ -137,166 +121,36 @@ export function normalizeDataBindingItem(
   const prefixRaw = typeof rawFormat.prefix === "string" ? rawFormat.prefix.trim() : "";
   const suffixRaw = typeof rawFormat.suffix === "string" ? rawFormat.suffix.trim() : "";
 
+  const format: DataBindingItem["format"] = {
+    unit,
+    precision,
+    ...(prefixRaw.length > 0 ? { prefix: prefixRaw } : {}),
+    ...(suffixRaw.length > 0 ? { suffix: suffixRaw } : {}),
+    ...(typeof rawFormat.showLabel === "boolean" ? { showLabel: rawFormat.showLabel } : {}),
+  };
+
   return {
     id,
     propertyId,
     propertyName,
-    relativeVisual: { x, y, fontSize, fill, fontFamily, align, visible },
-    format: {
-      unit,
-      precision,
-      prefix: prefixRaw.length > 0 ? prefixRaw : undefined,
-      suffix: suffixRaw.length > 0 ? suffixRaw : undefined,
+    relativeVisual: {
+      x,
+      y,
+      fontSize,
+      fill,
+      fontFamily,
+      align,
+      visible,
     },
+    format,
   };
 }
 
 export function normalizeBusinessData(
   businessData: NodeInstance["businessData"] | null | undefined,
 ): NodeInstance["businessData"] {
-  const deviceInfo = normalizeDeviceInfo(businessData?.deviceInfo);
   const rawBindings = Array.isArray(businessData?.dataBindings) ? businessData.dataBindings : [];
   const dataBindings: DataBindingItem[] = [];
   for (const binding of rawBindings) dataBindings.push(normalizeDataBindingItem(binding));
-  return { deviceInfo, dataBindings };
-}
-
-function normalizeRuntimeVisualRule(rule: RuntimeVisualRule): RuntimeVisualRule {
-  const propertyId = rule.propertyId.trim();
-
-  if (rule.target === "opacity" || rule.target === "blink") {
-    if (rule.mode === "boolean") {
-      const cases: typeof rule.cases = [];
-      for (const item of rule.cases) {
-        if (typeof item.when !== "boolean") continue;
-        if (typeof item.value !== "number" || !Number.isFinite(item.value)) continue;
-        cases.push({ when: item.when, value: clampFloat(item.value, 0, 1) });
-      }
-      return { ...rule, propertyId, cases };
-    }
-
-    if (rule.mode === "enum") {
-      const cases: typeof rule.cases = [];
-      for (const item of rule.cases) {
-        if (typeof item.value !== "number" || !Number.isFinite(item.value)) continue;
-        const value = clampFloat(item.value, 0, 1);
-        const when = item.when;
-        if (typeof when === "string") {
-          cases.push({ when: when.trim(), value });
-          continue;
-        }
-        if (typeof when === "number") {
-          if (!Number.isFinite(when)) continue;
-          cases.push({ when, value });
-          continue;
-        }
-        cases.push({ when, value });
-      }
-      return { ...rule, propertyId, cases };
-    }
-
-    const cases: typeof rule.cases = [];
-    for (const item of rule.cases) {
-      if (typeof item.value !== "number" || !Number.isFinite(item.value)) continue;
-      const value = clampFloat(item.value, 0, 1);
-      const minRaw = item.when.min;
-      const maxRaw = item.when.max;
-      const min = typeof minRaw === "number" && Number.isFinite(minRaw) ? minRaw : undefined;
-      const max = typeof maxRaw === "number" && Number.isFinite(maxRaw) ? maxRaw : undefined;
-      cases.push({ when: { min, max }, value });
-    }
-    return { ...rule, propertyId, cases };
-  }
-
-  if (rule.target === "visible") {
-    if (rule.mode === "boolean") {
-      const cases: typeof rule.cases = [];
-      for (const item of rule.cases) {
-        if (typeof item.when !== "boolean") continue;
-        if (typeof item.value !== "boolean") continue;
-        cases.push({ when: item.when, value: item.value });
-      }
-      return { ...rule, propertyId, cases };
-    }
-
-    if (rule.mode === "enum") {
-      const cases: typeof rule.cases = [];
-      for (const item of rule.cases) {
-        if (typeof item.value !== "boolean") continue;
-        const when = item.when;
-        if (typeof when === "string") {
-          cases.push({ when: when.trim(), value: item.value });
-          continue;
-        }
-        if (typeof when === "number") {
-          if (!Number.isFinite(when)) continue;
-          cases.push({ when, value: item.value });
-          continue;
-        }
-        cases.push({ when, value: item.value });
-      }
-      return { ...rule, propertyId, cases };
-    }
-
-    const cases: typeof rule.cases = [];
-    for (const item of rule.cases) {
-      if (typeof item.value !== "boolean") continue;
-      const minRaw = item.when.min;
-      const maxRaw = item.when.max;
-      const min = typeof minRaw === "number" && Number.isFinite(minRaw) ? minRaw : undefined;
-      const max = typeof maxRaw === "number" && Number.isFinite(maxRaw) ? maxRaw : undefined;
-      cases.push({ when: { min, max }, value: item.value });
-    }
-    return { ...rule, propertyId, cases };
-  }
-
-  if (rule.mode === "boolean") {
-    return {
-      ...rule,
-      propertyId,
-      cases: rule.cases.filter((item) => typeof item.when === "boolean" && isHexColor(item.value)),
-    };
-  }
-
-  if (rule.mode === "enum") {
-    const cases: typeof rule.cases = [];
-    for (const item of rule.cases) {
-      if (!isHexColor(item.value)) continue;
-      const when = item.when;
-      if (typeof when === "string") {
-        const trimmed = when.trim();
-        cases.push({ when: trimmed, value: item.value });
-        continue;
-      }
-      if (typeof when === "number") {
-        if (!Number.isFinite(when)) continue;
-        cases.push({ when, value: item.value });
-        continue;
-      }
-      cases.push({ when, value: item.value });
-    }
-
-    return { ...rule, propertyId, cases };
-  }
-
-  const cases: typeof rule.cases = [];
-  for (const item of rule.cases) {
-    if (!isHexColor(item.value)) continue;
-    const minRaw = item.when.min;
-    const maxRaw = item.when.max;
-    const min = typeof minRaw === "number" && Number.isFinite(minRaw) ? minRaw : undefined;
-    const max = typeof maxRaw === "number" && Number.isFinite(maxRaw) ? maxRaw : undefined;
-    cases.push({ when: { min, max }, value: item.value });
-  }
-
-  return { ...rule, propertyId, cases };
-}
-
-export function normalizeRuntimeStyle(
-  runtimeStyle: NodeInstance["runtimeStyle"] | null | undefined,
-): NodeInstance["runtimeStyle"] {
-  const rawRules = Array.isArray(runtimeStyle?.visualRules) ? runtimeStyle.visualRules : [];
-  const visualRules: RuntimeVisualRule[] = [];
-  for (const rule of rawRules) visualRules.push(normalizeRuntimeVisualRule(rule));
-  return visualRules.length > 0 ? { visualRules } : undefined;
+  return { dataBindings };
 }

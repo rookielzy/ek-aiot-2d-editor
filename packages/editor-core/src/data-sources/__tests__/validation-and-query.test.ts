@@ -65,7 +65,7 @@ function buildNode(id: string, type = "rect"): NodeInstance {
       stroke: "#000000",
       strokeWidth: 1,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 
@@ -470,7 +470,7 @@ describe("workspace, references, config problems & message keys", () => {
     expect(filterDataConnectionItems(workspace.connections, { query: "alpha" })).toHaveLength(1);
     expect(countDataConnectionReferences(dataSources, "conn-ready")).toEqual({
       bindingCount: 1,
-      dataDisplayCount: 0,
+      pipeBindingCount: 0,
     });
 
     expect(getNodeDeviceBinding(snapshot, "n-1")?.deviceId).toBe("pump-1");

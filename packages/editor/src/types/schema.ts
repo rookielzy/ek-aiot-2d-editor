@@ -6,8 +6,6 @@ export {
   EditorSchemaVersion,
   MaterialCategory,
   PipeFlowSpeedMode,
-  RuntimeVisualRuleMode,
-  RuntimeVisualRuleTarget,
 } from "@ek-aiot/2d-editor-core";
 export type {
   CanvasConfig,
@@ -49,14 +47,11 @@ export type {
   NodeDeviceBindingInput,
   NodeInstance,
   NodeGeometryData,
-  NodeRuntimeStyle,
+  PipeDataFieldBinding,
   PipeFlowControlValue,
   PipeFlowSpeedMode as PipeFlowSpeedModeType,
   PipeGeometryData,
   PipePoint,
-  RuntimeVisualRule,
-  RuntimeVisualRuleMode as RuntimeVisualRuleModeType,
-  RuntimeVisualRuleTarget as RuntimeVisualRuleTargetType,
   TopologicalConnection,
   TopologicalConnectionEndpoint,
 } from "@ek-aiot/2d-editor-core";

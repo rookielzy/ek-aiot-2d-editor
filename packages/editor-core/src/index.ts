@@ -24,8 +24,6 @@ export {
   EditorSchemaVersion,
   MaterialCategory,
   PipeFlowSpeedMode,
-  RuntimeVisualRuleMode,
-  RuntimeVisualRuleTarget,
 } from "./types/schema";
 
 export type {
@@ -39,6 +37,8 @@ export type {
   BindingValues,
   NodeBindingEnumLabels,
   NodeBindingValues,
+  PipeBindingValues,
+  PipeRuntimeValues,
 } from "./types/runtime";
 export type {
   CanvasConfig,
@@ -59,14 +59,11 @@ export type {
   MaterialRenderType,
   NodeInstance,
   NodeGeometryData,
-  NodeRuntimeStyle,
+  PipeDataFieldBinding,
   PipeFlowControlValue,
   PipeFlowSpeedMode as PipeFlowSpeedModeType,
   PipeGeometryData,
   PipePoint,
-  RuntimeVisualRule,
-  RuntimeVisualRuleMode as RuntimeVisualRuleModeType,
-  RuntimeVisualRuleTarget as RuntimeVisualRuleTargetType,
   TopologicalConnection,
   TopologicalConnectionEndpoint,
 } from "./types/schema";
@@ -215,7 +212,6 @@ export {
   createUnboundNodeDeviceRealtimeState,
   createUniqueDataConnectionName,
   dataQueryProblemMessageValues,
-  deviceRealtimeToCatalogProperties,
   discoverDeviceRealtimeProperties,
   evaluateDataResponse,
   filterDataConnectionItems,
@@ -301,7 +297,6 @@ export type {
   DataDeviceRealtimeState,
   DataDeviceRealtimeStatus,
   DataDeviceRealtimeSubscriber,
-  DataDisplayReference,
   DataHeaderProblem,
   DataHeaderValidationResult,
   DataHostCapabilities,
@@ -311,6 +306,7 @@ export type {
   DataParameterLocationInput,
   DataParameterType,
   DataParameterValue,
+  DataPipeBindingReference,
   DataQueryDraft,
   DataQueryDraftExecutionOptions,
   DataQueryMethod,
@@ -339,7 +335,6 @@ export type {
   DataServiceState,
   DataServiceSubscriber,
   DataSourcesWorkspaceModel,
-  DeviceRealtimeCatalogProperty,
   DiscoveredDeviceRealtimeProperty,
   EditorDataService,
   EditorDataSources,
@@ -376,39 +371,3 @@ export {
 export { isEditableTarget } from "./utils/dom";
 
 export { createShellHotkeyScope, restoreShellFocus } from "./utils/shellHotkeyScope";
-export { createStaticBindingCatalog } from "./catalog/bindingCatalog";
-export { createDeviceCatalogSession } from "./catalog/deviceCatalogSession";
-export type { DeviceCatalogSession, DeviceCatalogSnapshot } from "./catalog/deviceCatalogSession";
-export type {
-  BindingCatalog,
-  CatalogDevice,
-  CatalogProperty,
-  CatalogQuery,
-  CatalogPage,
-  CatalogResolution,
-} from "./catalog/bindingCatalog";
-
-export {
-  createPropertyCatalogSession,
-  createBindingCatalogPickerSession,
-  toCatalogPickerItem,
-  projectCatalogResolution,
-} from "./catalog/deviceCatalogSession";
-export type { CatalogPickerItem, PropertyCatalogSession } from "./catalog/deviceCatalogSession";
-
-export {
-  createObservedBindingIndex,
-  observedBindingKeySignature,
-  DEFAULT_OBSERVED_BINDING_LIMIT,
-} from "./catalog/observedBindingCandidates";
-export type { ObservedBindingIndex } from "./catalog/observedBindingCandidates";
-
-export {
-  createBindingValidationSession,
-  DEFAULT_BINDING_VALIDATION_CONCURRENCY,
-  DEFAULT_BINDING_VALIDATION_CACHE_LIMIT,
-} from "./catalog/bindingValidation";
-export type {
-  BindingValidationRequest,
-  BindingValidationSession,
-} from "./catalog/bindingValidation";

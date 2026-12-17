@@ -2,7 +2,6 @@ import {
   createAddNodeDataBindingCommand,
   createAddNodeFromMaterialCommand,
   createAddInstanceConnectionPortCommand,
-  createAddNodeVisualRuleCommand,
   createAddPipeCommand,
   createAlignNodesCommand,
   createClearNodeDeviceBindingCommand,
@@ -21,7 +20,6 @@ import {
   createPromoteVisualConnectionCommand,
   createRemoveCanvasUnderlayCommand,
   createRemoveNodeDataBindingCommand,
-  createRemoveNodeVisualRuleCommand,
   createReorderNodeLayersCommand,
   createReconnectTopologyConnectionCommand,
   createReplaceDocumentCommand,
@@ -37,7 +35,6 @@ import {
   createSetGridSizeCommand,
   createSetGridStrokeWidthCommand,
   createSetNodeDeviceBindingCommand,
-  createSetNodeDeviceInfoCommand,
   createSetNodeTextCommand,
   createSetNodeVisibleCommand,
   createSetNodesNameCommand,
@@ -53,9 +50,9 @@ import {
   createUpdateDataConnectionCommand,
   createUpdateInstanceConnectionPortCommand,
   createUpdateNodeDataBindingCommand,
-  createUpdateNodeVisualRuleCommand,
   createUpdatePipeGeometryCommand,
   createUpdatePipeStyleCommand,
+  type PipeStylePatch,
   type ClearNodeDeviceBindingCommandInput,
   type CreateDataConnectionCommandInput,
   type DeleteDataConnectionCommandInput,
@@ -95,9 +92,7 @@ import type {
   EditorDocument,
   MaterialItem,
   NodeInstance,
-  PipeGeometryData,
   PipePoint,
-  RuntimeVisualRule,
 } from "../../../types/schema";
 import type { EditorTool } from "../../../types/interaction";
 
@@ -426,15 +421,13 @@ export function createEditorActions(context: EditorActionContext) {
             : createSetNodesVisibleCommand(params.targetIds, params.visible),
         params.history ? { history: params.history } : {},
       ),
-    patchNodeDeviceInfo: (params: { id: string; deviceId: string; deviceName: string }) => {
-      const input = { nodeId: params.id, deviceId: params.deviceId, deviceName: params.deviceName };
-      return execute(context, () => createSetNodeDeviceInfoCommand(input));
-    },
     addNodeDataBinding: (params: {
       nodeId: string;
       propertyName?: string;
       propertyId?: string;
       unit?: string;
+      showLabel?: boolean;
+      relativeVisual?: Partial<DataBindingItem["relativeVisual"]>;
     }) =>
       execute(context, () =>
         createAddNodeDataBindingCommand({
@@ -448,14 +441,6 @@ export function createEditorActions(context: EditorActionContext) {
     },
     removeNodeDataBinding: (params: { nodeId: string; bindingId: string }) =>
       execute(context, () => createRemoveNodeDataBindingCommand({ ...params })),
-    addNodeVisualRule: (params: { nodeId: string; target: RuntimeVisualRule["target"] }) =>
-      execute(context, () => createAddNodeVisualRuleCommand({ ...params })),
-    patchNodeVisualRule: (params: { nodeId: string; rule: RuntimeVisualRule }) =>
-      execute(context, () =>
-        createUpdateNodeVisualRuleCommand({ nodeId: params.nodeId, rule: clone(params.rule) }),
-      ),
-    removeNodeVisualRule: (params: { nodeId: string; ruleId: string }) =>
-      execute(context, () => createRemoveNodeVisualRuleCommand({ ...params })),
     createDataConnection: (input: CreateDataConnectionCommandInput) =>
       execute(context, () => createCreateDataConnectionCommand(clone(input))),
     updateDataConnection: (input: UpdateDataConnectionCommandInput) =>
@@ -678,7 +663,7 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () =>
         createUpdatePipeGeometryCommand({ id: params.id, pointsWorld: clone(params.pointsWorld) }),
       ),
-    patchPipeGeometryStyle: (params: { id: string; patch: Partial<PipeGeometryData> }) =>
+    patchPipeGeometryStyle: (params: { id: string; patch: PipeStylePatch }) =>
       execute(context, () =>
         createUpdatePipeStyleCommand({ id: params.id, patch: clone(params.patch) }),
       ),

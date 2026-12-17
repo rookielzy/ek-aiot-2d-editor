@@ -59,7 +59,6 @@ function createPipeNode(): NodeInstance {
       arrowEnd: true,
     },
     businessData: {
-      deviceInfo: { isBound: false },
       dataBindings: [],
     },
   };

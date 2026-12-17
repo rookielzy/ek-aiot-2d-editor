@@ -9,6 +9,8 @@ import {
   type NodeBindingEnumLabels,
   type NodeBindingValues,
   type NodeInstance,
+  type PipeBindingValues,
+  type PipeRuntimeValues,
   type SnappingConfig,
   type StageHandle,
   type StageUiMessages,
@@ -35,6 +37,7 @@ export type StageSyncAppliedState = {
   bindingValuesSource: EditorControllerSnapshot["bindingValues"];
   nodeBindingValuesSource: EditorControllerSnapshot["nodeBindingValues"];
   nodeEnumLabelsSource: EditorControllerSnapshot["nodeEnumLabels"];
+  pipeBindingValuesSource: EditorControllerSnapshot["pipeBindingValues"];
   materialsSource: StageProjection["materials"];
   uiThemeSource: StageUiTheme;
   uiMessagesSource: StageUiMessages;
@@ -45,6 +48,7 @@ export type StageSyncAppliedState = {
   appliedBindingValues: BindingValues;
   appliedNodeBindingValues: NodeBindingValues;
   appliedNodeEnumLabels: NodeBindingEnumLabels;
+  appliedPipeBindingValues: PipeBindingValues;
   appliedMaterials: MaterialItem[];
   appliedUiTheme: StageUiTheme;
   appliedUiMessages: StageUiMessages;
@@ -89,6 +93,19 @@ function detachNodeEnumLabels(
   const result: Record<string, Readonly<Record<string, string>>> = {};
   for (const [nodeId, entries] of Object.entries(labels)) {
     result[nodeId] = { ...entries };
+  }
+  return result;
+}
+
+function detachPipeBindingValues(
+  values: EditorControllerSnapshot["pipeBindingValues"],
+): PipeBindingValues {
+  const result: Record<string, PipeRuntimeValues> = {};
+  for (const [nodeId, entry] of Object.entries(values)) {
+    result[nodeId] = {
+      ...(entry.flow !== undefined ? { flow: entry.flow } : {}),
+      ...(entry.speed !== undefined ? { speed: entry.speed } : {}),
+    };
   }
   return result;
 }
@@ -197,7 +214,8 @@ export function syncStageFromControllerSnapshot(params: {
     !previousApplied ||
     previousApplied.bindingValuesSource !== snapshot.bindingValues ||
     previousApplied.nodeBindingValuesSource !== snapshot.nodeBindingValues ||
-    previousApplied.nodeEnumLabelsSource !== snapshot.nodeEnumLabels;
+    previousApplied.nodeEnumLabelsSource !== snapshot.nodeEnumLabels ||
+    previousApplied.pipeBindingValuesSource !== snapshot.pipeBindingValues;
   const appliedBindingValues = bindingValuesChanged
     ? detachBindingValues(snapshot.bindingValues)
     : previousApplied.appliedBindingValues;
@@ -207,11 +225,22 @@ export function syncStageFromControllerSnapshot(params: {
   const appliedNodeEnumLabels = bindingValuesChanged
     ? detachNodeEnumLabels(snapshot.nodeEnumLabels)
     : previousApplied.appliedNodeEnumLabels;
+  const appliedPipeBindingValues = bindingValuesChanged
+    ? detachPipeBindingValues(snapshot.pipeBindingValues)
+    : previousApplied.appliedPipeBindingValues;
   if (bindingValuesChanged) {
+    const hasPipeScoped = Object.keys(appliedPipeBindingValues).length > 0;
     const hasNodeScoped =
       Object.keys(appliedNodeBindingValues).length > 0 ||
       Object.keys(appliedNodeEnumLabels).length > 0;
-    if (hasNodeScoped) {
+    if (hasPipeScoped) {
+      stage.setBindingValues(
+        appliedBindingValues,
+        appliedNodeBindingValues,
+        appliedNodeEnumLabels,
+        appliedPipeBindingValues,
+      );
+    } else if (hasNodeScoped) {
       stage.setBindingValues(appliedBindingValues, appliedNodeBindingValues, appliedNodeEnumLabels);
     } else {
       stage.setBindingValues(appliedBindingValues);
@@ -244,6 +273,7 @@ export function syncStageFromControllerSnapshot(params: {
     bindingValuesSource: snapshot.bindingValues,
     nodeBindingValuesSource: snapshot.nodeBindingValues,
     nodeEnumLabelsSource: snapshot.nodeEnumLabels,
+    pipeBindingValuesSource: snapshot.pipeBindingValues,
     materialsSource: projection.materials,
     uiThemeSource: uiTheme,
     uiMessagesSource: uiMessages,
@@ -254,6 +284,7 @@ export function syncStageFromControllerSnapshot(params: {
     appliedBindingValues,
     appliedNodeBindingValues,
     appliedNodeEnumLabels,
+    appliedPipeBindingValues,
     appliedMaterials,
     appliedUiTheme,
     appliedUiMessages,

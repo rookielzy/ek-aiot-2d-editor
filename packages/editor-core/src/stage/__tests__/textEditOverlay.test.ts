@@ -85,7 +85,6 @@ function createTextNode(
       strokeWidth: 0,
     },
     businessData: {
-      deviceInfo: { isBound: false },
       dataBindings: [],
     },
   };

@@ -55,14 +55,13 @@ describe("spatial command manager trace", () => {
       { x: 340, y: 120 },
       { x: 480, y: 180 },
     ];
-    const stylePatch = { dashed: true, flowBindingKey: "status" };
+    const stylePatch = { dashed: true, arrowEnd: true };
     const clipboard = buildSpatialClipboardNodes();
     const selection = ["circle-b", "rect-a"];
     const random = mockSpatialUuidSequence([
       SPATIAL_COMMAND_IDS.pipe,
       SPATIAL_COMMAND_IDS.pastedNode,
       SPATIAL_COMMAND_IDS.pastedBinding,
-      SPATIAL_COMMAND_IDS.pastedRule,
     ]);
     const commands = [
       createMoveNodesCommand(moveInput),
@@ -107,7 +106,7 @@ describe("spatial command manager trace", () => {
     materials[0]!.defaultVisual.renderType = "rect";
     addPoints[0]!.x = 999;
     geometryPoints[0]!.x = 999;
-    stylePatch.flowBindingKey = "mutated";
+    stylePatch.arrowEnd = false;
     clipboard[0]!.visual.x = 999;
     selection.splice(0, selection.length, "image-c");
     random.mockClear();
@@ -175,7 +174,7 @@ describe("spatial command manager trace", () => {
       .document.nodes.find((node) => node.id === SPATIAL_COMMAND_IDS.pipe);
     expect(restoredPipe).toMatchObject({
       visual: { x: 340 },
-      geometryData: { flowBindingKey: "status" },
+      geometryData: { arrowEnd: true },
     });
     expect(restoredPipe?.geometryData?.points[0]).toEqual({ x: 0, y: 0 });
     expect(

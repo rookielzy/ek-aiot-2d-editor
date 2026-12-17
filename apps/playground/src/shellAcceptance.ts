@@ -33,7 +33,6 @@ const stores = ["acceptance-a", "acceptance-b"].map((id) => {
   }
   if (query.has("runtime")) {
     document.nodes[0]!.businessData = {
-      deviceInfo: { isBound: true, deviceId: "probe", deviceName: "Probe" },
       dataBindings: ["value", "host"].map((propertyId, index) => ({
         id: propertyId,
         propertyId,

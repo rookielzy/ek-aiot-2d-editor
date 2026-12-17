@@ -95,7 +95,7 @@ function createConnectableNode(params: {
         outward: { x: params.portX === 1 ? 1 : -1, y: 0 },
       },
     ],
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 

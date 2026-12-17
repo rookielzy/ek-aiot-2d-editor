@@ -86,15 +86,6 @@ watch(
 );
 
 watch(
-  () => uiRuntime.bindingCatalogEpoch ?? 0,
-  () => {
-    connectionForm.value = null;
-    tester.value = null;
-    status.value = "";
-  },
-);
-
-watch(
   () =>
     tester.value ? (store.dataSources.connections[tester.value.connectionId] ?? null) : undefined,
   (connection) => {
@@ -268,10 +259,10 @@ function dataDisplaysLabel(count: number): string {
 }
 
 function referencedReason(connection: DataConnectionListItem): string {
-  if (connection.bindingCount > 0 && connection.dataDisplayCount > 0) {
+  if (connection.bindingCount > 0 && connection.pipeBindingCount > 0) {
     return msg.value.deleteReferencedByBothReason;
   }
-  if (connection.dataDisplayCount > 0) {
+  if (connection.pipeBindingCount > 0) {
     return msg.value.deleteReferencedByDataDisplaysReason;
   }
   return msg.value.deleteReferencedReason;
@@ -387,8 +378,8 @@ function hasEndpoint(connectionId: string, kind: DataDeviceEndpointKind): boolea
 
           <div class="ek-ds-usage">
             <span>{{ boundObjectsLabel(connection.bindingCount) }}</span>
-            <span v-if="connection.dataDisplayCount > 0">
-              {{ dataDisplaysLabel(connection.dataDisplayCount) }}
+            <span v-if="connection.pipeBindingCount > 0">
+              {{ dataDisplaysLabel(connection.pipeBindingCount) }}
             </span>
             <span v-if="(boundNodeNames.get(connection.id)?.length ?? 0) > 0">
               {{

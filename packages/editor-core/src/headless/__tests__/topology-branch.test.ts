@@ -47,7 +47,7 @@ function buildExternalDevice(params: {
         outward: { x: params.outwardX, y: 0 },
       },
     ],
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 

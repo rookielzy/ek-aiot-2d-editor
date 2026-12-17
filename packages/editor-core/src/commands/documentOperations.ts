@@ -16,8 +16,8 @@ import type {
   DataBindingItem,
   EditorDocument,
   NodeInstance,
+  PipeDataFieldBinding,
   PipeGeometryData,
-  RuntimeVisualRule,
 } from "../types/schema";
 import { isTextNodeType } from "../utils/nodeTypes";
 import type { DeepReadonly } from "./types";
@@ -111,6 +111,7 @@ function cloneDataBindingFormat(
 
   if (typeof format.prefix === "string") next.prefix = format.prefix;
   if (typeof format.suffix === "string") next.suffix = format.suffix;
+  if (typeof format.showLabel === "boolean") next.showLabel = format.showLabel;
 
   return next;
 }
@@ -131,19 +132,6 @@ export function cloneDataBindingItem(binding: DeepReadonly<DataBindingItem>): Da
     },
     format: cloneDataBindingFormat(binding.format),
   };
-}
-
-function cloneDeviceInfo(
-  deviceInfo: DeepReadonly<NodeInstance["businessData"]["deviceInfo"]>,
-): NodeInstance["businessData"]["deviceInfo"] {
-  const next: NodeInstance["businessData"]["deviceInfo"] = {
-    isBound: deviceInfo.isBound,
-  };
-
-  if (typeof deviceInfo.deviceId === "string") next.deviceId = deviceInfo.deviceId;
-  if (typeof deviceInfo.deviceName === "string") next.deviceName = deviceInfo.deviceName;
-
-  return next;
 }
 
 function cloneDataConnectionAuth(auth: DeepReadonly<DataConnectionAuth>): DataConnectionAuth {
@@ -344,178 +332,13 @@ export function normalizeEditorDataSources(
   return { connections, bindings };
 }
 
-function cloneThresholdWhen(when: { readonly min?: number; readonly max?: number }): {
-  min?: number;
-  max?: number;
-} {
-  const next: { min?: number; max?: number } = {};
-  if (typeof when.min === "number") next.min = when.min;
-  if (typeof when.max === "number") next.max = when.max;
-  return next;
-}
-
-export function cloneRuntimeVisualRule(rule: DeepReadonly<RuntimeVisualRule>): RuntimeVisualRule {
-  if (rule.target === "fill") {
-    if (rule.mode === "boolean") {
-      return {
-        id: rule.id,
-        propertyId: rule.propertyId,
-        target: "fill",
-        mode: "boolean",
-        cases: rule.cases.map((item) => ({ when: item.when, value: item.value })),
-      };
-    }
-
-    if (rule.mode === "enum") {
-      return {
-        id: rule.id,
-        propertyId: rule.propertyId,
-        target: "fill",
-        mode: "enum",
-        cases: rule.cases.map((item) => ({ when: item.when, value: item.value })),
-      };
-    }
-
-    return {
-      id: rule.id,
-      propertyId: rule.propertyId,
-      target: "fill",
-      mode: "threshold",
-      cases: rule.cases.map((item) => ({
-        when: cloneThresholdWhen(item.when),
-        value: item.value,
-      })),
-    };
-  }
-
-  if (rule.target === "stroke") {
-    if (rule.mode === "boolean") {
-      return {
-        id: rule.id,
-        propertyId: rule.propertyId,
-        target: "stroke",
-        mode: "boolean",
-        cases: rule.cases.map((item) => ({ when: item.when, value: item.value })),
-      };
-    }
-
-    if (rule.mode === "enum") {
-      return {
-        id: rule.id,
-        propertyId: rule.propertyId,
-        target: "stroke",
-        mode: "enum",
-        cases: rule.cases.map((item) => ({ when: item.when, value: item.value })),
-      };
-    }
-
-    return {
-      id: rule.id,
-      propertyId: rule.propertyId,
-      target: "stroke",
-      mode: "threshold",
-      cases: rule.cases.map((item) => ({
-        when: cloneThresholdWhen(item.when),
-        value: item.value,
-      })),
-    };
-  }
-
-  if (rule.target === "opacity") {
-    if (rule.mode === "boolean") {
-      return {
-        id: rule.id,
-        propertyId: rule.propertyId,
-        target: "opacity",
-        mode: "boolean",
-        cases: rule.cases.map((item) => ({ when: item.when, value: item.value })),
-      };
-    }
-
-    if (rule.mode === "enum") {
-      return {
-        id: rule.id,
-        propertyId: rule.propertyId,
-        target: "opacity",
-        mode: "enum",
-        cases: rule.cases.map((item) => ({ when: item.when, value: item.value })),
-      };
-    }
-
-    return {
-      id: rule.id,
-      propertyId: rule.propertyId,
-      target: "opacity",
-      mode: "threshold",
-      cases: rule.cases.map((item) => ({
-        when: cloneThresholdWhen(item.when),
-        value: item.value,
-      })),
-    };
-  }
-
-  if (rule.target === "blink") {
-    if (rule.mode === "boolean") {
-      return {
-        id: rule.id,
-        propertyId: rule.propertyId,
-        target: "blink",
-        mode: "boolean",
-        cases: rule.cases.map((item) => ({ when: item.when, value: item.value })),
-      };
-    }
-
-    if (rule.mode === "enum") {
-      return {
-        id: rule.id,
-        propertyId: rule.propertyId,
-        target: "blink",
-        mode: "enum",
-        cases: rule.cases.map((item) => ({ when: item.when, value: item.value })),
-      };
-    }
-
-    return {
-      id: rule.id,
-      propertyId: rule.propertyId,
-      target: "blink",
-      mode: "threshold",
-      cases: rule.cases.map((item) => ({
-        when: cloneThresholdWhen(item.when),
-        value: item.value,
-      })),
-    };
-  }
-
-  if (rule.mode === "boolean") {
-    return {
-      id: rule.id,
-      propertyId: rule.propertyId,
-      target: "visible",
-      mode: "boolean",
-      cases: rule.cases.map((item) => ({ when: item.when, value: item.value })),
-    };
-  }
-
-  if (rule.mode === "enum") {
-    return {
-      id: rule.id,
-      propertyId: rule.propertyId,
-      target: "visible",
-      mode: "enum",
-      cases: rule.cases.map((item) => ({ when: item.when, value: item.value })),
-    };
-  }
-
+function clonePipeDataFieldBinding(
+  binding: DeepReadonly<PipeDataFieldBinding>,
+): PipeDataFieldBinding {
   return {
-    id: rule.id,
-    propertyId: rule.propertyId,
-    target: "visible",
-    mode: "threshold",
-    cases: rule.cases.map((item) => ({
-      when: cloneThresholdWhen(item.when),
-      value: item.value,
-    })),
+    connectionId: binding.connectionId,
+    deviceId: binding.deviceId,
+    propertyId: binding.propertyId,
   };
 }
 
@@ -530,7 +353,7 @@ function clonePipeGeometryData(geometry: DeepReadonly<PipeGeometryData>): PipeGe
   };
 
   if (typeof geometry.flowEnabled === "boolean") next.flowEnabled = geometry.flowEnabled;
-  if (typeof geometry.flowBindingKey === "string") next.flowBindingKey = geometry.flowBindingKey;
+  if (geometry.flowBinding) next.flowBinding = clonePipeDataFieldBinding(geometry.flowBinding);
   if (Array.isArray(geometry.flowActiveValues)) {
     next.flowActiveValues = [...geometry.flowActiveValues];
   }
@@ -541,8 +364,8 @@ function clonePipeGeometryData(geometry: DeepReadonly<PipeGeometryData>): PipeGe
     next.flowSpeedMode = geometry.flowSpeedMode;
   }
   if (typeof geometry.flowSpeed === "number") next.flowSpeed = geometry.flowSpeed;
-  if (typeof geometry.flowSpeedBindingKey === "string") {
-    next.flowSpeedBindingKey = geometry.flowSpeedBindingKey;
+  if (geometry.flowSpeedBinding) {
+    next.flowSpeedBinding = clonePipeDataFieldBinding(geometry.flowSpeedBinding);
   }
 
   return next;
@@ -682,7 +505,6 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
       strokeWidth: node.visual.strokeWidth,
     },
     businessData: {
-      deviceInfo: cloneDeviceInfo(node.businessData.deviceInfo),
       dataBindings: node.businessData.dataBindings.map((binding) => cloneDataBindingItem(binding)),
     },
   };
@@ -694,11 +516,6 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
   }
   const connectionPorts = cloneConnectionPorts(node.connectionPorts);
   if (connectionPorts.length > 0) next.connectionPorts = connectionPorts;
-  if (node.runtimeStyle?.visualRules && node.runtimeStyle.visualRules.length > 0) {
-    next.runtimeStyle = {
-      visualRules: node.runtimeStyle.visualRules.map((rule) => cloneRuntimeVisualRule(rule)),
-    };
-  }
 
   return next;
 }
@@ -719,23 +536,6 @@ export function normalizeVisualStyleForNode(params: {
     : fallback.strokeWidth;
 
   return { opacity, fill, stroke, strokeWidth };
-}
-
-export function normalizeDeviceInfo(
-  deviceInfo: NodeInstance["businessData"]["deviceInfo"] | null | undefined,
-): NodeInstance["businessData"]["deviceInfo"] {
-  const raw = deviceInfo ?? { isBound: false };
-  const deviceId = typeof raw.deviceId === "string" ? raw.deviceId.trim() : "";
-  const deviceName = typeof raw.deviceName === "string" ? raw.deviceName.trim() : "";
-
-  if (deviceId.length === 0) return { isBound: false };
-
-  const next: NodeInstance["businessData"]["deviceInfo"] = {
-    isBound: true,
-    deviceId,
-  };
-  if (deviceName.length > 0) next.deviceName = deviceName;
-  return next;
 }
 
 export function normalizeDataBindingItem(
@@ -790,6 +590,7 @@ export function normalizeDataBindingItem(
   };
   if (prefixRaw.length > 0) format.prefix = prefixRaw;
   if (suffixRaw.length > 0) format.suffix = suffixRaw;
+  if (typeof rawFormat.showLabel === "boolean") format.showLabel = rawFormat.showLabel;
 
   return {
     id,
@@ -811,157 +612,16 @@ export function normalizeDataBindingItem(
 export function normalizeBusinessData(
   businessData: NodeInstance["businessData"] | null | undefined,
 ): NodeInstance["businessData"] {
-  const deviceInfo = normalizeDeviceInfo(businessData?.deviceInfo);
   const rawBindings = Array.isArray(businessData?.dataBindings) ? businessData.dataBindings : [];
   const dataBindings: DataBindingItem[] = [];
   for (const binding of rawBindings) dataBindings.push(normalizeDataBindingItem(binding));
-  return { deviceInfo, dataBindings };
-}
-
-function normalizeRuntimeVisualRule(rule: RuntimeVisualRule): RuntimeVisualRule {
-  const propertyId = rule.propertyId.trim();
-
-  if (rule.target === "opacity" || rule.target === "blink") {
-    if (rule.mode === "boolean") {
-      const cases: typeof rule.cases = [];
-      for (const item of rule.cases) {
-        if (typeof item.when !== "boolean") continue;
-        if (typeof item.value !== "number" || !Number.isFinite(item.value)) continue;
-        cases.push({ when: item.when, value: clampFloat(item.value, 0, 1) });
-      }
-      return { ...rule, propertyId, cases };
-    }
-
-    if (rule.mode === "enum") {
-      const cases: typeof rule.cases = [];
-      for (const item of rule.cases) {
-        if (typeof item.value !== "number" || !Number.isFinite(item.value)) continue;
-        const value = clampFloat(item.value, 0, 1);
-        const when = item.when;
-        if (typeof when === "string") {
-          cases.push({ when: when.trim(), value });
-          continue;
-        }
-        if (typeof when === "number") {
-          if (!Number.isFinite(when)) continue;
-          cases.push({ when, value });
-          continue;
-        }
-        cases.push({ when, value });
-      }
-      return { ...rule, propertyId, cases };
-    }
-
-    const cases: typeof rule.cases = [];
-    for (const item of rule.cases) {
-      if (typeof item.value !== "number" || !Number.isFinite(item.value)) continue;
-      const value = clampFloat(item.value, 0, 1);
-      const minRaw = item.when.min;
-      const maxRaw = item.when.max;
-      const min = typeof minRaw === "number" && Number.isFinite(minRaw) ? minRaw : undefined;
-      const max = typeof maxRaw === "number" && Number.isFinite(maxRaw) ? maxRaw : undefined;
-      cases.push({ when: cloneThresholdWhen({ min, max }), value });
-    }
-    return { ...rule, propertyId, cases };
-  }
-
-  if (rule.target === "visible") {
-    if (rule.mode === "boolean") {
-      const cases: typeof rule.cases = [];
-      for (const item of rule.cases) {
-        if (typeof item.when !== "boolean") continue;
-        if (typeof item.value !== "boolean") continue;
-        cases.push({ when: item.when, value: item.value });
-      }
-      return { ...rule, propertyId, cases };
-    }
-
-    if (rule.mode === "enum") {
-      const cases: typeof rule.cases = [];
-      for (const item of rule.cases) {
-        if (typeof item.value !== "boolean") continue;
-        const when = item.when;
-        if (typeof when === "string") {
-          cases.push({ when: when.trim(), value: item.value });
-          continue;
-        }
-        if (typeof when === "number") {
-          if (!Number.isFinite(when)) continue;
-          cases.push({ when, value: item.value });
-          continue;
-        }
-        cases.push({ when, value: item.value });
-      }
-      return { ...rule, propertyId, cases };
-    }
-
-    const cases: typeof rule.cases = [];
-    for (const item of rule.cases) {
-      if (typeof item.value !== "boolean") continue;
-      const minRaw = item.when.min;
-      const maxRaw = item.when.max;
-      const min = typeof minRaw === "number" && Number.isFinite(minRaw) ? minRaw : undefined;
-      const max = typeof maxRaw === "number" && Number.isFinite(maxRaw) ? maxRaw : undefined;
-      cases.push({ when: cloneThresholdWhen({ min, max }), value: item.value });
-    }
-    return { ...rule, propertyId, cases };
-  }
-
-  if (rule.mode === "boolean") {
-    return {
-      ...rule,
-      propertyId,
-      cases: rule.cases.filter((item) => typeof item.when === "boolean" && isHexColor(item.value)),
-    };
-  }
-
-  if (rule.mode === "enum") {
-    const cases: typeof rule.cases = [];
-    for (const item of rule.cases) {
-      if (!isHexColor(item.value)) continue;
-      const when = item.when;
-      if (typeof when === "string") {
-        cases.push({ when: when.trim(), value: item.value });
-        continue;
-      }
-      if (typeof when === "number") {
-        if (!Number.isFinite(when)) continue;
-        cases.push({ when, value: item.value });
-        continue;
-      }
-      cases.push({ when, value: item.value });
-    }
-
-    return { ...rule, propertyId, cases };
-  }
-
-  const cases: typeof rule.cases = [];
-  for (const item of rule.cases) {
-    if (!isHexColor(item.value)) continue;
-    const minRaw = item.when.min;
-    const maxRaw = item.when.max;
-    const min = typeof minRaw === "number" && Number.isFinite(minRaw) ? minRaw : undefined;
-    const max = typeof maxRaw === "number" && Number.isFinite(maxRaw) ? maxRaw : undefined;
-    cases.push({ when: cloneThresholdWhen({ min, max }), value: item.value });
-  }
-
-  return { ...rule, propertyId, cases };
-}
-
-export function normalizeRuntimeStyle(
-  runtimeStyle: NodeInstance["runtimeStyle"] | null | undefined,
-): NodeInstance["runtimeStyle"] {
-  const rawRules = Array.isArray(runtimeStyle?.visualRules) ? runtimeStyle.visualRules : [];
-  const visualRules: RuntimeVisualRule[] = [];
-  for (const rule of rawRules) visualRules.push(normalizeRuntimeVisualRule(rule));
-  return visualRules.length > 0 ? { visualRules } : undefined;
+  return { dataBindings };
 }
 
 function normalizeNodeForDocument(node: NodeInstance): NodeInstance {
   const cloned = cloneNodeInstance(node);
   const style = normalizeVisualStyleForNode({ type: cloned.type, visual: cloned.visual });
   const businessData = normalizeBusinessData(cloned.businessData);
-  const runtimeStyle = normalizeRuntimeStyle(cloned.runtimeStyle);
   const connectionPorts = normalizeConnectionPorts(cloned.connectionPorts);
 
   const next: NodeInstance = {
@@ -969,7 +629,6 @@ function normalizeNodeForDocument(node: NodeInstance): NodeInstance {
     visual: { ...cloned.visual, ...style },
     businessData,
   };
-  if (runtimeStyle) next.runtimeStyle = runtimeStyle;
   if (connectionPorts.length > 0) next.connectionPorts = connectionPorts;
   return next;
 }
@@ -986,19 +645,7 @@ export function cloneEditorDocument(document: DeepReadonly<EditorDocument>): Edi
 
 export function normalizeEditorDocument(document: EditorDocument): EditorDocument {
   const dataSources = normalizeEditorDataSources(document.dataSources);
-  const nodes = document.nodes.map((node) => {
-    const normalizedNode = normalizeNodeForDocument(node);
-    const binding = Object.prototype.hasOwnProperty.call(dataSources.bindings, normalizedNode.id)
-      ? dataSources.bindings[normalizedNode.id]
-      : undefined;
-    if (binding) {
-      normalizedNode.businessData.deviceInfo = {
-        isBound: true,
-        deviceId: binding.deviceId,
-      };
-    }
-    return normalizedNode;
-  });
+  const nodes = document.nodes.map((node) => normalizeNodeForDocument(node));
   return {
     schemaVersion: EditorSchemaVersion,
     canvas: cloneCanvasConfig(document.canvas),
@@ -1043,13 +690,6 @@ export function areEditorDocumentsEqual(
 export function areDataBindingItemsEqual(
   a: DeepReadonly<DataBindingItem>,
   b: DeepReadonly<DataBindingItem>,
-): boolean {
-  return areValueObjectsEqual(a, b);
-}
-
-export function areRuntimeVisualRulesEqual(
-  a: DeepReadonly<RuntimeVisualRule>,
-  b: DeepReadonly<RuntimeVisualRule>,
 ): boolean {
   return areValueObjectsEqual(a, b);
 }

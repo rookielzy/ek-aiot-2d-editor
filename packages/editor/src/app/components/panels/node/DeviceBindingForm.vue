@@ -4,19 +4,16 @@ import {
   getNodeDeviceBinding,
   hasStandardDeviceEndpoints,
   validateNodeDeviceBindingInput,
-  type CatalogDevice,
   type DataDeviceListItem,
 } from "@ek-aiot/2d-editor-core";
 
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import type { NodeInstance } from "../../../../types/schema";
-import { useDeviceDraft } from "../../../composables/useDeviceDraft";
 import { useDeviceEndpoint } from "../../../composables/useDeviceEndpoint";
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import DeviceSelect from "../../dataSources/DeviceSelect.vue";
 import { formatDataBindingProblem, formatMessage } from "../../dataSources/dataSourceMessages";
-import DeviceCatalogPicker from "./DeviceCatalogPicker.vue";
 
 const props = defineProps<{
   node: NodeInstance;
@@ -25,8 +22,6 @@ const props = defineProps<{
 
 const store = useEditorScopedStore();
 const uiRuntime = useEditorUiRuntime();
-const nodeRef = computed(() => props.node);
-const editableRef = computed(() => props.editable);
 const deviceBindingMessages = computed(() => uiRuntime.messages.deviceBinding);
 const dsMessages = computed(() => uiRuntime.messages.dataSources);
 
@@ -177,15 +172,7 @@ const switchingSourceBeforePick = computed(() =>
   ),
 );
 
-const isBound = computed(() =>
-  Boolean(nodeBinding.value || props.node.businessData.deviceInfo.isBound),
-);
-
-const showManualFallbackOpen = computed(() =>
-  Boolean(
-    uiRuntime.bindingCatalog || (props.node.businessData.deviceInfo.isBound && !nodeBinding.value),
-  ),
-);
+const isBound = computed(() => Boolean(nodeBinding.value));
 
 function selectConnection(event: Event): void {
   selectedConnectionId.value = (event.target as HTMLSelectElement).value;
@@ -252,33 +239,6 @@ function handleUnbind(): void {
 
 function openDataSources(): void {
   uiRuntime.dataSources?.openDataSourcesPanel();
-}
-
-const { deviceId, deviceName } = useDeviceDraft({
-  node: nodeRef,
-  editable: editableRef,
-  commit: ({ deviceId, deviceName }) => {
-    return store.patchNodeDeviceInfo({ id: props.node.id, deviceId, deviceName });
-  },
-});
-const deviceIdValue = deviceId.value;
-const deviceNameValue = deviceName.value;
-
-function selectCatalogDevice(item: CatalogDevice): void {
-  if (
-    !props.editable ||
-    store.selectedNodeIds.length !== 1 ||
-    store.selectedNodeIds[0] !== props.node.id
-  ) {
-    return;
-  }
-  deviceId.cancel();
-  deviceName.cancel();
-  store.patchNodeDeviceInfo({
-    id: props.node.id,
-    deviceId: item.deviceId,
-    deviceName: item.name?.trim() || props.node.businessData.deviceInfo.deviceName || "",
-  });
 }
 </script>
 
@@ -483,54 +443,6 @@ function selectCatalogDevice(item: CatalogDevice): void {
 
       <p v-if="errorMessage" class="ek-ds-field-error" role="alert">{{ errorMessage }}</p>
       <p v-if="statusMessage" class="ek-ds-status-banner" role="status">{{ statusMessage }}</p>
-
-      <details :open="showManualFallbackOpen ? true : undefined" class="space-y-2 pt-1">
-        <summary :class="ui.helperText">{{ dsMessages.manualOrCatalogSection }}</summary>
-        <div class="mt-2 space-y-2">
-          <DeviceCatalogPicker
-            :key="`${node.id}:${uiRuntime.bindingCatalogEpoch ?? 0}`"
-            :device-id="node.businessData.deviceInfo.deviceId ?? ''"
-            :name="node.businessData.deviceInfo.deviceName ?? ''"
-            :editable="editable"
-            @select="selectCatalogDevice"
-          />
-          <details>
-            <summary :class="ui.helperText">{{ deviceBindingMessages.manualBinding }}</summary>
-            <label class="block">
-              <div :class="ui.fieldLabel">{{ deviceBindingMessages.deviceId }}</div>
-              <input
-                :class="ui.input"
-                type="text"
-                :aria-label="deviceBindingMessages.deviceId"
-                :placeholder="deviceBindingMessages.deviceIdPlaceholder"
-                :disabled="!editable"
-                :value="deviceIdValue"
-                @input="deviceId.onInput(($event.target as HTMLInputElement).value)"
-                @blur="deviceId.onBlur"
-                @keydown="deviceId.onKeydown"
-              />
-              <div class="mt-1" :class="ui.helperText">
-                {{ deviceBindingMessages.deviceIdHelper }}
-              </div>
-            </label>
-          </details>
-
-          <label class="block">
-            <div :class="ui.fieldLabel">{{ deviceBindingMessages.deviceName }}</div>
-            <input
-              :class="ui.input"
-              type="text"
-              :aria-label="deviceBindingMessages.deviceName"
-              :placeholder="deviceBindingMessages.deviceNamePlaceholder"
-              :disabled="!editable"
-              :value="deviceNameValue"
-              @input="deviceName.onInput(($event.target as HTMLInputElement).value)"
-              @blur="deviceName.onBlur"
-              @keydown="deviceName.onKeydown"
-            />
-          </label>
-        </div>
-      </details>
     </div>
   </section>
 </template>

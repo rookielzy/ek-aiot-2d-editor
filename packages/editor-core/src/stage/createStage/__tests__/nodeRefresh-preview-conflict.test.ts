@@ -27,7 +27,6 @@ function createFixture(options: { destroyed?: boolean } = {}) {
   const runtimeDisplay = {
     refreshBindingTexts: vi.fn(() => order.push("bindings")),
     syncPipeFlowState: vi.fn(() => order.push("flow")),
-    syncRuntimeNodeStyles: vi.fn(() => order.push("runtime")),
   } as unknown as RuntimeDisplayHandle;
   const discardSpatialPreviews = vi.fn(() => order.push("discard-spatial"));
   const discardRenderBoundPreviews = vi.fn(() => order.push("discard-render-bound"));
@@ -63,7 +62,6 @@ describe("node refresh preview conflicts", () => {
       "handles",
       "bindings",
       "flow",
-      "runtime",
       "draw",
     ]);
   });

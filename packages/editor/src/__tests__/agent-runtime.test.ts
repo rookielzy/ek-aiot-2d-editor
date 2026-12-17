@@ -204,7 +204,7 @@ function createBranchDevice(params: {
         outward: { x: params.outwardX, y: 0 },
       },
     ],
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 
@@ -1045,7 +1045,7 @@ describe("shared Agent client with Vue editor tools", () => {
         stroke: "#0f172a",
         strokeWidth: 1,
       },
-      businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+      businessData: { dataBindings: [] },
     }));
     store.resetDocument(document, "approval runtime test");
     const executor = createEditorToolExecutor({
@@ -1702,7 +1702,7 @@ describe("shared Agent client with Vue editor tools", () => {
               stroke: "#0f172a",
               strokeWidth: 2,
             },
-            businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+            businessData: { dataBindings: [] },
           },
         ],
       },
@@ -1813,7 +1813,7 @@ describe("shared Agent client with Vue editor tools", () => {
           stroke: "#000000",
           strokeWidth: 0,
         },
-        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+        businessData: { dataBindings: [] },
       },
       {
         id: "device-1",
@@ -1834,7 +1834,7 @@ describe("shared Agent client with Vue editor tools", () => {
           stroke: "#0f172a",
           strokeWidth: 2,
         },
-        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+        businessData: { dataBindings: [] },
       },
     ];
     store.resetDocument(document, "content runtime test");

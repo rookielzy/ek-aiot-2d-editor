@@ -190,9 +190,19 @@ function requireEndpointKind(value: unknown): DataDeviceEndpointKind {
   throw commandInputTypeError("Device endpoint kind", 'expected "deviceList" or "deviceRealtime"');
 }
 
-function formatInUseMessage(connectionId: string, bindingCount: number): string {
-  const label = bindingCount === 1 ? "1 device binding" : `${bindingCount} device bindings`;
-  return `Connection ${connectionId} is used by ${label}.`;
+function formatInUseMessage(
+  connectionId: string,
+  bindingCount: number,
+  pipeBindingCount: number,
+): string {
+  const parts: string[] = [];
+  if (bindingCount > 0) {
+    parts.push(bindingCount === 1 ? "1 device binding" : `${bindingCount} device bindings`);
+  }
+  if (pipeBindingCount > 0) {
+    parts.push(pipeBindingCount === 1 ? "1 pipe binding" : `${pipeBindingCount} pipe bindings`);
+  }
+  return `Connection ${connectionId} is used by ${parts.join(" and ")}.`;
 }
 
 export function createCreateDataConnectionCommand(
@@ -442,14 +452,38 @@ export function createDeleteDataConnectionCommand(
         .filter((binding) => binding.connectionId === frozenIntent.connectionId)
         .map((binding) => binding.nodeId)
         .sort((left, right) => left.localeCompare(right));
-      if (referencingNodeIds.length > 0) {
+      const referencingPipeIds: string[] = [];
+      let pipeBindingCount = 0;
+      for (const node of draft.nodes) {
+        const geometry = node.geometryData;
+        if (!geometry || geometry.kind !== "pipe_path") continue;
+        let matched = false;
+        if (geometry.flowBinding?.connectionId === frozenIntent.connectionId) {
+          pipeBindingCount += 1;
+          matched = true;
+        }
+        if (geometry.flowSpeedBinding?.connectionId === frozenIntent.connectionId) {
+          pipeBindingCount += 1;
+          matched = true;
+        }
+        if (matched) referencingPipeIds.push(node.id);
+      }
+      referencingPipeIds.sort((left, right) => left.localeCompare(right));
+
+      if (referencingNodeIds.length > 0 || pipeBindingCount > 0) {
         return domainError(
           DataSourceCommandErrorCode.CONNECTION_IN_USE,
-          formatInUseMessage(frozenIntent.connectionId, referencingNodeIds.length),
+          formatInUseMessage(
+            frozenIntent.connectionId,
+            referencingNodeIds.length,
+            pipeBindingCount,
+          ),
           {
             connectionId: frozenIntent.connectionId,
             bindingCount: referencingNodeIds.length,
+            pipeBindingCount,
             nodeIds: referencingNodeIds,
+            pipeNodeIds: referencingPipeIds,
           },
         );
       }
@@ -586,18 +620,6 @@ export function createSetNodeDeviceBindingCommand(
         connectionId: binding.connectionId,
         deviceId: binding.deviceId,
       };
-      const nextNodes = [...draft.nodes];
-      nextNodes.splice(nodeIndex, 1, {
-        ...targetNode,
-        businessData: {
-          ...targetNode.businessData,
-          deviceInfo: {
-            isBound: true,
-            deviceId: binding.deviceId,
-          },
-        },
-      });
-      draft.nodes = nextNodes;
       return {};
     },
   );
@@ -627,19 +649,16 @@ export function createClearNodeDeviceBindingCommand(
 
       const nodeIndex = draft.nodes.findIndex((node) => node.id === frozenIntent.nodeId);
       const targetNode = draft.nodes[nodeIndex];
-      if (targetNode) {
-        const info = targetNode.businessData.deviceInfo;
-        if (info.isBound || info.deviceId !== undefined || info.deviceName !== undefined) {
-          const nextNodes = [...draft.nodes];
-          nextNodes.splice(nodeIndex, 1, {
-            ...targetNode,
-            businessData: {
-              ...targetNode.businessData,
-              deviceInfo: { isBound: false },
-            },
-          });
-          draft.nodes = nextNodes;
-        }
+      if (targetNode && targetNode.businessData.dataBindings.length > 0) {
+        const nextNodes = [...draft.nodes];
+        nextNodes.splice(nodeIndex, 1, {
+          ...targetNode,
+          businessData: {
+            ...targetNode.businessData,
+            dataBindings: [],
+          },
+        });
+        draft.nodes = nextNodes;
       }
 
       return {};

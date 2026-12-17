@@ -109,7 +109,6 @@ describe("editor-react public api", () => {
       core.createClearNodeDeviceBindingCommand,
     );
     expect(record.projectDataSourceRuntimeValues).toBe(core.projectDataSourceRuntimeValues);
-    expect(record.deviceRealtimeToCatalogProperties).toBe(core.deviceRealtimeToCatalogProperties);
     expect(record.collectBoundDataConnectionIds).toBe(core.collectBoundDataConnectionIds);
     expect(record.buildDataSourcesWorkspaceModel).toBe(core.buildDataSourcesWorkspaceModel);
     expect(record.setMaterialDragPayload).toBeTypeOf("function");

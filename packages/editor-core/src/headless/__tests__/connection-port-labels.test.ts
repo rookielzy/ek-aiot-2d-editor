@@ -63,7 +63,7 @@ function buildNode(
       strokeWidth: 1,
     },
     ...(options.ports?.length ? { connectionPorts: options.ports } : {}),
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 
@@ -158,7 +158,7 @@ describe("HeadlessEditor instance connection-port labels", () => {
     expect(editor.getSnapshot().document.nodes[0]?.connectionPorts?.[0]?.id).toBe(issuedPortId);
 
     const exported = editor.exportDocument();
-    expect(exported.schemaVersion).toBe(4);
+    expect(exported.schemaVersion).toBe(5);
     expect(parseEditorDocumentJson(JSON.stringify(exported))).toEqual({
       ok: true,
       value: exported,

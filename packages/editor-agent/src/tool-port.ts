@@ -117,7 +117,6 @@ export interface EditorToolNode {
     strokeWidth: number;
   };
   geometryData?: unknown;
-  runtimeStyle?: unknown;
   connectionPorts?: readonly EditorToolConnectionPort[];
   businessData: unknown;
 }

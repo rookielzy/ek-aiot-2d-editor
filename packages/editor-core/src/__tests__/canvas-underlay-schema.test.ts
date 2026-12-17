@@ -52,7 +52,7 @@ describe("canvas underlay schema v3/v4", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.schemaVersion).toBe(EditorSchemaVersion);
-    expect(result.value.schemaVersion).toBe(4);
+    expect(result.value.schemaVersion).toBe(5);
     expect(result.value.canvas).not.toHaveProperty("underlay");
     expect(result.value.dataSources).toEqual({ connections: {}, bindings: {} });
   });
@@ -66,7 +66,7 @@ describe("canvas underlay schema v3/v4", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.schemaVersion).toBe(4);
+    expect(result.value.schemaVersion).toBe(5);
     expect(result.value.canvas.underlay).toEqual(underlay);
     expect(result.value.dataSources).toEqual({ connections: {}, bindings: {} });
     expect(result.value).not.toHaveProperty("runtimeDatasets");
@@ -104,7 +104,7 @@ describe("canvas underlay schema v3/v4", () => {
           stroke: "#000000",
           strokeWidth: 1,
         },
-        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+        businessData: { dataBindings: [] },
       },
       {
         id: "tank",
@@ -135,7 +135,7 @@ describe("canvas underlay schema v3/v4", () => {
           stroke: "#000000",
           strokeWidth: 1,
         },
-        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+        businessData: { dataBindings: [] },
       },
       {
         id: "route-1",
@@ -168,7 +168,7 @@ describe("canvas underlay schema v3/v4", () => {
           clearance: 8,
           leadLength: 16,
         },
-        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+        businessData: { dataBindings: [] },
       },
     ];
     legacy.topologicalConnections = [
@@ -184,7 +184,7 @@ describe("canvas underlay schema v3/v4", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.schemaVersion).toBe(4);
+    expect(result.value.schemaVersion).toBe(5);
     expect(result.value.topologicalConnections).toEqual(legacy.topologicalConnections);
     expect(result.value.nodes[0]?.connectionPorts).toHaveLength(1);
     expect(result.value.canvas).not.toHaveProperty("underlay");
@@ -210,7 +210,7 @@ describe("canvas underlay schema v3/v4", () => {
     expect(result.value.canvas.underlay).not.toHaveProperty("fileName");
   });
 
-  it.each([0, 5])("rejects unsupported schemaVersion %i", (version) => {
+  it.each([0, 6])("rejects unsupported schemaVersion %i", (version) => {
     const result = validateEditorDocument(buildDocumentJson(version));
     expect(result).toMatchObject({
       ok: false,

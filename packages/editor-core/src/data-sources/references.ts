@@ -10,17 +10,19 @@ export interface DataBindingReference {
   deviceId: string;
 }
 
-export interface DataDisplayReference {
+export interface DataPipeBindingReference {
   nodeId: string;
-  name: string;
+  nodeName: string;
+  connectionId: DataConnectionId;
+  slot: "flow" | "speed";
   deviceId: string;
-  fieldKey: string | null;
+  propertyId: string;
 }
 
 export interface DataConnectionReferenceModel {
   connectionId: DataConnectionId;
   bindings: readonly DataBindingReference[];
-  dataDisplays: readonly DataDisplayReference[];
+  pipeBindings: readonly DataPipeBindingReference[];
 }
 
 type BindingSnapshot = { readonly dataSources: DeepReadonly<EditorDataSources> };
@@ -70,7 +72,7 @@ export function findBoundNodeIdsByDevice(
     .sort((left, right) => left.localeCompare(right));
 }
 
-/** Reverse references for one connection: its bound 2D nodes. */
+/** Reverse references for one connection: its bound 2D nodes and pipe flow/speed bindings. */
 export function buildDataConnectionReferenceModel(
   snapshot: ReferenceSnapshot,
   connectionId: DataConnectionId,
@@ -90,9 +92,36 @@ export function buildDataConnectionReferenceModel(
       };
     });
 
+  const pipeBindings: DataPipeBindingReference[] = [];
+  const sortedNodes = [...snapshot.nodes].sort((left, right) => left.id.localeCompare(right.id));
+  for (const node of sortedNodes) {
+    const geometry = node.geometryData;
+    if (!geometry || geometry.kind !== "pipe_path") continue;
+    if (geometry.flowBinding?.connectionId === connectionId) {
+      pipeBindings.push({
+        nodeId: node.id,
+        nodeName: node.name || node.id,
+        connectionId,
+        slot: "flow",
+        deviceId: geometry.flowBinding.deviceId,
+        propertyId: geometry.flowBinding.propertyId,
+      });
+    }
+    if (geometry.flowSpeedBinding?.connectionId === connectionId) {
+      pipeBindings.push({
+        nodeId: node.id,
+        nodeName: node.name || node.id,
+        connectionId,
+        slot: "speed",
+        deviceId: geometry.flowSpeedBinding.deviceId,
+        propertyId: geometry.flowSpeedBinding.propertyId,
+      });
+    }
+  }
+
   return {
     connectionId,
     bindings,
-    dataDisplays: [],
+    pipeBindings,
   };
 }

@@ -696,7 +696,7 @@ function buildRouteNode(params: {
       clearance: DEFAULT_CONNECTION_ROUTE_CLEARANCE,
       leadLength: DEFAULT_CONNECTION_ROUTE_LEAD_LENGTH,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 

@@ -10,6 +10,9 @@ export function buildBindingKey(params: { deviceId?: string; propertyId: string 
 }
 
 function getPrefix(binding: DataBindingItem): string {
+  if (binding.format.showLabel === false) {
+    return binding.format.prefix ?? "";
+  }
   return binding.format.prefix ?? `${binding.propertyName}: `;
 }
 

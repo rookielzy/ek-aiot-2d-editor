@@ -2,15 +2,12 @@ import { inject, provide, type InjectionKey } from "vue";
 
 import type { EditorCssVars, EditorUiThemeTokens } from "./resolveEditorUiTheme";
 import type {
-  BindingCatalog,
-  BindingValidationSession,
   BindingValues,
   ConnectionPortCatalog,
   ConnectionPortEditTarget,
   CoreDataService,
   DataCredentialDescriptor,
   DataServiceState,
-  ObservedBindingIndex,
   UnderlayImportSnapshot,
 } from "@ek-aiot/2d-editor-core";
 import type {
@@ -43,10 +40,6 @@ export interface EditorUiRuntime {
   messages: EditorMessages;
   themeTokens: EditorUiThemeTokens;
   cssVars: EditorCssVars;
-  bindingCatalog?: BindingCatalog | null;
-  bindingCatalogEpoch?: number;
-  observedBindingIndex?: ObservedBindingIndex | null;
-  bindingValidation?: BindingValidationSession | null;
   connectionPortCatalog?: ConnectionPortCatalog;
   connectionPortEditTarget: ConnectionPortEditTarget | null;
   setConnectionPortEditTarget: (target: ConnectionPortEditTarget | null) => void;

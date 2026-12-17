@@ -7,7 +7,6 @@ import type {
   EditorDocument,
   MaterialItem,
   NodeInstance,
-  RuntimeVisualRule,
 } from "../../types/schema";
 
 export const CONTENT_COMMAND_IDS = {
@@ -29,13 +28,9 @@ export const CONTENT_COMMAND_FACTORY_NAMES = [
   "createSetGridStrokeWidthCommand",
   "createAddNodeFromMaterialCommand",
   "createSetNodeTextCommand",
-  "createSetNodeDeviceInfoCommand",
   "createAddNodeDataBindingCommand",
   "createUpdateNodeDataBindingCommand",
   "createRemoveNodeDataBindingCommand",
-  "createAddNodeVisualRuleCommand",
-  "createUpdateNodeVisualRuleCommand",
-  "createRemoveNodeVisualRuleCommand",
   "createCreateDataConnectionCommand",
   "createUpdateDataConnectionCommand",
   "createDuplicateDataConnectionCommand",
@@ -74,19 +69,6 @@ export function buildContentBinding(id = "binding-seed"): DataBindingItem {
   };
 }
 
-export function buildContentRule(id = "rule-seed"): RuntimeVisualRule {
-  return {
-    id,
-    propertyId: "temperature",
-    target: "fill",
-    mode: "threshold",
-    cases: [
-      { when: { max: 20 }, value: "#2563eb" },
-      { when: { min: 30 }, value: "#dc2626" },
-    ],
-  };
-}
-
 export function buildContentNode(id = "node-seed"): NodeInstance {
   return {
     id,
@@ -108,10 +90,8 @@ export function buildContentNode(id = "node-seed"): NodeInstance {
       strokeWidth: 1,
     },
     businessData: {
-      deviceInfo: { isBound: true, deviceId: "device-seed", deviceName: "Seed Device" },
       dataBindings: [buildContentBinding()],
     },
-    runtimeStyle: { visualRules: [buildContentRule()] },
   };
 }
 
@@ -162,7 +142,13 @@ export function buildComplexContentDocument(): EditorDocument {
         "conn-seed": buildContentConnection("conn-seed"),
         "conn-other": buildContentConnection("conn-other"),
       },
-      bindings: {},
+      bindings: {
+        "node-seed": {
+          nodeId: "node-seed",
+          connectionId: "conn-seed",
+          deviceId: "device-seed",
+        },
+      },
     },
   };
 }
@@ -173,7 +159,6 @@ export function buildContentReplacementDocument(): EditorDocument {
   node.visual.x = 320;
   node.visual.y = 180;
   node.businessData.dataBindings[0]!.propertyName = "Imported Temperature";
-  node.runtimeStyle!.visualRules![0]!.cases = [{ when: { min: 40 }, value: "#f97316" }];
 
   return {
     schemaVersion: EditorSchemaVersion,
@@ -195,7 +180,13 @@ export function buildContentReplacementDocument(): EditorDocument {
       connections: {
         "conn-imported": buildContentConnection("conn-imported"),
       },
-      bindings: {},
+      bindings: {
+        "node-imported": {
+          nodeId: "node-imported",
+          connectionId: "conn-imported",
+          deviceId: "device-imported",
+        },
+      },
     },
   };
 }

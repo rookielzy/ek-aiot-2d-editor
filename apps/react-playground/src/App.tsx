@@ -40,13 +40,6 @@ import {
 } from "./sampleDocument";
 
 import {
-  createCatalogDemoStats,
-  createDemoBindingCatalog,
-  type CatalogDemoFailure,
-  type CatalogDemoMode,
-  type CatalogDemoStats,
-} from "../../shared/bindingCatalogDemo";
-import {
   CAD_A0_ROTATED_PDF_SAMPLE,
   CAD_A3_LANDSCAPE_PDF_SAMPLE,
   SAMPLE_FLOORPLAN_FILE_NAME,
@@ -62,31 +55,6 @@ import { createPlaygroundAgentConfig } from "../../shared/fakeAgent";
 import { createHttpAgentConfig } from "../../shared/httpAgentTransport";
 
 type LayoutControlValue = "auto" | EditorLayoutType;
-/** "auto" keeps each mode's deterministic default; the rest override the emulated service policy. */
-type CatalogDelayControl = "auto" | "0" | "150" | "800";
-type CatalogFailureControl = "auto" | CatalogDemoFailure;
-
-function CatalogStatsReadout({ stats, active }: { stats: CatalogDemoStats; active: boolean }) {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => tick((value) => value + 1), 500);
-    return () => clearInterval(timer);
-  }, [active]);
-  return (
-    <div className="react-playground__status-row">
-      <div className="react-playground__status" data-catalog-stats="device">
-        设备请求: {stats.deviceRequests} 次 / {stats.devicePages} 页 / {stats.deviceItems} 项
-      </div>
-      <div className="react-playground__status" data-catalog-stats="property">
-        测点请求: {stats.propertyRequests} 次 / {stats.propertyPages} 页 / {stats.propertyItems} 项
-      </div>
-      <div className="react-playground__status" data-catalog-stats="remote">
-        模拟远程等待: {stats.emulatedWaitMs}ms / 错误 {stats.errors} 次
-      </div>
-    </div>
-  );
-}
 
 type DocumentStatus = {
   nodeCount: number;
@@ -161,20 +129,6 @@ function formatBindingValues(values: BindingValues): string {
 }
 
 export function App() {
-  const [catalogMode, setCatalogMode] = useState<CatalogDemoMode>("static");
-  const [catalogDelay, setCatalogDelay] = useState<CatalogDelayControl>("auto");
-  const [catalogFailure, setCatalogFailure] = useState<CatalogFailureControl>("auto");
-  // Stable across catalog re-creation so the counters describe the whole acceptance session.
-  const catalogStats = useMemo(() => createCatalogDemoStats(), []);
-  const bindingCatalog = useMemo(
-    () =>
-      createDemoBindingCatalog(catalogMode, {
-        delayMs: catalogDelay === "auto" ? undefined : Number(catalogDelay),
-        failure: catalogFailure === "auto" ? undefined : catalogFailure,
-        stats: catalogStats,
-      }),
-    [catalogMode, catalogDelay, catalogFailure, catalogStats],
-  );
   const [mode, setMode] = useState<EditorModeType>(EditorMode.EDIT);
   const [layoutControl, setLayoutControl] = useState<LayoutControlValue>("auto");
   const [hotkeys, setHotkeys] = useState(true);
@@ -382,52 +336,6 @@ export function App() {
           <section className="react-playground__controls" aria-label="React shell host controls">
             <div className="react-playground__control-grid">
               <label className="react-playground__field">
-                <span>设备目录</span>
-                <select
-                  value={catalogMode}
-                  onChange={(event) => setCatalogMode(event.currentTarget.value as CatalogDemoMode)}
-                >
-                  <option value="static">静态完整目录</option>
-                  <option value="remote">远程分页 · 100,000 设备</option>
-                  <option value="failure">远程首次失败（可重试）</option>
-                  <option value="validation">切换设备验证（存在 / 缺失 / 未验证）</option>
-                  <option value="none">无目录</option>
-                </select>
-              </label>
-
-              <label className="react-playground__field">
-                <span>远程延迟（模拟）</span>
-                <select
-                  data-testid="catalog-delay"
-                  value={catalogDelay}
-                  onChange={(event) =>
-                    setCatalogDelay(event.currentTarget.value as CatalogDelayControl)
-                  }
-                >
-                  <option value="auto">auto（默认 150ms）</option>
-                  <option value="0">0ms（本地即时）</option>
-                  <option value="150">150ms</option>
-                  <option value="800">800ms（慢速网络）</option>
-                </select>
-              </label>
-
-              <label className="react-playground__field">
-                <span>目录错误</span>
-                <select
-                  data-testid="catalog-failure"
-                  value={catalogFailure}
-                  onChange={(event) =>
-                    setCatalogFailure(event.currentTarget.value as CatalogFailureControl)
-                  }
-                >
-                  <option value="auto">auto（failure 模式首次失败）</option>
-                  <option value="none">不注入错误</option>
-                  <option value="first">首次请求失败（可重试）</option>
-                  <option value="always">每次请求都失败</option>
-                </select>
-              </label>
-
-              <label className="react-playground__field">
                 <span>mode</span>
                 <select
                   data-testid="mode-control"
@@ -614,8 +522,6 @@ export function App() {
                 Bump authRevision ({dataAuthRevision})
               </button>
             </div>
-
-            <CatalogStatsReadout stats={catalogStats} active={controlsDrawerOpen} />
           </section>
         </aside>
       ) : null}
@@ -633,7 +539,6 @@ export function App() {
           dataCredentials={PLAYGROUND_DATA_CREDENTIALS}
           dataAuthRevision={dataAuthRevision}
           materials={runtimeMaterials}
-          bindingCatalog={bindingCatalog}
           connectionPortCatalog={connectionPortCatalog}
           materialMergeStrategy={materialMergeStrategy}
           underlayRenderer={underlayRenderer}

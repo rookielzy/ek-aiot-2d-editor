@@ -1,4 +1,5 @@
 import type { DeepReadonly } from "../commands/types";
+import type { NodeInstance } from "../types/schema";
 import { createDataConnectionId, createUniqueDataConnectionName } from "./defaults";
 import { isPlainRecord, isUnsafeObjectKey } from "./json";
 import type { DataConnection, EditorDataSources, NodeDeviceBinding } from "./types";
@@ -13,11 +14,15 @@ export interface ClipboardDataConnectionCandidate {
  * their source node ID; paste remaps each key onto the pasted node ID.
  */
 export function collectClipboardDataSourcesForNodes(
-  snapshot: { readonly dataSources: DeepReadonly<EditorDataSources> },
+  snapshot: {
+    readonly dataSources: DeepReadonly<EditorDataSources>;
+    readonly nodes?: readonly DeepReadonly<NodeInstance>[];
+  },
   nodeIds: readonly string[],
 ): EditorDataSources {
   const bindings: Record<string, NodeDeviceBinding> = {};
   const connectionIds = new Set<string>();
+  const nodeIdSet = new Set(nodeIds);
   for (const nodeId of [...nodeIds].sort((left, right) => left.localeCompare(right))) {
     if (!Object.prototype.hasOwnProperty.call(snapshot.dataSources.bindings, nodeId)) {
       continue;
@@ -32,6 +37,16 @@ export function collectClipboardDataSourcesForNodes(
       deviceId: binding.deviceId,
     };
     connectionIds.add(binding.connectionId);
+  }
+
+  if (snapshot.nodes) {
+    for (const node of snapshot.nodes) {
+      if (!nodeIdSet.has(node.id)) continue;
+      const geometry = node.geometryData;
+      if (!geometry || geometry.kind !== "pipe_path") continue;
+      if (geometry.flowBinding) connectionIds.add(geometry.flowBinding.connectionId);
+      if (geometry.flowSpeedBinding) connectionIds.add(geometry.flowSpeedBinding.connectionId);
+    }
   }
 
   const connections: Record<string, DataConnection> = {};
@@ -131,6 +146,7 @@ export function applyClipboardDataSourcesWithCandidates(
 ): {
   readonly dataSources: EditorDataSources;
   readonly copiedBoundDeviceIds: string[];
+  readonly connectionIdMap: Readonly<Record<string, string>>;
 } {
   const connections = cloneConnectionsMap(target.connections);
   const bindings = cloneBindingsMap(target.bindings);
@@ -183,9 +199,15 @@ export function applyClipboardDataSourcesWithCandidates(
     copiedDeviceIds.add(binding.deviceId);
   }
 
+  const connectionIdMapRecord: Record<string, string> = {};
+  for (const [sourceId, targetId] of connectionIdMap.entries()) {
+    connectionIdMapRecord[sourceId] = targetId;
+  }
+
   return {
     dataSources: { connections, bindings },
     copiedBoundDeviceIds: [...copiedDeviceIds].sort((left, right) => left.localeCompare(right)),
+    connectionIdMap: connectionIdMapRecord,
   };
 }
 

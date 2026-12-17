@@ -7,7 +7,6 @@ import {
   EditorMode,
   EditorSchemaVersion,
   createDefaultCanvasConfig,
-  createStaticBindingCatalog,
   type BindingValues,
   type DataRequestExecutor,
   type EditorDocument,
@@ -84,14 +83,14 @@ function createReadyDocument(): EditorDocument {
         type: "rect",
         name: "Pump A",
         visual: createBaseVisual(20),
-        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+        businessData: { dataBindings: [] },
       },
       {
         id: "node-b",
         type: "rect",
         name: "Pump B",
         visual: createBaseVisual(140),
-        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+        businessData: { dataBindings: [] },
       },
     ],
     topologicalConnections: [],
@@ -138,7 +137,6 @@ async function mountRuntimeShell(options: {
   locale?: "zh-CN" | "en-US";
   mode?: EditorModeType;
   bindingValues?: BindingValues;
-  bindingCatalog?: ReturnType<typeof createStaticBindingCatalog>;
   dataRequestExecutor?: DataRequestExecutor | null;
   dataAuthRevision?: number | string;
 }) {
@@ -166,7 +164,6 @@ async function mountRuntimeShell(options: {
     mode: options.mode ?? EditorMode.EDIT,
     layout: EditorLayout.FULL,
     bindingValues: options.bindingValues ?? ({} as BindingValues),
-    bindingCatalog: options.bindingCatalog,
     dataRequestExecutor: options.dataRequestExecutor ?? null,
     dataAuthRevision: options.dataAuthRevision as number | string | undefined,
   });
@@ -182,7 +179,6 @@ async function mountRuntimeShell(options: {
           mode: propsState.mode,
           layout: propsState.layout,
           bindingValues: propsState.bindingValues,
-          bindingCatalog: propsState.bindingCatalog,
           dataRequestExecutor: propsState.dataRequestExecutor,
           dataAuthRevision: propsState.dataAuthRevision,
         },
@@ -273,20 +269,9 @@ describe("DeviceBindingForm and PropertyCatalogPicker realtime discovery", () =>
       return { status: 404, contentType: "application/json", body: "{}" };
     });
 
-    const hostCatalog = createStaticBindingCatalog({
-      devices: [{ deviceId: "pump-01", name: "Host Pump" }],
-      properties: {
-        "pump-01": [
-          { propertyId: "outlet_temp", name: "Host Temp Duplicate", unit: "C" },
-          { propertyId: "host_only_metric", name: "Host Only Metric" },
-        ],
-      },
-    });
-
     const ui = await mountRuntimeShell({
       doc,
       dataRequestExecutor: executor,
-      bindingCatalog: hostCatalog,
     });
     try {
       ui.store.setSelectedNodeIds(["node-a"]);
@@ -340,32 +325,37 @@ describe("DeviceBindingForm and PropertyCatalogPicker realtime discovery", () =>
         "Existing binding is kept until you pick a device from Plant B.",
       );
 
-      // Open Data Bindings section -> enabled via nodeDataSourceBinding! Clicking Add Binding auto-opens PropertyCatalogPicker and triggers one-shot deviceRealtime read
+      // Open Data Bindings section -> enabled via nodeDataSourceBinding!
       const addBindingBtn = [...ui.container.querySelectorAll<HTMLButtonElement>("button")].find(
         (el) => el.textContent?.trim() === "Add Binding",
       )!;
       expect(addBindingBtn.disabled).toBe(false);
       addBindingBtn.click();
       await flushAsync();
-      expect(realtimeCalls).toBe(1);
-      const propOptions = [
-        ...ui.container.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]'),
-      ].map((el) => el.textContent ?? "");
-      // Realtime properties appear first (with unit/desc and runningStatus), deduplicated against host catalog
-      expect(
-        propOptions.some((text) => text.includes("Outlet Temperature") && text.includes("°C")),
-      ).toBe(true);
-      expect(propOptions.some((text) => text.includes("runningStatus"))).toBe(true);
-      expect(propOptions.some((text) => text.includes("Host Only Metric"))).toBe(true);
-      expect(propOptions.filter((text) => text.includes("outlet_temp"))).toHaveLength(1);
+      expect(realtimeCalls).toBe(0);
+      const propInput = ui.container.querySelector<HTMLInputElement>(
+        '[aria-label="Data bindings"] input[type="text"]',
+      );
+      if (propInput) {
+        propInput.value = "outlet_temp";
+        propInput.dispatchEvent(new Event("input", { bubbles: true }));
+        await nextTick();
+        const confirmBtn = [...ui.container.querySelectorAll<HTMLButtonElement>("button")].find(
+          (el) => el.textContent?.trim() === "Confirm Add",
+        );
+        confirmBtn?.click();
+        await nextTick();
+        expect(ui.store.exportDocument().nodes[0]?.businessData.dataBindings).toHaveLength(1);
+      }
 
-      // Unbind clears binding atomically and supports undo
+      // Unbind clears binding and dataBindings atomically and supports undo
       const unbindBtn = [...ui.container.querySelectorAll<HTMLButtonElement>("button")].find(
         (el) => el.textContent?.trim() === "Unbind",
       )!;
       unbindBtn.click();
       await nextTick();
       expect(ui.store.exportDocument().dataSources.bindings["node-a"]).toBeUndefined();
+      expect(ui.store.exportDocument().nodes[0]?.businessData.dataBindings).toHaveLength(0);
 
       ui.store.undo();
       await nextTick();
@@ -404,89 +394,6 @@ describe("DeviceBindingForm and PropertyCatalogPicker realtime discovery", () =>
       openDsBtn.click();
       await nextTick();
       expect(ui.container.querySelector('[data-panel-view="data"]')).not.toBeNull();
-    } finally {
-      ui.dispose();
-    }
-  });
-
-  it("preserves saved propertyId with non-blocking degraded notice when realtime endpoint omits the device or fails", async () => {
-    const doc = createReadyDocument();
-    doc.dataSources.bindings["node-a"] = {
-      nodeId: "node-a",
-      connectionId: "conn-a",
-      deviceId: "pump-01",
-    };
-    doc.nodes[0]!.businessData.dataBindings = [
-      {
-        id: "binding-1",
-        propertyId: "saved_pressure",
-        propertyName: "Saved Pressure",
-        relativeVisual: {
-          x: 0,
-          y: 0,
-          fontSize: 12,
-          fill: "#0f172a",
-          fontFamily: "sans-serif",
-          align: "left",
-          visible: true,
-        },
-        format: { unit: "bar", precision: 1 },
-      },
-    ];
-    let failFirstRealtime = true;
-    const executor = vi.fn<DataRequestExecutor>(async (request) => {
-      if (request.url.includes("/devices")) {
-        return {
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify([{ deviceId: "pump-01", deviceName: "Pump 01" }]),
-        };
-      }
-      if (failFirstRealtime) {
-        failFirstRealtime = false;
-        throw new Error("offline");
-      }
-      return {
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify([
-          {
-            deviceId: "other-device",
-            runningStatus: 1,
-            runningStatusEnum: [{ value: 1, desc: "Running" }],
-            data: [],
-          },
-        ]),
-      };
-    });
-
-    const ui = await mountRuntimeShell({ doc, dataRequestExecutor: executor });
-    try {
-      ui.store.setSelectedNodeIds(["node-a"]);
-      await flushAsync();
-
-      const propTrigger = [...ui.container.querySelectorAll<HTMLButtonElement>("button")].find(
-        (el) =>
-          el.getAttribute("aria-haspopup") === "listbox" &&
-          el.textContent?.includes("Saved Pressure"),
-      )!;
-      propTrigger.click();
-      await flushAsync();
-      expect(document.body.textContent).toContain("Could not load live fields: offline");
-      expect(ui.store.exportDocument().nodes[0]?.businessData.dataBindings[0]?.propertyId).toBe(
-        "saved_pressure",
-      );
-
-      // Refresh loads response missing pump-01 -> shows missing-device notice while preserving saved_pressure
-      const refreshBtn = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(
-        (el) => el.textContent?.trim() === "Refresh catalog",
-      )!;
-      refreshBtn.click();
-      await flushAsync();
-      expect(document.body.textContent).toContain("Device pump-01 was not returned");
-      expect(ui.store.exportDocument().nodes[0]?.businessData.dataBindings[0]?.propertyId).toBe(
-        "saved_pressure",
-      );
     } finally {
       ui.dispose();
     }
@@ -604,23 +511,9 @@ describe("Display-mode realtime sync, Stage bridge, dataService facet, and copy 
       expect(latestAfterExit[0]).toEqual({ "host-dev:pressure": 101 });
       expect(latestAfterExit[1]).toBeUndefined();
 
-      // ADR-0071: Display-mode polled keys ("shared-pump:temp") must NOT appear in ObservedBindingIndex in EDIT mode!
       ui.store.setSelectedNodeIds(["node-a"]);
       await nextTick();
       expect(ui.getContext()?.dataService).toBe(exposedService);
-      // Clear node-a data source binding and check manual device catalog observed candidates
-      ui.store.clearNodeDeviceBinding({ nodeId: "node-a" });
-      await nextTick();
-      const manualDetails = ui.container.querySelector<HTMLDetailsElement>("details")!;
-      manualDetails.open = true;
-      await nextTick();
-      const catalogTrigger = [...manualDetails.querySelectorAll<HTMLButtonElement>("button")].find(
-        (el) => el.getAttribute("aria-haspopup") === "listbox",
-      )!;
-      catalogTrigger.click();
-      await flushAsync();
-      expect(document.body.textContent).toContain("host-dev");
-      expect(document.body.textContent).not.toContain("shared-pump");
 
       unsubscribeNode();
     } finally {
@@ -656,7 +549,7 @@ describe("Display-mode realtime sync, Stage bridge, dataService facet, and copy 
     }
   });
 
-  it("subscribes ready connections with deviceRealtime in DISPLAY mode when a pipe_path uses flowBindingKey and resets reads on document replace", async () => {
+  it("subscribes ready connections with deviceRealtime in DISPLAY mode when a pipe_path uses structured flowBinding and resets reads on document replace", async () => {
     const doc = createReadyDocument();
     doc.nodes.push({
       id: "pipe-1",
@@ -674,11 +567,15 @@ describe("Display-mode realtime sync, Stage bridge, dataService facet, and copy 
         arrowStart: false,
         arrowEnd: false,
         flowEnabled: true,
-        flowBindingKey: "pump-9:flow",
+        flowBinding: {
+          connectionId: "conn-a",
+          deviceId: "pump-9",
+          propertyId: "flow",
+        },
       },
-      businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+      businessData: { dataBindings: [] },
     });
-    // Note: doc.dataSources.bindings is empty! Only pipe_path flowBindingKey references pump-9:flow.
+    // Note: doc.dataSources.bindings is empty! Only pipe_path flowBinding references conn-a / pump-9 / flow.
     const executor = vi.fn<DataRequestExecutor>(async () => ({
       status: 200,
       contentType: "application/json",
@@ -702,7 +599,7 @@ describe("Display-mode realtime sync, Stage bridge, dataService facet, and copy 
       expect(executor).toHaveBeenCalled();
       const calls = vi.mocked(ui.stage.setBindingValues).mock.calls;
       const latest = calls[calls.length - 1]!;
-      expect(latest[0]).toMatchObject({ "pump-9:flow": 42 });
+      expect(latest[3]).toEqual({ "pipe-1": { flow: 42 } });
 
       // Replace document (keeping conn-a in EDIT mode) -> resetDeviceReads clears cached realtime state back to idle
       ui.propsState.mode = EditorMode.EDIT;

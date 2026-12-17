@@ -46,12 +46,12 @@ function buildPipeNode(): NodeInstance {
       arrowStart: false,
       arrowEnd: true,
       flowEnabled: true,
-      flowBindingKey: "flow_state",
+      flowBinding: { connectionId: "conn-1", deviceId: "dev-pipe", propertyId: "flow_state" },
       flowActiveValues: [1, "ON", true],
       flowReverseValues: [0, "OFF", false],
       flowSpeedMode: "fixed",
       flowSpeed: 320,
-      flowSpeedBindingKey: "flow_speed",
+      flowSpeedBinding: { connectionId: "conn-1", deviceId: "dev-pipe", propertyId: "flow_speed" },
     },
   };
 }
@@ -62,7 +62,6 @@ function buildReplacementDocument(): EditorDocument {
     name: "Temperature",
     visual: { ...buildNode("text-1").visual, x: 120, y: 64, zIndex: 1 },
     businessData: {
-      deviceInfo: { isBound: true, deviceId: "device-1", deviceName: "Sensor" },
       dataBindings: [
         {
           id: "binding-1",
@@ -81,17 +80,6 @@ function buildReplacementDocument(): EditorDocument {
         },
       ],
     },
-    runtimeStyle: {
-      visualRules: [
-        {
-          id: "rule-1",
-          propertyId: "temperature",
-          target: "fill",
-          mode: "threshold",
-          cases: [{ when: { min: 30 }, value: "#ef4444" }],
-        },
-      ],
-    },
   };
   const connection = buildDataConnection("conn-1");
 
@@ -105,7 +93,13 @@ function buildReplacementDocument(): EditorDocument {
     nodes: [textNode, buildPipeNode()],
     dataSources: {
       connections: { [connection.id]: connection },
-      bindings: {},
+      bindings: {
+        "text-1": {
+          nodeId: "text-1",
+          connectionId: connection.id,
+          deviceId: "device-1",
+        },
+      },
     },
   };
 }
@@ -194,7 +188,6 @@ describe("document replacement command", () => {
     replacement.canvas.backgroundColor = "#000000";
     replacement.nodes[0]!.name = "Mutated";
     replacement.nodes[0]!.businessData.dataBindings[0]!.propertyName = "Mutated";
-    replacement.nodes[0]!.runtimeStyle!.visualRules![0]!.propertyId = "mutated";
     replacement.dataSources.connections["conn-1"]!.baseUrl = "https://mutated.example.com";
 
     const manager = new CommandManager(buildDocument());
@@ -271,7 +264,7 @@ describe("document replacement command", () => {
     const before = manager.getSnapshot();
 
     const unsupported = buildReplacementDocument();
-    Reflect.set(unsupported, "schemaVersion", 5);
+    Reflect.set(unsupported, "schemaVersion", 6);
     const blankId = buildReplacementDocument();
     blankId.nodes[0]!.id = "   ";
     const duplicateId = buildReplacementDocument();

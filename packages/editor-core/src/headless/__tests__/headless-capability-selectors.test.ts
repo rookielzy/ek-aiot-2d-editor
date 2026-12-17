@@ -34,7 +34,6 @@ function buildNode(id: string): NodeInstance {
       strokeWidth: 0,
     },
     businessData: {
-      deviceInfo: { isBound: false },
       dataBindings: [],
     },
   };

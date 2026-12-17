@@ -12,7 +12,11 @@ import {
   createUpdatePipeGeometryCommand,
   createUpdatePipeStyleCommand,
 } from "../index";
-import { buildDocument, buildNode as buildFixtureNode } from "./command-manager.fixtures";
+import {
+  buildDataConnection,
+  buildDocument,
+  buildNode as buildFixtureNode,
+} from "./command-manager.fixtures";
 
 function buildRectNode(id: string, zIndex = 0): NodeInstance {
   const node = buildFixtureNode(id);
@@ -59,14 +63,16 @@ function buildPipeNode(
       ...options.geometry,
     },
     businessData: {
-      deviceInfo: { isBound: false },
       dataBindings: [],
     },
   };
 }
 
 function buildPipeDocument(nodes: NodeInstance[] = []): EditorDocument {
-  return { ...buildDocument(), nodes };
+  const doc = buildDocument();
+  const conn = buildDataConnection("conn-pipe");
+  doc.dataSources.connections[conn.id] = conn;
+  return { ...doc, nodes };
 }
 
 function mockRandomUUID(value: string) {
@@ -187,14 +193,10 @@ describe("pipe commands", () => {
   });
 
   it("updates world geometry atomically while preserving style and rejects invalid targets", () => {
+    const flowBinding = { connectionId: "conn-pipe", deviceId: "device-1", propertyId: "status" };
     const pipe = buildPipeNode("pipe-1", {
-      geometry: { dashed: true, flowEnabled: true, flowBindingKey: "status" },
+      geometry: { dashed: true, flowEnabled: true, flowBinding },
     });
-    pipe.businessData.deviceInfo = {
-      isBound: true,
-      deviceId: "device-1",
-      deviceName: "Device",
-    };
     const rect = buildRectNode("rect-1", 1);
     const manager = new CommandManager(buildPipeDocument([pipe, rect]));
     const points = [
@@ -219,9 +221,8 @@ describe("pipe commands", () => {
         ],
         dashed: true,
         flowEnabled: true,
-        flowBindingKey: "status",
+        flowBinding,
       },
-      businessData: { deviceInfo: { isBound: true, deviceId: "device-1" } },
     });
 
     const equal = createUpdatePipeGeometryCommand({
@@ -249,12 +250,16 @@ describe("pipe commands", () => {
         buildPipeNode("pipe-1", {
           geometry: {
             flowEnabled: false,
-            flowBindingKey: "old-status",
+            flowBinding: { connectionId: "conn-pipe", deviceId: "dev-old", propertyId: "old" },
             flowActiveValues: ["OLD"],
             flowReverseValues: ["REVERSE"],
             flowSpeedMode: "value",
             flowSpeed: 100,
-            flowSpeedBindingKey: "old-speed",
+            flowSpeedBinding: {
+              connectionId: "conn-pipe",
+              deviceId: "dev-old",
+              propertyId: "old-speed",
+            },
           },
         }),
       ]),
@@ -265,15 +270,19 @@ describe("pipe commands", () => {
       arrowStart: true,
       arrowEnd: true,
       flowEnabled: true,
-      flowBindingKey: "  status  ",
+      flowBinding: {
+        connectionId: "  conn-pipe  ",
+        deviceId: "  dev-1  ",
+        propertyId: "  status  ",
+      },
       flowActiveValues: ["", "  ON  ", Number.NaN, 1, false],
       flowReverseValues: ["", "  OFF  ", Number.POSITIVE_INFINITY, 0, true],
       flowSpeedMode: "fixed" as const,
       flowSpeed: 2500,
-      flowSpeedBindingKey: "   ",
+      flowSpeedBinding: null,
     };
     const command = createUpdatePipeStyleCommand({ id: "pipe-1", patch });
-    patch.flowBindingKey = "mutated";
+    patch.flowBinding.propertyId = "mutated";
     patch.flowActiveValues.push("MUTATED");
 
     expect(command).toEqual({ type: "pipe.update-style" });
@@ -285,13 +294,51 @@ describe("pipe commands", () => {
       arrowStart: true,
       arrowEnd: true,
       flowEnabled: true,
-      flowBindingKey: "status",
+      flowBinding: { connectionId: "conn-pipe", deviceId: "dev-1", propertyId: "status" },
       flowActiveValues: ["ON", 1, false],
       flowReverseValues: ["OFF", 0, true],
       flowSpeed: 2000,
     });
     expect(geometry).not.toHaveProperty("flowSpeedMode");
-    expect(geometry).not.toHaveProperty("flowSpeedBindingKey");
+    expect(geometry).not.toHaveProperty("flowSpeedBinding");
+  });
+
+  it("rejects pipe flowBinding referencing missing or incomplete connection", () => {
+    const doc = buildPipeDocument([buildPipeNode("pipe-1")]);
+    const incompleteConn = buildDataConnection("conn-incomplete");
+    delete incompleteConn.deviceEndpoints;
+    doc.dataSources.connections[incompleteConn.id] = incompleteConn;
+    const manager = new CommandManager(doc);
+
+    const missingResult = manager.execute(
+      createUpdatePipeStyleCommand({
+        id: "pipe-1",
+        patch: {
+          flowBinding: { connectionId: "conn-missing", deviceId: "dev-1", propertyId: "status" },
+        },
+      }),
+    );
+    expect(missingResult).toMatchObject({
+      status: "failed",
+      domainError: { code: "data-connection-not-found" },
+    });
+
+    const incompleteResult = manager.execute(
+      createUpdatePipeStyleCommand({
+        id: "pipe-1",
+        patch: {
+          flowSpeedBinding: {
+            connectionId: "conn-incomplete",
+            deviceId: "dev-1",
+            propertyId: "speed",
+          },
+        },
+      }),
+    );
+    expect(incompleteResult).toMatchObject({
+      status: "failed",
+      domainError: { code: "data-connection-endpoints-incomplete" },
+    });
   });
 
   it("distinguishes absent style fields from explicit clears and keeps no-ops exact", () => {
@@ -300,12 +347,12 @@ describe("pipe commands", () => {
         buildPipeNode("pipe-1", {
           geometry: {
             dashed: true,
-            flowBindingKey: "status",
+            flowBinding: { connectionId: "conn-pipe", deviceId: "dev-1", propertyId: "status" },
             flowActiveValues: ["ON"],
             flowReverseValues: ["OFF"],
             flowSpeedMode: "value",
             flowSpeed: 80,
-            flowSpeedBindingKey: "speed",
+            flowSpeedBinding: { connectionId: "conn-pipe", deviceId: "dev-1", propertyId: "speed" },
           },
         }),
         buildRectNode("rect-1"),
@@ -318,11 +365,11 @@ describe("pipe commands", () => {
     expect(manager.getSnapshot().document.nodes[0]?.geometryData).toMatchObject({
       dashed: true,
       arrowEnd: true,
-      flowBindingKey: "status",
+      flowBinding: { connectionId: "conn-pipe", deviceId: "dev-1", propertyId: "status" },
       flowActiveValues: ["ON"],
       flowSpeedMode: "value",
       flowSpeed: 80,
-      flowSpeedBindingKey: "speed",
+      flowSpeedBinding: { connectionId: "conn-pipe", deviceId: "dev-1", propertyId: "speed" },
     });
 
     expect(
@@ -330,24 +377,24 @@ describe("pipe commands", () => {
         createUpdatePipeStyleCommand({
           id: "pipe-1",
           patch: {
-            flowBindingKey: " ",
+            flowBinding: null,
             flowActiveValues: [],
             flowReverseValues: [],
             flowSpeedMode: undefined,
             flowSpeed: Number.NaN,
-            flowSpeedBindingKey: " ",
+            flowSpeedBinding: null,
           },
         }),
       ),
     ).toEqual({ status: "changed" });
     const geometry = manager.getSnapshot().document.nodes[0]?.geometryData;
     for (const key of [
-      "flowBindingKey",
+      "flowBinding",
       "flowActiveValues",
       "flowReverseValues",
       "flowSpeedMode",
       "flowSpeed",
-      "flowSpeedBindingKey",
+      "flowSpeedBinding",
     ]) {
       expect(geometry).not.toHaveProperty(key);
     }

@@ -76,11 +76,14 @@ function createNode(id: string, name: string): NodeInstance {
       stroke: "#0f172a",
       strokeWidth: 2,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 
-function createPipeNode(id: string, flowBindingKey: string): NodeInstance {
+function createPipeNode(
+  id: string,
+  flowBinding: { connectionId: string; deviceId: string; propertyId: string },
+): NodeInstance {
   return {
     ...createNode(id, "Pipe 1"),
     type: "pipe_path",
@@ -95,7 +98,7 @@ function createPipeNode(id: string, flowBindingKey: string): NodeInstance {
       arrowStart: false,
       arrowEnd: false,
       flowEnabled: true,
-      flowBindingKey,
+      flowBinding,
     },
   };
 }
@@ -344,10 +347,6 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
       connectionId: "conn-a",
       deviceId: "pump-01",
     });
-    expect(controller.exportDocument().nodes[0]?.businessData.deviceInfo).toEqual({
-      isBound: true,
-      deviceId: "pump-01",
-    });
     expect(container.textContent).toContain("North Pump 1");
 
     // Switch source dropdown locally to Source B -> keeps saved binding intact & shows switch hint
@@ -364,31 +363,13 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
       "Existing binding is kept until you pick a device from Source B.",
     );
 
-    // Open Add binding -> one-shot deviceRealtime discovery loads "Water Temp" (°C) + "Running status"
+    // Click Add binding -> adds a data binding immediately on the bound node
     const addBindingBtn = [...container.querySelectorAll("button")].find(
       (btn) => btn.textContent?.trim() === "Add binding",
     )!;
     await act(async () => addBindingBtn.click());
     await flush();
-    expect(requests).toContain("https://a.example.com/realtime");
-
-    const propOptions = [
-      ...container.querySelectorAll<HTMLElement>(
-        '[role="listbox"][aria-label="Select property"] [role="option"]',
-      ),
-    ];
-    expect(propOptions.some((el) => el.textContent?.includes("Running status"))).toBe(true);
-    const tempOption = propOptions.find((el) => el.textContent?.includes("Water Temp"))!;
-    expect(tempOption).toBeDefined();
-    await act(async () => tempOption.click());
-
-    // Verify DataBindingItem received discovered propertyId, name, and unit
-    const createdBinding = controller.exportDocument().nodes[0]?.businessData.dataBindings[0];
-    expect(createdBinding).toMatchObject({
-      propertyId: "temp",
-      propertyName: "Water Temp",
-      format: { unit: "°C" },
-    });
+    expect(controller.exportDocument().nodes[0]?.businessData.dataBindings).toHaveLength(1);
 
     // Copy + paste node -> non-blocking role="status" toast mentions pump-01
     await act(async () => {
@@ -468,10 +449,12 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
     });
 
     const n1 = createNode("n1", "North Pump");
-    n1.businessData.deviceInfo = { isBound: true, deviceId: "pump-01" };
     const n2 = createNode("n2", "South Pump");
-    n2.businessData.deviceInfo = { isBound: true, deviceId: "pump-01" };
-    const pipe = createPipeNode("p1", "pipe-dev:flow");
+    const pipe = createPipeNode("p1", {
+      connectionId: "conn-pipe",
+      deviceId: "pipe-dev",
+      propertyId: "flow",
+    });
 
     const doc = createDoc([n1, n2, pipe]);
     doc.dataSources.connections["conn-a"] = readyConnection(
@@ -538,7 +521,6 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
     expect(stage.setBindingValues).toHaveBeenLastCalledWith(
       expect.objectContaining({
         "host:metric": 7,
-        "pipe-dev:flow": true,
       }),
       {
         n1: { runningStatus: 42, temp: 21.5 },
@@ -547,6 +529,9 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
       {
         n1: { runningStatus: "运行中" },
         n2: { runningStatus: "停机" },
+      },
+      {
+        p1: { flow: true },
       },
     );
     expect(shellRef.current?.dataService.getNodeDeviceRealtime("n1").runningStatus).toBe(42);
@@ -570,18 +555,8 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
     expect(controller.getSnapshot().bindingValues).toEqual({ "host:metric": 7 });
     expect(controller.getSnapshot().nodeBindingValues).toEqual({});
     expect(controller.getSnapshot().nodeEnumLabels).toEqual({});
+    expect(controller.getSnapshot().pipeBindingValues).toEqual({});
     expect(stage.setBindingValues).toHaveBeenLastCalledWith({ "host:metric": 7 });
-
-    // Open manual catalog picker -> should see host:metric ("host"), NOT display-only "pipe-dev"
-    await act(async () => {
-      controller.actions.setSelectedNodeIds(["n1"]);
-    });
-    const devicePickerTrigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="选择设备"]',
-    )!;
-    await act(async () => devicePickerTrigger.click());
-    expect(container.textContent).toContain("host");
-    expect(container.textContent).not.toContain("pipe-dev");
 
     await act(async () => root.unmount());
     container.remove();
@@ -592,7 +567,7 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
     vi.mocked(createStage).mockReturnValue(stage);
 
     let authAccepted = false;
-    let offlineRealtime = true;
+    const offlineRealtime = true;
     const executor: DataRequestExecutor = vi.fn(async (request) => {
       if (request.url.startsWith("https://secure.example.com/realtime")) {
         if (!authAccepted) {
@@ -639,7 +614,6 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
     });
 
     const node = createNode("n1", "Pump Node");
-    node.businessData.deviceInfo = { isBound: true, deviceId: "pump-01" };
     node.businessData.dataBindings = [
       {
         id: "b1",
@@ -706,26 +680,6 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
       "Saved device pump-01 was not found in the latest device list.",
     );
     expect(controller.exportDocument().dataSources.bindings["n1"]?.deviceId).toBe("pump-01");
-
-    // Open PropertyCatalogPicker on saved binding while realtime returns 503 -> preserves saved propertyId
-    const propTrigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Select property"]',
-    )!;
-    await act(async () => propTrigger.click());
-    await flush();
-    expect(container.textContent).toContain("Saved property ID is preserved.");
-    expect(controller.exportDocument().nodes[0]?.businessData.dataBindings[0]?.propertyId).toBe(
-      "legacy_prop",
-    );
-
-    // Retry once realtime returns 200 without legacy_prop -> field-omitted notice, propertyId preserved
-    offlineRealtime = false;
-    const retryButtons = [...container.querySelectorAll("button")].filter(
-      (btn) => btn.textContent?.trim() === "Retry",
-    );
-    await act(async () => retryButtons.at(-1)!.click());
-    await flush();
-    expect(container.textContent).toContain("Property legacy_prop was omitted");
     expect(controller.exportDocument().nodes[0]?.businessData.dataBindings[0]?.propertyId).toBe(
       "legacy_prop",
     );

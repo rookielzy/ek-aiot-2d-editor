@@ -10,8 +10,6 @@ import {
   type DataBindingDraftField,
 } from "../../../composables/useDataBindingDrafts";
 
-import PropertyCatalogPicker from "./PropertyCatalogPicker.vue";
-import { getNodeDeviceBinding, type CatalogProperty } from "@ek-aiot/2d-editor-core";
 const props = defineProps<{
   nodeId: string;
   deviceId: string;
@@ -36,32 +34,6 @@ const { sessions, commitDiscrete } = useDataBindingDraft({
       .find((n) => n.id === props.nodeId)
       ?.businessData.dataBindings.find((b) => b.id === props.binding.id) ?? null,
 });
-function select(item: CatalogProperty) {
-  if (
-    !props.enabled ||
-    store.selectedNodeIds.length !== 1 ||
-    store.selectedNodeIds[0] !== props.nodeId
-  )
-    return;
-  const node = store.nodes.find((n) => n.id === props.nodeId);
-  const currentDeviceId =
-    getNodeDeviceBinding({ dataSources: store.dataSources }, props.nodeId)?.deviceId ??
-    node?.businessData.deviceInfo.deviceId;
-  if (!node || currentDeviceId !== props.deviceId) return;
-  const current = node.businessData.dataBindings.find((b) => b.id === props.binding.id);
-  if (!current) return;
-  for (const session of Object.values(sessions)) session.cancel();
-  store.patchNodeDataBinding({
-    nodeId: props.nodeId,
-    binding: {
-      ...current,
-      propertyId: item.propertyId,
-      propertyName: item.name?.trim() || current.propertyName,
-      relativeVisual: { ...current.relativeVisual },
-      format: { ...current.format, unit: item.unit ?? current.format.unit },
-    },
-  });
-}
 type FieldSpec = {
   field: DataBindingDraftField;
   label: string;
@@ -97,27 +69,16 @@ const fields = computed<FieldSpec[]>(() => [
         >{{ msg.remove }}</Button
       >
     </div>
-    <PropertyCatalogPicker
-      :device-id="deviceId"
-      :connection-id="connectionId ?? null"
-      :property-id="binding.propertyId"
-      :name="binding.propertyName"
-      :editable="enabled"
-      @select="select"
-    />
-    <details>
-      <summary :class="ui.helperText">{{ uiRuntime.messages.deviceBinding.manualBinding }}</summary>
-      <label
-        ><div :class="ui.fieldLabel">{{ msg.propertyId }}</div>
-        <input
-          :class="ui.input"
-          :disabled="!enabled"
-          :value="sessions.propertyId.value.value"
-          @input="sessions.propertyId.onInput(($event.target as HTMLInputElement).value)"
-          @blur="sessions.propertyId.onBlur()"
-          @keydown="sessions.propertyId.onKeydown($event)"
-      /></label>
-    </details>
+    <label class="block"
+      ><div :class="ui.fieldLabel">{{ msg.propertyId }}</div>
+      <input
+        :class="ui.input"
+        :disabled="!enabled"
+        :value="sessions.propertyId.value.value"
+        @input="sessions.propertyId.onInput(($event.target as HTMLInputElement).value)"
+        @blur="sessions.propertyId.onBlur()"
+        @keydown="sessions.propertyId.onKeydown($event)"
+    /></label>
     <div class="ek-binding-fields">
       <label
         v-for="spec in fields"

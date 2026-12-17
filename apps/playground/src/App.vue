@@ -21,7 +21,7 @@ import {
 } from "@ek-aiot/2d-editor";
 import { createPdfUnderlayRenderer } from "@ek-aiot/2d-editor-pdf";
 import pdfWorkerSrc from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
 import {
   PLAYGROUND_CREDENTIAL_SECRETS,
@@ -39,12 +39,6 @@ import {
 
 import { createPlaygroundAgentConfig } from "../../shared/fakeAgent";
 import {
-  createCatalogDemoStats,
-  createDemoBindingCatalog,
-  type CatalogDemoFailure,
-  type CatalogDemoMode,
-} from "../../shared/bindingCatalogDemo";
-import {
   CAD_A0_ROTATED_PDF_SAMPLE,
   CAD_A3_LANDSCAPE_PDF_SAMPLE,
   SAMPLE_FLOORPLAN_FILE_NAME,
@@ -56,23 +50,6 @@ import {
   type UnderlayDemoStorageMode,
   type UnderlayPdfSample,
 } from "../../shared/underlayDemo";
-
-/** "auto" keeps each mode's deterministic default; the rest override the emulated service policy. */
-type CatalogDelayControl = "auto" | "0" | "150" | "800";
-type CatalogFailureControl = "auto" | CatalogDemoFailure;
-
-const catalogMode = ref<CatalogDemoMode>("static");
-const catalogDelay = ref<CatalogDelayControl>("auto");
-const catalogFailure = ref<CatalogFailureControl>("auto");
-// Stable across catalog re-creation so the counters describe the whole acceptance session.
-const catalogStats = reactive(createCatalogDemoStats());
-const bindingCatalog = computed(() =>
-  createDemoBindingCatalog(catalogMode.value, {
-    delayMs: catalogDelay.value === "auto" ? undefined : Number(catalogDelay.value),
-    failure: catalogFailure.value === "auto" ? undefined : catalogFailure.value,
-    stats: catalogStats,
-  }),
-);
 
 type LayoutControlValue = "auto" | EditorLayoutType;
 type MaterialsPreset = "builtin-only" | "brand-complete" | "brand-missing" | "process-topology";
@@ -399,18 +376,6 @@ const behaviorHints = computed<string[]>(() => {
     hints.push("观测候选：无宿主值且目录为空时可观察“完全无候选”提示");
   }
 
-  if (catalogMode.value === "validation") {
-    hints.push(
-      "切换设备验证：加载“切换设备绑定验证”fixture，把设备改成 `SWITCH_1`，可见 `temp_in` 目录已确认、`temp_out` 需重新选择、`alarm` 未验证；自定义名称/单位/布局与规则配置保持不变",
-    );
-  }
-
-  if (catalogMode.value === "remote" || catalogMode.value === "failure") {
-    hints.push(
-      "远程目录：用“远程延迟（模拟）”“目录错误”切换模拟延迟与失败重试；本抽屉里的“设备请求 / 测点请求 / 模拟远程等待”统计显示请求量受页大小与操作范围约束，不会为了本地过滤下载全部目录",
-    );
-  }
-
   if (multiInstance.value) {
     hints.push(
       `multi-instance=true；左右实例使用 \`${leftStoreId}\` / \`${rightStoreId}\` 独立 store`,
@@ -514,37 +479,6 @@ const behaviorHints = computed<string[]>(() => {
             <div class="grid grid-cols-1 gap-4 border-b border-slate-200 pb-5">
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label class="block text-xs font-medium text-slate-700">
-                  <div class="mb-1">设备目录</div>
-                  <select v-model="catalogMode" :class="playgroundInputClass">
-                    <option value="static">静态完整目录</option>
-                    <option value="remote">远程分页 · 100,000 设备</option>
-                    <option value="failure">远程首次失败（可重试）</option>
-                    <option value="validation">切换设备验证（存在 / 缺失 / 未验证）</option>
-                    <option value="none">无目录</option>
-                  </select>
-                </label>
-
-                <label class="block text-xs font-medium text-slate-700">
-                  <div class="mb-1">远程延迟（模拟）</div>
-                  <select v-model="catalogDelay" :class="playgroundInputClass">
-                    <option value="auto">auto（默认 150ms）</option>
-                    <option value="0">0ms（本地即时）</option>
-                    <option value="150">150ms</option>
-                    <option value="800">800ms（慢速网络）</option>
-                  </select>
-                </label>
-
-                <label class="block text-xs font-medium text-slate-700">
-                  <div class="mb-1">目录错误</div>
-                  <select v-model="catalogFailure" :class="playgroundInputClass">
-                    <option value="auto">auto（failure 模式首次失败）</option>
-                    <option value="none">不注入错误</option>
-                    <option value="first">首次请求失败（可重试）</option>
-                    <option value="always">每次请求都失败</option>
-                  </select>
-                </label>
-
-                <label class="block text-xs font-medium text-slate-700">
                   <div class="mb-1">mode</div>
                   <select v-model="mode" aria-label="mode" :class="playgroundInputClass">
                     <option :value="EditorMode.EDIT">edit</option>
@@ -647,26 +581,6 @@ const behaviorHints = computed<string[]>(() => {
                 <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
                   <span class="font-medium text-slate-800">locale：</span>
                   <span>{{ locale }}</span>
-                </div>
-                <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
-                  <span class="font-medium text-slate-800">设备请求：</span>
-                  <span data-catalog-stats="device">
-                    {{ catalogStats.deviceRequests }} 次 / {{ catalogStats.devicePages }} 页 /
-                    {{ catalogStats.deviceItems }} 项
-                  </span>
-                </div>
-                <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
-                  <span class="font-medium text-slate-800">测点请求：</span>
-                  <span data-catalog-stats="property">
-                    {{ catalogStats.propertyRequests }} 次 / {{ catalogStats.propertyPages }} 页 /
-                    {{ catalogStats.propertyItems }} 项
-                  </span>
-                </div>
-                <div class="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">
-                  <span class="font-medium text-slate-800">模拟远程等待 / 错误：</span>
-                  <span data-catalog-stats="remote">
-                    {{ catalogStats.emulatedWaitMs }}ms / {{ catalogStats.errors }} 次
-                  </span>
                 </div>
               </div>
             </div>
@@ -905,7 +819,6 @@ const behaviorHints = computed<string[]>(() => {
           :theme="theme"
           :locale="locale"
           :materials="runtimeMaterials"
-          :binding-catalog="bindingCatalog"
           :connection-port-catalog="connectionPortCatalog"
           :material-merge-strategy="materialStrategy"
           :store-id="mainStoreId"
@@ -936,7 +849,6 @@ const behaviorHints = computed<string[]>(() => {
               :theme="theme"
               :locale="locale"
               :materials="runtimeMaterials"
-              :binding-catalog="bindingCatalog"
               :connection-port-catalog="connectionPortCatalog"
               :material-merge-strategy="materialStrategy"
               :store-id="leftStoreId"
@@ -967,7 +879,6 @@ const behaviorHints = computed<string[]>(() => {
               :theme="theme"
               :locale="locale"
               :materials="runtimeMaterials"
-              :binding-catalog="bindingCatalog"
               :connection-port-catalog="connectionPortCatalog"
               :material-merge-strategy="materialStrategy"
               :store-id="rightStoreId"

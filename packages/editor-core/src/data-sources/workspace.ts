@@ -21,7 +21,7 @@ export interface DataConnectionListItem {
   headerCount: number;
   hasStandardDeviceEndpoints: boolean;
   bindingCount: number;
-  dataDisplayCount: number;
+  pipeBindingCount: number;
   referenced: boolean;
   missingCredential: boolean;
 }
@@ -77,8 +77,8 @@ export function buildDataSourcesWorkspaceModel(
         headerCount: Object.keys(connection.headers).length,
         hasStandardDeviceEndpoints: hasStandardDeviceEndpoints(connection),
         bindingCount: counts.bindingCount,
-        dataDisplayCount: counts.dataDisplayCount,
-        referenced: counts.bindingCount > 0 || counts.dataDisplayCount > 0,
+        pipeBindingCount: counts.pipeBindingCount,
+        referenced: counts.bindingCount > 0 || counts.pipeBindingCount > 0,
         missingCredential: credentialRef !== null && !credentialAvailable,
       };
     })
@@ -98,13 +98,21 @@ export function countDataConnectionReferences(
   connectionId: string,
   nodes?: readonly DeepReadonly<NodeInstance>[],
 ): DataConnectionReferenceCounts {
-  void nodes;
   const bindingCount = Object.values(dataSources.bindings).filter(
     (binding) => binding.connectionId === connectionId,
   ).length;
+  let pipeBindingCount = 0;
+  if (nodes) {
+    for (const node of nodes) {
+      const geometry = node.geometryData;
+      if (!geometry || geometry.kind !== "pipe_path") continue;
+      if (geometry.flowBinding?.connectionId === connectionId) pipeBindingCount += 1;
+      if (geometry.flowSpeedBinding?.connectionId === connectionId) pipeBindingCount += 1;
+    }
+  }
   return {
     bindingCount,
-    dataDisplayCount: 0,
+    pipeBindingCount,
   };
 }
 

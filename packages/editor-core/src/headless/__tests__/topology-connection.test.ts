@@ -53,7 +53,7 @@ function buildDevice(params: {
         outward: { x: params.outwardX, y: 0 },
       },
     ],
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 
@@ -112,7 +112,7 @@ function buildVisualPipe(id = "visual-pipe"): NodeInstance {
       arrowStart: false,
       arrowEnd: false,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 

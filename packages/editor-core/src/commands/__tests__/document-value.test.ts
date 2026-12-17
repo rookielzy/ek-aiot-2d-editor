@@ -253,7 +253,6 @@ describe("validateEditorDocument", () => {
 
     expect(result.value.nodes[0]?.id).toBe(" node-1 ");
     expect(result.value.nodes[0]?.businessData.dataBindings[0]?.id).toBe(" binding-1 ");
-    expect(result.value.nodes[0]?.runtimeStyle?.visualRules?.[0]?.id).toBe(" rule-1 ");
   });
 
   it.each([
@@ -267,15 +266,10 @@ describe("validateEditorDocument", () => {
     expectFailure(input, "nodes[0].id", category);
   });
 
-  it.each([
-    ["businessData.dataBindings", "binding"],
-    ["runtimeStyle.visualRules", "rule"],
-  ])("拒绝空白 node-local %s id", (collection, kind) => {
+  it("拒绝空白 node-local businessData.dataBindings id", () => {
     const input = buildDocument();
-    input.nodes = [
-      buildNode("node-1", kind === "binding" ? "  " : "binding-1", kind === "rule" ? "" : "rule-1"),
-    ];
-    expectFailure(input, `nodes[0].${collection}[0].id`, "out-of-range");
+    input.nodes = [buildNode("node-1", "  ", "rule-1")];
+    expectFailure(input, "nodes[0].businessData.dataBindings[0].id", "out-of-range");
   });
 
   it("拒绝不匹配或空白 dataSources connection id", () => {
@@ -331,18 +325,6 @@ describe("validateEditorDocument", () => {
       "duplicate-id",
     );
     expect(result.error.firstPath).toBe("nodes[0].businessData.dataBindings[0].id");
-  });
-
-  it("拒绝同一 node 内重复 visual-rule ID", () => {
-    const input = buildDocument();
-    const node = buildNode("node-1", "binding-1", "same");
-    const runtimeStyle = node.runtimeStyle as Record<string, unknown>;
-    const rules = runtimeStyle.visualRules as Array<Record<string, unknown>>;
-    runtimeStyle.visualRules = [rules[0], { ...(rules[0] ?? {}) }];
-    input.nodes = [node];
-
-    const result = expectFailure(input, "nodes[0].runtimeStyle.visualRules[1].id", "duplicate-id");
-    expect(result.error.firstPath).toBe("nodes[0].runtimeStyle.visualRules[0].id");
   });
 
   it("拒绝 dataSources 连接中重复参数或保留认证头", () => {
@@ -433,7 +415,6 @@ describe("canonical EditorDocument operations", () => {
     const normalized = normalizeEditorDocument(validated.value);
     expect(normalized.nodes[0]?.id).toBe(" node-1 ");
     expect(normalized.nodes[0]?.businessData.dataBindings[0]?.id).toBe(" binding-1 ");
-    expect(normalized.nodes[0]?.runtimeStyle?.visualRules?.[0]?.id).toBe(" rule-1 ");
   });
 
   it("省略空 collection 和 undefined optional keys", () => {
@@ -444,36 +425,23 @@ describe("canonical EditorDocument operations", () => {
       throw new Error("Expected complete fixture");
     }
 
-    node.runtimeStyle = { visualRules: [] };
     node.geometryData.flowEnabled = undefined;
-    node.geometryData.flowBindingKey = undefined;
+    node.geometryData.flowBinding = undefined;
     node.geometryData.flowSpeedMode = undefined;
     node.geometryData.flowSpeed = undefined;
-    node.geometryData.flowSpeedBindingKey = undefined;
-    node.businessData.deviceInfo.deviceId = undefined;
-    node.businessData.deviceInfo.deviceName = undefined;
-    const binding = node.businessData.dataBindings[0];
-    if (!binding) throw new Error("Expected binding fixture");
-    binding.format.prefix = undefined;
-    binding.format.suffix = undefined;
+    node.geometryData.flowSpeedBinding = undefined;
     conn.deviceEndpoints = {};
 
     const normalized = normalizeEditorDocument(input);
     const normalizedNode = normalized.nodes[0];
     const normalizedGeometry = normalizedNode?.geometryData;
-    const normalizedBinding = normalizedNode?.businessData.dataBindings[0];
     const normalizedConn = normalized.dataSources.connections["conn-1"];
 
-    expect(normalizedNode).not.toHaveProperty("runtimeStyle");
     expect(normalizedGeometry).not.toHaveProperty("flowEnabled");
-    expect(normalizedGeometry).not.toHaveProperty("flowBindingKey");
+    expect(normalizedGeometry).not.toHaveProperty("flowBinding");
     expect(normalizedGeometry).not.toHaveProperty("flowSpeedMode");
     expect(normalizedGeometry).not.toHaveProperty("flowSpeed");
-    expect(normalizedGeometry).not.toHaveProperty("flowSpeedBindingKey");
-    expect(normalizedNode?.businessData.deviceInfo).not.toHaveProperty("deviceId");
-    expect(normalizedNode?.businessData.deviceInfo).not.toHaveProperty("deviceName");
-    expect(normalizedBinding?.format).not.toHaveProperty("prefix");
-    expect(normalizedBinding?.format).not.toHaveProperty("suffix");
+    expect(normalizedGeometry).not.toHaveProperty("flowSpeedBinding");
     expect(normalizedConn).not.toHaveProperty("deviceEndpoints");
     expect(normalizeEditorDocument(normalized)).toEqual(normalized);
   });
@@ -503,20 +471,6 @@ describe("canonical EditorDocument operations", () => {
     if (!changedNode) throw new Error("Expected node fixture");
     changedNode.visual.x += 1;
     changedDocuments.push(nodeChanged);
-
-    const bindingChanged = cloneEditorDocument(document);
-    const changedBinding = bindingChanged.nodes[0]?.businessData.dataBindings[0];
-    if (!changedBinding) throw new Error("Expected binding fixture");
-    changedBinding.format.precision += 1;
-    changedDocuments.push(bindingChanged);
-
-    const ruleChanged = cloneEditorDocument(document);
-    const changedRule = ruleChanged.nodes[0]?.runtimeStyle?.visualRules?.[0];
-    if (!changedRule || changedRule.mode !== "threshold") throw new Error("Expected rule fixture");
-    const changedCase = changedRule.cases[0];
-    if (!changedCase) throw new Error("Expected rule case fixture");
-    changedCase.value = "#00ff00";
-    changedDocuments.push(ruleChanged);
 
     const pipeChanged = cloneEditorDocument(document);
     const changedPoint = pipeChanged.nodes[0]?.geometryData?.points[0];
@@ -587,32 +541,16 @@ describe("readonly document snapshots", () => {
     const source = normalizeEditorDocument(buildTypedDocument());
     const sourceNode = source.nodes[0];
     const sourceGeometry = sourceNode?.geometryData;
-    const sourceRule = sourceNode?.runtimeStyle?.visualRules?.[0];
-    const sourceBinding = sourceNode?.businessData.dataBindings[0];
     const sourceConnection = source.dataSources.connections["conn-1"];
-    if (
-      !sourceNode ||
-      sourceGeometry?.kind !== "pipe_path" ||
-      !sourceRule ||
-      !sourceBinding ||
-      !sourceConnection
-    ) {
+    if (!sourceNode || sourceGeometry?.kind !== "pipe_path" || !sourceConnection) {
       throw new Error("Expected complete fixture");
     }
 
     const snapshot = createReadonlyEditorDocumentSnapshot(source);
     const snapshotNode = snapshot.nodes[0];
     const snapshotGeometry = snapshotNode?.geometryData;
-    const snapshotRule = snapshotNode?.runtimeStyle?.visualRules?.[0];
-    const snapshotBinding = snapshotNode?.businessData.dataBindings[0];
     const snapshotConnection = snapshot.dataSources.connections["conn-1"];
-    if (
-      !snapshotNode ||
-      snapshotGeometry?.kind !== "pipe_path" ||
-      !snapshotRule ||
-      !snapshotBinding ||
-      !snapshotConnection
-    ) {
+    if (!snapshotNode || snapshotGeometry?.kind !== "pipe_path" || !snapshotConnection) {
       throw new Error("Expected complete snapshot");
     }
 
@@ -624,25 +562,12 @@ describe("readonly document snapshots", () => {
     expect(snapshotNode).not.toBe(sourceNode);
     expect(snapshotNode.visual).not.toBe(sourceNode.visual);
     expect(snapshotNode.businessData).not.toBe(sourceNode.businessData);
-    expect(snapshotNode.businessData.deviceInfo).not.toBe(sourceNode.businessData.deviceInfo);
     expect(snapshotNode.businessData.dataBindings).not.toBe(sourceNode.businessData.dataBindings);
-    expect(snapshotBinding).not.toBe(sourceBinding);
-    expect(snapshotBinding.relativeVisual).not.toBe(sourceBinding.relativeVisual);
-    expect(snapshotBinding.format).not.toBe(sourceBinding.format);
     expect(snapshotGeometry).not.toBe(sourceGeometry);
     expect(snapshotGeometry.points).not.toBe(sourceGeometry.points);
     expect(snapshotGeometry.points[0]).not.toBe(sourceGeometry.points[0]);
     expect(snapshotGeometry.flowActiveValues).not.toBe(sourceGeometry.flowActiveValues);
     expect(snapshotGeometry.flowReverseValues).not.toBe(sourceGeometry.flowReverseValues);
-    expect(snapshotNode.runtimeStyle).not.toBe(sourceNode.runtimeStyle);
-    expect(snapshotNode.runtimeStyle?.visualRules).not.toBe(sourceNode.runtimeStyle?.visualRules);
-    expect(snapshotRule).not.toBe(sourceRule);
-    expect(snapshotRule.cases).not.toBe(sourceRule.cases);
-    expect(snapshotRule.cases[0]).not.toBe(sourceRule.cases[0]);
-    if (snapshotRule.mode !== "threshold" || sourceRule.mode !== "threshold") {
-      throw new Error("Expected threshold fixture");
-    }
-    expect(snapshotRule.cases[0]?.when).not.toBe(sourceRule.cases[0]?.when);
     expect(snapshot.dataSources).not.toBe(source.dataSources);
     expect(snapshot.dataSources.connections).not.toBe(source.dataSources.connections);
     expect(snapshotConnection).not.toBe(sourceConnection);
@@ -663,30 +588,22 @@ describe("readonly document snapshots", () => {
     const snapshot = createReadonlyEditorDocumentSnapshot(source);
     const sourceNode = source.nodes[0];
     const sourcePoint = sourceNode?.geometryData?.points[0];
-    const sourceBinding = sourceNode?.businessData.dataBindings[0];
-    const sourceRule = sourceNode?.runtimeStyle?.visualRules?.[0];
     const sourceConnection = source.dataSources.connections["conn-1"];
-    if (!sourceNode || !sourcePoint || !sourceBinding || !sourceRule || !sourceConnection) {
+    if (!sourceNode || !sourcePoint || !sourceConnection) {
       throw new Error("Expected complete fixture");
     }
 
     source.canvas.grid.size = 99;
     sourceNode.visual.x = 999;
     sourcePoint.x = 999;
-    sourceBinding.format.unit = "changed";
     sourceConnection.headers["X-Site"] = "changed";
     sourceConnection.baseUrl = "https://changed.example.com";
-    if (sourceRule.mode === "threshold") sourceRule.cases[0]!.when.min = 999;
     expect(snapshot).toEqual(expected);
 
     const frozenNode = snapshot.nodes[0];
-    const frozenBinding = frozenNode?.businessData.dataBindings[0];
-    if (!frozenNode || !frozenBinding) throw new Error("Expected complete snapshot");
+    if (!frozenNode) throw new Error("Expected complete snapshot");
     attemptFrozenMutation(() => {
       Reflect.set(snapshot.canvas.grid, "size", 777);
-    });
-    attemptFrozenMutation(() => {
-      Reflect.set(frozenBinding.format, "unit", "mutated");
     });
     attemptFrozenMutation(() => {
       Reflect.apply(Array.prototype.push, snapshot.nodes, [frozenNode]);
@@ -694,14 +611,9 @@ describe("readonly document snapshots", () => {
     attemptFrozenMutation(() => {
       Reflect.apply(Array.prototype.splice, frozenNode.businessData.dataBindings, [0, 1]);
     });
-    attemptFrozenMutation(() => {
-      const rules = frozenNode.runtimeStyle?.visualRules;
-      if (rules) Reflect.set(rules, 0, undefined);
-    });
 
     expect(snapshot).toEqual(expected);
     expect(source.canvas.grid.size).toBe(99);
-    expect(sourceNode.businessData.dataBindings).toHaveLength(1);
   });
 });
 

@@ -1,5 +1,3 @@
-import { useContext } from "react";
-import { BindingCatalogContext } from "../../../catalog/BindingCatalogContext";
 import {
   getNodeDeviceBinding,
   type ConnectionPortEditTarget,
@@ -13,7 +11,6 @@ import { useEditorSnapshot } from "../../../hooks/useEditorController";
 import type { ReactEditorMessages } from "../../../i18n/messages";
 import { DataBindingsPanel } from "./DataBindingsPanel";
 import { DeviceBindingForm } from "./DeviceBindingForm";
-import { NodeRuntimeRulesPanel } from "./NodeRuntimeRulesPanel";
 import { PanelSectionTitle } from "../panelShared";
 import { ConnectionPortsPanel } from "./ConnectionPortsPanel";
 
@@ -29,17 +26,15 @@ export type NodeBusinessPanelProps = {
 
 export function NodeBusinessPanel({
   node,
-  renderType,
   editable,
   messages,
   connectionPortCatalog,
   connectionPortEditTarget,
   onConnectionPortEditTargetChange,
 }: NodeBusinessPanelProps) {
-  const { epoch } = useContext(BindingCatalogContext);
   const snapshot = useEditorSnapshot();
   const nodeBinding = getNodeDeviceBinding(snapshot.document, node.id);
-  const effectiveDeviceId = nodeBinding?.deviceId ?? node.businessData.deviceInfo.deviceId ?? "";
+  const effectiveDeviceId = nodeBinding?.deviceId ?? "";
   return (
     <section className="ek-editor-react__panel-stack">
       <PanelSectionTitle>{messages.nodeBusiness.title}</PanelSectionTitle>
@@ -52,14 +47,8 @@ export function NodeBusinessPanel({
         onEditTargetChange={onConnectionPortEditTargetChange}
       />
       <DeviceBindingForm node={node} editable={editable} messages={messages} />
-      <NodeRuntimeRulesPanel
-        node={node}
-        renderType={renderType}
-        editable={editable}
-        messages={messages}
-      />
       <DataBindingsPanel
-        key={`${node.id}:${effectiveDeviceId}:${nodeBinding?.connectionId ?? ""}:${epoch}`}
+        key={`${node.id}:${effectiveDeviceId}:${nodeBinding?.connectionId ?? ""}`}
         node={node}
         editable={editable}
         messages={messages}

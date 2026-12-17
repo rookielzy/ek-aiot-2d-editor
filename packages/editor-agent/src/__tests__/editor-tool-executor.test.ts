@@ -82,7 +82,7 @@ describe("shared EditorToolExecutor", () => {
                 occupiedByConnectionId: "connection-1",
               },
             ],
-            businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+            businessData: { dataBindings: [] },
           },
         ],
         selectedNodeIds: [],
@@ -1137,6 +1137,6 @@ function toolNode(
       strokeWidth: 2,
     },
     ...(connectionPorts === undefined ? {} : { connectionPorts }),
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }

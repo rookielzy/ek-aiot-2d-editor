@@ -29,7 +29,6 @@ if (query.has("empty")) {
 }
 if (query.has("runtime")) {
   sample.nodes[0]!.businessData = {
-    deviceInfo: { isBound: true, deviceId: "probe", deviceName: "Probe" },
     dataBindings: ["value", "host"].map((propertyId, index) => ({
       id: propertyId,
       propertyId,

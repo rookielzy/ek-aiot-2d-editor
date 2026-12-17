@@ -83,16 +83,6 @@ export function createNodeTheme(params: {
       if (materialWarningText instanceof Konva.Text) {
         materialWarningText.fill(theme.warning);
       }
-
-      const statusFillRect = render.statusFillRect;
-      if (statusFillRect instanceof Konva.Rect && !statusFillRect.visible()) {
-        statusFillRect.fill(theme.overlayText);
-      }
-
-      const statusStrokeRect = render.statusStrokeRect;
-      if (statusStrokeRect instanceof Konva.Rect && !statusStrokeRect.visible()) {
-        statusStrokeRect.stroke(theme.overlayText);
-      }
     }
   }
 

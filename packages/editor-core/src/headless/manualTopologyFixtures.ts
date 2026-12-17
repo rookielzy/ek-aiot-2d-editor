@@ -54,7 +54,7 @@ function createDevice(params: {
         outward: { x: params.outwardX, y: 0 },
       },
     ],
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 
@@ -92,7 +92,7 @@ export function createBlockedPumpTankFixture(): EditorDocument {
       stroke: "#b91c1c",
       strokeWidth: 1,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   });
   return document;
 }
@@ -164,7 +164,7 @@ export function createV1VisualPipeFixtureJson(): string {
           flowEnabled: true,
           flowSpeed: 1,
         },
-        businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+        businessData: { dataBindings: [] },
       },
     ],
   });

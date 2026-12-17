@@ -99,9 +99,9 @@ function ConnectionRow({
   onDelete: () => void;
 }) {
   const referencedReason =
-    connection.bindingCount > 0 && connection.dataDisplayCount > 0
+    connection.bindingCount > 0 && connection.pipeBindingCount > 0
       ? msg.deleteReferencedByBindingsAndDataDisplaysReason
-      : connection.dataDisplayCount > 0
+      : connection.pipeBindingCount > 0
         ? msg.deleteReferencedByDataDisplaysReason
         : msg.deleteReferencedReason;
   const credentialText =
@@ -150,9 +150,9 @@ function ConnectionRow({
       <small className="ek-editor-react__ds-connection-usage">
         {boundObjectLabel(msg, connection.bindingCount)}
       </small>
-      {connection.dataDisplayCount > 0 ? (
+      {connection.pipeBindingCount > 0 ? (
         <small className="ek-editor-react__ds-connection-usage">
-          {dataDisplayLabel(msg, connection.dataDisplayCount)}
+          {dataDisplayLabel(msg, connection.pipeBindingCount)}
         </small>
       ) : null}
       {boundNodeNames.length > 0 ? (

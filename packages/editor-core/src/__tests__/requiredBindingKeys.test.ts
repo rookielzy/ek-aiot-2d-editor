@@ -5,10 +5,16 @@ import { EditorSchemaVersion, type EditorDocument } from "../types/schema";
 import { collectRequiredBindingKeys } from "../runtime/requiredBindingKeys";
 
 function buildDocument(): EditorDocument {
+  const dataSources = createEmptyDataSources();
+  dataSources.bindings["n-1"] = {
+    nodeId: "n-1",
+    connectionId: "conn-1",
+    deviceId: "dev-1",
+  };
   return {
     schemaVersion: EditorSchemaVersion,
     topologicalConnections: [],
-    dataSources: createEmptyDataSources(),
+    dataSources,
     canvas: {
       sizeMode: "fit",
       fixedSize: { width: 1920, height: 1080 },
@@ -41,19 +47,7 @@ function buildDocument(): EditorDocument {
           stroke: "#222222",
           strokeWidth: 1,
         },
-        runtimeStyle: {
-          visualRules: [
-            {
-              id: "vr-1",
-              propertyId: "alarm",
-              target: "visible",
-              mode: "boolean",
-              cases: [{ when: true, value: true }],
-            },
-          ],
-        },
         businessData: {
-          deviceInfo: { isBound: true, deviceId: "dev-1", deviceName: "锅炉1" },
           dataBindings: [
             {
               id: "b-1",
@@ -124,12 +118,11 @@ function buildDocument(): EditorDocument {
           arrowStart: false,
           arrowEnd: false,
           flowEnabled: true,
-          flowBindingKey: "dev-2:flow",
+          flowBinding: { connectionId: "conn-1", deviceId: "dev-2", propertyId: "flow" },
           flowSpeedMode: "value",
-          flowSpeedBindingKey: "dev-2:speed",
+          flowSpeedBinding: { connectionId: "conn-1", deviceId: "dev-2", propertyId: "speed" },
         },
         businessData: {
-          deviceInfo: { isBound: true, deviceId: "dev-2", deviceName: "水管设备" },
           dataBindings: [],
         },
       },
@@ -163,12 +156,11 @@ function buildDocument(): EditorDocument {
           arrowStart: false,
           arrowEnd: false,
           flowEnabled: true,
-          flowBindingKey: " bad-key ",
+          flowBinding: { connectionId: "conn-1", deviceId: "bad:id", propertyId: "flow" },
           flowSpeedMode: "value",
-          flowSpeedBindingKey: "bad:key:format",
+          flowSpeedBinding: { connectionId: "conn-1", deviceId: " ", propertyId: "speed" },
         },
         businessData: {
-          deviceInfo: { isBound: false },
           dataBindings: [],
         },
       },
@@ -177,24 +169,16 @@ function buildDocument(): EditorDocument {
 }
 
 describe("collectRequiredBindingKeys", () => {
-  it("聚合 dataBindings + visualRules + pipe flow key 并去重", () => {
+  it("聚合 dataSources.bindings + dataBindings + pipe flowBinding/flowSpeedBinding 并去重", () => {
     const keys = collectRequiredBindingKeys(buildDocument());
-    expect(new Set(keys)).toEqual(
-      new Set(["dev-1:temp", "dev-1:alarm", "dev-2:flow", "dev-2:speed"]),
-    );
+    expect(new Set(keys)).toEqual(new Set(["dev-1:temp", "dev-2:flow", "dev-2:speed"]));
   });
 
-  it("优先从 dataSources.bindings[node.id] 解析设备 ID", () => {
+  it("忽略未绑定设备的节点上的 dataBindings", () => {
     const doc = buildDocument();
-    doc.dataSources.bindings["n-1"] = {
-      nodeId: "n-1",
-      connectionId: "conn-1",
-      deviceId: "ds-dev-9",
-    };
+    delete doc.dataSources.bindings["n-1"];
     const keys = collectRequiredBindingKeys(doc);
-    expect(new Set(keys)).toEqual(
-      new Set(["ds-dev-9:temp", "ds-dev-9:alarm", "dev-2:flow", "dev-2:speed"]),
-    );
+    expect(new Set(keys)).toEqual(new Set(["dev-2:flow", "dev-2:speed"]));
   });
 
   it("节点结构异常时返回空列表", () => {

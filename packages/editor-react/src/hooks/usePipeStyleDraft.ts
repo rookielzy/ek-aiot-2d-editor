@@ -10,8 +10,8 @@ import type { ControlDraftCommitResult } from "../controller/controlDraftCoordin
 import { formatNumberForInput, parseFiniteNumber } from "../utils/numberInput";
 import { useControlDraftSession } from "./useControlDraftSession";
 
-export type FlowDraftField = "bindingKey" | "activeValues" | "reverseValues";
-export type SpeedDraftField = "speed" | "speedBindingKey";
+export type FlowDraftField = "activeValues" | "reverseValues";
+export type SpeedDraftField = "speed";
 
 type ReadonlyNode = DeepReadonly<NodeInstance>;
 type ReadonlyPipeGeometry = DeepReadonly<PipeGeometryData>;
@@ -59,13 +59,6 @@ export function usePipeStyleDraft(params: {
     return nodeId ? params.patchPipeGeometryStyle(nodeId, patch) : NO_OP_RESULT;
   }
 
-  const bindingKeySession = useControlDraftSession({
-    targetKey,
-    fieldKey: "pipe.flowBindingKey",
-    enabled: directionConfigEnabled,
-    canonicalValue: geometry?.flowBindingKey ?? "",
-    commit: (value) => commit({ flowBindingKey: value }),
-  });
   const activeValuesSession = useControlDraftSession({
     targetKey,
     fieldKey: "pipe.flowActiveValues",
@@ -92,38 +85,18 @@ export function usePipeStyleDraft(params: {
       return speed === null ? NO_OP_RESULT : commit({ flowSpeed: speed });
     },
   });
-  const speedBindingKeySession = useControlDraftSession({
-    targetKey,
-    fieldKey: "pipe.flowSpeedBindingKey",
-    enabled: directionConfigEnabled && speedMode === "value",
-    canonicalValue: geometry?.flowSpeedBindingKey ?? "",
-    commit: (value) => commit({ flowSpeedBindingKey: value }),
-  });
 
   function flowSession(field: FlowDraftField) {
-    switch (field) {
-      case "bindingKey":
-        return bindingKeySession;
-      case "activeValues":
-        return activeValuesSession;
-      case "reverseValues":
-        return reverseValuesSession;
-    }
-  }
-
-  function speedDraftSession(field: SpeedDraftField) {
-    return field === "speed" ? speedSession : speedBindingKeySession;
+    return field === "activeValues" ? activeValuesSession : reverseValuesSession;
   }
 
   return {
     flowDraft: {
-      bindingKey: bindingKeySession.value,
       activeValues: activeValuesSession.value,
       reverseValues: reverseValuesSession.value,
     },
     speedDraft: {
       speed: speedSession.value,
-      speedBindingKey: speedBindingKeySession.value,
     },
     directionConfigEnabled,
     speedMode,
@@ -132,10 +105,21 @@ export function usePipeStyleDraft(params: {
     onFlowBlur: (field: FlowDraftField) => flowSession(field).commit(),
     onFlowKeyDown: (field: FlowDraftField, event: React.KeyboardEvent<HTMLInputElement>) =>
       flowSession(field).onKeyDown(event),
-    onSpeedFocus: (field: SpeedDraftField) => speedDraftSession(field).begin(),
-    onSpeedInput: (field: SpeedDraftField, raw: string) => speedDraftSession(field).input(raw),
-    onSpeedBlur: (field: SpeedDraftField) => speedDraftSession(field).commit(),
-    onSpeedKeyDown: (field: SpeedDraftField, event: React.KeyboardEvent<HTMLInputElement>) =>
-      speedDraftSession(field).onKeyDown(event),
+    onSpeedFocus: (field: SpeedDraftField) => {
+      void field;
+      speedSession.begin();
+    },
+    onSpeedInput: (field: SpeedDraftField, raw: string) => {
+      void field;
+      speedSession.input(raw);
+    },
+    onSpeedBlur: (field: SpeedDraftField) => {
+      void field;
+      speedSession.commit();
+    },
+    onSpeedKeyDown: (field: SpeedDraftField, event: React.KeyboardEvent<HTMLInputElement>) => {
+      void field;
+      speedSession.onKeyDown(event);
+    },
   };
 }

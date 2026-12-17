@@ -1,4 +1,3 @@
-import type { CatalogProperty } from "../catalog/bindingCatalog";
 import type { DeepReadonly } from "../commands/types";
 import { isProtocolV1BindingKey } from "../runtime/bindingKey";
 import type {
@@ -6,13 +5,19 @@ import type {
   BindingValues,
   NodeBindingEnumLabels,
   NodeBindingValues,
+  PipeBindingValues,
+  PipeRuntimeValues,
 } from "../types/runtime";
+import type { NodeInstance, PipeDataFieldBinding } from "../types/schema";
 import type { DataDeviceRealtimeState } from "./device-realtime";
 import { DATA_DEVICE_RUNNING_STATUS_KEY, type DataDeviceRealtimeItem } from "./device-response";
 import type { DataParameterType, DataParameterValue, EditorDataSources } from "./types";
 
 export interface ProjectDataSourceRuntimeValuesInput {
-  readonly snapshot: { readonly dataSources: DeepReadonly<EditorDataSources> };
+  readonly snapshot: {
+    readonly dataSources: DeepReadonly<EditorDataSources>;
+    readonly nodes?: readonly DeepReadonly<NodeInstance>[];
+  };
   readonly realtimeByConnectionId?:
     | ReadonlyMap<string, DataDeviceRealtimeState>
     | Readonly<Record<string, DataDeviceRealtimeState>>;
@@ -24,6 +29,7 @@ export interface ProjectedDataSourceRuntimeValues {
   readonly bindingValues: BindingValues;
   readonly nodeBindingValues: NodeBindingValues;
   readonly nodeEnumLabels: NodeBindingEnumLabels;
+  readonly pipeBindingValues: PipeBindingValues;
 }
 
 export interface DiscoveredDeviceRealtimeProperty {
@@ -32,15 +38,7 @@ export interface DiscoveredDeviceRealtimeProperty {
   readonly source: "runningStatus" | "data";
   readonly valueType: DataParameterType;
   readonly unit: string | null;
-  readonly enumEntries: readonly {
-    readonly value: DataParameterValue;
-    readonly desc: string;
-  }[];
-}
-
-export interface DeviceRealtimeCatalogProperty extends CatalogProperty {
-  readonly source: "runningStatus" | "data";
-  readonly valueType: DataParameterType;
+  readonly value: BindingRuntimeValue;
   readonly enumEntries: readonly {
     readonly value: DataParameterValue;
     readonly desc: string;
@@ -89,11 +87,45 @@ function defineSafeProperty<T, V extends T>(
   });
 }
 
+function resolvePipeBindingValue(
+  input: ProjectDataSourceRuntimeValuesInput,
+  binding: DeepReadonly<PipeDataFieldBinding>,
+  hostValues: BindingValues | undefined,
+): BindingRuntimeValue | undefined {
+  const state = resolveRealtimeState(input, binding.connectionId);
+  const device =
+    state &&
+    state.status === "ready" &&
+    Object.prototype.hasOwnProperty.call(state.recordsByDeviceId, binding.deviceId)
+      ? state.recordsByDeviceId[binding.deviceId]
+      : undefined;
+
+  if (device) {
+    if (binding.propertyId === DATA_DEVICE_RUNNING_STATUS_KEY) {
+      return device.runningStatus;
+    }
+    const field = device.data.find((entry) => entry.key === binding.propertyId);
+    if (field !== undefined) {
+      return field.value;
+    }
+  }
+
+  if (hostValues) {
+    const hostKey = `${binding.deviceId}:${binding.propertyId}`;
+    if (Object.prototype.hasOwnProperty.call(hostValues, hostKey)) {
+      return hostValues[hostKey];
+    }
+  }
+
+  return undefined;
+}
+
 /**
  * Projects `deviceRealtime` channel snapshots + optional host `bindingValues`
- * into flat `bindingValues` (for pipe flow & manual bindings), node-scoped
- * `nodeBindingValues` (isolating same-`deviceId` devices across connections),
- * and node-scoped `nodeEnumLabels` (human-readable labels for text overlays).
+ * into flat `bindingValues`, node-scoped `nodeBindingValues` (isolating
+ * same-`deviceId` devices across connections), node-scoped `nodeEnumLabels`
+ * (human-readable labels for text overlays), and pipe-scoped `pipeBindingValues`
+ * (isolating pipe flow/speed bindings across connections).
  */
 export function projectDataSourceRuntimeValues(
   input: ProjectDataSourceRuntimeValuesInput,
@@ -198,10 +230,34 @@ export function projectDataSourceRuntimeValues(
     defineSafeProperty(nodeBindingValues, nodeId, values);
   }
 
+  const pipeBindingValues: Record<string, PipeRuntimeValues> = {};
+  if (input.snapshot.nodes) {
+    const sortedNodes = [...input.snapshot.nodes].sort((left, right) =>
+      left.id.localeCompare(right.id),
+    );
+    for (const node of sortedNodes) {
+      const geometry = node.geometryData;
+      if (!geometry || geometry.kind !== "pipe_path") continue;
+      if (!geometry.flowBinding && !geometry.flowSpeedBinding) continue;
+
+      const entry: { flow?: BindingRuntimeValue; speed?: BindingRuntimeValue } = {};
+      if (geometry.flowBinding) {
+        const flowValue = resolvePipeBindingValue(input, geometry.flowBinding, hostValues);
+        if (flowValue !== undefined) entry.flow = flowValue;
+      }
+      if (geometry.flowSpeedBinding) {
+        const speedValue = resolvePipeBindingValue(input, geometry.flowSpeedBinding, hostValues);
+        if (speedValue !== undefined) entry.speed = speedValue;
+      }
+      defineSafeProperty(pipeBindingValues, node.id, entry);
+    }
+  }
+
   return {
     bindingValues,
     nodeBindingValues,
     nodeEnumLabels,
+    pipeBindingValues,
   };
 }
 
@@ -219,6 +275,7 @@ export function discoverDeviceRealtimeProperties(
       source: "runningStatus",
       valueType: "number",
       unit: null,
+      value: device.runningStatus,
       enumEntries: device.runningStatusEnum.map((entry) => ({
         value: entry.value,
         desc: entry.desc,
@@ -233,6 +290,7 @@ export function discoverDeviceRealtimeProperties(
       source: "data",
       valueType: field.valueType,
       unit: field.unit ?? null,
+      value: field.value,
       enumEntries: field.valueEnum
         ? field.valueEnum.map((entry) => ({ value: entry.value, desc: entry.desc }))
         : [],
@@ -242,48 +300,39 @@ export function discoverDeviceRealtimeProperties(
 }
 
 /**
- * Projects discovered `deviceRealtime` properties into 2D `CatalogProperty`
- * entries suitable for `PropertyCatalogPicker` (carrying `unit`, `valueType`,
- * and `enumEntries` metadata).
- */
-export function deviceRealtimeToCatalogProperties(
-  device: DataDeviceRealtimeItem,
-  options: { readonly runningStatusLabel?: string } = {},
-): DeviceRealtimeCatalogProperty[] {
-  return discoverDeviceRealtimeProperties(device).map((property): DeviceRealtimeCatalogProperty => {
-    const name =
-      property.key === DATA_DEVICE_RUNNING_STATUS_KEY
-        ? (options.runningStatusLabel ?? property.label)
-        : property.label || property.key;
-    return {
-      propertyId: property.key,
-      name,
-      ...(property.unit ? { unit: property.unit } : {}),
-      source: property.source,
-      valueType: property.valueType,
-      enumEntries: property.enumEntries,
-    };
-  });
-}
-
-/**
  * Returns deterministic sorted connection IDs referenced by durable node device
- * bindings whose connection has a configured `deviceRealtime` endpoint.
+ * bindings or pipe flow/speed bindings whose connection has a configured
+ * `deviceRealtime` endpoint.
  */
 export function collectBoundDataConnectionIds(snapshot: {
   readonly dataSources: DeepReadonly<EditorDataSources>;
+  readonly nodes?: readonly DeepReadonly<NodeInstance>[];
 }): string[] {
   const ids = new Set<string>();
-  for (const binding of Object.values(snapshot.dataSources.bindings)) {
+  const addIfReady = (connectionId: string): void => {
     const connection = Object.prototype.hasOwnProperty.call(
       snapshot.dataSources.connections,
-      binding.connectionId,
+      connectionId,
     )
-      ? snapshot.dataSources.connections[binding.connectionId]
+      ? snapshot.dataSources.connections[connectionId]
       : undefined;
     if (connection?.deviceEndpoints?.deviceRealtime) {
-      ids.add(binding.connectionId);
+      ids.add(connectionId);
+    }
+  };
+
+  for (const binding of Object.values(snapshot.dataSources.bindings)) {
+    addIfReady(binding.connectionId);
+  }
+
+  if (snapshot.nodes) {
+    for (const node of snapshot.nodes) {
+      const geometry = node.geometryData;
+      if (!geometry || geometry.kind !== "pipe_path") continue;
+      if (geometry.flowBinding) addIfReady(geometry.flowBinding.connectionId);
+      if (geometry.flowSpeedBinding) addIfReady(geometry.flowSpeedBinding.connectionId);
     }
   }
+
   return [...ids].sort((left, right) => left.localeCompare(right));
 }

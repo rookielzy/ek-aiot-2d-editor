@@ -63,7 +63,7 @@ export function selectClipboardSubgraph(
 
   const dataSourcesFragment = document.dataSources
     ? collectClipboardDataSourcesForNodes(
-        { dataSources: document.dataSources },
+        { dataSources: document.dataSources, nodes: document.nodes },
         nodes.map((node) => node.id),
       )
     : undefined;

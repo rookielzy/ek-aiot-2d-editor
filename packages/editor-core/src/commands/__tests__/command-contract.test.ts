@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createEmptyDataSources } from "../../data-sources/defaults";
 import * as packageRoot from "../../index";
-import { EditorSchemaVersion, RuntimeVisualRuleTarget } from "../../types/schema";
+import { EditorSchemaVersion } from "../../types/schema";
 import type { EditorDocument } from "../../types/schema";
 import {
   isIssuedDocumentCommand,
@@ -38,7 +38,6 @@ import {
   buildContentConnection,
   buildContentMaterial,
   buildContentReplacementDocument,
-  buildContentRule,
 } from "./content-command.fixtures";
 import {
   buildSpatialClipboardNodes,
@@ -373,11 +372,6 @@ function assertContentFactoryBarrelConsumer(manager: CommandManager): void {
     commandApi.createSetGridStrokeWidthCommand(2),
     commandApi.createAddNodeFromMaterialCommand({ material, dropWorld: { x: 100, y: 100 } }),
     commandApi.createSetNodeTextCommand("node-1", "Label"),
-    commandApi.createSetNodeDeviceInfoCommand({
-      nodeId: "node-1",
-      deviceId: "device-1",
-      deviceName: "Device",
-    }),
     commandApi.createAddNodeDataBindingCommand({ nodeId: "node-1" }),
     commandApi.createUpdateNodeDataBindingCommand({
       nodeId: "node-1",
@@ -387,12 +381,6 @@ function assertContentFactoryBarrelConsumer(manager: CommandManager): void {
       nodeId: "node-1",
       bindingId: "binding-1",
     }),
-    commandApi.createAddNodeVisualRuleCommand({
-      nodeId: "node-1",
-      target: RuntimeVisualRuleTarget.FILL,
-    }),
-    commandApi.createUpdateNodeVisualRuleCommand({ nodeId: "node-1", rule: buildContentRule() }),
-    commandApi.createRemoveNodeVisualRuleCommand({ nodeId: "node-1", ruleId: "rule-1" }),
     commandApi.createCreateDataConnectionCommand({ connection: buildContentConnection() }),
     commandApi.createUpdateDataConnectionCommand({
       connectionId: "conn-1",

@@ -51,7 +51,7 @@ function createPortNode(): NodeInstance {
         outward: { x: 1, y: 0 },
       },
     ],
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 

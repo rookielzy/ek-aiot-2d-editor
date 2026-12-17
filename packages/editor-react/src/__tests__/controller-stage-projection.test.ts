@@ -35,22 +35,7 @@ function createNode(id: string): NodeInstance {
       stroke: "#445566",
       strokeWidth: 2,
     },
-    runtimeStyle: {
-      visualRules: [
-        {
-          id: "rule-a",
-          propertyId: "alarm",
-          target: "fill",
-          mode: "boolean",
-          cases: [
-            { when: true, value: "#ff0000" },
-            { when: false, value: "#00ff00" },
-          ],
-        },
-      ],
-    },
     businessData: {
-      deviceInfo: { isBound: false },
       dataBindings: [
         {
           id: "binding-a",
@@ -199,7 +184,7 @@ describe("editor controller control draft stage projection", () => {
     );
   });
 
-  it("supports nested binding/rule projections and context cancellation", () => {
+  it("supports nested binding projections and context cancellation", () => {
     const controller = createEditorController({ initialDocument: createDocument() });
     const coordinator = getEditorControllerControlDraftCoordinator(controller);
     const restore = vi.fn();
@@ -219,25 +204,8 @@ describe("editor controller control draft stage projection", () => {
         ?.relativeVisual.fill,
     ).toBe("#abcdef");
 
-    const ruleToken = coordinator.begin({
-      targetKey: "node:node-a",
-      fieldKey: "rule:rule-a:case:0",
-      restore,
-    });
-    coordinator.preview(ruleToken, {
-      kind: "runtime-visual-rule-case-color",
-      nodeId: "node-a",
-      ruleId: "rule-a",
-      caseIndex: 0,
-      color: "#123456",
-    });
-    expect(
-      controller.getSnapshot().stageProjection.nodes[0]?.runtimeStyle?.visualRules?.[0]?.cases[0]
-        ?.value,
-    ).toBe("#123456");
-
     controller.actions.setSelectedNodeIds(["node-b"]);
-    expect(coordinator.isActive(ruleToken)).toBe(false);
+    expect(coordinator.isActive(bindingToken)).toBe(false);
     expect(controller.getSnapshot().stageProjection.nodes).toBe(
       controller.getSnapshot().document.nodes,
     );

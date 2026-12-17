@@ -165,7 +165,6 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
   for (const node of canonical.nodes) {
     unavailableIds.add(node.id);
     for (const binding of node.businessData.dataBindings) unavailableIds.add(binding.id);
-    for (const rule of node.runtimeStyle?.visualRules ?? []) unavailableIds.add(rule.id);
     if (node.geometryData?.kind === "connection_route") {
       unavailableIds.add(node.geometryData.connectionId);
       for (const waypoint of node.geometryData.waypoints) unavailableIds.add(waypoint.id);
@@ -191,15 +190,6 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
       ...binding,
       id: remapIdentity(binding.id, "Pasted binding ID"),
     }));
-
-    if (clone.runtimeStyle?.visualRules) {
-      clone.runtimeStyle = {
-        visualRules: clone.runtimeStyle.visualRules.map((rule) => ({
-          ...rule,
-          id: remapIdentity(rule.id, "Pasted visual rule ID"),
-        })),
-      };
-    }
 
     if (clone.geometryData?.kind === "connection_route") {
       clone.geometryData.connectionId = remapIdentity(
@@ -275,7 +265,6 @@ function hasValidPastePlan(intent: DeepReadonly<PasteNodesIntent>): boolean {
     nodes.every(
       (node) =>
         hasValidIdentityNamespace(node.businessData.dataBindings) &&
-        hasValidIdentityNamespace(node.runtimeStyle?.visualRules ?? []) &&
         (node.geometryData?.kind !== "connection_route" ||
           hasValidIdentityNamespace(node.geometryData.waypoints)),
     )
@@ -402,12 +391,33 @@ export function createPasteNodesCommand(
       draft.dataSources = merged.dataSources;
       copiedBoundDeviceIds = merged.copiedBoundDeviceIds;
 
-      for (const binding of frozenIntent.clipboardBindings) {
-        const pastedNode = draft.nodes.find((node) => node.id === binding.nodeId);
-        if (pastedNode) {
-          pastedNode.businessData.deviceInfo = {
-            isBound: true,
-            deviceId: binding.deviceId,
+      const pastedNodeIdSet = new Set(nodeIds);
+      for (const pastedNode of draft.nodes) {
+        if (!pastedNodeIdSet.has(pastedNode.id)) continue;
+        const geometry = pastedNode.geometryData;
+        if (!geometry || geometry.kind !== "pipe_path") continue;
+        if (
+          geometry.flowBinding &&
+          Object.prototype.hasOwnProperty.call(
+            merged.connectionIdMap,
+            geometry.flowBinding.connectionId,
+          )
+        ) {
+          geometry.flowBinding = {
+            ...geometry.flowBinding,
+            connectionId: merged.connectionIdMap[geometry.flowBinding.connectionId]!,
+          };
+        }
+        if (
+          geometry.flowSpeedBinding &&
+          Object.prototype.hasOwnProperty.call(
+            merged.connectionIdMap,
+            geometry.flowSpeedBinding.connectionId,
+          )
+        ) {
+          geometry.flowSpeedBinding = {
+            ...geometry.flowSpeedBinding,
+            connectionId: merged.connectionIdMap[geometry.flowSpeedBinding.connectionId]!,
           };
         }
       }

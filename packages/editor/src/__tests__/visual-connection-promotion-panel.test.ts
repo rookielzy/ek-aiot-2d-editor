@@ -48,7 +48,7 @@ function buildNode(
         outward: { x: role === "outlet" ? 1 : -1, y: 0 },
       },
     ],
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 
@@ -83,7 +83,7 @@ function buildPipe(): NodeInstance {
       arrowStart: false,
       arrowEnd: false,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 

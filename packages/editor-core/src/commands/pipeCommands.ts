@@ -1,5 +1,8 @@
+import { hasStandardDeviceEndpoints } from "../data-sources/device-realtime";
+import { hasControlChars, isPlainRecord, isUnsafeObjectKey } from "../data-sources/json";
 import type {
   NodeInstance,
+  PipeDataFieldBinding,
   PipeFlowControlValue,
   PipeGeometryData,
   PipePoint,
@@ -11,7 +14,9 @@ import {
   commandInputTypeError,
   projectClampedNumber,
   requireNonBlankIdentity,
+  type JsonIntentProjection,
 } from "./contentCommandSupport";
+import { DataSourceCommandErrorCode } from "./dataSourceCommands";
 import type { DeepReadonly, DocumentCommand } from "./types";
 
 const DEFAULT_PIPE_NAME = "Pipe";
@@ -37,14 +42,15 @@ export type PipeStylePatch = Partial<
     | "arrowStart"
     | "arrowEnd"
     | "flowEnabled"
-    | "flowBindingKey"
     | "flowActiveValues"
     | "flowReverseValues"
     | "flowSpeedMode"
     | "flowSpeed"
-    | "flowSpeedBindingKey"
   >
->;
+> & {
+  flowBinding?: PipeDataFieldBinding | null;
+  flowSpeedBinding?: PipeDataFieldBinding | null;
+};
 
 export type UpdatePipeStyleCommandInput = {
   readonly id: string;
@@ -75,14 +81,18 @@ type UpdatePipeGeometryIntent = {
 };
 
 type PipeBooleanStyleField = "dashed" | "arrowStart" | "arrowEnd" | "flowEnabled";
-type PipeStringStyleField = "flowBindingKey" | "flowSpeedBindingKey";
+type PipeDataBindingField = "flowBinding" | "flowSpeedBinding";
 type PipeFlowValuesStyleField = "flowActiveValues" | "flowReverseValues";
 
 type PipeStyleOperation =
   | { readonly field: PipeBooleanStyleField; readonly kind: "set"; readonly value: boolean }
   | { readonly field: "cornerRadius"; readonly kind: "set"; readonly value: number }
-  | { readonly field: PipeStringStyleField; readonly kind: "set"; readonly value: string }
-  | { readonly field: PipeStringStyleField; readonly kind: "clear" }
+  | {
+      readonly field: PipeDataBindingField;
+      readonly kind: "set";
+      readonly value: JsonIntentProjection<PipeDataFieldBinding>;
+    }
+  | { readonly field: PipeDataBindingField; readonly kind: "clear" }
   | {
       readonly field: PipeFlowValuesStyleField;
       readonly kind: "set";
@@ -114,6 +124,19 @@ function areFlowValueListsEqual(
   if (!left || left.length === 0) return !right || right.length === 0;
   if (!right || right.length === 0 || left.length !== right.length) return false;
   return left.every((value, index) => right[index] === value);
+}
+
+function arePipeDataFieldBindingsEqual(
+  left: DeepReadonly<PipeDataFieldBinding> | undefined,
+  right: DeepReadonly<PipeDataFieldBinding> | undefined,
+): boolean {
+  if (!left && !right) return true;
+  if (!left || !right) return false;
+  return (
+    left.connectionId === right.connectionId &&
+    left.deviceId === right.deviceId &&
+    left.propertyId === right.propertyId
+  );
 }
 
 function normalizeFlowValues(
@@ -218,7 +241,6 @@ function buildPipeNode(params: {
       arrowEnd: false,
     },
     businessData: {
-      deviceInfo: { isBound: false },
       dataBindings: [],
     },
   };
@@ -277,16 +299,52 @@ export function resolveNodesWithUpdatedPipeGeometry(
   return nextNodes;
 }
 
-function projectOptionalStringOperation(
-  operations: PipeStyleOperation[],
-  field: PipeStringStyleField,
+function projectPipeDataFieldBinding(
+  field: PipeDataBindingField,
   value: unknown,
+): PipeDataFieldBinding {
+  if (!isPlainRecord(value)) {
+    throw commandInputTypeError(field, "expected a pipe data field binding object");
+  }
+  const connectionId = typeof value.connectionId === "string" ? value.connectionId.trim() : "";
+  const deviceId = typeof value.deviceId === "string" ? value.deviceId.trim() : "";
+  const propertyId = typeof value.propertyId === "string" ? value.propertyId.trim() : "";
+
+  if (!connectionId || isUnsafeObjectKey(connectionId)) {
+    throw commandInputTypeError(`${field}.connectionId`, "expected a valid non-empty connectionId");
+  }
+  if (!deviceId || hasControlChars(deviceId) || deviceId.includes(":")) {
+    throw commandInputTypeError(
+      `${field}.deviceId`,
+      "expected a non-empty deviceId without control characters or colons",
+    );
+  }
+  if (!propertyId || hasControlChars(propertyId) || propertyId.includes(":")) {
+    throw commandInputTypeError(
+      `${field}.propertyId`,
+      "expected a non-empty propertyId without control characters or colons",
+    );
+  }
+
+  return { connectionId, deviceId, propertyId };
+}
+
+function projectPipeDataBindingOperation(
+  operations: PipeStyleOperation[],
+  field: PipeDataBindingField,
+  patch: PipeStylePatch,
 ): void {
-  if (typeof value !== "string") return;
-  const trimmed = value.trim();
-  operations.push(
-    trimmed.length > 0 ? { field, kind: "set", value: trimmed } : { field, kind: "clear" },
-  );
+  if (!(field in patch)) return;
+  const value = patch[field];
+  if (value === null || value === undefined) {
+    operations.push({ field, kind: "clear" });
+    return;
+  }
+  operations.push({
+    field,
+    kind: "set",
+    value: projectPipeDataFieldBinding(field, value),
+  });
 }
 
 function projectFlowValuesOperation(
@@ -318,7 +376,7 @@ export function projectPipeStyleOperations(patch: PipeStylePatch): PipeStyleOper
       value: patch.cornerRadius <= 0 ? 0 : 1,
     });
   }
-  projectOptionalStringOperation(operations, "flowBindingKey", patch.flowBindingKey);
+  projectPipeDataBindingOperation(operations, "flowBinding", patch);
   projectFlowValuesOperation(operations, "flowActiveValues", patch.flowActiveValues);
   projectFlowValuesOperation(operations, "flowReverseValues", patch.flowReverseValues);
   if ("flowSpeedMode" in patch) {
@@ -341,7 +399,7 @@ export function projectPipeStyleOperations(patch: PipeStylePatch): PipeStyleOper
         : { field: "flowSpeed", kind: "clear" },
     );
   }
-  projectOptionalStringOperation(operations, "flowSpeedBindingKey", patch.flowSpeedBindingKey);
+  projectPipeDataBindingOperation(operations, "flowSpeedBinding", patch);
   return operations;
 }
 
@@ -375,15 +433,19 @@ export function resolveNodesWithUpdatedPipeStyle(
           changed = true;
         }
         break;
-      case "flowBindingKey":
-      case "flowSpeedBindingKey":
+      case "flowBinding":
+      case "flowSpeedBinding":
         if (operation.kind === "clear") {
           if (operation.field in nextGeometry) {
             delete nextGeometry[operation.field];
             changed = true;
           }
-        } else if (nextGeometry[operation.field] !== operation.value) {
-          nextGeometry[operation.field] = operation.value;
+        } else if (!arePipeDataFieldBindingsEqual(nextGeometry[operation.field], operation.value)) {
+          nextGeometry[operation.field] = {
+            connectionId: operation.value.connectionId,
+            deviceId: operation.value.deviceId,
+            propertyId: operation.value.propertyId,
+          };
           changed = true;
         }
         break;
@@ -474,6 +536,39 @@ export function createUpdatePipeStyleCommand(input: UpdatePipeStyleCommandInput)
     operations: projectPipeStyleOperations(input.patch),
   };
   return issueDocumentCommand({ type: "pipe.update-style" }, intent, (draft, frozenIntent) => {
+    for (const operation of frozenIntent.operations) {
+      if (
+        (operation.field === "flowBinding" || operation.field === "flowSpeedBinding") &&
+        operation.kind === "set"
+      ) {
+        const connectionId = operation.value.connectionId;
+        const connection = Object.prototype.hasOwnProperty.call(
+          draft.dataSources.connections,
+          connectionId,
+        )
+          ? draft.dataSources.connections[connectionId]
+          : undefined;
+        if (!connection) {
+          return {
+            domainError: {
+              code: DataSourceCommandErrorCode.CONNECTION_NOT_FOUND,
+              message: `Connection ${connectionId} does not exist.`,
+              details: { pipeId: frozenIntent.id, field: operation.field, connectionId },
+            },
+          };
+        }
+        if (!hasStandardDeviceEndpoints(connection)) {
+          return {
+            domainError: {
+              code: DataSourceCommandErrorCode.CONNECTION_ENDPOINTS_INCOMPLETE,
+              message: `Connection ${connectionId} must configure both deviceList and deviceRealtime endpoints.`,
+              details: { pipeId: frozenIntent.id, field: operation.field, connectionId },
+            },
+          };
+        }
+      }
+    }
+
     const nextNodes = resolveNodesWithUpdatedPipeStyle(draft.nodes, frozenIntent);
     if (nextNodes) draft.nodes = nextNodes;
     return {};

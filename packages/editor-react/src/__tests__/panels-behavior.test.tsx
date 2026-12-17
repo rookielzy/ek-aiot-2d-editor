@@ -63,7 +63,6 @@ function createRectNode(id: string): NodeInstance {
       strokeWidth: 2,
     },
     businessData: {
-      deviceInfo: { isBound: false },
       dataBindings: [],
     },
   };
@@ -830,12 +829,25 @@ describe("React sidebar panels behavior", () => {
     await act(async () => root.unmount());
   });
 
-  it("管道、设备绑定、数据绑定和运行态规则面板走 controller/core action path", async () => {
+  it("管道、设备绑定和数据绑定面板走 controller/core action path", async () => {
     const rect = createRectNode("n1");
-    rect.businessData.deviceInfo = { isBound: true, deviceId: "D1", deviceName: "设备1" };
     const pipe = createPipeNode("p1");
+    const doc = createDoc([rect, pipe]);
+    doc.dataSources.connections["conn-1"] = {
+      id: "conn-1",
+      name: "Conn 1",
+      baseUrl: "https://api.example.com",
+      auth: { kind: "none" },
+      headers: {},
+      timeoutMs: 10_000,
+    };
+    doc.dataSources.bindings["n1"] = {
+      nodeId: "n1",
+      connectionId: "conn-1",
+      deviceId: "D1",
+    };
     const controller = createEditorController({
-      initialDocument: createDoc([rect, pipe]),
+      initialDocument: doc,
       initialSession: { materials: createBuiltinMaterials(), selectedNodeIds: ["p1"] },
     });
 
@@ -863,36 +875,7 @@ describe("React sidebar panels behavior", () => {
         (button) => button.textContent === "新增测点",
       ) ?? null,
     );
-    expect(controller.getSnapshot().singleSelectedNode?.businessData.dataBindings.length).toBe(0);
-    const manual = container.querySelector<HTMLInputElement>(
-      '[aria-label="动态测点挂载"] details input',
-    )!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-        manual,
-        "temperature",
-      );
-      manual.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await click(
-      [...container.querySelectorAll("button")].find(
-        (button) => button.textContent === "确认新增",
-      ) ?? null,
-    );
     expect(controller.getSnapshot().singleSelectedNode?.businessData.dataBindings.length).toBe(1);
-
-    const fillRuleCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find(
-      (input) => input.previousSibling?.textContent === "填充",
-    );
-    if (!(fillRuleCheckbox instanceof HTMLInputElement)) {
-      throw new Error("Missing fill rule checkbox");
-    }
-    await click(fillRuleCheckbox);
-    expect(
-      controller
-        .getSnapshot()
-        .singleSelectedNode?.runtimeStyle?.visualRules?.some((rule) => rule.target === "fill"),
-    ).toBe(true);
 
     await act(async () => root.unmount());
   });

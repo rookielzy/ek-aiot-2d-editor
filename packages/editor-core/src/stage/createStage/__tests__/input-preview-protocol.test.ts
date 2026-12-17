@@ -60,7 +60,6 @@ function buildNode(id: string, x: number, y: number): NodeInstance {
       strokeWidth: 1,
     },
     businessData: {
-      deviceInfo: { isBound: false },
       dataBindings: [],
     },
     connectionPorts: [
@@ -305,7 +304,7 @@ function createHarness(
         clearance: 12,
         leadLength: 24,
       },
-      businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+      businessData: { dataBindings: [] },
     });
     topologicalConnections.push({
       id: "connection-1",

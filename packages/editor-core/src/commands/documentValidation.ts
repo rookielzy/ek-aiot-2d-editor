@@ -22,9 +22,9 @@ import type {
   DataBindingItem,
   EditorDocument,
   NodeInstance,
+  PipeDataFieldBinding,
   PipeFlowControlValue,
   PipeFlowSpeedMode,
-  RuntimeVisualRule,
   TopologicalConnection,
 } from "../types/schema";
 
@@ -202,39 +202,49 @@ function requirePipeFlowSpeedMode(value: JsonValue, path: string): PipeFlowSpeed
   invalidValue(path, '"fixed"|"value"');
 }
 
-function isHexColor(value: string): boolean {
-  return /^#[0-9a-fA-F]{6}$/.test(value);
-}
+const ALLOWED_PIPE_DATA_FIELD_BINDING_KEYS = new Set(["connectionId", "deviceId", "propertyId"]);
 
-function requireHexColor(value: JsonValue, path: string): string {
-  const raw = requireString(value, path);
-  if (isHexColor(raw)) return raw;
-  invalidValue(path, '"#RRGGBB"');
-}
+function parsePipeDataFieldBinding(value: JsonValue, path: string): PipeDataFieldBinding {
+  const obj = requireObject(value, path);
+  for (const key of Object.keys(obj)) {
+    if (!ALLOWED_PIPE_DATA_FIELD_BINDING_KEYS.has(key)) {
+      invalidValue(pathKey(path, key), "only connectionId, deviceId, and propertyId");
+    }
+  }
 
-function requireRuntimeVisualRuleTarget(
-  value: JsonValue,
-  path: string,
-): RuntimeVisualRule["target"] {
-  const raw = requireString(value, path);
+  const connectionIdPath = pathKey(path, "connectionId");
+  const connectionId = requireString(requireField(obj, "connectionId", path), connectionIdPath);
   if (
-    raw === "fill" ||
-    raw === "stroke" ||
-    raw === "opacity" ||
-    raw === "visible" ||
-    raw === "blink"
-  )
-    return raw;
-  invalidValue(path, '"fill"|"stroke"|"opacity"|"visible"|"blink"');
-}
+    connectionId.trim().length === 0 ||
+    connectionId !== connectionId.trim() ||
+    isUnsafeObjectKey(connectionId)
+  ) {
+    invalidValue(connectionIdPath, "non-empty connectionId");
+  }
 
-function requireRuntimeVisualRuleMode(
-  value: JsonValue,
-  path: string,
-): "boolean" | "enum" | "threshold" {
-  const raw = requireString(value, path);
-  if (raw === "boolean" || raw === "enum" || raw === "threshold") return raw;
-  invalidValue(path, '"boolean"|"enum"|"threshold"');
+  const deviceIdPath = pathKey(path, "deviceId");
+  const deviceId = requireString(requireField(obj, "deviceId", path), deviceIdPath);
+  if (
+    deviceId.trim().length === 0 ||
+    deviceId !== deviceId.trim() ||
+    hasControlChars(deviceId) ||
+    deviceId.includes(":")
+  ) {
+    invalidValue(deviceIdPath, "valid non-empty deviceId without control characters or colons");
+  }
+
+  const propertyIdPath = pathKey(path, "propertyId");
+  const propertyId = requireString(requireField(obj, "propertyId", path), propertyIdPath);
+  if (
+    propertyId.trim().length === 0 ||
+    propertyId !== propertyId.trim() ||
+    hasControlChars(propertyId) ||
+    propertyId.includes(":")
+  ) {
+    invalidValue(propertyIdPath, "valid non-empty propertyId without control characters or colons");
+  }
+
+  return { connectionId, deviceId, propertyId };
 }
 
 function assertUniqueIds(items: readonly { id: string }[], collectionPath: string): void {
@@ -350,209 +360,6 @@ export function decodeConnectionPortsValue(
   } catch (error) {
     return validationFailure(error);
   }
-}
-
-function parseRuntimeVisualRule(value: JsonValue, path: string): RuntimeVisualRule {
-  const obj = requireObject(value, path);
-
-  const idPath = pathKey(path, "id");
-  const propertyIdPath = pathKey(path, "propertyId");
-  const targetPath = pathKey(path, "target");
-  const modePath = pathKey(path, "mode");
-  const casesPath = pathKey(path, "cases");
-
-  const id = requireNonBlankId(requireField(obj, "id", path), idPath);
-
-  const propertyIdRaw = requireString(requireField(obj, "propertyId", path), propertyIdPath);
-  const propertyId = propertyIdRaw.trim();
-
-  const target = requireRuntimeVisualRuleTarget(requireField(obj, "target", path), targetPath);
-  const mode = requireRuntimeVisualRuleMode(requireField(obj, "mode", path), modePath);
-  const casesArray = requireArray(requireField(obj, "cases", path), casesPath);
-
-  if (target === "opacity" || target === "blink") {
-    if (mode === "boolean") {
-      const cases = casesArray.map((item, index) => {
-        const casePath = pathIndex(casesPath, index);
-        const caseObj = requireObject(item, casePath);
-        return {
-          when: requireBoolean(requireField(caseObj, "when", casePath), pathKey(casePath, "when")),
-          value: requireNumberInRange(
-            requireField(caseObj, "value", casePath),
-            pathKey(casePath, "value"),
-            0,
-            1,
-          ),
-        };
-      });
-      return { id, propertyId, target, mode: "boolean", cases };
-    }
-
-    if (mode === "enum") {
-      const cases = casesArray.map((item, index) => {
-        const casePath = pathIndex(casesPath, index);
-        const caseObj = requireObject(item, casePath);
-        return {
-          when: requirePipeFlowControlValue(
-            requireField(caseObj, "when", casePath),
-            pathKey(casePath, "when"),
-          ),
-          value: requireNumberInRange(
-            requireField(caseObj, "value", casePath),
-            pathKey(casePath, "value"),
-            0,
-            1,
-          ),
-        };
-      });
-      return { id, propertyId, target, mode: "enum", cases };
-    }
-
-    const cases = casesArray.map((item, index) => {
-      const casePath = pathIndex(casesPath, index);
-      const caseObj = requireObject(item, casePath);
-      const whenObj = requireObject(
-        requireField(caseObj, "when", casePath),
-        pathKey(casePath, "when"),
-      );
-      const minValue = getField(whenObj, "min");
-      const maxValue = getField(whenObj, "max");
-      const min =
-        minValue === undefined
-          ? undefined
-          : requireFiniteNumber(minValue, pathKey(pathKey(casePath, "when"), "min"));
-      const max =
-        maxValue === undefined
-          ? undefined
-          : requireFiniteNumber(maxValue, pathKey(pathKey(casePath, "when"), "max"));
-      return {
-        when: { min, max },
-        value: requireNumberInRange(
-          requireField(caseObj, "value", casePath),
-          pathKey(casePath, "value"),
-          0,
-          1,
-        ),
-      };
-    });
-    return { id, propertyId, target, mode: "threshold", cases };
-  }
-
-  if (target === "visible") {
-    if (mode === "boolean") {
-      const cases = casesArray.map((item, index) => {
-        const casePath = pathIndex(casesPath, index);
-        const caseObj = requireObject(item, casePath);
-        return {
-          when: requireBoolean(requireField(caseObj, "when", casePath), pathKey(casePath, "when")),
-          value: requireBoolean(
-            requireField(caseObj, "value", casePath),
-            pathKey(casePath, "value"),
-          ),
-        };
-      });
-      return { id, propertyId, target, mode: "boolean", cases };
-    }
-
-    if (mode === "enum") {
-      const cases = casesArray.map((item, index) => {
-        const casePath = pathIndex(casesPath, index);
-        const caseObj = requireObject(item, casePath);
-        return {
-          when: requirePipeFlowControlValue(
-            requireField(caseObj, "when", casePath),
-            pathKey(casePath, "when"),
-          ),
-          value: requireBoolean(
-            requireField(caseObj, "value", casePath),
-            pathKey(casePath, "value"),
-          ),
-        };
-      });
-      return { id, propertyId, target, mode: "enum", cases };
-    }
-
-    const cases = casesArray.map((item, index) => {
-      const casePath = pathIndex(casesPath, index);
-      const caseObj = requireObject(item, casePath);
-      const whenObj = requireObject(
-        requireField(caseObj, "when", casePath),
-        pathKey(casePath, "when"),
-      );
-      const minValue = getField(whenObj, "min");
-      const maxValue = getField(whenObj, "max");
-      const min =
-        minValue === undefined
-          ? undefined
-          : requireFiniteNumber(minValue, pathKey(pathKey(casePath, "when"), "min"));
-      const max =
-        maxValue === undefined
-          ? undefined
-          : requireFiniteNumber(maxValue, pathKey(pathKey(casePath, "when"), "max"));
-      return {
-        when: { min, max },
-        value: requireBoolean(requireField(caseObj, "value", casePath), pathKey(casePath, "value")),
-      };
-    });
-    return { id, propertyId, target, mode: "threshold", cases };
-  }
-
-  if (mode === "boolean") {
-    const cases = casesArray.map((item, index) => {
-      const casePath = pathIndex(casesPath, index);
-      const caseObj = requireObject(item, casePath);
-      return {
-        when: requireBoolean(requireField(caseObj, "when", casePath), pathKey(casePath, "when")),
-        value: requireHexColor(
-          requireField(caseObj, "value", casePath),
-          pathKey(casePath, "value"),
-        ),
-      };
-    });
-    return { id, propertyId, target, mode: "boolean", cases };
-  }
-
-  if (mode === "enum") {
-    const cases = casesArray.map((item, index) => {
-      const casePath = pathIndex(casesPath, index);
-      const caseObj = requireObject(item, casePath);
-      return {
-        when: requirePipeFlowControlValue(
-          requireField(caseObj, "when", casePath),
-          pathKey(casePath, "when"),
-        ),
-        value: requireHexColor(
-          requireField(caseObj, "value", casePath),
-          pathKey(casePath, "value"),
-        ),
-      };
-    });
-    return { id, propertyId, target, mode: "enum", cases };
-  }
-
-  const cases = casesArray.map((item, index) => {
-    const casePath = pathIndex(casesPath, index);
-    const caseObj = requireObject(item, casePath);
-    const whenObj = requireObject(
-      requireField(caseObj, "when", casePath),
-      pathKey(casePath, "when"),
-    );
-    const minValue = getField(whenObj, "min");
-    const maxValue = getField(whenObj, "max");
-    const min =
-      minValue === undefined
-        ? undefined
-        : requireFiniteNumber(minValue, pathKey(pathKey(casePath, "when"), "min"));
-    const max =
-      maxValue === undefined
-        ? undefined
-        : requireFiniteNumber(maxValue, pathKey(pathKey(casePath, "when"), "max"));
-    return {
-      when: { min, max },
-      value: requireHexColor(requireField(caseObj, "value", casePath), pathKey(casePath, "value")),
-    };
-  });
-  return { id, propertyId, target, mode: "threshold", cases };
 }
 
 const ALLOWED_NODE_DEVICE_BINDING_KEYS = new Set(["nodeId", "connectionId", "deviceId"]);
@@ -947,8 +754,13 @@ function parseDataBindingItem(value: JsonValue, path: string): DataBindingItem {
 
   const prefixRaw = getField(formatObj, "prefix");
   const suffixRaw = getField(formatObj, "suffix");
+  const showLabelRaw = getField(formatObj, "showLabel");
   const prefix = prefixRaw === undefined ? undefined : requireString(prefixRaw, prefixPath);
   const suffix = suffixRaw === undefined ? undefined : requireString(suffixRaw, suffixPath);
+  const showLabel =
+    showLabelRaw === undefined
+      ? undefined
+      : requireBoolean(showLabelRaw, pathKey(formatPath, "showLabel"));
 
   return {
     id,
@@ -968,6 +780,7 @@ function parseDataBindingItem(value: JsonValue, path: string): DataBindingItem {
       precision,
       prefix,
       suffix,
+      ...(showLabel !== undefined ? { showLabel } : {}),
     },
   };
 }
@@ -1114,12 +927,12 @@ function parseNodeInstance(value: JsonValue, path: string, parsePorts: boolean):
         ? undefined
         : requireBoolean(flowEnabledValue, flowEnabledPath);
 
-    const flowBindingKeyPath = pathKey(geometryDataPath, "flowBindingKey");
-    const flowBindingKeyValue = getField(geometryObj, "flowBindingKey");
-    const flowBindingKey =
-      flowBindingKeyValue === undefined
+    const flowBindingPath = pathKey(geometryDataPath, "flowBinding");
+    const flowBindingValue = getField(geometryObj, "flowBinding");
+    const flowBinding =
+      flowBindingValue === undefined
         ? undefined
-        : requireString(flowBindingKeyValue, flowBindingKeyPath);
+        : parsePipeDataFieldBinding(flowBindingValue, flowBindingPath);
 
     const flowActiveValues = parsePipeFlowValueList(
       geometryObj,
@@ -1145,12 +958,12 @@ function parseNodeInstance(value: JsonValue, path: string, parsePorts: boolean):
       flowSpeedValue === undefined ? undefined : requireFiniteNumber(flowSpeedValue, flowSpeedPath);
     if (flowSpeed !== undefined && flowSpeed < 0) outOfRange(flowSpeedPath, ">= 0");
 
-    const flowSpeedBindingKeyPath = pathKey(geometryDataPath, "flowSpeedBindingKey");
-    const flowSpeedBindingKeyValue = getField(geometryObj, "flowSpeedBindingKey");
-    const flowSpeedBindingKey =
-      flowSpeedBindingKeyValue === undefined
+    const flowSpeedBindingPath = pathKey(geometryDataPath, "flowSpeedBinding");
+    const flowSpeedBindingValue = getField(geometryObj, "flowSpeedBinding");
+    const flowSpeedBinding =
+      flowSpeedBindingValue === undefined
         ? undefined
-        : requireString(flowSpeedBindingKeyValue, flowSpeedBindingKeyPath);
+        : parsePipeDataFieldBinding(flowSpeedBindingValue, flowSpeedBindingPath);
 
     geometryData = {
       kind: "pipe_path",
@@ -1160,12 +973,12 @@ function parseNodeInstance(value: JsonValue, path: string, parsePorts: boolean):
       arrowStart,
       arrowEnd,
       flowEnabled,
-      flowBindingKey,
+      ...(flowBinding ? { flowBinding } : {}),
       flowActiveValues,
       flowReverseValues,
       flowSpeedMode,
       flowSpeed,
-      flowSpeedBindingKey,
+      ...(flowSpeedBinding ? { flowSpeedBinding } : {}),
     };
   } else if (type === "pipe_path" || type === "connection_route") {
     missingField(geometryDataPath);
@@ -1220,34 +1033,10 @@ function parseNodeInstance(value: JsonValue, path: string, parsePorts: boolean):
   const businessDataValue = getField(obj, "businessData");
   const businessDataPath = pathKey(path, "businessData");
 
-  let deviceInfo: NodeInstance["businessData"]["deviceInfo"] = { isBound: false };
   let dataBindings: DataBindingItem[] = [];
 
   if (businessDataValue !== undefined) {
     const businessDataObj = requireObject(businessDataValue, businessDataPath);
-
-    const deviceInfoValue = getField(businessDataObj, "deviceInfo");
-    const deviceInfoPath = pathKey(businessDataPath, "deviceInfo");
-    if (deviceInfoValue !== undefined) {
-      const deviceInfoObj = requireObject(deviceInfoValue, deviceInfoPath);
-      const isBoundValue = getField(deviceInfoObj, "isBound");
-      const isBoundPath = pathKey(deviceInfoPath, "isBound");
-      const isBound =
-        isBoundValue === undefined ? false : requireBoolean(isBoundValue, isBoundPath);
-
-      const deviceIdValue = getField(deviceInfoObj, "deviceId");
-      const deviceNameValue = getField(deviceInfoObj, "deviceName");
-      const deviceId =
-        deviceIdValue === undefined
-          ? undefined
-          : requireString(deviceIdValue, pathKey(deviceInfoPath, "deviceId"));
-      const deviceName =
-        deviceNameValue === undefined
-          ? undefined
-          : requireString(deviceNameValue, pathKey(deviceInfoPath, "deviceName"));
-
-      deviceInfo = { isBound, deviceId, deviceName };
-    }
 
     const dataBindingsValue = getField(businessDataObj, "dataBindings");
     const dataBindingsPath = pathKey(businessDataPath, "dataBindings");
@@ -1257,23 +1046,6 @@ function parseNodeInstance(value: JsonValue, path: string, parsePorts: boolean):
         parseDataBindingItem(binding, pathIndex(dataBindingsPath, index)),
       );
       assertUniqueIds(dataBindings, dataBindingsPath);
-    }
-  }
-
-  const runtimeStyleValue = getField(obj, "runtimeStyle");
-  const runtimeStylePath = pathKey(path, "runtimeStyle");
-  let runtimeStyle: NodeInstance["runtimeStyle"] = undefined;
-  if (runtimeStyleValue !== undefined) {
-    const runtimeStyleObj = requireObject(runtimeStyleValue, runtimeStylePath);
-    const visualRulesValue = getField(runtimeStyleObj, "visualRules");
-    if (visualRulesValue !== undefined) {
-      const visualRulesPath = pathKey(runtimeStylePath, "visualRules");
-      const visualRulesArray = requireArray(visualRulesValue, visualRulesPath);
-      const visualRules = visualRulesArray.map((rule, index) =>
-        parseRuntimeVisualRule(rule, pathIndex(visualRulesPath, index)),
-      );
-      assertUniqueIds(visualRules, visualRulesPath);
-      runtimeStyle = { visualRules };
     }
   }
 
@@ -1297,9 +1069,7 @@ function parseNodeInstance(value: JsonValue, path: string, parsePorts: boolean):
       strokeWidth,
     },
     geometryData,
-    runtimeStyle,
     businessData: {
-      deviceInfo,
       dataBindings,
     },
   };
@@ -1447,6 +1217,41 @@ function validateTopologyIntegrity(
   });
 }
 
+function validatePipeDataBindings(
+  nodes: readonly NodeInstance[],
+  dataSources: EditorDataSources,
+): void {
+  nodes.forEach((node, index) => {
+    const geometry = node.geometryData;
+    if (!geometry || geometry.kind !== "pipe_path") return;
+    const geometryPath = pathKey(pathIndex("nodes", index), "geometryData");
+    if (
+      geometry.flowBinding &&
+      !Object.prototype.hasOwnProperty.call(
+        dataSources.connections,
+        geometry.flowBinding.connectionId,
+      )
+    ) {
+      invalidValue(
+        pathKey(pathKey(geometryPath, "flowBinding"), "connectionId"),
+        "existing data connection",
+      );
+    }
+    if (
+      geometry.flowSpeedBinding &&
+      !Object.prototype.hasOwnProperty.call(
+        dataSources.connections,
+        geometry.flowSpeedBinding.connectionId,
+      )
+    ) {
+      invalidValue(
+        pathKey(pathKey(geometryPath, "flowSpeedBinding"), "connectionId"),
+        "existing data connection",
+      );
+    }
+  });
+}
+
 export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidationResult {
   try {
     const root = value as JsonValue;
@@ -1458,13 +1263,14 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       schemaVersion !== 1 &&
       schemaVersion !== 2 &&
       schemaVersion !== 3 &&
+      schemaVersion !== 4 &&
       schemaVersion !== EditorSchemaVersion
     ) {
       fail("unsupported-schema", "schemaVersion", `Unsupported schemaVersion: ${schemaVersion}`);
     }
     const hasTopology = schemaVersion >= 2;
     const hasUnderlay = schemaVersion >= 3;
-    const hasDataSources = schemaVersion >= EditorSchemaVersion;
+    const hasDataSources = schemaVersion >= 4;
 
     const canvas = parseCanvas(requireField(root, "canvas", ""), "canvas", hasUnderlay);
     const nodesValue = requireField(root, "nodes", "");
@@ -1486,6 +1292,18 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
     const dataSources = hasDataSources
       ? parseEditorDataSources(getField(root, "dataSources"), nodes)
       : createEmptyDataSources();
+    validatePipeDataBindings(nodes, dataSources);
+
+    if (schemaVersion < EditorSchemaVersion) {
+      for (const node of nodes) {
+        if (
+          node.businessData.dataBindings.length > 0 &&
+          !Object.prototype.hasOwnProperty.call(dataSources.bindings, node.id)
+        ) {
+          node.businessData.dataBindings = [];
+        }
+      }
+    }
 
     const document: EditorDocument = {
       schemaVersion: EditorSchemaVersion,

@@ -42,13 +42,6 @@ export type ControlDraftProjectionDescriptor =
       readonly nodeId: string;
       readonly bindingId: string;
       readonly patch: Partial<DataBindingItem["relativeVisual"]>;
-    }
-  | {
-      readonly kind: "runtime-visual-rule-case-color";
-      readonly nodeId: string;
-      readonly ruleId: string;
-      readonly caseIndex: number;
-      readonly color: string;
     };
 
 export type ControlDraftStageProjection = {
@@ -147,11 +140,11 @@ function applyPipe(
       if (value === undefined) delete geometry.flowSpeed;
       else geometry.flowSpeed = value;
     } else if (
-      (key === "flowBindingKey" || key === "flowSpeedBindingKey") &&
-      (value === undefined || typeof value === "string")
+      (key === "flowBinding" || key === "flowSpeedBinding") &&
+      (value === undefined || value === null || typeof value === "object")
     ) {
-      if (value === undefined) delete writableGeometry[key];
-      else writableGeometry[key] = value;
+      if (value === undefined || value === null) delete writableGeometry[key];
+      else writableGeometry[key] = { ...value };
     } else if (
       key === "flowSpeedMode" &&
       (value === undefined || value === "fixed" || value === "value")
@@ -252,17 +245,5 @@ export function createControlDraftStageProjection(
       return projectNode(document, descriptor.nodeId, (node) =>
         applyBinding(node, descriptor.bindingId, descriptor.patch),
       );
-    case "runtime-visual-rule-case-color":
-      return projectNode(document, descriptor.nodeId, (node) => {
-        const rule = node.runtimeStyle?.visualRules?.find((item) => item.id === descriptor.ruleId);
-        const item =
-          Number.isInteger(descriptor.caseIndex) && descriptor.caseIndex >= 0
-            ? rule?.cases[descriptor.caseIndex]
-            : undefined;
-        if (!item || typeof item.value !== "string" || typeof descriptor.color !== "string")
-          return false;
-        item.value = descriptor.color;
-        return true;
-      });
   }
 }

@@ -30,7 +30,6 @@ function buildNode(id: string, zIndex: number): NodeInstance {
       strokeWidth: 0,
     },
     businessData: {
-      deviceInfo: { isBound: false },
       dataBindings: [],
     },
   };
@@ -186,17 +185,6 @@ describe("headless session state", () => {
       },
       format: { unit: "C", precision: 1 },
     });
-    sourceC.runtimeStyle = {
-      visualRules: [
-        {
-          id: "rule-source",
-          propertyId: "alarm",
-          target: "visible",
-          mode: "boolean",
-          cases: [{ when: true, value: false }],
-        },
-      ],
-    };
     const document = buildDocument([sourceA, sourceB, sourceC]);
     const state = createHeadlessSessionState();
 
@@ -218,12 +206,8 @@ describe("headless session state", () => {
 
     sourceC.name = "mutated-source";
     sourceC.businessData.dataBindings[0]!.format.unit = "mutated-unit";
-    sourceC.runtimeStyle.visualRules![0]!.cases[0]!.value = true;
     expect(copied.clipboard.nodes[0]?.name).toBe("node-node-c");
     expect(copied.clipboard.nodes[0]?.businessData.dataBindings[0]?.format.unit).toBe("C");
-    expect(copied.clipboard.nodes[0]?.runtimeStyle?.visualRules?.[0]?.cases).toEqual([
-      { when: true, value: false },
-    ]);
     expect(copySelectedNodes(state, document)).toEqual({ status: "copied", changed: true });
     expect(getHeadlessSessionSnapshot(state).clipboard.nodes[0]?.name).toBe("mutated-source");
   });

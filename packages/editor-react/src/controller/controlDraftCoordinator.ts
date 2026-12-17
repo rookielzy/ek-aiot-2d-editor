@@ -224,12 +224,12 @@ function applyPipeStylePatch(
         else geometry[key] = value;
         break;
       }
-      case "flowBindingKey":
-      case "flowSpeedBindingKey": {
+      case "flowBinding":
+      case "flowSpeedBinding": {
         const value = patch[key];
-        if (value !== undefined && typeof value !== "string") return false;
-        if (value === undefined) delete geometry[key];
-        else geometry[key] = value;
+        if (value !== undefined && value !== null && typeof value !== "object") return false;
+        if (value === undefined || value === null) delete geometry[key];
+        else geometry[key] = { ...value };
         break;
       }
       case "flowSpeedMode": {
@@ -345,17 +345,6 @@ export function createControlDraftStageProjection(
       return projectNode(document, descriptor.nodeId, (node) =>
         applyBindingPatch(node, descriptor.bindingId, descriptor.patch),
       );
-    case "runtime-visual-rule-case-color":
-      return projectNode(document, descriptor.nodeId, (node) => {
-        if (!Number.isInteger(descriptor.caseIndex) || descriptor.caseIndex < 0) return false;
-        if (typeof descriptor.color !== "string") return false;
-        const rule = node.runtimeStyle?.visualRules?.find((item) => item.id === descriptor.ruleId);
-        if (!rule || (rule.target !== "fill" && rule.target !== "stroke")) return false;
-        const item = rule.cases[descriptor.caseIndex];
-        if (!item || typeof item.value !== "string") return false;
-        item.value = descriptor.color;
-        return true;
-      });
     default:
       return null;
   }

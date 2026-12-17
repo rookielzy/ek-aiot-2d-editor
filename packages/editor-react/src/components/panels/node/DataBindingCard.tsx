@@ -1,10 +1,5 @@
-import { PropertyCatalogPicker } from "./PropertyCatalogPicker";
 import { Button } from "../../ui/button";
-import {
-  getNodeDeviceBinding,
-  type DataBindingItem,
-  type DeepReadonly,
-} from "@ek-aiot/2d-editor-core";
+import type { DataBindingItem, DeepReadonly } from "@ek-aiot/2d-editor-core";
 
 import {
   useDataBindingDraft,
@@ -75,7 +70,6 @@ function TextField({
 
 export function DataBindingCard({
   nodeId,
-  deviceId,
   binding,
   enabled,
   messages,
@@ -124,45 +118,11 @@ export function DataBindingCard({
         </Button>
       </div>
 
-      <PropertyCatalogPicker
-        nodeId={nodeId}
-        deviceId={deviceId}
-        propertyId={binding.propertyId}
-        name={binding.propertyName}
-        editable={enabled}
-        messages={messages}
-        onSelect={(item) => {
-          const currentSnapshot = controller.getSnapshot();
-          const node = currentSnapshot.singleSelectedNode;
-          const currentDeviceId = node
-            ? (getNodeDeviceBinding(currentSnapshot.document, node.id)?.deviceId ??
-              node.businessData.deviceInfo.deviceId ??
-              "")
-            : "";
-          if (!enabled || node?.id !== nodeId || currentDeviceId !== deviceId) return;
-          const current = node.businessData.dataBindings.find((b) => b.id === binding.id);
-          if (!current) return;
-          draft.cancel();
-          controller.actions.patchNodeDataBinding({
-            nodeId,
-            binding: {
-              ...current,
-              propertyId: item.propertyId,
-              propertyName: item.name?.trim() || current.propertyName,
-              relativeVisual: { ...current.relativeVisual },
-              format: { ...current.format, unit: item.unit ?? current.format.unit },
-            },
-          });
-        }}
+      <TextField
+        spec={{ field: "propertyId", label: msg.propertyId }}
+        enabled={enabled}
+        draft={draft}
       />
-      <details>
-        <summary>{messages.deviceBinding.manualBinding}</summary>
-        <TextField
-          spec={{ field: "propertyId", label: msg.propertyId }}
-          enabled={enabled}
-          draft={draft}
-        />
-      </details>
       <div className="ek-binding-fields">
         {specs.map((spec) => (
           <TextField key={spec.field} spec={spec} enabled={enabled} draft={draft} />

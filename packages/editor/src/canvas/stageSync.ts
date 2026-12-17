@@ -10,6 +10,8 @@ import {
   type NodeBindingEnumLabels,
   type NodeBindingValues,
   type NodeInstance,
+  type PipeBindingValues,
+  type PipeRuntimeValues,
   type ReadonlyEditorDocument,
   type SnappingConfig,
   type StageHandle,
@@ -31,6 +33,7 @@ export interface StageSyncSnapshot {
   readonly bindingValues: BindingValues;
   readonly nodeBindingValues?: NodeBindingValues;
   readonly nodeEnumLabels?: NodeBindingEnumLabels;
+  readonly pipeBindingValues?: PipeBindingValues;
   readonly materials: readonly MaterialItem[];
 }
 
@@ -44,6 +47,7 @@ export interface StageSyncAppliedState {
   readonly bindingValuesSource: BindingValues;
   readonly nodeBindingValuesSource?: NodeBindingValues;
   readonly nodeEnumLabelsSource?: NodeBindingEnumLabels;
+  readonly pipeBindingValuesSource?: PipeBindingValues;
   readonly materialsSource: readonly MaterialItem[];
   readonly selectedNodeIdsSource: readonly string[];
   readonly mode: EditorMode;
@@ -56,6 +60,7 @@ export interface StageSyncAppliedState {
   readonly appliedBindingValues: BindingValues;
   readonly appliedNodeBindingValues?: NodeBindingValues;
   readonly appliedNodeEnumLabels?: NodeBindingEnumLabels;
+  readonly appliedPipeBindingValues?: PipeBindingValues;
   readonly appliedMaterials: MaterialItem[];
   readonly appliedSelection: string[];
   readonly appliedUiTheme: StageUiTheme;
@@ -152,6 +157,17 @@ function detachNodeEnumLabels(
   return output;
 }
 
+function detachPipeBindingValues(
+  pipeBindingValues: PipeBindingValues | undefined,
+): PipeBindingValues | undefined {
+  if (!pipeBindingValues) return undefined;
+  const output: Record<string, PipeRuntimeValues> = {};
+  for (const [pipeId, entries] of Object.entries(pipeBindingValues)) {
+    output[pipeId] = { ...entries };
+  }
+  return output;
+}
+
 function detachSnapping(snapping: SnappingConfig): SnappingConfig {
   return { enabled: snapping.enabled, thresholdPx: snapping.thresholdPx };
 }
@@ -212,7 +228,8 @@ export function syncStage(params: {
     !previousApplied ||
     previousApplied.bindingValuesSource !== snapshot.bindingValues ||
     previousApplied.nodeBindingValuesSource !== snapshot.nodeBindingValues ||
-    previousApplied.nodeEnumLabelsSource !== snapshot.nodeEnumLabels;
+    previousApplied.nodeEnumLabelsSource !== snapshot.nodeEnumLabels ||
+    previousApplied.pipeBindingValuesSource !== snapshot.pipeBindingValues;
   const materialsChanged =
     !previousApplied || previousApplied.materialsSource !== snapshot.materials;
   const selectionChanged = !previousApplied || previousApplied.selectedNodeIdsSource !== selection;
@@ -231,6 +248,9 @@ export function syncStage(params: {
   const appliedNodeEnumLabels = bindingValuesChanged
     ? detachNodeEnumLabels(snapshot.nodeEnumLabels)
     : previousApplied?.appliedNodeEnumLabels;
+  const appliedPipeBindingValues = bindingValuesChanged
+    ? detachPipeBindingValues(snapshot.pipeBindingValues)
+    : previousApplied?.appliedPipeBindingValues;
   const appliedMaterials = materialsChanged
     ? detachMaterials(snapshot.materials)
     : (previousApplied?.appliedMaterials as MaterialItem[]);
@@ -255,7 +275,14 @@ export function syncStage(params: {
   if (snappingChanged) stage.setSnappingConfig(appliedSnapping);
   if (selectionChanged) stage.setSelection(appliedSelection);
   if (bindingValuesChanged) {
-    if (appliedNodeEnumLabels !== undefined) {
+    if (appliedPipeBindingValues !== undefined) {
+      stage.setBindingValues(
+        appliedBindingValues,
+        appliedNodeBindingValues,
+        appliedNodeEnumLabels,
+        appliedPipeBindingValues,
+      );
+    } else if (appliedNodeEnumLabels !== undefined) {
       stage.setBindingValues(appliedBindingValues, appliedNodeBindingValues, appliedNodeEnumLabels);
     } else if (appliedNodeBindingValues !== undefined) {
       stage.setBindingValues(appliedBindingValues, appliedNodeBindingValues);
@@ -277,6 +304,7 @@ export function syncStage(params: {
     bindingValuesSource: snapshot.bindingValues,
     nodeBindingValuesSource: snapshot.nodeBindingValues,
     nodeEnumLabelsSource: snapshot.nodeEnumLabels,
+    pipeBindingValuesSource: snapshot.pipeBindingValues,
     materialsSource: snapshot.materials,
     selectedNodeIdsSource: selection,
     mode: snapshot.mode,
@@ -289,6 +317,7 @@ export function syncStage(params: {
     appliedBindingValues,
     appliedNodeBindingValues,
     appliedNodeEnumLabels,
+    appliedPipeBindingValues,
     appliedMaterials,
     appliedSelection,
     appliedUiTheme,

@@ -159,7 +159,7 @@ function createNode(params: {
     connectionPorts: source.connectionPorts?.map((connectionPort) =>
       structuredClone(connectionPort),
     ),
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 
@@ -183,7 +183,7 @@ function createObstacle(id: string, x: number, y: number, width: number, height:
       stroke: "#b91c1c",
       strokeWidth: 2,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   } satisfies NodeInstance;
 }
 
@@ -234,7 +234,7 @@ function createVisualPipe(id: string, pointsWorld: readonly PipePoint[]): NodeIn
       flowEnabled: true,
       flowSpeed: 1,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 
@@ -270,7 +270,7 @@ function createRouteNode(
       clearance: 8,
       leadLength: 16,
     },
-    businessData: { deviceInfo: { isBound: false }, dataBindings: [] },
+    businessData: { dataBindings: [] },
   };
 }
 
@@ -431,7 +431,6 @@ function createMigratedV1VisualPipeDocument(): EditorDocument {
 function createDeviceRulesDocument(): EditorDocument {
   const node = createNode({ id: "rule-node", materialType: "process_pump", x: 200, y: 190 });
   node.businessData = {
-    deviceInfo: { isBound: true, deviceId: "DEMO_1", deviceName: "演示设备" },
     dataBindings: [
       {
         id: "rule-temp-in",
@@ -450,31 +449,6 @@ function createDeviceRulesDocument(): EditorDocument {
       },
     ],
   };
-  node.runtimeStyle = {
-    visualRules: [
-      {
-        id: "rule-fill-temp-in",
-        propertyId: "temp_in",
-        target: "fill",
-        mode: "threshold",
-        cases: [
-          { when: { max: 18 }, value: "#dbeafe" },
-          { when: { min: 18, max: 26 }, value: "#dcfce7" },
-          { when: { min: 26 }, value: "#fee2e2" },
-        ],
-      },
-      {
-        id: "rule-opacity-temp-out",
-        propertyId: "temp_out",
-        target: "opacity",
-        mode: "threshold",
-        cases: [
-          { when: { max: 10 }, value: 0.5 },
-          { when: { min: 10 }, value: 1 },
-        ],
-      },
-    ],
-  };
   return {
     schemaVersion: EditorSchemaVersion,
     canvas: createCanvas(),
@@ -487,7 +461,6 @@ function createDeviceRulesDocument(): EditorDocument {
 function createBindingValidationDocument(): EditorDocument {
   const node = createNode({ id: "validation-node", materialType: "process_pump", x: 200, y: 190 });
   node.businessData = {
-    deviceInfo: { isBound: true, deviceId: "DEMO_1", deviceName: "演示设备" },
     dataBindings: [
       {
         id: "validation-temp-in",
@@ -518,41 +491,6 @@ function createBindingValidationDocument(): EditorDocument {
           visible: true,
         },
         format: { unit: "°C", precision: 1 },
-      },
-    ],
-  };
-  node.runtimeStyle = {
-    visualRules: [
-      {
-        id: "validation-fill",
-        propertyId: "temp_in",
-        target: "fill",
-        mode: "threshold",
-        cases: [
-          { when: { max: 18 }, value: "#dbeafe" },
-          { when: { min: 18, max: 26 }, value: "#dcfce7" },
-          { when: { min: 26 }, value: "#fee2e2" },
-        ],
-      },
-      {
-        id: "validation-opacity",
-        propertyId: "temp_out",
-        target: "opacity",
-        mode: "threshold",
-        cases: [
-          { when: { max: 10 }, value: 0.5 },
-          { when: { min: 10 }, value: 1 },
-        ],
-      },
-      {
-        id: "validation-blink",
-        propertyId: "alarm",
-        target: "blink",
-        mode: "boolean",
-        cases: [
-          { when: true, value: 0.2 },
-          { when: false, value: 1 },
-        ],
       },
     ],
   };

@@ -48,7 +48,6 @@ function createNode(id = "node-1", renderType: TransformableRenderType = "rect")
       strokeWidth: 1,
     },
     businessData: {
-      deviceInfo: { isBound: false },
       dataBindings: [],
     },
   };

@@ -2,19 +2,10 @@ import Konva from "konva";
 
 import type { MaterialRenderType, NodeInstance } from "../../../types/schema";
 import { EditorMode, type EditorMode as EditorModeValue } from "../../../types/interaction";
-import type { BindingRuntimeValue, BindingValues } from "../../../types/runtime";
+import type { BindingRuntimeValue, BindingValues, PipeBindingValues } from "../../../types/runtime";
 
 import { formatBindingRuntimeText } from "../bindingText";
 import type { NodeRenderRef } from "../types";
-
-import {
-  resolveRuntimeVisualRuleBlinkDimFactor,
-  resolveRuntimeVisualRuleColor,
-  resolveRuntimeVisualRuleOpacity,
-  resolveRuntimeVisualRuleVisible,
-} from "./runtimeVisualRules";
-
-const NODE_BLINK_HALF_PERIOD_MS = 800 / 2;
 
 const PIPE_FLOW_DEFAULT_SPEED_PX_PER_S = 120;
 const PIPE_FLOW_SPEED_MAX_PX_PER_S = 2000;
@@ -23,10 +14,8 @@ const PIPE_FLOW_MAX_DELTA_MS = 50;
 type FlowDirection = -1 | 1;
 type FlowMovement = { direction: FlowDirection; speedPxPerS: number };
 
-type BlinkState = { baseOpacity: number; dimFactor: number };
-
 export interface RuntimeDisplayHandle {
-  setBindingValues: (bindingValues: BindingValues) => void;
+  setBindingValues: (bindingValues: BindingValues, pipeBindingValues?: PipeBindingValues) => void;
   syncRuntimeNodeStyles: () => void;
   refreshBindingTexts: () => void;
   syncPipeFlowState: () => void;
@@ -43,6 +32,7 @@ export function createRuntimeDisplay(params: {
 }): RuntimeDisplayHandle {
   let destroyed = false;
   let bindingValues: BindingValues = {};
+  let pipeBindingValues: PipeBindingValues | undefined;
 
   const pipeFlowOverlayDashTotal = params.pipeFlowOverlayDash.reduce(
     (sum, value) => sum + value,
@@ -52,46 +42,6 @@ export function createRuntimeDisplay(params: {
   let flowRaf = 0;
   let flowLastTs = 0;
   const movingFlowOverlays = new Map<Konva.Line, FlowMovement>();
-
-  let blinkInterval = 0;
-  let blinkPhaseOn = true;
-  const blinkingGroups = new Map<Konva.Group, BlinkState>();
-
-  function stopBlinkLoop(): void {
-    if (blinkInterval) window.clearInterval(blinkInterval);
-    blinkInterval = 0;
-    blinkPhaseOn = true;
-  }
-
-  function startBlinkLoop(): void {
-    if (blinkInterval) return;
-    blinkInterval = window.setInterval(tickBlink, NODE_BLINK_HALF_PERIOD_MS);
-  }
-
-  function syncBlinkLoop(): void {
-    const shouldRun = params.getMode() === EditorMode.DISPLAY && blinkingGroups.size > 0;
-    if (!shouldRun) stopBlinkLoop();
-    else startBlinkLoop();
-  }
-
-  function tickBlink(): void {
-    if (destroyed) return;
-    if (params.getMode() !== EditorMode.DISPLAY) {
-      stopBlinkLoop();
-      return;
-    }
-    if (blinkingGroups.size === 0) {
-      stopBlinkLoop();
-      return;
-    }
-
-    blinkPhaseOn = !blinkPhaseOn;
-    for (const [group, state] of blinkingGroups) {
-      group.opacity(state.baseOpacity * (blinkPhaseOn ? 1 : state.dimFactor));
-    }
-
-    if (movingFlowOverlays.size === 0) params.worldLayer.batchDraw();
-  }
 
   function stopFlowLoop(): void {
     if (flowRaf) cancelAnimationFrame(flowRaf);
@@ -151,10 +101,13 @@ export function createRuntimeDisplay(params: {
     const geometry = node.geometryData;
     if (!geometry || geometry.kind !== "pipe_path") return 0;
 
-    const key = typeof geometry.flowBindingKey === "string" ? geometry.flowBindingKey.trim() : "";
-    if (key.length === 0) return -1;
+    const flowBinding = geometry.flowBinding;
+    if (!flowBinding) return -1;
 
-    const value = bindingValues[key];
+    const value =
+      pipeBindingValues && Object.prototype.hasOwnProperty.call(pipeBindingValues, node.id)
+        ? pipeBindingValues[node.id]?.flow
+        : bindingValues[`${flowBinding.deviceId}:${flowBinding.propertyId}`];
     if (isValueInList(value, geometry.flowReverseValues)) return 1;
     if (isValueInList(value, geometry.flowActiveValues)) return -1;
     return 0;
@@ -178,11 +131,13 @@ export function createRuntimeDisplay(params: {
 
     if (mode === "fixed") return cappedMaxOrFixed;
 
-    const key =
-      typeof geometry.flowSpeedBindingKey === "string" ? geometry.flowSpeedBindingKey.trim() : "";
-    if (key.length === 0) return 0;
+    const speedBinding = geometry.flowSpeedBinding;
+    if (!speedBinding) return 0;
 
-    const raw = bindingValues[key];
+    const raw =
+      pipeBindingValues && Object.prototype.hasOwnProperty.call(pipeBindingValues, node.id)
+        ? pipeBindingValues[node.id]?.speed
+        : bindingValues[`${speedBinding.deviceId}:${speedBinding.propertyId}`];
     if (typeof raw !== "number" || !Number.isFinite(raw)) return 0;
     return clampNumber(raw, 0, cappedMaxOrFixed);
   }
@@ -221,77 +176,7 @@ export function createRuntimeDisplay(params: {
   }
 
   function syncRuntimeNodeStyles(): void {
-    const display = params.getMode() === EditorMode.DISPLAY;
-    const STATUS_STROKE_WIDTH = 4;
-    blinkingGroups.clear();
-
-    for (const [nodeId, render] of params.nodeIdToRender) {
-      const node = params.nodeIdToNode.get(nodeId);
-      if (!node) continue;
-
-      const renderType = params.resolveRenderTypeForNodeType(node.type);
-      if (!renderType || renderType === "pipe_path") continue;
-
-      const visibleOverride = display ? resolveRuntimeVisualRuleVisible(bindingValues, node) : null;
-      const opacityOverride = display ? resolveRuntimeVisualRuleOpacity(bindingValues, node) : null;
-      const visibleBase = visibleOverride ?? node.visual.visible;
-      const opacityBase = opacityOverride ?? node.visual.opacity;
-
-      let opacityFinal = opacityBase;
-      if (display && visibleBase) {
-        const dimFactor = resolveRuntimeVisualRuleBlinkDimFactor(bindingValues, node);
-        if (dimFactor !== null && dimFactor < 1) {
-          blinkingGroups.set(render.group, { baseOpacity: opacityBase, dimFactor });
-          opacityFinal = opacityBase * (blinkPhaseOn ? 1 : dimFactor);
-        }
-      }
-
-      render.group.visible(visibleBase);
-      render.group.opacity(opacityFinal);
-
-      const fillOverride = display
-        ? resolveRuntimeVisualRuleColor(bindingValues, node, "fill")
-        : null;
-      const strokeOverride = display
-        ? resolveRuntimeVisualRuleColor(bindingValues, node, "stroke")
-        : null;
-
-      if (renderType === "image" || renderType === "svg") {
-        const statusFillRect = render.statusFillRect;
-        if (statusFillRect instanceof Konva.Rect) {
-          if (fillOverride) {
-            statusFillRect.fill(fillOverride);
-            statusFillRect.visible(true);
-          } else {
-            statusFillRect.visible(false);
-          }
-        }
-
-        const statusStrokeRect = render.statusStrokeRect;
-        if (statusStrokeRect instanceof Konva.Rect) {
-          if (strokeOverride) {
-            statusStrokeRect.stroke(strokeOverride);
-            statusStrokeRect.strokeWidth(Math.max(STATUS_STROKE_WIDTH, node.visual.strokeWidth));
-            statusStrokeRect.visible(true);
-          } else {
-            statusStrokeRect.visible(false);
-          }
-        }
-        continue;
-      }
-
-      if (!(render.primaryShape instanceof Konva.Shape)) continue;
-
-      const fillColor = fillOverride ?? node.visual.fill;
-      render.primaryShape.fill(fillColor);
-
-      if (renderType === "text") continue;
-
-      const strokeColor = strokeOverride ?? node.visual.stroke;
-      render.primaryShape.stroke(strokeColor);
-    }
-
-    syncBlinkLoop();
+    // Visual rules removed in Schema v5.
   }
 
   function refreshBindingTexts(): void {
@@ -300,12 +185,10 @@ export function createRuntimeDisplay(params: {
       const node = params.nodeIdToNode.get(nodeId);
       if (!node) continue;
 
-      const deviceId = node.businessData.deviceInfo.deviceId;
       for (const bindingRef of render.bindingTextRefs) {
         bindingRef.textShape.text(
           formatBindingRuntimeText({
             mode,
-            deviceId,
             binding: bindingRef.binding,
             bindingValues,
           }),
@@ -316,17 +199,19 @@ export function createRuntimeDisplay(params: {
     params.worldLayer.batchDraw();
   }
 
-  function setBindingValues(nextBindingValues: BindingValues): void {
+  function setBindingValues(
+    nextBindingValues: BindingValues,
+    nextPipeBindingValues?: PipeBindingValues,
+  ): void {
     bindingValues = nextBindingValues;
+    pipeBindingValues = nextPipeBindingValues;
     syncPipeFlowState();
-    syncRuntimeNodeStyles();
     refreshBindingTexts();
   }
 
   function destroy(): void {
     destroyed = true;
     stopFlowLoop();
-    stopBlinkLoop();
   }
 
   return {

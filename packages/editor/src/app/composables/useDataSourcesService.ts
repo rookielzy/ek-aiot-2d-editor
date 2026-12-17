@@ -22,6 +22,7 @@ import {
   type EditorModeType,
   type NodeBindingEnumLabels,
   type NodeBindingValues,
+  type PipeBindingValues,
 } from "@ek-aiot/2d-editor-core";
 
 import type { EditorStore } from "../../stores/editor.store";
@@ -46,6 +47,7 @@ export interface UseDataSourcesServiceResult {
   readonly resolvedBindingValues: ComputedRef<BindingValues>;
   readonly resolvedNodeBindingValues: ComputedRef<NodeBindingValues | undefined>;
   readonly resolvedNodeEnumLabels: ComputedRef<NodeBindingEnumLabels | undefined>;
+  readonly resolvedPipeBindingValues: ComputedRef<PipeBindingValues | undefined>;
   readonly shellDataService: EditorShellDataService;
 }
 
@@ -60,16 +62,6 @@ function normalizeCredentials(
       label: raw.label,
       available: raw.available,
     };
-  });
-}
-
-function hasFlowBoundPipe(store: EditorStore): boolean {
-  return store.nodes.some((node) => {
-    const geometry = node.geometryData;
-    if (geometry?.kind !== "pipe_path" || !geometry.flowEnabled) return false;
-    const flowKey = geometry.flowBindingKey?.trim() ?? "";
-    const speedKey = geometry.flowSpeedBindingKey?.trim() ?? "";
-    return flowKey.length > 0 || speedKey.length > 0;
   });
 }
 
@@ -157,15 +149,10 @@ export function useDataSourcesService(
       return [];
     }
     void store.documentRevision;
-    const ids = new Set(collectBoundDataConnectionIds({ dataSources: store.dataSources }));
-    if (hasFlowBoundPipe(store)) {
-      for (const connection of Object.values(store.dataSources.connections)) {
-        if (connection.deviceEndpoints?.deviceRealtime) {
-          ids.add(connection.id);
-        }
-      }
-    }
-    return [...ids].sort((left, right) => left.localeCompare(right));
+    return collectBoundDataConnectionIds({
+      dataSources: store.dataSources,
+      nodes: store.nodes,
+    });
   });
 
   const realtime = useDeviceRealtimeSubscriptions(() => service, displayConnectionIds);
@@ -177,27 +164,31 @@ export function useDataSourcesService(
         bindingValues: hostValues,
         nodeBindingValues: undefined as NodeBindingValues | undefined,
         nodeEnumLabels: undefined as NodeBindingEnumLabels | undefined,
+        pipeBindingValues: undefined as PipeBindingValues | undefined,
       };
     }
     void realtime.version.value;
     void store.documentRevision;
     const projected = projectDataSourceRuntimeValues({
-      snapshot: { dataSources: store.dataSources },
+      snapshot: { dataSources: store.dataSources, nodes: store.nodes },
       realtimeByConnectionId: realtime.states,
       hostBindingValues: hostValues,
     });
     const hasNodeValues = Object.keys(projected.nodeBindingValues).length > 0;
     const hasEnumLabels = Object.keys(projected.nodeEnumLabels).length > 0;
+    const hasPipeValues = Object.keys(projected.pipeBindingValues).length > 0;
     return {
       bindingValues: projected.bindingValues,
       nodeBindingValues: hasNodeValues ? projected.nodeBindingValues : undefined,
       nodeEnumLabels: hasEnumLabels ? projected.nodeEnumLabels : undefined,
+      pipeBindingValues: hasPipeValues ? projected.pipeBindingValues : undefined,
     };
   });
 
   const resolvedBindingValues = computed(() => projectedRuntime.value.bindingValues);
   const resolvedNodeBindingValues = computed(() => projectedRuntime.value.nodeBindingValues);
   const resolvedNodeEnumLabels = computed(() => projectedRuntime.value.nodeEnumLabels);
+  const resolvedPipeBindingValues = computed(() => projectedRuntime.value.pipeBindingValues);
 
   const shellDataService: EditorShellDataService = Object.freeze<EditorShellDataService>({
     getDeviceRealtime: (connectionId, deviceId) =>
@@ -224,6 +215,7 @@ export function useDataSourcesService(
     resolvedBindingValues,
     resolvedNodeBindingValues,
     resolvedNodeEnumLabels,
+    resolvedPipeBindingValues,
     shellDataService,
   };
 }

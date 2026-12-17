@@ -76,7 +76,6 @@ function createRectNode(id: string, x: number, y: number): NodeInstance {
       strokeWidth: 1,
     },
     businessData: {
-      deviceInfo: { isBound: false },
       dataBindings: [],
     },
   };

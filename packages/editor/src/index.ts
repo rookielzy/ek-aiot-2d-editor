@@ -17,8 +17,6 @@ export {
   EditorSchemaVersion,
   MaterialCategory,
   PipeFlowSpeedMode,
-  RuntimeVisualRuleMode,
-  RuntimeVisualRuleTarget,
 } from "./types/schema";
 export { EditorLocale, EditorThemeMode, MaterialMergeStrategy } from "./types/ui";
 export type {
@@ -32,6 +30,8 @@ export type {
   BindingValues,
   NodeBindingEnumLabels,
   NodeBindingValues,
+  PipeBindingValues,
+  PipeRuntimeValues,
 } from "./types/runtime";
 export type {
   CanvasConfig,
@@ -73,14 +73,11 @@ export type {
   NodeDeviceBindingInput,
   NodeInstance,
   NodeGeometryData,
-  NodeRuntimeStyle,
+  PipeDataFieldBinding,
   PipeFlowControlValue,
   PipeFlowSpeedMode as PipeFlowSpeedModeType,
   PipeGeometryData,
   PipePoint,
-  RuntimeVisualRule,
-  RuntimeVisualRuleMode as RuntimeVisualRuleModeType,
-  RuntimeVisualRuleTarget as RuntimeVisualRuleTargetType,
   TopologicalConnection,
   TopologicalConnectionEndpoint,
 } from "./types/schema";
@@ -279,7 +276,6 @@ export {
   createUniqueDataConnectionName,
   createUpdateDataConnectionCommand,
   dataQueryProblemMessageValues,
-  deviceRealtimeToCatalogProperties,
   discoverDeviceRealtimeProperties,
   evaluateDataResponse,
   filterDataConnectionItems,
@@ -357,12 +353,12 @@ export type {
   DataDeviceRealtimeState,
   DataDeviceRealtimeStatus,
   DataDeviceRealtimeSubscriber,
-  DataDisplayReference,
   DataHeaderProblem,
   DataHeaderValidationResult,
   DataHostCapabilities,
   DataNodeDeviceRealtimeState,
   DataNodeDeviceRealtimeSubscriber,
+  DataPipeBindingReference,
   DataQueryDraft,
   DataQueryDraftExecutionOptions,
   DataQueryProblem,
@@ -390,7 +386,6 @@ export type {
   DataSourceCommandErrorCodeType,
   DataSourcesWorkspaceModel,
   DeleteDataConnectionCommandInput,
-  DeviceRealtimeCatalogProperty,
   DiscoveredDeviceRealtimeProperty,
   DuplicateDataConnectionCommandInput,
   DuplicateDataConnectionCommandOutput,
@@ -408,14 +403,4 @@ export type {
   SaveDataDeviceEndpointCommandInput,
   SetNodeDeviceBindingCommandInput,
   UpdateDataConnectionCommandInput,
-} from "@ek-aiot/2d-editor-core";
-
-export { createStaticBindingCatalog } from "@ek-aiot/2d-editor-core";
-export type {
-  BindingCatalog,
-  CatalogDevice,
-  CatalogProperty,
-  CatalogQuery,
-  CatalogPage,
-  CatalogResolution,
 } from "@ek-aiot/2d-editor-core";

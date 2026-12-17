@@ -4,7 +4,6 @@ import {
   createAddNodeDataBindingCommand,
   createAddNodeFromMaterialCommand,
   createAddInstanceConnectionPortCommand,
-  createAddNodeVisualRuleCommand,
   createAddPipeCommand,
   createAlignNodesCommand,
   createClearNodeDeviceBindingCommand,
@@ -22,7 +21,6 @@ import {
   createPatchNodesAppearanceCommand,
   createRemoveCanvasUnderlayCommand,
   createRemoveNodeDataBindingCommand,
-  createRemoveNodeVisualRuleCommand,
   createReorderNodeLayersCommand,
   createReconnectTopologyConnectionCommand,
   createReplaceDocumentCommand,
@@ -39,7 +37,6 @@ import {
   createSetGridSizeCommand,
   createSetGridStrokeWidthCommand,
   createSetNodeDeviceBindingCommand,
-  createSetNodeDeviceInfoCommand,
   createSetNodesNameCommand,
   createSetNodeTextCommand,
   createSetNodeVisibleCommand,
@@ -51,7 +48,6 @@ import {
   createUpdateDataConnectionCommand,
   createUpdateNodeDataBindingCommand,
   createUpdateInstanceConnectionPortCommand,
-  createUpdateNodeVisualRuleCommand,
   createUpdatePipeGeometryCommand,
   createUpdatePipeStyleCommand,
   cloneMaterialItem,
@@ -60,7 +56,6 @@ import {
   type DeleteInstanceConnectionPortCommandOutput,
   type AddInstanceConnectionPortDefinition,
   type AddNodeFromMaterialCommandOutput,
-  type AddNodeVisualRuleCommandOutput,
   type AddPipeCommandInput,
   type AddPipeCommandOutput,
   type AlignKind,
@@ -99,6 +94,8 @@ import {
   type NodeBindingEnumLabels,
   type NodeBindingValues,
   type NodeInstance,
+  type PipeBindingValues,
+  type PipeRuntimeValues,
   type ReconnectTopologyConnectionCommandInput,
   type RerouteConnectionCommandInput,
   type PromoteVisualConnectionCommandInput,
@@ -106,7 +103,6 @@ import {
   type PatchNodesAppearanceCommandInput,
   type PasteNodesCommandOutput,
   type PipeStylePatch,
-  type RuntimeVisualRule,
   type ResolvedHistoryTarget,
   type ResolvedHistoryTargets,
   type SaveDataDeviceEndpointCommandInput,
@@ -137,6 +133,7 @@ type ReadonlyMaterial = DeepReadonly<MaterialItem>;
 type ReadonlyBindingValues = DeepReadonly<BindingValues>;
 type ReadonlyNodeBindingValues = DeepReadonly<NodeBindingValues>;
 type ReadonlyNodeBindingEnumLabels = DeepReadonly<NodeBindingEnumLabels>;
+type ReadonlyPipeBindingValues = Readonly<Record<string, Readonly<PipeRuntimeValues>>>;
 type CommandResult<TOutput extends JsonValue = JsonValue> = DocumentCommandExecutionResult<TOutput>;
 
 type AddNodeFromMaterialParams = {
@@ -174,6 +171,7 @@ export type EditorControllerSnapshot = {
   readonly bindingValues: ReadonlyBindingValues;
   readonly nodeBindingValues: ReadonlyNodeBindingValues;
   readonly nodeEnumLabels: ReadonlyNodeBindingEnumLabels;
+  readonly pipeBindingValues: ReadonlyPipeBindingValues;
   readonly materials: HeadlessEditorSnapshot["session"]["materials"];
   readonly capabilities: HeadlessEditorSnapshot["capabilities"];
   readonly selectedNodeIds: HeadlessEditorSnapshot["session"]["selectedNodeIds"];
@@ -231,11 +229,6 @@ export type EditorControllerActions = {
   addNodeFromMaterial: (
     params: AddNodeFromMaterialParams,
   ) => CommandResult<AddNodeFromMaterialCommandOutput>;
-  patchNodeDeviceInfo: (params: {
-    readonly id: string;
-    readonly deviceId: string;
-    readonly deviceName: string;
-  }) => CommandResult;
   patchNodeText: (params: { readonly id: string; readonly text: string }) => CommandResult;
   setNodesName: (params: {
     readonly targetIds: readonly string[];
@@ -263,6 +256,8 @@ export type EditorControllerActions = {
     readonly fallbackPropertyName?: string;
     readonly propertyId?: string;
     readonly unit?: string;
+    readonly showLabel?: boolean;
+    readonly relativeVisual?: Partial<DataBindingItem["relativeVisual"]>;
   }) => CommandResult<AddNodeDataBindingCommandOutput>;
   patchNodeDataBinding: (params: {
     readonly nodeId: string;
@@ -271,19 +266,6 @@ export type EditorControllerActions = {
   removeNodeDataBinding: (params: {
     readonly nodeId: string;
     readonly bindingId: string;
-  }) => CommandResult;
-
-  addNodeVisualRule: (params: {
-    readonly nodeId: string;
-    readonly target: RuntimeVisualRule["target"];
-  }) => CommandResult<AddNodeVisualRuleCommandOutput>;
-  patchNodeVisualRule: (params: {
-    readonly nodeId: string;
-    readonly rule: RuntimeVisualRule;
-  }) => CommandResult;
-  removeNodeVisualRule: (params: {
-    readonly nodeId: string;
-    readonly ruleId: string;
   }) => CommandResult;
 
   createDataConnection: (
@@ -349,6 +331,7 @@ export type EditorController = {
     values: BindingValues,
     nodeValues?: NodeBindingValues,
     nodeEnumLabels?: NodeBindingEnumLabels,
+    pipeValues?: PipeBindingValues,
   ) => boolean;
   setMaterials: (materials: readonly DeepReadonly<MaterialItem>[]) => boolean;
   actions: EditorControllerActions;
@@ -383,6 +366,37 @@ function cloneNodeEnumLabels(
     result[nodeId] = Object.freeze({ ...entries });
   }
   return Object.freeze(result);
+}
+
+function clonePipeBindingValues(values: PipeBindingValues | undefined): ReadonlyPipeBindingValues {
+  if (!values) return Object.freeze({});
+  const result: Record<string, Readonly<PipeRuntimeValues>> = {};
+  for (const [nodeId, entry] of Object.entries(values)) {
+    result[nodeId] = Object.freeze({
+      ...(entry.flow !== undefined ? { flow: entry.flow } : {}),
+      ...(entry.speed !== undefined ? { speed: entry.speed } : {}),
+    });
+  }
+  return Object.freeze(result);
+}
+
+function arePipeBindingValuesEqual(
+  left: ReadonlyPipeBindingValues,
+  right: ReadonlyPipeBindingValues,
+): boolean {
+  if (left === right) return true;
+  const leftNodeIds = Object.keys(left);
+  const rightNodeIds = Object.keys(right);
+  if (leftNodeIds.length !== rightNodeIds.length) return false;
+  return leftNodeIds.every((nodeId) => {
+    if (!Object.prototype.hasOwnProperty.call(right, nodeId)) return false;
+    const leftEntry = left[nodeId];
+    const rightEntry = right[nodeId];
+    if (!leftEntry || !rightEntry) return leftEntry === rightEntry;
+    return (
+      Object.is(leftEntry.flow, rightEntry.flow) && Object.is(leftEntry.speed, rightEntry.speed)
+    );
+  });
 }
 
 function areBindingValuesEqual(left: ReadonlyBindingValues, right: ReadonlyBindingValues): boolean {
@@ -477,6 +491,7 @@ function buildSnapshot(
   bindingValues: ReadonlyBindingValues,
   nodeBindingValues: ReadonlyNodeBindingValues,
   nodeEnumLabels: ReadonlyNodeBindingEnumLabels,
+  pipeBindingValues: ReadonlyPipeBindingValues,
   stageProjectionRevision: number,
   activeStageProjection: ControlDraftStageProjection | null,
   previousSnapshot?: EditorControllerSnapshot,
@@ -528,6 +543,7 @@ function buildSnapshot(
     bindingValues,
     nodeBindingValues,
     nodeEnumLabels,
+    pipeBindingValues,
     materials,
     capabilities: facadeSnapshot.capabilities,
     selectedNodeIds: facadeSnapshot.session.selectedNodeIds,
@@ -614,6 +630,7 @@ export function createEditorController(
   let bindingValues = cloneBindingValues(options.initialBindingValues);
   let nodeBindingValues = cloneNodeBindingValues(undefined);
   let nodeEnumLabels = cloneNodeEnumLabels(undefined);
+  let pipeBindingValues = clonePipeBindingValues(undefined);
   let revision = 0;
   let stageProjectionRevision = 0;
   let activeStageProjection: ControlDraftStageProjection | null = null;
@@ -626,6 +643,7 @@ export function createEditorController(
     bindingValues,
     nodeBindingValues,
     nodeEnumLabels,
+    pipeBindingValues,
     stageProjectionRevision,
     activeStageProjection,
   );
@@ -653,6 +671,7 @@ export function createEditorController(
       bindingValues,
       nodeBindingValues,
       nodeEnumLabels,
+      pipeBindingValues,
       stageProjectionRevision,
       activeStageProjection,
       cachedSnapshot,
@@ -690,6 +709,7 @@ export function createEditorController(
       bindingValues,
       nodeBindingValues,
       nodeEnumLabels,
+      pipeBindingValues,
       stageProjectionRevision,
       activeStageProjection,
       cachedSnapshot,
@@ -778,20 +798,24 @@ export function createEditorController(
     nextValues: BindingValues,
     nextNodeValues?: NodeBindingValues,
     nextNodeEnumLabels?: NodeBindingEnumLabels,
+    nextPipeValues?: PipeBindingValues,
   ): boolean {
     const normalized = cloneBindingValues(nextValues);
     const normalizedNodeValues = cloneNodeBindingValues(nextNodeValues);
     const normalizedNodeEnumLabels = cloneNodeEnumLabels(nextNodeEnumLabels);
+    const normalizedPipeValues = clonePipeBindingValues(nextPipeValues);
     if (
       areBindingValuesEqual(bindingValues, normalized) &&
       areNestedRecordsEqual(nodeBindingValues, normalizedNodeValues) &&
-      areNestedRecordsEqual(nodeEnumLabels, normalizedNodeEnumLabels)
+      areNestedRecordsEqual(nodeEnumLabels, normalizedNodeEnumLabels) &&
+      arePipeBindingValuesEqual(pipeBindingValues, normalizedPipeValues)
     ) {
       return false;
     }
     bindingValues = normalized;
     nodeBindingValues = normalizedNodeValues;
     nodeEnumLabels = normalizedNodeEnumLabels;
+    pipeBindingValues = normalizedPipeValues;
     publishViewState();
     return true;
   }
@@ -913,14 +937,6 @@ export function createEditorController(
       });
       return executeCreatedCommand(() => createAddNodeFromMaterialCommand(frozenInput));
     },
-    patchNodeDeviceInfo: (params) =>
-      executeCreatedCommand(() =>
-        createSetNodeDeviceInfoCommand({
-          nodeId: params.id,
-          deviceId: params.deviceId,
-          deviceName: params.deviceName,
-        }),
-      ),
     patchNodeText: (params) =>
       executeCreatedCommand(() => createSetNodeTextCommand(params.id, params.text)),
     setNodesName: (params) =>
@@ -978,13 +994,6 @@ export function createEditorController(
       executeCreatedCommand(() => createUpdateNodeDataBindingCommand({ ...params })),
     removeNodeDataBinding: (params) =>
       executeCreatedCommand(() => createRemoveNodeDataBindingCommand({ ...params })),
-
-    addNodeVisualRule: (params) =>
-      executeCreatedCommand(() => createAddNodeVisualRuleCommand({ ...params })),
-    patchNodeVisualRule: (params) =>
-      executeCreatedCommand(() => createUpdateNodeVisualRuleCommand({ ...params })),
-    removeNodeVisualRule: (params) =>
-      executeCreatedCommand(() => createRemoveNodeVisualRuleCommand({ ...params })),
 
     createDataConnection: (params) =>
       executeCreatedCommand(() => createCreateDataConnectionCommand(params)),
