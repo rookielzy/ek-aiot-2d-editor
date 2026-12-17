@@ -16,7 +16,6 @@ type FlowMovement = { direction: FlowDirection; speedPxPerS: number };
 
 export interface RuntimeDisplayHandle {
   setBindingValues: (bindingValues: BindingValues, pipeBindingValues?: PipeBindingValues) => void;
-  syncRuntimeNodeStyles: () => void;
   refreshBindingTexts: () => void;
   syncPipeFlowState: () => void;
   destroy: () => void;
@@ -107,7 +106,7 @@ export function createRuntimeDisplay(params: {
     const value =
       pipeBindingValues && Object.prototype.hasOwnProperty.call(pipeBindingValues, node.id)
         ? pipeBindingValues[node.id]?.flow
-        : bindingValues[`${flowBinding.deviceId}:${flowBinding.propertyId}`];
+        : bindingValues[`${flowBinding.deviceId.trim()}:${flowBinding.propertyId.trim()}`];
     if (isValueInList(value, geometry.flowReverseValues)) return 1;
     if (isValueInList(value, geometry.flowActiveValues)) return -1;
     return 0;
@@ -137,7 +136,7 @@ export function createRuntimeDisplay(params: {
     const raw =
       pipeBindingValues && Object.prototype.hasOwnProperty.call(pipeBindingValues, node.id)
         ? pipeBindingValues[node.id]?.speed
-        : bindingValues[`${speedBinding.deviceId}:${speedBinding.propertyId}`];
+        : bindingValues[`${speedBinding.deviceId.trim()}:${speedBinding.propertyId.trim()}`];
     if (typeof raw !== "number" || !Number.isFinite(raw)) return 0;
     return clampNumber(raw, 0, cappedMaxOrFixed);
   }
@@ -173,10 +172,6 @@ export function createRuntimeDisplay(params: {
     const shouldRun = params.getMode() === EditorMode.DISPLAY && movingFlowOverlays.size > 0;
     if (!shouldRun) stopFlowLoop();
     else startFlowLoop();
-  }
-
-  function syncRuntimeNodeStyles(): void {
-    // Visual rules removed in Schema v5.
   }
 
   function refreshBindingTexts(): void {
@@ -216,7 +211,6 @@ export function createRuntimeDisplay(params: {
 
   return {
     setBindingValues,
-    syncRuntimeNodeStyles,
     refreshBindingTexts,
     syncPipeFlowState,
     destroy,

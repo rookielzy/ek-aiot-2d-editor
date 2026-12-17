@@ -220,10 +220,10 @@ export function PipeStylePanel({ node, editable, messages }: PipeStylePanelProps
             disabled={!draft.directionConfigEnabled}
             aria-label={speedMode === "value" ? msg.maxSpeedLabel : msg.speedLabel}
             value={draft.speedDraft.speed}
-            onFocus={() => draft.onSpeedFocus("speed")}
-            onChange={(event) => draft.onSpeedInput("speed", event.currentTarget.value)}
-            onBlur={() => draft.onSpeedBlur("speed")}
-            onKeyDown={(event) => draft.onSpeedKeyDown("speed", event)}
+            onFocus={draft.onSpeedFocus}
+            onChange={(event) => draft.onSpeedInput(event.currentTarget.value)}
+            onBlur={draft.onSpeedBlur}
+            onKeyDown={draft.onSpeedKeyDown}
           />
           <HelperText>{msg.speedValueHint}</HelperText>
         </label>

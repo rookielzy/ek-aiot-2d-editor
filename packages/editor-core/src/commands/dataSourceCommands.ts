@@ -194,6 +194,7 @@ function formatInUseMessage(
   connectionId: string,
   bindingCount: number,
   pipeBindingCount: number,
+  referencedNames: readonly string[],
 ): string {
   const parts: string[] = [];
   if (bindingCount > 0) {
@@ -202,7 +203,8 @@ function formatInUseMessage(
   if (pipeBindingCount > 0) {
     parts.push(pipeBindingCount === 1 ? "1 pipe binding" : `${pipeBindingCount} pipe bindings`);
   }
-  return `Connection ${connectionId} is used by ${parts.join(" and ")}.`;
+  const namesSuffix = referencedNames.length > 0 ? ` (${referencedNames.join(", ")})` : "";
+  return `Connection ${connectionId} is used by ${parts.join(" and ")}${namesSuffix}.`;
 }
 
 export function createCreateDataConnectionCommand(
@@ -448,6 +450,7 @@ export function createDeleteDataConnectionCommand(
         );
       }
 
+      const nodeNameById = new Map(draft.nodes.map((node) => [node.id, node.name || node.id]));
       const referencingNodeIds = Object.values(draft.dataSources.bindings)
         .filter((binding) => binding.connectionId === frozenIntent.connectionId)
         .map((binding) => binding.nodeId)
@@ -471,12 +474,16 @@ export function createDeleteDataConnectionCommand(
       referencingPipeIds.sort((left, right) => left.localeCompare(right));
 
       if (referencingNodeIds.length > 0 || pipeBindingCount > 0) {
+        const nodeNames = referencingNodeIds.map((id) => nodeNameById.get(id) ?? id);
+        const pipeNodeNames = referencingPipeIds.map((id) => nodeNameById.get(id) ?? id);
+        const referencedNames = Array.from(new Set([...nodeNames, ...pipeNodeNames]));
         return domainError(
           DataSourceCommandErrorCode.CONNECTION_IN_USE,
           formatInUseMessage(
             frozenIntent.connectionId,
             referencingNodeIds.length,
             pipeBindingCount,
+            referencedNames,
           ),
           {
             connectionId: frozenIntent.connectionId,
@@ -484,6 +491,8 @@ export function createDeleteDataConnectionCommand(
             pipeBindingCount,
             nodeIds: referencingNodeIds,
             pipeNodeIds: referencingPipeIds,
+            nodeNames,
+            pipeNodeNames,
           },
         );
       }

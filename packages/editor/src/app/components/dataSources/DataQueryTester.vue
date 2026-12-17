@@ -19,7 +19,6 @@ import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import { useEditorUiRuntime } from "../../editorUiRuntimeContext";
 import DataQueryParameterRow from "./DataQueryParameterRow.vue";
 import {
-  extractObservedBindingValuesFromRealtime,
   formatDataQueryProblem,
   formatDataQueryRunStatus,
   formatMessage,
@@ -205,13 +204,7 @@ async function runRequest(): Promise<void> {
     overrides: collectQueryOverrides(parameters.value),
     deviceEndpoint: props.endpointKind,
   });
-  const result = await handle.result;
-  if (result.status === "success" && result.current && props.endpointKind === "deviceRealtime") {
-    const observed = extractObservedBindingValuesFromRealtime(result.response?.json);
-    if (Object.keys(observed).length > 0) {
-      uiRuntime.dataSources?.publishObservedBindingValues(observed);
-    }
-  }
+  await handle.result;
 }
 
 function saveEndpoint(): void {

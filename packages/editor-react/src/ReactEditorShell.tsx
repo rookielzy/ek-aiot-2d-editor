@@ -816,7 +816,6 @@ function ReactEditorShellContent({
     () => ({
       service: dataService,
       openDataSources: editable ? openDataSources : null,
-      onObservedValues: () => {},
     }),
     [dataService, editable, openDataSources],
   );
@@ -950,7 +949,6 @@ function ReactEditorShellContent({
                         service={dataService}
                         messages={messages.dataSources}
                         onModalOpenChange={setDataModalOpen}
-                        onObservedValues={() => {}}
                       />
                     </div>
                   ) : null}

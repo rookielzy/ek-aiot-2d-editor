@@ -11,7 +11,6 @@ import { formatNumberForInput, parseFiniteNumber } from "../utils/numberInput";
 import { useControlDraftSession } from "./useControlDraftSession";
 
 export type FlowDraftField = "activeValues" | "reverseValues";
-export type SpeedDraftField = "speed";
 
 type ReadonlyNode = DeepReadonly<NodeInstance>;
 type ReadonlyPipeGeometry = DeepReadonly<PipeGeometryData>;
@@ -105,21 +104,9 @@ export function usePipeStyleDraft(params: {
     onFlowBlur: (field: FlowDraftField) => flowSession(field).commit(),
     onFlowKeyDown: (field: FlowDraftField, event: React.KeyboardEvent<HTMLInputElement>) =>
       flowSession(field).onKeyDown(event),
-    onSpeedFocus: (field: SpeedDraftField) => {
-      void field;
-      speedSession.begin();
-    },
-    onSpeedInput: (field: SpeedDraftField, raw: string) => {
-      void field;
-      speedSession.input(raw);
-    },
-    onSpeedBlur: (field: SpeedDraftField) => {
-      void field;
-      speedSession.commit();
-    },
-    onSpeedKeyDown: (field: SpeedDraftField, event: React.KeyboardEvent<HTMLInputElement>) => {
-      void field;
-      speedSession.onKeyDown(event);
-    },
+    onSpeedFocus: () => speedSession.begin(),
+    onSpeedInput: (raw: string) => speedSession.input(raw),
+    onSpeedBlur: () => speedSession.commit(),
+    onSpeedKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => speedSession.onKeyDown(event),
   };
 }

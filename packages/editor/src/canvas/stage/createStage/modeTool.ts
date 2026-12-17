@@ -88,7 +88,6 @@ export function createModeTool(params: {
     deps.selection.applyTransformerForSelection();
     deps.getPipeEdit()?.syncHandles();
     deps.runtimeDisplay.syncPipeFlowState();
-    deps.runtimeDisplay.syncRuntimeNodeStyles();
     deps.runtimeDisplay.refreshBindingTexts();
     deps.worldLayerBatchDraw();
     deps.uiLayerBatchDraw();

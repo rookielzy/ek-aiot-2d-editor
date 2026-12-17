@@ -107,18 +107,6 @@ export function createNodeRenderUpdate(params: {
     placeholder.height(node.visual.height);
     image.width(node.visual.width);
     image.height(node.visual.height);
-
-    const statusFillRect = render.statusFillRect;
-    if (statusFillRect instanceof Konva.Rect) {
-      statusFillRect.width(node.visual.width);
-      statusFillRect.height(node.visual.height);
-    }
-
-    const statusStrokeRect = render.statusStrokeRect;
-    if (statusStrokeRect instanceof Konva.Rect) {
-      statusStrokeRect.width(node.visual.width);
-      statusStrokeRect.height(node.visual.height);
-    }
     return true;
   }
 

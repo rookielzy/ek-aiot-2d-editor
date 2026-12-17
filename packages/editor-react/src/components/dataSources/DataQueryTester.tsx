@@ -1,14 +1,11 @@
 import {
-  DATA_DEVICE_RUNNING_STATUS_KEY,
   buildDataQueryRequest,
   buildSaveDataDeviceEndpointCommand,
   collectQueryOverrides,
   createQueryParameterForm,
   queryParameterFormsFromDrafts,
   toQueryParameterDrafts,
-  type BindingValues,
   type DataDeviceEndpointKind,
-  type DataDeviceRealtimeItem,
   type DataParameterLocationInput,
   type DataParameterType,
   type DataParameterValue,
@@ -49,7 +46,6 @@ export type DataQueryTesterProps = {
   readonly discardRequested: boolean;
   readonly onKeepEditing: () => void;
   readonly onDraftChange: (dirty: boolean) => void;
-  readonly onObservedValues?: ((values: BindingValues) => void) | null;
 };
 
 const EMPTY_SERVICE_STATE: DataServiceState = Object.freeze({
@@ -63,29 +59,6 @@ interface TesterDraft {
   readOnly: boolean;
   path: string;
   parameters: QueryParameterForm[];
-}
-
-function extractObservedValuesFromRealtimeJson(json: unknown): BindingValues {
-  if (!Array.isArray(json)) return {};
-  const values: BindingValues = {};
-  for (const item of json) {
-    if (!item || typeof item !== "object") continue;
-    const record = item as Partial<DataDeviceRealtimeItem>;
-    if (typeof record.deviceId !== "string" || !record.deviceId) continue;
-    if (typeof record.runningStatus === "number") {
-      values[`${record.deviceId}:${DATA_DEVICE_RUNNING_STATUS_KEY}`] = record.runningStatus;
-    }
-    if (Array.isArray(record.data)) {
-      for (const field of record.data) {
-        if (!field || typeof field !== "object" || typeof field.key !== "string" || !field.key) {
-          continue;
-        }
-        if (field.key === DATA_DEVICE_RUNNING_STATUS_KEY) continue;
-        values[`${record.deviceId}:${field.key}`] = field.value ?? null;
-      }
-    }
-  }
-  return values;
 }
 
 function DataParameterValueInput({
@@ -328,7 +301,6 @@ export function DataQueryTester({
   discardRequested,
   onKeepEditing,
   onDraftChange,
-  onObservedValues,
 }: DataQueryTesterProps) {
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
@@ -446,15 +418,7 @@ export function DataQueryTester({
       pathRef.current?.focus();
     }
     service.invalidateQueryRuns();
-    const handle = service.executeQueryDraft(request, { overrides, deviceEndpoint: endpointKind });
-    void handle.result.then((result) => {
-      if (!mountedRef.current || endpointKind !== "deviceRealtime") return;
-      if (result.status !== "success" || result.response?.bodyKind !== "json") return;
-      const observed = extractObservedValuesFromRealtimeJson(result.response.json);
-      if (Object.keys(observed).length > 0) {
-        onObservedValues?.(observed);
-      }
-    });
+    service.executeQueryDraft(request, { overrides, deviceEndpoint: endpointKind });
   }
 
   function saveEndpoint(): void {

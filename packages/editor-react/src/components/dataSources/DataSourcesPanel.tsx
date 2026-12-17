@@ -9,7 +9,6 @@ import {
   buildSaveDataConnectionCommand,
   createUniqueDataConnectionName,
   filterDataConnectionItems,
-  type BindingValues,
   type DataConnectionDraft,
   type DataConnectionListItem,
   type DataConnectionProblem,
@@ -51,7 +50,6 @@ export type DataSourcesPanelProps = {
   readonly service: EditorDataService | null;
   readonly messages: DataSourcesMessages;
   readonly onModalOpenChange?: (open: boolean) => void;
-  readonly onObservedValues?: ((values: BindingValues) => void) | null;
 };
 
 type FocusTarget =
@@ -214,12 +212,7 @@ function ConnectionRow({
   );
 }
 
-function DataSourcesSession({
-  service,
-  messages: msg,
-  onModalOpenChange,
-  onObservedValues,
-}: DataSourcesPanelProps) {
+function DataSourcesSession({ service, messages: msg, onModalOpenChange }: DataSourcesPanelProps) {
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
   const [query, setQuery] = useState("");
@@ -666,7 +659,6 @@ function DataSourcesSession({
           discardRequested={discardOpen}
           onKeepEditing={keepEditing}
           onDraftChange={setRequestDirty}
-          onObservedValues={onObservedValues}
         />
       ) : null}
 

@@ -565,7 +565,6 @@ provideEditorUiRuntime({
       revision: dataSourcesRuntime.revision.value,
       credentials: dataSourcesRuntime.credentials.value,
       openDataSourcesPanel,
-      publishObservedBindingValues: () => {},
     };
   },
 });

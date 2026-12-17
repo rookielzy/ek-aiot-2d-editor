@@ -2,7 +2,6 @@ import { inject, provide, type InjectionKey } from "vue";
 
 import type { EditorCssVars, EditorUiThemeTokens } from "./resolveEditorUiTheme";
 import type {
-  BindingValues,
   ConnectionPortCatalog,
   ConnectionPortEditTarget,
   CoreDataService,
@@ -30,7 +29,6 @@ export interface EditorDataSourcesUiRuntime {
   readonly revision: string;
   readonly credentials: readonly DataCredentialDescriptor[];
   readonly openDataSourcesPanel: () => void;
-  readonly publishObservedBindingValues: (values: BindingValues) => void;
 }
 
 export interface EditorUiRuntime {
