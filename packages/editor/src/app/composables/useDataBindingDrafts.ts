@@ -7,7 +7,6 @@ import type { ControlDraftCommitResult } from "../../stores/editor/controlDraftC
 export type BindingAlign = DataBindingItem["relativeVisual"]["align"];
 
 export interface DataBindingDraft {
-  propertyId: string;
   propertyName: string;
   x: string;
   y: string;
@@ -23,7 +22,6 @@ export interface DataBindingDraft {
 }
 
 export type DataBindingDraftField =
-  | "propertyId"
   | "propertyName"
   | "x"
   | "y"
@@ -37,7 +35,6 @@ export type DataBindingDraftField =
 
 function createBindingDraft(binding: DataBindingItem): DataBindingDraft {
   return {
-    propertyId: binding.propertyId,
     propertyName: binding.propertyName,
     x: formatNumberForInput(binding.relativeVisual.x),
     y: formatNumberForInput(binding.relativeVisual.y),
@@ -55,7 +52,7 @@ function createBindingDraft(binding: DataBindingItem): DataBindingDraft {
 
 function patchBindingField(
   binding: DataBindingItem,
-  field: DataBindingDraftField | "align" | "visible",
+  field: DataBindingDraftField | "propertyId" | "align" | "visible",
   rawValue: string | BindingAlign | boolean,
 ): DataBindingItem {
   const next: DataBindingItem = {
@@ -108,7 +105,6 @@ function patchBindingField(
 }
 
 const TEXT_FIELDS: DataBindingDraftField[] = [
-  "propertyId",
   "propertyName",
   "x",
   "y",

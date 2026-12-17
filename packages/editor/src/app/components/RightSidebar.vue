@@ -57,7 +57,7 @@ watch(
         class="ek-properties-content"
       >
         <NodePropertiesPanel
-          v-if="activeTab === 'selection'"
+          v-if="activeTab === 'selection' || store.selectedNodeIds.length > 0"
           :selected-binding="selectedBinding"
           :editable="editable"
         />

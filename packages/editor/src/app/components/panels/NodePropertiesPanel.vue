@@ -68,11 +68,14 @@ watch(
   { immediate: true },
 );
 
-watch(activeTab, (tab) => {
-  const target = uiRuntime.connectionPortEditTarget;
-  if (tab === "data" && target && target.nodeId === selectedNode.value?.id)
-    uiRuntime.setConnectionPortEditTarget(null);
-});
+watch(
+  [activeTab, () => selectedNode.value?.id, () => uiRuntime.connectionPortEditTarget],
+  ([tab, nodeId, target]) => {
+    if (tab === "data" && target && target.nodeId === nodeId)
+      uiRuntime.setConnectionPortEditTarget(null);
+  },
+  { immediate: true },
+);
 
 const nameDraft = useControlDraftSession({
   targetKey: computed(() => `node:${selectedNode.value?.id ?? "none"}`),

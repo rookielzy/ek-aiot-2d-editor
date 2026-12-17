@@ -151,7 +151,8 @@ const bindingNotice = computed(() => {
     return showPicker.value
       ? null
       : formatMessage(msg.bindingDeviceLoadFailed, { detail: deviceList.value.message });
-  return activeBoundDevice.value
+  // A successful test in the source panel may supersede this picker’s list.
+  return savedDeviceName.value
     ? null
     : formatMessage(msg.bindingNoticeMissingInList, { deviceId: binding.deviceId });
 });
@@ -299,7 +300,7 @@ function openDataSources(): void {
           <button
             type="button"
             class="ek-ds-btn ek-ds-btn--secondary"
-            :disabled="!editable || !readyConnections.length"
+            :disabled="!editable || (!showPicker && !readyConnections.length)"
             :aria-expanded="showPicker"
             @click="showPicker ? resetAction() : changeDevice()"
           >

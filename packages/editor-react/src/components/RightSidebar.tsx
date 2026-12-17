@@ -59,7 +59,12 @@ export function RightSidebar({
             underlayControls={underlayControls}
           />
         </TabsContent>
-        <TabsContent value="selection" className="ek-properties-content">
+        <TabsContent
+          value="selection"
+          forceMount={hasSelection || undefined}
+          hidden={activeTab !== "selection"}
+          className="ek-properties-content"
+        >
           <NodePropertiesPanel
             selectedBinding={selectedBinding}
             editable={editable}

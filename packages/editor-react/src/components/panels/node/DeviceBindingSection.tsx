@@ -73,9 +73,8 @@ export function DeviceBindingSection({ node, editable, messages }: DeviceBinding
   useEffect(() => {
     if (action === "change") {
       const region = picker.current;
-      (
-        region?.querySelector<HTMLElement>('select, button[aria-haspopup="listbox"]') ?? region
-      )?.focus();
+      if (!region?.contains(document.activeElement))
+        (region?.querySelector("select") ?? region)?.focus();
     } else if (action === "confirm") cancelButton.current?.focus();
   }, [action]);
   function cancelUnbind() {
@@ -109,7 +108,8 @@ export function DeviceBindingSection({ node, editable, messages }: DeviceBinding
     if (activeConnection?.id !== binding.connectionId || !list) return null;
     if (!list.ok)
       return showPicker ? null : formatMessage(dbMsg.deviceLoadFailed, { detail: list.message });
-    return activeBoundDevice
+    // A successful test in the source panel may supersede this picker’s list.
+    return savedDeviceName
       ? null
       : formatMessage(dbMsg.noticeMissingInList, { deviceId: binding.deviceId });
   }
@@ -258,7 +258,7 @@ export function DeviceBindingSection({ node, editable, messages }: DeviceBinding
                 <button
                   type="button"
                   className="ek-editor-react__button"
-                  disabled={!editable || !readyConnections.length}
+                  disabled={!editable || (!showPicker && !readyConnections.length)}
                   aria-expanded={showPicker}
                   onClick={() => {
                     resetAction();
@@ -375,6 +375,7 @@ export function DeviceBindingSection({ node, editable, messages }: DeviceBinding
                 ) : (
                   <DeviceSelect
                     key={activeConnection.id}
+                    defaultOpen={action === "change" && readyConnections.length === 1}
                     items={list.records}
                     value={activeBoundDevice}
                     label={dbMsg.deviceSearch}

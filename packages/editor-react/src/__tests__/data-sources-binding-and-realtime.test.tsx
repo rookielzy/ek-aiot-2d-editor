@@ -286,6 +286,15 @@ describe("Device binding and realtime data", () => {
         controller.actions.setNodesName({ targetIds: ["pump"], name: "New pump" });
       });
       expect(selected()).toBe("Style");
+      for (const tab of container.querySelectorAll(
+        '.ek-properties-tabs > [role="tablist"] [role="tab"]',
+      )) {
+        await act(async () => {
+          tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+        });
+        expect(tab.getAttribute("aria-selected")).toBe("true");
+      }
+      expect(selected()).toBe("Style");
       await act(async () => {
         controller.actions.setSelectedNodeIds(["pump", "shape"]);
       });
@@ -338,7 +347,25 @@ describe("Device binding and realtime data", () => {
       });
       await flush();
       expect(container.querySelector('select[aria-label="Data source"]')).toBeNull();
-      expect(container.querySelector('[aria-label="Search by device name or ID"]')).not.toBeNull();
+      const trigger = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Search by device name or ID"]',
+      )!;
+      await act(async () => trigger.click());
+      await act(async () =>
+        container.querySelector<HTMLElement>('.ek-node-tabs [role="option"]')!.click(),
+      );
+      await act(async () => button(container, "Change device").click());
+      expect(document.activeElement?.getAttribute("role")).toBe("combobox");
+      await act(async () => {
+        controller.actions.saveDataDeviceEndpoint({
+          connectionId: "a",
+          kind: "deviceRealtime",
+          request: null,
+        });
+      });
+      expect(button(container, "Cancel change").disabled).toBe(false);
+      await act(async () => button(container, "Cancel change").click());
+      expect(controller.exportDocument().dataSources.bindings["n"]?.deviceId).toBe("1");
     } finally {
       await act(async () => root.unmount());
       container.remove();

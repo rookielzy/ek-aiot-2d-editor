@@ -12,6 +12,7 @@ export type DeviceSelectProps = {
   readonly placeholder?: string;
   readonly empty: string;
   readonly disabled?: boolean;
+  readonly defaultOpen?: boolean;
   readonly onSelect: (device: DataDeviceListItem) => void;
 };
 
@@ -22,9 +23,10 @@ export function DeviceSelect({
   placeholder,
   empty,
   disabled = false,
+  defaultOpen = false,
   onSelect,
 }: DeviceSelectProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen && !disabled);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [scrollTop, setScrollTop] = useState(0);

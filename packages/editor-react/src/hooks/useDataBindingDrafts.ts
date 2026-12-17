@@ -13,7 +13,6 @@ export type BindingAlign = DataBindingItem["relativeVisual"]["align"];
 export type ReadonlyDataBinding = DeepReadonly<DataBindingItem>;
 
 export interface DataBindingDraft {
-  propertyId: string;
   propertyName: string;
   x: string;
   y: string;
@@ -29,7 +28,6 @@ export interface DataBindingDraft {
 }
 
 export type DataBindingDraftField =
-  | "propertyId"
   | "propertyName"
   | "x"
   | "y"
@@ -55,7 +53,6 @@ function cloneBinding(binding: ReadonlyDataBinding): DataBindingItem {
 
 function canonicalFieldValue(binding: ReadonlyDataBinding, field: DataBindingDraftField): string {
   switch (field) {
-    case "propertyId":
     case "propertyName":
       return binding[field];
     case "x":
@@ -82,7 +79,6 @@ function applyTextField(
 ): DataBindingItem | null {
   const next = cloneBinding(binding);
   switch (field) {
-    case "propertyId":
     case "propertyName":
       next[field] = raw.trim();
       break;
@@ -137,13 +133,6 @@ export function useDataBindingDraft(params: {
     return next ? params.patchBinding(next) : NO_OP_RESULT;
   }
 
-  const propertyId = useControlDraftSession({
-    targetKey,
-    fieldKey: "binding.propertyId",
-    enabled: params.enabled,
-    canonicalValue: canonicalFieldValue(params.binding, "propertyId"),
-    commit: (value) => commitField("propertyId", value),
-  });
   const propertyName = useControlDraftSession({
     targetKey,
     fieldKey: "binding.propertyName",
@@ -223,8 +212,6 @@ export function useDataBindingDraft(params: {
 
   function sessionFor(field: DataBindingDraftField) {
     switch (field) {
-      case "propertyId":
-        return propertyId;
       case "propertyName":
         return propertyName;
       case "x":
@@ -259,7 +246,6 @@ export function useDataBindingDraft(params: {
 
   return {
     draft: {
-      propertyId: propertyId.value,
       propertyName: propertyName.value,
       x: x.value,
       y: y.value,
@@ -275,7 +261,6 @@ export function useDataBindingDraft(params: {
     } satisfies DataBindingDraft,
     cancel: () => {
       for (const field of [
-        "propertyId",
         "propertyName",
         "x",
         "y",
