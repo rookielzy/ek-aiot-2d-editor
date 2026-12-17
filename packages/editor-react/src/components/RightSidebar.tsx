@@ -3,7 +3,11 @@ import { useEffect, useState } from "react";
 import { useEditorSnapshot } from "../hooks/useEditorController";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
 import type { ReactEditorMessages } from "../i18n/messages";
-import type { ConnectionPortCatalog, ConnectionPortEditTarget } from "@ek-aiot/2d-editor-core";
+import type {
+  SelectedBindingTarget,
+  ConnectionPortCatalog,
+  ConnectionPortEditTarget,
+} from "@ek-aiot/2d-editor-core";
 import {
   CanvasSettingsPanel,
   type CanvasUnderlayPanelControls,
@@ -11,6 +15,7 @@ import {
 import { NodePropertiesPanel } from "./panels/NodePropertiesPanel";
 
 export type RightSidebarProps = {
+  selectedBinding?: SelectedBindingTarget;
   extension?: ReactNode;
   editable: boolean;
   messages: ReactEditorMessages;
@@ -21,6 +26,7 @@ export type RightSidebarProps = {
 };
 
 export function RightSidebar({
+  selectedBinding,
   extension,
   editable,
   messages,
@@ -36,6 +42,9 @@ export function RightSidebar({
   useEffect(() => {
     setActiveTab(hasSelection ? "selection" : "canvas");
   }, [selectionKey, hasSelection]);
+  useEffect(() => {
+    if (selectedBinding) setActiveTab("selection");
+  }, [selectedBinding]);
   return (
     <aside className="ek-properties-sidebar" aria-label={messages.sidebar.title}>
       <Tabs value={activeTab} onValueChange={setActiveTab} className="ek-properties-tabs">
@@ -52,6 +61,7 @@ export function RightSidebar({
         </TabsContent>
         <TabsContent value="selection" className="ek-properties-content">
           <NodePropertiesPanel
+            selectedBinding={selectedBinding}
             editable={editable}
             messages={messages}
             connectionPortCatalog={connectionPortCatalog}

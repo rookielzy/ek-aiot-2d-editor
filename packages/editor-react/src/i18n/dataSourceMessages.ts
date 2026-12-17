@@ -623,11 +623,9 @@ export const ZH_CN_DATA_BINDING_MESSAGES: DataBindingMessages = {
   sectionLabel: "设备数据",
   sectionDescription: "将已配置数据源中的一台设备绑定到此节点。",
   noReadySourcesTitle: "暂无可用数据源",
-  noReadySourcesEmpty:
-    "请先在数据源管理中添加数据源，并配齐「设备列表」和「设备实时数据」两项标准接口。",
-  noReadySourcesIncomplete:
-    "数据源必须同时配齐「设备列表」和「设备实时数据」两项标准接口后，才可用于设备绑定。",
-  openDataSources: "打开数据源管理",
+  noReadySourcesEmpty: "还没有数据源",
+  noReadySourcesIncomplete: "已有数据源，请配齐设备列表和实时数据接口。",
+  openDataSources: "去配置数据源",
   source: "数据源",
   sourcePlaceholder: "选择数据源",
   device: "设备",
@@ -677,11 +675,9 @@ export const EN_US_DATA_BINDING_MESSAGES: DataBindingMessages = {
   sectionLabel: "Device data",
   sectionDescription: "Bind a device from a configured data source to this node.",
   noReadySourcesTitle: "No ready data sources",
-  noReadySourcesEmpty:
-    "Configure a data source with both Device list and Device realtime data endpoints in Data sources first.",
-  noReadySourcesIncomplete:
-    "Data sources must configure both Device list and Device realtime data endpoints before binding devices.",
-  openDataSources: "Open Data sources",
+  noReadySourcesEmpty: "No data sources yet",
+  noReadySourcesIncomplete: "Finish setting up the Device list and Device realtime data endpoints.",
+  openDataSources: "Configure data sources",
   source: "Data source",
   sourcePlaceholder: "Select a data source",
   device: "Device",

@@ -859,6 +859,8 @@ describe("React sidebar panels behavior", () => {
       </EditorControllerProvider>,
     );
 
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("样式");
+    await click(container.querySelector('button[role="tab"]'));
     const flowCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find(
       (input) => input.previousSibling?.textContent === "流向动画",
     );
@@ -871,7 +873,7 @@ describe("React sidebar panels behavior", () => {
       controller.actions.setSelectedNodeIds(["n1"]);
     });
 
-    expect(container.textContent).toContain("业务属性");
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("数据");
     await click(
       [...container.querySelectorAll("button")].find(
         (button) => button.textContent === "新增测点",

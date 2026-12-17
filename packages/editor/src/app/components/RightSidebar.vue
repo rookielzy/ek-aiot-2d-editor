@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SelectedBindingTarget } from "@ek-aiot/2d-editor-core";
 import { computed, ref, watch } from "vue";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
 import { useEditorScopedStore } from "../../stores/editorStoreContext";
@@ -6,7 +7,10 @@ import { useEditorUiRuntime } from "../editorUiRuntimeContext";
 import CanvasSettingsPanel from "./panels/CanvasSettingsPanel.vue";
 import NodePropertiesPanel from "./panels/NodePropertiesPanel.vue";
 
-withDefaults(defineProps<{ editable: boolean; embedded?: boolean }>(), { embedded: false });
+const props = withDefaults(
+  defineProps<{ selectedBinding?: SelectedBindingTarget; editable: boolean; embedded?: boolean }>(),
+  { embedded: false, selectedBinding: null },
+);
 const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
 const messages = computed(() => runtime.messages);
@@ -15,6 +19,12 @@ watch(
   () => JSON.stringify(store.selectedNodeIds),
   () => {
     activeTab.value = store.selectedNodeIds.length ? "selection" : "canvas";
+  },
+);
+watch(
+  () => props.selectedBinding,
+  (target) => {
+    if (target) activeTab.value = "selection";
   },
 );
 </script>
@@ -46,7 +56,11 @@ watch(
         :hidden="activeTab !== 'selection'"
         class="ek-properties-content"
       >
-        <NodePropertiesPanel v-if="activeTab === 'selection'" :editable="editable" />
+        <NodePropertiesPanel
+          v-if="activeTab === 'selection'"
+          :selected-binding="selectedBinding"
+          :editable="editable"
+        />
       </TabsContent>
     </Tabs>
     <div v-if="$slots.extension" class="ek-shell-properties-extension" @keydown.stop>

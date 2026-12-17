@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { getNodeDeviceBinding } from "@ek-aiot/2d-editor-core";
+import { useDeviceEndpoint } from "../../../composables/useDeviceEndpoint";
+import { discoverDeviceRealtimeProperties, getNodeDeviceBinding } from "@ek-aiot/2d-editor-core";
 
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
@@ -26,6 +27,23 @@ const deviceId = computed(() => nodeDataSourceBinding.value?.deviceId ?? "");
 const enabled = computed(() => props.editable && deviceBound.value);
 const dataBindingsMessages = computed(() => uiRuntime.messages.dataBindings);
 
+const realtime = useDeviceEndpoint(
+  {
+    service: computed(() => uiRuntime.dataSources?.service),
+    revision: computed(() => uiRuntime.dataSources?.revision ?? "0:0"),
+  },
+  () => {
+    const id = nodeDataSourceBinding.value?.connectionId;
+    if (!id || !enabled.value || !props.node.businessData.dataBindings.length) return undefined;
+    return store.dataSources.connections[id];
+  },
+  "deviceRealtime",
+);
+const fields = computed(() => {
+  const result = realtime.value;
+  const device = result?.ok && result.records.find((item) => item.deviceId === deviceId.value);
+  return device ? discoverDeviceRealtimeProperties(device) : [];
+});
 function onAdd(): void {
   if (!enabled.value) return;
   store.addNodeDataBinding({
@@ -66,8 +84,7 @@ function onRemove(bindingId: string): void {
         :key="binding.id"
         :binding="binding"
         :node-id="node.id"
-        :device-id="deviceId"
-        :connection-id="nodeDataSourceBinding?.connectionId ?? null"
+        :fields="fields"
         :enabled="enabled"
         :on-remove="onRemove"
       />

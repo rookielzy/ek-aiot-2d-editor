@@ -131,6 +131,8 @@ export interface ReactEditorMessages {
   sidebar: {
     title: string;
     nodeName?: string;
+    dataTab: string;
+    styleTab: string;
     emptySelection: string;
     missingMaterialTitle: string;
     missingMaterialBody: string;
@@ -272,6 +274,11 @@ export interface ReactEditorMessages {
     directionAngle: string;
   };
   deviceBinding: {
+    changeDevice: string;
+    cancelChange: string;
+    confirmUnbind: string;
+    cancelUnbind: string;
+    unbindWarning: string;
     title: string;
     bound: string;
     unbound: string;
@@ -646,6 +653,8 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
   sidebar: {
     title: "属性",
     nodeName: "名称",
+    dataTab: "数据",
+    styleTab: "样式",
     emptySelection: "请选择一个图元",
     missingMaterialTitle: "物料缺失",
     missingMaterialBody: "当前节点未在运行时物料集中解析到定义，画布将显示告警占位。",
@@ -788,7 +797,12 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     directionAngle: "方向 (°)",
   },
   deviceBinding: {
-    title: "设备绑定",
+    changeDevice: "更换设备",
+    cancelChange: "取消更换",
+    confirmUnbind: "确认解绑",
+    cancelUnbind: "取消",
+    unbindWarning: "解除绑定将同时清空当前 {count} 个测点，可通过撤销恢复。",
+    title: "① 绑定设备",
     bound: "已绑定",
     unbound: "未绑定",
     deviceId: "设备 ID",
@@ -835,7 +849,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     confirmManual: "确认新增",
     cancelSelection: "取消",
 
-    title: "动态测点挂载",
+    title: "② 挂载测点",
     add: "新增测点",
     bindDeviceFirst: "请先绑定设备后再配置测点",
     readonly: "当前模式只读，不能修改测点配置",
@@ -1104,11 +1118,30 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     exportPng: "Export PNG",
     pngRatio: "PNG scale",
   },
+  sidebar: {
+    ...DEFAULT_REACT_EDITOR_MESSAGES.sidebar,
+    title: "Properties",
+    nodeName: "Name",
+    emptySelection: "Select a node",
+    dataTab: "Data",
+    styleTab: "Style",
+  },
+  materials: {
+    ...DEFAULT_REACT_EDITOR_MESSAGES.materials,
+    title: "Materials",
+    layersTitle: "Layers",
+    layerSearchPlaceholder: "Search layers",
+  },
   dataSources: EN_US_DATA_SOURCES_MESSAGES,
   dataBinding: EN_US_DATA_BINDING_MESSAGES,
   deviceBinding: {
     ...DEFAULT_REACT_EDITOR_MESSAGES.deviceBinding,
-    title: "Device binding",
+    changeDevice: "Change device",
+    cancelChange: "Cancel change",
+    confirmUnbind: "Confirm unbind",
+    cancelUnbind: "Cancel",
+    unbindWarning: "Unbinding will remove all measurement points ({count}). Undo restores them.",
+    title: "① Bind device",
     bound: "Bound",
     unbound: "Unbound",
     deviceId: "Device ID",
@@ -1135,7 +1168,7 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
   },
   dataBindings: {
     ...DEFAULT_REACT_EDITOR_MESSAGES.dataBindings,
-    selectProperty: "Select property",
+    selectProperty: "Select measurement",
     searchProperties: "Search properties by name or key",
     loadingProperties: "Loading properties",
     moreProperties: "Load more properties",
@@ -1152,7 +1185,7 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     invalidPropertyId: "Property key cannot contain a colon",
     confirmManual: "Confirm add",
     cancelSelection: "Cancel",
-    title: "Data bindings",
+    title: "② Measurement points",
     add: "Add binding",
     bindDeviceFirst: "Bind a device before configuring data bindings",
     readonly: "Read-only mode; data bindings cannot be edited",

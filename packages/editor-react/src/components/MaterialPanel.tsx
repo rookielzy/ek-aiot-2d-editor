@@ -14,11 +14,12 @@ import type { ReactEditorMessages } from "../i18n/messages";
 import { setMaterialDragPayload } from "../utils/materialDnd";
 
 export type MaterialPanelProps = {
+  nodeDeviceLabels?: Readonly<Record<string, string>>;
   editable: boolean;
   messages: ReactEditorMessages;
 };
 
-export function MaterialPanel({ editable, messages }: MaterialPanelProps) {
+export function MaterialPanel({ editable, messages, nodeDeviceLabels }: MaterialPanelProps) {
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
   const materialMessages = messages.materials;
@@ -201,6 +202,11 @@ export function MaterialPanel({ editable, messages }: MaterialPanelProps) {
               ) : (
                 filteredLayerNodes.map((node) => {
                   const material = snapshot.materials.find((item) => item.type === node.type);
+                  const deviceLabel =
+                    nodeDeviceLabels &&
+                    Object.prototype.hasOwnProperty.call(nodeDeviceLabels, node.id)
+                      ? nodeDeviceLabels[node.id]
+                      : undefined;
                   const selected = snapshot.selectedNodeIds.includes(node.id);
                   return (
                     <button
@@ -233,6 +239,26 @@ export function MaterialPanel({ editable, messages }: MaterialPanelProps) {
                         <span className="ek-editor-react__layer-type">
                           {resolveNodeTypeName(node.type)}
                         </span>
+                        {deviceLabel ? (
+                          <span className="ek-layer-device" title={deviceLabel}>
+                            <svg
+                              aria-hidden="true"
+                              width="13"
+                              height="13"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                            >
+                              <path d="M9 17H7a5 5 0 1 1 0-10h2m6 0h2a5 5 0 1 1 0 10h-2M8 12h8" />
+                            </svg>
+                            <span className="ek-shell-sr-only">
+                              {messages.deviceBinding.bound}{" "}
+                            </span>
+                            <span>{deviceLabel}</span>
+                          </span>
+                        ) : null}
                       </span>
                       {!node.visual.visible ? (
                         <span

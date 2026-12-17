@@ -1,9 +1,12 @@
 import {
+  discoverDeviceRealtimeProperties,
   getNodeDeviceBinding,
   type DeepReadonly,
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
 
+import { useDataSourcesContext } from "../../../dataSources/DataSourcesContext";
+import { useDeviceEndpoint } from "../../../hooks/useDataSourcesService";
 import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
 import type { ReactEditorMessages } from "../../../i18n/messages";
 import { Button } from "../../ui/button";
@@ -24,6 +27,15 @@ export function DataBindingsPanel({ node, editable, messages }: DataBindingsPane
   const deviceBound = Boolean(nodeBinding);
   const effectiveDeviceId = nodeBinding?.deviceId ?? "";
   const enabled = editable && deviceBound;
+  const { service } = useDataSourcesContext();
+  const connection =
+    enabled && nodeBinding && node.businessData.dataBindings.length
+      ? snapshot.document.dataSources.connections[nodeBinding.connectionId]
+      : undefined;
+  const realtime = useDeviceEndpoint(service, connection, "deviceRealtime");
+  const device =
+    realtime?.ok && realtime.records.find((item) => item.deviceId === effectiveDeviceId);
+  const fields = device ? discoverDeviceRealtimeProperties(device) : [];
 
   return (
     <section className="ek-property-group ek-editor-react__panel-stack" aria-label={msg.title}>
@@ -54,7 +66,7 @@ export function DataBindingsPanel({ node, editable, messages }: DataBindingsPane
           <DataBindingCard
             key={binding.id}
             nodeId={node.id}
-            deviceId={effectiveDeviceId}
+            fields={fields}
             binding={binding}
             enabled={enabled}
             messages={messages}

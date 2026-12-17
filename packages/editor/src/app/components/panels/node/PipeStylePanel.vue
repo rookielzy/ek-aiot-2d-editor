@@ -10,6 +10,7 @@ import { useControlDraftSession } from "../../../composables/useControlDraftSess
 
 const props = defineProps<{
   node: NodeInstance;
+  tab: "data" | "style";
   editable: boolean;
 }>();
 
@@ -195,168 +196,172 @@ function patchFlowEnabled(event: Event): void {
 </script>
 
 <template>
-  <div :class="ui.sectionTitle">{{ pipeStyleMessages.title }}</div>
+  <template v-if="tab === 'style'">
+    <div :class="ui.sectionTitle">{{ pipeStyleMessages.title }}</div>
 
-  <label class="block">
-    <div :class="ui.fieldLabel">{{ pipeStyleMessages.color }}</div>
-    <input
-      :ref="stroke.colorInputRef"
-      :class="ui.inputCompact"
-      type="color"
-      :disabled="!editable"
-      :value="stroke.value.value"
-    />
-  </label>
-
-  <label class="block">
-    <div :class="ui.fieldLabel">{{ pipeStyleMessages.strokeWidth }}</div>
-    <input
-      :class="ui.input"
-      type="number"
-      min="1"
-      max="16"
-      step="1"
-      :disabled="!editable"
-      :value="strokeWidth.value.value"
-      @input="strokeWidth.onInput(($event.target as HTMLInputElement).value)"
-      @blur="strokeWidth.onBlur"
-      @keydown="strokeWidth.onKeydown"
-    />
-  </label>
-
-  <label :class="ui.rowCard">
-    <div :class="ui.fieldLabel">{{ pipeStyleMessages.dashed }}</div>
-    <input
-      type="checkbox"
-      :disabled="!editable || !pipeGeometry"
-      :checked="dashed"
-      @change="patchDashed"
-    />
-  </label>
-
-  <label :class="ui.rowCard">
-    <div :class="ui.fieldLabel">{{ pipeStyleMessages.rounded }}</div>
-    <input
-      type="checkbox"
-      :disabled="!editable || !pipeGeometry"
-      :checked="rounded"
-      @change="patchRounded"
-    />
-  </label>
-
-  <label :class="ui.rowCard">
-    <div :class="ui.fieldLabel">{{ pipeStyleMessages.arrowStart }}</div>
-    <input
-      type="checkbox"
-      :disabled="!editable || !pipeGeometry"
-      :checked="arrowStart"
-      @change="patchArrowStart"
-    />
-  </label>
-
-  <label :class="ui.rowCard">
-    <div :class="ui.fieldLabel">{{ pipeStyleMessages.arrowEnd }}</div>
-    <input
-      type="checkbox"
-      :disabled="!editable || !pipeGeometry"
-      :checked="arrowEnd"
-      @change="patchArrowEnd"
-    />
-  </label>
-
-  <label :class="ui.rowCard">
-    <div :class="ui.fieldLabel">{{ pipeStyleMessages.flowEnabled }}</div>
-    <input
-      type="checkbox"
-      :disabled="!editable || !pipeGeometry"
-      :checked="flowEnabled"
-      @change="patchFlowEnabled"
-    />
-  </label>
-
-  <div :class="[ui.card, !directionConfigEnabled ? 'opacity-60' : '']">
-    <div :class="ui.fieldLabel">{{ pipeStyleMessages.directionControl }}</div>
-
-    <div v-if="!flowEnabled" class="mt-1" :class="ui.helperText">
-      {{ pipeStyleMessages.enableFlowHint }}
-    </div>
-    <div v-else class="mt-1" :class="ui.helperText">
-      {{ pipeStyleMessages.directionHint }}
-    </div>
-
-    <label class="mt-2 block">
-      <div :class="ui.fieldLabel">{{ pipeStyleMessages.forwardValues }}</div>
+    <label class="block">
+      <div :class="ui.fieldLabel">{{ pipeStyleMessages.color }}</div>
       <input
-        :class="ui.input"
-        type="text"
-        :placeholder="pipeStyleMessages.forwardValuesPlaceholder"
-        :disabled="!directionConfigEnabled"
-        :value="flowActiveValues.value.value"
-        @input="flowActiveValues.onInput(($event.target as HTMLInputElement).value)"
-        @blur="flowActiveValues.onBlur"
-        @keydown="flowActiveValues.onKeydown"
+        :ref="stroke.colorInputRef"
+        :class="ui.inputCompact"
+        type="color"
+        :disabled="!editable"
+        :value="stroke.value.value"
       />
     </label>
 
-    <label class="mt-2 block">
-      <div :class="ui.fieldLabel">{{ pipeStyleMessages.reverseValues }}</div>
-      <input
-        :class="ui.input"
-        type="text"
-        :placeholder="pipeStyleMessages.reverseValuesPlaceholder"
-        :disabled="!directionConfigEnabled"
-        :value="flowReverseValues.value.value"
-        @input="flowReverseValues.onInput(($event.target as HTMLInputElement).value)"
-        @blur="flowReverseValues.onBlur"
-        @keydown="flowReverseValues.onKeydown"
-      />
-    </label>
-  </div>
-
-  <div :class="['mt-2', ui.card, !directionConfigEnabled ? 'opacity-60' : '']">
-    <div :class="ui.fieldLabel">{{ pipeStyleMessages.speedMapping }}</div>
-
-    <div v-if="!flowEnabled" class="mt-1" :class="ui.helperText">
-      {{ pipeStyleMessages.enableFlowHint }}
-    </div>
-    <div v-else class="mt-1" :class="ui.helperText">
-      {{ pipeStyleMessages.speedHint }}
-    </div>
-
-    <label class="mt-2 block">
-      <div :class="ui.fieldLabel">{{ pipeStyleMessages.speedMode }}</div>
-      <select
-        :class="ui.select"
-        :disabled="!directionConfigEnabled"
-        :aria-label="pipeStyleMessages.speedMode"
-        :value="speedMode"
-        @change="patchFlowSpeedMode"
-      >
-        <option value="fixed">{{ pipeStyleMessages.speedModeFixed }}</option>
-        <option value="value">{{ pipeStyleMessages.speedModeValue }}</option>
-      </select>
-    </label>
-
-    <label class="mt-2 block">
-      <div :class="ui.fieldLabel">
-        {{ speedMode === "value" ? pipeStyleMessages.maxSpeedLabel : pipeStyleMessages.speedLabel }}
-      </div>
+    <label class="block">
+      <div :class="ui.fieldLabel">{{ pipeStyleMessages.strokeWidth }}</div>
       <input
         :class="ui.input"
         type="number"
-        min="0"
-        max="2000"
+        min="1"
+        max="16"
         step="1"
-        :disabled="!directionConfigEnabled"
-        :aria-label="
-          speedMode === 'value' ? pipeStyleMessages.maxSpeedLabel : pipeStyleMessages.speedLabel
-        "
-        :value="flowSpeed.value.value"
-        @input="flowSpeed.onInput(($event.target as HTMLInputElement).value)"
-        @blur="flowSpeed.onBlur"
-        @keydown="flowSpeed.onKeydown"
+        :disabled="!editable"
+        :value="strokeWidth.value.value"
+        @input="strokeWidth.onInput(($event.target as HTMLInputElement).value)"
+        @blur="strokeWidth.onBlur"
+        @keydown="strokeWidth.onKeydown"
       />
-      <div class="mt-1" :class="ui.helperText">{{ pipeStyleMessages.speedValueHint }}</div>
     </label>
-  </div>
+
+    <label :class="ui.rowCard">
+      <div :class="ui.fieldLabel">{{ pipeStyleMessages.dashed }}</div>
+      <input
+        type="checkbox"
+        :disabled="!editable || !pipeGeometry"
+        :checked="dashed"
+        @change="patchDashed"
+      />
+    </label>
+
+    <label :class="ui.rowCard">
+      <div :class="ui.fieldLabel">{{ pipeStyleMessages.rounded }}</div>
+      <input
+        type="checkbox"
+        :disabled="!editable || !pipeGeometry"
+        :checked="rounded"
+        @change="patchRounded"
+      />
+    </label>
+
+    <label :class="ui.rowCard">
+      <div :class="ui.fieldLabel">{{ pipeStyleMessages.arrowStart }}</div>
+      <input
+        type="checkbox"
+        :disabled="!editable || !pipeGeometry"
+        :checked="arrowStart"
+        @change="patchArrowStart"
+      />
+    </label>
+
+    <label :class="ui.rowCard">
+      <div :class="ui.fieldLabel">{{ pipeStyleMessages.arrowEnd }}</div>
+      <input
+        type="checkbox"
+        :disabled="!editable || !pipeGeometry"
+        :checked="arrowEnd"
+        @change="patchArrowEnd"
+      />
+    </label> </template
+  ><template v-else>
+    <label :class="ui.rowCard">
+      <div :class="ui.fieldLabel">{{ pipeStyleMessages.flowEnabled }}</div>
+      <input
+        type="checkbox"
+        :disabled="!editable || !pipeGeometry"
+        :checked="flowEnabled"
+        @change="patchFlowEnabled"
+      />
+    </label>
+
+    <div :class="[ui.card, !directionConfigEnabled ? 'opacity-60' : '']">
+      <div :class="ui.fieldLabel">{{ pipeStyleMessages.directionControl }}</div>
+
+      <div v-if="!flowEnabled" class="mt-1" :class="ui.helperText">
+        {{ pipeStyleMessages.enableFlowHint }}
+      </div>
+      <div v-else class="mt-1" :class="ui.helperText">
+        {{ pipeStyleMessages.directionHint }}
+      </div>
+
+      <label class="mt-2 block">
+        <div :class="ui.fieldLabel">{{ pipeStyleMessages.forwardValues }}</div>
+        <input
+          :class="ui.input"
+          type="text"
+          :placeholder="pipeStyleMessages.forwardValuesPlaceholder"
+          :disabled="!directionConfigEnabled"
+          :value="flowActiveValues.value.value"
+          @input="flowActiveValues.onInput(($event.target as HTMLInputElement).value)"
+          @blur="flowActiveValues.onBlur"
+          @keydown="flowActiveValues.onKeydown"
+        />
+      </label>
+
+      <label class="mt-2 block">
+        <div :class="ui.fieldLabel">{{ pipeStyleMessages.reverseValues }}</div>
+        <input
+          :class="ui.input"
+          type="text"
+          :placeholder="pipeStyleMessages.reverseValuesPlaceholder"
+          :disabled="!directionConfigEnabled"
+          :value="flowReverseValues.value.value"
+          @input="flowReverseValues.onInput(($event.target as HTMLInputElement).value)"
+          @blur="flowReverseValues.onBlur"
+          @keydown="flowReverseValues.onKeydown"
+        />
+      </label>
+    </div>
+
+    <div :class="['mt-2', ui.card, !directionConfigEnabled ? 'opacity-60' : '']">
+      <div :class="ui.fieldLabel">{{ pipeStyleMessages.speedMapping }}</div>
+
+      <div v-if="!flowEnabled" class="mt-1" :class="ui.helperText">
+        {{ pipeStyleMessages.enableFlowHint }}
+      </div>
+      <div v-else class="mt-1" :class="ui.helperText">
+        {{ pipeStyleMessages.speedHint }}
+      </div>
+
+      <label class="mt-2 block">
+        <div :class="ui.fieldLabel">{{ pipeStyleMessages.speedMode }}</div>
+        <select
+          :class="ui.select"
+          :disabled="!directionConfigEnabled"
+          :aria-label="pipeStyleMessages.speedMode"
+          :value="speedMode"
+          @change="patchFlowSpeedMode"
+        >
+          <option value="fixed">{{ pipeStyleMessages.speedModeFixed }}</option>
+          <option value="value">{{ pipeStyleMessages.speedModeValue }}</option>
+        </select>
+      </label>
+
+      <label class="mt-2 block">
+        <div :class="ui.fieldLabel">
+          {{
+            speedMode === "value" ? pipeStyleMessages.maxSpeedLabel : pipeStyleMessages.speedLabel
+          }}
+        </div>
+        <input
+          :class="ui.input"
+          type="number"
+          min="0"
+          max="2000"
+          step="1"
+          :disabled="!directionConfigEnabled"
+          :aria-label="
+            speedMode === 'value' ? pipeStyleMessages.maxSpeedLabel : pipeStyleMessages.speedLabel
+          "
+          :value="flowSpeed.value.value"
+          @input="flowSpeed.onInput(($event.target as HTMLInputElement).value)"
+          @blur="flowSpeed.onBlur"
+          @keydown="flowSpeed.onKeydown"
+        />
+        <div class="mt-1" :class="ui.helperText">{{ pipeStyleMessages.speedValueHint }}</div>
+      </label>
+    </div>
+  </template>
 </template>

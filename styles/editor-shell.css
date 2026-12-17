@@ -238,6 +238,18 @@
   @apply min-h-14 rounded p-2;
   background: var(--ek-panel-surface);
 }
+.ek-layer-device {
+  @apply inline-flex w-fit max-w-full items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium;
+  background: var(--ek-accent-soft);
+  color: var(--ek-text-primary);
+}
+.ek-layer-device svg {
+  @apply shrink-0;
+  color: var(--ek-accent);
+}
+.ek-layer-device > span:last-child {
+  @apply truncate;
+}
 .ek-resource-layer img,
 .ek-resource-layer .ek-editor-react__layer-glyph {
   @apply h-6 w-6;
@@ -278,6 +290,36 @@
 }
 .ek-properties-content .ek-property-group:first-child {
   @apply pt-0;
+}
+.ek-node-tabs {
+  @apply min-w-0;
+}
+.ek-node-tabs > .ek-ui-tabs-content {
+  @apply mt-3 overflow-visible;
+}
+.ek-node-tabs > .ek-ui-tabs-content[hidden] {
+  display: none;
+}
+.ek-device-card {
+  @apply flex flex-col gap-1 rounded-lg border p-3 min-w-0;
+  overflow-wrap: anywhere;
+  color: var(--ek-text-primary);
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+.ek-device-card small {
+  @apply text-[11px];
+  color: var(--ek-text-muted);
+}
+.ek-device-actions {
+  @apply flex flex-wrap gap-2 mt-2;
+}
+.ek-device-actions button {
+  @apply flex-auto min-w-0 whitespace-normal;
+}
+.ek-node-tabs :is(.ek-ds-binding-device-header, .ek-editor-react__ds-binding-device-header) {
+  @apply flex-wrap;
+  overflow-wrap: anywhere;
 }
 .ek-property-identity {
   @apply block p-0 border-0 bg-transparent;

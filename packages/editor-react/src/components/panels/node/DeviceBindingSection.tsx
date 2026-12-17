@@ -7,7 +7,7 @@ import {
   type DeepReadonly,
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useDataSourcesContext } from "../../../dataSources/DataSourcesContext";
 import { useDeviceEndpoint } from "../../../hooks/useDataSourcesService";
@@ -20,17 +20,13 @@ import {
 import { DeviceSelect } from "../../dataSources/DeviceSelect";
 import { FieldLabel } from "../panelShared";
 
-export type DeviceBindingFormProps = {
+export type DeviceBindingSectionProps = {
   readonly node: DeepReadonly<NodeInstance>;
   readonly editable: boolean;
   readonly messages: ReactEditorMessages;
 };
 
-function deviceNameCacheKey(connectionId: string, deviceId: string): string {
-  return `${connectionId}\0${deviceId}`;
-}
-
-export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFormProps) {
+export function DeviceBindingSection({ node, editable, messages }: DeviceBindingSectionProps) {
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
   const { service, openDataSources } = useDataSourcesContext();
@@ -56,81 +52,68 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
     ? hasStandardDeviceEndpoints(savedConnection)
     : false;
 
-  const [selectedConnectionId, setSelectedConnectionId] = useState<string>(() =>
-    binding && savedConnectionReady ? binding.connectionId : "",
-  );
+  const [selectedConnectionId, setSelectedConnectionId] = useState("");
   const [listRefresh, setListRefresh] = useState(0);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [knownDeviceNames, setKnownDeviceNames] = useState<Record<string, string>>({});
-
-  const lastSyncedRef = useRef<{ nodeId: string; connectionId: string | null }>({
-    nodeId: node.id,
-    connectionId: binding?.connectionId ?? null,
-  });
-
+  const [action, setAction] = useState<"change" | "confirm" | null>(null);
+  const picker = useRef<HTMLDivElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const unbindButton = useRef<HTMLButtonElement>(null);
+  const warningId = useId();
+  const pointCount = node.businessData.dataBindings.length;
+  function resetAction() {
+    setAction(null);
+    setSelectedConnectionId("");
+    setErrorMessage(null);
+  }
+  useEffect(resetAction, [binding?.connectionId, binding?.deviceId, editable]);
   useEffect(() => {
-    const nextConnectionId = binding?.connectionId ?? null;
-    const prev = lastSyncedRef.current;
-    if (prev.nodeId !== node.id) {
-      lastSyncedRef.current = { nodeId: node.id, connectionId: nextConnectionId };
-      setSelectedConnectionId(nextConnectionId && savedConnectionReady ? nextConnectionId : "");
-      setStatusMessage(null);
-      setErrorMessage(null);
-      return;
-    }
-    if (prev.connectionId !== nextConnectionId) {
-      lastSyncedRef.current = { nodeId: node.id, connectionId: nextConnectionId };
-      if (nextConnectionId && savedConnectionReady) {
-        setSelectedConnectionId(nextConnectionId);
-      }
-      return;
-    }
-    if (!selectedConnectionId && nextConnectionId && savedConnectionReady) {
-      setSelectedConnectionId(nextConnectionId);
-    }
-  }, [node.id, binding?.connectionId, savedConnectionReady, selectedConnectionId]);
-
-  const activeConnection = readyConnections.find(
-    (connection) => connection.id === selectedConnectionId,
-  );
+    setAction((current) => (current === "confirm" ? null : current));
+  }, [pointCount]);
+  useEffect(() => {
+    if (action === "change") {
+      const region = picker.current;
+      (
+        region?.querySelector<HTMLElement>('select, button[aria-haspopup="listbox"]') ?? region
+      )?.focus();
+    } else if (action === "confirm") cancelButton.current?.focus();
+  }, [action]);
+  function cancelUnbind() {
+    resetAction();
+    requestAnimationFrame(() => unbindButton.current?.focus());
+  }
+  const showPicker = !binding || action === "change";
+  const activeConnection = !showPicker
+    ? savedConnectionReady
+      ? (savedConnection ?? undefined)
+      : undefined
+    : readyConnections.length === 1
+      ? readyConnections[0]
+      : readyConnections.find((connection) => connection.id === selectedConnectionId);
   const effectiveConnectionId = activeConnection?.id ?? "";
   const list = useDeviceEndpoint(service, activeConnection, "deviceList", listRefresh);
-
-  useEffect(() => {
-    if (!activeConnection || !list?.ok || list.records.length === 0) return;
-    setKnownDeviceNames((previous) => {
-      let changed = false;
-      const next = { ...previous };
-      for (const device of list.records) {
-        const key = deviceNameCacheKey(activeConnection.id, device.deviceId);
-        if (next[key] !== device.deviceName) {
-          next[key] = device.deviceName;
-          changed = true;
-        }
-      }
-      return changed ? next : previous;
-    });
-  }, [activeConnection?.id, list]);
-
   const activeBoundDevice: DataDeviceListItem | null =
     binding && activeConnection && binding.connectionId === activeConnection.id && list?.ok
       ? (list.records.find((device) => device.deviceId === binding.deviceId) ?? null)
       : null;
 
   const savedDeviceName = binding
-    ? (activeBoundDevice?.deviceName ??
-      knownDeviceNames[deviceNameCacheKey(binding.connectionId, binding.deviceId)] ??
-      null)
-    : null;
-
-  const savedDeviceMissingInList = Boolean(
-    binding &&
-    activeConnection &&
-    binding.connectionId === activeConnection.id &&
-    list?.ok &&
-    !activeBoundDevice,
-  );
+    ? service?.getDeviceName(binding.connectionId, binding.deviceId)
+    : undefined;
+  function getBindingNotice() {
+    if (!binding) return null;
+    if (!savedConnection)
+      return formatMessage(dbMsg.noticeConnectionMissing, { connectionId: binding.connectionId });
+    if (!savedConnectionReady)
+      return formatMessage(dbMsg.noticeEndpointsIncomplete, { name: savedConnection.name });
+    if (activeConnection?.id !== binding.connectionId || !list) return null;
+    if (!list.ok)
+      return showPicker ? null : formatMessage(dbMsg.deviceLoadFailed, { detail: list.message });
+    return activeBoundDevice
+      ? null
+      : formatMessage(dbMsg.noticeMissingInList, { deviceId: binding.deviceId });
+  }
+  const bindingNotice = getBindingNotice();
 
   const switchingSourceBeforePick = Boolean(
     binding && activeConnection && binding.connectionId !== activeConnection.id,
@@ -143,16 +126,15 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
       binding.connectionId === activeConnection.id &&
       binding.deviceId === device.deviceId
     ) {
+      resetAction();
       return;
     }
-    const hadBinding = Boolean(binding);
     const built = buildSaveNodeDeviceBindingCommand(snapshot.document, {
       nodeId: node.id,
       connectionId: activeConnection.id,
       deviceId: device.deviceId,
     });
     if (!built.ok) {
-      setStatusMessage(null);
       setErrorMessage(
         built.problems[0]
           ? formatDataBindingProblem(dbMsg, built.problems[0])
@@ -166,19 +148,16 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
       deviceId: device.deviceId,
     });
     if (result.status === "failed") {
-      setStatusMessage(null);
       setErrorMessage(formatMessage(dbMsg.problems["command-failed"], { detail: result.message }));
       return;
     }
-    setErrorMessage(null);
-    setStatusMessage(hadBinding ? dbMsg.statusUpdated : dbMsg.statusSaved);
+    resetAction();
   }
 
   function handleUnbind(): void {
     if (!editable || !binding) return;
     const built = buildDeleteNodeDeviceBindingCommand(snapshot.document, node.id);
     if (!built.ok) {
-      setStatusMessage(null);
       setErrorMessage(
         built.problems[0]
           ? formatDataBindingProblem(dbMsg, built.problems[0])
@@ -188,12 +167,10 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
     }
     const result = controller.actions.clearNodeDeviceBinding({ nodeId: node.id });
     if (result.status === "failed") {
-      setStatusMessage(null);
       setErrorMessage(formatMessage(dbMsg.problems["command-failed"], { detail: result.message }));
       return;
     }
-    setErrorMessage(null);
-    setStatusMessage(dbMsg.statusRemoved);
+    resetAction();
   }
 
   const isBound = Boolean(binding);
@@ -210,129 +187,142 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
       </div>
 
       <div className="ek-editor-react__ds-binding-form">
-        <p className="ek-editor-react__helper-text">{dbMsg.sectionDescription}</p>
-
         {binding ? (
-          <section className="ek-editor-react__ds-binding-summary" aria-label={dbMsg.currentLabel}>
-            <div className="ek-editor-react__ds-binding-summary-header">
-              <strong>{dbMsg.currentLabel}</strong>
-              <button
-                type="button"
-                className="ek-editor-react__button"
-                disabled={!editable}
-                onClick={handleUnbind}
-              >
-                {dbMsg.unbind}
-              </button>
-            </div>
-            <dl className="ek-editor-react__ds-binding-facts">
-              <div>
-                <dt>{dbMsg.currentSource}</dt>
-                <dd>{savedConnection?.name ?? binding.connectionId}</dd>
-              </div>
-              {savedDeviceName ? (
-                <div>
-                  <dt>{dbMsg.currentDevice}</dt>
-                  <dd>{savedDeviceName}</dd>
-                </div>
-              ) : null}
-              <div>
-                <dt>{dbMsg.currentDeviceId}</dt>
-                <dd>{binding.deviceId}</dd>
-              </div>
-            </dl>
-
-            {!savedConnection ? (
-              <div className="ek-editor-react__ds-binding-notice" role="status">
-                <p>
-                  {formatMessage(dbMsg.noticeConnectionMissing, {
-                    connectionId: binding.connectionId,
-                  })}
-                </p>
-                {editable && openDataSources ? (
-                  <div className="ek-editor-react__ds-binding-notice-actions">
-                    <button
-                      type="button"
-                      className="ek-editor-react__button"
-                      onClick={openDataSources}
-                    >
-                      {dbMsg.openDataSources}
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            ) : !savedConnectionReady ? (
-              <div className="ek-editor-react__ds-binding-notice" role="status">
-                <p>
-                  {formatMessage(dbMsg.noticeEndpointsIncomplete, { name: savedConnection.name })}
-                </p>
-                {editable && openDataSources ? (
-                  <div className="ek-editor-react__ds-binding-notice-actions">
-                    <button
-                      type="button"
-                      className="ek-editor-react__button"
-                      onClick={openDataSources}
-                    >
-                      {dbMsg.openDataSources}
-                    </button>
-                  </div>
-                ) : null}
-              </div>
+          <section className="ek-device-card" aria-label={dbMsg.currentLabel}>
+            <strong>{savedDeviceName || binding.deviceId}</strong>
+            {savedDeviceName && savedDeviceName !== binding.deviceId ? (
+              <small>{binding.deviceId}</small>
             ) : null}
-
-            {savedDeviceMissingInList ? (
+            <span>{savedConnection?.name ?? binding.connectionId}</span>
+            {bindingNotice ? (
               <div className="ek-editor-react__ds-binding-notice" role="status">
-                <p>{formatMessage(dbMsg.noticeMissingInList, { deviceId: binding.deviceId })}</p>
-                <div className="ek-editor-react__ds-binding-notice-actions">
+                <p>{bindingNotice}</p>
+                <div className="ek-device-actions">
+                  {savedConnectionReady ? (
+                    <button
+                      type="button"
+                      className="ek-editor-react__button"
+                      disabled={!editable}
+                      onClick={() => setListRefresh((count) => count + 1)}
+                    >
+                      {dbMsg.deviceRetry}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="ek-editor-react__button"
-                    onClick={() => setListRefresh((count) => count + 1)}
+                    disabled={!editable || !openDataSources}
+                    onClick={() => openDataSources?.()}
                   >
-                    {dbMsg.deviceRetry}
+                    {dbMsg.openDataSources}
                   </button>
                 </div>
               </div>
             ) : null}
+            {action === "confirm" ? (
+              <div
+                role="alertdialog"
+                aria-label={msg.confirmUnbind}
+                aria-describedby={warningId}
+                className="ek-editor-react__ds-binding-notice"
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    cancelUnbind();
+                  }
+                }}
+              >
+                <p id={warningId}>{formatMessage(msg.unbindWarning, { count: pointCount })}</p>
+                <div className="ek-device-actions">
+                  <button
+                    type="button"
+                    className="ek-editor-react__button"
+                    disabled={!editable}
+                    onClick={handleUnbind}
+                  >
+                    {msg.confirmUnbind}
+                  </button>
+                  <button
+                    ref={cancelButton}
+                    type="button"
+                    className="ek-editor-react__button"
+                    onClick={cancelUnbind}
+                  >
+                    {msg.cancelUnbind}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="ek-device-actions">
+                <button
+                  type="button"
+                  className="ek-editor-react__button"
+                  disabled={!editable || !readyConnections.length}
+                  aria-expanded={showPicker}
+                  onClick={() => {
+                    resetAction();
+                    if (!showPicker) {
+                      setSelectedConnectionId(savedConnectionReady ? binding.connectionId : "");
+                      setAction("change");
+                    }
+                  }}
+                >
+                  {showPicker ? msg.cancelChange : msg.changeDevice}
+                </button>
+                <button
+                  type="button"
+                  ref={unbindButton}
+                  className="ek-editor-react__button"
+                  disabled={!editable}
+                  onClick={() => (pointCount ? setAction("confirm") : handleUnbind())}
+                >
+                  {dbMsg.unbind}
+                </button>
+              </div>
+            )}
           </section>
         ) : null}
-
-        {readyConnections.length === 0 ? (
+        {showPicker && readyConnections.length === 0 && !bindingNotice ? (
           <div className="ek-editor-react__ds-binding-empty">
-            <strong>{dbMsg.noReadySourcesTitle}</strong>
             <p>
               {allConnections.length === 0
                 ? dbMsg.noReadySourcesEmpty
                 : dbMsg.noReadySourcesIncomplete}
             </p>
-            {editable && openDataSources ? (
-              <button type="button" className="ek-editor-react__button" onClick={openDataSources}>
-                {dbMsg.openDataSources}
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className="ek-editor-react__button ek-editor-react__button--primary"
+              disabled={!editable || !openDataSources}
+              onClick={() => openDataSources?.()}
+            >
+              {dbMsg.openDataSources}
+            </button>
           </div>
-        ) : (
-          <>
-            <label className="ek-editor-react__field">
-              <FieldLabel>{dbMsg.source}</FieldLabel>
-              <select
-                className="ek-editor-react__select"
-                aria-label={dbMsg.source}
-                disabled={!editable}
-                value={effectiveConnectionId}
-                onChange={(event) => {
-                  setSelectedConnectionId(event.target.value);
-                  setErrorMessage(null);
-                }}
-              >
-                <option value="">{dbMsg.sourcePlaceholder}</option>
-                {readyConnections.map((connection) => (
-                  <option key={connection.id} value={connection.id}>
-                    {connection.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+        ) : showPicker && readyConnections.length ? (
+          <div ref={picker} className="ek-property-stack" tabIndex={-1}>
+            {readyConnections.length > 1 ? (
+              <label className="ek-editor-react__field">
+                <FieldLabel>{dbMsg.source}</FieldLabel>
+                <select
+                  className="ek-editor-react__select"
+                  aria-label={dbMsg.source}
+                  disabled={!editable}
+                  value={effectiveConnectionId}
+                  onChange={(event) => {
+                    setSelectedConnectionId(event.target.value);
+                    setErrorMessage(null);
+                  }}
+                >
+                  <option value="">{dbMsg.sourcePlaceholder}</option>
+                  {readyConnections.map((connection) => (
+                    <option key={connection.id} value={connection.id}>
+                      {connection.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
 
             {switchingSourceBeforePick && activeConnection ? (
               <p className="ek-editor-react__helper-text" role="status">
@@ -343,7 +333,9 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
             {activeConnection ? (
               <div className="ek-editor-react__ds-binding-device-group">
                 <div className="ek-editor-react__ds-binding-device-header">
-                  <FieldLabel>{dbMsg.device}</FieldLabel>
+                  <FieldLabel>
+                    {readyConnections.length === 1 ? activeConnection.name : dbMsg.device}
+                  </FieldLabel>
                   <button
                     type="button"
                     className="ek-editor-react__button"
@@ -369,6 +361,7 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
                       <button
                         type="button"
                         className="ek-editor-react__button"
+                        disabled={!editable}
                         onClick={() => setListRefresh((count) => count + 1)}
                       >
                         {dbMsg.deviceRetry}
@@ -392,17 +385,12 @@ export function DeviceBindingForm({ node, editable, messages }: DeviceBindingFor
                 )}
               </div>
             ) : null}
-          </>
-        )}
+          </div>
+        ) : null}
 
         {errorMessage ? (
           <p className="ek-editor-react__ds-field-error" role="alert">
             {errorMessage}
-          </p>
-        ) : null}
-        {statusMessage ? (
-          <p className="ek-editor-react__helper-text" role="status">
-            {statusMessage}
           </p>
         ) : null}
       </div>

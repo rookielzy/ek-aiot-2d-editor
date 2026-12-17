@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import type { MaterialRenderType, NodeInstance } from "../../../types/schema";
@@ -7,6 +7,9 @@ import { fallbackRenderTypeForNodeType, requiresMaterialDefinition } from "../..
 import { editorUiClassNames as ui } from "../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../editorUiRuntimeContext";
 import { useControlDraftSession } from "../../composables/useControlDraftSession";
+import { getNodeDeviceBinding, type SelectedBindingTarget } from "@ek-aiot/2d-editor-core";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../../components/ui/tabs";
+import ConnectionPortsPanel from "./node/ConnectionPortsPanel.vue";
 import MultiSelectionPanel from "./MultiSelectionPanel.vue";
 import NodeAppearancePanel from "./node/NodeAppearancePanel.vue";
 import NodeBusinessPanel from "./node/NodeBusinessPanel.vue";
@@ -16,6 +19,7 @@ import ConnectionRoutePanel from "./node/ConnectionRoutePanel.vue";
 import VisualConnectionPromotionPanel from "./node/VisualConnectionPromotionPanel.vue";
 
 const props = defineProps<{
+  selectedBinding?: SelectedBindingTarget;
   editable: boolean;
 }>();
 
@@ -28,6 +32,46 @@ const selectedNode = computed(() => {
   const id = store.selectedNodeIds[0];
   const node = store.nodes.find((item) => item.id === id);
   return node ? (structuredClone(node) as NodeInstance) : null;
+});
+
+const activeTab = ref("style");
+watch(
+  () => selectedNode.value?.id,
+  () => {
+    const node = selectedNode.value;
+    if (!node) return;
+    const geometry = node.geometryData;
+    if (node.type === "pipe_path") {
+      activeTab.value =
+        geometry?.kind === "pipe_path" &&
+        (geometry.flowEnabled || geometry.flowBinding || geometry.flowSpeedBinding)
+          ? "data"
+          : "style";
+      return;
+    }
+    const material = store.materials.find((item) => item.type === node.type);
+    const basic = material
+      ? material.category === "basic_shape"
+      : ["rect", "circle", "polygon", "text_single", "text_multi"].includes(node.type);
+    activeTab.value =
+      !basic || getNodeDeviceBinding({ dataSources: store.dataSources }, node.id)
+        ? "data"
+        : "style";
+  },
+  { immediate: true },
+);
+watch(
+  () => props.selectedBinding,
+  (target) => {
+    if (target && target.nodeId === selectedNode.value?.id) activeTab.value = "data";
+  },
+  { immediate: true },
+);
+
+watch(activeTab, (tab) => {
+  const target = uiRuntime.connectionPortEditTarget;
+  if (tab === "data" && target && target.nodeId === selectedNode.value?.id)
+    uiRuntime.setConnectionPortEditTarget(null);
 });
 
 const nameDraft = useControlDraftSession({
@@ -100,41 +144,79 @@ const selectedMaterialWarning = computed(() => {
         </div>
         <div class="mt-1" :class="ui.helperText">{{ sidebarMessages.missingMaterialHint }}</div>
       </div>
-      <PipeStylePanel
-        v-if="selectedRenderType === 'pipe_path'"
-        :node="selectedNode"
-        :editable="props.editable"
-      />
-      <VisualConnectionPromotionPanel
-        v-if="selectedNode.type === 'pipe_path'"
-        :key="selectedNode.id"
-        :node="selectedNode"
-        :editable="props.editable"
-      />
       <ConnectionRoutePanel
         v-if="selectedNode.type === 'connection_route'"
         :key="selectedNode.id"
         :node="selectedNode"
-        :editable="props.editable"
+        :editable="editable"
       />
-      <NodeAppearancePanel
-        v-if="selectedNode.type !== 'connection_route'"
-        :node="selectedNode"
-        :render-type="selectedRenderType"
-        :editable="props.editable"
-      />
-      <NodeGeometryPanel
-        v-if="selectedNode.type !== 'connection_route'"
-        :node="selectedNode"
-        :render-type="selectedRenderType"
-        :editable="props.editable"
-      />
-      <NodeBusinessPanel
-        v-if="selectedRenderType !== 'pipe_path' && selectedNode.type !== 'connection_route'"
-        :node="selectedNode"
-        :render-type="selectedRenderType"
-        :editable="props.editable"
-      />
+      <Tabs v-else v-model="activeTab" class="ek-node-tabs">
+        <TabsList :aria-label="sidebarMessages.title">
+          <TabsTrigger value="data" @click="activeTab = 'data'">{{
+            sidebarMessages.dataTab
+          }}</TabsTrigger>
+          <TabsTrigger value="style" @click="activeTab = 'style'">{{
+            sidebarMessages.styleTab
+          }}</TabsTrigger>
+        </TabsList>
+        <TabsContent
+          value="data"
+          force-mount
+          :hidden="activeTab !== 'data'"
+          class="ek-property-stack"
+        >
+          <template v-if="activeTab === 'data'">
+            <PipeStylePanel
+              v-if="selectedRenderType === 'pipe_path'"
+              tab="data"
+              :node="selectedNode"
+              :editable="editable"
+            />
+            <NodeBusinessPanel
+              v-else
+              :key="selectedNode.id"
+              :node="selectedNode"
+              :editable="editable"
+            />
+          </template>
+        </TabsContent>
+        <TabsContent
+          value="style"
+          force-mount
+          :hidden="activeTab !== 'style'"
+          class="ek-property-stack"
+        >
+          <template v-if="activeTab === 'style'">
+            <PipeStylePanel
+              v-if="selectedRenderType === 'pipe_path'"
+              tab="style"
+              :node="selectedNode"
+              :editable="editable"
+            />
+            <VisualConnectionPromotionPanel
+              v-if="selectedNode.type === 'pipe_path'"
+              :key="selectedNode.id"
+              :node="selectedNode"
+              :editable="editable"
+            />
+            <NodeAppearancePanel
+              :node="selectedNode"
+              :render-type="selectedRenderType"
+              :editable="editable"
+            />
+            <NodeGeometryPanel
+              :node="selectedNode"
+              :render-type="selectedRenderType"
+              :editable="editable"
+            />
+            <ConnectionPortsPanel
+              v-if="selectedRenderType !== 'pipe_path'"
+              :node="selectedNode"
+              :editable="editable"
+            />
+          </template>
+        </TabsContent>
+      </Tabs>
     </template>
   </div>
 </template>

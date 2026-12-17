@@ -1,5 +1,9 @@
 import { Button } from "../../ui/button";
-import type { DataBindingItem, DeepReadonly } from "@ek-aiot/2d-editor-core";
+import type {
+  DiscoveredDeviceRealtimeProperty,
+  DataBindingItem,
+  DeepReadonly,
+} from "@ek-aiot/2d-editor-core";
 
 import {
   useDataBindingDraft,
@@ -13,7 +17,7 @@ type ReadonlyDataBinding = DeepReadonly<DataBindingItem>;
 
 export type DataBindingCardProps = {
   nodeId: string;
-  deviceId: string;
+  fields: readonly DiscoveredDeviceRealtimeProperty[];
   binding: ReadonlyDataBinding;
   enabled: boolean;
   messages: ReactEditorMessages;
@@ -70,6 +74,7 @@ function TextField({
 
 export function DataBindingCard({
   nodeId,
+  fields,
   binding,
   enabled,
   messages,
@@ -118,11 +123,29 @@ export function DataBindingCard({
         </Button>
       </div>
 
-      <TextField
-        spec={{ field: "propertyId", label: msg.propertyId }}
-        enabled={enabled}
-        draft={draft}
-      />
+      <label className="ek-editor-react__field">
+        <FieldLabel>{messages.dataBindings.selectProperty}</FieldLabel>
+        <select
+          className="ek-editor-react__select"
+          aria-label={messages.dataBindings.selectProperty}
+          disabled={!enabled || !fields.length}
+          value={binding.propertyId}
+          onChange={(event) => draft.onPropertyChange(event.currentTarget.value)}
+        >
+          {!fields.some((field) => field.key === binding.propertyId) ? (
+            <option value={binding.propertyId} disabled>
+              {binding.propertyId || messages.dataBindings.selectProperty}
+            </option>
+          ) : null}
+          {fields.map((field) => (
+            <option key={field.key} value={field.key}>
+              {field.source === "runningStatus"
+                ? messages.dataSources.runningStatusLabel
+                : field.label}
+            </option>
+          ))}
+        </select>
+      </label>
       <div className="ek-binding-fields">
         {specs.map((spec) => (
           <TextField key={spec.field} spec={spec} enabled={enabled} draft={draft} />

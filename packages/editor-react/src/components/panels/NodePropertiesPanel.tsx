@@ -1,4 +1,6 @@
 import {
+  getNodeDeviceBinding,
+  type SelectedBindingTarget,
   fallbackRenderTypeForNodeType,
   requiresMaterialDefinition,
   type DeepReadonly,
@@ -8,6 +10,9 @@ import {
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
 
+import { useState, useEffect } from "react";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "../ui/tabs";
+import { ConnectionPortsPanel } from "./node/ConnectionPortsPanel";
 import { useEditorSnapshot } from "../../hooks/useEditorController";
 import type { ReactEditorMessages } from "../../i18n/messages";
 import { MultiSelectionPanel } from "./MultiSelectionPanel";
@@ -21,6 +26,7 @@ import { ConnectionRoutePanel } from "./node/ConnectionRoutePanel";
 import { HelperText, PanelCard, PanelSectionTitle } from "./panelShared";
 
 export type NodePropertiesPanelProps = {
+  selectedBinding?: SelectedBindingTarget;
   editable: boolean;
   messages: ReactEditorMessages;
   connectionPortCatalog?: ConnectionPortCatalog;
@@ -37,13 +43,79 @@ function resolveRenderType(
   return fallbackRenderTypeForNodeType(node.type);
 }
 
-export function NodePropertiesPanel({
+function NodeTabs({
+  node,
+  renderType,
+  selectedBinding,
   editable,
   messages,
   connectionPortCatalog,
   connectionPortEditTarget = null,
   onConnectionPortEditTargetChange = () => undefined,
-}: NodePropertiesPanelProps) {
+}: NodePropertiesPanelProps & {
+  node: DeepReadonly<NodeInstance>;
+  renderType: MaterialRenderType | null;
+}) {
+  const snapshot = useEditorSnapshot();
+  const [activeTab, setActiveTab] = useState(() => {
+    if (selectedBinding?.nodeId === node.id) return "data";
+    const geometry = node.geometryData;
+    if (node.type === "pipe_path")
+      return geometry?.kind === "pipe_path" &&
+        (geometry.flowEnabled || geometry.flowBinding || geometry.flowSpeedBinding)
+        ? "data"
+        : "style";
+    const material = snapshot.materials.find((item) => item.type === node.type);
+    const basic = material
+      ? material.category === "basic_shape"
+      : ["rect", "circle", "polygon", "text_single", "text_multi"].includes(node.type);
+    return !basic || getNodeDeviceBinding(snapshot.document, node.id) ? "data" : "style";
+  });
+  useEffect(() => {
+    if (selectedBinding?.nodeId === node.id) setActiveTab("data");
+  }, [selectedBinding, node.id]);
+  useEffect(() => {
+    if (activeTab === "data" && connectionPortEditTarget?.nodeId === node.id)
+      onConnectionPortEditTargetChange(null);
+  }, [activeTab, connectionPortEditTarget, node.id, onConnectionPortEditTargetChange]);
+  const common = { node, editable, messages };
+  return (
+    <Tabs value={activeTab} onValueChange={setActiveTab} className="ek-node-tabs">
+      <TabsList aria-label={messages.sidebar.title}>
+        <TabsTrigger value="data" onClick={() => setActiveTab("data")}>
+          {messages.sidebar.dataTab}
+        </TabsTrigger>
+        <TabsTrigger value="style" onClick={() => setActiveTab("style")}>
+          {messages.sidebar.styleTab}
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value="data" className="ek-property-stack">
+        {renderType === "pipe_path" ? (
+          <PipeStylePanel {...common} tab="data" />
+        ) : (
+          <NodeBusinessPanel {...common} />
+        )}
+      </TabsContent>
+      <TabsContent value="style" className="ek-property-stack">
+        {renderType === "pipe_path" ? <PipeStylePanel {...common} tab="style" /> : null}
+        {node.type === "pipe_path" ? <VisualConnectionPromotionPanel {...common} /> : null}
+        <NodeAppearancePanel {...common} renderType={renderType} />
+        <NodeGeometryPanel {...common} renderType={renderType} />
+        {renderType !== "pipe_path" ? (
+          <ConnectionPortsPanel
+            {...common}
+            connectionPortCatalog={connectionPortCatalog}
+            editTarget={connectionPortEditTarget}
+            onEditTargetChange={onConnectionPortEditTargetChange}
+          />
+        ) : null}
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+export function NodePropertiesPanel(props: NodePropertiesPanelProps) {
+  const { editable, messages } = props;
   const snapshot = useEditorSnapshot();
   const msg = messages.sidebar;
 
@@ -82,19 +154,6 @@ export function NodePropertiesPanel({
               </PanelCard>
             ) : null}
 
-            {renderType === "pipe_path" ? (
-              <PipeStylePanel node={selectedNode} editable={editable} messages={messages} />
-            ) : null}
-
-            {selectedNode.type === "pipe_path" ? (
-              <VisualConnectionPromotionPanel
-                key={selectedNode.id}
-                node={selectedNode}
-                editable={editable}
-                messages={messages}
-              />
-            ) : null}
-
             {selectedNode.type === "connection_route" ? (
               <ConnectionRoutePanel
                 key={selectedNode.id}
@@ -102,35 +161,14 @@ export function NodePropertiesPanel({
                 editable={editable}
                 messages={messages}
               />
-            ) : null}
-
-            {selectedNode.type !== "connection_route" ? (
-              <>
-                <NodeAppearancePanel
-                  node={selectedNode}
-                  renderType={renderType}
-                  editable={editable}
-                  messages={messages}
-                />
-                <NodeGeometryPanel
-                  node={selectedNode}
-                  renderType={renderType}
-                  editable={editable}
-                  messages={messages}
-                />
-              </>
-            ) : null}
-            {renderType !== "pipe_path" && selectedNode.type !== "connection_route" ? (
-              <NodeBusinessPanel
+            ) : (
+              <NodeTabs
+                key={selectedNode.id}
+                {...props}
                 node={selectedNode}
                 renderType={renderType}
-                editable={editable}
-                messages={messages}
-                connectionPortCatalog={connectionPortCatalog}
-                connectionPortEditTarget={connectionPortEditTarget}
-                onConnectionPortEditTargetChange={onConnectionPortEditTargetChange}
               />
-            ) : null}
+            )}
           </>
         ) : null}
       </div>

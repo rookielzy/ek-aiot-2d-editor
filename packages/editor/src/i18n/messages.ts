@@ -242,11 +242,9 @@ export const ZH_CN_MESSAGES = {
     bindingSectionLabel: "设备数据",
     bindingSectionDescription: "将已配置数据源中的一台设备绑定到此节点。",
     bindingNoReadySourcesTitle: "暂无可用数据源",
-    bindingNoReadySourcesEmpty:
-      "请先在数据源管理中添加数据源，并配齐「设备列表」和「设备实时数据」两项标准接口。",
-    bindingNoReadySourcesIncomplete:
-      "数据源必须同时配齐「设备列表」和「设备实时数据」两项标准接口后，才可用于设备绑定。",
-    bindingOpenDataSources: "打开数据源管理",
+    bindingNoReadySourcesEmpty: "还没有数据源",
+    bindingNoReadySourcesIncomplete: "已有数据源，请配齐设备列表和实时数据接口。",
+    bindingOpenDataSources: "去配置数据源",
     bindingSourceLabel: "数据源",
     bindingSourcePlaceholder: "选择数据源",
     bindingDeviceLabel: "设备",
@@ -333,6 +331,8 @@ export const ZH_CN_MESSAGES = {
   sidebar: {
     title: "属性",
     nodeName: "名称",
+    dataTab: "数据",
+    styleTab: "样式",
     emptySelection: "请选择一个图元",
     missingMaterialTitle: "物料缺失",
     missingMaterialBody: "当前节点未在运行时物料集中解析到定义，画布将显示告警占位。",
@@ -569,7 +569,12 @@ export const ZH_CN_MESSAGES = {
     directionAngle: "方向 (°)",
   },
   deviceBinding: {
-    title: "设备绑定",
+    changeDevice: "更换设备",
+    cancelChange: "取消更换",
+    confirmUnbind: "确认解绑",
+    cancelUnbind: "取消",
+    unbindWarning: "解除绑定将同时清空当前 {count} 个测点，可通过撤销恢复。",
+    title: "① 绑定设备",
     bound: "已绑定",
     unbound: "未绑定",
     deviceId: "设备 ID",
@@ -616,7 +621,7 @@ export const ZH_CN_MESSAGES = {
     confirmManual: "确认新增",
     cancelSelection: "取消",
 
-    title: "动态测点挂载",
+    title: "② 挂载测点",
     add: "新增测点",
     bindDeviceFirst: "请先绑定设备后再配置测点",
     readonly: "当前模式只读，不能修改测点配置",
@@ -1014,11 +1019,10 @@ export const EN_US_MESSAGES = {
     bindingSectionLabel: "Device data",
     bindingSectionDescription: "Bind a device from a configured data source to this node.",
     bindingNoReadySourcesTitle: "No ready data sources",
-    bindingNoReadySourcesEmpty:
-      "Configure a data source with both Device list and Device realtime data endpoints in Data sources first.",
+    bindingNoReadySourcesEmpty: "No data sources yet",
     bindingNoReadySourcesIncomplete:
-      "Data sources must configure both Device list and Device realtime data endpoints before binding devices.",
-    bindingOpenDataSources: "Open Data sources",
+      "Finish setting up the Device list and Device realtime data endpoints.",
+    bindingOpenDataSources: "Configure data sources",
     bindingSourceLabel: "Data source",
     bindingSourcePlaceholder: "Select a data source",
     bindingDeviceLabel: "Device",
@@ -1108,6 +1112,8 @@ export const EN_US_MESSAGES = {
   sidebar: {
     title: "Properties",
     nodeName: "Name",
+    dataTab: "Data",
+    styleTab: "Style",
     emptySelection: "Select a node",
     missingMaterialTitle: "Missing Material",
     missingMaterialBody:
@@ -1357,7 +1363,12 @@ export const EN_US_MESSAGES = {
     directionAngle: "Direction (°)",
   },
   deviceBinding: {
-    title: "Device Binding",
+    changeDevice: "Change device",
+    cancelChange: "Cancel change",
+    confirmUnbind: "Confirm unbind",
+    cancelUnbind: "Cancel",
+    unbindWarning: "Unbinding will remove all measurement points ({count}). Undo restores them.",
+    title: "① Bind device",
     bound: "Bound",
     unbound: "Unbound",
     deviceId: "Device ID",
@@ -1406,7 +1417,7 @@ export const EN_US_MESSAGES = {
     confirmManual: "Confirm addition",
     cancelSelection: "Cancel",
 
-    title: "Data Bindings",
+    title: "② Measurement points",
     add: "Add Binding",
     bindDeviceFirst: "Bind a device before configuring data bindings",
     readonly: "Current mode is read-only; data bindings cannot be edited",

@@ -242,7 +242,108 @@ describe("DeviceSelect virtualized combobox", () => {
   }, 15_000);
 });
 
-describe("DeviceBindingForm, property discovery, display realtime sync, and copy toast", () => {
+function button(container: HTMLElement, label: string) {
+  const button = [...container.querySelectorAll("button")].find(
+    (item) => item.textContent?.trim() === label,
+  );
+  if (!button) throw new Error(`Missing button ${label}`);
+  return button;
+}
+
+describe("Device binding and realtime data", () => {
+  it("defaults to Style on shapes and Data on equipment, preserving manual tab changes", async () => {
+    vi.mocked(createStage).mockReturnValue(createMockStageHandle());
+    const doc = createDoc([
+      createNode("shape", "Shape"),
+      { ...createNode("pump", "Pump"), type: "pump" },
+    ]);
+    const controller = createEditorController({
+      initialDocument: doc,
+      initialSession: { selectedNodeIds: ["shape"] },
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(<ReactEditorShell controller={controller} locale="en-US" />),
+      );
+      const selected = () =>
+        container.querySelector(
+          '.ek-editor-react__node-properties [role="tab"][aria-selected="true"]',
+        )?.textContent;
+      expect(selected()).toBe("Style");
+      await act(async () => {
+        controller.actions.setSelectedNodeIds(["pump"]);
+      });
+      expect(selected()).toBe("Data");
+      await act(async () => {
+        container
+          .querySelectorAll('.ek-editor-react__node-properties [role="tab"]')[1]!
+          .dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      });
+      await act(async () => {
+        controller.actions.setNodesName({ targetIds: ["pump"], name: "New pump" });
+      });
+      expect(selected()).toBe("Style");
+      await act(async () => {
+        controller.actions.setSelectedNodeIds(["pump", "shape"]);
+      });
+      expect(selected()).toBeUndefined();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+  it("opens setup without sources and skips the source picker when just one is ready", async () => {
+    vi.mocked(createStage).mockReturnValue(createMockStageHandle());
+    const controller = createEditorController({
+      initialDocument: createDoc([createNode("n", "Pump")]),
+      initialSession: { selectedNodeIds: ["n"] },
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <ReactEditorShell
+            controller={controller}
+            locale="en-US"
+            dataRequestExecutor={async () => ({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify([{ deviceId: "1", deviceName: "Pump" }]),
+            })}
+          />,
+        ),
+      );
+      await act(async () => button(container, "Data").click());
+      expect(container.textContent).toContain("No data sources yet");
+      await act(async () => button(container, "Configure data sources").click());
+      expect(container.querySelector('[data-panel-view="data"]')).not.toBeNull();
+      await act(async () => {
+        controller.actions.createDataConnection({
+          connection: {
+            ...readyConnection("partial", "Partial", "https://partial.test"),
+            deviceEndpoints: {},
+          },
+        });
+      });
+      expect(container.textContent).toContain("Finish setting up");
+      await act(async () => {
+        controller.actions.createDataConnection({
+          connection: readyConnection("a", "Plant", "https://a.test"),
+        });
+      });
+      await flush();
+      expect(container.querySelector('select[aria-label="Data source"]')).toBeNull();
+      expect(container.querySelector('[aria-label="Search by device name or ID"]')).not.toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
   it.each(["Delete", "Backspace"])(
     "moves a point and removes only that point on %s, with independent undo",
     async (key) => {
@@ -284,8 +385,10 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
         const callbacks = vi.mocked(createStage).mock.calls.at(-1)![1]!;
         await act(async () => {
           callbacks.onSelectionChange?.([target.nodeId]);
-          callbacks.onBindingSelectionChange?.(target);
         });
+        await act(async () => button(container, "样式").click());
+        await act(async () => callbacks.onBindingSelectionChange?.(target));
+        expect(button(container, "数据").getAttribute("aria-selected")).toBe("true");
         expect(stage.setSelectedBinding).toHaveBeenLastCalledWith(target);
         await act(async () => callbacks.onBindingPositionCommit?.({ ...target, x: 21, y: 12 }));
         const points = () => controller.exportDocument().nodes[0]!.businessData.dataBindings;
@@ -381,6 +484,7 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
       );
     });
 
+    await act(async () => button(container, "Data").click());
     // Zero idle requests before selecting a source
     expect(requests).toEqual([]);
 
@@ -418,14 +522,24 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
       expect.objectContaining({ nodeDeviceLabels: { n1: "North Pump 1" } }),
     );
     expect(container.textContent).toContain("North Pump 1");
+    await act(async () => button(container, "Layers").click());
+    const badge = () => container.querySelector('[data-node-id="n1"] .ek-layer-device');
+    expect(badge()?.textContent).toContain("North Pump 1");
 
-    // Switch source dropdown locally to Source B -> keeps saved binding intact & shows switch hint
+    expect(container.querySelector('select[aria-label="Data source"]')).toBeNull();
+    await act(async () => button(container, "Change device").click());
+    await act(async () => button(container, "Cancel change").click());
+    expect(controller.exportDocument().dataSources.bindings["n1"]?.connectionId).toBe("conn-a");
+    await act(async () => button(container, "Change device").click());
+    const changeSource = container.querySelector<HTMLSelectElement>(
+      'select[aria-label="Data source"]',
+    )!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(
-        sourceSelect,
+        changeSource,
         "conn-b",
       );
-      sourceSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      changeSource.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await flush();
     expect(controller.exportDocument().dataSources.bindings["n1"]?.connectionId).toBe("conn-a");
@@ -433,6 +547,25 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
       "Existing binding is kept until you pick a device from Source B.",
     );
 
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Search by device name or ID"]')!
+        .click(),
+    );
+    await act(async () =>
+      container.querySelector<HTMLElement>('.ek-node-tabs [role="option"]')!.click(),
+    );
+    expect(controller.exportDocument().dataSources.bindings["n1"]?.connectionId).toBe("conn-b");
+    expect(badge()?.textContent).toContain("South Pump 1");
+    await act(async () => {
+      controller.actions.undo();
+    });
+    expect(controller.exportDocument().dataSources.bindings["n1"]?.connectionId).toBe("conn-a");
+    await act(async () => button(container, "Unbind").click());
+    expect(controller.exportDocument().dataSources.bindings["n1"]).toBeUndefined();
+    await act(async () => {
+      controller.actions.undo();
+    });
     // Click Add binding -> adds a data binding immediately on the bound node
     const addBindingBtn = [...container.querySelectorAll("button")].find(
       (btn) => btn.textContent?.trim() === "Add binding",
@@ -441,6 +574,19 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
     await flush();
     expect(controller.exportDocument().nodes[0]?.businessData.dataBindings).toHaveLength(1);
 
+    expect(
+      container.querySelector('select[aria-label="Select measurement"]')?.textContent,
+    ).toContain("Water Temp");
+    const field = container.querySelector<HTMLSelectElement>(
+      'select[aria-label="Select measurement"]',
+    )!;
+    await act(async () => {
+      field.value = "temp";
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(controller.exportDocument().nodes[0]!.businessData.dataBindings[0]?.propertyId).toBe(
+      "temp",
+    );
     // Copy + paste node -> non-blocking role="status" toast mentions pump-01
     await act(async () => {
       controller.actions.copySelectedNodes();
@@ -457,13 +603,32 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
     const unbindBtn = [...container.querySelectorAll("button")].find(
       (btn) => btn.textContent?.trim() === "Unbind",
     )!;
+    const points = controller.exportDocument().nodes[0]!.businessData.dataBindings;
     await act(async () => unbindBtn.click());
+    expect(container.querySelector('[role="alertdialog"]')?.textContent).toContain("1");
+    await act(async () => button(container, "Cancel").click());
+    expect(controller.exportDocument().dataSources.bindings["n1"]?.deviceId).toBe("pump-01");
+    await act(async () => button(container, "Unbind").click());
+    await act(async () => button(container, "Confirm unbind").click());
+    expect(controller.exportDocument().nodes[0]!.businessData.dataBindings).toEqual([]);
     expect(controller.exportDocument().dataSources.bindings["n1"]).toBeUndefined();
     await act(async () => {
       controller.actions.undo();
     });
     expect(controller.exportDocument().dataSources.bindings["n1"]?.deviceId).toBe("pump-01");
-
+    expect(controller.exportDocument().nodes[0]!.businessData.dataBindings).toEqual(points);
+    await act(async () =>
+      root.render(
+        <ReactEditorShell
+          controller={controller}
+          locale="en-US"
+          mode={EditorMode.PREVIEW}
+          dataRequestExecutor={executor}
+        />,
+      ),
+    );
+    expect(button(container, "Unbind").disabled).toBe(true);
+    expect(button(container, "Change device").disabled).toBe(true);
     await act(async () => root.unmount());
     container.remove();
   }, 15_000);
@@ -627,12 +792,17 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
     expect(controller.getSnapshot().nodeEnumLabels).toEqual({});
     expect(controller.getSnapshot().pipeBindingValues).toEqual({});
     expect(stage.setBindingValues).toHaveBeenLastCalledWith({ "host:metric": 7 });
+    await act(async () => {
+      controller.actions.setSelectedNodeIds(["p1"]);
+    });
+    expect(button(container, "数据").getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector(".ek-device-card")).toBeNull();
 
     await act(async () => root.unmount());
     container.remove();
   }, 15_000);
 
-  it("preserves saved propertyId on offline/field-omitted degradation, renders binding degradation notices with Open Data sources CTA, exposes dataService on context, and resumes 401 pause on dataAuthRevision change", async () => {
+  it("preserves saved propertyId on offline/field-omitted degradation, renders binding degradation notices with Configure data sources CTA, exposes dataService on context, and resumes 401 pause on dataAuthRevision change", async () => {
     const stage = createMockStageHandle();
     vi.mocked(createStage).mockReturnValue(stage);
 
@@ -754,7 +924,7 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
       "legacy_prop",
     );
 
-    // Incomplete endpoints notice -> clicking "Open Data sources" opens left panel data view
+    // Incomplete endpoints notice -> clicking "Configure data sources" opens left panel data view
     await act(async () => {
       controller.actions.saveDataDeviceEndpoint({
         connectionId: "conn-degraded",
@@ -766,7 +936,7 @@ describe("DeviceBindingForm, property discovery, display realtime sync, and copy
       "Data source Degraded Source is missing the Device list or Device realtime data endpoint.",
     );
     const openDsBtn = [...container.querySelectorAll("button")].find(
-      (btn) => btn.textContent?.trim() === "Open Data sources",
+      (btn) => btn.textContent?.trim() === "Configure data sources",
     )!;
     await act(async () => openDsBtn.click());
     expect(

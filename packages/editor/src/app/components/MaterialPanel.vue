@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/tabs";
-import { EyeOff, Shapes } from "@lucide/vue";
+import { EyeOff, Shapes, Link2 } from "@lucide/vue";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 
 import { setMaterialDragPayload } from "../../materials/dnd";
@@ -10,6 +10,7 @@ import { editorUiClassNames as ui } from "../editorUiClassNames";
 import { useEditorUiRuntime } from "../editorUiRuntimeContext";
 
 const props = defineProps<{
+  nodeDeviceLabels?: Readonly<Record<string, string>>;
   editable: boolean;
 }>();
 
@@ -238,6 +239,20 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
                     <span class="block truncate text-[11px] text-[var(--ek-text-muted)]">{{
                       resolveNodeTypeName(node.type)
                     }}</span>
+                    <span
+                      v-if="
+                        nodeDeviceLabels &&
+                        Object.prototype.hasOwnProperty.call(nodeDeviceLabels, node.id)
+                      "
+                      class="ek-layer-device"
+                      :title="nodeDeviceLabels[node.id]"
+                    >
+                      <Link2 :size="13" aria-hidden="true" />
+                      <span class="ek-shell-sr-only"
+                        >{{ uiRuntime.messages.deviceBinding.bound }}
+                      </span>
+                      <span class="truncate">{{ nodeDeviceLabels[node.id] }}</span>
+                    </span>
                   </span>
                   <EyeOff
                     v-if="!node.visual.visible"

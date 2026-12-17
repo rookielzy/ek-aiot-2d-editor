@@ -352,6 +352,8 @@ export interface EditorMessages {
   sidebar: {
     title: string;
     nodeName: string;
+    dataTab: string;
+    styleTab: string;
     emptySelection: string;
     missingMaterialTitle: string;
     missingMaterialBody: string;
@@ -587,6 +589,11 @@ export interface EditorMessages {
     directionAngle: string;
   };
   deviceBinding: {
+    changeDevice: string;
+    cancelChange: string;
+    confirmUnbind: string;
+    cancelUnbind: string;
+    unbindWarning: string;
     title: string;
     bound: string;
     unbound: string;

@@ -160,7 +160,9 @@ export function useDataBindingDraft(params: {
     ReturnType<typeof useControlDraftSession<string, ControlDraftCommitResult>>
   >;
 
-  function commitDiscrete(field: "align" | "visible", value: BindingAlign | boolean): void {
+  function commitDiscrete(
+    ...[field, value]: ["propertyId", string] | ["align", BindingAlign] | ["visible", boolean]
+  ): void {
     if (!params.enabled.value) return;
     const current = params.resolveFreshBinding();
     if (current) params.patchBinding(patchBindingField(current, field, value));

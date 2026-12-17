@@ -608,6 +608,11 @@ function onConnectionPortEditIntent(intent: ConnectionPortEditIntent): void {
   }
 }
 
+function selectMeasurement(target: SelectedBindingTarget): void {
+  selectedBinding.value = target;
+  if (target && activeRightWorkspace.value !== "properties") showPropertiesWorkspace();
+}
+
 function showPropertiesWorkspace(): void {
   agentRuntime.value?.clearHighlights();
   activeRightWorkspace.value = "properties";
@@ -840,7 +845,11 @@ defineExpose({
               /></ShellTool>
             </header>
             <div class="ek-shell-panel-body">
-              <MaterialPanel v-if="leftPanelView === 'resources'" :editable="editable" />
+              <MaterialPanel
+                v-if="leftPanelView === 'resources'"
+                :node-device-labels="editBindingOverlays?.nodeDeviceLabels"
+                :editable="editable"
+              />
               <DataSourcesPanel
                 v-else-if="editable"
                 :editable="editable"
@@ -861,7 +870,7 @@ defineExpose({
               :connection-port-edit-target="connectionPortEditTarget"
               :underlay-renderer="props.underlayRenderer"
               :resolve-underlay-src="props.resolveUnderlaySrc"
-              @binding-selection-change="selectedBinding = $event"
+              @binding-selection-change="selectMeasurement"
               @ready="onCanvasReady"
               @connection-port-edit-intent="onConnectionPortEditIntent"
             />
@@ -928,7 +937,12 @@ defineExpose({
               /></ShellTool>
             </header>
             <div class="ek-shell-panel-body">
-              <RightSidebar v-if="!agentWorkspaceEnabled" :editable="editable" embedded>
+              <RightSidebar
+                v-if="!agentWorkspaceEnabled"
+                :selected-binding="selectedBinding"
+                :editable="editable"
+                embedded
+              >
                 <template v-if="$slots.propertiesExtension" #extension
                   ><slot name="propertiesExtension" v-bind="extensionContext"
                 /></template>
@@ -953,7 +967,7 @@ defineExpose({
                   }}</TabsTrigger>
                 </TabsList>
                 <TabsContent value="properties"
-                  ><RightSidebar :editable="editable" embedded>
+                  ><RightSidebar :selected-binding="selectedBinding" :editable="editable" embedded>
                     <template v-if="$slots.propertiesExtension" #extension
                       ><slot name="propertiesExtension" v-bind="extensionContext"
                     /></template> </RightSidebar

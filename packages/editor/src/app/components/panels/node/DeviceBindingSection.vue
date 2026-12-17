@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, nextTick, useId } from "vue";
 import {
   getNodeDeviceBinding,
   hasStandardDeviceEndpoints,
@@ -57,50 +57,58 @@ const savedConnectionReady = computed(() =>
   savedConnection.value ? hasStandardDeviceEndpoints(savedConnection.value) : false,
 );
 
-const selectedConnectionId = ref<string>(
-  nodeBinding.value && savedConnectionReady.value ? nodeBinding.value.connectionId : "",
-);
+const selectedConnectionId = ref("");
 const listRefresh = ref(0);
-const statusMessage = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
-const knownDeviceNames = ref<Record<string, string>>({});
-
-let lastSynced = {
-  nodeId: props.node.id,
-  connectionId: nodeBinding.value?.connectionId ?? null,
-};
-
+const action = ref<"change" | "confirm" | null>(null);
+const picker = ref<HTMLElement | null>(null);
+const cancelButton = ref<HTMLButtonElement | null>(null);
+const unbindButton = ref<HTMLButtonElement | null>(null);
+const warningId = useId();
+const pointCount = computed(() => props.node.businessData.dataBindings.length);
+function resetAction() {
+  action.value = null;
+  selectedConnectionId.value = "";
+  errorMessage.value = null;
+}
 watch(
-  [
-    () => props.node.id,
-    () => nodeBinding.value?.connectionId ?? null,
-    savedConnectionReady,
-    selectedConnectionId,
-  ],
-  ([nextNodeId, nextConnectionId, ready, currentSelected]) => {
-    if (lastSynced.nodeId !== nextNodeId) {
-      lastSynced = { nodeId: nextNodeId, connectionId: nextConnectionId };
-      selectedConnectionId.value = nextConnectionId && ready ? nextConnectionId : "";
-      statusMessage.value = null;
-      errorMessage.value = null;
-      return;
-    }
-    if (lastSynced.connectionId !== nextConnectionId) {
-      lastSynced = { nodeId: nextNodeId, connectionId: nextConnectionId };
-      if (nextConnectionId && ready) {
-        selectedConnectionId.value = nextConnectionId;
-      }
-      return;
-    }
-    if (!currentSelected && nextConnectionId && ready) {
-      selectedConnectionId.value = nextConnectionId;
-    }
-  },
+  [() => nodeBinding.value?.connectionId, () => nodeBinding.value?.deviceId, () => props.editable],
+  resetAction,
 );
-
-const activeConnection = computed(() =>
-  readyConnections.value.find((connection) => connection.id === selectedConnectionId.value),
-);
+watch(pointCount, () => {
+  if (action.value === "confirm") resetAction();
+});
+async function changeDevice() {
+  resetAction();
+  action.value = "change";
+  selectedConnectionId.value = savedConnectionReady.value
+    ? (nodeBinding.value?.connectionId ?? "")
+    : "";
+  await nextTick();
+  const region = picker.value;
+  (region?.querySelector<HTMLElement>('select, [role="combobox"]') ?? region)?.focus();
+}
+async function requestUnbind() {
+  if (!props.editable) return;
+  if (!pointCount.value) return handleUnbind();
+  action.value = "confirm";
+  await nextTick();
+  cancelButton.value?.focus();
+}
+async function cancelUnbind() {
+  resetAction();
+  await nextTick();
+  unbindButton.value?.focus();
+}
+const showPicker = computed(() => !nodeBinding.value || action.value === "change");
+const activeConnection = computed(() => {
+  if (!showPicker.value)
+    return savedConnectionReady.value ? (savedConnection.value ?? undefined) : undefined;
+  const ready = readyConnections.value;
+  return ready.length === 1
+    ? ready[0]
+    : ready.find((connection) => connection.id === selectedConnectionId.value);
+});
 const effectiveConnectionId = computed(() => activeConnection.value?.id ?? "");
 
 const deviceList = useDeviceEndpoint(
@@ -108,30 +116,6 @@ const deviceList = useDeviceEndpoint(
   () => activeConnection.value,
   "deviceList",
   () => listRefresh.value,
-);
-
-function deviceNameCacheKey(connectionId: string, deviceId: string): string {
-  return `${connectionId}\0${deviceId}`;
-}
-
-watch(
-  [() => activeConnection.value?.id, deviceList],
-  ([connectionId, nextList]) => {
-    if (!connectionId || !nextList?.ok || nextList.records.length === 0) return;
-    let changed = false;
-    const next = { ...knownDeviceNames.value };
-    for (const device of nextList.records) {
-      const key = deviceNameCacheKey(connectionId, device.deviceId);
-      if (next[key] !== device.deviceName) {
-        next[key] = device.deviceName;
-        changed = true;
-      }
-    }
-    if (changed) {
-      knownDeviceNames.value = next;
-    }
-  },
-  { immediate: true },
 );
 
 const activeBoundDevice = computed<DataDeviceListItem | null>(() => {
@@ -147,22 +131,30 @@ const activeBoundDevice = computed<DataDeviceListItem | null>(() => {
 const savedDeviceName = computed(() => {
   const binding = nodeBinding.value;
   if (!binding) return null;
-  return (
-    activeBoundDevice.value?.deviceName ??
-    knownDeviceNames.value[deviceNameCacheKey(binding.connectionId, binding.deviceId)] ??
-    null
-  );
+  return uiRuntime.dataSources?.service.getDeviceName(binding.connectionId, binding.deviceId);
 });
 
-const savedDeviceMissingInList = computed(() =>
-  Boolean(
-    nodeBinding.value &&
-    activeConnection.value &&
-    nodeBinding.value.connectionId === activeConnection.value.id &&
-    deviceList.value?.ok &&
-    !activeBoundDevice.value,
-  ),
-);
+const bindingNotice = computed(() => {
+  const binding = nodeBinding.value;
+  if (!binding) return null;
+  const msg = dsMessages.value;
+  if (!savedConnection.value)
+    return formatMessage(msg.bindingNoticeConnectionMissing, {
+      connectionId: binding.connectionId,
+    });
+  if (!savedConnectionReady.value)
+    return formatMessage(msg.bindingNoticeEndpointsIncomplete, {
+      name: savedConnection.value.name,
+    });
+  if (activeConnection.value?.id !== binding.connectionId || !deviceList.value) return null;
+  if (!deviceList.value.ok)
+    return showPicker.value
+      ? null
+      : formatMessage(msg.bindingDeviceLoadFailed, { detail: deviceList.value.message });
+  return activeBoundDevice.value
+    ? null
+    : formatMessage(msg.bindingNoticeMissingInList, { deviceId: binding.deviceId });
+});
 
 const switchingSourceBeforePick = computed(() =>
   Boolean(
@@ -189,9 +181,9 @@ function handleSelectDevice(device: DataDeviceListItem): void {
     currentBinding.connectionId === connection.id &&
     currentBinding.deviceId === device.deviceId
   ) {
+    resetAction();
     return;
   }
-  const hadBinding = Boolean(currentBinding);
   const validation = validateNodeDeviceBindingInput(
     { dataSources: store.dataSources, nodes: store.nodes },
     {
@@ -201,40 +193,29 @@ function handleSelectDevice(device: DataDeviceListItem): void {
     },
   );
   if (!validation.ok || !validation.value) {
-    statusMessage.value = null;
     errorMessage.value = formatDataBindingProblem(dsMessages.value, validation.problems[0]!);
     return;
   }
   const result = store.setNodeDeviceBinding(validation.value);
   if (result.status === "failed") {
-    statusMessage.value = null;
     errorMessage.value = formatMessage(dsMessages.value.bindingProblemCommandFailed, {
       detail: result.domainError?.message ?? result.message,
     });
     return;
   }
-  knownDeviceNames.value = {
-    ...knownDeviceNames.value,
-    [deviceNameCacheKey(connection.id, device.deviceId)]: device.deviceName,
-  };
-  errorMessage.value = null;
-  statusMessage.value = hadBinding
-    ? dsMessages.value.bindingStatusUpdated
-    : dsMessages.value.bindingStatusSaved;
+  resetAction();
 }
 
 function handleUnbind(): void {
   if (!props.editable || !nodeBinding.value) return;
   const result = store.clearNodeDeviceBinding({ nodeId: props.node.id });
   if (result.status === "failed") {
-    statusMessage.value = null;
     errorMessage.value = formatMessage(dsMessages.value.bindingProblemCommandFailed, {
       detail: result.domainError?.message ?? result.message,
     });
     return;
   }
-  errorMessage.value = null;
-  statusMessage.value = dsMessages.value.bindingStatusRemoved;
+  resetAction();
 }
 
 function openDataSources(): void {
@@ -252,98 +233,95 @@ function openDataSources(): void {
     </div>
 
     <div class="mt-2 space-y-2">
-      <p class="ek-ds-hint">{{ dsMessages.bindingSectionDescription }}</p>
-
       <section
         v-if="nodeBinding"
-        class="ek-ds-binding-summary"
+        class="ek-device-card"
         :aria-label="dsMessages.bindingCurrentLabel"
       >
-        <div class="ek-ds-binding-summary-header">
-          <strong>{{ dsMessages.bindingCurrentLabel }}</strong>
+        <strong>{{ savedDeviceName || nodeBinding.deviceId }}</strong>
+        <small v-if="savedDeviceName && savedDeviceName !== nodeBinding.deviceId">{{
+          nodeBinding.deviceId
+        }}</small>
+        <span>{{ savedConnection?.name ?? nodeBinding.connectionId }}</span>
+        <div v-if="bindingNotice" class="ek-ds-notice" role="status">
+          <p>{{ bindingNotice }}</p>
+          <div class="ek-device-actions">
+            <button
+              v-if="savedConnectionReady"
+              type="button"
+              class="ek-ds-btn ek-ds-btn--secondary"
+              :disabled="!editable"
+              @click="listRefresh++"
+            >
+              {{ dsMessages.bindingDeviceRetry }}
+            </button>
+            <button
+              type="button"
+              class="ek-ds-btn ek-ds-btn--secondary"
+              :disabled="!editable"
+              @click="openDataSources"
+            >
+              {{ dsMessages.bindingOpenDataSources }}
+            </button>
+          </div>
+        </div>
+        <div
+          v-if="action === 'confirm'"
+          role="alertdialog"
+          :aria-label="deviceBindingMessages.confirmUnbind"
+          :aria-describedby="warningId"
+          class="ek-ds-notice"
+          @keydown.esc.stop.prevent="cancelUnbind"
+        >
+          <p :id="warningId">
+            {{ formatMessage(deviceBindingMessages.unbindWarning, { count: pointCount }) }}
+          </p>
+          <div class="ek-device-actions">
+            <button
+              type="button"
+              class="ek-ds-btn ek-ds-btn--secondary"
+              :disabled="!editable"
+              @click="handleUnbind"
+            >
+              {{ deviceBindingMessages.confirmUnbind }}
+            </button>
+            <button
+              ref="cancelButton"
+              type="button"
+              class="ek-ds-btn ek-ds-btn--secondary"
+              @click="cancelUnbind"
+            >
+              {{ deviceBindingMessages.cancelUnbind }}
+            </button>
+          </div>
+        </div>
+        <div v-else class="ek-device-actions">
           <button
             type="button"
             class="ek-ds-btn ek-ds-btn--secondary"
+            :disabled="!editable || !readyConnections.length"
+            :aria-expanded="showPicker"
+            @click="showPicker ? resetAction() : changeDevice()"
+          >
+            {{
+              showPicker ? deviceBindingMessages.cancelChange : deviceBindingMessages.changeDevice
+            }}
+          </button>
+          <button
+            ref="unbindButton"
+            type="button"
+            class="ek-ds-btn ek-ds-btn--secondary"
             :disabled="!editable"
-            @click="handleUnbind"
+            @click="requestUnbind"
           >
             {{ dsMessages.bindingUnbind }}
           </button>
         </div>
-
-        <dl class="ek-ds-facts">
-          <div>
-            <dt>{{ dsMessages.bindingCurrentSource }}</dt>
-            <dd>{{ savedConnection?.name ?? nodeBinding.connectionId }}</dd>
-          </div>
-          <div v-if="savedDeviceName">
-            <dt>{{ dsMessages.bindingCurrentDevice }}</dt>
-            <dd>{{ savedDeviceName }}</dd>
-          </div>
-          <div>
-            <dt>{{ dsMessages.bindingCurrentDeviceId }}</dt>
-            <dd>{{ nodeBinding.deviceId }}</dd>
-          </div>
-        </dl>
-
-        <div v-if="!savedConnection" class="ek-ds-notice" role="status">
-          <p>
-            {{
-              formatMessage(dsMessages.bindingNoticeConnectionMissing, {
-                connectionId: nodeBinding.connectionId,
-              })
-            }}
-          </p>
-          <div class="ek-ds-notice-actions">
-            <button
-              type="button"
-              class="ek-ds-btn ek-ds-btn--secondary"
-              :disabled="!editable"
-              @click="openDataSources"
-            >
-              {{ dsMessages.bindingOpenDataSources }}
-            </button>
-          </div>
-        </div>
-
-        <div v-else-if="!savedConnectionReady" class="ek-ds-notice" role="status">
-          <p>
-            {{
-              formatMessage(dsMessages.bindingNoticeEndpointsIncomplete, {
-                name: savedConnection.name,
-              })
-            }}
-          </p>
-          <div class="ek-ds-notice-actions">
-            <button
-              type="button"
-              class="ek-ds-btn ek-ds-btn--secondary"
-              :disabled="!editable"
-              @click="openDataSources"
-            >
-              {{ dsMessages.bindingOpenDataSources }}
-            </button>
-          </div>
-        </div>
-
-        <div v-if="savedDeviceMissingInList" class="ek-ds-notice" role="status">
-          <p>
-            {{
-              formatMessage(dsMessages.bindingNoticeMissingInList, {
-                deviceId: nodeBinding.deviceId,
-              })
-            }}
-          </p>
-          <div class="ek-ds-notice-actions">
-            <button type="button" class="ek-ds-btn ek-ds-btn--secondary" @click="listRefresh += 1">
-              {{ dsMessages.bindingDeviceRetry }}
-            </button>
-          </div>
-        </div>
       </section>
-
-      <div v-if="readyConnections.length === 0" class="ek-ds-binding-empty">
-        <strong>{{ dsMessages.bindingNoReadySourcesTitle }}</strong>
+      <div
+        v-if="showPicker && readyConnections.length === 0 && !bindingNotice"
+        class="ek-ds-binding-empty"
+      >
         <p>
           {{
             allConnections.length === 0
@@ -351,15 +329,22 @@ function openDataSources(): void {
               : dsMessages.bindingNoReadySourcesIncomplete
           }}
         </p>
-        <div v-if="editable">
-          <button type="button" class="ek-ds-btn ek-ds-btn--secondary" @click="openDataSources">
-            {{ dsMessages.bindingOpenDataSources }}
-          </button>
-        </div>
+        <button
+          type="button"
+          class="ek-ds-btn ek-ds-btn--primary"
+          :disabled="!editable"
+          @click="openDataSources"
+        >
+          {{ dsMessages.bindingOpenDataSources }}
+        </button>
       </div>
-
-      <template v-else>
-        <label class="ek-ds-field">
+      <div
+        v-else-if="showPicker && readyConnections.length"
+        ref="picker"
+        class="ek-property-stack"
+        tabindex="-1"
+      >
+        <label v-if="readyConnections.length > 1" class="ek-ds-field">
           <span class="ek-ds-field-label">{{ dsMessages.bindingSourceLabel }}</span>
           <select
             class="ek-ds-select"
@@ -385,11 +370,13 @@ function openDataSources(): void {
 
         <div v-if="activeConnection" class="ek-ds-binding-device-group">
           <div class="ek-ds-binding-device-header">
-            <span class="ek-ds-field-label">{{ dsMessages.bindingDeviceLabel }}</span>
+            <span class="ek-ds-field-label">{{
+              readyConnections.length === 1 ? activeConnection.name : dsMessages.bindingDeviceLabel
+            }}</span>
             <button
               type="button"
               class="ek-ds-btn ek-ds-btn--secondary"
-              :disabled="deviceList === undefined"
+              :disabled="!editable || deviceList === undefined"
               @click="listRefresh += 1"
             >
               {{ dsMessages.bindingDeviceRefresh }}
@@ -417,6 +404,7 @@ function openDataSources(): void {
               <button
                 type="button"
                 class="ek-ds-btn ek-ds-btn--secondary"
+                :disabled="!editable"
                 @click="listRefresh += 1"
               >
                 {{ dsMessages.bindingDeviceRetry }}
@@ -439,10 +427,9 @@ function openDataSources(): void {
             @select="handleSelectDevice"
           />
         </div>
-      </template>
+      </div>
 
       <p v-if="errorMessage" class="ek-ds-field-error" role="alert">{{ errorMessage }}</p>
-      <p v-if="statusMessage" class="ek-ds-status-banner" role="status">{{ statusMessage }}</p>
     </div>
   </section>
 </template>

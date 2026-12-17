@@ -984,7 +984,11 @@ function ReactEditorShellContent({
                     className="ek-shell-panel-body"
                     hidden={effectiveLeftPanelView === "data" && editable}
                   >
-                    <MaterialPanel editable={editable} messages={messages} />
+                    <MaterialPanel
+                      nodeDeviceLabels={editBindingOverlays?.nodeDeviceLabels}
+                      editable={editable}
+                      messages={messages}
+                    />
                   </div>
                   {effectiveLeftPanelView === "data" && editable ? (
                     <div className="ek-shell-panel-body">
@@ -1008,7 +1012,11 @@ function ReactEditorShellContent({
                   onStageHandleChange={setStageHandle}
                   editBindingOverlays={editBindingOverlays}
                   selectedBinding={selectedBinding}
-                  onBindingSelectionChange={setSelectedBinding}
+                  onBindingSelectionChange={(target) => {
+                    setSelectedBinding(target);
+                    if (target && activeRightWorkspace !== "properties")
+                      showRightWorkspace("properties");
+                  }}
                   connectionPortEditTarget={connectionPortEditTarget}
                   onConnectionPortEditIntent={onConnectionPortEditIntent}
                 />
@@ -1103,6 +1111,7 @@ function ReactEditorShellContent({
                             hidden={activeRightWorkspace !== "properties"}
                           >
                             <RightSidebar
+                              selectedBinding={selectedBinding}
                               extension={propertyExtension}
                               editable={editable}
                               messages={messages}
@@ -1134,6 +1143,7 @@ function ReactEditorShellContent({
                         </Tabs>
                       ) : (
                         <RightSidebar
+                          selectedBinding={selectedBinding}
                           extension={propertyExtension}
                           editable={editable}
                           messages={messages}

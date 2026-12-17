@@ -211,7 +211,78 @@ async function mountRuntimeShell(options: {
   };
 }
 
-describe("DeviceBindingForm and PropertyCatalogPicker realtime discovery", () => {
+function button(container: HTMLElement, label: string) {
+  const button = [...container.querySelectorAll("button")].find(
+    (item) => item.textContent?.trim() === label,
+  );
+  if (!button) throw new Error(`Missing button ${label}`);
+  return button;
+}
+
+describe("Device binding and realtime data", () => {
+  it("defaults to Style on shapes and Data on equipment, preserving manual tab changes", async () => {
+    const doc = createReadyDocument();
+    doc.nodes[1]!.type = "pump";
+    const ui = await mountRuntimeShell({ doc });
+    try {
+      const selected = () =>
+        ui.container.querySelector('.ek-property-stack [role="tab"][aria-selected="true"]')
+          ?.textContent;
+      ui.store.setSelectedNodeIds(["node-a"]);
+      await nextTick();
+      expect(selected()).toBe("Style");
+      ui.store.setSelectedNodeIds(["node-b"]);
+      await nextTick();
+      expect(selected()).toBe("Data");
+      ui.container
+        .querySelectorAll<HTMLButtonElement>('.ek-property-stack [role="tab"]')[1]!
+        .click();
+      ui.store.setNodesName({ targetIds: ["node-b"], name: "New pump" });
+      await nextTick();
+      expect(selected()).toBe("Style");
+      ui.store.setSelectedNodeIds(["node-a", "node-b"]);
+      await nextTick();
+      expect(selected()).toBeUndefined();
+    } finally {
+      ui.dispose();
+    }
+  });
+  it("opens setup without sources and skips the source picker when just one is ready", async () => {
+    const doc = createReadyDocument();
+    const source = doc.dataSources.connections["conn-a"]!;
+    doc.dataSources.connections = {};
+    const ui = await mountRuntimeShell({
+      doc,
+      dataRequestExecutor: async () => ({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([{ deviceId: "1", deviceName: "Pump" }]),
+      }),
+    });
+    try {
+      ui.store.setSelectedNodeIds(["node-a"]);
+      await nextTick();
+      button(ui.container, "Data").click();
+      await nextTick();
+      expect(ui.container.textContent).toContain("No data sources yet");
+      button(ui.container, "Configure data sources").click();
+      await nextTick();
+      expect(ui.container.querySelector('[data-panel-view="data"]')).not.toBeNull();
+      ui.store.createDataConnection({
+        connection: { ...source, id: "partial", name: "Partial", deviceEndpoints: {} },
+      });
+      await nextTick();
+      expect(ui.container.textContent).toContain("Finish setting up");
+      ui.store.createDataConnection({ connection: source });
+      await flushAsync();
+      expect(ui.container.querySelector('select[aria-label="Data source"]')).toBeNull();
+      expect(
+        ui.container.querySelector('[aria-label="Search by device name or ID"]'),
+      ).not.toBeNull();
+    } finally {
+      ui.dispose();
+    }
+  });
   it.each(["Delete", "Backspace"])(
     "moves a point and removes only that point on %s, with independent undo",
     async (key) => {
@@ -241,7 +312,12 @@ describe("DeviceBindingForm and PropertyCatalogPicker realtime discovery", () =>
       try {
         const callbacks: CreateStageOptions = createStageMock.mock.lastCall![1];
         callbacks.onSelectionChange?.([target.nodeId]);
+        await nextTick();
+        button(ui.container, "Style").click();
+        await nextTick();
         callbacks.onBindingSelectionChange?.(target);
+        await nextTick();
+        expect(button(ui.container, "Data").getAttribute("aria-selected")).toBe("true");
         await nextTick();
         expect(ui.stage.setSelectedBinding).toHaveBeenLastCalledWith(target);
         callbacks.onBindingPositionCommit?.({ ...target, x: 21, y: 12 });
@@ -338,6 +414,8 @@ describe("DeviceBindingForm and PropertyCatalogPicker realtime discovery", () =>
       ui.store.setSelectedNodeIds(["node-a"]);
       await nextTick();
 
+      button(ui.container, "Data").click();
+      await nextTick();
       // Zero automatic network requests before choosing a source
       expect(deviceListCalls).toBe(0);
       expect(realtimeCalls).toBe(0);
@@ -379,55 +457,85 @@ describe("DeviceBindingForm and PropertyCatalogPicker realtime discovery", () =>
       );
       expect(ui.container.textContent).toContain("Chilled Pump #1");
       expect(ui.container.textContent).toContain("pump-01");
+      button(ui.container, "Layers").click();
+      await nextTick();
+      const badge = () => ui.container.querySelector('[data-node-id="node-a"] .ek-layer-device');
+      expect(badge()?.textContent).toContain("Chilled Pump #1");
 
       // Switching source locally to Plant B preserves saved binding until device picked + shows switchHint
-      sourceSelect.value = "conn-b";
-      sourceSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(ui.container.querySelector('select[aria-label="Data source"]')).toBeNull();
+      button(ui.container, "Change device").click();
+      await nextTick();
+      button(ui.container, "Cancel change").click();
+      await nextTick();
+      expect(ui.store.exportDocument().dataSources.bindings["node-a"]).toEqual(exportedBinding);
+      button(ui.container, "Change device").click();
+      await nextTick();
+      const changeSource = ui.container.querySelector<HTMLSelectElement>(
+        'select[aria-label="Data source"]',
+      )!;
+      changeSource.value = "conn-b";
+      changeSource.dispatchEvent(new Event("change", { bubbles: true }));
       await flushAsync();
       expect(ui.store.exportDocument().dataSources.bindings["node-a"]?.connectionId).toBe("conn-a");
       expect(ui.container.textContent).toContain(
         "Existing binding is kept until you pick a device from Plant B.",
       );
 
-      // Open Data Bindings section -> enabled via nodeDataSourceBinding!
-      const addBindingBtn = [...ui.container.querySelectorAll<HTMLButtonElement>("button")].find(
-        (el) => el.textContent?.trim() === "Add Binding",
+      const picker = ui.container.querySelector<HTMLInputElement>(
+        'input[aria-label="Search by device name or ID"]',
       )!;
-      expect(addBindingBtn.disabled).toBe(false);
-      addBindingBtn.click();
+      picker.focus();
+      await nextTick();
+      ui.container.querySelector<HTMLElement>('.ek-ds-device-select [role="option"]')!.click();
       await flushAsync();
-      expect(realtimeCalls).toBe(0);
-      const propInput = ui.container.querySelector<HTMLInputElement>(
-        '[aria-label="Data bindings"] input[type="text"]',
-      );
-      if (propInput) {
-        propInput.value = "outlet_temp";
-        propInput.dispatchEvent(new Event("input", { bubbles: true }));
-        await nextTick();
-        const confirmBtn = [...ui.container.querySelectorAll<HTMLButtonElement>("button")].find(
-          (el) => el.textContent?.trim() === "Confirm Add",
-        );
-        confirmBtn?.click();
-        await nextTick();
-        expect(ui.store.exportDocument().nodes[0]?.businessData.dataBindings).toHaveLength(1);
-      }
-
-      // Unbind clears binding and dataBindings atomically and supports undo
-      const unbindBtn = [...ui.container.querySelectorAll<HTMLButtonElement>("button")].find(
-        (el) => el.textContent?.trim() === "Unbind",
+      expect(ui.store.exportDocument().dataSources.bindings["node-a"]?.deviceId).toBe("chiller-9");
+      expect(badge()?.textContent).toContain("Secondary Chiller");
+      ui.store.undo();
+      await flushAsync();
+      expect(ui.store.exportDocument().dataSources.bindings["node-a"]).toEqual(exportedBinding);
+      button(ui.container, "Unbind").click();
+      await nextTick();
+      expect(ui.store.exportDocument().dataSources.bindings["node-a"]).toBeUndefined();
+      ui.store.undo();
+      await nextTick();
+      button(ui.container, "Add Binding").click();
+      await nextTick();
+      await flushAsync();
+      expect(
+        ui.container.querySelector('select[aria-label="Select measurement"]')?.textContent,
+      ).toContain("Outlet Temperature");
+      const field = ui.container.querySelector<HTMLSelectElement>(
+        'select[aria-label="Select measurement"]',
       )!;
-      unbindBtn.click();
+      field.value = "outlet_temp";
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      await nextTick();
+      expect(ui.store.exportDocument().nodes[0]!.businessData.dataBindings[0]?.propertyId).toBe(
+        "outlet_temp",
+      );
+      const points = ui.store.exportDocument().nodes[0]!.businessData.dataBindings;
+      expect(points).toHaveLength(1);
+      button(ui.container, "Unbind").click();
+      await nextTick();
+      expect(ui.container.querySelector('[role="alertdialog"]')?.textContent).toContain("1");
+      button(ui.container, "Cancel").click();
+      await nextTick();
+      expect(ui.store.exportDocument().dataSources.bindings["node-a"]).toEqual(exportedBinding);
+      button(ui.container, "Unbind").click();
+      await nextTick();
+      button(ui.container, "Confirm unbind").click();
       await nextTick();
       expect(ui.store.exportDocument().dataSources.bindings["node-a"]).toBeUndefined();
       expect(ui.store.exportDocument().nodes[0]?.businessData.dataBindings).toHaveLength(0);
-
       ui.store.undo();
       await nextTick();
-      expect(ui.store.exportDocument().dataSources.bindings["node-a"]).toEqual({
-        nodeId: "node-a",
-        connectionId: "conn-a",
-        deviceId: "pump-01",
-      });
+      expect(ui.store.exportDocument().dataSources.bindings["node-a"]).toEqual(exportedBinding);
+      expect(ui.store.exportDocument().nodes[0]?.businessData.dataBindings).toEqual(points);
+      ui.propsState.mode = EditorMode.PREVIEW;
+      await nextTick();
+      expect(button(ui.container, "Unbind").disabled).toBe(true);
+      expect(button(ui.container, "Change device").disabled).toBe(true);
     } finally {
       ui.dispose();
     }
@@ -451,9 +559,9 @@ describe("DeviceBindingForm and PropertyCatalogPicker realtime discovery", () =>
 
       expect(ui.container.textContent).toContain("ghost-device");
       expect(ui.container.textContent).toContain("Device list");
-      // Clicking Open Data sources CTA switches left panel to Data sources view
+      // Clicking Configure data sources CTA switches left panel to Data sources view
       const openDsBtn = [...ui.container.querySelectorAll<HTMLButtonElement>("button")].find(
-        (el) => el.textContent?.trim() === "Open Data sources",
+        (el) => el.textContent?.trim() === "Configure data sources",
       )!;
       openDsBtn.click();
       await nextTick();
@@ -671,6 +779,10 @@ describe("Display-mode realtime sync, Stage bridge, dataService facet, and copy 
       expect(ui.getExposedDataService()!.getDeviceRealtime("conn-a", "pump-9").status).toBe(
         "ready",
       );
+      ui.store.setSelectedNodeIds(["pipe-1"]);
+      await nextTick();
+      expect(button(ui.container, "Data").getAttribute("aria-selected")).toBe("true");
+      expect(ui.container.querySelector(".ek-device-card")).toBeNull();
       const replacementDoc = createReadyDocument();
       ui.store.resetDocument(replacementDoc, "test");
       await flushAsync();

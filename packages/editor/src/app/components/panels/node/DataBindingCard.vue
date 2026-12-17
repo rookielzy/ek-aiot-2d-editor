@@ -4,6 +4,7 @@ import { Button } from "../../../../components/ui/button";
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
+import type { DiscoveredDeviceRealtimeProperty } from "@ek-aiot/2d-editor-core";
 import type { DataBindingItem } from "../../../../types/schema";
 import {
   useDataBindingDraft,
@@ -12,8 +13,7 @@ import {
 
 const props = defineProps<{
   nodeId: string;
-  deviceId: string;
-  connectionId?: string | null;
+  fields: readonly DiscoveredDeviceRealtimeProperty[];
   binding: DataBindingItem;
   enabled: boolean;
   onRemove: (bindingId: string) => void;
@@ -42,7 +42,7 @@ type FieldSpec = {
   step?: number;
   wide?: boolean;
 };
-const fields = computed<FieldSpec[]>(() => [
+const formatFields = computed<FieldSpec[]>(() => [
   { field: "propertyName", label: msg.value.propertyName },
   { field: "x", label: "X", type: "number" },
   { field: "y", label: "Y", type: "number" },
@@ -69,19 +69,34 @@ const fields = computed<FieldSpec[]>(() => [
         >{{ msg.remove }}</Button
       >
     </div>
-    <label class="block"
-      ><div :class="ui.fieldLabel">{{ msg.propertyId }}</div>
-      <input
-        :class="ui.input"
-        :disabled="!enabled"
-        :value="sessions.propertyId.value.value"
-        @input="sessions.propertyId.onInput(($event.target as HTMLInputElement).value)"
-        @blur="sessions.propertyId.onBlur()"
-        @keydown="sessions.propertyId.onKeydown($event)"
-    /></label>
+    <label class="block">
+      <div :class="ui.fieldLabel">{{ uiRuntime.messages.dataBindings.selectProperty }}</div>
+      <select
+        :class="ui.select"
+        :aria-label="uiRuntime.messages.dataBindings.selectProperty"
+        :disabled="!enabled || !fields.length"
+        :value="binding.propertyId"
+        @change="commitDiscrete('propertyId', ($event.target as HTMLSelectElement).value)"
+      >
+        <option
+          v-if="!fields.some((field) => field.key === binding.propertyId)"
+          :value="binding.propertyId"
+          disabled
+        >
+          {{ binding.propertyId || uiRuntime.messages.dataBindings.selectProperty }}
+        </option>
+        <option v-for="field in fields" :key="field.key" :value="field.key">
+          {{
+            field.source === "runningStatus"
+              ? uiRuntime.messages.dataSources.runningStatusLabel
+              : field.label
+          }}
+        </option>
+      </select>
+    </label>
     <div class="ek-binding-fields">
       <label
-        v-for="spec in fields"
+        v-for="spec in formatFields"
         :key="spec.field"
         class="block"
         :class="spec.wide ? 'ek-binding-field-wide' : ''"
