@@ -3,67 +3,16 @@ import { onTestFinished, afterEach, beforeEach, describe, expect, it, vi } from 
 
 import { createStage } from "../createStage";
 import { EditorMode, EditorTool } from "../types/interaction";
-import type { NodeInstance, PipeGeometryData } from "../types/schema";
+import {
+  device,
+  manualFrames,
+  measuredPipe,
+  overlay,
+  pipe,
+  stubCanvas,
+} from "./pipePlaybackFixture";
 
-beforeEach(() => {
-  const pixels = new Uint8ClampedArray(400);
-  pixels.fill(255);
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
-    this: HTMLCanvasElement,
-  ) {
-    const context: Partial<CanvasRenderingContext2D> = {
-      canvas: this,
-      getImageData: () => ({ data: pixels, width: 10, height: 10, colorSpace: "srgb" }),
-      measureText: () => ({ width: 40 }) as TextMetrics,
-    };
-    return new Proxy(context, {
-      get: (target, property) => Reflect.get(target, property) ?? vi.fn(),
-    }) as CanvasRenderingContext2D;
-  });
-});
-
-function device(): NodeInstance {
-  return {
-    id: "device",
-    type: "rect",
-    name: "Device",
-    visual: {
-      x: 20,
-      y: 20,
-      width: 100,
-      height: 60,
-      rotation: 90,
-      zIndex: 0,
-      scaleX: 2,
-      scaleY: 3,
-      opacity: 1,
-      visible: true,
-      fill: "#ffffff",
-      stroke: "#0f172a",
-      strokeWidth: 2,
-    },
-
-    businessData: {
-      dataBindings: [
-        {
-          id: "temp",
-          propertyId: "t",
-          propertyName: "温度",
-          format: { unit: "°C", precision: 1 },
-          relativeVisual: {
-            x: 5,
-            y: -20,
-            fontSize: 14,
-            fill: "#222",
-            align: "left",
-            fontFamily: "Arial",
-            visible: true,
-          },
-        },
-      ],
-    },
-  };
-}
+beforeEach(stubCanvas);
 
 function setup(withCommit = true) {
   const container = document.createElement("div");
@@ -105,59 +54,6 @@ function setup(withCommit = true) {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-function manualFrames() {
-  const pending = new Map<number, FrameRequestCallback>();
-  let nextId = 0;
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-    const id = nextId++;
-    pending.set(id, callback);
-    return id;
-  });
-  vi.stubGlobal("cancelAnimationFrame", (id: number) => pending.delete(id));
-  return {
-    pending,
-    frame(time: number) {
-      const callbacks = [...pending.values()];
-      pending.clear();
-      for (const callback of callbacks) callback(time);
-    },
-  };
-}
-
-function pipe(id: string, overrides: Partial<PipeGeometryData> = {}): NodeInstance {
-  return {
-    ...device(),
-    id,
-    type: "pipe_path",
-    businessData: { dataBindings: [] },
-    geometryData: {
-      kind: "pipe_path",
-      points: [
-        { x: 0, y: 0 },
-        { x: 100, y: 0 },
-      ],
-      cornerRadius: 0,
-      dashed: false,
-      arrowStart: false,
-      arrowEnd: true,
-      flowEnabled: true,
-      ...overrides,
-    },
-  };
-}
-
-const measuredPipe = pipe("measured", {
-  flowBinding: { connectionId: "station", deviceId: "pump", propertyId: "state" },
-  flowActiveValues: [1],
-  flowReverseValues: [2],
-  flowSpeedMode: "value",
-  flowSpeedBinding: { connectionId: "station", deviceId: "pump", propertyId: "speed" },
-});
-
-function overlay(stage: Konva.Stage, id: string) {
-  return stage.findOne<Konva.Group>("#" + id)!.findOne<Konva.Line>("Line")!;
-}
 
 describe("Stage pipe playback", () => {
   it("advances all pipes from one frame timestamp and preserves phase across speed and direction changes", () => {

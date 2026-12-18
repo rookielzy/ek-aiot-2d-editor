@@ -1,3 +1,8 @@
+import {
+  stubCanvas,
+  playbackDocument,
+  verifyPipePlayback,
+} from "../../../editor-core/src/__tests__/pipePlaybackFixture";
 import { act, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -138,23 +143,27 @@ beforeEach(() => {
 
 describe("ReactEditorShell layout, theme and canvas bridge", () => {
   it("lets the host pause and resume the same display without editing its document", async () => {
-    const controller = createEditorController();
-    const stage = createMockStageHandle();
-    vi.mocked(createStage).mockReturnValue(stage);
+    stubCanvas();
+    const core =
+      await vi.importActual<typeof import("@ek-aiot/2d-editor-core")>("@ek-aiot/2d-editor-core");
+    vi.mocked(createStage).mockImplementation(core.createStage);
+    const controller = createEditorController({ initialDocument: playbackDocument(createDoc()) });
     const before = controller.getSnapshot().document;
-    const display = (paused: boolean) => (
-      <ReactEditorShell
-        controller={controller}
-        mode="display"
-        layout="canvas-only"
-        motionPaused={paused}
-      />
-    );
-    const { root } = await render(display(true));
+    const { root, container } = await render(<></>);
     try {
-      expect(stage.setMotionPaused).toHaveBeenLastCalledWith(true);
-      await act(async () => root.render(display(false)));
-      expect(stage.setMotionPaused).toHaveBeenLastCalledWith(false);
+      await verifyPipePlayback(container, async (motionPaused, bindingValues) => {
+        await act(async () =>
+          root.render(
+            <ReactEditorShell
+              controller={controller}
+              mode="display"
+              layout="canvas-only"
+              motionPaused={motionPaused}
+              bindingValues={bindingValues}
+            />,
+          ),
+        );
+      });
       expect(controller.getSnapshot().document).toEqual(before);
     } finally {
       await act(async () => root.unmount());

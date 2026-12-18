@@ -88,6 +88,10 @@ export function createRuntimeDisplay(params: {
       : undefined;
   }
 
+  function syncClock(): void {
+    clock.setRunning(!paused && movingFlowOverlays.size > 0);
+  }
+
   function syncPipeFlowState(): void {
     if (destroyed) return;
     movingFlowOverlays.clear();
@@ -118,13 +122,13 @@ export function createRuntimeDisplay(params: {
       });
       if (velocity !== 0) movingFlowOverlays.set(overlay, velocity);
     }
-    clock.setRunning(!paused && movingFlowOverlays.size > 0);
+    syncClock();
   }
 
   function setMotionPaused(next: boolean): void {
     if (destroyed || paused === next || params.getMode() !== EditorMode.DISPLAY) return;
     paused = next;
-    clock.setRunning(!paused && movingFlowOverlays.size > 0);
+    syncClock();
   }
 
   function refreshBindingTexts(): void {

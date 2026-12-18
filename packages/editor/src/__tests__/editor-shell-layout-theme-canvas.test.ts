@@ -1,3 +1,8 @@
+import {
+  stubCanvas,
+  playbackDocument,
+  verifyPipePlayback,
+} from "../../../editor-core/src/__tests__/pipePlaybackFixture";
 import { createUuid } from "@ek-aiot/uuid";
 import {
   documentImportFixture,
@@ -11,6 +16,8 @@ import {
   EditorSchemaVersion,
   EditorMode,
   EditorLayout,
+  createStage,
+  type BindingValues,
   type EditorModeType,
   type EditorLayoutType,
   createDefaultCanvasConfig,
@@ -184,17 +191,19 @@ async function mountDatasetShell(options: DatasetShellOptions = {}) {
   const pinia = createPinia();
   setActivePinia(pinia);
   const store = createEditorStore(`dataset-contract-${createUuid()}`)();
-  const stage = createStageHandle();
-  createStageMock.mockReturnValue(stage);
+  createStageMock.mockReturnValue(createStageHandle());
   const container = document.createElement("div");
   document.body.append(container);
-  const state = reactive<{ mode: EditorModeType; layout: EditorLayoutType; motionPaused: boolean }>(
-    {
-      mode: EditorMode.EDIT,
-      layout: EditorLayout.FULL,
-      motionPaused: false,
-    },
-  );
+  const state = reactive<{
+    mode: EditorModeType;
+    layout: EditorLayoutType;
+    motionPaused: boolean;
+    bindingValues?: BindingValues;
+  }>({
+    mode: EditorMode.EDIT,
+    layout: EditorLayout.FULL,
+    motionPaused: false,
+  });
   const panelState = reactive({ panels });
   const panelsChanged = vi.fn();
   const app = createApp({
@@ -255,7 +264,6 @@ async function mountDatasetShell(options: DatasetShellOptions = {}) {
   };
   return {
     store,
-    stage,
     container,
     state,
     panelState,
@@ -1522,18 +1530,19 @@ it.each(importVersions)(
 );
 
 it("lets the host pause and resume the same display without editing its document", async () => {
+  stubCanvas();
+  createStageMock.mockImplementationOnce(createStage);
   const ui = await mountDatasetShell();
   try {
-    const { stage } = ui;
+    ui.store.resetDocument(playbackDocument(createDocument()), "test");
     const before = ui.store.exportDocument();
-    ui.state.mode = EditorMode.DISPLAY;
-    ui.state.layout = EditorLayout.CANVAS_ONLY;
-    ui.state.motionPaused = true;
-    await nextTick();
-    expect(stage.setMotionPaused).toHaveBeenLastCalledWith(true);
-    ui.state.motionPaused = false;
-    await nextTick();
-    expect(stage.setMotionPaused).toHaveBeenLastCalledWith(false);
+    await verifyPipePlayback(ui.container, async (motionPaused, bindingValues) => {
+      ui.state.mode = EditorMode.DISPLAY;
+      ui.state.layout = EditorLayout.CANVAS_ONLY;
+      ui.state.motionPaused = motionPaused;
+      ui.state.bindingValues = bindingValues;
+      await nextTick();
+    });
     expect(ui.store.exportDocument()).toEqual(before);
   } finally {
     ui.dispose();
