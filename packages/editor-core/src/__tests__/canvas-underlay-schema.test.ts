@@ -42,8 +42,8 @@ function withUnderlay(value: unknown): Record<string, unknown> {
   return document;
 }
 
-describe("canvas underlay schema v3/v4", () => {
-  it.each([1, 2])("migrates a v%i document to canonical v4 without an underlay", (version) => {
+describe("canvas underlay migration", () => {
+  it.each([1, 2])("migrates a v%i document to v6 without an underlay", (version) => {
     const legacy = buildDocumentJson(version);
     (legacy.canvas as Record<string, unknown>).underlay = underlay;
 
@@ -51,13 +51,13 @@ describe("canvas underlay schema v3/v4", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.schemaVersion).toBe(EditorSchemaVersion);
-    expect(result.value.schemaVersion).toBe(5);
+    expect(result.value.schemaVersion).toBe(6);
     expect(result.value.canvas).not.toHaveProperty("underlay");
     expect(result.value.dataSources).toEqual({ connections: {}, bindings: {} });
+    expect(parseEditorDocumentJson(JSON.stringify(result.value))).toEqual(result);
   });
 
-  it("preserves v3 canvas underlay while migrating to canonical v4", () => {
+  it("preserves v3 canvas underlay while migrating to v6", () => {
     const v3 = buildDocumentJson(3);
     (v3.canvas as Record<string, unknown>).underlay = underlay;
     v3.runtimeDatasets = [{ id: "legacy-ignored" }];
@@ -66,13 +66,14 @@ describe("canvas underlay schema v3/v4", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.schemaVersion).toBe(5);
+    expect(result.value.schemaVersion).toBe(6);
     expect(result.value.canvas.underlay).toEqual(underlay);
     expect(result.value.dataSources).toEqual({ connections: {}, bindings: {} });
     expect(result.value).not.toHaveProperty("runtimeDatasets");
+    expect(parseEditorDocumentJson(JSON.stringify(result.value))).toEqual(result);
   });
 
-  it("preserves v2 connection ports and topological connections when migrating to v3", () => {
+  it("preserves v2 connection ports and topological connections when migrating to v6", () => {
     const legacy = buildDocumentJson(2);
     legacy.nodes = [
       {
@@ -184,10 +185,11 @@ describe("canvas underlay schema v3/v4", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.schemaVersion).toBe(5);
+    expect(result.value.schemaVersion).toBe(6);
     expect(result.value.topologicalConnections).toEqual(legacy.topologicalConnections);
     expect(result.value.nodes[0]?.connectionPorts).toHaveLength(1);
     expect(result.value.canvas).not.toHaveProperty("underlay");
+    expect(parseEditorDocumentJson(JSON.stringify(result.value))).toEqual(result);
   });
 
   it("preserves opaque src verbatim and omits fileName when absent", () => {
@@ -210,7 +212,7 @@ describe("canvas underlay schema v3/v4", () => {
     expect(result.value.canvas.underlay).not.toHaveProperty("fileName");
   });
 
-  it.each([0, 6])("rejects unsupported schemaVersion %i", (version) => {
+  it.each([0, 7])("rejects unsupported schemaVersion %i", (version) => {
     const result = validateEditorDocument(buildDocumentJson(version));
     expect(result).toMatchObject({
       ok: false,

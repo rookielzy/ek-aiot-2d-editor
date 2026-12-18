@@ -1,6 +1,6 @@
-# 数据源与标准 IoT 设备接口协议（Schema v5）
+# 数据源与标准 IoT 设备接口协议（Schema v6）
 
-> 面向宿主应用与服务端对接方。说明 Schema v5 的数据源架构、宿主请求执行器与凭证安全边界、标准 HTTP JSON IoT 设备接口（`deviceList` / `deviceRealtime`）、实时轮询调度与 2D 画布消费契约。
+> 面向宿主应用与服务端对接方。说明 Schema v6 的数据源架构、宿主请求执行器与凭证安全边界、标准 HTTP JSON IoT 设备接口（`deviceList` / `deviceRealtime`）、实时轮询调度与 2D 画布消费契约。
 
 ## 1. 架构边界与安全模型
 

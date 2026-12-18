@@ -76,7 +76,7 @@ vi.mock("@ek-aiot/2d-editor", async () => {
     EditorLayout: { FULL: "full", CANVAS_ONLY: "canvas-only" },
     EditorLocale: { ZH_CN: "zh-CN", EN_US: "en-US" },
     EditorMode: { EDIT: "edit", PREVIEW: "preview", DISPLAY: "display" },
-    EditorSchemaVersion: 5,
+    EditorSchemaVersion: 6,
     EditorThemeMode: { SYSTEM: "system", LIGHT: "light", DARK: "dark" },
     MaterialCategory: { HVAC: "hvac", SENSOR: "sensor", BASIC_SHAPE: "basic_shape" },
     MaterialMergeStrategy: { APPEND: "append", REPLACE: "replace" },
@@ -95,7 +95,7 @@ vi.mock("@ek-aiot/2d-editor", async () => {
         ok: true,
         value: {
           ...value,
-          schemaVersion: 5,
+          schemaVersion: 6,
           topologicalConnections: [],
           dataSources: { connections: {}, bindings: {} },
         },
@@ -119,7 +119,7 @@ function findButtonByText(root: HTMLElement, text: string): HTMLButtonElement {
 }
 
 describe("playground core migration smoke", () => {
-  it("以 v5 设备样例启动，支持重置、展示与多实例切换", async () => {
+  it("以 v6 设备样例启动，支持重置、展示与多实例切换", async () => {
     mocked.storeMap.clear();
 
     const root = document.createElement("div");
@@ -144,7 +144,7 @@ describe("playground core migration smoke", () => {
 
       expect(mocked.storeMap.get("playground-main")?.resetDocument).toHaveBeenCalledWith(
         expect.objectContaining({
-          schemaVersion: 5,
+          schemaVersion: 6,
           dataSources: expect.objectContaining({
             bindings: expect.objectContaining({
               pump: expect.objectContaining({ deviceId: "pump-1" }),
@@ -172,7 +172,7 @@ describe("playground core migration smoke", () => {
       findButtonByText(root, "Load topology fixture").click();
       expect(mocked.storeMap.get("playground-main")?.resetDocument).toHaveBeenCalledWith(
         expect.objectContaining({
-          schemaVersion: 5,
+          schemaVersion: 6,
           nodes: expect.arrayContaining([
             expect.objectContaining({ id: "pump", connectionPorts: expect.any(Array) }),
             expect.objectContaining({ id: "tank", connectionPorts: expect.any(Array) }),

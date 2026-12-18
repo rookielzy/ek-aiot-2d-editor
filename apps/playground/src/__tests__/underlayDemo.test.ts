@@ -16,7 +16,7 @@ import {
 } from "../../../shared/underlayDemo";
 
 describe("playground sample floorplan demo", () => {
-  it("produces a valid schema v5 document with sample PDF underlay", () => {
+  it("produces a valid schema v6 document with sample PDF underlay", () => {
     const doc = createSampleFloorplanDocument();
 
     const parsed = parseEditorDocumentJson(JSON.stringify(doc));
@@ -73,7 +73,7 @@ describe("playground sample floorplan demo", () => {
     expect(cadA0Raw).toContain("%%EOF");
   });
 
-  it("produces a valid schema v5 document with a broken underlay URL for recovery acceptance", () => {
+  it("produces a valid schema v6 document with a broken underlay URL for recovery acceptance", () => {
     const doc = createBrokenUnderlayDocument();
     const parsed = parseEditorDocumentJson(JSON.stringify(doc));
     expect(parsed.ok).toBe(true);

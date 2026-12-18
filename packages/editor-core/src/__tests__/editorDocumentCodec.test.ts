@@ -122,7 +122,7 @@ function buildDataSources(): Record<string, unknown> {
 }
 
 describe("parseEditorDocumentJson", () => {
-  it("将 v1 文档迁移为无端口快照、空拓扑集合与空 dataSources 的 canonical v4", () => {
+  it("将 v1 文档迁移为无端口快照、空拓扑集合与空 dataSources 的 v6 文档", () => {
     const legacy = buildValidDocument();
     legacy.schemaVersion = 1;
     delete legacy.topologicalConnections;
@@ -132,7 +132,7 @@ describe("parseEditorDocumentJson", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    expect(result.value.schemaVersion).toBe(5);
+    expect(result.value.schemaVersion).toBe(6);
     expect(result.value.topologicalConnections).toEqual([]);
     expect(result.value.dataSources).toEqual({ connections: {}, bindings: {} });
     expect(result.value).not.toHaveProperty("runtimeDatasets");
@@ -360,7 +360,7 @@ describe("parseEditorDocumentJson", () => {
     expect(result.error).toContain("topologicalConnections");
   });
 
-  it("保留 BOM、首尾空白、未知字段并初始化 canonical dataSources", () => {
+  it("接受 BOM 和首尾空白，忽略普通扩展字段并初始化 dataSources", () => {
     const doc = buildValidDocument();
     doc.ignored = { nested: true };
 
@@ -372,14 +372,15 @@ describe("parseEditorDocumentJson", () => {
     expect(result.value).not.toHaveProperty("ignored");
   });
 
-  it("能解析合法文档并保留关键字段", () => {
-    const input = JSON.stringify(buildValidDocument());
-    const result = parseEditorDocumentJson(input);
+  it("v5 升至 v6 时保留未关联设备的测点，重开时不再执行 v4 的清理", () => {
+    const result = parseEditorDocumentJson(
+      JSON.stringify({ ...buildValidDocument(), schemaVersion: 5 }),
+    );
     expect(result.ok).toBe(true);
 
     if (!result.ok) return;
 
-    expect(result.value.schemaVersion).toBe(EditorSchemaVersion);
+    expect(result.value.schemaVersion).toBe(6);
     expect(result.value.canvas.fixedSize).toEqual({ width: 1280, height: 720 });
     expect(result.value.nodes).toHaveLength(1);
 
@@ -388,9 +389,10 @@ describe("parseEditorDocumentJson", () => {
     expect(node?.businessData).not.toHaveProperty("deviceInfo");
     expect(node?.businessData.dataBindings[0]?.propertyId).toBe("temp");
     expect(result.value.dataSources).toEqual({ connections: {}, bindings: {} });
+    expect(parseEditorDocumentJson(JSON.stringify(result.value))).toEqual(result);
   });
 
-  it("自动将 v4 文档无损迁移到 v5：保留已绑定节点测点并静默剥离历史规则、deviceInfo、孤立测点与旧管道键", () => {
+  it("按 v5 规则将 v4 文档迁移到 v6：保留已绑定节点测点并静默剥离历史规则、deviceInfo、孤立测点与旧管道键", () => {
     const v4Doc = buildValidDocument();
     v4Doc.schemaVersion = 4;
     v4Doc.dataSources = buildDataSources();
@@ -481,7 +483,7 @@ describe("parseEditorDocumentJson", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    expect(result.value.schemaVersion).toBe(5);
+    expect(result.value.schemaVersion).toBe(6);
     expect(result.value.dataSources.connections["conn-1"]).toBeDefined();
     expect(result.value.dataSources.bindings["node-1"]?.deviceId).toBe("device-1");
     // Bound node keeps its dataBindings, runtimeStyle and deviceInfo are stripped
@@ -503,10 +505,12 @@ describe("parseEditorDocumentJson", () => {
     });
     expect(pipeNode?.geometryData).not.toHaveProperty("flowBindingKey");
     expect(pipeNode?.geometryData).not.toHaveProperty("flowSpeedBindingKey");
+    expect(parseEditorDocumentJson(JSON.stringify(result.value))).toEqual(result);
   });
 
   it("v5 严格校验管道 flowBinding / flowSpeedBinding 引用连接存在及标识合法性", () => {
     const doc = buildValidDocument();
+    doc.schemaVersion = 5;
     doc.dataSources = buildDataSources();
     const pipe: Record<string, unknown> = {
       id: "pipe-v5",
@@ -668,6 +672,25 @@ describe("parseEditorDocumentJson", () => {
 
     expect(result.error).toBe("Missing field: canvas");
   });
+
+  it.each(["motion", "canvas.motion", "nodes[0].motion"])(
+    "拒绝无法无损保存的 v6 配置 %s",
+    (path) => {
+      const input = buildValidDocument();
+      const node = (input.nodes as Record<string, unknown>[])[0]!;
+      const target = path === "motion" ? input : path === "canvas.motion" ? input.canvas : node;
+      Object.assign(target as object, { motion: { rules: [{ id: "future" }] } });
+
+      expect(validateEditorDocument(input)).toMatchObject({
+        ok: false,
+        error: { category: "unsupported-schema", path },
+      });
+      expect(parseEditorDocumentJson(JSON.stringify(input))).toEqual({
+        ok: false,
+        error: `Unsupported field: ${path}`,
+      });
+    },
+  );
 
   it("非法 schemaVersion 时返回 Unsupported schemaVersion 错误", () => {
     const invalid = buildValidDocument();

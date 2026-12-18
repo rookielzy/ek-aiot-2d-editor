@@ -230,11 +230,11 @@ const uiMessages: StageUiMessages = {
 };
 ```
 
-## 7. 数据源接入（Schema v5：`ReactEditorShell` 与 core-only）
+## 7. 数据源接入（Schema v6：`ReactEditorShell` 与 core-only）
 
 ### 7.1 `ReactEditorShell` 注入执行器与凭证（推荐）
 
-`ReactEditorShell` 与 Vue `EditorShell` 共享同一套 Schema v5 数据源契约（ADR-0069、ADR-0077、ADR-0078）：核心包不内置 `fetch`，宿主传入 `dataRequestExecutor`、`dataCredentials`、`dataAuthRevision` 与可选 `dataMaxResponseBytes`，并可通过 `shellRef` 或扩展上下文的 `dataService` 只读订阅节点实时数据：
+`ReactEditorShell` 与 Vue `EditorShell` 共享同一套 Schema v6 数据源契约（ADR-0069、ADR-0077、ADR-0078）：核心包不内置 `fetch`，宿主传入 `dataRequestExecutor`、`dataCredentials`、`dataAuthRevision` 与可选 `dataMaxResponseBytes`，并可通过 `shellRef` 或扩展上下文的 `dataService` 只读订阅节点实时数据：
 
 ```tsx
 import { useRef, useState } from "react";
@@ -627,6 +627,6 @@ export function FloorplanEditorPage() {
 
 ### 4. 版本兼容
 
-读入 v1–v5 后统一保存为 v5。v3 起保留底图，v4 起保留有效数据源和设备绑定。旧版本无法读取 v5，分发新文档前先升级全部消费端。旧手填关系和管道字符串需要重新绑定，详见 [迁移规则](./schema.md#schema-版本)。
+读入 v1–v6 后统一保存为 v6。v3 起保留底图，v4 起保留有效数据源和设备绑定。保存前先升级全部读取端并备份原图。旧手填关系和管道字符串需要重新绑定，详见 [迁移规则](./schema.md#schema-版本)。
 
 更多细节见 [Vue 集成指南 · 画布底图接入](./integration.md#画布底图接入)、[数据结构与 Schema](./schema.md#画布底图canvasunderlay) 与 [FAQ](./faq.md)。

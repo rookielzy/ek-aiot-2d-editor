@@ -59,7 +59,7 @@
 排查：
 
 - 看错误信息里的 path（例如 `nodes[3].visual.width`、`canvas.underlay.opacity`、`dataSources.connections.conn-1.baseUrl`）
-- 当前导入 v1–v5，保存为 v5。先升级所有读取端，再保存升级后的文档。检查节点及管道引用的连接是否存在，详见 [迁移说明](./schema.md#schema-版本)。
+- 当前导入 v1–v6，保存为 v6。先升级所有读取端并备份原图，再另存新文档。检查节点及管道引用的连接是否存在，详见 [迁移说明](./schema.md#schema-版本)。
 
 代码落点：`packages/editor-core/src/utils/editorDocumentCodec.ts`
 

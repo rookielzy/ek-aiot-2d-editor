@@ -57,7 +57,7 @@ export function createDefaultCanvasConfig(): CanvasConfig {
   };
 }
 
-/** Projects an unknown value onto canonical schema v5 and returns path-aware diagnostics. */
+/** Projects an unknown value onto the current schema and returns path-aware diagnostics. */
 export function validateEditorDocument(value: unknown): EditorDocumentValidationResult {
   return decodeEditorDocumentValue(value);
 }

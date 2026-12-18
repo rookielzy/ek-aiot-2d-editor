@@ -7,7 +7,7 @@
 - Canvas Engine（Konva）：只管渲染与交互临时态；通过 callback 回流 patch 到 store/controller
 - `CanvasHost`：桥接层；监听文档快照与运行态遥测 → 推送到 stage；stage → 回调 patch 给 store/controller
 - `mode / layout / hotkeys / bindingValues / dataRequestExecutor / dataCredentials / dataAuthRevision / dataMaxResponseBytes / storeId / theme / locale / messages / materials / materialMergeStrategy`：宿主运行态输入；不进 `EditorDocument`
-- `dataSources`（`connections` + `bindings`）：文档级数据源连接与节点设备绑定定义；进 `EditorDocument`（Schema v5），但明文密钥、测试参数覆盖值、实时遥测与 `bindingValues` 不进文档
+- `dataSources`（`connections` + `bindings`）：文档级数据源连接与节点设备绑定定义；进 `EditorDocument`（Schema v6），但明文密钥、测试参数覆盖值、实时遥测与 `bindingValues` 不进文档
 
 ## core 与 editor 分层
 
@@ -81,7 +81,7 @@ flowchart LR
 - Store / Controller：唯一“权威状态”（JSON）；Vue 可按 `storeId` 解析为 scoped instance
 - Stage：Konva 实例 + 手势状态 + 文本编辑 overlay（不可序列化）
 - `bindingValues`：宿主 runtime-only 输入；不进 store，不进 `EditorDocument`
-- `dataSources`：文档级连接与节点设备绑定状态（Schema v5）；参与导入导出、历史快照、删除级联与剪贴板连接去重
+- `dataSources`：文档级连接与节点设备绑定状态（Schema v6）；参与导入导出、历史快照、删除级联与剪贴板连接去重
 - 宿主执行器与凭证密钥：由宿主通过 `dataRequestExecutor` / `dataCredentials` / `dataAuthRevision` 注入，绝不进入 store、history 或导出 JSON
 - `storeId`：宿主 runtime-only 输入；仅决定当前 `EditorShell` 绑定哪一个 editor store instance
 - `theme / locale / messages`：宿主 runtime-only 输入；由 `EditorShell` 解析后通过 UI runtime context 下发
@@ -89,7 +89,7 @@ flowchart LR
 - 回流只用 patch（例如 `{id, {x,y,width,height,...}}`），不回传 Konva 实例
 - readonly 的 root-cause 修复点不在 store，而在 `CanvasHost/createStage` 与壳层 `context.edit` 的回流总闸
 
-## 数据源架构（Schema v5，Vue / React 双壳层一致）
+## 数据源架构（Schema v6，Vue / React 双壳层一致）
 
 Vue 与 React 壳层在编辑态均通过左侧图标栏与顶部工具栏的“数据源”入口切换左侧 `DataSourcesPanel`，并以壳层根内原生 `<dialog>` 承载连接配置（`DataConnectionForm`）与标准接口测试器（`DataQueryTester`）：
 

@@ -1252,6 +1252,13 @@ function validatePipeDataBindings(
   });
 }
 
+// Reserve the v6 motion fields until this reader can round-trip their contents.
+function rejectUnsupportedMotion(value: JsonValue, path: string): void {
+  if (!isJsonObject(value) || getField(value, "motion") === undefined) return;
+  const field = pathKey(path, "motion");
+  fail("unsupported-schema", field, `Unsupported field: ${field}`);
+}
+
 export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidationResult {
   try {
     const root = value as JsonValue;
@@ -1264,6 +1271,7 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       schemaVersion !== 2 &&
       schemaVersion !== 3 &&
       schemaVersion !== 4 &&
+      schemaVersion !== 5 &&
       schemaVersion !== EditorSchemaVersion
     ) {
       fail("unsupported-schema", "schemaVersion", `Unsupported schemaVersion: ${schemaVersion}`);
@@ -1272,12 +1280,19 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
     const hasUnderlay = schemaVersion >= 3;
     const hasDataSources = schemaVersion >= 4;
 
-    const canvas = parseCanvas(requireField(root, "canvas", ""), "canvas", hasUnderlay);
+    const canvasValue = requireField(root, "canvas", "");
+    if (schemaVersion >= 6) {
+      rejectUnsupportedMotion(root, "");
+      rejectUnsupportedMotion(canvasValue, "canvas");
+    }
+    const canvas = parseCanvas(canvasValue, "canvas", hasUnderlay);
     const nodesValue = requireField(root, "nodes", "");
     const nodesArray = requireArray(nodesValue, "nodes");
-    const nodes = nodesArray.map((node, index) =>
-      parseNodeInstance(node, pathIndex("nodes", index), hasTopology),
-    );
+    const nodes = nodesArray.map((node, index) => {
+      const path = pathIndex("nodes", index);
+      if (schemaVersion >= 6) rejectUnsupportedMotion(node, path);
+      return parseNodeInstance(node, path, hasTopology);
+    });
     assertUniqueIds(nodes, "nodes");
     let topologicalConnections: TopologicalConnection[] = [];
     if (hasTopology) {
@@ -1294,7 +1309,8 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       : createEmptyDataSources();
     validatePipeDataBindings(nodes, dataSources);
 
-    if (schemaVersion < EditorSchemaVersion) {
+    // Only pre-v5 measurements relied on the retired deviceInfo ownership model.
+    if (schemaVersion < 5) {
       for (const node of nodes) {
         if (
           node.businessData.dataBindings.length > 0 &&

@@ -218,7 +218,7 @@ export interface TopologicalConnection {
   routeNodeId: string;
 }
 
-export const EditorSchemaVersion = 5 as const;
+export const EditorSchemaVersion = 6 as const;
 export type EditorSchemaVersion = typeof EditorSchemaVersion;
 
 export interface EditorDocument {

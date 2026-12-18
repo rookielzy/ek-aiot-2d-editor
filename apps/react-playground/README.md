@@ -28,7 +28,7 @@ React playground 已把 `/local-api` 代理到 `http://127.0.0.1:4310`（去除 
 `ReactEditorShell` 注入参考 `dataRequestExecutor`、`dataCredentials`（`local-bearer` / `local-api-key`）
 与 `dataAuthRevision`。
 
-默认 v5 样例已连接 `/local-api`。启动 `pnpm dev:data-source-server` 后选中循环泵，勾选压力并拖动测点。管道用 Pump 1 的运行状态控制方向，用温度数值演示速度映射。切换到 `display` 可看实时更新。
+默认 v6 样例已连接 `/local-api`。启动 `pnpm dev:data-source-server` 后选中循环泵，勾选压力并拖动测点。管道用 Pump 1 的运行状态控制方向，用温度数值演示速度映射。切换到 `display` 可看实时更新。
 
 ## 说明
 

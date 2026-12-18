@@ -60,14 +60,15 @@
   - 编辑器组件：`packages/editor/src/app/**`
   - playground 示例：`apps/playground/src/styles/tailwind.css`
 
-## D6：Schema 版本策略（已演进至 v5）
+## D6：Schema 版本策略（已演进至 v6）
 
 - 演进历程：
   - v1 → v2：端口快照、独立拓扑连接与一对一连接路径需要可判别的文档边界（ADR-0058、ADR-0059）。
   - v2 → v3：引入画布底图 `canvas.underlay`；为了防止旧版编辑器静默丢弃未知字段导致数据丢失，将 canonical 版本升至 v3（ADR-0072、ADR-0075）。
   - v3 → v4：以 `EditorDocument.dataSources = { connections, bindings }` 取代旧版 `runtimeDatasets`，并引入宿主请求执行器与标准 IoT 设备接口契约（ADR-0077）。
   - v4 → v5：组件的唯一设备归属在 `dataSources.bindings`，管道方向和速度各自引用完整数据项。移除独立目录、手填入口和运行态视觉规则。
-- 读入 v1–v5 后只导出 v5。迁移保留有效 v4 绑定与测点，舍弃无法判断归属的历史引用。见 [Schema](./schema.md) 和 [ADR-0078](./adr/0078-schema-v5-unified-data-binding-and-visual-rules-removal.md)。
+  - v5 → v6：保留画布、拓扑、测点与管道配置。遇到无法无损重开的预留动效字段时拒绝导入。
+- 读入 v1–v6 后只导出 v6。迁移保留有效 v4 绑定与测点，舍弃无法判断归属的历史引用。见 [Schema](./schema.md) 和 [ADR-0078](./adr/0078-schema-v5-unified-data-binding-and-visual-rules-removal.md)。
 
 ## D7：数据源采用宿主注入执行器与标准 IoT 设备接口（v4 起）
 

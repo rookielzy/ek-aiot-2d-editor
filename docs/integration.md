@@ -96,7 +96,7 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - 标准 HTTP JSON IoT 数据源架构、宿主执行器契约与 wire contract，见 `./data-protocol.md`
 - 若当前文档已配置 `EditorDocument.dataSources` 并将节点绑定至数据源连接，且宿主传入了 `dataRequestExecutor`，`EditorShell mode="display"` 会自动订阅已绑定连接的 `deviceRealtime`，并与外部 `bindingValues` 叠加（同节点同测点实时接口值优先；多连接同 `deviceId` 自动按节点隔离）
 
-#### 4.4.1 使用文档内数据源与宿主请求执行器（Schema v5）
+#### 4.4.1 使用文档内数据源与宿主请求执行器（Schema v6）
 
 编辑态通过左侧图标栏或顶部工具栏的“数据源”入口打开左侧数据源面板，将连接与标准 `deviceList` / `deviceRealtime` 接口保存到 `EditorDocument.dataSources.connections`，并在节点右侧“设备绑定”中将节点绑定保存到 `EditorDocument.dataSources.bindings`。
 
@@ -505,9 +505,9 @@ const useEditorBStore = createEditorStore("editor-b");
 - 宿主若同时使用 `<EditorShell store-id="editor-a" />`，两边会绑定到同一实例 store
 - 不需要额外创建私有 Pinia；仍使用宿主 app 已注入的 Pinia
 
-### 5.6 Schema v5、迁移与拓扑连接集成
+### 5.6 Schema v6、迁移与拓扑连接集成
 
-宿主通过 `parseEditorDocumentJson()` 导入 v1–v5，导出统一为 v5。v1 初始化空拓扑，v1–v3 初始化空数据源。迁移不会推断端口、拓扑或设备归属，见 [Schema](./schema.md)。
+宿主通过 `parseEditorDocumentJson()` 导入 v1–v6，导出统一为 v6。v1 初始化空拓扑，v1–v3 初始化空数据源。迁移不会推断端口、拓扑或设备归属，见 [Schema](./schema.md)。
 
 `MaterialItem.connectionPorts` 只为新实例提供默认端口定义。实例创建时会把有效定义复制到
 `NodeInstance.connectionPorts`；从此文档内的实例快照是端口几何、兼容性和拓扑解析的唯一
@@ -1059,6 +1059,6 @@ const resolveUnderlaySrc: ResolveUnderlaySrc = async (src) => {
 
 ### 4. 版本兼容
 
-读入 v1–v5 后统一保存为 v5。v3 起保留底图，v4 起保留有效数据源和设备绑定。旧版本无法读取 v5，分发新文档前先升级全部消费端。旧手填关系和管道字符串需要重新绑定，详见 [迁移规则](./schema.md#schema-版本)。
+读入 v1–v6 后统一保存为 v6。v3 起保留底图，v4 起保留有效数据源和设备绑定。保存前先升级全部读取端并备份原图。旧手填关系和管道字符串需要重新绑定，详见 [迁移规则](./schema.md#schema-版本)。
 
 详细字段与校验规则见 `./schema.md#画布底图canvasunderlay`；常见问题排查（worker 加载失败、CORS、文档变大等）见 `./faq.md`。

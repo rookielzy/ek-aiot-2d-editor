@@ -228,7 +228,7 @@ try:
             expect(shell.locator('[data-shell-toggle="data"]')).to_be_visible()
 
             final = page.evaluate('window.shellAcceptance.documents()[0]')
-            assert final['schemaVersion'] == 5
+            assert final['schemaVersion'] == 6
             assert final['nodes'][0]['businessData']['dataBindings'] == source['nodes'][0]['businessData']['dataBindings']
             assert 'deviceInfo' not in final['nodes'][0]['businessData']
             binding = final['dataSources']['bindings'][probe_id]

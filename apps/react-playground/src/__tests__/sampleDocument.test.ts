@@ -13,7 +13,7 @@ import {
 } from "../sampleDocument";
 
 describe("react playground sample document", () => {
-  it("creates a serializable schema v5 document with representative nodes", () => {
+  it("creates a serializable schema v6 document with representative nodes", () => {
     const doc = createSampleDocument();
 
     expect(doc.schemaVersion).toBe(EditorSchemaVersion);

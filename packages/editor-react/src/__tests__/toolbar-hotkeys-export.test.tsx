@@ -653,7 +653,7 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
   });
 });
 
-it.each([1, 2, 3, 4])(
+it.each([1, 2, 3, 4, 5, 6])(
   "public shell imports v%s and exports real clipboard/history edits",
   async (version) => {
     const controller = createEditorController({ initialDocument: createDoc() });
@@ -665,15 +665,15 @@ it.each([1, 2, 3, 4])(
       />,
     );
     const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
-    const v4Doc = createDoc([createRectNode({ id: "imported" })]);
+    const doc = createDoc([createRectNode({ id: "imported" })]);
     const source: Record<string, unknown> =
       version === 1
         ? JSON.parse(createV1VisualPipeFixtureJson())
-        : version === 2
-          ? { ...v4Doc, schemaVersion: 2 }
-          : version === 3
-            ? { ...v4Doc, schemaVersion: 3 }
-            : { ...v4Doc };
+        : {
+            ...doc,
+            schemaVersion: version,
+            dataSources: version >= 4 ? doc.dataSources : undefined,
+          };
     const selectedId = (source.nodes as EditorDocument["nodes"])[0]!.id;
     const load = async (text: string) => {
       Object.defineProperty(input, "files", {
@@ -737,6 +737,11 @@ it.each([1, 2, 3, 4])(
       await load("bad json");
       expect(controller.exportDocument()).toEqual(edited);
       expect(container.querySelector('[role="alert"]')?.textContent).toContain("导入失败");
+      await load(JSON.stringify({ ...source, schemaVersion: 7 }));
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        "Unsupported schemaVersion: 7",
+      );
+      expect(controller.exportDocument()).toEqual(edited);
     } finally {
       await act(async () => root.unmount());
       container.remove();

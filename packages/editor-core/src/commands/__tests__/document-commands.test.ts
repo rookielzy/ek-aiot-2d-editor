@@ -115,6 +115,33 @@ describe("document replacement command", () => {
     vi.restoreAllMocks();
   });
 
+  it("reopens v5 bindings and pipe controls as v6 without host or playback state", () => {
+    const expected = buildReplacementDocument();
+    expected.dataSources.connections["conn-1"]!.auth = { kind: "bearer", credentialRef: "plant" };
+    const source = {
+      ...expected,
+      schemaVersion: 5,
+      credentials: { plant: "private-token" },
+      bindingValues: { "device-1:temperature": 32 },
+      player: { frame: 42, playhead: 1000 },
+      viewerPreferences: { paused: true },
+      nodes: expected.nodes.map((node) => ({ ...node, runtimeStyle: { visualRules: [] } })),
+    };
+    const imported = packageRoot.parseEditorDocumentJson(JSON.stringify(source));
+    if (!imported.ok) throw new Error(imported.error);
+    const editor = packageRoot.createHeadlessEditor({ initialDocument: buildDocument() });
+    expect(editor.execute(createReplaceDocumentCommand(imported.value)).status).toBe("changed");
+    expect(editor.undo().status).toBe("changed");
+    expect(editor.exportDocument()).toEqual(buildDocument());
+    expect(editor.redo().status).toBe("changed");
+    const saved = editor.exportDocument();
+    expect(saved).toEqual({ ...expected, schemaVersion: 6 });
+    expect(packageRoot.parseEditorDocumentJson(JSON.stringify(saved))).toEqual({
+      ok: true,
+      value: saved,
+    });
+  });
+
   it("issues one undoable document.replace command for a complete document", () => {
     const initial = buildDocument();
     const replacement = buildReplacementDocument();
@@ -264,7 +291,7 @@ describe("document replacement command", () => {
     const before = manager.getSnapshot();
 
     const unsupported = buildReplacementDocument();
-    Reflect.set(unsupported, "schemaVersion", 6);
+    Reflect.set(unsupported, "schemaVersion", 7);
     const blankId = buildReplacementDocument();
     blankId.nodes[0]!.id = "   ";
     const duplicateId = buildReplacementDocument();

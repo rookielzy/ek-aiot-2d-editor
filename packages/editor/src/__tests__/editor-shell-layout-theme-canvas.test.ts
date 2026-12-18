@@ -1425,7 +1425,7 @@ it("commits pipe color and width through appearance commands and cancels invalid
   }
 });
 
-it.each([1, 2, 3, 4])(
+it.each([1, 2, 3, 4, 5, 6])(
   "imports v%s, edits with clipboard/history and exports through the public shell",
   async (version) => {
     const ui = await mountDatasetShell({
@@ -1437,20 +1437,14 @@ it.each([1, 2, 3, 4])(
     const doc = createDocument();
     doc.nodes = [doc.nodes[0]!];
     doc.topologicalConnections = [];
-    const v3Doc: Record<string, unknown> = {
-      schemaVersion: doc.schemaVersion,
-      canvas: doc.canvas,
-      nodes: doc.nodes,
-      topologicalConnections: doc.topologicalConnections,
-    };
     const source: Record<string, unknown> =
       version === 1
         ? JSON.parse(createV1VisualPipeFixtureJson())
-        : version === 2
-          ? { ...v3Doc, schemaVersion: 2 }
-          : version === 3
-            ? { ...v3Doc, schemaVersion: 3 }
-            : { ...doc };
+        : {
+            ...doc,
+            schemaVersion: version,
+            dataSources: version >= 4 ? doc.dataSources : undefined,
+          };
     const selectedId = (source.nodes as EditorDocument["nodes"])[0]!.id;
     const input = ui.container.querySelector<HTMLInputElement>('input[type="file"]')!;
     const load = async (text: string) => {
@@ -1514,6 +1508,11 @@ it.each([1, 2, 3, 4])(
       await load("invalid json");
       expect(ui.store.exportDocument()).toEqual(edited);
       expect(ui.container.querySelector('[role="alert"]')?.textContent).toContain("导入失败");
+      await load(JSON.stringify({ ...source, schemaVersion: 7 }));
+      expect(ui.container.querySelector('[role="alert"]')?.textContent).toContain(
+        "Unsupported schemaVersion: 7",
+      );
+      expect(ui.store.exportDocument()).toEqual(edited);
     } finally {
       ui.dispose();
       vi.restoreAllMocks();

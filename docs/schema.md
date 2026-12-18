@@ -5,16 +5,23 @@
 
 ## Schema 版本
 
-- `EditorSchemaVersion = 5`，`parseEditorDocumentJson()` 接受 v1–v5，成功后统一输出 v5。旧版编辑器会拒绝 v5，请先升级所有读取端。
+`EditorSchemaVersion = 6`。`parseEditorDocumentJson()` 可读取 v1–v6，成功后统一输出 v6。无通用动效的规范 v5 文档只改变版本号。
+
+**升级顺序**　先升级 Vue、React 和所有读取文档的宿主、服务及离线工具。备份原始 JSON，再用新版本另存并在另一端重开，核对底图、拓扑、测点和管道后再替换原件。旧版读端会拒绝 v6。回退时恢复备份，切勿手改版本号。导入遇到未知版本会返回 `unsupported-schema`，宿主应保留当前文档并停止覆盖保存。
+
+v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-and-visual-rules-removal.md)，再与原生 v5 一起升至 v6。
+
 - v1 初始化空拓扑且不推断端口。v2 起要求显式提供 `topologicalConnections`。v3 起保留可选底图。v1–v3 忽略旧 `runtimeDatasets` 并初始化空数据源。
-- v4 保留合法连接、节点绑定及对应测点。v4/v5 缺少 `dataSources` 时补空集合。旧文档中无设备归属的测点清空，`businessData.deviceInfo` 和 `runtimeStyle` 被忽略。
-- 旧管道的 `flowBindingKey` 和 `flowSpeedBindingKey` 无法确定连接，导入时丢弃。动画开关、方向值与速度配置保留。详见 [ADR-0078](./adr/0078-schema-v5-unified-data-binding-and-visual-rules-removal.md)。
+- v4 保留合法连接、节点绑定及对应测点。v4–v6 缺少 `dataSources` 时补空集合。只有 v1–v4 会清空无设备归属的测点。各版本均忽略 `businessData.deviceInfo` 和 `runtimeStyle`。
+- 旧管道的 `flowBindingKey` 和 `flowSpeedBindingKey` 无法确定连接，导入时丢弃。动画开关、方向值与速度配置保留。v5 已有的 `flowBinding` 与 `flowSpeedBinding` 保留完整引用。
+
+**分期兼容**　v6 为文档根、`canvas` 和 `nodes[]` 预留 `motion` 字段。当前读端遇到任一字段会以 `unsupported-schema` 拒绝导入并指出路径。后续动效配置须放入这些字段，先交付能校验、复制、撤销和无损重开的读端，再启用写入。若旧读端无法识别或拒绝新增配置，必须升级 Schema 版本。普通未知字段仍会被过滤，不可用于保存作者配置。
 
 ## 顶层文档：`EditorDocument`
 
 字段：
 
-- `schemaVersion: 5`
+- `schemaVersion: 6`
 - `canvas: CanvasConfig`
 - `nodes: NodeInstance[]`
 - `topologicalConnections: TopologicalConnection[]`
@@ -26,6 +33,7 @@
 - history（undo/redo）
 - clipboard
 - `bindingValues` 真实值与实时遥测响应
+- 播放头、当前帧、计时器、临时试播和观看偏好
 - 明文 Bearer Token / API Key 密钥（仅保存 `credentialRef`）、测试参数会话覆盖值与瞬态 `deviceName` 缓存
 
 ## 画布：`CanvasConfig`
@@ -206,7 +214,7 @@ material 定义变化不会修改、补全或重新解释已保存节点的端�
 
 ## 数据源与设备绑定：`dataSources`
 
-`dataSources` 是 Schema v5 的规范顶层字段（ADR-0077、ADR-0078），保存文档级 HTTP JSON 数据源连接定义与节点设备绑定关系。文档中绝不保存明文密钥、实时遥测数据、测试参数会话覆盖值或瞬态设备名称缓存。
+`dataSources` 是 Schema v6 的规范顶层字段（ADR-0077、ADR-0078），保存文档级 HTTP JSON 数据源连接定义与节点设备绑定关系。文档中绝不保存明文密钥、实时遥测数据、测试参数会话覆盖值或瞬态设备名称缓存。
 
 ```ts
 interface EditorDataSources {
@@ -305,7 +313,7 @@ interface EditorDataSources {
 
 ```json
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "canvas": {
     "sizeMode": "fit",
     "fixedSize": { "width": 1920, "height": 1080 },
