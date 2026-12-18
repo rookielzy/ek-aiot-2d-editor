@@ -1279,9 +1279,10 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
     const hasTopology = schemaVersion >= 2;
     const hasUnderlay = schemaVersion >= 3;
     const hasDataSources = schemaVersion >= 4;
+    const hasReservedMotionFields = schemaVersion >= 6;
 
     const canvasValue = requireField(root, "canvas", "");
-    if (schemaVersion >= 6) {
+    if (hasReservedMotionFields) {
       rejectUnsupportedMotion(root, "");
       rejectUnsupportedMotion(canvasValue, "canvas");
     }
@@ -1290,7 +1291,7 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
     const nodesArray = requireArray(nodesValue, "nodes");
     const nodes = nodesArray.map((node, index) => {
       const path = pathIndex("nodes", index);
-      if (schemaVersion >= 6) rejectUnsupportedMotion(node, path);
+      if (hasReservedMotionFields) rejectUnsupportedMotion(node, path);
       return parseNodeInstance(node, path, hasTopology);
     });
     assertUniqueIds(nodes, "nodes");

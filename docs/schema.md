@@ -7,7 +7,9 @@
 
 `EditorSchemaVersion = 6`。`parseEditorDocumentJson()` 可读取 v1–v6，成功后统一输出 v6。无通用动效的规范 v5 文档只改变版本号。
 
-**升级顺序**　先升级 Vue、React 和所有读取文档的宿主、服务及离线工具。备份原始 JSON，再用新版本另存并在另一端重开，核对底图、拓扑、测点和管道后再替换原件。旧版读端会拒绝 v6。回退时恢复备份，切勿手改版本号。导入遇到未知版本会返回 `unsupported-schema`，宿主应保留当前文档并停止覆盖保存。
+**升级顺序**　先升级 Vue、React 和所有读取文档的宿主、服务及离线工具。备份原始 JSON，再用新版本另存并在另一端重开，核对底图、拓扑、测点和管道后再替换原件。旧版读端会拒绝 v6。回退时恢复备份，切勿手改版本号。
+
+**导入失败**　宿主应先检查 `result.ok`。若为 `false`，保留当前文档并停止覆盖保存。`parseEditorDocumentJson(text)` 的 `error` 是错误文本。需要分类和路径时，对解析后的原始对象调用 `validateEditorDocument(value)`，未知版本的 `error.category` 为 `unsupported-schema`，`error.path` 为 `schemaVersion`。
 
 v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-and-visual-rules-removal.md)，再与原生 v5 一起升至 v6。
 

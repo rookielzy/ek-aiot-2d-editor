@@ -8,6 +8,7 @@ import {
   createHeadlessEditor,
   createTopologyConnectionCommand,
   createTransformNodesCommand,
+  EditorSchemaVersion,
   parseEditorDocumentJson,
 } from "../../index";
 
@@ -230,7 +231,7 @@ describe("complete manual topology workflow acceptance", () => {
       ).status,
     ).toBe("changed");
     expect(editor.exportDocument()).toMatchObject({
-      schemaVersion: 6,
+      schemaVersion: EditorSchemaVersion,
       topologicalConnections: [],
       nodes: [
         {

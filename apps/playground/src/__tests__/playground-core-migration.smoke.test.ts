@@ -1,3 +1,4 @@
+import { EditorSchemaVersion } from "@ek-aiot/2d-editor-core";
 import { createPinia } from "pinia";
 import { createApp, nextTick } from "vue";
 import { describe, expect, it, vi } from "vitest";
@@ -15,6 +16,7 @@ const mocked = vi.hoisted(() => {
 });
 
 vi.mock("@ek-aiot/2d-editor", async () => {
+  const { EditorSchemaVersion } = await import("@ek-aiot/2d-editor-core");
   const { defineComponent, h } = await import("vue");
 
   const EditorShell = defineComponent({
@@ -76,7 +78,7 @@ vi.mock("@ek-aiot/2d-editor", async () => {
     EditorLayout: { FULL: "full", CANVAS_ONLY: "canvas-only" },
     EditorLocale: { ZH_CN: "zh-CN", EN_US: "en-US" },
     EditorMode: { EDIT: "edit", PREVIEW: "preview", DISPLAY: "display" },
-    EditorSchemaVersion: 6,
+    EditorSchemaVersion,
     EditorThemeMode: { SYSTEM: "system", LIGHT: "light", DARK: "dark" },
     MaterialCategory: { HVAC: "hvac", SENSOR: "sensor", BASIC_SHAPE: "basic_shape" },
     MaterialMergeStrategy: { APPEND: "append", REPLACE: "replace" },
@@ -95,7 +97,7 @@ vi.mock("@ek-aiot/2d-editor", async () => {
         ok: true,
         value: {
           ...value,
-          schemaVersion: 6,
+          schemaVersion: EditorSchemaVersion,
           topologicalConnections: [],
           dataSources: { connections: {}, bindings: {} },
         },
@@ -144,7 +146,7 @@ describe("playground core migration smoke", () => {
 
       expect(mocked.storeMap.get("playground-main")?.resetDocument).toHaveBeenCalledWith(
         expect.objectContaining({
-          schemaVersion: 6,
+          schemaVersion: EditorSchemaVersion,
           dataSources: expect.objectContaining({
             bindings: expect.objectContaining({
               pump: expect.objectContaining({ deviceId: "pump-1" }),
@@ -172,7 +174,7 @@ describe("playground core migration smoke", () => {
       findButtonByText(root, "Load topology fixture").click();
       expect(mocked.storeMap.get("playground-main")?.resetDocument).toHaveBeenCalledWith(
         expect.objectContaining({
-          schemaVersion: 6,
+          schemaVersion: EditorSchemaVersion,
           nodes: expect.arrayContaining([
             expect.objectContaining({ id: "pump", connectionPorts: expect.any(Array) }),
             expect.objectContaining({ id: "tank", connectionPorts: expect.any(Array) }),

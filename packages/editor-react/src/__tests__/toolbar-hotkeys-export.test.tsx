@@ -1,4 +1,7 @@
-import { createV1VisualPipeFixtureJson } from "../../../editor-core/src/headless/manualTopologyFixtures";
+import {
+  documentImportFixture,
+  importVersions,
+} from "../../../../test-support/documentImportFixture";
 import { StrictMode, act } from "react";
 import type { ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -654,7 +657,7 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
   });
 });
 
-it.each([1, 2, 3, 4, 5, 6])(
+it.each(importVersions)(
   "public shell imports v%s and exports real clipboard/history edits",
   async (version) => {
     const controller = createEditorController({ initialDocument: createDoc() });
@@ -667,15 +670,7 @@ it.each([1, 2, 3, 4, 5, 6])(
     );
     const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
     const doc = createDoc([createRectNode({ id: "imported" })]);
-    const source: Record<string, unknown> =
-      version === 1
-        ? JSON.parse(createV1VisualPipeFixtureJson())
-        : {
-            ...doc,
-            schemaVersion: version,
-            dataSources: version >= 4 ? doc.dataSources : undefined,
-          };
-    const selectedId = (source.nodes as EditorDocument["nodes"])[0]!.id;
+    const { json, selectedId } = documentImportFixture(version, doc);
     const load = async (text: string) => {
       Object.defineProperty(input, "files", {
         configurable: true,
@@ -687,8 +682,8 @@ it.each([1, 2, 3, 4, 5, 6])(
       await flushPromises();
     };
     try {
-      await load(JSON.stringify(source));
-      await load(JSON.stringify(source));
+      await load(json);
+      await load(json);
       expect(container.querySelector('[role="status"]')?.textContent).toContain("导入成功");
       expect(controller.exportDocument().schemaVersion).toBe(EditorSchemaVersion);
       expect(controller.exportDocument().topologicalConnections).toEqual([]);
@@ -738,7 +733,7 @@ it.each([1, 2, 3, 4, 5, 6])(
       await load("bad json");
       expect(controller.exportDocument()).toEqual(edited);
       expect(container.querySelector('[role="alert"]')?.textContent).toContain("导入失败");
-      await load(JSON.stringify({ ...source, schemaVersion: 7 }));
+      await load(JSON.stringify({ ...doc, schemaVersion: 7 }));
       expect(container.querySelector('[role="alert"]')?.textContent).toContain(
         "Unsupported schemaVersion: 7",
       );

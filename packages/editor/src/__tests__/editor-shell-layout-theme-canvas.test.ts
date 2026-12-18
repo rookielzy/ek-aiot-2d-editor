@@ -1,5 +1,8 @@
 import { createUuid } from "@ek-aiot/uuid";
-import { createV1VisualPipeFixtureJson } from "../../../editor-core/src/headless/manualTopologyFixtures";
+import {
+  documentImportFixture,
+  importVersions,
+} from "../../../../test-support/documentImportFixture";
 import { createApp, nextTick, reactive, h } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it, vi } from "vitest";
@@ -1431,7 +1434,7 @@ it("commits pipe color and width through appearance commands and cancels invalid
   }
 });
 
-it.each([1, 2, 3, 4, 5, 6])(
+it.each(importVersions)(
   "imports v%s, edits with clipboard/history and exports through the public shell",
   async (version) => {
     const ui = await mountDatasetShell({
@@ -1443,15 +1446,7 @@ it.each([1, 2, 3, 4, 5, 6])(
     const doc = createDocument();
     doc.nodes = [doc.nodes[0]!];
     doc.topologicalConnections = [];
-    const source: Record<string, unknown> =
-      version === 1
-        ? JSON.parse(createV1VisualPipeFixtureJson())
-        : {
-            ...doc,
-            schemaVersion: version,
-            dataSources: version >= 4 ? doc.dataSources : undefined,
-          };
-    const selectedId = (source.nodes as EditorDocument["nodes"])[0]!.id;
+    const { json, selectedId } = documentImportFixture(version, doc);
     const input = ui.container.querySelector<HTMLInputElement>('input[type="file"]')!;
     const load = async (text: string) => {
       Object.defineProperty(input, "files", {
@@ -1463,11 +1458,11 @@ it.each([1, 2, 3, 4, 5, 6])(
       await nextTick();
     };
     try {
-      await load(JSON.stringify(source));
+      await load(json);
       expect(ui.store.exportDocument().nodes).toHaveLength(1);
       expect(ui.store.exportDocument().schemaVersion).toBe(EditorSchemaVersion);
       expect(ui.store.exportDocument().topologicalConnections).toEqual([]);
-      await load(JSON.stringify(source));
+      await load(json);
       expect(ui.container.querySelector('[role="status"]')?.textContent).toContain("导入成功");
       expect(ui.button("复制").disabled).toBe(true);
       const unavailable = ui.container.querySelector<HTMLElement>(
@@ -1514,7 +1509,7 @@ it.each([1, 2, 3, 4, 5, 6])(
       await load("invalid json");
       expect(ui.store.exportDocument()).toEqual(edited);
       expect(ui.container.querySelector('[role="alert"]')?.textContent).toContain("导入失败");
-      await load(JSON.stringify({ ...source, schemaVersion: 7 }));
+      await load(JSON.stringify({ ...doc, schemaVersion: 7 }));
       expect(ui.container.querySelector('[role="alert"]')?.textContent).toContain(
         "Unsupported schemaVersion: 7",
       );

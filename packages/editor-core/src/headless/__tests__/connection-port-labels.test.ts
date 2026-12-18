@@ -158,7 +158,7 @@ describe("HeadlessEditor instance connection-port labels", () => {
     expect(editor.getSnapshot().document.nodes[0]?.connectionPorts?.[0]?.id).toBe(issuedPortId);
 
     const exported = editor.exportDocument();
-    expect(exported.schemaVersion).toBe(6);
+    expect(exported.schemaVersion).toBe(EditorSchemaVersion);
     expect(parseEditorDocumentJson(JSON.stringify(exported))).toEqual({
       ok: true,
       value: exported,
