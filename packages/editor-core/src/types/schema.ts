@@ -148,8 +148,27 @@ export type RotationFeedback = {
   offline?: DataParameterValue;
 };
 
+export type RotationParameter =
+  | { source: "constant"; target: "angle"; value: number }
+  | ({ target: "angle" | "rpm"; propertyId: string; followMs: number } & (
+      | { source: "direct" }
+      | {
+          source: "linear";
+          inputStart: number;
+          inputEnd: number;
+          outputStart: number;
+          outputEnd: number;
+        }
+    ));
+
+export function rotationProperty(rule?: RotationRule) {
+  return rule?.parameter?.source === "constant" ? undefined : rule?.parameter?.propertyId;
+}
+
 /** One B01 rule on the shape body. Pivots are local percentages. */
 export type RotationRule = {
+  /** Omitted for the original fixed rpm rule. */
+  parameter?: RotationParameter;
   feedback?: RotationFeedback;
   enabled: boolean;
   direction: "clockwise" | "counterclockwise";

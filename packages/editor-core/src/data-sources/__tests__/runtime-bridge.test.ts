@@ -170,6 +170,39 @@ function twoStations() {
 }
 
 describe("runtime-bridge multi-connection isolation & property discovery", () => {
+  it("locates a missing numeric parameter even with a separate valid run signal", () => {
+    const snapshot = twoStations();
+    snapshot.nodes.pop();
+    for (const node of snapshot.nodes) {
+      node.businessData.dataBindings = [];
+      node.motion = {
+        rotation: {
+          enabled: true,
+          direction: "clockwise",
+          rpm: 30,
+          pivotX: 50,
+          pivotY: 50,
+          feedback: { propertyId: "run", running: true },
+          parameter: { source: "direct", target: "angle", propertyId: "temp", followMs: 0 },
+        },
+      };
+    }
+    const result = projectDataSourceRuntimeValues({
+      snapshot,
+      hostBindingValues: { "P-01:temp": 63 },
+      hostScopedBindingValues: [
+        { ...stationA, propertyId: "run", value: true },
+        { ...stationB, propertyId: "run", value: true },
+        { ...stationB, value: 44 },
+      ],
+    });
+    expect(result.nodeBindingValues).toEqual({
+      north: { run: true },
+      south: { run: true, temp: 44 },
+    });
+    expect(result.feedbackIssues).toEqual({ north: "ambiguous" });
+  });
+
   it("distinguishes a failed first read from waiting and isolates same-name feedback without text", () => {
     const snapshot = twoStations();
     snapshot.nodes.pop();

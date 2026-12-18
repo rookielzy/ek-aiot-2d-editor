@@ -1,3 +1,4 @@
+import { rotationProperty } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
 import type { BindingSource } from "../types/runtime";
 import type { EditorDocument } from "../types/schema";
@@ -28,6 +29,13 @@ export function collectRequiredBindingSources(doc: BindingDocument): BindingSour
         : undefined;
     if (device) {
       const rotation = node.motion?.rotation;
+      const parameterId = rotationProperty(rotation);
+      if (rotation?.enabled && parameterId)
+        add({
+          connectionId: device.connectionId,
+          deviceId: device.deviceId,
+          propertyId: parameterId,
+        });
       if (rotation?.enabled && rotation.feedback?.propertyId)
         add({
           connectionId: device.connectionId,

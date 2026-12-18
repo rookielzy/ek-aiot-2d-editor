@@ -153,6 +153,7 @@ export const MOTION_PREVIEW_RATES = [0.5, 1, 2] as const;
 
 export interface MotionPreview {
   sample?: BindingRuntimeValue;
+  numericSample?: number;
   nodeId: string;
   scope: (typeof MOTION_PREVIEW_SCOPES)[number];
   rotation: RotationRule;

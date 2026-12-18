@@ -5,6 +5,7 @@ import { useControlDraftSession } from "../../../composables/useControlDraftSess
 import {
   ROTATION_LIMITS,
   feedbackPending,
+  rotationProperty,
   getNodeDeviceBinding,
   rotationWithSpeed,
   type NodeInstance,
@@ -20,17 +21,20 @@ const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
 const msg = computed(() => runtime.messages.sidebar);
 const saved = computed(() => props.node.motion?.rotation);
-const pending = computed(() =>
-  feedbackPending(
-    saved.value?.feedback,
-    !!getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id),
-  ),
+const pending = computed(
+  () =>
+    (!!rotationProperty(saved.value) &&
+      !getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id)) ||
+    feedbackPending(
+      saved.value?.feedback,
+      !!getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id),
+    ),
 );
 const editor = inject(rotationEditorKey)!;
 const speed = useControlDraftSession({
   targetKey: computed(() => `node:${props.node.id}`),
   fieldKey: "motion.rotation.rpm",
-  enabled: computed(() => props.editable && !!saved.value),
+  enabled: computed(() => props.editable && !!saved.value && !saved.value.parameter),
   canonicalValue: computed(() => String(saved.value?.rpm ?? 0)),
   commit(raw) {
     const rule = rotationWithSpeed(saved.value, raw);
@@ -69,13 +73,25 @@ function save(rule: RotationRule | null) {
   </label>
   <p :class="ui.helperText">{{ msg.rotationHint }}</p>
   <section v-if="saved" :class="[ui.card, 'ek-property-stack']">
-    <strong>{{ msg.rotationIllustration }}</strong>
+    <strong>{{
+      saved.parameter ? msg.rotationFeedback.rotation : msg.rotationIllustration
+    }}</strong>
     <span v-if="pending" :class="ui.helperText">{{ msg.pendingFeedback }}</span>
     <span v-else-if="saved.feedback" class="break-all"
       >{{ msg.currentDevice }} · {{ saved.feedback.propertyId }} =
       {{ JSON.stringify(saved.feedback.running) }}</span
     >
-    <span
+    <span v-if="saved.parameter" class="break-all"
+      >{{ msg.rotationFeedback[saved.parameter.target] }} ·
+      {{ msg.rotationFeedback[saved.parameter.source] }} ·
+      {{
+        saved.parameter.source === "constant"
+          ? saved.parameter.value + "°"
+          : saved.parameter.propertyId
+      }}
+      · ({{ saved.pivotX }}%, {{ saved.pivotY }}%)</span
+    >
+    <span v-else
       >{{ msg[saved.direction] }} · {{ saved.rpm }} rpm · ({{ saved.pivotX }}%,
       {{ saved.pivotY }}%)</span
     >
@@ -89,32 +105,34 @@ function save(rule: RotationRule | null) {
       />
       {{ msg.rotationEnabled }}
     </label>
-    <label :class="ui.fieldLabel"
-      >{{ msg.rpm }}
+    <template v-if="!saved.parameter"
+      ><label :class="ui.fieldLabel"
+        >{{ msg.rpm }}
+        <input
+          name="quickRpm"
+          type="number"
+          min="0"
+          :max="ROTATION_LIMITS.rpm"
+          step="any"
+          :class="ui.input"
+          :disabled="!editable"
+          :value="rpm"
+          @input="speed.onInput(($event.target as HTMLInputElement).value)"
+          @blur="speed.onBlur"
+          @keydown="speed.onKeydown"
+        />
+      </label>
       <input
-        name="quickRpm"
-        type="number"
+        :ref="speed.rangeInputRef"
+        name="rotationRange"
+        type="range"
         min="0"
-        :max="ROTATION_LIMITS.rpm"
-        step="any"
-        :class="ui.input"
+        :max="Math.max(120, saved.rpm)"
+        :aria-label="msg.rotationRange"
         :disabled="!editable"
         :value="rpm"
-        @input="speed.onInput(($event.target as HTMLInputElement).value)"
-        @blur="speed.onBlur"
-        @keydown="speed.onKeydown"
       />
-    </label>
-    <input
-      :ref="speed.rangeInputRef"
-      name="rotationRange"
-      type="range"
-      min="0"
-      :max="Math.max(120, saved.rpm)"
-      :aria-label="msg.rotationRange"
-      :disabled="!editable"
-      :value="rpm"
-    />
+    </template>
     <div class="flex flex-wrap gap-2">
       <Button
         type="button"

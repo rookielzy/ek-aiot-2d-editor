@@ -1,3 +1,4 @@
+import { rotationProperty } from "../types/schema";
 import { isBindableDeviceNode, validateNodeDeviceBindingInput } from "../data-sources/bindings";
 import {
   createUniqueDataConnectionName,
@@ -628,7 +629,8 @@ export function createSetNodeDeviceBindingCommand(
       const previous = draft.dataSources.bindings[binding.nodeId];
       const rotation = targetNode.motion?.rotation;
       if (
-        rotation?.feedback &&
+        rotation &&
+        (rotation.feedback || rotationProperty(rotation)) &&
         (previous?.connectionId !== binding.connectionId || previous.deviceId !== binding.deviceId)
       )
         rotation.enabled = false;
@@ -667,7 +669,7 @@ export function createClearNodeDeviceBindingCommand(
       const nodeIndex = draft.nodes.findIndex((node) => node.id === frozenIntent.nodeId);
       const targetNode = draft.nodes[nodeIndex];
       const rotation = targetNode?.motion?.rotation;
-      if (rotation?.feedback) rotation.enabled = false;
+      if (rotation && (rotation.feedback || rotationProperty(rotation))) rotation.enabled = false;
       if (targetNode && targetNode.businessData.dataBindings.length > 0) {
         const nextNodes = [...draft.nodes];
         nextNodes.splice(nodeIndex, 1, {

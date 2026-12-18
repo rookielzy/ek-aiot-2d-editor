@@ -1,6 +1,12 @@
 import type { DocumentChangeEvent } from "../commands/types";
 import type { MotionPreview } from "../stage/createStage/publicTypes";
-import { ROTATION_LIMITS, type RotationRule, type RotationFeedback } from "../types/schema";
+import {
+  rotationProperty,
+  type RotationParameter,
+  ROTATION_LIMITS,
+  type RotationRule,
+  type RotationFeedback,
+} from "../types/schema";
 import { hasControlChars } from "../data-sources/json";
 import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge";
 import type { DataDeviceRealtimeItem } from "../data-sources/device-response";
@@ -8,7 +14,18 @@ import type { DataParameterValue } from "../data-sources/types";
 import { DEFAULT_ROTATION } from "./rotation";
 
 type Field = keyof typeof ROTATION_LIMITS;
-type Values = Record<Field, string> & Pick<RotationRule, "direction" | "enabled" | "feedback">;
+const rangeKeys = ["inputStart", "inputEnd", "outputStart", "outputEnd"] as const;
+type MappingValues = Record<
+  (typeof rangeKeys)[number] | "angle" | "followMs" | "parameterField",
+  string
+> & {
+  rotationTarget: RotationParameter["target"];
+  parameterSource: RotationParameter["source"];
+  follow: "instant" | "smooth";
+};
+type Values = MappingValues &
+  Record<Field, string> &
+  Pick<RotationRule, "direction" | "enabled" | "feedback">;
 
 interface Draft {
   nodeId: string;
@@ -19,7 +36,20 @@ interface Draft {
 }
 
 function fields(rule: RotationRule): Values {
+  const parameter = rule.parameter;
+  const range = parameter?.source === "linear" ? parameter : undefined;
+  const duration = parameter && parameter.source !== "constant" ? parameter.followMs : 0;
   return {
+    rotationTarget: parameter?.target ?? "rpm",
+    parameterSource: parameter?.source ?? "constant",
+    parameterField: rotationProperty(rule) ?? "",
+    angle: String(parameter?.source === "constant" ? parameter.value : 0),
+    inputStart: String(range?.inputStart ?? 0),
+    inputEnd: String(range?.inputEnd ?? 100),
+    outputStart: String(range?.outputStart ?? 0),
+    outputEnd: String(range?.outputEnd ?? 90),
+    follow: duration ? "smooth" : "instant",
+    followMs: String(duration || 200),
     rpm: String(rule.rpm),
     pivotX: String(rule.pivotX),
     pivotY: String(rule.pivotY),
@@ -41,7 +71,7 @@ export function rotationWithSpeed(
   raw: string,
 ): RotationRule | null {
   const rpm = parseField("rpm", raw);
-  if (!rule || rpm === null) return null;
+  if (!rule || rule.parameter || rpm === null) return null;
   return { ...rule, rpm };
 }
 
@@ -54,14 +84,25 @@ export function rotationFeedbackOptions(
   device: DataDeviceRealtimeItem | undefined,
   feedback: RotationFeedback | undefined,
   statusLabel: string,
+  numericKey?: string,
 ) {
-  const fields = device
-    ? discoverDeviceRealtimeProperties(device).filter(
-        (field) =>
-          !hasControlChars(field.key) &&
-          (field.valueType === "boolean" || field.enumEntries.length > 0),
-      )
+  const properties = device
+    ? discoverDeviceRealtimeProperties(device).filter((field) => !hasControlChars(field.key))
     : [];
+  const fields = properties.filter(
+    (field) => field.valueType === "boolean" || field.enumEntries.length > 0,
+  );
+  const numericFields = properties
+    .filter(
+      (field) =>
+        field.valueType === "number" && !field.enumEntries.length && field.source === "data",
+    )
+    .map((field) => ({
+      key: field.key,
+      label: field.unit ? field.label + " (" + field.unit + ")" : field.label,
+    }));
+  if (numericKey && !numericFields.some((field) => field.key === numericKey))
+    numericFields.push({ key: numericKey, label: numericKey });
   const fieldOptions = fields.map((field) => ({
     key: field.key,
     label: field.source === "runningStatus" ? statusLabel : field.label,
@@ -82,6 +123,7 @@ export function rotationFeedbackOptions(
   if (feedback?.running !== undefined) add(feedback.running);
   if (feedback?.offline !== undefined) add(feedback.offline);
   return {
+    numericFields,
     fields: fieldOptions,
     choices: [...values].map(([key, entry]) => ({ key, ...entry })),
     value: (key: string) => values.get(key)?.value,
@@ -90,17 +132,107 @@ export function rotationFeedbackOptions(
 
 export function canPreviewRotation(rule: RotationRule | null, process: boolean) {
   if (!rule) return false;
-  return rule.feedback ? !feedbackPending(rule.feedback, true) : process && rule.enabled;
+  return rule.feedback
+    ? !feedbackPending(rule.feedback, true)
+    : !!rotationProperty(rule) || (process && rule.enabled);
+}
+
+export function rotationParameterError(values: MappingValues) {
+  const valid = (raw: string) => raw.trim() && Number.isFinite(Number(raw));
+  if (values.parameterSource === "constant")
+    return values.rotationTarget === "angle" && !valid(values.angle) ? "invalidNumber" : null;
+  if (!values.parameterField) return "chooseNumeric";
+  if (
+    values.follow === "smooth" &&
+    !(Number(values.followMs) > 0 && Number(values.followMs) <= Number.MAX_SAFE_INTEGER)
+  )
+    return "invalidDuration";
+  if (values.parameterSource === "linear") {
+    if (!rangeKeys.every((key) => valid(values[key]))) return "invalidNumber";
+    if (Number(values.inputStart) === Number(values.inputEnd)) return "zeroSpan";
+    if (
+      !Number.isFinite(Number(values.inputEnd) - Number(values.inputStart)) ||
+      !Number.isFinite(Number(values.outputEnd) - Number(values.outputStart))
+    )
+      return "invalidNumber";
+  }
+  return null;
+}
+
+function mapping(values: MappingValues): RotationParameter | undefined {
+  const { rotationTarget: target, parameterSource: source, parameterField: propertyId } = values;
+  if (source === "constant")
+    return target === "angle" ? { source, target, value: Number(values.angle) } : undefined;
+  const followMs = values.follow === "smooth" ? Number(values.followMs) : 0;
+  if (source === "direct") return { source, target, propertyId, followMs };
+  return {
+    source,
+    target,
+    propertyId,
+    followMs,
+    inputStart: Number(values.inputStart),
+    inputEnd: Number(values.inputEnd),
+    outputStart: Number(values.outputStart),
+    outputEnd: Number(values.outputEnd),
+  };
+}
+
+export function rotationFormFields(
+  values: Values,
+  options: ReturnType<typeof rotationFeedbackOptions>,
+  labels: typeof import("./rotation").ROTATION_FEEDBACK_LABELS.zh,
+) {
+  type Choice = { key: string; label: string };
+  const controls: { key: keyof MappingValues; label: string; choices?: Choice[] }[] = [];
+  const choices = (...keys: (keyof typeof labels)[]) =>
+    keys.map((key) => ({ key, label: labels[key] }));
+  controls.push({
+    key: "rotationTarget",
+    label: labels.rotationTarget,
+    choices: choices("rpm", "angle"),
+  });
+  controls.push({
+    key: "parameterSource",
+    label: labels.parameterSource,
+    choices: choices("constant", "direct", "linear"),
+  });
+  const unit = values.rotationTarget === "rpm" ? " (rpm)" : " (°)";
+  if (values.parameterSource === "constant") {
+    if (values.rotationTarget === "angle") controls.push({ key: "angle", label: labels.angle });
+  } else {
+    controls.push({
+      key: "parameterField",
+      label: labels.parameterField,
+      choices: [{ key: "", label: "—" }, ...options.numericFields],
+    });
+    if (values.parameterSource === "linear")
+      for (const key of rangeKeys)
+        controls.push({ key, label: labels[key] + (key.startsWith("output") ? unit : "") });
+    controls.push({ key: "follow", label: labels.follow, choices: choices("instant", "smooth") });
+    if (values.follow === "smooth") controls.push({ key: "followMs", label: labels.followMs });
+  }
+  const fields: Field[] =
+    values.rotationTarget === "rpm" && values.parameterSource === "constant"
+      ? ["rpm", "pivotX", "pivotY"]
+      : ["pivotX", "pivotY"];
+  const error = rotationParameterError(values);
+  return { controls, fields, error: error && labels[error] };
 }
 
 function decode({ values }: Draft, bound = true): RotationRule | null {
-  const rpm = parseField("rpm", values.rpm);
+  if (rotationParameterError(values)) return null;
+  const parameter = mapping(values);
+  const rpm = parseField("rpm", values.rpm) ?? (parameter ? DEFAULT_ROTATION.rpm : null);
   const pivotX = parseField("pivotX", values.pivotX);
   const pivotY = parseField("pivotY", values.pivotY);
   if (rpm === null || pivotX === null || pivotY === null) return null;
   const feedback = values.feedback;
   return {
-    enabled: values.enabled && !feedbackPending(feedback, bound),
+    enabled:
+      values.enabled &&
+      !feedbackPending(feedback, bound) &&
+      (bound || values.parameterSource === "constant"),
+    ...(parameter ? { parameter } : {}),
     direction: values.direction,
     rpm,
     pivotX,
@@ -118,7 +250,9 @@ export function createRotationEditor(project: (preview: MotionPreview | null) =>
     const rule = next && decode(next);
     if (next?.preview && rule && !next.leaving) {
       const rotation =
-        rule.feedback && !feedbackPending(rule.feedback, true) ? { ...rule, enabled: true } : rule;
+        (rule.feedback || rotationProperty(rule)) && !feedbackPending(rule.feedback, true)
+          ? { ...rule, enabled: true }
+          : rule;
       project({ ...next.preview, nodeId: next.nodeId, rotation });
     } else if (draft?.preview) project(null);
     draft = next;
@@ -191,6 +325,7 @@ export function createRotationEditor(project: (preview: MotionPreview | null) =>
             paused: false,
             rate: 1,
             sample: draft.values.feedback?.running,
+            numericSample: 0,
             ...draft.preview,
             ...options,
           },
@@ -229,6 +364,7 @@ export function createRotationEditor(project: (preview: MotionPreview | null) =>
       else if (
         draft.preview &&
         !draft.values.feedback &&
+        draft.values.parameterSource === "constant" &&
         event.document.canvas.motion?.purpose !== "process"
       )
         update({ ...draft, preview: null });

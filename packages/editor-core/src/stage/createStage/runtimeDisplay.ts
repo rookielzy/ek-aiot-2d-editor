@@ -1,5 +1,6 @@
 import Konva from "konva";
 
+import { rotationProperty } from "../../types/schema";
 import { createRotationPlayback } from "./rotationPlayback";
 import type { StageUiMessages } from "../types";
 import type { CanvasConfig, NodeInstance, PipeDataFieldBinding } from "../../types/schema";
@@ -70,7 +71,7 @@ export function createRuntimeDisplay(params: {
   const rotation = createRotationPlayback(params.uiLayer);
   const clock = createPlaybackClock((delta) => {
     const seconds = delta * (preview?.rate ?? 1);
-    rotation.advance(seconds);
+    if (rotation.advance(seconds)) syncClock();
     if (!seconds) return;
     for (const [overlay, velocity] of movingFlowOverlays) {
       // Konva moves the dash pattern forward for a decreasing offset.
@@ -130,7 +131,9 @@ export function createRuntimeDisplay(params: {
       preview &&
       (params.getMode() !== EditorMode.EDIT ||
         params.nodeIdToNode.get(preview.nodeId)?.type !== "rect" ||
-        (!preview.rotation.feedback && params.getCanvas().motion?.purpose !== "process"))
+        (!preview.rotation.feedback &&
+          !rotationProperty(preview.rotation) &&
+          params.getCanvas().motion?.purpose !== "process"))
     )
       clearPreview();
     if (params.getMode() === EditorMode.EDIT && !preview) rotation.clear();

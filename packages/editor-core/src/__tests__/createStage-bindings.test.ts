@@ -56,6 +56,133 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("shows a constant illustrative angle without a spin direction or ticking clock", () => {
+  const { handle } = setup();
+  const { pending } = manualFrames();
+  const node = device();
+  node.motion = {
+    rotation: {
+      enabled: true,
+      direction: "counterclockwise",
+      rpm: 15,
+      pivotX: 50,
+      pivotY: 50,
+      parameter: { source: "constant", target: "angle", value: 37 },
+    },
+  };
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  expect(
+    handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation(),
+  ).toBe(37);
+  const label = handle.stage.findOne<Konva.Text>(".rotation-illustration")!.text();
+  expect(label).toContain("示意");
+  expect(label).not.toMatch(/[↻↺]/);
+  expect(pending.size).toBe(0);
+});
+
+it("retargets the visible angle while immediately showing the latest opening", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  const node = device();
+  node.motion = {
+    rotation: {
+      enabled: true,
+      direction: "clockwise",
+      rpm: 15,
+      pivotX: 50,
+      pivotY: 50,
+      parameter: {
+        source: "linear",
+        target: "angle",
+        propertyId: "opening",
+        inputStart: 0,
+        inputEnd: 100,
+        outputStart: 0,
+        outputEnd: 90,
+        followMs: 200,
+      },
+    },
+  };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const group = handle.stage.findOne<Konva.Group>("#device")!;
+  const angle = () => group.findOne<Konva.Rect>("Rect")!.rotation();
+  const readout = () => group.findOne<Konva.Text>(".rotation-feedback")?.text();
+  const send = (opening: number | string) => handle.setBindingValues({}, { device: { opening } });
+  send(20);
+  expect(angle()).toBe(18);
+  send(80);
+  frame(0);
+  frame(100);
+  expect(angle()).toBe(45);
+  send(40);
+  expect(readout()).toContain("40");
+  expect(angle()).toBe(45);
+  frame(200);
+  expect(angle()).toBe(40.5);
+  send(40);
+  frame(300);
+  expect(angle()).toBe(36);
+  expect(pending.size).toBe(0);
+  send(123);
+  expect(readout()).toMatch(/123.*越界/);
+  send("63");
+  expect(readout()).toMatch(/opening.*类型/);
+  expect(pending.size).toBe(0);
+  expect(node.visual.rotation).toBe(90);
+});
+
+it("integrates signed speed changes without losing phase or the independent run signal", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  const node = device();
+  node.motion = {
+    rotation: {
+      enabled: true,
+      direction: "clockwise",
+      rpm: 15,
+      pivotX: 50,
+      pivotY: 50,
+      feedback: { propertyId: "run", running: true },
+      parameter: { source: "direct", target: "rpm", propertyId: "speed", followMs: 200 },
+    },
+  };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const group = handle.stage.findOne<Konva.Group>("#device")!;
+  const angle = () => group.findOne<Konva.Rect>("Rect")!.rotation();
+  const readout = () => group.findOne<Konva.Text>(".rotation-feedback")?.text();
+  const send = (speed: number | null) =>
+    handle.setBindingValues({}, { device: { run: true, speed } });
+  send(30);
+  frame(0);
+  frame(1000);
+  expect(angle()).toBe(180);
+  send(-30);
+  expect(readout()).toMatch(/运行.*实测.*-30/);
+  expect(handle.stage.findOne(".rotation-illustration")).toBeUndefined();
+  expect(angle()).toBe(180);
+  frame(1100);
+  expect(angle()).toBeCloseTo(189);
+  frame(1200);
+  expect(angle()).toBeCloseTo(180);
+  frame(1500);
+  expect(angle()).toBeCloseTo(126);
+  send(0);
+  frame(2000);
+  expect(angle()).toBeCloseTo(108);
+  expect(pending.size).toBe(0);
+  send(60);
+  frame(2200);
+  frame(2500);
+  expect(angle()).toBeCloseTo(180);
+  send(null);
+  expect(readout()).toMatch(/运行.*空值/);
+  expect(pending.size).toBe(0);
+});
+
 it("displays live feedback independently of text, pauses and gaps in playback", () => {
   const { handle } = setup();
   const { frame, pending } = manualFrames();

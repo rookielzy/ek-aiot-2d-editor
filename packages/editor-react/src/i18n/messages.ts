@@ -638,7 +638,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     canvasPurpose: "画布用途",
     monitoring: "生产监控",
     processDisplay: "工艺展示",
-    rotationHint: "生产监控需要设备反馈。只有工艺展示允许自主播放。转速为示意值。",
+    rotationHint: "生产监控需要设备反馈。只有工艺展示允许自主播放。固定转速为示意值。",
     rotationFeedback: ROTATION_FEEDBACK_LABELS.zh,
     rotationDriver: "驱动方式",
     autonomous: "自主播放",
@@ -1087,7 +1087,7 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     monitoring: "Production monitoring",
     processDisplay: "Process presentation",
     rotationHint:
-      "Monitoring requires device feedback. Autoplay is available in process presentations. Speed is illustrative.",
+      "Monitoring requires device feedback. Autoplay is available in process presentations. Fixed speed is illustrative.",
     rotationFeedback: ROTATION_FEEDBACK_LABELS.en,
     rotationDriver: "Driver",
     autonomous: "Autoplay",

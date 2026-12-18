@@ -385,7 +385,10 @@ export function feedbackFixture(doc: EditorDocument) {
           { value: 42, desc: "ON" },
           { value: 17, desc: "OFFLINE" },
         ],
-        data: [{ key: "active:low", desc: "Active low", valueType: "boolean", value: false }],
+        data: [
+          { key: "opening", desc: "Opening", valueType: "number", value: 63, unit: "%" },
+          { key: "active:low", desc: "Active low", valueType: "boolean", value: false },
+        ],
       },
     ]),
   }));
@@ -442,7 +445,45 @@ export async function verifyFeedback(
   await set("feedbackSample", "null");
   expect(marker()).toContain(tabName === "动效" ? "空值" : "Null");
   await set("feedbackSample", "42");
+  await click("exitRotation");
+  expect(executor.mock.calls.length).toBe(before);
+  await set("rotationTarget", "angle");
+  await set("parameterSource", "linear");
+  expect(control("parameterField").textContent).not.toContain("Active low");
+  await set("parameterField", "opening");
+  await set("inputEnd", "0");
+  expect(control("applyRotation").disabled).toBe(true);
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    tabName === "动效" ? "除零" : "division by zero",
+  );
+  await set("inputEnd", "100");
+  await set("follow", "smooth");
+  await set("followMs", "200");
+  await click("previewRotation");
+  await set("numericSample", "20");
+  frame(1200);
+  frame(1400);
+  expect(angle()).toBe(18);
+  await set("numericSample", "80");
+  frame(1500);
+  frame(1600);
+  expect(angle()).toBe(45);
+  await set("numericSample", "40");
+  frame(1800);
+  expect(angle()).toBe(36);
+  expect(marker()).toContain(tabName === "动效" ? "模拟" : "Simulated");
   await click("applyRotation");
+  expect(read().nodes[0]?.motion?.rotation.parameter).toEqual({
+    target: "angle",
+    source: "linear",
+    propertyId: "opening",
+    inputStart: 0,
+    inputEnd: 100,
+    outputStart: 0,
+    outputEnd: 90,
+    followMs: 200,
+  });
+  expect(container.querySelector('[name="quickRpm"]')).toBeNull();
   const saved = JSON.stringify(read());
   expect(read().nodes[0]?.motion?.rotation.feedback).toEqual({
     propertyId: "runningStatus",
@@ -454,6 +495,7 @@ export async function verifyFeedback(
   await display();
   await vi.waitFor(() => expect(marker()).toContain(tabName === "动效" ? "离线" : "Offline"));
   expect(angle()).toBe(0);
+  expect(marker()).toContain("63");
   expect(executor.mock.calls.length).toBe(before + 1);
   expect(executor.mock.calls.every(([request]) => request.method === "GET")).toBe(true);
   expect(JSON.stringify(read())).toBe(saved);

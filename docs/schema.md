@@ -17,11 +17,17 @@ v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-an
 - v4 保留合法连接、节点绑定及对应测点。v4–v6 缺少 `dataSources` 时补空集合。只有 v1–v4 会清空无设备归属的测点。各版本均忽略 `businessData.deviceInfo` 和 `runtimeStyle`。
 - 旧管道的 `flowBindingKey` 和 `flowSpeedBindingKey` 无法确定连接，导入时丢弃。动画开关、方向值与速度配置保留。v5 已有的 `flowBinding` 与 `flowSpeedBinding` 保留完整引用。
 
-**分期兼容**　v6 的 `canvas.motion.purpose` 可取 `monitoring`（生产监控，缺省）或 `process`（工艺展示）。矩形可有一条示意旋转 `nodes[].motion.rotation`。文档根的 `motion` 仍预留，读端对根动效和无法无损重开的新增动效字段返回 `unsupported-schema`，指出路径。v1–v5 的同名字段不激活动效。
+**分期兼容**　v6 的 `canvas.motion.purpose` 可取 `monitoring`（生产监控，缺省）或 `process`（工艺展示）。矩形可有一条旋转规则 `nodes[].motion.rotation`。文档根的 `motion` 仍预留，读端对根动效和无法无损重开的新增动效字段返回 `unsupported-schema`，指出路径。v1–v5 的同名字段不激活动效。
 
 旋转规则包含 `enabled` 布尔开关、`direction`（`clockwise` 或 `counterclockwise`）、非负转速 `rpm`（0 表示静止，上限为 JS 最大安全整数）以及以主体左上角为起点的 `pivotX` 和 `pivotY`（各为 0–100 的百分数）。删除规则后省略该矩形的 `motion`。播放时间、暂停状态和当前角度不入文档。使用示例见[矩形示意旋转](./interactions.md#矩形示意旋转)。
 
-可选的 `rotation.feedback` 指定当前设备的反馈条件。省略时使用原有自主播放语义。启用反馈规则需要节点设备绑定、字段 `propertyId` 和运行值 `running`。可选的 `offline` 与运行值类型相同且取值不同。匹配值可为有限数值、字符串或布尔值。禁用时可保留空对象或只选字段的待配置规则。文档不存实时读数、模拟值或连接故障。更换连接或设备、解除节点设备绑定都会禁用并保留反馈规则。
+可选的 `rotation.parameter` 指定控制参数。省略时使用固定转速 `rpm`。指定后仍保留基础字段，播放由参数决定。
+
+- `source: "constant"` 仅用于 `target: "angle"`，`value` 为相对设计姿态的固定角度。
+- `source: "direct"` 或 `"linear"` 通过当前设备的 `propertyId` 读取有限数字，`target` 为 `"angle"` 或 `"rpm"`。启用时须绑定设备。`followMs` 为 0 时即时更新，正数表示线性过渡毫秒数。仅转速使用方向设置，负值反转。
+- `"linear"` 另需 `inputStart`、`inputEnd`、`outputStart`、`outputEnd`。两段跨度须有限，输入跨度不能为零。允许反向量程。越界时只限位输出，保留原读数。
+
+可选的 `rotation.feedback` 指定当前设备的反馈条件。省略时，绑定数值的规则无需运行条件，常量仍按画布用途自主播放。启用反馈规则需要节点设备绑定、字段 `propertyId` 和运行值 `running`。可选的 `offline` 与运行值类型相同且取值不同。匹配值可为有限数值、字符串或布尔值。禁用时可保留空对象或只选字段的待配置规则。文档不存实时读数、模拟值或连接故障。更换连接或设备、解除节点设备绑定都会禁用并保留反馈规则。
 
 ## 顶层文档：`EditorDocument`
 

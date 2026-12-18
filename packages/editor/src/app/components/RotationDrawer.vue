@@ -8,6 +8,7 @@ import {
   canPreviewRotation,
   feedbackPending,
   rotationFeedbackOptions,
+  rotationFormFields,
   getNodeDeviceBinding,
   restoreShellFocus,
   type MotionPreview,
@@ -30,14 +31,17 @@ const feedback = computed(() => draft.value?.values.feedback);
 const binding = computed(
   () => draft.value && getNodeDeviceBinding({ dataSources: store.dataSources }, draft.value.nodeId),
 );
-const pending = computed(() => feedbackPending(feedback.value, !!binding.value));
+const numeric = computed(() => !!draft.value && draft.value.values.parameterSource !== "constant");
+const pending = computed(
+  () => feedbackPending(feedback.value, !!binding.value) || (numeric.value && !binding.value),
+);
 const realtime = useDeviceEndpoint(
   {
     service: computed(() => runtime.dataSources?.service),
     revision: computed(() => runtime.dataSources?.revision ?? "0:0"),
   },
   () =>
-    props.editable && feedback.value && binding.value
+    props.editable && (feedback.value || numeric.value) && binding.value
       ? store.dataSources.connections[binding.value.connectionId]
       : undefined,
   "deviceRealtime",
@@ -50,8 +54,14 @@ const options = computed(() => {
     records?.find((item) => item.deviceId === source?.deviceId),
     feedback.value,
     runtime.messages.dataSources.runningStatusLabel,
+    draft.value?.values.parameterField,
   );
 });
+const fields = computed(
+  () =>
+    draft.value &&
+    rotationFormFields(draft.value.values, options.value, msg.value.rotationFeedback),
+);
 const rule = computed(() => draft.value && editor.rule(!!binding.value));
 const valid = computed(() => !!rule.value);
 const unsubscribe = editor.subscribe(() => {
@@ -75,7 +85,7 @@ watch(
     }
     shell = form.value?.closest<HTMLElement>(".ek-shell") ?? null;
     form.value
-      ?.querySelector<HTMLElement>(leaving ? "[name=continueRotation]" : "[name=direction]")
+      ?.querySelector<HTMLElement>(leaving ? "[name=continueRotation]" : "[name=rotationTarget]")
       ?.focus();
   },
 );
@@ -102,16 +112,16 @@ function resume() {
 </script>
 <template>
   <form
-    v-if="draft && editable"
+    v-if="draft && fields && editable"
     ref="form"
     class="ek-rotation-drawer"
     role="dialog"
-    :aria-label="msg.rotationIllustration"
+    :aria-label="msg.rotationFeedback.rotation"
     @submit.prevent="submit"
     @keydown.esc.stop.prevent="draft.leaving ? resume() : editor.requestClose()"
   >
     <header class="ek-shell-panel-heading">
-      <span>{{ msg.rotationIllustration }} · {{ target?.name }}</span>
+      <span>{{ msg.rotationFeedback.rotation }} · {{ target?.name }}</span>
       <label v-if="!draft.leaving">
         <input
           type="checkbox"
@@ -142,6 +152,32 @@ function resume() {
     </div>
     <template v-else>
       <div class="ek-rotation-fields">
+        <label v-for="{ key, label, choices } in fields.controls" :key="key" :class="ui.fieldLabel">
+          {{ label }}
+          <select
+            v-if="choices"
+            :name="key"
+            :class="ui.select"
+            :value="draft.values[key]"
+            @change="editor.change({ [key]: ($event.target as HTMLSelectElement).value })"
+          >
+            <option v-for="choice in choices" :key="choice.key" :value="choice.key">
+              {{ choice.label }}
+            </option>
+          </select>
+          <input
+            v-else
+            :name="key"
+            type="number"
+            step="any"
+            required
+            :class="ui.input"
+            :value="draft.values[key]"
+            @keydown.enter.prevent
+            @input="editor.change({ [key]: ($event.target as HTMLInputElement).value })"
+          />
+        </label>
+        <p v-if="fields.error" role="alert">{{ fields.error }}</p>
         <label :class="ui.fieldLabel"
           >{{ msg.rotationDriver }}
           <select
@@ -154,7 +190,9 @@ function resume() {
               )
             "
           >
-            <option value="auto">{{ msg.autonomous }}</option>
+            <option value="auto">
+              {{ numeric ? msg.rotationFeedback.ungated : msg.autonomous }}
+            </option>
             <option value="feedback">{{ msg.currentDevice }}</option>
           </select>
         </label>
@@ -208,7 +246,7 @@ function resume() {
             {{ msg.feedbackMissing }}
           </p>
         </template>
-        <label :class="ui.fieldLabel"
+        <label v-if="draft.values.rotationTarget === 'rpm'" :class="ui.fieldLabel"
           >{{ msg.rotationDirection }}
           <select
             :value="draft.values.direction"
@@ -227,7 +265,7 @@ function resume() {
             <option value="counterclockwise">{{ msg.counterclockwise }}</option>
           </select>
         </label>
-        <label v-for="key in ['rpm', 'pivotX', 'pivotY'] as const" :key="key" :class="ui.fieldLabel"
+        <label v-for="key in fields.fields" :key="key" :class="ui.fieldLabel"
           >{{ msg[key] }}
           <input
             :value="draft.values[key]"
@@ -242,12 +280,33 @@ function resume() {
             @input="editor.change({ [key]: ($event.target as HTMLInputElement).value })"
           />
         </label>
-        <p v-if="!feedback && store.canvas.motion?.purpose !== 'process'" :class="ui.helperText">
+        <p
+          v-if="!numeric && !feedback && store.canvas.motion?.purpose !== 'process'"
+          :class="ui.helperText"
+        >
           {{ msg.rotationHint }}
         </p>
       </div>
       <div v-if="draft.preview" class="ek-rotation-actions">
         <span :class="ui.helperText">{{ msg.previewSource }}</span>
+        <label v-if="numeric" :class="ui.fieldLabel"
+          >{{ msg.rotationFeedback.numericSample }}
+          <input
+            name="numericSample"
+            type="number"
+            step="any"
+            :class="ui.input"
+            :value="draft.preview.numericSample"
+            @input="
+              editor.play({
+                numericSample:
+                  ($event.target as HTMLInputElement).value === ''
+                    ? undefined
+                    : ($event.target as HTMLInputElement).valueAsNumber,
+              })
+            "
+          />
+        </label>
         <label v-if="feedback" :class="ui.fieldLabel"
           >{{ msg.feedbackSample }}
           <select

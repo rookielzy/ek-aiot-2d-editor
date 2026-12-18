@@ -26,6 +26,7 @@ import type {
   NodeInstance,
   PipeDataFieldBinding,
   RotationFeedback,
+  RotationParameter,
   PipeFlowSpeedMode,
   TopologicalConnection,
 } from "../types/schema";
@@ -1285,11 +1286,52 @@ function parseFeedback(value: JsonValue, path: string): RotationFeedback {
   return feedback;
 }
 
+function parseParameter(value: JsonValue, path: string): RotationParameter {
+  const obj = requireObject(value, path);
+  const field = (key: string) => requireField(obj, key, path);
+  const numeric = (key: string) => requireFiniteNumber(field(key), pathKey(path, key));
+  const source = field("source");
+  const target = field("target");
+  if (target !== "angle" && target !== "rpm") invalidValue(pathKey(path, "target"), "angle|rpm");
+  if (source === "constant") {
+    motionObject(value, path, ["source", "target", "value"]);
+    if (target !== "angle") invalidValue(pathKey(path, "target"), "angle");
+    return { source, target, value: numeric("value") };
+  }
+  if (source !== "direct" && source !== "linear")
+    invalidValue(pathKey(path, "source"), "direct|linear|constant");
+  const keys = ["source", "target", "propertyId", "followMs"];
+  const propertyId = requireNonBlankId(field("propertyId"), pathKey(path, "propertyId"));
+  if (propertyId !== propertyId.trim() || hasControlChars(propertyId))
+    invalidValue(pathKey(path, "propertyId"), "valid propertyId");
+  const followMs = requireNumberInRange(
+    field("followMs"),
+    pathKey(path, "followMs"),
+    0,
+    Number.MAX_SAFE_INTEGER,
+  );
+  if (source === "direct") {
+    motionObject(value, path, keys);
+    return { source, target, propertyId, followMs };
+  }
+  motionObject(value, path, [...keys, "inputStart", "inputEnd", "outputStart", "outputEnd"]);
+  const inputStart = numeric("inputStart"),
+    inputEnd = numeric("inputEnd");
+  if (inputStart === inputEnd || !Number.isFinite(inputEnd - inputStart))
+    invalidValue(pathKey(path, "inputEnd"), "finite non-zero input span (division by zero)");
+  const outputStart = numeric("outputStart"),
+    outputEnd = numeric("outputEnd");
+  if (!Number.isFinite(outputEnd - outputStart))
+    invalidValue(pathKey(path, "outputEnd"), "finite output span");
+  return { source, target, propertyId, followMs, inputStart, inputEnd, outputStart, outputEnd };
+}
+
 function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance["motion"]> {
   const motion = motionObject(value, path, ["rotation"]);
   const base = pathKey(path, "rotation");
   const rule = motionObject(requireField(motion, "rotation", path), base, [
     "feedback",
+    "parameter",
     "enabled",
     "direction",
     "rpm",
@@ -1297,12 +1339,16 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
     "pivotY",
   ]);
   const field = (key: string) => requireField(rule, key, base);
+  const parameter = getField(rule, "parameter");
   const feedback = getField(rule, "feedback");
   const direction = field("direction");
   if (direction !== "clockwise" && direction !== "counterclockwise")
     invalidValue(pathKey(base, "direction"), "clockwise|counterclockwise");
   return {
     rotation: {
+      ...(parameter === undefined
+        ? {}
+        : { parameter: parseParameter(parameter, pathKey(base, "parameter")) }),
       ...(feedback === undefined
         ? {}
         : { feedback: parseFeedback(feedback, pathKey(base, "feedback")) }),
@@ -1390,7 +1436,14 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
     validatePipeDataBindings(nodes, dataSources);
     nodes.forEach((node, index) => {
       const rule = node.motion?.rotation;
-      if (!rule?.enabled || !rule.feedback) return;
+      if (!rule?.enabled) return;
+      if (
+        rule.parameter &&
+        rule.parameter.source !== "constant" &&
+        !Object.prototype.hasOwnProperty.call(dataSources.bindings, node.id)
+      )
+        invalidValue(`nodes[${index}].motion.rotation.parameter.propertyId`, "bound device");
+      if (!rule.feedback) return;
       if (
         rule.feedback.running === undefined ||
         !Object.prototype.hasOwnProperty.call(dataSources.bindings, node.id)

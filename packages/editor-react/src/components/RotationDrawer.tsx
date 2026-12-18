@@ -8,6 +8,7 @@ import {
   canPreviewRotation,
   feedbackPending,
   rotationFeedbackOptions,
+  rotationFormFields,
   getNodeDeviceBinding,
   restoreShellFocus,
   type MotionPreview,
@@ -48,7 +49,7 @@ export function RotationDrawer({
     }
     shell.current = form.current?.closest<HTMLElement>(".ek-shell") ?? null;
     form.current
-      ?.querySelector<HTMLElement>(leaving ? "[name=continueRotation]" : "[name=direction]")
+      ?.querySelector<HTMLElement>(leaving ? "[name=continueRotation]" : "[name=rotationTarget]")
       ?.focus();
   }, [leaving, editable]);
   useLayoutEffect(() => {
@@ -59,21 +60,26 @@ export function RotationDrawer({
   const { service } = useDataSourcesContext();
   const binding = draft && getNodeDeviceBinding(doc, draft.nodeId);
   const feedback = draft?.values.feedback;
+  const numeric = !!draft && draft.values.parameterSource !== "constant";
   const realtime = useDeviceEndpoint(
     service,
-    editable && feedback && binding ? doc.dataSources.connections[binding.connectionId] : undefined,
+    editable && (feedback || numeric) && binding
+      ? doc.dataSources.connections[binding.connectionId]
+      : undefined,
     "deviceRealtime",
   );
   if (!editable || !draft) return null;
-  const pending = feedbackPending(feedback, !!binding);
+  const pending = feedbackPending(feedback, !!binding) || (numeric && !binding);
   const sample = binding && service?.getEditRealtimeSample(binding.connectionId);
   const records = realtime?.ok ? realtime.records : sample?.records;
   const options = rotationFeedbackOptions(
     records?.find((item) => item.deviceId === binding?.deviceId),
     feedback,
     messages.dataSources.runningStatusLabel,
+    draft.values.parameterField,
   );
   const { values, preview, nodeId } = draft;
+  const fields = rotationFormFields(values, options, msg.rotationFeedback);
   const rule = editor.rule(!!binding);
   function resume() {
     actions.setSelectedNodeIds([nodeId]);
@@ -84,7 +90,7 @@ export function RotationDrawer({
       ref={form}
       className="ek-rotation-drawer"
       role="dialog"
-      aria-label={msg.rotationIllustration}
+      aria-label={msg.rotationFeedback.rotation}
       onSubmit={(event) => {
         event.preventDefault();
         if (!target || !rule) return;
@@ -101,7 +107,7 @@ export function RotationDrawer({
     >
       <header className="ek-shell-panel-heading">
         <span>
-          {msg.rotationIllustration} · {target?.name}
+          {msg.rotationFeedback.rotation} · {target?.name}
         </span>
         {!leaving && (
           <label>
@@ -144,6 +150,39 @@ export function RotationDrawer({
       ) : (
         <>
           <div className="ek-rotation-fields">
+            {fields.controls.map(({ key, label, choices }) => (
+              <label key={key} className="ek-editor-react__field">
+                <FieldLabel>{label}</FieldLabel>
+                {choices ? (
+                  <select
+                    name={key}
+                    className="ek-editor-react__input"
+                    value={values[key]}
+                    onChange={(e) => editor.change({ [key]: e.currentTarget.value })}
+                  >
+                    {choices.map((choice) => (
+                      <option key={choice.key} value={choice.key}>
+                        {choice.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    name={key}
+                    type="number"
+                    step="any"
+                    required
+                    className="ek-editor-react__input"
+                    value={values[key]}
+                    onChange={(e) => editor.change({ [key]: e.currentTarget.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.preventDefault();
+                    }}
+                  />
+                )}
+              </label>
+            ))}
+            {fields.error && <p role="alert">{fields.error}</p>}
             <label className="ek-editor-react__field">
               <FieldLabel>{msg.rotationDriver}</FieldLabel>
               <select
@@ -154,7 +193,9 @@ export function RotationDrawer({
                   editor.changeFeedback(e.currentTarget.value === "feedback" ? {} : undefined)
                 }
               >
-                <option value="auto">{msg.autonomous}</option>
+                <option value="auto">
+                  {numeric ? msg.rotationFeedback.ungated : msg.autonomous}
+                </option>
                 <option value="feedback">{msg.currentDevice}</option>
               </select>
             </label>
@@ -216,24 +257,26 @@ export function RotationDrawer({
                 )}
               </>
             )}
-            <label className="ek-editor-react__field">
-              <FieldLabel>{msg.rotationDirection}</FieldLabel>
-              <select
-                className="ek-editor-react__input"
-                name="direction"
-                value={values.direction}
-                onChange={(e) =>
-                  editor.change({
-                    direction:
-                      e.currentTarget.value === "clockwise" ? "clockwise" : "counterclockwise",
-                  })
-                }
-              >
-                <option value="clockwise">{msg.clockwise}</option>
-                <option value="counterclockwise">{msg.counterclockwise}</option>
-              </select>
-            </label>
-            {(["rpm", "pivotX", "pivotY"] as const).map((key) => (
+            {values.rotationTarget === "rpm" && (
+              <label className="ek-editor-react__field">
+                <FieldLabel>{msg.rotationDirection}</FieldLabel>
+                <select
+                  className="ek-editor-react__input"
+                  name="direction"
+                  value={values.direction}
+                  onChange={(e) =>
+                    editor.change({
+                      direction:
+                        e.currentTarget.value === "clockwise" ? "clockwise" : "counterclockwise",
+                    })
+                  }
+                >
+                  <option value="clockwise">{msg.clockwise}</option>
+                  <option value="counterclockwise">{msg.counterclockwise}</option>
+                </select>
+              </label>
+            )}
+            {fields.fields.map((key) => (
               <label key={key} className="ek-editor-react__field">
                 <FieldLabel>{msg[key]}</FieldLabel>
                 <input
@@ -252,13 +295,31 @@ export function RotationDrawer({
                 />
               </label>
             ))}
-            {!feedback && doc.canvas.motion?.purpose !== "process" && (
+            {!numeric && !feedback && doc.canvas.motion?.purpose !== "process" && (
               <HelperText>{msg.rotationHint}</HelperText>
             )}
           </div>
           {preview && (
             <div className="ek-rotation-actions">
               <HelperText>{msg.previewSource}</HelperText>
+              {numeric && (
+                <label className="ek-editor-react__field">
+                  <FieldLabel>{msg.rotationFeedback.numericSample}</FieldLabel>
+                  <input
+                    name="numericSample"
+                    className="ek-editor-react__input"
+                    type="number"
+                    step="any"
+                    value={preview.numericSample ?? ""}
+                    onChange={(e) =>
+                      editor.play({
+                        numericSample:
+                          e.currentTarget.value === "" ? undefined : e.currentTarget.valueAsNumber,
+                      })
+                    }
+                  />
+                </label>
+              )}
               {feedback && (
                 <label className="ek-editor-react__field">
                   <FieldLabel>{msg.feedbackSample}</FieldLabel>

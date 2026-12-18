@@ -1,6 +1,7 @@
 import { useContext, useLayoutEffect } from "react";
 import {
   feedbackPending,
+  rotationProperty,
   getNodeDeviceBinding,
   ROTATION_LIMITS,
   rotationWithSpeed,
@@ -19,12 +20,13 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
   const purpose = document.canvas.motion?.purpose ?? "monitoring";
   const msg = messages.sidebar;
   const saved = node.motion?.rotation;
-  const pending = feedbackPending(saved?.feedback, !!getNodeDeviceBinding(document, node.id));
+  const bound = !!getNodeDeviceBinding(document, node.id);
+  const pending = feedbackPending(saved?.feedback, bound) || (!!rotationProperty(saved) && !bound);
   const editor = useContext(RotationEditorContext)!;
   const speed = useControlDraftSession({
     targetKey: `node:${node.id}`,
     fieldKey: "motion.rotation.rpm",
-    enabled: editable && !!saved,
+    enabled: editable && !!saved && !saved.parameter,
     canonicalValue: String(saved?.rpm ?? 0),
     commit(raw) {
       const rule = rotationWithSpeed(saved, raw);
@@ -64,7 +66,9 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
       <HelperText>{msg.rotationHint}</HelperText>
       {saved ? (
         <PanelCard className="ek-property-stack">
-          <strong>{msg.rotationIllustration}</strong>
+          <strong>
+            {saved.parameter ? msg.rotationFeedback.rotation : msg.rotationIllustration}
+          </strong>
           {pending ? (
             <HelperText>{msg.pendingFeedback}</HelperText>
           ) : (
@@ -76,7 +80,20 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
             )
           )}
           <span>
-            {msg[saved.direction]} · {saved.rpm} rpm · ({saved.pivotX}%, {saved.pivotY}%)
+            {saved.parameter ? (
+              <>
+                {msg.rotationFeedback[saved.parameter.target]} ·{" "}
+                {msg.rotationFeedback[saved.parameter.source]} ·{" "}
+                {saved.parameter.source === "constant"
+                  ? saved.parameter.value + "°"
+                  : saved.parameter.propertyId}
+              </>
+            ) : (
+              <>
+                {msg[saved.direction]} · {saved.rpm} rpm
+              </>
+            )}{" "}
+            · ({saved.pivotX}%, {saved.pivotY}%)
           </span>
           <label className="flex items-center gap-2">
             <input
@@ -88,33 +105,37 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
             />
             {msg.rotationEnabled}
           </label>
-          <label className="ek-editor-react__field">
-            <FieldLabel>{msg.rpm}</FieldLabel>
-            <input
-              name="quickRpm"
-              type="number"
-              min="0"
-              max={ROTATION_LIMITS.rpm}
-              step="any"
-              disabled={!editable}
-              className="ek-editor-react__input"
-              value={speed.value}
-              onChange={(e) => speed.onInput(e.currentTarget.value)}
-              onBlur={speed.onBlur}
-              onKeyDown={speed.onKeyDown}
-            />
-          </label>
-          <input
-            name="rotationRange"
-            type="range"
-            min="0"
-            max={Math.max(120, saved.rpm)}
-            aria-label={msg.rotationRange}
-            disabled={!editable}
-            ref={speed.rangeInputRef}
-            value={speed.value}
-            onChange={() => {}}
-          />
+          {!saved.parameter && (
+            <>
+              <label className="ek-editor-react__field">
+                <FieldLabel>{msg.rpm}</FieldLabel>
+                <input
+                  name="quickRpm"
+                  type="number"
+                  min="0"
+                  max={ROTATION_LIMITS.rpm}
+                  step="any"
+                  disabled={!editable}
+                  className="ek-editor-react__input"
+                  value={speed.value}
+                  onChange={(e) => speed.onInput(e.currentTarget.value)}
+                  onBlur={speed.onBlur}
+                  onKeyDown={speed.onKeyDown}
+                />
+              </label>
+              <input
+                name="rotationRange"
+                type="range"
+                min="0"
+                max={Math.max(120, saved.rpm)}
+                aria-label={msg.rotationRange}
+                disabled={!editable}
+                ref={speed.rangeInputRef}
+                value={speed.value}
+                onChange={() => {}}
+              />
+            </>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"

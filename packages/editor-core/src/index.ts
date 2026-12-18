@@ -16,6 +16,7 @@ export {
   canPreviewRotation,
   feedbackPending,
   rotationFeedbackOptions,
+  rotationFormFields,
   rotationWithSpeed,
   type RotationEditor,
 } from "./runtime/rotationDraft";
@@ -45,6 +46,7 @@ export {
   EditorSchemaVersion,
   MaterialCategory,
   PipeFlowSpeedMode,
+  rotationProperty,
   ROTATION_LIMITS,
 } from "./types/schema";
 
@@ -71,6 +73,7 @@ export type {
   CanvasGridConfig,
   CanvasPurpose,
   RotationRule,
+  RotationParameter,
   RotationFeedback,
   CanvasSnappingConfig,
   CanvasUnderlay,

@@ -196,3 +196,61 @@ it("ignores lookalike motion fields when upgrading v5", () => {
   const parsed = parseEditorDocumentJson(JSON.stringify({ ...doc, schemaVersion: 5 }));
   expect(parsed).toEqual({ ok: true, value: setup().exportDocument() });
 });
+
+const travel = {
+  source: "linear",
+  target: "angle",
+  propertyId: "opening",
+  inputStart: 0,
+  inputEnd: 100,
+  outputStart: 0,
+  outputEnd: 90,
+  followMs: 200,
+} as const;
+
+it("reopens a scoped angle binding, clamps only the drawing and preserves history", () => {
+  const doc = playbackDocument(setup().exportDocument());
+  doc.nodes = [device()];
+  doc.nodes[0]!.businessData.dataBindings = [];
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  const rule = { ...rotation, parameter: travel };
+  expect(editor.execute(createSetRotationRuleCommand("device", rule)).status).toBe("changed");
+  editor.undo();
+  expect(collectRequiredBindingSources(editor.exportDocument())).toEqual([]);
+  editor.redo();
+  const parsed = parseEditorDocumentJson(JSON.stringify(editor.exportDocument()));
+  if (!parsed.ok) throw new Error(parsed.error);
+  expect(collectRequiredBindingSources(parsed.value)).toEqual([
+    { connectionId: "station", deviceId: "pump", propertyId: "opening" },
+  ]);
+  const node = parsed.value.nodes[0]!;
+  expect(node.motion?.rotation).toEqual(rule);
+  const sample = (value: number | string) =>
+    evaluateRotation(doc.canvas, node, 3, undefined, value);
+  expect(sample(63)?.degrees).toBeCloseTo(56.7);
+  expect(sample(125)).toMatchObject({ degrees: 90, parameter: { raw: 125, clamped: true } });
+  expect(sample(-2)?.degrees).toBe(0);
+  expect(sample("63")).toBeNull();
+  editor.execute(createClearNodeDeviceBindingCommand({ nodeId: "device" }));
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation.enabled).toBe(false);
+});
+
+it("locates invalid ranges and types and rejects overshooting easing on import", () => {
+  const doc = playbackDocument(setup().exportDocument());
+  for (const [patch, path] of [
+    [{ inputEnd: 0 }, "parameter.inputEnd"],
+    [{ outputStart: "0" }, "parameter.outputStart"],
+    [{ followMs: -5 }, "parameter.followMs"],
+    [{ easing: "elastic" }, "parameter"],
+  ] as const) {
+    const parameter = { ...travel, ...patch };
+    const result = parseEditorDocumentJson(
+      JSON.stringify({
+        ...doc,
+        nodes: [{ ...device(), motion: { rotation: { ...rotation, parameter } } }],
+      }),
+    );
+    if (result.ok) throw new Error("Expected an invalid parameter");
+    expect(result.error).toContain("nodes[0].motion.rotation." + path);
+  }
+});
