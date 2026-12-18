@@ -146,12 +146,15 @@ export interface ConnectionPortClarificationCandidate {
   availability?: ConnectionPortAvailability;
 }
 
+export const MOTION_PREVIEW_SCOPES = ["rule", "object", "canvas"] as const;
+export const MOTION_PREVIEW_RATES = [0.5, 1, 2] as const;
+
 export interface MotionPreview {
   nodeId: string;
-  scope: "rule" | "object" | "canvas";
+  scope: (typeof MOTION_PREVIEW_SCOPES)[number];
   rotation: RotationRule;
   paused: boolean;
-  rate: 0.5 | 1 | 2;
+  rate: (typeof MOTION_PREVIEW_RATES)[number];
 }
 
 export interface StageHandle {

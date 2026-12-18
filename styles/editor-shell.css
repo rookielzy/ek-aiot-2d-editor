@@ -73,7 +73,7 @@
   border-left: 1px solid var(--ek-panel-border);
 }
 .ek-rotation-drawer {
-  @apply absolute right-0 top-0 bottom-0 flex flex-col min-h-0 text-sm;
+  @apply absolute right-0 top-0 bottom-0 flex flex-col min-h-0 overflow-auto text-sm;
   width: min(22rem, calc(100% - 3.5rem));
   background: var(--ek-panel-bg);
   border-left: 1px solid var(--ek-panel-border);
@@ -83,14 +83,44 @@
 .ek-shell-workarea:has(.ek-rotation-drawer) .ek-shell-panel--right {
   visibility: hidden;
 }
+.ek-rotation-fields {
+  @apply grid grid-cols-2 content-start gap-3 p-3 flex-1;
+}
+.ek-rotation-drawer > header > span {
+  @apply truncate;
+}
+.ek-rotation-drawer > header > label {
+  @apply flex flex-none items-center gap-1;
+}
+.ek-rotation-fields > label {
+  @apply flex flex-col justify-end gap-1 min-w-0;
+}
+.ek-rotation-fields > :not(label) {
+  @apply col-span-2;
+}
 .ek-rotation-actions {
-  @apply flex flex-wrap gap-2 items-center p-3;
+  @apply flex flex-none flex-wrap gap-2 items-center p-3;
   border-top: 1px solid var(--ek-panel-border);
+}
+.ek-rotation-actions > select {
+  @apply w-auto min-w-0;
+}
+.ek-rotation-actions > :first-child:not(button) {
+  @apply w-full;
+}
+.ek-rotation-actions > select[name="previewScope"] {
+  flex: 1 0 calc(100% - 6rem);
+}
+.ek-rotation-actions > select + select {
+  @apply w-20;
+}
+.ek-rotation-actions > button[type="submit"] {
+  @apply ml-auto;
 }
 @container ek-shell (max-width: 40rem) {
   .ek-rotation-drawer {
     @apply top-auto;
-    max-height: 60%;
+    max-height: 65%;
   }
 }
 .ek-shell-panel-heading {

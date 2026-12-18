@@ -1548,8 +1548,8 @@ it("authors and plays an illustrative rotation", async () => {
       },
       ui.store,
       () => ui.store.exportDocument(),
-      async () => {
-        ui.state.mode = EditorMode.DISPLAY;
+      async (mode) => {
+        ui.state.mode = mode;
         await nextTick();
       },
     );

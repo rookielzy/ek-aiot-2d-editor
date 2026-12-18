@@ -4,7 +4,7 @@ import { ROTATION_LIMITS, type RotationRule } from "../types/schema";
 import { DEFAULT_ROTATION } from "./rotation";
 
 type Field = keyof typeof ROTATION_LIMITS;
-type Values = Record<Field, string> & Pick<RotationRule, "direction">;
+type Values = Record<Field, string> & Pick<RotationRule, "direction" | "enabled">;
 
 interface Draft {
   nodeId: string;
@@ -20,32 +20,32 @@ function fields(rule: RotationRule): Values {
     pivotX: String(rule.pivotX),
     pivotY: String(rule.pivotY),
     direction: rule.direction,
+    enabled: rule.enabled,
   };
+}
+
+function parseField(key: Field, raw: string) {
+  const value = Number(raw);
+  return raw.trim() && Number.isFinite(value) && value >= 0 && value <= ROTATION_LIMITS[key]
+    ? value
+    : null;
 }
 
 export function rotationWithSpeed(
   rule: RotationRule | undefined,
   raw: string,
 ): RotationRule | null {
-  const rpm = Number(raw);
-  if (!rule || !raw.trim() || !Number.isFinite(rpm) || rpm < 0 || rpm > ROTATION_LIMITS.rpm)
-    return null;
+  const rpm = parseField("rpm", raw);
+  if (!rule || rpm === null) return null;
   return { ...rule, rpm };
 }
 
-function decode({ values, saved }: Draft): RotationRule | null {
-  for (const key of ["rpm", "pivotX", "pivotY"] as const) {
-    const value = Number(values[key]);
-    if (!values[key].trim() || !Number.isFinite(value) || value < 0 || value > ROTATION_LIMITS[key])
-      return null;
-  }
-  return {
-    enabled: saved?.enabled ?? true,
-    direction: values.direction,
-    rpm: Number(values.rpm),
-    pivotX: Number(values.pivotX),
-    pivotY: Number(values.pivotY),
-  };
+function decode({ values }: Draft): RotationRule | null {
+  const rpm = parseField("rpm", values.rpm);
+  const pivotX = parseField("pivotX", values.pivotX);
+  const pivotY = parseField("pivotY", values.pivotY);
+  if (rpm === null || pivotX === null || pivotY === null) return null;
+  return { enabled: values.enabled, direction: values.direction, rpm, pivotX, pivotY };
 }
 
 /** Per-shell editing session. Only the shell can submit a decoded rule. */
@@ -91,7 +91,12 @@ export function createRotationEditor(project: (preview: MotionPreview | null) =>
     },
     rule: () => draft && decode(draft),
     change(values: Partial<Values>) {
-      if (draft) update({ ...draft, values: { ...draft.values, ...values } });
+      if (draft)
+        update({
+          ...draft,
+          values: { ...draft.values, ...values },
+          preview: values.enabled === false ? null : draft.preview,
+        });
     },
     play(options: Partial<NonNullable<Draft["preview"]>> = {}) {
       if (draft)
@@ -112,7 +117,7 @@ export function createRotationEditor(project: (preview: MotionPreview | null) =>
       if (!draft || draft.leaving) return;
       if (JSON.stringify(draft.values) === JSON.stringify(fields(draft.saved ?? DEFAULT_ROTATION)))
         close();
-      else update({ ...draft, leaving: true });
+      else update({ ...draft, leaving: true, preview: null });
     },
     resumeEditing() {
       if (draft) update({ ...draft, leaving: false });

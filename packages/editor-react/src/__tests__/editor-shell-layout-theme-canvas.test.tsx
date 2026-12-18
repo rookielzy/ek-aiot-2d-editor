@@ -165,9 +165,9 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
         },
         controller.actions,
         () => controller.getSnapshot().document,
-        async () => {
+        async (mode) => {
           await act(async () =>
-            root.render(<ReactEditorShell controller={controller} locale="en-US" mode="display" />),
+            root.render(<ReactEditorShell controller={controller} locale="en-US" mode={mode} />),
           );
         },
       );

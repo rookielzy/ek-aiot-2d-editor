@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
-import { ROTATION_LIMITS, type MotionPreview } from "@ek-aiot/2d-editor-core";
+import {
+  MOTION_PREVIEW_RATES,
+  MOTION_PREVIEW_SCOPES,
+  ROTATION_LIMITS,
+  restoreShellFocus,
+  type MotionPreview,
+} from "@ek-aiot/2d-editor-core";
 import { useEditorScopedStore } from "../../stores/editorStoreContext";
 import { Button } from "../../components/ui/button";
 import { editorUiClassNames as ui } from "../editorUiClassNames";
@@ -24,27 +30,26 @@ onBeforeUnmount(() => {
   editor.close();
 });
 
-let trigger: HTMLElement | null = null;
+let shell: HTMLElement | null = null;
 watch(
-  () => draft.value?.leaving,
-  async (leaving, previous) => {
+  () => (props.editable ? draft.value?.leaving : undefined),
+  async (leaving) => {
+    await nextTick();
     if (leaving === undefined) {
-      await nextTick();
-      trigger?.focus();
-      trigger = null;
+      if (props.editable && shell)
+        restoreShellFocus(shell.querySelector("[name=editRotation], [name=addRotation]"), shell);
+      shell = null;
       return;
     }
-    if (previous === undefined && document.activeElement instanceof HTMLElement)
-      trigger = document.activeElement;
-    await nextTick();
+    shell = form.value?.closest<HTMLElement>(".ek-shell") ?? null;
     form.value
       ?.querySelector<HTMLElement>(leaving ? "[name=continueRotation]" : "[name=direction]")
       ?.focus();
   },
 );
 watch([() => props.editable, () => props.panelOpen, () => store.selectedNodeIds], () => {
-  if (!props.editable) editor.close();
-  else if (
+  if (
+    !props.editable ||
     !props.panelOpen ||
     store.selectedNodeIds.length !== 1 ||
     store.selectedNodeIds[0] !== draft.value?.nodeId
@@ -74,29 +79,36 @@ function resume() {
     @keydown.esc.stop.prevent="draft.leaving ? resume() : editor.requestClose()"
   >
     <header class="ek-shell-panel-heading">
-      {{ msg.rotationIllustration }} · {{ target?.name }}
+      <span>{{ msg.rotationIllustration }} · {{ target?.name }}</span>
+      <label v-if="!draft.leaving">
+        <input
+          type="checkbox"
+          name="draftEnabled"
+          :checked="draft.values.enabled"
+          @change="editor.change({ enabled: ($event.target as HTMLInputElement).checked })"
+        />
+        {{ msg.rotationEnabled }}
+      </label>
     </header>
-    <div v-if="draft.leaving" class="p-3">
+    <div v-if="draft.leaving" class="ek-rotation-actions">
       <p>{{ msg.leaveRotation }}</p>
-      <div class="flex flex-wrap gap-2">
-        <Button name="saveRotation" size="sm" type="submit" :disabled="!valid">{{
-          msg.saveRotation
-        }}</Button>
-        <Button
-          name="discardRotation"
-          size="sm"
-          type="button"
-          variant="outline"
-          @click="editor.close"
-          >{{ msg.discardRotation }}</Button
-        >
-        <Button name="continueRotation" size="sm" type="button" variant="outline" @click="resume">{{
-          msg.continueRotation
-        }}</Button>
-      </div>
+      <Button name="saveRotation" size="sm" type="submit" :disabled="!valid">{{
+        msg.saveRotation
+      }}</Button>
+      <Button
+        name="discardRotation"
+        size="sm"
+        type="button"
+        variant="outline"
+        @click="editor.close"
+        >{{ msg.discardRotation }}</Button
+      >
+      <Button name="continueRotation" size="sm" type="button" variant="outline" @click="resume">{{
+        msg.continueRotation
+      }}</Button>
     </div>
     <template v-else>
-      <div class="ek-shell-panel-body p-3 gap-3">
+      <div class="ek-rotation-fields">
         <label :class="ui.fieldLabel"
           >{{ msg.rotationDirection }}
           <select
@@ -127,6 +139,7 @@ function resume() {
             :max="ROTATION_LIMITS[key]"
             step="any"
             :class="ui.input"
+            @keydown.enter.prevent
             @input="editor.change({ [key]: ($event.target as HTMLInputElement).value })"
           />
         </label>
@@ -147,11 +160,7 @@ function resume() {
             })
           "
         >
-          <option
-            v-for="scope in ['rule', 'object', 'canvas'] as const"
-            :key="scope"
-            :value="scope"
-          >
+          <option v-for="scope in MOTION_PREVIEW_SCOPES" :key="scope" :value="scope">
             {{ msg[scope] }}
           </option>
         </select>
@@ -165,7 +174,9 @@ function resume() {
             })
           "
         >
-          <option v-for="rate in [0.5, 1, 2]" :key="rate" :value="rate">{{ rate }}×</option>
+          <option v-for="rate in MOTION_PREVIEW_RATES" :key="rate" :value="rate">
+            {{ rate }}×
+          </option>
         </select>
         <Button
           size="sm"
@@ -198,9 +209,7 @@ function resume() {
           type="button"
           name="previewRotation"
           variant="outline"
-          :disabled="
-            !valid || store.canvas.motion?.purpose !== 'process' || draft.saved?.enabled === false
-          "
+          :disabled="!valid || store.canvas.motion?.purpose !== 'process' || !draft.values.enabled"
           @click="editor.play()"
           >{{ msg.previewRotation }}</Button
         >

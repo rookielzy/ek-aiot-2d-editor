@@ -182,7 +182,7 @@ export async function verifyRotation(
     deleteSelectedNodes: () => void;
   },
   read: () => ReadonlyEditorDocument,
-  display: () => Promise<void>,
+  setMode: (mode: "edit" | "preview" | "display") => Promise<void>,
 ) {
   const tab = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
     (t) => t.textContent?.trim() === tabName,
@@ -220,6 +220,7 @@ export async function verifyRotation(
   expect(findControl("applyRotation")).toBeNull();
   expect(read().nodes[0]?.motion).toBeUndefined();
   await set("purpose", "process");
+  control("addRotation").focus();
   await click("addRotation");
   await set("direction", "counterclockwise");
   await set("rpm", "15");
@@ -247,6 +248,7 @@ export async function verifyRotation(
   expect(angle()).toBe(0);
   expect(read().nodes[0]?.motion).toBeUndefined();
   await click("applyRotation");
+  expect(document.activeElement === control("editRotation")).toBe(true);
   const saved = { direction: "counterclockwise", rpm: 15, pivotX: 25, pivotY: 75, enabled: true };
   expect(read().nodes[0]?.motion?.rotation).toEqual(saved);
   await click("editRotation");
@@ -293,6 +295,23 @@ export async function verifyRotation(
   }
   await click("rotationEnabled");
   expect(read().nodes[0]?.motion?.rotation.enabled).toBe(false);
+  await click("editRotation");
+  await click("draftEnabled");
+  await click("previewRotation");
+  frame(7000);
+  frame(7500);
+  expect(angle()).toBe(-45);
+  await setMode("preview");
+  frame(8000);
+  frame(8500);
+  expect(angle()).toBe(0);
+  expect(findControl("applyRotation")).toBeNull();
+  await setMode("edit");
+  await click("continueRotation");
+  expect((control("draftEnabled") as HTMLInputElement).checked).toBe(true);
+  await click("cancelRotation");
+  await click("discardRotation");
+  expect(read().nodes[0]?.motion?.rotation.enabled).toBe(false);
   await click("rotationEnabled");
   await click("editRotation");
   await set("rpm", "22");
@@ -329,7 +348,7 @@ export async function verifyRotation(
   await run(() => history.undo());
   expect(read().nodes[0]?.motion?.rotation).toEqual(saved);
   const before = JSON.stringify(read());
-  await display();
+  await setMode("display");
   const stage = Konva.stages.find((s) => container.contains(s.container()))!;
   const body = stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!;
   expect(findControl("rotationEnabled")?.disabled ?? true).toBe(true);

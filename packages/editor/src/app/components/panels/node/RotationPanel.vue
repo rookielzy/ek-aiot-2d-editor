@@ -93,13 +93,13 @@ function save(rule: RotationRule | null) {
       />
     </label>
     <input
+      :ref="speed.rangeInputRef"
       name="rotationRange"
       type="range"
       min="0"
       :max="Math.max(120, saved.rpm)"
       :aria-label="msg.rotationRange"
       :disabled="!editable"
-      :ref="speed.rangeInputRef"
       :value="rpm"
     />
     <div class="flex flex-wrap gap-2">

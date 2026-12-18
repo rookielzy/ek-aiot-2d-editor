@@ -187,9 +187,11 @@ export function createRuntimeDisplay(params: {
 
   function refreshBindingTexts(): void {
     const mode = params.getMode();
-    const preview = params.getEditPreview?.();
-    const values = mode === EditorMode.DISPLAY ? nodeBindingValues : preview?.editPreviewValues;
-    const enums = mode === EditorMode.DISPLAY ? nodeEnumLabels : preview?.editPreviewEnumLabels;
+    const bindingPreview = params.getEditPreview?.();
+    const values =
+      mode === EditorMode.DISPLAY ? nodeBindingValues : bindingPreview?.editPreviewValues;
+    const enums =
+      mode === EditorMode.DISPLAY ? nodeEnumLabels : bindingPreview?.editPreviewEnumLabels;
     for (const [nodeId, render] of params.nodeIdToRender) {
       const node = params.nodeIdToNode.get(nodeId);
       if (!node) continue;

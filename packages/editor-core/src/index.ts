@@ -4,6 +4,7 @@ export {
   parsePipeFlowValues,
 } from "./data-sources/pipeFlow";
 export { createStage } from "./createStage";
+export { MOTION_PREVIEW_SCOPES, MOTION_PREVIEW_RATES } from "./stage/createStage/publicTypes";
 export { DEFAULT_ROTATION, evaluateRotation } from "./runtime/rotation";
 export {
   createRotationEditor,

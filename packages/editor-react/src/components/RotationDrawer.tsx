@@ -1,5 +1,12 @@
 import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
-import { ROTATION_LIMITS, type MotionPreview, type RotationEditor } from "@ek-aiot/2d-editor-core";
+import {
+  MOTION_PREVIEW_RATES,
+  MOTION_PREVIEW_SCOPES,
+  ROTATION_LIMITS,
+  restoreShellFocus,
+  type MotionPreview,
+  type RotationEditor,
+} from "@ek-aiot/2d-editor-core";
 import { useEditorController, useEditorSnapshot } from "../hooks/useEditorController";
 import type { ReactEditorMessages } from "../i18n/messages";
 import { Button } from "./ui/button";
@@ -20,26 +27,26 @@ export function RotationDrawer({
   const draft = useSyncExternalStore(editor.subscribe, editor.getSnapshot, editor.getSnapshot);
   const { actions } = useEditorController();
   const { document: doc, singleSelectedNode } = useEditorSnapshot();
-  const target = doc.nodes.find((n) => n.id === draft?.nodeId);
+  const target = draft && doc.nodes.find((n) => n.id === draft.nodeId);
   const msg = messages.sidebar;
   const form = useRef<HTMLFormElement>(null);
-  const trigger = useRef<HTMLElement | null>(null);
-  const leaving = draft?.leaving;
+  const shell = useRef<HTMLElement | null>(null);
+  const leaving = editable ? draft?.leaving : undefined;
   useLayoutEffect(() => {
     if (leaving === undefined) {
-      trigger.current?.focus();
-      trigger.current = null;
+      const root = shell.current;
+      if (editable && root)
+        restoreShellFocus(root.querySelector("[name=editRotation], [name=addRotation]"), root);
+      shell.current = null;
       return;
     }
-    if (!trigger.current && document.activeElement instanceof HTMLElement)
-      trigger.current = document.activeElement;
+    shell.current = form.current?.closest<HTMLElement>(".ek-shell") ?? null;
     form.current
       ?.querySelector<HTMLElement>(leaving ? "[name=continueRotation]" : "[name=direction]")
       ?.focus();
-  }, [leaving]);
+  }, [leaving, editable]);
   useLayoutEffect(() => {
-    if (!editable) editor.close();
-    else if (!panelOpen || singleSelectedNode?.id !== editor.getSnapshot()?.nodeId)
+    if (!editable || !panelOpen || singleSelectedNode?.id !== editor.getSnapshot()?.nodeId)
       editor.requestClose();
   }, [editor, editable, panelOpen, singleSelectedNode?.id]);
   useLayoutEffect(() => () => editor.close(), [editor]);
@@ -71,38 +78,49 @@ export function RotationDrawer({
       }}
     >
       <header className="ek-shell-panel-heading">
-        {msg.rotationIllustration} · {target?.name}
+        <span>
+          {msg.rotationIllustration} · {target?.name}
+        </span>
+        {!leaving && (
+          <label>
+            <input
+              type="checkbox"
+              name="draftEnabled"
+              checked={values.enabled}
+              onChange={(event) => editor.change({ enabled: event.currentTarget.checked })}
+            />
+            {msg.rotationEnabled}
+          </label>
+        )}
       </header>
       {leaving ? (
-        <div className="p-3">
+        <div className="ek-rotation-actions">
           <p>{msg.leaveRotation}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button name="saveRotation" size="sm" type="submit" disabled={!rule}>
-              {msg.saveRotation}
-            </Button>
-            <Button
-              name="discardRotation"
-              size="sm"
-              type="button"
-              variant="outline"
-              onClick={editor.close}
-            >
-              {msg.discardRotation}
-            </Button>
-            <Button
-              name="continueRotation"
-              size="sm"
-              type="button"
-              variant="outline"
-              onClick={resume}
-            >
-              {msg.continueRotation}
-            </Button>
-          </div>
+          <Button name="saveRotation" size="sm" type="submit" disabled={!rule}>
+            {msg.saveRotation}
+          </Button>
+          <Button
+            name="discardRotation"
+            size="sm"
+            type="button"
+            variant="outline"
+            onClick={editor.close}
+          >
+            {msg.discardRotation}
+          </Button>
+          <Button
+            name="continueRotation"
+            size="sm"
+            type="button"
+            variant="outline"
+            onClick={resume}
+          >
+            {msg.continueRotation}
+          </Button>
         </div>
       ) : (
         <>
-          <div className="ek-shell-panel-body p-3 gap-3">
+          <div className="ek-rotation-fields">
             <label className="ek-editor-react__field">
               <FieldLabel>{msg.rotationDirection}</FieldLabel>
               <select
@@ -126,6 +144,9 @@ export function RotationDrawer({
                 <input
                   name={key}
                   type="number"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.preventDefault();
+                  }}
                   className="ek-editor-react__input"
                   required
                   min="0"
@@ -152,7 +173,7 @@ export function RotationDrawer({
                   editor.play({ scope: e.currentTarget.value as MotionPreview["scope"] })
                 }
               >
-                {(["rule", "object", "canvas"] as const).map((scope) => (
+                {MOTION_PREVIEW_SCOPES.map((scope) => (
                   <option key={scope} value={scope}>
                     {msg[scope]}
                   </option>
@@ -166,7 +187,7 @@ export function RotationDrawer({
                   editor.play({ rate: Number(e.currentTarget.value) as MotionPreview["rate"] })
                 }
               >
-                {[0.5, 1, 2].map((rate) => (
+                {MOTION_PREVIEW_RATES.map((rate) => (
                   <option key={rate} value={rate}>
                     {rate}×
                   </option>
