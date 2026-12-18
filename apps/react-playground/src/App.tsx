@@ -9,7 +9,6 @@ import {
   EditorMode,
   type BindingValues,
   type ConnectionPortCatalog,
-  type DataConnection,
   type EditorDocument,
   type EditorLayoutType,
   type EditorModeType,
@@ -22,7 +21,6 @@ import {
   PLAYGROUND_CREDENTIAL_SECRETS,
   PLAYGROUND_DATA_CREDENTIALS,
   createFetchDataRequestExecutor,
-  resolveLocalDataSourceBaseUrl,
 } from "./dataSourceExecutor";
 
 import {
@@ -76,31 +74,6 @@ const dataRequestExecutor = createFetchDataRequestExecutor({
   credentials: PLAYGROUND_CREDENTIAL_SECRETS,
 });
 
-function createDemoDataConnection(): DataConnection {
-  return {
-    id: "local-iot-mock",
-    name: "Local IoT Mock",
-    baseUrl: resolveLocalDataSourceBaseUrl(),
-    auth: { kind: "none" },
-    headers: {},
-    timeoutMs: 10_000,
-    deviceEndpoints: {
-      deviceList: {
-        method: "GET",
-        readOnly: true,
-        path: "/api/devices",
-        parameters: [],
-      },
-      deviceRealtime: {
-        method: "GET",
-        readOnly: true,
-        path: "/api/devices/realtime",
-        parameters: [],
-      },
-    },
-  };
-}
-
 function createInitialDocumentStatus(): DocumentStatus {
   return {
     nodeCount: createSampleDocument().nodes.length,
@@ -132,7 +105,7 @@ export function App() {
   const [mode, setMode] = useState<EditorModeType>(EditorMode.EDIT);
   const [layoutControl, setLayoutControl] = useState<LayoutControlValue>("auto");
   const [hotkeys, setHotkeys] = useState(true);
-  const [bindingValuesEnabled, setBindingValuesEnabled] = useState(true);
+  const [bindingValuesEnabled, setBindingValuesEnabled] = useState(false);
   const [runtimeInputs, setRuntimeInputs] = useState<RuntimeInputState>(() =>
     createDefaultRuntimeInputs(),
   );
@@ -146,7 +119,6 @@ export function App() {
   );
   const [underlayStorageMode, setUnderlayStorageMode] =
     useState<UnderlayDemoStorageMode>("data-url");
-  const [demoDataSourceEnabled, setDemoDataSourceEnabled] = useState(false);
   const [dataAuthRevision, setDataAuthRevision] = useState(0);
   const [documentStatus, setDocumentStatus] = useState<DocumentStatus>(() =>
     createInitialDocumentStatus(),
@@ -156,31 +128,12 @@ export function App() {
   const initialDocument = useMemo<EditorDocument>(() => {
     const base =
       documentPreset === "floorplan"
-        ? createSampleFloorplanDocument({
-            deviceId: "AHU-1",
-            deviceName: "1# 冷水主机",
-            tempInPropertyId: "temp_in",
-            tempOutPropertyId: "temp_out",
-          })
+        ? createSampleFloorplanDocument()
         : documentPreset === "broken-underlay"
-          ? createBrokenUnderlayDocument({
-              deviceId: "AHU-1",
-              deviceName: "1# 冷水主机",
-            })
+          ? createBrokenUnderlayDocument()
           : createSampleDocument();
-    if (!demoDataSourceEnabled) return base;
-    const connection = createDemoDataConnection();
-    return {
-      ...base,
-      dataSources: {
-        connections: {
-          ...base.dataSources.connections,
-          [connection.id]: connection,
-        },
-        bindings: { ...base.dataSources.bindings },
-      },
-    };
-  }, [demoDataSourceEnabled, documentPreset, sampleVersion]);
+    return base;
+  }, [documentPreset, sampleVersion]);
   const uploadUnderlay =
     underlayStorageMode === "host-upload" ? demoUnderlayStorage.uploadUnderlay : undefined;
   const resolveUnderlaySrc =
@@ -194,8 +147,7 @@ export function App() {
   const runtimeMaterials = useMemo(() => createDemoMaterials(materialPreset), [materialPreset]);
   const bindingValues = useMemo<BindingValues>(() => {
     if (!bindingValuesEnabled) return {};
-    // Observed-only identity: not in the demo catalog, so it shows up as an unverified candidate.
-    return { ...createRuntimeBindingValues(runtimeInputs), "FIELD_01:pressure": 42 };
+    return createRuntimeBindingValues(runtimeInputs);
   }, [bindingValuesEnabled, runtimeInputs]);
 
   const layout = layoutControl === "auto" ? undefined : layoutControl;
@@ -233,23 +185,12 @@ export function App() {
   }, [closeControlsDrawer, controlsDrawerOpen]);
 
   const resetSampleDocument = useCallback(() => {
-    setDemoDataSourceEnabled(false);
     setDocumentPreset("sample");
     setSampleVersion((current) => current + 1);
     setDocumentStatus((current) => ({
       ...createInitialDocumentStatus(),
       revision: current.revision + 1,
       source: "reset",
-    }));
-  }, []);
-
-  const addDemoDataSource = useCallback(() => {
-    setDemoDataSourceEnabled(true);
-    setSampleVersion((current) => current + 1);
-    setDocumentStatus((current) => ({
-      ...current,
-      revision: current.revision + 1,
-      source: "demo-data-source",
     }));
   }, []);
 
@@ -505,14 +446,7 @@ export function App() {
               >
                 加载失效底图样本
               </button>
-              <button
-                className="react-playground__button"
-                data-testid="add-demo-data-source"
-                type="button"
-                onClick={addDemoDataSource}
-              >
-                Add demo data source
-              </button>
+
               <button
                 className="react-playground__button"
                 data-testid="bump-auth-revision"

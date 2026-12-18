@@ -16,13 +16,8 @@ import {
 } from "../../../shared/underlayDemo";
 
 describe("playground sample floorplan demo", () => {
-  it("produces a valid schema v3 document with sample PDF underlay", () => {
-    const doc = createSampleFloorplanDocument({
-      deviceId: "DEMO_1",
-      deviceName: "1# 冷水主机",
-      tempInPropertyId: "temp_in",
-      tempOutPropertyId: "temp_out",
-    });
+  it("produces a valid schema v5 document with sample PDF underlay", () => {
+    const doc = createSampleFloorplanDocument();
 
     const parsed = parseEditorDocumentJson(JSON.stringify(doc));
     expect(parsed.ok).toBe(true);
@@ -37,6 +32,15 @@ describe("playground sample floorplan demo", () => {
       fileName: "sample-floorplan.pdf",
     });
     expect(parsed.value.nodes).toHaveLength(3);
+    expect(parsed.value.dataSources.bindings["floorplan-chiller-01"]).toEqual({
+      nodeId: "floorplan-chiller-01",
+      connectionId: "local-iot-mock",
+      deviceId: "chiller-1",
+    });
+    expect(parsed.value.nodes[0]?.businessData.dataBindings).toMatchObject([
+      { propertyId: "returnTemp" },
+      { propertyId: "supplyTemp" },
+    ]);
   });
 
   it("ships a valid two-page sample-floorplan.pdf in public/", () => {
@@ -69,11 +73,8 @@ describe("playground sample floorplan demo", () => {
     expect(cadA0Raw).toContain("%%EOF");
   });
 
-  it("produces a valid schema v3 document with a broken underlay URL for recovery acceptance", () => {
-    const doc = createBrokenUnderlayDocument({
-      deviceId: "DEMO_1",
-      deviceName: "1# 冷水主机",
-    });
+  it("produces a valid schema v5 document with a broken underlay URL for recovery acceptance", () => {
+    const doc = createBrokenUnderlayDocument();
     const parsed = parseEditorDocumentJson(JSON.stringify(doc));
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;

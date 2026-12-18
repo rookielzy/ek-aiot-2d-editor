@@ -97,7 +97,7 @@ export interface DataSourceRuntimeBridgeOptions {
 
 /**
  * Core-only display-mode bridge connecting `EditorDocument.dataSources` to
- * `StageHandle.setBindingValues(bindingValues, nodeBindingValues, nodeEnumLabels)`.
+ * `StageHandle.setBindingValues(bindingValues, nodeBindingValues, nodeEnumLabels, pipeBindingValues)`.
  */
 export function createDataSourceRuntimeBridge(
   options: DataSourceRuntimeBridgeOptions,
@@ -132,29 +132,10 @@ export function createDataSourceRuntimeBridge(
     );
   }
 
-  function collectActiveConnectionIds(): string[] {
-    const ids = new Set<string>(collectBoundDataConnectionIds(currentDocument));
-    const hasPipeFlowBinding = currentDocument.nodes.some(
-      (node) =>
-        node.geometryData?.kind === "pipe_path" &&
-        node.geometryData.flowEnabled &&
-        (Boolean(node.geometryData.flowBindingKey?.trim()) ||
-          Boolean(node.geometryData.flowSpeedBindingKey?.trim())),
-    );
-    if (hasPipeFlowBinding) {
-      for (const [connectionId, connection] of Object.entries(
-        currentDocument.dataSources.connections,
-      )) {
-        if (connection.deviceEndpoints?.deviceRealtime) {
-          ids.add(connectionId);
-        }
-      }
-    }
-    return [...ids].sort((left, right) => left.localeCompare(right));
-  }
-
   function reconcileSubscriptions(): void {
-    const desired = active ? new Set(collectActiveConnectionIds()) : new Set<string>();
+    const desired = active
+      ? new Set(collectBoundDataConnectionIds(currentDocument))
+      : new Set<string>();
     for (const [connectionId, unsubscribe] of subscriptions.entries()) {
       if (!desired.has(connectionId)) {
         unsubscribe();

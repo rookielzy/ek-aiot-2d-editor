@@ -282,57 +282,18 @@ export interface ReactEditorMessages {
     title: string;
     bound: string;
     unbound: string;
-    deviceId: string;
-    deviceIdPlaceholder: string;
-    deviceIdHelper: string;
-    deviceName: string;
-    deviceNamePlaceholder: string;
-    selectDevice: string;
-    searchDevices: string;
-    manualBinding: string;
-    noCatalog: string;
-    noCandidates: string;
-    noMatches: string;
-    loadingDevices: string;
-    loadingMore: string;
-    catalogError: string;
-    retryCatalog: string;
-    refreshCatalog: string;
-    moreDevices: string;
-    closeCatalog: string;
-    deviceFound: string;
-    deviceMissing: string;
-    deviceUnknown: string;
-    observedBadge: string;
-    observedIncomplete: string;
-    noCandidatesHint: string;
   };
   dataBindings: {
     selectProperty: string;
     searchProperties: string;
     loadingProperties: string;
-    moreProperties: string;
     noMatches: string;
-    noCandidates: string;
-    noCatalog: string;
-    catalogError: string;
-    propertyFound: string;
-    propertyMissing: string;
-    propertyUnknown: string;
-    observedBadge: string;
-    observedIncomplete: string;
-    noCandidatesHint: string;
-    invalidPropertyId: string;
-    confirmManual: string;
-    cancelSelection: string;
-
     missing: string;
     replace: string;
     refresh: string;
     retry: string;
     loadFailed: string;
     title: string;
-    add: string;
     bindDeviceFirst: string;
     readonly: string;
     empty: string;
@@ -346,7 +307,6 @@ export interface ReactEditorMessages {
     deletePoint: string;
     fallbackTitle: string;
     remove: string;
-    propertyId: string;
     propertyName: string;
     fontSize: string;
     align: string;
@@ -415,48 +375,6 @@ export interface ReactEditorMessages {
     free: string;
     waypoints: string;
     reroute: string;
-  };
-  ruleCommon: {
-    keyHint: string;
-    readonly: string;
-    propertyId: string;
-    selectProperty: string;
-    propertyIdEmptyWarning: string;
-    mode: string;
-    modeBoolean: string;
-    modeEnum: string;
-    modeThreshold: string;
-    cases: string;
-    add: string;
-    removeShort: string;
-    emptyCases: string;
-    caseWhen: string;
-    caseValue: string;
-    minPlaceholder: string;
-    maxPlaceholder: string;
-    trueLabel: string;
-    falseLabel: string;
-    show: string;
-    hide: string;
-  };
-  runtimeRules: {
-    title: string;
-    bindDeviceFirst: string;
-    fill: string;
-    stroke: string;
-    opacity: string;
-    visible: string;
-    blink: string;
-    colorRules: string;
-    weakeningRules: string;
-    blinkRules: string;
-    propertyIdPlaceholder: string;
-    whenPlaceholder: string;
-    opacityValue: string;
-    blinkValue: string;
-    trueDim: string;
-    falseDim: string;
-    valueHelper: string;
   };
   agentWorkspace: {
     title: string;
@@ -820,57 +738,18 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     title: "① 绑定设备",
     bound: "已绑定",
     unbound: "未绑定",
-    deviceId: "设备 ID",
-    deviceIdPlaceholder: "如 TOWER_01",
-    deviceIdHelper: "用于数据订阅唯一标识",
-    deviceName: "设备名称",
-    deviceNamePlaceholder: "如 1号冷却塔",
-    selectDevice: "选择设备",
-    searchDevices: "搜索设备名称或 ID",
-    manualBinding: "高级：手动绑定",
-    noCatalog: "宿主未提供设备目录，请配置目录或使用手动绑定。",
-    noCandidates: "目录暂无设备",
-    noMatches: "没有匹配设备",
-    loadingDevices: "正在加载设备…",
-    loadingMore: "正在加载下一页…",
-    catalogError: "设备目录请求失败，原绑定已保留。",
-    retryCatalog: "重试",
-    refreshCatalog: "刷新目录",
-    moreDevices: "加载更多设备",
-    closeCatalog: "取消选择",
-    deviceFound: "已验证",
-    deviceMissing: "设备不存在",
-    deviceUnknown: "未验证",
-    observedBadge: "数据源观测",
-    observedIncomplete: "含数据源已返回的观测候选，列表可能不完整",
-    noCandidatesHint: "配置或刷新数据源后，可作为观测候选显示",
   },
   dataBindings: {
     selectProperty: "选择测点",
-    searchProperties: "按名称或标识符搜索测点",
+    searchProperties: "搜索测点",
     loadingProperties: "正在加载测点…",
-    moreProperties: "加载更多测点",
     noMatches: "没有匹配测点",
-    noCandidates: "目录暂无测点",
-    noCatalog: "宿主未提供测点目录，请配置目录或使用高级手动绑定",
-    catalogError: "测点目录请求失败",
-    propertyFound: "目录已确认",
-    propertyMissing: "需重新选择",
-    propertyUnknown: "未验证",
-    observedBadge: "数据源观测",
-    observedIncomplete: "含数据源已返回的观测候选，列表可能不完整",
-    noCandidatesHint: "配置或刷新数据源后，可作为观测候选显示",
-    invalidPropertyId: "测点标识不能包含冒号",
-    confirmManual: "确认新增",
-    cancelSelection: "取消",
-
     missing: "以下测点在新设备中未找到",
     replace: "更换数据项",
     refresh: "刷新",
     retry: "重试",
     loadFailed: "测点加载失败",
     title: "② 勾选测点",
-    add: "新增测点",
     bindDeviceFirst: "先在上方选择一台设备，即可勾选要显示的测点",
     readonly: "当前模式只读，不能修改测点配置",
     empty: "设备暂无可用数据项",
@@ -880,11 +759,10 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     back: "← 返回组件",
     more: "更多格式与位置",
     showLabel: "显示名称",
-    attached: "已挂载",
+    attached: "已添加",
     deletePoint: "删除此测点",
     fallbackTitle: "测点",
     remove: "删除",
-    propertyId: "测点标识",
     propertyName: "显示名称",
     fontSize: "字号",
     align: "对齐",
@@ -895,7 +773,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     visible: "画布显示",
     fontFamily: "字体",
     unit: "单位",
-    precision: "小数精度",
+    precision: "小数位数",
     prefix: "前缀",
     suffix: "后缀",
   },
@@ -918,7 +796,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     loading: "正在加载数据项…",
     speedModeFixed: "固定速度",
     speedModeValue: "跟随数据项",
-    speedHint: "只有数值型数据项能驱动速度。",
+    speedHint: "请选择数值型数据项来控制速度。",
     speedValueHint: "留空时使用 120 px/s，设为 0 时停止。",
     directionControl: "方向控制",
     speedMapping: "速度映射",
@@ -953,48 +831,6 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     free: "自由",
     waypoints: "途经点",
     reroute: "重新布线",
-  },
-  ruleCommon: {
-    keyHint: "键格式：deviceId:propertyId",
-    readonly: "当前模式只读，不能修改规则",
-    propertyId: "测点标识",
-    selectProperty: "选择规则测点",
-    propertyIdEmptyWarning: "测点标识为空则不会命中运行态值",
-    mode: "模式",
-    modeBoolean: "布尔",
-    modeEnum: "枚举",
-    modeThreshold: "阈值",
-    cases: "条件列表",
-    add: "新增",
-    removeShort: "删",
-    emptyCases: "暂无条件",
-    caseWhen: "条件",
-    caseValue: "映射值",
-    minPlaceholder: "最小值",
-    maxPlaceholder: "最大值",
-    trueLabel: "真",
-    falseLabel: "假",
-    show: "显示",
-    hide: "隐藏",
-  },
-  runtimeRules: {
-    title: "运行态规则",
-    bindDeviceFirst: "请先绑定设备后再配置运行态规则",
-    fill: "填充",
-    stroke: "描边",
-    opacity: "透明度",
-    visible: "显示",
-    blink: "闪烁",
-    colorRules: "颜色映射",
-    weakeningRules: "弱化规则",
-    blinkRules: "告警效果",
-    propertyIdPlaceholder: "如 run_state",
-    whenPlaceholder: "when（如 1 / true / running）",
-    opacityValue: "透明度",
-    blinkValue: "暗相倍率",
-    trueDim: "真值暗相",
-    falseDim: "假值暗相",
-    valueHelper: "值：透明度/暗相倍率范围 0..1",
   },
   agentWorkspace: {
     title: "Agent",
@@ -1221,11 +1057,10 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     back: "← Back to component",
     more: "More formatting and position",
     showLabel: "Show name",
-    attached: "Already attached",
+    attached: "Already added",
     deletePoint: "Delete measurement point",
-    fallbackTitle: "Binding",
+    fallbackTitle: "Measurement",
     remove: "Remove",
-    propertyId: "Property ID",
     propertyName: "Display name",
     fontSize: "Font size",
     align: "Align",
@@ -1236,7 +1071,7 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     visible: "Show on canvas",
     fontFamily: "Font",
     unit: "Unit",
-    precision: "Precision",
+    precision: "Decimal places",
     prefix: "Prefix",
     suffix: "Suffix",
   },
@@ -1307,54 +1142,19 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     title: "① Bind device",
     bound: "Bound",
     unbound: "Unbound",
-    deviceId: "Device ID",
-    deviceName: "Device name",
-    selectDevice: "Select device",
-    searchDevices: "Search devices by name or ID",
-    manualBinding: "Advanced: manual binding",
-    noCatalog: "No host device catalog is configured. Configure one or use manual binding.",
-    noCandidates: "No devices in catalog",
-    noMatches: "No matching devices",
-    loadingDevices: "Loading devices…",
-    loadingMore: "Loading next page…",
-    catalogError: "Device catalog request failed. Existing binding is preserved.",
-    retryCatalog: "Retry",
-    refreshCatalog: "Refresh catalog",
-    moreDevices: "Load more devices",
-    closeCatalog: "Cancel selection",
-    deviceFound: "Verified",
-    deviceMissing: "Device not found",
-    deviceUnknown: "Unverified",
-    observedBadge: "Observed",
-    observedIncomplete: "Includes observed candidates from data source responses",
-    noCandidatesHint: "Test or refresh a data source to show observed candidates",
   },
   dataBindings: {
     ...DEFAULT_REACT_EDITOR_MESSAGES.dataBindings,
     selectProperty: "Select measurement",
-    searchProperties: "Search by name or key",
+    searchProperties: "Search measurements",
     loadingProperties: "Loading measurements…",
-    moreProperties: "Load more properties",
     noMatches: "No matching measurements",
-    noCandidates: "No properties in catalog",
-    noCatalog: "No host property catalog is configured. Configure one or use manual binding.",
-    catalogError: "Property catalog request failed",
-    propertyFound: "Verified",
-    propertyMissing: "Needs re-selection",
-    propertyUnknown: "Unverified",
-    observedBadge: "Observed",
-    observedIncomplete: "Includes observed candidates from data source responses",
-    noCandidatesHint: "Test or refresh a data source to show observed candidates",
-    invalidPropertyId: "Property key cannot contain a colon",
-    confirmManual: "Confirm add",
-    cancelSelection: "Cancel",
     missing: "Measurements missing from the new device",
     replace: "Replace field",
     refresh: "Refresh",
     retry: "Retry",
     loadFailed: "Could not load measurements.",
     title: "② Select measurement points",
-    add: "Add binding",
     bindDeviceFirst: "Select a device above to choose which measurements to show.",
     readonly: "Read-only mode; data bindings cannot be edited",
     empty: "No fields available for this device.",
@@ -1455,14 +1255,6 @@ export function resolveReactEditorMessages(
     connectionRoute: {
       ...base.connectionRoute,
       ...override.connectionRoute,
-    },
-    ruleCommon: {
-      ...base.ruleCommon,
-      ...override.ruleCommon,
-    },
-    runtimeRules: {
-      ...base.runtimeRules,
-      ...override.runtimeRules,
     },
     agentWorkspace: {
       ...base.agentWorkspace,

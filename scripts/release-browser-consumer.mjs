@@ -18,12 +18,16 @@ export function buildBrowserConsumer(repositoryRoot, consumerDirectory, framewor
   copy(`apps/${app}/shell-acceptance.html`, "shell-acceptance.html");
   const packagedPackageName = `${packageName}-packaged`;
   copy(`apps/${app}/src/shellAcceptance.${extension}`, `src/shellAcceptance.${extension}`, [
+    ["../../shared/acceptanceDocument", "./acceptanceDocument"],
     ["../../../test-support/agentWorkspaceFixture", "./agentWorkspaceFixture"],
     [`${packagedPackageName}/style.css`, `${packageName}/style.css`],
     [packagedPackageName, packageName],
   ]);
   copy(`apps/${app}/src/shellAcceptance.css`, "src/shellAcceptance.css");
-  for (const fixture of vue ? ["topologyFixtures"] : ["sampleDocument", "demoMaterials"]) {
+  for (const fixture of ["sampleDocument", "acceptanceDocument"]) {
+    copy(`apps/shared/${fixture}.ts`, `src/${fixture}.ts`);
+  }
+  for (const fixture of vue ? ["topologyFixtures"] : ["demoMaterials"]) {
     copy(`apps/${app}/src/${fixture}.ts`, `src/${fixture}.ts`);
   }
   copy("test-support/agentWorkspaceFixture.ts", "src/agentWorkspaceFixture.ts", [

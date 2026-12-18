@@ -7,7 +7,7 @@
 - Canvas Engine（Konva）：只管渲染与交互临时态；通过 callback 回流 patch 到 store/controller
 - `CanvasHost`：桥接层；监听文档快照与运行态遥测 → 推送到 stage；stage → 回调 patch 给 store/controller
 - `mode / layout / hotkeys / bindingValues / dataRequestExecutor / dataCredentials / dataAuthRevision / dataMaxResponseBytes / storeId / theme / locale / messages / materials / materialMergeStrategy`：宿主运行态输入；不进 `EditorDocument`
-- `dataSources`（`connections` + `bindings`）：文档级数据源连接与节点设备绑定定义；进 `EditorDocument`（Schema v4），但明文密钥、测试参数覆盖值、实时遥测与 `bindingValues` 不进文档
+- `dataSources`（`connections` + `bindings`）：文档级数据源连接与节点设备绑定定义；进 `EditorDocument`（Schema v5），但明文密钥、测试参数覆盖值、实时遥测与 `bindingValues` 不进文档
 
 ## core 与 editor 分层
 
@@ -81,7 +81,7 @@ flowchart LR
 - Store / Controller：唯一“权威状态”（JSON）；Vue 可按 `storeId` 解析为 scoped instance
 - Stage：Konva 实例 + 手势状态 + 文本编辑 overlay（不可序列化）
 - `bindingValues`：宿主 runtime-only 输入；不进 store，不进 `EditorDocument`
-- `dataSources`：文档级连接与节点设备绑定状态（Schema v4）；参与导入导出、历史快照、删除级联与剪贴板连接去重
+- `dataSources`：文档级连接与节点设备绑定状态（Schema v5）；参与导入导出、历史快照、删除级联与剪贴板连接去重
 - 宿主执行器与凭证密钥：由宿主通过 `dataRequestExecutor` / `dataCredentials` / `dataAuthRevision` 注入，绝不进入 store、history 或导出 JSON
 - `storeId`：宿主 runtime-only 输入；仅决定当前 `EditorShell` 绑定哪一个 editor store instance
 - `theme / locale / messages`：宿主 runtime-only 输入；由 `EditorShell` 解析后通过 UI runtime context 下发
@@ -89,14 +89,16 @@ flowchart LR
 - 回流只用 patch（例如 `{id, {x,y,width,height,...}}`），不回传 Konva 实例
 - readonly 的 root-cause 修复点不在 store，而在 `CanvasHost/createStage` 与壳层 `context.edit` 的回流总闸
 
-## 数据源架构（Schema v4，Vue / React 双壳层一致）
+## 数据源架构（Schema v5，Vue / React 双壳层一致）
 
 Vue 与 React 壳层在编辑态均通过左侧图标栏与顶部工具栏的“数据源”入口切换左侧 `DataSourcesPanel`，并以壳层根内原生 `<dialog>` 承载连接配置（`DataConnectionForm`）与标准接口测试器（`DataQueryTester`）：
 
-- **Store / Controller / Core Commands**：通过 `dataSourceCommands.ts` 维护 `EditorDocument.dataSources = { connections, bindings }`，支持创建/更新/复制/删除连接（引用保护 `data-connection-in-use`）、保存 `deviceList`/`deviceRealtime` 端点、节点绑定/解绑（与 `deviceInfo` 自动同步）、节点删除级联清理及剪贴板连接结构去重。
+- **Store / Controller / Core Commands**：通过 `dataSourceCommands.ts` 维护 `EditorDocument.dataSources = { connections, bindings }`，支持创建/更新/复制/删除连接（引用保护 `data-connection-in-use`）、保存 `deviceList`/`deviceRealtime` 端点、节点绑定与原子解绑（同步清空测点）、节点删除级联清理及剪贴板连接结构去重。
 - **Core Data Service (`createCoreDataService`)**：框架无关、零 `fetch` 的查询执行与 `deviceRealtime` 调度引擎；仅接收宿主注入的 `DataRequestExecutor`、`DataCredentialDescriptor[]`、`authRevision` 与 `maxResponseBytes`。
-- **编辑态体验**：零后台轮询；测试器验证 `deviceList` / `deviceRealtime` 响应契约并将成功的 `deviceRealtime` 键馈入 `ObservedBindingIndex`；右侧 `DeviceBindingForm` 通过虚拟化 `DeviceSelect` 选择设备，`PropertyCatalogPicker` 通过单次 `deviceRealtime` 读取发现测点名称、单位、类型与枚举。
-- **展示态运行（`display`）**：双壳层仅在 `mode === "display"` 时订阅已绑定连接（及管道流向绑定涉及的连接）的 `deviceRealtime`，由 `projectDataSourceRuntimeValues` 投影为 `(bindingValues, nodeBindingValues, nodeEnumLabels)` 下发给 `StageHandle.setBindingValues()`，与宿主 `bindingValues` 叠加并隔离多连接同名 `deviceId`；离开 `display` 立即退订并恢复宿主 `bindingValues`。
+- **编辑态** 通过 `DeviceSelect` 搜索设备，按需读取实时接口提供复选框和样例值。管道用两个独立的 `DataFieldPicker`。设备名、样例值、缺失字段和当前测点选择均为瞬态信息。
+- **画布** 在 `edit` 的选择工具下命中测点文本，将屏幕拖动换算为组件本地坐标。松手提交一次可撤销的位置变更，取消则回滚预览。角标与虚线框位于辅助层，导出 PNG 时隐藏。
+- **连接生命周期** 同时统计节点和管道引用。删除仍在使用的连接会被拒绝，粘贴时按连接配置去重并改写节点、流向和速度的连接 ID。
+- **展示态运行（`display`）**：双壳层仅在 `mode === "display"` 时订阅已绑定连接（及管道流向、速度引用的连接）的 `deviceRealtime`，由 `projectDataSourceRuntimeValues` 投影为 `(bindingValues, nodeBindingValues, nodeEnumLabels, pipeBindingValues)` 下发给 `StageHandle.setBindingValues()`，与宿主 `bindingValues` 叠加并隔离多连接同名 `deviceId`；离开 `display` 立即退订并恢复宿主 `bindingValues`。
 - **宿主只读遥测入口**：双壳层均通过壳层扩展上下文及实例 ref/expose 暴露只读 `dataService`（`getDeviceRealtime`、`getNodeDeviceRealtime`、`subscribeNodeDeviceRealtime`、`listNodeDeviceBindings`、`findBoundNodeIdsByDevice`）。
 
 ## 模式层（`mode / layout / hotkeys / bindingValues / dataRequestExecutor / dataCredentials / dataAuthRevision / dataMaxResponseBytes / storeId / theme / locale / messages / materials / materialMergeStrategy`）
@@ -210,7 +212,7 @@ flowchart TB
   - group 的 `x/y/rotation/opacity/visible` 来自 `node.visual`
   - 主图元（rect/circle/polygon/text/image/svg）作为 group 子节点
   - 每个 `dataBindings` 生成一个 `Konva.Text`，用 `relativeVisual.x/y` 放在 group 内部坐标系
-- `display` 下，绑定文本按 `bindingValues[deviceId:propertyId]` 局部刷新，不重建整棵节点树
+- `display` 下，绑定文本按节点作用域中的数据项 局部刷新，不重建整棵节点树
 - 关键收益：主节点移动/变换时，测点文本天然随动（相对坐标挂载）
 
 落点：

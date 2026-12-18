@@ -7,12 +7,8 @@ const mocked = vi.hoisted(() => {
     storeMap: new Map<
       string,
       {
-        dataSources: { connections: Record<string, unknown>; bindings: Record<string, unknown> };
         addNodeFromMaterial: ReturnType<typeof vi.fn>;
         resetDocument: ReturnType<typeof vi.fn>;
-        createDataConnection: ReturnType<typeof vi.fn>;
-        updateDataConnection: ReturnType<typeof vi.fn>;
-        saveDataDeviceEndpoint: ReturnType<typeof vi.fn>;
       }
     >(),
   };
@@ -66,15 +62,8 @@ vi.mock("@ek-aiot/2d-editor", async () => {
       if (existing) return existing;
 
       const store = {
-        dataSources: { connections: {}, bindings: {} },
         addNodeFromMaterial: vi.fn(() => ({ status: "changed", changed: true, nodeId: "demo" })),
         resetDocument: vi.fn(() => ({ status: "applied", documentChanged: true })),
-        createDataConnection: vi.fn(() => ({
-          status: "changed",
-          output: { connectionId: "conn-demo" },
-        })),
-        updateDataConnection: vi.fn(() => ({ status: "changed" })),
-        saveDataDeviceEndpoint: vi.fn(() => ({ status: "changed" })),
       };
       mocked.storeMap.set(storeId, store);
       return store;
@@ -87,7 +76,7 @@ vi.mock("@ek-aiot/2d-editor", async () => {
     EditorLayout: { FULL: "full", CANVAS_ONLY: "canvas-only" },
     EditorLocale: { ZH_CN: "zh-CN", EN_US: "en-US" },
     EditorMode: { EDIT: "edit", PREVIEW: "preview", DISPLAY: "display" },
-    EditorSchemaVersion: 4,
+    EditorSchemaVersion: 5,
     EditorThemeMode: { SYSTEM: "system", LIGHT: "light", DARK: "dark" },
     MaterialCategory: { HVAC: "hvac", SENSOR: "sensor", BASIC_SHAPE: "basic_shape" },
     MaterialMergeStrategy: { APPEND: "append", REPLACE: "replace" },
@@ -106,7 +95,7 @@ vi.mock("@ek-aiot/2d-editor", async () => {
         ok: true,
         value: {
           ...value,
-          schemaVersion: 4,
+          schemaVersion: 5,
           topologicalConnections: [],
           dataSources: { connections: {}, bindings: {} },
         },
@@ -130,7 +119,7 @@ function findButtonByText(root: HTMLElement, text: string): HTMLButtonElement {
 }
 
 describe("playground core migration smoke", () => {
-  it("无需改 playground 业务代码即可保持 edit/preview/display 与多实例主链路", async () => {
+  it("以 v5 设备样例启动，支持重置、展示与多实例切换", async () => {
     mocked.storeMap.clear();
 
     const root = document.createElement("div");
@@ -153,6 +142,18 @@ describe("playground core migration smoke", () => {
       expect(shells[0]?.dataset.authRevision).toBe("0");
       expect(shells[0]?.dataset.connectionPortMedia).toBe("water,steam");
 
+      expect(mocked.storeMap.get("playground-main")?.resetDocument).toHaveBeenCalledWith(
+        expect.objectContaining({
+          schemaVersion: 5,
+          dataSources: expect.objectContaining({
+            bindings: expect.objectContaining({
+              pump: expect.objectContaining({ deviceId: "pump-1" }),
+            }),
+          }),
+        }),
+        "playground-sample",
+        "replace",
+      );
       findButtonByText(root, "Playground 控制").click();
       await nextTick();
       findButtonByText(root, "Add demo node").click();
@@ -161,11 +162,8 @@ describe("playground core migration smoke", () => {
         dropWorld: { x: 160, y: 120 },
       });
 
-      findButtonByText(root, "Add demo data source").click();
-      expect(mocked.storeMap.get("playground-main")?.createDataConnection).toHaveBeenCalledOnce();
-      expect(mocked.storeMap.get("playground-main")?.saveDataDeviceEndpoint).toHaveBeenCalledTimes(
-        2,
-      );
+      findButtonByText(root, "Reset sample").click();
+      expect(mocked.storeMap.get("playground-main")?.resetDocument).toHaveBeenCalledTimes(2);
 
       findButtonByText(root, "Bump authRevision").click();
       await nextTick();
@@ -174,7 +172,7 @@ describe("playground core migration smoke", () => {
       findButtonByText(root, "Load topology fixture").click();
       expect(mocked.storeMap.get("playground-main")?.resetDocument).toHaveBeenCalledWith(
         expect.objectContaining({
-          schemaVersion: 4,
+          schemaVersion: 5,
           nodes: expect.arrayContaining([
             expect.objectContaining({ id: "pump", connectionPorts: expect.any(Array) }),
             expect.objectContaining({ id: "tank", connectionPorts: expect.any(Array) }),

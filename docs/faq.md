@@ -40,7 +40,7 @@
 原因：
 
 - `theme` 只影响 editor chrome 与 canvas 交互辅助 UI
-- 图纸内容仍以 `EditorDocument` 和运行态业务规则为准
+- 图纸内容仍以 `EditorDocument`为准
 
 说明：
 
@@ -48,7 +48,6 @@
   - `canvas.backgroundColor`
   - `node.visual.fill/stroke`
   - `pipe` 静态样式
-  - `runtimeStyle.visualRules` 命中的业务色
 - 若你希望图纸内容跟随宿主主题变化，需要由宿主显式修改文档数据
 
 ## 4) 导入 JSON 失败：Unsupported schemaVersion / Missing field / Out of range
@@ -60,7 +59,7 @@
 排查：
 
 - 看错误信息里的 path（例如 `nodes[3].visual.width`、`canvas.underlay.opacity`、`dataSources.connections.conn-1.baseUrl`）
-- 确认 `schemaVersion` 与当前实现兼容：当前 `EditorSchemaVersion = 4`，导入接受 v1/v2/v3/v4 并迁移导出为 canonical v4（旧版 v1–v3 的 `runtimeDatasets` 会在迁移时忽略并初始化为空 `dataSources`）；旧版（v1/v2/v3）编辑器会明确拒绝 v4 文档，需先升级编辑器包
+- 当前导入 v1–v5，保存为 v5。先升级所有读取端，再保存升级后的文档。检查节点及管道引用的连接是否存在，详见 [迁移说明](./schema.md#schema-版本)。
 
 代码落点：`packages/editor-core/src/utils/editorDocumentCodec.ts`
 
@@ -89,30 +88,13 @@ pnpm approve-builds
 - `packages/editor/src/canvas/createStage.ts`（增量 reconcile + 必要时 `textEditOverlay.finish(...)`）
 - `packages/editor/src/canvas/stage/exportPng.ts`（导出时 finish + 延迟回灌 patch）
 
-## 7) `display` 下节点变透明 / 被隐藏（或静态隐藏但又显示出来）
+## 7) 为什么看不到设备或测点值
 
-原因：
+先检查连接是否同时保存了设备列表和实时接口、宿主是否传入请求执行器。在 Playground 中运行 `pnpm dev:data-source-server`，选择循环泵后刷新。编辑时按需读取样例。展示时 GET 在上次请求结束 5 秒后再读，只读 POST 需要显式刷新。缺值显示 `--`。换设备后缺失的测点可更换数据项或删除。
 
-- 节点配置了运行态弱化规则：`runtimeStyle.visualRules`（target=`opacity/visible`）
-- `mode="display"` 下会消费宿主传入的 `bindingValues` 并应用规则（不写 store）
+## 8) 旧文档的颜色、闪烁或管道绑定去了哪里
 
-说明：
-
-- `edit/preview` 不会应用运行态规则，会回退到静态 `visual.opacity/visible`
-- 弱化规则为 override 语义：命中即可覆盖静态值；因此也可能在 display 显示“静态隐藏”的节点
-
-## 8) `display` 下节点闪烁（blink）
-
-原因：
-
-- 节点配置了运行态 blink 规则：`runtimeStyle.visualRules`（target=`blink`；value=dimFactor）
-- `mode="display"` 下会消费宿主传入的 `bindingValues` 并应用 blink（不写 store）
-
-说明：
-
-- blink 通过 opacity 闪烁：`finalOpacity = baseOpacity * (phaseOn ? 1 : dimFactor)`（固定周期 800ms）
-- PNG 导出是“当前帧”：可能导出到明/暗相位（正常）
-- PNG 导出不包含 selection/guide/transformer/vertex handles（预期行为）
+v5 只保留节点静态外观，移除了颜色映射、弱化与告警效果。没有连接身份的旧设备和管道字符串无法安全迁移。在「数据」中重新绑定，原有 v4 数据源设备及其测点会保留。管道流向以原始值匹配，速度需选数值型数据项。
 
 ## 9) `replace` 下为什么节点变成“物料缺失”告警占位
 

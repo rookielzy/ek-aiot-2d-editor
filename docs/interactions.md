@@ -2,25 +2,25 @@
 
 ## 模式差异
 
-| 能力            | `edit`            | `preview`     | `display`                       |
-| --------------- | ----------------- | ------------- | ------------------------------- |
-| 物料拖拽入画    | ✅                | ❌            | ❌                              |
-| 点击/框选改选中 | ✅                | ❌            | ❌                              |
-| 拖拽移动        | ✅                | ❌            | ❌                              |
-| Transformer     | ✅                | ❌            | ❌                              |
-| 文本双击编辑    | ✅                | ❌            | ❌                              |
-| 绑定值显示      | 预览文本 `--`     | 预览文本 `--` | 真实值（来自 `bindingValues`）  |
-| 右侧属性编辑    | ✅                | 只读          | 只读（显式 `layout="full"` 时） |
-| 全局快捷键      | 受 `hotkeys` 控制 | ❌            | ❌                              |
-| Pan / Zoom      | ✅                | ✅            | ✅                              |
-| 导出 PNG        | ✅                | ✅            | ✅                              |
+| 能力            | `edit`            | `preview`   | `display`                       |
+| --------------- | ----------------- | ----------- | ------------------------------- |
+| 物料拖拽入画    | ✅                | ❌          | ❌                              |
+| 点击/框选改选中 | ✅                | ❌          | ❌                              |
+| 拖拽移动        | ✅                | ❌          | ❌                              |
+| Transformer     | ✅                | ❌          | ❌                              |
+| 文本双击编辑    | ✅                | ❌          | ❌                              |
+| 绑定值显示      | 样例或 `--`       | 样例或 `--` | 设备实时值或宿主推送            |
+| 右侧属性编辑    | ✅                | 只读        | 只读（显式 `layout="full"` 时） |
+| 全局快捷键      | 受 `hotkeys` 控制 | ❌          | ❌                              |
+| Pan / Zoom      | ✅                | ✅          | ✅                              |
+| 导出 PNG        | ✅                | ✅          | ✅                              |
 
 补充：
 
 - `preview/display` 不产生 store 写入
 - `display` 默认 `canvas-only`
 - `display` 不显示 selection UI
-- `bindingValues` 仅 `display` 消费真实值；`edit/preview` 仍显示预览文本 `--`
+- `bindingValues` 仅 `display` 消费真实值；`edit/preview` 仍显示样例或 `--`
 - PNG 导出为“当前帧”（当前时刻画面）；不包含 selection/guide/transformer/vertex handles；不做 gif/video
 
 ## 画布
@@ -146,50 +146,13 @@ Connectable Object，后续重载或物料目录刷新不会恢复已删除端�
 - 箭头仅表达方向标识：不等于 semantic edge；也不会自动跟随 `display` 下的流向动画状态
 - `preview/display` 下样式面板为只读（不会写入 store）
 
-## 管道方向控制（display + bindingValues）
+## 管道数据绑定
 
-单选 `pipe_path` 时，右侧面板出现「方向控制」（仅 `edit` 可修改；`preview/display` 只读）：
+选中管道，打开「数据」并开启流向动画。已有流向动画或绑定的管道默认打开此页。外观与箭头仍在「样式」中。
 
-- `bindingKey`：`deviceId:propertyId`（用于从 `bindingValues` 取值）
-- `forward values`：命中则 forward
-- `reverse values`：命中则 reverse（优先级高于 forward）
-
-运行态语义（仅 `display`）：
-
-- 需先开启「流向动画（flowEnabled）」才会渲染 overlay
-- 未配置 `bindingKey`：默认 forward（兼容旧文档的 2.1.1 行为）
-- 匹配规则：严格相等（`string/number/boolean` 不互转）；缺失/`null`/未命中 → stop（overlay 可见但不动）
-
-> 说明：pipe 使用手填的 `bindingKey` 直接查询 `bindingValues`；不依赖设备绑定。
-
-## 管道速度映射（display + bindingValues）
-
-单选 `pipe_path` 时，右侧面板出现「速度映射」（仅 `edit` 可修改；`preview/display` 只读）：
-
-- `speedMode`：`fixed | value`
-- `speed / max`（单位：px/s）
-  - fixed：固定速度
-  - value：最大速度（max）
-- `speedBindingKey`：`deviceId:propertyId`（仅 `speedMode=value` 使用；用于从 `bindingValues` 取值）
-
-运行态语义（仅 `display`）：
-
-- 速度单位：px/s；全局 clamp `0..2000`
-- `speed` 缺失：默认 `120`
-- `speed<=0`：视为 stop（overlay 可见但不动；raf 可停）
-- fixed：
-  - `speed = clamp(speed || 120, 0..2000)`
-- value：
-  - `max = clamp(speed || 120, 0..2000)`
-  - 若 `speedBindingKey` 缺失/空串：`speed=0`（stop）
-  - 读取 `bindingValues[speedBindingKey]`：必须是 finite number，否则 `speed=0`
-  - `speed = clamp(value, 0..max)`
-
-组合规则（方向 + 速度）：
-
-- 方向（forward/reverse/stop）仍由「方向控制」决定
-- 若方向为 stop：即使 speed>0 也不动
-- 若方向为 forward/reverse 但 speed<=0：不动
+1. 在「方向控制」选择数据源、设备和数据项。对运行状态、枚举或布尔值，点选正向和反向值。其他字段可用逗号或回车添加。未绑定时默认正向，已绑定但未命中时停止。历史文档如两边都命中，反向优先。
+2. 在「速度映射」选择固定速度或「跟随数据项」。后者可以另选设备，用数值作为每秒移动的像素数，并设置最大速度。缺失或非数值时停止。速度范围为 0–2000 px/s，默认上限 120 px/s。
+3. 切换到 `display` 查看效果。清除方向或速度绑定只影响对应设置，流动方向不改变拓扑。
 
 ## 节点编辑
 
@@ -224,102 +187,16 @@ Connectable Object，后续重载或物料目录刷新不会恢复已删除端�
 
 `preview/display` 下不进入文本编辑。
 
-## 业务属性
+## 设备和测点
 
-### 设备绑定
+单选设备、传感器或已绑定组件时默认打开「数据」。未绑定的基础图形和文本默认打开「样式」。手动切页后，在切换组件或选中测点前保留选择。
 
-- 填写 `deviceId/deviceName`
-- 规则：`deviceId` 为空视为“未绑定”（导出 JSON 会归一化）
-- `preview/display` 下只读展示，不可修改
+1. **绑定设备**。没有就绪连接时点「去配置数据源」，保存设备列表和设备实时数据两个接口。只有一个就绪连接时直接搜索设备，多个时先选择来源。已绑定后可在图层或画布悬停时查看设备名。
+2. **勾选测点**。搜索并勾选运行状态或其他数据项。每项对应一个文字标签，新增时自动错开，取消勾选即删除。可手动刷新样例。
+3. **摆放和编辑**。用选择工具悬停文字查看虚线框，直接拖动定位。按 Escape 取消拖动。单击文字后可切换数据项、名称显示、字号、颜色和可见性。「更多格式与位置」包含小数位数、单位、前后缀、字体、对齐及相对坐标。「← 返回组件」或 Escape 退出测点选择。选中测点时 Delete 或 Backspace 仅删除该测点，Ctrl+Z 撤销。
+4. **更换和解除**。选好新设备前保留原绑定。换绑后沿用测点位置与格式，针对缺失项可更换数据项或删除。有测点时解除绑定需要确认，撤销一次同时恢复设备与测点。
 
-### 动态测点挂载
-
-- 只有“已绑定设备”时才允许新增/编辑测点
-- 每个测点配置：
-  - 标识（propertyId/propertyName）
-  - 相对坐标与样式（x/y/fontSize/fill/fontFamily/align/visible）
-  - 格式规则（unit/precision/prefix/suffix）
-- `display + bindingValues`：按 `deviceId:propertyId` 查值并渲染真实文本
-- `preview/display` 下只读展示，不可增删改
-
-### 节点颜色规则（2.2.1：颜色映射；display + bindingValues）
-
-单选非管道节点时，右侧面板出现「颜色映射（display）」：
-
-- 前置条件：需先完成“设备绑定”（否则禁用）
-- 目标：按规则覆盖节点 `fill / stroke`（仅 `display` 生效；不写 store）
-- key：`deviceId:propertyId`
-  - `deviceId` 来自节点设备绑定
-  - `propertyId` 来自颜色规则配置
-
-编辑态交互（仅 `edit` 可修改；`preview/display` 只读）：
-
-- fill/stroke：开关启用（同一节点同一 target 仅一条 rule）
-- mode：`boolean | enum | threshold`
-- cases：按数组顺序匹配；**首命中即返回**
-- 输入提交：`blur` / `Enter`；回滚：`ESC`
-
-运行态语义（仅 `display`）：
-
-- 未命中：回退静态 `node.visual.fill/stroke`
-- boolean：runtime value 必须为 boolean
-- enum：runtime value 支持 `string|number|boolean`（严格相等，不做类型互转；number 必须 finite）
-- threshold：runtime value 必须为 finite number；闭区间 `min <= value <= max`；min-only/max-only 均可
-- `image/svg`：
-  - fill：背景高亮（半透明）
-  - stroke：状态描边（矩形边框）
-
-### 节点弱化规则（2.2.2：opacity/visible；display + bindingValues）
-
-单选非管道节点时，右侧面板出现「弱化规则（display）」：
-
-- 前置条件：需先完成“设备绑定”（否则禁用）
-- 目标：按规则覆盖节点 `opacity / visible`（仅 `display` 生效；不写 store）
-- key：`deviceId:propertyId`
-  - `deviceId` 来自节点设备绑定
-  - `propertyId` 来自规则配置
-
-编辑态交互（仅 `edit` 可修改；`preview/display` 只读）：
-
-- opacity/visible：开关启用（同一节点同一 target 仅一条 rule）
-- mode：`boolean | enum | threshold`
-- cases：按数组顺序匹配；**首命中即返回**
-- 输入提交：`blur` / `Enter`；回滚：`ESC`
-
-运行态语义（仅 `display`）：
-
-- 未命中：回退静态 `node.visual.opacity/visible`
-- opacity：
-  - `value`：`0..1` number（override：命中即覆盖静态 opacity）
-  - 作用域：整个节点 group（含测点文本、状态高亮/描边等）
-- visible：
-  - `value`：boolean（override：命中即覆盖静态 visible）
-  - 可在 display 显示“静态隐藏”的节点
-- boolean/enum/threshold 的 runtime value 类型要求与颜色规则一致（非法值不命中）
-
-### 节点告警效果（2.2.3：blink；display + bindingValues）
-
-单选非管道节点时，右侧面板出现「告警效果（blink / display）」：
-
-- 前置条件：需先完成“设备绑定”（否则禁用）
-- 目标：按规则让节点闪烁（仅 `display` 生效；不写 store）
-- key：`deviceId:propertyId`
-  - `deviceId` 来自节点设备绑定
-  - `propertyId` 来自规则配置
-
-编辑态交互（仅 `edit` 可修改；`preview/display` 只读）：
-
-- blink：开关启用（同一节点同一 target 仅一条 rule）
-- mode：`boolean | enum | threshold`
-- cases：按数组顺序匹配；**首命中即返回**
-- 输入提交：`blur` / `Enter`；回滚：`ESC`
-
-运行态语义（仅 `display`）：
-
-- 未命中：不 blink（保持静态/弱化规则后的 opacity）
-- `value`：`0..1` number（dimFactor；暗相倍率；导入 JSON 时超界报错）
-- baseOpacity：`runtime opacity override ?? node.visual.opacity`
-- finalOpacity：`baseOpacity * (phaseOn ? 1 : dimFactor)`（固定周期 800ms）
+设备角标、悬停与选择虚线框不会进入展示模式和导出的 PNG。
 
 ## 顶栏功能
 

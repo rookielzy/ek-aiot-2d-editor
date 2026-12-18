@@ -34,6 +34,11 @@ export default [
     },
   },
   {
+    // Each Vue test can mount its own root app. These are fixtures, not component modules.
+    files: ["packages/editor/src/__tests__/**/*.test.ts"],
+    rules: { "vue/one-component-per-file": "off" },
+  },
+  {
     files: ["**/*.vue"],
     languageOptions: {
       parser: vueParser,

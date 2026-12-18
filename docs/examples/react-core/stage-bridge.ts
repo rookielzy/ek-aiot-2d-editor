@@ -120,9 +120,6 @@ function createDefaultPipeNode(pointsWorld: PipePoint[]): NodeInstance {
       flowReverseValues: [],
     },
     businessData: {
-      deviceInfo: {
-        isBound: false,
-      },
       dataBindings: [],
     },
   };

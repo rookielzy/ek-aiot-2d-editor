@@ -230,11 +230,11 @@ const uiMessages: StageUiMessages = {
 };
 ```
 
-## 7. 数据源接入（Schema v4：`ReactEditorShell` 与 core-only）
+## 7. 数据源接入（Schema v5：`ReactEditorShell` 与 core-only）
 
 ### 7.1 `ReactEditorShell` 注入执行器与凭证（推荐）
 
-`ReactEditorShell` 与 Vue `EditorShell` 共享同一套 Schema v4 数据源契约（ADR-0069、ADR-0077）：核心包不内置 `fetch`，宿主传入 `dataRequestExecutor`、`dataCredentials`、`dataAuthRevision` 与可选 `dataMaxResponseBytes`，并可通过 `shellRef` 或扩展上下文的 `dataService` 只读订阅节点实时数据：
+`ReactEditorShell` 与 Vue `EditorShell` 共享同一套 Schema v5 数据源契约（ADR-0069、ADR-0077、ADR-0078）：核心包不内置 `fetch`，宿主传入 `dataRequestExecutor`、`dataCredentials`、`dataAuthRevision` 与可选 `dataMaxResponseBytes`，并可通过 `shellRef` 或扩展上下文的 `dataService` 只读订阅节点实时数据：
 
 ```tsx
 import { useRef, useState } from "react";
@@ -323,6 +323,7 @@ const bridge = createDataSourceRuntimeBridge({
       projected.bindingValues,
       projected.nodeBindingValues,
       projected.nodeEnumLabels,
+      projected.pipeBindingValues,
     );
   },
 });
@@ -399,7 +400,7 @@ pnpm dev:react
    并确认恢复 canonical 状态。
 5. 显式删除 connection route 后删除端口；复制已连接子图，确认副本端口与内部拓扑独立。
 6. 切换 `display + auto`，确认布局变成 `canvas-only` 且没有端口写入口。
-7. 修改 runtime values，确认绑定文本、颜色规则和管道流动变化。
+7. 启动本地数据服务，确认测点读数刷新，管道按运行状态和温度流动。
 8. 导入/导出 JSON，确认自定义/已删除端口 round trip，再导出 PNG。
 
 ## 12. 阶段边界与后续迁移
@@ -542,10 +543,11 @@ Agent 的认证、传输与持久化仍由宿主负责。
 验证静态生产构建。脚本需要 Python Playwright。
 详见[双端验收记录](../.scratch/shell-ux/acceptance/14/README.md)。
 
-## 设备绑定目录
+## 设备与测点绑定
 
-`ReactEditorShell` 支持 `bindingCatalog`，与 Vue 使用同一框架无关契约、查询和精确身份解析语义。
-参见 [设备绑定目录接入](./integration.md#设备与测点绑定目录)；可从 React 包导入 `BindingCatalog` 和 `createStaticBindingCatalog`。
+v5 移除了 `bindingCatalog` 属性与手填 ID 入口。升级时，把设备清单接到 `deviceList`，把运行状态、数据项、单位和枚举说明接到 `deviceRealtime`。配置好两个接口后，作者在「数据」中搜索设备、勾选测点。具体步骤见 [交互说明](./interactions.md#设备和测点)。
+
+设备归属由 `dataSources.bindings[nodeId]` 唯一确定。换绑保留测点，解绑时一起清空。管道的 `flowBinding` 与 `flowSpeedBinding` 独立保存 `{ connectionId, deviceId, propertyId }`。宿主可继续用 `collectRequiredBindingKeys(doc)` 订阅这些读数。扁平推送无法区分同名设备，请通过各自连接提供实时值。
 
 ## 画布底图接入（PDF 平面图）
 
@@ -623,12 +625,8 @@ export function FloorplanEditorPage() {
 
 生产环境承载真实 CAD 平面图（通常 5–50 MB）时，建议始终提供 `uploadUnderlay` 与 `resolveUnderlaySrc`。
 
-### 4. Schema v3/v4 对旧版编辑器的影响
+### 4. 版本兼容
 
-引入底图时版本升至 v3（ADR-0075），引入 `dataSources` 后当前 canonical `EditorSchemaVersion` 为 `4`（ADR-0077）：
-
-- 当前 `parseEditorDocumentJson()` 支持导入 v1、v2、v3、v4，并统一迁移/导出为 canonical v4（v1/v2 迁移后不含 `canvas.underlay`；v1–v3 迁移后均初始化空 `dataSources`）；
-- 旧版（v1/v2/v3）编辑器或校验器会明确拒绝 v4 文档，防止打开后再保存时悄悄丢弃底图或数据源配置；
-- 宿主在编辑端、展示端和服务端之间共享文档时，需先升级全部消费端再分发 v4 文档。
+读入 v1–v5 后统一保存为 v5。v3 起保留底图，v4 起保留有效数据源和设备绑定。旧版本无法读取 v5，分发新文档前先升级全部消费端。旧手填关系和管道字符串需要重新绑定，详见 [迁移规则](./schema.md#schema-版本)。
 
 更多细节见 [Vue 集成指南 · 画布底图接入](./integration.md#画布底图接入)、[数据结构与 Schema](./schema.md#画布底图canvasunderlay) 与 [FAQ](./faq.md)。

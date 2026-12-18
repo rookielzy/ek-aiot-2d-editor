@@ -5,20 +5,16 @@
 
 ## Schema 版本
 
-- 当前 canonical 版本：`EditorSchemaVersion = 4`
-- 导入时：`parseEditorDocumentJson()` 接受 v1、v2、v3 或 v4；导出始终是 canonical v4
-  - v1 会迁移为没有端口快照、`topologicalConnections: []`、没有 `canvas.underlay`、且 `dataSources: { connections: {}, bindings: {} }` 的 v4
-  - v2 会迁移为没有 `canvas.underlay`、且 `dataSources: { connections: {}, bindings: {} }` 的 v4
-  - v3 会保留 `canvas.underlay`（如存在）、忽略旧版 `runtimeDatasets` 并迁移为 `dataSources: { connections: {}, bindings: {} }` 的 v4
-  - v4 中若省略 `dataSources` 会规范化为 `{ connections: {}, bindings: {} }`；规范导出始终包含 `dataSources`
-- v2、v3、v4 必须显式包含 `topologicalConnections`；没有拓扑时使用空集合
-- 引入画布底图时升到 v3（ADR-0075）；引入标准数据源与设备绑定模型 `dataSources` 时升到 v4（ADR-0077）：旧版编辑器会明确拒绝 v4 文档，而不是在重新保存时悄悄丢弃 `dataSources`
+- `EditorSchemaVersion = 5`，`parseEditorDocumentJson()` 接受 v1–v5，成功后统一输出 v5。旧版编辑器会拒绝 v5，请先升级所有读取端。
+- v1 初始化空拓扑且不推断端口。v2 起要求显式提供 `topologicalConnections`。v3 起保留可选底图。v1–v3 忽略旧 `runtimeDatasets` 并初始化空数据源。
+- v4 保留合法连接、节点绑定及对应测点。v4/v5 缺少 `dataSources` 时补空集合。旧文档中无设备归属的测点清空，`businessData.deviceInfo` 和 `runtimeStyle` 被忽略。
+- 旧管道的 `flowBindingKey` 和 `flowSpeedBindingKey` 无法确定连接，导入时丢弃。动画开关、方向值与速度配置保留。详见 [ADR-0078](./adr/0078-schema-v5-unified-data-binding-and-visual-rules-removal.md)。
 
 ## 顶层文档：`EditorDocument`
 
 字段：
 
-- `schemaVersion: 4`
+- `schemaVersion: 5`
 - `canvas: CanvasConfig`
 - `nodes: NodeInstance[]`
 - `topologicalConnections: TopologicalConnection[]`
@@ -83,7 +79,7 @@
 
 基础字段：
 
-- `id`：UUID
+- `id`：测点唯一标识
 - `type`：节点类型（与 `materials/index.ts` 中 `MaterialItem.type` 对齐）
 - `name`：
   - 文本节点：作为文本内容（可双击编辑）
@@ -144,23 +140,23 @@ material 定义变化不会修改、补全或重新解释已保存节点的端�
 - `arrowStart: boolean`：起点箭头（可与 `arrowEnd` 同时开启）
 - `arrowEnd: boolean`：终点箭头
 - `flowEnabled: boolean`：是否开启流向动画渲染（仅 `display` 生效；`edit/preview` 不播放）
-- `flowBindingKey?: string`：方向控制绑定 key（格式：`deviceId:propertyId`）
+- `flowBinding?: PipeDataFieldBinding` 控制方向
 - `flowActiveValues?: Array<string | number | boolean>`：命中则 **forward**
 - `flowReverseValues?: Array<string | number | boolean>`：命中则 **reverse**（与 active 重叠时 reverse 优先）
 - `flowSpeedMode?: "fixed" | "value"`：速度映射模式（缺省视为 fixed）
 - `flowSpeed?: number`：速度配置（单位 px/s）
   - fixed：表示固定速度
   - value：表示最大速度（max）
-- `flowSpeedBindingKey?: string`：速度控制绑定 key（格式：`deviceId:propertyId`；仅 `flowSpeedMode="value"` 生效）
+- `flowSpeedBinding?: PipeDataFieldBinding` 控制速度，仅在跟随数据项时生效
 
 说明：
 
-- `display` 下：若开启 `flowEnabled`，overlay 可见；未配置 `flowBindingKey` 时默认 forward（兼容旧文档）
-- `flowBindingKey/flowSpeedBindingKey` 直接作为 `bindingValues` 的 key 使用（仅 trim；不做结构化校验；不使用 pipe 自身 `deviceInfo` 拼 key）
+- `display` 下：若开启 `flowEnabled`，overlay 可见；未配置 `flowBinding` 时默认 forward（兼容旧文档）
+- 两处引用独立保存 `{ connectionId, deviceId, propertyId }`。连接必须存在，设备与数据项标识须非空且不含冒号或控制字符。优先使用所属连接的原始值，缺项时回退宿主推送。
 - 匹配规则：严格相等（`string/number/boolean` 不互转）；缺失/`null`/未命中 → stop（overlay 可见但不动）
 - 速度单位：px/s；全局 clamp `0..2000`
   - 若 `flowSpeed` 缺失：默认 `120`
-  - `flowSpeedMode="value"`：读取 `bindingValues[flowSpeedBindingKey]`（需为 finite number），并 clamp 到 `0..max`
+  - `flowSpeedMode="value"`：读取 `flowSpeedBinding` 指向的数值（需为 finite number），并 clamp 到 `0..max`
   - 最终 `speed<=0` 视为 stop（overlay 可见但不动；不进入 moving set；raf 可停）
 
 导入默认值（字段缺失时）：
@@ -197,91 +193,20 @@ material 定义变化不会修改、补全或重新解释已保存节点的端�
 `inlet | bidirectional`；端口不可重复占用，category 必须相同，两个显式 medium 必须相同。
 省略 medium 的端口按 category 级通用端口处理。视觉 `pipe_path` 不参与这些拓扑约束。
 
-### `runtimeStyle?`（运行态视觉规则配置；导入/导出可复现）
+## 节点业务数据 `businessData`
 
-用于描述“运行态视觉（M3）”的配置项（规则本身会进 JSON），但**运行态值不进入文档**：
-
-- 运行态值由宿主通过 `bindingValues` 注入（见 `docs/integration.md#4.4 bindingValues`）
-- 规则仅在 `mode="display"` 时生效；离开 `display` 会回退到静态 `visual.fill/stroke/opacity/visible`（并停止 blink）
-
-#### `runtimeStyle.visualRules?: RuntimeVisualRule[]`（2.2.1/2.2.2/2.2.3：fill/stroke/opacity/visible/blink）
-
-字段：
-
-- `id: string`：规则 id
-- `propertyId: string`：测点标识（会 trim）
-  - 为空串时等价于“未配置”，不会命中任何 `bindingValues`
-  - 绑定 key：`deviceId` 来自节点设备绑定；若节点未绑定设备（缺少 `deviceId`），则无法生成 `bindingKey`，规则不会命中任何 `bindingValues`
-- `target: "fill" | "stroke" | "opacity" | "visible" | "blink"`：影响目标
-- `mode: "boolean" | "enum" | "threshold"`：匹配模式
-- `cases: Array<{ when, value }>`：匹配列表（按数组顺序，**首命中即返回**）
-
-约束：
-
-- `target="fill|stroke"`：`value` 只允许 `#RRGGBB`
-- `target="opacity"`：`value` 为 `0..1` number（导入 JSON 时超界会报错）
-- `target="visible"`：`value` 为 boolean
-- `target="blink"`：`value` 为 `0..1` number（导入 JSON 时超界会报错；语义为 dimFactor）
-- 匹配顺序：同一 target 若存在多条 rule，按 `visualRules` 数组顺序依次尝试，首命中返回
-- 非法值策略：缺失/`null`/`undefined`/`NaN`/非预期类型时不命中，回退静态样式
-
-`mode` 语义：
-
-- boolean：
-  - `when: boolean`
-  - `bindingValues[bindingKey]` 必须是 boolean 才会参与匹配
-- enum：
-  - `when: string | number | boolean`（严格相等，不做类型互转）
-  - runtime value 为 number 时必须是 finite number
-  - `when` 为 string 时会 trim；空串视为不命中
-- threshold：
-  - `when: { min?: number; max?: number }`
-  - runtime value 必须是 finite number
-  - 判定为闭区间：`min <= value <= max`（min/max 任一缺失则按单边区间处理）
-  - `min/max` 都缺失 或 `min>max` 时该 case 不命中
-
-渲染说明（`image/svg`）：
-
-- fill：以“背景高亮（半透明）”呈现
-- stroke：以“状态描边（矩形边框）”呈现
-
-补充（弱化规则）：
-
-- opacity：命中时覆盖节点 `visual.opacity`（作用于整个节点 group）
-- visible：命中时覆盖节点 `visual.visible`（可在 display 显示“静态隐藏”的节点）
-
-补充（blink）：
-
-- blink：命中时按相位对节点 group 做 opacity 闪烁
-  - `dimFactor`：暗相倍率（0..1）
-  - `baseOpacity`：`runtime opacity override ?? visual.opacity`
-  - `finalOpacity`：`baseOpacity * (phaseOn ? 1 : dimFactor)`（固定周期 800ms）
-
-### `businessData`（业务绑定）
-
-#### `deviceInfo`
-
-- `isBound: boolean`
-- `deviceId?: string`
-- `deviceName?: string`
-
-当前 normalize 规则（写入 store 前会规整）：
-
-- `deviceId` 为空 → `isBound=false`
-- `deviceName` 为空 → 置为 `undefined`
-
-#### `dataBindings: DataBindingItem[]`
+### `dataBindings: DataBindingItem[]`
 
 用于挂载动态测点（文本随主节点联动）。
 
 说明：
 
 - 运行态真实值 `bindingValues` 不属于 `EditorDocument`
-- 它由宿主在 `display` 模式通过 `bindingKey = deviceId:propertyId` 注入
+- 展示时从绑定连接读取数据，缺少读数时可使用宿主按 `deviceId:propertyId` 推送的值。
 
 ## 数据源与设备绑定：`dataSources`
 
-`dataSources` 是 Schema v4 顶层必填字段（ADR-0077），保存文档级 HTTP JSON 数据源连接定义与节点设备绑定关系。文档中绝不保存明文密钥、实时遥测数据、测试参数会话覆盖值或瞬态设备名称缓存。
+`dataSources` 是 Schema v5 的规范顶层字段（ADR-0077、ADR-0078），保存文档级 HTTP JSON 数据源连接定义与节点设备绑定关系。文档中绝不保存明文密钥、实时遥测数据、测试参数会话覆盖值或瞬态设备名称缓存。
 
 ```ts
 interface EditorDataSources {
@@ -324,13 +249,10 @@ interface EditorDataSources {
 - `connectionId: string`：非空数据源连接 ID（允许导入时存在悬空 `connectionId`，不阻断打开文档，并在属性面板呈现降级提示与“打开数据源管理”入口）
 - `deviceId: string`：非空设备 ID（不持久化瞬态 `deviceName`）
 
-与 `node.businessData.deviceInfo` 的共存与同步规则：
-
-- 通过 `createSetNodeDeviceBindingCommand` 建立绑定时，自动同步 `node.businessData.deviceInfo = { isBound: true, deviceId }`
-- 通过 `createClearNodeDeviceBindingCommand` 解绑时，删除 `dataSources.bindings[nodeId]` 并重置 `deviceInfo = { isBound: false }`，同时保留节点已配置的 `dataBindings` 与 `runtimeStyle.visualRules`
-- 通过 `createSetNodeDeviceInfoCommand` 手动或从宿主 `bindingCatalog` 绑定时，自动移除该节点的 `dataSources.bindings[nodeId]`，保证每个节点只处于“数据源绑定 / 手动或目录绑定 / 未绑定”三者之一
+- 设备只保存在 `dataSources.bindings[nodeId]`。`createSetNodeDeviceBindingCommand` 更换设备保留原测点，缺失字段可重新选择。
+- `createClearNodeDeviceBindingCommand` 同时删除绑定和测点，撤销一次即可恢复。新建未绑定节点应写入空 `dataBindings`。
 - 删除节点会自动级联清理其 `dataSources.bindings[nodeId]`（支持撤销恢复）；复制/粘贴节点子图会自动提取所引用连接并按结构去重合并，保留绑定关系并提示副本仍关联同一设备
-- 正在被 `bindings` 引用的连接无法直接删除（命令返回 `domainError.code = "data-connection-in-use"`）
+- 正在被节点或管道方向、速度引用的连接无法直接删除（命令返回 `domainError.code = "data-connection-in-use"`）
 
 运行与安全边界：
 
@@ -340,7 +262,7 @@ interface EditorDataSources {
 
 ## 测点：`DataBindingItem`
 
-- `id`：UUID
+- `id`：测点唯一标识
 - `propertyId`：测点标识（可为空字符串）
 - `propertyName`：测点名称
 
@@ -355,7 +277,8 @@ interface EditorDataSources {
 
 - `unit: string`
 - `precision: number`
-- `prefix?: string`
+- `showLabel?: boolean` 默认开启，自动显示 `propertyName: `。关闭后省略默认名称。
+- `prefix?: string` 自定义前缀会替代默认名称，关闭名称时仍保留。
 - `suffix?: string`
 
 ## 导入校验（`parseEditorDocumentJson` 摘要）
@@ -368,7 +291,7 @@ interface EditorDataSources {
   - `canvas.grid.size`：`4..512`
   - `canvas.grid.opacity`：`0..1`
   - `canvas.grid.strokeWidth`：`1..8`
-  - `canvas.underlay`（v3/v4）：`kind` 为 `"pdf"`；`src` 非空；`page` 为 `>= 1` 的整数；
+  - `canvas.underlay`（v3 起）：`kind` 为 `"pdf"`；`src` 非空；`page` 为 `>= 1` 的整数；
     `pageSize.width/height` 为正数；`width/height` 为 `1..16384` 的整数；`opacity` 为 `0..1`；
     `visible` 为布尔值；`fileName` 可选，存在时为字符串。错误路径形如
     `canvas.underlay.opacity`、`canvas.underlay.pageSize.width`
@@ -382,7 +305,7 @@ interface EditorDataSources {
 
 ```json
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "canvas": {
     "sizeMode": "fit",
     "fixedSize": { "width": 1920, "height": 1080 },
@@ -426,32 +349,7 @@ interface EditorDataSources {
         "stroke": "#000000",
         "strokeWidth": 0
       },
-      "runtimeStyle": {
-        "visualRules": [
-          {
-            "id": "rule-uuid-1",
-            "propertyId": "run_state",
-            "target": "fill",
-            "mode": "enum",
-            "cases": [
-              { "when": "running", "value": "#22c55e" },
-              { "when": "stopped", "value": "#ef4444" }
-            ]
-          },
-          {
-            "id": "rule-uuid-2",
-            "propertyId": "alarm_level",
-            "target": "stroke",
-            "mode": "threshold",
-            "cases": [
-              { "when": { "min": 1 }, "value": "#f59e0b" },
-              { "when": { "min": 2 }, "value": "#ef4444" }
-            ]
-          }
-        ]
-      },
       "businessData": {
-        "deviceInfo": { "isBound": true, "deviceId": "TOWER_01", "deviceName": "1号冷却塔" },
         "dataBindings": [
           {
             "id": "binding-uuid-1",
@@ -502,11 +400,21 @@ interface EditorDataSources {
         "arrowStart": true,
         "arrowEnd": true,
         "flowEnabled": true,
-        "flowBindingKey": "TOWER_01:flow_state",
+        "flowBinding": {
+          "connectionId": "conn-plant-1",
+          "deviceId": "TOWER_01",
+          "propertyId": "flow_state"
+        },
+        "flowSpeedMode": "value",
+        "flowSpeedBinding": {
+          "connectionId": "conn-plant-1",
+          "deviceId": "TOWER_01",
+          "propertyId": "speed"
+        },
         "flowActiveValues": [1, true, "forward"],
         "flowReverseValues": [-1, "reverse"]
       },
-      "businessData": { "deviceInfo": { "isBound": false }, "dataBindings": [] }
+      "businessData": { "dataBindings": [] }
     }
   ],
   "topologicalConnections": [],

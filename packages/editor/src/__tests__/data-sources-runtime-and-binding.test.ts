@@ -927,7 +927,7 @@ describe("Device binding and realtime data", () => {
       await nextTick();
       ui.container.querySelector<HTMLElement>(".ek-node-tabs details summary")!.click();
       await nextTick();
-      await editInput("Precision", "2");
+      await editInput("Decimal places", "2");
       await editInput("Unit", "custom unit");
       await editInput("X", "15");
       expect(pointList()[0]).toMatchObject({

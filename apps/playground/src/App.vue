@@ -27,8 +27,8 @@ import {
   PLAYGROUND_CREDENTIAL_SECRETS,
   PLAYGROUND_DATA_CREDENTIALS,
   createFetchDataRequestExecutor,
-  resolveLocalDataSourceBaseUrl,
 } from "./dataSourceExecutor";
+import { createSampleDocument } from "../../shared/sampleDocument";
 import { createHttpAgentConfig } from "./httpAgentTransport";
 import {
   TOPOLOGY_FIXTURE_OPTIONS,
@@ -59,7 +59,7 @@ const theme = ref<EditorThemeModeType>(EditorThemeMode.SYSTEM);
 const locale = ref<EditorLocaleType>(EditorLocale.ZH_CN);
 const hotkeys = ref(true);
 const layoutSelect = ref<LayoutControlValue>("auto");
-const bindingValuesEnabled = ref(true);
+const bindingValuesEnabled = ref(false);
 const multiInstance = ref(false);
 const controlsDrawerOpen = ref(false);
 const materialStrategy = ref<MaterialMergeStrategyType>(MaterialMergeStrategy.APPEND);
@@ -99,6 +99,7 @@ const connectionPortCatalog = {
   ],
 } satisfies ConnectionPortCatalog;
 const mainEditorStore = createEditorStore(mainStoreId)();
+resetSampleDocument();
 const leftEditorStore = createEditorStore(leftStoreId)();
 const rightEditorStore = createEditorStore(rightStoreId)();
 
@@ -188,59 +189,8 @@ function bumpDataAuthRevision(): void {
   dataAuthRevision.value += 1;
 }
 
-function addDemoDataSourceToMainStore(): void {
-  const baseUrl = resolveLocalDataSourceBaseUrl();
-  const existing = Object.values(mainEditorStore.dataSources.connections).find(
-    (connection) => connection.name === "Local IoT Mock",
-  );
-
-  let connectionId = existing?.id;
-  if (existing) {
-    mainEditorStore.updateDataConnection({
-      connectionId: existing.id,
-      connection: {
-        name: existing.name,
-        baseUrl,
-        auth: { kind: "none" },
-        headers: {},
-        timeoutMs: 10_000,
-      },
-    });
-  } else {
-    const result = mainEditorStore.createDataConnection({
-      connection: {
-        name: "Local IoT Mock",
-        baseUrl,
-        auth: { kind: "none" },
-        headers: {},
-        timeoutMs: 10_000,
-      },
-    });
-    connectionId = result.status === "changed" ? result.output?.connectionId : undefined;
-  }
-
-  if (!connectionId) return;
-
-  mainEditorStore.saveDataDeviceEndpoint({
-    connectionId,
-    kind: "deviceList",
-    request: {
-      method: "GET",
-      readOnly: true,
-      path: "/api/devices",
-      parameters: [],
-    },
-  });
-  mainEditorStore.saveDataDeviceEndpoint({
-    connectionId,
-    kind: "deviceRealtime",
-    request: {
-      method: "GET",
-      readOnly: true,
-      path: "/api/devices/realtime",
-      parameters: [],
-    },
-  });
+function resetSampleDocument(): void {
+  mainEditorStore.resetDocument(createSampleDocument("pump"), "playground-sample", "replace");
 }
 
 function loadTopologyFixture(): void {
@@ -261,12 +211,7 @@ function loadSampleFloorplanFixture(): void {
   materialStrategy.value = MaterialMergeStrategy.APPEND;
   materialsPreset.value = "builtin-only";
   mainEditorStore.resetDocument(
-    createSampleFloorplanDocument({
-      deviceId: "DEMO_1",
-      deviceName: "1# 冷水主机",
-      tempInPropertyId: "temp_in",
-      tempOutPropertyId: "temp_out",
-    }),
+    createSampleFloorplanDocument(),
     "playground-sample-floorplan",
     "replace",
   );
@@ -277,10 +222,7 @@ function loadBrokenUnderlayFixture(): void {
   multiInstance.value = false;
   controlsDrawerOpen.value = false;
   mainEditorStore.resetDocument(
-    createBrokenUnderlayDocument({
-      deviceId: "DEMO_1",
-      deviceName: "1# 冷水主机",
-    }),
+    createBrokenUnderlayDocument(),
     "playground-broken-underlay",
     "replace",
   );
@@ -305,10 +247,8 @@ const bindingValues = computed<BindingValues>(() => {
   if (!bindingValuesEnabled.value) return emptyBindingValues;
 
   return {
-    "DEMO_1:temp_in": parseDemoBindingValue(tempInInput.value),
-    "DEMO_1:temp_out": parseDemoBindingValue(tempOutInput.value),
-    // Observed-only identity: not in the demo catalog, so it shows up as an unverified candidate.
-    "FIELD_01:pressure": 42,
+    "chiller-1:returnTemp": parseDemoBindingValue(tempInInput.value),
+    "chiller-1:supplyTemp": parseDemoBindingValue(tempOutInput.value),
   };
 });
 
@@ -364,17 +304,10 @@ const behaviorHints = computed<string[]>(() => {
     hints.push("想更明显观察 locale 效果，建议切回 full 查看 toolbar、物料区与右侧栏文案");
   }
 
-  if (bindingValuesEnabled.value) {
-    hints.push(
-      "bindingValues=true；通过抽屉里的 demo 按钮创建首个节点后，display 下会吃 `DEMO_1:*` 实时值",
-    );
-    hints.push(
-      "观测候选：`FIELD_01:pressure` 不在目录中，设备/测点候选里会以“数据源观测”标注，且提示列表可能不完整",
-    );
-  } else {
-    hints.push("bindingValues=false；display 下仍回退 `--`");
-    hints.push("观测候选：无宿主值且目录为空时可观察“完全无候选”提示");
-  }
+  hints.push(
+    "启动 pnpm dev:data-source-server 后，选中水泵即可勾选测点。切换到 display 查看实时数据和管道流向。",
+  );
+  if (bindingValuesEnabled.value) hints.push("数据源未返回读数时，使用下方输入的温度。");
 
   if (multiInstance.value) {
     hints.push(
@@ -608,7 +541,7 @@ const behaviorHints = computed<string[]>(() => {
                 `system` 主题由浏览器 `prefers-color-scheme` 决定
               </div>
               <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
-                通过 playground 的 demo 按钮创建首个节点后，首个 key = `DEMO_1:temp_in/out`
+                选中冷水机组或循环泵，在「数据」中更换设备、勾选测点。
               </div>
               <div class="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
                 输入支持：数字 / true / false / null / 任意文本
@@ -703,10 +636,10 @@ const behaviorHints = computed<string[]>(() => {
                 v-if="!multiInstance"
                 type="button"
                 :class="playgroundActionButtonClass"
-                data-testid="add-demo-data-source"
-                @click="addDemoDataSourceToMainStore"
+                data-testid="reset-sample"
+                @click="resetSampleDocument"
               >
-                Add demo data source
+                Reset sample
               </button>
               <template v-else>
                 <button
@@ -742,12 +675,12 @@ const behaviorHints = computed<string[]>(() => {
 
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label class="block text-xs font-medium text-slate-700">
-                <div class="mb-1">DEMO_1:temp_in</div>
+                <div class="mb-1">chiller-1:returnTemp</div>
                 <input v-model="tempInInput" :class="playgroundInputClass" type="text" />
               </label>
 
               <label class="block text-xs font-medium text-slate-700">
-                <div class="mb-1">DEMO_1:temp_out</div>
+                <div class="mb-1">chiller-1:supplyTemp</div>
                 <input v-model="tempOutInput" :class="playgroundInputClass" type="text" />
               </label>
 
@@ -766,9 +699,7 @@ const behaviorHints = computed<string[]>(() => {
                 <div class="mt-1">
                   语言演示：切 `zh-CN / en-US`，观察 toolbar、sidebar 与 builtin materials 名称。
                 </div>
-                <div class="mt-1">
-                  运行态值演示：先用 playground demo 按钮创建节点，再切 `display` 看实时值。
-                </div>
+                <div class="mt-1">切到 display 查看供回水温度和管道流向。</div>
                 <div class="mt-1">
                   replace 演示：先 `replace + brand-complete` 拖入 `Brand Pump`，再切
                   `brand-missing` 看告警占位。

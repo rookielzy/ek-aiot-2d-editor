@@ -15,9 +15,7 @@ export type TopologyFixtureId =
   | "branch"
   | "unroutable"
   | "crossing"
-  | "v1-visual-pipe"
-  | "device-rules"
-  | "binding-validation";
+  | "v1-visual-pipe";
 
 export const TOPOLOGY_FIXTURE_OPTIONS: readonly {
   readonly id: TopologyFixtureId;
@@ -28,8 +26,6 @@ export const TOPOLOGY_FIXTURE_OPTIONS: readonly {
   { id: "unroutable", label: "硬障碍无解" },
   { id: "crossing", label: "非连通交叉" },
   { id: "v1-visual-pipe", label: "v1 视觉管道迁移" },
-  { id: "device-rules", label: "设备规则测点选择" },
-  { id: "binding-validation", label: "切换设备绑定验证" },
 ];
 
 const PROCESS_CATEGORY = "process-piping";
@@ -428,81 +424,6 @@ function createMigratedV1VisualPipeDocument(): EditorDocument {
   return parsed.value;
 }
 
-function createDeviceRulesDocument(): EditorDocument {
-  const node = createNode({ id: "rule-node", materialType: "process_pump", x: 200, y: 190 });
-  node.businessData = {
-    dataBindings: [
-      {
-        id: "rule-temp-in",
-        propertyId: "temp_in",
-        propertyName: "进水温度",
-        relativeVisual: {
-          x: 12,
-          y: 150,
-          fontSize: 14,
-          fill: "#0f172a",
-          fontFamily: "Arial",
-          align: "left",
-          visible: true,
-        },
-        format: { unit: "°C", precision: 1 },
-      },
-    ],
-  };
-  return {
-    schemaVersion: EditorSchemaVersion,
-    canvas: createCanvas(),
-    nodes: [node],
-    topologicalConnections: [],
-    dataSources: createEmptyDataSources(),
-  };
-}
-
-function createBindingValidationDocument(): EditorDocument {
-  const node = createNode({ id: "validation-node", materialType: "process_pump", x: 200, y: 190 });
-  node.businessData = {
-    dataBindings: [
-      {
-        id: "validation-temp-in",
-        propertyId: "temp_in",
-        propertyName: "进水温度（自定义）",
-        relativeVisual: {
-          x: 14,
-          y: 152,
-          fontSize: 15,
-          fill: "#7c2d12",
-          fontFamily: "Arial",
-          align: "center",
-          visible: true,
-        },
-        format: { unit: "°C", precision: 2, prefix: "T1=" },
-      },
-      {
-        id: "validation-temp-out",
-        propertyId: "temp_out",
-        propertyName: "出水温度",
-        relativeVisual: {
-          x: 14,
-          y: 176,
-          fontSize: 13,
-          fill: "#0f172a",
-          fontFamily: "Arial",
-          align: "left",
-          visible: true,
-        },
-        format: { unit: "°C", precision: 1 },
-      },
-    ],
-  };
-  return {
-    schemaVersion: EditorSchemaVersion,
-    canvas: createCanvas(),
-    nodes: [node],
-    topologicalConnections: [],
-    dataSources: createEmptyDataSources(),
-  };
-}
-
 export function createProcessTopologyMaterials(): MaterialItem[] {
   return PROCESS_TOPOLOGY_MATERIALS.map((processMaterial) => structuredClone(processMaterial));
 }
@@ -520,10 +441,6 @@ export function createTopologyFixtureDocument(id: TopologyFixtureId): EditorDocu
         return createCrossingDocument();
       case "v1-visual-pipe":
         return createMigratedV1VisualPipeDocument();
-      case "device-rules":
-        return createDeviceRulesDocument();
-      case "binding-validation":
-        return createBindingValidationDocument();
     }
   })();
   return structuredClone(document);

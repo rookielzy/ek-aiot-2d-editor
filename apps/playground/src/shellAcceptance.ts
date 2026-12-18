@@ -1,3 +1,4 @@
+import { createAcceptanceDocument } from "../../shared/acceptanceDocument";
 import { createAgentWorkspaceFixture } from "../../../test-support/agentWorkspaceFixture";
 import { createApp, h, ref } from "vue";
 import { createPinia, setActivePinia } from "pinia";
@@ -5,7 +6,6 @@ import Konva from "konva";
 import {
   EditorShell,
   createEditorStore,
-  createEmptyDataSources,
   type DataCredentialDescriptor,
   type DataRequestExecutor,
   type EditorModeType,
@@ -15,7 +15,7 @@ import {
   type EditorShellPanels,
 } from "@ek-aiot/2d-editor-packaged";
 import "@ek-aiot/2d-editor-packaged/style.css";
-import { createTopologyFixtureDocument, createProcessTopologyMaterials } from "./topologyFixtures";
+import { createProcessTopologyMaterials } from "./topologyFixtures";
 import "./shellAcceptance.css";
 
 const query = new URLSearchParams(location.search);
@@ -23,33 +23,7 @@ const pinia = createPinia();
 setActivePinia(pinia);
 const stores = ["acceptance-a", "acceptance-b"].map((id) => {
   const store = createEditorStore(id)();
-  const document = createTopologyFixtureDocument("pump-tank");
-  document.canvas.sizeMode = "fixed";
-  document.canvas.fixedSize = { width: 1280, height: 720 };
-  if (query.has("empty")) {
-    document.nodes = [];
-    document.topologicalConnections = [];
-    document.dataSources = createEmptyDataSources();
-  }
-  if (query.has("runtime")) {
-    document.nodes[0]!.businessData = {
-      dataBindings: ["value", "host"].map((propertyId, index) => ({
-        id: propertyId,
-        propertyId,
-        propertyName: propertyId,
-        relativeVisual: {
-          x: 0,
-          y: 30 + index * 30,
-          fontSize: 16,
-          fill: "#000000",
-          fontFamily: "Arial",
-          align: "left" as const,
-          visible: true,
-        },
-        format: { unit: "°C", precision: 0 },
-      })),
-    };
-  }
+  const document = createAcceptanceDocument(query, "pump");
   store.resetDocument(document, "test");
   return store;
 });

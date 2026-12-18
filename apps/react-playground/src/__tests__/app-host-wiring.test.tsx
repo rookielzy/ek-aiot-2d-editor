@@ -142,7 +142,7 @@ describe("react playground App host wiring", () => {
         { id: "steam", label: "蒸汽" },
       ],
     });
-    expect(props.bindingValues?.["AHU-1:temp_in"]).toBe(22.4);
+    expect(props.bindingValues).toEqual({});
     expect(props.dataRequestExecutor).toBeTypeOf("function");
     expect(props.dataCredentials?.map((item) => item.ref)).toEqual([
       "local-bearer",
@@ -184,11 +184,11 @@ describe("react playground App host wiring", () => {
 
     await clickControl(container, "binding-toggle");
 
-    expect(lastShellProps().bindingValues).toEqual({});
+    expect(lastShellProps().bindingValues?.["pump-1:runningStatus"]).toBe(42);
 
     await clickControl(container, "binding-toggle");
 
-    expect(lastShellProps().bindingValues?.["LOOP-1:flow"]).toBe(true);
+    expect(lastShellProps().bindingValues).toEqual({});
 
     await act(async () => root.unmount());
   });
@@ -266,7 +266,6 @@ describe("react playground App host wiring", () => {
     expect(getByTestId(container, "document-status").textContent).toContain("nodes: 4");
     expect(getByTestId(container, "document-status").textContent).toContain("source: reset");
 
-    await clickControl(container, "add-demo-data-source");
     expect(lastShellProps().initialDocument?.dataSources.connections["local-iot-mock"]).toEqual(
       expect.objectContaining({
         name: "Local IoT Mock",

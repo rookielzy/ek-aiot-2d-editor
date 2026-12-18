@@ -1,4 +1,4 @@
-"""One installed-host session: real import, material, properties, v4 IoT data sources, and PNG."""
+"""One installed-host session: real import, material, properties, v5 IoT data sources, and PNG."""
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -148,7 +148,7 @@ try:
             assert page.evaluate('window.shellAcceptance.selection()[0]') == [page.evaluate('window.shellAcceptance.documents()[0].nodes.at(-1).id')]
             page.screenshot(path=str(output / f'{framework}-A.png'))
 
-            # v4 Data Sources: open left-rail panel -> create connection -> configure & test endpoints -> bind device.
+            # v5 Data Sources: open left-rail panel -> create connection -> configure & test endpoints -> bind device.
             data_toggle = shell.locator('[data-shell-toggle="data"]')
             data_toggle.click()
             ds_panel = shell.locator('[data-panel-view="data"]')
@@ -195,10 +195,11 @@ try:
 
             # Select probe node and bind it to Acceptance IoT -> Probe Sensor via DeviceSelect.
             page.evaluate('(id) => window.shellAcceptance.select([id])', arg=probe_id)
-            properties.get_by_role('combobox', name='数据源', exact=True).select_option(label='Acceptance IoT')
+            properties.get_by_role('button', name='更换设备', exact=True).click()
             device_picker = properties.locator('[aria-label="按设备名称或设备 ID 搜索"]').first
             expect(device_picker).to_be_visible()
-            device_picker.click()
+            if device_picker.get_attribute('aria-expanded') != 'true':
+                device_picker.click()
             device_option = (
                 properties.get_by_role('listbox', name='按设备名称或设备 ID 搜索', exact=True)
                 .get_by_role('option')
@@ -227,10 +228,9 @@ try:
             expect(shell.locator('[data-shell-toggle="data"]')).to_be_visible()
 
             final = page.evaluate('window.shellAcceptance.documents()[0]')
-            assert final['schemaVersion'] == 4
+            assert final['schemaVersion'] == 5
             assert final['nodes'][0]['businessData']['dataBindings'] == source['nodes'][0]['businessData']['dataBindings']
-            assert final['nodes'][0]['businessData']['deviceInfo']['isBound'] is True
-            assert final['nodes'][0]['businessData']['deviceInfo']['deviceId'] == 'probe'
+            assert 'deviceInfo' not in final['nodes'][0]['businessData']
             binding = final['dataSources']['bindings'][probe_id]
             assert binding['deviceId'] == 'probe'
             conn = final['dataSources']['connections'][binding['connectionId']]

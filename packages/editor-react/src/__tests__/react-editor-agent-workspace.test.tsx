@@ -974,7 +974,9 @@ describe("ReactEditorShell Agent workspace", () => {
     const dialog = document.querySelector('[role="dialog"][aria-label="Agent"]');
     expect(dialog).not.toBeNull();
     await click(dialog as HTMLElement, "agent-workspace-close");
-    expect(queryButton(mounted.container, "agent-mobile-trigger")).toBe(document.activeElement);
+    // Radix dispatches close autofocus asynchronously after the sheet unmounts.
+    const trigger = queryButton(mounted.container, "agent-mobile-trigger");
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
     expect(client.stopTurn).not.toHaveBeenCalled();
     expect(client.dispose).not.toHaveBeenCalled();
     expect(agentMocks.clients).toHaveLength(1);

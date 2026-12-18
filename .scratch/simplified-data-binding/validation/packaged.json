@@ -1,0 +1,34 @@
+[
+  {
+    "framework": "vue",
+    "importMaterialPropertyHistoryLayerDataSourcesRuntimePng": true,
+    "hostStyle": {
+      "color": "rgb(131, 24, 67)",
+      "background": "rgb(252, 231, 243)",
+      "border": "dashed",
+      "font": "monospace"
+    },
+    "canvasOnlyModes": [
+      "edit",
+      "preview",
+      "display"
+    ],
+    "errors": []
+  },
+  {
+    "framework": "react",
+    "importMaterialPropertyHistoryLayerDataSourcesRuntimePng": true,
+    "hostStyle": {
+      "color": "rgb(131, 24, 67)",
+      "background": "rgb(252, 231, 243)",
+      "border": "dashed",
+      "font": "monospace"
+    },
+    "canvasOnlyModes": [
+      "edit",
+      "preview",
+      "display"
+    ],
+    "errors": []
+  }
+]

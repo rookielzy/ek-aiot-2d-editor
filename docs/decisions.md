@@ -60,22 +60,22 @@
   - 编辑器组件：`packages/editor/src/app/**`
   - playground 示例：`apps/playground/src/styles/tailwind.css`
 
-## D6：Schema 版本策略（已演进至 v4）
+## D6：Schema 版本策略（已演进至 v5）
 
 - 演进历程：
   - v1 → v2：端口快照、独立拓扑连接与一对一连接路径需要可判别的文档边界（ADR-0058、ADR-0059）。
   - v2 → v3：引入画布底图 `canvas.underlay`；为了防止旧版编辑器静默丢弃未知字段导致数据丢失，将 canonical 版本升至 v3（ADR-0072、ADR-0075）。
   - v3 → v4：以 `EditorDocument.dataSources = { connections, bindings }` 取代旧版 `runtimeDatasets`，并引入宿主请求执行器与标准 IoT 设备接口契约（ADR-0077）。
-- 当前结论：`EditorSchemaVersion = 4`；codec 接受 v1/v2/v3/v4，把 v1/v2/v3 自动迁移为含空 `dataSources` 的 canonical v4（丢弃旧版 `runtimeDatasets`），不从视觉管道推断拓扑；导出始终为 canonical v4。
-- 当前契约：见 `docs/schema.md`、ADR-0058、ADR-0059、ADR-0072、ADR-0075 与 ADR-0077。
+  - v4 → v5：组件的唯一设备归属在 `dataSources.bindings`，管道方向和速度各自引用完整数据项。移除独立目录、手填入口和运行态视觉规则。
+- 读入 v1–v5 后只导出 v5。迁移保留有效 v4 绑定与测点，舍弃无法判断归属的历史引用。见 [Schema](./schema.md) 和 [ADR-0078](./adr/0078-schema-v5-unified-data-binding-and-visual-rules-removal.md)。
 
-## D7：数据源采用宿主注入执行器与标准 IoT 设备接口（v4）
+## D7：数据源采用宿主注入执行器与标准 IoT 设备接口（v4 起）
 
-- 结论：`@ek-aiot/2d-editor-core` 不内置 `fetch` 也不持有明文密钥；宿主通过 `dataRequestExecutor`、`dataCredentials`、`dataAuthRevision`、`dataMaxResponseBytes` 提供网络执行与凭证元数据，文档只持久化连接配置、标准 `deviceList`/`deviceRealtime` 接口定义与 `NodeDeviceBinding`。
+- 结论：`@ek-aiot/2d-editor-core` 不内置 `fetch` 也不持有明文密钥；宿主通过 `dataRequestExecutor`、`dataCredentials`、`dataAuthRevision`、`dataMaxResponseBytes` 提供网络执行与凭证元数据，文档只持久化连接配置、标准 `deviceList`/`deviceRealtime` 接口定义、节点设备绑定与管道数据绑定。
 - 动机：
   - 保证明文 token / API Key 永远不进入 `EditorDocument`、撤销历史、剪贴板或核心包
   - 统一 Vue 与 React 壳层的数据源管理、设备选择、属性发现和 `display` 实时渲染体验（ADR-0069）
-  - 保持与宿主 `bindingValues` / `bindingCatalog` 叠加并存，避免多连接同 `deviceId` 冲突
+  - 保留宿主 `bindingValues`，按节点与管道隔离实时值，避免多连接同 `deviceId` 冲突
 - 落点：
   - 核心引擎：`packages/editor-core/src/data-sources/`、`packages/editor-core/src/commands/dataSourceCommands.ts`
   - 双壳层接入：`packages/editor/src/app/EditorShell.vue`、`packages/editor-react/src/ReactEditorShell.tsx`

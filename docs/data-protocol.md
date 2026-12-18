@@ -1,6 +1,6 @@
-# 数据源与标准 IoT 设备接口协议（Schema v4）
+# 数据源与标准 IoT 设备接口协议（Schema v5）
 
-> 面向宿主应用与服务端对接方。说明 Schema v4 的数据源架构、宿主请求执行器与凭证安全边界、标准 HTTP JSON IoT 设备接口（`deviceList` / `deviceRealtime`）、实时轮询调度与 2D 画布消费契约。
+> 面向宿主应用与服务端对接方。说明 Schema v5 的数据源架构、宿主请求执行器与凭证安全边界、标准 HTTP JSON IoT 设备接口（`deviceList` / `deviceRealtime`）、实时轮询调度与 2D 画布消费契约。
 
 ## 1. 架构边界与安全模型
 
@@ -13,8 +13,7 @@
   - `dataMaxResponseBytes?: number`：单次响应最大字节上限（默认 `1_048_576` = 1 MiB）。
 - **只读与模式隔离**：
   - `edit` / `preview` 模式 **零后台轮询**，仅在用户显式点击“运行请求”或打开设备/属性选择器时发起单次请求。
-  - `display` 模式自动订阅已绑定连接（以及当画布管道存在流向/速度绑定键时含 `deviceRealtime` 的连接），切回 `edit` / `preview` 立即中止在途请求并清空数据源实时叠加，恢复宿主 `bindingValues`。
-  - `display` 轮询结果 **绝不** 写入 `ObservedBindingIndex`（ADR-0071）；仅宿主 `bindingValues` 与编辑态 `deviceRealtime` 手动测试结果作为观测候选补充。
+  - `display` 模式自动订阅节点和管道方向、速度明确引用且已配置实时接口的连接，切回 `edit` / `preview` 立即中止在途请求并清空数据源实时叠加，恢复宿主 `bindingValues`。
 
 ## 2. 宿主请求执行器契约：`DataRequestExecutor`
 
@@ -90,7 +89,7 @@ export interface DataDeviceListItem {
 
 ### 3.2 设备实时数据：`deviceRealtime` (`DataDeviceRealtimeItem[]`)
 
-用于 `display` 模式实时渲染（测点文本、视觉规则、管道流向）以及 `edit` 模式属性发现（`PropertyCatalogPicker`）。返回 JSON 数组：
+用于 `display` 模式实时渲染（测点文本、管道方向与速度）以及编辑时的字段选择和样例预览。返回 JSON 数组：
 
 ```ts
 export interface DataDeviceRealtimeField {
@@ -166,18 +165,18 @@ export interface DataDeviceRealtimeItem {
 
 ### 5.1 `display` 模式多连接隔离与宿主叠加
 
-`projectDataSourceRuntimeValues({ snapshot, realtimeByConnectionId, hostBindingValues })` 产出三份视图：
+`projectDataSourceRuntimeValues({ snapshot, realtimeByConnectionId, hostBindingValues })` 返回四组数据，调用 `stage.setBindingValues(bindingValues, nodeBindingValues, nodeEnumLabels, pipeBindingValues)` 时按此顺序完整传入。
 
-1. **`bindingValues`**（扁平 `deviceId:propertyId` 映射）：以 `hostBindingValues` 为基底，按连接 ID 稳定排序叠加实时值（含 `${deviceId}:runningStatus` 与各 `field.key`），供 `pipe_path` 流向/速度动画及手动绑定节点消费。
-2. **`nodeBindingValues`**（节点作用域 `nodeId -> propertyId -> value`）：为每个通过 `dataSources.bindings[nodeId]` 绑定的节点建立独立映射（先继承同 `deviceId` 的宿主叠加值，再覆盖所属连接的实时值），彻底隔离多个连接存在相同 `deviceId` 时的串值问题。
-3. **`nodeEnumLabels`**（节点作用域枚举展示文案）：保存匹配当前值的 `runningStatusEnum` / `valueEnum` 的 `desc`；测点文本优先展示枚举文案，而视觉规则与管道流向始终对原始类型值求值。
+1. `bindingValues` 以宿主推送为基础叠加实时值。扁平键 `deviceId:propertyId` 无法区分同名设备。
+2. `nodeBindingValues[nodeId]` 仅叠加所属连接的读数。接口返回的值（包括 `null`）优先于宿主同名键。
+3. `nodeEnumLabels[nodeId]` 提供匹配当前值的枚举文案，测点优先显示该文案。
+4. `pipeBindingValues[pipeNodeId]` 分别解析 `flowBinding`、`flowSpeedBinding` 的连接、设备和字段。方向使用原始值严格匹配，反向优先。速度只接受有限数字，单位为 px/s，超过上限按上限播放。
 
-三者通过 `StageHandle.setBindingValues(bindingValues, nodeBindingValues, nodeEnumLabels)` 下发（仅传入 1 个参数时保持完全向后兼容）。
+### 5.2 字段发现与宿主推送
 
-### 5.2 编辑态属性发现与 `collectRequiredBindingKeys(doc)`
+选定设备后按需读取一次 `deviceRealtime`。运行状态在前，其后依次为 `data[]` 中的字段，显示名称、样例值、单位或枚举文案。读取失败时可重试。新设备有有效样例却缺少原字段时保留测点，提示更换或删除。
 
-- 选中已通过数据源绑定的节点时，打开测点或视觉规则属性选择器会通过单次 `readDeviceEndpoint(connectionId, "deviceRealtime")` 发现 `runningStatus` 与 `device.data[]`（自动携带 `desc`、`unit`、`valueType`、`valueEnum`），并与宿主 `bindingCatalog`、已观测候选合并去重；接口离线或字段缺失时保留已有配置并给出非阻断提示。
-- 若宿主仍通过 `props.bindingValues` 推送数据，可继续调用 `collectRequiredBindingKeys(doc)` 获取文档需要的 `deviceId:propertyId` 集合（已支持优先读取 `doc.dataSources.bindings[node.id]?.deviceId`）。
+`collectRequiredBindingKeys(doc)` 收集组件测点与管道方向、速度的扁平键。宿主推送只提供值。设备和字段清单始终来自两项标准接口。同名设备需要不同读数时，请由各自连接返回。
 
 ## 6. 本地标准 IoT 模拟服务（联调与验收）
 

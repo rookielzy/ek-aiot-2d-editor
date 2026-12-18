@@ -199,12 +199,6 @@ export interface DataBindingMessages {
   noticeEndpointsIncomplete: string;
   copyNotice: string;
   dismissNotice: string;
-  propertyLoading: string;
-  propertyOffline: string;
-  propertyMissingDevice: string;
-  propertyFieldOmitted: string;
-  propertyRefresh: string;
-  propertyRetry: string;
   problems: Record<DataBindingProblemCode, string>;
 }
 
@@ -647,18 +641,11 @@ export const ZH_CN_DATA_BINDING_MESSAGES: DataBindingMessages = {
   statusRemoved: "已解除设备绑定，可撤销恢复。",
   noticeMissingInList:
     "最新设备列表中未找到已保存的设备 {deviceId}。原绑定已保留，可刷新重试或重新选择设备。",
-  noticeConnectionMissing:
-    "原数据源（{connectionId}）已不存在。原绑定已保留，可重新绑定或解除绑定。",
+  noticeConnectionMissing: "找不到原数据源。已保留绑定，可更换设备或解除绑定。",
   noticeEndpointsIncomplete:
     "数据源「{name}」尚未配齐「设备列表」或「设备实时数据」接口，请前往数据源管理补齐配置或重新绑定。",
   copyNotice: "此副本仍关联同一设备：{devices}。如需更换，请在“设备数据”中修改。",
   dismissNotice: "关闭提示",
-  propertyLoading: "正在从数据源读取设备实时测点...",
-  propertyOffline: "无法读取设备实时数据：{detail}。已保存的测点标识已保留。",
-  propertyMissingDevice: "设备实时数据中未找到设备 {deviceId}，已保存的测点标识已保留。",
-  propertyFieldOmitted: "最新设备实时数据中未包含测点 {propertyId}，已保存配置保持不变。",
-  propertyRefresh: "刷新测点",
-  propertyRetry: "重试",
   problems: {
     "target-not-found": "请选择一个已存在的节点。",
     "target-unsupported": "此节点类型不支持设备绑定。",
@@ -700,20 +687,12 @@ export const EN_US_DATA_BINDING_MESSAGES: DataBindingMessages = {
   noticeMissingInList:
     "Saved device {deviceId} was not found in the latest device list. The binding is preserved; refresh or select another device.",
   noticeConnectionMissing:
-    "The saved data source ({connectionId}) no longer exists. The binding is preserved; rebind or unbind.",
+    "The original data source is unavailable. You can change the device or remove the binding.",
   noticeEndpointsIncomplete:
     "Data source {name} is missing the Device list or Device realtime data endpoint. Complete its setup in Data sources or rebind.",
   copyNotice:
     "This copy stays linked to the same device: {devices}. Change it in Device data if needed.",
   dismissNotice: "Dismiss notice",
-  propertyLoading: "Loading device realtime fields...",
-  propertyOffline: "Could not read device realtime data: {detail}. Saved property ID is preserved.",
-  propertyMissingDevice:
-    "Device {deviceId} was not returned in realtime data. Saved property ID is preserved.",
-  propertyFieldOmitted:
-    "Property {propertyId} was omitted from the latest realtime response. Saved configuration is preserved.",
-  propertyRefresh: "Refresh fields",
-  propertyRetry: "Retry",
   problems: {
     "target-not-found": "Select an existing node.",
     "target-unsupported": "This node type cannot carry a device binding.",

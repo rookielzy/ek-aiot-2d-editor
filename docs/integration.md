@@ -4,7 +4,7 @@
 
 - 一个 Vue 组件：`EditorShell`
 - 一套可序列化的数据结构：`EditorDocument`（JSON 可导入导出）
-- 一组运行态输入：`mode / layout / hotkeys / bindingValues / dataRequestExecutor / dataCredentials / dataAuthRevision / dataMaxResponseBytes / storeId / theme / locale / messages / materials / materialMergeStrategy / bindingCatalog / connectionPortCatalog / underlayRenderer / uploadUnderlay / resolveUnderlaySrc / agent`
+- 一组运行态输入：`mode / layout / hotkeys / bindingValues / dataRequestExecutor / dataCredentials / dataAuthRevision / dataMaxResponseBytes / storeId / theme / locale / messages / materials / materialMergeStrategy / connectionPortCatalog / underlayRenderer / uploadUnderlay / resolveUnderlaySrc / agent`
 - 一个默认 Pinia store：`useEditorStore()`（默认 id = `editor`）
 - 一个 store factory：`createEditorStore(storeId)`（多实例隔离）
 
@@ -66,7 +66,7 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 补充口径：
 
 - `preview`：静态只读；不消费 `bindingValues` 的真实值；不播放 runtime 动画
-- `display`：运行态只读；消费 `bindingValues`；播放 runtime 动画（如管道流向、节点 blink）
+- `display`：运行态只读；消费 `bindingValues`；播放 runtime 动画（如管道流向）
 
 ### 4.2 `layout`
 
@@ -90,21 +90,13 @@ import { EditorShell } from "@ek-aiot/2d-editor";
 - 类型：`Record<string, string | number | boolean | null>`
 - key：`deviceId:propertyId`
 - 仅 `display` 消费真实值
-- `edit/preview` 仍显示预览文本 `--`
-- PNG 导出：导出当前帧（当前时刻画面）；不包含 selection/guide/transformer/vertex handles；不做 gif/video
-- 规则绑定（runtime）：全局只使用 `bindingValues`；key 统一 `deviceId:propertyId`
-  - 节点（测点文本 / 颜色规则 / 弱化规则 / blink）：`deviceId` 来自设备绑定；规则仅配置 `propertyId`
-  - 管道（流向/速度）：`flowBindingKey/flowSpeedBindingKey` 直接查询 `bindingValues`（手填完整 key；仅 trim；不做结构化校验）
-- 除了驱动测点文本，也可驱动管道方向控制（需 pipe 配置 `flowBindingKey/flowActiveValues/flowReverseValues`）
-- 也可驱动管道速度映射（需 pipe 配置 `flowSpeedMode/flowSpeed/flowSpeedBindingKey`；value 模式要求 value 为 finite number；单位 px/s）
-- 也可驱动节点颜色规则（需 node 配置 `runtimeStyle.visualRules`；仅 `display` 生效；key 同样是 `deviceId:propertyId`）
-- 也可驱动节点弱化规则（需 node 配置 `runtimeStyle.visualRules`；target=`opacity/visible`；仅 `display` 生效；key 同样是 `deviceId:propertyId`）
-- 也可驱动节点告警闪烁（需 node 配置 `runtimeStyle.visualRules`；target=`blink`；value=dimFactor；仅 `display` 生效；key 同样是 `deviceId:propertyId`）
+- 编辑时可预览按需读取的样例，无值显示 `--`。PNG 保留测点文字，隐藏设备角标与选中框。
+- 组件测点按设备与字段取值。管道方向严格匹配原始类型，跟随数据项的速度只接受有限数值。
 - `bindingValues` 属于宿主运行态输入；不进 store，不进 `EditorDocument`
 - 标准 HTTP JSON IoT 数据源架构、宿主执行器契约与 wire contract，见 `./data-protocol.md`
 - 若当前文档已配置 `EditorDocument.dataSources` 并将节点绑定至数据源连接，且宿主传入了 `dataRequestExecutor`，`EditorShell mode="display"` 会自动订阅已绑定连接的 `deviceRealtime`，并与外部 `bindingValues` 叠加（同节点同测点实时接口值优先；多连接同 `deviceId` 自动按节点隔离）
 
-#### 4.4.1 使用文档内数据源与宿主请求执行器（Schema v4）
+#### 4.4.1 使用文档内数据源与宿主请求执行器（Schema v5）
 
 编辑态通过左侧图标栏或顶部工具栏的“数据源”入口打开左侧数据源面板，将连接与标准 `deviceList` / `deviceRealtime` 接口保存到 `EditorDocument.dataSources.connections`，并在节点右侧“设备绑定”中将节点绑定保存到 `EditorDocument.dataSources.bindings`。
 
@@ -216,11 +208,10 @@ const dataRequestExecutor: DataRequestExecutor = async (request) => {
 - `canvas.backgroundColor`
 - `node.visual.fill/stroke`
 - `pipe` 静态样式
-- `runtimeStyle.visualRules` 命中的业务色
 
 说明：
 
-- 主题切换后，图纸内容仍以当前 `EditorDocument` 与运行态业务规则为准
+- 主题切换后，图纸内容仍以当前 `EditorDocument` 为准
 - 若你希望图纸背景或节点静态颜色跟随宿主主题变化，需要由宿主显式改文档数据，而不是依赖 `theme` 自动映射
 
 `accentColor?: string` 接受 CSS 颜色，覆盖该实例壳层的强调色。两端默认跟随系统，导航底部可选择浅色、深色或跟随系统；宿主更新 `theme` 时重新应用该输入。主题选择和侧栏折叠不写入文档。强调色只调整壳层；Stage 的辅助 UI 颜色由已解析主题提供，图纸背景和业务色继续由文档决定。
@@ -514,13 +505,9 @@ const useEditorBStore = createEditorStore("editor-b");
 - 宿主若同时使用 `<EditorShell store-id="editor-a" />`，两边会绑定到同一实例 store
 - 不需要额外创建私有 Pinia；仍使用宿主 app 已注入的 Pinia
 
-### 5.6 Schema v4、迁移与拓扑连接集成
+### 5.6 Schema v5、迁移与拓扑连接集成
 
-宿主导入 JSON 时应先调用 `parseEditorDocumentJson()`。当前 canonical 版本为 `EditorSchemaVersion = 4`：
-导入接受 v1、v2、v3 与 v4，成功结果始终是 canonical v4；导出始终写出 v4。v1 的视觉 `pipe_path` 原样保留、
-节点不会被猜测性补充端口且 `topologicalConnections` 初始化为空集合；v1、v2 迁移后不含 `canvas.underlay`，
-v1–v3 迁移后均初始化空 `dataSources: { connections: {}, bindings: {} }`（丢弃旧版 `runtimeDatasets`；详见
-[画布底图接入](#画布底图接入)、`./schema.md` 与 ADR-0077）。
+宿主通过 `parseEditorDocumentJson()` 导入 v1–v5，导出统一为 v5。v1 初始化空拓扑，v1–v3 初始化空数据源。迁移不会推断端口、拓扑或设备归属，见 [Schema](./schema.md)。
 
 `MaterialItem.connectionPorts` 只为新实例提供默认端口定义。实例创建时会把有效定义复制到
 `NodeInstance.connectionPorts`；从此文档内的实例快照是端口几何、兼容性和拓扑解析的唯一
@@ -954,99 +941,11 @@ tarball 中各端需要的依赖闭包，不把本地候选误写成 npm 已发�
 在其静态生产构建上完成整链和已有壳层回归。脚本要求 Python Playwright。
 详见[发布集成验收记录](../.scratch/shell-ux/acceptance/14/README.md)。
 
-## 设备与测点绑定目录
+## 设备与测点绑定
 
-`EditorShell` 和 `ReactEditorShell` 均接受 `bindingCatalog?: BindingCatalog | null`。
-类型和 `createStaticBindingCatalog` 由 core、Vue、React 三个包导出。
-目录独立于 `bindingValues`，服务、缓存和验证状态不会进入文档。
+v5 移除了 `bindingCatalog` 属性与手填 ID 入口。升级时，把设备清单接到 `deviceList`，把运行状态、数据项、单位和枚举说明接到 `deviceRealtime`。配置好两个接口后，作者在「数据」中搜索设备、勾选测点。具体步骤见 [交互说明](./interactions.md#设备和测点)。
 
-小型**完整**目录可使用本地适配：
-
-```ts
-import { createStaticBindingCatalog } from "@ek-aiot/2d-editor-core";
-
-const bindingCatalog = createStaticBindingCatalog({
-  devices: [
-    { deviceId: "TOWER_01", name: "冷却塔" },
-    { deviceId: "TOWER_02", name: "冷却塔" },
-  ],
-  properties: {
-    TOWER_01: [{ propertyId: "temperature", name: "出水温度", unit: "°C" }],
-    TOWER_02: [{ propertyId: "temperature", name: "出水温度", unit: "°C" }],
-  },
-});
-// Vue: <EditorShell :binding-catalog="bindingCatalog" />
-// React: <ReactEditorShell bindingCatalog={bindingCatalog} />
-```
-
-大型目录由宿主实现 `BindingCatalog.queryDevices({ search, cursor, pageSize, signal })`，
-返回 `{ items: [{ deviceId, name? }], nextCursor? }`；按名称和 ID 搜索由服务完成，
-游标是不透明字符串，末页省略 `nextCursor`。宿主应遵守页大小并响应取消信号；
-编辑器也会隔离忽略取消信号的旧响应。请保持目录对象引用稳定，替换引用表示更换来源。
-鉴权、权限和网络请求由宿主负责。
-
-编辑器以 200 ms 防抖查询，每页请求 50 项，虚拟列表最多渲染 10 行。
-成功页面缓存限制为每个来源/对象/文档上下文 32 页；失败不缓存，刷新会重新请求。
-首次加载完成即可使用，继续滚动或“加载更多设备”按需请求后续页。
-切换对象、文档、来源和卸载会取消旧上下文，取消浏览不会修改文档。
-
-可选 `resolveDevice({ deviceId, signal })` 用于独立精确解析，返回
-`{ status: "found", item }`、`{ status: "missing" }` 或 `{ status: "unknown" }`。
-仅精确解析能确认不存在；缺少解析、请求失败或只在分页中未找到时显示“未验证”。
-本地完整设备目录可以确认缺失。既有绑定始终保留。
-测点控件使用 `queryProperties({ deviceId, search, cursor, pageSize, signal })`，
-返回 `{ items: [{ propertyId, name?, unit? }], nextCursor? }`，按当前设备隔离搜索、分页和缓存。
-`resolveProperty({ deviceId, propertyId, signal })` 同样返回上述三态解析结果；
-只有完整目录的精确解析可以显示“需重新选择”，缺少解析能力或失败时保持“未验证”。
-本地适配只有在显式提供完整 `properties` 时才启用测点查询和解析。
-
-选择设备一次提交 ID 及可用名称，可撤销/重做，保留测点、格式和视觉规则。
-无名称时保留自定义名称；设备名称仍可编辑。手填 ID 位于“高级：手动绑定”。
-新增测点先选择再创建完整绑定，取消和查询失败不留空项，一次选择对应一次撤销。
-名称和单位缺失时使用新增默认值；更换已有测点保留用户显示配置，只更新身份及实际提供的元数据。
-高级手动新增需要显式确认非空、不含冒号的标识符；已有手动编辑继续使用既有草稿提交方式。
-运行时目标仍为当前设备 ID 与测点标识符组成的 `deviceId:propertyId`。
-
-### 统一契约与两端一致行为
-
-`BindingCatalog` 是框架无关的宿主契约：core、Vue、React 三个包导出同一类型与
-`createStaticBindingCatalog`。Vue 通过 `:binding-catalog`、React 通过 `bindingCatalog`
-注入；两端共享同一身份语义、查询/分页/缓存/取消、候选合并与验证规则，仅控件实现各自独立。
-目录与 `bindingValues` 相互独立：`deviceId:propertyId` 仍是运行时身份，目录查询、取消信号、
-分页结果、缓存与验证状态都不会写入 `EditorDocument`，也不改变实时值冲突顺序。
-
-### 已观测绑定候选（无完整目录时）
-
-除目录外，编辑器会把宿主 `bindingValues` 中的合法 `deviceId:propertyId` 键，以及编辑期左侧数据源
-面板中 `deviceRealtime` 测试成功返回的响应，聚合为已观测绑定候选（界面上以“数据源观测”标注）：设备候选取观测到的
-设备 ID，测点候选取当前设备下观测到的测点标识符。已观测绑定候选：
-
-- 与完整目录按身份合并去重，目录元数据优先，同名不同 ID 不合并；目录某页未命中不会丢弃观测身份。
-- 明确标注“数据源观测”，并提示列表可能不完整。
-- 只证明曾收到该身份，不参与精确解析，因此不会显示“目录已确认”。
-- 索引只在键集合变化时重建，数值高频变化不会反复重建，容量有界（默认 500 键）。
-- 按会话与来源隔离，替换来源、切换文档或卸载时清理。
-
-没有目录也没有观测候选时，控件提示“配置或刷新数据源”；高级手动绑定始终可用。
-观测发现复用已有授权请求与测试结果，不会为发现目录发起全量遥测下载。
-
-### 来源失效、只读与旧文档兼容
-
-- **来源失效**：替换 `bindingCatalog` 引用即视为更换目录来源。切换对象、设备、文档、来源及卸载
-  都会取消旧查询与旧验证；即使宿主忽略取消信号，编辑器也会用查询身份隔离迟到响应，不污染当前目标、
-  不提交旧选择。
-- **只读**：`mode="preview" | "display"` 下选择控件与高级手动绑定均禁用；已绑定对象及其验证状态仍
-  显示，只读浏览不会修改文档或历史。
-- **旧文档兼容**：只提供 `bindingValues`、没有 `bindingCatalog` 的宿主保持既有行为——显示原绑定、
-  提供“高级：手动绑定”，不改变 `deviceId:propertyId` 运行时取值语义。目录是新增能力，不改变画布
-  文档 schema，旧文档导入导出不受影响。
-- **鉴权由宿主承担**：目录服务的鉴权、权限过滤与网络请求全部由宿主负责；编辑器只消费 `BindingCatalog`
-  返回值，自身不发起任何目录网络请求。
-
-两个 playground 的“设备目录”控制均可切换静态完整目录、十万设备及单设备一万测点远程分页、首次失败、
-切换设备验证和无目录演示。“远程延迟（模拟）”“目录错误”可分别切换模拟延迟与失败策略（首次/每次）；
-抽屉里的“设备请求 / 测点请求 / 模拟远程等待”统计显示请求量受页大小与操作范围约束。以上演示均为
-确定性本地服务，不依赖任何生产凭证。
+设备归属由 `dataSources.bindings[nodeId]` 唯一确定。换绑保留测点，解绑时一起清空。管道的 `flowBinding` 与 `flowSpeedBinding` 独立保存 `{ connectionId, deviceId, propertyId }`。宿主可继续用 `collectRequiredBindingKeys(doc)` 订阅这些读数。扁平推送无法区分同名设备，请通过各自连接提供实时值。
 
 ## 画布底图接入
 
@@ -1158,12 +1057,8 @@ const resolveUnderlaySrc: ResolveUnderlaySrc = async (src) => {
 
 生产宿主处理真实 CAD 图纸时，建议始终接入 `uploadUnderlay` + `resolveUnderlaySrc`，让文档只保留轻量引用。
 
-### 4. Schema v3/v4 对旧版编辑器的影响
+### 4. 版本兼容
 
-引入 `canvas.underlay` 将版本提升为 v3（ADR-0075），随后引入 `dataSources` 将当前 canonical `EditorSchemaVersion` 提升为 `4`（ADR-0077）：
-
-- **向后兼容旧文档**：当前版本 `parseEditorDocumentJson()` 接受 v1、v2、v3 与 v4，自动把 v1/v2 迁移为不含 `canvas.underlay` 且含空 `dataSources` 的 canonical v4，把 v3 迁移为保留 `canvas.underlay` 且含空 `dataSources` 的 canonical v4；导出始终写出 `schemaVersion: 4`。
-- **旧版编辑器明确拒绝新版本**：仍停留在 v1/v2/v3 的旧版编辑器打开 v4 文档时会直接校验失败并报错，而不会在加载时悄悄丢弃 `canvas.underlay` 或 `dataSources`。
-- **升级顺序建议**：如果同一份文档在多个前端应用（例如编辑端、大屏展示端、后端校验工具）之间流转，请先将所有消费方升级到支持 schema v4 的编辑器包版本，再在生产环境写出并分发 v4 文档。
+读入 v1–v5 后统一保存为 v5。v3 起保留底图，v4 起保留有效数据源和设备绑定。旧版本无法读取 v5，分发新文档前先升级全部消费端。旧手填关系和管道字符串需要重新绑定，详见 [迁移规则](./schema.md#schema-版本)。
 
 详细字段与校验规则见 `./schema.md#画布底图canvasunderlay`；常见问题排查（worker 加载失败、CORS、文档变大等）见 `./faq.md`。

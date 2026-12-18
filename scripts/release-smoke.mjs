@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { buildBrowserConsumer } from "./release-browser-consumer.mjs";
 
@@ -9,7 +10,7 @@ const releaseVersion =
   process.env.RELEASE_VERSION ||
   JSON.parse(readFileSync(join(repositoryRoot, "packages/editor/package.json"), "utf8")).version;
 const temporaryRoot = mkdtempSync(
-  join(process.env.RELEASE_SMOKE_TMPDIR || "/tmp", "ek-aiot-release-smoke-"),
+  join(process.env.RELEASE_SMOKE_TMPDIR || tmpdir(), "ek-aiot-release-smoke-"),
 );
 const configuredArtifactsDirectory = process.env.RELEASE_ARTIFACTS_DIR;
 const browserRoot = process.env.RELEASE_BROWSER_DIR
@@ -116,7 +117,7 @@ function packAndValidateTarballs(sourceManifests) {
     assert(created.length === 1, `${releasePackage.name} did not produce exactly one tarball.`);
 
     const tarball = join(artifactsDirectory, created[0]);
-    const entries = run("tar", ["-tzf", tarball]).split("\n").filter(Boolean);
+    const entries = run("tar", ["-tzf", tarball]).split(/\r?\n/).filter(Boolean);
     for (const entry of entries) {
       const isMetadata =
         /^package\/(package\.json|README(?:\.[^/]+)?|LICEN[CS]E(?:\.[^/]+)?)$/i.test(entry);
@@ -359,6 +360,21 @@ function verifyConsumer(consumerDirectory, typeEntry, jsx) {
 }
 
 function run(command, args, cwd = repositoryRoot) {
+  // On Windows npm installs .cmd shims, which execFileSync cannot launch directly.
+  if (process.platform === "win32") {
+    const script =
+      command === "pnpm"
+        ? process.env.npm_execpath
+        : command.endsWith("\\tsc")
+          ? join(cwd, "node_modules/typescript/bin/tsc")
+          : command.endsWith("\\vite")
+            ? join(cwd, "node_modules/vite/bin/vite.js")
+            : undefined;
+    if (script && !script.endsWith(".exe")) {
+      args = [script, ...args];
+      command = process.execPath;
+    } else if (script) command = script;
+  }
   return execFileSync(command, args, {
     cwd,
     encoding: "utf8",

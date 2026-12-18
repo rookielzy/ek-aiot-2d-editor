@@ -1,3 +1,4 @@
+import { createAcceptanceDocument } from "../../shared/acceptanceDocument";
 import { createAgentWorkspaceFixture } from "../../../test-support/agentWorkspaceFixture";
 import { createRoot } from "react-dom/client";
 import Konva from "konva";
@@ -7,7 +8,6 @@ import {
   type ReactEditorShellPanels,
 } from "@ek-aiot/2d-editor-react-packaged";
 import {
-  createEmptyDataSources,
   type BindingValues,
   type DataCredentialDescriptor,
   type DataRequestExecutor,
@@ -15,37 +15,11 @@ import {
   type EditorModeType,
 } from "@ek-aiot/2d-editor-core";
 import "@ek-aiot/2d-editor-react-packaged/style.css";
-import { createSampleDocument } from "./sampleDocument";
 import "./shellAcceptance.css";
 import { createDemoMaterials } from "./demoMaterials";
 
 const query = new URLSearchParams(location.search);
-const sample = createSampleDocument();
-sample.canvas.sizeMode = "fixed";
-if (query.has("empty")) {
-  sample.nodes = [];
-  sample.topologicalConnections = [];
-  sample.dataSources = createEmptyDataSources();
-}
-if (query.has("runtime")) {
-  sample.nodes[0]!.businessData = {
-    dataBindings: ["value", "host"].map((propertyId, index) => ({
-      id: propertyId,
-      propertyId,
-      propertyName: propertyId,
-      relativeVisual: {
-        x: 0,
-        y: 30 + index * 30,
-        fontSize: 16,
-        fill: "#000000",
-        fontFamily: "Arial",
-        align: "left" as const,
-        visible: true,
-      },
-      format: { unit: "°C", precision: 0 },
-    })),
-  };
-}
+const sample = createAcceptanceDocument(query, "react_pump");
 const controllers = [
   createEditorController({ initialDocument: sample }),
   createEditorController({ initialDocument: sample }),

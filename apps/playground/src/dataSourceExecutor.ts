@@ -27,17 +27,6 @@ export interface CreateFetchDataRequestExecutorOptions {
   readonly fetch?: typeof globalThis.fetch;
 }
 
-export function resolveLocalDataSourceBaseUrl(): string {
-  if (
-    typeof window !== "undefined" &&
-    typeof window.location?.origin === "string" &&
-    /^https?:\/\//i.test(window.location.origin)
-  ) {
-    return `${window.location.origin}/local-api`;
-  }
-  return "http://127.0.0.1:4310";
-}
-
 function hasHeaderCaseInsensitive(
   headers: Readonly<Record<string, string>>,
   name: string,

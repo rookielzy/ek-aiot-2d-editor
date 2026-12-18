@@ -2,6 +2,12 @@
 
 > 2D 编辑器能力栈：`@ek-aiot/2d-editor`（Vue 壳层）+ `@ek-aiot/2d-editor-react`（React 壳层）+ `@ek-aiot/2d-editor-core`（框架无关引擎层）+ `@ek-aiot/2d-editor-pdf`（可选 PDF 画布底图渲染包）。
 
+## 体验 Schema v5 数据绑定
+
+分别运行 `pnpm dev:data-source-server` 和 `pnpm dev`（Vue）或 `pnpm dev:react`（React）。选中循环泵，勾选压力并拖动文字。在 Playground 控制中切换到 `display`，查看读数与管道动画。两端使用同一份 [本地样例](../apps/shared/sampleDocument.ts)。
+
+升级前请阅读 [ADR-0078](./adr/0078-schema-v5-unified-data-binding-and-visual-rules-removal.md)、[迁移规则](./schema.md#schema-版本) 和 [设备接口](./data-protocol.md)。
+
 ## 导航
 
 - 项目结构：`./project-structure.md`
@@ -15,7 +21,7 @@
 - 画布底图接入（PDF 平面图 / `@ek-aiot/2d-editor-pdf`）：
   - Vue 接入与宿主资源扩展：`./integration.md#画布底图接入`
   - React / core 接入：`./integration-react.md#画布底图接入pdf-平面图`
-  - Schema v4 与 `CanvasUnderlay` 字段：`./schema.md#画布底图canvasunderlay`
+  - Schema v5 与 `CanvasUnderlay` 字段：`./schema.md#画布底图canvasunderlay`
   - 常见问题（worker、CORS、文档体积）：`./faq.md`
 - 交互与快捷键：`./interactions.md`
 - FAQ：`./faq.md`
@@ -57,8 +63,8 @@ pnpm typecheck
 - 节点：物料拖拽入画、单选/多选/框选、拖拽移动、拖拽吸附与辅助线（默认关闭；网格/边缘/中心）、缩放/旋转（Transformer）、层级（zIndex）
 - 管道：视觉 `pipe_path` 的正交/自由绘制、编辑、样式与流向动画；基于端口快照的工艺拓扑连接、自动路由、重连、途经点、显式三通与非连通交叉呈现
 - 文本：单行/多行文本节点；双击编辑（overlay textarea）
-- 业务：数据源驱动的设备绑定（数据源连接 → 虚拟化 `DeviceSelect`）及手动/目录回退、基于 `deviceRealtime` 的编辑态属性发现、动态测点挂载（相对坐标随动、样式与格式规则）、`display` 实时数据与宿主 `bindingValues` 叠加渲染、节点颜色/弱化/告警闪烁视觉规则
-- 数据：导入 v1/v2/v3/v4 JSON 并导出 canonical v4、左侧数据源面板与标准 `deviceList` / `deviceRealtime` 接口测试配置、导出 PNG（倍率 x1/x2/x3，含高清重渲染底图）
+- 业务：组件绑定设备后勾选测点，画布可拖动测点并预览读数。管道方向和速度分别选择数据项，展示时按连接隔离实时值。
+- 数据：导入 v1–v5 JSON 并导出 v5、左侧数据源面板与标准 `deviceList` / `deviceRealtime` 接口测试配置、导出 PNG（倍率 x1/x2/x3，含高清重渲染底图）
 - 效率：撤销/重做、复制/粘贴/删除（含绑定级联清理与剪贴板连接去重）、全局快捷键、方向键微移、视角辅助、拖拽吸附与辅助线
 - 宿主集成（Vue）：`mode="edit|preview|display"`、`layout="full|canvas-only"`、`hotkeys`、`bindingValues`、`dataRequestExecutor`、`dataCredentials`、`dataAuthRevision`、`dataMaxResponseBytes`、`storeId`、`theme="light|dark|system"`、`locale="zh-CN|en-US"`、`messages`、`materials`、`materialMergeStrategy="append|replace"`、`underlayRenderer`、`uploadUnderlay`、`resolveUnderlaySrc`
 - 宿主集成（React）：`ReactEditorShell` 支持 `mode`、`layout`、`hotkeys`、`bindingValues`、`dataRequestExecutor`、`dataCredentials`、`dataAuthRevision`、`dataMaxResponseBytes`、`shellRef`、`materials`、`materialMergeStrategy`、`controller`、`locale`、`messages`、`uiTheme`、`uiMessages`、`underlayRenderer`、`uploadUnderlay`、`resolveUnderlaySrc`

@@ -1,263 +1,27 @@
-import {
-  CanvasSizeMode,
-  EditorSchemaVersion,
-  PipeFlowSpeedMode,
-  type BindingRuntimeValue,
-  type BindingValues,
-  type DataBindingItem,
-  type EditorDocument,
-  type NodeInstance,
-} from "@ek-aiot/2d-editor-core";
+import type { BindingRuntimeValue, BindingValues, EditorDocument } from "@ek-aiot/2d-editor-core";
+import { createSampleDocument as createLocalSample } from "../../shared/sampleDocument";
+
+export function createSampleDocument(): EditorDocument {
+  return createLocalSample("react_pump");
+}
 
 export const RUNTIME_BINDING_KEYS = [
-  "AHU-1:temp_in",
-  "AHU-1:temp_out",
-  "AHU-1:status",
-  "PUMP-7:rpm",
-  "LOOP-1:flow",
-  "LOOP-1:speed",
+  "chiller-1:returnTemp",
+  "chiller-1:supplyTemp",
+  "chiller-1:runningStatus",
+  "pump-1:temperature",
+  "pump-1:runningStatus",
 ] as const;
 
 export type RuntimeBindingKey = (typeof RUNTIME_BINDING_KEYS)[number];
 export type RuntimeInputState = Record<RuntimeBindingKey, string>;
 
 export const DEFAULT_RUNTIME_INPUTS: RuntimeInputState = {
-  "AHU-1:temp_in": "22.4",
-  "AHU-1:temp_out": "16.8",
-  "AHU-1:status": "true",
-  "PUMP-7:rpm": "1420",
-  "LOOP-1:flow": "true",
-  "LOOP-1:speed": "1.4",
-};
-
-function createVisual(params: {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  zIndex: number;
-  fill: string;
-  stroke: string;
-  strokeWidth?: number;
-}): NodeInstance["visual"] {
-  return {
-    x: params.x,
-    y: params.y,
-    width: params.width,
-    height: params.height,
-    rotation: 0,
-    zIndex: params.zIndex,
-    scaleX: 1,
-    scaleY: 1,
-    opacity: 1,
-    visible: true,
-    fill: params.fill,
-    stroke: params.stroke,
-    strokeWidth: params.strokeWidth ?? 2,
-  };
-}
-
-function createDataBinding(params: {
-  id: string;
-  propertyId: string;
-  propertyName: string;
-  x: number;
-  y: number;
-  unit: string;
-  precision: number;
-}): DataBindingItem {
-  return {
-    id: params.id,
-    propertyId: params.propertyId,
-    propertyName: params.propertyName,
-    relativeVisual: {
-      x: params.x,
-      y: params.y,
-      fontSize: 13,
-      fill: "#0f172a",
-      fontFamily: "Inter, Arial, sans-serif",
-      align: "left",
-      visible: true,
-    },
-    format: {
-      unit: params.unit,
-      precision: params.precision,
-    },
-  };
-}
-
-const sampleDocument: EditorDocument = {
-  schemaVersion: EditorSchemaVersion,
-  topologicalConnections: [],
-  dataSources: {
-    connections: {
-      "demo-conn": {
-        id: "demo-conn",
-        name: "Demo Telemetry",
-        baseUrl: "https://demo.local",
-        auth: { kind: "none" },
-        headers: {},
-        timeoutMs: 10_000,
-      },
-    },
-    bindings: {
-      "ahu-card": { nodeId: "ahu-card", connectionId: "demo-conn", deviceId: "AHU-1" },
-      "react-pump": { nodeId: "react-pump", connectionId: "demo-conn", deviceId: "PUMP-7" },
-    },
-  },
-  canvas: {
-    sizeMode: CanvasSizeMode.FIT,
-    fixedSize: {
-      width: 1280,
-      height: 720,
-    },
-    backgroundColor: "#f8fafc",
-    grid: {
-      enabled: true,
-      size: 24,
-      color: "#cbd5e1",
-      opacity: 0.85,
-      strokeWidth: 1,
-    },
-  },
-  nodes: [
-    {
-      id: "ahu-card",
-      type: "rect",
-      name: "Supply AHU",
-      visual: createVisual({
-        x: 96,
-        y: 96,
-        width: 260,
-        height: 150,
-        zIndex: 1,
-        fill: "#e0f2fe",
-        stroke: "#0369a1",
-      }),
-      businessData: {
-        dataBindings: [
-          createDataBinding({
-            id: "ahu-temp-in",
-            propertyId: "temp_in",
-            propertyName: "Temp In",
-            x: 18,
-            y: 168,
-            unit: "degC",
-            precision: 1,
-          }),
-          createDataBinding({
-            id: "ahu-temp-out",
-            propertyId: "temp_out",
-            propertyName: "Temp Out",
-            x: 18,
-            y: 194,
-            unit: "degC",
-            precision: 1,
-          }),
-          createDataBinding({
-            id: "ahu-status",
-            propertyId: "status",
-            propertyName: "Running",
-            x: 18,
-            y: 220,
-            unit: "",
-            precision: 0,
-          }),
-        ],
-      },
-    },
-    {
-      id: "react-title",
-      type: "text_multi",
-      name: "React shell validation\nfull editor surface",
-      visual: createVisual({
-        x: 110,
-        y: 360,
-        width: 300,
-        height: 90,
-        zIndex: 2,
-        fill: "#111827",
-        stroke: "#111827",
-        strokeWidth: 0,
-      }),
-      businessData: {
-        dataBindings: [],
-      },
-    },
-    {
-      id: "react-pump",
-      type: "react_pump",
-      name: "Primary Pump",
-      visual: createVisual({
-        x: 470,
-        y: 105,
-        width: 190,
-        height: 140,
-        zIndex: 3,
-        fill: "#ffffff",
-        stroke: "#14532d",
-      }),
-      businessData: {
-        dataBindings: [
-          createDataBinding({
-            id: "pump-rpm",
-            propertyId: "rpm",
-            propertyName: "RPM",
-            x: 20,
-            y: 152,
-            unit: "rpm",
-            precision: 0,
-          }),
-        ],
-      },
-    },
-    {
-      id: "supply-loop",
-      type: "pipe_path",
-      name: "Supply Loop",
-      visual: createVisual({
-        x: 580,
-        y: 160,
-        width: 260,
-        height: 220,
-        zIndex: 4,
-        fill: "#0f766e",
-        stroke: "#0f766e",
-        strokeWidth: 8,
-      }),
-      geometryData: {
-        kind: "pipe_path",
-        points: [
-          { x: 0, y: 40 },
-          { x: 125, y: 40 },
-          { x: 125, y: 150 },
-          { x: 245, y: 150 },
-        ],
-        cornerRadius: 12,
-        dashed: false,
-        arrowStart: false,
-        arrowEnd: true,
-        flowEnabled: true,
-        flowBinding: {
-          connectionId: "demo-conn",
-          deviceId: "LOOP-1",
-          propertyId: "flow",
-        },
-        flowActiveValues: [true, "running"],
-        flowReverseValues: ["reverse"],
-        flowSpeedMode: PipeFlowSpeedMode.VALUE,
-        flowSpeed: 1,
-        flowSpeedBinding: {
-          connectionId: "demo-conn",
-          deviceId: "LOOP-1",
-          propertyId: "speed",
-        },
-      },
-      businessData: {
-        dataBindings: [],
-      },
-    },
-  ],
+  "chiller-1:returnTemp": "12.1",
+  "chiller-1:supplyTemp": "7.2",
+  "chiller-1:runningStatus": "42",
+  "pump-1:temperature": "26.4",
+  "pump-1:runningStatus": "42",
 };
 
 export function parseRuntimeInputValue(rawValue: string): BindingRuntimeValue {
@@ -286,8 +50,4 @@ export function createRuntimeBindingValues(
   }
 
   return values;
-}
-
-export function createSampleDocument(): EditorDocument {
-  return JSON.parse(JSON.stringify(sampleDocument)) as EditorDocument;
 }

@@ -1,3 +1,4 @@
+import { createDemoDataConnection } from "./sampleDocument";
 import {
   CanvasSizeMode,
   CanvasUnderlayKind,
@@ -104,14 +105,12 @@ function createFloorplanChillerNode(options: {
   readonly id: string;
   readonly x: number;
   readonly y: number;
-  readonly deviceId: string;
-  readonly deviceName: string;
   readonly dataBindings: DataBindingItem[];
 }): NodeInstance {
   return {
     id: options.id,
     type: "chiller",
-    name: options.deviceName,
+    name: "1# 冷水主机",
     visual: {
       x: options.x,
       y: options.y,
@@ -133,16 +132,21 @@ function createFloorplanChillerNode(options: {
   };
 }
 
-export function createSampleFloorplanDocument(options: {
-  readonly deviceId: string;
-  readonly deviceName: string;
-  readonly tempInPropertyId: string;
-  readonly tempOutPropertyId: string;
-}): EditorDocument {
+export function createSampleFloorplanDocument(): EditorDocument {
+  const connection = createDemoDataConnection();
   return {
     schemaVersion: EditorSchemaVersion,
     topologicalConnections: [],
-    dataSources: createEmptyDataSources(),
+    dataSources: {
+      connections: { [connection.id]: connection },
+      bindings: {
+        "floorplan-chiller-01": {
+          nodeId: "floorplan-chiller-01",
+          connectionId: connection.id,
+          deviceId: "chiller-1",
+        },
+      },
+    },
     canvas: createFloorplanCanvasConfig(
       { url: SAMPLE_FLOORPLAN_PDF_URL, fileName: SAMPLE_FLOORPLAN_FILE_NAME },
       SAMPLE_FLOORPLAN_PAGE_SIZE,
@@ -152,12 +156,10 @@ export function createSampleFloorplanDocument(options: {
         id: "floorplan-chiller-01",
         x: 232,
         y: 288,
-        deviceId: options.deviceId,
-        deviceName: options.deviceName,
         dataBindings: [
           {
             id: "fp-chiller-temp-in",
-            propertyId: options.tempInPropertyId,
+            propertyId: "returnTemp",
             propertyName: "冷冻回水",
             relativeVisual: {
               x: -14,
@@ -172,7 +174,7 @@ export function createSampleFloorplanDocument(options: {
           },
           {
             id: "fp-chiller-temp-out",
-            propertyId: options.tempOutPropertyId,
+            propertyId: "supplyTemp",
             propertyName: "冷冻出水",
             relativeVisual: {
               x: 122,
@@ -237,10 +239,7 @@ export function createSampleFloorplanDocument(options: {
   };
 }
 
-export function createBrokenUnderlayDocument(options: {
-  readonly deviceId: string;
-  readonly deviceName: string;
-}): EditorDocument {
+export function createBrokenUnderlayDocument(): EditorDocument {
   return {
     schemaVersion: EditorSchemaVersion,
     topologicalConnections: [],
@@ -251,8 +250,6 @@ export function createBrokenUnderlayDocument(options: {
         id: "broken-doc-chiller-01",
         x: 260,
         y: 320,
-        deviceId: options.deviceId,
-        deviceName: options.deviceName,
         dataBindings: [],
       }),
     ],

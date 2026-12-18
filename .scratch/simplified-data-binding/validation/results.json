@@ -1,0 +1,257 @@
+{
+  "chrome": "158.0.8127.109",
+  "results": [
+    {
+      "framework": "vue",
+      "layout": "narrow",
+      "width": 990,
+      "positions": [
+        [
+          0,
+          -20
+        ],
+        [
+          0,
+          -42
+        ],
+        [
+          0,
+          -64
+        ]
+      ],
+      "drag": {
+        "x": 76.9,
+        "y": 154.7,
+        "fontSize": 13,
+        "fill": "#0f172a",
+        "fontFamily": "Arial",
+        "align": "left",
+        "visible": true
+      },
+      "maxPngDelta": 0,
+      "offsets": [
+        [
+          22.69704799999996
+        ],
+        [
+          21.369398
+        ]
+      ],
+      "values": [
+        "回水温度: 11.9 °C|供水温度: 6.9 °C|运行状态: 运行中|26.5 °C|压力: 0.4 MPa|运行状态: 运行中",
+        "回水温度: 12.2 °C|供水温度: 7.1 °C|运行状态: 运行中|26.2 °C|压力: 0.4 MPa|运行状态: 运行中"
+      ],
+      "errors": []
+    },
+    {
+      "framework": "react",
+      "layout": "narrow",
+      "width": 990,
+      "positions": [
+        [
+          0,
+          -20
+        ],
+        [
+          0,
+          -42
+        ],
+        [
+          0,
+          -64
+        ]
+      ],
+      "drag": {
+        "x": 76.9,
+        "y": 154.7,
+        "fontSize": 13,
+        "fill": "#0f172a",
+        "fontFamily": "Arial",
+        "align": "left",
+        "visible": true
+      },
+      "maxPngDelta": 1,
+      "offsets": [
+        [
+          23.124239999999922
+        ],
+        [
+          22.68368999999992
+        ]
+      ],
+      "values": [
+        "回水温度: 11.7 °C|供水温度: 6.9 °C|运行状态: 运行中|26.7 °C|压力: 0.4 MPa|运行状态: 运行中",
+        "回水温度: 12.0 °C|供水温度: 6.9 °C|运行状态: 运行中|26.5 °C|压力: 0.4 MPa|运行状态: 运行中"
+      ],
+      "errors": []
+    },
+    {
+      "framework": "vue",
+      "layout": "dark",
+      "width": 1620,
+      "positions": [
+        [
+          0,
+          -20
+        ],
+        [
+          0,
+          -42
+        ],
+        [
+          0,
+          -64
+        ]
+      ],
+      "drag": {
+        "x": 75.1,
+        "y": 150.6,
+        "fontSize": 13,
+        "fill": "#0f172a",
+        "fontFamily": "Arial",
+        "align": "left",
+        "visible": true
+      },
+      "maxPngDelta": 0,
+      "offsets": [
+        [
+          23.12096000000002
+        ],
+        [
+          22.6734
+        ]
+      ],
+      "values": [
+        "回水温度: 11.7 °C|供水温度: 7.0 °C|运行状态: 运行中|26.8 °C|压力: 0.4 MPa|运行状态: 运行中",
+        "回水温度: 11.8 °C|供水温度: 6.9 °C|运行状态: 运行中|26.7 °C|压力: 0.4 MPa|运行状态: 运行中"
+      ],
+      "errors": []
+    },
+    {
+      "framework": "react",
+      "layout": "dark",
+      "width": 1620,
+      "positions": [
+        [
+          0,
+          -20
+        ],
+        [
+          0,
+          -42
+        ],
+        [
+          0,
+          -64
+        ]
+      ],
+      "drag": {
+        "x": 75.1,
+        "y": 150.6,
+        "fontSize": 13,
+        "fill": "#0f172a",
+        "fontFamily": "Arial",
+        "align": "left",
+        "visible": true
+      },
+      "maxPngDelta": 0,
+      "offsets": [
+        [
+          17.76096000000002
+        ],
+        [
+          17.32143999999998
+        ]
+      ],
+      "values": [
+        "回水温度: 11.8 °C|供水温度: 7.2 °C|运行状态: 运行中|26.8 °C|压力: 0.5 MPa|运行状态: 运行中",
+        "回水温度: 11.7 °C|供水温度: 7.0 °C|运行状态: 运行中|26.8 °C|压力: 0.4 MPa|运行状态: 运行中"
+      ],
+      "errors": []
+    },
+    {
+      "framework": "vue",
+      "layout": "light",
+      "width": 1680,
+      "positions": [
+        [
+          0,
+          -20
+        ],
+        [
+          0,
+          -42
+        ],
+        [
+          0,
+          -64
+        ]
+      ],
+      "drag": {
+        "x": 70.5,
+        "y": 140.3,
+        "fontSize": 13,
+        "fill": "#0f172a",
+        "fontFamily": "Arial",
+        "align": "left",
+        "visible": true
+      },
+      "maxPngDelta": 0,
+      "offsets": [
+        [
+          23.5744
+        ],
+        [
+          22.69127999999998
+        ]
+      ],
+      "values": [
+        "回水温度: 12.0 °C|供水温度: 7.3 °C|运行状态: 运行中|26.6 °C|压力: 0.5 MPa|运行状态: 运行中",
+        "回水温度: 11.8 °C|供水温度: 7.1 °C|运行状态: 运行中|26.8 °C|压力: 0.5 MPa|运行状态: 运行中"
+      ],
+      "errors": []
+    },
+    {
+      "framework": "react",
+      "layout": "light",
+      "width": 1680,
+      "positions": [
+        [
+          0,
+          -20
+        ],
+        [
+          0,
+          -42
+        ],
+        [
+          0,
+          -64
+        ]
+      ],
+      "drag": {
+        "x": 70.5,
+        "y": 140.3,
+        "fontSize": 13,
+        "fill": "#0f172a",
+        "fontFamily": "Arial",
+        "align": "left",
+        "visible": true
+      },
+      "maxPngDelta": 0,
+      "offsets": [
+        [
+          23.139359999999943
+        ],
+        [
+          18.74111999999998
+        ]
+      ],
+      "values": [
+        "回水温度: 12.2 °C|供水温度: 7.5 °C|运行状态: 运行中|26.4 °C|压力: 0.4 MPa|运行状态: 运行中",
+        "回水温度: 11.9 °C|供水温度: 7.3 °C|运行状态: 运行中|26.7 °C|压力: 0.5 MPa|运行状态: 运行中"
+      ],
+      "errors": []
+    }
+  ]
+}

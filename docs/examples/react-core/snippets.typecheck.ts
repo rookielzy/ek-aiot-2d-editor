@@ -75,10 +75,6 @@ const exampleDocument: EditorDocument = {
         strokeWidth: 2,
       },
       businessData: {
-        deviceInfo: {
-          isBound: true,
-          deviceId: "pump-1",
-        },
         dataBindings: [],
       },
     },
@@ -178,6 +174,7 @@ const dataSourceBridge = createDataSourceRuntimeBridge({
       projected.bindingValues,
       projected.nodeBindingValues,
       projected.nodeEnumLabels,
+      projected.pipeBindingValues,
     );
   },
 });

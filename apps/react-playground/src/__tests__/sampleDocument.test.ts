@@ -1,4 +1,8 @@
-import { EditorSchemaVersion, collectRequiredBindingKeys } from "@ek-aiot/2d-editor-core";
+import {
+  EditorSchemaVersion,
+  collectRequiredBindingKeys,
+  parseEditorDocumentJson,
+} from "@ek-aiot/2d-editor-core";
 import { describe, expect, it } from "vitest";
 
 import { createDemoMaterials } from "../demoMaterials";
@@ -14,11 +18,26 @@ describe("react playground sample document", () => {
 
     expect(doc.schemaVersion).toBe(EditorSchemaVersion);
     expect(doc.topologicalConnections).toEqual([]);
-    expect(Object.keys(doc.dataSources.connections)).toEqual(["demo-conn"]);
-    expect(Object.keys(doc.dataSources.bindings).sort()).toEqual(["ahu-card", "react-pump"]);
+    expect(Object.keys(doc.dataSources.connections)).toEqual(["local-iot-mock"]);
+    expect(Object.keys(doc.dataSources.bindings).sort()).toEqual(["chiller", "pump"]);
+    const connection = doc.dataSources.connections["local-iot-mock"]!;
+    expect(connection.baseUrl).toBe(window.location.origin + "/local-api");
+    expect(connection.deviceEndpoints?.deviceList?.path).toBe("/api/devices");
+    expect(connection.deviceEndpoints?.deviceRealtime?.path).toBe("/api/devices/realtime");
+    expect(doc.nodes.find((node) => node.type === "pipe_path")?.geometryData).toMatchObject({
+      flowBinding: { connectionId: connection.id, deviceId: "pump-1", propertyId: "runningStatus" },
+      flowActiveValues: [42],
+      flowReverseValues: [17],
+      flowSpeedBinding: {
+        connectionId: connection.id,
+        deviceId: "pump-1",
+        propertyId: "temperature",
+      },
+    });
+    expect(parseEditorDocumentJson(JSON.stringify(doc))).toMatchObject({ ok: true, value: doc });
     expect(doc.nodes.length).toBeGreaterThanOrEqual(4);
     expect(doc.nodes.map((node) => node.type)).toEqual(
-      expect.arrayContaining(["rect", "text_multi", "pipe_path", "react_pump"]),
+      expect.arrayContaining(["chiller", "text_multi", "pipe_path", "react_pump"]),
     );
 
     for (const node of doc.nodes) {

@@ -158,7 +158,6 @@ function createStageHandle(): StageHandle {
 }
 
 async function mountDatasetShell(
-  ruleMessages?: { show: string; hide: string },
   feedbackMessages?: { exportJsonFailedFallback: string },
   toolbarActions?: readonly EditorToolbarAction[],
   extension?: (context: EditorShellContext) => ReturnType<typeof h>,
@@ -200,10 +199,7 @@ async function mountDatasetShell(
           ...appearance,
           ...dataOptions,
           ...state,
-          messages:
-            ruleMessages || feedbackMessages
-              ? { ruleCommon: ruleMessages, feedback: feedbackMessages }
-              : undefined,
+          messages: feedbackMessages ? { feedback: feedbackMessages } : undefined,
         },
         extension ? { propertiesExtension: extension } : undefined,
       ),
@@ -271,17 +267,9 @@ async function mountDatasetShell(
 
 describe("EditorShell 数据源配置契约", () => {
   it("通过左侧数据源视图创建、编辑、复制、删除连接并支持撤销重做", async () => {
-    const ui = await mountDatasetShell(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      {
-        dataCredentials: [{ ref: "cred-north", label: "North API Key", available: true }],
-      },
-    );
+    const ui = await mountDatasetShell(undefined, undefined, undefined, undefined, undefined, {
+      dataCredentials: [{ ref: "cred-north", label: "North API Key", available: true }],
+    });
     try {
       await ui.click("数据源");
       const panel = () => ui.container.querySelector<HTMLElement>('[data-panel-view="data"]');
@@ -597,15 +585,9 @@ describe("公开壳层数据源接口测试会话", () => {
       }
       throw new Error(`network failure for ${request.url}`);
     });
-    const ui = await mountDatasetShell(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      { dataRequestExecutor: executor },
-    );
+    const ui = await mountDatasetShell(undefined, undefined, undefined, undefined, undefined, {
+      dataRequestExecutor: executor,
+    });
     try {
       await ui.click("数据源");
       await ui.click("新建连接");
@@ -1448,7 +1430,7 @@ it("commits pipe color and width through appearance commands and cancels invalid
 it.each([1, 2, 3, 4])(
   "imports v%s, edits with clipboard/history and exports through the public shell",
   async (version) => {
-    const ui = await mountDatasetShell(undefined, {
+    const ui = await mountDatasetShell({
       exportJsonFailedFallback: "JSON download failed",
     });
     vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -1595,7 +1577,7 @@ it("keeps tool state, display permissions and PNG pending/error feedback at the 
 describe("host toolbar contract", () => {
   it("calls the host with current selection, disables unavailable actions and respects mode", async () => {
     const invoke = vi.fn();
-    const shell = await mountDatasetShell(undefined, undefined, [
+    const shell = await mountDatasetShell(undefined, [
       {
         id: "publish",
         label: "Host publish",
@@ -1626,7 +1608,6 @@ describe("host toolbar contract", () => {
 describe("host properties and panels contract", () => {
   it("extends default properties using real history and restores focus on a controlled hide", async () => {
     const shell = await mountDatasetShell(
-      undefined,
       undefined,
       undefined,
       (context) =>
@@ -1699,11 +1680,11 @@ describe("host extension instance isolation", () => {
         },
         `Host ${context.locale} ${context.selectedNodes.length}`,
       );
-    const first = await mountDatasetShell(undefined, undefined, actions, extension, undefined, {
+    const first = await mountDatasetShell(undefined, actions, extension, undefined, {
       locale: "zh-CN",
       theme: "light",
     });
-    const second = await mountDatasetShell(undefined, undefined, actions, extension, undefined, {
+    const second = await mountDatasetShell(undefined, actions, extension, undefined, {
       locale: "en-US",
       theme: "dark",
     });
@@ -1741,7 +1722,6 @@ describe("host extension instance isolation", () => {
 it("guards host edits using the live shell mode even when an extension forgets to disable its button", async () => {
   let savedEdit: EditorShellContext["edit"] | undefined;
   const shell = await mountDatasetShell(
-    undefined,
     undefined,
     [
       {
@@ -1800,7 +1780,7 @@ it("guards canvas underlay mutations through the live shell mode and supports un
     page: 2,
     pageSize: { width: 595.28, height: 841.89 },
   };
-  const shell = await mountDatasetShell(undefined, undefined, undefined, (context) => {
+  const shell = await mountDatasetShell(undefined, undefined, (context) => {
     savedEdit ??= context.edit;
     return h("span", "Underlay host extension");
   });
