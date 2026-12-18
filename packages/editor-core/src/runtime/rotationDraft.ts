@@ -1,0 +1,139 @@
+import type { DocumentChangeEvent } from "../commands/types";
+import type { MotionPreview } from "../stage/createStage/publicTypes";
+import { ROTATION_LIMITS, type RotationRule } from "../types/schema";
+import { DEFAULT_ROTATION } from "./rotation";
+
+type Field = keyof typeof ROTATION_LIMITS;
+type Values = Record<Field, string> & Pick<RotationRule, "direction">;
+
+interface Draft {
+  nodeId: string;
+  saved?: RotationRule;
+  values: Values;
+  preview: Omit<MotionPreview, "rotation" | "nodeId"> | null;
+  leaving: boolean;
+}
+
+function fields(rule: RotationRule): Values {
+  return {
+    rpm: String(rule.rpm),
+    pivotX: String(rule.pivotX),
+    pivotY: String(rule.pivotY),
+    direction: rule.direction,
+  };
+}
+
+export function rotationWithSpeed(
+  rule: RotationRule | undefined,
+  raw: string,
+): RotationRule | null {
+  const rpm = Number(raw);
+  if (!rule || !raw.trim() || !Number.isFinite(rpm) || rpm < 0 || rpm > ROTATION_LIMITS.rpm)
+    return null;
+  return { ...rule, rpm };
+}
+
+function decode({ values, saved }: Draft): RotationRule | null {
+  for (const key of ["rpm", "pivotX", "pivotY"] as const) {
+    const value = Number(values[key]);
+    if (!values[key].trim() || !Number.isFinite(value) || value < 0 || value > ROTATION_LIMITS[key])
+      return null;
+  }
+  return {
+    enabled: saved?.enabled ?? true,
+    direction: values.direction,
+    rpm: Number(values.rpm),
+    pivotX: Number(values.pivotX),
+    pivotY: Number(values.pivotY),
+  };
+}
+
+/** Per-shell editing session. Only the shell can submit a decoded rule. */
+export function createRotationEditor(project: (preview: MotionPreview | null) => void) {
+  let draft: Draft | null = null;
+  let quickPreview = false;
+  const listeners = new Set<() => void>();
+  function update(next: Draft | null) {
+    const rule = next && decode(next);
+    if (next?.preview && rule && !next.leaving)
+      project({ ...next.preview, nodeId: next.nodeId, rotation: rule });
+    else if (draft?.preview) project(null);
+    draft = next;
+    for (const listener of listeners) listener();
+  }
+  function close() {
+    if (draft) update(null);
+  }
+  return {
+    getSnapshot: () => draft,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    open(nodeId: string, saved?: RotationRule) {
+      if (quickPreview) project(null);
+      quickPreview = false;
+      update({
+        nodeId,
+        saved,
+        values: fields(saved ?? DEFAULT_ROTATION),
+        preview: null,
+        leaving: false,
+      });
+    },
+    previewSpeed(nodeId: string, rotation: RotationRule | null) {
+      if (draft) return;
+      if (rotation?.enabled) project({ nodeId, rotation, scope: "rule", paused: false, rate: 1 });
+      else if (quickPreview) project(null);
+      quickPreview = !!rotation?.enabled;
+    },
+    rule: () => draft && decode(draft),
+    change(values: Partial<Values>) {
+      if (draft) update({ ...draft, values: { ...draft.values, ...values } });
+    },
+    play(options: Partial<NonNullable<Draft["preview"]>> = {}) {
+      if (draft)
+        update({
+          ...draft,
+          preview: { scope: "rule", paused: false, rate: 1, ...draft.preview, ...options },
+        });
+    },
+    reset() {
+      if (!draft?.preview) return;
+      project(null);
+      update({ ...draft });
+    },
+    exit() {
+      if (draft) update({ ...draft, preview: null });
+    },
+    requestClose() {
+      if (!draft || draft.leaving) return;
+      if (JSON.stringify(draft.values) === JSON.stringify(fields(draft.saved ?? DEFAULT_ROTATION)))
+        close();
+      else update({ ...draft, leaving: true });
+    },
+    resumeEditing() {
+      if (draft) update({ ...draft, leaving: false });
+    },
+    close,
+    documentChanged(event: DocumentChangeEvent): boolean {
+      if (!draft) return false;
+      const node = event.document.nodes.find((item) => item.id === draft?.nodeId);
+      if (
+        event.kind === "lifecycle" ||
+        event.commandType === "document.replace" ||
+        node?.type !== "rect"
+      ) {
+        close();
+        return true;
+      }
+      if (JSON.stringify(node.motion?.rotation) !== JSON.stringify(draft.saved)) close();
+      else if (draft.preview && event.document.canvas.motion?.purpose !== "process")
+        update({ ...draft, preview: null });
+      return false;
+    },
+  };
+}
+export type RotationEditor = ReturnType<typeof createRotationEditor>;

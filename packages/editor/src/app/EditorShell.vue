@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  provide,
   nextTick,
   onMounted,
   onBeforeUnmount,
@@ -76,6 +77,9 @@ import DataSourcesPanel from "./components/dataSources/DataSourcesPanel.vue";
 import { formatMessage } from "./components/dataSources/dataSourceMessages";
 import MaterialPanel from "./components/MaterialPanel.vue";
 import RightSidebar from "./components/RightSidebar.vue";
+import { createRotationEditor } from "@ek-aiot/2d-editor-core";
+import RotationDrawer from "./components/RotationDrawer.vue";
+import { rotationEditorKey } from "./rotationEditor";
 import UnderlayPageDialog from "./components/panels/UnderlayPageDialog.vue";
 import { useDataSourcesService } from "./composables/useDataSourcesService";
 import { useGlobalHotkeys } from "./composables/useGlobalHotkeys";
@@ -168,6 +172,10 @@ const emit = defineEmits<{
 }>();
 
 const stageHandle = ref<StageHandle | null>(null);
+const rotationEditor = createRotationEditor((preview) =>
+  stageHandle.value?.setMotionPreview(preview),
+);
+provide(rotationEditorKey, rotationEditor);
 const leftPanelView = ref<"resources" | "data">("resources");
 const dataModalOpen = ref(false);
 watch(leftPanelView, (view) => {
@@ -198,8 +206,10 @@ const editBindingOverlays = computed(() => {
   return projectEditBindingOverlays(store.document, dataSourcesRuntime.service);
 });
 const selectedBinding = shallowRef<SelectedBindingTarget>(null);
+const rotationInvalidated = ref(false);
 const connectionPortEditTarget = shallowRef<ConnectionPortEditTarget | null>(null);
 const unsubscribePortEditDocumentChanges = store.subscribeDocumentChanges((event) => {
+  rotationInvalidated.value = rotationEditor.documentChanged(event);
   if (event.kind === "lifecycle" || event.commandType === "document.replace") {
     selectedBinding.value = null;
     connectionPortEditTarget.value = null;
@@ -890,6 +900,16 @@ defineExpose({
               @ready="onCanvasReady"
               @connection-port-edit-intent="onConnectionPortEditIntent"
             />
+            <div v-if="editable && rotationInvalidated" class="ek-ds-copy-toast" role="alert">
+              {{ resolvedMessages.sidebar.invalidRotation }}
+              <button
+                type="button"
+                :aria-label="resolvedMessages.sidebar.cancelRotation"
+                @click="rotationInvalidated = false"
+              >
+                ×
+              </button>
+            </div>
             <div
               v-if="copiedBoundDeviceNotice"
               class="ek-ds-copy-toast"
@@ -998,6 +1018,10 @@ defineExpose({
               </Tabs>
             </div>
           </section>
+          <RotationDrawer
+            :editable="editable"
+            :panel-open="propertiesOpen && resolvedLayout === EditorLayout.FULL"
+          />
         </div>
 
         <UnderlayPageDialog

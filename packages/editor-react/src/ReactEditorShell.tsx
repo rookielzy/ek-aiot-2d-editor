@@ -12,6 +12,7 @@ import {
   EditorMode,
   collectBoundDataConnectionIds,
   createDefaultConnectionPortCatalog,
+  createRotationEditor,
   createShellHotkeyScope,
   createUnderlayImportSession,
   findBoundNodeIdsByDevice,
@@ -64,6 +65,7 @@ import type { ReactEditorToolHighlightPort } from "./agent/editorToolPort";
 import { EditorToolbar } from "./components/EditorToolbar";
 import { MaterialPanel } from "./components/MaterialPanel";
 import { RightSidebar } from "./components/RightSidebar";
+import { RotationDrawer, RotationEditorContext } from "./components/RotationDrawer";
 import { ShellTool } from "./components/ShellTool";
 import { DataSourcesPanel } from "./components/dataSources/DataSourcesPanel";
 import type { CanvasUnderlayPanelControls } from "./components/panels/CanvasSettingsPanel";
@@ -248,6 +250,9 @@ function ReactEditorShellContent({
   modeRef.current = mode;
   const shellMode = mode ?? snapshot.mode;
   const stageRef = useRef<StageHandle | null>(null);
+  const [rotationEditor] = useState(() =>
+    createRotationEditor((preview) => stageRef.current?.setMotionPreview(preview)),
+  );
   const shellRoot = useRef<HTMLDivElement>(null);
   const narrowShell = useRef(false);
   const [mobileAgentOpen, setMobileAgentOpen] = useState(false);
@@ -414,6 +419,7 @@ function ReactEditorShellContent({
   const underlayPageDialogOpen = underlayImportSnapshot.pendingPageSelection !== null;
 
   const [copyNoticeDevices, setCopyNoticeDevices] = useState<readonly string[]>([]);
+  const [rotationInvalidated, setRotationInvalidated] = useState(false);
   const prevBindingNodeIdsRef = useRef<Set<string>>(
     new Set(Object.keys(controller.getSnapshot().document.dataSources.bindings)),
   );
@@ -803,6 +809,7 @@ function ReactEditorShellContent({
       Object.keys(controller.getSnapshot().document.dataSources.bindings),
     );
     return controller.subscribeDocumentChanges((event) => {
+      setRotationInvalidated(rotationEditor.documentChanged(event));
       if (event.kind === "lifecycle" || event.commandType === "document.replace") {
         setSelectedBinding(null);
         setConnectionPortEditTarget(null);
@@ -829,7 +836,7 @@ function ReactEditorShellContent({
       }
       prevBindingNodeIdsRef.current = new Set(Object.keys(event.document.dataSources.bindings));
     });
-  }, [controller]);
+  }, [controller, rotationEditor]);
 
   useEffect(() => {
     if (agentWorkspaceEnabled) return;
@@ -1028,6 +1035,18 @@ function ReactEditorShellContent({
                   connectionPortEditTarget={connectionPortEditTarget}
                   onConnectionPortEditIntent={onConnectionPortEditIntent}
                 />
+                {editable && rotationInvalidated && (
+                  <div className="ek-editor-react__copy-notice" role="alert">
+                    {messages.sidebar.invalidRotation}
+                    <button
+                      type="button"
+                      aria-label={messages.sidebar.cancelRotation}
+                      onClick={() => setRotationInvalidated(false)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
                 {copyNoticeDevices.length > 0 && editable ? (
                   <div className="ek-editor-react__copy-notice" role="status">
                     <span>
@@ -1080,91 +1099,98 @@ function ReactEditorShellContent({
                   </button>
                 ) : null}
               </main>
-              {fullLayout ? (
-                <section
-                  className="ek-shell-panel ek-shell-panel--right"
-                  hidden={!propertiesOpen}
-                  data-shell-panel="properties"
-                  aria-label={messages.shell.properties}
-                >
-                  <header className="ek-shell-panel-heading">
-                    {messages.shell.properties}
-                    <ShellTool
-                      label={messages.shell.collapse}
-                      icon="close"
-                      onClick={() => closePanel("properties")}
-                    />
-                  </header>
-                  <div className="ek-shell-panel-body">
-                    {fullLayout ? (
-                      agentWorkspaceEnabled && agentConfig ? (
-                        <Tabs
-                          value={activeRightWorkspace}
-                          onValueChange={(value) =>
-                            showRightWorkspace(value as "properties" | "agent")
-                          }
-                          className="ek-shell-panel-body"
-                        >
-                          <TabsList aria-label={messages.agentWorkspace.title}>
-                            <TabsTrigger value="properties" data-testid="properties-tab">
-                              {messages.agentWorkspace.properties}
-                            </TabsTrigger>
-                            <TabsTrigger value="agent" data-testid="agent-tab">
-                              {messages.agentWorkspace.agent}
-                            </TabsTrigger>
-                          </TabsList>
-                          <TabsContent
-                            value="properties"
-                            forceMount
-                            hidden={activeRightWorkspace !== "properties"}
+              <RotationEditorContext.Provider value={rotationEditor}>
+                {fullLayout ? (
+                  <section
+                    className="ek-shell-panel ek-shell-panel--right"
+                    hidden={!propertiesOpen}
+                    data-shell-panel="properties"
+                    aria-label={messages.shell.properties}
+                  >
+                    <header className="ek-shell-panel-heading">
+                      {messages.shell.properties}
+                      <ShellTool
+                        label={messages.shell.collapse}
+                        icon="close"
+                        onClick={() => closePanel("properties")}
+                      />
+                    </header>
+                    <div className="ek-shell-panel-body">
+                      {fullLayout ? (
+                        agentWorkspaceEnabled && agentConfig ? (
+                          <Tabs
+                            value={activeRightWorkspace}
+                            onValueChange={(value) =>
+                              showRightWorkspace(value as "properties" | "agent")
+                            }
+                            className="ek-shell-panel-body"
                           >
-                            <RightSidebar
-                              selectedBinding={selectedBinding}
-                              extension={propertyExtension}
-                              editable={editable}
-                              messages={messages}
-                              connectionPortCatalog={connectionPortCatalog}
-                              connectionPortEditTarget={connectionPortEditTarget}
-                              onConnectionPortEditTargetChange={setConnectionPortEditTarget}
-                              underlayControls={underlayControls}
-                            />
-                          </TabsContent>
-                          <TabsContent
-                            value="agent"
-                            forceMount
-                            hidden={activeRightWorkspace !== "agent"}
-                          >
-                            <ReactAgentRuntime
-                              config={agentConfig}
-                              controller={controller}
-                              highlight={agentHighlight}
-                              messages={messages.agentWorkspace}
-                              mobileOpen={mobileAgentOpen}
-                              onMobileClose={closeMobileAgent}
-                              onRestoreFocus={() =>
-                                restoreShellFocus(mobileAgentTrigger.current, shellRoot.current)
-                              }
-                              theme={resolvedTheme}
-                              cssVars={cssVars}
-                            />
-                          </TabsContent>
-                        </Tabs>
-                      ) : (
-                        <RightSidebar
-                          selectedBinding={selectedBinding}
-                          extension={propertyExtension}
-                          editable={editable}
-                          messages={messages}
-                          connectionPortCatalog={connectionPortCatalog}
-                          connectionPortEditTarget={connectionPortEditTarget}
-                          onConnectionPortEditTargetChange={setConnectionPortEditTarget}
-                          underlayControls={underlayControls}
-                        />
-                      )
-                    ) : null}
-                  </div>
-                </section>
-              ) : null}
+                            <TabsList aria-label={messages.agentWorkspace.title}>
+                              <TabsTrigger value="properties" data-testid="properties-tab">
+                                {messages.agentWorkspace.properties}
+                              </TabsTrigger>
+                              <TabsTrigger value="agent" data-testid="agent-tab">
+                                {messages.agentWorkspace.agent}
+                              </TabsTrigger>
+                            </TabsList>
+                            <TabsContent
+                              value="properties"
+                              forceMount
+                              hidden={activeRightWorkspace !== "properties"}
+                            >
+                              <RightSidebar
+                                selectedBinding={selectedBinding}
+                                extension={propertyExtension}
+                                editable={editable}
+                                messages={messages}
+                                connectionPortCatalog={connectionPortCatalog}
+                                connectionPortEditTarget={connectionPortEditTarget}
+                                onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+                                underlayControls={underlayControls}
+                              />
+                            </TabsContent>
+                            <TabsContent
+                              value="agent"
+                              forceMount
+                              hidden={activeRightWorkspace !== "agent"}
+                            >
+                              <ReactAgentRuntime
+                                config={agentConfig}
+                                controller={controller}
+                                highlight={agentHighlight}
+                                messages={messages.agentWorkspace}
+                                mobileOpen={mobileAgentOpen}
+                                onMobileClose={closeMobileAgent}
+                                onRestoreFocus={() =>
+                                  restoreShellFocus(mobileAgentTrigger.current, shellRoot.current)
+                                }
+                                theme={resolvedTheme}
+                                cssVars={cssVars}
+                              />
+                            </TabsContent>
+                          </Tabs>
+                        ) : (
+                          <RightSidebar
+                            selectedBinding={selectedBinding}
+                            extension={propertyExtension}
+                            editable={editable}
+                            messages={messages}
+                            connectionPortCatalog={connectionPortCatalog}
+                            connectionPortEditTarget={connectionPortEditTarget}
+                            onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+                            underlayControls={underlayControls}
+                          />
+                        )
+                      ) : null}
+                    </div>
+                  </section>
+                ) : null}
+                <RotationDrawer
+                  editable={editable}
+                  panelOpen={propertiesOpen && fullLayout}
+                  messages={messages}
+                />
+              </RotationEditorContext.Provider>
             </div>
 
             <UnderlayPageDialog

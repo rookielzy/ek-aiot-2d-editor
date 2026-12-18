@@ -106,6 +106,69 @@ it("rotates only the process illustration body around its pivot on the pipe cloc
   expect(pending.size).toBe(0);
 });
 
+it("previews a draft locally or across the canvas and drops it on target loss or mode change", () => {
+  const { handle, onNodesVisualPatch, onSelectionChange, mouse, hit } = setup();
+  const { frame, pending } = manualFrames();
+  const rotation = {
+    enabled: true,
+    direction: "clockwise" as const,
+    rpm: 15,
+    pivotX: 50,
+    pivotY: 50,
+  };
+  const other = { ...device(), id: "other", motion: { rotation } };
+  const nodes = [device(), other, pipe("free"), measuredPipe];
+  const original = JSON.stringify(nodes);
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes(nodes);
+  handle.setBindingValues({ "pump:state": 1, "pump:speed": 40 });
+  const body = (id: string) =>
+    handle.stage.findOne<Konva.Group>("#" + id)!.findOne<Konva.Rect>("Rect")!;
+  const draft = {
+    nodeId: "device",
+    rotation: { ...rotation, rpm: 30 },
+    paused: false,
+    rate: 1 as const,
+  };
+  handle.setMotionPreview({ ...draft, scope: "rule" });
+  frame(0);
+  frame(500);
+  expect(body("device").rotation()).toBe(90);
+  expect(body("other").rotation()).toBe(0);
+  hit.mockReturnValue(body("device"));
+  mouse("mousedown");
+  mouse("mouseup");
+  expect(onSelectionChange).toHaveBeenCalledWith(["device"]);
+  handle.setMotionPreview({ ...draft, scope: "object", paused: true });
+  expect(pending.size).toBe(0);
+  expect(body("device").rotation()).toBe(90);
+  handle.setMotionPreview({ ...draft, scope: "canvas", rate: 2 });
+  frame(4000);
+  frame(4250);
+  expect(body("device").rotation()).toBe(180);
+  expect(body("other").rotation()).toBe(45);
+  expect(overlay(handle.stage, "free").dashOffset()).toBeCloseTo(12);
+  expect(overlay(handle.stage, "measured").dashOffset()).toBe(0);
+  handle.setMotionPreview(null);
+  expect(body("device").rotation()).toBe(0);
+  expect(body("other").rotation()).toBe(0);
+  expect(overlay(handle.stage, "free").dashOffset()).toBe(0);
+  expect(pending.size).toBe(0);
+  handle.setMotionPreview({ ...draft, scope: "canvas" });
+  handle.setNodes([other]);
+  expect(pending.size).toBe(0);
+  handle.setNodes(nodes);
+  expect(pending.size).toBe(0);
+  handle.setMotionPreview({ ...draft, scope: "canvas" });
+  frame(5000);
+  frame(5500);
+  handle.setMode(EditorMode.PREVIEW);
+  expect(body("device").rotation()).toBe(0);
+  expect(body("other").rotation()).toBe(0);
+  expect(JSON.stringify(nodes)).toBe(original);
+  expect(onNodesVisualPatch).not.toHaveBeenCalled();
+});
+
 it("preserves paused phase on material refresh and starts a replacement document at zero", () => {
   const { handle } = setup();
   const { frame } = manualFrames();

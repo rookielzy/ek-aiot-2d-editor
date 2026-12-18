@@ -15,10 +15,11 @@ import type {
 import { resolvePipeFlowVelocity } from "../../runtime/pipeFlow";
 import { createPlaybackClock } from "./playbackClock";
 import { formatBindingRuntimeText } from "../bindingText";
-import type { EditBindingOverlaysPayload } from "./publicTypes";
+import type { EditBindingOverlaysPayload, MotionPreview } from "./publicTypes";
 import type { NodeRenderRef } from "../types";
 
 export interface RuntimeDisplayHandle {
+  setMotionPreview: (preview: MotionPreview | null) => void;
   setMotionPaused: (paused: boolean) => void;
   setBindingValues: (
     bindingValues: BindingValues,
@@ -51,6 +52,7 @@ export function createRuntimeDisplay(params: {
 }): RuntimeDisplayHandle {
   let destroyed = false;
   let paused = false;
+  let preview: MotionPreview | null = null;
   let bindingValues: BindingValues = {};
   let nodeBindingValues: NodeBindingValues | undefined;
   let nodeEnumLabels: NodeBindingEnumLabels | undefined;
@@ -63,7 +65,8 @@ export function createRuntimeDisplay(params: {
 
   const movingFlowOverlays = new Map<Konva.Line, number>();
   const rotation = createRotationPlayback(params.uiLayer);
-  const clock = createPlaybackClock((seconds) => {
+  const clock = createPlaybackClock((delta) => {
+    const seconds = delta * (preview?.rate ?? 1);
     rotation.advance(seconds);
     for (const [overlay, velocity] of movingFlowOverlays) {
       // Konva moves the dash pattern forward for a decreasing offset.
@@ -96,17 +99,43 @@ export function createRuntimeDisplay(params: {
   }
 
   function syncClock(): void {
-    clock.setRunning(!paused && (movingFlowOverlays.size > 0 || rotation.isMoving()));
+    clock.setRunning(
+      !(preview?.paused ?? paused) && (movingFlowOverlays.size > 0 || rotation.isMoving()),
+    );
+  }
+
+  function clearPreview() {
+    clock.setRunning(false);
+    for (const overlay of movingFlowOverlays.keys()) overlay.dashOffset(0);
+    rotation.sync(false, params.getCanvas(), params.nodeIdToNode, params.nodeIdToRender);
+    preview = null;
+  }
+
+  function setMotionPreview(next: MotionPreview | null) {
+    if (destroyed || params.getMode() !== EditorMode.EDIT) return;
+    if (preview && preview.nodeId !== next?.nodeId) clearPreview();
+    preview = next;
+    syncMotionState();
+    params.worldLayer.batchDraw();
+    params.uiLayer.batchDraw();
   }
 
   function syncMotionState(): void {
     if (destroyed) return;
+    if (
+      preview &&
+      (params.getMode() !== EditorMode.EDIT ||
+        params.nodeIdToNode.get(preview.nodeId)?.type !== "rect" ||
+        params.getCanvas().motion?.purpose !== "process")
+    )
+      clearPreview();
     rotation.sync(
-      params.getMode() !== EditorMode.EDIT,
+      params.getMode() !== EditorMode.EDIT || !!preview,
       params.getCanvas(),
       params.nodeIdToNode,
       params.nodeIdToRender,
       params.getUiMessages().rotationIllustration,
+      preview,
     );
     syncPipeFlowState();
   }
@@ -129,8 +158,14 @@ export function createRuntimeDisplay(params: {
 
       const geometry = node.geometryData;
       const enabled = geometry?.kind === "pipe_path" && geometry.flowEnabled === true;
-      const active = showOverlay && enabled && node.visual.visible === true;
+      const trial =
+        preview?.scope === "canvas" &&
+        enabled &&
+        !geometry.flowBinding &&
+        !geometry.flowSpeedBinding;
+      const active = (showOverlay || trial) && enabled && node.visual.visible === true;
       overlay.visible(active);
+      if (preview && !active) overlay.dashOffset(0);
       if (!active) continue;
 
       const velocity = resolvePipeFlowVelocity(geometry, {
@@ -201,6 +236,7 @@ export function createRuntimeDisplay(params: {
   }
 
   return {
+    setMotionPreview,
     setMotionPaused,
     setBindingValues,
     refreshBindingTexts,

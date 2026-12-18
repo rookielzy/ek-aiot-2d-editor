@@ -175,7 +175,12 @@ export async function verifyRotation(
   container: HTMLElement,
   tabName: string,
   run: (action: () => void) => Promise<void>,
-  history: { undo: () => void; redo: () => void },
+  history: {
+    undo: () => void;
+    redo: () => void;
+    setSelectedNodeIds: (ids: string[]) => void;
+    deleteSelectedNodes: () => void;
+  },
   read: () => ReadonlyEditorDocument,
   display: () => Promise<void>,
 ) {
@@ -220,6 +225,26 @@ export async function verifyRotation(
   await set("rpm", "15");
   await set("pivotX", "25");
   await set("pivotY", "75");
+  const { frame } = manualFrames();
+  const currentStage = () => Konva.stages.find((s) => container.contains(s.container()))!;
+  const angle = () =>
+    currentStage().findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation();
+  await click("previewRotation");
+  frame(0);
+  frame(1000);
+  expect(angle()).toBe(-90);
+  await click("pauseRotation");
+  frame(3000);
+  expect(angle()).toBe(-90);
+  await click("resetRotation");
+  expect(angle()).toBe(0);
+  await set("previewScope", "canvas");
+  await click("resumeRotation");
+  frame(4000);
+  frame(4500);
+  expect(angle()).toBe(-45);
+  await click("exitRotation");
+  expect(angle()).toBe(0);
   expect(read().nodes[0]?.motion).toBeUndefined();
   await click("applyRotation");
   const saved = { direction: "counterclockwise", rpm: 15, pivotX: 25, pivotY: 75, enabled: true };
@@ -231,11 +256,79 @@ export async function verifyRotation(
   expect(findControl("applyRotation")).toBeNull();
   await run(() => history.redo());
   expect(read().nodes[0]?.motion?.rotation).toEqual(saved);
+  const key = (name: string, key: string) =>
+    run(() =>
+      control(name).dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      ),
+    );
+  await set("quickRpm", "30");
+  frame(5000);
+  frame(5500);
+  expect(angle()).toBe(-90);
+  await key("quickRpm", "Escape");
+  expect(angle()).toBe(0);
+  expect(control("quickRpm").value).toBe("15");
+  await set("quickRpm", "25");
+  await key("quickRpm", "Enter");
+  expect(read().nodes[0]?.motion?.rotation.rpm).toBe(25);
+  await set("quickRpm", "35");
+  await run(() => {
+    control("quickRpm").focus();
+    control("quickRpm").blur();
+  });
+  expect(read().nodes[0]?.motion?.rotation.rpm).toBe(35);
+  await set("rotationRange", "40");
+  await set("rotationRange", "50");
+  frame(6000);
+  frame(6500);
+  expect(angle()).toBe(-150);
+  expect(read().nodes[0]?.motion?.rotation.rpm).toBe(35);
+  await run(() => control("rotationRange").dispatchEvent(new Event("change", { bubbles: true })));
+  expect(read().nodes[0]?.motion?.rotation.rpm).toBe(50);
+  expect(angle()).toBe(0);
+  for (const rpm of [35, 25, 15]) {
+    await run(() => history.undo());
+    expect(read().nodes[0]?.motion?.rotation.rpm).toBe(rpm);
+  }
   await click("rotationEnabled");
   expect(read().nodes[0]?.motion?.rotation.enabled).toBe(false);
   await click("rotationEnabled");
+  await click("editRotation");
+  await set("rpm", "22");
+  await click("previewRotation");
+  await click("cancelRotation");
+  expect(angle()).toBe(0);
+  await click("continueRotation");
+  expect(control("rpm").value).toBe("22");
+  await key("rpm", "Escape");
+  await click("discardRotation");
+  expect(read().nodes[0]?.motion?.rotation).toEqual(saved);
+  await click("editRotation");
+  await set("rpm", "33");
+  await run(() => history.setSelectedNodeIds(["measured"]));
+  await click("saveRotation");
+  expect(read().nodes[0]?.motion?.rotation.rpm).toBe(33);
+  expect(read().nodes[1]?.motion).toBeUndefined();
+  await run(() => history.undo());
+  await run(() => history.setSelectedNodeIds(["device"]));
+  await run(() =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      .find((t) => t.textContent?.trim() === tabName)!
+      .click(),
+  );
+  await click("editRotation");
+  await set("rpm", "44");
+  await click("previewRotation");
+  await run(() => history.deleteSelectedNodes());
+  expect(findControl("applyRotation")).toBeNull();
+  expect(currentStage().findOne(".rotation-illustration")).toBeUndefined();
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    tabName === "动效" ? "目标" : "target",
+  );
+  await run(() => history.undo());
+  expect(read().nodes[0]?.motion?.rotation).toEqual(saved);
   const before = JSON.stringify(read());
-  const { frame } = manualFrames();
   await display();
   const stage = Konva.stages.find((s) => container.contains(s.container()))!;
   const body = stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!;

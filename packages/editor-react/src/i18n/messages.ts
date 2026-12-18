@@ -139,6 +139,23 @@ export interface ReactEditorMessages {
     processDisplay: string;
     rotationHint: string;
     rotationIllustration: string;
+    previewRotation: string;
+    pauseRotation: string;
+    resumeRotation: string;
+    resetRotation: string;
+    exitRotation: string;
+    previewScope: string;
+    rule: string;
+    object: string;
+    canvas: string;
+    previewRate: string;
+    previewSource: string;
+    leaveRotation: string;
+    saveRotation: string;
+    discardRotation: string;
+    continueRotation: string;
+    invalidRotation: string;
+    rotationRange: string;
     addRotation: string;
     rotationEnabled: string;
     rotationDirection: string;
@@ -613,6 +630,23 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     rotationHint:
       "生产监控下示意旋转保持静止。选择工艺展示后，整张画布上启用的示意旋转将自主播放。",
     rotationIllustration: "示意旋转",
+    previewRotation: "试播",
+    pauseRotation: "暂停",
+    resumeRotation: "恢复",
+    resetRotation: "复位",
+    exitRotation: "退出试播",
+    previewScope: "试播范围",
+    rule: "单条规则",
+    object: "当前对象",
+    canvas: "整张画布",
+    previewRate: "播放倍率",
+    previewSource: "示意 · 不接入实时数据",
+    leaveRotation: "保存对旋转规则的修改？",
+    saveRotation: "保存",
+    discardRotation: "放弃",
+    continueRotation: "继续编辑",
+    invalidRotation: "目标或规则已变更，试播已结束。",
+    rotationRange: "拖动调整转速",
     addRotation: "添加示意旋转",
     rotationEnabled: "启用旋转",
     rotationDirection: "方向",
@@ -1035,6 +1069,23 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     rotationHint:
       "Illustrative rotation stays still in production monitoring. Process presentation plays all enabled rotations on this canvas.",
     rotationIllustration: "Illustrative rotation",
+    previewRotation: "Play draft",
+    pauseRotation: "Pause",
+    resumeRotation: "Resume",
+    resetRotation: "Reset",
+    exitRotation: "Exit preview",
+    previewScope: "Preview scope",
+    rule: "Single rule",
+    object: "This object",
+    canvas: "Entire canvas",
+    previewRate: "Playback speed",
+    previewSource: "Illustration · No live data",
+    leaveRotation: "Save changes to this rotation?",
+    saveRotation: "Save",
+    discardRotation: "Discard",
+    continueRotation: "Keep editing",
+    invalidRotation: "The target or rule changed. Preview ended.",
+    rotationRange: "Drag to adjust speed",
     addRotation: "Add illustrative rotation",
     rotationEnabled: "Enable rotation",
     rotationDirection: "Direction",

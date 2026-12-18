@@ -72,6 +72,27 @@
   @apply right-0;
   border-left: 1px solid var(--ek-panel-border);
 }
+.ek-rotation-drawer {
+  @apply absolute right-0 top-0 bottom-0 flex flex-col min-h-0 text-sm;
+  width: min(22rem, calc(100% - 3.5rem));
+  background: var(--ek-panel-bg);
+  border-left: 1px solid var(--ek-panel-border);
+  box-shadow: 0 8px 24px #0002;
+  z-index: 25;
+}
+.ek-shell-workarea:has(.ek-rotation-drawer) .ek-shell-panel--right {
+  visibility: hidden;
+}
+.ek-rotation-actions {
+  @apply flex flex-wrap gap-2 items-center p-3;
+  border-top: 1px solid var(--ek-panel-border);
+}
+@container ek-shell (max-width: 40rem) {
+  .ek-rotation-drawer {
+    @apply top-auto;
+    max-height: 60%;
+  }
+}
 .ek-shell-panel-heading {
   @apply flex flex-none items-center justify-between min-h-11 py-1 px-3 text-xs font-semibold;
   border-bottom: 1px solid var(--ek-panel-border);

@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, inject, onBeforeUnmount, watch } from "vue";
+import { rotationEditorKey } from "../../../rotationEditor";
+import { useControlDraftSession } from "../../../composables/useControlDraftSession";
 import {
   ROTATION_LIMITS,
-  DEFAULT_ROTATION,
+  rotationWithSpeed,
   type NodeInstance,
   type RotationRule,
 } from "@ek-aiot/2d-editor-core";
@@ -16,18 +18,26 @@ const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
 const msg = computed(() => runtime.messages.sidebar);
 const saved = computed(() => props.node.motion?.rotation);
-const draft = ref<RotationRule | null>(null);
-watch(
-  () => [props.editable, JSON.stringify(saved.value)].join(),
-  () => {
-    draft.value = null;
+const editor = inject(rotationEditorKey)!;
+const speed = useControlDraftSession({
+  targetKey: computed(() => `node:${props.node.id}`),
+  fieldKey: "motion.rotation.rpm",
+  enabled: computed(() => props.editable && !!saved.value),
+  canonicalValue: computed(() => String(saved.value?.rpm ?? 0)),
+  commit(raw) {
+    const rule = rotationWithSpeed(saved.value, raw);
+    if (!props.editable || !rule) return { status: "no-op" as const };
+    return store.setRotationRule(props.node.id, rule);
   },
-);
-
+});
+const rpm = speed.value;
+watch([speed.active, rpm], ([active, value]) => {
+  editor.previewSpeed(props.node.id, active ? rotationWithSpeed(saved.value, value) : null);
+});
+onBeforeUnmount(() => editor.previewSpeed(props.node.id, null));
 function save(rule: RotationRule | null) {
   if (!props.editable) return;
-  const result = store.setRotationRule(props.node.id, rule && { ...rule });
-  if (result.status !== "failed") draft.value = null;
+  store.setRotationRule(props.node.id, rule && { ...rule });
 }
 </script>
 <template>
@@ -50,44 +60,7 @@ function save(rule: RotationRule | null) {
     </select>
   </label>
   <p :class="ui.helperText">{{ msg.rotationHint }}</p>
-  <form
-    v-if="draft"
-    :class="[ui.card, 'ek-property-stack']"
-    @submit.prevent="save(draft)"
-    @keydown.esc.stop.prevent="draft = null"
-  >
-    <strong>{{ msg.rotationIllustration }}</strong>
-    <label :class="ui.fieldLabel"
-      >{{ msg.rotationDirection }}
-      <select v-model="draft.direction" name="direction" :disabled="!editable" :class="ui.select">
-        <option value="clockwise">{{ msg.clockwise }}</option>
-        <option value="counterclockwise">{{ msg.counterclockwise }}</option>
-      </select>
-    </label>
-    <label v-for="key in ['rpm', 'pivotX', 'pivotY'] as const" :key="key" :class="ui.fieldLabel"
-      >{{ msg[key] }}
-      <input
-        v-model.number="draft[key]"
-        :name="key"
-        type="number"
-        required
-        min="0"
-        :max="ROTATION_LIMITS[key]"
-        step="any"
-        :class="ui.input"
-        :disabled="!editable"
-      />
-    </label>
-    <div class="flex flex-wrap gap-2">
-      <Button name="applyRotation" size="sm" type="submit" :disabled="!editable">{{
-        msg.applyRotation
-      }}</Button>
-      <Button size="sm" type="button" variant="outline" @click="draft = null">{{
-        msg.cancelRotation
-      }}</Button>
-    </div>
-  </form>
-  <section v-else-if="saved" :class="[ui.card, 'ek-property-stack']">
+  <section v-if="saved" :class="[ui.card, 'ek-property-stack']">
     <strong>{{ msg.rotationIllustration }}</strong>
     <span
       >{{ msg[saved.direction] }} · {{ saved.rpm }} rpm · ({{ saved.pivotX }}%,
@@ -103,6 +76,32 @@ function save(rule: RotationRule | null) {
       />
       {{ msg.rotationEnabled }}
     </label>
+    <label :class="ui.fieldLabel"
+      >{{ msg.rpm }}
+      <input
+        name="quickRpm"
+        type="number"
+        min="0"
+        :max="ROTATION_LIMITS.rpm"
+        step="any"
+        :class="ui.input"
+        :disabled="!editable"
+        :value="rpm"
+        @input="speed.onInput(($event.target as HTMLInputElement).value)"
+        @blur="speed.onBlur"
+        @keydown="speed.onKeydown"
+      />
+    </label>
+    <input
+      name="rotationRange"
+      type="range"
+      min="0"
+      :max="Math.max(120, saved.rpm)"
+      :aria-label="msg.rotationRange"
+      :disabled="!editable"
+      :ref="speed.rangeInputRef"
+      :value="rpm"
+    />
     <div class="flex flex-wrap gap-2">
       <Button
         type="button"
@@ -110,7 +109,7 @@ function save(rule: RotationRule | null) {
         variant="outline"
         :disabled="!editable"
         name="editRotation"
-        @click="draft = { ...saved }"
+        @click="editor.open(node.id, saved)"
         >{{ msg.editRotation }}</Button
       >
       <Button
@@ -130,7 +129,7 @@ function save(rule: RotationRule | null) {
     type="button"
     size="sm"
     :disabled="!editable"
-    @click="draft = { ...DEFAULT_ROTATION }"
+    @click="editor.open(node.id)"
     >{{ msg.addRotation }}</Button
   >
 </template>

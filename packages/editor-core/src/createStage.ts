@@ -900,6 +900,7 @@ export function createStage(
       bindings.refresh();
     },
     setMotionPaused: runtimeDisplay.setMotionPaused,
+    setMotionPreview: runtimeDisplay.setMotionPreview,
     setBindingValues,
     setUiTheme: (theme) => {
       ui.setUiTheme(theme);

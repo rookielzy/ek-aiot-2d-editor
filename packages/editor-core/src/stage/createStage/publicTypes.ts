@@ -5,6 +5,7 @@ import type {
   MaterialItem,
   NodeInstance,
   PipePoint,
+  RotationRule,
   TopologicalConnection,
   TopologicalConnectionEndpoint,
 } from "../../types/schema";
@@ -145,11 +146,21 @@ export interface ConnectionPortClarificationCandidate {
   availability?: ConnectionPortAvailability;
 }
 
+export interface MotionPreview {
+  nodeId: string;
+  scope: "rule" | "object" | "canvas";
+  rotation: RotationRule;
+  paused: boolean;
+  rate: 0.5 | 1 | 2;
+}
+
 export interface StageHandle {
   stage: Konva.Stage;
   setMode: (mode: EditorModeValue) => void;
   /** Pause motion for this display session only. Telemetry continues to update. */
   setMotionPaused: (paused: boolean) => void;
+  /** Temporary edit-mode projection. Pass null to restore the design. */
+  setMotionPreview: (preview: MotionPreview | null) => void;
   setTool: (tool: EditorToolValue) => void;
   setSize: (size: StageSize) => void;
   setCanvasConfig: (canvas: CanvasConfig) => void;
