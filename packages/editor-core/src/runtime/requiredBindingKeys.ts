@@ -1,56 +1,54 @@
 import type { DeepReadonly } from "../commands/types";
+import type { BindingSource } from "../types/runtime";
 import type { EditorDocument } from "../types/schema";
 import { isProtocolV1BindingKey } from "./bindingKey";
 
-function buildDevicePropertyKey(params: { deviceId?: string; propertyId: string }): string | null {
-  const deviceId = typeof params.deviceId === "string" ? params.deviceId.trim() : "";
-  const propertyId = params.propertyId.trim();
-  if (deviceId.length === 0 || propertyId.length === 0) return null;
+type BindingDocument = Pick<DeepReadonly<EditorDocument>, "nodes"> &
+  Partial<Pick<DeepReadonly<EditorDocument>, "dataSources">>;
 
-  const key = `${deviceId}:${propertyId}`;
-  return isProtocolV1BindingKey(key) ? key : null;
-}
-
-export function collectRequiredBindingKeys(
-  doc: Pick<DeepReadonly<EditorDocument>, "nodes"> &
-    Partial<Pick<DeepReadonly<EditorDocument>, "dataSources">>,
-): string[] {
+export function collectRequiredBindingSources(doc: BindingDocument): BindingSource[] {
   if (!Array.isArray(doc.nodes)) return [];
-
-  const out = new Set<string>();
+  const sources = new Map<string, BindingSource>();
   const bindings = doc.dataSources?.bindings;
+  function add(source: BindingSource) {
+    const { connectionId } = source;
+    const deviceId = source.deviceId.trim();
+    const propertyId = source.propertyId.trim();
+    if (!connectionId || !deviceId || !propertyId) return;
+    sources.set(JSON.stringify([connectionId, deviceId, propertyId]), {
+      connectionId,
+      deviceId,
+      propertyId,
+    });
+  }
 
   for (const node of doc.nodes) {
-    const deviceId =
+    const device =
       bindings && Object.prototype.hasOwnProperty.call(bindings, node.id)
-        ? bindings[node.id]?.deviceId
+        ? bindings[node.id]
         : undefined;
-
-    for (const binding of node.businessData.dataBindings) {
-      const key = buildDevicePropertyKey({ deviceId, propertyId: binding.propertyId });
-      if (key) out.add(key);
+    if (device) {
+      for (const { propertyId } of node.businessData.dataBindings) {
+        add({ connectionId: device.connectionId, deviceId: device.deviceId, propertyId });
+      }
     }
 
     const geometry = node.geometryData;
     if (!geometry || geometry.kind !== "pipe_path") continue;
     if (geometry.flowEnabled !== true) continue;
 
-    if (geometry.flowBinding) {
-      const flowKey = buildDevicePropertyKey({
-        deviceId: geometry.flowBinding.deviceId,
-        propertyId: geometry.flowBinding.propertyId,
-      });
-      if (flowKey) out.add(flowKey);
-    }
-
-    if (geometry.flowSpeedMode === "value" && geometry.flowSpeedBinding) {
-      const speedKey = buildDevicePropertyKey({
-        deviceId: geometry.flowSpeedBinding.deviceId,
-        propertyId: geometry.flowSpeedBinding.propertyId,
-      });
-      if (speedKey) out.add(speedKey);
-    }
+    if (geometry.flowBinding) add(geometry.flowBinding);
+    if (geometry.flowSpeedMode === "value" && geometry.flowSpeedBinding)
+      add(geometry.flowSpeedBinding);
   }
+  return [...sources.values()];
+}
 
+export function collectRequiredBindingKeys(doc: BindingDocument): string[] {
+  const out = new Set<string>();
+  for (const { deviceId, propertyId } of collectRequiredBindingSources(doc)) {
+    const key = `${deviceId}:${propertyId}`;
+    if (isProtocolV1BindingKey(key)) out.add(key);
+  }
   return [...out];
 }

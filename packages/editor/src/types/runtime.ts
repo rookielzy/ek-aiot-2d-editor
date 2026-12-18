@@ -1,4 +1,7 @@
 export type {
+  AmbiguousBindingKey,
+  BindingSource,
+  ScopedBindingValue,
   BindingRuntimeValue,
   BindingValues,
   NodeBindingEnumLabels,

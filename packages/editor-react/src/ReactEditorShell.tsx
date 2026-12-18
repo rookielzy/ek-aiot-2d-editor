@@ -20,7 +20,8 @@ import {
   projectDataSourceRuntimeValues,
   resolveConnectionPortCatalog,
   restoreShellFocus,
-  type BindingRuntimeValue,
+  type AmbiguousBindingKey,
+  type ScopedBindingValue,
   type BindingValues,
   type ConnectionPortCatalog,
   type ConnectionPortEditIntent,
@@ -141,6 +142,8 @@ export type ReactEditorShellProps = {
   motionPaused?: boolean;
   layout?: EditorLayoutType;
   bindingValues?: BindingValues;
+  scopedBindingValues?: readonly ScopedBindingValue[];
+  onBindingAmbiguities?: (issues: readonly AmbiguousBindingKey[]) => void;
   materials?: MaterialItem[];
   connectionPortCatalog?: ConnectionPortCatalog;
   materialMergeStrategy?: MaterialMergeStrategyValue;
@@ -180,6 +183,8 @@ type ReactEditorShellContentProps = Pick<
   | "hotkeys"
   | "uiTheme"
   | "uiMessages"
+  | "scopedBindingValues"
+  | "onBindingAmbiguities"
   | "onStageHandleChange"
   | "toolbarActions"
   | "renderPropertiesExtension"
@@ -232,6 +237,8 @@ function ReactEditorShellContent({
   resolveUnderlaySrc,
   shellRef,
   baseBindingValues,
+  scopedBindingValues,
+  onBindingAmbiguities,
   dataService,
   agentConfig,
 }: ReactEditorShellContentProps) {
@@ -369,9 +376,12 @@ function ReactEditorShellContent({
     });
   }, [editable, requestPanels]);
 
-  const previousRuntimeKeysRef = useRef<Set<string>>(new Set());
-  const savedUncontrolledBaseRef = useRef<Map<string, BindingRuntimeValue>>(new Map());
-  const runtimeAppliedRef = useRef(false);
+  const previousAmbiguities = useRef("[]");
+  const runtimeProjection = useRef<{
+    controller: EditorController;
+    base: BindingValues;
+    applied: BindingValues;
+  } | null>(null);
   const pendingAgentHighlightsRef = useRef<readonly AgentHighlightCandidate[] | null>(null);
   const dataState = useSyncExternalStore(
     useCallback((listen: () => void) => dataService.subscribe(listen), [dataService]),
@@ -716,77 +726,54 @@ function ReactEditorShellContent({
 
   useEffect(() => {
     const isDisplay = shellMode === EditorMode.DISPLAY;
-    const hasRealtimeStates = isDisplay && realtimeStates.size > 0;
+    const previous = runtimeProjection.current;
+    if (!isDisplay && baseBindingValues === undefined && !previous) return;
 
-    if (baseBindingValues === undefined && !runtimeAppliedRef.current && !hasRealtimeStates) {
-      return;
-    }
-
-    const currentSnapshot = controller.getSnapshot();
-    let resolvedBase: BindingValues;
-    if (baseBindingValues !== undefined) {
-      resolvedBase = baseBindingValues;
-    } else {
-      const reconstructed: BindingValues = {};
-      for (const [key, value] of Object.entries(currentSnapshot.bindingValues)) {
-        if (!previousRuntimeKeysRef.current.has(key)) {
-          reconstructed[key] = value;
-        }
-      }
-      for (const [key, value] of savedUncontrolledBaseRef.current.entries()) {
-        if (!Object.prototype.hasOwnProperty.call(reconstructed, key)) {
-          reconstructed[key] = value;
-        }
-      }
-      resolvedBase = reconstructed;
-    }
-
-    if (!hasRealtimeStates) {
-      previousRuntimeKeysRef.current = new Set();
-      savedUncontrolledBaseRef.current = new Map();
-      runtimeAppliedRef.current = baseBindingValues !== undefined;
-      controller.setBindingValues(
-        resolvedBase,
-        EMPTY_NODE_BINDING_VALUES,
-        EMPTY_NODE_ENUM_LABELS,
-        EMPTY_PIPE_BINDING_VALUES,
-      );
-      return;
-    }
-
-    const projected = projectDataSourceRuntimeValues({
-      snapshot: snapshot.document,
-      realtimeByConnectionId: realtimeStates,
-      hostBindingValues: resolvedBase,
-    });
-    const projectedOnly = projectDataSourceRuntimeValues({
-      snapshot: snapshot.document,
-      realtimeByConnectionId: realtimeStates,
-    });
-    const nextRuntimeKeys = new Set(Object.keys(projectedOnly.bindingValues));
-    const nextSavedOverrides = new Map<string, BindingRuntimeValue>();
-    if (baseBindingValues === undefined) {
-      for (const key of nextRuntimeKeys) {
-        if (Object.prototype.hasOwnProperty.call(resolvedBase, key)) {
-          nextSavedOverrides.set(key, resolvedBase[key]!);
-        }
-      }
-    }
-    previousRuntimeKeysRef.current = nextRuntimeKeys;
-    savedUncontrolledBaseRef.current = nextSavedOverrides;
-    runtimeAppliedRef.current =
-      baseBindingValues !== undefined ||
-      nextRuntimeKeys.size > 0 ||
-      Object.keys(projected.nodeBindingValues).length > 0 ||
-      Object.keys(projected.pipeBindingValues).length > 0;
+    // The controller also stores the stage projection. Never reuse those output
+    // values as host input after a rebind, a removed reading or a mode change.
+    const current = controller.getSnapshot().bindingValues;
+    const base =
+      baseBindingValues ??
+      (previous?.controller === controller && previous.applied === current
+        ? previous.base
+        : current);
+    const projected = isDisplay
+      ? projectDataSourceRuntimeValues({
+          snapshot: snapshot.document,
+          realtimeByConnectionId: realtimeStates,
+          hostBindingValues: base,
+          hostScopedBindingValues: scopedBindingValues,
+        })
+      : undefined;
 
     controller.setBindingValues(
-      projected.bindingValues,
-      projected.nodeBindingValues,
-      projected.nodeEnumLabels,
-      projected.pipeBindingValues,
+      projected?.bindingValues ?? base,
+      projected?.nodeBindingValues ?? EMPTY_NODE_BINDING_VALUES,
+      projected?.nodeEnumLabels ?? EMPTY_NODE_ENUM_LABELS,
+      projected?.pipeBindingValues ?? EMPTY_PIPE_BINDING_VALUES,
     );
-  }, [controller, baseBindingValues, shellMode, realtimeStates, snapshot.document]);
+    runtimeProjection.current = isDisplay
+      ? {
+          controller,
+          base,
+          applied: controller.getSnapshot().bindingValues,
+        }
+      : null;
+    const issues = projected?.ambiguousBindingKeys ?? [];
+    const signature = JSON.stringify(issues);
+    if (signature !== previousAmbiguities.current) {
+      previousAmbiguities.current = signature;
+      onBindingAmbiguities?.(issues);
+    }
+  }, [
+    controller,
+    baseBindingValues,
+    scopedBindingValues,
+    onBindingAmbiguities,
+    shellMode,
+    realtimeStates,
+    snapshot.document,
+  ]);
 
   useEffect(() => {
     if (!editable) {
@@ -1302,6 +1289,8 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
         onStageHandleChange={props.onStageHandleChange}
         layout={props.layout}
         baseBindingValues={baseBindingValues}
+        scopedBindingValues={props.scopedBindingValues}
+        onBindingAmbiguities={props.onBindingAmbiguities}
         dataService={dataService}
         agentConfig={agentConfig}
         toolbarActions={props.toolbarActions}

@@ -10,7 +10,10 @@ import {
   type DataDeviceRealtimeState,
   type EditorDataSources,
 } from "../index";
-import { collectRequiredBindingKeys } from "../../runtime/requiredBindingKeys";
+import {
+  collectRequiredBindingKeys,
+  collectRequiredBindingSources,
+} from "../../runtime/requiredBindingKeys";
 import { formatBindingRuntimeText } from "../../stage/bindingText";
 import { EditorMode } from "../../types/interaction";
 import {
@@ -130,7 +133,104 @@ function createDeviceNode(id: string): NodeInstance {
   };
 }
 
+const stationA = { connectionId: "a", deviceId: "P-01", propertyId: "temp" };
+const stationB = { ...stationA, connectionId: "b" };
+
+function twoStations() {
+  const pipe: NodeInstance = {
+    ...createDeviceNode("pipe"),
+    type: "pipe_path",
+    businessData: { dataBindings: [] },
+    geometryData: {
+      kind: "pipe_path",
+      points: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+      ],
+      cornerRadius: 0,
+      dashed: false,
+      arrowStart: false,
+      arrowEnd: false,
+      flowEnabled: true,
+      flowBinding: stationA,
+      flowSpeedMode: "value",
+      flowSpeedBinding: stationB,
+    },
+  };
+  return {
+    dataSources: {
+      connections: { a: createConnection("a"), b: createConnection("b") },
+      bindings: {
+        north: { nodeId: "north", connectionId: "a", deviceId: "P-01" },
+        south: { nodeId: "south", connectionId: "b", deviceId: "P-01" },
+      },
+    },
+    nodes: [createDeviceNode("north"), createDeviceNode("south"), pipe],
+  };
+}
+
 describe("runtime-bridge multi-connection isolation & property discovery", () => {
+  it("requests each host field once per connection across measurements and both pipe inputs", () => {
+    const snapshot = twoStations();
+    expect(
+      collectRequiredBindingSources(snapshot).filter((source) => source.propertyId === "temp"),
+    ).toEqual([stationA, stationB]);
+    expect(collectRequiredBindingKeys(snapshot).filter((key) => key === "P-01:temp")).toEqual([
+      "P-01:temp",
+    ]);
+  });
+
+  it("uses the same scoped host readings for measurements and independent pipe inputs", () => {
+    const result = projectDataSourceRuntimeValues({
+      snapshot: twoStations(),
+      hostBindingValues: { "P-01:temp": 50 },
+      hostScopedBindingValues: [
+        { ...stationA, value: 35 },
+        { ...stationB, value: 85 },
+      ],
+    });
+    expect(result.nodeBindingValues).toEqual({ north: { temp: 35 }, south: { temp: 85 } });
+    expect(result.pipeBindingValues).toEqual({ pipe: { flow: 35, speed: 85 } });
+  });
+
+  it("reports ambiguous legacy keys without borrowing a reading or suppressing unrelated fields", () => {
+    const snapshot = twoStations();
+    snapshot.nodes[1]!.businessData.dataBindings = [];
+    const result = projectDataSourceRuntimeValues({
+      snapshot,
+      hostBindingValues: { "P-01:temp": 50, "P-01:mode": false },
+    });
+    expect(result.ambiguousBindingKeys).toEqual([{ key: "P-01:temp", connectionIds: ["a", "b"] }]);
+    expect(result.bindingValues).toEqual({ "P-01:mode": false });
+    expect(result.nodeBindingValues).toEqual({ north: { mode: false }, south: {} });
+    expect(result.pipeBindingValues).toEqual({ pipe: {} });
+  });
+
+  it("keeps explicit nulls, fills omissions and rejects invalid scoped values", () => {
+    const sample = { deviceId: "P-01", runningStatus: 0, runningStatusEnum: [] };
+    const result = projectDataSourceRuntimeValues({
+      snapshot: twoStations(),
+      realtimeByConnectionId: {
+        a: createReadyState("a", [{ ...sample, data: [] }]),
+        b: createReadyState("b", [
+          { ...sample, data: [{ key: "temp", desc: "Temp", valueType: "number", value: null }] },
+        ]),
+      },
+      hostBindingValues: { "P-01:temp": 50 },
+      hostScopedBindingValues: [
+        { ...stationA, value: 35 },
+        { ...stationB, value: 85 },
+        { ...stationA, propertyId: "runningStatus", value: 42 },
+        { ...stationA, propertyId: "mode", value: Number.NaN },
+      ],
+    });
+    expect(result.nodeBindingValues).toEqual({
+      north: { runningStatus: 0, temp: 35 },
+      south: { runningStatus: 0, temp: null },
+    });
+    expect(result.pipeBindingValues).toEqual({ pipe: { flow: 35, speed: null } });
+  });
+
   it("projects only validated one-shot samples for the bound connection, clearing them on reset", async () => {
     const snapshot = {
       nodes: [createDeviceNode("a"), createDeviceNode("b")],
@@ -395,8 +495,11 @@ describe("runtime-bridge multi-connection isolation & property discovery", () =>
     });
 
     expect(projected.pipeBindingValues["pipe-a"]).toEqual({ flow: 1, speed: 240 });
-    // conn-b has runningStatus=0, no speed -> falls back to hostBindingValues (88), NOT conn-a (240)
-    expect(projected.pipeBindingValues["pipe-b"]).toEqual({ flow: 0, speed: 88 });
+    // The flat speed belongs to two connections, even if only one endpoint has a value.
+    expect(projected.pipeBindingValues["pipe-b"]).toEqual({ flow: 0 });
+    expect(projected.ambiguousBindingKeys).toEqual([
+      { key: "pump-01:speed", connectionIds: ["conn-a", "conn-b"] },
+    ]);
   });
 
   it("falls back to flat bindingValues when nodeBindingValues is omitted (1-arg backwards compatibility)", () => {
@@ -551,7 +654,8 @@ describe("runtime-bridge multi-connection isolation & property discovery", () =>
       },
     });
 
-    expect(projectedErr.nodeBindingValues["node-b"]).toEqual({ customHost: 7 });
+    // Without node details both device bindings are potential consumers of customHost.
+    expect(projectedErr.nodeBindingValues["node-b"]).toEqual({});
 
     const nodeB = createDeviceNode("node-b");
     nodeB.businessData.dataBindings.push(

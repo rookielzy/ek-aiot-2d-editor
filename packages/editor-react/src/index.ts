@@ -252,6 +252,7 @@ export {
   classifyDataConfigProblems,
   collectBoundDataConnectionIds,
   collectRequiredBindingKeys,
+  collectRequiredBindingSources,
   countDataConnectionReferences,
   createClearNodeDeviceBindingCommand,
   createCoreDataService,
@@ -289,6 +290,9 @@ export {
   validateNodeDeviceBindingInput,
 } from "@ek-aiot/2d-editor-core";
 export type {
+  AmbiguousBindingKey,
+  BindingSource,
+  ScopedBindingValue,
   BindingRuntimeValue,
   BindingValues,
   BuildDataQueryRequestOptions,

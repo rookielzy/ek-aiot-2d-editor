@@ -39,6 +39,9 @@ export type {
   SnappingConfig,
 } from "./types/interaction";
 export type {
+  AmbiguousBindingKey,
+  BindingSource,
+  ScopedBindingValue,
   BindingRuntimeValue,
   BindingValues,
   NodeBindingEnumLabels,
@@ -179,7 +182,10 @@ export type {
   TopologyReconnectCommitPayload,
 } from "./stage/createStage/publicTypes";
 
-export { collectRequiredBindingKeys } from "./runtime/requiredBindingKeys";
+export {
+  collectRequiredBindingKeys,
+  collectRequiredBindingSources,
+} from "./runtime/requiredBindingKeys";
 
 export {
   CoreDataService,

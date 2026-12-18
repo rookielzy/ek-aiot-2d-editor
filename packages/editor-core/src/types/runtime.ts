@@ -2,6 +2,21 @@ export type BindingRuntimeValue = string | number | boolean | null;
 
 export type BindingValues = Record<string, BindingRuntimeValue>;
 
+export interface BindingSource {
+  readonly connectionId: string;
+  readonly deviceId: string;
+  readonly propertyId: string;
+}
+
+export interface ScopedBindingValue extends BindingSource {
+  readonly value: BindingRuntimeValue;
+}
+
+export interface AmbiguousBindingKey {
+  readonly key: string;
+  readonly connectionIds: readonly string[];
+}
+
 /** Optional node-scoped telemetry override keyed by nodeId -> propertyId -> value. */
 export type NodeBindingValues = Readonly<
   Record<string, Readonly<Record<string, BindingRuntimeValue>>>

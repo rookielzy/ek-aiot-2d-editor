@@ -1,3 +1,4 @@
+import { stationDocument, stationReadings } from "../../../../test-support/scopedReadingsFixture";
 import { pipeResponse } from "../../../../test-support/pipeFixture";
 import { measurementResponse } from "../../../../test-support/measurementFixture";
 import {
@@ -1135,6 +1136,80 @@ describe("Device binding and realtime data", () => {
     await act(async () => root.unmount());
     container.remove();
   }, 15_000);
+
+  it("isolates scoped readings across display instances and connection changes without extra requests", async () => {
+    function documentForStations(reverse = false) {
+      const doc = createDoc();
+      for (const id of ["a", "b"]) {
+        doc.dataSources.connections[id] = readyConnection(id, id, "https://" + id + ".test");
+      }
+      return stationDocument(doc, createNode("pump", "Pump"), reverse);
+    }
+    const stage = createMockStageHandle();
+    const peerStage = createMockStageHandle();
+    vi.mocked(createStage).mockReturnValueOnce(stage).mockReturnValueOnce(peerStage);
+    const executor = vi.fn<DataRequestExecutor>(async () => ({
+      status: 200,
+      contentType: "application/json",
+      body: "[]",
+    }));
+    const controller = createEditorController({
+      initialDocument: documentForStations(),
+      initialBindingValues: { "P-01:temp": 50 },
+    });
+    const peerDoc = documentForStations();
+    for (const connection of Object.values(peerDoc.dataSources.connections))
+      delete connection.deviceEndpoints;
+    const onBindingAmbiguities = vi.fn();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const render = async (readings: typeof stationReadings) => {
+      await act(async () =>
+        root.render(
+          <>
+            <ReactEditorShell
+              controller={controller}
+              mode={EditorMode.DISPLAY}
+              dataRequestExecutor={executor}
+              scopedBindingValues={readings}
+              onBindingAmbiguities={onBindingAmbiguities}
+            />
+            <ReactEditorShell
+              initialDocument={peerDoc}
+              mode={EditorMode.DISPLAY}
+              scopedBindingValues={[{ ...stationReadings[0]!, value: 7 }]}
+            />
+          </>,
+        ),
+      );
+      await flush();
+    };
+    const latest = (target: StageHandle) => vi.mocked(target.setBindingValues).mock.calls.at(-1)!;
+    try {
+      await render(stationReadings);
+      expect(latest(stage)[1]).toEqual({ "pump-0": { temp: 35 }, "pump-1": { temp: 85 } });
+      expect(latest(stage)[3]).toEqual({ pipe: { flow: 35, speed: 85 } });
+      expect(onBindingAmbiguities).toHaveBeenLastCalledWith([
+        { key: "P-01:temp", connectionIds: ["a", "b"] },
+      ]);
+      await render([stationReadings[1]!]);
+      expect(latest(stage)[1]?.["pump-0"]).toEqual({});
+      expect(latest(stage)[3]).toEqual({ pipe: { speed: 85 } });
+      expect(executor).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        controller.importDocument(documentForStations(true));
+      });
+      await flush();
+      expect(latest(stage)[1]).toEqual({ "pump-0": { temp: 85 }, "pump-1": {} });
+      expect(latest(stage)[3]).toEqual({ pipe: { flow: 85 } });
+      expect(latest(peerStage)[1]).toEqual({ "pump-0": { temp: 7 }, "pump-1": {} });
+      expect(latest(peerStage)[3]).toEqual({ pipe: { flow: 7 } });
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 
   it("isolates same-device pipe direction and speed in DISPLAY and skips unused sources", async () => {
     const stage = createMockStageHandle();

@@ -547,7 +547,9 @@ Agent 的认证、传输与持久化仍由宿主负责。
 
 v5 移除了 `bindingCatalog` 属性与手填 ID 入口。升级时，把设备清单接到 `deviceList`，把运行状态、数据项、单位和枚举说明接到 `deviceRealtime`。配置好两个接口后，作者在「数据」中搜索设备、勾选测点。具体步骤见 [交互说明](./interactions.md#设备和测点)。
 
-设备归属由 `dataSources.bindings[nodeId]` 唯一确定。换绑保留测点，解绑时一起清空。管道的 `flowBinding` 与 `flowSpeedBinding` 独立保存 `{ connectionId, deviceId, propertyId }`。宿主可继续用 `collectRequiredBindingKeys(doc)` 订阅这些读数。扁平推送无法区分同名设备，请通过各自连接提供实时值。
+设备归属由 `dataSources.bindings[nodeId]` 唯一确定。换绑保留测点，解绑时一起清空。管道的 `flowBinding` 与 `flowSpeedBinding` 独立保存 `{ connectionId, deviceId, propertyId }`。宿主用 `collectRequiredBindingSources(doc)` 获取按连接去重的需求，换图或换绑后重新计算。旧的 `collectRequiredBindingKeys(doc)` 仍可用于无歧义的扁平键。
+
+多连接宿主使用 `<ReactEditorShell mode="display" scopedBindingValues={readings} onBindingAmbiguities={handleIssues} />`。传入 `readonly ScopedBindingValue[]` 快照，冲突列表变化时回调接收 `readonly AmbiguousBindingKey[]`，冲突解除后接收空数组。示例与取值顺序见[数据协议](./data-protocol.md#52-字段发现与宿主推送)。
 
 ## 画布底图接入（PDF 平面图）
 

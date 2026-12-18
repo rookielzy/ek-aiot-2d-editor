@@ -165,9 +165,9 @@ export interface DataDeviceRealtimeItem {
 
 ### 5.1 `display` 模式多连接隔离与宿主叠加
 
-`projectDataSourceRuntimeValues({ snapshot, realtimeByConnectionId, hostBindingValues })` 返回四组数据，调用 `stage.setBindingValues(bindingValues, nodeBindingValues, nodeEnumLabels, pipeBindingValues)` 时按此顺序完整传入。
+`projectDataSourceRuntimeValues({ snapshot, realtimeByConnectionId, hostScopedBindingValues, hostBindingValues })` 返回四组画布数据和诊断列表 `ambiguousBindingKeys`。调用 `stage.setBindingValues(bindingValues, nodeBindingValues, nodeEnumLabels, pipeBindingValues)` 时按此顺序完整传入。
 
-1. `bindingValues` 以宿主推送为基础叠加实时值。扁平键 `deviceId:propertyId` 无法区分同名设备。
+1. `bindingValues` 保留无歧义的扁平键 `deviceId:propertyId`。多条连接对应同一个键时，省略该键，避免最后一条连接覆盖其他来源。
 2. `nodeBindingValues[nodeId]` 仅叠加所属连接的读数。接口返回的值（包括 `null`）优先于宿主同名键。
 3. `nodeEnumLabels[nodeId]` 提供匹配当前值的枚举文案，测点优先显示该文案。
 4. `pipeBindingValues[pipeNodeId]` 分别解析 `flowBinding`、`flowSpeedBinding` 的连接、设备和字段。方向使用原始值严格匹配，反向优先。速度只接受有限数字，单位为 px/s，超过上限按上限播放。
@@ -176,7 +176,24 @@ export interface DataDeviceRealtimeItem {
 
 选定设备后按需读取一次 `deviceRealtime`。运行状态在前，其后依次为 `data[]` 中的字段，显示名称、样例值、单位或枚举文案。读取失败时可重试。新设备有有效样例却缺少原字段时保留测点，提示更换或删除。
 
-`collectRequiredBindingKeys(doc)` 收集组件测点与管道方向、速度的扁平键。宿主推送只提供值。设备和字段清单始终来自两项标准接口。同名设备需要不同读数时，请由各自连接返回。
+宿主推送只提供运行值，不产生候选设备或字段，也不进入文档。宿主用 `collectRequiredBindingSources(doc)` 获取按连接去重的需求，换图或换绑后重新计算。旧的 `collectRequiredBindingKeys(doc)` 仍可用于无歧义的扁平键。测点、启用的管道方向与跟随数据项的速度共用订阅。使用内置连接时无需另建轮询。
+
+```ts
+const hostScopedBindingValues = [
+  { connectionId: "a", deviceId: "P-01", propertyId: "temp", value: 35 },
+  { connectionId: "b", deviceId: "P-01", propertyId: "temp", value: 85 },
+];
+const projected = projectDataSourceRuntimeValues({
+  snapshot: doc,
+  realtimeByConnectionId,
+  hostScopedBindingValues,
+  hostBindingValues: { "P-01:temp": 50 },
+});
+```
+
+按连接、设备、字段依次查所属接口、宿主完整推送、无歧义的旧扁平键。仅缺项时继续查找，显式 `null`、`0`、`false` 和空字符串均保留。例中接口缺项时两站各取 35、85。若 B 的接口明确返回 `null`，其测点显示 `--`，管道读取 `null`。
+
+完整推送为当前快照，每次替换数组，同一身份重复时最后一条有效值生效。标识须为非空字符串，值可为有限数值、字符串、布尔值或 `null`。请传入含 `nodes` 的完整文档以识别测点和管道引用。扁平键冲突时，`ambiguousBindingKeys` 给出被忽略的宿主键及候选连接，例如 `[{ key: "P-01:temp", connectionIds: ["a", "b"] }]`。可据此改用完整推送。
 
 ## 6. 本地标准 IoT 模拟服务（联调与验收）
 

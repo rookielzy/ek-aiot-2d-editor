@@ -14,7 +14,9 @@ import {
   findBoundNodeIdsByDevice,
   listNodeDeviceBindings,
   projectDataSourceRuntimeValues,
+  type AmbiguousBindingKey,
   type BindingValues,
+  type ScopedBindingValue,
   type CoreDataService,
   type DataCredentialDescriptor,
   type DataRequestExecutor,
@@ -33,6 +35,7 @@ export interface UseDataSourcesServiceOptions {
   readonly store: EditorStore;
   readonly mode: () => EditorModeType;
   readonly hostBindingValues: () => BindingValues;
+  readonly hostScopedBindingValues: () => readonly ScopedBindingValue[] | undefined;
   readonly executor: () => DataRequestExecutor | null | undefined;
   readonly credentials: () => readonly DataCredentialDescriptor[] | undefined;
   readonly authRevision: () => number | string | undefined;
@@ -44,6 +47,7 @@ export interface UseDataSourcesServiceResult {
   readonly state: Readonly<Ref<DataServiceState>>;
   readonly revision: ComputedRef<string>;
   readonly credentials: ComputedRef<readonly DataCredentialDescriptor[]>;
+  readonly ambiguousBindingKeys: ComputedRef<readonly AmbiguousBindingKey[]>;
   readonly resolvedBindingValues: ComputedRef<BindingValues>;
   readonly resolvedNodeBindingValues: ComputedRef<NodeBindingValues | undefined>;
   readonly resolvedNodeEnumLabels: ComputedRef<NodeBindingEnumLabels | undefined>;
@@ -162,6 +166,7 @@ export function useDataSourcesService(
     if (options.mode() !== EditorMode.DISPLAY) {
       return {
         bindingValues: hostValues,
+        ambiguousBindingKeys: [],
         nodeBindingValues: undefined as NodeBindingValues | undefined,
         nodeEnumLabels: undefined as NodeBindingEnumLabels | undefined,
         pipeBindingValues: undefined as PipeBindingValues | undefined,
@@ -173,12 +178,14 @@ export function useDataSourcesService(
       snapshot: { dataSources: store.dataSources, nodes: store.nodes },
       realtimeByConnectionId: realtime.states,
       hostBindingValues: hostValues,
+      hostScopedBindingValues: options.hostScopedBindingValues(),
     });
     const hasNodeValues = Object.keys(projected.nodeBindingValues).length > 0;
     const hasEnumLabels = Object.keys(projected.nodeEnumLabels).length > 0;
     const hasPipeValues = Object.keys(projected.pipeBindingValues).length > 0;
     return {
       bindingValues: projected.bindingValues,
+      ambiguousBindingKeys: projected.ambiguousBindingKeys,
       nodeBindingValues: hasNodeValues ? projected.nodeBindingValues : undefined,
       nodeEnumLabels: hasEnumLabels ? projected.nodeEnumLabels : undefined,
       pipeBindingValues: hasPipeValues ? projected.pipeBindingValues : undefined,
@@ -212,6 +219,7 @@ export function useDataSourcesService(
     state,
     revision,
     credentials,
+    ambiguousBindingKeys: computed(() => projectedRuntime.value.ambiguousBindingKeys),
     resolvedBindingValues,
     resolvedNodeBindingValues,
     resolvedNodeEnumLabels,

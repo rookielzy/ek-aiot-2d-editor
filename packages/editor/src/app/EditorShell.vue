@@ -44,7 +44,7 @@ import {
   type EditorLayout as EditorLayoutValue,
   type EditorMode as EditorModeValue,
 } from "../types/interaction";
-import type { BindingValues } from "../types/runtime";
+import type { AmbiguousBindingKey, BindingValues, ScopedBindingValue } from "../types/runtime";
 import {
   EditorLocale,
   EditorThemeMode,
@@ -114,6 +114,7 @@ const props = withDefaults(
     layout?: EditorLayoutValue | null;
     hotkeys?: boolean;
     bindingValues?: BindingValues;
+    scopedBindingValues?: readonly ScopedBindingValue[];
     dataRequestExecutor?: DataRequestExecutor | null;
     dataCredentials?: readonly DataCredentialDescriptor[];
     dataAuthRevision?: number | string;
@@ -138,6 +139,7 @@ const props = withDefaults(
     layout: null,
     hotkeys: true,
     bindingValues: () => ({}),
+    scopedBindingValues: undefined,
     dataRequestExecutor: null,
     dataCredentials: () => [],
     dataAuthRevision: 0,
@@ -160,6 +162,7 @@ defineSlots<{ propertiesExtension?: (context: EditorShellContext) => unknown }>(
 const agentComposerState = reactive({ draft: "", sending: false });
 
 const emit = defineEmits<{
+  (e: "binding-ambiguities", issues: readonly AmbiguousBindingKey[]): void;
   (e: "agent-diagnostic", diagnostic: AgentDiagnostic): void;
   (e: "update:panels", panels: Required<EditorShellPanels>): void;
 }>();
@@ -435,11 +438,20 @@ const dataSourcesRuntime = useDataSourcesService({
   store,
   mode: () => props.mode,
   hostBindingValues: () => props.bindingValues,
+  hostScopedBindingValues: () => props.scopedBindingValues,
   executor: () => props.dataRequestExecutor,
   credentials: () => props.dataCredentials,
   authRevision: () => props.dataAuthRevision,
   maxResponseBytes: () => props.dataMaxResponseBytes,
 });
+watch(
+  dataSourcesRuntime.ambiguousBindingKeys,
+  (issues, previous) => {
+    if (JSON.stringify(issues) !== JSON.stringify(previous ?? []))
+      emit("binding-ambiguities", issues);
+  },
+  { immediate: true },
+);
 const connectionCount = computed(() => Object.keys(store.dataSources.connections).length);
 const showLeftPanel = computed(
   () =>

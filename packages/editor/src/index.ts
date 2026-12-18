@@ -26,6 +26,9 @@ export type {
   SnappingConfig,
 } from "./types/interaction";
 export type {
+  AmbiguousBindingKey,
+  BindingSource,
+  ScopedBindingValue,
   BindingRuntimeValue,
   BindingValues,
   NodeBindingEnumLabels,
@@ -230,7 +233,10 @@ export type {
   ResolvedEditorAgentConfig,
 } from "./app/agent";
 
-export { collectRequiredBindingKeys } from "./runtime/requiredBindingKeys";
+export {
+  collectRequiredBindingKeys,
+  collectRequiredBindingSources,
+} from "./runtime/requiredBindingKeys";
 
 export {
   CoreDataService,

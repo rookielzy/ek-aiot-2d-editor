@@ -1,14 +1,17 @@
 import type { CoreDataService } from "./service";
 import type { EditBindingOverlaysPayload } from "../stage/createStage/publicTypes";
 import type { DeepReadonly } from "../commands/types";
-import { isProtocolV1BindingKey } from "../runtime/bindingKey";
+import { isProtocolV1BindingKey, parseBindingKey } from "../runtime/bindingKey";
 import type {
+  AmbiguousBindingKey,
   BindingRuntimeValue,
+  BindingSource,
   BindingValues,
   NodeBindingEnumLabels,
   NodeBindingValues,
   PipeBindingValues,
   PipeRuntimeValues,
+  ScopedBindingValue,
 } from "../types/runtime";
 import type { DataBindingItem, NodeInstance, PipeDataFieldBinding } from "../types/schema";
 import type { DataDeviceRealtimeState } from "./device-realtime";
@@ -25,9 +28,11 @@ export interface ProjectDataSourceRuntimeValuesInput {
     | Readonly<Record<string, DataDeviceRealtimeState>>;
   readonly getRealtimeState?: (connectionId: string) => DataDeviceRealtimeState | undefined;
   readonly hostBindingValues?: BindingValues;
+  readonly hostScopedBindingValues?: readonly ScopedBindingValue[];
 }
 
 export interface ProjectedDataSourceRuntimeValues {
+  readonly ambiguousBindingKeys: readonly AmbiguousBindingKey[];
   readonly bindingValues: BindingValues;
   readonly nodeBindingValues: NodeBindingValues;
   readonly nodeEnumLabels: NodeBindingEnumLabels;
@@ -125,146 +130,146 @@ function defineSafeProperty<T, V extends T>(
   });
 }
 
-function resolvePipeBindingValue(
-  input: ProjectDataSourceRuntimeValuesInput,
-  binding: DeepReadonly<PipeDataFieldBinding>,
-  hostValues: BindingValues | undefined,
-): BindingRuntimeValue | undefined {
-  const state = resolveRealtimeState(input, binding.connectionId);
-  const device =
-    state &&
-    state.status === "ready" &&
-    Object.prototype.hasOwnProperty.call(state.recordsByDeviceId, binding.deviceId)
-      ? state.recordsByDeviceId[binding.deviceId]
-      : undefined;
+type Device = Pick<BindingSource, "connectionId" | "deviceId">;
 
-  if (device) {
-    if (binding.propertyId === DATA_DEVICE_RUNNING_STATUS_KEY) {
-      return device.runningStatus;
-    }
-    const field = device.data.find((entry) => entry.key === binding.propertyId);
-    if (field !== undefined) {
-      return field.value;
-    }
-  }
-
-  if (hostValues) {
-    const hostKey = `${binding.deviceId}:${binding.propertyId}`;
-    if (Object.prototype.hasOwnProperty.call(hostValues, hostKey)) {
-      return hostValues[hostKey];
-    }
-  }
-
-  return undefined;
+function isScopedReading(reading: ScopedBindingValue): boolean {
+  if (
+    !reading ||
+    ![reading.connectionId, reading.deviceId, reading.propertyId].every(
+      (id) => typeof id === "string" && id.trim().length > 0,
+    )
+  )
+    return false;
+  const { value } = reading;
+  return (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value))
+  );
 }
 
-/**
- * Projects `deviceRealtime` channel snapshots + optional host `bindingValues`
- * into flat `bindingValues`, node-scoped `nodeBindingValues` (isolating
- * same-`deviceId` devices across connections), node-scoped `nodeEnumLabels`
- * (human-readable labels for text overlays), and pipe-scoped `pipeBindingValues`
- * (isolating pipe flow/speed bindings across connections).
- */
+/** Resolve a single snapshot for both measurement overlays and pipe inputs. */
 export function projectDataSourceRuntimeValues(
   input: ProjectDataSourceRuntimeValuesInput,
 ): ProjectedDataSourceRuntimeValues {
-  const bindingValues: BindingValues = {};
-  const hostValues = input.hostBindingValues;
-  if (hostValues) {
-    for (const key of Object.keys(hostValues)) {
-      defineSafeProperty(bindingValues, key, hostValues[key]!);
+  const bindingValues = { ...input.hostBindingValues };
+  const ambiguousBindingKeys: AmbiguousBindingKey[] = [];
+  const sources = new Map<string, Set<string>>();
+  const devices = new Map<string, { values: BindingValues; labels: Record<string, string> }>();
+
+  function resolveDevice({ connectionId, deviceId }: Device) {
+    const id = JSON.stringify([connectionId, deviceId]);
+    let device = devices.get(id);
+    if (!device) {
+      device = { values: {}, labels: {} };
+      devices.set(id, device);
     }
+    return device;
   }
 
+  function register(device: Device, propertyId: string) {
+    const key = `${device.deviceId}:${propertyId}`;
+    if (!isProtocolV1BindingKey(key)) return;
+    const ids = sources.get(key) ?? new Set<string>();
+    ids.add(device.connectionId);
+    sources.set(key, ids);
+    return key;
+  }
+
+  const { bindings } = input.snapshot.dataSources;
+  for (const node of input.snapshot.nodes ?? []) {
+    const binding = Object.prototype.hasOwnProperty.call(bindings, node.id)
+      ? bindings[node.id]
+      : undefined;
+    if (binding) {
+      for (const point of node.businessData.dataBindings) register(binding, point.propertyId);
+    }
+    const geometry = node.geometryData;
+    if (geometry?.kind !== "pipe_path") continue;
+    if (geometry.flowBinding) register(geometry.flowBinding, geometry.flowBinding.propertyId);
+    if (geometry.flowSpeedBinding)
+      register(geometry.flowSpeedBinding, geometry.flowSpeedBinding.propertyId);
+  }
+
+  function setReading(
+    device: Device,
+    propertyId: string,
+    value: BindingRuntimeValue,
+    label?: string,
+  ) {
+    const { values, labels } = resolveDevice(device);
+    defineSafeProperty(values, propertyId, value);
+    if (label !== undefined) defineSafeProperty(labels, propertyId, label);
+    const key = register(device, propertyId);
+    if (key) defineSafeProperty(bindingValues, key, value);
+  }
+
+  for (const reading of input.hostScopedBindingValues ?? []) {
+    if (!isScopedReading(reading)) continue;
+    setReading(reading, reading.propertyId, reading.value);
+  }
   for (const connectionId of collectConnectionIds(input)) {
     const state = resolveRealtimeState(input, connectionId);
     if (!state || state.status !== "ready") continue;
     for (const device of state.records) {
-      const statusKey = `${device.deviceId}:${DATA_DEVICE_RUNNING_STATUS_KEY}`;
-      if (isProtocolV1BindingKey(statusKey)) {
-        defineSafeProperty(bindingValues, statusKey, device.runningStatus);
-      }
-      for (const field of device.data) {
-        if (field.key === DATA_DEVICE_RUNNING_STATUS_KEY) continue;
-        const key = `${device.deviceId}:${field.key}`;
-        if (isProtocolV1BindingKey(key)) {
-          defineSafeProperty(bindingValues, key, field.value);
-        }
-      }
-    }
-  }
-
-  const nodeBindingValues: Record<string, Readonly<Record<string, BindingRuntimeValue>>> = {};
-  const nodeEnumLabels: Record<string, Readonly<Record<string, string>>> = {};
-
-  const hostKeysByDeviceId = new Map<string, Array<{ prop: string; value: BindingRuntimeValue }>>();
-  if (hostValues) {
-    for (const key of Object.keys(hostValues)) {
-      const separator = key.indexOf(":");
-      if (separator <= 0 || separator === key.length - 1) continue;
-      const deviceId = key.slice(0, separator);
-      const prop = key.slice(separator + 1);
-      let entries = hostKeysByDeviceId.get(deviceId);
-      if (!entries) {
-        entries = [];
-        hostKeysByDeviceId.set(deviceId, entries);
-      }
-      entries.push({ prop, value: hostValues[key]! });
-    }
-  }
-
-  const sortedNodeIds = Object.keys(input.snapshot.dataSources.bindings).sort((left, right) =>
-    left.localeCompare(right),
-  );
-  for (const nodeId of sortedNodeIds) {
-    const binding = input.snapshot.dataSources.bindings[nodeId];
-    if (!binding) continue;
-
-    // Emit an authoritative entry for every bound node (even when its connection is
-    // non-ready or lacks the device) so stage rendering never falls back to another
-    // connection's values in flat `bindingValues`.
-    const values: Record<string, BindingRuntimeValue> = {};
-    const hostEntries = hostKeysByDeviceId.get(binding.deviceId);
-    if (hostEntries) {
-      for (const entry of hostEntries) {
-        defineSafeProperty(values, entry.prop, entry.value);
-      }
-    }
-
-    const state = resolveRealtimeState(input, binding.connectionId);
-    const device =
-      state &&
-      state.status === "ready" &&
-      Object.prototype.hasOwnProperty.call(state.recordsByDeviceId, binding.deviceId)
-        ? state.recordsByDeviceId[binding.deviceId]
-        : undefined;
-
-    if (device) {
-      defineSafeProperty(values, DATA_DEVICE_RUNNING_STATUS_KEY, device.runningStatus);
-      const labels: Record<string, string> = {};
+      const source = { connectionId, deviceId: device.deviceId };
       const statusLabel = device.runningStatusEnum.find(
         (entry) => entry.value === device.runningStatus,
       )?.desc;
-      if (statusLabel !== undefined) {
-        defineSafeProperty(labels, DATA_DEVICE_RUNNING_STATUS_KEY, statusLabel);
-      }
-
+      setReading(source, DATA_DEVICE_RUNNING_STATUS_KEY, device.runningStatus, statusLabel);
       for (const field of device.data) {
         if (field.key === DATA_DEVICE_RUNNING_STATUS_KEY) continue;
-        defineSafeProperty(values, field.key, field.value);
-        if (field.value !== null && field.valueEnum) {
-          const enumLabel = field.valueEnum.find((entry) => entry.value === field.value)?.desc;
-          if (enumLabel !== undefined) {
-            defineSafeProperty(labels, field.key, enumLabel);
-          }
-        }
-      }
-
-      if (Object.keys(labels).length > 0) {
-        defineSafeProperty(nodeEnumLabels, nodeId, labels);
+        const label =
+          field.value === null
+            ? undefined
+            : field.valueEnum?.find((entry) => entry.value === field.value)?.desc;
+        setReading(source, field.key, field.value, label);
       }
     }
+  }
 
+  // Older callers may provide device bindings without the nodes or their field lists.
+  const boundDevices = new Map<string, Set<string>>();
+  for (const { deviceId, connectionId } of Object.values(bindings)) {
+    const ids = boundDevices.get(deviceId) ?? new Set<string>();
+    ids.add(connectionId);
+    boundDevices.set(deviceId, ids);
+  }
+  for (const [key, value] of Object.entries(input.hostBindingValues ?? {})) {
+    const parsed = parseBindingKey(key);
+    if (!parsed) continue;
+    const { deviceId, propertyId } = parsed;
+    const ids = sources.get(key) ?? boundDevices.get(deviceId);
+    if (!ids) continue;
+    if (ids.size > 1) {
+      ambiguousBindingKeys.push({ key, connectionIds: [...ids].sort() });
+      delete bindingValues[key];
+      continue;
+    }
+    for (const connectionId of ids) {
+      const { values } = resolveDevice({ connectionId, deviceId });
+      if (!Object.prototype.hasOwnProperty.call(values, propertyId))
+        defineSafeProperty(values, propertyId, value);
+    }
+  }
+  for (const [key, ids] of sources) {
+    if (ids.size > 1) delete bindingValues[key];
+  }
+
+  const nodeBindingValues: Record<string, Readonly<BindingValues>> = {};
+  const nodeEnumLabels: Record<string, Readonly<Record<string, string>>> = {};
+  function resolvePipeBindingValue(binding: DeepReadonly<PipeDataFieldBinding>) {
+    const { values } = resolveDevice(binding);
+    return Object.prototype.hasOwnProperty.call(values, binding.propertyId)
+      ? values[binding.propertyId]
+      : undefined;
+  }
+
+  for (const [nodeId, binding] of Object.entries(input.snapshot.dataSources.bindings)) {
+    const { values, labels } = resolveDevice(binding);
+    if (Object.keys(labels).length) defineSafeProperty(nodeEnumLabels, nodeId, labels);
+    // Even an empty entry prevents the stage from borrowing another connection's value.
     defineSafeProperty(nodeBindingValues, nodeId, values);
   }
 
@@ -280,11 +285,11 @@ export function projectDataSourceRuntimeValues(
 
       const entry: { flow?: BindingRuntimeValue; speed?: BindingRuntimeValue } = {};
       if (geometry.flowBinding) {
-        const flowValue = resolvePipeBindingValue(input, geometry.flowBinding, hostValues);
+        const flowValue = resolvePipeBindingValue(geometry.flowBinding);
         if (flowValue !== undefined) entry.flow = flowValue;
       }
       if (geometry.flowSpeedBinding) {
-        const speedValue = resolvePipeBindingValue(input, geometry.flowSpeedBinding, hostValues);
+        const speedValue = resolvePipeBindingValue(geometry.flowSpeedBinding);
         if (speedValue !== undefined) entry.speed = speedValue;
       }
       defineSafeProperty(pipeBindingValues, node.id, entry);
@@ -293,6 +298,7 @@ export function projectDataSourceRuntimeValues(
 
   return {
     bindingValues,
+    ambiguousBindingKeys,
     nodeBindingValues,
     nodeEnumLabels,
     pipeBindingValues,

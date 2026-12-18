@@ -1,3 +1,4 @@
+import { stationDocument, stationReadings } from "../../../../test-support/scopedReadingsFixture";
 import { pipeResponse } from "../../../../test-support/pipeFixture";
 import { measurementResponse } from "../../../../test-support/measurementFixture";
 import { createUuid } from "@ek-aiot/uuid";
@@ -11,6 +12,8 @@ import {
   createDefaultCanvasConfig,
   type CreateStageOptions,
   type BindingValues,
+  type AmbiguousBindingKey,
+  type ScopedBindingValue,
   type DataRequestExecutor,
   type EditorDocument,
   type EditorModeType,
@@ -143,6 +146,8 @@ async function mountRuntimeShell(options: {
   locale?: "zh-CN" | "en-US";
   mode?: EditorModeType;
   bindingValues?: BindingValues;
+  scopedBindingValues?: readonly ScopedBindingValue[];
+  onBindingAmbiguities?: (issues: readonly AmbiguousBindingKey[]) => void;
   dataRequestExecutor?: DataRequestExecutor | null;
   dataAuthRevision?: number | string;
 }) {
@@ -169,6 +174,7 @@ async function mountRuntimeShell(options: {
     locale: options.locale ?? ("en-US" as const),
     mode: options.mode ?? EditorMode.EDIT,
     layout: EditorLayout.FULL,
+    scopedBindingValues: options.scopedBindingValues,
     bindingValues: options.bindingValues ?? ({} as BindingValues),
     dataRequestExecutor: options.dataRequestExecutor ?? null,
     dataAuthRevision: options.dataAuthRevision as number | string | undefined,
@@ -185,6 +191,8 @@ async function mountRuntimeShell(options: {
           mode: propsState.mode,
           layout: propsState.layout,
           bindingValues: propsState.bindingValues,
+          scopedBindingValues: propsState.scopedBindingValues,
+          onBindingAmbiguities: options.onBindingAmbiguities,
           dataRequestExecutor: propsState.dataRequestExecutor,
           dataAuthRevision: propsState.dataAuthRevision,
         },
@@ -1031,6 +1039,62 @@ describe("Device binding and realtime data", () => {
 });
 
 describe("Display-mode realtime sync, Stage bridge, dataService facet, and copy toast", () => {
+  it("isolates scoped readings across display instances and connection changes without extra requests", async () => {
+    function documentForStations(reverse = false) {
+      const doc = createReadyDocument();
+      doc.dataSources.connections = {
+        a: { ...doc.dataSources.connections["conn-a"]!, id: "a" },
+        b: { ...doc.dataSources.connections["conn-b"]!, id: "b" },
+      };
+      return stationDocument(doc, doc.nodes[0]!, reverse);
+    }
+    const executor = vi.fn<DataRequestExecutor>(async () => ({
+      status: 200,
+      contentType: "application/json",
+      body: "[]",
+    }));
+    const onBindingAmbiguities = vi.fn();
+    const ui = await mountRuntimeShell({
+      doc: documentForStations(),
+      mode: EditorMode.DISPLAY,
+      scopedBindingValues: stationReadings,
+      bindingValues: { "P-01:temp": 50 },
+      onBindingAmbiguities,
+      dataRequestExecutor: executor,
+    });
+    const peer = await mountRuntimeShell({
+      doc: documentForStations(),
+      mode: EditorMode.DISPLAY,
+      scopedBindingValues: [{ ...stationReadings[0]!, value: 7 }],
+    });
+    const latest = (stage: StageHandle) => {
+      const calls = vi.mocked(stage.setBindingValues).mock.calls;
+      return calls[calls.length - 1]!;
+    };
+    try {
+      await flushAsync();
+      expect(latest(ui.stage)[1]).toEqual({ "pump-0": { temp: 35 }, "pump-1": { temp: 85 } });
+      expect(latest(ui.stage)[3]).toEqual({ pipe: { flow: 35, speed: 85 } });
+      expect(onBindingAmbiguities).toHaveBeenLastCalledWith([
+        { key: "P-01:temp", connectionIds: ["a", "b"] },
+      ]);
+      ui.propsState.scopedBindingValues = [stationReadings[1]!];
+      await flushAsync();
+      expect(latest(ui.stage)[1]?.["pump-0"]).toEqual({});
+      expect(latest(ui.stage)[3]).toEqual({ pipe: { speed: 85 } });
+      expect(executor).toHaveBeenCalledTimes(2);
+      ui.store.resetDocument(documentForStations(true), "test");
+      await flushAsync();
+      expect(latest(ui.stage)[1]).toEqual({ "pump-0": { temp: 85 }, "pump-1": {} });
+      expect(latest(ui.stage)[3]).toEqual({ pipe: { flow: 85 } });
+      expect(latest(peer.stage)[1]).toEqual({ "pump-0": { temp: 7 }, "pump-1": {} });
+      expect(latest(peer.stage)[3]).toEqual({ pipe: { flow: 7 } });
+    } finally {
+      ui.dispose();
+      peer.dispose();
+    }
+  });
+
   it("subscribes strictly in DISPLAY mode with multi-connection same-deviceId isolation, resumes on authRevision, restores host values on exit, and never feeds ObservedBindingIndex", async () => {
     const doc = createReadyDocument();
     // Both node-a and node-b share the SAME deviceId "shared-pump" on different connections!
