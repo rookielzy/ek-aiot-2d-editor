@@ -703,8 +703,7 @@ function ReactEditorShellContent({
     typeof action.disabled === "function" ? action.disabled(context) : Boolean(action.disabled);
   const propertyExtension = renderPropertiesExtension?.(extensionContext);
 
-  // Strictly in DISPLAY mode: subscribe to deviceRealtime for bound connections
-  // plus connections with deviceRealtime when any pipe has live flow bindings.
+  // Subscribe only to sources referenced by device, direction or speed bindings.
   const activeRealtimeConnectionIds = useMemo<readonly string[]>(() => {
     if (shellMode !== EditorMode.DISPLAY) return [];
     return collectBoundDataConnectionIds(snapshot.document);

@@ -20,6 +20,7 @@ import { NodeAppearancePanel } from "./node/NodeAppearancePanel";
 import { NodeBusinessPanel } from "./node/NodeBusinessPanel";
 import { NodeGeometryPanel } from "./node/NodeGeometryPanel";
 import { NodeIdentityPanel } from "./node/NodeIdentityPanel";
+import { PipeDataPanel } from "./node/PipeDataPanel";
 import { PipeStylePanel } from "./node/PipeStylePanel";
 import { VisualConnectionPromotionPanel } from "./node/VisualConnectionPromotionPanel";
 import { ConnectionRoutePanel } from "./node/ConnectionRoutePanel";
@@ -91,13 +92,13 @@ function NodeTabs({
       </TabsList>
       <TabsContent value="data" className="ek-property-stack">
         {renderType === "pipe_path" ? (
-          <PipeStylePanel {...common} tab="data" />
+          <PipeDataPanel {...common} />
         ) : (
           <NodeBusinessPanel {...common} selectedBinding={selectedBinding ?? null} />
         )}
       </TabsContent>
       <TabsContent value="style" className="ek-property-stack">
-        {renderType === "pipe_path" ? <PipeStylePanel {...common} tab="style" /> : null}
+        {renderType === "pipe_path" ? <PipeStylePanel {...common} /> : null}
         {node.type === "pipe_path" ? <VisualConnectionPromotionPanel {...common} /> : null}
         <NodeAppearancePanel {...common} renderType={renderType} />
         <NodeGeometryPanel {...common} renderType={renderType} />

@@ -69,7 +69,7 @@ function boundObjectLabel(msg: DataSourcesMessages, count: number): string {
   return formatMessage(count === 1 ? msg.boundObjectsOne : msg.boundObjectsOther, { count });
 }
 
-function dataDisplayLabel(msg: DataSourcesMessages, count: number): string {
+function pipeBindingsLabel(msg: DataSourcesMessages, count: number): string {
   return formatMessage(count === 1 ? msg.dataDisplaysOne : msg.dataDisplaysOther, { count });
 }
 
@@ -146,13 +146,9 @@ function ConnectionRow({
         <span>{connection.referenced ? msg.referenced : msg.unreferenced}</span>
       </div>
       <small className="ek-editor-react__ds-connection-usage">
-        {boundObjectLabel(msg, connection.bindingCount)}
+        {boundObjectLabel(msg, connection.bindingCount)} ·{" "}
+        {pipeBindingsLabel(msg, connection.pipeBindingCount)}
       </small>
-      {connection.pipeBindingCount > 0 ? (
-        <small className="ek-editor-react__ds-connection-usage">
-          {dataDisplayLabel(msg, connection.pipeBindingCount)}
-        </small>
-      ) : null}
       {boundNodeNames.length > 0 ? (
         <small className="ek-editor-react__ds-connection-usage">
           {formatMessage(msg.appliedTo, { names: boundNodeNames.join(", ") })}
@@ -276,12 +272,16 @@ function DataSourcesSession({ service, messages: msg, onModalOpenChange }: DataS
   const boundNodeNames = useMemo(
     () =>
       new Map(
-        visibleConnections.map((connection) => [
-          connection.id,
-          buildDataConnectionReferenceModel(snapshot.document, connection.id).bindings.map(
-            (binding) => binding.nodeName,
-          ),
-        ]),
+        visibleConnections.map((connection) => {
+          const { bindings, pipeBindings } = buildDataConnectionReferenceModel(
+            snapshot.document,
+            connection.id,
+          );
+          const names = new Map(
+            [...bindings, ...pipeBindings].map((binding) => [binding.nodeId, binding.nodeName]),
+          );
+          return [connection.id, [...names.values()]] as const;
+        }),
       ),
     [snapshot.document, visibleConnections],
   );

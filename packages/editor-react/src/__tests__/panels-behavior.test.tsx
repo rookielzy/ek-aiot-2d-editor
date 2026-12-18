@@ -862,7 +862,8 @@ describe("React sidebar panels behavior", () => {
     expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("样式");
     await click(container.querySelector('button[role="tab"]'));
     const flowCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find(
-      (input) => input.previousSibling?.textContent === "流向动画",
+      (input) =>
+        input.previousSibling?.textContent === DEFAULT_REACT_EDITOR_MESSAGES.pipeStyle.flowEnabled,
     );
     if (!(flowCheckbox instanceof HTMLInputElement)) throw new Error("Missing flow checkbox");
     await click(flowCheckbox);

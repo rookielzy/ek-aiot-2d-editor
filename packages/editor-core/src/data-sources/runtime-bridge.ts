@@ -344,17 +344,17 @@ export interface MeasurementField {
   readonly sample: string;
 }
 
-function projectMeasurementFields(
+export function projectDeviceFields(
   device: DataDeviceRealtimeItem | null | undefined,
   runningStatusLabel: string,
-): MeasurementField[] {
+) {
   if (!device) return [];
   return discoverDeviceRealtimeProperties(device).map((field) => {
     const label = field.source === "runningStatus" ? runningStatusLabel : field.label.trim();
     const unit = field.unit?.trim() ?? "";
     const entry = field.enumEntries.find((item) => item.value === field.value);
     const sample = [entry?.desc ?? field.value ?? "--", unit].join(" ").trim();
-    return { key: field.key, label, unit, sample };
+    return { ...field, label, unit, sample };
   });
 }
 
@@ -367,7 +367,7 @@ export function projectMeasurementPoints(
   search: string,
   selectedId?: string,
 ) {
-  const fields = projectMeasurementFields(device, runningStatusLabel);
+  const fields = projectDeviceFields(device, runningStatusLabel);
   const byKey = new Map(fields.map((field) => [field.key, field]));
   const attached = new Map<string, Point[]>();
   const missing: Point[] = [];

@@ -373,7 +373,7 @@ export const ZH_CN_DATA_SOURCES_MESSAGES: DataSourcesMessages = {
     "headers-invalid": "连接请求头无效。",
     "header-reserved": "认证请求头不能作为公共请求头。",
     "connection-not-found": "连接不存在。",
-    "connection-in-use": "数据源正在被使用，请先移除引用它的设备绑定或数据展示卡片。",
+    "connection-in-use": "数据源正在被使用，请先移除引用它的设备绑定或管道绑定。",
     "command-failed": "无法保存连接：{detail}",
     "endpoint-invalid": "接口配置无效。{detail}",
   },
@@ -580,7 +580,7 @@ export const EN_US_DATA_SOURCES_MESSAGES: DataSourcesMessages = {
     "header-reserved": "Authentication headers cannot be set as public or query headers.",
     "connection-not-found": "Connection not found.",
     "connection-in-use":
-      "Data source is in use. Remove its device bindings or data display cards first.",
+      "Data source is in use. Remove its device bindings or pipe bindings first.",
     "command-failed": "Could not save the connection: {detail}",
     "endpoint-invalid": "Invalid endpoint configuration. {detail}",
   },

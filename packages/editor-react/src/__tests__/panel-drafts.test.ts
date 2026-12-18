@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { parsePipeFlowValueList } from "../hooks/usePipeStyleDraft";
+import { parsePipeFlowValues } from "@ek-aiot/2d-editor-core";
 import { MaterialMergeStrategy, resolveReactEditorMaterials } from "../materials/resolve";
 import { createBuiltinMaterials } from "../materials";
 
 describe("panel draft helpers", () => {
-  it("parsePipeFlowValueList 支持英文/中文逗号，并转换 boolean/number/string", () => {
-    expect(parsePipeFlowValueList("true, false，1, open")).toEqual([true, false, 1, "open"]);
+  it("parsePipeFlowValues 支持英文/中文逗号，并转换 boolean/number/string", () => {
+    expect(parsePipeFlowValues("true, false，1, open")).toEqual([true, false, 1, "open"]);
   });
 
   it("resolveReactEditorMaterials 支持 append 覆盖、replace 只保留宿主物料且 clone 输入", () => {

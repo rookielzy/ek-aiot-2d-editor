@@ -52,12 +52,13 @@ const boundNodeNames = computed(() => {
   void store.documentRevision;
   const snapshot = { dataSources: store.dataSources, nodes: store.nodes };
   return new Map(
-    visibleConnections.value.map((connection) => [
-      connection.id,
-      buildDataConnectionReferenceModel(snapshot, connection.id).bindings.map(
-        (binding) => binding.nodeName,
-      ),
-    ]),
+    visibleConnections.value.map((connection) => {
+      const { bindings, pipeBindings } = buildDataConnectionReferenceModel(snapshot, connection.id);
+      const names = new Map(
+        [...bindings, ...pipeBindings].map((binding) => [binding.nodeId, binding.nodeName]),
+      );
+      return [connection.id, [...names.values()]] as const;
+    }),
   );
 });
 
@@ -252,7 +253,7 @@ function boundObjectsLabel(count: number): string {
   });
 }
 
-function dataDisplaysLabel(count: number): string {
+function pipeBindingsLabel(count: number): string {
   return formatMessage(count === 1 ? msg.value.dataDisplaysOne : msg.value.dataDisplaysOther, {
     count,
   });
@@ -377,10 +378,10 @@ function hasEndpoint(connectionId: string, kind: DataDeviceEndpointKind): boolea
           </div>
 
           <div class="ek-ds-usage">
-            <span>{{ boundObjectsLabel(connection.bindingCount) }}</span>
-            <span v-if="connection.pipeBindingCount > 0">
-              {{ dataDisplaysLabel(connection.pipeBindingCount) }}
-            </span>
+            <span
+              >{{ boundObjectsLabel(connection.bindingCount) }} ·
+              {{ pipeBindingsLabel(connection.pipeBindingCount) }}</span
+            >
             <span v-if="(boundNodeNames.get(connection.id)?.length ?? 0) > 0">
               {{
                 formatMessage(msg.appliedTo, {

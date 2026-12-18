@@ -14,6 +14,7 @@ import MultiSelectionPanel from "./MultiSelectionPanel.vue";
 import NodeAppearancePanel from "./node/NodeAppearancePanel.vue";
 import NodeBusinessPanel from "./node/NodeBusinessPanel.vue";
 import NodeGeometryPanel from "./node/NodeGeometryPanel.vue";
+import PipeDataPanel from "./node/PipeDataPanel.vue";
 import PipeStylePanel from "./node/PipeStylePanel.vue";
 import ConnectionRoutePanel from "./node/ConnectionRoutePanel.vue";
 import VisualConnectionPromotionPanel from "./node/VisualConnectionPromotionPanel.vue";
@@ -169,9 +170,9 @@ const selectedMaterialWarning = computed(() => {
           class="ek-property-stack"
         >
           <template v-if="activeTab === 'data'">
-            <PipeStylePanel
+            <PipeDataPanel
               v-if="selectedRenderType === 'pipe_path'"
-              tab="data"
+              :key="selectedNode.id"
               :node="selectedNode"
               :editable="editable"
             />
@@ -193,7 +194,6 @@ const selectedMaterialWarning = computed(() => {
           <template v-if="activeTab === 'style'">
             <PipeStylePanel
               v-if="selectedRenderType === 'pipe_path'"
-              tab="style"
               :node="selectedNode"
               :editable="editable"
             />

@@ -446,8 +446,13 @@ describe("panel control draft lifecycle", () => {
   });
 
   it("pipe text draft submits once and does not bundle a neighboring dirty field", async () => {
+    const doc = createDocument([createPipeNode("pipe")]);
+    doc.dataSources.connections = createBoundDocument().dataSources.connections;
+    const pipe = doc.nodes[0]!.geometryData;
+    if (pipe?.kind === "pipe_path")
+      pipe.flowBinding = { connectionId: "conn-1", deviceId: "pump", propertyId: "state" };
     const controller = createEditorController({
-      initialDocument: createDocument([createPipeNode("pipe")]),
+      initialDocument: doc,
       initialSession: { selectedNodeIds: ["pipe"], materials: createBuiltinMaterials() },
     });
     const patchPipe = vi.spyOn(controller.actions, "patchPipeGeometryStyle");

@@ -1,3 +1,4 @@
+import { pipeResponse } from "../../../../test-support/pipeFixture";
 import { measurementResponse } from "../../../../test-support/measurementFixture";
 import { createUuid } from "@ek-aiot/uuid";
 import { createApp, h, nextTick, reactive, ref } from "vue";
@@ -252,6 +253,128 @@ describe("Device binding and realtime data", () => {
       ui.store.setSelectedNodeIds(["node-a", "node-b"]);
       await nextTick();
       expect(selected()).toBeUndefined();
+    } finally {
+      ui.dispose();
+    }
+  });
+
+  it("binds pipe direction and speed to separate devices with a single ready source", async () => {
+    const executor: DataRequestExecutor = async (request) => ({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(pipeResponse(request.url.endsWith("/devices"))),
+    });
+    const doc = createReadyDocument();
+    delete doc.dataSources.connections["conn-b"];
+    doc.nodes = [
+      {
+        ...doc.nodes[0]!,
+        id: "pipe",
+        name: "Pipe 1",
+        type: "pipe_path",
+        geometryData: {
+          kind: "pipe_path",
+          points: [
+            { x: 0, y: 0 },
+            { x: 100, y: 0 },
+          ],
+          cornerRadius: 0,
+          dashed: false,
+          arrowStart: false,
+          arrowEnd: false,
+          flowEnabled: true,
+        },
+      },
+    ];
+    const ui = await mountRuntimeShell({ doc, dataRequestExecutor: executor });
+    const { container } = ui;
+    try {
+      ui.store.setSelectedNodeIds(["pipe"]);
+      await flushAsync();
+
+      const geometry = () => ui.store.exportDocument().nodes[0]!.geometryData;
+      async function pick(index: number, key: string) {
+        expect(container.querySelector('select[aria-label="Data source"]')).toBeNull();
+        const picker = container.querySelector<HTMLElement>(
+          '.ek-node-tabs [aria-label="Search by device name or ID"]',
+        )!;
+        picker.focus();
+        await flushAsync();
+        container.querySelectorAll<HTMLElement>('.ek-node-tabs [role="option"]')[index]!.click();
+        await flushAsync();
+        const field = container.querySelector<HTMLSelectElement>('select[aria-label="Data item"]')!;
+        expect(field.textContent).toContain("Flow · 42 L/s · Number");
+        field.value = key;
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+        await flushAsync();
+      }
+      await pick(0, "runningStatus");
+      expect(geometry()).toMatchObject({
+        flowBinding: { connectionId: "conn-a", deviceId: "pump", propertyId: "runningStatus" },
+      });
+
+      async function toggle(direction: string, label: string) {
+        const row = container.querySelector<HTMLElement>(
+          '[aria-label="' + direction + ' Values"]',
+        )!;
+        button(row, label).click();
+        await flushAsync();
+      }
+      await toggle("Reverse", "Running");
+      await toggle("Forward", "Running");
+      expect(geometry()).toMatchObject({ flowActiveValues: [1] });
+      expect(geometry()).not.toHaveProperty("flowReverseValues");
+      ui.store.undo();
+      await flushAsync();
+      expect(geometry()).toMatchObject({ flowReverseValues: [1] });
+      expect(geometry()).not.toHaveProperty("flowActiveValues");
+      button(container, "Change").click();
+      await flushAsync();
+      const replacement = container.querySelector<HTMLSelectElement>(
+        'select[aria-label="Data item"]',
+      )!;
+      replacement.value = "on";
+      replacement.dispatchEvent(new Event("change", { bubbles: true }));
+      await flushAsync();
+      await toggle("Forward", "Yes (true)");
+      await toggle("Reverse", "Yes (true)");
+      expect(geometry()).toMatchObject({ flowReverseValues: [true] });
+      expect(geometry()).not.toHaveProperty("flowActiveValues");
+
+      button(container, "Change").click();
+      await flushAsync();
+      const same = container.querySelector<HTMLSelectElement>('select[aria-label="Data item"]')!;
+      same.value = "on";
+      same.dispatchEvent(new Event("change", { bubbles: true }));
+      await flushAsync();
+      expect(geometry()).toMatchObject({ flowReverseValues: [true] });
+      const mode = container.querySelector<HTMLSelectElement>('select[aria-label="Speed Mode"]')!;
+      mode.value = "value";
+      mode.dispatchEvent(new Event("change", { bubbles: true }));
+      await flushAsync();
+      await pick(1, "flow");
+      expect(geometry()).toMatchObject({
+        flowBinding: { deviceId: "pump" },
+        flowSpeedMode: "value",
+        flowSpeedBinding: { connectionId: "conn-a", deviceId: "meter", propertyId: "flow" },
+      });
+      expect(container.textContent).toContain("Plant A / Meter / Flow");
+      button(container, "Data Sources").click();
+      await flushAsync();
+      const panel = container.querySelector<HTMLElement>('[data-panel-view="data"]')!;
+      const remove = panel.querySelector<HTMLButtonElement>('button[aria-label="Delete Plant A"]')!;
+      expect(remove.disabled).toBe(true);
+      expect(remove.title).toContain("pipe bindings");
+      expect(panel.textContent).toContain("0 device bindings · 2 pipe bindings");
+      expect(panel.textContent).toContain("Applied to Pipe 1");
+      button(container, "Clear").click();
+      await flushAsync();
+      expect(panel.textContent).toContain("0 device bindings · 1 pipe binding");
+      expect(geometry()).not.toHaveProperty("flowBinding");
+      expect(geometry()).toHaveProperty("flowSpeedBinding");
+      button(container, "Clear").click();
+      await flushAsync();
+      expect(remove.disabled).toBe(false);
     } finally {
       ui.dispose();
     }
@@ -945,7 +1068,7 @@ describe("Display-mode realtime sync, Stage bridge, dataService facet, and copy 
     }
   });
 
-  it("subscribes ready connections with deviceRealtime in DISPLAY mode when a pipe_path uses structured flowBinding and resets reads on document replace", async () => {
+  it("isolates same-device pipe direction and speed in DISPLAY, skipping unused sources and resetting on replace", async () => {
     const doc = createReadyDocument();
     doc.nodes.push({
       id: "pipe-1",
@@ -963,6 +1086,8 @@ describe("Display-mode realtime sync, Stage bridge, dataService facet, and copy 
         arrowStart: false,
         arrowEnd: false,
         flowEnabled: true,
+        flowSpeedMode: "value",
+        flowSpeedBinding: { connectionId: "conn-b", deviceId: "pump-9", propertyId: "flow" },
         flowBinding: {
           connectionId: "conn-a",
           deviceId: "pump-9",
@@ -971,8 +1096,13 @@ describe("Display-mode realtime sync, Stage bridge, dataService facet, and copy 
       },
       businessData: { dataBindings: [] },
     });
-    // Note: doc.dataSources.bindings is empty! Only pipe_path flowBinding references conn-a / pump-9 / flow.
-    const executor = vi.fn<DataRequestExecutor>(async () => ({
+    doc.dataSources.connections.unused = {
+      ...doc.dataSources.connections["conn-a"]!,
+      id: "unused",
+      name: "Unused",
+      baseUrl: "https://unused.test",
+    };
+    const executor = vi.fn<DataRequestExecutor>(async (request) => ({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify([
@@ -980,7 +1110,15 @@ describe("Display-mode realtime sync, Stage bridge, dataService facet, and copy 
           deviceId: "pump-9",
           runningStatus: 1,
           runningStatusEnum: [{ value: 1, desc: "Running" }],
-          data: [{ key: "flow", desc: "Flow", valueType: "number", value: 42, unit: "m3/h" }],
+          data: [
+            {
+              key: "flow",
+              desc: "Flow",
+              valueType: "number",
+              value: request.url.startsWith("https://a.test/") ? 42 : 88,
+              unit: "m3/h",
+            },
+          ],
         },
       ]),
     }));
@@ -995,7 +1133,11 @@ describe("Display-mode realtime sync, Stage bridge, dataService facet, and copy 
       expect(executor).toHaveBeenCalled();
       const calls = vi.mocked(ui.stage.setBindingValues).mock.calls;
       const latest = calls[calls.length - 1]!;
-      expect(latest[3]).toEqual({ "pipe-1": { flow: 42 } });
+      expect(latest[3]).toEqual({ "pipe-1": { flow: 42, speed: 88 } });
+      expect(executor.mock.calls.map(([request]) => new URL(request.url).host).sort()).toEqual([
+        "a.test",
+        "b.test",
+      ]);
 
       // Replace document (keeping conn-a in EDIT mode) -> resetDeviceReads clears cached realtime state back to idle
       ui.propsState.mode = EditorMode.EDIT;
