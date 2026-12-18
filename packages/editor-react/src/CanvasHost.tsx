@@ -36,6 +36,7 @@ import { getMaterialDragPayload } from "./utils/materialDnd";
 import { syncStageFromControllerSnapshot, type StageSyncAppliedState } from "./utils/stageSync";
 
 export type CanvasHostProps = {
+  motionPaused?: boolean;
   className?: string;
   style?: CSSProperties;
   uiTheme?: StageUiTheme;
@@ -405,6 +406,12 @@ export function CanvasHost(props: CanvasHostProps) {
     underlayRenderer,
     hasResolveUnderlaySrc,
   ]);
+
+  useEffect(() => {
+    if (snapshot.mode === EditorMode.DISPLAY) {
+      stageRef.current?.setMotionPaused(props.motionPaused === true);
+    }
+  }, [snapshot.mode, props.motionPaused, controller, underlayRenderer, hasResolveUnderlaySrc]);
 
   const rootClassName = ["ek-editor-react-canvas-host", props.className].filter(Boolean).join(" ");
 

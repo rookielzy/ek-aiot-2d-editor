@@ -148,6 +148,8 @@ export interface ConnectionPortClarificationCandidate {
 export interface StageHandle {
   stage: Konva.Stage;
   setMode: (mode: EditorModeValue) => void;
+  /** Pause motion for this display session only. Telemetry continues to update. */
+  setMotionPaused: (paused: boolean) => void;
   setTool: (tool: EditorToolValue) => void;
   setSize: (size: StageSize) => void;
   setCanvasConfig: (canvas: CanvasConfig) => void;

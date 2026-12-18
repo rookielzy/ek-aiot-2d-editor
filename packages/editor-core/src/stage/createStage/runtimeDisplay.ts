@@ -10,18 +10,14 @@ import type {
   PipeBindingValues,
 } from "../../types/runtime";
 
+import { resolvePipeFlowVelocity } from "../../runtime/pipeFlow";
+import { createPlaybackClock } from "./playbackClock";
 import { formatBindingRuntimeText } from "../bindingText";
 import type { EditBindingOverlaysPayload } from "./publicTypes";
 import type { NodeRenderRef } from "../types";
 
-const PIPE_FLOW_DEFAULT_SPEED_PX_PER_S = 120;
-const PIPE_FLOW_SPEED_MAX_PX_PER_S = 2000;
-const PIPE_FLOW_MAX_DELTA_MS = 50;
-
-type FlowDirection = -1 | 1;
-type FlowMovement = { direction: FlowDirection; speedPxPerS: number };
-
 export interface RuntimeDisplayHandle {
+  setMotionPaused: (paused: boolean) => void;
   setBindingValues: (
     bindingValues: BindingValues,
     nodeBindingValues?: NodeBindingValues,
@@ -49,6 +45,7 @@ export function createRuntimeDisplay(params: {
   pipeFlowOverlayDash: number[];
 }): RuntimeDisplayHandle {
   let destroyed = false;
+  let paused = false;
   let bindingValues: BindingValues = {};
   let nodeBindingValues: NodeBindingValues | undefined;
   let nodeEnumLabels: NodeBindingEnumLabels | undefined;
@@ -59,63 +56,19 @@ export function createRuntimeDisplay(params: {
     0,
   );
 
-  let flowRaf = 0;
-  let flowLastTs = 0;
-  const movingFlowOverlays = new Map<Konva.Line, FlowMovement>();
-
-  function stopFlowLoop(): void {
-    if (flowRaf) cancelAnimationFrame(flowRaf);
-    flowRaf = 0;
-    flowLastTs = 0;
-    movingFlowOverlays.clear();
-  }
-
-  function startFlowLoop(): void {
-    if (flowRaf) return;
-    flowLastTs = 0;
-    flowRaf = requestAnimationFrame(tickFlow);
-  }
-
-  function tickFlow(ts: number): void {
-    flowRaf = 0;
-    if (destroyed) return;
-    if (params.getMode() !== EditorMode.DISPLAY) return;
-    if (movingFlowOverlays.size === 0) return;
-
-    const deltaMs = flowLastTs ? Math.min(ts - flowLastTs, PIPE_FLOW_MAX_DELTA_MS) : 16;
-    flowLastTs = ts;
-    const delta = deltaMs / 1000;
-
-    for (const [overlay, movement] of movingFlowOverlays) {
-      const offsetStep = movement.speedPxPerS * delta;
-      const direction = movement.direction;
+  const movingFlowOverlays = new Map<Konva.Line, number>();
+  const clock = createPlaybackClock((seconds) => {
+    for (const [overlay, velocity] of movingFlowOverlays) {
+      // Konva moves the dash pattern forward for a decreasing offset.
+      let offset = overlay.dashOffset() - velocity * seconds;
       if (pipeFlowOverlayDashTotal > 0) {
-        let nextOffset = overlay.dashOffset() + direction * offsetStep;
-        nextOffset %= pipeFlowOverlayDashTotal;
-        if (nextOffset < 0) nextOffset += pipeFlowOverlayDashTotal;
-        overlay.dashOffset(nextOffset);
-      } else {
-        overlay.dashOffset(overlay.dashOffset() + direction * offsetStep);
+        offset %= pipeFlowOverlayDashTotal;
+        if (offset < 0) offset += pipeFlowOverlayDashTotal;
       }
+      overlay.dashOffset(offset);
     }
-
     params.worldLayer.batchDraw();
-    if (params.getMode() !== EditorMode.DISPLAY) return;
-    if (movingFlowOverlays.size === 0) return;
-    flowRaf = requestAnimationFrame(tickFlow);
-  }
-
-  function isValueInList(
-    value: BindingRuntimeValue | undefined,
-    list: Array<string | number | boolean> | undefined,
-  ): boolean {
-    if (!list || list.length === 0) return false;
-    if (value === null || value === undefined) return false;
-    if (typeof value === "number" && !Number.isFinite(value)) return false;
-    if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean")
-      return false;
-    return list.some((item) => item === value);
-  }
+  });
 
   function resolvePipeFieldValue(
     nodeId: string,
@@ -135,49 +88,12 @@ export function createRuntimeDisplay(params: {
       : undefined;
   }
 
-  function resolvePipeFlowDirection(node: NodeInstance): -1 | 0 | 1 {
-    const geometry = node.geometryData;
-    if (!geometry || geometry.kind !== "pipe_path") return 0;
-
-    const flowBinding = geometry.flowBinding;
-    if (!flowBinding) return -1;
-
-    const value = resolvePipeFieldValue(node.id, "flow", flowBinding);
-    if (isValueInList(value, geometry.flowReverseValues)) return 1;
-    if (isValueInList(value, geometry.flowActiveValues)) return -1;
-    return 0;
-  }
-
-  function clampNumber(value: number, min: number, max: number): number {
-    return Math.min(max, Math.max(min, value));
-  }
-
-  function resolvePipeFlowSpeedPxPerS(node: NodeInstance): number {
-    const geometry = node.geometryData;
-    if (!geometry || geometry.kind !== "pipe_path") return 0;
-
-    const mode = geometry.flowSpeedMode === "value" ? "value" : "fixed";
-    const configured = geometry.flowSpeed;
-    const maxOrFixed =
-      typeof configured === "number" && Number.isFinite(configured)
-        ? configured
-        : PIPE_FLOW_DEFAULT_SPEED_PX_PER_S;
-    const cappedMaxOrFixed = clampNumber(maxOrFixed, 0, PIPE_FLOW_SPEED_MAX_PX_PER_S);
-
-    if (mode === "fixed") return cappedMaxOrFixed;
-
-    const speedBinding = geometry.flowSpeedBinding;
-    if (!speedBinding) return 0;
-
-    const raw = resolvePipeFieldValue(node.id, "speed", speedBinding);
-    if (typeof raw !== "number" || !Number.isFinite(raw)) return 0;
-    return clampNumber(raw, 0, cappedMaxOrFixed);
-  }
-
   function syncPipeFlowState(): void {
+    if (destroyed) return;
     movingFlowOverlays.clear();
 
     const showOverlay = params.getMode() === EditorMode.DISPLAY;
+    if (!showOverlay) paused = false;
     for (const [id, render] of params.nodeIdToRender) {
       const overlay = render.flowOverlay;
       if (!(overlay instanceof Konva.Line)) continue;
@@ -194,17 +110,21 @@ export function createRuntimeDisplay(params: {
       overlay.visible(active);
       if (!active) continue;
 
-      const direction = resolvePipeFlowDirection(node);
-      if (direction !== -1 && direction !== 1) continue;
-
-      const speedPxPerS = resolvePipeFlowSpeedPxPerS(node);
-      if (speedPxPerS <= 0) continue;
-      movingFlowOverlays.set(overlay, { direction, speedPxPerS });
+      const velocity = resolvePipeFlowVelocity(geometry, {
+        flow: geometry.flowBinding && resolvePipeFieldValue(id, "flow", geometry.flowBinding),
+        speed:
+          geometry.flowSpeedBinding &&
+          resolvePipeFieldValue(id, "speed", geometry.flowSpeedBinding),
+      });
+      if (velocity !== 0) movingFlowOverlays.set(overlay, velocity);
     }
+    clock.setRunning(!paused && movingFlowOverlays.size > 0);
+  }
 
-    const shouldRun = params.getMode() === EditorMode.DISPLAY && movingFlowOverlays.size > 0;
-    if (!shouldRun) stopFlowLoop();
-    else startFlowLoop();
+  function setMotionPaused(next: boolean): void {
+    if (destroyed || paused === next || params.getMode() !== EditorMode.DISPLAY) return;
+    paused = next;
+    clock.setRunning(!paused && movingFlowOverlays.size > 0);
   }
 
   function refreshBindingTexts(): void {
@@ -252,10 +172,12 @@ export function createRuntimeDisplay(params: {
 
   function destroy(): void {
     destroyed = true;
-    stopFlowLoop();
+    clock.setRunning(false);
+    movingFlowOverlays.clear();
   }
 
   return {
+    setMotionPaused,
     setBindingValues,
     refreshBindingTexts,
     syncPipeFlowState,

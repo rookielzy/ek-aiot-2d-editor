@@ -110,6 +110,7 @@ const props = withDefaults(
     toolbarActions?: readonly EditorToolbarAction[];
     panels?: EditorShellPanels;
     mode?: EditorModeValue;
+    motionPaused?: boolean;
     layout?: EditorLayoutValue | null;
     hotkeys?: boolean;
     bindingValues?: BindingValues;
@@ -863,6 +864,7 @@ defineExpose({
             <CanvasHost
               class="h-full w-full"
               :mode="props.mode"
+              :motion-paused="props.motionPaused"
               :edit-binding-overlays="editBindingOverlays"
               :selected-binding="selectedBinding"
               :binding-values="dataSourcesRuntime.resolvedBindingValues.value"

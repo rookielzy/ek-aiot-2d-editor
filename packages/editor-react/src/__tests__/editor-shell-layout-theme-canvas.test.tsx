@@ -91,6 +91,7 @@ function createMockStageHandle(): StageHandle {
     clearAgentHighlights: vi.fn(),
     setSelectedBinding: vi.fn(),
     setEditBindingOverlays: vi.fn(),
+    setMotionPaused: vi.fn(),
     setBindingValues: vi.fn(),
     setUiTheme: vi.fn(),
     setUiMessages: vi.fn(),
@@ -136,6 +137,30 @@ beforeEach(() => {
 });
 
 describe("ReactEditorShell layout, theme and canvas bridge", () => {
+  it("lets the host pause and resume the same display without editing its document", async () => {
+    const controller = createEditorController();
+    const stage = createMockStageHandle();
+    vi.mocked(createStage).mockReturnValue(stage);
+    const before = controller.getSnapshot().document;
+    const display = (paused: boolean) => (
+      <ReactEditorShell
+        controller={controller}
+        mode="display"
+        layout="canvas-only"
+        motionPaused={paused}
+      />
+    );
+    const { root } = await render(display(true));
+    try {
+      expect(stage.setMotionPaused).toHaveBeenLastCalledWith(true);
+      await act(async () => root.render(display(false)));
+      expect(stage.setMotionPaused).toHaveBeenLastCalledWith(false);
+      expect(controller.getSnapshot().document).toEqual(before);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
   it("selects the loaded document and keeps shell state out of it", async () => {
     const controller = createEditorController({
       initialDocument: createDoc([createRectNode({ id: "n1" })]),

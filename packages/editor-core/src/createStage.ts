@@ -895,6 +895,7 @@ export function createStage(
       runtimeDisplay.refreshBindingTexts();
       bindings.refresh();
     },
+    setMotionPaused: runtimeDisplay.setMotionPaused,
     setBindingValues,
     setUiTheme: (theme) => {
       ui.setUiTheme(theme);

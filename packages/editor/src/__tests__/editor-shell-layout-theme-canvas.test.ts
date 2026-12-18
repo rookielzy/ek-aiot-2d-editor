@@ -143,6 +143,7 @@ function createStageHandle(): StageHandle {
     clearAgentHighlights: vi.fn(),
     setSelectedBinding: vi.fn(),
     setEditBindingOverlays: vi.fn(),
+    setMotionPaused: vi.fn(),
     setBindingValues: vi.fn(),
     setUiTheme: vi.fn(),
     setUiMessages: vi.fn(),
@@ -180,13 +181,17 @@ async function mountDatasetShell(options: DatasetShellOptions = {}) {
   const pinia = createPinia();
   setActivePinia(pinia);
   const store = createEditorStore(`dataset-contract-${createUuid()}`)();
-  createStageMock.mockReturnValue(createStageHandle());
+  const stage = createStageHandle();
+  createStageMock.mockReturnValue(stage);
   const container = document.createElement("div");
   document.body.append(container);
-  const state = reactive<{ mode: EditorModeType; layout: EditorLayoutType }>({
-    mode: EditorMode.EDIT,
-    layout: EditorLayout.FULL,
-  });
+  const state = reactive<{ mode: EditorModeType; layout: EditorLayoutType; motionPaused: boolean }>(
+    {
+      mode: EditorMode.EDIT,
+      layout: EditorLayout.FULL,
+      motionPaused: false,
+    },
+  );
   const panelState = reactive({ panels });
   const panelsChanged = vi.fn();
   const app = createApp({
@@ -247,6 +252,7 @@ async function mountDatasetShell(options: DatasetShellOptions = {}) {
   };
   return {
     store,
+    stage,
     container,
     state,
     panelState,
@@ -1519,6 +1525,25 @@ it.each([1, 2, 3, 4, 5, 6])(
     }
   },
 );
+
+it("lets the host pause and resume the same display without editing its document", async () => {
+  const ui = await mountDatasetShell();
+  try {
+    const { stage } = ui;
+    const before = ui.store.exportDocument();
+    ui.state.mode = EditorMode.DISPLAY;
+    ui.state.layout = EditorLayout.CANVAS_ONLY;
+    ui.state.motionPaused = true;
+    await nextTick();
+    expect(stage.setMotionPaused).toHaveBeenLastCalledWith(true);
+    ui.state.motionPaused = false;
+    await nextTick();
+    expect(stage.setMotionPaused).toHaveBeenLastCalledWith(false);
+    expect(ui.store.exportDocument()).toEqual(before);
+  } finally {
+    ui.dispose();
+  }
+});
 
 it("keeps tool state, display permissions and PNG pending/error feedback at the shell boundary", async () => {
   const ui = await mountDatasetShell();

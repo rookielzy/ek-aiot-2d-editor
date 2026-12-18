@@ -29,6 +29,7 @@ import { classifyStageVisualPatches, syncStage, type StageSyncAppliedState } fro
 
 const props = defineProps<{
   mode: EditorModeValue;
+  motionPaused?: boolean;
   bindingValues: BindingValues;
   nodeBindingValues?: NodeBindingValues;
   nodeEnumLabels?: NodeBindingEnumLabels;
@@ -323,6 +324,7 @@ function mountStage(): void {
     }) ?? null;
   emit("ready", stageHandle);
   syncLatestCanonical();
+  syncMotionPaused();
   stageHandle.setConnectionPortEditTarget(props.connectionPortEditTarget ?? null);
   enableResizeObserver();
 }
@@ -368,6 +370,12 @@ watch(
     }
   },
 );
+
+function syncMotionPaused(): void {
+  if (props.mode === EditorMode.DISPLAY) stageHandle?.setMotionPaused(props.motionPaused === true);
+}
+
+watch([() => props.mode, () => props.motionPaused], syncMotionPaused);
 
 watch(
   () => props.connectionPortEditTarget,

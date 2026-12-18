@@ -154,6 +154,10 @@ Connectable Object，后续重载或物料目录刷新不会恢复已删除端�
 2. 在「速度映射」选择固定速度或「跟随数据项」。后者可以另选设备，用数值作为每秒移动的像素数，并设置最大速度。缺失或非数值时停止。速度范围为 0–2000 px/s，默认上限 120 px/s。
 3. 切换到 `display` 查看效果。清除方向或速度绑定只影响对应设置，流动方向不改变拓扑。
 
+展示时，宿主可以用 Vue 的 `<EditorShell mode="display" :motion-paused="paused" />` 或 React 的 `<ReactEditorShell mode="display" motionPaused={paused} />` 暂停整张画布的运动。将 `paused` 设为 `true` 后，管道覆盖线停在当前位置，测点仍刷新。改回 `false` 后按最新方向和速度继续，暂停期间停机的管道保持静止。该属性仅影响当前画布，不写入文档或历史。
+
+直接使用 `createStage` 时，在展示模式调用 `stage.setMotionPaused(true)` 暂停，调用 `stage.setMotionPaused(false)` 恢复。离开展示会清除这次暂停。再次进入展示时，如果宿主仍传入 `motionPaused={true}`，壳层会重新应用暂停。
+
 ## 节点编辑
 
 仅 `edit` 支持：

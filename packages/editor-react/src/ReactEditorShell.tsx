@@ -138,6 +138,7 @@ export type ReactEditorShellProps = {
   initialBindingValues?: BindingValues;
   initialMaterials?: MaterialItem[];
   mode?: EditorMode;
+  motionPaused?: boolean;
   layout?: EditorLayoutType;
   bindingValues?: BindingValues;
   materials?: MaterialItem[];
@@ -170,6 +171,7 @@ type ReactEditorShellContentProps = Pick<
   ReactEditorShellProps,
   | "theme"
   | "mode"
+  | "motionPaused"
   | "accentColor"
   | "className"
   | "style"
@@ -208,6 +210,7 @@ function assignRef<TValue>(ref: Ref<TValue> | undefined, value: TValue | null): 
 function ReactEditorShellContent({
   theme = "system",
   mode,
+  motionPaused,
   accentColor,
   className,
   style,
@@ -1013,6 +1016,7 @@ function ReactEditorShellContent({
                   underlayRenderer={underlayRenderer}
                   resolveUnderlaySrc={resolveUnderlaySrc}
                   onStageHandleChange={setStageHandle}
+                  motionPaused={motionPaused}
                   editBindingOverlays={editBindingOverlays}
                   selectedBinding={selectedBinding}
                   onBindingSelectionChange={(target) => {
@@ -1284,6 +1288,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
       <ReactEditorShellContent
         theme={props.theme}
         mode={props.mode}
+        motionPaused={props.motionPaused}
         accentColor={props.accentColor}
         className={props.className}
         style={props.style}

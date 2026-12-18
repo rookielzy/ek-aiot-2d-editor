@@ -3,7 +3,7 @@ import { onTestFinished, afterEach, beforeEach, describe, expect, it, vi } from 
 
 import { createStage } from "../createStage";
 import { EditorMode, EditorTool } from "../types/interaction";
-import type { NodeInstance } from "../types/schema";
+import type { NodeInstance, PipeGeometryData } from "../types/schema";
 
 beforeEach(() => {
   const pixels = new Uint8ClampedArray(400);
@@ -104,6 +104,171 @@ function setup(withCommit = true) {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+function manualFrames() {
+  const pending = new Map<number, FrameRequestCallback>();
+  let nextId = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    const id = nextId++;
+    pending.set(id, callback);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => pending.delete(id));
+  return {
+    pending,
+    frame(time: number) {
+      const callbacks = [...pending.values()];
+      pending.clear();
+      for (const callback of callbacks) callback(time);
+    },
+  };
+}
+
+function pipe(id: string, overrides: Partial<PipeGeometryData> = {}): NodeInstance {
+  return {
+    ...device(),
+    id,
+    type: "pipe_path",
+    businessData: { dataBindings: [] },
+    geometryData: {
+      kind: "pipe_path",
+      points: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+      ],
+      cornerRadius: 0,
+      dashed: false,
+      arrowStart: false,
+      arrowEnd: true,
+      flowEnabled: true,
+      ...overrides,
+    },
+  };
+}
+
+const measuredPipe = pipe("measured", {
+  flowBinding: { connectionId: "station", deviceId: "pump", propertyId: "state" },
+  flowActiveValues: [1],
+  flowReverseValues: [2],
+  flowSpeedMode: "value",
+  flowSpeedBinding: { connectionId: "station", deviceId: "pump", propertyId: "speed" },
+});
+
+function overlay(stage: Konva.Stage, id: string) {
+  return stage.findOne<Konva.Group>("#" + id)!.findOne<Konva.Line>("Line")!;
+}
+
+describe("Stage pipe playback", () => {
+  it("advances all pipes from one frame timestamp and preserves phase across speed and direction changes", () => {
+    const { handle } = setup();
+    const { frame, pending } = manualFrames();
+    handle.setNodes([pipe("free"), measuredPipe]);
+    handle.setMode(EditorMode.DISPLAY);
+    const free = overlay(handle.stage, "free");
+    const measured = overlay(handle.stage, "measured");
+    const update = (flow: number, speed: number) =>
+      handle.setBindingValues({}, undefined, undefined, { measured: { flow, speed } });
+    update(1, 40);
+    expect(pending.size).toBe(1);
+    frame(0);
+    expect(free.dashOffset()).toBe(0);
+    frame(100);
+    expect(free.dashOffset()).toBeCloseTo(12);
+    expect(measured.dashOffset()).toBeCloseTo(20);
+    update(1, 80);
+    frame(150);
+    expect(measured.dashOffset()).toBeCloseTo(16);
+    update(2, 40);
+    frame(200);
+    expect(measured.dashOffset()).toBeCloseTo(18);
+    expect(pending.size).toBe(1);
+  });
+
+  it("pauses only this display, keeps readings live and resumes from the latest input", () => {
+    const { handle, text } = setup();
+    const other = setup().handle;
+    const { frame, pending } = manualFrames();
+    const nodes = [device(), measuredPipe];
+    const original = JSON.stringify(nodes);
+    for (const display of [handle, other]) {
+      display.setNodes(nodes);
+      display.setMode(EditorMode.DISPLAY);
+      display.setBindingValues({ "pump:state": 1, "pump:speed": 40 });
+    }
+    const line = overlay(handle.stage, "measured");
+    frame(0);
+    frame(100);
+    handle.setMotionPaused(true);
+    handle.setBindingValues({ "pump:state": 2, "pump:speed": 20 }, { device: { t: 35 } });
+    expect(text.text()).toBe("温度: 35.0 °C");
+    expect(line.isVisible()).toBe(true);
+    expect(pending.size).toBe(1);
+    frame(200);
+    expect(overlay(other.stage, "measured").dashOffset()).toBeCloseTo(16);
+    other.destroy();
+    expect(pending.size).toBe(0);
+    handle.setMotionPaused(false);
+    frame(10_000);
+    expect(line.dashOffset()).toBeCloseTo(20);
+    frame(10_100);
+    expect(line.dashOffset()).toBeCloseTo(22);
+    handle.setMotionPaused(true);
+    handle.setBindingValues({ "pump:state": 1, "pump:speed": -25 });
+    handle.setMotionPaused(false);
+    expect(pending.size).toBe(0);
+    expect(line.isVisible()).toBe(true);
+    expect(line.dashOffset()).toBeCloseTo(22);
+    expect(JSON.stringify(nodes)).toBe(original);
+  });
+
+  it("releases idle frames and clears a temporary pause when leaving display", () => {
+    const { handle } = setup();
+    const { pending } = manualFrames();
+    handle.setNodes([measuredPipe]);
+    handle.setMode(EditorMode.DISPLAY);
+    const line = overlay(handle.stage, "measured");
+    expect(line.isVisible()).toBe(true);
+    expect(pending.size).toBe(0);
+    const values = { "pump:state": 1, "pump:speed": 40 };
+    handle.setBindingValues(values);
+    expect(pending.size).toBe(1);
+    handle.setBindingValues({ "pump:state": 1 });
+    expect(pending.size).toBe(0);
+    handle.setBindingValues(values);
+    handle.setMotionPaused(true);
+    handle.setMode(EditorMode.PREVIEW);
+    expect(line.isVisible()).toBe(false);
+    handle.setMode(EditorMode.DISPLAY);
+    expect(pending.size).toBe(1);
+    handle.setMode(EditorMode.EDIT);
+    expect(pending.size).toBe(0);
+    handle.setMode(EditorMode.DISPLAY);
+    handle.setNodes([]);
+    expect(pending.size).toBe(0);
+    handle.setNodes([measuredPipe]);
+    expect(pending.size).toBe(1);
+    handle.destroy();
+    handle.setMotionPaused(false);
+    expect(pending.size).toBe(0);
+  });
+
+  it("does not replay time spent in a hidden tab", () => {
+    const { handle } = setup();
+    const { frame, pending } = manualFrames();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    handle.setMode(EditorMode.DISPLAY);
+    handle.setNodes([pipe("free")]);
+    frame(0);
+    frame(100);
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(pending.size).toBe(0);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    frame(30_050);
+    expect(overlay(handle.stage, "free").dashOffset()).toBeCloseTo(12);
+  });
 });
 
 describe("Stage measurement points", () => {

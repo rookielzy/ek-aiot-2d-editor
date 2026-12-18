@@ -43,6 +43,7 @@ function createStageHandle(): StageHandle {
     clearAgentHighlights: vi.fn(),
     setSelectedBinding: vi.fn(),
     setEditBindingOverlays: vi.fn(),
+    setMotionPaused: vi.fn(),
     setBindingValues: vi.fn(),
     setUiTheme: vi.fn(),
     setUiMessages: vi.fn(),
