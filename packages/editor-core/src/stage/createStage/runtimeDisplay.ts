@@ -111,7 +111,7 @@ export function createRuntimeDisplay(params: {
   function clearPreview() {
     clock.setRunning(false);
     for (const overlay of movingFlowOverlays.keys()) overlay.dashOffset(0);
-    rotation.sync(false, params.getCanvas(), params.nodeIdToNode, params.nodeIdToRender);
+    rotation.clear();
     preview = null;
   }
 
@@ -133,17 +133,18 @@ export function createRuntimeDisplay(params: {
         (!preview.rotation.feedback && params.getCanvas().motion?.purpose !== "process"))
     )
       clearPreview();
-    rotation.sync(
-      params.getMode() !== EditorMode.EDIT || !!preview,
-      params.getCanvas(),
-      params.nodeIdToNode,
-      params.nodeIdToRender,
-      params.getUiMessages().rotationIllustration,
-      preview,
-      params.getMode() === EditorMode.DISPLAY ? (nodeBindingValues ?? {}) : undefined,
-      params.getUiMessages().rotationFeedback,
-      params.getMode() === EditorMode.DISPLAY ? feedbackIssues : {},
-    );
+    if (params.getMode() === EditorMode.EDIT && !preview) rotation.clear();
+    else
+      rotation.sync(
+        params.getCanvas(),
+        params.nodeIdToNode,
+        params.nodeIdToRender,
+        params.getUiMessages(),
+        preview,
+        params.getMode() === EditorMode.DISPLAY
+          ? { values: nodeBindingValues, issues: feedbackIssues }
+          : undefined,
+      );
     syncPipeFlowState();
   }
 
@@ -235,20 +236,16 @@ export function createRuntimeDisplay(params: {
     nodeEnumLabels = nextNodeEnumLabels;
     pipeBindingValues = nextPipeBindingValues;
     feedbackIssues = nextIssues;
-    if (
-      params.getMode() === EditorMode.DISPLAY &&
-      rotation.readingsChanged(nodeBindingValues, feedbackIssues)
-    ) {
-      syncMotionState();
-      params.uiLayer.batchDraw();
-    } else syncPipeFlowState();
+    if (params.getMode() === EditorMode.DISPLAY)
+      rotation.updateReadings({ values: nodeBindingValues, issues: feedbackIssues });
+    syncPipeFlowState();
     refreshBindingTexts();
   }
 
   function destroy(): void {
     destroyed = true;
     clock.setRunning(false);
-    rotation.destroy();
+    rotation.clear();
     movingFlowOverlays.clear();
   }
 

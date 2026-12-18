@@ -624,6 +624,14 @@ export function createSetNodeDeviceBindingCommand(
         );
       }
 
+      // Identical enum values on different devices need not mean the same thing.
+      const previous = draft.dataSources.bindings[binding.nodeId];
+      const rotation = targetNode.motion?.rotation;
+      if (
+        rotation?.feedback &&
+        (previous?.connectionId !== binding.connectionId || previous.deviceId !== binding.deviceId)
+      )
+        rotation.enabled = false;
       draft.dataSources.bindings[binding.nodeId] = {
         nodeId: binding.nodeId,
         connectionId: binding.connectionId,

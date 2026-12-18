@@ -127,14 +127,18 @@ it("starts recovered feedback on its first frame while another device keeps the 
   handle.setMode(EditorMode.DISPLAY);
   const body = (id: string) =>
     handle.stage.findOne<Konva.Group>("#" + id)!.findOne<Konva.Rect>("Rect")!;
+  const southMarker = () =>
+    handle.stage.findOne<Konva.Group>("#south")!.findOne<Konva.Text>(".rotation-feedback");
   const both = { device: { run: 42 }, south: { run: 42 } };
   handle.setBindingValues({}, both);
   frame(0);
   frame(500);
+  const unchanged = southMarker();
   handle.setBindingValues({}, { south: { run: 42 } }, undefined, undefined, {
     device: "interrupted",
   });
   frame(1000);
+  expect(southMarker() === unchanged).toBe(true);
   expect(body("south").rotation()).toBe(180);
   handle.setBindingValues({}, both);
   frame(1500);

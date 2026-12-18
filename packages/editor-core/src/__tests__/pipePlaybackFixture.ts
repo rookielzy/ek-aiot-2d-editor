@@ -385,7 +385,7 @@ export function feedbackFixture(doc: EditorDocument) {
           { value: 42, desc: "ON" },
           { value: 17, desc: "OFFLINE" },
         ],
-        data: [{ key: "activeLow", desc: "Active low", valueType: "boolean", value: false }],
+        data: [{ key: "active:low", desc: "Active low", valueType: "boolean", value: false }],
       },
     ]),
   }));
@@ -413,12 +413,12 @@ export async function verifyFeedback(
   expect(control("rotationEnabled").disabled).toBe(true);
   await click("editRotation");
   await vi.waitFor(() => expect(control("feedbackField").textContent).toContain("Active low"));
-  await set("feedbackField", "activeLow");
+  await set("feedbackField", "active:low");
   await set("runningValue", "false");
   await click("draftEnabled");
   await click("applyRotation");
   expect(read().nodes[0]?.motion?.rotation.feedback).toEqual({
-    propertyId: "activeLow",
+    propertyId: "active:low",
     running: false,
   });
   await click("editRotation");
@@ -436,7 +436,7 @@ export async function verifyFeedback(
   frame(0);
   frame(1000);
   expect(angle()).toBe(180);
-  expect(marker()).toContain(tabName === "动效" ? "运行" : "Running");
+  expect(marker()).toContain(tabName === "动效" ? "模拟 · 运行" : "Simulated · Running");
   await set("feedbackSample", "17");
   expect(marker()).toContain(tabName === "动效" ? "离线" : "Offline");
   await set("feedbackSample", "null");

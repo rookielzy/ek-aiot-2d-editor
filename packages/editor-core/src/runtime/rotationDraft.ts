@@ -1,6 +1,7 @@
 import type { DocumentChangeEvent } from "../commands/types";
 import type { MotionPreview } from "../stage/createStage/publicTypes";
 import { ROTATION_LIMITS, type RotationRule, type RotationFeedback } from "../types/schema";
+import { hasControlChars } from "../data-sources/json";
 import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge";
 import type { DataDeviceRealtimeItem } from "../data-sources/device-response";
 import type { DataParameterValue } from "../data-sources/types";
@@ -56,7 +57,9 @@ export function rotationFeedbackOptions(
 ) {
   const fields = device
     ? discoverDeviceRealtimeProperties(device).filter(
-        (field) => field.valueType === "boolean" || field.enumEntries.length > 0,
+        (field) =>
+          !hasControlChars(field.key) &&
+          (field.valueType === "boolean" || field.enumEntries.length > 0),
       )
     : [];
   const fieldOptions = fields.map((field) => ({
@@ -85,6 +88,11 @@ export function rotationFeedbackOptions(
   };
 }
 
+export function canPreviewRotation(rule: RotationRule | null, process: boolean) {
+  if (!rule) return false;
+  return rule.feedback ? !feedbackPending(rule.feedback, true) : process && rule.enabled;
+}
+
 function decode({ values }: Draft, bound = true): RotationRule | null {
   const rpm = parseField("rpm", values.rpm);
   const pivotX = parseField("pivotX", values.pivotX);
@@ -108,9 +116,11 @@ export function createRotationEditor(project: (preview: MotionPreview | null) =>
   const listeners = new Set<() => void>();
   function update(next: Draft | null) {
     const rule = next && decode(next);
-    if (next?.preview && rule && !next.leaving)
-      project({ ...next.preview, nodeId: next.nodeId, rotation: rule });
-    else if (draft?.preview) project(null);
+    if (next?.preview && rule && !next.leaving) {
+      const rotation =
+        rule.feedback && !feedbackPending(rule.feedback, true) ? { ...rule, enabled: true } : rule;
+      project({ ...next.preview, nodeId: next.nodeId, rotation });
+    } else if (draft?.preview) project(null);
     draft = next;
     for (const listener of listeners) listener();
   }
@@ -138,7 +148,15 @@ export function createRotationEditor(project: (preview: MotionPreview | null) =>
     },
     previewSpeed(nodeId: string, rotation: RotationRule | null) {
       if (draft) return;
-      if (rotation?.enabled) project({ nodeId, rotation, scope: "rule", paused: false, rate: 1 });
+      if (rotation?.enabled)
+        project({
+          nodeId,
+          rotation,
+          scope: "rule",
+          paused: false,
+          rate: 1,
+          sample: rotation.feedback?.running,
+        });
       else if (quickPreview) project(null);
       quickPreview = !!rotation?.enabled;
     },

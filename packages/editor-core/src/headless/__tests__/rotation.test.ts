@@ -4,11 +4,13 @@ import type { RotationFeedback } from "../../types/schema";
 import {
   createHeadlessEditor,
   createClearNodeDeviceBindingCommand,
+  createSetNodeDeviceBindingCommand,
   createRemoveNodeDataBindingCommand,
   createSetCanvasPurposeCommand,
   createSetRotationRuleCommand,
 } from "../../headless";
 import { parseEditorDocumentJson } from "../../utils/editorDocumentCodec";
+import { createRotationEditor } from "../../runtime/rotationDraft";
 import { evaluateRotation, evaluateRotationFeedback } from "../../runtime/rotation";
 import { device, playbackDocument } from "../../__tests__/pipePlaybackFixture";
 import { collectRequiredBindingSources } from "../../runtime/requiredBindingKeys";
@@ -55,6 +57,27 @@ it("keeps current-device feedback after removing the measurement and reopening",
   expect(editor.exportDocument().nodes[0]?.motion).toBeUndefined();
 });
 
+it("does not interpret a replacement device's enum as the original running signal", () => {
+  const initialDocument = playbackDocument(setup().exportDocument());
+  const rule = { ...rotation, feedback: { propertyId: "runningStatus", running: 42 } };
+  initialDocument.nodes[0]!.motion = { rotation: rule };
+  const editor = createHeadlessEditor({ initialDocument });
+  const bind = (deviceId: string) =>
+    editor.execute(
+      createSetNodeDeviceBindingCommand({
+        nodeId: "device",
+        connectionId: "station",
+        deviceId,
+      }),
+    );
+  bind("pump");
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation).toEqual(rule);
+  bind("other");
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation).toEqual({ ...rule, enabled: false });
+  editor.undo();
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation).toEqual(rule);
+});
+
 it("only saves incomplete feedback disabled and rejects malformed drafts", () => {
   const editor = setup();
   const save = (feedback: RotationFeedback, enabled = false) =>
@@ -70,6 +93,19 @@ it("only saves incomplete feedback disabled and rejects malformed drafts", () =>
   const doc = playbackDocument(editor.exportDocument());
   doc.nodes[0]!.motion = { rotation: { ...rotation, feedback: { propertyId: "run" } } };
   expect(parseEditorDocumentJson(JSON.stringify(doc)).ok).toBe(false);
+});
+
+it("simulates a retained condition without enabling the unbound saved rule", () => {
+  const saved = { ...rotation, enabled: false, feedback: { propertyId: "run", running: false } };
+  const samples: boolean[] = [];
+  const editor = createRotationEditor((preview) => {
+    if (preview?.rotation.enabled && typeof preview.sample === "boolean")
+      samples.push(preview.sample);
+  });
+  editor.open("device", saved);
+  editor.play();
+  expect(samples).toEqual([false]);
+  expect(editor.rule(false)).toEqual(saved);
 });
 
 it("uses the typed feedback both for status and for monitoring rotation", () => {

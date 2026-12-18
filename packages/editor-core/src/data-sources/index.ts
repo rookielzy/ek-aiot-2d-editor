@@ -150,6 +150,7 @@ export {
   type MeasurementField,
   projectEditBindingOverlays,
   projectDataSourceRuntimeValues,
+  applyStageBindingValues,
 } from "./runtime-bridge";
 export type {
   DiscoveredDeviceRealtimeProperty,

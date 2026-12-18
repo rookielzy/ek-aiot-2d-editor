@@ -1,7 +1,7 @@
 export type BindingRuntimeValue = string | number | boolean | null;
 
 export type FeedbackIssues = Readonly<
-  Record<string, "interrupted" | "authPaused" | "missingDevice" | "missingField">
+  Record<string, "ambiguous" | "interrupted" | "authPaused" | "missingDevice" | "missingField">
 >;
 
 export type BindingValues = Record<string, BindingRuntimeValue>;

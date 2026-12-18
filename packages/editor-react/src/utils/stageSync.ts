@@ -1,5 +1,6 @@
 import {
   cloneMaterialItem,
+  applyStageBindingValues,
   EditorMode,
   EditorTool,
   cloneEditorDocument,
@@ -251,30 +252,13 @@ export function syncStageFromControllerSnapshot(params: {
     ? detachPipeBindingValues(snapshot.pipeBindingValues)
     : previousApplied.appliedPipeBindingValues;
   if (bindingValuesChanged) {
-    const hasPipeScoped = Object.keys(appliedPipeBindingValues).length > 0;
-    const hasNodeScoped =
-      Object.keys(appliedNodeBindingValues).length > 0 ||
-      Object.keys(appliedNodeEnumLabels).length > 0;
-    if (snapshot.feedbackIssues && Object.keys(snapshot.feedbackIssues).length) {
-      stage.setBindingValues(
-        appliedBindingValues,
-        appliedNodeBindingValues,
-        appliedNodeEnumLabels,
-        appliedPipeBindingValues,
-        { ...snapshot.feedbackIssues },
-      );
-    } else if (hasPipeScoped) {
-      stage.setBindingValues(
-        appliedBindingValues,
-        appliedNodeBindingValues,
-        appliedNodeEnumLabels,
-        appliedPipeBindingValues,
-      );
-    } else if (hasNodeScoped) {
-      stage.setBindingValues(appliedBindingValues, appliedNodeBindingValues, appliedNodeEnumLabels);
-    } else {
-      stage.setBindingValues(appliedBindingValues);
-    }
+    applyStageBindingValues(stage, {
+      bindingValues: appliedBindingValues,
+      nodeBindingValues: appliedNodeBindingValues,
+      nodeEnumLabels: appliedNodeEnumLabels,
+      pipeBindingValues: appliedPipeBindingValues,
+      feedbackIssues: snapshot.feedbackIssues,
+    });
   }
 
   const uiThemeChanged = !previousApplied || previousApplied.uiThemeSource !== uiTheme;

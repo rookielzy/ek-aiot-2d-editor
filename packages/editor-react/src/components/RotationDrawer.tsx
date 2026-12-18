@@ -5,6 +5,7 @@ import {
   MOTION_PREVIEW_RATES,
   MOTION_PREVIEW_SCOPES,
   ROTATION_LIMITS,
+  canPreviewRotation,
   feedbackPending,
   rotationFeedbackOptions,
   getNodeDeviceBinding,
@@ -342,7 +343,7 @@ export function RotationDrawer({
                 type="button"
                 name="previewRotation"
                 variant="outline"
-                disabled={!rule?.enabled || (!feedback && doc.canvas.motion?.purpose !== "process")}
+                disabled={!canPreviewRotation(rule, doc.canvas.motion?.purpose === "process")}
                 onClick={() => editor.play()}
               >
                 {msg.previewRotation}

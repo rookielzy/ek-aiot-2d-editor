@@ -5,6 +5,7 @@ import {
   MOTION_PREVIEW_RATES,
   MOTION_PREVIEW_SCOPES,
   ROTATION_LIMITS,
+  canPreviewRotation,
   feedbackPending,
   rotationFeedbackOptions,
   getNodeDeviceBinding,
@@ -325,7 +326,7 @@ function resume() {
           type="button"
           name="previewRotation"
           variant="outline"
-          :disabled="!rule?.enabled || (!feedback && store.canvas.motion?.purpose !== 'process')"
+          :disabled="!canPreviewRotation(rule, store.canvas.motion?.purpose === 'process')"
           @click="editor.play()"
           >{{ msg.previewRotation }}</Button
         >

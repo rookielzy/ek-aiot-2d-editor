@@ -189,7 +189,11 @@ describe("runtime-bridge multi-connection isolation & property discovery", () =>
     const input = { snapshot, hostBindingValues: { "P-01:temp": 42 } };
     expect(collectRequiredBindingSources(snapshot)).toEqual([stationA, stationB]);
     expect(collectBoundDataConnectionIds(snapshot)).toEqual(["a", "b"]);
-    expect(projectDataSourceRuntimeValues(input).feedbackIssues).toEqual({});
+    expect(projectDataSourceRuntimeValues({ snapshot }).feedbackIssues).toEqual({});
+    expect(projectDataSourceRuntimeValues(input).feedbackIssues).toEqual({
+      north: "ambiguous",
+      south: "ambiguous",
+    });
     const result = projectDataSourceRuntimeValues({
       ...input,
       realtimeByConnectionId: { a: { ...createReadyState("a", []), status: "error" } },

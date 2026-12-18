@@ -1,5 +1,6 @@
 import {
   cloneMaterialItem,
+  applyStageBindingValues,
   EditorMode,
   EditorTool,
   cloneEditorDocument,
@@ -298,28 +299,13 @@ export function syncStage(params: {
     stage.setEditBindingOverlays(structuredClone(editBindingOverlaysSource));
   }
   if (bindingValuesChanged) {
-    if (snapshot.feedbackIssues && Object.keys(snapshot.feedbackIssues).length) {
-      stage.setBindingValues(
-        appliedBindingValues,
-        appliedNodeBindingValues,
-        appliedNodeEnumLabels,
-        appliedPipeBindingValues,
-        { ...snapshot.feedbackIssues },
-      );
-    } else if (appliedPipeBindingValues !== undefined) {
-      stage.setBindingValues(
-        appliedBindingValues,
-        appliedNodeBindingValues,
-        appliedNodeEnumLabels,
-        appliedPipeBindingValues,
-      );
-    } else if (appliedNodeEnumLabels !== undefined) {
-      stage.setBindingValues(appliedBindingValues, appliedNodeBindingValues, appliedNodeEnumLabels);
-    } else if (appliedNodeBindingValues !== undefined) {
-      stage.setBindingValues(appliedBindingValues, appliedNodeBindingValues);
-    } else {
-      stage.setBindingValues(appliedBindingValues);
-    }
+    applyStageBindingValues(stage, {
+      bindingValues: appliedBindingValues,
+      nodeBindingValues: appliedNodeBindingValues,
+      nodeEnumLabels: appliedNodeEnumLabels,
+      pipeBindingValues: appliedPipeBindingValues,
+      feedbackIssues: snapshot.feedbackIssues,
+    });
   }
   if (uiThemeChanged) stage.setUiTheme(appliedUiTheme);
   if (uiMessagesChanged) stage.setUiMessages(appliedUiMessages);

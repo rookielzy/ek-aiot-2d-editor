@@ -1,5 +1,5 @@
 import type { CoreDataService } from "./service";
-import type { EditBindingOverlaysPayload } from "../stage/createStage/publicTypes";
+import type { EditBindingOverlaysPayload, StageHandle } from "../stage/createStage/publicTypes";
 import type { DeepReadonly } from "../commands/types";
 import { collectRequiredBindingSources } from "../runtime/requiredBindingKeys";
 import { isProtocolV1BindingKey, parseBindingKey } from "../runtime/bindingKey";
@@ -40,6 +40,31 @@ export interface ProjectedDataSourceRuntimeValues {
   readonly nodeBindingValues: NodeBindingValues;
   readonly nodeEnumLabels: NodeBindingEnumLabels;
   readonly pipeBindingValues: PipeBindingValues;
+}
+
+/** Both shells supply detached values. Preserve the shorter calls for unscoped hosts. */
+export function applyStageBindingValues(
+  stage: Pick<StageHandle, "setBindingValues">,
+  projection: Pick<ProjectedDataSourceRuntimeValues, "bindingValues"> &
+    Partial<Omit<ProjectedDataSourceRuntimeValues, "ambiguousBindingKeys" | "bindingValues">>,
+) {
+  const { bindingValues, nodeBindingValues, nodeEnumLabels, pipeBindingValues, feedbackIssues } =
+    projection;
+  if (feedbackIssues && Object.keys(feedbackIssues).length)
+    stage.setBindingValues(bindingValues, nodeBindingValues, nodeEnumLabels, pipeBindingValues, {
+      ...feedbackIssues,
+    });
+  else if (pipeBindingValues && Object.keys(pipeBindingValues).length)
+    stage.setBindingValues(bindingValues, nodeBindingValues, nodeEnumLabels, pipeBindingValues);
+  else if (
+    nodeEnumLabels &&
+    (Object.keys(nodeEnumLabels).length ||
+      (nodeBindingValues && Object.keys(nodeBindingValues).length))
+  )
+    stage.setBindingValues(bindingValues, nodeBindingValues, nodeEnumLabels);
+  else if (nodeBindingValues && Object.keys(nodeBindingValues).length)
+    stage.setBindingValues(bindingValues, nodeBindingValues);
+  else stage.setBindingValues(bindingValues);
 }
 
 export interface DiscoveredDeviceRealtimeProperty {
@@ -268,6 +293,7 @@ export function projectDataSourceRuntimeValues(
     defineSafeProperty(nodeBindingValues, nodeId, values);
   }
 
+  const ambiguousKeys = new Set(ambiguousBindingKeys.map((item) => item.key));
   const feedbackIssues: Record<string, FeedbackIssues[string]> = {};
   const pipeBindingValues: Record<string, PipeRuntimeValues> = {};
   if (input.snapshot.nodes) {
@@ -290,6 +316,8 @@ export function projectDataSourceRuntimeValues(
         if (state?.status === "error") defineSafeProperty(feedbackIssues, node.id, "interrupted");
         else if (state?.status === "paused")
           defineSafeProperty(feedbackIssues, node.id, "authPaused");
+        else if (ambiguousKeys.has(`${binding.deviceId}:${property}`))
+          defineSafeProperty(feedbackIssues, node.id, "ambiguous");
         else if (state?.status === "ready") {
           const present = Object.prototype.hasOwnProperty.call(
             state.recordsByDeviceId,

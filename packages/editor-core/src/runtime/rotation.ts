@@ -12,6 +12,8 @@ export const DEFAULT_ROTATION: Readonly<RotationRule> = Object.freeze({
 
 export const ROTATION_FEEDBACK_LABELS = {
   zh: {
+    simulated: "模拟",
+    ambiguous: "来源不明",
     authPaused: "认证暂停",
     missingDevice: "缺少设备",
     missingField: "缺少字段",
@@ -24,6 +26,8 @@ export const ROTATION_FEEDBACK_LABELS = {
     unmatched: "未匹配",
   },
   en: {
+    simulated: "Simulated",
+    ambiguous: "Ambiguous source",
     authPaused: "Authentication paused",
     missingDevice: "Missing device",
     missingField: "Missing field",
@@ -49,6 +53,11 @@ export function evaluateRotationFeedback(
   return "unmatched";
 }
 
+export function rotationDegrees(rule: RotationRule, seconds: number) {
+  const angle = (seconds * rule.rpm * 6) % 360;
+  return angle && rule.direction === "counterclockwise" ? -angle : angle;
+}
+
 /** Local rotation relative to the design transform, in seconds of active playback. */
 export function evaluateRotation(
   canvas: DeepReadonly<CanvasConfig>,
@@ -66,9 +75,8 @@ export function evaluateRotation(
     !rule?.enabled
   )
     return null;
-  const angle = (seconds * rule.rpm * 6) % 360;
   return {
-    degrees: angle && rule.direction === "counterclockwise" ? -angle : angle,
+    degrees: rotationDegrees(rule, seconds),
     pivotX: (node.visual.width * rule.pivotX) / 100,
     pivotY: (node.visual.height * rule.pivotY) / 100,
   };

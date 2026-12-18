@@ -1270,7 +1270,7 @@ function parseFeedback(value: JsonValue, path: string): RotationFeedback {
   if (id !== undefined) {
     const key = pathKey(path, "propertyId");
     const propertyId = requireNonBlankId(id, key);
-    if (propertyId !== propertyId.trim() || hasControlChars(propertyId) || propertyId.includes(":"))
+    if (propertyId !== propertyId.trim() || hasControlChars(propertyId))
       invalidValue(key, "valid propertyId");
     feedback.propertyId = propertyId;
   }

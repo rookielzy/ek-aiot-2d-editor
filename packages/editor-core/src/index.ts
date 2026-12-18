@@ -13,6 +13,7 @@ export {
 } from "./runtime/rotation";
 export {
   createRotationEditor,
+  canPreviewRotation,
   feedbackPending,
   rotationFeedbackOptions,
   rotationWithSpeed,
@@ -270,6 +271,7 @@ export {
   parseParameterText,
   projectEditBindingOverlays,
   projectDataSourceRuntimeValues,
+  applyStageBindingValues,
   projectDeviceRealtimeDeviceState,
   projectDeviceRealtimeNodeState,
   queryParameterFormsFromDrafts,
