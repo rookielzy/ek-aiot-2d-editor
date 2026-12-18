@@ -6,6 +6,7 @@ import { createBuiltinMaterials } from "../materials";
 
 describe("panel draft helpers", () => {
   it("parsePipeFlowValues 支持英文/中文逗号，并转换 boolean/number/string", () => {
+    expect(parsePipeFlowValues("001, 1")).toEqual(["001", 1]);
     expect(parsePipeFlowValues("true, false，1, open")).toEqual([true, false, 1, "open"]);
   });
 

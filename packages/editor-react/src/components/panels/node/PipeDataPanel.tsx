@@ -20,7 +20,7 @@ export function PipeDataPanel({ node, editable, messages }: PipeStylePanelProps)
   function patch(patch: PipeStylePatch) {
     if (editable) controller.actions.patchPipeGeometryStyle({ id: node.id, patch });
   }
-  const enabled = draft.directionConfigEnabled;
+  const enabled = draft.flowConfigEnabled;
   const follow = draft.speedMode === "value";
   return (
     <>
@@ -48,10 +48,10 @@ export function PipeDataPanel({ node, editable, messages }: PipeStylePanelProps)
             patch({ flowBinding, flowActiveValues: [], flowReverseValues: [] })
           }
         >
-          {(field) => (
+          {(field, offline) => (
             <>
               <HelperText>{msg.priority}</HelperText>
-              {projectPipeFlowConditions(geometry, field, msg).map((row) => (
+              {projectPipeFlowConditions(geometry, field, msg, offline).map((row) => (
                 <FlowValues
                   key={row.key}
                   nodeId={node.id}
@@ -81,7 +81,7 @@ export function PipeDataPanel({ node, editable, messages }: PipeStylePanelProps)
               patch(
                 e.target.value === "value"
                   ? { flowSpeedMode: "value" }
-                  : { flowSpeedMode: "fixed", flowSpeedBinding: null },
+                  : { flowSpeedMode: "fixed" },
               )
             }
           >

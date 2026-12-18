@@ -1,8 +1,36 @@
 import type { PipeStylePatch } from "../commands/pipeCommands";
 import type { DeepReadonly } from "../commands/types";
-import type { PipeFlowControlValue, PipeGeometryData } from "../types/schema";
+import type { PipeFlowControlValue, PipeGeometryData, PipeDataFieldBinding } from "../types/schema";
 import type { DiscoveredDeviceRealtimeProperty } from "./runtime-bridge";
-import type { DataParameterType } from "./types";
+import type { DataConnection, DataParameterType } from "./types";
+import { hasStandardDeviceEndpoints } from "./device-realtime";
+
+export function resolvePipeFieldSelection(
+  connections: readonly DeepReadonly<DataConnection>[],
+  binding: PipeDataFieldBinding | undefined,
+  draft: Pick<PipeDataFieldBinding, "connectionId" | "deviceId"> | null,
+) {
+  const ready = connections
+    .filter(hasStandardDeviceEndpoints)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const saved = connections.find((connection) => connection.id === binding?.connectionId);
+  const picking = !binding || draft !== null;
+  const selection = draft ?? binding;
+  const active =
+    picking && ready.length === 1
+      ? ready[0]
+      : ready.find((connection) => connection.id === selection?.connectionId);
+  // A single ready source can change while the picker is open. Never carry a device across sources.
+  const device = active && selection?.connectionId === active.id ? selection.deviceId : "";
+  return {
+    ready,
+    saved,
+    active,
+    device,
+    picking,
+    missingSource: !!binding && !hasStandardDeviceEndpoints(saved),
+  };
+}
 
 export function parsePipeFlowValues(raw: string, type?: DataParameterType): PipeFlowControlValue[] {
   return raw
@@ -10,7 +38,7 @@ export function parsePipeFlowValues(raw: string, type?: DataParameterType): Pipe
     .map((token) => token.trim())
     .filter(Boolean)
     .map((token) => {
-      if (type === "string") return token;
+      if (type === "string" || (!type && /^0\d/.test(token))) return token;
       if (token.toLowerCase() === "true") return true;
       if (token.toLowerCase() === "false") return false;
       const value = Number(token);
@@ -22,15 +50,18 @@ export function projectPipeFlowConditions(
   geometry: DeepReadonly<PipeGeometryData>,
   field: DiscoveredDeviceRealtimeProperty | undefined,
   labels: { yes: string; no: string; forwardValues: string; reverseValues: string },
+  offline: boolean,
 ) {
-  const choices = field?.enumEntries.length
-    ? field.enumEntries
-    : field?.valueType === "boolean"
-      ? [
-          { value: true, desc: labels.yes },
-          { value: false, desc: labels.no },
-        ]
-      : [];
+  const choices = offline
+    ? []
+    : field?.enumEntries.length
+      ? field.enumEntries
+      : field?.valueType === "boolean"
+        ? [
+            { value: true, desc: labels.yes },
+            { value: false, desc: labels.no },
+          ]
+        : [];
   return (["flowActiveValues", "flowReverseValues"] as const).map((key) => {
     const forward = key === "flowActiveValues";
     const opposite = forward ? "flowReverseValues" : "flowActiveValues";

@@ -1,4 +1,8 @@
-export { projectPipeFlowConditions, parsePipeFlowValues } from "./data-sources/pipeFlow";
+export {
+  projectPipeFlowConditions,
+  resolvePipeFieldSelection,
+  parsePipeFlowValues,
+} from "./data-sources/pipeFlow";
 export { createStage } from "./createStage";
 export { DEFAULT_STAGE_UI_MESSAGES, DEFAULT_STAGE_UI_THEME } from "./stage/createStage/constants";
 export * from "./headless";
@@ -216,7 +220,7 @@ export {
   createUniqueDataConnectionName,
   dataQueryProblemMessageValues,
   discoverDeviceRealtimeProperties,
-  projectDeviceFields,
+  projectPipeFields,
   projectMeasurementPoints,
   type MeasurementField,
   evaluateDataResponse,

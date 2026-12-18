@@ -1,6 +1,6 @@
 import {
-  hasStandardDeviceEndpoints,
-  projectDeviceFields,
+  resolvePipeFieldSelection,
+  projectPipeFields,
   type DiscoveredDeviceRealtimeProperty,
   type PipeDataFieldBinding,
 } from "@ek-aiot/2d-editor-core";
@@ -18,7 +18,10 @@ type PickerProps = {
   editable: boolean;
   speed?: boolean;
   messages: ReactEditorMessages;
-  children?: (field: DiscoveredDeviceRealtimeProperty | undefined) => React.ReactNode;
+  children?: (
+    field: DiscoveredDeviceRealtimeProperty | undefined,
+    offline: boolean,
+  ) => React.ReactNode;
   onChange: (binding: PipeDataFieldBinding | null) => void;
 };
 
@@ -35,16 +38,17 @@ export function DataFieldPicker({
   const db = messages.dataBinding;
   const ds = messages.dataSources;
   const connections = Object.values(useEditorSnapshot().document.dataSources.connections);
-  const ready = connections
-    .filter(hasStandardDeviceEndpoints)
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const saved = connections.find((c) => c.id === binding?.connectionId);
-  const [changing, setChanging] = useState(false);
-  const [source, setSource] = useState(binding?.connectionId ?? "");
-  const [device, setDevice] = useState(binding?.deviceId ?? "");
+  const [draft, setDraft] = useState<Pick<
+    PipeDataFieldBinding,
+    "connectionId" | "deviceId"
+  > | null>(null);
   const [refresh, setRefresh] = useState(0);
-  const picking = !binding || changing;
-  const active = picking && ready.length === 1 ? ready[0] : ready.find((c) => c.id === source);
+  const { ready, saved, active, device, picking, missingSource } = resolvePipeFieldSelection(
+    connections,
+    binding,
+    draft,
+  );
+  const changing = !!binding && draft !== null;
   const list = useDeviceEndpoint(service, editable ? active : undefined, "deviceList", refresh);
   const realtime = useDeviceEndpoint(
     service,
@@ -54,19 +58,15 @@ export function DataFieldPicker({
   );
   const items = list?.ok ? list.records : [];
   const selected = items.find((item) => item.deviceId === device);
-  function fieldsFor(connectionId: string | undefined, deviceId: string) {
-    const record = connectionId
-      ? service
-          ?.getEditRealtimeSample(connectionId)
-          ?.records.find((item) => item.deviceId === deviceId)
-      : undefined;
-    return projectDeviceFields(record, ds.runningStatusLabel);
-  }
-  const fields = fieldsFor(active?.id, device);
-  const field = binding
-    ? fieldsFor(binding.connectionId, binding.deviceId).find((f) => f.key === binding.propertyId)
-    : undefined;
-  const missingSource = binding && !ready.some((c) => c.id === binding.connectionId);
+  const { fields, field } = projectPipeFields(
+    service,
+    binding,
+    active?.id,
+    device,
+    ds.runningStatusLabel,
+  );
+  const offline =
+    missingSource || Boolean(realtime && !realtime.ok && active?.id === binding?.connectionId);
   const error =
     list && !list.ok ? list.message : realtime && !realtime.ok ? realtime.message : null;
   const types = { string: ds.typeString, boolean: ds.typeBoolean, number: ds.typeNumber };
@@ -97,9 +97,7 @@ export function DataFieldPicker({
               disabled={!editable || !ready.length}
               aria-expanded={changing}
               onClick={() => {
-                setSource(binding.connectionId);
-                setDevice(binding.deviceId);
-                setChanging(!changing);
+                setDraft(changing ? null : binding);
               }}
             >
               {changing ? messages.deviceBinding.cancelChange : msg.changeField}
@@ -133,8 +131,7 @@ export function DataFieldPicker({
           disabled={!editable}
           value={active?.id ?? ""}
           onChange={(e) => {
-            setSource(e.target.value);
-            setDevice("");
+            setDraft({ connectionId: e.target.value, deviceId: "" });
           }}
         >
           <option value="">{db.sourcePlaceholder}</option>
@@ -162,7 +159,7 @@ export function DataFieldPicker({
                 label={db.deviceSearch}
                 empty={db.deviceEmpty}
                 disabled={!editable}
-                onSelect={(item) => setDevice(item.deviceId)}
+                onSelect={(item) => setDraft({ connectionId: active.id, deviceId: item.deviceId })}
               />
             ))
           )}
@@ -181,7 +178,7 @@ export function DataFieldPicker({
                   value=""
                   onChange={(e) => {
                     if (!e.target.value) return;
-                    setChanging(false);
+                    setDraft(null);
                     if (
                       active.id === binding?.connectionId &&
                       device === binding.deviceId &&
@@ -223,7 +220,7 @@ export function DataFieldPicker({
           {error ? messages.dataBindings.retry : messages.dataBindings.refresh}
         </Button>
       )}
-      {binding && children?.(field)}
+      {binding && children?.(field, offline)}
     </div>
   );
 }

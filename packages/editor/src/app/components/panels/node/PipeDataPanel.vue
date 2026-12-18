@@ -19,7 +19,7 @@ const msg = computed(() => runtime.messages.pipeStyle);
 const geometry = computed(() =>
   props.node.geometryData?.kind === "pipe_path" ? props.node.geometryData : null,
 );
-const directionConfigEnabled = computed(() => props.editable && !!geometry.value?.flowEnabled);
+const flowConfigEnabled = computed(() => props.editable && !!geometry.value?.flowEnabled);
 const follow = computed(() => geometry.value?.flowSpeedMode === "value");
 const targetKey = computed(() => "node:" + props.node.id);
 function patch(patch: PipeStylePatch) {
@@ -28,7 +28,7 @@ function patch(patch: PipeStylePatch) {
 const flowSpeed = useControlDraftSession({
   targetKey,
   fieldKey: "pipe.flowSpeed",
-  enabled: directionConfigEnabled,
+  enabled: flowConfigEnabled,
   canonicalValue: computed(() => String(geometry.value?.flowSpeed ?? "")),
   commit: (raw) => {
     const trimmed = raw.trim();
@@ -57,18 +57,18 @@ const flowSpeed = useControlDraftSession({
     <section :class="[ui.card, 'ek-property-stack']" :aria-label="msg.directionControl">
       <div :class="ui.fieldLabel">{{ msg.directionControl }}</div>
       <DataFieldPicker
-        v-slot="{ field }"
+        v-slot="{ field, offline }"
         :key="JSON.stringify(geometry.flowBinding)"
         :binding="geometry.flowBinding"
-        :editable="directionConfigEnabled"
+        :editable="flowConfigEnabled"
         @change="patch({ flowBinding: $event, flowActiveValues: [], flowReverseValues: [] })"
         ><p :class="ui.helperText">{{ msg.priority }}</p>
         <FlowValues
-          v-for="row in projectPipeFlowConditions(geometry, field, msg)"
+          v-for="row in projectPipeFlowConditions(geometry, field, msg, offline)"
           :key="row.key"
           :row="row"
           :node-id="node.id"
-          :enabled="directionConfigEnabled"
+          :enabled="flowConfigEnabled"
       /></DataFieldPicker>
       <p v-if="!geometry.flowBinding" :class="ui.helperText">{{ msg.directionHint }}</p>
     </section>
@@ -78,14 +78,14 @@ const flowSpeed = useControlDraftSession({
         >{{ msg.speedMode }}
         <select
           :class="ui.select"
-          :disabled="!directionConfigEnabled"
+          :disabled="!flowConfigEnabled"
           :aria-label="msg.speedMode"
           :value="follow ? 'value' : 'fixed'"
           @change="
             patch(
               ($event.target as HTMLSelectElement).value === 'value'
                 ? { flowSpeedMode: 'value' }
-                : { flowSpeedMode: 'fixed', flowSpeedBinding: null },
+                : { flowSpeedMode: 'fixed' },
             )
           "
         >
@@ -98,7 +98,7 @@ const flowSpeed = useControlDraftSession({
         :key="JSON.stringify(geometry.flowSpeedBinding)"
         speed
         :binding="geometry.flowSpeedBinding"
-        :editable="directionConfigEnabled"
+        :editable="flowConfigEnabled"
         @change="patch({ flowSpeedBinding: $event })"
       />
       <label :class="ui.fieldLabel"
@@ -109,7 +109,7 @@ const flowSpeed = useControlDraftSession({
           min="0"
           max="2000"
           step="1"
-          :disabled="!directionConfigEnabled"
+          :disabled="!flowConfigEnabled"
           :aria-label="follow ? msg.maxSpeedLabel : msg.speedLabel"
           :value="flowSpeed.value.value"
           @input="flowSpeed.onInput(($event.target as HTMLInputElement).value)"

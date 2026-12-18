@@ -23,6 +23,7 @@ export interface DataConnectionReferenceModel {
   connectionId: DataConnectionId;
   bindings: readonly DataBindingReference[];
   pipeBindings: readonly DataPipeBindingReference[];
+  readonly nodeNames: readonly string[];
 }
 
 type BindingSnapshot = { readonly dataSources: DeepReadonly<EditorDataSources> };
@@ -119,7 +120,11 @@ export function buildDataConnectionReferenceModel(
     }
   }
 
+  const names = new Map(
+    [...bindings, ...pipeBindings].map((binding) => [binding.nodeId, binding.nodeName]),
+  );
   return {
+    nodeNames: [...names.values()],
     connectionId,
     bindings,
     pipeBindings,

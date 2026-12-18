@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import {
-  hasStandardDeviceEndpoints,
-  projectDeviceFields,
+  resolvePipeFieldSelection,
+  projectPipeFields,
   type PipeDataFieldBinding,
 } from "@ek-aiot/2d-editor-core";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
@@ -22,20 +22,14 @@ const connections = computed(() => {
   void store.documentRevision;
   return Object.values(store.dataSources.connections);
 });
-const ready = computed(() =>
-  connections.value.filter(hasStandardDeviceEndpoints).sort((a, b) => a.name.localeCompare(b.name)),
-);
-const saved = computed(() => connections.value.find((c) => c.id === props.binding?.connectionId));
-const changing = ref(false);
-const source = ref(props.binding?.connectionId ?? "");
-const device = ref(props.binding?.deviceId ?? "");
+const draft = ref<Pick<PipeDataFieldBinding, "connectionId" | "deviceId"> | null>(null);
 const refresh = ref(0);
-const picking = computed(() => !props.binding || changing.value);
-const active = computed(() =>
-  picking.value && ready.value.length === 1
-    ? ready.value[0]
-    : ready.value.find((c) => c.id === source.value),
+const selection = computed(() =>
+  resolvePipeFieldSelection(connections.value, props.binding, draft.value),
 );
+const changing = computed(() => !!props.binding && draft.value !== null);
+const active = computed(() => selection.value.active);
+const device = computed(() => selection.value.device);
 const endpoint = {
   service: computed(() => runtime.dataSources?.service),
   revision: computed(() => runtime.dataSources?.revision ?? "0:0"),
@@ -54,25 +48,25 @@ const realtime = useDeviceEndpoint(
 );
 const items = computed(() => (list.value?.ok ? list.value.records : []));
 const selected = computed(() => items.value.find((item) => item.deviceId === device.value));
-function fieldsFor(connectionId: string | undefined, deviceId: string) {
+const model = computed(() => {
   void realtime.value;
-  const record = connectionId
-    ? endpoint.service.value
-        ?.getEditRealtimeSample(connectionId)
-        ?.records.find((item) => item.deviceId === deviceId)
-    : undefined;
-  return projectDeviceFields(record, ds.value.runningStatusLabel);
-}
-const fields = computed(() => fieldsFor(active.value?.id, device.value));
-const field = computed(() =>
-  props.binding
-    ? fieldsFor(props.binding.connectionId, props.binding.deviceId).find(
-        (f) => f.key === props.binding?.propertyId,
-      )
-    : undefined,
-);
-const missingSource = computed(
-  () => props.binding && !ready.value.some((c) => c.id === props.binding?.connectionId),
+  void runtime.dataSources?.state;
+  return projectPipeFields(
+    endpoint.service.value,
+    props.binding,
+    active.value?.id,
+    device.value,
+    ds.value.runningStatusLabel,
+  );
+});
+const fields = computed(() => model.value.fields);
+const field = computed(() => model.value.field);
+const offline = computed(
+  () =>
+    selection.value.missingSource ||
+    Boolean(
+      realtime.value && !realtime.value.ok && active.value?.id === props.binding?.connectionId,
+    ),
 );
 const error = computed(() =>
   list.value && !list.value.ok
@@ -87,20 +81,20 @@ const types = computed(() => ({
   number: ds.value.requestTypeNumber,
 }));
 function toggleChange() {
-  source.value = props.binding?.connectionId ?? "";
-  device.value = props.binding?.deviceId ?? "";
-  changing.value = !changing.value;
+  draft.value = changing.value ? null : (props.binding ?? null);
 }
 function choose(propertyId: string) {
   if (!props.editable || !active.value || !device.value || !propertyId) return;
-  changing.value = false;
+  const connectionId = active.value.id;
+  const deviceId = device.value;
+  draft.value = null;
   if (
-    active.value.id === props.binding?.connectionId &&
-    device.value === props.binding.deviceId &&
+    connectionId === props.binding?.connectionId &&
+    deviceId === props.binding.deviceId &&
     propertyId === props.binding.propertyId
   )
     return;
-  emit("change", { connectionId: active.value.id, deviceId: device.value, propertyId });
+  emit("change", { connectionId, deviceId, propertyId });
 }
 </script>
 <template>
@@ -108,13 +102,13 @@ function choose(propertyId: string) {
     <template v-if="binding">
       <strong class="break-words">{{
         [
-          saved?.name ?? binding.connectionId,
+          selection.saved?.name ?? binding.connectionId,
           endpoint.service.value?.getDeviceName(binding.connectionId, binding.deviceId) ||
             binding.deviceId,
           field?.label ?? binding.propertyId,
         ].join(" / ")
       }}</strong>
-      <p v-if="missingSource" :class="ui.warningText">{{ msg.missingSource }}</p>
+      <p v-if="selection.missingSource" :class="ui.warningText">{{ msg.missingSource }}</p>
       <p v-else-if="!changing && realtime?.ok && !field" :class="ui.warningText">
         {{ msg.missingField }}
       </p>
@@ -126,7 +120,7 @@ function choose(propertyId: string) {
           type="button"
           size="sm"
           variant="outline"
-          :disabled="!editable || !ready.length"
+          :disabled="!editable || !selection.ready.length"
           :aria-expanded="changing"
           @click="toggleChange"
           >{{ changing ? runtime.messages.deviceBinding.cancelChange : msg.changeField }}</Button
@@ -142,7 +136,7 @@ function choose(propertyId: string) {
       </div>
     </template>
     <Button
-      v-if="!ready.length || missingSource"
+      v-if="!selection.ready.length || selection.missingSource"
       type="button"
       size="sm"
       :disabled="!editable"
@@ -150,21 +144,18 @@ function choose(propertyId: string) {
       >{{ ds.bindingOpenDataSources }}</Button
     >
     <select
-      v-if="picking && ready.length > 1"
+      v-if="selection.picking && selection.ready.length > 1"
       :class="ui.select"
       :aria-label="ds.bindingSourceLabel"
       :disabled="!editable"
       :value="active?.id ?? ''"
-      @change="
-        source = ($event.target as HTMLSelectElement).value;
-        device = '';
-      "
+      @change="draft = { connectionId: ($event.target as HTMLSelectElement).value, deviceId: '' }"
     >
       <option value="">{{ ds.bindingSourcePlaceholder }}</option>
-      <option v-for="c in ready" :key="c.id" :value="c.id">{{ c.name }}</option>
+      <option v-for="c in selection.ready" :key="c.id" :value="c.id">{{ c.name }}</option>
     </select>
-    <template v-if="picking && active">
-      <p v-if="ready.length === 1" :class="ui.helperText">{{ active.name }}</p>
+    <template v-if="selection.picking && active">
+      <p v-if="selection.ready.length === 1" :class="ui.helperText">{{ active.name }}</p>
       <p v-if="!list && editable" :class="ui.helperText">{{ ds.bindingDeviceLoading }}</p>
       <template v-else-if="list?.ok">
         <p v-if="!items.length" :class="ui.helperText">{{ ds.bindingDeviceListEmpty }}</p>
@@ -176,7 +167,7 @@ function choose(propertyId: string) {
           :label="ds.bindingDeviceSearch"
           :empty="ds.bindingDeviceEmpty"
           :disabled="!editable"
-          @select="device = $event.deviceId"
+          @select="draft = { connectionId: active.id, deviceId: $event.deviceId }"
         />
       </template>
       <template v-if="device && editable">
@@ -203,7 +194,7 @@ function choose(propertyId: string) {
     </template>
     <p v-if="error" role="status" :class="ui.warningText">{{ error }}</p>
     <Button
-      v-if="active && editable && (error || picking)"
+      v-if="active && editable && (error || selection.picking)"
       type="button"
       variant="ghost"
       size="sm"
@@ -213,6 +204,6 @@ function choose(propertyId: string) {
         error ? runtime.messages.dataBindings.retry : runtime.messages.dataBindings.refresh
       }}</Button
     >
-    <slot v-if="binding" :field="field" />
+    <slot v-if="binding" :field="field" :offline="offline" />
   </div>
 </template>

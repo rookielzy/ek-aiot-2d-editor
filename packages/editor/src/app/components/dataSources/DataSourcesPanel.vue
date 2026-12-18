@@ -53,11 +53,8 @@ const boundNodeNames = computed(() => {
   const snapshot = { dataSources: store.dataSources, nodes: store.nodes };
   return new Map(
     visibleConnections.value.map((connection) => {
-      const { bindings, pipeBindings } = buildDataConnectionReferenceModel(snapshot, connection.id);
-      const names = new Map(
-        [...bindings, ...pipeBindings].map((binding) => [binding.nodeId, binding.nodeName]),
-      );
-      return [connection.id, [...names.values()]] as const;
+      const { nodeNames } = buildDataConnectionReferenceModel(snapshot, connection.id);
+      return [connection.id, nodeNames] as const;
     }),
   );
 });

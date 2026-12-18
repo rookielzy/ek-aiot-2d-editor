@@ -258,6 +258,79 @@ describe("Device binding and realtime data", () => {
     }
   });
 
+  it("keeps the chosen speed field across mode changes and accepts manual values after going offline", async () => {
+    let offline = false;
+    const executor: DataRequestExecutor = async (request) => ({
+      status: offline && request.url.endsWith("/realtime") ? 503 : 200,
+      contentType: "application/json",
+      body: JSON.stringify(pipeResponse(request.url.endsWith("/devices"))),
+    });
+    const doc = createReadyDocument();
+    delete doc.dataSources.connections["conn-b"];
+    doc.nodes = [
+      {
+        ...doc.nodes[0]!,
+        id: "pipe",
+        name: "Pipe 1",
+        type: "pipe_path",
+        geometryData: {
+          kind: "pipe_path",
+          points: [
+            { x: 0, y: 0 },
+            { x: 100, y: 0 },
+          ],
+          cornerRadius: 0,
+          dashed: false,
+          arrowStart: false,
+          arrowEnd: false,
+          flowEnabled: true,
+        },
+      },
+    ];
+    const pipe = doc.nodes[0]!.geometryData;
+    if (pipe?.kind !== "pipe_path") throw new Error("Expected pipe");
+    pipe.flowBinding = { connectionId: "conn-a", deviceId: "pump", propertyId: "on" };
+    pipe.flowSpeedMode = "value";
+    pipe.flowSpeedBinding = { connectionId: "conn-a", deviceId: "meter", propertyId: "flow" };
+    const ui = await mountRuntimeShell({ doc, dataRequestExecutor: executor });
+    const { container } = ui;
+    try {
+      ui.store.setSelectedNodeIds(["pipe"]);
+      await flushAsync();
+
+      const geometry = () => ui.store.exportDocument().nodes[0]!.geometryData;
+
+      const mode = container.querySelector<HTMLSelectElement>('select[aria-label="Speed Mode"]')!;
+      for (const value of ["fixed", "value"]) {
+        mode.value = value;
+        mode.dispatchEvent(new Event("change", { bubbles: true }));
+        await flushAsync();
+        expect(geometry()).toMatchObject({
+          flowSpeedBinding: { connectionId: "conn-a", deviceId: "meter", propertyId: "flow" },
+        });
+      }
+      expect(container.textContent).toContain("Yes (true)");
+      offline = true;
+      button(container, "Style").click();
+      await flushAsync();
+      button(container, "Data").click();
+      await flushAsync();
+      const manual = container.querySelector<HTMLInputElement>(
+        '[role="group"][aria-label="Forward Values"] input',
+      )!;
+      expect(manual).not.toBeNull();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        manual,
+        "true",
+      );
+      manual.dispatchEvent(new Event("input", { bubbles: true }));
+      manual.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await flushAsync();
+      expect(geometry()).toMatchObject({ flowActiveValues: [true] });
+    } finally {
+      ui.dispose();
+    }
+  });
   it("binds pipe direction and speed to separate devices with a single ready source", async () => {
     const executor: DataRequestExecutor = async (request) => ({
       status: 200,
@@ -375,6 +448,43 @@ describe("Device binding and realtime data", () => {
       button(container, "Clear").click();
       await flushAsync();
       expect(remove.disabled).toBe(false);
+      ui.store.undo();
+      await flushAsync();
+      ui.store.createDataConnection({
+        connection: {
+          ...doc.dataSources.connections["conn-a"]!,
+          id: "conn-b",
+          name: "Plant B",
+          baseUrl: "https://b.test",
+        },
+      });
+      ui.store.saveDataDeviceEndpoint({
+        connectionId: "conn-a",
+        kind: "deviceList",
+        request: null,
+      });
+      await flushAsync();
+      const speed = container.querySelector<HTMLElement>('[aria-label="Speed Mapping"]')!;
+      expect(speed.textContent).toContain("Source unavailable");
+      button(speed, "Change").click();
+      await flushAsync();
+      expect(speed.querySelector('select[aria-label="Data item"]')).toBeNull();
+      expect(geometry()).toMatchObject({ flowSpeedBinding: { connectionId: "conn-a" } });
+      const search = speed.querySelector<HTMLElement>(
+        '[aria-label="Search by device name or ID"]',
+      )!;
+      search.focus();
+      await flushAsync();
+      speed.querySelector<HTMLElement>('[role="option"]')!.click();
+      await flushAsync();
+      const nextField = speed.querySelector<HTMLSelectElement>('select[aria-label="Data item"]')!;
+      nextField.value = "on";
+      nextField.dispatchEvent(new Event("change", { bubbles: true }));
+      await flushAsync();
+      expect(geometry()).toMatchObject({
+        flowSpeedBinding: { connectionId: "conn-b", deviceId: "pump", propertyId: "on" },
+      });
+      expect(speed.textContent).toContain("Only numeric fields can drive speed");
     } finally {
       ui.dispose();
     }

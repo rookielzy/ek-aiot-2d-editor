@@ -273,14 +273,8 @@ function DataSourcesSession({ service, messages: msg, onModalOpenChange }: DataS
     () =>
       new Map(
         visibleConnections.map((connection) => {
-          const { bindings, pipeBindings } = buildDataConnectionReferenceModel(
-            snapshot.document,
-            connection.id,
-          );
-          const names = new Map(
-            [...bindings, ...pipeBindings].map((binding) => [binding.nodeId, binding.nodeName]),
-          );
-          return [connection.id, [...names.values()]] as const;
+          const { nodeNames } = buildDataConnectionReferenceModel(snapshot.document, connection.id);
+          return [connection.id, nodeNames] as const;
         }),
       ),
     [snapshot.document, visibleConnections],

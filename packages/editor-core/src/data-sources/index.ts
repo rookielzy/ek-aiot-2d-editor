@@ -145,7 +145,7 @@ export type {
 export {
   collectBoundDataConnectionIds,
   discoverDeviceRealtimeProperties,
-  projectDeviceFields,
+  projectPipeFields,
   projectMeasurementPoints,
   type MeasurementField,
   projectEditBindingOverlays,

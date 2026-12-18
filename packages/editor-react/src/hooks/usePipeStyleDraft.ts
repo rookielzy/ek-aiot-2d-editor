@@ -27,7 +27,7 @@ export function usePipeStyleDraft(params: {
 }) {
   const geometry = resolvePipeGeometry(params.node);
   const flowEnabled = geometry?.flowEnabled ?? false;
-  const directionConfigEnabled = Boolean(geometry) && flowEnabled && params.editable;
+  const flowConfigEnabled = Boolean(geometry) && flowEnabled && params.editable;
   const speedMode = geometry?.flowSpeedMode === "value" ? "value" : "fixed";
   const targetKey = `pipe:${params.node?.id ?? "none"}`;
 
@@ -39,7 +39,7 @@ export function usePipeStyleDraft(params: {
   const speedSession = useControlDraftSession({
     targetKey,
     fieldKey: "pipe.flowSpeed",
-    enabled: directionConfigEnabled,
+    enabled: flowConfigEnabled,
     canonicalValue: formatNumberForInput(geometry?.flowSpeed ?? Number.NaN),
     commit: (value) => {
       const trimmed = value.trim();
@@ -53,7 +53,7 @@ export function usePipeStyleDraft(params: {
     speedDraft: {
       speed: speedSession.value,
     },
-    directionConfigEnabled,
+    flowConfigEnabled,
     speedMode,
     onSpeedFocus: () => speedSession.begin(),
     onSpeedInput: (raw: string) => speedSession.input(raw),

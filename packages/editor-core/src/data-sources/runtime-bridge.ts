@@ -344,7 +344,7 @@ export interface MeasurementField {
   readonly sample: string;
 }
 
-export function projectDeviceFields(
+function projectDeviceFields(
   device: DataDeviceRealtimeItem | null | undefined,
   runningStatusLabel: string,
 ) {
@@ -356,6 +356,31 @@ export function projectDeviceFields(
     const sample = [entry?.desc ?? field.value ?? "--", unit].join(" ").trim();
     return { ...field, label, unit, sample };
   });
+}
+
+export function projectPipeFields(
+  service: CoreDataService | null | undefined,
+  binding: PipeDataFieldBinding | undefined,
+  connectionId: string | undefined,
+  deviceId: string,
+  runningStatusLabel: string,
+) {
+  function fieldsFor(source: string | undefined, id: string) {
+    const records =
+      source && id ? service?.getEditRealtimeSample(source)?.recordsByDeviceId : undefined;
+    const device =
+      records && Object.prototype.hasOwnProperty.call(records, id) ? records[id] : undefined;
+    return projectDeviceFields(device, runningStatusLabel);
+  }
+  const fields = fieldsFor(connectionId, deviceId);
+  const savedFields =
+    !binding || (binding.connectionId === connectionId && binding.deviceId === deviceId)
+      ? fields
+      : fieldsFor(binding.connectionId, binding.deviceId);
+  return {
+    fields,
+    field: binding ? savedFields.find((item) => item.key === binding.propertyId) : undefined,
+  };
 }
 
 type Point = DeepReadonly<DataBindingItem>;
