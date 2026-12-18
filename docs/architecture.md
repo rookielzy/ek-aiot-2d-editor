@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-- `@ek-aiot/2d-editor-core`：stage/types/data-sources/runtime/catalog/utils 能力源（框架无关；零内置 `fetch`、零明文密钥）
+- `@ek-aiot/2d-editor-core` 提供 stage、types、data-sources、runtime 和 utils 模块。核心与框架无关，不内置 `fetch`，不存储明文密钥。
 - Store（Pinia，Vue）与 `EditorController`（React）：唯一权威状态；只存可序列化 JSON
 - Canvas Engine（Konva）：只管渲染与交互临时态；通过 callback 回流 patch 到 store/controller
 - `CanvasHost`：桥接层；监听文档快照与运行态遥测 → 推送到 stage；stage → 回调 patch 给 store/controller
@@ -33,7 +33,7 @@ flowchart LR
   - commands / headless：`packages/editor-core/src/commands/**`、`packages/editor-core/src/headless/**`
   - data-sources：`packages/editor-core/src/data-sources/**`（`CoreDataService`、校验、查询构造、设备响应校验、2D 运行态桥接）
   - stage：`packages/editor-core/src/createStage.ts` + `packages/editor-core/src/stage/**`
-  - runtime / catalog：`packages/editor-core/src/runtime/**`、`packages/editor-core/src/catalog/**`
+  - 运行时绑定键收集位于 `packages/editor-core/src/runtime/**`
   - types / utils：`packages/editor-core/src/types/**`、`packages/editor-core/src/utils/**`
 - UI（Vue）：`packages/editor/src/app/**`
   - 布局装配：`packages/editor/src/app/EditorShell.vue`

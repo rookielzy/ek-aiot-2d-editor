@@ -9,6 +9,13 @@ OUT = Path(__file__).parent
 CHROME = os.getenv("CHROME", r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 
 
+def node_by_id(document, node_id):
+    for node in document["nodes"]:
+        if node["id"] == node_id:
+            return node
+    raise AssertionError(f"Missing sample node {node_id}")
+
+
 def check(browser, framework, port, variant, width):
     label = framework + "-" + variant
     page = browser.new_page(viewport={"width": width, "height": 1024})
@@ -41,14 +48,10 @@ def check(browser, framework, port, variant, width):
         return ev("shellAcceptance.documents()[0]")
 
     def points():
-        return next(n for n in doc()["nodes"] if n["id"] == "pump")["businessData"][
-            "dataBindings"
-        ]
+        return node_by_id(doc(), "pump")["businessData"]["dataBindings"]
 
     def geo():
-        return next(n for n in doc()["nodes"] if n["id"] == "supply-loop")[
-            "geometryData"
-        ]
+        return node_by_id(doc(), "supply-loop")["geometryData"]
 
     def select(node):
         ev("(id)=>shellAcceptance.select(id?[id]:[])", node)
@@ -101,7 +104,7 @@ def check(browser, framework, port, variant, width):
             == url + "/local-api"
         )
         empty = copy.deepcopy(source)
-        pump = next(n for n in empty["nodes"] if n["id"] == "pump")
+        pump = node_by_id(empty, "pump")
         pump["businessData"]["dataBindings"] = []
         empty["nodes"] = [pump]
         empty["dataSources"] = {"connections": {}, "bindings": {}}
@@ -115,9 +118,7 @@ def check(browser, framework, port, variant, width):
         wait("window.shellAcceptance?.stages().length === 1")
         draft = copy.deepcopy(source)
         del draft["dataSources"]["bindings"]["pump"]
-        next(n for n in draft["nodes"] if n["id"] == "pump")["businessData"][
-            "dataBindings"
-        ] = []
+        node_by_id(draft, "pump")["businessData"]["dataBindings"] = []
         replace(draft)
         select("pump")
         expect(role("combobox", "数据源")).to_have_count(0)
@@ -242,14 +243,15 @@ def check(browser, framework, port, variant, width):
             old["schemaVersion"] = version
             if version == 3:
                 del old["dataSources"]
-            old["nodes"][0]["runtimeStyle"] = {
+            chiller = node_by_id(old, "chiller")
+            chiller["runtimeStyle"] = {
                 "visualRules": [{"target": "blink", "propertyId": "power"}]
             }
-            old["nodes"][0]["businessData"]["deviceInfo"] = {
+            chiller["businessData"]["deviceInfo"] = {
                 "isBound": True,
                 "deviceId": "chiller-1",
             }
-            pipe = old["nodes"][-1]["geometryData"]
+            pipe = node_by_id(old, "supply-loop")["geometryData"]
             for k in ["flowBinding", "flowSpeedBinding"]:
                 pipe.pop(k)
                 pipe[k + "Key"] = "pump-1:temperature"
@@ -278,7 +280,7 @@ def check(browser, framework, port, variant, width):
             assert points() == (
                 []
                 if version == 3
-                else source["nodes"][2]["businessData"]["dataBindings"]
+                else node_by_id(source, "pump")["businessData"]["dataBindings"]
             )
             if version == 4:
                 assert migrated["dataSources"] == source["dataSources"]

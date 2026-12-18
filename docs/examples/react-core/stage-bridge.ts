@@ -8,6 +8,7 @@ import {
   CanvasSizeMode,
   EditorMode,
   EditorTool,
+  projectDataSourceRuntimeValues,
   type BindingValues,
   type CanvasConfig,
   type CreateStageOptions,
@@ -24,6 +25,7 @@ export interface StageBridgeState {
   tool: EditorToolType;
   canvas: CanvasConfig;
   nodes: NodeInstance[];
+  dataSources: EditorDocument["dataSources"];
   selection: string[];
   bindingValues: BindingValues;
 }
@@ -183,6 +185,7 @@ export function createStageBridgeState(options: CreateStageBridgeStateOptions): 
     tool: options.tool ?? EditorTool.SELECT,
     canvas: fallbackCanvas(options.document),
     nodes: options.document.nodes,
+    dataSources: options.document.dataSources,
     selection: options.selection ?? [],
     bindingValues: options.bindingValues ?? {},
   };
@@ -198,6 +201,7 @@ export function replaceDocumentInBridgeState(
     ...previous,
     canvas: fallbackCanvas(document),
     nodes: document.nodes,
+    dataSources: document.dataSources,
     selection: previous.selection.filter((id) => nodeIds.has(id)),
   };
 }
@@ -227,8 +231,22 @@ export function syncStageFromBridgeState(
     stage.setSelection(next.selection);
   }
 
-  if (!previous || previous.bindingValues !== next.bindingValues) {
-    stage.setBindingValues(next.bindingValues);
+  if (
+    !previous ||
+    previous.nodes !== next.nodes ||
+    previous.dataSources !== next.dataSources ||
+    previous.bindingValues !== next.bindingValues
+  ) {
+    const projected = projectDataSourceRuntimeValues({
+      snapshot: next,
+      hostBindingValues: next.bindingValues,
+    });
+    stage.setBindingValues(
+      projected.bindingValues,
+      projected.nodeBindingValues,
+      projected.nodeEnumLabels,
+      projected.pipeBindingValues,
+    );
   }
 }
 
