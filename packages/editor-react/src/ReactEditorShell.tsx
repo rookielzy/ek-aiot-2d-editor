@@ -725,6 +725,19 @@ function ReactEditorShellContent({
   const realtimeStates = useDeviceRealtimeSubscriptions(dataService, activeRealtimeConnectionIds);
 
   useEffect(() => {
+    return () => {
+      const previous = runtimeProjection.current;
+      runtimeProjection.current = null;
+      if (
+        previous?.controller === controller &&
+        previous.applied === controller.getSnapshot().bindingValues
+      ) {
+        controller.setBindingValues(previous.base);
+      }
+    };
+  }, [controller]);
+
+  useEffect(() => {
     const isDisplay = shellMode === EditorMode.DISPLAY;
     const previous = runtimeProjection.current;
     if (!isDisplay && baseBindingValues === undefined && !previous) return;

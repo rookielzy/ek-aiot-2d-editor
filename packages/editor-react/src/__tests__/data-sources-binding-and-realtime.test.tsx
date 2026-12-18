@@ -1211,6 +1211,46 @@ describe("Device binding and realtime data", () => {
     }
   });
 
+  it("does not reuse a detached display's readings when a controller is remounted at another station", async () => {
+    const stage = createMockStageHandle();
+    vi.mocked(createStage).mockReturnValue(stage);
+    function singleStation(connectionId: string) {
+      const doc = stationDocument(createDoc(), createNode("pump", "Pump"));
+      doc.nodes = doc.nodes.slice(0, 1);
+      delete doc.dataSources.bindings["pump-1"];
+      doc.dataSources.bindings["pump-0"]!.connectionId = connectionId;
+      doc.dataSources.connections[connectionId] = readyConnection(
+        connectionId,
+        connectionId,
+        "https://station.test",
+      );
+      delete doc.dataSources.connections[connectionId]!.deviceEndpoints;
+      return doc;
+    }
+    const controller = createEditorController({ initialDocument: singleStation("a") });
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(async () =>
+        root.render(
+          <ReactEditorShell
+            controller={controller}
+            mode={EditorMode.DISPLAY}
+            scopedBindingValues={[stationReadings[0]!]}
+          />,
+        ),
+      );
+      expect(controller.getSnapshot().nodeBindingValues["pump-0"]).toEqual({ temp: 35 });
+      await act(async () => root.render(null));
+      controller.importDocument(singleStation("b"));
+      await act(async () =>
+        root.render(<ReactEditorShell controller={controller} mode={EditorMode.DISPLAY} />),
+      );
+      expect(controller.getSnapshot().nodeBindingValues["pump-0"]).toEqual({});
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
   it("isolates same-device pipe direction and speed in DISPLAY and skips unused sources", async () => {
     const stage = createMockStageHandle();
     vi.mocked(createStage).mockReturnValue(stage);

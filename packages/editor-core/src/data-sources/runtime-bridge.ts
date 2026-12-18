@@ -1,6 +1,7 @@
 import type { CoreDataService } from "./service";
 import type { EditBindingOverlaysPayload } from "../stage/createStage/publicTypes";
 import type { DeepReadonly } from "../commands/types";
+import { collectRequiredBindingSources } from "../runtime/requiredBindingKeys";
 import { isProtocolV1BindingKey, parseBindingKey } from "../runtime/bindingKey";
 import type {
   AmbiguousBindingKey,
@@ -178,18 +179,8 @@ export function projectDataSourceRuntimeValues(
   }
 
   const { bindings } = input.snapshot.dataSources;
-  for (const node of input.snapshot.nodes ?? []) {
-    const binding = Object.prototype.hasOwnProperty.call(bindings, node.id)
-      ? bindings[node.id]
-      : undefined;
-    if (binding) {
-      for (const point of node.businessData.dataBindings) register(binding, point.propertyId);
-    }
-    const geometry = node.geometryData;
-    if (geometry?.kind !== "pipe_path") continue;
-    if (geometry.flowBinding) register(geometry.flowBinding, geometry.flowBinding.propertyId);
-    if (geometry.flowSpeedBinding)
-      register(geometry.flowSpeedBinding, geometry.flowSpeedBinding.propertyId);
+  for (const source of collectRequiredBindingSources(input.snapshot)) {
+    register(source, source.propertyId);
   }
 
   function setReading(
@@ -502,13 +493,8 @@ export function collectBoundDataConnectionIds(snapshot: {
     addIfReady(binding.connectionId);
   }
 
-  if (snapshot.nodes) {
-    for (const node of snapshot.nodes) {
-      const geometry = node.geometryData;
-      if (!geometry || geometry.kind !== "pipe_path") continue;
-      if (geometry.flowBinding) addIfReady(geometry.flowBinding.connectionId);
-      if (geometry.flowSpeedBinding) addIfReady(geometry.flowSpeedBinding.connectionId);
-    }
+  for (const source of collectRequiredBindingSources(snapshot)) {
+    addIfReady(source.connectionId);
   }
 
   return [...ids].sort((left, right) => left.localeCompare(right));

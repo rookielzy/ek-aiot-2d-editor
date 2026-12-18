@@ -206,6 +206,28 @@ describe("runtime-bridge multi-connection isolation & property discovery", () =>
     expect(result.pipeBindingValues).toEqual({ pipe: {} });
   });
 
+  it("does not let an inactive pipe input block a unique legacy reading or subscribe to its station", () => {
+    const { dataSources, nodes } = twoStations();
+    const pipe = nodes[2]!;
+    const geometry = pipe.geometryData;
+    if (geometry?.kind !== "pipe_path") throw new Error("Expected pipe");
+    const snapshot = {
+      dataSources: { ...dataSources, bindings: { north: dataSources.bindings.north } },
+      nodes: [nodes[0]!, pipe],
+    };
+    for (const enabled of [false, true]) {
+      geometry.flowEnabled = enabled;
+      geometry.flowSpeedMode = enabled ? "fixed" : "value";
+      const projected = projectDataSourceRuntimeValues({
+        snapshot,
+        hostBindingValues: { "P-01:temp": 50 },
+      });
+      expect(projected.ambiguousBindingKeys).toEqual([]);
+      expect(projected.nodeBindingValues.north).toEqual({ temp: 50 });
+      expect(collectBoundDataConnectionIds(snapshot)).toEqual(["a"]);
+    }
+  });
+
   it("keeps explicit nulls, fills omissions and rejects invalid scoped values", () => {
     const sample = { deviceId: "P-01", runningStatus: 0, runningStatusEnum: [] };
     const result = projectDataSourceRuntimeValues({

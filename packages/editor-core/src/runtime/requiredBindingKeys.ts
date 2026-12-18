@@ -3,8 +3,7 @@ import type { BindingSource } from "../types/runtime";
 import type { EditorDocument } from "../types/schema";
 import { isProtocolV1BindingKey } from "./bindingKey";
 
-type BindingDocument = Pick<DeepReadonly<EditorDocument>, "nodes"> &
-  Partial<Pick<DeepReadonly<EditorDocument>, "dataSources">>;
+type BindingDocument = Partial<Pick<DeepReadonly<EditorDocument>, "nodes" | "dataSources">>;
 
 export function collectRequiredBindingSources(doc: BindingDocument): BindingSource[] {
   if (!Array.isArray(doc.nodes)) return [];
