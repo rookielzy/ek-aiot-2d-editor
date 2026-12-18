@@ -28,6 +28,7 @@ export interface StageUnderlayUiMessages {
 }
 
 export interface StageUiMessages {
+  rotationIllustration?: string;
   textSingleFallback: string;
   textMultiFallback: string;
   materialWarning: {

@@ -26,7 +26,7 @@ function createFixture(options: { destroyed?: boolean } = {}) {
   } as unknown as PipeEditHandle;
   const runtimeDisplay = {
     refreshBindingTexts: vi.fn(() => order.push("bindings")),
-    syncPipeFlowState: vi.fn(() => order.push("flow")),
+    syncMotionState: vi.fn(() => order.push("flow")),
   } as unknown as RuntimeDisplayHandle;
   const discardSpatialPreviews = vi.fn(() => order.push("discard-spatial"));
   const discardRenderBoundPreviews = vi.fn(() => order.push("discard-render-bound"));

@@ -2,6 +2,7 @@ import {
   stubCanvas,
   playbackDocument,
   verifyPipePlayback,
+  verifyRotation,
 } from "../../../editor-core/src/__tests__/pipePlaybackFixture";
 import { act, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
@@ -142,6 +143,37 @@ beforeEach(() => {
 });
 
 describe("ReactEditorShell layout, theme and canvas bridge", () => {
+  it("authors and plays an illustrative rotation", async () => {
+    stubCanvas();
+    const core =
+      await vi.importActual<typeof import("@ek-aiot/2d-editor-core")>("@ek-aiot/2d-editor-core");
+    vi.mocked(createStage).mockImplementation(core.createStage);
+    const controller = createEditorController({ initialDocument: playbackDocument(createDoc()) });
+    controller.actions.setSelectedNodeIds(["device"]);
+    const { root, container } = await render(
+      <ReactEditorShell controller={controller} locale="en-US" />,
+    );
+    try {
+      await verifyRotation(
+        container,
+        "Motion",
+        async (action) => {
+          await act(async () => {
+            action();
+          });
+        },
+        () => controller.getSnapshot().document,
+        async () => {
+          await act(async () =>
+            root.render(<ReactEditorShell controller={controller} locale="en-US" mode="display" />),
+          );
+        },
+      );
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
   it("lets the host pause and resume the same display without editing its document", async () => {
     stubCanvas();
     const core =
@@ -1401,6 +1433,8 @@ it("guards canvas underlay mutations through the live shell mode and supports un
       controller.setMode(EditorMode.PREVIEW);
     });
     expect(savedEdit!((actions) => actions.setCanvasUnderlay(sampleUnderlay))).toBeUndefined();
+    expect(savedEdit!((actions) => actions.setCanvasPurpose("process"))).toBeUndefined();
+    expect(savedEdit!((actions) => actions.setRotation("device", null))).toBeUndefined();
     expect(controller.exportDocument()).toEqual(initial);
     expect(controller.getSnapshot().documentRevision).toBe(initialRevision);
     expect(controller.getSnapshot().capabilities.canUndo).toBe(false);

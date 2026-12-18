@@ -87,6 +87,7 @@ export function createStageUi(params: {
 
   function setUiMessages(nextMessages: StageUiMessages): void {
     stageUiMessages = {
+      rotationIllustration: nextMessages.rotationIllustration,
       textSingleFallback: nextMessages.textSingleFallback,
       textMultiFallback: nextMessages.textMultiFallback,
       materialWarning: {

@@ -675,6 +675,7 @@ function ReactEditorShellContent({
     };
     const base: StageUiMessages = {
       ...DEFAULT_STAGE_UI_MESSAGES,
+      rotationIllustration: messages.sidebar.rotationIllustration,
       materialWarning: {
         title: messages.sidebar.missingMaterialTitle,
         typePrefix: messages.sidebar.missingMaterialTypePrefix,

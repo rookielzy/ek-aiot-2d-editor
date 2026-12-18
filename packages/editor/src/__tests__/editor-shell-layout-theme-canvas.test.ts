@@ -2,6 +2,7 @@ import {
   stubCanvas,
   playbackDocument,
   verifyPipePlayback,
+  verifyRotation,
 } from "../../../editor-core/src/__tests__/pipePlaybackFixture";
 import { createUuid } from "@ek-aiot/uuid";
 import {
@@ -1529,6 +1530,32 @@ it.each(importVersions)(
   },
 );
 
+it("authors and plays an illustrative rotation", async () => {
+  stubCanvas();
+  createStageMock.mockImplementationOnce(createStage);
+  const ui = await mountDatasetShell();
+  try {
+    ui.store.resetDocument(playbackDocument(createDocument()), "test");
+    ui.store.setSelectedNodeIds(["device"]);
+    await nextTick();
+    await verifyRotation(
+      ui.container,
+      "动效",
+      async (action) => {
+        action();
+        await nextTick();
+      },
+      () => ui.store.exportDocument(),
+      async () => {
+        ui.state.mode = EditorMode.DISPLAY;
+        await nextTick();
+      },
+    );
+  } finally {
+    ui.dispose();
+  }
+});
+
 it("lets the host pause and resume the same display without editing its document", async () => {
   stubCanvas();
   createStageMock.mockImplementationOnce(createStage);
@@ -1825,6 +1852,8 @@ it("guards canvas underlay mutations through the live shell mode and supports un
     shell.state.mode = EditorMode.PREVIEW;
     await nextTick();
     expect(savedEdit!((store) => store.setCanvasUnderlay(sampleUnderlay))).toBeUndefined();
+    expect(savedEdit!((store) => store.setCanvasPurpose("process"))).toBeUndefined();
+    expect(savedEdit!((store) => store.setRotation("device", null))).toBeUndefined();
     expect(shell.store.exportDocument()).toEqual(initial);
     expect(shell.store.documentRevision).toBe(initialRevision);
     expect(shell.store.canUndo).toBe(false);

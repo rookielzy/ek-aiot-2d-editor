@@ -408,6 +408,9 @@ export function createStage(
   });
 
   const runtimeDisplay = createRuntimeDisplay({
+    uiLayer,
+    getCanvas: () => canvasConfig,
+    getUiMessages: ui.getUiMessages,
     getEditPreview: () => editOverlays,
     nodeIdToRender,
     nodeIdToNode,
@@ -729,6 +732,7 @@ export function createStage(
     if (stageDestroyed) return;
     restoreSpatialPreviews();
     canvasConfig = canvas;
+    runtimeDisplay.syncMotionState();
     background.fill(canvas.backgroundColor);
     grid.setGrid(canvas.grid);
     underlay.setUnderlay(canvas.underlay);
@@ -903,7 +907,10 @@ export function createStage(
       connectionRouteEdit?.applyHandleTheme();
       connectionPortOverlays.refresh();
     },
-    setUiMessages: ui.setUiMessages,
+    setUiMessages(messages) {
+      ui.setUiMessages(messages);
+      runtimeDisplay.syncMotionState();
+    },
     refreshMaterialDependentNodes: () => {
       if (stageDestroyed) return;
       lifecycleGeneration += 1;

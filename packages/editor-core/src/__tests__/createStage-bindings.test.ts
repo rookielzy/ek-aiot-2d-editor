@@ -1,4 +1,5 @@
 import Konva from "konva";
+import { createDefaultCanvasConfig } from "../headless";
 import { onTestFinished, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createStage } from "../createStage";
@@ -53,6 +54,56 @@ function setup(withCommit = true) {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+it("rotates only the process illustration body around its pivot on the pipe clock", () => {
+  const { handle, onNodesVisualPatch } = setup();
+  const { frame, pending } = manualFrames();
+  const rect = device();
+  rect.motion = {
+    rotation: { enabled: true, direction: "counterclockwise", rpm: 15, pivotX: 25, pivotY: 75 },
+  };
+  handle.setNodes([rect, pipe("free")]);
+  const group = handle.stage.findOne<Konva.Group>("#device")!;
+  const body = group.findOne<Konva.Rect>("Rect")!;
+  const text = group.findOne<Konva.Text>("Text")!;
+  const original = text.getAbsolutePosition();
+  const marker = () => handle.stage.findOne<Konva.Text>(".rotation-illustration");
+  handle.setMode(EditorMode.DISPLAY);
+  frame(0);
+  frame(1000);
+  expect(body.rotation()).toBe(0);
+  expect(marker()).toBeUndefined();
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  expect(pending.size).toBe(1);
+  frame(2000);
+  expect(body.rotation()).toBe(-90);
+  expect(body.offset()).toEqual({ x: 25, y: 45 });
+  expect(body.position()).toEqual(body.offset());
+  expect(group.rotation()).toBe(90);
+  expect(text.getAbsolutePosition()).toEqual(original);
+  expect(marker()?.text()).toContain("示意");
+  handle.setMotionPaused(true);
+  expect(pending.size).toBe(0);
+  handle.setBindingValues({});
+  frame(5000);
+  expect(body.rotation()).toBe(-90);
+  handle.setMode(EditorMode.EDIT);
+  expect(body.rotation()).toBe(0);
+  expect(body.position()).toEqual({ x: 0, y: 0 });
+  expect(body.offset()).toEqual({ x: 0, y: 0 });
+  expect(marker()).toBeUndefined();
+  expect(onNodesVisualPatch).not.toHaveBeenCalled();
+  handle.setMode(EditorMode.PREVIEW);
+  frame(6000);
+  frame(6500);
+  expect(body.rotation()).toBe(-45);
+  handle.setCanvasConfig(createDefaultCanvasConfig());
+  expect(body.rotation()).toBe(0);
+  expect(pending.size).toBe(0);
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.destroy();
+  expect(pending.size).toBe(0);
 });
 
 describe("Stage pipe playback", () => {

@@ -133,6 +133,24 @@ export interface ReactEditorMessages {
     nodeName?: string;
     dataTab: string;
     styleTab: string;
+    motionTab: string;
+    canvasPurpose: string;
+    monitoring: string;
+    processDisplay: string;
+    rotationHint: string;
+    rotationIllustration: string;
+    addRotation: string;
+    rotationEnabled: string;
+    rotationDirection: string;
+    clockwise: string;
+    counterclockwise: string;
+    rpm: string;
+    pivotX: string;
+    pivotY: string;
+    applyRotation: string;
+    cancelRotation: string;
+    deleteRotation: string;
+    editRotation: string;
     emptySelection: string;
     missingMaterialTitle: string;
     missingMaterialBody: string;
@@ -588,6 +606,25 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     nodeName: "名称",
     dataTab: "数据",
     styleTab: "样式",
+    motionTab: "动效",
+    canvasPurpose: "画布用途",
+    monitoring: "生产监控",
+    processDisplay: "工艺展示",
+    rotationHint:
+      "生产监控下示意旋转保持静止。选择工艺展示后，整张画布上启用的示意旋转将自主播放。",
+    rotationIllustration: "示意旋转",
+    addRotation: "添加示意旋转",
+    rotationEnabled: "启用旋转",
+    rotationDirection: "方向",
+    clockwise: "顺时针",
+    counterclockwise: "逆时针",
+    rpm: "示意转速（转/分钟）",
+    pivotX: "轴心 X (%)",
+    pivotY: "轴心 Y (%)",
+    applyRotation: "应用",
+    cancelRotation: "取消",
+    deleteRotation: "删除旋转",
+    editRotation: "编辑旋转",
     emptySelection: "请选择一个图元",
     missingMaterialTitle: "物料缺失",
     missingMaterialBody: "当前节点未在运行时物料集中解析到定义，画布将显示告警占位。",
@@ -991,6 +1028,25 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     emptySelection: "Select a node",
     dataTab: "Data",
     styleTab: "Style",
+    motionTab: "Motion",
+    canvasPurpose: "Canvas purpose",
+    monitoring: "Production monitoring",
+    processDisplay: "Process presentation",
+    rotationHint:
+      "Illustrative rotation stays still in production monitoring. Process presentation plays all enabled rotations on this canvas.",
+    rotationIllustration: "Illustrative rotation",
+    addRotation: "Add illustrative rotation",
+    rotationEnabled: "Enable rotation",
+    rotationDirection: "Direction",
+    clockwise: "Clockwise",
+    counterclockwise: "Counterclockwise",
+    rpm: "Illustrative speed (rpm)",
+    pivotX: "Pivot X (%)",
+    pivotY: "Pivot Y (%)",
+    applyRotation: "Apply",
+    cancelRotation: "Cancel",
+    deleteRotation: "Delete rotation",
+    editRotation: "Edit rotation",
   },
   materials: {
     ...DEFAULT_REACT_EDITOR_MESSAGES.materials,

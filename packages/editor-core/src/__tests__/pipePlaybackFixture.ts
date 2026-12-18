@@ -1,6 +1,7 @@
 import Konva from "konva";
 import { vi, expect } from "vitest";
 import type { NodeInstance, PipeGeometryData, EditorDocument } from "../types/schema";
+import type { ReadonlyEditorDocument } from "../commands/types";
 import type { BindingValues } from "../types/runtime";
 
 export function stubCanvas() {
@@ -168,4 +169,68 @@ export async function verifyPipePlayback(
   frame(10100);
   expect(findStage()).toBe(stage);
   expect(offset()).toBeCloseTo(22);
+}
+
+export async function verifyRotation(
+  container: HTMLElement,
+  tabName: string,
+  run: (action: () => void) => Promise<void>,
+  read: () => ReadonlyEditorDocument,
+  display: () => Promise<void>,
+) {
+  const tab = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+    (t) => t.textContent?.trim() === tabName,
+  );
+  expect(tab).toBeDefined();
+  await run(() => tab!.click());
+  const control = (name: string) => container.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+  const click = (name: string) => run(() => control(name).click());
+  const set = (name: string, value: string) =>
+    run(() => {
+      const element = control(name);
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")!.set!.call(
+        element,
+        value,
+      );
+      element.dispatchEvent(
+        new Event(element.tagName === "SELECT" ? "change" : "input", { bubbles: true }),
+      );
+    });
+  expect(control("purpose").value).toBe("monitoring");
+  await click("addRotation");
+  await run(() =>
+    control("rpm").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
+  expect(control("applyRotation")).toBeNull();
+  expect(read().nodes[0]?.motion).toBeUndefined();
+  await set("purpose", "process");
+  await click("addRotation");
+  await set("direction", "counterclockwise");
+  await set("rpm", "15");
+  await set("pivotX", "25");
+  await set("pivotY", "75");
+  expect(read().nodes[0]?.motion).toBeUndefined();
+  await click("applyRotation");
+  const saved = { direction: "counterclockwise", rpm: 15, pivotX: 25, pivotY: 75, enabled: true };
+  expect(read().nodes[0]?.motion?.rotation).toEqual(saved);
+  await click("rotationEnabled");
+  expect(read().nodes[0]?.motion?.rotation.enabled).toBe(false);
+  await click("rotationEnabled");
+  const before = JSON.stringify(read());
+  const { frame } = manualFrames();
+  await display();
+  const stage = Konva.stages.find((s) => container.contains(s.container()))!;
+  const body = stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!;
+  expect(control("rotationEnabled")?.disabled ?? true).toBe(true);
+  frame(0);
+  frame(1000);
+  expect(body.rotation()).toBe(-90);
+  expect(body.offset()).toEqual({ x: 25, y: 45 });
+  expect(stage.findOne<Konva.Text>(".rotation-illustration")?.isVisible()).toBe(true);
+  expect(stage.findOne<Konva.Text>(".rotation-illustration")?.text()).toContain(
+    tabName === "动效" ? "示意" : "Illustrative",
+  );
+  expect(JSON.stringify(read())).toBe(before);
 }

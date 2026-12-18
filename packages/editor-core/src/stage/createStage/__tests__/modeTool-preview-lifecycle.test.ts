@@ -27,7 +27,7 @@ function attachFixture(
     } as unknown as PipeDraftHandle,
     getPipeEdit: () => ({ syncHandles: vi.fn() }) as unknown as PipeEditHandle,
     runtimeDisplay: {
-      syncPipeFlowState: vi.fn(),
+      syncMotionState: vi.fn(),
       syncRuntimeNodeStyles: vi.fn(),
       refreshBindingTexts: vi.fn(),
     } as unknown as RuntimeDisplayHandle,

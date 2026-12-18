@@ -10,6 +10,7 @@ import { useControlDraftSession } from "../../composables/useControlDraftSession
 import { getNodeDeviceBinding, type SelectedBindingTarget } from "@ek-aiot/2d-editor-core";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../../components/ui/tabs";
 import ConnectionPortsPanel from "./node/ConnectionPortsPanel.vue";
+import RotationPanel from "./node/RotationPanel.vue";
 import MultiSelectionPanel from "./MultiSelectionPanel.vue";
 import NodeAppearancePanel from "./node/NodeAppearancePanel.vue";
 import NodeBusinessPanel from "./node/NodeBusinessPanel.vue";
@@ -72,7 +73,7 @@ watch(
 watch(
   [activeTab, () => selectedNode.value?.id, () => uiRuntime.connectionPortEditTarget],
   ([tab, nodeId, target]) => {
-    if (tab === "data" && target && target.nodeId === nodeId)
+    if (tab !== "style" && target && target.nodeId === nodeId)
       uiRuntime.setConnectionPortEditTarget(null);
   },
   { immediate: true },
@@ -162,7 +163,27 @@ const selectedMaterialWarning = computed(() => {
           <TabsTrigger value="style" @click="activeTab = 'style'">{{
             sidebarMessages.styleTab
           }}</TabsTrigger>
+          <TabsTrigger
+            v-if="selectedNode.type === 'rect'"
+            value="motion"
+            @click="activeTab = 'motion'"
+            >{{ sidebarMessages.motionTab }}</TabsTrigger
+          >
         </TabsList>
+        <TabsContent
+          v-if="selectedNode.type === 'rect'"
+          value="motion"
+          force-mount
+          :hidden="activeTab !== 'motion'"
+          class="ek-property-stack"
+        >
+          <RotationPanel
+            v-if="activeTab === 'motion'"
+            :key="selectedNode.id"
+            :node="selectedNode"
+            :editable="editable"
+          />
+        </TabsContent>
         <TabsContent
           value="data"
           force-mount

@@ -93,7 +93,7 @@ export function createModeTool(params: {
     );
     deps.selection.applyTransformerForSelection();
     deps.getPipeEdit()?.syncHandles();
-    deps.runtimeDisplay.syncPipeFlowState();
+    deps.runtimeDisplay.syncMotionState();
     deps.runtimeDisplay.refreshBindingTexts();
     if (mode === EditorMode.EDIT && tool === EditorTool.CONNECT_TOPOLOGY) {
       deps.topologyConnectionDraft?.activate();

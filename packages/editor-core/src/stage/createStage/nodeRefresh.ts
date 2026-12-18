@@ -38,7 +38,7 @@ export function createNodeRefresh(params: {
     params.selection.applyTransformerForSelection();
     params.getPipeEdit()?.syncHandles();
     params.runtimeDisplay.refreshBindingTexts();
-    params.runtimeDisplay.syncPipeFlowState();
+    params.runtimeDisplay.syncMotionState();
     params.requestWorldDraw();
   }
 

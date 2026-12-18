@@ -15,6 +15,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "../ui/tabs";
 import { ConnectionPortsPanel } from "./node/ConnectionPortsPanel";
 import { useEditorSnapshot } from "../../hooks/useEditorController";
 import type { ReactEditorMessages } from "../../i18n/messages";
+import { RotationPanel } from "./node/RotationPanel";
 import { MultiSelectionPanel } from "./MultiSelectionPanel";
 import { NodeAppearancePanel } from "./node/NodeAppearancePanel";
 import { NodeBusinessPanel } from "./node/NodeBusinessPanel";
@@ -76,7 +77,7 @@ function NodeTabs({
     if (selectedBinding?.nodeId === node.id) setActiveTab("data");
   }, [selectedBinding, node.id]);
   useEffect(() => {
-    if (activeTab === "data" && connectionPortEditTarget?.nodeId === node.id)
+    if (activeTab !== "style" && connectionPortEditTarget?.nodeId === node.id)
       onConnectionPortEditTargetChange(null);
   }, [activeTab, connectionPortEditTarget, node.id, onConnectionPortEditTargetChange]);
   const common = { node, editable, messages };
@@ -89,7 +90,17 @@ function NodeTabs({
         <TabsTrigger value="style" onClick={() => setActiveTab("style")}>
           {messages.sidebar.styleTab}
         </TabsTrigger>
+        {node.type === "rect" && (
+          <TabsTrigger value="motion" onClick={() => setActiveTab("motion")}>
+            {messages.sidebar.motionTab}
+          </TabsTrigger>
+        )}
       </TabsList>
+      {node.type === "rect" && (
+        <TabsContent value="motion" className="ek-property-stack">
+          <RotationPanel {...common} />
+        </TabsContent>
+      )}
       <TabsContent value="data" className="ek-property-stack">
         {renderType === "pipe_path" ? (
           <PipeDataPanel {...common} />

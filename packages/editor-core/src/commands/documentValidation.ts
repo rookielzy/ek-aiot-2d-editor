@@ -1252,11 +1252,38 @@ function validatePipeDataBindings(
   });
 }
 
-// Reserve the v6 motion fields until this reader can round-trip their contents.
-function rejectUnsupportedMotion(value: JsonValue, path: string): void {
-  if (!isJsonObject(value) || getField(value, "motion") === undefined) return;
-  const field = pathKey(path, "motion");
-  fail("unsupported-schema", field, `Unsupported field: ${field}`);
+// Refuse future motion fields instead of dropping them on the next save.
+function motionObject(value: JsonValue, path: string, keys: string[]): JsonObject {
+  const obj = requireObject(value, path);
+  if (Object.keys(obj).some((key) => !keys.includes(key))) {
+    fail("unsupported-schema", path, `Unsupported field: ${path}`);
+  }
+  return obj;
+}
+
+function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance["motion"]> {
+  const motion = motionObject(value, path, ["rotation"]);
+  const base = pathKey(path, "rotation");
+  const rule = motionObject(requireField(motion, "rotation", path), base, [
+    "enabled",
+    "direction",
+    "rpm",
+    "pivotX",
+    "pivotY",
+  ]);
+  const field = (key: string) => requireField(rule, key, base);
+  const direction = field("direction");
+  if (direction !== "clockwise" && direction !== "counterclockwise")
+    invalidValue(pathKey(base, "direction"), "clockwise|counterclockwise");
+  return {
+    rotation: {
+      enabled: requireBoolean(field("enabled"), pathKey(base, "enabled")),
+      direction,
+      rpm: requireNumberInRange(field("rpm"), pathKey(base, "rpm"), 0, Number.MAX_SAFE_INTEGER),
+      pivotX: requireNumberInRange(field("pivotX"), pathKey(base, "pivotX"), 0, 100),
+      pivotY: requireNumberInRange(field("pivotY"), pathKey(base, "pivotY"), 0, 100),
+    },
+  };
 }
 
 export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidationResult {
@@ -1279,20 +1306,33 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
     const hasTopology = schemaVersion >= 2;
     const hasUnderlay = schemaVersion >= 3;
     const hasDataSources = schemaVersion >= 4;
-    const hasReservedMotionFields = schemaVersion >= 6;
+    const hasMotion = schemaVersion >= 6;
 
     const canvasValue = requireField(root, "canvas", "");
-    if (hasReservedMotionFields) {
-      rejectUnsupportedMotion(root, "");
-      rejectUnsupportedMotion(canvasValue, "canvas");
-    }
+    if (hasMotion && getField(root, "motion") !== undefined)
+      fail("unsupported-schema", "motion", "Unsupported field: motion");
     const canvas = parseCanvas(canvasValue, "canvas", hasUnderlay);
+    const canvasMotion =
+      hasMotion && isJsonObject(canvasValue) ? getField(canvasValue, "motion") : undefined;
+    if (canvasMotion !== undefined) {
+      const obj = motionObject(canvasMotion, "canvas.motion", ["purpose"]);
+      const purpose = requireField(obj, "purpose", "canvas.motion");
+      if (purpose !== "monitoring" && purpose !== "process")
+        invalidValue("canvas.motion.purpose", "monitoring|process");
+      canvas.motion = { purpose };
+    }
     const nodesValue = requireField(root, "nodes", "");
     const nodesArray = requireArray(nodesValue, "nodes");
     const nodes = nodesArray.map((node, index) => {
       const path = pathIndex("nodes", index);
-      if (hasReservedMotionFields) rejectUnsupportedMotion(node, path);
-      return parseNodeInstance(node, path, hasTopology);
+      const result = parseNodeInstance(node, path, hasTopology);
+      const motion = hasMotion && isJsonObject(node) ? getField(node, "motion") : undefined;
+      if (motion !== undefined) {
+        const field = pathKey(path, "motion");
+        result.motion = parseRotation(motion, field);
+        if (result.type !== "rect") invalidValue(field, "rectangle rotation");
+      }
+      return result;
     });
     assertUniqueIds(nodes, "nodes");
     let topologicalConnections: TopologicalConnection[] = [];

@@ -29,6 +29,10 @@ import {
   createSetCanvasFixedSizeCommand,
   createSetCanvasSizeModeCommand,
   createSetCanvasUnderlayCommand,
+  createSetCanvasPurposeCommand,
+  createSetRotationCommand,
+  type CanvasPurpose,
+  type RotationRule,
   createSetGridColorCommand,
   createSetGridEnabledCommand,
   createSetGridOpacityCommand,
@@ -145,6 +149,10 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () => createSetCanvasFixedSizeCommand(width, height)),
     setCanvasBackgroundColor: (color: string) =>
       execute(context, () => createSetCanvasBackgroundColorCommand(color)),
+    setCanvasPurpose: (purpose: CanvasPurpose) =>
+      execute(context, () => createSetCanvasPurposeCommand(purpose)),
+    setRotation: (id: string, rule: RotationRule | null) =>
+      execute(context, () => createSetRotationCommand(id, rule)),
     setCanvasUnderlay: (input: SetCanvasUnderlayInput) =>
       execute(context, () => createSetCanvasUnderlayCommand(clone(input))),
     removeCanvasUnderlay: () => execute(context, () => createRemoveCanvasUnderlayCommand()),

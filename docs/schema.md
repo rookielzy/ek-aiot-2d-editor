@@ -17,7 +17,9 @@ v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-an
 - v4 保留合法连接、节点绑定及对应测点。v4–v6 缺少 `dataSources` 时补空集合。只有 v1–v4 会清空无设备归属的测点。各版本均忽略 `businessData.deviceInfo` 和 `runtimeStyle`。
 - 旧管道的 `flowBindingKey` 和 `flowSpeedBindingKey` 无法确定连接，导入时丢弃。动画开关、方向值与速度配置保留。v5 已有的 `flowBinding` 与 `flowSpeedBinding` 保留完整引用。
 
-**分期兼容**　v6 为文档根、`canvas` 和 `nodes[]` 预留 `motion` 字段。当前读端遇到任一字段会以 `unsupported-schema` 拒绝导入并指出路径。后续动效配置须放入这些字段，先交付能校验、复制、撤销和无损重开的读端，再启用写入。若旧读端无法识别或拒绝新增配置，必须升级 Schema 版本。普通未知字段仍会被过滤，不可用于保存作者配置。
+**分期兼容**　v6 的 `canvas.motion.purpose` 可取 `monitoring`（生产监控，缺省）或 `process`（工艺展示）。矩形可有一条自主示意旋转 `nodes[].motion.rotation`。文档根的 `motion` 仍预留，读端对根动效和无法无损重开的新增动效字段返回 `unsupported-schema`，指出路径。v1–v5 的同名字段不激活动效。
+
+旋转规则包含 `enabled` 布尔开关、`direction`（`clockwise` 或 `counterclockwise`）、非负转速 `rpm`（0 表示静止，上限为 JS 最大安全整数）以及以主体左上角为起点的 `pivotX` 和 `pivotY`（各为 0–100 的百分数）。删除规则后省略该矩形的 `motion`。播放时间、暂停状态和当前角度不入文档。使用示例见[矩形示意旋转](./interactions.md#矩形示意旋转)。
 
 ## 顶层文档：`EditorDocument`
 

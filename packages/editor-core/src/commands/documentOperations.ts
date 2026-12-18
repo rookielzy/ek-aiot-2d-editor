@@ -387,6 +387,7 @@ export function cloneCanvasConfig(canvas: DeepReadonly<CanvasConfig>): CanvasCon
       strokeWidth: canvas.grid.strokeWidth,
     },
   };
+  if (canvas.motion) next.motion = { ...canvas.motion };
   if (canvas.snapping) next.snapping = { enabled: canvas.snapping.enabled };
   if (canvas.underlay) next.underlay = cloneCanvasUnderlay(canvas.underlay);
   return next;
@@ -509,6 +510,7 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
     },
   };
 
+  if (node.motion) next.motion = { rotation: { ...node.motion.rotation } };
   if (node.geometryData?.kind === "pipe_path") {
     next.geometryData = clonePipeGeometryData(node.geometryData);
   } else if (node.geometryData?.kind === "connection_route") {

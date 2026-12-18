@@ -135,7 +135,19 @@ export interface CanvasUnderlay {
   fileName?: string;
 }
 
+export type CanvasPurpose = "monitoring" | "process";
+
+/** One autonomous B01 rule on the shape body. Pivots are local percentages. */
+export type RotationRule = {
+  enabled: boolean;
+  direction: "clockwise" | "counterclockwise";
+  rpm: number;
+  pivotX: number;
+  pivotY: number;
+};
+
 export interface CanvasConfig {
+  motion?: { purpose: CanvasPurpose };
   sizeMode: CanvasSizeMode;
   fixedSize: { width: number; height: number };
   backgroundColor: string;
@@ -181,6 +193,7 @@ export interface DataBindingItem {
 }
 
 export interface NodeInstance {
+  motion?: { rotation: RotationRule };
   id: string;
   type: string;
   name: string;

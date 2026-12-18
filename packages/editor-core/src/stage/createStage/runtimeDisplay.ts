@@ -1,6 +1,8 @@
 import Konva from "konva";
 
-import type { NodeInstance, PipeDataFieldBinding } from "../../types/schema";
+import { createRotationPlayback } from "./rotationPlayback";
+import type { StageUiMessages } from "../types";
+import type { CanvasConfig, NodeInstance, PipeDataFieldBinding } from "../../types/schema";
 import { EditorMode, type EditorMode as EditorModeValue } from "../../types/interaction";
 import type {
   BindingRuntimeValue,
@@ -25,7 +27,7 @@ export interface RuntimeDisplayHandle {
     pipeBindingValues?: PipeBindingValues,
   ) => void;
   refreshBindingTexts: () => void;
-  syncPipeFlowState: () => void;
+  syncMotionState: () => void;
   destroy: () => void;
 }
 
@@ -40,6 +42,9 @@ export function createRuntimeDisplay(params: {
   nodeIdToRender: Map<string, NodeRenderRef>;
   nodeIdToNode: Map<string, NodeInstance>;
   worldLayer: Konva.Layer;
+  uiLayer: Konva.Layer;
+  getCanvas: () => CanvasConfig;
+  getUiMessages: () => StageUiMessages;
   getMode: () => EditorModeValue;
   getEditPreview?: () => EditBindingOverlaysPayload | null;
   pipeFlowOverlayDash: number[];
@@ -57,7 +62,9 @@ export function createRuntimeDisplay(params: {
   );
 
   const movingFlowOverlays = new Map<Konva.Line, number>();
+  const rotation = createRotationPlayback(params.uiLayer);
   const clock = createPlaybackClock((seconds) => {
+    rotation.advance(seconds);
     for (const [overlay, velocity] of movingFlowOverlays) {
       // Konva moves the dash pattern forward for a decreasing offset.
       let offset = overlay.dashOffset() - velocity * seconds;
@@ -89,7 +96,19 @@ export function createRuntimeDisplay(params: {
   }
 
   function syncClock(): void {
-    clock.setRunning(!paused && movingFlowOverlays.size > 0);
+    clock.setRunning(!paused && (movingFlowOverlays.size > 0 || rotation.isMoving()));
+  }
+
+  function syncMotionState(): void {
+    if (destroyed) return;
+    rotation.sync(
+      params.getMode() !== EditorMode.EDIT,
+      params.getCanvas(),
+      params.nodeIdToNode,
+      params.nodeIdToRender,
+      params.getUiMessages().rotationIllustration,
+    );
+    syncPipeFlowState();
   }
 
   function syncPipeFlowState(): void {
@@ -177,6 +196,7 @@ export function createRuntimeDisplay(params: {
   function destroy(): void {
     destroyed = true;
     clock.setRunning(false);
+    rotation.destroy();
     movingFlowOverlays.clear();
   }
 
@@ -184,7 +204,7 @@ export function createRuntimeDisplay(params: {
     setMotionPaused,
     setBindingValues,
     refreshBindingTexts,
-    syncPipeFlowState,
+    syncMotionState,
     destroy,
   };
 }

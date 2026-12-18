@@ -70,6 +70,7 @@ const stageUiTheme = computed(() => uiRuntime.themeTokens.canvas);
 const defaultMessages = computed(() => uiRuntime.messages.defaults);
 const sidebarMessages = computed(() => uiRuntime.messages.sidebar);
 const stageUiMessages = computed(() => ({
+  rotationIllustration: sidebarMessages.value.rotationIllustration,
   textSingleFallback: defaultMessages.value.textSingleFallback,
   textMultiFallback: defaultMessages.value.textMultiFallback,
   materialWarning: {
