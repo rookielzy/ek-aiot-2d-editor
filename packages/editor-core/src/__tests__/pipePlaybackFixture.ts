@@ -468,7 +468,10 @@ export async function verifyFeedback(
   frame(1500);
   frame(1600);
   expect(angle()).toBe(45);
+  await set("numericSample", "");
+  expect(angle()).toBe(45);
   await set("numericSample", "40");
+  expect(angle()).toBe(45);
   frame(1800);
   expect(angle()).toBe(36);
   expect(marker()).toContain(tabName === "动效" ? "模拟" : "Simulated");

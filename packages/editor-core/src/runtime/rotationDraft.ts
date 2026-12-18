@@ -244,6 +244,7 @@ function decode({ values }: Draft, bound = true): RotationRule | null {
 /** Per-shell editing session. Only the shell can submit a decoded rule. */
 export function createRotationEditor(project: (preview: MotionPreview | null) => void) {
   let draft: Draft | null = null;
+  let lastNumericSample = 0;
   let quickPreview = false;
   const listeners = new Set<() => void>();
   function update(next: Draft | null) {
@@ -253,7 +254,10 @@ export function createRotationEditor(project: (preview: MotionPreview | null) =>
         (rule.feedback || rotationProperty(rule)) && !feedbackPending(rule.feedback, true)
           ? { ...rule, enabled: true }
           : rule;
-      project({ ...next.preview, nodeId: next.nodeId, rotation });
+      // Clearing the number input while typing a new sample is not a device outage.
+      const sample = next.preview.numericSample;
+      if (sample !== undefined && Number.isFinite(sample)) lastNumericSample = sample;
+      project({ ...next.preview, numericSample: lastNumericSample, nodeId: next.nodeId, rotation });
     } else if (draft?.preview) project(null);
     draft = next;
     for (const listener of listeners) listener();

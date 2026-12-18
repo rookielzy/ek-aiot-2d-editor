@@ -21,6 +21,10 @@ interface Body {
   awaitingFrame: boolean;
 }
 
+function needsRotationFrame(state: RotationState) {
+  return state.remaining > 0 || (!state.angle && state.current !== 0);
+}
+
 interface FeedbackTarget {
   render: NodeRenderRef;
   marker: Konva.Text;
@@ -93,7 +97,7 @@ export function createRotationPlayback(uiLayer: Konva.Layer) {
     moving = false;
     const arrow = (rule: RotationRule) => (rule.direction === "clockwise" ? "↻" : "↺");
     for (const { rule, state } of bodies.values()) {
-      if (state.remaining || (!state.angle && state.current)) moving = true;
+      if (needsRotationFrame(state)) moving = true;
       if (rotationProperty(rule)) continue;
       hasIllustration = true;
       if (!state.angle) directions.add(arrow(rule));
@@ -251,11 +255,11 @@ export function createRotationPlayback(uiLayer: Konva.Layer) {
     moving = false;
     for (const body of bodies.values()) {
       if (body.awaitingFrame) body.awaitingFrame = false;
-      else if (body.state.remaining || (!body.state.angle && body.state.current)) {
+      else if (needsRotationFrame(body.state)) {
         advanceRotation(body.state, seconds);
         body.render.primaryShape.rotation(body.state.degrees);
       }
-      if (body.state.remaining || (!body.state.angle && body.state.current)) moving = true;
+      if (needsRotationFrame(body.state)) moving = true;
     }
     return !moving;
   }

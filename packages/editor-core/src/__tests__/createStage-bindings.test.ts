@@ -178,6 +178,14 @@ it("integrates signed speed changes without losing phase or the independent run 
   frame(2200);
   frame(2500);
   expect(angle()).toBeCloseTo(180);
+  send(1e308);
+  frame(4500);
+  expect(Number.isFinite(angle())).toBe(true);
+  send(30);
+  frame(4700);
+  const recovered = angle();
+  frame(4800);
+  expect(angle()).toBeCloseTo((recovered + 18) % 360);
   send(null);
   expect(readout()).toMatch(/运行.*空值/);
   expect(pending.size).toBe(0);

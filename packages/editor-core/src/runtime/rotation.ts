@@ -131,8 +131,15 @@ export function evaluateRotationParameter(parameter: RotationParameter, raw?: Bi
   return Number.isFinite(value) ? { raw, value, clamped: ratio < 0 || ratio > 1 } : null;
 }
 
+function phaseDelta(rpm: number, seconds: number) {
+  const rpmSeconds = seconds * rpm;
+  // For extreme finite readings reduce the elapsed time before multiplying.
+  if (!Number.isFinite(rpmSeconds)) return (seconds % (60 / rpm)) * rpm * 6;
+  return (rpmSeconds % 60) * 6;
+}
+
 export function rotationDegrees(rule: RotationRule, seconds: number) {
-  const angle = (seconds * rule.rpm * 6) % 360;
+  const angle = phaseDelta(rule.rpm, seconds);
   return angle && rule.direction === "counterclockwise" ? -angle : angle;
 }
 
@@ -209,7 +216,8 @@ export function advanceRotation(state: RotationState, seconds: number) {
   if (state.angle) state.degrees = state.current;
   else {
     // Integrate the linear ramp and any constant-speed tail in the same frame.
-    const turns = (before / 2 + state.current / 2) * ramp + state.current * (seconds - ramp);
-    state.degrees = (state.degrees + turns * 6) % 360;
+    const transition = phaseDelta(before / 2 + state.current / 2, ramp);
+    const steady = phaseDelta(state.current, seconds - ramp);
+    state.degrees = (state.degrees + transition + steady) % 360;
   }
 }
