@@ -1,4 +1,5 @@
 import Konva from "konva";
+import type { DataRequestExecutor } from "../data-sources/service";
 import { vi, expect } from "vitest";
 import type { NodeInstance, PipeGeometryData, EditorDocument } from "../types/schema";
 import type { ReadonlyEditorDocument } from "../commands/types";
@@ -189,27 +190,7 @@ export async function verifyRotation(
   );
   expect(tab).toBeDefined();
   await run(() => tab!.click());
-  const findControl = (name: string) =>
-    container.querySelector<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(
-      `[name="${name}"]`,
-    );
-  function control(name: string) {
-    const element = findControl(name);
-    if (!element) throw new Error(`Missing rotation control: ${name}`);
-    return element;
-  }
-  const click = (name: string) => run(() => control(name).click());
-  const set = (name: string, value: string) =>
-    run(() => {
-      const element = control(name);
-      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")!.set!.call(
-        element,
-        value,
-      );
-      element.dispatchEvent(
-        new Event(element.tagName === "SELECT" ? "change" : "input", { bubbles: true }),
-      );
-    });
+  const { findControl, control, click, set } = rotationControls(container, run);
   expect(control("purpose").value).toBe("monitoring");
   await click("addRotation");
   await run(() =>
@@ -361,4 +342,119 @@ export async function verifyRotation(
     tabName === "动效" ? "示意" : "Illustrative",
   );
   expect(JSON.stringify(read())).toBe(before);
+}
+
+function rotationControls(container: HTMLElement, run: (action: () => void) => Promise<void>) {
+  const findControl = (name: string) =>
+    container.querySelector<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(
+      `[name="${name}"]`,
+    );
+  function control(name: string) {
+    const element = findControl(name);
+    if (!element) throw new Error(`Missing rotation control: ${name}`);
+    return element;
+  }
+  const click = (name: string) => run(() => control(name).click());
+  const set = (name: string, value: string) =>
+    run(() => {
+      const element = control(name);
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")!.set!.call(
+        element,
+        value,
+      );
+      element.dispatchEvent(
+        new Event(element.tagName === "SELECT" ? "change" : "input", { bubbles: true }),
+      );
+    });
+  return { findControl, control, click, set };
+}
+
+export function feedbackFixture(doc: EditorDocument) {
+  const initialDocument = playbackDocument(doc);
+  initialDocument.nodes = [device()];
+  initialDocument.nodes[0]!.businessData.dataBindings = [];
+  const executor = vi.fn<DataRequestExecutor>(async () => ({
+    status: 200,
+    contentType: "application/json",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify([
+      {
+        deviceId: "pump",
+        runningStatus: 17,
+        runningStatusEnum: [
+          { value: 42, desc: "ON" },
+          { value: 17, desc: "OFFLINE" },
+        ],
+        data: [{ key: "activeLow", desc: "Active low", valueType: "boolean", value: false }],
+      },
+    ]),
+  }));
+  return { initialDocument, executor };
+}
+
+export async function verifyFeedback(
+  container: HTMLElement,
+  tabName: string,
+  run: (action: () => void) => Promise<void>,
+  read: () => ReadonlyEditorDocument,
+  display: () => Promise<void>,
+  executor: ReturnType<typeof feedbackFixture>["executor"],
+) {
+  const { control, click, set } = rotationControls(container, run);
+  await run(() =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      .find((t) => t.textContent?.trim() === tabName)!
+      .click(),
+  );
+  await click("addRotation");
+  await set("rotationDriver", "feedback");
+  await click("applyRotation");
+  expect(read().nodes[0]?.motion?.rotation).toMatchObject({ enabled: false, feedback: {} });
+  expect(control("rotationEnabled").disabled).toBe(true);
+  await click("editRotation");
+  await vi.waitFor(() => expect(control("feedbackField").textContent).toContain("Active low"));
+  await set("feedbackField", "activeLow");
+  await set("runningValue", "false");
+  await click("draftEnabled");
+  await click("applyRotation");
+  expect(read().nodes[0]?.motion?.rotation.feedback).toEqual({
+    propertyId: "activeLow",
+    running: false,
+  });
+  await click("editRotation");
+  await set("feedbackField", "runningStatus");
+  await set("runningValue", "42");
+  await set("offlineValue", "17");
+  await set("rpm", "30");
+  const { frame } = manualFrames();
+  const group = () =>
+    Konva.stages.find((s) => container.contains(s.container()))!.findOne<Konva.Group>("#device")!;
+  const marker = () => group().findOne<Konva.Text>(".rotation-feedback")?.text();
+  const angle = () => group().findOne<Konva.Rect>("Rect")!.rotation();
+  const before = executor.mock.calls.length;
+  await click("previewRotation");
+  frame(0);
+  frame(1000);
+  expect(angle()).toBe(180);
+  expect(marker()).toContain(tabName === "动效" ? "运行" : "Running");
+  await set("feedbackSample", "17");
+  expect(marker()).toContain(tabName === "动效" ? "离线" : "Offline");
+  await set("feedbackSample", "null");
+  expect(marker()).toContain(tabName === "动效" ? "空值" : "Null");
+  await set("feedbackSample", "42");
+  await click("applyRotation");
+  const saved = JSON.stringify(read());
+  expect(read().nodes[0]?.motion?.rotation.feedback).toEqual({
+    propertyId: "runningStatus",
+    running: 42,
+    offline: 17,
+  });
+  expect(read().nodes[0]?.businessData.dataBindings).toEqual([]);
+  expect(executor.mock.calls.length).toBe(before);
+  await display();
+  await vi.waitFor(() => expect(marker()).toContain(tabName === "动效" ? "离线" : "Offline"));
+  expect(angle()).toBe(0);
+  expect(executor.mock.calls.length).toBe(before + 1);
+  expect(executor.mock.calls.every(([request]) => request.method === "GET")).toBe(true);
+  expect(JSON.stringify(read())).toBe(saved);
 }

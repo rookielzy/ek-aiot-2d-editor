@@ -28,6 +28,7 @@ export interface StageUnderlayUiMessages {
 }
 
 export interface StageUiMessages {
+  rotationFeedback?: typeof import("../runtime/rotation").ROTATION_FEEDBACK_LABELS.zh;
   rotationIllustration?: string;
   textSingleFallback: string;
   textMultiFallback: string;

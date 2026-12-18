@@ -5,9 +5,16 @@ export {
 } from "./data-sources/pipeFlow";
 export { createStage } from "./createStage";
 export { MOTION_PREVIEW_SCOPES, MOTION_PREVIEW_RATES } from "./stage/createStage/publicTypes";
-export { DEFAULT_ROTATION, evaluateRotation } from "./runtime/rotation";
+export {
+  DEFAULT_ROTATION,
+  evaluateRotation,
+  evaluateRotationFeedback,
+  ROTATION_FEEDBACK_LABELS,
+} from "./runtime/rotation";
 export {
   createRotationEditor,
+  feedbackPending,
+  rotationFeedbackOptions,
   rotationWithSpeed,
   type RotationEditor,
 } from "./runtime/rotationDraft";
@@ -53,6 +60,7 @@ export type {
   BindingRuntimeValue,
   BindingValues,
   NodeBindingEnumLabels,
+  FeedbackIssues,
   NodeBindingValues,
   PipeBindingValues,
   PipeRuntimeValues,
@@ -62,6 +70,7 @@ export type {
   CanvasGridConfig,
   CanvasPurpose,
   RotationRule,
+  RotationFeedback,
   CanvasSnappingConfig,
   CanvasUnderlay,
   CanvasUnderlayKind as CanvasUnderlayKindType,

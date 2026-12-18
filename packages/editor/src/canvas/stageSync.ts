@@ -8,6 +8,7 @@ import {
   type CanvasConfig,
   type MaterialItem,
   type NodeBindingEnumLabels,
+  type FeedbackIssues,
   type NodeBindingValues,
   type NodeInstance,
   type PipeBindingValues,
@@ -35,6 +36,7 @@ export interface StageSyncSnapshot {
   readonly bindingValues: BindingValues;
   readonly nodeBindingValues?: NodeBindingValues;
   readonly nodeEnumLabels?: NodeBindingEnumLabels;
+  readonly feedbackIssues?: FeedbackIssues;
   readonly pipeBindingValues?: PipeBindingValues;
   readonly materials: readonly MaterialItem[];
 }
@@ -49,6 +51,7 @@ export interface StageSyncAppliedState {
   readonly bindingValuesSource: BindingValues;
   readonly nodeBindingValuesSource?: NodeBindingValues;
   readonly nodeEnumLabelsSource?: NodeBindingEnumLabels;
+  readonly feedbackIssuesSource?: FeedbackIssues;
   readonly pipeBindingValuesSource?: PipeBindingValues;
   readonly materialsSource: readonly MaterialItem[];
   readonly selectedNodeIdsSource: readonly string[];
@@ -183,6 +186,7 @@ function detachMaterials(materials: readonly MaterialItem[]): MaterialItem[] {
 function detachMessages(messages: StageUiMessages): StageUiMessages {
   return {
     ...messages,
+    ...(messages.rotationFeedback ? { rotationFeedback: { ...messages.rotationFeedback } } : {}),
     materialWarning: { ...messages.materialWarning },
     exportPng: { ...messages.exportPng },
     ...(messages.underlay ? { underlay: { ...messages.underlay } } : {}),
@@ -235,6 +239,7 @@ export function syncStage(params: {
     previousApplied.bindingValuesSource !== snapshot.bindingValues ||
     previousApplied.nodeBindingValuesSource !== snapshot.nodeBindingValues ||
     previousApplied.nodeEnumLabelsSource !== snapshot.nodeEnumLabels ||
+    previousApplied.feedbackIssuesSource !== snapshot.feedbackIssues ||
     previousApplied.pipeBindingValuesSource !== snapshot.pipeBindingValues;
   const materialsChanged =
     !previousApplied || previousApplied.materialsSource !== snapshot.materials;
@@ -293,7 +298,15 @@ export function syncStage(params: {
     stage.setEditBindingOverlays(structuredClone(editBindingOverlaysSource));
   }
   if (bindingValuesChanged) {
-    if (appliedPipeBindingValues !== undefined) {
+    if (snapshot.feedbackIssues && Object.keys(snapshot.feedbackIssues).length) {
+      stage.setBindingValues(
+        appliedBindingValues,
+        appliedNodeBindingValues,
+        appliedNodeEnumLabels,
+        appliedPipeBindingValues,
+        { ...snapshot.feedbackIssues },
+      );
+    } else if (appliedPipeBindingValues !== undefined) {
       stage.setBindingValues(
         appliedBindingValues,
         appliedNodeBindingValues,
@@ -324,6 +337,7 @@ export function syncStage(params: {
     bindingValuesSource: snapshot.bindingValues,
     nodeBindingValuesSource: snapshot.nodeBindingValues,
     nodeEnumLabelsSource: snapshot.nodeEnumLabels,
+    feedbackIssuesSource: snapshot.feedbackIssues,
     pipeBindingValuesSource: snapshot.pipeBindingValues,
     materialsSource: snapshot.materials,
     selectedNodeIdsSource: selection,

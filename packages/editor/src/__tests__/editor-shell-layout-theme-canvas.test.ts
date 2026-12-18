@@ -3,6 +3,8 @@ import {
   playbackDocument,
   verifyPipePlayback,
   verifyRotation,
+  feedbackFixture,
+  verifyFeedback,
 } from "../../../editor-core/src/__tests__/pipePlaybackFixture";
 import { createUuid } from "@ek-aiot/uuid";
 import {
@@ -1530,6 +1532,34 @@ it.each(importVersions)(
     }
   },
 );
+
+it("authors current-device feedback and switches from simulation to live data", async () => {
+  stubCanvas();
+  createStageMock.mockImplementationOnce(createStage);
+  const { initialDocument, executor } = feedbackFixture(createDocument());
+  const ui = await mountDatasetShell({ dataRequestExecutor: executor });
+  try {
+    ui.store.resetDocument(initialDocument, "test");
+    ui.store.setSelectedNodeIds(["device"]);
+    await nextTick();
+    await verifyFeedback(
+      ui.container,
+      "动效",
+      async (action) => {
+        action();
+        await nextTick();
+      },
+      () => ui.store.exportDocument(),
+      async () => {
+        ui.state.mode = EditorMode.DISPLAY;
+        await nextTick();
+      },
+      executor,
+    );
+  } finally {
+    ui.dispose();
+  }
+});
 
 it("authors and plays an illustrative rotation", async () => {
   stubCanvas();

@@ -1,4 +1,8 @@
-import type { DataConnectionId, EditorDataSources } from "../data-sources/types";
+import type {
+  DataConnectionId,
+  DataParameterValue,
+  EditorDataSources,
+} from "../data-sources/types";
 
 export const MaterialCategory = {
   HVAC: "hvac",
@@ -137,8 +141,16 @@ export interface CanvasUnderlay {
 
 export type CanvasPurpose = "monitoring" | "process";
 
-/** One autonomous B01 rule on the shape body. Pivots are local percentages. */
+/** A disabled draft may still need a field or a running value. */
+export type RotationFeedback = {
+  propertyId?: string;
+  running?: DataParameterValue;
+  offline?: DataParameterValue;
+};
+
+/** One B01 rule on the shape body. Pivots are local percentages. */
 export type RotationRule = {
+  feedback?: RotationFeedback;
   enabled: boolean;
   direction: "clockwise" | "counterclockwise";
   rpm: number;

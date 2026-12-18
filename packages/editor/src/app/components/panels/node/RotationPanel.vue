@@ -4,6 +4,8 @@ import { rotationEditorKey } from "../../../rotationEditor";
 import { useControlDraftSession } from "../../../composables/useControlDraftSession";
 import {
   ROTATION_LIMITS,
+  feedbackPending,
+  getNodeDeviceBinding,
   rotationWithSpeed,
   type NodeInstance,
   type RotationRule,
@@ -18,6 +20,12 @@ const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
 const msg = computed(() => runtime.messages.sidebar);
 const saved = computed(() => props.node.motion?.rotation);
+const pending = computed(() =>
+  feedbackPending(
+    saved.value?.feedback,
+    !!getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id),
+  ),
+);
 const editor = inject(rotationEditorKey)!;
 const speed = useControlDraftSession({
   targetKey: computed(() => `node:${props.node.id}`),
@@ -62,6 +70,11 @@ function save(rule: RotationRule | null) {
   <p :class="ui.helperText">{{ msg.rotationHint }}</p>
   <section v-if="saved" :class="[ui.card, 'ek-property-stack']">
     <strong>{{ msg.rotationIllustration }}</strong>
+    <span v-if="pending" :class="ui.helperText">{{ msg.pendingFeedback }}</span>
+    <span v-else-if="saved.feedback" class="break-all"
+      >{{ msg.currentDevice }} · {{ saved.feedback.propertyId }} =
+      {{ JSON.stringify(saved.feedback.running) }}</span
+    >
     <span
       >{{ msg[saved.direction] }} · {{ saved.rpm }} rpm · ({{ saved.pivotX }}%,
       {{ saved.pivotY }}%)</span
@@ -71,7 +84,7 @@ function save(rule: RotationRule | null) {
         name="rotationEnabled"
         type="checkbox"
         :checked="saved.enabled"
-        :disabled="!editable"
+        :disabled="!editable || pending"
         @change="save({ ...saved, enabled: !saved.enabled })"
       />
       {{ msg.rotationEnabled }}

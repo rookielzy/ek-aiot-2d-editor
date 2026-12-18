@@ -23,6 +23,7 @@ import {
   type DataServiceState,
   type EditorModeType,
   type NodeBindingEnumLabels,
+  type FeedbackIssues,
   type NodeBindingValues,
   type PipeBindingValues,
 } from "@ek-aiot/2d-editor-core";
@@ -48,6 +49,7 @@ export interface UseDataSourcesServiceResult {
   readonly revision: ComputedRef<string>;
   readonly credentials: ComputedRef<readonly DataCredentialDescriptor[]>;
   readonly ambiguousBindingKeys: ComputedRef<readonly AmbiguousBindingKey[]>;
+  readonly feedbackIssues: ComputedRef<FeedbackIssues | undefined>;
   readonly resolvedBindingValues: ComputedRef<BindingValues>;
   readonly resolvedNodeBindingValues: ComputedRef<NodeBindingValues | undefined>;
   readonly resolvedNodeEnumLabels: ComputedRef<NodeBindingEnumLabels | undefined>;
@@ -167,6 +169,7 @@ export function useDataSourcesService(
       return {
         bindingValues: hostValues,
         ambiguousBindingKeys: [],
+        feedbackIssues: undefined,
         nodeBindingValues: undefined as NodeBindingValues | undefined,
         nodeEnumLabels: undefined as NodeBindingEnumLabels | undefined,
         pipeBindingValues: undefined as PipeBindingValues | undefined,
@@ -185,6 +188,7 @@ export function useDataSourcesService(
     const hasPipeValues = Object.keys(projected.pipeBindingValues).length > 0;
     return {
       bindingValues: projected.bindingValues,
+      feedbackIssues: projected.feedbackIssues,
       ambiguousBindingKeys: projected.ambiguousBindingKeys,
       nodeBindingValues: hasNodeValues ? projected.nodeBindingValues : undefined,
       nodeEnumLabels: hasEnumLabels ? projected.nodeEnumLabels : undefined,
@@ -219,6 +223,7 @@ export function useDataSourcesService(
     state,
     revision,
     credentials,
+    feedbackIssues: computed(() => projectedRuntime.value.feedbackIssues),
     ambiguousBindingKeys: computed(() => projectedRuntime.value.ambiguousBindingKeys),
     resolvedBindingValues,
     resolvedNodeBindingValues,

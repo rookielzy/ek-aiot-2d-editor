@@ -56,6 +56,98 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("displays live feedback independently of text, pauses and gaps in playback", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  const node = device();
+  node.businessData.dataBindings = [];
+  node.motion = {
+    rotation: {
+      enabled: true,
+      direction: "clockwise",
+      rpm: 30,
+      pivotX: 50,
+      pivotY: 50,
+      feedback: { propertyId: "run", running: 42, offline: 17 },
+    },
+  };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const group = handle.stage.findOne<Konva.Group>("#device")!;
+  const angle = () => group.findOne<Konva.Rect>("Rect")!.rotation();
+  const marker = () => group.findOne<Konva.Text>(".rotation-feedback")?.text();
+  const send = (run?: number | string | null) =>
+    handle.setBindingValues({ "other:run": 42 }, { device: run === undefined ? {} : { run } });
+  expect(marker()).toContain("等待首包");
+  send(42);
+  expect(marker()).toContain("运行");
+  frame(1000);
+  frame(1500);
+  send(42);
+  frame(2000);
+  expect(angle()).toBe(180);
+  send("42");
+  expect(marker()).toContain('未匹配 "42"');
+  expect(pending.size).toBe(0);
+  send(null);
+  expect(marker()).toContain("空值");
+  send(42);
+  frame(3000);
+  frame(3500);
+  expect(angle()).toBe(90);
+  send();
+  expect(marker()).toContain("通信中断");
+  expect(pending.size).toBe(0);
+  send(42);
+  frame(20000);
+  expect(angle()).toBe(0);
+  frame(20500);
+  expect(angle()).toBe(90);
+  handle.setMotionPaused(true);
+  send(17);
+  expect(marker()).toContain("离线");
+  expect(pending.size).toBe(0);
+  handle.setMode(EditorMode.EDIT);
+  expect(marker()).toBeUndefined();
+});
+
+it("starts recovered feedback on its first frame while another device keeps the clock alive", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  const rotation = {
+    enabled: true,
+    direction: "clockwise" as const,
+    rpm: 30,
+    pivotX: 50,
+    pivotY: 50,
+    feedback: { propertyId: "run", running: 42, offline: 17 },
+  };
+  const north = { ...device(), motion: { rotation } };
+  handle.setNodes([north, { ...north, id: "south" }]);
+  handle.setMode(EditorMode.DISPLAY);
+  const body = (id: string) =>
+    handle.stage.findOne<Konva.Group>("#" + id)!.findOne<Konva.Rect>("Rect")!;
+  const both = { device: { run: 42 }, south: { run: 42 } };
+  handle.setBindingValues({}, both);
+  frame(0);
+  frame(500);
+  handle.setBindingValues({}, { south: { run: 42 } }, undefined, undefined, {
+    device: "interrupted",
+  });
+  frame(1000);
+  expect(body("south").rotation()).toBe(180);
+  handle.setBindingValues({}, both);
+  frame(1500);
+  expect(body("device").rotation()).toBe(0);
+  expect(body("south").rotation()).toBe(270);
+  frame(2000);
+  expect(body("device").rotation()).toBe(90);
+  expect(pending.size).toBe(1);
+  handle.setMode(EditorMode.PREVIEW);
+  expect(handle.stage.findOne<Konva.Text>(".rotation-feedback")?.text()).toContain("等待首包");
+  expect(pending.size).toBe(0);
+});
+
 it("rotates only the process illustration body around its pivot on the pipe clock", () => {
   const { handle, onNodesVisualPatch } = setup();
   const { frame, pending } = manualFrames();

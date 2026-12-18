@@ -658,6 +658,8 @@ export function createClearNodeDeviceBindingCommand(
 
       const nodeIndex = draft.nodes.findIndex((node) => node.id === frozenIntent.nodeId);
       const targetNode = draft.nodes[nodeIndex];
+      const rotation = targetNode?.motion?.rotation;
+      if (rotation?.feedback) rotation.enabled = false;
       if (targetNode && targetNode.businessData.dataBindings.length > 0) {
         const nextNodes = [...draft.nodes];
         nextNodes.splice(nodeIndex, 1, {

@@ -27,6 +27,13 @@ export function collectRequiredBindingSources(doc: BindingDocument): BindingSour
         ? bindings[node.id]
         : undefined;
     if (device) {
+      const rotation = node.motion?.rotation;
+      if (rotation?.enabled && rotation.feedback?.propertyId)
+        add({
+          connectionId: device.connectionId,
+          deviceId: device.deviceId,
+          propertyId: rotation.feedback.propertyId,
+        });
       for (const { propertyId } of node.businessData.dataBindings) {
         add({ connectionId: device.connectionId, deviceId: device.deviceId, propertyId });
       }

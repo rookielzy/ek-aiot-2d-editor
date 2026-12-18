@@ -1,10 +1,13 @@
 import type { DocumentChangeEvent } from "../commands/types";
 import type { MotionPreview } from "../stage/createStage/publicTypes";
-import { ROTATION_LIMITS, type RotationRule } from "../types/schema";
+import { ROTATION_LIMITS, type RotationRule, type RotationFeedback } from "../types/schema";
+import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge";
+import type { DataDeviceRealtimeItem } from "../data-sources/device-response";
+import type { DataParameterValue } from "../data-sources/types";
 import { DEFAULT_ROTATION } from "./rotation";
 
 type Field = keyof typeof ROTATION_LIMITS;
-type Values = Record<Field, string> & Pick<RotationRule, "direction" | "enabled">;
+type Values = Record<Field, string> & Pick<RotationRule, "direction" | "enabled" | "feedback">;
 
 interface Draft {
   nodeId: string;
@@ -21,6 +24,7 @@ function fields(rule: RotationRule): Values {
     pivotY: String(rule.pivotY),
     direction: rule.direction,
     enabled: rule.enabled,
+    feedback: rule.feedback,
   };
 }
 
@@ -40,12 +44,61 @@ export function rotationWithSpeed(
   return { ...rule, rpm };
 }
 
-function decode({ values }: Draft): RotationRule | null {
+export function feedbackPending(feedback: RotationFeedback | undefined, bound: boolean) {
+  return !!feedback && (!bound || !feedback.propertyId || feedback.running === undefined);
+}
+
+/** Keep typed values behind select keys, including when reopening without a fresh sample. */
+export function rotationFeedbackOptions(
+  device: DataDeviceRealtimeItem | undefined,
+  feedback: RotationFeedback | undefined,
+  statusLabel: string,
+) {
+  const fields = device
+    ? discoverDeviceRealtimeProperties(device).filter(
+        (field) => field.valueType === "boolean" || field.enumEntries.length > 0,
+      )
+    : [];
+  const fieldOptions = fields.map((field) => ({
+    key: field.key,
+    label: field.source === "runningStatus" ? statusLabel : field.label,
+  }));
+  const selected = fields.find((field) => field.key === feedback?.propertyId);
+  if (!selected && feedback?.propertyId)
+    fieldOptions.push({ key: feedback.propertyId, label: feedback.propertyId });
+  const values = new Map<string, { value: DataParameterValue; label: string }>();
+  function add(value: DataParameterValue, desc?: string) {
+    const key = JSON.stringify(value);
+    if (!values.has(key)) values.set(key, { value, label: desc ? desc + " (" + key + ")" : key });
+  }
+  for (const entry of selected?.enumEntries ?? []) add(entry.value, entry.desc);
+  if (selected?.valueType === "boolean" || typeof feedback?.running === "boolean") {
+    add(true);
+    add(false);
+  }
+  if (feedback?.running !== undefined) add(feedback.running);
+  if (feedback?.offline !== undefined) add(feedback.offline);
+  return {
+    fields: fieldOptions,
+    choices: [...values].map(([key, entry]) => ({ key, ...entry })),
+    value: (key: string) => values.get(key)?.value,
+  };
+}
+
+function decode({ values }: Draft, bound = true): RotationRule | null {
   const rpm = parseField("rpm", values.rpm);
   const pivotX = parseField("pivotX", values.pivotX);
   const pivotY = parseField("pivotY", values.pivotY);
   if (rpm === null || pivotX === null || pivotY === null) return null;
-  return { enabled: values.enabled, direction: values.direction, rpm, pivotX, pivotY };
+  const feedback = values.feedback;
+  return {
+    enabled: values.enabled && !feedbackPending(feedback, bound),
+    direction: values.direction,
+    rpm,
+    pivotX,
+    pivotY,
+    ...(feedback ? { feedback } : {}),
+  };
 }
 
 /** Per-shell editing session. Only the shell can submit a decoded rule. */
@@ -89,7 +142,20 @@ export function createRotationEditor(project: (preview: MotionPreview | null) =>
       else if (quickPreview) project(null);
       quickPreview = !!rotation?.enabled;
     },
-    rule: () => draft && decode(draft),
+    rule: (bound = true) => draft && decode(draft, bound),
+    changeFeedback(feedback?: RotationFeedback) {
+      if (draft) update({ ...draft, values: { ...draft.values, feedback }, preview: null });
+    },
+    changeMatch(name: "running" | "offline", value?: DataParameterValue) {
+      const propertyId = draft?.values.feedback?.propertyId;
+      if (!draft || !propertyId) return;
+      const feedback: RotationFeedback = { ...draft.values.feedback };
+      if (value === undefined) delete feedback[name];
+      else feedback[name] = value;
+      if (feedback.running === undefined || feedback.running === feedback.offline)
+        delete feedback.offline;
+      update({ ...draft, values: { ...draft.values, feedback }, preview: null });
+    },
     change(values: Partial<Values>) {
       if (draft)
         update({
@@ -102,7 +168,14 @@ export function createRotationEditor(project: (preview: MotionPreview | null) =>
       if (draft)
         update({
           ...draft,
-          preview: { scope: "rule", paused: false, rate: 1, ...draft.preview, ...options },
+          preview: {
+            scope: "rule",
+            paused: false,
+            rate: 1,
+            sample: draft.values.feedback?.running,
+            ...draft.preview,
+            ...options,
+          },
         });
     },
     reset() {
@@ -135,7 +208,11 @@ export function createRotationEditor(project: (preview: MotionPreview | null) =>
         return true;
       }
       if (JSON.stringify(node.motion?.rotation) !== JSON.stringify(draft.saved)) close();
-      else if (draft.preview && event.document.canvas.motion?.purpose !== "process")
+      else if (
+        draft.preview &&
+        !draft.values.feedback &&
+        event.document.canvas.motion?.purpose !== "process"
+      )
         update({ ...draft, preview: null });
       return false;
     },

@@ -352,6 +352,16 @@ export interface EditorMessages {
     canvasPurpose: string;
     monitoring: string;
     processDisplay: string;
+    rotationFeedback: typeof import("@ek-aiot/2d-editor-core").ROTATION_FEEDBACK_LABELS.zh;
+    rotationDriver: string;
+    autonomous: string;
+    currentDevice: string;
+    feedbackField: string;
+    runningValue: string;
+    offlineValue: string;
+    pendingFeedback: string;
+    feedbackSample: string;
+    feedbackMissing: string;
     rotationHint: string;
     rotationIllustration: string;
     previewRotation: string;

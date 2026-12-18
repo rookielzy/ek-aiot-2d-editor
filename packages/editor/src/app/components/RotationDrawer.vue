@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import { useDeviceEndpoint } from "../composables/useDeviceEndpoint";
 import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import {
   MOTION_PREVIEW_RATES,
   MOTION_PREVIEW_SCOPES,
   ROTATION_LIMITS,
+  feedbackPending,
+  rotationFeedbackOptions,
+  getNodeDeviceBinding,
   restoreShellFocus,
   type MotionPreview,
 } from "@ek-aiot/2d-editor-core";
@@ -21,7 +25,34 @@ const msg = computed(() => runtime.messages.sidebar);
 const draft = shallowRef(editor.getSnapshot());
 const form = ref<HTMLFormElement>();
 const target = computed(() => store.nodes.find((n) => n.id === draft.value?.nodeId));
-const valid = computed(() => draft.value && !!editor.rule());
+const feedback = computed(() => draft.value?.values.feedback);
+const binding = computed(
+  () => draft.value && getNodeDeviceBinding({ dataSources: store.dataSources }, draft.value.nodeId),
+);
+const pending = computed(() => feedbackPending(feedback.value, !!binding.value));
+const realtime = useDeviceEndpoint(
+  {
+    service: computed(() => runtime.dataSources?.service),
+    revision: computed(() => runtime.dataSources?.revision ?? "0:0"),
+  },
+  () =>
+    props.editable && feedback.value && binding.value
+      ? store.dataSources.connections[binding.value.connectionId]
+      : undefined,
+  "deviceRealtime",
+);
+const options = computed(() => {
+  const source = binding.value;
+  const sample = source && runtime.dataSources?.service.getEditRealtimeSample(source.connectionId);
+  const records = realtime.value?.ok ? realtime.value.records : sample?.records;
+  return rotationFeedbackOptions(
+    records?.find((item) => item.deviceId === source?.deviceId),
+    feedback.value,
+    runtime.messages.dataSources.runningStatusLabel,
+  );
+});
+const rule = computed(() => draft.value && editor.rule(!!binding.value));
+const valid = computed(() => !!rule.value);
 const unsubscribe = editor.subscribe(() => {
   draft.value = editor.getSnapshot();
 });
@@ -57,7 +88,7 @@ watch([() => props.editable, () => props.panelOpen, () => store.selectedNodeIds]
     editor.requestClose();
 });
 function submit() {
-  const rule = editor.rule();
+  const rule = editor.rule(!!binding.value);
   if (!props.editable || !draft.value || !target.value || !rule) return;
   const result = store.setRotationRule(draft.value.nodeId, rule);
   if (result.status !== "failed") editor.close();
@@ -84,7 +115,8 @@ function resume() {
         <input
           type="checkbox"
           name="draftEnabled"
-          :checked="draft.values.enabled"
+          :disabled="pending"
+          :checked="!pending && draft.values.enabled"
           @change="editor.change({ enabled: ($event.target as HTMLInputElement).checked })"
         />
         {{ msg.rotationEnabled }}
@@ -109,6 +141,72 @@ function resume() {
     </div>
     <template v-else>
       <div class="ek-rotation-fields">
+        <label :class="ui.fieldLabel"
+          >{{ msg.rotationDriver }}
+          <select
+            name="rotationDriver"
+            :class="ui.select"
+            :value="feedback ? 'feedback' : 'auto'"
+            @change="
+              editor.changeFeedback(
+                ($event.target as HTMLSelectElement).value === 'feedback' ? {} : undefined,
+              )
+            "
+          >
+            <option value="auto">{{ msg.autonomous }}</option>
+            <option value="feedback">{{ msg.currentDevice }}</option>
+          </select>
+        </label>
+        <template v-if="feedback">
+          <label :class="ui.fieldLabel"
+            >{{ msg.feedbackField }}
+            <select
+              name="feedbackField"
+              :class="ui.select"
+              :value="feedback.propertyId ?? ''"
+              @change="
+                editor.changeFeedback(
+                  ($event.target as HTMLSelectElement).value
+                    ? { propertyId: ($event.target as HTMLSelectElement).value }
+                    : {},
+                )
+              "
+            >
+              <option value="">—</option>
+              <option v-for="field in options.fields" :key="field.key" :value="field.key">
+                {{ field.label }}
+              </option>
+            </select>
+          </label>
+          <label v-for="name in ['running', 'offline'] as const" :key="name" :class="ui.fieldLabel"
+            >{{ name === "running" ? msg.runningValue : msg.offlineValue }}
+            <select
+              :name="name + 'Value'"
+              :class="ui.select"
+              :value="JSON.stringify(feedback[name]) ?? ''"
+              :disabled="
+                !options.choices.length || (name === 'offline' && feedback.running === undefined)
+              "
+              @change="
+                editor.changeMatch(name, options.value(($event.target as HTMLSelectElement).value))
+              "
+            >
+              <option value="">—</option>
+              <option
+                v-for="entry in options.choices"
+                :key="entry.key"
+                :value="entry.key"
+                :disabled="name === 'offline' && entry.value === feedback.running"
+              >
+                {{ entry.label }}
+              </option>
+            </select>
+          </label>
+          <p v-if="pending" :class="ui.helperText">{{ msg.pendingFeedback }}</p>
+          <p v-if="binding && realtime && !options.fields.length" :class="ui.helperText">
+            {{ msg.feedbackMissing }}
+          </p>
+        </template>
         <label :class="ui.fieldLabel"
           >{{ msg.rotationDirection }}
           <select
@@ -143,12 +241,30 @@ function resume() {
             @input="editor.change({ [key]: ($event.target as HTMLInputElement).value })"
           />
         </label>
-        <p v-if="store.canvas.motion?.purpose !== 'process'" :class="ui.helperText">
+        <p v-if="!feedback && store.canvas.motion?.purpose !== 'process'" :class="ui.helperText">
           {{ msg.rotationHint }}
         </p>
       </div>
       <div v-if="draft.preview" class="ek-rotation-actions">
         <span :class="ui.helperText">{{ msg.previewSource }}</span>
+        <label v-if="feedback" :class="ui.fieldLabel"
+          >{{ msg.feedbackSample }}
+          <select
+            name="feedbackSample"
+            :class="ui.select"
+            :value="JSON.stringify(draft.preview.sample)"
+            @change="
+              editor.play({
+                sample: options.value(($event.target as HTMLSelectElement).value) ?? null,
+              })
+            "
+          >
+            <option v-for="entry in options.choices" :key="entry.key" :value="entry.key">
+              {{ entry.label }}
+            </option>
+            <option value="null">{{ msg.rotationFeedback.empty }}</option>
+          </select>
+        </label>
         <select
           name="previewScope"
           :aria-label="msg.previewScope"
@@ -209,7 +325,7 @@ function resume() {
           type="button"
           name="previewRotation"
           variant="outline"
-          :disabled="!valid || store.canvas.motion?.purpose !== 'process' || !draft.values.enabled"
+          :disabled="!rule?.enabled || (!feedback && store.canvas.motion?.purpose !== 'process')"
           @click="editor.play()"
           >{{ msg.previewRotation }}</Button
         >

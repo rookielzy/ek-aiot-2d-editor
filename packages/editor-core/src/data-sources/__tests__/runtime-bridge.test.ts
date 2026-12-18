@@ -170,6 +170,35 @@ function twoStations() {
 }
 
 describe("runtime-bridge multi-connection isolation & property discovery", () => {
+  it("distinguishes a failed first read from waiting and isolates same-name feedback without text", () => {
+    const snapshot = twoStations();
+    snapshot.nodes.pop();
+    for (const node of snapshot.nodes) {
+      node.businessData.dataBindings = [];
+      node.motion = {
+        rotation: {
+          enabled: true,
+          direction: "clockwise",
+          rpm: 30,
+          pivotX: 50,
+          pivotY: 50,
+          feedback: { propertyId: "temp", running: 42, offline: 17 },
+        },
+      };
+    }
+    const input = { snapshot, hostBindingValues: { "P-01:temp": 42 } };
+    expect(collectRequiredBindingSources(snapshot)).toEqual([stationA, stationB]);
+    expect(collectBoundDataConnectionIds(snapshot)).toEqual(["a", "b"]);
+    expect(projectDataSourceRuntimeValues(input).feedbackIssues).toEqual({});
+    const result = projectDataSourceRuntimeValues({
+      ...input,
+      realtimeByConnectionId: { a: { ...createReadyState("a", []), status: "error" } },
+      hostScopedBindingValues: [{ ...stationB, value: 17 }],
+    });
+    expect(result.nodeBindingValues).toEqual({ north: {}, south: { temp: 17 } });
+    expect(result.feedbackIssues).toEqual({ north: "interrupted" });
+  });
+
   it("requests each host field once per connection across measurements and both pipe inputs", () => {
     const snapshot = twoStations();
     expect(

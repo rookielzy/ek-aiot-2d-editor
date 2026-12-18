@@ -1,3 +1,4 @@
+import { ROTATION_FEEDBACK_LABELS } from "@ek-aiot/2d-editor-core";
 import {
   EN_US_DATA_BINDING_MESSAGES,
   EN_US_DATA_SOURCES_MESSAGES,
@@ -137,6 +138,16 @@ export interface ReactEditorMessages {
     canvasPurpose: string;
     monitoring: string;
     processDisplay: string;
+    rotationFeedback: typeof import("@ek-aiot/2d-editor-core").ROTATION_FEEDBACK_LABELS.zh;
+    rotationDriver: string;
+    autonomous: string;
+    currentDevice: string;
+    feedbackField: string;
+    runningValue: string;
+    offlineValue: string;
+    pendingFeedback: string;
+    feedbackSample: string;
+    feedbackMissing: string;
     rotationHint: string;
     rotationIllustration: string;
     previewRotation: string;
@@ -627,8 +638,17 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     canvasPurpose: "画布用途",
     monitoring: "生产监控",
     processDisplay: "工艺展示",
-    rotationHint:
-      "生产监控下示意旋转保持静止。选择工艺展示后，整张画布上启用的示意旋转将自主播放。",
+    rotationHint: "生产监控需要设备反馈。只有工艺展示允许自主播放。转速为示意值。",
+    rotationFeedback: ROTATION_FEEDBACK_LABELS.zh,
+    rotationDriver: "驱动方式",
+    autonomous: "自主播放",
+    currentDevice: "当前设备反馈",
+    feedbackField: "设备字段",
+    runningValue: "运行值",
+    offlineValue: "离线值（可选）",
+    pendingFeedback: "待配置 · 请绑定设备并选择字段和运行值。保存后保持禁用。",
+    feedbackSample: "模拟输入",
+    feedbackMissing: "未读取到枚举或布尔字段，请检查设备绑定和接口。",
     rotationIllustration: "示意旋转",
     previewRotation: "试播",
     pauseRotation: "暂停",
@@ -1067,7 +1087,18 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     monitoring: "Production monitoring",
     processDisplay: "Process presentation",
     rotationHint:
-      "Illustrative rotation stays still in production monitoring. Process presentation plays all enabled rotations on this canvas.",
+      "Monitoring requires device feedback. Autoplay is available in process presentations. Speed is illustrative.",
+    rotationFeedback: ROTATION_FEEDBACK_LABELS.en,
+    rotationDriver: "Driver",
+    autonomous: "Autoplay",
+    currentDevice: "Current device feedback",
+    feedbackField: "Device field",
+    runningValue: "Running value",
+    offlineValue: "Offline value (optional)",
+    pendingFeedback:
+      "Pending setup · Bind a device and select a field and running value. Saved disabled.",
+    feedbackSample: "Simulated input",
+    feedbackMissing: "No enum or boolean fields available. Check the device and connection.",
     rotationIllustration: "Illustrative rotation",
     previewRotation: "Play draft",
     pauseRotation: "Pause",
@@ -1318,6 +1349,7 @@ export function resolveReactEditorMessages(
     sidebar: {
       ...base.sidebar,
       ...override.sidebar,
+      rotationFeedback: { ...base.sidebar.rotationFeedback, ...override.sidebar?.rotationFeedback },
     },
     canvasSettings: {
       ...base.canvasSettings,

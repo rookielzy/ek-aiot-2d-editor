@@ -17,7 +17,9 @@ import type {
 } from "../../types/interaction";
 import type {
   BindingValues,
+  BindingRuntimeValue,
   NodeBindingEnumLabels,
+  FeedbackIssues,
   NodeBindingValues,
   PipeBindingValues,
 } from "../../types/runtime";
@@ -150,6 +152,7 @@ export const MOTION_PREVIEW_SCOPES = ["rule", "object", "canvas"] as const;
 export const MOTION_PREVIEW_RATES = [0.5, 1, 2] as const;
 
 export interface MotionPreview {
+  sample?: BindingRuntimeValue;
   nodeId: string;
   scope: (typeof MOTION_PREVIEW_SCOPES)[number];
   rotation: RotationRule;
@@ -185,6 +188,7 @@ export interface StageHandle {
     nodeBindingValues?: NodeBindingValues,
     nodeEnumLabels?: NodeBindingEnumLabels,
     pipeBindingValues?: PipeBindingValues,
+    feedbackIssues?: FeedbackIssues,
   ) => void;
   setUiTheme: (theme: StageUiTheme) => void;
   setUiMessages: (messages: StageUiMessages) => void;

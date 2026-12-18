@@ -16,6 +16,7 @@ import type {
 import type { MaterialItem } from "../types/schema";
 import { buildDataBindingPositionPatch } from "@ek-aiot/2d-editor-core";
 import type {
+  FeedbackIssues,
   SelectedBindingTarget,
   EditBindingOverlaysPayload,
   CreateStageOptions,
@@ -33,6 +34,7 @@ const props = defineProps<{
   bindingValues: BindingValues;
   nodeBindingValues?: NodeBindingValues;
   nodeEnumLabels?: NodeBindingEnumLabels;
+  feedbackIssues?: FeedbackIssues;
   pipeBindingValues?: PipeBindingValues;
   selectedBinding?: SelectedBindingTarget;
   editBindingOverlays?: EditBindingOverlaysPayload | null;
@@ -70,6 +72,7 @@ const stageUiTheme = computed(() => uiRuntime.themeTokens.canvas);
 const defaultMessages = computed(() => uiRuntime.messages.defaults);
 const sidebarMessages = computed(() => uiRuntime.messages.sidebar);
 const stageUiMessages = computed(() => ({
+  rotationFeedback: sidebarMessages.value.rotationFeedback,
   rotationIllustration: sidebarMessages.value.rotationIllustration,
   textSingleFallback: defaultMessages.value.textSingleFallback,
   textMultiFallback: defaultMessages.value.textMultiFallback,
@@ -121,6 +124,7 @@ function syncLatestCanonical(force: { canvas?: boolean; nodes?: boolean } = {}):
       bindingValues: props.bindingValues,
       nodeBindingValues: props.nodeBindingValues,
       nodeEnumLabels: props.nodeEnumLabels,
+      feedbackIssues: props.feedbackIssues,
       pipeBindingValues: props.pipeBindingValues,
       materials: materials.value,
     },
@@ -354,6 +358,7 @@ watch(
     () => props.bindingValues,
     () => props.nodeBindingValues,
     () => props.nodeEnumLabels,
+    () => props.feedbackIssues,
     () => props.pipeBindingValues,
     () => props.mode,
     stageUiTheme,

@@ -80,6 +80,8 @@ export {
   evaluateRotation,
   type CanvasPurpose,
   type RotationRule,
+  type RotationFeedback,
+  evaluateRotationFeedback,
   createStage,
   createAddInstanceConnectionPortCommand,
   createDeleteInstanceConnectionPortCommand,

@@ -89,7 +89,7 @@ export interface DataDeviceListItem {
 
 ### 3.2 设备实时数据：`deviceRealtime` (`DataDeviceRealtimeItem[]`)
 
-用于 `display` 模式实时渲染（测点文本、管道方向与速度）以及编辑时的字段选择和样例预览。返回 JSON 数组：
+用于 `display` 模式实时渲染（测点文本、矩形旋转反馈、管道方向与速度）以及编辑时的字段选择和样例预览。返回 JSON 数组：
 
 ```ts
 export interface DataDeviceRealtimeField {
@@ -176,7 +176,7 @@ export interface DataDeviceRealtimeItem {
 
 选定设备后按需读取一次 `deviceRealtime`。运行状态在前，其后依次为 `data[]` 中的字段，显示名称、样例值、单位或枚举文案。读取失败时可重试。新设备有有效样例却缺少原字段时保留测点，提示更换或删除。
 
-宿主推送只提供运行值，不产生候选设备或字段，也不进入文档。宿主用 `collectRequiredBindingSources(doc)` 获取按连接去重的需求，换图或换绑后重新计算。旧的 `collectRequiredBindingKeys(doc)` 仍可用于无歧义的扁平键。测点、启用的管道方向与跟随数据项的速度共用订阅。使用内置连接时无需另建轮询。
+宿主推送只提供运行值，不产生候选设备或字段，也不进入文档。宿主用 `collectRequiredBindingSources(doc)` 获取按连接去重的需求，换图或换绑后重新计算。旧的 `collectRequiredBindingKeys(doc)` 仍可用于无歧义的扁平键。测点、已启用的矩形旋转反馈、管道方向与跟随数据项的速度共用订阅。取消显示文字测点后，反馈字段仍参与收集。使用内置连接时无需另建轮询。
 
 ```ts
 const hostScopedBindingValues = [
@@ -193,7 +193,7 @@ const projected = projectDataSourceRuntimeValues({
 
 按连接、设备、字段依次查所属接口、宿主完整推送、无歧义的旧扁平键。仅缺项时继续查找，显式 `null`、`0`、`false` 和空字符串均保留。例中接口缺项时两站各取 35、85。若 B 的接口明确返回 `null`，其测点显示 `--`，管道读取 `null`。
 
-完整推送为当前快照，每次替换数组，同一身份重复时最后一条有效值生效。标识须为非空字符串，值可为有限数值、字符串、布尔值或 `null`。请传入含 `nodes` 的完整文档以识别测点和管道引用。扁平键冲突时，`ambiguousBindingKeys` 给出被忽略的宿主键及候选连接，例如 `[{ key: "P-01:temp", connectionIds: ["a", "b"] }]`。可据此改用完整推送。
+完整推送为当前快照，每次替换数组，同一身份重复时最后一条有效值生效。标识须为非空字符串，值可为有限数值、字符串、布尔值或 `null`。请传入含 `nodes` 的完整文档以识别测点、旋转反馈和管道引用。扁平键冲突时，`ambiguousBindingKeys` 给出被忽略的宿主键及候选连接，例如 `[{ key: "P-01:temp", connectionIds: ["a", "b"] }]`。可据此改用完整推送。
 
 ## 6. 本地标准 IoT 模拟服务（联调与验收）
 

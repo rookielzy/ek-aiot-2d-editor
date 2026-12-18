@@ -1,13 +1,17 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
+import type { RotationFeedback } from "../../types/schema";
 import {
   createHeadlessEditor,
+  createClearNodeDeviceBindingCommand,
+  createRemoveNodeDataBindingCommand,
   createSetCanvasPurposeCommand,
   createSetRotationRuleCommand,
 } from "../../headless";
 import { parseEditorDocumentJson } from "../../utils/editorDocumentCodec";
-import { evaluateRotation } from "../../runtime/rotation";
-import { device } from "../../__tests__/pipePlaybackFixture";
+import { evaluateRotation, evaluateRotationFeedback } from "../../runtime/rotation";
+import { device, playbackDocument } from "../../__tests__/pipePlaybackFixture";
+import { collectRequiredBindingSources } from "../../runtime/requiredBindingKeys";
 
 const rotation = {
   enabled: true,
@@ -22,6 +26,74 @@ function setup() {
   initialDocument.nodes = [device()];
   return createHeadlessEditor({ initialDocument });
 }
+
+it("keeps current-device feedback after removing the measurement and reopening", () => {
+  const doc = playbackDocument(setup().exportDocument());
+  doc.nodes = [device()];
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  const feedback = { propertyId: "t", running: 42, offline: 17 };
+  editor.execute(createSetRotationRuleCommand("device", { ...rotation, feedback }));
+  const sources = [{ connectionId: "station", deviceId: "pump", propertyId: "t" }];
+  expect(collectRequiredBindingSources(editor.exportDocument())).toEqual(sources);
+  editor.execute(createRemoveNodeDataBindingCommand({ nodeId: "device", bindingId: "temp" }));
+  const parsed = parseEditorDocumentJson(JSON.stringify(editor.exportDocument()));
+  if (!parsed.ok) throw new Error(parsed.error);
+  expect(parsed.value.nodes[0]?.motion?.rotation.feedback).toEqual(feedback);
+  expect(parsed.value.nodes[0]?.businessData.dataBindings).toEqual([]);
+  expect(collectRequiredBindingSources(parsed.value)).toEqual(sources);
+  editor.execute(createClearNodeDeviceBindingCommand({ nodeId: "device" }));
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation).toEqual({
+    ...rotation,
+    enabled: false,
+    feedback,
+  });
+  expect(collectRequiredBindingSources(editor.exportDocument())).toEqual([]);
+  editor.undo();
+  expect(editor.exportDocument()).toEqual(parsed.value);
+  editor.undo();
+  editor.undo();
+  expect(editor.exportDocument().nodes[0]?.motion).toBeUndefined();
+});
+
+it("only saves incomplete feedback disabled and rejects malformed drafts", () => {
+  const editor = setup();
+  const save = (feedback: RotationFeedback, enabled = false) =>
+    editor.execute(createSetRotationRuleCommand("device", { ...rotation, feedback, enabled }))
+      .status;
+  expect(save({})).toBe("changed");
+  expect(save({ propertyId: "run" })).toBe("changed");
+  expect(save({ propertyId: "run", running: false }, true)).toBe("failed");
+  expect(save({ propertyId: "run", running: false, offline: false })).toBe("failed");
+  expect(save({ propertyId: "run", running: 0, offline: "17" })).toBe("failed");
+  expect(save({ running: 0 })).toBe("failed");
+  expect(save({ propertyId: "run", running: false })).toBe("changed");
+  const doc = playbackDocument(editor.exportDocument());
+  doc.nodes[0]!.motion = { rotation: { ...rotation, feedback: { propertyId: "run" } } };
+  expect(parseEditorDocumentJson(JSON.stringify(doc)).ok).toBe(false);
+});
+
+it("uses the typed feedback both for status and for monitoring rotation", () => {
+  const doc = playbackDocument(setup().exportDocument());
+  const node = doc.nodes[0]!;
+  const feedback = { propertyId: "runningStatus", running: 42, offline: 17 };
+  node.motion = { rotation: { ...rotation, feedback } };
+  for (const [value, expected] of [
+    [42, "running"],
+    [17, "offline"],
+    ["42", "unmatched"],
+    [null, "empty"],
+    [undefined, "waiting"],
+  ] as const) {
+    expect(evaluateRotationFeedback(feedback, value)).toBe(expected);
+    expect(evaluateRotation(doc.canvas, node, 1, value)?.degrees ?? null).toBe(
+      value === 42 ? -90 : null,
+    );
+  }
+  for (const running of [0, false, "0"]) {
+    expect(evaluateRotationFeedback({ propertyId: "run", running }, running)).toBe("running");
+  }
+  expect(evaluateRotationFeedback({ propertyId: "run", running: false }, true)).toBe("stopped");
+});
 
 it("reopens the canvas purpose and rectangle rotation through enable, delete and history", () => {
   const editor = setup();

@@ -1,8 +1,13 @@
+import { useDeviceEndpoint } from "../hooks/useDataSourcesService";
+import { useDataSourcesContext } from "../dataSources/DataSourcesContext";
 import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import {
   MOTION_PREVIEW_RATES,
   MOTION_PREVIEW_SCOPES,
   ROTATION_LIMITS,
+  feedbackPending,
+  rotationFeedbackOptions,
+  getNodeDeviceBinding,
   restoreShellFocus,
   type MotionPreview,
   type RotationEditor,
@@ -50,9 +55,25 @@ export function RotationDrawer({
       editor.requestClose();
   }, [editor, editable, panelOpen, singleSelectedNode?.id]);
   useLayoutEffect(() => () => editor.close(), [editor]);
+  const { service } = useDataSourcesContext();
+  const binding = draft && getNodeDeviceBinding(doc, draft.nodeId);
+  const feedback = draft?.values.feedback;
+  const realtime = useDeviceEndpoint(
+    service,
+    editable && feedback && binding ? doc.dataSources.connections[binding.connectionId] : undefined,
+    "deviceRealtime",
+  );
   if (!editable || !draft) return null;
+  const pending = feedbackPending(feedback, !!binding);
+  const sample = binding && service?.getEditRealtimeSample(binding.connectionId);
+  const records = realtime?.ok ? realtime.records : sample?.records;
+  const options = rotationFeedbackOptions(
+    records?.find((item) => item.deviceId === binding?.deviceId),
+    feedback,
+    messages.dataSources.runningStatusLabel,
+  );
   const { values, preview, nodeId } = draft;
-  const rule = editor.rule();
+  const rule = editor.rule(!!binding);
   function resume() {
     actions.setSelectedNodeIds([nodeId]);
     editor.resumeEditing();
@@ -86,7 +107,8 @@ export function RotationDrawer({
             <input
               type="checkbox"
               name="draftEnabled"
-              checked={values.enabled}
+              disabled={pending}
+              checked={!pending && values.enabled}
               onChange={(event) => editor.change({ enabled: event.currentTarget.checked })}
             />
             {msg.rotationEnabled}
@@ -121,6 +143,78 @@ export function RotationDrawer({
       ) : (
         <>
           <div className="ek-rotation-fields">
+            <label className="ek-editor-react__field">
+              <FieldLabel>{msg.rotationDriver}</FieldLabel>
+              <select
+                name="rotationDriver"
+                className="ek-editor-react__input"
+                value={feedback ? "feedback" : "auto"}
+                onChange={(e) =>
+                  editor.changeFeedback(e.currentTarget.value === "feedback" ? {} : undefined)
+                }
+              >
+                <option value="auto">{msg.autonomous}</option>
+                <option value="feedback">{msg.currentDevice}</option>
+              </select>
+            </label>
+            {feedback && (
+              <>
+                <label className="ek-editor-react__field">
+                  <FieldLabel>{msg.feedbackField}</FieldLabel>
+                  <select
+                    name="feedbackField"
+                    className="ek-editor-react__input"
+                    value={feedback.propertyId ?? ""}
+                    onChange={(e) =>
+                      editor.changeFeedback(
+                        e.currentTarget.value ? { propertyId: e.currentTarget.value } : {},
+                      )
+                    }
+                  >
+                    <option value="">—</option>
+                    {options.fields.map((field) => (
+                      <option key={field.key} value={field.key}>
+                        {field.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {(["running", "offline"] as const).map((name) => (
+                  <label key={name} className="ek-editor-react__field">
+                    <FieldLabel>
+                      {name === "running" ? msg.runningValue : msg.offlineValue}
+                    </FieldLabel>
+                    <select
+                      name={name + "Value"}
+                      className="ek-editor-react__input"
+                      value={JSON.stringify(feedback[name]) ?? ""}
+                      disabled={
+                        !options.choices.length ||
+                        (name === "offline" && feedback.running === undefined)
+                      }
+                      onChange={(e) =>
+                        editor.changeMatch(name, options.value(e.currentTarget.value))
+                      }
+                    >
+                      <option value="">—</option>
+                      {options.choices.map((entry) => (
+                        <option
+                          key={entry.key}
+                          value={entry.key}
+                          disabled={name === "offline" && entry.value === feedback.running}
+                        >
+                          {entry.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+                {pending && <HelperText>{msg.pendingFeedback}</HelperText>}
+                {binding && realtime && !options.fields.length && (
+                  <HelperText>{msg.feedbackMissing}</HelperText>
+                )}
+              </>
+            )}
             <label className="ek-editor-react__field">
               <FieldLabel>{msg.rotationDirection}</FieldLabel>
               <select
@@ -157,13 +251,33 @@ export function RotationDrawer({
                 />
               </label>
             ))}
-            {doc.canvas.motion?.purpose !== "process" && (
+            {!feedback && doc.canvas.motion?.purpose !== "process" && (
               <HelperText>{msg.rotationHint}</HelperText>
             )}
           </div>
           {preview && (
             <div className="ek-rotation-actions">
               <HelperText>{msg.previewSource}</HelperText>
+              {feedback && (
+                <label className="ek-editor-react__field">
+                  <FieldLabel>{msg.feedbackSample}</FieldLabel>
+                  <select
+                    name="feedbackSample"
+                    className="ek-editor-react__input"
+                    value={JSON.stringify(preview.sample)}
+                    onChange={(e) =>
+                      editor.play({ sample: options.value(e.currentTarget.value) ?? null })
+                    }
+                  >
+                    {options.choices.map((entry) => (
+                      <option key={entry.key} value={entry.key}>
+                        {entry.label}
+                      </option>
+                    ))}
+                    <option value="null">{msg.rotationFeedback.empty}</option>
+                  </select>
+                </label>
+              )}
               <select
                 name="previewScope"
                 aria-label={msg.previewScope}
@@ -228,7 +342,7 @@ export function RotationDrawer({
                 type="button"
                 name="previewRotation"
                 variant="outline"
-                disabled={!rule?.enabled || doc.canvas.motion?.purpose !== "process"}
+                disabled={!rule?.enabled || (!feedback && doc.canvas.motion?.purpose !== "process")}
                 onClick={() => editor.play()}
               >
                 {msg.previewRotation}

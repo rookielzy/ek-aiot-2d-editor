@@ -1,5 +1,11 @@
 import { useContext, useLayoutEffect } from "react";
-import { ROTATION_LIMITS, rotationWithSpeed, type RotationRule } from "@ek-aiot/2d-editor-core";
+import {
+  feedbackPending,
+  getNodeDeviceBinding,
+  ROTATION_LIMITS,
+  rotationWithSpeed,
+  type RotationRule,
+} from "@ek-aiot/2d-editor-core";
 import { useControlDraftSession } from "../../../hooks/useControlDraftSession";
 import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
 import { RotationEditorContext } from "../../RotationDrawer";
@@ -9,9 +15,11 @@ import type { NodeIdentityPanelProps } from "./NodeIdentityPanel";
 
 export function RotationPanel({ node, editable, messages }: NodeIdentityPanelProps) {
   const { actions } = useEditorController();
-  const purpose = useEditorSnapshot().document.canvas.motion?.purpose ?? "monitoring";
+  const { document } = useEditorSnapshot();
+  const purpose = document.canvas.motion?.purpose ?? "monitoring";
   const msg = messages.sidebar;
   const saved = node.motion?.rotation;
+  const pending = feedbackPending(saved?.feedback, !!getNodeDeviceBinding(document, node.id));
   const editor = useContext(RotationEditorContext)!;
   const speed = useControlDraftSession({
     targetKey: `node:${node.id}`,
@@ -57,6 +65,16 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
       {saved ? (
         <PanelCard className="ek-property-stack">
           <strong>{msg.rotationIllustration}</strong>
+          {pending ? (
+            <HelperText>{msg.pendingFeedback}</HelperText>
+          ) : (
+            saved.feedback && (
+              <span className="break-all">
+                {msg.currentDevice} · {saved.feedback.propertyId} ={" "}
+                {JSON.stringify(saved.feedback.running)}
+              </span>
+            )
+          )}
           <span>
             {msg[saved.direction]} · {saved.rpm} rpm · ({saved.pivotX}%, {saved.pivotY}%)
           </span>
@@ -65,7 +83,7 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
               name="rotationEnabled"
               type="checkbox"
               checked={saved.enabled}
-              disabled={!editable}
+              disabled={!editable || pending}
               onChange={() => save({ ...saved, enabled: !saved.enabled })}
             />
             {msg.rotationEnabled}

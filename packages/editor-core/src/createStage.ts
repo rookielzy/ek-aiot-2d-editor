@@ -5,12 +5,6 @@ import {
   type TopologicalConnection,
 } from "./types/schema";
 import { EditorMode, EditorTool, type SnappingConfig } from "./types/interaction";
-import type {
-  BindingValues,
-  NodeBindingEnumLabels,
-  NodeBindingValues,
-  PipeBindingValues,
-} from "./types/runtime";
 import { MIN_NODE_SIZE } from "./utils/render";
 import { isInstanceConnectionPortEditableNode } from "./commands/connectionPortCommands";
 import type { NodeRenderRef, StageSize } from "./stage/types";
@@ -692,28 +686,6 @@ export function createStage(
     underlay,
   });
 
-  function setBindingValues(
-    nextBindingValues: BindingValues,
-    nextNodeBindingValues?: NodeBindingValues,
-    nextNodeEnumLabels?: NodeBindingEnumLabels,
-    nextPipeBindingValues?: PipeBindingValues,
-  ): void {
-    if (nextPipeBindingValues !== undefined) {
-      runtimeDisplay.setBindingValues(
-        nextBindingValues,
-        nextNodeBindingValues,
-        nextNodeEnumLabels,
-        nextPipeBindingValues,
-      );
-    } else if (nextNodeEnumLabels !== undefined) {
-      runtimeDisplay.setBindingValues(nextBindingValues, nextNodeBindingValues, nextNodeEnumLabels);
-    } else if (nextNodeBindingValues !== undefined) {
-      runtimeDisplay.setBindingValues(nextBindingValues, nextNodeBindingValues);
-    } else {
-      runtimeDisplay.setBindingValues(nextBindingValues);
-    }
-  }
-
   function setSize(size: StageSize): void {
     restoreSpatialPreviews();
     stageSize = viewTransform.setStageSize(size);
@@ -901,7 +873,7 @@ export function createStage(
     },
     setMotionPaused: runtimeDisplay.setMotionPaused,
     setMotionPreview: runtimeDisplay.setMotionPreview,
-    setBindingValues,
+    setBindingValues: runtimeDisplay.setBindingValues,
     setUiTheme: (theme) => {
       ui.setUiTheme(theme);
       bindings.refresh();

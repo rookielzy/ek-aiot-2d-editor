@@ -1,4 +1,5 @@
-import type { CanvasConfig, NodeInstance, RotationRule } from "../types/schema";
+import type { CanvasConfig, NodeInstance, RotationFeedback, RotationRule } from "../types/schema";
+import type { BindingRuntimeValue } from "../types/runtime";
 import type { DeepReadonly } from "../commands/types";
 
 export const DEFAULT_ROTATION: Readonly<RotationRule> = Object.freeze({
@@ -9,15 +10,57 @@ export const DEFAULT_ROTATION: Readonly<RotationRule> = Object.freeze({
   pivotY: 50,
 });
 
-/** Local rotation of the body, independent of the design transform and telemetry. */
+export const ROTATION_FEEDBACK_LABELS = {
+  zh: {
+    authPaused: "认证暂停",
+    missingDevice: "缺少设备",
+    missingField: "缺少字段",
+    waiting: "等待首包",
+    empty: "未知 · 空值",
+    interrupted: "未知 · 通信中断",
+    running: "运行",
+    offline: "离线",
+    stopped: "停机",
+    unmatched: "未匹配",
+  },
+  en: {
+    authPaused: "Authentication paused",
+    missingDevice: "Missing device",
+    missingField: "Missing field",
+    waiting: "Waiting for data",
+    empty: "Unknown · Null value",
+    interrupted: "Unknown · Connection lost",
+    running: "Running",
+    offline: "Offline",
+    stopped: "Stopped",
+    unmatched: "Unmatched",
+  },
+};
+
+export function evaluateRotationFeedback(
+  feedback: RotationFeedback,
+  value: BindingRuntimeValue | undefined,
+) {
+  if (value === undefined) return "waiting";
+  if (value === null) return "empty";
+  if (value === feedback.running) return "running";
+  if (value === feedback.offline) return "offline";
+  if (typeof value === "boolean" && typeof feedback.running === "boolean") return "stopped";
+  return "unmatched";
+}
+
+/** Local rotation relative to the design transform, in seconds of active playback. */
 export function evaluateRotation(
   canvas: DeepReadonly<CanvasConfig>,
   node: DeepReadonly<NodeInstance>,
   seconds: number,
+  value?: BindingRuntimeValue,
 ) {
   const rule = node.motion?.rotation;
   if (
-    canvas.motion?.purpose !== "process" ||
+    (rule?.feedback
+      ? evaluateRotationFeedback(rule.feedback, value) !== "running"
+      : canvas.motion?.purpose !== "process") ||
     node.type !== "rect" ||
     !node.visual.visible ||
     !rule?.enabled

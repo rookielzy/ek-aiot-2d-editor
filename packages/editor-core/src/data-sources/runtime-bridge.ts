@@ -8,6 +8,7 @@ import type {
   BindingRuntimeValue,
   BindingSource,
   BindingValues,
+  FeedbackIssues,
   NodeBindingEnumLabels,
   NodeBindingValues,
   PipeBindingValues,
@@ -33,6 +34,7 @@ export interface ProjectDataSourceRuntimeValuesInput {
 }
 
 export interface ProjectedDataSourceRuntimeValues {
+  readonly feedbackIssues: FeedbackIssues;
   readonly ambiguousBindingKeys: readonly AmbiguousBindingKey[];
   readonly bindingValues: BindingValues;
   readonly nodeBindingValues: NodeBindingValues;
@@ -200,8 +202,10 @@ export function projectDataSourceRuntimeValues(
     if (!isScopedReading(reading)) continue;
     setReading(reading, reading.propertyId, reading.value);
   }
+  const states = new Map<string, DataDeviceRealtimeState>();
   for (const connectionId of collectConnectionIds(input)) {
     const state = resolveRealtimeState(input, connectionId);
+    if (state) states.set(connectionId, state);
     if (!state || state.status !== "ready") continue;
     for (const device of state.records) {
       const source = { connectionId, deviceId: device.deviceId };
@@ -264,12 +268,36 @@ export function projectDataSourceRuntimeValues(
     defineSafeProperty(nodeBindingValues, nodeId, values);
   }
 
+  const feedbackIssues: Record<string, FeedbackIssues[string]> = {};
   const pipeBindingValues: Record<string, PipeRuntimeValues> = {};
   if (input.snapshot.nodes) {
     const sortedNodes = [...input.snapshot.nodes].sort((left, right) =>
       left.id.localeCompare(right.id),
     );
     for (const node of sortedNodes) {
+      const rotation = node.motion?.rotation;
+      const property = rotation?.feedback?.propertyId;
+      const binding = Object.prototype.hasOwnProperty.call(bindings, node.id)
+        ? bindings[node.id]
+        : undefined;
+      if (
+        rotation?.enabled &&
+        property &&
+        binding &&
+        !Object.prototype.hasOwnProperty.call(nodeBindingValues[node.id], property)
+      ) {
+        const state = states.get(binding.connectionId);
+        if (state?.status === "error") defineSafeProperty(feedbackIssues, node.id, "interrupted");
+        else if (state?.status === "paused")
+          defineSafeProperty(feedbackIssues, node.id, "authPaused");
+        else if (state?.status === "ready") {
+          const present = Object.prototype.hasOwnProperty.call(
+            state.recordsByDeviceId,
+            binding.deviceId,
+          );
+          defineSafeProperty(feedbackIssues, node.id, present ? "missingField" : "missingDevice");
+        }
+      }
       const geometry = node.geometryData;
       if (!geometry || geometry.kind !== "pipe_path") continue;
       if (!geometry.flowBinding && !geometry.flowSpeedBinding) continue;
@@ -290,6 +318,7 @@ export function projectDataSourceRuntimeValues(
   return {
     bindingValues,
     ambiguousBindingKeys,
+    feedbackIssues,
     nodeBindingValues,
     nodeEnumLabels,
     pipeBindingValues,

@@ -7,6 +7,7 @@ import {
   type CanvasConfig,
   type MaterialItem,
   type NodeBindingEnumLabels,
+  type FeedbackIssues,
   type NodeBindingValues,
   type NodeInstance,
   type PipeBindingValues,
@@ -39,6 +40,7 @@ export type StageSyncAppliedState = {
   bindingValuesSource: EditorControllerSnapshot["bindingValues"];
   nodeBindingValuesSource: EditorControllerSnapshot["nodeBindingValues"];
   nodeEnumLabelsSource: EditorControllerSnapshot["nodeEnumLabels"];
+  feedbackIssuesSource?: FeedbackIssues;
   pipeBindingValuesSource: EditorControllerSnapshot["pipeBindingValues"];
   materialsSource: StageProjection["materials"];
   uiThemeSource: StageUiTheme;
@@ -125,6 +127,7 @@ function detachUiTheme(theme: StageUiTheme): StageUiTheme {
 function detachUiMessages(messages: StageUiMessages): StageUiMessages {
   return {
     ...messages,
+    ...(messages.rotationFeedback ? { rotationFeedback: { ...messages.rotationFeedback } } : {}),
     materialWarning: { ...messages.materialWarning },
     exportPng: { ...messages.exportPng },
     ...(messages.underlay ? { underlay: { ...messages.underlay } } : {}),
@@ -233,6 +236,7 @@ export function syncStageFromControllerSnapshot(params: {
     previousApplied.bindingValuesSource !== snapshot.bindingValues ||
     previousApplied.nodeBindingValuesSource !== snapshot.nodeBindingValues ||
     previousApplied.nodeEnumLabelsSource !== snapshot.nodeEnumLabels ||
+    previousApplied.feedbackIssuesSource !== snapshot.feedbackIssues ||
     previousApplied.pipeBindingValuesSource !== snapshot.pipeBindingValues;
   const appliedBindingValues = bindingValuesChanged
     ? detachBindingValues(snapshot.bindingValues)
@@ -251,7 +255,15 @@ export function syncStageFromControllerSnapshot(params: {
     const hasNodeScoped =
       Object.keys(appliedNodeBindingValues).length > 0 ||
       Object.keys(appliedNodeEnumLabels).length > 0;
-    if (hasPipeScoped) {
+    if (snapshot.feedbackIssues && Object.keys(snapshot.feedbackIssues).length) {
+      stage.setBindingValues(
+        appliedBindingValues,
+        appliedNodeBindingValues,
+        appliedNodeEnumLabels,
+        appliedPipeBindingValues,
+        { ...snapshot.feedbackIssues },
+      );
+    } else if (hasPipeScoped) {
       stage.setBindingValues(
         appliedBindingValues,
         appliedNodeBindingValues,
@@ -293,6 +305,7 @@ export function syncStageFromControllerSnapshot(params: {
     bindingValuesSource: snapshot.bindingValues,
     nodeBindingValuesSource: snapshot.nodeBindingValues,
     nodeEnumLabelsSource: snapshot.nodeEnumLabels,
+    feedbackIssuesSource: snapshot.feedbackIssues,
     pipeBindingValuesSource: snapshot.pipeBindingValues,
     materialsSource: projection.materials,
     uiThemeSource: uiTheme,

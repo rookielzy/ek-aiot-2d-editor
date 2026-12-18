@@ -8,6 +8,7 @@ import type {
   BindingRuntimeValue,
   BindingValues,
   NodeBindingEnumLabels,
+  FeedbackIssues,
   NodeBindingValues,
   PipeBindingValues,
 } from "../../types/runtime";
@@ -26,6 +27,7 @@ export interface RuntimeDisplayHandle {
     nodeBindingValues?: NodeBindingValues,
     nodeEnumLabels?: NodeBindingEnumLabels,
     pipeBindingValues?: PipeBindingValues,
+    feedbackIssues?: FeedbackIssues,
   ) => void;
   refreshBindingTexts: () => void;
   syncMotionState: () => void;
@@ -51,6 +53,7 @@ export function createRuntimeDisplay(params: {
   pipeFlowOverlayDash: number[];
 }): RuntimeDisplayHandle {
   let destroyed = false;
+  let feedbackIssues: FeedbackIssues = {};
   let paused = false;
   let preview: MotionPreview | null = null;
   let bindingValues: BindingValues = {};
@@ -68,6 +71,7 @@ export function createRuntimeDisplay(params: {
   const clock = createPlaybackClock((delta) => {
     const seconds = delta * (preview?.rate ?? 1);
     rotation.advance(seconds);
+    if (!seconds) return;
     for (const [overlay, velocity] of movingFlowOverlays) {
       // Konva moves the dash pattern forward for a decreasing offset.
       let offset = overlay.dashOffset() - velocity * seconds;
@@ -126,7 +130,7 @@ export function createRuntimeDisplay(params: {
       preview &&
       (params.getMode() !== EditorMode.EDIT ||
         params.nodeIdToNode.get(preview.nodeId)?.type !== "rect" ||
-        params.getCanvas().motion?.purpose !== "process")
+        (!preview.rotation.feedback && params.getCanvas().motion?.purpose !== "process"))
     )
       clearPreview();
     rotation.sync(
@@ -136,6 +140,9 @@ export function createRuntimeDisplay(params: {
       params.nodeIdToRender,
       params.getUiMessages().rotationIllustration,
       preview,
+      params.getMode() === EditorMode.DISPLAY ? (nodeBindingValues ?? {}) : undefined,
+      params.getUiMessages().rotationFeedback,
+      params.getMode() === EditorMode.DISPLAY ? feedbackIssues : {},
     );
     syncPipeFlowState();
   }
@@ -221,12 +228,20 @@ export function createRuntimeDisplay(params: {
     nextNodeBindingValues?: NodeBindingValues,
     nextNodeEnumLabels?: NodeBindingEnumLabels,
     nextPipeBindingValues?: PipeBindingValues,
+    nextIssues: FeedbackIssues = {},
   ): void {
     bindingValues = nextBindingValues;
     nodeBindingValues = nextNodeBindingValues;
     nodeEnumLabels = nextNodeEnumLabels;
     pipeBindingValues = nextPipeBindingValues;
-    syncPipeFlowState();
+    feedbackIssues = nextIssues;
+    if (
+      params.getMode() === EditorMode.DISPLAY &&
+      rotation.readingsChanged(nodeBindingValues, feedbackIssues)
+    ) {
+      syncMotionState();
+      params.uiLayer.batchDraw();
+    } else syncPipeFlowState();
     refreshBindingTexts();
   }
 

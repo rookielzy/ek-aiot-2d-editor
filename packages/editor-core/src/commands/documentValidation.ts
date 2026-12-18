@@ -4,6 +4,7 @@ import { hasControlChars, isUnsafeObjectKey } from "../data-sources/json";
 import type {
   DataConnection,
   DataConnectionNameEntry,
+  DataParameterValue,
   EditorDataSources,
   NodeDeviceBinding,
 } from "../data-sources/types";
@@ -24,7 +25,7 @@ import type {
   EditorDocument,
   NodeInstance,
   PipeDataFieldBinding,
-  PipeFlowControlValue,
+  RotationFeedback,
   PipeFlowSpeedMode,
   TopologicalConnection,
 } from "../types/schema";
@@ -190,7 +191,7 @@ function requirePositiveFiniteNumber(value: JsonValue, path: string): number {
   return raw;
 }
 
-function requirePipeFlowControlValue(value: JsonValue, path: string): PipeFlowControlValue {
+function requireControlValue(value: JsonValue, path: string): DataParameterValue {
   if (typeof value === "string") return value;
   if (typeof value === "boolean") return value;
   if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -510,12 +511,12 @@ function parsePipeFlowValueList(
   obj: JsonObject,
   key: "flowActiveValues" | "flowReverseValues",
   path: string,
-): PipeFlowControlValue[] | undefined {
+): DataParameterValue[] | undefined {
   const values = getField(obj, key);
   if (values === undefined) return undefined;
   const arrayPath = pathKey(path, key);
   const array = requireArray(values, arrayPath);
-  return array.map((item, index) => requirePipeFlowControlValue(item, pathIndex(arrayPath, index)));
+  return array.map((item, index) => requireControlValue(item, pathIndex(arrayPath, index)));
 }
 
 function requireIntInRange(value: JsonValue, path: string, min: number, max: number): number {
@@ -1262,10 +1263,33 @@ function motionObject(value: JsonValue, path: string, keys: string[]): JsonObjec
   return obj;
 }
 
+function parseFeedback(value: JsonValue, path: string): RotationFeedback {
+  const fields = motionObject(value, path, ["propertyId", "running", "offline"]);
+  const feedback: RotationFeedback = {};
+  const id = getField(fields, "propertyId");
+  if (id !== undefined) {
+    const key = pathKey(path, "propertyId");
+    const propertyId = requireNonBlankId(id, key);
+    if (propertyId !== propertyId.trim() || hasControlChars(propertyId) || propertyId.includes(":"))
+      invalidValue(key, "valid propertyId");
+    feedback.propertyId = propertyId;
+  }
+  for (const name of ["running", "offline"] as const) {
+    const raw = getField(fields, name);
+    if (raw !== undefined) feedback[name] = requireControlValue(raw, pathKey(path, name));
+  }
+  const { propertyId, running, offline } = feedback;
+  if (running !== undefined && !propertyId) invalidValue(path, "field for running value");
+  if (offline !== undefined && (typeof offline !== typeof running || offline === running))
+    invalidValue(path, "distinct running and offline values of the same type");
+  return feedback;
+}
+
 function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance["motion"]> {
   const motion = motionObject(value, path, ["rotation"]);
   const base = pathKey(path, "rotation");
   const rule = motionObject(requireField(motion, "rotation", path), base, [
+    "feedback",
     "enabled",
     "direction",
     "rpm",
@@ -1273,11 +1297,15 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
     "pivotY",
   ]);
   const field = (key: string) => requireField(rule, key, base);
+  const feedback = getField(rule, "feedback");
   const direction = field("direction");
   if (direction !== "clockwise" && direction !== "counterclockwise")
     invalidValue(pathKey(base, "direction"), "clockwise|counterclockwise");
   return {
     rotation: {
+      ...(feedback === undefined
+        ? {}
+        : { feedback: parseFeedback(feedback, pathKey(base, "feedback")) }),
       enabled: requireBoolean(field("enabled"), pathKey(base, "enabled")),
       direction,
       rpm: requireNumberInRange(field("rpm"), pathKey(base, "rpm"), 0, ROTATION_LIMITS.rpm),
@@ -1360,6 +1388,18 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       ? parseEditorDataSources(getField(root, "dataSources"), nodes)
       : createEmptyDataSources();
     validatePipeDataBindings(nodes, dataSources);
+    nodes.forEach((node, index) => {
+      const rule = node.motion?.rotation;
+      if (!rule?.enabled || !rule.feedback) return;
+      if (
+        rule.feedback.running === undefined ||
+        !Object.prototype.hasOwnProperty.call(dataSources.bindings, node.id)
+      )
+        invalidValue(
+          `nodes[${index}].motion.rotation.feedback`,
+          "bound device, field and running value",
+        );
+    });
 
     // Only pre-v5 measurements relied on the retired deviceInfo ownership model.
     if (schemaVersion < 5) {

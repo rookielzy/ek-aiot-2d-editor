@@ -104,6 +104,8 @@ export {
   evaluateRotation,
   type CanvasPurpose,
   type RotationRule,
+  type RotationFeedback,
+  evaluateRotationFeedback,
   createUpdateCanvasUnderlayCommand,
   createUpdateInstanceConnectionPortCommand,
   isInstanceConnectionPortEditableNode,

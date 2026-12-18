@@ -681,6 +681,7 @@ function ReactEditorShellContent({
     };
     const base: StageUiMessages = {
       ...DEFAULT_STAGE_UI_MESSAGES,
+      rotationFeedback: messages.sidebar.rotationFeedback,
       rotationIllustration: messages.sidebar.rotationIllustration,
       materialWarning: {
         title: messages.sidebar.missingMaterialTitle,
@@ -771,6 +772,7 @@ function ReactEditorShellContent({
       projected?.nodeBindingValues ?? EMPTY_NODE_BINDING_VALUES,
       projected?.nodeEnumLabels ?? EMPTY_NODE_ENUM_LABELS,
       projected?.pipeBindingValues ?? EMPTY_PIPE_BINDING_VALUES,
+      projected?.feedbackIssues,
     );
     runtimeProjection.current = isDisplay
       ? {

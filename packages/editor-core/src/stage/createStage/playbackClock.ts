@@ -9,7 +9,7 @@ export function createPlaybackClock(advance: (seconds: number) => void) {
     const elapsed = previous === null ? 0 : now - previous;
     previous = now;
     frame = requestAnimationFrame(tick);
-    if (elapsed > 0) advance(elapsed / 1000);
+    advance(Math.max(0, elapsed) / 1000);
   }
 
   function syncVisibility(): void {

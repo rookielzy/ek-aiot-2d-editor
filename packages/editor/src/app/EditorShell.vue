@@ -892,6 +892,7 @@ defineExpose({
               :binding-values="dataSourcesRuntime.resolvedBindingValues.value"
               :node-binding-values="dataSourcesRuntime.resolvedNodeBindingValues.value"
               :node-enum-labels="dataSourcesRuntime.resolvedNodeEnumLabels.value"
+              :feedback-issues="dataSourcesRuntime.feedbackIssues.value"
               :pipe-binding-values="dataSourcesRuntime.resolvedPipeBindingValues.value"
               :connection-port-edit-target="connectionPortEditTarget"
               :underlay-renderer="props.underlayRenderer"

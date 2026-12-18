@@ -98,6 +98,7 @@ import {
   type NodeBindingEnumLabels,
   type NodeBindingValues,
   type NodeInstance,
+  type FeedbackIssues,
   type PipeBindingValues,
   type PipeRuntimeValues,
   type ReconnectTopologyConnectionCommandInput,
@@ -175,6 +176,7 @@ export type EditorControllerSnapshot = {
   readonly bindingValues: ReadonlyBindingValues;
   readonly nodeBindingValues: ReadonlyNodeBindingValues;
   readonly nodeEnumLabels: ReadonlyNodeBindingEnumLabels;
+  readonly feedbackIssues: FeedbackIssues;
   readonly pipeBindingValues: ReadonlyPipeBindingValues;
   readonly materials: HeadlessEditorSnapshot["session"]["materials"];
   readonly capabilities: HeadlessEditorSnapshot["capabilities"];
@@ -338,6 +340,7 @@ export type EditorController = {
     nodeValues?: NodeBindingValues,
     nodeEnumLabels?: NodeBindingEnumLabels,
     pipeValues?: PipeBindingValues,
+    issues?: FeedbackIssues,
   ) => boolean;
   setMaterials: (materials: readonly DeepReadonly<MaterialItem>[]) => boolean;
   actions: EditorControllerActions;
@@ -498,6 +501,7 @@ function buildSnapshot(
   nodeBindingValues: ReadonlyNodeBindingValues,
   nodeEnumLabels: ReadonlyNodeBindingEnumLabels,
   pipeBindingValues: ReadonlyPipeBindingValues,
+  feedbackIssues: FeedbackIssues,
   stageProjectionRevision: number,
   activeStageProjection: ControlDraftStageProjection | null,
   previousSnapshot?: EditorControllerSnapshot,
@@ -550,6 +554,7 @@ function buildSnapshot(
     nodeBindingValues,
     nodeEnumLabels,
     pipeBindingValues,
+    feedbackIssues,
     materials,
     capabilities: facadeSnapshot.capabilities,
     selectedNodeIds: facadeSnapshot.session.selectedNodeIds,
@@ -636,6 +641,7 @@ export function createEditorController(
   let bindingValues = cloneBindingValues(options.initialBindingValues);
   let nodeBindingValues = cloneNodeBindingValues(undefined);
   let nodeEnumLabels = cloneNodeEnumLabels(undefined);
+  let feedbackIssues: FeedbackIssues = Object.freeze({});
   let pipeBindingValues = clonePipeBindingValues(undefined);
   let revision = 0;
   let stageProjectionRevision = 0;
@@ -650,6 +656,7 @@ export function createEditorController(
     nodeBindingValues,
     nodeEnumLabels,
     pipeBindingValues,
+    feedbackIssues,
     stageProjectionRevision,
     activeStageProjection,
   );
@@ -678,6 +685,7 @@ export function createEditorController(
       nodeBindingValues,
       nodeEnumLabels,
       pipeBindingValues,
+      feedbackIssues,
       stageProjectionRevision,
       activeStageProjection,
       cachedSnapshot,
@@ -716,6 +724,7 @@ export function createEditorController(
       nodeBindingValues,
       nodeEnumLabels,
       pipeBindingValues,
+      feedbackIssues,
       stageProjectionRevision,
       activeStageProjection,
       cachedSnapshot,
@@ -805,12 +814,14 @@ export function createEditorController(
     nextNodeValues?: NodeBindingValues,
     nextNodeEnumLabels?: NodeBindingEnumLabels,
     nextPipeValues?: PipeBindingValues,
+    issues: FeedbackIssues = {},
   ): boolean {
     const normalized = cloneBindingValues(nextValues);
     const normalizedNodeValues = cloneNodeBindingValues(nextNodeValues);
     const normalizedNodeEnumLabels = cloneNodeEnumLabels(nextNodeEnumLabels);
     const normalizedPipeValues = clonePipeBindingValues(nextPipeValues);
     if (
+      areBindingValuesEqual(feedbackIssues, issues) &&
       areBindingValuesEqual(bindingValues, normalized) &&
       areNestedRecordsEqual(nodeBindingValues, normalizedNodeValues) &&
       areNestedRecordsEqual(nodeEnumLabels, normalizedNodeEnumLabels) &&
@@ -821,6 +832,7 @@ export function createEditorController(
     bindingValues = normalized;
     nodeBindingValues = normalizedNodeValues;
     nodeEnumLabels = normalizedNodeEnumLabels;
+    feedbackIssues = Object.freeze({ ...issues });
     pipeBindingValues = normalizedPipeValues;
     publishViewState();
     return true;
