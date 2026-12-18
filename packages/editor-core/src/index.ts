@@ -31,6 +31,7 @@ export {
   EditorSchemaVersion,
   MaterialCategory,
   PipeFlowSpeedMode,
+  ROTATION_LIMITS,
 } from "./types/schema";
 
 export type {

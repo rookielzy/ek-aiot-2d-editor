@@ -162,6 +162,7 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
             action();
           });
         },
+        controller.actions,
         () => controller.getSnapshot().document,
         async () => {
           await act(async () =>
@@ -1434,7 +1435,7 @@ it("guards canvas underlay mutations through the live shell mode and supports un
     });
     expect(savedEdit!((actions) => actions.setCanvasUnderlay(sampleUnderlay))).toBeUndefined();
     expect(savedEdit!((actions) => actions.setCanvasPurpose("process"))).toBeUndefined();
-    expect(savedEdit!((actions) => actions.setRotation("device", null))).toBeUndefined();
+    expect(savedEdit!((actions) => actions.setRotationRule("device", null))).toBeUndefined();
     expect(controller.exportDocument()).toEqual(initial);
     expect(controller.getSnapshot().documentRevision).toBe(initialRevision);
     expect(controller.getSnapshot().capabilities.canUndo).toBe(false);

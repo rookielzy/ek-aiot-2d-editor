@@ -98,7 +98,7 @@ function NodeTabs({
       </TabsList>
       {node.type === "rect" && (
         <TabsContent value="motion" className="ek-property-stack">
-          <RotationPanel {...common} />
+          <RotationPanel key={JSON.stringify([editable, node.motion?.rotation])} {...common} />
         </TabsContent>
       )}
       <TabsContent value="data" className="ek-property-stack">

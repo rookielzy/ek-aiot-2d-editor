@@ -14,6 +14,7 @@ import {
   CanvasUnderlayKind,
   ConnectionPortRole,
   EditorSchemaVersion,
+  ROTATION_LIMITS,
 } from "../types/schema";
 import type {
   CanvasConfig,
@@ -1279,9 +1280,19 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
     rotation: {
       enabled: requireBoolean(field("enabled"), pathKey(base, "enabled")),
       direction,
-      rpm: requireNumberInRange(field("rpm"), pathKey(base, "rpm"), 0, Number.MAX_SAFE_INTEGER),
-      pivotX: requireNumberInRange(field("pivotX"), pathKey(base, "pivotX"), 0, 100),
-      pivotY: requireNumberInRange(field("pivotY"), pathKey(base, "pivotY"), 0, 100),
+      rpm: requireNumberInRange(field("rpm"), pathKey(base, "rpm"), 0, ROTATION_LIMITS.rpm),
+      pivotX: requireNumberInRange(
+        field("pivotX"),
+        pathKey(base, "pivotX"),
+        0,
+        ROTATION_LIMITS.pivotX,
+      ),
+      pivotY: requireNumberInRange(
+        field("pivotY"),
+        pathKey(base, "pivotY"),
+        0,
+        ROTATION_LIMITS.pivotY,
+      ),
     },
   };
 }

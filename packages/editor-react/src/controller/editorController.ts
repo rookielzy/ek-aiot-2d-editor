@@ -32,7 +32,7 @@ import {
   createSetCanvasSizeModeCommand,
   createSetCanvasUnderlayCommand,
   createSetCanvasPurposeCommand,
-  createSetRotationCommand,
+  createSetRotationRuleCommand,
   type CanvasPurpose,
   type RotationRule,
   createSetGridColorCommand,
@@ -220,7 +220,7 @@ export type EditorControllerActions = {
   setCanvasFixedSize: (width: number, height: number) => CommandResult;
   setCanvasBackgroundColor: (color: string) => CommandResult;
   setCanvasPurpose: (purpose: CanvasPurpose) => CommandResult;
-  setRotation: (id: string, rule: RotationRule | null) => CommandResult;
+  setRotationRule: (id: string, rule: RotationRule | null) => CommandResult;
   setCanvasUnderlay: (
     input: SetCanvasUnderlayInput,
   ) => CommandResult<SetCanvasUnderlayCommandOutput>;
@@ -911,7 +911,8 @@ export function createEditorController(
       executeCreatedCommand(() => createSetCanvasBackgroundColorCommand(color)),
     setCanvasPurpose: (purpose) =>
       executeCreatedCommand(() => createSetCanvasPurposeCommand(purpose)),
-    setRotation: (id, rule) => executeCreatedCommand(() => createSetRotationCommand(id, rule)),
+    setRotationRule: (id, rule) =>
+      executeCreatedCommand(() => createSetRotationRuleCommand(id, rule)),
     setCanvasUnderlay: (input) =>
       executeCreatedCommand(() =>
         createSetCanvasUnderlayCommand({

@@ -151,20 +151,20 @@ Connectable Object，后续重载或物料目录刷新不会恢复已删除端�
 1. 在编辑模式选中矩形，打开右侧「动效」。画布默认为「生产监控」，即使保存并启用旋转，画面也会保持静止。
 2. 需要自主播放时，将「画布用途」切换为「工艺展示」。这一步单独记入历史，对全图启用的示意旋转生效。旧管道仍沿用原有流向配置。
 3. 点「添加示意旋转」，设置方向、转速和轴心。轴心 X、Y 各为 50% 时绕中心转。点「应用」一次保存，按 Esc 取消。可随时启停、编辑、删除、撤销和重做。导出 JSON 后可在另一套壳层重开。
-4. 预览或展示时查看左上角的示意标记和方向。15 转/分钟时一秒转过 90°。只有矩形主体转动，测点与端口保持原位。返回编辑恢复设计角度。展示模式下的 `motionPaused` 同时暂停示意旋转和管道流动。
+4. 预览或展示时查看左上角的示意标记和方向。同图存在两种转向时，每个矩形的轴心旁会单独显示方向。15 转/分钟时一秒转过 90°。只有矩形主体转动，测点与端口保持原位。返回编辑恢复设计角度。展示模式下的 `motionPaused` 同时暂停示意旋转和管道流动。
 
-无画布时，对已有矩形的 `HeadlessEditor` 执行以下命令。宿主扩展通过 `context.edit` 调用相应的 `setCanvasPurpose`、`setRotation` 操作，预览和展示拒绝写入。
+无画布时，对已有矩形的 `HeadlessEditor` 执行以下命令。宿主扩展通过 `context.edit` 调用相应的 `setCanvasPurpose`、`setRotationRule` 操作，预览和展示拒绝写入。
 
 ```ts
 import {
   createSetCanvasPurposeCommand,
-  createSetRotationCommand,
+  createSetRotationRuleCommand,
   evaluateRotation,
 } from "@ek-aiot/2d-editor-core";
 
 editor.execute(createSetCanvasPurposeCommand("process"));
 editor.execute(
-  createSetRotationCommand(rectId, {
+  createSetRotationRuleCommand(rectId, {
     enabled: true,
     direction: "counterclockwise",
     rpm: 15,
@@ -177,7 +177,7 @@ const rect = nodes.find((node) => node.id === rectId)!;
 const frame = evaluateRotation(canvas, rect, 1); // 相对设计角 −90°，轴心为局部像素坐标
 ```
 
-`evaluateRotation` 接受已播放秒数。生产监控、隐藏矩形或未启用规则返回 `null`。删除时使用 `createSetRotationCommand(rectId, null)`。
+`evaluateRotation` 接受已播放秒数。生产监控、隐藏矩形或未启用规则返回 `null`。删除时使用 `createSetRotationRuleCommand(rectId, null)`。
 
 ## 管道数据绑定
 

@@ -4,11 +4,30 @@ import type { CanvasConfig, NodeInstance } from "../../types/schema";
 import type { NodeRenderRef } from "../types";
 
 export function createRotationPlayback(uiLayer: Konva.Layer) {
-  const bodies = new Map<Konva.Shape, NodeInstance>();
+  // A material refresh rebuilds the Konva tree for the same node snapshot.
+  // A replacement document supplies fresh nodes, even when it reuses IDs.
+  const bodies = new Map<NodeInstance, { shape: Konva.Shape; elapsed: number }>();
   let canvas: CanvasConfig;
-  let elapsed = 0;
   let moving = false;
-  let badge: Konva.Label | undefined;
+  const badges: Konva.Label[] = [];
+
+  function clearBadges() {
+    for (const badge of badges) badge.destroy();
+    badges.length = 0;
+  }
+
+  function addBadge(
+    parent: Konva.Layer | Konva.Group,
+    position: { x: number; y: number },
+    text: string,
+    name: string,
+  ) {
+    const badge = new Konva.Label({ ...position, listening: false });
+    badge.add(new Konva.Tag({ fill: "#78350f", cornerRadius: 4 }));
+    badge.add(new Konva.Text({ name, text, padding: 6, fontSize: 13, fill: "#ffffff" }));
+    parent.add(badge);
+    badges.push(badge);
+  }
 
   function sync(
     playing: boolean,
@@ -18,27 +37,22 @@ export function createRotationPlayback(uiLayer: Konva.Layer) {
     label = "示意旋转",
   ) {
     canvas = config;
-    const directions = new Set<string>();
+    const directions = new Map<NodeInstance, string>();
     moving = false;
-    for (const [shape, node] of bodies) {
-      if (
-        !playing ||
-        renders.get(node.id)?.primaryShape !== shape ||
-        !nodes.has(node.id) ||
-        !evaluateRotation(canvas, nodes.get(node.id)!, elapsed)
-      ) {
+    for (const [node, { shape }] of bodies) {
+      if (!playing || nodes.get(node.id) !== node || !evaluateRotation(config, node, 0)) {
         shape.setAttrs({ x: 0, y: 0, offsetX: 0, offsetY: 0, rotation: 0 });
-        bodies.delete(shape);
+        bodies.delete(node);
       }
     }
-    if (!bodies.size) elapsed = 0;
     if (playing && config.motion?.purpose === "process") {
       for (const [id, node] of nodes) {
         const shape = renders.get(id)?.primaryShape;
+        const elapsed = bodies.get(node)?.elapsed ?? 0;
         const frame = evaluateRotation(config, node, elapsed);
         const rule = node.motion?.rotation;
         if (!shape || !frame || !rule) continue;
-        bodies.set(shape, node);
+        bodies.set(node, { shape, elapsed });
         shape.setAttrs({
           x: frame.pivotX,
           y: frame.pivotY,
@@ -47,34 +61,29 @@ export function createRotationPlayback(uiLayer: Konva.Layer) {
           rotation: frame.degrees,
         });
         if (rule.rpm > 0) moving = true;
-        directions.add(rule.direction === "clockwise" ? "↻" : "↺");
+        directions.set(node, rule.direction === "clockwise" ? "↻" : "↺");
       }
     }
     // Keep the legend readable at every zoom level, including a paused frame.
-    badge?.destroy();
-    badge = undefined;
-    if (bodies.size) {
-      badge = new Konva.Label({ x: 12, y: 12, listening: false });
-      badge.add(new Konva.Tag({ fill: "#78350f", cornerRadius: 4 }));
-      badge.add(
-        new Konva.Text({
-          name: "rotation-illustration",
-          text: [...directions, label].join(" "),
-          padding: 6,
-          fontSize: 13,
-          fill: "#ffffff",
-        }),
-      );
-      uiLayer.add(badge);
+    clearBadges();
+    if (!directions.size) return;
+    const arrows = new Set(directions.values());
+    addBadge(uiLayer, { x: 12, y: 12 }, [...arrows, label].join(" "), "rotation-illustration");
+    if (arrows.size > 1) {
+      for (const [node, arrow] of directions) {
+        const render = renders.get(node.id);
+        if (render)
+          addBadge(render.group, render.primaryShape.offset(), arrow, "rotation-direction");
+      }
     }
   }
 
   function advance(seconds: number) {
     if (!moving) return;
-    elapsed += seconds;
-    for (const [shape, node] of bodies) {
-      const frame = evaluateRotation(canvas, node, elapsed);
-      if (frame) shape.rotation(frame.degrees);
+    for (const [node, body] of bodies) {
+      body.elapsed += seconds;
+      const frame = evaluateRotation(canvas, node, body.elapsed);
+      if (frame) body.shape.rotation(frame.degrees);
     }
   }
 
@@ -84,7 +93,7 @@ export function createRotationPlayback(uiLayer: Konva.Layer) {
     isMoving: () => moving,
     destroy() {
       bodies.clear();
-      badge?.destroy();
+      clearBadges();
     },
   };
 }

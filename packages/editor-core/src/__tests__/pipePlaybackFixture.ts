@@ -175,6 +175,7 @@ export async function verifyRotation(
   container: HTMLElement,
   tabName: string,
   run: (action: () => void) => Promise<void>,
+  history: { undo: () => void; redo: () => void },
   read: () => ReadonlyEditorDocument,
   display: () => Promise<void>,
 ) {
@@ -183,7 +184,15 @@ export async function verifyRotation(
   );
   expect(tab).toBeDefined();
   await run(() => tab!.click());
-  const control = (name: string) => container.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+  const findControl = (name: string) =>
+    container.querySelector<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(
+      `[name="${name}"]`,
+    );
+  function control(name: string) {
+    const element = findControl(name);
+    if (!element) throw new Error(`Missing rotation control: ${name}`);
+    return element;
+  }
   const click = (name: string) => run(() => control(name).click());
   const set = (name: string, value: string) =>
     run(() => {
@@ -203,7 +212,7 @@ export async function verifyRotation(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
     ),
   );
-  expect(control("applyRotation")).toBeNull();
+  expect(findControl("applyRotation")).toBeNull();
   expect(read().nodes[0]?.motion).toBeUndefined();
   await set("purpose", "process");
   await click("addRotation");
@@ -215,6 +224,13 @@ export async function verifyRotation(
   await click("applyRotation");
   const saved = { direction: "counterclockwise", rpm: 15, pivotX: 25, pivotY: 75, enabled: true };
   expect(read().nodes[0]?.motion?.rotation).toEqual(saved);
+  await click("editRotation");
+  await set("rpm", "50");
+  await run(() => history.undo());
+  expect(read().nodes[0]?.motion).toBeUndefined();
+  expect(findControl("applyRotation")).toBeNull();
+  await run(() => history.redo());
+  expect(read().nodes[0]?.motion?.rotation).toEqual(saved);
   await click("rotationEnabled");
   expect(read().nodes[0]?.motion?.rotation.enabled).toBe(false);
   await click("rotationEnabled");
@@ -223,7 +239,7 @@ export async function verifyRotation(
   await display();
   const stage = Konva.stages.find((s) => container.contains(s.container()))!;
   const body = stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!;
-  expect(control("rotationEnabled")?.disabled ?? true).toBe(true);
+  expect(findControl("rotationEnabled")?.disabled ?? true).toBe(true);
   frame(0);
   frame(1000);
   expect(body.rotation()).toBe(-90);

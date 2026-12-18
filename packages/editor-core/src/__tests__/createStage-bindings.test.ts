@@ -106,6 +106,51 @@ it("rotates only the process illustration body around its pivot on the pipe cloc
   expect(pending.size).toBe(0);
 });
 
+it("preserves paused phase on material refresh and starts a replacement document at zero", () => {
+  const { handle } = setup();
+  const { frame } = manualFrames();
+  const node = device();
+  node.motion = {
+    rotation: { enabled: true, direction: "clockwise", rpm: 15, pivotX: 50, pivotY: 50 },
+  };
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const angle = () =>
+    handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation();
+  frame(0);
+  frame(1000);
+  handle.setMotionPaused(true);
+  expect(angle()).toBe(90);
+  handle.refreshMaterialDependentNodes();
+  expect(angle()).toBe(90);
+  handle.setNodes([structuredClone(node)]);
+  expect(angle()).toBe(0);
+});
+
+it("keeps opposite directions identifiable on the individual bodies when paused", () => {
+  const { handle } = setup();
+  const left = device();
+  const right = { ...device(), id: "other" };
+  left.motion = {
+    rotation: { enabled: true, direction: "counterclockwise", rpm: 15, pivotX: 25, pivotY: 75 },
+  };
+  right.motion = { rotation: { ...left.motion.rotation, direction: "clockwise" } };
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([left, right]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setMotionPaused(true);
+  const direction = (id: string) =>
+    handle.stage
+      .findOne<Konva.Group>("#" + id)!
+      .findOne<Konva.Text>(".rotation-direction")
+      ?.text();
+  expect(direction("device")).toBe("↺");
+  expect(direction("other")).toBe("↻");
+  handle.setMode(EditorMode.EDIT);
+  expect(direction("device")).toBeUndefined();
+});
+
 describe("Stage pipe playback", () => {
   it("advances all pipes from one frame timestamp and preserves phase across speed and direction changes", () => {
     const { handle } = setup();

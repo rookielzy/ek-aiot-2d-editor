@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { DEFAULT_ROTATION, type RotationRule } from "@ek-aiot/2d-editor-core";
+import { ROTATION_LIMITS, DEFAULT_ROTATION, type RotationRule } from "@ek-aiot/2d-editor-core";
 import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
 import { Button } from "../../ui/button";
 import { FieldLabel, HelperText, PanelCard } from "../panelShared";
@@ -14,7 +14,7 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
   const initial = saved ?? DEFAULT_ROTATION;
   function save(rule: RotationRule | null) {
     if (!editable) return;
-    const result = actions.setRotation(node.id, rule);
+    const result = actions.setRotationRule(node.id, rule);
     if (result.status !== "failed") setEditing(false);
   }
   return (
@@ -81,7 +81,7 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
                 type="number"
                 required
                 min="0"
-                max={key === "rpm" ? Number.MAX_SAFE_INTEGER : 100}
+                max={ROTATION_LIMITS[key]}
                 step="any"
                 defaultValue={initial[key]}
               />
@@ -118,6 +118,7 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
               size="sm"
               variant="outline"
               disabled={!editable}
+              name="editRotation"
               onClick={() => setEditing(true)}
             >
               {msg.editRotation}

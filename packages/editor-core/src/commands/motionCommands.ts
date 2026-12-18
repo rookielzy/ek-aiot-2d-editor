@@ -3,19 +3,19 @@ import { issueDocumentCommand } from "./commandIssuer";
 import type { DocumentCommand } from "./types";
 
 export function createSetCanvasPurposeCommand(purpose: CanvasPurpose): DocumentCommand {
-  return issueDocumentCommand({ type: "canvas.setPurpose" }, { purpose }, (draft, intent) => {
+  return issueDocumentCommand({ type: "canvas.set-purpose" }, { purpose }, (draft, intent) => {
     if ((draft.canvas.motion?.purpose ?? "monitoring") !== intent.purpose)
       draft.canvas.motion = { purpose: intent.purpose };
     return {};
   });
 }
 
-export function createSetRotationCommand(
+export function createSetRotationRuleCommand(
   nodeId: string,
   rotation: RotationRule | null,
 ): DocumentCommand {
   return issueDocumentCommand(
-    { type: "node.setRotation" },
+    { type: "node.motion.set-rotation" },
     { nodeId, rotation },
     (draft, intent) => {
       const node = draft.nodes.find((item) => item.id === intent.nodeId);

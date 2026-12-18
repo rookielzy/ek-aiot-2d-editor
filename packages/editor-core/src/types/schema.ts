@@ -146,6 +146,8 @@ export type RotationRule = {
   pivotY: number;
 };
 
+export const ROTATION_LIMITS = { rpm: Number.MAX_SAFE_INTEGER, pivotX: 100, pivotY: 100 } as const;
+
 export interface CanvasConfig {
   motion?: { purpose: CanvasPurpose };
   sizeMode: CanvasSizeMode;

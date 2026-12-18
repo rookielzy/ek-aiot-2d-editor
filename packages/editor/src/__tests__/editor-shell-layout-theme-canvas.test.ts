@@ -1545,6 +1545,7 @@ it("authors and plays an illustrative rotation", async () => {
         action();
         await nextTick();
       },
+      ui.store,
       () => ui.store.exportDocument(),
       async () => {
         ui.state.mode = EditorMode.DISPLAY;
@@ -1853,7 +1854,7 @@ it("guards canvas underlay mutations through the live shell mode and supports un
     await nextTick();
     expect(savedEdit!((store) => store.setCanvasUnderlay(sampleUnderlay))).toBeUndefined();
     expect(savedEdit!((store) => store.setCanvasPurpose("process"))).toBeUndefined();
-    expect(savedEdit!((store) => store.setRotation("device", null))).toBeUndefined();
+    expect(savedEdit!((store) => store.setRotationRule("device", null))).toBeUndefined();
     expect(shell.store.exportDocument()).toEqual(initial);
     expect(shell.store.documentRevision).toBe(initialRevision);
     expect(shell.store.canUndo).toBe(false);

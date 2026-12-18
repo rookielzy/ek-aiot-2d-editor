@@ -15,7 +15,7 @@ export type {
   EditorDocumentValidationErrorCategory,
   EditorDocumentValidationResult,
 } from "./documentValue";
-export { createSetCanvasPurposeCommand, createSetRotationCommand } from "./motionCommands";
+export { createSetCanvasPurposeCommand, createSetRotationRuleCommand } from "./motionCommands";
 export { CommandManager } from "./commandManager";
 export { areResolvedHistoryTargetsEqual } from "./history";
 export type { ResolvedHistoryTarget, ResolvedHistoryTargets } from "./history";

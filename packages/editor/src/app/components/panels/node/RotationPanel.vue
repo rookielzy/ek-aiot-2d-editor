@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { DEFAULT_ROTATION, type NodeInstance, type RotationRule } from "@ek-aiot/2d-editor-core";
+import {
+  ROTATION_LIMITS,
+  DEFAULT_ROTATION,
+  type NodeInstance,
+  type RotationRule,
+} from "@ek-aiot/2d-editor-core";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import { Button } from "../../../../components/ui/button";
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
@@ -21,7 +26,7 @@ watch(
 
 function save(rule: RotationRule | null) {
   if (!props.editable) return;
-  const result = store.setRotation(props.node.id, rule && { ...rule });
+  const result = store.setRotationRule(props.node.id, rule && { ...rule });
   if (result.status !== "failed") draft.value = null;
 }
 </script>
@@ -67,7 +72,7 @@ function save(rule: RotationRule | null) {
         type="number"
         required
         min="0"
-        :max="key === 'rpm' ? Number.MAX_SAFE_INTEGER : 100"
+        :max="ROTATION_LIMITS[key]"
         step="any"
         :class="ui.input"
         :disabled="!editable"
@@ -104,6 +109,7 @@ function save(rule: RotationRule | null) {
         size="sm"
         variant="outline"
         :disabled="!editable"
+        name="editRotation"
         @click="draft = { ...saved }"
         >{{ msg.editRotation }}</Button
       >

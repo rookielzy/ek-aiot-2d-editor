@@ -76,7 +76,7 @@ export {
   createRerouteConnectionCommand,
   createSetCanvasUnderlayCommand,
   createSetCanvasPurposeCommand,
-  createSetRotationCommand,
+  createSetRotationRuleCommand,
   evaluateRotation,
   type CanvasPurpose,
   type RotationRule,
