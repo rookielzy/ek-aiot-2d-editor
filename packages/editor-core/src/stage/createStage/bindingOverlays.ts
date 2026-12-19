@@ -1,3 +1,4 @@
+import { designRect } from "./motionLayer";
 import Konva from "konva";
 
 import type { NodeRenderRef, StageUiTheme } from "../types";
@@ -48,7 +49,7 @@ export function createBindingOverlays(params: {
     const missing = kind === "missing";
     const text = shape(target);
     if (!text?.isVisible()) return;
-    const { x, y, width, height } = text.getClientRect();
+    const { x, y, width, height } = designRect(text);
     const theme = params.getUiTheme();
     params.group.add(
       new Konva.Rect({
@@ -84,7 +85,7 @@ export function createBindingOverlays(params: {
     const render = params.nodeIdToRender.get(nodeId);
     if (!render?.group.isVisible()) return;
     const theme = params.getUiTheme();
-    const bounds = render.primaryShape.getClientRect();
+    const bounds = designRect(render.primaryShape);
     const text = new Konva.Text({
       name: "binding-device",
       text: label,
@@ -100,7 +101,7 @@ export function createBindingOverlays(params: {
     let y = bounds.y - (params.hasPorts(nodeId) ? 56 : 34);
     for (const { textShape } of render.bindingTextRefs) {
       if (!textShape.visible()) continue;
-      const rect = textShape.getClientRect();
+      const rect = designRect(textShape);
       if (rect.x < x + width && rect.x + rect.width > x) y = Math.min(y, rect.y - 30);
     }
     text.position({ x: x + 9, y: y + 5 });

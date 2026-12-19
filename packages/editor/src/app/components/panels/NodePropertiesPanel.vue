@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { supportsBodyTransform } from "@ek-aiot/2d-editor-core";
 import { computed, ref, watch } from "vue";
 
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
@@ -164,14 +165,22 @@ const selectedMaterialWarning = computed(() => {
             sidebarMessages.styleTab
           }}</TabsTrigger>
           <TabsTrigger
-            v-if="selectedNode.type === 'rect'"
+            v-if="
+              selectedRenderType &&
+              selectedRenderType !== 'pipe_path' &&
+              supportsBodyTransform(selectedNode.type)
+            "
             value="motion"
             @click="activeTab = 'motion'"
             >{{ sidebarMessages.motionTab }}</TabsTrigger
           >
         </TabsList>
         <TabsContent
-          v-if="selectedNode.type === 'rect'"
+          v-if="
+            selectedRenderType &&
+            selectedRenderType !== 'pipe_path' &&
+            supportsBodyTransform(selectedNode.type)
+          "
           value="motion"
           force-mount
           :hidden="activeTab !== 'motion'"

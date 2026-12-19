@@ -1,3 +1,4 @@
+import { designRect } from "./motionLayer";
 import Konva from "konva";
 
 import type { NodeInstance } from "../../types/schema";
@@ -17,7 +18,7 @@ export function createPipeAnchorReference(params: {
   nodeIdToNode: Map<string, NodeInstance>;
 }): PipeAnchorReferenceHandle {
   function getPrimaryShapeRect(render: NodeRenderRef): Rect | null {
-    const rect = render.primaryShape.getClientRect({ relativeTo: params.worldGroup });
+    const rect = designRect(render.primaryShape, params.worldGroup);
     return isValidRect(rect) ? rect : null;
   }
 

@@ -42,7 +42,7 @@ interface Draft {
   nodeId: string;
   saved?: RotationRule;
   values: Values;
-  preview: Omit<MotionPreview, "rotation" | "nodeId"> | null;
+  preview: Omit<MotionPreview, "transform" | "rotation" | "nodeId"> | null;
   leaving: boolean;
 }
 
@@ -266,6 +266,7 @@ export function createRotationEditor(
 ) {
   let draft: Draft | null = null;
   let lastNumericSample = 0;
+  let transformPreview = false;
   let quickPreview = false;
   const listeners = new Set<() => void>();
   function update(next: Draft | null, action?: "trigger" | "stop") {
@@ -298,7 +299,8 @@ export function createRotationEditor(
       };
     },
     open(nodeId: string, saved?: RotationRule) {
-      if (quickPreview) project(null);
+      if (quickPreview || transformPreview) project(null);
+      transformPreview = false;
       quickPreview = false;
       update({
         nodeId,
@@ -308,8 +310,17 @@ export function createRotationEditor(
         leaving: false,
       });
     },
+    previewTransform(nodeId: string, transform: import("../types/schema").BodyTransform | null) {
+      if (draft) return;
+      if (transform) {
+        quickPreview = false;
+        project({ nodeId, transform, paused: false, rate: 1, scope: "rule" }, "trigger");
+      } else if (transformPreview) project(null);
+      transformPreview = !!transform;
+    },
     previewSpeed(nodeId: string, rotation: RotationRule | null) {
       if (draft) return;
+      if (rotation?.enabled) transformPreview = false;
       if (rotation?.enabled)
         project({
           nodeId,

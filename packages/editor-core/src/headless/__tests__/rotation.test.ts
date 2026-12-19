@@ -41,7 +41,7 @@ it("keeps current-device feedback after removing the measurement and reopening",
   editor.execute(createRemoveNodeDataBindingCommand({ nodeId: "device", bindingId: "temp" }));
   const parsed = parseEditorDocumentJson(JSON.stringify(editor.exportDocument()));
   if (!parsed.ok) throw new Error(parsed.error);
-  expect(parsed.value.nodes[0]?.motion?.rotation.feedback).toEqual(feedback);
+  expect(parsed.value.nodes[0]?.motion?.rotation?.feedback).toEqual(feedback);
   expect(parsed.value.nodes[0]?.businessData.dataBindings).toEqual([]);
   expect(collectRequiredBindingSources(parsed.value)).toEqual(sources);
   editor.execute(createClearNodeDeviceBindingCommand({ nodeId: "device" }));
@@ -100,7 +100,7 @@ it("simulates a retained condition without enabling the unbound saved rule", () 
   const saved = { ...rotation, enabled: false, feedback: { propertyId: "run", running: false } };
   const samples: boolean[] = [];
   const editor = createRotationEditor((preview) => {
-    if (preview?.rotation.enabled && typeof preview.sample === "boolean")
+    if (preview?.rotation?.enabled && typeof preview.sample === "boolean")
       samples.push(preview.sample);
   });
   editor.open("device", saved);
@@ -144,11 +144,11 @@ it("reopens the canvas purpose and rectangle rotation through enable, delete and
   expect(reopen().canvas.motion?.purpose).toBe("process");
   expect(reopen().nodes[0]?.motion?.rotation).toEqual(rotation);
   editor.execute(createSetRotationRuleCommand("device", { ...rotation, enabled: false }));
-  expect(reopen().nodes[0]?.motion?.rotation.enabled).toBe(false);
+  expect(reopen().nodes[0]?.motion?.rotation?.enabled).toBe(false);
   editor.execute(createSetRotationRuleCommand("device", null));
   expect(reopen().nodes[0]?.motion).toBeUndefined();
   editor.undo();
-  expect(reopen().nodes[0]?.motion?.rotation.enabled).toBe(false);
+  expect(reopen().nodes[0]?.motion?.rotation?.enabled).toBe(false);
   editor.undo();
   expect(reopen().nodes[0]?.motion?.rotation).toEqual(rotation);
   editor.redo();
@@ -233,7 +233,7 @@ it("reopens a scoped angle binding, clamps only the drawing and preserves histor
   expect(sample(-2)?.degrees).toBe(0);
   expect(sample("63")).toBeNull();
   editor.execute(createClearNodeDeviceBindingCommand({ nodeId: "device" }));
-  expect(editor.exportDocument().nodes[0]?.motion?.rotation.enabled).toBe(false);
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation?.enabled).toBe(false);
 });
 
 it("locates invalid ranges and types and rejects overshooting easing on import", () => {
@@ -288,7 +288,7 @@ it("round trips a timed rotation as one undoable edit and rejects invalid timing
     { extra: 1 },
   ]) {
     const doc = structuredClone(editor.exportDocument());
-    Object.assign(doc.nodes[0]!.motion!.rotation.timing!, patch);
+    Object.assign(doc.nodes[0]!.motion!.rotation!.timing!, patch);
     expect(parseEditorDocumentJson(JSON.stringify(doc)).ok).toBe(false);
   }
 });
@@ -313,7 +313,7 @@ it("samples delayed alternating legs and holds the last frame through the gap", 
   ]);
   timing.finish = "reset";
   expect(at(50)).toBe(-90);
-  node.motion.rotation.rpm = 0;
+  node.motion.rotation!.rpm = 0;
   expect(at(50)).toBe(-90);
 });
 

@@ -1,3 +1,4 @@
+import { supportsBodyTransform } from "@ek-aiot/2d-editor-core";
 import {
   getNodeDeviceBinding,
   type SelectedBindingTarget,
@@ -90,13 +91,13 @@ function NodeTabs({
         <TabsTrigger value="style" onClick={() => setActiveTab("style")}>
           {messages.sidebar.styleTab}
         </TabsTrigger>
-        {node.type === "rect" && (
+        {renderType && renderType !== "pipe_path" && supportsBodyTransform(node.type) && (
           <TabsTrigger value="motion" onClick={() => setActiveTab("motion")}>
             {messages.sidebar.motionTab}
           </TabsTrigger>
         )}
       </TabsList>
-      {node.type === "rect" && (
+      {renderType && renderType !== "pipe_path" && supportsBodyTransform(node.type) && (
         <TabsContent value="motion" className="ek-property-stack">
           <RotationPanel key={JSON.stringify([editable, node.motion?.rotation])} {...common} />
         </TabsContent>

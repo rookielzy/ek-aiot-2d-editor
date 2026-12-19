@@ -230,6 +230,28 @@ export const DEFAULT_ROTATION_TIMING: Readonly<RotationTiming> = Object.freeze({
 });
 
 /** One B01 rule on the shape body. Pivots are local percentages. */
+export type BodyTransform = {
+  enabled: boolean;
+  target: "body" | "whole";
+  periodMs: number;
+  alternate: boolean;
+} & (
+  | { kind: "scale"; x: number; y: number; uniform: boolean; pivotX: number; pivotY: number }
+  | {
+      kind: "move";
+      space: "relative" | "absolute";
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+    }
+  | { kind: "opacity"; min: number; max: number }
+  | { kind: "breathe" }
+);
+export function supportsBodyTransform(type: string) {
+  return !["pipe_path", "connection_route", "pdf", "pdf_underlay"].includes(type);
+}
+
 export type RotationRule = {
   timing?: RotationTiming;
   /** Omitted for the original fixed rpm rule. */
@@ -291,7 +313,7 @@ export interface DataBindingItem {
 }
 
 export interface NodeInstance {
-  motion?: { rotation: RotationRule };
+  motion?: { rotation?: RotationRule; transform?: BodyTransform };
   id: string;
   type: string;
   name: string;

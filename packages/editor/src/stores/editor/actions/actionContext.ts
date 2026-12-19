@@ -30,6 +30,8 @@ import {
   createSetCanvasSizeModeCommand,
   createSetCanvasUnderlayCommand,
   createSetCanvasPurposeCommand,
+  createSetBodyTransformCommand,
+  type BodyTransform,
   createSetRotationRuleCommand,
   type CanvasPurpose,
   type RotationRule,
@@ -151,6 +153,8 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () => createSetCanvasBackgroundColorCommand(color)),
     setCanvasPurpose: (purpose: CanvasPurpose) =>
       execute(context, () => createSetCanvasPurposeCommand(purpose)),
+    setBodyTransform: (id: string, rule: BodyTransform | null) =>
+      execute(context, () => createSetBodyTransformCommand(id, rule)),
     setRotationRule: (id: string, rule: RotationRule | null) =>
       execute(context, () => createSetRotationRuleCommand(id, rule)),
     setCanvasUnderlay: (input: SetCanvasUnderlayInput) =>

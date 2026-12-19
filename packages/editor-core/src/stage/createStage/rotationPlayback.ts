@@ -115,6 +115,7 @@ export function createRotationPlayback(
   let canvas: CanvasConfig;
   let messages: StageUiMessages;
   let moving = false;
+  let hasTransform = false;
 
   function clearBadges() {
     for (const target of targets.values()) target.marker.getParent()?.destroy();
@@ -139,6 +140,15 @@ export function createRotationPlayback(
       hasIllustration = true;
       if (!state.angle) directions.add(arrow(body));
     }
+    if (hasTransform)
+      legend.push(
+        badge(
+          uiLayer,
+          { x: 12, y: hasIllustration ? 46 : 12 },
+          (messages.rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh).kind,
+          "transform-illustration",
+        ),
+      );
     if (!hasIllustration) return;
     const label = [...directions, messages.rotationIllustration ?? "示意旋转"].join(" ");
     legend.push(badge(uiLayer, { x: 12, y: 12 }, label, "rotation-illustration"));
@@ -253,7 +263,7 @@ export function createRotationPlayback(
       if (value !== undefined) target.received = true;
       const previous = bodies.get(node);
       apply(node, node, target.render, previous);
-      if (target.numericId || node.motion?.rotation.timing || !!previous !== bodies.has(node))
+      if (target.numericId || node.motion?.rotation?.timing || !!previous !== bodies.has(node))
         changed = true;
     }
     if (changed) {
@@ -268,8 +278,10 @@ export function createRotationPlayback(
     renders: Map<string, NodeRenderRef>,
     ui: StageUiMessages,
     preview: MotionPreview | null,
+    transformActive: boolean,
     live?: LiveInputs,
   ) {
+    hasTransform = transformActive;
     canvas = config;
     messages = ui;
     const previous = new Map(bodies);
@@ -279,7 +291,10 @@ export function createRotationPlayback(
     for (const [id, node] of nodes) {
       if (preview && preview.scope !== "canvas" && preview.nodeId !== id) continue;
       const simulated = preview?.nodeId === id;
-      const projected = simulated ? { ...node, motion: { rotation: preview.rotation } } : node;
+      const projected =
+        simulated && (preview.rotation || preview.scope === "rule")
+          ? { ...node, motion: { rotation: preview.rotation } }
+          : node;
       const render = renders.get(id);
       const rule = projected.motion?.rotation;
       if (!render || !rule?.enabled || !node.visual.visible) continue;

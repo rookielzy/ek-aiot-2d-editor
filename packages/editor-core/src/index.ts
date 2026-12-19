@@ -3,6 +3,8 @@ export {
   resolvePipeFieldSelection,
   parsePipeFlowValues,
 } from "./data-sources/pipeFlow";
+export { transformFields, transformForm } from "./runtime/bodyTransformForm";
+export { evaluateBodyTransform } from "./runtime/bodyTransform";
 export { createStage } from "./createStage";
 export { MOTION_PREVIEW_SCOPES, MOTION_PREVIEW_RATES } from "./stage/createStage/publicTypes";
 export {
@@ -46,6 +48,7 @@ export {
   EditorSchemaVersion,
   MaterialCategory,
   PipeFlowSpeedMode,
+  supportsBodyTransform,
   rotationProperty,
   ROTATION_LIMITS,
   DEFAULT_ROTATION_TIMING,
@@ -73,6 +76,7 @@ export type {
   CanvasConfig,
   CanvasGridConfig,
   CanvasPurpose,
+  BodyTransform,
   RotationRule,
   RotationTiming,
   RotationParameter,

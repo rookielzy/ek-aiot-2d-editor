@@ -201,6 +201,29 @@ export async function verifyRotation(
   expect(findControl("applyRotation")).toBeNull();
   expect(read().nodes[0]?.motion).toBeUndefined();
   await set("purpose", "process");
+  expect(control("transformKind").value).toBe("breathe");
+  expect(control("transformTarget").value).toBe("body");
+  await set("transformKind", "opacity");
+  await set("transformTarget", "whole");
+  await set("transformMin", "-1");
+  expect(control("applyTransform").disabled).toBe(true);
+  await set("transformMin", "0.25");
+  await click("previewTransform");
+  const measurement = Konva.stages
+    .find((s) => container.contains(s.container()))!
+    .findOne<Konva.Group>("#device")!
+    .findOne<Konva.Text>("Text")!;
+  expect(measurement.getAbsoluteOpacity()).toBeCloseTo(0.25);
+  await click("stopTransform");
+  expect(measurement.getAbsoluteOpacity()).toBe(1);
+  await click("applyTransform");
+  expect(read().nodes[0]?.motion?.transform).toMatchObject({
+    kind: "opacity",
+    target: "whole",
+    min: 0.25,
+  });
+  await click("deleteTransform");
+  expect(read().nodes[0]?.motion).toBeUndefined();
   control("addRotation").focus();
   await click("addRotation");
   await set("direction", "counterclockwise");
@@ -254,28 +277,28 @@ export async function verifyRotation(
   expect(control("quickRpm").value).toBe("15");
   await set("quickRpm", "25");
   await key("quickRpm", "Enter");
-  expect(read().nodes[0]?.motion?.rotation.rpm).toBe(25);
+  expect(read().nodes[0]?.motion?.rotation?.rpm).toBe(25);
   await set("quickRpm", "35");
   await run(() => {
     control("quickRpm").focus();
     control("quickRpm").blur();
   });
-  expect(read().nodes[0]?.motion?.rotation.rpm).toBe(35);
+  expect(read().nodes[0]?.motion?.rotation?.rpm).toBe(35);
   await set("rotationRange", "40");
   await set("rotationRange", "50");
   frame(6000);
   frame(6500);
   expect(angle()).toBe(-150);
-  expect(read().nodes[0]?.motion?.rotation.rpm).toBe(35);
+  expect(read().nodes[0]?.motion?.rotation?.rpm).toBe(35);
   await run(() => control("rotationRange").dispatchEvent(new Event("change", { bubbles: true })));
-  expect(read().nodes[0]?.motion?.rotation.rpm).toBe(50);
+  expect(read().nodes[0]?.motion?.rotation?.rpm).toBe(50);
   expect(angle()).toBe(0);
   for (const rpm of [35, 25, 15]) {
     await run(() => history.undo());
-    expect(read().nodes[0]?.motion?.rotation.rpm).toBe(rpm);
+    expect(read().nodes[0]?.motion?.rotation?.rpm).toBe(rpm);
   }
   await click("rotationEnabled");
-  expect(read().nodes[0]?.motion?.rotation.enabled).toBe(false);
+  expect(read().nodes[0]?.motion?.rotation?.enabled).toBe(false);
   await click("editRotation");
   await click("draftEnabled");
   await click("previewRotation");
@@ -292,7 +315,7 @@ export async function verifyRotation(
   expect((control("draftEnabled") as HTMLInputElement).checked).toBe(true);
   await click("cancelRotation");
   await click("discardRotation");
-  expect(read().nodes[0]?.motion?.rotation.enabled).toBe(false);
+  expect(read().nodes[0]?.motion?.rotation?.enabled).toBe(false);
   await click("rotationEnabled");
   await click("editRotation");
   await set("speedUnit", "rps");
@@ -340,7 +363,7 @@ export async function verifyRotation(
   await set("rpm", "33");
   await run(() => history.setSelectedNodeIds(["measured"]));
   await click("saveRotation");
-  expect(read().nodes[0]?.motion?.rotation.rpm).toBe(33);
+  expect(read().nodes[0]?.motion?.rotation?.rpm).toBe(33);
   expect(read().nodes[1]?.motion).toBeUndefined();
   await run(() => history.undo());
   await run(() => history.setSelectedNodeIds(["device"]));
@@ -452,7 +475,7 @@ export async function verifyFeedback(
   await set("runningValue", "false");
   await click("draftEnabled");
   await click("applyRotation");
-  expect(read().nodes[0]?.motion?.rotation.feedback).toEqual({
+  expect(read().nodes[0]?.motion?.rotation?.feedback).toEqual({
     propertyId: "active:low",
     running: false,
   });
@@ -508,7 +531,7 @@ export async function verifyFeedback(
   expect(angle()).toBe(36);
   expect(marker()).toContain(tabName === "动效" ? "模拟" : "Simulated");
   await click("applyRotation");
-  expect(read().nodes[0]?.motion?.rotation.parameter).toEqual({
+  expect(read().nodes[0]?.motion?.rotation?.parameter).toEqual({
     target: "angle",
     source: "linear",
     propertyId: "opening",
@@ -520,7 +543,7 @@ export async function verifyFeedback(
   });
   expect(container.querySelector('[name="quickRpm"]')).toBeNull();
   const saved = JSON.stringify(read());
-  expect(read().nodes[0]?.motion?.rotation.feedback).toEqual({
+  expect(read().nodes[0]?.motion?.rotation?.feedback).toEqual({
     propertyId: "runningStatus",
     running: 42,
     offline: 17,

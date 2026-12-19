@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BodyTransformPanel from "./BodyTransformPanel.vue";
 import { computed, inject, onBeforeUnmount, watch } from "vue";
 import { rotationEditorKey } from "../../../rotationEditor";
 import { useControlDraftSession } from "../../../composables/useControlDraftSession";
@@ -72,95 +73,102 @@ function save(rule: RotationRule | null) {
     </select>
   </label>
   <p :class="ui.helperText">{{ msg.rotationHint }}</p>
-  <section v-if="saved" :class="[ui.card, 'ek-property-stack']">
-    <strong>{{
-      saved.parameter ? msg.rotationFeedback.rotation : msg.rotationIllustration
-    }}</strong>
-    <span v-if="pending" :class="ui.helperText">{{ msg.pendingFeedback }}</span>
-    <span v-else-if="saved.feedback" class="break-all"
-      >{{ msg.currentDevice }} · {{ saved.feedback.propertyId }} =
-      {{ JSON.stringify(saved.feedback.running) }}</span
-    >
-    <span v-if="saved.parameter" class="break-all"
-      >{{ msg.rotationFeedback[saved.parameter.target] }} ·
-      {{ msg.rotationFeedback[saved.parameter.source] }} ·
-      {{
-        saved.parameter.source === "constant"
-          ? saved.parameter.value + "°"
-          : saved.parameter.propertyId
-      }}
-      · ({{ saved.pivotX }}%, {{ saved.pivotY }}%)</span
-    >
-    <span v-else
-      >{{ msg[saved.direction] }} · {{ saved.rpm }} rpm · ({{ saved.pivotX }}%,
-      {{ saved.pivotY }}%)</span
-    >
-    <label class="flex items-center gap-2">
-      <input
-        name="rotationEnabled"
-        type="checkbox"
-        :checked="saved.enabled"
-        :disabled="!editable || pending"
-        @change="save({ ...saved, enabled: !saved.enabled })"
-      />
-      {{ msg.rotationEnabled }}
-    </label>
-    <template v-if="!saved.parameter"
-      ><label :class="ui.fieldLabel"
-        >{{ msg.rpm }}
+  <template v-if="node.type === 'rect'">
+    <section v-if="saved" :class="[ui.card, 'ek-property-stack']">
+      <strong>{{
+        saved.parameter ? msg.rotationFeedback.rotation : msg.rotationIllustration
+      }}</strong>
+      <span v-if="pending" :class="ui.helperText">{{ msg.pendingFeedback }}</span>
+      <span v-else-if="saved.feedback" class="break-all"
+        >{{ msg.currentDevice }} · {{ saved.feedback.propertyId }} =
+        {{ JSON.stringify(saved.feedback.running) }}</span
+      >
+      <span v-if="saved.parameter" class="break-all"
+        >{{ msg.rotationFeedback[saved.parameter.target] }} ·
+        {{ msg.rotationFeedback[saved.parameter.source] }} ·
+        {{
+          saved.parameter.source === "constant"
+            ? saved.parameter.value + "°"
+            : saved.parameter.propertyId
+        }}
+        · ({{ saved.pivotX }}%, {{ saved.pivotY }}%)</span
+      >
+      <span v-else
+        >{{ msg[saved.direction] }} · {{ saved.rpm }} rpm · ({{ saved.pivotX }}%,
+        {{ saved.pivotY }}%)</span
+      >
+      <label class="flex items-center gap-2">
         <input
-          name="quickRpm"
-          type="number"
+          name="rotationEnabled"
+          type="checkbox"
+          :checked="saved.enabled"
+          :disabled="!editable || pending"
+          @change="save({ ...saved, enabled: !saved.enabled })"
+        />
+        {{ msg.rotationEnabled }}
+      </label>
+      <template v-if="!saved.parameter"
+        ><label :class="ui.fieldLabel"
+          >{{ msg.rpm }}
+          <input
+            name="quickRpm"
+            type="number"
+            min="0"
+            :max="ROTATION_LIMITS.rpm"
+            step="any"
+            :class="ui.input"
+            :disabled="!editable"
+            :value="rpm"
+            @input="speed.onInput(($event.target as HTMLInputElement).value)"
+            @blur="speed.onBlur"
+            @keydown="speed.onKeydown"
+          />
+        </label>
+        <input
+          :ref="speed.rangeInputRef"
+          name="rotationRange"
+          type="range"
           min="0"
-          :max="ROTATION_LIMITS.rpm"
-          step="any"
-          :class="ui.input"
+          :max="Math.max(120, saved.rpm)"
+          :aria-label="msg.rotationRange"
           :disabled="!editable"
           :value="rpm"
-          @input="speed.onInput(($event.target as HTMLInputElement).value)"
-          @blur="speed.onBlur"
-          @keydown="speed.onKeydown"
         />
-      </label>
-      <input
-        :ref="speed.rangeInputRef"
-        name="rotationRange"
-        type="range"
-        min="0"
-        :max="Math.max(120, saved.rpm)"
-        :aria-label="msg.rotationRange"
-        :disabled="!editable"
-        :value="rpm"
-      />
-    </template>
-    <div class="flex flex-wrap gap-2">
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        :disabled="!editable"
-        name="editRotation"
-        @click="editor.open(node.id, saved)"
-        >{{ msg.editRotation }}</Button
-      >
-      <Button
-        name="deleteRotation"
-        type="button"
-        size="sm"
-        variant="ghost"
-        :disabled="!editable"
-        @click="save(null)"
-        >{{ msg.deleteRotation }}</Button
-      >
-    </div>
-  </section>
-  <Button
-    v-else
-    name="addRotation"
-    type="button"
-    size="sm"
-    :disabled="!editable"
-    @click="editor.open(node.id)"
-    >{{ msg.addRotation }}</Button
-  >
+      </template>
+      <div class="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          :disabled="!editable"
+          name="editRotation"
+          @click="editor.open(node.id, saved)"
+          >{{ msg.editRotation }}</Button
+        >
+        <Button
+          name="deleteRotation"
+          type="button"
+          size="sm"
+          variant="ghost"
+          :disabled="!editable"
+          @click="save(null)"
+          >{{ msg.deleteRotation }}</Button
+        >
+      </div>
+    </section>
+    <Button
+      v-else
+      name="addRotation"
+      type="button"
+      size="sm"
+      :disabled="!editable"
+      @click="editor.open(node.id)"
+      >{{ msg.addRotation }}</Button
+    >
+  </template>
+  <BodyTransformPanel
+    :key="JSON.stringify([node.id, editable, node.motion?.transform, store.canvas.motion?.purpose])"
+    :node="node"
+    :editable="editable"
+  />
 </template>

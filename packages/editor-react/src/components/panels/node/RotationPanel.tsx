@@ -1,3 +1,4 @@
+import { BodyTransformPanel } from "./BodyTransformPanel";
 import { useContext, useLayoutEffect } from "react";
 import {
   feedbackPending,
@@ -64,112 +65,119 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
         </select>
       </label>
       <HelperText>{msg.rotationHint}</HelperText>
-      {saved ? (
-        <PanelCard className="ek-property-stack">
-          <strong>
-            {saved.parameter ? msg.rotationFeedback.rotation : msg.rotationIllustration}
-          </strong>
-          {pending ? (
-            <HelperText>{msg.pendingFeedback}</HelperText>
-          ) : (
-            saved.feedback && (
-              <span className="break-all">
-                {msg.currentDevice} · {saved.feedback.propertyId} ={" "}
-                {JSON.stringify(saved.feedback.running)}
-              </span>
-            )
-          )}
-          <span>
-            {saved.parameter ? (
-              <>
-                {msg.rotationFeedback[saved.parameter.target]} ·{" "}
-                {msg.rotationFeedback[saved.parameter.source]} ·{" "}
-                {saved.parameter.source === "constant"
-                  ? saved.parameter.value + "°"
-                  : saved.parameter.propertyId}
-              </>
+      {node.type === "rect" &&
+        (saved ? (
+          <PanelCard className="ek-property-stack">
+            <strong>
+              {saved.parameter ? msg.rotationFeedback.rotation : msg.rotationIllustration}
+            </strong>
+            {pending ? (
+              <HelperText>{msg.pendingFeedback}</HelperText>
             ) : (
-              <>
-                {msg[saved.direction]} · {saved.rpm} rpm
-              </>
-            )}{" "}
-            · ({saved.pivotX}%, {saved.pivotY}%)
-          </span>
-          <label className="flex items-center gap-2">
-            <input
-              name="rotationEnabled"
-              type="checkbox"
-              checked={saved.enabled}
-              disabled={!editable || pending}
-              onChange={() => save({ ...saved, enabled: !saved.enabled })}
-            />
-            {msg.rotationEnabled}
-          </label>
-          {!saved.parameter && (
-            <>
-              <label className="ek-editor-react__field">
-                <FieldLabel>{msg.rpm}</FieldLabel>
-                <input
-                  name="quickRpm"
-                  type="number"
-                  min="0"
-                  max={ROTATION_LIMITS.rpm}
-                  step="any"
-                  disabled={!editable}
-                  className="ek-editor-react__input"
-                  value={speed.value}
-                  onChange={(e) => speed.onInput(e.currentTarget.value)}
-                  onBlur={speed.onBlur}
-                  onKeyDown={speed.onKeyDown}
-                />
-              </label>
+              saved.feedback && (
+                <span className="break-all">
+                  {msg.currentDevice} · {saved.feedback.propertyId} ={" "}
+                  {JSON.stringify(saved.feedback.running)}
+                </span>
+              )
+            )}
+            <span>
+              {saved.parameter ? (
+                <>
+                  {msg.rotationFeedback[saved.parameter.target]} ·{" "}
+                  {msg.rotationFeedback[saved.parameter.source]} ·{" "}
+                  {saved.parameter.source === "constant"
+                    ? saved.parameter.value + "°"
+                    : saved.parameter.propertyId}
+                </>
+              ) : (
+                <>
+                  {msg[saved.direction]} · {saved.rpm} rpm
+                </>
+              )}{" "}
+              · ({saved.pivotX}%, {saved.pivotY}%)
+            </span>
+            <label className="flex items-center gap-2">
               <input
-                name="rotationRange"
-                type="range"
-                min="0"
-                max={Math.max(120, saved.rpm)}
-                aria-label={msg.rotationRange}
-                disabled={!editable}
-                ref={speed.rangeInputRef}
-                value={speed.value}
-                onChange={() => {}}
+                name="rotationEnabled"
+                type="checkbox"
+                checked={saved.enabled}
+                disabled={!editable || pending}
+                onChange={() => save({ ...saved, enabled: !saved.enabled })}
               />
-            </>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={!editable}
-              name="editRotation"
-              onClick={() => editor.open(node.id, saved)}
-            >
-              {msg.editRotation}
-            </Button>
-            <Button
-              name="deleteRotation"
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={!editable}
-              onClick={() => save(null)}
-            >
-              {msg.deleteRotation}
-            </Button>
-          </div>
-        </PanelCard>
-      ) : (
-        <Button
-          name="addRotation"
-          type="button"
-          size="sm"
-          disabled={!editable}
-          onClick={() => editor.open(node.id)}
-        >
-          {msg.addRotation}
-        </Button>
-      )}
+              {msg.rotationEnabled}
+            </label>
+            {!saved.parameter && (
+              <>
+                <label className="ek-editor-react__field">
+                  <FieldLabel>{msg.rpm}</FieldLabel>
+                  <input
+                    name="quickRpm"
+                    type="number"
+                    min="0"
+                    max={ROTATION_LIMITS.rpm}
+                    step="any"
+                    disabled={!editable}
+                    className="ek-editor-react__input"
+                    value={speed.value}
+                    onChange={(e) => speed.onInput(e.currentTarget.value)}
+                    onBlur={speed.onBlur}
+                    onKeyDown={speed.onKeyDown}
+                  />
+                </label>
+                <input
+                  name="rotationRange"
+                  type="range"
+                  min="0"
+                  max={Math.max(120, saved.rpm)}
+                  aria-label={msg.rotationRange}
+                  disabled={!editable}
+                  ref={speed.rangeInputRef}
+                  value={speed.value}
+                  onChange={() => {}}
+                />
+              </>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!editable}
+                name="editRotation"
+                onClick={() => editor.open(node.id, saved)}
+              >
+                {msg.editRotation}
+              </Button>
+              <Button
+                name="deleteRotation"
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={!editable}
+                onClick={() => save(null)}
+              >
+                {msg.deleteRotation}
+              </Button>
+            </div>
+          </PanelCard>
+        ) : (
+          <Button
+            name="addRotation"
+            type="button"
+            size="sm"
+            disabled={!editable}
+            onClick={() => editor.open(node.id)}
+          >
+            {msg.addRotation}
+          </Button>
+        ))}
+      <BodyTransformPanel
+        key={JSON.stringify([node.id, editable, node.motion?.transform, purpose])}
+        node={node}
+        editable={editable}
+        messages={messages}
+      />
     </>
   );
 }

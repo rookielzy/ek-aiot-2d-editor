@@ -510,7 +510,12 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
     },
   };
 
-  if (node.motion) next.motion = { rotation: { ...node.motion.rotation } };
+  if (node.motion)
+    next.motion = {
+      ...node.motion,
+      ...(node.motion.rotation ? { rotation: { ...node.motion.rotation } } : {}),
+      ...(node.motion.transform ? { transform: { ...node.motion.transform } } : {}),
+    };
   if (node.geometryData?.kind === "pipe_path") {
     next.geometryData = clonePipeGeometryData(node.geometryData);
   } else if (node.geometryData?.kind === "connection_route") {

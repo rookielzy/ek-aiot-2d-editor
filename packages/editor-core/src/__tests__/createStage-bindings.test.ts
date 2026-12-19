@@ -433,7 +433,7 @@ it("keeps opposite directions identifiable on the individual bodies when paused"
   left.motion = {
     rotation: { enabled: true, direction: "counterclockwise", rpm: 15, pivotX: 25, pivotY: 75 },
   };
-  right.motion = { rotation: { ...left.motion.rotation, direction: "clockwise" } };
+  right.motion = { rotation: { ...left.motion.rotation!, direction: "clockwise" } };
   handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
   handle.setNodes([left, right]);
   handle.setMode(EditorMode.DISPLAY);
@@ -965,4 +965,134 @@ it("keeps timed preview phase through a speed change, zero and resume", () => {
   frame(6000);
   frame(6250);
   expect(angle()).toBe(-270);
+});
+
+it("breathes on the body only, restores on exit and explicitly fades measurements", () => {
+  const { handle, text } = setup();
+  const { frame, pending } = manualFrames();
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  const group = handle.stage.findOne<Konva.Group>("#device")!;
+  const rect = group.findOne<Konva.Rect>("Rect")!;
+  const transform = {
+    enabled: true,
+    target: "body",
+    kind: "breathe",
+    periodMs: 2000,
+    alternate: true,
+  } as const;
+  const draft = { nodeId: "device", scope: "rule", rate: 1, paused: false, transform } as const;
+  handle.setMotionPreview(draft);
+  frame(0);
+  frame(1000);
+  expect(rect.getAbsoluteOpacity()).toBeCloseTo(0.4);
+  expect(text.getAbsoluteOpacity()).toBe(1);
+  handle.setMotionPreview(null);
+  expect(rect.getAbsoluteOpacity()).toBe(1);
+  expect(pending.size).toBe(0);
+  handle.setMotionPreview({ ...draft, transform: { ...transform, target: "whole" } });
+  frame(2000);
+  frame(3000);
+  expect(text.getAbsoluteOpacity()).toBeCloseTo(0.4);
+  expect(group.opacity()).toBe(1);
+  handle.setMotionPreview(null);
+  expect(text.getAbsoluteOpacity()).toBe(1);
+});
+
+it("reconstructs scale and absolute travel from design geometry on every cycle", () => {
+  const { handle, text, onNodesVisualPatch } = setup();
+  const { frame } = manualFrames();
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  const group = handle.stage.findOne<Konva.Group>("#device")!;
+  const rect = group.findOne<Konva.Rect>("Rect")!;
+  const position = text.getAbsolutePosition();
+  const designBounds = group.getClientRect();
+  const base = { enabled: true, target: "body", periodMs: 2000, alternate: true } as const;
+  const draft = { nodeId: "device", scope: "rule", rate: 1, paused: false } as const;
+  handle.setMotionPreview({
+    ...draft,
+    transform: { ...base, kind: "scale", uniform: false, x: 2, y: 0.5, pivotX: 50, pivotY: 50 },
+  });
+  frame(0);
+  frame(1000);
+  expect(rect.getAbsoluteScale().x).toBeCloseTo(4);
+  expect(group.getClientRect()).toEqual(designBounds);
+  expect(rect.getAbsoluteScale().y).toBeCloseTo(1.5);
+  expect(rect.getAbsolutePosition().x).toBeCloseTo(-25);
+  expect(text.getAbsolutePosition()).toEqual(position);
+  handle.setMotionPreview(null);
+  handle.setMotionPreview({
+    ...draft,
+    transform: {
+      ...base,
+      kind: "move",
+      space: "absolute",
+      fromX: 20,
+      fromY: 20,
+      toX: 120,
+      toY: 50,
+    },
+  });
+  frame(2000);
+  frame(3000);
+  frame(203000);
+  expect(rect.getAbsolutePosition().x).toBeCloseTo(120);
+  expect(rect.getAbsolutePosition().y).toBeCloseTo(50);
+  expect(group.position()).toEqual({ x: 20, y: 20 });
+  frame(204000);
+  expect(rect.getAbsolutePosition()).toEqual({ x: 20, y: 20 });
+  expect(onNodesVisualPatch).not.toHaveBeenCalled();
+});
+
+it("labels process-only travel on text and the full material, isolating the static design", () => {
+  const container = document.createElement("div");
+  const handle = createStage(container, {
+    resolveMaterialByType: (type) =>
+      type === "pump"
+        ? {
+            type,
+            name: type,
+            thumbnail: "",
+            category: "hvac",
+            defaultVisual: { renderType: "image", width: 100, height: 60, src: "" },
+          }
+        : null,
+  });
+  onTestFinished(() => handle.destroy());
+  const { frame, pending } = manualFrames();
+  const transform = {
+    kind: "move",
+    enabled: true,
+    target: "body",
+    space: "relative",
+    fromX: 0,
+    fromY: 0,
+    toX: 100,
+    toY: 0,
+    alternate: true,
+    periodMs: 2000,
+  } as const;
+  const nodes = ["pump", "text_single"].map((type) => ({
+    ...device(),
+    id: type,
+    type,
+    businessData: { dataBindings: [] },
+    motion: { transform },
+  }));
+  handle.setNodes(nodes);
+  handle.setMode(EditorMode.DISPLAY);
+  expect(pending.size).toBe(0);
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  frame(0);
+  frame(1000);
+  for (const [id, shape] of [
+    ["pump", "Image"],
+    ["text_single", "Text"],
+  ] as const) {
+    const group = handle.stage.findOne<Konva.Group>("#" + id)!;
+    expect(group.findOne(shape)!.getAbsolutePosition().x).toBeCloseTo(120);
+    expect(group.x()).toBe(20);
+  }
+  expect(handle.stage.findOne<Konva.Text>(".transform-illustration")?.text()).toContain("示意");
+  handle.setMode(EditorMode.EDIT);
+  expect(pending.size).toBe(0);
 });

@@ -22,6 +22,8 @@ import {
   ROTATION_RETRIGGERS,
   ROTATION_TIMING_LIMITS,
   DEFAULT_ROTATION_TIMING,
+  supportsBodyTransform,
+  type BodyTransform,
   type RotationTiming,
 } from "../types/schema";
 import type {
@@ -1364,8 +1366,60 @@ function parseTiming(value: JsonValue, path: string): RotationTiming {
   };
 }
 
+function parseTransform(value: JsonValue, path: string): BodyTransform {
+  if (!isJsonObject(value)) invalidType(path, "object");
+  const field = (key: string) => requireField(value, key, path);
+  const number = (key: string, min = -Number.MAX_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER) =>
+    requireNumberInRange(field(key), pathKey(path, key), min, max);
+  const kind = field("kind");
+  const target = field("target");
+  if (target !== "whole" && target !== "body") invalidValue(pathKey(path, "target"), "body|whole");
+  const common = {
+    enabled: requireBoolean(field("enabled"), pathKey(path, "enabled")),
+    target,
+    periodMs: number("periodMs", 1),
+    alternate: requireBoolean(field("alternate"), pathKey(path, "alternate")),
+  } as const;
+  const keys = ["kind", ...Object.keys(common)];
+  if (kind === "opacity") {
+    motionObject(value, path, [...keys, "min", "max"]);
+    const min = number("min", 0, 1);
+    return { ...common, kind, min, max: number("max", min, 1) };
+  }
+  if (kind === "scale") {
+    motionObject(value, path, [...keys, "x", "y", "uniform", "pivotX", "pivotY"]);
+    return {
+      ...common,
+      kind,
+      x: number("x", 0),
+      y: number("y", 0),
+      uniform: requireBoolean(field("uniform"), pathKey(path, "uniform")),
+      pivotX: number("pivotX"),
+      pivotY: number("pivotY"),
+    };
+  }
+  if (kind === "move") {
+    motionObject(value, path, [...keys, "space", "fromX", "fromY", "toX", "toY"]);
+    const space = field("space");
+    if (space !== "relative" && space !== "absolute")
+      invalidValue(pathKey(path, "space"), "relative|absolute");
+    return {
+      ...common,
+      kind,
+      space,
+      fromX: number("fromX"),
+      fromY: number("fromY"),
+      toX: number("toX"),
+      toY: number("toY"),
+    };
+  }
+  if (kind !== "breathe") invalidValue(pathKey(path, "kind"), "scale|move|opacity|breathe");
+  motionObject(value, path, keys);
+  return { ...common, kind };
+}
+
 function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance["motion"]> {
-  const motion = motionObject(value, path, ["rotation"]);
+  const motion = motionObject(value, path, ["rotation", "transform"]);
   const base = pathKey(path, "rotation");
   const rule = motionObject(requireField(motion, "rotation", path), base, [
     "timing",
@@ -1457,8 +1511,18 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       const motion = hasMotion && isJsonObject(node) ? getField(node, "motion") : undefined;
       if (motion !== undefined) {
         const field = pathKey(path, "motion");
-        result.motion = parseRotation(motion, field);
-        if (result.type !== "rect") invalidValue(field, "rectangle rotation");
+        const fields = motionObject(motion, field, ["rotation", "transform"]);
+        const transform = getField(fields, "transform");
+        result.motion =
+          transform === undefined || getField(fields, "rotation") !== undefined
+            ? parseRotation(motion, field)
+            : {};
+        if (result.motion.rotation && result.type !== "rect")
+          invalidValue(field, "rectangle rotation");
+        if (transform !== undefined) {
+          if (!supportsBodyTransform(result.type)) invalidValue(field, "shape, text or image");
+          result.motion.transform = parseTransform(transform, pathKey(field, "transform"));
+        }
       }
       return result;
     });

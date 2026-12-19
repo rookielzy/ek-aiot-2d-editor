@@ -1,0 +1,128 @@
+import { useContext, useLayoutEffect, useState } from "react";
+import { transformFields, transformForm } from "@ek-aiot/2d-editor-core";
+import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
+import { RotationEditorContext } from "../../RotationDrawer";
+import { Button } from "../../ui/button";
+import { FieldLabel, PanelCard } from "../panelShared";
+import type { NodeIdentityPanelProps } from "./NodeIdentityPanel";
+
+export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPanelProps) {
+  const { actions } = useEditorController();
+  const { document } = useEditorSnapshot();
+  const msg = messages.sidebar;
+  const editor = useContext(RotationEditorContext)!;
+  const [values, setValues] = useState(() => transformFields(node.motion?.transform));
+  const [enabled, setEnabled] = useState(node.motion?.transform?.enabled ?? true);
+  const { controls, rule } = transformForm(values, msg.rotationFeedback, enabled);
+  const stop = () => editor.previewTransform(node.id, null);
+  useLayoutEffect(() => () => editor.previewTransform(node.id, null), [editor, node.id]);
+  function change(key: keyof typeof values, value: string) {
+    stop();
+    setValues({ ...values, [key]: value });
+  }
+  function save(remove = false) {
+    if (!editable || (!remove && !rule)) return;
+    stop();
+    actions.setBodyTransform(node.id, remove ? null : rule);
+  }
+  return (
+    <PanelCard className="ek-property-stack">
+      <div
+        className="ek-property-stack"
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            stop();
+          }
+        }}
+      >
+        {controls.map((field) => (
+          <label key={field.key} className="ek-editor-react__field">
+            <FieldLabel>{field.label}</FieldLabel>
+            {field.choices ? (
+              <select
+                className="ek-editor-react__input"
+                name={field.name}
+                disabled={!editable}
+                value={values[field.key]}
+                onChange={(e) => change(field.key, e.currentTarget.value)}
+              >
+                {field.choices.map((option) => (
+                  <option key={option.key} value={option.key}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="number"
+                step="any"
+                className="ek-editor-react__input"
+                name={field.name}
+                disabled={!editable}
+                value={values[field.key]}
+                onChange={(e) => change(field.key, e.currentTarget.value)}
+              />
+            )}
+          </label>
+        ))}
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={enabled}
+            disabled={!editable}
+            onChange={() => {
+              stop();
+              setEnabled(!enabled);
+            }}
+          />
+          {msg.rotationFeedback.enableTransform}
+        </label>
+        {!rule && <p role="alert">{msg.rotationFeedback.invalidTransform}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            name="previewTransform"
+            disabled={!editable || !rule?.enabled || document.canvas.motion?.purpose !== "process"}
+            onClick={() => editor.previewTransform(node.id, rule)}
+          >
+            {msg.previewRotation}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            name="stopTransform"
+            disabled={!editable}
+            onClick={stop}
+          >
+            {msg.rotationFeedback.stopRotation}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            name="applyTransform"
+            disabled={!editable || !rule}
+            onClick={() => save()}
+          >
+            {msg.applyRotation}
+          </Button>
+          {node.motion?.transform && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              name="deleteTransform"
+              disabled={!editable}
+              onClick={() => save(true)}
+            >
+              {msg.rotationFeedback.deleteTransform}
+            </Button>
+          )}
+        </div>
+      </div>
+    </PanelCard>
+  );
+}

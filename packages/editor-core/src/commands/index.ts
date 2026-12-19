@@ -15,7 +15,11 @@ export type {
   EditorDocumentValidationErrorCategory,
   EditorDocumentValidationResult,
 } from "./documentValue";
-export { createSetCanvasPurposeCommand, createSetRotationRuleCommand } from "./motionCommands";
+export {
+  createSetBodyTransformCommand,
+  createSetCanvasPurposeCommand,
+  createSetRotationRuleCommand,
+} from "./motionCommands";
 export { CommandManager } from "./commandManager";
 export { areResolvedHistoryTargetsEqual } from "./history";
 export type { ResolvedHistoryTarget, ResolvedHistoryTargets } from "./history";

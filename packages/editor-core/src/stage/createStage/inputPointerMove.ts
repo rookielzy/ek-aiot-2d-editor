@@ -1,3 +1,4 @@
+import { designRect } from "./motionLayer";
 import Konva from "konva";
 
 import type { NodeInstance, PipePoint } from "../../types/schema";
@@ -84,7 +85,7 @@ export function createPointerMoveHandlers(params: {
   onMouseUp: (event: MouseEvent) => void;
 } {
   function getPrimaryShapeRect(render: NodeRenderRef): Rect | null {
-    const rect = render.primaryShape.getClientRect({ relativeTo: params.worldGroup });
+    const rect = designRect(render.primaryShape, params.worldGroup);
     return isValidRect(rect) ? rect : null;
   }
 

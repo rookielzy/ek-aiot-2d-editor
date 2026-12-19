@@ -152,15 +152,18 @@ export interface ConnectionPortClarificationCandidate {
 export const MOTION_PREVIEW_SCOPES = ["rule", "object", "canvas"] as const;
 export const MOTION_PREVIEW_RATES = [0.5, 1, 2] as const;
 
-export interface MotionPreview {
+export type MotionPreview = (
+  | { rotation: RotationRule; transform?: never }
+  | { rotation?: never; transform: import("../../types/schema").BodyTransform }
+) & {
   sample?: BindingRuntimeValue;
   numericSample?: number;
   nodeId: string;
   scope: (typeof MOTION_PREVIEW_SCOPES)[number];
-  rotation: RotationRule;
+
   paused: boolean;
   rate: (typeof MOTION_PREVIEW_RATES)[number];
-}
+};
 
 export interface StageHandle {
   stage: Konva.Stage;
