@@ -132,6 +132,7 @@ function createRender(
     }),
   } as unknown as Konva.Group;
   const primaryShape = {
+    getParent: () => group,
     getClientRect: () => ({
       x,
       y,

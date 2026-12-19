@@ -321,9 +321,24 @@ export function createRotationEditor(
       if (transform) {
         quickPreview = false;
         showTransform({ nodeId, transform, paused: false, rate: 1, scope: "rule" }, true);
-      } else if (transformPreview?.nodeId === nodeId) showTransform(null);
+      } else if (transformPreview?.transform && transformPreview.nodeId === nodeId)
+        showTransform(null);
     },
-    getTransformPreview: () => transformPreview,
+    previewStyles(
+      next: Extract<
+        MotionPreview,
+        { styles: readonly import("../types/schema").StyleRule[] }
+      > | null,
+    ) {
+      if (draft) return;
+      if (next) {
+        quickPreview = false;
+        showTransform(next, true);
+      } else if (transformPreview && "styles" in transformPreview) showTransform(null);
+    },
+    getStylePreview: () =>
+      transformPreview && "styles" in transformPreview ? transformPreview : null,
+    getTransformPreview: () => (transformPreview?.transform ? transformPreview : null),
     controlTransform(options: Partial<Pick<MotionPreview, "scope" | "paused" | "rate">> | "reset") {
       if (!transformPreview) return;
       if (options === "reset") showTransform(transformPreview, true);

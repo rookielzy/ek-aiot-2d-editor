@@ -76,7 +76,7 @@ function read(inputs: LiveInputs, id: string, key?: string) {
   };
 }
 
-function badge(
+export function badge(
   parent: Konva.Layer | Konva.Group,
   position: { x: number; y: number },
   text: string,
@@ -301,14 +301,19 @@ export function createRotationPlayback(
       const propertyId = rule.feedback?.propertyId;
       const numericId = rotationProperty(rule);
       if (propertyId || numericId) {
+        const sample = (key: string | undefined, fallback: BindingRuntimeValue | undefined) => {
+          if (!simulated) return undefined;
+          if (!("styles" in preview)) return fallback;
+          return key && Object.prototype.hasOwnProperty.call(preview.styleValues, key)
+            ? preview.styleValues[key]
+            : undefined;
+        };
         const numeric = live
           ? read(live, id, numericId).value
-          : simulated
-            ? preview.numericSample
-            : undefined;
+          : sample(numericId, preview?.numericSample);
         const input = live
           ? read(live, id, propertyId)
-          : { value: simulated ? preview.sample : undefined };
+          : { value: sample(propertyId, preview?.sample) };
         targets.set(node, {
           ...input,
           propertyId,

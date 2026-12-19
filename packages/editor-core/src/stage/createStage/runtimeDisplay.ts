@@ -1,5 +1,6 @@
 import Konva from "konva";
 
+import { createStylePlayback } from "./stylePlayback";
 import { createBodyPlayback } from "./bodyPlayback";
 import { rotationProperty } from "../../types/schema";
 import { createRotationPlayback } from "./rotationPlayback";
@@ -27,6 +28,7 @@ import type {
 import type { NodeRenderRef } from "../types";
 
 export interface RuntimeDisplayHandle {
+  clearStyles: () => void;
   setMotionPreview: StageHandle["setMotionPreview"];
   setMotionPaused: (paused: boolean) => void;
   setBindingValues: (
@@ -75,10 +77,12 @@ export function createRuntimeDisplay(params: {
   );
 
   const movingFlowOverlays = new Map<Konva.Line, number>();
+  const styles = createStylePlayback();
   const transforms = createBodyPlayback();
   const rotation = createRotationPlayback(params.uiLayer, params.onRotationEnd);
   const clock = createPlaybackClock((delta) => {
     const seconds = delta * (preview?.rate ?? 1);
+    styles.advance(seconds);
     transforms.advance(seconds);
     if (rotation.advance(seconds)) syncClock();
     if (!seconds) return;
@@ -115,13 +119,17 @@ export function createRuntimeDisplay(params: {
   function syncClock(): void {
     clock.setRunning(
       !(preview?.paused ?? paused) &&
-        (movingFlowOverlays.size > 0 || transforms.active() || rotation.isMoving()),
+        (styles.active() ||
+          movingFlowOverlays.size > 0 ||
+          transforms.active() ||
+          rotation.isMoving()),
     );
   }
 
   function clearPreview() {
     clock.setRunning(false);
     for (const overlay of movingFlowOverlays.keys()) overlay.dashOffset(0);
+    styles.reset();
     transforms.clear();
     rotation.clear();
     preview = null;
@@ -151,7 +159,8 @@ export function createRuntimeDisplay(params: {
       (params.getMode() !== EditorMode.EDIT ||
         !params.nodeIdToNode.has(preview.nodeId) ||
         (preview.rotation && params.nodeIdToNode.get(preview.nodeId)?.type !== "rect") ||
-        (!preview.rotation?.feedback &&
+        (!("styles" in preview) &&
+          !preview.rotation?.feedback &&
           !rotationProperty(preview.rotation) &&
           params.getCanvas().motion?.purpose !== "process"))
     )
@@ -175,11 +184,21 @@ export function createRuntimeDisplay(params: {
           ? { values: nodeBindingValues, issues: feedbackIssues }
           : undefined,
       );
-    syncPipeFlowState();
+    syncStylesAndPipeFlow();
   }
 
-  function syncPipeFlowState(): void {
+  function syncStylesAndPipeFlow(): void {
     if (destroyed) return;
+    if (params.getMode() === EditorMode.DISPLAY || (preview && "styles" in preview))
+      styles.sync(
+        params.nodeIdToNode,
+        params.nodeIdToRender,
+        params.getUiMessages(),
+        preview,
+        nodeBindingValues,
+        !!preview || params.getCanvas().motion?.purpose === "process",
+      );
+    else styles.reset();
     movingFlowOverlays.clear();
 
     const showOverlay = params.getMode() === EditorMode.DISPLAY;
@@ -268,19 +287,21 @@ export function createRuntimeDisplay(params: {
     feedbackIssues = nextIssues;
     if (params.getMode() === EditorMode.DISPLAY)
       rotation.updateReadings({ values: nodeBindingValues, issues: feedbackIssues });
-    syncPipeFlowState();
+    syncStylesAndPipeFlow();
     refreshBindingTexts();
   }
 
   function destroy(): void {
     destroyed = true;
     clock.setRunning(false);
+    styles.reset();
     transforms.clear();
     rotation.clear();
     movingFlowOverlays.clear();
   }
 
   return {
+    clearStyles: styles.clear,
     setMotionPreview,
     setMotionPaused,
     setBindingValues,

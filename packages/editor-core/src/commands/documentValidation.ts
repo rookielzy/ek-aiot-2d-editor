@@ -23,6 +23,8 @@ import {
   ROTATION_TIMING_LIMITS,
   DEFAULT_ROTATION_TIMING,
   transformBounds,
+  supportsStyleRules,
+  type StyleRule,
   supportsBodyTransform,
   type BodyTransform,
   type RotationTiming,
@@ -1419,8 +1421,90 @@ function parseTransform(value: JsonValue, path: string): BodyTransform {
   return { ...common, kind };
 }
 
+function parseStyle(value: JsonValue, path: string): StyleRule {
+  const obj = motionObject(value, path, [
+    "id",
+    "name",
+    "enabled",
+    "propertyId",
+    "priority",
+    "equals",
+    "min",
+    "max",
+    "fill",
+    "stroke",
+    "strokeWidth",
+    "opacity",
+    "visible",
+    "gradientTo",
+    "alternateWith",
+    "periodMs",
+  ]);
+  const field = (key: string) => requireField(obj, key, path);
+  const has = (key: string) => getField(obj, key) !== undefined;
+  function label(key: string) {
+    const text = requireNonBlankId(field(key), pathKey(path, key));
+    if (text.trim() !== text || hasControlChars(text))
+      invalidValue(pathKey(path, key), "trimmed text");
+    return text;
+  }
+  const rule: StyleRule = {
+    id: label("id"),
+    name: label("name"),
+    propertyId: label("propertyId"),
+    enabled: requireBoolean(field("enabled"), pathKey(path, "enabled")),
+    priority: requireIntInRange(
+      field("priority"),
+      pathKey(path, "priority"),
+      Number.MIN_SAFE_INTEGER,
+      Number.MAX_SAFE_INTEGER,
+    ),
+  };
+  if (has("equals")) {
+    if (has("min") || has("max") || has("gradientTo")) invalidValue(path, "one condition");
+    rule.equals = requireControlValue(field("equals"), pathKey(path, "equals"));
+  } else {
+    rule.min = requireFiniteNumber(field("min"), pathKey(path, "min"));
+    rule.max = requireFiniteNumber(field("max"), pathKey(path, "max"));
+    if (rule.min >= rule.max || !Number.isFinite(rule.max - rule.min))
+      invalidValue(path, "increasing range");
+  }
+  for (const key of ["fill", "stroke", "gradientTo", "alternateWith"] as const) {
+    if (!has(key)) continue;
+    const color = requireString(field(key), pathKey(path, key));
+    if (!/^#[0-9a-f]{6}$/i.test(color)) invalidValue(pathKey(path, key), "#rrggbb");
+    rule[key] = color;
+  }
+  if (
+    has("alternateWith") !== has("periodMs") ||
+    (rule.gradientTo && rule.alternateWith) ||
+    ((rule.gradientTo || rule.alternateWith) && !rule.fill && !rule.stroke)
+  )
+    invalidValue(path, "one color mode and a color target");
+  if (has("periodMs"))
+    rule.periodMs = requireNumberInRange(
+      field("periodMs"),
+      pathKey(path, "periodMs"),
+      1,
+      Number.MAX_SAFE_INTEGER,
+    );
+  if (has("visible")) rule.visible = requireBoolean(field("visible"), pathKey(path, "visible"));
+  if (has("opacity"))
+    rule.opacity = requireNumberInRange(field("opacity"), pathKey(path, "opacity"), 0, 1);
+  if (has("strokeWidth"))
+    rule.strokeWidth = requireNumberInRange(
+      field("strokeWidth"),
+      pathKey(path, "strokeWidth"),
+      0,
+      Number.MAX_SAFE_INTEGER,
+    );
+  if (!["fill", "stroke", "strokeWidth", "opacity", "visible"].some(has))
+    invalidValue(path, "style property");
+  return rule;
+}
+
 function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance["motion"]> {
-  const motion = motionObject(value, path, ["rotation", "transform"]);
+  const motion = motionObject(value, path, ["rotation", "transform", "styles"]);
   const base = pathKey(path, "rotation");
   const rule = motionObject(requireField(motion, "rotation", path), base, [
     "timing",
@@ -1512,12 +1596,22 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       const motion = hasMotion && isJsonObject(node) ? getField(node, "motion") : undefined;
       if (motion !== undefined) {
         const field = pathKey(path, "motion");
-        const fields = motionObject(motion, field, ["rotation", "transform"]);
+        const fields = motionObject(motion, field, ["rotation", "transform", "styles"]);
         const transform = getField(fields, "transform");
         result.motion =
-          transform === undefined || getField(fields, "rotation") !== undefined
+          (transform === undefined && getField(fields, "styles") === undefined) ||
+          getField(fields, "rotation") !== undefined
             ? parseRotation(motion, field)
             : {};
+        const styles = getField(fields, "styles");
+        if (styles !== undefined) {
+          const base = pathKey(field, "styles");
+          if (!supportsStyleRules(result.type)) invalidValue(base, "colorable shape or text");
+          result.motion.styles = requireArray(styles, base).map((item, i) =>
+            parseStyle(item, pathIndex(base, i)),
+          );
+          assertUniqueIds(result.motion.styles, base);
+        }
         if (result.motion.rotation && result.type !== "rect")
           invalidValue(field, "rectangle rotation");
         if (transform !== undefined) {
@@ -1543,6 +1637,11 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       : createEmptyDataSources();
     validatePipeDataBindings(nodes, dataSources);
     nodes.forEach((node, index) => {
+      if (
+        node.motion?.styles?.some((item) => item.enabled) &&
+        !Object.prototype.hasOwnProperty.call(dataSources.bindings, node.id)
+      )
+        invalidValue(`nodes[${index}].motion.styles`, "bound device");
       const rule = node.motion?.rotation;
       if (!rule?.enabled) return;
       if (

@@ -507,3 +507,11 @@ interface EditorDataSources {
   }
 }
 ```
+
+### 状态样式（B05）
+
+v6 的矩形、圆、多边形、单行和多行文本支持有序的 `nodes[].motion.styles`。调用 `createSetStyleRulesCommand(nodeId, rules)` 整批替换，空数组删除。每条规则有节点内唯一的 `id`、`name`、`enabled`、安全整数 `priority`、当前设备的 `propertyId`。启用需绑定，换绑和解绑会禁用规则。
+
+- 条件二选一。用 `equals` 严格匹配字符串、数字或布尔值，或用有限数字 `min < max` 指定闭区间。
+- 至少指定一项主体属性。使用六位十六进制 `fill`、`stroke`，非负 `strokeWidth`，0–1 的 `opacity` 或布尔 `visible`。区间可设 `gradientTo` 按读数插值。另一种配色方式为 `alternateWith` 加完整周期 `periodMs`（至少 1 毫秒），每半周期切换一次。
+- `evaluateStyleRules(rules, values, elapsedMs)` 接收节点所属设备的字段表，按属性返回覆盖结果、胜出规则、缺失输入和诊断。高优先级优先，同级取数组中第一项。模拟值、时钟和胜出结果不保存。

@@ -627,6 +627,8 @@ export function createSetNodeDeviceBindingCommand(
 
       // Identical enum values on different devices need not mean the same thing.
       const previous = draft.dataSources.bindings[binding.nodeId];
+      if (previous?.connectionId !== binding.connectionId || previous.deviceId !== binding.deviceId)
+        for (const rule of targetNode.motion?.styles ?? []) rule.enabled = false;
       const rotation = targetNode.motion?.rotation;
       if (
         rotation &&
@@ -668,6 +670,7 @@ export function createClearNodeDeviceBindingCommand(
 
       const nodeIndex = draft.nodes.findIndex((node) => node.id === frozenIntent.nodeId);
       const targetNode = draft.nodes[nodeIndex];
+      for (const rule of targetNode?.motion?.styles ?? []) rule.enabled = false;
       const rotation = targetNode?.motion?.rotation;
       if (rotation && (rotation.feedback || rotationProperty(rotation))) rotation.enabled = false;
       if (targetNode && targetNode.businessData.dataBindings.length > 0) {

@@ -28,6 +28,13 @@ export function collectRequiredBindingSources(doc: BindingDocument): BindingSour
         ? bindings[node.id]
         : undefined;
     if (device) {
+      for (const rule of node.motion?.styles ?? [])
+        if (rule.enabled)
+          add({
+            connectionId: device.connectionId,
+            deviceId: device.deviceId,
+            propertyId: rule.propertyId,
+          });
       const rotation = node.motion?.rotation;
       const parameterId = rotationProperty(rotation);
       if (rotation?.enabled && parameterId)

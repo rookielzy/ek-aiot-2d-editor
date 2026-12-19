@@ -1,4 +1,10 @@
-import type { CanvasPurpose, BodyTransform, RotationRule, NodeInstance } from "../types/schema";
+import type {
+  StyleRule,
+  CanvasPurpose,
+  BodyTransform,
+  RotationRule,
+  NodeInstance,
+} from "../types/schema";
 import { issueDocumentCommand } from "./commandIssuer";
 import type { DocumentCommand } from "./types";
 
@@ -27,6 +33,20 @@ export function createSetRotationRuleCommand(
       if (!node) return {};
       if (intent.rotation === null) removeEffect(node, "rotation");
       else node.motion = { ...node.motion, rotation: { ...intent.rotation } };
+      return {};
+    },
+  );
+}
+
+export function createSetStyleRulesCommand(nodeId: string, styles: StyleRule[]): DocumentCommand {
+  return issueDocumentCommand(
+    { type: "node.motion.set-styles" },
+    { nodeId, styles },
+    (draft, intent) => {
+      const node = draft.nodes.find((item) => item.id === intent.nodeId);
+      if (!node) return {};
+      if (!intent.styles.length) removeEffect(node, "styles");
+      else node.motion = { ...node.motion, styles: intent.styles.map((rule) => ({ ...rule })) };
       return {};
     },
   );

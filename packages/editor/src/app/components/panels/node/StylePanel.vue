@@ -1,0 +1,217 @@
+<script setup lang="ts">
+import { shallowRef, computed, inject, onBeforeUnmount } from "vue";
+import {
+  getNodeDeviceBinding,
+  styleFields,
+  styleForm,
+  moveStyle,
+  editStyle,
+  type StyleFields,
+  MOTION_PREVIEW_RATES,
+  type MotionPreview,
+  type NodeInstance,
+} from "@ek-aiot/2d-editor-core";
+import { rotationEditorKey } from "../../../rotationEditor";
+import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
+import { Button } from "../../../../components/ui/button";
+import { editorUiClassNames as ui } from "../../../editorUiClassNames";
+import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
+const props = defineProps<{ node: NodeInstance; editable: boolean }>();
+const store = useEditorScopedStore();
+const runtime = useEditorUiRuntime();
+const msg = computed(() => runtime.messages.sidebar);
+const l = computed(() => msg.value.rotationFeedback);
+const bound = computed(
+  () => !!getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id),
+);
+const editor = inject(rotationEditorKey)!;
+const rows = shallowRef(props.node.motion?.styles?.map(styleFields) ?? []);
+const form = computed(() => styleForm(rows.value, l.value, bound.value));
+const preview = shallowRef(editor.getStylePreview());
+const unsubscribe = editor.subscribe(() => {
+  preview.value = editor.getStylePreview();
+});
+let drag = -1;
+function stop() {
+  editor.previewStyles(null);
+}
+onBeforeUnmount(() => {
+  unsubscribe();
+  stop();
+});
+function update(next: StyleFields[]) {
+  if (props.editable) {
+    stop();
+    rows.value = next;
+  }
+}
+function play(index?: number) {
+  const { valid, rules, values } = form.value;
+  if (props.editable && valid)
+    editor.previewStyles({
+      nodeId: props.node.id,
+      styles: index === undefined ? rules : [{ ...rules[index]!, enabled: true }],
+      styleValues: values,
+      scope: index === undefined ? "object" : "rule",
+      rate: 1,
+      paused: false,
+    });
+}
+function save() {
+  if (!props.editable || !form.value.valid) return;
+  stop();
+  store.setStyleRules(props.node.id, form.value.saved);
+}
+</script>
+<template>
+  <fieldset :disabled="!editable" :class="[ui.card, 'min-w-0 space-y-2']" @keydown.esc.stop="stop">
+    <legend>{{ l.styles }}</legend>
+    <p v-if="rows.length" class="text-xs">{{ l.styleHelp }} {{ !bound ? l.unboundStyle : "" }}</p>
+    <section
+      v-for="(row, i) in rows"
+      :key="row.id"
+      class="min-w-0 space-y-2 rounded border p-2"
+      @dragover.prevent
+      @drop.prevent="
+        update(moveStyle(rows, drag, i));
+        drag = -1;
+      "
+    >
+      <div
+        :draggable="editable"
+        class="cursor-grab break-all font-medium"
+        @dragstart="
+          drag = i;
+          $event.dataTransfer?.setData('text/plain', row.id);
+        "
+        @dragend="drag = -1"
+      >
+        ⠿ {{ i + 1 }} · {{ row.name }} ({{ row.priority }})
+      </div>
+      <div class="flex flex-wrap gap-1">
+        <Button
+          size="sm"
+          variant="outline"
+          :name="'style-up-' + i"
+          :disabled="!i"
+          @click="update(moveStyle(rows, i, i - 1))"
+          >{{ l.up }}</Button
+        >
+        <Button
+          size="sm"
+          variant="outline"
+          :disabled="i === rows.length - 1"
+          @click="update(moveStyle(rows, i, i + 1))"
+          >{{ l.down }}</Button
+        >
+        <Button size="sm" variant="outline" @click="update(rows.filter((r) => r !== row))">{{
+          l.remove
+        }}</Button>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div v-for="{ key, choices, color } in form.fields[i]" :key="key" class="min-w-0 text-xs">
+          <input
+            v-if="color && key !== 'second'"
+            type="checkbox"
+            :aria-label="l.styleEnabled + ' ' + l[key]"
+            :checked="!!row[key]"
+            @change="
+              update(
+                editStyle(
+                  rows,
+                  i,
+                  key,
+                  ($event.target as HTMLInputElement).checked ? '#16a34a' : '',
+                ),
+              )
+            "
+          />
+          <label
+            >{{ l[key] }}
+            <select
+              v-if="choices"
+              :class="ui.select"
+              :name="'style-' + key + '-' + i"
+              :value="row[key]"
+              @change="update(editStyle(rows, i, key, ($event.target as HTMLSelectElement).value))"
+            >
+              <option v-for="option in choices" :key="option" :value="option">
+                {{ l[option] }}
+              </option>
+            </select>
+            <input
+              v-else-if="!color || row[key]"
+              :class="ui.input"
+              :type="color ? 'color' : 'text'"
+              :name="'style-' + key + '-' + i"
+              :value="row[key]"
+              @input="update(editStyle(rows, i, key, ($event.target as HTMLInputElement).value))"
+            />
+          </label>
+        </div>
+      </div>
+      <p data-style-decisions="" class="break-words text-xs">
+        {{ l.simulated }} · {{ form.reasons[i] }}
+      </p>
+      <Button size="sm" variant="outline" :disabled="!form.valid" @click="play(i)">{{
+        l.solo
+      }}</Button>
+    </section>
+    <p v-if="!form.valid" role="alert">{{ l.invalidStyles }}</p>
+    <div class="flex flex-wrap gap-1">
+      <Button
+        name="addStyle"
+        size="sm"
+        variant="outline"
+        @click="
+          update([
+            ...rows,
+            {
+              ...styleFields(),
+              name: l.styles + ' ' + (rows.length + 1),
+              simulated: rows.find((r) => r.propertyId === 'run')?.simulated ?? 'true',
+            },
+          ])
+        "
+        >{{ l.addStyle }}</Button
+      >
+      <Button
+        v-if="rows.length"
+        name="previewStyles"
+        size="sm"
+        variant="outline"
+        :disabled="!form.valid"
+        @click="play()"
+        >{{ msg.previewRotation }}</Button
+      >
+      <Button
+        v-if="rows.length || node.motion?.styles"
+        name="applyStyles"
+        size="sm"
+        :disabled="!form.valid"
+        @click="save"
+        >{{ msg.applyRotation }}</Button
+      >
+    </div>
+    <div v-if="preview" class="flex flex-wrap gap-1">
+      <label
+        >{{ l.simulated }} · {{ msg.previewRate
+        }}<select
+          :value="preview.rate"
+          @change="
+            editor.controlTransform({
+              rate: Number(($event.target as HTMLSelectElement).value) as MotionPreview['rate'],
+            })
+          "
+        >
+          <option v-for="rate in MOTION_PREVIEW_RATES" :key="rate">{{ rate }}</option>
+        </select></label
+      >
+      <Button size="sm" @click="editor.controlTransform({ paused: !preview.paused })">{{
+        preview.paused ? msg.resumeRotation : msg.pauseRotation
+      }}</Button>
+      <Button size="sm" @click="editor.controlTransform('reset')">{{ msg.resetRotation }}</Button>
+      <Button size="sm" name="stopStyles" @click="stop">{{ l.stopRotation }}</Button>
+    </div>
+  </fieldset>
+</template>

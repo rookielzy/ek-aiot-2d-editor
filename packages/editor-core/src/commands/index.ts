@@ -16,6 +16,7 @@ export type {
   EditorDocumentValidationResult,
 } from "./documentValue";
 export {
+  createSetStyleRulesCommand,
   createSetBodyTransformCommand,
   createSetCanvasPurposeCommand,
   createSetRotationRuleCommand,

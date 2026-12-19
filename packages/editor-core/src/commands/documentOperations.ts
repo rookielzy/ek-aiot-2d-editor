@@ -512,7 +512,7 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
 
   if (node.motion)
     next.motion = {
-      ...node.motion,
+      ...(node.motion.styles ? { styles: node.motion.styles.map((rule) => ({ ...rule })) } : {}),
       ...(node.motion.rotation ? { rotation: { ...node.motion.rotation } } : {}),
       ...(node.motion.transform ? { transform: { ...node.motion.transform } } : {}),
     };

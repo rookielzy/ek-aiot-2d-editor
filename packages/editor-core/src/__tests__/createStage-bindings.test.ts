@@ -1166,3 +1166,142 @@ it("isolates paused and static instances while the other stage keeps breathing",
   second.destroy();
   expect(pending.size).toBe(0);
 });
+
+it("resolves live styles from latest fields, keeping feedback outside hidden paint", () => {
+  const { handle } = setup();
+  const node = device();
+  const run = {
+    id: "run",
+    name: "Running",
+    priority: 50,
+    enabled: true,
+    propertyId: "run",
+    equals: true,
+    fill: "#00ff00",
+  };
+  const hot = { ...run, id: "hot", name: "Hot", priority: 80, propertyId: "hot", fill: "#ff8800" };
+  const fault = {
+    ...run,
+    id: "fault",
+    name: "Fault",
+    priority: 100,
+    propertyId: "fault",
+    fill: "#ff0000",
+    opacity: 0,
+    visible: false,
+  };
+  node.motion = {
+    styles: [run, hot, fault, { ...run, id: "outline", fill: undefined, stroke: "#222222" }],
+  };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const body = () => handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!;
+  handle.setBindingValues({}, { device: { run: true, hot: true, fault: true } });
+  expect(body().fill()).toBe("#ff0000");
+  expect(body().visible()).toBe(false);
+  expect(body().stroke()).toBe("#222222");
+  handle.setBindingValues({}, { device: { hot: true, fault: true } });
+  const marker = handle.stage.findOne<Konva.Text>(".style-feedback")!;
+  expect(marker.isVisible()).toBe(true);
+  expect(marker.text()).toContain("Fault");
+  expect(marker.text()).toContain("!");
+  handle.setBindingValues({}, { device: { run: true, hot: true, fault: false } });
+  expect(body().fill()).toBe("#ff8800");
+  expect(body().opacity()).toBe(1);
+  expect(body().stroke()).toBe("#222222");
+  handle.setNodes([{ ...node, motion: { styles: [run] } }]);
+  expect(body().fill()).toBe("#00ff00");
+  handle.setMode(EditorMode.EDIT);
+  expect(body().fill()).toBe("#ffffff");
+  expect(node.visual).toEqual(device().visual);
+  const { frame } = manualFrames();
+  handle.setMotionPreview({
+    nodeId: "device",
+    scope: "object",
+    paused: false,
+    rate: 1,
+    styles: [{ ...run, alternateWith: "#112233", periodMs: 1000 }],
+    styleValues: { run: true },
+  });
+  frame(0);
+  frame(500);
+  expect(body().fill()).toBe("#112233");
+  handle.setMotionPreview(null);
+  expect(body().fill()).toBe("#ffffff");
+});
+
+it("samples text style gradients without coloring bitmap placeholders or borrowing flat values", () => {
+  const { handle } = setup();
+  const rule = {
+    id: "heat",
+    name: "Heat",
+    enabled: true,
+    propertyId: "t",
+    min: 10,
+    max: 30,
+    priority: 10,
+    fill: "#000000",
+    gradientTo: "#ffffff",
+  };
+  const nodes = ["text_single", "pump"].map((type) => ({
+    ...device(),
+    id: type,
+    type,
+    businessData: { dataBindings: [] },
+    motion: { styles: [rule] },
+  }));
+  handle.setNodes(nodes);
+  handle.setMode(EditorMode.DISPLAY);
+  const text = handle.stage.findOne<Konva.Group>("#text_single")!.findOne<Konva.Text>("Text")!;
+  handle.setBindingValues({ "pump:t": 20 });
+  expect(text.fill()).toBe("#ffffff");
+  handle.setBindingValues({}, { text_single: { t: 20 }, pump: { t: 20 } });
+  expect(text.fill()).toBe("#808080");
+  expect(handle.stage.findOne<Konva.Group>("#pump")!.findOne(".style-feedback")).toBeUndefined();
+  handle.setBindingValues({}, { text_single: { t: null } });
+  expect(text.fill()).toBe("#ffffff");
+});
+
+it("shares an object style preview sample with rotation and keeps monitoring alternation static", () => {
+  const { handle, angle } = setup();
+  const { frame, pending } = manualFrames();
+  const run = {
+    id: "run",
+    name: "Run",
+    enabled: true,
+    propertyId: "run",
+    equals: true,
+    priority: 50,
+    fill: "#00ff00",
+    alternateWith: "#ffffff",
+    periodMs: 1000,
+  };
+  const rotation = {
+    enabled: true,
+    direction: "clockwise" as const,
+    rpm: 15,
+    pivotX: 50,
+    pivotY: 50,
+    feedback: { propertyId: "run", running: true },
+  };
+  handle.setNodes([{ ...device(), motion: { rotation } }]);
+  handle.setMotionPreview({
+    nodeId: "device",
+    scope: "object",
+    paused: false,
+    rate: 1,
+    styles: [run],
+    styleValues: { run: true },
+  });
+  frame(0);
+  frame(500);
+  expect(angle()).toBe(45);
+  handle.setMotionPreview(null);
+  handle.setNodes([{ ...device(), motion: { styles: [run] } }]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setBindingValues({}, { device: { run: true } });
+  expect(pending.size).toBe(0);
+  expect(handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.fill()).toBe(
+    "#00ff00",
+  );
+});

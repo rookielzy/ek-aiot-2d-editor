@@ -191,6 +191,39 @@ export async function verifyRotation(
   expect(tab).toBeDefined();
   await run(() => tab!.click());
   const { findControl, control, click, set } = rotationControls(container, run);
+  await click("addStyle");
+  await set("style-name-0", "Running");
+  await set("style-priority-0", "80");
+  await click("addStyle");
+  await set("style-name-1", "Fault");
+  await set("style-priority-1", "80");
+  const dragStyle = async () => {
+    const headers = container.querySelectorAll<HTMLElement>('section > [draggable="true"]');
+    const start = new Event("dragstart", { bubbles: true });
+    Object.defineProperty(start, "dataTransfer", { value: { setData: () => {} } });
+    await run(() => headers[1]!.dispatchEvent(start));
+    await run(() =>
+      headers[0]!.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true })),
+    );
+  };
+  await dragStyle();
+  expect(control("style-name-0").value).toBe("Fault");
+  await dragStyle();
+  await click("style-up-1");
+  expect(control("style-name-0").value).toBe("Fault");
+  expect(container.querySelector("[data-style-decisions]")?.textContent).toContain("Fault");
+  await click("previewStyles");
+  expect(read().nodes[0]?.motion).toBeUndefined();
+  await run(() =>
+    control("style-name-0").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    ),
+  );
+  expect(findControl("stopStyles")).toBeNull();
+  await click("applyStyles");
+  expect(read().nodes[0]?.motion?.styles?.map((r) => r.name)).toEqual(["Fault", "Running"]);
+  await run(() => history.undo());
+  expect(read().nodes[0]?.motion).toBeUndefined();
   expect(control("purpose").value).toBe("monitoring");
   await click("addRotation");
   await run(() =>
@@ -316,6 +349,7 @@ export async function verifyRotation(
   frame(8500);
   expect(angle()).toBe(0);
   expect(findControl("applyRotation")).toBeNull();
+  expect(findControl("addStyle")?.matches(":disabled") ?? true).toBe(true);
   expect(findControl("applyTransform")?.disabled ?? true).toBe(true);
   await setMode("edit");
   await click("continueRotation");

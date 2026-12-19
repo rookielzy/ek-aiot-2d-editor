@@ -1,3 +1,5 @@
+import { StylePanel } from "./StylePanel";
+import { supportsStyleRules } from "@ek-aiot/2d-editor-core";
 import { BodyTransformPanel } from "./BodyTransformPanel";
 import { useContext, useLayoutEffect } from "react";
 import {
@@ -172,6 +174,14 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
             {msg.addRotation}
           </Button>
         ))}
+      {supportsStyleRules(node.type) && (
+        <StylePanel
+          key={JSON.stringify([node.id, editable, bound, node.motion?.styles])}
+          node={node}
+          editable={editable}
+          messages={messages}
+        />
+      )}
       <BodyTransformPanel
         key={JSON.stringify([node.id, editable, node.motion?.transform, purpose])}
         node={node}

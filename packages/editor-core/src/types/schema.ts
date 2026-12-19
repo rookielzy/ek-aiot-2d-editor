@@ -257,6 +257,28 @@ export function supportsBodyTransform(type: string) {
   return !["pipe_path", "connection_route", "pdf", "pdf_underlay"].includes(type);
 }
 
+export type StyleRule = {
+  id: string;
+  name: string;
+  priority: number;
+  enabled: boolean;
+  propertyId: string;
+  equals?: string | number | boolean;
+  min?: number;
+  max?: number;
+  fill?: string;
+  stroke?: string;
+  strokeWidth?: number;
+  opacity?: number;
+  visible?: boolean;
+  gradientTo?: string;
+  alternateWith?: string;
+  periodMs?: number;
+};
+export function supportsStyleRules(type: string) {
+  return ["rect", "circle", "polygon", "text_single", "text_multi"].includes(type);
+}
+
 export type RotationRule = {
   timing?: RotationTiming;
   /** Omitted for the original fixed rpm rule. */
@@ -318,7 +340,7 @@ export interface DataBindingItem {
 }
 
 export interface NodeInstance {
-  motion?: { rotation?: RotationRule; transform?: BodyTransform };
+  motion?: { styles?: StyleRule[]; rotation?: RotationRule; transform?: BodyTransform };
   id: string;
   type: string;
   name: string;

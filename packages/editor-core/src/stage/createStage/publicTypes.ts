@@ -153,6 +153,12 @@ export const MOTION_PREVIEW_SCOPES = ["rule", "object", "canvas"] as const;
 export const MOTION_PREVIEW_RATES = [0.5, 1, 2] as const;
 
 export type MotionPreview = (
+  | {
+      rotation?: never;
+      transform?: never;
+      styles: readonly import("../../types/schema").StyleRule[];
+      styleValues: BindingValues;
+    }
   | { rotation: RotationRule; transform?: never }
   | { rotation?: never; transform: import("../../types/schema").BodyTransform }
 ) & {

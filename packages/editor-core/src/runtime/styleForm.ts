@@ -1,0 +1,203 @@
+import { createUuid } from "@ek-aiot/uuid";
+import type { StyleRule } from "../types/schema";
+import type { BindingValues } from "../types/runtime";
+import type { ROTATION_FEEDBACK_LABELS } from "./rotation";
+import { evaluateStyleRules, styleProperties } from "./styleRules";
+import { hasControlChars } from "../data-sources/json";
+
+type Labels = typeof ROTATION_FEEDBACK_LABELS.zh;
+export function styleFields(rule?: StyleRule) {
+  const range = rule?.min !== undefined;
+  return {
+    id: rule?.id ?? createUuid(),
+    name: rule?.name ?? "",
+    priority: String(rule?.priority ?? 50),
+    propertyId: rule?.propertyId ?? "run",
+    styleEnabled: rule?.enabled === false ? "no" : "yes",
+    condition: range ? "range" : "equals",
+    equals: JSON.stringify(rule?.equals ?? true),
+    inputStart: String(rule?.min ?? 0),
+    inputEnd: String(rule?.max ?? 100),
+    colorMode: rule?.gradientTo ? "gradient" : rule?.alternateWith ? "alternating" : "solid",
+    second: rule?.gradientTo ?? rule?.alternateWith ?? "#ff0000",
+    periodMs: String(rule?.periodMs ?? 2000),
+    fill: rule ? (rule.fill ?? "") : "#16a34a",
+    stroke: rule?.stroke ?? "",
+    strokeWidth: String(rule?.strokeWidth ?? ""),
+    opacity: String(rule?.opacity ?? ""),
+    visible: rule?.visible === undefined ? "inherit" : rule.visible ? "show" : "hide",
+    simulated: JSON.stringify(rule?.equals ?? rule?.min ?? true),
+  };
+}
+export type StyleFields = ReturnType<typeof styleFields>;
+export function editStyle(
+  rows: StyleFields[],
+  index: number,
+  key: keyof StyleFields,
+  value: string,
+) {
+  return rows
+    .map((row, i) => {
+      if (i !== index) return row;
+      const next = { ...row, [key]: value };
+      if (key === "condition" && value === "equals" && row.colorMode === "gradient")
+        next.colorMode = "solid";
+      if (key === "simulated") return next;
+      if (key === "propertyId") {
+        const existing = rows.find((r) => r.propertyId.trim() === value.trim());
+        if (existing) next.simulated = existing.simulated;
+      }
+      return next;
+    })
+    .map((row) =>
+      key === "simulated" && row.propertyId.trim() === rows[index]?.propertyId.trim()
+        ? { ...row, simulated: value }
+        : row,
+    );
+}
+export function moveStyle(rows: StyleFields[], from: number, to: number) {
+  const next = [...rows];
+  if (from >= 0 && from < rows.length && to >= 0 && to < rows.length)
+    next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+}
+function scalar(text: string) {
+  const raw = text.trim();
+  if (raw === "true" || raw === "false") return raw === "true";
+  if (raw && Number.isFinite(Number(raw))) return Number(raw);
+  if (raw.startsWith('"')) {
+    try {
+      const value: unknown = JSON.parse(raw);
+      if (typeof value === "string") return value;
+    } catch {
+      return null;
+    }
+  }
+  return raw || null;
+}
+
+function decode(row: StyleFields): StyleRule | null {
+  const name = row.name.trim(),
+    propertyId = row.propertyId.trim(),
+    priority = Number(row.priority);
+  if (
+    !name ||
+    !propertyId ||
+    hasControlChars(name + propertyId) ||
+    !row.priority.trim() ||
+    !Number.isSafeInteger(priority)
+  )
+    return null;
+  const rule: StyleRule = {
+    id: row.id,
+    name,
+    propertyId,
+    priority,
+    enabled: row.styleEnabled === "yes",
+  };
+  if (row.condition === "range") {
+    rule.min = Number(row.inputStart);
+    rule.max = Number(row.inputEnd);
+    if (
+      !row.inputStart.trim() ||
+      !row.inputEnd.trim() ||
+      rule.min >= rule.max ||
+      !Number.isFinite(rule.max - rule.min)
+    )
+      return null;
+  } else {
+    const value = scalar(row.equals);
+    if (value === null) return null;
+    rule.equals = value;
+  }
+  if (row.fill) rule.fill = row.fill;
+  if (row.stroke) rule.stroke = row.stroke;
+  if (row.fill || row.stroke) {
+    if (row.colorMode === "gradient" && row.condition === "range") rule.gradientTo = row.second;
+    if (row.colorMode === "alternating") {
+      rule.alternateWith = row.second;
+      rule.periodMs = Number(row.periodMs);
+      if (!(rule.periodMs >= 1 && rule.periodMs <= Number.MAX_SAFE_INTEGER)) return null;
+    }
+  }
+  for (const key of ["opacity", "strokeWidth"] as const)
+    if (row[key].trim()) {
+      const value = Number(row[key]);
+      if (!(value >= 0 && value <= (key === "opacity" ? 1 : Number.MAX_SAFE_INTEGER))) return null;
+      rule[key] = value;
+    }
+  if (row.visible !== "inherit") rule.visible = row.visible === "show";
+  return styleProperties.some((key) => rule[key] !== undefined) ? rule : null;
+}
+
+type Control = {
+  key: keyof StyleFields & keyof Labels;
+  choices?: Array<keyof Labels>;
+  color?: boolean;
+};
+function controls(row: StyleFields, sample: boolean) {
+  const list: Control[] = [
+    { key: "name" },
+    { key: "priority" },
+    { key: "styleEnabled", choices: ["yes", "no"] },
+    { key: "propertyId" },
+    { key: "condition", choices: ["equals", "range"] },
+  ];
+  const range = row.condition === "range";
+  if (range) list.push({ key: "inputStart" }, { key: "inputEnd" });
+  else list.push({ key: "equals" });
+  list.push({ key: "fill", color: true }, { key: "stroke", color: true });
+  if (row.fill || row.stroke) {
+    list.push({
+      key: "colorMode",
+      choices: range ? ["solid", "gradient", "alternating"] : ["solid", "alternating"],
+    });
+    if (row.colorMode !== "solid") list.push({ key: "second", color: true });
+    if (row.colorMode === "alternating") list.push({ key: "periodMs" });
+  }
+  list.push(
+    { key: "strokeWidth" },
+    { key: "opacity" },
+    { key: "visible", choices: ["inherit", "show", "hide"] },
+  );
+  if (sample) list.push({ key: "simulated" });
+  return list;
+}
+
+export function styleForm(rows: StyleFields[], labels: Labels, bound: boolean) {
+  const values: BindingValues = Object.create(null);
+  const rules: StyleRule[] = [];
+  const fields = rows.map((row) => {
+    const key = row.propertyId.trim();
+    const sample = !Object.prototype.hasOwnProperty.call(values, key);
+    if (sample) values[key] = scalar(row.simulated);
+    const rule = decode(row);
+    if (rule) rules.push(rule);
+    return controls(row, sample);
+  });
+  const result = evaluateStyleRules(rules, values);
+  const reasons = rows.map((row) => {
+    const decisions = result.decisions.filter((d) => d.id === row.id);
+    if (!decisions.length)
+      return row.styleEnabled === "no"
+        ? labels.disabled
+        : result.missing.includes(row.id)
+          ? labels.wrongType
+          : labels.unmatched;
+    return decisions
+      .map((d) => {
+        const winner = rules.find((r) => r.id === d.winner)!;
+        const reason = d.reason === "priority" ? labels.priorityReason : labels[d.reason];
+        return labels[d.property] + " · " + winner.name + " (" + winner.priority + ") · " + reason;
+      })
+      .join(" / ");
+  });
+  return {
+    fields,
+    values,
+    rules,
+    reasons,
+    valid: rules.length === rows.length,
+    saved: bound ? rules : rules.map((r) => ({ ...r, enabled: false })),
+  };
+}

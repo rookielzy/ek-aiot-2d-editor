@@ -1,0 +1,102 @@
+import type { NodeInstance, StyleRule } from "../../types/schema";
+import { supportsStyleRules } from "../../types/schema";
+import type { BindingValues, NodeBindingValues } from "../../types/runtime";
+import type { NodeRenderRef, StageUiMessages } from "../types";
+import { evaluateStyleRules } from "../../runtime/styleRules";
+import { ROTATION_FEEDBACK_LABELS } from "../../runtime/rotation";
+import { badge } from "./rotationPlayback";
+import type { MotionPreview } from "./publicTypes";
+
+function makeTrack(
+  render: NodeRenderRef,
+  rules: readonly StyleRule[],
+  values: Readonly<BindingValues>,
+  messages: StageUiMessages,
+  simulated: boolean,
+) {
+  const shape = render.primaryShape;
+  const base = {
+    fill: shape.fill(),
+    stroke: shape.stroke(),
+    strokeWidth: shape.strokeWidth(),
+    opacity: shape.opacity(),
+    visible: shape.visible(),
+  };
+  const labels = messages.rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
+  const marker = badge(render.group, { x: 0, y: -30 }, "", "style-feedback");
+  function paint(ms: number) {
+    const result = evaluateStyleRules(rules, values, ms);
+    shape.setAttrs({ ...base, ...result.style });
+    const text = [
+      ...(simulated ? [labels.simulated] : []),
+      ...result.names,
+      ...result.missing.map((id) => "! " + rules.find((rule) => rule.id === id)!.propertyId),
+    ].join(" · ");
+    marker.text(text);
+    marker.getParent()?.visible(!!text);
+    return result.moving;
+  }
+  return {
+    paint,
+    clear() {
+      shape.setAttrs(base);
+      marker.getParent()?.destroy();
+    },
+  };
+}
+
+export function createStylePlayback() {
+  const tracks: Array<ReturnType<typeof makeTrack>> = [];
+  const animated: Array<ReturnType<typeof makeTrack>> = [];
+  let elapsed = 0;
+  function clear() {
+    for (const track of tracks) track.clear();
+    tracks.length = animated.length = 0;
+  }
+  function sync(
+    nodes: Map<string, NodeInstance>,
+    renders: Map<string, NodeRenderRef>,
+    messages: StageUiMessages,
+    preview: MotionPreview | null,
+    live: NodeBindingValues | undefined,
+    animate: boolean,
+  ) {
+    clear();
+    for (const [id, node] of nodes) {
+      const render = renders.get(id);
+      if (
+        !render ||
+        !node.visual.visible ||
+        !supportsStyleRules(node.type) ||
+        render.materialWarningFrame
+      )
+        continue;
+      if (preview && (!("styles" in preview) || preview.nodeId !== id)) continue;
+      const rules = preview && "styles" in preview ? preview.styles : node.motion?.styles;
+      if (!rules?.some((rule) => rule.enabled)) continue;
+      const values =
+        preview && "styles" in preview
+          ? preview.styleValues
+          : live && Object.prototype.hasOwnProperty.call(live, id)
+            ? live[id]
+            : undefined;
+      const track = makeTrack(render, rules, values ?? {}, messages, !!preview);
+      tracks.push(track);
+      if (track.paint(animate ? elapsed : 0) && animate) animated.push(track);
+    }
+  }
+  return {
+    sync,
+    clear,
+    reset() {
+      clear();
+      elapsed = 0;
+    },
+    active: () => animated.length > 0,
+    advance(seconds: number) {
+      if (!animated.length) return;
+      elapsed += seconds * 1000;
+      for (const track of animated) track.paint(elapsed);
+    },
+  };
+}

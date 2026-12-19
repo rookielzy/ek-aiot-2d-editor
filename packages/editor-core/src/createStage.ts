@@ -812,6 +812,7 @@ export function createStage(
     setNodes: (nodes) => {
       if (stageDestroyed) return;
       lifecycleGeneration += 1;
+      runtimeDisplay.clearStyles();
       nodeRefresh.setNodes(nodes);
       bindings.refresh();
       if (connectionPortEditTarget) {

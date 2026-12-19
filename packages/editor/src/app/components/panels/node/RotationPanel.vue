@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import StylePanel from "./StylePanel.vue";
+import { supportsStyleRules } from "@ek-aiot/2d-editor-core";
 import BodyTransformPanel from "./BodyTransformPanel.vue";
 import { computed, inject, onBeforeUnmount, watch } from "vue";
 import { rotationEditorKey } from "../../../rotationEditor";
@@ -166,6 +168,14 @@ function save(rule: RotationRule | null) {
       >{{ msg.addRotation }}</Button
     >
   </template>
+  <StylePanel
+    v-if="supportsStyleRules(node.type)"
+    :key="
+      JSON.stringify([node.id, editable, node.motion?.styles, store.dataSources.bindings[node.id]])
+    "
+    :node="node"
+    :editable="editable"
+  />
   <BodyTransformPanel
     :key="JSON.stringify([node.id, editable, node.motion?.transform, store.canvas.motion?.purpose])"
     :node="node"

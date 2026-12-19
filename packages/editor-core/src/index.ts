@@ -4,6 +4,14 @@ export {
   parsePipeFlowValues,
 } from "./data-sources/pipeFlow";
 export { transformFields, transformForm } from "./runtime/bodyTransformForm";
+export {
+  editStyle,
+  styleFields,
+  styleForm,
+  moveStyle,
+  type StyleFields,
+} from "./runtime/styleForm";
+export { evaluateStyleRules } from "./runtime/styleRules";
 export { evaluateBodyTransform } from "./runtime/bodyTransform";
 export { createStage } from "./createStage";
 export { MOTION_PREVIEW_SCOPES, MOTION_PREVIEW_RATES } from "./stage/createStage/publicTypes";
@@ -48,6 +56,7 @@ export {
   EditorSchemaVersion,
   MaterialCategory,
   PipeFlowSpeedMode,
+  supportsStyleRules,
   supportsBodyTransform,
   rotationProperty,
   ROTATION_LIMITS,
@@ -76,6 +85,7 @@ export type {
   CanvasConfig,
   CanvasGridConfig,
   CanvasPurpose,
+  StyleRule,
   BodyTransform,
   RotationRule,
   RotationTiming,
