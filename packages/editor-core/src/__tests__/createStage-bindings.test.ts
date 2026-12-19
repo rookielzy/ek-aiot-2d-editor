@@ -44,6 +44,8 @@ function setup(withCommit = true) {
     );
   mouse("mouseenter");
   return {
+    angle: () =>
+      handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation(),
     onRotationEnd,
     handle,
     text,
@@ -405,7 +407,7 @@ it("previews a draft locally or across the canvas and drops it on target loss or
 });
 
 it("preserves paused phase on material refresh and starts a replacement document at zero", () => {
-  const { handle } = setup();
+  const { handle, angle } = setup();
   const { frame } = manualFrames();
   const node = device();
   node.motion = {
@@ -414,8 +416,6 @@ it("preserves paused phase on material refresh and starts a replacement document
   handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
   handle.setNodes([node]);
   handle.setMode(EditorMode.DISPLAY);
-  const angle = () =>
-    handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation();
   frame(0);
   frame(1000);
   handle.setMotionPaused(true);
@@ -763,7 +763,7 @@ describe("Stage measurement points", () => {
 });
 
 function trial(options: Partial<RotationTiming>) {
-  const { handle, onRotationEnd } = setup();
+  const { handle, onRotationEnd, angle } = setup();
   const clock = manualFrames();
   handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
   const preview = {
@@ -781,8 +781,6 @@ function trial(options: Partial<RotationTiming>) {
     },
   } as const;
   handle.setMotionPreview(preview);
-  const angle = () =>
-    handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation();
   clock.frame(0);
   return { ...clock, handle, angle, preview, onRotationEnd };
 }
@@ -843,7 +841,7 @@ it.each([
 });
 
 it("interrupts a normal coast immediately on feedback loss and clears its pending frame", () => {
-  const { handle, onRotationEnd } = setup();
+  const { handle, onRotationEnd, angle } = setup();
   const { frame, pending } = manualFrames();
   const node = device();
   node.motion = {
@@ -859,8 +857,6 @@ it("interrupts a normal coast immediately on feedback loss and clears its pendin
   };
   handle.setNodes([node]);
   handle.setMode(EditorMode.DISPLAY);
-  const angle = () =>
-    handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation();
   const send = (run: boolean | null) => handle.setBindingValues({}, { device: { run } });
   send(true);
   frame(0);
@@ -877,4 +873,96 @@ it("interrupts a normal coast immediately on feedback loss and clears its pendin
   expect(angle()).toBeCloseTo(90);
   handle.destroy();
   expect(pending.size).toBe(0);
+});
+
+it("keeps phase when choosing how to stop or retrigger a running trial", () => {
+  const { handle, frame, angle, preview } = trial({});
+  frame(250);
+  const rotation = {
+    ...preview.rotation,
+    timing: { ...preview.rotation.timing, stop: "hold", retrigger: "ignore" } as const,
+  };
+  handle.setMotionPreview({ ...preview, rotation }, "trigger");
+  expect(angle()).toBe(90);
+  handle.setMotionPreview({ ...preview, rotation }, "stop");
+  expect(angle()).toBe(90);
+});
+
+it("respects stopped feedback on retrigger and rebases on recovery beside a running sibling", () => {
+  const { handle, frame, angle, preview } = trial({});
+  handle.setMotionPreview(null);
+  handle.setNodes([device(), { ...device(), id: "other", motion: { rotation: preview.rotation } }]);
+  const active = {
+    ...preview,
+    scope: "canvas" as const,
+    sample: true,
+    rotation: { ...preview.rotation, feedback: { propertyId: "run", running: true } },
+  };
+  handle.setMotionPreview(active);
+  frame(0);
+  frame(250);
+  expect(angle()).toBe(90);
+  const stopped = { ...active, sample: false };
+  handle.setMotionPreview(stopped);
+  handle.setMotionPreview(stopped, "trigger");
+  frame(600);
+  expect(angle()).toBe(90);
+  handle.setMotionPreview(active);
+  frame(5000);
+  expect(angle()).toBe(0);
+  frame(5250);
+  expect(angle()).toBe(90);
+});
+
+it("coasts gently from the start of an exponential turn", () => {
+  const { handle, frame, angle, preview, pending } = trial({
+    stop: "decelerate",
+    easing: "exponential",
+  });
+  handle.setMotionPreview(preview, "stop");
+  frame(500);
+  expect(angle()).toBeCloseTo(0.61);
+  expect(pending.size).toBe(0);
+});
+
+it("does not create movement on a zero speed stop", () => {
+  const { handle, frame, angle, preview, pending } = trial({ stop: "transition" });
+  const still = { ...preview, rotation: { ...preview.rotation, rpm: 0 } };
+  handle.setMotionPreview(still, "stop");
+  frame(250);
+  expect(angle()).toBe(0);
+  expect(pending.size).toBe(0);
+});
+
+it("shows the current direction during the return leg", () => {
+  const { handle, frame, angle } = trial({ alternate: true, iterations: 2, intervalMs: 200 });
+  const legend = () => handle.stage.findOne<Konva.Text>(".rotation-illustration")!.text();
+  frame(1100);
+  expect(legend()).toContain("↻");
+  frame(1450);
+  expect(angle()).toBe(-90);
+  expect(legend()).toContain("↺");
+});
+
+it("keeps timed preview phase through a speed change, zero and resume", () => {
+  const { handle, frame, angle, preview, pending } = trial({
+    delayMs: 100,
+    intervalMs: 200,
+    alternate: true,
+  });
+  frame(1550);
+  expect(angle()).toBe(-90);
+  const speed = (rpm: number) =>
+    handle.setMotionPreview({ ...preview, rotation: { ...preview.rotation, rpm } });
+  speed(30);
+  frame(2050);
+  expect(angle()).toBe(-180);
+  speed(0);
+  frame(5000);
+  expect(pending.size).toBe(0);
+  expect(angle()).toBe(-180);
+  speed(60);
+  frame(6000);
+  frame(6250);
+  expect(angle()).toBe(-270);
 });

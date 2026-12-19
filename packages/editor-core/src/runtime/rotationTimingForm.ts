@@ -1,6 +1,9 @@
 import {
   DEFAULT_ROTATION_TIMING,
   ROTATION_STOPS,
+  ROTATION_FINISHES,
+  ROTATION_RETRIGGERS,
+  ROTATION_TIMING_LIMITS,
   ROTATION_EASINGS,
   type RotationTiming,
 } from "../types/schema";
@@ -39,9 +42,9 @@ export function timingFields(saved?: RotationTiming): Omit<TimingValues, "rpm"> 
   };
 }
 
-export function readSpeed({ rpm, speedUnit }: TimingValues) {
-  const n = Number(rpm);
-  if (!rpm.trim() || n < 0 || !Number.isFinite(n)) return null;
+export function readSpeed({ rpm: speedInput, speedUnit }: TimingValues) {
+  const n = Number(speedInput);
+  if (!speedInput.trim() || n < 0 || !Number.isFinite(n)) return null;
   const value = speedUnit === "seconds" ? (n ? 60 / n : 0) : speedUnit === "rps" ? n * 60 : n;
   return value <= Number.MAX_SAFE_INTEGER ? value : null;
 }
@@ -52,40 +55,31 @@ export function convertSpeed(v: TimingValues, unit: TimingValues["speedUnit"]) {
   return String(unit === "seconds" ? 60 / speed : unit === "rps" ? speed / 60 : speed);
 }
 
+function usesStopDuration(stop: RotationTiming["stop"]) {
+  return stop === "decelerate" || stop === "transition";
+}
+
 export function readTiming(v: TimingValues): RotationTiming | null | undefined {
   if (v.timingMode === "simple") return undefined;
   const num = (s: string) => (s.trim() ? Number(s) : NaN);
-  const iterations = v.repeat === "count" ? num(v.iterations) : v.repeat === "once" ? 1 : 0;
-  const stopMs =
-    v.stop === "decelerate" || v.stop === "transition"
-      ? num(v.stopMs)
-      : DEFAULT_ROTATION_TIMING.stopMs;
-  const stopPercent = v.stop === "position" ? num(v.stopPercent) : 0;
-  const initialPercent = num(v.initialPercent);
-  const delayMs = num(v.delayMs),
-    intervalMs = num(v.intervalMs),
-    rate = num(v.rate);
-  if (
-    ![delayMs, intervalMs, initialPercent, rate, stopMs, stopPercent, iterations].every(
-      (n) => n >= 0 && n <= Number.MAX_SAFE_INTEGER,
-    ) ||
-    !Number.isSafeInteger(iterations) ||
-    (v.repeat === "count" && iterations === 0) ||
-    initialPercent > 100 ||
-    stopPercent > 100 ||
-    !rate ||
-    !stopMs
-  )
+  const values = {
+    iterations: v.repeat === "count" ? num(v.iterations) : v.repeat === "once" ? 1 : 0,
+    delayMs: num(v.delayMs),
+    intervalMs: num(v.intervalMs),
+    rate: num(v.rate),
+    initialPercent: num(v.initialPercent),
+    stopMs: usesStopDuration(v.stop) ? num(v.stopMs) : DEFAULT_ROTATION_TIMING.stopMs,
+    stopPercent: v.stop === "position" ? num(v.stopPercent) : 0,
+  };
+  if (!Number.isSafeInteger(values.iterations) || (v.repeat === "count" && !values.iterations))
     return null;
+  for (const key of Object.keys(values) as (keyof typeof values)[]) {
+    const [min, max] = ROTATION_TIMING_LIMITS[key];
+    if (!(values[key] >= min && values[key] <= max)) return null;
+  }
   return {
-    iterations,
-    delayMs,
-    intervalMs,
-    initialPercent,
-    rate,
+    ...values,
     alternate: v.alternate === "yes",
-    stopMs,
-    stopPercent,
     easing: v.easing,
     stop: v.stop,
     finish: v.finish,
@@ -121,11 +115,11 @@ export function timingControls(v: TimingValues, l: Labels) {
     input("initialPercent");
     input("rate");
     select("easing", ROTATION_EASINGS);
-    select("finish", ["hold", "reset"]);
+    select("finish", ROTATION_FINISHES);
     select("stop", ROTATION_STOPS);
     if (v.stop === "position") input("stopPercent");
-    if (v.stop === "decelerate" || v.stop === "transition") input("stopMs");
-    select("retrigger", ["restart", "ignore"]);
+    if (usesStopDuration(v.stop)) input("stopMs");
+    select("retrigger", ROTATION_RETRIGGERS);
   }
   return controls;
 }

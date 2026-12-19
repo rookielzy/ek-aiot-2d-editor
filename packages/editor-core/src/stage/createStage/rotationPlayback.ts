@@ -12,7 +12,7 @@ import type { BindingRuntimeValue, FeedbackIssues, NodeBindingValues } from "../
 import { rotationProperty } from "../../types/schema";
 import type { CanvasConfig, NodeInstance, RotationRule } from "../../types/schema";
 import type { NodeRenderRef, StageUiMessages } from "../types";
-import { rotationSample, rotationStop } from "../../runtime/rotationTiming";
+import { retimeRotation, rotationSample, rotationStop } from "../../runtime/rotationTiming";
 import type { CreateStageOptions, MotionPreview } from "./publicTypes";
 
 interface Body {
@@ -20,10 +20,26 @@ interface Body {
   rule: RotationRule;
   state: RotationState;
   awaitingFrame: boolean;
-  released?: boolean;
+  stoppedByFeedback?: boolean;
+  clockwise: boolean;
   elapsedMs: number;
+  lastMovingRpm: number;
   stopping?: ReturnType<typeof rotationStop> & { elapsed: number };
   ended?: "completed" | "stopped";
+}
+
+function timelineChanged(a: RotationRule, b: RotationRule) {
+  const old = a.timing,
+    next = b.timing;
+  if (!old || !next) return old !== next;
+  return (
+    old.delayMs !== next.delayMs ||
+    old.intervalMs !== next.intervalMs ||
+    old.initialPercent !== next.initialPercent ||
+    old.iterations !== next.iterations ||
+    old.alternate !== next.alternate ||
+    old.easing !== next.easing
+  );
 }
 
 function needsRotationFrame({ state, ended, stopping }: Body) {
@@ -74,6 +90,16 @@ function badge(
   return marker;
 }
 
+function placeBody(body: Body, pivotX: number, pivotY: number) {
+  body.render.primaryShape.setAttrs({
+    x: pivotX,
+    y: pivotY,
+    offsetX: pivotX,
+    offsetY: pivotY,
+    rotation: body.state.degrees,
+  });
+}
+
 function restore(render: NodeRenderRef) {
   render.primaryShape.setAttrs({ x: 0, y: 0, offsetX: 0, offsetY: 0, rotation: 0 });
 }
@@ -105,22 +131,27 @@ export function createRotationPlayback(
     const directions = new Set<string>();
     let hasIllustration = false;
     moving = false;
-    const arrow = (rule: RotationRule) => (rule.direction === "clockwise" ? "↻" : "↺");
+    const arrow = (body: Body) => (body.clockwise ? "↻" : "↺");
     for (const body of bodies.values()) {
       const { rule, state } = body;
       if (needsRotationFrame(body)) moving = true;
       if (rotationProperty(rule)) continue;
       hasIllustration = true;
-      if (!state.angle) directions.add(arrow(rule));
+      if (!state.angle) directions.add(arrow(body));
     }
     if (!hasIllustration) return;
     const label = [...directions, messages.rotationIllustration ?? "示意旋转"].join(" ");
     legend.push(badge(uiLayer, { x: 12, y: 12 }, label, "rotation-illustration"));
     if (directions.size > 1) {
-      for (const { render, rule } of bodies.values())
-        if (!rule.parameter)
+      for (const body of bodies.values())
+        if (!body.rule.parameter)
           legend.push(
-            badge(render.group, render.primaryShape.offset(), arrow(rule), "rotation-direction"),
+            badge(
+              body.render.group,
+              body.render.primaryShape.offset(),
+              arrow(body),
+              "rotation-direction",
+            ),
           );
     }
   }
@@ -170,47 +201,43 @@ export function createRotationPlayback(
     const normalStop =
       rule.feedback && evaluateRotationFeedback(rule.feedback, target?.value) === "stopped";
     if (previous && normalStop && rule.timing) {
-      const body = { ...previous, render, released: true };
+      const body = { ...previous, render, stoppedByFeedback: true };
       bodies.set(node, body);
-      render.primaryShape.setAttrs({
-        x: (node.visual.width * rule.pivotX) / 100,
-        y: (node.visual.height * rule.pivotY) / 100,
-        offsetX: (node.visual.width * rule.pivotX) / 100,
-        offsetY: (node.visual.height * rule.pivotY) / 100,
-        rotation: body.state.degrees,
-      });
+      placeBody(
+        body,
+        (node.visual.width * rule.pivotX) / 100,
+        (node.visual.height * rule.pivotY) / 100,
+      );
       control(node, "stop");
       return;
     }
-    const awaitingFrame = previous?.awaitingFrame ?? !!target;
     const frame = evaluateRotation(canvas, projected, 0, target?.value, target?.numeric);
     if (!frame) {
       if (previous && !previous.ended && previous.rule.timing) onEnd?.(node.id, "interrupted");
       if (bodies.delete(node)) restore(render);
       return;
     }
-    if (previous?.released) previous = undefined;
+    if (previous?.stoppedByFeedback) previous = undefined;
     const state = retargetRotation(rule, frame.parameter?.value ?? rule.rpm, previous?.state);
-    const changed =
-      previous && JSON.stringify(rule.timing) !== JSON.stringify(previous.rule.timing);
+    const changed = previous && timelineChanged(previous.rule, rule);
     const body: Body = {
       render,
       rule,
       state,
-      awaitingFrame,
-      elapsedMs: changed ? 0 : (previous?.elapsedMs ?? 0),
+      awaitingFrame: previous?.awaitingFrame ?? !!target,
+      clockwise:
+        previous && !changed && rule.direction === previous.rule.direction
+          ? previous.clockwise
+          : rule.direction === "clockwise",
+      lastMovingRpm: rule.rpm || previous?.lastMovingRpm || 0,
+      elapsedMs:
+        changed || !previous ? 0 : retimeRotation(rule, previous.elapsedMs, previous.lastMovingRpm),
       stopping: changed ? undefined : previous?.stopping,
       ended: changed ? undefined : previous?.ended,
     };
     if (rule.timing && (!previous || changed)) state.degrees = frame.degrees;
     bodies.set(node, body);
-    render.primaryShape.setAttrs({
-      x: frame.pivotX,
-      y: frame.pivotY,
-      offsetX: frame.pivotX,
-      offsetY: frame.pivotY,
-      rotation: state.degrees,
-    });
+    placeBody(body, frame.pivotX, frame.pivotY);
   }
 
   function updateReadings(inputs: LiveInputs) {
@@ -295,11 +322,15 @@ export function createRotationPlayback(
     const body = bodies.get(node);
     if (!body || body.rule.parameter) return;
     if (action === "trigger") {
-      if (!body.ended && body.rule.timing?.retrigger === "ignore") return;
+      if (body.stoppedByFeedback || (!body.ended && body.rule.timing?.retrigger === "ignore"))
+        return;
       body.stopping = undefined;
       body.elapsedMs = 0;
       body.ended = undefined;
-      body.state.degrees = rotationSample(body.rule, 0).degrees;
+      const initial = rotationSample(body.rule, 0);
+      body.state.degrees = initial.degrees;
+      body.clockwise = initial.direction > 0;
+      updateLegend();
       body.render.primaryShape.rotation(body.state.degrees);
     } else {
       if (body.ended || body.stopping) return;
@@ -308,6 +339,7 @@ export function createRotationPlayback(
         elapsed: 0,
       };
       advanceStop(node, body, 0);
+      body.render.primaryShape.rotation(body.state.degrees);
     }
     moving = Array.from(bodies.values()).some(needsRotationFrame);
   }
@@ -317,7 +349,6 @@ export function createRotationPlayback(
     stop.elapsed += ms;
     const progress = stop.duration ? Math.min(1, stop.elapsed / stop.duration) : 1;
     body.state.degrees = stop.at(progress);
-    body.render.primaryShape.rotation(body.state.degrees);
     if (progress === 1) {
       body.stopping = undefined;
       body.ended = "stopped";
@@ -327,6 +358,7 @@ export function createRotationPlayback(
 
   function advance(seconds: number) {
     if (!moving) return false;
+    let directionChanged = false;
     moving = false;
     for (const [node, body] of bodies) {
       if (body.awaitingFrame) body.awaitingFrame = false;
@@ -337,6 +369,11 @@ export function createRotationPlayback(
           body.elapsedMs += ms;
           const sample = rotationSample(body.rule, body.elapsedMs);
           body.state.degrees = sample.degrees;
+          const clockwise = sample.direction > 0;
+          if (body.clockwise !== clockwise) {
+            body.clockwise = clockwise;
+            directionChanged = true;
+          }
           if (sample.completed) {
             body.ended = "completed";
             onEnd?.(node.id, body.ended);
@@ -345,6 +382,10 @@ export function createRotationPlayback(
         body.render.primaryShape.rotation(body.state.degrees);
       }
       if (needsRotationFrame(body)) moving = true;
+    }
+    if (directionChanged) {
+      updateLegend();
+      uiLayer.batchDraw();
     }
     return !moving;
   }

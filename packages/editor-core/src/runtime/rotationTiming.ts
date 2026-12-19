@@ -10,7 +10,7 @@ const curves: Record<RotationTiming["easing"], (x: number) => number> = {
   quadratic: (x) => x ** 2,
   cubic: (x) => x ** 3,
   quartic: (x) => x ** 4,
-  exponential: (x) => 2 ** (10 * (x - 1)),
+  exponential: (x) => (2 ** (10 * x) - 1) / 1023,
   steps: (x) => Math.floor(x * 10) / 10,
 };
 
@@ -43,7 +43,16 @@ export function rotationSample(rule: RotationRule, elapsedMs: number) {
     completed && t.finish === "reset"
       ? startDegrees
       : direction * 360 * easeRotation(t.easing, progress);
-  return { degrees: degrees || 0, direction, progress, startDegrees, completed, duration };
+  return { leg, degrees: degrees || 0, direction, progress, startDegrees, completed, duration };
+}
+
+/** Rebase only travel time. Delay and completed or partial gaps keep their wall time. */
+export function retimeRotation(rule: RotationRule, elapsedMs: number, previousRpm: number) {
+  if (!rule.timing || !rule.rpm || !previousRpm || previousRpm === rule.rpm) return elapsedMs;
+  const { leg, progress, duration } = rotationSample({ ...rule, rpm: previousRpm }, elapsedMs);
+  const turns = leg + progress - rule.timing.initialPercent / 100;
+  const adjusted = elapsedMs + turns * (60000 / rule.rpm - duration);
+  return Number.isFinite(adjusted) ? adjusted : elapsedMs;
 }
 
 /** A stop owns only its current leg. It never schedules a later iteration. */
@@ -52,6 +61,9 @@ export function rotationStop(rule: RotationRule, elapsedMs: number, from: number
   const { direction, progress, startDegrees, duration } = rotationSample(rule, elapsedMs);
   const end = direction * 360;
   const immediate = (degrees: number) => ({ duration: 0, at: () => degrees });
+  const idle = !rule.rpm || progress >= 1 || elapsedMs < t.delayMs;
+  if (idle && (t.stop === "cycle" || t.stop === "decelerate" || t.stop === "transition"))
+    return immediate(from);
   switch (t.stop) {
     case "hold":
       return immediate(from);
@@ -62,13 +74,11 @@ export function rotationStop(rule: RotationRule, elapsedMs: number, from: number
     case "transition":
       return { duration: t.stopMs, at: (x: number) => from + (end - from) * x };
     case "cycle":
-      if (!rule.rpm || progress >= 1 || elapsedMs < t.delayMs) return immediate(from);
       return {
         duration: duration * (1 - progress),
         at: (x: number) => end * easeRotation(t.easing, progress + (1 - progress) * x),
       };
     case "decelerate": {
-      if (!rule.rpm || progress >= 1 || elapsedMs < t.delayMs) return immediate(from);
       const step = 1e-6;
       const slope =
         t.easing === "steps"

@@ -186,6 +186,18 @@ export const ROTATION_STOPS = [
   "transition",
 ] as const;
 
+export const ROTATION_FINISHES = ["hold", "reset"] as const;
+export const ROTATION_RETRIGGERS = ["restart", "ignore"] as const;
+export const ROTATION_TIMING_LIMITS = {
+  delayMs: [0, Number.MAX_SAFE_INTEGER],
+  intervalMs: [0, Number.MAX_SAFE_INTEGER],
+  iterations: [0, Number.MAX_SAFE_INTEGER],
+  rate: [Number.MIN_VALUE, Number.MAX_SAFE_INTEGER],
+  initialPercent: [0, 100],
+  stopPercent: [0, 100],
+  stopMs: [Number.MIN_VALUE, Number.MAX_SAFE_INTEGER],
+} as const;
+
 export type RotationTiming = {
   delayMs: number;
   intervalMs: number;
@@ -195,11 +207,11 @@ export type RotationTiming = {
   iterations: number;
   alternate: boolean;
   easing: (typeof ROTATION_EASINGS)[number];
-  finish: "hold" | "reset";
+  finish: (typeof ROTATION_FINISHES)[number];
   stop: (typeof ROTATION_STOPS)[number];
   stopPercent: number;
   stopMs: number;
-  retrigger: "restart" | "ignore";
+  retrigger: (typeof ROTATION_RETRIGGERS)[number];
 };
 
 export const DEFAULT_ROTATION_TIMING: Readonly<RotationTiming> = Object.freeze({

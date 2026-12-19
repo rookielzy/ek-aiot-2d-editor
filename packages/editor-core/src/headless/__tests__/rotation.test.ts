@@ -329,7 +329,7 @@ it("applies time curves to a fixed-speed turn at quarter time", () => {
     quadratic: 22.5,
     cubic: 5.625,
     quartic: 1.40625,
-    exponential: 1.98874,
+    exponential: 1.63878,
     steps: 72,
   };
   for (const easing of Object.keys(samples) as (keyof typeof samples)[]) {

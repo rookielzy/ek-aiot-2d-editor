@@ -18,6 +18,9 @@ import {
   ROTATION_LIMITS,
   ROTATION_EASINGS,
   ROTATION_STOPS,
+  ROTATION_FINISHES,
+  ROTATION_RETRIGGERS,
+  ROTATION_TIMING_LIMITS,
   DEFAULT_ROTATION_TIMING,
   type RotationTiming,
 } from "../types/schema";
@@ -1339,23 +1342,25 @@ function parseTiming(value: JsonValue, path: string): RotationTiming {
       options.find((item) => item === raw) ?? invalidValue(pathKey(path, key), options.join("|"))
     );
   }
-  const number = (key: keyof RotationTiming, max = Number.MAX_SAFE_INTEGER, min = 0) =>
-    requireNumberInRange(field(key), pathKey(path, key), min, max);
+  const number = (key: keyof typeof ROTATION_TIMING_LIMITS) => {
+    const [min, max] = ROTATION_TIMING_LIMITS[key];
+    return requireNumberInRange(field(key), pathKey(path, key), min, max);
+  };
   const iterations = number("iterations");
   if (!Number.isSafeInteger(iterations)) invalidValue(pathKey(path, "iterations"), "integer");
   return {
     iterations,
     delayMs: number("delayMs"),
     intervalMs: number("intervalMs"),
-    rate: number("rate", Number.MAX_SAFE_INTEGER, Number.MIN_VALUE),
-    initialPercent: number("initialPercent", 100),
+    rate: number("rate"),
+    initialPercent: number("initialPercent"),
     alternate: requireBoolean(field("alternate"), pathKey(path, "alternate")),
     easing: choice("easing", ROTATION_EASINGS),
-    finish: choice("finish", ["hold", "reset"]),
+    finish: choice("finish", ROTATION_FINISHES),
     stop: choice("stop", ROTATION_STOPS),
-    stopPercent: number("stopPercent", 100),
-    stopMs: number("stopMs", Number.MAX_SAFE_INTEGER, Number.MIN_VALUE),
-    retrigger: choice("retrigger", ["restart", "ignore"]),
+    stopPercent: number("stopPercent"),
+    stopMs: number("stopMs"),
+    retrigger: choice("retrigger", ROTATION_RETRIGGERS),
   };
 }
 
