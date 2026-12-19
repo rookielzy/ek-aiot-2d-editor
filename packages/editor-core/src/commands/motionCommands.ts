@@ -1,4 +1,4 @@
-import type { CanvasPurpose, BodyTransform, RotationRule } from "../types/schema";
+import type { CanvasPurpose, BodyTransform, RotationRule, NodeInstance } from "../types/schema";
 import { issueDocumentCommand } from "./commandIssuer";
 import type { DocumentCommand } from "./types";
 
@@ -10,6 +10,11 @@ export function createSetCanvasPurposeCommand(purpose: CanvasPurpose): DocumentC
   });
 }
 
+function removeEffect(node: NodeInstance, key: keyof NonNullable<NodeInstance["motion"]>) {
+  if (!node.motion) return;
+  delete node.motion[key];
+  if (!Object.keys(node.motion).length) delete node.motion;
+}
 export function createSetRotationRuleCommand(
   nodeId: string,
   rotation: RotationRule | null,
@@ -20,10 +25,8 @@ export function createSetRotationRuleCommand(
     (draft, intent) => {
       const node = draft.nodes.find((item) => item.id === intent.nodeId);
       if (!node) return {};
-      if (intent.rotation === null) {
-        if (node.motion?.transform) delete node.motion.rotation;
-        else delete node.motion;
-      } else node.motion = { ...node.motion, rotation: { ...intent.rotation } };
+      if (intent.rotation === null) removeEffect(node, "rotation");
+      else node.motion = { ...node.motion, rotation: { ...intent.rotation } };
       return {};
     },
   );
@@ -38,11 +41,9 @@ export function createSetBodyTransformCommand(
     { nodeId, transform },
     (draft, intent) => {
       const node = draft.nodes.find((item) => item.id === intent.nodeId);
-      if (node) {
-        if (intent.transform) node.motion = { ...node.motion, transform: { ...intent.transform } };
-        else if (node.motion?.rotation) delete node.motion.transform;
-        else delete node.motion;
-      }
+      if (!node) return {};
+      if (intent.transform === null) removeEffect(node, "transform");
+      else node.motion = { ...node.motion, transform: { ...intent.transform } };
       return {};
     },
   );

@@ -214,6 +214,12 @@ export async function verifyRotation(
     .findOne<Konva.Group>("#device")!
     .findOne<Konva.Text>("Text")!;
   expect(measurement.getAbsoluteOpacity()).toBeCloseTo(0.25);
+  await set("transformScope", "object");
+  await set("transformRate", "2");
+  await click("pauseTransform");
+  await click("resetTransform");
+  expect(measurement.getAbsoluteOpacity()).toBeCloseTo(0.25);
+  await click("resumeTransform");
   await click("stopTransform");
   expect(measurement.getAbsoluteOpacity()).toBe(1);
   await click("applyTransform");
@@ -310,6 +316,7 @@ export async function verifyRotation(
   frame(8500);
   expect(angle()).toBe(0);
   expect(findControl("applyRotation")).toBeNull();
+  expect(findControl("applyTransform")?.disabled ?? true).toBe(true);
   await setMode("edit");
   await click("continueRotation");
   expect((control("draftEnabled") as HTMLInputElement).checked).toBe(true);

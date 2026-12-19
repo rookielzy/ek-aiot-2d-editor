@@ -1,7 +1,7 @@
 import type Konva from "konva";
 import { MotionLayer } from "./motionLayer";
 import { evaluateBodyTransform } from "../../runtime/bodyTransform";
-import type { BodyTransform, NodeInstance } from "../../types/schema";
+import { supportsBodyTransform, type BodyTransform, type NodeInstance } from "../../types/schema";
 import type { NodeRenderRef } from "../types";
 import type { MotionPreview } from "./publicTypes";
 
@@ -59,6 +59,9 @@ export function createBodyPlayback() {
       const render = renders.get(id);
       if (
         !rule?.enabled ||
+        !supportsBodyTransform(node.type) ||
+        !Number.isFinite(rule.periodMs) ||
+        rule.periodMs < 1 ||
         !node.visual.visible ||
         !render ||
         render.materialWarningFrame ||

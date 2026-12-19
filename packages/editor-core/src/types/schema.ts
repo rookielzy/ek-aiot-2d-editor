@@ -248,6 +248,11 @@ export type BodyTransform = {
   | { kind: "opacity"; min: number; max: number }
   | { kind: "breathe" }
 );
+export function transformBounds(key: string, opacityMin = 0): readonly [number, number] {
+  if (key === "min" || key === "max") return [key === "max" ? opacityMin : 0, 1];
+  const min = key === "periodMs" ? 1 : key === "x" || key === "y" ? 0 : -Number.MAX_SAFE_INTEGER;
+  return [min, Number.MAX_SAFE_INTEGER];
+}
 export function supportsBodyTransform(type: string) {
   return !["pipe_path", "connection_route", "pdf", "pdf_underlay"].includes(type);
 }

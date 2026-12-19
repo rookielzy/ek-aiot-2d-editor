@@ -1,5 +1,11 @@
-import { useContext, useLayoutEffect, useState } from "react";
-import { transformFields, transformForm } from "@ek-aiot/2d-editor-core";
+import { useSyncExternalStore, useContext, useLayoutEffect, useState } from "react";
+import {
+  MOTION_PREVIEW_SCOPES,
+  MOTION_PREVIEW_RATES,
+  type MotionPreview,
+  transformFields,
+  transformForm,
+} from "@ek-aiot/2d-editor-core";
 import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
 import { RotationEditorContext } from "../../RotationDrawer";
 import { Button } from "../../ui/button";
@@ -11,6 +17,11 @@ export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPan
   const { document } = useEditorSnapshot();
   const msg = messages.sidebar;
   const editor = useContext(RotationEditorContext)!;
+  const preview = useSyncExternalStore(
+    editor.subscribe,
+    editor.getTransformPreview,
+    editor.getTransformPreview,
+  );
   const [values, setValues] = useState(() => transformFields(node.motion?.transform));
   const [enabled, setEnabled] = useState(node.motion?.transform?.enabled ?? true);
   const { controls, rule } = transformForm(values, msg.rotationFeedback, enabled);
@@ -79,6 +90,71 @@ export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPan
           {msg.rotationFeedback.enableTransform}
         </label>
         {!rule && <p role="alert">{msg.rotationFeedback.invalidTransform}</p>}
+        {preview && editable && (
+          <div className="ek-property-stack">
+            <span>
+              {msg.autonomous} · {msg.rotationFeedback[values.kind]}
+            </span>
+            <label className="ek-editor-react__field">
+              <FieldLabel>{msg.previewScope}</FieldLabel>
+              <select
+                name="transformScope"
+                className="ek-editor-react__input"
+                value={preview.scope}
+                onChange={(e) =>
+                  editor.controlTransform({
+                    scope: e.currentTarget.value as MotionPreview["scope"],
+                  })
+                }
+              >
+                {MOTION_PREVIEW_SCOPES.map((scope) => (
+                  <option key={scope} value={scope}>
+                    {msg[scope]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="ek-editor-react__field">
+              <FieldLabel>{msg.previewRate}</FieldLabel>
+              <select
+                name="transformRate"
+                className="ek-editor-react__input"
+                value={preview.rate}
+                onChange={(e) =>
+                  editor.controlTransform({
+                    rate: Number(e.currentTarget.value) as MotionPreview["rate"],
+                  })
+                }
+              >
+                {MOTION_PREVIEW_RATES.map((rate) => (
+                  <option key={rate} value={rate}>
+                    {rate}×
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                name={preview.paused ? "resumeTransform" : "pauseTransform"}
+                onClick={() => editor.controlTransform({ paused: !preview.paused })}
+              >
+                {preview.paused ? msg.resumeRotation : msg.pauseRotation}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                name="resetTransform"
+                onClick={() => editor.controlTransform("reset")}
+              >
+                {msg.resetRotation}
+              </Button>
+            </div>
+          </div>
+        )}
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"

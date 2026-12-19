@@ -1,6 +1,13 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref } from "vue";
-import { transformFields, transformForm, type NodeInstance } from "@ek-aiot/2d-editor-core";
+import { shallowRef, computed, inject, onBeforeUnmount, ref } from "vue";
+import {
+  MOTION_PREVIEW_SCOPES,
+  MOTION_PREVIEW_RATES,
+  type MotionPreview,
+  transformFields,
+  transformForm,
+  type NodeInstance,
+} from "@ek-aiot/2d-editor-core";
 import { rotationEditorKey } from "../../../rotationEditor";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import { Button } from "../../../../components/ui/button";
@@ -17,7 +24,14 @@ const form = computed(() => transformForm(values.value, msg.value.rotationFeedba
 function stop() {
   editor.previewTransform(props.node.id, null);
 }
-onBeforeUnmount(stop);
+const preview = shallowRef(editor.getTransformPreview());
+const unsubscribe = editor.subscribe(() => {
+  preview.value = editor.getTransformPreview();
+});
+onBeforeUnmount(() => {
+  unsubscribe();
+  stop();
+});
 function save(remove = false) {
   if (!props.editable || (!remove && !form.value.rule)) return;
   stop();
@@ -62,6 +76,63 @@ function save(remove = false) {
     <p v-if="!form.rule" role="alert" :class="ui.helperText">
       {{ msg.rotationFeedback.invalidTransform }}
     </p>
+    <div v-if="preview && editable" class="ek-property-stack">
+      <span :class="ui.helperText"
+        >{{ msg.autonomous }} · {{ msg.rotationFeedback[values.kind] }}</span
+      >
+      <label :class="ui.fieldLabel"
+        >{{ msg.previewScope }}
+        <select
+          name="transformScope"
+          :class="ui.select"
+          :value="preview.scope"
+          @change="
+            editor.controlTransform({
+              scope: ($event.target as HTMLSelectElement).value as MotionPreview['scope'],
+            })
+          "
+        >
+          <option v-for="scope in MOTION_PREVIEW_SCOPES" :key="scope" :value="scope">
+            {{ msg[scope] }}
+          </option>
+        </select></label
+      >
+      <label :class="ui.fieldLabel"
+        >{{ msg.previewRate }}
+        <select
+          name="transformRate"
+          :class="ui.select"
+          :value="preview.rate"
+          @change="
+            editor.controlTransform({
+              rate: Number(($event.target as HTMLSelectElement).value) as MotionPreview['rate'],
+            })
+          "
+        >
+          <option v-for="rate in MOTION_PREVIEW_RATES" :key="rate" :value="rate">
+            {{ rate }}×
+          </option>
+        </select></label
+      >
+      <div class="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          :name="preview.paused ? 'resumeTransform' : 'pauseTransform'"
+          @click="editor.controlTransform({ paused: !preview.paused })"
+          >{{ preview.paused ? msg.resumeRotation : msg.pauseRotation }}</Button
+        >
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          name="resetTransform"
+          @click="editor.controlTransform('reset')"
+          >{{ msg.resetRotation }}</Button
+        >
+      </div>
+    </div>
     <div class="flex flex-wrap gap-2">
       <Button
         type="button"

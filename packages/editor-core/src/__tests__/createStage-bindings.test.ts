@@ -1096,3 +1096,73 @@ it("labels process-only travel on text and the full material, isolating the stat
   handle.setMode(EditorMode.EDIT);
   expect(pending.size).toBe(0);
 });
+
+it("ignores a direct transform preview targeting a connection route", () => {
+  const { handle } = setup();
+  const { pending } = manualFrames();
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([
+    {
+      ...device(),
+      type: "connection_route",
+      geometryData: {
+        kind: "connection_route",
+        connectionId: "link",
+        mode: "orthogonal",
+        waypoints: [],
+        points: [
+          { x: 0, y: 0 },
+          { x: 100, y: 0 },
+        ],
+        clearance: 8,
+        leadLength: 16,
+      },
+    },
+  ]);
+  handle.setMotionPreview({
+    nodeId: "device",
+    scope: "rule",
+    paused: false,
+    rate: 1,
+    transform: {
+      kind: "opacity",
+      target: "whole",
+      enabled: true,
+      periodMs: 1000,
+      alternate: true,
+      min: 0,
+      max: 1,
+    },
+  });
+  expect(
+    handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Line>("Line")!.getAbsoluteOpacity(),
+  ).toBe(1);
+  expect(pending.size).toBe(0);
+});
+
+it("isolates paused and static instances while the other stage keeps breathing", () => {
+  const first = setup().handle,
+    second = setup().handle;
+  const { frame, pending } = manualFrames();
+  const node = device();
+  node.motion = {
+    transform: { kind: "breathe", enabled: true, periodMs: 2000, target: "body", alternate: true },
+  };
+  for (const handle of [first, second]) {
+    handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+    handle.setNodes([node]);
+    handle.setMode(EditorMode.DISPLAY);
+  }
+  const opacity = (handle: typeof first) =>
+    handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.getAbsoluteOpacity();
+  frame(0);
+  frame(500);
+  first.setMotionPaused(true);
+  frame(1000);
+  expect(opacity(first)).toBeCloseTo(0.7);
+  expect(opacity(second)).toBeCloseTo(0.4);
+  first.setMode(EditorMode.EDIT);
+  expect(opacity(first)).toBe(1);
+  second.destroy();
+  expect(pending.size).toBe(0);
+});

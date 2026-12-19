@@ -266,9 +266,15 @@ export function createRotationEditor(
 ) {
   let draft: Draft | null = null;
   let lastNumericSample = 0;
-  let transformPreview = false;
+  let transformPreview: MotionPreview | null = null;
   let quickPreview = false;
   const listeners = new Set<() => void>();
+  function showTransform(next: MotionPreview | null, reset = false) {
+    if (reset) project(null);
+    transformPreview = next;
+    project(next);
+    for (const listener of listeners) listener();
+  }
   function update(next: Draft | null, action?: "trigger" | "stop") {
     const rule = next && decode(next);
     if (next?.preview && rule && !next.leaving) {
@@ -300,7 +306,7 @@ export function createRotationEditor(
     },
     open(nodeId: string, saved?: RotationRule) {
       if (quickPreview || transformPreview) project(null);
-      transformPreview = false;
+      transformPreview = null;
       quickPreview = false;
       update({
         nodeId,
@@ -314,13 +320,18 @@ export function createRotationEditor(
       if (draft) return;
       if (transform) {
         quickPreview = false;
-        project({ nodeId, transform, paused: false, rate: 1, scope: "rule" }, "trigger");
-      } else if (transformPreview) project(null);
-      transformPreview = !!transform;
+        showTransform({ nodeId, transform, paused: false, rate: 1, scope: "rule" }, true);
+      } else if (transformPreview?.nodeId === nodeId) showTransform(null);
+    },
+    getTransformPreview: () => transformPreview,
+    controlTransform(options: Partial<Pick<MotionPreview, "scope" | "paused" | "rate">> | "reset") {
+      if (!transformPreview) return;
+      if (options === "reset") showTransform(transformPreview, true);
+      else showTransform({ ...transformPreview, ...options });
     },
     previewSpeed(nodeId: string, rotation: RotationRule | null) {
       if (draft) return;
-      if (rotation?.enabled) transformPreview = false;
+      if (rotation?.enabled && transformPreview) showTransform(null);
       if (rotation?.enabled)
         project({
           nodeId,
@@ -394,6 +405,7 @@ export function createRotationEditor(
     },
     close,
     documentChanged(event: DocumentChangeEvent): boolean {
+      if (transformPreview) showTransform(null);
       if (!draft) return false;
       const node = event.document.nodes.find((item) => item.id === draft?.nodeId);
       if (

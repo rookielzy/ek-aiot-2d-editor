@@ -22,6 +22,7 @@ import {
   ROTATION_RETRIGGERS,
   ROTATION_TIMING_LIMITS,
   DEFAULT_ROTATION_TIMING,
+  transformBounds,
   supportsBodyTransform,
   type BodyTransform,
   type RotationTiming,
@@ -1369,30 +1370,30 @@ function parseTiming(value: JsonValue, path: string): RotationTiming {
 function parseTransform(value: JsonValue, path: string): BodyTransform {
   if (!isJsonObject(value)) invalidType(path, "object");
   const field = (key: string) => requireField(value, key, path);
-  const number = (key: string, min = -Number.MAX_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER) =>
-    requireNumberInRange(field(key), pathKey(path, key), min, max);
+  const number = (key: string, opacityMin?: number) =>
+    requireNumberInRange(field(key), pathKey(path, key), ...transformBounds(key, opacityMin));
   const kind = field("kind");
   const target = field("target");
   if (target !== "whole" && target !== "body") invalidValue(pathKey(path, "target"), "body|whole");
   const common = {
     enabled: requireBoolean(field("enabled"), pathKey(path, "enabled")),
     target,
-    periodMs: number("periodMs", 1),
+    periodMs: number("periodMs"),
     alternate: requireBoolean(field("alternate"), pathKey(path, "alternate")),
   } as const;
   const keys = ["kind", ...Object.keys(common)];
   if (kind === "opacity") {
     motionObject(value, path, [...keys, "min", "max"]);
-    const min = number("min", 0, 1);
-    return { ...common, kind, min, max: number("max", min, 1) };
+    const min = number("min");
+    return { ...common, kind, min, max: number("max", min) };
   }
   if (kind === "scale") {
     motionObject(value, path, [...keys, "x", "y", "uniform", "pivotX", "pivotY"]);
     return {
       ...common,
       kind,
-      x: number("x", 0),
-      y: number("y", 0),
+      x: number("x"),
+      y: number("y"),
       uniform: requireBoolean(field("uniform"), pathKey(path, "uniform")),
       pivotX: number("pivotX"),
       pivotY: number("pivotY"),

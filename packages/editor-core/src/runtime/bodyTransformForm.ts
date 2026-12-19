@@ -1,4 +1,4 @@
-import type { BodyTransform } from "../types/schema";
+import { transformBounds, type BodyTransform } from "../types/schema";
 
 export function transformFields(rule?: BodyTransform) {
   const move = rule?.kind === "move" ? rule : undefined;
@@ -52,7 +52,6 @@ export function transformForm(values: Values, labels: Labels, enabled = true) {
     alternate: kind === "breathe" || values.alternate === "yes",
   };
   let rule: BodyTransform;
-  let valid = common.periodMs >= 1;
   if (kind === "move") {
     add("space", "relative", "absolute");
     add("fromX");
@@ -84,18 +83,16 @@ export function transformForm(values: Values, labels: Labels, enabled = true) {
       pivotX: Number(values.pivotX),
       pivotY: Number(values.pivotY),
     };
-    valid = valid && rule.x >= 0 && rule.y >= 0;
   } else if (kind === "opacity") {
     add("min");
     add("max");
     rule = { ...common, kind, min: Number(values.min), max: Number(values.max) };
-    valid = valid && rule.min >= 0 && rule.min <= rule.max && rule.max <= 1;
   } else rule = { ...common, kind };
-  valid =
-    valid &&
-    controls.every(
-      ({ key, choices }) =>
-        choices || (values[key].trim() && Math.abs(Number(values[key])) <= Number.MAX_SAFE_INTEGER),
-    );
+  const valid = controls.every(({ key, choices }) => {
+    if (choices) return true;
+    const value = Number(values[key]);
+    const [min, max] = transformBounds(key, Number(values.min));
+    return values[key].trim() && value >= min && value <= max;
+  });
   return { controls, rule: valid ? rule : null };
 }

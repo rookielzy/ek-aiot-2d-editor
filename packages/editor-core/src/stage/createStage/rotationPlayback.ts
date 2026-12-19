@@ -145,7 +145,7 @@ export function createRotationPlayback(
         badge(
           uiLayer,
           { x: 12, y: hasIllustration ? 46 : 12 },
-          (messages.rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh).kind,
+          (messages.rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh).illustrated,
           "transform-illustration",
         ),
       );
