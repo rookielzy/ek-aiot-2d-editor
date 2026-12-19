@@ -1,3 +1,4 @@
+import { DEFAULT_ROTATION_TIMING, type RotationTiming } from "../types/schema";
 import Konva from "konva";
 import { createDefaultCanvasConfig } from "../headless";
 import { onTestFinished, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,7 +23,9 @@ function setup(withCommit = true) {
     onBindingSelectionChange = vi.fn(),
     onBindingPositionCommit = vi.fn(),
     onNodesVisualPatch = vi.fn();
+  const onRotationEnd = vi.fn();
   const handle = createStage(container, {
+    onRotationEnd,
     onSelectionChange,
     onBindingSelectionChange,
     onBindingPositionCommit: withCommit ? onBindingPositionCommit : undefined,
@@ -41,6 +44,7 @@ function setup(withCommit = true) {
     );
   mouse("mouseenter");
   return {
+    onRotationEnd,
     handle,
     text,
     hit,
@@ -756,4 +760,121 @@ describe("Stage measurement points", () => {
     handle.setMode(EditorMode.DISPLAY);
     expect(text.text()).toBe("[42]");
   });
+});
+
+function trial(options: Partial<RotationTiming>) {
+  const { handle, onRotationEnd } = setup();
+  const clock = manualFrames();
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  const preview = {
+    scope: "rule",
+    nodeId: "device",
+    paused: false,
+    rate: 1,
+    rotation: {
+      enabled: true,
+      rpm: 60,
+      direction: "clockwise",
+      pivotX: 50,
+      pivotY: 50,
+      timing: { ...DEFAULT_ROTATION_TIMING, ...options },
+    },
+  } as const;
+  handle.setMotionPreview(preview);
+  const angle = () =>
+    handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation();
+  clock.frame(0);
+  return { ...clock, handle, angle, preview, onRotationEnd };
+}
+
+it.each(["restart", "ignore"] as const)(
+  "pauses a finite trial, handles %s and releases the clock on completion",
+  (retrigger) => {
+    const { handle, onRotationEnd, frame, angle, preview, pending } = trial({
+      iterations: 1,
+      retrigger,
+      delayMs: 100,
+      easing: "quadratic",
+    });
+    frame(350);
+    expect(angle()).toBe(22.5);
+    handle.setMotionPreview({ ...preview, paused: true });
+    frame(5000);
+    expect(angle()).toBe(22.5);
+    handle.setMotionPreview(preview, "trigger");
+    expect(angle()).toBe(retrigger === "restart" ? 0 : 22.5);
+    frame(6000);
+    frame(7100);
+    expect(angle()).toBe(360);
+    expect(onRotationEnd.mock.calls).toEqual([["device", "completed"]]);
+    expect(pending.size).toBe(0);
+    handle.setMotionPreview(preview, "trigger");
+    expect(angle()).toBe(0);
+    handle.setMotionPreview(null);
+    expect(pending.size).toBe(0);
+  },
+);
+
+it.each([
+  ["hold", 90, 90],
+  ["reset", 0, 0],
+  ["position", 270, 270],
+  ["cycle", 180, 360],
+  ["transition", 225, 360],
+  ["decelerate", 157.5, 180],
+] as const)("stops via %s without reporting completion", (stop, mid, end) => {
+  const { handle, frame, angle, preview, pending, onRotationEnd } = trial({
+    stop,
+    stopPercent: 75,
+    stopMs: 500,
+  });
+  frame(250);
+  handle.setMotionPreview(preview, "stop");
+  frame(500);
+  expect(angle()).toBeCloseTo(mid);
+  frame(1000);
+  expect(angle()).toBeCloseTo(end);
+  expect(pending.size).toBe(0);
+  expect(onRotationEnd.mock.calls).toEqual([["device", "stopped"]]);
+  handle.setMotionPreview(preview, "trigger");
+  frame(1200);
+  frame(1450);
+  expect(angle()).toBeCloseTo(90);
+});
+
+it("interrupts a normal coast immediately on feedback loss and clears its pending frame", () => {
+  const { handle, onRotationEnd } = setup();
+  const { frame, pending } = manualFrames();
+  const node = device();
+  node.motion = {
+    rotation: {
+      enabled: true,
+      rpm: 60,
+      direction: "clockwise",
+      pivotX: 50,
+      pivotY: 50,
+      feedback: { propertyId: "run", running: true },
+      timing: { ...DEFAULT_ROTATION_TIMING, stop: "decelerate" },
+    },
+  };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const angle = () =>
+    handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation();
+  const send = (run: boolean | null) => handle.setBindingValues({}, { device: { run } });
+  send(true);
+  frame(0);
+  frame(250);
+  send(false);
+  frame(500);
+  expect(angle()).toBeCloseTo(157.5);
+  send(null);
+  expect(pending.size).toBe(0);
+  expect(onRotationEnd.mock.calls).toEqual([["device", "interrupted"]]);
+  send(true);
+  frame(9000);
+  frame(9250);
+  expect(angle()).toBeCloseTo(90);
+  handle.destroy();
+  expect(pending.size).toBe(0);
 });

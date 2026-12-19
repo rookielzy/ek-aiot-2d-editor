@@ -37,6 +37,7 @@ export interface EditBindingOverlaysPayload {
 }
 
 export interface CreateStageOptions {
+  onRotationEnd?: (nodeId: string, reason: "completed" | "stopped" | "interrupted") => void;
   mode?: EditorModeValue;
   uiTheme?: StageUiTheme;
   uiMessages?: StageUiMessages;
@@ -167,7 +168,7 @@ export interface StageHandle {
   /** Pause motion for this display session only. Telemetry continues to update. */
   setMotionPaused: (paused: boolean) => void;
   /** Temporary edit-mode projection. Pass null to restore the design. */
-  setMotionPreview: (preview: MotionPreview | null) => void;
+  setMotionPreview: (preview: MotionPreview | null, action?: "trigger" | "stop") => void;
   setTool: (tool: EditorToolValue) => void;
   setSize: (size: StageSize) => void;
   setCanvasConfig: (canvas: CanvasConfig) => void;

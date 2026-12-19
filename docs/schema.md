@@ -21,6 +21,29 @@ v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-an
 
 旋转规则包含 `enabled` 布尔开关、`direction`（`clockwise` 或 `counterclockwise`）、非负转速 `rpm`（0 表示静止，上限为 JS 最大安全整数）以及以主体左上角为起点的 `pivotX` 和 `pivotY`（各为 0–100 的百分数）。删除规则后省略该矩形的 `motion`。播放时间、暂停状态和当前角度不入文档。使用示例见[矩形示意旋转](./interactions.md#矩形示意旋转)。
 
+固定转速规则可选配 `rotation.timing`。省略时从零开始匀速无限旋转。所有速度单位换算为 `rpm` 保存，单位选择仅在抽屉内生效。以下示例从第一圈的 25% 开始，延迟后以双倍速播放两次，第二圈反向。
+
+```json
+{
+  "delayMs": 500,
+  "intervalMs": 250,
+  "rate": 2,
+  "initialPercent": 25,
+  "iterations": 2,
+  "alternate": true,
+  "easing": "linear",
+  "finish": "hold",
+  "stop": "hold",
+  "stopPercent": 0,
+  "stopMs": 500,
+  "retrigger": "restart"
+}
+```
+
+次数 `iterations` 为非负安全整数，0 表示无限。延迟和间隔为非负毫秒数，倍率和停止过渡时长为正数，百分数范围为 0–100。自然结束时 `finish` 可保持终帧或回到初始进度（`hold`、`reset`）。主动停止时 `stop` 可选保持、复位、减速、完成当前圈、指定位置、过渡到终态（`hold`、`reset`、`decelerate`、`cycle`、`position`、`transition`）。重复触发可重启或忽略（`restart`、`ignore`）。
+
+`easing` 支持 `linear`、`easeIn`、`easeOut`、`easeInOut`、`sine`、`quadratic`、`cubic`、`quartic`、`exponential`、`steps`（10 级）。初始进度按缓动前的时间计算。规则倍率同时缩放延迟、每圈时长、间隔和停止过渡。停止位置按整圈角度百分比计算。停止时长用于减速与过渡。所有时间和倍率上限均为 JS 最大安全整数。可从 `DEFAULT_ROTATION_TIMING` 复制完整默认值。配置 `timing` 时不能同时配置 `parameter`。
+
 可选的 `rotation.parameter` 指定控制参数。省略时使用固定转速 `rpm`。指定后仍保留基础字段，播放由参数决定。
 
 - `source: "constant"` 仅用于 `target: "angle"`，`value` 为相对设计姿态的固定角度。

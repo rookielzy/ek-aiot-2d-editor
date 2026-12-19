@@ -12,16 +12,23 @@ import type { BindingRuntimeValue, FeedbackIssues, NodeBindingValues } from "../
 import { rotationProperty } from "../../types/schema";
 import type { CanvasConfig, NodeInstance, RotationRule } from "../../types/schema";
 import type { NodeRenderRef, StageUiMessages } from "../types";
-import type { MotionPreview } from "./publicTypes";
+import { rotationSample, rotationStop } from "../../runtime/rotationTiming";
+import type { CreateStageOptions, MotionPreview } from "./publicTypes";
 
 interface Body {
   render: NodeRenderRef;
   rule: RotationRule;
   state: RotationState;
   awaitingFrame: boolean;
+  released?: boolean;
+  elapsedMs: number;
+  stopping?: ReturnType<typeof rotationStop> & { elapsed: number };
+  ended?: "completed" | "stopped";
 }
 
-function needsRotationFrame(state: RotationState) {
+function needsRotationFrame({ state, ended, stopping }: Body) {
+  if (ended) return false;
+  if (stopping) return true;
   return state.remaining > 0 || (!state.angle && state.current !== 0);
 }
 
@@ -71,7 +78,10 @@ function restore(render: NodeRenderRef) {
   render.primaryShape.setAttrs({ x: 0, y: 0, offsetX: 0, offsetY: 0, rotation: 0 });
 }
 
-export function createRotationPlayback(uiLayer: Konva.Layer) {
+export function createRotationPlayback(
+  uiLayer: Konva.Layer,
+  onEnd?: CreateStageOptions["onRotationEnd"],
+) {
   // A material refresh keeps the same node snapshot. A new document replaces it.
   const bodies = new Map<NodeInstance, Body>();
   const targets = new Map<NodeInstance, FeedbackTarget>();
@@ -96,8 +106,9 @@ export function createRotationPlayback(uiLayer: Konva.Layer) {
     let hasIllustration = false;
     moving = false;
     const arrow = (rule: RotationRule) => (rule.direction === "clockwise" ? "↻" : "↺");
-    for (const { rule, state } of bodies.values()) {
-      if (needsRotationFrame(state)) moving = true;
+    for (const body of bodies.values()) {
+      const { rule, state } = body;
+      if (needsRotationFrame(body)) moving = true;
       if (rotationProperty(rule)) continue;
       hasIllustration = true;
       if (!state.angle) directions.add(arrow(rule));
@@ -156,14 +167,43 @@ export function createRotationPlayback(uiLayer: Konva.Layer) {
       target.marker.text(parts.join(" · "));
     }
     // A sibling may keep the shared clock alive during this device's outage.
+    const normalStop =
+      rule.feedback && evaluateRotationFeedback(rule.feedback, target?.value) === "stopped";
+    if (previous && normalStop && rule.timing) {
+      const body = { ...previous, render, released: true };
+      bodies.set(node, body);
+      render.primaryShape.setAttrs({
+        x: (node.visual.width * rule.pivotX) / 100,
+        y: (node.visual.height * rule.pivotY) / 100,
+        offsetX: (node.visual.width * rule.pivotX) / 100,
+        offsetY: (node.visual.height * rule.pivotY) / 100,
+        rotation: body.state.degrees,
+      });
+      control(node, "stop");
+      return;
+    }
     const awaitingFrame = previous?.awaitingFrame ?? !!target;
     const frame = evaluateRotation(canvas, projected, 0, target?.value, target?.numeric);
     if (!frame) {
+      if (previous && !previous.ended && previous.rule.timing) onEnd?.(node.id, "interrupted");
       if (bodies.delete(node)) restore(render);
       return;
     }
+    if (previous?.released) previous = undefined;
     const state = retargetRotation(rule, frame.parameter?.value ?? rule.rpm, previous?.state);
-    bodies.set(node, { render, rule, state, awaitingFrame });
+    const changed =
+      previous && JSON.stringify(rule.timing) !== JSON.stringify(previous.rule.timing);
+    const body: Body = {
+      render,
+      rule,
+      state,
+      awaitingFrame,
+      elapsedMs: changed ? 0 : (previous?.elapsedMs ?? 0),
+      stopping: changed ? undefined : previous?.stopping,
+      ended: changed ? undefined : previous?.ended,
+    };
+    if (rule.timing && (!previous || changed)) state.degrees = frame.degrees;
+    bodies.set(node, body);
     render.primaryShape.setAttrs({
       x: frame.pivotX,
       y: frame.pivotY,
@@ -186,7 +226,8 @@ export function createRotationPlayback(uiLayer: Konva.Layer) {
       if (value !== undefined) target.received = true;
       const previous = bodies.get(node);
       apply(node, node, target.render, previous);
-      if (target.numericId || !!previous !== bodies.has(node)) changed = true;
+      if (target.numericId || node.motion?.rotation.timing || !!previous !== bodies.has(node))
+        changed = true;
     }
     if (changed) {
       updateLegend();
@@ -250,16 +291,60 @@ export function createRotationPlayback(uiLayer: Konva.Layer) {
     updateLegend();
   }
 
+  function control(node: NodeInstance, action: "trigger" | "stop") {
+    const body = bodies.get(node);
+    if (!body || body.rule.parameter) return;
+    if (action === "trigger") {
+      if (!body.ended && body.rule.timing?.retrigger === "ignore") return;
+      body.stopping = undefined;
+      body.elapsedMs = 0;
+      body.ended = undefined;
+      body.state.degrees = rotationSample(body.rule, 0).degrees;
+      body.render.primaryShape.rotation(body.state.degrees);
+    } else {
+      if (body.ended || body.stopping) return;
+      body.stopping = {
+        ...rotationStop(body.rule, body.elapsedMs, body.state.degrees),
+        elapsed: 0,
+      };
+      advanceStop(node, body, 0);
+    }
+    moving = Array.from(bodies.values()).some(needsRotationFrame);
+  }
+
+  function advanceStop(node: NodeInstance, body: Body, ms: number) {
+    const stop = body.stopping!;
+    stop.elapsed += ms;
+    const progress = stop.duration ? Math.min(1, stop.elapsed / stop.duration) : 1;
+    body.state.degrees = stop.at(progress);
+    body.render.primaryShape.rotation(body.state.degrees);
+    if (progress === 1) {
+      body.stopping = undefined;
+      body.ended = "stopped";
+      onEnd?.(node.id, body.ended);
+    }
+  }
+
   function advance(seconds: number) {
     if (!moving) return false;
     moving = false;
-    for (const body of bodies.values()) {
+    for (const [node, body] of bodies) {
       if (body.awaitingFrame) body.awaitingFrame = false;
-      else if (needsRotationFrame(body.state)) {
-        advanceRotation(body.state, seconds);
+      else if (needsRotationFrame(body)) {
+        const ms = seconds * 1000 * (body.rule.timing?.rate ?? 1);
+        if (body.stopping) advanceStop(node, body, ms);
+        else if (body.rule.timing) {
+          body.elapsedMs += ms;
+          const sample = rotationSample(body.rule, body.elapsedMs);
+          body.state.degrees = sample.degrees;
+          if (sample.completed) {
+            body.ended = "completed";
+            onEnd?.(node.id, body.ended);
+          }
+        } else advanceRotation(body.state, seconds);
         body.render.primaryShape.rotation(body.state.degrees);
       }
-      if (needsRotationFrame(body.state)) moving = true;
+      if (needsRotationFrame(body)) moving = true;
     }
     return !moving;
   }
@@ -272,5 +357,5 @@ export function createRotationPlayback(uiLayer: Konva.Layer) {
     moving = false;
   }
 
-  return { sync, updateReadings, advance, isMoving: () => moving, clear };
+  return { control, sync, updateReadings, advance, isMoving: () => moving, clear };
 }

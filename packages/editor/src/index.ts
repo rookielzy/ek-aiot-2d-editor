@@ -104,6 +104,8 @@ export {
   evaluateRotation,
   type CanvasPurpose,
   type RotationRule,
+  type RotationTiming,
+  DEFAULT_ROTATION_TIMING,
   type RotationFeedback,
   evaluateRotationFeedback,
   createUpdateCanvasUnderlayCommand,

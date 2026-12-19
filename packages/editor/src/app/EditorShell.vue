@@ -172,8 +172,8 @@ const emit = defineEmits<{
 }>();
 
 const stageHandle = ref<StageHandle | null>(null);
-const rotationEditor = createRotationEditor((preview) =>
-  stageHandle.value?.setMotionPreview(preview),
+const rotationEditor = createRotationEditor((preview, action) =>
+  stageHandle.value?.setMotionPreview(preview, action),
 );
 provide(rotationEditorKey, rotationEditor);
 const leftPanelView = ref<"resources" | "data">("resources");

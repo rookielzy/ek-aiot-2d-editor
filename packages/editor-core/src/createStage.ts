@@ -402,6 +402,7 @@ export function createStage(
   });
 
   const runtimeDisplay = createRuntimeDisplay({
+    onRotationEnd: options.onRotationEnd,
     uiLayer,
     getCanvas: () => canvasConfig,
     getUiMessages: ui.getUiMessages,

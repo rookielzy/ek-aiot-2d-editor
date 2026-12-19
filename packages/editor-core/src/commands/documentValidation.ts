@@ -16,6 +16,10 @@ import {
   ConnectionPortRole,
   EditorSchemaVersion,
   ROTATION_LIMITS,
+  ROTATION_EASINGS,
+  ROTATION_STOPS,
+  DEFAULT_ROTATION_TIMING,
+  type RotationTiming,
 } from "../types/schema";
 import type {
   CanvasConfig,
@@ -1326,10 +1330,40 @@ function parseParameter(value: JsonValue, path: string): RotationParameter {
   return { source, target, propertyId, followMs, inputStart, inputEnd, outputStart, outputEnd };
 }
 
+function parseTiming(value: JsonValue, path: string): RotationTiming {
+  const fields = motionObject(value, path, Object.keys(DEFAULT_ROTATION_TIMING));
+  const field = (key: keyof RotationTiming) => requireField(fields, key, path);
+  function choice<const T extends string>(key: keyof RotationTiming, options: readonly T[]): T {
+    const raw = field(key);
+    return (
+      options.find((item) => item === raw) ?? invalidValue(pathKey(path, key), options.join("|"))
+    );
+  }
+  const number = (key: keyof RotationTiming, max = Number.MAX_SAFE_INTEGER, min = 0) =>
+    requireNumberInRange(field(key), pathKey(path, key), min, max);
+  const iterations = number("iterations");
+  if (!Number.isSafeInteger(iterations)) invalidValue(pathKey(path, "iterations"), "integer");
+  return {
+    iterations,
+    delayMs: number("delayMs"),
+    intervalMs: number("intervalMs"),
+    rate: number("rate", Number.MAX_SAFE_INTEGER, Number.MIN_VALUE),
+    initialPercent: number("initialPercent", 100),
+    alternate: requireBoolean(field("alternate"), pathKey(path, "alternate")),
+    easing: choice("easing", ROTATION_EASINGS),
+    finish: choice("finish", ["hold", "reset"]),
+    stop: choice("stop", ROTATION_STOPS),
+    stopPercent: number("stopPercent", 100),
+    stopMs: number("stopMs", Number.MAX_SAFE_INTEGER, Number.MIN_VALUE),
+    retrigger: choice("retrigger", ["restart", "ignore"]),
+  };
+}
+
 function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance["motion"]> {
   const motion = motionObject(value, path, ["rotation"]);
   const base = pathKey(path, "rotation");
   const rule = motionObject(requireField(motion, "rotation", path), base, [
+    "timing",
     "feedback",
     "parameter",
     "enabled",
@@ -1340,12 +1374,16 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
   ]);
   const field = (key: string) => requireField(rule, key, base);
   const parameter = getField(rule, "parameter");
+  const timing = getField(rule, "timing");
+  if (timing !== undefined && parameter !== undefined)
+    invalidValue(pathKey(base, "timing"), "fixed rpm only");
   const feedback = getField(rule, "feedback");
   const direction = field("direction");
   if (direction !== "clockwise" && direction !== "counterclockwise")
     invalidValue(pathKey(base, "direction"), "clockwise|counterclockwise");
   return {
     rotation: {
+      ...(timing === undefined ? {} : { timing: parseTiming(timing, pathKey(base, "timing")) }),
       ...(parameter === undefined
         ? {}
         : { parameter: parseParameter(parameter, pathKey(base, "parameter")) }),

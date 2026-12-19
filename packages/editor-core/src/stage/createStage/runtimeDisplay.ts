@@ -17,11 +17,16 @@ import type {
 import { resolvePipeFlowVelocity } from "../../runtime/pipeFlow";
 import { createPlaybackClock } from "./playbackClock";
 import { formatBindingRuntimeText } from "../bindingText";
-import type { EditBindingOverlaysPayload, MotionPreview } from "./publicTypes";
+import type {
+  CreateStageOptions,
+  StageHandle,
+  EditBindingOverlaysPayload,
+  MotionPreview,
+} from "./publicTypes";
 import type { NodeRenderRef } from "../types";
 
 export interface RuntimeDisplayHandle {
-  setMotionPreview: (preview: MotionPreview | null) => void;
+  setMotionPreview: StageHandle["setMotionPreview"];
   setMotionPaused: (paused: boolean) => void;
   setBindingValues: (
     bindingValues: BindingValues,
@@ -43,6 +48,7 @@ function buildPipeFallbackKey(binding: PipeDataFieldBinding): string | null {
 }
 
 export function createRuntimeDisplay(params: {
+  onRotationEnd?: CreateStageOptions["onRotationEnd"];
   nodeIdToRender: Map<string, NodeRenderRef>;
   nodeIdToNode: Map<string, NodeInstance>;
   worldLayer: Konva.Layer;
@@ -68,7 +74,7 @@ export function createRuntimeDisplay(params: {
   );
 
   const movingFlowOverlays = new Map<Konva.Line, number>();
-  const rotation = createRotationPlayback(params.uiLayer);
+  const rotation = createRotationPlayback(params.uiLayer, params.onRotationEnd);
   const clock = createPlaybackClock((delta) => {
     const seconds = delta * (preview?.rate ?? 1);
     if (rotation.advance(seconds)) syncClock();
@@ -116,11 +122,16 @@ export function createRuntimeDisplay(params: {
     preview = null;
   }
 
-  function setMotionPreview(next: MotionPreview | null) {
+  function setMotionPreview(next: MotionPreview | null, action?: "trigger" | "stop") {
     if (destroyed || params.getMode() !== EditorMode.EDIT) return;
     if (preview && preview.nodeId !== next?.nodeId) clearPreview();
     preview = next;
     syncMotionState();
+    if (action && preview) {
+      const node = params.nodeIdToNode.get(preview.nodeId);
+      if (node) rotation.control(node, action);
+      syncClock();
+    }
     params.worldLayer.batchDraw();
     params.uiLayer.batchDraw();
   }

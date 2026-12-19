@@ -182,6 +182,22 @@ export function RotationDrawer({
                 )}
               </label>
             ))}
+            {fields.curve && (
+              <svg
+                viewBox="-2 -2 104 44"
+                className="h-20 w-full"
+                role="img"
+                aria-label={msg.rotationFeedback.easing}
+              >
+                <path d="M0 0 V40 H100" stroke="currentColor" opacity=".35" fill="none" />
+                <polyline
+                  points={fields.curve}
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  fill="none"
+                />
+              </svg>
+            )}
             {fields.error && <p role="alert">{fields.error}</p>}
             <label className="ek-editor-react__field">
               <FieldLabel>{msg.rotationDriver}</FieldLabel>
@@ -377,6 +393,28 @@ export function RotationDrawer({
               >
                 {preview.paused ? msg.resumeRotation : msg.pauseRotation}
               </Button>
+              {fields.fixed && (
+                <>
+                  <Button
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                    name="stopRotation"
+                    onClick={() => editor.control("stop")}
+                  >
+                    {msg.rotationFeedback.stopRotation}
+                  </Button>
+                  <Button
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                    name="triggerRotation"
+                    onClick={() => editor.control("trigger")}
+                  >
+                    {msg.rotationFeedback.triggerRotation}
+                  </Button>
+                </>
+              )}
               <Button
                 size="sm"
                 type="button"

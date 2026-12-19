@@ -177,6 +177,16 @@ function resume() {
             @input="editor.change({ [key]: ($event.target as HTMLInputElement).value })"
           />
         </label>
+        <svg
+          v-if="fields.curve"
+          viewBox="-2 -2 104 44"
+          class="h-20 w-full"
+          role="img"
+          :aria-label="msg.rotationFeedback.easing"
+        >
+          <path d="M0 0 V40 H100" stroke="currentColor" opacity=".35" fill="none" />
+          <polyline :points="fields.curve" stroke="currentColor" stroke-width="1.5" fill="none" />
+        </svg>
         <p v-if="fields.error" role="alert">{{ fields.error }}</p>
         <label :class="ui.fieldLabel"
           >{{ msg.rotationDriver }}
@@ -361,6 +371,24 @@ function resume() {
           @click="editor.play({ paused: !draft.preview.paused })"
           >{{ draft.preview.paused ? msg.resumeRotation : msg.pauseRotation }}</Button
         >
+        <template v-if="fields.fixed">
+          <Button
+            size="sm"
+            type="button"
+            variant="outline"
+            name="stopRotation"
+            @click="editor.control('stop')"
+            >{{ msg.rotationFeedback.stopRotation }}</Button
+          >
+          <Button
+            size="sm"
+            type="button"
+            variant="outline"
+            name="triggerRotation"
+            @click="editor.control('trigger')"
+            >{{ msg.rotationFeedback.triggerRotation }}</Button
+          >
+        </template>
         <Button
           size="sm"
           type="button"

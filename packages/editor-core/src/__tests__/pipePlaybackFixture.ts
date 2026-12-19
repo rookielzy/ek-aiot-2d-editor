@@ -295,6 +295,38 @@ export async function verifyRotation(
   expect(read().nodes[0]?.motion?.rotation.enabled).toBe(false);
   await click("rotationEnabled");
   await click("editRotation");
+  await set("speedUnit", "rps");
+  expect(control("rpm").value).toBe("0.25");
+  await set("speedUnit", "seconds");
+  expect(control("rpm").value).toBe("4");
+  await set("rpm", "2");
+  await set("timingMode", "custom");
+  await set("repeat", "count");
+  await set("iterations", "2");
+  await set("alternate", "yes");
+  await set("easing", "quadratic");
+  await set("delayMs", "250");
+  await set("stop", "position");
+  await set("stopPercent", "75");
+  await click("previewRotation");
+  frame(9000);
+  frame(10250);
+  expect(angle()).toBeCloseTo(-90);
+  await click("stopRotation");
+  expect(angle()).toBe(-270);
+  await click("triggerRotation");
+  expect(angle()).toBe(0);
+  await click("applyRotation");
+  expect(read().nodes[0]?.motion?.rotation).toMatchObject({
+    rpm: 30,
+    timing: { iterations: 2, alternate: true, easing: "quadratic", delayMs: 250 },
+  });
+  await click("editRotation");
+  expect(control("stopPercent").value).toBe("75");
+  await click("cancelRotation");
+  await run(() => history.undo());
+  expect(read().nodes[0]?.motion?.rotation).toEqual(saved);
+  await click("editRotation");
   await set("rpm", "22");
   await click("previewRotation");
   await click("cancelRotation");

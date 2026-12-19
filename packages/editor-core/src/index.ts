@@ -48,6 +48,7 @@ export {
   PipeFlowSpeedMode,
   rotationProperty,
   ROTATION_LIMITS,
+  DEFAULT_ROTATION_TIMING,
 } from "./types/schema";
 
 export type {
@@ -73,6 +74,7 @@ export type {
   CanvasGridConfig,
   CanvasPurpose,
   RotationRule,
+  RotationTiming,
   RotationParameter,
   RotationFeedback,
   CanvasSnappingConfig,

@@ -251,7 +251,7 @@ function ReactEditorShellContent({
   const shellMode = mode ?? snapshot.mode;
   const stageRef = useRef<StageHandle | null>(null);
   const [rotationEditor] = useState(() =>
-    createRotationEditor((preview) => stageRef.current?.setMotionPreview(preview)),
+    createRotationEditor((preview, action) => stageRef.current?.setMotionPreview(preview, action)),
   );
   const shellRoot = useRef<HTMLDivElement>(null);
   const narrowShell = useRef(false);

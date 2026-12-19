@@ -165,8 +165,61 @@ export function rotationProperty(rule?: RotationRule) {
   return rule?.parameter?.source === "constant" ? undefined : rule?.parameter?.propertyId;
 }
 
+export const ROTATION_EASINGS = [
+  "linear",
+  "easeIn",
+  "easeOut",
+  "easeInOut",
+  "sine",
+  "quadratic",
+  "cubic",
+  "quartic",
+  "exponential",
+  "steps",
+] as const;
+export const ROTATION_STOPS = [
+  "hold",
+  "reset",
+  "decelerate",
+  "cycle",
+  "position",
+  "transition",
+] as const;
+
+export type RotationTiming = {
+  delayMs: number;
+  intervalMs: number;
+  rate: number;
+  initialPercent: number;
+  /** Zero means unlimited. Each leg counts once. */
+  iterations: number;
+  alternate: boolean;
+  easing: (typeof ROTATION_EASINGS)[number];
+  finish: "hold" | "reset";
+  stop: (typeof ROTATION_STOPS)[number];
+  stopPercent: number;
+  stopMs: number;
+  retrigger: "restart" | "ignore";
+};
+
+export const DEFAULT_ROTATION_TIMING: Readonly<RotationTiming> = Object.freeze({
+  delayMs: 0,
+  intervalMs: 0,
+  rate: 1,
+  initialPercent: 0,
+  iterations: 0,
+  alternate: false,
+  easing: "linear",
+  finish: "hold",
+  stop: "hold",
+  stopPercent: 0,
+  stopMs: 500,
+  retrigger: "restart",
+});
+
 /** One B01 rule on the shape body. Pivots are local percentages. */
 export type RotationRule = {
+  timing?: RotationTiming;
   /** Omitted for the original fixed rpm rule. */
   parameter?: RotationParameter;
   feedback?: RotationFeedback;

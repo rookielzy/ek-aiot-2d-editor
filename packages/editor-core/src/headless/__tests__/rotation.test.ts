@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
+import { DEFAULT_ROTATION_TIMING } from "../../types/schema";
 import type { RotationFeedback } from "../../types/schema";
 import {
   createHeadlessEditor,
@@ -252,5 +253,90 @@ it("locates invalid ranges and types and rejects overshooting easing on import",
     );
     if (result.ok) throw new Error("Expected an invalid parameter");
     expect(result.error).toContain("nodes[0].motion.rotation." + path);
+  }
+});
+
+it("round trips a timed rotation as one undoable edit and rejects invalid timing", () => {
+  const editor = setup();
+  const timing = {
+    delayMs: 500,
+    intervalMs: 250,
+    rate: 2,
+    initialPercent: 25,
+    iterations: 2,
+    alternate: true,
+    easing: "linear",
+    finish: "hold",
+    stop: "hold",
+    stopPercent: 0,
+    stopMs: 500,
+    retrigger: "restart",
+  } as const;
+  const rule = { ...rotation, timing };
+  expect(editor.execute(createSetRotationRuleCommand("device", rule)).status).toBe("changed");
+  editor.undo();
+  expect(editor.exportDocument().nodes[0]?.motion).toBeUndefined();
+  editor.redo();
+  const parsed = parseEditorDocumentJson(JSON.stringify(editor.exportDocument()));
+  expect(parsed.ok && parsed.value.nodes[0]?.motion?.rotation).toEqual(rule);
+  for (const patch of [
+    { iterations: 1.5 },
+    { delayMs: -1 },
+    { rate: 0 },
+    { initialPercent: 101 },
+    { easing: "script" },
+    { extra: 1 },
+  ]) {
+    const doc = structuredClone(editor.exportDocument());
+    Object.assign(doc.nodes[0]!.motion!.rotation.timing!, patch);
+    expect(parseEditorDocumentJson(JSON.stringify(doc)).ok).toBe(false);
+  }
+});
+
+it("samples delayed alternating legs and holds the last frame through the gap", () => {
+  const doc = setup().exportDocument();
+  doc.canvas.motion = { purpose: "process" };
+  const node = device();
+  const timing = {
+    ...DEFAULT_ROTATION_TIMING,
+    delayMs: 500,
+    intervalMs: 250,
+    rate: 2,
+    initialPercent: 25,
+    iterations: 2,
+    alternate: true,
+  };
+  node.motion = { rotation: { ...rotation, rpm: 60, timing } };
+  const at = (seconds: number) => evaluateRotation(doc.canvas, node, seconds)?.degrees;
+  expect([0, 0.25, 0.375, 0.625, 0.7, 0.75, 1, 1.25, 50].map(at)).toEqual([
+    -90, -90, -180, -360, -360, 0, 180, 360, 360,
+  ]);
+  timing.finish = "reset";
+  expect(at(50)).toBe(-90);
+  node.motion.rotation.rpm = 0;
+  expect(at(50)).toBe(-90);
+});
+
+it("applies time curves to a fixed-speed turn at quarter time", () => {
+  const doc = setup().exportDocument();
+  const node = device();
+  const samples = {
+    linear: 90,
+    easeIn: 27.40337,
+    easeOut: 137.76604,
+    easeInOut: 56.25,
+    sine: 52.72078,
+    quadratic: 22.5,
+    cubic: 5.625,
+    quartic: 1.40625,
+    exponential: 1.98874,
+    steps: 72,
+  };
+  for (const easing of Object.keys(samples) as (keyof typeof samples)[]) {
+    node.motion = { rotation: { ...rotation, timing: { ...DEFAULT_ROTATION_TIMING, easing } } };
+    expect(
+      evaluateRotation({ ...doc.canvas, motion: { purpose: "process" } }, node, 1)?.degrees,
+      easing,
+    ).toBeCloseTo(-samples[easing], 4);
   }
 });
