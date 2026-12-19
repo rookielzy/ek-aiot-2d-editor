@@ -4,13 +4,7 @@ export {
   parsePipeFlowValues,
 } from "./data-sources/pipeFlow";
 export { transformFields, transformForm } from "./runtime/bodyTransformForm";
-export {
-  editStyle,
-  styleFields,
-  styleForm,
-  moveStyle,
-  type StyleFields,
-} from "./runtime/styleForm";
+export { editStyle, styleRows, styleForm, moveStyle, type StyleFields } from "./runtime/styleForm";
 export { evaluateStyleRules } from "./runtime/styleRules";
 export { evaluateBodyTransform } from "./runtime/bodyTransform";
 export { createStage } from "./createStage";

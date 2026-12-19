@@ -2,7 +2,7 @@
 import { shallowRef, computed, inject, onBeforeUnmount } from "vue";
 import {
   getNodeDeviceBinding,
-  styleFields,
+  styleRows,
   styleForm,
   moveStyle,
   editStyle,
@@ -25,9 +25,16 @@ const bound = computed(
   () => !!getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id),
 );
 const editor = inject(rotationEditorKey)!;
-const rows = shallowRef(props.node.motion?.styles?.map(styleFields) ?? []);
-const form = computed(() => styleForm(rows.value, l.value, bound.value));
+const rows = shallowRef(styleRows(props.node.motion?.styles));
 const preview = shallowRef(editor.getStylePreview());
+const form = computed(() =>
+  styleForm(
+    rows.value,
+    l.value,
+    bound.value,
+    preview.value?.scope === "rule" ? preview.value.styles[0] : undefined,
+  ),
+);
 const unsubscribe = editor.subscribe(() => {
   preview.value = editor.getStylePreview();
 });
@@ -46,16 +53,8 @@ function update(next: StyleFields[]) {
   }
 }
 function play(index?: number) {
-  const { valid, rules, values } = form.value;
-  if (props.editable && valid)
-    editor.previewStyles({
-      nodeId: props.node.id,
-      styles: index === undefined ? rules : [{ ...rules[index]!, enabled: true }],
-      styleValues: values,
-      scope: index === undefined ? "object" : "rule",
-      rate: 1,
-      paused: false,
-    });
+  if (props.editable && form.value.valid)
+    editor.previewStyles(form.value.preview(props.node.id, index));
 }
 function save() {
   if (!props.editable || !form.value.valid) return;
@@ -108,73 +107,70 @@ function save() {
           l.remove
         }}</Button>
       </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div v-for="{ key, choices, color } in form.fields[i]" :key="key" class="min-w-0 text-xs">
-          <input
-            v-if="color && key !== 'second'"
-            type="checkbox"
-            :aria-label="l.styleEnabled + ' ' + l[key]"
-            :checked="!!row[key]"
-            @change="
-              update(
-                editStyle(
-                  rows,
-                  i,
-                  key,
-                  ($event.target as HTMLInputElement).checked ? '#16a34a' : '',
-                ),
-              )
-            "
-          />
-          <label
-            >{{ l[key] }}
-            <select
-              v-if="choices"
-              :class="ui.select"
-              :name="'style-' + key + '-' + i"
-              :value="row[key]"
-              @change="update(editStyle(rows, i, key, ($event.target as HTMLSelectElement).value))"
-            >
-              <option v-for="option in choices" :key="option" :value="option">
-                {{ l[option] }}
-              </option>
-            </select>
+      <details open>
+        <summary class="cursor-pointer text-xs">{{ l.condition }} · {{ row.propertyId }}</summary>
+        <div class="grid grid-cols-2 gap-2">
+          <div v-for="{ key, choices, color } in form.fields[i]" :key="key" class="min-w-0 text-xs">
             <input
-              v-else-if="!color || row[key]"
-              :class="ui.input"
-              :type="color ? 'color' : 'text'"
-              :name="'style-' + key + '-' + i"
-              :value="row[key]"
-              @input="update(editStyle(rows, i, key, ($event.target as HTMLInputElement).value))"
+              v-if="color && key !== 'second'"
+              type="checkbox"
+              :aria-label="l.styleEnabled + ' ' + l[key]"
+              :checked="!!row[key]"
+              @change="
+                update(
+                  editStyle(
+                    rows,
+                    i,
+                    key,
+                    ($event.target as HTMLInputElement).checked ? '#16a34a' : '',
+                  ),
+                )
+              "
             />
-          </label>
+            <label
+              >{{ l[key] }}
+              <select
+                v-if="choices"
+                :class="ui.select"
+                :name="'style-' + key + '-' + i"
+                :value="row[key]"
+                @change="
+                  update(editStyle(rows, i, key, ($event.target as HTMLSelectElement).value))
+                "
+              >
+                <option v-for="option in choices" :key="option" :value="option">
+                  {{ l[option] }}
+                </option>
+              </select>
+              <input
+                v-else-if="!color || row[key]"
+                :class="ui.input"
+                :type="color ? 'color' : 'text'"
+                :name="'style-' + key + '-' + i"
+                :value="row[key]"
+                @input="update(editStyle(rows, i, key, ($event.target as HTMLInputElement).value))"
+              />
+            </label>
+          </div>
         </div>
-      </div>
+      </details>
       <p data-style-decisions="" class="break-words text-xs">
         {{ l.simulated }} · {{ form.reasons[i] }}
       </p>
-      <Button size="sm" variant="outline" :disabled="!form.valid" @click="play(i)">{{
-        l.solo
-      }}</Button>
+      <Button
+        size="sm"
+        variant="outline"
+        :disabled="!form.valid"
+        :name="'soloStyle-' + i"
+        @click="play(i)"
+        >{{ l.solo }}</Button
+      >
     </section>
     <p v-if="!form.valid" role="alert">{{ l.invalidStyles }}</p>
     <div class="flex flex-wrap gap-1">
-      <Button
-        name="addStyle"
-        size="sm"
-        variant="outline"
-        @click="
-          update([
-            ...rows,
-            {
-              ...styleFields(),
-              name: l.styles + ' ' + (rows.length + 1),
-              simulated: rows.find((r) => r.propertyId === 'run')?.simulated ?? 'true',
-            },
-          ])
-        "
-        >{{ l.addStyle }}</Button
-      >
+      <Button name="addStyle" size="sm" variant="outline" @click="update(form.add())">{{
+        l.addStyle
+      }}</Button>
       <Button
         v-if="rows.length"
         name="previewStyles"

@@ -176,7 +176,12 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
         ))}
       {supportsStyleRules(node.type) && (
         <StylePanel
-          key={JSON.stringify([node.id, editable, bound, node.motion?.styles])}
+          key={JSON.stringify([
+            node.id,
+            editable,
+            node.motion?.styles,
+            document.dataSources.bindings[node.id],
+          ])}
           node={node}
           editable={editable}
           messages={messages}

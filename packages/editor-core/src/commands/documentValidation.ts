@@ -1,3 +1,4 @@
+import { styleProperties } from "../runtime/styleRules";
 import { isBindableDeviceNode } from "../data-sources/bindings";
 import { createEmptyDataSources } from "../data-sources/defaults";
 import { hasControlChars, isUnsafeObjectKey } from "../data-sources/json";
@@ -1498,8 +1499,7 @@ function parseStyle(value: JsonValue, path: string): StyleRule {
       0,
       Number.MAX_SAFE_INTEGER,
     );
-  if (!["fill", "stroke", "strokeWidth", "opacity", "visible"].some(has))
-    invalidValue(path, "style property");
+  if (!styleProperties.some(has)) invalidValue(path, "style property");
   return rule;
 }
 

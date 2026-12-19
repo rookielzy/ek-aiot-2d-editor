@@ -6,7 +6,7 @@ import { evaluateStyleRules, styleProperties } from "./styleRules";
 import { hasControlChars } from "../data-sources/json";
 
 type Labels = typeof ROTATION_FEEDBACK_LABELS.zh;
-export function styleFields(rule?: StyleRule) {
+function styleFields(rule?: StyleRule) {
   const range = rule?.min !== undefined;
   return {
     id: rule?.id ?? createUuid(),
@@ -30,6 +30,15 @@ export function styleFields(rule?: StyleRule) {
   };
 }
 export type StyleFields = ReturnType<typeof styleFields>;
+export function styleRows(rules: readonly StyleRule[] = []) {
+  const samples = new Map<string, string>();
+  return rules.map((rule) => {
+    const row = styleFields(rule);
+    const sample = samples.get(row.propertyId) ?? row.simulated;
+    samples.set(row.propertyId, sample);
+    return { ...row, simulated: sample };
+  });
+}
 export function editStyle(
   rows: StyleFields[],
   index: number,
@@ -164,7 +173,7 @@ function controls(row: StyleFields, sample: boolean) {
   return list;
 }
 
-export function styleForm(rows: StyleFields[], labels: Labels, bound: boolean) {
+export function styleForm(rows: StyleFields[], labels: Labels, bound: boolean, solo?: StyleRule) {
   const values: BindingValues = Object.create(null);
   const rules: StyleRule[] = [];
   const fields = rows.map((row) => {
@@ -175,8 +184,9 @@ export function styleForm(rows: StyleFields[], labels: Labels, bound: boolean) {
     if (rule) rules.push(rule);
     return controls(row, sample);
   });
-  const result = evaluateStyleRules(rules, values);
+  const result = evaluateStyleRules(solo ? [solo] : rules, values);
   const reasons = rows.map((row) => {
+    if (solo && solo.id !== row.id) return "—";
     const decisions = result.decisions.filter((d) => d.id === row.id);
     if (!decisions.length)
       return row.styleEnabled === "no"
@@ -194,8 +204,26 @@ export function styleForm(rows: StyleFields[], labels: Labels, bound: boolean) {
   });
   return {
     fields,
-    values,
-    rules,
+    add() {
+      return [
+        ...rows,
+        {
+          ...styleFields(),
+          name: labels.styles + " " + (rows.length + 1),
+          simulated: rows.find((r) => r.propertyId.trim() === "run")?.simulated ?? "true",
+        },
+      ];
+    },
+    preview(nodeId: string, index?: number) {
+      return {
+        nodeId,
+        styles: index === undefined ? rules : [{ ...rules[index]!, enabled: true }],
+        styleValues: values,
+        scope: index === undefined ? ("object" as const) : ("rule" as const),
+        rate: 1 as const,
+        paused: false,
+      };
+    },
     reasons,
     valid: rules.length === rows.length,
     saved: bound ? rules : rules.map((r) => ({ ...r, enabled: false })),

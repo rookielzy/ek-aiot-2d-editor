@@ -1,7 +1,7 @@
 import { useContext, useState, useSyncExternalStore, useLayoutEffect, useRef } from "react";
 import {
   getNodeDeviceBinding,
-  styleFields,
+  styleRows,
   styleForm,
   moveStyle,
   editStyle,
@@ -26,9 +26,9 @@ export function StylePanel({ node, editable, messages }: NodeIdentityPanelProps)
   const bound = !!getNodeDeviceBinding(useEditorSnapshot().document, node.id);
   const msg = messages.sidebar,
     l = msg.rotationFeedback;
-  const [rows, setRows] = useState(() => node.motion?.styles?.map(styleFields) ?? []);
+  const [rows, setRows] = useState(() => styleRows(node.motion?.styles));
   const drag = useRef(-1);
-  const form = styleForm(rows, l, bound);
+  const form = styleForm(rows, l, bound, preview?.scope === "rule" ? preview.styles[0] : undefined);
   const stop = () => editor.previewStyles(null);
   useLayoutEffect(() => () => editor.previewStyles(null), [editor, node.id]);
   function update(next: StyleFields[]) {
@@ -38,15 +38,7 @@ export function StylePanel({ node, editable, messages }: NodeIdentityPanelProps)
     }
   }
   function play(index?: number) {
-    if (editable && form.valid)
-      editor.previewStyles({
-        nodeId: node.id,
-        styles: index === undefined ? form.rules : [{ ...form.rules[index]!, enabled: true }],
-        styleValues: form.values,
-        scope: index === undefined ? "object" : "rule",
-        rate: 1,
-        paused: false,
-      });
+    if (editable && form.valid) editor.previewStyles(form.preview(node.id, index));
   }
   return (
     <PanelCard className="ek-property-stack">
@@ -116,76 +108,73 @@ export function StylePanel({ node, editable, messages }: NodeIdentityPanelProps)
                 {l.remove}
               </Button>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              {form.fields[i]!.map(({ key, choices, color }) => {
-                const name = "style-" + key + "-" + i;
-                const change = (value: string) => update(editStyle(rows, i, key, value));
-                return (
-                  <div key={key} className="min-w-0 text-xs">
-                    {color && key !== "second" && (
-                      <input
-                        type="checkbox"
-                        aria-label={l.styleEnabled + " " + l[key]}
-                        checked={!!row[key]}
-                        onChange={(e) => change(e.target.checked ? "#16a34a" : "")}
-                      />
-                    )}
-                    <label>
-                      {l[key]}
-                      {choices ? (
-                        <select
-                          className="ek-editor-react__input w-full"
-                          name={name}
-                          value={row[key]}
-                          onChange={(e) => change(e.target.value)}
-                        >
-                          {choices.map((option) => (
-                            <option key={option} value={option}>
-                              {l[option]}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        (!color || row[key]) && (
-                          <input
+            <details open>
+              <summary className="cursor-pointer text-xs">
+                {l.condition} · {row.propertyId}
+              </summary>
+              <div className="grid grid-cols-2 gap-2">
+                {form.fields[i]!.map(({ key, choices, color }) => {
+                  const name = "style-" + key + "-" + i;
+                  const change = (value: string) => update(editStyle(rows, i, key, value));
+                  return (
+                    <div key={key} className="min-w-0 text-xs">
+                      {color && key !== "second" && (
+                        <input
+                          type="checkbox"
+                          aria-label={l.styleEnabled + " " + l[key]}
+                          checked={!!row[key]}
+                          onChange={(e) => change(e.target.checked ? "#16a34a" : "")}
+                        />
+                      )}
+                      <label>
+                        {l[key]}
+                        {choices ? (
+                          <select
                             className="ek-editor-react__input w-full"
                             name={name}
                             value={row[key]}
-                            type={color ? "color" : "text"}
                             onChange={(e) => change(e.target.value)}
-                          />
-                        )
-                      )}
-                    </label>
-                  </div>
-                );
-              })}
-            </div>
+                          >
+                            {choices.map((option) => (
+                              <option key={option} value={option}>
+                                {l[option]}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          (!color || row[key]) && (
+                            <input
+                              className="ek-editor-react__input w-full"
+                              name={name}
+                              value={row[key]}
+                              type={color ? "color" : "text"}
+                              onChange={(e) => change(e.target.value)}
+                            />
+                          )
+                        )}
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+            </details>
             <p data-style-decisions="" className="break-words text-xs">
               {l.simulated} · {form.reasons[i]}
             </p>
-            <Button size="sm" variant="outline" disabled={!form.valid} onClick={() => play(i)}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!form.valid}
+              name={"soloStyle-" + i}
+              onClick={() => play(i)}
+            >
               {l.solo}
             </Button>
           </section>
         ))}
         {!form.valid && <p role="alert">{l.invalidStyles}</p>}
         <div className="flex flex-wrap gap-1">
-          <Button
-            name="addStyle"
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              update([
-                ...rows,
-                {
-                  ...styleFields(),
-                  name: l.styles + " " + (rows.length + 1),
-                  simulated: rows.find((r) => r.propertyId === "run")?.simulated ?? "true",
-                },
-              ])
-            }
-          >
+          <Button name="addStyle" size="sm" variant="outline" onClick={() => update(form.add())}>
             {l.addStyle}
           </Button>
           {!!rows.length && (

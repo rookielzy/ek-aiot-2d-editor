@@ -212,6 +212,9 @@ export async function verifyRotation(
   await click("style-up-1");
   expect(control("style-name-0").value).toBe("Fault");
   expect(container.querySelector("[data-style-decisions]")?.textContent).toContain("Fault");
+  await click("soloStyle-1");
+  expect(container.querySelectorAll("[data-style-decisions]")[1]?.textContent).toContain("Running");
+  await click("stopStyles");
   await click("previewStyles");
   expect(read().nodes[0]?.motion).toBeUndefined();
   await run(() =>
@@ -220,8 +223,11 @@ export async function verifyRotation(
     ),
   );
   expect(findControl("stopStyles")).toBeNull();
+  await set("style-equals-1", "false");
   await click("applyStyles");
   expect(read().nodes[0]?.motion?.styles?.map((r) => r.name)).toEqual(["Fault", "Running"]);
+  await click("style-up-1");
+  expect(control("style-simulated-0").value).toBe("true");
   await run(() => history.undo());
   expect(read().nodes[0]?.motion).toBeUndefined();
   expect(control("purpose").value).toBe("monitoring");
