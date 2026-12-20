@@ -145,3 +145,25 @@ it("reserves precise readings for the dedicated angle source", () => {
     opacity: expect.closeTo(0.6),
   });
 });
+
+it("keeps independent effects finite when a stack of valid scales overflows", () => {
+  const scale = {
+    kind: "scale",
+    target: "body",
+    enabled: true,
+    periodMs: 2000,
+    alternate: true,
+    x: Number.MAX_SAFE_INTEGER,
+    y: 1,
+    uniform: true,
+    pivotX: 50,
+    pivotY: 50,
+  } as const;
+  const frame = evaluateBodyTransform(device(), 1000, {
+    ...fade,
+    max: 0.5,
+    additional: Array.from({ length: 24 }, () => scale),
+  });
+  expect(frame.opacity).toBe(0.5);
+  expect(Object.values(frame).every(Number.isFinite)).toBe(true);
+});

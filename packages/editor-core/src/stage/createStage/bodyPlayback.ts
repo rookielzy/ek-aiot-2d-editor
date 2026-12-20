@@ -57,22 +57,18 @@ export function createBodyPlayback() {
     for (const [id, node] of nodes) {
       const selected = preview?.nodeId === id;
       if (preview && !selected && preview.scope !== "canvas") continue;
-      const rule =
-        selected && (preview.transform || preview.scope === "rule")
-          ? preview.transform
-          : node.motion?.transform;
-      const rules = resolveTransforms(
-        selected && preview.scope === "rule"
-          ? transformEffects(rule)[
-              ("transformIndex" in preview ? preview.transformIndex : undefined) ?? 0
-            ]
-          : rule,
-        selected && preview.scope === "rule"
-          ? undefined
-          : selected && preview.rotation
-            ? preview.rotation
-            : node.motion?.rotation,
-      );
+      const draft = selected ? preview : null;
+      const solo = draft?.scope === "rule";
+      const rules = solo
+        ? resolveTransforms(
+            draft.transform
+              ? transformEffects(draft.transform)[draft.transformIndex ?? 0]
+              : undefined,
+          )
+        : resolveTransforms(
+            draft?.transform ?? node.motion?.transform,
+            draft?.rotation ?? node.motion?.rotation,
+          );
       const render = renders.get(id);
       if (
         !rules.length ||
@@ -104,7 +100,7 @@ export function createBodyPlayback() {
   function advance(seconds: number) {
     for (const track of tracks.values())
       if (!track.stopped) {
-        track.elapsed = track.elapsed + seconds * 1000;
+        track.elapsed += seconds * 1000;
         paint(track);
       }
   }

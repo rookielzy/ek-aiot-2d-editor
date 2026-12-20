@@ -229,7 +229,7 @@ export const DEFAULT_ROTATION_TIMING: Readonly<RotationTiming> = Object.freeze({
   retrigger: "restart",
 });
 
-/** One B01 rule on the shape body. Pivots are local percentages. */
+/** The first effect keeps the original v6 shape. Additional effects share its playback clock. */
 export type BodyTransform = TransformEffect & { additional?: TransformEffect[] };
 export type TransformEffect = {
   composition?: "replace" | "add" | "multiply";

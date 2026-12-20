@@ -80,6 +80,11 @@ export function composeFrame(
       result.rotation += frame.rotation;
     }
   }
+  // A product of valid finite factors can overflow. Drop only the scale and its pivot.
+  if (![result.x, result.y, result.scaleX, result.scaleY].every(Number.isFinite)) {
+    result.x = result.y = 0;
+    result.scaleX = result.scaleY = 1;
+  }
   const radians = (result.rotation * Math.PI) / 180;
   const x = result.x - node.visual.width / 2,
     y = result.y - node.visual.height / 2;
