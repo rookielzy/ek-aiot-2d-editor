@@ -2,6 +2,7 @@ import type { PipeGeometryData } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
 
 type Mapping = NonNullable<PipeGeometryData["signedFlow"]>;
+export const DEFAULT_SIGNED_FLOW = { fullScale: 100, start: 0, stop: 0 } as const;
 function finite(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
@@ -56,9 +57,7 @@ export function cloneSignedFlow(value: DeepReadonly<Mapping>): Mapping {
   return { ...rest, ...(segments ? { segments: segments.map((point) => ({ ...point })) } : {}) };
 }
 
-export function signedFlowFields(
-  current: DeepReadonly<Mapping> = { fullScale: 100, start: 0, stop: 0 },
-) {
+export function signedFlowFields(current: DeepReadonly<Mapping> = DEFAULT_SIGNED_FLOW) {
   return (["fullScale", "start", "stop", "segments"] as const).map((key) => ({
     key,
     value:

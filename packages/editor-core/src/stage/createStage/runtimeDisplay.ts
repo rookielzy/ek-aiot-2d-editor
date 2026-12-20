@@ -18,7 +18,7 @@ import type {
   PipeBindingValues,
 } from "../../types/runtime";
 
-import { resolvePipeFlowVelocity } from "../../runtime/pipeFlow";
+import { resolvePipeFlowState } from "../../runtime/pipeFlow";
 import { createPlaybackClock } from "./playbackClock";
 import { formatBindingRuntimeText } from "../bindingText";
 import type {
@@ -134,7 +134,10 @@ export function createRuntimeDisplay(params: {
     syncMotionState();
     refreshBindingTexts();
   }
-  let previousFlow = new WeakMap<Konva.Line, number>();
+  let previousFlow = new WeakMap<
+    Konva.Line,
+    { binding: PipeDataFieldBinding; direction: number }
+  >();
   const movingFlowOverlays = new Map<Konva.Line, number>();
   const styles = createStylePlayback(rate, params);
   const transforms = createBodyPlayback(rate);
@@ -316,12 +319,28 @@ export function createRuntimeDisplay(params: {
           geometry.flowSpeedBinding &&
           resolvePipeFieldValue(id, "speed", geometry.flowSpeedBinding),
       };
-      const velocity = resolvePipeFlowVelocity(geometry, inputs, previousFlow.get(overlay));
-      if (signed) previousFlow.set(overlay, velocity);
+      const binding = geometry.flowSpeedBinding;
+      const previous = previousFlow.get(overlay);
+      const continuing =
+        previous &&
+        binding &&
+        previous.binding.connectionId === binding.connectionId &&
+        previous.binding.deviceId === binding.deviceId &&
+        previous.binding.propertyId === binding.propertyId;
+      const { velocity, direction } = resolvePipeFlowState(
+        geometry,
+        inputs,
+        continuing ? previous.direction : 0,
+      );
+      if (signed && binding && direction)
+        previousFlow.set(overlay, {
+          binding: continuing ? previous.binding : { ...binding },
+          direction,
+        });
       else previousFlow.delete(overlay);
       const factor = rate(id, measured);
       const labels = params.getUiMessages().rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
-      if (refreshIllustrations && (!measured || !factor)) {
+      if (refreshIllustrations && (signed || !measured || !factor)) {
         const [x = 0, y = 0] = overlay.points();
         illustrations.set(
           id,
@@ -333,8 +352,9 @@ export function createRuntimeDisplay(params: {
           ),
         );
       }
-      if (measured && !factor) {
-        if (velocity && render.flowArrow) staticArrow(render.flowArrow, overlay.points(), velocity);
+      if (signed || (measured && !factor)) {
+        if (!factor && velocity && render.flowArrow)
+          staticArrow(render.flowArrow, overlay.points(), velocity);
         const missingSpeed =
           (signed || geometry.flowSpeedMode === "value") && !Number.isFinite(inputs.speed);
         const status =
@@ -345,7 +365,9 @@ export function createRuntimeDisplay(params: {
               : velocity < 0
                 ? labels.flowReverse
                 : labels.flowStill;
-        illustrations.get(id)?.text(status);
+        const marker = illustrations.get(id);
+        marker?.text(status);
+        marker?.getParent()?.visible(!factor || missingSpeed);
       }
       const speed = velocity * factor;
       if (speed) movingFlowOverlays.set(overlay, speed);

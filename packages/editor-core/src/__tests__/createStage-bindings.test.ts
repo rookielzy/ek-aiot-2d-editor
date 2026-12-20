@@ -470,6 +470,12 @@ describe("Stage pipe playback", () => {
     const line = overlay(handle.stage, "signed");
     const update = (speed?: number) =>
       handle.setBindingValues({}, undefined, undefined, { signed: { speed } });
+    const waiting = () => handle.stage.findOne<Konva.Text>(".pipe-state")?.isVisible();
+    expect(waiting()).toBe(true);
+    update(0);
+    expect(waiting()).toBe(false);
+    update(NaN);
+    expect(waiting()).toBe(true);
     update(25);
     frame(0);
     frame(100);
@@ -494,6 +500,40 @@ describe("Stage pipe playback", () => {
     update(1.5);
     expect(label()).toContain("停止");
     expect(pending.size).toBe(0);
+  });
+  it("holds the running direction through a zero speed knot above the stop threshold", () => {
+    const { handle } = setup();
+    handle.setNodes([
+      pipe("signed", {
+        flowSpeedMode: "signed",
+        flowSpeedBinding: { connectionId: "a", deviceId: "pump", propertyId: "speed" },
+        signedFlow: { fullScale: 100, start: 60, stop: 1, segments: [{ at: 50, speed: 0 }] },
+      }),
+    ]);
+    handle.setMode(EditorMode.DISPLAY);
+    handle.setMotionViewer({ mode: "static" });
+    for (const speed of [70, 50, 55]) handle.setBindingValues({ "pump:speed": speed });
+    expect(handle.stage.findOne<Konva.Text>(".pipe-state")?.text()).toContain("正向");
+  });
+  it("does not inherit a running deadband when rebinding the same pipe", () => {
+    const { handle } = setup();
+    const bind = (connectionId: string) =>
+      handle.setNodes([
+        pipe("signed", {
+          flowSpeedMode: "signed",
+          flowSpeedBinding: { connectionId, deviceId: "pump", propertyId: "speed" },
+          signedFlow: { fullScale: 100, start: 2, stop: 1 },
+        }),
+      ]);
+    bind("a");
+    handle.setMode(EditorMode.DISPLAY);
+    handle.setMotionViewer({ mode: "static" });
+    handle.setBindingValues({ "pump:speed": 25 });
+    handle.setBindingValues({ "pump:speed": 1.5 });
+    const status = () => handle.stage.findOne<Konva.Text>(".pipe-state")?.text();
+    expect(status()).toContain("正向");
+    bind("b");
+    expect(status()).toContain("停止");
   });
   it("exports the current preview phase once and stops on an unmatched direction", async () => {
     const { handle } = setup();

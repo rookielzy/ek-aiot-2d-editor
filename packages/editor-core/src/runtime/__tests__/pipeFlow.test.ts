@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { PipeGeometryData } from "../../types/schema";
-import { resolvePipeFlowVelocity } from "../pipeFlow";
+import { resolvePipeFlowState, resolvePipeFlowVelocity } from "../pipeFlow";
 
 const pipe: PipeGeometryData = {
   kind: "pipe_path",
@@ -25,11 +25,13 @@ it("maps signed readings and holds direction only while inside the running deadb
     flowBinding: binding,
     signedFlow: { fullScale: 100, start: 2, stop: 1 },
   };
-  let previous = 0;
+  let direction = 0;
   expect(
-    [50, 1.5, 0.8, -1.5, -25, -200, 200].map(
-      (speed) => (previous = resolvePipeFlowVelocity(signed, { speed }, previous)),
-    ),
+    [50, 1.5, 0.8, -1.5, -25, -200, 200].map((speed) => {
+      const state = resolvePipeFlowState(signed, { speed }, direction);
+      direction = state.direction;
+      return state.velocity;
+    }),
   ).toEqual([60, expect.closeTo(1.8), 0, 0, -30, -120, 120]);
 });
 
@@ -43,6 +45,19 @@ it("interpolates between speed knots and caps the result", () => {
   expect([-25, 75, 125].map((speed) => resolvePipeFlowVelocity(signed, { speed }))).toEqual([
     -40, 100, 120,
   ]);
+});
+
+it("keeps a running direction independent of interpolated zero velocity", () => {
+  const signed: PipeGeometryData = {
+    ...pipe,
+    flowSpeedMode: "signed",
+    flowSpeedBinding: binding,
+    signedFlow: { fullScale: 100, start: 60, stop: 1, segments: [{ at: 50, speed: 0 }] },
+  };
+  const running = resolvePipeFlowState(signed, { speed: 70 });
+  const knot = resolvePipeFlowState(signed, { speed: 50 }, running.direction);
+  expect(knot).toEqual({ direction: 1, velocity: 0 });
+  expect(resolvePipeFlowState(signed, { speed: 55 }, knot.direction).velocity).toBe(12);
 });
 
 describe("v5 pipe flow in canvas pixels per second", () => {

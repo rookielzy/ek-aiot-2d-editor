@@ -257,7 +257,7 @@ material 定义变化不会修改、补全或重新解释已保存节点的端�
 - 速度单位：px/s；全局 clamp `0..2000`
   - 若 `flowSpeed` 缺失：默认 `120`
   - `flowSpeedMode="value"`：读取 `flowSpeedBinding` 指向的数值（需为 finite number），并 clamp 到 `0..max`
-  - `flowSpeedMode="signed"` 仅使用速度绑定，符号决定方向，绝对值按分段线性插值限速。保留原方向绑定和枚举，切回旧模式时恢复。启停记忆与相位仅属于当前播放实例。
+  - `flowSpeedMode="signed"` 仅使用速度绑定，符号决定方向，绝对值按分段线性插值限速。保留原方向绑定和枚举，切回旧模式时恢复。启停记忆与相位仅属于当前播放实例。无画布连续求值使用 `resolvePipeFlowState(geometry, inputs, previousDirection)`，首次传 0，同一绑定的下一次传上次返回的 `direction`。分段点的画面速度 `velocity` 为零时仍可能保有运行方向。
   - 旧模式最终 `speed<=0` 视为 stop（overlay 可见但不动；不进入 moving set；raf 可停）
 
 导入默认值（字段缺失时）：
