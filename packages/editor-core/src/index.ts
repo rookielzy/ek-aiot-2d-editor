@@ -216,6 +216,8 @@ export type {
   SelectedBindingTarget,
   EditBindingOverlaysPayload,
   MotionPreview,
+  MotionViewer,
+  MotionPreference,
   ExportPngOptions,
   StageHandle,
   TopologyReconnectCommitPayload,
@@ -429,3 +431,5 @@ export {
 export { isEditableTarget } from "./utils/dom";
 
 export { createShellHotkeyScope, restoreShellFocus } from "./utils/shellHotkeyScope";
+
+export { VIEWER_LABELS, viewerPreference, changeViewer } from "./runtime/motionViewer";

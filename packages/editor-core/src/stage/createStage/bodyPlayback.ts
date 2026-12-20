@@ -31,7 +31,7 @@ function paint(track: Track) {
   }
   for (const layer of track.layers) layer.setAttrs(frame);
 }
-export function createBodyPlayback() {
+export function createBodyPlayback(rate: (id: string) => number) {
   const tracks = new Map<NodeInstance, Track>();
   function clear() {
     for (const { layers, measurements } of tracks.values())
@@ -99,8 +99,8 @@ export function createBodyPlayback() {
   }
   function advance(seconds: number) {
     for (const track of tracks.values())
-      if (!track.stopped) {
-        track.elapsed += seconds * 1000;
+      if (!track.stopped && rate(track.node.id)) {
+        track.elapsed += seconds * 1000 * rate(track.node.id);
         paint(track);
       }
   }
@@ -123,6 +123,6 @@ export function createBodyPlayback() {
       tracks
         .get(node)
         ?.rules.some((rule) => rule.kind === "turn" && rule.composition === "replace") ?? false,
-    active: () => Array.from(tracks.values()).some((t) => !t.stopped),
+    active: () => Array.from(tracks.values()).some((t) => !t.stopped && rate(t.node.id)),
   };
 }

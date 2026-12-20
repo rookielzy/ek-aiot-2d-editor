@@ -108,6 +108,7 @@ function restore(render: NodeRenderRef) {
 
 export function createRotationPlayback(
   uiLayer: Konva.Layer,
+  rate: (id: string) => number,
   onEnd?: CreateStageOptions["onRotationEnd"],
 ) {
   // A material refresh keeps the same node snapshot. A new document replaces it.
@@ -135,9 +136,9 @@ export function createRotationPlayback(
     let hasIllustration = false;
     moving = false;
     const arrow = (body: Body) => (body.clockwise ? "↻" : "↺");
-    for (const body of bodies.values()) {
+    for (const [node, body] of bodies) {
       const { rule, state } = body;
-      if (needsRotationFrame(body)) moving = true;
+      if (rate(node.id) && needsRotationFrame(body)) moving = true;
       if (rotationProperty(rule)) continue;
       hasIllustration = true;
       if (!state.angle) directions.add(arrow(body));
@@ -220,7 +221,12 @@ export function createRotationPlayback(
         (node.visual.width * rule.pivotX) / 100,
         (node.visual.height * rule.pivotY) / 100,
       );
-      control(node, "stop");
+      if (rate(node.id)) control(node, "stop");
+      else if (!body.ended) {
+        body.stopping = undefined;
+        body.ended = "stopped";
+        onEnd?.(node.id, "stopped");
+      }
       return;
     }
     const frame = evaluateRotation(canvas, projected, 0, target?.value, target?.numeric);
@@ -231,6 +237,11 @@ export function createRotationPlayback(
     }
     if (previous?.stoppedByFeedback) previous = undefined;
     const state = retargetRotation(rule, frame.parameter?.value ?? rule.rpm, previous?.state);
+    if (!rate(node.id)) {
+      state.remaining = 0;
+      state.current = state.goal;
+      if (state.angle) state.degrees = state.goal;
+    }
     const changed = previous && timelineChanged(previous.rule, rule);
     const body: Body = {
       render,
@@ -364,7 +375,7 @@ export function createRotationPlayback(
       advanceStop(node, body, 0);
       body.render.primaryShape.rotation(body.state.degrees);
     }
-    moving = Array.from(bodies.values()).some(needsRotationFrame);
+    moving = Array.from(bodies).some(([node, body]) => rate(node.id) && needsRotationFrame(body));
   }
 
   function advanceStop(node: NodeInstance, body: Body, ms: number) {
@@ -379,11 +390,14 @@ export function createRotationPlayback(
     }
   }
 
-  function advance(seconds: number) {
+  function advance(delta: number) {
     if (!moving) return false;
     let directionChanged = false;
     moving = false;
     for (const [node, body] of bodies) {
+      const speed = rate(node.id);
+      if (!speed) continue;
+      const seconds = delta * speed;
       if (body.awaitingFrame) body.awaitingFrame = false;
       else if (needsRotationFrame(body)) {
         const ms = seconds * 1000 * (body.rule.timing?.rate ?? 1);

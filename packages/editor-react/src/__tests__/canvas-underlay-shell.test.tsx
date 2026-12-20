@@ -51,6 +51,7 @@ function createStageHandle(): StageHandle {
     setSelectedBinding: vi.fn(),
     setEditBindingOverlays: vi.fn(),
     setMotionPaused: vi.fn(),
+    setMotionViewer: vi.fn(),
     setMotionPreview: vi.fn(),
     setBindingValues: vi.fn(),
     setUiTheme: vi.fn(),

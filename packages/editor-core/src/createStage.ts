@@ -874,6 +874,7 @@ export function createStage(
       bindings.refresh();
     },
     setMotionPaused: runtimeDisplay.setMotionPaused,
+    setMotionViewer: runtimeDisplay.setMotionViewer,
     setMotionPreview: runtimeDisplay.setMotionPreview,
     setBindingValues: runtimeDisplay.setBindingValues,
     setUiTheme: (theme) => {

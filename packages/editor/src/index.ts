@@ -191,6 +191,8 @@ export type {
   ResolveUnderlaySrc,
   SetCanvasUnderlayCommandOutput,
   SetCanvasUnderlayInput,
+  MotionViewer,
+  MotionPreference,
   StageHandle,
   StageSize,
   StageUiMessages,

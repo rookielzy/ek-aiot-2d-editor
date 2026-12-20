@@ -3,7 +3,7 @@ import Konva from "konva";
 import { createStylePlayback } from "./stylePlayback";
 import { createBodyPlayback } from "./bodyPlayback";
 import { rotationProperty } from "../../types/schema";
-import { createRotationPlayback } from "./rotationPlayback";
+import { badge, createRotationPlayback } from "./rotationPlayback";
 import type { StageUiMessages } from "../types";
 import type { CanvasConfig, NodeInstance, PipeDataFieldBinding } from "../../types/schema";
 import { EditorMode, type EditorMode as EditorModeValue } from "../../types/interaction";
@@ -23,6 +23,7 @@ import type {
   CreateStageOptions,
   StageHandle,
   EditBindingOverlaysPayload,
+  MotionViewer,
   MotionPreview,
 } from "./publicTypes";
 import type { NodeRenderRef } from "../types";
@@ -30,6 +31,7 @@ import type { NodeRenderRef } from "../types";
 export interface RuntimeDisplayHandle {
   clearStyles: () => void;
   setMotionPreview: StageHandle["setMotionPreview"];
+  setMotionViewer: StageHandle["setMotionViewer"];
   setMotionPaused: (paused: boolean) => void;
   setBindingValues: (
     bindingValues: BindingValues,
@@ -76,10 +78,46 @@ export function createRuntimeDisplay(params: {
     0,
   );
 
+  let viewer: MotionViewer = {};
+  let mode = params.getMode();
+  const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  const illustrations = new Map<string, Konva.Text>();
+  media?.addEventListener?.("change", syncMotionState);
+  function rate(id: string, measured = false) {
+    const local =
+      viewer.objects && Object.prototype.hasOwnProperty.call(viewer.objects, id)
+        ? viewer.objects[id]
+        : undefined;
+    if (
+      paused ||
+      viewer.paused ||
+      local?.paused ||
+      viewer.mode === "static" ||
+      local?.mode === "static"
+    )
+      return 0;
+    if (!measured && (media?.matches || viewer.mode === "reduced" || local?.mode === "reduced"))
+      return 0;
+    return local?.rate ?? viewer.rate ?? 1;
+  }
+  function live() {
+    return (
+      mode === EditorMode.DISPLAY ||
+      (mode === EditorMode.PREVIEW && viewer.previewSource === "live")
+    );
+  }
+  function setMotionViewer(next: MotionViewer) {
+    if (destroyed || params.getMode() === EditorMode.EDIT) return;
+    const wasLive = live();
+    viewer = next;
+    if (wasLive !== live()) clearPreview();
+    syncMotionState();
+    refreshBindingTexts();
+  }
   const movingFlowOverlays = new Map<Konva.Line, number>();
-  const styles = createStylePlayback();
-  const transforms = createBodyPlayback();
-  const rotation = createRotationPlayback(params.uiLayer, params.onRotationEnd);
+  const styles = createStylePlayback(rate);
+  const transforms = createBodyPlayback(rate);
+  const rotation = createRotationPlayback(params.uiLayer, rate, params.onRotationEnd);
   const clock = createPlaybackClock((delta) => {
     const seconds = delta * (preview?.rate ?? 1);
     styles.advance(seconds);
@@ -154,6 +192,12 @@ export function createRuntimeDisplay(params: {
 
   function syncMotionState(): void {
     if (destroyed) return;
+    if (mode !== params.getMode()) {
+      clearPreview();
+      mode = params.getMode();
+      viewer = {};
+      paused = false;
+    }
     if (
       preview &&
       (params.getMode() !== EditorMode.EDIT ||
@@ -181,29 +225,28 @@ export function createRuntimeDisplay(params: {
         preview,
         transforms.active(),
         transforms.replacesRotation,
-        params.getMode() === EditorMode.DISPLAY
-          ? { values: nodeBindingValues, issues: feedbackIssues }
-          : undefined,
+        live() ? { values: nodeBindingValues, issues: feedbackIssues } : undefined,
       );
     syncStylesAndPipeFlow();
   }
 
   function syncStylesAndPipeFlow(): void {
     if (destroyed) return;
-    if (params.getMode() === EditorMode.DISPLAY || (preview && "styles" in preview))
+    if (mode !== EditorMode.EDIT || (preview && "styles" in preview))
       styles.sync(
         params.nodeIdToNode,
         params.nodeIdToRender,
         params.getUiMessages(),
         preview,
-        nodeBindingValues,
+        live() ? nodeBindingValues : undefined,
         !!preview || params.getCanvas().motion?.purpose === "process",
       );
     else styles.reset();
     movingFlowOverlays.clear();
 
-    const showOverlay = params.getMode() === EditorMode.DISPLAY;
-    if (!showOverlay) paused = false;
+    const showOverlay = live();
+    for (const marker of illustrations.values()) marker.getParent()?.destroy();
+    illustrations.clear();
     for (const [id, render] of params.nodeIdToRender) {
       const overlay = render.flowOverlay;
       if (!(overlay instanceof Konva.Line)) continue;
@@ -217,7 +260,7 @@ export function createRuntimeDisplay(params: {
       const geometry = node.geometryData;
       const enabled = geometry?.kind === "pipe_path" && geometry.flowEnabled === true;
       const trial =
-        preview?.scope === "canvas" &&
+        (preview?.scope === "canvas" || mode === EditorMode.PREVIEW) &&
         enabled &&
         !geometry.flowBinding &&
         !geometry.flowSpeedBinding;
@@ -232,7 +275,13 @@ export function createRuntimeDisplay(params: {
           geometry.flowSpeedBinding &&
           resolvePipeFieldValue(id, "speed", geometry.flowSpeedBinding),
       });
-      if (velocity !== 0) movingFlowOverlays.set(overlay, velocity);
+      if (!geometry.flowBinding) {
+        const text = params.getUiMessages().rotationFeedback?.illustrated ?? "示意";
+        const [x = 0, y = 0] = overlay.points();
+        illustrations.set(id, badge(render.group, { x, y: y + 6 }, text, "pipe-illustration"));
+      }
+      const speed = velocity * rate(id, !!geometry.flowBinding);
+      if (speed) movingFlowOverlays.set(overlay, speed);
     }
     syncClock();
   }
@@ -240,16 +289,14 @@ export function createRuntimeDisplay(params: {
   function setMotionPaused(next: boolean): void {
     if (destroyed || paused === next || params.getMode() !== EditorMode.DISPLAY) return;
     paused = next;
-    syncClock();
+    syncMotionState();
   }
 
   function refreshBindingTexts(): void {
     const mode = params.getMode();
     const bindingPreview = params.getEditPreview?.();
-    const values =
-      mode === EditorMode.DISPLAY ? nodeBindingValues : bindingPreview?.editPreviewValues;
-    const enums =
-      mode === EditorMode.DISPLAY ? nodeEnumLabels : bindingPreview?.editPreviewEnumLabels;
+    const values = live() ? nodeBindingValues : bindingPreview?.editPreviewValues;
+    const enums = live() ? nodeEnumLabels : bindingPreview?.editPreviewEnumLabels;
     for (const [nodeId, render] of params.nodeIdToRender) {
       const node = params.nodeIdToNode.get(nodeId);
       if (!node) continue;
@@ -286,14 +333,15 @@ export function createRuntimeDisplay(params: {
     nodeEnumLabels = nextNodeEnumLabels;
     pipeBindingValues = nextPipeBindingValues;
     feedbackIssues = nextIssues;
-    if (params.getMode() === EditorMode.DISPLAY)
-      rotation.updateReadings({ values: nodeBindingValues, issues: feedbackIssues });
+    if (live()) rotation.updateReadings({ values: nodeBindingValues, issues: feedbackIssues });
     syncStylesAndPipeFlow();
     refreshBindingTexts();
   }
 
   function destroy(): void {
     destroyed = true;
+    media?.removeEventListener?.("change", syncMotionState);
+    illustrations.clear();
     clock.setRunning(false);
     styles.reset();
     transforms.clear();
@@ -304,6 +352,7 @@ export function createRuntimeDisplay(params: {
   return {
     clearStyles: styles.clear,
     setMotionPreview,
+    setMotionViewer,
     setMotionPaused,
     setBindingValues,
     refreshBindingTexts,

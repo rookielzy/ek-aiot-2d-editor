@@ -35,6 +35,7 @@ import { useDeviceRealtimeSubscriptions } from "./useDeviceRealtimeSubscriptions
 export interface UseDataSourcesServiceOptions {
   readonly store: EditorStore;
   readonly mode: () => EditorModeType;
+  readonly livePreview?: () => boolean;
   readonly hostBindingValues: () => BindingValues;
   readonly hostScopedBindingValues: () => readonly ScopedBindingValue[] | undefined;
   readonly executor: () => DataRequestExecutor | null | undefined;
@@ -150,8 +151,13 @@ export function useDataSourcesService(
     return service.getCredentials();
   });
 
+  const live = computed(
+    () =>
+      options.mode() === EditorMode.DISPLAY ||
+      (options.mode() === EditorMode.PREVIEW && options.livePreview?.()),
+  );
   const displayConnectionIds = computed<readonly string[]>(() => {
-    if (options.mode() !== EditorMode.DISPLAY) {
+    if (!live.value) {
       return [];
     }
     void store.documentRevision;
@@ -165,7 +171,7 @@ export function useDataSourcesService(
 
   const projectedRuntime = computed(() => {
     const hostValues = options.hostBindingValues();
-    if (options.mode() !== EditorMode.DISPLAY) {
+    if (!live.value) {
       return {
         bindingValues: hostValues,
         ambiguousBindingKeys: [],

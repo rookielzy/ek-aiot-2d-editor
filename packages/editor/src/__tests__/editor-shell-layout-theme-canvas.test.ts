@@ -157,6 +157,7 @@ function createStageHandle(): StageHandle {
     setSelectedBinding: vi.fn(),
     setEditBindingOverlays: vi.fn(),
     setMotionPaused: vi.fn(),
+    setMotionViewer: vi.fn(),
     setMotionPreview: vi.fn(),
     setBindingValues: vi.fn(),
     setUiTheme: vi.fn(),
@@ -202,6 +203,7 @@ async function mountDatasetShell(options: DatasetShellOptions = {}) {
     mode: EditorModeType;
     layout: EditorLayoutType;
     motionPaused: boolean;
+    motionViewer?: import("@ek-aiot/2d-editor-core").MotionViewer;
     bindingValues?: BindingValues;
   }>({
     mode: EditorMode.EDIT,
@@ -1595,8 +1597,9 @@ it("lets the host pause and resume the same display without editing its document
   try {
     ui.store.resetDocument(playbackDocument(createDocument()), "test");
     const before = ui.store.exportDocument();
-    await verifyPipePlayback(ui.container, async (motionPaused, bindingValues) => {
-      ui.state.mode = EditorMode.DISPLAY;
+    await verifyPipePlayback(ui.container, async (motionPaused, bindingValues, previewSource) => {
+      ui.state.motionViewer = previewSource ? { previewSource, mode: "static" } : undefined;
+      ui.state.mode = previewSource ? EditorMode.PREVIEW : EditorMode.DISPLAY;
       ui.state.layout = EditorLayout.CANVAS_ONLY;
       ui.state.motionPaused = motionPaused;
       ui.state.bindingValues = bindingValues;

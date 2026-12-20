@@ -1,5 +1,13 @@
 <script setup lang="ts">
 import {
+  VIEWER_LABELS,
+  viewerPreference,
+  changeViewer,
+  MOTION_PREVIEW_RATES,
+  type MotionViewer,
+  type MotionPreference,
+} from "@ek-aiot/2d-editor-core";
+import {
   computed,
   provide,
   nextTick,
@@ -115,6 +123,7 @@ const props = withDefaults(
     panels?: EditorShellPanels;
     mode?: EditorModeValue;
     motionPaused?: boolean;
+    motionViewer?: MotionViewer;
     layout?: EditorLayoutValue | null;
     hotkeys?: boolean;
     bindingValues?: BindingValues;
@@ -444,9 +453,25 @@ const underlayUiRuntime = {
     edit((editorStore) => editorStore.removeCanvasUnderlay());
   },
 };
+const viewer = shallowRef<MotionViewer>({});
+const viewerTarget = ref("");
+const viewerLabels = computed(() => VIEWER_LABELS[props.locale]);
+const preference = computed(() => viewerPreference(viewer.value, viewerTarget.value));
+const effectiveViewer = computed(() => props.motionViewer ?? viewer.value);
+function updateViewer(patch: MotionPreference) {
+  viewer.value = changeViewer(viewer.value, viewerTarget.value, patch);
+}
+watch(
+  () => props.mode,
+  () => {
+    viewer.value = {};
+    viewerTarget.value = "";
+  },
+);
 const dataSourcesRuntime = useDataSourcesService({
   store,
   mode: () => props.mode,
+  livePreview: () => effectiveViewer.value.previewSource === "live",
   hostBindingValues: () => props.bindingValues,
   hostScopedBindingValues: () => props.scopedBindingValues,
   executor: () => props.dataRequestExecutor,
@@ -887,6 +912,7 @@ defineExpose({
               class="h-full w-full"
               :mode="props.mode"
               :motion-paused="props.motionPaused"
+              :motion-viewer="effectiveViewer"
               :edit-binding-overlays="editBindingOverlays"
               :selected-binding="selectedBinding"
               :binding-values="dataSourcesRuntime.resolvedBindingValues.value"
@@ -901,6 +927,89 @@ defineExpose({
               @ready="onCanvasReady"
               @connection-port-edit-intent="onConnectionPortEditIntent"
             />
+            <details
+              v-if="props.mode !== EditorMode.EDIT && !props.motionViewer"
+              class="ek-viewer"
+              @keydown.stop
+            >
+              <summary>
+                {{ viewerLabels.title }} ·
+                {{
+                  props.mode === EditorMode.DISPLAY || viewer.previewSource === "live"
+                    ? viewerLabels.live
+                    : viewerLabels.none
+                }}
+              </summary>
+              <div>
+                <select
+                  v-if="props.mode === EditorMode.PREVIEW"
+                  name="viewerSource"
+                  :aria-label="viewerLabels.source"
+                  :value="viewer.previewSource ?? 'none'"
+                  @change="
+                    viewer = {
+                      ...viewer,
+                      previewSource:
+                        ($event.target as HTMLSelectElement).value === 'live' ? 'live' : 'none',
+                    }
+                  "
+                >
+                  <option value="none">{{ viewerLabels.none }}</option>
+                  <option value="live">{{ viewerLabels.live }}</option>
+                </select>
+                <select
+                  v-model="viewerTarget"
+                  name="viewerTarget"
+                  :aria-label="viewerLabels.target"
+                >
+                  <option value="">{{ viewerLabels.all }}</option>
+                  <option v-for="node in store.nodes" :key="node.id" :value="node.id">
+                    {{ node.name }} ({{ node.id }})
+                  </option>
+                </select>
+                <button
+                  type="button"
+                  name="viewerPause"
+                  :aria-pressed="!!preference.paused"
+                  @click="updateViewer({ paused: !preference.paused })"
+                >
+                  {{ preference.paused ? viewerLabels.resume : viewerLabels.pause }}
+                </button>
+                <select
+                  name="viewerMode"
+                  :aria-label="viewerLabels.mode"
+                  :value="preference.mode ?? 'full'"
+                  @change="
+                    updateViewer({
+                      mode: ($event.target as HTMLSelectElement).value as MotionPreference['mode'],
+                    })
+                  "
+                >
+                  <option
+                    v-for="key in ['full', 'reduced', 'static'] as const"
+                    :key="key"
+                    :value="key"
+                  >
+                    {{ viewerLabels[key] }}
+                  </option>
+                </select>
+                <select
+                  name="viewerRate"
+                  :aria-label="viewerLabels.rate"
+                  :value="preference.rate ?? viewer.rate ?? 1"
+                  @change="
+                    updateViewer({
+                      rate: Number(
+                        ($event.target as HTMLSelectElement).value,
+                      ) as MotionPreference['rate'],
+                    })
+                  "
+                >
+                  <option v-for="n in MOTION_PREVIEW_RATES" :key="n" :value="n">{{ n }}×</option>
+                </select>
+                <span class="hidden motion-reduce:block">{{ viewerLabels.system }}</span>
+              </div>
+            </details>
             <div v-if="editable && rotationInvalidated" class="ek-ds-copy-toast" role="alert">
               {{ resolvedMessages.sidebar.invalidRotation }}
               <button

@@ -335,6 +335,8 @@ it("rotates only the process illustration body around its pivot on the pipe cloc
   frame(6000);
   frame(6500);
   expect(body.rotation()).toBe(-45);
+  // The unbound legacy pipe also plays in preview. Isolate the rotation clock.
+  handle.setMotionViewer({ objects: { free: { paused: true } } });
   handle.setCanvasConfig(createDefaultCanvasConfig());
   expect(body.rotation()).toBe(0);
   expect(pending.size).toBe(0);
@@ -1396,3 +1398,113 @@ it.each(["cycle", "decelerate"] as const)(
     expect(pending.size).toBe(0);
   },
 );
+
+it("applies per-object viewer controls on the shared clock and respects system changes", () => {
+  const media = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("matchMedia", () => media);
+  const { handle, angle } = setup();
+  const { frame, pending } = manualFrames();
+  const node = device();
+  node.motion = {
+    rotation: { enabled: true, direction: "clockwise", rpm: 15, pivotX: 50, pivotY: 50 },
+  };
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([node, pipe("free")]);
+  handle.setMode(EditorMode.PREVIEW);
+  handle.setMotionViewer({ rate: 2, objects: { device: { paused: true } } });
+  frame(0);
+  frame(50);
+  expect(angle()).toBe(0);
+  expect(overlay(handle.stage, "free").dashOffset()).toBeCloseTo(12);
+  expect(handle.stage.findOne(".pipe-illustration")).toBeDefined();
+  handle.setMotionViewer({ objects: { free: { mode: "static" } } });
+  frame(550);
+  expect(angle()).toBe(45);
+  expect(overlay(handle.stage, "free").dashOffset()).toBeCloseTo(12);
+  media.matches = true;
+  media.dispatchEvent(new Event("change"));
+  expect(pending.size).toBe(0);
+  media.matches = false;
+  media.dispatchEvent(new Event("change"));
+  frame(5000);
+  frame(5500);
+  expect(angle()).toBe(90);
+  handle.setMotionViewer({ mode: "static" });
+  expect(pending.size).toBe(0);
+  handle.destroy();
+  media.dispatchEvent(new Event("change"));
+  expect(pending.size).toBe(0);
+  vi.unstubAllGlobals();
+});
+
+it("opts into live preview, resets feedback on source changes and never resumes a stopped device", () => {
+  const { handle, angle, onRotationEnd, text } = setup();
+  const { frame, pending } = manualFrames();
+  const node = device();
+  node.motion = {
+    rotation: {
+      enabled: true,
+      direction: "clockwise",
+      rpm: 15,
+      pivotX: 50,
+      pivotY: 50,
+      feedback: { propertyId: "run", running: true },
+      timing: { ...DEFAULT_ROTATION_TIMING },
+    },
+  };
+  handle.setNodes([node, measuredPipe]);
+  const send = (run: boolean) =>
+    handle.setBindingValues({}, { device: { run, t: run ? 23 : 45 } }, undefined, {
+      measured: { flow: run ? 1 : 0, speed: 40 },
+    });
+  send(true);
+  handle.setMode(EditorMode.PREVIEW);
+  expect(pending.size).toBe(0);
+  handle.setMotionViewer({ previewSource: "live", rate: 2 });
+  expect(text.text()).toContain("23.0");
+  frame(0);
+  frame(500);
+  expect(angle()).toBe(90);
+  expect(overlay(handle.stage, "measured").dashOffset()).toBeCloseTo(8);
+  handle.setMotionViewer({});
+  expect(onRotationEnd).not.toHaveBeenCalled();
+  expect(pending.size).toBe(0);
+  expect(text.text()).toContain("--");
+  handle.setMotionViewer({ previewSource: "live", paused: true });
+  send(false);
+  expect(text.text()).toContain("45.0");
+  handle.setMotionViewer({ previewSource: "live" });
+  expect(pending.size).toBe(0);
+  expect(handle.stage.findOne<Konva.Text>(".rotation-feedback")?.text()).toContain("停机");
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setMotionViewer({ previewSource: "none" });
+  send(true);
+  expect(pending.size).toBe(1);
+});
+
+it("does not replay a feedback stop transition after a host pause", () => {
+  const { handle, angle } = setup();
+  const { frame, pending } = manualFrames();
+  const node = device();
+  node.motion = {
+    rotation: {
+      enabled: true,
+      direction: "clockwise",
+      rpm: 15,
+      pivotX: 50,
+      pivotY: 50,
+      feedback: { propertyId: "run", running: true },
+      timing: { ...DEFAULT_ROTATION_TIMING, stop: "cycle" },
+    },
+  };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setBindingValues({}, { device: { run: true } });
+  frame(0);
+  frame(500);
+  expect(angle()).toBe(45);
+  handle.setMotionPaused(true);
+  handle.setBindingValues({}, { device: { run: false } });
+  handle.setMotionPaused(false);
+  expect(pending.size).toBe(0);
+});

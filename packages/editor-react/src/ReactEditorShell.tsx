@@ -1,4 +1,12 @@
 import {
+  VIEWER_LABELS,
+  viewerPreference,
+  changeViewer,
+  MOTION_PREVIEW_RATES,
+  type MotionViewer,
+  type MotionPreference,
+} from "@ek-aiot/2d-editor-core";
+import {
   projectAgentHighlightCandidates,
   resolveAgentClientConfig,
   type AgentClientConfig,
@@ -142,6 +150,7 @@ export type ReactEditorShellProps = {
   initialMaterials?: MaterialItem[];
   mode?: EditorMode;
   motionPaused?: boolean;
+  motionViewer?: MotionViewer;
   layout?: EditorLayoutType;
   bindingValues?: BindingValues;
   scopedBindingValues?: readonly ScopedBindingValue[];
@@ -177,6 +186,8 @@ type ReactEditorShellContentProps = Pick<
   | "theme"
   | "mode"
   | "motionPaused"
+  | "motionViewer"
+  | "locale"
   | "accentColor"
   | "className"
   | "style"
@@ -218,6 +229,8 @@ function ReactEditorShellContent({
   theme = "system",
   mode,
   motionPaused,
+  motionViewer,
+  locale,
   accentColor,
   className,
   style,
@@ -249,6 +262,20 @@ function ReactEditorShellContent({
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const shellMode = mode ?? snapshot.mode;
+  const [viewer, setViewer] = useState<MotionViewer>({});
+  const [target, setTarget] = useState("");
+  const labels = VIEWER_LABELS[locale ?? "zh-CN"];
+  const preference = viewerPreference(viewer, target);
+  const updateViewer = (patch: MotionPreference) =>
+    setViewer((prev) => changeViewer(prev, target, patch));
+  const effectiveViewer = motionViewer ?? viewer;
+  const live =
+    shellMode === EditorMode.DISPLAY ||
+    (shellMode === EditorMode.PREVIEW && effectiveViewer.previewSource === "live");
+  useEffect(() => {
+    setViewer({});
+    setTarget("");
+  }, [shellMode]);
   const stageRef = useRef<StageHandle | null>(null);
   const [rotationEditor] = useState(() =>
     createRotationEditor((preview, action) => stageRef.current?.setMotionPreview(preview, action)),
@@ -726,9 +753,9 @@ function ReactEditorShellContent({
 
   // Subscribe only to sources referenced by device, direction or speed bindings.
   const activeRealtimeConnectionIds = useMemo<readonly string[]>(() => {
-    if (shellMode !== EditorMode.DISPLAY) return [];
+    if (!live) return [];
     return collectBoundDataConnectionIds(snapshot.document);
-  }, [shellMode, snapshot.document]);
+  }, [live, snapshot.document]);
 
   const realtimeStates = useDeviceRealtimeSubscriptions(dataService, activeRealtimeConnectionIds);
 
@@ -746,7 +773,7 @@ function ReactEditorShellContent({
   }, [controller]);
 
   useEffect(() => {
-    const isDisplay = shellMode === EditorMode.DISPLAY;
+    const isDisplay = live;
     const previous = runtimeProjection.current;
     if (!isDisplay && baseBindingValues === undefined && !previous) return;
 
@@ -792,7 +819,7 @@ function ReactEditorShellContent({
     baseBindingValues,
     scopedBindingValues,
     onBindingAmbiguities,
-    shellMode,
+    live,
     realtimeStates,
     snapshot.document,
   ]);
@@ -1027,6 +1054,7 @@ function ReactEditorShellContent({
                   resolveUnderlaySrc={resolveUnderlaySrc}
                   onStageHandleChange={setStageHandle}
                   motionPaused={motionPaused}
+                  motionViewer={effectiveViewer}
                   editBindingOverlays={editBindingOverlays}
                   selectedBinding={selectedBinding}
                   onBindingSelectionChange={(target) => {
@@ -1037,6 +1065,81 @@ function ReactEditorShellContent({
                   connectionPortEditTarget={connectionPortEditTarget}
                   onConnectionPortEditIntent={onConnectionPortEditIntent}
                 />
+                {shellMode !== EditorMode.EDIT && !motionViewer && (
+                  <details className="ek-viewer" onKeyDown={(e) => e.stopPropagation()}>
+                    <summary>
+                      {labels.title} · {live ? labels.live : labels.none}
+                    </summary>
+                    <div>
+                      {shellMode === EditorMode.PREVIEW && (
+                        <select
+                          name="viewerSource"
+                          aria-label={labels.source}
+                          value={viewer.previewSource ?? "none"}
+                          onChange={(e) =>
+                            setViewer({
+                              ...viewer,
+                              previewSource: e.target.value === "live" ? "live" : "none",
+                            })
+                          }
+                        >
+                          <option value="none">{labels.none}</option>
+                          <option value="live">{labels.live}</option>
+                        </select>
+                      )}
+                      <select
+                        name="viewerTarget"
+                        aria-label={labels.target}
+                        value={target}
+                        onChange={(e) => setTarget(e.target.value)}
+                      >
+                        <option value="">{labels.all}</option>
+                        {snapshot.document.nodes.map((node) => (
+                          <option key={node.id} value={node.id}>
+                            {node.name} ({node.id})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        name="viewerPause"
+                        aria-pressed={!!preference.paused}
+                        onClick={() => updateViewer({ paused: !preference.paused })}
+                      >
+                        {preference.paused ? labels.resume : labels.pause}
+                      </button>
+                      <select
+                        name="viewerMode"
+                        aria-label={labels.mode}
+                        value={preference.mode ?? "full"}
+                        onChange={(e) =>
+                          updateViewer({ mode: e.target.value as MotionPreference["mode"] })
+                        }
+                      >
+                        {(["full", "reduced", "static"] as const).map((key) => (
+                          <option key={key} value={key}>
+                            {labels[key]}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        name="viewerRate"
+                        aria-label={labels.rate}
+                        value={preference.rate ?? viewer.rate ?? 1}
+                        onChange={(e) =>
+                          updateViewer({ rate: Number(e.target.value) as MotionPreference["rate"] })
+                        }
+                      >
+                        {MOTION_PREVIEW_RATES.map((n) => (
+                          <option key={n} value={n}>
+                            {n}×
+                          </option>
+                        ))}
+                      </select>
+                      <span className="hidden motion-reduce:block">{labels.system}</span>
+                    </div>
+                  </details>
+                )}
                 {editable && rotationInvalidated && (
                   <div className="ek-editor-react__copy-notice" role="alert">
                     {messages.sidebar.invalidRotation}
@@ -1318,6 +1421,8 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
         theme={props.theme}
         mode={props.mode}
         motionPaused={props.motionPaused}
+        motionViewer={props.motionViewer}
+        locale={props.locale}
         accentColor={props.accentColor}
         className={props.className}
         style={props.style}

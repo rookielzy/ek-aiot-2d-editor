@@ -136,6 +136,27 @@
 .ek-shell-canvas {
   @apply relative flex-1 min-w-0 min-h-0 overflow-hidden;
 }
+.ek-viewer {
+  @apply absolute top-2 right-2 z-10 rounded-lg p-2 text-sm shadow-sm;
+  max-width: calc(100% - 1rem);
+  max-height: calc(100% - 1rem);
+  overflow: auto;
+  color: var(--ek-text-primary);
+  background: var(--ek-panel-bg);
+  border: 1px solid var(--ek-panel-border);
+}
+.ek-viewer summary {
+  @apply cursor-pointer;
+}
+.ek-viewer > div {
+  @apply flex flex-wrap gap-2 pt-2;
+}
+.ek-viewer select,
+.ek-viewer button {
+  @apply min-w-0 max-w-40 rounded-md px-2 py-1 cursor-pointer;
+  background: var(--ek-panel-bg);
+  border: 1px solid var(--ek-panel-border);
+}
 .ek-shell-view-tools {
   @apply absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1 p-1.5 rounded-xl;
   z-index: 10;

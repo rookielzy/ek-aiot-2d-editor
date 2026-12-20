@@ -175,7 +175,18 @@ export type MotionPreview = (
   rate: (typeof MOTION_PREVIEW_RATES)[number];
 };
 
+export interface MotionPreference {
+  paused?: boolean;
+  mode?: "full" | "reduced" | "static";
+  rate?: MotionPreview["rate"];
+}
+export interface MotionViewer extends MotionPreference {
+  previewSource?: "none" | "live";
+  objects?: Readonly<Record<string, MotionPreference>>;
+}
 export interface StageHandle {
+  /** Replace temporary playback preferences for this preview or display. */
+  setMotionViewer: (viewer: MotionViewer) => void;
   stage: Konva.Stage;
   setMode: (mode: EditorModeValue) => void;
   /** Pause motion for this display session only. Telemetry continues to update. */

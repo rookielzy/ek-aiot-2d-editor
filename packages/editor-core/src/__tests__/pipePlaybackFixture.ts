@@ -145,7 +145,11 @@ export function playbackDocument(doc: EditorDocument): EditorDocument {
 
 export async function verifyPipePlayback(
   container: HTMLElement,
-  display: (motionPaused: boolean, bindingValues: BindingValues) => Promise<void>,
+  display: (
+    motionPaused: boolean,
+    bindingValues: BindingValues,
+    previewSource?: "live" | "none",
+  ) => Promise<void>,
 ) {
   const { frame } = manualFrames();
   const findStage = () => Konva.stages.find((stage) => container.contains(stage.container()))!;
@@ -170,6 +174,16 @@ export async function verifyPipePlayback(
   frame(10100);
   expect(findStage()).toBe(stage);
   expect(offset()).toBeCloseTo(22);
+  const temperature = () =>
+    findStage().findOne<Konva.Group>("#device")!.findOne<Konva.Text>("Text")!.text();
+  await display(false, forward, "none");
+  expect(temperature()).not.toContain("25.0");
+  await display(false, forward, "live");
+  expect(temperature()).toContain("25.0");
+  await display(false, reverse, "live");
+  expect(temperature()).toContain("35.0");
+  await display(false, reverse, "none");
+  expect(temperature()).not.toContain("35.0");
 }
 
 export async function verifyRotation(
@@ -463,6 +477,32 @@ export async function verifyRotation(
   expect(stage.findOne<Konva.Text>(".rotation-illustration")?.text()).toContain(
     tabName === "动效" ? "示意" : "Illustrative",
   );
+  expect(JSON.stringify(read())).toBe(before);
+  expect(findControl("viewerSource")).toBeNull();
+  await setMode("preview");
+  expect(control("viewerSource").value).toBe("none");
+  expect(control("viewerSource").textContent).toContain(tabName === "动效" ? "只读实时" : "Live");
+  await set("viewerSource", "live");
+  await set("viewerTarget", "device");
+  control("viewerPause").focus();
+  await click("viewerPause");
+  expect(document.activeElement === control("viewerPause")).toBe(true);
+  frame(2000);
+  frame(2500);
+  expect(angle()).toBe(0);
+  await click("viewerPause");
+  await set("viewerRate", "2");
+  frame(3000);
+  frame(3500);
+  expect(angle()).toBe(-90);
+  await set("viewerMode", "static");
+  frame(4000);
+  expect(angle()).toBe(-90);
+  await setMode("edit");
+  expect(findControl("viewerPause")).toBeNull();
+  await setMode("preview");
+  expect(control("viewerSource").value).toBe("none");
+  expect(control("viewerTarget").value).toBe("");
   expect(JSON.stringify(read())).toBe(before);
 }
 

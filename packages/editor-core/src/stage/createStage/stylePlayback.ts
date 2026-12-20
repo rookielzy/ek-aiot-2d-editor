@@ -45,13 +45,14 @@ function makeTrack(
   };
 }
 
-export function createStylePlayback() {
+export function createStylePlayback(rate: (id: string) => number) {
   const tracks: Array<ReturnType<typeof makeTrack>> = [];
-  const animated: Array<ReturnType<typeof makeTrack>> = [];
-  let elapsed = 0;
+  const animated = new Map<string, ReturnType<typeof makeTrack>>();
+  const elapsed = new Map<string, number>();
   function clear() {
     for (const track of tracks) track.clear();
-    tracks.length = animated.length = 0;
+    tracks.length = 0;
+    animated.clear();
   }
   function sync(
     nodes: Map<string, NodeInstance>,
@@ -62,6 +63,7 @@ export function createStylePlayback() {
     animate: boolean,
   ) {
     clear();
+    for (const id of elapsed.keys()) if (!nodes.has(id)) elapsed.delete(id);
     for (const [id, node] of nodes) {
       const render = renders.get(id);
       if (
@@ -82,7 +84,8 @@ export function createStylePlayback() {
             : undefined;
       const track = makeTrack(render, rules, values ?? {}, messages, !!preview);
       tracks.push(track);
-      if (track.paint(animate ? elapsed : 0) && animate) animated.push(track);
+      if (track.paint(animate ? (elapsed.get(id) ?? 0) : 0) && animate && rate(id))
+        animated.set(id, track);
     }
   }
   return {
@@ -90,13 +93,15 @@ export function createStylePlayback() {
     clear,
     reset() {
       clear();
-      elapsed = 0;
+      elapsed.clear();
     },
-    active: () => animated.length > 0,
+    active: () => animated.size > 0,
     advance(seconds: number) {
-      if (!animated.length) return;
-      elapsed += seconds * 1000;
-      for (const track of animated) track.paint(elapsed);
+      for (const [id, track] of animated) {
+        const ms = (elapsed.get(id) ?? 0) + seconds * 1000 * rate(id);
+        elapsed.set(id, ms);
+        track.paint(ms);
+      }
     },
   };
 }

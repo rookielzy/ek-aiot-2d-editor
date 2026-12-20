@@ -188,6 +188,8 @@ export type {
   SetCanvasUnderlayCommandOutput,
   SetCanvasUnderlayInput,
   SnappingConfig,
+  MotionViewer,
+  MotionPreference,
   StageHandle,
   StageSize,
   StageUiMessages,
