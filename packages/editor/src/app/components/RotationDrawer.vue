@@ -70,7 +70,12 @@ const pivot = computed(
 const fields = computed(
   () =>
     draft.value &&
-    rotationFormFields(draft.value.values, options.value, msg.value.rotationFeedback),
+    rotationFormFields(
+      draft.value.values,
+      options.value,
+      msg.value.rotationFeedback,
+      target.value?.type,
+    ),
 );
 const rule = computed(() => draft.value && editor.rule(!!binding.value));
 const valid = computed(() => !!rule.value);
@@ -350,8 +355,8 @@ function resume() {
             :name="key"
             type="number"
             required
-            :min="pivot ? undefined : 0"
-            :max="pivot ? undefined : 100"
+            :min="fields.externalPivot ? undefined : 0"
+            :max="fields.externalPivot ? undefined : 100"
             step="any"
             :class="ui.input"
             @keydown.enter.prevent

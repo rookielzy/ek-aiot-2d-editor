@@ -374,7 +374,7 @@ export function createRotationPlayback(
       }
       const part = targets.get(node)?.impeller;
       if (simulated && preview.rotation && preview.onPivot && part && render.imageShape)
-        pivotHandle = mountPivot(uiLayer, render.imageShape, part.pivot, preview.onPivot, renders);
+        pivotHandle = mountPivot(uiLayer, render.imageShape, part, preview.onPivot, renders);
       apply(node, projected, render, previous.get(node), simulated);
     }
     for (const [node, { render }] of previous) {

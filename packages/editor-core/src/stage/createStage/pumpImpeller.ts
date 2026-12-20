@@ -1,6 +1,14 @@
 import Konva from "konva";
 import { matchesImpeller, type MaterialItem, type RotationRule } from "../../types/schema";
 
+// The device image alone defines the selection bounds, even for an external axis.
+class RotorFace extends Konva.Group {
+  override getClientRect(options: Parameters<Konva.Group["getClientRect"]>[0] = {}) {
+    if (options.relativeTo === this.getParent()) return { x: 0, y: 0, width: 0, height: 0 };
+    return super.getClientRect(options);
+  }
+}
+
 // The image stays intact. Project the circular cutaway into the plane of its front flange.
 export function mountImpeller(
   image: Konva.Image | undefined,
@@ -10,7 +18,7 @@ export function mountImpeller(
   const parent = image?.getParent();
   if (!parent || !image || !matchesImpeller(part, rule.target)) return;
   const scale = (Math.min(image.width(), image.height()) * part.radius) / 1000;
-  const face = new Konva.Group({
+  const face = new RotorFace({
     listening: false,
     x: (image.width() * part.pivotX) / 100,
     y: (image.height() * part.pivotY) / 100,

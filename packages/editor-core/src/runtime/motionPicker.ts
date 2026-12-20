@@ -4,6 +4,12 @@ import { supportsBodyTransform, supportsStyleRules, type TransformEffect } from 
 import { fallbackRenderTypeForNodeType } from "../utils/render";
 import { ROTATION_FEEDBACK_LABELS } from "./rotation";
 
+export function rotorLabels(type?: string) {
+  return type === "cooling_tower"
+    ? ({ preset: "tower", restore: "restoreTower" } as const)
+    : ({ preset: "pump", restore: "restorePump" } as const);
+}
+
 type Labels = typeof ROTATION_FEEDBACK_LABELS.zh;
 export type MotionChoice =
   | TransformEffect["kind"]
@@ -47,8 +53,7 @@ export function motionChoices(
   else if (supportsBodyTransform(type)) {
     const styles = supportsStyleRules(type);
     if (type === "rect") group(labels.recommended, "indicator", "pulse");
-    else if (part)
-      group(labels.recommended, type === "cooling_tower" ? "tower" : "pump", "marker", "pulse");
+    else if (part) group(labels.recommended, rotorLabels(type).preset, "marker", "pulse");
     else group(labels.recommended, "marker", "pulse");
     const effects: MotionChoice[] = ["breathe", "move", "scale", "opacity", "turn"];
     if (type === "rect") effects.unshift("rotation");

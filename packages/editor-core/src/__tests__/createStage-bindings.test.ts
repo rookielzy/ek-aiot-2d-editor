@@ -1654,6 +1654,12 @@ it("rotates only a matching host impeller and retains static feedback on a versi
   expect(blade.getAbsolutePosition().x).toBeCloseTo(axis.x);
   expect(blade.getAbsolutePosition().y).toBeCloseTo(axis.y);
   expect(blade.getParent()?.position()).toEqual({ x: 30, y: 24 });
+  const bounds = () => handle.stage.findOne("#device")!.getClientRect();
+  const design = bounds();
+  frame(1000);
+  frame(1500);
+  expect(blade.rotation()).not.toBe(0);
+  expect(bounds()).toEqual(design);
   expect(port()).toEqual(before);
   handle.setMotionPreview(null);
   expect(handle.stage.findOne(".motion-pivot")).toBeUndefined();

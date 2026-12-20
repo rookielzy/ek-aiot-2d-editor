@@ -1,5 +1,5 @@
 import { StylePanel } from "./StylePanel";
-import { restoredPumpRule, supportsStyleRules } from "@ek-aiot/2d-editor-core";
+import { rotorLabels, restoredPumpRule, supportsStyleRules } from "@ek-aiot/2d-editor-core";
 import { BodyTransformPanel } from "./BodyTransformPanel";
 import { useContext, useLayoutEffect } from "react";
 import {
@@ -75,11 +75,7 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
             <strong>
               {saved.target
                 ? msg.rotationFeedback[
-                    saved.target.kind === "marker"
-                      ? "marker"
-                      : node.type === "cooling_tower"
-                        ? "tower"
-                        : "pump"
+                    saved.target.kind === "marker" ? "marker" : rotorLabels(node.type).preset
                   ]
                 : saved.parameter
                   ? msg.rotationFeedback.rotation
@@ -174,11 +170,7 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
                   disabled={!editable}
                   onClick={() => save(defaults)}
                 >
-                  {
-                    msg.rotationFeedback[
-                      node.type === "cooling_tower" ? "restoreTower" : "restorePump"
-                    ]
-                  }
+                  {msg.rotationFeedback[rotorLabels(node.type).restore]}
                 </Button>
               )}
               <Button

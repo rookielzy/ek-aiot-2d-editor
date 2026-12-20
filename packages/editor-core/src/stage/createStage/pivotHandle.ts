@@ -1,11 +1,12 @@
 import Konva from "konva";
+import { designRect } from "./motionLayer";
 import { resolveSnapOffset } from "../snapping";
 import type { NodeRenderRef } from "../types";
 
 export function mountPivot(
   layer: Konva.Layer,
   image: Konva.Image,
-  pivot: { x: number; y: number },
+  { pivot, face }: { pivot: { x: number; y: number }; face: Konva.Group },
   commit: (x: number, y: number) => void,
   renders: Map<string, NodeRenderRef>,
 ) {
@@ -17,9 +18,9 @@ export function mountPivot(
     name: "motion-pivot",
     ...pivot,
     radius: 7,
-    stroke: "#fff",
+    stroke: "#ea580c",
     strokeWidth: 2,
-    fill: "#ea580c",
+    fill: "rgba(249,115,22,0.18)",
     draggable: true,
   });
   function sync() {
@@ -38,6 +39,16 @@ export function mountPivot(
       stroke: "#0891b2",
       strokeScaleEnabled: false,
       dash: [4, 4],
+    }),
+    new Konva.Circle({
+      ...face.position(),
+      scale: face.scale(),
+      rotation: face.rotation(),
+      radius: 11,
+      stroke: "#0891b2",
+      strokeWidth: 1.5,
+      strokeScaleEnabled: false,
+      listening: false,
     }),
     guides,
     grip,
@@ -66,9 +77,13 @@ export function mountPivot(
       y = nearest(grip.y(), height, sy);
     const pos = transform.point({ x: x ?? grip.x(), y: y ?? grip.y() });
     if (x === undefined || y === undefined) {
-      const referenceRects = Array.from(renders, ([id, r]) => ({ id, shape: r.primaryShape }))
-        .filter((r) => r.shape.getParent() !== image.getParent() && r.shape.isVisible())
-        .map(({ id, shape }) => ({ id, rect: shape.getClientRect() }));
+      const referenceRects = Array.from(renders, ([id, r]) => ({
+        id,
+        shape: r.primaryShape,
+        own: r.imageShape === image,
+      }))
+        .filter((r) => !r.own && r.shape.isVisible())
+        .map(({ id, shape }) => ({ id, rect: designRect(shape) }));
       const snap = resolveSnapOffset({
         dragRect: { ...pos, width: 0, height: 0 },
         referenceRects,

@@ -90,7 +90,7 @@ export function RotationDrawer({
   const pivot =
     target &&
     pivotControls(values, target.visual, materials.find((m) => m.type === target.type)?.impeller);
-  const fields = rotationFormFields(values, options, msg.rotationFeedback);
+  const fields = rotationFormFields(values, options, msg.rotationFeedback, target?.type);
   const rule = editor.rule(!!binding);
   const renderFields = (items: typeof fields.controls) =>
     items.map(({ key, label, choices }) => (
@@ -375,8 +375,8 @@ export function RotationDrawer({
                   }}
                   className="ek-editor-react__input"
                   required
-                  min={pivot ? undefined : 0}
-                  max={pivot ? undefined : 100}
+                  min={fields.externalPivot ? undefined : 0}
+                  max={fields.externalPivot ? undefined : 100}
                   step="any"
                   value={values[key]}
                   onChange={(e) => editor.change({ [key]: e.currentTarget.value })}

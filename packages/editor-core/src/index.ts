@@ -1,6 +1,7 @@
 export {
   attachMotionMenu,
   motionChoices,
+  rotorLabels,
   motionAvailable,
   type MotionRequest,
   type MotionChoice,

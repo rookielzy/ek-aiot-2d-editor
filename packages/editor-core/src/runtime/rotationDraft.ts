@@ -1,4 +1,4 @@
-import { createMotionPicker, pumpPreset } from "./motionPicker";
+import { createMotionPicker, pumpPreset, rotorLabels } from "./motionPicker";
 import {
   timingFields,
   readTiming,
@@ -241,6 +241,7 @@ export function rotationFormFields(
   values: Values,
   options: ReturnType<typeof rotationFeedbackOptions>,
   labels: typeof import("./rotation").ROTATION_FEEDBACK_LABELS.zh,
+  nodeType?: string,
 ) {
   const samples = usesSampleFeedback(values)
     ? {
@@ -255,6 +256,7 @@ export function rotationFormFields(
     return {
       samples,
       title: labels.marker,
+      externalPivot: false,
       controls: [],
       advanced: [],
       fields: [],
@@ -319,11 +321,8 @@ export function rotationFormFields(
   const invalid = fixed && (readTiming(values) === null || readSpeed(values) === null);
   return {
     samples,
-    title: values.target
-      ? values.target.partId === "fan"
-        ? labels.tower
-        : labels.pump
-      : labels.rotation,
+    title: values.target ? labels[rotorLabels(nodeType).preset] : labels.rotation,
+    externalPivot: values.target?.kind === "impeller",
     controls,
     advanced,
     summary,

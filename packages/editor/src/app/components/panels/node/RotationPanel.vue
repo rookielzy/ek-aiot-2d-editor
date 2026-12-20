@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import StylePanel from "./StylePanel.vue";
-import { restoredPumpRule, supportsStyleRules } from "@ek-aiot/2d-editor-core";
+import { rotorLabels, restoredPumpRule, supportsStyleRules } from "@ek-aiot/2d-editor-core";
 import BodyTransformPanel from "./BodyTransformPanel.vue";
 import { computed, inject, onBeforeUnmount, watch } from "vue";
 import { rotationEditorKey } from "../../../rotationEditor";
@@ -81,11 +81,7 @@ function save(rule: RotationRule | null) {
       <strong>{{
         saved.target
           ? msg.rotationFeedback[
-              saved.target.kind === "marker"
-                ? "marker"
-                : node.type === "cooling_tower"
-                  ? "tower"
-                  : "pump"
+              saved.target.kind === "marker" ? "marker" : rotorLabels(node.type).preset
             ]
           : saved.parameter
             ? msg.rotationFeedback.rotation
@@ -166,9 +162,7 @@ function save(rule: RotationRule | null) {
           variant="outline"
           :disabled="!editable"
           @click="defaults && save(defaults)"
-          >{{
-            msg.rotationFeedback[node.type === "cooling_tower" ? "restoreTower" : "restorePump"]
-          }}</Button
+          >{{ msg.rotationFeedback[rotorLabels(node.type).restore] }}</Button
         >
         <Button
           name="deleteRotation"
