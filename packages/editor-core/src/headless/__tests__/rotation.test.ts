@@ -11,7 +11,7 @@ import {
   createSetRotationRuleCommand,
 } from "../../headless";
 import { parseEditorDocumentJson } from "../../utils/editorDocumentCodec";
-import { createRotationEditor } from "../../runtime/rotationDraft";
+import { createRotationEditor, restoredPumpRule } from "../../runtime/rotationDraft";
 import { evaluateRotation, evaluateRotationFeedback } from "../../runtime/rotation";
 import { device, playbackDocument } from "../../__tests__/pipePlaybackFixture";
 import { collectRequiredBindingSources } from "../../runtime/requiredBindingKeys";
@@ -366,4 +366,38 @@ it("round-trips an instance impeller override and restores it in one undo", () =
       createSetRotationRuleCommand("device", { ...rule, target: { ...rule.target, partId: " " } }),
     ).status,
   ).toBe("failed");
+});
+
+it("restores the host mapping only on the matching bound pump", () => {
+  const doc = playbackDocument(setup().exportDocument());
+  doc.nodes = [{ ...device(), type: "custom" }];
+  const part = {
+    partId: "shaft",
+    version: "v2",
+    pivotX: 35,
+    pivotY: 45,
+    radius: 9,
+    feedback: { propertyId: "active", running: false },
+  };
+  const pending = {
+    ...rotation,
+    enabled: false,
+    target: { kind: "impeller", partId: "shaft", version: "v2" },
+    feedback: {},
+  } as const;
+  doc.nodes[0]!.motion = { rotation: pending };
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  const rule = restoredPumpRule(part, pending, true);
+  expect(editor.execute(createSetRotationRuleCommand("device", rule)).status).toBe("changed");
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation).toMatchObject({
+    enabled: true,
+    pivotX: 35,
+    pivotY: 45,
+    feedback: part.feedback,
+  });
+  expect(restoredPumpRule(part, pending, false)?.enabled).toBe(false);
+  expect(restoredPumpRule({ ...part, feedback: {} }, rule ?? undefined, true)?.enabled).toBe(false);
+  expect(restoredPumpRule({ ...part, version: "v3" }, pending, true)).toBeNull();
+  editor.undo();
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation).toEqual(pending);
 });

@@ -1,5 +1,5 @@
 import { StylePanel } from "./StylePanel";
-import { pumpPreset, supportsStyleRules } from "@ek-aiot/2d-editor-core";
+import { restoredPumpRule, supportsStyleRules } from "@ek-aiot/2d-editor-core";
 import { BodyTransformPanel } from "./BodyTransformPanel";
 import { useContext, useLayoutEffect } from "react";
 import {
@@ -25,6 +25,7 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
   const msg = messages.sidebar;
   const saved = node.motion?.rotation;
   const bound = !!getNodeDeviceBinding(document, node.id);
+  const defaults = restoredPumpRule(part, saved, bound);
   const pending = feedbackPending(saved?.feedback, bound) || (!!rotationProperty(saved) && !bound);
   const editor = useContext(RotationEditorContext)!;
   const speed = useControlDraftSession({
@@ -158,26 +159,18 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
               >
                 {msg.editRotation}
               </Button>
-              {part &&
-                saved.target?.kind === "impeller" &&
-                part.partId === saved.target.partId &&
-                part.version === saved.target.version && (
-                  <Button
-                    name="restorePump"
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={!editable}
-                    onClick={() =>
-                      save({
-                        ...pumpPreset(part, part.feedback ?? saved.feedback),
-                        enabled: !pending,
-                      })
-                    }
-                  >
-                    {msg.rotationFeedback.restorePump}
-                  </Button>
-                )}
+              {defaults && (
+                <Button
+                  name="restorePump"
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!editable}
+                  onClick={() => save(defaults)}
+                >
+                  {msg.rotationFeedback.restorePump}
+                </Button>
+              )}
               <Button
                 name="deleteRotation"
                 type="button"

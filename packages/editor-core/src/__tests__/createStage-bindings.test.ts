@@ -1577,7 +1577,18 @@ it("rotates only a matching host impeller and retains static feedback on a versi
     impeller: { partId: "shaft", version: "2", pivotX: 30, pivotY: 40, radius: 12 },
   }));
   const { frame, pending } = manualFrames();
-  const pump = { ...device(), type: "custom" };
+  const pump = device();
+  pump.type = "custom";
+  pump.connectionPorts = [
+    {
+      id: "out",
+      name: "Out",
+      role: "outlet",
+      category: "process-piping",
+      position: { x: 0.25, y: 0 },
+      outward: { x: 0, y: -1 },
+    },
+  ];
   const rotation = {
     target: { kind: "impeller", partId: "shaft", version: "2" },
     enabled: true,
@@ -1589,6 +1600,24 @@ it("rotates only a matching host impeller and retains static feedback on a versi
     parameter: { source: "direct", target: "rpm", propertyId: "speed", followMs: 0 },
   } as const;
   handle.setNodes([{ ...pump, motion: { rotation } }]);
+  handle.setSelection(["device"]);
+  handle.setConnectionPortEditTarget({ nodeId: "device", selectedPortId: "out" });
+  const port = () => handle.stage.findOne(".connection-port-direction-handle")!.getClientRect();
+  const before = port();
+  handle.setMotionPreview({
+    nodeId: "device",
+    rotation,
+    sample: 42,
+    numericSample: 30,
+    scope: "rule",
+    paused: false,
+    rate: 1,
+  });
+  frame(0);
+  frame(500);
+  expect(handle.stage.findOne(".pump-impeller")!.rotation()).toBe(90);
+  expect(port()).toEqual(before);
+  handle.setMotionPreview(null);
   handle.setMode(EditorMode.DISPLAY);
   const send = (run: number | null, speed = 30) =>
     handle.setBindingValues({}, { device: { run, speed } });
@@ -1630,5 +1659,39 @@ it("rotates only a matching host impeller and retains static feedback on a versi
   send(42);
   expect(handle.stage.findOne(".pump-impeller")).toBeUndefined();
   expect(read()).toMatch(/运行.*叶轮/);
+  expect(pending.size).toBe(0);
+});
+
+it("keeps a legacy image fixed when running with only a marker", () => {
+  const { handle } = setup(true, (type) => ({
+    type,
+    name: "legacy",
+    category: MaterialCategory.HVAC,
+    thumbnail: "",
+    defaultVisual: { renderType: "image", width: 100, height: 60 },
+  }));
+  const { pending } = manualFrames();
+  handle.setNodes([
+    {
+      ...device(),
+      type: "legacy",
+      motion: {
+        rotation: {
+          target: { kind: "marker" },
+          enabled: true,
+          direction: "clockwise",
+          rpm: 30,
+          pivotX: 50,
+          pivotY: 50,
+          feedback: { propertyId: "run", running: 42 },
+        },
+      },
+    },
+  ]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setBindingValues({}, { device: { run: 42 } });
+  expect(handle.stage.findOne<Konva.Text>(".rotation-feedback")?.text()).toBe("运行");
+  expect(handle.stage.findOne("Image")!.rotation()).toBe(0);
+  expect(handle.stage.findOne(".pump-impeller")).toBeUndefined();
   expect(pending.size).toBe(0);
 });

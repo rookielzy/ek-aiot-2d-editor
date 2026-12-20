@@ -1,5 +1,5 @@
 import Konva from "konva";
-import type { MaterialItem, RotationRule } from "../../types/schema";
+import { matchesImpeller, type MaterialItem, type RotationRule } from "../../types/schema";
 
 // The image stays intact. Project the circular cutaway into the plane of its front flange.
 export function mountImpeller(
@@ -8,16 +8,7 @@ export function mountImpeller(
   part: MaterialItem["impeller"],
 ) {
   const parent = image?.getParent();
-  const target = rule.target;
-  if (
-    !parent ||
-    !image ||
-    !part ||
-    target?.kind !== "impeller" ||
-    part.partId !== target.partId ||
-    part.version !== target.version
-  )
-    return;
+  if (!parent || !image || !matchesImpeller(part, rule.target)) return;
   const scale = (Math.min(image.width(), image.height()) * part.radius) / 1000;
   const face = new Konva.Group({
     listening: false,

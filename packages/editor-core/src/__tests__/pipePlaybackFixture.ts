@@ -602,10 +602,25 @@ export async function verifyPump(
   await click("addMotion");
   await set("motionSearch", "pump");
   await click("motion-pump");
+  const dialog = container.querySelector(".ek-rotation-drawer")!;
+  const title = tabName === "动效" ? "水泵运行" : "Pump running";
+  expect(dialog.getAttribute("aria-label")).toContain(title);
+  expect(dialog.querySelector("header")?.textContent).toContain(title);
+  await click("previewRotation");
+  expect(control("feedbackSample").value).toBe("true");
+  await set("feedbackSample", "false");
+  expect(container.querySelector(".ek-rotation-drawer")?.textContent).toMatch(/离线|Offline/);
+  await click("exitRotation");
+  await click("applyRotation");
+  expect(read().nodes[0]?.motion?.rotation).toMatchObject({ enabled: false, feedback: {} });
+  expect(read().nodes[0]?.motion?.rotation?.feedback?.propertyId).toBeUndefined();
+  await click("editRotation");
+
   await vi.waitFor(() => expect(control("feedbackField").textContent).toContain("Active low"));
   await set("feedbackField", "runningStatus");
   await set("runningValue", "42");
   await set("offlineValue", "17");
+  await click("draftEnabled");
   await set("speedUnit", "rps");
   expect(control("rpm").value).toBe("0.5");
   const { frame } = manualFrames();
@@ -622,9 +637,10 @@ export async function verifyPump(
   expect(rotor().rotation()).toBe(0);
   await set("feedbackSample", "null");
   expect(marker()).toMatch(/未知|Null/);
-  expect(read().nodes[0]?.motion).toBeUndefined();
+  expect(read().nodes[0]?.motion?.rotation?.enabled).toBe(false);
   await click("applyRotation");
   expect(read().nodes[0]?.motion?.rotation).toMatchObject({
+    enabled: true,
     target: { kind: "impeller", partId: "impeller", version: "1" },
     rpm: 30,
     pivotX: 18.75,

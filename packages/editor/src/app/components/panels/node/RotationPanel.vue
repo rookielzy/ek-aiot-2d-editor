@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import StylePanel from "./StylePanel.vue";
-import { pumpPreset, supportsStyleRules } from "@ek-aiot/2d-editor-core";
+import { restoredPumpRule, supportsStyleRules } from "@ek-aiot/2d-editor-core";
 import BodyTransformPanel from "./BodyTransformPanel.vue";
 import { computed, inject, onBeforeUnmount, watch } from "vue";
 import { rotationEditorKey } from "../../../rotationEditor";
@@ -25,15 +25,15 @@ const runtime = useEditorUiRuntime();
 const msg = computed(() => runtime.messages.sidebar);
 const part = computed(() => store.materials.find((m) => m.type === props.node.type)?.impeller);
 const saved = computed(() => props.node.motion?.rotation);
+const bound = computed(
+  () => !!getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id),
+);
 const pending = computed(
   () =>
-    (!!rotationProperty(saved.value) &&
-      !getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id)) ||
-    feedbackPending(
-      saved.value?.feedback,
-      !!getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id),
-    ),
+    (!!rotationProperty(saved.value) && !bound.value) ||
+    feedbackPending(saved.value?.feedback, bound.value),
 );
+const defaults = computed(() => restoredPumpRule(part.value, saved.value, bound.value));
 const editor = inject(rotationEditorKey)!;
 const speed = useControlDraftSession({
   targetKey: computed(() => `node:${props.node.id}`),
@@ -153,18 +153,13 @@ function save(rule: RotationRule | null) {
           >{{ msg.editRotation }}</Button
         >
         <Button
-          v-if="
-            part &&
-            saved.target?.kind === 'impeller' &&
-            part.partId === saved.target.partId &&
-            part.version === saved.target.version
-          "
+          v-if="defaults"
           name="restorePump"
           type="button"
           size="sm"
           variant="outline"
           :disabled="!editable"
-          @click="save({ ...pumpPreset(part, part.feedback ?? saved.feedback), enabled: !pending })"
+          @click="defaults && save(defaults)"
           >{{ msg.rotationFeedback.restorePump }}</Button
         >
         <Button

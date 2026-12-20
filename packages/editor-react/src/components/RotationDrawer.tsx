@@ -131,11 +131,7 @@ export function RotationDrawer({
       ref={form}
       className="ek-rotation-drawer"
       role="dialog"
-      aria-label={
-        values.target
-          ? msg.rotationFeedback[values.target.kind === "marker" ? "marker" : "pump"]
-          : msg.rotationFeedback.rotation
-      }
+      aria-label={fields.title}
       onSubmit={(event) => {
         event.preventDefault();
         if (!target || !rule) return;
@@ -152,7 +148,7 @@ export function RotationDrawer({
     >
       <header className="ek-shell-panel-heading">
         <span>
-          {msg.rotationFeedback.rotation} · {target?.name}
+          {fields.title} · {target?.name}
         </span>
         {!leaving && (
           <label>
@@ -367,10 +363,10 @@ export function RotationDrawer({
                     className="ek-editor-react__input"
                     value={JSON.stringify(preview.sample)}
                     onChange={(e) =>
-                      editor.play({ sample: options.value(e.currentTarget.value) ?? null })
+                      editor.play({ sample: fields.samples.value(e.currentTarget.value) ?? null })
                     }
                   >
-                    {options.choices.map((entry) => (
+                    {fields.samples.choices.map((entry) => (
                       <option key={entry.key} value={entry.key}>
                         {entry.label}
                       </option>

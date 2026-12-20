@@ -1,6 +1,5 @@
 export {
   attachMotionMenu,
-  pumpPreset,
   motionChoices,
   motionAvailable,
   type MotionRequest,
@@ -36,6 +35,7 @@ export {
 export {
   createRotationEditor,
   canPreviewRotation,
+  restoredPumpRule,
   feedbackPending,
   rotationFeedbackOptions,
   rotationFormFields,

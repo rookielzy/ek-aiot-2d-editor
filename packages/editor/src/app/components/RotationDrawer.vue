@@ -120,19 +120,12 @@ function resume() {
     ref="form"
     class="ek-rotation-drawer"
     role="dialog"
-    :aria-label="msg.rotationFeedback.rotation"
+    :aria-label="fields.title"
     @submit.prevent="submit"
     @keydown.esc.stop.prevent="draft.leaving ? resume() : editor.requestClose()"
   >
     <header class="ek-shell-panel-heading">
-      <span
-        >{{
-          draft.values.target
-            ? msg.rotationFeedback[draft.values.target.kind === "marker" ? "marker" : "pump"]
-            : msg.rotationFeedback.rotation
-        }}
-        · {{ target?.name }}</span
-      >
+      <span>{{ fields.title }} · {{ target?.name }}</span>
       <label v-if="!draft.leaving">
         <input
           type="checkbox"
@@ -352,11 +345,11 @@ function resume() {
             :value="JSON.stringify(draft.preview.sample)"
             @change="
               editor.play({
-                sample: options.value(($event.target as HTMLSelectElement).value) ?? null,
+                sample: fields.samples.value(($event.target as HTMLSelectElement).value) ?? null,
               })
             "
           >
-            <option v-for="entry in options.choices" :key="entry.key" :value="entry.key">
+            <option v-for="entry in fields.samples.choices" :key="entry.key" :value="entry.key">
               {{ entry.label }}
             </option>
             <option value="null">{{ msg.rotationFeedback.empty }}</option>

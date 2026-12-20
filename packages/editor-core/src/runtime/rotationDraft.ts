@@ -1,4 +1,4 @@
-import { createMotionPicker } from "./motionPicker";
+import { createMotionPicker, pumpPreset } from "./motionPicker";
 import {
   timingFields,
   readTiming,
@@ -12,6 +12,8 @@ import {
 import type { DocumentChangeEvent } from "../commands/types";
 import type { MotionPreview } from "../stage/createStage/publicTypes";
 import {
+  matchesImpeller,
+  type MaterialItem,
   rotationProperty,
   type RotationParameter,
   ROTATION_LIMITS,
@@ -93,6 +95,17 @@ export function feedbackPending(feedback: RotationFeedback | undefined, bound: b
   return !!feedback && (!bound || !feedback.propertyId || feedback.running === undefined);
 }
 
+export function restoredPumpRule(
+  part: MaterialItem["impeller"],
+  saved: RotationRule | undefined,
+  bound: boolean,
+) {
+  if (!saved || !matchesImpeller(part, saved.target)) return null;
+  const rule = pumpPreset(part, part.feedback ?? saved.feedback);
+  rule.enabled = !feedbackPending(rule.feedback, bound);
+  return rule;
+}
+
 /** Keep typed values behind select keys, including when reopening without a fresh sample. */
 export function rotationFeedbackOptions(
   device: DataDeviceRealtimeItem | undefined,
@@ -146,6 +159,7 @@ export function rotationFeedbackOptions(
 
 export function canPreviewRotation(rule: RotationRule | null, process: boolean) {
   if (!rule) return false;
+  if (rule.target) return true;
   return rule.feedback
     ? !feedbackPending(rule.feedback, true)
     : !!rotationProperty(rule) || (process && rule.enabled);
@@ -196,8 +210,19 @@ export function rotationFormFields(
   options: ReturnType<typeof rotationFeedbackOptions>,
   labels: typeof import("./rotation").ROTATION_FEEDBACK_LABELS.zh,
 ) {
+  const samples = usesSampleFeedback(values)
+    ? {
+        choices: [
+          { key: "true", label: labels.running },
+          { key: "false", label: labels.offline },
+        ],
+        value: (key: string) => (key === "true" ? true : key === "false" ? false : undefined),
+      }
+    : options;
   if (values.target?.kind === "marker")
     return {
+      samples,
+      title: labels.marker,
       controls: [],
       advanced: [],
       fields: [],
@@ -261,6 +286,8 @@ export function rotationFormFields(
   const error = rotationParameterError(values);
   const invalid = fixed && (readTiming(values) === null || readSpeed(values) === null);
   return {
+    samples,
+    title: values.target ? labels.pump : labels.rotation,
     controls,
     advanced,
     summary,
@@ -297,6 +324,10 @@ function decode({ values }: Draft, bound = true): RotationRule | null {
   };
 }
 
+function usesSampleFeedback(values: Values) {
+  return !!values.target && feedbackPending(values.feedback, true);
+}
+
 /** Per-shell editing session. Only the shell can submit a decoded rule. */
 export function createRotationEditor(
   project: import("../stage/createStage/publicTypes").StageHandle["setMotionPreview"],
@@ -315,8 +346,14 @@ export function createRotationEditor(
   function update(next: Draft | null, action?: "trigger" | "stop") {
     const rule = next && decode(next);
     if (next?.preview && rule && !next.leaving) {
-      const rotation =
-        (rule.feedback || rotationProperty(rule)) && !feedbackPending(rule.feedback, true)
+      // This synthetic field belongs only to the isolated preview, never to decode().
+      const rotation = usesSampleFeedback(next.values)
+        ? {
+            ...rule,
+            enabled: true,
+            feedback: { propertyId: "preview", running: true, offline: false },
+          }
+        : (rule.feedback || rotationProperty(rule)) && !feedbackPending(rule.feedback, true)
           ? { ...rule, enabled: true }
           : rule;
       // Clearing the number input while typing a new sample is not a device outage.
@@ -442,7 +479,7 @@ export function createRotationEditor(
             scope: "rule",
             paused: false,
             rate: 1,
-            sample: draft.values.feedback?.running,
+            sample: usesSampleFeedback(draft.values) ? true : draft.values.feedback?.running,
             numericSample: 0,
             ...draft.preview,
             ...options,

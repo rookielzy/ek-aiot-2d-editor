@@ -302,6 +302,18 @@ export type RotationRule = {
   pivotY: number;
 };
 
+export function matchesImpeller(
+  part: MaterialItem["impeller"],
+  target: RotationRule["target"],
+): part is NonNullable<MaterialItem["impeller"]> {
+  return (
+    !!part &&
+    target?.kind === "impeller" &&
+    target.partId === part.partId &&
+    target.version === part.version
+  );
+}
+
 export const ROTATION_LIMITS = { rpm: Number.MAX_SAFE_INTEGER, pivotX: 100, pivotY: 100 } as const;
 
 export interface CanvasConfig {
