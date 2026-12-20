@@ -81,7 +81,8 @@ function NodeTabs({
     if (activeTab !== "style" && connectionPortEditTarget?.nodeId === node.id)
       onConnectionPortEditTargetChange(null);
   }, [activeTab, connectionPortEditTarget, node.id, onConnectionPortEditTargetChange]);
-  const hasMotion = renderType && (renderType === "pipe_path" || supportsBodyTransform(node.type));
+  const showMotionTab =
+    renderType && (renderType === "pipe_path" || supportsBodyTransform(node.type));
   const common = { node, editable, messages };
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="ek-node-tabs">
@@ -92,13 +93,13 @@ function NodeTabs({
         <TabsTrigger value="style" onClick={() => setActiveTab("style")}>
           {messages.sidebar.styleTab}
         </TabsTrigger>
-        {hasMotion && (
+        {showMotionTab && (
           <TabsTrigger value="motion" onClick={() => setActiveTab("motion")}>
             {messages.sidebar.motionTab}
           </TabsTrigger>
         )}
       </TabsList>
-      {hasMotion && (
+      {showMotionTab && (
         <TabsContent value="motion" className="ek-property-stack">
           {renderType === "pipe_path" ? (
             <PipeDataPanel {...common} />

@@ -508,7 +508,9 @@ describe("Device binding and realtime data", () => {
       expect(geometry()).toMatchObject({ flowReverseValues: [true] });
       button(container, "Motion").click();
       await flushAsync();
-      expect(container.querySelectorAll('[aria-label="Reverse Values"]')).toHaveLength(1);
+      const reverse = container.querySelectorAll<HTMLElement>('[aria-label="Reverse Values"]');
+      expect(reverse).toHaveLength(1);
+      expect(button(reverse[0]!, "Yes (true)").getAttribute("aria-pressed")).toBe("true");
       const mode = container.querySelector<HTMLSelectElement>('select[aria-label="Speed Mode"]')!;
       mode.value = "value";
       mode.dispatchEvent(new Event("change", { bubbles: true }));

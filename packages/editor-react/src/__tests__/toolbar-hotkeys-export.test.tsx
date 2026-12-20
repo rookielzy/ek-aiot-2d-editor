@@ -168,6 +168,16 @@ beforeEach(() => {
 });
 
 describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
+  it("warns English viewers about live readings before and after exporting the frame", async () => {
+    const { container, root } = await render(<ReactEditorShell locale="en-US" />);
+    const button = buttonByText(container, "Export PNG");
+    expect(button.title).toContain("live readings");
+    await click(button);
+    await flushPromises();
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("live readings");
+    await act(async () => root.unmount());
+  });
+
   it("组合 controller provider、toolbar、CanvasHost，并通过 StageHandle 执行视图和 PNG 命令", async () => {
     const stage = createMockStageHandle();
     vi.mocked(createStage).mockReturnValue(stage);

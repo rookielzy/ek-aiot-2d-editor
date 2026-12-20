@@ -105,7 +105,7 @@ const selectedRenderType = computed(() => {
   return resolveRenderTypeForNodeType(node.type);
 });
 
-const hasMotion = computed(
+const showMotionTab = computed(
   () =>
     selectedRenderType.value &&
     selectedNode.value &&
@@ -171,12 +171,12 @@ const selectedMaterialWarning = computed(() => {
           <TabsTrigger value="style" @click="activeTab = 'style'">{{
             sidebarMessages.styleTab
           }}</TabsTrigger>
-          <TabsTrigger v-if="hasMotion" value="motion" @click="activeTab = 'motion'">{{
+          <TabsTrigger v-if="showMotionTab" value="motion" @click="activeTab = 'motion'">{{
             sidebarMessages.motionTab
           }}</TabsTrigger>
         </TabsList>
         <TabsContent
-          v-if="hasMotion"
+          v-if="showMotionTab"
           value="motion"
           force-mount
           :hidden="activeTab !== 'motion'"
