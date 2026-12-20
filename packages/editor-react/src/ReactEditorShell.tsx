@@ -1,4 +1,5 @@
 import {
+  usesLiveInput,
   VIEWER_LABELS,
   viewerPreference,
   changeViewer,
@@ -269,9 +270,7 @@ function ReactEditorShellContent({
   const updateViewer = (patch: MotionPreference) =>
     setViewer((prev) => changeViewer(prev, target, patch));
   const effectiveViewer = motionViewer ?? viewer;
-  const live =
-    shellMode === EditorMode.DISPLAY ||
-    (shellMode === EditorMode.PREVIEW && effectiveViewer.previewSource === "live");
+  const live = usesLiveInput(shellMode, effectiveViewer.previewSource);
   useEffect(() => {
     setViewer({});
     setTarget("");
@@ -773,9 +772,8 @@ function ReactEditorShellContent({
   }, [controller]);
 
   useEffect(() => {
-    const isDisplay = live;
     const previous = runtimeProjection.current;
-    if (!isDisplay && baseBindingValues === undefined && !previous) return;
+    if (!live && baseBindingValues === undefined && !previous) return;
 
     // The controller also stores the stage projection. Never reuse those output
     // values as host input after a rebind, a removed reading or a mode change.
@@ -785,7 +783,7 @@ function ReactEditorShellContent({
       (previous?.controller === controller && previous.applied === current
         ? previous.base
         : current);
-    const projected = isDisplay
+    const projected = live
       ? projectDataSourceRuntimeValues({
           snapshot: snapshot.document,
           realtimeByConnectionId: realtimeStates,
@@ -801,7 +799,7 @@ function ReactEditorShellContent({
       projected?.pipeBindingValues ?? EMPTY_PIPE_BINDING_VALUES,
       projected?.feedbackIssues,
     );
-    runtimeProjection.current = isDisplay
+    runtimeProjection.current = live
       ? {
           controller,
           base,
@@ -1136,7 +1134,7 @@ function ReactEditorShellContent({
                           </option>
                         ))}
                       </select>
-                      <span className="hidden motion-reduce:block">{labels.system}</span>
+                      <span className="ek-viewer-system">{labels.system}</span>
                     </div>
                   </details>
                 )}

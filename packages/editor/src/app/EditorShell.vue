@@ -149,6 +149,7 @@ const props = withDefaults(
     toolbarActions: () => [],
     panels: undefined,
     mode: EditorMode.EDIT,
+    motionViewer: undefined,
     layout: null,
     hotkeys: true,
     bindingValues: () => ({}),
@@ -471,7 +472,7 @@ watch(
 const dataSourcesRuntime = useDataSourcesService({
   store,
   mode: () => props.mode,
-  livePreview: () => effectiveViewer.value.previewSource === "live",
+  previewSource: () => effectiveViewer.value.previewSource,
   hostBindingValues: () => props.bindingValues,
   hostScopedBindingValues: () => props.scopedBindingValues,
   executor: () => props.dataRequestExecutor,
@@ -1007,7 +1008,7 @@ defineExpose({
                 >
                   <option v-for="n in MOTION_PREVIEW_RATES" :key="n" :value="n">{{ n }}×</option>
                 </select>
-                <span class="hidden motion-reduce:block">{{ viewerLabels.system }}</span>
+                <span class="ek-viewer-system">{{ viewerLabels.system }}</span>
               </div>
             </details>
             <div v-if="editable && rotationInvalidated" class="ek-ds-copy-toast" role="alert">

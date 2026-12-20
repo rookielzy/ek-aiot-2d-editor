@@ -1160,6 +1160,7 @@ it("isolates paused and static instances while the other stage keeps breathing",
   frame(0);
   frame(500);
   first.setMotionPaused(true);
+  expect(first.stage.findOne(".transform-illustration")).toBeDefined();
   frame(1000);
   expect(opacity(first)).toBeCloseTo(0.7);
   expect(opacity(second)).toBeCloseTo(0.4);
@@ -1507,4 +1508,25 @@ it("does not replay a feedback stop transition after a host pause", () => {
   handle.setBindingValues({}, { device: { run: false } });
   handle.setMotionPaused(false);
   expect(pending.size).toBe(0);
+});
+
+it("keeps direction and missing input identifiable on a static pipe without refreshing unrelated badges", () => {
+  const { handle } = setup();
+  const { pending } = manualFrames();
+  handle.setNodes([measuredPipe, pipe("free")]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setMotionViewer({ mode: "static" });
+  const marker = handle.stage.findOne(".pipe-illustration");
+  const direction = () => handle.stage.findOne<Konva.Text>(".pipe-state")?.text();
+  expect(direction()).toContain("等待");
+  for (const [flow, label] of [
+    [1, "正向"],
+    [2, "反向"],
+    [0, "停止"],
+  ] as const) {
+    handle.setBindingValues({}, undefined, undefined, { measured: { flow, speed: 40 } });
+    expect(direction()).toContain(label);
+    expect(handle.stage.findOne(".pipe-illustration") === marker).toBe(true);
+    expect(pending.size).toBe(0);
+  }
 });

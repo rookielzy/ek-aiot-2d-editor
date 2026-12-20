@@ -432,4 +432,9 @@ export { isEditableTarget } from "./utils/dom";
 
 export { createShellHotkeyScope, restoreShellFocus } from "./utils/shellHotkeyScope";
 
-export { VIEWER_LABELS, viewerPreference, changeViewer } from "./runtime/motionViewer";
+export {
+  usesLiveInput,
+  VIEWER_LABELS,
+  viewerPreference,
+  changeViewer,
+} from "./runtime/motionViewer";

@@ -98,7 +98,7 @@ Vue 与 React 壳层在编辑态均通过左侧图标栏与顶部工具栏的“
 - **编辑态** 通过 `DeviceSelect` 搜索设备，按需读取实时接口提供复选框和样例值。管道用两个独立的 `DataFieldPicker`。设备名、样例值、缺失字段和当前测点选择均为瞬态信息。
 - **画布** 在 `edit` 的选择工具下命中测点文本，将屏幕拖动换算为组件本地坐标。松手提交一次可撤销的位置变更，取消则回滚预览。角标与虚线框位于辅助层，导出 PNG 时隐藏。
 - **连接生命周期** 同时统计节点和管道引用。删除仍在使用的连接会被拒绝，粘贴时按连接配置去重并改写节点、流向和速度的连接 ID。
-- **展示态运行（`display`）**：双壳层仅在 `mode === "display"` 时订阅已绑定连接（及管道流向、速度引用的连接）的 `deviceRealtime`，由 `projectDataSourceRuntimeValues` 投影为 `(bindingValues, nodeBindingValues, nodeEnumLabels, pipeBindingValues)` 下发给 `StageHandle.setBindingValues()`，与宿主 `bindingValues` 叠加并隔离多连接同名 `deviceId`；离开 `display` 立即退订并恢复宿主 `bindingValues`。
+- **实时输入** 双壳层在展示模式或预览显式选择只读实时来源时订阅已绑定连接（及管道流向、速度引用的连接）的 `deviceRealtime`，由 `projectDataSourceRuntimeValues` 投影为 `(bindingValues, nodeBindingValues, nodeEnumLabels, pipeBindingValues)` 下发给 `StageHandle.setBindingValues()`，与宿主 `bindingValues` 叠加并隔离多连接同名 `deviceId`。退出实时输入时退订并恢复宿主 `bindingValues`。
 - **宿主只读遥测入口**：双壳层均通过壳层扩展上下文及实例 ref/expose 暴露只读 `dataService`（`getDeviceRealtime`、`getNodeDeviceRealtime`、`subscribeNodeDeviceRealtime`、`listNodeDeviceBindings`、`findBoundNodeIdsByDevice`）。
 
 ## 模式层（`mode / layout / hotkeys / bindingValues / dataRequestExecutor / dataCredentials / dataAuthRevision / dataMaxResponseBytes / storeId / theme / locale / messages / materials / materialMergeStrategy`）

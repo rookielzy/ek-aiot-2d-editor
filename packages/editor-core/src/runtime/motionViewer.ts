@@ -1,3 +1,4 @@
+import { EditorMode } from "../types/interaction";
 import type { MotionPreference, MotionViewer } from "../stage/createStage/publicTypes";
 
 export const VIEWER_LABELS = {
@@ -35,11 +36,12 @@ export const VIEWER_LABELS = {
   },
 };
 
+const emptyPreference: MotionPreference = Object.freeze({});
 export function viewerPreference(viewer: MotionViewer, id: string): MotionPreference {
   if (!id) return viewer;
   return viewer.objects && Object.prototype.hasOwnProperty.call(viewer.objects, id)
-    ? (viewer.objects[id] ?? {})
-    : {};
+    ? (viewer.objects[id] ?? emptyPreference)
+    : emptyPreference;
 }
 
 export function changeViewer(
@@ -52,4 +54,8 @@ export function changeViewer(
     ...viewer,
     objects: { ...viewer.objects, [id]: { ...viewerPreference(viewer, id), ...patch } },
   };
+}
+
+export function usesLiveInput(mode: EditorMode, source: MotionViewer["previewSource"]) {
+  return mode === EditorMode.DISPLAY || (mode === EditorMode.PREVIEW && source === "live");
 }

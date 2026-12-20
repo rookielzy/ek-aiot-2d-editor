@@ -8,7 +8,8 @@ import {
   type Ref,
 } from "vue";
 import {
-  EditorMode,
+  usesLiveInput,
+  type MotionViewer,
   collectBoundDataConnectionIds,
   createCoreDataService,
   findBoundNodeIdsByDevice,
@@ -35,7 +36,7 @@ import { useDeviceRealtimeSubscriptions } from "./useDeviceRealtimeSubscriptions
 export interface UseDataSourcesServiceOptions {
   readonly store: EditorStore;
   readonly mode: () => EditorModeType;
-  readonly livePreview?: () => boolean;
+  readonly previewSource?: () => MotionViewer["previewSource"];
   readonly hostBindingValues: () => BindingValues;
   readonly hostScopedBindingValues: () => readonly ScopedBindingValue[] | undefined;
   readonly executor: () => DataRequestExecutor | null | undefined;
@@ -151,11 +152,7 @@ export function useDataSourcesService(
     return service.getCredentials();
   });
 
-  const live = computed(
-    () =>
-      options.mode() === EditorMode.DISPLAY ||
-      (options.mode() === EditorMode.PREVIEW && options.livePreview?.()),
-  );
+  const live = computed(() => usesLiveInput(options.mode(), options.previewSource?.()));
   const displayConnectionIds = computed<readonly string[]>(() => {
     if (!live.value) {
       return [];

@@ -123,6 +123,7 @@ export function createBodyPlayback(rate: (id: string) => number) {
       tracks
         .get(node)
         ?.rules.some((rule) => rule.kind === "turn" && rule.composition === "replace") ?? false,
+    hasIllustration: () => tracks.size > 0,
     active: () => Array.from(tracks.values()).some((t) => !t.stopped && rate(t.node.id)),
   };
 }

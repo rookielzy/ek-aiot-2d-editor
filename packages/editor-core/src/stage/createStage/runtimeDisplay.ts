@@ -1,4 +1,6 @@
 import Konva from "konva";
+import { ROTATION_FEEDBACK_LABELS } from "../../runtime/rotation";
+import { usesLiveInput, viewerPreference } from "../../runtime/motionViewer";
 
 import { createStylePlayback } from "./stylePlayback";
 import { createBodyPlayback } from "./bodyPlayback";
@@ -84,10 +86,7 @@ export function createRuntimeDisplay(params: {
   const illustrations = new Map<string, Konva.Text>();
   media?.addEventListener?.("change", syncMotionState);
   function rate(id: string, measured = false) {
-    const local =
-      viewer.objects && Object.prototype.hasOwnProperty.call(viewer.objects, id)
-        ? viewer.objects[id]
-        : undefined;
+    const local = viewerPreference(viewer, id);
     if (
       paused ||
       viewer.paused ||
@@ -101,10 +100,7 @@ export function createRuntimeDisplay(params: {
     return local?.rate ?? viewer.rate ?? 1;
   }
   function live() {
-    return (
-      mode === EditorMode.DISPLAY ||
-      (mode === EditorMode.PREVIEW && viewer.previewSource === "live")
-    );
+    return usesLiveInput(mode, viewer.previewSource);
   }
   function setMotionViewer(next: MotionViewer) {
     if (destroyed || params.getMode() === EditorMode.EDIT) return;
@@ -223,14 +219,14 @@ export function createRuntimeDisplay(params: {
         params.nodeIdToRender,
         params.getUiMessages(),
         preview,
-        transforms.active(),
+        transforms.hasIllustration(),
         transforms.replacesRotation,
         live() ? { values: nodeBindingValues, issues: feedbackIssues } : undefined,
       );
-    syncStylesAndPipeFlow();
+    syncStylesAndPipeFlow(true);
   }
 
-  function syncStylesAndPipeFlow(): void {
+  function syncStylesAndPipeFlow(refreshIllustrations = false): void {
     if (destroyed) return;
     if (mode !== EditorMode.EDIT || (preview && "styles" in preview))
       styles.sync(
@@ -245,8 +241,10 @@ export function createRuntimeDisplay(params: {
     movingFlowOverlays.clear();
 
     const showOverlay = live();
-    for (const marker of illustrations.values()) marker.getParent()?.destroy();
-    illustrations.clear();
+    if (refreshIllustrations) {
+      for (const marker of illustrations.values()) marker.getParent()?.destroy();
+      illustrations.clear();
+    }
     for (const [id, render] of params.nodeIdToRender) {
       const overlay = render.flowOverlay;
       if (!(overlay instanceof Konva.Line)) continue;
@@ -269,18 +267,40 @@ export function createRuntimeDisplay(params: {
       if (preview && !active) overlay.dashOffset(0);
       if (!active) continue;
 
-      const velocity = resolvePipeFlowVelocity(geometry, {
+      const inputs = {
         flow: geometry.flowBinding && resolvePipeFieldValue(id, "flow", geometry.flowBinding),
         speed:
           geometry.flowSpeedBinding &&
           resolvePipeFieldValue(id, "speed", geometry.flowSpeedBinding),
-      });
-      if (!geometry.flowBinding) {
-        const text = params.getUiMessages().rotationFeedback?.illustrated ?? "示意";
+      };
+      const velocity = resolvePipeFlowVelocity(geometry, inputs);
+      const factor = rate(id, !!geometry.flowBinding);
+      const labels = params.getUiMessages().rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
+      if (refreshIllustrations && (!geometry.flowBinding || !factor)) {
         const [x = 0, y = 0] = overlay.points();
-        illustrations.set(id, badge(render.group, { x, y: y + 6 }, text, "pipe-illustration"));
+        illustrations.set(
+          id,
+          badge(
+            render.group,
+            { x, y: y + 6 },
+            geometry.flowBinding ? "" : labels.illustrated,
+            geometry.flowBinding ? "pipe-state" : "pipe-illustration",
+          ),
+        );
       }
-      const speed = velocity * rate(id, !!geometry.flowBinding);
+      if (geometry.flowBinding && !factor) {
+        const missingSpeed = geometry.flowSpeedMode === "value" && typeof inputs.speed !== "number";
+        const status =
+          inputs.flow == null || missingSpeed
+            ? labels.waiting
+            : velocity > 0
+              ? labels.flowForward
+              : velocity < 0
+                ? labels.flowReverse
+                : labels.flowStill;
+        illustrations.get(id)?.text(status);
+      }
+      const speed = velocity * factor;
       if (speed) movingFlowOverlays.set(overlay, speed);
     }
     syncClock();
