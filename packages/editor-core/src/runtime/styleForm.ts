@@ -2,7 +2,7 @@ import { createUuid } from "@ek-aiot/uuid";
 import type { StyleRule } from "../types/schema";
 import type { BindingValues } from "../types/runtime";
 import type { ROTATION_FEEDBACK_LABELS } from "./rotation";
-import { chillerStates, evaluateStyleRules, styleProperties } from "./styleRules";
+import { hasStateOutput, chillerStates, evaluateStyleRules, styleProperties } from "./styleRules";
 import { hasControlChars } from "../data-sources/json";
 
 type Labels = typeof ROTATION_FEEDBACK_LABELS.zh;
@@ -11,9 +11,10 @@ function styleFields(rule?: StyleRule) {
   return {
     stateImage: rule?.stateImage ?? "",
     lamp: rule?.lamp ?? "",
+    signalText: rule?.signalText ?? "",
     signalIcon: rule?.signalIcon ?? "",
-    compressorVisible:
-      rule?.compressorVisible === undefined ? "inherit" : rule.compressorVisible ? "show" : "hide",
+    panelVisible:
+      rule?.panelVisible === undefined ? "inherit" : rule.panelVisible ? "show" : "hide",
     loadPercent: rule?.loadPercent ? "yes" : "no",
     id: rule?.id ?? createUuid(),
     name: rule?.name ?? "",
@@ -127,19 +128,13 @@ function decode(row: StyleFields, chiller: boolean): StyleRule | null {
   }
   if (chiller) {
     if (row.lamp) rule.lamp = row.lamp;
-    if (hasControlChars(row.stateImage + row.signalIcon)) return null;
+    if (hasControlChars(row.stateImage + row.signalIcon + row.signalText)) return null;
     if (row.stateImage.trim()) rule.stateImage = row.stateImage.trim();
+    if (row.signalText.trim()) rule.signalText = row.signalText.trim();
     if (row.signalIcon.trim()) rule.signalIcon = row.signalIcon.trim();
-    if (row.compressorVisible !== "inherit")
-      rule.compressorVisible = row.compressorVisible === "show";
+    if (row.panelVisible !== "inherit") rule.panelVisible = row.panelVisible === "show";
     if (row.loadPercent === "yes" && row.condition === "range") rule.loadPercent = true;
-    return rule.stateImage ||
-      rule.signalIcon ||
-      rule.lamp ||
-      rule.compressorVisible !== undefined ||
-      rule.loadPercent
-      ? rule
-      : null;
+    return hasStateOutput(rule) ? rule : null;
   }
   if (row.fill) rule.fill = row.fill;
   if (row.stroke) rule.stroke = row.stroke;
@@ -180,9 +175,10 @@ function controls(row: StyleFields, sample: boolean, chiller: boolean) {
   if (chiller) {
     list.push(
       { key: "lamp", color: true },
+      { key: "signalText" },
       { key: "signalIcon" },
       { key: "stateImage" },
-      { key: "compressorVisible", choices: ["inherit", "show", "hide"] },
+      { key: "panelVisible", choices: ["inherit", "show", "hide"] },
     );
     if (range) list.push({ key: "loadPercent", choices: ["yes", "no"] });
     if (sample) list.push({ key: "simulated" });

@@ -57,6 +57,7 @@ function createSvgMaterial(options: {
   name: string;
   category: MaterialItem["category"];
   src: string;
+  panelOffSrc?: string;
   valveHandle?: MaterialItem["valveHandle"];
   impeller?: MaterialItem["impeller"];
   width?: number;
@@ -75,6 +76,7 @@ function createSvgMaterial(options: {
       height: options.height ?? 160,
       renderType: "svg",
       src: options.src,
+      ...(options.panelOffSrc ? { panelOffSrc: options.panelOffSrc } : {}),
     },
     ...(options.connectionPorts ? { connectionPorts: options.connectionPorts } : {}),
   };
@@ -130,6 +132,7 @@ export function createBuiltinMaterials(labels: BuiltinMaterialLabels): MaterialI
       name: labels.chiller,
       category: MaterialCategory.HVAC,
       src: DEFAULT_MATERIAL_ICON_URLS.chiller,
+      panelOffSrc: DEFAULT_MATERIAL_ICON_URLS.chiller + "#panel-off",
       connectionPorts: [
         waterPort({
           id: "chilled-water-inlet",

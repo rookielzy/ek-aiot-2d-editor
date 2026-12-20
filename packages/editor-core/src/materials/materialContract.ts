@@ -15,6 +15,8 @@ export function cloneMaterialItem(
     defaultVisual.src = material.defaultVisual.src;
   }
 
+  if (typeof material.defaultVisual.panelOffSrc === "string")
+    defaultVisual.panelOffSrc = material.defaultVisual.panelOffSrc;
   const connectionPorts = decodeConnectionPortsValue(
     material.connectionPorts ?? [],
     `${path}.connectionPorts`,

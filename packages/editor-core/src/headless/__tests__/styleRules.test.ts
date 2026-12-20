@@ -120,4 +120,15 @@ it("keeps chiller signals independent through remapping, reset and undo", () => 
     chillerStates(ROTATION_FEEDBACK_LABELS.en),
   );
   expect(save([{ ...defaults[0]!, lamp: "red" }])).toBe("failed");
+  const textOnly = {
+    id: "note",
+    priority: 50,
+    name: "Service",
+    propertyId: "code",
+    enabled: true,
+    equals: 3,
+    signalText: "Check filter",
+  };
+  expect(save([textOnly])).toBe("changed");
+  expect(evaluateStyleRules([textOnly], { code: 3 }).signals[0]?.text).toBe("Check filter");
 });

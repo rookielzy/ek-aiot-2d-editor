@@ -273,9 +273,10 @@ export function supportsBodyTransform(type: string) {
 
 export type StyleRule = {
   lamp?: string;
+  signalText?: string;
   signalIcon?: string;
   stateImage?: string;
-  compressorVisible?: boolean;
+  panelVisible?: boolean;
   loadPercent?: boolean;
   id: string;
   name: string;
@@ -372,6 +373,7 @@ export interface MaterialItem {
     height: number;
     renderType: MaterialRenderType;
     src?: string;
+    panelOffSrc?: string;
   };
   connectionPorts?: readonly ConnectionPort[];
 }

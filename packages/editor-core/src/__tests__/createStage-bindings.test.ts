@@ -1867,7 +1867,13 @@ it("switches chiller artwork and independent static signals, isolating stale ima
     name: type,
     thumbnail: "",
     category: "hvac",
-    defaultVisual: { renderType: "image", width: 100, height: 60, src: type + ".svg" },
+    defaultVisual: {
+      renderType: "image",
+      width: 100,
+      height: 60,
+      src: type + ".svg",
+      panelOffSrc: type + ".svg#panel-off",
+    },
   }));
   const node = {
     ...device(),
@@ -1883,7 +1889,7 @@ it("switches chiller artwork and independent static signals, isolating stale ima
           equals: true,
           stateImage: "green",
           lamp: "#00ff00",
-          compressorVisible: true,
+          panelVisible: true,
         },
         {
           id: "load",
@@ -1905,11 +1911,11 @@ it("switches chiller artwork and independent static signals, isolating stale ima
   const size = group.getClientRect();
   handle.setBindingValues({}, { device: { run: true, kw: 70 } });
   expect(group.findOne<Konva.Text>(".style-feedback")?.text()).toContain("Load 70%");
-  expect(group.findOne(".compressor")).toBeDefined();
+
   expect(group.findOne(".signal-lamp")?.getAttr("fill")).toBe("#00ff00");
   expect(group.getClientRect()).toEqual(size);
   handle.setBindingValues({}, { device: {} }, undefined, undefined, { device: "interrupted" });
-  expect(group.findOne(".compressor")).toBeUndefined();
+
   expect(group.findOne<Konva.Text>(".style-feedback")?.text()).toContain("通信中断");
   expect(base.visible()).toBe(true);
   const green = images.find((img) => img.src.endsWith("green.svg"))!;
@@ -1923,6 +1929,23 @@ it("switches chiller artwork and independent static signals, isolating stale ima
   await Promise.resolve();
   expect(base.image()).toBe(green);
   handle.setBindingValues({}, { device: { run: false } });
+  expect(base.image()).toBe(original);
+  const off = {
+    id: "off",
+    priority: 1,
+    enabled: true,
+    name: "Off",
+    propertyId: "run",
+    equals: false,
+    panelVisible: false,
+  };
+  handle.setNodes([{ ...node, motion: { styles: [off] } }]);
+  handle.setBindingValues({}, { device: { run: false } });
+  const offImage = images.find((img) => img.src.endsWith("chiller.svg#panel-off"))!;
+  offImage.dispatchEvent(new Event("load"));
+  await Promise.resolve();
+  expect(base.image()).toBe(offImage);
+  handle.setBindingValues({}, { device: { run: true } });
   expect(base.image()).toBe(original);
   handle.setNodes([
     { ...node, motion: { styles: [{ ...node.motion.styles[0]!, stateImage: "broken" }] } },

@@ -35,8 +35,8 @@ export function mountChillerStates(
   const overlay = new StateOverlay({ listening: false });
   render.group.add(overlay);
   const setImage = render.setStateImage;
-  const { width, height } = render.primaryShape.size();
-  const source = result.stateImage;
+  const hidePanel = result.panelVisible === false;
+  const source = result.stateImage ?? (hidePanel ? "chiller" : undefined);
   const parts = [
     ...(simulated ? [labels.simulated] : []),
     ...result.signals.map((s) => [s.icon, s.text].filter(Boolean).join(" ")),
@@ -65,24 +65,17 @@ export function mountChillerStates(
     );
     x += 16;
   }
-  if (result.compressorVisible) {
-    overlay.add(
-      new Konva.Line({
-        name: "compressor",
-        points: [width * 0.4, height * 0.4, width * 0.6, height * 0.5, width * 0.4, height * 0.6],
-        closed: true,
-        fill: "#16a34a",
-        stroke: "#fff",
-        strokeWidth: 1,
-      }),
-    );
-  }
   if (source && setImage) {
-    const src = assets.resolveMaterialByType?.(source)?.defaultVisual.src;
+    const visual = assets.resolveMaterialByType?.(source)?.defaultVisual;
+    const src = hidePanel ? visual?.panelOffSrc : visual?.src;
     setImage(null);
     const fail = () => {
       if (!overlay.getParent()) return;
-      marker.text([text, labels.imageFailed + " · " + source].filter(Boolean).join(" · "));
+      marker.text(
+        [text, labels.imageFailed + " · " + source + (hidePanel ? " · " + labels.panelVisible : "")]
+          .filter(Boolean)
+          .join(" · "),
+      );
       marker.getParent()?.show();
       overlay.getLayer()?.batchDraw();
     };

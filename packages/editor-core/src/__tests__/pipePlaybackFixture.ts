@@ -879,6 +879,12 @@ export async function verifyChiller(
   const stage = Konva.stages.find((s) => container.contains(s.container()))!;
   expect(stage.findOne<Konva.Text>(".style-feedback")!.text()).toMatch(/▲.*78%/);
   expect(stage.find(".signal-lamp")).toHaveLength(2);
+  await set("style-simulated-0", "false");
+  await set("style-signalText-1", "Standby B");
+  await click("previewStyles");
+  const stopped = stage.findOne<Konva.Text>(".style-feedback")!.text();
+  expect(stopped).toContain("Standby B");
+  expect(stopped).not.toMatch(/加载失败|image failed/i);
   await click("addStyle");
   await click("applyStyles");
   expect(read().nodes[0]?.motion?.styles).toHaveLength(6);
@@ -888,3 +894,10 @@ export async function verifyChiller(
   expect(read().nodes[0]?.motion?.styles).toHaveLength(5);
   expect(read().nodes[0]?.motion?.styles?.[2]?.enabled).toBe(true);
 }
+
+export const presetCases = [
+  ["pump", verifyPump],
+  ["cooling_tower", verifyPump],
+  ["valve", verifyValve],
+  ["chiller", verifyChiller],
+] as const;

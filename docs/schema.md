@@ -567,7 +567,7 @@ v6 的矩形、圆、多边形、单行和多行文本支持有序的 `nodes[].m
 
 `chiller` 复用上述 v6 条件、排序和命令，每条规则至少指定以下一项。
 
-- `lamp` 为六位十六进制灯色，`signalIcon` 为图标字符，`loadPercent: true` 在数值区间命中时附加百分比。它们与规则名称一起独立显示。区间不做单位换算，超出范围时该规则不命中。
-- `compressorVisible` 控制压缩机标记显隐。`stateImage` 指向宿主物料目录中的图片物料 type，使用其 defaultVisual.src。两项分别按优先级选取，解除后恢复。缺图时显示占位及物料 ID。
+- `lamp` 为六位十六进制灯色，`signalIcon` 为图标字符，`signalText` 自定义状态文字（省略时沿用名称），`loadPercent: true` 在数值区间命中时附加百分比。各信号独立显示。区间不做单位换算，超出范围时该规则不命中。
+- `panelVisible` 控制面板灯组显隐。隐藏时使用图片物料的 `defaultVisual.panelOffSrc`，内置 SVG 通过 `#panel-off` 隐藏屏幕和灯组。`stateImage` 指向宿主物料目录中的图片物料 type，使用其 defaultVisual.src。两项分别按优先级选取，解除后恢复。缺图时显示占位及物料 ID。
 
 停用动画仍显示反馈。通信中断清除旧状态并标出原因，缺少单个字段时其余信号继续显示。模拟读数和图片内容不写入文档。

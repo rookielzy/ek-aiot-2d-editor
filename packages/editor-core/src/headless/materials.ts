@@ -17,17 +17,14 @@ function cloneHeadlessMaterialItem(
 ): MaterialItem {
   const canonical = cloneCanonicalMaterialItem(material, path);
   const defaultVisual: MaterialItem["defaultVisual"] = {
+    ...canonical.defaultVisual,
     width: Number.isFinite(canonical.defaultVisual.width)
       ? canonical.defaultVisual.width
       : MIN_MATERIAL_DIMENSION,
     height: Number.isFinite(canonical.defaultVisual.height)
       ? canonical.defaultVisual.height
       : MIN_MATERIAL_DIMENSION,
-    renderType: canonical.defaultVisual.renderType,
   };
-  if (typeof canonical.defaultVisual.src === "string") {
-    defaultVisual.src = canonical.defaultVisual.src;
-  }
 
   return {
     ...canonical,

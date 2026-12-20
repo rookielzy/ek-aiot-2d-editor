@@ -1,4 +1,4 @@
-import { styleProperties } from "../runtime/styleRules";
+import { hasStateOutput, styleProperties } from "../runtime/styleRules";
 import { isBindableDeviceNode } from "../data-sources/bindings";
 import { createEmptyDataSources } from "../data-sources/defaults";
 import { hasControlChars, isUnsafeObjectKey } from "../data-sources/json";
@@ -1488,7 +1488,7 @@ function parseStyle(value: JsonValue, path: string, chiller: boolean): StyleRule
     "min",
     "max",
     ...(chiller
-      ? ["lamp", "signalIcon", "stateImage", "compressorVisible", "loadPercent"]
+      ? ["lamp", "signalText", "signalIcon", "stateImage", "panelVisible", "loadPercent"]
       : [...styleProperties, "gradientTo", "alternateWith", "periodMs"]),
   ]);
   const field = (key: string) => requireField(obj, key, path);
@@ -1554,22 +1554,15 @@ function parseStyle(value: JsonValue, path: string, chiller: boolean): StyleRule
       rule.lamp = label("lamp");
       if (!/^#[0-9a-f]{6}$/i.test(rule.lamp)) invalidValue(path, "#rrggbb");
     }
+    if (has("signalText")) rule.signalText = label("signalText");
     if (has("signalIcon")) rule.signalIcon = label("signalIcon");
     if (has("stateImage")) rule.stateImage = label("stateImage");
-    if (has("compressorVisible"))
-      rule.compressorVisible = requireBoolean(field("compressorVisible"), path);
+    if (has("panelVisible")) rule.panelVisible = requireBoolean(field("panelVisible"), path);
     if (has("loadPercent")) {
       rule.loadPercent = requireBoolean(field("loadPercent"), path);
       if (!rule.loadPercent || rule.min === undefined) invalidValue(path, "numeric load range");
     }
-    if (
-      !rule.lamp &&
-      !rule.signalIcon &&
-      !rule.stateImage &&
-      !rule.loadPercent &&
-      !has("compressorVisible")
-    )
-      invalidValue(path, "device state");
+    if (!hasStateOutput(rule)) invalidValue(path, "device state");
   } else if (!styleProperties.some(has)) invalidValue(path, "style property");
   return rule;
 }

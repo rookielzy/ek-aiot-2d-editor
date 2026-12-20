@@ -494,6 +494,7 @@ function areMaterialsEqual(
       material.defaultVisual.height === other.defaultVisual.height &&
       material.defaultVisual.renderType === other.defaultVisual.renderType &&
       material.defaultVisual.src === other.defaultVisual.src &&
+      material.defaultVisual.panelOffSrc === other.defaultVisual.panelOffSrc &&
       areConnectionPortsEqual(material.connectionPorts, other.connectionPorts)
     );
   });

@@ -2,6 +2,16 @@ import type { StyleRule } from "../types/schema";
 import type { BindingValues } from "../types/runtime";
 
 export const styleProperties = ["fill", "stroke", "strokeWidth", "opacity", "visible"] as const;
+export function hasStateOutput(rule: StyleRule) {
+  return !!(
+    rule.stateImage ||
+    rule.lamp ||
+    rule.signalIcon ||
+    rule.signalText ||
+    rule.loadPercent ||
+    rule.panelVisible !== undefined
+  );
+}
 export function chillerStates(
   labels: typeof import("./rotation").ROTATION_FEEDBACK_LABELS.zh,
 ): StyleRule[] {
@@ -13,7 +23,7 @@ export function chillerStates(
       name: labels.running,
       equals: true,
       lamp: "#16a34a",
-      compressorVisible: true,
+      panelVisible: true,
       signalIcon: "▶",
     },
     {
@@ -22,7 +32,7 @@ export function chillerStates(
       name: labels.stopped,
       equals: false,
       lamp: "#64748b",
-      compressorVisible: false,
+      panelVisible: false,
     },
     {
       ...base,
@@ -55,7 +65,14 @@ export function chillerStates(
 }
 type Property = (typeof styleProperties)[number];
 type Decision = {
-  property: Property | "stateImage" | "compressorVisible" | "lamp" | "signalIcon" | "loadPercent";
+  property:
+    | Property
+    | "stateImage"
+    | "panelVisible"
+    | "lamp"
+    | "signalIcon"
+    | "signalText"
+    | "loadPercent";
   id: string;
   winner: string;
   reason: "won" | "order" | "priority";
@@ -104,19 +121,22 @@ export function evaluateStyleRules(
   const winners = new Set<StyleRule>();
   let moving = false;
   const signals = active
-    .filter((r) => r.lamp || r.signalIcon || r.loadPercent)
+    .filter((r) => r.lamp || r.signalIcon || r.signalText || r.loadPercent)
     .map((rule) => {
       winners.add(rule);
-      const property = rule.loadPercent ? "loadPercent" : rule.lamp ? "lamp" : "signalIcon";
-      decisions.push({ property, id: rule.id, winner: rule.id, reason: "won" });
+      for (const property of ["lamp", "signalIcon", "signalText", "loadPercent"] as const)
+        if (rule[property])
+          decisions.push({ property, id: rule.id, winner: rule.id, reason: "won" });
       return {
         lamp: rule.lamp,
         icon: rule.signalIcon,
-        text: rule.name + (rule.loadPercent ? " " + values[rule.propertyId] + "%" : ""),
+        text:
+          (rule.signalText ?? rule.name) +
+          (rule.loadPercent ? " " + values[rule.propertyId] + "%" : ""),
       };
     });
-  let stateImage: string | undefined, compressorVisible: boolean | undefined;
-  for (const property of [...styleProperties, "stateImage", "compressorVisible"] as const) {
+  let stateImage: string | undefined, panelVisible: boolean | undefined;
+  for (const property of [...styleProperties, "stateImage", "panelVisible"] as const) {
     const candidates = active.filter((rule) => rule[property] !== undefined);
     if (!candidates.length) continue;
     const best = candidates.reduce((a, b) => (b.priority > a.priority ? b : a));
@@ -129,7 +149,7 @@ export function evaluateStyleRules(
         reason: rule === best ? "won" : rule.priority === best.priority ? "order" : "priority",
       });
     if (property === "stateImage") stateImage = best.stateImage;
-    else if (property === "compressorVisible") compressorVisible = best.compressorVisible;
+    else if (property === "panelVisible") panelVisible = best.panelVisible;
     else if (property === "fill" || property === "stroke") {
       let color = best[property]!;
       if (best.gradientTo) {
@@ -146,7 +166,7 @@ export function evaluateStyleRules(
   return {
     signals,
     stateImage,
-    compressorVisible,
+    panelVisible,
     style,
     decisions,
     missing,
