@@ -1,6 +1,6 @@
 import type { DataDeviceRealtimeItem } from "../data-sources/device-response";
 import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge";
-import { rotationProperty } from "../types/schema";
+import { rotationFeedbackProperty, rotationProperty } from "../types/schema";
 import { isBindableDeviceNode, validateNodeDeviceBindingInput } from "../data-sources/bindings";
 import {
   createUniqueDataConnectionName,
@@ -682,9 +682,10 @@ export function createSetNodeDeviceBindingCommand(
           if (!compatible.has(rule.propertyId)) rule.enabled = false;
         const rotation = targetNode.motion?.rotation;
         const parameter = rotationProperty(rotation);
+        const secondary = rotationFeedbackProperty(rotation);
         if (
           rotation &&
-          ((rotation.feedback && !compatible.has(rotation.feedback.propertyId ?? "")) ||
+          (((rotation.feedback || secondary) && !compatible.has(secondary ?? "")) ||
             (parameter && !compatible.has(parameter)))
         )
           rotation.enabled = false;

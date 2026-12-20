@@ -161,6 +161,10 @@ export type RotationParameter =
         }
     ));
 
+export function rotationFeedbackProperty(rule?: RotationRule) {
+  return rule?.target?.kind === "valve" ? rule.target.closedPropertyId : rule?.feedback?.propertyId;
+}
+
 export function rotationProperty(rule?: RotationRule) {
   return rule?.parameter?.source === "constant" ? undefined : rule?.parameter?.propertyId;
 }
@@ -290,7 +294,16 @@ export function supportsStyleRules(type: string) {
 }
 
 export type RotationRule = {
-  target?: { kind: "impeller"; partId: string; version: string } | { kind: "marker" };
+  target?:
+    | {
+        kind: "valve";
+        partId: string;
+        version: string;
+        mode: "limits" | "percent";
+        closedPropertyId?: string;
+      }
+    | { kind: "impeller"; partId: string; version: string }
+    | { kind: "marker" };
   timing?: RotationTiming;
   /** Omitted for the original fixed rpm rule. */
   parameter?: RotationParameter;
@@ -328,6 +341,7 @@ export interface CanvasConfig {
 
 export interface MaterialItem {
   /** Local center in percent, radius in percent of the shorter side. */
+  valveHandle?: { partId: string; version: string; pivotX: number; pivotY: number; radius: number };
   impeller?: {
     partId: string;
     version: string;

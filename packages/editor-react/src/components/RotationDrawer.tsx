@@ -56,7 +56,7 @@ export function RotationDrawer({
       ?.querySelector<HTMLElement>(
         leaving
           ? "[name=continueRotation]"
-          : "[name=rotationTarget], [name=parameterSource], [name=feedbackField]",
+          : "[name=parameterField], [name=rotationTarget], [name=parameterSource], [name=feedbackField]",
       )
       ?.focus();
   }, [leaving, editable]);
@@ -89,7 +89,13 @@ export function RotationDrawer({
   const { values, preview, nodeId } = draft;
   const pivot =
     target &&
-    pivotControls(values, target.visual, materials.find((m) => m.type === target.type)?.impeller);
+    pivotControls(
+      values,
+      target.visual,
+      materials.find((m) => m.type === target.type)?.[
+        values.target?.kind === "valve" ? "valveHandle" : "impeller"
+      ],
+    );
   const fields = rotationFormFields(values, options, msg.rotationFeedback, target?.type);
   const rule = editor.rule(!!binding);
   const renderFields = (items: typeof fields.controls) =>
@@ -390,23 +396,43 @@ export function RotationDrawer({
           {preview && (
             <div className="ek-rotation-actions">
               <HelperText>{msg.previewSource}</HelperText>
-              {numeric && (
+              {fields.limitSamples ? (
                 <label className="ek-editor-react__field">
-                  <FieldLabel>{msg.rotationFeedback.numericSample}</FieldLabel>
-                  <input
-                    name="numericSample"
+                  <FieldLabel>{msg.feedbackSample}</FieldLabel>
+                  <select
+                    name="limitSample"
                     className="ek-editor-react__input"
-                    type="number"
-                    step="any"
-                    value={preview.numericSample ?? ""}
-                    onChange={(e) =>
-                      editor.play({
-                        numericSample:
-                          e.currentTarget.value === "" ? undefined : e.currentTarget.valueAsNumber,
-                      })
-                    }
-                  />
+                    value={preview.limitSample}
+                    onChange={(e) => editor.play({ limitSample: e.currentTarget.value })}
+                  >
+                    {fields.limitSamples.map((item) => (
+                      <option key={item.key} value={item.key}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
+              ) : (
+                numeric && (
+                  <label className="ek-editor-react__field">
+                    <FieldLabel>{msg.rotationFeedback.numericSample}</FieldLabel>
+                    <input
+                      name="numericSample"
+                      className="ek-editor-react__input"
+                      type="number"
+                      step="any"
+                      value={preview.numericSample ?? ""}
+                      onChange={(e) =>
+                        editor.play({
+                          numericSample:
+                            e.currentTarget.value === ""
+                              ? undefined
+                              : e.currentTarget.valueAsNumber,
+                        })
+                      }
+                    />
+                  </label>
+                )
               )}
               {feedback && (
                 <label className="ek-editor-react__field">

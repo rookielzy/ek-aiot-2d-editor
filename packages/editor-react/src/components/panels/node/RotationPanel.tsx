@@ -75,7 +75,9 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
             <strong>
               {saved.target
                 ? msg.rotationFeedback[
-                    saved.target.kind === "marker" ? "marker" : rotorLabels(node.type).preset
+                    saved.target.kind === "marker"
+                      ? "marker"
+                      : rotorLabels(node.type, saved.target).preset
                   ]
                 : saved.parameter
                   ? msg.rotationFeedback.rotation

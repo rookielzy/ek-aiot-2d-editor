@@ -790,3 +790,49 @@ export async function verifyFeedback(
   expect(executor.mock.calls.every(([request]) => request.method === "GET")).toBe(true);
   expect(JSON.stringify(read())).toBe(saved);
 }
+
+export async function verifyValve(
+  container: HTMLElement,
+  tabName: string,
+  run: (action: () => void) => Promise<void>,
+  read: () => ReadonlyEditorDocument,
+) {
+  const { click, control, set } = rotationControls(container, run);
+  await run(() =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      .find((t) => t.textContent?.trim() === tabName)!
+      .click(),
+  );
+  await click("addMotion");
+
+  await set("motionSearch", "valve");
+  await click("motion-valvePercent");
+  await vi.waitFor(() => expect(control("parameterField").textContent).toContain("Opening"));
+  await set("parameterField", "opening");
+  await set("follow", "instant");
+  await click("previewRotation");
+  await set("numericSample", "63");
+  const stage = Konva.stages.find((s) => container.contains(s.container()))!;
+  expect(stage.findOne(".valve-handle")!.rotation()).toBeCloseTo(56.7);
+  await click("applyRotation");
+  expect(read().nodes[0]?.motion?.rotation).toMatchObject({
+    enabled: true,
+    target: { kind: "valve", mode: "percent" },
+    parameter: { propertyId: "opening" },
+  });
+  await click("addMotion");
+  await click("motion-valveLimits");
+  await vi.waitFor(() => expect(control("parameterField").textContent).toContain("Active low"));
+  await set("parameterField", "active:low");
+  await click("previewRotation");
+  await set("limitSample", "unconfirmed");
+  expect(stage.findOne(".valve-handle")!.visible()).toBe(false);
+  await set("limitSample", "openLimit");
+  expect(stage.findOne(".valve-handle")!.rotation()).toBe(90);
+  await click("applyRotation");
+  expect(read().nodes[0]?.motion?.rotation).toMatchObject({
+    enabled: true,
+    target: { kind: "valve", mode: "limits" },
+    parameter: { propertyId: "active:low" },
+  });
+}

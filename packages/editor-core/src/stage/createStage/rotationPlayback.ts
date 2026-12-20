@@ -1,8 +1,10 @@
+import { mountValveHandle } from "./valveHandle";
 import { mountPivot } from "./pivotHandle";
 import { mountImpeller } from "./pumpImpeller";
 import Konva from "konva";
 import {
   evaluateRotation,
+  valveLimit,
   evaluateRotationFeedback,
   retargetRotation,
   advanceRotation,
@@ -11,7 +13,7 @@ import {
   ROTATION_FEEDBACK_LABELS,
 } from "../../runtime/rotation";
 import type { BindingRuntimeValue, FeedbackIssues, NodeBindingValues } from "../../types/runtime";
-import { rotationProperty } from "../../types/schema";
+import { rotationFeedbackProperty, rotationProperty } from "../../types/schema";
 import type { CanvasConfig, NodeInstance, RotationRule } from "../../types/schema";
 import type { NodeRenderRef, StageUiMessages } from "../types";
 import { retimeRotation, rotationSample, rotationStop } from "../../runtime/rotationTiming";
@@ -53,7 +55,7 @@ function needsRotationFrame({ state, ended, stopping }: Body) {
 interface FeedbackTarget {
   render: NodeRenderRef;
   marker: Konva.Text;
-  impeller?: ReturnType<typeof mountImpeller>;
+  part?: ReturnType<typeof mountImpeller>;
   propertyId?: string;
   numericId?: string;
   numeric?: BindingRuntimeValue;
@@ -81,13 +83,22 @@ function read(inputs: LiveInputs, id: string, key?: string) {
   };
 }
 
+// A live readout must not change the equipment's selection or alignment bounds.
+class RotationReadout extends Konva.Label {
+  override getClientRect(options: Parameters<Konva.Label["getClientRect"]>[0] = {}) {
+    if (options.relativeTo === this.getParent()) return { x: 0, y: 0, width: 0, height: 0 };
+    return super.getClientRect(options);
+  }
+}
+
 export function badge(
   parent: Konva.Layer | Konva.Group,
   position: { x: number; y: number },
   text: string,
   name: string,
 ) {
-  const label = new Konva.Label({ ...position, listening: false });
+  const Label = name === "rotation-feedback" ? RotationReadout : Konva.Label;
+  const label = new Label({ ...position, listening: false });
   const marker = new Konva.Text({ name, text, padding: 6, fontSize: 13, fill: "#ffffff" });
   label.add(new Konva.Tag({ fill: "#78350f", cornerRadius: 4 }));
   label.add(marker);
@@ -133,7 +144,7 @@ export function createRotationPlayback(
     pivotHandle?.();
     pivotHandle = undefined;
     for (const target of targets.values()) {
-      target.impeller?.face.destroy();
+      target.part?.face.destroy();
       target.marker.getParent()?.destroy();
     }
     targets.clear();
@@ -209,7 +220,13 @@ export function createRotationPlayback(
         parts.push(text);
       }
       const { numeric, numericId, numericReceived } = target;
-      if (numericId && rule.parameter) {
+      if (rule.target?.kind === "valve" && !target.part) parts.push(labels.missingValve);
+      if (rule.target?.kind === "valve" && rule.target.mode === "limits") {
+        const limit = valveLimit(numeric, value, !!target.propertyId);
+        const interrupted =
+          (numeric === undefined && numericReceived) || (value === undefined && received);
+        parts.push(labels[issue ?? (limit === "waiting" && interrupted ? "interrupted" : limit)]);
+      } else if (numericId && rule.parameter) {
         const mapped = evaluateRotationParameter(rule.parameter, numeric);
         const reading =
           numeric === undefined
@@ -218,19 +235,19 @@ export function createRotationPlayback(
               ? labels.empty
               : !mapped
                 ? labels.wrongType
-                : `${simulated ? "" : labels.measured + " "}${numeric} → ${rule.parameter.source === "linear" ? labels.illustrated + " " : ""}${mapped.value}${rule.parameter.target === "angle" ? "°" : " rpm"}${mapped.clamped ? " · " + labels.clamped : ""}`;
+                : `${simulated ? "" : labels.measured + " "}${numeric}${rule.target?.kind === "valve" ? "%" : ""} → ${rule.parameter.source === "linear" ? labels.illustrated + " " : ""}${mapped.value}${rule.parameter.target === "angle" ? "°" : " rpm"}${mapped.clamped ? " · " + labels.clamped : ""}`;
         parts.push(numericId + " · " + reading);
       }
       if (rule.target?.kind === "impeller") {
-        if (!target.impeller) parts.push(labels.missingPart);
+        if (!target.part) parts.push(labels.missingPart);
         else if (!numericId) parts.push(labels.illustrated + " " + rule.rpm + " rpm");
       }
       if (simulated) parts.unshift(labels.simulated);
       target.marker.text(parts.join(" · "));
     }
     if (rule.target) {
-      if (!target?.impeller) return;
-      render = { ...render, primaryShape: target.impeller.rotor };
+      if (!target?.part) return;
+      render = { ...render, primaryShape: target.part.rotor };
     }
     // A sibling may keep the shared clock alive during this device's outage.
     const normalStop =
@@ -252,6 +269,7 @@ export function createRotationPlayback(
       return;
     }
     const frame = evaluateRotation(canvas, projected, 0, target?.value, target?.numeric);
+    if (rule.target?.kind === "valve") target?.part?.rotor.visible(!!frame);
     if (!frame) {
       if (previous && !previous.ended && previous.rule.timing) onEnd?.(node.id, "interrupted");
       if (bodies.delete(node)) restore(render);
@@ -340,7 +358,7 @@ export function createRotationPlayback(
         (!rule.target && replacesRotation(node))
       )
         continue;
-      const propertyId = rule.feedback?.propertyId;
+      const propertyId = rotationFeedbackProperty(rule);
       const numericId = rotationProperty(rule);
       if (propertyId || numericId) {
         const sample = (key: string | undefined, fallback: BindingRuntimeValue | undefined) => {
@@ -350,17 +368,35 @@ export function createRotationPlayback(
             ? preview.styleValues[key]
             : undefined;
         };
+        const limit =
+          rule.target?.kind === "valve" && rule.target.mode === "limits"
+            ? preview?.limitSample
+            : undefined;
         const numeric = live
           ? read(live, id, numericId).value
-          : sample(numericId, preview?.numericSample);
+          : sample(
+              numericId,
+              limit
+                ? limit === "empty"
+                  ? null
+                  : limit === "openLimit" || limit === "conflict"
+                : preview?.numericSample,
+            );
         const input = live
           ? read(live, id, propertyId)
-          : { value: sample(propertyId, preview?.sample) };
+          : {
+              value: sample(
+                propertyId,
+                limit ? limit === "closedLimit" || limit === "conflict" : preview?.sample,
+              ),
+            };
         targets.set(node, {
-          impeller:
-            rule.target?.kind === "impeller"
-              ? mountImpeller(render.imageShape, rule, material?.(node.type)?.impeller)
-              : undefined,
+          part:
+            rule.target?.kind === "valve"
+              ? mountValveHandle(render.imageShape, rule, material?.(node.type)?.valveHandle)
+              : rule.target?.kind === "impeller"
+                ? mountImpeller(render.imageShape, rule, material?.(node.type)?.impeller)
+                : undefined,
           ...input,
           propertyId,
           numericId,
@@ -372,7 +408,7 @@ export function createRotationPlayback(
           marker: badge(render.group, { x: 0, y: node.visual.height + 4 }, "", "rotation-feedback"),
         });
       }
-      const part = targets.get(node)?.impeller;
+      const part = targets.get(node)?.part;
       if (simulated && preview.rotation && preview.onPivot && part && render.imageShape)
         pivotHandle = mountPivot(uiLayer, render.imageShape, part, preview.onPivot, renders);
       apply(node, projected, render, previous.get(node), simulated);

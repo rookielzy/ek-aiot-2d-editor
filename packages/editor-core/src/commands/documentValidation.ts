@@ -1551,15 +1551,33 @@ function parseStyle(value: JsonValue, path: string): StyleRule {
 }
 
 function parseRotationTarget(value: JsonValue, path: string): RotationRule["target"] {
-  const obj = motionObject(value, path, ["kind", "partId", "version"]);
+  const obj = requireObject(value, path);
   const kind = requireField(obj, "kind", path);
   if (kind === "marker") {
     motionObject(value, path, ["kind"]);
     return { kind };
   }
-  if (kind !== "impeller") invalidValue(path, "impeller|marker");
+
   const id = (key: string) =>
     requireNonBlankVerbatimString(requireField(obj, key, path), pathKey(path, key));
+  const keys = ["kind", "partId", "version"];
+  if (kind === "valve") {
+    const mode = requireField(obj, "mode", path);
+    if (mode !== "limits" && mode !== "percent") invalidValue(path, "limits|percent");
+    motionObject(value, path, [
+      ...keys,
+      "mode",
+      ...(mode === "limits" ? ["closedPropertyId"] : []),
+    ]);
+    const part = { partId: id("partId"), version: id("version") };
+    if (getField(obj, "closedPropertyId") === undefined) return { kind, mode, ...part };
+    const closedPropertyId = id("closedPropertyId");
+    if (closedPropertyId.trim() !== closedPropertyId || hasControlChars(closedPropertyId))
+      invalidValue(path, "valid closed field");
+    return { kind, mode, ...part, closedPropertyId };
+  }
+  if (kind !== "impeller") invalidValue(path, "impeller|marker|valve");
+  motionObject(value, path, keys);
   return { kind, partId: id("partId"), version: id("version") };
 }
 
@@ -1586,7 +1604,20 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
   const rawTarget = getField(rule, "target");
   const target =
     rawTarget === undefined ? undefined : parseRotationTarget(rawTarget, pathKey(base, "target"));
-  if (target !== undefined && feedback === undefined) invalidValue(base, "run feedback");
+  const mapping =
+    parameter === undefined ? undefined : parseParameter(parameter, pathKey(base, "parameter"));
+  if (target?.kind === "valve") {
+    if (
+      feedback !== undefined ||
+      mapping?.source !== "linear" ||
+      mapping.target !== "angle" ||
+      mapping.inputStart !== 0 ||
+      mapping.inputEnd !== 100 ||
+      mapping.outputStart === mapping.outputEnd ||
+      mapping.propertyId === target.closedPropertyId
+    )
+      invalidValue(base, "valve feedback and distinct travel endpoints");
+  } else if (target !== undefined && feedback === undefined) invalidValue(base, "run feedback");
   const direction = field("direction");
   if (direction !== "clockwise" && direction !== "counterclockwise")
     invalidValue(pathKey(base, "direction"), "clockwise|counterclockwise");
@@ -1594,9 +1625,7 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
     rotation: {
       ...(target === undefined ? {} : { target }),
       ...(timing === undefined ? {} : { timing: parseTiming(timing, pathKey(base, "timing")) }),
-      ...(parameter === undefined
-        ? {}
-        : { parameter: parseParameter(parameter, pathKey(base, "parameter")) }),
+      ...(mapping ? { parameter: mapping } : {}),
       ...(feedback === undefined
         ? {}
         : { feedback: parseFeedback(feedback, pathKey(base, "feedback")) }),
@@ -1606,14 +1635,18 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
       pivotX: requireNumberInRange(
         field("pivotX"),
         pathKey(base, "pivotX"),
-        target?.kind === "impeller" ? -Number.MAX_SAFE_INTEGER : 0,
-        target?.kind === "impeller" ? Number.MAX_SAFE_INTEGER : ROTATION_LIMITS.pivotX,
+        target?.kind === "impeller" || target?.kind === "valve" ? -Number.MAX_SAFE_INTEGER : 0,
+        target?.kind === "impeller" || target?.kind === "valve"
+          ? Number.MAX_SAFE_INTEGER
+          : ROTATION_LIMITS.pivotX,
       ),
       pivotY: requireNumberInRange(
         field("pivotY"),
         pathKey(base, "pivotY"),
-        target?.kind === "impeller" ? -Number.MAX_SAFE_INTEGER : 0,
-        target?.kind === "impeller" ? Number.MAX_SAFE_INTEGER : ROTATION_LIMITS.pivotY,
+        target?.kind === "impeller" || target?.kind === "valve" ? -Number.MAX_SAFE_INTEGER : 0,
+        target?.kind === "impeller" || target?.kind === "valve"
+          ? Number.MAX_SAFE_INTEGER
+          : ROTATION_LIMITS.pivotY,
       ),
     },
   };
@@ -1682,7 +1715,8 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
         if (
           spin &&
           (spin.target
-            ? !supportsBodyTransform(result.type) || spin.parameter?.target === "angle"
+            ? !supportsBodyTransform(result.type) ||
+              (spin.target.kind !== "valve" && spin.parameter?.target === "angle")
             : result.type !== "rect")
         )
           invalidValue(field, "rectangle rotation or feedback-driven part speed");

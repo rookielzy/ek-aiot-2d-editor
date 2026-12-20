@@ -20,6 +20,21 @@ export const DEFAULT_ROTATION: Readonly<RotationRule> = Object.freeze({
 
 export const ROTATION_FEEDBACK_LABELS = {
   zh: {
+    restoreValve: "恢复阀门默认值",
+    valvePercent: "调节阀 · 开度",
+    valveLimits: "开关阀 · 到位",
+    closedField: "关到位（可选）",
+    opening: "开度 (%)",
+    closedAngle: "全关角度 (°)",
+    openAngle: "全开角度 (°)",
+    invalidValve: "请选择不同的到位字段，并设置不同的开闭角度",
+    chooseLimit: "请选择开到位布尔字段",
+    conflict: "到位信号矛盾",
+    openLimit: "开到位",
+    closedLimit: "关到位",
+    invalidLimit: "失效 · 需布尔到位信号",
+    unconfirmed: "位置未确认",
+    missingValve: "阀柄版本不匹配",
     leaveTransform: "保存对当前变换的修改？",
     addMotion: "添加动效",
     searchMotion: "搜索动效",
@@ -201,6 +216,21 @@ export const ROTATION_FEEDBACK_LABELS = {
     unmatched: "未匹配",
   },
   en: {
+    restoreValve: "Restore valve defaults",
+    valvePercent: "Control valve · Opening",
+    valveLimits: "Switch valve · Limits",
+    closedField: "Closed limit (optional)",
+    opening: "Opening (%)",
+    closedAngle: "Closed angle (°)",
+    openAngle: "Open angle (°)",
+    invalidValve: "Use distinct switches and distinct endpoint angles",
+    chooseLimit: "Select a boolean open limit",
+    conflict: "Conflicting limits",
+    openLimit: "Fully open",
+    closedLimit: "Fully closed",
+    invalidLimit: "Invalid · Expected a boolean limit",
+    unconfirmed: "Position unconfirmed",
+    missingValve: "Valve handle version mismatch",
     leaveTransform: "Save changes to the current transform?",
     addMotion: "Add motion",
     searchMotion: "Search motion",
@@ -414,6 +444,20 @@ export function evaluateRotationParameter(parameter: RotationParameter, raw?: Bi
   return Number.isFinite(value) ? { raw, value, clamped: ratio < 0 || ratio > 1 } : null;
 }
 
+export function valveLimit(
+  open: BindingRuntimeValue | undefined,
+  closed: BindingRuntimeValue | undefined,
+  paired: boolean,
+) {
+  if (open === undefined || (paired && closed === undefined)) return "waiting";
+  if (open === null || (paired && closed === null)) return "empty";
+  if (typeof open !== "boolean" || (paired && typeof closed !== "boolean")) return "invalidLimit";
+  if (open && paired && closed) return "conflict";
+  if (open) return "openLimit";
+  if (paired && closed) return "closedLimit";
+  return "unconfirmed";
+}
+
 function phaseDelta(rpm: number, seconds: number) {
   const rpmSeconds = seconds * rpm;
   // For extreme finite readings reduce the elapsed time before multiplying.
@@ -445,6 +489,11 @@ export function evaluateRotation(
     !rule?.enabled
   )
     return null;
+  if (rule.target?.kind === "valve" && rule.target.mode === "limits") {
+    const limit = valveLimit(numericValue, value, !!rule.target.closedPropertyId);
+    if (limit !== "openLimit" && limit !== "closedLimit") return null;
+    numericValue = limit === "openLimit" ? 100 : 0;
+  }
   const parameter = rule.parameter && evaluateRotationParameter(rule.parameter, numericValue);
   if (parameter === null) return null;
   const degrees =

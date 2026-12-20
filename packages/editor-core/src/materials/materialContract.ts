@@ -31,8 +31,9 @@ export function cloneMaterialItem(
     defaultVisual,
   };
   if (connectionPorts.value.length > 0) next.connectionPorts = connectionPorts.value;
-  if (material.impeller) {
-    const p = material.impeller;
+  for (const key of ["impeller", "valveHandle"] as const) {
+    const p: MaterialItem["impeller"] = material[key];
+    if (!p) continue;
     const percent = (v: number) => Number.isFinite(v) && v >= 0 && v <= 100;
     if (
       !["image", "svg"].includes(defaultVisual.renderType) ||
@@ -48,8 +49,8 @@ export function cloneMaterialItem(
       !Number.isFinite(p.rpm ?? 0) ||
       (p.rpm ?? 0) < 0
     )
-      throw new TypeError(path + ".impeller");
-    next.impeller = { ...p, ...(p.feedback ? { feedback: { ...p.feedback } } : {}) };
+      throw new TypeError(path + "." + key);
+    next[key] = { ...p, ...(p.feedback ? { feedback: { ...p.feedback } } : {}) };
   }
   return next;
 }

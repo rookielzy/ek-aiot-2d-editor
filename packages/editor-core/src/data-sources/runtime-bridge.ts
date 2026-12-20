@@ -15,7 +15,7 @@ import type {
   PipeRuntimeValues,
   ScopedBindingValue,
 } from "../types/runtime";
-import { rotationProperty } from "../types/schema";
+import { rotationFeedbackProperty, rotationProperty } from "../types/schema";
 import type { DataBindingItem, NodeInstance, PipeDataFieldBinding } from "../types/schema";
 import type { DataDeviceRealtimeState } from "./device-realtime";
 import { DATA_DEVICE_RUNNING_STATUS_KEY, type DataDeviceRealtimeItem } from "./device-response";
@@ -303,7 +303,7 @@ export function projectDataSourceRuntimeValues(
     );
     for (const node of sortedNodes) {
       const rotation = node.motion?.rotation;
-      const property = [rotation?.feedback?.propertyId, rotationProperty(rotation)].find(
+      const property = [rotationFeedbackProperty(rotation), rotationProperty(rotation)].find(
         (key) =>
           key && !Object.prototype.hasOwnProperty.call(nodeBindingValues[node.id] ?? {}, key),
       );

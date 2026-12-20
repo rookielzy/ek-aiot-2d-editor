@@ -64,7 +64,9 @@ const pivot = computed(
     pivotControls(
       draft.value.values,
       target.value.visual,
-      store.materials.find((m) => m.type === target.value?.type)?.impeller,
+      store.materials.find((m) => m.type === target.value?.type)?.[
+        draft.value.values.target?.kind === "valve" ? "valveHandle" : "impeller"
+      ],
     ),
 );
 const fields = computed(
@@ -103,7 +105,7 @@ watch(
       ?.querySelector<HTMLElement>(
         leaving
           ? "[name=continueRotation]"
-          : "[name=rotationTarget], [name=parameterSource], [name=feedbackField]",
+          : "[name=parameterField], [name=rotationTarget], [name=parameterSource], [name=feedbackField]",
       )
       ?.focus();
   },
@@ -372,7 +374,20 @@ function resume() {
       </div>
       <div v-if="draft.preview" class="ek-rotation-actions">
         <span :class="ui.helperText">{{ msg.previewSource }}</span>
-        <label v-if="numeric" :class="ui.fieldLabel"
+        <label v-if="fields.limitSamples" :class="ui.fieldLabel"
+          >{{ msg.feedbackSample }}
+          <select
+            name="limitSample"
+            :class="ui.select"
+            :value="draft.preview.limitSample"
+            @change="editor.play({ limitSample: ($event.target as HTMLSelectElement).value })"
+          >
+            <option v-for="item in fields.limitSamples" :key="item.key" :value="item.key">
+              {{ item.label }}
+            </option>
+          </select></label
+        >
+        <label v-else-if="numeric" :class="ui.fieldLabel"
           >{{ msg.rotationFeedback.numericSample }}
           <input
             name="numericSample"

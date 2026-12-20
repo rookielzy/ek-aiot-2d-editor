@@ -1,4 +1,4 @@
-import { rotationProperty } from "../types/schema";
+import { rotationFeedbackProperty, rotationProperty } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
 import type { BindingSource } from "../types/runtime";
 import type { EditorDocument } from "../types/schema";
@@ -43,11 +43,12 @@ export function collectRequiredBindingSources(doc: BindingDocument): BindingSour
           deviceId: device.deviceId,
           propertyId: parameterId,
         });
-      if (rotation?.enabled && rotation.feedback?.propertyId)
+      const secondary = rotationFeedbackProperty(rotation);
+      if (rotation?.enabled && secondary)
         add({
           connectionId: device.connectionId,
           deviceId: device.deviceId,
-          propertyId: rotation.feedback.propertyId,
+          propertyId: secondary,
         });
       for (const { propertyId } of node.businessData.dataBindings) {
         add({ connectionId: device.connectionId, deviceId: device.deviceId, propertyId });

@@ -32,6 +32,7 @@ type MappingValues = Record<
   (typeof rangeKeys)[number] | "angle" | "followMs" | "parameterField",
   string
 > & {
+  closedField: string;
   rotationTarget: RotationParameter["target"];
   parameterSource: RotationParameter["source"];
   follow: "instant" | "smooth";
@@ -55,6 +56,7 @@ function fields(rule: RotationRule): Values {
   const duration = parameter && parameter.source !== "constant" ? parameter.followMs : 0;
   return {
     ...timingFields(rule.timing),
+    closedField: rule.target?.kind === "valve" ? (rule.target.closedPropertyId ?? "") : "",
     rotationTarget: parameter?.target ?? "rpm",
     parameterSource: parameter?.source ?? "constant",
     parameterField: rotationProperty(rule) ?? "",
@@ -154,6 +156,9 @@ export function rotationFeedbackOptions(
   if (feedback?.running !== undefined) add(feedback.running);
   if (feedback?.offline !== undefined) add(feedback.offline);
   return {
+    limitFields: properties
+      .filter((f) => f.valueType === "boolean")
+      .map(({ key, label }) => ({ key, label })),
     numericFields,
     fields: fieldOptions,
     choices: [...values].map(([key, entry]) => ({ key, ...entry })),
@@ -214,7 +219,13 @@ export function pivotControls(
   visual: { width: number; height: number },
   part: MaterialItem["impeller"],
 ) {
-  if (!matchesImpeller(part, values.target)) return null;
+  if (
+    !part ||
+    (values.target?.kind === "valve"
+      ? part.partId !== values.target.partId || part.version !== values.target.version
+      : !matchesImpeller(part, values.target))
+  )
+    return null;
   const point = (x: number, y: number) => ({ pivotX: String(x), pivotY: String(y) });
   const stops = [0, 50, 100];
   const local = (key: "pivotX" | "pivotY", size: number) => ({
@@ -255,6 +266,7 @@ export function rotationFormFields(
   if (values.target?.kind === "marker")
     return {
       samples,
+      limitSamples: null,
       title: labels.marker,
       externalPivot: false,
       controls: [],
@@ -274,21 +286,39 @@ export function rotationFormFields(
       label: labels.rotationTarget,
       choices: choices("rpm", "angle"),
     });
-  controls.push({
-    key: "parameterSource",
-    label: labels.parameterSource,
-    choices: choices("constant", "direct", "linear"),
-  });
+  const valve = values.target?.kind === "valve";
+  const limits = values.target?.kind === "valve" && values.target.mode === "limits";
+  if (!valve)
+    controls.push({
+      key: "parameterSource",
+      label: labels.parameterSource,
+      choices: choices("constant", "direct", "linear"),
+    });
   const unit = values.rotationTarget === "rpm" ? " (rpm)" : " (°)";
   if (values.parameterSource === "constant") {
     if (values.rotationTarget === "angle") controls.push({ key: "angle", label: labels.angle });
   } else {
-    controls.push({
-      key: "parameterField",
-      label: labels.parameterField,
-      choices: [{ key: "", label: "—" }, ...options.numericFields],
-    });
-    if (values.parameterSource === "linear")
+    if (limits) {
+      const switches = [...options.limitFields];
+      for (const key of [values.parameterField, values.closedField])
+        if (key && !switches.some((s) => s.key === key)) switches.push({ key, label: key });
+      const choices = [{ key: "", label: "—" }, ...switches];
+      controls.push(
+        { key: "parameterField", label: labels.openLimit, choices },
+        { key: "closedField", label: labels.closedField, choices },
+      );
+    } else
+      controls.push({
+        key: "parameterField",
+        label: valve ? labels.opening : labels.parameterField,
+        choices: [{ key: "", label: "—" }, ...options.numericFields],
+      });
+    if (valve)
+      controls.push(
+        { key: "outputStart", label: labels.closedAngle },
+        { key: "outputEnd", label: labels.openAngle },
+      );
+    else if (values.parameterSource === "linear")
       for (const key of rangeKeys)
         controls.push({ key, label: labels[key] + (key.startsWith("output") ? unit : "") });
     controls.push({ key: "follow", label: labels.follow, choices: choices("instant", "smooth") });
@@ -317,12 +347,17 @@ export function rotationFormFields(
       return label + " · " + (choices?.find((c) => c.key === value)?.label ?? value);
     })
     .join(" / ");
-  const error = rotationParameterError(values);
+  const error = mappingError(values);
   const invalid = fixed && (readTiming(values) === null || readSpeed(values) === null);
   return {
     samples,
-    title: values.target ? labels[rotorLabels(nodeType).preset] : labels.rotation,
-    externalPivot: values.target?.kind === "impeller",
+    limitSamples: limits
+      ? values.closedField
+        ? choices("openLimit", "closedLimit", "unconfirmed", "conflict", "empty")
+        : choices("openLimit", "unconfirmed", "empty")
+      : null,
+    title: values.target ? labels[rotorLabels(nodeType, values.target).preset] : labels.rotation,
+    externalPivot: valve || values.target?.kind === "impeller",
     controls,
     advanced,
     summary,
@@ -333,14 +368,39 @@ export function rotationFormFields(
   };
 }
 
+function mappingError(values: Values) {
+  if (values.target?.kind === "valve") {
+    if (values.target.mode === "limits" && !values.parameterField) return "chooseLimit";
+    if (
+      (values.closedField && values.closedField === values.parameterField) ||
+      Number(values.outputStart) === Number(values.outputEnd)
+    )
+      return "invalidValve";
+  }
+  return rotationParameterError(values);
+}
+
 function decode({ values }: Draft, bound = true): RotationRule | null {
-  if (rotationParameterError(values)) return null;
+  if (mappingError(values)) return null;
+  const target = values.target && { ...values.target };
+  if (target?.kind === "valve") {
+    if (values.closedField) target.closedPropertyId = values.closedField;
+    else delete target.closedPropertyId;
+  }
   const parameter = mapping(values);
   const rpm = readSpeed(values) ?? (parameter ? DEFAULT_ROTATION.rpm : null);
   const timing = parameter ? undefined : readTiming(values);
   if (timing === null) return null;
-  const pivotX = parseField("pivotX", values.pivotX, values.target?.kind === "impeller");
-  const pivotY = parseField("pivotY", values.pivotY, values.target?.kind === "impeller");
+  const pivotX = parseField(
+    "pivotX",
+    values.pivotX,
+    target?.kind === "impeller" || target?.kind === "valve",
+  );
+  const pivotY = parseField(
+    "pivotY",
+    values.pivotY,
+    target?.kind === "impeller" || target?.kind === "valve",
+  );
   if (rpm === null || pivotX === null || pivotY === null) return null;
   const feedback = values.feedback;
   return {
@@ -350,7 +410,7 @@ function decode({ values }: Draft, bound = true): RotationRule | null {
       (bound || values.parameterSource === "constant"),
     ...(timing ? { timing } : {}),
     ...(parameter ? { parameter } : {}),
-    ...(values.target ? { target: values.target } : {}),
+    ...(target ? { target } : {}),
     direction: values.direction,
     rpm,
     pivotX,
@@ -400,7 +460,7 @@ export function createRotationEditor(
           numericSample: lastNumericSample,
           nodeId: next.nodeId,
           rotation,
-          ...(rotation.target?.kind === "impeller"
+          ...(rotation.target?.kind === "impeller" || rotation.target?.kind === "valve"
             ? {
                 onPivot: (x: number, y: number) => {
                   if (draft === next)
@@ -531,6 +591,7 @@ export function createRotationEditor(
             paused: false,
             rate: 1,
             sample: usesSampleFeedback(draft.values) ? true : draft.values.feedback?.running,
+            limitSample: "openLimit",
             numericSample: 0,
             ...draft.preview,
             ...options,

@@ -1,5 +1,5 @@
 import type { DataDeviceReadResult } from "./service";
-import { rotationProperty } from "../types/schema";
+import { rotationFeedbackProperty, rotationProperty } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
 import type { NodeInstance } from "../types/schema";
 import type { DataConnectionId, EditorDataSources, NodeDeviceBinding } from "./types";
@@ -143,7 +143,8 @@ export function motionBindingFields(
   const rotation = node.motion?.rotation;
   const fields = new Set<string>();
   if (rotation && (!disabledOnly || !rotation.enabled)) {
-    if (rotation.feedback?.propertyId) fields.add(rotation.feedback.propertyId);
+    const secondary = rotationFeedbackProperty(rotation);
+    if (secondary) fields.add(secondary);
     const parameter = rotationProperty(rotation);
     if (parameter) fields.add(parameter);
   }

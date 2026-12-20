@@ -403,3 +403,52 @@ it("restores the host mapping only on the matching bound pump", () => {
   editor.undo();
   expect(editor.exportDocument().nodes[0]?.motion?.rotation).toEqual(pending);
 });
+
+it("round-trips both valve limits and requires positive confirmation for either endpoint", () => {
+  const initialDocument = playbackDocument(setup().exportDocument());
+  initialDocument.nodes[0]!.type = "valve";
+  const editor = createHeadlessEditor({ initialDocument });
+  const target = {
+    kind: "valve",
+    partId: "handle",
+    version: "1",
+    mode: "limits",
+    closedPropertyId: "closed",
+  } as const;
+  const parameter = {
+    source: "linear",
+    target: "angle",
+    propertyId: "open",
+    inputStart: 0,
+    inputEnd: 100,
+    outputStart: 90,
+    outputEnd: 0,
+    followMs: 0,
+  } as const;
+  const save = (part: Omit<typeof target, "closedPropertyId"> & { closedPropertyId?: string }) =>
+    editor.execute(createSetRotationRuleCommand("device", { ...rotation, target: part, parameter }))
+      .status;
+  expect(save(target)).toBe("changed");
+  const doc = editor.exportDocument();
+  expect(collectRequiredBindingSources(doc).map((s) => s.propertyId)).toEqual(
+    expect.arrayContaining(["open", "closed"]),
+  );
+  const parsed = parseEditorDocumentJson(JSON.stringify(doc));
+  if (!parsed.ok) throw new Error(parsed.error);
+  expect(parsed.value).toEqual(doc);
+  const angle = (open: boolean, closed?: boolean | null) =>
+    evaluateRotation(doc.canvas, editor.exportDocument().nodes[0]!, 0, closed, open)?.degrees;
+  expect(angle(true, false)).toBe(0);
+  expect(angle(false, true)).toBe(90);
+  expect(angle(true, true)).toBeUndefined();
+  expect(angle(true, null)).toBeUndefined();
+  expect(angle(false, false)).toBeUndefined();
+  expect(save({ ...target, closedPropertyId: "open" })).toBe("failed");
+  expect(save({ kind: "valve", partId: "handle", version: "1", mode: "limits" })).toBe("changed");
+  expect(angle(false)).toBeUndefined();
+  expect(angle(true)).toBe(0);
+  editor.undo();
+  expect(editor.exportDocument()).toEqual(doc);
+  editor.redo();
+  expect(angle(true)).toBe(0);
+});

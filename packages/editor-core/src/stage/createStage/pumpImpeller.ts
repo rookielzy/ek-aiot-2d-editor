@@ -2,7 +2,7 @@ import Konva from "konva";
 import { matchesImpeller, type MaterialItem, type RotationRule } from "../../types/schema";
 
 // The device image alone defines the selection bounds, even for an external axis.
-class RotorFace extends Konva.Group {
+export class RotorFace extends Konva.Group {
   override getClientRect(options: Parameters<Konva.Group["getClientRect"]>[0] = {}) {
     if (options.relativeTo === this.getParent()) return { x: 0, y: 0, width: 0, height: 0 };
     return super.getClientRect(options);

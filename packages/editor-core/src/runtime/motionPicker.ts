@@ -4,7 +4,12 @@ import { supportsBodyTransform, supportsStyleRules, type TransformEffect } from 
 import { fallbackRenderTypeForNodeType } from "../utils/render";
 import { ROTATION_FEEDBACK_LABELS } from "./rotation";
 
-export function rotorLabels(type?: string) {
+export function rotorLabels(type?: string, target?: RotationRule["target"]) {
+  if (target?.kind === "valve")
+    return {
+      preset: target.mode === "limits" ? "valveLimits" : "valvePercent",
+      restore: "restoreValve",
+    } as const;
   return type === "cooling_tower"
     ? ({ preset: "tower", restore: "restoreTower" } as const)
     : ({ preset: "pump", restore: "restorePump" } as const);
@@ -13,6 +18,8 @@ export function rotorLabels(type?: string) {
 type Labels = typeof ROTATION_FEEDBACK_LABELS.zh;
 export type MotionChoice =
   | TransformEffect["kind"]
+  | "valvePercent"
+  | "valveLimits"
   | "tower"
   | "pump"
   | "marker"
@@ -38,6 +45,7 @@ export function motionChoices(
   query: string,
   labels: Labels,
   part?: MaterialItem["impeller"],
+  valve?: MaterialItem["valveHandle"],
 ) {
   const needle = query.trim().toLocaleLowerCase();
   const groups: { title: string; items: MotionChoice[] }[] = [];
@@ -53,6 +61,7 @@ export function motionChoices(
   else if (supportsBodyTransform(type)) {
     const styles = supportsStyleRules(type);
     if (type === "rect") group(labels.recommended, "indicator", "pulse");
+    else if (valve) group(labels.recommended, "valvePercent", "valveLimits", "marker", "pulse");
     else if (part) group(labels.recommended, rotorLabels(type).preset, "marker", "pulse");
     else group(labels.recommended, "marker", "pulse");
     const effects: MotionChoice[] = ["breathe", "move", "scale", "opacity", "turn"];
@@ -103,7 +112,31 @@ export function createMotionPicker(
       saved?: RotationRule,
       propertyId?: string,
       part?: MaterialItem["impeller"],
+      valve?: MaterialItem["valveHandle"],
     ) {
+      if (choice === "valveLimits" || choice === "valvePercent") {
+        if (!valve) return;
+        const mode = choice === "valveLimits" ? "limits" : "percent";
+        open(nodeId, saved, undefined, {
+          enabled: true,
+          direction: "clockwise",
+          rpm: 0,
+          pivotX: valve.pivotX,
+          pivotY: valve.pivotY,
+          target: { kind: "valve", mode, partId: valve.partId, version: valve.version },
+          parameter: {
+            source: "linear",
+            target: "angle",
+            propertyId: propertyId ?? "",
+            inputStart: 0,
+            inputEnd: 100,
+            outputStart: 0,
+            outputEnd: 90,
+            followMs: mode === "limits" ? 0 : 200,
+          },
+        });
+        return;
+      }
       if (choice === "pump" || choice === "tower" || choice === "marker") {
         const feedback = propertyId ? { propertyId } : (saved?.feedback ?? part?.feedback);
         open(

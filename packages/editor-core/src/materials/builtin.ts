@@ -57,12 +57,14 @@ function createSvgMaterial(options: {
   name: string;
   category: MaterialItem["category"];
   src: string;
+  valveHandle?: MaterialItem["valveHandle"];
   impeller?: MaterialItem["impeller"];
   width?: number;
   height?: number;
   connectionPorts?: readonly ConnectionPort[];
 }): MaterialItem {
   return {
+    ...(options.valveHandle ? { valveHandle: options.valveHandle } : {}),
     ...(options.impeller ? { impeller: options.impeller } : {}),
     type: options.type,
     name: options.name,
@@ -236,6 +238,7 @@ export function createBuiltinMaterials(labels: BuiltinMaterialLabels): MaterialI
       name: labels.valve,
       category: MaterialCategory.HVAC,
       src: DEFAULT_MATERIAL_ICON_URLS.valve,
+      valveHandle: { partId: "handle", version: "1", pivotX: 50, pivotY: 25, radius: 20 },
     }),
     createSvgMaterial({
       type: "power_cabinet",

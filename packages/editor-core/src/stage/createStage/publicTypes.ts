@@ -168,6 +168,7 @@ export type MotionPreview = (
 ) & {
   sample?: BindingRuntimeValue;
   numericSample?: number;
+  limitSample?: string;
   nodeId: string;
   scope: (typeof MOTION_PREVIEW_SCOPES)[number];
 

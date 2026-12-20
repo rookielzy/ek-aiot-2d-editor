@@ -1740,3 +1740,113 @@ it("keeps a legacy image fixed when running with only a marker", () => {
   expect(handle.stage.findOne(".pump-impeller")).toBeUndefined();
   expect(pending.size).toBe(0);
 });
+
+function setupValve(mode: "limits" | "percent") {
+  const valveHandle = { partId: "handle", version: "1", pivotX: 50, pivotY: 25, radius: 20 };
+  const { handle } = setup(true, (type) => ({
+    type,
+    name: type,
+    category: MaterialCategory.HVAC,
+    thumbnail: "",
+    defaultVisual: { renderType: "image", width: 100, height: 60 },
+    valveHandle,
+  }));
+  const clock = manualFrames();
+  const node = device();
+  node.type = "valve";
+  node.motion = {
+    rotation: {
+      enabled: true,
+      direction: "clockwise",
+      rpm: 0,
+      pivotX: 50,
+      pivotY: 25,
+      target: {
+        kind: "valve",
+        mode,
+        partId: "handle",
+        version: "1",
+        ...(mode === "limits" ? { closedPropertyId: "closed" } : {}),
+      },
+      parameter: {
+        source: "linear",
+        target: "angle",
+        propertyId: "opening",
+        inputStart: 0,
+        inputEnd: 100,
+        outputStart: 0,
+        outputEnd: 90,
+        followMs: 200,
+      },
+    },
+  };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  return {
+    ...clock,
+    handle,
+    lever: () => handle.stage.findOne(".valve-handle")!,
+    label: () => handle.stage.findOne<Konva.Text>(".rotation-feedback")!.text(),
+  };
+}
+it("retargets only the valve handle and keeps the raw percentage visible in static mode", () => {
+  const { handle, frame, pending, lever, label } = setupValve("percent");
+  const send = (opening: number) => handle.setBindingValues({}, { device: { opening } });
+  expect(lever().visible()).toBe(false);
+  send(20);
+  expect(lever().rotation()).toBe(18);
+  send(80);
+  frame(0);
+  frame(100);
+  expect(lever().rotation()).toBe(45);
+  send(40);
+  expect(label()).toContain("40%");
+  frame(200);
+  expect(lever().rotation()).toBe(40.5);
+  frame(300);
+  expect(lever().rotation()).toBe(36);
+  handle.setMotionViewer({ mode: "static" });
+  send(63);
+  expect(lever().rotation()).toBeCloseTo(56.7);
+  expect(label()).toContain("63%");
+  send(123);
+  expect(lever().rotation()).toBe(90);
+  expect(label()).toMatch(/123%.*越界/);
+  expect(handle.stage.findOne("Image")!.rotation()).toBe(0);
+  expect(pending.size).toBe(0);
+});
+
+it("distinguishes conflicting valve switches, missing data, and unconfirmed travel", () => {
+  const { handle, label, lever, pending } = setupValve("limits");
+  const send = (opening: boolean | null | string, closed: boolean) =>
+    handle.setBindingValues({}, { device: { opening, closed } });
+  expect(label()).toContain("等待");
+  send(true, false);
+  expect(lever().rotation()).toBe(90);
+  expect(label()).toContain("开到位");
+  send(false, true);
+  expect(label()).toContain("关到位");
+  send(true, true);
+  expect(label()).toContain("矛盾");
+  expect(lever().visible()).toBe(false);
+  expect(pending.size).toBe(0);
+  send(false, false);
+  expect(label()).toContain("未确认");
+  send(null, true);
+  expect(label()).toContain("空值");
+  send("false", true);
+  expect(label()).toContain("布尔");
+  handle.setBindingValues({}, { device: { opening: true } });
+  expect(label()).toContain("中断");
+  expect(lever().visible()).toBe(false);
+});
+
+it("keeps valve selection bounds fixed when the readout changes length", () => {
+  const { handle } = setupValve("percent");
+  const bounds = () => handle.stage.findOne("#device")!.getClientRect();
+  handle.setMode(EditorMode.EDIT);
+  const original = bounds();
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setBindingValues({}, { device: { opening: 123.123456 } });
+  expect(bounds()).toEqual(original);
+});

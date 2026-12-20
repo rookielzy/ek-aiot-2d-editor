@@ -24,9 +24,15 @@ const bound = computed(() =>
 const open = ref(false),
   query = ref("");
 const root = ref<HTMLElement>();
-const part = computed(() => store.materials.find((m) => m.type === props.node.type)?.impeller);
+const material = computed(() => store.materials.find((m) => m.type === props.node.type));
 const groups = computed(() =>
-  motionChoices(props.node.type, query.value, labels.value, part.value),
+  motionChoices(
+    props.node.type,
+    query.value,
+    labels.value,
+    material.value?.impeller,
+    material.value?.valveHandle,
+  ),
 );
 function toggle(show: boolean) {
   open.value = show;
@@ -47,7 +53,8 @@ function choose(choice: MotionChoice) {
     props.node.id,
     props.node.motion?.rotation,
     props.request?.propertyId,
-    part.value,
+    material.value?.impeller,
+    material.value?.valveHandle,
   );
   if (!selector) return;
   const panel = root.value?.closest('[role="tabpanel"]');
@@ -85,9 +92,15 @@ function choose(choice: MotionChoice) {
           <i aria-hidden="true" :data-motion="choice" />{{ labels[choice] }}
         </button>
       </div>
-      <small v-if="!part && node.type !== 'rect' && node.type !== 'pipe_path'">{{
-        labels.missingPart
-      }}</small>
+      <small
+        v-if="
+          !material?.impeller &&
+          !material?.valveHandle &&
+          node.type !== 'rect' &&
+          node.type !== 'pipe_path'
+        "
+        >{{ labels.missingPart }}</small
+      >
       <button
         v-if="!bound && node.type !== 'pipe_path'"
         type="button"

@@ -17,7 +17,7 @@ v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-an
 - v4 保留合法连接、节点绑定及对应测点。v4–v6 缺少 `dataSources` 时补空集合。只有 v1–v4 会清空无设备归属的测点。各版本均忽略 `businessData.deviceInfo` 和 `runtimeStyle`。
 - 旧管道的 `flowBindingKey` 和 `flowSpeedBindingKey` 无法确定连接，导入时丢弃。动画开关、方向值与速度配置保留。v5 已有的 `flowBinding` 与 `flowSpeedBinding` 保留完整引用。
 
-**分期兼容**　v6 的 `canvas.motion.purpose` 可取 `monitoring`（生产监控，缺省）或 `process`（工艺展示）。矩形或带运行反馈的设备可有一条旋转规则 `nodes[].motion.rotation`。文档根的 `motion` 仍预留，读端对根动效和无法无损重开的新增动效字段返回 `unsupported-schema`，指出路径。v1–v5 的同名字段不激活动效。
+**分期兼容**　v6 的 `canvas.motion.purpose` 可取 `monitoring`（生产监控，缺省）或 `process`（工艺展示）。矩形或带运行、阀位反馈的设备可有一条旋转规则 `nodes[].motion.rotation`。文档根的 `motion` 仍预留，读端对根动效和无法无损重开的新增动效字段返回 `unsupported-schema`，指出路径。v1–v5 的同名字段不激活动效。
 
 ### 水泵运行与运行标记
 
@@ -48,9 +48,20 @@ v6 的 `motion.rotation.target` 可为 `{ "kind": "impeller", "partId": "impelle
 
 「恢复默认轴心」仅重置草稿中的轴心，保留转速与反馈。应用只修改当前实例，可撤销或重做。取消并放弃草稿会恢复原配置。
 
+### 开关阀与调节阀姿态
+
+选中已绑定设备的阀门，在「动效 → 添加动效」搜索「阀」或 valve。两种预设共用当前实例的一条旋转规则，应用后可撤销。试播只使用模拟值。可调整轴心和全关、全开角度，反装时交换两个角度，例如全关 90°、全开 0°。
+
+- **开关阀**选择布尔开到位字段，可另选不同的布尔关到位字段。单个开到位为假或双假时显示「位置未确认」。双真显示「到位信号矛盾」。任一已配置字段缺失、为空或类型不符时隐藏阀柄并标明原因。默认即时切换。
+- **调节阀**选择开度百分比字段。默认将 0–100% 映射到 0–90°，63% 对应 56.7°，123% 显示原值和限位提示，阀柄止于 90°。首次反馈直接定位，后续默认从当前角度线性过渡 200 ms。静态观看立即显示最新位置与读数。没有反馈时不根据指令推算位置。
+
+内置阀门的 `valveHandle` 为 `handle` v1，局部轴心 (50%, 25%)，半径为短边的 20%。宿主图片可声明同结构的部件。ID 或版本不匹配时仅显示反馈和提示。未配置规则的旧图保持原样。
+
+v6 的 `motion.rotation.target` 取 `{ kind: "valve", partId: "handle", version: "1", mode: "percent" }`。开关阀用 `mode: "limits"`，可在目标上增加 `closedPropertyId`。两者使用 `source: "linear"`、`target: "angle"` 的 parameter，输入端点固定为 0 和 100，输出为两个不同角度。`parameter.propertyId` 指向开度或开到位字段，不配置运行条件和循环时序。调用 `evaluateRotation(canvas, node, seconds, value, numericValue)` 时，开关阀依次传关到位和开到位，调节阀依次传 undefined 和开度。
+
 ### 旋转参数
 
-旋转规则包含 `enabled` 布尔开关、`direction`（`clockwise` 或 `counterclockwise`）、非负转速 `rpm`（0 表示静止，上限为 JS 最大安全整数）以及以主体左上角为起点的 `pivotX` 和 `pivotY`（百分数，风机和叶轮允许超出 0–100，其余目标限 0–100）。删除最后一条规则后省略该节点的 `motion`。播放时间、暂停状态和当前角度不入文档。使用示例见[矩形示意旋转](./interactions.md#矩形示意旋转)。
+旋转规则包含 `enabled` 布尔开关、`direction`（`clockwise` 或 `counterclockwise`）、非负转速 `rpm`（0 表示静止，上限为 JS 最大安全整数）以及以主体左上角为起点的 `pivotX` 和 `pivotY`（百分数，风机、叶轮和阀柄允许超出 0–100，其余目标限 0–100）。删除最后一条规则后省略该节点的 `motion`。播放时间、暂停状态和当前角度不入文档。使用示例见[矩形示意旋转](./interactions.md#矩形示意旋转)。
 
 图形、文本和整图物料可将首条变换保存为 `nodes[].motion.transform`，由 `createSetBodyTransformCommand(nodeId, rule)` 设置，传入 `null` 删除该组变换。公共字段为布尔值 `enabled`、`target`（`body` 或 `whole`）、完整周期 `periodMs`（至少 1 毫秒）与布尔值 `alternate`。往返时前半周期正向、后半周期反向。参数按 `kind` 区分。
 
