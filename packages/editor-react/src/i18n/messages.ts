@@ -325,6 +325,9 @@ export interface ReactEditorMessages {
     confirmUnbind: string;
     cancelUnbind: string;
     unbindWarning: string;
+    motionChange: string;
+    motionUnbind: string;
+    motionDisabled: string;
     title: string;
     bound: string;
     unbound: string;
@@ -826,6 +829,9 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     confirmUnbind: "确认解绑",
     cancelUnbind: "取消",
     unbindWarning: "解除绑定将同时清空当前 {count} 个测点，可通过撤销恢复。",
+    motionChange: "动效引用 {fields}。换绑仅保留兼容规则的启用状态，请在动效页检查停用项。",
+    motionUnbind: "解绑将停用引用 {fields} 的动效，可撤销恢复。",
+    motionDisabled: "已停用动效引用 {fields}，请在动效页核对后启用。",
     title: "① 绑定设备",
     bound: "已绑定",
     unbound: "未绑定",
@@ -1277,6 +1283,10 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     confirmUnbind: "Confirm unbind",
     cancelUnbind: "Cancel",
     unbindWarning: "Unbinding will remove all measurement points ({count}). Undo restores them.",
+    motionChange:
+      "Motion fields {fields}. Only compatible rules stay active. Check disabled rules in Motion.",
+    motionUnbind: "Unbinding disables motion using {fields}. Undo restores it.",
+    motionDisabled: "Disabled motion fields {fields}. Review in Motion before enabling.",
     title: "① Bind device",
     bound: "Bound",
     unbound: "Unbound",

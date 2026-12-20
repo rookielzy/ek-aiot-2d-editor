@@ -94,6 +94,9 @@ export interface EditorMessages {
     dataDisplaysOne: string;
     dataDisplaysOther: string;
     appliedTo: string;
+    deviceUsage: string;
+    directionUsage: string;
+    speedUsage: string;
     headersCount: string;
     referenced: string;
     unreferenced: string;
@@ -633,6 +636,9 @@ export interface EditorMessages {
     confirmUnbind: string;
     cancelUnbind: string;
     unbindWarning: string;
+    motionChange: string;
+    motionUnbind: string;
+    motionDisabled: string;
     title: string;
     bound: string;
     unbound: string;

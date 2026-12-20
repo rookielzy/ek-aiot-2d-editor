@@ -1,3 +1,4 @@
+export { connectionUsage, motionBindingFields } from "./data-sources/references";
 export {
   projectPipeFlowConditions,
   resolvePipeFieldSelection,

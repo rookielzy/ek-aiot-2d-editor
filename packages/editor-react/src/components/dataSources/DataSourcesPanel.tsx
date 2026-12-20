@@ -2,7 +2,7 @@ import {
   DATA_DEVICE_ENDPOINT_KINDS,
   DEFAULT_API_KEY_HEADER_NAME,
   DEFAULT_DATA_CONNECTION_TIMEOUT_MS,
-  buildDataConnectionReferenceModel,
+  connectionUsage,
   buildDataSourcesWorkspaceModel,
   buildDeleteDataConnectionCommand,
   buildDuplicateDataConnectionCommand,
@@ -75,7 +75,7 @@ function pipeBindingsLabel(msg: DataSourcesMessages, count: number): string {
 
 function ConnectionRow({
   connection,
-  boundNodeNames,
+  usage,
   configuredEndpoints,
   messages: msg,
   editButtonRef,
@@ -86,7 +86,7 @@ function ConnectionRow({
   onDelete,
 }: {
   connection: DataConnectionListItem;
-  boundNodeNames: readonly string[];
+  usage: ReturnType<typeof connectionUsage> | undefined;
   configuredEndpoints: { readonly deviceList: boolean; readonly deviceRealtime: boolean };
   messages: DataSourcesMessages;
   editButtonRef: (element: HTMLButtonElement | null) => void;
@@ -96,6 +96,7 @@ function ConnectionRow({
   onDuplicate: () => void;
   onDelete: () => void;
 }) {
+  const controller = useEditorController();
   const referencedReason =
     connection.bindingCount > 0 && connection.pipeBindingCount > 0
       ? msg.deleteReferencedByBindingsAndDataDisplaysReason
@@ -149,11 +150,23 @@ function ConnectionRow({
         {boundObjectLabel(msg, connection.bindingCount)} ·{" "}
         {pipeBindingsLabel(msg, connection.pipeBindingCount)}
       </small>
-      {boundNodeNames.length > 0 ? (
+      {usage && usage.nodeNames.length > 0 ? (
         <small className="ek-editor-react__ds-connection-usage">
-          {formatMessage(msg.appliedTo, { names: boundNodeNames.join(", ") })}
+          {formatMessage(msg.appliedTo, { names: usage.nodeNames.join(", ") })}
         </small>
       ) : null}
+      {usage?.links.map((link) => (
+        <button
+          type="button"
+          className="text-left break-all underline"
+          key={JSON.stringify([link.nodeId, link.slot])}
+          onClick={() => controller.actions.setSelectedNodeIds([link.nodeId])}
+        >
+          {[link.nodeName, link.nodeId, msg[link.slot], link.deviceId, link.fields]
+            .filter(Boolean)
+            .join(" · ")}
+        </button>
+      ))}
       <div className="ek-editor-react__ds-connection-actions">
         <button
           ref={editButtonRef}
@@ -269,12 +282,12 @@ function DataSourcesSession({ service, messages: msg, onModalOpenChange }: DataS
     () => filterDataConnectionItems(model.connections, { query }),
     [model.connections, query],
   );
-  const boundNodeNames = useMemo(
+  const usage = useMemo(
     () =>
       new Map(
         visibleConnections.map((connection) => {
-          const { nodeNames } = buildDataConnectionReferenceModel(snapshot.document, connection.id);
-          return [connection.id, nodeNames] as const;
+          const references = connectionUsage(snapshot.document, connection.id);
+          return [connection.id, references] as const;
         }),
       ),
     [snapshot.document, visibleConnections],
@@ -683,7 +696,7 @@ function DataSourcesSession({ service, messages: msg, onModalOpenChange }: DataS
               <ConnectionRow
                 key={connection.id}
                 connection={connection}
-                boundNodeNames={boundNodeNames.get(connection.id) ?? []}
+                usage={usage.get(connection.id)}
                 configuredEndpoints={{
                   deviceList: Boolean(stored?.deviceEndpoints?.deviceList),
                   deviceRealtime: Boolean(stored?.deviceEndpoints?.deviceRealtime),

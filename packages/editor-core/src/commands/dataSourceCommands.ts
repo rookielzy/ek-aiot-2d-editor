@@ -1,3 +1,5 @@
+import type { DataDeviceRealtimeItem } from "../data-sources/device-response";
+import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge";
 import { rotationProperty } from "../types/schema";
 import { isBindableDeviceNode, validateNodeDeviceBindingInput } from "../data-sources/bindings";
 import {
@@ -77,6 +79,11 @@ export type SaveDataDeviceEndpointCommandInput = {
 };
 
 export type SetNodeDeviceBindingCommandInput = {
+  readonly comparison?: {
+    readonly previousConnectionId: string;
+    readonly previous: DataDeviceRealtimeItem;
+    readonly target: DataDeviceRealtimeItem;
+  };
   readonly nodeId: string;
   readonly connectionId: string;
   readonly deviceId: string;
@@ -121,6 +128,7 @@ type SaveDataDeviceEndpointIntent = {
 };
 
 type SetNodeDeviceBindingIntent = {
+  readonly comparison?: { connectionId: string; deviceId: string; compatible: string[] };
   readonly nodeId: string;
   readonly connectionId: string;
   readonly deviceId: string;
@@ -568,13 +576,45 @@ export function createSaveDataDeviceEndpointCommand(
   );
 }
 
+function compatibleFields(previous: DataDeviceRealtimeItem, target: DataDeviceRealtimeItem) {
+  const fields = new Map(
+    discoverDeviceRealtimeProperties(target).map((field) => [field.key, field]),
+  );
+  return discoverDeviceRealtimeProperties(previous)
+    .filter((field) => {
+      const next = fields.get(field.key);
+      return (
+        next &&
+        field.valueType === next.valueType &&
+        field.unit === next.unit &&
+        field.enumEntries.length === next.enumEntries.length &&
+        field.enumEntries.every((entry) =>
+          next.enumEntries.some(
+            (candidate) => candidate.value === entry.value && candidate.desc === entry.desc,
+          ),
+        )
+      );
+    })
+    .map((field) => field.key);
+}
+
 export function createSetNodeDeviceBindingCommand(
   input: SetNodeDeviceBindingCommandInput,
 ): DocumentCommand {
   if (!isPlainRecord(input)) {
     throw commandInputTypeError("Set node device binding input", "expected an object");
   }
+  const comparison = input.comparison;
   const intent: SetNodeDeviceBindingIntent = {
+    ...(comparison && comparison.target.deviceId === input.deviceId
+      ? {
+          comparison: {
+            connectionId: comparison.previousConnectionId,
+            deviceId: comparison.previous.deviceId,
+            compatible: compatibleFields(comparison.previous, comparison.target),
+          },
+        }
+      : {}),
     nodeId: requireSafeIdentity(input.nodeId, "Node ID"),
     connectionId: requireSafeIdentity(input.connectionId, "Data connection ID"),
     deviceId: requireNonBlankIdentity(input.deviceId, "Device ID"),
@@ -625,17 +665,30 @@ export function createSetNodeDeviceBindingCommand(
         );
       }
 
-      // Identical enum values on different devices need not mean the same thing.
       const previous = draft.dataSources.bindings[binding.nodeId];
-      if (previous?.connectionId !== binding.connectionId || previous.deviceId !== binding.deviceId)
-        for (const rule of targetNode.motion?.styles ?? []) rule.enabled = false;
-      const rotation = targetNode.motion?.rotation;
       if (
-        rotation &&
-        (rotation.feedback || rotationProperty(rotation)) &&
-        (previous?.connectionId !== binding.connectionId || previous.deviceId !== binding.deviceId)
-      )
-        rotation.enabled = false;
+        previous?.connectionId !== binding.connectionId ||
+        previous.deviceId !== binding.deviceId
+      ) {
+        const proof = frozenIntent.comparison;
+        const compatible = new Set(
+          proof &&
+            previous?.connectionId === proof.connectionId &&
+            previous.deviceId === proof.deviceId
+            ? proof.compatible
+            : [],
+        );
+        for (const rule of targetNode.motion?.styles ?? [])
+          if (!compatible.has(rule.propertyId)) rule.enabled = false;
+        const rotation = targetNode.motion?.rotation;
+        const parameter = rotationProperty(rotation);
+        if (
+          rotation &&
+          ((rotation.feedback && !compatible.has(rotation.feedback.propertyId ?? "")) ||
+            (parameter && !compatible.has(parameter)))
+        )
+          rotation.enabled = false;
+      }
       draft.dataSources.bindings[binding.nodeId] = {
         nodeId: binding.nodeId,
         connectionId: binding.connectionId,

@@ -1,6 +1,7 @@
 import {
   buildDeleteNodeDeviceBindingCommand,
   buildSaveNodeDeviceBindingCommand,
+  motionBindingFields,
   getNodeDeviceBinding,
   hasStandardDeviceEndpoints,
   type DataDeviceListItem,
@@ -91,6 +92,24 @@ export function DeviceBindingSection({ node, editable, messages }: DeviceBinding
       : readyConnections.find((connection) => connection.id === selectedConnectionId);
   const effectiveConnectionId = activeConnection?.id ?? "";
   const list = useDeviceEndpoint(service, activeConnection, "deviceList", listRefresh);
+  const fields = motionBindingFields(node).join(", ");
+  const disabledFields = motionBindingFields(node, true).join(", ");
+  const compare = editable && action === "change" && fields;
+  const oldFields = useDeviceEndpoint(
+    service,
+    compare && savedConnectionReady ? (savedConnection ?? undefined) : undefined,
+    "deviceRealtime",
+    listRefresh,
+  );
+  const same = activeConnection?.id === binding?.connectionId;
+  const newFields = useDeviceEndpoint(
+    service,
+    compare && !same ? activeConnection : undefined,
+    "deviceRealtime",
+    listRefresh,
+  );
+  const candidates = same ? oldFields : newFields;
+  const loadingFields = Boolean(compare && ((savedConnectionReady && !oldFields) || !candidates));
   const activeBoundDevice: DataDeviceListItem | null =
     binding && activeConnection && binding.connectionId === activeConnection.id && list?.ok
       ? (list.records.find((device) => device.deviceId === binding.deviceId) ?? null)
@@ -142,7 +161,17 @@ export function DeviceBindingSection({ node, editable, messages }: DeviceBinding
       );
       return;
     }
+    if (loadingFields) return;
+    const previous = oldFields?.ok
+      ? oldFields.records.find((item) => item.deviceId === binding?.deviceId)
+      : undefined;
+    const target = candidates?.ok
+      ? candidates.records.find((item) => item.deviceId === device.deviceId)
+      : undefined;
     const result = controller.actions.setNodeDeviceBinding({
+      ...(binding && previous && target
+        ? { comparison: { previousConnectionId: binding.connectionId, previous, target } }
+        : {}),
       nodeId: node.id,
       connectionId: activeConnection.id,
       deviceId: device.deviceId,
@@ -187,6 +216,11 @@ export function DeviceBindingSection({ node, editable, messages }: DeviceBinding
       </div>
 
       <div className="ek-editor-react__ds-binding-form">
+        {action === "change" && fields ? (
+          <p role="status">{formatMessage(msg.motionChange, { fields })}</p>
+        ) : disabledFields ? (
+          <p role="status">{formatMessage(msg.motionDisabled, { fields: disabledFields })}</p>
+        ) : null}
         {binding ? (
           <section className="ek-device-card" aria-label={dbMsg.currentLabel}>
             <strong>{savedDeviceName || binding.deviceId}</strong>
@@ -233,7 +267,10 @@ export function DeviceBindingSection({ node, editable, messages }: DeviceBinding
                   }
                 }}
               >
-                <p id={warningId}>{formatMessage(msg.unbindWarning, { count: pointCount })}</p>
+                <p id={warningId}>
+                  {formatMessage(msg.unbindWarning, { count: pointCount })}{" "}
+                  {fields && formatMessage(msg.motionUnbind, { fields })}
+                </p>
                 <div className="ek-device-actions">
                   <button
                     type="button"
@@ -275,7 +312,7 @@ export function DeviceBindingSection({ node, editable, messages }: DeviceBinding
                   ref={unbindButton}
                   className="ek-editor-react__button"
                   disabled={!editable}
-                  onClick={() => (pointCount ? setAction("confirm") : handleUnbind())}
+                  onClick={() => (pointCount || fields ? setAction("confirm") : handleUnbind())}
                 >
                   {dbMsg.unbind}
                 </button>
@@ -380,7 +417,7 @@ export function DeviceBindingSection({ node, editable, messages }: DeviceBinding
                     value={activeBoundDevice}
                     label={dbMsg.deviceSearch}
                     empty={dbMsg.deviceEmpty}
-                    disabled={!editable}
+                    disabled={!editable || loadingFields}
                     onSelect={handleSelectDevice}
                   />
                 )}

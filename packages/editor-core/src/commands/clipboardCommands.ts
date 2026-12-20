@@ -164,6 +164,7 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
   const unavailableIds = new Set<string>();
   for (const node of canonical.nodes) {
     unavailableIds.add(node.id);
+    for (const rule of node.motion?.styles ?? []) unavailableIds.add(rule.id);
     for (const binding of node.businessData.dataBindings) unavailableIds.add(binding.id);
     if (node.geometryData?.kind === "connection_route") {
       unavailableIds.add(node.geometryData.connectionId);
@@ -186,6 +187,8 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
   const clones = canonical.nodes.map((sourceNode) => {
     const clone = cloneNodeInstance(sourceNode);
     clone.id = remapIdentity(sourceNode.id, "Pasted node ID");
+    for (const rule of clone.motion?.styles ?? [])
+      rule.id = allocateUniqueCommandIdentity("Pasted style rule ID", unavailableIds);
     clone.businessData.dataBindings = clone.businessData.dataBindings.map((binding) => ({
       ...binding,
       id: remapIdentity(binding.id, "Pasted binding ID"),

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, useId } from "vue";
 import {
+  motionBindingFields,
   getNodeDeviceBinding,
   hasStandardDeviceEndpoints,
   validateNodeDeviceBindingInput,
@@ -90,7 +91,7 @@ async function changeDevice() {
 }
 async function requestUnbind() {
   if (!props.editable) return;
-  if (!pointCount.value) return handleUnbind();
+  if (!pointCount.value && !fields.value) return handleUnbind();
   action.value = "confirm";
   await nextTick();
   cancelButton.value?.focus();
@@ -118,6 +119,28 @@ const deviceList = useDeviceEndpoint(
   () => listRefresh.value,
 );
 
+const fields = computed(() => motionBindingFields(props.node).join(", "));
+const disabledFields = computed(() => motionBindingFields(props.node, true).join(", "));
+const compare = computed(() => props.editable && action.value === "change" && fields.value);
+const endpoints = { service: serviceRef, revision: serviceRevisionRef };
+const oldFields = useDeviceEndpoint(
+  endpoints,
+  () =>
+    compare.value && savedConnectionReady.value ? (savedConnection.value ?? undefined) : undefined,
+  "deviceRealtime",
+  () => listRefresh.value,
+);
+const same = computed(() => activeConnection.value?.id === nodeBinding.value?.connectionId);
+const newFields = useDeviceEndpoint(
+  endpoints,
+  () => (compare.value && !same.value ? activeConnection.value : undefined),
+  "deviceRealtime",
+  () => listRefresh.value,
+);
+const candidates = computed(() => (same.value ? oldFields.value : newFields.value));
+const loadingFields = computed(() =>
+  Boolean(compare.value && ((savedConnectionReady.value && !oldFields.value) || !candidates.value)),
+);
 const activeBoundDevice = computed<DataDeviceListItem | null>(() => {
   const binding = nodeBinding.value;
   const connection = activeConnection.value;
@@ -197,7 +220,19 @@ function handleSelectDevice(device: DataDeviceListItem): void {
     errorMessage.value = formatDataBindingProblem(dsMessages.value, validation.problems[0]!);
     return;
   }
-  const result = store.setNodeDeviceBinding(validation.value);
+  if (loadingFields.value) return;
+  const previous = oldFields.value?.ok
+    ? oldFields.value.records.find((item) => item.deviceId === currentBinding?.deviceId)
+    : undefined;
+  const target = candidates.value?.ok
+    ? candidates.value.records.find((item) => item.deviceId === device.deviceId)
+    : undefined;
+  const result = store.setNodeDeviceBinding({
+    ...validation.value,
+    ...(currentBinding && previous && target
+      ? { comparison: { previousConnectionId: currentBinding.connectionId, previous, target } }
+      : {}),
+  });
   if (result.status === "failed") {
     errorMessage.value = formatMessage(dsMessages.value.bindingProblemCommandFailed, {
       detail: result.domainError?.message ?? result.message,
@@ -234,6 +269,12 @@ function openDataSources(): void {
     </div>
 
     <div class="mt-2 space-y-2">
+      <p v-if="action === 'change' && fields" role="status">
+        {{ formatMessage(deviceBindingMessages.motionChange, { fields }) }}
+      </p>
+      <p v-else-if="disabledFields" role="status">
+        {{ formatMessage(deviceBindingMessages.motionDisabled, { fields: disabledFields }) }}
+      </p>
       <section
         v-if="nodeBinding"
         class="ek-device-card"
@@ -276,6 +317,7 @@ function openDataSources(): void {
         >
           <p :id="warningId">
             {{ formatMessage(deviceBindingMessages.unbindWarning, { count: pointCount }) }}
+            {{ fields && formatMessage(deviceBindingMessages.motionUnbind, { fields }) }}
           </p>
           <div class="ek-device-actions">
             <button
@@ -424,7 +466,7 @@ function openDataSources(): void {
             :value="activeBoundDevice"
             :label="dsMessages.bindingDeviceSearch"
             :empty="dsMessages.bindingDeviceEmpty"
-            :disabled="!editable"
+            :disabled="!editable || loadingFields"
             @select="handleSelectDevice"
           />
         </div>

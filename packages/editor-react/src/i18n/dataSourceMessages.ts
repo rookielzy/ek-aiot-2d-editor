@@ -36,6 +36,9 @@ export interface DataSourcesMessages {
   dataDisplaysOne: string;
   dataDisplaysOther: string;
   appliedTo: string;
+  deviceUsage: string;
+  directionUsage: string;
+  speedUsage: string;
   headersCount: string;
   referenced: string;
   unreferenced: string;
@@ -225,6 +228,9 @@ export const ZH_CN_DATA_SOURCES_MESSAGES: DataSourcesMessages = {
   dataDisplaysOne: "1 个管道绑定",
   dataDisplaysOther: "{count} 个管道绑定",
   appliedTo: "应用于 {names}",
+  deviceUsage: "设备",
+  directionUsage: "方向",
+  speedUsage: "速度",
   headersCount: "{count} 个请求头",
   referenced: "使用中",
   unreferenced: "未使用",
@@ -428,6 +434,9 @@ export const EN_US_DATA_SOURCES_MESSAGES: DataSourcesMessages = {
   dataDisplaysOne: "1 pipe binding",
   dataDisplaysOther: "{count} pipe bindings",
   appliedTo: "Applied to {names}",
+  deviceUsage: "Device",
+  directionUsage: "Direction",
+  speedUsage: "Speed",
   headersCount: "{count} headers",
   referenced: "In use",
   unreferenced: "Unused",

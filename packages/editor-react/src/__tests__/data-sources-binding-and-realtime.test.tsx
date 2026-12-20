@@ -254,6 +254,105 @@ function button(container: HTMLElement, label: string) {
 }
 
 describe("Device binding and realtime data", () => {
+  it("adapts motion when changing pumps and warns before unbinding without points", async () => {
+    vi.mocked(createStage).mockReturnValue(createMockStageHandle());
+    const doc = createDoc([createNode("node-a", "Pump A")]);
+    doc.dataSources.connections["conn-a"] = readyConnection(
+      "conn-a",
+      "Source A",
+      "https://a.example.com",
+    );
+    doc.dataSources.bindings["node-a"] = {
+      nodeId: "node-a",
+      connectionId: "conn-a",
+      deviceId: "pump",
+    };
+    doc.nodes[0]!.motion = {
+      rotation: {
+        enabled: true,
+        direction: "clockwise",
+        rpm: 15,
+        pivotX: 50,
+        pivotY: 50,
+        feedback: { propertyId: "runningStatus", running: 42 },
+      },
+    };
+    const executor: DataRequestExecutor = async (request) => ({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        ["pump", "other"].map((deviceId) =>
+          request.url.includes("/devices")
+            ? { deviceId, deviceName: deviceId }
+            : {
+                deviceId,
+                runningStatus: 42,
+                runningStatusEnum: [{ value: 42, desc: "Running" }],
+                data: [],
+              },
+        ),
+      ),
+    });
+    const controller = createEditorController({
+      initialDocument: doc,
+      initialSession: { selectedNodeIds: ["node-a"] },
+    });
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(
+        <ReactEditorShell controller={controller} locale="en-US" dataRequestExecutor={executor} />,
+      ),
+    );
+    const read = () => controller.exportDocument();
+    const click = async (el: HTMLElement) => {
+      await act(async () => el.click());
+      await flush();
+    };
+    try {
+      await click(button(container, "Data"));
+      await click(button(container, "Change device"));
+      expect(container.textContent).toContain("runningStatus");
+      if (!container.querySelector('.ek-node-tabs [role="option"]'))
+        await click(
+          container.querySelector<HTMLButtonElement>(
+            'button[aria-label="Search by device name or ID"]',
+          )!,
+        );
+      const search = container.querySelector<HTMLInputElement>(
+        'input[role="combobox"][aria-label="Search by device name or ID"]',
+      )!;
+      for (const key of ["End", "Enter"]) {
+        await act(async () => {
+          search.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+        });
+      }
+      await flush();
+      expect(read().dataSources.bindings["node-a"]?.deviceId).toBe("other");
+      expect(read().nodes[0]?.motion?.rotation?.enabled).toBe(true);
+      await click(button(container, "Unbind"));
+      expect(container.querySelector('[role="alertdialog"]')?.textContent).toContain(
+        "runningStatus",
+      );
+      await click(button(container, "Confirm unbind"));
+      expect(read().nodes[0]?.motion?.rotation?.enabled).toBe(false);
+      await act(async () =>
+        root.render(
+          <ReactEditorShell
+            controller={controller}
+            locale="zh-CN"
+            dataRequestExecutor={executor}
+          />,
+        ),
+      );
+      expect(container.textContent).toContain("已停用动效引用 runningStatus");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it("defaults to Style on shapes and Data on equipment, preserving manual tab changes", async () => {
     vi.mocked(createStage).mockReturnValue(createMockStageHandle());
     const doc = createDoc([
@@ -494,10 +593,13 @@ describe("Device binding and realtime data", () => {
       expect(remove.title).toContain("pipe bindings");
       expect(panel.textContent).toContain("0 device bindings · 2 pipe bindings");
       expect(panel.textContent).toContain("Applied to Pipe 1");
+      expect(panel.textContent).toContain("Direction · pump · on");
+      expect(panel.textContent).toContain("Speed · meter · flow");
       await act(async () => {
         button(container, "Clear").click();
       });
       expect(panel.textContent).toContain("0 device bindings · 1 pipe binding");
+      expect(panel.textContent).not.toContain("Direction · pump · on");
       expect(geometry()).not.toHaveProperty("flowBinding");
       expect(geometry()).toHaveProperty("flowSpeedBinding");
       await act(async () => {

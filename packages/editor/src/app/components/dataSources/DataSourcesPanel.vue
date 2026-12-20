@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   DATA_DEVICE_ENDPOINT_KINDS,
-  buildDataConnectionReferenceModel,
+  connectionUsage,
   buildDataSourcesWorkspaceModel,
   createUniqueDataConnectionName,
   filterDataConnectionItems,
@@ -48,13 +48,13 @@ const visibleConnections = computed(() =>
   filterDataConnectionItems(workspace.value.connections, { query: search.value }),
 );
 
-const boundNodeNames = computed(() => {
+const usage = computed(() => {
   void store.documentRevision;
   const snapshot = { dataSources: store.dataSources, nodes: store.nodes };
   return new Map(
     visibleConnections.value.map((connection) => {
-      const { nodeNames } = buildDataConnectionReferenceModel(snapshot, connection.id);
-      return [connection.id, nodeNames] as const;
+      const references = connectionUsage(snapshot, connection.id);
+      return [connection.id, references] as const;
     }),
   );
 });
@@ -379,13 +379,26 @@ function hasEndpoint(connectionId: string, kind: DataDeviceEndpointKind): boolea
               >{{ boundObjectsLabel(connection.bindingCount) }} ·
               {{ pipeBindingsLabel(connection.pipeBindingCount) }}</span
             >
-            <span v-if="(boundNodeNames.get(connection.id)?.length ?? 0) > 0">
+            <span v-if="(usage.get(connection.id)?.nodeNames.length ?? 0) > 0">
               {{
                 formatMessage(msg.appliedTo, {
-                  names: (boundNodeNames.get(connection.id) ?? []).join(", "),
+                  names: (usage.get(connection.id)?.nodeNames ?? []).join(", "),
                 })
               }}
             </span>
+            <button
+              v-for="link in usage.get(connection.id)?.links"
+              :key="JSON.stringify([link.nodeId, link.slot])"
+              type="button"
+              class="text-left break-all underline"
+              @click="store.setSelectedNodeIds([link.nodeId])"
+            >
+              {{
+                [link.nodeName, link.nodeId, msg[link.slot], link.deviceId, link.fields]
+                  .filter(Boolean)
+                  .join(" · ")
+              }}
+            </button>
           </div>
 
           <div class="ek-ds-row-actions">

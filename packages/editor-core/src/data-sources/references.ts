@@ -1,3 +1,4 @@
+import { rotationProperty } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
 import type { NodeInstance } from "../types/schema";
 import type { DataConnectionId, EditorDataSources, NodeDeviceBinding } from "./types";
@@ -128,5 +129,44 @@ export function buildDataConnectionReferenceModel(
     connectionId,
     bindings,
     pipeBindings,
+  };
+}
+
+export function motionBindingFields(
+  node: DeepReadonly<NodeInstance>,
+  disabledOnly = false,
+): string[] {
+  const rotation = node.motion?.rotation;
+  const fields = new Set<string>();
+  if (rotation && (!disabledOnly || !rotation.enabled)) {
+    if (rotation.feedback?.propertyId) fields.add(rotation.feedback.propertyId);
+    const parameter = rotationProperty(rotation);
+    if (parameter) fields.add(parameter);
+  }
+  for (const rule of node.motion?.styles ?? [])
+    if (!disabledOnly || !rule.enabled) fields.add(rule.propertyId);
+  return [...fields];
+}
+
+export function connectionUsage(snapshot: ReferenceSnapshot, connectionId: string) {
+  const model = buildDataConnectionReferenceModel(snapshot, connectionId);
+  const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
+  const links = model.bindings.map(({ nodeId, nodeName, deviceId }) => {
+    const node = nodes.get(nodeId);
+    const fields = node ? motionBindingFields(node) : [];
+    return { nodeId, nodeName, deviceId, slot: "deviceUsage" as const, fields: fields.join(", ") };
+  });
+  return {
+    nodeNames: model.nodeNames,
+    links: [
+      ...links,
+      ...model.pipeBindings.map(({ nodeId, nodeName, deviceId, slot, propertyId }) => ({
+        nodeId,
+        nodeName,
+        deviceId,
+        slot: slot === "flow" ? ("directionUsage" as const) : ("speedUsage" as const),
+        fields: propertyId,
+      })),
+    ],
   };
 }
