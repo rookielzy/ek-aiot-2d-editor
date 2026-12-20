@@ -19,6 +19,10 @@ import type { ReactEditorMessages } from "../i18n/messages";
 import { Button } from "./ui/button";
 import { FieldLabel, HelperText } from "./panels/panelShared";
 
+export const MotionNavigation = createContext<{
+  request?: import("@ek-aiot/2d-editor-core").MotionRequest;
+  open: (id: string, propertyId?: string) => void;
+} | null>(null);
 export const RotationEditorContext = createContext<RotationEditor | null>(null);
 
 export function RotationDrawer({
@@ -81,6 +85,39 @@ export function RotationDrawer({
   const { values, preview, nodeId } = draft;
   const fields = rotationFormFields(values, options, msg.rotationFeedback);
   const rule = editor.rule(!!binding);
+  const renderFields = (items: typeof fields.controls) =>
+    items.map(({ key, label, choices }) => (
+      <label key={key} className="ek-editor-react__field">
+        <FieldLabel>{label}</FieldLabel>
+        {choices ? (
+          <select
+            name={key}
+            className="ek-editor-react__input"
+            value={values[key]}
+            onChange={(e) => editor.change({ [key]: e.currentTarget.value })}
+          >
+            {choices.map((choice) => (
+              <option key={choice.key} value={choice.key}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            name={key}
+            type="number"
+            step="any"
+            required
+            className="ek-editor-react__input"
+            value={values[key]}
+            onChange={(e) => editor.change({ [key]: e.currentTarget.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.preventDefault();
+            }}
+          />
+        )}
+      </label>
+    ));
   function resume() {
     actions.setSelectedNodeIds([nodeId]);
     editor.resumeEditing();
@@ -150,53 +187,30 @@ export function RotationDrawer({
       ) : (
         <>
           <div className="ek-rotation-fields">
-            {fields.controls.map(({ key, label, choices }) => (
-              <label key={key} className="ek-editor-react__field">
-                <FieldLabel>{label}</FieldLabel>
-                {choices ? (
-                  <select
-                    name={key}
-                    className="ek-editor-react__input"
-                    value={values[key]}
-                    onChange={(e) => editor.change({ [key]: e.currentTarget.value })}
+            {renderFields(fields.controls)}
+            {fields.advanced.length > 0 && (
+              <details className="ek-motion-advanced">
+                <summary>
+                  {msg.rotationFeedback.advanced} · {fields.summary}
+                </summary>
+                {renderFields(fields.advanced)}
+                {fields.curve && (
+                  <svg
+                    viewBox="-2 -2 104 44"
+                    className="h-20 w-full"
+                    role="img"
+                    aria-label={msg.rotationFeedback.easing}
                   >
-                    {choices.map((choice) => (
-                      <option key={choice.key} value={choice.key}>
-                        {choice.label}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    name={key}
-                    type="number"
-                    step="any"
-                    required
-                    className="ek-editor-react__input"
-                    value={values[key]}
-                    onChange={(e) => editor.change({ [key]: e.currentTarget.value })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") e.preventDefault();
-                    }}
-                  />
+                    <path d="M0 0 V40 H100" stroke="currentColor" opacity=".35" fill="none" />
+                    <polyline
+                      points={fields.curve}
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      fill="none"
+                    />
+                  </svg>
                 )}
-              </label>
-            ))}
-            {fields.curve && (
-              <svg
-                viewBox="-2 -2 104 44"
-                className="h-20 w-full"
-                role="img"
-                aria-label={msg.rotationFeedback.easing}
-              >
-                <path d="M0 0 V40 H100" stroke="currentColor" opacity=".35" fill="none" />
-                <polyline
-                  points={fields.curve}
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  fill="none"
-                />
-              </svg>
+              </details>
             )}
             {fields.error && <p role="alert">{fields.error}</p>}
             <label className="ek-editor-react__field">

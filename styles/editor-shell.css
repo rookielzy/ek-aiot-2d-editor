@@ -671,3 +671,100 @@
 .ek-underlay-dialog-btn:disabled {
   @apply cursor-not-allowed opacity-50;
 }
+
+.ek-motion-layer {
+  @apply flex min-w-0 items-center gap-1;
+}
+.ek-motion-layer > :first-child {
+  @apply min-w-0 flex-1;
+}
+.ek-motion-layer > :last-child:not(:only-child),
+.ek-motion-picker button,
+.ek-motion-menu {
+  @apply rounded px-2 py-1.5 text-xs font-medium;
+  color: var(--ek-text-primary);
+  background: var(--ek-accent-soft);
+}
+.ek-motion-menu {
+  @apply fixed inset-auto m-0 border shadow-md;
+  background: var(--ek-panel-bg);
+  border-color: var(--ek-panel-border);
+}
+.ek-motion-picker,
+.ek-motion-picker > div {
+  @apply grid min-w-0 gap-1.5 text-xs;
+}
+.ek-motion-picker button {
+  @apply flex items-center gap-2 text-left;
+  overflow-wrap: anywhere;
+}
+.ek-motion-picker button:hover,
+.ek-motion-layer > button:focus-visible,
+.ek-motion-picker :focus-visible {
+  outline: 2px solid var(--ek-accent);
+  outline-offset: -2px;
+}
+.ek-motion-picker input {
+  @apply min-w-0 w-full rounded border p-2;
+  background: var(--ek-panel-bg);
+  border-color: var(--ek-panel-border);
+}
+.ek-motion-picker small {
+  @apply text-xs;
+  color: var(--ek-text-muted);
+}
+.ek-motion-picker i {
+  @apply block h-3 w-3 flex-none rounded-sm border-2;
+  border-color: currentColor;
+  border-right-color: transparent;
+}
+.ek-motion-advanced {
+  @apply min-w-0 text-xs;
+  overflow-wrap: anywhere;
+}
+.ek-motion-advanced summary {
+  @apply cursor-pointer py-2;
+}
+.ek-motion-advanced > label {
+  @apply flex min-w-0 flex-col gap-1 py-1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ek-motion-picker button:is(:hover, :focus-visible) i {
+    animation: ek-demo-spin 1.5s linear infinite;
+  }
+  .ek-motion-picker
+    button:is(:hover, :focus-visible)
+    i:is([data-motion="move"], [data-motion="flow"]) {
+    animation: ek-demo-slide 0.9s ease-in-out infinite alternate;
+  }
+  .ek-motion-picker
+    button:is(:hover, :focus-visible)
+    i:is([data-motion="breathe"], [data-motion="pulse"], [data-motion="scale"]) {
+    animation: ek-demo-pulse 0.9s ease-in-out infinite alternate;
+  }
+  .ek-motion-picker
+    button:is(:hover, :focus-visible)
+    i:is([data-motion="styles"], [data-motion="opacity"], [data-motion="blank"]) {
+    animation: ek-demo-fade 0.9s ease-in-out infinite alternate;
+  }
+}
+@keyframes ek-demo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ek-demo-slide {
+  to {
+    transform: translateX(5px);
+  }
+}
+@keyframes ek-demo-pulse {
+  to {
+    transform: scale(1.4);
+  }
+}
+@keyframes ek-demo-fade {
+  to {
+    opacity: 0.2;
+  }
+}

@@ -1,4 +1,12 @@
 export {
+  attachMotionMenu,
+  motionChoices,
+  motionAvailable,
+  type MotionRequest,
+  type MotionChoice,
+  type MotionStart,
+} from "./runtime/motionPicker";
+export {
   deviceBindingComparison,
   connectionUsage,
   motionBindingFields,

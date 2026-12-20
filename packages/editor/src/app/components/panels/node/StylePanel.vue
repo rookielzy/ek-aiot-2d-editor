@@ -46,6 +46,12 @@ onBeforeUnmount(() => {
   unsubscribe();
   stop();
 });
+onBeforeUnmount(
+  editor.picker.subscribe(({ choice, propertyId }) => {
+    if (choice === "styles" || choice === "blank")
+      update(form.value.add(propertyId ?? (choice === "blank" ? "" : "run"), choice === "blank"));
+  }),
+);
 function update(next: StyleFields[]) {
   if (props.editable) {
     stop();

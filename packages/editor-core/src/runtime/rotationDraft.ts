@@ -1,3 +1,4 @@
+import { createMotionPicker } from "./motionPicker";
 import {
   timingFields,
   readTiming,
@@ -223,11 +224,34 @@ export function rotationFormFields(
     if (values.follow === "smooth") controls.push({ key: "followMs", label: labels.followMs });
   }
   const fixed = values.rotationTarget === "rpm" && values.parameterSource === "constant";
-  if (fixed) controls.push(...timingControls(values, labels));
+  const timing = fixed ? timingControls(values, labels) : [];
+  const split = timing.findIndex((field) => field.key === "timingMode");
+  if (fixed) controls.push(...timing.slice(0, split));
+  const advanced = timing.slice(split);
+  const defaults = timingFields();
+  const summary = advanced
+    .filter(
+      ({ key }) =>
+        key === "repeat" ||
+        key === "easing" ||
+        key === "iterations" ||
+        key === "stopPercent" ||
+        key === "stopMs" ||
+        (key === "timingMode"
+          ? values.timingMode === "simple"
+          : key !== "rpm" && values[key] !== defaults[key]),
+    )
+    .map(({ key, label, choices }) => {
+      const value = values[key];
+      return label + " · " + (choices?.find((c) => c.key === value)?.label ?? value);
+    })
+    .join(" / ");
   const error = rotationParameterError(values);
   const invalid = fixed && (readTiming(values) === null || readSpeed(values) === null);
   return {
     controls,
+    advanced,
+    summary,
     fields: ["pivotX", "pivotY"] as const,
     fixed,
     curve: fixed && values.timingMode === "custom" ? curvePoints(values.easing) : null,
@@ -297,6 +321,7 @@ export function createRotationEditor(
     if (draft) update(null);
   }
   return {
+    picker: createMotionPicker(),
     getSnapshot: () => draft,
     subscribe(listener: () => void) {
       listeners.add(listener);

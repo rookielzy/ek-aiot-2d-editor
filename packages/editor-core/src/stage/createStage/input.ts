@@ -497,6 +497,7 @@ export function createInput(params: {
     }
   }
 
+  let contextStart: { x: number; y: number } | undefined;
   function onContextMenu(event: MouseEvent): void {
     preventDefault(event);
   }
@@ -659,6 +660,7 @@ export function createInput(params: {
       const pointer = setPointerPositions(event);
       if (!pointer) return;
 
+      contextStart = event.button === 2 ? { x: event.clientX, y: event.clientY } : undefined;
       state.panning = true;
       state.lastPointerPosition = { x: pointer.x, y: pointer.y };
       updateCursor();
@@ -876,6 +878,11 @@ export function createInput(params: {
   });
 
   function onMouseMove(event: MouseEvent): void {
+    if (
+      contextStart &&
+      Math.hypot(event.clientX - contextStart.x, event.clientY - contextStart.y) > 4
+    )
+      contextStart = undefined;
     if (bindingDrag) {
       preventDefault(event);
       moveBinding(setPointerPositions(event));
@@ -930,7 +937,25 @@ export function createInput(params: {
       return;
     }
     if (onConnectionPortGeometryMouseUp(event)) return;
+    const click =
+      contextStart &&
+      state.panning &&
+      event.button === 2 &&
+      Math.hypot(event.clientX - contextStart.x, event.clientY - contextStart.y) <= 4;
+    contextStart = undefined;
     pointerMoveHandlers.onMouseUp(event);
+    if (!click || !isEditMode() || params.getTool() !== EditorTool.SELECT) return;
+    const pointer = setPointerPositions(event);
+    if (!pointer) return;
+    const hit = params.stage.getIntersection(pointer);
+    const nodeId = params.bindings?.resolve(hit)?.nodeId ?? resolveNodeIdFromHit(hit);
+    if (nodeId)
+      params.content.dispatchEvent(
+        new CustomEvent("ek-node-context", {
+          bubbles: true,
+          detail: { nodeId, x: event.clientX, y: event.clientY },
+        }),
+      );
   }
 
   function onDoubleClick(event: MouseEvent): void {

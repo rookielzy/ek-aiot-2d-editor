@@ -1,3 +1,4 @@
+import { MotionPicker } from "./MotionPicker";
 import { supportsBodyTransform } from "@ek-aiot/2d-editor-core";
 import {
   getNodeDeviceBinding,
@@ -11,7 +12,8 @@ import {
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
 
-import { useState, useEffect } from "react";
+import { MotionNavigation } from "../RotationDrawer";
+import { useRef, useContext, useState, useEffect } from "react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../ui/tabs";
 import { ConnectionPortsPanel } from "./node/ConnectionPortsPanel";
 import { useEditorSnapshot } from "../../hooks/useEditorController";
@@ -81,6 +83,19 @@ function NodeTabs({
     if (activeTab !== "style" && connectionPortEditTarget?.nodeId === node.id)
       onConnectionPortEditTargetChange(null);
   }, [activeTab, connectionPortEditTarget, node.id, onConnectionPortEditTargetChange]);
+  const bindingRef = useRef<HTMLDivElement>(null);
+  const nav = useContext(MotionNavigation);
+  const request = nav?.request?.nodeId === node.id ? nav.request : undefined;
+  const [shortcut, setShortcut] = useState<typeof request>();
+  useEffect(() => {
+    if (request) {
+      setActiveTab("motion");
+      setShortcut(request);
+    }
+  }, [request]);
+  useEffect(() => {
+    if (activeTab !== "motion") setShortcut(undefined);
+  }, [activeTab]);
   const showMotionTab =
     renderType && (renderType === "pipe_path" || supportsBodyTransform(node.type));
   const common = { node, editable, messages };
@@ -101,6 +116,17 @@ function NodeTabs({
       </TabsList>
       {showMotionTab && (
         <TabsContent value="motion" className="ek-property-stack">
+          {editable && (
+            <MotionPicker
+              {...common}
+              propertyId={shortcut?.propertyId}
+              request={shortcut}
+              onBind={() => {
+                setActiveTab("data");
+                queueMicrotask(() => bindingRef.current?.focus());
+              }}
+            />
+          )}
           {renderType === "pipe_path" ? (
             <PipeDataPanel {...common} />
           ) : (
@@ -112,7 +138,9 @@ function NodeTabs({
         {renderType === "pipe_path" ? (
           <PipeDataPanel {...common} />
         ) : (
-          <NodeBusinessPanel {...common} selectedBinding={selectedBinding ?? null} />
+          <div ref={bindingRef} tabIndex={-1}>
+            <NodeBusinessPanel {...common} selectedBinding={selectedBinding ?? null} />
+          </div>
         )}
       </TabsContent>
       <TabsContent value="style" className="ek-property-stack">

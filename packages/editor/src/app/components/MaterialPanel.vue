@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { motionAvailable } from "@ek-aiot/2d-editor-core";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/tabs";
 import { EyeOff, Shapes, Link2 } from "@lucide/vue";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
@@ -11,6 +12,7 @@ import { useEditorUiRuntime } from "../editorUiRuntimeContext";
 
 const props = defineProps<{
   nodeDeviceLabels?: Readonly<Record<string, string>>;
+  onMotion?: (id: string) => void;
   editable: boolean;
 }>();
 
@@ -196,73 +198,81 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
               }}
             </div>
             <div v-else class="space-y-1" role="listbox" aria-multiselectable="true">
-              <button
-                v-for="node in filteredLayerNodes"
-                :key="node.id"
-                ref="layerItems"
-                type="button"
-                role="option"
-                data-testid="layer-item"
-                :data-node-id="node.id"
-                :aria-selected="selectedNodeIdSet.has(node.id)"
-                :disabled="!editable"
-                :class="[
-                  ui.card,
-                  'ek-resource-layer w-full text-left text-xs text-[var(--ek-text-primary)]',
-                  selectedNodeIdSet.has(node.id)
-                    ? 'border-[var(--ek-accent)] bg-[var(--ek-accent-soft)]'
-                    : editable
-                      ? 'hover:bg-[var(--ek-accent-soft)]'
-                      : 'cursor-default',
-                  node.visual.visible ? undefined : 'opacity-60',
-                ]"
-                @click="onLayerClick(node.id, $event)"
-              >
-                <div class="flex min-w-0 items-center gap-2">
-                  <img
-                    v-if="resolveNodeMaterial(node.type)?.thumbnail"
-                    :src="resolveNodeMaterial(node.type)?.thumbnail"
-                    :alt="resolveNodeTypeName(node.type)"
-                    class="h-6 w-6 shrink-0 rounded object-contain"
-                    draggable="false"
-                  />
-                  <span
-                    v-else
-                    class="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[var(--ek-panel-bg)] text-[var(--ek-text-muted)]"
-                  >
-                    <Shapes :size="16" aria-hidden="true" />
-                  </span>
-                  <span class="min-w-0 flex-1">
-                    <span class="block truncate font-semibold">{{
-                      resolveNodeName(node.name)
-                    }}</span>
-                    <span class="block truncate text-[11px] text-[var(--ek-text-muted)]">{{
-                      resolveNodeTypeName(node.type)
-                    }}</span>
+              <div v-for="node in filteredLayerNodes" :key="node.id" class="ek-motion-layer">
+                <button
+                  ref="layerItems"
+                  type="button"
+                  role="option"
+                  data-testid="layer-item"
+                  :data-node-id="node.id"
+                  :aria-selected="selectedNodeIdSet.has(node.id)"
+                  :disabled="!editable"
+                  :class="[
+                    ui.card,
+                    'ek-resource-layer w-full text-left text-xs text-[var(--ek-text-primary)]',
+                    selectedNodeIdSet.has(node.id)
+                      ? 'border-[var(--ek-accent)] bg-[var(--ek-accent-soft)]'
+                      : editable
+                        ? 'hover:bg-[var(--ek-accent-soft)]'
+                        : 'cursor-default',
+                    node.visual.visible ? undefined : 'opacity-60',
+                  ]"
+                  @click="onLayerClick(node.id, $event)"
+                >
+                  <div class="flex min-w-0 items-center gap-2">
+                    <img
+                      v-if="resolveNodeMaterial(node.type)?.thumbnail"
+                      :src="resolveNodeMaterial(node.type)?.thumbnail"
+                      :alt="resolveNodeTypeName(node.type)"
+                      class="h-6 w-6 shrink-0 rounded object-contain"
+                      draggable="false"
+                    />
                     <span
-                      v-if="
-                        nodeDeviceLabels &&
-                        Object.prototype.hasOwnProperty.call(nodeDeviceLabels, node.id)
-                      "
-                      class="ek-layer-device"
-                      :title="nodeDeviceLabels[node.id]"
+                      v-else
+                      class="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[var(--ek-panel-bg)] text-[var(--ek-text-muted)]"
                     >
-                      <Link2 :size="13" aria-hidden="true" />
-                      <span class="ek-shell-sr-only"
-                        >{{ uiRuntime.messages.deviceBinding.bound }}
-                      </span>
-                      <span class="truncate">{{ nodeDeviceLabels[node.id] }}</span>
+                      <Shapes :size="16" aria-hidden="true" />
                     </span>
-                  </span>
-                  <EyeOff
-                    v-if="!node.visual.visible"
-                    data-testid="layer-hidden"
-                    :size="15"
-                    class="shrink-0 text-[var(--ek-text-muted)]"
-                    :aria-label="uiRuntime.messages.materials.hiddenObject"
-                  />
-                </div>
-              </button>
+                    <span class="min-w-0 flex-1">
+                      <span class="block truncate font-semibold">{{
+                        resolveNodeName(node.name)
+                      }}</span>
+                      <span class="block truncate text-[11px] text-[var(--ek-text-muted)]">{{
+                        resolveNodeTypeName(node.type)
+                      }}</span>
+                      <span
+                        v-if="
+                          nodeDeviceLabels &&
+                          Object.prototype.hasOwnProperty.call(nodeDeviceLabels, node.id)
+                        "
+                        class="ek-layer-device"
+                        :title="nodeDeviceLabels[node.id]"
+                      >
+                        <Link2 :size="13" aria-hidden="true" />
+                        <span class="ek-shell-sr-only"
+                          >{{ uiRuntime.messages.deviceBinding.bound }}
+                        </span>
+                        <span class="truncate">{{ nodeDeviceLabels[node.id] }}</span>
+                      </span>
+                    </span>
+                    <EyeOff
+                      v-if="!node.visual.visible"
+                      data-testid="layer-hidden"
+                      :size="15"
+                      class="shrink-0 text-[var(--ek-text-muted)]"
+                      :aria-label="uiRuntime.messages.materials.hiddenObject"
+                    />
+                  </div></button
+                ><button
+                  v-if="onMotion && motionAvailable(node.type, store.materials)"
+                  type="button"
+                  :name="'layerMotion-' + node.id"
+                  :aria-label="uiRuntime.messages.sidebar.motionTab + ' · ' + node.name"
+                  @click="onMotion(node.id)"
+                >
+                  {{ uiRuntime.messages.sidebar.motionTab }}
+                </button>
+              </div>
             </div>
           </div>
         </div>

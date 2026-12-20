@@ -152,41 +152,54 @@ function resume() {
     </div>
     <template v-else>
       <div class="ek-rotation-fields">
-        <label v-for="{ key, label, choices } in fields.controls" :key="key" :class="ui.fieldLabel">
-          {{ label }}
-          <select
-            v-if="choices"
-            :name="key"
-            :class="ui.select"
-            :value="draft.values[key]"
-            @change="editor.change({ [key]: ($event.target as HTMLSelectElement).value })"
-          >
-            <option v-for="choice in choices" :key="choice.key" :value="choice.key">
-              {{ choice.label }}
-            </option>
-          </select>
-          <input
-            v-else
-            :name="key"
-            type="number"
-            step="any"
-            required
-            :class="ui.input"
-            :value="draft.values[key]"
-            @keydown.enter.prevent
-            @input="editor.change({ [key]: ($event.target as HTMLInputElement).value })"
-          />
-        </label>
-        <svg
-          v-if="fields.curve"
-          viewBox="-2 -2 104 44"
-          class="h-20 w-full"
-          role="img"
-          :aria-label="msg.rotationFeedback.easing"
+        <component
+          :is="i ? 'details' : 'div'"
+          v-for="(items, i) in [fields.controls, fields.advanced]"
+          v-show="items.length"
+          :key="i"
+          :class="i ? 'ek-motion-advanced' : 'contents'"
         >
-          <path d="M0 0 V40 H100" stroke="currentColor" opacity=".35" fill="none" />
-          <polyline :points="fields.curve" stroke="currentColor" stroke-width="1.5" fill="none" />
-        </svg>
+          <summary v-if="i">{{ msg.rotationFeedback.advanced }} · {{ fields.summary }}</summary>
+          <label v-for="{ key, label, choices } in items" :key="key" :class="ui.fieldLabel">
+            {{ label }}
+            <select
+              v-if="choices"
+              :name="key"
+              :class="ui.select"
+              :value="draft.values[key]"
+              @change="editor.change({ [key]: ($event.target as HTMLSelectElement).value })"
+            >
+              <option v-for="choice in choices" :key="choice.key" :value="choice.key">
+                {{ choice.label }}
+              </option>
+            </select>
+            <input
+              v-else
+              :name="key"
+              type="number"
+              step="any"
+              required
+              :class="ui.input"
+              :value="draft.values[key]"
+              @keydown.enter.prevent
+              @input="editor.change({ [key]: ($event.target as HTMLInputElement).value })"
+            />
+          </label>
+          <svg
+            v-if="i && fields.curve"
+            viewBox="-2 -2 104 44"
+            class="h-20 w-full"
+            role="img"
+            :aria-label="msg.rotationFeedback.easing"
+          >
+            <path d="M0 0 V40 H100" stroke="currentColor" opacity=".35" fill="none" />
+            <polyline
+              :points="fields.curve"
+              stroke="currentColor"
+              stroke-width="1.5"
+              fill="none"
+            /></svg
+        ></component>
         <p v-if="fields.error" role="alert">{{ fields.error }}</p>
         <label :class="ui.fieldLabel"
           >{{ msg.rotationDriver }}

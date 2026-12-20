@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch, shallowRef } from "vue";
+import { motionNavigationKey } from "../../../rotationEditor";
+import { supportsStyleRules } from "@ek-aiot/2d-editor-core";
+import { inject, computed, ref, watch, shallowRef } from "vue";
 import { useDeviceEndpoint } from "../../../composables/useDeviceEndpoint";
 import {
   projectMeasurementPoints,
@@ -22,6 +24,7 @@ const props = defineProps<{
   selectedBinding: SelectedBindingTarget;
 }>();
 
+const nav = inject(motionNavigationKey, null);
 const store = useEditorScopedStore();
 const uiRuntime = useEditorUiRuntime();
 
@@ -116,6 +119,15 @@ function removeSelected() {
 }
 </script>
 <template>
+  <Button
+    v-if="selected && enabled && nav && supportsStyleRules(node.type)"
+    type="button"
+    size="sm"
+    variant="ghost"
+    :name="'pointMotion-' + selected.propertyId"
+    @click="nav.open(node.id, selected.propertyId)"
+    >{{ uiRuntime.messages.sidebar.motionTab }}</Button
+  >
   <MeasurementPointInspector
     v-if="selected"
     :key="selected.id"
@@ -215,6 +227,16 @@ function removeSelected() {
             <span class="ek-point-name">{{ label }}</span>
             <span class="ek-point-sample">{{ field.sample }}</span>
           </label>
+          <Button
+            v-if="enabled && nav && supportsStyleRules(node.type)"
+            type="button"
+            size="sm"
+            variant="ghost"
+            :name="'pointMotion-' + field.key"
+            :aria-label="uiRuntime.messages.sidebar.motionTab + ' · ' + field.key"
+            @click="nav.open(node.id, field.key)"
+            >{{ uiRuntime.messages.sidebar.motionTab }}</Button
+          >
           <Button
             v-if="point"
             type="button"

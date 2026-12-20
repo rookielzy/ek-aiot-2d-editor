@@ -204,13 +204,15 @@ export function styleForm(rows: StyleFields[], labels: Labels, bound: boolean, s
   });
   return {
     fields,
-    add() {
+    add(propertyId = "run", blank = false) {
       return [
         ...rows,
         {
           ...styleFields(),
+          propertyId,
+          ...(blank ? { equals: "", fill: "" } : {}),
           name: labels.styles + " " + (rows.length + 1),
-          simulated: rows.find((r) => r.propertyId.trim() === "run")?.simulated ?? "true",
+          simulated: rows.find((r) => r.propertyId.trim() === propertyId)?.simulated ?? "true",
         },
       ];
     },

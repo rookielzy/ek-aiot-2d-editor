@@ -31,6 +31,12 @@ export function StylePanel({ node, editable, messages }: NodeIdentityPanelProps)
   const form = styleForm(rows, l, bound, preview?.scope === "rule" ? preview.styles[0] : undefined);
   const stop = () => editor.previewStyles(null);
   useLayoutEffect(() => () => editor.previewStyles(null), [editor, node.id]);
+  useLayoutEffect(() =>
+    editor.picker.subscribe(({ choice, propertyId }) => {
+      if (choice === "styles" || choice === "blank")
+        update(form.add(propertyId ?? (choice === "blank" ? "" : "run"), choice === "blank"));
+    }),
+  );
   function update(next: StyleFields[]) {
     if (editable) {
       stop();

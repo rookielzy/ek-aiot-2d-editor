@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { supportsBodyTransform } from "@ek-aiot/2d-editor-core";
-import { computed, ref, watch } from "vue";
+import { motionNavigationKey } from "../../rotationEditor";
+import { nextTick, inject, computed, ref, watch } from "vue";
 
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import type { MaterialRenderType, NodeInstance } from "../../../types/schema";
@@ -11,6 +12,7 @@ import { useControlDraftSession } from "../../composables/useControlDraftSession
 import { getNodeDeviceBinding, type SelectedBindingTarget } from "@ek-aiot/2d-editor-core";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../../components/ui/tabs";
 import ConnectionPortsPanel from "./node/ConnectionPortsPanel.vue";
+import MotionPicker from "./MotionPicker.vue";
 import RotationPanel from "./node/RotationPanel.vue";
 import MultiSelectionPanel from "./MultiSelectionPanel.vue";
 import NodeAppearancePanel from "./node/NodeAppearancePanel.vue";
@@ -105,6 +107,24 @@ const selectedRenderType = computed(() => {
   return resolveRenderTypeForNodeType(node.type);
 });
 
+const bindingRef = ref<HTMLDivElement>();
+function bindDevice() {
+  activeTab.value = "data";
+  void nextTick(() => bindingRef.value?.focus());
+}
+const nav = inject(motionNavigationKey, null);
+const shortcut = ref<import("@ek-aiot/2d-editor-core").MotionRequest>();
+watch(
+  () => nav?.request.value,
+  (request) => {
+    shortcut.value = request;
+    if (request && request.nodeId === selectedNode.value?.id) activeTab.value = "motion";
+  },
+  { immediate: true },
+);
+watch(activeTab, (tab) => {
+  if (tab !== "motion") shortcut.value = undefined;
+});
 const showMotionTab = computed(
   () =>
     selectedRenderType.value &&
@@ -182,6 +202,14 @@ const selectedMaterialWarning = computed(() => {
           :hidden="activeTab !== 'motion'"
           class="ek-property-stack"
         >
+          <MotionPicker
+            v-if="editable && activeTab === 'motion'"
+            :key="selectedNode.id"
+            :request="shortcut"
+            :property-id="shortcut?.propertyId"
+            :node="selectedNode"
+            @bind="bindDevice"
+          />
           <PipeDataPanel
             v-if="activeTab === 'motion' && selectedRenderType === 'pipe_path'"
             :key="selectedNode.id"
@@ -208,13 +236,14 @@ const selectedMaterialWarning = computed(() => {
               :node="selectedNode"
               :editable="editable"
             />
-            <NodeBusinessPanel
-              v-else
-              :key="selectedNode.id"
-              :selected-binding="selectedBinding ?? null"
-              :node="selectedNode"
-              :editable="editable"
-            />
+            <div v-else ref="bindingRef" tabindex="-1">
+              <NodeBusinessPanel
+                :key="selectedNode.id"
+                :selected-binding="selectedBinding ?? null"
+                :node="selectedNode"
+                :editable="editable"
+              />
+            </div>
           </template>
         </TabsContent>
         <TabsContent

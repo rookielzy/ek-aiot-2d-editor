@@ -87,7 +87,8 @@ import MaterialPanel from "./components/MaterialPanel.vue";
 import RightSidebar from "./components/RightSidebar.vue";
 import { createRotationEditor } from "@ek-aiot/2d-editor-core";
 import RotationDrawer from "./components/RotationDrawer.vue";
-import { rotationEditorKey } from "./rotationEditor";
+import { attachMotionMenu, motionAvailable } from "@ek-aiot/2d-editor-core";
+import { motionNavigationKey, rotationEditorKey } from "./rotationEditor";
 import UnderlayPageDialog from "./components/panels/UnderlayPageDialog.vue";
 import { useDataSourcesService } from "./composables/useDataSourcesService";
 import { useGlobalHotkeys } from "./composables/useGlobalHotkeys";
@@ -664,6 +665,46 @@ function selectMeasurement(target: SelectedBindingTarget): void {
   if (target && activeRightWorkspace.value !== "properties") showPropertiesWorkspace();
 }
 
+const motionRequest = ref<import("@ek-aiot/2d-editor-core").MotionRequest>();
+const canOpenMotion = computed(
+  () =>
+    editable.value &&
+    resolvedLayout.value === EditorLayout.FULL &&
+    props.panels?.properties !== false,
+);
+const motionMenu = ref<HTMLButtonElement>();
+watch(motionMenu, (button, _, cleanup) => {
+  if (button)
+    cleanup(
+      attachMotionMenu(
+        button,
+        (id) => {
+          const node = store.nodes.find((item) => item.id === id);
+          return (
+            !!node && motionAvailable(node.type, store.materials) && !rotationEditor.getSnapshot()
+          );
+        },
+        openMotion,
+      ),
+    );
+});
+function openMotion(nodeId: string, propertyId?: string) {
+  if (!canOpenMotion.value || rotationEditor.getSnapshot()) return;
+  store.setSelectedNodeIds([nodeId]);
+  selectedBinding.value = null;
+  showPropertiesWorkspace();
+  requestPanels({ properties: true, ...(narrowShell ? { resources: false } : {}) });
+  motionRequest.value = { nodeId, propertyId };
+}
+provide(motionNavigationKey, { open: openMotion, request: motionRequest });
+watch([canOpenMotion, () => store.selectedNodeIds], () => {
+  if (
+    !canOpenMotion.value ||
+    store.selectedNodeIds.length !== 1 ||
+    store.selectedNodeIds[0] !== motionRequest.value?.nodeId
+  )
+    motionRequest.value = undefined;
+});
 function showPropertiesWorkspace(): void {
   agentRuntime.value?.clearHighlights();
   activeRightWorkspace.value = "properties";
@@ -898,6 +939,7 @@ defineExpose({
             <div class="ek-shell-panel-body">
               <MaterialPanel
                 v-if="leftPanelView === 'resources'"
+                :on-motion="canOpenMotion ? openMotion : undefined"
                 :node-device-labels="editBindingOverlays?.nodeDeviceLabels"
                 :editable="editable"
               />
@@ -909,6 +951,16 @@ defineExpose({
             </div>
           </section>
           <main class="ek-shell-canvas">
+            <button
+              v-if="canOpenMotion"
+              ref="motionMenu"
+              type="button"
+              popover="auto"
+              class="ek-motion-menu"
+              name="contextMotion"
+            >
+              {{ resolvedMessages.sidebar.motionTab }}
+            </button>
             <CanvasHost
               class="h-full w-full"
               :mode="props.mode"

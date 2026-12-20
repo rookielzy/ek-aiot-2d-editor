@@ -31,6 +31,29 @@ export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPan
   const { controls, rule, composition } = transformForm(values, msg.rotationFeedback, enabled);
   const stop = () => editor.previewTransform(node.id, null);
   useLayoutEffect(() => () => editor.previewTransform(node.id, null), [editor, node.id]);
+  useLayoutEffect(
+    () =>
+      editor.picker.subscribe(({ choice }) => {
+        if (
+          !editable ||
+          choice === "blank" ||
+          choice === "styles" ||
+          choice === "indicator" ||
+          choice === "flow" ||
+          choice === "rotation"
+        )
+          return;
+        editor.previewTransform(node.id, null);
+        setIndex(effects.length);
+        setValues({
+          ...transformFields(),
+          kind: choice === "pulse" ? "breathe" : choice,
+          periodMs: choice === "pulse" ? "1200" : "2000",
+        });
+        setEnabled(true);
+      }),
+    [editor, node.id, editable, effects.length],
+  );
   function change(key: keyof typeof values, value: string) {
     stop();
     setValues({ ...values, [key]: value });

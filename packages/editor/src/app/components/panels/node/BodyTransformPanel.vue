@@ -39,6 +39,27 @@ const preview = shallowRef(editor.getTransformPreview());
 const unsubscribe = editor.subscribe(() => {
   preview.value = editor.getTransformPreview();
 });
+onBeforeUnmount(
+  editor.picker.subscribe(({ choice }) => {
+    if (
+      !props.editable ||
+      choice === "blank" ||
+      choice === "styles" ||
+      choice === "indicator" ||
+      choice === "flow" ||
+      choice === "rotation"
+    )
+      return;
+    stop();
+    index.value = effects.value.length;
+    values.value = {
+      ...transformFields(),
+      kind: choice === "pulse" ? "breathe" : choice,
+      periodMs: choice === "pulse" ? "1200" : "2000",
+    };
+    enabled.value = true;
+  }),
+);
 onBeforeUnmount(() => {
   unsubscribe();
   stop();

@@ -205,6 +205,21 @@ export async function verifyRotation(
   expect(tab).toBeDefined();
   await run(() => tab!.click());
   const { findControl, control, click, set } = rotationControls(container, run);
+  await run(() =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      .find((t) => /Layers|图层/.test(t.textContent ?? ""))!
+      .click(),
+  );
+  await click("layerMotion-device");
+  expect(document.activeElement === control("motionSearch")).toBe(true);
+  expect(findControl("motion-flow")).toBeNull();
+  expect(findControl("motion-blank")).toBeTruthy();
+  await set("motionSearch", "scale");
+  expect(findControl("motion-move")).toBeNull();
+  await click("motion-scale");
+  expect(control("transformKind").value).toBe("scale");
+  expect(read().nodes[0]?.motion).toBeUndefined();
+  await set("transformKind", "breathe");
   await click("addStyle");
   await set("style-name-0", "Running");
   await set("style-priority-0", "80");
@@ -410,6 +425,10 @@ export async function verifyRotation(
   await set("alternate", "yes");
   await set("easing", "quadratic");
   await set("delayMs", "250");
+  expect(control("easing").closest("details")?.querySelector("summary")?.textContent).toContain(
+    "250",
+  );
+
   await set("stop", "position");
   await set("stopPercent", "75");
   await click("previewRotation");
@@ -566,13 +585,11 @@ export async function verifyFeedback(
   executor: ReturnType<typeof feedbackFixture>["executor"],
 ) {
   const { control, click, set } = rotationControls(container, run);
-  await run(() =>
-    [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
-      .find((t) => t.textContent?.trim() === tabName)!
-      .click(),
-  );
-  await click("addRotation");
-  await set("rotationDriver", "feedback");
+  await vi.waitFor(() => expect(control("pointMotion-active:low")).toBeTruthy());
+  await click("pointMotion-active:low");
+  await click("motion-indicator");
+  expect(control("feedbackField").value).toBe("active:low");
+  await set("feedbackField", "");
   await click("applyRotation");
   expect(read().nodes[0]?.motion?.rotation).toMatchObject({ enabled: false, feedback: {} });
   expect(control("rotationEnabled").disabled).toBe(true);

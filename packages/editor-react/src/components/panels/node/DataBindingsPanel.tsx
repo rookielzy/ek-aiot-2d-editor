@@ -1,4 +1,6 @@
-import { useState, useEffect } from "react";
+import { MotionNavigation } from "../../RotationDrawer";
+import { supportsStyleRules } from "@ek-aiot/2d-editor-core";
+import { useContext, useState, useEffect } from "react";
 import {
   projectMeasurementPoints,
   type SelectedBindingTarget,
@@ -62,33 +64,52 @@ export function DataBindingsPanel({
     service?.measurementDefaults.remember(node.id, node.businessData.dataBindings, byKey);
   }, [node, byKey, service]);
   const [focusFieldTarget, setFocusFieldTarget] = useState<SelectedBindingTarget>(null);
+  const nav = useContext(MotionNavigation);
+  const motionButton = (key: string) =>
+    enabled &&
+    nav &&
+    supportsStyleRules(node.type) && (
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        name={"pointMotion-" + key}
+        aria-label={messages.sidebar.motionTab + " · " + key}
+        onClick={() => nav.open(node.id, key)}
+      >
+        {messages.sidebar.motionTab}
+      </Button>
+    );
   if (selected) {
     const deviceName =
       nodeBinding &&
       (service?.getDeviceName(nodeBinding.connectionId, nodeBinding.deviceId) ||
         nodeBinding.deviceId);
     return (
-      <MeasurementPointInspector
-        focusField={focusFieldTarget === selectedBinding}
-        key={selected.id}
-        messages={messages}
-        nodeId={node.id}
-        binding={selected}
-        enabled={enabled}
-        fields={fields}
-        owner={deviceName ? node.name + " · " + deviceName : node.name}
-        occupied={occupied}
-        onBack={() => selectMeasurement(null)}
-        onChangeField={(key) => {
-          if (!enabled) return;
-          const binding = service?.measurementDefaults.replacement(node.id, model, key);
-          if (binding) controller.actions.patchNodeDataBinding({ nodeId: node.id, binding });
-        }}
-        onRemove={() => {
-          if (enabled)
-            controller.actions.removeNodeDataBinding({ nodeId: node.id, bindingId: selected.id });
-        }}
-      />
+      <>
+        {motionButton(selected.propertyId)}
+        <MeasurementPointInspector
+          focusField={focusFieldTarget === selectedBinding}
+          key={selected.id}
+          messages={messages}
+          nodeId={node.id}
+          binding={selected}
+          enabled={enabled}
+          fields={fields}
+          owner={deviceName ? node.name + " · " + deviceName : node.name}
+          occupied={occupied}
+          onBack={() => selectMeasurement(null)}
+          onChangeField={(key) => {
+            if (!enabled) return;
+            const binding = service?.measurementDefaults.replacement(node.id, model, key);
+            if (binding) controller.actions.patchNodeDataBinding({ nodeId: node.id, binding });
+          }}
+          onRemove={() => {
+            if (enabled)
+              controller.actions.removeNodeDataBinding({ nodeId: node.id, bindingId: selected.id });
+          }}
+        />
+      </>
     );
   }
   return (
@@ -198,6 +219,7 @@ export function DataBindingsPanel({
                   <span className="ek-point-name">{label}</span>
                   <span className="ek-point-sample">{field.sample}</span>
                 </label>
+                {motionButton(field.key)}
                 {point && (
                   <Button
                     type="button"

@@ -1,3 +1,4 @@
+import { motionAvailable } from "@ek-aiot/2d-editor-core";
 import {
   useEffect,
   useRef,
@@ -14,12 +15,18 @@ import type { ReactEditorMessages } from "../i18n/messages";
 import { setMaterialDragPayload } from "../utils/materialDnd";
 
 export type MaterialPanelProps = {
+  onMotion?: (id: string) => void;
   nodeDeviceLabels?: Readonly<Record<string, string>>;
   editable: boolean;
   messages: ReactEditorMessages;
 };
 
-export function MaterialPanel({ editable, messages, nodeDeviceLabels }: MaterialPanelProps) {
+export function MaterialPanel({
+  onMotion,
+  editable,
+  messages,
+  nodeDeviceLabels,
+}: MaterialPanelProps) {
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
   const materialMessages = messages.materials;
@@ -209,66 +216,77 @@ export function MaterialPanel({ editable, messages, nodeDeviceLabels }: Material
                       : undefined;
                   const selected = snapshot.selectedNodeIds.includes(node.id);
                   return (
-                    <button
-                      key={node.id}
-                      type="button"
-                      role="option"
-                      data-testid="layer-item"
-                      data-node-id={node.id}
-                      className="ek-editor-react__layer-item ek-resource-layer"
-                      aria-selected={selected}
-                      disabled={!editable}
-                      onClick={(event) => onLayerClick(node.id, event)}
-                    >
-                      {material?.thumbnail ? (
-                        <img
-                          className="ek-editor-react__layer-thumb"
-                          src={material.thumbnail}
-                          alt={resolveNodeTypeName(node.type)}
-                          draggable={false}
-                        />
-                      ) : (
-                        <span className="ek-editor-react__layer-glyph" aria-hidden="true">
-                          ◇
-                        </span>
-                      )}
-                      <span className="ek-editor-react__layer-labels">
-                        <span className="ek-editor-react__layer-name">
-                          {resolveNodeName(node.name)}
-                        </span>
-                        <span className="ek-editor-react__layer-type">
-                          {resolveNodeTypeName(node.type)}
-                        </span>
-                        {deviceLabel ? (
-                          <span className="ek-layer-device" title={deviceLabel}>
-                            <svg
-                              aria-hidden="true"
-                              width="13"
-                              height="13"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                            >
-                              <path d="M9 17H7a5 5 0 1 1 0-10h2m6 0h2a5 5 0 1 1 0 10h-2M8 12h8" />
-                            </svg>
-                            <span className="ek-shell-sr-only">
-                              {messages.deviceBinding.bound}{" "}
+                    <div key={node.id} className="ek-motion-layer">
+                      <button
+                        type="button"
+                        role="option"
+                        data-testid="layer-item"
+                        data-node-id={node.id}
+                        className="ek-editor-react__layer-item ek-resource-layer"
+                        aria-selected={selected}
+                        disabled={!editable}
+                        onClick={(event) => onLayerClick(node.id, event)}
+                      >
+                        {material?.thumbnail ? (
+                          <img
+                            className="ek-editor-react__layer-thumb"
+                            src={material.thumbnail}
+                            alt={resolveNodeTypeName(node.type)}
+                            draggable={false}
+                          />
+                        ) : (
+                          <span className="ek-editor-react__layer-glyph" aria-hidden="true">
+                            ◇
+                          </span>
+                        )}
+                        <span className="ek-editor-react__layer-labels">
+                          <span className="ek-editor-react__layer-name">
+                            {resolveNodeName(node.name)}
+                          </span>
+                          <span className="ek-editor-react__layer-type">
+                            {resolveNodeTypeName(node.type)}
+                          </span>
+                          {deviceLabel ? (
+                            <span className="ek-layer-device" title={deviceLabel}>
+                              <svg
+                                aria-hidden="true"
+                                width="13"
+                                height="13"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                              >
+                                <path d="M9 17H7a5 5 0 1 1 0-10h2m6 0h2a5 5 0 1 1 0 10h-2M8 12h8" />
+                              </svg>
+                              <span className="ek-shell-sr-only">
+                                {messages.deviceBinding.bound}{" "}
+                              </span>
+                              <span>{deviceLabel}</span>
                             </span>
-                            <span>{deviceLabel}</span>
+                          ) : null}
+                        </span>
+                        {!node.visual.visible ? (
+                          <span
+                            className="ek-editor-react__layer-hidden"
+                            aria-label={materialMessages.hiddenObject ?? "已隐藏"}
+                          >
+                            ◌
                           </span>
                         ) : null}
-                      </span>
-                      {!node.visual.visible ? (
-                        <span
-                          className="ek-editor-react__layer-hidden"
-                          aria-label={materialMessages.hiddenObject ?? "已隐藏"}
+                      </button>
+                      {onMotion && motionAvailable(node.type, snapshot.materials) && (
+                        <button
+                          type="button"
+                          name={"layerMotion-" + node.id}
+                          aria-label={messages.sidebar.motionTab + " · " + node.name}
+                          onClick={() => onMotion(node.id)}
                         >
-                          ◌
-                        </span>
-                      ) : null}
-                    </button>
+                          {messages.sidebar.motionTab}
+                        </button>
+                      )}
+                    </div>
                   );
                 })
               )}
