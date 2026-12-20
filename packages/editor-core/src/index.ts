@@ -3,10 +3,10 @@ export {
   resolvePipeFieldSelection,
   parsePipeFlowValues,
 } from "./data-sources/pipeFlow";
-export { transformFields, transformForm } from "./runtime/bodyTransformForm";
+export { transformFields, transformForm, updateTransform } from "./runtime/bodyTransformForm";
 export { editStyle, styleRows, styleForm, moveStyle, type StyleFields } from "./runtime/styleForm";
 export { evaluateStyleRules } from "./runtime/styleRules";
-export { evaluateBodyTransform } from "./runtime/bodyTransform";
+export { evaluateBodyTransform, transformEffects } from "./runtime/bodyTransform";
 export { createStage } from "./createStage";
 export { MOTION_PREVIEW_SCOPES, MOTION_PREVIEW_RATES } from "./stage/createStage/publicTypes";
 export {

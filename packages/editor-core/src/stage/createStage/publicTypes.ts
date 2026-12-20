@@ -160,7 +160,11 @@ export type MotionPreview = (
       styleValues: BindingValues;
     }
   | { rotation: RotationRule; transform?: never }
-  | { rotation?: never; transform: import("../../types/schema").BodyTransform }
+  | {
+      rotation?: never;
+      transformIndex?: number;
+      transform: import("../../types/schema").BodyTransform;
+    }
 ) & {
   sample?: BindingRuntimeValue;
   numericSample?: number;

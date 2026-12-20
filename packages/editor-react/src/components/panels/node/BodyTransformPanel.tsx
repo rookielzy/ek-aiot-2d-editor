@@ -3,6 +3,8 @@ import {
   MOTION_PREVIEW_SCOPES,
   MOTION_PREVIEW_RATES,
   type MotionPreview,
+  transformEffects,
+  updateTransform,
   transformFields,
   transformForm,
 } from "@ek-aiot/2d-editor-core";
@@ -22,9 +24,11 @@ export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPan
     editor.getTransformPreview,
     editor.getTransformPreview,
   );
+  const effects = transformEffects(node.motion?.transform);
+  const [index, setIndex] = useState(0);
   const [values, setValues] = useState(() => transformFields(node.motion?.transform));
   const [enabled, setEnabled] = useState(node.motion?.transform?.enabled ?? true);
-  const { controls, rule } = transformForm(values, msg.rotationFeedback, enabled);
+  const { controls, rule, composition } = transformForm(values, msg.rotationFeedback, enabled);
   const stop = () => editor.previewTransform(node.id, null);
   useLayoutEffect(() => () => editor.previewTransform(node.id, null), [editor, node.id]);
   function change(key: keyof typeof values, value: string) {
@@ -34,7 +38,10 @@ export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPan
   function save(remove = false) {
     if (!editable || (!remove && !rule)) return;
     stop();
-    actions.setBodyTransform(node.id, remove ? null : rule);
+    actions.setBodyTransform(
+      node.id,
+      updateTransform(node.motion?.transform, index, remove ? null : rule),
+    );
   }
   return (
     <PanelCard className="ek-property-stack">
@@ -47,6 +54,32 @@ export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPan
           }
         }}
       >
+        {!!effects.length && (
+          <label className="ek-editor-react__field">
+            <FieldLabel>{msg.rotationFeedback.effectList}</FieldLabel>
+            <select
+              className="ek-editor-react__input"
+              name="transformIndex"
+              value={index}
+              disabled={!editable}
+              onChange={(e) => {
+                stop();
+                const i = Number(e.currentTarget.value);
+                setIndex(i);
+                setValues(transformFields(effects[i]));
+                setEnabled(effects[i]?.enabled ?? true);
+              }}
+            >
+              {effects.map((effect, i) => (
+                <option key={i} value={i}>
+                  {i + 1} · {msg.rotationFeedback[effect.kind]} ·{" "}
+                  {msg.rotationFeedback[effect.target]}
+                </option>
+              ))}
+              <option value={effects.length}>+ {msg.rotationFeedback.newEffect}</option>
+            </select>
+          </label>
+        )}
         {controls.map((field) => (
           <label key={field.key} className="ek-editor-react__field">
             <FieldLabel>{field.label}</FieldLabel>
@@ -55,7 +88,7 @@ export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPan
                 className="ek-editor-react__input"
                 name={field.name}
                 disabled={!editable}
-                value={values[field.key]}
+                value={field.key === "composition" ? composition : values[field.key]}
                 onChange={(e) => change(field.key, e.currentTarget.value)}
               >
                 {field.choices.map((option) => (
@@ -162,7 +195,13 @@ export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPan
             variant="outline"
             name="previewTransform"
             disabled={!editable || !rule?.enabled || document.canvas.motion?.purpose !== "process"}
-            onClick={() => editor.previewTransform(node.id, rule)}
+            onClick={() =>
+              editor.previewTransform(
+                node.id,
+                updateTransform(node.motion?.transform, index, rule),
+                index,
+              )
+            }
           >
             {msg.previewRotation}
           </Button>
@@ -185,7 +224,7 @@ export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPan
           >
             {msg.applyRotation}
           </Button>
-          {node.motion?.transform && (
+          {effects[index] && (
             <Button
               type="button"
               size="sm"

@@ -1305,3 +1305,94 @@ it("shares an object style preview sample with rotation and keeps monitoring alt
     "#00ff00",
   );
 });
+
+it.each(["cycle", "decelerate"] as const)(
+  "interrupts %s despite stale feedback while mixed targets keep moving",
+  (stop) => {
+    const { handle, angle, onRotationEnd } = setup();
+    const { frame, pending } = manualFrames();
+    handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+    const node = device();
+    const base = { enabled: true, periodMs: 2000, alternate: true, target: "body" } as const;
+    const scale = {
+      ...base,
+      kind: "scale",
+      uniform: true,
+      x: 1.2,
+      y: 1,
+      pivotX: 50,
+      pivotY: 50,
+    } as const;
+    node.motion = {
+      styles: [
+        {
+          id: "run",
+          name: "Running",
+          priority: 50,
+          enabled: true,
+          propertyId: "run",
+          equals: true,
+          fill: "#00ff00",
+        },
+        {
+          id: "hot",
+          name: "Hot",
+          priority: 80,
+          enabled: true,
+          propertyId: "hot",
+          equals: true,
+          fill: "#ff8800",
+        },
+      ],
+      rotation: {
+        enabled: true,
+        direction: "clockwise",
+        rpm: 60,
+        pivotX: 50,
+        pivotY: 50,
+        feedback: { propertyId: "run", running: true },
+        timing: { ...DEFAULT_ROTATION_TIMING, stop },
+      },
+      transform: {
+        ...scale,
+        additional: [
+          { ...scale, x: 1.1 },
+          { ...base, kind: "move", space: "relative", fromX: 0, fromY: 0, toX: 0, toY: 40 },
+          { ...base, target: "whole", kind: "opacity", min: 0.2, max: 1 },
+        ],
+      },
+    };
+    handle.setNodes([node]);
+    handle.setMode(EditorMode.DISPLAY);
+    const group = handle.stage.findOne<Konva.Group>("#device")!;
+    const body = group.findOne<Konva.Rect>("Rect")!;
+    const text = group.findOne<Konva.Text>("Text")!;
+    handle.setBindingValues({}, { device: { run: true } });
+    frame(0);
+    frame(250);
+    expect(angle()).toBe(90);
+    expect(body.fill()).toBe("#00ff00");
+    handle.setBindingValues({}, { device: { run: false, hot: true } });
+    frame(500);
+    handle.setBindingValues({}, { device: { run: false, hot: true } }, undefined, undefined, {
+      device: "interrupted",
+    });
+    expect(angle()).toBe(0);
+    expect(onRotationEnd.mock.calls).toEqual([["device", "interrupted"]]);
+    expect(text.getAbsoluteOpacity()).toBeCloseTo(0.6);
+    frame(1000);
+    expect(body.getParent()!.scaleX()).toBeCloseTo(1.32);
+    expect(body.getParent()!.x()).toBeCloseTo(4);
+    expect(body.fill()).toBe("#ff8800");
+    expect(text.getParent()!.scaleX()).toBe(1);
+    expect(text.getAbsoluteOpacity()).toBeCloseTo(1);
+    handle.setNodes([
+      { ...node, motion: { styles: node.motion.styles }, visual: { ...node.visual, opacity: 0.7 } },
+    ]);
+    const restored = handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!;
+    expect(restored.getAbsoluteOpacity()).toBeCloseTo(0.7);
+    expect(restored.fill()).toBe("#ff8800");
+    handle.destroy();
+    expect(pending.size).toBe(0);
+  },
+);

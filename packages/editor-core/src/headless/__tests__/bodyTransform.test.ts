@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { evaluateBodyTransform } from "../../runtime/bodyTransform";
 import { expect, it } from "vitest";
 import {
   createHeadlessEditor,
@@ -32,4 +33,115 @@ it("persists independent whole-object fades through undo, redo and v6 reopen", (
   if (!parsed.ok) throw new Error(parsed.error);
   expect(parsed.value.nodes[0]?.motion).toEqual({ transform: fade });
   expect(save(-1).status).toBe("failed");
+});
+
+it("reopens combined effects and recomputes every frame from design geometry", () => {
+  const initialDocument = createHeadlessEditor().exportDocument();
+  initialDocument.nodes = [device()];
+  const editor = createHeadlessEditor({ initialDocument });
+  const base = { target: fade.target, periodMs: 2000, alternate: true, enabled: true } as const;
+  const scale = {
+    ...base,
+    kind: "scale",
+    x: 1.2,
+    y: 1,
+    uniform: true,
+    pivotX: 50,
+    pivotY: 50,
+  } as const;
+  const move = {
+    ...base,
+    kind: "move",
+    space: "relative",
+    fromX: 0,
+    fromY: 0,
+    toX: 0,
+    toY: 20,
+  } as const;
+  const spin = { ...base, kind: "turn", degrees: 30 } as const;
+  const transform = {
+    ...scale,
+    additional: [
+      { ...scale, x: 1.1 },
+      move,
+      move,
+      spin,
+      spin,
+      { ...fade, max: 0.5 },
+      { ...fade, max: 0.6 },
+    ],
+  };
+  editor.execute(createSetBodyTransformCommand("device", transform));
+  editor.undo();
+  expect(editor.exportDocument().nodes[0]?.motion).toBeUndefined();
+  editor.redo();
+  const parsed = parseEditorDocumentJson(JSON.stringify(editor.exportDocument()));
+  if (!parsed.ok) throw new Error(parsed.error);
+  const node = parsed.value.nodes[0]!;
+  for (const ms of [1000, 1000, 2001000]) {
+    const frame = evaluateBodyTransform(node, ms);
+    expect(frame.scaleX).toBeCloseTo(1.32);
+    expect(
+      evaluateBodyTransform(node, ms, { ...scale, additional: [{ ...scale, x: 1.1 }, move, move] })
+        .x,
+    ).toBeCloseTo(4);
+    expect(frame.opacity).toBeCloseTo(0.3);
+    expect(frame.rotation).toBe(60);
+  }
+});
+
+it("selects one absolute angle by priority and order independently from opacity", () => {
+  const node = device();
+  const turn = {
+    enabled: true,
+    kind: "turn",
+    target: "body",
+    periodMs: 2000,
+    alternate: true,
+    degrees: 30,
+    composition: "replace",
+    priority: 10,
+  } as const;
+  const winner = { ...turn, degrees: 75, priority: 20 };
+  node.motion = {
+    transform: { ...turn, additional: [winner, { ...winner, degrees: 90 }, { ...fade, max: 0.5 }] },
+  };
+  expect(evaluateBodyTransform(node, 1000)).toMatchObject({ rotation: 75, opacity: 0.5 });
+  node.motion.transform = { ...turn, additional: [{ ...winner, enabled: false }, fade] };
+  expect(evaluateBodyTransform(node, 1000).rotation).toBe(30);
+  const initialDocument = createHeadlessEditor().exportDocument();
+  initialDocument.nodes = [node];
+  const editor = createHeadlessEditor({ initialDocument });
+  expect(
+    editor.execute(createSetBodyTransformCommand("device", { ...turn, composition: "multiply" }))
+      .status,
+  ).toBe("failed");
+});
+
+it("reserves precise readings for the dedicated angle source", () => {
+  const node = device();
+  node.motion = {
+    rotation: {
+      enabled: true,
+      rpm: 0,
+      pivotX: 50,
+      pivotY: 50,
+      direction: "clockwise",
+      parameter: { source: "constant", target: "angle", value: 37 },
+    },
+    transform: {
+      kind: "turn",
+      enabled: true,
+      periodMs: 2000,
+      target: "body",
+      alternate: true,
+      composition: "replace",
+      degrees: 90,
+      additional: [fade],
+    },
+  };
+  expect(evaluateBodyTransform(node, 500)).toMatchObject({
+    rotation: 0,
+    opacity: expect.closeTo(0.6),
+  });
 });

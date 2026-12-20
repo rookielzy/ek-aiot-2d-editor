@@ -316,11 +316,18 @@ export function createRotationEditor(
         leaving: false,
       });
     },
-    previewTransform(nodeId: string, transform: import("../types/schema").BodyTransform | null) {
+    previewTransform(
+      nodeId: string,
+      transform: import("../types/schema").BodyTransform | null,
+      transformIndex = 0,
+    ) {
       if (draft) return;
       if (transform) {
         quickPreview = false;
-        showTransform({ nodeId, transform, paused: false, rate: 1, scope: "rule" }, true);
+        showTransform(
+          { nodeId, transformIndex, transform, paused: false, rate: 1, scope: "rule" },
+          true,
+        );
       } else if (transformPreview?.transform && transformPreview.nodeId === nodeId)
         showTransform(null);
     },

@@ -5,6 +5,7 @@ import type {
   RotationRule,
   NodeInstance,
 } from "../types/schema";
+import { cloneTransform } from "./documentOperations";
 import { issueDocumentCommand } from "./commandIssuer";
 import type { DocumentCommand } from "./types";
 
@@ -63,7 +64,7 @@ export function createSetBodyTransformCommand(
       const node = draft.nodes.find((item) => item.id === intent.nodeId);
       if (!node) return {};
       if (intent.transform === null) removeEffect(node, "transform");
-      else node.motion = { ...node.motion, transform: { ...intent.transform } };
+      else node.motion = { ...node.motion, transform: cloneTransform(intent.transform) };
       return {};
     },
   );

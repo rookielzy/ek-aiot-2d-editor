@@ -9,6 +9,7 @@ import {
 } from "../data-sources/types";
 import { EditorSchemaVersion } from "../types/schema";
 import type {
+  BodyTransform,
   CanvasConfig,
   CanvasUnderlay,
   ConnectionPort,
@@ -514,7 +515,7 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
     next.motion = {
       ...(node.motion.styles ? { styles: node.motion.styles.map((rule) => ({ ...rule })) } : {}),
       ...(node.motion.rotation ? { rotation: { ...node.motion.rotation } } : {}),
-      ...(node.motion.transform ? { transform: { ...node.motion.transform } } : {}),
+      ...(node.motion.transform ? { transform: cloneTransform(node.motion.transform) } : {}),
     };
   if (node.geometryData?.kind === "pipe_path") {
     next.geometryData = clonePipeGeometryData(node.geometryData);
@@ -713,4 +714,9 @@ export function areEditorDataSourcesEqual(
   b: DeepReadonly<EditorDataSources>,
 ): boolean {
   return areValueObjectsEqual(a, b);
+}
+
+export function cloneTransform(transform: DeepReadonly<BodyTransform>): BodyTransform {
+  const { additional, ...first } = transform;
+  return additional ? { ...first, additional: additional.map((effect) => ({ ...effect })) } : first;
 }

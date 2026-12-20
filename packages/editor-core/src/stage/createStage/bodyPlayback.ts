@@ -1,13 +1,14 @@
 import type Konva from "konva";
 import { MotionLayer } from "./motionLayer";
-import { evaluateBodyTransform } from "../../runtime/bodyTransform";
-import { supportsBodyTransform, type BodyTransform, type NodeInstance } from "../../types/schema";
+import { composeFrame, resolveTransforms, transformEffects } from "../../runtime/bodyTransform";
+import { supportsBodyTransform, type TransformEffect, type NodeInstance } from "../../types/schema";
 import type { NodeRenderRef } from "../types";
 import type { MotionPreview } from "./publicTypes";
 
 interface Track {
   node: NodeInstance;
-  rule: BodyTransform;
+  rules: TransformEffect[];
+  measurements: Konva.Group[];
   layers: Konva.Group[];
   elapsed: number;
   stopped: boolean;
@@ -23,14 +24,18 @@ function wrap(shape: Konva.Shape) {
   return layer;
 }
 function paint(track: Track) {
-  const frame = evaluateBodyTransform(track.node, track.elapsed, track.rule);
+  const frame = composeFrame(track.node, track.elapsed, track.rules);
+  if (track.measurements.length) {
+    const whole = composeFrame(track.node, track.elapsed, track.rules, true);
+    for (const layer of track.measurements) layer.setAttrs(whole);
+  }
   for (const layer of track.layers) layer.setAttrs(frame);
 }
 export function createBodyPlayback() {
   const tracks = new Map<NodeInstance, Track>();
   function clear() {
-    for (const { layers } of tracks.values())
-      for (const layer of layers) {
+    for (const { layers, measurements } of tracks.values())
+      for (const layer of [...layers, ...measurements]) {
         const parent = layer.getParent();
         const shape = layer.getChildren()[0];
         if (parent && shape) {
@@ -56,12 +61,22 @@ export function createBodyPlayback() {
         selected && (preview.transform || preview.scope === "rule")
           ? preview.transform
           : node.motion?.transform;
+      const rules = resolveTransforms(
+        selected && preview.scope === "rule"
+          ? transformEffects(rule)[
+              ("transformIndex" in preview ? preview.transformIndex : undefined) ?? 0
+            ]
+          : rule,
+        selected && preview.scope === "rule"
+          ? undefined
+          : selected && preview.rotation
+            ? preview.rotation
+            : node.motion?.rotation,
+      );
       const render = renders.get(id);
       if (
-        !rule?.enabled ||
+        !rules.length ||
         !supportsBodyTransform(node.type) ||
-        !Number.isFinite(rule.periodMs) ||
-        rule.periodMs < 1 ||
         !node.visual.visible ||
         !render ||
         render.materialWarningFrame ||
@@ -70,12 +85,14 @@ export function createBodyPlayback() {
         continue;
       const shapes = [render.primaryShape];
       if (render.imageShape) shapes.push(render.imageShape);
-      if (rule.target === "whole")
-        for (const ref of render.bindingTextRefs) shapes.push(ref.textShape);
+      const measurements = rules.some((rule) => rule.target === "whole")
+        ? render.bindingTextRefs.map((ref) => wrap(ref.textShape))
+        : [];
       const old = previous.get(node);
       const track = {
         node,
-        rule,
+        rules,
+        measurements,
         layers: shapes.map(wrap),
         elapsed: old?.elapsed ?? 0,
         stopped: old?.stopped ?? false,
@@ -87,7 +104,7 @@ export function createBodyPlayback() {
   function advance(seconds: number) {
     for (const track of tracks.values())
       if (!track.stopped) {
-        track.elapsed = (track.elapsed + seconds * 1000) % track.rule.periodMs;
+        track.elapsed = track.elapsed + seconds * 1000;
         paint(track);
       }
   }
@@ -97,8 +114,8 @@ export function createBodyPlayback() {
     track.elapsed = 0;
     track.stopped = action === "stop";
     if (track.stopped)
-      for (const layer of track.layers)
-        layer.setAttrs({ x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 1 });
+      for (const layer of [...track.layers, ...track.measurements])
+        layer.setAttrs({ rotation: 0, x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 1 });
     else paint(track);
   }
   return {
@@ -106,6 +123,10 @@ export function createBodyPlayback() {
     sync,
     advance,
     control,
+    replacesRotation: (node: NodeInstance) =>
+      tracks
+        .get(node)
+        ?.rules.some((rule) => rule.kind === "turn" && rule.composition === "replace") ?? false,
     active: () => Array.from(tracks.values()).some((t) => !t.stopped),
   };
 }

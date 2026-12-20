@@ -67,12 +67,14 @@ interface LiveInputs {
 
 function read(inputs: LiveInputs, id: string, key?: string) {
   const { values, issues } = inputs;
+  if (Object.prototype.hasOwnProperty.call(issues, id) && issues[id])
+    return { value: undefined, issue: issues[id] };
   const fields =
     values && Object.prototype.hasOwnProperty.call(values, id) ? values[id] : undefined;
   return {
     value:
       key && fields && Object.prototype.hasOwnProperty.call(fields, key) ? fields[key] : undefined,
-    issue: Object.prototype.hasOwnProperty.call(issues, id) ? issues[id] : undefined,
+    issue: undefined,
   };
 }
 
@@ -279,6 +281,7 @@ export function createRotationPlayback(
     ui: StageUiMessages,
     preview: MotionPreview | null,
     transformActive: boolean,
+    replacesRotation: (node: NodeInstance) => boolean,
     live?: LiveInputs,
   ) {
     hasTransform = transformActive;
@@ -297,7 +300,7 @@ export function createRotationPlayback(
           : node;
       const render = renders.get(id);
       const rule = projected.motion?.rotation;
-      if (!render || !rule?.enabled || !node.visual.visible) continue;
+      if (!render || !rule?.enabled || !node.visual.visible || replacesRotation(node)) continue;
       const propertyId = rule.feedback?.propertyId;
       const numericId = rotationProperty(rule);
       if (propertyId || numericId) {

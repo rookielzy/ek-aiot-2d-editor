@@ -21,14 +21,17 @@ v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-an
 
 旋转规则包含 `enabled` 布尔开关、`direction`（`clockwise` 或 `counterclockwise`）、非负转速 `rpm`（0 表示静止，上限为 JS 最大安全整数）以及以主体左上角为起点的 `pivotX` 和 `pivotY`（各为 0–100 的百分数）。删除最后一条规则后省略该矩形的 `motion`。播放时间、暂停状态和当前角度不入文档。使用示例见[矩形示意旋转](./interactions.md#矩形示意旋转)。
 
-图形、文本和整图物料还可保存一条 `nodes[].motion.transform`，由 `createSetBodyTransformCommand(nodeId, rule)` 设置，传入 `null` 仅删除该变换。公共字段为布尔值 `enabled`、`target`（`body` 或 `whole`）、完整周期 `periodMs`（至少 1 毫秒）与布尔值 `alternate`。往返时前半周期正向、后半周期反向。参数按 `kind` 区分。
+图形、文本和整图物料可将首条变换保存为 `nodes[].motion.transform`，由 `createSetBodyTransformCommand(nodeId, rule)` 设置，传入 `null` 删除该组变换。公共字段为布尔值 `enabled`、`target`（`body` 或 `whole`）、完整周期 `periodMs`（至少 1 毫秒）与布尔值 `alternate`。往返时前半周期正向、后半周期反向。参数按 `kind` 区分。
 
 | kind    | 参数                                                                                    |
 | ------- | --------------------------------------------------------------------------------------- |
 | scale   | 非负倍率 `x`、`y`，`uniform` 为真时两轴使用 x。局部百分比 `pivotX`、`pivotY` 可超出边界 |
 | move    | `space` 为 `relative` 或 `absolute`，起终点为 `fromX`、`fromY`、`toX`、`toY`            |
 | opacity | `0 ≤ min ≤ max ≤ 1`，乘以设计不透明度                                                   |
+| turn    | `degrees`，绕中心旋转的有符号角度                                                       |
 | breathe | 固定往返的余弦呼吸，倍率从 1 到 0.4 再回到 1                                            |
+
+首条可带 `additional` 数组，后续条目沿用相同字段，禁止嵌套。旧版单条配置无需迁移。可选 `composition` 为 `add`（相对位移、旋转默认）、`multiply`（缩放、不透明度、呼吸默认）或 `replace`（绝对位移仅此项）。替换按目标和属性分别选取最高 `priority`（默认 0），同级取首条，呼吸与不透明度共用属性。缩放按列表顺序使用各自基准点，再围绕中心旋转，最后叠加位移。每条使用自己的周期。详见[合成多条动效](./interactions.md#合成多条动效)。
 
 `evaluateBodyTransform(node, elapsedMs)` 返回相对于设计组的局部变换。位移以画布坐标轴为准，绝对坐标指设计组原点的位置。[配置与试播](./interactions.md#缩放位移透明度和呼吸)。
 

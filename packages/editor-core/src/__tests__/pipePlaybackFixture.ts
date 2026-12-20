@@ -267,6 +267,26 @@ export async function verifyRotation(
     target: "whole",
     min: 0.25,
   });
+  await set("transformIndex", "1");
+  await set("transformKind", "move");
+  const modes = () =>
+    Array.from(control("transformComposition").querySelectorAll("option"), (o) => o.value);
+  expect(modes()).toEqual(["add", "replace"]);
+  await set("transformSpace", "absolute");
+  expect(modes()).toEqual(["replace"]);
+  await set("transformKind", "scale");
+  expect(modes()).toEqual(["multiply", "replace"]);
+  await click("previewTransform");
+  await set("transformScope", "object");
+  expect(measurement.getAbsoluteOpacity()).toBeCloseTo(0.25);
+  await click("applyTransform");
+  expect(read().nodes[0]?.motion?.transform?.additional?.[0]).toMatchObject({
+    kind: "scale",
+    composition: "multiply",
+  });
+  await set("transformIndex", "1");
+  await click("deleteTransform");
+  expect(read().nodes[0]?.motion?.transform?.kind).toBe("opacity");
   await click("deleteTransform");
   expect(read().nodes[0]?.motion).toBeUndefined();
   control("addRotation").focus();

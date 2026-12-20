@@ -180,6 +180,7 @@ export function createRuntimeDisplay(params: {
         params.getUiMessages(),
         preview,
         transforms.active(),
+        transforms.replacesRotation,
         params.getMode() === EditorMode.DISPLAY
           ? { values: nodeBindingValues, issues: feedbackIssues }
           : undefined,

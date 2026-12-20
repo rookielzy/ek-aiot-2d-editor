@@ -1,10 +1,15 @@
-import { transformBounds, type BodyTransform } from "../types/schema";
+import type { DeepReadonly } from "../commands/types";
+import { transformEffects } from "./bodyTransform";
+import { transformModes, transformBounds, type BodyTransform } from "../types/schema";
 
-export function transformFields(rule?: BodyTransform) {
+export function transformFields(rule?: DeepReadonly<BodyTransform>) {
   const move = rule?.kind === "move" ? rule : undefined;
   const scale = rule?.kind === "scale" ? rule : undefined;
   const opacity = rule?.kind === "opacity" ? rule : undefined;
   return {
+    composition: rule?.composition ?? transformModes(rule?.kind ?? "breathe", move?.space)[0],
+    priority: String(rule?.priority ?? 0),
+    degrees: String(rule?.kind === "turn" ? rule.degrees : 90),
     kind: rule?.kind ?? "breathe",
     target: rule?.target ?? "body",
     periodMs: String(rule?.periodMs ?? 2000),
@@ -41,11 +46,17 @@ export function transformForm(values: Values, labels: Labels, enabled = true) {
     });
   }
   const { kind, target, space } = values;
-  add("kind", "breathe", "scale", "move", "opacity");
+  add("kind", "breathe", "scale", "move", "opacity", "turn");
   add("target", "body", "whole");
   add("periodMs");
   if (kind !== "breathe") add("alternate", "yes", "no");
+  const modes = transformModes(kind, space);
+  const composition = modes.find((mode) => mode === values.composition) ?? modes[0];
+  add("composition", ...modes);
+  if (composition === "replace") add("priority");
   const common = {
+    composition,
+    ...(composition === "replace" ? { priority: Number(values.priority) } : {}),
     target,
     enabled,
     periodMs: Number(values.periodMs),
@@ -87,6 +98,9 @@ export function transformForm(values: Values, labels: Labels, enabled = true) {
     add("min");
     add("max");
     rule = { ...common, kind, min: Number(values.min), max: Number(values.max) };
+  } else if (kind === "turn") {
+    add("degrees");
+    rule = { ...common, kind, degrees: Number(values.degrees) };
   } else rule = { ...common, kind };
   const valid = controls.every(({ key, choices }) => {
     if (choices) return true;
@@ -94,5 +108,17 @@ export function transformForm(values: Values, labels: Labels, enabled = true) {
     const [min, max] = transformBounds(key, Number(values.min));
     return values[key].trim() && value >= min && value <= max;
   });
-  return { controls, rule: valid ? rule : null };
+  return { controls, composition, rule: valid ? rule : null };
+}
+
+export function updateTransform(
+  transform: DeepReadonly<BodyTransform> | undefined,
+  index: number,
+  rule: BodyTransform | null,
+): BodyTransform | null {
+  const effects = transformEffects(transform);
+  if (rule) effects[index] = rule;
+  else effects.splice(index, 1);
+  const [first, ...additional] = effects;
+  return first ? (additional.length ? { ...first, additional } : first) : null;
 }

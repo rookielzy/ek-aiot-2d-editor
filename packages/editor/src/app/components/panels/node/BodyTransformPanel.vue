@@ -4,6 +4,8 @@ import {
   MOTION_PREVIEW_SCOPES,
   MOTION_PREVIEW_RATES,
   type MotionPreview,
+  transformEffects,
+  updateTransform,
   transformFields,
   transformForm,
   type NodeInstance,
@@ -18,6 +20,15 @@ const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
 const msg = computed(() => runtime.messages.sidebar);
 const editor = inject(rotationEditorKey)!;
+const effects = computed(() => transformEffects(props.node.motion?.transform));
+const index = ref(0);
+function selectEffect(event: Event) {
+  stop();
+  index.value = Number((event.target as HTMLSelectElement).value);
+  const effect = effects.value[index.value];
+  values.value = transformFields(effect);
+  enabled.value = effect?.enabled ?? true;
+}
 const values = ref(transformFields(props.node.motion?.transform));
 const enabled = ref(props.node.motion?.transform?.enabled ?? true);
 const form = computed(() => transformForm(values.value, msg.value.rotationFeedback, enabled.value));
@@ -35,20 +46,42 @@ onBeforeUnmount(() => {
 function save(remove = false) {
   if (!props.editable || (!remove && !form.value.rule)) return;
   stop();
-  store.setBodyTransform(props.node.id, remove ? null : form.value.rule);
+  store.setBodyTransform(
+    props.node.id,
+    updateTransform(props.node.motion?.transform, index.value, remove ? null : form.value.rule),
+  );
 }
 </script>
 <template>
   <section :class="[ui.card, 'ek-property-stack']" @keydown.esc.stop="stop">
+    <label v-if="effects.length" :class="ui.fieldLabel"
+      >{{ msg.rotationFeedback.effectList }}
+      <select
+        name="transformIndex"
+        :class="ui.select"
+        :value="index"
+        :disabled="!editable"
+        @change="selectEffect"
+      >
+        <option v-for="(effect, i) in effects" :key="i" :value="i">
+          {{ i + 1 }} · {{ msg.rotationFeedback[effect.kind] }} ·
+          {{ msg.rotationFeedback[effect.target] }}
+        </option>
+        <option :value="effects.length">+ {{ msg.rotationFeedback.newEffect }}</option>
+      </select></label
+    >
     <label v-for="field in form.controls" :key="field.key" :class="ui.fieldLabel"
       >{{ field.label }}
       <select
         v-if="field.choices"
-        v-model="values[field.key]"
+        :value="field.key === 'composition' ? form.composition : values[field.key]"
         :class="ui.select"
         :name="field.name"
         :disabled="!editable"
-        @change="stop"
+        @change="
+          stop();
+          values = { ...values, [field.key]: ($event.target as HTMLSelectElement).value };
+        "
       >
         <option v-for="option in field.choices" :key="option.key" :value="option.key">
           {{ option.label }}
@@ -140,7 +173,13 @@ function save(remove = false) {
         variant="outline"
         name="previewTransform"
         :disabled="!editable || !form.rule?.enabled || store.canvas.motion?.purpose !== 'process'"
-        @click="editor.previewTransform(node.id, form.rule)"
+        @click="
+          editor.previewTransform(
+            node.id,
+            updateTransform(node.motion?.transform, index, form.rule),
+            index,
+          )
+        "
         >{{ msg.previewRotation }}</Button
       >
       <Button
@@ -161,7 +200,7 @@ function save(remove = false) {
         >{{ msg.applyRotation }}</Button
       >
       <Button
-        v-if="node.motion?.transform"
+        v-if="effects[index]"
         type="button"
         size="sm"
         variant="ghost"

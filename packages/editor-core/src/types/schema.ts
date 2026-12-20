@@ -230,7 +230,10 @@ export const DEFAULT_ROTATION_TIMING: Readonly<RotationTiming> = Object.freeze({
 });
 
 /** One B01 rule on the shape body. Pivots are local percentages. */
-export type BodyTransform = {
+export type BodyTransform = TransformEffect & { additional?: TransformEffect[] };
+export type TransformEffect = {
+  composition?: "replace" | "add" | "multiply";
+  priority?: number;
   enabled: boolean;
   target: "body" | "whole";
   periodMs: number;
@@ -246,8 +249,15 @@ export type BodyTransform = {
       toY: number;
     }
   | { kind: "opacity"; min: number; max: number }
+  | { kind: "turn"; degrees: number }
   | { kind: "breathe" }
 );
+export function transformModes(kind: TransformEffect["kind"], space?: "relative" | "absolute") {
+  if (kind === "move" && space === "absolute") return ["replace"] as const;
+  return kind === "move" || kind === "turn"
+    ? (["add", "replace"] as const)
+    : (["multiply", "replace"] as const);
+}
 export function transformBounds(key: string, opacityMin = 0): readonly [number, number] {
   if (key === "min" || key === "max") return [key === "max" ? opacityMin : 0, 1];
   const min = key === "periodMs" ? 1 : key === "x" || key === "y" ? 0 : -Number.MAX_SAFE_INTEGER;

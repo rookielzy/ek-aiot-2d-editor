@@ -24,6 +24,7 @@ import {
   ROTATION_TIMING_LIMITS,
   DEFAULT_ROTATION_TIMING,
   transformBounds,
+  transformModes,
   supportsStyleRules,
   type StyleRule,
   supportsBodyTransform,
@@ -1372,6 +1373,19 @@ function parseTiming(value: JsonValue, path: string): RotationTiming {
 
 function parseTransform(value: JsonValue, path: string): BodyTransform {
   if (!isJsonObject(value)) invalidType(path, "object");
+  const { additional, ...first } = value;
+  const rule = parseEffect(first, path);
+  if (additional === undefined) return rule;
+  const base = pathKey(path, "additional");
+  return {
+    ...rule,
+    additional: requireArray(additional, base).map((item, i) =>
+      parseEffect(item, pathIndex(base, i)),
+    ),
+  };
+}
+function parseEffect(value: JsonValue, path: string): BodyTransform {
+  if (!isJsonObject(value)) invalidType(path, "object");
   const field = (key: string) => requireField(value, key, path);
   const number = (key: string, opacityMin?: number) =>
     requireNumberInRange(field(key), pathKey(path, key), ...transformBounds(key, opacityMin));
@@ -1384,7 +1398,39 @@ function parseTransform(value: JsonValue, path: string): BodyTransform {
     periodMs: number("periodMs"),
     alternate: requireBoolean(field("alternate"), pathKey(path, "alternate")),
   } as const;
+  const composition = getField(value, "composition");
+  const priority = getField(value, "priority");
+  if (priority !== undefined)
+    Object.assign(common, {
+      priority: requireNumberInRange(
+        priority,
+        pathKey(path, "priority"),
+        -Number.MAX_SAFE_INTEGER,
+        Number.MAX_SAFE_INTEGER,
+      ),
+    });
+  if (composition !== undefined) {
+    if (
+      kind !== "turn" &&
+      kind !== "move" &&
+      kind !== "scale" &&
+      kind !== "opacity" &&
+      kind !== "breathe"
+    )
+      invalidValue(path, "transform kind");
+    const modes = transformModes(
+      kind,
+      getField(value, "space") === "absolute" ? "absolute" : "relative",
+    );
+    if (!modes.some((mode) => mode === composition))
+      invalidValue(pathKey(path, "composition"), modes.join("|"));
+    Object.assign(common, { composition });
+  }
   const keys = ["kind", ...Object.keys(common)];
+  if (kind === "turn") {
+    motionObject(value, path, [...keys, "degrees"]);
+    return { ...common, kind, degrees: number("degrees") };
+  }
   if (kind === "opacity") {
     motionObject(value, path, [...keys, "min", "max"]);
     const min = number("min");
@@ -1417,7 +1463,7 @@ function parseTransform(value: JsonValue, path: string): BodyTransform {
       toY: number("toY"),
     };
   }
-  if (kind !== "breathe") invalidValue(pathKey(path, "kind"), "scale|move|opacity|breathe");
+  if (kind !== "breathe") invalidValue(pathKey(path, "kind"), "scale|move|turn|opacity|breathe");
   motionObject(value, path, keys);
   return { ...common, kind };
 }
