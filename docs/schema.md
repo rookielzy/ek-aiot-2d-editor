@@ -242,21 +242,23 @@ material 定义变化不会修改、补全或重新解释已保存节点的端�
 - `flowBinding?: PipeDataFieldBinding` 控制方向
 - `flowActiveValues?: Array<string | number | boolean>`：命中则 **forward**
 - `flowReverseValues?: Array<string | number | boolean>`：命中则 **reverse**（与 active 重叠时 reverse 优先）
-- `flowSpeedMode?: "fixed" | "value"`：速度映射模式（缺省视为 fixed）
+- `flowSpeedMode?: "fixed" | "value" | "signed"`：速度映射模式（缺省视为 fixed）
 - `flowSpeed?: number`：速度配置（单位 px/s）
   - fixed：表示固定速度
-  - value：表示最大速度（max）
-- `flowSpeedBinding?: PipeDataFieldBinding` 控制速度，仅在跟随数据项时生效
+  - value、signed：表示最大速度（max）
+- `flowSpeedBinding?: PipeDataFieldBinding` 在 value 和 signed 模式下提供数值输入。
+- `signedFlow?: { fullScale: number; start: number; stop: number; segments?: { at: number; speed: number }[] }` 仅在 signed 模式下生效。默认满量程 100，启停阈值均为 0。所有数值须有限，满量程为正，0 ≤ stop ≤ start ≤ fullScale。分段点 at 在 (0, fullScale) 内严格递增，speed 为 0–2000 px/s。
 
 说明：
 
-- `display` 下：若开启 `flowEnabled`，overlay 可见；未配置 `flowBinding` 时默认 forward（兼容旧文档）
+- `display` 下：若开启 `flowEnabled`，overlay 可见；fixed 和 value 模式未配置 `flowBinding` 时默认 forward（兼容旧文档）
 - 两处引用独立保存 `{ connectionId, deviceId, propertyId }`。连接必须存在，设备与数据项标识须非空且不含冒号或控制字符。优先使用所属连接的原始值，缺项时回退宿主推送。
 - 匹配规则：严格相等（`string/number/boolean` 不互转）；缺失/`null`/未命中 → stop（overlay 可见但不动）
 - 速度单位：px/s；全局 clamp `0..2000`
   - 若 `flowSpeed` 缺失：默认 `120`
   - `flowSpeedMode="value"`：读取 `flowSpeedBinding` 指向的数值（需为 finite number），并 clamp 到 `0..max`
-  - 最终 `speed<=0` 视为 stop（overlay 可见但不动；不进入 moving set；raf 可停）
+  - `flowSpeedMode="signed"` 仅使用速度绑定，符号决定方向，绝对值按分段线性插值限速。保留原方向绑定和枚举，切回旧模式时恢复。启停记忆与相位仅属于当前播放实例。
+  - 旧模式最终 `speed<=0` 视为 stop（overlay 可见但不动；不进入 moving set；raf 可停）
 
 导入默认值（字段缺失时）：
 

@@ -147,7 +147,7 @@ function applyPipe(
       else writableGeometry[key] = { ...value };
     } else if (
       key === "flowSpeedMode" &&
-      (value === undefined || value === "fixed" || value === "value")
+      (value === undefined || value === "fixed" || value === "value" || value === "signed")
     ) {
       if (value === undefined) delete geometry.flowSpeedMode;
       else geometry.flowSpeedMode = value;

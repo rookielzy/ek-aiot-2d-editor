@@ -244,8 +244,27 @@ export function createNodeRenderer(params: {
 
       group.add(line);
       group.add(flowOverlay);
+      const flowArrow = new Konva.Arrow({
+        points: [],
+        name: "pipe-runtime-arrow",
+        visible: false,
+        listening: false,
+        stroke: "#0f172a",
+        fill: "#ffffff",
+        strokeWidth: 2,
+        pointerLength: 11,
+        pointerWidth: 13,
+      });
+      group.add(flowArrow);
       group.add(selectionOutline);
-      return { group, primaryShape: line, selectionOutline, bindingTextRefs, flowOverlay };
+      return {
+        group,
+        primaryShape: line,
+        selectionOutline,
+        bindingTextRefs,
+        flowOverlay,
+        flowArrow,
+      };
     }
     if (renderType === "image" || renderType === "svg") {
       const placeholder = new Konva.Rect({

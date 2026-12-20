@@ -17,6 +17,34 @@ const pipe: PipeGeometryData = {
 };
 const binding = { connectionId: "station", deviceId: "pump", propertyId: "state" };
 
+it("maps signed readings and holds direction only while inside the running deadband", () => {
+  const signed: PipeGeometryData = {
+    ...pipe,
+    flowSpeedMode: "signed",
+    flowSpeedBinding: binding,
+    flowBinding: binding,
+    signedFlow: { fullScale: 100, start: 2, stop: 1 },
+  };
+  let previous = 0;
+  expect(
+    [50, 1.5, 0.8, -1.5, -25, -200, 200].map(
+      (speed) => (previous = resolvePipeFlowVelocity(signed, { speed }, previous)),
+    ),
+  ).toEqual([60, expect.closeTo(1.8), 0, 0, -30, -120, 120]);
+});
+
+it("interpolates between speed knots and caps the result", () => {
+  const signed: PipeGeometryData = {
+    ...pipe,
+    flowSpeedMode: "signed",
+    flowSpeedBinding: binding,
+    signedFlow: { fullScale: 100, start: 0, stop: 0, segments: [{ at: 50, speed: 80 }] },
+  };
+  expect([-25, 75, 125].map((speed) => resolvePipeFlowVelocity(signed, { speed }))).toEqual([
+    -40, 100, 120,
+  ]);
+});
+
 describe("v5 pipe flow in canvas pixels per second", () => {
   it("defaults to forward, matches raw values strictly and prefers reverse on overlap", () => {
     expect(resolvePipeFlowVelocity(pipe, {})).toBe(120);

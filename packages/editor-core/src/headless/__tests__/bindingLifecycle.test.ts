@@ -3,10 +3,34 @@ import { expect, it } from "vitest";
 import {
   createDeleteDataConnectionCommand,
   createHeadlessEditor,
+  createUpdatePipeStyleCommand,
   createSetNodeDeviceBindingCommand,
 } from "../../headless";
 import { playbackDocument } from "../../__tests__/pipePlaybackFixture";
 import type { DataDeviceRealtimeItem } from "../../data-sources/device-response";
+
+it("round trips signed flow with undo and rejects invalid thresholds", () => {
+  const initialDocument = playbackDocument(createHeadlessEditor().exportDocument());
+  const editor = createHeadlessEditor({ initialDocument });
+  const signedFlow = { fullScale: 100, start: 2, stop: 1, segments: [{ at: 50, speed: 80 }] };
+  editor.execute(
+    createUpdatePipeStyleCommand({
+      id: "measured",
+      patch: { flowSpeedMode: "signed", signedFlow },
+    }),
+  );
+  editor.undo();
+  expect(editor.exportDocument().nodes[1]?.geometryData).toMatchObject({ flowSpeedMode: "value" });
+  editor.redo();
+  const saved = editor.exportDocument();
+  expect(
+    createHeadlessEditor({ initialDocument: saved }).exportDocument().nodes[1]?.geometryData,
+  ).toMatchObject({ flowSpeedMode: "signed", signedFlow, arrowEnd: true });
+  const geometry = saved.nodes[1]?.geometryData;
+  if (geometry?.kind !== "pipe_path") throw Error();
+  geometry.signedFlow = { ...signedFlow, stop: 3 };
+  expect(() => createHeadlessEditor({ initialDocument: saved })).toThrow();
+});
 
 function setup() {
   const initialDocument = playbackDocument(createHeadlessEditor().exportDocument());

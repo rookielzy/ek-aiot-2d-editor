@@ -51,6 +51,7 @@ export type PipeFlowControlValue = string | number | boolean;
 export const PipeFlowSpeedMode = {
   FIXED: "fixed",
   VALUE: "value",
+  SIGNED: "signed",
 } as const;
 
 export type PipeFlowSpeedMode = (typeof PipeFlowSpeedMode)[keyof typeof PipeFlowSpeedMode];
@@ -74,6 +75,12 @@ export interface PipeGeometryData {
   flowBinding?: PipeDataFieldBinding;
   flowActiveValues?: PipeFlowControlValue[];
   flowReverseValues?: PipeFlowControlValue[];
+  signedFlow?: {
+    fullScale: number;
+    start: number;
+    stop: number;
+    segments?: { at: number; speed: number }[];
+  };
   flowSpeedMode?: PipeFlowSpeedMode;
   flowSpeed?: number;
   flowSpeedBinding?: PipeDataFieldBinding;

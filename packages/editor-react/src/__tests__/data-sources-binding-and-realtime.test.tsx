@@ -626,6 +626,32 @@ describe("Device binding and realtime data", () => {
         flowSpeedBinding: { connectionId: "conn-a", deviceId: "meter", propertyId: "flow" },
       });
       expect(container.textContent).toContain("Plant A / Meter / Flow");
+      const selectMode = async (value: string) => {
+        const select = container.querySelector<HTMLSelectElement>(
+          'select[aria-label="Speed Mode"]',
+        )!;
+        select.value = value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      await act(() => selectMode("signed"));
+      await flush();
+      expect(geometry()).toMatchObject({
+        flowSpeedMode: "signed",
+        flowBinding: { deviceId: "pump" },
+      });
+      expect(container.querySelector<HTMLInputElement>('[aria-label="Full scale"]')?.value).toBe(
+        "100",
+      );
+      const input = container.querySelector<HTMLInputElement>('[aria-label="Start threshold"]')!;
+      const enterThreshold = () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "2");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      };
+      await act(async () => enterThreshold());
+      expect(geometry()).toMatchObject({ signedFlow: { start: 2, stop: 0, fullScale: 100 } });
+      await act(() => selectMode("value"));
+      await flush();
       await act(async () => {
         button(container, "Data sources").click();
       });

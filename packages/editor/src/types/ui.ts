@@ -701,6 +701,15 @@ export interface EditorMessages {
     loading: string;
     speedModeFixed: string;
     speedModeValue: string;
+    signedFlow: {
+      mode: string;
+      fullScale: string;
+      start: string;
+      stop: string;
+      segments: string;
+      hint: string;
+      invalid: string;
+    };
     speedHint: string;
     speedValueHint: string;
     directionControl: string;

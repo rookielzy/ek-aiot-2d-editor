@@ -456,6 +456,45 @@ it("keeps opposite directions identifiable on the individual bodies when paused"
 });
 
 describe("Stage pipe playback", () => {
+  it("keeps signed phase and displays an independent static arrow only with measured flow", () => {
+    const { handle } = setup();
+    const { frame, pending } = manualFrames();
+    handle.setNodes([
+      pipe("signed", {
+        flowSpeedMode: "signed",
+        flowSpeedBinding: { connectionId: "station", deviceId: "pump", propertyId: "speed" },
+        signedFlow: { fullScale: 100, start: 2, stop: 1 },
+      }),
+    ]);
+    handle.setMode(EditorMode.DISPLAY);
+    const line = overlay(handle.stage, "signed");
+    const update = (speed?: number) =>
+      handle.setBindingValues({}, undefined, undefined, { signed: { speed } });
+    update(25);
+    frame(0);
+    frame(100);
+    expect(line.dashOffset()).toBeCloseTo(21);
+    update(-25);
+    expect(line.dashOffset()).toBeCloseTo(21);
+    frame(150);
+    expect(line.dashOffset()).toBeCloseTo(22.5);
+    handle.setMotionViewer({ mode: "static" });
+    const arrow = handle.stage.findOne<Konva.Arrow>(".pipe-runtime-arrow")!;
+    const label = () => handle.stage.findOne<Konva.Text>(".pipe-state")?.text();
+    update(-1.5);
+    expect(label()).toContain("反向");
+    expect(arrow.visible()).toBe(true);
+    expect(arrow.points()[0]).toBeGreaterThan(arrow.points()[2]!);
+    expect(handle.stage.findOne<Konva.Arrow>("Arrow")!.pointerAtEnding()).toBe(true);
+    update(0);
+    expect(label()).toContain("停止");
+    expect(arrow.visible()).toBe(false);
+    update();
+    expect(label()).toContain("等待");
+    update(1.5);
+    expect(label()).toContain("停止");
+    expect(pending.size).toBe(0);
+  });
   it("exports the current preview phase once and stops on an unmatched direction", async () => {
     const { handle } = setup();
     const { frame, pending } = manualFrames();

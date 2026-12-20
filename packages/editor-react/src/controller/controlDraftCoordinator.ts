@@ -234,7 +234,8 @@ function applyPipeStylePatch(
       }
       case "flowSpeedMode": {
         const value = patch.flowSpeedMode;
-        if (value !== undefined && value !== "fixed" && value !== "value") return false;
+        if (value !== undefined && value !== "fixed" && value !== "value" && value !== "signed")
+          return false;
         if (value === undefined) delete geometry.flowSpeedMode;
         else geometry.flowSpeedMode = value;
         break;

@@ -1,3 +1,4 @@
+import { cloneSignedFlow, parseSignedFlow } from "../runtime/signedFlow";
 import { hasStandardDeviceEndpoints } from "../data-sources/device-realtime";
 import { hasControlChars, isPlainRecord, isUnsafeObjectKey } from "../data-sources/json";
 import type {
@@ -44,6 +45,7 @@ export type PipeStylePatch = Partial<
     | "flowEnabled"
     | "flowActiveValues"
     | "flowReverseValues"
+    | "signedFlow"
     | "flowSpeedMode"
     | "flowSpeed"
   >
@@ -99,7 +101,13 @@ type PipeStyleOperation =
       readonly value: PipeFlowControlValue[];
     }
   | { readonly field: PipeFlowValuesStyleField; readonly kind: "clear" }
-  | { readonly field: "flowSpeedMode"; readonly kind: "set"; readonly value: "value" }
+  | { readonly field: "flowSpeedMode"; readonly kind: "set"; readonly value: "value" | "signed" }
+  | {
+      readonly field: "signedFlow";
+      readonly kind: "set";
+      readonly value: NonNullable<PipeGeometryData["signedFlow"]>;
+    }
+  | { readonly field: "signedFlow"; readonly kind: "clear" }
   | { readonly field: "flowSpeedMode"; readonly kind: "clear" }
   | { readonly field: "flowSpeed"; readonly kind: "set"; readonly value: number }
   | { readonly field: "flowSpeed"; readonly kind: "clear" };
@@ -379,10 +387,18 @@ export function projectPipeStyleOperations(patch: PipeStylePatch): PipeStyleOper
   projectPipeDataBindingOperation(operations, "flowBinding", patch);
   projectFlowValuesOperation(operations, "flowActiveValues", patch.flowActiveValues);
   projectFlowValuesOperation(operations, "flowReverseValues", patch.flowReverseValues);
+  if ("signedFlow" in patch) {
+    if (patch.signedFlow === undefined) operations.push({ field: "signedFlow", kind: "clear" });
+    else {
+      const value = parseSignedFlow(patch.signedFlow);
+      if (!value) throw commandInputTypeError("signedFlow", "invalid mapping");
+      operations.push({ field: "signedFlow", kind: "set", value });
+    }
+  }
   if ("flowSpeedMode" in patch) {
     operations.push(
-      patch.flowSpeedMode === "value"
-        ? { field: "flowSpeedMode", kind: "set", value: "value" }
+      patch.flowSpeedMode === "value" || patch.flowSpeedMode === "signed"
+        ? { field: "flowSpeedMode", kind: "set", value: patch.flowSpeedMode }
         : { field: "flowSpeedMode", kind: "clear" },
     );
   }
@@ -458,6 +474,17 @@ export function resolveNodesWithUpdatedPipeStyle(
           }
         } else if (!areFlowValueListsEqual(nextGeometry[operation.field], operation.value)) {
           nextGeometry[operation.field] = [...operation.value];
+          changed = true;
+        }
+        break;
+      case "signedFlow":
+        if (operation.kind === "clear") {
+          if (nextGeometry.signedFlow) {
+            delete nextGeometry.signedFlow;
+            changed = true;
+          }
+        } else if (JSON.stringify(nextGeometry.signedFlow) !== JSON.stringify(operation.value)) {
+          nextGeometry.signedFlow = cloneSignedFlow(operation.value);
           changed = true;
         }
         break;

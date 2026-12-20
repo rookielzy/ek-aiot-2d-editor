@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import FlowValues from "./FlowValues.vue";
 import {
+  signedFlowFields,
   projectPipeFlowConditions,
   type NodeInstance,
   type PipeStylePatch,
@@ -20,7 +21,8 @@ const geometry = computed(() =>
   props.node.geometryData?.kind === "pipe_path" ? props.node.geometryData : null,
 );
 const flowConfigEnabled = computed(() => props.editable && !!geometry.value?.flowEnabled);
-const follow = computed(() => geometry.value?.flowSpeedMode === "value");
+const signed = computed(() => geometry.value?.flowSpeedMode === "signed");
+const follow = computed(() => signed.value || geometry.value?.flowSpeedMode === "value");
 const targetKey = computed(() => "node:" + props.node.id);
 function patch(patch: PipeStylePatch) {
   if (props.editable && geometry.value) store.patchPipeGeometryStyle({ id: props.node.id, patch });
@@ -41,6 +43,27 @@ const flowSpeed = useControlDraftSession({
       : store.patchPipeGeometryStyle({ id: props.node.id, patch: { flowSpeed: value } });
   },
 });
+const fields = computed(() => signedFlowFields(geometry.value?.signedFlow));
+const signedFields = signedFlowFields().map(({ key }, index) => {
+  const field = computed(() => fields.value[index]!);
+  const draft = useControlDraftSession({
+    targetKey,
+    fieldKey: "pipe.signedFlow." + key,
+    enabled: computed(() => flowConfigEnabled.value && signed.value),
+    canonicalValue: computed(() => field.value.value),
+    commit: (raw) => {
+      const signedFlow = field.value.parse(raw);
+      return signedFlow
+        ? store.patchPipeGeometryStyle({ id: props.node.id, patch: { signedFlow } })
+        : { status: "no-op" as const };
+    },
+  });
+  return {
+    key,
+    draft,
+    invalid: computed(() => draft.active.value && !field.value.parse(draft.value.value)),
+  };
+});
 </script>
 <template>
   <template v-if="geometry">
@@ -54,7 +77,11 @@ const flowSpeed = useControlDraftSession({
       />
     </label>
     <p v-if="!geometry.flowEnabled" :class="ui.helperText">{{ msg.enableFlowHint }}</p>
-    <section :class="[ui.card, 'ek-property-stack']" :aria-label="msg.directionControl">
+    <section
+      v-if="!signed"
+      :class="[ui.card, 'ek-property-stack']"
+      :aria-label="msg.directionControl"
+    >
       <div :class="ui.fieldLabel">{{ msg.directionControl }}</div>
       <DataFieldPicker
         v-slot="{ field, offline }"
@@ -80,18 +107,41 @@ const flowSpeed = useControlDraftSession({
           :class="ui.select"
           :disabled="!flowConfigEnabled"
           :aria-label="msg.speedMode"
-          :value="follow ? 'value' : 'fixed'"
+          :value="geometry.flowSpeedMode ?? 'fixed'"
           @change="
             patch(
-              ($event.target as HTMLSelectElement).value === 'value'
-                ? { flowSpeedMode: 'value' }
-                : { flowSpeedMode: 'fixed' },
+              ($event.target as HTMLSelectElement).value === 'signed'
+                ? { flowSpeedMode: 'signed' }
+                : ($event.target as HTMLSelectElement).value === 'value'
+                  ? { flowSpeedMode: 'value' }
+                  : { flowSpeedMode: 'fixed' },
             )
           "
         >
           <option value="fixed">{{ msg.speedModeFixed }}</option>
           <option value="value">{{ msg.speedModeValue }}</option>
+          <option value="signed">{{ msg.signedFlow.mode }}</option>
         </select></label
+      >
+      <template v-if="signed">
+        <p :class="ui.helperText">{{ msg.signedFlow.hint }}</p>
+        <label v-for="{ key, draft, invalid } in signedFields" :key="key" :class="ui.fieldLabel"
+          >{{ msg.signedFlow[key] }}
+          <input
+            :class="ui.input"
+            :type="key === 'segments' ? 'text' : 'number'"
+            min="0"
+            step="any"
+            :disabled="!flowConfigEnabled"
+            :aria-label="msg.signedFlow[key]"
+            :aria-invalid="invalid.value"
+            :value="draft.value.value"
+            @input="draft.onInput(($event.target as HTMLInputElement).value)"
+            @blur="draft.onBlur"
+            @keydown="draft.onKeydown"
+          />
+          <span v-if="invalid.value" :class="ui.helperText">{{ msg.signedFlow.invalid }}</span>
+        </label></template
       >
       <DataFieldPicker
         v-if="follow"

@@ -1,3 +1,4 @@
+import { parseSignedFlow } from "../runtime/signedFlow";
 import { hasStateOutput, styleProperties } from "../runtime/styleRules";
 import { isBindableDeviceNode } from "../data-sources/bindings";
 import { createEmptyDataSources } from "../data-sources/defaults";
@@ -217,8 +218,8 @@ function requireControlValue(value: JsonValue, path: string): DataParameterValue
 
 function requirePipeFlowSpeedMode(value: JsonValue, path: string): PipeFlowSpeedMode {
   const raw = requireString(value, path);
-  if (raw === "fixed" || raw === "value") return raw;
-  invalidValue(path, '"fixed"|"value"');
+  if (raw === "fixed" || raw === "value" || raw === "signed") return raw;
+  invalidValue(path, '"fixed"|"value"|"signed"');
 }
 
 const ALLOWED_PIPE_DATA_FIELD_BINDING_KEYS = new Set(["connectionId", "deviceId", "propertyId"]);
@@ -971,6 +972,10 @@ function parseNodeInstance(value: JsonValue, path: string, parsePorts: boolean):
         ? undefined
         : requirePipeFlowSpeedMode(flowSpeedModeValue, flowSpeedModePath);
 
+    const rawSigned = getField(geometryObj, "signedFlow");
+    const signedFlow = rawSigned === undefined ? undefined : parseSignedFlow(rawSigned);
+    if (signedFlow === null)
+      invalidValue(pathKey(geometryDataPath, "signedFlow"), "valid signed flow mapping");
     const flowSpeedPath = pathKey(geometryDataPath, "flowSpeed");
     const flowSpeedValue = getField(geometryObj, "flowSpeed");
     const flowSpeed =
@@ -996,6 +1001,7 @@ function parseNodeInstance(value: JsonValue, path: string, parsePorts: boolean):
       flowActiveValues,
       flowReverseValues,
       flowSpeedMode,
+      ...(signedFlow ? { signedFlow } : {}),
       flowSpeed,
       ...(flowSpeedBinding ? { flowSpeedBinding } : {}),
     };

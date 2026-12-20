@@ -28,7 +28,7 @@ export function usePipeStyleDraft(params: {
   const geometry = resolvePipeGeometry(params.node);
   const flowEnabled = geometry?.flowEnabled ?? false;
   const flowConfigEnabled = Boolean(geometry) && flowEnabled && params.editable;
-  const speedMode = geometry?.flowSpeedMode === "value" ? "value" : "fixed";
+  const speedMode = geometry?.flowSpeedMode ?? "fixed";
   const targetKey = `pipe:${params.node?.id ?? "none"}`;
 
   function commit(patch: PipeStylePatch): ControlDraftCommitResult {

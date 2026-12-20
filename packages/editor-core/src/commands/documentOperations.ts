@@ -1,3 +1,4 @@
+import { cloneSignedFlow } from "../runtime/signedFlow";
 import {
   DATA_DEVICE_ENDPOINT_KINDS,
   type DataConnection,
@@ -361,7 +362,12 @@ function clonePipeGeometryData(geometry: DeepReadonly<PipeGeometryData>): PipeGe
   if (Array.isArray(geometry.flowReverseValues)) {
     next.flowReverseValues = [...geometry.flowReverseValues];
   }
-  if (geometry.flowSpeedMode === "fixed" || geometry.flowSpeedMode === "value") {
+  if (geometry.signedFlow) next.signedFlow = cloneSignedFlow(geometry.signedFlow);
+  if (
+    geometry.flowSpeedMode === "signed" ||
+    geometry.flowSpeedMode === "fixed" ||
+    geometry.flowSpeedMode === "value"
+  ) {
     next.flowSpeedMode = geometry.flowSpeedMode;
   }
   if (typeof geometry.flowSpeed === "number") next.flowSpeed = geometry.flowSpeed;

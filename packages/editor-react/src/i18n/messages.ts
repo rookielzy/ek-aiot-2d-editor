@@ -390,6 +390,15 @@ export interface ReactEditorMessages {
     loading: string;
     speedModeFixed: string;
     speedModeValue: string;
+    signedFlow: {
+      mode: string;
+      fullScale: string;
+      start: string;
+      stop: string;
+      segments: string;
+      hint: string;
+      invalid: string;
+    };
     speedHint: string;
     speedValueHint: string;
     directionControl: string;
@@ -895,6 +904,15 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     loading: "正在加载数据项…",
     speedModeFixed: "固定速度",
     speedModeValue: "跟随数据项",
+    signedFlow: {
+      mode: "有符号流量",
+      fullScale: "满量程",
+      start: "启动阈值",
+      stop: "停止阈值",
+      segments: "分段速度（流量绝对值=px/s）",
+      hint: "正负号决定方向。停止阈值 ≤ 启动阈值 ≤ 满量程。分段按流量递增填写，如 25=40, 50=70，留空按比例换算。",
+      invalid: "请检查阈值和分段范围。",
+    },
     speedHint: "请选择数值型数据项来控制速度。",
     speedValueHint: "留空时使用 120 px/s，设为 0 时停止。",
     directionControl: "方向控制",
@@ -1246,6 +1264,15 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     loading: "Loading data items…",
     speedModeFixed: "Fixed speed",
     speedModeValue: "Follow data item",
+    signedFlow: {
+      mode: "Signed flow",
+      fullScale: "Full scale",
+      start: "Start threshold",
+      stop: "Stop threshold",
+      segments: "Speed knots (absolute flow=px/s)",
+      hint: "The sign sets direction. Stop ≤ start ≤ full scale. Enter knots in ascending order, e.g. 25=40, 50=70. Leave blank for linear scaling.",
+      invalid: "Check thresholds and speed knots.",
+    },
     speedHint: "Only numeric fields can drive speed.",
     speedValueHint: "Leave blank for 120 px/s. Set to 0 to stop.",
     directionControl: "Direction Control",
@@ -1404,6 +1431,7 @@ export function resolveReactEditorMessages(
     pipeStyle: {
       ...base.pipeStyle,
       ...override.pipeStyle,
+      signedFlow: { ...base.pipeStyle.signedFlow, ...override.pipeStyle?.signedFlow },
     },
     visualConnectionPromotion: {
       ...base.visualConnectionPromotion,

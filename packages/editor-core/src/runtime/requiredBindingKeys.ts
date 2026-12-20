@@ -59,8 +59,11 @@ export function collectRequiredBindingSources(doc: BindingDocument): BindingSour
     if (!geometry || geometry.kind !== "pipe_path") continue;
     if (geometry.flowEnabled !== true) continue;
 
-    if (geometry.flowBinding) add(geometry.flowBinding);
-    if (geometry.flowSpeedMode === "value" && geometry.flowSpeedBinding)
+    if (geometry.flowSpeedMode !== "signed" && geometry.flowBinding) add(geometry.flowBinding);
+    if (
+      (geometry.flowSpeedMode === "value" || geometry.flowSpeedMode === "signed") &&
+      geometry.flowSpeedBinding
+    )
       add(geometry.flowSpeedBinding);
   }
   return [...sources.values()];

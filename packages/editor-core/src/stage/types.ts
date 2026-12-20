@@ -72,6 +72,7 @@ export interface NodeRenderRef {
   materialWarningFrame?: Konva.Rect;
   materialWarningText?: Konva.Text;
   flowOverlay?: Konva.Line;
+  flowArrow?: Konva.Arrow;
 }
 
 export interface ActiveTextEdit {

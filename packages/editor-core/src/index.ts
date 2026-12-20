@@ -44,6 +44,7 @@ export {
   rotationWithSpeed,
   type RotationEditor,
 } from "./runtime/rotationDraft";
+export { signedFlowFields } from "./runtime/signedFlow";
 export { resolvePipeFlowVelocity } from "./runtime/pipeFlow";
 export { DEFAULT_STAGE_UI_MESSAGES, DEFAULT_STAGE_UI_THEME } from "./stage/createStage/constants";
 export * from "./headless";

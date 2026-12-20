@@ -339,7 +339,7 @@ export function projectDataSourceRuntimeValues(
       if (!geometry.flowBinding && !geometry.flowSpeedBinding) continue;
 
       const entry: { flow?: BindingRuntimeValue; speed?: BindingRuntimeValue } = {};
-      if (geometry.flowBinding) {
+      if (geometry.flowSpeedMode !== "signed" && geometry.flowBinding) {
         const flowValue = resolvePipeBindingValue(geometry.flowBinding);
         if (flowValue !== undefined) entry.flow = flowValue;
       }

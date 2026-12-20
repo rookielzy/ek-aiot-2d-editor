@@ -47,6 +47,28 @@ export interface RuntimeDisplayHandle {
   destroy: () => void;
 }
 
+// Keep the running arrow away from the design endpoints, even on bent pipes.
+function staticArrow(arrow: Konva.Arrow, points: number[], velocity: number) {
+  let longest = 0;
+  for (let i = 2; i < points.length; i += 2) {
+    const x = points[i - 2]!,
+      y = points[i - 1]!,
+      dx = points[i]! - x,
+      dy = points[i + 1]! - y;
+    const length = Math.hypot(dx, dy);
+    if (length <= longest) continue;
+    longest = length;
+    const half = Math.sign(velocity) * Math.min(0.3, 10 / length);
+    arrow.points([
+      x + dx * (0.5 - half),
+      y + dy * (0.5 - half),
+      x + dx * (0.5 + half),
+      y + dy * (0.5 + half),
+    ]);
+  }
+  arrow.visible(longest > 0);
+}
+
 function buildPipeFallbackKey(binding: PipeDataFieldBinding): string | null {
   const deviceId = binding.deviceId.trim();
   const propertyId = binding.propertyId.trim();
@@ -112,6 +134,7 @@ export function createRuntimeDisplay(params: {
     syncMotionState();
     refreshBindingTexts();
   }
+  let previousFlow = new WeakMap<Konva.Line, number>();
   const movingFlowOverlays = new Map<Konva.Line, number>();
   const styles = createStylePlayback(rate, params);
   const transforms = createBodyPlayback(rate);
@@ -168,6 +191,7 @@ export function createRuntimeDisplay(params: {
   }
 
   function clearPreview() {
+    previousFlow = new WeakMap();
     clock.setRunning(false);
     for (const overlay of movingFlowOverlays.keys()) overlay.dashOffset(0);
     styles.reset();
@@ -259,6 +283,7 @@ export function createRuntimeDisplay(params: {
       const overlay = render.flowOverlay;
       if (!(overlay instanceof Konva.Line)) continue;
 
+      render.flowArrow?.visible(false);
       const node = params.nodeIdToNode.get(id);
       if (!node || node.type !== "pipe_path") {
         overlay.visible(false);
@@ -270,38 +295,50 @@ export function createRuntimeDisplay(params: {
       const trial =
         (preview?.scope === "canvas" || mode === EditorMode.PREVIEW) &&
         enabled &&
+        geometry.flowSpeedMode !== "signed" &&
         !geometry.flowBinding &&
         !geometry.flowSpeedBinding;
       const active = (showOverlay || trial) && enabled && node.visual.visible === true;
       overlay.visible(active);
       if (preview && !active) overlay.dashOffset(0);
-      if (!active) continue;
+      if (!active) {
+        previousFlow.delete(overlay);
+        continue;
+      }
 
+      const signed = geometry.flowSpeedMode === "signed";
+      const measured = signed || !!geometry.flowBinding;
       const inputs = {
-        flow: geometry.flowBinding && resolvePipeFieldValue(id, "flow", geometry.flowBinding),
+        flow: signed
+          ? undefined
+          : geometry.flowBinding && resolvePipeFieldValue(id, "flow", geometry.flowBinding),
         speed:
           geometry.flowSpeedBinding &&
           resolvePipeFieldValue(id, "speed", geometry.flowSpeedBinding),
       };
-      const velocity = resolvePipeFlowVelocity(geometry, inputs);
-      const factor = rate(id, !!geometry.flowBinding);
+      const velocity = resolvePipeFlowVelocity(geometry, inputs, previousFlow.get(overlay));
+      if (signed) previousFlow.set(overlay, velocity);
+      else previousFlow.delete(overlay);
+      const factor = rate(id, measured);
       const labels = params.getUiMessages().rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
-      if (refreshIllustrations && (!geometry.flowBinding || !factor)) {
+      if (refreshIllustrations && (!measured || !factor)) {
         const [x = 0, y = 0] = overlay.points();
         illustrations.set(
           id,
           badge(
             render.group,
             { x, y: y + 6 },
-            geometry.flowBinding ? "" : labels.illustrated,
-            geometry.flowBinding ? "pipe-state" : "pipe-illustration",
+            measured ? "" : labels.illustrated,
+            measured ? "pipe-state" : "pipe-illustration",
           ),
         );
       }
-      if (geometry.flowBinding && !factor) {
-        const missingSpeed = geometry.flowSpeedMode === "value" && typeof inputs.speed !== "number";
+      if (measured && !factor) {
+        if (velocity && render.flowArrow) staticArrow(render.flowArrow, overlay.points(), velocity);
+        const missingSpeed =
+          (signed || geometry.flowSpeedMode === "value") && !Number.isFinite(inputs.speed);
         const status =
-          inputs.flow == null || missingSpeed
+          (!signed && inputs.flow == null) || missingSpeed
             ? labels.waiting
             : velocity > 0
               ? labels.flowForward
