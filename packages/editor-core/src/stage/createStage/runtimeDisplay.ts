@@ -55,6 +55,7 @@ function buildPipeFallbackKey(binding: PipeDataFieldBinding): string | null {
 }
 
 export function createRuntimeDisplay(params: {
+  resolveMaterialByType?: CreateStageOptions["resolveMaterialByType"];
   onRotationEnd?: CreateStageOptions["onRotationEnd"];
   nodeIdToRender: Map<string, NodeRenderRef>;
   nodeIdToNode: Map<string, NodeInstance>;
@@ -113,7 +114,12 @@ export function createRuntimeDisplay(params: {
   const movingFlowOverlays = new Map<Konva.Line, number>();
   const styles = createStylePlayback(rate);
   const transforms = createBodyPlayback(rate);
-  const rotation = createRotationPlayback(params.uiLayer, rate, params.onRotationEnd);
+  const rotation = createRotationPlayback(
+    params.uiLayer,
+    rate,
+    params.onRotationEnd,
+    params.resolveMaterialByType,
+  );
   const clock = createPlaybackClock((delta) => {
     const seconds = delta * (preview?.rate ?? 1);
     styles.advance(seconds);
@@ -198,7 +204,9 @@ export function createRuntimeDisplay(params: {
       preview &&
       (params.getMode() !== EditorMode.EDIT ||
         !params.nodeIdToNode.has(preview.nodeId) ||
-        (preview.rotation && params.nodeIdToNode.get(preview.nodeId)?.type !== "rect") ||
+        (preview.rotation &&
+          !preview.rotation.target &&
+          params.nodeIdToNode.get(preview.nodeId)?.type !== "rect") ||
         (!("styles" in preview) &&
           !preview.rotation?.feedback &&
           !rotationProperty(preview.rotation) &&

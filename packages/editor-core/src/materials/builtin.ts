@@ -57,11 +57,13 @@ function createSvgMaterial(options: {
   name: string;
   category: MaterialItem["category"];
   src: string;
+  impeller?: MaterialItem["impeller"];
   width?: number;
   height?: number;
   connectionPorts?: readonly ConnectionPort[];
 }): MaterialItem {
   return {
+    ...(options.impeller ? { impeller: options.impeller } : {}),
     type: options.type,
     name: options.name,
     category: options.category,
@@ -159,6 +161,16 @@ export function createBuiltinMaterials(labels: BuiltinMaterialLabels): MaterialI
     }),
     createSvgMaterial({
       type: "pump",
+      impeller: {
+        partId: "impeller",
+        version: "1",
+        pivotX: 18.75,
+        pivotY: 63.75,
+        radius: 8,
+        aspect: 0.66,
+        tilt: -32,
+        rpm: 30,
+      },
       name: labels.pump,
       category: MaterialCategory.HVAC,
       src: DEFAULT_MATERIAL_ICON_URLS.pump,

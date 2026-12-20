@@ -1,5 +1,6 @@
 export {
   attachMotionMenu,
+  pumpPreset,
   motionChoices,
   motionAvailable,
   type MotionRequest,

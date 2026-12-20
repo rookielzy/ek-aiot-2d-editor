@@ -587,6 +587,63 @@ export function feedbackFixture(doc: EditorDocument) {
   return { initialDocument, executor };
 }
 
+export async function verifyPump(
+  container: HTMLElement,
+  tabName: string,
+  run: (action: () => void) => Promise<void>,
+  read: () => ReadonlyEditorDocument,
+) {
+  const { click, control, set, findControl } = rotationControls(container, run);
+  await run(() =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      .find((t) => t.textContent?.trim() === tabName)!
+      .click(),
+  );
+  await click("addMotion");
+  await set("motionSearch", "pump");
+  await click("motion-pump");
+  await vi.waitFor(() => expect(control("feedbackField").textContent).toContain("Active low"));
+  await set("feedbackField", "runningStatus");
+  await set("runningValue", "42");
+  await set("offlineValue", "17");
+  await set("speedUnit", "rps");
+  expect(control("rpm").value).toBe("0.5");
+  const { frame } = manualFrames();
+  const stage = Konva.stages.find((s) => container.contains(s.container()))!;
+  const rotor = () => stage.findOne(".pump-impeller")!;
+  const marker = () => stage.findOne<Konva.Text>(".rotation-feedback")?.text();
+  await click("previewRotation");
+  frame(0);
+  frame(1000);
+  expect(rotor().rotation()).toBe(180);
+  expect(marker()).toMatch(/示意|Illustrative/i);
+  await set("feedbackSample", "17");
+  expect(marker()).toMatch(/离线|Offline/);
+  expect(rotor().rotation()).toBe(0);
+  await set("feedbackSample", "null");
+  expect(marker()).toMatch(/未知|Null/);
+  expect(read().nodes[0]?.motion).toBeUndefined();
+  await click("applyRotation");
+  expect(read().nodes[0]?.motion?.rotation).toMatchObject({
+    target: { kind: "impeller", partId: "impeller", version: "1" },
+    rpm: 30,
+    pivotX: 18.75,
+    pivotY: 63.75,
+    feedback: { running: 42, offline: 17 },
+  });
+  await click("editRotation");
+  await set("rpm", "60");
+  await click("applyRotation");
+  expect(read().nodes[0]?.motion?.rotation?.rpm).toBe(60);
+  await click("restorePump");
+  expect(read().nodes[0]?.motion?.rotation?.rpm).toBe(30);
+  await click("addMotion");
+  await click("motion-marker");
+  expect(findControl("rpm")).toBeNull();
+  await click("applyRotation");
+  expect(read().nodes[0]?.motion?.rotation?.target).toEqual({ kind: "marker" });
+}
+
 export async function verifyFeedback(
   container: HTMLElement,
   tabName: string,

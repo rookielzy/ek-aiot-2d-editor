@@ -19,7 +19,8 @@ export function MotionPicker({
   const [open, setOpen] = useState(!!request);
   const [query, setQuery] = useState("");
   const root = useRef<HTMLDivElement>(null);
-  const groups = motionChoices(node.type, query, labels);
+  const part = useEditorSnapshot().materials.find((m) => m.type === node.type)?.impeller;
+  const groups = motionChoices(node.type, query, labels, part);
   useLayoutEffect(() => {
     if (request) {
       setOpen(true);
@@ -37,6 +38,7 @@ export function MotionPicker({
       node.id,
       node.motion?.rotation,
       request?.propertyId,
+      part,
     );
     if (!selector) return;
     const panel = root.current?.closest('[role="tabpanel"]');
@@ -97,7 +99,9 @@ export function MotionPicker({
               ))}
             </div>
           ))}
-          {node.type !== "pipe_path" && <small>{labels.missingPart}</small>}
+          {!part && node.type !== "rect" && node.type !== "pipe_path" && (
+            <small>{labels.missingPart}</small>
+          )}
           {!bound && node.type !== "pipe_path" && (
             <button type="button" name="motionBind" onClick={onBind}>
               {labels.bindMotion}

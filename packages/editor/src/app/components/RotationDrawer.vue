@@ -85,7 +85,11 @@ watch(
     }
     shell = form.value?.closest<HTMLElement>(".ek-shell") ?? null;
     form.value
-      ?.querySelector<HTMLElement>(leaving ? "[name=continueRotation]" : "[name=rotationTarget]")
+      ?.querySelector<HTMLElement>(
+        leaving
+          ? "[name=continueRotation]"
+          : "[name=rotationTarget], [name=parameterSource], [name=feedbackField]",
+      )
       ?.focus();
   },
 );
@@ -121,7 +125,14 @@ function resume() {
     @keydown.esc.stop.prevent="draft.leaving ? resume() : editor.requestClose()"
   >
     <header class="ek-shell-panel-heading">
-      <span>{{ msg.rotationFeedback.rotation }} · {{ target?.name }}</span>
+      <span
+        >{{
+          draft.values.target
+            ? msg.rotationFeedback[draft.values.target.kind === "marker" ? "marker" : "pump"]
+            : msg.rotationFeedback.rotation
+        }}
+        · {{ target?.name }}</span
+      >
       <label v-if="!draft.leaving">
         <input
           type="checkbox"
@@ -204,6 +215,7 @@ function resume() {
         <label :class="ui.fieldLabel"
           >{{ msg.rotationDriver }}
           <select
+            :disabled="!!draft.values.target"
             name="rotationDriver"
             :class="ui.select"
             :value="feedback ? 'feedback' : 'auto'"
@@ -269,7 +281,9 @@ function resume() {
             {{ msg.feedbackMissing }}
           </p>
         </template>
-        <label v-if="draft.values.rotationTarget === 'rpm'" :class="ui.fieldLabel"
+        <label
+          v-if="draft.values.target?.kind !== 'marker' && draft.values.rotationTarget === 'rpm'"
+          :class="ui.fieldLabel"
           >{{ msg.rotationDirection }}
           <select
             :value="draft.values.direction"

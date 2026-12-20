@@ -717,7 +717,13 @@
   @apply block h-3 w-3 flex-none rounded-sm border-2;
   border-color: currentColor;
 }
-.ek-motion-picker i:is([data-motion="rotation"], [data-motion="turn"], [data-motion="indicator"]) {
+.ek-motion-picker
+  i:is(
+    [data-motion="pump"],
+    [data-motion="rotation"],
+    [data-motion="turn"],
+    [data-motion="indicator"]
+  ) {
   @apply rounded-full;
   border-right-color: transparent;
 }

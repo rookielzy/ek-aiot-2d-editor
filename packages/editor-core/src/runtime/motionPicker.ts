@@ -1,5 +1,5 @@
 import { transformFields } from "./bodyTransformForm";
-import type { RotationRule, RotationFeedback } from "../types/schema";
+import type { MaterialItem, RotationRule, RotationFeedback } from "../types/schema";
 import { supportsBodyTransform, supportsStyleRules, type TransformEffect } from "../types/schema";
 import { fallbackRenderTypeForNodeType } from "../utils/render";
 import { ROTATION_FEEDBACK_LABELS } from "./rotation";
@@ -7,6 +7,8 @@ import { ROTATION_FEEDBACK_LABELS } from "./rotation";
 type Labels = typeof ROTATION_FEEDBACK_LABELS.zh;
 export type MotionChoice =
   | TransformEffect["kind"]
+  | "pump"
+  | "marker"
   | "pulse"
   | "rotation"
   | "indicator"
@@ -24,7 +26,12 @@ export function motionAvailable(type: string, materials: readonly { type: string
       (!!fallbackRenderTypeForNodeType(type) || materials.some((m) => m.type === type)))
   );
 }
-export function motionChoices(type: string, query: string, labels: Labels) {
+export function motionChoices(
+  type: string,
+  query: string,
+  labels: Labels,
+  part?: MaterialItem["impeller"],
+) {
   const needle = query.trim().toLocaleLowerCase();
   const groups: { title: string; items: MotionChoice[] }[] = [];
   function group(title: string, ...items: MotionChoice[]) {
@@ -39,7 +46,8 @@ export function motionChoices(type: string, query: string, labels: Labels) {
   else if (supportsBodyTransform(type)) {
     const styles = supportsStyleRules(type);
     if (type === "rect") group(labels.recommended, "indicator", "pulse");
-    else group(labels.recommended, "pulse");
+    else if (part) group(labels.recommended, "pump", "marker", "pulse");
+    else group(labels.recommended, "marker", "pulse");
     const effects: MotionChoice[] = ["breathe", "move", "scale", "opacity", "turn"];
     if (type === "rect") effects.unshift("rotation");
     if (styles) effects.push("styles");
@@ -49,8 +57,30 @@ export function motionChoices(type: string, query: string, labels: Labels) {
   return groups;
 }
 
+export function pumpPreset(
+  part: MaterialItem["impeller"],
+  feedback?: RotationFeedback,
+): RotationRule {
+  return {
+    enabled: true,
+    direction: part?.direction ?? "clockwise",
+    rpm: part?.rpm ?? 30,
+    pivotX: part?.pivotX ?? 50,
+    pivotY: part?.pivotY ?? 50,
+    target: part
+      ? { kind: "impeller", partId: part.partId, version: part.version }
+      : { kind: "marker" },
+    feedback: { ...(feedback ?? part?.feedback) },
+  };
+}
+
 export function createMotionPicker(
-  open: (nodeId: string, saved?: RotationRule, feedback?: RotationFeedback) => void,
+  open: (
+    nodeId: string,
+    saved?: RotationRule,
+    feedback?: RotationFeedback,
+    preset?: RotationRule,
+  ) => void,
 ) {
   const listeners = new Set<(start: MotionStart) => void>();
   return {
@@ -60,7 +90,18 @@ export function createMotionPicker(
         listeners.delete(listener);
       };
     },
-    start(choice: MotionChoice, nodeId: string, saved?: RotationRule, propertyId?: string) {
+    start(
+      choice: MotionChoice,
+      nodeId: string,
+      saved?: RotationRule,
+      propertyId?: string,
+      part?: MaterialItem["impeller"],
+    ) {
+      if (choice === "pump" || choice === "marker") {
+        const feedback = propertyId ? { propertyId } : (saved?.feedback ?? part?.feedback);
+        open(nodeId, saved, undefined, pumpPreset(choice === "pump" ? part : undefined, feedback));
+        return;
+      }
       if (choice === "rotation" || choice === "indicator") {
         const feedback = propertyId
           ? { propertyId }

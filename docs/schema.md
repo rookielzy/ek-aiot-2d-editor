@@ -17,9 +17,32 @@ v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-an
 - v4 保留合法连接、节点绑定及对应测点。v4–v6 缺少 `dataSources` 时补空集合。只有 v1–v4 会清空无设备归属的测点。各版本均忽略 `businessData.deviceInfo` 和 `runtimeStyle`。
 - 旧管道的 `flowBindingKey` 和 `flowSpeedBindingKey` 无法确定连接，导入时丢弃。动画开关、方向值与速度配置保留。v5 已有的 `flowBinding` 与 `flowSpeedBinding` 保留完整引用。
 
-**分期兼容**　v6 的 `canvas.motion.purpose` 可取 `monitoring`（生产监控，缺省）或 `process`（工艺展示）。矩形可有一条旋转规则 `nodes[].motion.rotation`。文档根的 `motion` 仍预留，读端对根动效和无法无损重开的新增动效字段返回 `unsupported-schema`，指出路径。v1–v5 的同名字段不激活动效。
+**分期兼容**　v6 的 `canvas.motion.purpose` 可取 `monitoring`（生产监控，缺省）或 `process`（工艺展示）。矩形或带运行反馈的设备可有一条旋转规则 `nodes[].motion.rotation`。文档根的 `motion` 仍预留，读端对根动效和无法无损重开的新增动效字段返回 `unsupported-schema`，指出路径。v1–v5 的同名字段不激活动效。
 
-旋转规则包含 `enabled` 布尔开关、`direction`（`clockwise` 或 `counterclockwise`）、非负转速 `rpm`（0 表示静止，上限为 JS 最大安全整数）以及以主体左上角为起点的 `pivotX` 和 `pivotY`（各为 0–100 的百分数）。删除最后一条规则后省略该矩形的 `motion`。播放时间、暂停状态和当前角度不入文档。使用示例见[矩形示意旋转](./interactions.md#矩形示意旋转)。
+### 水泵运行与运行标记
+
+选中已绑定的水泵，在「动效 → 添加动效 → 水泵运行」选择运行反馈字段和设备提供的运行、离线值。用「圈/秒」输入 0.5 可试播示意转速，或选「直接绑定」指定 rpm 字段。零速或转速缺失时叶轮静止，运行反馈仍显示。无独立叶轮的旧图可选「运行标记」。应用一次写入当前节点的旋转规则，再次应用替换该条规则，可一次撤销。恢复默认值使用物料声明的参数和反馈，物料未声明反馈时保留当前映射。
+
+宿主可在 SVG 或图片物料的 `MaterialItem.impeller` 中声明局部叶轮。以下是官方泵的参数，宿主可额外声明 `direction` 和设备专属的 `feedback`。轴心按图像宽高的百分比计，半径按短边的百分比计。`tilt` 是前盖倾角（度），`aspect` 是水平缩放系数。原图上依次绘制底座、叶轮、前盖，只有叶轮随转速旋转。
+
+```json
+{
+  "partId": "impeller",
+  "version": "1",
+  "pivotX": 18.75,
+  "pivotY": 63.75,
+  "radius": 8,
+  "tilt": -32,
+  "aspect": 0.66,
+  "rpm": 30
+}
+```
+
+v6 的 `motion.rotation.target` 可为 `{ "kind": "impeller", "partId": "impeller", "version": "1" }` 或 `{ "kind": "marker" }`。两者都要求 `feedback`，绑定不完整时仅能保存为禁用。重开时按节点类型、部件 ID 和版本匹配，找不到时保留配置并显示标记。省略目标仍仅适用于矩形。
+
+### 旋转参数
+
+旋转规则包含 `enabled` 布尔开关、`direction`（`clockwise` 或 `counterclockwise`）、非负转速 `rpm`（0 表示静止，上限为 JS 最大安全整数）以及以主体左上角为起点的 `pivotX` 和 `pivotY`（各为 0–100 的百分数）。删除最后一条规则后省略该节点的 `motion`。播放时间、暂停状态和当前角度不入文档。使用示例见[矩形示意旋转](./interactions.md#矩形示意旋转)。
 
 图形、文本和整图物料可将首条变换保存为 `nodes[].motion.transform`，由 `createSetBodyTransformCommand(nodeId, rule)` 设置，传入 `null` 删除该组变换。公共字段为布尔值 `enabled`、`target`（`body` 或 `whole`）、完整周期 `periodMs`（至少 1 毫秒）与布尔值 `alternate`。往返时前半周期正向、后半周期反向。参数按 `kind` 区分。
 

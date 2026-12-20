@@ -402,6 +402,7 @@ export function createStage(
   });
 
   const runtimeDisplay = createRuntimeDisplay({
+    resolveMaterialByType: material.resolveMaterialForNodeType,
     onRotationEnd: options.onRotationEnd,
     uiLayer,
     getCanvas: () => canvasConfig,

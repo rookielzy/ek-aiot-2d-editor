@@ -39,6 +39,7 @@ import type {
   EditorDocument,
   NodeInstance,
   PipeDataFieldBinding,
+  RotationRule,
   RotationFeedback,
   RotationParameter,
   PipeFlowSpeedMode,
@@ -1549,10 +1550,24 @@ function parseStyle(value: JsonValue, path: string): StyleRule {
   return rule;
 }
 
+function parseRotationTarget(value: JsonValue, path: string): RotationRule["target"] {
+  const obj = motionObject(value, path, ["kind", "partId", "version"]);
+  const kind = requireField(obj, "kind", path);
+  if (kind === "marker") {
+    motionObject(value, path, ["kind"]);
+    return { kind };
+  }
+  if (kind !== "impeller") invalidValue(path, "impeller|marker");
+  const id = (key: string) =>
+    requireNonBlankVerbatimString(requireField(obj, key, path), pathKey(path, key));
+  return { kind, partId: id("partId"), version: id("version") };
+}
+
 function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance["motion"]> {
   const motion = motionObject(value, path, ["rotation", "transform", "styles"]);
   const base = pathKey(path, "rotation");
   const rule = motionObject(requireField(motion, "rotation", path), base, [
+    "target",
     "timing",
     "feedback",
     "parameter",
@@ -1568,11 +1583,16 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
   if (timing !== undefined && parameter !== undefined)
     invalidValue(pathKey(base, "timing"), "fixed rpm only");
   const feedback = getField(rule, "feedback");
+  const target = getField(rule, "target");
+  if (target !== undefined && feedback === undefined) invalidValue(base, "run feedback");
   const direction = field("direction");
   if (direction !== "clockwise" && direction !== "counterclockwise")
     invalidValue(pathKey(base, "direction"), "clockwise|counterclockwise");
   return {
     rotation: {
+      ...(target === undefined
+        ? {}
+        : { target: parseRotationTarget(target, pathKey(base, "target")) }),
       ...(timing === undefined ? {} : { timing: parseTiming(timing, pathKey(base, "timing")) }),
       ...(parameter === undefined
         ? {}
@@ -1658,8 +1678,14 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
           );
           assertUniqueIds(result.motion.styles, base);
         }
-        if (result.motion.rotation && result.type !== "rect")
-          invalidValue(field, "rectangle rotation");
+        const spin = result.motion.rotation;
+        if (
+          spin &&
+          (spin.target
+            ? !supportsBodyTransform(result.type) || spin.parameter?.target === "angle"
+            : result.type !== "rect")
+        )
+          invalidValue(field, "rectangle rotation or feedback-driven part speed");
         if (transform !== undefined) {
           if (!supportsBodyTransform(result.type)) invalidValue(field, "shape, text or image");
           result.motion.transform = parseTransform(transform, pathKey(field, "transform"));

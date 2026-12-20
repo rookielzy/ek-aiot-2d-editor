@@ -37,7 +37,7 @@ type MappingValues = Record<
 type Values = TimingValues &
   MappingValues &
   Record<Field, string> &
-  Pick<RotationRule, "direction" | "enabled" | "feedback">;
+  Pick<RotationRule, "direction" | "enabled" | "feedback" | "target">;
 
 interface Draft {
   nodeId: string;
@@ -68,6 +68,7 @@ function fields(rule: RotationRule): Values {
     pivotY: String(rule.pivotY),
     direction: rule.direction,
     enabled: rule.enabled,
+    target: rule.target,
     feedback: rule.feedback,
   };
 }
@@ -195,14 +196,25 @@ export function rotationFormFields(
   options: ReturnType<typeof rotationFeedbackOptions>,
   labels: typeof import("./rotation").ROTATION_FEEDBACK_LABELS.zh,
 ) {
+  if (values.target?.kind === "marker")
+    return {
+      controls: [],
+      advanced: [],
+      fields: [],
+      fixed: false,
+      curve: null,
+      error: null,
+      summary: "",
+    };
   const controls: RotationControl<keyof MappingValues | keyof TimingValues>[] = [];
   const choices = (...keys: (keyof typeof labels)[]) =>
     keys.map((key) => ({ key, label: labels[key] }));
-  controls.push({
-    key: "rotationTarget",
-    label: labels.rotationTarget,
-    choices: choices("rpm", "angle"),
-  });
+  if (!values.target)
+    controls.push({
+      key: "rotationTarget",
+      label: labels.rotationTarget,
+      choices: choices("rpm", "angle"),
+    });
   controls.push({
     key: "parameterSource",
     label: labels.parameterSource,
@@ -276,6 +288,7 @@ function decode({ values }: Draft, bound = true): RotationRule | null {
       (bound || values.parameterSource === "constant"),
     ...(timing ? { timing } : {}),
     ...(parameter ? { parameter } : {}),
+    ...(values.target ? { target: values.target } : {}),
     direction: values.direction,
     rpm,
     pivotX,
@@ -320,14 +333,19 @@ export function createRotationEditor(
   function close() {
     if (draft) update(null);
   }
-  function open(nodeId: string, saved?: RotationRule, feedback?: RotationFeedback) {
+  function open(
+    nodeId: string,
+    saved?: RotationRule,
+    feedback?: RotationFeedback,
+    preset?: RotationRule,
+  ) {
     if (quickPreview || transformPreview) project(null);
     transformPreview = null;
     quickPreview = false;
     update({
       nodeId,
       saved,
-      values: { ...fields(saved ?? DEFAULT_ROTATION), ...(feedback ? { feedback } : {}) },
+      values: { ...fields(preset ?? saved ?? DEFAULT_ROTATION), ...(feedback ? { feedback } : {}) },
       preview: null,
       leaving: false,
     });
@@ -459,7 +477,8 @@ export function createRotationEditor(
       if (
         event.kind === "lifecycle" ||
         event.commandType === "document.replace" ||
-        node?.type !== "rect"
+        !node ||
+        (!draft.values.target && node.type !== "rect")
       ) {
         close();
         return true;

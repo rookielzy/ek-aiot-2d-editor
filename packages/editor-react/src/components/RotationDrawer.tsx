@@ -53,7 +53,11 @@ export function RotationDrawer({
     }
     shell.current = form.current?.closest<HTMLElement>(".ek-shell") ?? null;
     form.current
-      ?.querySelector<HTMLElement>(leaving ? "[name=continueRotation]" : "[name=rotationTarget]")
+      ?.querySelector<HTMLElement>(
+        leaving
+          ? "[name=continueRotation]"
+          : "[name=rotationTarget], [name=parameterSource], [name=feedbackField]",
+      )
       ?.focus();
   }, [leaving, editable]);
   useLayoutEffect(() => {
@@ -127,7 +131,11 @@ export function RotationDrawer({
       ref={form}
       className="ek-rotation-drawer"
       role="dialog"
-      aria-label={msg.rotationFeedback.rotation}
+      aria-label={
+        values.target
+          ? msg.rotationFeedback[values.target.kind === "marker" ? "marker" : "pump"]
+          : msg.rotationFeedback.rotation
+      }
       onSubmit={(event) => {
         event.preventDefault();
         if (!target || !rule) return;
@@ -216,6 +224,7 @@ export function RotationDrawer({
             <label className="ek-editor-react__field">
               <FieldLabel>{msg.rotationDriver}</FieldLabel>
               <select
+                disabled={!!values.target}
                 name="rotationDriver"
                 className="ek-editor-react__input"
                 value={feedback ? "feedback" : "auto"}
@@ -287,7 +296,7 @@ export function RotationDrawer({
                 )}
               </>
             )}
-            {values.rotationTarget === "rpm" && (
+            {values.target?.kind !== "marker" && values.rotationTarget === "rpm" && (
               <label className="ek-editor-react__field">
                 <FieldLabel>{msg.rotationDirection}</FieldLabel>
                 <select

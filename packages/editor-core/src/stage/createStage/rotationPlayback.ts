@@ -1,3 +1,4 @@
+import { mountImpeller } from "./pumpImpeller";
 import Konva from "konva";
 import {
   evaluateRotation,
@@ -51,6 +52,7 @@ function needsRotationFrame({ state, ended, stopping }: Body) {
 interface FeedbackTarget {
   render: NodeRenderRef;
   marker: Konva.Text;
+  impeller?: ReturnType<typeof mountImpeller>;
   propertyId?: string;
   numericId?: string;
   numeric?: BindingRuntimeValue;
@@ -93,6 +95,10 @@ export function badge(
 }
 
 function placeBody(body: Body, pivotX: number, pivotY: number) {
+  if (body.rule.target) {
+    body.render.primaryShape.rotation(body.state.degrees);
+    return;
+  }
   body.render.primaryShape.setAttrs({
     x: pivotX,
     y: pivotY,
@@ -110,6 +116,7 @@ export function createRotationPlayback(
   uiLayer: Konva.Layer,
   rate: (id: string) => number,
   onEnd?: CreateStageOptions["onRotationEnd"],
+  material?: CreateStageOptions["resolveMaterialByType"],
 ) {
   // A material refresh keeps the same node snapshot. A new document replaces it.
   const bodies = new Map<NodeInstance, Body>();
@@ -121,7 +128,10 @@ export function createRotationPlayback(
   let hasTransform = false;
 
   function clearBadges() {
-    for (const target of targets.values()) target.marker.getParent()?.destroy();
+    for (const target of targets.values()) {
+      target.impeller?.face.destroy();
+      target.marker.getParent()?.destroy();
+    }
     targets.clear();
   }
 
@@ -207,8 +217,16 @@ export function createRotationPlayback(
                 : `${simulated ? "" : labels.measured + " "}${numeric} → ${rule.parameter.source === "linear" ? labels.illustrated + " " : ""}${mapped.value}${rule.parameter.target === "angle" ? "°" : " rpm"}${mapped.clamped ? " · " + labels.clamped : ""}`;
         parts.push(numericId + " · " + reading);
       }
+      if (rule.target?.kind === "impeller") {
+        if (!target.impeller) parts.push(labels.missingPart);
+        else if (!numericId) parts.push(labels.illustrated + " " + rule.rpm + " rpm");
+      }
       if (simulated) parts.unshift(labels.simulated);
       target.marker.text(parts.join(" · "));
+    }
+    if (rule.target) {
+      if (!target?.impeller) return;
+      render = { ...render, primaryShape: target.impeller.rotor };
     }
     // A sibling may keep the shared clock alive during this device's outage.
     const normalStop =
@@ -311,7 +329,13 @@ export function createRotationPlayback(
           : node;
       const render = renders.get(id);
       const rule = projected.motion?.rotation;
-      if (!render || !rule?.enabled || !node.visual.visible || replacesRotation(node)) continue;
+      if (
+        !render ||
+        !rule?.enabled ||
+        !node.visual.visible ||
+        (!rule.target && replacesRotation(node))
+      )
+        continue;
       const propertyId = rule.feedback?.propertyId;
       const numericId = rotationProperty(rule);
       if (propertyId || numericId) {
@@ -329,6 +353,10 @@ export function createRotationPlayback(
           ? read(live, id, propertyId)
           : { value: sample(propertyId, preview?.sample) };
         targets.set(node, {
+          impeller:
+            rule.target?.kind === "impeller"
+              ? mountImpeller(render.imageShape, rule, material?.(node.type)?.impeller)
+              : undefined,
           ...input,
           propertyId,
           numericId,

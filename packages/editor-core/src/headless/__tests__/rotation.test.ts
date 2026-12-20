@@ -340,3 +340,30 @@ it("applies time curves to a fixed-speed turn at quarter time", () => {
     ).toBeCloseTo(-samples[easing], 4);
   }
 });
+
+it("round-trips an instance impeller override and restores it in one undo", () => {
+  const doc = playbackDocument(setup().exportDocument());
+  const pump = { ...device(), type: "pump" };
+  doc.nodes = [pump, { ...pump, id: "other" }];
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  const rule = {
+    ...rotation,
+    target: { kind: "impeller", partId: "rotor", version: "1" },
+    feedback: { propertyId: "run", running: 42, offline: 17 },
+  } as const;
+  expect(editor.execute(createSetRotationRuleCommand("device", rule)).status).toBe("changed");
+  const parsed = parseEditorDocumentJson(JSON.stringify(editor.exportDocument()));
+  if (!parsed.ok) throw new Error(parsed.error);
+  expect(parsed.value.nodes[0]?.motion?.rotation).toEqual(rule);
+  expect(parsed.value.nodes[1]?.motion).toBeUndefined();
+  expect(evaluateRotation(doc.canvas, parsed.value.nodes[0]!, 1, 42)?.degrees).toBe(-90);
+  editor.undo();
+  expect(editor.exportDocument().nodes[0]?.motion).toBeUndefined();
+  editor.redo();
+  expect(editor.exportDocument()).toEqual(parsed.value);
+  expect(
+    editor.execute(
+      createSetRotationRuleCommand("device", { ...rule, target: { ...rule.target, partId: " " } }),
+    ).status,
+  ).toBe("failed");
+});

@@ -31,5 +31,25 @@ export function cloneMaterialItem(
     defaultVisual,
   };
   if (connectionPorts.value.length > 0) next.connectionPorts = connectionPorts.value;
+  if (material.impeller) {
+    const p = material.impeller;
+    const percent = (v: number) => Number.isFinite(v) && v >= 0 && v <= 100;
+    if (
+      !["image", "svg"].includes(defaultVisual.renderType) ||
+      !p.partId.trim() ||
+      !p.version.trim() ||
+      !percent(p.pivotX) ||
+      !percent(p.pivotY) ||
+      !percent(p.radius) ||
+      !p.radius ||
+      !Number.isFinite(p.tilt ?? 0) ||
+      !Number.isFinite(p.aspect ?? 1) ||
+      (p.aspect ?? 1) <= 0 ||
+      !Number.isFinite(p.rpm ?? 0) ||
+      (p.rpm ?? 0) < 0
+    )
+      throw new TypeError(path + ".impeller");
+    next.impeller = { ...p, ...(p.feedback ? { feedback: { ...p.feedback } } : {}) };
+  }
   return next;
 }

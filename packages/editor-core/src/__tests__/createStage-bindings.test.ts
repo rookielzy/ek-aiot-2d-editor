@@ -1,4 +1,4 @@
-import { DEFAULT_ROTATION_TIMING, type RotationTiming } from "../types/schema";
+import { MaterialCategory, DEFAULT_ROTATION_TIMING, type RotationTiming } from "../types/schema";
 import Konva from "konva";
 import { createDefaultCanvasConfig } from "../headless";
 import { onTestFinished, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +16,10 @@ import {
 
 beforeEach(stubCanvas);
 
-function setup(withCommit = true) {
+function setup(
+  withCommit = true,
+  resolveMaterialByType?: NonNullable<Parameters<typeof createStage>[1]>["resolveMaterialByType"],
+) {
   const container = document.createElement("div");
   document.body.append(container);
   const onSelectionChange = vi.fn(),
@@ -25,6 +28,7 @@ function setup(withCommit = true) {
     onNodesVisualPatch = vi.fn();
   const onRotationEnd = vi.fn();
   const handle = createStage(container, {
+    resolveMaterialByType,
     onRotationEnd,
     onSelectionChange,
     onBindingSelectionChange,
@@ -1561,4 +1565,70 @@ it("keeps direction and missing input identifiable on a static pipe without refr
     expect(handle.stage.findOne(".pipe-illustration") === marker).toBe(true);
     expect(pending.size).toBe(0);
   }
+});
+
+it("rotates only a matching host impeller and retains static feedback on a version mismatch", () => {
+  const { handle } = setup(true, (type) => ({
+    type,
+    name: "custom",
+    category: MaterialCategory.HVAC,
+    thumbnail: "",
+    defaultVisual: { renderType: "image", width: 100, height: 60 },
+    impeller: { partId: "shaft", version: "2", pivotX: 30, pivotY: 40, radius: 12 },
+  }));
+  const { frame, pending } = manualFrames();
+  const pump = { ...device(), type: "custom" };
+  const rotation = {
+    target: { kind: "impeller", partId: "shaft", version: "2" },
+    enabled: true,
+    direction: "clockwise",
+    rpm: 30,
+    pivotX: 30,
+    pivotY: 40,
+    feedback: { propertyId: "run", running: 42, offline: 17 },
+    parameter: { source: "direct", target: "rpm", propertyId: "speed", followMs: 0 },
+  } as const;
+  handle.setNodes([{ ...pump, motion: { rotation } }]);
+  handle.setMode(EditorMode.DISPLAY);
+  const send = (run: number | null, speed = 30) =>
+    handle.setBindingValues({}, { device: { run, speed } });
+  const read = () => handle.stage.findOne<Konva.Text>(".rotation-feedback")?.text();
+  send(42);
+  const rotor = handle.stage.findOne(".pump-impeller")!;
+  expect(rotor.isListening()).toBe(false);
+  const cover = handle.stage.findOne(".pump-cover")!;
+  expect(cover.zIndex()).toBeGreaterThan(rotor.zIndex());
+  expect(rotor.getParent()?.position()).toEqual({ x: 30, y: 24 });
+  const fixed = [cover, handle.stage.findOne("Image")!, handle.stage.findOne("Text")!];
+  const positions = () => fixed.map((s) => s.getAbsoluteTransform().getMatrix().slice());
+  const initial = positions();
+  frame(0);
+  frame(1000);
+  expect(rotor.rotation()).toBe(180);
+  expect(positions()).toEqual(initial);
+  frame(2000);
+  expect(rotor.rotation() % 360).toBe(0);
+  send(42, 0);
+  expect(read()).toMatch(/运行.*0 rpm/);
+  expect(pending.size).toBe(0);
+  handle.setMotionViewer({ mode: "static" });
+  for (const [value, label] of [
+    [42, "运行"],
+    [17, "离线"],
+    [null, "未知"],
+  ] as const) {
+    send(value);
+    expect(read()).toContain(label);
+  }
+  handle.setMotionViewer({});
+  handle.setNodes([
+    {
+      ...pump,
+      motion: { rotation: { ...rotation, target: { ...rotation.target, version: "1" } } },
+    },
+  ]);
+  send(42);
+  expect(handle.stage.findOne(".pump-impeller")).toBeUndefined();
+  expect(read()).toMatch(/运行.*叶轮/);
+  expect(pending.size).toBe(0);
 });

@@ -5,6 +5,7 @@ import {
   verifyRotation,
   feedbackFixture,
   verifyFeedback,
+  verifyPump,
 } from "../../../editor-core/src/__tests__/pipePlaybackFixture";
 import { act, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
@@ -147,6 +148,39 @@ beforeEach(() => {
 });
 
 describe("ReactEditorShell layout, theme and canvas bridge", () => {
+  it("authors a pump preset, restores its speed and switches to a marker", async () => {
+    stubCanvas();
+    const core =
+      await vi.importActual<typeof import("@ek-aiot/2d-editor-core")>("@ek-aiot/2d-editor-core");
+    vi.mocked(createStage).mockImplementation(core.createStage);
+    const { initialDocument, executor } = feedbackFixture(createDoc());
+    initialDocument.nodes[0]!.type = "pump";
+    const controller = createEditorController({ initialDocument });
+    controller.actions.setSelectedNodeIds(["device"]);
+    const shell = (mode: "edit" | "display") => (
+      <ReactEditorShell
+        mode={mode}
+        controller={controller}
+        locale="en-US"
+        dataRequestExecutor={executor}
+      />
+    );
+    const { root, container } = await render(shell("edit"));
+    try {
+      await verifyPump(
+        container,
+        "Motion",
+        async (action) => {
+          await act(async () => {
+            action();
+          });
+        },
+        () => controller.getSnapshot().document,
+      );
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
   it("authors current-device feedback and switches from simulation to live data", async () => {
     stubCanvas();
     const core =

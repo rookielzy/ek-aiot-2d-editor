@@ -290,6 +290,7 @@ export function supportsStyleRules(type: string) {
 }
 
 export type RotationRule = {
+  target?: { kind: "impeller"; partId: string; version: string } | { kind: "marker" };
   timing?: RotationTiming;
   /** Omitted for the original fixed rpm rule. */
   parameter?: RotationParameter;
@@ -314,6 +315,19 @@ export interface CanvasConfig {
 }
 
 export interface MaterialItem {
+  /** Local center in percent, radius in percent of the shorter side. */
+  impeller?: {
+    partId: string;
+    version: string;
+    pivotX: number;
+    pivotY: number;
+    radius: number;
+    tilt?: number;
+    aspect?: number;
+    rpm?: number;
+    direction?: RotationRule["direction"];
+    feedback?: RotationFeedback;
+  };
   type: string;
   name: string;
   category: MaterialCategory;

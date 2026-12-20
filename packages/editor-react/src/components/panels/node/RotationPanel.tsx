@@ -1,5 +1,5 @@
 import { StylePanel } from "./StylePanel";
-import { supportsStyleRules } from "@ek-aiot/2d-editor-core";
+import { pumpPreset, supportsStyleRules } from "@ek-aiot/2d-editor-core";
 import { BodyTransformPanel } from "./BodyTransformPanel";
 import { useContext, useLayoutEffect } from "react";
 import {
@@ -19,7 +19,8 @@ import type { NodeIdentityPanelProps } from "./NodeIdentityPanel";
 
 export function RotationPanel({ node, editable, messages }: NodeIdentityPanelProps) {
   const { actions } = useEditorController();
-  const { document } = useEditorSnapshot();
+  const { document, materials } = useEditorSnapshot();
+  const part = materials.find((m) => m.type === node.type)?.impeller;
   const purpose = document.canvas.motion?.purpose ?? "monitoring";
   const msg = messages.sidebar;
   const saved = node.motion?.rotation;
@@ -67,11 +68,15 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
         </select>
       </label>
       <HelperText>{msg.rotationHint}</HelperText>
-      {node.type === "rect" &&
+      {(node.type === "rect" || saved) &&
         (saved ? (
           <PanelCard className="ek-property-stack">
             <strong>
-              {saved.parameter ? msg.rotationFeedback.rotation : msg.rotationIllustration}
+              {saved.target
+                ? msg.rotationFeedback[saved.target.kind === "marker" ? "marker" : "pump"]
+                : saved.parameter
+                  ? msg.rotationFeedback.rotation
+                  : msg.rotationIllustration}
             </strong>
             {pending ? (
               <HelperText>{msg.pendingFeedback}</HelperText>
@@ -83,22 +88,24 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
                 </span>
               )
             )}
-            <span>
-              {saved.parameter ? (
-                <>
-                  {msg.rotationFeedback[saved.parameter.target]} ·{" "}
-                  {msg.rotationFeedback[saved.parameter.source]} ·{" "}
-                  {saved.parameter.source === "constant"
-                    ? saved.parameter.value + "°"
-                    : saved.parameter.propertyId}
-                </>
-              ) : (
-                <>
-                  {msg[saved.direction]} · {saved.rpm} rpm
-                </>
-              )}{" "}
-              · ({saved.pivotX}%, {saved.pivotY}%)
-            </span>
+            {saved.target?.kind !== "marker" && (
+              <span>
+                {saved.parameter ? (
+                  <>
+                    {msg.rotationFeedback[saved.parameter.target]} ·{" "}
+                    {msg.rotationFeedback[saved.parameter.source]} ·{" "}
+                    {saved.parameter.source === "constant"
+                      ? saved.parameter.value + "°"
+                      : saved.parameter.propertyId}
+                  </>
+                ) : (
+                  <>
+                    {msg[saved.direction]} · {saved.rpm} rpm
+                  </>
+                )}{" "}
+                · ({saved.pivotX}%, {saved.pivotY}%)
+              </span>
+            )}
             <label className="flex items-center gap-2">
               <input
                 name="rotationEnabled"
@@ -109,7 +116,7 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
               />
               {msg.rotationEnabled}
             </label>
-            {!saved.parameter && (
+            {!saved.parameter && saved.target?.kind !== "marker" && (
               <>
                 <label className="ek-editor-react__field">
                   <FieldLabel>{msg.rpm}</FieldLabel>
@@ -151,6 +158,26 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
               >
                 {msg.editRotation}
               </Button>
+              {part &&
+                saved.target?.kind === "impeller" &&
+                part.partId === saved.target.partId &&
+                part.version === saved.target.version && (
+                  <Button
+                    name="restorePump"
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!editable}
+                    onClick={() =>
+                      save({
+                        ...pumpPreset(part, part.feedback ?? saved.feedback),
+                        enabled: !pending,
+                      })
+                    }
+                  >
+                    {msg.rotationFeedback.restorePump}
+                  </Button>
+                )}
               <Button
                 name="deleteRotation"
                 type="button"

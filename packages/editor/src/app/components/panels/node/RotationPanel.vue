@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import StylePanel from "./StylePanel.vue";
-import { supportsStyleRules } from "@ek-aiot/2d-editor-core";
+import { pumpPreset, supportsStyleRules } from "@ek-aiot/2d-editor-core";
 import BodyTransformPanel from "./BodyTransformPanel.vue";
 import { computed, inject, onBeforeUnmount, watch } from "vue";
 import { rotationEditorKey } from "../../../rotationEditor";
@@ -23,6 +23,7 @@ const props = defineProps<{ node: NodeInstance; editable: boolean }>();
 const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
 const msg = computed(() => runtime.messages.sidebar);
+const part = computed(() => store.materials.find((m) => m.type === props.node.type)?.impeller);
 const saved = computed(() => props.node.motion?.rotation);
 const pending = computed(
   () =>
@@ -75,10 +76,14 @@ function save(rule: RotationRule | null) {
     </select>
   </label>
   <p :class="ui.helperText">{{ msg.rotationHint }}</p>
-  <template v-if="node.type === 'rect'">
+  <template v-if="node.type === 'rect' || saved">
     <section v-if="saved" :class="[ui.card, 'ek-property-stack']">
       <strong>{{
-        saved.parameter ? msg.rotationFeedback.rotation : msg.rotationIllustration
+        saved.target
+          ? msg.rotationFeedback[saved.target.kind === "marker" ? "marker" : "pump"]
+          : saved.parameter
+            ? msg.rotationFeedback.rotation
+            : msg.rotationIllustration
       }}</strong>
       <span v-if="pending" :class="ui.helperText">{{ msg.pendingFeedback }}</span>
       <span v-else-if="saved.feedback" class="break-all"
@@ -95,7 +100,7 @@ function save(rule: RotationRule | null) {
         }}
         · ({{ saved.pivotX }}%, {{ saved.pivotY }}%)</span
       >
-      <span v-else
+      <span v-else-if="saved.target?.kind !== 'marker'"
         >{{ msg[saved.direction] }} · {{ saved.rpm }} rpm · ({{ saved.pivotX }}%,
         {{ saved.pivotY }}%)</span
       >
@@ -109,7 +114,7 @@ function save(rule: RotationRule | null) {
         />
         {{ msg.rotationEnabled }}
       </label>
-      <template v-if="!saved.parameter"
+      <template v-if="!saved.parameter && saved.target?.kind !== 'marker'"
         ><label :class="ui.fieldLabel"
           >{{ msg.rpm }}
           <input
@@ -146,6 +151,21 @@ function save(rule: RotationRule | null) {
           name="editRotation"
           @click="editor.open(node.id, saved)"
           >{{ msg.editRotation }}</Button
+        >
+        <Button
+          v-if="
+            part &&
+            saved.target?.kind === 'impeller' &&
+            part.partId === saved.target.partId &&
+            part.version === saved.target.version
+          "
+          name="restorePump"
+          type="button"
+          size="sm"
+          variant="outline"
+          :disabled="!editable"
+          @click="save({ ...pumpPreset(part, part.feedback ?? saved.feedback), enabled: !pending })"
+          >{{ msg.rotationFeedback.restorePump }}</Button
         >
         <Button
           name="deleteRotation"

@@ -5,6 +5,7 @@ import {
   verifyRotation,
   feedbackFixture,
   verifyFeedback,
+  verifyPump,
 } from "../../../editor-core/src/__tests__/pipePlaybackFixture";
 import { createUuid } from "@ek-aiot/uuid";
 import {
@@ -1535,6 +1536,29 @@ it.each(importVersions)(
   },
 );
 
+it("authors a pump preset, restores its speed and switches to a marker", async () => {
+  stubCanvas();
+  createStageMock.mockImplementationOnce(createStage);
+  const { initialDocument, executor } = feedbackFixture(createDocument());
+  initialDocument.nodes[0]!.type = "pump";
+  const ui = await mountDatasetShell({ dataRequestExecutor: executor });
+  try {
+    ui.store.resetDocument(initialDocument, "test");
+    ui.store.setSelectedNodeIds(["device"]);
+    await nextTick();
+    await verifyPump(
+      ui.container,
+      "动效",
+      async (action) => {
+        action();
+        await nextTick();
+      },
+      () => ui.store.exportDocument(),
+    );
+  } finally {
+    ui.dispose();
+  }
+});
 it("authors current-device feedback and switches from simulation to live data", async () => {
   stubCanvas();
   createStageMock.mockImplementationOnce(createStage);

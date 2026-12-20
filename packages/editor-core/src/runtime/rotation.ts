@@ -30,7 +30,10 @@ export const ROTATION_FEEDBACK_LABELS = {
     pulse: "呼吸强调",
     flow: "管道流动",
     bindMotion: "前往数据页绑定设备",
-    missingPart: "没有独立叶轮，可用主体呼吸指示运行。",
+    pump: "水泵运行 · 叶轮",
+    marker: "运行标记",
+    restorePump: "恢复水泵默认值",
+    missingPart: "没有匹配的独立叶轮，可用运行标记。",
     noMotion: "没有适用的动效",
     advanced: "高级播放设置",
     styles: "状态样式",
@@ -203,7 +206,10 @@ export const ROTATION_FEEDBACK_LABELS = {
     pulse: "Breathing emphasis",
     flow: "Pipe flow",
     bindMotion: "Bind a device in Data",
-    missingPart: "No separate impeller. Use body breathing as an alternative.",
+    pump: "Pump running · Impeller",
+    marker: "Running marker",
+    restorePump: "Restore pump defaults",
+    missingPart: "No matching impeller. Use a running marker.",
     noMotion: "No applicable motion",
     advanced: "Advanced playback",
     styles: "State styles",
@@ -424,7 +430,7 @@ export function evaluateRotation(
     (rule?.feedback
       ? evaluateRotationFeedback(rule.feedback, value) !== "running"
       : !rotationProperty(rule) && canvas.motion?.purpose !== "process") ||
-    node.type !== "rect" ||
+    (rule?.target ? rule.target.kind === "marker" : node.type !== "rect") ||
     !node.visual.visible ||
     !rule?.enabled
   )
