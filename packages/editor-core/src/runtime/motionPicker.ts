@@ -26,11 +26,13 @@ export type MotionChoice =
   | "pulse"
   | "rotation"
   | "indicator"
+  | "deviceStates"
   | "styles"
   | "blank"
   | "flow";
 export type MotionRequest = { nodeId: string; propertyId?: string };
 type MotionStart =
+  | { deviceStates: true }
   | { transform: ReturnType<typeof transformFields> }
   | { propertyId: string; blank: boolean };
 export function motionAvailable(type: string, materials: readonly { type: string }[]) {
@@ -61,6 +63,7 @@ export function motionChoices(
   else if (supportsBodyTransform(type)) {
     const styles = supportsStyleRules(type);
     if (type === "rect") group(labels.recommended, "indicator", "pulse");
+    else if (type === "chiller") group(labels.recommended, "deviceStates", "marker", "pulse");
     else if (valve) group(labels.recommended, "valvePercent", "valveLimits", "marker", "pulse");
     else if (part) group(labels.recommended, rotorLabels(type).preset, "marker", "pulse");
     else group(labels.recommended, "marker", "pulse");
@@ -155,6 +158,10 @@ export function createMotionPicker(
             : undefined;
         open(nodeId, saved, feedback);
         return;
+      }
+      if (choice === "deviceStates") {
+        for (const listener of listeners) listener({ deviceStates: true });
+        return '[name="style-name-0"]';
       }
       if (choice === "flow") return 'input[type="checkbox"]';
       if (choice === "styles" || choice === "blank") {

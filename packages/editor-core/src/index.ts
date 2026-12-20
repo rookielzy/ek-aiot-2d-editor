@@ -23,7 +23,7 @@ export {
   updateTransform,
 } from "./runtime/bodyTransformForm";
 export { editStyle, styleRows, styleForm, moveStyle, type StyleFields } from "./runtime/styleForm";
-export { evaluateStyleRules } from "./runtime/styleRules";
+export { chillerStates, evaluateStyleRules } from "./runtime/styleRules";
 export { evaluateBodyTransform, transformEffects } from "./runtime/bodyTransform";
 export { createStage } from "./createStage";
 export { MOTION_PREVIEW_SCOPES, MOTION_PREVIEW_RATES } from "./stage/createStage/publicTypes";

@@ -310,6 +310,15 @@ export function projectDataSourceRuntimeValues(
       const binding = Object.prototype.hasOwnProperty.call(bindings, node.id)
         ? bindings[node.id]
         : undefined;
+      if (binding && node.type === "chiller" && node.motion?.styles?.some((rule) => rule.enabled)) {
+        const status = states.get(binding.connectionId)?.status;
+        if (status === "error" || status === "paused")
+          defineSafeProperty(
+            feedbackIssues,
+            node.id,
+            status === "error" ? "interrupted" : "authPaused",
+          );
+      }
       if (rotation?.enabled && property && binding) {
         const state = states.get(binding.connectionId);
         if (state?.status === "error") defineSafeProperty(feedbackIssues, node.id, "interrupted");

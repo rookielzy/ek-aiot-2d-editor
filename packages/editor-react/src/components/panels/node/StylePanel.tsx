@@ -28,11 +28,18 @@ export function StylePanel({ node, editable, messages }: NodeIdentityPanelProps)
     l = msg.rotationFeedback;
   const [rows, setRows] = useState(() => styleRows(node.motion?.styles));
   const drag = useRef(-1);
-  const form = styleForm(rows, l, bound, preview?.scope === "rule" ? preview.styles[0] : undefined);
+  const form = styleForm(
+    rows,
+    l,
+    bound,
+    preview?.scope === "rule" ? preview.styles[0] : undefined,
+    node.type === "chiller",
+  );
   const stop = () => editor.previewStyles(null);
   useLayoutEffect(() => () => editor.previewStyles(null), [editor, node.id]);
   useLayoutEffect(() =>
     editor.picker.subscribe((start) => {
+      if ("deviceStates" in start && !rows.length) update(form.restoreStates());
       if ("blank" in start) update(form.add(start.propertyId, start.blank));
     }),
   );
@@ -57,7 +64,17 @@ export function StylePanel({ node, editable, messages }: NodeIdentityPanelProps)
           }
         }}
       >
-        <legend>{l.styles}</legend>
+        <legend>{node.type === "chiller" ? l.deviceStates : l.styles}</legend>
+        {node.type === "chiller" && (
+          <Button
+            name="restoreStates"
+            size="sm"
+            variant="outline"
+            onClick={() => update(form.restoreStates())}
+          >
+            {l.restoreStates}
+          </Button>
+        )}
         {!!rows.length && (
           <p className="text-xs">
             {l.styleHelp} {!bound && l.unboundStyle}

@@ -1,3 +1,5 @@
+import { mountChillerStates, type StateAssets } from "./chillerStates";
+import type { FeedbackIssues } from "../../types/runtime";
 import type { NodeInstance, StyleRule } from "../../types/schema";
 import { supportsStyleRules } from "../../types/schema";
 import type { BindingValues, NodeBindingValues } from "../../types/runtime";
@@ -45,7 +47,7 @@ function makeTrack(
   };
 }
 
-export function createStylePlayback(rate: (id: string) => number) {
+export function createStylePlayback(rate: (id: string) => number, assets: StateAssets) {
   const tracks: Array<ReturnType<typeof makeTrack>> = [];
   const animated = new Map<string, ReturnType<typeof makeTrack>>();
   const elapsed = new Map<string, number>();
@@ -61,6 +63,7 @@ export function createStylePlayback(rate: (id: string) => number) {
     preview: MotionPreview | null,
     live: NodeBindingValues | undefined,
     animate: boolean,
+    issues: FeedbackIssues,
   ) {
     clear();
     for (const id of elapsed.keys()) if (!nodes.has(id)) elapsed.delete(id);
@@ -82,6 +85,14 @@ export function createStylePlayback(rate: (id: string) => number) {
           : live && Object.prototype.hasOwnProperty.call(live, id)
             ? live[id]
             : undefined;
+      if (node.type === "chiller") {
+        const issue =
+          !preview && Object.prototype.hasOwnProperty.call(issues, id) ? issues[id] : undefined;
+        tracks.push(
+          mountChillerStates(render, rules, values ?? {}, messages, !!preview, issue, assets),
+        );
+        continue;
+      }
       const track = makeTrack(render, rules, values ?? {}, messages, !!preview);
       tracks.push(track);
       if (track.paint(animate ? (elapsed.get(id) ?? 0) : 0) && animate && rate(id))

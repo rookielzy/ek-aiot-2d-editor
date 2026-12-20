@@ -66,6 +66,8 @@ export interface NodeRenderRef {
   selectionOutline: Konva.Rect;
   bindingTextRefs: BindingTextRenderRef[];
   imageShape?: Konva.Image;
+  /** null shows the placeholder, undefined restores the latest original. */
+  setStateImage?: (image?: HTMLImageElement | null) => void;
   placeholderShape?: Konva.Rect;
   materialWarningFrame?: Konva.Rect;
   materialWarningText?: Konva.Text;

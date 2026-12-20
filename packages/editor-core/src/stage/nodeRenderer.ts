@@ -267,20 +267,30 @@ export function createNodeRenderer(params: {
       group.add(placeholder);
       group.add(selectionOutline);
 
+      const empty = image.image();
+      let original: HTMLImageElement | undefined;
+      let state: HTMLImageElement | null | undefined;
+      function setStateImage(next?: HTMLImageElement | null) {
+        state = next;
+        const current = state === undefined ? original : state;
+        image.image(current ?? empty);
+        image.visible(state !== null);
+        placeholder.fill(current ? "rgba(0,0,0,0)" : uiTheme.placeholderFill);
+      }
       const src = params.resolveSrcForNodeType(node.type);
       if (src) {
         const cached = params.getCachedImage(src);
         if (cached) {
-          image.image(cached);
-          placeholder.fill("rgba(0,0,0,0)");
+          original = cached;
+          setStateImage();
         } else {
           void params
             .loadHtmlImage(src)
             .then((img) => {
               if (params.isStageDestroyed()) return;
               if (!image.getParent()) return;
-              image.image(img);
-              if (placeholder.getParent()) placeholder.fill("rgba(0,0,0,0)");
+              original = img;
+              setStateImage(state);
               params.requestWorldDraw();
             })
             .catch(() => {
@@ -297,6 +307,7 @@ export function createNodeRenderer(params: {
         selectionOutline,
         bindingTextRefs,
         imageShape: image,
+        setStateImage,
         placeholderShape: placeholder,
       };
     }

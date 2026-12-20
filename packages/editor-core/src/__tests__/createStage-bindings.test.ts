@@ -1850,3 +1850,86 @@ it("keeps valve selection bounds fixed when the readout changes length", () => {
   handle.setBindingValues({}, { device: { opening: 123.123456 } });
   expect(bounds()).toEqual(original);
 });
+
+it("switches chiller artwork and independent static signals, isolating stale image loads", async () => {
+  const images: HTMLImageElement[] = [];
+  const NativeImage = globalThis.Image;
+  vi.stubGlobal("Image", function () {
+    const img = new NativeImage();
+    images.push(img);
+    return img;
+  });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const { handle } = setup(true, (type) => ({
+    type,
+    name: type,
+    thumbnail: "",
+    category: "hvac",
+    defaultVisual: { renderType: "image", width: 100, height: 60, src: type + ".svg" },
+  }));
+  const node = {
+    ...device(),
+    type: "chiller",
+    motion: {
+      styles: [
+        {
+          id: "run",
+          enabled: true,
+          priority: 1,
+          name: "Run",
+          propertyId: "run",
+          equals: true,
+          stateImage: "green",
+          lamp: "#00ff00",
+          compressorVisible: true,
+        },
+        {
+          id: "load",
+          enabled: true,
+          priority: 1,
+          name: "Load",
+          propertyId: "kw",
+          min: 0,
+          max: 100,
+          loadPercent: true,
+        },
+      ],
+    },
+  };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const group = handle.stage.findOne<Konva.Group>("#device")!;
+  const base = group.findOne<Konva.Image>("Image")!;
+  const size = group.getClientRect();
+  handle.setBindingValues({}, { device: { run: true, kw: 70 } });
+  expect(group.findOne<Konva.Text>(".style-feedback")?.text()).toContain("Load 70%");
+  expect(group.findOne(".compressor")).toBeDefined();
+  expect(group.findOne(".signal-lamp")?.getAttr("fill")).toBe("#00ff00");
+  expect(group.getClientRect()).toEqual(size);
+  handle.setBindingValues({}, { device: {} }, undefined, undefined, { device: "interrupted" });
+  expect(group.findOne(".compressor")).toBeUndefined();
+  expect(group.findOne<Konva.Text>(".style-feedback")?.text()).toContain("通信中断");
+  expect(base.visible()).toBe(true);
+  const green = images.find((img) => img.src.endsWith("green.svg"))!;
+  green.dispatchEvent(new Event("load"));
+  await Promise.resolve();
+  expect(base.image()).not.toBe(green);
+  handle.setBindingValues({}, { device: { run: true, kw: 75 } });
+  expect(base.image()).toBe(green);
+  const original = images.find((img) => img.src.endsWith("chiller.svg"))!;
+  original.dispatchEvent(new Event("load"));
+  await Promise.resolve();
+  expect(base.image()).toBe(green);
+  handle.setBindingValues({}, { device: { run: false } });
+  expect(base.image()).toBe(original);
+  handle.setNodes([
+    { ...node, motion: { styles: [{ ...node.motion.styles[0]!, stateImage: "broken" }] } },
+  ]);
+  handle.setBindingValues({}, { device: { run: true } });
+  images.find((img) => img.src.endsWith("broken.svg"))!.dispatchEvent(new Event("error"));
+  await Promise.resolve();
+  expect(group.findOne<Konva.Text>(".style-feedback")?.text()).toContain("加载失败 · broken");
+  expect(base.visible()).toBe(false);
+});

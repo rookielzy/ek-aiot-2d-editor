@@ -402,6 +402,7 @@ export function createStage(
   });
 
   const runtimeDisplay = createRuntimeDisplay({
+    imageCache,
     resolveMaterialByType: material.resolveMaterialForNodeType,
     onRotationEnd: options.onRotationEnd,
     uiLayer,

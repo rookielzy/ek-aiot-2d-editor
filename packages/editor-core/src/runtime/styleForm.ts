@@ -2,13 +2,19 @@ import { createUuid } from "@ek-aiot/uuid";
 import type { StyleRule } from "../types/schema";
 import type { BindingValues } from "../types/runtime";
 import type { ROTATION_FEEDBACK_LABELS } from "./rotation";
-import { evaluateStyleRules, styleProperties } from "./styleRules";
+import { chillerStates, evaluateStyleRules, styleProperties } from "./styleRules";
 import { hasControlChars } from "../data-sources/json";
 
 type Labels = typeof ROTATION_FEEDBACK_LABELS.zh;
 function styleFields(rule?: StyleRule) {
   const range = rule?.min !== undefined;
   return {
+    stateImage: rule?.stateImage ?? "",
+    lamp: rule?.lamp ?? "",
+    signalIcon: rule?.signalIcon ?? "",
+    compressorVisible:
+      rule?.compressorVisible === undefined ? "inherit" : rule.compressorVisible ? "show" : "hide",
+    loadPercent: rule?.loadPercent ? "yes" : "no",
     id: rule?.id ?? createUuid(),
     name: rule?.name ?? "",
     priority: String(rule?.priority ?? 50),
@@ -85,7 +91,7 @@ function scalar(text: string) {
   return raw || null;
 }
 
-function decode(row: StyleFields): StyleRule | null {
+function decode(row: StyleFields, chiller: boolean): StyleRule | null {
   const name = row.name.trim(),
     propertyId = row.propertyId.trim(),
     priority = Number(row.priority);
@@ -119,6 +125,22 @@ function decode(row: StyleFields): StyleRule | null {
     if (value === null) return null;
     rule.equals = value;
   }
+  if (chiller) {
+    if (row.lamp) rule.lamp = row.lamp;
+    if (hasControlChars(row.stateImage + row.signalIcon)) return null;
+    if (row.stateImage.trim()) rule.stateImage = row.stateImage.trim();
+    if (row.signalIcon.trim()) rule.signalIcon = row.signalIcon.trim();
+    if (row.compressorVisible !== "inherit")
+      rule.compressorVisible = row.compressorVisible === "show";
+    if (row.loadPercent === "yes" && row.condition === "range") rule.loadPercent = true;
+    return rule.stateImage ||
+      rule.signalIcon ||
+      rule.lamp ||
+      rule.compressorVisible !== undefined ||
+      rule.loadPercent
+      ? rule
+      : null;
+  }
   if (row.fill) rule.fill = row.fill;
   if (row.stroke) rule.stroke = row.stroke;
   if (row.fill || row.stroke) {
@@ -144,7 +166,7 @@ type Control = {
   choices?: Array<keyof Labels>;
   color?: boolean;
 };
-function controls(row: StyleFields, sample: boolean) {
+function controls(row: StyleFields, sample: boolean, chiller: boolean) {
   const list: Control[] = [
     { key: "name" },
     { key: "priority" },
@@ -155,6 +177,17 @@ function controls(row: StyleFields, sample: boolean) {
   const range = row.condition === "range";
   if (range) list.push({ key: "inputStart" }, { key: "inputEnd" });
   else list.push({ key: "equals" });
+  if (chiller) {
+    list.push(
+      { key: "lamp", color: true },
+      { key: "signalIcon" },
+      { key: "stateImage" },
+      { key: "compressorVisible", choices: ["inherit", "show", "hide"] },
+    );
+    if (range) list.push({ key: "loadPercent", choices: ["yes", "no"] });
+    if (sample) list.push({ key: "simulated" });
+    return list;
+  }
   list.push({ key: "fill", color: true }, { key: "stroke", color: true });
   if (row.fill || row.stroke) {
     list.push({
@@ -173,16 +206,22 @@ function controls(row: StyleFields, sample: boolean) {
   return list;
 }
 
-export function styleForm(rows: StyleFields[], labels: Labels, bound: boolean, solo?: StyleRule) {
+export function styleForm(
+  rows: StyleFields[],
+  labels: Labels,
+  bound: boolean,
+  solo?: StyleRule,
+  chiller = false,
+) {
   const values: BindingValues = Object.create(null);
   const rules: StyleRule[] = [];
   const fields = rows.map((row) => {
     const key = row.propertyId.trim();
     const sample = !Object.prototype.hasOwnProperty.call(values, key);
     if (sample) values[key] = scalar(row.simulated);
-    const rule = decode(row);
+    const rule = decode(row, chiller);
     if (rule) rules.push(rule);
-    return controls(row, sample);
+    return controls(row, sample, chiller);
   });
   const result = evaluateStyleRules(solo ? [solo] : rules, values);
   const reasons = rows.map((row) => {
@@ -204,12 +243,14 @@ export function styleForm(rows: StyleFields[], labels: Labels, bound: boolean, s
   });
   return {
     fields,
+    restoreStates: () => styleRows(chillerStates(labels)),
     add(propertyId = "run", blank = false) {
       return [
         ...rows,
         {
           ...styleFields(),
           propertyId,
+          ...(chiller && !blank ? { lamp: "#16a34a" } : {}),
           ...(blank ? { equals: "", fill: "" } : {}),
           name: labels.styles + " " + (rows.length + 1),
           simulated: rows.find((r) => r.propertyId.trim() === propertyId)?.simulated ?? "true",

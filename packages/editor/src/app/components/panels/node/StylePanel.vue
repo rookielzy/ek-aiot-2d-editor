@@ -33,6 +33,7 @@ const form = computed(() =>
     l.value,
     bound.value,
     preview.value?.scope === "rule" ? preview.value.styles[0] : undefined,
+    props.node.type === "chiller",
   ),
 );
 const unsubscribe = editor.subscribe(() => {
@@ -48,6 +49,7 @@ onBeforeUnmount(() => {
 });
 onBeforeUnmount(
   editor.picker.subscribe((start) => {
+    if ("deviceStates" in start && !rows.value.length) update(form.value.restoreStates());
     if ("blank" in start) update(form.value.add(start.propertyId, start.blank));
   }),
 );
@@ -69,7 +71,15 @@ function save() {
 </script>
 <template>
   <fieldset :disabled="!editable" :class="[ui.card, 'min-w-0 space-y-2']" @keydown.esc.stop="stop">
-    <legend>{{ l.styles }}</legend>
+    <legend>{{ node.type === "chiller" ? l.deviceStates : l.styles }}</legend>
+    <Button
+      v-if="node.type === 'chiller'"
+      name="restoreStates"
+      size="sm"
+      variant="outline"
+      @click="update(form.restoreStates())"
+      >{{ l.restoreStates }}</Button
+    >
     <p v-if="rows.length" class="text-xs">{{ l.styleHelp }} {{ !bound ? l.unboundStyle : "" }}</p>
     <section
       v-for="(row, i) in rows"

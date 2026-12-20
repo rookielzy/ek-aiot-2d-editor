@@ -272,6 +272,11 @@ export function supportsBodyTransform(type: string) {
 }
 
 export type StyleRule = {
+  lamp?: string;
+  signalIcon?: string;
+  stateImage?: string;
+  compressorVisible?: boolean;
+  loadPercent?: boolean;
   id: string;
   name: string;
   priority: number;
@@ -290,7 +295,7 @@ export type StyleRule = {
   periodMs?: number;
 };
 export function supportsStyleRules(type: string) {
-  return ["rect", "circle", "polygon", "text_single", "text_multi"].includes(type);
+  return ["chiller", "rect", "circle", "polygon", "text_single", "text_multi"].includes(type);
 }
 
 export type RotationRule = {

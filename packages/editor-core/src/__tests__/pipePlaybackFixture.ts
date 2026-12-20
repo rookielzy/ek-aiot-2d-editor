@@ -855,3 +855,36 @@ export async function verifyValve(
     parameter: { propertyId: "active:low" },
   });
 }
+
+export async function verifyChiller(
+  container: HTMLElement,
+  tabName: string,
+  run: (action: () => void) => Promise<void>,
+  read: () => ReadonlyEditorDocument,
+) {
+  const { click, control, set } = rotationControls(container, run);
+  await run(() =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      .find((t) => t.textContent?.trim() === tabName)!
+      .click(),
+  );
+  await click("addMotion");
+
+  expect(control("motion-deviceStates").disabled).toBe(false);
+  await click("motion-deviceStates");
+  await set("style-simulated-4", "78");
+  await set("style-styleEnabled-2", "no");
+  await set("style-signalIcon-0", "▲");
+  await click("previewStyles");
+  const stage = Konva.stages.find((s) => container.contains(s.container()))!;
+  expect(stage.findOne<Konva.Text>(".style-feedback")!.text()).toMatch(/▲.*78%/);
+  expect(stage.find(".signal-lamp")).toHaveLength(2);
+  await click("addStyle");
+  await click("applyStyles");
+  expect(read().nodes[0]?.motion?.styles).toHaveLength(6);
+  expect(read().nodes[0]?.motion?.styles?.[2]?.enabled).toBe(false);
+  await click("restoreStates");
+  await click("applyStyles");
+  expect(read().nodes[0]?.motion?.styles).toHaveLength(5);
+  expect(read().nodes[0]?.motion?.styles?.[2]?.enabled).toBe(true);
+}

@@ -1477,7 +1477,7 @@ function parseEffect(value: JsonValue, path: string): BodyTransform {
   return { ...common, kind };
 }
 
-function parseStyle(value: JsonValue, path: string): StyleRule {
+function parseStyle(value: JsonValue, path: string, chiller: boolean): StyleRule {
   const obj = motionObject(value, path, [
     "id",
     "name",
@@ -1487,14 +1487,9 @@ function parseStyle(value: JsonValue, path: string): StyleRule {
     "equals",
     "min",
     "max",
-    "fill",
-    "stroke",
-    "strokeWidth",
-    "opacity",
-    "visible",
-    "gradientTo",
-    "alternateWith",
-    "periodMs",
+    ...(chiller
+      ? ["lamp", "signalIcon", "stateImage", "compressorVisible", "loadPercent"]
+      : [...styleProperties, "gradientTo", "alternateWith", "periodMs"]),
   ]);
   const field = (key: string) => requireField(obj, key, path);
   const has = (key: string) => getField(obj, key) !== undefined;
@@ -1554,7 +1549,28 @@ function parseStyle(value: JsonValue, path: string): StyleRule {
       0,
       Number.MAX_SAFE_INTEGER,
     );
-  if (!styleProperties.some(has)) invalidValue(path, "style property");
+  if (chiller) {
+    if (has("lamp")) {
+      rule.lamp = label("lamp");
+      if (!/^#[0-9a-f]{6}$/i.test(rule.lamp)) invalidValue(path, "#rrggbb");
+    }
+    if (has("signalIcon")) rule.signalIcon = label("signalIcon");
+    if (has("stateImage")) rule.stateImage = label("stateImage");
+    if (has("compressorVisible"))
+      rule.compressorVisible = requireBoolean(field("compressorVisible"), path);
+    if (has("loadPercent")) {
+      rule.loadPercent = requireBoolean(field("loadPercent"), path);
+      if (!rule.loadPercent || rule.min === undefined) invalidValue(path, "numeric load range");
+    }
+    if (
+      !rule.lamp &&
+      !rule.signalIcon &&
+      !rule.stateImage &&
+      !rule.loadPercent &&
+      !has("compressorVisible")
+    )
+      invalidValue(path, "device state");
+  } else if (!styleProperties.some(has)) invalidValue(path, "style property");
   return rule;
 }
 
@@ -1717,7 +1733,7 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
           const base = pathKey(field, "styles");
           if (!supportsStyleRules(result.type)) invalidValue(base, "colorable shape or text");
           result.motion.styles = requireArray(styles, base).map((item, i) =>
-            parseStyle(item, pathIndex(base, i)),
+            parseStyle(item, pathIndex(base, i), result.type === "chiller"),
           );
           assertUniqueIds(result.motion.styles, base);
         }

@@ -2,9 +2,60 @@ import type { StyleRule } from "../types/schema";
 import type { BindingValues } from "../types/runtime";
 
 export const styleProperties = ["fill", "stroke", "strokeWidth", "opacity", "visible"] as const;
+export function chillerStates(
+  labels: typeof import("./rotation").ROTATION_FEEDBACK_LABELS.zh,
+): StyleRule[] {
+  const base = { enabled: true, priority: 50, propertyId: "run" };
+  return [
+    {
+      ...base,
+      id: "running",
+      name: labels.running,
+      equals: true,
+      lamp: "#16a34a",
+      compressorVisible: true,
+      signalIcon: "▶",
+    },
+    {
+      ...base,
+      id: "stopped",
+      name: labels.stopped,
+      equals: false,
+      lamp: "#64748b",
+      compressorVisible: false,
+    },
+    {
+      ...base,
+      id: "fault",
+      name: labels.fault,
+      propertyId: "fault",
+      equals: true,
+      lamp: "#dc2626",
+      signalIcon: "⚠",
+    },
+    {
+      ...base,
+      id: "maintenance",
+      name: labels.maintenance,
+      propertyId: "maintenance",
+      equals: true,
+      lamp: "#d97706",
+      signalIcon: "◆",
+    },
+    {
+      ...base,
+      id: "load",
+      name: labels.load,
+      propertyId: "load",
+      min: 0,
+      max: 100,
+      loadPercent: true,
+    },
+  ];
+}
 type Property = (typeof styleProperties)[number];
 type Decision = {
-  property: Property;
+  property: Property | "stateImage" | "compressorVisible" | "lamp" | "signalIcon" | "loadPercent";
   id: string;
   winner: string;
   reason: "won" | "order" | "priority";
@@ -52,7 +103,20 @@ export function evaluateStyleRules(
   const style: Pick<StyleRule, Property> = {};
   const winners = new Set<StyleRule>();
   let moving = false;
-  for (const property of styleProperties) {
+  const signals = active
+    .filter((r) => r.lamp || r.signalIcon || r.loadPercent)
+    .map((rule) => {
+      winners.add(rule);
+      const property = rule.loadPercent ? "loadPercent" : rule.lamp ? "lamp" : "signalIcon";
+      decisions.push({ property, id: rule.id, winner: rule.id, reason: "won" });
+      return {
+        lamp: rule.lamp,
+        icon: rule.signalIcon,
+        text: rule.name + (rule.loadPercent ? " " + values[rule.propertyId] + "%" : ""),
+      };
+    });
+  let stateImage: string | undefined, compressorVisible: boolean | undefined;
+  for (const property of [...styleProperties, "stateImage", "compressorVisible"] as const) {
     const candidates = active.filter((rule) => rule[property] !== undefined);
     if (!candidates.length) continue;
     const best = candidates.reduce((a, b) => (b.priority > a.priority ? b : a));
@@ -64,7 +128,9 @@ export function evaluateStyleRules(
         winner: best.id,
         reason: rule === best ? "won" : rule.priority === best.priority ? "order" : "priority",
       });
-    if (property === "fill" || property === "stroke") {
+    if (property === "stateImage") stateImage = best.stateImage;
+    else if (property === "compressorVisible") compressorVisible = best.compressorVisible;
+    else if (property === "fill" || property === "stroke") {
       let color = best[property]!;
       if (best.gradientTo) {
         const value = Number(values[best.propertyId]);
@@ -77,5 +143,14 @@ export function evaluateStyleRules(
     } else if (property === "visible") style.visible = best.visible;
     else style[property] = best[property];
   }
-  return { style, decisions, missing, moving, names: Array.from(winners, (rule) => rule.name) };
+  return {
+    signals,
+    stateImage,
+    compressorVisible,
+    style,
+    decisions,
+    missing,
+    moving,
+    names: Array.from(winners, (rule) => rule.name),
+  };
 }

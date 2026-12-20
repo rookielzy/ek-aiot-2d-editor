@@ -6,6 +6,7 @@ import {
   feedbackFixture,
   verifyFeedback,
   verifyPump,
+  verifyChiller,
   verifyValve,
 } from "../../../editor-core/src/__tests__/pipePlaybackFixture";
 import { createUuid } from "@ek-aiot/uuid";
@@ -1537,29 +1538,32 @@ it.each(importVersions)(
   },
 );
 
-it.each(["pump", "cooling_tower", "valve"])("authors and previews a %s preset", async (type) => {
-  stubCanvas();
-  createStageMock.mockImplementationOnce(createStage);
-  const { initialDocument, executor } = feedbackFixture(createDocument());
-  initialDocument.nodes[0]!.type = type;
-  const ui = await mountDatasetShell({ dataRequestExecutor: executor });
-  try {
-    ui.store.resetDocument(initialDocument, "test");
-    ui.store.setSelectedNodeIds(["device"]);
-    await nextTick();
-    await (type === "valve" ? verifyValve : verifyPump)(
-      ui.container,
-      "动效",
-      async (action) => {
-        action();
-        await nextTick();
-      },
-      () => ui.store.exportDocument(),
-    );
-  } finally {
-    ui.dispose();
-  }
-});
+it.each(["pump", "cooling_tower", "valve", "chiller"])(
+  "authors and previews a %s preset",
+  async (type) => {
+    stubCanvas();
+    createStageMock.mockImplementationOnce(createStage);
+    const { initialDocument, executor } = feedbackFixture(createDocument());
+    initialDocument.nodes[0]!.type = type;
+    const ui = await mountDatasetShell({ dataRequestExecutor: executor });
+    try {
+      ui.store.resetDocument(initialDocument, "test");
+      ui.store.setSelectedNodeIds(["device"]);
+      await nextTick();
+      await (type === "chiller" ? verifyChiller : type === "valve" ? verifyValve : verifyPump)(
+        ui.container,
+        "动效",
+        async (action) => {
+          action();
+          await nextTick();
+        },
+        () => ui.store.exportDocument(),
+      );
+    } finally {
+      ui.dispose();
+    }
+  },
+);
 it("authors current-device feedback and switches from simulation to live data", async () => {
   stubCanvas();
   createStageMock.mockImplementationOnce(createStage);

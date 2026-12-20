@@ -55,6 +55,7 @@ function buildPipeFallbackKey(binding: PipeDataFieldBinding): string | null {
 }
 
 export function createRuntimeDisplay(params: {
+  imageCache?: import("../imageCache").ImageCacheHandle;
   resolveMaterialByType?: CreateStageOptions["resolveMaterialByType"];
   onRotationEnd?: CreateStageOptions["onRotationEnd"];
   nodeIdToRender: Map<string, NodeRenderRef>;
@@ -112,7 +113,7 @@ export function createRuntimeDisplay(params: {
     refreshBindingTexts();
   }
   const movingFlowOverlays = new Map<Konva.Line, number>();
-  const styles = createStylePlayback(rate);
+  const styles = createStylePlayback(rate, params);
   const transforms = createBodyPlayback(rate);
   const rotation = createRotationPlayback(
     params.uiLayer,
@@ -244,6 +245,7 @@ export function createRuntimeDisplay(params: {
         preview,
         live() ? nodeBindingValues : undefined,
         !!preview || params.getCanvas().motion?.purpose === "process",
+        feedbackIssues,
       );
     else styles.reset();
     movingFlowOverlays.clear();
